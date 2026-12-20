@@ -1217,6 +1217,7 @@
       "software_catalog": "Software catalog",
       "software_catalog_item": "Software catalog item",
       "software_deployment": "Software deployment",
+      "software_deployment_request": "Software deployment request",
       "software_install_method": "Software install method",
       "software_policy": "Software policy",
       "software_version": "Software version",

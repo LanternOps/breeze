@@ -55,6 +55,15 @@ export type McpExemptReason =
    */
   | 'human_only_provisioning'
   /**
+   * Fleet software deployments (#13183, `softwareDeploymentRequests.ts`): one
+   * request installs a package on partner-wide device groups in every
+   * organization of a partner at once. The spec keeps the AI tool on
+   * per-organization device lists (`manage_software_deployments`); one call
+   * reaching every organization's devices is a full-access partner user's
+   * interactive decision, behind `devices.execute` and MFA.
+   */
+  | 'human_only_fleet_execution'
+  /**
    * Partner-level administration of an EXTERNAL VENDOR CONSOLE connection and
    * the tenant bookkeeping it requires: storing/rotating the vendor login,
    * mapping a discovered vendor customer onto a Breeze organization, and
@@ -838,6 +847,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   // read (a presigned bearer URL), the deprecated POST /deploy, and the download-policy egress allowlist (human-only).
   'software.ts': { tools: ['manage_software_catalog', 'manage_software_deployments', 'get_device_software'] },
   'softwareBuiltinPackages.ts': { exempt: 'human_only_provisioning', note: 'Provisions Breeze-pinned DNS client packages (scripts run as SYSTEM/root); MFA + devices.execute + partner-wide-manage (#6958 D2).' },
+  'softwareDeploymentRequests.ts': { exempt: 'human_only_fleet_execution', note: 'Fleet deployment to partner-wide groups across every organization (#13183); per-organization deployments stay on manage_software_deployments.' },
   'softwareInstallMethods.ts': { tools: ['manage_software_catalog'] }, // W12 (#6782): install methods + import-package
   'softwareInventory.ts': { tools: ['manage_software_inventory'] }, // W12 (#6782)
   'softwarePolicies.ts': { tools: ['get_software_compliance', 'manage_software_policy', 'manage_software_policies', 'remediate_software_violation'] },

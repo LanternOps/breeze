@@ -1217,6 +1217,7 @@
       "software_catalog": "Yazılım kataloğu",
       "software_catalog_item": "Yazılım katalog öğesi",
       "software_deployment": "Yazılım dağıtımı",
+      "software_deployment_request": "Yazılım dağıtım isteği",
       "software_install_method": "Yazılım yükleme yöntemi",
       "software_policy": "Yazılım ilkesi",
       "software_version": "Yazılım sürümü",

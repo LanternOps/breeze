@@ -1217,6 +1217,7 @@
       "software_catalog": "Softwarekatalog",
       "software_catalog_item": "Softwarekatalogeintrag",
       "software_deployment": "Softwarebereitstellung",
+      "software_deployment_request": "Softwarebereitstellungsanfrage",
       "software_install_method": "Softwareinstallationsmethode",
       "software_policy": "Softwarerichtlinie",
       "software_version": "Softwareversion",

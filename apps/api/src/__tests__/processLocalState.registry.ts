@@ -1154,6 +1154,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/services/featureConfigResolver.ts#warnedUnparseableSecurityAgentsLinks': LOG_DEDUPE,
   'apps/api/src/services/featureConfigResolver.ts#warnedUnparseableWakeOnLanLinks': LOG_DEDUPE,
   'apps/api/src/services/fixMemory/catalog.ts#TEMPLATE_LANGUAGES_BY_OS.windows': { kind: 'constant', reason: 'read-only language set built from code; reported because another file mutates a different binding named windows' },
+  'apps/api/src/services/fleetDeploymentRequests.ts#setInterval@withFleetRequestLock': { kind: 'per-process-ok', reason: 'renews a Redis lock this process holds for one fleet deployment request; cleared when the request finishes' },
   'apps/api/src/services/flows/conversion/claims.ts#reported': LOG_DEDUPE,
   'apps/api/src/services/flows/runLease.ts#setInterval@startLeaseHeartbeat': { kind: 'cluster-shared', store: 'Postgres (flow run lease row renewed by this heartbeat for a run executing in this process)' },
   'apps/api/src/services/gmailMarkHandledQueue.ts#queue': BULLMQ_QUEUE,
