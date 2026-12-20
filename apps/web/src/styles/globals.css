@@ -34744,6 +34744,20 @@ html[data-toast-dock] {
   }
 }
 
+/* Toasts with a shared Drawer open (#14316). Drawer stamps data-toast-drawer on
+   <html> while any drawer is open. Drawer widths differ per call site and its
+   footer actions sit bottom-right, so there is no fixed side offset: at every
+   width the stack goes to the top right, under the drawer header (top-4.5rem)
+   and clear of the footer. Declared after the dock and rail rules on purpose:
+   the drawer's backdrop covers a dock and a rail, so when two apply the drawer
+   placement wins. */
+html[data-toast-drawer] {
+  --breeze-toast-top: 4.5rem;
+  --breeze-toast-bottom: auto;
+  --breeze-toast-right: 1.5rem;
+  --breeze-toast-left: auto;
+}
+
 /* Wisp companion layout (W01 #10211). The Wisp home and thread page are one
    conversation that fills the content area, composer at the bottom. <main>
    becomes a flex column only on those pages so the shell takes exactly the

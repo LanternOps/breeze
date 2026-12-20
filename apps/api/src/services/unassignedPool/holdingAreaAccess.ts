@@ -124,3 +124,28 @@ export async function wasParkedByDeployKey(exec: Exec, deviceId: string): Promis
   if (!enrolled) return true;
   return enrolled.deployKeyId !== null;
 }
+
+/**
+ * The device's parking provenance, as the reattach ledger records it
+ * (#8318 §9.3, #14051 follow-up): whether it counts as key-parked by the
+ * rule above, and the deploy key its latest `enrolled` row names. `parked`
+ * picks the rule: a parked device with no `enrolled` row counts as
+ * key-parked (`isParkedByDeployKey`); a device that is no longer parked
+ * follows `wasParkedByDeployKey`. `deployKeyId` is null whenever no
+ * `enrolled` row names a key, including the fail-closed cases.
+ * System-context executor only (F13).
+ */
+export async function readParkProvenance(
+  exec: Exec,
+  deviceId: string,
+  parked: boolean,
+): Promise<{ keyParked: boolean; deployKeyId: string | null }> {
+  const rows = await exec
+    .select({ eventType: devicePoolAssignmentEvents.eventType, deployKeyId: devicePoolAssignmentEvents.deployKeyId })
+    .from(devicePoolAssignmentEvents)
+    .where(eq(devicePoolAssignmentEvents.deviceId, deviceId))
+    .orderBy(desc(devicePoolAssignmentEvents.createdAt));
+  const enrolled = rows.find((row) => row.eventType === 'enrolled');
+  if (enrolled) return { keyParked: enrolled.deployKeyId !== null, deployKeyId: enrolled.deployKeyId };
+  return { keyParked: parked || rows.length > 0, deployKeyId: null };
+}

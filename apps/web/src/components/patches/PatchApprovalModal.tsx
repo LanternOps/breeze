@@ -224,12 +224,18 @@ export default function PatchApprovalModal({
     }
   };
 
+  // Row Unapprove on an approved patch reuses the decline flow (#5585); name it
+  // for what the user clicked while the decline tab is still selected.
+  const isUnapprove =
+    initialAction === 'decline' && patch.approvalStatus === 'approved' && action === 'decline';
+  const dialogTitle = isUnapprove ? t('patchApprovalModal.unapproveTitle') : t('patchApprovalModal.title');
+
   return (
     <>
-    <Dialog open={open} onClose={onClose} title={t('patchApprovalModal.title')} className="p-6">
+    <Dialog open={open} onClose={onClose} title={dialogTitle} className="p-6">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 className="text-lg font-semibold">{t('patchApprovalModal.title')}</h2>
+            <h2 className="text-lg font-semibold">{dialogTitle}</h2>
             <p className="mt-1 text-sm text-muted-foreground">{patch.title}</p>
           </div>
           <button
@@ -367,7 +373,7 @@ export default function PatchApprovalModal({
           >
             <span className="inline-flex items-center gap-2">
               {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
-              {t(/* i18n-dynamic */ actionConfig[action].labelKey)}
+              {isUnapprove ? t('patchList.actions.unapprove') : t(/* i18n-dynamic */ actionConfig[action].labelKey)}
             </span>
           </button>
         </div>

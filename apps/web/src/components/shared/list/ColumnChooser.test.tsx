@@ -1,4 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ColumnChooser, type ColumnChooserItem, type ColumnChooserProps } from './ColumnChooser';
@@ -202,6 +204,54 @@ describe('shared ColumnChooser', () => {
     expect(screen.getByTestId('column-chooser-move-up-name')).toBeDisabled();
     expect(screen.getByTestId('column-chooser-move-down-owner')).toBeDisabled();
     expect(screen.getByTestId('column-chooser-move-up-owner')).not.toBeDisabled();
+  });
+
+  describe('focus after a Show/Hide tick (#14316)', () => {
+    function Harness() {
+      const [visible, setVisible] = useState<ReadonlySet<string>>(new Set(['name', 'size', 'owner']));
+      const toggle = (id: string) =>
+        setVisible((prev) => {
+          const next = new Set(prev);
+          if (next.has(id)) next.delete(id);
+          else next.add(id);
+          return next;
+        });
+      return <ColumnChooser items={ITEMS} visibleIds={visible} onToggle={toggle} onMove={vi.fn()} onReset={vi.fn()} />;
+    }
+
+    it('hiding a column keeps focus on its checkbox, now under Hidden, and Escape still closes', async () => {
+      const user = userEvent.setup();
+      render(<Harness />);
+      await user.click(trigger());
+      await user.click(screen.getByRole('checkbox', { name: 'Hide Size' }));
+      const moved = screen.getByRole('checkbox', { name: 'Show Size' });
+      expect(within(screen.getByTestId('column-chooser-hidden')).getByRole('checkbox', { name: 'Show Size' })).toBe(moved);
+      expect(document.activeElement).toBe(moved);
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(trigger()).toHaveFocus();
+    });
+
+    it('showing a column keeps focus on its checkbox, now under Shown, and Escape still closes', async () => {
+      const user = userEvent.setup();
+      render(<Harness />);
+      await user.click(trigger());
+      await user.click(screen.getByRole('checkbox', { name: 'Show Region' }));
+      const moved = screen.getByRole('checkbox', { name: 'Hide Region' });
+      expect(within(screen.getByTestId('column-chooser-shown')).getByRole('checkbox', { name: 'Hide Region' })).toBe(moved);
+      expect(document.activeElement).toBe(moved);
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('a tick with the keyboard (Space) keeps focus the same way', async () => {
+      const user = userEvent.setup();
+      render(<Harness />);
+      await user.click(trigger());
+      screen.getByRole('checkbox', { name: 'Hide Owner' }).focus();
+      await user.keyboard(' ');
+      expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: 'Show Owner' }));
+    });
   });
 
   it('honours a custom testId prefix', () => {

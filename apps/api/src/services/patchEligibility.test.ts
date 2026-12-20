@@ -44,6 +44,11 @@ vi.mock('./configPolicyPatching', () => ({
 }));
 vi.mock('./sentry', () => ({ captureException: vi.fn() }));
 vi.mock('./oemUpdates/laneDelivery', () => ({ getVendorLaneDelivery: vi.fn() }));
+const { loadHeldMock } = vi.hoisted(() => ({ loadHeldMock: vi.fn() }));
+vi.mock('./patchHolds/resolver', async () => {
+  const match = await vi.importActual<typeof import('./patchHolds/match')>('./patchHolds/match');
+  return { ...match, loadHeldVersions: (...a: unknown[]) => loadHeldMock(...a) };
+});
 
 import { db } from '../db';
 import { getVendorLaneDelivery } from './oemUpdates/laneDelivery';
@@ -79,6 +84,8 @@ type Row = {
   reportedUpdateOwner?: string | null;
   // Whether `title` is this device's own report (or the curated catalog's).
   titleReported?: boolean;
+  // THIS device's own reported version only (no shared fallback): what holds are judged on.
+  offeredVersion?: string | null;
 };
 const row = (o: Partial<Row>): Row => ({
   devicePatchId: `dp-${o.patchId ?? P1}`, patchId: P1, externalId: 'KB1', title: 'A patch',
@@ -112,6 +119,8 @@ const ringConfig = (o: Partial<ApprovalEvaluationConfig> = {}): ApprovalEvaluati
   categoryRules: [],
   autoApprove: {},
   deferralDays: 0,
+  holdFailingVersions: true,
+  restorePreviousOnMissing: true,
   ...o,
 });
 
@@ -121,6 +130,8 @@ beforeEach(() => {
   vi.mocked(loadPolicyLocalPatchConfig).mockReset();
   vi.mocked(getVendorLaneDelivery).mockReset();
   vi.mocked(getVendorLaneDelivery).mockResolvedValue({ lane: null, classes: new Set() });
+  loadHeldMock.mockReset();
+  loadHeldMock.mockResolvedValue(new Map());
 });
 
 // Spec 4.6: Breeze patch jobs leave a class to a vendor lane only while the lane
@@ -929,6 +940,30 @@ describe('resolveDevicePatchEvaluationConfig — ring app rules (#8184)', () => 
     expect(config.ringReferenceInvalid).toBeFalsy();
   });
 
+  // #14133: the ring's outcome switches reach the evaluator config.
+  it('carries the ring switches into the config (holdFailingVersions off)', async () => {
+    vi.mocked(loadPolicyLocalPatchConfig).mockResolvedValue(local(ringResolution({
+      holdFailingVersions: false, restorePreviousOnMissing: true,
+    })) as never);
+    vi.mocked(db.select).mockReturnValueOnce(chain('limit', [{ deferralDays: 0, partnerId: PARTNER, enabled: true }]) as never);
+    const config = await resolveDevicePatchEvaluationConfig(DEV);
+    expect(config.holdFailingVersions).toBe(false);
+    expect(config.restorePreviousOnMissing).toBe(true);
+  });
+
+  it('a ring resolution without the switches, or no ring at all, defaults both to true', async () => {
+    vi.mocked(loadPolicyLocalPatchConfig).mockResolvedValue(local(ringResolution()) as never);
+    vi.mocked(db.select).mockReturnValueOnce(chain('limit', [{ deferralDays: 0, partnerId: PARTNER, enabled: true }]) as never);
+    let config = await resolveDevicePatchEvaluationConfig(DEV);
+    expect(config.holdFailingVersions).toBe(true);
+    expect(config.restorePreviousOnMissing).toBe(true);
+
+    vi.mocked(resolvePatchConfigPolicyForDevice).mockResolvedValueOnce(null as never);
+    config = await resolveDevicePatchEvaluationConfig(DEV);
+    expect(config.holdFailingVersions).toBe(true);
+    expect(config.restorePreviousOnMissing).toBe(true);
+  });
+
   it('a policy with no ring has no app rules at all and is not marked invalid', async () => {
     vi.mocked(loadPolicyLocalPatchConfig).mockResolvedValue(local(ringResolution({
       classification: 'null', valid: true, ringId: null, ringName: null, appRules: [],
@@ -1427,3 +1462,92 @@ describe('explicit decline — tie-break (#9369)', () => {
     expect(res.ineligible).toContainEqual({ patchId: P1, reason: 'explicitly_declined' });
   });
 });
+
+// #14133 (W3a Task 4): a version held for the partner is ineligible, judged on THIS device's own
+// offered version (device_patches.available_version), never the shared patches row's.
+describe('evaluatePatchInstallEligibility — version holds (#14133)', () => {
+  const EXPIRES = new Date('2027-01-10T00:00:00.000Z');
+  const approved = (...ids: string[]) => ids.map((patchId) => ({ patchId, status: 'approved', ringId: RING }));
+  const zoom = (o: Partial<Row> = {}) => row({
+    patchId: P1, source: 'third_party', externalId: 'winget:Zoom.Zoom', category: 'application',
+    packageId: 'Zoom.Zoom', version: '6.4.1', offeredVersion: '6.4.1', ...o,
+  });
+  function holds(entries: Array<{ version: string; origin: 'partner_auto' | 'partner_manual'; expiresAt?: Date | null }>) {
+    return new Map([['winget:zoom.zoom', entries.map((e) => ({
+      provider: 'winget', packageId: 'Zoom.Zoom', version: e.version, origin: e.origin,
+      reasonCode: e.origin === 'partner_auto' ? 'removes_app' : 'manual', expiresAt: e.expiresAt ?? null,
+    }))]]);
+  }
+
+  it('a held version is ineligible with held_version and holdUntil = the hold expiry', async () => {
+    loadHeldMock.mockResolvedValue(holds([{ version: '6.4.1', origin: 'partner_auto', expiresAt: EXPIRES }]));
+    mockEvaluatorReads([zoom()], approved(P1));
+    const res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig() });
+    expect(res.eligible).toEqual([]);
+    expect(res.ineligible).toEqual([{ patchId: P1, reason: 'held_version', holdUntil: EXPIRES.toISOString() }]);
+    expect(loadHeldMock).toHaveBeenCalledWith(ORG, [{ provider: 'winget', packageId: 'Zoom.Zoom' }], { includeAutomatic: true });
+  });
+
+  it('a device offered a different version of the same package is eligible', async () => {
+    loadHeldMock.mockResolvedValue(holds([{ version: '6.4.1', origin: 'partner_manual' }]));
+    mockEvaluatorReads([zoom({ offeredVersion: '6.4.2', version: '6.4.2' })], approved(P1));
+    const res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig() });
+    expect(res.eligible.map((e) => e.patchId)).toEqual([P1]);
+  });
+
+  it('judges the device\'s own version, never the shared row\'s', async () => {
+    loadHeldMock.mockResolvedValue(holds([{ version: '6.4.1', origin: 'partner_manual' }]));
+    // The shared (effective) version says 6.4.1; this device reported 6.4.2.
+    mockEvaluatorReads([zoom({ version: '6.4.1', offeredVersion: '6.4.2' })], approved(P1));
+    const res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig() });
+    expect(res.eligible.map((e) => e.patchId)).toEqual([P1]);
+  });
+
+  it('a device that reported no version is held when the package has any held version', async () => {
+    loadHeldMock.mockResolvedValue(holds([{ version: '6.4.1', origin: 'partner_manual' }]));
+    mockEvaluatorReads([zoom({ offeredVersion: null })], approved(P1));
+    const res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig() });
+    expect(res.ineligible).toEqual([{ patchId: P1, reason: 'held_version', holdUntil: null }]);
+  });
+
+  it('holdFailingVersions: false asks for manual holds only (an auto hold is ignored, a manual one obeyed)', async () => {
+    mockEvaluatorReads([zoom()], approved(P1));
+    await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig({ holdFailingVersions: false }) });
+    expect(loadHeldMock).toHaveBeenCalledWith(ORG, expect.any(Array), { includeAutomatic: false });
+
+    loadHeldMock.mockResolvedValue(holds([{ version: '6.4.1', origin: 'partner_manual' }]));
+    mockEvaluatorReads([zoom()], approved(P1));
+    const res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig({ holdFailingVersions: false }) });
+    expect(res.ineligible).toEqual([{ patchId: P1, reason: 'held_version', holdUntil: null }]);
+  });
+
+  it('a released hold (not returned by the resolver) leaves the patch eligible', async () => {
+    loadHeldMock.mockResolvedValue(new Map());
+    mockEvaluatorReads([zoom()], approved(P1));
+    const res = await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig() });
+    expect(res.eligible.map((e) => e.patchId)).toEqual([P1]);
+  });
+
+  it('reads no holds when no candidate is a winget package', async () => {
+    mockEvaluatorReads([row({ patchId: P1 })], approved(P1));
+    await evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig() });
+    expect(loadHeldMock).not.toHaveBeenCalled();
+  });
+
+  it('a hold beats a manual approval and an app rule that allows the version', async () => {
+    loadHeldMock.mockResolvedValue(holds([{ version: '6.4.1', origin: 'partner_manual' }]));
+    mockEvaluatorReads([zoom()], [{ patchId: P1, status: 'approved', ringId: null }]);
+    const res = await evaluatePatchInstallEligibility({
+      deviceId: DEV, orgId: ORG,
+      config: ringConfig({ ringAppRules: [{ source: 'third_party', packageId: 'Zoom.Zoom', action: 'pin', pinnedVersion: '9.0' }] }),
+    });
+    expect(res.ineligible).toEqual([{ patchId: P1, reason: 'held_version', holdUntil: null }]);
+  });
+
+  it('a resolver failure throws, like every other read', async () => {
+    loadHeldMock.mockRejectedValue(new Error('db down'));
+    mockEvaluatorReads([zoom()], approved(P1));
+    await expect(evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig() })).rejects.toThrow('db down');
+  });
+});
+

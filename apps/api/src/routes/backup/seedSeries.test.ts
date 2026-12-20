@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
+import { drizzle } from 'drizzle-orm/postgres-js';
+import { backupSeedSeries } from '../../db/schema';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { Hono, type Context, type Next } from 'hono';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -70,6 +72,55 @@ beforeEach(() => {
 });
 
 describe('seed series', () => {
+  it('includes files checked by the running job separately from coverage', async () => {
+    const activeJob = { phase: 'checking', phaseFiles: 1234 };
+    select.mockReturnValueOnce(chain([{ id: deviceId }])).mockReturnValueOnce(chain([{ ...series, activeJob }]));
+    const res = await get('/seed-series?deviceId=' + deviceId);
+    expect((await res.json()).data).toMatchObject([{ jobPhase: 'checking', phaseFiles: 1234 }]);
+  });
+
+  it.each([[null, 512, true], [0, 0, false], [12, 12, false]])('displays checkpoint bytes only while coverage is reset (%s)', async (bytesCovered, expected, recalculating) => {
+    const activeJob = {phase: 'waiting_for_previous_writer', writerWaitUntil: '2027-01-01T10:00:00Z'};
+    select.mockReturnValueOnce(chain([{ id: deviceId }])).mockReturnValueOnce(chain([{
+      ...series, filesCoveredOnly: 7, filesCovered: 9, bytesCovered, checkpointBytes: 512, activeJob,
+    }]));
+    const res = await get('/seed-series?deviceId=' + deviceId);
+    expect((await res.json()).data).toMatchObject([{
+      filesCoveredOnly: 7, filesCovered: 9, bytesCovered: expected, bytesRecalculating: recalculating, jobPhase: activeJob.phase, writerWaitUntil: activeJob.writerWaitUntil,
+    }]);
+  });
+
+  it.each(['pause', 'resume'])('returns the checkpoint display fallback on %s', async action => {
+    select.mockReturnValueOnce(chain([{ series: { ...series, hold: action === 'pause' ? null : 'paused' } }]))
+      .mockReturnValueOnce(chain([]));
+    const q = chain([{ ...series, bytesCovered: null, checkpointBytes: 512 }]);
+    update.mockReturnValueOnce(q);
+    expect((await (await post(action)).json()).data).toMatchObject({ bytesCovered: 512, bytesRecalculating: true });
+    const query = drizzle.mock().update(backupSeedSeries).set({ hold: null }).returning(q.returning.mock.calls[0]![0]).toSQL();
+    expect(query.sql).toContain('b.seed_series_id = "backup_seed_series"."id"');
+    expect(query.sql).toContain("j.seed_result->>'seedFilesCoveredOnly'");
+    expect(query.sql).toContain("b.coverage_kind = 'seed_checkpoint'");
+  });
+
+  it('only reuses bytes from a checkpoint belonging to this series', async () => {
+    select.mockReturnValueOnce(chain([{id: deviceId}])).mockReturnValueOnce(chain([series]));
+    await get('/seed-series?deviceId=' + deviceId);
+    const columns = select.mock.calls[1]![0];
+    const files = new PgDialect().sqlToQuery(columns.filesCoveredOnly);
+    expect(files.sql).toContain("j.seed_result->>'seedFilesCoveredOnly'");
+    expect(files.sql).toContain('b.id = "backup_seed_series"."base_snapshot_db_id"');
+    expect(files.sql).toContain('j.id = b.job_id');
+    const query = new PgDialect().sqlToQuery(columns.checkpointBytes);
+    expect(query.sql).toContain('b.seed_series_id = "backup_seed_series"."id"');
+    expect(query.sql).toContain("b.coverage_kind = 'seed_checkpoint'");
+  });
+
+  it('shows the active writer wait alongside the series phase', async () => {
+    select.mockReturnValueOnce(chain([{ id: deviceId }])).mockReturnValueOnce(chain([{...series, writerPhase: 'waiting_for_previous_writer'}]));
+    const res = await get('/seed-series?deviceId=' + deviceId);
+    expect((await res.json()).data).toMatchObject([{ phase: 'seeding', writerPhase: 'waiting_for_previous_writer' }]);
+  });
+
   it('lists only the requested device and omits storage internals', async () => {
     const list = chain([series]);
     select.mockReturnValueOnce(chain([{ id: deviceId }])).mockReturnValueOnce(list);

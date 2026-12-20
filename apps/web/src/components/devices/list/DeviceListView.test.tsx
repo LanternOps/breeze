@@ -223,6 +223,37 @@ describe('DeviceListView: the shared list with the device preset', () => {
     expect(screen.getByTestId('toolbar-stub')).toHaveAttribute('data-hidden-fields', '');
   });
 
+  it('a field the preset pins with equals is not offered as a filter on that list (#14316)', async () => {
+    serve(() => ({ rows: [summary(1)], total: 1 }));
+    const { unmount } = renderView({ context: { scope: 'org', orgId: 'org-1' }, preset: { filter: ONLINE, label: 'Online' } });
+    await findRow('host-1');
+    expect(screen.getByTestId('toolbar-stub')).toHaveAttribute('data-hidden-fields', 'orgId,status');
+    unmount();
+    renderView({ context: { scope: 'all' }, preset: { filter: WINDOWS, label: 'Windows devices' } });
+    await findRow('host-1');
+    expect(screen.getByTestId('toolbar-stub')).toHaveAttribute('data-hidden-fields', 'osType');
+  });
+
+  it('a preset that narrows a field without pinning it leaves the field offered', async () => {
+    serve(() => ({ rows: [summary(1)], total: 1 }));
+    const { unmount } = renderView({
+      context: { scope: 'all' },
+      preset: { filter: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'srv' }] }, label: 'Servers' },
+    });
+    await findRow('host-1');
+    expect(screen.getByTestId('toolbar-stub')).toHaveAttribute('data-hidden-fields', '');
+    unmount();
+    renderView({
+      context: { scope: 'all' },
+      preset: {
+        filter: { operator: 'OR', conditions: [ONLINE.conditions[0]!, WINDOWS.conditions[0]!] },
+        label: 'Online or Windows',
+      },
+    });
+    await findRow('host-1');
+    expect(screen.getByTestId('toolbar-stub')).toHaveAttribute('data-hidden-fields', '');
+  });
+
   it('a preset is a locked chip ANDed with the toolbar filter, preset first', async () => {
     const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
     renderView({ preset: { filter: WINDOWS, label: 'Windows devices' } });
@@ -351,7 +382,7 @@ describe('DeviceListView: actions', () => {
     expect(reboot.mock.calls[0]![0].map((r: DeviceSummary) => r.id)).toEqual([uuid(1), uuid(3)]);
   });
 
-  it('Wake and Disable maintenance hand the page only the rows the menu counted as eligible (#14307)', async () => {
+  it('Wake and End maintenance hand the page only the rows the menu counted as eligible (#14307)', async () => {
     serve(() => ({
       rows: [summary(1, { status: 'online' }), summary(2, { status: 'offline' }), summary(3, { status: 'maintenance' })],
       total: 3,

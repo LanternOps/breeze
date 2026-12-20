@@ -19,9 +19,13 @@
  * - two or more online: plain rows, as before.
  * With the setting off, the profiles are plain rows in the server's order.
  *
+ * The grid (#14506) draws the same VM host toggle and "N hidden" line around
+ * the host's card, with the same collapsed state, so a host collapsed in one
+ * view is collapsed in the other. It never folds multi-boot profiles.
+ *
  * A group whose members are on different pages is drawn ungrouped.
  */
-import { useCallback, useEffect, useState, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight, CornerDownRight, Link2 } from 'lucide-react';
 import type { DeviceRow } from '../../../lib/deviceList/types';
@@ -106,18 +110,31 @@ export function planLinkGroups(rows: DeviceRow[], collapseProfiles: boolean): Li
   return out;
 }
 
+/** What the grid draws above and below one device's card. */
+export interface GridParts {
+  /** The VM host toggle, or the caption naming a grouped device's lead. */
+  above?: ReactNode;
+  /** A collapsed VM host's "N hidden" line. */
+  below?: ReactNode;
+}
+
 export interface LinkGroupLayout {
   /** The device list's `arrangeRows`. */
   arrangeRows(rows: DeviceRow[]): ArrangedRow<DeviceRow>[];
-  /** For the grid: the caption over each grouped device that follows its group's lead, by device id. */
-  gridCaptions(rows: DeviceRow[]): Map<string, ReactNode>;
+  /**
+   * For the grid, by device id, from the page `arrangeRows` last laid out:
+   * the grid is handed only the drawn rows, which no longer show how many
+   * guests a collapsed host has.
+   */
+  gridParts(deviceId: string): GridParts | undefined;
 }
 
 /**
  * Collapsed VM hosts and expanded multi-boot machines are remembered for this
  * visit only, keyed by link group: every host starts expanded, every
- * multi-boot machine folded. With `grid` nothing is collapsed or folded: the
- * grid draws no toggle, so it only orders.
+ * multi-boot machine folded. The table, the cards and the grid share that
+ * state, so switching views keeps it. With `grid` multi-boot profiles are
+ * never folded: the grid draws no multi-boot toggle, it only orders them.
  */
 export function useLinkGroupLayout({
   testId,
@@ -125,6 +142,7 @@ export function useLinkGroupLayout({
   multiboot = false,
 }: {
   testId: string;
+  /** The grid view is shown (the list was handed a `gridCard`). */
   grid: boolean;
   /** Off (the default): multi-boot profiles are plain rows whatever the setting says. */
   multiboot?: boolean;
@@ -137,13 +155,14 @@ export function useLinkGroupLayout({
   const [expandedProfiles, setExpandedProfiles] = useState<ReadonlySet<string>>(() => new Set());
   const toggleHost = useCallback((groupId: string) => setCollapsedHosts((prev) => toggled(prev, groupId)), []);
   const toggleProfiles = useCallback((groupId: string) => setExpandedProfiles((prev) => toggled(prev, groupId)), []);
+  const gridPartsRef = useRef<ReadonlyMap<string, GridParts>>(new Map());
 
   const arrangeRows = useCallback(
     (rows: DeviceRow[]): ArrangedRow<DeviceRow>[] => {
-      /** Expands from the line, then gives the keyboard the toggle in the same layout (table or cards). */
+      /** Expands from the line, then gives the keyboard the toggle in the same layout (table, cards or grid). */
       const expandFromLine = (event: MouseEvent<HTMLElement>, toggleTestId: string, expand: () => void) => {
         const toggle = event.currentTarget
-          .closest('table, ul')
+          .closest(`table, ul, [data-testid="${testId}-grid"]`)
           ?.querySelector<HTMLElement>(`[data-testid="${toggleTestId}"]`);
         expand();
         if (toggle) requestAnimationFrame(() => toggle.focus());
@@ -162,7 +181,25 @@ export function useLinkGroupLayout({
         );
       };
 
+      /** The grid's caption over a grouped device that follows its group's lead. */
+      const gridCaption = (row: DeviceRow, lead: DeviceRow, vm: boolean) => (
+        <p
+          className="flex items-center gap-1 text-xs text-muted-foreground"
+          data-testid={`${testId}-grid-${vm ? 'vm-guest' : 'multiboot-member'}-${row.id}`}
+        >
+          {vm ? (
+            <CornerDownRight className="h-3.5 w-3.5" aria-hidden="true" />
+          ) : (
+            <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+          )}
+          {vm
+            ? t('deviceListV2.vmHost.guestOf', { host: rowLabel(lead) })
+            : t('deviceListV2.multiboot.profileOf', { name: rowLabel(lead) })}
+        </p>
+      );
+
       const out: ArrangedRow<DeviceRow>[] = [];
+      const parts = new Map<string, GridParts>();
       for (const entry of planLinkGroups(rows, collapseProfiles)) {
         const { row } = entry;
         switch (entry.kind) {
@@ -170,7 +207,8 @@ export function useLinkGroupLayout({
             out.push({ row });
             break;
           case 'vmGuest': {
-            if (!grid && collapsedHosts.has(entry.groupId)) break;
+            if (collapsedHosts.has(entry.groupId)) break;
+            if (grid) parts.set(row.id, { above: gridCaption(row, entry.lead, true) });
             const guestOf = t('deviceListV2.vmHost.guestOf', { host: rowLabel(entry.lead) });
             out.push({
               row,
@@ -190,49 +228,48 @@ export function useLinkGroupLayout({
           }
           case 'vmHost': {
             const { groupId, guestCount: count } = entry;
-            const closed = !grid && collapsedHosts.has(groupId);
+            const closed = collapsedHosts.has(groupId);
             const name = rowLabel(row);
             const toggleTestId = `${testId}-vm-toggle-${row.id}`;
-            out.push({
-              row,
-              grouped: true,
-              lead: (
-                <button
-                  type="button"
-                  aria-expanded={!closed}
-                  aria-label={
-                    closed
-                      ? t('deviceListV2.vmHost.show', { count, host: name })
-                      : t('deviceListV2.vmHost.hide', { count, host: name })
-                  }
-                  title={t('deviceListV2.vmHost.hostTitle', { count })}
-                  onClick={() => toggleHost(groupId)}
-                  className="inline-flex h-6 items-center gap-0.5 rounded px-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
-                  data-testid={toggleTestId}
-                >
-                  {closed ? (
-                    <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  ) : (
-                    <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                  <span className="tabular-nums" aria-hidden="true">
-                    {count}
-                  </span>
-                </button>
-              ),
-              after: closed ? (
-                <button
-                  type="button"
-                  // The line goes away on expand: focus moves to the host's toggle.
-                  onClick={(event) => expandFromLine(event, toggleTestId, () => toggleHost(groupId))}
-                  className="inline-flex items-center gap-1.5 pl-6 text-xs text-muted-foreground hover:text-foreground hover:underline"
-                  data-testid={`${testId}-vm-expand-${row.id}`}
-                >
-                  <CornerDownRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  {t('deviceListV2.vmHost.hidden', { count })}
-                </button>
-              ) : undefined,
-            });
+            const toggle = (
+              <button
+                type="button"
+                aria-expanded={!closed}
+                aria-label={
+                  closed
+                    ? t('deviceListV2.vmHost.show', { count, host: name })
+                    : t('deviceListV2.vmHost.hide', { count, host: name })
+                }
+                title={t('deviceListV2.vmHost.hostTitle', { count })}
+                onClick={() => toggleHost(groupId)}
+                className="inline-flex h-6 items-center gap-0.5 rounded px-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                data-testid={toggleTestId}
+              >
+                {closed ? (
+                  <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span className="tabular-nums" aria-hidden="true">
+                  {count}
+                </span>
+              </button>
+            );
+            const hiddenLine = closed ? (
+              <button
+                type="button"
+                // The line goes away on expand: focus moves to the host's toggle.
+                onClick={(event) => expandFromLine(event, toggleTestId, () => toggleHost(groupId))}
+                className="inline-flex items-center gap-1.5 pl-6 text-xs text-muted-foreground hover:text-foreground hover:underline"
+                data-testid={`${testId}-vm-expand-${row.id}`}
+              >
+                <CornerDownRight className="h-3.5 w-3.5" aria-hidden="true" />
+                {t('deviceListV2.vmHost.hidden', { count })}
+              </button>
+            ) : undefined;
+            out.push({ row, grouped: true, lead: toggle, after: hiddenLine });
+            // Outside the card, so a click on either never reaches the card's own.
+            if (grid) parts.set(row.id, { above: <div className="flex items-center">{toggle}</div>, below: hiddenLine });
             break;
           }
           case 'profileLead': {
@@ -313,6 +350,7 @@ export function useLinkGroupLayout({
             break;
           }
           case 'profile': {
+            if (grid) parts.set(row.id, { above: gridCaption(row, entry.lead, false) });
             if (!entry.foldable) {
               out.push({ row, grouped: true, lead: offlineMark(row) });
               break;
@@ -337,38 +375,13 @@ export function useLinkGroupLayout({
           }
         }
       }
+      if (grid) gridPartsRef.current = parts;
       return out;
     },
     [collapseProfiles, collapsedHosts, expandedProfiles, grid, t, testId, toggleHost, toggleProfiles],
   );
 
-  const gridCaptions = useCallback(
-    (rows: DeviceRow[]): Map<string, ReactNode> => {
-      const captions = new Map<string, ReactNode>();
-      for (const entry of planLinkGroups(rows, collapseProfiles)) {
-        if (entry.kind !== 'vmGuest' && entry.kind !== 'profile') continue;
-        const vm = entry.kind === 'vmGuest';
-        captions.set(
-          entry.row.id,
-          <p
-            className="flex items-center gap-1 text-xs text-muted-foreground"
-            data-testid={`${testId}-grid-${vm ? 'vm-guest' : 'multiboot-member'}-${entry.row.id}`}
-          >
-            {vm ? (
-              <CornerDownRight className="h-3.5 w-3.5" aria-hidden="true" />
-            ) : (
-              <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
-            )}
-            {vm
-              ? t('deviceListV2.vmHost.guestOf', { host: rowLabel(entry.lead) })
-              : t('deviceListV2.multiboot.profileOf', { name: rowLabel(entry.lead) })}
-          </p>,
-        );
-      }
-      return captions;
-    },
-    [collapseProfiles, t, testId],
-  );
+  const gridParts = useCallback((deviceId: string) => gridPartsRef.current.get(deviceId), []);
 
-  return { arrangeRows, gridCaptions };
+  return { arrangeRows, gridParts };
 }

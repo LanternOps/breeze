@@ -314,7 +314,7 @@ func ensureDir(path string, mode os.FileMode, private bool) error {
 // winAttrs is accepted and ignored here: Windows file attributes have no
 // Unix equivalent, so a Windows manifest restored onto Linux/macOS simply
 // drops them (the same way Owner is dropped in the other direction).
-func installFile(base, relative, source string, mode os.FileMode, modTime time.Time, owner *Owner, _ uint32, sec *SecurityApplier, removeSource bool, input *os.File) ([]error, error) {
+func installFile(base, relative, source string, mode os.FileMode, modTime time.Time, owner *Owner, _ uint32, sec *SecurityApplier, removeSource bool, input *os.File, wrap func(io.Reader) io.Reader) ([]error, error) {
 	baseFD, err := openAbsoluteDir(base, true, 0o755)
 	if err != nil {
 		return nil, fmt.Errorf("open target base: %w", err)
@@ -355,7 +355,11 @@ func installFile(base, relative, source string, mode os.FileMode, modTime time.T
 		}
 	}()
 
-	if _, err := io.Copy(temp, src); err != nil {
+	var content io.Reader = src
+	if wrap != nil {
+		content = wrap(content)
+	}
+	if _, err := io.Copy(temp, content); err != nil {
 		return nil, fmt.Errorf("copy staging file: %w", err)
 	}
 	var warnings []error

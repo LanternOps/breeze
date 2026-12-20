@@ -1888,6 +1888,54 @@ const makeConfig = (overrides: Partial<TicketConfig> = {}): TicketConfig => ({
   ...overrides
 });
 
+describe('TicketWorkbench status select offers only allowed transitions (#14316)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fetchConfigMock.mockResolvedValue(null);
+  });
+
+  const optionValues = (select: HTMLElement) =>
+    Array.from(select.querySelectorAll('option')).map((o) => (o as HTMLOptionElement).value);
+
+  it('an open ticket does not offer New', async () => {
+    mockTicketApi({ 'tk-1': makeTicket({ status: 'open' }) });
+    render(<TicketWorkbench ticketId="tk-1" />);
+    const select = await screen.findByTestId('ticket-workbench-status');
+    expect(optionValues(select)).toEqual(['open', 'pending', 'on_hold', 'resolved', 'closed']);
+  });
+
+  it('a resolved ticket offers only itself, open and closed', async () => {
+    mockTicketApi({ 'tk-1': makeTicket({ status: 'resolved' }) });
+    render(<TicketWorkbench ticketId="tk-1" />);
+    const select = await screen.findByTestId('ticket-workbench-status');
+    expect(optionValues(select)).toEqual(['open', 'resolved', 'closed']);
+  });
+
+  it('a closed ticket offers itself and open, and its current status is present', async () => {
+    mockTicketApi({ 'tk-1': makeTicket({ status: 'closed' }) });
+    render(<TicketWorkbench ticketId="tk-1" />);
+    const select = await screen.findByTestId('ticket-workbench-status');
+    expect(optionValues(select)).toEqual(['open', 'closed']);
+  });
+
+  it('config path keeps same-core custom statuses and omits unreachable core groups', async () => {
+    fetchConfigMock.mockResolvedValue(makeConfig({
+      statuses: [
+        ...makeConfig().statuses,
+        { id: 'st-triage', name: 'Triage', coreStatus: 'open', color: null, sortOrder: 1, isSystem: false, isActive: true },
+      ],
+    }));
+    mockTicketApi({ 'tk-1': makeTicket({ status: 'open' }) });
+    render(<TicketWorkbench ticketId="tk-1" />);
+    const select = await screen.findByTestId('ticket-workbench-status');
+    await waitFor(() => expect(select.querySelectorAll('optgroup').length).toBeGreaterThan(0));
+    expect(screen.getByRole('option', { name: 'Triage' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Open' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'New' })).toBeNull();
+    expect(screen.getByRole('option', { name: 'Waiting on customer' })).toBeInTheDocument();
+  });
+});
+
 describe('TicketWorkbench custom-status select (config path)', () => {
   beforeEach(() => {
     vi.clearAllMocks();

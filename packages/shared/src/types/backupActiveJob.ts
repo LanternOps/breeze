@@ -7,6 +7,10 @@
 export type ActiveBackupJob = {
   id: string;
   status: 'pending' | 'running';
+  /** Current helper activity, when reported by a running job. */
+  phase?: string | null;
+  bytesProcessed?: number | null;
+  phaseFiles?: number | null;
   /** The seed series this job belongs to; null for an ordinary job. Absent on an older API. */
   seedSeriesId?: string | null;
   backupMode: string | null;
@@ -34,4 +38,6 @@ export type ActiveBackupJob = {
    * waiting. Absent on an older API during a rolling deploy.
    */
   writerWaitUntil?: string | null;
+  /** The agent is waiting even when the API cannot estimate the release time. */
+  writerPhase?: 'waiting_for_previous_writer';
 };

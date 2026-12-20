@@ -41,7 +41,7 @@ func (m *manifestUpload) check(name string) error {
 
 // The staging parent can be shared. Check its name for substitution, but
 // read exclusively from the pinned handle, even after a successful check.
-// Providers only get a path in our own private directory in the OS temp area.
+// Providers only get a path in our own private directory in the run scratch area.
 func (s *fileSpool) withManifestUpload(ctx context.Context, reader *os.File, digest providers.UploadDigest, publish func(*manifestUpload) error) (err error) {
 	held, err := reader.Stat()
 	if err != nil {
@@ -54,9 +54,13 @@ func (s *fileSpool) withManifestUpload(ctx context.Context, reader *os.File, dig
 		return errors.New("manifest staging file size changed")
 	}
 	need := uint64(digest.Size)
-	dir, err := os.MkdirTemp("", "breeze-manifest-*")
+	parent := backupScratch(ctx)
+	if parent == "" {
+		parent = os.TempDir()
+	}
+	dir, err := os.MkdirTemp(parent, "breeze-manifest-*")
 	if err != nil {
-		return extsort.WriteError(os.TempDir(), need, err)
+		return extsort.WriteError(parent, need, err)
 	}
 	defer func() {
 		if removeErr := os.RemoveAll(dir); removeErr != nil {

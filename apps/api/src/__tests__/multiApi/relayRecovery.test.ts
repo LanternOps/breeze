@@ -22,7 +22,7 @@ import {
 const API_1_CONTAINER = 'breeze-multi-api-1';
 const REDIS_CONTAINER = 'breeze-multi-api-redis';
 const RELAY_RUNNING = 'breeze_agent_command_relay_consumer_running';
-/** The proxy's check interval plus its timeout (docker/Caddyfile.multi-api.test), with a margin. */
+/** The proxy's check interval plus its timeout (docker/render-caddy-api-slots.sh), with a margin. */
 const PROXY_CHECK_MS = 6_000;
 
 async function status(url: string, init?: RequestInit): Promise<number> {

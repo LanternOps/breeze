@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/breeze-rmm/agent/internal/remote/tools"
 	"github.com/breeze-rmm/agent/internal/websocket"
 )
 
@@ -285,6 +286,14 @@ func (j *commandJournal) Recover(outbox *backupResultOutbox) int {
 			// zero would persist a false "exited 0".
 			ExitCode: 1,
 			Error:    interruptedCommandError,
+		}
+		switch entry.Type {
+		case tools.CmdBackupRun:
+			synthetic.Error = "Backup stopped because the agent was updated or restarted. The next run can resume from the last available checkpoint."
+		case tools.CmdBackupRestore:
+			synthetic.Error = "The agent restarted during this restore. Check the restored files before starting another restore."
+		case tools.CmdBackupVerify, tools.CmdBackupTestRestore:
+			synthetic.Error = "The agent restarted during verification. Run verification again."
 		}
 		// A command type that keeps its own durable record can say more than
 		// "interrupted" (oem_update_run: lane, tool and stage).

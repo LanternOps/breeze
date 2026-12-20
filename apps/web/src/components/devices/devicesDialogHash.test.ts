@@ -10,6 +10,12 @@ describe('devices dialog hash', () => {
     expect(hashWithDialog('', 'import-definitions')).toBe('#import-definitions');
   });
 
+  it('keeps the grid view key while a dialog opens and closes (#14316)', () => {
+    expect(hashWithDialog('#filters=abc&view=grid', 'add-device')).toBe('#add-device&filters=abc&view=grid');
+    expect(hashWithDialog('#add-device&filters=abc&view=grid', null)).toBe('#filters=abc&view=grid');
+    expect(dialogInHash('view=grid')).toBeNull();
+  });
+
   it('opening a dialog replaces another dialog token', () => {
     expect(hashWithDialog('#add-device&list=classic', 'add-network-asset')).toBe('#add-network-asset&list=classic');
   });

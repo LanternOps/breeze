@@ -251,7 +251,7 @@ export default function LogSearch() {
       row.log.source,
       row.log.eventId ?? '',
       row.log.message,
-      row.device?.hostname ?? row.log.deviceId,
+      row.device?.displayName || row.device?.hostname || row.log.deviceId,
       row.site?.name ?? '',
     ]);
 
@@ -446,7 +446,7 @@ export default function LogSearch() {
                   <td className="max-w-[640px] px-3 py-2 text-xs leading-relaxed">{row.log.message}</td>
                   <td className="px-3 py-2 text-xs">
                     <DeviceCell
-                      device={{ id: row.log.deviceId, name: row.device?.hostname ?? row.log.deviceId }}
+                      device={{ id: row.log.deviceId, name: row.device?.displayName || row.device?.hostname || row.log.deviceId }}
                       showOrg={false}
                       className="[&_a]:text-xs"
                     />

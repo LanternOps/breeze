@@ -34,6 +34,8 @@ import MaintenanceModeDialog from './MaintenanceModeDialog';
 import { isInMaintenance } from '../../lib/maintenanceResource';
 import { navigateTo } from '@/lib/navigation';
 import { useHashState } from '@/lib/useHashState';
+import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
+import { replaceUrl } from '@/lib/replaceUrl';
 import { ENABLE_ENDPOINT_MESSAGING } from '@/lib/featureFlags';
 import { useFeatureAvailable } from '@/lib/featureMaturity';
 import type { DeviceRow } from '@/lib/deviceList/types';
@@ -48,7 +50,7 @@ import {
 } from './list/DeviceListView';
 import { ActionMenu } from '../shared/ActionMenu';
 import { useCollapseLinkedProfilesItem } from './list/collapseLinkedProfilesItem';
-import { dialogInHash, dialogSiteInHash, setDevicesDialogHash } from './devicesDialogHash';
+import { DEVICES_DIALOG_TOKENS, dialogInHash, dialogSiteInHash, setDevicesDialogHash } from './devicesDialogHash';
 import { gatingActionId, type DeviceActionId } from './list/deviceActions';
 import { deviceRowToLegacyDevice } from './list/deviceRowToLegacyDevice';
 import ProgressBar from '../shared/ProgressBar';
@@ -73,6 +75,15 @@ import { asList } from '@/lib/asList';
 import '../../lib/i18n';
 
 type ViewMode = 'list' | 'grid';
+
+// Grid view is kept in the hash as `view=grid` (absent: list), beside the
+// list's keys and a dialog token, so it survives a reload (#14316). A key/value
+// pair, not a bare token, so the hash grammar never reads it as a tab.
+const VIEW_HASH_KEY = 'view';
+
+function viewModeInHash(hash: string): ViewMode {
+  return parseHashGrammar(hash, DEVICES_DIALOG_TOKENS).params[VIEW_HASH_KEY]?.[0] === 'grid' ? 'grid' : 'list';
+}
 
 type Org = {
   id: string;
@@ -431,7 +442,13 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   const [deviceGroups, setDeviceGroups] = useState<DeviceGroup[]>([]);
   // A pinned or hosted list draws at once; its pickers fill in when their reads land.
   const [loading, setLoading] = useState(!pinnedOrgId && !hosted);
-  const [viewMode, setViewMode] = useState<ViewMode>('list');
+  // Inside another page the hash is the host's and there is no toggle: always the list.
+  const [viewMode, setViewMode] = useHashState<ViewMode>('list', (h) => (inHost ? 'list' : viewModeInHash(h)));
+  const chooseViewMode = (mode: ViewMode) => {
+    setViewMode(mode);
+    const next = writeHashKeys(window.location.hash, { [VIEW_HASH_KEY]: mode === 'grid' ? ['grid'] : null }, DEVICES_DIALOG_TOKENS);
+    if (next !== window.location.hash) replaceUrl(window.location.pathname + window.location.search + next);
+  };
   // The new list (#13852) reads one page at a time from POST /devices/query.
   // The grid view draws the new list's page as cards.
 
@@ -2051,11 +2068,25 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   // #9035: the list/grid toggle lives in each view's header strip (the table's
   // for list, the grid's own for grid) instead of the page header.
   const collapseLinkedItem = useCollapseLinkedProfilesItem('devices-page-collapse-linked');
+  // Offline boot profiles fold out of sight only where the earlier list
+  // folded them: this page and an organization's Devices list (#14464), and a
+  // site's (#14516), both pinned lists.
+  const multibootGroups = !hosted;
+  // A pinned list folds by the same setting but has no page header, so its
+  // "More actions" menu rides at the end of the list's toolbar (#14506).
+  const pinnedListMenu = pinned && multibootGroups ? (
+    <ActionMenu
+      label={t('devicesPage.moreActions')}
+      testId="devices-page-more"
+      triggerClassName="flex h-8 w-8 items-center justify-center rounded-md border transition hover:bg-muted"
+      items={[collapseLinkedItem]}
+    />
+  ) : undefined;
   const viewToggle = (
     <div className="flex rounded-md border">
       <button
         type="button"
-        onClick={() => setViewMode('list')}
+        onClick={() => chooseViewMode('list')}
         aria-pressed={viewMode === 'list'}
         className={`flex h-8 w-8 items-center justify-center rounded-l-md transition ${
           viewMode === 'list' ? 'bg-muted' : 'hover:bg-muted/50'
@@ -2067,7 +2098,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       </button>
       <button
         type="button"
-        onClick={() => setViewMode('grid')}
+        onClick={() => chooseViewMode('grid')}
         aria-pressed={viewMode === 'grid'}
         className={`flex h-8 w-8 items-center justify-center rounded-r-md transition ${
           viewMode === 'grid' ? 'bg-muted' : 'hover:bg-muted/50'
@@ -2259,7 +2290,8 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       {/* A pinned or hosted list sits inside its host page, which has its own header. */}
       {!inHost && (
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0">
+        {/* #14316: the title takes the room the buttons leave; the buttons keep their size. */}
+        <div className="min-w-0 flex-1">
           {/* #9035: the scope rides in the heading instead of a separate
               layout line above the banner (ContextScopeLine skips /devices). */}
           <h1 data-testid="devices-heading" className="text-xl font-semibold tracking-tight">
@@ -2276,7 +2308,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           </p>
         </div>
         {!listV2Denied && (
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-3">
             <button
               type="button"
               data-testid="devices-page-refresh"
@@ -2299,10 +2331,11 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
               aria-label={t('devicesPage.importFromRmm')}
               className="flex items-center gap-2 whitespace-nowrap rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted sm:px-4"
             >
-              {/* #9037: at phone width the full label wrapped to four lines. */}
+              {/* #9037: at phone width the full label wrapped to four lines. #14316: below
+                  xl it squeezed the title, so the short label runs up to xl. */}
               <Upload className="h-4 w-4 sm:hidden" aria-hidden="true" />
-              <span className="sm:hidden">{t('devicesPage.importFromRmmShort')}</span>
-              <span className="hidden sm:inline">{t('devicesPage.importFromRmm')}</span>
+              <span className="xl:hidden">{t('devicesPage.importFromRmmShort')}</span>
+              <span className="hidden xl:inline">{t('devicesPage.importFromRmm')}</span>
             </button>
             )}
             <AddAssetMenu
@@ -2346,10 +2379,8 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
         toolbarOptions={{ orgs, sites, groups: deviceGroups, softwareOptions, onSoftwareSearch: handleSoftwareSearch }}
         groupReview={!inHost}
-        // Offline boot profiles fold out of sight only where the earlier list
-        // folded them: this page and an organization's Devices list (#14464).
-        multibootGroups={!hosted}
-        toolbarEnd={inHost ? undefined : viewToggle}
+        multibootGroups={multibootGroups}
+        toolbarEnd={inHost ? pinnedListMenu : viewToggle}
         effectiveAgentVersionByOrgId={effectiveAgentVersionByOrgId}
         refreshKey={listV2RefreshKey + (hosted?.list.refreshKey ?? 0)}
         onAccessDenied={handleListV2AccessDenied}

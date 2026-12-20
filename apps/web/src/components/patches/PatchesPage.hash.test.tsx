@@ -118,6 +118,24 @@ describe('PatchesPage hash grammar (#9791 C)', () => {
     expect(screen.queryByRole('combobox', { name: 'Compliance status filter' })).toBeNull();
   });
 
+  it('#missing-apps selects the Missing apps tab and mounts its device list (#14132)', async () => {
+    window.history.replaceState({}, '', '/patches#missing-apps');
+    render(<PatchesPage />);
+    await waitFor(() => expect(activeTabText().trim()).toMatch(/missing apps/i));
+    await screen.findByTestId('missing-apps-list');
+    expect(window.location.hash).toBe('#missing-apps');
+  });
+
+  it('#held-versions selects the Held versions tab, after Patches (#14134)', async () => {
+    window.history.replaceState({}, '', '/patches#held-versions');
+    render(<PatchesPage />);
+    await waitFor(() => expect(activeTabText().trim()).toMatch(/held versions/i));
+    await screen.findByTestId('held-versions-tab');
+    expect(window.location.hash).toBe('#held-versions');
+    const labels = screen.getAllByRole('button').map((b) => b.textContent?.trim());
+    expect(labels.indexOf('Held versions')).toBe(labels.indexOf('Patches') + 1);
+  });
+
   // #10083: a header org switch re-renders the page in place. The page keeps
   // its tab and status filter (org-agnostic) and drops a selected patch id.
   it('offers its tab and status filter to an org switch, and withdraws on unmount (#10083)', async () => {

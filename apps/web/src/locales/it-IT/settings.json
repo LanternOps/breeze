@@ -3320,6 +3320,7 @@
           "managed_by_vendor_updates": "Gestita dagli aggiornamenti del produttore",
           "blocked_by_app_rule": "Bloccato da una regola dell'app",
           "blocked_by_feature_update_policy": "Escluso dal criterio dell'anello per gli aggiornamenti delle funzionalità di Windows",
+          "held_version": "Questa versione è trattenuta",
           "awaiting_manual_approval": "In attesa di approvazione manuale",
           "awaiting_device_report": "In attesa di una nuova segnalazione del dispositivo",
           "explicitly_declined": "Rifiutato esplicitamente",

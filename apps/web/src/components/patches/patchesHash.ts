@@ -3,7 +3,7 @@
 //   #<tab>[/<selection>][&status=<compliance status>][&state=<vendor state>][&lane=<vendor>]
 //
 // Tabs: compliance (default, empty hash), patches (`#patches/<patchId>` opens
-// the details drawer), rings, jobs, vendor-updates. `#compliance&status=failed` and
+// the details drawer), held-versions, rings, jobs, missing-apps, vendor-updates. `#compliance&status=failed` and
 // `#status=failed` mean the same thing: the compliance tab is the default.
 // `state` and `lane` are a link into the Vendor updates tab (#11074); the tab
 // turns them into its device list's own filter (`vendor.filters`).
@@ -20,7 +20,7 @@ export const COMPLIANCE_LIST_HASH_PREFIX = 'devices';
 /** Prefix of the Vendor updates device list's hash keys (`vendor.filters`, …): its own, so the tabs never share a filter. */
 export const VENDOR_UPDATES_LIST_HASH_PREFIX = 'vendor';
 
-export const PATCHES_TABS = ['rings', 'patches', 'compliance', 'jobs', 'vendor-updates'] as const;
+export const PATCHES_TABS = ['rings', 'patches', 'held-versions', 'compliance', 'jobs', 'missing-apps', 'vendor-updates'] as const;
 export type PatchesTab = (typeof PATCHES_TABS)[number];
 
 /**

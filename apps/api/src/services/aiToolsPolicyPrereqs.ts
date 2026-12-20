@@ -271,6 +271,8 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
           appRules: { type: 'array', items: { type: 'object' }, description: '[{source:"third_party"|"custom"|"linux",packageId,action:"block"|"pin",pinnedVersion (pin),displayName?}]. Linux: apt/dnf name. 200 unique max; update replaces.' },
           featureUpdates: { type: 'object', description: '{mode:"block"|"allow"|"pin", product:"windows-11"|"windows-10", targetVersion:"25H2"} (pin needs both). Default block. Pin sets WUfB target release.' },
           autoApprove: { type: 'object', description: "enabled, severities, deferralDays, thirdPartyApps, thirdPartyDeferralDays. Enabled needs severities or thirdPartyApps; omitted third-party fields persist." },
+          holdFailingVersions: { type: 'boolean', description: 'Hold an app version that fails on devices (default true)' },
+          restorePreviousOnMissing: { type: 'boolean', description: 'Reinstall the previous version if an update removes the app (default true)' },
           enabled: { type: 'boolean', description: 'Whether ring is active (for update)' },
           limit: { type: 'number', description: 'Max results for list (default 25, max 100)' },
         },
@@ -378,6 +380,9 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
           autoApprove,
           appRules,
           featureUpdates,
+          // Outcome switches (#14133); omitted = on (the column default).
+          holdFailingVersions: typeof input.holdFailingVersions === 'boolean' ? input.holdFailingVersions : true,
+          restorePreviousOnMissing: typeof input.restorePreviousOnMissing === 'boolean' ? input.restorePreviousOnMissing : true,
           createdBy: auth.user.id,
         }).returning();
         const ring = rows[0];
@@ -428,6 +433,8 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
           if ('error' in validated) return JSON.stringify({ error: validated.error });
           updates.featureUpdates = validated.value;
         }
+        if (typeof input.holdFailingVersions === 'boolean') updates.holdFailingVersions = input.holdFailingVersions;
+        if (typeof input.restorePreviousOnMissing === 'boolean') updates.restorePreviousOnMissing = input.restorePreviousOnMissing;
         if (typeof input.enabled === 'boolean') updates.enabled = input.enabled;
 
         await db

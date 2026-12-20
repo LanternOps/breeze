@@ -447,9 +447,9 @@
         "confirm": "Kapatma"
       },
       "exitMaintenance": {
-        "title": "Bakım Modundan Çık",
-        "message": "{{hostname}} için bakım modundan çıkmak istediğinizden emin misiniz?",
-        "confirm": "Bakımdan Çık"
+        "title": "Bakım modunu bitir",
+        "message": "{{hostname}} için bakım modunu bitirmek istiyor musunuz?",
+        "confirm": "Bakım modunu bitir"
       },
       "enterMaintenance": {
         "title": "Bakım Moduna Girin",
@@ -2204,6 +2204,7 @@
       "excludedSourceTitle": "Yama ilkesinin kaynakları bu yamayı kapsamıyor; bu yüzden zamanlanmış yama çalıştırmaları onu atlar.",
       "excludedCategoryTitle": "{{ring}} güncelleme halkası bu yamanın kategorisini hariç tutuyor; bu yüzden zamanlanmış yama çalıştırmaları onu atlar.",
       "excludedAppRuleTitle": "Bağlantılı Güncelleme Halkasındaki bir uygulama engelleme veya sabitleme kuralı bu yamayı bekletiyor; bu yüzden zamanlanmış yama çalıştırmaları onu atlar.",
+      "excludedHeldVersionTitle": "Bu sürüm tutuluyor, bu yüzden zamanlanmış yüklemeler tutma süresi dolana veya kaldırılana kadar onu atlar.",
       "excludedRingReferenceTitle": "Bekletiliyor: bu cihazın yama ilkesi artık var olmayan veya bu iş ortağı için kullanılamayan bir güncelleme halkasına bağlı. Yamalamaya devam etmek için ilkenin güncelleme halkasını düzeltin.",
       "excludedUserScopeTitle": "Yüklenemez: bu, Breeze'in henüz uygulayamadığı kullanıcı başına bir yükleme olduğundan hiçbir yama çalıştırması onu yüklemez.",
       "excludedFeatureUpdateTitle": "{{ring}} güncelleme halkası bu Windows özellik sürümünü engelliyor (veya cihazları başka bir sürüme sabitliyor), bu nedenle zamanlanmış yama çalıştırmaları bunu atlar.",
@@ -2217,9 +2218,24 @@
       "noRingLine": "Bu cihaz için geçerli bir güncelleme halkası yok. Yamalar yalnızca el ile onaydan sonra yüklenir.",
       "unavailable": "Güncelleme halkası onayları değerlendirilemedi. Rozetler yalnızca el ile onayları gösteriyor.",
       "autoApprovedUserScopeTitle": "{{ring}} bu yamayı onaylıyor, ancak bu, Breeze'in henüz uygulayamadığı kullanıcı başına bir yükleme.",
-      "otherRingApprovalTitle": "Bu yamanın farklı bir güncelleme halkası için el ile onayı var ve bu onay {{ring}} için geçerli değil. Zamanlanmış çalıştırmalar burada onu atlar; Yükle düğmesi ise yine de kabul eder."
+      "otherRingApprovalTitle": "Bu yamanın farklı bir güncelleme halkası için el ile onayı var ve bu onay {{ring}} için geçerli değil. Zamanlanmış çalıştırmalar burada onu atlar; Yükle düğmesi ise yine de kabul eder.",
+      "held": "Bekletiliyor",
+      "heldUntil": "{{date}} tarihine kadar bekletiliyor"
     },
-    "installPatchRingManagedTitle": "{{name}}, {{ring}} güncelleme halkası tarafından yönetilir ve bir sonraki zamanlanmış yama çalıştırmasıyla yüklenir. Şimdi yüklemek için el ile onay gerekir."
+    "installPatchRingManagedTitle": "{{name}}, {{ring}} güncelleme halkası tarafından yönetilir ve bir sonraki zamanlanmış yama çalıştırmasıyla yüklenir. Şimdi yüklemek için el ile onay gerekir.",
+    "heldInstall": {
+      "title": "Bekletilen sürüm kurulsun mu?",
+      "confirm": "Yine de kur",
+      "item": "{{name}} {{version}} bekletiliyor: {{why}}.",
+      "question_one": "Bu cihaza yine de kurulsun mu?",
+      "question_other": "Bu cihaza yine de kurulsun mu?",
+      "agentTooOld": "Bu cihazın aracısı, bu kurulumdaki bir paketin bekletilen sürümlerini denetlemek için çok eski. Aracıyı güncelleyip yeniden deneyin.",
+      "why": {
+        "removesApp": "cihazlarda uygulamayı kaldırdı",
+        "failsToInstall": "cihazlarda kurulamadı",
+        "manual": "elle bekletildi"
+      }
+    }
   },
   "devicePerformanceGraphs": {
     "description": "Zaman içinde CPU, RAM, disk kullanımı ve ağ bant genişliği",
@@ -2476,7 +2492,6 @@
     },
     "noOutput": "Çıkış yok",
     "output": "Çıkış",
-    "queuedExpired": "Süresi doldu: {{when}}",
     "queuedExpires": "Sona erme: {{when}}",
     "refreshing": "Yenileniyor...",
     "runAgain": "Tekrar çalıştır",
@@ -3032,6 +3047,7 @@
         "vendor": "Yazılım sağlayıcısı"
       },
       "logShippingFailing": "Günlük gönderimi başarısız",
+      "hasBrokenInstall": "Güncellemeden sonra uygulama eksik",
       "networkIsolation": {
         "active": "Yalıtılmış"
       },
@@ -3116,6 +3132,7 @@
         "vendor": "Yazılım sağlayıcısı"
       },
       "logShippingFailing": "Günlük gönderimi başarısız",
+      "hasBrokenInstall": "Güncellemeden sonra uygulama eksik",
       "networkIsolation": {
         "active": "Yalıtılmış"
       },
@@ -3217,6 +3234,7 @@
         "vendor": "Yazılım sağlayıcısı"
       },
       "logShippingFailing": "Günlük gönderimi başarısız",
+      "hasBrokenInstall": "Güncellemeden sonra uygulama eksik",
       "networkIsolation": {
         "active": "Yalıtılmış"
       },
@@ -5654,7 +5672,7 @@
       "runScript": "Betik çalıştır",
       "deploySoftware": "Yazılım dağıt",
       "maintenanceOn": "Bakımı etkinleştir",
-      "maintenanceOff": "Bakımı devre dışı bırak",
+      "maintenanceOff": "Bakım modunu bitir",
       "moveSite": "Konuma taşı",
       "addToGroup": "Gruba ekle",
       "removeFromGroup": "Gruptan çıkar",

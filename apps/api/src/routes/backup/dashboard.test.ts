@@ -47,6 +47,7 @@ vi.mock('../../db/schema', () => ({
   },
   STALE_BACKUP_REAP_MARKER: '[stale-backup-reaper]',
   backupJobs: {
+    seedResult: 'backup_jobs.seed_result',
     id: 'backup_jobs.id',
     orgId: 'backup_jobs.org_id',
     deviceId: 'backup_jobs.device_id',
@@ -96,6 +97,7 @@ vi.mock('../../middleware/auth', () => ({
 }));
 
 vi.mock('drizzle-orm', () => ({
+  getTableColumns: (table: unknown) => table,
   and: (...conditions: unknown[]) => ({ op: 'and', conditions }),
   eq: (column: unknown, value: unknown) => ({ op: 'eq', column, value }),
   gte: (column: unknown, value: unknown) => ({ op: 'gte', column, value }),
@@ -142,6 +144,15 @@ vi.mock('../../services/backupStoredBytes', () => ({
 
 describe('backup dashboard routes', () => {
   let app: Hono;
+
+  it('rejects a malformed path ID for deviceId', async () => {
+    const res = await app.request('/backup/status/0c1fc9b7-', { headers: { Authorization: 'Bearer token' } });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({
+      error: expect.any(String),
+      details: { formErrors: [], fieldErrors: { deviceId: [expect.any(String)] } },
+    });
+  });
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -333,12 +344,14 @@ describe('backup dashboard routes', () => {
           id: 'job-bad', status: 'failed', backupMode: 'file',
           totalSize: 2000, transferredSize: 1500, baseSnapshotId: null, fullBackupReason: 'base_expired',
         }),
+        makeRecentJob({ id: 'job-live', status: 'running', phase: 'preparing' }),
       ]));
 
     const res = await app.request('/backup/dashboard');
 
     expect(res.status).toBe(200);
     const { data } = await res.json();
+    expect(data.latestJobs[2].phase).toBe('preparing');
     expect(data.latestJobs[0].dataAccounting).toMatchObject({ uploadedBytes: 100, reusedBytes: 900, runKind: 'incremental' });
     expect(data.latestJobs[1].dataAccounting).toMatchObject({
       uploadedBytes: null,
@@ -357,7 +370,7 @@ describe('backup dashboard routes', () => {
       .mockReturnValueOnce(chainMock([{ completed: 1, failed: 1, running: 0, pending: 0 }]))
       .mockReturnValueOnce(chainMock([
         makeRecentJob({ id: 'job-bad', status: 'failed', errorLog: 'failed to upload file to s3: SlowDown' }),
-        makeRecentJob({ id: 'job-ok', status: 'completed', errorLog: null }),
+        makeRecentJob({ id: 'job-ok', status: 'completed', errorLog: null, warning: 'Check the file list' }),
       ]));
 
     const res = await app.request('/backup/dashboard');
@@ -366,6 +379,13 @@ describe('backup dashboard routes', () => {
     const { data } = await res.json();
     expect(data.latestJobs[0].failureCategory).toBe('storage');
     expect(data.latestJobs[1]).toHaveProperty('failureCategory', null);
+    expect(data.latestJobs[1]).toMatchObject({ warning: 'Check the file list', errorLog: null });
+    expect(selectMock).toHaveBeenCalledWith(expect.objectContaining({
+      job: expect.objectContaining({ warning: expect.objectContaining({ values: ['backup_jobs.seed_result'] }) }),
+    }));
+    expect(selectMock).not.toHaveBeenCalledWith(expect.objectContaining({
+      job: expect.objectContaining({ seedResult: expect.anything() }),
+    }));
     expect(data.latestJobs[0]).toHaveProperty('failureCause', null);
     expect(data.latestJobs[1]).toHaveProperty('failureCause', null);
   });
@@ -1220,6 +1240,8 @@ describe('backup dashboard routes', () => {
       expect(data.lastFailureCategory).toBe('agent');
       expect(data.lastJob.failureCause).toBe('helper_stopped');
       expect(data.lastFailureCause).toBe('helper_stopped');
+      expect(data.lastJob.errorLog).toBe('The session with the backup helper ended early. Run the backup again.');
+      expect(data.lastJob.errorDetail).toBe('backup helper exited unexpectedly');
     });
 
     it('classifies lastFailure from the failed run when a later run succeeded', async () => {
@@ -1469,8 +1491,11 @@ describe('backup dashboard routes', () => {
       selectMock
         .mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }]))
         .mockReturnValueOnce(chainMock([
-          inFlight({ id: 'job-waiting', transferredSize: 0 }),
-          inFlight({ id: 'job-moving', startedAt: new Date('2026-11-05T10:02:00.000Z') }),
+          inFlight({
+            id: 'job-waiting', transferredSize: 0, startedAt: new Date('2026-11-05T10:03:00.000Z'),
+            phase: 'waiting_for_previous_writer', writerPhase: 'waiting_for_previous_writer',
+          }),
+          inFlight({ id: 'job-moving', phase: 'recovering', startedAt: new Date('2026-11-05T10:02:00.000Z') }),
         ]))
         .mockReturnValueOnce(chainMock([])) // resumedAt
         .mockReturnValueOnce(chainMock([mine('s-new', 'job-waiting', 'snap-1'), mine('s-mv', 'job-moving', 'snap-2')]))
@@ -1484,7 +1509,14 @@ describe('backup dashboard routes', () => {
 
       const { data } = await res.json();
       const byId = Object.fromEntries(data.activeJobs.map((j: { id: string }) => [j.id, j]));
+      expect(data.lastJob).toMatchObject({
+        id: 'job-waiting',
+        phase: 'waiting_for_previous_writer',
+        writerWaitUntil: new Date(horizon.getTime() + 15 * 60_000).toISOString(),
+      });
+      expect(byId['job-waiting'].writerPhase).toBe('waiting_for_previous_writer');
       expect(byId['job-waiting'].writerWaitUntil).toBe(new Date(horizon.getTime() + 15 * 60_000).toISOString());
+      expect(byId['job-moving'].phase).toBe('recovering');
       expect(byId['job-moving'].writerWaitUntil).toBeNull();
     });
 

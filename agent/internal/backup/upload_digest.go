@@ -69,6 +69,9 @@ func uploadWithDigest(ctx context.Context, provider providers.BackupProvider, st
 		}
 		return prepared[0].digest, uploadSnapshotFile(ctx, provider, localPath, remotePath)
 	}
+	if configured, ok := ctx.Value(uploadCopyDirKey{}).(string); ok {
+		stagingDir = configured
+	}
 	return uploadStagedCopy(ctx, provider, stagingDir, localPath, remotePath)
 }
 

@@ -165,6 +165,54 @@ describe('DeviceListView: device classes', () => {
     expect(server.queries[0]!.sort).toBeUndefined();
   });
 
+  it('switching to a class that cannot take the sort drops it from the URL, with no extra request (#14316)', async () => {
+    const server = serveDeviceList(fetchMock, () => ({ rows: [summary(1)], total: 8, classCounts: COUNTS }));
+    window.history.replaceState(null, '', '/devices#class=agent&sort=os.asc');
+    renderView();
+    await findRow('host-1');
+    expect(server.queries[0]!.sort).toEqual({ key: 'os', dir: 'asc' });
+    const before = server.queries.length;
+    fireEvent.click(await screen.findByTestId('device-class-segment-all'));
+    await waitFor(() => expect(server.queries.at(-1)!.class).toBe('all'));
+    await waitFor(() => expect(window.location.hash).not.toContain('sort='));
+    expect(window.location.hash).toContain('class=all');
+    // Let any request the clear might start go out before counting.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(server.queries.length).toBe(before + 1);
+    expect(server.queries.at(-1)!.sort).toBeUndefined();
+  });
+
+  it('a saved sort the class cannot take stays saved, and is not written into the URL (#14316)', async () => {
+    window.localStorage.setItem(
+      'breeze.list.u1.devices',
+      JSON.stringify({ v: 1, pageSize: 50, columns: [{ id: 'hostname', visible: true }, { id: 'os', visible: true }], sort: { key: 'os', dir: 'asc' } }),
+    );
+    const server = serveDeviceList(fetchMock, () => ({ rows: [summary(1)], total: 8, classCounts: COUNTS }));
+    window.history.replaceState(null, '', '/devices#class=all');
+    renderView();
+    await findRow('host-1');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(server.queries.every((q) => q.sort === undefined)).toBe(true);
+    expect(window.location.hash).not.toContain('sort=');
+    expect(JSON.parse(window.localStorage.getItem('breeze.list.u1.devices')!).sort).toEqual({ key: 'os', dir: 'asc' });
+    // Back on agents the saved sort applies again, and a copied link carries it.
+    fireEvent.click(await screen.findByTestId('device-class-segment-agent'));
+    await waitFor(() => expect(server.queries.at(-1)!.class).toBe('agent'));
+    await waitFor(() => expect(server.queries.at(-1)!.sort).toEqual({ key: 'os', dir: 'asc' }));
+    await waitFor(() => expect(window.location.hash).toContain('sort=os.asc'));
+  });
+
+  it('a link to another class keeps a sort that class takes, though agents do not (#14316)', async () => {
+    const server = serveDeviceList(fetchMock, () => ({ rows: [summary(1)], total: 1, classCounts: COUNTS }));
+    window.history.replaceState(null, '', '/devices#class=manual&sort=type.asc');
+    renderView();
+    await findRow('host-1');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(server.queries.every((q) => q.class === 'manual')).toBe(true);
+    expect(server.queries.at(-1)!.sort).toEqual({ key: 'type', dir: 'asc' });
+    expect(window.location.hash).toContain('sort=type.asc');
+  });
+
   it('on agents the same column sorts', async () => {
     const server = serveDeviceList(fetchMock, () => ({ rows: [summary(1)], total: 5, classCounts: COUNTS }));
     window.history.replaceState(null, '', '/devices#class=agent&sort=os.asc');

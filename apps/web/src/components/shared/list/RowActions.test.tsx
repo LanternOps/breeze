@@ -171,6 +171,13 @@ describe('RowActions: visibleFor', () => {
     expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['peel']);
   });
 
+  it('the inline button keeps a long label on one line and never gives up its width (#14506)', () => {
+    // jsdom does no layout, so the classes are what this can check.
+    renderActions([action({ id: 'connect', label: 'Fernwartungssitzung starten', primary: true })]);
+    const inline = screen.getByTestId('fruit-inline-connect-f1');
+    expect(inline).toHaveClass('whitespace-nowrap', 'shrink-0');
+  });
+
   it('an omitted primary leaves no inline button', () => {
     renderActions([action({ id: 'connect', primary: true, visibleFor: ripeOnly }), action({ id: 'peel' })]);
     expect(screen.queryAllByTestId(/^fruit-inline-/)).toHaveLength(0);

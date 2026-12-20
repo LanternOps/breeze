@@ -443,9 +443,9 @@
         "confirm": "Éteindre"
       },
       "exitMaintenance": {
-        "title": "Quitter le mode maintenance",
-        "message": "Êtes-vous sûr de vouloir sortir du mode maintenance pour {{hostname}} ?",
-        "confirm": "Désactiver la maintenance"
+        "title": "Terminer la maintenance",
+        "message": "Terminer la maintenance pour {{hostname}} ?",
+        "confirm": "Terminer la maintenance"
       },
       "enterMaintenance": {
         "title": "Entrer en mode maintenance",
@@ -2204,6 +2204,7 @@
       "excludedSourceTitle": "Les sources de la politique de correctifs ne couvrent pas ce correctif, alors les exécutions planifiées l'ignorent.",
       "excludedCategoryTitle": "L'anneau de mise à jour {{ring}} exclut la catégorie de ce correctif, alors les exécutions planifiées l'ignorent.",
       "excludedAppRuleTitle": "Une règle de blocage ou d'épinglage d'application de l'anneau de mise à jour lié retient ce correctif, alors les exécutions planifiées l'ignorent.",
+      "excludedHeldVersionTitle": "Cette version est retenue, alors les installations planifiées l'ignorent jusqu'à l'expiration ou à la levée de la retenue.",
       "excludedRingReferenceTitle": "Retenu : la politique de correctifs de cet appareil est liée à un anneau de mise à jour qui n'existe plus ou qui n'est pas offert à ce partenaire. Corrigez l'anneau de mise à jour de la politique pour reprendre l'application des correctifs.",
       "excludedUserScopeTitle": "Non installable : il s'agit d'une installation par utilisateur que Breeze ne peut pas encore appliquer; aucune exécution de correctifs ne l'installera.",
       "excludedFeatureUpdateTitle": "L'anneau de mise à jour {{ring}} bloque cette version de fonctionnalités Windows (ou épingle les appareils à une autre), donc les exécutions planifiées de correctifs l'ignorent.",
@@ -2217,9 +2218,24 @@
       "noRingLine": "Aucun anneau de mise à jour ne s'applique à cet appareil. Les correctifs ne s'installent qu'après une approbation manuelle.",
       "unavailable": "Impossible d'évaluer les approbations de l'anneau de mise à jour. Les badges n'indiquent que les approbations manuelles.",
       "autoApprovedUserScopeTitle": "{{ring}} approuve ce correctif, mais il s'agit d'une installation par utilisateur que Breeze ne peut pas encore appliquer.",
-      "otherRingApprovalTitle": "Ce correctif a une approbation manuelle pour un autre anneau de mise à jour, qui ne s'applique pas à {{ring}}. Les exécutions planifiées l'ignorent ici; le bouton Installer l'accepte quand même."
+      "otherRingApprovalTitle": "Ce correctif a une approbation manuelle pour un autre anneau de mise à jour, qui ne s'applique pas à {{ring}}. Les exécutions planifiées l'ignorent ici; le bouton Installer l'accepte quand même.",
+      "held": "Suspendue",
+      "heldUntil": "Suspendue jusqu'au {{date}}"
     },
-    "installPatchRingManagedTitle": "{{name}} est géré par l'anneau de mise à jour {{ring}} et s'installe lors de la prochaine exécution planifiée des correctifs. L'installer maintenant nécessite une approbation manuelle."
+    "installPatchRingManagedTitle": "{{name}} est géré par l'anneau de mise à jour {{ring}} et s'installe lors de la prochaine exécution planifiée des correctifs. L'installer maintenant nécessite une approbation manuelle.",
+    "heldInstall": {
+      "title": "Installer une version suspendue ?",
+      "confirm": "Installer quand même",
+      "item": "{{name}} {{version}} est suspendue : {{why}}.",
+      "question_one": "L'installer quand même sur cet appareil ?",
+      "question_other": "Les installer quand même sur cet appareil ?",
+      "agentTooOld": "L'agent de cet appareil est trop ancien pour vérifier les versions suspendues d'un paquet de cette installation. Mettez l'agent à jour, puis réessayez.",
+      "why": {
+        "removesApp": "elle a supprimé l'application sur des appareils",
+        "failsToInstall": "son installation a échoué sur des appareils",
+        "manual": "elle a été suspendue manuellement"
+      }
+    }
   },
   "devicePerformanceGraphs": {
     "description": "CPU, RAM, utilisation du disque et bande passante réseau au fil du temps",
@@ -2476,7 +2492,6 @@
     },
     "noOutput": "Aucune sortie",
     "output": "Production",
-    "queuedExpired": "Expiré {{when}}",
     "queuedExpires": "Expire {{when}}",
     "refreshing": "Rafraîchissant...",
     "runAgain": "Exécuter à nouveau",
@@ -3032,6 +3047,7 @@
         "vendor": "Fournisseur du logiciel"
       },
       "logShippingFailing": "Échec de l'envoi des journaux",
+      "hasBrokenInstall": "Application manquante après mise à jour",
       "networkIsolation": {
         "active": "Isolé"
       },
@@ -3116,6 +3132,7 @@
         "vendor": "Fournisseur du logiciel"
       },
       "logShippingFailing": "Échec de l'envoi des journaux",
+      "hasBrokenInstall": "Application manquante après mise à jour",
       "networkIsolation": {
         "active": "Isolé"
       },
@@ -3217,6 +3234,7 @@
         "vendor": "Fournisseur du logiciel"
       },
       "logShippingFailing": "Échec de l'envoi des journaux",
+      "hasBrokenInstall": "Application manquante après mise à jour",
       "networkIsolation": {
         "active": "Isolé"
       },
@@ -5654,7 +5672,7 @@
       "runScript": "Exécuter un script",
       "deploySoftware": "Déployer un logiciel",
       "maintenanceOn": "Activer la maintenance",
-      "maintenanceOff": "Désactiver la maintenance",
+      "maintenanceOff": "Terminer la maintenance",
       "moveSite": "Déplacer vers un site",
       "addToGroup": "Ajouter au groupe",
       "removeFromGroup": "Retirer du groupe",

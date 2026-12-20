@@ -519,11 +519,39 @@ describe('DeviceScriptHistory queued-run expiry (#13116)', () => {
     expect(note.getAttribute('title')).toBeTruthy();
   });
 
-  it('shows an elapsed deadline as expired, not as awaiting delivery', async () => {
+  // #14316 — until the reaper marks it, an elapsed deadline reads like the
+  // reaped row (Failed), never "Queued" beside "Expired".
+  it('shows an elapsed deadline as failed, not queued, and does not say it twice', async () => {
     const deliverBy = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
     await renderWith(queued({ deliverBy }));
-    const note = await screen.findByTestId('device-execution-expiry-exec-q');
-    expect(note.textContent).toMatch(/^Expired /);
+    expect((await screen.findByTestId('device-execution-status-exec-q')).textContent).toBe('Failed');
+    expect(screen.queryByTestId('device-execution-expiry-exec-q')).toBeNull();
+    expect(screen.queryByText(/Queued/)).toBeNull();
+  });
+
+  it('the latest-run group row follows the elapsed deadline too', async () => {
+    const deliverBy = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
+    await renderWith(queued({ deliverBy }));
+    cleanup();
+    window.location.hash = '#scripts/view=latest';
+    render(<DeviceScriptHistory deviceId={DEVICE_ID} deviceStatus="offline" />);
+    const badge = await screen.findByTestId('device-script-latest-status-script-1');
+    expect(badge.textContent).toBe('Failed');
+    expect(screen.queryByText(/Queued/)).toBeNull();
+  });
+
+  it('the details banner follows the elapsed deadline too', async () => {
+    const deliverBy = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
+    window.location.hash = '#scripts/view=all';
+    fetchWithAuthMock.mockImplementation(async (input: string) =>
+      String(input) === `/devices/${DEVICE_ID}/scripts`
+        ? jsonResponse({ data: [queued({ deliverBy })] })
+        : jsonResponse({}, 404),
+    );
+    render(<DeviceScriptHistory deviceId={DEVICE_ID} deviceStatus="offline" highlightExecutionId="exec-q" />);
+    expect(await screen.findByText('Execution Details')).toBeInTheDocument();
+    expect(screen.queryByText(/Queued/)).toBeNull();
+    expect(screen.queryByText(/device is offline/i)).toBeNull();
   });
 
   it('shows nothing without a deadline', async () => {

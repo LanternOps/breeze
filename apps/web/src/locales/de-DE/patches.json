@@ -1,6 +1,7 @@
 {
   "patchApprovalModal": {
     "title": "Patch prüfen",
+    "unapproveTitle": "Patch-Genehmigung zurückziehen",
     "close": "Schließen",
     "cancel": "Abbrechen",
     "deferUntil": "Zurückstellen bis",
@@ -404,7 +405,9 @@
       "patches": "Patches",
       "vendorUpdates": "Hersteller-Updates",
       "jobs": "Jobs",
-      "updateRings": "Updateringe"
+      "updateRings": "Updateringe",
+      "missingApps": "Fehlende Apps",
+      "heldVersions": "Gesperrte Versionen"
     },
     "actions": {
       "runScan": "Scan ausführen",
@@ -540,7 +543,11 @@
       "all_managed_by_vendor_updates": "Übersprungen: Alle ausstehenden Updates dieses Geräts werden von Hersteller-Updates verwaltet, eine Freigabe ist nicht nötig.",
       "requested_patches_not_eligible": "Übersprungen: Keines der für diesen Job ausgewählten Updates kann nach der aktuellen Update-Richtlinie auf diesem Gerät installiert werden.",
       "invalid_patch_ids": "Übersprungen: Die Liste der für diesen Job ausgewählten Updates war ungültig, daher wurde nichts installiert.",
-      "requested_patches_no_longer_eligible": "Vor der Zustellung abgebrochen: Mindestens eines der für diesen Job ausgewählten Updates ist auf diesem Gerät nicht mehr zulässig. Führen Sie die Installation erneut aus, um die weiterhin zulässigen Updates zu installieren."
+      "requested_patches_no_longer_eligible": "Vor der Zustellung abgebrochen: Mindestens eines der für diesen Job ausgewählten Updates ist auf diesem Gerät nicht mehr zulässig. Führen Sie die Installation erneut aus, um die weiterhin zulässigen Updates zu installieren.",
+      "held_version": "Übersprungen: Die diesem Gerät angebotene Version ist gesperrt und wurde daher nicht installiert.",
+      "agent_too_old_for_held_package": "Übersprungen: Für dieses Paket ist eine Version gesperrt, und der Agent des Geräts ist zu alt, um zu prüfen, welche Version installiert würde. Aktualisieren Sie den Agent, um es zu installieren.",
+      "all_patches_held": "Übersprungen: Alle für dieses Gerät genehmigten Updates sind gesperrt oder benötigen einen neueren Agent, um gesperrte Versionen zu prüfen.",
+      "held_versions_changed": "Vor der Zustellung abgebrochen: Eine Version eines Pakets in dieser Installation wurde gesperrt, nachdem sie in die Warteschlange gestellt wurde. Führen Sie die Installation erneut aus, um die aktuell gesperrten Versionen zu übermitteln."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Neustart zurückgehalten: Der Agent ist zu alt, um BitLocker auszusetzen. Aktualisieren Sie den Agent oder starten Sie das Gerät neu, ohne BitLocker auszusetzen.",
@@ -663,6 +670,16 @@
       "cancel": "Abbrechen",
       "saving": "Wird gespeichert...",
       "saveRing": "Ring speichern"
+    },
+    "outcomeSwitches": {
+      "holdFailing": {
+        "label": "Fehlschlagende Versionen sperren",
+        "description": "Wenn eine Version eine App entfernt oder sich auf mehreren Geräten nicht installieren lässt, installiert Breeze sie nirgends mehr."
+      },
+      "restorePrevious": {
+        "label": "Vorherige Version zurückspielen, wenn ein Update die App entfernt",
+        "description": "Fehlt die App nach einem Update, installiert der Agent die Version neu, die das Gerät zuvor hatte."
+      }
     }
   },
   "updateRingList": {
@@ -768,5 +785,95 @@
     },
     "pickOrganizationToRefresh": "Wählen Sie eine Organisation aus, um die Hersteller-Update-Richtlinie der Geräte mit „Wird ausgewertet“ zu ermitteln.",
     "refreshError": "Die Hersteller-Update-Status konnten nicht aktualisiert werden. Die Anzahlen sind nicht verfügbar."
+  },
+  "missingApps": {
+    "presetLabel": "App nach Update fehlt",
+    "empty": "Auf keinem Gerät fehlt nach einem Update eine App."
+  },
+  "brokenInstall": {
+    "title": "{{name}} fehlt nach einem Update auf {{failedVersion}} (vorher {{fromVersion}}).",
+    "titleNoPrevious": "{{name}} fehlt nach einem Update auf {{failedVersion}}.",
+    "restoreFailed": "Breeze hat versucht, {{fromVersion}} wiederherzustellen, und ist gescheitert.",
+    "loadFailed": "Dieses Gerät konnte nicht auf fehlende Apps geprüft werden.",
+    "actions": {
+      "reinstall": "{{fromVersion}} neu installieren",
+      "latest": "Neueste Version installieren",
+      "recheck": "Erneut prüfen",
+      "dismiss": "Verwerfen"
+    },
+    "dismissConfirm": {
+      "title": "Diese Warnung verwerfen?",
+      "message": "Die App sollte entfernt werden."
+    },
+    "toasts": {
+      "repairQueued": "Neuinstallation in die Warteschlange gestellt. Das Gerät meldet das Ergebnis.",
+      "recheckQueued": "Erneute Prüfung in die Warteschlange gestellt. Das Gerät meldet das Ergebnis.",
+      "dismissed": "Verworfen."
+    },
+    "errors": {
+      "agentTooOld": "Aktualisieren Sie den Breeze-Agent auf diesem Gerät, um von hier aus zu reparieren.",
+      "mfaRequired": "Neuinstallation und erneute Prüfung erfordern eine mit Zwei-Faktor-Authentifizierung angemeldete Sitzung. Melden Sie sich erneut mit Ihrem zweiten Faktor an.",
+      "notOpen": "Diese Warnung ist bereits geschlossen.",
+      "previousVersionUnknown": "Die Version vor dem Update ist nicht bekannt. Installieren Sie stattdessen die neueste Version.",
+      "failed": "Die Aktion ist fehlgeschlagen. Versuchen Sie es erneut."
+    },
+    "refreshFailed": "Diese Liste konnte nicht aktualisiert werden. Die Anzeige ist möglicherweise veraltet."
+  },
+  "heldVersions": {
+    "loading": "Gesperrte Versionen werden geladen",
+    "loadFailed": "Die gesperrten Versionen konnten nicht geladen werden.",
+    "refreshFailed": "Die Liste konnte nicht aktualisiert werden. Es wird das letzte Ergebnis angezeigt.",
+    "description": "Versionen, die Breeze auf keinem Gerät Ihres Partnerkontos installiert.",
+    "holdButton": "Version sperren",
+    "empty": "Keine Versionen gesperrt.",
+    "release": "Freigeben",
+    "untilReleased": "Bis zur Freigabe",
+    "fixesCves": "Behebt {{cves}}",
+    "columns": {
+      "package": "Paket",
+      "version": "Version",
+      "why": "Grund",
+      "until": "Bis",
+      "actions": "Aktionen"
+    },
+    "why": {
+      "removesApp_one": "Hat die App auf {{count}} Ihrer Geräte entfernt",
+      "removesApp_other": "Hat die App auf {{count}} Ihrer Geräte entfernt",
+      "failsToInstall_one": "Installation auf {{count}} Ihrer Geräte fehlgeschlagen",
+      "failsToInstall_other": "Installation auf {{count}} Ihrer Geräte fehlgeschlagen",
+      "removesAppNoCount": "Hat die App nach einem Update entfernt",
+      "failsToInstallNoCount": "Installation fehlgeschlagen",
+      "heldBy": "Gesperrt von {{name}}",
+      "heldManually": "Manuell gesperrt",
+      "advisoryRemovesApp": "Breeze-Hinweis: entfernt die App",
+      "advisoryFailsToInstall": "Breeze-Hinweis: Installation schlägt fehl"
+    },
+    "releaseConfirm": {
+      "title": "Diese Version freigeben?",
+      "message": "{{packageId}} {{version}} kann auf allen Geräten Ihres Partnerkontos wieder installiert werden."
+    },
+    "toasts": {
+      "released": "{{packageId}} {{version}} freigegeben",
+      "held": "{{packageId}} {{version}} wird gesperrt"
+    },
+    "errors": {
+      "mfaRequired": "Zum Sperren oder Freigeben einer Version ist eine mit Zwei-Faktor-Authentifizierung angemeldete Sitzung erforderlich. Melden Sie sich erneut mit Ihrem zweiten Faktor an.",
+      "releaseFailed": "Die Version konnte nicht freigegeben werden",
+      "holdFailed": "Die Version konnte nicht gesperrt werden"
+    },
+    "dialog": {
+      "title": "Version sperren",
+      "explain": "Diese Sperre gilt für jede Organisation Ihres Partnerkontos. Breeze installiert die Version erst nach Ihrer Freigabe.",
+      "packageLabel": "Paket-ID",
+      "packagePlaceholder": "z. B. Zoom.Zoom",
+      "packageInvalid": "Geben Sie eine winget-Paket-ID wie Zoom.Zoom ein.",
+      "versionLabel": "Version",
+      "versionPlaceholder": "z. B. 6.4.1.1234",
+      "versionInvalid": "Geben Sie genau eine Version ohne Leerzeichen ein.",
+      "noteLabel": "Notiz (optional)",
+      "notePlaceholder": "Warum diese Version gesperrt ist",
+      "submit": "Version sperren"
+    },
+    "releaseRow": "{{packageId}} {{version}} freigeben"
   }
 }

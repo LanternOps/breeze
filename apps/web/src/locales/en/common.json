@@ -128,7 +128,8 @@
     "findings": "Findings",
     "impact": "Impact",
     "aiKnowledgeSources": "Knowledge sources",
-    "wispLockedServer": "Wisp runs on Breeze Cloud. It is not available on this server."
+    "wispLockedServer": "Wisp runs on Breeze Cloud. It is not available on this server.",
+    "patchAdvisories": "Patch Advisories"
   },
   "documentTitles": {
     "dashboard": "Dashboard",
@@ -544,28 +545,28 @@
       "noMatches": "No devices match the current filter criteria"
     },
     "operators": {
-      "equals": "equals",
-      "notEquals": "does not equal",
-      "greaterThan": "greater than",
-      "greaterThanOrEquals": "greater than or equals",
-      "lessThan": "less than",
-      "lessThanOrEquals": "less than or equals",
+      "equals": "is",
+      "notEquals": "is not",
+      "greaterThan": ">",
+      "greaterThanOrEquals": ">=",
+      "lessThan": "<",
+      "lessThanOrEquals": "<=",
       "contains": "contains",
       "notContains": "does not contain",
       "startsWith": "starts with",
       "endsWith": "ends with",
       "matches": "matches regex",
-      "in": "is one of",
-      "notIn": "is not one of",
+      "in": "is any of",
+      "notIn": "is none of",
       "hasAny": "has any of",
       "hasAll": "has all of",
       "isEmpty": "is empty",
       "isNotEmpty": "is not empty",
       "isNull": "is null",
       "isNotNull": "is not null",
-      "before": "is before",
-      "after": "is after",
-      "between": "is between",
+      "before": "before",
+      "after": "after",
+      "between": "between",
       "withinLast": "within last",
       "notWithinLast": "not within last",
       "below": "below",
@@ -631,6 +632,7 @@
         "policyRunsOn_one": "Scripts and automations from this policy run on {{count}} admitted device.",
         "policyRunsOn_other": "Scripts and automations from this policy run on {{count}} admitted devices.",
         "policyRunsOnNone": "Scripts and automations from this policy run on 0 devices until members are admitted.",
+        "policyPeripheral": "Peripheral Control from this policy applies in full once a device is admitted. Until then it applies only to the device classes where it is stricter.",
         "proposed_one": "{{count}} proposal is not admitted.",
         "proposed_other": "{{count}} proposals are not admitted.",
         "review": "Review"
@@ -2293,7 +2295,10 @@
         "empty": {
           "title": "Fleet is clean",
           "noMatchesTitle": "No matching findings",
-          "body": "No findings match these filters right now."
+          "body": "No findings match these filters right now.",
+          "orgTitle": "{{name}} has no findings",
+          "orgTitleNameless": "This organization has no findings",
+          "bodyClean": "No open or acknowledged findings right now."
         },
         "errors": {
           "loadFailed": "Failed to load fleet findings",
@@ -2351,6 +2356,11 @@
         },
         "resolutionReasons": {
           "sourceCleared": "the underlying signal cleared"
+        },
+        "sourceKinds": {
+          "metric_anomaly_episode": "Metric anomaly",
+          "log_correlation": "Log correlation",
+          "device_reliability": "Device reliability"
         }
       },
       "FixPicker": {
@@ -2961,6 +2971,10 @@
         "hasDrift": "Has drift",
         "kfmFolders": "KFM folders reported",
         "kfmRedirected": "KFM folders redirected"
+      },
+      "driftReasons": {
+        "not_mounted": "Not mounted",
+        "not_mounted_ambiguous": "Not mounted (more than one library has this name)"
       }
     }
   },

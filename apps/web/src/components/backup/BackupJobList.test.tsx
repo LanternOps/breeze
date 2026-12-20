@@ -80,6 +80,14 @@ describe('BackupJobList', () => {
     vi.useRealTimers();
   });
 
+  it.each(['completed', 'checkpointed'])('labels a %s warning without an error', async status => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: [runningJob({ status, warning: 'Check the file list' })] }));
+    render(<BackupJobList />);
+    const row = (await screen.findByText('Beta Server')).closest('tr')!;
+    expect(within(row).getByTestId('backup-job-warning-label')).toBeTruthy();
+    expect(row).toHaveTextContent('Check the file list');
+  });
+
   it('shows a checkpoint as its own terminal outcome', async () => {
     fetchMock.mockResolvedValue(makeJsonResponse({ data: [runningJob({ status: 'checkpointed', errorLog: 'deferred_for_update' })] }));
     render(<BackupJobList />);
@@ -329,6 +337,37 @@ describe('BackupJobList', () => {
     expect(note.textContent).toContain('Waiting for the interrupted run to be released');
     expect(note.textContent).toContain('starts in about 10m');
     expect(screen.queryByTestId('backup-job-stalled')).toBeNull();
+  });
+
+  it.each([
+    [undefined, null],
+    ['inventorying', 'Counting files'],
+    ['uploading', 'Checking files'],
+    ['scanning', 'Files scanned: 2,000,000'],
+    ['checking', 'Files checked: 2,000,000'],
+  ])('shows activity in the list and expanded details when reported (%s)', async (phase, label) => {
+    const counting = phase === 'scanning' || phase === 'checking';
+    const run = runningJob({
+      phase, phaseFiles: counting ? 2000000 : undefined, totalSize: 3000,
+      seedSeriesId: phase === 'inventorying' ? 's' : null, transferredSize: 0, verifiedSize: 100,
+    });
+    fetchMock.mockImplementation(async input => makeJsonResponse(String(input) === '/backup/jobs' ? { data: [run] } : run));
+    render(<BackupJobList />);
+    await act(async () => { await flush(); });
+    if (counting) expect(screen.queryByText('0%')).toBeNull();
+    if (label) expect(screen.getByText(label)).toBeVisible();
+    expect(screen.queryByText('Uploading')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /View details/ }));
+    await act(async () => { await flush(); });
+    if (label) expect(screen.getAllByText(label)).toHaveLength(2);
+    expect(screen.queryByText('Uploading')).toBeNull();
+  });
+
+  it('shows the reported writer wait without an estimated time', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: [runningJob({writerPhase:'waiting_for_previous_writer', seedSeriesId: 's'})] }));
+    render(<BackupJobList />);
+    await act(async () => { await flush(); });
+    expect(screen.getByText("Waiting for the previous backup run's session to end")).toBeVisible();
   });
 
   it('shows no wait note for a running job that is not waiting', async () => {
@@ -1310,6 +1349,18 @@ describe('BackupJobList', () => {
       const row = (await screen.findByText('Gamma Laptop')).closest('tr') as HTMLElement;
       expect(within(row).queryByTestId('backup-failure-category')).toBeNull();
       expect(within(row).getByText('-')).toBeTruthy();
+    });
+
+    it('shows the helper summary with the raw text in expanded details', async () => {
+      mockJobs(partialJob({
+        status: 'failed', errorCount: 0, failureCause: 'helper_stopped',
+        errorLog: 'Session closed while waiting', failureSummary: 'Session ended',
+      }));
+      render(<BackupJobList />);
+      const row = (await screen.findByText('Gamma Laptop')).closest('tr') as HTMLElement;
+      expect(within(row).getByText('Session ended')).toBeTruthy();
+      fireEvent.click(within(row).getByRole('button', { name: /details/i }));
+      expect(await screen.findByText('Session closed while waiting')).toBeTruthy();
     });
 
     it('explains the category with its hint in the expanded details', async () => {

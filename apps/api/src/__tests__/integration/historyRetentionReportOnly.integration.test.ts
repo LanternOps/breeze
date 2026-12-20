@@ -15,9 +15,10 @@
 import { vi } from 'vitest';
 
 vi.hoisted(() => {
-  // The twelve W5 targets, all enforcing.
+  // The enforceable targets (twelve W5 targets plus the two #14129 install-outcome targets, which
+  // share one flag), all enforcing.
   for (const name of [
-    'AI_AGENT_RUN', 'PATCH_JOB_RESULT', 'SECURITY_POSTURE_SNAPSHOT', 'CIS_BASELINE_RESULT',
+    'AI_AGENT_RUN', 'PATCH_JOB_RESULT', 'SECURITY_POSTURE_SNAPSHOT', 'CIS_BASELINE_RESULT', 'PATCH_INSTALL_OUTCOME',
     'AUTOMATION_RUN', 'REPORT_RUN', 'USER_NOTIFICATION_READ', 'USER_NOTIFICATION',
     'REMOTE_SESSION', 'SUPPORT_SESSION', 'AUTH_SESSION', 'NETWORK_CHANGE_EVENT',
   ]) {
@@ -429,7 +430,7 @@ describe('history retention second pass: report-only by construction (#4342 W6.c
     vitest.restoreAllMocks();
   });
 
-  it('runs the ten second-pass targets, in order, after the twelve', () => {
+  it('runs the ten second-pass targets, in order, after the enforceable ones', () => {
     expect(HISTORY_REPORT_ONLY_TARGETS.map((e) => e.target.table)).toEqual(CASES.map((c) => c.table));
     for (const e of HISTORY_REPORT_ONLY_TARGETS) {
       expect(e.target.action).toEqual({ kind: 'reportOnly' });

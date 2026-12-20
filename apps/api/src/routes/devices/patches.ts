@@ -23,6 +23,7 @@ import {
   EFFECTIVE_PATCH_REQUIRES_REBOOT_SQL,
   EFFECTIVE_PATCH_TITLE_SQL,
 } from '../../services/patchReportedAttributes';
+import { buildInstallPatchesPayload } from '../../services/patchOutcomes/installPayload';
 import { loadDevicePatchApprovalView, type DevicePatchApprovalView } from '../../services/devicePatchApprovalView';
 import { captureException } from '../../services/sentry';
 import {
@@ -31,7 +32,8 @@ import {
   linkRestorePointCommand,
   restorePointPayloadField,
 } from '../../services/restorePointRequest';
-import { compliancePercentWithImageTerm, type DevicePatchApprovalEvaluation } from '@breeze/shared';
+import { compliancePercentWithImageTerm, providerVersionSchema, type DevicePatchApprovalEvaluation } from '@breeze/shared';
+import { patchProviderKey } from '../../services/patchOutcomes/providerKey';
 import { containerImageComplianceTerms } from '../../services/workloads/imageCompliance';
 
 export const patchesRoutes = new Hono();
@@ -39,8 +41,21 @@ export const patchesRoutes = new Hono();
 patchesRoutes.use('*', authMiddleware);
 
 const installPatchesSchema = z.object({
-  patchIds: z.array(z.string().guid()).min(1)
-});
+  patchIds: z.array(z.string().guid()).min(1),
+  /**
+   * #14133: held versions the tech confirms for this one install (spec §8.2,
+   * "getting past a hold once"). Each names a patch in `patchIds` and the
+   * version the hold is on. Audited as `device.patch.install.held_override`;
+   * the hold itself is unchanged.
+   */
+  confirmHeld: z.array(z.object({
+    patchId: z.string().guid(),
+    version: providerVersionSchema,
+  })).max(50).optional(),
+}).refine(
+  (body) => (body.confirmHeld ?? []).every((c) => body.patchIds.includes(c.patchId)),
+  { message: 'confirmHeld names a patch that is not in patchIds', path: ['confirmHeld'] },
+);
 
 const rollbackPatchParamsSchema = z.object({
   id: z.string().guid(),
@@ -646,6 +661,10 @@ patchesRoutes.post(
         // This device's own category (the agent skips a restore point when
         // every update is a definitions update), never another tenant's.
         category: EFFECTIVE_PATCH_CATEGORY_SQL,
+        // THIS device's own reported version (#14129), sent as
+        // `expectedVersion` on a winget ref for the record only. Never the
+        // shared row's version: null when this device reported none.
+        expectedVersion: devicePatches.availableVersion,
         scope: devicePatches.scope
       })
       .from(devicePatches)
@@ -669,8 +688,11 @@ patchesRoutes.post(
     // none at all: WUA resolves the observed externalId, which matches both a
     // KB article and an exact UpdateID.
     // `scope` gates the request below; it is not part of the command payload.
-    const patchRefs = observedPatchRefs.map(({ scope: _scope, ...patch }) =>
+    const patchRefs = observedPatchRefs.map(({ scope: _scope, expectedVersion: _expectedVersion, ...patch }) =>
       patch.source === 'microsoft' ? { ...patch, packageId: null } : patch
+    );
+    const expectedVersionByPatchId = new Map(
+      observedPatchRefs.map((patch) => [patch.id, patch.expectedVersion ?? null])
     );
 
     if (patchRefs.length === 0) {
@@ -737,14 +759,53 @@ patchesRoutes.post(
       return c.json({ error: 'Failed to resolve the System Restore checkpoint policy' }, 503);
     }
 
+    // #14129: one payload builder for every install_patches creator. It adds
+    // the winget package id, expected version and restore flag, and the
+    // outcome verification flag only for an agent that can verify.
+    const decision = await buildInstallPatchesPayload({
+      orgId: device.orgId,
+      agentVersion: device.agentVersion ?? null,
+      refs: patchRefs.map(({ id, category, ...ref }) => ({
+        ...ref,
+        patchId: id,
+        ...(restorePoint ? { category } : {}),
+        expectedVersion: expectedVersionByPatchId.get(id) ?? null,
+      })),
+      base: {
+        patchIds: data.patchIds,
+        ...restorePointPayloadField(restorePoint)
+      },
+      // A tech's install sits outside any ring: both switches take their
+      // defaults (spec §8.5), so automatic holds count and a removed app is restored.
+      confirmedHeld: data.confirmHeld,
+    });
+    if (!decision.ok) {
+      // #14133: a held version (or an agent too old to check holds for a
+      // package that has them). The whole install is refused, like an
+      // unapproved id; the tech can confirm a held version and resubmit.
+      await discardRestorePointRequest(restorePoint);
+      const code = decision.refused.some((r) => r.reason === 'held_version')
+        ? 'held_version'
+        : 'agent_too_old_for_held_package';
+      return c.json({
+        error: code === 'held_version'
+          ? 'A version of a package in this install is held'
+          : 'This device\'s agent is too old to check held versions for a package in this install',
+        code,
+        held: decision.refused.map((r) => ({
+          patchId: r.patchId,
+          packageId: r.packageId,
+          version: r.version,
+          reasonCode: r.reasonCode,
+          expiresAt: r.expiresAt,
+        })),
+      }, 409);
+    }
+
     const queued = await queueCommandForExecution(
       deviceId,
       'install_patches',
-      {
-        patchIds: data.patchIds,
-        patches: restorePoint ? patchRefs : patchRefs.map(({ category: _category, ...ref }) => ref),
-        ...restorePointPayloadField(restorePoint)
-      },
+      decision.payload,
       {
         userId: auth.user.id,
         preferHeartbeat: false
@@ -761,6 +822,29 @@ patchesRoutes.post(
     await linkRestorePointCommand(restorePoint, command.id);
 
     const patchNames = patchRefs.map(p => p.title).filter(Boolean);
+
+    // #14133: a held version let through on the tech's confirmation.
+    const confirmedHeld = Array.isArray(decision.payload.confirmedHeld)
+      ? (decision.payload.confirmedHeld as Array<{ patchId: string; version: string }>)
+      : [];
+    if (confirmedHeld.length > 0) {
+      const refById = new Map(patchRefs.map((p) => [p.id, p]));
+      writeRouteAudit(c, {
+        orgId: device.orgId,
+        action: 'device.patch.install.held_override',
+        resourceType: 'device',
+        resourceId: deviceId,
+        resourceName: device.hostname,
+        details: {
+          commandId: command.id,
+          overrides: confirmedHeld.map((o) => {
+            const ref = refById.get(o.patchId);
+            const key = ref ? patchProviderKey({ source: ref.source, externalId: ref.externalId }) : null;
+            return { patchId: o.patchId, packageId: key?.packageId ?? null, version: o.version };
+          }),
+        },
+      });
+    }
 
     writeRouteAudit(c, {
       orgId: device.orgId,

@@ -18,6 +18,7 @@
  */
 import { z } from 'zod';
 import { SOFTWARE_FILE_TYPES } from '@breeze/shared';
+import { WINGET_PACKAGE_ID_RE } from './softwareInstallMethodSchemas';
 
 export const SOFTWARE_CATALOG_ACTIONS = [
   'list', 'get', 'create', 'update', 'archive',
@@ -130,7 +131,7 @@ export const softwareToolSchemas = {
     deviceId: uuid,
     name: z.string().min(1).max(200),
     version: z.string().max(100).optional(),
-    packageId: z.string().max(256).regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/).optional(),
+    packageId: z.string().max(256).regex(WINGET_PACKAGE_ID_RE).optional(),
   }).strict(),
 
   manage_software_inventory: z.object({

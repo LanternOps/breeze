@@ -447,9 +447,9 @@
         "confirm": "Apagar"
       },
       "exitMaintenance": {
-        "title": "Salir del modo de mantenimiento",
-        "message": "¿Está seguro de que desea salir del modo de mantenimiento de {{hostname}}?",
-        "confirm": "Salir de mantenimiento"
+        "title": "Finalizar mantenimiento",
+        "message": "¿Finalizar el mantenimiento de {{hostname}}?",
+        "confirm": "Finalizar mantenimiento"
       },
       "enterMaintenance": {
         "title": "Ingrese al modo de mantenimiento",
@@ -2204,6 +2204,7 @@
       "excludedSourceTitle": "Los orígenes de la directiva de parches no incluyen este parche, así que las ejecuciones programadas lo omiten.",
       "excludedCategoryTitle": "El anillo de actualización {{ring}} excluye la categoría de este parche, así que las ejecuciones programadas lo omiten.",
       "excludedAppRuleTitle": "Una regla de bloqueo o fijación de aplicación del anillo de actualización vinculado retiene este parche, así que las ejecuciones programadas lo omiten.",
+      "excludedHeldVersionTitle": "Esta versión está retenida, por lo que las instalaciones programadas la omiten hasta que la retención venza o se libere.",
       "excludedRingReferenceTitle": "Retenido: la directiva de parches de este dispositivo vincula un anillo de actualización que ya no existe o no está disponible para este socio. Corrija el anillo de actualización de la directiva para reanudar la aplicación de parches.",
       "excludedUserScopeTitle": "No instalable: es una instalación por usuario que Breeze aún no puede aplicar, por lo que ninguna ejecución de parches la instalará.",
       "excludedFeatureUpdateTitle": "El anillo de actualización {{ring}} bloquea esta versión de funciones de Windows (o fija los dispositivos a otra), por lo que las ejecuciones de parches programadas la omiten.",
@@ -2217,9 +2218,24 @@
       "noRingLine": "Ningún anillo de actualización se aplica a este dispositivo. Los parches solo se instalan tras una aprobación manual.",
       "unavailable": "No se pudieron evaluar las aprobaciones del anillo de actualización. Las insignias solo muestran aprobaciones manuales.",
       "autoApprovedUserScopeTitle": "{{ring}} aprueba este parche, pero es una instalación por usuario que Breeze aún no puede aplicar.",
-      "otherRingApprovalTitle": "Este parche tiene una aprobación manual para otro anillo de actualización, que no se aplica a {{ring}}. Las ejecuciones programadas lo omiten aquí; el botón Instalar sí lo acepta."
+      "otherRingApprovalTitle": "Este parche tiene una aprobación manual para otro anillo de actualización, que no se aplica a {{ring}}. Las ejecuciones programadas lo omiten aquí; el botón Instalar sí lo acepta.",
+      "held": "Retenida",
+      "heldUntil": "Retenida hasta {{date}}"
     },
-    "installPatchRingManagedTitle": "{{name}} lo gestiona el anillo de actualización {{ring}} y se instala en la próxima ejecución programada de parches. Instalarlo ahora requiere una aprobación manual."
+    "installPatchRingManagedTitle": "{{name}} lo gestiona el anillo de actualización {{ring}} y se instala en la próxima ejecución programada de parches. Instalarlo ahora requiere una aprobación manual.",
+    "heldInstall": {
+      "title": "¿Instalar una versión retenida?",
+      "confirm": "Instalar de todos modos",
+      "item": "{{name}} {{version}} está retenida: {{why}}.",
+      "question_one": "¿Instalarla de todos modos en este dispositivo?",
+      "question_other": "¿Instalarlas de todos modos en este dispositivo?",
+      "agentTooOld": "El agente de este dispositivo es demasiado antiguo para comprobar las versiones retenidas de un paquete de esta instalación. Actualice el agente e inténtelo de nuevo.",
+      "why": {
+        "removesApp": "eliminó la aplicación en dispositivos",
+        "failsToInstall": "falló su instalación en dispositivos",
+        "manual": "se retuvo manualmente"
+      }
+    }
   },
   "devicePerformanceGraphs": {
     "description": "CPU, RAM, uso del disco y ancho de banda de la red a lo largo del tiempo",
@@ -2476,7 +2492,6 @@
     },
     "noOutput": "Sin salida",
     "output": "Salida",
-    "queuedExpired": "Venció {{when}}",
     "queuedExpires": "Vence {{when}}",
     "refreshing": "Actualizando...",
     "runAgain": "Ejecutar de nuevo",
@@ -3032,6 +3047,7 @@
         "vendor": "Proveedor del software"
       },
       "logShippingFailing": "Envío de registros con fallas",
+      "hasBrokenInstall": "App faltante tras la actualización",
       "networkIsolation": {
         "active": "Aislado"
       },
@@ -3116,6 +3132,7 @@
         "vendor": "Proveedor del software"
       },
       "logShippingFailing": "Envío de registros con fallas",
+      "hasBrokenInstall": "App faltante tras la actualización",
       "networkIsolation": {
         "active": "Aislado"
       },
@@ -3217,6 +3234,7 @@
         "vendor": "Proveedor del software"
       },
       "logShippingFailing": "Envío de registros con fallas",
+      "hasBrokenInstall": "App faltante tras la actualización",
       "networkIsolation": {
         "active": "Aislado"
       },
@@ -5654,7 +5672,7 @@
       "runScript": "Ejecutar script",
       "deploySoftware": "Implementar software",
       "maintenanceOn": "Activar mantenimiento",
-      "maintenanceOff": "Desactivar mantenimiento",
+      "maintenanceOff": "Finalizar mantenimiento",
       "moveSite": "Mover a sitio",
       "addToGroup": "Agregar al grupo",
       "removeFromGroup": "Quitar del grupo",

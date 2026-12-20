@@ -1,6 +1,7 @@
 {
   "patchApprovalModal": {
     "title": "Review Patch",
+    "unapproveTitle": "Unapprove patch",
     "close": "Close",
     "cancel": "Cancel",
     "deferUntil": "Defer Until",
@@ -404,7 +405,9 @@
       "patches": "Patches",
       "vendorUpdates": "Vendor updates",
       "jobs": "Jobs",
-      "updateRings": "Update Rings"
+      "updateRings": "Update Rings",
+      "missingApps": "Missing apps",
+      "heldVersions": "Held versions"
     },
     "actions": {
       "runScan": "Run Scan",
@@ -540,7 +543,11 @@
       "all_managed_by_vendor_updates": "Skipped: every pending update on this device is managed by Vendor updates, so no approval is needed.",
       "requested_patches_not_eligible": "Skipped: none of the updates selected for this job can be installed on this device under its current update policy.",
       "invalid_patch_ids": "Skipped: the list of updates selected for this job was not valid, so nothing was installed.",
-      "requested_patches_no_longer_eligible": "Cancelled before delivery: at least one of the updates selected for this job is no longer eligible on this device. Run the install again to install the ones that still are."
+      "requested_patches_no_longer_eligible": "Cancelled before delivery: at least one of the updates selected for this job is no longer eligible on this device. Run the install again to install the ones that still are.",
+      "held_version": "Skipped: the version offered to this device is held, so it was not installed.",
+      "agent_too_old_for_held_package": "Skipped: this package has a held version and the device's agent is too old to check which version it would install. Update the agent to install it.",
+      "all_patches_held": "Skipped: every update approved for this device is held, or needs a newer agent to check held versions.",
+      "held_versions_changed": "Cancelled before delivery: a version of a package in this install was held after it was queued. Run the install again to send the current held versions."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Restart held: the agent is too old to suspend BitLocker. Update the agent, or restart the device without suspending BitLocker.",
@@ -663,6 +670,16 @@
       "cancel": "Cancel",
       "saving": "Saving...",
       "saveRing": "Save Ring"
+    },
+    "outcomeSwitches": {
+      "holdFailing": {
+        "label": "Hold versions that are failing",
+        "description": "When a version removes an app or fails to install on several devices, Breeze stops installing it everywhere."
+      },
+      "restorePrevious": {
+        "label": "Put the previous version back when an update removes the app",
+        "description": "If an update leaves the app missing, the agent reinstalls the version the device had before."
+      }
     }
   },
   "updateRingList": {
@@ -768,5 +785,95 @@
     },
     "pickOrganizationToRefresh": "Select an organization to work out the vendor update policy of devices shown as Being evaluated.",
     "refreshError": "Could not refresh vendor update states. The counts are unavailable."
+  },
+  "missingApps": {
+    "presetLabel": "App missing after update",
+    "empty": "No devices have an app missing after an update."
+  },
+  "brokenInstall": {
+    "title": "{{name}} is missing after an update to {{failedVersion}} (was {{fromVersion}}).",
+    "titleNoPrevious": "{{name}} is missing after an update to {{failedVersion}}.",
+    "restoreFailed": "Breeze tried to put {{fromVersion}} back and could not.",
+    "loadFailed": "Could not check this device for missing apps.",
+    "actions": {
+      "reinstall": "Reinstall {{fromVersion}}",
+      "latest": "Install latest",
+      "recheck": "Re-check",
+      "dismiss": "Dismiss"
+    },
+    "dismissConfirm": {
+      "title": "Dismiss this alert?",
+      "message": "The app was meant to be removed."
+    },
+    "toasts": {
+      "repairQueued": "Reinstall queued. The device will report the result.",
+      "recheckQueued": "Re-check queued. The device will report the result.",
+      "dismissed": "Dismissed."
+    },
+    "errors": {
+      "agentTooOld": "Update the Breeze agent on this device to repair from here.",
+      "mfaRequired": "Reinstalling or re-checking needs a session signed in with two-factor authentication. Sign in again with your second factor.",
+      "notOpen": "This alert is already closed.",
+      "previousVersionUnknown": "The version this device had before the update is not known. Install the latest version instead.",
+      "failed": "The action failed. Try again."
+    },
+    "refreshFailed": "Could not refresh this list. What is shown may be out of date."
+  },
+  "heldVersions": {
+    "loading": "Loading held versions",
+    "loadFailed": "Held versions could not be loaded.",
+    "refreshFailed": "The list could not be refreshed. Showing the last result.",
+    "description": "Versions Breeze will not install on any device under your partner account.",
+    "holdButton": "Hold a version",
+    "empty": "No versions are held.",
+    "release": "Release",
+    "untilReleased": "Until released",
+    "fixesCves": "Fixes {{cves}}",
+    "columns": {
+      "package": "Package",
+      "version": "Version",
+      "why": "Why",
+      "until": "Until",
+      "actions": "Actions"
+    },
+    "why": {
+      "removesApp_one": "Removed the app on {{count}} of your devices",
+      "removesApp_other": "Removed the app on {{count}} of your devices",
+      "failsToInstall_one": "Failed to install on {{count}} of your devices",
+      "failsToInstall_other": "Failed to install on {{count}} of your devices",
+      "removesAppNoCount": "Removed the app after an update",
+      "failsToInstallNoCount": "Failed to install",
+      "heldBy": "Held by {{name}}",
+      "heldManually": "Held manually",
+      "advisoryRemovesApp": "Breeze advisory: removes the app",
+      "advisoryFailsToInstall": "Breeze advisory: fails to install"
+    },
+    "releaseConfirm": {
+      "title": "Release this version?",
+      "message": "{{packageId}} {{version}} can be installed again on every device under your partner account."
+    },
+    "toasts": {
+      "released": "Released {{packageId}} {{version}}",
+      "held": "Holding {{packageId}} {{version}}"
+    },
+    "errors": {
+      "mfaRequired": "Holding or releasing a version requires a session signed in with two-factor authentication. Sign in again with your second factor.",
+      "releaseFailed": "Could not release the version",
+      "holdFailed": "Could not hold the version"
+    },
+    "dialog": {
+      "title": "Hold a version",
+      "explain": "This hold applies to every organization under your partner account. Breeze will not install the version until you release it.",
+      "packageLabel": "Package ID",
+      "packagePlaceholder": "e.g. Zoom.Zoom",
+      "packageInvalid": "Enter a winget package ID such as Zoom.Zoom.",
+      "versionLabel": "Version",
+      "versionPlaceholder": "e.g. 6.4.1.1234",
+      "versionInvalid": "Enter one version, with no spaces.",
+      "noteLabel": "Note (optional)",
+      "notePlaceholder": "Why this version is held",
+      "submit": "Hold version"
+    },
+    "releaseRow": "Release {{packageId}} {{version}}"
   }
 }

@@ -173,3 +173,22 @@ describe('orgAgnosticPatchesHash with the Vendor updates list’s filter', () =>
     expect(orgAgnosticPatchesHash(hashOf([failing]).replace('vendor-updates', 'compliance'))).toBe('compliance');
   });
 });
+
+describe('the Missing apps tab (#14132)', () => {
+  it('reads the tab and keeps it across an org switch', () => {
+    expect(parsePatchesHash('#missing-apps')).toMatchObject({ tab: 'missing-apps' });
+    expect(orgAgnosticPatchesHash('#missing-apps')).toBe('missing-apps');
+  });
+});
+
+describe('the Held versions tab (#14134)', () => {
+  it('reads the tab and keeps it across an org switch', () => {
+    expect(parsePatchesHash('#held-versions')).toMatchObject({ tab: 'held-versions' });
+    expect(orgAgnosticPatchesHash('#held-versions')).toBe('held-versions');
+  });
+
+  it('is not mistaken for the patches tab and takes no selection', () => {
+    expect(parsePatchesHash('#patches')).toMatchObject({ tab: 'patches' });
+    expect(parsePatchesHash('#held-versions')).toMatchObject({ tab: 'held-versions', selection: null });
+  });
+});

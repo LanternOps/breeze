@@ -447,9 +447,9 @@
         "confirm": "Shutdown"
       },
       "exitMaintenance": {
-        "title": "Exit Maintenance Mode",
-        "message": "Are you sure you want to exit maintenance mode for {{hostname}}?",
-        "confirm": "Exit Maintenance"
+        "title": "End maintenance",
+        "message": "End maintenance for {{hostname}}?",
+        "confirm": "End maintenance"
       },
       "enterMaintenance": {
         "title": "Enter Maintenance Mode",
@@ -2204,6 +2204,7 @@
       "excludedSourceTitle": "The patch policy's sources do not cover this patch, so scheduled patch runs skip it.",
       "excludedCategoryTitle": "Update ring {{ring}} excludes this patch's category, so scheduled patch runs skip it.",
       "excludedAppRuleTitle": "An app block or pin rule on the linked Update Ring holds this patch, so scheduled patch runs skip it.",
+      "excludedHeldVersionTitle": "This version is held, so scheduled installs skip it until the hold expires or is released.",
       "excludedRingReferenceTitle": "Held back: this device's patch policy links an update ring that no longer exists or is not available to this partner. Fix the policy's update ring to resume patching.",
       "excludedUserScopeTitle": "Not installable: this is a per-user install that Breeze cannot apply yet, so no patch run will install it.",
       "excludedFeatureUpdateTitle": "Update ring {{ring}} blocks this Windows feature release (or pins devices to a different one), so scheduled patch runs skip it.",
@@ -2217,9 +2218,24 @@
       "noRingLine": "No update ring applies to this device. Patches install only after a manual approval.",
       "unavailable": "Could not evaluate update ring approvals. Badges show manual approvals only.",
       "autoApprovedUserScopeTitle": "{{ring}} approves this patch, but it is a per-user install that Breeze cannot apply yet.",
-      "otherRingApprovalTitle": "This patch has a manual approval for a different update ring, which does not apply to {{ring}}. Scheduled runs skip it here; the Install button still accepts it."
+      "otherRingApprovalTitle": "This patch has a manual approval for a different update ring, which does not apply to {{ring}}. Scheduled runs skip it here; the Install button still accepts it.",
+      "held": "Held",
+      "heldUntil": "Held until {{date}}"
     },
-    "installPatchRingManagedTitle": "{{name}} is handled by update ring {{ring}} and installs with the next scheduled patch run. Installing it now requires a manual approval."
+    "installPatchRingManagedTitle": "{{name}} is handled by update ring {{ring}} and installs with the next scheduled patch run. Installing it now requires a manual approval.",
+    "heldInstall": {
+      "title": "Install a held version?",
+      "confirm": "Install anyway",
+      "item": "{{name}} {{version}} is held: {{why}}.",
+      "question_one": "Install it on this device anyway?",
+      "question_other": "Install them on this device anyway?",
+      "agentTooOld": "This device's agent is too old to check held versions for a package in this install. Update the agent, then try again.",
+      "why": {
+        "removesApp": "it removed the app on devices",
+        "failsToInstall": "it failed to install on devices",
+        "manual": "it was held manually"
+      }
+    }
   },
   "devicePerformanceGraphs": {
     "description": "CPU, RAM, disk usage and network bandwidth over time",
@@ -2476,7 +2492,6 @@
     },
     "noOutput": "No output",
     "output": "Output",
-    "queuedExpired": "Expired {{when}}",
     "queuedExpires": "Expires {{when}}",
     "refreshing": "Refreshing...",
     "runAgain": "Run again",
@@ -3032,6 +3047,7 @@
         "vendor": "Software Vendor"
       },
       "logShippingFailing": "Log Shipping Failing",
+      "hasBrokenInstall": "App Missing After Update",
       "networkIsolation": {
         "active": "Isolated"
       },
@@ -3116,6 +3132,7 @@
         "vendor": "Software Vendor"
       },
       "logShippingFailing": "Log Shipping Failing",
+      "hasBrokenInstall": "App Missing After Update",
       "networkIsolation": {
         "active": "Isolated"
       },
@@ -3217,6 +3234,7 @@
         "vendor": "Software Vendor"
       },
       "logShippingFailing": "Log Shipping Failing",
+      "hasBrokenInstall": "App Missing After Update",
       "networkIsolation": {
         "active": "Isolated"
       },
@@ -5654,7 +5672,7 @@
       "runScript": "Run script",
       "deploySoftware": "Deploy software",
       "maintenanceOn": "Enable maintenance",
-      "maintenanceOff": "Disable maintenance",
+      "maintenanceOff": "End maintenance",
       "moveSite": "Move to site",
       "addToGroup": "Add to group",
       "removeFromGroup": "Remove from group",

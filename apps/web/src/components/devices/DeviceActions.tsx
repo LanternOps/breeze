@@ -388,7 +388,7 @@ function DropdownPopup({
   const { open, listRef, rootRef } = useContext(DropdownContext);
   const [style, setStyle] = useState<CSSProperties>({ position: "fixed", top: 0, right: 0 });
 
-  // A server gate can disable the focused item after the popup has opened.
+  // An item can disable itself while focused (compact Connect while it launches).
   // Keep arrow keys and Escape working if the browser drops focus to body.
   const focusedItem = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -525,13 +525,11 @@ export default function DeviceActions({
   const canRunScript = record.has("run-script");
   const runScriptUnavailableTitle = record.get("run-script")?.disabledReason;
   const runScriptQueuesForLater = !online && isCommandQueueable(device.status);
-  const maintenanceId = record.has("maintenance-off") ? "maintenance-off" : "maintenance-on";
-  const canMaintenance = record.has(maintenanceId);
   const canReboot = record.has("reboot");
   const canRebootSafeMode = device.os === "windows" && record.has("reboot-safe-mode");
   const canShutdown = record.has("shutdown");
   // The Power menu is drawn only when it holds something this user may do.
-  const showPowerMenu = canReboot || canRebootSafeMode || canShutdown || canForceReboot || canMaintenance;
+  const showPowerMenu = canReboot || canRebootSafeMode || canShutdown || canForceReboot;
   const runScriptTitle =
     runScriptUnavailableTitle ??
     (runScriptQueuesForLater
@@ -783,16 +781,14 @@ export default function DeviceActions({
     </>
   );
 
-  const chat = record.get(START_CHAT_ACTION_ID);
-  const chatGate = menuOpen && canStartChat && chat
-    ? startChat.gateFor(device.id)
-    : undefined;
+  // Enabled like the list's: the dialog checks the device and states any refusal (#14316).
+  const chat = canStartChat ? record.get(START_CHAT_ACTION_ID) : undefined;
   const openChat = () => {
     moreTriggerRef.current?.focus();
     closeMenus();
     startChat.open(startChatDeviceFrom(device));
   };
-  const chatMenuItem = chat && chatGate && <StartChatMenuItem entry={chat} menuRole gate={chatGate} onSelect={openChat} />;
+  const chatMenuItem = chat && <StartChatMenuItem entry={chat} menuRole onSelect={openChat} />;
 
   // One copy for the compact and desktop "…" menus (the phone sheet builds its
   // own via sheetItem), so the two cannot drift.
@@ -814,7 +810,7 @@ export default function DeviceActions({
   // view-only role used to get Clear Sessions here and nothing else.
   const showMoreMenu =
     isolationMenu.item !== null ||
-    Boolean(chat && canStartChat) ||
+    Boolean(chat) ||
     canRefreshInventory ||
     (!online && record.has("reboot")) ||
     Boolean(vendorLane) ||
@@ -1015,8 +1011,6 @@ export default function DeviceActions({
         tabIndex={-1}
         data-testid={opts.testId}
         data-device-action={opts.registryId}
-        disabled={!!opts.onSelect && !!opts.reason}
-        title={opts.onSelect ? opts.reason : undefined}
         aria-disabled={opts.reason ? true : undefined}
         onClick={() => {
           if (opts.reason) return;
@@ -1118,12 +1112,11 @@ export default function DeviceActions({
           >
             {isolationMenu.item}
             {showWake && sheetAction("run-script")}
-            {chat && chatGate && sheetItem({
+            {chat && sheetItem({
               registryId: chat.id,
               action: chat.id,
               label: chat.label,
               icon: <chat.icon className="h-4 w-4" />,
-              reason: chatGate.disabledReason,
               testId: "device-action-start-chat",
               onSelect: openChat,
             })}
@@ -1343,8 +1336,6 @@ sheetItem({
               {forceRebootMenuItem}
               {canRebootSafeMode && menuItem("reboot-safe-mode")}
               {menuItem("shutdown")}
-              {canMaintenance && <hr className="my-1" />}
-              {menuItem(maintenanceId, "device-power-action-maintenance")}
             </DropdownPopup>
         </DropdownRoot>
         )}

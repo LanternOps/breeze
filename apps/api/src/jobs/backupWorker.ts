@@ -7,9 +7,15 @@
  * - process-results: Updates job/snapshot rows from agent result payload
  */
 
+import { clearBackupWriterPhase } from '../services/backupWriterPhase';
 import { randomUUID } from 'node:crypto';
 import { Worker, Job } from 'bullmq';
-import { hypervStagingDirSchema, type BackupFullRunReason } from '@breeze/shared';
+import {
+  hypervStagingDirSchema,
+  mergeAppCacheExclusions,
+  skipsAppCaches,
+  type BackupFullRunReason,
+} from '@breeze/shared';
 import * as dbModule from '../db';
 import {
   backupJobs,
@@ -428,13 +434,11 @@ async function processCheckSchedules(): Promise<{ enqueued: number }> {
 
     for (const job of due) {
       try {
-        // enqueueBackupDispatch reads the config's approval generation, so it
-        // needs a context of its own — a fresh one, after the creation above
-        // has committed.
-        await runWithSystemDbAccess(() => (job.catchUpUntil
+        // enqueueBackupDispatch reads the config's approval generation in
+        // its own context after creation has committed, then releases it.
+        await (job.catchUpUntil
           ? enqueueBackupDispatch(job.jobId, job.configId, orgId, job.deviceId, undefined, { catchUpUntil: job.catchUpUntil })
-          : enqueueBackupDispatch(job.jobId, job.configId, orgId, job.deviceId))
-        );
+          : enqueueBackupDispatch(job.jobId, job.configId, orgId, job.deviceId));
         enqueued++;
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : String(err);
@@ -549,7 +553,7 @@ export async function resolveBackupTargets(
 ): Promise<BackupTarget[]> {
   switch (backupMode) {
     case 'file': {
-      const t = targets as { paths?: string[]; excludes?: string[] };
+      const t = targets as { paths?: string[]; excludes?: string[]; skipAppCaches?: unknown };
       // #6001: REFUSE rather than emit `{ paths: [] }`. The only thing an empty
       // list can ever produce is a command the agent bounces at 0s with
       // "backup_run payload has no paths"; failing here turns that late, opaque
@@ -580,11 +584,25 @@ export async function resolveBackupTargets(
           'backing up the remaining ' + `${paths.length}`
         );
       }
-      // Preserve the omitted-vs-empty distinction the agent relies on: a
+      // #14580: "Skip application caches" (on unless the policy's Backup tab
+      // turned it off; absent = on) appends the built-in cache list to the
+      // policy's own patterns. This is the one place a settings row or a
+      // profile spec becomes a file backup command, so scheduled, manual,
+      // retried and seeded runs all get it. The list is built here, not
+      // validated against the user-facing schema: the shared suite pins every
+      // built-in pattern to the agent's dialect and length limit.
+      //
+      // With the setting off, preserve the omitted-vs-empty distinction: a
       // missing excludes field means "fall back to locally-configured
-      // excludes", an explicit [] means "no exclusions for this run".
+      // excludes", an explicit [] means "no exclusions for this run". The
+      // helper sets no local excludes for a file backup (only a whole-machine
+      // run does), so sending the built-in list where the policy has none
+      // replaces nothing.
       const payload: Record<string, unknown> = { paths };
-      if (t.excludes !== undefined) {
+      const ownExcludes = Array.isArray(t.excludes) ? t.excludes : undefined;
+      if (skipsAppCaches(t)) {
+        payload.excludes = mergeAppCacheExclusions(ownExcludes);
+      } else if (t.excludes !== undefined) {
         payload.excludes = t.excludes;
       }
       return [{ commandType: 'backup_run', payload }];
@@ -2028,7 +2046,8 @@ async function settleUndeliveredDispatchTargets(
   });
   if (undelivered.length === 0) return;
 
-  const reason = cause instanceof Error ? cause.message : String(cause);
+  console.error(`[BackupWorker] Dispatch stopped before all targets were sent for backup ${data.jobId}.`, cause);
+  const reason = backupEnqueue.backupDispatchErrorCode(cause);
   try {
     await runWithSystemDbAccess(async () => {
       for (const target of undelivered) {
@@ -2038,7 +2057,7 @@ async function settleUndeliveredDispatchTargets(
             status: 'failed',
             completedAt: new Date(),
             updatedAt: new Date(),
-            errorLog: `Backup dispatch aborted; the ${target.commandType} target never reached the agent: ${reason}`,
+            errorLog: `Breeze stopped before sending this backup to the agent (${reason}). Retry this backup.`,
           })
           .where(and(
             eq(backupJobs.id, target.commandJobId),
@@ -2301,7 +2320,7 @@ async function processDispatchBackup(
       for (const failure of failedChildJobs) {
         await db
           .update(backupJobs)
-          .set({ status: 'failed', completedAt: new Date(), updatedAt: new Date(), errorLog: failure.detail })
+          .set({ status: 'failed', completedAt: new Date(), updatedAt: new Date(), errorLog: failure.detail, seedResult: clearBackupWriterPhase() })
           .where(eq(backupJobs.id, failure.commandJobId));
       }
 
@@ -2508,7 +2527,7 @@ async function markDispatchJobFailed(
 ): Promise<void> {
   await db
     .update(backupJobs)
-    .set({ status: 'failed', completedAt: new Date(), errorLog: error, updatedAt: new Date() })
+    .set({ status: 'failed', completedAt: new Date(), errorLog: error, updatedAt: new Date(), seedResult: clearBackupWriterPhase() })
     .where(and(dispatchJobRow(data), inArray(backupJobs.status, ['pending', 'running'])));
 }
 

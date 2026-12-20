@@ -475,12 +475,23 @@ func (p *SystemWingetProvider) GetInstalledWithCompleteness() ([]InstalledPatch,
 		incomplete = fmt.Sprintf("winget list exited %d", code)
 	case findColumnBoundaries(stdout, []string{"Name", "Id", "Version"}) == nil:
 		incomplete = "winget list output has no readable table"
-	case rejected > 0:
-		incomplete = fmt.Sprintf("winget list had %d unreadable row(s)", rejected)
+	case len(rejected) > 0:
+		incomplete = fmt.Sprintf("winget list had %d unreadable row(s)", len(rejected))
 	}
 	if incomplete != "" {
-		log.Info("winget installed list not complete; installed third-party rows will not be swept this scan",
-			"reason", incomplete)
+		if len(rejected) > 0 {
+			// A rejected row is a package that is installed but missing from
+			// the report, so the listing stays incomplete (sweeping on it would
+			// mark that package removed). Name the rows so an id the parser
+			// should accept can be found from the log (#14566).
+			log.Warn("winget installed list not complete; installed third-party rows will not be swept this scan",
+				"reason", incomplete,
+				"rejectedCount", len(rejected),
+				"rejectedIds", rejectedWingetIDsForLog(rejected))
+		} else {
+			log.Info("winget installed list not complete; installed third-party rows will not be swept this scan",
+				"reason", incomplete)
+		}
 		return installed, false, nil
 	}
 	return installed, true, nil

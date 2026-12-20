@@ -354,6 +354,7 @@
     "linux": "Linux",
     "luks": "LUKS",
     "zfs": "ZFS",
+    "other": "Autre",
     "macos": "macOS",
     "method": "Méthode",
     "missing": "Manquants",
@@ -2374,6 +2375,7 @@
       "os": "OS",
       "status": "Statut"
     },
+    "windowsOnlyNotice": "L'application n'est disponible que pour les références Windows ; l'aperçu des modifications est donc désactivé pour cette référence.",
     "selectedDevices": "{{selected}} de {{total}} dispositifs sélectionnés",
     "actions": {
       "previewChanges": "Aperçu des modifications",

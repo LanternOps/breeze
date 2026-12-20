@@ -25,11 +25,13 @@ import { fetchWithAuth } from '../../stores/auth';
 import type { OSType } from './deviceTypes';
 import PatchInstallHistory from '../patches/PatchInstallHistory';
 import DeviceVendorUpdatesSection from './DeviceVendorUpdatesSection';
+import BrokenInstallBanner from './BrokenInstallBanner';
 import { widthPercentClass } from '@/lib/utils';
 import { isDateOnly, parseDateOnly } from '@/lib/dateOnly';
 import { formatDateTime as formatDateTimeCentral } from '@/lib/dateTimeFormat';
 import { runAction, ActionError } from '@/lib/runAction';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { confirmHeldFor, parseHeldInstallRefusal, type HeldInstallRefusal } from '@/lib/api/heldVersions';
 import type { PatchInstallFailure } from '../patches/PatchList';
 import { readInstallFailure } from '../patches/patchHelpers';
 import {
@@ -407,6 +409,16 @@ function getEffectiveApprovalBadge(
           title: t('devicePatchStatusTab.approval.managedByVendorUpdatesTitle'),
         };
       }
+      // A version held for the partner (#14134): name it, with the date the hold ends when it has one.
+      if (effective.reason === 'held_version') {
+        return {
+          label: effective.holdUntil
+            ? t('devicePatchStatusTab.approval.heldUntil', { date: formatDate(effective.holdUntil, timezone) })
+            : t('devicePatchStatusTab.approval.held'),
+          className: APPROVAL_BADGE_CLASS.muted,
+          title: t('devicePatchStatusTab.approval.excludedHeldVersionTitle'),
+        };
+      }
       const title = effective.reason === 'blocked_by_source'
         ? t('devicePatchStatusTab.approval.excludedSourceTitle')
         : effective.reason === 'blocked_by_app_rule'
@@ -616,6 +628,11 @@ function isNativePatchForOs(patch: PatchItem, osType: OSType) {
   if (osType === 'windows') return isWindowsPatch(patch);
   if (osType === 'linux') return isLinuxPatch(patch);
   return isApplePatch(patch);
+}
+
+/** The 409 bodies the held-version confirm flow answers itself (so runAction does not toast them). */
+function isHeldInstallRefusal(status: number, _code: string | undefined, body?: unknown): boolean {
+  return status === 409 && parseHeldInstallRefusal(body) !== null;
 }
 
 function formatDate(value?: string, timezone?: string, fallback = 'Not reported') {
@@ -887,7 +904,10 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
   const [controlAction, setControlAction] = useState<
     'install-native' | 'scan-native' | 'scan-third-party' | 'install-third-party' | null
   >(null);
-  const [controlNotice, setControlNotice] = useState<{ kind: 'success' | 'error' | 'info'; message: string } | null>(null);
+  const [controlNotice, setControlNotice] = useState<{ kind: 'success' | 'error' | 'info'; message: string; testId?: string } | null>(null);
+  // #14134: an install the server refused because a version of the package is held. Confirming
+  // repeats the same request with `confirmHeld`; the refusal names exactly what to confirm.
+  const [heldPrompt, setHeldPrompt] = useState<{ refusal: HeldInstallRefusal; resend: (confirmHeld: Array<{ patchId: string; version: string }>) => void } | null>(null);
 
   // The device's assigned patch policy (if any), for the "Managed by policy"
   // deep link (#4671) — resolved separately from `/devices/:id/patches`
@@ -1322,10 +1342,39 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
     }
   }, [deviceId]);
 
+  // #14134: a 409 for a held version opens the confirm dialog; a 409 for an agent too old to
+  // check holds shows a notice with no override. Returns true when it handled the error.
+  const handleHeldRefusal = useCallback((
+    err: unknown,
+    resend: (confirmHeld: Array<{ patchId: string; version: string }>) => void,
+  ): boolean => {
+    if (!(err instanceof ActionError) || err.status !== 409) return false;
+    const refusal = parseHeldInstallRefusal(err.body);
+    if (!refusal) return false;
+    if (refusal.code === 'agent_too_old_for_held_package') {
+      setControlNotice({ kind: 'error', message: t('devicePatchStatusTab.heldInstall.agentTooOld'), testId: 'held-install-agent-too-old' });
+      return true;
+    }
+    // Only held versions can be confirmed. A refusal that names none (or only entries with no version)
+    // would reopen this dialog forever, so say what the server said instead.
+    const confirmable = confirmHeldFor(refusal);
+    if (confirmable.length === 0) {
+      setControlNotice({ kind: 'error', message: err.message });
+      return true;
+    }
+    const confirmableIds = new Set(confirmable.map((c) => `${c.patchId}|${c.version}`));
+    setHeldPrompt({
+      refusal: { ...refusal, held: refusal.held.filter((h) => confirmableIds.has(`${h.patchId}|${h.version}`)) },
+      resend,
+    });
+    return true;
+  }, [t]);
+
   const queuePatchInstall = useCallback(async (
     action: 'install-native' | 'install-third-party',
     patchIds: string[],
-    label: string
+    label: string,
+    confirmHeld?: Array<{ patchId: string; version: string }>
   ) => {
     if (patchIds.length === 0) {
       setControlNotice({
@@ -1347,10 +1396,12 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
         request: () =>
           fetchWithAuth(`/devices/${deviceId}/patches/install`, {
             method: 'POST',
-            body: JSON.stringify({ patchIds }),
+            body: JSON.stringify(confirmHeld?.length ? { patchIds, confirmHeld } : { patchIds }),
           }),
         errorFallback: t('devicePatchStatusTab.notices.queueFailed', { label: label.toLowerCase() }),
         successMessage: t('devicePatchStatusTab.notices.queued', { label }),
+        // A held-version refusal is answered by the confirm dialog (or its notice), not a toast.
+        suppressErrorToast: isHeldInstallRefusal,
       });
 
       const commandSuffix = body.commandId ? ` (command ${body.commandId})` : '';
@@ -1366,6 +1417,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
     } catch (err) {
       // runAction already toasted; the 409 "pending approval" detail in the JSON
       // body can't ride the toast, so add it to the inline notice when present.
+      if (handleHeldRefusal(err, (confirm) => void queuePatchInstall(action, patchIds, label, confirm))) return;
       let message = err instanceof ActionError ? err.message : err instanceof Error ? err.message : t('devicePatchStatusTab.notices.queueFailed', { label: label.toLowerCase() });
       if (err instanceof ActionError && err.status === 409 && !/pending approval/i.test(message)) {
         message += t('devicePatchStatusTab.notices.pendingApprovalSuffix');
@@ -1374,7 +1426,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
     } finally {
       setControlAction(null);
     }
-  }, [deviceId, pendingNative, pendingOther, startInstallPolling]);
+  }, [deviceId, pendingNative, pendingOther, startInstallPolling, handleHeldRefusal]);
 
   // The batch-install buttons request confirmation first; the ConfirmDialog's
   // onConfirm runs the queuePatchInstall above. Destructive action ⇒ never fire
@@ -1392,7 +1444,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
   }, []);
 
   // Single-patch install handler
-  const queueSinglePatchInstall = useCallback(async (patchId: string, patchName: string) => {
+  const queueSinglePatchInstall = useCallback(async (patchId: string, patchName: string, confirmHeld?: Array<{ patchId: string; version: string }>) => {
     if (!patchId) return;
 
     const currentPending = [...pendingNative, ...pendingOther];
@@ -1403,10 +1455,11 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
         request: () =>
           fetchWithAuth(`/devices/${deviceId}/patches/install`, {
             method: 'POST',
-            body: JSON.stringify({ patchIds: [patchId] }),
+            body: JSON.stringify(confirmHeld?.length ? { patchIds: [patchId], confirmHeld } : { patchIds: [patchId] }),
           }),
         errorFallback: t('devicePatchStatusTab.notices.installPatchFailed', { name: patchName }),
         successMessage: t('devicePatchStatusTab.notices.installPatchQueued', { name: patchName }),
+        suppressErrorToast: isHeldInstallRefusal,
       });
 
       const dispatchSuffix = body.commandStatus === 'sent' ? ' and dispatched' : '';
@@ -1423,13 +1476,14 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
         next.delete(patchId);
         return next;
       });
+      if (handleHeldRefusal(err, (confirm) => void queueSinglePatchInstall(patchId, patchName, confirm))) return;
       // runAction already toasted; mirror inline.
       setControlNotice({
         kind: 'error',
         message: err instanceof ActionError ? err.message : err instanceof Error ? err.message : t('devicePatchStatusTab.notices.installPatchFailed', { name: patchName })
       });
     }
-  }, [deviceId, pendingNative, pendingOther, startInstallPolling]);
+  }, [deviceId, pendingNative, pendingOther, startInstallPolling, handleHeldRefusal]);
 
   if (loading) {
     return (
@@ -1463,6 +1517,9 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
 
   return (
     <div className="space-y-6">
+      {/* An app a winget update left missing (#14129) */}
+      <BrokenInstallBanner deviceId={deviceId} />
+
       {/* ================================================================ */}
       {/* Patch Controls                                                   */}
       {/* ================================================================ */}
@@ -1580,7 +1637,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
         </div>
 
         {controlNotice && (
-          <div className={`mt-4 rounded-md border px-3 py-2 text-sm ${
+          <div data-testid={controlNotice.testId} className={`mt-4 rounded-md border px-3 py-2 text-sm ${
             controlNotice.kind === 'success'
               ? 'border-green-400/50 bg-green-500/10 text-green-700 dark:text-green-400'
               : controlNotice.kind === 'info'
@@ -2119,6 +2176,44 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
           pendingInstall
             ? t('devicePatchStatusTab.confirm.message', { count: pendingInstall.patchIds.length })
             : ''
+        }
+      />
+      {/* #14134: the server refused an install because a version is held. Confirming repeats it with
+          `confirmHeld`, which names exactly the versions the refusal listed. */}
+      <ConfirmDialog
+        open={heldPrompt !== null}
+        onClose={() => setHeldPrompt(null)}
+        onConfirm={() => {
+          const prompt = heldPrompt;
+          setHeldPrompt(null);
+          if (prompt) prompt.resend(confirmHeldFor(prompt.refusal));
+        }}
+        title={t('devicePatchStatusTab.heldInstall.title')}
+        variant="warning"
+        confirmLabel={t('devicePatchStatusTab.heldInstall.confirm')}
+        confirmTestId="held-install-confirm"
+        dialogTestId="held-install-dialog"
+        message={
+          heldPrompt ? (
+            <>
+              <ul className="space-y-1">
+                {heldPrompt.refusal.held.map((h) => {
+                  const name = [...pendingNative, ...pendingOther].find((p) => p.id === h.patchId)?.title ?? h.packageId;
+                  const why = h.reasonCode === 'removes_app'
+                    ? t('devicePatchStatusTab.heldInstall.why.removesApp')
+                    : h.reasonCode === 'fails_to_install'
+                      ? t('devicePatchStatusTab.heldInstall.why.failsToInstall')
+                      : t('devicePatchStatusTab.heldInstall.why.manual');
+                  return (
+                    <li key={`${h.patchId}-${h.version}`}>
+                      {t('devicePatchStatusTab.heldInstall.item', { name, version: h.version ?? '', why })}
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="mt-2">{t('devicePatchStatusTab.heldInstall.question', { count: heldPrompt.refusal.held.length })}</p>
+            </>
+          ) : ''
         }
       />
     </div>

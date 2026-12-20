@@ -198,6 +198,12 @@
       "loading": "Geräte in Quarantäne werden geladen...",
       "refresh": "Aktualisieren",
       "retry": "Erneut versuchen",
+      "success": {
+        "approve": "{{hostname}} genehmigt.",
+        "approveNoName": "Gerät genehmigt.",
+        "deny": "{{hostname}} abgelehnt.",
+        "denyNoName": "Gerät abgelehnt."
+      },
       "errors": {
         "fetch": "Geräte in Quarantäne konnten nicht abgerufen werden",
         "generic": "Ein Fehler ist aufgetreten",
@@ -1156,6 +1162,8 @@
       "patch": "Patch",
       "patch_job": "Patch-Auftrag",
       "patch_compliance_report": "Patch-Compliance-Bericht",
+      "patch_version_hold": "Gesperrte Patch-Version",
+      "patch_advisory": "Patch-Hinweis",
       "pax8_company_mapping": "Pax8-Unternehmenszuordnung",
       "pax8_integration": "Pax8-Integration",
       "pax8_order": "Pax8-Bestellung",
@@ -1537,6 +1545,61 @@
         "name": "Bildschirmauswahl (Viewer)",
         "description": "Im Remote-Desktop-Viewer auswählen, welcher Bildschirm angezeigt wird."
       }
+    }
+  },
+  "patchAdvisories": {
+    "title": "Patch-Hinweise",
+    "description": "Versionen, die auf Geräten mehrerer Partner fehlschlagen. Kandidaten erscheinen hier zur Prüfung.",
+    "note": "Kandidaten werden zur Prüfung berechnet und erst nach der Aktivierung durchgesetzt. Ein aktiver Hinweis wird jedem Partner angezeigt, der das Paket in seinem Bestand hat, bis er abläuft oder zurückgezogen wird.",
+    "loading": "Patch-Hinweise werden geladen",
+    "loadFailed": "Die Patch-Hinweise konnten nicht geladen werden.",
+    "refreshFailed": "Die Liste konnte nicht aktualisiert werden. Das letzte Ergebnis wird angezeigt.",
+    "unauthorized": "Patch-Hinweise sind nur für Plattformadministratoren verfügbar.",
+    "empty": "Noch keine Hinweise.",
+    "columns": {
+      "package": "Paket",
+      "version": "Version",
+      "severity": "Schweregrad",
+      "state": "Status",
+      "partners": "Partner",
+      "devices": "Geräte",
+      "expires": "Läuft ab",
+      "actions": "Aktionen"
+    },
+    "severity": {
+      "removes_app": "Entfernt die App",
+      "fails_to_install": "Installation schlägt fehl"
+    },
+    "state": {
+      "candidate": "Kandidat",
+      "active": "Aktiv",
+      "withdrawn": "Zurückgezogen",
+      "expired": "Abgelaufen"
+    },
+    "activate": "Aktivieren",
+    "withdraw": "Zurückziehen",
+    "activateRow": "{{packageId}} {{version}} aktivieren",
+    "withdrawRow": "{{packageId}} {{version}} zurückziehen",
+    "activateConfirm": {
+      "title": "Diesen Hinweis aktivieren?",
+      "message": "{{packageId}} {{version}} wird jedem Partner mit diesem Paket im Bestand als Breeze-Hinweis angezeigt."
+    },
+    "withdrawDialog": {
+      "title": "Diesen Hinweis zurückziehen",
+      "explain": "{{packageId}} {{version}} wird Partnern nicht mehr angezeigt. Nennen Sie den Grund für das Audit-Protokoll.",
+      "reasonLabel": "Grund",
+      "reasonPlaceholder": "Warum dieser Hinweis zurückgezogen wird",
+      "reasonHint": "Mindestens {{min}} Zeichen.",
+      "submit": "Hinweis zurückziehen"
+    },
+    "toasts": {
+      "activated": "Hinweis für {{packageId}} {{version}} aktiviert",
+      "withdrawn": "Hinweis für {{packageId}} {{version}} zurückgezogen"
+    },
+    "errors": {
+      "mfaRequired": "Zum Aktivieren oder Zurückziehen eines Hinweises ist eine mit Zwei-Faktor-Authentifizierung angemeldete Sitzung nötig. Melden Sie sich erneut mit Ihrem zweiten Faktor an.",
+      "activateFailed": "Der Hinweis konnte nicht aktiviert werden",
+      "withdrawFailed": "Der Hinweis konnte nicht zurückgezogen werden"
     }
   }
 }

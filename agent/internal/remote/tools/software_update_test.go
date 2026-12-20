@@ -485,13 +485,17 @@ func TestValidateSoftwarePackageID(t *testing.T) {
 		t.Fatalf("expected empty packageId to be allowed, got %v", err)
 	}
 	// Canonical winget identifiers pass.
-	for _, ok := range []string{"Mozilla.Firefox", "Google.Chrome", "7zip.7zip", "Microsoft.VisualStudioCode"} {
+	// "+" is valid in a winget id (#14566).
+	for _, ok := range []string{"Mozilla.Firefox", "Google.Chrome", "7zip.7zip", "Microsoft.VisualStudioCode", "Notepad++.Notepad++"} {
 		if err := validateSoftwarePackageID(ok); err != nil {
 			t.Fatalf("expected %q to be valid, got %v", ok, err)
 		}
 	}
 	// Shell metacharacters / spaces / leading dash are rejected.
-	for _, bad := range []string{"Mozilla Firefox", "Foo;bar", "-rf", "a/b", "x$y"} {
+	for _, bad := range []string{
+		"Mozilla Firefox", "Foo;bar", "-rf", "a/b", "x$y", "a&b", "a|b", `a"b`, "a'b", "a`b",
+		"$(calc)", "+Leading", ".Leading", "a>b", "a%b", "a(b)", "a\nb",
+	} {
 		if err := validateSoftwarePackageID(bad); err == nil {
 			t.Fatalf("expected %q to be rejected", bad)
 		}

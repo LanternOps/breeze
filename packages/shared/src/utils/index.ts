@@ -57,6 +57,7 @@ export {
   type ExclusionPatternVerdict,
   type ExclusionPatternProblem,
 } from './backupExclusionGlob';
+export * from './backupAppCacheExclusions';
 export * from './hardwareLifecycle';
 export * from './hardwareLifecycleStorage';
 export * from './storageFormat';

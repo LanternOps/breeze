@@ -20,8 +20,16 @@ vi.mock('@/lib/listPreferences', () => ({
 vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: () => true }),
 }));
+// The real toolbar is covered by its own suites (it drops the standard chips whose
+// field is hidden); this stand-in records what the list hands it.
+const toolbarProps = vi.hoisted(() => ({
+  current: null as null | { hiddenFields?: readonly string[]; quickFilters?: readonly { id: string; condition: { field: string } }[] },
+}));
 vi.mock('../devices/DeviceFilterToolbar', () => ({
-  DeviceFilterToolbar: () => <div data-testid="toolbar-stub" />,
+  DeviceFilterToolbar: (props: NonNullable<typeof toolbarProps.current>) => {
+    toolbarProps.current = props;
+    return <div data-testid="toolbar-stub" />;
+  },
 }));
 vi.mock('../devices/deviceAttentionCounts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../devices/deviceAttentionCounts')>()),
@@ -39,6 +47,7 @@ const navigateMock = vi.mocked(navigateTo);
 describe('RemoteDeviceLauncherPage on the shared device list (device_list_v2 on)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    toolbarProps.current = null;
     window.location.hash = '';
     useAuthStore.setState({
       user: { id: 'u1', email: 'u@example.test', name: 'U', permissions: [{ resource: '*', action: '*' }] },
@@ -59,6 +68,23 @@ describe('RemoteDeviceLauncherPage on the shared device list (device_list_v2 on)
       conditions: [{ field: 'status', operator: 'equals', value: 'online' }],
     });
     expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/devices/options'))).toBe(false);
+  });
+
+  it('offers no Online, Offline or Not seen filter on a list pinned to online (#14316)', async () => {
+    serveDeviceList(fetchMock, () => ({ rows: [summary(1)], total: 1 }));
+    render(<RemoteDeviceLauncherPage mode="terminal" />);
+
+    await screen.findByTestId('toolbar-stub');
+    const props = toolbarProps.current!;
+    // Status is pinned: neither its quick chips nor the Add filter picker offer it.
+    expect(props.hiddenFields).toContain('status');
+    expect(props.quickFilters).toBeDefined();
+    const ids = props.quickFilters!.map((chip) => chip.id);
+    expect(ids).not.toContain('online');
+    expect(ids).not.toContain('offline');
+    expect(ids).not.toContain('notSeen7d');
+    expect(props.quickFilters!.some((chip) => chip.condition.field === 'status')).toBe(false);
+    expect(ids).toContain('servers');
   });
 
   it('the row action opens a terminal for that device', async () => {

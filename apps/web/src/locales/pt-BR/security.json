@@ -354,6 +354,7 @@
     "linux": "Linux",
     "luks": "LUKS",
     "zfs": "ZFS",
+    "other": "Outros",
     "macos": "macOS",
     "method": "Método",
     "missing": "Ausente",
@@ -2374,6 +2375,7 @@
       "os": "SO",
       "status": "Status"
     },
+    "windowsOnlyNotice": "A aplicação está disponível apenas para baselines do Windows, por isso a pré-visualização das alterações está desativada para esta baseline.",
     "selectedDevices": "{{selected}} de {{total}} dispositivos selecionados",
     "actions": {
       "previewChanges": "Pré-visualizar alterações",

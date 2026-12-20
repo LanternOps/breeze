@@ -33,6 +33,7 @@ export const VERIFICATION_TIMEOUT_GRACE_MS = 5 * 60 * 1000;
 
 /** Stable marker the timeout job writes to `details.reasonCode`; lookups key on this, not on the text. */
 export const VERIFICATION_TIMEOUT_REASON_CODE = 'verification_timeout';
+export const VERIFICATION_RESTART_REASON_CODE = 'agent_restarted';
 
 /**
  * The text the timeout job wrote to `details.reason` before #11813 (and the

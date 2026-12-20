@@ -182,6 +182,46 @@ describe('ObjectList: loading, states and paging', () => {
     expect(calls[2]!.query.sort).toEqual({ key: 'kind', dir: 'desc' });
   });
 
+  it('a sort changed from a later page goes back to page 1, in one request (#14316)', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await settle(calls[0]!, { rows: fruits(50), total: 120 });
+    fireEvent.click(screen.getByTestId('fruit-list-pager-page-2'));
+    await settle(calls[1]!, { rows: fruits(50, 50), total: null });
+    fireEvent.click(screen.getByTestId('fruit-list-table-sort-kind'));
+    expect(calls).toHaveLength(3);
+    expect(calls[2]!.query).toMatchObject({ page: 1, sort: { key: 'kind', dir: 'asc' } });
+    expect(window.location.hash).not.toContain('page=');
+  });
+
+  it('a sort chosen in the cards from a later page goes back to page 1 (#14316)', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await settle(calls[0]!, { rows: fruits(50), total: 120 });
+    fireEvent.click(screen.getByTestId('fruit-list-pager-page-2'));
+    await settle(calls[1]!, { rows: fruits(50, 50), total: null });
+    fireEvent.change(screen.getByTestId('fruit-list-cards-sort'), { target: { value: 'kind:desc' } });
+    expect(calls).toHaveLength(3);
+    expect(calls[2]!.query).toMatchObject({ page: 1, sort: { key: 'kind', dir: 'desc' } });
+    expect(window.location.hash).not.toContain('page=');
+  });
+
+  it('a deep link to page 2 with a saved sort still opens page 2 (#14316)', async () => {
+    window.localStorage.setItem(
+      'breeze.list.u1.fruit',
+      JSON.stringify({ v: 1, columns: [{ id: 'name', visible: true }, { id: 'kind', visible: true }], pageSize: 50, sort: { key: 'kind', dir: 'desc' } }),
+    );
+    window.history.replaceState(null, '', '/fruit#page=2');
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    // The saved sort is written into the link, and the page it named is kept.
+    expect(window.location.hash).toContain('sort=kind.desc');
+    expect(window.location.hash).toContain('page=2');
+    expect(calls.every((c) => c.query.page === 2)).toBe(true);
+    expect(calls.at(-1)!.query).toMatchObject({ page: 2, sort: { key: 'kind', dir: 'desc' } });
+  });
+
   it('writes the effective page size into the hash so a copied link carries it', async () => {
     const { source, calls } = serverSource();
     renderList({ source });
@@ -455,6 +495,37 @@ describe('ObjectList: a change of the source (sourceKey, #13852)', () => {
     expect(calls[3]!.query).toMatchObject({ preset: 'ring-c', page: 1, includeTotal: true });
   });
 
+  it('one change of a narrowing key from a later page sends one request, for page 1 (#14506)', async () => {
+    const calls: Deferred[] = [];
+    // A narrowing, as the review of a group's members: the query carries it, the source key does not change.
+    const narrowed = (narrow: string) => ({
+      ...ringSource('ring-a', calls),
+      toServerQuery: (state: ListQueryState): Query => ({ ...state, preset: `ring-a:${narrow}` }),
+    });
+    const props = (narrow: string): ObjectListProps<Fruit, Query> => ({
+      listId: 'fruit',
+      label: 'Fruit',
+      columns: COLUMNS,
+      defaultColumns: ['name', 'kind'],
+      source: narrowed(narrow),
+      sourceKey: 'ring-a',
+      narrowKey: narrow,
+      getRowId: (row) => row.id,
+      testId: 'fruit-list',
+    });
+    const view = render(<ObjectList {...props('')} />);
+    await settle(calls[0]!, { rows: fruits(50), total: 120 });
+    fireEvent.click(screen.getByTestId('fruit-list-pager-page-2'));
+    expect(calls).toHaveLength(2);
+    await settle(calls[1]!, { rows: fruits(50, 50), total: null });
+
+    view.rerender(<ObjectList {...props('pending')} />);
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(calls.slice(2).map((c) => c.query.page)).toEqual([1]);
+    expect(calls[2]!.query).toMatchObject({ preset: 'ring-a:pending', page: 1, includeTotal: true });
+    expect(window.location.hash).not.toContain('page=');
+  });
+
   it('a late answer for the previous source is dropped, never shown under the next one', async () => {
     const calls: Deferred[] = [];
     const { switchTo } = renderRing(calls);
@@ -581,6 +652,23 @@ describe('ObjectList: selection and the bulk bar', () => {
     fireEvent.click(screen.getByTestId('fruit-list-table-select-f1'));
     expect(screen.getByRole('toolbar', { name: 'Bulk actions' })).toHaveTextContent('2 selected');
     expect(screen.getByTestId('fruit-list-live')).toHaveTextContent('2 selected');
+  });
+
+  it('shows three bulk actions inline by default, and as many as the host asks with bulkInlineCount (#14316)', async () => {
+    const five = ['Peel', 'Wash', 'Slice', 'Dry', 'Pack'].map((id) => action({ id }));
+    const inlineIds = () =>
+      Array.from(screen.getByTestId('fruit-list-bulk').querySelectorAll<HTMLElement>(':scope > [data-testid^="fruit-list-bulk-action-"]')).map(
+        (el) => el.dataset.testid,
+      );
+    const { source, calls } = serverSource();
+    const { rerender, props } = renderList({ source, actions: five });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f0'));
+    expect(inlineIds()).toEqual(['Peel', 'Wash', 'Slice'].map((id) => `fruit-list-bulk-action-${id}`));
+    expect(screen.getByTestId('fruit-list-bulk-more')).toBeInTheDocument();
+    rerender(<ObjectList {...props} bulkInlineCount={5} />);
+    expect(inlineIds()).toEqual(['Peel', 'Wash', 'Slice', 'Dry', 'Pack'].map((id) => `fruit-list-bulk-action-${id}`));
+    expect(screen.queryByTestId('fruit-list-bulk-more')).toBeNull();
   });
 
   it('offers all matching after a full page, captures the effective query, and counts exclusions', async () => {
@@ -966,6 +1054,69 @@ describe('ObjectList: a sort the server refuses (#14049)', () => {
     expect(savedSort()).toBeUndefined();
     expect(window.location.hash).not.toContain('sort=');
     expect(calls.at(-1)!.query.sort).toBeNull();
+  });
+});
+
+describe('ObjectList: a sort the host says is not usable now (sortAllowed, #14316)', () => {
+  const PREFS_KEY = 'breeze.list.u1.fruit';
+  const savedSort = () => (JSON.parse(window.localStorage.getItem(PREFS_KEY) ?? '{}') as { sort?: unknown }).sort;
+  const noKind = (key: string) => key !== 'kind';
+
+  it('a sort in the URL the host cannot use is not sent and leaves the URL, in one request', async () => {
+    vi.mocked(showToast).mockClear();
+    window.history.replaceState(null, '', '/fruit#sort=kind.desc');
+    const { source, calls } = serverSource();
+    renderList({ source, sortAllowed: noKind });
+    expect(calls[0]!.query.sort).toBeNull();
+    await waitFor(() => expect(window.location.hash).not.toContain('sort='));
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    expect(calls).toHaveLength(1);
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('a sort that stops being usable leaves the URL and the next request', async () => {
+    window.history.replaceState(null, '', '/fruit#sort=kind.asc');
+    const { source, calls } = serverSource();
+    const { rerender, props } = renderList({ source, sortAllowed: () => true });
+    expect(calls[0]!.query.sort).toEqual({ key: 'kind', dir: 'asc' });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    rerender(<ObjectList {...props} sortAllowed={noKind} />);
+    await waitFor(() => expect(window.location.hash).not.toContain('sort='));
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.query.sort).toBeNull();
+    await settle(calls[1]!, { rows: fruits(3), total: 3 });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('a sort in the URL the host cannot use gives way to the saved sort, which the URL then carries', async () => {
+    window.localStorage.setItem(
+      PREFS_KEY,
+      JSON.stringify({ v: 1, columns: [{ id: 'name', visible: true }, { id: 'kind', visible: true }], pageSize: 50, sort: { key: 'name', dir: 'asc' } }),
+    );
+    window.history.replaceState(null, '', '/fruit#sort=kind.desc');
+    const { source, calls } = serverSource();
+    renderList({ source, sortAllowed: noKind });
+    expect(calls[0]!.query.sort).toEqual({ key: 'name', dir: 'asc' });
+    await waitFor(() => expect(window.location.hash).toContain('sort=name.asc'));
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    expect(calls).toHaveLength(1);
+    expect(savedSort()).toEqual({ key: 'name', dir: 'asc' });
+  });
+
+  it('a saved sort the host cannot use stays saved, is not written into the URL, and applies again once usable', async () => {
+    window.localStorage.setItem(
+      PREFS_KEY,
+      JSON.stringify({ v: 1, columns: [{ id: 'name', visible: true }, { id: 'kind', visible: true }], pageSize: 50, sort: { key: 'kind', dir: 'desc' } }),
+    );
+    const { source, calls } = serverSource();
+    const { rerender, props } = renderList({ source, sortAllowed: noKind });
+    expect(calls[0]!.query.sort).toBeNull();
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    expect(window.location.hash).not.toContain('sort=');
+    expect(savedSort()).toEqual({ key: 'kind', dir: 'desc' });
+    rerender(<ObjectList {...props} sortAllowed={() => true} />);
+    await waitFor(() => expect(window.location.hash).toContain('sort=kind.desc'));
+    expect(calls.at(-1)!.query.sort).toEqual({ key: 'kind', dir: 'desc' });
   });
 });
 

@@ -389,7 +389,10 @@ describe('partner-owned groups W3', () => {
     expect(res.status).toBe(404);expect(await res.json()).toEqual({error:'Group not found'});
   });
 
-  it.each(['partner','organization'] as const)('orgId outside access retains %s partner definitions with zero members', async scope => {
+  // A partner-wide group counts its members in the caller's own organizations whatever
+  // `?orgId` says (#14316), so an out-of-access orgId neither drops the definition nor
+  // reaches the count.
+  it.each(['partner','organization'] as const)('orgId outside access retains %s partner definitions and counts only accessible organizations', async scope => {
     setScope(scope);
     if(scope === 'partner') vi.mocked(db.select).mockReturnValueOnce(query([makeGroup()]) as never);
     else vi.mocked(db.select).mockReturnValueOnce(query([]) as never);
@@ -397,7 +400,7 @@ describe('partner-owned groups W3', () => {
     const res = await request('GET','?ownerScope=partner&orgId='+ORG_ID_2);
     expect(res.status).toBe(200);expect((await res.json()).data).toEqual([expect.objectContaining({id:GROUP_ID,deviceCount:0})]);
     const condition = new PgDialect().sqlToQuery(counts.where.mock.calls[0]?.[0]);
-    expect(condition.sql).toContain('false');
+    expect(condition.params).toContain(ORG_ID);expect(condition.params).not.toContain(ORG_ID_2);
   });
 
   it('default ownerScope selects only organizations; partner scope pins owner', async () => {

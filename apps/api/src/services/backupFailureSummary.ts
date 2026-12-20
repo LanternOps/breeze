@@ -3,6 +3,16 @@ import { redactAiToolOutputText } from './aiToolOutput';
 
 const FAILURE_SUMMARY_MAX_CHARS = 200;
 
+export const HELPER_STOPPED = {
+  backup: 'The session with the backup helper ended early. Run the backup again.',
+  verification: 'The session with the backup helper ended early. Run the verification again.',
+  restore: 'The session with the backup helper ended early. Run the restore again.',
+} as const;
+
+export function backupHelperStopped(errorLog: string): boolean {
+  return classifyBackupFailureDetail({ status: 'failed', errorLog }).cause === 'helper_stopped';
+}
+
 export type BackupFailureFields = {
   failureCategory: ReturnType<typeof classifyBackupFailureDetail>['category'];
   failureCause: ReturnType<typeof classifyBackupFailureDetail>['cause'];
@@ -21,8 +31,13 @@ export type BackupFailureFields = {
  * is also the line the category is read from. Null for a job with no category (nothing failed) or no text.
  * The summary is agent text: the AI tools fence it via RAW_TEXT_FIELDS_BY_TOOL.
  */
-export function backupFailureFields(job: { status: string; errorLog?: string | null }): BackupFailureFields {
-  const { category, cause } = classifyBackupFailureDetail({ status: job.status, errorLog: job.errorLog });
+export function backupFailureFields(job: { status: string; errorLog?: string | null; agentRestarted?: boolean }): BackupFailureFields {
+  const { category, cause } = classifyBackupFailureDetail({
+    status: job.status, errorLog: job.errorLog, agentRestarted: job.agentRestarted,
+  });
+  if (cause === 'helper_stopped') {
+    return { failureCategory: category, failureCause: cause, failureSummary: HELPER_STOPPED.backup };
+  }
   // The inline file-index note ("|| bounded: snapshot file index omitted ...")
   // rides the reason's own line; it says nothing about why the run failed.
   const lines = (splitReparseSkipNotice(stripInlineIndexDropNote(job.errorLog).warning).diagnostic ?? '')

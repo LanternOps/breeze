@@ -704,6 +704,40 @@ describe('POST /agents/:id/heartbeat — reachability ownership', () => {
     orgDbContexts.length = 0;
   });
 
+  it.each([
+    { report: undefined, watchdog: false },
+    { report: '[invalid', watchdog: false },
+    { report: '[]', watchdog: true },
+    { report: '[]', watchdog: false },
+  ])('backup startup with report $report and watchdog $watchdog', async ({ report, watchdog }) => {
+    const startup = await import('../../services/backupStartup');
+    const reconcile = startup.reconcileBackupStartup;
+    const update = vi.fn(() => { throw new Error('database error'); });
+    const check = vi.spyOn(startup, 'reconcileBackupStartup').mockImplementation((_db, agent, value, received) =>
+      reconcile({ update }, agent, value, received));
+    try {
+      const headers = new Headers();
+      if (report) headers.set('X-Breeze-Backup-In-Flight', report);
+      headers.set('content-type', 'application/json');
+      selectMock.mockReturnValueOnce(selectChainResolving([pendingDevice]));
+      selectMock.mockReturnValue(selectChainResolving([]));
+      updateMock.mockReturnValue({ set: vi.fn(() => ({ where: vi.fn(() => whereResultWithReturning()) })) });
+      insertMock.mockReturnValue({ values: vi.fn().mockResolvedValue(undefined) });
+      const app = watchdog ? buildWatchdogApp() : buildApp();
+      const response = await app.request('/agents/device-1/heartbeat', {
+        method: 'POST', headers,
+        body: JSON.stringify(watchdog
+          ? { agentVersion: '0.65.10', role: 'watchdog', watchdogState: 'MONITORING' }
+          : minimalHeartbeatBody),
+      });
+      expect(response.status).toBe(200);
+      expect(check).toHaveBeenCalledTimes(report && !watchdog ? 1 : 0);
+      expect(update).toHaveBeenCalledTimes(report === '[]' && !watchdog ? 1 : 0);
+    } finally {
+      check.mockRestore();
+    }
+  });
+
   // #4673 W02 — the heartbeat is THE agent config-delivery path, and it is in
   // SELF_MANAGED_DB_CONTEXT_ACTIONS: it skips agentAuthMiddleware's
   // request-long wrap and hand-builds its own org context. So it must copy

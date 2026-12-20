@@ -78,8 +78,11 @@ const REVIEWED: Record<string, { how: 'deferred' | 'escapes' | 'by review'; why:
   'services/patchJobFinalizer.ts#finalizePatchJobDevice -> executeReboot': {
     how: 'by review', why: 'reached through the cancel of an install command; only a terminal of kind `result` owes a restart',
   },
+  'services/patchOutcomes/resultHandlers.ts#queueInterruptedVerify -> queueCommandForExecution': {
+    how: 'deferred', why: 'the verify_packages an interrupted winget install owes, so the agent settles its snapshot (#14129)',
+  },
   'services/commandResultFollowUp.ts#followUpAfterCommit -> deliver()': {
-    how: 'escapes', why: 'the delivery of the three above, in the task started after the result commits',
+    how: 'escapes', why: 'the delivery of the four above, in the task started after the result commits',
   },
   'services/oemUpdates/results.ts#applyOemUpdateResult -> scheduleRebootWhenFinished': {
     how: 'escapes', why: 'the restart a vendor update run owes; it commits its row before the push',

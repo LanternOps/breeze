@@ -23,6 +23,7 @@ import { FlowIssuesPanel } from './FlowIssuesPanel';
 import { FlowRefusalBanner, FlowUsageMeter } from './FlowUsageMeter';
 import { FlowWebhookPanel } from './FlowWebhookPanel';
 import { TriggerSummaries } from './TriggerSummary';
+import { formatNumber } from '../../lib/i18n/format';
 
 type LoadState =
   | { kind: 'loading' }
@@ -305,6 +306,13 @@ export default function FlowDetailPage({ flowId }: { flowId: string }) {
         <p className="font-mono text-sm" data-testid="flow-trigger">
           <TriggerSummaries definition={definition} />
         </p>
+        {definition.version === 2 && (definition.quietPeriodMinutes ?? 0) > 0 && (
+          <p className="text-sm text-muted-foreground" data-testid="flow-quiet-period">
+            {t('detail.quietPeriod', {
+              duration: formatNumber(definition.quietPeriodMinutes, { style: 'unit', unit: 'minute', unitDisplay: 'long' }),
+            })}
+          </p>
+        )}
       </section>
 
       {definition.inputs.length > 0 && (

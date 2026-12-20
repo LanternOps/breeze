@@ -119,6 +119,8 @@ const INTENTIONAL_UNSCOPED: ReadonlySet<string> = new Set<string>([
   'third_party_release_tests', // System-wide release test results; references catalog (unscoped) and is platform-admin-only at the route layer.
   'supported_currencies', // Global ISO-4217 allowlist (multi-currency spec §4). No tenant axis. Forced RLS: permissive USING (true) SELECT (org-scoped request contexts read it), system-only writes. Mirrors winget_package_index.
   'exchange_rates', // Global reporting-only FX reference data (multi-currency spec §8). No tenant axis. Forced RLS: permissive USING (true) SELECT (org-scoped request contexts read rates to render an approximate total), system-only writes. Mirrors supported_currencies. Proven by exchangeRates.integration.test.ts.
+  'patch_advisories', // Instance advisories for third-party patch versions (#14135; spec docs/superpowers/specs/vuln-patch/2026-12-14-third-party-patch-outcome-intelligence-design.md §9, §11). Instance-level by design: no org_id, no partner_id, no counts, no device text — a public winget package id (must be in winget_package_index), a version, a severity and a failure class. Forced RLS: SELECT of `active`/`withdrawn` rows from any context (enforcement reads them through breeze_patch_held_versions), `candidate`/`expired` rows and every write system-only. No tenant column, so no cascade, merge or export registration applies.
+  'signed_feed_cursors', // Cursors for signed feeds the API pulls, one row per feed namespace (#14137; spec docs/superpowers/specs/vuln-patch/2026-12-14-third-party-patch-outcome-intelligence-design.md §10.3, §10.4). Instance-level by design: the last applied sequence, the last manifest hash and the last check / error of a public feed, no tenant data. Forced RLS with one system-only FOR ALL policy (ai_kill_state shape): only the sync job and the platform-admin feed routes, both in system context, read or write it. No tenant column, so no cascade, merge or export registration applies.
   'winget_package_index', // Platform-global mirror of the public microsoft/winget-pkgs manifest tree (no tenant axis, no tenant data). Forced RLS with a permissive `USING (true)` SELECT policy — the /software/package-search route reads it from an ordinary org-scoped request context — plus a system-only FOR ALL policy so only the winget-index-sync worker can write.
   'partner_abuse_signals', // Operator abuse signals ABOUT partners. Forced RLS, system-only policy — partners must never see their own risk signals.
   'abuse_script_hosts', // Cross-partner download-host corpus for the script-content abuse detector. Carries partner_id but is deliberately operator-only (mirrors partner_abuse_signals). Forced RLS, system-only policy.
@@ -442,6 +444,10 @@ const PARTNER_TENANT_TABLES: ReadonlyMap<string, string> = new Map<string, strin
   // Functional cross-partner forge proof: update-rings-partner-scope.integration.test.ts.
   ['patch_policies', 'partner_id'],
   ['patch_approvals', 'partner_id'],
+  // patch_version_holds (#14133, 2027-02-23-100300): partner axis + the separate SELECT-only
+  // breeze_own_partner_select branch; no org_id, so no org cascade / merge / export entry (the
+  // partner FK cascades). Functional forge proof: patchVersionHoldsRls.integration.test.ts.
+  ['patch_version_holds', 'partner_id'],
   // SentinelOne (partner-wide re-key, #1735): credentials + site mappings are
   // partner-axis (Shape 3). org_id is denormalized/nullable metadata only.
   // Also listed in ORG_AXIS_POLICY_EXCLUDED_TABLES (dual-list trap).

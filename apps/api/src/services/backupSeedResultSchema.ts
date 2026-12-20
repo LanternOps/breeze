@@ -13,7 +13,10 @@ export const seedResultShape = {
   seedCaptureEndedAt: seedTime,
   seedCutoffAt: seedTime,
   seedFilesCovered: seedCount,
+  seedFilesCoveredOnly: seedCount,
   seedBytesCovered: seedCount,
+  // True when coverage includes carried entries after exclusions and deletions.
+  seedBytesCoveredCumulative: z.boolean().optional(),
   seedFilesInventoried: seedCount,
   seedBytesInventoried: seedCount,
   seedFilesCarried: seedCount,

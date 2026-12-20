@@ -191,7 +191,8 @@
     "aiTask": "Tarefa de IA",
     "settingsAi": "Configurações de IA",
     "settingsFlowLimits": "Limites de fluxos",
-    "ticketsImport": "Importar chamados"
+    "ticketsImport": "Importar chamados",
+    "adminPatchAdvisories": "Avisos de patches"
   },
   "layout": {
     "metaDescription": "Breeze RMM - Monitoramento e Gerenciamento Remoto",

@@ -198,6 +198,12 @@
       "loading": "Chargement des dispositifs en quarantaine...",
       "refresh": "Actualiser",
       "retry": "Réessayer",
+      "success": {
+        "approve": "{{hostname}} approuvé.",
+        "approveNoName": "Appareil approuvé.",
+        "deny": "{{hostname}} refusé.",
+        "denyNoName": "Appareil refusé."
+      },
       "errors": {
         "fetch": "Impossible de récupérer les appareils en quarantaine",
         "generic": "Une erreur s’est produite",
@@ -1156,6 +1162,8 @@
       "patch": "Correctif",
       "patch_job": "Tâche de correctifs",
       "patch_compliance_report": "Rapport de conformité des correctifs",
+      "patch_version_hold": "Version de correctif retenue",
+      "patch_advisory": "Avis de correctif",
       "pax8_company_mapping": "Correspondance d'entreprise Pax8",
       "pax8_integration": "Intégration Pax8",
       "pax8_order": "Commande Pax8",
@@ -1537,6 +1545,61 @@
         "name": "Sélecteur d’écran (visionneuse)",
         "description": "Choisir l’écran à afficher dans la visionneuse du bureau à distance."
       }
+    }
+  },
+  "patchAdvisories": {
+    "title": "Avis de correctifs",
+    "description": "Versions qui échouent sur les appareils de plusieurs partenaires. Les candidats apparaissent ici pour examen.",
+    "note": "Les candidats sont calculés pour examen et ne sont pas appliqués tant qu'ils ne sont pas activés. Un avis actif s'affiche chez tout partenaire ayant ce paquet dans son parc, jusqu'à son expiration ou son retrait.",
+    "loading": "Chargement des avis de correctifs",
+    "loadFailed": "Impossible de charger les avis de correctifs.",
+    "refreshFailed": "La liste n'a pas pu être actualisée. Dernier résultat affiché.",
+    "unauthorized": "Les avis de correctifs sont réservés aux administrateurs de la plateforme.",
+    "empty": "Aucun avis pour le moment.",
+    "columns": {
+      "package": "Paquet",
+      "version": "Version",
+      "severity": "Gravité",
+      "state": "État",
+      "partners": "Partenaires",
+      "devices": "Appareils",
+      "expires": "Expire",
+      "actions": "Actions"
+    },
+    "severity": {
+      "removes_app": "Supprime l'application",
+      "fails_to_install": "Échec de l'installation"
+    },
+    "state": {
+      "candidate": "Candidat",
+      "active": "Actif",
+      "withdrawn": "Retiré",
+      "expired": "Expiré"
+    },
+    "activate": "Activer",
+    "withdraw": "Retirer",
+    "activateRow": "Activer {{packageId}} {{version}}",
+    "withdrawRow": "Retirer {{packageId}} {{version}}",
+    "activateConfirm": {
+      "title": "Activer cet avis ?",
+      "message": "{{packageId}} {{version}} s'affichera comme avis Breeze chez tout partenaire ayant ce paquet dans son parc."
+    },
+    "withdrawDialog": {
+      "title": "Retirer cet avis",
+      "explain": "{{packageId}} {{version}} cesse de s'afficher chez les partenaires. Indiquez la raison pour le journal d'audit.",
+      "reasonLabel": "Raison",
+      "reasonPlaceholder": "Pourquoi cet avis est retiré",
+      "reasonHint": "Au moins {{min}} caractères.",
+      "submit": "Retirer l'avis"
+    },
+    "toasts": {
+      "activated": "Avis activé pour {{packageId}} {{version}}",
+      "withdrawn": "Avis retiré pour {{packageId}} {{version}}"
+    },
+    "errors": {
+      "mfaRequired": "Activer ou retirer un avis exige une session ouverte avec l'authentification à deux facteurs. Reconnectez-vous avec votre second facteur.",
+      "activateFailed": "Impossible d'activer l'avis",
+      "withdrawFailed": "Impossible de retirer l'avis"
     }
   }
 }

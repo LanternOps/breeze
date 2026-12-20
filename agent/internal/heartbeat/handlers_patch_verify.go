@@ -52,7 +52,7 @@ func verifyPackagesRequest(payload map[string]any) ([]string, error) {
 		if provider != "winget" {
 			return nil, fmt.Errorf("package %d: provider %q is not supported", i, provider)
 		}
-		if !patching.ValidWingetPackageID(id) {
+		if !patching.IsValidWingetPackageID(id) {
 			return nil, fmt.Errorf("package %d: invalid winget package ID %q", i, id)
 		}
 		ids = append(ids, id)
@@ -182,7 +182,7 @@ func handleRepairPackage(h *Heartbeat, cmd Command) tools.CommandResult {
 	if provider != "winget" {
 		return tools.NewErrorResult(fmt.Errorf("repair_package: provider %q is not supported", provider), time.Since(start).Milliseconds())
 	}
-	if !patching.ValidWingetPackageID(id) {
+	if !patching.IsValidWingetPackageID(id) {
 		return tools.NewErrorResult(fmt.Errorf("repair_package: invalid winget package ID %q", id), time.Since(start).Milliseconds())
 	}
 	verifier, err := h.packageVerifier()

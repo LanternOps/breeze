@@ -447,9 +447,9 @@
         "confirm": "Herunterfahren"
       },
       "exitMaintenance": {
-        "title": "Wartungsmodus beenden",
-        "message": "Soll der Wartungsmodus für {{hostname}} wirklich beendet werden?",
-        "confirm": "Wartungsmodus beenden"
+        "title": "Wartung beenden",
+        "message": "Wartung für {{hostname}} beenden?",
+        "confirm": "Wartung beenden"
       },
       "enterMaintenance": {
         "title": "Wartungsmodus aktivieren",
@@ -2204,6 +2204,7 @@
       "excludedSourceTitle": "Die Quellen der Patch-Richtlinie umfassen diesen Patch nicht, daher überspringen geplante Patch-Läufe ihn.",
       "excludedCategoryTitle": "Der Update-Ring {{ring}} schließt die Kategorie dieses Patches aus, daher überspringen geplante Patch-Läufe ihn.",
       "excludedAppRuleTitle": "Eine App-Sperr- oder Pin-Regel des verknüpften Update-Rings hält diesen Patch zurück, daher überspringen geplante Patch-Läufe ihn.",
+      "excludedHeldVersionTitle": "Diese Version ist gesperrt, daher überspringen geplante Installationen sie, bis die Sperre abläuft oder aufgehoben wird.",
       "excludedRingReferenceTitle": "Zurückgehalten: Die Patch-Richtlinie dieses Geräts verweist auf einen Update-Ring, der nicht mehr existiert oder für diesen Partner nicht verfügbar ist. Korrigieren Sie den Update-Ring der Richtlinie, um das Patchen fortzusetzen.",
       "excludedUserScopeTitle": "Nicht installierbar: Es handelt sich um eine Installation pro Benutzer, die Breeze noch nicht anwenden kann, daher installiert kein Patch-Lauf sie.",
       "excludedFeatureUpdateTitle": "Update-Ring {{ring}} blockiert diese Windows-Funktionsversion (oder heftet Geräte an eine andere an), daher überspringen geplante Patch-Läufe sie.",
@@ -2217,9 +2218,24 @@
       "noRingLine": "Für dieses Gerät gilt kein Update-Ring. Patches werden nur nach manueller Genehmigung installiert.",
       "unavailable": "Die Genehmigungen des Update-Rings konnten nicht ausgewertet werden. Die Kennzeichnungen zeigen nur manuelle Genehmigungen.",
       "autoApprovedUserScopeTitle": "{{ring}} genehmigt diesen Patch, aber es handelt sich um eine Installation pro Benutzer, die Breeze noch nicht anwenden kann.",
-      "otherRingApprovalTitle": "Dieser Patch hat eine manuelle Genehmigung für einen anderen Update-Ring, die für {{ring}} nicht gilt. Geplante Läufe überspringen ihn hier; die Schaltfläche „Installieren“ akzeptiert ihn trotzdem."
+      "otherRingApprovalTitle": "Dieser Patch hat eine manuelle Genehmigung für einen anderen Update-Ring, die für {{ring}} nicht gilt. Geplante Läufe überspringen ihn hier; die Schaltfläche „Installieren“ akzeptiert ihn trotzdem.",
+      "held": "Gesperrt",
+      "heldUntil": "Gesperrt bis {{date}}"
     },
-    "installPatchRingManagedTitle": "{{name}} wird vom Update-Ring {{ring}} verwaltet und mit dem nächsten geplanten Patch-Lauf installiert. Für eine sofortige Installation ist eine manuelle Genehmigung erforderlich."
+    "installPatchRingManagedTitle": "{{name}} wird vom Update-Ring {{ring}} verwaltet und mit dem nächsten geplanten Patch-Lauf installiert. Für eine sofortige Installation ist eine manuelle Genehmigung erforderlich.",
+    "heldInstall": {
+      "title": "Gesperrte Version installieren?",
+      "confirm": "Trotzdem installieren",
+      "item": "{{name}} {{version}} ist gesperrt: {{why}}.",
+      "question_one": "Auf diesem Gerät trotzdem installieren?",
+      "question_other": "Auf diesem Gerät trotzdem installieren?",
+      "agentTooOld": "Der Agent dieses Geräts ist zu alt, um gesperrte Versionen für ein Paket dieser Installation zu prüfen. Aktualisieren Sie den Agent und versuchen Sie es erneut.",
+      "why": {
+        "removesApp": "sie hat die App auf Geräten entfernt",
+        "failsToInstall": "die Installation ist auf Geräten fehlgeschlagen",
+        "manual": "sie wurde manuell gesperrt"
+      }
+    }
   },
   "devicePerformanceGraphs": {
     "description": "CPU, RAM, Festplattennutzung und Netzwerkbandbreite im Zeitverlauf",
@@ -2476,7 +2492,6 @@
     },
     "noOutput": "Keine Ausgabe",
     "output": "Ausgabe",
-    "queuedExpired": "Abgelaufen {{when}}",
     "queuedExpires": "Läuft {{when}} ab",
     "refreshing": "Wird aktualisiert...",
     "runAgain": "Erneut ausführen",
@@ -3032,6 +3047,7 @@
         "vendor": "Softwareanbieter"
       },
       "logShippingFailing": "Log-Übertragung fehlerhaft",
+      "hasBrokenInstall": "App nach Update fehlt",
       "networkIsolation": {
         "active": "Isoliert"
       },
@@ -3116,6 +3132,7 @@
         "vendor": "Softwareanbieter"
       },
       "logShippingFailing": "Log-Übertragung fehlerhaft",
+      "hasBrokenInstall": "App nach Update fehlt",
       "networkIsolation": {
         "active": "Isoliert"
       },
@@ -3217,6 +3234,7 @@
         "vendor": "Softwareanbieter"
       },
       "logShippingFailing": "Log-Übertragung fehlerhaft",
+      "hasBrokenInstall": "App nach Update fehlt",
       "networkIsolation": {
         "active": "Isoliert"
       },
@@ -5654,7 +5672,7 @@
       "runScript": "Skript ausführen",
       "deploySoftware": "Software bereitstellen",
       "maintenanceOn": "Wartung aktivieren",
-      "maintenanceOff": "Wartung deaktivieren",
+      "maintenanceOff": "Wartung beenden",
       "moveSite": "An Standort verschieben",
       "addToGroup": "Zur Gruppe hinzufügen",
       "removeFromGroup": "Aus Gruppe entfernen",

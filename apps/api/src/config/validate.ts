@@ -11,7 +11,7 @@ import { validateM365CustomerGraphActionsRuntimeConfigAtBoot } from '../services
 import { validateM365CommunicationsRuntimeConfigAtBoot } from '../services/m365ControlPlane/commsRuntimeConfig';
 import { getPortalEntraConfig } from './portalEntra';
 import { getPortalGoogleConfig } from './portalGoogle';
-import { warnOnTrustedProxyCidrMismatch } from './proxyTrustBootCheck';
+import { refuseOnTrustedProxyCidrFault, warnOnTrustedProxyCidrMismatch } from './proxyTrustBootCheck';
 import { parseEmailReplyTo } from '../services/emailReplyTo';
 import {
   OFFICIAL_RELEASE_REPOSITORY,
@@ -39,6 +39,7 @@ import {
   isValidInstanceSlot,
   ROUTED_SLOT_MAX_LENGTH,
   splitApiSlots,
+  trimSlotValue,
 } from './env';
 
 const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -705,6 +706,47 @@ const envObjectSchema = z
     FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE: z.string().optional(),
     USER_NOTIFICATION_READ_RETENTION_ENFORCE: z.string().optional(),
     RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_ENFORCE: z.string().optional(),
+    // Third-party install outcome retention (#14129, plan P11): read by
+    // jobs/historyRetention/patchAndPosture.ts, which clamps the window to
+    // 1..1095 and runs report-only unless the flag is true/1. Declared here
+    // for the env contract only; never boot-refused (both fail safe).
+    PATCH_INSTALL_OUTCOME_RETENTION_DAYS: z
+      .string()
+      .optional()
+      .describe('Days to keep third-party install outcome rows and closed missing-app records: 1-1095, default 180.'),
+    PATCH_INSTALL_OUTCOME_RETENTION_ENFORCE: z
+      .string()
+      .optional()
+      .describe('Set to true to delete install outcome rows past PATCH_INSTALL_OUTCOME_RETENTION_DAYS; unset = report only.'),
+    // Instance patch advisories (#14129, wave #14135): read by
+    // jobs/patchAdvisoryAggregator; all fail safe, so never boot-refused.
+    PATCH_ADVISORY_AGGREGATION_ENABLED: z
+      .string()
+      .optional()
+      .describe('Kill switch for the patch advisory aggregator: unset, true, 1, yes or on = on; any other value turns it off.'),
+    PATCH_ADVISORY_AUTO_ACTIVATE: z
+      .string()
+      .optional()
+      .describe('Set to true or 1 to let the aggregator activate candidate advisories; unset = candidates only.'),
+    PATCH_ADVISORY_THRESHOLDS: z
+      .string()
+      .optional()
+      .describe('Optional JSON object overriding the advisory thresholds; invalid JSON falls back to defaults.'),
+    // Signed patch advisory feed (#14129, wave #14137): read by jobs/patchAdvisoryFeedSync. Off
+    // until both a URL and a key are set; a bad value only makes the sync reject, so never
+    // boot-refused.
+    PATCH_ADVISORY_FEED_ENABLED: z
+      .string()
+      .optional()
+      .describe('Kill switch for the patch advisory feed sync: unset, true, 1, yes or on = on; any other value turns it off.'),
+    PATCH_ADVISORY_FEED_URL: z
+      .string()
+      .optional()
+      .describe('https URL of the directory holding the feed manifest.json; unset = no feed, no request.'),
+    PATCH_ADVISORY_FEED_PUBLIC_KEYS: z
+      .string()
+      .optional()
+      .describe("Comma-separated Ed25519 public keys of the feed's signer (never the release-signing keys); unset = no feed, no request."),
     TICKET_IMPORT_MAX_BYTES_PER_HOUR: z
       .string()
       .optional()
@@ -3050,7 +3092,7 @@ const envSchema = envObjectSchema
       }
       // #13656 W4d. The proxy renders its AI route from the same value: a name it
       // has no route to would leave AI sessions on no process at all.
-      const aiSlotRaw = (data.BREEZE_AI_SLOT ?? '').trim();
+      const aiSlotRaw = trimSlotValue(data.BREEZE_AI_SLOT);
       if (aiSlotRaw && !apiSlots.includes(aiSlotRaw)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
@@ -3711,11 +3753,18 @@ export function validateConfig(): AppConfig {
   // used to live here as a post-parse throw reading `env` directly. It now runs
   // in the schema superRefine on declared keys — see #3374.)
 
-  _config = result.data;
-
   // #2987: advisory only — warn when TRUSTED_PROXY_CIDRS overlaps none of the
   // subnets this process is attached to (stale pinned proxy address). Never throws.
-  warnOnTrustedProxyCidrMismatch(env);
+  // #13656 W5b: an API process that runs beside others (BREEZE_API_SLOTS) refuses
+  // to start instead: every process of the set would attribute clients to the proxy.
+  // A worker serves no client, so it keeps the advisory check.
+  if (splitApiSlots(env.BREEZE_API_SLOTS).length > 0 && (env.BREEZE_ROLE ?? '').trim().toLowerCase() !== 'worker') {
+    refuseOnTrustedProxyCidrFault(env);
+  } else {
+    warnOnTrustedProxyCidrMismatch(env);
+  }
+
+  _config = result.data;
 
   // #1412: surface an off-default AI route at boot so there is an audit trail
   // (and a self-hoster sees confirmation their backend is active). Reaching

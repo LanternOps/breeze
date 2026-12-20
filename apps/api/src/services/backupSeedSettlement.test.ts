@@ -1,17 +1,24 @@
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { expect, it, vi } from 'vitest';
 import { backupJobs, backupSnapshots, backupSeedSeries } from '../db/schema';
 import { settlePendingSeedSnapshot } from './backupSeedPromotion';
 
+const leaseGuard = vi.hoisted(() => vi.fn());
 const {read, write} = vi.hoisted(() => ({read: vi.fn(), write: vi.fn()}));
 vi.mock('./backupAttestationVerify', () => ({MAX_VERIFY_ATTEMPTS: 20}));
+const afterCommit = vi.hoisted(() => vi.fn());
+const run = vi.hoisted(() => vi.fn());
+vi.mock('../jobs/backupSeedMonitor', () => ({processSeedMonitor: run}));
 vi.mock('../db', () => ({
+  runAfterDbContextCommit: afterCommit,
   withSystemDbAccessContextIsolated: (fn: () => unknown) => fn(),
   db: {
     select: () => ({from: () => ({
       where: () => ({limit: read, for: read}),
       innerJoin: () => ({leftJoin: () => ({where: () => ({for: read})})}),
     })}),
-    update: (table: unknown) => ({set: (fields: unknown) => ({where: () => {
+    update: (table: unknown) => ({set: (fields: unknown) => ({where: (predicate: unknown) => {
+      if (table === backupJobs) leaseGuard(predicate);
       write(table, fields);
       return {returning: () => [{id: 'series'}]};
     }})}),
@@ -64,4 +71,36 @@ it('counts a dropped checkpoint as a failure even if the publisher deferred', as
   expect(write).toHaveBeenCalledWith(backupSeedSeries, expect.objectContaining({
     consecutiveFailures: 2, pendingSnapshotDbId: null,
   }));
+});
+
+it('wakes only the promoted series after the verification commits', async () => {
+  const id = '00000000-0000-4000-8000-000000000001';
+  const seedResult = {
+    seedSeriesId: id, seedOrdinal: 1, seedBaseEpoch: 0, seedCoverageKind: 'seed_checkpoint',
+    seedCaptureStartedAt: '2026-12-14T00:00:00Z', seedCaptureEndedAt: '2026-12-14T00:01:00Z',
+    seedFilesCovered: 1, seedBytesCovered: 10, seedFilesInventoried: 2, seedBytesInventoried: 20,
+    seedFilesCarried: 0, seedFilesReplaced: 0, seedFilesDroppedByFilter: 0, seedFilesDroppedDeleted: 0,
+    seedInventoryComplete: false, seedStopReason: 'slice_time', seedUnknownSubtrees: 0,
+    seedOutstandingFiles: 0, seedLiveRoots: 0,
+  };
+  read.mockResolvedValueOnce([{pendingSnapshotDbId: 'snap', pendingSince: new Date(),
+    storageIdentity: 'storage', nextOrdinal: 1, epoch: 0}]).mockResolvedValueOnce([{
+    snapshot: {coverageKind: 'seed_checkpoint', integrityStatus: 'attested', snapshotId: 'provider'},
+    job: {id: 'job', deviceId: 'device', seedOrdinal: 1, seedSliceKind: 'seed', seedResult},
+    attestation: {status: 'verified', verificationMode: 'server_fetched', jobId: 'job', deviceId: 'device',
+      storageIdentity: 'storage', parentProviderSnapshotId: null, providerSnapshotId: 'provider'},
+  }]);
+  leaseGuard.mockClear();
+  await settlePendingSeedSnapshot(id, 'snap');
+  expect(write).toHaveBeenCalledWith(backupJobs, {publishLeaseExpiresAt: null});
+  const predicate = new PgDialect().sqlToQuery(leaseGuard.mock.calls[0]![0]);
+  expect(predicate.sql).toMatch(/"id" in \(\s*select .*"id" from "backup_jobs"[\s\S]*for update skip locked\s*\)/i);
+  expect(predicate.sql).toMatch(/"seed_base_epoch" < \$\d+/);
+  expect(predicate.sql).toContain('"status" not in');
+  expect(predicate.params).toEqual(expect.arrayContaining([id, 1, 'pending', 'running']));
+  expect(write).toHaveBeenCalledWith(backupSnapshots, {seedPromotedAt: expect.any(Date)});
+  expect(run).not.toHaveBeenCalled();
+  expect(afterCommit).toHaveBeenCalledOnce();
+  await afterCommit.mock.calls[0]![1]();
+  expect(run).toHaveBeenCalledExactlyOnceWith(id);
 });

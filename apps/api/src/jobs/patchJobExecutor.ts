@@ -15,6 +15,7 @@ import {
   patches,
   patchPolicies,
   devices,
+  devicePatches,
   deviceCommands,
 } from '../db/schema';
 import { eq, and, gt, sql, inArray } from 'drizzle-orm';
@@ -37,6 +38,7 @@ import {
   resolveDevicePatchEvaluation,
 } from '../services/patchEligibility';
 import { requestedPatchIdsSchema } from '../services/patchJobRequestedPatchIds';
+import { readSnapshotRingSwitches } from '../services/patchJobSnapshot';
 import { dispatchDeviceCommand, type DispatchDeviceCommandResult } from '../services/dispatchDeviceCommand';
 import { findEarlierPatchInstall } from '../services/patchInstallRedelivery';
 import type { CommandResultAfterCommit } from '../services/commandResultHandlers';
@@ -70,6 +72,7 @@ import {
   restorePointPayloadField,
 } from '../services/restorePointRequest';
 import { attachWorkerObservability } from './workerObservability';
+import { buildInstallPatchesPayload, type InstallPayloadRefusal } from '../services/patchOutcomes/installPayload';
 
 // A job that names its patches (`patches.patchIds`, written by the AI tool
 // `manage_patches` action `install`); the schema is shared with the delivery
@@ -998,6 +1001,16 @@ type PreparedDeviceExecution = {
   kind: 'prepared';
   commandId: string;
   approvedPatches: readonly ApprovedPatchRef[];
+  /**
+   * Patches the install payload helper refused (a held version, or an agent
+   * too old for a package with held versions, #14133). Recorded as `skipped`
+   * `patch_job_results` rows once the device's own rows exist (see
+   * `recordHeldSkips`), never before: an all-terminal row set would trip the
+   * finalizer's double-write fence and drop the device's result. Absent when
+   * a re-run follows an install an earlier run sent (its refusals were that
+   * run's to record).
+   */
+  heldSkips?: readonly InstallPayloadRefusal[];
   targets: { deployment?: { rebootPolicy?: string } };
   /**
    * The socket push for a command written with `deferDelivery`. Run only after
@@ -1262,7 +1275,7 @@ async function prepareDeviceExecution(
   }
 
   const [device] = await db
-    .select({ id: devices.id, osType: devices.osType })
+    .select({ id: devices.id, osType: devices.osType, agentVersion: devices.agentVersion })
     .from(devices)
     .where(and(eq(devices.id, deviceId), eq(devices.orgId, patchJob.orgId)))
     .limit(1);
@@ -1309,6 +1322,8 @@ async function prepareDeviceExecution(
     apps?: unknown;
     ringAppRules?: unknown;
     ringFeatureUpdates?: unknown;
+    ringHoldFailingVersions?: unknown;
+    ringRestorePreviousOnMissing?: unknown;
     // Only the AI tool `manage_patches` action `install` writes this; scheduled
     // and policy-driven jobs never carry it.
     patchIds?: unknown;
@@ -1486,6 +1501,9 @@ async function prepareDeviceExecution(
     apps: jobApps,
     ringAppRules: jobRingAppRules,
     featureUpdates: parseJobFeatureUpdates(patchesConfig?.ringFeatureUpdates, patchJobId),
+    // The ring's outcome switches frozen with the job (#14133); a job frozen
+    // before they existed carries neither key and means on.
+    ...readSnapshotRingSwitches(patchesConfig),
   };
 
   // If we have a ringId, load deferralDays and partnerId from the ring.
@@ -1649,8 +1667,14 @@ async function prepareDeviceExecution(
         source: patches.source,
         externalId: patches.externalId,
         title: patches.title,
+        // THIS device's own reported version (#14129), sent as
+        // `expectedVersion` on a winget ref for the record only. Never the
+        // shared row's version, which other tenants' devices write: null when
+        // this device reported none. The join is pinned to this device.
+        expectedVersion: devicePatches.availableVersion,
       })
       .from(patches)
+      .leftJoin(devicePatches, and(eq(devicePatches.patchId, patches.id), eq(devicePatches.deviceId, deviceId)))
       .where(inArray(patches.id, patchIds));
     // Only alongside a stamped block: the agent's definitions-only skip (W07)
     // needs it, and without a block the payload stays byte-identical. The
@@ -1681,20 +1705,68 @@ async function prepareDeviceExecution(
         'falling back to skipping an offline device instead of queueing an install that would expire immediately'
     );
   }
+  // #14129: one payload builder for every install_patches creator. It adds the
+  // expected version, the restore flag and (#14133) each winget package's held
+  // versions, and the outcome verification flag only for an agent that can
+  // verify. The ring's switches decide whether automatic holds count and
+  // whether the agent restores a removed app. A patch it refuses (a held
+  // version, or an agent too old for a package with held versions) is skipped
+  // and the payload is built again without it; nothing installs a held version.
+  const heldSkips: InstallPayloadRefusal[] = [];
+  const refusedIds = new Set<string>();
+  let remainingRecords = patchRecords;
+  let decision;
+  for (;;) {
+    decision = await buildInstallPatchesPayload({
+      orgId: patchJob.orgId,
+      agentVersion: device.agentVersion ?? null,
+      refs: remainingRecords.map(({ id, expectedVersion, ...record }) => ({
+        ...record,
+        patchId: id,
+        expectedVersion: expectedVersion ?? null,
+      })),
+      base: {
+        patchJobId,
+        // Same order as the approved list, minus anything refused.
+        patchIds: patchIds.filter((id) => !refusedIds.has(id)),
+        ...restorePointPayloadField(restorePoint),
+        // Server-side only, like patchJobId (the agent reads neither). A job
+        // that names its patches stores no ring, so the ring its eligibility
+        // was judged under rides on the command; the ring delete-time sweep
+        // (services/updateRingQueuedWork.ts) finds a queued install by it.
+        ...(requestedPatchIds && ringConfig.ringId ? { evaluationRingId: ringConfig.ringId } : {}),
+      },
+      restoreOnMissing: ringConfig.restorePreviousOnMissing,
+      followAutomaticHolds: ringConfig.holdFailingVersions,
+    });
+    if (decision.ok) break;
+    // Every refusal names a ref of this call, so each pass removes at least one.
+    for (const r of decision.refused) refusedIds.add(r.patchId);
+    heldSkips.push(...decision.refused);
+    remainingRecords = remainingRecords.filter((r) => !refusedIds.has(r.id));
+    if (remainingRecords.length === 0) break;
+  }
+  if (heldSkips.length > 0) {
+    console.warn(
+      `[PatchJobExecutor] device ${deviceId} of job ${patchJobId}: ${heldSkips.length} patch(es) skipped for a version hold`,
+      heldSkips.map((r) => ({ patchId: r.patchId, reason: r.reason, packageId: r.packageId, version: r.version })),
+    );
+  }
+  if (!decision.ok) {
+    // Every approved patch was refused: nothing to send. The device closes
+    // here, so its per-patch rows can be written before the summary row.
+    await discardRestorePointRequest(restorePoint);
+    await recordHeldSkips(patchJobId, deviceId, heldSkips);
+    await markDeviceSkipped(patchJobId, deviceId, ALL_PATCHES_HELD_SKIP_REASON);
+    return { kind: 'skipped', skipped: true, reason: 'Every approved patch is held' };
+  }
+  if (refusedIds.size > 0) {
+    approvedPatches = approvedPatches.filter((p) => !refusedIds.has(p.patchId));
+  }
   const res = await dispatchDeviceCommand({
     deviceId,
     type: 'install_patches',
-    payload: {
-      patchJobId,
-      patchIds,
-      patches: patchRecords,
-      ...restorePointPayloadField(restorePoint),
-      // Server-side only, like patchJobId (the agent reads neither). A job
-      // that names its patches stores no ring, so the ring its eligibility
-      // was judged under rides on the command; the ring delete-time sweep
-      // (services/updateRingQueuedWork.ts) finds a queued install by it.
-      ...(requestedPatchIds && ringConfig.ringId ? { evaluationRingId: ringConfig.ringId } : {}),
-    },
+    payload: decision.payload,
     expectedOrgId: patchJob.orgId,
     offlinePolicy: offline.policy,
     // The row is written through this transaction; the push waits for commit
@@ -1728,7 +1800,7 @@ async function prepareDeviceExecution(
   await linkRestorePointCommand(restorePoint, commandId);
 
   if (res.delivery === 'queued_offline') {
-    if (!(await recordDeviceQueued(patchJobId, deviceId, approvedPatches))) {
+    if (!(await recordDeviceQueued(patchJobId, deviceId, approvedPatches, heldSkips))) {
       // Same late-starter case as handOffRunningDevice: the completion check
       // already failed this device, so it is not queued on top of that.
       console.warn(
@@ -1747,10 +1819,12 @@ async function prepareDeviceExecution(
   }
 
   if (res.delivery === 'cancelled') {
-    return closeCancelledDevice(patchJobId, deviceId, commandId, res.cancelReason ?? 'cancelled', orgId, targets, approvedPatches);
+    const closed = await closeCancelledDevice(patchJobId, deviceId, commandId, res.cancelReason ?? 'cancelled', orgId, targets, approvedPatches);
+    if (closed.applied) await recordHeldSkips(patchJobId, deviceId, heldSkips);
+    return closed;
   }
 
-  return { kind: 'prepared', commandId, approvedPatches, targets, ...(res.deliver ? { deliver: res.deliver } : {}) };
+  return { kind: 'prepared', commandId, approvedPatches, heldSkips, targets, ...(res.deliver ? { deliver: res.deliver } : {}) };
 }
 
 /**
@@ -1851,6 +1925,7 @@ async function recordDeviceQueued(
   patchJobId: string,
   deviceId: string,
   approvedPatches: readonly Pick<ApprovedPatchRef, 'patchId' | 'requiresReboot'>[],
+  heldSkips: readonly InstallPayloadRefusal[] = [],
 ): Promise<boolean> {
   // ONE TRANSACTION, deliberately. The `install_patches` row is ALREADY
   // committed and deliverable by the time this runs, so a partial write here is
@@ -1892,8 +1967,43 @@ async function recordDeviceQueued(
         rebootRequired: patch.requiresReboot,
       });
     }
+    // Beside the queued rows, so the device always has a non-terminal row and
+    // the finalizer still closes it (#14133).
+    await recordHeldSkips(patchJobId, deviceId, heldSkips, tx);
     return true;
   });
+}
+
+/** The device row the executor writes when every approved patch was refused for a hold (#14133). */
+const ALL_PATCHES_HELD_SKIP_REASON = 'all_patches_held';
+
+/**
+ * One `skipped` `patch_job_results` row per patch the install payload helper
+ * refused (#14133), `errorMessage` its reason (`held_version` or
+ * `agent_too_old_for_held_package`). Written only beside or after the device's
+ * own rows (the queued rows, the synchronous terminal, the all-held summary):
+ * a device whose only rows are terminal is one the finalizer treats as already
+ * closed, and it would drop the agent's result.
+ */
+async function recordHeldSkips(
+  patchJobId: string,
+  deviceId: string,
+  heldSkips: readonly InstallPayloadRefusal[],
+  executor: Pick<typeof db, 'insert'> = db,
+): Promise<void> {
+  const now = new Date();
+  for (const skip of heldSkips) {
+    await executor.insert(patchJobResults).values({
+      jobId: patchJobId,
+      deviceId,
+      patchId: skip.patchId,
+      status: 'skipped',
+      startedAt: now,
+      completedAt: now,
+      errorMessage: skip.reason,
+      rebootRequired: false,
+    });
+  }
 }
 
 /**
@@ -1969,7 +2079,7 @@ async function handOffRunningDevice(
   prep: PreparedDeviceExecution,
   owed: OwedRestart,
 ): Promise<unknown> {
-  const queued = await recordDeviceQueued(data.patchJobId, data.deviceId, prep.approvedPatches);
+  const queued = await recordDeviceQueued(data.patchJobId, data.deviceId, prep.approvedPatches, prep.heldSkips ?? []);
   if (!queued) {
     // The completion check got here first: it already counted this device in
     // `devices_failed` and zeroed `devices_pending` (a late starter when the
@@ -1993,7 +2103,8 @@ async function handOffRunningDevice(
 
   const latest = await readPatchCommand(prep.commandId);
   if (!latest || TERMINAL_COMMAND_STATUSES.has(latest.status)) {
-    return recordDeviceExecution(data, prep, latest ?? null, owed);
+    // The held-skip rows went in with the queued rows above; not again.
+    return recordDeviceExecution(data, { ...prep, heldSkips: [] }, latest ?? null, owed);
   }
 
   console.log(
@@ -2076,6 +2187,8 @@ async function recordDeviceExecution(
     source: { kind: 'synchronous', context: synchronousContext(orgId, targets, approvedPatches) },
   });
   if (afterCommit) owed.afterCommit = afterCommit;
+  // After the terminal rows, and only when this call wrote them: once per device.
+  if (applied) await recordHeldSkips(patchJobId, deviceId, prep.heldSkips ?? []);
 
   return {
     deviceId,

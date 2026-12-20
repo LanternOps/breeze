@@ -100,6 +100,13 @@ export const WORKER_READINESS_MANIFEST: readonly WorkerInitializerClassification
   // which differs from its registry key.
   consumers('helperScreenshotRetentionWorker', ['helperScreenshotRetention']),
   consumers('endpointMessageRetention'),
+  consumers('brokenInstallSweep'),
+  // #14135: a plain Redis-required consumer. PATCH_ADVISORY_AGGREGATION_ENABLED=false removes its
+  // schedule, but the Worker is still created, so it is not flag-gated.
+  consumers('patchAdvisoryAggregator'),
+  // #14137: a plain Redis-required consumer. Its schedule exists only while the feed is enabled and
+  // configured, but the Worker is created either way (a forced sync uses the same queue).
+  consumers('patchAdvisoryFeedSync'),
   consumers('ipHistoryRetention'),
   consumers('deviceVolumeUsageRetention'),
   // A plain Redis-required consumer, no flag gate (disk space over time W03a).

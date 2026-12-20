@@ -121,6 +121,9 @@ export const FANOUT_MODULES: Record<string, { guards: number; reason: string }> 
   'services/subjectAlertOutbox.ts': { guards: 1, reason: 'device lookup carries the parked-device predicate' },
   'services/unifi/unifiCollectorService.ts': { guards: 1, reason: '1 guarded site' },
   'services/wakeOnLan.ts': { guards: 2, reason: '2 guarded sites' },
+  // #14129: broken installs (apps a winget update left missing).
+  'jobs/brokenInstallSweep.ts': { guards: 2, reason: 'the broken-install sweep queues verify_packages for devices with an open record or an unsettled install; both selectors leave parked devices out' },
+  'services/patchOutcomes/alerts.ts': { guards: 2, reason: '"App missing after update": the deferred-alert pass leaves parked devices out, and the raise of one record skips any device alert evaluation does not run on (parked, Quick Support, org not active)' },
 };
 
 // services/wakeAttempts.ts is ledger-only: it neither reads devices nor selects
@@ -130,6 +133,7 @@ export const FANOUT_MODULES: Record<string, { guards: number; reason: string }> 
 
 /** These lookups follow an existing backup command or job and never choose work. */
 export const SEED_EXEMPT_MODULES = {
+  'services/backupStartup.ts': 'agent startup checks the authenticated install for previously dispatched work on its own device',
   'services/backupProgressiveSeedingFlag.ts': 'delivery rechecks helper capability for the exact queued job and device under the command delivery gate',
   'services/backupSeedBlock.ts': 'dispatch reads the helper version for one in-flight job on the device already checked by backupWorker, then validates its base',
   'services/backupSeedPromotion.ts': 'publication reads the result device version for the selection lock, and settlement follows one series pending snapshot',

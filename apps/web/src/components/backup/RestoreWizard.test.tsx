@@ -497,6 +497,21 @@ describe('RestoreWizard', () => {
     expect(hints[0].textContent).toBe('Needs second factor');
   });
 
+  it('keeps the helper detail in the latest restore and its history row', async () => {
+    fetchMock.mockImplementation(async (input) => {
+      if (String(input) === '/backup/restore?limit=6') {
+        return makeJsonResponse({ data: [{
+          id: 'restore-1', snapshotId: 'snap-1', deviceId: 'device-1', restoreType: 'full', status: 'failed',
+          createdAt: '2026-03-31T11:00:00.000Z', updatedAt: '2026-03-31T11:05:00.000Z',
+          errorSummary: 'Session ended', resultDetails: { errorDetail: 'Restore detail' },
+        }] });
+      }
+      return makeJsonResponse({ data: [{ id: 'snap-1', label: 'Server snapshot' }] });
+    });
+    render(<RestoreWizard />);
+    expect(await screen.findAllByText('Restore detail')).toHaveLength(2);
+  });
+
   it('leads the Latest restore job panel with device and restore type; the command id is behind a copy control (#9626)', async () => {
     const writeText = vi.fn(async () => undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });

@@ -23,6 +23,11 @@ type flakyDownloadProvider struct {
 	callCounts map[string]int
 }
 
+// Keep the fixture's download hooks on the context-aware restore path.
+func (p *flakyDownloadProvider) DownloadContext(_ context.Context, remote, local string) error {
+	return p.Download(remote, local)
+}
+
 func (p *flakyDownloadProvider) Download(remotePath, localPath string) error {
 	p.mu.Lock()
 	p.callCounts[remotePath]++
@@ -400,6 +405,9 @@ func TestRestoreFromSnapshot_Resume(t *testing.T) {
 		t.Errorf("second file downloaded %d times, want 2", provider.callCounts[snapshot.Files[1].BackupPath])
 	}
 
+	if _, err := os.Stat(filepath.Dir(result1.StagingDir)); !os.IsNotExist(err) {
+		t.Errorf("snapshot folder remains: %v", err)
+	}
 	if _, err := os.Stat(result1.StagingDir); !os.IsNotExist(err) {
 		t.Errorf("expected staging dir %q to be removed after successful resume", result1.StagingDir)
 	}
@@ -961,6 +969,11 @@ func TestRestoreFromSnapshot_LandsUnderOriginalPathUnderVSS(t *testing.T) {
 type alwaysFailDownloadProvider struct {
 	*providers.LocalProvider
 	fail map[string]bool
+}
+
+// Keep the fixture's download hooks on the context-aware restore path.
+func (p *alwaysFailDownloadProvider) DownloadContext(_ context.Context, remote, local string) error {
+	return p.Download(remote, local)
 }
 
 func (p *alwaysFailDownloadProvider) Download(remotePath, localPath string) error {

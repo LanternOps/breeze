@@ -1783,6 +1783,7 @@ scriptRoutes.get(
         runAs: scriptExecutions.runAs,
         targetSessionId: scriptExecutions.targetSessionId,
         deviceHostname: devices.hostname,
+        deviceDisplayName: devices.displayName,
         deviceOsType: devices.osType,
         // #9563 — a `queued` row only says the command was not delivered (no
         // live agent session); the device's own status is what tells the UI
@@ -1858,6 +1859,7 @@ scriptRoutes.get(
         reviewSummary: scriptExecutions.reviewSummary,
         approvalMethod: scriptExecutions.approvalMethod,
         deviceHostname: devices.hostname,
+        deviceDisplayName: devices.displayName,
         deviceOsType: devices.osType,
         // #9563 — see the list endpoint above.
         deviceStatus: devices.status,

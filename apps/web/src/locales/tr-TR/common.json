@@ -128,7 +128,8 @@
     "findings": "Bulgular",
     "impact": "Etki",
     "aiKnowledgeSources": "Bilgi kaynakları",
-    "wispLockedServer": "Wisp, Breeze Cloud üzerinde çalışır. Bu sunucuda kullanılamaz."
+    "wispLockedServer": "Wisp, Breeze Cloud üzerinde çalışır. Bu sunucuda kullanılamaz.",
+    "patchAdvisories": "Yama bildirimleri"
   },
   "documentTitles": {
     "dashboard": "Kontrol Paneli",
@@ -544,28 +545,28 @@
       "noMatches": "Mevcut filtre kriterleriyle eşleşen cihaz yok"
     },
     "operators": {
-      "equals": "eşittir",
-      "notEquals": "eşit değil",
+      "equals": "şudur",
+      "notEquals": "şu değildir",
       "greaterThan": "büyüktür",
       "greaterThanOrEquals": "büyük veya eşittir",
-      "lessThan": "daha az",
+      "lessThan": "küçüktür",
       "lessThanOrEquals": "küçük veya eşittir",
       "contains": "içerir",
       "notContains": "içermiyor",
       "startsWith": "ile başlar",
       "endsWith": "ile biter",
       "matches": "normal ifadeyle eşleşir",
-      "in": "bunlardan biri",
-      "notIn": "bunlardan biri değil",
+      "in": "şunlardan biridir",
+      "notIn": "şunların hiçbiri değildir",
       "hasAny": "aşağıdakilerden herhangi birine sahip",
       "hasAll": "hepsine sahip",
       "isEmpty": "boş",
       "isNotEmpty": "boş değil",
       "isNull": "null",
       "isNotNull": "null değil",
-      "before": "öncedir",
-      "after": "peşinde",
-      "between": "arasındadır",
+      "before": "öncesi",
+      "after": "sonrası",
+      "between": "arasında",
       "withinLast": "sonuncu içinde",
       "notWithinLast": "sonuncusu içinde değil",
       "below": "daha düşük",
@@ -631,6 +632,7 @@
         "policyRunsOn_one": "Bu ilkedeki betikler ve otomasyonlar {{count}} kabul edilmiş cihazda çalışır.",
         "policyRunsOn_other": "Bu ilkedeki betikler ve otomasyonlar {{count}} kabul edilmiş cihazda çalışır.",
         "policyRunsOnNone": "Bu ilkedeki betikler ve otomasyonlar, üyeler kabul edilene kadar 0 cihazda çalışır.",
+        "policyPeripheral": "Bu ilkedeki Çevre Birimi Denetimi, bir cihaz kabul edildiğinde tamamen uygulanır. O zamana kadar yalnızca daha kısıtlayıcı olduğu cihaz sınıflarına uygulanır.",
         "proposed_one": "{{count}} öneri kabul edilmedi.",
         "proposed_other": "{{count}} öneri kabul edilmedi.",
         "review": "İncele"
@@ -2293,7 +2295,10 @@
         "empty": {
           "title": "Filo temiz",
           "noMatchesTitle": "Eşleşen bulgu yok",
-          "body": "Şu anda bu filtrelerle eşleşen bulgu yok."
+          "body": "Şu anda bu filtrelerle eşleşen bulgu yok.",
+          "orgTitle": "{{name}} için bulgu yok",
+          "orgTitleNameless": "Bu kuruluşun bulgusu yok",
+          "bodyClean": "Şu anda açık veya onaylanmış bulgu yok."
         },
         "errors": {
           "loadFailed": "Filo bulguları yüklenemedi",
@@ -2351,6 +2356,11 @@
         },
         "resolutionReasons": {
           "sourceCleared": "temel sinyal temizlendi"
+        },
+        "sourceKinds": {
+          "metric_anomaly_episode": "Metrik anomalisi",
+          "log_correlation": "Günlük korelasyonu",
+          "device_reliability": "Cihaz güvenilirliği"
         }
       },
       "FixPicker": {
@@ -2961,6 +2971,10 @@
         "hasDrift": "Sapması var",
         "kfmFolders": "Bildirilen KFM klasörleri",
         "kfmRedirected": "Yönlendirilen KFM klasörleri"
+      },
+      "driftReasons": {
+        "not_mounted": "Bağlı değil",
+        "not_mounted_ambiguous": "Bağlı değil (birden fazla kitaplık bu ada sahip)"
       }
     }
   },

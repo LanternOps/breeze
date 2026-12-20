@@ -275,3 +275,5 @@ export * from './orgJobRequests';
 
 // Third-party patch outcomes (#14129 W2a)
 export * from './patchOutcomes';
+export * from './patchAdvisories';
+export * from './signedFeedCursors';

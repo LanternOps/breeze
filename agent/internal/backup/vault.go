@@ -35,6 +35,7 @@ type VaultConfig struct {
 // references, wherever it lives (#11857). Sync copies by the manifest and
 // retention keeps by the manifests of the snapshots it keeps.
 type VaultManager struct {
+	scratch string // Set on the per-run copy for automatic sync and retention.
 	config  VaultConfig
 	primary providers.BackupProvider
 	vault   providers.BackupProvider // LocalProvider pointed at VaultPath
@@ -134,7 +135,7 @@ func (v *VaultManager) syncSnapshotFrom(primary providers.BackupProvider, snapsh
 	manifestKey := path.Join(prefix, snapshotManifestKey)
 
 	// 1. Download the manifest from primary and read the keys it references.
-	source, err := manifestsource.OpenManifest(primary, snapshotID, manifestsource.Options{Key: manifestKey, KeepParts: true})
+	source, err := manifestsource.OpenManifest(primary, snapshotID, manifestsource.Options{Key: manifestKey, KeepParts: true, RootDir: v.scratch, StagingDir: v.scratch})
 	if err != nil {
 		return nil, fmt.Errorf("failed to download manifest from primary: %w", err)
 	}
@@ -336,7 +337,7 @@ func (v *VaultManager) removeCopied(snapshotID string, copied []string) {
 // temporary file renamed over the key, so an interrupted copy never leaves a
 // truncated object that a later sync would take as present.
 func (v *VaultManager) copyFromPrimary(primary providers.BackupProvider, key string) error {
-	tmpFile, err := os.CreateTemp("", "vault-sync-*")
+	tmpFile, err := os.CreateTemp(v.scratch, "vault-sync-*")
 	if err != nil {
 		return fmt.Errorf("temp file for %s: %w", key, err)
 	}
@@ -620,11 +621,18 @@ func (v *VaultManager) SyncAfterBackup(snapshotID string) (*VaultSyncResult, err
 func (v *VaultManager) SyncAfterBackupFrom(primary providers.BackupProvider, snapshotID string) (*VaultSyncResult, error) {
 	vaultMu.Lock()
 	defer vaultMu.Unlock()
-	result, err := v.syncSnapshotFrom(primary, snapshotID)
+	dir, _, release, err := newBackupScratch()
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	run := *v
+	run.scratch = dir
+	result, err := run.syncSnapshotFrom(primary, snapshotID)
 	if err != nil {
 		return result, err
 	}
-	if err := v.enforceRetention(); err != nil {
+	if err := run.enforceRetention(); err != nil {
 		// The command still fails (as a retention error always has), but the
 		// message says the snapshot itself reached the vault.
 		return result, fmt.Errorf("snapshot %s was copied to the vault, but %w", snapshotID, err)

@@ -28,8 +28,24 @@ vi.mock('../../../lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: () => true }),
 }));
 vi.mock('../DeviceFilterToolbar', () => ({
-  DeviceFilterToolbar: ({ value }: { value: FilterConditionGroup | null }) => (
-    <div data-testid="toolbar-stub" data-filter={JSON.stringify(value)} />
+  DeviceFilterToolbar: ({
+    value,
+    onChange,
+    onListFiltersChange,
+  }: {
+    value: FilterConditionGroup | null;
+    onChange?: (next: FilterConditionGroup | null) => void;
+    onListFiltersChange?: (next: { search: string }) => void;
+  }) => (
+    <div data-testid="toolbar-stub" data-filter={JSON.stringify(value)}>
+      <button
+        type="button"
+        data-testid="toolbar-stub-filter"
+        onClick={() => onChange?.({ operator: 'AND', conditions: [{ field: 'status', operator: 'equals', value: 'online' }] })}
+      />
+      <button type="button" data-testid="toolbar-stub-search" onClick={() => onListFiltersChange?.({ search: 'host-9' })} />
+      <button type="button" data-testid="toolbar-stub-search-short" onClick={() => onListFiltersChange?.({ search: 'h' })} />
+    </div>
   ),
 }));
 
@@ -259,5 +275,165 @@ describe('DeviceListView: grid view', () => {
     expect(server.queries).toHaveLength(1);
     expect(server.queries[0]).toMatchObject({ page: 1, class: 'agent' });
   });
+
 });
 
+/** A list server whose answer to each list read the test decides (the nth read, from 1). */
+function serveReads(answer: (query: DeviceListQuery, n: number) => Response | Promise<Response>) {
+  const exports: ExportBody[] = [];
+  const queries: DeviceListQuery[] = [];
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    const body = init?.body !== undefined ? JSON.parse(String(init.body)) : undefined;
+    if (url === '/devices/query') {
+      queries.push(body as DeviceListQuery);
+      return answer(body as DeviceListQuery, queries.length);
+    }
+    if (url === '/devices/query/export') {
+      exports.push(body as ExportBody);
+      return csv();
+    }
+    return new Response(JSON.stringify({ error: 'not found' }), { status: 404 });
+  });
+  return { exports, queries };
+}
+
+function listPage(query: DeviceListQuery, rows: ReturnType<typeof summary>[], total: number | null, classCounts?: Record<string, number>) {
+  return new Response(
+    JSON.stringify({
+      data: rows,
+      pagination: { page: query.page, pageSize: query.pageSize, total },
+      ...(classCounts ? { classCounts } : {}),
+      appliedSort: null,
+      evaluatedAt: new Date(0).toISOString(),
+    }),
+    { status: 200, headers: { 'Content-Type': 'application/json' } },
+  );
+}
+
+describe('DeviceListView: CSV export while the source changes', () => {
+  const props: DeviceListViewProps = { context: { scope: 'all' }, handlers: { reboot: vi.fn() }, messagingEnabled: false };
+
+  it.each<[string, Partial<DeviceListViewProps>]>([
+    ['another source', { include: [{ name: 'onedrive', args: {} }] }],
+    ['another organization', { context: { scope: 'org', orgId: 'org-2' } }],
+  ])('while %s loads, the menu offers nothing of the previous page and sends no query of it (#14506)', async (_name, change) => {
+    const server = serveReads((query, n) =>
+      // The second read's answer never comes during the test.
+      n > 1 ? new Promise<Response>(() => {}) : listPage(query, [summary(1), summary(2), summary(3)], 7, { agent: 5, network: 0, manual: 2 }),
+    );
+    const { rerender } = render(<DeviceListView {...props} />);
+    await openExport();
+    expect(await screen.findByTestId(`${LIST}-export-matching`)).toHaveTextContent('All matching (7)');
+    expect(screen.getByTestId('device-class-segment')).toBeInTheDocument();
+
+    // The menu is still open when the list changes.
+    rerender(<DeviceListView {...props} {...change} />);
+    await waitFor(() => expect(server.queries).toHaveLength(2));
+
+    expect(screen.queryByText('All matching (7)')).toBeNull();
+    // Whatever is still on screen, choosing it sends nothing of the first page.
+    for (const item of ['page', 'matching']) {
+      const stale = screen.queryByTestId(`${LIST}-export-${item}`);
+      if (stale) fireEvent.click(stale);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(server.exports).toEqual([]);
+    // No page of the new list yet: as before the first page, no menu and no counts.
+    expect(screen.queryByTestId(`${LIST}-export`)).toBeNull();
+    expect(screen.queryByTestId('device-class-segment')).toBeNull();
+  });
+
+  it('a page turn that reuses the total keeps it, and exports the new page', async () => {
+    const server = serveReads((query) =>
+      listPage(query, [summary(query.page)], query.includeTotal === false ? null : 120),
+    );
+    render(<DeviceListView {...props} />);
+    await screen.findByTestId(`${LIST}-table`);
+    fireEvent.click(screen.getByTestId(`${LIST}-pager-next`));
+    await within(screen.getByTestId(`${LIST}-table`)).findByText('host-2');
+    expect(server.queries.at(-1)!.includeTotal).toBe(false);
+    fireEvent.click(screen.getByTestId(`${LIST}-export`));
+    expect(await screen.findByTestId(`${LIST}-export-matching`)).toHaveTextContent('All matching (120)');
+    fireEvent.click(screen.getByTestId(`${LIST}-export-page`));
+    await waitFor(() => expect(server.exports).toHaveLength(1));
+    expect(server.exports[0]!.rowIds).toEqual([`agent:${uuid(2)}`]);
+    expect(server.exports[0]!.query.page).toBe(2);
+  });
+});
+
+describe('DeviceListView: CSV export while the rows change within the list', () => {
+  const props: DeviceListViewProps = { context: { scope: 'all' }, handlers: { reboot: vi.fn() }, messagingEnabled: false };
+
+  it.each<[string, () => void]>([
+    ['another class', () => fireEvent.click(screen.getByTestId('device-class-segment-manual'))],
+    ['another filter', () => fireEvent.click(screen.getByTestId('toolbar-stub-filter'))],
+    ['another search', () => fireEvent.click(screen.getByTestId('toolbar-stub-search'))],
+  ])('while %s loads, the menu offers nothing of the shown rows and sends no query of them (#14506)', async (_name, change) => {
+    const server = serveReads((query, n) =>
+      // The second read's answer never comes during the test.
+      n > 1 ? new Promise<Response>(() => {}) : listPage(query, [summary(1), summary(2), summary(3)], 7, { agent: 5, network: 0, manual: 2 }),
+    );
+    render(<DeviceListView {...props} />);
+    await openExport();
+    expect(await screen.findByTestId(`${LIST}-export-matching`)).toHaveTextContent('All matching (7)');
+
+    change();
+    await waitFor(() => expect(server.queries).toHaveLength(2));
+    expect(server.queries[1]).not.toEqual(server.queries[0]);
+
+    expect(screen.queryByText('All matching (7)')).toBeNull();
+    // Whatever is still on screen, choosing it sends nothing of the shown rows.
+    const trigger = screen.queryByTestId(`${LIST}-export`);
+    if (trigger && !screen.queryByTestId(`${LIST}-export-matching`)) fireEvent.click(trigger);
+    for (const item of ['page', 'matching']) {
+      const stale = screen.queryByTestId(`${LIST}-export-${item}`);
+      if (stale) fireEvent.click(stale);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(server.exports).toEqual([]);
+    // As during a change of organization or source: no menu until the new rows load.
+    expect(screen.queryByTestId(`${LIST}-export`)).toBeNull();
+  });
+
+  it.each<[string, () => void]>([
+    ['a sort', () => fireEvent.click(screen.getByTestId(`${LIST}-table-sort-hostname`))],
+    ['a page turn', () => fireEvent.click(screen.getByTestId(`${LIST}-pager-next`))],
+  ])('while %s loads, All matching stays with the same total, and This page exports the rows still drawn', async (_name, change) => {
+    const server = serveReads((query, n) =>
+      n > 1 ? new Promise<Response>(() => {}) : listPage(query, [summary(1), summary(2), summary(3)], 120),
+    );
+    render(<DeviceListView {...props} />);
+    await screen.findByTestId(`${LIST}-table`);
+
+    change();
+    await waitFor(() => expect(server.queries).toHaveLength(2));
+    // The first page is still the one drawn while the next one loads.
+    expect(within(screen.getByTestId(`${LIST}-table`)).getByText('host-1')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId(`${LIST}-export`));
+    const matching = await screen.findByTestId(`${LIST}-export-matching`);
+    expect(matching).toHaveTextContent('All matching (120)');
+    expect(matching).not.toHaveAttribute('aria-disabled', 'true');
+    expect(matching).not.toBeDisabled();
+    fireEvent.click(screen.getByTestId(`${LIST}-export-page`));
+    await waitFor(() => expect(server.exports).toHaveLength(1));
+    expect(server.exports[0]!.rowIds).toEqual([`agent:${uuid(1)}`, `agent:${uuid(2)}`, `agent:${uuid(3)}`]);
+
+    fireEvent.click(screen.getByTestId(`${LIST}-export`));
+    fireEvent.click(await screen.findByTestId(`${LIST}-export-matching`));
+    await waitFor(() => expect(server.exports).toHaveLength(2));
+    expect(server.exports[1]!.rowIds).toBeUndefined();
+    expect(server.exports[1]!.query).toMatchObject({ class: 'agent', page: 1 });
+  });
+
+  it('a search too short to send keeps the menu: the rows asked for are the rows shown', async () => {
+    const server = serveReads((query) => listPage(query, [summary(1), summary(2), summary(3)], 7));
+    render(<DeviceListView {...props} />);
+    await screen.findByTestId(`${LIST}-table`);
+    fireEvent.click(screen.getByTestId('toolbar-stub-search-short'));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(server.queries.every((q) => q.search === undefined)).toBe(true);
+    fireEvent.click(screen.getByTestId(`${LIST}-export`));
+    expect(await screen.findByTestId(`${LIST}-export-matching`)).toHaveTextContent('All matching (7)');
+  });
+});

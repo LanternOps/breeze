@@ -168,6 +168,24 @@ export type McpExemptReason =
    */
   | 'human_only_oem_updates'
   /**
+   * Broken installs (#14129): apps a winget update left missing on a device.
+   * Repair reinstalls the version the device had and Re-check asks the agent
+   * to look again; both are MFA-gated and audited, in an interactive session
+   * with a person choosing the device. The spec (§12) puts no AI in this path:
+   * broken installs reach the AI later only as read evidence of the patch
+   * agent (services/aiAgents/patchEvidence.ts), never as a repair tool.
+   */
+  | 'human_only_package_repair'
+  /**
+   * Holding or releasing a third-party package version for a whole partner
+   * (#14129 W3a, #14133). A hold gates every install path for every org under
+   * the partner, and a release lifts it. The spec keeps AI out of the
+   * detection, hold and advisory path (spec §12, "No AI"): interactive session,
+   * devices:execute, MFA and partner-wide access only. The held state reaches a
+   * human through the patch and device views.
+   */
+  | 'human_only_patch_holds'
+  /**
    * The chat / script-builder session transport itself (sessions, messages,
    * interrupt, approve-plan). This is the plumbing the AI features run over,
    * not a tool surface an AI agent calls (W05 gap triage).
@@ -263,6 +281,9 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'admin/desktopFinalization.ts': { exempt: 'platform_admin' },
   'admin/entitlements.ts': { exempt: 'platform_admin' },
   'admin/partners.ts': { exempt: 'platform_admin' },
+  // #14135: platform review of instance patch advisories (activate / withdraw with MFA); a human
+  // platform decision by design, no tenant or agent equivalent.
+  'admin/patchAdvisories.ts': { exempt: 'platform_admin' },
   'admin/previewFeatures.ts': { exempt: 'platform_admin' },
   'admin/exchangeRates.ts': { exempt: 'platform_admin' },
   'admin/llmProviderCatalog.ts': { exempt: 'platform_admin' },
@@ -538,6 +559,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'devices/networkIsolation.ts': { tools: ['execute_containment', 'release_containment'] },
   'agents/isolationVerify.ts': { exempt: 'agent_transport' },
   'devices/forceReboot.ts': { exempt: 'human_only_force_reboot', note: 'Force reboot now: closes running apps; step-up bound to one device.' },
+  'devices/brokenInstalls.ts': { exempt: 'human_only_package_repair', note: 'Broken installs list, Repair, Re-check and Dismiss (#14131); Repair and Re-check require MFA. No AI tool by design (#14129 spec §12); broken installs reach the AI later only as patch-agent read evidence.' },
   'devices/oemUpdates.ts': { exempt: 'human_only_oem_updates', note: 'Run vendor updates (BIOS, firmware, drivers through the maker\'s tool) plus its status and history reads; no AI tool in v1 (#11065 Decision 9).' },
   'oemUpdates/fleet.ts': { exempt: 'human_only_oem_updates', note: 'Vendor updates fleet read: counts and the device list behind the Patches tab. Read-only; no AI tool in v1 (#11065 Decision 9).' },
   'devices/moveOrg.ts': { exempt: 'human_only_tenant_restructure', note: 'Cross-tenant device move -- rewrites which tenant owns the device.' },
@@ -711,6 +733,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'patchPolicies.ts': { exempt: 'internal_plumbing', note: "Read-only kind='legacy' surface superseded by config-policy patch features; retire rather than build a tool. From #6804." },
   'patches/appOptions.ts': { exempt: 'internal_plumbing' },
   'patches/approvals.ts': { tools: ['manage_patches'] },
+  'patches/holds.ts': { exempt: 'human_only_patch_holds', note: 'GET/POST /patches/held-versions (#14133); spec §12 keeps AI out of the hold path.' },
   'patches/compliance.ts': { tools: ['manage_patches'] },
   // Bulk install from the device list; the assistant installs through manage_patches action install.
   'patches/install.ts': { tools: ['manage_patches'] },

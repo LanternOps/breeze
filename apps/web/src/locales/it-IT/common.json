@@ -128,7 +128,8 @@
     "findings": "Rilevazioni",
     "impact": "Impatto",
     "aiKnowledgeSources": "Fonti di conoscenza",
-    "wispLockedServer": "Wisp funziona su Breeze Cloud. Non è disponibile su questo server."
+    "wispLockedServer": "Wisp funziona su Breeze Cloud. Non è disponibile su questo server.",
+    "patchAdvisories": "Avvisi sulle patch"
   },
   "documentTitles": {
     "dashboard": "Dashboard",
@@ -544,28 +545,28 @@
       "noMatches": "Nessun dispositivo corrisponde ai criteri di filtro attuali"
     },
     "operators": {
-      "equals": "è uguale",
-      "notEquals": "non è uguale",
+      "equals": "è",
+      "notEquals": "non è",
       "greaterThan": "maggiore di",
-      "greaterThanOrEquals": "maggiore o uguale",
-      "lessThan": "meno di",
-      "lessThanOrEquals": "inferiore o uguale",
+      "greaterThanOrEquals": "maggiore o uguale a",
+      "lessThan": "minore di",
+      "lessThanOrEquals": "minore o uguale a",
       "contains": "contiene",
       "notContains": "non contiene",
       "startsWith": "inizia con",
       "endsWith": "termina con",
       "matches": "corrisponde all'espressione regolare",
-      "in": "è uno di",
-      "notIn": "non è uno di",
+      "in": "è uno qualsiasi di",
+      "notIn": "non è nessuno di",
       "hasAny": "contiene almeno uno tra",
       "hasAll": "contiene tutti",
       "isEmpty": "è vuoto",
       "isNotEmpty": "non è vuoto",
       "isNull": "è nullo",
       "isNotNull": "non è nullo",
-      "before": "è prima",
-      "after": "è dopo",
-      "between": "è tra",
+      "before": "prima di",
+      "after": "dopo",
+      "between": "tra",
       "withinLast": "negli ultimi",
       "notWithinLast": "non negli ultimi",
       "below": "inferiore a",
@@ -631,6 +632,7 @@
         "policyRunsOn_one": "Gli script e le automazioni di questa policy vengono eseguiti su {{count}} dispositivo ammesso.",
         "policyRunsOn_other": "Gli script e le automazioni di questa policy vengono eseguiti su {{count}} dispositivi ammessi.",
         "policyRunsOnNone": "Gli script e le automazioni di questa policy vengono eseguiti su 0 dispositivi finché non vengono ammessi dei membri.",
+        "policyPeripheral": "Il controllo delle periferiche di questa policy si applica per intero quando un dispositivo viene ammesso. Fino ad allora si applica solo alle classi di dispositivo in cui è più restrittivo.",
         "proposed_one": "{{count}} proposta non è ammessa.",
         "proposed_other": "{{count}} proposte non sono ammesse.",
         "review": "Rivedi"
@@ -2293,7 +2295,10 @@
         "empty": {
           "title": "La flotta è pulita",
           "noMatchesTitle": "Nessuna rilevazione corrispondente",
-          "body": "Nessuna rilevazione corrisponde a questi filtri al momento."
+          "body": "Nessuna rilevazione corrisponde a questi filtri al momento.",
+          "orgTitle": "{{name}} non ha rilevamenti",
+          "orgTitleNameless": "Questa organizzazione non ha rilevamenti",
+          "bodyClean": "Al momento nessun rilevamento aperto o preso in carico."
         },
         "errors": {
           "loadFailed": "Impossibile caricare le rilevazioni della flotta",
@@ -2351,6 +2356,11 @@
         },
         "resolutionReasons": {
           "sourceCleared": "il segnale sottostante è scomparso"
+        },
+        "sourceKinds": {
+          "metric_anomaly_episode": "Anomalia delle metriche",
+          "log_correlation": "Correlazione dei log",
+          "device_reliability": "Affidabilità del dispositivo"
         }
       },
       "FixPicker": {
@@ -2961,6 +2971,10 @@
         "hasDrift": "Con scostamento",
         "kfmFolders": "Cartelle KFM segnalate",
         "kfmRedirected": "Cartelle KFM reindirizzate"
+      },
+      "driftReasons": {
+        "not_mounted": "Non montata",
+        "not_mounted_ambiguous": "Non montata (più di una libreria ha questo nome)"
       }
     }
   },

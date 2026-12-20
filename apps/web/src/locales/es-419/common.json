@@ -128,7 +128,8 @@
     "findings": "Hallazgos",
     "impact": "Impacto",
     "aiKnowledgeSources": "Fuentes de conocimiento",
-    "wispLockedServer": "Wisp se ejecuta en Breeze Cloud. No está disponible en este servidor."
+    "wispLockedServer": "Wisp se ejecuta en Breeze Cloud. No está disponible en este servidor.",
+    "patchAdvisories": "Avisos de parches"
   },
   "documentTitles": {
     "dashboard": "Panel",
@@ -544,28 +545,28 @@
       "noMatches": "Ningún dispositivo coincide con los criterios de filtro actuales"
     },
     "operators": {
-      "equals": "es igual",
-      "notEquals": "no es igual",
-      "greaterThan": "más que",
-      "greaterThanOrEquals": "mayor o igual",
-      "lessThan": "menos que",
-      "lessThanOrEquals": "menor o igual",
+      "equals": "es",
+      "notEquals": "no es",
+      "greaterThan": "mayor que",
+      "greaterThanOrEquals": "mayor o igual que",
+      "lessThan": "menor que",
+      "lessThanOrEquals": "menor o igual que",
       "contains": "contiene",
       "notContains": "no contiene",
       "startsWith": "comienza con",
       "endsWith": "termina con",
       "matches": "coincide con expresiones regulares",
-      "in": "es uno de",
-      "notIn": "no es uno de",
+      "in": "es cualquiera de",
+      "notIn": "no es ninguno de",
       "hasAny": "tiene alguno de",
       "hasAll": "tiene todo",
       "isEmpty": "esta vacio",
       "isNotEmpty": "no esta vacio",
       "isNull": "es nulo",
       "isNotNull": "no es nulo",
-      "before": "es antes",
-      "after": "es después",
-      "between": "esta entre",
+      "before": "antes de",
+      "after": "después de",
+      "between": "entre",
       "withinLast": "dentro del último",
       "notWithinLast": "no dentro del último",
       "below": "inferior a",
@@ -631,6 +632,7 @@
         "policyRunsOn_one": "Los scripts y las automatizaciones de esta política se ejecutan en {{count}} dispositivo admitido.",
         "policyRunsOn_other": "Los scripts y las automatizaciones de esta política se ejecutan en {{count}} dispositivos admitidos.",
         "policyRunsOnNone": "Los scripts y las automatizaciones de esta política se ejecutan en 0 dispositivos hasta que se admitan miembros.",
+        "policyPeripheral": "El control de periféricos de esta política se aplica por completo cuando se admite un dispositivo. Hasta entonces solo se aplica a las clases de dispositivo en las que es más estricto.",
         "proposed_one": "{{count}} propuesta no está admitida.",
         "proposed_other": "{{count}} propuestas no están admitidas.",
         "review": "Revisar"
@@ -2293,7 +2295,10 @@
         "empty": {
           "title": "La flota está limpia",
           "noMatchesTitle": "No hay hallazgos coincidentes",
-          "body": "Ningún hallazgo coincide con estos filtros en este momento."
+          "body": "Ningún hallazgo coincide con estos filtros en este momento.",
+          "orgTitle": "{{name}} no tiene hallazgos",
+          "orgTitleNameless": "Esta organización no tiene hallazgos",
+          "bodyClean": "Por ahora no hay hallazgos abiertos ni reconocidos."
         },
         "errors": {
           "loadFailed": "No se pudieron cargar los hallazgos de la flota",
@@ -2351,6 +2356,11 @@
         },
         "resolutionReasons": {
           "sourceCleared": "la señal subyacente desapareció"
+        },
+        "sourceKinds": {
+          "metric_anomaly_episode": "Anomalía de métricas",
+          "log_correlation": "Correlación de registros",
+          "device_reliability": "Confiabilidad del dispositivo"
         }
       },
       "FixPicker": {
@@ -2961,6 +2971,10 @@
         "hasDrift": "Con desvío",
         "kfmFolders": "Carpetas KFM informadas",
         "kfmRedirected": "Carpetas KFM redirigidas"
+      },
+      "driftReasons": {
+        "not_mounted": "No montada",
+        "not_mounted_ambiguous": "No montada (más de una biblioteca tiene este nombre)"
       }
     }
   },
