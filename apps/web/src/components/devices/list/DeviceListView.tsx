@@ -31,7 +31,7 @@
  *   the old ones too (C8); the old local column and page-size settings seed this
  *   account's list settings once, when it has none on the server or locally.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DEVICE_BULK_ACTIONS, deviceListSortKeyAllowed, isDevicePageBulkActionId } from '@breeze/shared';
 import type { PermissionAction, PermissionResource } from '@breeze/shared';
@@ -264,6 +264,21 @@ const LEGACY_LIST_IDS: ReadonlySet<string> = new Set([DEVICES_LIST_ID, ORG_DEVIC
 
 /** Filter fields an org-pinned list leaves out: every row is that organization's. */
 const ORG_SCOPED_HIDDEN_FIELDS: readonly string[] = ['orgId'];
+
+/**
+ * Fields the preset pins to one value (a top-level `equals` in an AND group):
+ * every row has that value, so a filter on the field says nothing or matches
+ * nothing (Offline on a list pinned to Online, #14316).
+ */
+export function presetPinnedFields(preset: FilterConditionGroup | null): string[] {
+  if (!preset || preset.operator !== 'AND') return [];
+  const fields: string[] = [];
+  for (const cond of preset.conditions) {
+    if ('conditions' in cond || cond.operator !== 'equals') continue;
+    if (!fields.includes(cond.field)) fields.push(cond.field);
+  }
+  return fields;
+}
 
 const NO_LIST_FILTER: ListGroupState = { filter: null, groupIds: [] };
 
@@ -535,7 +550,14 @@ export function DeviceListView(props: DeviceListViewProps) {
   const customFields = useCustomFieldDefinitionsFor(optionsOrgId);
   const deviceColumns = useDeviceColumns({ attention, customFields, effectiveAgentVersionByOrgId });
   const sortNotForClass = t('deviceListV2.classes.sortNotForClass');
+  // A sort the class shown cannot take leaves the URL too, not only the query
+  // (`withClassSort`); a saved one stays saved for the classes that take it.
+  const sortAllowedForClass = useCallback((key: string) => deviceListSortKeyAllowed(listClass, key), [listClass]);
   const orgScoped = context.scope === 'org';
+  const hiddenFields = useMemo(() => {
+    const fields = [...(orgScoped ? ORG_SCOPED_HIDDEN_FIELDS : []), ...presetPinnedFields(presetFilter)];
+    return fields.length > 0 ? fields : undefined;
+  }, [orgScoped, presetFilter]);
   const organizationHidden = t('deviceListV2.columns.organizationHidden');
   const columns = useMemo(() => {
     const own = new Map(extraColumns?.map((col) => [col.id, col]));
@@ -550,11 +572,14 @@ export function DeviceListView(props: DeviceListViewProps) {
       ? all.filter((col) => defaultColumns.includes(col.id) || extraColumns?.some((extra) => extra.id === col.id))
       : all;
     const forClass = columnsForClass(offered, listClass, sortNotForClass);
-    // Every row of an org-scoped list is one org's: the column is off whatever the switcher says.
-    if (!orgScoped) return forClass;
-    return forClass.map((col) =>
-      col.id === 'organization' ? { ...col, available: () => ({ reason: organizationHidden }) } : col,
-    );
+    // The Organization column follows the list's own scope, not the header switcher
+    // the column reads by default: every row of an org-scoped list is one org's, so
+    // it is off; a list of every organization (a partner-wide group's members, with
+    // one organization in the switcher) spans them, so it is on (#14316).
+    const organizationAvailable: NonNullable<ListColumn<DeviceRow>['available']> = orgScoped
+      ? () => ({ reason: organizationHidden })
+      : () => true;
+    return forClass.map((col) => (col.id === 'organization' ? { ...col, available: organizationAvailable } : col));
   }, [deviceColumns, extraColumns, review.columns, staticRows, defaultColumns, listClass, sortNotForClass, orgScoped, organizationHidden]);
 
   const { can, permissions } = usePermissions();
@@ -895,15 +920,16 @@ export function DeviceListView(props: DeviceListViewProps) {
       )}
       {/* A shrinkable flex item (min-w-0): the filter bar's own minimum is the sum of
           its quick chips, which would push it past the list's edge (#14049). The basis
-          fits the search box and the bar's controls; with less room on the row it wraps
-          to a line of its own, and the chip strip scrolls. */}
-      <div className="min-w-0 grow basis-xl" data-testid={`${testId}-filters`}>
+          fits the search box, the bar's controls and three quick chips; with less room
+          on the row it wraps to a line of its own (#14316: with the class segment or
+          beside Export it was left one clipped chip), and the chip strip scrolls. */}
+      <div className="min-w-0 grow basis-3xl" data-testid={`${testId}-filters`}>
         <DeviceFilterToolbar
           value={api.filter}
           onChange={api.setFilter}
           listFilters={{ search: api.search }}
           onListFiltersChange={(next) => api.setSearch(next.search)}
-          hiddenFields={orgScoped ? ORG_SCOPED_HIDDEN_FIELDS : undefined}
+          hiddenFields={hiddenFields}
           quickFilters={quickFilters}
           {...toolbarOptions}
         />
@@ -979,11 +1005,14 @@ export function DeviceListView(props: DeviceListViewProps) {
       selectionKey={review.selectionKey}
       rowSelection={selectable}
       bulkEmptyHint={canRunBulk ? undefined : t('devices:deviceListV2.actions.reasons.noBulkAccess')}
+      // Reviewing, every decision is a button (it leads the actions, below); other lists keep the bar's default.
+      bulkInlineCount={review.actions.length > 0 ? review.actions.length : undefined}
       actions={actions}
       toolbar={toolbar}
       presetChip={preset ? { label: preset.label } : undefined}
       states={emptyState ? { empty: emptyState } : undefined}
       defaultSort={defaultSort}
+      sortAllowed={staticRows ? undefined : sortAllowedForClass}
       sourceKey={sourceKey}
       onMatchingPreflight={onMatchingPreflight}
       onForbiddenChange={onAccessDenied}

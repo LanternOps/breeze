@@ -2648,6 +2648,8 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     autoApprove: ringAutoApproveSchema.optional(),
     appRules: ringAppRulesSchema.optional(),
     featureUpdates: ringFeatureUpdatesSchema.optional(),
+    holdFailingVersions: z.boolean().optional(),
+    restorePreviousOnMissing: z.boolean().optional(),
     enabled: z.boolean().optional(),
     limit: z.number().int().min(1).max(100).optional(),
   }),

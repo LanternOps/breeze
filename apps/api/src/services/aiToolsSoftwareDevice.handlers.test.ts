@@ -72,6 +72,11 @@ vi.mock('./customFields/definitionAdmin', async (importOriginal) => ({
 }));
 vi.mock('./customFields/validateValueMap', () => ({ validateCustomFieldMap: h.validateMap }));
 vi.mock('./customFields/queries', () => ({ persistDeviceCustomFieldValues: h.persist }));
+const { loadHeldMock } = vi.hoisted(() => ({ loadHeldMock: vi.fn() }));
+vi.mock('./patchHolds/resolver', async () => {
+  const match = await vi.importActual<typeof import('./patchHolds/match')>('./patchHolds/match');
+  return { ...match, loadHeldVersions: (...a: unknown[]) => loadHeldMock(...a) };
+});
 
 import type { AuthContext } from '../middleware/auth';
 import type { AiTool } from './aiTools';
@@ -123,9 +128,62 @@ const device = (over: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  loadHeldMock.mockResolvedValue(new Map());
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   h.queue.mockResolvedValue({ id: 'cmd-1' });
   h.managedOrgRefusal.mockResolvedValue(null);
+});
+
+describe('manage_device_software: version holds (#14133)', () => {
+  const held = (version: string) => new Map([['winget:mozilla.firefox', [{
+    provider: 'winget', packageId: 'Mozilla.Firefox', version, origin: 'partner_auto', reasonCode: 'removes_app', expiresAt: null,
+  }]]]);
+
+  it('a held pinned version is refused and nothing is queued; there is no override', async () => {
+    h.verify.mockResolvedValue(device());
+    loadHeldMock.mockResolvedValue(held('120.0'));
+    const out = await run('manage_device_software', {
+      action: 'update', deviceId: DEV, name: 'Firefox', version: '120.0', packageId: 'Mozilla.Firefox',
+    });
+    expect(out.code).toBe('HELD_VERSION');
+    expect(h.queue).not.toHaveBeenCalled();
+    expect(loadHeldMock).toHaveBeenCalledWith(ORG, [{ provider: 'winget', packageId: 'Mozilla.Firefox' }]);
+  });
+
+  it('an unpinned update of a package with a held version is refused', async () => {
+    h.verify.mockResolvedValue(device());
+    loadHeldMock.mockResolvedValue(held('120.0'));
+    const out = await run('manage_device_software', { action: 'update', deviceId: DEV, name: 'Firefox', packageId: 'Mozilla.Firefox' });
+    expect(out.code).toBe('HELD_VERSION');
+    expect(h.queue).not.toHaveBeenCalled();
+  });
+
+  it('a pin to a version that is not held is refused while another version is held, saying a person must confirm', async () => {
+    h.verify.mockResolvedValue(device());
+    loadHeldMock.mockResolvedValue(held('120.0'));
+    const out = await run('manage_device_software', {
+      action: 'update', deviceId: DEV, name: 'Firefox', version: '121.0', packageId: 'Mozilla.Firefox',
+    });
+    expect(out.code).toBe('HELD_VERSION');
+    expect(String(out.error)).toMatch(/technician/i);
+    expect(h.queue).not.toHaveBeenCalled();
+  });
+
+  it('a package with no held version is queued unchanged', async () => {
+    h.verify.mockResolvedValue(device());
+    const out = await run('manage_device_software', {
+      action: 'update', deviceId: DEV, name: 'Firefox', version: '121.0', packageId: 'Mozilla.Firefox',
+    });
+    expect(out).toMatchObject({ queued: true });
+  });
+
+  it('an uninstall is never checked against holds', async () => {
+    h.verify.mockResolvedValue(device());
+    loadHeldMock.mockResolvedValue(held('120.0'));
+    const out = await run('manage_device_software', { action: 'uninstall', deviceId: DEV, name: 'Firefox', version: '120.0' });
+    expect(out).toMatchObject({ queued: true });
+    expect(loadHeldMock).not.toHaveBeenCalled();
+  });
 });
 
 describe('manage_device_software', () => {

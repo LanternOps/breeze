@@ -3320,6 +3320,7 @@
           "managed_by_vendor_updates": "Von Hersteller-Updates verwaltet",
           "blocked_by_app_rule": "Durch eine App-Regel blockiert",
           "blocked_by_feature_update_policy": "Durch die Richtlinie des Rings für Windows-Funktionsupdates ausgeschlossen",
+          "held_version": "Diese Version ist gesperrt",
           "awaiting_manual_approval": "Wartet auf manuelle Genehmigung",
           "awaiting_device_report": "Wartet auf eine erneute Meldung des Geräts",
           "explicitly_declined": "Ausdrücklich abgelehnt",

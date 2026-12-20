@@ -11,6 +11,8 @@ import { HostedDeviceList } from '../devices/DevicesPage';
 import { useDeviceListPreview } from '../devices/list/useDeviceListPreview';
 import type { DeviceListContext } from '../../lib/deviceList/deviceListClient';
 import type { DeviceAction } from '../devices/list/deviceActions';
+import { QUICK_ADD_CHIPS } from '../devices/QuickAddChips';
+import type { QuickFilter } from '../devices/DeviceFilterToolbar';
 
 type LauncherMode = 'terminal' | 'files';
 
@@ -56,6 +58,29 @@ export const ONLINE_PRESET = {
   operator: 'AND' as const,
   conditions: [{ field: 'status', operator: 'equals' as const, value: 'online' }],
 };
+
+function standardChipCondition(id: string) {
+  const chip = QUICK_ADD_CHIPS.find((candidate) => candidate.id === id);
+  if (!chip) throw new Error(`Unknown quick filter: ${id}`);
+  return chip.condition;
+}
+
+/**
+ * The standard one-click filters that can match a device on a list pinned to
+ * online: not Online or Offline (the list hides the status field) and not
+ * "Not seen 7d", which no online device is (#14316).
+ */
+function launcherQuickFilters(t: (key: string) => string): QuickFilter[] {
+  return [
+    { id: 'servers', label: t('devices:quickAddChips.chips.servers'), condition: standardChipCondition('servers') },
+    { id: 'needsPatches', label: t('devices:quickAddChips.chips.needsPatches'), condition: standardChipCondition('needsPatches') },
+    { id: 'critical', label: t('devices:quickAddChips.chips.critical'), condition: standardChipCondition('critical') },
+    { id: 'rebootNeeded', label: t('devices:quickAddChips.chips.rebootNeeded'), condition: standardChipCondition('rebootNeeded') },
+    { id: 'logShippingFailing', label: t('devices:quickAddChips.chips.logShippingFailing'), condition: standardChipCondition('logShippingFailing') },
+    { id: 'lowDisk', label: t('devices:quickAddChips.chips.lowDisk'), condition: standardChipCondition('lowDisk') },
+    { id: 'untagged', label: t('devices:quickAddChips.chips.untagged'), condition: standardChipCondition('untagged') },
+  ];
+}
 
 /**
  * Columns the launcher shows until the account chooses its own. The
@@ -135,6 +160,7 @@ function ScopedLauncherDeviceList({ mode, context }: RemoteDeviceLauncherPagePro
     ],
     [actionId, config.actionLabelKey, config.pathPrefix, t],
   );
+  const quickFilters = useMemo(() => launcherQuickFilters(t), [t]);
   return (
     <HostedDeviceList
       context={context}
@@ -143,6 +169,7 @@ function ScopedLauncherDeviceList({ mode, context }: RemoteDeviceLauncherPagePro
         label: t(/* i18n-dynamic */ config.titleKey),
         preset: { filter: ONLINE_PRESET, label: t('common:states.online') },
         defaultColumns: LAUNCHER_COLUMNS,
+        quickFilters,
         pageActions,
         testId: 'remote-launcher-list',
         emptyState: <LauncherEmptyState />,

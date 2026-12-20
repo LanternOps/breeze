@@ -8,6 +8,18 @@ import { writeRouteAudit } from '../../services/auditEvents';
 import { commandAuditDetails } from '../../services/commandAudit';
 import { softwareActionPayloadSchema } from '../../services/softwareActionPayload';
 import { isTenantInactiveRefusal, tenantInactiveRefusalResponse } from '../../services/tenantWorkEligibility';
+import { checkSoftwareUpdateHolds } from '../../services/patchHolds/softwareUpdate';
+import { z } from 'zod';
+import { providerVersionSchema } from '@breeze/shared';
+
+/**
+ * The update body: the shared software action payload plus, for this route only, the held
+ * versions the tech confirms for this one update (#14133, spec §8.2). The AI tool shares the base
+ * schema and never confirms; the uninstall route does not accept it.
+ */
+const softwareUpdateBodySchema = softwareActionPayloadSchema.extend({
+  confirmHeld: z.array(z.object({ version: providerVersionSchema }).strict()).max(50).optional(),
+});
 
 export const softwareActionsRoutes = new Hono();
 
@@ -20,11 +32,11 @@ softwareActionsRoutes.post(
   requireScope('organization', 'partner', 'system'),
   requirePermission(PERMISSIONS.DEVICES_EXECUTE.resource, PERMISSIONS.DEVICES_EXECUTE.action),
   requireMfa(),
-  zValidator('json', softwareActionPayloadSchema),
+  zValidator('json', softwareUpdateBodySchema),
   async (c) => {
     const auth = c.get('auth');
     const deviceId = c.req.param('id')!;
-    const data = c.req.valid('json');
+    const { confirmHeld, ...data } = c.req.valid('json');
 
     const device = await getDeviceWithOrgCheck(deviceId, auth);
     if (!device) {
@@ -57,6 +69,24 @@ softwareActionsRoutes.post(
     // Windows-only version-pin gate above.
     if (data.packageId && device.osType === 'windows') payload.packageId = data.packageId;
 
+    // #14133: a version held for the partner is not installed. Checked for the package id the
+    // command carries. Any held version refuses the update, pinned or not: after a failed pinned
+    // attempt the agent retries an unpinned `winget upgrade`, which installs whatever winget
+    // offers. Confirming every held version (`confirmHeld`, audited below) is the only way through.
+    const holds = await checkSoftwareUpdateHolds({
+      orgId: device.orgId,
+      packageId: typeof payload.packageId === 'string' ? payload.packageId : null,
+      version: data.version ?? null,
+      confirmedVersions: (confirmHeld ?? []).map((c) => c.version),
+    });
+    if (holds.refused) {
+      return c.json({
+        error: 'A version of this package is held',
+        code: holds.refused.code,
+        held: holds.refused.held,
+      }, 409);
+    }
+
     const queued = await queueCommandForExecution(deviceId, CommandTypes.SOFTWARE_UPDATE, payload, {
       userId: auth.user.id,
       preferHeartbeat: false,
@@ -80,6 +110,16 @@ softwareActionsRoutes.post(
         softwareVersion: data.version ?? null,
       },
     });
+    if (holds.overridden.length > 0) {
+      writeRouteAudit(c, {
+        orgId: device.orgId,
+        action: 'device.software.update.held_override',
+        resourceType: 'device',
+        resourceId: deviceId,
+        resourceName: device.hostname,
+        details: { commandId: command.id, packageId: payload.packageId, versions: holds.overridden },
+      });
+    }
 
     return c.json({
       success: true,

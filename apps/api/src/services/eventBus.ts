@@ -114,6 +114,10 @@ export type EventType =
   | 'patch.installed'
   | 'patch.failed'
   | 'patch.rollback'
+  // #14129: a winget update left the app missing; a version held or released.
+  | 'patch.install_broken'
+  | 'patch.version_held'
+  | 'patch.version_released'
   // Vulnerability events (BE-16)
   | 'vulnerability.critical_detected'
   | 'vulnerability.remediation_scheduled'
@@ -739,6 +743,9 @@ export const EVENT_TYPES = {
   PATCH_INSTALLED: 'patch.installed' as const,
   PATCH_FAILED: 'patch.failed' as const,
   PATCH_ROLLBACK: 'patch.rollback' as const,
+  PATCH_INSTALL_BROKEN: 'patch.install_broken' as const,
+  PATCH_VERSION_HELD: 'patch.version_held' as const,
+  PATCH_VERSION_RELEASED: 'patch.version_released' as const,
   // Vulnerability (BE-16)
   VULNERABILITY_CRITICAL_DETECTED: 'vulnerability.critical_detected' as const,
   VULNERABILITY_REMEDIATION_SCHEDULED: 'vulnerability.remediation_scheduled' as const,

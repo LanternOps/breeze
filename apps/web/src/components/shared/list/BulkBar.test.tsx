@@ -215,6 +215,22 @@ describe('BulkBar', () => {
     expect(screen.getByRole('menuitem', { name: 'Compost' })).toHaveClass('text-destructive');
   });
 
+  it('inlineCount sets how many actions are buttons; the rest stay in the overflow, in order', async () => {
+    const user = userEvent.setup();
+    renderBar({ inlineCount: 2 });
+    expect(screen.getByTestId('fruit-bulk-action-Peel')).toBeInTheDocument();
+    expect(screen.getByTestId('fruit-bulk-action-Wash')).toBeInTheDocument();
+    expect(screen.queryByTestId('fruit-bulk-action-Slice')).toBeNull();
+    await user.click(screen.getByTestId('fruit-bulk-more'));
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Slice', 'Compost']);
+  });
+
+  it('with inlineCount covering every action there is no overflow menu', () => {
+    renderBar({ inlineCount: 4 });
+    for (const id of ['Peel', 'Wash', 'Slice', 'Compost']) expect(screen.getByTestId(`fruit-bulk-action-${id}`)).toBeInTheDocument();
+    expect(screen.queryByTestId('fruit-bulk-more')).toBeNull();
+  });
+
   it('a gated action is disabled with its reason and does not run', () => {
     const peel = action({ id: 'Peel' });
     const { props } = renderBar({

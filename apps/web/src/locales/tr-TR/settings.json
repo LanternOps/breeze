@@ -3320,6 +3320,7 @@
           "managed_by_vendor_updates": "Üretici güncellemeleri tarafından yönetiliyor",
           "blocked_by_app_rule": "Bir uygulama kuralı tarafından engellendi",
           "blocked_by_feature_update_policy": "Halkanın Windows özellik güncellemesi ilkesi tarafından dışlandı",
+          "held_version": "Bu sürüm tutuluyor",
           "awaiting_manual_approval": "Manuel onay bekleniyor",
           "awaiting_device_report": "Cihazın güncellemeyi yeniden bildirmesi bekleniyor",
           "explicitly_declined": "Açıkça reddedildi",

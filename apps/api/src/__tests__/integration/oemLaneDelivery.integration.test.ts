@@ -41,7 +41,10 @@ import { getTestDb } from './setup';
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
 const SCHEDULE = { weekOfMonth: 'third', dayOfWeek: 'wed', windowStart: '01:00', windowHours: 4 } as const;
-const NO_RING = { ringId: null, categoryRules: [], autoApprove: {}, deferralDays: 0 };
+const NO_RING = {
+  ringId: null, categoryRules: [], autoApprove: {}, deferralDays: 0,
+  holdFailingVersions: true, restorePreviousOnMissing: true,
+};
 
 function armedSettings(over: Record<string, unknown> = {}) {
   return {

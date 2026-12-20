@@ -1162,6 +1162,7 @@
       "patch": "Yama",
       "patch_job": "Yama işi",
       "patch_compliance_report": "Yama uyumluluk raporu",
+      "patch_version_hold": "Tutulan yama sürümü",
       "pax8_company_mapping": "Pax8 şirket eşlemesi",
       "pax8_integration": "Pax8 entegrasyonu",
       "pax8_order": "Pax8 siparişi",

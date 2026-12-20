@@ -480,6 +480,7 @@ export async function listSoftwareDeploymentResults(params: DeploymentReadScope 
       retryCount: deploymentResults.retryCount,
       deviceCommandId: deploymentResults.deviceCommandId,
       hostname: devices.hostname,
+      deviceDisplayName: devices.displayName,
       // #4759 — newest System Restore ledger row for this device's install
       // (NULL when Breeze never asked). Drives the inline badge.
       restorePoint: deploymentResultRestorePointSql(deploymentResults.deploymentId, deploymentResults.deviceId),

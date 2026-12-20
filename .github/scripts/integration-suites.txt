@@ -350,6 +350,9 @@ suite patch sources apps/api/src/routes/agentWs.ts
 suite patch sources apps/api/src/services/agentCommandRelay.ts
 # import evidence: owned by another suite and imported by a test here
 suite patch sources apps/api/src/routes/agents/patches.ts
+# #14129: patchOutcomeResultHandlers posts results through the agent router; the sweep re-checks broken installs.
+suite patch sources apps/api/src/routes/agents.ts
+suite patch sources apps/api/src/jobs/brokenInstallSweep.ts
 suite patch sources apps/api/src/routes/devices/patches.ts
 suite patch sources apps/api/src/routes/partnerApi/configuration.ts
 suite patch sources apps/api/src/services/aiAgents/patchEvidence.ts

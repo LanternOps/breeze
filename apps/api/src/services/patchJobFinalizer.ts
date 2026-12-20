@@ -42,6 +42,8 @@ import { followUpAfterCommit } from './commandResultFollowUp';
 import { captureException } from './sentry';
 import { emitPatchJobFailureAlert } from './patchAlerts';
 import type { CommandResultAfterCommit, CommandResultHandler } from './commandResultHandlers';
+import { applyOutcomeToPatchStatus, type PatchRowStatus } from './patchOutcomes/statusRule';
+import { isPatchOutcome } from './patchOutcomes/outcomeVocabulary';
 import type { DispatchDeviceCommandResult } from './dispatchDeviceCommand';
 
 /**
@@ -140,6 +142,9 @@ export type PatchFinalizeSource =
 
 export const SUPERSEDED_ERROR_MESSAGE = 'superseded_by_next_occurrence';
 
+/** #14129: the error a patch row carries when winget reported success but the app was gone after. */
+export const APP_MISSING_AFTER_UPDATE_MESSAGE = 'The app was missing after the update';
+
 // ---------------------------------------------------------------------------
 // Claim-time hold: never deliver an install inside a suppression window
 // ---------------------------------------------------------------------------
@@ -183,6 +188,8 @@ type ParsedAgentSummary = {
     /** 'already_current' | 'already_installed' | 'not_offered' on a 'skipped' entry. */
     skipReason?: string;
     rebootRequired?: boolean;
+    /** #14129: what the machine showed after a verified winget install (spec §6.1). */
+    outcome?: string;
   }>;
   rebootRequired?: boolean;
   installedCount?: number;
@@ -669,6 +676,7 @@ function buildRowWrites(
     (parsed?.success ?? true) &&
     (typeof commandResult?.exitCode !== 'number' || commandResult.exitCode === 0);
 
+  let outcomeChangedStatus = false;
   const rows: RowWrite[] = context.approvedPatches.map((patch) => {
     // The agent echoes the id back as `id` (mirroring the `patches.id` this job
     // sent it), not `patchId` — matching on `r.patchId` alone would always be
@@ -689,30 +697,41 @@ function buildRowWrites(
     // upgrade", or a WUA update superseded between scan and install). Not a
     // failure — it never feeds the alert's failedCount — but recorded as a
     // visible `skipped` row carrying the agent's reason, never dropped.
-    if (commandResult && perPatch?.status === 'skipped') {
+    const wingetStatus: PatchRowStatus = !commandResult
+      ? 'failed'
+      : perPatch?.status === 'skipped'
+        ? 'skipped'
+        : patchSuccess
+          ? 'installed'
+          : 'failed';
+    // #14129 (spec §7.3): what the machine shows overrides what winget said,
+    // in one rule. Only an agent that verified reports an outcome.
+    const outcome = commandResult && isPatchOutcome(perPatch?.outcome) ? perPatch.outcome : undefined;
+    const status = applyOutcomeToPatchStatus(wingetStatus, outcome);
+    if (status !== wingetStatus) outcomeChangedStatus = true;
+
+    if (status === 'skipped') {
       return {
         patchId: patch.patchId,
         status: 'skipped' as const,
-        exitCode: commandResult.exitCode ?? null,
-        output: perPatch.message ?? null,
-        errorMessage: perPatch.message ?? `Skipped (${perPatch.skipReason ?? 'nothing to install'})`,
+        exitCode: commandResult?.exitCode ?? null,
+        output: perPatch?.message ?? null,
+        errorMessage: perPatch?.message ?? `Skipped (${perPatch?.skipReason ?? 'nothing to install'})`,
         rebootRequired: false,
       };
     }
 
     return {
       patchId: patch.patchId,
-      status: !commandResult
-        ? ('failed' as const)
-        : patchSuccess
-          ? ('completed' as const)
-          : ('failed' as const),
+      status: status === 'installed' ? ('completed' as const) : ('failed' as const),
       exitCode: commandResult?.exitCode ?? null,
       output: perPatch?.error ?? commandResult?.stdout?.substring(0, 2000) ?? null,
       errorMessage: !commandResult
         ? 'Command timed out'
-        : !patchSuccess
-          ? (perPatch?.error ?? commandResult?.error ?? commandResult?.stderr ?? null)
+        : status === 'failed'
+          ? (outcome === 'missing'
+              ? (perPatch?.error ?? APP_MISSING_AFTER_UPDATE_MESSAGE)
+              : (perPatch?.error ?? commandResult?.error ?? commandResult?.stderr ?? null))
           : null,
       rebootRequired: perPatch?.rebootRequired ?? patch.requiresReboot,
     };
@@ -734,7 +753,13 @@ function buildRowWrites(
     });
   }
 
-  return { rows, countsAsCompleted: overallSuccess, parsed, resultUnparsable };
+  // When an outcome moved a patch across failed / not failed, the device's
+  // count follows its rows (spec §7.3: the counters follow the rule).
+  const countsAsCompleted = outcomeChangedStatus
+    ? commandResult?.status === 'completed' && rows.every((row) => row.status !== 'failed')
+    : overallSuccess;
+
+  return { rows, countsAsCompleted, parsed, resultUnparsable };
 }
 
 /**

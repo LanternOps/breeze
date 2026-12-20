@@ -405,7 +405,8 @@
       "patches": "Parches",
       "vendorUpdates": "Actualizaciones de fabricante",
       "jobs": "Trabajos",
-      "updateRings": "Actualizar anillos"
+      "updateRings": "Actualizar anillos",
+      "missingApps": "Apps faltantes"
     },
     "actions": {
       "runScan": "Ejecutar escaneo",
@@ -541,7 +542,11 @@
       "all_managed_by_vendor_updates": "Omitido: todas las actualizaciones pendientes de este dispositivo las administran las actualizaciones del fabricante, por lo que no se requiere aprobación.",
       "requested_patches_not_eligible": "Omitido: ninguna de las actualizaciones seleccionadas para este trabajo se puede instalar en este dispositivo según su política de actualizaciones actual.",
       "invalid_patch_ids": "Omitido: la lista de actualizaciones seleccionadas para este trabajo no era válida, por lo que no se instaló nada.",
-      "requested_patches_no_longer_eligible": "Cancelado antes de la entrega: al menos una de las actualizaciones seleccionadas para este trabajo ya no es apta en este dispositivo. Vuelva a ejecutar la instalación para instalar las que todavía lo son."
+      "requested_patches_no_longer_eligible": "Cancelado antes de la entrega: al menos una de las actualizaciones seleccionadas para este trabajo ya no es apta en este dispositivo. Vuelva a ejecutar la instalación para instalar las que todavía lo son.",
+      "held_version": "Omitido: la versión ofrecida a este dispositivo está retenida, por lo que no se instaló.",
+      "agent_too_old_for_held_package": "Omitido: este paquete tiene una versión retenida y el agente del dispositivo es demasiado antiguo para comprobar qué versión instalaría. Actualice el agente para instalarlo.",
+      "all_patches_held": "Omitido: todas las actualizaciones aprobadas para este dispositivo están retenidas o necesitan un agente más reciente para comprobar las versiones retenidas.",
+      "held_versions_changed": "Cancelado antes de la entrega: una versión de un paquete de esta instalación fue retenida después de ponerse en cola. Ejecute la instalación de nuevo para enviar las versiones retenidas actuales."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Reinicio retenido: el agente es demasiado antiguo para suspender BitLocker. Actualice el agente o reinicie el dispositivo sin suspender BitLocker.",
@@ -769,5 +774,38 @@
     },
     "pickOrganizationToRefresh": "Selecciona una organización para determinar la política de actualizaciones de fabricante de los dispositivos que aparecen En evaluación.",
     "refreshError": "No se pudieron actualizar los estados de las actualizaciones de fabricante. Los recuentos no están disponibles."
+  },
+  "missingApps": {
+    "presetLabel": "App faltante después de una actualización",
+    "empty": "Ningún dispositivo tiene una app faltante después de una actualización."
+  },
+  "brokenInstall": {
+    "title": "Falta {{name}} después de una actualización a {{failedVersion}} (era {{fromVersion}}).",
+    "titleNoPrevious": "Falta {{name}} después de una actualización a {{failedVersion}}.",
+    "restoreFailed": "Breeze intentó restaurar {{fromVersion}} y no pudo.",
+    "loadFailed": "No se pudo comprobar si faltan apps en este dispositivo.",
+    "actions": {
+      "reinstall": "Reinstalar {{fromVersion}}",
+      "latest": "Instalar la más reciente",
+      "recheck": "Volver a comprobar",
+      "dismiss": "Descartar"
+    },
+    "dismissConfirm": {
+      "title": "¿Descartar esta alerta?",
+      "message": "La app debía eliminarse."
+    },
+    "toasts": {
+      "repairQueued": "Reinstalación en cola. El dispositivo informará el resultado.",
+      "recheckQueued": "Nueva comprobación en cola. El dispositivo informará el resultado.",
+      "dismissed": "Descartada."
+    },
+    "errors": {
+      "agentTooOld": "Actualice el agente de Breeze en este dispositivo para reparar desde aquí.",
+      "mfaRequired": "Reinstalar o volver a comprobar requiere una sesión iniciada con autenticación de dos factores. Inicie sesión de nuevo con su segundo factor.",
+      "notOpen": "Esta alerta ya está cerrada.",
+      "previousVersionUnknown": "No se conoce la versión que tenía el dispositivo antes de la actualización. Instale la más reciente.",
+      "failed": "La acción falló. Inténtelo de nuevo."
+    },
+    "refreshFailed": "No se pudo actualizar esta lista. Lo que se muestra puede estar desactualizado."
   }
 }

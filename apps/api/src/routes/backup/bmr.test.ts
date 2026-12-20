@@ -763,6 +763,47 @@ describe('bmr routes', () => {
     expect((await res.json()).requiresRecoveryHelper).toBe(true);
   });
 
+  describe('GET /bmr/tokens device names (#14316)', () => {
+    const baseRow = {
+      id: TOKEN_ID,
+      deviceId: DEVICE_ID,
+      snapshotId: SNAPSHOT_ID,
+      restoreType: 'full',
+      status: 'active',
+      createdAt: new Date('2026-12-01T00:00:00Z'),
+      expiresAt: new Date('2026-12-02T00:00:00Z'),
+      authenticatedAt: null,
+      completedAt: null,
+      usedAt: null,
+    };
+
+    it('returns the hostname and display name of the token device', async () => {
+      selectMock.mockImplementation(() => chainMock([
+        { ...baseRow, deviceHostname: 'host-01', deviceDisplayName: 'Front desk PC' },
+      ]));
+
+      const res = await app.request('/backup/bmr/tokens', { headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.data[0].device).toEqual({ hostname: 'host-01', displayName: 'Front desk PC' });
+    });
+
+    it('returns device null when the join finds no visible device, and still lists the token', async () => {
+      selectMock.mockImplementation(() => chainMock([
+        { ...baseRow, deviceHostname: null, deviceDisplayName: null },
+      ]));
+
+      const res = await app.request('/backup/bmr/tokens', { headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.data).toHaveLength(1);
+      expect(body.data[0].id).toBe(TOKEN_ID);
+      expect(body.data[0].device).toBeNull();
+    });
+  });
+
   describe('recovery token second factor', () => {
     const post = (body: Record<string, unknown> = {}) => app.request('/backup/bmr/tokens', {
       method: 'POST',

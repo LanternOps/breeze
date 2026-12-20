@@ -55,6 +55,14 @@ describe('DeviceFilterToolbar — device search', () => {
     expect(onListFiltersChange).toHaveBeenCalledWith({ search: 'Reception' });
   });
 
+  // #14316: at 1024 px the fixed 224 px search left one clipped chip. Below xl the
+  // search is narrower so the strip keeps three whole chips (measured in a browser).
+  it('narrows the search box below xl so the quick chips keep room', () => {
+    render(<DeviceFilterToolbar value={null} onChange={vi.fn()} listFilters={{ search: '' }} onListFiltersChange={vi.fn()} />);
+    const searchBox = screen.getByTestId('device-filter-search').parentElement!;
+    expect(searchBox).toHaveClass('sm:w-44', 'xl:w-56');
+  });
+
   it('localizes the live quick-filter toolbar without changing canonical filters', async () => {
     await applyLocale('pt-BR');
     const onChange = vi.fn();
@@ -241,6 +249,15 @@ describe('DeviceFilterToolbar — adding a filter field (#14049)', () => {
     fireEvent.click(screen.getByTestId('filter-more-button'));
     expect(screen.queryByTestId('filter-add-field-orgId')).toBeNull();
     expect(screen.getByTestId('filter-add-field-siteId')).toBeInTheDocument();
+  });
+
+  it('drops the standard quick chips whose field is hidden (a list pinned to Online, #14316)', () => {
+    renderToolbar({ hiddenFields: ['status'] });
+    expect(screen.queryByTestId('quick-add-online')).toBeNull();
+    expect(screen.queryByTestId('quick-add-offline')).toBeNull();
+    expect(screen.getByTestId('quick-add-servers')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('filter-more-button'));
+    expect(screen.queryByTestId('filter-add-field-status')).toBeNull();
   });
 
   it('leaves hidden fields out of the Advanced drawer field select too', () => {

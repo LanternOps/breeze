@@ -90,6 +90,8 @@ const RING_CONFIG: RingConfig = {
   categoryRules: [],
   autoApprove: null,
   deferralDays: 0,
+  holdFailingVersions: true,
+  restorePreviousOnMissing: true,
 };
 
 describe('resolveApprovedPatchesForDevice — tombstone exclusion', () => {

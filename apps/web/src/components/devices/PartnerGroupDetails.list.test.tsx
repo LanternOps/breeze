@@ -121,6 +121,23 @@ describe('partner group members on the shared device list', () => {
     for (const query of server.queries) expect(query.scope).toEqual({ groupIds: [GROUP] });
   });
 
+  it('keeps the Organization column while the switcher names one organization: the members span organizations (#14316)', async () => {
+    useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false } as never);
+    serveDeviceList(listFetch, () => ({ rows: [summary(1, { hostname: 'branch-pc', orgName: 'Northwind' })], total: 1 }));
+    render(<PartnerGroupMembers groupId={GROUP} />);
+    await expand();
+    const list = await screen.findByTestId(`partner-group-members-${GROUP}`);
+    await within(list).findAllByText('branch-pc');
+    const testId = `partner-group-members-${GROUP}`;
+    expect(screen.getByTestId(`${testId}-table-sort-organization`)).toBeInTheDocument();
+    expect(within(list).getAllByText('Northwind').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByTestId(`${testId}-columns-trigger`));
+    const option = screen.getByTestId(`${testId}-columns-option-organization`);
+    expect(within(option).getByRole('checkbox')).toBeEnabled();
+    expect(within(option).getByRole('checkbox')).toBeChecked();
+    expect(option.textContent).not.toContain('Hidden because one organization is selected');
+  });
+
   it('applies the filter in its own hash keys and writes no Devices page keys', async () => {
     const prefix = partnerGroupMembersHashPrefix(GROUP);
     window.history.replaceState(null, '', `/devices/groups#review=needs&${prefix}.filters=${encodeListFilter(ONLINE)}`);

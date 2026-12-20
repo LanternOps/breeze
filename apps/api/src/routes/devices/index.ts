@@ -19,6 +19,7 @@ import { deviceMonitorsRoutes } from './monitors';
 import { anomaliesRoutes } from './anomalies';
 import { groupsRoutes } from './groups';
 import { patchesRoutes } from './patches';
+import { brokenInstallsRoutes } from './brokenInstalls';
 import { scriptsRoutes } from './scripts';
 import { deviceAiOriginRoutes } from './aiOrigin';
 import { eventsRoutes } from './events';
@@ -202,6 +203,8 @@ deviceRoutes.route('/', alertsRoutes);
 deviceRoutes.route('/', deviceMonitorsRoutes);
 deviceRoutes.route('/', anomaliesRoutes);
 deviceRoutes.route('/', patchesRoutes);
+// #14129: apps a winget update left missing (repair, re-check, dismiss).
+deviceRoutes.route('/', brokenInstallsRoutes);
 // #11065 W04: POST /:id/oem-updates/run (Run vendor updates), GET status and history.
 deviceRoutes.route('/', oemUpdatesRoutes);
 deviceRoutes.route('/', scriptsRoutes);

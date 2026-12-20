@@ -173,3 +173,10 @@ describe('orgAgnosticPatchesHash with the Vendor updates list’s filter', () =>
     expect(orgAgnosticPatchesHash(hashOf([failing]).replace('vendor-updates', 'compliance'))).toBe('compliance');
   });
 });
+
+describe('the Missing apps tab (#14132)', () => {
+  it('reads the tab and keeps it across an org switch', () => {
+    expect(parsePatchesHash('#missing-apps')).toMatchObject({ tab: 'missing-apps' });
+    expect(orgAgnosticPatchesHash('#missing-apps')).toBe('missing-apps');
+  });
+});
