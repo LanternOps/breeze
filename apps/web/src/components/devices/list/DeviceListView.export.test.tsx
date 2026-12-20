@@ -44,6 +44,7 @@ vi.mock('../DeviceFilterToolbar', () => ({
         onClick={() => onChange?.({ operator: 'AND', conditions: [{ field: 'status', operator: 'equals', value: 'online' }] })}
       />
       <button type="button" data-testid="toolbar-stub-search" onClick={() => onListFiltersChange?.({ search: 'host-9' })} />
+      <button type="button" data-testid="toolbar-stub-search-short" onClick={() => onListFiltersChange?.({ search: 'h' })} />
     </div>
   ),
 }));
@@ -423,5 +424,16 @@ describe('DeviceListView: CSV export while the rows change within the list', () 
     await waitFor(() => expect(server.exports).toHaveLength(2));
     expect(server.exports[1]!.rowIds).toBeUndefined();
     expect(server.exports[1]!.query).toMatchObject({ class: 'agent', page: 1 });
+  });
+
+  it('a search too short to send keeps the menu: the rows asked for are the rows shown', async () => {
+    const server = serveReads((query) => listPage(query, [summary(1), summary(2), summary(3)], 7));
+    render(<DeviceListView {...props} />);
+    await screen.findByTestId(`${LIST}-table`);
+    fireEvent.click(screen.getByTestId('toolbar-stub-search-short'));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(server.queries.every((q) => q.search === undefined)).toBe(true);
+    fireEvent.click(screen.getByTestId(`${LIST}-export`));
+    expect(await screen.findByTestId(`${LIST}-export-matching`)).toHaveTextContent('All matching (7)');
   });
 });

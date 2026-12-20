@@ -136,7 +136,7 @@ export function statusMovesRows(query: DeviceListQuery | null | undefined): bool
 }
 
 /** The part of a query that decides which rows match: not their order, their page or the fields read. */
-export function rowSetKey(query: DeviceListQuery): string {
+function rowSetKey(query: DeviceListQuery): string {
   const { page: _page, pageSize: _pageSize, sort: _sort, includeTotal: _includeTotal, fields: _fields, ...rows } = query;
   return JSON.stringify(rows);
 }
