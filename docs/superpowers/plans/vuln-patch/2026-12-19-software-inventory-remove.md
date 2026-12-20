@@ -1,4 +1,5 @@
 ---
+tracking_issue: LanternOps/breeze#14640
 spec: docs/superpowers/specs/vuln-patch/2026-12-19-software-inventory-remove-spec.md
 issue: LanternOps/breeze#8959
 ---
