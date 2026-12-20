@@ -1,7 +1,8 @@
 ---
 title: Multi-select and bulk actions on lists that are not devices
-status: Draft for owner review
+status: Approved; decisions ruled 2026-12-19 (OD-1 to OD-10, section 7). One owner question on existing approvals is open in the plan.
 date: 2026-12-19
+plan: "docs/superpowers/plans/web-ui/2026-12-19-multi-select-non-device-lists.md"
 issues: "#7947 (this spec)"
 epics: "#13119 (act on objects where you find them)"
 builds_on: "2026-12-11-shared-list-component-spec.md (ObjectList core, rulings OD-3 and OD-4)"
@@ -35,8 +36,8 @@ approved by hand. They asked for a filter and multi-select, as on Patches. Verif
   (`services/softwarePolicyService.ts:458-476`), and the compliance worker marks the device as in
   violation (`jobs/softwareComplianceWorker.ts:1022`, `:1070`). Approving one title today makes
   every governed device without it non-compliant (inferred from the evaluator; not run). Approving
-  thousands at once would make nearly every device non-compliant. This is decided before bulk
-  Approve ships (OD-1).
+  thousands at once would make nearly every device non-compliant. Ruled (OD-1 A): approved means
+  permitted, not required, and the change lands in the first API wave, before bulk Approve ships.
 
 The same gap exists on other hand-written lists (section 3). The shared list spec left this to "a
 later feature on the same core, with bulk endpoints"
@@ -76,13 +77,17 @@ its own grouped preview and is a follow-up.
 
 ### 3.1 In scope
 
+Wave numbers follow the plan. Software Inventory takes three waves so that the port (W2) needs no API
+change and can merge early: #8959's web wave adds its actions to the registry W2 creates.
+
 | Wave | Page | File | Port | Bulk actions | API |
 |---|---|---|---|---|---|
-| W1, W2 | Software Inventory | `components/software/SoftwareInventory.tsx:413` | Yes, server source | Approve, Block, Clear | status filter, `/query/targets`, `/bulk` |
-| W3 | Scripts | `components/scripts/ScriptList.tsx:285` (filters and sorts in the browser, `:162-183`) | Yes, static source | Delete, Change category | `POST /scripts/bulk` |
-| W4 | Flows | `components/flows/FlowsPage.tsx:132` | Yes | Enable, Disable, Delete draft | `POST /flows/bulk` |
-| W5 | Monitors | `components/monitoring/MonitorsListPage.tsx:222` | Yes | Enable, Disable, Delete | `POST /monitor-definitions/bulk` |
-| W6 | Backup jobs | `components/backup/BackupJobList.tsx:556` | Yes | Cancel | `POST /backup/jobs/bulk` |
+| W1 (API), W2 (port), W3 (bulk) | Software Inventory | `components/software/SoftwareInventory.tsx:413` | Yes, server source | Approve, Block, Clear | status filter, `/query/targets`, `/bulk` |
+| W4 (owner-gated) | Existing approvals | migration on `software_policies.rules` | n/a | n/a | none |
+| W5 | Scripts | `components/scripts/ScriptList.tsx:285` (filters and sorts in the browser, `:162-183`) | Yes, static source | Delete, Change category | `POST /scripts/bulk` |
+| W6 | Flows | `components/flows/FlowsPage.tsx:132` | Yes | Enable, Disable, Delete draft | `POST /flows/bulk` |
+| W7 | Monitors | `components/monitoring/MonitorsListPage.tsx:222` | Yes | Enable, Disable, Delete | `POST /monitor-definitions/bulk` |
+| W8 | Backup jobs | `components/backup/BackupJobList.tsx:556` | Yes | Cancel | `POST /backup/jobs/bulk` |
 
 Per-item rules each bulk action keeps (verified), each refusal a per-item `skipped` with its code:
 
@@ -191,8 +196,8 @@ summary per organization (`routes/tickets/bulk.ts:28`, `:154-169`).
 **Caps.** Existing caps: 50 invoices, 100 alerts and tickets (`routes/alerts/schemas.ts:31`,
 `packages/shared/src/validators/tickets.ts:224`), 200 vulnerabilities and network changes
 (`routes/vulnerabilities.ts:102`, `routes/networkChanges.ts:46`), 500 device commands, none on patch
-bulk approve (`routes/patches/schemas.ts:113`). Proposed: 200 where each item is its own row, and
-for software titles the number OD-4 settles.
+bulk approve (`routes/patches/schemas.ts:113`). 200 where each item is its own row; 1,000 for
+software titles (OD-4 A), confirmed by the W1 body-size test.
 
 ### 4.3 Software Inventory specifics
 
@@ -203,6 +208,15 @@ for software titles the number OD-4 settles.
   it read last (`:76-89`), even within one organization. The CTE states one order (proposed: blocked,
   then allowed, then audit) and the badge uses the same, so filter and badge agree. The badge shows
   list membership, not what a device enforces.
+- **What Approve writes (OD-1 A).** Approve writes the rule with `permittedOnly: true`. The evaluator
+  skips the `missing` check, the service-running check and the install path for such a rule, so an
+  approved title is allowed where it is installed and asked for nowhere. Approve on a title already in
+  the Default Allowlist without the flag sets the flag. The policy editor shows the flag on allowlist
+  rules as "Permitted, not required"; a rule a person adds there stays required unless they tick it.
+  Rules written before W1 keep today's meaning until the owner question in the plan is answered (W4).
+- **Each list takes the title off the other (OD-2 C).** Approve removes the title from the Default
+  Blocklist and Block removes it from the Default Allowlist, in the same transaction, for the row and
+  the bulk action alike. A bulk "Add to policy..." action is a later addition, not built here.
 - **Bulk write.** `POST /software-inventory/bulk { action: 'approve' | 'deny' | 'clear', titles }`
   writes where the row action writes (OD-2). The placement check is per list, not per title
   (`services/softwarePolicyCoverage.ts:134-140`), so a 409 "would not apply" refuses the whole
@@ -219,10 +233,21 @@ for software titles the number OD-4 settles.
   title another policy still names keeps that status, reported per item as `GOVERNED_BY_OTHER_POLICY`.
 - **Organization.** In "All organizations" the bulk actions are disabled: "Choose an organization to
   change its software lists" (OD-5).
-- **Remove (#8959) seam.** This spec ports the titles table to `ObjectList` in W2 and owns its action
-  registry. The #8959 spec (branch `spec/8959-software-inventory-remove`, not pushed when this was
-  written) is assumed to add one more bulk action, "Remove from devices", to that registry with its own
-  endpoint, cap and confirmation. If #8959 ships first, its row action moves across in W2.
+- **Remove (#8959) seam.** This feature ports the titles table to `ObjectList` in W2 and owns its
+  action registry. The #8959 spec (`docs/superpowers/specs/vuln-patch/2026-12-19-software-inventory-remove-spec.md`
+  on branch `spec/8959-software-inventory-remove`) adds "Remove from devices", "Keep removing" and
+  "Stop removing" to that registry, a status line under the badge, and a per-rule `autoRemove` flag on
+  blocklist rules. Two extension points keep the features apart:
+  - **Actions and status lines:** `components/software/titles/registry.ts` exports
+    `SOFTWARE_TITLE_ACTION_PROVIDERS` and `SOFTWARE_TITLE_STATUS_LINES`. #8959 adds one entry to each,
+    from files of its own; it does not edit the port (`SoftwareInventory.tsx`) or this feature's
+    providers.
+  - **Rule keys:** `packages/shared/src/validators/softwarePolicyRules.ts` (created in W1) holds the
+    one rule schema the API route, the AI tool schema and the normalizer read. Mode-only keys sit in two
+    marked blocks: allowlist keys (`permittedOnly`, this feature) and blocklist keys (`autoRemove`,
+    #8959), each listed once in `MODE_ONLY_RULE_KEYS`.
+  If #8959's web wave is ready before W2 merges, it waits for W2; W2 needs no API change, so it can
+  run first.
 
 ## 5. Tenancy and data model impact
 
@@ -232,7 +257,10 @@ against the design: writes go to tables that exist and are scoped today (`softwa
 services the per-row routes use. `batchId` goes in the audit row's existing `details`. The status
 filter is a read under the request's RLS context with today's org, site and partner-wide conditions
 (`softwareInventoryReads.ts:55-60`, `:169-178`). OD-1 A adds a key inside the existing `rules` JSON,
-not a column. If a wave finds it needs a table, it rewrites this section under
+not a column; `rules` is already `excludedOpen` in the export policy
+(`services/tenantExportPolicyRegistry.ts:1028`). The only migration is W4's, which is gated on the
+owner question about existing approvals and changes values inside `rules`, not the schema. If a wave
+finds it needs a table, it rewrites this section under
 `docs/agents/tenancy-rls.md` first. Per-item tenancy is part of the contract (4.2).
 
 ## 6. Out of scope
@@ -251,6 +279,23 @@ not a column. If a wave finds it needs a table, it rewrites this section under
 | Server-held selection snapshot and server batching | shared list OD-3/OD-4 later target |
 
 ## 7. Open Decisions
+
+### Rulings (owner, 2026-12-19)
+
+| | Outcome | How decided |
+|---|---|---|
+| OD-1 | **A.** Approved means permitted, not required. Approved titles get a flag in the allowlist rule (`permittedOnly`) that the compliance check skips for "missing". It lands in the first API wave (W1), before bulk Approve ships. What happens to approvals made before W1 is an open owner question in the plan (W4). | ruled by the owner |
+| OD-2 | **C.** Bulk writes go to the organization's Default Allowlist and Default Blocklist, as the row buttons do. Approve and Block each remove the title from the other list. A bulk "Add to policy" action is a later addition, not built here. | ruled by the owner |
+| OD-3 | **B.** Ticked rows plus "all N matching", resolved on the server. | author and independent read agreed |
+| OD-4 | **A.** 1,000 titles per request, pending a body-size test in W1. | author and independent read agreed |
+| OD-5 | **A.** In the all-organizations view, bulk actions are disabled until one organization is chosen. | taken as recommended |
+| OD-6 | **A.** One audit row per item, with a shared batch id. | author and independent read agreed |
+| OD-7 | **A.** Each page moves onto the shared list first. Already decided by ui-coherence rule 5 and decision D8. | already decided |
+| OD-8 | **A.** Users are out of this feature and get their own spec at full rigor. | ruled by the owner |
+| OD-9 | **A.** The existing hand-written bulk bars (Alerts, Patches, Tickets and others) move later, in the page review; this feature adds the shrink-only guard now. | taken as recommended |
+| OD-10 | **A.** #7947 is done after the last wave of this feature (W8). Moving Alerts onto the shared list is tracked by the page review. W1 changes the closing condition in the shared list plan to say so. | ruled by the owner |
+
+The decision text below is kept as the record of the options.
 
 Codex (`gpt-6.3-astra`, read-only, `xhigh`) read the author's positions independently; section 9
 records agreements and disagreements.
@@ -323,24 +368,33 @@ Each wave ships alone. In a wave the API PR merges before the web PR.
   409 writes nothing; a re-run is all `unchanged`; a body at the cap fits the limit. RLS integration
   test: two partners and two organizations; titles keyed from another organization are `NOT_FOUND`; a
   partner-wide policy shows in the filter for partner scope only.
-- **W2, web: Software Inventory.** Port to `ObjectList` with a server source: status filter, ticks,
-  "all matching", bulk bar, results toast, Clear through `runAction`, organization pinned. Generic
-  skip reason in `MatchingResolution`. New guard `no-new-handwritten-selection` (a file outside
+  W1 also adds the shared rule schema (4.3, Remove seam), the cross-list removal for the row actions
+  (OD-2 C), and the one-line change to the shared list plan's closing condition for #7947 (OD-10).
+- **W2, web: Software Inventory port.** `ObjectList` with a server source over today's
+  `GET /software-inventory`, the title action registry with today's row actions, Clear through
+  `runAction`, no row selection yet. Needs no API change, so it can merge before W1. Generic skip
+  reason in `MatchingResolution`.
+- **W3, web: Software Inventory bulk.** Status filter, ticks, "all matching", bulk bar, results toast,
+  organization pinned, "Permitted, not required" in the policy editor.
+- **W4 (owner-gated): existing approvals.** A migration that marks existing approvals as permitted, if
+  the owner chooses one of the conversion options in the plan.
+- **Guard (W2).** New guard `no-new-handwritten-selection` (a file outside
   `components/shared/list/` that draws row checkboxes over a selection set), sharing
   `uiCoherenceGuard.ts`, with today's files as a shrink-only baseline in `lib/__tests__/baselines/`
-  that also fails on stale entries. Playwright (`data-testid`): filter "No policy", select all
+  that also fails on stale entries. Playwright (`data-testid`, W3): filter "No policy", select all
   matching, approve, see the counts.
-- **W3 Scripts, W4 Flows, W5 Monitors, W6 Backup jobs.** Each: the bulk endpoint on the contract, then
+- **W5 Scripts, W6 Flows, W7 Monitors, W8 Backup jobs.** Each: the bulk endpoint on the contract, then
   the port. A port that removes a page's local date formatting removes the file from
-  `no-locale-date-time.txt` (ScriptList is line 35); W5 removes MonitorsListPage from
+  `no-locale-date-time.txt` (ScriptList is line 35); W7 removes MonitorsListPage from
   `no-handwritten-tablist.txt` (line 13) if its tabs move to the shared strip.
 - **Guard ratchet.** No guard covers hand-written tables of other objects today; the device guard
   (`no-new-device-tables.txt`, 6 entries) has none in scope. Software Inventory has no selection, so it
   is not in the new baseline; the baseline shrinks with OD-9.
-- **Scenarios.** After W2, rerun ui-coherence S3 for the titles list and record it.
-- **Release notes.** W2: "Software Inventory: filter by policy status; select titles and approve,
-  block or clear them together." W1, if OD-1 A: "An approved title is allowed, no longer required on
-  every device."
+- **Scenarios.** After W3, rerun ui-coherence S3 for the titles list and record it.
+- **Release notes.** W3: "Software Inventory: filter by policy status; select titles and approve,
+  block or clear them together." W1: "A title approved from Software Inventory is allowed, no longer
+  required on every device. Approving a title takes it off the Default Blocklist, and blocking takes
+  it off the Default Allowlist." W4 states what happened to approvals made before.
 
 ## 9. Advisor quorum (codex)
 
@@ -359,6 +413,6 @@ eligible-only targets; flow enable versions and draft-only delete; legacy rule c
 converts template siblings); the backup stop warning kept; `BULK_ID_LIMIT` left to billing.
 
 **Disagreed:** Codex holds that the shared list plan's condition (an Alerts preset before #7947
-closes) should stand or be changed explicitly. The author recommends changing it (OD-10 A); the owner
-decides. Codex called the 1,000 cap provisional; the author keeps 1,000 pending the W1 body-size test
-(OD-4).
+closes) should stand or be changed explicitly. The author recommended changing it (OD-10 A); the owner
+ruled A on 2026-12-19, and W1 changes the plan line explicitly. Codex called the 1,000 cap
+provisional; it stands pending the W1 body-size test (OD-4).
