@@ -4,6 +4,7 @@ package oemupdates
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -17,6 +18,17 @@ import (
 // Dell's service runs them from, plus their descendants, and the Windows
 // installer services they hand work to.
 type systemInstallers struct{ roots []string }
+
+// dellPackageRoots is where Dell's service runs update packages from (each
+// package under Downloads; its payload, extracted under Dell\drivers, runs as
+// the package's child; captured 2026-12-19).
+func dellPackageRoots() []string {
+	base := os.Getenv("ProgramData")
+	if base == "" {
+		return nil
+	}
+	return []string{strings.TrimRight(base, `\`) + `\Dell\UpdateService\Downloads\`}
+}
 
 func newSystemInstallers() installerProbe {
 	roots := dellPackageRoots()

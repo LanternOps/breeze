@@ -265,9 +265,26 @@ func (h *Heartbeat) watchOrphanedOemRuns() {
 
 func watchOrphanedOemRun(stop <-chan struct{}, tick <-chan time.Time, j *commandJournal, outbox *backupResultOutbox) {
 	// Only the run a previous process left: once it is handled, or the marker
-	// names another run, the watch is over.
-	first, open := oemupdates.ReadInterruptedMarker(oemStore())
-	if !open || first.ToolProcess == nil || first.FromThisProcess() {
+	// names another run, the watch is over. A first read that fails for a
+	// moment is tried again.
+	var first oemupdates.Marker
+	for {
+		m, err := oemupdates.ReadMarker(oemStore())
+		if errors.Is(err, fs.ErrNotExist) {
+			return
+		}
+		if err == nil {
+			first = m
+			break
+		}
+		log.Warn("vendor update run marker unreadable at start; the watch for an orphaned vendor tool tries again", "error", err.Error())
+		select {
+		case <-stop:
+			return
+		case <-tick:
+		}
+	}
+	if first.EndedAt != nil || first.ToolProcess == nil || first.FromThisProcess() {
 		return
 	}
 	target := first.CommandID

@@ -350,7 +350,7 @@ func dellResult(res RunResult, table map[int64]Outcome, out ExecResult, types ma
 		switch {
 		case rep.total > 0 && rep.failed == rep.total:
 			outcome, res.RebootRequired = OutcomeFailed, false
-			res.ErrorCode = strPtr("updates_failed")
+			res.ErrorCode = new("updates_failed")
 		case rep.failed > 0:
 			outcome = OutcomePartial
 		}

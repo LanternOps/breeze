@@ -34,6 +34,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -524,14 +525,7 @@ func (g *Guard) AdmitPowerAction(name string) (done func(), err error) {
 	return func() { once.Do(lock.release) }, nil
 }
 
-func isRestartAction(name string) bool {
-	for _, n := range RestartActions {
-		if n == name {
-			return true
-		}
-	}
-	return false
-}
+func isRestartAction(name string) bool { return slices.Contains(RestartActions, name) }
 
 // BeginSpawn records that the section's run is about to start a process. The
 // owner check is off until AddOwner or EndSpawn. It fails when the section is
@@ -690,12 +684,13 @@ func (g *Guard) readBootID() string {
 }
 
 // restartedSince reports a restart after a record that saw this uptime and
-// boot id. A boot id read both times decides; otherwise a lower uptime does.
-// Nothing unread ever reads as a restart.
+// boot id: a different boot id, read both times, or a lower uptime. Either
+// alone suffices, since a boot id might not move on some restart path. Nothing
+// unread ever reads as a restart.
 func (g *Guard) restartedSince(uptimeThen time.Duration, bootThen string) bool {
 	if bootThen != "" {
-		if now := g.readBootID(); now != "" {
-			return now != bootThen
+		if now := g.readBootID(); now != "" && now != bootThen {
+			return true
 		}
 	}
 	if uptimeThen <= 0 {
@@ -838,7 +833,9 @@ func (g *Guard) classify(s Section) (Section, sectionState) {
 	if g.restartedSince(s.UptimeAtStart, s.BootID) {
 		return s, sectionEnded
 	}
-	if !s.AwaitingRestart && !(s.Detached && s.ToolStarted) && g.ownersGone(s) {
+	// A detached run's tool exiting proves nothing once it has started.
+	detachedAndStarted := s.Detached && s.ToolStarted
+	if !s.AwaitingRestart && !detachedAndStarted && g.ownersGone(s) {
 		return s, sectionEnded
 	}
 	return s, sectionActive

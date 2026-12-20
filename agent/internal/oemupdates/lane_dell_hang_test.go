@@ -234,7 +234,7 @@ func TestDellLeavesABusyQuietPackageAlone(t *testing.T) {
 	rig := newHangRig(t)
 	rig.apply(t, []string{CategoryDriver}, func(write func(string)) {
 		write("Installing updates (1 of 3). Update Name: Intel UHD/Iris Plus Graphics Driver \r\n")
-		for i := 0; i < 2*int(installerHangAfter/installerHangPoll); i++ {
+		for range 2 * int(installerHangAfter/installerHangPoll) {
 			rig.inst.mu.Lock()
 			rig.inst.sample.CPU += time.Second
 			rig.inst.mu.Unlock()

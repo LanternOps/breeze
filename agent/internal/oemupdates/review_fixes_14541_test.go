@@ -180,3 +180,33 @@ func TestApplyHungMatchesTheSanitizedTitle(t *testing.T) {
 		t.Fatalf("a package ended twice is one item: %+v", none.Items)
 	}
 }
+
+// Before each new process the marker stops naming the previous one, so a
+// restart can never read an earlier process's finished output as this run's.
+func TestEachSpawnClearsTheMarkersPreviousProcess(t *testing.T) {
+	f := newRunFixture(t)
+	f.req.Categories = []string{CategoryDriver}
+	calls := 0
+	var before []*procident.Ref
+	f.exec.run = func(ctx context.Context, spec ExecSpec) (ExecResult, error) {
+		m, _ := ReadMarker(f.store)
+		before = append(before, m.ToolProcess)
+		calls++
+		if spec.OnStart != nil {
+			spec.OnStart(procident.Ref{PID: int32(1000 + calls), CreatedMs: 1})
+		}
+		return ExecResult{}, nil
+	}
+	f.lane.apply = func(ctx context.Context, tool ToolState, plan FilterPlan, ex Exec) (RunResult, error) {
+		for range 2 {
+			if _, err := ex.Run(ctx, ExecSpec{Path: tool.Path}); err != nil {
+				return RunResult{}, err
+			}
+		}
+		return RunResult{Lane: LaneDell, Outcome: OutcomeSuccess}, nil
+	}
+	f.run()
+	if len(before) != 2 || before[0] != nil || before[1] != nil {
+		t.Fatalf("marker's process before each spawn = %v; want none named", before)
+	}
+}

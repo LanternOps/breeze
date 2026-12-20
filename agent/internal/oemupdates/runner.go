@@ -300,6 +300,13 @@ type trackedExec struct {
 func (e trackedExec) Run(ctx context.Context, spec ExecSpec) (ExecResult, error) {
 	r := e.r
 	cmd := r.req.CommandID
+	// The marker must never name an earlier process of this run once a new one
+	// may exist: a restart would read that one's finished output as this
+	// run's. Cleared first; a marker that cannot be written starts nothing.
+	r.marker.ToolProcess, r.marker.ToolOutput = nil, ""
+	if err := WriteMarker(r.deps.Store, r.marker); err != nil {
+		return ExecResult{}, runErr("marker_unwritable", fmt.Errorf("clear the run marker before a vendor process start: %w", err))
+	}
 	if e.section {
 		if err := r.deps.Guard.BeginSpawn(cmd); err != nil {
 			return ExecResult{}, runErr("flash_guard_unavailable", fmt.Errorf("record a vendor process start: %w", err))

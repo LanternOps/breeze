@@ -2,7 +2,6 @@ package oemupdates
 
 import (
 	"context"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -256,19 +255,8 @@ func applyHung(res RunResult, hung []hungItem) RunResult {
 			res.Outcome = OutcomePartial
 		}
 	}
-	res.ErrorCode = strPtr("installer_hung")
+	res.ErrorCode = new("installer_hung")
 	return res
-}
-
-// dellPackageRoots is where Dell's service runs update packages from (each
-// package under Downloads; its payload, extracted under Dell\drivers, runs as
-// the package's child; captured 2026-12-19).
-func dellPackageRoots() []string {
-	base := os.Getenv("ProgramData")
-	if base == "" {
-		return nil
-	}
-	return []string{strings.TrimRight(base, `\`) + `\Dell\UpdateService\Downloads\`}
 }
 
 // packageNamesRelease reports whether a package file name carries releaseID
@@ -277,7 +265,7 @@ func packageNamesRelease(name, releaseID string) bool {
 	if releaseID == "" {
 		return false
 	}
-	for _, field := range strings.Split(strings.TrimSuffix(strings.ToUpper(name), ".EXE"), "_") {
+	for field := range strings.SplitSeq(strings.TrimSuffix(strings.ToUpper(name), ".EXE"), "_") {
 		if field == strings.ToUpper(releaseID) {
 			return true
 		}

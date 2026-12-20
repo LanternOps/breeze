@@ -470,3 +470,17 @@ func TestTheBootIDCatchesALongRunningNewBoot(t *testing.T) {
 		t.Fatalf("countdown from the old boot kept: %v", err)
 	}
 }
+
+// A lower uptime is a restart even when the boot id read the same.
+func TestALowerUptimeIsARestartWhateverTheBootID(t *testing.T) {
+	clock, up := newFakeClock(), &fakeUptime{d: time.Hour, bootID: "windows:7"}
+	g := ownedGuard(t, t.TempDir(), clock, newFakeProcs(100), up)
+	mustEnterAs(t, g, "cmd-1")
+	if err := g.HoldForRestart("cmd-1"); err != nil {
+		t.Fatal(err)
+	}
+	up.set(time.Minute)
+	if _, active := g.Active(); active {
+		t.Fatal("uptime went down: the machine restarted")
+	}
+}
