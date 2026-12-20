@@ -81,4 +81,27 @@ describe('DeviceGroupFormDialog site conditions', () => {
 
     await waitFor(() => expect(screen.getByTestId('group-form-error')).toHaveTextContent('Choose at least one site to exclude'));
   });
+
+  it('keeps typed ids when the site list cannot be read', async () => {
+    mockFetch.mockImplementation(async (url) => String(url).startsWith('/orgs/sites')
+      ? response({ error: 'no' }, 403) : response({ data: [], total: 0 }));
+    render(<DeviceGroupFormDialog open mode="create" organizationOnly ownerOrgId="org-1" devices={[]}
+      initialFilter={siteRule('equals', 'site-1')} onClose={vi.fn()} onSaved={vi.fn()} />);
+    await settle();
+    await waitFor(() => expect(mockFetch.mock.calls.some(([u]) => String(u).startsWith('/orgs/sites'))).toBe(true));
+    expect(screen.getByTestId('value-text-input')).toHaveValue('site-1');
+  });
+
+  it('reads every page of the sites list', async () => {
+    const page = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `s-${i}`, name: `Site ${i}` }));
+    mockFetch.mockImplementation(async (url) => {
+      const u = String(url);
+      if (u.startsWith('/orgs/sites')) return response({ data: u.includes('page=1') ? page(100) : [{ id: 'last', name: 'Last site' }] });
+      return response({ data: [], total: 0 });
+    });
+    render(<DeviceGroupFormDialog open mode="create" organizationOnly ownerOrgId="org-1" devices={[]}
+      initialFilter={siteRule('equals', '')} onClose={vi.fn()} onSaved={vi.fn()} />);
+    await settle();
+    expect(await screen.findByRole('option', { name: 'Last site' })).toBeInTheDocument();
+  });
 });

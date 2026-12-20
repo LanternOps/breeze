@@ -242,7 +242,9 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   const [assignmentQuery, setAssignmentQuery] = useState("");
   const [loadedDevices, setLoadedDevices] = useState<DeviceGroupFormDevice[]>([]);
   const [orgGroups, setOrgGroups] = useState<DeviceGroupFormGroup[]>([]);
-  const [orgSites, setOrgSites] = useState<{ id: string; name: string }[]>([]);
+  // `null` until the owner organization's sites have loaded; a failed read leaves it null
+  // so a Site condition stays typed ids rather than an empty list of names.
+  const [orgSites, setOrgSites] = useState<{ id: string; name: string }[] | null>(null);
   // Membership on an existing static group is edited against the server's own
   // answer, not the list payload: the diff on save issues DELETEs, so a stale
   // baseline would drop rows the user never touched. `undefined` means "not
@@ -268,7 +270,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
       // A create with no owner organization chosen yet has no groups to offer.
       && (formOrgId ? g.orgId === formOrgId : mode === "edit"));
     return filterFields.map((field) => {
-      if (field.key === "siteId" && formOrgId) {
+      if (field.key === "siteId" && formOrgId && orgSites) {
         // A Site condition names one of the owner organization's sites (#14666).
         return {
           ...field,
@@ -392,16 +394,24 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   // The owner organization's sites, so a Site condition is chosen by name.
   // A partner-wide form has no owner organization and keeps typed ids.
   useEffect(() => {
-    if (!open || isPartnerForm || !formOrgId) {
-      setOrgSites([]);
-      return;
-    }
+    setOrgSites(null);
+    if (!open || isPartnerForm || !formOrgId) return;
     let active = true;
-    void fetchWithAuth(`/orgs/sites?orgId=${encodeURIComponent(formOrgId)}&limit=200`, { skipOrgIdInjection: true })
-      .then(async (response) => {
-        if (response.ok && active) setOrgSites(asList<{ id: string; name: string }>(await response.json(), "sites"));
-      })
-      .catch(() => undefined);
+    const SITE_PAGE = 100; // the sites route caps a page at 100
+    void (async () => {
+      const all: { id: string; name: string }[] = [];
+      for (let page = 1; ; page++) {
+        const response = await fetchWithAuth(
+          `/orgs/sites?orgId=${encodeURIComponent(formOrgId)}&limit=${SITE_PAGE}&page=${page}`,
+          { skipOrgIdInjection: true },
+        );
+        if (!response.ok) return;
+        const rows = asList<{ id: string; name: string }>(await response.json(), "sites");
+        all.push(...rows);
+        if (rows.length < SITE_PAGE) break;
+      }
+      if (active) setOrgSites(all);
+    })().catch(() => undefined);
     return () => { active = false; };
   }, [open, isPartnerForm, formOrgId]);
 
