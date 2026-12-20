@@ -1,6 +1,6 @@
 ---
 title: Command reconcile on agent reconnect — no command lost or run twice across a connection drop
-status: draft, awaiting the owner's decisions (§11)
+status: approved by the owner (Gate A, 2026-12-19; all twelve recommendations of §11)
 date: 2026-12-19
 tracking_issue: LanternOps/breeze#14621
 refs: LanternOps/breeze#14534, LanternOps/breeze#13656, LanternOps/breeze#7365
@@ -14,8 +14,9 @@ accepted and which results the server has acknowledged, and a reconcile exchange
 lets the server resolve each in-flight command early. Only a command the agent can prove it never
 accepted is delivered again.
 
-This is a spec, not a plan. It settles the design questions and proposes a wave split (§10). The
-plan is written after the owner answers §11.
+This is a spec, not a plan. The owner approved it on 2026-12-19 with every recommendation of §11
+as written; §11 now records the decisions. The plan is
+`docs/superpowers/plans/platform-ci/2026-12-19-command-reconcile-on-reconnect-plan.md`.
 
 **Labels.** Every statement about today's code carries a file and line and one of two marks:
 **(verified)** means the author read that code at `0f2244aa67`; **(reported)** means it comes from a
@@ -160,7 +161,7 @@ holds.
   directory with a header.
 - (c) An embedded database (bbolt or SQLite).
 
-**Recommendation: (b).** The journal writes one file per command and deletes it, which cannot answer
+**Adopted: (b)** (no owner question; approved with the spec). The journal writes one file per command and deletes it, which cannot answer
 "never seen" (it would need every id ever seen, kept as files). An embedded database adds a
 dependency and a new crash-recovery behaviour to code that ships to customer machines. An append-only
 log with per-record checksums is small, easy to verify and easy to rebuild. The journal's recovery
@@ -178,10 +179,10 @@ that answers for a command id.
 - `reserve`: a pre-allocated file of 1 MiB, released when the disk is full (§4.4).
 
 **D2. Store directory.** (a) The data directory only. (b) The same root as today's outbox and journal
-(service account home first, then the data directory). **Recommendation: (b), without the temp
-fallback.** One root keeps an upgrade simple: existing outbox and journal entries are imported on
+(service account home first, then the data directory). **Decided: (b), without the temp fallback**
+(decision 1). One root keeps an upgrade simple: existing outbox and journal entries are imported on
 first start. A temp directory can be cleared by the OS while the agent runs, so with no durable root
-the agent does not advertise the capability and behaves as today. This is open question 1.
+the agent does not advertise the capability and behaves as today.
 
 ### 4.2 When the record is written
 
@@ -235,7 +236,10 @@ handed over more than once: a row can go back to `pending` and be claimed again,
 `executedAt` (`services/patchJobFinalizer.ts:369-388`, verified; `services/commandDispatch.ts:318-345`,
 verified). So the record is a set of every delivery, not a single value. It lives in Redis under the
 command id until the row's deadline plus one hour. A delivery whose session is not known (a connection
-that sent no header) is recorded as unknown.
+that sent no header) is recorded as unknown. The record is written before the hand-off (before the frame is
+written, before a claimed command is put in a heartbeat response); if it cannot be written, the command
+is not handed over on that path and its claim is released, so the server never holds a delivery it
+did not record.
 
 **Disowning.** Before the agent answers `never_accepted`, it appends `disowned` for the id with the
 request id and `fsync`s it. From then on the id runs only if it arrives as the server's re-send bound
@@ -259,7 +263,7 @@ Otherwise the answer counts as `indeterminate` and the row ends as today.
 The main case this feature exists for, an API process failover while the agent keeps running, has
 one session throughout, so rules 2 and 3 hold trivially. An agent that restarts gets a new session;
 its re-sends need rule 3, which a hard kill followed by a reconnect inside the lease lifetime does not
-meet. Such rows end as today (open question 12).
+meet. Such rows end as today (decision 12).
 
 ### 4.4 Damage, loss, disk-full and clock changes
 
@@ -282,7 +286,7 @@ meet. Such rows end as today (open question 12).
 | `accepted` and `finished` lines | Until acknowledged. Not expired by age. | Every replayed result is acknowledged, even for a terminal row (§2.3), so they drain on the next connect. |
 | `disowned` lines | 7 days | Longer than any command timeout (the longest is 24 hours, `services/commandTimeouts.ts:225,256`, verified). |
 | Lineage | The current session, plus every session that opened the store in the last 7 days, at most 256 | A delivery older than any row's deadline is never reconciled. Dropping an old session only turns its deliveries into `indeterminate`. |
-| Unacknowledged result files | 256 files, 64 MiB in total, 7 days | Up from 20 files and 48 hours. The server already accepts a late result for a timed-out row (§2.4). This is open question 7. |
+| Unacknowledged result files | 256 files, 64 MiB in total, 7 days | Up from 20 files and 48 hours (decision 7). The server already accepts a late result for a timed-out row (§2.4). |
 | One result | The existing wire budget (`boundResultFieldForServer`, `client.go:1170-1200`, verified) | Unchanged. |
 | Over the result cap | Keep the terminal status, exit code and error; drop stdout, stderr and `result`; note the drop in `error` | Detail is expendable, the terminal status is not (the same rule as `client.go:1173-1179`, verified). |
 | Over the line cap with unacknowledged lines | Rotate the store (new `storeId`, new lineage) | Never drop an unacknowledged line silently, since that would make a false `never_accepted` possible. |
@@ -302,8 +306,9 @@ until the `ack`.
 - Windows: the directory carries an ACL for SYSTEM and Administrators only, set at creation and
   checked at startup, with the same fallback.
 - Result files are deleted on `ack`, and a damaged store's salvage deletes them once replayed.
-- Whether some types should never keep their result body at rest, or should encrypt it, is open
-  question 6.
+- Result bodies are not encrypted (decision 6). A per-type list names the types that keep only the
+  terminal status, exit code and error at rest; the list starts empty, and adding a type is a reviewed
+  change to that list.
 
 ### 4.7 Excluded types
 
@@ -324,7 +329,7 @@ until the `ack`.
   usable store answers with a `reconcile_hello` frame.
 - (c) The agent puts its capability in the WebSocket upgrade URL.
 
-**Recommendation: (b).** It reuses the existing negotiation: agents record the welcome's capabilities
+**Adopted: (b)** (no owner question; approved with the spec). It reuses the existing negotiation: agents record the welcome's capabilities
 and ignore unknown ones (`client.go:951-975`, verified). The agent must not send `reconcile_hello`
 unless the server advertised it, because a server that does not know a frame type answers with an
 `INVALID_MESSAGE` error (`routes/agentWs.ts:4913-4929`, verified). An agent whose store is missing a
@@ -345,6 +350,9 @@ The server sends, on the socket that received the hello:
 ```
 
 At most 100 commands per request, oldest `executedAt` first, and at most 5 requests per connection.
+The request carries no `id` field: an agent treats any frame with a non-empty `id` as a command
+(`agent/internal/websocket/client.go:825-836`, verified), and an agent without the capability must
+never be able to mistake a request for one.
 
 The agent answers from its store alone, without running anything:
 
@@ -425,10 +433,11 @@ re-sent after a newer command of the same type has been handed over. Each type's
   disowned line (§4.3) also stops a late original from running. The window also covers the
   `commandQueue` retries of §2.4, so a send still under way on another process is not reconciled
   while it might still be written.
-- **Lost heartbeat responses.** A command claimed by a heartbeat whose response never reached the
-  agent leaves a `sent` row while the WebSocket stays up, so no reconnect happens. Whether the owner
-  should also ask, once per row and connection, about rows claimed more than 2 minutes ago with no
-  progress and no result is open question 4.
+- **Lost heartbeat responses** (decision 4). A command claimed by a heartbeat whose response never
+  reached the agent leaves a `sent` row while the WebSocket stays up, so no reconnect happens. The
+  socket owner therefore also asks, once per row and connection, about rows claimed more than
+  2 minutes ago with no progress and no result. It finds them with one batched read per process per
+  minute over its own connections that sent a hello, on the open-rows index, inside the same budget.
 
 ### 5.6 Rate limits
 
@@ -455,7 +464,8 @@ of them, cost nothing.
 The heartbeat path is unchanged in the first version. Commands it delivers are recorded at intake
 like any other (§4.2), so they are covered when the WebSocket reconnects. Agents that never hold a
 WebSocket keep today's behaviour. A reconcile exchange over the heartbeat would need its own request
-nonces in Redis and a second answer path, for a population that is small. This is open question 5.
+nonces in Redis and a second answer path, for a population that is small. Not in the first version
+(decision 5).
 
 ## 6. Server side
 
@@ -477,7 +487,7 @@ Rows that are already terminal are never listed, whatever their result.
 | `running` | None. A metric. The row keeps its deadline. |
 | `finished` | None from the answer. The replayed `command_result` goes through `processCommandResult` with its existing compare-and-set (`routes/agentWs.ts:2683`; `services/commandResultAcceptance.ts:134`, verified). |
 | `never_accepted`, believed (the four rules of §4.3 and the six of §5.3), policy `resend` or `resend_unless_superseded` with no newer command of the type | Re-send (below). |
-| `never_accepted`, believed, policy `fail_fast` | The row fails at once with `result.status = 'not_received'`. The agent has disowned the id, so a late original cannot run and contradict it. This is open question 3. |
+| `never_accepted`, believed, policy `fail_fast` | The row fails at once with `result.status = 'not_received'` (decision 3). The agent has disowned the id, so a late original cannot run and contradict it. |
 | `never_accepted` not believed, or `indeterminate` | None. It ends as today, at its deadline. |
 | No answer | None. |
 
@@ -495,11 +505,13 @@ Rows that are already terminal are never listed, whatever their result.
    (`services/commandDelivery.ts:615-639`, verified), which would let a heartbeat deliver the
    original again. For a re-send, a failed preparation leaves the row `sent` to end at its deadline.
 4. Send the re-send frame (§5.2: the original id plus `redeliveryOf`) through
-   `dispatchCommandToAgent`, and add the delivery to the command's delivery record. The relay send
+   `dispatchCommandToAgent`, bound to the connection that gave the answer: if that connection is no
+   longer this process's current one for the agent when the write is due, nothing is written and the
+   row stays `sent`. Add the delivery to the command's delivery record. The relay send
    claim is keyed by agent and command id, and its `sent` marker outlives the first delivery by up to
    10 minutes (§2.4), so a re-send uses its own claim key (`<commandId>:r1`).
 5. If the dispatch answers `not_delivered`, the row stays `sent` with `redelivered_at` set and ends
-   at its deadline. One re-send per command (open question 8).
+   at its deadline. One re-send per command (decision 8).
 
 The column needs a migration: hand-written, idempotent, named to sort after the newest shipped
 migration (`apps/api/migrations/README.md`). `device_commands` is intentionally system-scoped
@@ -512,7 +524,7 @@ for the new column, as that document requires.
 `COMMAND_OFFLINE_POLICY_REGISTRY` (`services/commandOfflinePolicy.ts:377`, verified), with a contract
 test that every command type is classified.
 
-**Recommendation: (b), with `leave` as the classification for anything not yet reviewed.** The
+**Decided: (b), with `leave` as the classification for anything not yet reviewed** (decision 2). The
 offline-policy registry shows the pattern works here, and a new type cannot ship unclassified.
 Starting classifications the plan proposes and the owner approves:
 
@@ -534,7 +546,7 @@ Starting classifications the plan proposes and the owner approves:
   is unchanged.
 - **Audit.** Each re-send and each `fail_fast` writes one audit entry with a system actor: command
   id, device, type, the original `executedAt`, the reason, and the answering `storeId`. Other
-  answers are metrics only. This is open question 11.
+  answers are metrics only (decision 11).
 
 ### 6.5 Relay `indeterminate` and several API processes
 
@@ -588,18 +600,21 @@ reconcile frame, and its `sent` rows are untouched until the reaper.
 
 ## 8. Rollout
 
-**D5. Which side ships first.** (a) Agent first. (b) Server first. **Recommendation: (a) for the
-store and (b) for the server code behind a flag that is off**, in this order:
+**D5. Which side ships first.** (a) Agent first. (b) Server first. **Adopted: (a) for the store and
+(b) for the server code behind a switch that is off** (no owner question; approved with the spec), in
+this order:
 
 1. The first step (§10): an agent release with durable results until acknowledged, and the server's
    local write classification. Each is safe alone.
 2. The agent release with the store and the reconcile answerer. It is inert until a server
    advertises `command_reconcile_v1`, and its durable dedupe and pool-reject results help on their
    own.
-3. The server reconcile code with `COMMAND_RECONCILE_ENABLED` off. Off means no capability in the
-   welcome, so no agent sends a hello.
-4. The lab gate (§9). Then on for a canary set of organizations, then default on in a later release
-   (open question 9).
+3. The server reconcile code with the rollout switch `COMMAND_RECONCILE` at `off` (values `off`,
+   `canary`, `on`; the repository's existing rollout-switch pattern). Off means no capability in the
+   welcome, so no agent sends a hello. With `canary`, only connections of devices in the organizations
+   listed in `COMMAND_RECONCILE_ORG_IDS` get the capability (decision 9).
+4. The lab gate (§9). Then `canary` for a few organizations, then `on`, then default `on` in a later
+   release. The canary list is cleared in the same change that sets `on`.
 
 **Mixed fleets.** The server decides per connection from the hello, not from a version string. Old
 agents, and new agents on old servers, behave as today. The minimum agent version is the release
@@ -652,6 +667,10 @@ that ended by server timeout although the agent finished it or never accepted it
 ledger. `indeterminate` outcomes are reported, never counted as passes. Only the reinstall scenario
 should produce them. Transport-level duplicate deliveries are reported separately.
 
+The scale-out plan's L2 keeps its "no lost command" criterion and is gated on this feature's lab gate
+(decision 10). Until that gate passes, L2 records its lost commands split by cause: never accepted,
+result lost, uncertain.
+
 A short pass with real agents on lab machines covers what the simulator cannot: a forced power-off
 with a command just accepted, to check the `fsync` ordering, and the Windows ACL check.
 
@@ -678,7 +697,8 @@ command (from the simulator model), and the two acceptance counts.
   throw from the expectation record after `ws.send` returned. Today the `offline` answer releases the
   claim and `commandQueue` may retry, which can write the same frame twice.
 
-**Proposed waves** (the plan fixes scope and order):
+**Proposed waves.** The plan fixes scope and order and splits these further on the agent, API and
+simulator seams:
 
 | Wave | Side | Scope | Depends on |
 |---|---|---|---|
@@ -692,48 +712,24 @@ command (from the simulator model), and the two acceptance counts.
 The wire shapes of §5 go into `packages/shared` in W3's pull request, so W4 and W5 build against one
 definition.
 
-## 11. Open questions for the owner
+## 11. Decisions (Gate A, approved 2026-12-19)
 
-1. **Store location.** (a) The same root as today's outbox and journal, without the temp fallback.
-   (b) The data directory only, moving the outbox. **Recommend (a):** one root, a simple upgrade, and
-   no move of files customers may already have.
-2. **Default policy for unreviewed types.** (a) `leave`, with types moved to `resend` one review at a
-   time. (b) `resend` by default with a deny-list. **Recommend (a):** fail closed, as the offline
-   policy registry does.
-3. **A proven `never_accepted` for a type that must not be re-sent.** (a) Fail the row at once as
-   `not_received`. (b) Leave it to time out as today. **Recommend (a):** the agent proved it never
-   saw the command, so an early, honest failure is better than a 30-minute wait.
-4. **Rows claimed by a heartbeat whose response was lost, while the WebSocket stays up.** (a) Ask
-   once per row and connection, for rows claimed more than 2 minutes ago with no progress and no
-   result, in the first version. (b) A later wave. (c) Never. **Recommend (a):** it reuses the same
-   frames and budget and covers a loss that a process kill produces without a WebSocket reconnect.
-5. **Agents with no WebSocket.** (a) No reconcile in the first version. (b) A heartbeat-borne
-   exchange. **Recommend (a):** small population, a second answer path, and their results are still
-   kept until acknowledged after W1.
-6. **Result bodies at rest.** (a) Plain files with the permissions of §4.6, deleted on `ack`, as the
-   outbox does today. (b) Encrypt result bodies with a per-install key. (c) As (a), plus a per-type
-   list of types that keep only status, exit code and error at rest. **Recommend (c), with the list
-   empty until a type needs it:** (b) protects only against copying the disk, since the key is on the
-   same machine, and it costs a key store per platform.
-7. **Retention of unacknowledged results.** (a) 7 days, 256 files, 64 MiB. (b) Today's 48 hours and
-   20 files. **Recommend (a):** a device offline over a weekend should not lose a finished result.
-8. **Re-sends per command.** (a) 1. (b) 2. **Recommend (a):** a second loss within one deadline
-   points to a problem a re-send will not fix, and 1 bounds what a lying agent can trigger.
-9. **Enablement.** (a) An environment flag only. (b) An environment flag plus an organization canary
-   list. **Recommend (b):** a few organizations run it before the whole fleet does.
-10. **The scale-out gate wording.** (a) Keep L2's "no lost command" and gate it on this feature's
-    W6. (b) Reword L2 to count only losses outside this feature's scope. **Recommend (a),** and until
-    W6 passes, record L2's losses split by cause (never accepted, result lost, uncertain).
-11. **Audit volume.** (a) An audit entry per re-send and per `fail_fast`, metrics for the rest.
-    (b) Metrics only. **Recommend (a):** a command delivered twice to a customer machine is an event
-    an operator may need to find later.
-12. **Agent restarts.** Rule 3 of §4.3 does not believe `never_accepted` for a command handed to an
-    earlier agent process whose connection had not ended when the new one took the lease, which is
-    what a hard kill followed by a fast reconnect looks like. (a) Accept that: such rows end as today.
-    (b) Believe it when the answering store's lineage shows the earlier session ended (a clean close
-    line written at shutdown). **Recommend (a) for the first version:** API failover, the case the
-    scale-out gate needs, keeps one agent session; (b) can follow once the lab shows how often agent
-    restarts strand commands, since a clean close line proves nothing about a copied disk.
+The owner approved every recommendation as written.
+
+| # | Question | Decision | Reason |
+|---|---|---|---|
+| 1 | Store location | (a) The same root as today's outbox and journal, without the temp fallback | One root, a simple upgrade, and no move of files customers may already have. |
+| 2 | Default re-send policy for unreviewed types | (a) `leave`; types move to another class one review at a time | Fails closed, as the offline-policy registry does. |
+| 3 | A proven `never_accepted` for a type that must not be re-sent | (a) Fail the row at once as `not_received` | The agent proved it never saw the command; an early, honest failure beats a 30-minute wait. |
+| 4 | Rows claimed by a heartbeat whose response was lost, WebSocket still up | (a) Ask once per row and connection for rows claimed more than 2 minutes ago with no progress and no result, in the first version | Same frames and budget; covers a loss a process kill produces without a reconnect. |
+| 5 | Agents with no WebSocket | (a) No reconcile in the first version | Small population and a second answer path; their results are still kept until acknowledged. |
+| 6 | Result bodies at rest | (c) Plain files with the permissions of §4.6, deleted on `ack`, plus a per-type status-only list that starts empty | Encryption with a key on the same machine protects only against a copied disk and costs a key store per platform. |
+| 7 | Retention of unacknowledged results | (a) 7 days, 256 files, 64 MiB | A device offline over a weekend should not lose a finished result. |
+| 8 | Re-sends per command | (a) 1 | A second loss within one deadline points to a problem a re-send will not fix, and 1 bounds what a lying agent can trigger. |
+| 9 | Enablement | (b) A server rollout switch plus an organization canary list | A few organizations run it before the whole fleet does. |
+| 10 | Scale-out gate wording | (a) Keep L2's "no lost command" and gate it on this feature's lab gate; until then L2 records losses by cause | The criterion stays honest and measurable. |
+| 11 | Audit volume | (a) An audit entry per re-send and per `fail_fast`; metrics for the rest | A command delivered twice to a customer machine is an event an operator may need to find later. |
+| 12 | Agent restarts with a fast reconnect | (a) Accept that such rows end as today | API failover keeps one agent session; a clean-close rule can follow once the lab shows how often restarts strand commands. |
 
 ## 12. Alternatives considered
 
