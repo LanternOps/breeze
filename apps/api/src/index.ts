@@ -254,6 +254,7 @@ import { changesRoutes } from './routes/changes';
 import { dnsSecurityRoutes } from './routes/dnsSecurity';
 import { sentinelOneRoutes } from './routes/sentinelOne';
 import { softwareInventoryRoutes } from './routes/softwareInventory';
+import { softwareInventoryRemovalRoutes } from './routes/softwareInventoryRemoval';
 import { huntressRoutes } from './routes/huntress';
 import { pax8Routes } from './routes/pax8';
 import { pax8OrderRoutes } from './routes/pax8Orders';
@@ -1300,6 +1301,9 @@ api.route('/pax8', pax8Routes);
 api.route('/pax8', pax8OrderRoutes);
 api.route('/unifi', unifiRoutes);
 api.route('/accounting', accountingRoutes);
+// Removal routes first: softwareInventoryRoutes has `/:name/...` routes and
+// wildcard middleware that would otherwise run on these paths (#8959).
+api.route('/software-inventory', softwareInventoryRemovalRoutes);
 api.route('/software-inventory', softwareInventoryRoutes);
 api.route('/sensitive-data', sensitiveDataRoutes);
 api.route('/peripherals', peripheralControlRoutes);
