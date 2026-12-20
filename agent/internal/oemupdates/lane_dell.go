@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Dell Command Update lane (spec §5). The flags, output formats and installer
@@ -116,12 +117,18 @@ type dellHost struct {
 	dotnetDesktopVersions func() []string
 	// registry reads the tool's schedule mode (dell_schedule.go). Nil refuses.
 	registry regReader
+	// installers finds and ends Dell's update package processes for the hang
+	// watch (dell_installers.go). Nil watches nothing.
+	installers installerProbe
 }
 
 type dellLane struct {
 	host  dellHost
 	gate  *ToolGate
 	allow LaneAllowlist
+	// hangTicks drives the hang watch; nil is a ticker every
+	// installerHangPoll. Each tick carries the time of the look.
+	hangTicks func() (<-chan time.Time, func())
 }
 
 func newDellLane(host dellHost) *dellLane {
@@ -245,11 +252,14 @@ func (l *dellLane) Apply(ctx context.Context, tool ToolState, plan FilterPlan, e
 	} else if scan.ExitCode == 0 && !scan.StdoutTruncated {
 		types = parseDellScan(scan.Stdout)
 	}
-	out, err := ex.Run(ctx, ExecSpec{Path: tool.Path, Args: l.argv(plan), StdoutFile: dellOutFile(plan, dellApplyOut)})
+	outPath := dellOutFile(plan, dellApplyOut)
+	stopWatch := l.watchInstallers(ctx, outPath, types)
+	out, err := ex.Run(ctx, ExecSpec{Path: tool.Path, Args: l.argv(plan), StdoutFile: outPath})
+	hung := stopWatch()
 	if err != nil {
 		return res, err
 	}
-	return dellResult(res, table, out, types), nil
+	return applyHung(dellResult(res, table, out, types), hung), nil
 }
 
 func dellOutFile(plan FilterPlan, name string) string {
