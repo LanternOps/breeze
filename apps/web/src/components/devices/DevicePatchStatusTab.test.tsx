@@ -1525,3 +1525,111 @@ describe('DevicePatchStatusTab', () => {
     }, 15000);
   });
 });
+
+// #14134 (plan W3b Task 3): a version hold shows on the row, and a held install asks first.
+describe('DevicePatchStatusTab held versions (#14134)', () => {
+  const heldPatch = {
+    id: 'zoom-1',
+    title: 'Zoom Workplace',
+    source: 'third_party',
+    category: 'application',
+    status: 'pending',
+    approvalStatus: 'approved',
+  };
+  const patchData = { data: { compliancePercent: 10, pending: [heldPatch], installed: [] } };
+  const heldBody = (extra: Record<string, unknown> = {}) => ({
+    error: 'A version of a package in this install is held',
+    code: 'held_version',
+    held: [{ patchId: 'zoom-1', packageId: 'Zoom.Zoom', version: '6.4.1.1234', reasonCode: 'removes_app', expiresAt: null, ...extra }],
+  });
+  const installBodies = () =>
+    fetchWithAuthMock.mock.calls
+      .filter(([url]) => typeof url === 'string' && url.includes('/patches/install'))
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
+
+  const mockInstall = (answers: Response[]) => {
+    const queue = [...answers];
+    fetchWithAuthMock.mockImplementation(async (url: string) => {
+      if (typeof url === 'string' && url.includes('/patches/install')) return queue.shift() ?? makeJsonResponse({}, false, 500);
+      return makeJsonResponse(patchData);
+    });
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('labels a patch whose version is held, with the date when the hold ends', async () => {
+    fetchWithAuthMock.mockImplementation(async () =>
+      makeJsonResponse({
+        data: {
+          approvalEvaluation: { available: true, ring: { id: 'r1', name: 'Pilot' } },
+          pending: [
+            { ...heldPatch, id: 'a', title: 'Until released', effectiveApproval: { state: 'excluded', reason: 'held_version', holdUntil: null } },
+            { ...heldPatch, id: 'b', title: 'Until a date', effectiveApproval: { state: 'excluded', reason: 'held_version', holdUntil: '2026-12-31T12:00:00.000Z' } },
+          ],
+          installed: [],
+        },
+      }),
+    );
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    expect((await screen.findByTestId('device-patch-a-approval')).textContent).toBe('Held');
+    expect(screen.getByTestId('device-patch-b-approval').textContent).toMatch(/^Held until /);
+  });
+
+  it('sends no confirmHeld on the first request, then asks before installing a held version', async () => {
+    mockInstall([makeJsonResponse(heldBody(), false, 409), makeJsonResponse({ commandId: 'c1', commandStatus: 'queued', patchCount: 1 })]);
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    fireEvent.click(await screen.findByLabelText('Install Zoom Workplace'));
+
+    const dialog = await screen.findByTestId('held-install-dialog');
+    expect(dialog.textContent).toContain('Zoom Workplace 6.4.1.1234 is held');
+    expect(dialog.textContent).toContain('Install it on this device anyway?');
+    expect(installBodies()).toEqual([{ patchIds: ['zoom-1'] }]);
+  });
+
+  it('confirming repeats the request with exactly the held versions the server named', async () => {
+    mockInstall([makeJsonResponse(heldBody(), false, 409), makeJsonResponse({ commandId: 'c1', commandStatus: 'queued', patchCount: 1 })]);
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    fireEvent.click(await screen.findByLabelText('Install Zoom Workplace'));
+    fireEvent.click(await screen.findByTestId('held-install-confirm'));
+
+    await waitFor(() => expect(installBodies()).toHaveLength(2));
+    expect(installBodies()[1]).toEqual({ patchIds: ['zoom-1'], confirmHeld: [{ patchId: 'zoom-1', version: '6.4.1.1234' }] });
+    await waitFor(() => expect(screen.queryByTestId('held-install-dialog')).toBeNull());
+  });
+
+  it('cancelling sends nothing more', async () => {
+    mockInstall([makeJsonResponse(heldBody(), false, 409)]);
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    fireEvent.click(await screen.findByLabelText('Install Zoom Workplace'));
+    await screen.findByTestId('held-install-dialog');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('held-install-dialog')).toBeNull());
+    expect(installBodies()).toHaveLength(1);
+  });
+
+  it('the batch install confirms the same way and resends every patch id', async () => {
+    mockInstall([makeJsonResponse(heldBody(), false, 409), makeJsonResponse({ commandId: 'c1', commandStatus: 'queued', patchCount: 1 })]);
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Install 3rd-party patches \(1\)/i }));
+    fireEvent.click(await screen.findByTestId('confirm-install-patches'));
+    fireEvent.click(await screen.findByTestId('held-install-confirm'));
+
+    await waitFor(() => expect(installBodies()).toHaveLength(2));
+    expect(installBodies()[1]).toEqual({ patchIds: ['zoom-1'], confirmHeld: [{ patchId: 'zoom-1', version: '6.4.1.1234' }] });
+  });
+
+  it('shows a notice with no override when the agent is too old to check holds', async () => {
+    mockInstall([
+      makeJsonResponse({ error: 'old', code: 'agent_too_old_for_held_package', held: [{ patchId: 'zoom-1', packageId: 'Zoom.Zoom', version: null, reasonCode: 'removes_app', expiresAt: null }] }, false, 409),
+    ]);
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    fireEvent.click(await screen.findByLabelText('Install Zoom Workplace'));
+    const notice = await screen.findByTestId('held-install-agent-too-old');
+    expect(notice.textContent).toMatch(/update the agent/i);
+    expect(screen.queryByTestId('held-install-dialog')).toBeNull();
+    expect(screen.queryByTestId('held-install-confirm')).toBeNull();
+    expect(installBodies()).toHaveLength(1);
+  });
+});

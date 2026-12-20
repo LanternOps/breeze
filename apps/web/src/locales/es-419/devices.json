@@ -2218,9 +2218,24 @@
       "noRingLine": "Ningún anillo de actualización se aplica a este dispositivo. Los parches solo se instalan tras una aprobación manual.",
       "unavailable": "No se pudieron evaluar las aprobaciones del anillo de actualización. Las insignias solo muestran aprobaciones manuales.",
       "autoApprovedUserScopeTitle": "{{ring}} aprueba este parche, pero es una instalación por usuario que Breeze aún no puede aplicar.",
-      "otherRingApprovalTitle": "Este parche tiene una aprobación manual para otro anillo de actualización, que no se aplica a {{ring}}. Las ejecuciones programadas lo omiten aquí; el botón Instalar sí lo acepta."
+      "otherRingApprovalTitle": "Este parche tiene una aprobación manual para otro anillo de actualización, que no se aplica a {{ring}}. Las ejecuciones programadas lo omiten aquí; el botón Instalar sí lo acepta.",
+      "held": "Retenida",
+      "heldUntil": "Retenida hasta {{date}}"
     },
-    "installPatchRingManagedTitle": "{{name}} lo gestiona el anillo de actualización {{ring}} y se instala en la próxima ejecución programada de parches. Instalarlo ahora requiere una aprobación manual."
+    "installPatchRingManagedTitle": "{{name}} lo gestiona el anillo de actualización {{ring}} y se instala en la próxima ejecución programada de parches. Instalarlo ahora requiere una aprobación manual.",
+    "heldInstall": {
+      "title": "¿Instalar una versión retenida?",
+      "confirm": "Instalar de todos modos",
+      "item": "{{name}} {{version}} está retenida: {{why}}.",
+      "question_one": "¿Instalarla de todos modos en este dispositivo?",
+      "question_other": "¿Instalarlas de todos modos en este dispositivo?",
+      "agentTooOld": "El agente de este dispositivo es demasiado antiguo para comprobar las versiones retenidas de un paquete de esta instalación. Actualice el agente e inténtelo de nuevo.",
+      "why": {
+        "removesApp": "eliminó la aplicación en dispositivos",
+        "failsToInstall": "falló su instalación en dispositivos",
+        "manual": "se retuvo manualmente"
+      }
+    }
   },
   "devicePerformanceGraphs": {
     "description": "CPU, RAM, uso del disco y ancho de banda de la red a lo largo del tiempo",

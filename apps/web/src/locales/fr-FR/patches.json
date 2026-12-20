@@ -406,7 +406,8 @@
       "vendorUpdates": "Mises à jour des fabricants",
       "jobs": "Tâches",
       "updateRings": "Anneaux de mise à jour",
-      "missingApps": "Applications manquantes"
+      "missingApps": "Applications manquantes",
+      "heldVersions": "Versions suspendues"
     },
     "actions": {
       "runScan": "Lancer Scan",
@@ -669,6 +670,16 @@
       "cancel": "Annuler",
       "saving": "Enregistrement...",
       "saveRing": "Enregistrer l’anneau"
+    },
+    "outcomeSwitches": {
+      "holdFailing": {
+        "label": "Suspendre les versions défaillantes",
+        "description": "Lorsqu'une version supprime une application ou échoue à s'installer sur plusieurs appareils, Breeze cesse de l'installer partout."
+      },
+      "restorePrevious": {
+        "label": "Remettre la version précédente quand une mise à jour supprime l'application",
+        "description": "Si une mise à jour laisse l'application manquante, l'agent réinstalle la version que l'appareil avait auparavant."
+      }
     }
   },
   "updateRingList": {
@@ -807,5 +818,59 @@
       "failed": "L'action a échoué. Réessayez."
     },
     "refreshFailed": "Impossible d'actualiser cette liste. L'affichage peut être obsolète."
+  },
+  "heldVersions": {
+    "loading": "Chargement des versions suspendues",
+    "loadFailed": "Impossible de charger les versions suspendues.",
+    "refreshFailed": "Impossible d'actualiser la liste. Le dernier résultat est affiché.",
+    "description": "Versions que Breeze n'installera sur aucun appareil de votre compte partenaire.",
+    "holdButton": "Suspendre une version",
+    "empty": "Aucune version suspendue.",
+    "release": "Lever",
+    "untilReleased": "Jusqu'à la levée",
+    "fixesCves": "Corrige {{cves}}",
+    "columns": {
+      "package": "Paquet",
+      "version": "Version",
+      "why": "Motif",
+      "until": "Jusqu'au",
+      "actions": "Actions"
+    },
+    "why": {
+      "removesApp_one": "A supprimé l'application sur {{count}} de vos appareils",
+      "removesApp_other": "A supprimé l'application sur {{count}} de vos appareils",
+      "failsToInstall_one": "Échec de l'installation sur {{count}} de vos appareils",
+      "failsToInstall_other": "Échec de l'installation sur {{count}} de vos appareils",
+      "removesAppNoCount": "A supprimé l'application après une mise à jour",
+      "failsToInstallNoCount": "Échec de l'installation",
+      "heldBy": "Suspendue par {{name}}",
+      "heldManually": "Suspendue manuellement"
+    },
+    "releaseConfirm": {
+      "title": "Lever la suspension de cette version ?",
+      "message": "{{packageId}} {{version}} pourra de nouveau être installée sur tous les appareils de votre compte partenaire."
+    },
+    "toasts": {
+      "released": "Suspension levée pour {{packageId}} {{version}}",
+      "held": "Suspension de {{packageId}} {{version}}"
+    },
+    "errors": {
+      "mfaRequired": "Suspendre ou lever la suspension d'une version nécessite une session ouverte avec l'authentification à deux facteurs. Reconnectez-vous avec votre second facteur.",
+      "releaseFailed": "Impossible de lever la suspension de la version",
+      "holdFailed": "Impossible de suspendre la version"
+    },
+    "dialog": {
+      "title": "Suspendre une version",
+      "explain": "Cette suspension s'applique à toutes les organisations de votre compte partenaire. Breeze n'installera pas la version tant que vous ne l'aurez pas levée.",
+      "packageLabel": "ID du paquet",
+      "packagePlaceholder": "p. ex. Zoom.Zoom",
+      "packageInvalid": "Saisissez un ID de paquet winget tel que Zoom.Zoom.",
+      "versionLabel": "Version",
+      "versionPlaceholder": "p. ex. 6.4.1.1234",
+      "versionInvalid": "Saisissez une seule version, sans espace.",
+      "noteLabel": "Note (facultatif)",
+      "notePlaceholder": "Pourquoi cette version est suspendue",
+      "submit": "Suspendre la version"
+    }
   }
 }

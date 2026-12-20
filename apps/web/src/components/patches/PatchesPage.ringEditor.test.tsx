@@ -131,3 +131,56 @@ describe('PatchesPage ring editor unsaved changes guard (#12305)', () => {
     await waitFor(() => expect(useUiStore.getState().dirtyFormCount).toBe(0));
   });
 });
+
+describe('PatchesPage ring editor outcome switches (#14134)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useUiStore.setState({ dirtyFormCount: 0 });
+    window.history.replaceState({}, '', '/#rings');
+  });
+
+  it('loads a ring\'s switches, and saves both when one is flipped', async () => {
+    const ring = {
+      id: 'ring-1', name: 'Pilot', description: null, enabled: true, ringOrder: 1, deferralDays: 0,
+      deadlineDays: null, gracePeriodHours: 4, categoryRules: [],
+      holdFailingVersions: false, restorePreviousOnMissing: true,
+    };
+    let patchBody: Record<string, unknown> | null = null;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === '/update-rings/ring-1' && init?.method === 'PATCH') {
+        patchBody = JSON.parse(String(init.body));
+        return json({ data: ring });
+      }
+      if (url === '/update-rings') return json({ data: [ring] });
+      if (url.startsWith('/patches')) return json({ data: [] });
+      return json({}, false, 404);
+    });
+    render(<PatchesPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /^edit pilot$/i }));
+    await waitFor(() => expect(nameInput().value).toBe('Pilot'));
+    expect(screen.getByTestId('ring-hold-failing-versions')).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByTestId('ring-restore-previous-on-missing')).toHaveAttribute('aria-checked', 'true');
+
+    fireEvent.click(screen.getByTestId('ring-restore-previous-on-missing'));
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => expect(patchBody).not.toBeNull());
+    expect(patchBody).toMatchObject({ holdFailingVersions: false, restorePreviousOnMissing: false });
+  });
+
+  it('opens a ring the API returned without the fields with both on', async () => {
+    const ring = { id: 'ring-2', name: 'Old', enabled: true, ringOrder: 0, deferralDays: 0, gracePeriodHours: 4 };
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/update-rings') return json({ data: [ring] });
+      if (url.startsWith('/patches')) return json({ data: [] });
+      return json({}, false, 404);
+    });
+    render(<PatchesPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /^edit old$/i }));
+    await waitFor(() => expect(nameInput().value).toBe('Old'));
+    expect(screen.getByTestId('ring-hold-failing-versions')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByTestId('ring-restore-previous-on-missing')).toHaveAttribute('aria-checked', 'true');
+  });
+});
