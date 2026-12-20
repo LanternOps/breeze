@@ -18,7 +18,8 @@ vi.mock('@/components/endpointMessages/SendMessageDialog', () => ({
     open ? <div>Messaging {targets.deviceIds.join()}</div> : null,
 }));
 
-const device = { id: 'd', name: 'Laptop', status: 'online', orgId: 'o', orgName: 'Example', siteId: 's', siteName: 'Office' };
+// A display name that differs from the hostname: the dialog says the name, the dock header the hostname.
+const device = { id: 'd', name: 'Laptop', hostname: 'laptop-01', status: 'online', orgId: 'o', orgName: 'Example', siteId: 's', siteName: 'Office' };
 const props = { open: true, device, onClose: vi.fn() };
 const pat = { ref: 'a', displayName: 'Pat', openRequests: [], shared: true };
 const sam = { ref: 'b', displayName: 'Sam', signedInNow: true, openRequests: [
@@ -191,7 +192,7 @@ it.each([true, false])('opens the dock once, leaving any failed join to the dock
     expect(posts()).toHaveLength(1);
     expect(props.onClose).toHaveBeenCalledOnce();
     expect(carry).toHaveBeenCalledWith({
-      ticketId: 't', number: '42', orgId: 'o', deviceId: 'd', deviceHostname: 'Laptop',
+      ticketId: 't', number: '42', orgId: 'o', deviceId: 'd', deviceHostname: 'laptop-01',
       osAccount: 'Pat', subject: created ? 'Custom' : 'Hello',
     }, { open: true, joinLive: true });
     expect(location.pathname + location.hash).toBe('/devices/d#overview');

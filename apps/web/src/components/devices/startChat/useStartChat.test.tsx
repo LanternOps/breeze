@@ -27,6 +27,7 @@ it('shares the registry id and prefers the display name', () => {
   expect(START_CHAT_ACTION_ID).toBe(registryId);
   expect(startChatDeviceFrom(device).name).toBe('host');
   expect(startChatDeviceFrom({ ...device, displayName: 'Laptop' }).name).toBe('Laptop');
+  expect(startChatDeviceFrom({ ...device, displayName: 'Laptop' }).hostname).toBe('host');
 });
 
 it('keeps the dialog open after its menu unmounts', async () => {

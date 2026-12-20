@@ -11,8 +11,8 @@ export { START_CHAT_ACTION_ID } from '../list/deviceActions';
 
 export function startChatDeviceFrom({
   id, hostname, displayName, status, orgId, orgName, siteId, siteName,
-}: Omit<StartChatDevice, 'name'> & { hostname: string; displayName?: string | null }): StartChatDevice {
-  return { id, name: displayName || hostname, status, orgId, orgName, siteId, siteName };
+}: Omit<StartChatDevice, 'name'> & { displayName?: string | null }): StartChatDevice {
+  return { id, name: displayName || hostname, hostname, status, orgId, orgName, siteId, siteName };
 }
 
 /**
