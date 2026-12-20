@@ -33,7 +33,7 @@ describe('bulkResultMessage', () => {
     );
     expect(out.type).toBe('warning');
     expect(out.message).toBe('2 of 5 changed');
-    expect(out.details).toEqual(['Not found: 1', 'Named by another policy: 2']);
+    expect(out.details).toEqual(['1 skipped: Not found', '2 skipped: Named by another policy']);
   });
 
   it('failed items name the failure', () => {
@@ -71,7 +71,7 @@ describe('showBulkResult', () => {
     expect(showToastMock).toHaveBeenCalledWith({
       type: 'warning',
       message: '1 of 3 changed',
-      detail: 'Not found: 1 · 1 could not be changed',
+      detail: '1 skipped: Not found · 1 could not be changed',
     });
   });
 

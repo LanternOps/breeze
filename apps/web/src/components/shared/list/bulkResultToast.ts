@@ -37,7 +37,9 @@ export function bulkResultMessage<Code extends string>(
     const count = result.skippedReasons[code] ?? 0;
     if (count <= 0) continue;
     reasonCount += count;
-    details.push(i18n.t('common:list.bulkResult.skippedLine', { reason: labels[code], formatted: formatNumber(count) }));
+    details.push(
+      i18n.t('common:list.bulkResult.skippedReason', { count, reason: labels[code], formatted: formatNumber(count) }),
+    );
   }
   // Skipped items the result gives no known reason for are still counted.
   const unexplained = result.skipped - reasonCount;
