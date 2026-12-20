@@ -1057,7 +1057,11 @@ describe('ReportBuilder device group scope (#13138)', () => {
   it('has no Coverage scope select and no Device filter tab', async () => {
     render(<ReportBuilder mode="builder" defaultValues={{ type: 'compliance' }} />);
     await screen.findByTestId('report-builder-submit');
-    expect(screen.queryByRole('combobox', { name: 'Coverage scope' })).toBeNull();
+    // Compliance has no scope select at all (a label would render as text or as its key path).
+    expect(screen.getByRole('combobox', { name: /scoring/i })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: /scope/i })).toBeNull();
+    expect(screen.queryByText(/coverage scope/i)).toBeNull();
+    expect(screen.queryByRole('option', { name: 'By device group' })).toBeNull();
     expect(screen.queryByTestId('report-builder-filter-mode-advanced')).toBeNull();
     expect(screen.queryByText('Device Filter')).toBeNull();
   });
