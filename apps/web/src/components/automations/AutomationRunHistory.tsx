@@ -583,9 +583,12 @@ function RunItem({
 
   const StatusIcon = statusConfig[run.status].icon;
   const reasonKey = run.status === 'skipped' ? skipReasonKey(run.skipReason) : null;
-  const duration = run.completedAt
+  // A skipped run did no work, and server clocks can disagree by a few ms or
+  // more, so only a positive span of a run that ran is worth a line (#14316).
+  const elapsed = run.completedAt
     ? new Date(run.completedAt).getTime() - new Date(run.startedAt).getTime()
     : null;
+  const duration = run.status !== 'skipped' && elapsed !== null && elapsed > 0 ? elapsed : null;
 
   const finishedCount = run.devicesSuccess + run.devicesFailed + run.devicesSkipped;
   const progressPct = run.devicesTotal > 0
@@ -673,7 +676,7 @@ function RunItem({
                 </span>
               )}
             </div>
-            {duration && (
+            {duration !== null && (
               <p className="text-muted-foreground">{t('automationRunHistory.duration', { duration: formatDuration(duration) })}</p>
             )}
           </div>
