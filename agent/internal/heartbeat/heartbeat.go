@@ -2663,6 +2663,7 @@ func (h *Heartbeat) Start() {
 	// #11065 — after a firmware update's reboot, report BitLocker and the BIOS
 	// version once. A no-op when nothing is pending.
 	go h.verifyOemUpdates()
+	go h.watchOrphanedOemRuns()
 
 	// #12321 — switch BitLocker back on after a restart this agent suspended
 	// it for (the guard itself is wired at the top of Start).

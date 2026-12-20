@@ -1,0 +1,158 @@
+package heartbeat
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/breeze-rmm/agent/internal/oemupdates"
+	"github.com/breeze-rmm/agent/internal/procident"
+	"github.com/breeze-rmm/agent/internal/remote/tools"
+)
+
+// #14541 item 2: dcu-cli outlives an agent stop (its installs run under Dell's
+// service). The next start must not report the run as interrupted while the
+// tool is still installing, and must report what it did once it exits.
+
+const orphanApplyFailed = "1 updates were selected. Download Size: 26.9 MB\r\n" +
+	"[1] MWYXY, Dell OptiPlex 7060 System BIOS, 1.32.0\r\n" +
+	"Finished installing the updates.\r\n" +
+	"1 of 1 update(s) failed to install.\r\n" +
+	"[1] MWYXY, Dell OptiPlex 7060 System BIOS, 1.32.0\r\n" +
+	"Execution completed.\r\n" +
+	"The program exited with return code: 1\r\n"
+
+const orphanScan = "MWYXY: Dell OptiPlex 7060 System BIOS - BIOS -- Urgent -- BI\r\n" +
+	"The program exited with return code: 0\r\n"
+
+type orphanRig struct {
+	root   string
+	store  oemupdates.Store
+	alive  atomic.Bool
+	outbox *backupResultOutbox
+}
+
+func newOrphanRig(t *testing.T) *orphanRig {
+	t.Helper()
+	base, _ := filepath.EvalSymlinks(t.TempDir())
+	rig := &orphanRig{root: t.TempDir(), store: oemupdates.NewDirStore(filepath.Join(base, "oem"))}
+	rig.alive.Store(true)
+	rig.outbox = newBackupResultOutbox(rig.root)
+	prevStore, prevAlive, prevGuard, prevGOOS := oemStore, oemProcessAlive, oemRecoveryGuard, oemGOOS
+	oemGOOS = "windows"
+	oemStore = func() oemupdates.Store { return rig.store }
+	oemProcessAlive = func(procident.Ref) (bool, error) { return rig.alive.Load(), nil }
+	oemRecoveryGuard = func() oemupdates.FlashGuard { return nil }
+	t.Cleanup(func() {
+		oemStore, oemProcessAlive, oemRecoveryGuard, oemGOOS = prevStore, prevAlive, prevGuard, prevGOOS
+	})
+
+	dir, err := rig.store.Dir("work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "dell-scan.out"), []byte(orphanScan), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tool := procident.Ref{PID: 4242, CreatedMs: 9}
+	if err := oemupdates.WriteMarker(rig.store, oemupdates.Marker{
+		CommandID: journalTestCmdID, Lane: "dell", Trigger: "on_demand", StartedAt: time.Now().Add(-10 * time.Minute),
+		Stage: oemupdates.StageInstalling, ToolVersion: "5.7.2", ToolProcess: &tool, ToolOutput: filepath.Join(dir, "dell-apply.out"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	newCommandJournal(commandJournalDir(rig.root)).Begin(Command{ID: journalTestCmdID, Type: tools.CmdOemUpdateRun})
+	return rig
+}
+
+func (rig *orphanRig) toolFinishes(t *testing.T) {
+	t.Helper()
+	dir, _ := rig.store.Dir("work")
+	if err := os.WriteFile(filepath.Join(dir, "dell-apply.out"), []byte(orphanApplyFailed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rig.alive.Store(false)
+}
+
+func (rig *orphanRig) reported(t *testing.T) []oemupdates.RunResult {
+	t.Helper()
+	var out []oemupdates.RunResult
+	for _, r := range flushAll(t, rig.outbox) {
+		var rr oemupdates.RunResult
+		if err := json.Unmarshal([]byte(r.Stdout), &rr); err != nil {
+			t.Fatalf("stdout = %q: %v", r.Stdout, err)
+		}
+		out = append(out, rr)
+	}
+	return out
+}
+
+func TestJournalWaitsForAnOrphanedToolThenReportsWhatItDid(t *testing.T) {
+	rig := newOrphanRig(t)
+	j := newCommandJournal(commandJournalDir(rig.root))
+	if n := j.Recover(rig.outbox); n != 0 {
+		t.Fatalf("reported %d results while the tool still runs", n)
+	}
+	recoverOemRuns()
+	if left := jsonFilesIn(t, commandJournalDir(rig.root)); len(left) != 1 {
+		t.Fatalf("journal = %v; the entry must wait for the tool", left)
+	}
+	if m, ok := oemupdates.ReadInterruptedMarker(rig.store); !ok || m.CommandID != journalTestCmdID {
+		t.Fatalf("marker closed while the tool runs: %+v", m)
+	}
+
+	stop := make(chan struct{})
+	tick := make(chan time.Time)
+	done := make(chan struct{})
+	go func() { watchOrphanedOemRun(stop, tick, j, rig.outbox); close(done) }()
+	tick <- time.Now() // still running
+	rig.toolFinishes(t)
+	tick <- time.Now()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		close(stop)
+		t.Fatal("the watch did not end once the tool exited")
+	}
+	got := rig.reported(t)
+	if len(got) != 1 || got[0].Outcome != oemupdates.OutcomeFailed || got[0].RebootRequired || errorCodeString(got[0]) != "updates_failed" {
+		t.Fatalf("reported = %+v; want the tool's own result", got)
+	}
+	if left := jsonFilesIn(t, commandJournalDir(rig.root)); len(left) != 0 {
+		t.Fatalf("journal = %v after the report", left)
+	}
+	if _, open := oemupdates.ReadInterruptedMarker(rig.store); open {
+		t.Fatal("marker still open after the report")
+	}
+}
+
+func TestJournalReadsAnOrphanThatFinishedWhileTheAgentWasDown(t *testing.T) {
+	rig := newOrphanRig(t)
+	rig.toolFinishes(t)
+	if n := newCommandJournal(commandJournalDir(rig.root)).Recover(rig.outbox); n != 1 {
+		t.Fatalf("reported %d", n)
+	}
+	got := rig.reported(t)
+	if len(got) != 1 || got[0].Outcome != oemupdates.OutcomeFailed || len(got[0].Items) != 1 {
+		t.Fatalf("reported = %+v", got)
+	}
+}
+
+func TestTheOrphanWatchStopsWithTheAgent(t *testing.T) {
+	rig := newOrphanRig(t)
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		watchOrphanedOemRun(stop, make(chan time.Time), newCommandJournal(commandJournalDir(rig.root)), rig.outbox)
+		close(done)
+	}()
+	close(stop)
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the watch outlived the agent stop")
+	}
+}
