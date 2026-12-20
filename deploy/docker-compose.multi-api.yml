@@ -16,6 +16,23 @@
 # holds the agent: docker/render-caddy-api-slots.sh renders that from the
 # shipped docker/Caddyfile.prod when the proxy starts.
 #
+# The proxy's trust: this file sets no TRUSTED_PROXY_CIDRS of its own. Unless
+# .env sets one (the shipped .env.example does, to the default pin), every API
+# process takes it from the shipped file: the address it pins for the proxy,
+# BREEZE_CADDY_IP, as a /32. With slots, a process whose list is empty,
+# or names an address on none of the networks it is attached to, refuses to
+# start (its log says "[proxy-trust]") instead of warning as a one-process
+# install does: otherwise every client would be taken for the proxy and the
+# per-address limits of all the processes would collapse onto one address. If
+# you set TRUSTED_PROXY_CIDRS in .env, change it together with BREEZE_CADDY_IP
+# and BREEZE_DOCKER_SUBNET. The check compares subnets: a list that names the
+# wrong address inside the right subnet is not caught.
+#
+# Limit: the proxy must be on a network the API containers are attached to.
+# A proxy on none of them (an external load balancer, a routed overlay) cannot
+# run with slots today, and there is no override: the only way out is
+# TRUST_PROXY_HEADERS=false. Multi-host is a later wave (#14267).
+#
 # Before enabling: the release that carries slot-aware clients (desktop viewer,
 # web console) must be the minimum your technicians run. An older viewer or a
 # cached web bundle fails remote sessions about half the time on a server with
