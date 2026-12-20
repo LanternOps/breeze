@@ -62,13 +62,27 @@ Turning a lock closed never aborts work already under way on a device. It only s
 
 BIOS and firmware are the categories that can make a machine unbootable if interrupted, so they have stricter requirements than drivers and applications. A BIOS or firmware install starts only when all of these hold:
 
-- **Breeze controls the reboot.** The policy's reboot setting is `overnight`. With `never`, BIOS and firmware are skipped, and drivers and applications still run.
+- **Breeze controls the reboot.** The policy's reboot setting is `overnight`. With `never`, BIOS and firmware are skipped, and for HP, Surface and Lenovo drivers and applications still run. Dell is different, see [Dell updates always need a restart Breeze controls](#dell-updates-always-need-a-restart-breeze-controls).
 - **AC power.** The device must be on AC. An unknown power state refuses.
 - **Battery at or above 25%.** Desktops with no battery pass this check.
 - **A current escrowed recovery key when BitLocker is on.** Breeze has to hold the device's current BitLocker recovery key before it suspends protection for the flash. Without it the run reports `blocked_no_recovery_key`.
 - **The flash guard.** While a BIOS or firmware install is in progress the agent refuses every reboot, shutdown and agent replacement, so nothing can interrupt the write. The guard ends by itself after a maximum time, so a crash cannot block restarts forever.
 
 When a run starts without reboot control, or a check fails, the skipped categories are reported on the run. The on-demand dialog notes when BIOS and firmware were skipped.
+
+### Dell updates always need a restart Breeze controls
+
+For Dell, every category needs a restart Breeze controls: BIOS, firmware, drivers and vendor applications. The reason is the Dell tool's own behaviour. After an install that needs a restart, when nobody is signed in, Dell Command | Update restarts the device by itself, even though Breeze starts it with `-reboot=disable`. Its deferral settings apply only to its own scheduled runs, not to a run Breeze starts. This was seen on BIOS runs on one lab desktop (tool version 5.7.2). For drivers it is read from the tool's code and has not yet been seen in a run. Breeze never asks the tool to restart the device.
+
+What this means:
+
+- **Never restart sends no Dell run.** A policy with the reboot setting `never` runs nothing for Dell. If Dell is the only maker selected, the scheduler refuses the run (`no_open_categories`). Other makers are unchanged: under `never` they still run drivers and applications and skip BIOS and firmware. Under `never`, the Dell lane also stops claiming driver and firmware updates on a Dell device, so Windows Update keeps offering them: no Dell run will deliver them.
+- **Run vendor updates on a Dell device.** **Leave reboot to me** is turned off in the dialog, with the reason beside it. The API refuses a Dell `leave_to_me` request with HTTP 409 `no_open_categories` and queues nothing. **Reboot when finished** carries a note: when nobody is signed in, the Dell tool restarts the device within a few minutes of the install, without the countdown.
+- **Scheduled Dell runs start only inside the policy's nightly window**, on the regular night, on catch-up nights and on retries. The overnight restart Breeze queues also stays inside the window.
+- **One restart, not two.** When the Dell tool has restarted the device after the run, Breeze sees the new boot once two check-ins agree on it, clears the restart-pending state and does not restart the device again for that run. A restart Breeze had already scheduled on the device before that boot is dropped by the agent.
+- **The policy editor says so.** With Dell switched on and **Never restart** chosen, it shows that Dell updates are not run with this choice. With **Overnight** it shows that Dell updates restart the device inside the window, and that when nobody is signed in the Dell tool restarts it within a few minutes of the install, without the countdown.
+
+The agent enforces this too: on the Dell lane, a run that arrives with `rebootControlled: false` skips every category with the reason `no_reboot_control`, and the run ends `failed` with `all_categories_skipped`.
 
 ## Fleet states
 
@@ -108,7 +122,7 @@ A device reads Not managed when nothing is expected of it:
 
 ### Restart overdue
 
-After a vendor update that needs a restart, Breeze schedules it inside the overnight window. If the device cannot restart that night (a user is signed in, the window closes first), the restart is held and retried the next night. Breeze never forces it. After 3 nights the device reads **Restart overdue**. A policy with reboot `never` just reads **Waiting for restart** until someone else restarts the device, however long that takes.
+After a vendor update that needs a restart, Breeze schedules it inside the overnight window. If the device cannot restart that night (a user is signed in, the window closes first), the restart is held and retried the next night. Breeze never forces it. After 3 nights the device reads **Restart overdue**. A policy with reboot `never` (which sends no Dell run at all) just reads **Waiting for restart** until someone else restarts the device, however long that takes.
 
 ## Alerts
 
