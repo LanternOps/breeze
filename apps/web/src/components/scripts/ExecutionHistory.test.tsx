@@ -164,10 +164,6 @@ describe('ExecutionHistory', () => {
   });
 });
 
-// A `pending` execution has no `started_at` yet (the API returns NULL until
-// the agent picks it up); the STARTED column must not misrender that as an
-// epoch date, and DURATION must be computed from real timestamps rather than
-// a `duration` field the API never returns.
 describe('ExecutionHistory device display name (#14316)', () => {
   const named = [
     { ...rows[0], deviceDisplayName: 'Front Desk PC' },
@@ -181,6 +177,18 @@ describe('ExecutionHistory device display name (#14316)', () => {
     expect(screen.getByRole('link', { name: 'beta-02' })).toHaveAttribute('href', '/devices/d2');
   });
 
+  it('sorts by the shown name, not the hostname', () => {
+    // hostname order is alpha-01 < beta-02; shown-name order is "Zulu Desk" > beta-02.
+    const mixed = [
+      { ...rows[0], deviceDisplayName: 'Zulu Desk' },
+      { ...rows[1], deviceDisplayName: null },
+    ] as unknown as ScriptExecution[];
+    render(<ExecutionHistory executions={mixed} />);
+    fireEvent.click(screen.getByText('Device'));
+    expect(within(bodyRows()[0]).getByRole('link', { name: 'beta-02' })).toBeInTheDocument();
+    expect(within(bodyRows()[1]).getByRole('link', { name: 'Zulu Desk' })).toBeInTheDocument();
+  });
+
   it('search matches the display name and still matches the hostname', () => {
     render(<ExecutionHistory executions={named} />);
     const input = screen.getByPlaceholderText('Search...');
@@ -192,6 +200,10 @@ describe('ExecutionHistory device display name (#14316)', () => {
   });
 });
 
+// A `pending` execution has no `started_at` yet (the API returns NULL until
+// the agent picks it up); the STARTED column must not misrender that as an
+// epoch date, and DURATION must be computed from real timestamps rather than
+// a `duration` field the API never returns.
 describe('ExecutionHistory pending/duration rendering', () => {
   it('does not render an epoch date in the STARTED column for a pending execution', () => {
     const pendingRow = {
