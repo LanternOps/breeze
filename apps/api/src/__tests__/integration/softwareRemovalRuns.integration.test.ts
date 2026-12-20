@@ -2,7 +2,7 @@ import './setup';
 
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { SoftwareRemovalPreview } from '@breeze/shared';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
@@ -15,7 +15,10 @@ import {
   organizationUsers,
   softwareInventory,
   softwarePolicies,
+  softwareRemovalRunTargets,
+  softwareRemovalRuns,
 } from '../../db/schema';
+import { softwareInventoryRoutes } from '../../routes/softwareInventory';
 import { softwareInventoryRemovalRoutes } from '../../routes/softwareInventoryRemoval';
 import { clearPermissionCache } from '../../services/permissions';
 import { getTestDb } from './setup';
@@ -362,5 +365,199 @@ describe('POST /software-inventory/remove/preview (real routes)', () => {
     expect(org.deviceIds).not.toContain(f.ids.plain);
     expect(org.deviceIds).not.toContain(f.ids.twoVersions);
     expect(org.skipped).toMatchObject({ installed_by_policy: 1, approved: 1 });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Remove, stop and list (Tasks 4 and 5): real routes, real Postgres.
+// ---------------------------------------------------------------------------
+
+async function runRows(orgId: string) {
+  return getTestDb().select().from(softwareRemovalRuns).where(eq(softwareRemovalRuns.orgId, orgId));
+}
+
+async function targetRows(runId: string) {
+  return getTestDb().select().from(softwareRemovalRunTargets).where(eq(softwareRemovalRunTargets.runId, runId));
+}
+
+async function uninstallCommands(deviceIds: string[]) {
+  return getTestDb().select().from(deviceCommands).where(and(
+    inArray(deviceCommands.deviceId, deviceIds),
+    eq(deviceCommands.type, 'software_uninstall'),
+  ));
+}
+
+describe('POST /software-inventory/remove (real routes)', () => {
+  it('writes one run per organization and one target per posted device, skipped devices with their reason, and queues the C3 payload', async () => {
+    const f = await seedPreviewOrg();
+    const posted = [f.ids.plain, f.ids.twoVersions, f.ids.ambiguous, f.ids.decommissioned];
+    const res = await call(f.env, 'POST', '/remove', { orgId: f.orgId, name: f.title, vendor: 'Example', deviceIds: posted });
+    expect(res.status, await res.clone().text()).toBe(200);
+    const body = await res.json() as { runs: Array<{ runId: string; orgId: string; queued: number; skipped: number }>; dropped: number };
+    expect(body.runs).toHaveLength(1);
+    expect(body.runs[0]).toMatchObject({ orgId: f.orgId, queued: 2, skipped: 2 });
+    expect(body.dropped).toBe(0);
+
+    const [run] = await runRows(f.orgId);
+    expect(run).toMatchObject({
+      id: body.runs[0]!.runId, softwareName: f.title, vendor: 'Example', status: 'running',
+      devicesTargeted: 2, devicesSkipped: 2, requestedByUserId: f.env.user.id, keepRemoving: false,
+    });
+    const targets = new Map((await targetRows(run!.id)).map((t) => [t.targetDeviceUuid, t]));
+    expect(targets.size).toBe(4);
+    expect(targets.get(f.ids.ambiguous)).toMatchObject({ status: 'skipped', skipReason: 'ambiguous' });
+    expect(targets.get(f.ids.decommissioned)).toMatchObject({ status: 'skipped', skipReason: 'decommissioned' });
+    expect(targets.get(f.ids.twoVersions)).toMatchObject({ status: 'queued', versions: ['1.0', '2.0'] });
+
+    const commands = await uninstallCommands(posted);
+    expect(commands.map((c) => [c.deviceId, (c.payload as Record<string, unknown>).version]).sort()).toEqual(
+      [[f.ids.plain, '1.0'], [f.ids.twoVersions, '1.0'], [f.ids.twoVersions, '2.0']].sort(),
+    );
+    for (const command of commands) {
+      expect(command.payload).toEqual({
+        name: f.title, version: (command.payload as Record<string, unknown>).version,
+        source: 'software_inventory', removalRunId: run!.id,
+      });
+      expect(command.createdBy).toBe(f.env.user.id);
+    }
+    expect(targets.get(f.ids.plain)!.deviceCommandId).toBe(commands.find((c) => c.deviceId === f.ids.plain)!.id);
+  });
+
+  it("a posted id outside the caller's sites refuses the whole request with 403 and writes nothing", async () => {
+    const f = await seedPreviewOrg();
+    await setSiteCeiling(f.env, [f.env.site.id]);
+    const res = await call(f.env, 'POST', '/remove', { orgId: f.orgId, name: f.title, vendor: 'Example', deviceIds: [f.ids.plain, f.ids.siteB] });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'SOFTWARE_REMOVAL_OUTSIDE_SITES' });
+    expect(await runRows(f.orgId)).toHaveLength(0);
+    expect(await uninstallCommands([f.ids.plain, f.ids.siteB])).toHaveLength(0);
+  });
+
+  it('a posted id that no longer has the title is dropped and counted; the server never adds an id the client did not post', async () => {
+    const f = await seedPreviewOrg();
+    const res = await call(f.env, 'POST', '/remove', { orgId: f.orgId, name: f.title, vendor: 'Example', deviceIds: [f.ids.plain, f.ids.otherTitle] });
+    expect(res.status).toBe(200);
+    const body = await res.json() as { runs: Array<{ runId: string; queued: number }>; dropped: number };
+    expect(body.dropped).toBe(1);
+    expect(body.runs[0]!.queued).toBe(1);
+    const targets = await targetRows(body.runs[0]!.runId);
+    expect(targets.map((t) => t.targetDeviceUuid)).toEqual([f.ids.plain]);
+    // twoVersions, offline and siteB have the title too, but were not posted.
+    expect(await uninstallCommands([f.ids.twoVersions, f.ids.offline, f.ids.siteB, f.ids.otherTitle])).toHaveLength(0);
+  });
+
+  it('nothing to remove is 409 and writes nothing', async () => {
+    const f = await seedPreviewOrg();
+    const res = await call(f.env, 'POST', '/remove', { orgId: f.orgId, name: f.title, vendor: 'Example', deviceIds: [f.ids.otherTitle] });
+    expect(res.status).toBe(409);
+    expect(await runRows(f.orgId)).toHaveLength(0);
+  });
+
+  it('requires MFA', async () => {
+    const env = await setupTestEnvironment({ scope: 'organization', rolePermissions: execute });
+    const res = await call(env, 'POST', '/remove', { name: 'Example App', deviceIds: [randomUUID()] });
+    expect(res.status).toBe(403);
+    expect(await runRows(env.organization.id)).toHaveLength(0);
+  });
+
+  it('a removal across organizations writes one run per organization', async () => {
+    const sfx = randomUUID().slice(0, 8);
+    const env = await setupTestEnvironment({ scope: 'partner', rolePermissions: execute, sessionWithSecondFactor: true });
+    const second = (await createOrganization({ partnerId: env.partner.id, name: `Second ${sfx}` }))!;
+    const secondSite = await createSite({ orgId: second.id });
+    const title = `Shared App ${sfx}`;
+    const a = await device(env.organization.id, env.site.id, `rm-x1-${sfx}`);
+    const b = await device(second.id, secondSite.id, `rm-x2-${sfx}`);
+    await installs(env.organization.id, [{ deviceId: a, name: title }]);
+    await installs(second.id, [{ deviceId: b, name: title }]);
+    const res = await call(env, 'POST', '/remove', { name: title, deviceIds: [a, b] });
+    expect(res.status, await res.clone().text()).toBe(200);
+    const body = await res.json() as { runs: Array<{ orgId: string; queued: number }> };
+    expect(new Set(body.runs.map((r) => r.orgId))).toEqual(new Set([env.organization.id, second.id]));
+    expect(body.runs.every((r) => r.queued === 1)).toBe(true);
+    // No reported version: one command without a version.
+    const commands = await uninstallCommands([a, b]);
+    expect(commands.every((c) => !('version' in (c.payload as Record<string, unknown>)))).toBe(true);
+  });
+});
+
+describe('POST /software-inventory/removals/stop and GET /removals (real routes)', () => {
+  it('stop cancels only unclaimed commands of the named runs and marks them stopped; a claimed command keeps running', async () => {
+    const f = await seedPreviewOrg();
+    const created = await (await call(f.env, 'POST', '/remove', {
+      orgId: f.orgId, name: f.title, vendor: 'Example', deviceIds: [f.ids.plain, f.ids.offline],
+    })).json() as { runs: Array<{ runId: string }> };
+    const runId = created.runs[0]!.runId;
+    // An agent already claimed the plain device's command.
+    const commands = await uninstallCommands([f.ids.plain, f.ids.offline]);
+    const claimed = commands.find((c) => c.deviceId === f.ids.plain)!;
+    await getTestDb().update(deviceCommands).set({ status: 'sent' }).where(eq(deviceCommands.id, claimed.id));
+    // An unrelated pending uninstall of the same title (another source) is left alone.
+    const [unrelated] = await getTestDb().select().from(deviceCommands).where(eq(deviceCommands.deviceId, f.ids.queued));
+
+    const res = await call(f.env, 'POST', '/removals/stop', { runIds: [runId] });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await res.json()).toEqual({ runs: [{ runId, cancelled: 1, stopped: true }] });
+
+    const after = new Map((await uninstallCommands([f.ids.plain, f.ids.offline, f.ids.queued])).map((c) => [c.id, c.status]));
+    expect(after.get(claimed.id)).toBe('sent');
+    expect(after.get(commands.find((c) => c.deviceId === f.ids.offline)!.id)).toBe('cancelled');
+    expect(after.get(unrelated!.id)).toBe('pending');
+
+    const [run] = await runRows(f.orgId);
+    expect(run).toMatchObject({ status: 'stopped', stoppedByUserId: f.env.user.id, devicesCancelled: 1 });
+    expect(run!.stoppedAt).toBeInstanceOf(Date);
+    const targets = new Map((await targetRows(runId)).map((t) => [t.targetDeviceUuid, t.status]));
+    expect(targets.get(f.ids.offline)).toBe('cancelled');
+    expect(targets.get(f.ids.plain)).toBe('queued');
+
+    // Stopping again changes nothing.
+    expect(await (await call(f.env, 'POST', '/removals/stop', { runIds: [runId] })).json())
+      .toEqual({ runs: [{ runId, cancelled: 0, stopped: false }] });
+  });
+
+  it('a run of another organization is 404 RUN_NOT_FOUND', async () => {
+    const f = await seedPreviewOrg();
+    const created = await (await call(f.env, 'POST', '/remove', {
+      orgId: f.orgId, name: f.title, vendor: 'Example', deviceIds: [f.ids.plain],
+    })).json() as { runs: Array<{ runId: string }> };
+    const other = await setupTestEnvironment({ scope: 'organization', rolePermissions: execute, sessionWithSecondFactor: true });
+    const res = await call(other, 'POST', '/removals/stop', { runIds: [created.runs[0]!.runId] });
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({ code: 'SOFTWARE_REMOVAL_RUN_NOT_FOUND' });
+    expect((await runRows(f.orgId))[0]!.status).toBe('running');
+  });
+
+  it('GET /removals returns the latest 10 runs with counters for the title', async () => {
+    const f = await seedPreviewOrg();
+    for (let i = 0; i < 11; i += 1) {
+      await getTestDb().insert(softwareRemovalRuns).values({
+        orgId: f.orgId, softwareName: f.title, vendor: 'Example', status: 'completed',
+        devicesTargeted: i, createdAt: new Date(Date.now() - (11 - i) * 60_000),
+      });
+    }
+    await getTestDb().insert(softwareRemovalRuns).values({ orgId: f.orgId, softwareName: `Other ${f.sfx}`, status: 'completed' });
+    const res = await call(f.env, 'GET', `/removals?orgId=${f.orgId}&name=${encodeURIComponent(f.title.toUpperCase())}&vendor=example`);
+    expect(res.status, await res.clone().text()).toBe(200);
+    const body = await res.json() as { data: Array<{ softwareName: string; devicesTargeted: number }> };
+    expect(body.data).toHaveLength(10);
+    expect(body.data[0]!.devicesTargeted).toBe(10);
+    expect(body.data.every((r) => r.softwareName === f.title)).toBe(true);
+  });
+
+  it('the removal routes answer when mounted beside the inventory router under one prefix', async () => {
+    const f = await seedPreviewOrg();
+    const both = new Hono();
+    both.route('/software-inventory', softwareInventoryRemovalRoutes);
+    both.route('/software-inventory', softwareInventoryRoutes);
+    const res = await both.request('/software-inventory/removals?name=x', { headers: { Authorization: `Bearer ${f.env.token}` } });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await res.json()).toEqual({ data: [] });
+    const preview = await both.request('/software-inventory/remove/preview', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${f.env.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: f.title }),
+    });
+    expect(preview.status).toBe(200);
   });
 });

@@ -28,6 +28,8 @@ export interface SoftwareRemovalPreview {
 
 export interface SoftwareRemovalRunResult {
   runs: { runId: string; orgId: string; queued: number; skipped: number }[];
+  /** Posted device ids that no longer report the title; dropped, never replaced. */
+  dropped: number;
 }
 
 export interface SoftwareRemovalRunSummary {
