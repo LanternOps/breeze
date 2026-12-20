@@ -83,6 +83,13 @@ var dellSummaryLine = sync.OnceValue(func() *regexp.Regexp {
 	return regexp.MustCompile(`^(\d+) of (\d+) update\(s\) successfully installed\.?\s*$`)
 })
 
+// dellFailedLine is /applyUpdates' failure summary (captured 2026-12-19, exit
+// 1, a BIOS package skipped for a BIOS password): "<n> of <m> update(s) failed
+// to install.", followed by the failed updates as selection lines.
+var dellFailedLine = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`^(\d+) of (\d+) update\(s\) failed to install\.?\s*$`)
+})
+
 // dellHost is how the lane looks at the machine. Every reader is a stat or a
 // file read: the availability gate must not spawn a process.
 type dellHost struct {
@@ -225,24 +232,50 @@ func (l *dellLane) Apply(ctx context.Context, tool ToolState, plan FilterPlan, e
 	if err != nil {
 		return res, err
 	}
+	return dellResult(res, table, out, types), nil
+}
+
+// dellResult maps one /applyUpdates run to a result. Exit 1 is read from the
+// summary lines first (#14541): DCU returns 1 both for "installed, a restart is
+// needed" and for "1 of 1 update(s) failed to install.". Every update failed is
+// failed with no restart, some failed is partial, none failed is
+// success_reboot_required. An exit 1 whose summary cannot be read keeps the
+// restart: DCU suspends BitLocker for a BIOS package and only a restart resumes
+// it, so losing a restart that is owed is the worse error.
+func dellResult(res RunResult, table map[int64]Outcome, out ExecResult, types map[string]string) RunResult {
 	res.RawExitCode = int64Ptr(out.ExitCode)
 	outcome, mapped := table[out.ExitCode]
 	if !mapped {
 		outcome = OutcomeFailed
 		res.ErrorCode = strPtr("unmapped_exit_code")
 	}
-	res.Outcome = outcome
 	res.RebootRequired = out.ExitCode == 1 || out.ExitCode == 5
 
-	items, ok := parseDellApply(out.Stdout, types)
-	if out.StdoutTruncated || !ok {
+	rep := readDellApply(out.Stdout)
+	if out.StdoutTruncated {
+		// A cut report may have lost the very line that decides exit 1.
+		rep = dellApplyReport{installed: -1, failed: -1, total: -1, conflict: true}
+	}
+	if out.ExitCode == 1 && rep.countsKnown() {
+		switch {
+		case rep.total > 0 && rep.failed == rep.total:
+			outcome, res.RebootRequired = OutcomeFailed, false
+			res.ErrorCode = strPtr("updates_failed")
+		case rep.failed > 0:
+			outcome = OutcomePartial
+		}
+	}
+	res.Outcome = outcome
+
+	items, ok := rep.items(types)
+	if !ok || (out.ExitCode == 1 && !rep.countsKnown()) {
 		if res.ErrorCode == nil && outcome != OutcomeNoUpdates {
 			res.ErrorCode = strPtr("report_unavailable")
 		}
 		items = nil
 	}
 	res.Items = items
-	return res, nil
+	return res
 }
 
 // dellLines splits bounded tool output into trimmed lines.
@@ -268,43 +301,110 @@ func parseDellScan(out []byte) map[string]string {
 	return types
 }
 
-// parseDellApply reads /applyUpdates output. Items are claimed only when the
-// whole run is accounted for: every selected update has a type from the scan,
-// and the summary says all of them installed. Otherwise ok is false and the
-// caller reports report_unavailable. Output with no selection (no updates) is
-// ok with no items. Every byte is untrusted.
-func parseDellApply(out []byte, types map[string]string) (items []Item, ok bool) {
-	type selected struct{ id, title, version string }
-	var sel []selected
-	installed, total := -1, -1
+// dellApplyReport is what /applyUpdates' stdout says. Every byte is untrusted;
+// a count it does not state is -1.
+type dellApplyReport struct {
+	selected []dellSelected
+	// installed and total come from the success line, failed and total from the
+	// failure line; total must agree when both are present.
+	installed, failed, total int
+	// failedIDs are the updates listed after the failure line.
+	failedIDs map[string]bool
+	// conflict is set when the lines contradict each other.
+	conflict bool
+}
+
+type dellSelected struct{ id, title, version string }
+
+// countsKnown reports whether the run's installed and failed counts are both
+// stated or implied by a summary line.
+func (r dellApplyReport) countsKnown() bool {
+	return !r.conflict && r.total >= 0 && r.installed >= 0 && r.failed >= 0 && r.installed+r.failed == r.total
+}
+
+func readDellApply(out []byte) dellApplyReport {
+	rep := dellApplyReport{installed: -1, failed: -1, total: -1, failedIDs: map[string]bool{}}
+	setTotal := func(m int) {
+		if rep.total >= 0 && rep.total != m {
+			rep.conflict = true
+		}
+		rep.total = m
+	}
+	inFailedList := false
 	for _, line := range dellLines(out) {
 		if m := dellSelectedLine().FindStringSubmatch(line); m != nil {
-			sel = append(sel, selected{strings.ToUpper(m[1]), m[2], m[3]})
+			if inFailedList {
+				rep.failedIDs[strings.ToUpper(m[1])] = true
+			} else {
+				rep.selected = append(rep.selected, dellSelected{strings.ToUpper(m[1]), m[2], m[3]})
+			}
 			continue
 		}
+		inFailedList = false
 		if m := dellSummaryLine().FindStringSubmatch(line); m != nil {
-			installed, _ = strconv.Atoi(m[1])
-			total, _ = strconv.Atoi(m[2])
+			rep.installed, _ = strconv.Atoi(m[1])
+			n, _ := strconv.Atoi(m[2])
+			setTotal(n)
+			continue
+		}
+		if m := dellFailedLine().FindStringSubmatch(line); m != nil {
+			rep.failed, _ = strconv.Atoi(m[1])
+			n, _ := strconv.Atoi(m[2])
+			setTotal(n)
+			inFailedList = true
 		}
 	}
-	if len(sel) == 0 {
-		return nil, total <= 0
+	// One line implies the other count.
+	switch {
+	case rep.total < 0:
+	case rep.installed < 0 && rep.failed >= 0:
+		rep.installed = rep.total - rep.failed
+	case rep.failed < 0 && rep.installed >= 0 && rep.installed == rep.total:
+		rep.failed = 0
 	}
-	if total != len(sel) || installed != total {
+	if rep.installed > rep.total || rep.failed > rep.total {
+		rep.conflict = true
+	}
+	return rep
+}
+
+// items claims the per-update results only when the whole run is accounted
+// for: every selected update has a type from the scan, the counts add up to the
+// selection, and each failed update is named and was selected. Otherwise ok is
+// false and the caller reports report_unavailable. Output with no selection (no
+// updates) is ok with no items.
+func (r dellApplyReport) items(types map[string]string) (items []Item, ok bool) {
+	if len(r.selected) == 0 {
+		return nil, r.total <= 0 && !r.conflict
+	}
+	if !r.countsKnown() || r.total != len(r.selected) || len(r.failedIDs) != r.failed {
 		return nil, false
 	}
-	items = make([]Item, 0, min(len(sel), maxItems))
-	for _, s := range sel {
+	selected := map[string]bool{}
+	for _, s := range r.selected {
+		selected[s.id] = true
+	}
+	for id := range r.failedIDs {
+		if !selected[id] {
+			return nil, false
+		}
+	}
+	items = make([]Item, 0, min(len(r.selected), maxItems))
+	for _, s := range r.selected {
 		category, known := types[s.id]
 		if !known {
 			return nil, false
 		}
 		if len(items) < maxItems {
+			result := ItemInstalled
+			if r.failedIDs[s.id] {
+				result = ItemFailed
+			}
 			items = append(items, Item{
 				Title:    sanitizeToolText(s.title, maxItemTitle),
 				Category: category,
 				Version:  sanitizeToolText(s.version, maxVersionLen),
-				Result:   ItemInstalled,
+				Result:   result,
 			})
 		}
 	}
