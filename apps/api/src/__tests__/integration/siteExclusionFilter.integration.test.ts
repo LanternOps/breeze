@@ -130,7 +130,7 @@ describe('site exclusion (#8957)', () => {
     app.route('/filters', filterRoutes);
     app.route('/devices', deviceRoutes);
     const token = await mfaToken(env);
-    const post = (path: string, body: unknown): Promise<Response> => app.request(path, {
+    const post = async (path: string, body: unknown): Promise<Response> => app.request(path, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
