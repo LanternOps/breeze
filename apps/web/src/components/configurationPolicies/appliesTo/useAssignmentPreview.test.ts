@@ -323,6 +323,89 @@ describe('useAssignmentPreview', () => {
     expect(ready(result.current[row.key]).admitted).toBeNull();
   });
 
+  it('a partner-wide group read by a partner with all organizations reads its admitted counts', async () => {
+    verdicts.set(GROUP, reviewed(GROUP, ['software_policy']));
+    byIdHandler = (url) =>
+      url === `/device-groups/${GROUP}` ? { status: 200, body: { data: { id: GROUP, orgId: null, ownerScope: 'partner', evaluation: { state: 'current' } } } } : undefined;
+    countsHandler = (request) =>
+      request.query.include?.some((p) => p.name === 'admission')
+        ? { status: 200, counts: { admitted: 4, removalProposed: 1 } }
+        : answerAll(() => 9)(request);
+    const row = stored('device_group', GROUP);
+    const { result } = renderHook(() => useAssignmentPreview([row], MSP, POLICY));
+    await waitFor(() => expect(ready(result.current[row.key]).admitted).toBeTruthy());
+    expect(ready(result.current[row.key]).admitted).toMatchObject({ admitted: 4, removalProposed: 1, groupWide: false });
+    expect(countRequests().find((r) => r.query.include?.length)!.query.scope).toEqual({});
+    const hash = ready(result.current[row.key]).admitted!.admittedHref.slice('/devices'.length);
+    expect(parseHashGrammar(hash, []).params.orgId).toBeUndefined();
+    expect(readAdmissionStateFromHash(hash)).toBe('admitted');
+  });
+
+  it('a target whose organization cannot be read is unavailable and not counted', async () => {
+    const SITE_B = '77777777-7777-4777-8777-777777777777';
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    byIdHandler = (url) => {
+      if (url === `/orgs/sites/${SITE}`) return { status: 500, body: {} };
+      if (url === `/orgs/sites/${SITE_B}`) return { status: 200, body: { id: SITE_B, name: 'No org' } };
+      if (url === `/device-groups/${GROUP}`) return { status: 404, body: {} };
+      return undefined;
+    };
+    const rows = [stored('site', SITE), stored('site', SITE_B), stored('device_group', GROUP), stored('organization', ORG)];
+    const { result } = renderHook(() => useAssignmentPreview(rows, MSP, POLICY));
+    await waitFor(() => expect(result.current[rows[3]!.key]?.state).toBe('ready'));
+    for (const row of rows.slice(0, 3)) expect(result.current[row.key]?.state).toBe('unavailable');
+    expect(countRequests().flatMap((r) => r.counts)).toHaveLength(1);
+    // A failed read is logged; a refused one (the 404) is not.
+    expect(warn.mock.calls.map((call) => String(call[1] ?? ''))).toEqual(
+      expect.arrayContaining([`/orgs/sites/${SITE}`, `/orgs/sites/${SITE_B}`]),
+    );
+    expect(warn.mock.calls.some((call) => String(call[1] ?? '').includes(GROUP))).toBe(false);
+    warn.mockRestore();
+  });
+
+  it('a count still on its way when the group finishes evaluating is not kept', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let pending = true;
+      byIdHandler = (url) =>
+        url === `/device-groups/${GROUP}`
+          ? { status: 200, body: { data: { id: GROUP, orgId: null, ownerScope: 'partner', evaluation: { state: pending ? 'pending' : 'current' } } } }
+          : undefined;
+      // The first count is held until the group has been read as evaluated.
+      let release: () => void = () => {};
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      let members = 0;
+      let first = true;
+      vi.mocked(fetchWithAuth).mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url === '/devices/query/counts') {
+          const request = JSON.parse(String(init?.body)) as DeviceListCountsRequest;
+          const answer = Object.fromEntries(request.counts.map(({ key }) => [key, members]));
+          if (first) {
+            first = false;
+            await held;
+            return json(200, { counts: Object.fromEntries(request.counts.map(({ key }) => [key, 0])), evaluatedAt: 'now' });
+          }
+          return json(200, { counts: answer, evaluatedAt: 'now' });
+        }
+        const custom = byIdHandler(url);
+        return custom ? json(custom.status, custom.body) : json(404, {});
+      });
+      const row: DraftRow = { kind: 'added', key: 'added-3', level: 'device_group', targetId: GROUP, name: 'POS', priority: 0, roleFilter: null, osFilter: null };
+      const { result } = renderHook(() => useAssignmentPreview([row], MSP, POLICY));
+      await waitFor(() => expect(countRequests()).toHaveLength(1));
+
+      pending = false;
+      members = 6;
+      await vi.advanceTimersByTimeAsync(EVALUATION_REREAD_MS);
+      release();
+      await vi.advanceTimersByTimeAsync(DRY_RUN_DEBOUNCE_MS + 10);
+      await waitFor(() => expect(ready(result.current[row.key]).count).toBe(6));
+      expect(countRequests()).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('with no policy id it counts rows and reads no verdict', async () => {
     verdicts.set(GROUP, reviewed(GROUP, ['software_policy']));
     const row: DraftRow = { kind: 'added', key: 'added-9', level: 'device_group', targetId: GROUP, name: 'POS', priority: 0, roleFilter: null, osFilter: null };

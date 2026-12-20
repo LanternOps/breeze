@@ -123,6 +123,8 @@ export function useAssignmentPreview(rows: readonly DraftRow[], owner: PickerOwn
   const counts = useRef(new Map<string, CountValue>());
   const admitted = useRef(new Map<string, AdmittedValue>());
   const inFlight = useRef(new Set<string>());
+  /** Bumped when cached counts are dropped; an answer read under an older one is not kept. */
+  const generation = useRef(0);
   const mounted = useRef(true);
   // Aborts what is still on its way when the panel closes.
   const abort = useRef(new AbortController());
@@ -164,6 +166,10 @@ export function useAssignmentPreview(rows: readonly DraftRow[], owner: PickerOwn
         if (response.ok) {
           const read = orgIdOf(await response.json().catch(() => null));
           if (read.found) info = { orgId: read.orgId, evaluationPending: read.evaluationPending };
+          else console.warn('[applies-to preview] the target read named no organization:', url);
+        } else if (response.status !== 403 && response.status !== 404) {
+          // A refusal is expected for a target the caller may not read; anything else is not.
+          console.warn('[applies-to preview] the target read failed:', url, response.status);
         }
       } catch (err) {
         console.warn('[applies-to preview] could not read the target:', err);
@@ -185,6 +191,8 @@ export function useAssignmentPreview(rows: readonly DraftRow[], owner: PickerOwn
         // Evaluated: the counts read before it are out of date.
         for (const cached of [...counts.current.keys()]) if (cached.includes(id)) counts.current.delete(cached);
         for (const cached of [...admitted.current.keys()]) if (cached.includes(id)) admitted.current.delete(cached);
+        // A count still on its way was read before: it is not kept when it lands.
+        generation.current += 1;
         bumpEpoch();
       }
       rerender();
@@ -241,6 +249,8 @@ export function useAssignmentPreview(rows: readonly DraftRow[], owner: PickerOwn
     if (countSets.length === 0 && admitSets.length === 0) return;
     const timer = setTimeout(() => {
       const controller = abort.current;
+      const readAt = generation.current;
+      const current = () => generation.current === readAt;
       countSets.forEach((set) => inFlight.current.add(setKey(set)));
       admitSets.forEach((set) => inFlight.current.add(`admit|${contextKey(set.context)}|${set.groupId}`));
       const done = () => {
@@ -254,7 +264,7 @@ export function useAssignmentPreview(rows: readonly DraftRow[], owner: PickerOwn
         };
         try {
           const answer = await loadDeviceListCounts(request, controller.signal);
-          batch.forEach((set, i) => counts.current.set(setKey(set), answer[`c${i}`]!));
+          if (current()) batch.forEach((set, i) => counts.current.set(setKey(set), answer[`c${i}`]!));
         } catch (err) {
           if (controller.signal.aborted) return;
           if (refused(err) && batch.length > 1) {
@@ -263,7 +273,7 @@ export function useAssignmentPreview(rows: readonly DraftRow[], owner: PickerOwn
             return;
           }
           if (!refused(err)) console.warn('[applies-to preview] the count failed:', err);
-          batch.forEach((set) => counts.current.set(setKey(set), 'unavailable'));
+          if (current()) batch.forEach((set) => counts.current.set(setKey(set), 'unavailable'));
         }
       };
 
@@ -277,11 +287,13 @@ export function useAssignmentPreview(rows: readonly DraftRow[], owner: PickerOwn
         const key = `${contextKey(set.context)}|${set.groupId}`;
         work.push(
           loadDeviceListCounts(admittedCountsRequest(set.context, set.groupId!), controller.signal).then(
-            (answer) => void admitted.current.set(key, { admitted: answer.admitted!, removalProposed: answer.removalProposed! }),
+            (answer) => {
+              if (current()) admitted.current.set(key, { admitted: answer.admitted!, removalProposed: answer.removalProposed! });
+            },
             (err) => {
               if (controller.signal.aborted) return;
               if (!refused(err)) console.warn('[applies-to preview] the admitted count failed:', err);
-              admitted.current.set(key, 'unavailable');
+              if (current()) admitted.current.set(key, 'unavailable');
             },
           ),
         );
@@ -289,6 +301,8 @@ export function useAssignmentPreview(rows: readonly DraftRow[], owner: PickerOwn
       void Promise.all(work).finally(() => {
         countSets.forEach((set) => inFlight.current.delete(setKey(set)));
         admitSets.forEach((set) => inFlight.current.delete(`admit|${contextKey(set.context)}|${set.groupId}`));
+        // Answers dropped as out of date are read again.
+        if (!current() && mounted.current) bumpEpoch();
         done();
       });
     }, DRY_RUN_DEBOUNCE_MS);
