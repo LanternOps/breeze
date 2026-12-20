@@ -4024,7 +4024,8 @@ describe('BREEZE_INSTANCE_SLOT and BREEZE_REMOTE_TICKET_V3 (#13656 W3a1)', () =>
 });
 
 describe('BREEZE_API_SLOTS (#13656 W3a2)', () => {
-  const slot1 = { BREEZE_INSTANCE_SLOT: 'api-1', BREEZE_REMOTE_TICKET_V3: 'true' };
+  // #13656 W5b: an API process with slots also needs a proxy list (a loopback one passes whatever the host's networks are).
+  const slot1 = { BREEZE_INSTANCE_SLOT: 'api-1', BREEZE_REMOTE_TICKET_V3: 'true', TRUSTED_PROXY_CIDRS: '127.0.0.1/32' };
 
   it.each<[string, Record<string, string>, RegExp]>([
     ['an invalid name', { ...slot1, BREEZE_API_SLOTS: 'api-1,API-2' }, /must list different slot names/],
@@ -4054,8 +4055,36 @@ describe('BREEZE_API_SLOTS (#13656 W3a2)', () => {
   });
 });
 
-describe('BREEZE_AI_SLOT (#13656 W4d)', () => {
+describe('trusted-proxy list with BREEZE_API_SLOTS (#13656 W5b)', () => {
   const slots = { BREEZE_INSTANCE_SLOT: 'api-1', BREEZE_REMOTE_TICKET_V3: 'true', BREEZE_API_SLOTS: 'api-1,api-2' };
+
+  it('refuses boot for an API process with slots and no proxy list', () => {
+    withEnv({ ...validEnv, ...slots, TRUSTED_PROXY_CIDRS: '' }, () => {
+      expect(() => validateConfig()).toThrow(/\[proxy-trust\] TRUSTED_PROXY_CIDRS is missing/);
+    });
+  });
+
+  it('accepts it with a list, or with proxy headers off', () => {
+    withEnv({ ...validEnv, ...slots, TRUSTED_PROXY_CIDRS: '127.0.0.1/32' }, () => {
+      expect(() => validateConfig()).not.toThrow();
+    });
+    withEnv({ ...validEnv, ...slots, TRUST_PROXY_HEADERS: 'false' }, () => {
+      expect(() => validateConfig()).not.toThrow();
+    });
+  });
+
+  it('a worker with slots, and a process without them, are not refused for a missing list', () => {
+    withEnv({ ...validEnv, BREEZE_ROLE: 'worker', BREEZE_API_SLOTS: 'api-1,api-2', APP_ENCRYPTION_KEY_ID: 'k1' }, () => {
+      expect(() => validateConfig()).not.toThrow();
+    });
+    withEnv({ ...validEnv }, () => {
+      expect(() => validateConfig()).not.toThrow();
+    });
+  });
+});
+
+describe('BREEZE_AI_SLOT (#13656 W4d)', () => {
+  const slots = { BREEZE_INSTANCE_SLOT: 'api-1', BREEZE_REMOTE_TICKET_V3: 'true', BREEZE_API_SLOTS: 'api-1,api-2', TRUSTED_PROXY_CIDRS: '127.0.0.1/32' };
 
   it.each<[string, Record<string, string>]>([
     ['a slot that is not listed', { ...slots, BREEZE_AI_SLOT: 'api-3' }],

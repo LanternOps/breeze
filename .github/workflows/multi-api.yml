@@ -33,6 +33,7 @@ on:
       - deploy/docker-compose.multi-api.yml
       - docker/Caddyfile.prod
       - docker/render-caddy-api-slots.sh
+      - apps/api/src/config/proxyTrustBootCheck.ts
       - apps/api/src/__tests__/multiApi/**
       - apps/api/vitest.config.multi-api.ts
       - .github/workflows/multi-api.yml

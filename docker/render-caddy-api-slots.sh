@@ -62,9 +62,12 @@
 #     the proxy and on the API processes).
 #     An `api:3001` upstream in any other form refuses to render, so no route
 #     can stay on slot 1 unnoticed.
-#   - stream_close_delay: a `caddy reload` leaves proxied sockets (agents,
-#     viewers) open for up to 5 minutes instead of closing them all at once.
-#     Recreating the proxy container still closes them. Reload the rendered
+#   - stream_close_delay: a `caddy reload` leaves sockets proxied through the
+#     pool (agent sockets, the API route's other sockets) open for up to 5
+#     minutes instead of closing them all at once. The slot routes (`/i/<slot>/`:
+#     viewer and tunnel sockets) and the AI-pinned routes have no close delay: a reload closes those at
+#     once, and their clients reconnect. Recreating the proxy container still
+#     closes every socket. Reload the rendered
 #     file (`caddy reload --config /tmp/Caddyfile`), never the shipped one.
 # An input that already defines `(api_pool)` is left to it: the renderer adds
 # no pool and no `@apiUpgrade` route, and rewrites no upstream.
