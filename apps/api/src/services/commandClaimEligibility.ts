@@ -1026,15 +1026,42 @@ export async function partitionClaimable(
     }
 
     const hold = typeHolds[row.type];
-    if (hold && (await hold({
-      id: row.id,
-      deviceId: device.id,
-      type: row.type,
-      payload: row.payload,
-      createdBy: row.createdBy,
-    }))) {
-      held.push({ id: row.id, reason: 'held_maintenance_suppression' });
-      continue;
+    if (hold) {
+      let holdIt: boolean;
+      try {
+        // A hold reads the maintenance window from the database, so it runs in
+        // its own savepoint: a SQL error rolls back to it instead of aborting
+        // the claim transaction, and only this row is held.
+        holdIt = await tx.transaction(() => hold({
+          id: row.id,
+          deviceId: device.id,
+          type: row.type,
+          payload: row.payload,
+          createdBy: row.createdBy,
+        }));
+      } catch (e) {
+        // Same fail-closed contract as the trust, requester and revalidation
+        // checks above: never deliver past an unresolved hold, never cancel on
+        // a fault, and never let one fault 500 the heartbeat.
+        console.error(
+          '[commandClaimEligibility] claim-time hold failed; holding the command rather than delivering or cancelling it',
+          {
+            commandId: row.id,
+            deviceId: device.id,
+            type: row.type,
+            error: e instanceof Error ? e.message : String(e),
+          },
+        );
+        if (shouldReportEligibilityFault(device.id, Date.now())) {
+          captureException(e instanceof Error ? e : new Error(String(e)));
+        }
+        held.push({ id: row.id, reason: 'eligibility_check_failed' });
+        continue;
+      }
+      if (holdIt) {
+        held.push({ id: row.id, reason: 'held_maintenance_suppression' });
+        continue;
+      }
     }
 
     claimable.push(row);
