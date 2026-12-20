@@ -1757,6 +1757,9 @@ func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureStri
 	// but gets a new agent id, and must not inherit the old one's restart.
 	h.rebootMgr.SetEnrollment(func() string { return h.config.AgentID })
 	flashguard.Default().SetCountdownProbe(h.rebootMgr.OSCountdownArmed)
+	// A countdown noted, or a firmware restart hold set, before the machine last
+	// restarted is over (#14541). Every reader applies that rule; this tidies.
+	flashguard.Default().ClearAfterRestart()
 	// A restart the agent starts waits for, then stops, a running backup
 	// (#13812).
 	h.wireRebootBackupGate()
