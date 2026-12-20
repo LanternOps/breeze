@@ -444,10 +444,11 @@ function rowOnlyActions(t: DeviceTranslation): Record<RowOnlyDeviceActionId, Spe
       visibleFor: isAgent,
       appliesTo: () => true,
     },
+    // The server refuses Start chat on a removed or quarantined device (#14316).
     [START_CHAT_ACTION_ID]: {
       label: t('devices:startChat.menuLabel'),
       surfaces: ['row', 'record'],
-      visibleFor: (row) => isAgent(row) && !isRemoved(row),
+      visibleFor: (row) => isAgent(row) && !isRemoved(row) && row.status !== 'quarantined',
       appliesTo: () => true,
     },
     // A live session needs a connected agent.
