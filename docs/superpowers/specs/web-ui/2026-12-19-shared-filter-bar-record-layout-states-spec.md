@@ -1,6 +1,6 @@
 ---
 title: Shared filter bar, record layout and state components, plus a page review plan
-status: Draft for owner review
+status: Decisions ruled 2026-12-19; spec text awaits owner review
 date: 2026-12-19
 issues: "none yet (this spec)"
 epics: "#13118 (usability priority 1), #13119 (act on devices where you find them)"
@@ -823,6 +823,26 @@ findings will be mostly filed, not fixed, until those parts land (OD-8).
   (2.5). No table, column, RLS policy, cascade or export registration changes.
 
 ## 7. Open decisions
+
+**Rulings (owner, 2026-12-19).** The decisions below are settled as follows. The text of each
+decision is kept as the record of the options.
+
+- OD-1: B. The condition group lives in the hash, the page translates it to its endpoint's existing
+  parameters, and only filters the endpoint can take are offered. Author and independent read agreed.
+- OD-2: A. One group, device fields under `device.`, as one subtree under the top-level AND, with the
+  two preconditions the independent read named. Author and independent read agreed.
+- OD-3: A, ruled by the owner. A non-device list's filter is not saved: the link is the view, and
+  device conditions can be saved as a device group.
+- OD-4: A. One record shell with exported parts and a controlled mode. Author and independent read
+  agreed.
+- OD-5: A, ruled by the owner. The ticket workbench and the configuration policy page adopt the shared
+  header, actions and states, and keep their own bodies.
+- OD-6: A, ruled by the owner. A device group gets a record page (Members, Rule, Used by) as a later
+  feature. The Device Groups page is unchanged until then.
+- OD-7: C. Keep the dash guard, test 403 behaviour in the shared loaders, guard a registry of record
+  pages. The author adopted the independent read's position.
+- OD-8: A, ruled by the owner. The page review starts now with the parts that exist. Small swaps are
+  fixed in each pass; anything that needs a part from this spec is filed against that part.
 
 **Independent read.** The author formed a position on each decision first, then put them to `codex exec`
 (`gpt-6.3-astra`, read-only, `xhigh`, stdin closed) with the facts in sections 2 to 4. Codex read the
