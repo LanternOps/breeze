@@ -4,6 +4,8 @@ import { cn } from '@/lib/utils';
 import { AssignmentRoleOsFilters } from '../AssignmentRoleOsFilters';
 import { configTargetLevelLabel } from '../configPolicyLabels';
 import { effectiveRow, type DraftRow, type RowEdits } from './appliesToDraft';
+import AssignmentPreview from './AssignmentPreview';
+import type { RowPreview } from './useAssignmentPreview';
 
 // One target in the applies-to draft (#12467, plan W02c P3). It edits in
 // place: role and OS filters, and Priority under Advanced. Nothing is written
@@ -18,6 +20,8 @@ type TargetRowProps = {
   onRestore: () => void;
   /** Why the API refused this row's entry, if it did. */
   problem?: string;
+  /** How many devices the row reaches; absent until the panel has counted it. */
+  preview?: RowPreview;
   disabled?: boolean;
 };
 
@@ -29,7 +33,7 @@ function rowState(row: DraftRow): RowState {
   return row.edits ? 'changed' : 'unchanged';
 }
 
-export default function TargetRow({ row, name, onEdit, onRemove, onRestore, problem, disabled = false }: TargetRowProps) {
+export default function TargetRow({ row, name, onEdit, onRemove, onRestore, problem, preview, disabled = false }: TargetRowProps) {
   const { t } = useTranslation('policies');
   const values = effectiveRow(row);
   const state = rowState(row);
@@ -37,6 +41,12 @@ export default function TargetRow({ row, name, onEdit, onRemove, onRestore, prob
     values.level === 'partner'
       ? configTargetLevelLabel('partner')
       : (name ?? t('configurationPolicies.appliesToPanel.unnamedTarget', { id: values.targetId.slice(0, 8) }));
+
+  // A device group's role and OS belong in the group's rule. A stored row that
+  // already carries values keeps the editor (read from the stored assignment,
+  // not the draft, so clearing the last value does not hide it before Apply).
+  const storedRoleOs = row.kind === 'existing' && ((row.assignment.roleFilter?.length ?? 0) > 0 || (row.assignment.osFilter?.length ?? 0) > 0);
+  const showRoleOs = values.level !== 'device_group' || storedRoleOs;
 
   return (
     <li
@@ -81,6 +91,7 @@ export default function TargetRow({ row, name, onEdit, onRemove, onRestore, prob
               {problem}
             </p>
           )}
+          {state !== 'removed' && <AssignmentPreview preview={preview} rowKey={row.key} />}
         </div>
         {state === 'removed' ? (
           <button
@@ -109,13 +120,20 @@ export default function TargetRow({ row, name, onEdit, onRemove, onRestore, prob
 
       {state !== 'removed' && (
         <div className="mt-3 space-y-2">
-          <AssignmentRoleOsFilters
-            roleFilter={values.roleFilter ?? []}
-            osFilter={values.osFilter ?? []}
-            onRoleFilterChange={(next) => onEdit({ roleFilter: next })}
-            onOsFilterChange={(next) => onEdit({ osFilter: next })}
-            disabled={disabled}
-          />
+          {showRoleOs && (
+            <AssignmentRoleOsFilters
+              roleFilter={values.roleFilter ?? []}
+              osFilter={values.osFilter ?? []}
+              onRoleFilterChange={(next) => onEdit({ roleFilter: next })}
+              onOsFilterChange={(next) => onEdit({ osFilter: next })}
+              disabled={disabled}
+            />
+          )}
+          {showRoleOs && values.level === 'device_group' && (
+            <p data-testid={`applies-to-row-role-os-hint-${row.key}`} className="text-xs text-muted-foreground">
+              {t('configurationPolicies.appliesToPanel.roleOsOnGroupHint')}
+            </p>
+          )}
           <details className="text-sm">
             <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
               {t('configurationPolicies.appliesToPanel.advanced')}
