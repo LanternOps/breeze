@@ -232,7 +232,8 @@ func (r permissionReport) warning() string {
 }
 
 // Windows needs the corresponding AUTO_INHERIT_REQ bit to retain
-// AUTO_INHERITED when setting an ACL. Leave protection and the other
+// AUTO_INHERITED when setting an ACL. Also request an explicitly unprotected
+// DACL when both stored flags are clear. Leave protection and the other
 // components alone, including any SACL omitted by the restore policy.
 func restoreInheritanceControl(control uint16, info uint32) uint16 {
 	const (
@@ -240,8 +241,9 @@ func restoreInheritanceControl(control uint16, info uint32) uint16 {
 		saclRequest   = 0x0200
 		daclInherited = 0x0400
 		saclInherited = 0x0800
+		daclProtected = 0x1000
 	)
-	if info&daclSecurityInformation != 0 && control&daclInherited != 0 {
+	if info&daclSecurityInformation != 0 && (control&daclInherited != 0 || control&daclProtected == 0) {
 		control |= daclRequest
 	}
 	if info&saclSecurityInformation != 0 && control&saclInherited != 0 {

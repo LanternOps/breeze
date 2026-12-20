@@ -166,7 +166,7 @@ export async function prepareSeedDispatch(tx: Tx, input: Layout & {
   const {jobId, deviceId, orgId, configId, storageIdentity} = input;
   const [job] = await tx.select({
     featureLinkId: backupJobs.featureLinkId, backupMode: backupJobs.backupMode,
-    seedSeriesId: backupJobs.seedSeriesId, backupVersion: devices.backupVersion,
+    seedSeriesId: backupJobs.seedSeriesId, seedOrdinal: backupJobs.seedOrdinal, backupVersion: devices.backupVersion,
   }).from(backupJobs).innerJoin(devices, eq(backupJobs.deviceId, devices.id)).where(and(
     eq(backupJobs.id, jobId), eq(backupJobs.deviceId, deviceId), eq(backupJobs.orgId, orgId),
     eq(backupJobs.configId, configId), eq(devices.orgId, orgId),
@@ -204,7 +204,7 @@ export async function prepareSeedDispatch(tx: Tx, input: Layout & {
   const schedule = (policy?.settings?.schedule ?? {}) as BackupWindow;
   const close = backupWindowCloseAt(schedule, now, policy?.resolvedTimezone);
   const first = { ...selection, storageIdentity, jobId, fingerprints, close, seriesId: null,
-    priorCompleteBase: null, ordinal: 1, baseEpoch: 0, sliceKind: 'seed' as const };
+    retryStamped: !series && job.seedOrdinal != null, priorCompleteBase: null, ordinal: 1, baseEpoch: 0, sliceKind: 'seed' as const };
   const windowClosed = close && close <= now;
   if (windowClosed || (series?.nextEligibleAt && series.nextEligibleAt > now)) {
     if (job.seedSeriesId) throw new Error(windowClosed ? 'seed_window_closed' : 'seed_not_due');
@@ -256,6 +256,12 @@ export async function stampSeedDispatch(
   const {jobId, fingerprints, ordinal, baseEpoch, sliceKind, ...identity} = plan;
   let {seriesId} = identity;
   if (plan.priorCompleteBase && !candidate) throw new Error('base_unavailable');
+  // A seed pass skips covered names until reconciliation. Use the ordinary
+  // incremental path unless an older dispatch already stamped this job.
+  if (!seriesId && candidate && !plan.retryStamped) {
+    if (!candidate.baseAttestation?.manifestSha256) throw new Error('base_unavailable');
+    return undefined;
+  }
   if (!seriesId && !candidate) {
     // An ordinary full fallback (e.g. no *verified* base) is not a first backup.
     const prior = await priorComplete(tx, plan);

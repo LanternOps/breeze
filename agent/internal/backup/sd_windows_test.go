@@ -525,6 +525,9 @@ func TestRestoreInheritanceRoundTrip(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
+					if got := desc.String(); !strings.Contains(got, want) {
+						t.Fatalf("fixture %q, want %q", got, want)
+					}
 					raw := unsafe.Slice((*byte)(unsafe.Pointer(desc)), desc.Length())
 					applier, err := securityApplier(raw)
 					if err != nil {
