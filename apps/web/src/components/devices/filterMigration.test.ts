@@ -60,4 +60,8 @@ describe('describeFilterConditions: a missing group (#14316)', () => {
       'Device Group is any of Servers, Unknown group',
     ]);
   });
+
+  it('keeps the id when no group lookup was given', () => {
+    expect(describeFilterConditions(filter(['gone-id-123']))).toEqual(['Device Group is any of gone-id-123']);
+  });
 });
