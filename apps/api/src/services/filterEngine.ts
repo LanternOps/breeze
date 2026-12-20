@@ -1600,6 +1600,7 @@ export interface ValidateFilterOptions {
 }
 
 export const SITE_EXCLUSION_EMPTY_MESSAGE = 'Choose at least one site to exclude';
+const SITE_EXCLUSION_LIST_MESSAGE = 'siteId notIn takes a list of site ids';
 
 export function validateFilter(
   filter: FilterConditionGroup | FilterCondition,
@@ -1612,11 +1613,12 @@ export function validateFilter(
       return TAGS_CONTAINS_VALUE_MESSAGE;
     }
     // `siteId notIn []` compiles to TRUE (applyOperator): a rule holding it
-    // would match every device its owner can see. Refused for stored rules
-    // too; none can hold it, as the operator was not offered before #8957.
-    if (condition.field === 'siteId' && condition.operator === 'notIn'
-      && Array.isArray(condition.value) && condition.value.length === 0) {
-      return SITE_EXCLUSION_EMPTY_MESSAGE;
+    // would match every device its owner can see. A value that is not a list
+    // would fail at compile with a plain Error (a 500). Both refused for stored
+    // rules too; none can hold them, as the operator was not offered before #8957.
+    if (condition.field === 'siteId' && condition.operator === 'notIn') {
+      if (!Array.isArray(condition.value)) return SITE_EXCLUSION_LIST_MESSAGE;
+      if (condition.value.length === 0) return SITE_EXCLUSION_EMPTY_MESSAGE;
     }
     const enumValues = pgEnumValuesForField(condition.field);
     return (enumValues && unknownEnumValueMessage(condition.field, enumValues, condition.operator, condition.value))

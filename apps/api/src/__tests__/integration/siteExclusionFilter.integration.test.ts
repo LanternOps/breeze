@@ -142,6 +142,12 @@ describe('site exclusion (#8957)', () => {
     expect(JSON.stringify(await save.json())).toContain(EMPTY_EXCLUSION);
     expect(await groupByName(env.organization.id, refusedName)).toEqual([]);
 
+    // A single id where a list belongs is a 400 too, not a compile failure.
+    const scalarName = unique('Scalar exclusion');
+    const scalar = await post('/groups', { name: scalarName, type: 'dynamic', filterConditions: rule('notIn', env.site.id) });
+    expect(scalar.status).toBe(400);
+    expect(await groupByName(env.organization.id, scalarName)).toEqual([]);
+
     const refusals: Array<[string, () => Promise<Response>]> = [
       ['POST /filters/preview', () => post('/filters/preview', { conditions: rule('notIn', []) })],
       ['POST /devices/query', () => post('/devices/query', listQuery({ class: 'all', filter: rule('notIn', []) }))],

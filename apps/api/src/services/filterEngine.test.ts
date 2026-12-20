@@ -603,6 +603,16 @@ describe('filterEngine related-table fields via correlated subqueries (no joins)
     expect(result.errors).toContain('Choose at least one site to exclude');
   });
 
+  // A non-list value would pass the catalog and fail at compile with a plain
+  // Error (a 500), so it is refused here as a 400.
+  it('validateFilter refuses siteId notIn with a value that is not a list', () => {
+    for (const value of [G1, '', null]) {
+      const result = validateFilter({ field: 'siteId', operator: 'notIn', value } as FilterCondition);
+      expect(result.valid, JSON.stringify(value)).toBe(false);
+      expect(result.errors).toContain('siteId notIn takes a list of site ids');
+    }
+  });
+
   it('siteId in [] is still accepted (it matches nothing)', () => {
     expect(validateFilter({ field: 'siteId', operator: 'in', value: [] }).valid).toBe(true);
     expect(render({ field: 'siteId', operator: 'in', value: [] })).toMatch(/false/i);
