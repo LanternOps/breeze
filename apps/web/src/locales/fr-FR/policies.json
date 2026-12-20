@@ -2428,6 +2428,7 @@
       "devices": "Dispositifs",
       "versions": "Versions",
       "policyStatus": "Statut politique",
+      "firstSeen": "Première apparition",
       "loadingSoftwareInventory": "Chargement de l’inventaire logiciel...",
       "noSoftwareDataCollectedYet": "Aucune donnée logicielle n’a encore été collectée",
       "softwareInventoryIsCollectedAutomaticallyFromEnrolled": "L’inventaire logiciel est collecté automatiquement depuis les appareils enregistrés toutes les 15 minutes.",
@@ -2448,7 +2449,13 @@
       "policyWouldNotApplySameMode": "« {{policy}} » ne s'appliquerait à aucun appareil de cette organisation : rien n'a été modifié. Chaque appareil suit une seule stratégie logicielle, et {{winners}} l'emporte sur tous les appareils. Ajoutez plutôt le titre à {{winner}} dans Stratégies logicielles.",
       "theWinningConfigPolicy": "la stratégie de configuration qui l'emporte",
       "nowOverridesPolicies": "« {{policy}} » prévaut désormais sur {{names}} sur les appareils de cette organisation.",
-      "defaultListNotLinked": "« {{policy}} » a été enregistrée, mais n'a pas été liée à la politique de configuration par défaut de cette organisation : {{reason}}"
+      "defaultListNotLinked": "« {{policy}} » a été enregistrée, mais n'a pas été liée à la politique de configuration par défaut de cette organisation : {{reason}}",
+      "addedToAllowlist": "« {{name}} » ajouté à la liste d’autorisation",
+      "addedToBlocklist": "« {{name}} » ajouté à la liste de blocage",
+      "statusCleared": "Statut de stratégie de « {{name}} » effacé",
+      "chooseOrganizationToChange": "Choisissez une organisation pour modifier ses listes de logiciels",
+      "filterByName": "Filtrer cette liste par nom de logiciel...",
+      "tableLabel": "Titres de logiciels"
     },
     "softwareInventoryView": {
       "failedToFetchSoftwareInventory": "Impossible de récupérer l’inventaire logiciel",

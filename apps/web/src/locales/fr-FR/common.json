@@ -3168,6 +3168,25 @@
     "preferences": {
       "saveFailed": "Les paramètres de votre liste n’ont pas pu être enregistrés. Ils sont conservés dans ce navigateur."
     },
-    "actionFailed": "L’action n’a pas pu être effectuée."
+    "actionFailed": "L’action n’a pas pu être effectuée.",
+    "bulkResult": {
+      "succeeded": "{{formatted}} modifiés",
+      "succeeded_one": "{{formatted}} modifié",
+      "succeeded_other": "{{formatted}} modifiés",
+      "partial": "{{changed}} sur {{total}} modifiés",
+      "nothingChanged": "Aucune modification : tous les éléments étaient déjà configurés ainsi",
+      "skippedReason": "{{formatted}} ignorés : {{reason}}",
+      "skippedReason_one": "{{formatted}} ignoré : {{reason}}",
+      "skippedReason_other": "{{formatted}} ignorés : {{reason}}",
+      "skipped": "{{formatted}} ignorés",
+      "skipped_one": "{{formatted}} ignoré",
+      "skipped_other": "{{formatted}} ignorés",
+      "failed": "{{formatted}} n’ont pas pu être modifiés",
+      "failed_one": "{{formatted}} n’a pas pu être modifié",
+      "failed_other": "{{formatted}} n’ont pas pu être modifiés",
+      "unchanged": "{{formatted}} déjà configurés ainsi",
+      "unchanged_one": "{{formatted}} déjà configuré ainsi",
+      "unchanged_other": "{{formatted}} déjà configurés ainsi"
+    }
   }
 }

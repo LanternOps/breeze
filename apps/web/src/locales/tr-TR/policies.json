@@ -2428,6 +2428,7 @@
       "devices": "Cihazlar",
       "versions": "Versiyonlar",
       "policyStatus": "Politika Durumu",
+      "firstSeen": "İlk Görülme",
       "loadingSoftwareInventory": "Yazılım envanteri yükleniyor...",
       "noSoftwareDataCollectedYet": "Henüz yazılım verisi toplanmadı",
       "softwareInventoryIsCollectedAutomaticallyFromEnrolled": "Yazılım envanteri, kayıtlı cihazlardan her 15 dakikada bir otomatik olarak toplanır.",
@@ -2448,7 +2449,13 @@
       "policyWouldNotApplySameMode": "\"{{policy}}\" bu kuruluştaki hiçbir cihaza uygulanmayacağı için hiçbir şey değiştirilmedi. Her cihaz tek bir yazılım ilkesini izler ve tüm cihazlarda {{winners}} geçerlidir. Bunun yerine başlığı Yazılım İlkeleri bölümünde {{winner}} ilkesine ekleyin.",
       "theWinningConfigPolicy": "geçerli yapılandırma ilkesi",
       "nowOverridesPolicies": "\"{{policy}}\" artık bu kuruluşun cihazlarında {{names}} yerine geçerlidir.",
-      "defaultListNotLinked": "\"{{policy}}\" kaydedildi, ancak bu kuruluşun varsayılan yapılandırma ilkesine bağlanmadı: {{reason}}"
+      "defaultListNotLinked": "\"{{policy}}\" kaydedildi, ancak bu kuruluşun varsayılan yapılandırma ilkesine bağlanmadı: {{reason}}",
+      "addedToAllowlist": "\"{{name}}\" izin listesine eklendi",
+      "addedToBlocklist": "\"{{name}}\" engelleme listesine eklendi",
+      "statusCleared": "\"{{name}}\" ilke durumu temizlendi",
+      "chooseOrganizationToChange": "Yazılım listelerini değiştirmek için bir kuruluş seçin",
+      "filterByName": "Bu listeyi yazılım adına göre filtrele...",
+      "tableLabel": "Yazılım başlıkları"
     },
     "softwareInventoryView": {
       "failedToFetchSoftwareInventory": "Yazılım envanteri getirilemedi",

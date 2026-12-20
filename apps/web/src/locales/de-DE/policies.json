@@ -2428,6 +2428,7 @@
       "devices": "Geräte",
       "versions": "Versionen",
       "policyStatus": "Richtlinienstatus",
+      "firstSeen": "Erstmals gesehen",
       "loadingSoftwareInventory": "Softwareinventar wird geladen...",
       "noSoftwareDataCollectedYet": "Es wurden noch keine Softwaredaten erfasst",
       "softwareInventoryIsCollectedAutomaticallyFromEnrolled": "Der Softwarebestand wird automatisch alle 15 Minuten von den registrierten Geräten erfasst.",
@@ -2448,7 +2449,13 @@
       "policyWouldNotApplySameMode": "„{{policy}}“ würde für kein Gerät in dieser Organisation gelten, daher wurde nichts geändert. Jedes Gerät folgt genau einer Softwarerichtlinie, und auf allen Geräten gilt {{winners}}. Fügen Sie den Titel stattdessen unter „Softwarerichtlinien“ zu {{winner}} hinzu.",
       "theWinningConfigPolicy": "die geltende Konfigurationsrichtlinie",
       "nowOverridesPolicies": "„{{policy}}“ hat auf den Geräten dieser Organisation jetzt Vorrang vor {{names}}.",
-      "defaultListNotLinked": "„{{policy}}“ wurde gespeichert, aber nicht mit der Standard-Konfigurationsrichtlinie dieser Organisation verknüpft: {{reason}}"
+      "defaultListNotLinked": "„{{policy}}“ wurde gespeichert, aber nicht mit der Standard-Konfigurationsrichtlinie dieser Organisation verknüpft: {{reason}}",
+      "addedToAllowlist": "„{{name}}“ zur Positivliste hinzugefügt",
+      "addedToBlocklist": "„{{name}}“ zur Sperrliste hinzugefügt",
+      "statusCleared": "Richtlinienstatus von „{{name}}“ zurückgesetzt",
+      "chooseOrganizationToChange": "Wählen Sie eine Organisation, um ihre Softwarelisten zu ändern",
+      "filterByName": "Diese Liste nach Softwarename filtern...",
+      "tableLabel": "Softwaretitel"
     },
     "softwareInventoryView": {
       "failedToFetchSoftwareInventory": "Das Abrufen des Softwareinventars ist fehlgeschlagen",

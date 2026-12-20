@@ -2428,6 +2428,7 @@
       "devices": "Dispositivos",
       "versions": "Versiones",
       "policyStatus": "Estado de la política",
+      "firstSeen": "Visto por primera vez",
       "loadingSoftwareInventory": "Cargando inventario de software...",
       "noSoftwareDataCollectedYet": "Aún no se han recopilado datos de software",
       "softwareInventoryIsCollectedAutomaticallyFromEnrolled": "El inventario de software se recopila automáticamente de los dispositivos registrados cada 15 minutos.",
@@ -2448,7 +2449,13 @@
       "policyWouldNotApplySameMode": "\"{{policy}}\" no se aplicaría a ningún dispositivo de esta organización, así que no se cambió nada. Cada dispositivo sigue una sola política de software, y {{winners}} prevalece en todos los dispositivos. En su lugar, agregue el título a {{winner}} en Políticas de software.",
       "theWinningConfigPolicy": "la política de configuración que prevalece",
       "nowOverridesPolicies": "\"{{policy}}\" ahora prevalece sobre {{names}} en los dispositivos de esta organización.",
-      "defaultListNotLinked": "\"{{policy}}\" se guardó, pero no se vinculó a la política de configuración predeterminada de esta organización: {{reason}}"
+      "defaultListNotLinked": "\"{{policy}}\" se guardó, pero no se vinculó a la política de configuración predeterminada de esta organización: {{reason}}",
+      "addedToAllowlist": "\"{{name}}\" se agregó a la lista de permitidos",
+      "addedToBlocklist": "\"{{name}}\" se agregó a la lista de bloqueados",
+      "statusCleared": "Se borró el estado de política de \"{{name}}\"",
+      "chooseOrganizationToChange": "Elige una organización para cambiar sus listas de software",
+      "filterByName": "Filtrar esta lista por nombre de software...",
+      "tableLabel": "Títulos de software"
     },
     "softwareInventoryView": {
       "failedToFetchSoftwareInventory": "No se pudo recuperar el inventario de software",

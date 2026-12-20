@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import { useOrgStore } from '@/stores/orgStore';
@@ -79,6 +79,13 @@ function route(handlers: { site?: () => Promise<Response>; list?: (url: string) 
   });
 }
 
+/** A title drawn in the list's table (the phone cards draw it a second time). */
+async function findTitle(name: string) {
+  const table = await screen.findByTestId('software-titles-table');
+  return within(table).findByText(name);
+}
+const titleShown = (name: string) => screen.queryAllByText(name).length > 0;
+
 function goToHash(hash: string) {
   act(() => {
     window.history.pushState(null, '', `/software-inventory${hash}`);
@@ -89,6 +96,7 @@ function goToHash(hash: string) {
 describe('SoftwareInventory on one site (#14521)', () => {
   beforeEach(() => {
     fetchMock.mockReset();
+    window.localStorage.clear();
     navigateMock.mockClear();
     vi.mocked(applyOrgSwitch).mockClear();
     useOrgStore.setState({
@@ -110,11 +118,11 @@ describe('SoftwareInventory on one site (#14521)', () => {
     await act(async () => {});
     expect(urls()).toEqual([`/orgs/sites/${SITE}`]);
     expect(screen.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'pending');
-    expect(screen.queryByText('SiteApp')).not.toBeInTheDocument();
+    expect(titleShown('SiteApp')).toBe(false);
 
     await act(async () => lookup.resolve(jsonResponse(siteBody)));
     expect(applyOrgSwitch).toHaveBeenCalledWith(ORG_A, expect.any(String), `/software-inventory#inventory&site=${SITE}`);
-    expect(await screen.findByText('SiteApp')).toBeInTheDocument();
+    expect(await findTitle('SiteApp')).toBeInTheDocument();
     expect(screen.getByTestId('site-scope-chip')).toHaveTextContent('Site: North Office');
 
     // Every inventory read carried the site; none went out before the switch.
@@ -129,7 +137,7 @@ describe('SoftwareInventory on one site (#14521)', () => {
     route({ list: () => Promise.resolve(listOf('OrgApp')) });
 
     render(<SoftwareInventory />);
-    expect(await screen.findByText('OrgApp')).toBeInTheDocument();
+    expect(await findTitle('OrgApp')).toBeInTheDocument();
     expect(urls().some((u) => u.startsWith('/orgs/sites/'))).toBe(false);
     expect(inventoryUrls().every((u) => !u.includes('siteId='))).toBe(true);
     expect(screen.queryByTestId('site-scope-chip')).not.toBeInTheDocument();
@@ -148,7 +156,7 @@ describe('SoftwareInventory on one site (#14521)', () => {
       await waitFor(() => expect(chip).toHaveAttribute('data-status', state));
       await act(async () => {});
       expect(inventoryUrls()).toEqual([]);
-      expect(screen.queryByText('SiteApp')).not.toBeInTheDocument();
+      expect(titleShown('SiteApp')).toBe(false);
       expect(screen.queryByRole('table')).not.toBeInTheDocument();
       // The key stays: the page never turns into the unfiltered list.
       expect(window.location.hash).toBe(`#inventory&site=${SITE}`);
@@ -168,7 +176,7 @@ describe('SoftwareInventory on one site (#14521)', () => {
     it('a manual switch after arrival shows the mismatch and reads nothing more', async () => {
       route({});
       render(<SoftwareInventory />);
-      expect(await screen.findByText('SiteApp')).toBeInTheDocument();
+      expect(await findTitle('SiteApp')).toBeInTheDocument();
       const before = fetchMock.mock.calls.length;
 
       act(() => useOrgStore.setState({ currentOrgId: ORG_B }));
@@ -176,21 +184,24 @@ describe('SoftwareInventory on one site (#14521)', () => {
 
       expect(fetchMock.mock.calls.length).toBe(before);
       expect(screen.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'mismatch');
-      expect(screen.queryByText('SiteApp')).not.toBeInTheDocument();
+      expect(titleShown('SiteApp')).toBe(false);
     });
   });
 
-  it.each([403, 404])(
+  it.each([
+    [403, 'software-titles-state-forbidden', 'You do not have access to this site'],
+    [404, 'software-titles-state-error', 'This site was not found'],
+  ] as const)(
     'a %i from the site-filtered list shows the state with no rows and is never retried without the site',
-    async (status) => {
+    async (status, stateId, text) => {
       route({ list: () => Promise.resolve(jsonResponse({ error: 'x' }, status)) });
 
       render(<SoftwareInventory />);
-      expect(await screen.findByTestId('software-inventory-site-error')).toBeInTheDocument();
+      expect(await screen.findByTestId(stateId)).toHaveTextContent(text);
       await act(async () => {});
       expect(inventoryUrls().length).toBeGreaterThan(0);
       expect(inventoryUrls().every((u) => u.includes(`siteId=${SITE}`))).toBe(true);
-      expect(screen.queryByText('SiteApp')).not.toBeInTheDocument();
+      expect(titleShown('SiteApp')).toBe(false);
       expect(screen.queryByRole('table')).not.toBeInTheDocument();
     },
   );
@@ -200,7 +211,7 @@ describe('SoftwareInventory on one site (#14521)', () => {
     render(<SoftwareInventory />);
     expect(await screen.findByText('Failed to load software inventory')).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('software-inventory-site-error')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('software-titles-state-forbidden')).not.toBeInTheDocument();
   });
 
   it('a late answer for an earlier sort on the same site is dropped', async () => {
@@ -213,13 +224,21 @@ describe('SoftwareInventory on one site (#14521)', () => {
     });
     render(<SoftwareInventory />);
     await waitFor(() => expect(pending).toHaveLength(1));
-    fireEvent.click(screen.getByRole('columnheader', { name: /name/i }));
-    await waitFor(() => expect(pending).toHaveLength(2));
-    expect(pending[1].url).toContain('sortBy=name');
-    await act(async () => pending[1].resolve(listOf('ByName')));
     await act(async () => pending[0].resolve(listOf('ByCount')));
-    expect(screen.getByText('ByName')).toBeInTheDocument();
-    expect(screen.queryByText('ByCount')).not.toBeInTheDocument();
+    expect(await findTitle('ByCount')).toBeInTheDocument();
+    const sortByName = () =>
+      fireEvent.click(within(screen.getByRole('columnheader', { name: /^name/i })).getByRole('button'));
+    sortByName();
+    await waitFor(() => expect(pending).toHaveLength(2));
+    expect(pending[1].url).toContain('sortBy=name&sortOrder=asc');
+    sortByName();
+    await waitFor(() => expect(pending).toHaveLength(3));
+    expect(pending[2].url).toContain('sortBy=name&sortOrder=desc');
+    await act(async () => pending[2].resolve(listOf('ByNameDesc')));
+    await act(async () => pending[1].resolve(listOf('ByNameAsc')));
+    expect(await findTitle('ByNameDesc')).toBeInTheDocument();
+    expect(titleShown('ByNameAsc')).toBe(false);
+    expect(titleShown('ByCount')).toBe(false);
   });
 
   it('rows read without a site never show under the site view', async () => {
@@ -233,11 +252,11 @@ describe('SoftwareInventory on one site (#14521)', () => {
     goToHash(`#inventory&site=${SITE}`);
     await act(async () => unfiltered.resolve(listOf('OrgWideApp')));
     await waitFor(() => expect(screen.getByTestId('site-scope-chip')).toHaveTextContent('Site: North Office'));
-    expect(screen.queryByText('OrgWideApp')).not.toBeInTheDocument();
+    expect(titleShown('OrgWideApp')).toBe(false);
 
     await act(async () => filtered.resolve(listOf('SiteApp')));
-    expect(await screen.findByText('SiteApp')).toBeInTheDocument();
-    expect(screen.queryByText('OrgWideApp')).not.toBeInTheDocument();
+    expect(await findTitle('SiteApp')).toBeInTheDocument();
+    expect(titleShown('OrgWideApp')).toBe(false);
   });
 
   it('rows already shown for no site are dropped while the site list loads', async () => {
@@ -246,26 +265,27 @@ describe('SoftwareInventory on one site (#14521)', () => {
     route({ list: (url) => (url.includes('siteId=') ? filtered.promise : Promise.resolve(listOf('OrgWideApp'))) });
 
     render(<SoftwareInventory />);
-    expect(await screen.findByText('OrgWideApp')).toBeInTheDocument();
+    expect(await findTitle('OrgWideApp')).toBeInTheDocument();
     goToHash(`#inventory&site=${SITE}`);
     await waitFor(() => expect(screen.getByTestId('site-scope-chip')).toHaveTextContent('Site: North Office'));
     await waitFor(() => expect(inventoryUrls().some((u) => u.includes(`siteId=${SITE}`))).toBe(true));
-    expect(screen.queryByText('OrgWideApp')).not.toBeInTheDocument();
+    expect(titleShown('OrgWideApp')).toBe(false);
 
     await act(async () => filtered.resolve(listOf('SiteApp')));
-    expect(await screen.findByText('SiteApp')).toBeInTheDocument();
+    expect(await findTitle('SiteApp')).toBeInTheDocument();
   });
 
   it('the drawer gets the site, and opening and closing it keeps the site key', async () => {
     route({});
     render(<SoftwareInventory />);
-    fireEvent.click(await screen.findByRole('button', { name: 'SiteApp' }));
+    const table = await screen.findByTestId('software-titles-table');
+    fireEvent.click(await within(table).findByRole('button', { name: 'SiteApp' }));
     expect(screen.getByTestId('drawer')).toHaveTextContent(`SiteApp|Vendor|site:${SITE}`);
-    expect(window.location.hash).toBe(`#inventory&site=${SITE}&app=SiteApp&vendor=Vendor`);
+    expect(window.location.hash).toBe(`#inventory&site=${SITE}&sort=deviceCount.desc&size=50&app=SiteApp&vendor=Vendor`);
 
     fireEvent.click(screen.getByText('close-drawer'));
     await waitFor(() => expect(screen.queryByTestId('drawer')).not.toBeInTheDocument());
-    expect(window.location.hash).toBe(`#inventory&site=${SITE}`);
+    expect(window.location.hash).toBe(`#inventory&site=${SITE}&sort=deviceCount.desc&size=50`);
   });
 
   it('a drawer link on an unreadable site opens nothing', async () => {
@@ -280,9 +300,9 @@ describe('SoftwareInventory on one site (#14521)', () => {
   it('removing the chip asks for the hash without the site, keeping the tab', async () => {
     route({});
     render(<SoftwareInventory />);
-    await screen.findByText('SiteApp');
+    await findTitle('SiteApp');
     fireEvent.click(screen.getByTestId('site-scope-chip-remove'));
-    expect(navigateMock).toHaveBeenCalledWith('/software-inventory#inventory');
+    expect(navigateMock).toHaveBeenCalledWith('/software-inventory#inventory&sort=deviceCount.desc&size=50');
   });
 
   it('removing the chip with the drawer open keeps the drawer', async () => {
@@ -291,6 +311,6 @@ describe('SoftwareInventory on one site (#14521)', () => {
     render(<SoftwareInventory />);
     expect(await screen.findByTestId('drawer')).toHaveTextContent(`site:${SITE}`);
     fireEvent.click(screen.getByTestId('site-scope-chip-remove'));
-    expect(navigateMock).toHaveBeenCalledWith('/software-inventory#inventory&app=SiteApp');
+    expect(navigateMock).toHaveBeenCalledWith('/software-inventory#inventory&app=SiteApp&sort=deviceCount.desc&size=50');
   });
 });
