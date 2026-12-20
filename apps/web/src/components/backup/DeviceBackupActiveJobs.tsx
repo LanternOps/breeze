@@ -78,7 +78,7 @@ export default function DeviceBackupActiveJobs({ jobs, onStop, stoppingId }: Dev
           // A legacy single-selection file backup has a null mode.
           const mode = job.backupMode ?? job.backupType;
           const seeding = !!job.seedSeriesId;
-          const uploading = seeding && (phase === 'backing_up' || (phase === 'scanning' && !!job.transferredSize));
+          const uploading = seeding && (phase === 'backing_up' || (phase === 'scanning' && !!(job.bytesProcessed ?? job.transferredSize)));
           // No speed means no ETA: stalled above, and a resuming run has moved no bytes.
           const etaMs = seeding ? null : estimateRemainingMs(job, bps);
           const total = job.totalSize ?? 0;

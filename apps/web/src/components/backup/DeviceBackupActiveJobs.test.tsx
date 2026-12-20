@@ -28,7 +28,9 @@ describe('DeviceBackupActiveJobs', () => {
   it('shows logical progress when all completed files were reused', () => {
     render(<DeviceBackupActiveJobs jobs={[job({ phase: 'uploading', transferredSize: 0, bytesProcessed: 3000000, verifiedSize: 100 })]} />);
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '75');
-    expect(screen.queryByTestId('device-backup-active-job-eta')).toBeNull();
+    // Speed is measured from bytes worked through, so a run that only reuses
+    // files still gets a time estimate.
+    expect(screen.getByTestId('device-backup-active-job-eta')).toBeVisible();
   });
 
   it.each([

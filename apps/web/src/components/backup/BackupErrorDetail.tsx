@@ -6,7 +6,7 @@ export function BackupErrorDetail({ detail }: { detail: unknown }) {
   return (
     <details className="mt-1 max-w-xl text-xs text-muted-foreground">
       <summary className="cursor-pointer hover:text-foreground">{t('deviceBackupTab.fullLog')}</summary>
-      <p className="mt-1 whitespace-pre-wrap break-words">{detail}</p>
+      <p className="mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap break-words">{detail}</p>
     </details>
   );
 }

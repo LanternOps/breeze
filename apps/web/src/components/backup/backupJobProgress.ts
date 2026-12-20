@@ -28,21 +28,24 @@ export type ProgressSample = { bytes: number; at: number };
  */
 export function nextSpeedSample(
   prev: ProgressSample | undefined,
-  job: { transferredSize: number | null; startedAt: string | null },
+  job: { transferredSize: number | null; bytesProcessed?: number | null; startedAt: string | null },
   now: number,
 ): { bps: number | undefined; sample: ProgressSample | undefined } {
-  if (job.transferredSize == null) return { bps: undefined, sample: undefined };
+  // The estimate divides remaining processed bytes by this speed, so measure
+  // the same thing: bytes worked through, not only bytes uploaded.
+  const done = job.bytesProcessed ?? job.transferredSize;
+  if (done == null) return { bps: undefined, sample: undefined };
   let bps: number | undefined;
   if (prev) {
-    if (now > prev.at && job.transferredSize > prev.bytes) {
-      bps = (job.transferredSize - prev.bytes) / ((now - prev.at) / 1000);
+    if (now > prev.at && done > prev.bytes) {
+      bps = (done - prev.bytes) / ((now - prev.at) / 1000);
     }
   } else if (job.startedAt) {
     const elapsedSec = (now - new Date(job.startedAt).getTime()) / 1000;
-    if (elapsedSec > 0) bps = job.transferredSize / elapsedSec;
+    if (elapsedSec > 0) bps = done / elapsedSec;
   }
   if (bps == null || !Number.isFinite(bps) || bps <= 0) bps = undefined;
-  return { bps, sample: { bytes: job.transferredSize, at: now } };
+  return { bps, sample: { bytes: done, at: now } };
 }
 
 export function stallState(
@@ -174,7 +177,7 @@ export function checkPassBytes(job: CheckPassFields): number | null {
 export function deriveActivePhase(
   job: Pick<
     ActiveBackupJob,
-    'status' | 'lastKeepaliveAt' | 'resumedAt' | 'transferredSize' | 'totalSize' | 'writerWaitUntil' | 'writerPhase' | 'verifiedSize'
+    'status' | 'lastKeepaliveAt' | 'resumedAt' | 'transferredSize' | 'totalSize' | 'writerWaitUntil' | 'writerPhase' | 'verifiedSize' | 'bytesProcessed'
   >,
   now: number = Date.now(),
 ): ActivePhase {
@@ -186,7 +189,7 @@ export function deriveActivePhase(
   if (job.writerPhase === 'waiting_for_previous_writer') return job.writerPhase;
   if (writerWaitRemainingMs(job, now) != null) return 'waiting_for_previous_run';
   if (checkPassBytes(job) != null) return 'checking';
-  if (job.resumedAt && !job.transferredSize) return 'resuming';
+  if (job.resumedAt && !(job.bytesProcessed ?? job.transferredSize)) return 'resuming';
   if (!((job.totalSize ?? 0) > 0)) return 'scanning';
   return 'backing_up';
 }
