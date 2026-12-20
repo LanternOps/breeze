@@ -107,11 +107,19 @@ func newDellLane(host dellHost) *dellLane {
 	return l
 }
 
-func (l *dellLane) ID() string                   { return LaneDell }
-func (l *dellLane) Gate() *ToolGate              { return l.gate }
-func (l *dellLane) Allow() LaneAllowlist         { return l.allow }
-func (l *dellLane) Range() VersionRange          { return dellRange }
-func (l *dellLane) SkippedForNoReboot() []string { return []string{CategoryBIOS, CategoryFirmware} }
+func (l *dellLane) ID() string           { return LaneDell }
+func (l *dellLane) Gate() *ToolGate      { return l.gate }
+func (l *dellLane) Allow() LaneAllowlist { return l.allow }
+func (l *dellLane) Range() VersionRange  { return dellRange }
+
+// SkippedForNoReboot is every category (decision 2026-12-20, #14673): Dell
+// Command | Update restarts the device by itself after an install that needs
+// one when nobody is signed in, even when started with -reboot=disable, so no
+// Dell run starts without a restart Breeze controls. Pinned to the shared list
+// by restart_control_contract_test.go.
+func (l *dellLane) SkippedForNoReboot() []string {
+	return []string{CategoryBIOS, CategoryFirmware, CategoryDriver, CategoryApplication}
+}
 
 // ToolVersion re-reads dcu-cli.exe's PE version.
 func (l *dellLane) ToolVersion(path string) (string, error) { return l.host.fileVersion(path) }
