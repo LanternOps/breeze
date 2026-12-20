@@ -585,6 +585,7 @@
       "enterValue": "Değeri girin",
       "selectValue": "Bir değer seçin",
       "unknownGroup": "Bilinmeyen grup",
+      "unknownSite": "Bilinmeyen site",
       "units": {
         "minutes": "dakika",
         "hours": "saat",

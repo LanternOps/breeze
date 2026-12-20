@@ -585,6 +585,7 @@
       "enterValue": "Introducir valor",
       "selectValue": "Seleccionar un valor",
       "unknownGroup": "Grupo desconocido",
+      "unknownSite": "Sitio desconocido",
       "units": {
         "minutes": "minutos",
         "hours": "horas",
