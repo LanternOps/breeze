@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import type { BulkActionBatchResult, BulkItemOutcome } from '@breeze/shared/types';
+import { safeErrorMessage } from '../services/aiModels/safeDbError';
 import { withDbAccessContext, runOutsideDbContext, type DbAccessContext } from '../db';
 
 export interface BulkResult {
@@ -88,4 +91,84 @@ export async function runBulkIsolated<T>(
       return value;
     })
   );
+}
+
+/** Thrown by a `runBulkItems` per-item callback for an expected, coded refusal; recorded as `skipped`. */
+export class BulkItemRefusal<Code extends string> extends Error {
+  constructor(public readonly code: Code, message?: string) {
+    super(message ?? code);
+    this.name = 'BulkItemRefusal';
+  }
+}
+
+/**
+ * Multi-select bulk runner (#7947) returning the shared per-item result shape.
+ *
+ * - Isolation matches {@link runBulkIsolated}: inside `runOutsideDbContext`,
+ *   each item runs in its own `withDbAccessContext(ctx, ...)` transaction,
+ *   strictly in sequence (never concurrently), so one failure neither aborts
+ *   nor rolls back the others.
+ * - `batchId` (`options.batchId` or a fresh UUID) is passed to every `perItem`
+ *   call (callers record it in each item's audit `details.batchId`) and
+ *   returned on the result.
+ * - Duplicates are folded before the loop by `key(id)`: the first occurrence
+ *   wins and order is preserved. `total` counts distinct items and `results`
+ *   has one entry per distinct item, in order.
+ * - A thrown {@link BulkItemRefusal} is `skipped` with its code, tallied in
+ *   `skippedReasons`. Any other throw is `failed` with no code and is logged.
+ * - A returned `{ outcome, code }` is recorded as-is; `code` is informational
+ *   on `succeeded` / `unchanged`.
+ * - succeeded + unchanged + skipped + failed === total.
+ */
+export async function runBulkItems<Id, Code extends string>(
+  ctx: DbAccessContext,
+  items: Id[],
+  key: (id: Id) => string,
+  perItem: (id: Id, batchId: string) => Promise<{ outcome: 'succeeded' | 'unchanged'; code?: Code }>,
+  options?: { batchId?: string },
+): Promise<BulkActionBatchResult<Id, Code>> {
+  const batchId = options?.batchId ?? randomUUID();
+  const seen = new Set<string>();
+  const distinct: Id[] = [];
+  for (const item of items) {
+    const k = key(item);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    distinct.push(item);
+  }
+
+  const result: BulkActionBatchResult<Id, Code> = {
+    batchId,
+    total: distinct.length,
+    succeeded: 0,
+    unchanged: 0,
+    skipped: 0,
+    failed: 0,
+    skippedReasons: {},
+    results: [],
+  };
+
+  return runOutsideDbContext(async () => {
+    for (const id of distinct) {
+      let outcome: BulkItemOutcome;
+      let code: Code | undefined;
+      try {
+        const value = await withDbAccessContext(ctx, () => perItem(id, batchId));
+        outcome = value.outcome;
+        code = value.code;
+      } catch (err) {
+        if (err instanceof BulkItemRefusal) {
+          outcome = 'skipped';
+          code = err.code as Code;
+          result.skippedReasons[code] = (result.skippedReasons[code] ?? 0) + 1;
+        } else {
+          outcome = 'failed';
+          console.error('[runBulkItems] item failed:', key(id), safeErrorMessage(err));
+        }
+      }
+      result[outcome]++;
+      result.results.push(code === undefined ? { id, outcome } : { id, outcome, code });
+    }
+    return result;
+  });
 }
