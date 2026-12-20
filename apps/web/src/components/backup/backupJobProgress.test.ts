@@ -204,7 +204,7 @@ describe('uploaded bytes are not processed bytes', () => {
     const job = {
       status: 'running', lastKeepaliveAt: null, resumedAt: '2026-11-05T11:59:00.000Z', transferredSize: 0,
       bytesProcessed: 2_000, totalSize: 4_000, writerWaitUntil: null, writerPhase: null, verifiedSize: null,
-    } as Parameters<typeof deriveActivePhase>[0];
+    } as unknown as Parameters<typeof deriveActivePhase>[0];
     expect(deriveActivePhase(job, NOW)).toBe('backing_up');
     expect(deriveActivePhase({ ...job, bytesProcessed: 0 }, NOW)).toBe('resuming');
   });

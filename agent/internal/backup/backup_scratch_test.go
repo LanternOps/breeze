@@ -53,7 +53,7 @@ func testBackupUploadFolders(t *testing.T, root, stage string) {
 				cfg := BackupConfig{StagingDir: stage, Provider: p, SystemStateEnabled: true, Paths: []string{createTempFile(t, t.TempDir(), "file", "data")}, AgentID: "device"}
 				id := "base"
 				key := "snapshots/" + id + "/manifest.json"
-				b := []byte(fmt.Sprintf(`{"id":"base","backupIdentity":%q,"files":[]}`, NewBackupManager(cfg).runBackupIdentity()))
+				b := fmt.Appendf(nil, `{"id":"base","backupIdentity":%q,"files":[]}`, NewBackupManager(cfg).runBackupIdentity())
 				p.files[key] = b
 				if server {
 					cfg.BaseSnapshotID = &id
