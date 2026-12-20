@@ -26,7 +26,7 @@ export type OccurrenceClaimEngine = (typeof OCCURRENCE_CLAIM_ENGINES)[number];
 const BLOCKER_CODES = [
   'flows_disabled', 'managed_row', 'policy_workflow', 'already_retired', 'compliance_remediation_target',
   'event_dispatch_not_durable', 'event_filter_not_strict', 'event_filter_null', 'cron_semantics_differ',
-  'condition_unknown_type', 'targets_over_cap', 'partner_wide_group_target', 'run_as_elevated',
+  'condition_unknown_type', 'targets_over_cap', 'run_as_elevated',
   'restart_service_monitor_only', 'command_mixed_os', 'notify_per_run_cap', 'channel_type_not_supported',
   'deploy_software_unmapped', 'monthly_cap_exceeded', 'reference_not_owned',
   // A partner-wide webhook Job has no org resolver; legacy text with a '{{' a flow would read as a template.
