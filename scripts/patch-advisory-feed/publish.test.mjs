@@ -494,12 +494,22 @@ test('exported constants match the contract', async () => {
   assert.ok(mod.VERSION_PATTERN instanceof RegExp);
 });
 
+test('an entry withdrawn and then approved again is published active, with the next revision', () => {
+  const first = firstPublish([draft()]);
+  const second = republish(first.out, { 'a.json': [draft({ state: 'withdrawn' })] });
+  assert.equal(second.res.code, 0, second.res.stderr);
+  const third = republish(second.out, { 'a.json': [draft()] });
+  assert.equal(third.res.code, 0, third.res.stderr);
+  const last = readFeed(third.out).entries.at(-1);
+  assert.deepEqual([last.seq, last.revision, last.state], [3, 3, 'active']);
+});
+
 // ── check-secrets.sh ────────────────────────────────────────────────────
 
 const ALL_SET = {
   PATCH_ADVISORY_FEED_ED25519_PRIVATE_KEY: 'SECRET-private-key-value',
   PATCH_ADVISORY_EXPORT_URLS: 'https://one.invalid/export\nhttps://two.invalid/export',
-  PATCH_ADVISORY_EXPORT_TOKEN: 'SECRET-token-value',
+  PATCH_ADVISORY_EXPORT_TOKEN: 'SECRET-token-value-at-least-32-characters',
   PATCH_ADVISORY_FEED_PUBLIC_KEYS: 'public-key-value',
 };
 
@@ -535,6 +545,13 @@ test('check-secrets: a non-https export URL line → 1 without echoing it', () =
   assert.equal(res.code, 1);
   assert.match(res.out, /line 2/);
   assert.doesNotMatch(res.out, /plain\.invalid|one\.invalid|SECRET/);
+});
+
+test('check-secrets: an export token shorter than 32 characters → 1 without printing it', () => {
+  const res = checkSecrets({ ...ALL_SET, PATCH_ADVISORY_EXPORT_TOKEN: 'SECRET-short' });
+  assert.equal(res.code, 1);
+  assert.match(res.out, /PATCH_ADVISORY_EXPORT_TOKEN is shorter than 32 characters/);
+  assert.doesNotMatch(res.out, /SECRET/);
 });
 
 test('check-secrets: blank lines in the export URL list are ignored', () => {

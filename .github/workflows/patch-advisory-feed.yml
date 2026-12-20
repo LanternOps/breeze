@@ -73,11 +73,16 @@ jobs:
         run: |
           set -euo pipefail
           err="$RUNNER_TEMP/feed-lookup.err"
-          if names="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${FEED_TAG}" --jq '[.assets[].name] | join("\n")' 2> "$err")"; then
+          names=''
+          if release_id="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${FEED_TAG}" --jq '.id' 2> "$err")"; then
             release=true
+            # Every asset, page by page: pages are never deleted, so the list only grows.
+            if ! names="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases/${release_id}/assets?per_page=100" --jq '.[].name' 2> "$err")"; then
+              echo "::error::Could not list the ${FEED_TAG} release's assets; nothing was published."
+              exit 1
+            fi
           elif grep -q 'HTTP 404' "$err"; then
             release=false
-            names=''
           else
             echo "::error::Could not look up the ${FEED_TAG} release; nothing was published."
             exit 1
@@ -86,6 +91,12 @@ jobs:
             published=true
           else
             published=false
+          fi
+          if [ "$published" = false ] && grep -q '^entries-' <<< "$names"; then
+            # Pages without a manifest: an earlier upload was interrupted. Starting over would reset
+            # sequence numbers, so a person restores manifest.json and its signature first.
+            echo "::error::The ${FEED_TAG} release has entry pages but no manifest.json. Restore the last manifest.json and manifest.json.ed25519 before publishing again."
+            exit 1
           fi
           if [ "$published" = true ] && [ "$FIRST_PUBLISH" = true ]; then
             echo "::error::A feed manifest is already published; first_publish would reset sequence numbers and every consumer would reject the feed."
@@ -182,6 +193,20 @@ jobs:
           if [ "${#new_pages[@]}" -gt 0 ]; then
             gh release upload "$FEED_TAG" --repo "$GITHUB_REPOSITORY" "${new_pages[@]}"
           fi
+          # A replaced asset is deleted, then uploaded. If either upload fails, put the previous pair
+          # back so the release never keeps a manifest without its own signature.
+          restore_previous() {
+            if [ -f "$RUNNER_TEMP/previous/manifest.json" ]; then
+              echo "::error::Uploading the manifest failed; restoring the previous manifest and signature."
+              gh release upload "$FEED_TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+                "$RUNNER_TEMP/previous/manifest.json" "$RUNNER_TEMP/previous/manifest.json.ed25519" \
+                || echo "::error::Restoring failed. Upload the previous manifest.json and manifest.json.ed25519 by hand before the next run."
+            else
+              echo "::error::Uploading the first manifest failed; dispatch again with first_publish once the release has no manifest.json."
+            fi
+          }
+          trap 'restore_previous' ERR
           gh release upload "$FEED_TAG" --repo "$GITHUB_REPOSITORY" --clobber manifest.json
           gh release upload "$FEED_TAG" --repo "$GITHUB_REPOSITORY" --clobber manifest.json.ed25519
+          trap - ERR
           echo "Uploaded ${#new_pages[@]} new page(s), then manifest.json and manifest.json.ed25519." | tee -a "$GITHUB_STEP_SUMMARY"

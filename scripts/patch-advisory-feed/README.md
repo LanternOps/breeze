@@ -66,6 +66,10 @@ bytes and the Ed25519 signature are then identical, and consumers see `up_to_dat
 - **Key rotation:** list the old and the new public key in `PATCH_ADVISORY_FEED_PUBLIC_KEYS`.
   Consumers need the new key before the first run that signs with it. The run that rotates
   accepts a previous manifest signed by the old key.
+- **An interrupted upload.** A replaced asset is deleted and then uploaded, so the workflow
+  puts the previous `manifest.json` and signature back if either upload fails. A release that
+  has entry pages but no manifest refuses `first_publish` until a person restores the last
+  manifest and signature.
 - **Old pages are not deleted.** A page that the new manifest no longer references stays where
   it is. A consumer that is part-way through a fetch with the old manifest can still finish it.
 - **Revisions after compaction.** When an id's earlier entries have left the feed and it comes

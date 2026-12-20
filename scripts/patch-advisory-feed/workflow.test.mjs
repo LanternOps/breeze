@@ -105,3 +105,24 @@ test('the feed release is never marked latest', () => {
   assert.match(code, /gh release create[\s\S]*--latest=false/);
   assert.match(code, /gh release create[\s\S]*--prerelease/);
 });
+
+test('a failed or non-200 export download stops the run before anything is signed', () => {
+  assert.match(code, /if ! code="\$\(curl /);
+  assert.match(code, /if \[ "\$code" != "200" \]; then[\s\S]{0,200}?exit 1/);
+  const download = code.slice(code.indexOf('name: Download exports'), code.indexOf('name: Download the current feed'));
+  assert.equal((download.match(/exit 1/g) ?? []).length, 2);
+  assert.ok(download.includes('set -euo pipefail'));
+});
+
+test('first_publish is refused when a manifest, or pages without one, are on the release; the asset list is paginated', () => {
+  const find = code.slice(code.indexOf('name: Find the current feed'), code.indexOf('name: Download exports'));
+  assert.match(find, /gh api --paginate "repos\/\$\{GITHUB_REPOSITORY\}\/releases\/\$\{release_id\}\/assets/);
+  assert.match(find, /"\$published" = true \] && \[ "\$FIRST_PUBLISH" = true \][\s\S]{0,250}?exit 1/);
+  assert.match(find, /grep -q '\^entries-'[\s\S]{0,400}?exit 1/);
+  assert.match(find, /HTTP 404/);
+});
+
+test('a failed manifest upload puts the previous manifest and signature back', () => {
+  assert.match(code, /trap 'restore_previous' ERR\n\s+gh release upload [^\n]*--clobber manifest\.json\n[^\n]*--clobber manifest\.json\.ed25519\n\s+trap - ERR/);
+  assert.match(code, /restore_previous\(\) \{[\s\S]*?previous\/manifest\.json" "\$RUNNER_TEMP\/previous\/manifest\.json\.ed25519"/);
+});

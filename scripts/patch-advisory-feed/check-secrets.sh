@@ -17,6 +17,13 @@ require_secret PATCH_ADVISORY_FEED_ED25519_PRIVATE_KEY
 require_secret PATCH_ADVISORY_EXPORT_URLS
 require_secret PATCH_ADVISORY_EXPORT_TOKEN
 
+# The instances accept only a token of 32 characters or more (routes/internal/patchAdvisoryExport.ts).
+token_trimmed="$(printf '%s' "${PATCH_ADVISORY_EXPORT_TOKEN:-}" | tr -d '[:space:]')"
+if [ -n "$token_trimmed" ] && [ "${#token_trimmed}" -lt 32 ]; then
+  echo "::error::PATCH_ADVISORY_EXPORT_TOKEN is shorter than 32 characters; the instances refuse it"
+  missing=1
+fi
+
 if [ -z "${PATCH_ADVISORY_FEED_PUBLIC_KEYS:-}" ]; then
   echo "::error::PATCH_ADVISORY_FEED_PUBLIC_KEYS is not set as a repository or environment variable"
   missing=1
