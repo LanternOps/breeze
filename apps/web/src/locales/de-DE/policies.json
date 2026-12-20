@@ -1618,7 +1618,11 @@
       "changeOrganization": "Organisation ändern",
       "chooseOrganizationFirst": "Wählen Sie zuerst die Organisation aus.",
       "lockedOrganizationHint": "Eine von der Organisation verwaltete Richtlinie gilt nur innerhalb ihrer eigenen Organisation.",
-      "mspGroupsHeading": "Gerätegruppen organisationsübergreifend"
+      "mspGroupsHeading": "Gerätegruppen organisationsübergreifend",
+      "createPartnerGroup": "Neue partnerweite Gruppe",
+      "createGroupInOrganization": "Neue Gruppe in {{organization}}",
+      "createGroupSavedNote": "Die Gruppe wird unter Geräte > Gruppen gespeichert, auch wenn Sie sie hier nicht anwenden.",
+      "groupPrecedence": "Eine Gerätegruppen-Zuweisung hat Vorrang vor Standort- und Organisationszuweisungen, auch vor Zuweisungen anderer Richtlinien, für die Funktionen, die diese Richtlinie festlegt. Zwischen zwei Gruppen gewinnt die niedrigere Prioritätsnummer."
     },
     "reachCount": {
       "devices_one": "{{count}} Gerät",

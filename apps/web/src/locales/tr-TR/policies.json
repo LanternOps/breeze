@@ -1618,7 +1618,11 @@
       "changeOrganization": "Kuruluşu değiştir",
       "chooseOrganizationFirst": "Önce kuruluşu seçin.",
       "lockedOrganizationHint": "Kuruluş tarafından yönetilen bir politika yalnızca kendi kuruluşu içinde uygulanır.",
-      "mspGroupsHeading": "Kuruluşlar genelindeki cihaz grupları"
+      "mspGroupsHeading": "Kuruluşlar genelindeki cihaz grupları",
+      "createPartnerGroup": "Yeni ortak geneli grup",
+      "createGroupInOrganization": "{{organization}} içinde yeni grup",
+      "createGroupSavedNote": "Grup, burada uygulamasanız bile Cihazlar > Gruplar altına kaydedilir.",
+      "groupPrecedence": "Bir cihaz grubu ataması, bu politikanın ayarladığı özellikler için site ve kuruluş atamalarından, diğer politikaların atamaları dahil, daha yüksek önceliklidir. İki grup arasında daha düşük öncelik numarası kazanır."
     },
     "reachCount": {
       "devices_one": "{{count}} cihaz",

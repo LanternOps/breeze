@@ -1618,7 +1618,11 @@
       "changeOrganization": "Alterar organização",
       "chooseOrganizationFirst": "Escolha primeiro a organização.",
       "lockedOrganizationHint": "Uma política gerenciada pela organização se aplica somente dentro da própria organização.",
-      "mspGroupsHeading": "Grupos de dispositivos de todas as organizações"
+      "mspGroupsHeading": "Grupos de dispositivos de todas as organizações",
+      "createPartnerGroup": "Novo grupo em todo o parceiro",
+      "createGroupInOrganization": "Novo grupo em {{organization}}",
+      "createGroupSavedNote": "O grupo é salvo em Dispositivos > Grupos, mesmo que você não o aplique aqui.",
+      "groupPrecedence": "Uma atribuição de grupo de dispositivos tem precedência sobre as atribuições de site e de organização, incluindo as atribuições de outras políticas, para os recursos que esta política define. Entre dois grupos, vence o menor número de prioridade."
     },
     "reachCount": {
       "devices_one": "{{count}} dispositivo",

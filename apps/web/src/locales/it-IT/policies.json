@@ -1618,7 +1618,11 @@
       "changeOrganization": "Cambia organizzazione",
       "chooseOrganizationFirst": "Scegli prima l’organizzazione.",
       "lockedOrganizationHint": "Un criterio gestito dall’organizzazione si applica solo all’interno della propria organizzazione.",
-      "mspGroupsHeading": "Gruppi di dispositivi di tutte le organizzazioni"
+      "mspGroupsHeading": "Gruppi di dispositivi di tutte le organizzazioni",
+      "createPartnerGroup": "Nuovo gruppo a livello di partner",
+      "createGroupInOrganization": "Nuovo gruppo in {{organization}}",
+      "createGroupSavedNote": "Il gruppo viene salvato in Dispositivi > Gruppi, anche se non lo applichi qui.",
+      "groupPrecedence": "L’assegnazione a un gruppo di dispositivi ha la precedenza sulle assegnazioni di sito e di organizzazione, comprese quelle di altri criteri, per le funzionalità impostate da questo criterio. Tra due gruppi prevale il numero di priorità più basso."
     },
     "reachCount": {
       "devices_one": "{{count}} dispositivo",

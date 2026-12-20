@@ -1618,7 +1618,11 @@
       "changeOrganization": "Changer d’organisation",
       "chooseOrganizationFirst": "Choisissez d’abord l’organisation.",
       "lockedOrganizationHint": "Une politique gérée par l’organisation s’applique uniquement au sein de sa propre organisation.",
-      "mspGroupsHeading": "Groupes d’appareils de toutes les organisations"
+      "mspGroupsHeading": "Groupes d’appareils de toutes les organisations",
+      "createPartnerGroup": "Nouveau groupe à l’échelle du partenaire",
+      "createGroupInOrganization": "Nouveau groupe dans {{organization}}",
+      "createGroupSavedNote": "Le groupe est enregistré sous Appareils > Groupes, même si vous ne l’appliquez pas ici.",
+      "groupPrecedence": "Une affectation à un groupe d’appareils prime sur les affectations de site et d’organisation, y compris celles d’autres politiques, pour les fonctionnalités que définit cette politique. Entre deux groupes, le numéro de priorité le plus bas l’emporte."
     },
     "reachCount": {
       "devices_one": "{{count}} appareil",
