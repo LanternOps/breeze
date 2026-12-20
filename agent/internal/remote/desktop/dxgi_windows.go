@@ -4,6 +4,7 @@ package desktop
 
 import (
 	"fmt"
+	"image"
 	"log/slog"
 	"runtime"
 	"sync"
@@ -166,6 +167,12 @@ type dxgiCapturer struct {
 	texHeight int
 	rotation  uint32 // DXGI_MODE_ROTATION (0=unspecified, 1=identity, 2=90, 3=180, 4=270)
 	inited    bool
+	// outputMonitor is the HMONITOR of the duplicated output, from
+	// IDXGIOutput::GetDesc (0 if unknown), and outputRect its desktop
+	// rectangle in virtual-screen coordinates. The one-shot GDI fallback
+	// blits exactly this rectangle, and only while the monitor still has it.
+	outputMonitor uintptr
+	outputRect    image.Rectangle
 
 	// True when CaptureTexture has an in-flight AcquireNextFrame that hasn't been released yet.
 	textureFrameAcquired bool
@@ -327,6 +334,16 @@ func (c *dxgiCapturer) initDXGI() error {
 		return fmt.Errorf("IDXGIAdapter::EnumOutputs: %w", err)
 	}
 
+	// Record which monitor this output is. Non-fatal: 0 only disables the
+	// one-shot GDI fallback, which cannot then prove it reads this output.
+	var outDesc dxgiOutputDesc
+	var outputMonitor uintptr
+	var outputRect image.Rectangle
+	if hrOut, _, _ := syscall.SyscallN(comVtblFn(output, dxgiOutputGetDesc), output, uintptr(unsafe.Pointer(&outDesc))); int32(hrOut) >= 0 {
+		outputMonitor = outDesc.Monitor
+		outputRect = image.Rect(int(outDesc.Left), int(outDesc.Top), int(outDesc.Right), int(outDesc.Bottom))
+	}
+
 	// QueryInterface → IDXGIOutput1
 	var output1 uintptr
 	_, err = comCall(output, vtblQueryInterface,
@@ -461,6 +478,8 @@ func (c *dxgiCapturer) initDXGI() error {
 	c.width = alignedW
 	c.height = alignedH
 	c.rotation = rot
+	c.outputMonitor = outputMonitor
+	c.outputRect = outputRect
 	c.inited = true
 
 	slog.Info("DXGI Desktop Duplication initialized",

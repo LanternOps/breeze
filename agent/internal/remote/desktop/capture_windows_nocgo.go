@@ -43,9 +43,11 @@ var displayDeviceName = syscall.StringToUTF16Ptr("DISPLAY")
 // LazyProc.Call and returns it.
 type winGDIFrameOps struct{}
 
-func (winGDIFrameOps) BitBlt(dstDC uintptr, width, height int, srcDC uintptr, rop uint32) (bool, error) {
+func (winGDIFrameOps) BitBlt(dstDC uintptr, width, height int, srcDC uintptr, srcX, srcY int, rop uint32) (bool, error) {
+	// Negative origins (a monitor left of or above the primary) sign-extend
+	// through uintptr; BitBlt reads the low 32 bits as a signed int.
 	ret, _, errno := procBitBlt.Call(dstDC, 0, 0, uintptr(width), uintptr(height),
-		srcDC, 0, 0, uintptr(rop))
+		srcDC, uintptr(srcX), uintptr(srcY), uintptr(rop))
 	return ret != 0, errno
 }
 
@@ -73,6 +75,12 @@ type gdiCapturer struct {
 	config CaptureConfig
 	mu     sync.Mutex
 
+	// region, when not empty, is the part of the virtual screen to capture
+	// (one monitor's rectangle, virtual-screen coordinates). Empty means the
+	// primary screen, sized by GetSystemMetrics, which is what every streaming
+	// owner uses. Fixed at construction; only the one-shot fallback sets it.
+	region image.Rectangle
+
 	// thread runs all GDI work; state is touched only inside thread.Do.
 	// Both are nil until the first capture, and again after Close or after a
 	// thread is retired (see recycleThreadLocked).
@@ -86,7 +94,7 @@ type gdiCapturer struct {
 
 // startThreadLocked starts the capture thread. Caller holds c.mu.
 func (c *gdiCapturer) startThreadLocked() {
-	st := &gdiThreadState{}
+	st := &gdiThreadState{region: c.region}
 	c.state = st
 	c.thread = startLockedThread(st.shutdown)
 	// Safety net only: every owner Closes its capturer, but a capturer that is
