@@ -50,4 +50,13 @@ describe('reportConfigSchemas (#3198 W02, spec §6)', () => {
       expect((routeSchemas as Record<string, unknown>)[name], name).toBe(schema);
     }
   });
+
+  it('accepts filters.groupIds (<=100 guids) on legacy types and refuses 101', () => {
+    const guid = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
+    const ids = Array.from({ length: 100 }, (_, i) => guid(i));
+    const parsed = legacyReportConfigSchema.parse({ filters: { groupIds: ids } });
+    expect(parsed.filters?.groupIds).toEqual(ids);
+    expect(legacyReportConfigSchema.safeParse({ filters: { groupIds: [...ids, guid(100)] } }).success).toBe(false);
+    expect(legacyReportConfigSchema.safeParse({ filters: { groupIds: ['not-a-guid'] } }).success).toBe(false);
+  });
 });
