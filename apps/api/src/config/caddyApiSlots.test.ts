@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { breezeAiSlot, ROUTED_SLOT_MAX_LENGTH, splitApiSlots, isRoutableSlot } from './env';
+import { breezeAiSlot, ROUTED_SLOT_MAX_LENGTH, splitApiSlots, isRoutableSlot, trimSlotValue } from './env';
 import { AI_PINNED_PATHS, AI_PINNED_STREAMING_PATHS } from '../services/apiSlots';
 
 /**
@@ -15,7 +15,6 @@ import { AI_PINNED_PATHS, AI_PINNED_STREAMING_PATHS } from '../services/apiSlots
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const RENDERER = path.join(REPO_ROOT, 'docker/render-caddy-api-slots.sh');
 const PROD = path.join(REPO_ROOT, 'docker/Caddyfile.prod');
-const TEST_STACK = path.join(REPO_ROOT, 'docker/Caddyfile.multi-api.test');
 
 const tmp = mkdtempSync(path.join(tmpdir(), 'caddy-api-slots-'));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -47,10 +46,18 @@ function handler(lines: string[], opener: string): string[] {
 const asShipped = (lines: string[], upstream: string, shipped: string) =>
   lines.map((l) => (l === `reverse_proxy ${upstream}:3001 {` ? shipped : l));
 
-/** The rendered lines that are not in the input; every input line must still be there, in order. */
+/**
+ * The shipped file as it reads with its API upstream balanced (#14260): each
+ * `reverse_proxy api:3001 {` becomes `reverse_proxy {` plus `import api_pool`,
+ * nothing else.
+ */
+const pooledInput = (text: string) => text.replace(/^([ \t]*)reverse_proxy api:3001 \{$/gm,
+  (_m, indent: string) => `${indent}reverse_proxy {\n${indent}${indent.startsWith('\t') ? '\t' : '  '}import api_pool`);
+
+/** The rendered lines that are not in the (pooled) input; every input line must still be there, in order. */
 function added(rendered: string, file = PROD): string {
   const out: string[] = [];
-  const input = readFileSync(file, 'utf8').split('\n');
+  const input = pooledInput(readFileSync(file, 'utf8')).split('\n');
   // From the end, so an added block is not split by a line it shares with the input.
   let i = input.length - 1;
   for (const line of rendered.split('\n').reverse()) {
@@ -67,11 +74,13 @@ describe('the proxy file rendered from BREEZE_API_SLOTS', () => {
     // BREEZE_AI_SLOT names nothing without slots, whatever it says (#13656 W4d).
     expect(render(slots, PROD, 'api-2')).toBe(readFileSync(PROD, 'utf8'));
     expect(render(slots, PROD, 'NOT A SLOT')).toBe(readFileSync(PROD, 'utf8'));
-    expect(render(slots, TEST_STACK, 'api-2')).toBe(readFileSync(TEST_STACK, 'utf8'));
   });
 
-  it('the shipped proxy file itself routes no slot', () => {
-    expect(readFileSync(PROD, 'utf8')).not.toMatch(/apiSlot|X-Breeze-Api-Slot/);
+  it('the shipped proxy file itself routes no slot and balances nothing', () => {
+    const text = readFileSync(PROD, 'utf8');
+    expect(text).not.toMatch(/apiSlot|X-Breeze-Api-Slot/);
+    // One API upstream, as on main: the pool exists only in a rendered file (#14260).
+    expect(text).not.toMatch(/api_pool|apiUpgrade|lb_policy|health_uri|stream_close_delay/);
   });
 
   it('two slots add one route each and the refusal of any other, and change nothing else', () => {
@@ -87,7 +96,7 @@ describe('the proxy file rendered from BREEZE_API_SLOTS', () => {
     expect(handler(slot, 'handle @remoteAccessClosed {')).toEqual(handler(lines, 'handle @remoteAccessClosed {'));
     expect(handler(slot, 'handle {')
       .filter((l) => l !== 'header_up X-Breeze-Api-Slot api-1')
-      .map((l) => (l === 'reverse_proxy api-1:3001 {' ? 'reverse_proxy api:3001 {' : l))).toEqual(handler(lines, 'handle @api {'));
+      .map((l) => (l === 'reverse_proxy api-1:3001 {' ? 'reverse_proxy {' : l))).toEqual(handler(lines, 'handle @api {').filter((l) => l !== 'import api_pool'));
   });
 
   it('routes the remote-session families and the live session list, and no agent route', () => {
@@ -108,6 +117,37 @@ describe('the proxy file rendered from BREEZE_API_SLOTS', () => {
     }
   });
 
+  // #14260 (review of #14432): the renderer separates slots only by commas,
+  // spaces, tabs, CRs and LFs. Any other whitespace, which JavaScript's `\s`
+  // and `trim()` also match, is part of a name there and makes it invalid; the
+  // API must refuse the same values, and with the renderer's byte check the
+  // answer does not depend on which awk runs it (the proxy image has BusyBox).
+  const UNUSUAL_WHITESPACE = ['\u000b', '\u000c', '\u00a0', '\u2028', '\u3000', '\ufeff'];
+
+  it.each(UNUSUAL_WHITESPACE)('refuses a slot list separated or padded by %j, as the API does', (ws) => {
+    for (const slots of [`api-1${ws}api-2`, `api-1,${ws}api-2`, `${ws}api-1`, ws]) {
+      const names = splitApiSlots(slots);
+      expect(names.length > 0 && !names.every(isRoutableSlot), `API: ${JSON.stringify(slots)}`).toBe(true);
+      expect(refusal(slots), `renderer: ${JSON.stringify(slots)}`).toMatchObject({ failed: true, stdout: '' });
+    }
+  });
+
+  it.each(UNUSUAL_WHITESPACE)('refuses BREEZE_AI_SLOT padded by %j, as the API does', (ws) => {
+    const names = splitApiSlots('api-1,api-2');
+    for (const aiSlot of [`${ws}api-2`, `api-2${ws}`]) {
+      expect(names.includes(trimSlotValue(aiSlot)), `API: ${JSON.stringify(aiSlot)}`).toBe(false);
+      expect(refusal('api-1,api-2', PROD, aiSlot), `renderer: ${JSON.stringify(aiSlot)}`).toMatchObject({ failed: true, stdout: '' });
+    }
+  });
+
+  it('both accept the separators they share: commas, spaces, tabs, CRs and LFs', () => {
+    for (const slots of ['api-1,api-2', ' api-1 \t api-2 ', 'api-1\r\napi-2', ',api-1,,api-2,']) {
+      expect(splitApiSlots(slots), JSON.stringify(slots)).toEqual(['api-1', 'api-2']);
+      expect(refusal(slots).failed, JSON.stringify(slots)).toBe(false);
+    }
+    expect(trimSlotValue(' \t api-2\r\n')).toBe('api-2');
+  });
+
   it.each([
     ['the API route', '  handle @api {'], ['the remote-access barrier', '  handle @remoteAccessClosed {'], ['the tunnel site', '{$TUNNEL_SITE_ADDRESS'],
     ['the streaming route', '  handle @streaming {'], ['the streaming matcher', '  @streaming {'],
@@ -120,34 +160,148 @@ describe('the proxy file rendered from BREEZE_API_SLOTS', () => {
     expect(refusal('', file).failed, 'with no slots there is nothing to find').toBe(false);
   });
 
-  it('the test stack gets the same routes', () => {
-    expect(added(render('api-1,api-2', TEST_STACK), TEST_STACK)).toBe(added(render('api-1,api-2')));
-  });
+  // #14260 (W5a): the shipped multi-API proxy. Every route that reached `api`
+  // reaches every slot's process through one health-checked pool, as #14533
+  // settled it in the two-process suite (proxyUpstreams.test.ts holds the
+  // behaviour; the suite runs this rendered file).
+  describe('the upstream pool with slots (#14260)', () => {
+    const POOLED = ['handle @streaming {', 'handle @oauth {', 'handle @oauthWellKnown {', 'handle @apiUpgrade {', 'handle @api {'];
 
-  // #14533: what the test stack's proxy runs with, after rendering.
-  it('the test stack keeps its health thresholds and separate upgrade rotation; slot routes stay on one process', () => {
-    const rendered = render('api-1,api-2', TEST_STACK);
-    const lines = directives(rendered);
-    const pool = handler(lines, '(api_pool) {');
-    expect(pool).toContain('health_fails 2');
-    expect(pool).toContain('health_passes 2');
-    expect(pool).toContain('health_uri /health/serving');
-    for (const opener of ['handle @apiSlot_api-1 {', 'handle @apiSlot_api-2 {', 'handle @aiPinned {', 'handle @aiPinnedStreaming {']) {
-      expect(handler(lines, opener), opener).not.toContain('import api_pool');
-    }
-    const raw = rendered.split('\n');
-    const at = (line: string) => raw.indexOf(line);
-    expect(at('  @apiUpgrade {')).toBeGreaterThan(at('  handle @apiSlotUnknown {'));
-    expect(at('  @apiUpgrade {')).toBeGreaterThan(at('  handle @aiPinned {'));
-    expect(at('  handle @apiUpgrade {')).toBeLessThan(at('  handle @api {'));
+    it('no route of the rendered file names the one-process upstream; each API route imports the pool once', () => {
+      const rendered = render('api-1,api-2');
+      expect(rendered).not.toMatch(/reverse_proxy api:3001/);
+      const lines = directives(rendered);
+      for (const opener of POOLED) expect(handler(lines, opener).filter((l) => l === 'import api_pool'), opener).toHaveLength(1);
+      const tunnel = rendered.split('\n').slice(rendered.split('\n').findIndex((l) => l.startsWith('{$TUNNEL_SITE_ADDRESS')));
+      expect(handler(directives(tunnel.join('\n')), 'handle {').filter((l) => l === 'import api_pool')).toHaveLength(1);
+      // Exactly those six; the slot and AI routes stay on their one process.
+      expect(lines.filter((l) => l === 'import api_pool')).toHaveLength(POOLED.length + 1);
+      for (const opener of ['handle @apiSlot_api-1 {', 'handle @apiSlot_api-2 {', 'handle @aiPinned {', 'handle @aiPinnedStreaming {']) {
+        expect(handler(lines, opener), opener).not.toContain('import api_pool');
+      }
+    });
+
+    it('the pool lists every slot on port 3001 and carries the settled balancing and health check', () => {
+      expect(handler(directives(render(' api-1 , api-2  api-3 ')), '(api_pool) {')).toEqual([
+        'to api-1:3001 api-2:3001 api-3:3001',
+        // #14533: round robin, not least_conn (it counts held agent sockets).
+        'lb_policy round_robin',
+        // Process-local probe, never /ready (a fault every process shares emptied the pool).
+        'health_uri /health/serving',
+        'health_interval 2s',
+        'health_timeout 2s',
+        // The decision on #14260: two failures eject, two passes return.
+        'health_fails 2',
+        'health_passes 2',
+        // A `caddy reload` leaves proxied sockets open up to 5 minutes instead of closing them all at once.
+        'stream_close_delay 5m',
+        // #14260: a request whose connection to a process failed is sent to
+        // another one; a request that reached a process is never sent again.
+        'lb_retries 2',
+        'lb_retry_match {',
+        'expression false',
+        '}',
+        // A connection is never reused, so Go's transport never re-sends a GET
+        // on a new connection after a kept one closed (that re-send is what a
+        // dial-only retry replayed with keep-alive on, #14545).
+        'transport http {',
+        'keepalive off',
+        '}',
+      ]);
+    });
+
+    it('retries only a request that never reached a process, and ejects on nothing but its own check', () => {
+      const rendered = render('api-1,api-2');
+      expect(rendered).not.toMatch(/lb_try_|fail_duration|max_fails|unhealthy_/);
+      expect(rendered.match(/^ *lb_retries /gm)).toHaveLength(1);
+      expect(rendered.match(/^ *keepalive off$/gm)).toHaveLength(1);
+    });
+
+    it('the snippet is defined before the site that imports it, at the top level', () => {
+      const raw = render('api-1,api-2').split('\n');
+      const at = raw.indexOf('(api_pool) {');
+      expect(at).toBeGreaterThan(raw.findIndex((l) => l === '}')); // after the global options block
+      expect(at).toBeLessThan(raw.findIndex((l) => l.startsWith('{$CADDY_SITE_ADDRESS')));
+    });
+
+    it('WebSocket upgrades on the API route take a rotation of their own, through the API route\'s exact handler', () => {
+      const rendered = render('api-1,api-2');
+      const lines = directives(rendered);
+      const apiPaths = lines.find((l) => l.startsWith('@api path '))!.slice('@api path '.length);
+      // Both headers, as Node and Caddy's own proxy require for an upgrade.
+      expect(handler(lines, '@apiUpgrade {')).toEqual([
+        `path ${apiPaths}`,
+        'header_regexp Upgrade (?i)^websocket$',
+        'header_regexp Connection (?i)(^|,)\\s*upgrade\\s*(,|$)',
+      ]);
+      expect(handler(lines, 'handle @apiUpgrade {')).toEqual(handler(lines, 'handle @api {'));
+      // After the slot and AI routes (they win and stay on one process), before the API route.
+      const raw = rendered.split('\n');
+      const at = (line: string) => raw.indexOf(line);
+      expect(at('  @apiUpgrade {')).toBeGreaterThan(at('  handle @apiSlotUnknown {'));
+      expect(at('  @apiUpgrade {')).toBeGreaterThan(at('  handle @aiPinned {'));
+      expect(at('  @apiUpgrade {')).toBeGreaterThan(at(`  @api path ${apiPaths}`));
+      expect(at('  handle @apiUpgrade {')).toBeLessThan(at('  handle @api {'));
+    });
+
+    it('a pooled route is the shipped route with only the upstream swapped for the pool', () => {
+      const shipped = directives(readFileSync(PROD, 'utf8'));
+      const lines = directives(render('api-1,api-2'));
+      for (const opener of ['handle @streaming {', 'handle @oauth {', 'handle @oauthWellKnown {', 'handle @api {']) {
+        expect(handler(lines, opener)
+          .map((l) => (l === 'reverse_proxy {' ? 'reverse_proxy api:3001 {' : l))
+          .filter((l) => l !== 'import api_pool'), opener).toEqual(handler(shipped, opener));
+      }
+    });
+
+    it.each([
+      ['an inline upstream', '    reverse_proxy api:3001\n'],
+      ['a scheme', '    reverse_proxy http://api:3001 {\n    }\n'],
+      ['a `to` line', '    reverse_proxy {\n      to api:3001\n    }\n'],
+    ])('refuses a file with an API upstream it cannot pool: %s', (_name, extra) => {
+      const file = path.join(tmp, 'Caddyfile.inline');
+      const anchor = '    reverse_proxy api:3001 {\n      # I6: reaches the API origin';
+      writeFileSync(file, readFileSync(PROD, 'utf8').replace(anchor, `${extra}${anchor}`));
+      expect(refusal('api-1', file)).toMatchObject({ failed: true, stdout: '' });
+      expect(refusal('', file).failed, 'with no slots there is nothing to pool').toBe(false);
+    });
+
+    it('refuses a file with no API upstream to pool', () => {
+      const file = path.join(tmp, 'Caddyfile.noupstream');
+      writeFileSync(file, readFileSync(PROD, 'utf8').replaceAll('reverse_proxy api:3001 {', 'reverse_proxy web:4321 {'));
+      expect(refusal('api-1', file)).toMatchObject({ failed: true, stdout: '' });
+    });
+
+    it('an input that defines its own pool keeps it: no second pool, no upgrade route, no upstream rewritten', () => {
+      const file = path.join(tmp, 'Caddyfile.ownpool');
+      const text = readFileSync(PROD, 'utf8').replace('{$CADDY_SITE_ADDRESS::80} {', '(api_pool) {\n  to api:3001\n}\n\n{$CADDY_SITE_ADDRESS::80} {');
+      writeFileSync(file, text);
+      const rendered = execFileSync('sh', [RENDERER, file], { encoding: 'utf8', env: env('api-1,api-2') });
+      expect(rendered.match(/^\(api_pool\) \{$/gm)).toHaveLength(1);
+      expect(rendered).not.toMatch(/@apiUpgrade|lb_retries/);
+      expect(rendered.match(/^ *reverse_proxy api:3001 \{$/gm)?.length).toBe(text.match(/^ *reverse_proxy api:3001 \{$/gm)?.length);
+    });
+
+    it('the tunnel site is the shipped tunnel site with only the upstream swapped for the pool', () => {
+      const tunnelSite = (text: string) => {
+        const lines = directives(text);
+        return handler(lines, lines.find((l) => l.startsWith('{$TUNNEL_SITE_ADDRESS'))!);
+      };
+      const catchAll = (text: string) => handler(tunnelSite(text), 'handle {');
+      expect(catchAll(render('api-1,api-2'))
+        .map((l) => (l === 'reverse_proxy {' ? 'reverse_proxy api:3001 {' : l))
+        .filter((l) => l !== 'import api_pool'))
+        .toEqual(catchAll(readFileSync(PROD, 'utf8')));
+      expect(catchAll(render('api-1,api-2'))).toContain('import api_pool');
+    });
   });
 
   describe('AI sessions on one process (#13656 W4d)', () => {
     const matcherPaths = (rendered: string, name: string) =>
       rendered.split('\n').find((l) => l.startsWith(`  @${name} path `))!.trim().split(' ').slice(2);
 
-    it.each([[PROD], [TEST_STACK]])('two slots: the AI families go to the first slot, from the API and the streaming route (%s)', (file) => {
-      const rendered = render('api-1,api-2', file);
+    it('two slots: the AI families go to the first slot, from the API and the streaming route', () => {
+      const rendered = render('api-1,api-2');
       expect(matcherPaths(rendered, 'aiPinned')).toEqual([...AI_PINNED_PATHS]);
       expect(matcherPaths(rendered, 'aiPinnedStreaming')).toEqual([...AI_PINNED_STREAMING_PATHS]);
       const lines = directives(rendered);

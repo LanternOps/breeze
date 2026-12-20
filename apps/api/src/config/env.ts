@@ -912,9 +912,20 @@ export function breezeInstanceSlot(): string | null {
  */
 export const ROUTED_SLOT_MAX_LENGTH = 25;
 
-/** The entries of a `BREEZE_API_SLOTS` value, separated by commas or whitespace, unchecked. */
+/**
+ * The entries of a `BREEZE_API_SLOTS` value, separated by commas, spaces, tabs,
+ * CRs or LFs, unchecked. Exactly the separators of
+ * docker/render-caddy-api-slots.sh (#14260): any other whitespace (a vertical
+ * tab, a no-break space…) stays inside an entry, which is then not a valid
+ * name, so the API refuses every list the proxy renderer refuses.
+ */
 export function splitApiSlots(raw: string | undefined): string[] {
-  return (raw ?? '').split(/[\s,]+/).filter(Boolean);
+  return (raw ?? '').split(/[ \t\r\n,]+/).filter(Boolean);
+}
+
+/** A slot-valued variable with surrounding spaces, tabs, CRs and LFs dropped, as the proxy renderer reads it (#14260). */
+export function trimSlotValue(raw: string | undefined): string {
+  return (raw ?? '').replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '');
 }
 
 export function isRoutableSlot(value: string): boolean {
@@ -943,7 +954,7 @@ export function breezeApiSlots(): string[] {
 export function breezeAiSlot(): string | null {
   const slots = breezeApiSlots();
   if (slots.length === 0) return null;
-  const named = (process.env.BREEZE_AI_SLOT ?? '').trim();
+  const named = trimSlotValue(process.env.BREEZE_AI_SLOT);
   return slots.includes(named) ? named : slots[0]!;
 }
 

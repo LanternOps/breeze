@@ -39,6 +39,7 @@ import {
   isValidInstanceSlot,
   ROUTED_SLOT_MAX_LENGTH,
   splitApiSlots,
+  trimSlotValue,
 } from './env';
 
 const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -3062,7 +3063,7 @@ const envSchema = envObjectSchema
       }
       // #13656 W4d. The proxy renders its AI route from the same value: a name it
       // has no route to would leave AI sessions on no process at all.
-      const aiSlotRaw = (data.BREEZE_AI_SLOT ?? '').trim();
+      const aiSlotRaw = trimSlotValue(data.BREEZE_AI_SLOT);
       if (aiSlotRaw && !apiSlots.includes(aiSlotRaw)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,

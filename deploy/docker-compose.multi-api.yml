@@ -1,0 +1,201 @@
+# Breeze RMM - several API processes on one host (#13656, wave W5a). OPT-IN, BETA.
+#
+# An override for the root docker-compose.yml (self-hosted, bundled database).
+# Without this file nothing below exists and a one-process install is unchanged.
+#
+#   docker compose -f docker-compose.yml -f deploy/docker-compose.multi-api.yml up -d
+#
+# Run from the directory that holds docker-compose.yml, with that file first:
+# Compose resolves the paths below, and `extends`, against it. Needs Docker
+# Compose 2.24.4 or later (`!reset`).
+#
+# What it runs: the shipped `api` service as slot `api-1`, `api-2` beside it,
+# both `BREEZE_ROLE=api` (HTTP and agent sockets, no global jobs), and the
+# `worker` (global jobs; on here, opt-in otherwise). The proxy balances API
+# traffic over the slots and routes remote-session traffic to the process that
+# holds the agent: docker/render-caddy-api-slots.sh renders that from the
+# shipped docker/Caddyfile.prod when the proxy starts.
+#
+# Before enabling: the release that carries slot-aware clients (desktop viewer,
+# web console) must be the minimum your technicians run. An older viewer or a
+# cached web bundle fails remote sessions about half the time on a server with
+# slots (plan W3a2, "Installed clients of an older release").
+#
+# Variables (.env):
+#   BREEZE_API_SLOTS         default `api-1,api-2`; the proxy and every API
+#                            process read the same value. List exactly the
+#                            slots that run: a process whose slot is not listed
+#                            refuses to start, and a listed slot with no process
+#                            is a pool entry that never passes its check.
+#   BREEZE_AI_SLOT           the process that serves every AI session; empty is
+#                            the first slot. While it is down, AI requests fail
+#                            (502 from the proxy) and everything else works.
+#   BREEZE_API_DB_POOL_MAX   database pool of each API process (default 15; the
+#                            worker keeps DB_POOL_MAX). Never below 10.
+#   POSTGRES_MAX_CONNECTIONS default 200 here (100 without this file). Check it:
+#       node scripts/check-db-connection-budget.mjs --enforce --env-file .env \
+#         -f docker-compose.yml -f deploy/docker-compose.multi-api.yml
+#     (with the same --profile flags as below, if any). Two to four API
+#     processes fit 200 with the defaults.
+#
+# Three or four processes: `api-3` and `api-4` are here behind profiles of the
+# same name. Set BREEZE_API_SLOTS=api-1,api-2,api-3 (and api-4) and add
+# `--profile api-3` (and `--profile api-4`) to every docker compose command, or
+# COMPOSE_PROFILES=api-3,api-4 in .env. More than four needs a larger database
+# budget than this file plans for.
+#
+# Back to one process: `docker compose -f docker-compose.yml -f
+# deploy/docker-compose.multi-api.yml stop worker api-2` (and api-3, api-4 if
+# you run them), then `docker compose -f docker-compose.yml up -d
+# --remove-orphans`. Stop the worker too: it runs only because of this file,
+# and `api` goes back to BREEZE_ROLE=all, which runs the global jobs itself.
+# That `up` recreates `api`, `caddy` (the plain shipped file) and `postgres`
+# (back to 100 connections, so the database restarts). Agents on the stopped
+# processes reconnect to the one that is left. The `api_shared` volume stays;
+# nothing reads it without this file.
+#
+# The proxy runs the file it rendered at start, /tmp/Caddyfile. To reload it
+# by hand: `caddy reload --config /tmp/Caddyfile --adapter caddyfile`;
+# reloading /etc/caddy/Caddyfile would drop the slot routes and the pool.
+#
+# Not in this file yet: a rolling deploy that drains a process first (W5c). A
+# `docker compose up -d` after an upgrade recreates each API container without
+# a drain, as with one process.
+
+# Every API process: the shipped `api` service plus these.
+x-api-process-env: &api-process-env
+  BREEZE_ROLE: api
+  DB_POOL_MAX: ${BREEZE_API_DB_POOL_MAX:-15}
+  # Only a V3 viewer ticket names the process to connect to (plan W3a1).
+  BREEZE_REMOTE_TICKET_V3: "true"
+  BREEZE_API_SLOTS: &api-slots ${BREEZE_API_SLOTS:-api-1,api-2}
+  BREEZE_AI_SLOT: &ai-slot ${BREEZE_AI_SLOT:-}
+  # Per-host shared storage (#14253): what one process writes, another reads.
+  SOFTWARE_UPLOAD_DIR: /var/lib/breeze-shared/uploads
+  SOFTWARE_UPLOAD_DIR_SHARED: "true"
+  SCREENSHOT_STORAGE_DIR: /var/lib/breeze-shared/screenshots
+  CLAUDE_CONFIG_DIR: /var/lib/breeze-shared/claude
+  AI_TRANSCRIPT_DIR_SHARED: "true"
+
+# api-2 and every further slot. `extends` because a YAML anchor cannot reach the
+# shipped file: each inherits every variable, secret, volume and health check of
+# the shipped `api` service, so the processes can only differ in what this file
+# says.
+x-api-process: &api-process
+  extends:
+    file: docker-compose.yml
+    service: api
+  environment: &api-process-environment
+    <<: *api-process-env
+  volumes:
+    - api_shared:/var/lib/breeze-shared
+  depends_on:
+    api-shared-init:
+      condition: service_completed_successfully
+    # One boot at a time: migrations take a lock, the boot seeds do not (W4f).
+    api:
+      condition: service_healthy
+
+services:
+  # Slot 1. Keeps the service name and container of a one-process install: web,
+  # portal and the proxy depend on it, and web and portal server-side rendering
+  # call `api:3001` directly, so those calls stay on this process (as before,
+  # with the proxy's trust rules unchanged).
+  api:
+    environment:
+      <<: *api-process-env
+      BREEZE_INSTANCE_SLOT: api-1
+    volumes:
+      - api_shared:/var/lib/breeze-shared
+    depends_on:
+      api-shared-init:
+        condition: service_completed_successfully
+    # The proxy reaches a slot by its name.
+    networks:
+      breeze:
+        aliases: [api-1]
+
+  api-2:
+    <<: *api-process
+    container_name: breeze-api-2
+    environment:
+      <<: *api-process-environment
+      BREEZE_INSTANCE_SLOT: api-2
+
+  api-3:
+    <<: *api-process
+    profiles: [api-3]
+    container_name: breeze-api-3
+    environment:
+      <<: *api-process-environment
+      BREEZE_INSTANCE_SLOT: api-3
+
+  api-4:
+    <<: *api-process
+    profiles: [api-4]
+    container_name: breeze-api-4
+    environment:
+      <<: *api-process-environment
+      BREEZE_INSTANCE_SLOT: api-4
+
+  # A new named volume belongs to root; the API image runs as `hono`. Creates the
+  # directories and hands them over, not recursively, at every start.
+  api-shared-init:
+    image: ${BREEZE_API_IMAGE_REF:?Set BREEZE_API_IMAGE_REF to a digest-pinned image ref}
+    platform: ${DOCKER_PLATFORM:-linux/amd64}
+    container_name: breeze-api-shared-init
+    user: "0:0"
+    entrypoint: ["sh", "-ec"]
+    command:
+      - |
+        mkdir -p /shared/uploads /shared/screenshots /shared/claude
+        chown hono:nodejs /shared /shared/uploads /shared/screenshots /shared/claude
+    volumes:
+      - api_shared:/shared
+    restart: "no"
+    networks:
+      - breeze
+
+  # An `api` process starts no global workers, so exactly one worker must run.
+  worker:
+    profiles: !reset []
+    # Global jobs delete files the API processes wrote (screenshot expiry).
+    environment:
+      SOFTWARE_UPLOAD_DIR: /var/lib/breeze-shared/uploads
+      SOFTWARE_UPLOAD_DIR_SHARED: "true"
+      SCREENSHOT_STORAGE_DIR: /var/lib/breeze-shared/screenshots
+      CLAUDE_CONFIG_DIR: /var/lib/breeze-shared/claude
+      AI_TRANSCRIPT_DIR_SHARED: "true"
+    volumes:
+      - api_shared:/var/lib/breeze-shared
+    depends_on:
+      api-shared-init:
+        condition: service_completed_successfully
+      # The API migrates and seeds the database.
+      api:
+        condition: service_healthy
+
+  # Renders the slot routes, the AI pin and the API pool into the shipped file
+  # at start (docker/render-caddy-api-slots.sh says what each does). It waits
+  # for slot 1 only, as before: a process that fails its start must not keep
+  # the proxy down; the pool's health check keeps it out instead.
+  caddy:
+    environment:
+      BREEZE_API_SLOTS: *api-slots
+      BREEZE_AI_SLOT: *ai-slot
+    entrypoint: ["sh", "-ec"]
+    command:
+      - |
+        sh /etc/caddy/render-caddy-api-slots.sh /etc/caddy/Caddyfile > /tmp/Caddyfile
+        exec caddy run --config /tmp/Caddyfile --adapter caddyfile
+    volumes:
+      - ./docker/render-caddy-api-slots.sh:/etc/caddy/render-caddy-api-slots.sh:ro
+
+  # Two API processes at 15 and the worker at 30, plus side connections (72) and
+  # the overlap of a deploy (34), need max_connections of at least 133 for
+  # them to stay within 80 % of it (scripts/check-db-connection-budget.mjs).
+  postgres:
+    command: ['postgres', '-c', 'max_connections=${POSTGRES_MAX_CONNECTIONS:-200}']
+
+volumes:
+  api_shared:
