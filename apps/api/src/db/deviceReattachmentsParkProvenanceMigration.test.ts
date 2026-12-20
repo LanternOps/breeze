@@ -5,7 +5,7 @@ import { getTableConfig } from 'drizzle-orm/pg-core';
 import { deviceReattachments } from './schema/deviceReattachments';
 
 const FILE = path.resolve(
-  __dirname, '../../migrations/2027-02-22-110000-device-reattachments-park-provenance.sql',
+  __dirname, '../../migrations/2027-02-23-110000-device-reattachments-park-provenance.sql',
 );
 
 /**
@@ -13,7 +13,7 @@ const FILE = path.resolve(
  * follow-up). Nullable: rows confirmed before the migration have no value,
  * and the ledger is append-only, so nothing is backfilled.
  */
-describe('2027-02-22-110000-device-reattachments-park-provenance.sql', () => {
+describe('2027-02-23-110000-device-reattachments-park-provenance.sql', () => {
   const sql = readFileSync(FILE, 'utf8');
 
   it('adds both columns idempotently and nullable', () => {
