@@ -178,7 +178,8 @@ describe('observeShadowRun (after legacy run creation)', () => {
     h.resolveTargetsOnce.mockResolvedValue({ deviceIds: [D(1)], devices: [], warnings: [], problems: [] });
     h.responses.push([{ id: CONV }]);
     await observeShadowRun(base);
-    expect(h.resolveTargetsOnce).toHaveBeenCalledWith({ orgId: ORG, partnerId: PARTNER }, { target: { type: 'all' } });
+    // The flow owner is the automation's axes, apart from the run org (#14682).
+    expect(h.resolveTargetsOnce).toHaveBeenCalledWith({ orgId: ORG, partnerId: PARTNER }, { target: { type: 'all' } }, { orgId: ORG, partnerId: PARTNER });
     const r = recorded()!;
     expect(r.update).toContain('shadow_divergences = shadow_divergences + 1');
     expect(r.params).toEqual(expect.arrayContaining(['target_set_mismatch', DIGEST]));

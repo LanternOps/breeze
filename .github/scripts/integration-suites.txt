@@ -233,8 +233,11 @@ suite flow sources apps/api/src/services/aiModels/connectionFactory.ts
 suite flow sources apps/api/src/services/aiModels/resolveModel.ts
 suite flow sources apps/api/src/services/aiTools.ts
 suite flow sources apps/api/src/services/automationRuntime.ts
+suite flow sources apps/api/src/services/automationRuntimePartnerGroups.ts
 suite flow sources apps/api/src/services/orgMergeCustomExecutors.ts
 suite flow sources apps/api/src/services/orgMergeExecutors.ts
+suite flow sources apps/api/src/services/partnerGroupTargets.ts
+suite flow sources apps/api/src/services/partnerWideAccess.ts
 
 # ── m365 ──
 suite m365 tests apps/api/src/__tests__/integration/m365[!a-z0-9]*
