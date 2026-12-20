@@ -1,4 +1,4 @@
-import { AI_AGENT_RUN_STATUSES, TICKET_REPLY_CLASSES, utf8MaxBytes, WISP_PROMOTION_LANES } from '@breeze/shared';
+import { AI_AGENT_RUN_STATUSES, TICKET_REPLY_CLASSES, softwarePolicyRuleSchema, utf8MaxBytes, WISP_PROMOTION_LANES } from '@breeze/shared';
 import { EXPORT_DATASETS } from './aiToolsExportDatasetNames';
 /**
  * AI Tool Input Schemas
@@ -2058,14 +2058,8 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     name: z.string().min(1).max(200).optional(),
     description: z.string().max(4000).optional(),
     mode: z.enum(['allowlist', 'blocklist', 'audit']).optional(),
-    software: z.array(z.object({
-      name: z.string().min(1).max(500),
-      vendor: z.string().max(200).optional(),
-      minVersion: z.string().max(100).optional(),
-      maxVersion: z.string().max(100).optional(),
-      catalogId: uuid.optional(),
-      reason: z.string().max(1000).optional(),
-    })).max(1000).optional(),
+    // One software rule schema for the route and this tool (#7947).
+    software: z.array(softwarePolicyRuleSchema).max(1000).optional(),
     allowUnknown: z.boolean().optional(),
     targetType: z.enum(['organization', 'site', 'device_group', 'devices']).optional(),
     targetIds: z.array(uuid).max(1000).optional(),

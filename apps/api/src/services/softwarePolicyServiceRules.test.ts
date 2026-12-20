@@ -29,7 +29,7 @@ function obs(status: ServiceObservation['status'], ageMs = 60_000, agentSupports
 
 function run(input: {
   violations?: SoftwarePolicyViolation[];
-  rules?: Array<{ name: string; catalogId?: string; vendor?: string; minVersion?: string; maxVersion?: string }>;
+  rules?: Array<{ name: string; catalogId?: string; vendor?: string; minVersion?: string; maxVersion?: string; permittedOnly?: boolean }>;
   matched?: string[];
   names?: string[];
   observations?: Record<string, ServiceObservation>;
@@ -215,6 +215,25 @@ describe('applyServiceRules — modes, constraints, freshness', () => {
       now: NOW,
     });
     expect(out).toEqual([missingB]);
+  });
+});
+
+describe('applyServiceRules — permittedOnly rules (#7947)', () => {
+  const PERMITTED = { ...RULE, permittedOnly: true };
+
+  it('a permittedOnly rule with a catalog id adds no not_running violation', () => {
+    // Installed (inventory matched) but the service is stopped: a required rule
+    // gets not_running; a permitted title is asked for nowhere.
+    expect(run({ rules: [PERMITTED], matched: ['Control D'], observations: { ctrld: obs('stopped') } })).toEqual([]);
+  });
+
+  it('a permittedOnly rule with a catalog id adds no service_unverified violation', () => {
+    expect(run({ rules: [PERMITTED], matched: ['Control D'] })).toEqual([]);
+  });
+
+  it('a required rule with the same service still gets not_running', () => {
+    const out = run({ rules: [RULE], matched: ['Control D'], observations: { ctrld: obs('stopped') } });
+    expect(out).toEqual([expect.objectContaining({ type: 'not_running' })]);
   });
 });
 
