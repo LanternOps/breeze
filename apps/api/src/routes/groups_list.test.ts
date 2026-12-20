@@ -660,10 +660,16 @@ describe('groups routes', () => {
       it('an organization-owned group on the same page still honours ?orgId', async () => {
         signInPartner([ORG_ID, ORG_ID_2]);
         const { where } = await listCounting([makeGroup(), partnerGroup()], []);
+        // One branch per owner kind, each starting at its group-id list; find each by its group id.
+        const branches = where.split('groupId in');
+        const branchOf = (groupId: string) => branches.filter((branch) => branch.includes(groupId));
+        expect(branchOf(GROUP_ID)).toHaveLength(1);
+        expect(branchOf(PARTNER_GROUP_ID)).toHaveLength(1);
         // The organization's group is narrowed to the requested organization...
-        expect(where).toMatch(new RegExp(`${GROUP_ID}.*${narrowedTo(ORG_ID).source}`));
+        expect(branchOf(GROUP_ID)[0]).toMatch(narrowedTo(ORG_ID));
         // ...and the partner-wide group is not.
-        expect(where).not.toMatch(new RegExp(`${PARTNER_GROUP_ID}.*${narrowedTo(ORG_ID).source}`));
+        expect(branchOf(PARTNER_GROUP_ID)[0]).not.toMatch(narrowedTo(ORG_ID));
+        expect(branchOf(PARTNER_GROUP_ID)[0]).toContain(ORG_ID_2);
       });
     });
 
