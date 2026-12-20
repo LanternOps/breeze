@@ -1376,6 +1376,11 @@
     "activeFilters": "Filtres actifs :"
   },
   "deviceGroupsPage": {
+    "dashboard": {
+      "show": "Afficher sur le tableau de bord",
+      "remove": "Retirer du tableau de bord",
+      "limit": "Votre tableau de bord affiche jusqu’à {{count}} groupes d’appareils. Retirez-en un d’abord."
+    },
     "viewDevices": "Voir les appareils",
     "failedToFetchDeviceGroups": "Impossible de récupérer les groupes d’appareils",
     "windows": "Fenêtres",
@@ -5610,6 +5615,10 @@
     }
   },
   "deviceGroupMenu": {
+    "dashboard": {
+      "show": "Afficher sur le tableau de bord",
+      "remove": "Retirer du tableau de bord"
+    },
     "trigger": "Groupes",
     "title": "Groupes d’appareils",
     "showing": "Affichage",

@@ -354,6 +354,17 @@
         "page": "Sayfa"
       }
     },
+    "groups": {
+      "title": "Cihaz grupları",
+      "empty": "Takip ettiğiniz cihaz gruplarını burada gösterin.",
+      "emptyAction": "Cihaz gruplarını aç",
+      "remove": "Kontrol panelinden kaldır",
+      "otherOrgs_one": "Diğer kuruluşlarda {{count}} tane daha",
+      "otherOrgs_other": "Diğer kuruluşlarda {{count}} tane daha",
+      "evaluated": "Değerlendirildi: {{time}}",
+      "loadFailed": "Bu grupların cihaz sayıları yüklenemedi.",
+      "saveFailed": "Kontrol paneliniz güncellenemedi."
+    },
     "alerts": {
       "title": "Son Uyarılar",
       "viewAll": "Tümünü görüntüle",

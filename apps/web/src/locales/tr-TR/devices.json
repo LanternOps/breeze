@@ -1376,6 +1376,11 @@
     "activeFilters": "Aktif filtreler:"
   },
   "deviceGroupsPage": {
+    "dashboard": {
+      "show": "Kontrol panelinde göster",
+      "remove": "Kontrol panelinden kaldır",
+      "limit": "Kontrol paneliniz en fazla {{count}} cihaz grubu gösterir. Önce birini kaldırın."
+    },
     "viewDevices": "Cihazları görüntüle",
     "failedToFetchDeviceGroups": "Cihaz grupları getirilemedi",
     "windows": "pencereler",
@@ -5610,6 +5615,10 @@
     }
   },
   "deviceGroupMenu": {
+    "dashboard": {
+      "show": "Kontrol panelinde göster",
+      "remove": "Kontrol panelinden kaldır"
+    },
     "trigger": "Gruplar",
     "title": "Cihaz grupları",
     "showing": "Gösteriliyor",

@@ -354,6 +354,17 @@
         "page": "Pagina"
       }
     },
+    "groups": {
+      "title": "Gruppi di dispositivi",
+      "empty": "Mostra qui i gruppi di dispositivi che segui.",
+      "emptyAction": "Apri Gruppi di dispositivi",
+      "remove": "Rimuovi dalla dashboard",
+      "otherOrgs_one": "{{count}} in più in altre organizzazioni",
+      "otherOrgs_other": "{{count}} in più in altre organizzazioni",
+      "evaluated": "Valutato {{time}}",
+      "loadFailed": "Non è stato possibile caricare il numero di dispositivi di questi gruppi.",
+      "saveFailed": "Non è stato possibile aggiornare la dashboard."
+    },
     "alerts": {
       "title": "Avvisi recenti",
       "viewAll": "Visualizza tutto",

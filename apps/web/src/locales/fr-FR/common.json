@@ -354,6 +354,17 @@
         "page": "Écran"
       }
     },
+    "groups": {
+      "title": "Groupes d’appareils",
+      "empty": "Affichez ici les groupes d’appareils que vous suivez.",
+      "emptyAction": "Ouvrir Groupes d’appareils",
+      "remove": "Retirer du tableau de bord",
+      "otherOrgs_one": "{{count}} de plus dans d’autres organisations",
+      "otherOrgs_other": "{{count}} de plus dans d’autres organisations",
+      "evaluated": "Évalué {{time}}",
+      "loadFailed": "Le nombre d’appareils de ces groupes n’a pas pu être chargé.",
+      "saveFailed": "Votre tableau de bord n’a pas pu être mis à jour."
+    },
     "alerts": {
       "title": "Alertes récentes",
       "viewAll": "Voir tout",
