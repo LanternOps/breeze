@@ -427,7 +427,7 @@ describe('DevicesPage — device_list_v2 on', () => {
     expect(importButton.parentElement).toHaveClass('shrink-0');
   });
 
-
+  // #14309: POST /devices/manual, POST /devices/network and both custom-field
   // import routes require devices:write; minting an enrollment key requires
   // organizations:write. A role with neither is offered neither button.
   describe('header Add and Import follow the permissions their routes require (#14309)', () => {
