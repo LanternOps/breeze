@@ -230,6 +230,9 @@ async function cleanupAppendOnlyMlFeedbackEvents() {
 // redundant entries are harmless in a single TRUNCATE, and belt-and-braces if
 // an FK is ever dropped. Don't prune the list to "just roots".
 const CLEANUP_TABLES = [
+  // Global signed-feed cursors (#14137): no tenant FK, so no cascade reaches them; a cursor left
+  // by one test would make the next test's feed look already applied.
+  'signed_feed_cursors',
   // Mutable GLOBAL reference data (multi-currency spec §8, #3779). Not tenant
   // data and not reached by any cascade, so it must be named explicitly or FX
   // rows survive between tests. supported_currencies is NOT here on purpose —

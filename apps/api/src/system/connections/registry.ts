@@ -7,6 +7,8 @@ import {
   workspaceExtensionStatus,
 } from './customStatus';
 import { defineEntry, isFlagOn } from './statusHelpers';
+import { readPatchAdvisoryFeedConfig } from '../../services/patchAdvisories/feedConfig';
+import { parseEd25519PublicKey } from '../../services/signedFeed/keys';
 import type { ConnectionEntry } from './types';
 
 /**
@@ -816,6 +818,39 @@ export const CONNECTION_REGISTRY: readonly ConnectionEntry[] = [
   }),
   // ── integrations ────────────────────────────────────────────────────────
   defineEntry({
+    // #14137 (spec §10.3): an hourly outbound GET of a signed, public manifest. Nothing is sent.
+    // Off until both a URL and a feed key are set; the keys are the feed's own, never the
+    // release-signing keys.
+    id: 'patch-advisory-feed',
+    group: 'integrations',
+    label: 'Patch advisory feed',
+    docsUrl: '/deploy/environment/#patch-advisory-feed',
+    vars: [
+      { name: 'PATCH_ADVISORY_FEED_ENABLED', secret: false },
+      { name: 'PATCH_ADVISORY_FEED_URL', secret: false },
+      { name: 'PATCH_ADVISORY_FEED_PUBLIC_KEYS' },
+    ],
+    status: {
+      kind: 'custom',
+      fn: (env) => {
+        const config = readPatchAdvisoryFeedConfig(env);
+        if (!config.enabled) return { status: 'disabled', reason: 'PATCH_ADVISORY_FEED_ENABLED is off' };
+        if (!config.configured) return { status: 'disabled' };
+        let https = false;
+        try {
+          https = new URL(config.url).protocol === 'https:';
+        } catch {
+          https = false;
+        }
+        if (!https) return { status: 'misconfigured', reason: 'PATCH_ADVISORY_FEED_URL must be an https URL' };
+        if (config.publicKeys.some((key) => parseEd25519PublicKey(key) === null)) {
+          return { status: 'misconfigured', reason: 'PATCH_ADVISORY_FEED_PUBLIC_KEYS holds a value that is not an Ed25519 public key' };
+        }
+        return { status: 'enabled' };
+      },
+    },
+  }),
+  defineEntry({
     id: 'delegant',
     group: 'integrations',
     label: 'Delegant',
@@ -964,6 +999,7 @@ export const SECRET_NAME_EXCEPTIONS: Readonly<Record<string, string>> = {
   API_URL: 'public API origin override for agent downloads',
   PUBLIC_ACTIVATION_BASE_URL: 'public activation-landing origin',
   MAILGUN_BASE_URL: 'public Mailgun API base (US or EU region)',
+  PATCH_ADVISORY_FEED_URL: 'public location of a signed, public feed; credentials, query strings and non-https URLs are refused at runtime',
   S3_ENDPOINT: 'object-storage endpoint host; values with URL userinfo are refused at runtime',
   ARTIFACT_S3_ENDPOINT_US: 'object-storage endpoint host; values with URL userinfo are refused at runtime',
   ARTIFACT_S3_ENDPOINT_EU: 'object-storage endpoint host; values with URL userinfo are refused at runtime',

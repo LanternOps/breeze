@@ -29,6 +29,11 @@ vi.mock('../../services/auditRequestTracking', () => ({
   markRequestAuditWritten: vi.fn(),
 }));
 
+const enqueueFeedSync = vi.hoisted(() => vi.fn(async () => true));
+const readFeedStatus = vi.hoisted(() => vi.fn());
+vi.mock('../../jobs/patchAdvisoryFeedSync', () => ({ enqueuePatchAdvisoryFeedSyncNow: enqueueFeedSync }));
+vi.mock('../../services/patchAdvisories/feedSync', () => ({ readPatchAdvisoryFeedStatus: readFeedStatus }));
+
 import { patchAdvisoryAdminRoutes } from './patchAdvisories';
 import { db } from '../../db';
 import { markRequestAuditWritten } from '../../services/auditRequestTracking';
@@ -287,5 +292,84 @@ describe('patchAdvisoryAdminRoutes', () => {
       expect(audit.details.reason).toBe('bad data');
       expect(markRequestAuditWritten).toHaveBeenCalled();
     });
+  });
+});
+
+describe('patch advisory feed routes (#14137)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.unstubAllEnvs();
+    mfaSatisfied = true;
+  });
+
+  it('GET /feed-status returns the status object', async () => {
+    const status = { enabled: true, configured: false, url: null, publicKeyCount: 0, cursor: null };
+    readFeedStatus.mockResolvedValueOnce(status);
+    const res = await mountApp().request('/admin/patch-advisories/feed-status');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: status });
+  });
+
+  it('POST /feed-sync requires MFA and queues nothing without it', async () => {
+    mfaSatisfied = false;
+    vi.stubEnv('PATCH_ADVISORY_FEED_URL', 'https://feed.example.com/patch-advisories');
+    vi.stubEnv('PATCH_ADVISORY_FEED_PUBLIC_KEYS', 'AAAA');
+    const res = await mountApp().request('/admin/patch-advisories/feed-sync', { method: 'POST' });
+    expect(res.status).toBe(403);
+    expect(enqueueFeedSync).not.toHaveBeenCalled();
+  });
+
+  it('POST /feed-sync is 409 feed_not_configured with no URL or no key, and queues nothing', async () => {
+    vi.stubEnv('PATCH_ADVISORY_FEED_URL', '');
+    vi.stubEnv('PATCH_ADVISORY_FEED_PUBLIC_KEYS', '');
+    let res = await mountApp().request('/admin/patch-advisories/feed-sync', { method: 'POST' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'feed_not_configured' });
+
+    // A release-signing key does not configure the feed.
+    vi.stubEnv('PATCH_ADVISORY_FEED_URL', 'https://feed.example.com/patch-advisories');
+    vi.stubEnv('RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS', 'AAAA');
+    res = await mountApp().request('/admin/patch-advisories/feed-sync', { method: 'POST' });
+    expect(res.status).toBe(409);
+    expect(enqueueFeedSync).not.toHaveBeenCalled();
+    expect(auditValues).not.toHaveBeenCalled();
+  });
+
+  it('POST /feed-sync is 409 feed_disabled when switched off', async () => {
+    vi.stubEnv('PATCH_ADVISORY_FEED_ENABLED', 'false');
+    vi.stubEnv('PATCH_ADVISORY_FEED_URL', 'https://feed.example.com/patch-advisories');
+    vi.stubEnv('PATCH_ADVISORY_FEED_PUBLIC_KEYS', 'AAAA');
+    const res = await mountApp().request('/admin/patch-advisories/feed-sync', { method: 'POST' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'feed_disabled' });
+    expect(enqueueFeedSync).not.toHaveBeenCalled();
+  });
+
+  it('POST /feed-sync queues one run, writes one audit row and answers 202', async () => {
+    vi.stubEnv('PATCH_ADVISORY_FEED_URL', 'https://feed.example.com/patch-advisories');
+    vi.stubEnv('PATCH_ADVISORY_FEED_PUBLIC_KEYS', 'AAAA');
+    const res = await mountApp().request('/admin/patch-advisories/feed-sync', { method: 'POST' });
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ data: { queued: true } });
+    expect(enqueueFeedSync).toHaveBeenCalledTimes(1);
+    expect(auditValues).toHaveBeenCalledTimes(1);
+    expect(auditValues.mock.calls[0]![0]).toMatchObject({
+      action: 'patch.advisory.feed_sync',
+      resourceType: 'patch_advisory',
+      actorId: USER_ID,
+      orgId: null,
+      partnerId: null,
+    });
+    expect(markRequestAuditWritten).toHaveBeenCalled();
+  });
+
+  it('POST /feed-sync is 503 and writes no audit row when the queue is unavailable', async () => {
+    vi.stubEnv('PATCH_ADVISORY_FEED_URL', 'https://feed.example.com/patch-advisories');
+    vi.stubEnv('PATCH_ADVISORY_FEED_PUBLIC_KEYS', 'AAAA');
+    enqueueFeedSync.mockRejectedValueOnce(new Error('redis down'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await mountApp().request('/admin/patch-advisories/feed-sync', { method: 'POST' });
+    expect(res.status).toBe(503);
+    expect(auditValues).not.toHaveBeenCalled();
   });
 });

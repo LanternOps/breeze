@@ -164,7 +164,8 @@ describe('fetchSignedFeed', () => {
   it('rejects a manifest with one flipped byte as bad_signature and fetches no page', async () => {
     const feed = buildTestFeed({ key, entries: entries(1, 2) });
     const tampered = Buffer.from(feed.manifest);
-    tampered[tampered.length - 2] ^= 0x01;
+    const at = tampered.length - 2;
+    tampered[at] = tampered[at]! ^ 0x01;
     stub = serve({ ...feed, manifest: tampered });
     const result = await fetchSignedFeed(config(), FRESH);
     expect(result).toMatchObject({ status: 'rejected', reason: 'bad_signature' });
