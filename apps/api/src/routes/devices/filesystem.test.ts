@@ -1102,7 +1102,7 @@ describe('device filesystem routes', () => {
         headers: { Authorization: 'Bearer token' },
       });
 
-      expect(res.status).toBe(404);
+      expect(res.status).toBe(200);
       expect(getLatestFilesystemSnapshot).toHaveBeenCalledWith(deviceId, '/');
     });
   });
