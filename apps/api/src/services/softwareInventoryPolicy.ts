@@ -359,7 +359,7 @@ function listWriteSuccess(created: boolean, policyId: string, overrides: Softwar
  * policy carries.
  */
 async function relinkDefaultList(
-  params: InventoryPolicyWriteParams,
+  params: Pick<InventoryPolicyWriteParams, 'auth' | 'orgId' | 'actorUserId' | 'actor'>,
   softwarePolicyId: string,
   configPolicyName: string,
 ): Promise<{ linked: true } | { linked: false; error: string; code?: string }> {
@@ -387,7 +387,7 @@ const DEFAULT_LINK_FAILED_MESSAGE =
 
 /** The approve / deny answer when the re-link did not happen. */
 function linkNotWritten(
-  params: InventoryPolicyWriteParams,
+  params: Pick<InventoryPolicyWriteParams, 'actor'>,
   success: InventoryPolicyResult,
   link: { linked: false; error: string; code?: string },
   listName: string,
@@ -414,7 +414,7 @@ function linkNotWritten(
 }
 
 /** Who the default-list write is for, and how it answers. */
-type DefaultListWriteParams = InventoryListWriteParams & {
+type DefaultListWriteParams = Omit<InventoryListWriteParams, 'softwareName' | 'vendor'> & {
   action: SoftwareTitleBulkAction;
   titles: SoftwareTitleKey[];
   /** Shared by every audit row of one bulk request (OD-6); omitted for a row action. */
