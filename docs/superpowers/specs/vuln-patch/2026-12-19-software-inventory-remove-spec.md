@@ -1,9 +1,10 @@
 ---
 title: Remove software from the inventory list, and keep it removed
-status: Draft for owner review
+status: Approved; decisions ruled (owner, 2026-12-19)
 date: 2026-12-19
 issues: "#8959 (this spec)"
 epics: "#13119 (act on devices where you find them)"
+plan: "docs/superpowers/plans/vuln-patch/2026-12-19-software-inventory-remove.md"
 related: "#13115 (application drawer actions), #13205 (uninstall outcome in the Activity feed), #7947 (multi-select), #13124 (shared list), #3616 (remediate preview), #7037 (registry fallback), #5505 (desired-state install)"
 ---
 
@@ -199,11 +200,18 @@ as Deny already does.
 
 ### 4.2 Web
 
-**Inventory row.** The row menu moves to `shared/ActionMenu.tsx` and gains:
+**Inventory row.** Coordination with #7947 (spec
+`docs/superpowers/specs/web-ui/2026-12-19-multi-select-non-device-lists-spec.md`): that feature's W1 and
+W2 port the titles table onto the shared list (`ObjectList`) and own its action registry, its
+policy-status filter and bulk Approve, Block and Clear. This feature does not port the table and does not
+add a row menu to the hand-written table. It adds its actions to that registry, on the row and the bulk
+bar, after #7947's W2 has merged:
 
 - **Remove from devices...** Opens the removal dialog for every device in scope that has the title.
-- **Keep removing** (when the title is denied without the flag) and **Stop removing** (when it has the
-  flag). Stop removing clears the flag and keeps the Deny. Clear keeps its meaning and, because it removes
+- **Keep removing** (when the title is denied without the flag, or not on a list yet) and **Stop
+  removing** (when it has the flag). On the bulk bar both act on up to 100 ticked titles; Remove from
+  devices acts on one ticked title at a time (one run per title, section 6). As #7947 rules for its bulk
+  writes, these are disabled with all organizations selected until one organization is chosen. Stop removing clears the flag and keeps the Deny. Clear keeps its meaning and, because it removes
   the rule, also ends keep removing.
 - A status line under the badge when a run is active or a keep-removing title has failures:
   "Removing: 12 queued, 3 running, 40 removed, 2 failed" and "Keep removing: on". The counts open the
@@ -275,7 +283,7 @@ scope that has the title.
   `keepRemoving`, it first sets the flag on the Default Blocklist rule (below) and stamps `policyId` on
   the payload, so the result handler and the in-flight check see these commands as the policy's.
 - `POST /software-inventory/keep-removing` and `POST /software-inventory/stop-removing`.
-  `{ orgId?, name, vendor? }`. Need `devices.write`, `devices.execute`, MFA and
+  `{ orgId?, titles: [{ name, vendor? }] }`, 1 to 100 titles (the row sends one). Need `devices.write`, `devices.execute`, MFA and
   `canMutateOrgWideGovernance` (`services/siteCeilingAccess.ts:67`), as the policy write routes do
   (`routes/softwarePolicies.ts:290`, `:637`): keep removing acts on every device the list governs, so a
   site-restricted user cannot arm it. Keep-removing finds or creates the Default Blocklist exactly as
@@ -286,7 +294,8 @@ scope that has the title.
   dialog says that every title on it is already removed and the flag changes nothing. Stop removing
   clears the flag and cancels that title's undelivered policy-sourced uninstalls in the organization.
   Both queue a compliance check for the policy so the row reflects the change within one pass.
-- `POST /software-inventory/removals/:runId/stop`. Cancels the run's unclaimed commands with
+- `POST /software-inventory/removals/stop` with `{ runIds }` (1 to 100, so a row in the all-organizations
+  view stops its one run per organization in one request). Cancels each run's unclaimed commands with
   `cancelDeviceCommands` (`services/commandCancelPropagation.ts:119`), marks the run `stopped`.
 - `GET /software-inventory/removals?orgId&name&vendor`. The latest runs and their counts for the row.
   The inventory list response gains a small `removal` summary per row (active run counts, keep-removing
@@ -397,9 +406,12 @@ is refused (`noSilentMode`).
 ### 4.7 AI and MCP
 
 - `manage_software_inventory` gains `remove` (`{ orgId, softwareName, vendor?, deviceIds?, keepRemoving? }`)
-  and `stop_removing`. Both Tier 3 supervised, `devices.execute` (plus `devices.write` when
-  `keepRemoving`). `remove` joins the mandatory effect-digest list with the frozen device ids, as
-  `run_script_on_targets` does, so the approval is for the set the approver saw.
+  and `stop_removing`. Both Tier 3 supervised (one approver, OD-6 ruled A; no two-person rule),
+  `devices.execute` (plus `devices.write` when `keepRemoving`). `manage_software_inventory:remove` joins the
+  per-action mandatory effect-digest list (`PINNED_EFFECT_DIGEST_REQUIRED_ACTIONS`,
+  `services/actionIntents/pinnedEffectPolicy.ts`) with the frozen device ids, so the approval is for the
+  set the approver saw. The pin is the same mechanism `run_script_on_targets` uses; its approval scope is
+  not copied (that tool is four-eyes).
 - `manage_software_policies` accepts `autoRemove` on blocklist rules under its existing supervised gate,
   plus the `devices.execute` arming rule above.
 - The tool description stops listing `maintenanceWindowOnly` as an option, since it does nothing.
@@ -467,7 +479,7 @@ column already classified `excludedOpen` (`services/tenantExportPolicyRegistry.t
 is dual-owned today, so a partner-wide blocklist carries the flag with no tenancy change; the worker
 already fans a partner-wide policy out by the device's organization (`jobs/softwareComplianceWorker.ts:845-871`).
 
-**Migrations.** Two hand-written files (the run tables in W1, the column in W3), named after the newest
+**Migrations.** Two hand-written files (the column in plan wave W1, the run tables in W3a), named after the newest
 committed migration at the time of the wave, idempotent, no inner transaction, then
 `pnpm db:check-drift`. Neither writes rows, so neither elects system scope.
 
@@ -477,8 +489,9 @@ committed migration at the time of the wave, idempotent, no inner transaction, t
   spec adds one page action in the slot and does not change the registry for the rest.
 - The uninstall outcome in the device Activity feed: #13205. The run and the command row are the source
   it can read; this spec does not add feed entries.
-- Selecting several inventory rows and removing several titles at once: #7947. The run is per title;
-  several titles are several runs.
+- Removing several titles in one request. The run is per title; the bulk bar's Remove from devices acts
+  on one ticked title (owner question in the plan). Bulk Keep removing and Stop removing (up to 100
+  titles) are in scope. Selection, the status filter and bulk Approve, Block and Clear are #7947.
 - Version-specific keep removing from the inventory row. A rule's `minVersion` and `maxVersion` remain
   available in the policy editor; the inventory flag is title-wide.
 - Undo or reinstall. Clear and Stop removing stop future uninstalls and install nothing, as the issue
@@ -489,6 +502,28 @@ committed migration at the time of the wave, idempotent, no inner transaction, t
 - A partner-wide Default Blocklist written from the inventory row (OD-3).
 
 ## 7. Open Decisions
+
+**Rulings (owner, 2026-12-19).**
+
+- **OD-1: B**, ruled by the owner. "Keep removing" is a per-title flag (`autoRemove`) on the blocklist
+  rule, written into the Default Blocklist from the inventory and editable on any blocklist. Deny alone
+  stays a badge.
+- **OD-2: B**, author and independent read agreed. A new bulk endpoint with a server-side preview,
+  recorded as a run; exact ids back, a cap, typed count at 10 or more.
+- **OD-3: A**, ruled by the owner. The inventory row writes the selected organization's Default
+  Blocklist; partner-wide "keep removing" is set on a partner-wide blocklist in the policy editor; a
+  one-off removal may span organizations (one run per organization).
+- **OD-4: B**, ruled by the owner. Automatic removals hold while a maintenance window that suppresses
+  automations is active; a person's "remove now" still runs.
+- **OD-5: A**, author and independent read agreed. A run table plus per-device target rows with a device
+  snapshot.
+- **OD-6: A**, ruled by the owner. People need `devices.execute` and MFA; the AI and MCP path is the same
+  tier as other destructive AI actions: one approver, with the exact device list pinned in the approval.
+  No two-person requirement.
+- **OD-7: A**, author and independent read agreed. A 5-attempt limit with a `gave_up` state for every
+  armed policy.
+
+The decision text below is kept as the record of the options.
 
 **Advisor quorum.** An independent Codex read ran (section 9). It agreed with the author on OD-1, OD-2,
 OD-3, OD-4 and OD-7, changed the author's position on OD-5, and disagreed on OD-6, where both positions
@@ -618,20 +653,19 @@ Recommendation: **A**. The install verb already has exactly this terminator; one
 **Agent version gating.** None. No agent change.
 
 **Rollout.** No flag. Remove is a manual action behind `devices.execute`, MFA and the typed count.
-Keep removing is off per title until a person turns it on. W3 changes behaviour for existing armed
-policies (attempt limit, delivery window, hold); its release note says so.
+Keep removing is off per title until a person turns it on. Plan waves W1 and W2 change behaviour for existing
+armed policies (attempt limit, delivery window, hold); their release notes say so.
 
-**Waves** (each merges and ships alone):
+**Waves.** The implementation plan
+(`docs/superpowers/plans/vuln-patch/2026-12-19-software-inventory-remove.md`) orders and splits the
+waves; it supersedes the table that stood here. In short: W1 fixes the automatic uninstall path
+(WebSocket results, delivery deadline, attempt limit, stale `pending`), shippable alone as a fix; W2 the
+maintenance-window hold; W3a and W3b the removal runs and their outcomes; W4a keep removing; W5 the
+removal dialog and the application drawer; W4b keep removing in the dialog and the policy editor; W6 the
+titles row and bulk bar on #7947's registry (after #7947 W2); W7 AI and MCP. The test notes above use
+the original wave names.
 
-| Wave | Content | Ships alone because |
-|---|---|---|
-| W1 API, remove now | Run and target tables with RLS and registrations; preview, remove, stop and list routes; refusals and skips, including the protected-title refusal on the one-device route; result handling for run targets over both transports; removed or still present from the next absence-eligible inventory report; in-flight dedupe across sources | additive routes; nothing calls them yet |
-| W2 Web, remove now | Row menu on `ActionMenu` with Remove; the removal dialog with the shared typed-count part; drawer page action `software-remove` and the `softwareRemoval` projection column; row status line; Stop; locales; delete `SoftwareInventoryView.tsx` and its test and export | needs W1 only |
-| W3 Automatic path | The policy uninstall result handler on the WebSocket transport too; uninstall attempt limit and `gave_up` (column migration); cooldown stamped at dispatch, not enqueue; standard delivery deadline for policy uninstalls; stale `pending` settlement; claim-time hold for policy-sourced uninstalls in `suppressAutomations` windows (`TypeHold` takes the row) | improves every armed policy on its own; no UI dependency beyond the device tab's existing status |
-| W4 Keep removing | `autoRemove` in the rule schema, normalizer, types, AI schema and `PolicyForm`; the `devices.execute` arming rule; per-rule arming in both workers; keep-removing and stop-removing routes; the dialog checkbox and the row actions; Clear and Stop removing semantics | needs W3 so a failing title cannot loop; W1 and W2 for the dialog |
-| W5 AI and MCP | `manage_software_inventory` `remove` and `stop_removing`, guardrail classification, effect digest over the frozen device list; tool description cleanup | needs W1 (and W4 for `keepRemoving`) |
-
-After W2 and W4, rerun `docs/agents/ui-coherence.md` §4 S3 in a browser and update its "today" column.
+After plan waves W5 and W6, rerun `docs/agents/ui-coherence.md` §4 S3 in a browser and update its "today" column.
 
 ## 9. Advisor quorum (codex)
 
@@ -663,5 +697,5 @@ agent and refusing titles a policy installs.
   name only.
 - A Default Blocklist that already has `autoUninstall` on is called out in the dialog.
 
-**Disagreed:** OD-6. Codex recommends four-eyes approval for AI bulk removal and AI arming; the author
-recommends supervised with the pinned device list. Both positions are in OD-6 for the owner.
+**Disagreed:** OD-6. Codex recommended four-eyes approval for AI bulk removal and AI arming; the author
+recommended supervised with the pinned device list. The owner ruled A (supervised, pinned list).
