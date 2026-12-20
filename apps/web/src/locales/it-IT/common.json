@@ -2293,7 +2293,10 @@
         "empty": {
           "title": "La flotta è pulita",
           "noMatchesTitle": "Nessuna rilevazione corrispondente",
-          "body": "Nessuna rilevazione corrisponde a questi filtri al momento."
+          "body": "Nessuna rilevazione corrisponde a questi filtri al momento.",
+          "orgTitle": "{{name}} non ha rilevamenti",
+          "orgTitleNameless": "Questa organizzazione non ha rilevamenti",
+          "bodyClean": "Al momento nessun rilevamento aperto o preso in carico."
         },
         "errors": {
           "loadFailed": "Impossibile caricare le rilevazioni della flotta",
@@ -2351,6 +2354,11 @@
         },
         "resolutionReasons": {
           "sourceCleared": "il segnale sottostante è scomparso"
+        },
+        "sourceKinds": {
+          "metric_anomaly_episode": "Anomalia delle metriche",
+          "log_correlation": "Correlazione dei log",
+          "device_reliability": "Affidabilità del dispositivo"
         }
       },
       "FixPicker": {
@@ -2961,6 +2969,10 @@
         "hasDrift": "Con scostamento",
         "kfmFolders": "Cartelle KFM segnalate",
         "kfmRedirected": "Cartelle KFM reindirizzate"
+      },
+      "driftReasons": {
+        "not_mounted": "Non montata",
+        "not_mounted_ambiguous": "Non montata (più di una libreria ha questo nome)"
       }
     }
   },

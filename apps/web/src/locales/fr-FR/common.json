@@ -2293,7 +2293,10 @@
         "empty": {
           "title": "La flotte est saine",
           "noMatchesTitle": "Aucun constat correspondant",
-          "body": "Aucun constat ne correspond à ces filtres pour le moment."
+          "body": "Aucun constat ne correspond à ces filtres pour le moment.",
+          "orgTitle": "{{name}} n'a aucun constat",
+          "orgTitleNameless": "Cette organisation n'a aucun constat",
+          "bodyClean": "Aucun constat ouvert ou pris en compte pour le moment."
         },
         "errors": {
           "loadFailed": "Échec du chargement des constats de la flotte",
@@ -2351,6 +2354,11 @@
         },
         "resolutionReasons": {
           "sourceCleared": "le signal sous-jacent a disparu"
+        },
+        "sourceKinds": {
+          "metric_anomaly_episode": "Anomalie de métrique",
+          "log_correlation": "Corrélation de journaux",
+          "device_reliability": "Fiabilité de l'appareil"
         }
       },
       "FixPicker": {
@@ -2961,6 +2969,10 @@
         "hasDrift": "Avec écart",
         "kfmFolders": "Dossiers KFM signalés",
         "kfmRedirected": "Dossiers KFM redirigés"
+      },
+      "driftReasons": {
+        "not_mounted": "Non montée",
+        "not_mounted_ambiguous": "Non montée (plusieurs bibliothèques portent ce nom)"
       }
     }
   },

@@ -2293,7 +2293,10 @@
         "empty": {
           "title": "Fleet is clean",
           "noMatchesTitle": "No matching findings",
-          "body": "No findings match these filters right now."
+          "body": "No findings match these filters right now.",
+          "orgTitle": "{{name}} has no findings",
+          "orgTitleNameless": "This organization has no findings",
+          "bodyClean": "No open or acknowledged findings right now."
         },
         "errors": {
           "loadFailed": "Failed to load fleet findings",
@@ -2351,6 +2354,11 @@
         },
         "resolutionReasons": {
           "sourceCleared": "the underlying signal cleared"
+        },
+        "sourceKinds": {
+          "metric_anomaly_episode": "Metric anomaly",
+          "log_correlation": "Log correlation",
+          "device_reliability": "Device reliability"
         }
       },
       "FixPicker": {
@@ -2961,6 +2969,10 @@
         "hasDrift": "Has drift",
         "kfmFolders": "KFM folders reported",
         "kfmRedirected": "KFM folders redirected"
+      },
+      "driftReasons": {
+        "not_mounted": "Not mounted",
+        "not_mounted_ambiguous": "Not mounted (more than one library has this name)"
       }
     }
   },
