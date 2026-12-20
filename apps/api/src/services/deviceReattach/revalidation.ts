@@ -27,6 +27,7 @@
  *    the tpm_* writers).
  */
 import type { DeviceReattachIntent } from '../../db/schema';
+import type { ParkProvenance } from '../unassignedPool/holdingAreaAccess';
 import {
   canActorReattach,
   loadTechnicianTriageFacts,
@@ -48,6 +49,9 @@ export async function revalidateLockedIntent(
   intent: DeviceReattachIntent,
   source: LockedReattachDevice,
   target: LockedReattachDevice,
+  // Filled with the ledger provenance when this check read it, so confirm
+  // can record it without reading the ledger again under the same lock.
+  seen?: { provenance?: ParkProvenance },
 ): Promise<ReattachCancelReason | null> {
   if (source.orgPartnerId !== intent.partnerId || target.orgPartnerId !== intent.partnerId) {
     return 'partner_mismatch';
@@ -71,6 +75,7 @@ export async function revalidateLockedIntent(
       evidenceLevel: intent.evidenceLevel,
     })
     : undefined;
+  if (seen && triage?.provenance) seen.provenance = triage.provenance;
   const access = canActorReattach(actor, {
     partnerId: intent.partnerId,
     sourceOrgId: source.orgId,

@@ -125,10 +125,20 @@ export async function wasParkedByDeployKey(exec: Exec, deviceId: string): Promis
   return enrolled.deployKeyId !== null;
 }
 
+/** What `readParkProvenance` returns. */
+export interface ParkProvenance {
+  keyParked: boolean;
+  deployKeyId: string | null;
+}
+
 /**
- * The device's parking provenance, as the reattach ledger records it
- * (#8318 §9.3, #14051 follow-up): whether it counts as key-parked by the
- * rule above, and the deploy key its latest `enrolled` row names. `parked`
+ * The device's ledger provenance, as the reattach ledger records it
+ * (#8318 §9.3, #14051 follow-up): whether its holding-area ledger counts it
+ * as key-parked, by the same rules as `isParkedByDeployKey` and
+ * `wasParkedByDeployKey`, and the deploy key its latest `enrolled` row
+ * names. This is the ledger's answer, not always what §9.3 judged: with the
+ * technician switch off, the rule counts every parked source as key-parked
+ * without reading the ledger. `parked`
  * picks the rule: a parked device with no `enrolled` row counts as
  * key-parked (`isParkedByDeployKey`); a device that is no longer parked
  * follows `wasParkedByDeployKey`. `deployKeyId` is null whenever no
@@ -139,7 +149,7 @@ export async function readParkProvenance(
   exec: Exec,
   deviceId: string,
   parked: boolean,
-): Promise<{ keyParked: boolean; deployKeyId: string | null }> {
+): Promise<ParkProvenance> {
   const rows = await exec
     .select({ eventType: devicePoolAssignmentEvents.eventType, deployKeyId: devicePoolAssignmentEvents.deployKeyId })
     .from(devicePoolAssignmentEvents)
