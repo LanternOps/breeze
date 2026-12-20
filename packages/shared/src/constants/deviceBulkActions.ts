@@ -1,4 +1,5 @@
 import type { DeviceRowClass } from '../types/deviceList';
+import { SOFTWARE_REMOVAL_MAX_DEVICES } from './softwareRemoval';
 import {
   GROUP_ADMISSION_ACTION_STATES,
   MAX_GROUP_ADMISSION_DEVICE_IDS,
@@ -34,14 +35,15 @@ export type DeviceBulkActionId =
   | 'patch-scan'
   | 'patch-install'
   | 'group-admit'
-  | 'group-dismiss';
+  | 'group-dismiss'
+  | 'software-remove';
 
 /**
  * Bulk actions only the page that offers them adds (`DeviceListView`
  * `pageActions`), never the standard bulk bar of every device list. They still
  * resolve "all matching" through `/devices/query/targets` like any other id.
  */
-export const DEVICE_PAGE_BULK_ACTION_IDS = ['patch-scan', 'patch-install', 'group-admit', 'group-dismiss'] as const satisfies readonly DeviceBulkActionId[];
+export const DEVICE_PAGE_BULK_ACTION_IDS = ['patch-scan', 'patch-install', 'group-admit', 'group-dismiss', 'software-remove'] as const satisfies readonly DeviceBulkActionId[];
 export type DevicePageBulkActionId = typeof DEVICE_PAGE_BULK_ACTION_IDS[number];
 /** The bulk actions every device list's standard registry offers. */
 export type DeviceStandardBulkActionId = Exclude<DeviceBulkActionId, DevicePageBulkActionId>;
@@ -126,6 +128,8 @@ export const DEVICE_BULK_ACTIONS: Record<DeviceBulkActionId, DeviceBulkActionLim
   // POST /groups/:id/admissions, for the group the list reviews.
   'group-admit': admission('admit'),
   'group-dismiss': admission('dismiss'),
+  // POST /software-inventory/remove, for the title the Software inventory page shows.
+  'software-remove': command(SOFTWARE_REMOVAL_MAX_DEVICES),
 };
 
 /** The standard registry's ids, in registry order. */

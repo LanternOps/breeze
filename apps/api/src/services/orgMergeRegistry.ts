@@ -1381,6 +1381,12 @@ const REPOINT_TABLES: readonly string[] = [
   "software_policies",
   "software_policy_audit",
   "software_remediation_requests",
+  // #8959 W3a removal runs. Own org_id (shape 1); unique keys are the run id
+  // and (run_id, target_device_uuid), neither org-scoped, so a plain repoint
+  // cannot collide. The target's composite (run_id, org_id) FK is DEFERRABLE
+  // INITIALLY IMMEDIATE, so run and target repoint in separate statements.
+  "software_removal_run_targets",
+  "software_removal_runs",
   "software_upload_sessions",
   "sql_instances",
   "sso_providers",

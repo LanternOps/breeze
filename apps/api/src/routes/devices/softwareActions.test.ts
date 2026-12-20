@@ -625,6 +625,24 @@ describe('device software actions routes', () => {
   });
 
   describe('POST /devices/:id/software/uninstall', () => {
+    it('the one-device uninstall of Breeze Agent is 400 SOFTWARE_REMOVAL_PROTECTED_TITLE', async () => {
+      (getDeviceWithOrgCheck as ReturnType<typeof vi.fn>).mockResolvedValue({
+        id: 'device-1', orgId: 'org-123', siteId: null, hostname: 'host-1', status: 'online',
+      });
+
+      for (const name of ['Breeze Agent', 'breeze assist']) {
+        const res = await app.request('/devices/device-1/software/uninstall', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ name }),
+        });
+        expect(res.status).toBe(400);
+        expect(await res.json()).toMatchObject({ code: 'SOFTWARE_REMOVAL_PROTECTED_TITLE' });
+      }
+      expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
+      expect(writeRouteAudit).not.toHaveBeenCalled();
+    });
+
     it('queues a software_uninstall command for a valid device + payload', async () => {
       (getDeviceWithOrgCheck as ReturnType<typeof vi.fn>).mockResolvedValue({
         id: 'device-1',

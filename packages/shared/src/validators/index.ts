@@ -1642,6 +1642,9 @@ export * from './deviceList';
 // Third-party patch outcomes (#14129)
 export * from './patchOutcome';
 
+// Software removal from the Software inventory page.
+export * from './softwareRemoval';
+
 // Software policy rule schema (#7947, #8959)
 export * from './softwarePolicyRules';
 export * from './softwareInventoryBulk';

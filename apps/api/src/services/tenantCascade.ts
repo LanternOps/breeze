@@ -1059,6 +1059,11 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'software_policies',
   'software_policy_audit',
   'software_remediation_requests',
+  // #8959 W3a removal runs. The target's composite (run_id, org_id) FK to the
+  // run is ON DELETE CASCADE and the target sorts first anyway (children
+  // before parents), the fleet remediation tables' situation.
+  'software_removal_run_targets',
+  'software_removal_runs',
   'software_upload_sessions',
   'sql_instances',
   'sso_providers',

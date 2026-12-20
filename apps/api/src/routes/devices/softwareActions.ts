@@ -9,6 +9,8 @@ import { commandAuditDetails } from '../../services/commandAudit';
 import { softwareActionPayloadSchema } from '../../services/softwareActionPayload';
 import { isTenantInactiveRefusal, tenantInactiveRefusalResponse } from '../../services/tenantWorkEligibility';
 import { checkSoftwareUpdateHolds } from '../../services/patchHolds/softwareUpdate';
+import { isProtectedSoftwareTitle, PROTECTED_SOFTWARE_TITLE_MESSAGE } from '../../services/softwareProtectedTitles';
+import { jsonError } from '../../lib/jsonError';
 import { z } from 'zod';
 import { providerVersionSchema } from '@breeze/shared';
 
@@ -143,6 +145,13 @@ softwareActionsRoutes.post(
     const auth = c.get('auth');
     const deviceId = c.req.param('id')!;
     const data = c.req.valid('json');
+
+    // The agent that would run the uninstall, and Breeze Assist, are never
+    // removed (#8959). Refused before any read, so the answer does not depend
+    // on the device.
+    if (isProtectedSoftwareTitle(data.name)) {
+      return jsonError(c, 400, 'SOFTWARE_REMOVAL_PROTECTED_TITLE', PROTECTED_SOFTWARE_TITLE_MESSAGE);
+    }
 
     const device = await getDeviceWithOrgCheck(deviceId, auth);
     if (!device) {
