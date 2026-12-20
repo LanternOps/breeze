@@ -48,8 +48,24 @@ import { findUnknownInputKeys, formatUnknownKeyFinding } from './aiToolUnknownKe
 import { EVENT_TYPES } from './eventBus';
 import type { SubscriberId } from './eventSubscriberIds';
 import { FLOW_OWNED_REFERENCE_FIELDS, isRegisteredCoreTool, loadFlowCatalog, type FlowCatalog, type FlowCatalogEntry } from './flows/catalog';
-import { findOwnedDeviceGroupIds, findOwnedDeviceIds, findOwnedScriptIds, type ReferenceCallerReach, type ScriptReadExecutor } from './flows/ownedReferences';
-import { builtinApprovalScope, builtinStepTier, checkFleetFilterGroups, fleetBuiltinReferences, isFlowToolName, validateBuiltinStep, validateNoticesChannel } from './flows/validateBuiltins';
+import {
+  findOwnedDeviceGroupIds,
+  findOwnedDeviceIds,
+  findOwnedPartnerDeviceGroupIds,
+  findOwnedScriptIds,
+  type ReferenceCallerReach,
+  type ScriptReadExecutor,
+} from './flows/ownedReferences';
+import {
+  builtinApprovalScope,
+  builtinStepTier,
+  checkFleetFilterGroups,
+  fleetBuiltinReferences,
+  isFlowToolName,
+  isPartnerGroupPath,
+  validateBuiltinStep,
+  validateNoticesChannel,
+} from './flows/validateBuiltins';
 import {
   containsTemplate,
   escapePointerSegment,
@@ -614,6 +630,10 @@ export async function revalidateRenderedStep(
     const scriptIds: string[] = [];
     const groupIds: string[] = [];
     const deviceIds: string[] = [];
+    // #14682: groups a partner-owned flow may take from its own partner (a fleet built-in's target or fleetFilter).
+    const partnerGroupIds = new Set<string>();
+    // The same id on any other path (a legacy condition) keeps it to the run org.
+    const runOrgOnlyGroupIds = new Set<string>();
     if (entry.source === 'core') {
       for (const [field, kind] of Object.entries(FLOW_OWNED_REFERENCE_FIELDS[pin.tool] ?? {})) {
         (kind === 'script' ? scriptIds : groupIds).push(...renderedStrings(rendered[field]));
@@ -625,6 +645,7 @@ export async function revalidateRenderedStep(
       for (const r of fleetBuiltinReferences(pin.tool, rendered)) {
         if (typeof r.value !== 'string') continue;
         (r.kind === 'script' ? scriptIds : r.kind === 'group' ? groupIds : deviceIds).push(r.value);
+        if (r.kind === 'group') (isPartnerGroupPath(r.path) ? partnerGroupIds : runOrgOnlyGroupIds).add(r.value);
       }
     }
 
@@ -633,9 +654,19 @@ export async function revalidateRenderedStep(
       const owned = await find(ids);
       return ids.some((id) => !owned.has(id));
     };
+    // A group is the run org's; for a partner-owned flow, a target or fleetFilter
+    // group may instead be one of its own partner's groups (never an org flow's,
+    // never a legacy condition's or a core tool's).
+    const ownedGroups = async (ids: string[]): Promise<Set<string>> => {
+      const owned = await findOwnedDeviceGroupIds(ctx.runOrgId, ids);
+      const rest = ids.filter((id) => !owned.has(id));
+      if (ctx.owner.orgId !== null || rest.length === 0 || !rest.every((id) => partnerGroupIds.has(id) && !runOrgOnlyGroupIds.has(id))) return owned;
+      const partnerOwned = await findOwnedPartnerDeviceGroupIds(ctx.owner.partnerId, rest);
+      return new Set([...owned, ...partnerOwned]);
+    };
     if (
       await anyNotOwned(scriptIds, (ids) => findOwnedScriptIds(ctx.owner, ids))
-      || await anyNotOwned(groupIds, (ids) => findOwnedDeviceGroupIds(ctx.runOrgId, ids))
+      || await anyNotOwned(groupIds, ownedGroups)
       || await anyNotOwned(deviceIds, (ids) => findOwnedDeviceIds(ctx.runOrgId, ids))
     ) {
       return { ok: false, code: 'reference_not_owned', message: REFERENCE_NOT_OWNED_MESSAGE };

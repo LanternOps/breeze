@@ -6,6 +6,9 @@ vi.mock('./ownedReferences', () => ({
   withOwnedDeviceGroupReads: vi.fn(),
   findOwnedDeviceIds: vi.fn(),
   findOwnedNotificationChannel: vi.fn(),
+  findOwnedPartnerDeviceGroupIds: vi.fn(),
+  findPartnerOrgDeviceGroupIds: vi.fn(),
+  ownedPartnerGroupExecutionKinds: vi.fn(),
 }));
 
 import type { FlowIssue } from '@breeze/shared';
@@ -13,7 +16,16 @@ import type { TenantToolDescriptor } from '../toolSources/resolver';
 import type { FlowCatalog, FlowCatalogEntry } from './catalog';
 import { FilterQueryTimeoutError } from '../filterEngine';
 import { GROUP_CHECK_DOCUMENT_BUDGET_MS, GroupCheckBudget, type GatedGroup } from './fleetFilterGroupGate';
-import { findOwnedDeviceGroupIds, findOwnedDeviceIds, findOwnedNotificationChannel, findOwnedScriptIds, withOwnedDeviceGroupReads } from './ownedReferences';
+import {
+  findOwnedDeviceGroupIds,
+  findOwnedDeviceIds,
+  findOwnedNotificationChannel,
+  findOwnedPartnerDeviceGroupIds,
+  findOwnedScriptIds,
+  findPartnerOrgDeviceGroupIds,
+  ownedPartnerGroupExecutionKinds,
+  withOwnedDeviceGroupReads,
+} from './ownedReferences';
 import { __setReviewedGroupsExecuteForTest } from '../executionGroupMembers';
 import { builtinStepTier, checkFleetFilterGroups, fleetBuiltinReferences, validateBuiltinStep, validateNoticesChannel, type FleetGroupChecks } from './validateBuiltins';
 
@@ -113,6 +125,10 @@ describe('validateBuiltinStep', () => {
       vi.mocked(findOwnedScriptIds).mockReset().mockResolvedValue(new Set([SCRIPT]));
       vi.mocked(findOwnedDeviceGroupIds).mockReset().mockResolvedValue(new Set([GROUP]));
       vi.mocked(findOwnedDeviceIds).mockReset().mockResolvedValue(new Set([DEVICE]));
+      // #14682: by default GROUP is an organization group of the partner, and the partner owns no group.
+      vi.mocked(findOwnedPartnerDeviceGroupIds).mockReset().mockResolvedValue(new Set());
+      vi.mocked(findPartnerOrgDeviceGroupIds).mockReset().mockImplementation(async (_p, ids) => new Set([...ids].filter((id) => id === GROUP)));
+      vi.mocked(ownedPartnerGroupExecutionKinds).mockReset().mockImplementation(async (ids) => new Map(ids.map((id) => [id.toLowerCase(), 'members' as const])));
       // A group a legacy condition names is judged at save: by default a static group with members added by hand.
       vi.mocked(withOwnedDeviceGroupReads).mockReset().mockImplementation(async (_orgId, _ms, check) => check({
         budget: new GroupCheckBudget(60_000),
@@ -146,10 +162,86 @@ describe('validateBuiltinStep', () => {
       expect(vi.mocked(findOwnedDeviceGroupIds)).toHaveBeenCalledWith(ORG, [GROUP]);
     });
 
-    it('a partner-wide flow can never name a literal group or device (each belongs to one org)', async () => {
+    it('a partner-wide flow can never name a literal organization group or device (each belongs to one org)', async () => {
       expect(await codesFor('resolve_targets', { target: { type: 'groups', groupIds: [GROUP] } }, PARTNER_OWNER)).toEqual(['group_in_partner_flow']);
       expect(await codesFor('create_alert', { deviceId: DEVICE, severity: 'low', message: 'm' }, PARTNER_OWNER)).toEqual(['device_in_partner_flow']);
       expect(vi.mocked(findOwnedDeviceGroupIds)).not.toHaveBeenCalled();
+    });
+
+    describe('a partner-wide flow naming a partner group (#14682)', () => {
+      const PARTNER_GROUP = '77777777-7777-4777-8777-777777777777';
+      const FOREIGN_GROUP = '88888888-8888-4888-8888-888888888888';
+      const SITE = '99999999-9999-4999-8999-999999999999';
+      const issuesAs = async (tool: string, input: Record<string, unknown>, owner: typeof ORG_OWNER | typeof PARTNER_OWNER, callerReach?: { allowedSiteIds?: string[] }) =>
+        (await validateBuiltinStep(step(tool, input), 0, { owner, catalog: catalog(), ...(callerReach ? { callerReach } : {}) })).map((i) => [i.code, i.pointer]);
+      beforeEach(() => {
+        vi.mocked(findOwnedPartnerDeviceGroupIds).mockImplementation(async (partnerId, ids, opts) =>
+          new Set(partnerId === PARTNER && !opts?.reach ? [...ids].filter((id) => id === PARTNER_GROUP) : []));
+      });
+
+      it('a literal own partner group in target.groupIds and in fleetFilter.groupId gives no issue', async () => {
+        expect(await issuesAs('resolve_targets', { target: { type: 'groups', groupIds: [PARTNER_GROUP] } }, PARTNER_OWNER)).toEqual([]);
+        expect(await issuesAs('run_script_on_targets', { scriptId: SCRIPT, target: { type: 'groups', groupIds: [PARTNER_GROUP] } }, PARTNER_OWNER)).toEqual([]);
+        expect(await issuesAs('run_script_on_targets', { scriptId: SCRIPT, fleetFilter: { groupId: PARTNER_GROUP } }, PARTNER_OWNER)).toEqual([]);
+        expect(vi.mocked(findOwnedPartnerDeviceGroupIds)).toHaveBeenCalledWith(PARTNER, [PARTNER_GROUP]);
+        // The organization lookups are never asked for a partner-wide flow.
+        expect(vi.mocked(findOwnedDeviceGroupIds)).not.toHaveBeenCalled();
+        expect(vi.mocked(withOwnedDeviceGroupReads)).not.toHaveBeenCalled();
+      });
+
+      it('an organization group still gives group_in_partner_flow; another partner\'s group gives reference_not_owned', async () => {
+        expect(await issuesAs('resolve_targets', { target: { type: 'groups', groupIds: [GROUP, FOREIGN_GROUP, PARTNER_GROUP] } }, PARTNER_OWNER)).toEqual([
+          ['group_in_partner_flow', '/steps/0/input/target/groupIds/0'],
+          ['reference_not_owned', '/steps/0/input/target/groupIds/1'],
+        ]);
+        expect(await issuesAs('run_script_on_targets', { scriptId: SCRIPT, fleetFilter: { groupId: FOREIGN_GROUP } }, PARTNER_OWNER))
+          .toEqual([['reference_not_owned', '/steps/0/input/fleetFilter/groupId']]);
+        expect(await issuesAs('run_script_on_targets', { scriptId: SCRIPT, fleetFilter: { groupId: GROUP } }, PARTNER_OWNER))
+          .toEqual([['group_in_partner_flow', '/steps/0/input/fleetFilter/groupId']]);
+        expect(vi.mocked(findPartnerOrgDeviceGroupIds)).toHaveBeenCalledWith(PARTNER, [GROUP, FOREIGN_GROUP]);
+      });
+
+      it('a partner group in a legacy condition gives group_in_partner_flow, and is never looked up', async () => {
+        expect(await issuesAs('run_script_on_targets', { scriptId: SCRIPT, conditions: [{ type: 'group', value: PARTNER_GROUP }] }, PARTNER_OWNER))
+          .toEqual([['group_in_partner_flow', '/steps/0/input/conditions/0/value']]);
+        expect(vi.mocked(findOwnedPartnerDeviceGroupIds)).not.toHaveBeenCalled();
+      });
+
+      it('an organization flow naming a partner group gives reference_not_owned', async () => {
+        vi.mocked(findOwnedDeviceGroupIds).mockResolvedValue(new Set([GROUP]));
+        expect(await issuesAs('resolve_targets', { target: { type: 'groups', groupIds: [PARTNER_GROUP] } }, ORG_OWNER))
+          .toEqual([['reference_not_owned', '/steps/0/input/target/groupIds/0']]);
+        expect(await issuesAs('run_script_on_targets', { scriptId: SCRIPT, fleetFilter: { groupId: PARTNER_GROUP } }, ORG_OWNER))
+          .toEqual([['reference_not_owned', '/steps/0/input/fleetFilter/groupId']]);
+        expect(vi.mocked(findOwnedPartnerDeviceGroupIds)).not.toHaveBeenCalled();
+      });
+
+      it('a caller limited to sites reaches no partner group (reference_not_owned)', async () => {
+        expect(await issuesAs('resolve_targets', { target: { type: 'groups', groupIds: [PARTNER_GROUP] } }, PARTNER_OWNER, { allowedSiteIds: [SITE] }))
+          .toEqual([['reference_not_owned', '/steps/0/input/target/groupIds/0']]);
+        expect(vi.mocked(findOwnedPartnerDeviceGroupIds)).toHaveBeenCalledWith(PARTNER, [PARTNER_GROUP], { reach: { allowedSiteIds: [SITE] } });
+      });
+
+      it('a partner fleetFilter.groupId the judge refuses gives the refused issue; members and (while reviewed groups run) admissions pass', async () => {
+        const kind = (k: 'members' | 'admissions' | 'refused') =>
+          vi.mocked(ownedPartnerGroupExecutionKinds).mockResolvedValue(new Map([[PARTNER_GROUP, k]]));
+        const run = () => issuesAs('run_script_on_targets', { scriptId: SCRIPT, fleetFilter: { groupId: PARTNER_GROUP } }, PARTNER_OWNER);
+        kind('refused');
+        expect(await run()).toEqual([['input_invalid', '/steps/0/input/fleetFilter/groupId']]);
+        expect(vi.mocked(ownedPartnerGroupExecutionKinds)).toHaveBeenCalledWith([PARTNER_GROUP]);
+        kind('members');
+        expect(await run()).toEqual([]);
+        kind('admissions');
+        expect(await run()).toEqual([['input_invalid', '/steps/0/input/fleetFilter/groupId']]);
+        __setReviewedGroupsExecuteForTest(true);
+        expect(await run()).toEqual([]);
+      });
+
+      it('target.groupIds is judged when the step resolves, not at save', async () => {
+        vi.mocked(ownedPartnerGroupExecutionKinds).mockResolvedValue(new Map([[PARTNER_GROUP, 'refused']]));
+        expect(await issuesAs('resolve_targets', { target: { type: 'groups', groupIds: [PARTNER_GROUP] } }, PARTNER_OWNER)).toEqual([]);
+        expect(vi.mocked(ownedPartnerGroupExecutionKinds)).not.toHaveBeenCalled();
+      });
     });
 
     it('run_script_on_targets scriptId of another owner is refused', async () => {

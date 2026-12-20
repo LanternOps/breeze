@@ -17,6 +17,7 @@ import { normalizeSiteAllowlist } from '../siteAllowlist';
 import { hasExactDeviceCeiling, hasSiteCeiling, type SiteCeilingAuth } from '../siteCeilingAccess';
 import type { ToolOwnerRef } from '../toolSources/resolver';
 import { withFilterStatementTimeout } from '../filterEngine';
+import { groupExecutionKinds, type GroupExecutionKind } from '../executionGroupMembers';
 import { GroupCheckBudget, loadGatedGroups, type GroupReads } from './fleetFilterGroupGate';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -139,6 +140,19 @@ export async function findOwnedPartnerDeviceGroupIds(
   const own = rows.filter((r) => r.orgId === null && r.partnerId === partnerId);
   const visible = reach ? own.filter(() => reach.allowedDeviceIds === undefined && siteInReach(reach, null)) : own;
   return new Set(visible.map((r) => r.id));
+}
+
+/**
+ * #14682: where each of `ids` (groups that passed `findOwnedPartnerDeviceGroupIds`)
+ * takes its devices from as an execution target, by lower-case id: the judge
+ * every execution target shares (`groupExecutionKinds`). Save judges a
+ * partner `fleetFilter.groupId` with it; a run judges again when the step
+ * resolves. System read: the ids are already pinned to the flow's partner.
+ */
+export function ownedPartnerGroupExecutionKinds(ids: string[]): Promise<Map<string, GroupExecutionKind>> {
+  const wanted = uuidsOnly(ids);
+  if (wanted.length === 0) return Promise.resolve(new Map());
+  return system(() => groupExecutionKinds(wanted), 'flowValidator.partnerGroupJudge');
 }
 
 /**
