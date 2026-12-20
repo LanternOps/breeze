@@ -982,6 +982,8 @@ export function DeviceListView(props: DeviceListViewProps) {
       selectionKey={review.selectionKey}
       rowSelection={selectable}
       bulkEmptyHint={canRunBulk ? undefined : t('devices:deviceListV2.actions.reasons.noBulkAccess')}
+      // Reviewing, every decision is a button (it leads the actions, below); other lists keep the bar's default.
+      bulkInlineCount={review.actions.length > 0 ? review.actions.length : undefined}
       actions={actions}
       toolbar={toolbar}
       presetChip={preset ? { label: preset.label } : undefined}

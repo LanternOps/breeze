@@ -654,6 +654,23 @@ describe('ObjectList: selection and the bulk bar', () => {
     expect(screen.getByTestId('fruit-list-live')).toHaveTextContent('2 selected');
   });
 
+  it('shows three bulk actions inline by default, and as many as the host asks with bulkInlineCount (#14316)', async () => {
+    const five = ['Peel', 'Wash', 'Slice', 'Dry', 'Pack'].map((id) => action({ id }));
+    const inlineIds = () =>
+      Array.from(screen.getByTestId('fruit-list-bulk').querySelectorAll<HTMLElement>(':scope > [data-testid^="fruit-list-bulk-action-"]')).map(
+        (el) => el.dataset.testid,
+      );
+    const { source, calls } = serverSource();
+    const { rerender, props } = renderList({ source, actions: five });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f0'));
+    expect(inlineIds()).toEqual(['Peel', 'Wash', 'Slice'].map((id) => `fruit-list-bulk-action-${id}`));
+    expect(screen.getByTestId('fruit-list-bulk-more')).toBeInTheDocument();
+    rerender(<ObjectList {...props} bulkInlineCount={5} />);
+    expect(inlineIds()).toEqual(['Peel', 'Wash', 'Slice', 'Dry', 'Pack'].map((id) => `fruit-list-bulk-action-${id}`));
+    expect(screen.queryByTestId('fruit-list-bulk-more')).toBeNull();
+  });
+
   it('offers all matching after a full page, captures the effective query, and counts exclusions', async () => {
     const { source, calls } = serverSource();
     const peel = action({ id: 'Peel' });

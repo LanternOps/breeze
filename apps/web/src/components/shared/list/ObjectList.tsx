@@ -72,6 +72,8 @@ export interface ObjectListProps<Row, Q = unknown> {
   rowSelection?: boolean;
   /** Shown in the bulk bar when it has no action to offer the viewer (say why, instead of a bare count). */
   bulkEmptyHint?: string;
+  /** How many bulk actions the bar shows as buttons, the rest under More. Defaults to the bar's own (three). */
+  bulkInlineCount?: number;
   /** Row and bulk surfaces. */
   actions?: ObjectAction<Row, Q>[];
   /** The filter toolbar; a function receives the list's filter state. */
@@ -175,6 +177,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     isSelectable,
     rowSelection = true,
     bulkEmptyHint,
+    bulkInlineCount,
     actions = [],
     toolbar,
     presetChip,
@@ -585,6 +588,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           onClear={selection.clear}
           unavailable={data.error ? t('list.bulk.unavailable') : null}
           emptyHint={bulkEmptyHint}
+          inlineCount={bulkInlineCount}
           testId={`${testId}-bulk`}
         />
       )}
