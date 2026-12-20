@@ -492,6 +492,38 @@ The signature is checked over the manifest's exact bytes before anything is pars
 | `PATCH_ADVISORY_FEED_URL` | _(unset)_ | The https URL of the directory that holds `manifest.json`. The signature file and entry pages are fetched from beside it. |
 | `PATCH_ADVISORY_FEED_PUBLIC_KEYS` | _(unset)_ | Comma-separated Ed25519 public keys of the feed's signer. Each is a base64 raw 32-byte key, a base64 SPKI DER key, or a PEM public key. These are the feed's own keys: `RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS` is never accepted for the feed, and feed keys are never accepted for release manifests. |
 
+#### Publishing the feed
+
+This applies only to an instance whose platform admins publish advisories to the public feed, in practice the hosted service. Every other instance only pulls the feed and can ignore this section. No feed is published yet: the feed's signing key and the export secrets do not exist, so `PATCH_ADVISORY_FEED_URL` and `PATCH_ADVISORY_FEED_PUBLIC_KEYS` have no default.
+
+Two separate human steps stand between an advisory and the feed:
+
+1. A platform admin approves an active advisory that this instance computed, with `POST /api/v1/admin/patch-advisories/:id/publish-approval` and the body `{ "approved": true }`. The call needs MFA and is audited. `{ "approved": false }` revokes the approval, in any state. An advisory that came from a feed can never be approved. An approval covers one cycle of evidence: when an advisory expires or is withdrawn and new damage brings it back, it needs a new approval.
+2. Someone dispatches the manual `Patch Advisory Feed` workflow from a release tag. It runs in the `signing-production` environment and only when that environment's deployment rules let it through. Nothing schedules it or starts it automatically.
+
+`GET /api/v1/admin/patch-advisories/export` (platform admin, MFA) shows exactly what the publisher would read from this instance.
+
+The publisher reads that list from `GET /api/v1/internal/patch-advisories/export`, which is off by default.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `PATCH_ADVISORY_EXPORT_TOKEN` | _(unset)_ | Unset, `GET /api/v1/internal/patch-advisories/export` answers 404. Set it to at least 32 random characters to let the publisher read the export with `Authorization: Bearer <token>`. A wrong token gets 401. A value shorter than 32 characters keeps the route off and logs a warning. |
+
+The workflow takes its inputs from the `signing-production` environment:
+
+- `PATCH_ADVISORY_FEED_ED25519_PRIVATE_KEY` (secret): the feed's own signing key. It is never a release-signing key.
+- `PATCH_ADVISORY_EXPORT_URLS` (secret): the export addresses, one https address per line.
+- `PATCH_ADVISORY_EXPORT_TOKEN` (secret): the token the instances expect.
+- `PATCH_ADVISORY_FEED_PUBLIC_KEYS` (variable): the public keys consumers trust. The run refuses to sign with a key that does not match.
+
+If any input is missing, the run stops before it downloads anything. The `first_publish` input is for the very first publication only. The output is written as assets of the release tagged `patch-advisory-feed`, which is marked as a prerelease and is never the latest release.
+
+An exported entry holds only the source, package id, version, severity, failure class, up to 10 versions it replaced (`affectedFromVersions`, each reported on devices of at least two partners), state, and the issued and expiry times. It holds no identifier, no tenant, site, device or user name, no count and no free text, including the withdrawal reason. A withdrawn advisory that was approved is exported as withdrawn. When you revoke an approval, the entry leaves the export and the publisher publishes a withdrawal at its next run.
+
+To switch publishing off, unset `PATCH_ADVISORY_EXPORT_TOKEN` (the route answers 404) and do not dispatch the workflow. Revoke approvals to have withdrawals published at the next run.
+
+An instance that pulls the feed sends nothing.
+
 Audit-log retention is **not** set here — it is a per-organization policy an operator saves in the app. See [Audit Logs → Retention](/reference/audit-logs/#retention-policies).
 
 #### Report-only retention jobs

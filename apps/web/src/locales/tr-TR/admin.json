@@ -1594,12 +1594,25 @@
     },
     "toasts": {
       "activated": "{{packageId}} {{version}} için bildirim etkinleştirildi",
-      "withdrawn": "{{packageId}} {{version}} için bildirim geri çekildi"
+      "withdrawn": "{{packageId}} {{version}} için bildirim geri çekildi",
+      "published": "Bildirim yayın için onaylandı: {{packageId}} {{version}}",
+      "unpublished": "{{packageId}} {{version}} için yayın onayı geri alındı"
     },
     "errors": {
       "mfaRequired": "Bir bildirimi etkinleştirmek veya geri çekmek için iki adımlı doğrulamayla açılmış bir oturum gerekir. İkinci adımınızla yeniden oturum açın.",
       "activateFailed": "Bildirim etkinleştirilemedi",
-      "withdrawFailed": "Bildirim geri çekilemedi"
+      "withdrawFailed": "Bildirim geri çekilemedi",
+      "publishFailed": "Bildirim yayın için onaylanamadı",
+      "unpublishFailed": "Yayın onayı geri alınamadı"
+    },
+    "publish": "Yayın için onayla",
+    "unpublish": "Onayı geri al",
+    "publishRow": "{{packageId}} {{version}} sürümünü yayın için onayla",
+    "unpublishRow": "{{packageId}} {{version}} için yayın onayını geri al",
+    "publishedLabel": "Yayın için onaylandı",
+    "publishConfirm": {
+      "title": "Bu bildirim yayın için onaylansın mı?",
+      "message": "{{packageId}} {{version}}, imzalı bildirim akışı bir sonraki yayımlandığında dahil edilecek. Akışı çeken her Breeze kurulumu bu sürümü bekletecek. Yayımlamak için akış iş akışının yine de çalıştırılması gerekir."
     }
   }
 }

@@ -7,6 +7,7 @@ import {
   activatePatchAdvisory,
   AdvisoryListError,
   listPatchAdvisories,
+  setPatchAdvisoryPublishApproval,
   withdrawPatchAdvisory,
   type AdminPatchAdvisory,
 } from '@/lib/api/patchAdvisories';
@@ -46,6 +47,7 @@ export default function PatchAdvisoriesAdmin() {
   const mounted = useRef(true);
   const readSeq = useRef(0);
   const [confirmActivate, setConfirmActivate] = useState<AdminPatchAdvisory | null>(null);
+  const [confirmPublish, setConfirmPublish] = useState<AdminPatchAdvisory | null>(null);
   const [withdrawing, setWithdrawing] = useState<AdminPatchAdvisory | null>(null);
   const [reason, setReason] = useState('');
 
@@ -112,6 +114,15 @@ export default function PatchAdvisoriesAdmin() {
       () => activatePatchAdvisory(row.id),
       t('patchAdvisories.toasts.activated', { packageId: row.packageId, version: row.version }),
       t('patchAdvisories.errors.activateFailed'),
+    );
+
+  const setApproval = (row: AdminPatchAdvisory, approved: boolean) =>
+    run(
+      () => setPatchAdvisoryPublishApproval(row.id, approved),
+      approved
+        ? t('patchAdvisories.toasts.published', { packageId: row.packageId, version: row.version })
+        : t('patchAdvisories.toasts.unpublished', { packageId: row.packageId, version: row.version }),
+      approved ? t('patchAdvisories.errors.publishFailed') : t('patchAdvisories.errors.unpublishFailed'),
     );
 
   const withdraw = async (row: AdminPatchAdvisory, text: string) => {
@@ -200,6 +211,11 @@ export default function PatchAdvisoriesAdmin() {
                     {row.state === 'withdrawn' && row.withdrawalReason && (
                       <span className="block text-xs text-muted-foreground">{row.withdrawalReason}</span>
                     )}
+                    {row.publishState === 'approved' && (
+                      <span className="block text-xs text-muted-foreground" data-testid={`patch-advisory-published-${row.id}`}>
+                        {t('patchAdvisories.publishedLabel')}
+                      </span>
+                    )}
                   </td>
                   <td className="px-4 py-3" data-testid={`patch-advisory-partners-${row.id}`}>{row.counts.partners}</td>
                   <td className="px-4 py-3" data-testid={`patch-advisory-devices-${row.id}`}>{row.counts.devices}</td>
@@ -217,6 +233,30 @@ export default function PatchAdvisoriesAdmin() {
                         className="h-8 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {t('patchAdvisories.activate')}
+                      </button>
+                    )}
+                    {row.origin === 'instance' && row.state === 'active' && row.publishState === 'none' && (
+                      <button
+                        type="button"
+                        data-testid={`patch-advisory-publish-${row.id}`}
+                        disabled={busy}
+                        aria-label={t('patchAdvisories.publishRow', { packageId: row.packageId, version: row.version })}
+                        onClick={() => setConfirmPublish(row)}
+                        className="mr-2 h-8 rounded-md border bg-background px-3 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {t('patchAdvisories.publish')}
+                      </button>
+                    )}
+                    {row.publishState === 'approved' && (
+                      <button
+                        type="button"
+                        data-testid={`patch-advisory-unpublish-${row.id}`}
+                        disabled={busy}
+                        aria-label={t('patchAdvisories.unpublishRow', { packageId: row.packageId, version: row.version })}
+                        onClick={() => void setApproval(row, false)}
+                        className="mr-2 h-8 rounded-md border bg-background px-3 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {t('patchAdvisories.unpublish')}
                       </button>
                     )}
                     {row.state === 'active' && (
@@ -252,6 +292,21 @@ export default function PatchAdvisoriesAdmin() {
         confirmLabel={t('patchAdvisories.activate')}
         variant="warning"
         confirmTestId="patch-advisory-activate-confirm"
+      />
+
+      <ConfirmDialog
+        open={confirmPublish !== null}
+        onClose={() => setConfirmPublish(null)}
+        onConfirm={() => {
+          const row = confirmPublish;
+          setConfirmPublish(null);
+          if (row) void setApproval(row, true);
+        }}
+        title={t('patchAdvisories.publishConfirm.title')}
+        message={confirmPublish ? t('patchAdvisories.publishConfirm.message', { packageId: confirmPublish.packageId, version: confirmPublish.version }) : ''}
+        confirmLabel={t('patchAdvisories.publish')}
+        variant="warning"
+        confirmTestId="patch-advisory-publish-confirm"
       />
 
       {withdrawing && (

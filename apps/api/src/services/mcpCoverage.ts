@@ -631,6 +631,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'incidents.ts': { tools: ['list_incidents', 'create_incident', 'execute_containment', 'collect_evidence', 'get_incident_timeline', 'generate_incident_report'] },
   'installer.ts': { exempt: 'internal_plumbing' },
   'integrations.ts': { exempt: 'vendor_console_admin' },
+  'internal/patchAdvisoryExport.ts': { exempt: 'internal_plumbing', note: 'Token-gated export read only by the patch advisory feed publisher workflow (#14138); no user, no tenant.' },
   'internal/synthetic.ts': { exempt: 'internal_plumbing', note: 'Internal synthetic monitoring and canary cleanup endpoints.' },
   'invoices/assembly.ts': { tools: ['manage_invoices'] },
   'invoices/autopay.ts': { exempt: 'human_only_autopay', note: 'Invoice collection controls are human-only under autopay v1 (§3).' },

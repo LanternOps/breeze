@@ -272,6 +272,7 @@ import { adminRoutes } from './routes/admin';
 import { extensionsAdminRoutes } from './routes/extensionsAdmin';
 import { extensionsWebRoutes } from './routes/extensionsWeb';
 import { internalSyntheticRoutes } from './routes/internal/synthetic';
+import { internalPatchAdvisoryExportRoutes } from './routes/internal/patchAdvisoryExport';
 import { toolSourcesRoutes } from './routes/toolSources';
 import { flowsRoutes } from './routes/flows';
 import { bootstrapPlatformAdmins } from './services/platformAdminBootstrap';
@@ -1219,6 +1220,8 @@ api.route('/partner/sending-domains', partnerSendingDomainsRoutes);
 api.route('/partner/device-capacity', partnerDeviceCapacityRoutes);
 api.route('/partner', partnerRoutes);
 api.route('/internal/synthetic', internalSyntheticRoutes);
+// #14138: token-gated export of approved patch advisories for the feed publisher workflow.
+api.route('/internal/patch-advisories', internalPatchAdvisoryExportRoutes);
 api.route('/partner/known-guests', networkKnownGuestsRoutes);
 api.route('/tags', tagRoutes);
 // Mounted BEFORE customFieldRoutes so `/custom-fields/import*` is matched by

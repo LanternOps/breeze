@@ -2,12 +2,13 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
-const api = vi.hoisted(() => ({ list: vi.fn(), activate: vi.fn(), withdraw: vi.fn() }));
+const api = vi.hoisted(() => ({ list: vi.fn(), activate: vi.fn(), withdraw: vi.fn(), publish: vi.fn() }));
 vi.mock('@/lib/api/patchAdvisories', async (orig) => ({
   ...(await orig<typeof import('@/lib/api/patchAdvisories')>()),
   listPatchAdvisories: api.list,
   activatePatchAdvisory: api.activate,
   withdrawPatchAdvisory: api.withdraw,
+  setPatchAdvisoryPublishApproval: api.publish,
 }));
 const toast = vi.hoisted(() => vi.fn());
 vi.mock('../shared/Toast', () => ({ showToast: toast }));
@@ -94,7 +95,6 @@ describe('PatchAdvisoriesAdmin', () => {
     expect(screen.queryByTestId('patch-advisory-withdraw-a1')).toBeNull();
     expect(screen.getByTestId('patch-advisory-withdraw-a2')).toBeTruthy();
     expect(screen.queryByTestId('patch-advisory-activate-a2')).toBeNull();
-    expect(screen.queryByText(/publication/i)).toBeNull();
   });
 
   it('activates a candidate after confirming, then reloads', async () => {
@@ -171,5 +171,68 @@ describe('PatchAdvisoriesAdmin', () => {
     expect(await screen.findByTestId('patch-advisories-refresh-failed')).toBeTruthy();
     expect(screen.getByTestId('patch-advisory-row-a1')).toBeTruthy();
     expect(screen.queryByTestId('patch-advisories-error')).toBeNull();
+  });
+
+  describe('publication approval', () => {
+    const rowsFor = () => [
+      adv({ id: 'c1' }),
+      adv({ id: 'i1', state: 'active' }),
+      adv({ id: 'f1', state: 'active', origin: 'feed' }),
+      adv({ id: 'p1', state: 'active', publishState: 'approved' }),
+      adv({ id: 'p2', state: 'expired', publishState: 'approved' }),
+    ];
+
+    it('offers approval only on an active instance row that is not yet approved', async () => {
+      api.list.mockResolvedValue(rowsFor());
+      render(<PatchAdvisoriesAdmin />);
+      await screen.findByTestId('patch-advisory-row-c1');
+      expect(screen.getByTestId('patch-advisory-publish-i1')).toBeTruthy();
+      for (const id of ['c1', 'f1', 'p1', 'p2']) expect(screen.queryByTestId(`patch-advisory-publish-${id}`)).toBeNull();
+    });
+
+    it('shows revoke and the approved label on approved rows only', async () => {
+      api.list.mockResolvedValue(rowsFor());
+      render(<PatchAdvisoriesAdmin />);
+      await screen.findByTestId('patch-advisory-row-c1');
+      for (const id of ['p1', 'p2']) {
+        expect(screen.getByTestId(`patch-advisory-unpublish-${id}`)).toBeTruthy();
+        expect(screen.getByTestId(`patch-advisory-published-${id}`).textContent).toMatch(/approved for publication/i);
+      }
+      for (const id of ['c1', 'i1', 'f1']) {
+        expect(screen.queryByTestId(`patch-advisory-unpublish-${id}`)).toBeNull();
+        expect(screen.queryByTestId(`patch-advisory-published-${id}`)).toBeNull();
+      }
+    });
+
+    it('approves after confirming, then reloads', async () => {
+      api.list.mockResolvedValue(rowsFor());
+      api.publish.mockResolvedValue(ok());
+      render(<PatchAdvisoriesAdmin />);
+      fireEvent.click(await screen.findByTestId('patch-advisory-publish-i1'));
+      expect(api.publish).not.toHaveBeenCalled();
+      fireEvent.click(await screen.findByTestId('patch-advisory-publish-confirm'));
+      await waitFor(() => expect(api.publish).toHaveBeenCalledWith('i1', true));
+      await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
+    });
+
+    it('revokes without a confirm, then reloads', async () => {
+      api.list.mockResolvedValue(rowsFor());
+      api.publish.mockResolvedValue(ok());
+      render(<PatchAdvisoriesAdmin />);
+      fireEvent.click(await screen.findByTestId('patch-advisory-unpublish-p1'));
+      await waitFor(() => expect(api.publish).toHaveBeenCalledWith('p1', false));
+      await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
+    });
+
+    it('explains the MFA refusal on approval', async () => {
+      api.list.mockResolvedValue(rowsFor());
+      api.publish.mockResolvedValue(refuse(403, { error: 'MFA required', code: 'MFA_REQUIRED' }));
+      render(<PatchAdvisoriesAdmin />);
+      fireEvent.click(await screen.findByTestId('patch-advisory-publish-i1'));
+      fireEvent.click(await screen.findByTestId('patch-advisory-publish-confirm'));
+      await waitFor(() => expect(toast).toHaveBeenCalled());
+      expect(toast.mock.calls[0][0].message).toMatch(/two-factor/i);
+      expect(screen.queryByTestId('patch-advisories-unauthorized')).toBeNull();
+    });
   });
 });

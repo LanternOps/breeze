@@ -53,6 +53,8 @@ const PROTECTED_SIGNING_SECRET_RE = new RegExp(
   + [
     'RELEASE_MANIFEST_ED25519_PRIVATE_KEY',
     'RELEASE_MANIFEST_MINISIGN_PRIVATE_KEY',
+    // The patch advisory feed's own signing key (#14138): a separate key, same protected environment.
+    'PATCH_ADVISORY_FEED_ED25519_PRIVATE_KEY',
     'TAURI_SIGNING_PRIVATE_KEY(?:_PASSWORD)?',
     'APPLE_[A-Za-z0-9_]+',
     'SSLCOM_[A-Za-z0-9_]+',

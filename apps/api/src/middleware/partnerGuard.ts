@@ -29,6 +29,8 @@ export function isPartnerGuardExemptPath(path: string): boolean {
   if (path === '/api/v1/partner/me' || path.startsWith('/api/v1/partner/me/')) return true;
   if (path.startsWith('/api/v1/agents/')) return true;
   if (path.startsWith('/api/v1/internal/synthetic/')) return true;   // synthetic test router — self-gated (token + canary latch)
+  // Feed publisher export (#14138): bearer-token gated in the router, acts for no partner. Exact path only.
+  if (path === '/api/v1/internal/patch-advisories/export') return true;
   // Signature-authenticated, unauthenticated webhooks (Xero W05 quorum finding
   // 10; QuickBooks #7296). partnerGuard must not verify a bearer token, read
   // `partners` or activate a partner on these paths BEFORE the route has

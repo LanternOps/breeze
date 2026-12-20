@@ -1594,12 +1594,25 @@
     },
     "toasts": {
       "activated": "Hinweis für {{packageId}} {{version}} aktiviert",
-      "withdrawn": "Hinweis für {{packageId}} {{version}} zurückgezogen"
+      "withdrawn": "Hinweis für {{packageId}} {{version}} zurückgezogen",
+      "published": "Hinweis zur Veröffentlichung freigegeben: {{packageId}} {{version}}",
+      "unpublished": "Veröffentlichungsfreigabe für {{packageId}} {{version}} widerrufen"
     },
     "errors": {
       "mfaRequired": "Zum Aktivieren oder Zurückziehen eines Hinweises ist eine mit Zwei-Faktor-Authentifizierung angemeldete Sitzung nötig. Melden Sie sich erneut mit Ihrem zweiten Faktor an.",
       "activateFailed": "Der Hinweis konnte nicht aktiviert werden",
-      "withdrawFailed": "Der Hinweis konnte nicht zurückgezogen werden"
+      "withdrawFailed": "Der Hinweis konnte nicht zurückgezogen werden",
+      "publishFailed": "Der Hinweis konnte nicht zur Veröffentlichung freigegeben werden",
+      "unpublishFailed": "Die Veröffentlichungsfreigabe konnte nicht widerrufen werden"
+    },
+    "publish": "Zur Veröffentlichung freigeben",
+    "unpublish": "Freigabe widerrufen",
+    "publishRow": "{{packageId}} {{version}} zur Veröffentlichung freigeben",
+    "unpublishRow": "Veröffentlichungsfreigabe für {{packageId}} {{version}} widerrufen",
+    "publishedLabel": "Zur Veröffentlichung freigegeben",
+    "publishConfirm": {
+      "title": "Diesen Hinweis zur Veröffentlichung freigeben?",
+      "message": "{{packageId}} {{version}} wird bei der nächsten Veröffentlichung des signierten Hinweis-Feeds aufgenommen. Jede Breeze-Installation, die den Feed abruft, hält diese Version dann zurück. Für die Veröffentlichung muss weiterhin der Feed-Workflow ausgeführt werden."
     }
   }
 }

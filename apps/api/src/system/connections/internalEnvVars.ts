@@ -493,6 +493,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   // PATH
   PATH: 'OS env passed to the Agent SDK CLI by a dev spike script',
   // PATCH_*
+  PATCH_ADVISORY_EXPORT_TOKEN: 'inbound bearer for the feed publisher export (names only)',
   PATCH_CATALOG_NEW_ROWS_PER_DEVICE_DAY: 'agent ingest quota knob',
   PATCH_CATALOG_NEW_ROWS_PER_REQUEST: 'agent ingest quota knob',
   PATCH_REPORT_ORPHAN_MIN_AGE_MS: 'timing knob',

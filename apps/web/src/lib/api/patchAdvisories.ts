@@ -47,7 +47,7 @@ export async function listPatchAdvisories(): Promise<AdminPatchAdvisory[]> {
   return body.data;
 }
 
-const post = (id: string, action: 'activate' | 'withdraw', body?: unknown) =>
+const post = (id: string, action: 'activate' | 'withdraw' | 'publish-approval', body?: unknown) =>
   fetchWithAuth(`/admin/patch-advisories/${encodeURIComponent(id)}/${action}`, {
     skipOrgIdInjection: true,
     method: 'POST',
@@ -60,3 +60,9 @@ export const activatePatchAdvisory = (id: string) => post(id, 'activate');
 
 /** Candidate or active to withdrawn, with the reason the server requires. Returns the raw response, for `runAction`. */
 export const withdrawPatchAdvisory = (id: string, reason: string) => post(id, 'withdraw', { reason });
+
+/**
+ * Approve (true) or revoke (false) an active instance advisory for the next signed-feed publication.
+ * Returns the raw response, for `runAction`.
+ */
+export const setPatchAdvisoryPublishApproval = (id: string, approved: boolean) => post(id, 'publish-approval', { approved });

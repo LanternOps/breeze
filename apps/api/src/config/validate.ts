@@ -747,6 +747,12 @@ const envObjectSchema = z
       .string()
       .optional()
       .describe("Comma-separated Ed25519 public keys of the feed's signer (never the release-signing keys); unset = no feed, no request."),
+    // Feed publisher export (#14129, wave #14138): read by routes/internal/patchAdvisoryExport. A
+    // missing or short token only keeps the route off (404), so never boot-refused.
+    PATCH_ADVISORY_EXPORT_TOKEN: z
+      .string()
+      .optional()
+      .describe('Bearer token for GET /internal/patch-advisories/export (the feed publisher); unset or shorter than 32 characters = the route answers 404.'),
     TICKET_IMPORT_MAX_BYTES_PER_HOUR: z
       .string()
       .optional()

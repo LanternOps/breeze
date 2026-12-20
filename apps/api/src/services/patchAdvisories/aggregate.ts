@@ -28,6 +28,9 @@ import { advisoryAutoActivate, readAdvisoryThresholds, type AdvisoryThresholds }
  *   - `expired`: back as a new candidate (or active with auto-activation on);
  *   - `withdrawn`: back as a candidate only, never activated automatically, and only on damage newer
  *     than the withdrawal (re-checked under the row lock).
+ *   An `expired` or `withdrawn` row that comes back loses its publication approval (#14138): a
+ *   platform admin approves each evidence cycle for the signed feed. Renewals and a severity raise
+ *   within an active cycle keep it.
  * A broken `PATCH_ADVISORY_THRESHOLDS` turns automatic activation off for the run.
  * Then every `candidate` / `active` row past its expiry becomes `expired`.
  *
@@ -187,11 +190,13 @@ async function applyKey(
   }
 
   if (existing.state === 'expired' || existing.state === 'withdrawn') {
-    // Back as a new flag. After a withdrawal only a human activates it again.
+    // Back as a new flag. After a withdrawal only a human activates it again. A publication
+    // approval covered the previous cycle only (#14138): the new one needs its own.
     const activate = autoActivate && existing.state === 'expired' && existing.withdrawn_at === null;
     await db.execute(sql`
       UPDATE patch_advisories
          SET state = ${activate ? 'active' : 'candidate'},
+             publish_state = 'none',
              severity = ${severity},
              failure_class = ${failureClass},
              first_flagged_at = ${nowIso}::timestamptz,

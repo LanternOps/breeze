@@ -1594,12 +1594,25 @@
     },
     "toasts": {
       "activated": "Avviso attivato per {{packageId}} {{version}}",
-      "withdrawn": "Avviso ritirato per {{packageId}} {{version}}"
+      "withdrawn": "Avviso ritirato per {{packageId}} {{version}}",
+      "published": "Avviso approvato per la pubblicazione: {{packageId}} {{version}}",
+      "unpublished": "Approvazione di pubblicazione revocata per {{packageId}} {{version}}"
     },
     "errors": {
       "mfaRequired": "Attivare o ritirare un avviso richiede una sessione con autenticazione a due fattori. Accedi di nuovo con il secondo fattore.",
       "activateFailed": "Impossibile attivare l'avviso",
-      "withdrawFailed": "Impossibile ritirare l'avviso"
+      "withdrawFailed": "Impossibile ritirare l'avviso",
+      "publishFailed": "Impossibile approvare l'avviso per la pubblicazione",
+      "unpublishFailed": "Impossibile revocare l'approvazione di pubblicazione"
+    },
+    "publish": "Approva per la pubblicazione",
+    "unpublish": "Revoca approvazione",
+    "publishRow": "Approva {{packageId}} {{version}} per la pubblicazione",
+    "unpublishRow": "Revoca l'approvazione di pubblicazione di {{packageId}} {{version}}",
+    "publishedLabel": "Approvato per la pubblicazione",
+    "publishConfirm": {
+      "title": "Approvare questo avviso per la pubblicazione?",
+      "message": "{{packageId}} {{version}} sarà incluso alla prossima pubblicazione del feed di avvisi firmato. Ogni installazione di Breeze che scarica il feed metterà in attesa questa versione. La pubblicazione richiede comunque l'esecuzione del workflow del feed."
     }
   }
 }
