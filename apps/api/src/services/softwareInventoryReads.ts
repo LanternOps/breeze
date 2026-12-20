@@ -254,7 +254,7 @@ export async function buildInventoryTitleFilter(
  * given aggregate columns. Callers select `FROM titles t` and LEFT JOIN
  * `policy_title_status ps` with `titleStatusJoin`.
  */
-function withTitles(filter: InventoryTitleFilter, aggregates: SQL): SQL {
+export function withTitles(filter: InventoryTitleFilter, aggregates: SQL): SQL {
   return sql`WITH ${filter.policyStatusCtes},
     titles AS (
       SELECT
@@ -268,7 +268,7 @@ function withTitles(filter: InventoryTitleFilter, aggregates: SQL): SQL {
     )`;
 }
 
-const titleStatusJoin = sql`LEFT JOIN policy_title_status ps ON ps.name_key = t.name_key AND ps.vendor_key = t.vendor_key`;
+export const titleStatusJoin = sql`LEFT JOIN policy_title_status ps ON ps.name_key = t.name_key AND ps.vendor_key = t.vendor_key`;
 
 export type InventoryTitleKeyRow = {
   name: string;

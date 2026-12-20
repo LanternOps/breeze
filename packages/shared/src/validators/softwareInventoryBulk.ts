@@ -32,8 +32,8 @@ export const softwareInventoryBulkSchema = z.object({
 export const softwarePolicyStatusFilterSchema = z.enum(SOFTWARE_POLICY_STATUSES);
 
 export const softwareInventoryTargetsQuerySchema = z.object({
-  orgId: z.string().uuid(),
-  siteId: z.string().uuid().optional(),
+  orgId: z.string().guid(),
+  siteId: z.string().guid().optional(),
   search: z.string().max(500).optional(),
   vendor: z.string().max(200).optional(),
   policyStatus: z.array(softwarePolicyStatusFilterSchema).max(4).optional(),
