@@ -158,6 +158,25 @@ describe('manage_device_software: version holds (#14133)', () => {
     expect(h.queue).not.toHaveBeenCalled();
   });
 
+  it('a pin to a version that is not held is refused while another version is held, saying a person must confirm', async () => {
+    h.verify.mockResolvedValue(device());
+    loadHeldMock.mockResolvedValue(held('120.0'));
+    const out = await run('manage_device_software', {
+      action: 'update', deviceId: DEV, name: 'Firefox', version: '121.0', packageId: 'Mozilla.Firefox',
+    });
+    expect(out.code).toBe('HELD_VERSION');
+    expect(String(out.error)).toMatch(/technician/i);
+    expect(h.queue).not.toHaveBeenCalled();
+  });
+
+  it('a package with no held version is queued unchanged', async () => {
+    h.verify.mockResolvedValue(device());
+    const out = await run('manage_device_software', {
+      action: 'update', deviceId: DEV, name: 'Firefox', version: '121.0', packageId: 'Mozilla.Firefox',
+    });
+    expect(out).toMatchObject({ queued: true });
+  });
+
   it('an uninstall is never checked against holds', async () => {
     h.verify.mockResolvedValue(device());
     loadHeldMock.mockResolvedValue(held('120.0'));

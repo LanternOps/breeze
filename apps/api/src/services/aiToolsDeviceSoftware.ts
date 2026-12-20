@@ -160,7 +160,7 @@ export function registerDeviceSoftwareTools(aiTools: Map<string, AiTool>): void 
           if (holds.refused) {
             const versions = holds.refused.held.map((h) => h.version).join(', ');
             return jsonError(
-              `A version of ${String(payload.packageId)} is held for this partner (${versions}); nothing was queued. A technician can confirm a one-off update on the device's Software tab.`,
+              `A version of ${String(payload.packageId)} is held for this partner (${versions}); nothing was queued, whatever version is pinned, because the update can end on the latest version winget offers. A technician must confirm the held version(s) on the device's Software tab to update anyway.`,
               'HELD_VERSION',
             );
           }

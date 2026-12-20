@@ -205,7 +205,7 @@ describe('install_patches delivery: held versions (#14133) — real PostgreSQL, 
     expect(claimed.map((c) => c.id)).toEqual([cmd.id]);
   });
 
-  it('a remediation install (patchIds only) is cancelled when this device is offered a held version, delivered when not', async () => {
+  it('a remediation install (patchIds only) goes out with no hold and is cancelled by any held version of the package', async () => {
     const device = await makeDevice();
     // `patches` is a global catalog the per-test truncate does not clear: a package of its own.
     const pkg = `Holds.Remediation${randomUUID().slice(0, 8)}`;
@@ -223,17 +223,18 @@ describe('install_patches delivery: held versions (#14133) — real PostgreSQL, 
       return cmd!;
     }
 
-    // A hold on another version of the package: this device is offered 6.4.1, so it goes out.
-    await hold('6.4.0', 'manual', 'held', pkg);
+    // No hold: it goes out.
     const ok = await remediationCommand();
     expect((await claimAsAgent(device.id)).map((c) => c.id)).toEqual([ok.id]);
 
-    await hold('6.4.1', 'manual', 'held', pkg);
+    // A hold on a version this device was NOT offered still cancels: the payload carries no held
+    // list and the agent's legacy path installs whatever winget offers (security review, #14602).
+    await hold('6.5.0', 'manual', 'held', pkg);
     const blocked = await remediationCommand();
     expect(await claimAsAgent(device.id)).toHaveLength(0);
     expect((await commandRow(blocked.id)).result).toMatchObject({
       reason: HELD_VERSIONS_CHANGED,
-      detail: { packages: [{ packageId: pkg, version: '6.4.1' }] },
+      detail: { packages: [{ packageId: pkg, version: '6.5.0' }] },
     });
     expect(dbSpy.outside).toBe(0);
   });

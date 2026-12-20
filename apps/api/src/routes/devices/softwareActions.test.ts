@@ -141,10 +141,48 @@ describe('device software actions routes', () => {
       expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
     });
 
-    it('a pinned version that is not held is queued', async () => {
+    // Security review on #14602: the agent's Windows chain retries an unpinned `winget upgrade --id`
+    // after a pinned attempt fails (agent/internal/remote/tools/software_update.go), so a pin to an
+    // unheld version can still end on the held one. Any held version refuses the update.
+    it('a pin to a version that is not held is still 409 while another version is held', async () => {
       firefoxHeld('125.0');
       const res = await update({ name: 'Mozilla Firefox', packageId: 'Mozilla.Firefox', version: '126.0' });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({
+        code: 'held_version',
+        held: [{ packageId: 'Mozilla.Firefox', version: '125.0' }],
+      });
+      expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
+    });
+
+    it('a pin to an unheld version with every held version confirmed is queued and audited', async () => {
+      firefoxHeld('125.0');
+      const res = await update({
+        name: 'Mozilla Firefox', packageId: 'Mozilla.Firefox', version: '126.0', confirmHeld: [{ version: '125.0' }],
+      });
       expect(res.status).toBe(200);
+      expect(queueCommandForExecutionMock).toHaveBeenCalledTimes(1);
+      expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        action: 'device.software.update.held_override',
+        details: expect.objectContaining({ packageId: 'Mozilla.Firefox', versions: ['125.0'] }),
+      }));
+    });
+
+    it('confirming only some held versions is still 409', async () => {
+      firefoxHeld('125.0', '127.0');
+      const res = await update({
+        name: 'Mozilla Firefox', packageId: 'Mozilla.Firefox', version: '125.0', confirmHeld: [{ version: '125.0' }],
+      });
+      expect(res.status).toBe(409);
+      expect((await res.json()).held).toEqual([expect.objectContaining({ version: '127.0' })]);
+    });
+
+    it('a package with no held version is queued unchanged, pinned or not', async () => {
+      const res = await update({ name: 'Mozilla Firefox', packageId: 'Mozilla.Firefox', version: '126.0' });
+      expect(res.status).toBe(200);
+      expect(writeRouteAudit).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        action: 'device.software.update.held_override',
+      }));
     });
 
     it('with confirmHeld the update is queued and the override audited', async () => {

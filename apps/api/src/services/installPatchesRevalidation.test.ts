@@ -443,9 +443,9 @@ describe('install_patches delivery: held versions changed since queueing (#14133
     expect(result.detail.truncated).toBe(true);
   });
 
-  /** Reads in order: the patch keys, this device's reports, the device's org. */
-  function bareReader(patchRows: unknown[], reports: unknown[], device: unknown[] = [{ orgId: ORG }]) {
-    const queue = [patchRows, reports, device];
+  /** Reads in order: the patch keys, then the device's org. `reports` is no longer read (#14602 review). */
+  function bareReader(patchRows: unknown[], _reports: unknown[], device: unknown[] = [{ orgId: ORG }]) {
+    const queue = [patchRows, device];
     const limit = vi.fn(async () => queue.shift() ?? []);
     const select = vi.fn(() => ({ from: () => ({ where: () => ({ limit }) }) }));
     return { reader: { select, execute: vi.fn() } as never, select };
@@ -465,8 +465,22 @@ describe('install_patches delivery: held versions changed since queueing (#14133
     });
   });
 
-  it('a remediation install offered a version that is not held is delivered', async () => {
+  // Security review on #14602: a patchIds-only install takes the agent's unpinned legacy path, so
+  // the device's last reported version does not decide what it installs.
+  it('a remediation install is cancelled by any held version, even one the device was not offered', async () => {
     loadHeldMock.mockResolvedValue(held([['Zoom.Zoom', '6.4.1']]));
+    const { reader: r } = bareReader(
+      [{ id: P1, source: 'third_party', externalId: 'winget:Zoom.Zoom' }],
+      [{ patchId: P1, orgId: ORG, offeredVersion: '6.4.2' }],
+    );
+    expect(await revalidateInstallPatchesForDelivery(r, row({ patchIds: [P1] }))).toEqual({
+      cancel: 'held_versions_changed',
+      recordReasonOnOwner: true,
+      detail: { packages: [{ packageId: 'Zoom.Zoom', version: '6.4.1' }] },
+    });
+  });
+
+  it('a remediation install of a package with no held version is delivered', async () => {
     const { reader: r } = bareReader(
       [{ id: P1, source: 'third_party', externalId: 'winget:Zoom.Zoom' }],
       [{ patchId: P1, orgId: ORG, offeredVersion: '6.4.2' }],

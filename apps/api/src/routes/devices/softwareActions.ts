@@ -70,8 +70,9 @@ softwareActionsRoutes.post(
     if (data.packageId && device.osType === 'windows') payload.packageId = data.packageId;
 
     // #14133: a version held for the partner is not installed. Checked for the package id the
-    // command carries; an unpinned update of a package with any held version is refused too,
-    // because the agent installs whatever winget offers.
+    // command carries. Any held version refuses the update, pinned or not: after a failed pinned
+    // attempt the agent retries an unpinned `winget upgrade`, which installs whatever winget
+    // offers. Confirming every held version (`confirmHeld`, audited below) is the only way through.
     const holds = await checkSoftwareUpdateHolds({
       orgId: device.orgId,
       packageId: typeof payload.packageId === 'string' ? payload.packageId : null,
