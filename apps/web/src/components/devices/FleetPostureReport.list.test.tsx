@@ -158,13 +158,14 @@ describe('FleetPostureReport drill-down on the shared device list', () => {
     }
   });
 
-  it('offers the projection fields in Add filter', async () => {
+  it('offers the projection fields in Add filter, except the one the preset pins', async () => {
     const server = serve();
     render(<FleetPostureReport />);
     fireEvent.click((await productRows())[0]!);
     await table();
     fireEvent.click(screen.getByTestId('filter-more-button'));
-    expect(screen.getByTestId('filter-add-field-managementPosture.detected')).toHaveTextContent('Product detected');
+    // Every row has the product detected (the preset): the field is not offered (#14316).
+    expect(screen.queryByTestId('filter-add-field-managementPosture.detected')).toBeNull();
     fireEvent.click(screen.getByTestId('filter-add-field-managementPosture.scannedAt'));
     const scannedThisWeek = { field: 'managementPosture.scannedAt', operator: 'withinLast', value: { amount: 7, unit: 'days' } };
     // The list's own filter, sent after the locked preset.
