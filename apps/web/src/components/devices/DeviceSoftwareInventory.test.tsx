@@ -171,6 +171,42 @@ describe('DeviceSoftwareInventory action buttons', () => {
     });
   });
 
+  it('forwards a "winget:"-prefixed packageId without the prefix (#14583)', async () => {
+    const fixture = {
+      thirdPartyUpdatesManaged: false,
+      data: [
+        {
+          id: 'sw-npp',
+          name: 'Notepad++ (x64)',
+          version: '8.9.8',
+          publisher: 'Notepad++ Team',
+          installDate: '2026-02-01',
+          updateAvailable: true,
+          availableVersion: '8.9.9.1',
+          updatePackageId: 'winget:Notepad++.Notepad++',
+          updateSource: 'third_party',
+        },
+      ],
+    };
+    fetchWithAuthMock
+      .mockResolvedValueOnce(makeJsonResponse(fixture))
+      .mockResolvedValueOnce(makeJsonResponse({ success: true, commandId: 'c', action: 'update' }));
+
+    render(<DeviceSoftwareInventory deviceId={deviceId} osType="windows" />);
+
+    fireEvent.click(await screen.findByTestId('software-update-sw-npp'));
+
+    await waitFor(() => {
+      expect(fetchWithAuthMock).toHaveBeenCalledWith(
+        `/devices/${deviceId}/software/update`,
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ name: 'Notepad++ (x64)', packageId: 'Notepad++.Notepad++' }),
+        })
+      );
+    });
+  });
+
   it('does not forward a packageId with shell characters; updates by name', async () => {
     const fixture = {
       thirdPartyUpdatesManaged: false,
