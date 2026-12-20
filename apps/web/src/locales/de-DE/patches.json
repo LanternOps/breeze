@@ -405,7 +405,8 @@
       "patches": "Patches",
       "vendorUpdates": "Hersteller-Updates",
       "jobs": "Jobs",
-      "updateRings": "Updateringe"
+      "updateRings": "Updateringe",
+      "missingApps": "Fehlende Apps"
     },
     "actions": {
       "runScan": "Scan ausführen",
@@ -769,5 +770,37 @@
     },
     "pickOrganizationToRefresh": "Wählen Sie eine Organisation aus, um die Hersteller-Update-Richtlinie der Geräte mit „Wird ausgewertet“ zu ermitteln.",
     "refreshError": "Die Hersteller-Update-Status konnten nicht aktualisiert werden. Die Anzahlen sind nicht verfügbar."
+  },
+  "missingApps": {
+    "presetLabel": "App nach Update fehlt",
+    "empty": "Auf keinem Gerät fehlt nach einem Update eine App."
+  },
+  "brokenInstall": {
+    "title": "{{name}} fehlt nach einem Update auf {{failedVersion}} (vorher {{fromVersion}}).",
+    "titleNoPrevious": "{{name}} fehlt nach einem Update auf {{failedVersion}}.",
+    "restoreFailed": "Breeze hat versucht, {{fromVersion}} wiederherzustellen, und ist gescheitert.",
+    "loadFailed": "Dieses Gerät konnte nicht auf fehlende Apps geprüft werden.",
+    "actions": {
+      "reinstall": "{{fromVersion}} neu installieren",
+      "latest": "Neueste Version installieren",
+      "recheck": "Erneut prüfen",
+      "dismiss": "Verwerfen"
+    },
+    "dismissConfirm": {
+      "title": "Diese Warnung verwerfen?",
+      "message": "Die App sollte entfernt werden."
+    },
+    "toasts": {
+      "repairQueued": "Neuinstallation in die Warteschlange gestellt. Das Gerät meldet das Ergebnis.",
+      "recheckQueued": "Erneute Prüfung in die Warteschlange gestellt. Das Gerät meldet das Ergebnis.",
+      "dismissed": "Verworfen."
+    },
+    "errors": {
+      "agentTooOld": "Aktualisieren Sie den Breeze-Agent auf diesem Gerät, um von hier aus zu reparieren.",
+      "mfaRequired": "Neuinstallation und erneute Prüfung erfordern eine mit Zwei-Faktor-Authentifizierung angemeldete Sitzung. Melden Sie sich erneut mit Ihrem zweiten Faktor an.",
+      "notOpen": "Diese Warnung ist bereits geschlossen.",
+      "previousVersionUnknown": "Die Version vor dem Update ist nicht bekannt. Installieren Sie stattdessen die neueste Version.",
+      "failed": "Die Aktion ist fehlgeschlagen. Versuchen Sie es erneut."
+    }
   }
 }

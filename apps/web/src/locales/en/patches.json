@@ -405,7 +405,8 @@
       "patches": "Patches",
       "vendorUpdates": "Vendor updates",
       "jobs": "Jobs",
-      "updateRings": "Update Rings"
+      "updateRings": "Update Rings",
+      "missingApps": "Missing apps"
     },
     "actions": {
       "runScan": "Run Scan",
@@ -769,5 +770,37 @@
     },
     "pickOrganizationToRefresh": "Select an organization to work out the vendor update policy of devices shown as Being evaluated.",
     "refreshError": "Could not refresh vendor update states. The counts are unavailable."
+  },
+  "missingApps": {
+    "presetLabel": "App missing after update",
+    "empty": "No devices have an app missing after an update."
+  },
+  "brokenInstall": {
+    "title": "{{name}} is missing after an update to {{failedVersion}} (was {{fromVersion}}).",
+    "titleNoPrevious": "{{name}} is missing after an update to {{failedVersion}}.",
+    "restoreFailed": "Breeze tried to put {{fromVersion}} back and could not.",
+    "loadFailed": "Could not check this device for missing apps.",
+    "actions": {
+      "reinstall": "Reinstall {{fromVersion}}",
+      "latest": "Install latest",
+      "recheck": "Re-check",
+      "dismiss": "Dismiss"
+    },
+    "dismissConfirm": {
+      "title": "Dismiss this alert?",
+      "message": "The app was meant to be removed."
+    },
+    "toasts": {
+      "repairQueued": "Reinstall queued. The device will report the result.",
+      "recheckQueued": "Re-check queued. The device will report the result.",
+      "dismissed": "Dismissed."
+    },
+    "errors": {
+      "agentTooOld": "Update the Breeze agent on this device to repair from here.",
+      "mfaRequired": "Reinstalling or re-checking needs a session signed in with two-factor authentication. Sign in again with your second factor.",
+      "notOpen": "This alert is already closed.",
+      "previousVersionUnknown": "The version this device had before the update is not known. Install the latest version instead.",
+      "failed": "The action failed. Try again."
+    }
   }
 }

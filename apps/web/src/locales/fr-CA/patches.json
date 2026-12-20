@@ -405,7 +405,8 @@
       "patches": "Correctifs",
       "vendorUpdates": "Mises à jour des fabricants",
       "jobs": "Tâches",
-      "updateRings": "Anneaux de mise à jour"
+      "updateRings": "Anneaux de mise à jour",
+      "missingApps": "Applications manquantes"
     },
     "actions": {
       "runScan": "Lancer Scan",
@@ -769,5 +770,37 @@
     },
     "pickOrganizationToRefresh": "Sélectionnez une organisation pour déterminer la politique de mises à jour des fabricants des appareils affichés En évaluation.",
     "refreshError": "Impossible d’actualiser les états des mises à jour des fabricants. Les décomptes ne sont pas disponibles."
+  },
+  "missingApps": {
+    "presetLabel": "Application manquante après une mise à jour",
+    "empty": "Aucun appareil n'a d'application manquante après une mise à jour."
+  },
+  "brokenInstall": {
+    "title": "{{name}} est manquante après une mise à jour vers {{failedVersion}} (c'était {{fromVersion}}).",
+    "titleNoPrevious": "{{name}} est manquante après une mise à jour vers {{failedVersion}}.",
+    "restoreFailed": "Breeze a essayé de rétablir {{fromVersion}} sans y parvenir.",
+    "loadFailed": "Impossible de vérifier les applications manquantes sur cet appareil.",
+    "actions": {
+      "reinstall": "Réinstaller {{fromVersion}}",
+      "latest": "Installer la dernière version",
+      "recheck": "Revérifier",
+      "dismiss": "Ignorer"
+    },
+    "dismissConfirm": {
+      "title": "Ignorer cette alerte ?",
+      "message": "L'application devait être supprimée."
+    },
+    "toasts": {
+      "repairQueued": "Réinstallation mise en file d'attente. L'appareil signalera le résultat.",
+      "recheckQueued": "Revérification mise en file d'attente. L'appareil signalera le résultat.",
+      "dismissed": "Ignorée."
+    },
+    "errors": {
+      "agentTooOld": "Mettez à jour l'agent Breeze sur cet appareil pour réparer depuis ici.",
+      "mfaRequired": "Réinstaller ou revérifier nécessite une session ouverte avec l'authentification à deux facteurs. Reconnectez-vous avec votre second facteur.",
+      "notOpen": "Cette alerte est déjà fermée.",
+      "previousVersionUnknown": "La version qu'avait l'appareil avant la mise à jour est inconnue. Installez plutôt la dernière version.",
+      "failed": "L'action a échoué. Réessayez."
+    }
   }
 }
