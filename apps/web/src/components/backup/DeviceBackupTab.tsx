@@ -34,7 +34,7 @@ import {
 import DeviceBackupActiveJobs from './DeviceBackupActiveJobs';
 import { usePermissions } from '@/lib/permissions';
 import { SeedSeriesRow, type SeedSeries } from './SeedSeriesRow';
-import { checkPassBytes, translateSeedLog } from './backupJobProgress';
+import { type JobPhaseFields, phaseWithWait, checkPassBytes, translateSeedLog } from './backupJobProgress';
 import { deviceStartBlock } from './deviceAgentConnection';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
@@ -71,7 +71,7 @@ type VssMetadata = {
   warnings?: string[] | null;
 } | VssWriter[];
 
-type BackupJob = {
+type BackupJob = JobPhaseFields & {
   id: string;
   deviceId: string;
   type: string;
@@ -802,6 +802,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                     : null;
                   const jobRowText = jobFailureSummary ?? jobDiagnostic;
                   const jobHasMoreDetail = jobFailureSummary != null && !!jobDiagnostic && jobDiagnostic.trim() !== jobFailureSummary;
+                  const phase = jStatus === 'running' ? phaseWithWait(job, t) : null;
                   const jobChecked = checkPassBytes(job);
                   return (
                     <tr key={job.id} data-job-id={job.id} className="border-b last:border-0">
@@ -819,6 +820,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                           <Icon className="h-3 w-3" />
                           {statusLabel(jStatus)}
                         </span>
+                        {phase && <p className="mt-1 text-xs text-muted-foreground">{phase}</p>}
                       </td>
                       <td className="py-2 pr-4 text-muted-foreground">
                         {formatTime(job.startedAt, effectiveZone)}

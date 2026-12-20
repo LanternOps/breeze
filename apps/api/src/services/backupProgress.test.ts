@@ -116,10 +116,13 @@ describe('applyBackupProgress', () => {
       expect(result).toEqual({ applied: true });
       const set = update.set.mock.calls[0][0];
       expect(set).toEqual({
+        seedResult: expect.anything(),
         status: 'running', transferredSize: 44, fileCount: 2, verifiedFiles: 1,
         startedAt: expect.anything(), lastProgressAt: expect.anything(),
         lastKeepaliveAt: expect.any(Date), updatedAt: expect.any(Date),
       });
+      const frame = new PgDialect().sqlToQuery(set.seedResult);
+      expect(frame.params).toContain('{"seedPhase":"uploading"}');
       expect(JSON.stringify(set.lastProgressAt)).not.toContain('seed');
     } finally {
       vi.unstubAllEnvs();
@@ -142,6 +145,18 @@ describe('applyBackupProgress', () => {
     }
   });
 
+  it('records a wait deadline on an ordinary backup', async () => {
+    vi.mocked(db.select).mockReturnValue(selectChain([
+      { id: JOB_UUID, deviceId: 'device-1', agentId: 'agent-1', status: 'running' },
+    ]) as any);
+    const update = updateChain([{ id: JOB_UUID }]);
+    vi.mocked(db.update).mockReturnValue(update as any);
+    const progress = {phase: 'waiting_for_previous_writer', writerWaitUntil: '2026-08-01T00:00:00Z'};
+    await applyBackupProgress({agentId: 'agent-1', commandId: JOB_UUID, progress});
+    const merge = new PgDialect().sqlToQuery(update.set.mock.calls[0][0].seedResult);
+    expect(merge.params).toContain(JSON.stringify({seedPhase: progress.phase, writerWaitUntil: progress.writerWaitUntil}));
+  });
+
   describe('seed inventory progress', () => {
     async function apply(progress: Record<string, unknown>) {
       vi.mocked(db.select).mockReturnValue(selectChain([
@@ -153,6 +168,22 @@ describe('applyBackupProgress', () => {
       expect(db.update).toHaveBeenCalledTimes(1);
       return update.set.mock.calls[0][0];
     }
+
+    it.each(['preparing', 'recovering', 'scanning', 'uploading', 'publishing', 'inventorying'])('stores the running phase %s', async phase => {
+      const set = await apply({phase});
+      expect(new PgDialect().sqlToQuery(set.seedResult).params).toContain(JSON.stringify({jobPhase: phase}));
+    });
+
+    it.each(['inventorying', 'publishing'])('prefers the older helper’s %s signal over its generic upload frame', async seedPhase => {
+      const set = await apply({phase: 'uploading', seedPhase, writerWaitUntil: 'invalid'});
+      expect(new PgDialect().sqlToQuery(set.seedResult).params).toContain(JSON.stringify({seedPhase, jobPhase: seedPhase}));
+    });
+
+    it('keeps the helper deadline with the wait', async () => {
+      const frame = {seedPhase: 'waiting_for_previous_writer', writerWaitUntil: '2027-02-01T12:00:00Z'};
+      const set = await apply(frame);
+      expect(new PgDialect().sqlToQuery(set.seedResult).params).toContain(JSON.stringify(frame));
+    });
 
     it('accepts a cumulative decrease to zero even with a larger transfer estimate', async () => {
       const set = await apply({seedBytesCovered: 0, seedBytesCoveredCumulative: true, total: 90});

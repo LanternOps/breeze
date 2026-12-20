@@ -30,6 +30,10 @@
   "seedSeries": {
     "title": "Erstsicherung",
     "waiting_for_previous_writer": "Warten auf das Ende der vorherigen Sicherungssitzung",
+    "preparing": "Dateiliste des letzten Prüfpunkts wird heruntergeladen",
+    "publishing": "Sicherung wird veröffentlicht",
+    "recalculating": "{{size}} gesichert (wird neu berechnet)",
+    "waitRemaining": "noch höchstens {{minutes}} Min.",
     "inventorying": "Dateibestand wird erfasst",
     "seeding": "Dateien werden gesichert",
     "reconciling": "Änderungen werden abgeglichen",

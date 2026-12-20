@@ -335,12 +335,14 @@ describe('backup dashboard routes', () => {
           id: 'job-bad', status: 'failed', backupMode: 'file',
           totalSize: 2000, transferredSize: 1500, baseSnapshotId: null, fullBackupReason: 'base_expired',
         }),
+        makeRecentJob({ id: 'job-live', status: 'running', phase: 'preparing' }),
       ]));
 
     const res = await app.request('/backup/dashboard');
 
     expect(res.status).toBe(200);
     const { data } = await res.json();
+    expect(data.latestJobs[2].phase).toBe('preparing');
     expect(data.latestJobs[0].dataAccounting).toMatchObject({ uploadedBytes: 100, reusedBytes: 900, runKind: 'incremental' });
     expect(data.latestJobs[1].dataAccounting).toMatchObject({
       uploadedBytes: null,
@@ -1479,7 +1481,7 @@ describe('backup dashboard routes', () => {
         .mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }]))
         .mockReturnValueOnce(chainMock([
           inFlight({ id: 'job-waiting', transferredSize: 0, writerPhase: 'waiting_for_previous_writer' }),
-          inFlight({ id: 'job-moving', startedAt: new Date('2026-11-05T10:02:00.000Z') }),
+          inFlight({ id: 'job-moving', phase: 'recovering', startedAt: new Date('2026-11-05T10:02:00.000Z') }),
         ]))
         .mockReturnValueOnce(chainMock([])) // resumedAt
         .mockReturnValueOnce(chainMock([mine('s-new', 'job-waiting', 'snap-1'), mine('s-mv', 'job-moving', 'snap-2')]))
@@ -1495,6 +1497,7 @@ describe('backup dashboard routes', () => {
       const byId = Object.fromEntries(data.activeJobs.map((j: { id: string }) => [j.id, j]));
       expect(byId['job-waiting'].writerPhase).toBe('waiting_for_previous_writer');
       expect(byId['job-waiting'].writerWaitUntil).toBe(new Date(horizon.getTime() + 15 * 60_000).toISOString());
+      expect(byId['job-moving'].phase).toBe('recovering');
       expect(byId['job-moving'].writerWaitUntil).toBeNull();
     });
 

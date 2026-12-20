@@ -19,6 +19,20 @@ function row(changes: Partial<SeedSeries> = {}, canExecute = true) {
 beforeEach(() => vi.resetAllMocks());
 
 describe('checkpoint coverage', () => {
+  it('shows the running phase and time left during a wait', () => {
+    const view = render(row({ jobPhase: 'waiting_for_previous_writer', writerWaitUntil: new Date(Date.now() + 300000).toISOString() }));
+    expect(screen.getByTestId('seed-phase')).toHaveTextContent(/session to end.*up to 5 min left/);
+    view.rerender(row({ jobPhase: 'publishing' }));
+    expect(screen.getByTestId('seed-phase')).toHaveTextContent('Publishing backup');
+  });
+
+  it('marks previous coverage as provisional until a lower current figure arrives', () => {
+    const view = render(row({ bytesRecalculating: true }));
+    expect(screen.getByTestId('seed-coverage')).toHaveTextContent('1.00 KB backed up (recalculating)');
+    view.rerender(row({ bytesCovered: 512 }));
+    expect(screen.getByTestId('seed-coverage')).toHaveTextContent('25% of 2.00 KB backed up');
+  });
+
   it('shows the reported writer wait without an estimated time', () => {
     render(row({writerPhase: 'waiting_for_previous_writer'}));
     expect(screen.getByText("Waiting for the previous backup run's session to end")).toBeVisible();

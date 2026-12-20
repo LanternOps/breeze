@@ -131,6 +131,8 @@ func (f *recoveryPrefetch) stop() {
 // Only the ordered commit loop counts recoveries. A live-file replacement
 // can supersede a successful match before the file reaches the manifest.
 type recoverySummary struct {
+	id                             string
+	journalFiles                   int
 	files, withoutRecord, uploaded int
 	methods                        map[string]int
 }
@@ -150,8 +152,21 @@ func (s *recoverySummary) add(method string, hadRecord bool) {
 	s.methods[method]++
 }
 
-func (s *recoverySummary) finish(ctx context.Context, r recoveryPlanner, id string) {
-	_ = r.PrepareRecovery(ctx, nil)
-	log.Info("Breeze finished checking stored copies against the current file sizes and content",
-		"snapshotId", id, "filesUploaded", s.uploaded, "recoveredFiles", s.files, "withoutJournalRecord", s.withoutRecord, "verifiedBy", s.methods)
+// Count the journal pass separately from matches made by upload workers.
+// This snapshot of the counters covers the bounded check, even when uploads
+// overlap it. Later conditional writes may still find individual matches.
+func (s *recoverySummary) finish() bool {
+	if s.id == "" {
+		return false
+	}
+	if s.methods == nil {
+		s.methods = make(map[string]int)
+	}
+	if s.journalFiles > 0 {
+		s.methods["checkpoint journal"] = s.journalFiles
+	}
+	log.Info("Breeze finished re-checking earlier uploads. Counts include files checked through the checkpoint journal.",
+		"snapshotId", s.id, "filesUploaded", s.uploaded, "recoveredFiles", s.journalFiles+s.files, "resumedFiles", s.journalFiles, "withoutJournalRecord", s.withoutRecord, "verifiedBy", s.methods)
+	s.id = ""
+	return true
 }

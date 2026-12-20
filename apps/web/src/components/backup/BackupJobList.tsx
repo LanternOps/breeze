@@ -28,7 +28,7 @@ import ReparseSkipNotice from './ReparseSkipNotice';
 import BackupFailureCategoryBadge from './BackupFailureCategoryBadge';
 import { formatSkipReason, isSkippedBackupMessage, stripInternalTagPrefix, truncateErrorSummary } from './backupErrorText';
 import type { TFunction } from 'i18next';
-import { translateSeedLog, estimateRemainingMs, formatEta, nextSpeedSample, stallState, writerWaitRemainingMs } from './backupJobProgress';
+import { type JobPhaseFields, phaseWithWait, translateSeedLog, estimateRemainingMs, formatEta, nextSpeedSample, stallState, writerWaitRemainingMs } from './backupJobProgress';
 import { splitReparseSkipNotice, stripInlineIndexDropNote, type BackupFailureCategory, type BackupFailureCause, type BackupJobDataAccounting } from '@breeze/shared';
 import { DeviceCell } from '../shared/list';
 
@@ -43,7 +43,7 @@ const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true 
 // must never be laundered into the green `completed` bucket.
 type JobStatus = 'checkpointed' | 'completed' | 'running' | 'failed' | 'queued' | 'cancelled' | 'partial' | 'completed_with_errors';
 
-type BackupJobRaw = {
+type BackupJobRaw = JobPhaseFields & {
   seedSeriesId?: string | null;
   id: string;
   type: string;
@@ -64,7 +64,6 @@ type BackupJobRaw = {
   lastProgressAt?: string | null;
   lastKeepaliveAt?: string | null;
   writerPhase?: 'waiting_for_previous_writer';
-  writerWaitUntil?: string | null;
   errorCount?: number | null;
   errorLog?: string | null;
   warning?: string | null;
@@ -80,7 +79,7 @@ type BackupJobRaw = {
   updatedAt?: string | null;
 };
 
-type BackupJob = {
+type BackupJob = JobPhaseFields & {
   seeding: boolean;
   id: string;
   deviceId?: string | null;
@@ -115,7 +114,6 @@ type BackupJob = {
   lastKeepaliveAt: string | null;
   // #12693: when a run held back by an interrupted earlier run may start.
   writerPhase?: 'waiting_for_previous_writer';
-  writerWaitUntil: string | null;
 };
 
 // Poll the jobs list while any job is running so progress/speed stay live.
@@ -242,6 +240,7 @@ function mapJob(raw: BackupJobRaw, t: TFunction<'backup'>): BackupJob {
     totalFiles: raw.totalFiles ?? null,
     lastProgressAt: raw.lastProgressAt ?? null,
     lastKeepaliveAt: raw.lastKeepaliveAt ?? null,
+    phase: raw.phase,
     writerPhase: raw.writerPhase,
     writerWaitUntil: raw.writerWaitUntil ?? null,
     errorCount: raw.errorCount ?? 0,
@@ -596,11 +595,13 @@ export default function BackupJobList() {
                 const etaMs = isRunning && !job.seeding && !isStalled
                   ? estimateRemainingMs({ transferredSize: job.transferredSize, totalSize: job.totalSizeBytes }, speedBps)
                   : null;
-                const writerWaiting = isRunning && job.writerPhase === 'waiting_for_previous_writer';
-                const writerWaitMs = writerWaitRemainingMs(
-                  { status: job.status, writerWaitUntil: job.writerWaitUntil },
-                  Date.now(),
-                );
+                // Details are cached. Keep the expanded phase in sync with the polled row.
+                const phase = isRunning ? phaseWithWait({ ...job, phase: job.phase ?? job.writerPhase }, t) : null;
+                const writerWaiting = job.phase === 'waiting_for_previous_writer' || !!job.writerPhase;
+                const writerWaitMs = writerWaitRemainingMs(job);
+                const waitLabel = writerWaiting ? phase : writerWaitMs != null
+                  ? `${t('backupJobList.writerWaitLabel')} · ${t('backupJobList.writerWaitRemaining', { value: formatEta(writerWaitMs) })}`
+                  : null;
                 const details = jobDetails[job.id];
                 const detailNotes = splitReparseSkipNotice(translateSeedLog(cleanedJobLog(details?.errorLog ?? details?.warning), t));
                 const detailSkipped = isSkippedBackupMessage(job.status, detailNotes.diagnostic);
@@ -645,15 +646,14 @@ export default function BackupJobList() {
                               {t('backupJobList.failedCount', { count: job.errorCount })}
                             </span>
                           )}
-                          {(writerWaiting || writerWaitMs != null) && (
+                          {waitLabel && (
                             <span
                               data-testid="backup-job-writer-wait"
                               title={t('backupJobList.writerWaitExplain')}
                               className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-1 text-xs font-medium text-primary"
                             >
                               <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                              {writerWaiting ? t('seedSeries.waiting_for_previous_writer') : t('backupJobList.writerWaitLabel')}
-                              {writerWaitMs != null && ` · ${t('backupJobList.writerWaitRemaining', { value: formatEta(writerWaitMs) })}`}
+                              {waitLabel}
                             </span>
                           )}
                           {isStalled && (
@@ -683,7 +683,8 @@ export default function BackupJobList() {
                               />
                             </div>
                             <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-                              {job.seeding && !writerWaiting && writerWaitMs == null && (
+                              {phase && !waitLabel && <span>{phase}</span>}
+                              {job.seeding && !phase && !waitLabel && (
                                 <span data-testid="backup-job-uploading">{t('seedJobs.uploading')}</span>
                               )}
                               {percent != null && (
@@ -806,10 +807,11 @@ export default function BackupJobList() {
                               <p className="mt-1 break-all text-foreground">{details.featureLinkId ?? '--'}</p>
                             </div>
                           </div>
-                          {writerWaitMs != null && (
+                          {phase && !waitLabel && <p className="mt-4 text-sm text-muted-foreground">{phase}</p>}
+                          {waitLabel && (
                             <p data-testid="backup-job-writer-wait-detail" className="mt-4 text-sm text-muted-foreground">
                               <span className="font-medium text-foreground">
-                                {`${writerWaiting ? t('seedSeries.waiting_for_previous_writer') : t('backupJobList.writerWaitLabel')} · ${t('backupJobList.writerWaitRemaining', { value: formatEta(writerWaitMs) })}.`}
+                                {waitLabel}.
                               </span>{' '}
                               {t('backupJobList.writerWaitExplain')}
                             </p>

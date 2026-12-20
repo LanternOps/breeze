@@ -30,6 +30,10 @@
   "seedSeries": {
     "title": "Seeding",
     "waiting_for_previous_writer": "Waiting for the previous backup run's session to end",
+    "preparing": "Downloading the previous checkpoint’s file list",
+    "publishing": "Publishing backup",
+    "recalculating": "{{size}} backed up (recalculating)",
+    "waitRemaining": "up to {{minutes}} min left",
     "inventorying": "Counting files",
     "seeding": "Backing up files",
     "reconciling": "Checking for changes",

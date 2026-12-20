@@ -49,6 +49,7 @@ const seedProgressFields = {
 export const backupProgressPayloadSchema = z.object({
   ...seedProgressFields,
   phase: z.string().optional(),
+  writerWaitUntil: z.string().max(40).datetime({offset: true}).optional().catch(undefined),
   current: z.number().nonnegative().optional(),
   total: z.number().nonnegative().optional(),
   filesDone: z.number().nonnegative().optional(),
@@ -269,14 +270,24 @@ export async function applyBackupProgress(params: {
     lastKeepaliveAt: now,
     updatedAt: now,
   };
+  // Older helpers used uploading as the envelope even during inventory and publication.
+  const phase = progress.phase === 'uploading' && ['inventorying', 'publishing'].includes(progress.seedPhase ?? '')
+    ? progress.seedPhase : progress.phase;
+  const jobPhase = phase && ['waiting_for_previous_writer', 'preparing', 'inventorying', 'scanning',
+    'recovering', 'uploading', 'publishing'].includes(phase) ? phase : undefined;
+  const waiting = (jobPhase ?? progress.seedPhase) === 'waiting_for_previous_writer';
+  const writerWaitUntil = waiting ? progress.writerWaitUntil : undefined;
+  const previous = sql`COALESCE(${backupJobs.seedResult}, '{}'::jsonb)`;
+  const priorFrame = jobPhase || progress.seedPhase
+    ? sql`(${previous} - 'jobPhase' - 'writerWaitUntil')` : previous;
   if (job.seedOrdinal != null) {
     // A later run can have a stamp but no series yet. Preserve its dispatch
     // fingerprints and the high-water mark across sparse or delayed frames.
     const fields = Object.entries(progress).filter(([key, value]) =>
       Object.hasOwn(seedProgressFields, key) && value !== undefined);
-    if (fields.length) {
-      const frame = JSON.stringify(Object.fromEntries(fields));
-      let merged = sql`COALESCE(${backupJobs.seedResult}, '{}'::jsonb) || ${frame}::jsonb`;
+    if (fields.length || jobPhase) {
+      const frame = JSON.stringify({...Object.fromEntries(fields), jobPhase, writerWaitUntil});
+      let merged = sql`${priorFrame} || ${frame}::jsonb`;
       // Progress is provisional. Keep it on the job until attestation so a
       // failed attempt cannot inflate the next checkpoint's verified total.
       if (progress.seedBytesCovered !== undefined && !progress.seedBytesCoveredCumulative) {
@@ -301,10 +312,10 @@ export async function applyBackupProgress(params: {
           COALESCE(${backupJobs.startedAt}, ${nowSql}) + ${SEED_INVENTORY_TIMEOUT_MS} * interval '1 millisecond')`);
       }
     }
-  } else if (progress.seedPhase === 'waiting_for_previous_writer') {
+  } else if (waiting || jobPhase) {
     // An ordinary job can wait at the same writer fence as a seed.
-    const frame = JSON.stringify({seedPhase: progress.seedPhase});
-    updateSet.seedResult = sql`COALESCE(${backupJobs.seedResult}, '{}'::jsonb) || ${frame}::jsonb`;
+    const frame = JSON.stringify({seedPhase: jobPhase ?? progress.seedPhase, writerWaitUntil});
+    updateSet.seedResult = sql`${priorFrame} || ${frame}::jsonb`;
   } else if (progress.seedPhase === 'scanning') {
     updateSet.seedResult = clearBackupWriterPhase();
   }

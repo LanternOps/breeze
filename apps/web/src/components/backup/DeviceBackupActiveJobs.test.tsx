@@ -25,6 +25,26 @@ const job = (overrides: Partial<Job> = {}): Job => ({
 });
 
 describe('DeviceBackupActiveJobs', () => {
+  it.each([
+    ['preparing', 'Downloading the previous checkpoint’s file list'],
+    ['inventorying', 'Counting files'],
+    ['scanning', 'Scanning files'],
+    ['recovering', 'Checking data already uploaded'],
+    ['uploading', 'Uploading'],
+    ['publishing', 'Publishing backup'],
+  ] as const)('prefers %s over inferred resume progress', (phase, label) => {
+    render(<DeviceBackupActiveJobs jobs={[job({ phase, seedSeriesId: 's', transferredSize: 0, totalSize: null, resumedAt: NOW.toISOString() })]} />);
+    expect(screen.getByTestId('device-backup-active-job-phase')).toHaveTextContent(label);
+  });
+
+  it('shows the reported wait and minutes left', () => {
+    render(<DeviceBackupActiveJobs jobs={[job({
+      phase: 'waiting_for_previous_writer', writerWaitUntil: '2026-11-05T12:05:00.000Z',
+    })]} />);
+    expect(screen.getByTestId('device-backup-active-job-phase')).toHaveTextContent(/session to end/);
+    expect(screen.getByTestId('device-backup-active-job-wait')).toHaveTextContent('up to 5 min left');
+  });
+
   it('shows the reported writer wait without an estimated time', () => {
     render(<DeviceBackupActiveJobs jobs={[job({writerPhase:'waiting_for_previous_writer'})]} />);
     expect(screen.getByText("Waiting for the previous backup run's session to end")).toBeVisible();

@@ -110,7 +110,7 @@ type WriteProvider struct {
 
 	mu                        sync.Mutex
 	batch                     batchState
-	writerWaitProgress        func(string)
+	writerWaitProgress        func(time.Time)
 	snapshotID                string
 	readOnly                  bool
 	resumeCalled              bool
@@ -265,6 +265,22 @@ func (e *exhaustedControlRetries) Unwrap() error { return e.error }
 // each reminder. An empty message clears the status when the wait ends.
 // Like the provider, the callback must support concurrent calls.
 func (p *WriteProvider) SetWriterWaitProgress(fn func(string)) {
+	if fn == nil {
+		p.SetWriterWaitDeadline(nil)
+		return
+	}
+	p.SetWriterWaitDeadline(func(until time.Time) {
+		if until.IsZero() {
+			fn("")
+		} else {
+			fn(writerWaitMessage)
+		}
+	})
+}
+
+// SetWriterWaitDeadline reports the retry limit. Access can arrive earlier.
+// A zero deadline clears the wait.
+func (p *WriteProvider) SetWriterWaitDeadline(fn func(time.Time)) {
 	p.mu.Lock()
 	p.writerWaitProgress = fn
 	p.mu.Unlock()
@@ -272,14 +288,15 @@ func (p *WriteProvider) SetWriterWaitProgress(fn func(string)) {
 
 type writerWait struct {
 	until    time.Time
-	progress func(string)
+	progress func(time.Time)
 }
 
+const writerWaitMessage = "waiting for the previous backup run's session to end"
+
 func (w *writerWait) report() {
-	const message = "waiting for the previous backup run's session to end"
-	slog.Info(message+". Breeze will retry automatically.", "until", w.until)
+	slog.Info(writerWaitMessage+". Breeze will retry automatically.", "until", w.until)
 	if w.progress != nil {
-		w.progress(message)
+		w.progress(w.until)
 	}
 }
 
@@ -406,7 +423,7 @@ func (p *WriteProvider) callWithHeader(ctx context.Context, op string, body any,
 							slog.Info("Backup session access granted. Breeze will continue the backup.")
 						}
 						if writer.progress != nil {
-							writer.progress("")
+							writer.progress(time.Time{})
 						}
 					}()
 				}

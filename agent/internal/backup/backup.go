@@ -576,39 +576,20 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	// Inventory and writer waits can emit alongside this ticker. Preserve the callback's
 	// single-caller contract while retaining liveness during a slow walk.
 	var reporting seedReporting
-	writer, reportsWait := unwrapProvider(m.config.Provider).(interface{ SetWriterWaitProgress(func(string)) })
-	if progressFn != nil && (job.SeedResult != nil || reportsWait) {
-		report := progressFn
-		// Replay the latest counters on a wait transition. Ticks update those
-		// counters but must not replace the wait until the provider clears it.
-		var latest RunProgress
-		var waiting bool
-		send := func(p RunProgress) {
-			if waiting {
-				p.SeedPhase = "waiting_for_previous_writer"
-			}
-			report(p)
-		}
-		progressFn = func(p RunProgress) {
-			reporting.mu.Lock()
-			defer reporting.mu.Unlock()
-			reporting.fill(&p)
-			latest = p
-			send(p)
-		}
-		if reportsWait {
-			writer.SetWriterWaitProgress(func(message string) {
-				reporting.mu.Lock()
-				defer reporting.mu.Unlock()
-				waiting = message != ""
-				p := latest
-				if p.SeedPhase == "" {
-					p.SeedPhase = "scanning"
-				}
-				send(p)
-			})
-			defer writer.SetWriterWaitProgress(nil)
-		}
+	phases := runPhases{jobID: job.ID, report: progressFn, reporting: &reporting}
+	if cfg := m.config.Seed; cfg != nil && cfg.Block != nil {
+		phases.inventoryAfterWait = cfg.Block.SliceKind != "reconcile"
+	}
+	defer phases.finish()
+	if progressFn != nil {
+		progressFn = phases.progress
+	}
+	if writer, ok := unwrapProvider(m.config.Provider).(interface{ SetWriterWaitDeadline(func(time.Time)) }); ok {
+		writer.SetWriterWaitDeadline(phases.wait)
+		defer writer.SetWriterWaitDeadline(nil)
+	}
+	if m.config.BaseSnapshotID != nil && *m.config.BaseSnapshotID != "" {
+		phases.start("preparing")
 	}
 	stopRunKeepalive := startRunKeepalive(runCtx, progressFn)
 	defer stopRunKeepalive()
@@ -1266,6 +1247,9 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 			return failRun(errors.New("seed requires streaming workspace and journal"))
 		}
 
+		if seed.SliceKind != "reconcile" {
+			phases.start("inventorying")
+		}
 		stream.seed = newSeedCheckpoint(stream.workspace.Dir, stream.budget, m.config.Paths, excludes)
 		if stream.base != nil && stream.seed.exclude != nil {
 			stream.base.excluded = stream.seed.excluded
@@ -1317,6 +1301,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	// large volume, so without a bounding pair of log lines it is
 	// indistinguishable from a hang. Same reasoning as the per-file upload
 	// timing in snapshot.go (#2790).
+	phases.start("scanning")
 	log.Info("scanning backup paths", "jobId", job.ID, "pathCount", len(backupPaths))
 	scanStart := time.Now()
 	capturePermissions := m.config.CaptureSecurityDescriptors && (runtime.GOOS == "windows" || m.readSecurity != nil)
@@ -1715,6 +1700,12 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	// stale-prefix cleanup) is fast local/one-shot I/O, not a reaper concern.
 	stopRunKeepalive()
 
+	phases.reconcile = seed != nil && seed.SliceKind == "reconcile"
+	if journal != nil && journal.resumed {
+		phases.start("recovering")
+	} else {
+		phases.start("uploading")
+	}
 	if progressFn != nil {
 		var bytesTotal int64
 		for _, f := range files {
@@ -1737,6 +1728,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	// function. D15's snapshotOpts/withSystemState wiring is independent of
 	// that and slots in here unchanged.
 	snapshotOpts := []createSnapshotOption{
+		func(o *createSnapshotOptions) { o.phases = &phases },
 		withRunIdentity(runIdentity), withUploadStagingDir(m.config.StagingDir), withJunctions(reparseSkipped.junctions),
 		// Mid-pass warnings (the window forecast, #11014) land on the job as
 		// they happen, so a run that later fails still reports them.

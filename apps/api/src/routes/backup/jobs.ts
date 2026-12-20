@@ -164,7 +164,7 @@ jobsRoutes.get('/jobs', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zValida
       ...toJobResponse(r.job),
       deviceName: r.deviceName ?? r.deviceHostname ?? null,
       configName: r.configName ?? null,
-      writerWaitUntil: writerWaits.get(r.job.id)?.toISOString() ?? null,
+      writerWaitUntil: r.job.writerWaitUntil ?? writerWaits.get(r.job.id)?.toISOString() ?? null,
     })),
   });
 });
@@ -204,7 +204,7 @@ jobsRoutes.get('/jobs/:id', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), asy
     deviceName: row.deviceName ?? row.deviceHostname ?? null,
     configName: row.configName ?? null,
     resumedAt: resumedAt.get(row.job.id)?.toISOString() ?? null,
-    writerWaitUntil: writerWaits.get(row.job.id)?.toISOString() ?? null,
+    writerWaitUntil: row.job.writerWaitUntil ?? writerWaits.get(row.job.id)?.toISOString() ?? null,
   });
 });
 
@@ -777,7 +777,7 @@ jobsRoutes.post(
   return c.json(response);
 });
 
-function toJobResponse(row: Omit<BackupJobRow, 'seedResult'> & { warning?: string | null; seedResult?: unknown; writerPhase?: string | null }) {
+function toJobResponse(row: Omit<BackupJobRow, 'seedResult'> & { warning?: string | null; seedResult?: unknown; phase?: string | null; writerPhase?: string | null }) {
   return {
     id: row.id,
     type: row.type,
@@ -786,6 +786,7 @@ function toJobResponse(row: Omit<BackupJobRow, 'seedResult'> & { warning?: strin
     policyId: row.policyId ?? null,
     featureLinkId: row.featureLinkId ?? null,
     snapshotId: row.snapshotId ?? null,
+    phase: row.phase ?? undefined,
     writerPhase: row.writerPhase ?? undefined,
     seedSeriesId: row.seedSeriesId ?? null,
     status: row.status,

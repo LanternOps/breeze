@@ -118,12 +118,13 @@ type BackupCommandResult struct {
 // test-restore progress (phase "verifying" / "test_restore") carry manifest
 // entries finished in both Current/Total and FilesDone/FilesTotal.
 type BackupProgress struct {
-	CommandID  string `json:"commandId"`
-	Phase      string `json:"phase"`
-	Current    int64  `json:"current"` // bytes done (backup_run) — restore keeps its existing meaning
-	Total      int64  `json:"total"`   // bytes total
-	FilesDone  int    `json:"filesDone,omitempty"`
-	FilesTotal int    `json:"filesTotal,omitempty"`
+	CommandID       string `json:"commandId"`
+	Phase           string `json:"phase"`
+	WriterWaitUntil string `json:"writerWaitUntil,omitempty"`
+	Current         int64  `json:"current"` // bytes done (backup_run) — restore keeps its existing meaning
+	Total           int64  `json:"total"`   // bytes total
+	FilesDone       int    `json:"filesDone,omitempty"`
+	FilesTotal      int    `json:"filesTotal,omitempty"`
 	// Completed restore counts, independent of the current phase's units.
 	// Pointers distinguish zero completed from a legacy helper.
 	FilesRestored *int   `json:"filesRestored,omitempty"`

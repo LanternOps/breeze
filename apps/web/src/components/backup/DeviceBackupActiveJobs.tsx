@@ -8,11 +8,13 @@ import { formatRelativeTime } from '@/lib/dateTimeFormat';
 import { formatBytes } from './backupDashboardHelpers';
 import {
   checkPassBytes,
+  reportedPhaseLabel,
   deriveActivePhase,
   estimateRemainingMs,
   formatEta,
   nextSpeedSample,
   stallState,
+  writerWaitLabel,
   writerWaitRemainingMs,
   type ProgressSample,
 } from './backupJobProgress';
@@ -65,6 +67,7 @@ export default function DeviceBackupActiveJobs({ jobs, onStop, stoppingId }: Dev
       <h3 className="mb-4 font-semibold">{t('deviceBackupTab.activeJobs.title')}</h3>
       <ul className="space-y-3">
         {jobs.map((job) => {
+          const reported = job.status === 'running' ? reportedPhaseLabel(job.phase, t) : null;
           const phase = deriveActivePhase(job, progress.now);
           const waitMs = writerWaitRemainingMs(job, progress.now);
           const { stalled, minutes } = stallState(job, progress.now);
@@ -88,7 +91,7 @@ export default function DeviceBackupActiveJobs({ jobs, onStop, stoppingId }: Dev
             <li
               key={job.id}
               data-testid="device-backup-active-job"
-              data-phase={uploading ? 'uploading' : phase}
+              data-phase={reported ? job.phase : uploading ? 'uploading' : phase}
               className="rounded-md border bg-background p-4"
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
@@ -99,8 +102,8 @@ export default function DeviceBackupActiveJobs({ jobs, onStop, stoppingId }: Dev
                       aria-hidden="true"
                     />
                     <span data-testid="device-backup-active-job-phase" className="text-sm font-medium">
-                      {phase === 'waiting_for_previous_writer' ? t('seedSeries.waiting_for_previous_writer')
-                        : uploading ? t('seedJobs.uploading') : t(/* i18n-dynamic */ `deviceBackupTab.activePhase.${phase}`)}
+                      {reported ?? (phase === 'waiting_for_previous_writer' ? t('seedSeries.waiting_for_previous_writer')
+                        : uploading ? t('seedJobs.uploading') : t(/* i18n-dynamic */ `deviceBackupTab.activePhase.${phase}`))}
                     </span>
                     {stalled && (
                       <span
@@ -119,7 +122,7 @@ export default function DeviceBackupActiveJobs({ jobs, onStop, stoppingId }: Dev
                       title={t('backupJobList.writerWaitExplain')}
                       className="text-xs text-muted-foreground"
                     >
-                      {t('backupJobList.writerWaitRemaining', { value: formatEta(waitMs) })}
+                      {reported ? writerWaitLabel(waitMs, t) : t('backupJobList.writerWaitRemaining', { value: formatEta(waitMs) })}
                     </p>
                   )}
                   {isKnownMode(mode) && (

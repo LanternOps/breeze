@@ -3786,7 +3786,10 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
   }
 
   console.log(
-    `[BackupGC] Run complete: deleted ${deleted} object(s), ${retiredSwept} retirement(s) confirmed swept, ` +
+    `[BackupGC] Run complete. Deleted ${deleted} objects. Finished cleanup for ${retiredSwept} retired snapshots. ` +
+    (deletesRemaining <= 0
+      ? 'Deletion cap reached. Cleanup continues next run. Worker settings are BACKUP_GC_MAX_DELETES_PER_RUN (cap) and BACKUP_SNAPSHOT_CLEANUP_CRON (schedule). '
+      : '') +
     `${orphansSwept} orphan(s) swept, ${skippedIdentities} identity/identities skipped, ${deferredIdentities} deferred, ` +
     `${unreachableIdentities} unreachable` + (blockedIdentities > 0 ? ` (${blockedIdentities} blocked — sweep failed fail-closed: manifest fetch/parse, listing, or delete; see errors above)` : ''),
   );

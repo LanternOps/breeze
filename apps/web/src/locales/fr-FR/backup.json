@@ -30,6 +30,10 @@
   "seedSeries": {
     "title": "Sauvegarde initiale",
     "waiting_for_previous_writer": "En attente de la fin de la session de sauvegarde précédente",
+    "preparing": "Téléchargement de la liste des fichiers du point de contrôle précédent",
+    "publishing": "Publication de la sauvegarde",
+    "recalculating": "{{size}} sauvegardés (nouveau calcul en cours)",
+    "waitRemaining": "encore {{minutes}} min au maximum",
     "inventorying": "Inventaire des fichiers en cours",
     "seeding": "Sauvegarde des fichiers en cours",
     "reconciling": "Vérification des modifications",

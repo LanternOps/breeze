@@ -119,7 +119,7 @@ func VerifyIntegrityWithOptions(ctx context.Context, provider providers.BackupPr
 	defer release()
 	entries := entrySpool{dir: scratch}
 	defer entries.close()
-	snapshot, manifestWarnings, failure, code, err := downloadVerifyManifest(ctx, runCtx, provider, snapshotID, operationRoot, opts, &entries)
+	snapshot, manifestWarnings, failure, code, err := downloadVerifyManifest(ctx, runCtx, provider, snapshotID, scratch, opts, &entries)
 	if err != nil {
 		result.DurationMs = time.Since(start).Milliseconds()
 		return result, err
@@ -152,7 +152,7 @@ func VerifyIntegrityWithOptions(ctx context.Context, provider providers.BackupPr
 		outcomes := make([]fileCheckOutcome, len(files))
 
 		runFileChecks(runCtx, len(files), func(i int) {
-			outcomes[i] = verifySnapshotFile(runCtx, provider, files[i], opts.Integrity)
+			outcomes[i] = verifySnapshotFile(runCtx, provider, files[i], opts.Integrity, scratch)
 			if outcomes[i].endsRun != nil {
 				endRun(outcomes[i].endsRun)
 			}
@@ -271,7 +271,7 @@ func VerifyIntegrityWithOptions(ctx context.Context, provider providers.BackupPr
 // size-only via FilesSizeOnly. In attested mode (e) both are exact, a
 // Volatile entry is not excused and an entry without a checksum fails
 // (integrity.CheckStoredBytes).
-func verifySnapshotFile(ctx context.Context, provider providers.BackupProvider, file SnapshotFile, e *integrity.Expectation) fileCheckOutcome {
+func verifySnapshotFile(ctx context.Context, provider providers.BackupProvider, file SnapshotFile, e *integrity.Expectation, scratch string) fileCheckOutcome {
 	if !file.HasContent() {
 		// Content-less entry (symlink/directory): no uploaded object to
 		// verify — see SnapshotFile.HasContent's doc comment.
@@ -279,7 +279,7 @@ func verifySnapshotFile(ctx context.Context, provider providers.BackupProvider, 
 	}
 	failed := fileCheckOutcome{state: fileFailed}
 
-	tempFile, err := os.CreateTemp("", "verify-file-*")
+	tempFile, err := os.CreateTemp(scratch, "verify-file-*")
 	if err != nil {
 		log.Warn("temp file create failed", "phase", "verify", "backupPath", file.BackupPath, "error", err.Error())
 		return failed

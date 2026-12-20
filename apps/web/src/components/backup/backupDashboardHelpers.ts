@@ -1,3 +1,4 @@
+import type { JobPhaseFields } from './backupJobProgress';
 import {
   Activity,
   AlertTriangle,
@@ -24,7 +25,7 @@ export type BackupStat = {
   changeType?: StatChangeType;
 };
 
-export type BackupJob = {
+export type BackupJob = JobPhaseFields & {
   id: string;
   deviceId?: string;
   deviceName?: string | null;

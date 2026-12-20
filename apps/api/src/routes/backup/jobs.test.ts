@@ -595,6 +595,15 @@ describe('backup jobs routes', () => {
       job: makeJob({ status }), deviceName: 'Device', deviceHostname: 'host', siteId: null, configName: 'Primary Backup',
     });
 
+    it.each(['/jobs', '/jobs/job-1'])('returns the helper phase and deadline on %s without session rows', async path => {
+      const running = row('running');
+      const fields = {phase: 'waiting_for_previous_writer', writerWaitUntil: horizon().toISOString()};
+      selectMock.mockReturnValueOnce(makeSelectChain([{ ...running, job: {...running.job, ...fields} }]))
+        .mockReturnValueOnce(makeSelectChain([])).mockReturnValueOnce(makeSelectChain([]));
+      const body = await (await app.request(path)).json();
+      expect(body.data?.[0] ?? body).toMatchObject(fields);
+    });
+
     it('GET /jobs/:id says when a running job held back by an interrupted writer may start', async () => {
       const h = horizon();
       selectMock

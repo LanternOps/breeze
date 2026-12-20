@@ -498,6 +498,7 @@ type contextUploader interface {
 // RunProgress is one backup_run progress report. Every counter is cumulative
 // for the run and never decreases.
 type RunProgress struct {
+	Phase, WriterWaitUntil                             string
 	SeedFilesCovered, SeedBytesCovered                 int64
 	SeedBytesCoveredCumulative                         bool
 	SliceSecondsLeft, SliceCallsLeft, SliceObjectsLeft int64
@@ -710,6 +711,7 @@ func CreateSnapshotContext(ctx context.Context, provider providers.BackupProvide
 type createSnapshotOption func(*createSnapshotOptions)
 
 type createSnapshotOptions struct {
+	phases                *runPhases
 	runIdentity           string
 	uploadStagingDir      string
 	systemStateStagingDir string
@@ -1114,6 +1116,11 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 	// that no earlier pass recorded as checked: on a large resume that is
 	// hours of work, reported as it goes through the verified counters and
 	// stoppable between files (#11014).
+	var recovery recoverySummary
+	if journal != nil && journal.resumed {
+		recovery.id = snapshot.ID
+		defer recovery.finish()
+	}
 	resumedFiles := make(map[string]SnapshotFile)
 	// resumeChecked holds every file the resume pass examined, so a later
 	// dedupe hash of the same file is not counted as verified a second time.
@@ -1180,6 +1187,7 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 			}
 			entry.stripSeedMetadata()
 			resumedFiles[key] = entry
+			recovery.journalFiles = len(resumedFiles)
 			resumedBytes += entry.Size
 			keyClaims.claim(entry.BackupPath)
 		}
@@ -1226,7 +1234,6 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 	// learns the uploads ahead, in order, with the keys the loop below will
 	// assign. The dedupe decisions are made once, here, and reused below.
 	var plannedDecisions []plannedDecision
-	var recovery recoverySummary
 	var recoverer recoveryPlanner
 	var remaining []providers.PlannedUpload
 	var granted, position, afterJournal int
@@ -1288,7 +1295,7 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 		if ctx.Err() == nil {
 			if recoverer != nil {
 				remaining = entries
-				defer recovery.finish(ctx, recoverer, snapshot.ID)
+				defer recoverer.PrepareRecovery(ctx, nil)
 				ahead.scan = newRecoveryScan(recoverer)
 				defer ahead.stop()
 				prefetch()
@@ -1497,7 +1504,14 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 	// decision. A worker's outcome is acted on only when its file reaches
 	// the head of the window, so the manifest, UploadFailures and the
 	// journal come out in walk order whatever order the uploads finish in.
+	recoveryEnd, committedUploads := -1, 0
+	if recoverer == nil || len(remaining) == 0 {
+		recoveryEnd = 0
+	}
 	for head < len(files) {
+		if committedUploads == recoveryEnd && recovery.finish() {
+			options.phases.start("uploading")
+		}
 		// Admit files in walk order while the window, the worker bound and
 		// the staged-bytes budget allow.
 		for next < len(files) && next-head < window && uploadsInFlight < workers && ctx.Err() == nil && !runEnding {
@@ -1524,6 +1538,9 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 								return abortStopped()
 							}
 							return endRunNow(err)
+						}
+						if recoveryEnd < 0 && ahead.scan.remaining == 0 {
+							recoveryEnd = position + min(recoveryWindowSize, len(remaining))
 						}
 						granted = min(recoveryWindowSize, len(remaining))
 						if ahead.scan.remaining == 0 {
@@ -1627,6 +1644,9 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 		delete(slots, head)
 		file := files[head]
 		head++
+		if s.kind == slotUpload {
+			committedUploads++
+		}
 
 		switch s.kind {
 		case slotContentless:
@@ -1753,6 +1773,8 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 			_ = out.stored.record(journal, entry)
 		}
 	}
+	recovery.finish()
+	options.phases.start("publishing")
 	// Unconditional final call: guarantees the server observes the true end
 	// state even if the last file(s) landed inside the throttle window and
 	// were swallowed by the `!force` check above.
@@ -2849,6 +2871,11 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		return nil, err
 	}
 	pass.id, pass.markVerified = snapshot.ID, markVerified
+	var recovery recoverySummary
+	if journal != nil && journal.resumed {
+		recovery.id = snapshot.ID
+		defer recovery.finish()
+	}
 	decisions, err := pass.join(ctx, walk, base)
 	if err != nil {
 		if endsRun(err) {
@@ -2878,6 +2905,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			_ = journal.writeFailure(err)
 		}
 	}
+	recovery.journalFiles = decisions.resumedCount
 	markDone(decisions.resumedCount, decisions.resumedBytes)
 	if decisions.resumedCount > 0 {
 		log.Info("resuming interrupted snapshot from checkpoint journal",
@@ -3000,9 +3028,10 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	// The seed sink stays empty until merge. Count actual worker outcomes,
 	// including completions out of order while draining a stopped run.
 	var uploaded int
-	var recovery recoverySummary
 	if r := recoveryFor(journal, decisions.planner); r != nil {
-		defer recovery.finish(ctx, r, snapshot.ID)
+		defer r.PrepareRecovery(ctx, nil)
+	} else if recovery.finish() {
+		options.phases.start("uploading")
 	}
 	pending := make(map[int]backupFile, window)
 	account := func(file backupFile, out fileUploadOutcome) bool {
@@ -3292,6 +3321,15 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		return nil
 	}
 	decisions.beforePlan = flush
+	decisions.recoveryDone = func() error {
+		if err := flush(); err != nil {
+			return err
+		}
+		if recovery.finish() {
+			options.phases.start("uploading")
+		}
+		return nil
+	}
 	var position uint64
 	if slice != nil {
 		decisions.seedBatch = func(batch []fileDecision, visit func(fileDecision) error) error {
@@ -3434,6 +3472,10 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 				return nil, err
 			}
 		}
+	}
+	if err == nil {
+		recovery.finish()
+		options.phases.start("publishing")
 	}
 	if seed != nil && err == nil {
 		drainUploads()

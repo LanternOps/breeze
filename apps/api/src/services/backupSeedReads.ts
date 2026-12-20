@@ -1,3 +1,4 @@
+import { reportedBackupPhase } from './backupWriterPhase';
 import { createHash } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
 import { getManyValues, isMany, none } from 'stream-chain/core';
@@ -16,16 +17,28 @@ import { resolveSnapshotProviderConfig } from './recoveryBootstrap';
 
 type Series = typeof backupSeedSeries.$inferSelect;
 
-export function seedSeriesView(s: Series & { writerPhase?: string | null }) {
+type ActiveSlice = {phase: string | null; writerWaitUntil: string | null};
+
+export function seedSeriesView(s: Series & {
+  writerPhase?: string | null;
+  activeJob?: ActiveSlice | null;
+  checkpointBytes?: number | null;
+}) {
+  const jobPhase = s.activeJob?.phase ?? s.writerPhase ?? undefined;
+  const waiting = jobPhase === 'waiting_for_previous_writer';
   return {
     id: s.id, deviceId: s.deviceId, configId: s.configId, featureLinkId: s.featureLinkId,
-    writerPhase: s.writerPhase ?? undefined,
+    jobPhase,
+    writerPhase: waiting ? jobPhase : undefined,
+    writerWaitUntil: waiting ? s.activeJob?.writerWaitUntil : undefined,
     backupMode: s.backupMode, phase: s.phase, hold: s.hold, holdReason: s.holdReason,
     epoch: s.epoch, nextOrdinal: s.nextOrdinal, baseSnapshotDbId: s.baseSnapshotDbId,
     pendingSince: s.pendingSince, lastAdvanceAt: s.lastAdvanceAt, openedAt: s.openedAt,
     stalledSince: s.stalledSince, nextEligibleAt: s.nextEligibleAt, restartedFromBytes: s.restartedFromBytes,
     filesInventoried: s.filesInventoried, bytesInventoried: s.bytesInventoried, inventoryComplete: s.inventoryComplete,
-    filesCovered: s.filesCovered, bytesCovered: s.bytesCovered, outstandingFiles: s.outstandingFiles,
+    filesCovered: s.filesCovered, bytesCovered: s.bytesCovered ?? s.checkpointBytes ?? null,
+    bytesRecalculating: s.bytesCovered == null && s.checkpointBytes != null,
+    outstandingFiles: s.outstandingFiles,
     unknownSubtrees: s.unknownSubtrees, liveRoots: s.liveRoots,
   };
 }
@@ -48,12 +61,20 @@ export async function listOpenSeedSeries(
   const query = db.select({
     ...getTableColumns(backupSeedSeries),
     // The wait belongs to the active job. Keep the durable series phase intact.
-    writerPhase: sql<string | null>`CASE WHEN EXISTS (
-      SELECT 1 FROM backup_jobs j
+    activeJob: sql<ActiveSlice | null>`(
+      SELECT jsonb_build_object('phase', ${reportedBackupPhase(sql`j.seed_result`)},
+        'writerWaitUntil', j.seed_result->>'writerWaitUntil')
+      FROM backup_jobs j
       WHERE j.seed_series_id = ${backupSeedSeries.id} AND j.org_id = ${backupSeedSeries.orgId}
         AND j.device_id = ${backupSeedSeries.deviceId} AND j.status = 'running'
-        AND j.seed_result->>'seedPhase' = 'waiting_for_previous_writer'
-    ) THEN 'waiting_for_previous_writer' END`,
+      ORDER BY j.created_at DESC, j.id DESC LIMIT 1
+    )`,
+    // Display only. A changed filter must leave the promotion floor unset.
+    checkpointBytes: sql<number | null>`CASE WHEN ${backupSeedSeries.bytesCovered} IS NULL THEN (
+      SELECT b.size FROM backup_snapshots b WHERE b.id = ${backupSeedSeries.baseSnapshotDbId}
+        AND b.seed_series_id = ${backupSeedSeries.id} AND b.coverage_kind = 'seed_checkpoint'
+        AND b.org_id = ${backupSeedSeries.orgId} AND b.device_id = ${backupSeedSeries.deviceId}
+    ) END`.mapWith(Number),
   }).from(backupSeedSeries)
     .innerJoin(devices, eq(devices.id, backupSeedSeries.deviceId))
     .where(and(eq(backupSeedSeries.orgId, orgId), scope, isNull(backupSeedSeries.closedAt),

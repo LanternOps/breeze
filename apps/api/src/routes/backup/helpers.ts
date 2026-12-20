@@ -1,3 +1,4 @@
+import { reportedBackupPhase } from '../../services/backupWriterPhase';
 import { and, eq, getTableColumns, sql, inArray, isNotNull, max } from 'drizzle-orm';
 import { db } from '../../db';
 import { backupJobs, backupStorageSessions } from '../../db/schema';
@@ -21,10 +22,14 @@ export function backupWarningColumn() {
 
 export function backupJobColumns() {
   const { seedResult: _seedResult, ...columns } = getTableColumns(backupJobs);
+  const phase = sql<string | null>`CASE WHEN ${backupJobs.status} = 'running'
+    THEN ${reportedBackupPhase(sql`${backupJobs.seedResult}`)} END`;
+  const writerWaitUntil = sql<string | null>`CASE WHEN ${phase} = 'waiting_for_previous_writer'
+    THEN ${backupJobs.seedResult}->>'writerWaitUntil' END`;
   const writerPhase = sql<'waiting_for_previous_writer' | null>`CASE WHEN ${backupJobs.status} = 'running'
-    AND ${backupJobs.seedResult}->>'seedPhase' = 'waiting_for_previous_writer'
+    AND ${phase} = 'waiting_for_previous_writer'
     THEN 'waiting_for_previous_writer' END`;
-  return { ...columns, agentRestarted: backupRestartColumn(), warning: backupWarningColumn(), writerPhase };
+  return { ...columns, agentRestarted: backupRestartColumn(), warning: backupWarningColumn(), phase, writerWaitUntil, writerPhase };
 }
 
 // Return only the redacted diagnostic, never the job's internal dispatch fields.

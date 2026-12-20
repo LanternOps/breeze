@@ -519,6 +519,14 @@ describe('BackupDashboard usage history chart', () => {
     expect(screen.getByText('50%')).toBeTruthy();
   });
 
+  it('shows the current phase for running recent jobs', async () => {
+    fetchWithAuthMock.mockImplementation(async input => makeJsonResponse({ data: String(input) === '/backup/dashboard'
+      ? { recentJobs: [{ id: 'run', status: 'running', phase: 'publishing' }] }
+      : { points: [] } }));
+    render(<BackupDashboard />);
+    expect(await screen.findByText('Publishing backup')).toBeVisible();
+  });
+
   it('renders a partial recent job as a distinct warning state', async () => {
     fetchWithAuthMock.mockImplementation(async (input) => {
       const url = String(input);

@@ -7,6 +7,8 @@
 export type ActiveBackupJob = {
   id: string;
   status: 'pending' | 'running';
+  /** Current helper activity, when reported by a running job. */
+  phase?: string | null;
   /** The seed series this job belongs to; null for an ordinary job. Absent on an older API. */
   seedSeriesId?: string | null;
   backupMode: string | null;

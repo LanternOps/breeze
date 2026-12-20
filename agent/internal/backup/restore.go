@@ -17,6 +17,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -2078,9 +2079,14 @@ func newRestoreScratch(root string) (string, func(), error) {
 
 // CleanupRestoreScratch reclaims interrupted runs before accepting commands.
 func CleanupRestoreScratch(configured string) {
+	cleanupRestoreScratch(configured, os.TempDir())
+}
+
+func cleanupRestoreScratch(configured, temp string) {
 	if configured == "" || !filepath.IsAbs(configured) {
 		return
 	}
+	sweepLegacyVerifyFiles(temp)
 	root := filepath.Join(configured, "restore-work")
 	if _, err := os.Lstat(root); os.IsNotExist(err) {
 		return
@@ -2206,4 +2212,52 @@ func restoreScratchAbandoned(dir *os.Root, path string, old bool) bool {
 	}
 	release()
 	return true
+}
+
+// Legacy os.CreateTemp("", "verify-file-*") used a decimal uint32 suffix.
+// Check individual files only. The system temp folder may be shared.
+func sweepLegacyVerifyFiles(temp string) {
+	if !filepath.IsAbs(temp) {
+		return
+	}
+	info, err := os.Lstat(temp)
+	if err != nil || !info.IsDir() || isReparsePoint(info) {
+		return
+	}
+	root, err := os.OpenRoot(temp)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	if opened, err := root.Stat("."); err != nil || !os.SameFile(info, opened) {
+		return
+	}
+	cutoff := time.Now().Add(-24 * time.Hour)
+	for entry := range restoreScratchEntries(root) {
+		name := entry.Name()
+		suffix, ok := strings.CutPrefix(name, "verify-file-")
+		if !ok {
+			continue
+		}
+		n, err := strconv.ParseUint(suffix, 10, 32)
+		if err != nil || strconv.FormatUint(n, 10) != suffix {
+			continue
+		}
+		first, err := root.Lstat(name)
+		if err != nil || !first.Mode().IsRegular() || isReparsePoint(first) || !first.ModTime().Before(cutoff) {
+			continue
+		}
+		file, err := securefs.OpenRegularInRoot(root, name, false)
+		if err != nil {
+			continue
+		}
+		current, err := file.Stat()
+		remove := err == nil && os.SameFile(first, current) && current.ModTime().Before(cutoff) && ownedVerifyTemp(file, current)
+		if file.Close() != nil || !remove {
+			continue
+		}
+		if err := root.Remove(name); err != nil && !os.IsNotExist(err) {
+			slog.Warn("Breeze could not remove an old verification file. It will try again when the backup helper restarts.", "error", err)
+		}
+	}
 }

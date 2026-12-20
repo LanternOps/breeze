@@ -39,7 +39,7 @@ type decisionSpool struct {
 	recoveryContext                          context.Context
 	ranked                                   bool
 	seedBatch                                func([]fileDecision, func(fileDecision) error) error
-	beforePlan                               func() error
+	beforePlan, recoveryDone                 func() error
 	resumedCount                             int
 	resumedBytes                             int64
 	repeatSpilled                            bool
@@ -287,6 +287,12 @@ func (s *decisionSpool) emit(ctx context.Context, visit func(fileDecision) error
 			if err := deliver(previous, previousPlan); err != nil {
 				return err
 			}
+		}
+		if !collecting && s.recoveryDone != nil {
+			if err := s.recoveryDone(); err != nil {
+				return err
+			}
+			s.recoveryDone = nil
 		}
 		previous, previousPlan = current, uploads
 		return nil

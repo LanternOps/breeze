@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/backup/extsort"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
 
@@ -108,7 +109,24 @@ func TestSeedReportingSliceClock(t *testing.T) {
 	check(0)
 }
 
+func testPhaseSpace(t *testing.T) {
+	// The seed state, inventory, and manifest all reserve the greater of
+	// 1 GiB or 2% of the volume. Give every probe the same test volume.
+	oldCheck, oldParent, oldSpool := checkSeedSpace, seedParentFreeSpace, fileSpoolFreeSpace
+	t.Cleanup(func() { checkSeedSpace, seedParentFreeSpace, fileSpoolFreeSpace = oldCheck, oldParent, oldSpool })
+	free := func(string) (uint64, uint64, error) { return 8 << 30, 100 << 30, nil }
+	seedParentFreeSpace, fileSpoolFreeSpace = free, free
+	checkSeedSpace = func(dir *os.Root, need uint64) error {
+		return extsort.CheckSpace(dir.Name(), need, free)
+	}
+}
+
 func TestSeedSeriesProgress(t *testing.T) {
+	testPhaseSpace(t)
+	var logs bytes.Buffer
+	oldLog := log
+	log = slog.New(slog.NewJSONHandler(&logs, nil))
+	defer func() { log = oldLog }()
 	m, p, root := checkpointManager(t)
 	id := brokeredJournalID
 	old := SnapshotFile{SourcePath: filepath.Join(root, "old"), BackupPath: "prior/files/old", Size: 41}
@@ -122,6 +140,20 @@ func TestSeedSeriesProgress(t *testing.T) {
 	job, err := m.RunBackupContext(t.Context(), []string{"skip"})
 	if err != nil {
 		t.Fatal(err)
+	}
+	var phases []string
+	for _, p := range frames {
+		if len(phases) == 0 || phases[len(phases)-1] != p.Phase {
+			phases = append(phases, p.Phase)
+		}
+	}
+	if fmt.Sprint(phases) != "[preparing inventorying scanning uploading publishing]" {
+		t.Errorf("phases %v", phases)
+	}
+	for _, phase := range phases {
+		if strings.Count(logs.String(), `"phase":"`+phase+`"`) != 2 || !strings.Contains(logs.String(), `"phase":"`+phase+`","duration"`) {
+			t.Errorf("missing start/end duration for %s", phase)
+		}
 	}
 	files, size := int64(1), int64(41)
 	seen := map[string]bool{}
@@ -375,16 +407,16 @@ func TestRunEndGuidanceNoJournal(t *testing.T) {
 
 type waitFrameProvider struct {
 	*checkpointSession
-	notify func(string)
+	notify func(time.Time)
 	frames chan string
 }
 
-func (w *waitFrameProvider) SetWriterWaitProgress(fn func(string)) { w.notify = fn }
+func (w *waitFrameProvider) SetWriterWaitDeadline(fn func(time.Time)) { w.notify = fn }
 func (w *waitFrameProvider) AwaitWriteAccess(ctx context.Context) error {
 	if w.notify == nil {
 		return errors.New("missing writer progress callback")
 	}
-	w.notify("waiting")
+	w.notify(time.Unix(123, 0))
 	for seen := 0; seen < 2; {
 		select {
 		case phase := <-w.frames:
@@ -397,22 +429,37 @@ func (w *waitFrameProvider) AwaitWriteAccess(ctx context.Context) error {
 			return ctx.Err()
 		}
 	}
-	w.notify("")
+	w.notify(time.Time{})
 	return errors.New("end test fence")
 }
 
 func TestWriterWaitFrames(t *testing.T) {
+	testPhaseSpace(t)
 	defer setProgressKeepaliveIntervalForTest(time.Millisecond * 10)()
 	for _, seed := range []bool{false, true} {
 		m, p, _ := checkpointManager(t)
 		if !seed {
 			m.config.Seed = nil
+		} else {
+			id := brokeredJournalID
+			storeManifest(t, p.backing, &Snapshot{ID: id, BackupIdentity: m.runBackupIdentity()})
+			att := attestationOfStored(t, p.backing, id)
+			m.config.BaseSnapshotID, m.config.BaseAttestation = &id, att
+			b := m.config.Seed.Block
+			b.BaseSnapshotID, b.BaseManifestSHA256, b.Ordinal, b.BaseEpoch = &id, &att.ManifestSHA256, 2, 1
 		}
 		w := &waitFrameProvider{checkpointSession: p, frames: make(chan string, 20)}
 		m.config.Provider = w
 		var last RunProgress
 		m.SetProgressFn(func(p RunProgress) {
 			last = p
+			if p.SeedPhase == "waiting_for_previous_writer" {
+				if p.WriterWaitUntil != time.Unix(123, 0).UTC().Format(time.RFC3339) {
+					t.Errorf("deadline %s", p.WriterWaitUntil)
+				}
+			} else if p.WriterWaitUntil != "" {
+				t.Error("stale deadline")
+			}
 			select {
 			case w.frames <- p.SeedPhase:
 			default:
@@ -421,6 +468,9 @@ func TestWriterWaitFrames(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 		_, err := m.RunBackupContext(ctx, nil)
 		cancel()
+		if last.Phase == "preparing" {
+			t.Error("checkpoint preparation already ended before the wait")
+		}
 		if err == nil || !strings.Contains(err.Error(), "end test fence") || last.SeedPhase == "waiting_for_previous_writer" || w.notify != nil {
 			t.Fatalf("seed=%v last=%+v err=%v", seed, last, err)
 		}

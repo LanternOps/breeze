@@ -78,12 +78,41 @@ export function estimateRemainingMs(
  */
 export function writerWaitRemainingMs(
   job: { status: string; writerWaitUntil?: string | null },
-  now: number,
+  now = Date.now(),
 ): number | null {
   if (job.status !== 'running' || !job.writerWaitUntil) return null;
   const until = Date.parse(job.writerWaitUntil);
   if (!Number.isFinite(until) || until <= now) return null;
   return until - now;
+}
+
+export type JobPhaseFields = {
+  phase?: string | null;
+  writerWaitUntil?: string | null;
+};
+
+export function reportedPhaseLabel(phase: string | null | undefined, t: TFunction<'backup'>): string | null {
+  switch (phase) {
+    case 'waiting_for_previous_writer': return t('seedSeries.waiting_for_previous_writer');
+    case 'preparing': return t('seedSeries.preparing');
+    case 'inventorying': return t('seedSeries.inventorying');
+    case 'scanning': return t('deviceBackupTab.activePhase.scanning');
+    case 'recovering': return t('deviceBackupTab.activePhase.checking');
+    case 'uploading': return t('seedJobs.uploading');
+    case 'publishing': return t('seedSeries.publishing');
+    default: return null;
+  }
+}
+
+export function writerWaitLabel(ms: number, t: TFunction<'backup'>): string {
+  return t('seedSeries.waitRemaining', { minutes: Math.ceil(ms / MINUTE_MS) });
+}
+
+export function phaseWithWait(job: JobPhaseFields, t: TFunction<'backup'>): string | null {
+  const label = reportedPhaseLabel(job.phase, t);
+  if (job.phase !== 'waiting_for_previous_writer') return label;
+  const wait = writerWaitRemainingMs({ status: 'running', writerWaitUntil: job.writerWaitUntil });
+  return wait == null ? label : `${label} · ${writerWaitLabel(wait, t)}`;
 }
 
 export type ActivePhase =

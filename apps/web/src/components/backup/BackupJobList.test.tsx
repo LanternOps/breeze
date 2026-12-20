@@ -339,6 +339,18 @@ describe('BackupJobList', () => {
     expect(screen.queryByTestId('backup-job-stalled')).toBeNull();
   });
 
+  it('shows inventory progress in the list and expanded details before any file count', async () => {
+    const run = runningJob({ phase: 'inventorying', seedSeriesId: 's' });
+    fetchMock.mockImplementation(async input => makeJsonResponse(String(input) === '/backup/jobs' ? { data: [run] } : run));
+    render(<BackupJobList />);
+    await act(async () => { await flush(); });
+    expect(screen.getByText('Counting files')).toBeVisible();
+    expect(screen.queryByText('Uploading')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /View details/ }));
+    await act(async () => { await flush(); });
+    expect(screen.getAllByText('Counting files')).toHaveLength(2);
+  });
+
   it('shows the reported writer wait without an estimated time', async () => {
     fetchMock.mockResolvedValue(makeJsonResponse({ data: [runningJob({writerPhase:'waiting_for_previous_writer', seedSeriesId: 's'})] }));
     render(<BackupJobList />);

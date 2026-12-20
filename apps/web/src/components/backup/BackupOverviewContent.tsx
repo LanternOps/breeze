@@ -1,3 +1,4 @@
+import { phaseWithWait } from './backupJobProgress';
 import type { RefObject } from 'react';
 import {
   AlertTriangle,
@@ -284,6 +285,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                   // the row would otherwise render as an anonymous "Warning".
                   console.warn(`[BackupOverview] Unmapped backup job status "${normalizedStatus}" — rendering as Warning`);
                 }
+                const phase = normalizedStatus === 'running' ? phaseWithWait(job, t) : null;
                 const status = mapped ?? statusConfig.warning;
                 const StatusIcon = status.icon;
                 const jobDiagnostic = splitReparseSkipNotice(stripInlineIndexDropNote(job.errorLog ?? job.warning).warning).diagnostic;
@@ -302,6 +304,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                         <div>
                           <p className="text-sm font-semibold text-foreground">{resolveJobDevice(job)}</p>
                           <p className="text-xs text-muted-foreground">{resolveJobConfig(job)}</p>
+                          {phase && <p className="text-xs text-muted-foreground">{phase}</p>}
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">

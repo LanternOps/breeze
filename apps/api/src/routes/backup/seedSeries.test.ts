@@ -70,6 +70,26 @@ beforeEach(() => {
 });
 
 describe('seed series', () => {
+  it.each([[null, 512, true], [0, 0, false], [12, 12, false]])('displays checkpoint bytes only while coverage is reset (%s)', async (bytesCovered, expected, recalculating) => {
+    const activeJob = {phase: 'waiting_for_previous_writer', writerWaitUntil: '2027-01-01T10:00:00Z'};
+    select.mockReturnValueOnce(chain([{ id: deviceId }])).mockReturnValueOnce(chain([{
+      ...series, bytesCovered, checkpointBytes: 512, activeJob,
+    }]));
+    const res = await get('/seed-series?deviceId=' + deviceId);
+    expect((await res.json()).data).toMatchObject([{
+      bytesCovered: expected, bytesRecalculating: recalculating, jobPhase: activeJob.phase, writerWaitUntil: activeJob.writerWaitUntil,
+    }]);
+  });
+
+  it('only reuses bytes from a checkpoint belonging to this series', async () => {
+    select.mockReturnValueOnce(chain([{id: deviceId}])).mockReturnValueOnce(chain([series]));
+    await get('/seed-series?deviceId=' + deviceId);
+    const columns = select.mock.calls[1]![0];
+    const query = new PgDialect().sqlToQuery(columns.checkpointBytes);
+    expect(query.sql).toContain('b.seed_series_id = "backup_seed_series"."id"');
+    expect(query.sql).toContain("b.coverage_kind = 'seed_checkpoint'");
+  });
+
   it('shows the active writer wait alongside the series phase', async () => {
     select.mockReturnValueOnce(chain([{ id: deviceId }])).mockReturnValueOnce(chain([{...series, writerPhase: 'waiting_for_previous_writer'}]));
     const res = await get('/seed-series?deviceId=' + deviceId);

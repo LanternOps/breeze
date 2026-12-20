@@ -30,6 +30,10 @@
   "seedSeries": {
     "title": "İlk yedekleme",
     "waiting_for_previous_writer": "Önceki yedekleme oturumunun sona ermesi bekleniyor",
+    "preparing": "Önceki denetim noktasının dosya listesi indiriliyor",
+    "publishing": "Yedek yayımlanıyor",
+    "recalculating": "{{size}} yedeklendi (yeniden hesaplanıyor)",
+    "waitRemaining": "en fazla {{minutes}} dk. kaldı",
     "inventorying": "Dosya envanteri çıkarılıyor",
     "seeding": "Dosyalar yedekleniyor",
     "reconciling": "Değişiklikler denetleniyor",

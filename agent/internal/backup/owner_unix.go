@@ -25,3 +25,9 @@ func applyOwner(path string, owner *FileOwner) error {
 	}
 	return os.Lchown(path, owner.UID, owner.GID)
 }
+
+// Legacy verification downloads were created by this account with mode 0600.
+func ownedVerifyTemp(_ *os.File, info os.FileInfo) bool {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && st.Nlink == 1 && int(st.Uid) == os.Geteuid() && info.Mode().Perm()&0077 == 0
+}

@@ -2209,6 +2209,7 @@ describe('sweepUnreferencedBackupObjects', () => {
     it('selects exactly the oldest `cap` candidates (ties in listing order) when a group has far more than 2x cap', async () => {
       process.env.BACKUP_GC_MAX_DELETES_PER_RUN = '3';
       pushRunLevel([destination]);
+      const log = vi.spyOn(console, 'log');
       pushIdentity({ retirements: [{ id: 'retirement-big', snapshotId: 'BIG' }] });
       const ageDays = [12, 40, 25, 40, 33, 18, 40, 29, 21, 15, 38, 40, 11, 27];
       const items = ageDays.map((d, i) => ({
@@ -2225,6 +2226,8 @@ describe('sweepUnreferencedBackupObjects', () => {
       expect(deleteBackupObjectKeysMock).toHaveBeenCalledTimes(1);
       expect((deleteBackupObjectKeysMock.mock.calls[0]![0] as { keys: string[] }).keys)
         .toEqual(['snapshots/BIG/files/f01', 'snapshots/BIG/files/f03', 'snapshots/BIG/files/f06']);
+      expect(log).toHaveBeenCalledWith(expect.stringMatching(/Run complete.*cap reached.*next run.*BACKUP_GC_MAX_DELETES_PER_RUN.*BACKUP_SNAPSHOT_CLEANUP_CRON/));
+      log.mockRestore();
       expect(result.deleted).toBe(3); // manifest NOT deleted — 11 non-manifest keys remain
     });
 

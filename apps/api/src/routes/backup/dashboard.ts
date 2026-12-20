@@ -677,6 +677,8 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
   const latestJobs = recentJobs.map((r) => ({
     id: r.job.id,
     type: r.job.type,
+    phase: r.job.phase ?? undefined,
+    writerWaitUntil: r.job.writerWaitUntil ?? undefined,
     deviceId: r.job.deviceId,
     deviceName: r.deviceName ?? r.deviceHostname ?? null,
     configId: r.job.configId,
@@ -741,7 +743,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
   });
 });
 
-type BackupJobRow = Omit<typeof backupJobs.$inferSelect, 'seedResult'> & { writerPhase?: ActiveBackupJob['writerPhase'] | null };
+type BackupJobRow = Omit<typeof backupJobs.$inferSelect, 'seedResult'> & Pick<ActiveBackupJob, 'phase' | 'writerWaitUntil'> & { writerPhase?: ActiveBackupJob['writerPhase'] | null };
 
 function isInFlight(status: string): status is ActiveBackupJob['status'] {
   return (IN_FLIGHT_BACKUP_JOB_STATUSES as readonly string[]).includes(status);
@@ -794,8 +796,9 @@ async function loadActiveBackupJobs(jobs: BackupJobRow[]): Promise<ActiveBackupJ
     lastProgressAt: j.lastProgressAt?.toISOString() ?? null,
     lastKeepaliveAt: j.lastKeepaliveAt?.toISOString() ?? null,
     resumedAt: resumedByJob.get(j.id)?.toISOString() ?? null,
+    phase: j.phase ?? undefined,
     writerPhase: j.writerPhase ?? undefined,
-    writerWaitUntil: waitByJob.get(j.id)?.toISOString() ?? null,
+    writerWaitUntil: j.writerWaitUntil ?? waitByJob.get(j.id)?.toISOString() ?? null,
   }));
 }
 

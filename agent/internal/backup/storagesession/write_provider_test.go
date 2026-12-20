@@ -939,3 +939,19 @@ func TestMultipartIncompleteRead(t *testing.T) {
 		t.Fatalf("stored=%q err=%v", b.objects[key], err)
 	}
 }
+
+func TestWriterWaitDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := transportWriter(&writerWaitTransport{})
+		var deadlines []time.Time
+		if hook, ok := any(p).(interface{ SetWriterWaitDeadline(func(time.Time)) }); ok {
+			hook.SetWriterWaitDeadline(func(d time.Time) { deadlines = append(deadlines, d) })
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+		defer cancel()
+		want, _ := ctx.Deadline()
+		if err := p.call(ctx, "snapshot:resume", nil, nil); err != nil || len(deadlines) < 2 || !deadlines[0].Equal(want) || !deadlines[len(deadlines)-1].IsZero() {
+			t.Fatal(err, deadlines)
+		}
+	})
+}

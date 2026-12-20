@@ -155,6 +155,7 @@ func (p *recoverySession) resumeWriter(t *testing.T, tier, etag string) {
 	}
 }
 func TestRecoveryTornJournal(t *testing.T) {
+	testPhaseSpace(t)
 	for _, mode := range []string{"seed", "streaming", "inmemory", "takeover", "clean"} {
 		t.Run(mode, func(t *testing.T) {
 			seed := mode == "seed" || mode == "takeover" || mode == "clean"
@@ -240,7 +241,19 @@ func TestRecoveryTornJournal(t *testing.T) {
 			p.resumeWriter(t, tier, etag)
 			p.fail = false
 			p.puts.Store(0)
+			published := false
+			m.SetProgressFn(func(p RunProgress) {
+				if p.SeedPhase == "publishing" {
+					published = true
+					if !strings.Contains(logs.String(), `"recoveredFiles"`) {
+						t.Error("missing summary before publication")
+					}
+				}
+			})
 			job, err := m.RunBackupContext(t.Context(), nil)
+			if seed && !published {
+				t.Error("expected publication")
+			}
 			if mode != "clean" && !strings.Contains(warning.String(), `"verificationRecordsDropped":0`) {
 				t.Error("expected zero discarded proofs")
 			}
@@ -373,5 +386,23 @@ func TestRecoverySharedHeadProbe(t *testing.T) {
 	}
 	if fmt.Sprint(p.windows) != "[400]" || ahead.scan.remaining != 0 {
 		t.Fatal(p.windows, ahead.scan.remaining)
+	}
+}
+
+func TestRecoveryJournalAndTailSummary(t *testing.T) {
+	var logs bytes.Buffer
+	old := log
+	log = slog.New(slog.NewJSONHandler(&logs, nil))
+	defer func() { log = old }()
+	s := recoverySummary{id: "run", journalFiles: 3}
+	s.add("MD5 ETag", false)
+	s.finish()
+	s.finish()
+	var summary struct {
+		ResumedFiles, RecoveredFiles, WithoutJournalRecord int
+		VerifiedBy                                         map[string]int
+	}
+	if err := json.Unmarshal(logs.Bytes(), &summary); err != nil || summary.ResumedFiles != 3 || summary.RecoveredFiles != 4 || summary.WithoutJournalRecord != 1 || summary.VerifiedBy["checkpoint journal"] != 3 || summary.VerifiedBy["MD5 ETag"] != 1 {
+		t.Fatal(err, logs.String())
 	}
 }

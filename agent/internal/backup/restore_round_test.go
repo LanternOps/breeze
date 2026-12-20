@@ -102,7 +102,7 @@ func TestRestoreSweepsOnlyScratch(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(orphan, "ready"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	CleanupRestoreScratch(cfg.WorkRoot)
+	cleanupRestoreScratch(cfg.WorkRoot, t.TempDir())
 	if _, err := os.Stat(orphan); !os.IsNotExist(err) {
 		t.Fatalf("orphan not removed: %v", err)
 	}

@@ -7,6 +7,7 @@ import { loginPathWithNext } from '../../lib/authScope';
 import { ActionError, runAction } from '../../lib/runAction';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
+import { phaseWithWait } from './backupJobProgress';
 import { formatBytes } from './backupDashboardHelpers';
 import '../../lib/i18n';
 
@@ -14,6 +15,9 @@ export type SeedSeries = {
   id: string;
   deviceId: string;
   backupMode: string | null;
+  jobPhase?: string | null;
+  writerWaitUntil?: string | null;
+  bytesRecalculating?: boolean;
   writerPhase?: 'waiting_for_previous_writer';
   phase: 'inventorying' | 'seeding' | 'reconciling';
   hold: 'paused' | 'stalled' | 'unsupported_destination' | 'waiting_for_window' | 'helper_downgraded' | null;
@@ -166,7 +170,10 @@ export function SeedSeriesRow({ series, timezone, canExecute, onRefresh }: Props
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-medium">
           {t('seedSeries.title')} · <span data-testid="seed-mode">{t(/* i18n-dynamic */ `deviceBackupTab.activeJobs.mode.${series.backupMode ?? 'file'}`)}</span>
-          {' · '}<span data-testid="seed-phase">{t(/* i18n-dynamic */ `seedSeries.${series.writerPhase ?? series.phase}`)}</span>
+          {' · '}<span data-testid="seed-phase">{
+            phaseWithWait({ phase: series.jobPhase ?? series.writerPhase, writerWaitUntil: series.writerWaitUntil }, t)
+              ?? t(/* i18n-dynamic */ `seedSeries.${series.phase}`)
+          }</span>
         </h3>
         {canExecute && holdReason !== 'seeding_disabled' && (
           <button type="button" data-testid={`seed-${action}`} className={buttonClass}
@@ -176,7 +183,9 @@ export function SeedSeriesRow({ series, timezone, canExecute, onRefresh }: Props
       {hold && <p role="status" data-testid="seed-hold" className={hold === 'stalled' ? 'text-destructive-ink' : 'text-muted-foreground'}>{holds[hold]}</p>}
       <div className="flex flex-wrap gap-x-4 gap-y-1 tabular-nums" aria-live="polite">
         <span data-testid="seed-coverage">
-          {series.inventoryComplete && bytesInventoried != null && bytesInventoried > 0
+          {series.bytesRecalculating
+            ? t('seedSeries.recalculating', { size: formatBytes(bytesCovered) })
+            : series.inventoryComplete && bytesInventoried != null && bytesInventoried > 0
             ? t('seedSeries.coverage', {
               percent: Math.min(100, Math.floor((bytesCovered ?? 0) * 100 / bytesInventoried)),
               total: formatBytes(bytesInventoried),
