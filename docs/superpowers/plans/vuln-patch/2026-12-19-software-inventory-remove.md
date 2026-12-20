@@ -944,6 +944,14 @@ run's targets matching it.
 
 ## Owner questions
 
+**Rulings at plan approval (owner, 2026-12-20).** The plan is approved. The questions below are settled:
+
+- Q1: A, taken as recommended. 500 devices per removal request across all organizations, the same cap as other device commands.
+- Q2: A. Clear ends keep removing and cancels that title's automatic uninstalls that have not been delivered; the confirmation says so. Nothing is reinstalled.
+- Q3: A. Remove acts on one title. Bulk Keep removing and Stop removing take up to 100 titles. Multi-title removal is a follow-up if asked for.
+- Product rules confirmed for the waves: W3a refuses removal of the Breeze agent and Breeze Assist. W4a requires the execute permission to arm automatic uninstall on a software policy, as install arming already does.
+
+
 **Q1. What is the cap on devices per removal request?**
 - A. 500 per request, across all organizations in it (the device command cap and the remediate
   preview cap). Pro: one number everywhere; matches what people already see. Con: a 2,000-device title
