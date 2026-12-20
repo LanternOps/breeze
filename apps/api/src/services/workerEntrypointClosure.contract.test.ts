@@ -120,6 +120,8 @@ const EXPECTED_NAMES = [
   'endpointMessageRetention',
   // #14129: broken-install re-checks and deferred "App missing after update" alerts.
   'brokenInstallSweep',
+  // #14135: instance advisories for third-party patch versions.
+  'patchAdvisoryAggregator',
   'discoveryWorker', 'networkBaselineWorker', 'snmpWorker', 'monitorWorker',
   // #5291 W04 — dispatches `script` monitors' diagnostic probes.
   'monitorScriptWorker',

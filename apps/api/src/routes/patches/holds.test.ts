@@ -145,6 +145,9 @@ function postJson(app: Hono, body: unknown, query = '') {
 describe('GET /patches/held-versions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(db.execute).mockReset();
+    // Any read a test does not script (the advisory read, #14135) finds nothing.
+    vi.mocked(db.execute).mockResolvedValue([] as never);
     grantedPermissions = ['devices:read', 'devices:execute'];
     mfaSatisfied = true;
   });
@@ -258,6 +261,57 @@ describe('GET /patches/held-versions', () => {
     const res = await mountApp(PARTNER_WIDE).request('/patches/held-versions');
     expect(res.status).toBe(403);
     expect(db.execute).not.toHaveBeenCalled();
+  });
+
+  describe('instance advisories (#14135)', () => {
+    const advisoryDbRow = (overrides: Record<string, unknown> = {}) => ({
+      source: 'winget', package_id: 'Zoom.Zoom', version: '6.5.0', severity: 'removes_app',
+      expires_at: new Date('2027-01-19T00:00:00Z'), name: 'Zoom', ...overrides,
+    });
+
+    it.each([['an organization-scoped', ORG_USER], ['a partner-wide', PARTNER_WIDE]])(
+      'gives %s caller an advisory row with exactly seven keys',
+      async (_label, user) => {
+        vi.mocked(db.execute)
+          .mockResolvedValueOnce([heldDbRow()] as never)
+          .mockResolvedValueOnce([advisoryDbRow()] as never)
+          .mockResolvedValueOnce([] as never);
+        const res = await mountApp(user).request('/patches/held-versions');
+        expect(res.status).toBe(200);
+        const rows = (await res.json()).data as Array<Record<string, unknown>>;
+        const advisory = rows.find((r) => r.origin === 'advisory')!;
+        expect(Object.keys(advisory).sort()).toEqual(['expiresAt', 'name', 'origin', 'packageId', 'provider', 'severity', 'version']);
+        expect(advisory).toEqual({
+          provider: 'winget', packageId: 'Zoom.Zoom', name: 'Zoom', version: '6.5.0', origin: 'advisory',
+          severity: 'removes_app', expiresAt: '2027-01-19T00:00:00.000Z',
+        });
+      },
+    );
+
+    it('reads only active, unexpired advisories for packages in the partner\'s fleet', async () => {
+      vi.mocked(db.execute).mockResolvedValueOnce([] as never);
+      await mountApp(ORG_USER).request('/patches/held-versions');
+      const advisorySql = renderSql(vi.mocked(db.execute).mock.calls[1]![0]);
+      expect(advisorySql.sql).toContain("a.state = 'active'");
+      expect(advisorySql.sql).toContain('a.expires_at > now()');
+      expect(advisorySql.sql).toMatch(/JOIN device_patches dp/);
+      expect(advisorySql.params).toContain(PARTNER_ID);
+      // Nothing listed, so no release read.
+      expect(db.execute).toHaveBeenCalledTimes(2);
+    });
+
+    it('drops an advisory the partner released, case-insensitively', async () => {
+      vi.mocked(db.execute)
+        .mockResolvedValueOnce([] as never)
+        .mockResolvedValueOnce([advisoryDbRow(), advisoryDbRow({ version: '6.5.1' })] as never)
+        .mockResolvedValueOnce([{ key: 'zoom.zoom|6.5.0' }] as never);
+      const res = await mountApp(PARTNER_WIDE).request('/patches/held-versions');
+      const rows = (await res.json()).data as Array<Record<string, unknown>>;
+      expect(rows.map((r) => r.version)).toEqual(['6.5.1']);
+      const releasedSql = renderSql(vi.mocked(db.execute).mock.calls[2]![0]);
+      expect(releasedSql.sql).toContain("state = 'released'");
+      expect(releasedSql.params).toEqual(expect.arrayContaining([PARTNER_ID, 'zoom.zoom']));
+    });
   });
 });
 

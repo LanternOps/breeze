@@ -1163,6 +1163,7 @@
       "patch_job": "Tâche de correctifs",
       "patch_compliance_report": "Rapport de conformité des correctifs",
       "patch_version_hold": "Version de correctif retenue",
+      "patch_advisory": "Avis de correctif",
       "pax8_company_mapping": "Correspondance d'entreprise Pax8",
       "pax8_integration": "Intégration Pax8",
       "pax8_order": "Commande Pax8",
