@@ -1,4 +1,5 @@
 ---
+tracking_issue: LanternOps/breeze#14674
 issue: LanternOps/breeze#13138
 ---
 
@@ -323,6 +324,9 @@ the picker returning to the builder with the group chosen; the series picker lis
 6. Compliance builder has no "Coverage scope" select; the builder has no "Device filter" tab.
 
 ## Owner questions
+
+**Rulings at plan approval (owner, 2026-12-20).** The plan is approved with its defaults: (1) the first release covers Device inventory, Software inventory and Compliance reports; (2) a CSV export does not name the group, the email, the PDF and the preview do; (3) deleting a group gives no warning and the next run fails with the reason, and a delete warning that counts the reports using the group is a follow-up issue.
+
 
 1. **Which report types take a device group in the first release?**
    - (a) The three that already read device selectors: Device inventory, Software inventory, Compliance.
