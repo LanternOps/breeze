@@ -14,7 +14,7 @@ vi.mock('./featureConfigResolver', () => ({
   checkDeviceMaintenanceWindow: vi.fn(),
 }));
 
-import { checkDeviceMaintenanceWindow } from './featureConfigResolver';
+import { checkDeviceMaintenanceWindow, type MaintenanceWindowStatus } from './featureConfigResolver';
 import { softwareUninstallClaimHold } from './softwareUninstallClaimHold';
 
 const DEVICE = '11111111-1111-4111-8111-111111111111';
@@ -39,7 +39,7 @@ const row = (over: Partial<Parameters<typeof softwareUninstallClaimHold>[0]> = {
   ...over,
 });
 
-const window = (over: Record<string, unknown>) => ({
+const maintenance = (over: Partial<MaintenanceWindowStatus>): MaintenanceWindowStatus => ({
   active: true,
   suppressAlerts: false,
   suppressPatching: false,
@@ -69,31 +69,31 @@ describe('softwareUninstallClaimHold (#8959 W2, OD-4)', () => {
   });
 
   it('holds an automatic policy uninstall in a suppressAutomations window', async () => {
-    vi.mocked(checkDeviceMaintenanceWindow).mockResolvedValue(window({ suppressAutomations: true }));
+    vi.mocked(checkDeviceMaintenanceWindow).mockResolvedValue(maintenance({ suppressAutomations: true }));
     await expect(softwareUninstallClaimHold(row())).resolves.toBe(true);
     expect(checkDeviceMaintenanceWindow).toHaveBeenCalledWith(DEVICE);
   });
 
   it('does not hold outside a window', async () => {
     vi.mocked(checkDeviceMaintenanceWindow).mockResolvedValue(
-      window({ active: false, suppressAutomations: true }),
+      maintenance({ active: false, suppressAutomations: true }),
     );
     await expect(softwareUninstallClaimHold(row())).resolves.toBe(false);
   });
 
   it('does not hold when the window only suppresses patching', async () => {
-    vi.mocked(checkDeviceMaintenanceWindow).mockResolvedValue(window({ suppressPatching: true }));
+    vi.mocked(checkDeviceMaintenanceWindow).mockResolvedValue(maintenance({ suppressPatching: true }));
     await expect(softwareUninstallClaimHold(row())).resolves.toBe(false);
   });
 
   it('does not hold a command with createdBy (a verified manual remediation)', async () => {
-    vi.mocked(checkDeviceMaintenanceWindow).mockResolvedValue(window({ suppressAutomations: true }));
+    vi.mocked(checkDeviceMaintenanceWindow).mockResolvedValue(maintenance({ suppressAutomations: true }));
     await expect(softwareUninstallClaimHold(row({ createdBy: USER }))).resolves.toBe(false);
     expect(checkDeviceMaintenanceWindow).not.toHaveBeenCalled();
   });
 
   it('does not hold source software_inventory, with or without policyId', async () => {
-    vi.mocked(checkDeviceMaintenanceWindow).mockResolvedValue(window({ suppressAutomations: true }));
+    vi.mocked(checkDeviceMaintenanceWindow).mockResolvedValue(maintenance({ suppressAutomations: true }));
     const run = { name: 'Example App', version: '1.0', source: 'software_inventory', removalRunId: RUN };
     await expect(softwareUninstallClaimHold(row({ payload: run, createdBy: USER }))).resolves.toBe(false);
     await expect(softwareUninstallClaimHold(row({ payload: run }))).resolves.toBe(false);
@@ -107,7 +107,7 @@ describe('softwareUninstallClaimHold (#8959 W2, OD-4)', () => {
   });
 
   it('does not hold source device_software_tab', async () => {
-    vi.mocked(checkDeviceMaintenanceWindow).mockResolvedValue(window({ suppressAutomations: true }));
+    vi.mocked(checkDeviceMaintenanceWindow).mockResolvedValue(maintenance({ suppressAutomations: true }));
     const tab = { name: 'Example App', source: 'device_software_tab' };
     await expect(softwareUninstallClaimHold(row({ payload: tab, createdBy: USER }))).resolves.toBe(false);
     await expect(softwareUninstallClaimHold(row({ payload: tab }))).resolves.toBe(false);
@@ -115,7 +115,7 @@ describe('softwareUninstallClaimHold (#8959 W2, OD-4)', () => {
   });
 
   it('does not hold a row whose payload is missing or not an object', async () => {
-    vi.mocked(checkDeviceMaintenanceWindow).mockResolvedValue(window({ suppressAutomations: true }));
+    vi.mocked(checkDeviceMaintenanceWindow).mockResolvedValue(maintenance({ suppressAutomations: true }));
     await expect(softwareUninstallClaimHold(row({ payload: null }))).resolves.toBe(false);
     await expect(softwareUninstallClaimHold(row({ payload: ['software_policy'] }))).resolves.toBe(false);
     expect(checkDeviceMaintenanceWindow).not.toHaveBeenCalled();
