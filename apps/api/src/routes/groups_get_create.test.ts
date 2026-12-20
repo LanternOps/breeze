@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 import { groupRoutes } from './groups';
 
@@ -859,6 +859,71 @@ describe('groups routes', () => {
 
       expect(res.status).toBe(500);
       expect(evaluateGroupMembership).toHaveBeenCalledWith(GROUP_ID);
+    });
+
+    // #8957: site exclusion, checked by the real validateFilter (the module
+    // is mocked above for the other cases).
+    describe('site exclusion rules', () => {
+      const SITE_A = '55555555-5555-4555-8555-555555555555';
+
+      beforeEach(async () => {
+        const actual = await vi.importActual<typeof import('../services/filterEngine')>('../services/filterEngine');
+        vi.mocked(validateFilter).mockImplementation(actual.validateFilter);
+      });
+
+      afterEach(() => {
+        vi.mocked(validateFilter).mockReturnValue({ valid: true, errors: [] });
+        // A failed case here must not leave queued reads for the cases after it.
+        vi.mocked(db.select).mockReset();
+        vi.mocked(db.insert).mockReset();
+      });
+
+      it('creates a dynamic group whose rule is siteId notIn [A]', async () => {
+        const filterConditions = {
+          operator: 'AND' as const,
+          conditions: [{ field: 'siteId', operator: 'notIn', value: [SITE_A] }]
+        };
+        vi.mocked(db.select).mockReset();
+        // getDeviceCountForGroup, read after the (mocked) evaluateGroupMembership.
+        vi.mocked(db.select).mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ count: 4 }]) })
+        } as any);
+        // readSavedGroup: the row as the evaluation stamped it.
+        vi.mocked(db.select).mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([makeGroup({ type: 'dynamic', filterConditions })]) }) })
+        } as any);
+        const values = vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([makeGroup({ type: 'dynamic', filterConditions })])
+        });
+        vi.mocked(db.insert).mockReturnValueOnce({ values } as any);
+
+        const res = await app.request('/groups', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+          body: JSON.stringify({ name: 'Not at site A', type: 'dynamic', filterConditions })
+        });
+
+        expect(res.status).toBe(201);
+        expect(values).toHaveBeenCalledWith(expect.objectContaining({ filterConditions }));
+      });
+
+      it('answers 400 naming the empty site exclusion and inserts nothing', async () => {
+        const res = await app.request('/groups', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+          body: JSON.stringify({
+            name: 'Every device',
+            type: 'dynamic',
+            filterConditions: { operator: 'AND', conditions: [{ field: 'siteId', operator: 'notIn', value: [] }] }
+          })
+        });
+
+        expect(res.status).toBe(400);
+        const body = await res.json();
+        expect(body.details).toContain('Choose at least one site to exclude');
+        expect(db.insert).not.toHaveBeenCalled();
+        expect(evaluateGroupMembership).not.toHaveBeenCalled();
+      });
     });
 
     it('should validate parent group exists and belongs to same org', async () => {

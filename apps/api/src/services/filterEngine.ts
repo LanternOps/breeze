@@ -1599,6 +1599,8 @@ export interface ValidateFilterOptions {
   storedRule?: boolean;
 }
 
+export const SITE_EXCLUSION_EMPTY_MESSAGE = 'Choose at least one site to exclude';
+
 export function validateFilter(
   filter: FilterConditionGroup | FilterCondition,
   options: ValidateFilterOptions = {},
@@ -1608,6 +1610,13 @@ export function validateFilter(
     // group write routes answer 400 instead of failing at evaluation (#8773 sweep).
     if (condition.field === 'tags' && condition.operator === 'contains' && tagsContainsText(condition.value) === null) {
       return TAGS_CONTAINS_VALUE_MESSAGE;
+    }
+    // `siteId notIn []` compiles to TRUE (applyOperator): a rule holding it
+    // would match every device its owner can see. Refused for stored rules
+    // too; none can hold it, as the operator was not offered before #8957.
+    if (condition.field === 'siteId' && condition.operator === 'notIn'
+      && Array.isArray(condition.value) && condition.value.length === 0) {
+      return SITE_EXCLUSION_EMPTY_MESSAGE;
     }
     const enumValues = pgEnumValuesForField(condition.field);
     return (enumValues && unknownEnumValueMessage(condition.field, enumValues, condition.operator, condition.value))
