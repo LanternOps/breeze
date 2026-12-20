@@ -5320,6 +5320,10 @@
       "retryLater": "A ferramenta do fabricante pediu para tentar mais tarde. O Breeze não alterou nada no dispositivo.",
       "interrupted": "A execução parou antes de terminar, geralmente porque o dispositivo reiniciou ou o agente parou. Execute as atualizações do fabricante novamente."
     },
+    "biosUnchanged": {
+      "afterRestart": "A versão do BIOS não mudou após a reinicialização: a atualização foi preparada, mas não aplicada. Execute as atualizações do fabricante novamente e, se ainda não for aplicada, verifique as configurações do BIOS do dispositivo.",
+      "needsDisplay": "A versão do BIOS não mudou após a reinicialização. Este modelo só aplica uma atualização de BIOS preparada quando há uma tela conectada. Conecte uma tela e execute as atualizações do fabricante novamente."
+    },
     "toolConfigOutcome": {
       "notManual": "Ferramenta do fabricante fora do modo de atualizações manuais",
       "policyNotManual": "Agendamento da ferramenta definido por política",

@@ -5320,6 +5320,10 @@
       "retryLater": "L’outil du constructeur a demandé de réessayer plus tard. Breeze n’a rien modifié sur l’appareil.",
       "interrupted": "L’exécution s’est arrêtée avant la fin, généralement parce que l’appareil a redémarré ou que l’agent s’est arrêté. Exécutez de nouveau les mises à jour du constructeur."
     },
+    "biosUnchanged": {
+      "afterRestart": "La version du BIOS n'a pas changé après le redémarrage : la mise à jour a été préparée, mais pas appliquée. Relancez les mises à jour du fabricant et, si elle ne s'applique toujours pas, vérifiez les paramètres du BIOS de l'appareil.",
+      "needsDisplay": "La version du BIOS n'a pas changé après le redémarrage. Ce modèle n'applique une mise à jour du BIOS préparée que lorsqu'un écran est branché. Branchez un écran, puis relancez les mises à jour du fabricant."
+    },
     "toolConfigOutcome": {
       "notManual": "Outil du constructeur hors du mode de mises à jour manuelles",
       "policyNotManual": "Planification de l’outil imposée par une stratégie",

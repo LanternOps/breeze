@@ -5,7 +5,7 @@ import {
   type OemLane,
   type OemUpdateRunPayload,
 } from '@breeze/shared';
-import { isLabDevice } from './flags';
+import { isLabDevice, labOverrideActive } from './flags';
 
 /**
  * The vendor tool manifest (#11065): one entry per lane, in code, updated by
@@ -138,6 +138,17 @@ export function isLaneOpen(lane: OemLane, opts?: { deviceId?: string }): boolean
 
 export function isCategoryOpen(lane: OemLane, category: OemCategory, opts?: { deviceId?: string }): boolean {
   return categoryOpenIn(getLaneManifest(lane), category, labDeviceFor(opts));
+}
+
+/**
+ * The gate a policy write checks (#14541). A closed category may be stored on a
+ * non-production server where the lab override is set, so a scheduled run can be
+ * tried on a lab device before the gate opens; every device still gets the
+ * category only through `isCategoryOpen` with its own id. A category blocked in
+ * code stays refused.
+ */
+export function isCategoryOpenForPolicyWrite(lane: OemLane, category: OemCategory): boolean {
+  return categoryOpenIn(getLaneManifest(lane), category, labOverrideActive());
 }
 
 export function openCategoriesForLane(lane: OemLane, opts?: { deviceId?: string }): OemCategory[] {

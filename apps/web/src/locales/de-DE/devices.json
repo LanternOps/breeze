@@ -5320,6 +5320,10 @@
       "retryLater": "Das Tool des Herstellers hat darum gebeten, es später erneut zu versuchen. Breeze hat nichts auf dem Gerät geändert.",
       "interrupted": "Der Lauf wurde vor dem Abschluss gestoppt, meist weil das Gerät neu gestartet wurde oder der Agent angehalten wurde. Führen Sie die Herstellerupdates erneut aus."
     },
+    "biosUnchanged": {
+      "afterRestart": "Die BIOS-Version hat sich nach dem Neustart nicht geändert: Das Update wurde bereitgestellt, aber nicht angewendet. Führen Sie die Herstellerupdates erneut aus. Wird es weiterhin nicht angewendet, prüfen Sie die BIOS-Einstellungen des Geräts.",
+      "needsDisplay": "Die BIOS-Version hat sich nach dem Neustart nicht geändert. Dieses Modell wendet ein bereitgestelltes BIOS-Update nur an, wenn ein Bildschirm angeschlossen ist. Schließen Sie einen Bildschirm an und führen Sie die Herstellerupdates erneut aus."
+    },
     "toolConfigOutcome": {
       "notManual": "Hersteller-Tool nicht im Modus für manuelle Updates",
       "policyNotManual": "Zeitplan des Hersteller-Tools per Richtlinie festgelegt",

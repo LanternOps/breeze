@@ -544,6 +544,63 @@ describe('vendor update seam against real PostgreSQL', () => {
     expect(resolved!.status).toBe('resolved');
   });
 
+  // #14541 items 5 and 9: the lab BIOS run's report came after a later run became
+  // current, and the BIOS version had not changed.
+  runDb('verification for the BIOS run after a later run became current, with the BIOS unchanged', async () => {
+    const { org, deviceId } = await seed();
+    await getTestDb().update(deviceHardware).set({ model: 'OptiPlex 7060' }).where(eq(deviceHardware.deviceId, deviceId));
+    const biosRun = await dispatchOemUpdateRun(runInput(deviceId, org.id, { requestedCategories: ['bios'] }));
+    const biosCommandId = biosRun.ok ? biosRun.commandId : '';
+    const biosResult = {
+      lane: 'dell', outcome: 'success_reboot_required', toolVersion: '5.7.2', rawExitCode: 1, errorCode: null,
+      rebootRequired: true, shutdownRequired: false, skippedCategories: [], takeover: 'not_attempted',
+      items: [{ title: 'Dell OptiPlex 7060 System BIOS', category: 'bios', version: '1.32.0', result: 'installed' }],
+    };
+    await getTestDb().update(deviceCommands)
+      .set({ status: 'completed', result: { status: 'completed', exitCode: 0, stdout: JSON.stringify(biosResult) } })
+      .where(eq(deviceCommands.id, biosCommandId));
+    await applyOemUpdateResult({ commandId: biosCommandId, deviceId, result: biosResult });
+
+    // A later driver-only run becomes current before the restart.
+    const laterRun = await dispatchOemUpdateRun(runInput(deviceId, org.id));
+    expect(laterRun.ok).toBe(true);
+    const laterCommandId = laterRun.ok ? laterRun.commandId : '';
+
+    await expect(applyOemUpdateVerification({
+      deviceId,
+      verification: { commandId: biosCommandId, bitlockerAfter: 'on', biosVersionAfter: '1.20.0' },
+    })).resolves.toBe(true);
+    const after = await statusRow(deviceId);
+    expect(after).toMatchObject({
+      lastCommandId: laterCommandId,
+      bitlockerAfter: 'on',
+      biosVersionBefore: '1.20.0',
+      biosVersionAfter: '1.20.0',
+      returnDeadlineAt: null,
+    });
+    const [stored] = await getTestDb().select({ result: deviceCommands.result }).from(deviceCommands)
+      .where(eq(deviceCommands.id, biosCommandId));
+    const rewritten = JSON.parse((stored!.result as { stdout: string }).stdout);
+    expect(rewritten).toMatchObject({ outcome: 'failed', errorCode: 'bios_unchanged_needs_display' });
+    expect(rewritten.items[0].result).toBe('failed');
+  });
+
+  runDb('verification for an older BIOS run is ignored once a newer BIOS run owns the monitor', async () => {
+    const { org, deviceId } = await seed();
+    const first = await dispatchOemUpdateRun(runInput(deviceId, org.id, { requestedCategories: ['bios'] }));
+    const firstId = first.ok ? first.commandId : '';
+    await getTestDb().update(deviceCommands).set({ status: 'completed' }).where(eq(deviceCommands.id, firstId));
+    const second = await dispatchOemUpdateRun(runInput(deviceId, org.id, { requestedCategories: ['firmware'] }));
+    expect(second.ok).toBe(true);
+    await expect(applyOemUpdateVerification({
+      deviceId,
+      verification: { commandId: firstId, bitlockerAfter: 'on', biosVersionAfter: '1.21.0' },
+    })).resolves.toBe(false);
+    const after = await statusRow(deviceId);
+    expect(after!.biosVersionAfter).toBeNull();
+    expect(after!.returnDeadlineAt).toBeInstanceOf(Date);
+  });
+
   runDb('concurrent first fire of a vendor update alert leaves one rule', async () => {
     const { org, deviceId } = await seed();
     const res = await dispatchOemUpdateRun(runInput(deviceId, org.id, { requestedCategories: ['bios'] }));

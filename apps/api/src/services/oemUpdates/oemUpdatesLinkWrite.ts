@@ -9,7 +9,7 @@ import {
   type OemUpdatesInlineSettings,
 } from '@breeze/shared';
 import { describeFirstZodIssue } from '../../lib/zodIssues';
-import { isCategoryOpen } from './toolManifest';
+import { isCategoryOpenForPolicyWrite } from './toolManifest';
 
 /**
  * The single write-time check for an `oem_updates` (Vendor updates) feature
@@ -100,11 +100,13 @@ export type OemUpdatesGateReader = (lane: OemLane, category: OemCategory) => boo
 /**
  * Every `lane:category` stored `true` whose gate is closed. Device-less: the lab
  * override (`BREEZE_OEM_UPDATES_LAB_DEVICE_IDS`) opens gates for a device at
- * dispatch, never for a stored policy.
+ * dispatch. On a non-production server with that override set, a stored policy
+ * may also carry a closed category (#14541), so a lab device can take a scheduled
+ * run; dispatch and the policy side still give it to the listed devices only.
  */
 export function closedGateCategories(
   settings: OemUpdatesInlineSettings,
-  isCategoryGateOpen: OemUpdatesGateReader = (lane, category) => isCategoryOpen(lane, category),
+  isCategoryGateOpen: OemUpdatesGateReader = (lane, category) => isCategoryOpenForPolicyWrite(lane, category),
   previous: OemUpdatesInlineSettings | null = null,
 ): string[] {
   const closed: string[] = [];
