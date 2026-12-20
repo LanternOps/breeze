@@ -30,6 +30,7 @@ import {
   assignUserToOrganization, assignUserToPartner, createDevice, createOrganization, createPartner, createRole, createSite,
   createUser, grantRolePermissions,
 } from './db-utils';
+import { partnerUsers } from '../../db/schema';
 
 const { patchRoutes } = await import('../../routes/patches');
 const { adminRoutes } = await import('../../routes/admin');
@@ -47,7 +48,7 @@ interface Caller {
 }
 
 async function caller(opts: {
-  partnerId: string; orgId?: string; orgAccess?: 'all' | 'selected'; platformAdmin?: boolean; mfa?: boolean;
+  partnerId: string; orgId?: string; orgAccess?: 'all' | 'selected'; orgIds?: string[]; platformAdmin?: boolean; mfa?: boolean;
 }): Promise<Caller> {
   const scope = opts.orgId ? 'organization' : 'partner';
   const user = await createUser({ partnerId: opts.partnerId, orgId: opts.orgId, email: `adv-${randomUUID()}@example.com`, name: 'Adv Tester' });
@@ -58,6 +59,7 @@ async function caller(opts: {
   await grantRolePermissions(role.id, [{ resource: '*', action: '*' }]);
   if (opts.orgId) await assignUserToOrganization(user.id, opts.orgId, role.id);
   else await assignUserToPartner(user.id, opts.partnerId, role.id, opts.orgAccess ?? 'all');
+  if (opts.orgIds) await getTestDb().update(partnerUsers).set({ orgIds: opts.orgIds }).where(eq(partnerUsers.userId, user.id));
   const token = await createAccessToken({
     sub: user.id, email: user.email, roleId: role.id, orgId: opts.orgId ?? null, partnerId: opts.partnerId,
     scope, mfa: opts.mfa ?? true, aep: 1, mep: 1, sid: randomUUID(),
@@ -164,9 +166,14 @@ describe('GET /patches/held-versions advisory rows (#14135)', () => {
       expect(rows[0]!.expiresAt).toEqual(expect.any(String));
     }
     // Org-limited callers get no more than partner-wide ones: an org with no device on the package,
-    // and a partner user limited to selected orgs (none assigned), see no advisory row.
+    // and a partner user limited to organizations without it, see no advisory row; the same user
+    // limited to the org that has it does.
     expect(advisoryRows(await listHeld(orgUserA2))).toEqual([]);
     expect(advisoryRows(await listHeld(limitedA))).toEqual([]);
+    const limitedA2 = await caller({ partnerId: partnerA.id, orgAccess: 'selected', orgIds: [orgA2.id] });
+    expect(advisoryRows(await listHeld(limitedA2))).toEqual([]);
+    const limitedToA = await caller({ partnerId: partnerA.id, orgAccess: 'selected', orgIds: [orgA.id] });
+    expect(advisoryRows(await listHeld(limitedToA))).toEqual([expect.objectContaining(expectedShared)]);
 
     for (const c of [wideB, orgUserB]) {
       const rows = advisoryRows(await listHeld(c));
@@ -240,7 +247,7 @@ describe('/admin/patch-advisories (#14135)', () => {
   });
 
   runDb('the list carries every state with counts computed now', async () => {
-    const { partnerA, partnerB, orgA, orgB, shared, ids } = await seed();
+    const { partnerA, orgA, orgB, shared, ids } = await seed();
     const commandId = () => randomUUID();
     const outcome = async (orgId: string, outcome: 'missing' | 'updated', deviceId = randomUUID()) => {
       const cmd = commandId();
@@ -275,7 +282,6 @@ describe('/admin/patch-advisories (#14135)', () => {
     const filtered = await admin.get('/admin/patch-advisories?state=candidate');
     expect(((await filtered.json()) as { data: unknown[] }).data).toHaveLength(1);
     expect((await admin.get('/admin/patch-advisories?state=bogus')).status).toBe(400);
-    expect(partnerB.id).toBeTruthy();
   });
 
   runDb('activate a candidate and withdraw an active advisory, each audited', async () => {

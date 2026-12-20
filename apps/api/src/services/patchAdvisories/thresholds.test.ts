@@ -4,6 +4,7 @@ import {
   advisoryAggregationEnabled,
   advisoryAutoActivate,
   advisoryThresholds,
+  readAdvisoryThresholds,
   __resetAdvisoryThresholdWarningsForTests,
 } from './thresholds';
 
@@ -88,7 +89,26 @@ describe('advisory thresholds (#14135, spec §9)', () => {
       process.env.PATCH_ADVISORY_AGGREGATION_ENABLED = v;
       expect(advisoryAggregationEnabled()).toBe(false);
     }
-    process.env.PATCH_ADVISORY_AGGREGATION_ENABLED = 'true';
-    expect(advisoryAggregationEnabled()).toBe(true);
+    for (const v of ['true', '1', 'YES', 'on']) {
+      process.env.PATCH_ADVISORY_AGGREGATION_ENABLED = v;
+      expect(advisoryAggregationEnabled()).toBe(true);
+    }
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('an unrecognised kill-switch value turns the aggregator off, with one warning', () => {
+    process.env.PATCH_ADVISORY_AGGREGATION_ENABLED = 'disabled';
+    expect(advisoryAggregationEnabled()).toBe(false);
+    expect(advisoryAggregationEnabled()).toBe(false);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain('PATCH_ADVISORY_AGGREGATION_ENABLED');
+  });
+
+  it('readAdvisoryThresholds says whether a set override was usable', () => {
+    expect(readAdvisoryThresholds().overrideValid).toBe(true);
+    process.env.PATCH_ADVISORY_THRESHOLDS = '{"removesAppMinPartners": 4}';
+    expect(readAdvisoryThresholds()).toMatchObject({ overrideValid: true, thresholds: { removesAppMinPartners: 4 } });
+    process.env.PATCH_ADVISORY_THRESHOLDS = '{"removesAppMinPartners": 1}';
+    expect(readAdvisoryThresholds()).toEqual({ overrideValid: false, thresholds: DEFAULT_ADVISORY_THRESHOLDS });
   });
 });

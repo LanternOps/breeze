@@ -4,7 +4,7 @@ import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import type { PatchAdvisorySeverity, PatchAdvisoryState } from '../../db/schema/patchAdvisories';
 import { decideAdvisory } from './decide';
 import { eligiblePartnerPredicate } from './eligibility';
-import { advisoryAutoActivate, advisoryThresholds, type AdvisoryThresholds } from './thresholds';
+import { advisoryAutoActivate, readAdvisoryThresholds, type AdvisoryThresholds } from './thresholds';
 
 /**
  * The instance-advisory aggregation (#14129, plan W4a Task 3, spec §9 and §13). One run is one
@@ -26,7 +26,9 @@ import { advisoryAutoActivate, advisoryThresholds, type AdvisoryThresholds } fro
  *     `removes_app` is never downgraded. With auto-activation on, a candidate becomes `active`,
  *     except one a platform admin withdrew before: that one waits for a human;
  *   - `expired`: back as a new candidate (or active with auto-activation on);
- *   - `withdrawn`: back as a candidate only, never activated automatically.
+ *   - `withdrawn`: back as a candidate only, never activated automatically, and only on damage newer
+ *     than the withdrawal (re-checked under the row lock).
+ * A broken `PATCH_ADVISORY_THRESHOLDS` turns automatic activation off for the run.
  * Then every `candidate` / `active` row past its expiry becomes `expired`.
  *
  * No notification and no event: a candidate is shadow-only, and activation is a platform decision.
@@ -177,6 +179,13 @@ async function applyKey(
     return;
   }
 
+  // The evidence was read before this row was locked; an admin may have withdrawn it since. Only
+  // evidence newer than the withdrawal can bring a withdrawn row back.
+  if (existing.state === 'withdrawn'
+    && (existing.withdrawn_at === null || toDate(e.last_evidence_at) <= toDate(existing.withdrawn_at))) {
+    return;
+  }
+
   if (existing.state === 'expired' || existing.state === 'withdrawn') {
     // Back as a new flag. After a withdrawal only a human activates it again.
     const activate = autoActivate && existing.state === 'expired' && existing.withdrawn_at === null;
@@ -228,8 +237,14 @@ export async function runAdvisoryAggregation(
   now: Date = new Date(),
   opts: AdvisoryAggregationOptions = {},
 ): Promise<AdvisoryAggregationResult> {
-  const t = opts.thresholds ?? advisoryThresholds();
-  const autoActivate = opts.autoActivate ?? advisoryAutoActivate();
+  const read = opts.thresholds ? { thresholds: opts.thresholds, overrideValid: true } : readAdvisoryThresholds();
+  const t = read.thresholds;
+  // A broken threshold override must never widen enforcement: with it, nothing is activated
+  // automatically (candidates are still recorded at the default thresholds).
+  const autoActivate = (opts.autoActivate ?? advisoryAutoActivate()) && read.overrideValid;
+  if (!read.overrideValid && (opts.autoActivate ?? advisoryAutoActivate())) {
+    console.warn('[patchAdvisories] PATCH_ADVISORY_THRESHOLDS is invalid; automatic activation is off for this run');
+  }
   return runOutsideDbContext(() => withSystemDbAccessContext(async () => {
     const out: AdvisoryAggregationResult = { created: 0, renewed: 0, activated: 0, expired: 0 };
     const [lock] = [...await db.execute<{ locked: boolean }>(sql`

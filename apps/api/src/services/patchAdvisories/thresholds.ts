@@ -57,29 +57,41 @@ function warnOnce(raw: string, why: string): void {
   console.warn(`[patchAdvisories] PATCH_ADVISORY_THRESHOLDS is invalid (${why}); using the defaults`);
 }
 
-/** Defaults merged with `PATCH_ADVISORY_THRESHOLDS`. Read per call. */
-export function advisoryThresholds(): AdvisoryThresholds {
+export type AdvisoryThresholdsResult = {
+  thresholds: AdvisoryThresholds;
+  /** False when `PATCH_ADVISORY_THRESHOLDS` is set but invalid (the defaults are in effect). */
+  overrideValid: boolean;
+};
+
+/** Defaults merged with `PATCH_ADVISORY_THRESHOLDS`, and whether a set override was usable. Read per call. */
+export function readAdvisoryThresholds(): AdvisoryThresholdsResult {
   const raw = process.env.PATCH_ADVISORY_THRESHOLDS?.trim();
-  if (!raw) return { ...DEFAULT_ADVISORY_THRESHOLDS };
+  const defaults = (): AdvisoryThresholds => ({ ...DEFAULT_ADVISORY_THRESHOLDS });
+  if (!raw) return { thresholds: defaults(), overrideValid: true };
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
     warnOnce(raw, 'not JSON');
-    return { ...DEFAULT_ADVISORY_THRESHOLDS };
+    return { thresholds: defaults(), overrideValid: false };
   }
   const result = overrideSchema.safeParse(parsed);
   if (!result.success) {
     warnOnce(raw, result.error.issues.map((i) => `${i.path.join('.') || 'value'}: ${i.message}`).join('; '));
-    return { ...DEFAULT_ADVISORY_THRESHOLDS };
+    return { thresholds: defaults(), overrideValid: false };
   }
   const merged: AdvisoryThresholds = { ...DEFAULT_ADVISORY_THRESHOLDS, ...result.data };
   // "≥ N rate partners" among "≥ M failing partners" is unmeetable as stated when N > M.
   if (merged.failsRatePartners > merged.failsMinPartners) {
     warnOnce(raw, 'failsRatePartners is greater than failsMinPartners');
-    return { ...DEFAULT_ADVISORY_THRESHOLDS };
+    return { thresholds: defaults(), overrideValid: false };
   }
-  return merged;
+  return { thresholds: merged, overrideValid: true };
+}
+
+/** Defaults merged with `PATCH_ADVISORY_THRESHOLDS`. Read per call. */
+export function advisoryThresholds(): AdvisoryThresholds {
+  return readAdvisoryThresholds().thresholds;
 }
 
 /** `PATCH_ADVISORY_AUTO_ACTIVATE`: off unless `true` or `1` (any case). */
@@ -88,11 +100,21 @@ export function advisoryAutoActivate(): boolean {
   return v === 'true' || v === '1';
 }
 
-/** `PATCH_ADVISORY_AGGREGATION_ENABLED`: the aggregator's kill switch, on unless switched off. */
+/**
+ * `PATCH_ADVISORY_AGGREGATION_ENABLED`: the aggregator's kill switch. Unset or empty = on;
+ * `true` / `1` / `yes` / `on` = on; anything else = off. An unrecognised value turns it off (with one
+ * warning): an operator reaching for a kill switch must never be left with it running.
+ */
 export function advisoryAggregationEnabled(): boolean {
-  const v = process.env.PATCH_ADVISORY_AGGREGATION_ENABLED?.trim().toLowerCase();
-  if (!v) return true;
-  return !(v === 'false' || v === '0' || v === 'no' || v === 'off');
+  const raw = process.env.PATCH_ADVISORY_AGGREGATION_ENABLED?.trim();
+  if (!raw) return true;
+  const v = raw.toLowerCase();
+  if (v === 'true' || v === '1' || v === 'yes' || v === 'on') return true;
+  if (!(v === 'false' || v === '0' || v === 'no' || v === 'off') && !warned.has(`enabled:${raw}`)) {
+    warned.add(`enabled:${raw}`);
+    console.warn(`[patchAdvisories] PATCH_ADVISORY_AGGREGATION_ENABLED=${JSON.stringify(raw)} is not recognised; treating it as off`);
+  }
+  return false;
 }
 
 export function __resetAdvisoryThresholdWarningsForTests(): void {

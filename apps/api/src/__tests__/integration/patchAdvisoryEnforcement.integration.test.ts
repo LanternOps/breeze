@@ -29,7 +29,9 @@ import { vulnerabilityRoutes } from '../../routes/vulnerabilities';
 import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
 import { HELD_VERSIONS_CHANGED } from '../../services/installPatchesRevalidation';
 import { createAccessToken } from '../../services/jwt';
-import { resolvePatchInstallEligibility } from '../../services/patchEligibility';
+import {
+  evaluatePatchInstallEligibility, resolveDevicePatchEvaluationConfig, resolvePatchInstallEligibility,
+} from '../../services/patchEligibility';
 import { checkSoftwareUpdateHolds } from '../../services/patchHolds/softwareUpdate';
 import { buildInstallPatchesPayload } from '../../services/patchOutcomes/installPayload';
 import { deviceAgentId, setupTestEnvironment } from './db-utils';
@@ -177,6 +179,19 @@ describe('the eligibility gate (#14135)', () => {
     expect(judged.eligible).toEqual([]);
     expect(judged.ineligible).toEqual([{ patchId, reason: 'held_version', holdUntil: expiresAt.toISOString() }]);
   });
+
+  it('a ring with "hold versions that are failing" off does not follow an advisory', async () => {
+    const deviceId = await device();
+    const patchId = await offeredPatch(deviceId);
+    await advisory();
+    const judged = await withDbAccessContext(orgContext(), async () => {
+      const config = await resolveDevicePatchEvaluationConfig(deviceId);
+      return evaluatePatchInstallEligibility({
+        deviceId, orgId: env.organization.id, config: { ...config, holdFailingVersions: false }, patchIds: [patchId],
+      });
+    });
+    expect(judged.eligible.map((e) => e.patchId)).toEqual([patchId]);
+  });
 });
 
 describe('CVE remediation (#14135)', () => {
@@ -214,12 +229,13 @@ describe('CVE remediation (#14135)', () => {
     const cmds = await getTestDb().select().from(deviceCommands)
       .where(and(eq(deviceCommands.deviceId, deviceId), eq(deviceCommands.type, 'install_patches')));
     expect(cmds).toHaveLength(0);
-    expect(patchId).toBeTruthy();
+    // The pending patch the finding resolved to is the one held.
+    expect((await getTestDb().select().from(devicePatches).where(eq(devicePatches.patchId, patchId)))).toHaveLength(1);
   });
 });
 
 describe('delivery of an already-queued install (#14135)', () => {
-  it('a command queued before an advisory became active is cancelled held_versions_changed', async () => {
+  async function queued(extra: Record<string, unknown> = {}) {
     const deviceId = await device('offline');
     const patchId = randomUUID();
     const [cmd] = await getTestDb().insert(deviceCommands).values({
@@ -231,14 +247,17 @@ describe('delivery of an already-queued install (#14135)', () => {
           id: patchId, source: 'third_party', externalId: `winget:${PKG}`, title: 'Mozilla Firefox',
           expectedVersion: '130.0', restoreOnMissing: true, heldVersions: [],
         }],
+        ...extra,
       },
       status: 'pending',
       targetRole: 'agent',
       submittedOrgId: env.organization.id,
       deliverBy: new Date(Date.now() + 60 * 60 * 1000),
     }).returning();
-    await advisory();
+    return { deviceId, id: cmd!.id };
+  }
 
+  async function claim(deviceId: string, id: string) {
     await withDbAccessContext(orgContext(), async () =>
       claimPendingCommandsForDevice(
         { deviceId, agentId: await deviceAgentId(deviceId), installIncarnation: 1 },
@@ -247,9 +266,30 @@ describe('delivery of an already-queued install (#14135)', () => {
         undefined,
         { peripheralPolicyProtocolVersion: 2, rollbackProtocolVersion: 1, pamLifetimeProtocolVersion: 2 },
       ));
-    const [row] = await getTestDb().select().from(deviceCommands).where(eq(deviceCommands.id, cmd!.id));
-    expect(row!.status).toBe('cancelled');
-    expect(JSON.stringify(row!.result)).toContain(HELD_VERSIONS_CHANGED);
-    expect(JSON.stringify(row!.result)).toContain(HELD);
+    const [row] = await getTestDb().select().from(deviceCommands).where(eq(deviceCommands.id, id));
+    return row!;
+  }
+
+  it('a candidate advisory, a released one, or a command built with automatic holds off is delivered', async () => {
+    await advisory('candidate');
+    const a = await queued();
+    expect((await claim(a.deviceId, a.id)).status).toBe('sent');
+
+    await withSystemDbAccessContext(() => db.update(patchAdvisories).set({ state: 'active', activatedAt: new Date() }));
+    const b = await queued({ followAutomaticHolds: false });
+    expect((await claim(b.deviceId, b.id)).status).toBe('sent');
+
+    await release();
+    const c = await queued();
+    expect((await claim(c.deviceId, c.id)).status).toBe('sent');
+  });
+
+  it('a command queued before an advisory became active is cancelled held_versions_changed', async () => {
+    const { deviceId, id } = await queued();
+    await advisory();
+    const row = await claim(deviceId, id);
+    expect(row.status).toBe('cancelled');
+    expect(JSON.stringify(row.result)).toContain(HELD_VERSIONS_CHANGED);
+    expect(JSON.stringify(row.result)).toContain(HELD);
   });
 });

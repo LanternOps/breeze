@@ -2,13 +2,12 @@ import { Queue, Worker } from 'bullmq';
 import { runAdvisoryAggregation, type AdvisoryAggregationResult } from '../services/patchAdvisories/aggregate';
 import { advisoryAggregationEnabled } from '../services/patchAdvisories/thresholds';
 import { getBullMQConnection } from '../services/redis';
-import { captureException } from '../services/sentry';
 import { attachWorkerObservability } from './workerObservability';
 
 /**
  * The instance-advisory aggregator (#14129, plan W4a Task 3, spec §9), every 15 minutes. One run is
  * one system-scope transaction (services/patchAdvisories/aggregate.ts); a failed run is logged,
- * captured and leaves every existing advisory as it was (spec §13).
+ * reported by the worker's failure handler, and leaves every existing advisory as it was (spec §13).
  *
  * `PATCH_ADVISORY_AGGREGATION_ENABLED=false` is the kill switch: the schedule is removed before the
  * flag is read, so switching it off and restarting leaves no repeatable behind, and a job already
@@ -29,7 +28,10 @@ function getQueue(): Queue {
 
 /** One job. Exported for tests. */
 export async function runPatchAdvisoryAggregatorJob(): Promise<AdvisoryAggregationResult | { skipped: 'disabled' }> {
-  if (!advisoryAggregationEnabled()) return { skipped: 'disabled' };
+  if (!advisoryAggregationEnabled()) {
+    console.log('[patchAdvisoryAggregator] PATCH_ADVISORY_AGGREGATION_ENABLED is off; this run does nothing');
+    return { skipped: 'disabled' };
+  }
   try {
     const result = await runAdvisoryAggregation();
     if (Object.values(result).some((n) => n > 0)) {
@@ -37,8 +39,8 @@ export async function runPatchAdvisoryAggregatorJob(): Promise<AdvisoryAggregati
     }
     return result;
   } catch (err) {
+    // Rethrown: the worker's `failed` handler (attachWorkerObservability) reports it to Sentry.
     console.error('[patchAdvisoryAggregator] run failed; existing advisories are unchanged', err);
-    captureException(err instanceof Error ? err : new Error(String(err)));
     throw err;
   }
 }

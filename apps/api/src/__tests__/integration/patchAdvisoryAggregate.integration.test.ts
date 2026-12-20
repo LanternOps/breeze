@@ -282,6 +282,24 @@ describe('runAdvisoryAggregation: fails_to_install (#14135)', () => {
     expect(await runAdvisoryAggregation()).toMatchObject({ created: 1 });
   });
 
+  it('a device is counted once, however many rows it reports', async () => {
+    await indexPackage();
+    // 5 partners × 5 devices, each device failing twice and then succeeding: 75 rows, 25 devices.
+    for (let i = 0; i < 5; i++) {
+      const p = await eligiblePartner();
+      for (let d = 0; d < 5; d++) {
+        const deviceId = randomUUID();
+        await failed(p.orgId, { deviceId });
+        await failed(p.orgId, { deviceId });
+        await outcome(p.orgId, { deviceId });
+      }
+    }
+    expect(await runAdvisoryAggregation()).toMatchObject({ created: 0 });
+    // CONTROL: with the device floor at the 25 distinct devices (each partner 5 of 5 = 100 %), it crosses.
+    const t = { ...DEFAULT_ADVISORY_THRESHOLDS, failsMinDevices: 25 };
+    expect(await runAdvisoryAggregation(new Date(), { thresholds: t })).toMatchObject({ created: 1 });
+  });
+
   it('a failure that does not blame the version is not counted', async () => {
     await indexPackage();
     for (let i = 0; i < 5; i++) {
@@ -421,6 +439,60 @@ describe('runAdvisoryAggregation: lifecycle (#14135)', () => {
       },
     })).rejects.toBe(boom);
     expect(await advisories()).toEqual(before);
+  });
+
+  it('a live removes_app is never downgraded; a fails_to_install is raised to removes_app', async () => {
+    await indexPackage();
+    const T = DEFAULT_ADVISORY_THRESHOLDS;
+    const ps = [];
+    for (let i = 0; i < 5; i++) {
+      const p = await eligiblePartner();
+      await attempts(p.orgId, 13, 7);
+      ps.push(p);
+    }
+    await runAdvisoryAggregation();
+    expect((await advisories())[0]).toMatchObject({ severity: 'fails_to_install', failureClass: 'installer_failed' });
+
+    for (const p of ps.slice(0, 3)) await missing(p.orgId);
+    expect(await runAdvisoryAggregation()).toMatchObject({ created: 0 });
+    expect((await advisories())[0]).toMatchObject({ severity: 'removes_app', failureClass: null });
+
+    // Raise the removes_app floor so only fails_to_install still qualifies: it stays removes_app.
+    expect(await runAdvisoryAggregation(new Date(), { thresholds: { ...T, removesAppMinPartners: 4 } })).toMatchObject({ created: 0 });
+    expect((await advisories())[0]).toMatchObject({ severity: 'removes_app' });
+  });
+
+  it('a row withdrawn once and later expired comes back as a candidate even with auto-activation on', async () => {
+    await indexPackage();
+    const ps = await threePartnerDamage();
+    await runAdvisoryAggregation();
+    await withSystemDbAccessContext(() => db.update(patchAdvisories)
+      .set({ state: 'expired', withdrawnAt: new Date(Date.now() - DAY), withdrawalReason: 'false positive' }));
+    process.env.PATCH_ADVISORY_AUTO_ACTIVATE = 'true';
+    for (const p of ps) await missing(p.orgId);
+    expect(await runAdvisoryAggregation()).toMatchObject({ created: 1, activated: 0 });
+    expect((await advisories())[0]).toMatchObject({ state: 'candidate' });
+  });
+
+  it('an expired row that was never withdrawn comes back active with auto-activation on', async () => {
+    await indexPackage();
+    const ps = await threePartnerDamage();
+    await runAdvisoryAggregation();
+    await withSystemDbAccessContext(() => db.update(patchAdvisories).set({ state: 'expired' }));
+    process.env.PATCH_ADVISORY_AUTO_ACTIVATE = 'true';
+    for (const p of ps) await missing(p.orgId);
+    expect(await runAdvisoryAggregation()).toMatchObject({ created: 1, activated: 1 });
+    expect((await advisories())[0]).toMatchObject({ state: 'active' });
+  });
+
+  it('an invalid threshold override turns automatic activation off for the run', async () => {
+    await indexPackage();
+    await threePartnerDamage();
+    process.env.PATCH_ADVISORY_AUTO_ACTIVATE = 'true';
+    process.env.PATCH_ADVISORY_THRESHOLDS = '{not json';
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(await runAdvisoryAggregation()).toMatchObject({ created: 1, activated: 0 });
+    expect((await advisories())[0]).toMatchObject({ state: 'candidate' });
   });
 
   it('thresholds come from PATCH_ADVISORY_THRESHOLDS', async () => {

@@ -723,7 +723,7 @@ const envObjectSchema = z
     PATCH_ADVISORY_AGGREGATION_ENABLED: z
       .string()
       .optional()
-      .describe('Kill switch for the patch advisory aggregator: unset = on; false, 0, no or off disables it.'),
+      .describe('Kill switch for the patch advisory aggregator: unset, true, 1, yes or on = on; any other value turns it off.'),
     PATCH_ADVISORY_AUTO_ACTIVATE: z
       .string()
       .optional()

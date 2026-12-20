@@ -109,12 +109,13 @@ describe('patch advisory aggregator job (#14135)', () => {
     expect(runMock).toHaveBeenCalledTimes(1);
   });
 
-  it('a failed run is logged, captured and rethrown so the job is marked failed', async () => {
+  it('a failed run is logged and rethrown, so the job is marked failed and the worker reports it', async () => {
     const err = new Error('db down');
     runMock.mockRejectedValue(err);
     await expect(runPatchAdvisoryAggregatorJob()).rejects.toBe(err);
-    expect(captureExceptionMock).toHaveBeenCalledWith(err);
     expect(console.error).toHaveBeenCalled();
+    // Reported once, by attachWorkerObservability's failure handler, not here too.
+    expect(captureExceptionMock).not.toHaveBeenCalled();
   });
 
   it('a scheduling failure closes the worker and rethrows', async () => {
