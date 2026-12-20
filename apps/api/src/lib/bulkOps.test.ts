@@ -143,7 +143,7 @@ describe('runBulkItems', () => {
     expect(perItem.mock.calls.map((c) => c[1])).toEqual([r.batchId, r.batchId]);
     const r2 = await runBulkItems(ctx, ['a'], (id) => id, perItem, { batchId: 'fixed' });
     expect(r2.batchId).toBe('fixed');
-    expect(perItem.mock.calls[2][1]).toBe('fixed');
+    expect(perItem.mock.calls[2]?.[1]).toBe('fixed');
   });
 
   it('items run in sequence', async () => {
