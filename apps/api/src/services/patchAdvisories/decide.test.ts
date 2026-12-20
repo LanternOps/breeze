@@ -40,15 +40,13 @@ describe('decideAdvisory (#14135, spec §9 thresholds)', () => {
     // 30 of 100 (30 %).
     expect(decideAdvisory(failing(5, 30, 100), T)).toBe('fails_to_install');
     // Only two partners at 30 %, three below it: not enough.
-    const two: AdvisoryKeyEvidence = {
-      missingPartners: 0, failingPartners: 5, failingDevices: 100,
-      partnerAttempts: [
-        { failed: 30, attempted: 100 }, { failed: 30, attempted: 100 },
-        { failed: 14, attempted: 100 }, { failed: 13, attempted: 100 }, { failed: 13, attempted: 100 },
-      ],
-    };
+    const attempts = [
+      { failed: 30, attempted: 100 }, { failed: 30, attempted: 100 },
+      { failed: 14, attempted: 100 }, { failed: 13, attempted: 100 }, { failed: 13, attempted: 100 },
+    ];
+    const two: AdvisoryKeyEvidence = { missingPartners: 0, failingPartners: 5, failingDevices: 100, partnerAttempts: attempts };
     expect(decideAdvisory(two, T)).toBeNull();
-    two.partnerAttempts[2] = { failed: 30, attempted: 100 };
+    attempts[2] = { failed: 30, attempted: 100 };
     expect(decideAdvisory(two, T)).toBe('fails_to_install');
   });
 

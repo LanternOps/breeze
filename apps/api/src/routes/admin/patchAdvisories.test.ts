@@ -224,7 +224,7 @@ describe('patchAdvisoryAdminRoutes', () => {
       expect(data.provider).toBe('winget');
       expect(db.execute).toHaveBeenCalledTimes(2);
       expect(auditValues).toHaveBeenCalledTimes(1);
-      expect(auditValues.mock.calls[0][0]).toMatchObject({
+      expect(auditValues.mock.calls[0]![0]).toMatchObject({
         action: 'patch.advisory.activate',
         resourceType: 'patch_advisory',
         orgId: null,
@@ -282,7 +282,7 @@ describe('patchAdvisoryAdminRoutes', () => {
       expect(update.params).not.toContain('  bad data  ');
 
       expect(auditValues).toHaveBeenCalledTimes(1);
-      const audit = auditValues.mock.calls[0][0];
+      const audit = auditValues.mock.calls[0]![0];
       expect(audit.action).toBe('patch.advisory.withdraw');
       expect(audit.details.reason).toBe('bad data');
       expect(markRequestAuditWritten).toHaveBeenCalled();
