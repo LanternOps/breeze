@@ -261,3 +261,62 @@ describe('useDashboardQuery enabled: false', () => {
     expect(lastState?.data).toBeNull();
   });
 });
+
+// #13139 W2b: the dashboard's device group counts are a POST with the org
+// scope in the body, so the slot takes a request init.
+describe('useDashboardQuery init (POST body)', () => {
+  function PostProbe({ token, body }: { token: number; body: string }) {
+    lastState = useDashboardQuery<number>('/devices/query/counts', token, (j: any) => j.counts.g0, {
+      init: { method: 'POST', body, skipOrgIdInjection: true },
+    });
+    return null;
+  }
+
+  beforeEach(() => {
+    fetchWithAuthMock.mockResolvedValue(jsonResponse({ counts: { g0: 4 } }));
+  });
+
+  it('sends the body as a JSON POST without the switcher org injected', async () => {
+    render(<PostProbe token={0} body='{"a":1}' />);
+    await waitFor(() => expect(lastState?.data).toBe(4));
+    expect(fetchWithAuthMock).toHaveBeenCalledTimes(1);
+    expect(fetchWithAuthMock).toHaveBeenLastCalledWith('/devices/query/counts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{"a":1}',
+      skipOrgIdInjection: true,
+    });
+  });
+
+  it('refetches when the body changes, not on a re-render with the same body', async () => {
+    const { rerender } = render(<PostProbe token={0} body='{"a":1}' />);
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledTimes(1));
+
+    rerender(<PostProbe token={0} body='{"a":1}' />);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(fetchWithAuthMock).toHaveBeenCalledTimes(1);
+
+    rerender(<PostProbe token={0} body='{"a":2}' />);
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledTimes(2));
+    expect(fetchWithAuthMock.mock.calls[1][1]).toMatchObject({ body: '{"a":2}' });
+  });
+
+  it('drops a slow answer sent for the previous org scope', async () => {
+    let resolveSlow!: (r: Response) => void;
+    fetchWithAuthMock.mockReturnValueOnce(new Promise<Response>((r) => (resolveSlow = r)) as any);
+    fetchWithAuthMock.mockResolvedValueOnce(jsonResponse({ counts: { g0: 11 } }));
+
+    const { rerender } = render(<PostProbe token={0} body='{"org":"org-1"}' />);
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledTimes(1));
+
+    mockOrgState.currentOrgId = 'org-2';
+    rerender(<PostProbe token={0} body='{"org":"org-2"}' />);
+    await waitFor(() => expect(lastState?.data).toBe(11));
+
+    await act(async () => {
+      resolveSlow(jsonResponse({ counts: { g0: 4 } }));
+      await Promise.resolve();
+    });
+    expect(lastState?.data).toBe(11);
+  });
+});
