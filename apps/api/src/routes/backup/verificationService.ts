@@ -306,6 +306,7 @@ export function toVerificationListItem(row: BackupVerification): BackupVerificat
   }
   return {
     ...row,
+    ...(row.status === 'running' ? { filesChecked: row.filesChecked ?? row.filesVerified, filesVerified: 0 } : {}),
     details: Object.keys(details).length > 0 ? details : null,
   };
 }

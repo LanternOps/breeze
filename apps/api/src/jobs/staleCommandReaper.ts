@@ -1725,12 +1725,18 @@ async function databaseRefusesWrites(): Promise<boolean> {
   return first.read_only;
 }
 
+function hasSeedInventory(result: unknown) {
+  const frame = result as { seedEntriesInventoried?: number; seedFilesInventoried?: number } | null;
+  return Number(frame?.seedEntriesInventoried ?? frame?.seedFilesInventoried) > 0;
+}
+
 // A fresh inventory report can pass the ordinary progress cutoff. Include
 // these jobs explicitly and repeat this predicate on the terminal write.
 function inventoryOnlyTimeout(cutoff: Date) {
   return sql`${backupJobs.seedOrdinal} IS NOT NULL
     AND COALESCE(${backupJobs.startedAt}, ${backupJobs.createdAt}) <= ${cutoff.toISOString()}
-    AND (${backupJobs.seedResult}->>'seedFilesInventoried')::bigint > 0
+    AND COALESCE(${backupJobs.seedResult}->>'seedEntriesInventoried',
+      ${backupJobs.seedResult}->>'seedFilesInventoried')::bigint > 0
     AND COALESCE(${backupJobs.transferredSize}, 0) = 0 AND COALESCE(${backupJobs.fileCount}, 0) = 0
     AND COALESCE(${backupJobs.verifiedSize}, 0) = 0 AND COALESCE(${backupJobs.verifiedFiles}, 0) = 0`;
 }
@@ -1816,7 +1822,7 @@ async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Pr
       errorMsg = 'Device went offline during backup';
     } else if (
       job.seedOrdinal != null && (job.startedAt ?? job.createdAt) <= inventoryCutoff &&
-      Number((job.seedResult as { seedFilesInventoried?: number } | null)?.seedFilesInventoried) > 0 &&
+      hasSeedInventory(job.seedResult) &&
       !job.transferredSize && !job.fileCount && !job.verifiedSize && !job.verifiedFiles
     ) {
       errorMsg = 'seed_inventory_timeout';

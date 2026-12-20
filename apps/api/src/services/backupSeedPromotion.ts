@@ -12,8 +12,9 @@ type Stamp = Pick<typeof backupJobs.$inferSelect, 'seedSeriesId' | 'seedOrdinal'
 // A legacy result, decline or bounded failure may omit fields at ingress. A
 // publish cannot. Validate against the job before deriving any terminal status.
 export const seedPublishSchema = seedResultSchema.omit({
-  seedBytesCoveredCumulative: true, seedDeclinedReason: true, seedCutoffAt: true, seedBytesRemaining: true,
+  seedFilesCoveredOnly: true, seedBytesCoveredCumulative: true, seedDeclinedReason: true, seedCutoffAt: true, seedBytesRemaining: true,
 }).required().extend({
+  seedFilesCoveredOnly: seedResultSchema.shape.seedFilesCoveredOnly,
   seedBytesCoveredCumulative: seedResultSchema.shape.seedBytesCoveredCumulative,
   seedCutoffAt: seedResultSchema.shape.seedCutoffAt,
   seedBytesRemaining: seedResultSchema.shape.seedBytesRemaining,

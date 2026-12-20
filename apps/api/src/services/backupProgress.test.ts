@@ -1,3 +1,4 @@
+import { DatabaseSync } from 'node:sqlite';
 import { sql } from 'drizzle-orm';
 import { reportedBackupPhase } from './backupWriterPhase';
 import { readFileSync } from 'node:fs';
@@ -15,42 +16,42 @@ vi.mock('../db', () => ({
   },
 }));
 
-vi.mock('../db/schema', () => ({
-  backupVerifications: {
-    id: 'v.id', deviceId: 'v.deviceId', details: 'v.details', status: 'v.status', filesVerified: 'v.filesVerified',
-  },
-  backupStorageSessions: {
-    maxCalls: 'sessions.maxCalls', maxResolvedObjects: 'sessions.maxResolvedObjects', createdAt: 'sessions.createdAt',
-    commandId: 'sessions.commandId', deviceId: 'sessions.deviceId', scope: 'sessions.scope', deadline: 'sessions.deadline', revokedAt: 'sessions.revokedAt', expiresAt: 'sessions.expiresAt' },
-  deviceCommands: { id: 'commands.id', deviceId: 'commands.deviceId', status: 'commands.status', type: 'commands.type', executedAt: 'commands.executedAt', payload: 'commands.payload' },
-  restoreJobs: { id: 'restores.id', commandId: 'restores.commandId', deviceId: 'restores.deviceId', status: 'restores.status' },
-  backupJobs: {
-    id: 'backupJobs.id',
-    deviceId: 'backupJobs.deviceId',
-    orgId: 'backupJobs.orgId',
-    status: 'backupJobs.status',
-    seedOrdinal: 'backupJobs.seedOrdinal',
-    seedSeriesId: 'backupJobs.seedSeriesId',
-    seedBaseEpoch: 'backupJobs.seedBaseEpoch',
-    seedResult: 'backupJobs.seedResult',
-    createdAt: 'backupJobs.createdAt',
-    transferredSize: 'backupJobs.transferredSize',
-    totalSize: 'backupJobs.totalSize',
-    fileCount: 'backupJobs.fileCount',
-    totalFiles: 'backupJobs.totalFiles',
-    verifiedSize: 'backupJobs.verifiedSize',
-    verifiedFiles: 'backupJobs.verifiedFiles',
-    lastProgressAt: 'backupJobs.lastProgressAt',
-    lastKeepaliveAt: 'backupJobs.lastKeepaliveAt',
-    startedAt: 'backupJobs.startedAt',
-    updatedAt: 'backupJobs.updatedAt',
-  },
-  devices: {
-    id: 'devices.id',
-    agentId: 'devices.agentId',
-  },
-  IN_FLIGHT_BACKUP_JOB_STATUSES: ['pending', 'running'] as const,
-}));
+vi.mock('../db/schema', async () => {
+  const { sql } = await import('drizzle-orm');
+  return {
+    backupVerifications: {
+      id: sql.raw('v.id'), deviceId: sql.raw('v.deviceId'), details: sql.raw('v.details'), status: sql.raw('v.status'), filesVerified: sql.raw('v.filesVerified'),
+    },
+    backupStorageSessions: {
+      maxCalls: 'sessions.maxCalls', maxResolvedObjects: 'sessions.maxResolvedObjects', createdAt: 'sessions.createdAt',
+      commandId: 'sessions.commandId', deviceId: 'sessions.deviceId', scope: 'sessions.scope', deadline: 'sessions.deadline', revokedAt: 'sessions.revokedAt', expiresAt: 'sessions.expiresAt' },
+    deviceCommands: { id: 'commands.id', deviceId: 'commands.deviceId', status: 'commands.status', type: 'commands.type', executedAt: 'commands.executedAt', payload: 'commands.payload' },
+    restoreJobs: { id: 'restores.id', commandId: 'restores.commandId', deviceId: 'restores.deviceId', status: 'restores.status' },
+    backupJobs: {
+      id: 'backupJobs.id',
+      deviceId: 'backupJobs.deviceId',
+      orgId: 'backupJobs.orgId',
+      status: 'backupJobs.status',
+      seedOrdinal: 'backupJobs.seedOrdinal',
+      seedSeriesId: 'backupJobs.seedSeriesId',
+      seedBaseEpoch: 'backupJobs.seedBaseEpoch',
+      seedResult: 'backupJobs.seedResult',
+      createdAt: 'backupJobs.createdAt',
+      transferredSize: 'backupJobs.transferredSize',
+      totalSize: 'backupJobs.totalSize',
+      fileCount: 'backupJobs.fileCount',
+      totalFiles: 'backupJobs.totalFiles',
+      verifiedSize: 'backupJobs.verifiedSize',
+      verifiedFiles: 'backupJobs.verifiedFiles',
+      lastProgressAt: 'backupJobs.lastProgressAt',
+      lastKeepaliveAt: 'backupJobs.lastKeepaliveAt',
+      startedAt: 'backupJobs.startedAt',
+      updatedAt: 'backupJobs.updatedAt',
+    },
+    devices: Object.assign(sql.raw('devices'), { id: sql.raw('devices.id'), agentId: sql.raw('devices.agentId') }),
+    IN_FLIGHT_BACKUP_JOB_STATUSES: ['pending', 'running'] as const,
+  };
+});
 
 vi.mock('./agentWorkExpectation', () => ({
   refreshDispatchedExpectation: (...args: unknown[]) =>
@@ -65,6 +66,7 @@ vi.mock('./backupSnapshotOwnership', () => ({
 vi.mock('./sentry', () => ({ captureException: vi.fn() }));
 
 import { db } from '../db';
+import { releaseVerificationProgress } from './backupVerificationThrottle';
 import {
   applyBackupProgress,
   applyBackupStartedAck,
@@ -106,6 +108,76 @@ describe('applyBackupProgress', () => {
     findForeignSnapshotClaimMock.mockResolvedValue(null);
   });
 
+  it('updates only the matching command on a device and leaves terminal rows alone', async () => {
+    const sqlite = new DatabaseSync(':memory:');
+    vi.useFakeTimers();
+    try {
+      sqlite.exec(`
+        create table devices(id integer, agentId text);
+        insert into devices values(1, 'agent-1');
+        create table v(id integer, deviceId integer, details text, status text, filesVerified integer);
+        insert into v values(1, 1, '{"commandId":"${JOB_UUID}"}', 'pending', 0),
+          (2, 1, '{"commandId":"${NOT_FOUND_UUID}"}', 'running', 1);
+      `);
+      const chain = updateChain([]);
+      chain.returning.mockImplementation(() => {
+        const guard = new PgDialect().sqlToQuery(chain.where.mock.lastCall[0]);
+        const patch = chain.set.mock.lastCall[0];
+        return sqlite.prepare(`update v set status = ?, filesVerified = ? where ${guard.sql.replace(/\$\d+/g, '?')} returning id`)
+          .all(patch.status, patch.filesVerified, ...guard.params as string[]);
+      });
+      vi.mocked(db.update).mockReturnValue(chain as any);
+      const send = (commandId: string, filesDone: number) => applyBackupProgress({
+        agentId: 'agent-1', commandId, progress: { phase: 'verifying', filesDone, current: filesDone },
+      });
+      const counts = () => sqlite.prepare('select filesVerified from v order by id').all().map(row => row.filesVerified);
+      expect(await send(JOB_UUID, 13)).toEqual({ applied: true });
+      expect(counts()).toEqual([13, 1]);
+      expect(await send(NOT_FOUND_UUID, 21)).toEqual({ applied: true });
+      expect(counts()).toEqual([13, 21]);
+      sqlite.exec("update v set status = 'passed' where id = 1");
+      vi.advanceTimersByTime(10001);
+      expect(await send(JOB_UUID, 55)).toMatchObject({ applied: false });
+      expect(counts()).toEqual([13, 21]);
+      expect(await send(JOB_UUID, 56)).toMatchObject({ applied: false, reason: 'not-found', suppressed: true });
+    } finally {
+      vi.useRealTimers();
+      sqlite.close();
+    }
+  });
+
+  it('throttles each agent independently for a command', async () => {
+    vi.mocked(db.update).mockReturnValue(updateChain([]) as any);
+    const report = (agentId: string) => applyBackupProgress({
+      agentId, commandId: JOB_UUID, progress: { phase: 'verifying', filesDone: 1, current: 1 },
+    });
+    await report('agent-1');
+    await report('agent-2');
+    expect(await report('agent-1')).toMatchObject({ applied: false, suppressed: true });
+    expect(db.update).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports drops at the verification throttle limit', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(db.update).mockReturnValue(updateChain([{ id: 'v' }]) as any);
+      const send = (n: number) => applyBackupProgress({
+        agentId: 'agent-1', commandId: JOB_UUID.slice(0, -6) + String(n).padStart(6, '0'),
+        progress: { phase: 'verifying', filesDone: 3, current: 3 },
+      });
+      for (let n = 0; n < 5000; n++) await send(n);
+      expect(db.update).toHaveBeenCalledTimes(5000);
+      expect(await send(5000)).toEqual({ applied: false, reason: 'throttled', suppressed: true });
+      expect(db.update).toHaveBeenCalledTimes(5000);
+      releaseVerificationProgress(JOB_UUID.slice(0, -6) + '000000');
+      expect(await send(5001)).toEqual({ applied: true });
+      vi.advanceTimersByTime(10001);
+      expect(await send(5000)).toEqual({ applied: true });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each(['verifying', 'test_restore'])('persists %s checks by device command at most once per ten seconds', async phase => {
     vi.useFakeTimers();
     try {
@@ -122,7 +194,7 @@ describe('applyBackupProgress', () => {
       expect(guard.params).toEqual(expect.arrayContaining(['agent-1', JOB_UUID, 'running', 'pending', 42]));
       expect(guard.sql).toContain("->>'commandId'");
       expect(guard.sql).toContain('<');
-      await report(43);
+      expect(await report(43)).toMatchObject({ applied: false, suppressed: true });
       expect(db.update).toHaveBeenCalledTimes(1);
       vi.advanceTimersByTime(10000);
       update.returning.mockResolvedValueOnce([]);
@@ -235,10 +307,22 @@ describe('applyBackupProgress', () => {
       expect(set.totalSize).toBe(0);
     });
 
+    it('advances on entries while reporting files separately', async () => {
+      const frame = {seedFilesInventoried: 0, seedEntriesInventoried: 3};
+      const set = await apply(frame);
+      const dialect = new PgDialect();
+      const merge = dialect.sqlToQuery(set.seedResult);
+      expect(merge.params).toContain(JSON.stringify(frame));
+      expect(merge.sql).toContain("'seedEntriesInventoried', GREATEST(");
+      const advance = dialect.sqlToQuery(set.lastProgressAt);
+      expect(advance.sql).toContain('seedEntriesInventoried');
+      expect(advance.params).toContain(3);
+    });
+
     it('merges only declared scalars into the stamped job and advances on increasing entries for at most 12 hours', async () => {
       const frame = {
         seedPhase: 'inventorying', seedFilesInventoried: 47, seedBytesInventoried: 201,
-        seedInventoryComplete: false, seedFilesCovered: 2, seedBytesCovered: 192,
+        seedInventoryComplete: false, seedFilesCovered: 2, seedFilesCoveredOnly: 0, seedBytesCovered: 192,
         sliceSecondsLeft: 100, sliceCallsLeft: 20, sliceObjectsLeft: 0, sliceStopReason: 'objects',
       };
       const set = await apply({ ...frame, dispatch: 'forged', seedCoverageKind: 'selection_complete' });

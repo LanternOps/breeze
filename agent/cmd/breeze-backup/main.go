@@ -1240,6 +1240,13 @@ func backupRunProgressFrame(commandID string, p backup.RunProgress) backupipc.Ba
 	if p.SeedBytesCoveredCumulative || p.SeedBytesCovered != 0 {
 		covered = &p.SeedBytesCovered
 	}
+	var filesOnly, inventoried *int64
+	if p.SeedFilesInventoried != 0 || p.SeedEntriesInventoried != 0 {
+		inventoried = &p.SeedFilesInventoried
+	}
+	if covered != nil {
+		filesOnly = &p.SeedFilesCoveredOnly
+	}
 	phase := "uploading"
 	if p.SeedPhase == "waiting_for_previous_writer" || p.SeedPhase == "scanning" {
 		phase = p.SeedPhase
@@ -1254,9 +1261,9 @@ func backupRunProgressFrame(commandID string, p backup.RunProgress) backupipc.Ba
 		// Forwarded so the server records backup_jobs.snapshot_id mid-run
 		// (#3006). Empty on pre-snapshot keepalives.
 		SnapshotID: p.SnapshotID,
-		SeedPhase:  p.SeedPhase, SeedFilesInventoried: p.SeedFilesInventoried,
+		SeedPhase:  p.SeedPhase, SeedFilesInventoried: inventoried, SeedEntriesInventoried: p.SeedEntriesInventoried,
 		SeedBytesInventoried: p.SeedBytesInventoried, SeedInventoryComplete: p.SeedInventoryComplete,
-		SeedFilesCovered: p.SeedFilesCovered,
+		SeedFilesCovered: p.SeedFilesCovered, SeedFilesCoveredOnly: filesOnly,
 		SeedBytesCovered: covered, SeedBytesCoveredCumulative: p.SeedBytesCoveredCumulative,
 		SliceSecondsLeft: p.SliceSecondsLeft,
 		SliceCallsLeft:   p.SliceCallsLeft,

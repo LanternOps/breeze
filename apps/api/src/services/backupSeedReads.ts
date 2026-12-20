@@ -22,6 +22,7 @@ type ActiveSlice = {waiting?: boolean; phase: string | null; writerWaitUntil: st
 export function seedSeriesView(s: Series & {
   writerPhase?: string | null;
   activeJob?: ActiveSlice | null;
+  filesCoveredOnly?: number | null;
   checkpointBytes?: number | null;
 }) {
   const jobPhase = s.activeJob?.phase ?? undefined;
@@ -36,6 +37,7 @@ export function seedSeriesView(s: Series & {
     pendingSince: s.pendingSince, lastAdvanceAt: s.lastAdvanceAt, openedAt: s.openedAt,
     stalledSince: s.stalledSince, nextEligibleAt: s.nextEligibleAt, restartedFromBytes: s.restartedFromBytes,
     filesInventoried: s.filesInventoried, bytesInventoried: s.bytesInventoried, inventoryComplete: s.inventoryComplete,
+    filesCoveredOnly: s.filesCoveredOnly ?? undefined,
     filesCovered: s.filesCovered, bytesCovered: s.bytesCovered ?? s.checkpointBytes ?? null,
     bytesRecalculating: s.bytesCovered == null && s.checkpointBytes != null,
     outstandingFiles: s.outstandingFiles,
@@ -58,6 +60,17 @@ const checkpointSize = sql`CASE WHEN ${backupSeedSeries.bytesCovered} IS NULL TH
 // Nest the expression so Drizzle keeps outer column qualifiers in UPDATE RETURNING.
 export const checkpointBytes = sql<number | null>`${checkpointSize}`.mapWith(Number);
 
+// Only the promoted base job has the file count paired with this inventory.
+// The series keeps all manifest entries for continuation decisions.
+const baseFiles = sql`(
+  SELECT j.seed_result->>'seedFilesCoveredOnly'
+  FROM backup_snapshots b JOIN backup_jobs j ON j.id = b.job_id
+    AND j.seed_series_id = b.seed_series_id AND j.org_id = b.org_id AND j.device_id = b.device_id
+  WHERE b.id = ${backupSeedSeries.baseSnapshotDbId} AND b.seed_series_id = ${backupSeedSeries.id}
+    AND b.org_id = ${backupSeedSeries.orgId} AND b.device_id = ${backupSeedSeries.deviceId}
+)`;
+export const filesCoveredOnly = sql<number | null>`${baseFiles}`.mapWith(Number);
+
 export async function listOpenSeedSeries(
   { orgId, allowedSiteIds, deviceCondition }: Scope, deviceId?: string, limit?: number,
 ) {
@@ -79,7 +92,7 @@ export async function listOpenSeedSeries(
         AND j.device_id = ${backupSeedSeries.deviceId} AND j.status = 'running'
       ORDER BY j.created_at DESC, j.id DESC LIMIT 1
     )`,
-    checkpointBytes,
+    filesCoveredOnly, checkpointBytes,
   }).from(backupSeedSeries)
     .innerJoin(devices, eq(devices.id, backupSeedSeries.deviceId))
     .where(and(eq(backupSeedSeries.orgId, orgId), scope, isNull(backupSeedSeries.closedAt),

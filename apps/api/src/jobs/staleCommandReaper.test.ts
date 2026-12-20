@@ -1450,6 +1450,8 @@ describe('reapStaleBackupJobs — liveness vs progress (#2798)', () => {
   });
 
   it.each([
+    { name: 'with only directories', elapsed: 12 * 60 * MIN,
+      extra: { seedResult: { seedFilesInventoried: 0, seedEntriesInventoried: 400 } }, expected: 1 },
     { name: 'at 12h despite fresh progress', elapsed: 12 * 60 * MIN, extra: {}, expected: 1 },
     { name: 'before the bound', elapsed: 12 * 60 * MIN - 1, extra: {}, expected: 0 },
     { name: 'after verification work', elapsed: 13 * 60 * MIN, extra: { verifiedFiles: 1 }, expected: 0 },
@@ -1471,6 +1473,8 @@ describe('reapStaleBackupJobs — liveness vs progress (#2798)', () => {
       // The SQL candidate filter must let through inventory-only jobs even
       // when their last_progress_at was updated moments ago.
       const filter = new PgDialect().sqlToQuery(running.where.mock.calls[0][0]);
+      expect(filter.sql).toContain('seedEntriesInventoried');
+      expect(filter.sql).toContain('seedFilesInventoried');
       expect(filter.params).toContain('backup_jobs.seed_ordinal');
       expect(filter.params).toContain(new Date(T - elapsed).toISOString());
     } else {

@@ -1,3 +1,4 @@
+import { releaseVerificationProgress } from '../../services/backupVerificationThrottle';
 import { and, desc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { db, withSystemDbAccessContext, withSystemDbAccessContextIsolated } from '../../db';
 import { reportBackupDbFallback } from './dbFallbackReport';
@@ -228,6 +229,7 @@ async function markVerificationFailedAndRefreshReadiness(params: {
   verificationOrgById.set(verification.id, orgId);
 
   await persistVerificationToDb(verification);
+  releaseVerificationProgress(verificationCommandIdOf(verification));
   recordBackupVerificationResult(verification.verificationType, 'failed');
   await safePublish(
     'backup.verification_failed',
@@ -603,6 +605,7 @@ export async function processBackupVerificationResult(
   else delete details.reasonCode;
 
   await persistVerificationToDb(pending);
+  releaseVerificationProgress(commandId);
   recordBackupVerificationResult(pending.verificationType, pending.status);
 
   // Publish event
@@ -707,6 +710,7 @@ export async function timeoutStaleVerifications(): Promise<number> {
       Object.assign(details, verificationTimeoutDetails(budgetMs));
       v.details = details;
       await persistVerificationToDb(v);
+      releaseVerificationProgress(commandId);
       recordBackupVerificationResult(v.verificationType, 'failed');
     }
     timedOut++;

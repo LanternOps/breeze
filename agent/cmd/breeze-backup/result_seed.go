@@ -38,6 +38,7 @@ type checkpointSummary struct {
 	CoverageKind           string     `json:"seedCoverageKind"`
 	CaptureStartedAt       time.Time  `json:"seedCaptureStartedAt"`
 	CaptureEndedAt         time.Time  `json:"seedCaptureEndedAt"`
+	FilesCoveredOnly       *int64     `json:"seedFilesCoveredOnly,omitempty"`
 	FilesCovered           int64      `json:"seedFilesCovered"`
 	BytesCovered           int64      `json:"seedBytesCovered"`
 	BytesCoveredCumulative bool       `json:"seedBytesCoveredCumulative"`
@@ -102,7 +103,7 @@ func marshalSliceSummary(job *backup.BackupJob, err error) backupipc.BackupComma
 		s.checkpointSummary = &checkpointSummary{
 			CoverageKind:     kind,
 			CaptureStartedAt: r.Coverage.CaptureStartedAt, CaptureEndedAt: r.Coverage.CaptureEndedAt,
-			FilesCovered: r.FilesCovered, BytesCovered: r.BytesCovered, BytesCoveredCumulative: true,
+			FilesCovered: r.FilesCovered, FilesCoveredOnly: r.FilesCoveredOnly, BytesCovered: r.BytesCovered, BytesCoveredCumulative: true,
 			FilesCarried: r.Outcomes.Carried, FilesReplaced: r.Outcomes.Replaced,
 			FilesDroppedByFilter: r.Outcomes.DroppedByFilter, FilesDroppedDeleted: r.Outcomes.DroppedDeleted,
 			InventoryComplete: r.Coverage.InventoryComplete, LiveRoots: r.LiveRoots,

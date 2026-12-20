@@ -1,3 +1,5 @@
+const releaseProgress = vi.hoisted(() => vi.fn());
+vi.mock('../../services/backupVerificationThrottle', () => ({ releaseVerificationProgress: releaseProgress }));
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const recomputeRecoveryReadinessForDeviceMock = vi.fn(async () => undefined);
@@ -190,6 +192,7 @@ describe('verification timeout handling', () => {
         await processBackupVerificationResult(commandId, {
           status: 'completed', stdout: JSON.stringify({ snapshotId: 'snap', status: 'passed', filesVerified: 5, filesFailed: 0 }),
         });
+        expect(releaseProgress).toHaveBeenCalledWith(commandId);
         expect(persistVerificationToDbMock).toHaveBeenCalledWith(expect.objectContaining({
           status: 'passed', details: expect.objectContaining({ coverageKind: 'seed_checkpoint', scope: 'listed files only' }),
         }));

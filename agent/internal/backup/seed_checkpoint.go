@@ -70,6 +70,7 @@ type seedCheckpoint struct {
 
 	// Full counts, independent of the bounded manifest samples.
 	inventoried, inventoryBytes    int64
+	filesCoveredOnly               int64
 	unknownCount, outstandingCount int64
 }
 
@@ -223,7 +224,7 @@ func (c *seedCheckpoint) drainPermissions(visit func(SnapshotFile) error) error 
 
 // Match restore metadata, independent of shadow paths and descriptor table order.
 // A fresh object with the same digest also represents the same file contents.
-func sameReconcileEntry(old, f SnapshotFile, prior []string, table *sdTable) bool {
+func sameReconcileEntry(old, f SnapshotFile, prior, merged []string) bool {
 	if old.Kind != f.Kind || old.LinkTarget != f.LinkTarget || old.Size != f.Size ||
 		!old.ModTime.Equal(f.ModTime) || old.Mode != f.Mode || old.ModeBits != f.ModeBits ||
 		old.WinAttrs != f.WinAttrs || old.Volatile != f.Volatile || old.Placeholder != f.Placeholder ||
@@ -236,7 +237,7 @@ func sameReconcileEntry(old, f SnapshotFile, prior []string, table *sdTable) boo
 	if old.SDIndex <= 0 || f.SDIndex <= 0 {
 		return old.SDIndex == f.SDIndex
 	}
-	return old.SDIndex <= len(prior) && prior[old.SDIndex-1] == base64.StdEncoding.EncodeToString(table.blobs[f.SDIndex-1])
+	return old.SDIndex <= len(prior) && f.SDIndex <= len(merged) && prior[old.SDIndex-1] == merged[f.SDIndex-1]
 }
 
 func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot, slice *sdTable, sink *manifestSink, result *streamResult) (err error) {
@@ -277,6 +278,7 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 	// descriptor payload stays below 182 MiB, excluding container overhead,
 	// transient encoding buffers and the per-entry slots in the walk spool.
 	table := newFileSDTable()
+	var merged []string
 	var replacement SnapshotFile
 	emit := func(f SnapshotFile, carried bool, previous *SnapshotFile) error {
 		kept := false
@@ -332,13 +334,15 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 				sd = source.blobs[i]
 			}
 			f.SDIndex = table.index(sd)
+			// Encode each new slot once for both comparison and manifest output.
+			if f.SDIndex > len(merged) {
+				merged = append(merged, base64.StdEncoding.EncodeToString(sd))
+			}
 			if kept && f.SDIndex > 0 {
 				c.keptSD++
 			}
 		}
-		if previous != nil {
-			replacement = f
-		}
+		replacement = f
 		if result.observe != nil {
 			result.observe(f)
 		}
@@ -362,6 +366,9 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 		if f.HasContent() && isReferenceEntry(f, s.ID) {
 			result.references++
 			result.referencedBytes += f.Size
+		}
+		if f.Kind != KindDir {
+			c.filesCoveredOnly++
 		}
 		s.Size += f.Size
 		if c.reconcile != nil && !carried {
@@ -419,7 +426,9 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 			}
 		}
 		switch {
-		case key == replaced && replaced != "" && c.reconcile != nil && sameReconcileEntry(held, replacement, prior.SecurityDescriptors, table):
+		// With outstanding files, retain the original merge accounting so carries
+		// distinguish prior copies kept for retry from current slice rows.
+		case key == replaced && replaced != "" && c.reconcile != nil && c.outstandingCount == 0 && sameReconcileEntry(held, replacement, prior.SecurityDescriptors, merged):
 			c.outcomes.Carried++
 		case key == replaced && replaced != "" || kind == implicitDir:
 			c.outcomes.Replaced++
@@ -522,7 +531,7 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 		return errors.New("checkpoint base entry count mismatch")
 	}
 	c.mergeOverflow = table.overflow
-	s.SecurityDescriptors = table.encoded()
+	s.SecurityDescriptors = merged
 	if closing {
 		return c.reconcile.emit(ctx, sink)
 	}

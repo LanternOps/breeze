@@ -1,3 +1,5 @@
+const releaseProgress = vi.hoisted(() => vi.fn());
+vi.mock('./backupVerificationThrottle', () => ({ releaseVerificationProgress: releaseProgress }));
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { expect, it, vi } from 'vitest';
 import { reconcileBackupStartup } from './backupStartup';
@@ -65,6 +67,7 @@ it('distinguishes interrupted verification from a timeout', async () => {
   const {tx, run} = fixture();
   await run('[]');
   const patch = tx.set.mock.calls[tx.update.mock.calls.findIndex(([t]) => t === backupVerifications)]![0];
+  expect(releaseProgress).toHaveBeenCalledWith(device);
   expect(patch).toMatchObject({ filesVerified: 0 });
   expect(new PgDialect().sqlToQuery(patch.details).params).toContainEqual(expect.stringContaining('"reasonCode":"agent_restarted"'));
 });

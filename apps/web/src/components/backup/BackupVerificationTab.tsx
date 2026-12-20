@@ -1,3 +1,4 @@
+import { formatNumber } from '@/lib/i18n/format';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -31,6 +32,7 @@ type Verification = {
   completedAt?: string | null;
   restoreTimeSeconds?: number | null;
   filesVerified: number;
+  filesChecked?: number;
   filesFailed: number;
   sizeBytes?: number | null;
   details?: Record<string, unknown> | null;
@@ -317,9 +319,7 @@ export default function BackupVerificationTab({
                   <th className="pb-2 pr-4">{t('backupVerificationTab.status')}</th>
                   <th className="pb-2 pr-4">{t('backupVerificationTab.started')}</th>
                   <th className="pb-2 pr-4">{t('backupVerificationTab.duration')}</th>
-                  <th className="pb-2 pr-4">{verifications.some(v => v.status === 'running')
-                    ? t('backupJobList.files')
-                    : t('backupVerificationTab.filesOk')}</th>
+                  <th className="pb-2 pr-4">{t('backupVerificationTab.filesOk')}</th>
                   <th className="pb-2 pr-4">{t('backupVerificationTab.filesFailed')}</th>
                   <th className="pb-2">{t('backupVerificationTab.size')}</th>
                 </tr>
@@ -366,11 +366,11 @@ export default function BackupVerificationTab({
                         {formatDuration(v.restoreTimeSeconds ?? duration)}
                       </td>
                       <td className="py-2 pr-4">
-                        {v.status === 'running' && v.filesVerified > 0
-                          ? t('deviceBackupTab.activeJobs.checked', { done: v.filesVerified })
-                          : <span className="text-success">{v.filesVerified}</span>}
+                        {v.status === 'running'
+                          ? t('deviceBackupTab.activeJobs.checked', { done: formatNumber(v.filesChecked ?? v.filesVerified) })
+                          : <span className="text-success">{formatNumber(v.filesVerified)}</span>}
                       </td>
-                      <td className="py-2 pr-4 text-destructive">{v.filesFailed}</td>
+                      <td className="py-2 pr-4 text-destructive">{formatNumber(v.filesFailed)}</td>
                       <td className="py-2">{formatBytes(v.sizeBytes, '-')}</td>
                     </tr>
                   );

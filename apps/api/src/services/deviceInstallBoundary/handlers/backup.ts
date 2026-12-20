@@ -30,6 +30,7 @@
  *   rule, not a write here.
  * - The `backup*ProtocolVersion` columns are reset by the device row handler.
  */
+import { releaseVerificationProgress } from '../../backupVerificationThrottle';
 import { sql } from 'drizzle-orm';
 import { db } from '../../../db';
 import { BARE_METAL_RECOVERY_TERMINAL } from '../../../db/schema/bareMetalRecoveries';
@@ -94,12 +95,14 @@ export const backupRecoveryHandler: BoundaryHandler = {
        WHERE device_id = ${d}::uuid AND status IN ('pending', 'running')
       RETURNING id`));
 
-    const verifications = rowCount(await db.execute(sql`
+    const settled = await db.execute<{ commandId: string | null }>(sql`
       UPDATE backup_verifications
          SET status = 'failed', files_verified = 0, completed_at = now(),
              details = coalesce(details, '{}'::jsonb) || jsonb_build_object('reason', ${reason}::text)
        WHERE device_id = ${d}::uuid AND status IN ('pending', 'running')
-      RETURNING id`));
+      RETURNING details->>'commandId' AS "commandId"`);
+    for (const row of settled) releaseVerificationProgress(row.commandId);
+    const verifications = rowCount(settled);
 
     const sessions = rowCount(await db.execute(sql`
       UPDATE backup_storage_sessions

@@ -44,6 +44,7 @@ type baseSpool struct {
 	candidates, skippedForeign int
 	id                         string
 	count                      uint64
+	filesOnly                  int64
 	entries                    *extsort.Sorter
 	tainted                    taintedOrdinals
 	spilled                    bool
@@ -218,6 +219,9 @@ func (o baseSpoolOptions) builder() *baseBuilder {
 func (b *baseBuilder) keep(f *SnapshotFile) bool {
 	if b.err != nil {
 		return false
+	}
+	if f.Kind != KindDir {
+		b.filesOnly++
 	}
 	if b.adoption != nil {
 		b.err = b.adoption.Append(*f)

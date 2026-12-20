@@ -19,9 +19,15 @@ function row(changes: Partial<SeedSeries> = {}, canExecute = true) {
 beforeEach(() => vi.resetAllMocks());
 
 describe('checkpoint coverage', () => {
-  it('omits the file total when covered entries exceed it', () => {
-    render(row({ filesInventoried: 10, phase: 'reconciling' }));
-    expect(screen.getByText('Files covered: 12')).toBeVisible();
+  it.each([
+    [0, 24, '0 / 24'],
+    [9, 24, '9 / 24'],
+    [10, 10, '10 / 10'],
+    [undefined, 24, '12 / 24'],
+    [undefined, 10, '10 / 10'],
+  ] as const)('uses file coverage %s with inventory %s', (filesCoveredOnly, filesInventoried, expected) => {
+    render(row({ filesCoveredOnly, filesInventoried, phase: 'reconciling' }));
+    expect(screen.getByText('Files covered: ' + expected)).toBeVisible();
   });
 
   it('shows the running phase and time left during a wait', () => {

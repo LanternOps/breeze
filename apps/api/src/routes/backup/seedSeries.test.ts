@@ -75,11 +75,11 @@ describe('seed series', () => {
   it.each([[null, 512, true], [0, 0, false], [12, 12, false]])('displays checkpoint bytes only while coverage is reset (%s)', async (bytesCovered, expected, recalculating) => {
     const activeJob = {phase: 'waiting_for_previous_writer', writerWaitUntil: '2027-01-01T10:00:00Z'};
     select.mockReturnValueOnce(chain([{ id: deviceId }])).mockReturnValueOnce(chain([{
-      ...series, bytesCovered, checkpointBytes: 512, activeJob,
+      ...series, filesCoveredOnly: 7, filesCovered: 9, bytesCovered, checkpointBytes: 512, activeJob,
     }]));
     const res = await get('/seed-series?deviceId=' + deviceId);
     expect((await res.json()).data).toMatchObject([{
-      bytesCovered: expected, bytesRecalculating: recalculating, jobPhase: activeJob.phase, writerWaitUntil: activeJob.writerWaitUntil,
+      filesCoveredOnly: 7, filesCovered: 9, bytesCovered: expected, bytesRecalculating: recalculating, jobPhase: activeJob.phase, writerWaitUntil: activeJob.writerWaitUntil,
     }]);
   });
 
@@ -91,6 +91,7 @@ describe('seed series', () => {
     expect((await (await post(action)).json()).data).toMatchObject({ bytesCovered: 512, bytesRecalculating: true });
     const query = drizzle.mock().update(backupSeedSeries).set({ hold: null }).returning(q.returning.mock.calls[0]![0]).toSQL();
     expect(query.sql).toContain('b.seed_series_id = "backup_seed_series"."id"');
+    expect(query.sql).toContain("j.seed_result->>'seedFilesCoveredOnly'");
     expect(query.sql).toContain("b.coverage_kind = 'seed_checkpoint'");
   });
 
@@ -98,6 +99,10 @@ describe('seed series', () => {
     select.mockReturnValueOnce(chain([{id: deviceId}])).mockReturnValueOnce(chain([series]));
     await get('/seed-series?deviceId=' + deviceId);
     const columns = select.mock.calls[1]![0];
+    const files = new PgDialect().sqlToQuery(columns.filesCoveredOnly);
+    expect(files.sql).toContain("j.seed_result->>'seedFilesCoveredOnly'");
+    expect(files.sql).toContain('b.id = "backup_seed_series"."base_snapshot_db_id"');
+    expect(files.sql).toContain('j.id = b.job_id');
     const query = new PgDialect().sqlToQuery(columns.checkpointBytes);
     expect(query.sql).toContain('b.seed_series_id = "backup_seed_series"."id"');
     expect(query.sql).toContain("b.coverage_kind = 'seed_checkpoint'");

@@ -11,6 +11,12 @@ const published = seedPublishSchema.parse({
   seedStopReason: 'slice_time', seedUnknownSubtrees: 0, seedOutstandingFiles: 0, seedLiveRoots: 0,
 });
 
+it('keeps optional file coverage through publish without changing entry counts', () => {
+  const result = seedPublishSchema.parse({ ...published, seedFilesCoveredOnly: 0 });
+  expect(result).toMatchObject({ seedFilesCoveredOnly: 0, seedFilesCovered: 5 });
+  expect(countBaseEntries(result)).toBe(4);
+});
+
 it('checks all four base outcomes in manifest entries, never bytes or unique paths', () => {
   expect(countBaseEntries(published)).toBe(4);
   expect(countBaseEntries({...published, seedFilesDroppedDeleted: 2})).toBe(6);

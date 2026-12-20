@@ -40,14 +40,16 @@ describe('SeedRestoreNotice', () => {
   });
 
   it.each([
-    [true, 1843211, 'Files covered: 612,004 / 1,843,211'],
-    [true, 612000, 'Files covered: 612,004'],
-    [false, 1843211, 'Files covered: 612,004'],
+    [true, 1843211, 'Files covered: 612,004 / 1,843,211', undefined],
+    [true, 612000, 'Files covered: 612,000 / 612,000', undefined],
+    [true, 612000, 'Files covered: 612,000 / 612,000', 612000],
+    [true, 612000, 'Files covered: 502,000 / 612,000', 502000],
+    [false, 1843211, 'Files covered: 612,004', undefined],
   ])(
-    'says how much is covered, with a total only once it is known (%s)', async (inventoryComplete, filesInventoried, text) => {
+    'says how much is covered, with a total only once it is known (%s)', async (inventoryComplete, filesInventoried, text, filesCoveredOnly) => {
       vi.mocked(fetchWithAuth).mockReset().mockResolvedValue(Response.json({ data: [{
         id: 'series', baseSnapshotDbId: snapshot.id, outstandingFiles: 3,
-        filesCovered: 612004, filesInventoried, inventoryComplete,
+        filesCovered: 612004, filesCoveredOnly, filesInventoried, inventoryComplete,
       }] }));
       render(<SeedRestoreNotice snapshot={snapshot} />);
       expect((await screen.findByTestId('seed-restore-files')).textContent).toBe(text);

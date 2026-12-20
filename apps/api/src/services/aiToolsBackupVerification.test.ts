@@ -193,6 +193,12 @@ describe('manage_backup_verification (W17)', () => {
     expect(JSON.stringify(out)).not.toContain('secret');
   });
 
+  it('reports checks separately while running', async () => {
+    service.listBackupVerifications.mockResolvedValueOnce([{ ...ROW, status: 'running', filesVerified: 0, filesChecked: 42 }]);
+    const out = await run(verification, { action: 'list' });
+    expect(out.verifications[0]).toMatchObject({ filesChecked: 42, filesVerified: 0 });
+  });
+
   it('list output has exactly the allow-listed keys', async () => {
     const out = await run(verification, { action: 'list' });
     expect(Object.keys(out.verifications[0]).sort()).toEqual([

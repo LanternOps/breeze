@@ -1,3 +1,4 @@
+import { releaseVerificationProgress } from './backupVerificationThrottle';
 import { and, eq, inArray, isNotNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import { type db, runAfterDbContextCommit } from '../db';
 import {
@@ -65,6 +66,7 @@ export async function reconcileBackupStartup(
       }).where(and(eq(backupVerifications.deviceId, deviceId),
         sql`${backupVerifications.details}->>'commandId' = ${command.id}`,
         inArray(backupVerifications.status, ['pending', 'running'])));
+      releaseVerificationProgress(command.id);
     } else {
       const payload = command.payload as Record<string, unknown> | null;
       const owner = payload?.jobId ?? payload?.backupJobId;

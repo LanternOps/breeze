@@ -150,10 +150,12 @@ type BackupProgress struct {
 	// stranding the uploaded objects with no restore point.
 	SnapshotID                 string `json:"snapshotId,omitempty"`
 	SeedPhase                  string `json:"seedPhase,omitempty"`
-	SeedFilesInventoried       int64  `json:"seedFilesInventoried,omitempty"`
+	SeedFilesInventoried       *int64 `json:"seedFilesInventoried,omitempty"`
+	SeedEntriesInventoried     int64  `json:"seedEntriesInventoried,omitempty"`
 	SeedBytesInventoried       int64  `json:"seedBytesInventoried,omitempty"`
 	SeedInventoryComplete      bool   `json:"seedInventoryComplete,omitempty"`
 	SeedFilesCovered           int64  `json:"seedFilesCovered,omitempty"`
+	SeedFilesCoveredOnly       *int64 `json:"seedFilesCoveredOnly,omitempty"`
 	SeedBytesCovered           *int64 `json:"seedBytesCovered,omitempty"`
 	SeedBytesCoveredCumulative bool   `json:"seedBytesCoveredCumulative,omitempty"`
 	SliceSecondsLeft           int64  `json:"sliceSecondsLeft,omitempty"`

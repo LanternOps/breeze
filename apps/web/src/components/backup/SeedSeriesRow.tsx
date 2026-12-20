@@ -8,7 +8,7 @@ import { ActionError, runAction } from '../../lib/runAction';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 import { phaseWithWait } from './backupJobProgress';
-import { formatBytes } from './backupDashboardHelpers';
+import { formatBytes, formatSeedFiles } from './backupDashboardHelpers';
 import '../../lib/i18n';
 
 export type SeedSeries = {
@@ -26,6 +26,7 @@ export type SeedSeries = {
   bytesInventoried: number | null;
   bytesCovered: number | null;
   filesInventoried: number | null;
+  filesCoveredOnly?: number | null;
   filesCovered: number | null;
   lastAdvanceAt: string | null;
   nextEligibleAt: string | null;
@@ -128,10 +129,7 @@ export function SeedSeriesRow({ series, timezone, canExecute, onRefresh }: Props
     month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
     ...(timezone ? { timeZone: timezone, timeZoneName: 'short' as const } : {}),
   });
-  const covered = formatNumber(series.filesCovered ?? 0);
-  const files = series.inventoryComplete && series.filesInventoried != null && (series.filesCovered ?? 0) <= series.filesInventoried
-    ? `${covered} / ${formatNumber(series.filesInventoried)}`
-    : covered;
+  const files = formatSeedFiles(series);
   const holds = {
     paused: holdReason === 'seeding_disabled' ? t('seedSeries.disabled') : t('seedSeries.paused'),
     stalled: holdReason === 'not_converging' || holdReason === 'no_promotion_72h'

@@ -76,13 +76,24 @@ func TestSeedReportingBaseBalance(t *testing.T) {
 	m.config.BaseSnapshotID, m.config.BaseAttestation = &id, att
 	b := m.config.Seed.Block
 	b.BaseSnapshotID, b.BaseManifestSHA256, b.Ordinal, b.BaseEpoch = &id, &att.ManifestSHA256, 2, 1
+	var frames []RunProgress
+	m.SetProgressFn(func(p RunProgress) { frames = append(frames, p) })
 	var delivered *SeedResult
 	ctx := WithResultConsumer(t.Context(), func(job *BackupJob, _ error, _ ResultFileIndex) { delivered = job.SeedResult })
 	job, err := m.RunBackupContext(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if delivered == nil || delivered.Outcomes != (seedOutcomes{Carried: 3}) || delivered.FilesCovered != 4 || job.FilesBackedUp != 4 {
+	seenBase := false
+	for _, p := range frames {
+		if p.SeedFilesCovered == 3 {
+			seenBase = true
+		}
+		if p.SeedFilesCovered >= 3 && p.SeedFilesCoveredOnly != p.SeedFilesCovered-1 {
+			t.Fatalf("progress %+v", p)
+		}
+	}
+	if !seenBase || delivered == nil || delivered.FilesCoveredOnly == nil || *delivered.FilesCoveredOnly != 3 || delivered.Outcomes != (seedOutcomes{Carried: 3}) || delivered.FilesCovered != 4 || job.FilesBackedUp != 4 {
 		t.Fatalf("job files %d, delivered %+v", job.FilesBackedUp, delivered)
 	}
 }

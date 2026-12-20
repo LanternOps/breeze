@@ -1,3 +1,4 @@
+import { reserveVerificationProgress, resetVerificationProgressThrottle, releaseVerificationProgress } from './backupVerificationThrottle';
 import { clearBackupWriterPhase } from './backupWriterPhase';
 import { z } from 'zod';
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
@@ -22,9 +23,11 @@ const seedLabel = z.string().max(64).regex(/^[a-z_]+$/).optional().catch(undefin
 const seedProgressFields = {
   seedPhase: seedLabel,
   seedFilesInventoried: seedCount,
+  seedEntriesInventoried: seedCount,
   seedBytesInventoried: seedCount,
   seedInventoryComplete: z.boolean().optional().catch(undefined),
   seedFilesCovered: seedCount,
+  seedFilesCoveredOnly: seedCount,
   seedBytesCovered: seedCount,
   seedBytesCoveredCumulative: z.boolean().optional().catch(undefined),
   sliceSecondsLeft: seedCount,
@@ -85,7 +88,7 @@ export type ApplyBackupProgressResult =
     }
   | {
       applied: false;
-      reason: 'invalid-command-id' | 'invalid-payload' | 'not-found' | 'agent-mismatch' | 'terminal-status';
+      reason: 'invalid-command-id' | 'invalid-payload' | 'not-found' | 'agent-mismatch' | 'terminal-status' | 'throttled';
       /**
        * A repeat of a `not-found` / `invalid-command-id` drop already reported
        * within UNMATCHED_PROGRESS_WINDOW_MS (10s). No DB lookup was made; callers
@@ -115,14 +118,9 @@ function rememberUnmatched(key: string, reason: 'not-found' | 'invalid-command-i
   unmatchedProgress.set(key, { reason, until: now + UNMATCHED_PROGRESS_WINDOW_MS });
 }
 
-// Reserve the interval before awaiting the update so concurrent frames on
-// this connection cannot all write. Terminal writes never use this throttle.
-const verificationNextWrite = new Map<string, number>();
-const VERIFICATION_WRITE_INTERVAL_MS = 10_000;
-
 /** Test seam. */
 export function resetUnmatchedBackupProgressCache(): void {
-  verificationNextWrite.clear();
+  resetVerificationProgressThrottle();
   unmatchedProgress.clear();
 }
 
@@ -218,14 +216,9 @@ export async function applyBackupProgress(params: {
     if (checked === undefined || !Number.isInteger(checked) || checked > 2_147_483_647) {
       return { applied: false, reason: 'invalid-payload' };
     }
-    if ((verificationNextWrite.get(unmatchedKey) ?? 0) > nowMs) return { applied: true };
-    if (verificationNextWrite.size >= UNMATCHED_PROGRESS_MAX_KEYS) {
-      for (const [key, until] of verificationNextWrite) {
-        if (until <= nowMs) verificationNextWrite.delete(key);
-      }
-      if (verificationNextWrite.size >= UNMATCHED_PROGRESS_MAX_KEYS) return { applied: true };
+    if (!reserveVerificationProgress(params.commandId, params.agentId, nowMs)) {
+      return { applied: false, reason: 'throttled', suppressed: true };
     }
-    verificationNextWrite.set(unmatchedKey, nowMs + VERIFICATION_WRITE_INTERVAL_MS);
     const v = backupVerifications;
     const [updated] = await db.update(v)
       .set({ status: 'running', filesVerified: checked })
@@ -236,7 +229,12 @@ export async function applyBackupProgress(params: {
         sql`coalesce(${v.filesVerified}, 0) < ${checked}`,
       ))
       .returning({ id: v.id });
-    return updated ? { applied: true } : { applied: false, reason: 'not-found' };
+    if (updated) return { applied: true };
+    // A late or non-advancing frame should still be rate-limited without
+    // reserving space among active verifications.
+    releaseVerificationProgress(params.commandId, params.agentId);
+    rememberUnmatched(unmatchedKey, 'not-found', nowMs);
+    return { applied: false, reason: 'not-found' };
   }
   if (progress.filesRestored !== undefined && progress.bytesRestored !== undefined) {
     const applied = await applyRestoreProgress(
@@ -343,10 +341,18 @@ export async function applyBackupProgress(params: {
         updateSet.totalSize = progress.seedBytesCovered;
       }
       updateSet.seedResult = merged;
-      const count = progress.seedFilesInventoried;
+      const files = progress.seedFilesInventoried;
+      const previousFiles = sql`COALESCE((${backupJobs.seedResult}->>'seedFilesInventoried')::bigint, 0)`;
+      if (files !== undefined) {
+        updateSet.seedResult = sql`${merged} || jsonb_build_object('seedFilesInventoried', GREATEST(${previousFiles}, ${files}::bigint))`;
+      }
+      // Inventory work includes directories, even when the displayed file count is zero.
+      const count = progress.seedEntriesInventoried ?? files;
       if (count !== undefined) {
-        const previous = sql`COALESCE((${backupJobs.seedResult}->>'seedFilesInventoried')::bigint, 0)`;
-        updateSet.seedResult = sql`${merged} || jsonb_build_object('seedFilesInventoried', GREATEST(${previous}, ${count}::bigint))`;
+        const previous = sql`COALESCE((${backupJobs.seedResult}->>'seedEntriesInventoried')::bigint, ${previousFiles})`;
+        if (progress.seedEntriesInventoried !== undefined) {
+          updateSet.seedResult = sql`${updateSet.seedResult} || jsonb_build_object('seedEntriesInventoried', GREATEST(${previous}, ${count}::bigint))`;
+        }
         advanced.push(sql`(${count} > ${previous} AND ${nowSql} <
           COALESCE(${backupJobs.startedAt}, ${nowSql}) + ${SEED_INVENTORY_TIMEOUT_MS} * interval '1 millisecond')`);
       }

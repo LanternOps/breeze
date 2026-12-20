@@ -1349,7 +1349,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 				c.permissions = stream.walk.permissions
 				defer func() { _ = c.permissionRows.Close() }()
 			}
-			var projected int64
+			var projected, reconcileFiles int64
 			var seedPrefix string
 			if stream.seed != nil && stream.seed.coverage.InventoryComplete {
 				seedPrefix = path.Join(snapshotRootDir, journal.snapshotID)
@@ -1360,8 +1360,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 				}
 				if c := stream.seed; c != nil && c.reconcile != nil {
 					if f.kind != KindDir {
-						c.inventoried++
-						c.inventoryBytes += f.size
+						reconcileFiles++
 					}
 					if err := c.reconcile.mark(journalLookupKey(f), walkedPath); err != nil {
 						return err
@@ -1401,9 +1400,11 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 			}
 			fileCount = stream.result.total
 			if c := stream.seed; c != nil && c.reconcile != nil {
+				c.inventoried, c.inventoryBytes = reconcileFiles, stream.result.scanned
+				c.reconcile.entries = fileCount
 				c.reconcile.scanErrors = stream.scanCount
 				if progressFn != nil {
-					progressFn(RunProgress{SeedPhase: "inventorying", SeedFilesInventoried: c.inventoried, SeedBytesInventoried: c.inventoryBytes, SeedInventoryComplete: c.coverage.InventoryComplete})
+					progressFn(RunProgress{SeedPhase: "inventorying", SeedFilesInventoried: c.inventoried, SeedEntriesInventoried: int64(c.reconcile.entries), SeedBytesInventoried: c.inventoryBytes, SeedInventoryComplete: c.coverage.InventoryComplete})
 				}
 			}
 		}

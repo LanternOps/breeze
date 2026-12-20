@@ -958,6 +958,12 @@ describe('timeoutStaleVerifications', () => {
 describe('toVerificationListItem', () => {
   const base = { id: 'v1', status: 'failed' } as any;
 
+  it('separates live checks from passed files even after repeated projection', () => {
+    const live = toVerificationListItem({ ...base, status: 'running', filesVerified: 42 });
+    expect(toVerificationListItem(live)).toMatchObject({ filesChecked: 42, filesVerified: 0 });
+    expect(toVerificationListItem({ ...base, filesVerified: 9 })).not.toHaveProperty('filesChecked');
+  });
+
   it('keeps listed-file scope without leaking agent details or changing ordinary rows', () => {
     const scope = { coverageKind: 'seed_checkpoint', scope: 'listed files only' };
     const passed = { ...base, status: 'passed' };

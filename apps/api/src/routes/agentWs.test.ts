@@ -4509,7 +4509,7 @@ describe('backup command_result non-terminal guards (guard ordering integration)
     const seed = {
       seedCoverageKind: 'seed_checkpoint', seedSeriesId: jobId, seedOrdinal: 2, seedBaseEpoch: 1,
       seedCaptureStartedAt: '2026-12-08T10:00:00Z', seedCaptureEndedAt: '2026-12-08T11:00:00Z',
-      seedCutoffAt: '2026-12-08T10:00:00Z', seedFilesCovered: 5, seedBytesCovered: 100, seedBytesCoveredCumulative: true,
+      seedCutoffAt: '2026-12-08T10:00:00Z', seedFilesCovered: 5, seedFilesCoveredOnly: 3, seedBytesCovered: 100, seedBytesCoveredCumulative: true,
       seedFilesInventoried: 6, seedBytesInventoried: 120, seedFilesCarried: 4, seedFilesReplaced: 1,
       seedFilesDroppedByFilter: 1, seedFilesDroppedDeleted: 0, seedBytesRemaining: 20,
       seedInventoryComplete: true, seedStopReason: 'slice_time', seedUnknownSubtrees: 0,

@@ -498,14 +498,15 @@ type contextUploader interface {
 // RunProgress is one backup_run progress report. Every counter is cumulative
 // for the run and never decreases.
 type RunProgress struct {
-	Phase, WriterWaitUntil                             string
-	SeedFilesCovered, SeedBytesCovered                 int64
-	SeedBytesCoveredCumulative                         bool
-	SliceSecondsLeft, SliceCallsLeft, SliceObjectsLeft int64
-	SliceStopReason                                    string
-	SeedPhase                                          string
-	SeedFilesInventoried, SeedBytesInventoried         int64
-	SeedInventoryComplete                              bool
+	Phase, WriterWaitUntil                                   string
+	SeedFilesCovered, SeedFilesCoveredOnly, SeedBytesCovered int64
+	SeedBytesCoveredCumulative                               bool
+	SliceSecondsLeft, SliceCallsLeft, SliceObjectsLeft       int64
+	SliceStopReason                                          string
+	SeedPhase                                                string
+	SeedEntriesInventoried                                   int64
+	SeedFilesInventoried, SeedBytesInventoried               int64
+	SeedInventoryComplete                                    bool
 	// FilesDone/BytesDone are files and bytes completed so far (uploaded,
 	// resumed from the checkpoint journal, or referenced from the dedupe
 	// base) out of the known FilesTotal/BytesTotal. Their meaning is
@@ -2759,7 +2760,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	inFlight := newInFlightProgress(onProgress != nil)
 	var reportedBytes int64
 	var publishing string
-	var coveredFiles, coveredBytes int64
+	var coveredFiles, coveredFilesOnly, coveredBytes int64
 	emitProgress := func(force bool) {
 		if onProgress == nil {
 			return
@@ -2782,6 +2783,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			if seed.reconcile != nil {
 				p.SeedPhase = "reconciling"
 			}
+			p.SeedFilesCoveredOnly = coveredFilesOnly
 			p.SeedFilesCovered, p.SeedBytesCovered = coveredFiles, coveredBytes
 			if publishing != "" {
 				p.SeedPhase, p.SliceStopReason = "publishing", publishing
@@ -3271,6 +3273,9 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			if slice != nil && (seed.reconcile == nil || base == nil || !entry.Volatile && !entry.Placeholder) {
 				progressMu.Lock()
 				coveredFiles++
+				if entry.Kind != KindDir {
+					coveredFilesOnly++
+				}
 				coveredBytes += entry.Size
 				progressMu.Unlock()
 			}
@@ -3541,6 +3546,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		}
 		if slice != nil {
 			progressMu.Lock()
+			coveredFilesOnly = seed.filesCoveredOnly
 			publishing, coveredFiles, coveredBytes = slice.reason, int64(sink.count), snapshot.Size
 			progressMu.Unlock()
 		}

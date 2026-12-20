@@ -256,6 +256,18 @@ export function parseUsageHistory(payload: unknown): UsageHistoryPoint[] {
   return parsed;
 }
 
+export function formatSeedFiles(point: {
+  filesCoveredOnly?: number | null;
+  filesCovered?: number | null;
+  filesInventoried?: number | null;
+  inventoryComplete?: boolean;
+}) {
+  const covered = point.filesCoveredOnly ?? point.filesCovered ?? 0;
+  const total = point.filesInventoried;
+  if (!point.inventoryComplete || total == null) return formatNumber(covered);
+  return `${formatNumber(Math.min(covered, total))} / ${formatNumber(total)}`;
+}
+
 /**
  * The one byte formatter for every backup surface (#9931): binary units
  * (1 KB = 1024 B) and three significant digits, so one snapshot reads the

@@ -21,6 +21,7 @@ type SeedResult struct {
 	StopReason                                   string
 	Coverage                                     *SeedCoverage
 	FilesCovered, BytesCovered                   int64
+	FilesCoveredOnly                             *int64
 	FilesInventoried, BytesInventoried           int64
 	UnknownSubtrees, OutstandingFiles, LiveRoots int64
 	Outcomes                                     seedOutcomes
@@ -35,6 +36,7 @@ func (r *SeedResult) finish(job *BackupJob, c *seedCheckpoint) {
 	if c.reconcile != nil {
 		r.BytesRemaining = c.reconcile.remaining
 	}
+	r.FilesCoveredOnly = new(c.filesCoveredOnly)
 	r.published(job.Snapshot, job.FilesBackedUp, c.outcomes)
 }
 
@@ -83,6 +85,7 @@ func reportSeedBase(ctx context.Context, base *baseSpool, checkpoint *seedCheckp
 		}
 	}
 	if !scan {
+		p.SeedFilesCoveredOnly = base.filesOnly
 		p.SeedFilesCovered, p.SeedBytesCovered = int64(base.count), base.metadata.Size
 	} else {
 		err := base.entries.Drain(func(raw []byte) error {
@@ -100,6 +103,9 @@ func reportSeedBase(ctx context.Context, base *baseSpool, checkpoint *seedCheckp
 				return nil
 			}
 			p.SeedFilesCovered++
+			if f.Kind != KindDir {
+				p.SeedFilesCoveredOnly++
+			}
 			p.SeedBytesCovered += f.Size
 			return nil
 		})
@@ -142,6 +148,7 @@ func (r *seedReporting) fill(p *RunProgress) {
 	// Inventory and its keepalives carry the base forward. The file pass
 	// supplies additions until publication switches to the merged totals.
 	if p.SeedPhase != "publishing" {
+		p.SeedFilesCoveredOnly += r.inventory.SeedFilesCoveredOnly
 		p.SeedFilesCovered += r.inventory.SeedFilesCovered
 		p.SeedBytesCovered += r.inventory.SeedBytesCovered
 		p.SeedBytesCoveredCumulative = p.SeedBytesCoveredCumulative || r.inventory.SeedBytesCoveredCumulative
@@ -154,6 +161,7 @@ func (r *seedReporting) fill(p *RunProgress) {
 		if p.SeedPhase == "" {
 			p.SeedPhase = "inventorying"
 		}
+		p.SeedEntriesInventoried = r.inventory.SeedEntriesInventoried
 		p.SeedFilesInventoried, p.SeedBytesInventoried = r.inventory.SeedFilesInventoried, r.inventory.SeedBytesInventoried
 		p.SeedInventoryComplete = r.inventory.SeedInventoryComplete
 	}
