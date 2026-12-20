@@ -26,9 +26,11 @@ import { softwarePolicies } from './softwarePolicies';
 export const softwareCatalog = pgTable('software_catalog', {
   id: uuid('id').primaryKey().defaultRandom(),
   // Dual-axis ownership: exactly one of org_id / partner_id is set
-  // (CHECK software_catalog_one_owner_chk). Partner-scoped rows are built-in
+  // (CHECK software_catalog_one_owner_chk). Partner-owned rows are built-in
   // integration packages, marked by integrationProvider (the legacy providers or
-  // an EDR provider key, CHECK software_catalog_integration_provider_chk).
+  // an EDR provider key, CHECK software_catalog_integration_provider_chk), and
+  // partner-wide custom packages created with ownerScope 'partner' (#11413,
+  // #11414), which carry no integrationProvider.
   orgId: uuid('org_id').references(() => organizations.id),
   partnerId: uuid('partner_id').references(() => partners.id),
   integrationProvider: varchar('integration_provider', { length: 20 }),
@@ -141,9 +143,17 @@ export const softwareDeployments = pgTable('software_deployments', {
   // an org or partner erasure with 23503. The remediation worker dedupes
   // in-flight policy-owned work on this column.
   softwarePolicyId: uuid('software_policy_id').references(() => softwarePolicies.id, { onDelete: 'set null' }),
+  // #13183: the fleet request (POST /software/deployment-requests) that created
+  // this row; NULL for every other deployment. One request makes one or more
+  // rows per organization (platform split), and org merge can bring two orgs'
+  // rows into one, so the index is deliberately not unique.
+  requestId: uuid('request_id'),
   createdAt: timestamp('created_at').defaultNow().notNull()
 }, (table) => ({
   orgIdx: index('software_deployments_org_id_idx').on(table.orgId),
+  requestIdx: index('software_deployments_request_id_idx')
+    .on(table.requestId)
+    .where(sql`${table.requestId} IS NOT NULL`),
   versionIdx: index('software_deployments_version_id_idx').on(table.softwareVersionId),
   installMethodIdx: index('software_deployments_install_method_idx').on(table.installMethodId),
   softwarePolicyIdx: index('software_deployments_software_policy_idx').on(table.softwarePolicyId),
