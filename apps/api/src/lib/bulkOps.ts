@@ -163,7 +163,7 @@ export async function runBulkItems<Id, Code extends string>(
           result.skippedReasons[code] = (result.skippedReasons[code] ?? 0) + 1;
         } else {
           outcome = 'failed';
-          console.error('[runBulkItems] item failed:', key(id), safeErrorMessage(err));
+          console.error('[runBulkItems] item failed:', { batchId, item: key(id), error: safeErrorMessage(err) });
         }
       }
       result[outcome]++;

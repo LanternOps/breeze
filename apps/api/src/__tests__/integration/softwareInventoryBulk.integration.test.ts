@@ -423,6 +423,11 @@ describe('all matching resolution', () => {
     const deny = await targets(f.p1.token, { query: { orgId: f.orgA, search: f.suffix }, excluded: [], action: 'deny' });
     expect(deny.skipped).toEqual({ alreadyApplied: 1 });
     expect(deny.eligibleIds.map((key) => key.name)).not.toContain(blocked);
+
+    // For clear it is the title on neither list.
+    const clear = await targets(f.p1.token, { query: { orgId: f.orgA, search: f.suffix }, excluded: [], action: 'clear' });
+    expect(clear.skipped).toEqual({ alreadyApplied: 1 });
+    expect(clear.eligibleIds.map((key) => key.name).sort()).toEqual([blocked, permitted, required].sort());
   });
 
   it('query.orgId the caller cannot reach is 403', async () => {

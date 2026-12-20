@@ -278,6 +278,14 @@ describe('applyDefaultListChange', () => {
     expect(result).toMatchObject({ applied: { created: true, target: { id: 'allow-new', name: 'Default Allowlist' } } });
   });
 
+  it('a created list that comes back without a row fails the write instead of reporting success', async () => {
+    const { tx } = fakeTx({ locked: [] });
+    tx.insert = vi.fn(() => ({ values: () => ({ returning: () => Promise.resolve([]) }) }));
+    await expect(applyDefaultListChange(tx, {
+      orgId: ORG, action: 'approve', actorUserId: USER, titles: [{ name: 'A', vendor: null }],
+    })).rejects.toThrow('The default software list was not created');
+  });
+
   it('runs onLocked after the row lock and before any write; its refusal writes nothing', async () => {
     const { tx, order } = fakeTx({ locked: [allowlist([])] });
     const onLocked = vi.fn(async () => {

@@ -107,8 +107,8 @@ function distinctTitles(titles: SoftwareTitleKey[]): SoftwareTitleKey[] {
   const seen = new Set<string>();
   const out: SoftwareTitleKey[] = [];
   for (const raw of titles) {
-    const vendor = typeof raw.vendor === 'string' && raw.vendor.trim() !== '' ? raw.vendor.trim() : null;
-    // The name is kept as the device reported it (only the identity is trimmed).
+    // Name and vendor are kept as the device reported them (only the identity is trimmed).
+    const vendor = typeof raw.vendor === 'string' && raw.vendor.trim() !== '' ? raw.vendor : null;
     const title = { name: raw.name, vendor };
     if (!title.name.trim()) continue;
     const identity = titleKeyIdentity(title);
@@ -392,7 +392,10 @@ export async function applyDefaultListChange(
         createdBy: actorUserId,
       })
       .returning({ id: softwarePolicies.id, name: softwarePolicies.name });
-    target = row ? { id: row.id, name: row.name } : null;
+    // A list the titles were written to and that cannot be named would be
+    // neither linked nor audited: fail the write rather than report success.
+    if (!row) throw new Error('The default software list was not created');
+    target = { id: row.id, name: row.name };
     created = true;
   }
 

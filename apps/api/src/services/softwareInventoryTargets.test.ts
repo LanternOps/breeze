@@ -65,6 +65,23 @@ describe('resolveSoftwareTitleTargets', () => {
     expect(result).toMatchObject({ eligibleIds: [], eligibleCount: 1200, overCap: true });
   });
 
+  it('exactly 1,000 eligible is not over the cap and returns 1,000 keys', async () => {
+    answer([[null, SOFTWARE_TITLE_BULK_MAX]], titles(SOFTWARE_TITLE_BULK_MAX));
+    const result = await resolveSoftwareTitleTargets({
+      auth: authFor([ORG]), perms: undefined, query: { orgId: ORG }, excluded: [], action: 'approve',
+    });
+    expect(result).toMatchObject({ eligibleCount: 1000, overCap: false });
+    expect('eligibleIds' in result && result.eligibleIds).toHaveLength(1000);
+  });
+
+  it('1,001 eligible is over the cap and returns no keys', async () => {
+    answer([[null, SOFTWARE_TITLE_BULK_MAX + 1]], titles(SOFTWARE_TITLE_BULK_MAX + 1));
+    const result = await resolveSoftwareTitleTargets({
+      auth: authFor([ORG]), perms: undefined, query: { orgId: ORG }, excluded: [], action: 'clear',
+    });
+    expect(result).toMatchObject({ eligibleIds: [], eligibleCount: 1001, overCap: true });
+  });
+
   it('reads at most 1001 titles', async () => {
     answer([[null, 3]], titles(3));
     await resolveSoftwareTitleTargets({

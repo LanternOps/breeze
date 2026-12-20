@@ -1232,6 +1232,24 @@ describe('permittedOnly rule key is allowlist-only (#7947)', () => {
     expect(db.transaction).not.toHaveBeenCalled();
   });
 
+  it('a rename is not refused for a mode-only key already stored under another mode', async () => {
+    mockStoredPolicy({
+      orgId: ORG_ID,
+      mode: 'blocklist',
+      rules: { software: [{ name: 'Zoom', permittedOnly: true }], allowUnknown: false },
+    });
+
+    const res = await app.request(`/${POLICY_ID}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Renamed' }),
+    });
+
+    expect(res.status).not.toBe(400);
+    const body = await res.json().catch(() => ({}));
+    expect(body.code).not.toBe('SOFTWARE_RULE_KEY_MODE_MISMATCH');
+  });
+
   it('a saved allowlist keeps permittedOnly and literalName', async () => {
     const insertValues = mockInsertEcho();
     const res = await app.request('/', {

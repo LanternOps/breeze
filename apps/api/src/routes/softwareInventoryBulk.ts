@@ -117,6 +117,7 @@ export function registerSoftwareInventoryBulkRoutes(routes: Hono, deps: BulkRout
         // Not in this organization's inventory; or (never expected) a title
         // the write did not report, which must not read as success.
         if (inInventory.has(titleKeyIdentity(title))) {
+          console.error('[softwareInventoryBulk] a title sent to the write came back without an outcome', { batchId, orgId: org.orgId, action });
           result.failed += 1;
           result.results.push({ id: title, outcome: 'failed' });
         } else {

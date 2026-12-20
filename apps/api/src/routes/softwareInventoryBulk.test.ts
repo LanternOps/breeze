@@ -154,6 +154,28 @@ describe('POST /software-inventory/bulk', () => {
       expect(writeInventoryDefaultLists).not.toHaveBeenCalled();
     });
 
+    it('gates answer before the body: no MFA with a bad body is 403, nothing read', async () => {
+      gate.mfa = false;
+      const res = await post('/bulk', { action: 'remove' });
+      expect(res.status).toBe(403);
+      expect(findInventoryTitlesInOrg).not.toHaveBeenCalled();
+    });
+
+    it('the site ceiling answers before organization resolution', async () => {
+      // An organization the caller cannot reach would be 403 'Access to this organization denied'.
+      gate.auth = orgAuth({ allowedSiteIds: ['site-1'] });
+      const res = await post(`/bulk?orgId=${ORG_B}`, { action: 'approve', titles: [{ name: 'Zoom' }] });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: SITE_CEILING_WRITE_DENIED_MESSAGE });
+    });
+
+    it('a managed organization with a bad body is 409, not 400', async () => {
+      vi.mocked(managedOrgRefusal).mockResolvedValue({ error: 'managed', code: 'MANAGED_ORG' } as any);
+      const res = await post('/bulk', { action: 'remove' });
+      expect(res.status).toBe(409);
+      expect(findInventoryTitlesInOrg).not.toHaveBeenCalled();
+    });
+
     it('a body that is not JSON is 400', async () => {
       const res = await post('/bulk', '{not json');
       expect(res.status).toBe(400);

@@ -101,7 +101,7 @@ describe('runBulkItems', () => {
     });
     expect(r.failed).toBe(1);
     expect(r.results[0]).toEqual({ id: 'a', outcome: 'failed' });
-    expect(console.error).toHaveBeenCalledWith('[runBulkItems] item failed:', 'a', 'boom');
+    expect(console.error).toHaveBeenCalledWith('[runBulkItems] item failed:', expect.objectContaining({ item: 'a', error: 'boom' }));
   });
 
   it('one failure does not roll back an earlier item', async () => {
