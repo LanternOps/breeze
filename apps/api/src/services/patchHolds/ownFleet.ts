@@ -56,6 +56,14 @@ export type OwnFleetHoldResult = 'held' | 'extended' | 'none';
 type OwnFleetHoldInput = { partnerId: string; key: ProviderKey; version: string; trigger: StoredOutcome; now?: Date };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Reports to Sentry under a fixed errorId per stage, so these group apart from other errors. */
+function report(err: unknown, stage: 'resolve-partner' | 'evaluate' | 'notify', tags: Record<string, string>): void {
+  captureException(err instanceof Error ? err : new Error(String(err)), undefined, {
+    errorId: `patch-own-fleet-hold-${stage}`,
+    ...tags,
+  });
+}
 const ADVISORY_LOCK_NAMESPACE = 'patch-own-fleet-hold';
 
 function isVersionFault(failureClass: OutcomeFailureClass | null): boolean {
@@ -225,9 +233,10 @@ async function notifyHeld(partnerId: string, hold: WrittenHold): Promise<void> {
   const holdKey = `${partnerId}:${providerKeyString({ provider: hold.source, packageId: hold.package_id })}:${hold.version.toLowerCase()}`;
   const dedupeKey = `patch.version_held:${holdKey}:${expiresAt ? expiresAt.toISOString() : 'none'}`;
   // A null org: the hold covers every org under the partner, and only partner-wide users receive it.
-  await runWithSystemDbAccess(async () => {
-    for (const userId of recipients) {
-      await createNotification({
+  // One transaction per recipient, so a failure for one never costs the others their notice.
+  for (const userId of recipients) {
+    try {
+      await runWithSystemDbAccess(() => createNotification({
         userId,
         orgId: null,
         type: 'system',
@@ -248,16 +257,22 @@ async function notifyHeld(partnerId: string, hold: WrittenHold): Promise<void> {
           failedDevices: hold.failed_devices,
         },
         dedupeKey,
+      }));
+    } catch (err) {
+      console.error('[patchHolds] notifying a technician of an automatic hold failed; the hold stands', {
+        partnerId, userId, holdId: hold.id, packageId: hold.package_id, version: hold.version, error: err,
       });
+      report(err, 'notify', { partnerId, holdId: hold.id });
     }
-  });
+  }
 }
 
 /**
  * Evaluates, then upserts with `origin = 'auto'`. On `held` (a new hold, or one raised again after it
- * expired), publishes `patch.version_held` and notifies; an extension does neither. The event and the
- * notice go out after the hold's transaction has committed, and a failure in either is reported and
- * never undoes or fails the hold.
+ * expired), publishes `patch.version_held` and notifies; an extension does neither, including one
+ * that raises an active `fails_to_install` hold to `removes_app` (the version is already held). The
+ * event and the notice go out after the hold's transaction has committed; a failure in either is
+ * reported, never undoes or fails the hold, and is not retried (the next evaluation is an extension).
  */
 export async function applyOwnFleetHold(input: OwnFleetHoldInput): Promise<OwnFleetHoldResult> {
   const now = input.now ?? new Date();
@@ -277,10 +292,13 @@ export async function applyOwnFleetHold(input: OwnFleetHoldInput): Promise<OwnFl
   try {
     await notifyHeld(input.partnerId, hold);
   } catch (err) {
+    // Resolving the recipients failed. The hold stands, and a later evaluation of it is an extension,
+    // which notifies no one: this notice is not retried.
     console.error('[patchHolds] notifying an automatic hold failed; the hold stands', {
-      partnerId: input.partnerId, holdId: hold.id, error: String(err),
+      partnerId: input.partnerId, holdId: hold.id, packageId: hold.package_id, version: hold.version,
+      reasonCode: hold.reason_code, error: err,
     });
-    captureException(err instanceof Error ? err : new Error(String(err)));
+    report(err, 'notify', { partnerId: input.partnerId, holdId: hold.id });
   }
   return result;
 }
@@ -311,8 +329,8 @@ export async function holdFromOwnFleetOutcomes(input: { orgId: string; outcomes:
       return org?.partnerId ?? null;
     });
   } catch (err) {
-    console.error('[patchHolds] resolving the partner for an own-fleet evaluation failed', { orgId: input.orgId, error: String(err) });
-    captureException(err instanceof Error ? err : new Error(String(err)));
+    console.error('[patchHolds] resolving the partner for an own-fleet evaluation failed', { orgId: input.orgId, error: err });
+    report(err, 'resolve-partner', { orgId: input.orgId });
     return [];
   }
   if (!partnerId) return [];
@@ -324,9 +342,9 @@ export async function holdFromOwnFleetOutcomes(input: { orgId: string; outcomes:
     } catch (err) {
       console.error('[patchHolds] own-fleet hold evaluation failed; the result is recorded without it', {
         orgId: input.orgId, partnerId, provider: trigger.key.provider, packageId: trigger.key.packageId,
-        version: trigger.actedVersion, error: String(err),
+        version: trigger.actedVersion, outcome: trigger.outcome, failureClass: trigger.failureClass, error: err,
       });
-      captureException(err instanceof Error ? err : new Error(String(err)));
+      report(err, 'evaluate', { orgId: input.orgId, partnerId });
     }
   }
   return results;

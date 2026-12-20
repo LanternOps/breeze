@@ -150,15 +150,35 @@ describe('own-fleet automatic hold (#14133 W3a Task 2)', () => {
 
   runDb("a machine's-fault failure class never counts", async () => {
     const { partnerId, orgId } = await seedPartner();
-    for (let i = 0; i < 4; i++) await failed(orgId);
-    for (const failureClass of ['disk_full', 'network', 'app_in_use', 'pending_reboot'] as const) {
+    // 3 version's-fault devices, 5 machine's-fault devices; the trigger makes 4 of 9. Counting the
+    // machine's-fault rows would make 9 of 9 and hold.
+    for (let i = 0; i < 3; i++) await failed(orgId);
+    for (const failureClass of ['disk_full', 'network', 'app_in_use', 'pending_reboot', 'timed_out'] as const) {
       await failed(orgId, { failureClass });
     }
-    // 4 version's-fault of 9 attempts: below 5 devices.
-    expect(await apply(partnerId, await failed(orgId, { failureClass: 'timed_out' }))).toBe('none');
+    expect(await apply(partnerId, await failed(orgId))).toBe('none');
+    // A machine's-fault row does not even start an evaluation.
     expect(await holdFromOwnFleetOutcomes({ orgId, outcomes: [await failed(orgId, { failureClass: 'disk_full' })] }))
       .toEqual([]);
     expect(await holdsOf(partnerId)).toHaveLength(0);
+  });
+
+  runDb('an unbound failed row never counts', async () => {
+    const { partnerId, orgId } = await seedPartner();
+    for (let i = 0; i < 5; i++) await failed(orgId, { bound: false });
+    for (let i = 0; i < 3; i++) await failed(orgId);
+    expect(await apply(partnerId, await failed(orgId))).toBe('none');
+    expect(await holdsOf(partnerId)).toHaveLength(0);
+  });
+
+  runDb('a failure never downgrades an active removes_app hold', async () => {
+    const { partnerId, orgId } = await seedPartner();
+    expect(await apply(partnerId, await missing(orgId))).toBe('held');
+    for (let i = 0; i < 4; i++) await failed(orgId);
+    expect(await apply(partnerId, await failed(orgId))).toBe('extended');
+    const [hold] = await holdsOf(partnerId);
+    expect(hold).toMatchObject({ reasonCode: 'removes_app', damagedDevices: 1, failedDevices: 5 });
+    expectExpiresIn(hold!, OWN_FLEET_HOLD.oneDeviceDays);
   });
 
   runDb('an unbound row never counts and never triggers', async () => {

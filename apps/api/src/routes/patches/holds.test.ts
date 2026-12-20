@@ -282,6 +282,19 @@ describe('POST /patches/held-versions', () => {
     expect(publishVersionHoldEvent).toHaveBeenCalledWith('held', expect.objectContaining({ partnerId: PARTNER_ID, actorUserId: USER_ID }));
   });
 
+  it('publishes the release event only once the request transaction has committed (#14133)', async () => {
+    afterCommit.hold = true;
+    vi.mocked(db.execute).mockResolvedValueOnce([heldDbRow({
+      state: 'released', released_by: USER_ID, released_at: new Date('2026-12-19T01:00:00Z'), inserted: false,
+    })] as never);
+    const res = await postJson(mountApp(PARTNER_WIDE), { provider: 'winget', packageId: 'Mozilla.Firefox', version: '128.0.1', state: 'released' });
+    expect(res.status).toBe(200);
+    expect(publishVersionHoldEvent).not.toHaveBeenCalled();
+    expect(afterCommit.pending.map((p) => p.label)).toEqual(['patchHolds.released.publish']);
+    await afterCommit.pending[0]!.work();
+    expect(publishVersionHoldEvent).toHaveBeenCalledWith('released', expect.objectContaining({ partnerId: PARTNER_ID, actorUserId: USER_ID }));
+  });
+
   const holdBody = { provider: 'winget', packageId: 'Mozilla.Firefox', version: '128.0.1', state: 'held', note: 'breaks the PDF plugin' };
 
   it('refuses an organization-scoped user', async () => {

@@ -14,6 +14,7 @@ vi.mock('../patchHolds/ownFleet', () => ({ holdFromOwnFleetOutcomes: vi.fn().moc
 import { publishEvent } from '../eventBus';
 import { emitAppMissingAlert, resolveAppMissingAlert } from './alerts';
 import { holdFromOwnFleetOutcomes } from '../patchHolds/ownFleet';
+import { captureException } from '../sentry';
 import { afterOutcomesStored } from './afterStored';
 import type { BrokenInstallChange } from './brokenInstalls';
 import type { StoredOutcome } from './ingest';
@@ -128,5 +129,8 @@ describe('afterOutcomesStored (#14129 W2a Task 7)', () => {
     })).resolves.toBeUndefined();
     expect(publishEvent).toHaveBeenCalledWith('patch.failed', 'org-1', expect.anything(), 'patchOutcomes', expect.anything());
     expect(emitAppMissingAlert).toHaveBeenCalledWith({ recordId: 'rec-1' });
+    expect(captureException).toHaveBeenCalledWith(expect.any(Error), undefined, expect.objectContaining({
+      errorId: 'patch-own-fleet-hold-backstop',
+    }));
   });
 });

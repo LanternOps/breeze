@@ -17,8 +17,11 @@ vi.mock('../usersWithPermission', () => ({ resolvePartnerUsersWithPermission: vi
 vi.mock('./events', () => ({ publishVersionHoldEvent: vi.fn() }));
 
 import { captureException } from '../sentry';
+import { createNotification } from '../userNotifications';
+import { resolvePartnerUsersWithPermission } from '../usersWithPermission';
 import type { StoredOutcome } from '../patchOutcomes/ingest';
-import { OWN_FLEET_HOLD, decideOwnFleetHold, holdFromOwnFleetOutcomes, isOwnFleetTrigger } from './ownFleet';
+import { publishVersionHoldEvent } from './events';
+import { OWN_FLEET_HOLD, applyOwnFleetHold, decideOwnFleetHold, holdFromOwnFleetOutcomes, isOwnFleetTrigger } from './ownFleet';
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = new Date('2027-03-01T00:00:00.000Z');
@@ -95,5 +98,42 @@ describe('holdFromOwnFleetOutcomes (#14133)', () => {
     dbMock.partnerId = null;
     expect(await holdFromOwnFleetOutcomes({ orgId: 'org-1', outcomes: [outcome()] })).toEqual([]);
     expect(dbMock.execute).not.toHaveBeenCalled();
+  });
+});
+
+describe('applyOwnFleetHold notifications (#14133)', () => {
+  const inserted = {
+    id: 'hold-1', source: 'winget', package_id: 'Zoom.Zoom', version: '6.4.1', reason_code: 'removes_app',
+    expires_at: '2027-03-08T00:00:00.000Z', damaged_devices: 1, failed_devices: 0,
+  };
+  const input = { partnerId: 'partner-1', key: { provider: 'winget' as const, packageId: 'Zoom.Zoom' }, version: '6.4.1', trigger: outcome(), now: NOW };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    dbMock.execute.mockReset();
+    // advisory lock, evidence counts, existing row, insert
+    dbMock.execute
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ damaged: 1, failed: 0, attempted: 1 }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([inserted]);
+  });
+
+  it('a failure to resolve recipients is reported and the hold stands', async () => {
+    vi.mocked(resolvePartnerUsersWithPermission).mockRejectedValueOnce(new Error('db down'));
+    await expect(applyOwnFleetHold(input)).resolves.toBe('held');
+    expect(publishVersionHoldEvent).toHaveBeenCalledWith('held', expect.objectContaining({ packageId: 'Zoom.Zoom', origin: 'auto' }));
+    expect(captureException).toHaveBeenCalledWith(expect.any(Error), undefined, expect.objectContaining({ errorId: 'patch-own-fleet-hold-notify' }));
+  });
+
+  it('one recipient failing does not cost the others their notice', async () => {
+    vi.mocked(resolvePartnerUsersWithPermission).mockResolvedValueOnce(['u1', 'u2']);
+    vi.mocked(createNotification).mockRejectedValueOnce(new Error('bad row')).mockResolvedValueOnce('n-2');
+    await expect(applyOwnFleetHold(input)).resolves.toBe('held');
+    expect(createNotification).toHaveBeenCalledTimes(2);
+    expect(createNotification).toHaveBeenLastCalledWith(expect.objectContaining({
+      userId: 'u2', orgId: null, priority: 'high', dedupeKey: 'patch.version_held:partner-1:winget:zoom.zoom:6.4.1:2027-03-08T00:00:00.000Z',
+    }));
+    expect(captureException).toHaveBeenCalledTimes(1);
   });
 });

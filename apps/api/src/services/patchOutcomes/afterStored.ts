@@ -99,7 +99,11 @@ export async function afterOutcomesStored(input: AfterOutcomesStoredInput): Prom
     await holdFromOwnFleetOutcomes({ orgId, outcomes: input.outcomes });
   } catch (err) {
     // holdFromOwnFleetOutcomes never throws by contract; this is the backstop.
-    console.error('[patchOutcomes] the own-fleet hold evaluation failed', { orgId, deviceId, error: String(err) });
-    captureException(err instanceof Error ? err : new Error(String(err)));
+    console.error('[patchOutcomes] the own-fleet hold evaluation failed', {
+      orgId, deviceId, commandType: input.commandType, outcomes: input.outcomes.length, error: err,
+    });
+    captureException(err instanceof Error ? err : new Error(String(err)), undefined, {
+      errorId: 'patch-own-fleet-hold-backstop', orgId, deviceId,
+    });
   }
 }

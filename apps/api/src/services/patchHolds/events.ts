@@ -55,8 +55,13 @@ export async function publishVersionHoldEvent(kind: VersionHoldEventKind, event:
   } catch (err) {
     console.error(`[patchHolds] publishing ${type} failed; the hold change is already recorded`, {
       partnerId: event.partnerId, provider: event.provider, packageId: event.packageId, version: event.version,
-      error: String(err),
+      error: err,
     });
-    captureException(err instanceof Error ? err : new Error(String(err)));
+    // Not retried: the change is on record, and the next change to the hold publishes again.
+    captureException(err instanceof Error ? err : new Error(String(err)), undefined, {
+      errorId: 'patch-version-hold-event-publish-failed',
+      eventType: type,
+      partnerId: event.partnerId,
+    });
   }
 }
