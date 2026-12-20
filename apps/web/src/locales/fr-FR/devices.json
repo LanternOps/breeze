@@ -4351,13 +4351,15 @@
     },
     "selectionCap": "Au plus {{max}} appareils peuvent être attribués par lot.",
     "partnerRequired": "La zone d'attente appartient à un partenaire. Choisissez une organisation de ce partenaire pour voir ses appareils en attente et ses clés de déploiement.",
+    "technicianRoleNeeded": "La zone d'attente exige un rôle avec devices:write pour lister et attribuer les appareils en attente, et aussi devices:delete pour les rattacher. Demandez-en un à un administrateur complet du partenaire.",
     "mfaRequired": {
       "title": "Connexion avec authentification multifacteur requise",
       "setUp": "La zone d'attente exige une session ouverte avec l'authentification multifacteur. <link>Configurez la MFA dans votre profil</link>, puis reconnectez-vous.",
       "signInAgain": "La zone d'attente exige une session ouverte avec l'authentification multifacteur. Déconnectez-vous et reconnectez-vous avec votre second facteur.",
       "sso": "La zone d'attente exige une session ouverte avec l'authentification multifacteur. Votre organisation vous connecte via un fournisseur d'identité : demandez à votre administrateur d'activer la confiance MFA pour celui-ci, ou enregistrez un facteur dans les paramètres de votre profil.",
       "action": "Cette action exige une session ouverte avec l'authentification multifacteur. Reconnectez-vous avec votre second facteur, puis réessayez."
-    }
+    },
+    "descriptionTechnician": "Ceci est la zone d'attente de votre partenaire. Les appareils inscrits avec une clé de déploiement attendent ici ; vous pouvez les attribuer aux organisations que vous gérez."
   },
   "deployKeys": {
     "title": "Clés de déploiement",
@@ -4470,6 +4472,21 @@
       "retry": "La vérification a expiré. Vérifiez de nouveau.",
       "unavailable": "Impossible de démarrer la vérification. Réessayez.",
       "twoFactorUnavailable": "L'authentification à deux facteurs est désactivée sur ce serveur ; cette action ne peut donc pas être vérifiée."
+    },
+    "technicianTriage": {
+      "title": "Tri par les techniciens",
+      "on": "Activé",
+      "off": "Désactivé",
+      "turnOn": "Activer",
+      "turnOff": "Désactiver",
+      "turnedOn": "Le tri par les techniciens est activé.",
+      "turnedOff": "Le tri par les techniciens est désactivé. Seuls les administrateurs complets du partenaire peuvent attribuer les appareils en attente.",
+      "failed": "Impossible de modifier le tri par les techniciens.",
+      "loadFailed": "Impossible de charger le réglage du tri par les techniciens.",
+      "description": "Tant qu'il est activé, les techniciens limités à des organisations sélectionnées peuvent ouvrir cette zone d'attente et attribuer ou rattacher les appareils en attente aux organisations qu'ils gèrent. Les clés de déploiement, l'expiration et les deux interrupteurs restent aux administrateurs complets du partenaire. L'activer demande un second facteur ; le désactiver prend effet immédiatement.",
+      "exposure": "Chacun de ces techniciens voit tous les appareils en attente du partenaire, y compris le nom d'hôte et le numéro de série d'appareils qui peuvent appartenir à des clients qu'il ne gère pas.",
+      "stepUpIntro": "Cela permet aux techniciens limités à certaines organisations de voir tous les appareils en attente du partenaire ; il faut donc votre second facteur.",
+      "roleNeeded": "Les techniciens ont aussi besoin d'un rôle avec devices:write pour lister et attribuer les appareils en attente, et aussi devices:delete pour les rattacher. Le rôle intégré Partner Technician n'a ni l'un ni l'autre."
     }
   },
   "assignParkedDialog": {
@@ -4517,13 +4534,19 @@
       "DEVICE_IDENTITY_COLLISION": "Nom d'hôte déjà présent sur le site",
       "PARTNER_DEVICE_LIMIT_REACHED": "Limite d'appareils atteinte",
       "STEP_UP_REQUIRED": "Confirmation requise",
-      "ASSIGNMENT_FAILED": "Échec"
+      "ASSIGNMENT_FAILED": "Échec",
+      "TARGET_ORG_ACCESS_DENIED": "Pas une de vos organisations",
+      "PARTNER_WIDE_WRITE_DENIED": "Le tri par les techniciens est désactivé"
     },
     "modeLegend": "Que faire de cet appareil",
     "modeAssign": "Affecter comme nouvel appareil",
     "modeReattach": "Rattacher à {{hostname}} (réinstallation d’une fiche existante)",
     "reattachPending": "Un rattachement de cet appareil est en attente : la nouvelle installation le termine lorsque son agent se connecte. La demande expire le {{expiresAt}}.",
-    "cancelReattachConfirm": "Affecter cet appareil comme nouvel appareil annule son rattachement en attente. Je comprends."
+    "cancelReattachConfirm": "Affecter cet appareil comme nouvel appareil annule son rattachement en attente. Je comprends.",
+    "refusals": {
+      "TARGET_ORG_ACCESS_DENIED": "Vous ne pouvez attribuer des appareils qu'aux organisations que vous gérez.",
+      "PARTNER_WIDE_WRITE_DENIED": "Le tri par les techniciens a été désactivé pour votre partenaire. Demandez à un administrateur complet du partenaire d'attribuer cet appareil."
+    }
   },
   "timeFleet": {
     "title": "Synchronisation de l’heure",
@@ -5402,7 +5425,7 @@
       "user_inactive": "Votre compte n’est pas actif.",
       "permission_denied": "Vous devez avoir l’autorisation de modifier et de retirer des appareils dans les organisations des deux appareils.",
       "org_access_denied": "Vous n’avez pas accès aux organisations des deux appareils.",
-      "full_admin_required": "Rattacher un appareil de la zone d’attente sur la base d’identifiants signalés nécessite un administrateur complet du partenaire.",
+      "full_admin_required": "Rattacher cet appareil sur la base d’identifiants signalés nécessite un administrateur complet du partenaire : il est dans la zone d’attente, ou une clé de déploiement l’y a placé avant son attribution.",
       "partner_mismatch": "Les appareils ne sont plus chez votre partenaire.",
       "MFA_REQUIRED": "Le rattachement nécessite une session ouverte avec l’authentification à deux facteurs. Reconnectez-vous avec votre second facteur.",
       "target_alive": "{{hostname}} est encore utilisé : son installation s’est authentifiée récemment. Un rattachement exige que l’ancienne installation soit silencieuse.",
@@ -5433,7 +5456,8 @@
       "targetKeyChanged": "La clé TPM ne compte pas : l’ancien enregistrement a un changement de clé en attente d’examen.",
       "keysDiffer": "Les deux enregistrements ont des clés TPM différentes.",
       "keyShared": "La clé TPM ne compte pas : un autre appareil de votre partenaire a la même clé (une machine virtuelle clonée, par exemple)."
-    }
+    },
+    "technicianHintBlocked": "Cet appareil a été inscrit avec une clé de déploiement, et cette correspondance repose uniquement sur des identifiants signalés par l'appareil. Un tel rattachement nécessite un administrateur complet du partenaire : demandez-lui, ou attribuez l'appareil comme nouveau."
   },
   "deviceHeaderFacts": {
     "ariaLabel": "Données de l’appareil",

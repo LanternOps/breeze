@@ -79,6 +79,8 @@ import { getPartnersMe } from '../../lib/api/partnersMe';
 import { SERVICE_MANAGEMENT_MODES, useOrgStore, type ServiceManagementMode } from '../../stores/orgStore';
 import { navItemHref } from '../../lib/navGates';
 import { useToolSourcesGate, useFlowsGate, usePreAssignmentGate, useAiOperatorTasksGate } from '../../stores/featuresStore';
+import { useHoldingAreaTriage } from '../../lib/holdingAreaAccess';
+import { hasPermission } from '../../lib/permissions';
 import { useAutopayEnabled } from '../../lib/autopayVisibility';
 import { isNavGateVisible, type NavGateContext } from '../../lib/navGates';
 import { SETTINGS_CATALOG, sidebarSettingsEntries, type SettingsGroup } from '../../lib/settingsCatalog';
@@ -261,6 +263,8 @@ type NavItem = {
   requiresModule?: 'service_management';
   // Hidden unless the user may administer partner-wide state (see navGates.ts).
   requiresPartnerWideAdmin?: boolean;
+  // The holding area: full partner admins, or technicians while technician triage is on (see navGates.ts).
+  requiresHoldingArea?: boolean;
   // Additional permissions the user must all hold (see navGates.ts).
   alsoRequiredPermissions?: readonly PermissionGrant[];
   // #10135: the in-section heading this item sits under (declared once in the
@@ -402,7 +406,7 @@ export const navSections: NavSection[] = [
       { name: 'Sites', labelKey: 'nav.sites', href: '/settings/sites', icon: MapPin, testId: 'nav-sites', requiredPermission: { resource: 'sites', action: 'read' } },
       // Parked devices waiting for assignment — full partner admins only; the
       // pre-assignment routes also require devices:write and organizations:write.
-      { name: 'Unassigned Devices', labelKey: 'nav.unassignedDevices', href: '/devices/unassigned', icon: Inbox, partnerScopeOnly: true, requiresPreAssignment: true, requiresPartnerWideAdmin: true, requiredPermission: { resource: 'devices', action: 'write' }, alsoRequiredPermissions: [{ resource: 'organizations', action: 'write' }] },
+      { name: 'Unassigned Devices', labelKey: 'nav.unassignedDevices', href: '/devices/unassigned', icon: Inbox, partnerScopeOnly: true, requiresPreAssignment: true, requiresHoldingArea: true, requiredPermission: { resource: 'devices', action: 'write' } },
       { name: 'Config Policies', labelKey: 'nav.configPolicies', href: '/configuration-policies', icon: Layers, requiredPermission: { resource: 'devices', action: 'read' } },
       // Three distinct pages: /software is the catalog (Catalog + Deployments),
       // /software-inventory and /software-policies mount SoftwarePage (#7123).
@@ -871,6 +875,14 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
   const { enabled: toolSourcesEnabled } = useToolSourcesGate();
   const { enabled: flowsEnabled } = useFlowsGate();
   const { enabled: preAssignmentEnabled } = usePreAssignmentGate();
+  // #8318 §9: a technician sees the holding area only while the partner's
+  // technician triage is on, which only GET /pre-assignment/access knows.
+  const holdingAreaTriage = useHoldingAreaTriage(
+    preAssignmentEnabled
+      && jwtScope === 'partner'
+      && canManagePartnerWide === false
+      && hasPermission(permissions, 'devices', 'write'),
+  );
   const { enabled: aiOperatorTasksEnabled } = useAiOperatorTasksGate();
   // Hidden features the server previews (/config, loaded by the gates above).
   const previewFeatures = usePreviewFeatures();
@@ -1218,6 +1230,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
     wispEnabled,
     serviceManagementMode,
     canManagePartnerWide,
+    holdingAreaTriage,
     // Extension names from the validated `/extensions/<name>/…` nav hrefs.
     loadedExtensions: extensionNavLinks.map((link) => link.href.split('/')[2]).filter(Boolean),
     previewFeatures,
