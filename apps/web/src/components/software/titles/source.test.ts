@@ -82,11 +82,10 @@ describe('software title source', () => {
   it('a 404 for a site rejects with kind invalid and the not-found text', async () => {
     fetchMock.mockResolvedValue(failing(404));
     const src = createSoftwareTitleSource({ orgId: null, siteId: 's1' });
-    const err = await src
-      .load(src.toServerQuery(state()), new AbortController().signal)
-      .catch((e: unknown) => e as { kind: string; message: string });
-    expect(err.kind).toBe('invalid');
-    expect(err.message).not.toBe('');
+    await expect(src.load(src.toServerQuery(state()), new AbortController().signal)).rejects.toEqual({
+      kind: 'invalid',
+      message: 'This site was not found',
+    });
   });
 
   it('a 500 rejects with kind network and the failed text', async () => {
