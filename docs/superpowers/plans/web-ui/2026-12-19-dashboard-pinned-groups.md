@@ -1,4 +1,5 @@
 ---
+tracking_issue: LanternOps/breeze#14677
 issue: LanternOps/breeze#13139
 ---
 
@@ -370,6 +371,9 @@ shape, and W1 Task 3 pins the counts).
 6. Update `docs/agents/ui-coherence.md` §4 S6 "Today" with the result of this walk.
 
 ## Owner questions
+
+**Rulings at plan approval (owner, 2026-12-20).** The plan is approved: (1) the card sits in the dashboard's bottom row, right column, above Recently viewed; (2) a user may show up to 8 groups.
+
 
 1. **Where does the card sit on the dashboard?**
    - A. In the bottom row's right column, above Recently viewed, beside Recent activity. That is the user's own
