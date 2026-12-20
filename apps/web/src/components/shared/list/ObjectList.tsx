@@ -72,6 +72,8 @@ export interface ObjectListProps<Row, Q = unknown> {
   rowSelection?: boolean;
   /** Shown in the bulk bar when it has no action to offer the viewer (say why, instead of a bare count). */
   bulkEmptyHint?: string;
+  /** How many bulk actions the bar shows as buttons, the rest under More. Defaults to the bar's own (three). */
+  bulkInlineCount?: number;
   /** Row and bulk surfaces. */
   actions?: ObjectAction<Row, Q>[];
   /** The filter toolbar; a function receives the list's filter state. */
@@ -82,6 +84,14 @@ export interface ObjectListProps<Row, Q = unknown> {
   requiresOrg?: boolean;
   /** The order until the user picks one (a saved sort or one in the URL wins). */
   defaultSort?: ListSort;
+  /**
+   * Whether the list can be ordered by this sort key now (the host's state
+   * decides, such as the device class shown). A sort it cannot use is never
+   * sent: one in the URL leaves it, through the list's own URL state and with
+   * no request of its own; a saved one stays saved and applies again once the
+   * key is usable. Absent: every key is usable.
+   */
+  sortAllowed?(key: string): boolean;
   /**
    * What the source reads beyond the list's own state (a preset, a
    * projection's arguments), serialized. A change is another set of rows: it
@@ -167,6 +177,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     isSelectable,
     rowSelection = true,
     bulkEmptyHint,
+    bulkInlineCount,
     actions = [],
     toolbar,
     presetChip,
@@ -181,6 +192,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     arrangeRows,
     onForbiddenChange,
     defaultSort,
+    sortAllowed,
     sourceKey = '',
     testId,
   } = props;
@@ -211,8 +223,12 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     defaultPageSize: DEFAULT_PAGE_SIZE,
   });
   const pageSize = hash.pageSize ?? prefs.preferences.pageSize;
-  const ownSort: ListSort | null = prefs.preferences.sort ?? defaultSort ?? null;
-  const sort: ListSort | null = hash.sort ?? ownSort;
+  const sortUsable = (s: ListSort | null): s is ListSort => s !== null && (!sortAllowed || sortAllowed(s.key));
+  const ownSortCandidate: ListSort | null = prefs.preferences.sort ?? defaultSort ?? null;
+  // A sort the host cannot use now is left out of the order; a saved one stays saved (`sortAllowed`).
+  const ownSort: ListSort | null = sortUsable(ownSortCandidate) ? ownSortCandidate : null;
+  const hashSortUsable = hash.sort === null || sortUsable(hash.sort);
+  const sort: ListSort | null = (hashSortUsable ? hash.sort : null) ?? ownSort;
 
   const visibleSet = useMemo(() => new Set(prefs.visibleColumnIds), [prefs.visibleColumnIds]);
   const { shown, chooserItems } = useMemo(
@@ -230,6 +246,14 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     if (inUrl.sort === null && ownSort) patch.sort = ownSort;
     if (patch.pageSize !== undefined || patch.sort !== undefined) update(patch);
   }, [hashOptions, prefs.preferences.pageSize, ownSort?.key, ownSort?.dir, update]);
+
+  // A sort in the URL the host cannot use leaves it (or gives way to the own
+  // sort, so a copied link still carries the order shown). The query already
+  // leaves it out, so this sends no request of its own; preferences are kept.
+  useIsomorphicLayoutEffect(() => {
+    if (hashSortUsable) return;
+    update({ sort: ownSort });
+  }, [hashSortUsable, ownSort?.key, ownSort?.dir, update]);
 
   // Another set of rows starts at page 1. A layout effect, so the request for
   // the new set (a passive effect) never carries the old page.
@@ -564,6 +588,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           onClear={selection.clear}
           unavailable={data.error ? t('list.bulk.unavailable') : null}
           emptyHint={bulkEmptyHint}
+          inlineCount={bulkInlineCount}
           testId={`${testId}-bulk`}
         />
       )}
