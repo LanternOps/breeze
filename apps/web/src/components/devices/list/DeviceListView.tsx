@@ -553,11 +553,14 @@ export function DeviceListView(props: DeviceListViewProps) {
       ? all.filter((col) => defaultColumns.includes(col.id) || extraColumns?.some((extra) => extra.id === col.id))
       : all;
     const forClass = columnsForClass(offered, listClass, sortNotForClass);
-    // Every row of an org-scoped list is one org's: the column is off whatever the switcher says.
-    if (!orgScoped) return forClass;
-    return forClass.map((col) =>
-      col.id === 'organization' ? { ...col, available: () => ({ reason: organizationHidden }) } : col,
-    );
+    // The Organization column follows the list's own scope, not the header switcher
+    // the column reads by default: every row of an org-scoped list is one org's, so
+    // it is off; a list of every organization (a partner-wide group's members, with
+    // one organization in the switcher) spans them, so it is on (#14316).
+    const organizationAvailable: NonNullable<ListColumn<DeviceRow>['available']> = orgScoped
+      ? () => ({ reason: organizationHidden })
+      : () => true;
+    return forClass.map((col) => (col.id === 'organization' ? { ...col, available: organizationAvailable } : col));
   }, [deviceColumns, extraColumns, review.columns, staticRows, defaultColumns, listClass, sortNotForClass, orgScoped, organizationHidden]);
 
   const { can, permissions } = usePermissions();
