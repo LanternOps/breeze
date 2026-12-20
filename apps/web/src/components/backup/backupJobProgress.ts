@@ -108,20 +108,20 @@ export function reportedPhase(job: JobPhaseFields) {
 
 export function reportedPhaseLabel(phase: string | null | undefined, t: TFunction<'backup'>): string | null {
   switch (phase) {
-    case 'waiting_for_previous_writer': return t('seedSeries.waiting_for_previous_writer');
-    case 'preparing': return t('seedSeries.preparing');
-    case 'inventorying': return t('seedSeries.inventorying');
-    case 'scanning': return t('deviceBackupTab.activePhase.scanning');
-    case 'checking': return t('seedSeries.checking');
-    case 'recovering': return t('deviceBackupTab.activePhase.checking');
-    case 'uploading': return t('seedJobs.uploading');
-    case 'publishing': return t('seedSeries.publishing');
+    case 'waiting_for_previous_writer': return t('backup:seedSeries.waiting_for_previous_writer');
+    case 'preparing': return t('backup:seedSeries.preparing');
+    case 'inventorying': return t('backup:seedSeries.inventorying');
+    case 'scanning': return t('backup:deviceBackupTab.activePhase.scanning');
+    case 'checking': return t('backup:seedSeries.checking');
+    case 'recovering': return t('backup:deviceBackupTab.activePhase.checking');
+    case 'uploading': return t('backup:seedJobs.uploading');
+    case 'publishing': return t('backup:seedSeries.publishing');
     default: return null;
   }
 }
 
 export function writerWaitLabel(ms: number, t: TFunction<'backup'>): string {
-  return t('seedSeries.waitRemaining', { minutes: Math.ceil(ms / MINUTE_MS) });
+  return t('backup:seedSeries.waitRemaining', { minutes: Math.ceil(ms / MINUTE_MS) });
 }
 
 export function phaseWithWait(job: JobPhaseFields, t: TFunction<'backup'>): string | null {
