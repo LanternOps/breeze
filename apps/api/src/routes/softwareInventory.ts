@@ -17,6 +17,7 @@ import {
 } from '../services/softwareInventoryPolicy';
 
 import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
+import { registerSoftwareInventoryBulkRoutes } from './softwareInventoryBulk';
 export const softwareInventoryRoutes = new Hono();
 const requireSoftwareInventoryRead = requirePermission(
   PERMISSIONS.DEVICES_READ.resource,
@@ -196,6 +197,17 @@ softwareInventoryRoutes.post('/clear', requireSoftwareInventoryWrite, requireMfa
     audit: routeAudit(c),
   });
   return c.json(result.body, result.status);
+});
+
+// ============================================
+// POST /bulk, POST /query/targets — many titles at once (#7947)
+// ============================================
+
+registerSoftwareInventoryBulkRoutes(softwareInventoryRoutes, {
+  requireRead: requireSoftwareInventoryRead,
+  requireWrite: requireSoftwareInventoryWrite,
+  resolveInventoryWriteOrg,
+  routeAudit,
 });
 
 // ============================================
