@@ -444,11 +444,13 @@ suite software tests apps/api/src/__tests__/integration/software[!a-z0-9]*
 suite software sources apps/api/src/services/software*
 suite software sources apps/api/src/routes/software*
 suite software sources apps/api/src/jobs/software*
+suite software sources apps/api/src/services/fleetDeployment*
 # import evidence: owned by another suite and imported by a test here
 suite software sources apps/api/src/routes/agents/helpers.ts
 suite software sources apps/api/src/services/deviceDeletion.ts
 suite software sources apps/api/src/services/deviceHierarchy.ts
 suite software sources apps/api/src/services/devicePolicySet.ts
+suite software sources apps/api/src/services/orgMerge.ts
 
 # ── ticket ──
 suite ticket tests apps/api/src/__tests__/integration/ticket[!a-z0-9]*
