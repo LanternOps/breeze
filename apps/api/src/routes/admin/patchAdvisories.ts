@@ -7,6 +7,8 @@
  *   POST /admin/patch-advisories/:id/withdraw  candidate | active → withdrawn, reason required (MFA, audited)
  *   GET  /admin/patch-advisories/feed-status   the signed feed's configuration (never a key) and cursor
  *   POST /admin/patch-advisories/feed-sync     queue one feed sync now (MFA, audited) (#14137)
+ *   POST /admin/patch-advisories/:id/publish-approval  approve or revoke publication in the signed feed (MFA, audited) (#14138)
+ *   GET  /admin/patch-advisories/export        what the feed publisher would read from this instance (MFA) (#14138)
  *
  * Mounted under `platformAdminMiddleware` (routes/admin/index.ts). `patch_advisories` is
  * instance-level and system-only for everything but active and withdrawn rows, so every read and
@@ -33,6 +35,7 @@ import { advisoryThresholds } from '../../services/patchAdvisories/thresholds';
 import { readPatchAdvisoryFeedConfig } from '../../services/patchAdvisories/feedConfig';
 import { readPatchAdvisoryFeedStatus } from '../../services/patchAdvisories/feedSync';
 import { enqueuePatchAdvisoryFeedSyncNow } from '../../jobs/patchAdvisoryFeedSync';
+import { loadFeedExport } from '../../services/patchAdvisories/feedEntry';
 
 export const patchAdvisoryAdminRoutes = new Hono();
 
@@ -44,6 +47,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const listQuerySchema = z.object({ state: z.enum(PATCH_ADVISORY_STATES).optional() }).strict();
 const idParamSchema = z.object({ id: z.string().guid() });
 export const withdrawBodySchema = z.strictObject({ reason: z.string().trim().min(3).max(500) });
+export const publishApprovalBodySchema = z.strictObject({ approved: z.boolean() });
 
 function withAdminSystemScope<T>(fn: () => Promise<T>, label: string): Promise<T> {
   return runOutsideDbContext(() => withSystemDbAccessContext(fn, label));
@@ -354,4 +358,113 @@ patchAdvisoryAdminRoutes.post('/feed-sync', requireMfa(), async (c) => {
   }, 'patchAdvisory.feedSync');
   markRequestAuditWritten();
   return c.json({ data: { queued: true } }, 202);
+});
+
+type PublishRow = {
+  id: string;
+  origin: 'instance' | 'feed';
+  source: string;
+  package_id: string;
+  version: string;
+  severity: string;
+  state: PatchAdvisoryState;
+  expires_at: Date | string;
+  publish_state: 'none' | 'approved';
+};
+
+type PublishOutcome =
+  | { ok: true; row: PublishRow }
+  | { ok: false; status: 404 | 409; error: string; code: string };
+
+function toPublishResponse(row: PublishRow) {
+  return {
+    id: row.id,
+    origin: row.origin,
+    provider: row.source,
+    packageId: row.package_id,
+    version: row.version,
+    severity: row.severity,
+    state: row.state,
+    expiresAt: iso(row.expires_at),
+    publishState: row.publish_state,
+  };
+}
+
+// POST /admin/patch-advisories/:id/publish-approval (#14138, spec §10.1). The first of two people:
+// a platform admin approves an advisory for the signed feed; the publisher workflow's protected
+// deployment is the second. Only an active, unexpired advisory this instance computed can be
+// approved: a feed row is never re-published. Revoking is allowed in any state and drops the row
+// from the export. `reviewed_by` is left alone (it records who activated or withdrew the row); the
+// audit row records who approved or revoked.
+patchAdvisoryAdminRoutes.post(
+  '/:id/publish-approval',
+  requireMfa(),
+  zValidator('param', idParamSchema),
+  zValidator('json', publishApprovalBodySchema),
+  async (c) => {
+    const { id } = c.req.valid('param');
+    const { approved } = c.req.valid('json');
+    const auth = c.get('auth');
+    const target = approved ? 'approved' : 'none';
+    let audited = false;
+    const outcome = await withAdminSystemScope<PublishOutcome>(async () => {
+      const [current] = [...await db.execute<PublishRow>(sql`
+        SELECT id, origin, source, package_id, version, severity, state, expires_at, publish_state
+          FROM patch_advisories WHERE id = ${id}::uuid FOR UPDATE
+      `)];
+      if (!current) return { ok: false, status: 404, error: 'Advisory not found', code: 'not_found' };
+      if (current.publish_state === target) return { ok: true, row: current };
+      if (approved) {
+        if (current.origin !== 'instance') {
+          return { ok: false, status: 409, error: 'An advisory received from the feed cannot be published again', code: 'feed_origin' };
+        }
+        if (current.state !== 'active') {
+          return { ok: false, status: 409, error: `Only an active advisory can be approved for publication; this advisory is ${current.state}`, code: 'not_active' };
+        }
+        if (new Date(iso(current.expires_at)!).getTime() <= Date.now()) {
+          return { ok: false, status: 409, error: 'This advisory has expired', code: 'expired' };
+        }
+      }
+
+      const [row] = [...await db.execute<PublishRow>(sql`
+        UPDATE patch_advisories SET publish_state = ${target}, updated_at = now()
+         WHERE id = ${id}::uuid
+        RETURNING id, origin, source, package_id, version, severity, state, expires_at, publish_state
+      `)];
+      if (!row) throw new Error('patch advisory update returned no row');
+
+      const { actorType = 'user', partnerId: _partnerId, trigger: _trigger, ...audit } = buildAuditLogParams(c, {
+        orgId: null,
+        action: approved ? 'patch.advisory.publish_approve' : 'patch.advisory.publish_revoke',
+        resourceType: 'patch_advisory',
+        resourceId: row.id,
+        resourceName: `${row.package_id} ${row.version}`,
+        actorType: 'user',
+        actorId: auth.user.id,
+        actorEmail: auth.user.email,
+        result: 'success',
+        details: {
+          provider: row.source,
+          packageId: row.package_id,
+          version: row.version,
+          state: row.state,
+          from: current.publish_state,
+          to: row.publish_state,
+        },
+      });
+      await db.insert(auditLogs).values({ actorType, ...audit, orgId: null, partnerId: null });
+      audited = true;
+      return { ok: true, row };
+    }, 'patchAdvisory.publishApproval');
+    if (!outcome.ok) return c.json({ error: outcome.error, code: outcome.code }, outcome.status);
+    if (audited) markRequestAuditWritten();
+    return c.json({ data: toPublishResponse(outcome.row) });
+  },
+);
+
+// GET /admin/patch-advisories/export (#14138, spec §10.1): the same body the publisher reads through
+// the token-gated internal route, for a platform admin to check before running the workflow.
+patchAdvisoryAdminRoutes.get('/export', requireMfa(), async (c) => {
+  c.header('Cache-Control', 'no-store');
+  return c.json(await loadFeedExport());
 });

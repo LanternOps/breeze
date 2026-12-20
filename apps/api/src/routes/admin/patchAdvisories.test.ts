@@ -33,6 +33,8 @@ const enqueueFeedSync = vi.hoisted(() => vi.fn(async () => true));
 const readFeedStatus = vi.hoisted(() => vi.fn());
 vi.mock('../../jobs/patchAdvisoryFeedSync', () => ({ enqueuePatchAdvisoryFeedSyncNow: enqueueFeedSync }));
 vi.mock('../../services/patchAdvisories/feedSync', () => ({ readPatchAdvisoryFeedStatus: readFeedStatus }));
+const loadFeedExport = vi.hoisted(() => vi.fn());
+vi.mock('../../services/patchAdvisories/feedEntry', () => ({ loadFeedExport }));
 
 import { patchAdvisoryAdminRoutes } from './patchAdvisories';
 import { db } from '../../db';
@@ -371,5 +373,130 @@ describe('patch advisory feed routes (#14137)', () => {
     const res = await mountApp().request('/admin/patch-advisories/feed-sync', { method: 'POST' });
     expect(res.status).toBe(503);
     expect(auditValues).not.toHaveBeenCalled();
+  });
+});
+
+describe('publication approval and export (#14138)', () => {
+  const url = `/admin/patch-advisories/${ADV_ID}/publish-approval`;
+
+  function publishRow(overrides: Record<string, unknown> = {}) {
+    return {
+      id: ADV_ID,
+      origin: 'instance',
+      source: 'winget',
+      package_id: 'Mozilla.Firefox',
+      version: '128.0.1',
+      severity: 'removes_app',
+      state: 'active',
+      expires_at: FUTURE,
+      publish_state: 'none',
+      ...overrides,
+    };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mfaSatisfied = true;
+    auditValues.mockResolvedValue(undefined);
+  });
+
+  it('requires MFA', async () => {
+    mfaSatisfied = false;
+    const res = await post(mountApp(), url, { approved: true });
+    expect(res.status).toBe(403);
+    expect(db.execute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['missing body', undefined],
+    ['empty object', {}],
+    ['a string', { approved: 'true' }],
+    ['extra key', { approved: true, note: 'looks bad' }],
+  ])('rejects %s with 400 and no db call', async (_label, body) => {
+    const res = await post(mountApp(), url, body);
+    expect(res.status).toBe(400);
+    expect(db.execute).not.toHaveBeenCalled();
+  });
+
+  it('404s when the advisory does not exist', async () => {
+    (db.execute as any).mockResolvedValueOnce([]);
+    const res = await post(mountApp(), url, { approved: true });
+    expect(res.status).toBe(404);
+    expect(auditValues).not.toHaveBeenCalled();
+  });
+
+  it('approves an active instance advisory, sets publish_state and writes one audit row', async () => {
+    (db.execute as any)
+      .mockResolvedValueOnce([publishRow()])
+      .mockResolvedValueOnce([publishRow({ publish_state: 'approved' })]);
+    const res = await post(mountApp(), url, { approved: true });
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toMatchObject({ id: ADV_ID, publishState: 'approved', state: 'active', origin: 'instance' });
+    const lock = render((db.execute as any).mock.calls[0][0]);
+    expect(lock.sql).toContain('FOR UPDATE');
+    const update = render((db.execute as any).mock.calls[1][0]);
+    expect(update.sql).toContain('publish_state');
+    expect(update.params).toContain('approved');
+    expect(update.sql).not.toContain('reviewed_by');
+    expect(auditValues).toHaveBeenCalledTimes(1);
+    expect(auditValues.mock.calls[0]![0]).toMatchObject({
+      action: 'patch.advisory.publish_approve',
+      resourceType: 'patch_advisory',
+      resourceId: ADV_ID,
+      orgId: null,
+      partnerId: null,
+    });
+    expect(markRequestAuditWritten).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a feed-origin row', { origin: 'feed' }, 'feed_origin'],
+    ['a candidate', { state: 'candidate' }, 'not_active'],
+    ['a withdrawn row', { state: 'withdrawn' }, 'not_active'],
+    ['an expired row', { state: 'expired' }, 'not_active'],
+    ['an active row past its expiry', { expires_at: PAST }, 'expired'],
+  ])('409s approving %s and issues no UPDATE', async (_label, overrides, code) => {
+    (db.execute as any).mockResolvedValueOnce([publishRow(overrides)]);
+    const res = await post(mountApp(), url, { approved: true });
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe(code);
+    expect(db.execute).toHaveBeenCalledTimes(1);
+    expect(auditValues).not.toHaveBeenCalled();
+  });
+
+  it('revokes an approval in any state, with an audit row', async () => {
+    (db.execute as any)
+      .mockResolvedValueOnce([publishRow({ state: 'withdrawn', publish_state: 'approved' })])
+      .mockResolvedValueOnce([publishRow({ state: 'withdrawn', publish_state: 'none' })]);
+    const res = await post(mountApp(), url, { approved: false });
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.publishState).toBe('none');
+    expect(render((db.execute as any).mock.calls[1][0]).params).toContain('none');
+    expect(auditValues.mock.calls[0]![0]).toMatchObject({ action: 'patch.advisory.publish_revoke' });
+  });
+
+  it('is a no-op without an audit row when the state already matches', async () => {
+    (db.execute as any).mockResolvedValueOnce([publishRow({ publish_state: 'approved' })]);
+    const res = await post(mountApp(), url, { approved: true });
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.publishState).toBe('approved');
+    expect(db.execute).toHaveBeenCalledTimes(1);
+    expect(auditValues).not.toHaveBeenCalled();
+  });
+
+  it('GET /export requires MFA', async () => {
+    mfaSatisfied = false;
+    const res = await mountApp().request('/admin/patch-advisories/export');
+    expect(res.status).toBe(403);
+    expect(loadFeedExport).not.toHaveBeenCalled();
+  });
+
+  it('GET /export returns the export, never cached', async () => {
+    const body = { schemaVersion: 1, generatedAt: '2026-12-20T00:00:00.000Z', entries: [] };
+    loadFeedExport.mockResolvedValueOnce(body);
+    const res = await mountApp().request('/admin/patch-advisories/export');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(await res.json()).toEqual(body);
   });
 });
