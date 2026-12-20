@@ -3,9 +3,7 @@ import { backupJobs } from '../db/schema';
 
 // Project just the activity. Older jobs have only the seed-specific phase.
 export function reportedBackupPhase(result: SQL) {
-  return sql<string | null>`COALESCE(${result}->>'jobPhase', CASE ${result}->>'seedPhase'
-    WHEN 'seeding' THEN 'uploading' WHEN 'reconciling' THEN 'uploading'
-    ELSE ${result}->>'seedPhase' END)`;
+  return sql<string | null>`${result}->>'jobPhase'`;
 }
 
 // Update the live row so a concurrent warning or seed counter survives.

@@ -120,6 +120,7 @@ type BackupCommandResult struct {
 type BackupProgress struct {
 	CommandID       string `json:"commandId"`
 	Phase           string `json:"phase"`
+	Activity        string `json:"activity,omitempty"`
 	WriterWaitUntil string `json:"writerWaitUntil,omitempty"`
 	Current         int64  `json:"current"` // bytes done (backup_run) — restore keeps its existing meaning
 	Total           int64  `json:"total"`   // bytes total

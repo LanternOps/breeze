@@ -26,9 +26,10 @@ const job = (overrides: Partial<Job> = {}): Job => ({
 
 describe('DeviceBackupActiveJobs', () => {
   it.each([
-    ['preparing', 'Downloading the previous checkpoint’s file list'],
+    ['preparing', 'Downloading the previous backup’s file list'],
     ['inventorying', 'Counting files'],
     ['scanning', 'Scanning files'],
+    ['checking', 'Checking files'],
     ['recovering', 'Checking data already uploaded'],
     ['uploading', 'Uploading'],
     ['publishing', 'Publishing backup'],
@@ -242,6 +243,15 @@ describe('DeviceBackupActiveJobs', () => {
         resumedAt: '2026-11-04T19:00:10.000Z',
         ...overrides,
       });
+
+    it.each([
+      ['uploading', 'checking', 'Checking files'],
+      ['publishing', 'publishing', 'Publishing backup'],
+    ])('shows the check pass unless %s is more specific', (phase, displayed, label) => {
+      render(<DeviceBackupActiveJobs jobs={[checking({ phase })]} />);
+      expect(screen.getByTestId('device-backup-active-job')).toHaveAttribute('data-phase', displayed);
+      expect(screen.getByTestId('device-backup-active-job-phase')).toHaveTextContent(label);
+    });
 
     it('says the run is checking uploaded data and shows the checked amount, with no 0% or 0 B processed', () => {
       render(<DeviceBackupActiveJobs jobs={[checking()]} />);

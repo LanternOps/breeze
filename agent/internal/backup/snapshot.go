@@ -1256,6 +1256,9 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 	var plannedBytes int64
 	if planner, ok := unwrapProvider(provider).(providers.UploadPlanner); ok {
 		recoverer = recoveryFor(journal, planner)
+		if len(prevIndex) > 0 {
+			options.phases.start("checking")
+		}
 		plannedDecisions = make([]plannedDecision, len(files))
 		claims := keyClaims.clone()
 		var entries []providers.PlannedUpload
@@ -1293,9 +1296,12 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 			plannedBytes += max(file.size, 0)
 		}
 		if ctx.Err() == nil {
+			if len(prevIndex) > 0 {
+				options.phases.afterCheck(journal)
+			}
 			if recoverer != nil {
 				remaining = entries
-				defer recoverer.PrepareRecovery(ctx, nil)
+				defer func() { _ = recoverer.PrepareRecovery(ctx, nil) }()
 				ahead.scan = newRecoveryScan(recoverer)
 				defer ahead.stop()
 				prefetch()
@@ -2876,7 +2882,14 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		recovery.id = snapshot.ID
 		defer recovery.finish()
 	}
+	_, planner := unwrapProvider(provider).(providers.UploadPlanner)
+	if planner && baseCount > 0 {
+		options.phases.start("checking")
+	}
 	decisions, err := pass.join(ctx, walk, base)
+	if planner && baseCount > 0 && err == nil {
+		options.phases.afterCheck(journal)
+	}
 	if err != nil {
 		if endsRun(err) {
 			message := runEndMessage(err, seed != nil, journal != nil)
@@ -3029,7 +3042,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	// including completions out of order while draining a stopped run.
 	var uploaded int
 	if r := recoveryFor(journal, decisions.planner); r != nil {
-		defer r.PrepareRecovery(ctx, nil)
+		defer func() { _ = r.PrepareRecovery(ctx, nil) }()
 	} else if recovery.finish() {
 		options.phases.start("uploading")
 	}

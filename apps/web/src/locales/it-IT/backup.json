@@ -30,7 +30,8 @@
   "seedSeries": {
     "title": "Backup iniziale",
     "waiting_for_previous_writer": "In attesa della fine della sessione di backup precedente",
-    "preparing": "Download dell’elenco dei file del punto di controllo precedente",
+    "preparing": "Download dell’elenco dei file del backup precedente",
+    "checking": "Verifica dei file",
     "publishing": "Pubblicazione del backup",
     "recalculating": "{{size}} salvati (ricalcolo in corso)",
     "waitRemaining": "mancano al massimo {{minutes}} min",

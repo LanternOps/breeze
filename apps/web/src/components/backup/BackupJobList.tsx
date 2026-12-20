@@ -107,6 +107,7 @@ type BackupJob = JobPhaseFields & {
   // Live-progress fields (running rows). null when the agent never reported
   // progress (legacy agent) — the UI falls back to an indeterminate bar.
   transferredSize: number | null;
+  verifiedSize: number | null;
   totalSizeBytes: number | null;
   fileCount: number | null;
   totalFiles: number | null;
@@ -235,6 +236,7 @@ function mapJob(raw: BackupJobRaw, t: TFunction<'backup'>): BackupJob {
     duration: formatDuration(raw.startedAt, raw.completedAt),
     size: raw.totalSize ? formatBytes(raw.totalSize) : '--',
     transferredSize: raw.transferredSize ?? null,
+    verifiedSize: raw.verifiedSize ?? null,
     totalSizeBytes: raw.totalSize ?? null,
     fileCount: raw.fileCount ?? null,
     totalFiles: raw.totalFiles ?? null,

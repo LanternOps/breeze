@@ -524,3 +524,20 @@ func TestReconcileProgressMarker(t *testing.T) {
 		t.Fatalf("missing progress frames: %+v", frames)
 	}
 }
+
+func TestDedupeCheckActivity(t *testing.T) {
+	src := createTempFile(t, t.TempDir(), "edited", "after")
+	prev := &Snapshot{ID: "prev", Files: []SnapshotFile{{SourcePath: src, BackupPath: "prev/files/edited.gz", Size: 5, ModTime: time.Unix(1, 0), Checksum: digestBytes([]byte("befor")).SHA256}}}
+	files := []backupFile{{sourcePath: src, snapshotPath: "edited", size: 5, modTime: time.Unix(2, 0)}}
+	var sequence []string
+	phases := &runPhases{reporting: &seedReporting{}, report: func(p RunProgress) {
+		if len(sequence) == 0 || sequence[len(sequence)-1] != p.Phase {
+			sequence = append(sequence, p.Phase)
+		}
+	}}
+	phases.start("uploading")
+	_, err := createSnapshotWithProgress(t.Context(), &plannerMockProvider{mockProvider: newMockProvider()}, files, phases.progress, nil, prev, nil, func(o *createSnapshotOptions) { o.phases = phases })
+	if err != nil || fmt.Sprint(sequence) != "[uploading checking uploading publishing]" {
+		t.Fatalf("activities %v, err %v", sequence, err)
+	}
+}

@@ -1,3 +1,5 @@
+import { sql } from 'drizzle-orm';
+import { reportedBackupPhase } from './backupWriterPhase';
 import { readFileSync } from 'node:fs';
 import { boundCriticalResultLists } from './agentCommandResultValidation';
 import { PgDialect } from 'drizzle-orm/pg-core';
@@ -101,6 +103,12 @@ describe('applyBackupProgress', () => {
     findForeignSnapshotClaimMock.mockResolvedValue(null);
   });
 
+  it('projects activity independently of legacy seed diagnostics', () => {
+    const projection = new PgDialect().sqlToQuery(reportedBackupPhase(sql`seed_result`));
+    expect(projection.sql).toContain("->>'jobPhase'");
+    expect(projection.sql).not.toContain('seedPhase');
+  });
+
   it.each(['off', 'on'])('preserves ordinary backup progress without seed capability (%s)', async (flag) => {
     vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', flag);
     try {
@@ -116,13 +124,10 @@ describe('applyBackupProgress', () => {
       expect(result).toEqual({ applied: true });
       const set = update.set.mock.calls[0][0];
       expect(set).toEqual({
-        seedResult: expect.anything(),
         status: 'running', transferredSize: 44, fileCount: 2, verifiedFiles: 1,
         startedAt: expect.anything(), lastProgressAt: expect.anything(),
         lastKeepaliveAt: expect.any(Date), updatedAt: expect.any(Date),
       });
-      const frame = new PgDialect().sqlToQuery(set.seedResult);
-      expect(frame.params).toContain('{"seedPhase":"uploading"}');
       expect(JSON.stringify(set.lastProgressAt)).not.toContain('seed');
     } finally {
       vi.unstubAllEnvs();
@@ -151,10 +156,11 @@ describe('applyBackupProgress', () => {
     ]) as any);
     const update = updateChain([{ id: JOB_UUID }]);
     vi.mocked(db.update).mockReturnValue(update as any);
-    const progress = {phase: 'waiting_for_previous_writer', writerWaitUntil: '2026-08-01T00:00:00Z'};
+    const progress = {activity: 'waiting_for_previous_writer', writerWaitUntil: '2026-08-01T00:00:00Z'};
     await applyBackupProgress({agentId: 'agent-1', commandId: JOB_UUID, progress});
     const merge = new PgDialect().sqlToQuery(update.set.mock.calls[0][0].seedResult);
-    expect(merge.params).toContain(JSON.stringify({seedPhase: progress.phase, writerWaitUntil: progress.writerWaitUntil}));
+    expect(merge.sql).toContain('IS DISTINCT FROM');
+    expect(merge.params).toContain(JSON.stringify({jobPhase: progress.activity, writerWaitUntil: progress.writerWaitUntil}));
   });
 
   describe('seed inventory progress', () => {
@@ -169,14 +175,20 @@ describe('applyBackupProgress', () => {
       return update.set.mock.calls[0][0];
     }
 
-    it.each(['preparing', 'recovering', 'scanning', 'uploading', 'publishing', 'inventorying'])('stores the running phase %s', async phase => {
-      const set = await apply({phase});
+    it.each(['preparing', 'recovering', 'checking', 'scanning', 'uploading', 'publishing', 'inventorying'])('stores the running phase %s', async phase => {
+      const set = await apply({phase: 'uploading', activity: phase});
       expect(new PgDialect().sqlToQuery(set.seedResult).params).toContain(JSON.stringify({jobPhase: phase}));
     });
 
-    it.each(['inventorying', 'publishing'])('prefers the older helper’s %s signal over its generic upload frame', async seedPhase => {
+    it.each(['inventorying', 'publishing'])('keeps legacy %s diagnostic separate from activity', async seedPhase => {
       const set = await apply({phase: 'uploading', seedPhase, writerWaitUntil: 'invalid'});
-      expect(new PgDialect().sqlToQuery(set.seedResult).params).toContain(JSON.stringify({seedPhase, jobPhase: seedPhase}));
+      expect(new PgDialect().sqlToQuery(set.seedResult).params).toContain(JSON.stringify({seedPhase}));
+    });
+
+    it('drops an unknown activity while accepting counters', async () => {
+      const set = await apply({phase: 'uploading', activity: 'unknown', filesDone: 3});
+      expect(set.fileCount).toBe(3);
+      expect(set.seedResult).toBeUndefined();
     });
 
     it('keeps the helper deadline with the wait', async () => {

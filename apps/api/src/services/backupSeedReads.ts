@@ -17,19 +17,19 @@ import { resolveSnapshotProviderConfig } from './recoveryBootstrap';
 
 type Series = typeof backupSeedSeries.$inferSelect;
 
-type ActiveSlice = {phase: string | null; writerWaitUntil: string | null};
+type ActiveSlice = {waiting?: boolean; phase: string | null; writerWaitUntil: string | null};
 
 export function seedSeriesView(s: Series & {
   writerPhase?: string | null;
   activeJob?: ActiveSlice | null;
   checkpointBytes?: number | null;
 }) {
-  const jobPhase = s.activeJob?.phase ?? s.writerPhase ?? undefined;
-  const waiting = jobPhase === 'waiting_for_previous_writer';
+  const jobPhase = s.activeJob?.phase ?? undefined;
+  const waiting = jobPhase ? jobPhase === 'waiting_for_previous_writer' : s.activeJob?.waiting || s.writerPhase === 'waiting_for_previous_writer';
   return {
     id: s.id, deviceId: s.deviceId, configId: s.configId, featureLinkId: s.featureLinkId,
     jobPhase,
-    writerPhase: waiting ? jobPhase : undefined,
+    writerPhase: waiting ? 'waiting_for_previous_writer' : undefined,
     writerWaitUntil: waiting ? s.activeJob?.writerWaitUntil : undefined,
     backupMode: s.backupMode, phase: s.phase, hold: s.hold, holdReason: s.holdReason,
     epoch: s.epoch, nextOrdinal: s.nextOrdinal, baseSnapshotDbId: s.baseSnapshotDbId,
@@ -49,6 +49,15 @@ function deviceSiteCondition(allowedSiteIds: readonly string[] | undefined) {
 
 type Scope = { orgId: string; allowedSiteIds?: readonly string[]; deviceCondition?: SQL };
 
+// Display only. A changed filter must leave the promotion floor unset.
+const checkpointSize = sql`CASE WHEN ${backupSeedSeries.bytesCovered} IS NULL THEN (
+  SELECT b.size FROM backup_snapshots b WHERE b.id = ${backupSeedSeries.baseSnapshotDbId}
+    AND b.seed_series_id = ${backupSeedSeries.id} AND b.coverage_kind = 'seed_checkpoint'
+    AND b.org_id = ${backupSeedSeries.orgId} AND b.device_id = ${backupSeedSeries.deviceId}
+) END`;
+// Nest the expression so Drizzle keeps outer column qualifiers in UPDATE RETURNING.
+export const checkpointBytes = sql<number | null>`${checkpointSize}`.mapWith(Number);
+
 export async function listOpenSeedSeries(
   { orgId, allowedSiteIds, deviceCondition }: Scope, deviceId?: string, limit?: number,
 ) {
@@ -63,18 +72,14 @@ export async function listOpenSeedSeries(
     // The wait belongs to the active job. Keep the durable series phase intact.
     activeJob: sql<ActiveSlice | null>`(
       SELECT jsonb_build_object('phase', ${reportedBackupPhase(sql`j.seed_result`)},
+        'waiting', j.seed_result->>'seedPhase' = 'waiting_for_previous_writer',
         'writerWaitUntil', j.seed_result->>'writerWaitUntil')
       FROM backup_jobs j
       WHERE j.seed_series_id = ${backupSeedSeries.id} AND j.org_id = ${backupSeedSeries.orgId}
         AND j.device_id = ${backupSeedSeries.deviceId} AND j.status = 'running'
       ORDER BY j.created_at DESC, j.id DESC LIMIT 1
     )`,
-    // Display only. A changed filter must leave the promotion floor unset.
-    checkpointBytes: sql<number | null>`CASE WHEN ${backupSeedSeries.bytesCovered} IS NULL THEN (
-      SELECT b.size FROM backup_snapshots b WHERE b.id = ${backupSeedSeries.baseSnapshotDbId}
-        AND b.seed_series_id = ${backupSeedSeries.id} AND b.coverage_kind = 'seed_checkpoint'
-        AND b.org_id = ${backupSeedSeries.orgId} AND b.device_id = ${backupSeedSeries.deviceId}
-    ) END`.mapWith(Number),
+    checkpointBytes,
   }).from(backupSeedSeries)
     .innerJoin(devices, eq(devices.id, backupSeedSeries.deviceId))
     .where(and(eq(backupSeedSeries.orgId, orgId), scope, isNull(backupSeedSeries.closedAt),

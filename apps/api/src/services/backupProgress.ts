@@ -49,6 +49,8 @@ const seedProgressFields = {
 export const backupProgressPayloadSchema = z.object({
   ...seedProgressFields,
   phase: z.string().optional(),
+  activity: z.enum(['waiting_for_previous_writer', 'preparing', 'inventorying', 'scanning',
+    'recovering', 'checking', 'uploading', 'publishing']).optional().catch(undefined),
   writerWaitUntil: z.string().max(40).datetime({offset: true}).optional().catch(undefined),
   current: z.number().nonnegative().optional(),
   total: z.number().nonnegative().optional(),
@@ -270,23 +272,28 @@ export async function applyBackupProgress(params: {
     lastKeepaliveAt: now,
     updatedAt: now,
   };
-  // Older helpers used uploading as the envelope even during inventory and publication.
-  const phase = progress.phase === 'uploading' && ['inventorying', 'publishing'].includes(progress.seedPhase ?? '')
-    ? progress.seedPhase : progress.phase;
-  const jobPhase = phase && ['waiting_for_previous_writer', 'preparing', 'inventorying', 'scanning',
-    'recovering', 'uploading', 'publishing'].includes(phase) ? phase : undefined;
+  // Legacy helpers send phase=uploading even on scan keepalives.
+  const jobPhase = progress.activity;
   const waiting = (jobPhase ?? progress.seedPhase) === 'waiting_for_previous_writer';
   const writerWaitUntil = waiting ? progress.writerWaitUntil : undefined;
   const previous = sql`COALESCE(${backupJobs.seedResult}, '{}'::jsonb)`;
-  const priorFrame = jobPhase || progress.seedPhase
-    ? sql`(${previous} - 'jobPhase' - 'writerWaitUntil')` : previous;
+  let priorFrame = previous;
+  if (jobPhase) {
+    const frame = JSON.stringify({ jobPhase, writerWaitUntil });
+    const base = job.seedOrdinal == null ? sql`(${previous} - 'seedPhase')` : previous;
+    priorFrame = sql`CASE WHEN ${backupJobs.seedResult}->>'jobPhase' IS DISTINCT FROM ${jobPhase}::text
+      OR ${backupJobs.seedResult}->>'writerWaitUntil' IS DISTINCT FROM ${writerWaitUntil ?? null}::text
+      THEN (${base} - 'writerWaitUntil') || ${frame}::jsonb
+      ELSE ${backupJobs.seedResult} END`;
+    updateSet.seedResult = priorFrame;
+  }
   if (job.seedOrdinal != null) {
     // A later run can have a stamp but no series yet. Preserve its dispatch
     // fingerprints and the high-water mark across sparse or delayed frames.
     const fields = Object.entries(progress).filter(([key, value]) =>
       Object.hasOwn(seedProgressFields, key) && value !== undefined);
-    if (fields.length || jobPhase) {
-      const frame = JSON.stringify({...Object.fromEntries(fields), jobPhase, writerWaitUntil});
+    if (fields.length) {
+      const frame = JSON.stringify({...Object.fromEntries(fields), writerWaitUntil: jobPhase ? undefined : writerWaitUntil});
       let merged = sql`${priorFrame} || ${frame}::jsonb`;
       // Progress is provisional. Keep it on the job until attestation so a
       // failed attempt cannot inflate the next checkpoint's verified total.
@@ -312,11 +319,11 @@ export async function applyBackupProgress(params: {
           COALESCE(${backupJobs.startedAt}, ${nowSql}) + ${SEED_INVENTORY_TIMEOUT_MS} * interval '1 millisecond')`);
       }
     }
-  } else if (waiting || jobPhase) {
+  } else if (!jobPhase && waiting) {
     // An ordinary job can wait at the same writer fence as a seed.
-    const frame = JSON.stringify({seedPhase: jobPhase ?? progress.seedPhase, writerWaitUntil});
+    const frame = JSON.stringify({seedPhase: progress.seedPhase, writerWaitUntil});
     updateSet.seedResult = sql`${priorFrame} || ${frame}::jsonb`;
-  } else if (progress.seedPhase === 'scanning') {
+  } else if (!jobPhase && progress.seedPhase === 'scanning') {
     updateSet.seedResult = clearBackupWriterPhase();
   }
   if (advanced.length > 0) {

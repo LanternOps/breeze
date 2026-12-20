@@ -1240,15 +1240,12 @@ func backupRunProgressFrame(commandID string, p backup.RunProgress) backupipc.Ba
 	if p.SeedBytesCoveredCumulative || p.SeedBytesCovered != 0 {
 		covered = &p.SeedBytesCovered
 	}
-	phase := p.Phase
-	if phase == "" {
-		phase = "uploading"
-	}
-	if p.Phase == "" && (p.SeedPhase == "waiting_for_previous_writer" || p.SeedPhase == "scanning") {
+	phase := "uploading"
+	if p.SeedPhase == "waiting_for_previous_writer" || p.SeedPhase == "scanning" {
 		phase = p.SeedPhase
 	}
 	return backupipc.BackupProgress{
-		CommandID: commandID, Phase: phase, WriterWaitUntil: p.WriterWaitUntil,
+		CommandID: commandID, Phase: phase, Activity: p.Phase, WriterWaitUntil: p.WriterWaitUntil,
 		Current: p.BytesDone, Total: p.BytesTotal,
 		FilesDone: p.FilesDone, FilesTotal: p.FilesTotal,
 		// The resume/dedupe check counters (#11014): the server counts their

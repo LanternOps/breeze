@@ -27,7 +27,7 @@ export function backupJobColumns() {
   const writerWaitUntil = sql<string | null>`CASE WHEN ${phase} = 'waiting_for_previous_writer'
     THEN ${backupJobs.seedResult}->>'writerWaitUntil' END`;
   const writerPhase = sql<'waiting_for_previous_writer' | null>`CASE WHEN ${backupJobs.status} = 'running'
-    AND ${phase} = 'waiting_for_previous_writer'
+    AND COALESCE(${phase}, ${backupJobs.seedResult}->>'seedPhase') = 'waiting_for_previous_writer'
     THEN 'waiting_for_previous_writer' END`;
   return { ...columns, agentRestarted: backupRestartColumn(), warning: backupWarningColumn(), phase, writerWaitUntil, writerPhase };
 }

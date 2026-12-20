@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
+import { drizzle } from 'drizzle-orm/postgres-js';
+import { backupSeedSeries } from '../../db/schema';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { Hono, type Context, type Next } from 'hono';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -79,6 +81,17 @@ describe('seed series', () => {
     expect((await res.json()).data).toMatchObject([{
       bytesCovered: expected, bytesRecalculating: recalculating, jobPhase: activeJob.phase, writerWaitUntil: activeJob.writerWaitUntil,
     }]);
+  });
+
+  it.each(['pause', 'resume'])('returns the checkpoint display fallback on %s', async action => {
+    select.mockReturnValueOnce(chain([{ series: { ...series, hold: action === 'pause' ? null : 'paused' } }]))
+      .mockReturnValueOnce(chain([]));
+    const q = chain([{ ...series, bytesCovered: null, checkpointBytes: 512 }]);
+    update.mockReturnValueOnce(q);
+    expect((await (await post(action)).json()).data).toMatchObject({ bytesCovered: 512, bytesRecalculating: true });
+    const query = drizzle.mock().update(backupSeedSeries).set({ hold: null }).returning(q.returning.mock.calls[0]![0]).toSQL();
+    expect(query.sql).toContain('b.seed_series_id = "backup_seed_series"."id"');
+    expect(query.sql).toContain("b.coverage_kind = 'seed_checkpoint'");
   });
 
   it('only reuses bytes from a checkpoint belonging to this series', async () => {

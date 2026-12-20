@@ -68,7 +68,7 @@ func TestPhaseFrame(t *testing.T) {
 	}
 	b, err := json.Marshal(backupRunProgressFrame("cmd", p))
 	var f map[string]any
-	if err != nil || json.Unmarshal(b, &f) != nil || f["phase"] != "waiting_for_previous_writer" || f["writerWaitUntil"] != "2026-08-01T00:00:00Z" {
+	if err != nil || json.Unmarshal(b, &f) != nil || f["phase"] != "uploading" || f["activity"] != "waiting_for_previous_writer" || f["writerWaitUntil"] != "2026-08-01T00:00:00Z" {
 		t.Fatal(string(b), err)
 	}
 }

@@ -2292,6 +2292,8 @@ async function sweepStorageIdentity(
   // actionable (`SELECT * FROM backup_snapshots WHERE snapshot_id IN (...)`).
   unresolvedSnapshotIds: string[];
   deletesUsed: number;
+  objectsDeferredByCap: number;
+  groupsDeferredByCap: number;
   // #6834: a per-group re-list failed. The sweep stopped at that group (no
   // later group was touched); everything above is still accurate — in
   // particular deletesUsed, so the per-run cap stays honest — and the caller
@@ -2350,6 +2352,8 @@ async function sweepStorageIdentity(
   let deleted = 0;
   let orphansSwept = 0;
   let remaining = deletesRemaining;
+  let objectsDeferredByCap = 0;
+  let groupsVisited = 0;
 
   // Streams one snapshot's own prefix, handing each member key to `onItem`
   // and returning a fresh summary of the group for the caller to compare
@@ -2421,6 +2425,7 @@ async function sweepStorageIdentity(
     remainingAtGroupStart: number,
     candidates: OldestFirstCandidates,
   ): void {
+    if (remaining <= 0) objectsDeferredByCap += candidates.droppedCount;
     if (groupCap < remainingAtGroupStart && candidates.droppedCount > 0) {
       console.warn(
         `[BackupGC] identity ${identity.label}: snapshot ${snapshotId} candidate buffer capped at ` +
@@ -2543,6 +2548,7 @@ async function sweepStorageIdentity(
     const selectedKeys = new Set(selected.map((c) => c.key));
     const deletedFromSelected = new Set(deletedKeys.filter((key) => selectedKeys.has(key))).size;
     const remainingNonManifest = nonManifestNonLiveCount - deletedFromSelected;
+    if (remaining <= 0 && !liveSet.has(manifestKey) && !skipSet.has(manifestKey)) objectsDeferredByCap++;
     if (remainingNonManifest === 0 && !liveSet.has(manifestKey) && remaining > 0) {
       const manifestCandidate = new OldestFirstCandidates(candidateBufferCap(remaining), skipSet);
       manifestCandidate.offer(current.manifestItem);
@@ -2594,6 +2600,7 @@ async function sweepStorageIdentity(
       // An unresolved fence can reference even a loose key under another
       // prefix. Mark every listed manifest as usual, but defer all deletes.
       if (remaining <= 0 || fenceProtection?.unresolved) break;
+      groupsVisited++;
       const ok = await runGroup(() => (group.manifestItem
         ? sweepRootedLoose(snapshotId, group, liveSet, liveFingerprints)
         : sweepManifestless(snapshotId, group, liveSet)));
@@ -2622,6 +2629,7 @@ async function sweepStorageIdentity(
     // later run (the sweep is resumable by construction either way).
     for (const [snapshotId, group] of ownGroups) {
       if (remaining <= 0) break;
+      groupsVisited++;
       let step: (() => Promise<void>) | null = null;
       let countsAsOrphan = false;
       if (rootsForMark.has(snapshotId)) step = () => sweepRootedLoose(snapshotId, group, liveSet, liveFingerprints);
@@ -2653,6 +2661,8 @@ async function sweepStorageIdentity(
     deleted, retiredSweptIds, orphansSwept, selfHealRowIds,
     unresolvedNullIdentityCount, unresolvedSnapshotIds,
     deletesUsed: deletesRemaining - remaining,
+    objectsDeferredByCap,
+    groupsDeferredByCap: remaining <= 0 ? ownGroups.size - groupsVisited : 0,
     relistFailure,
   };
 }
@@ -3222,6 +3232,8 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
   let orphansSwept = 0;
   let deferredIdentities = 0;
   let deletesRemaining = resolveBackupGcMaxDeletesPerRun();
+  let objectsDeferredByCap = 0;
+  let groupsDeferredByCap = 0;
   // #7081 rule 3: ids protected because a row records them under another root.
   let crossRootProtected = 0;
 
@@ -3664,6 +3676,8 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
           retiredSwept += identityResult.retiredSweptIds.length;
           orphansSwept += identityResult.orphansSwept;
           deletesRemaining -= identityResult.deletesUsed;
+          objectsDeferredByCap += identityResult.objectsDeferredByCap;
+          groupsDeferredByCap += identityResult.groupsDeferredByCap;
 
           await applyIdentityGcWriteBacks(identity, {
             retiredSweptIds: identityResult.retiredSweptIds,
@@ -3785,11 +3799,22 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
     }
   }
 
+  let capSummary = '';
+  if (deletesRemaining <= 0) {
+    capSummary = 'Deletion cap reached. ';
+    if (objectsDeferredByCap > 0) {
+      capSummary += `${objectsDeferredByCap} ${objectsDeferredByCap === 1 ? 'object remains' : 'objects remain'} in the last snapshot. `;
+    }
+    if (groupsDeferredByCap > 0) {
+      capSummary += `Cleanup has yet to check ${groupsDeferredByCap} more ${groupsDeferredByCap === 1 ? 'snapshot' : 'snapshots'}. `;
+    }
+    if (objectsDeferredByCap || groupsDeferredByCap) capSummary += 'Cleanup continues next run. ';
+    capSummary += 'Worker settings are BACKUP_GC_MAX_DELETES_PER_RUN (cap) and BACKUP_SNAPSHOT_CLEANUP_CRON (schedule). ';
+  }
+
   console.log(
     `[BackupGC] Run complete. Deleted ${deleted} objects. Finished cleanup for ${retiredSwept} retired snapshots. ` +
-    (deletesRemaining <= 0
-      ? 'Deletion cap reached. Cleanup continues next run. Worker settings are BACKUP_GC_MAX_DELETES_PER_RUN (cap) and BACKUP_SNAPSHOT_CLEANUP_CRON (schedule). '
-      : '') +
+    capSummary +
     `${orphansSwept} orphan(s) swept, ${skippedIdentities} identity/identities skipped, ${deferredIdentities} deferred, ` +
     `${unreachableIdentities} unreachable` + (blockedIdentities > 0 ? ` (${blockedIdentities} blocked — sweep failed fail-closed: manifest fetch/parse, listing, or delete; see errors above)` : ''),
   );

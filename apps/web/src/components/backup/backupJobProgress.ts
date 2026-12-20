@@ -86,10 +86,25 @@ export function writerWaitRemainingMs(
   return until - now;
 }
 
-export type JobPhaseFields = {
+type CheckPassFields = {
+  status?: string;
+  transferredSize?: number | null;
+  verifiedSize?: number | null;
+};
+
+export type JobPhaseFields = CheckPassFields & {
   phase?: string | null;
   writerWaitUntil?: string | null;
 };
+
+// Only a generic upload report can overlap a check pass. Without a report,
+// keep the legacy phase inference and labels on each surface.
+export function reportedPhase(job: JobPhaseFields) {
+  if (job.phase === 'uploading' && checkPassBytes(job) != null) {
+    return 'checking';
+  }
+  return job.phase;
+}
 
 export function reportedPhaseLabel(phase: string | null | undefined, t: TFunction<'backup'>): string | null {
   switch (phase) {
@@ -97,6 +112,7 @@ export function reportedPhaseLabel(phase: string | null | undefined, t: TFunctio
     case 'preparing': return t('seedSeries.preparing');
     case 'inventorying': return t('seedSeries.inventorying');
     case 'scanning': return t('deviceBackupTab.activePhase.scanning');
+    case 'checking': return t('seedSeries.checking');
     case 'recovering': return t('deviceBackupTab.activePhase.checking');
     case 'uploading': return t('seedJobs.uploading');
     case 'publishing': return t('seedSeries.publishing');
@@ -109,7 +125,7 @@ export function writerWaitLabel(ms: number, t: TFunction<'backup'>): string {
 }
 
 export function phaseWithWait(job: JobPhaseFields, t: TFunction<'backup'>): string | null {
-  const label = reportedPhaseLabel(job.phase, t);
+  const label = reportedPhaseLabel(reportedPhase(job), t);
   if (job.phase !== 'waiting_for_previous_writer') return label;
   const wait = writerWaitRemainingMs({ status: 'running', writerWaitUntil: job.writerWaitUntil });
   return wait == null ? label : `${label} · ${writerWaitLabel(wait, t)}`;
@@ -136,11 +152,7 @@ export type ActivePhase =
  * uploaded file before its first upload; transferredSize stays 0 for those
  * hours, so a "0 B processed" reading would say the run is doing nothing.
  */
-export function checkPassBytes(job: {
-  status: string;
-  transferredSize?: number | null;
-  verifiedSize?: number | null;
-}): number | null {
+export function checkPassBytes(job: CheckPassFields): number | null {
   if (job.status !== 'running' || job.transferredSize) return null;
   const checked = job.verifiedSize ?? 0;
   return checked > 0 ? checked : null;

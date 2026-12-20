@@ -339,16 +339,21 @@ describe('BackupJobList', () => {
     expect(screen.queryByTestId('backup-job-stalled')).toBeNull();
   });
 
-  it('shows inventory progress in the list and expanded details before any file count', async () => {
-    const run = runningJob({ phase: 'inventorying', seedSeriesId: 's' });
+  it.each([
+    [undefined, null],
+    ['inventorying', 'Counting files'],
+    ['uploading', 'Checking files'],
+  ])('shows activity in the list and expanded details when reported (%s)', async (phase, label) => {
+    const run = runningJob({ phase, seedSeriesId: phase === 'inventorying' ? 's' : null, transferredSize: 0, verifiedSize: 100 });
     fetchMock.mockImplementation(async input => makeJsonResponse(String(input) === '/backup/jobs' ? { data: [run] } : run));
     render(<BackupJobList />);
     await act(async () => { await flush(); });
-    expect(screen.getByText('Counting files')).toBeVisible();
+    if (label) expect(screen.getByText(label)).toBeVisible();
     expect(screen.queryByText('Uploading')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /View details/ }));
     await act(async () => { await flush(); });
-    expect(screen.getAllByText('Counting files')).toHaveLength(2);
+    if (label) expect(screen.getAllByText(label)).toHaveLength(2);
+    expect(screen.queryByText('Uploading')).toBeNull();
   });
 
   it('shows the reported writer wait without an estimated time', async () => {

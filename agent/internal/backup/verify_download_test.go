@@ -942,12 +942,41 @@ func TestVerifyScratchLegacy(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "verify-file-6"), 0700); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Chtimes(filepath.Join(dir, "verify-file-6"), old, old); err != nil {
+		t.Fatal(err)
+	}
 	keep = append(keep, "verify-file-5", "verify-file-6")
 	if os.Symlink(filepath.Join(dir, keep[0]), filepath.Join(dir, "verify-file-7")) == nil {
+		backdateVerifyLink(t, filepath.Join(dir, "verify-file-7"), old)
 		keep = append(keep, "verify-file-7")
 	}
 	if os.Link(filepath.Join(dir, keep[0]), filepath.Join(dir, "verify-file-8")) == nil {
 		keep = append(keep, "verify-file-8")
+	}
+	if os.Geteuid() >= 0 {
+		public := filepath.Join(dir, "verify-file-9")
+		if err := os.WriteFile(public, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(public, 0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(public, old, old); err != nil {
+			t.Fatal(err)
+		}
+		keep = append(keep, "verify-file-9")
+		other := filepath.Join(dir, "verify-file-10")
+		if err := os.WriteFile(other, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chown(other, os.Geteuid()+1, -1); err == nil {
+			if err := os.Chtimes(other, old, old); err != nil {
+				t.Fatal(err)
+			}
+			keep = append(keep, "verify-file-10")
+		} else {
+			t.Logf("another owner unavailable: %v", err)
+		}
 	}
 	cleanupRestoreScratch(work, dir)
 	if _, err := os.Lstat(filepath.Join(dir, stale)); !os.IsNotExist(err) {
@@ -957,5 +986,25 @@ func TestVerifyScratchLegacy(t *testing.T) {
 		if _, err := os.Lstat(filepath.Join(dir, name)); err != nil {
 			t.Error(err)
 		}
+	}
+}
+
+func TestVerifyScratchLegacyLinkedRoot(t *testing.T) {
+	dir := t.TempDir()
+	link := filepath.Join(t.TempDir(), "temp")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Skipf("cannot create a directory symlink: %v", err)
+	}
+	stale := filepath.Join(dir, "verify-file-1")
+	if err := os.WriteFile(stale, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-25 * time.Hour)
+	if err := os.Chtimes(stale, old, old); err != nil {
+		t.Fatal(err)
+	}
+	sweepLegacyVerifyFiles(link)
+	if _, err := os.Lstat(stale); !os.IsNotExist(err) {
+		t.Errorf("stale file retained under linked temp root: %v", err)
 	}
 }

@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, eq, getTableColumns, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { z } from 'zod';
 import { db, withDbTransaction } from '../../db';
@@ -8,7 +8,7 @@ import { zValidator } from '../../lib/validation';
 import { requireMfa, requirePermission, requireScope } from '../../middleware/auth';
 import { writeRouteAudit } from '../../services/auditEvents';
 import {
-  checkpointReadError, findSeedSeries, listOpenSeedSeries, prepareOutstanding, seedSeriesView,
+  checkpointBytes, checkpointReadError, findSeedSeries, listOpenSeedSeries, prepareOutstanding, seedSeriesView,
 } from '../../services/backupSeedReads';
 import { queueBackupStopCommand } from '../../services/commandQueue';
 import { PERMISSIONS } from '../../services/permissions';
@@ -66,7 +66,7 @@ async function changeHold(c: Context, action: 'pause' | 'resume', series: Series
     isNull(backupSeedSeries.closedAt),
     hold === null ? isNull(backupSeedSeries.hold) : eq(backupSeedSeries.hold, hold),
     pause ? undefined : inArray(backupSeedSeries.hold, ['paused', 'stalled', 'unsupported_destination']),
-  )).returning();
+  )).returning({ ...getTableColumns(backupSeedSeries), checkpointBytes });
   if (!row) return c.json({ error: 'Series cannot be changed in its current state' }, 409);
 
   let jobId: string | undefined;

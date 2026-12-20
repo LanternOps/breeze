@@ -36,6 +36,14 @@ func (r *runPhases) start(phase string) {
 	}
 }
 
+func (r *runPhases) afterCheck(journal *snapshotJournal) {
+	if journal != nil && journal.resumed {
+		r.start("recovering")
+	} else {
+		r.start("uploading")
+	}
+}
+
 // Replay the latest counters on a wait transition. Ticks update those
 // counters but must not replace the wait until the provider clears it.
 func (r *runPhases) wait(until time.Time) {

@@ -20,7 +20,11 @@ beforeEach(() => vi.resetAllMocks());
 
 describe('checkpoint coverage', () => {
   it('shows the running phase and time left during a wait', () => {
-    const view = render(row({ jobPhase: 'waiting_for_previous_writer', writerWaitUntil: new Date(Date.now() + 300000).toISOString() }));
+    const view = render(row());
+    expect(screen.getByTestId('seed-phase')).toHaveTextContent('Backing up files');
+    view.rerender(row({ jobPhase: 'checking' }));
+    expect(screen.getByTestId('seed-phase')).toHaveTextContent('Checking files');
+    view.rerender(row({ jobPhase: 'waiting_for_previous_writer', writerWaitUntil: new Date(Date.now() + 300000).toISOString() }));
     expect(screen.getByTestId('seed-phase')).toHaveTextContent(/session to end.*up to 5 min left/);
     view.rerender(row({ jobPhase: 'publishing' }));
     expect(screen.getByTestId('seed-phase')).toHaveTextContent('Publishing backup');

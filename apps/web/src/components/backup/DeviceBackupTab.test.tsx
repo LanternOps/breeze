@@ -405,10 +405,16 @@ describe('DeviceBackupTab', () => {
       );
     });
 
-    it('shows the current phase in the running history row', async () => {
-      mockTab({ jobs: [{ ...baseJob, status: 'running', phase: 'publishing' }] });
+    it.each([
+      [undefined, null],
+      ['uploading', 'Checking files'],
+      ['publishing', 'Publishing backup'],
+    ])('shows history activity when reported (%s)', async (phase, label) => {
+      mockTab({ jobs: [{ ...baseJob, status: 'running', phase, transferredSize: 0, verifiedSize: 100 }] });
       render(<DeviceBackupTab deviceId="device-1" />);
-      expect(within(await historyRow()).getByText('Publishing backup')).toBeVisible();
+      const row = within(await historyRow());
+      expect(row.queryByText('Uploading')).toBeNull();
+      if (label) expect(row.getByText(label)).toBeVisible();
     });
 
     it.each(['running', 'pending'] as const)('job history Size cell shows a dash, not the job total, while a job is %s (#11280)', async (status) => {

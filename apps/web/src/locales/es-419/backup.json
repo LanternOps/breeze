@@ -30,7 +30,8 @@
   "seedSeries": {
     "title": "Copia de seguridad inicial",
     "waiting_for_previous_writer": "Esperando a que termine la sesión del respaldo anterior",
-    "preparing": "Descargando la lista de archivos del punto de control anterior",
+    "preparing": "Descargando la lista de archivos de la copia de seguridad anterior",
+    "checking": "Comprobando archivos",
     "publishing": "Publicando la copia de seguridad",
     "recalculating": "{{size}} respaldados (recalculando)",
     "waitRemaining": "quedan como máximo {{minutes}} min",

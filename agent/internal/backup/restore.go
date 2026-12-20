@@ -2220,6 +2220,10 @@ func sweepLegacyVerifyFiles(temp string) {
 	if !filepath.IsAbs(temp) {
 		return
 	}
+	temp, err := filepath.EvalSymlinks(temp)
+	if err != nil {
+		return
+	}
 	info, err := os.Lstat(temp)
 	if err != nil || !info.IsDir() || isReparsePoint(info) {
 		return
@@ -2228,7 +2232,7 @@ func sweepLegacyVerifyFiles(temp string) {
 	if err != nil {
 		return
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	if opened, err := root.Stat("."); err != nil || !os.SameFile(info, opened) {
 		return
 	}

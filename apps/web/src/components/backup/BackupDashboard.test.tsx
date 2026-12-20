@@ -519,12 +519,20 @@ describe('BackupDashboard usage history chart', () => {
     expect(screen.getByText('50%')).toBeTruthy();
   });
 
-  it('shows the current phase for running recent jobs', async () => {
+  it.each([
+    [undefined, null],
+    ['checking', 'Checking files'],
+    ['publishing', 'Publishing backup'],
+  ])('shows recent job activity when reported (%s)', async (phase, label) => {
     fetchWithAuthMock.mockImplementation(async input => makeJsonResponse({ data: String(input) === '/backup/dashboard'
-      ? { recentJobs: [{ id: 'run', status: 'running', phase: 'publishing' }] }
+      ? { recentJobs: [{ id: 'run', status: 'running', phase }] }
       : { points: [] } }));
     render(<BackupDashboard />);
-    expect(await screen.findByText('Publishing backup')).toBeVisible();
+    if (label) expect(await screen.findByText(label)).toBeVisible();
+    else {
+      expect(await screen.findByText('Running')).toBeVisible();
+      expect(screen.queryByText('Uploading')).toBeNull();
+    }
   });
 
   it('renders a partial recent job as a distinct warning state', async () => {

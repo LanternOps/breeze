@@ -1,3 +1,4 @@
+import { backupJobColumns } from '../routes/backup/helpers';
 import { reconcileBackupStartup } from './backupStartup';
 import { createHash } from 'node:crypto';
 import { __testOnly } from '../jobs/backupWorker';
@@ -155,6 +156,36 @@ runDb('backup queue lifecycle (real PostgreSQL)', () => {
     withSystemDbAccessContext(() => applyBackupProgress({ agentId: who, commandId: jobId, progress: { phase } }));
   const admission = (f: Fixture, jobId: string) =>
     withSystemDbAccessContext(() => applyBackupStartedAck({ jobId, deviceId: f.deviceId, queued: true }));
+
+  it.each([undefined, 'One file was skipped'])('projects live activity and keeps only the completion warning (%s)', async warning => {
+    const f = await seedFixture();
+    const jobId = await seedJob(f, 'running', new Date());
+    const send = (activity?: string, writerWaitUntil?: string) => withSystemDbAccessContext(() =>
+      applyBackupProgress({ agentId: f.agentId, commandId: jobId, progress: { phase: 'uploading', activity, writerWaitUntil } }));
+    const view = () => withSystemDbAccessContext(async () => {
+      const [job] = await db.select(backupJobColumns()).from(backupJobs).where(eq(backupJobs.id, jobId));
+      return job;
+    });
+    await send();
+    expect(await view()).toMatchObject({ phase: null, writerPhase: null });
+    expect((await row(jobId)).seedResult).toBeNull();
+    const deadline = '2027-01-01T01:00:00Z';
+    const wait = 'waiting_for_previous_writer';
+    await send(wait, deadline);
+    expect(await view()).toMatchObject({ phase: wait, writerPhase: wait, writerWaitUntil: deadline });
+    for (const activity of ['checking', 'checking', 'uploading']) {
+      expect(await send(activity)).toMatchObject({ applied: true });
+      expect((await row(jobId)).seedResult).toEqual({ jobPhase: activity });
+      expect(await view()).toMatchObject({ phase: activity, writerPhase: null, writerWaitUntil: null });
+    }
+    await withSystemDbAccessContext(() => applyBackupCommandResultToJob({
+      jobId, deviceId: f.deviceId, orgId: f.orgId, dispatchExpectationVerified: true,
+      resultStatus: 'completed', result: { snapshot: { id: 'completed-' + jobId }, warning },
+    }));
+    expect((await row(jobId)).seedResult).toEqual(warning ? { warning } : null);
+    expect(await view()).toMatchObject({ status: 'completed', phase: null, writerPhase: null,
+      writerWaitUntil: null, warning: warning ?? null });
+  });
 
   it('matches restore and verification commands by device and claim time on startup', async () => {
     const f = await seedFixture();
