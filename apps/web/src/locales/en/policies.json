@@ -1618,7 +1618,11 @@
       "changeOrganization": "Change organization",
       "chooseOrganizationFirst": "Choose the organization first.",
       "lockedOrganizationHint": "An org-managed policy applies only within its own organization.",
-      "mspGroupsHeading": "Device groups across organizations"
+      "mspGroupsHeading": "Device groups across organizations",
+      "createPartnerGroup": "New partner-wide group",
+      "createGroupInOrganization": "New group in {{organization}}",
+      "createGroupSavedNote": "The group is saved under Devices > Groups, even if you do not apply it here.",
+      "groupPrecedence": "A device group assignment outranks site and organization assignments, including other policies' assignments, for the features this policy sets. Between two groups, the lower priority number wins."
     },
     "reachCount": {
       "devices_one": "{{count}} device",
