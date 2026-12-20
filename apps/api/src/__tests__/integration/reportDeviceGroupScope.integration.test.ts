@@ -64,7 +64,7 @@ interface Caller {
 function callerFor(userId: string, token: string): Caller {
   return {
     userId,
-    request: (method, path, body) => app.request(`/reports${path}`, {
+    request: async (method, path, body) => app.request(`/reports${path}`, {
       method,
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
