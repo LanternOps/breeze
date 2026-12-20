@@ -83,12 +83,19 @@ export default function DashboardGroupsCard({ groups, counts, currentOrgId, onGr
     );
   }
 
+  // A failed counts read with a row it cannot number (the previous scope's
+  // counts, or none for a newly shown group) is an error: the row would
+  // otherwise wait on a skeleton until the next successful poll.
+  const countsUnusable =
+    counts.error != null &&
+    !counts.isFetching &&
+    (!counts.data || counts.staleScope || rows.some((g) => counts.data?.[g.id] === undefined));
   const countsFailedAfterReRead =
     countsRefused && (counts.refusedStatus === 403 || reReadAsked) && !groups.isFetching && !counts.isFetching;
   const failure =
     groups.error && !groups.data
       ? getErrorMessage(groups.error)
-      : rows.length > 0 && counts.error && !counts.data
+      : rows.length > 0 && countsUnusable
         ? getErrorMessage(counts.error)
         : countsFailedAfterReRead
           ? t('dashboard.groups.loadFailed')

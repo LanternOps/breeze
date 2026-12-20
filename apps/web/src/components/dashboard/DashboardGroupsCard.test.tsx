@@ -177,6 +177,35 @@ describe('DashboardGroupsCard states', () => {
     expect(screen.getByText('dashboard.groups.loadFailed')).toBeTruthy();
   });
 
+  it('a counts read that fails after an organization switch is an error, not endless skeletons', () => {
+    renderCard({
+      groups: slot({ data: [group(G1)] }),
+      counts: slot({ data: { [G1]: 4 }, staleScope: true, error: new Response(null, { status: 500 }) }),
+    });
+    expect(screen.getByTestId('dashboard-groups-retry')).toBeTruthy();
+  });
+
+  it('a counts read that fails with no count for a new group is an error', () => {
+    renderCard({
+      groups: slot({ data: [group(G1), group(G2)] }),
+      counts: slot({ data: { [G1]: 4 }, error: new Response(null, { status: 500 }) }),
+    });
+    expect(screen.getByTestId('dashboard-groups-retry')).toBeTruthy();
+  });
+
+  it('a failed poll with every count still known keeps the rows', () => {
+    renderCard({
+      groups: slot({ data: [group(G1, { name: 'Alpha' })] }),
+      counts: slot({ data: { [G1]: 4 }, error: new Response(null, { status: 500 }) }),
+    });
+    expect(screen.getByTestId(`dashboard-group-count-${G1}`).textContent).toBe('Alpha 4');
+  });
+
+  it('a count of zero is drawn as 0', () => {
+    renderCard({ groups: slot({ data: [group(G1, { name: 'Alpha' })] }), counts: slot({ data: { [G1]: 0 } }) });
+    expect(screen.getByTestId(`dashboard-group-count-${G1}`).textContent).toBe('Alpha 0');
+  });
+
   it('a counts slot that is merely switched off asks for nothing', () => {
     const onGroupsChanged = vi.fn();
     renderCard({ groups: slot({ data: [group(G1)] }), counts: slot({ unavailable: true }), onGroupsChanged });

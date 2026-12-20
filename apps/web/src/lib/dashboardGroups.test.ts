@@ -19,6 +19,7 @@ import {
   useDashboardGroups,
 } from './dashboardGroups';
 import { ActionError } from './runAction';
+import './i18n';
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -75,6 +76,12 @@ describe('showOnDashboard / removeFromDashboard', () => {
     expect(showToast.mock.calls[0]![0].type).toBe('error');
   });
 
+  it('the 409 toast names the limit, not the server text', async () => {
+    fetchWithAuth.mockResolvedValue(json(409, { error: 'server words', code: 'DASHBOARD_GROUPS_LIMIT' }));
+    await showOnDashboard('a').catch(() => undefined);
+    expect(showToast.mock.calls[0]![0].message).toMatch(/up to 8 device groups/);
+  });
+
   it('throws on a malformed success body', async () => {
     fetchWithAuth.mockResolvedValue(json(200, { data: { groupIds: 'nope' } }));
     await expect(showOnDashboard('a')).rejects.toBeInstanceOf(ActionError);
@@ -124,5 +131,21 @@ describe('useDashboardGroups', () => {
     await waitFor(() => expect(result.current.groupIds).toEqual(['a']));
     await act(() => result.current.toggle('b'));
     expect(getCalls()).toHaveLength(2);
+  });
+
+  it('a failed re-read keeps the ids already read', async () => {
+    let reads = 0;
+    fetchWithAuth.mockImplementation(async (_url: string, init?: { method?: string }) => {
+      if ((init?.method ?? 'GET') !== 'GET') return json(409, { error: 'limit', code: 'DASHBOARD_GROUPS_LIMIT' });
+      reads += 1;
+      return reads === 1 ? json(200, { data: [group('a')] }) : json(500, { error: 'down' });
+    });
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { result } = renderHook(() => useDashboardGroups());
+    await waitFor(() => expect(result.current.groupIds).toEqual(['a']));
+    await act(() => result.current.toggle('b'));
+    expect(reads).toBe(2);
+    expect(result.current.groupIds).toEqual(['a']);
+    errorSpy.mockRestore();
   });
 });

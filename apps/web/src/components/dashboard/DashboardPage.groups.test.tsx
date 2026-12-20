@@ -12,7 +12,8 @@ const state = vi.hoisted(() => ({
   currentOrgId: 'org-1' as string | null,
   groups: null as DashboardGroup[] | null,
   groupsUnavailable: false,
-  calls: [] as Array<{ path: string; options?: { enabled?: boolean; init?: { method: string; body: string; skipOrgIdInjection?: boolean } } }>,
+  countsRefused: false,
+  calls: [] as Array<{ path: string; tick: number; options?: { enabled?: boolean; init?: { method: string; body: string; skipOrgIdInjection?: boolean } } }>,
 }));
 
 vi.mock('../../stores/auth', () => ({ useAuthStore: () => ({ user: { name: 'Test' } }) }));
@@ -21,8 +22,11 @@ vi.mock('../../stores/orgStore', () => ({
 }));
 vi.mock('@/stores/aiStore', () => ({ useAiStore: { getState: () => ({ setPageContext: vi.fn() }) } }));
 vi.mock('../../hooks/useDashboardQuery', () => ({
-  useDashboardQuery: (path: string, _tick: number, _select: unknown, options?: any) => {
-    state.calls.push({ path, options });
+  useDashboardQuery: (path: string, tick: number, _select: unknown, options?: any) => {
+    state.calls.push({ path, tick, options });
+    if (path === '/devices/query/counts' && state.countsRefused && options?.enabled) {
+      return { data: null, unavailable: true, refusedStatus: 404, isLoading: false, isFetching: false, error: null, staleScope: false };
+    }
     if (path === DASHBOARD_GROUPS_PATH) {
       return { data: state.groups, unavailable: state.groupsUnavailable, isLoading: false, isFetching: false, error: null, staleScope: false };
     }
@@ -67,6 +71,7 @@ beforeEach(() => {
   state.groups = [];
   state.groupsUnavailable = false;
   state.calls = [];
+  state.countsRefused = false;
 });
 
 describe('DashboardPage — device groups card', () => {
@@ -108,5 +113,14 @@ describe('DashboardPage — device groups card', () => {
     state.groups = [group(G1, 'org-1'), group(G2, null)];
     render(<DashboardPage />);
     expect(countsCall()!.options?.init?.body).toBe(JSON.stringify(dashboardGroupCountsRequest({ scope: 'all' }, [G1, G2])));
+  });
+
+  it('a refused counts read re-reads the groups once (the groups slot refresh token moves once)', () => {
+    state.groups = [group(G1, 'org-1')];
+    state.countsRefused = true;
+    render(<DashboardPage />);
+    const ticks = state.calls.filter((c) => c.path === DASHBOARD_GROUPS_PATH).map((c) => c.tick);
+    expect(new Set(ticks).size).toBe(2);
+    expect(Math.max(...ticks) - Math.min(...ticks)).toBe(1);
   });
 });

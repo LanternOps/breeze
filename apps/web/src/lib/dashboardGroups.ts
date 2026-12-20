@@ -39,7 +39,7 @@ export const showOnDashboard = (groupId: string) => writeGroup('PUT', groupId);
 export const removeFromDashboard = (groupId: string) => writeGroup('DELETE', groupId);
 
 export interface DashboardGroupsState {
-  /** Ids shown on the dashboard, in stored order; null until the first read lands or when it failed/was refused. */
+  /** Ids shown on the dashboard, in stored order; null until a read lands, or after a refused read. */
   groupIds: string[] | null;
   loading: boolean;
   /** The read was refused (403/404): callers hide their controls. */
@@ -67,10 +67,12 @@ export function useDashboardGroups(): DashboardGroupsState {
       setUnavailable(false);
     } catch (err) {
       if (signal?.aborted) return;
-      setGroupIds(null);
       const refused = err instanceof HttpError && (err.status === 403 || err.status === 404);
       setUnavailable(refused);
-      if (!refused) console.error('[dashboardGroups] read failed', err);
+      // A refusal drops the ids; any other failure keeps those already read,
+      // so a failed re-read after a write does not take the toggles away.
+      if (refused) setGroupIds(null);
+      else console.error('[dashboardGroups] read failed', err);
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
