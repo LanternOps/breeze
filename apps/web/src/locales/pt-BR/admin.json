@@ -1546,5 +1546,60 @@
         "description": "Escolha qual tela exibir no visualizador de área de trabalho remota."
       }
     }
+  },
+  "patchAdvisories": {
+    "title": "Avisos de patches",
+    "description": "Versões que falham em dispositivos de vários parceiros. Os candidatos aparecem aqui para revisão.",
+    "note": "Os candidatos são calculados para revisão e não são aplicados até serem ativados. Um aviso ativo aparece para todo parceiro que tem o pacote na sua frota até expirar ou ser retirado.",
+    "loading": "Carregando avisos de patches",
+    "loadFailed": "Não foi possível carregar os avisos de patches.",
+    "refreshFailed": "Não foi possível atualizar a lista. Mostrando o último resultado.",
+    "unauthorized": "Os avisos de patches estão disponíveis apenas para administradores da plataforma.",
+    "empty": "Ainda não há avisos.",
+    "columns": {
+      "package": "Pacote",
+      "version": "Versão",
+      "severity": "Gravidade",
+      "state": "Estado",
+      "partners": "Parceiros",
+      "devices": "Dispositivos",
+      "expires": "Expira",
+      "actions": "Ações"
+    },
+    "severity": {
+      "removes_app": "Remove o aplicativo",
+      "fails_to_install": "Falha ao instalar"
+    },
+    "state": {
+      "candidate": "Candidato",
+      "active": "Ativo",
+      "withdrawn": "Retirado",
+      "expired": "Expirado"
+    },
+    "activate": "Ativar",
+    "withdraw": "Retirar",
+    "activateRow": "Ativar {{packageId}} {{version}}",
+    "withdrawRow": "Retirar {{packageId}} {{version}}",
+    "activateConfirm": {
+      "title": "Ativar este aviso?",
+      "message": "{{packageId}} {{version}} aparecerá como aviso da Breeze para todo parceiro que tem este pacote na sua frota."
+    },
+    "withdrawDialog": {
+      "title": "Retirar este aviso",
+      "explain": "{{packageId}} {{version}} deixa de aparecer para os parceiros. Informe o motivo para o registro de auditoria.",
+      "reasonLabel": "Motivo",
+      "reasonPlaceholder": "Por que este aviso é retirado",
+      "reasonHint": "Pelo menos {{min}} caracteres.",
+      "submit": "Retirar aviso"
+    },
+    "toasts": {
+      "activated": "Aviso ativado para {{packageId}} {{version}}",
+      "withdrawn": "Aviso retirado para {{packageId}} {{version}}"
+    },
+    "errors": {
+      "mfaRequired": "Ativar ou retirar um aviso exige uma sessão iniciada com autenticação de dois fatores. Entre novamente com o segundo fator.",
+      "activateFailed": "Não foi possível ativar o aviso",
+      "withdrawFailed": "Não foi possível retirar o aviso"
+    }
   }
 }

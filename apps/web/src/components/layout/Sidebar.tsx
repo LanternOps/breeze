@@ -562,6 +562,8 @@ export const navSections: NavSection[] = [
       { name: 'Monitor Conversion', labelKey: 'nav.monitorConversion', href: '/admin/monitor-conversion', icon: ArrowRightLeft, platformAdminOnly: true },
       // #13604: switch a preview feature on for one partner.
       { name: 'Preview Features', labelKey: 'nav.previewFeatures', href: '/admin/preview-features', icon: FlaskConical, platformAdminOnly: true },
+      // #14129: platform review of instance patch advisories (candidates, activate, withdraw).
+      { name: 'Patch Advisories', labelKey: 'nav.patchAdvisories', href: '/admin/patch-advisories', icon: ShieldAlert, platformAdminOnly: true },
     ],
   },
 ];

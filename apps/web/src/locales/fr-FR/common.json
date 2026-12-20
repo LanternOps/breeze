@@ -128,7 +128,8 @@
     "findings": "Constats",
     "impact": "Impact",
     "aiKnowledgeSources": "Sources de connaissances",
-    "wispLockedServer": "Wisp fonctionne sur Breeze Cloud. Il n’est pas disponible sur ce serveur."
+    "wispLockedServer": "Wisp fonctionne sur Breeze Cloud. Il n’est pas disponible sur ce serveur.",
+    "patchAdvisories": "Avis de correctifs"
   },
   "documentTitles": {
     "dashboard": "Tableau de bord",

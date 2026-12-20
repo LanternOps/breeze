@@ -844,7 +844,9 @@
       "removesAppNoCount": "Ha rimosso l'app dopo un aggiornamento",
       "failsToInstallNoCount": "Installazione non riuscita",
       "heldBy": "Bloccata da {{name}}",
-      "heldManually": "Bloccata manualmente"
+      "heldManually": "Bloccata manualmente",
+      "advisoryRemovesApp": "Avviso Breeze: rimuove l'app",
+      "advisoryFailsToInstall": "Avviso Breeze: installazione non riuscita"
     },
     "releaseConfirm": {
       "title": "Sbloccare questa versione?",
