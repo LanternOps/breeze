@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   transactions: [] as string[][],
   redisStore: new Map<string, string>(),
   redisAvailable: true,
+  redisSetThrows: false,
   createMock: vi.fn(),
   resolveMock: vi.fn(),
   packageMock: vi.fn(),
@@ -55,6 +56,7 @@ vi.mock('./redis', () => ({
   getRedis: () => (h.redisAvailable
     ? {
       set: vi.fn(async (key: string, value: string) => {
+        if (h.redisSetThrows) throw new Error('connection reset');
         if (h.redisStore.has(key)) return null;
         h.redisStore.set(key, value);
         return 'OK';
@@ -70,9 +72,13 @@ vi.mock('./redis', () => ({
 
 vi.mock('./softwareDeploymentOps', () => ({
   createSoftwareDeploymentFromRequest: h.createMock,
-  commitThenDeliverWithAuth: vi.fn(async (_auth: unknown, admit: (d: unknown[]) => Promise<unknown>) => {
+  commitThenDeliverWithAuth: vi.fn(async (_auth: unknown, admit: (d: Array<() => Promise<unknown>>) => Promise<unknown>) => {
     h.transactions.push([]);
-    return admit([]);
+    const deliveries: Array<() => Promise<unknown>> = [];
+    const response = await admit(deliveries);
+    // As the real wrapper: the pushes run after the block commits.
+    for (const deliver of deliveries) await deliver();
+    return response;
   }),
   getDeploymentStatusMap: h.statusMapMock,
 }));
@@ -83,6 +89,7 @@ vi.mock('./fleetDeploymentTargets', async (importOriginal) => ({
   checkFleetPackage: h.packageMock,
 }));
 
+import { db } from '../db';
 import { commitThenDeliverWithAuth } from './softwareDeploymentOps';
 import { createFleetDeploymentRequest, fleetRequestLockKey } from './fleetDeploymentRequests';
 import type { FleetDeploymentPayload } from './fleetDeploymentTargets';
@@ -139,11 +146,13 @@ beforeEach(() => {
   h.transactions.length = 0;
   h.redisStore.clear();
   h.redisAvailable = true;
+  h.redisSetThrows = false;
   h.createMock.mockReset();
   h.resolveMock.mockReset();
   h.packageMock.mockReset().mockResolvedValue({ ok: true, catalogId: C1 });
   h.statusMapMock.mockReset().mockResolvedValue(new Map());
   vi.mocked(commitThenDeliverWithAuth).mockClear();
+  vi.mocked(db.execute).mockClear();
   audit = vi.fn();
 });
 
@@ -241,6 +250,11 @@ describe('createFleetDeploymentRequest', () => {
     expect((result.body as any).organizations[0]).toMatchObject({
       outcome: 'not_created', message: 'This catalog item has no enabled install method to deploy',
     });
+    expect(audit).toHaveBeenCalledWith(expect.objectContaining({
+      orgId: OA,
+      action: 'software.deployment_request.org_failed',
+      details: expect.objectContaining({ requestId: REQ, message: 'This catalog item has no enabled install method to deploy' }),
+    }));
   });
 
   it('processes orgs sorted by org id, one commitThenDeliverWithAuth per org, advisory lock first; answers ordered by name', async () => {
@@ -256,6 +270,10 @@ describe('createFleetDeploymentRequest', () => {
     for (const statements of h.transactions) expect(statements[0]).toBe('advisory_lock');
     const lockKeys = h.executed.filter((text) => text.includes('pg_advisory_xact_lock'));
     expect(lockKeys).toHaveLength(2);
+    // Keyed on the request and the organization (the key is a bound parameter).
+    const boundKeys = vi.mocked(db.execute).mock.calls.flatMap(([query]) =>
+      ((query as any).queryChunks as any[]).filter((chunk) => typeof chunk === 'string' && chunk.startsWith(REQ)));
+    expect(boundKeys).toEqual([`${REQ}:${OA}`, `${REQ}:${OB}`]);
     expect((result.body as any).organizations.map((o: any) => o.orgName)).toEqual(['Alpha', 'Zeta']);
   });
 
@@ -303,7 +321,7 @@ describe('createFleetDeploymentRequest', () => {
   });
 
   it('a held request lock → 409 DEPLOYMENT_REQUEST_IN_PROGRESS, nothing created', async () => {
-    h.redisStore.set(fleetRequestLockKey(REQ), 'other-holder');
+    h.redisStore.set(fleetRequestLockKey(P1, REQ), 'other-holder');
     resolvesTo({ [OA]: ['d1'] }, { [OA]: 'Org A' });
 
     const result = await call();
@@ -312,7 +330,48 @@ describe('createFleetDeploymentRequest', () => {
     expect(result.body).toMatchObject({ code: 'DEPLOYMENT_REQUEST_IN_PROGRESS' });
     expect(h.packageMock).not.toHaveBeenCalled();
     expect(commitThenDeliverWithAuth).not.toHaveBeenCalled();
-    expect(h.redisStore.get(fleetRequestLockKey(REQ))).toBe('other-holder');
+    expect(h.redisStore.get(fleetRequestLockKey(P1, REQ))).toBe('other-holder');
+  });
+
+  it('a Redis error on the lock → 503, nothing created', async () => {
+    h.redisSetThrows = true;
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const result = await call();
+    consoleError.mockRestore();
+
+    expect(result.status).toBe(503);
+    expect(h.packageMock).not.toHaveBeenCalled();
+    expect(commitThenDeliverWithAuth).not.toHaveBeenCalled();
+  });
+
+  it('the lock is per partner: another partner holding the same request id does not block this one', async () => {
+    h.redisStore.set(fleetRequestLockKey('other-partner', REQ), 'other-holder');
+    resolvesTo({ [OA]: ['d1'] }, { [OA]: 'Org A' });
+    noEarlierRows(1);
+    h.createMock.mockResolvedValueOnce(created('dep-a'));
+
+    expect((await call()).status).toBe(201);
+  });
+
+  it('a push that fails after the organization committed keeps the outcome created, and no org_failed audit', async () => {
+    resolvesTo({ [OA]: ['d1'] }, { [OA]: 'Org A' });
+    noEarlierRows(1);
+    h.createMock.mockImplementationOnce(async (params: { deliveries: Array<() => Promise<unknown>> }) => {
+      params.deliveries.push(async () => { throw new Error(SECRET); });
+      return created('dep-a');
+    });
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const result = await call();
+    const logged = consoleError.mock.calls.flat().join(' ');
+    consoleError.mockRestore();
+
+    expect(result.status).toBe(201);
+    expect((result.body as any).organizations[0]).toMatchObject({ outcome: 'created', deploymentIds: ['dep-a'] });
+    expect(audit.mock.calls.some(([event]) => event.action === 'software.deployment_request.org_failed')).toBe(false);
+    expect(logged).toContain('a push failed');
+    expect(logged).not.toContain('secret-ish');
   });
 
   it('no Redis → 503, nothing created (never proceeds unlocked)', async () => {
@@ -329,14 +388,14 @@ describe('createFleetDeploymentRequest', () => {
     noEarlierRows(1);
     h.createMock.mockResolvedValueOnce(created('dep-a'));
     await call();
-    expect(h.redisStore.has(fleetRequestLockKey(REQ))).toBe(false);
+    expect(h.redisStore.has(fleetRequestLockKey(P1, REQ))).toBe(false);
 
     noEarlierRows(1);
     h.createMock.mockRejectedValueOnce(new Error(SECRET));
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     await call();
     consoleError.mockRestore();
-    expect(h.redisStore.has(fleetRequestLockKey(REQ))).toBe(false);
+    expect(h.redisStore.has(fleetRequestLockKey(P1, REQ))).toBe(false);
   });
 
   it('the lock is released when target resolution refuses', async () => {
@@ -346,7 +405,7 @@ describe('createFleetDeploymentRequest', () => {
     const result = await call();
 
     expect(result).toMatchObject({ status: 400, body: { code: 'NO_TARGETS' } });
-    expect(h.redisStore.has(fleetRequestLockKey(REQ))).toBe(false);
+    expect(h.redisStore.has(fleetRequestLockKey(P1, REQ))).toBe(false);
   });
 
   it('a failed version-path org gets a software.deployment.create audit with status failed', async () => {

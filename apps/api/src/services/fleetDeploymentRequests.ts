@@ -41,6 +41,7 @@ import {
 } from './fleetDeploymentTargets';
 import type { UserPermissions } from './permissions';
 import { getRedis } from './redis';
+import { pgErrorCode } from '../utils/pgErrors';
 import {
   commitThenDeliverWithAuth,
   createSoftwareDeploymentFromRequest,
@@ -82,7 +83,16 @@ const LOCK_RENEW_MS = 10_000;
 const RENEW = `if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('pexpire', KEYS[1], ARGV[2]) end return 0`;
 const RELEASE = `if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0`;
 
-export const fleetRequestLockKey = (requestId: string): string => `breeze:fleet-deploy-request:${requestId}`;
+/** Per partner, so another partner can never hold (or block) this partner's request id. */
+export const fleetRequestLockKey = (partnerId: string, requestId: string): string =>
+  `breeze:fleet-deploy-request:${partnerId}:${requestId}`;
+
+/** What a failure log may carry: never the message, which for a driver error holds the query and its parameters. */
+function errorSummary(err: unknown): string {
+  const name = err instanceof Error ? err.name : 'unknown error';
+  const code = pgErrorCode(err);
+  return code ? `${name} (SQLSTATE ${code})` : name;
+}
 
 type LockOutcome<T> = { kind: 'held'; value: T } | { kind: 'busy' } | { kind: 'unavailable' };
 
@@ -91,22 +101,34 @@ type LockOutcome<T> = { kind: 'held'; value: T } | { kind: 'busy' } | { kind: 'u
  * id; it does not fence (the per-org advisory lock and the per-org read of
  * existing rows are what keep each organization's rows single).
  */
-async function withFleetRequestLock<T>(requestId: string, fn: () => Promise<T>): Promise<LockOutcome<T>> {
+async function withFleetRequestLock<T>(partnerId: string, requestId: string, fn: () => Promise<T>): Promise<LockOutcome<T>> {
   const redis = getRedis();
-  if (!redis) return { kind: 'unavailable' };
-  const key = fleetRequestLockKey(requestId);
+  if (!redis) {
+    console.error(`[fleetDeploymentRequests] request ${requestId}: no Redis connection for the request lock`);
+    return { kind: 'unavailable' };
+  }
+  const key = fleetRequestLockKey(partnerId, requestId);
   const token = randomUUID();
   let answer: unknown;
   try {
     answer = await redis.set(key, token, 'PX', LOCK_TTL_MS, 'NX');
   } catch (err) {
-    console.error('[fleetDeploymentRequests] request lock unavailable', err instanceof Error ? err.name : 'unknown');
+    console.error(`[fleetDeploymentRequests] request ${requestId}: request lock unavailable: ${errorSummary(err)}`);
+    // The SET may still have landed; take it back rather than block the id for a TTL.
+    redis.eval(RELEASE, 1, key, token).catch(() => undefined);
     return { kind: 'unavailable' };
   }
   if (answer !== 'OK') return { kind: 'busy' };
 
   const renew = setInterval(() => {
-    redis.eval(RENEW, 1, key, token, LOCK_TTL_MS).catch(() => undefined);
+    redis.eval(RENEW, 1, key, token, LOCK_TTL_MS).then(
+      (renewed) => {
+        // The per-org advisory lock still keeps each organization's rows single;
+        // a second call with this id may now run beside this one.
+        if (renewed !== 1) console.warn(`[fleetDeploymentRequests] request ${requestId}: request lock lost before the request finished`);
+      },
+      (err) => console.warn(`[fleetDeploymentRequests] request ${requestId}: request lock not renewed: ${errorSummary(err)}`),
+    );
   }, LOCK_RENEW_MS);
   renew.unref?.();
   try {
@@ -115,8 +137,9 @@ async function withFleetRequestLock<T>(requestId: string, fn: () => Promise<T>):
     clearInterval(renew);
     try {
       await redis.eval(RELEASE, 1, key, token);
-    } catch {
-      // It expires by itself within the TTL.
+    } catch (err) {
+      // It expires by itself within the TTL; until then a resend answers 409.
+      console.warn(`[fleetDeploymentRequests] request ${requestId}: request lock not released: ${errorSummary(err)}`);
     }
   }
 }
@@ -163,7 +186,7 @@ export async function createFleetDeploymentRequest(input: {
   audit: (event: RouteAuditInput) => void;
 }): Promise<FleetServiceResult> {
   const { requestId } = input.payload;
-  const locked = await withFleetRequestLock(requestId, () => createUnderLock(input));
+  const locked = await withFleetRequestLock(input.partnerId, requestId, () => createUnderLock(input));
   if (locked.kind === 'busy') {
     return {
       status: 409,
@@ -281,6 +304,17 @@ async function createUnderLock(input: {
           audit: requestAudit,
           requestId,
         });
+        // The pushes run after this transaction commits, inside the same call:
+        // a throw there must not read as this organization's rollback (its
+        // rows exist, and a resend answers `existing`). None rejects by
+        // contract; held to it here so the outcome below stays true.
+        deliveries.splice(0, deliveries.length, ...deliveries.map((deliver) => async () => {
+          try {
+            await deliver();
+          } catch (err) {
+            console.error(`[fleetDeploymentRequests] request ${requestId}: organization ${orgId} committed, a push failed: ${errorSummary(err)}`);
+          }
+        }));
         const body = result.body as Record<string, unknown>;
         const data = body.data as { id?: string; status?: string; message?: string } | undefined;
 
@@ -316,10 +350,7 @@ async function createUnderLock(input: {
       });
       outcomes.push(outcome);
     } catch (err) {
-      console.error(
-        `[fleetDeploymentRequests] request ${requestId}: organization ${orgId} not created`,
-        err instanceof Error ? err.name : 'unknown error',
-      );
+      console.error(`[fleetDeploymentRequests] request ${requestId}: organization ${orgId} not created: ${errorSummary(err)}`);
       outcomes.push({ ...base, outcome: 'not_created', deploymentIds: [], message: FLEET_ORG_NOT_CREATED_MESSAGE });
     }
 

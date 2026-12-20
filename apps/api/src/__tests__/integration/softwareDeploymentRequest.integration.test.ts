@@ -43,7 +43,9 @@ import { softwareDeploymentRequestRoutes } from '../../routes/softwareDeployment
 import { resetRefusedExecutionGroupAuditThrottle } from '../../services/executionTargetGating';
 import { __setReviewedGroupsExecuteForTest } from '../../services/executionGroupMembers';
 import { createAccessToken } from '../../services/jwt';
+import { fleetRequestLockKey } from '../../services/fleetDeploymentRequests';
 import { executeOrgMerge } from '../../services/orgMerge';
+import { getRedis } from '../../services/redis';
 import { clearStatementFaults, failWritesOn } from './caughtQueryFaults';
 import {
   assignUserToPartner,
@@ -288,6 +290,38 @@ describe('fleet deployment requests (#13183)', () => {
     expect((await rowsOf(req.requestId)).map((row) => row.orgId).sort()).toEqual([f.orgA, f.orgB].sort());
   });
 
+  it('with the request lock lost mid-request, the per-org advisory lock still gives each org one set of rows', async () => {
+    const req = body();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let entered!: () => void;
+    const firstEntered = new Promise<void>((resolve) => { entered = resolve; });
+    let calls = 0;
+    hooks.beforeCreate = async () => {
+      if (calls++ > 0) return;
+      // The first call holds its first organization's transaction open, and
+      // its Redis lock goes away (expired, or Redis restarted).
+      await getRedis()!.del(fleetRequestLockKey(f.partnerId, req.requestId));
+      entered();
+      await held;
+    };
+
+    const first = send('', req);
+    await firstEntered;
+    const second = send('', req);
+    // Let the second call reach the first organization's advisory lock.
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    release();
+    const [firstRes, secondRes] = await Promise.all([first, second]);
+
+    expect(firstRes.status).toBe(201);
+    expect(secondRes.status).toBe(201);
+    const rows = await rowsOf(req.requestId);
+    expect(rows.map((row) => row.orgId).sort()).toEqual([f.orgA, f.orgB].sort());
+    const outcomes = (await secondRes.json() as { organizations: Outcome[] }).organizations.map((o) => o.outcome);
+    expect(outcomes).toContain('existing');
+  });
+
   it('same request id, other package → 409 DEPLOYMENT_REQUEST_ID_REUSED, no rows', async () => {
     const req = body();
     expect((await send('', req)).status).toBe(201);
@@ -440,6 +474,59 @@ describe('fleet deployment requests (#13183)', () => {
     const res = await send('', body({ catalogId: orgPackage }));
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ code: 'FLEET_DEPLOYMENT_PACKAGE_NOT_PARTNER_OWNED' });
+  });
+
+  it('an archived package → 404 on create and on preview', async () => {
+    await getTestDb().execute(sql`UPDATE software_catalog SET deleted_at = now() WHERE id = ${f.catalogId}`);
+    const req = body();
+    const { requestId: _drop, ...previewBody } = req;
+
+    expect((await send('', req)).status).toBe(404);
+    expect((await send('/preview', previewBody)).status).toBe(404);
+    expect(await rowsOf(req.requestId)).toEqual([]);
+  });
+
+  it("an organization's group id → 404 DEVICE_GROUP_NOT_FOUND, the same as an unknown id", async () => {
+    const [orgGroup] = await getTestDb().execute<{ id: string }>(sql`
+      INSERT INTO device_groups (org_id, partner_id, name, type)
+      VALUES (${f.orgA}, NULL, ${`org-group-${randomUUID().slice(0, 8)}`}, 'static')
+      RETURNING id
+    `);
+    await addMember(orgGroup!.id, f.a1, f.orgA);
+    const unknownId = randomUUID();
+
+    const orgRes = await send('', body({ partnerGroupIds: [orgGroup!.id] }));
+    const unknownRes = await send('', body({ partnerGroupIds: [unknownId] }));
+
+    expect(orgRes.status).toBe(404);
+    const orgBody = await orgRes.json() as { code: string; error: string };
+    const unknownBody = await unknownRes.json() as { code: string; error: string };
+    expect(orgBody.code).toBe('DEVICE_GROUP_NOT_FOUND');
+    expect(orgBody.error.replace(orgGroup!.id, '<id>')).toBe(unknownBody.error.replace(unknownId, '<id>'));
+  });
+
+  it("another partner's user sees none of this partner's requests; a deployment with no request id is not listed", async () => {
+    const req = body();
+    expect((await send('', req)).status).toBe(201);
+    // A deployment made the ordinary way, in A: no request id.
+    const [method] = await getTestDb().select({ id: softwareInstallMethods.id }).from(softwareInstallMethods)
+      .where(eq(softwareInstallMethods.catalogId, f.catalogId)).limit(1);
+    await getTestDb().insert(softwareDeployments).values({
+      orgId: f.orgA, name: 'Plain', installMethodId: method!.id, deploymentType: 'install', targetType: 'devices', scheduleType: 'immediate',
+    });
+    const user = await createUser({ partnerId: f.otherPartnerId, orgId: null });
+    const role = await createRole({ scope: 'partner', partnerId: f.otherPartnerId });
+    await grantRolePermissions(role.id, [{ resource: '*', action: '*' }]);
+    await assignUserToPartner(user.id, f.otherPartnerId, role.id, 'all');
+    const otherToken = await tokenFor({ userId: user.id, email: user.email, roleId: role.id, partnerId: f.otherPartnerId });
+
+    expect((await send(`/${req.requestId}`, undefined, otherToken)).status).toBe(404);
+    const otherList = await (await send('', undefined, otherToken)).json() as { data: unknown[]; pagination: { total: number } };
+    expect(otherList).toMatchObject({ data: [], pagination: { total: 0 } });
+    // The same partner's list: the request, not the plain deployment.
+    const ownList = await (await send('')).json() as { data: { requestId: string }[]; pagination: { total: number } };
+    expect(ownList.pagination.total).toBe(1);
+    expect(ownList.data.map((row) => row.requestId)).toEqual([req.requestId]);
   });
 
   it('preview answers per-org counts and writes nothing', async () => {
