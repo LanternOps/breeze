@@ -2408,6 +2408,7 @@
       "devices": "Cihazlar",
       "versions": "Versiyonlar",
       "policyStatus": "Politika Durumu",
+      "firstSeen": "İlk Görülme",
       "loadingSoftwareInventory": "Yazılım envanteri yükleniyor...",
       "noSoftwareDataCollectedYet": "Henüz yazılım verisi toplanmadı",
       "softwareInventoryIsCollectedAutomaticallyFromEnrolled": "Yazılım envanteri, kayıtlı cihazlardan her 15 dakikada bir otomatik olarak toplanır.",

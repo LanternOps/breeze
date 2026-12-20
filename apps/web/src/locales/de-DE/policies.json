@@ -2408,6 +2408,7 @@
       "devices": "Geräte",
       "versions": "Versionen",
       "policyStatus": "Richtlinienstatus",
+      "firstSeen": "Erstmals gesehen",
       "loadingSoftwareInventory": "Softwareinventar wird geladen...",
       "noSoftwareDataCollectedYet": "Es wurden noch keine Softwaredaten erfasst",
       "softwareInventoryIsCollectedAutomaticallyFromEnrolled": "Der Softwarebestand wird automatisch alle 15 Minuten von den registrierten Geräten erfasst.",

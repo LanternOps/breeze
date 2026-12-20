@@ -3168,6 +3168,23 @@
     "preferences": {
       "saveFailed": "No se pudieron guardar los ajustes de tu lista. Se conservan en este navegador."
     },
-    "actionFailed": "No se pudo completar la acción."
+    "actionFailed": "No se pudo completar la acción.",
+    "bulkResult": {
+      "succeeded": "{{formatted}} cambiados",
+      "succeeded_one": "{{formatted}} cambiado",
+      "succeeded_other": "{{formatted}} cambiados",
+      "partial": "{{changed}} de {{total}} cambiados",
+      "nothingChanged": "No se cambió nada: todos los elementos ya tenían esa configuración",
+      "skippedLine": "{{reason}}: {{formatted}}",
+      "skipped": "{{formatted}} omitidos",
+      "skipped_one": "{{formatted}} omitido",
+      "skipped_other": "{{formatted}} omitidos",
+      "failed": "No se pudieron cambiar {{formatted}}",
+      "failed_one": "No se pudo cambiar {{formatted}}",
+      "failed_other": "No se pudieron cambiar {{formatted}}",
+      "unchanged": "{{formatted}} ya tenían esa configuración",
+      "unchanged_one": "{{formatted}} ya tenía esa configuración",
+      "unchanged_other": "{{formatted}} ya tenían esa configuración"
+    }
   }
 }

@@ -2408,6 +2408,7 @@
       "devices": "Dispositivos",
       "versions": "Versiones",
       "policyStatus": "Estado de la política",
+      "firstSeen": "Visto por primera vez",
       "loadingSoftwareInventory": "Cargando inventario de software...",
       "noSoftwareDataCollectedYet": "Aún no se han recopilado datos de software",
       "softwareInventoryIsCollectedAutomaticallyFromEnrolled": "El inventario de software se recopila automáticamente de los dispositivos registrados cada 15 minutos.",

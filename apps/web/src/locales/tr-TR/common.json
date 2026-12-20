@@ -3168,6 +3168,23 @@
     "preferences": {
       "saveFailed": "Liste ayarlarınız kaydedilemedi. Bu tarayıcıda saklanıyor."
     },
-    "actionFailed": "İşlem tamamlanamadı."
+    "actionFailed": "İşlem tamamlanamadı.",
+    "bulkResult": {
+      "succeeded": "{{formatted}} değiştirildi",
+      "succeeded_one": "{{formatted}} değiştirildi",
+      "succeeded_other": "{{formatted}} değiştirildi",
+      "partial": "{{total}} öğeden {{changed}} tanesi değiştirildi",
+      "nothingChanged": "Hiçbir şey değişmedi: tüm öğeler zaten bu şekilde ayarlıydı",
+      "skippedLine": "{{reason}}: {{formatted}}",
+      "skipped": "{{formatted}} atlandı",
+      "skipped_one": "{{formatted}} atlandı",
+      "skipped_other": "{{formatted}} atlandı",
+      "failed": "{{formatted}} değiştirilemedi",
+      "failed_one": "{{formatted}} değiştirilemedi",
+      "failed_other": "{{formatted}} değiştirilemedi",
+      "unchanged": "{{formatted}} zaten bu şekilde ayarlı",
+      "unchanged_one": "{{formatted}} zaten bu şekilde ayarlı",
+      "unchanged_other": "{{formatted}} zaten bu şekilde ayarlı"
+    }
   }
 }

@@ -2408,6 +2408,7 @@
       "devices": "Devices",
       "versions": "Versions",
       "policyStatus": "Policy Status",
+      "firstSeen": "First Seen",
       "loadingSoftwareInventory": "Loading software inventory...",
       "noSoftwareDataCollectedYet": "No software data collected yet",
       "softwareInventoryIsCollectedAutomaticallyFromEnrolled": "Software inventory is collected automatically from enrolled devices every 15 minutes.",

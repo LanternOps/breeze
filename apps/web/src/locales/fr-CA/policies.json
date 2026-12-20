@@ -2408,6 +2408,7 @@
       "devices": "Dispositifs",
       "versions": "Versions",
       "policyStatus": "Statut politique",
+      "firstSeen": "Première apparition",
       "loadingSoftwareInventory": "Chargement de l’inventaire logiciel...",
       "noSoftwareDataCollectedYet": "Aucune donnée logicielle n’a encore été collectée",
       "softwareInventoryIsCollectedAutomaticallyFromEnrolled": "L’inventaire logiciel est collecté automatiquement depuis les appareils enregistrés toutes les 15 minutes.",

@@ -3168,6 +3168,23 @@
     "preferences": {
       "saveFailed": "Your list settings could not be saved. They are kept in this browser."
     },
-    "actionFailed": "The action could not be completed."
+    "actionFailed": "The action could not be completed.",
+    "bulkResult": {
+      "succeeded": "{{formatted}} changed",
+      "succeeded_one": "{{formatted}} changed",
+      "succeeded_other": "{{formatted}} changed",
+      "partial": "{{changed}} of {{total}} changed",
+      "nothingChanged": "Nothing changed: every item was already set that way",
+      "skippedLine": "{{reason}}: {{formatted}}",
+      "skipped": "{{formatted}} skipped",
+      "skipped_one": "{{formatted}} skipped",
+      "skipped_other": "{{formatted}} skipped",
+      "failed": "{{formatted}} could not be changed",
+      "failed_one": "{{formatted}} could not be changed",
+      "failed_other": "{{formatted}} could not be changed",
+      "unchanged": "{{formatted}} already set that way",
+      "unchanged_one": "{{formatted}} already set that way",
+      "unchanged_other": "{{formatted}} already set that way"
+    }
   }
 }

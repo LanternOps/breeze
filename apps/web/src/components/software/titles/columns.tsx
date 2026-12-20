@@ -1,0 +1,153 @@
+import type { ReactNode } from 'react';
+import { i18n } from '../../../lib/i18n';
+import { formatNumber } from '../../../lib/i18n/format';
+import { formatDateTime } from '../../../lib/dateTimeFormat';
+import type { ListColumn } from '../../shared/list/types';
+import { titleRowId, type PolicyStatus, type SoftwareTitleRow } from './types';
+
+export interface SoftwareTitleColumnOptions {
+  /** Opens the devices drawer for the title. */
+  onOpen(row: SoftwareTitleRow): void;
+  /** Extra lines under the policy badge (the registry's SOFTWARE_TITLE_STATUS_LINES); null entries draw nothing. */
+  statusLines: ReadonlyArray<(row: SoftwareTitleRow) => ReactNode | null>;
+}
+
+export const SOFTWARE_TITLE_DEFAULT_COLUMNS: string[] = ['name', 'vendor', 'deviceCount', 'versions', 'policyStatus'];
+
+const BADGE_CLASS: Record<PolicyStatus, string> = {
+  allowed: 'bg-green-100 text-green-700 border-green-300',
+  blocked: 'bg-red-100 text-red-700 border-red-300',
+  audit: 'bg-yellow-100 text-yellow-700 border-yellow-300',
+  no_policy: 'bg-muted text-muted-foreground border-muted',
+};
+
+function statusLabel(status: PolicyStatus): string {
+  switch (status) {
+    case 'allowed':
+      return i18n.t('policies:software.softwareInventory.allowed');
+    case 'blocked':
+      return i18n.t('policies:software.softwareInventory.blocked');
+    case 'audit':
+      return i18n.t('policies:software.softwareInventory.audit');
+    default:
+      return i18n.t('policies:software.softwareInventory.noPolicy');
+  }
+}
+
+function knownStatus(status: string): PolicyStatus {
+  return status === 'allowed' || status === 'blocked' || status === 'audit' ? status : 'no_policy';
+}
+
+export function softwareTitleColumns(opts: SoftwareTitleColumnOptions): ListColumn<SoftwareTitleRow>[] {
+  const { onOpen, statusLines } = opts;
+  return [
+    {
+      id: 'name',
+      label: i18n.t('common:labels.name'),
+      sortKey: 'name',
+      locked: true,
+      card: 'title',
+      exportValue: (row) => row.name,
+      cell: (row) => (
+        <button
+          type="button"
+          onClick={() => onOpen(row)}
+          className="font-medium text-primary hover:underline text-left"
+          data-testid={`software-title-name-${titleRowId(row)}`}
+        >
+          {row.name}
+        </button>
+      ),
+    },
+    {
+      id: 'vendor',
+      label: i18n.t('policies:software.softwareInventory.vendor'),
+      sortKey: 'vendor',
+      card: 'subtitle',
+      exportValue: (row) => row.vendor,
+      cell: (row) => row.vendor || '-',
+    },
+    {
+      id: 'deviceCount',
+      label: i18n.t('policies:software.softwareInventory.devices'),
+      sortKey: 'deviceCount',
+      card: 'field',
+      exportValue: (row) => row.deviceCount,
+      cell: (row) => (
+        <button
+          type="button"
+          onClick={() => onOpen(row)}
+          className="inline-flex items-center rounded-full border bg-muted/50 px-2.5 py-0.5 text-xs font-medium hover:bg-muted"
+          data-testid={`software-title-devices-${titleRowId(row)}`}
+        >
+          {formatNumber(row.deviceCount)}
+        </button>
+      ),
+    },
+    {
+      id: 'versions',
+      label: i18n.t('policies:software.softwareInventory.versions'),
+      card: 'field',
+      exportValue: (row) => (row.versions.length > 0 ? row.versions.map((v) => v.version).join(', ') : null),
+      cell: (row) => (
+        <div className="flex flex-wrap gap-1">
+          {row.versions.slice(0, 3).map((v) => (
+            <span
+              key={v.version}
+              className="inline-flex items-center rounded-full border bg-muted/30 px-2 py-0.5 text-xs"
+            >
+              {v.version}
+              <span className="ml-1 text-muted-foreground">({v.count})</span>
+            </span>
+          ))}
+          {row.versions.length > 3 && (
+            <span className="inline-flex items-center text-xs text-muted-foreground">
+              +{row.versions.length - 3}
+              {i18n.t('policies:software.softwareInventory.more')}
+            </span>
+          )}
+          {row.versions.length === 0 && <span className="text-xs text-muted-foreground">-</span>}
+        </div>
+      ),
+    },
+    {
+      id: 'firstSeen',
+      label: i18n.t('policies:software.softwareInventory.firstSeen'),
+      defaultVisible: false,
+      card: 'field',
+      exportValue: (row) => row.firstSeen,
+      cell: (row) => formatDateTime(row.firstSeen, { fallback: '-' }),
+    },
+    {
+      id: 'lastSeen',
+      label: i18n.t('policies:software.deviceDrawer.lastSeen'),
+      sortKey: 'lastSeen',
+      defaultVisible: false,
+      card: 'field',
+      exportValue: (row) => row.lastSeen,
+      cell: (row) => formatDateTime(row.lastSeen, { fallback: '-' }),
+    },
+    {
+      id: 'policyStatus',
+      label: i18n.t('policies:software.softwareInventory.policyStatus'),
+      card: 'field',
+      exportValue: (row) => row.policyStatus,
+      cell: (row) => {
+        const status = knownStatus(row.policyStatus);
+        return (
+          <div className="flex flex-col items-start gap-1" data-testid={`software-title-status-${titleRowId(row)}`}>
+            <span
+              className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${BADGE_CLASS[status]}`}
+            >
+              {statusLabel(status)}
+            </span>
+            {statusLines.map((line, i) => {
+              const node = line(row);
+              return node == null ? null : <div key={i}>{node}</div>;
+            })}
+          </div>
+        );
+      },
+    },
+  ];
+}

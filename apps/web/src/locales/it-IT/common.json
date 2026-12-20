@@ -3168,6 +3168,23 @@
     "preferences": {
       "saveFailed": "Non è stato possibile salvare le impostazioni dell'elenco. Vengono conservate in questo browser."
     },
-    "actionFailed": "Impossibile completare l’azione."
+    "actionFailed": "Impossibile completare l’azione.",
+    "bulkResult": {
+      "succeeded": "{{formatted}} modificati",
+      "succeeded_one": "{{formatted}} modificato",
+      "succeeded_other": "{{formatted}} modificati",
+      "partial": "{{changed}} di {{total}} modificati",
+      "nothingChanged": "Nessuna modifica: tutti gli elementi erano già impostati così",
+      "skippedLine": "{{reason}}: {{formatted}}",
+      "skipped": "{{formatted}} ignorati",
+      "skipped_one": "{{formatted}} ignorato",
+      "skipped_other": "{{formatted}} ignorati",
+      "failed": "Impossibile modificare {{formatted}} elementi",
+      "failed_one": "Impossibile modificare {{formatted}} elemento",
+      "failed_other": "Impossibile modificare {{formatted}} elementi",
+      "unchanged": "{{formatted}} già impostati così",
+      "unchanged_one": "{{formatted}} già impostato così",
+      "unchanged_other": "{{formatted}} già impostati così"
+    }
   }
 }
