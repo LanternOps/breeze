@@ -1366,6 +1366,8 @@
         "rebootNever": "Never restart",
         "scheduleHelp": "A run starts only inside its window. A device that misses its night tries again on each catch-up night.",
         "rebootNeverHelp": "Without a restart Breeze controls, BIOS and firmware updates are skipped.",
+        "restartNeverVendorRestartsItself": "{{vendor}} updates are not run with this choice. The {{vendor}} tool restarts a device by itself when nobody is signed in.",
+        "restartOvernightVendorRestartsItself": "{{vendor}} updates restart the device inside the window. When nobody is signed in, the {{vendor}} tool restarts it within a few minutes of the install, without the countdown.",
         "weeks": {
           "first": "First",
           "second": "Second",

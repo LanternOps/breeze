@@ -5235,6 +5235,8 @@
     "whenFinishedDescription": "O Breeze reinicia o dispositivo após a execução, com o aviso definido pela política de patches dele. As atualizações de BIOS e firmware estão incluídas.",
     "leaveToMeLabel": "Deixar a reinicialização comigo",
     "leaveToMeDescription": "O Breeze não reinicia o dispositivo. Alguém o reinicia depois para concluir as atualizações.",
+    "leaveToMeUnavailable": "Com esta escolha, as atualizações da {{vendor}} não são executadas. A ferramenta da {{vendor}} reinicia o dispositivo por conta própria quando ninguém está conectado.",
+    "vendorRestartsItselfNote": "Quando ninguém está conectado, a ferramenta da {{vendor}} reinicia o dispositivo poucos minutos após a instalação, sem a contagem regressiva.",
     "skippedNote": "As atualizações de BIOS e firmware são ignoradas com esta escolha, porque exigem uma reinicialização que o Breeze controla. Drivers e aplicativos continuam sendo executados.",
     "confirm": "Executar atualizações",
     "submitting": "Iniciando...",

@@ -5235,6 +5235,8 @@
     "whenFinishedDescription": "Breeze reinicia el dispositivo después de la ejecución, con la advertencia que define su política de parches. Se incluyen las actualizaciones de BIOS y firmware.",
     "leaveToMeLabel": "Dejar el reinicio a mi cargo",
     "leaveToMeDescription": "Breeze no reinicia el dispositivo. Alguien lo reinicia más tarde para terminar las actualizaciones.",
+    "leaveToMeUnavailable": "Con esta opción no se ejecutan las actualizaciones de {{vendor}}. La herramienta de {{vendor}} reinicia el dispositivo por su cuenta cuando nadie tiene la sesión iniciada.",
+    "vendorRestartsItselfNote": "Cuando nadie tiene la sesión iniciada, la herramienta de {{vendor}} reinicia el dispositivo pocos minutos después de la instalación, sin la cuenta regresiva.",
     "skippedNote": "Con esta opción se omiten las actualizaciones de BIOS y firmware, porque requieren un reinicio que controla Breeze. Los controladores y las aplicaciones sí se ejecutan.",
     "confirm": "Ejecutar actualizaciones",
     "submitting": "Iniciando...",

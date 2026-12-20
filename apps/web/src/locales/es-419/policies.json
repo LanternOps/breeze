@@ -1366,6 +1366,8 @@
         "rebootNever": "No reiniciar nunca",
         "scheduleHelp": "Una ejecución solo comienza dentro de su ventana. Un dispositivo que pierde su noche lo intenta de nuevo en cada noche de recuperación.",
         "rebootNeverHelp": "Sin un reinicio controlado por Breeze, se omiten las actualizaciones de BIOS y firmware.",
+        "restartNeverVendorRestartsItself": "Con esta opción no se ejecutan las actualizaciones de {{vendor}}. La herramienta de {{vendor}} reinicia el dispositivo por su cuenta cuando nadie tiene la sesión iniciada.",
+        "restartOvernightVendorRestartsItself": "Las actualizaciones de {{vendor}} reinician el dispositivo dentro de la ventana. Cuando nadie tiene la sesión iniciada, la herramienta de {{vendor}} lo reinicia pocos minutos después de la instalación, sin la cuenta regresiva.",
         "weeks": {
           "first": "Primera",
           "second": "Segunda",

@@ -5235,6 +5235,8 @@
     "whenFinishedDescription": "Breeze redémarre l’appareil après l’exécution, avec l’avertissement que définit sa politique de correctifs. Les mises à jour du BIOS et du micrologiciel sont incluses.",
     "leaveToMeLabel": "Je m’occupe du redémarrage",
     "leaveToMeDescription": "Breeze ne redémarre pas l’appareil. Quelqu’un le redémarre plus tard pour terminer les mises à jour.",
+    "leaveToMeUnavailable": "Les mises à jour {{vendor}} ne sont pas exécutées avec ce choix. L’outil {{vendor}} redémarre l’appareil de lui-même quand personne n’a ouvert de session.",
+    "vendorRestartsItselfNote": "Quand personne n’a ouvert de session, l’outil {{vendor}} redémarre l’appareil quelques minutes après l’installation, sans le compte à rebours.",
     "skippedNote": "Les mises à jour du BIOS et du micrologiciel sont ignorées avec ce choix, car elles nécessitent un redémarrage que Breeze contrôle. Les pilotes et les applications sont tout de même exécutés.",
     "confirm": "Exécuter les mises à jour",
     "submitting": "Démarrage...",
