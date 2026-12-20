@@ -46,10 +46,56 @@ func ResumePending(ctx context.Context, deps Deps, report func(Verification) err
 	return VerifyPending(ctx, deps, report)
 }
 
+// laneForRecovery finds the lane of a marker; a variable for tests.
+var laneForRecovery = LaneFor
+
+// OrphanStillRunning reports that m's run started a vendor process that has
+// outlived the agent and not exited yet (#14541). A check that fails reads as
+// running.
+func OrphanStillRunning(deps Deps, m Marker) bool { return deps.toolStillRunning(m) }
+
+// FinishedRun reads the result of a run whose vendor tool outlived the agent
+// and has since exited, when its lane can (FinishedRunReader). ok is false
+// otherwise, and the run is reported interrupted.
+func FinishedRun(deps Deps, m Marker) (RunResult, bool) {
+	if m.EndedAt != nil || m.ToolProcess == nil || m.ToolOutput == "" || deps.Store == nil {
+		return RunResult{}, false
+	}
+	lane, ok := laneForRecovery(m.Lane)
+	if !ok {
+		return RunResult{}, false
+	}
+	reader, ok := lane.(FinishedRunReader)
+	if !ok {
+		return RunResult{}, false
+	}
+	res, ok := reader.ReadFinishedRun(deps.Store, m)
+	if !ok {
+		return RunResult{}, false
+	}
+	res.Lane, res.Takeover = m.Lane, TakeoverNotAttempted
+	res.ToolVersion = nil
+	if m.ToolVersion != "" {
+		v := sanitizeToolText(m.ToolVersion, maxVersionLen)
+		res.ToolVersion = &v
+	}
+	res.Items = sanitizeItems(res.Items)
+	if err := res.Validate(); err != nil {
+		log.Warn("the finished vendor run read after an agent restart failed the contract; reporting it interrupted", "error", err.Error())
+		return RunResult{}, false
+	}
+	return res, true
+}
+
 // RecoverInterrupted closes the marker of a run the previous process never
-// finished. Its interrupted result reaches the server through the command
-// journal, which reads the marker first. It takes the run lock, so it never
-// closes the marker of a run that is live in this process.
+// finished. Its result reaches the server through the command journal, which
+// reads the marker first. It takes the run lock, so it never closes the marker
+// of a run that is live in this process.
+//
+// A vendor tool that outlived the agent and still runs leaves the marker open:
+// the agent watches for it to exit and reports then (#14541). One that has
+// exited closes the marker with the outcome read from what it printed, where
+// its lane can read it; otherwise the run is interrupted.
 func RecoverInterrupted(deps Deps) error {
 	release, err := AcquireRunLock(deps.Store)
 	if err != nil {
@@ -66,15 +112,55 @@ func RecoverInterrupted(deps Deps) error {
 	if m.EndedAt != nil {
 		return nil
 	}
+	if deps.toolStillRunning(m) {
+		log.Info("the vendor tool of an interrupted run is still running; its result is reported when it exits",
+			"commandId", m.CommandID, "lane", m.Lane, "pid", m.ToolProcess.PID)
+		return nil
+	}
+	res, finished := FinishedRun(deps, m)
 	now := deps.now()
 	m.EndedAt = &now
 	m.Outcome = OutcomeInterrupted
+	if finished {
+		m.Outcome = res.Outcome
+		m.RebootRequired, m.ShutdownRequired = res.RebootRequired, res.ShutdownRequired
+	}
 	if err := WriteMarker(deps.Store, m); err != nil {
 		return fmt.Errorf("close interrupted marker: %w", err)
 	}
-	log.Warn("a vendor update run was interrupted by an agent stop",
-		"commandId", m.CommandID, "lane", m.Lane, "stage", m.Stage, "flashStarted", m.FlashStarted)
+	if !finished {
+		log.Warn("a vendor update run was interrupted by an agent stop",
+			"commandId", m.CommandID, "lane", m.Lane, "stage", m.Stage, "flashStarted", m.FlashStarted)
+		return nil
+	}
+	log.Warn("a vendor update run finished after the agent stopped; its result was read from the tool's output",
+		"commandId", m.CommandID, "lane", m.Lane, "outcome", string(m.Outcome), "rebootRequired", m.RebootRequired)
+	if m.FlashStarted {
+		settleRecoveredFlash(deps, m, now)
+	}
 	return nil
+}
+
+// settleRecoveredFlash does for a recovered firmware run what the run's own end
+// would have: drops the verification when nothing could have flashed, or
+// measures it from now, and holds the flash guard for a staged restart.
+func settleRecoveredFlash(deps Deps, m Marker, now time.Time) {
+	if !flashMayHaveRun(m.Outcome) {
+		if err := removePendingVerification(deps.Store, m.CommandID); err != nil {
+			log.Warn("could not clear a pending vendor update verification", "error", err.Error())
+		}
+		return
+	}
+	if err := movePendingVerifyAfter(deps.Store, m.CommandID, now); err != nil {
+		log.Warn("could not update a pending vendor update verification; the one from the flash start stands", "error", err.Error())
+	}
+	if m.RebootRequired && deps.Guard != nil {
+		// The section may already have ended with its processes; then there is
+		// nothing left to hold.
+		if err := deps.Guard.HoldForRestart(m.CommandID); err != nil {
+			log.Debug("no flash guard section to hold for the recovered run's restart", "error", err.Error())
+		}
+	}
 }
 
 // ResumeBitLocker runs the BitLocker guard's resume pass, unless a run is live or

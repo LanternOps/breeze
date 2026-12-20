@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io/fs"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/procident"
 )
 
 const markerFile = "run.json"
@@ -24,15 +26,20 @@ const (
 // finish is visible after a restart, and a firmware install is verified after
 // the reboot it needs (suspend → update → reboot → verify).
 type Marker struct {
-	CommandID    string     `json:"commandId"`
-	Lane         string     `json:"lane"`
-	Trigger      string     `json:"trigger"`
-	StartedAt    time.Time  `json:"startedAt"`
-	Stage        string     `json:"stage"`
-	ToolVersion  string     `json:"toolVersion,omitempty"`
-	FlashStarted bool       `json:"flashStarted"`
-	EndedAt      *time.Time `json:"endedAt,omitempty"`
-	Outcome      Outcome    `json:"outcome,omitempty"`
+	CommandID    string    `json:"commandId"`
+	Lane         string    `json:"lane"`
+	Trigger      string    `json:"trigger"`
+	StartedAt    time.Time `json:"startedAt"`
+	Stage        string    `json:"stage"`
+	ToolVersion  string    `json:"toolVersion,omitempty"`
+	FlashStarted bool      `json:"flashStarted"`
+	// ToolProcess is the vendor process the run started last, and ToolOutput
+	// the file its stdout went to. A process that outlives the agent is found
+	// through them at the next start (#14541).
+	ToolProcess *procident.Ref `json:"toolProcess,omitempty"`
+	ToolOutput  string         `json:"toolOutput,omitempty"`
+	EndedAt     *time.Time     `json:"endedAt,omitempty"`
+	Outcome     Outcome        `json:"outcome,omitempty"`
 	// RebootRequired and ShutdownRequired are the ended run's, kept so a
 	// result lost before hand-off still asks for the reboot it needs.
 	RebootRequired   bool `json:"rebootRequired,omitempty"`

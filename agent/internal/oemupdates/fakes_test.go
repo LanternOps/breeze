@@ -8,8 +8,11 @@ import (
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/breeze-rmm/agent/internal/authenticode"
+	"github.com/breeze-rmm/agent/internal/flashguard"
+	"github.com/breeze-rmm/agent/internal/procident"
 )
 
 var memStoreSeq atomic.Int64
@@ -303,4 +306,28 @@ func readDirNames(t interface{ Helper() }, dir string) []string {
 		names = append(names, e.Name())
 	}
 	return names
+}
+
+// recordingGuard wraps a real guard and can fail its spawn record.
+type recordingGuard struct {
+	inner         FlashGuard
+	beginSpawnErr error
+}
+
+func (g *recordingGuard) Enter(kind, commandID string, ttl time.Duration) (func() error, error) {
+	return g.inner.Enter(kind, commandID, ttl)
+}
+func (g *recordingGuard) Active() (flashguard.Section, bool) { return g.inner.Active() }
+func (g *recordingGuard) BeginSpawn(commandID string) error {
+	if g.beginSpawnErr != nil {
+		return g.beginSpawnErr
+	}
+	return g.inner.BeginSpawn(commandID)
+}
+func (g *recordingGuard) AddOwner(commandID string, ref procident.Ref) error {
+	return g.inner.AddOwner(commandID, ref)
+}
+func (g *recordingGuard) EndSpawn(commandID string) error { return g.inner.EndSpawn(commandID) }
+func (g *recordingGuard) HoldForRestart(commandID string) error {
+	return g.inner.HoldForRestart(commandID)
 }

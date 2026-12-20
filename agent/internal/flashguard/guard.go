@@ -406,7 +406,9 @@ func (g *Guard) release(section Section) error {
 		}
 		return fmt.Errorf("flashguard: read section to release: %w", err)
 	}
-	if !current.sameAs(section) {
+	// A restart hold outlives the install that set it: only the restart, a
+	// cancelled plan or the TTL ends it, never the install's own release.
+	if !current.sameAs(section) || current.AwaitingRestart {
 		return nil
 	}
 	if err := g.removeState(sectionFile); err != nil {

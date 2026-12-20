@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -24,6 +25,22 @@ import (
 // mode is only read, from the registry (dell_schedule.go).
 
 const dotnetDesktopRuntime = "dotnet_desktop_runtime"
+
+// The tool's stdout goes to these files in the run's work directory, handed to
+// dcu-cli directly, so a run that outlives the agent still leaves its report
+// for the next start (#14541). DCU only refuses paths passed to its own
+// -outputLog and -report options; it never sees these.
+const (
+	dellScanOut  = "dell-scan.out"
+	dellApplyOut = "dell-apply.out"
+)
+
+// dellReturnCodeLine is dcu-cli's last stdout line (captured, W10 and
+// 2026-12-19): "The program exited with return code: <n>". A finished run's
+// exit code is read from it when the process was not the agent's to wait on.
+var dellReturnCodeLine = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`^The program exited with return code: (-?\d{1,10})\s*$`)
+})
 
 // dellRange is the compiled supported range: the DSA-2026-309 floor, and the
 // 5.x major the exit table below is written for. A payload can only narrow it.
@@ -221,18 +238,76 @@ func (l *dellLane) Apply(ctx context.Context, tool ToolState, plan FilterPlan, e
 	}
 	// The scan only labels items. Its failure costs the item list, never the run.
 	var types map[string]string
-	if scan, err := ex.Run(ctx, ExecSpec{Path: tool.Path, Args: l.scanArgv(plan)}); err != nil {
+	if scan, err := ex.Run(ctx, ExecSpec{Path: tool.Path, Args: l.scanArgv(plan), StdoutFile: dellOutFile(plan, dellScanOut)}); err != nil {
 		if ctx.Err() != nil {
 			return res, err
 		}
 	} else if scan.ExitCode == 0 && !scan.StdoutTruncated {
 		types = parseDellScan(scan.Stdout)
 	}
-	out, err := ex.Run(ctx, ExecSpec{Path: tool.Path, Args: l.argv(plan)})
+	out, err := ex.Run(ctx, ExecSpec{Path: tool.Path, Args: l.argv(plan), StdoutFile: dellOutFile(plan, dellApplyOut)})
 	if err != nil {
 		return res, err
 	}
 	return dellResult(res, table, out, types), nil
+}
+
+func dellOutFile(plan FilterPlan, name string) string {
+	if plan.WorkDir == "" {
+		return ""
+	}
+	return filepath.Join(plan.WorkDir, name)
+}
+
+// ReadFinishedRun reads the result of an /applyUpdates run that outlived the
+// agent and has since exited, from the stdout file it left (#14541). The path
+// is rebuilt from the store, never taken from the marker. The exit code comes
+// from the tool's own last line; output without it was cut short and is not
+// read.
+func (l *dellLane) ReadFinishedRun(store Store, m Marker) (RunResult, bool) {
+	dir, err := store.Dir(workDir)
+	if err != nil {
+		return RunResult{}, false
+	}
+	applyPath := filepath.Join(dir, dellApplyOut)
+	if filepath.Clean(m.ToolOutput) != applyPath {
+		return RunResult{}, false
+	}
+	major, err := versionMajor(m.ToolVersion)
+	table, known := dellExitCodes[major]
+	if err != nil || !known {
+		return RunResult{}, false
+	}
+	out, truncated, err := readBounded(applyPath, defaultStdoutLimit)
+	if err != nil {
+		return RunResult{}, false
+	}
+	code, ok := dellReturnCode(out)
+	if !ok {
+		return RunResult{}, false
+	}
+	var types map[string]string
+	if scan, scanCut, err := readBounded(filepath.Join(dir, dellScanOut), defaultStdoutLimit); err == nil && !scanCut {
+		if scanCode, ok := dellReturnCode(scan); ok && scanCode == 0 {
+			types = parseDellScan(scan)
+		}
+	}
+	res := RunResult{Lane: LaneDell, Takeover: TakeoverNotAttempted}
+	return dellResult(res, table, ExecResult{ExitCode: code, Stdout: out, StdoutTruncated: truncated}, types), true
+}
+
+// dellReturnCode reads the last "return code" line.
+func dellReturnCode(out []byte) (int64, bool) {
+	var code int64
+	found := false
+	for _, line := range dellLines(out) {
+		if m := dellReturnCodeLine().FindStringSubmatch(line); m != nil {
+			if n, err := strconv.ParseInt(m[1], 10, 64); err == nil {
+				code, found = n, true
+			}
+		}
+	}
+	return code, found
 }
 
 // dellResult maps one /applyUpdates run to a result. Exit 1 is read from the

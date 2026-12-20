@@ -8,6 +8,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/authenticode"
 	"github.com/breeze-rmm/agent/internal/flashguard"
+	"github.com/breeze-rmm/agent/internal/procident"
 )
 
 // Every external effect of a run goes through one of these seams, so the runner
@@ -68,6 +69,14 @@ type FlashGuard interface {
 	// Active reports an open section, including one a previous process left
 	// for a flash that may still be running.
 	Active() (flashguard.Section, bool)
+	// BeginSpawn, AddOwner and EndSpawn record each process the run starts
+	// inside its section, so the section ends when they have all exited.
+	BeginSpawn(commandID string) error
+	AddOwner(commandID string, ref procident.Ref) error
+	EndSpawn(commandID string) error
+	// HoldForRestart keeps the section as a restart hold once the install has
+	// staged firmware that applies at the next restart.
+	HoldForRestart(commandID string) error
 }
 
 // Deps carries every seam. Production values come from ProductionDeps.
@@ -90,6 +99,28 @@ type Deps struct {
 	// BitLockerHeld reports a suspension of ours still open. The post-reboot
 	// verification waits for it, because it reads BitLocker. Nil means none.
 	BitLockerHeld func() bool
+	// ProcessAlive tells whether a recorded vendor process still runs. Nil is
+	// procident.Alive.
+	ProcessAlive func(procident.Ref) (bool, error)
+}
+
+// toolStillRunning reports that m's run started a vendor process that has not
+// exited. A check that fails reads as running: the process may be installing.
+func (d Deps) toolStillRunning(m Marker) bool {
+	if m.EndedAt != nil || m.ToolProcess == nil {
+		return false
+	}
+	alive := d.ProcessAlive
+	if alive == nil {
+		alive = procident.Alive
+	}
+	running, err := alive(*m.ToolProcess)
+	if err != nil {
+		log.Warn("could not check a vendor process from an earlier run; treating it as running",
+			"commandId", m.CommandID, "pid", m.ToolProcess.PID, "error", err.Error())
+		return true
+	}
+	return running
 }
 
 func (d Deps) now() time.Time {

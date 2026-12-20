@@ -55,7 +55,7 @@ const dellTwoScan = "MWYXY: Dell OptiPlex 7060 System BIOS - BIOS -- Urgent -- B
 
 func TestDellExit1SomeFailedIsPartial(t *testing.T) {
 	for name, summary := range map[string]string{
-		"both lines": "1 of 2 update(s) successfully installed.\r\n1 of 2 update(s) failed to install.\r\n[1] NP58K, Intel Management Engine Components Installer, 2423.6.40.0\r\n",
+		"both lines":  "1 of 2 update(s) successfully installed.\r\n1 of 2 update(s) failed to install.\r\n[1] NP58K, Intel Management Engine Components Installer, 2423.6.40.0\r\n",
 		"failed only": "1 of 2 update(s) failed to install.\r\n[1] NP58K, Intel Management Engine Components Installer, 2423.6.40.0\r\n",
 	} {
 		out := dellTwoSelected + summary + "The program exited with return code: 1\r\n"

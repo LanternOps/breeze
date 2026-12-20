@@ -47,7 +47,7 @@ type fakeUptime struct {
 }
 
 func (u *fakeUptime) get() (time.Duration, error) { u.mu.Lock(); defer u.mu.Unlock(); return u.d, nil }
-func (u *fakeUptime) set(d time.Duration)          { u.mu.Lock(); u.d = d; u.mu.Unlock() }
+func (u *fakeUptime) set(d time.Duration)         { u.mu.Lock(); u.d = d; u.mu.Unlock() }
 
 func ownedGuard(t *testing.T, dir string, clock *fakeClock, procs *fakeProcs, up *fakeUptime) *Guard {
 	t.Helper()
@@ -346,5 +346,24 @@ func mustEnterAs(t *testing.T, g *Guard, commandID string) {
 	t.Helper()
 	if _, err := g.Enter("oem_update", commandID, MaxTTL); err != nil {
 		t.Fatalf("Enter: %v", err)
+	}
+}
+
+// The install's own release, which runs after it set the hold, must not end it.
+func TestTheInstallsReleaseLeavesItsRestartHold(t *testing.T) {
+	clock, up := newFakeClock(), &fakeUptime{d: time.Hour}
+	g := ownedGuard(t, t.TempDir(), clock, newFakeProcs(100), up)
+	release, err := g.Enter("oem_update", "cmd-1", MaxTTL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.HoldForRestart("cmd-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := release(); err != nil {
+		t.Fatal(err)
+	}
+	if _, active := g.Active(); !active {
+		t.Fatal("the install's release ended its restart hold")
 	}
 }
