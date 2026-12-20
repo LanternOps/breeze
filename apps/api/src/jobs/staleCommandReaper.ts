@@ -1,3 +1,4 @@
+import { clearBackupWriterPhase } from '../services/backupWriterPhase';
 import { RESTORE_POINT_PAYLOAD_KEY, SOFTWARE_INSTALL_SERVER_TIMEOUT_MS } from '@breeze/shared';
 import { REMOTE_SESSION_ACTIVE_MAX_AGE_MS } from '../services/remoteSessionStaleness';
 import { Job, Queue, Worker } from 'bullmq';
@@ -698,6 +699,10 @@ export async function reapStaleDeviceCommands(): Promise<number> {
         ? and(
             eq(deviceCommands.id, cmd.id),
             eq(deviceCommands.status, 'sent'),
+            cmd.type === CommandTypes.BACKUP_RESTORE
+              ? sql`${deviceCommands.payload}->'restoreProgress' IS NOT DISTINCT FROM
+                  ${JSON.stringify((cmd.payload as Record<string, unknown> | null)?.restoreProgress) ?? null}::jsonb`
+              : undefined,
             cmd.executedAt
               ? eq(deviceCommands.executedAt, cmd.executedAt)
               : isNull(deviceCommands.executedAt),
@@ -1551,6 +1556,7 @@ async function reapBackupJobRow(
       completedAt: now,
       updatedAt: now,
       errorLog,
+      seedResult: clearBackupWriterPhase(),
     })
     .where(
       and(
@@ -1719,12 +1725,20 @@ async function databaseRefusesWrites(): Promise<boolean> {
   return first.read_only;
 }
 
+function hasOnlySeedInventory(result: unknown) {
+  const frame = result as { seedEntriesInventoried?: number; seedFilesInventoried?: number; phaseFiles?: number } | null;
+  if (frame?.phaseFiles) return false;
+  return Number(frame?.seedEntriesInventoried ?? frame?.seedFilesInventoried) > 0;
+}
+
 // A fresh inventory report can pass the ordinary progress cutoff. Include
 // these jobs explicitly and repeat this predicate on the terminal write.
 function inventoryOnlyTimeout(cutoff: Date) {
   return sql`${backupJobs.seedOrdinal} IS NOT NULL
     AND COALESCE(${backupJobs.startedAt}, ${backupJobs.createdAt}) <= ${cutoff.toISOString()}
-    AND (${backupJobs.seedResult}->>'seedFilesInventoried')::bigint > 0
+    AND COALESCE(${backupJobs.seedResult}->>'seedEntriesInventoried',
+      ${backupJobs.seedResult}->>'seedFilesInventoried')::bigint > 0
+    AND COALESCE((${backupJobs.seedResult}->>'phaseFiles')::bigint, 0) = 0
     AND COALESCE(${backupJobs.transferredSize}, 0) = 0 AND COALESCE(${backupJobs.fileCount}, 0) = 0
     AND COALESCE(${backupJobs.verifiedSize}, 0) = 0 AND COALESCE(${backupJobs.verifiedFiles}, 0) = 0`;
 }
@@ -1796,7 +1810,9 @@ async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Pr
     if (!livenessRef || !transferRef) continue;
 
     const deviceOffline = isDeviceOfflineForReap(job.deviceStatus, job.deviceLastSeenAt);
-    const noTransferWindowMs = backupNoTransferWindowMs(job.totalSize, job.transferredSize);
+    // Size the stall window from remaining work, including progress through reused files.
+    const processed = (job.seedResult as { bytesProcessed?: number } | null)?.bytesProcessed;
+    const noTransferWindowMs = backupNoTransferWindowMs(job.totalSize, processed ?? job.transferredSize);
 
     let errorMsg: string | null = null;
     if (liveness && now - countedFrom(liveness) > BACKUP_STALL_TIMEOUT_MS) {
@@ -1810,7 +1826,7 @@ async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Pr
       errorMsg = 'Device went offline during backup';
     } else if (
       job.seedOrdinal != null && (job.startedAt ?? job.createdAt) <= inventoryCutoff &&
-      Number((job.seedResult as { seedFilesInventoried?: number } | null)?.seedFilesInventoried) > 0 &&
+      hasOnlySeedInventory(job.seedResult) &&
       !job.transferredSize && !job.fileCount && !job.verifiedSize && !job.verifiedFiles
     ) {
       errorMsg = 'seed_inventory_timeout';

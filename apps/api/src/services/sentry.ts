@@ -550,6 +550,7 @@ const ISOLATION_DIAGNOSTIC_REASONS = new Set([
 const ISOLATION_UUID_TAGS = new Set(['deviceId', 'isolationId', 'incidentId', 'incidentActionId', 'commandId', 'agentId']);
 const LOCAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function isDiagnosticTag(key: string, value: unknown, tags: Record<string, unknown> | undefined): boolean {
+  if (key === 'backup_job_id') return typeof value === 'string' && LOCAL_UUID.test(value);
   if (tags?.phase === 'assist_revisions') {
     return key === 'phase' || (key === 'deviceId' && typeof value === 'string' && LOCAL_UUID.test(value));
   }

@@ -646,6 +646,7 @@ heartbeatRoutes.on('POST', '/:id/heartbeat', async (c, next) => {
 });
 
 heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onError: (c) => c.json({ error: 'Request body too large' }, 413) }), zValidator('json', heartbeatSchema), async (c) => {
+  const received = new Date();
   const agentId = c.req.param('id');
   const data = c.req.valid('json');
   const agent = c.get('agent') as AgentAuthContext | undefined;
@@ -2257,6 +2258,15 @@ heartbeatRoutes.post('/:id/heartbeat', bodyLimit({ maxSize: 5 * 1024 * 1024, onE
   // Today a device-remove drain returns from the minimal branch at the top of
   // this handler and never reaches this line; the invariant is stated here
   // because that branch is what a future refactor is most likely to remove.
+  const inventory = c.req.header('X-Breeze-Backup-In-Flight');
+  if (inventory && agent.role === 'agent') {
+    try {
+      const { reconcileBackupStartup } = await import('../../services/backupStartup');
+      await withDbTransaction(() => reconcileBackupStartup(db, agent, inventory, received));
+    } catch (error) {
+      console.warn('[heartbeat] Could not check interrupted backups. The normal timeout checks will continue.', error);
+    }
+  }
   const commands = await claimPendingCommandsForDevice(
     { deviceId: device.id, agentId: agent.agentId, installIncarnation: agent.installIncarnation },
     10,

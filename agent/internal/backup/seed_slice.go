@@ -218,6 +218,11 @@ func (m *BackupManager) inventorySeed(ctx context.Context, state *seedState, b *
 	if err != nil {
 		return err
 	}
+	if progress != nil && stream != nil && stream.base != nil {
+		if err := reportSeedBase(ctx, stream.base, stream.seed, progress); err != nil {
+			return err
+		}
+	}
 	// Coverage marks done records before visiting the pending ones.
 	// Slice selection and upload do not consume pending records yet.
 	// Spool their order for the file pass after the fidelity walk.

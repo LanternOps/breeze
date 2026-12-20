@@ -1,3 +1,4 @@
+import { BackupErrorDetail } from './BackupErrorDetail';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -34,7 +35,7 @@ import {
 import DeviceBackupActiveJobs from './DeviceBackupActiveJobs';
 import { usePermissions } from '@/lib/permissions';
 import { SeedSeriesRow, type SeedSeries } from './SeedSeriesRow';
-import { checkPassBytes, translateSeedLog } from './backupJobProgress';
+import { type JobPhaseFields, phaseWithWait, checkPassBytes, translateSeedLog } from './backupJobProgress';
 import { deviceStartBlock } from './deviceAgentConnection';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
@@ -71,7 +72,7 @@ type VssMetadata = {
   warnings?: string[] | null;
 } | VssWriter[];
 
-type BackupJob = {
+type BackupJob = JobPhaseFields & {
   id: string;
   deviceId: string;
   type: string;
@@ -87,10 +88,12 @@ type BackupJob = {
   errorCount?: number | null;
   vssMetadata?: VssMetadata | null;
   // Despite the name this is the run's DIAGNOSTIC channel, not strictly errors:
-  // a successful-but-degraded run writes its warning here (e.g. VSS could not
+  // older servers put warnings from successful runs here (e.g. VSS could not
   // be created, so paths were read live). Rendered accordingly below — labelled
   // by the job's own status rather than always as an error.
   errorLog?: string | null;
+  errorDetail?: string | null;
+  warning?: string | null;
   failureCategory?: BackupFailureCategory | null;
   failureCause?: BackupFailureCause | null;
   /**
@@ -140,6 +143,7 @@ type Snapshot = {
 type BackupStatus = {
   protected?: boolean;
   lastJob?: BackupJob | null;
+  lastFailureDetail?: string | null;
   /** Newest finished job (#13805); null when none has finished. Absent on an older API. */
   lastFinishedJob?: FinishedBackupJob | null;
   lastSuccessAt?: string | null;
@@ -561,6 +565,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
   const recentJobs = jobs.slice(0, 20);
   const lastJob = status?.lastJob ?? recentJobs[0] ?? null;
   const lastJobStatus = lastJob?.status as BackupJobStatus | undefined;
+  const runningPhase = status?.lastJob?.status === 'running' ? phaseWithWait(status.lastJob, t) : null;
   const latestVssWriters = getVssWriters(status?.lastJob?.vssMetadata);
   const showVssStatus = status?.lastJob?.vssMetadata != null;
   const hasVssWarnings = latestVssWriters.some((writer) => normalizeVssState(writer.state) !== 'stable');
@@ -576,7 +581,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
   // #11026: nor is a historic note that a file list did not fit in the result:
   // the list was not lost.
   const { diagnostic: lastJobDiagnostic, reparseSkipped: lastJobReparseSkipped } =
-    splitReparseSkipNotice(stripInlineIndexDropNote(translateSeedLog(lastJob?.errorLog, t)).warning);
+    splitReparseSkipNotice(stripInlineIndexDropNote(translateSeedLog(lastJob?.errorLog ?? lastJob?.warning, t)).warning);
   const lastJobFailed = lastJobStatus === 'failed';
   const lastFailureCategory = lastJobFailed ? (lastJob?.failureCategory ?? null) : null;
   const lastFailureCause = lastJobFailed ? (lastJob?.failureCause ?? null) : null;
@@ -699,6 +704,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                 <span className="text-xs text-muted-foreground">{t('deviceBackupTab.awaitingFirstBackupRun')}</span>
               </div>
             ) : null}
+            {runningPhase && <span className="text-xs font-medium">{runningPhase}</span>}
             {status?.lastSuccessAt && (
               <div className="flex items-center gap-1 text-xs text-muted-foreground">
                 <CheckCircle2 className="h-3.5 w-3.5 text-success" />
@@ -782,15 +788,17 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                   const cfg = jobStatusConfig[jStatus] ?? jobStatusConfig.pending;
                   const Icon = cfg.icon;
                   const errorCount = job.errorCount ?? 0;
+                  const diagnostic = job.errorLog ?? job.warning;
                   const rawJobDiagnostic = splitReparseSkipNotice(
-                    stripInlineIndexDropNote(job.errorLog ? stripInternalTagPrefix(job.errorLog) : null).warning
+                    stripInlineIndexDropNote(diagnostic ? stripInternalTagPrefix(diagnostic) : null).warning
                   ).diagnostic;
                   const jobSkipped = isSkippedBackupMessage(jStatus, rawJobDiagnostic);
                   const jobDiagnostic = jobSkipped && rawJobDiagnostic
                     ? formatSkipReason(rawJobDiagnostic, (iso) => formatTime(iso, effectiveZone))
                     : translateSeedLog(rawJobDiagnostic, t);
                   // A completed job's text is a degradation note, not an error.
-                  const jobDiagnosticSeverity = jobSkipped || jStatus === 'checkpointed' ? 'neutral' : jStatus === 'completed' ? 'warning' : 'error';
+                  const jobDiagnosticSeverity = jobSkipped ? 'neutral' : job.warning || jStatus === 'completed' ? 'warning'
+                    : jStatus === 'checkpointed' ? 'neutral' : 'error';
                   // #13805: the row names why the run failed — the log's last
                   // line, from the API — not its first characters, which are
                   // usually scan warnings. The whole log stays one click away.
@@ -798,7 +806,9 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                     ? translateSeedLog(stripInternalTagPrefix(job.failureSummary), t)
                     : null;
                   const jobRowText = jobFailureSummary ?? jobDiagnostic;
-                  const jobHasMoreDetail = jobFailureSummary != null && !!jobDiagnostic && jobDiagnostic.trim() !== jobFailureSummary;
+                  const jobDetail = job.errorDetail ?? jobDiagnostic;
+                  const jobHasMoreDetail = !!jobDetail && (job.errorDetail || jobFailureSummary != null) && jobDetail.trim() !== jobRowText;
+                  const phase = jStatus === 'running' ? phaseWithWait(job, t) : null;
                   const jobChecked = checkPassBytes(job);
                   return (
                     <tr key={job.id} data-job-id={job.id} className="border-b last:border-0">
@@ -816,6 +826,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                           <Icon className="h-3 w-3" />
                           {statusLabel(jStatus)}
                         </span>
+                        {phase && <p className="mt-1 text-xs text-muted-foreground">{phase}</p>}
                       </td>
                       <td className="py-2 pr-4 text-muted-foreground">
                         {formatTime(job.startedAt, effectiveZone)}
@@ -885,7 +896,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                               <summary className="cursor-pointer select-none hover:text-foreground">
                                 {t('deviceBackupTab.fullLog')}
                               </summary>
-                              <p className="mt-1 max-w-xl whitespace-pre-line break-words">{jobDiagnostic}</p>
+                              <p className="mt-1 max-w-xl whitespace-pre-line break-words">{jobDetail}</p>
                             </details>
                           )}
                         </div>
@@ -931,6 +942,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                     : t('deviceBackupTab.lastBackupCompletedWithWarnings')}
             </p>
             <p className="mt-1 whitespace-pre-line break-words opacity-90">{lastJobDiagnostic}</p>
+            {lastJobFailed && <BackupErrorDetail detail={lastJob?.errorDetail ?? status?.lastFailureDetail} />}
             {lastFailureCategory && <BackupFailureCategoryHint category={lastFailureCategory} cause={lastFailureCause} className="mt-2" />}
           </div>
         </div>

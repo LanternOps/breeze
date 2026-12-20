@@ -133,6 +133,7 @@ export const FANOUT_MODULES: Record<string, { guards: number; reason: string }> 
 
 /** These lookups follow an existing backup command or job and never choose work. */
 export const SEED_EXEMPT_MODULES = {
+  'services/backupStartup.ts': 'agent startup checks the authenticated install for previously dispatched work on its own device',
   'services/backupProgressiveSeedingFlag.ts': 'delivery rechecks helper capability for the exact queued job and device under the command delivery gate',
   'services/backupSeedBlock.ts': 'dispatch reads the helper version for one in-flight job on the device already checked by backupWorker, then validates its base',
   'services/backupSeedPromotion.ts': 'publication reads the result device version for the selection lock, and settlement follows one series pending snapshot',

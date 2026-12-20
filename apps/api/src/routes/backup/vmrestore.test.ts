@@ -158,6 +158,15 @@ import { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from '../../services/tenantWo
 describe('vm restore routes', () => {
   let app: Hono;
 
+  it('rejects a malformed path ID for snapshotId', async () => {
+    const res = await app.request('/backup/restore/as-vm/estimate/0c1fc9b7-', { headers: { Authorization: 'Bearer token' } });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({
+      error: expect.any(String),
+      details: { formErrors: [], fieldErrors: { snapshotId: [expect.any(String)] } },
+    });
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     authorizeResilienceResourcesMock.mockResolvedValue({ resources: [] });

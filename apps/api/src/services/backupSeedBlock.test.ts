@@ -76,20 +76,42 @@ it('opens a first series under the selection lock and stamps the job before deli
   }));
 });
 
-it('leaves later runs series-less until they checkpoint and keeps full fallback without an eligible base', async () => {
+it('leaves the ordinary incremental or full fallback and its fullBackupReason untouched', async () => {
   for (const candidate of [null, {snapshotId: 'base', baseAttestation: {manifestSha256: 'b'.repeat(64)}}]) {
     const {tx, set, values} = fakeTx([], [{id: 'complete'}]);
     const plan = await prepareSeedDispatch(tx, input);
     const block = await stampSeedDispatch(tx, plan!, candidate);
     expect(values).not.toHaveBeenCalled();
-    if (candidate) {
-      expect(block).toMatchObject({seriesId: null, baseSnapshotId: 'base'});
-      expect(set).toHaveBeenCalledOnce();
-    } else {
-      expect(block).toBeUndefined();
-      expect(set).not.toHaveBeenCalled();
-    }
+    expect(block).toBeUndefined();
+    expect(set).not.toHaveBeenCalled();
   }
+});
+
+it('still refuses an unattested candidate before ordinary incremental dispatch', async () => {
+  const {tx, set, values} = fakeTx();
+  const plan = await prepareSeedDispatch(tx, input);
+  await expect(stampSeedDispatch(tx, plan!, {snapshotId: 'base', baseAttestation: null})).rejects.toThrow('base_unavailable');
+  expect(values).not.toHaveBeenCalled();
+  expect(set).not.toHaveBeenCalled();
+});
+
+it('preserves a series-less stamp on delivery retry after an upgrade', async () => {
+  const {tx, values} = fakeTx([], [], {seedOrdinal: 1});
+  const plan = await prepareSeedDispatch(tx, input);
+  const candidate = {snapshotId: 'base', baseAttestation: {manifestSha256: 'b'.repeat(64)}};
+  expect(await stampSeedDispatch(tx, plan!, candidate)).toMatchObject({seriesId: null, baseSnapshotId: 'base'});
+  expect(values).not.toHaveBeenCalled();
+});
+
+it('continues an open series with its pinned base', async () => {
+  const {tx, set, values} = fakeTx([openSeries], [], {seedSeriesId: 'series'});
+  const plan = await prepareSeedDispatch(tx, input);
+  const candidate = {snapshotId: 'checkpoint', baseAttestation: {manifestSha256: 'b'.repeat(64)}};
+  expect(await stampSeedDispatch(tx, plan!, candidate)).toMatchObject({
+    seriesId: 'series', ordinal: 2, baseSnapshotId: 'checkpoint',
+  });
+  expect(values).not.toHaveBeenCalled();
+  expect(set).toHaveBeenCalledWith(expect.objectContaining({seedSeriesId: 'series', fullBackupReason: null}));
 });
 
 it('does not build from a held or pending series', async () => {
@@ -151,7 +173,7 @@ it('updates only filters and keeps the existing checkpoint', async () => {
   const {tx, set, values} = fakeTx([{...openSeries, filterFingerprint: 'old'}], [], {seedSeriesId: 'series'});
   expect(await prepareSeedDispatch(tx, input)).toMatchObject({seriesId: 'series', ordinal: 2, baseEpoch: 1});
   expect(values).not.toHaveBeenCalled();
-  expect(set).toHaveBeenCalledWith({filterFingerprint: openSeries.filterFingerprint, updatedAt: expect.any(Date)});
+  expect(set).toHaveBeenCalledWith({filterFingerprint: openSeries.filterFingerprint, bytesCovered: null, updatedAt: expect.any(Date)});
 });
 
 it('supersedes an epoch-zero first attempt after an ordinary completion and clears the creation stamp', async () => {

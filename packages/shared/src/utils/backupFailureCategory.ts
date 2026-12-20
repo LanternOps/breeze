@@ -47,6 +47,10 @@ export const BACKUP_FAILURE_CAUSES = [
 
 export type BackupFailureCause = (typeof BACKUP_FAILURE_CAUSES)[number];
 
+// A synchronous command loses its reply when the backup helper exits.
+// Keep the command prefix to distinguish this from a storage session.
+const CLOSED_HELPER_SESSION = /^backup command failed: session closed(?: while waiting for response)?(?:$|;)/i;
+
 // Tried in this order against one line; the first match wins. The order is what
 // lets the failing error of an "error; warning" join outrank a VSS warning, and
 // a storage upload error outrank the file-access wording inside it.
@@ -89,6 +93,9 @@ const RULES: ReadonlyArray<{ category: BackupFailureCategory; pattern: RegExp }>
     category: 'storage',
     pattern:
       /\bstorage session\b|\bsession is no longer usable\b|\brenew rejected\b|\bfailed to upload file to\b|\bfailed to (?:create backup directory|create destination file|close destination file|store backup file)\b|\bbase_retired\b|\bstorage provider\b|\bbackups to s3 storage require\b|\bstorage location\b|\bkey prefix is invalid\b|\bbackup destination can no longer be used\b|\bpublish failed\b|\bstorage answered status\b|\bbackup destination refused\b|\bresume check failed\b|\bmanifest could not be read\b|\bno space left on device\b/i,
+  },
+  {
+    category: 'agent', pattern: CLOSED_HELPER_SESSION,
   },
   {
     category: 'agent',
@@ -176,6 +183,7 @@ const CAUSE_RULES: ReadonlyArray<{ cause: BackupFailureCause; pattern: RegExp }>
   // shutdown). Category cancelled, from the `^backup stopped` rule; an older
   // agent reported this case as the crash text below.
   { cause: 'agent_restarted', pattern: /^backup stopped because the agent was updated or restarted\b/i },
+  { cause: 'helper_stopped', pattern: CLOSED_HELPER_SESSION },
   // The second form (#11044) is the agent closing the helper's session itself,
   // which the agent used to report as the first.
   {
@@ -209,8 +217,12 @@ export interface BackupFailureDetail {
 export function classifyBackupFailureDetail(input: {
   status: string;
   errorLog: string | null | undefined;
+  agentRestarted?: boolean;
 }): BackupFailureDetail {
   const { status, errorLog } = input;
+  if (status === 'failed' && input.agentRestarted === true) {
+    return { category: 'cancelled', cause: 'agent_restarted' };
+  }
   if (status === 'cancelled') return { category: 'cancelled', cause: null };
   if (status !== 'failed' && status !== 'partial' && status !== 'completed_with_errors') {
     return { category: null, cause: null };
@@ -237,6 +249,7 @@ export function classifyBackupFailureDetail(input: {
 export function classifyBackupFailure(input: {
   status: string;
   errorLog: string | null | undefined;
+  agentRestarted?: boolean;
 }): BackupFailureCategory | null {
   return classifyBackupFailureDetail(input).category;
 }

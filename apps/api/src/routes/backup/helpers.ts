@@ -1,6 +1,7 @@
-import { and, eq, inArray, isNotNull, max } from 'drizzle-orm';
+import { reportedBackupPhase } from '../../services/backupWriterPhase';
+import { and, eq, getTableColumns, sql, inArray, isNotNull, max } from 'drizzle-orm';
 import { db } from '../../db';
-import { backupStorageSessions } from '../../db/schema';
+import { backupJobs, backupStorageSessions } from '../../db/schema';
 import {
   STORAGE_DELETE_SETTLE_MS,
   STORAGE_WRITE_TRANSFER_MARGIN_MS,
@@ -10,6 +11,37 @@ import { parseTime, parseWindowTime, resolveScheduleTimeZone } from '../../servi
 import type { BackupPolicySchedule } from './types';
 
 export { backupWindowCloseAt, isWithinBackupWindow, resolveScheduleTimeZone } from '../../services/backupSeedBlock';
+
+export function backupRestartColumn() {
+  return sql<boolean>`coalesce(${backupJobs.seedResult}->'agentRestarted' = 'true'::jsonb, false)`;
+}
+
+export function backupWarningColumn() {
+  return sql<string | null>`${backupJobs.seedResult}->>'warning'`;
+}
+
+export function backupJobColumns() {
+  const { seedResult: _seedResult, ...columns } = getTableColumns(backupJobs);
+  const phase = sql<string | null>`CASE WHEN ${backupJobs.status} = 'running'
+    THEN ${reportedBackupPhase(sql`${backupJobs.seedResult}`)} END`;
+  const uploadCountReported = sql<boolean>`coalesce(${backupJobs.seedResult}->'uploadCountReported' = 'true'::jsonb, false)`;
+  const bytesProcessed = sql<number | null>`(${backupJobs.seedResult}->>'bytesProcessed')::double precision`;
+  const phaseFiles = sql<number | null>`CASE WHEN ${phase} IN ('scanning', 'checking')
+    THEN (${backupJobs.seedResult}->>'phaseFiles')::double precision END`;
+  const writerWaitUntil = sql<string | null>`CASE WHEN ${phase} = 'waiting_for_previous_writer'
+    THEN ${backupJobs.seedResult}->>'writerWaitUntil' END`;
+  const writerPhase = sql<'waiting_for_previous_writer' | null>`CASE WHEN ${backupJobs.status} = 'running'
+    AND COALESCE(${phase}, ${backupJobs.seedResult}->>'seedPhase') = 'waiting_for_previous_writer'
+    THEN 'waiting_for_previous_writer' END`;
+  return { ...columns, agentRestarted: backupRestartColumn(), warning: backupWarningColumn(), phase, phaseFiles, bytesProcessed, uploadCountReported, writerWaitUntil, writerPhase };
+}
+
+// Return only the redacted diagnostic, never the job's internal dispatch fields.
+export function backupJobWarning(job: { status: string; warning?: string | null; seedResult?: unknown }): string | undefined {
+  if (job.status !== 'completed' && job.status !== 'checkpointed') return undefined;
+  const warning = job.warning ?? (job.seedResult as { warning?: unknown } | null)?.warning;
+  return typeof warning === 'string' ? warning : undefined;
+}
 
 /**
  * When each job's write session last resumed an interrupted snapshot (#11027).

@@ -33,19 +33,21 @@ type inventorySummary struct {
 }
 
 type checkpointSummary struct {
-	CutoffAt             *time.Time `json:"seedCutoffAt,omitempty"`
-	BytesRemaining       *int64     `json:"seedBytesRemaining,omitempty"`
-	CoverageKind         string     `json:"seedCoverageKind"`
-	CaptureStartedAt     time.Time  `json:"seedCaptureStartedAt"`
-	CaptureEndedAt       time.Time  `json:"seedCaptureEndedAt"`
-	FilesCovered         int64      `json:"seedFilesCovered"`
-	BytesCovered         int64      `json:"seedBytesCovered"`
-	FilesCarried         int64      `json:"seedFilesCarried"`
-	FilesReplaced        int64      `json:"seedFilesReplaced"`
-	FilesDroppedByFilter int64      `json:"seedFilesDroppedByFilter"`
-	FilesDroppedDeleted  int64      `json:"seedFilesDroppedDeleted"`
-	InventoryComplete    bool       `json:"seedInventoryComplete"`
-	LiveRoots            int64      `json:"seedLiveRoots"`
+	CutoffAt               *time.Time `json:"seedCutoffAt,omitempty"`
+	BytesRemaining         *int64     `json:"seedBytesRemaining,omitempty"`
+	CoverageKind           string     `json:"seedCoverageKind"`
+	CaptureStartedAt       time.Time  `json:"seedCaptureStartedAt"`
+	CaptureEndedAt         time.Time  `json:"seedCaptureEndedAt"`
+	FilesCoveredOnly       *int64     `json:"seedFilesCoveredOnly,omitempty"`
+	FilesCovered           int64      `json:"seedFilesCovered"`
+	BytesCovered           int64      `json:"seedBytesCovered"`
+	BytesCoveredCumulative bool       `json:"seedBytesCoveredCumulative"`
+	FilesCarried           int64      `json:"seedFilesCarried"`
+	FilesReplaced          int64      `json:"seedFilesReplaced"`
+	FilesDroppedByFilter   int64      `json:"seedFilesDroppedByFilter"`
+	FilesDroppedDeleted    int64      `json:"seedFilesDroppedDeleted"`
+	InventoryComplete      bool       `json:"seedInventoryComplete"`
+	LiveRoots              int64      `json:"seedLiveRoots"`
 }
 
 func marshalSliceSummary(job *backup.BackupJob, err error) backupipc.BackupCommandResult {
@@ -101,7 +103,7 @@ func marshalSliceSummary(job *backup.BackupJob, err error) backupipc.BackupComma
 		s.checkpointSummary = &checkpointSummary{
 			CoverageKind:     kind,
 			CaptureStartedAt: r.Coverage.CaptureStartedAt, CaptureEndedAt: r.Coverage.CaptureEndedAt,
-			FilesCovered: r.FilesCovered, BytesCovered: r.BytesCovered,
+			FilesCovered: r.FilesCovered, FilesCoveredOnly: r.FilesCoveredOnly, BytesCovered: r.BytesCovered, BytesCoveredCumulative: true,
 			FilesCarried: r.Outcomes.Carried, FilesReplaced: r.Outcomes.Replaced,
 			FilesDroppedByFilter: r.Outcomes.DroppedByFilter, FilesDroppedDeleted: r.Outcomes.DroppedDeleted,
 			InventoryComplete: r.Coverage.InventoryComplete, LiveRoots: r.LiveRoots,

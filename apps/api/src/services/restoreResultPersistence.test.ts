@@ -256,6 +256,34 @@ describe('restore result persistence', () => {
     expect(metadata.error).not.toContain('BEGIN RSA PRIVATE KEY');
   });
 
+  it('keeps progress counters when a failed restore has no result body', async () => {
+    const set = vi.fn(() => ({ where: () => ({ returning: async () => [{ id: 'restore-1' }] }) }));
+    updateMock.mockReturnValue({ set });
+    await updateRestoreJobFromResult({ id: 'restore-1', status: 'running' }, 'backup_restore', { status: 'timeout' });
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed' }));
+    expect(set.mock.calls[0]).not.toEqual([expect.objectContaining({ restoredFiles: null })]);
+    expect(set.mock.calls[0]).not.toEqual([expect.objectContaining({ restoredSize: null })]);
+  });
+
+  it('accepts final counts without reopening a cancelled file restore', async () => {
+    const set = vi.fn(() => ({ where: () => ({ returning: async () => [{ id: 'restore-1' }] }) }));
+    updateMock.mockReturnValue({ set });
+    await updateRestoreJobFromResult({ id: 'restore-1', status: 'cancelled' }, 'backup_restore', {
+      status: 'failed', result: { filesRestored: 42, bytesRestored: 900 },
+    });
+    expect(set).toHaveBeenCalledWith({ restoredFiles: 42, restoredSize: 900 });
+  });
+
+  it('keeps final counts when cancellation wins the race with the result', async () => {
+    const returning = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: 'restore-1' }]);
+    const set = vi.fn(() => ({ where: () => ({ returning }) }));
+    updateMock.mockReturnValue({ set });
+    await updateRestoreJobFromResult({ id: 'restore-1', status: 'running' }, 'backup_restore', {
+      status: 'failed', result: { filesRestored: 42, bytesRestored: 900 },
+    });
+    expect(set).toHaveBeenLastCalledWith({ restoredFiles: 42, restoredSize: 900 });
+  });
+
   it('updates mutable restore jobs with the persisted restore summary', async () => {
     const returning = vi.fn().mockResolvedValue([{ id: 'restore-1' }]);
     const where = vi.fn().mockReturnValue({ returning });
@@ -432,5 +460,12 @@ describe('deriveRestoreStatus', () => {
     ['failed', 'completed', 'failed'],
   ] as const)('command %s + payload %s → %s', (command, payload, want) => {
     expect(deriveRestoreStatus(command, payload)).toBe(want);
+  });
+});
+
+it.each(['backup command failed: session closed while waiting for response', 'backup helper exited unexpectedly'])('explains an interrupted restore (%s)', error => {
+  expect(buildRestoreResultMetadata('backup_restore', { status: 'failed', error }, {})).toMatchObject({
+    error: 'The session with the backup helper ended early. Run the restore again.',
+    errorDetail: error,
   });
 });

@@ -29,6 +29,12 @@
   },
   "seedSeries": {
     "title": "Copia de seguridad inicial",
+    "waiting_for_previous_writer": "Esperando a que termine la sesión del respaldo anterior",
+    "preparing": "Descargando la lista de archivos de la copia de seguridad anterior",
+    "checking": "Comprobando archivos",
+    "publishing": "Publicando la copia de seguridad",
+    "recalculating": "{{size}} respaldados (recalculando)",
+    "waitRemaining": "quedan como máximo {{minutes}} min",
     "inventorying": "Creando inventario de archivos",
     "seeding": "Respaldando archivos",
     "reconciling": "Revisando cambios",
@@ -300,6 +306,8 @@
     "standard": "Estándar",
     "restorePointCount_one": "punto de restauración {{count}}",
     "restorePointCount_other": "puntos de restauración {{count}}",
+    "filesScanned": "Archivos analizados: {{files}}",
+    "filesChecked": "Archivos comprobados: {{files}}",
     "activePhase": {
       "waiting_for_device": "Enviado al dispositivo, esperando a que comience",
       "queued_on_device": "Esperando a que termine otro respaldo en este dispositivo",
@@ -1407,7 +1415,7 @@
       "hint": "La sesión de carga terminó antes de que finalizara la ejecución. La siguiente ejecución continúa desde donde se detuvo esta."
     },
     "helper_stopped": {
-      "hint": "El proceso de copia de seguridad del dispositivo se detuvo a mitad de la ejecución, comúnmente porque el dispositivo entró en suspensión, se reinició o se apagó. Manténgalo activo y encendido durante la ventana de copia de seguridad."
+      "hint": "La sesión con el asistente de respaldo terminó antes de tiempo. Comprueba si el dispositivo entró en suspensión, se reinició o se apagó. Mantenlo activo y encendido durante el respaldo y vuelve a ejecutarlo."
     },
     "agent_restarted": {
       "label": "Interrumpida por un reinicio del agente",
