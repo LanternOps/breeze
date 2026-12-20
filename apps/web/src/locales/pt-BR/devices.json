@@ -447,9 +447,9 @@
         "confirm": "Desligar"
       },
       "exitMaintenance": {
-        "title": "Sair do modo de manutenção",
-        "message": "Tem certeza de que deseja encerrar o modo de manutenção de {{hostname}}?",
-        "confirm": "Sair da manutenção"
+        "title": "Encerrar manutenção",
+        "message": "Encerrar a manutenção de {{hostname}}?",
+        "confirm": "Encerrar manutenção"
       },
       "enterMaintenance": {
         "title": "Entrar no modo de manutenção",
@@ -5634,7 +5634,7 @@
       "runScript": "Executar script",
       "deploySoftware": "Implantar software",
       "maintenanceOn": "Ativar manutenção",
-      "maintenanceOff": "Desativar manutenção",
+      "maintenanceOff": "Encerrar manutenção",
       "moveSite": "Mover para site",
       "addToGroup": "Adicionar ao grupo",
       "removeFromGroup": "Remover do grupo",

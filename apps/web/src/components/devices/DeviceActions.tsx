@@ -525,13 +525,11 @@ export default function DeviceActions({
   const canRunScript = record.has("run-script");
   const runScriptUnavailableTitle = record.get("run-script")?.disabledReason;
   const runScriptQueuesForLater = !online && isCommandQueueable(device.status);
-  const maintenanceId = record.has("maintenance-off") ? "maintenance-off" : "maintenance-on";
-  const canMaintenance = record.has(maintenanceId);
   const canReboot = record.has("reboot");
   const canRebootSafeMode = device.os === "windows" && record.has("reboot-safe-mode");
   const canShutdown = record.has("shutdown");
   // The Power menu is drawn only when it holds something this user may do.
-  const showPowerMenu = canReboot || canRebootSafeMode || canShutdown || canForceReboot || canMaintenance;
+  const showPowerMenu = canReboot || canRebootSafeMode || canShutdown || canForceReboot;
   const runScriptTitle =
     runScriptUnavailableTitle ??
     (runScriptQueuesForLater
@@ -1343,8 +1341,6 @@ sheetItem({
               {forceRebootMenuItem}
               {canRebootSafeMode && menuItem("reboot-safe-mode")}
               {menuItem("shutdown")}
-              {canMaintenance && <hr className="my-1" />}
-              {menuItem(maintenanceId, "device-power-action-maintenance")}
             </DropdownPopup>
         </DropdownRoot>
         )}

@@ -447,9 +447,9 @@
         "confirm": "Herunterfahren"
       },
       "exitMaintenance": {
-        "title": "Wartungsmodus beenden",
-        "message": "Soll der Wartungsmodus für {{hostname}} wirklich beendet werden?",
-        "confirm": "Wartungsmodus beenden"
+        "title": "Wartung beenden",
+        "message": "Wartung für {{hostname}} beenden?",
+        "confirm": "Wartung beenden"
       },
       "enterMaintenance": {
         "title": "Wartungsmodus aktivieren",
@@ -5634,7 +5634,7 @@
       "runScript": "Skript ausführen",
       "deploySoftware": "Software bereitstellen",
       "maintenanceOn": "Wartung aktivieren",
-      "maintenanceOff": "Wartung deaktivieren",
+      "maintenanceOff": "Wartung beenden",
       "moveSite": "An Standort verschieben",
       "addToGroup": "Zur Gruppe hinzufügen",
       "removeFromGroup": "Aus Gruppe entfernen",

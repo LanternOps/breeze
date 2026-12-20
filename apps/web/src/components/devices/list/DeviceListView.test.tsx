@@ -351,7 +351,7 @@ describe('DeviceListView: actions', () => {
     expect(reboot.mock.calls[0]![0].map((r: DeviceSummary) => r.id)).toEqual([uuid(1), uuid(3)]);
   });
 
-  it('Wake and Disable maintenance hand the page only the rows the menu counted as eligible (#14307)', async () => {
+  it('Wake and End maintenance hand the page only the rows the menu counted as eligible (#14307)', async () => {
     serve(() => ({
       rows: [summary(1, { status: 'online' }), summary(2, { status: 'offline' }), summary(3, { status: 'maintenance' })],
       total: 3,

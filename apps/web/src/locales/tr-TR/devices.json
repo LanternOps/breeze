@@ -447,9 +447,9 @@
         "confirm": "Kapatma"
       },
       "exitMaintenance": {
-        "title": "Bakım Modundan Çık",
-        "message": "{{hostname}} için bakım modundan çıkmak istediğinizden emin misiniz?",
-        "confirm": "Bakımdan Çık"
+        "title": "Bakım modunu bitir",
+        "message": "{{hostname}} için bakım modunu bitirmek istiyor musunuz?",
+        "confirm": "Bakım modunu bitir"
       },
       "enterMaintenance": {
         "title": "Bakım Moduna Girin",
@@ -5634,7 +5634,7 @@
       "runScript": "Betik çalıştır",
       "deploySoftware": "Yazılım dağıt",
       "maintenanceOn": "Bakımı etkinleştir",
-      "maintenanceOff": "Bakımı devre dışı bırak",
+      "maintenanceOff": "Bakım modunu bitir",
       "moveSite": "Konuma taşı",
       "addToGroup": "Gruba ekle",
       "removeFromGroup": "Gruptan çıkar",
