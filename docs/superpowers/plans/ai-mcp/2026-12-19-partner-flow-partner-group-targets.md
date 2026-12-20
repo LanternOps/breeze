@@ -1,4 +1,5 @@
 ---
+tracking_issue: LanternOps/breeze#14681
 issue: LanternOps/breeze#13140
 status: draft, awaiting owner review
 ---
@@ -318,6 +319,9 @@ organization flow and see it refused; convert a partner-wide Job that targets th
 stack down.
 
 ## Owner questions
+
+**Rulings at plan approval (owner, 2026-12-20).** The plan is approved. Q1: (a). A partner-wide flow's legacy `conditions` group selector stays refused for partner-wide groups, as it is for partner-wide automations.
+
 
 1. **Should a partner-wide flow's legacy `conditions` selector also accept a partner group?**
    - (a) No, keep it refused, as partner-wide automations refuse it today. Pro: one rule for both.
