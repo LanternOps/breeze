@@ -181,6 +181,11 @@ export const softwareComplianceStatus = pgTable('software_compliance_status', {
   // cooldown bound the RATE of a mismatched-rule reinstall loop but never stop
   // it; this counter is what terminates it, at 'gave_up'.
   installRemediationAttempts: integer('install_remediation_attempts').notNull().default(0),
+  // #14640 W1 (spec OD-7): the same CONSECUTIVE guard for the uninstall verb. The
+  // remediation worker adds one per automatic dispatch, a verified manual retry
+  // resets it, and the compliance pass resets it once no armed `unauthorized`
+  // violation is left; at the limit the pass writes remediation_status 'gave_up'.
+  uninstallRemediationAttempts: integer('uninstall_remediation_attempts').notNull().default(0),
   // #6958 PR E: the `service_running` names (OS-filtered, deduped, capped) the
   // compliance worker derived for this (policy, device) on its last pass. The
   // agent heartbeat unions them into the device's monitoring watches; restart

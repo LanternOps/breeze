@@ -3099,6 +3099,16 @@ async function processCommandResult(
           await reconcileSoftwareInstallResult(finalizedCommand, resolvedDeviceId!, normalizedResult);
         }
 
+        // #14640 W1: a policy uninstall's result settles its compliance row on
+        // this transport too, in this transaction; before, only the HTTP route
+        // called it and a socket result left the row `pending`. The CAS above
+        // already made a replay a no-op. Dynamic import, as the registry's
+        // helpers.ts handlers do.
+        if (finalizedCommand.type === 'software_uninstall') {
+          const { handleSoftwareRemediationCommandResult } = await import('./agents/helpers');
+          await handleSoftwareRemediationCommandResult(finalizedCommand, normalizedResult);
+        }
+
         const handler = commandResultHandlers[finalizedCommand.type];
         if (handler) {
           const outcome = await handler(handlerInput);

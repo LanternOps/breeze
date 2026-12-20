@@ -374,6 +374,34 @@ export async function propagateTimedOutDeviceCommand(params: {
     }
   }
 
+  // #14640 W1: a policy uninstall that expired undelivered or timed out
+  // leaves its compliance row `pending` forever otherwise (the compliance pass
+  // reads `pending` as in progress and never queues the title again). Only a
+  // command carrying a policyId is the policy's. Contained like the blocks
+  // above, inside withDbTransactionIfHeld for the manual mark-timed-out
+  // route's request transaction. A late real result still overwrites the
+  // settled row.
+  if (
+    params.commandType === CommandTypes.SOFTWARE_UNINSTALL
+    && typeof payload?.policyId === 'string' && payload.policyId.length > 0
+  ) {
+    try {
+      const { settleSoftwareUninstallWithoutResult } = await import('../routes/agents/helpers');
+      const expired = params.kind === 'expired';
+      await withDbTransactionIfHeld(() => settleSoftwareUninstallWithoutResult(db, {
+        commandId,
+        payload,
+        status: expired ? 'expired' : 'timeout',
+        message: expired
+          ? 'Expired before the device checked in'
+          : 'Timed out waiting for the device to report the uninstall result',
+      }));
+    } catch (err) {
+      console.error(`[StaleCommandReaper] Failed to settle the compliance row for timed-out uninstall ${commandId}:`, err);
+      captureException(err instanceof Error ? err : new Error(String(err)));
+    }
+  }
+
   // #9662 — an execute_containment command the server stopped waiting for
   // leaves its incident action `in_progress` forever otherwise; nothing else
   // ever revisits it. Recorded as a server timeout, which a late real agent
