@@ -142,7 +142,10 @@ describe('SnapshotBrowser', () => {
       return makeJsonResponse({ data: [] });
     });
     render(<SnapshotBrowser />);
-    const option = await screen.findByRole('option', { name: /Earlier.*Incomplete backup/ });
+    // The options render before the effect selects the first snapshot. Wait for
+    // its details so that initial selection cannot overwrite the change below.
+    expect(await screen.findByText('Newest', { selector: ':not(option)' })).toBeVisible();
+    const option = screen.getByRole('option', { name: /Earlier.*Incomplete backup/ });
     expect(screen.queryByTestId('seed-restore-notice')).toBeNull();
     fireEvent.change(option.parentElement!, { target: { value: 'part' } });
     expect(await screen.findByText('Files that could not be backed up (7)')).toBeTruthy();
