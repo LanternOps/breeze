@@ -191,7 +191,8 @@
     "aiTask": "Yapay zekâ görevi",
     "settingsAi": "Yapay zeka ayarları",
     "settingsFlowLimits": "Akış sınırları",
-    "ticketsImport": "Biletleri İçe Aktar"
+    "ticketsImport": "Biletleri İçe Aktar",
+    "adminPatchAdvisories": "Yama bildirimleri"
   },
   "layout": {
     "metaDescription": "Breeze RMM - Uzaktan İzleme ve Yönetim",

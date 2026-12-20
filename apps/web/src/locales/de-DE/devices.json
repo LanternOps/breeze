@@ -2218,9 +2218,24 @@
       "noRingLine": "Für dieses Gerät gilt kein Update-Ring. Patches werden nur nach manueller Genehmigung installiert.",
       "unavailable": "Die Genehmigungen des Update-Rings konnten nicht ausgewertet werden. Die Kennzeichnungen zeigen nur manuelle Genehmigungen.",
       "autoApprovedUserScopeTitle": "{{ring}} genehmigt diesen Patch, aber es handelt sich um eine Installation pro Benutzer, die Breeze noch nicht anwenden kann.",
-      "otherRingApprovalTitle": "Dieser Patch hat eine manuelle Genehmigung für einen anderen Update-Ring, die für {{ring}} nicht gilt. Geplante Läufe überspringen ihn hier; die Schaltfläche „Installieren“ akzeptiert ihn trotzdem."
+      "otherRingApprovalTitle": "Dieser Patch hat eine manuelle Genehmigung für einen anderen Update-Ring, die für {{ring}} nicht gilt. Geplante Läufe überspringen ihn hier; die Schaltfläche „Installieren“ akzeptiert ihn trotzdem.",
+      "held": "Gesperrt",
+      "heldUntil": "Gesperrt bis {{date}}"
     },
-    "installPatchRingManagedTitle": "{{name}} wird vom Update-Ring {{ring}} verwaltet und mit dem nächsten geplanten Patch-Lauf installiert. Für eine sofortige Installation ist eine manuelle Genehmigung erforderlich."
+    "installPatchRingManagedTitle": "{{name}} wird vom Update-Ring {{ring}} verwaltet und mit dem nächsten geplanten Patch-Lauf installiert. Für eine sofortige Installation ist eine manuelle Genehmigung erforderlich.",
+    "heldInstall": {
+      "title": "Gesperrte Version installieren?",
+      "confirm": "Trotzdem installieren",
+      "item": "{{name}} {{version}} ist gesperrt: {{why}}.",
+      "question_one": "Auf diesem Gerät trotzdem installieren?",
+      "question_other": "Auf diesem Gerät trotzdem installieren?",
+      "agentTooOld": "Der Agent dieses Geräts ist zu alt, um gesperrte Versionen für ein Paket dieser Installation zu prüfen. Aktualisieren Sie den Agent und versuchen Sie es erneut.",
+      "why": {
+        "removesApp": "sie hat die App auf Geräten entfernt",
+        "failsToInstall": "die Installation ist auf Geräten fehlgeschlagen",
+        "manual": "sie wurde manuell gesperrt"
+      }
+    }
   },
   "devicePerformanceGraphs": {
     "description": "CPU, RAM, Festplattennutzung und Netzwerkbandbreite im Zeitverlauf",

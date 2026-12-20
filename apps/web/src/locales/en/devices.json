@@ -2218,9 +2218,24 @@
       "noRingLine": "No update ring applies to this device. Patches install only after a manual approval.",
       "unavailable": "Could not evaluate update ring approvals. Badges show manual approvals only.",
       "autoApprovedUserScopeTitle": "{{ring}} approves this patch, but it is a per-user install that Breeze cannot apply yet.",
-      "otherRingApprovalTitle": "This patch has a manual approval for a different update ring, which does not apply to {{ring}}. Scheduled runs skip it here; the Install button still accepts it."
+      "otherRingApprovalTitle": "This patch has a manual approval for a different update ring, which does not apply to {{ring}}. Scheduled runs skip it here; the Install button still accepts it.",
+      "held": "Held",
+      "heldUntil": "Held until {{date}}"
     },
-    "installPatchRingManagedTitle": "{{name}} is handled by update ring {{ring}} and installs with the next scheduled patch run. Installing it now requires a manual approval."
+    "installPatchRingManagedTitle": "{{name}} is handled by update ring {{ring}} and installs with the next scheduled patch run. Installing it now requires a manual approval.",
+    "heldInstall": {
+      "title": "Install a held version?",
+      "confirm": "Install anyway",
+      "item": "{{name}} {{version}} is held: {{why}}.",
+      "question_one": "Install it on this device anyway?",
+      "question_other": "Install them on this device anyway?",
+      "agentTooOld": "This device's agent is too old to check held versions for a package in this install. Update the agent, then try again.",
+      "why": {
+        "removesApp": "it removed the app on devices",
+        "failsToInstall": "it failed to install on devices",
+        "manual": "it was held manually"
+      }
+    }
   },
   "devicePerformanceGraphs": {
     "description": "CPU, RAM, disk usage and network bandwidth over time",

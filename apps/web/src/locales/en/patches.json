@@ -406,7 +406,8 @@
       "vendorUpdates": "Vendor updates",
       "jobs": "Jobs",
       "updateRings": "Update Rings",
-      "missingApps": "Missing apps"
+      "missingApps": "Missing apps",
+      "heldVersions": "Held versions"
     },
     "actions": {
       "runScan": "Run Scan",
@@ -669,6 +670,16 @@
       "cancel": "Cancel",
       "saving": "Saving...",
       "saveRing": "Save Ring"
+    },
+    "outcomeSwitches": {
+      "holdFailing": {
+        "label": "Hold versions that are failing",
+        "description": "When a version removes an app or fails to install on several devices, Breeze stops installing it everywhere."
+      },
+      "restorePrevious": {
+        "label": "Put the previous version back when an update removes the app",
+        "description": "If an update leaves the app missing, the agent reinstalls the version the device had before."
+      }
     }
   },
   "updateRingList": {
@@ -807,5 +818,62 @@
       "failed": "The action failed. Try again."
     },
     "refreshFailed": "Could not refresh this list. What is shown may be out of date."
+  },
+  "heldVersions": {
+    "loading": "Loading held versions",
+    "loadFailed": "Held versions could not be loaded.",
+    "refreshFailed": "The list could not be refreshed. Showing the last result.",
+    "description": "Versions Breeze will not install on any device under your partner account.",
+    "holdButton": "Hold a version",
+    "empty": "No versions are held.",
+    "release": "Release",
+    "untilReleased": "Until released",
+    "fixesCves": "Fixes {{cves}}",
+    "columns": {
+      "package": "Package",
+      "version": "Version",
+      "why": "Why",
+      "until": "Until",
+      "actions": "Actions"
+    },
+    "why": {
+      "removesApp_one": "Removed the app on {{count}} of your devices",
+      "removesApp_other": "Removed the app on {{count}} of your devices",
+      "failsToInstall_one": "Failed to install on {{count}} of your devices",
+      "failsToInstall_other": "Failed to install on {{count}} of your devices",
+      "removesAppNoCount": "Removed the app after an update",
+      "failsToInstallNoCount": "Failed to install",
+      "heldBy": "Held by {{name}}",
+      "heldManually": "Held manually",
+      "advisoryRemovesApp": "Breeze advisory: removes the app",
+      "advisoryFailsToInstall": "Breeze advisory: fails to install"
+    },
+    "releaseConfirm": {
+      "title": "Release this version?",
+      "message": "{{packageId}} {{version}} can be installed again on every device under your partner account."
+    },
+    "toasts": {
+      "released": "Released {{packageId}} {{version}}",
+      "held": "Holding {{packageId}} {{version}}"
+    },
+    "errors": {
+      "mfaRequired": "Holding or releasing a version requires a session signed in with two-factor authentication. Sign in again with your second factor.",
+      "releaseFailed": "Could not release the version",
+      "holdFailed": "Could not hold the version"
+    },
+    "dialog": {
+      "title": "Hold a version",
+      "explain": "This hold applies to every organization under your partner account. Breeze will not install the version until you release it.",
+      "packageLabel": "Package ID",
+      "packagePlaceholder": "e.g. Zoom.Zoom",
+      "packageInvalid": "Enter a winget package ID such as Zoom.Zoom.",
+      "versionLabel": "Version",
+      "versionPlaceholder": "e.g. 6.4.1.1234",
+      "versionInvalid": "Enter one version, with no spaces.",
+      "noteLabel": "Note (optional)",
+      "notePlaceholder": "Why this version is held",
+      "submit": "Hold version"
+    },
+    "releaseRow": "Release {{packageId}} {{version}}"
   }
 }

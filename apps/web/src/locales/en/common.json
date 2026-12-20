@@ -128,7 +128,8 @@
     "findings": "Findings",
     "impact": "Impact",
     "aiKnowledgeSources": "Knowledge sources",
-    "wispLockedServer": "Wisp runs on Breeze Cloud. It is not available on this server."
+    "wispLockedServer": "Wisp runs on Breeze Cloud. It is not available on this server.",
+    "patchAdvisories": "Patch Advisories"
   },
   "documentTitles": {
     "dashboard": "Dashboard",

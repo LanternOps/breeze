@@ -243,6 +243,9 @@ export function normalizeRing(raw: Record<string, unknown>): UpdateRingItem {
     // malformed row) loads as no rules rather than reaching the form.
     appRules: Array.isArray(raw.appRules) ? raw.appRules as UpdateRingItem['appRules'] : [],
     featureUpdates: normalizeRingFeatureUpdates(raw.featureUpdates),
+    // #14129: both switches default on, so only an explicit false reads as off.
+    holdFailingVersions: raw.holdFailingVersions !== false,
+    restorePreviousOnMissing: raw.restorePreviousOnMissing !== false,
     deviceCount: raw.deviceCount != null ? Number(raw.deviceCount) : undefined,
     updatedAt: raw.updatedAt ? String(raw.updatedAt) : undefined,
   };

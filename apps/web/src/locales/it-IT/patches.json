@@ -406,7 +406,8 @@
       "vendorUpdates": "Aggiornamenti del produttore",
       "jobs": "Job",
       "updateRings": "Anelli di aggiornamento",
-      "missingApps": "App mancanti"
+      "missingApps": "App mancanti",
+      "heldVersions": "Versioni bloccate"
     },
     "actions": {
       "runScan": "Esegui scansione",
@@ -669,6 +670,16 @@
       "cancel": "Annulla",
       "saving": "Salvataggio...",
       "saveRing": "Salva anello"
+    },
+    "outcomeSwitches": {
+      "holdFailing": {
+        "label": "Blocca le versioni che falliscono",
+        "description": "Quando una versione rimuove un'app o non si installa su più dispositivi, Breeze smette di installarla ovunque."
+      },
+      "restorePrevious": {
+        "label": "Ripristina la versione precedente quando un aggiornamento rimuove l'app",
+        "description": "Se un aggiornamento lascia l'app mancante, l'agent reinstalla la versione che il dispositivo aveva prima."
+      }
     }
   },
   "updateRingList": {
@@ -807,5 +818,62 @@
       "failed": "Azione non riuscita. Riprova."
     },
     "refreshFailed": "Impossibile aggiornare questo elenco. Quanto mostrato potrebbe non essere aggiornato."
+  },
+  "heldVersions": {
+    "loading": "Caricamento delle versioni bloccate",
+    "loadFailed": "Impossibile caricare le versioni bloccate.",
+    "refreshFailed": "Impossibile aggiornare l'elenco. Viene mostrato l'ultimo risultato.",
+    "description": "Versioni che Breeze non installerà su alcun dispositivo del tuo account partner.",
+    "holdButton": "Blocca una versione",
+    "empty": "Nessuna versione bloccata.",
+    "release": "Sblocca",
+    "untilReleased": "Fino allo sblocco",
+    "fixesCves": "Risolve {{cves}}",
+    "columns": {
+      "package": "Pacchetto",
+      "version": "Versione",
+      "why": "Motivo",
+      "until": "Fino a",
+      "actions": "Azioni"
+    },
+    "why": {
+      "removesApp_one": "Ha rimosso l'app su {{count}} dei tuoi dispositivi",
+      "removesApp_other": "Ha rimosso l'app su {{count}} dei tuoi dispositivi",
+      "failsToInstall_one": "Installazione non riuscita su {{count}} dei tuoi dispositivi",
+      "failsToInstall_other": "Installazione non riuscita su {{count}} dei tuoi dispositivi",
+      "removesAppNoCount": "Ha rimosso l'app dopo un aggiornamento",
+      "failsToInstallNoCount": "Installazione non riuscita",
+      "heldBy": "Bloccata da {{name}}",
+      "heldManually": "Bloccata manualmente",
+      "advisoryRemovesApp": "Avviso Breeze: rimuove l'app",
+      "advisoryFailsToInstall": "Avviso Breeze: installazione non riuscita"
+    },
+    "releaseConfirm": {
+      "title": "Sbloccare questa versione?",
+      "message": "{{packageId}} {{version}} potrà essere installata di nuovo su tutti i dispositivi del tuo account partner."
+    },
+    "toasts": {
+      "released": "Sbloccata {{packageId}} {{version}}",
+      "held": "Blocco di {{packageId}} {{version}}"
+    },
+    "errors": {
+      "mfaRequired": "Bloccare o sbloccare una versione richiede una sessione con autenticazione a due fattori. Accedi di nuovo con il secondo fattore.",
+      "releaseFailed": "Impossibile sbloccare la versione",
+      "holdFailed": "Impossibile bloccare la versione"
+    },
+    "dialog": {
+      "title": "Blocca una versione",
+      "explain": "Questo blocco vale per ogni organizzazione del tuo account partner. Breeze non installerà la versione finché non la sblocchi.",
+      "packageLabel": "ID pacchetto",
+      "packagePlaceholder": "es. Zoom.Zoom",
+      "packageInvalid": "Inserisci un ID pacchetto winget come Zoom.Zoom.",
+      "versionLabel": "Versione",
+      "versionPlaceholder": "es. 6.4.1.1234",
+      "versionInvalid": "Inserisci una sola versione, senza spazi.",
+      "noteLabel": "Nota (facoltativa)",
+      "notePlaceholder": "Perché questa versione è bloccata",
+      "submit": "Blocca versione"
+    },
+    "releaseRow": "Sblocca {{packageId}} {{version}}"
   }
 }

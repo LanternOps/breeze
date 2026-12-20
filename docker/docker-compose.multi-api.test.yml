@@ -1,14 +1,15 @@
-# TEST ONLY, NOT A SUPPORTED DEPLOYMENT (#13656, wave W5a0).
+# TEST ONLY, NOT A SUPPORTED DEPLOYMENT (#13656, waves W5a0 and W5a).
 #
-# Two real `api`-role processes (`api`, `api-2`) and one `worker` behind a
-# round-robin proxy (#14533), for the `multi-api` CI job and the perf lab. It is an
-# overlay on the shipped docker-compose.yml and changes nothing in it. Running
-# more than one API process is not supported outside this file yet: some
-# per-process state still breaks. AI sessions all run on the first slot (W4d).
+# The shipped multi-API topology (deploy/docker-compose.multi-api.yml: `api` as
+# slot api-1, `api-2`, one `worker`, the proxy rendered from the shipped
+# docker/Caddyfile.prod) with what the `multi-api` CI job and the perf lab need
+# on top: published loopback ports, its own names and network, a model stub,
+# and processes that stay down when the suite kills them. It is a third layer
+# and changes nothing in the two files below it.
 #
-# From the repo root (the overlay's relative paths resolve there):
+# From the repo root (relative paths resolve against docker-compose.yml there):
 #
-#   MA="docker compose --env-file docker/multi-api.test.env -f docker-compose.yml -f docker/docker-compose.multi-api.test.yml"
+#   MA="docker compose --env-file docker/multi-api.test.env -f docker-compose.yml -f deploy/docker-compose.multi-api.yml -f docker/docker-compose.multi-api.test.yml"
 #   docker build -f docker/Dockerfile.api -t breeze-api:multi-api-test .
 #   eval "$MA up -d --wait caddy worker"
 #   pnpm --filter @breeze/api test:multi-api     # kills and restarts api-2
@@ -19,36 +20,19 @@
 #   proxy :13080, api :13001, api-2 :13002, redis :16379
 # A test that needs a particular process uses its own port; agents and the
 # console use the proxy.
-#
-# `api-2` uses `extends` because a YAML anchor cannot cross files: it inherits
-# every variable, secret and volume of the shipped `api` service, so the two
-# processes can only differ in what this file says.
 
 name: breeze-multi-api
 
-# What both API processes add to the shipped `api` service. Their slot, the one
-# thing that tells them apart, is set per service (#13656 W3a1).
-x-api-process: &api-process
-  BREEZE_ROLE: api
-  DB_POOL_MAX: ${MULTI_API_DB_POOL_MAX:-15}
+# What the test needs from both API processes beyond the shipped override.
+x-api-test: &api-test
   # A process may boot while Redis is down (relayRecovery.test.ts, #14533): it
   # skips its queue consumers, and with slots its relay consumer starts once
   # Redis answers. Production's default (true) exits instead.
   REQUIRE_REDIS_ON_STARTUP: "false"
   BINARY_SOURCE: disabled
-  # Off in every release so far; on here and in the perf lab first.
-  BREEZE_REMOTE_TICKET_V3: "true"
-  # The slots the proxy routes; the caddy service below gets the same value.
-  BREEZE_API_SLOTS: &api-slots api-1,api-2
   # Network Proxy host mode, so its slot routes are covered too. `.test` never
   # resolves; the suite sends the Host header itself.
   TUNNEL_ORIGIN_TEMPLATE: https://{id}.multi-api-tunnel.test
-  # Per-host shared storage (#14253): opt-in, set only in this overlay.
-  SOFTWARE_UPLOAD_DIR: /var/lib/breeze-shared/uploads
-  SOFTWARE_UPLOAD_DIR_SHARED: "true"
-  SCREENSHOT_STORAGE_DIR: /var/lib/breeze-shared/screenshots
-  CLAUDE_CONFIG_DIR: /var/lib/breeze-shared/claude
-  AI_TRANSCRIPT_DIR_SHARED: "true"
   # A model provider that starts an answer and never finishes it, so an AI
   # turn stays live for the suite (#13656 W4d). Self-host only (IS_HOSTED=false).
   ANTHROPIC_API_KEY: multi-api-test-stub-key
@@ -60,93 +44,53 @@ services:
     container_name: breeze-multi-api-binaries-init
     image: alpine:3.24
     pull_policy: missing
-    # Also hands the shared volume to the API image's user (uid 1001).
-    entrypoint: ["sh", "-c", "mkdir -p /target/agent /target/viewer /target/helper && echo '0.0.0-dev' > /target/VERSION && chown 1001:1001 /shared"]
-    volumes:
-      - api_shared:/shared
+    entrypoint: ["sh", "-c", "mkdir -p /target/agent /target/viewer /target/helper && echo '0.0.0-dev' > /target/VERSION"]
 
-  # Slot 1. Keeps the service name `api`: web, portal and the proxy address it.
+  api-shared-init:
+    container_name: breeze-multi-api-shared-init
+
   api:
     container_name: breeze-multi-api-1
     restart: "no" # the suite kills a process and must see it stay down
     environment:
-      <<: *api-process
-      BREEZE_INSTANCE_SLOT: api-1
-    volumes:
-      - api_shared:/var/lib/breeze-shared
+      <<: *api-test
     ports:
       - "${MULTI_API_BIND_ADDR:-127.0.0.1}:${MULTI_API_1_PORT:-13001}:3001"
-    # The proxy reaches a slot by its name.
-    networks:
-      breeze:
-        aliases: [api-1]
     depends_on:
       llm-stub:
         condition: service_started
 
-  # Slot 2. `api_data` (/data) is already shared, being one named volume;
-  # screenshots, chunked uploads and AI transcripts are shared through
-  # `api_shared` (#14253).
+  # The container the suite kills (stack.ts API_2_CONTAINER).
   api-2:
-    extends:
-      file: docker-compose.yml
-      service: api
     container_name: breeze-multi-api-2
     restart: "no"
     environment:
-      <<: *api-process
-      BREEZE_INSTANCE_SLOT: api-2
-    volumes:
-      - api_shared:/var/lib/breeze-shared
+      <<: *api-test
     ports:
       - "${MULTI_API_BIND_ADDR:-127.0.0.1}:${MULTI_API_2_PORT:-13002}:3001"
     depends_on:
-      # One boot at a time: migrations take a lock, the boot seeds do not (W4f).
-      api:
-        condition: service_healthy
       llm-stub:
         condition: service_started
 
-  # An `api` process starts no global workers, so exactly one worker is required.
+  # Off unless their profiles are named; named apart from a shipped stack's.
+  api-3:
+    container_name: breeze-multi-api-3
+  api-4:
+    container_name: breeze-multi-api-4
+
   worker:
     container_name: breeze-multi-api-worker
-    profiles: !reset []
-    # Global jobs delete files the API processes wrote (screenshot expiry).
-    environment:
-      SOFTWARE_UPLOAD_DIR: /var/lib/breeze-shared/uploads
-      SOFTWARE_UPLOAD_DIR_SHARED: "true"
-      SCREENSHOT_STORAGE_DIR: /var/lib/breeze-shared/screenshots
-      CLAUDE_CONFIG_DIR: /var/lib/breeze-shared/claude
-      AI_TRANSCRIPT_DIR_SHARED: "true"
-    volumes:
-      - api_shared:/var/lib/breeze-shared
-    depends_on:
-      # The API migrates and seeds the database.
-      api:
-        condition: service_healthy
 
   caddy:
     container_name: breeze-multi-api-caddy
     environment:
       CADDY_SITE_ADDRESS: ":80"
-      # Space-separated. The default belongs here: Caddy's own {$VAR:default}
-      # ignores a set-but-empty variable and then adapts to NO upstreams.
-      MULTI_API_UPSTREAMS: ${MULTI_API_UPSTREAMS:-api:3001 api-2:3001}
-      BREEZE_API_SLOTS: *api-slots
       TUNNEL_SITE_ADDRESS: http://*.multi-api-tunnel.test
       TUNNEL_HOST_SUFFIX: multi-api-tunnel.test
-    # Adds the slot routes to the file. W5a ships the same two lines.
-    entrypoint: ["sh", "-ec"]
-    command:
-      - |
-        sh /etc/caddy/render-caddy-api-slots.sh /etc/caddy/Caddyfile > /tmp/Caddyfile
-        exec caddy run --config /tmp/Caddyfile --adapter caddyfile
     ports: !override
       - "${MULTI_API_BIND_ADDR:-127.0.0.1}:${MULTI_API_PROXY_PORT:-13080}:80"
-    volumes:
-      # Replaces the shipped file: Compose merges volumes by target path.
-      - ./docker/Caddyfile.multi-api.test:/etc/caddy/Caddyfile:ro
-      - ./docker/render-caddy-api-slots.sh:/etc/caddy/render-caddy-api-slots.sh:ro
+    # The suite starts measuring once the proxy is up, so it waits for both
+    # processes here. The shipped override waits for slot 1 only.
     depends_on: !override
       api:
         condition: service_healthy
@@ -155,7 +99,6 @@ services:
 
   postgres:
     container_name: breeze-multi-api-postgres
-    command: ['postgres', '-c', 'max_connections=200']
 
   # Published so the suite can read presence leases, which name the owner.
   redis:
@@ -183,9 +126,6 @@ services:
     profiles: [console]
   coturn:
     container_name: breeze-multi-api-coturn
-
-volumes:
-  api_shared:
 
 networks:
   breeze:

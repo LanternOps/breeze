@@ -227,7 +227,9 @@ describe('breeze_patch_held_versions (#14133)', () => {
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'breeze_holds_probe_owner') THEN
         CREATE ROLE breeze_holds_probe_owner NOLOGIN NOSUPERUSER NOBYPASSRLS;
       END IF; END $do$`));
-    await sup.execute(sql`GRANT SELECT ON public.organizations, public.patch_version_holds TO breeze_holds_probe_owner`);
+    // The probe stands in for the migration owner, which owns every table the function reads
+    // (patch_advisories since #14135, 2027-02-24-100300).
+    await sup.execute(sql`GRANT SELECT ON public.organizations, public.patch_version_holds, public.patch_advisories TO breeze_holds_probe_owner`);
     await sup.execute(sql`ALTER FUNCTION ${fn} OWNER TO breeze_holds_probe_owner`);
     try {
       const [probe] = (await sup.execute(sql`

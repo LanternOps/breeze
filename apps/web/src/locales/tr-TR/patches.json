@@ -406,7 +406,8 @@
       "vendorUpdates": "Üretici güncellemeleri",
       "jobs": "İşler",
       "updateRings": "Zilleri Güncelle",
-      "missingApps": "Eksik uygulamalar"
+      "missingApps": "Eksik uygulamalar",
+      "heldVersions": "Bekletilen sürümler"
     },
     "actions": {
       "runScan": "Taramayı Çalıştır",
@@ -669,6 +670,16 @@
       "cancel": "İptal",
       "saving": "Kaydediliyor...",
       "saveRing": "Zil Sesini Kaydet"
+    },
+    "outcomeSwitches": {
+      "holdFailing": {
+        "label": "Başarısız olan sürümleri beklet",
+        "description": "Bir sürüm uygulamayı kaldırdığında ya da birkaç cihazda kurulamadığında Breeze onu her yerde kurmayı bırakır."
+      },
+      "restorePrevious": {
+        "label": "Bir güncelleme uygulamayı kaldırırsa önceki sürümü geri koy",
+        "description": "Güncelleme uygulamayı eksik bırakırsa aracı, cihazın önceden sahip olduğu sürümü yeniden kurar."
+      }
     }
   },
   "updateRingList": {
@@ -807,5 +818,62 @@
       "failed": "İşlem başarısız oldu. Yeniden deneyin."
     },
     "refreshFailed": "Bu liste yenilenemedi. Gösterilenler güncel olmayabilir."
+  },
+  "heldVersions": {
+    "loading": "Bekletilen sürümler yükleniyor",
+    "loadFailed": "Bekletilen sürümler yüklenemedi.",
+    "refreshFailed": "Liste yenilenemedi. Son sonuç gösteriliyor.",
+    "description": "Breeze'in iş ortağı hesabınızdaki hiçbir cihaza kurmayacağı sürümler.",
+    "holdButton": "Sürüm beklet",
+    "empty": "Bekletilen sürüm yok.",
+    "release": "Serbest bırak",
+    "untilReleased": "Serbest bırakılana kadar",
+    "fixesCves": "{{cves}} açığını giderir",
+    "columns": {
+      "package": "Paket",
+      "version": "Sürüm",
+      "why": "Neden",
+      "until": "Bitiş",
+      "actions": "Eylemler"
+    },
+    "why": {
+      "removesApp_one": "Uygulamayı {{count}} cihazınızda kaldırdı",
+      "removesApp_other": "Uygulamayı {{count}} cihazınızda kaldırdı",
+      "failsToInstall_one": "{{count}} cihazınızda kurulamadı",
+      "failsToInstall_other": "{{count}} cihazınızda kurulamadı",
+      "removesAppNoCount": "Bir güncellemeden sonra uygulamayı kaldırdı",
+      "failsToInstallNoCount": "Kurulamadı",
+      "heldBy": "{{name}} bekletti",
+      "heldManually": "Elle bekletildi",
+      "advisoryRemovesApp": "Breeze bildirimi: uygulamayı kaldırır",
+      "advisoryFailsToInstall": "Breeze bildirimi: yüklenemiyor"
+    },
+    "releaseConfirm": {
+      "title": "Bu sürüm serbest bırakılsın mı?",
+      "message": "{{packageId}} {{version}}, iş ortağı hesabınızdaki tüm cihazlara yeniden kurulabilecek."
+    },
+    "toasts": {
+      "released": "{{packageId}} {{version}} serbest bırakıldı",
+      "held": "{{packageId}} {{version}} bekletiliyor"
+    },
+    "errors": {
+      "mfaRequired": "Bir sürümü bekletmek veya serbest bırakmak, iki adımlı doğrulamayla açılmış bir oturum gerektirir. İkinci faktörünüzle yeniden oturum açın.",
+      "releaseFailed": "Sürüm serbest bırakılamadı",
+      "holdFailed": "Sürüm bekletilemedi"
+    },
+    "dialog": {
+      "title": "Sürüm beklet",
+      "explain": "Bu bekletme, iş ortağı hesabınızdaki her kuruluş için geçerlidir. Breeze, siz serbest bırakana kadar sürümü kurmaz.",
+      "packageLabel": "Paket kimliği",
+      "packagePlaceholder": "örn. Zoom.Zoom",
+      "packageInvalid": "Zoom.Zoom gibi bir winget paket kimliği girin.",
+      "versionLabel": "Sürüm",
+      "versionPlaceholder": "örn. 6.4.1.1234",
+      "versionInvalid": "Boşluksuz tek bir sürüm girin.",
+      "noteLabel": "Not (isteğe bağlı)",
+      "notePlaceholder": "Bu sürümün neden bekletildiği",
+      "submit": "Sürümü beklet"
+    },
+    "releaseRow": "{{packageId}} {{version}} sürümünü serbest bırak"
   }
 }

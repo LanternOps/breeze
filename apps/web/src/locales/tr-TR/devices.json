@@ -2218,9 +2218,24 @@
       "noRingLine": "Bu cihaz için geçerli bir güncelleme halkası yok. Yamalar yalnızca el ile onaydan sonra yüklenir.",
       "unavailable": "Güncelleme halkası onayları değerlendirilemedi. Rozetler yalnızca el ile onayları gösteriyor.",
       "autoApprovedUserScopeTitle": "{{ring}} bu yamayı onaylıyor, ancak bu, Breeze'in henüz uygulayamadığı kullanıcı başına bir yükleme.",
-      "otherRingApprovalTitle": "Bu yamanın farklı bir güncelleme halkası için el ile onayı var ve bu onay {{ring}} için geçerli değil. Zamanlanmış çalıştırmalar burada onu atlar; Yükle düğmesi ise yine de kabul eder."
+      "otherRingApprovalTitle": "Bu yamanın farklı bir güncelleme halkası için el ile onayı var ve bu onay {{ring}} için geçerli değil. Zamanlanmış çalıştırmalar burada onu atlar; Yükle düğmesi ise yine de kabul eder.",
+      "held": "Bekletiliyor",
+      "heldUntil": "{{date}} tarihine kadar bekletiliyor"
     },
-    "installPatchRingManagedTitle": "{{name}}, {{ring}} güncelleme halkası tarafından yönetilir ve bir sonraki zamanlanmış yama çalıştırmasıyla yüklenir. Şimdi yüklemek için el ile onay gerekir."
+    "installPatchRingManagedTitle": "{{name}}, {{ring}} güncelleme halkası tarafından yönetilir ve bir sonraki zamanlanmış yama çalıştırmasıyla yüklenir. Şimdi yüklemek için el ile onay gerekir.",
+    "heldInstall": {
+      "title": "Bekletilen sürüm kurulsun mu?",
+      "confirm": "Yine de kur",
+      "item": "{{name}} {{version}} bekletiliyor: {{why}}.",
+      "question_one": "Bu cihaza yine de kurulsun mu?",
+      "question_other": "Bu cihaza yine de kurulsun mu?",
+      "agentTooOld": "Bu cihazın aracısı, bu kurulumdaki bir paketin bekletilen sürümlerini denetlemek için çok eski. Aracıyı güncelleyip yeniden deneyin.",
+      "why": {
+        "removesApp": "cihazlarda uygulamayı kaldırdı",
+        "failsToInstall": "cihazlarda kurulamadı",
+        "manual": "elle bekletildi"
+      }
+    }
   },
   "devicePerformanceGraphs": {
     "description": "Zaman içinde CPU, RAM, disk kullanımı ve ağ bant genişliği",

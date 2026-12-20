@@ -191,7 +191,8 @@
     "aiTask": "AI task",
     "settingsAi": "AI settings",
     "settingsFlowLimits": "Flow limits",
-    "ticketsImport": "Import Tickets"
+    "ticketsImport": "Import Tickets",
+    "adminPatchAdvisories": "Patch advisories"
   },
   "layout": {
     "metaDescription": "Breeze RMM - Remote Monitoring and Management",

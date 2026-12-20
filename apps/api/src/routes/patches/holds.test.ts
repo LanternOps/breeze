@@ -4,10 +4,17 @@ import { HTTPException } from 'hono/http-exception';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
 
+// Work registered to run after the request transaction commits. Run at once unless a test holds it,
+// so it can see that nothing was published before the commit.
+const afterCommit = vi.hoisted(() => ({ hold: false, pending: [] as Array<{ label: string; work: () => unknown }> }));
 vi.mock('../../db', () => ({
   db: {
     execute: vi.fn(),
   },
+  runAfterDbContextCommit: vi.fn((label: string, work: () => unknown) => {
+    if (afterCommit.hold) afterCommit.pending.push({ label, work });
+    else void work();
+  }),
 }));
 
 // The read helper's own branch logic is covered in db/partnerAxisRead tests; here
@@ -138,6 +145,9 @@ function postJson(app: Hono, body: unknown, query = '') {
 describe('GET /patches/held-versions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(db.execute).mockReset();
+    // Any read a test does not script (the advisory read, #14135) finds nothing.
+    vi.mocked(db.execute).mockResolvedValue([] as never);
     grantedPermissions = ['devices:read', 'devices:execute'];
     mfaSatisfied = true;
   });
@@ -252,6 +262,57 @@ describe('GET /patches/held-versions', () => {
     expect(res.status).toBe(403);
     expect(db.execute).not.toHaveBeenCalled();
   });
+
+  describe('instance advisories (#14135)', () => {
+    const advisoryDbRow = (overrides: Record<string, unknown> = {}) => ({
+      source: 'winget', package_id: 'Zoom.Zoom', version: '6.5.0', severity: 'removes_app',
+      expires_at: new Date('2027-01-19T00:00:00Z'), name: 'Zoom', ...overrides,
+    });
+
+    it.each([['an organization-scoped', ORG_USER], ['a partner-wide', PARTNER_WIDE]])(
+      'gives %s caller an advisory row with exactly seven keys',
+      async (_label, user) => {
+        vi.mocked(db.execute)
+          .mockResolvedValueOnce([heldDbRow()] as never)
+          .mockResolvedValueOnce([advisoryDbRow()] as never)
+          .mockResolvedValueOnce([] as never);
+        const res = await mountApp(user).request('/patches/held-versions');
+        expect(res.status).toBe(200);
+        const rows = (await res.json()).data as Array<Record<string, unknown>>;
+        const advisory = rows.find((r) => r.origin === 'advisory')!;
+        expect(Object.keys(advisory).sort()).toEqual(['expiresAt', 'name', 'origin', 'packageId', 'provider', 'severity', 'version']);
+        expect(advisory).toEqual({
+          provider: 'winget', packageId: 'Zoom.Zoom', name: 'Zoom', version: '6.5.0', origin: 'advisory',
+          severity: 'removes_app', expiresAt: '2027-01-19T00:00:00.000Z',
+        });
+      },
+    );
+
+    it('reads only active, unexpired advisories for packages in the partner\'s fleet', async () => {
+      vi.mocked(db.execute).mockResolvedValueOnce([] as never);
+      await mountApp(ORG_USER).request('/patches/held-versions');
+      const advisorySql = renderSql(vi.mocked(db.execute).mock.calls[1]![0]);
+      expect(advisorySql.sql).toContain("a.state = 'active'");
+      expect(advisorySql.sql).toContain('a.expires_at > now()');
+      expect(advisorySql.sql).toMatch(/JOIN device_patches dp/);
+      expect(advisorySql.params).toContain(PARTNER_ID);
+      // Nothing listed, so no release read.
+      expect(db.execute).toHaveBeenCalledTimes(2);
+    });
+
+    it('drops an advisory the partner released, case-insensitively', async () => {
+      vi.mocked(db.execute)
+        .mockResolvedValueOnce([] as never)
+        .mockResolvedValueOnce([advisoryDbRow(), advisoryDbRow({ version: '6.5.1' })] as never)
+        .mockResolvedValueOnce([{ key: 'zoom.zoom|6.5.0' }] as never);
+      const res = await mountApp(PARTNER_WIDE).request('/patches/held-versions');
+      const rows = (await res.json()).data as Array<Record<string, unknown>>;
+      expect(rows.map((r) => r.version)).toEqual(['6.5.1']);
+      const releasedSql = renderSql(vi.mocked(db.execute).mock.calls[2]![0]);
+      expect(releasedSql.sql).toContain("state = 'released'");
+      expect(releasedSql.params).toEqual(expect.arrayContaining([PARTNER_ID, 'zoom.zoom']));
+    });
+  });
 });
 
 describe('POST /patches/held-versions', () => {
@@ -259,6 +320,33 @@ describe('POST /patches/held-versions', () => {
     vi.clearAllMocks();
     grantedPermissions = ['devices:read', 'devices:execute'];
     mfaSatisfied = true;
+    afterCommit.hold = false;
+    afterCommit.pending = [];
+  });
+
+  it('publishes the hold event only once the request transaction has committed (#14133)', async () => {
+    afterCommit.hold = true;
+    vi.mocked(db.execute).mockResolvedValueOnce([heldDbRow({ inserted: true })] as never);
+    const res = await postJson(mountApp(PARTNER_WIDE), holdBody);
+    expect(res.status).toBe(200);
+    expect(publishVersionHoldEvent).not.toHaveBeenCalled();
+    expect(afterCommit.pending).toHaveLength(1);
+    expect(afterCommit.pending[0]!.label).toMatch(/patchHolds/);
+    await afterCommit.pending[0]!.work();
+    expect(publishVersionHoldEvent).toHaveBeenCalledWith('held', expect.objectContaining({ partnerId: PARTNER_ID, actorUserId: USER_ID }));
+  });
+
+  it('publishes the release event only once the request transaction has committed (#14133)', async () => {
+    afterCommit.hold = true;
+    vi.mocked(db.execute).mockResolvedValueOnce([heldDbRow({
+      state: 'released', released_by: USER_ID, released_at: new Date('2026-12-19T01:00:00Z'), inserted: false,
+    })] as never);
+    const res = await postJson(mountApp(PARTNER_WIDE), { provider: 'winget', packageId: 'Mozilla.Firefox', version: '128.0.1', state: 'released' });
+    expect(res.status).toBe(200);
+    expect(publishVersionHoldEvent).not.toHaveBeenCalled();
+    expect(afterCommit.pending.map((p) => p.label)).toEqual(['patchHolds.released.publish']);
+    await afterCommit.pending[0]!.work();
+    expect(publishVersionHoldEvent).toHaveBeenCalledWith('released', expect.objectContaining({ partnerId: PARTNER_ID, actorUserId: USER_ID }));
   });
 
   const holdBody = { provider: 'winget', packageId: 'Mozilla.Firefox', version: '128.0.1', state: 'held', note: 'breaks the PDF plugin' };

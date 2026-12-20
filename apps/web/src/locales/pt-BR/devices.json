@@ -2218,9 +2218,24 @@
       "noRingLine": "Nenhum anel de atualização se aplica a este dispositivo. Os patches só são instalados após uma aprovação manual.",
       "unavailable": "Não foi possível avaliar as aprovações do anel de atualização. Os selos mostram apenas aprovações manuais.",
       "autoApprovedUserScopeTitle": "{{ring}} aprova este patch, mas é uma instalação por usuário que o Breeze ainda não consegue aplicar.",
-      "otherRingApprovalTitle": "Este patch tem uma aprovação manual para outro anel de atualização, que não se aplica a {{ring}}. As execuções agendadas o ignoram aqui; o botão Instalar ainda o aceita."
+      "otherRingApprovalTitle": "Este patch tem uma aprovação manual para outro anel de atualização, que não se aplica a {{ring}}. As execuções agendadas o ignoram aqui; o botão Instalar ainda o aceita.",
+      "held": "Retida",
+      "heldUntil": "Retida até {{date}}"
     },
-    "installPatchRingManagedTitle": "{{name}} é gerenciado pelo anel de atualização {{ring}} e é instalado na próxima execução agendada de patches. Instalá-lo agora exige uma aprovação manual."
+    "installPatchRingManagedTitle": "{{name}} é gerenciado pelo anel de atualização {{ring}} e é instalado na próxima execução agendada de patches. Instalá-lo agora exige uma aprovação manual.",
+    "heldInstall": {
+      "title": "Instalar uma versão retida?",
+      "confirm": "Instalar mesmo assim",
+      "item": "{{name}} {{version}} está retida: {{why}}.",
+      "question_one": "Instalá-la mesmo assim neste dispositivo?",
+      "question_other": "Instalá-las mesmo assim neste dispositivo?",
+      "agentTooOld": "O agente deste dispositivo é antigo demais para verificar as versões retidas de um pacote desta instalação. Atualize o agente e tente novamente.",
+      "why": {
+        "removesApp": "removeu o aplicativo em dispositivos",
+        "failsToInstall": "falhou ao instalar em dispositivos",
+        "manual": "foi retida manualmente"
+      }
+    }
   },
   "devicePerformanceGraphs": {
     "description": "Uso de CPU, RAM e disco e largura de banda da rede ao longo do tempo",

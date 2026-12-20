@@ -310,6 +310,20 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     },
   },
   {
+    // #14129 W4a (#14135): instance advisories for third-party patch versions, every 15 minutes in
+    // one system-scope transaction. Reads outcome rows and writes patch_advisories only; queues no
+    // command and touches no socket, so `global`.
+    name: 'patchAdvisoryAggregator',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/patchAdvisoryAggregator');
+      return {
+        init: m.initializePatchAdvisoryAggregatorWorker,
+        shutdown: m.shutdownPatchAdvisoryAggregatorWorker,
+      };
+    },
+  },
+  {
     name: 'fleetFindingsWorker',
     placement: 'global',
     load: async () => {

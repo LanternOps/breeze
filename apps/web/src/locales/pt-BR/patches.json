@@ -406,7 +406,8 @@
       "vendorUpdates": "Atualizações do fabricante",
       "jobs": "Trabalhos",
       "updateRings": "Anéis de atualização",
-      "missingApps": "Apps ausentes"
+      "missingApps": "Apps ausentes",
+      "heldVersions": "Versões retidas"
     },
     "actions": {
       "runScan": "Executar verificação",
@@ -669,6 +670,16 @@
       "cancel": "Cancelar",
       "saving": "Salvando...",
       "saveRing": "Salvar anel"
+    },
+    "outcomeSwitches": {
+      "holdFailing": {
+        "label": "Reter versões que estão falhando",
+        "description": "Quando uma versão remove um aplicativo ou falha ao instalar em vários dispositivos, o Breeze deixa de instalá-la em todos."
+      },
+      "restorePrevious": {
+        "label": "Restaurar a versão anterior quando uma atualização remove o aplicativo",
+        "description": "Se uma atualização deixa o aplicativo ausente, o agente reinstala a versão que o dispositivo tinha antes."
+      }
     }
   },
   "updateRingList": {
@@ -807,5 +818,62 @@
       "failed": "A ação falhou. Tente novamente."
     },
     "refreshFailed": "Não foi possível atualizar esta lista. O que é exibido pode estar desatualizado."
+  },
+  "heldVersions": {
+    "loading": "Carregando versões retidas",
+    "loadFailed": "Não foi possível carregar as versões retidas.",
+    "refreshFailed": "Não foi possível atualizar a lista. Exibindo o último resultado.",
+    "description": "Versões que o Breeze não instalará em nenhum dispositivo da sua conta de parceiro.",
+    "holdButton": "Reter uma versão",
+    "empty": "Nenhuma versão retida.",
+    "release": "Liberar",
+    "untilReleased": "Até ser liberada",
+    "fixesCves": "Corrige {{cves}}",
+    "columns": {
+      "package": "Pacote",
+      "version": "Versão",
+      "why": "Motivo",
+      "until": "Até",
+      "actions": "Ações"
+    },
+    "why": {
+      "removesApp_one": "Removeu o aplicativo em {{count}} dos seus dispositivos",
+      "removesApp_other": "Removeu o aplicativo em {{count}} dos seus dispositivos",
+      "failsToInstall_one": "Falhou ao instalar em {{count}} dos seus dispositivos",
+      "failsToInstall_other": "Falhou ao instalar em {{count}} dos seus dispositivos",
+      "removesAppNoCount": "Removeu o aplicativo após uma atualização",
+      "failsToInstallNoCount": "Falhou ao instalar",
+      "heldBy": "Retida por {{name}}",
+      "heldManually": "Retida manualmente",
+      "advisoryRemovesApp": "Aviso da Breeze: remove o aplicativo",
+      "advisoryFailsToInstall": "Aviso da Breeze: falha ao instalar"
+    },
+    "releaseConfirm": {
+      "title": "Liberar esta versão?",
+      "message": "{{packageId}} {{version}} poderá ser instalada novamente em todos os dispositivos da sua conta de parceiro."
+    },
+    "toasts": {
+      "released": "{{packageId}} {{version}} liberada",
+      "held": "Retendo {{packageId}} {{version}}"
+    },
+    "errors": {
+      "mfaRequired": "Reter ou liberar uma versão exige uma sessão iniciada com autenticação de dois fatores. Entre novamente com seu segundo fator.",
+      "releaseFailed": "Não foi possível liberar a versão",
+      "holdFailed": "Não foi possível reter a versão"
+    },
+    "dialog": {
+      "title": "Reter uma versão",
+      "explain": "Esta retenção vale para todas as organizações da sua conta de parceiro. O Breeze não instalará a versão até que você a libere.",
+      "packageLabel": "ID do pacote",
+      "packagePlaceholder": "ex.: Zoom.Zoom",
+      "packageInvalid": "Informe um ID de pacote do winget, como Zoom.Zoom.",
+      "versionLabel": "Versão",
+      "versionPlaceholder": "ex.: 6.4.1.1234",
+      "versionInvalid": "Informe uma única versão, sem espaços.",
+      "noteLabel": "Observação (opcional)",
+      "notePlaceholder": "Por que esta versão está retida",
+      "submit": "Reter versão"
+    },
+    "releaseRow": "Liberar {{packageId}} {{version}}"
   }
 }

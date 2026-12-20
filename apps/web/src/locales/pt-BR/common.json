@@ -128,7 +128,8 @@
     "findings": "Descobertas",
     "impact": "Impacto",
     "aiKnowledgeSources": "Fontes de conhecimento",
-    "wispLockedServer": "O Wisp é executado no Breeze Cloud. Ele não está disponível neste servidor."
+    "wispLockedServer": "O Wisp é executado no Breeze Cloud. Ele não está disponível neste servidor.",
+    "patchAdvisories": "Avisos de patches"
   },
   "documentTitles": {
     "dashboard": "Painel",

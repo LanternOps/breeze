@@ -46,7 +46,7 @@ import type {
 import { Download } from 'lucide-react';
 import { ActionMenu, type ActionMenuItem } from '../../shared/ActionMenu';
 import { ObjectList, type ListToolbarApi } from '../../shared/list/ObjectList';
-import type { ActionTargets, ListColumn, ListSource, MatchingResolution, ObjectAction } from '../../shared/list/types';
+import type { ActionTargets, ListColumn, ListQueryState, ListSource, MatchingResolution, ObjectAction } from '../../shared/list/types';
 import { EMPTY_LIST_HASH_STATE, parseListHash, writeListHash } from '../../shared/list/useListHashState';
 import { listPreferencesStorageKey } from '../../shared/list/useListPreferences';
 import { showToast } from '../../shared/Toast';
@@ -134,6 +134,15 @@ export function statusMovesRows(query: DeviceListQuery | null | undefined): bool
   if (!query) return false;
   return filterUses(query.filter, STATUS_FIELDS) || (query.sort !== undefined && STATUS_SORT_KEYS.has(query.sort.key));
 }
+
+/** The part of a query that decides which rows match: not their order, their page or the fields read. */
+function rowSetKey(query: DeviceListQuery): string {
+  const { page: _page, pageSize: _pageSize, sort: _sort, includeTotal: _includeTotal, fields: _fields, ...rows } = query;
+  return JSON.stringify(rows);
+}
+
+/** The query, total and row ids of the page the list shows. */
+type ShownPage = { query: DeviceListQuery; total: number | null; rowIds: string[] };
 
 /** A page's handler for a confirmed "all matching" selection. */
 export type DeviceMatchingHandler = (id: DeviceBulkActionId, targets: ResolvedMatchingTargets) => void | Promise<void>;
@@ -480,7 +489,7 @@ export function DeviceListView(props: DeviceListViewProps) {
   // The visible columns, for the CSV export.
   const visibleColumns = useRef<string[]>([]);
   // The query, total and row ids of the page shown, for the CSV export. Keyed by `listKey`, below.
-  const [shownPageFor, setShownPageFor] = useState<{ key: string; query: DeviceListQuery; total: number | null; rowIds: string[] } | null>(null);
+  const [shownPageFor, setShownPageFor] = useState<ShownPage & { key: string } | null>(null);
   const presetFilter = preset?.filter ?? null;
   const sourceKey = JSON.stringify([include ?? null, presetFilter]);
   const contextKey = `${context.scope}:${context.orgId ?? ''}`;
@@ -499,14 +508,21 @@ export function DeviceListView(props: DeviceListViewProps) {
     for (const row of staticRows) seenRows.current.set(row.rowId, row);
     onRowsLoadedRef.current?.(staticRows);
   }, [staticRows]);
+  // The query for a list state: the source sends it, and the export checks the shown page against it.
+  const toQuery = useCallback(
+    (state: ListQueryState): DeviceListQuery => {
+      const query = toDeviceListQuery(agentOnly ? { ...state, cls: 'agent' } : { ...state, cls: state.cls ?? defaultClass }, context, { preset: presetFilter, includeDecommissioned, include, groupIds: fixedGroupIds });
+      return withClassSort(reviewRef.current.applyTo(query, { filter: state.filter, groupIds: state.groupIds ?? [] }));
+    },
+    [context, presetFilter, includeDecommissioned, include, fixedGroupIds, agentOnly, defaultClass],
+  );
   const source = useMemo<ListSource<DeviceRow, DeviceListQuery>>(
     () => staticRows ? { kind: 'static', rows: staticRows } : ({
       kind: 'server',
       toServerQuery: (state) => {
         attentionShown.current = state.columns?.includes('attention') ?? false;
         visibleColumns.current = state.columns ?? [];
-        const query = toDeviceListQuery(agentOnly ? { ...state, cls: 'agent' } : { ...state, cls: state.cls ?? defaultClass }, context, { preset: presetFilter, includeDecommissioned, include, groupIds: fixedGroupIds });
-        return withClassSort(reviewRef.current.applyTo(query, { filter: state.filter, groupIds: state.groupIds ?? [] }));
+        return toQuery(state);
       },
       load: async (query, signal) => {
         const page = await loadDevicePage(query, signal);
@@ -539,7 +555,7 @@ export function DeviceListView(props: DeviceListViewProps) {
         return page;
       },
     }),
-    [context, presetFilter, includeDecommissioned, include, fixedGroupIds, staticRows, agentOnly, defaultClass, listKey],
+    [toQuery, staticRows, listKey],
   );
 
   const attention = useDeviceAttentionCounts(pageDeviceIds, pageDeviceIds.length > 0);
@@ -822,12 +838,29 @@ export function DeviceListView(props: DeviceListViewProps) {
 
   // One export at a time: a second click while one downloads does nothing.
   const [exporting, setExporting] = useState(false);
-  const runExport = async (rowIds: string[] | undefined) => {
-    if (!shownPage || exporting) return;
+  // The shown page while the list's controls still ask for its rows. While
+  // another class, filter, search or group selection loads, there is none, as
+  // while another organization or source loads (#14506). A page turn or a sort
+  // keeps the rows: All matching stays, and This page is the page still drawn.
+  const exportablePage = (api: ListToolbarApi): ShownPage | null => {
+    if (!shownPage) return null;
+    const asked = toQuery({
+      filter: api.filter,
+      search: api.search,
+      cls: api.cls ?? undefined,
+      groupIds: api.groupIds.length > 0 ? api.groupIds : undefined,
+      sort: null,
+      page: 1,
+      pageSize: shownPage.query.pageSize,
+    });
+    return rowSetKey(asked) === rowSetKey(shownPage.query) ? shownPage : null;
+  };
+  const runExport = async (page: ShownPage, rowIds: string[] | undefined) => {
+    if (exporting) return;
     setExporting(true);
     const { columns, projectionColumns, omitted } = exportPlan(visibleColumns.current, extraColumns);
     try {
-      await downloadDeviceListCsv({ query: shownPage.query, columns, projectionColumns, ...(rowIds ? { rowIds } : {}) });
+      await downloadDeviceListCsv({ query: page.query, columns, projectionColumns, ...(rowIds ? { rowIds } : {}) });
       if (omitted.length > 0) {
         showToast({ type: 'warning', message: t('deviceListV2.export.omitted', { columns: omitted.join(', ') }) });
       }
@@ -840,7 +873,9 @@ export function DeviceListView(props: DeviceListViewProps) {
   };
 
   const exportItems = (api: ListToolbarApi): ActionMenuItem[] => {
-    const total = shownPage?.total ?? null;
+    const page = exportablePage(api);
+    if (!page) return [];
+    const total = page.total;
     const sel = api.selection;
     let selectionItem: ActionMenuItem;
     if (sel.mode === 'ids') {
@@ -849,7 +884,7 @@ export function DeviceListView(props: DeviceListViewProps) {
         label: t('deviceListV2.export.selection', { formatted: formatNumber(sel.rowIds.length) }),
         disabled: sel.rowIds.length === 0,
         description: sel.rowIds.length === 0 ? t('deviceListV2.export.selectionEmpty') : undefined,
-        onSelect: () => void runExport(sel.rowIds),
+        onSelect: () => void runExport(page, sel.rowIds),
         testId: `${testId}-export-selection`,
       };
     } else {
@@ -865,7 +900,7 @@ export function DeviceListView(props: DeviceListViewProps) {
         label: t('deviceListV2.export.selection', { formatted: formatNumber(sel.total - sel.excluded.length) }),
         disabled: blocked !== null,
         description: blocked ?? undefined,
-        onSelect: () => void runExport(undefined),
+        onSelect: () => void runExport(page, undefined),
         testId: `${testId}-export-selection`,
       };
     }
@@ -881,8 +916,8 @@ export function DeviceListView(props: DeviceListViewProps) {
       {
         id: 'page',
         label: t('deviceListV2.export.page'),
-        disabled: !shownPage || shownPage.rowIds.length === 0,
-        onSelect: () => void runExport(shownPage?.rowIds ?? []),
+        disabled: page.rowIds.length === 0,
+        onSelect: () => void runExport(page, page.rowIds),
         testId: `${testId}-export-page`,
       },
       // A list without row selection has no selection to export.
@@ -892,7 +927,7 @@ export function DeviceListView(props: DeviceListViewProps) {
         label: t('deviceListV2.export.matching', { formatted: formatNumber(total ?? 0) }),
         disabled: matchingBlocked !== null,
         description: matchingBlocked ?? undefined,
-        onSelect: () => void runExport(undefined),
+        onSelect: () => void runExport(page, undefined),
         testId: `${testId}-export-matching`,
       },
     ];
@@ -943,7 +978,7 @@ export function DeviceListView(props: DeviceListViewProps) {
           {t('deviceListV2.openInDevices')}
         </a>
       )}
-      {shownPage && (
+      {exportablePage(api) && (
         <ActionMenu
           label={t('deviceListV2.export.label')}
           items={exportItems(api).map((item) => (exporting ? { ...item, disabled: true } : item))}

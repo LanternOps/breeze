@@ -372,6 +372,9 @@ describe('the bounded rebind, happy path (#8318 §6.1–§6.4)', () => {
       targetPreviousAgentId: target.agentId, stagedAgentId: staged.body.stagedAgentId,
       targetPreviousIncarnation: 1, targetNewIncarnation: 2, actorUserId: tenant.admin.id,
       confirmationTokenHash: set.hashes.confirmationTokenHash,
+      // Parking provenance: this parked source has no `enrolled` row, so it
+      // counts as key-parked (§9.3 fails closed) with no key to name.
+      sourceKeyParked: true, sourceDeployKeyId: null,
     });
     expect((ledger!.invalidationCounts as Record<string, Record<string, number>>).commands).toBeDefined();
     expect(await readIntent(intent.id)).toMatchObject({
@@ -474,6 +477,26 @@ describe('the bounded rebind, happy path (#8318 §6.1–§6.4)', () => {
     expect(await readDevice(source.id)).toMatchObject({ status: 'decommissioned', agentTokenHash: null });
     const exits = await getTestDb().select().from(devicePoolAssignmentEvents).where(eq(devicePoolAssignmentEvents.deviceId, source.id));
     expect(exits).toEqual([]);
+    // Never parked: not key-parked, no key.
+    const [ledger] = await getTestDb().select().from(deviceReattachments).where(eq(deviceReattachments.intentId, intent.id));
+    expect(ledger).toMatchObject({ sourceParked: false, sourceKeyParked: false, sourceDeployKeyId: null });
+  });
+
+  // #14051 follow-up: the ledger names the deploy key that parked the source,
+  // so adopting a key-parked device is auditable from the reattach row alone.
+  it('records the deploy key that parked the source; a source parked without a key is not key-parked', async () => {
+    for (const deployKeyId of [randomUUID(), null]) {
+      const tenant = await seedReattachTenant();
+      const source = await parkedSource(tenant);
+      await recordParkedEnrollment(tenant, source, deployKeyId);
+      const target = await silentTarget(tenant.orgA);
+      const intent = await requestIntent(tenant, source, target);
+      const set = stagedSet();
+      expect((await phase1(source, intent.id, set.hashes)).status).toBe(200);
+      expect((await confirm(source.agentId, set.tokens.confirmationToken)).status).toBe(200);
+      const [ledger] = await getTestDb().select().from(deviceReattachments).where(eq(deviceReattachments.intentId, intent.id));
+      expect(ledger).toMatchObject({ sourceParked: true, sourceKeyParked: deployKeyId !== null, sourceDeployKeyId: deployKeyId });
+    }
   });
 });
 

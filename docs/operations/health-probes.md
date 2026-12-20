@@ -37,8 +37,9 @@ balancer use `/ready`. Both can withhold traffic from an API whose workers are
 not attached without stopping anything else from running.
 
 **A proxy with more than one API upstream health-checks `/health/serving`,
-not `/ready`** (#14533; today only the test topology
-`docker/Caddyfile.multi-api.test`, and the shipped one of #14260 after it). The
+not `/ready`** (#14533; the shipped multi-API override
+`deploy/docker-compose.multi-api.yml`, whose proxy file, `docker/Caddyfile.prod`,
+`docker/render-caddy-api-slots.sh` renders for the slots, #14260). The
 proxy should take a process out of the rotation only for a fault of that
 process: it is not alive, or it is shutting down. `/ready` measures what every
 process shares (the database, Redis, the queue consumers), so one
