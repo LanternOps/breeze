@@ -1,4 +1,5 @@
 ---
+tracking_issue: LanternOps/breeze#14653
 spec: docs/superpowers/specs/web-ui/2026-12-19-multi-select-non-device-lists-spec.md
 issue: LanternOps/breeze#7947
 ---
