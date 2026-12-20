@@ -70,5 +70,14 @@
   "BITLOCKER_SUSPEND_NOT_ALLOWED": "A command can't ask the device to suspend BitLocker. Only Breeze's restart rules can do that.",
   "BITLOCKER_CHOICE_NOT_APPLICABLE": "The BitLocker choice applies only to restarts.",
   "BITLOCKER_CHOICE_MISPLACED": "The BitLocker choice is in the wrong place. Send bitLockerChoice at the top level of the request, set to policy or none.",
-  "BITLOCKER_CHOICE_NOT_ACCEPTED": "This action doesn't take a BitLocker choice. Send the restart as a device command instead."
+  "BITLOCKER_CHOICE_NOT_ACCEPTED": "This action doesn't take a BitLocker choice. Send the restart as a device command instead.",
+  "NO_TARGETS": "The groups have no devices this request can reach, or every group was refused as a target. Nothing was deployed.",
+  "FLEET_DEPLOYMENT_FULL_ACCESS_REQUIRED": "A fleet deployment needs a partner user with access to every organization.",
+  "FLEET_DEPLOYMENT_SITE_RESTRICTED": "A fleet deployment is not available to a user limited to selected sites.",
+  "FLEET_DEPLOYMENT_TOO_MANY_DEVICES": "The groups resolve to {{count}} devices; one fleet deployment may reach at most {{max}}. Nothing was deployed.",
+  "FLEET_DEPLOYMENT_PACKAGE_NOT_PARTNER_OWNED": "A fleet deployment takes a package that belongs to your partner account, not one that belongs to a single organization.",
+  "FLEET_DEPLOYMENT_SCHEDULE_UNSUPPORTED": "A fleet deployment runs immediately or at a set time. A maintenance window is not available for it.",
+  "DEPLOYMENT_REQUEST_ID_REUSED": "This request was already used for a different package or sender. Start a new deployment.",
+  "DEPLOYMENT_REQUEST_IN_PROGRESS": "This request is still running. Wait a moment and send it again.",
+  "FLEET_DEPLOYMENT_NOT_CREATED": "No organization got a deployment. Send the request again to retry."
 }

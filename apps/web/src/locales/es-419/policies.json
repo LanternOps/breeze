@@ -2638,6 +2638,52 @@
       "anotherPolicy": "otra política de software",
       "partnerWide": "{{name}} (de todo el partner)",
       "unavailable": "Cobertura no disponible"
+    },
+    "fleetDeployment": {
+      "context": "Implementación en grupos de todo el socio, en todas las organizaciones",
+      "packageNote": "Una implementación de flota instala un paquete que pertenece a su cuenta de socio. Los paquetes de una sola organización no se muestran aquí.",
+      "targetsNote": "Elija grupos de dispositivos de todo el socio. Cada organización con dispositivos en ellos recibe su propia implementación. Una solicitud alcanza como máximo {{max}} dispositivos.",
+      "policyHint": {
+        "text": "¿Necesita que el software siga instalado, también en los dispositivos que se agreguen después? Use una política de software.",
+        "link": "Abrir políticas de software"
+      },
+      "organizationCount_one": "{{count}} organización",
+      "organizationCount_other": "{{count}} organizaciones",
+      "review": {
+        "title": "Alcance",
+        "loading": "Comprobando qué alcanzaría esta solicitud…",
+        "failed": "No se pudo comprobar el alcance de esta solicitud. Vuelva atrás e inténtelo de nuevo."
+      },
+      "outcome": {
+        "title": "Solicitud de implementación de flota",
+        "titleNone": "Ninguna organización recibió una implementación",
+        "created": "Creada",
+        "existing": "Ya creada",
+        "failed": "Creada, falló el envío",
+        "notCreated": "No creada",
+        "retry": "Reintentar las organizaciones no creadas",
+        "viewRequest": "Ver solicitud",
+        "startNew": "Iniciar una nueva implementación"
+      },
+      "submit": {
+        "started_one": "Implementación de flota iniciada en {{count}} organización",
+        "started_other": "Implementación de flota iniciada en {{count}} organizaciones",
+        "unavailable": "Las implementaciones de flota no están disponibles por ahora. No se envió nada dos veces; inténtelo de nuevo en un momento."
+      },
+      "list": {
+        "requestsFound": "solicitudes de flota encontradas",
+        "organizations": "Organizaciones",
+        "devices": "Dispositivos",
+        "noRequests": "Aún no hay solicitudes de flota",
+        "chip": "Solicitud de flota",
+        "chipTooltip": "Parte de una solicitud de flota. Ábrala para ver todas las organizaciones."
+      },
+      "request": {
+        "title": "Solicitud de flota",
+        "loading": "Cargando la solicitud de flota…",
+        "loadFailed": "No se pudo cargar esta solicitud de flota.",
+        "notFound": "No se encontró esta solicitud de flota."
+      }
     }
   }
 }

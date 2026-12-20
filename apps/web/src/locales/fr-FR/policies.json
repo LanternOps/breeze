@@ -2638,6 +2638,52 @@
       "anotherPolicy": "une autre stratégie logicielle",
       "partnerWide": "{{name}} (tout le partenaire)",
       "unavailable": "Couverture indisponible"
+    },
+    "fleetDeployment": {
+      "context": "Déploiement vers des groupes partenaires, dans toutes les organisations",
+      "packageNote": "Un déploiement de flotte installe un paquet qui appartient à votre compte partenaire. Les paquets d'une seule organisation ne sont pas listés ici.",
+      "targetsNote": "Choisissez des groupes d'appareils partenaires. Chaque organisation ayant des appareils dans ces groupes reçoit son propre déploiement. Une demande atteint au plus {{max}} appareils.",
+      "policyHint": {
+        "text": "Le logiciel doit rester installé, y compris sur les appareils ajoutés plus tard ? Utilisez plutôt une politique logicielle.",
+        "link": "Ouvrir les politiques logicielles"
+      },
+      "organizationCount_one": "{{count}} organisation",
+      "organizationCount_other": "{{count}} organisations",
+      "review": {
+        "title": "Portée",
+        "loading": "Vérification de la portée de cette demande…",
+        "failed": "Impossible de vérifier la portée de cette demande. Revenez en arrière et réessayez."
+      },
+      "outcome": {
+        "title": "Demande de déploiement de flotte",
+        "titleNone": "Aucune organisation n'a reçu de déploiement",
+        "created": "Créé",
+        "existing": "Déjà créé",
+        "failed": "Créé, envoi échoué",
+        "notCreated": "Non créé",
+        "retry": "Réessayer les organisations non créées",
+        "viewRequest": "Voir la demande",
+        "startNew": "Démarrer un nouveau déploiement"
+      },
+      "submit": {
+        "started_one": "Déploiement de flotte démarré dans {{count}} organisation",
+        "started_other": "Déploiement de flotte démarré dans {{count}} organisations",
+        "unavailable": "Les déploiements de flotte sont indisponibles pour le moment. Rien n'a été envoyé deux fois; réessayez dans un instant."
+      },
+      "list": {
+        "requestsFound": "demandes de flotte trouvées",
+        "organizations": "Organisations",
+        "devices": "Dispositifs",
+        "noRequests": "Aucune demande de flotte pour l'instant",
+        "chip": "Demande de flotte",
+        "chipTooltip": "Fait partie d'une demande de flotte. Ouvrez-la pour voir toutes les organisations."
+      },
+      "request": {
+        "title": "Demande de flotte",
+        "loading": "Chargement de la demande de flotte…",
+        "loadFailed": "Impossible de charger cette demande de flotte.",
+        "notFound": "Cette demande de flotte est introuvable."
+      }
     }
   }
 }

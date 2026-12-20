@@ -2638,6 +2638,52 @@
       "anotherPolicy": "eine andere Softwarerichtlinie",
       "partnerWide": "partnerweite Richtlinie {{name}}",
       "unavailable": "Abdeckung nicht verfügbar"
+    },
+    "fleetDeployment": {
+      "context": "Bereitstellung an partnerweite Gruppen in allen Organisationen",
+      "packageNote": "Eine Flottenbereitstellung installiert ein Paket, das zu Ihrem Partnerkonto gehört. Pakete einzelner Organisationen werden hier nicht angezeigt.",
+      "targetsNote": "Wählen Sie partnerweite Gerätegruppen. Jede Organisation mit Geräten in diesen Gruppen erhält eine eigene Bereitstellung. Eine Anfrage erreicht höchstens {{max}} Geräte.",
+      "policyHint": {
+        "text": "Soll die Software dauerhaft installiert bleiben, auch auf später hinzukommenden Geräten? Verwenden Sie stattdessen eine Software-Richtlinie.",
+        "link": "Software-Richtlinien öffnen"
+      },
+      "organizationCount_one": "{{count}} Organisation",
+      "organizationCount_other": "{{count}} Organisationen",
+      "review": {
+        "title": "Reichweite",
+        "loading": "Prüfe, was diese Anfrage erreichen würde…",
+        "failed": "Die Reichweite dieser Anfrage konnte nicht geprüft werden. Gehen Sie zurück und versuchen Sie es erneut."
+      },
+      "outcome": {
+        "title": "Flottenbereitstellungsanfrage",
+        "titleNone": "Keine Organisation hat eine Bereitstellung erhalten",
+        "created": "Erstellt",
+        "existing": "Bereits erstellt",
+        "failed": "Erstellt, Auslösung fehlgeschlagen",
+        "notCreated": "Nicht erstellt",
+        "retry": "Nicht erstellte Organisationen erneut versuchen",
+        "viewRequest": "Anfrage anzeigen",
+        "startNew": "Neue Bereitstellung starten"
+      },
+      "submit": {
+        "started_one": "Flottenbereitstellung in {{count}} Organisation gestartet",
+        "started_other": "Flottenbereitstellung in {{count}} Organisationen gestartet",
+        "unavailable": "Flottenbereitstellungen sind derzeit nicht verfügbar. Nichts wurde doppelt gesendet; versuchen Sie es gleich erneut."
+      },
+      "list": {
+        "requestsFound": "Flottenanfragen gefunden",
+        "organizations": "Organisationen",
+        "devices": "Geräte",
+        "noRequests": "Noch keine Flottenanfragen",
+        "chip": "Flottenanfrage",
+        "chipTooltip": "Teil einer Flottenanfrage. Öffnen Sie sie, um alle Organisationen zu sehen."
+      },
+      "request": {
+        "title": "Flottenanfrage",
+        "loading": "Flottenanfrage wird geladen…",
+        "loadFailed": "Diese Flottenanfrage konnte nicht geladen werden.",
+        "notFound": "Diese Flottenanfrage wurde nicht gefunden."
+      }
     }
   }
 }

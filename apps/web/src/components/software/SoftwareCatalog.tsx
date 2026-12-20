@@ -18,6 +18,7 @@ import { FilterSelect } from "../shared/FilterSelect";
 import DeploymentWizard from "./DeploymentWizard";
 import DeploymentList from "./DeploymentList";
 import DeploymentProgress from "./DeploymentProgress";
+import FleetRequestView from "./fleetDeployment/FleetRequestView";
 import SoftwareVersionManager from "./SoftwareVersionManager";
 import AddPackageModal, { type CreatedPackage } from "./AddPackageModal";
 import {
@@ -92,6 +93,7 @@ const needsInstallerUpload = (item: SoftwareItem): boolean =>
  *   (empty) | #catalog     → Catalog tab (default)
  *   #deployments           → Deployments tab: summary cards + deployment list
  *   #deployment=<id>       → Deployments tab: a single deployment's progress
+ *   #fleet-request=<id>    → Deployments tab: one fleet request, per organization (#13183)
  *   #deploy=@<nonce>       → consumed on arrival (#13852): the device list's
  *                            selection, stored by `lib/selectionHandoff.ts`.
  *                            Ticked ids open the deploy wizard with those
@@ -110,7 +112,7 @@ const needsInstallerUpload = (item: SoftwareItem): boolean =>
  */
 type CatalogView =
   | { tab: "catalog"; source?: SourceFilter }
-  | { tab: "deployments"; deploymentId?: string };
+  | { tab: "deployments"; deploymentId?: string; fleetRequestId?: string };
 
 /**
  * Where a library entry's install comes from, derived from fields the catalog
@@ -154,6 +156,10 @@ function parseCatalogView(hash: string): CatalogView | undefined {
   if (hash.startsWith("deployment=")) {
     const id = hash.slice("deployment=".length);
     if (id) return { tab: "deployments", deploymentId: id };
+  }
+  if (hash.startsWith("fleet-request=")) {
+    const id = decodeURIComponent(hash.slice("fleet-request=".length));
+    if (id) return { tab: "deployments", fleetRequestId: id };
   }
   return undefined;
 }
@@ -263,6 +269,11 @@ export default function SoftwareCatalog() {
       window.location.hash = `deployment=${id}`;
     setView({ tab: "deployments", deploymentId: id });
   };
+  const openFleetRequest = (requestId: string) => {
+    if (typeof window !== "undefined")
+      window.location.hash = `fleet-request=${encodeURIComponent(requestId)}`;
+    setView({ tab: "deployments", fleetRequestId: requestId });
+  };
   const backToDeployments = () => {
     if (typeof window !== "undefined") window.location.hash = "deployments";
     setView({ tab: "deployments" });
@@ -272,6 +283,10 @@ export default function SoftwareCatalog() {
   const handleViewDeployment = (id: string) => {
     closeDeployWizard();
     openDeploymentDetail(id);
+  };
+  const handleViewFleetRequest = (requestId: string) => {
+    closeDeployWizard();
+    openFleetRequest(requestId);
   };
   // The registry's Deploy software (#13852): the confirm's label and limits.
   // The server checks the deploy itself; this page refuses a handed-over
@@ -397,7 +412,7 @@ export default function SoftwareCatalog() {
   // becomes active again (e.g. returning from a deployment's detail), so the
   // counts stay fresh without a manual refresh control.
   const deploymentsListActive =
-    view.tab === "deployments" && !view.deploymentId;
+    view.tab === "deployments" && !view.deploymentId && !view.fleetRequestId;
   useEffect(() => {
     if (!deploymentsListActive) return;
     let cancelled = false;
@@ -672,6 +687,12 @@ export default function SoftwareCatalog() {
             deploymentId={view.deploymentId}
             onBack={backToDeployments}
           />
+        ) : view.fleetRequestId ? (
+          <FleetRequestView
+            requestId={view.fleetRequestId}
+            onBack={backToDeployments}
+            onSelectDeployment={openDeploymentDetail}
+          />
         ) : (
           <div className="space-y-6">
             {summaryCards.length > 0 && (
@@ -693,7 +714,10 @@ export default function SoftwareCatalog() {
                 ))}
               </div>
             )}
-            <DeploymentList onSelectDeployment={openDeploymentDetail} />
+            <DeploymentList
+              onSelectDeployment={openDeploymentDetail}
+              onSelectFleetRequest={openFleetRequest}
+            />
           </div>
         ))}
 
@@ -1176,6 +1200,7 @@ export default function SoftwareCatalog() {
               initialCatalogId={deployCatalogId}
               initialDeviceIds={deployDeviceIds}
               onViewDeployment={handleViewDeployment}
+              onViewFleetRequest={handleViewFleetRequest}
             />
           </div>
         </Dialog>

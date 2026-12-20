@@ -2638,6 +2638,52 @@
       "anotherPolicy": "outra política de software",
       "partnerWide": "{{name}} (de todo o parceiro)",
       "unavailable": "Cobertura indisponível"
+    },
+    "fleetDeployment": {
+      "context": "Implantação em grupos de todo o parceiro, em todas as organizações",
+      "packageNote": "Uma implantação de frota instala um pacote que pertence à sua conta de parceiro. Pacotes de uma única organização não aparecem aqui.",
+      "targetsNote": "Escolha grupos de dispositivos de todo o parceiro. Cada organização com dispositivos neles recebe a própria implantação. Uma solicitação alcança no máximo {{max}} dispositivos.",
+      "policyHint": {
+        "text": "Precisa que o software continue instalado, inclusive em dispositivos adicionados depois? Use uma política de software.",
+        "link": "Abrir políticas de software"
+      },
+      "organizationCount_one": "{{count}} organização",
+      "organizationCount_other": "{{count}} organizações",
+      "review": {
+        "title": "Alcance",
+        "loading": "Verificando o que esta solicitação alcançaria…",
+        "failed": "Não foi possível verificar o alcance desta solicitação. Volte e tente novamente."
+      },
+      "outcome": {
+        "title": "Solicitação de implantação de frota",
+        "titleNone": "Nenhuma organização recebeu uma implantação",
+        "created": "Criada",
+        "existing": "Já criada",
+        "failed": "Criada, falha no envio",
+        "notCreated": "Não criada",
+        "retry": "Tentar novamente as organizações não criadas",
+        "viewRequest": "Ver solicitação",
+        "startNew": "Iniciar nova implantação"
+      },
+      "submit": {
+        "started_one": "Implantação de frota iniciada em {{count}} organização",
+        "started_other": "Implantação de frota iniciada em {{count}} organizações",
+        "unavailable": "As implantações de frota estão indisponíveis agora. Nada foi enviado duas vezes; tente novamente em instantes."
+      },
+      "list": {
+        "requestsFound": "solicitações de frota encontradas",
+        "organizations": "Organizações",
+        "devices": "Dispositivos",
+        "noRequests": "Ainda não há solicitações de frota",
+        "chip": "Solicitação de frota",
+        "chipTooltip": "Parte de uma solicitação de frota. Abra para ver todas as organizações."
+      },
+      "request": {
+        "title": "Solicitação de frota",
+        "loading": "Carregando a solicitação de frota…",
+        "loadFailed": "Não foi possível carregar esta solicitação de frota.",
+        "notFound": "Esta solicitação de frota não foi encontrada."
+      }
     }
   }
 }
