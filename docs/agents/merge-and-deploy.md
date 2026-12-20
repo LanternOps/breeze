@@ -160,18 +160,22 @@ ssh root@<droplet> 'cd /opt/breeze && set -a && . ./.env && set +a && \
   AI=${BREEZE_AI_SLOT:-$(echo "$SLOTS" | head -n1)} && \
   ORDER="$(echo "$SLOTS" | grep -vx "$AI") $AI" && \
   $DC pull api worker web portal && \
+  undrain() { $DC exec -T $(svc $1) node dist/scripts/api-drain.cjs cancel; } && \
   for s in $ORDER; do \
-    for o in $SLOTS; do [ "$o" = "$s" ] || $DC exec -T $(svc $o) wget -qO- http://127.0.0.1:3001/ready >/dev/null \
-      || { echo "STOP: $o is not ready; $s would have nowhere to send its agents"; exit 1; }; done; \
-    $DC exec -T $(svc $s) node dist/scripts/api-drain.cjs drain --wait || { echo "STOP: drain of $s did not finish"; exit 1; }; \
-    $DC up -d --no-deps $(svc $s) && \
+    for o in $SLOTS; do [ "$o" = "$s" ] || [ "$($DC exec -T $(svc $o) wget -qO- http://127.0.0.1:3001/health/serving 2>/dev/null)" = "{\"status\":\"ok\"}" ] \
+      || { echo "STOP: $o is not serving; $s would have nowhere to send its agents"; exit 1; }; done; \
+    $DC exec -T $(svc $s) node dist/scripts/api-drain.cjs drain --wait \
+      || { undrain $s; echo "STOP: drain of $s did not finish; cancelled, $s serves again"; exit 1; }; \
+    $DC up -d --no-deps $(svc $s) || { undrain $s; echo "STOP: $s was not replaced; cancelled if it still runs"; exit 1; }; \
     ok=; for i in $(seq 1 120); do [ "$($DC exec -T $(svc $s) wget -qO- http://127.0.0.1:3001/health/serving 2>/dev/null)" = "{\"status\":\"ok\"}" ] && { ok=1; break; }; sleep 5; done; \
     [ -n "$ok" ] || { echo "STOP: $s did not come back serving within 10 minutes"; exit 1; }; \
   done && \
   $DC up -d --no-deps worker web portal'
 ```
 
-- **Order:** the AI slot goes last, so AI sessions are cut once. Each drain checks that every other process answers `/ready` first: a drain sends its agents to them. With two processes the other one carries every agent while one drains; size for N−1 (spec W5c's "start the replacement capacity first" does not apply to fixed slots).
+- **Order:** the AI slot goes last, so AI sessions are cut once. Before each drain the loop checks that every other process answers `/health/serving` `ok` (not `/ready`, which stays 200 on a draining process): a drain sends its agents to them. With two processes the other one carries every agent while one drains; size for N−1 (spec W5c's "start the replacement capacity first" does not apply to fixed slots).
+- **The last serving process is not drained.** The API refuses a drain (409 `last_serving_process`, nothing changes) while no other live process serves, read from the live-instance registry, and refuses it (409 `serving_state_unknown`) when Redis cannot answer. `drain --force` overrides both and is recorded in the audit row: only for a deliberate full stop.
+- **Restart or cancel to undrain.** A drained process stays out of the proxy until it is restarted or cancelled: `$DC exec -T <service> node dist/scripts/api-drain.cjs cancel` stops a drain, finished or not, and the process serves again (it holds few agents until a rebalance). The loop cancels on any failed step and stops.
 - **What a drain does:** `/health/serving` answers 503 at once, the proxy ejects the process within about 6 s, then the agents get a drain frame with their redial window and a 1001 close, in batches spread over 5 minutes and never faster than half of what the other processes' socket accept limits admit. `drain --wait` prints progress and exits 0 when the process holds no agent socket and no remote-session stop is pending, 2 one minute after the end the process expected (then the loop stops: find out why before you stop a process that still holds agents). Remote sessions on the process end as on any move, after its other agents.
 - **Stopping a draining process** lets the drain finish first, up to 5 minutes (the override's stop grace is 7 minutes). A process stopped without a drain closes its sockets at once, with a redial window sized for the others, before its database pool closes.
 - **Rebalance afterwards.** Agent sockets are long-lived, so the process restarted last ends with none. Read each process's count, then shed `count - min` from each process above the minimum, one process at a time; the proxy's round robin spreads them over every process, the empty one included:

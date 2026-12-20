@@ -10,6 +10,8 @@
  * agent again through the proxy, as the agent does once its wait is over. How
  * long agents wait is the agent's and the simulator's (agent/tools/agentsim).
  */
+import { execFile, spawnSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import type Redis from 'ioredis';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -30,6 +32,31 @@ interface DrainAnswer {
 function drainCli(container: string, ...args: string[]): DrainAnswer {
   const out = docker('exec', container, 'node', 'dist/scripts/api-drain.cjs', ...args);
   return JSON.parse(out.split('\n').filter(Boolean)[0]!) as DrainAnswer;
+}
+
+/** The same call, for one that may be refused: its exit code and first line. */
+function drainCliResult(container: string, ...args: string[]): { code: number; first: Record<string, unknown>; out: string } {
+  const run = spawnSync('docker', ['exec', container, 'node', 'dist/scripts/api-drain.cjs', ...args], { encoding: 'utf8', timeout: 60_000 });
+  const out = `${run.stdout}`.trim();
+  return { code: run.status ?? -1, first: JSON.parse(out.split('\n').filter(Boolean)[0] ?? '{}') as Record<string, unknown>, out };
+}
+
+const execFileAsync = promisify(execFile);
+/** Two calls sent at once. */
+async function drainCliAsync(container: string, ...args: string[]): Promise<{ code: number; first: Record<string, unknown> }> {
+  try {
+    const { stdout } = await execFileAsync('docker', ['exec', container, 'node', 'dist/scripts/api-drain.cjs', ...args], { encoding: 'utf8', timeout: 60_000 });
+    return { code: 0, first: JSON.parse(stdout.trim().split('\n')[0]!) as Record<string, unknown> };
+  } catch (err) {
+    const e = err as { code?: number; stdout?: string };
+    return { code: typeof e.code === 'number' ? e.code : -1, first: JSON.parse(`${e.stdout ?? ''}`.trim().split('\n')[0] || '{}') as Record<string, unknown> };
+  }
+}
+
+/** What the live-instance registry holds for `instanceId`: `<generation>:<serving status>`. */
+async function publishedServing(redis: Redis, instanceId: string): Promise<string | null> {
+  const raw = await redis.hget('api-instance-serving', instanceId);
+  return raw ? raw.slice(raw.indexOf(':') + 1) : null;
 }
 
 /** A request inside `container` on its loopback, with any credential, through Node's fetch. */
@@ -252,5 +279,95 @@ describe('operator drain of one API process (#14262)', () => {
     for (const agent of agents) expect(agent.connected).toBe(true);
     expect(drainCli(API_1_CONTAINER, 'status').status).toMatchObject({ state: 'idle', closed: held, shed: { requested: held, closed: held, remaining: 0 } });
     for (const agent of agents) agent.close();
+  });
+
+  it('cancel: a drain that has not finished closes nothing more and the process serves again; cancel twice changes nothing', async () => {
+    const agents = await Promise.all(Array.from({ length: 3 }, () => SimAgent.enroll(PROXY, key).then((a) => { opened.push(a); return a; })));
+    for (const agent of agents) await agent.connect(API_2);
+    await eventually('the leases name api-2', 15_000, async () =>
+      (await Promise.all(agents.map((a) => ownerOf(redis, a.agentId)))).every((o) => o === api2Instance) || undefined);
+
+    // Within its withdrawal, with a window that would have closed all three by now.
+    expect(drainCli(API_2_CONTAINER, 'drain', '--window-ms', '3000')).toMatchObject({ started: true });
+    expect(await servingStatus(API_2)).toEqual({ code: 503, status: 'draining' });
+    await eventually('the registry to hear the drain', 10_000, async () => (await publishedServing(redis, api2Instance)) === 'draining' || undefined);
+    const cancelled = drainCli(API_2_CONTAINER, 'cancel') as unknown as { cancelled: boolean; from: string; status: { state: string; draining: boolean } };
+    expect(cancelled).toMatchObject({ cancelled: true, from: 'withdrawing', status: { state: 'idle', draining: false } });
+    expect(await servingStatus(API_2)).toEqual({ code: 200, status: 'ok' });
+    await sleep(PROXY_CONVERGENCE_MS + 6_000);
+    for (const agent of agents) expect(agent.closed).toBeNull();
+    expect(drainCli(API_2_CONTAINER, 'status').status).toMatchObject({ state: 'idle', draining: false, closed: 0 });
+    await eventually('the registry to hear the cancel', 15_000, async () => (await publishedServing(redis, api2Instance)) === 'ok' || undefined);
+
+    expect(drainCli(API_2_CONTAINER, 'cancel')).toMatchObject({ cancelled: false, from: 'idle' });
+    await eventually('the cancel audit row', 15_000, async () =>
+      Number(sql(`select count(*) from audit_logs where action = 'api_process.drain_cancel' and result = 'success' and details->>'slot' = 'api-2'`)) >= 2 || undefined);
+    for (const agent of agents) agent.close();
+  });
+
+  it('cancel of a finished drain returns the process to serving', async () => {
+    expect(drainCli(API_2_CONTAINER, 'drain', '--window-ms', '0')).toMatchObject({ started: true });
+    await eventually('the drain done', 20_000, async () => drainCli(API_2_CONTAINER, 'status').status.done || undefined);
+    expect(await servingStatus(API_2)).toEqual({ code: 503, status: 'draining' });
+    expect(drainCli(API_2_CONTAINER, 'cancel')).toMatchObject({ cancelled: true, from: 'drained' });
+    expect(await servingStatus(API_2)).toEqual({ code: 200, status: 'ok' });
+    // The proxy takes it back: a new agent can land on it again.
+    await eventually('the proxy to route to api-2 again', 30_000, async () => {
+      const agent = await SimAgent.enroll(PROXY, key);
+      opened.push(agent);
+      await agent.connect(PROXY);
+      const owner = await eventually('the lease', 10_000, async () => ownerOf(redis, agent.agentId));
+      agent.close();
+      return owner === api2Instance || undefined;
+    });
+  });
+
+  it('refuses to drain the last serving process (409, nothing changes), and force drains it, audited as forced', async () => {
+    try {
+      expect(drainCli(API_1_CONTAINER, 'drain', '--window-ms', '0')).toMatchObject({ slot: 'api-1', started: true });
+      await eventually('the registry to hear api-1 draining', 10_000, async () => (await publishedServing(redis, api1Instance)) === 'draining' || undefined);
+
+      const refused = drainCliResult(API_2_CONTAINER, 'drain', '--window-ms', '0');
+      expect(refused.code).toBe(1);
+      expect(refused.first).toMatchObject({ error: 'last_serving_process' });
+      expect(refused.out).toMatch(/--force/);
+      expect(await servingStatus(API_2)).toEqual({ code: 200, status: 'ok' });
+      expect(drainCli(API_2_CONTAINER, 'status').status).toMatchObject({ state: 'idle', draining: false });
+      expect(await publishedServing(redis, api2Instance)).toBe('ok');
+      await eventually('the refusal audit row', 15_000, async () =>
+        Number(sql(`select count(*) from audit_logs where action = 'api_process.drain' and result = 'failure' and details->>'slot' = 'api-2' and details->>'reason' = 'last_serving_process'`)) >= 1 || undefined);
+
+      const forced = drainCliResult(API_2_CONTAINER, 'drain', '--window-ms', '0', '--force');
+      expect(forced.code).toBe(0);
+      expect(forced.first).toMatchObject({ started: true, force: true, servingPeers: [] });
+      expect(await servingStatus(API_2)).toEqual({ code: 503, status: 'draining' });
+      await eventually('the forced audit row', 15_000, async () =>
+        Number(sql(`select count(*) from audit_logs where action = 'api_process.drain' and result = 'success' and details->>'slot' = 'api-2' and details->>'force' = 'true'`)) >= 1 || undefined);
+    } finally {
+      drainCliResult(API_2_CONTAINER, 'cancel');
+      drainCliResult(API_1_CONTAINER, 'cancel');
+    }
+    expect(await servingStatus(API_1)).toEqual({ code: 200, status: 'ok' });
+    expect(await servingStatus(API_2)).toEqual({ code: 200, status: 'ok' });
+    await eventually('the registry to hear both cancels', 15_000, async () =>
+      ((await publishedServing(redis, api1Instance)) === 'ok' && (await publishedServing(redis, api2Instance)) === 'ok') || undefined);
+  });
+
+  it('two drains sent at once: one process drains, the other is refused as the last serving one', async () => {
+    try {
+      const [one, two] = await Promise.all([
+        drainCliAsync(API_1_CONTAINER, 'drain', '--window-ms', '0'),
+        drainCliAsync(API_2_CONTAINER, 'drain', '--window-ms', '0'),
+      ]);
+      const outcomes = [one, two].map((r) => (r.code === 0 ? 'started' : String(r.first.error)));
+      expect(outcomes.sort()).toEqual(['last_serving_process', 'started']);
+    } finally {
+      drainCliResult(API_1_CONTAINER, 'cancel');
+      drainCliResult(API_2_CONTAINER, 'cancel');
+    }
+    expect((await servingStatus(API_1)).code).toBe(200);
+    expect((await servingStatus(API_2)).code).toBe(200);
+    await eventually('the registry to hear both cancels', 15_000, async () =>
+      ((await publishedServing(redis, api1Instance)) === 'ok' && (await publishedServing(redis, api2Instance)) === 'ok') || undefined);
   });
 });

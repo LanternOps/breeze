@@ -1141,15 +1141,22 @@ the multi-API override only. **Opus.** Lab: L2d.
 
 **As built (#14262).**
 
-- **Trigger.** `POST /ops/api-process/drain {windowMs?}` (default 300 s), `POST /ops/api-process/shed
-  {count}`, `GET /ops/api-process/drain`, mounted only with `BREEZE_API_SLOTS` set
+- **Trigger.** `POST /ops/api-process/drain {windowMs?, force?}` (default 300 s), `POST
+  /ops/api-process/cancel`, `POST /ops/api-process/shed {count}`, `GET /ops/api-process/drain`, mounted
+  only with `BREEZE_API_SLOTS` set
   (`routes/apiProcessDrain.ts`). Deploy tooling runs `node dist/scripts/api-drain.cjs drain --wait` inside
   the container it drains (`docker compose exec`). Authentication: the deployment secret
   `BREEZE_API_DRAIN_TOKEN` (32+ characters, refused at boot otherwise) as a bearer, compared in constant
   time, only on a request whose TCP peer is the container's loopback and that carries no forwarding
   header. No user, API-key or tenant credential is read; anything else gets a 404, and with no token set
   the routes answer 404. Every POST that reaches the token check writes an audit row (system actor, org
-  NULL, `api_process.drain` / `api_process.shed`). FORCE_HTTPS lets exactly these loopback calls through.
+  NULL, `api_process.drain` / `api_process.drain_cancel` / `api_process.shed`). FORCE_HTTPS lets exactly
+  these loopback calls through. A body that is not JSON is a 400.
+- **Guard and undo** (fix round after review). Each process publishes its `/health/serving` status in the
+  live-instance registry (hash `api-instance-serving`, generation-ordered) on the existing refresh. A
+  drain is refused (409 `last_serving_process`) unless another live process in another slot serves, read
+  and claimed in one Redis script; a Redis error refuses it (`serving_state_unknown`); `force` overrides
+  and is audited. `cancel` stops a drain, finished or not, or a shed; the process serves again.
 - **Sequence** (`services/apiProcessDrain.ts`): `/health/serving` answers 503 `draining` at once
   (`/ready` is unchanged); nothing closes for 6 s (two failed checks at 2 s plus one in flight); then each
   second a batch gets `{"type":"drain","reconnectWithinMs":10000,"reason":"api-drain"}` (counted only
