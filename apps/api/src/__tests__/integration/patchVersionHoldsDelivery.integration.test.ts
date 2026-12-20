@@ -104,10 +104,15 @@ describe('install_patches delivery: held versions (#14133) — real PostgreSQL, 
     return { cmd, patchId };
   }
 
-  async function hold(version: string, origin: 'manual' | 'auto' = 'manual', state: 'held' | 'released' = 'held') {
+  async function hold(
+    version: string,
+    origin: 'manual' | 'auto' = 'manual',
+    state: 'held' | 'released' = 'held',
+    packageId = 'Zoom.Zoom',
+  ) {
     await withSystemDbAccessContext(() =>
       db.insert(patchVersionHolds).values({
-        partnerId: env.partner.id, source: 'winget', packageId: 'Zoom.Zoom', version, origin,
+        partnerId: env.partner.id, source: 'winget', packageId, version, origin,
         reasonCode: origin === 'auto' ? 'removes_app' : 'manual',
         state, releasedAt: state === 'released' ? new Date() : null,
         expiresAt: origin === 'auto' ? new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) : null,
@@ -202,8 +207,10 @@ describe('install_patches delivery: held versions (#14133) — real PostgreSQL, 
 
   it('a remediation install (patchIds only) is cancelled when this device is offered a held version, delivered when not', async () => {
     const device = await makeDevice();
+    // `patches` is a global catalog the per-test truncate does not clear: a package of its own.
+    const pkg = `Holds.Remediation${randomUUID().slice(0, 8)}`;
     const [patch] = await getTestDb().insert(patches).values({
-      source: 'third_party', externalId: 'winget:Zoom.Zoom', title: 'Zoom', severity: 'important',
+      source: 'third_party', externalId: `winget:${pkg}`, title: 'Zoom', severity: 'important',
     }).returning();
     await getTestDb().insert(devicePatches).values({
       deviceId: device.id, patchId: patch!.id, orgId: env.organization.id, status: 'pending', availableVersion: '6.4.1',
@@ -217,16 +224,16 @@ describe('install_patches delivery: held versions (#14133) — real PostgreSQL, 
     }
 
     // A hold on another version of the package: this device is offered 6.4.1, so it goes out.
-    await hold('6.4.0');
+    await hold('6.4.0', 'manual', 'held', pkg);
     const ok = await remediationCommand();
     expect((await claimAsAgent(device.id)).map((c) => c.id)).toEqual([ok.id]);
 
-    await hold('6.4.1');
+    await hold('6.4.1', 'manual', 'held', pkg);
     const blocked = await remediationCommand();
     expect(await claimAsAgent(device.id)).toHaveLength(0);
     expect((await commandRow(blocked.id)).result).toMatchObject({
       reason: HELD_VERSIONS_CHANGED,
-      detail: { packages: [{ packageId: 'Zoom.Zoom', version: '6.4.1' }] },
+      detail: { packages: [{ packageId: pkg, version: '6.4.1' }] },
     });
     expect(dbSpy.outside).toBe(0);
   });
