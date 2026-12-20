@@ -714,6 +714,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   SOFTWARE_UPLOAD_DIR_SHARED: 'multi-process test topology: upload directory is mounted by every API process',
   SOFTWARE_INSTALL_REMEDIATION_MAX_ATTEMPTS: 'remediation retry limit',
   SOFTWARE_INSTALL_REMEDIATION_MAX_PER_PASS: 'worker throughput knob',
+  SOFTWARE_UNINSTALL_REMEDIATION_MAX_ATTEMPTS: 'remediation retry limit (uninstall)',
   SOFTWARE_INVENTORY_OBSERVATION_RETENTION_BATCH_SIZE: 'retention sweep batch knob',
   SOFTWARE_INVENTORY_OBSERVATION_RETENTION_DAYS: 'data retention window',
   SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE: 'retention enforcement switch',

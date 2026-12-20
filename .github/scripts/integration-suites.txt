@@ -445,6 +445,7 @@ suite software sources apps/api/src/services/software*
 suite software sources apps/api/src/routes/software*
 suite software sources apps/api/src/jobs/software*
 # import evidence: owned by another suite and imported by a test here
+suite software sources apps/api/src/routes/agentWs.ts
 suite software sources apps/api/src/routes/agents/helpers.ts
 suite software sources apps/api/src/services/deviceDeletion.ts
 suite software sources apps/api/src/services/deviceHierarchy.ts
