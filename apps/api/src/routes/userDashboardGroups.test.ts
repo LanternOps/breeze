@@ -143,21 +143,48 @@ describe('dashboard group routes', () => {
     expect(condition.sql).toContain('jsonb_array_length');
   });
 
-  it('PUT answers 409 DASHBOARD_GROUPS_LIMIT when the write matched no row and the stored ids are at the cap', async () => {
-    const full = Array.from({ length: 8 }, (_, i) => `6f1c1d36-3a4b-4c55-9a51-00000000000${i}`);
-    state.readable = new Set([G1, ...full]);
-    state.selects = [storedPrefs({ dashboardGroups: { v: 1, groupIds: full } }), storedPrefs({ dashboardGroups: { v: 1, groupIds: full } })];
+  it('PUT answers 409 DASHBOARD_GROUPS_LIMIT when the write matched no row because of the group cap', async () => {
+    state.readable = new Set([G1]);
+    state.selects = [storedPrefs({}), [{ groupsFit: false, bytesFit: true }]];
     const res = await app.request(`${PATH}/${G1}`, { method: 'PUT' });
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ code: 'DASHBOARD_GROUPS_LIMIT' });
+    expect(db.update).toHaveBeenCalledTimes(1);
   });
 
-  it('PUT answers 400 PREFERENCES_TOO_LARGE when the write matched no row below the cap', async () => {
+  it('PUT answers 400 PREFERENCES_TOO_LARGE when the write matched no row because of the size cap', async () => {
     state.readable = new Set([G1]);
-    state.selects = [storedPrefs({ blob: 'x' }), storedPrefs({ blob: 'x' })];
+    state.selects = [storedPrefs({}), [{ groupsFit: true, bytesFit: false }]];
     const res = await app.request(`${PATH}/${G1}`, { method: 'PUT' });
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ code: 'PREFERENCES_TOO_LARGE' });
+  });
+
+  it('PUT asks the row why the write was refused with the statement it wrote', async () => {
+    state.readable = new Set([G1]);
+    state.selects = [storedPrefs({}), [{ groupsFit: false, bytesFit: true }]];
+    await app.request(`${PATH}/${G1}`, { method: 'PUT' });
+    expect(state.selectTables).toEqual([users, users]);
+  });
+
+  it('PUT writes again once when the row changed between the write and the check', async () => {
+    state.readable = new Set([G1]);
+    state.selects = [storedPrefs({}), [{ groupsFit: true, bytesFit: true }]];
+    db.returning.mockResolvedValueOnce([]).mockResolvedValueOnce([{ groupIds: [G1] }]);
+    const res = await app.request(`${PATH}/${G1}`, { method: 'PUT' });
+    expect(res.status).toBe(200);
+    expect(db.update).toHaveBeenCalledTimes(2);
+  });
+
+  it('PUT answers 404 when the user row is gone', async () => {
+    state.readable = new Set([G1]);
+    state.selects = [storedPrefs({}), []];
+    expect((await app.request(`${PATH}/${G1}`, { method: 'PUT' })).status).toBe(404);
+  });
+
+  it('GET answers 404 when the user row is gone', async () => {
+    state.selects = [[]];
+    expect((await app.request(PATH)).status).toBe(404);
   });
 
   it('rejects a group id that is not a uuid without reading or writing', async () => {

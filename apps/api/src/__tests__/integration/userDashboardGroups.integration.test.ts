@@ -266,9 +266,64 @@ describe('dashboard group writes', () => {
     const f = await seedTwoPartners();
     const [a, b] = [await group({ orgId: f.p1.orgA }), await group({ orgId: f.p1.orgA })];
     const me = await orgPerson(f.p1.id, f.p1.orgA);
-    await seed(me.id, { dashboardGroups: { v: 2, groupIds: [a] } });
-    expect(await readIds(me)).toEqual([]);
-    expect(await (await put(me, b)).json()).toEqual({ data: { groupIds: [b] } });
+    for (const malformed of [
+      { v: 2, groupIds: [a] },
+      { v: 1, groupIds: [a], extra: true },
+      { v: 1, groupIds: [a, a.toUpperCase()] },
+      { v: 1, groupIds: [a, 'not-a-group'] },
+      { v: 1, groupIds: a },
+    ]) {
+      await seed(me.id, { dashboardGroups: malformed });
+      expect({ malformed, ids: await readIds(me) }).toEqual({ malformed, ids: [] });
+      expect({ malformed, body: await (await put(me, b)).json() }).toEqual({ malformed, body: { data: { groupIds: [b] } } });
+    }
+  });
+
+  runDb('two concurrent PUTs at 7 groups: one is 200, the other 409, and 8 are stored', async () => {
+    const f = await seedTwoPartners();
+    const ids: string[] = [];
+    for (let i = 0; i < MAX_DASHBOARD_GROUPS + 1; i++) ids.push(await group({ orgId: f.p1.orgA }));
+    const me = await orgPerson(f.p1.id, f.p1.orgA);
+    await seed(me.id, { dashboardGroups: shown(ids.slice(0, MAX_DASHBOARD_GROUPS - 1)) });
+    const results = await raceOnRow(me.id, 2, () => [put(me, ids[MAX_DASHBOARD_GROUPS - 1]!), put(me, ids[MAX_DASHBOARD_GROUPS]!)]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect((await stored(me.id)).dashboardGroups.groupIds).toHaveLength(MAX_DASHBOARD_GROUPS);
+  });
+
+  runDb('at the cap, a PUT takes the slot of a stored group that was deleted', async () => {
+    const f = await seedTwoPartners();
+    const ids: string[] = [];
+    for (let i = 0; i < MAX_DASHBOARD_GROUPS + 1; i++) ids.push(await group({ orgId: f.p1.orgA }));
+    const me = await orgPerson(f.p1.id, f.p1.orgA);
+    await seed(me.id, { dashboardGroups: shown(ids.slice(0, MAX_DASHBOARD_GROUPS)) });
+    await getTestDb().delete(deviceGroups).where(eq(deviceGroups.id, ids[2]!));
+    const res = await put(me, ids[MAX_DASHBOARD_GROUPS]!);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: { groupIds: [...ids.slice(0, MAX_DASHBOARD_GROUPS).filter((id) => id !== ids[2]), ids[MAX_DASHBOARD_GROUPS]] } });
+  });
+
+  runDb('a site-restricted user cannot show a group of another site or a partner-wide group', async () => {
+    const f = await seedTwoPartners();
+    const otherSite = await group({ orgId: f.p1.orgA, siteId: f.p1.siteA2 });
+    const orgWide = await group({ orgId: f.p1.orgA });
+    const wide = await group({ orgId: null, partnerId: f.p1.id });
+    const own = await group({ orgId: f.p1.orgA, siteId: f.p1.siteA1 });
+    const me = await orgPerson(f.p1.id, f.p1.orgA, [f.p1.siteA1]);
+    for (const id of [otherSite, orgWide, wide]) {
+      const res = await put(me, id);
+      expect(res.status).toBe(404);
+      expect(await res.json()).toMatchObject({ code: 'DEVICE_GROUP_NOT_FOUND' });
+    }
+    expect(await stored(me.id)).toBeNull();
+    expect((await put(me, own)).status).toBe(200);
+  });
+
+  runDb('DELETE takes the id in any case', async () => {
+    const f = await seedTwoPartners();
+    const a = await group({ orgId: f.p1.orgA });
+    const me = await orgPerson(f.p1.id, f.p1.orgA);
+    expect((await put(me, a)).status).toBe(200);
+    expect(await (await remove(me, a.toUpperCase())).json()).toEqual({ data: { groupIds: [] } });
   });
 
   runDb('writes only the caller row', async () => {

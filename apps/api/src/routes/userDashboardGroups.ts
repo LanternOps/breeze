@@ -83,7 +83,8 @@ const storedIdsColumn = sql<string[]>`${users.preferences} -> 'dashboardGroups' 
 
 userDashboardGroupRoutes.get(PATH, ...gates, async (c) => {
   const { auth, permissions } = caller(c);
-  const ids = (await storedGroupIds(auth.user.id)) ?? [];
+  const ids = await storedGroupIds(auth.user.id);
+  if (ids === null) return jsonError(c, 404, ERROR_CODES.NOT_FOUND, 'User not found');
   const readable = await readableGroupIds(db, auth, permissions, ids);
   const shown = ids.filter((id) => readable.has(id));
   if (shown.length === 0) return c.json({ data: [] satisfies DashboardGroup[] });
@@ -136,21 +137,32 @@ userDashboardGroupRoutes.put(PATH + '/:groupId', ...gates, zValidator('param', p
   // A stored group the user can no longer read does not hold a slot.
   const remove = stored.filter((id) => !readable.has(id));
   const next = preferencesWithDashboardGroups({ add: groupId, remove });
-  const [updated] = await db
-    .update(users)
-    .set({ preferences: next })
-    .where(and(eq(users.id, auth.user.id), preferencesWithinCap(next), dashboardGroupsWithinCap(next)))
-    .returning({ groupIds: storedIdsColumn });
-  if (updated) return c.json({ data: { groupIds: updated.groupIds } });
+  const groupsFit = dashboardGroupsWithinCap(next);
+  const bytesFit = preferencesWithinCap(next);
+  // A refused write is explained by the same conditions, evaluated on the row
+  // as it is now. When neither refuses it, another write changed the row in
+  // between, and the write is tried once more.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const [updated] = await db
+      .update(users)
+      .set({ preferences: next })
+      .where(and(eq(users.id, auth.user.id), bytesFit, groupsFit))
+      .returning({ groupIds: storedIdsColumn });
+    if (updated) return c.json({ data: { groupIds: updated.groupIds } });
 
-  // No row: the user is gone, or one of the two caps refused the write.
-  const now = await storedGroupIds(auth.user.id);
-  if (now === null) return jsonError(c, 404, ERROR_CODES.NOT_FOUND, 'User not found');
-  const wouldStore = new Set([...now.filter((id) => !remove.includes(id)), groupId]);
-  if (wouldStore.size > MAX_DASHBOARD_GROUPS) {
-    return jsonError(c, 409, ERROR_CODES.DASHBOARD_GROUPS_LIMIT, `Your dashboard shows up to ${MAX_DASHBOARD_GROUPS} device groups. Remove one first.`);
+    const [refused] = await db
+      .select({ groupsFit: sql<boolean>`${groupsFit}`, bytesFit: sql<boolean>`${bytesFit}` })
+      .from(users)
+      .where(eq(users.id, auth.user.id));
+    if (!refused) return jsonError(c, 404, ERROR_CODES.NOT_FOUND, 'User not found');
+    if (!refused.groupsFit) {
+      return jsonError(c, 409, ERROR_CODES.DASHBOARD_GROUPS_LIMIT, `Your dashboard shows up to ${MAX_DASHBOARD_GROUPS} device groups. Remove one first.`);
+    }
+    if (!refused.bytesFit) {
+      return jsonError(c, 400, ERROR_CODES.PREFERENCES_TOO_LARGE, 'preferences payload too large (64KB max)');
+    }
   }
-  return jsonError(c, 400, ERROR_CODES.PREFERENCES_TOO_LARGE, 'preferences payload too large (64KB max)');
+  throw new Error('dashboard group write was refused twice by a row that fits both caps');
 });
 
 userDashboardGroupRoutes.delete(PATH + '/:groupId', ...gates, zValidator('param', paramSchema), async (c) => {

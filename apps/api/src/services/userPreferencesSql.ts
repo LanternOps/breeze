@@ -44,11 +44,12 @@ const storedDashboardGroups = sql`(${stored} -> 'dashboardGroups')`;
 const storedDashboardGroupIdList = sql`(${storedDashboardGroups} -> 'groupIds')`;
 /**
  * The stored `dashboardGroups.groupIds` when the stored value has the shape
- * `dashboardGroupsPreferenceSchema` accepts (`v` 1, at most
- * MAX_DASHBOARD_GROUPS distinct ids), else an empty array: a value the read
+ * `dashboardGroupsPreferenceSchema` accepts (exactly `v` 1 and `groupIds`, at
+ * most MAX_DASHBOARD_GROUPS distinct ids), else an empty array: a value the read
  * route shows as empty is replaced, not extended.
  */
 const storedDashboardGroupIds = sql`(CASE WHEN jsonb_typeof(${storedDashboardGroups}) = 'object'
+    AND (SELECT array_agg(stored_key ORDER BY stored_key) FROM jsonb_object_keys(${storedDashboardGroups}) AS stored_key) = ARRAY['groupIds', 'v']::text[]
     AND ${storedDashboardGroups} -> 'v' = '1'::jsonb
     AND jsonb_typeof(${storedDashboardGroupIdList}) = 'array'
     AND jsonb_array_length(${storedDashboardGroupIdList}) <= ${MAX_DASHBOARD_GROUPS}
