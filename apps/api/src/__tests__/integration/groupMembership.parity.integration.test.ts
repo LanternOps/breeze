@@ -225,7 +225,7 @@ describe('deviceMatchesFilters parity with deviceMatchesFilter (real DB) #13870'
     if (def.key === 'software.version') return [{ name: 'Firefox', version: '120.0' }, { name: 'Chrome', version: '200' }, { name: 'x', version: 'abc' }];
     if (def.key === 'groupId') return operator === 'in' || operator === 'notIn' ? [ctx.groups, ['not-a-uuid'], []] : [ctx.groups[0], ctx.groups[1]];
     if (def.key === 'orgId') return operator === 'in' ? [[ctx.orgId], []] : [ctx.orgId, 'not-a-uuid'];
-    if (def.key === 'siteId') return operator === 'in' ? [[ctx.siteA], []] : [ctx.siteA, 'not-a-uuid'];
+    if (def.key === 'siteId') return operator === 'in' || operator === 'notIn' ? [[ctx.siteA], []] : [ctx.siteA, 'not-a-uuid'];
     if (def.key.startsWith('software.')) return operator === 'hasAll' || operator === 'hasAny' || operator === 'in'
       ? [['Firefox', 'Chrome'], ['Firefox', 'Nope'], []] : ['Firefox', 'fire', 'Nope'];
     if (operator === 'between') return def.type === 'number' ? [{ from: 1, to: 8000 }, { from: 9000, to: 9999 }]
