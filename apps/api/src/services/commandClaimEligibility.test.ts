@@ -39,6 +39,18 @@ vi.mock('./partnerTrust.commands', () => ({
     }
   },
 }));
+// The claim-time hold runs on its savepoint through `runOnDbTransaction`, which
+// asserts a held context. These unit tests hold none, so it runs `fn` and
+// records the handle it was given; the real binding is proven on Postgres in
+// `__tests__/integration/commandClaimHoldFault.integration.test.ts`.
+const { runOnDbTransactionMock } = vi.hoisted(() => ({
+  runOnDbTransactionMock: vi.fn(async (_sp: unknown, fn: () => Promise<unknown>) => fn()),
+}));
+vi.mock('../db', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../db')>()),
+  runOnDbTransaction: (sp: unknown, fn: () => Promise<unknown>) => runOnDbTransactionMock(sp, fn),
+}));
+
 vi.mock('../db/schema', () => ({
   deviceCommands: {
     id: 'dc.id',
@@ -782,9 +794,10 @@ describe('partitionClaimable (#5128 W1 §G)', () => {
     try {
       let savepoints = 0;
       const t = tx() as unknown as { transaction: (fn: (sp: unknown) => Promise<unknown>) => Promise<unknown> };
+      const savepoint = { savepoint: true };
       t.transaction = async (fn) => {
         savepoints += 1;
-        return fn({});
+        return fn(savepoint);
       };
       typeHolds.install_patches = async () => {
         throw new Error('maintenance window lookup failed');
@@ -798,6 +811,8 @@ describe('partitionClaimable (#5128 W1 §G)', () => {
       expect(r.claimable.map((x) => x.id)).toEqual(['ok']);
       expect(r.cancelled).toEqual([{ id: 'moved', reason: 'device_moved_org' }]);
       expect(savepoints).toBeGreaterThanOrEqual(1);
+      // The hold's statements run on the savepoint handle, not the outer scope.
+      expect(runOnDbTransactionMock).toHaveBeenCalledWith(savepoint, expect.any(Function));
       expect(captureExceptionMock).toHaveBeenCalledTimes(1);
     } finally {
       __resetCommandRevalidationsForTests();

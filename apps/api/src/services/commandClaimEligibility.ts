@@ -1,6 +1,6 @@
 import { neverAutoPrepare } from '../db/autoPrepare';
 import { and, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
-import { runAfterDbContextExit, type db } from '../db';
+import { runAfterDbContextExit, runOnDbTransaction, type db } from '../db';
 import { deviceCommands } from '../db/schema';
 import { isNetworkIsolationCommand } from './networkIsolation/bypass';
 import { isolationDeliveryRefusal } from './networkIsolation/deliveryBinding';
@@ -1029,16 +1029,20 @@ export async function partitionClaimable(
     if (hold) {
       let holdIt: boolean;
       try {
-        // A hold reads the maintenance window from the database, so it runs in
-        // its own savepoint: a SQL error rolls back to it instead of aborting
-        // the claim transaction, and only this row is held.
-        holdIt = await tx.transaction(() => hold({
+        // A hold reads the maintenance window through the ambient `db`, so it
+        // runs in its own savepoint with the ambient executor rebound to that
+        // savepoint (`runOnDbTransaction`). A callback that ignored `sp` would
+        // leave its statements on the outer scope, where postgres.js rethrows
+        // a caught failure when the claim transaction ends. Every claim path
+        // holds a context (system on push, poll and drain; organization on the
+        // heartbeat), which `runOnDbTransaction` asserts.
+        holdIt = await tx.transaction((sp) => runOnDbTransaction(sp, () => hold({
           id: row.id,
           deviceId: device.id,
           type: row.type,
           payload: row.payload,
           createdBy: row.createdBy,
-        }));
+        })));
       } catch (e) {
         // Same fail-closed contract as the trust, requester and revalidation
         // checks above: never deliver past an unresolved hold, never cancel on
