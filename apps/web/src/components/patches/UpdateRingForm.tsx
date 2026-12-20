@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import RingAppRulesSection, { type RingAppRule } from './RingAppRulesSection';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { Switch } from '../shared/Switch';
 import type { RingFeatureUpdates } from './UpdateRingList';
 
 /** A Windows release token like 25H2. Mirrors the API's ringFeatureUpdatesSchema. */
@@ -81,6 +82,10 @@ function makeRingSchema(t: TFunction<'patches'>) {
     // Ring-owned approval gate (#1317): the default rule of the approval policy.
     autoApprove: ringAutoApproveFormSchema,
     categoryRules: z.array(categoryRuleSchema).optional(),
+    // Outcome switches (#14129 §8.5): hold a version that keeps failing, and put the
+    // previous version back when an update removes the app. Both default on.
+    holdFailingVersions: z.boolean(),
+    restorePreviousOnMissing: z.boolean(),
     // Per-app block / pin rules (#8187): the ring owns them now. The API
     // (ringAppRulesSchema) rejects duplicates by canonical key and surfaces
     // that as a save error; the editor itself dedupes on add.
@@ -227,6 +232,31 @@ function ApproveToggle({
   );
 }
 
+/** A plain labelled switch (ApproveToggle's label is fixed to Auto-approve / Manual). */
+function OutcomeSwitch({
+  label,
+  description,
+  checked,
+  onToggle,
+  testId,
+}: {
+  label: string;
+  description: string;
+  checked: boolean;
+  onToggle: () => void;
+  testId: string;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-4 rounded-md border bg-muted/30 p-4">
+      <div className="min-w-0">
+        <p className="text-sm font-medium">{label}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{description}</p>
+      </div>
+      <Switch checked={checked} onToggle={onToggle} testId={testId} ariaLabel={label} />
+    </div>
+  );
+}
+
 function SeverityChips({
   selected,
   onToggle,
@@ -337,6 +367,8 @@ export default function UpdateRingForm({
       autoApprove: { enabled: false, severities: [], deferralDays: 0, thirdPartyApps: false, thirdPartyDeferralDays: 0, autoApproveUnrated: false },
       categoryRules: [],
       appRules: [],
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
       featureUpdates: undefined as RingFeatureUpdates | undefined,
       ...defaultValues,
     } satisfies UpdateRingFormDefaults;
@@ -364,6 +396,9 @@ export default function UpdateRingForm({
         deferralDaysOverride: r.deferralDaysOverride ?? inheritedHold,
       })),
       appRules: merged.appRules ?? [],
+      // A ring read before the switches existed (or a partial default) is on, like a new ring.
+      holdFailingVersions: merged.holdFailingVersions ?? true,
+      restorePreviousOnMissing: merged.restorePreviousOnMissing ?? true,
       featureUpdates: featureUpdatesToForm(merged.featureUpdates),
     };
     // defaultValues is only read on mount by react-hook-form, so the empty
@@ -394,6 +429,8 @@ export default function UpdateRingForm({
 
   const autoApprove = watch('autoApprove');
   const featureUpdatesMode = watch('featureUpdates.mode');
+  const holdFailingVersions = watch('holdFailingVersions');
+  const restorePreviousOnMissing = watch('restorePreviousOnMissing');
   const isLoading = loading ?? isSubmitting;
 
   const toggleDefaultSeverity = (severity: Severity) => {
@@ -490,6 +527,23 @@ export default function UpdateRingForm({
             <label htmlFor="ring-grace-period-hours" className={labelClass}>{t('updateRingForm.fields.rebootGraceHours')}</label>
             <input id="ring-grace-period-hours" type="number" min={0} max={168} {...register('gracePeriodHours')} className={cn(inputClass, 'mt-1.5')} />
           </div>
+        </div>
+
+        <div className="mt-4 space-y-3" data-testid="ring-outcome-switches">
+          <OutcomeSwitch
+            label={t('updateRingForm.outcomeSwitches.holdFailing.label')}
+            description={t('updateRingForm.outcomeSwitches.holdFailing.description')}
+            checked={!!holdFailingVersions}
+            onToggle={() => setValue('holdFailingVersions', !holdFailingVersions, { shouldDirty: true })}
+            testId="ring-hold-failing-versions"
+          />
+          <OutcomeSwitch
+            label={t('updateRingForm.outcomeSwitches.restorePrevious.label')}
+            description={t('updateRingForm.outcomeSwitches.restorePrevious.description')}
+            checked={!!restorePreviousOnMissing}
+            onToggle={() => setValue('restorePreviousOnMissing', !restorePreviousOnMissing, { shouldDirty: true })}
+            testId="ring-restore-previous-on-missing"
+          />
         </div>
 
         {/* Windows feature releases: block (default) | allow newest | pin to one release. */}
@@ -782,6 +836,7 @@ export default function UpdateRingForm({
         )}
         <button
           type="submit"
+          data-testid="ring-form-submit"
           disabled={isLoading}
           className="h-10 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
         >

@@ -1,0 +1,217 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import '@/lib/i18n';
+
+const h = vi.hoisted(() => ({ canManagePartnerWide: undefined as boolean | undefined }));
+const api = vi.hoisted(() => ({ list: vi.fn(), set: vi.fn() }));
+vi.mock('@/lib/api/heldVersions', () => ({ listHeldVersions: api.list, setVersionHold: api.set }));
+const toast = vi.hoisted(() => vi.fn());
+vi.mock('../shared/Toast', () => ({ showToast: toast }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: { canManagePartnerWide: h.canManagePartnerWide } }),
+}));
+
+import HeldVersionsTab from './HeldVersionsTab';
+
+const row = (over: Record<string, unknown> = {}) => ({
+  id: 'h1',
+  provider: 'winget',
+  packageId: 'Zoom.Zoom',
+  version: '6.4.1.1234',
+  name: 'Zoom Workplace',
+  reasonCode: 'removes_app',
+  origin: 'auto',
+  expiresAt: null,
+  fixesCves: [],
+  damagedDevices: 3,
+  failedDevices: 0,
+  note: null,
+  heldBy: null,
+  ...over,
+});
+const ok = (body: unknown = { data: {} }) => ({ ok: true, status: 200, json: async () => body }) as unknown as Response;
+const refuse = (status: number, body: unknown) => ({ ok: false, status, json: async () => body }) as unknown as Response;
+
+describe('HeldVersionsTab', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    h.canManagePartnerWide = true;
+    window.history.replaceState({}, '', '/');
+    api.list.mockResolvedValue([row()]);
+  });
+
+  it('shows the empty state', async () => {
+    api.list.mockResolvedValue([]);
+    render(<HeldVersionsTab />);
+    expect((await screen.findByTestId('held-versions-empty')).textContent).toBe('No versions are held.');
+  });
+
+  it('renders package, version and name', async () => {
+    render(<HeldVersionsTab />);
+    const r = await screen.findByTestId('held-version-row-h1');
+    expect(r.textContent).toContain('Zoom Workplace');
+    expect(r.textContent).toContain('Zoom.Zoom');
+    expect(r.textContent).toContain('6.4.1.1234');
+    expect(within(r).getByTestId('held-version-until-h1').textContent).toBe('Until released');
+  });
+
+  it.each([
+    ['removes the app, many', { reasonCode: 'removes_app', damagedDevices: 3 }, 'Removed the app on 3 of your devices'],
+    ['removes the app, one', { reasonCode: 'removes_app', damagedDevices: 1 }, 'Removed the app on 1 of your devices'],
+    ['fails to install', { reasonCode: 'fails_to_install', damagedDevices: 0, failedDevices: 7 }, 'Failed to install on 7 of your devices'],
+    ['manual with a holder', { reasonCode: 'manual', origin: 'manual', heldBy: { id: 'u1', name: 'Dana' } }, 'Held by Dana'],
+    ['manual with no holder name', { reasonCode: 'manual', origin: 'manual', heldBy: { id: 'u1', name: null } }, 'Held manually'],
+  ])('why: %s', async (_l, over, text) => {
+    api.list.mockResolvedValue([row(over)]);
+    render(<HeldVersionsTab />);
+    expect((await screen.findByTestId('held-version-why-h1')).textContent).toContain(text);
+  });
+
+  it('shows a manual hold\'s note', async () => {
+    api.list.mockResolvedValue([row({ reasonCode: 'manual', origin: 'manual', note: 'Breaks SSO', heldBy: { id: 'u', name: 'Dana' } })]);
+    render(<HeldVersionsTab />);
+    expect((await screen.findByTestId('held-version-why-h1')).textContent).toContain('Breaks SSO');
+  });
+
+  it('shows the fixed CVEs and a date for an expiring hold', async () => {
+    api.list.mockResolvedValue([row({ fixesCves: ['CVE-2026-1111'], expiresAt: '2026-12-31T00:00:00Z' })]);
+    render(<HeldVersionsTab />);
+    const why = await screen.findByTestId('held-version-why-h1');
+    expect(why.textContent).toContain('Fixes CVE-2026-1111');
+    expect(screen.getByTestId('held-version-until-h1').textContent).not.toBe('Until released');
+  });
+
+  describe('a user limited to some organizations (no counts, note or holder, no capability)', () => {
+    beforeEach(() => {
+      h.canManagePartnerWide = false;
+    });
+    it.each([
+      ['removes_app', 'Removed the app after an update'],
+      ['fails_to_install', 'Failed to install'],
+      ['manual', 'Held manually'],
+    ])('uses count-less wording for %s and hides the actions', async (reasonCode, text) => {
+      api.list.mockResolvedValue([row({ reasonCode, damagedDevices: undefined, failedDevices: undefined, note: undefined, heldBy: undefined })]);
+      render(<HeldVersionsTab />);
+      const why = await screen.findByTestId('held-version-why-h1');
+      expect(why.textContent).toBe(text);
+      expect(why.textContent).not.toMatch(/\b0\b|undefined/);
+      expect(screen.queryByTestId('held-version-release-h1')).toBeNull();
+      expect(screen.queryByTestId('held-versions-hold-button')).toBeNull();
+    });
+  });
+
+  it.each([[true], [undefined]])('shows the actions when canManagePartnerWide is %s (undefined = not loaded yet)', async (flag) => {
+    h.canManagePartnerWide = flag;
+    render(<HeldVersionsTab />);
+    expect(await screen.findByTestId('held-version-release-h1')).toBeTruthy();
+    expect(screen.getByTestId('held-versions-hold-button')).toBeTruthy();
+  });
+
+  it('gives each Release button the package and version in its name', async () => {
+    render(<HeldVersionsTab />);
+    expect(await screen.findByRole('button', { name: 'Release Zoom.Zoom 6.4.1.1234' })).toBeTruthy();
+  });
+
+  it('Release asks first, posts released, then refetches', async () => {
+    api.set.mockResolvedValue(ok());
+    render(<HeldVersionsTab />);
+    fireEvent.click(await screen.findByTestId('held-version-release-h1'));
+    expect(api.set).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('held-version-release-confirm'));
+    await waitFor(() =>
+      expect(api.set).toHaveBeenCalledWith({ provider: 'winget', packageId: 'Zoom.Zoom', version: '6.4.1.1234' }, 'released'),
+    );
+    await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
+  });
+
+  it('turns an MFA refusal into a readable toast and leaves the row', async () => {
+    api.set.mockResolvedValue(refuse(403, { error: 'MFA required', code: 'MFA_REQUIRED' }));
+    render(<HeldVersionsTab />);
+    fireEvent.click(await screen.findByTestId('held-version-release-h1'));
+    fireEvent.click(screen.getByTestId('held-version-release-confirm'));
+    await waitFor(() => expect(toast).toHaveBeenCalled());
+    expect(JSON.stringify(toast.mock.calls)).toMatch(/two-factor/i);
+    expect(screen.getByTestId('held-version-row-h1')).toBeTruthy();
+  });
+
+  it('disables Release while its request is in flight (one request only)', async () => {
+    let finish!: (r: Response) => void;
+    api.set.mockReturnValue(new Promise<Response>((r) => { finish = r; }));
+    render(<HeldVersionsTab />);
+    fireEvent.click(await screen.findByTestId('held-version-release-h1'));
+    fireEvent.click(screen.getByTestId('held-version-release-confirm'));
+    await waitFor(() => expect(api.set).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId('held-version-release-h1')).toBeDisabled();
+    expect(screen.getByTestId('held-versions-hold-button')).toBeDisabled();
+    finish(ok());
+    await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
+  });
+
+  it('Hold a version posts held with the note and refetches', async () => {
+    api.set.mockResolvedValue(ok());
+    render(<HeldVersionsTab />);
+    fireEvent.click(await screen.findByTestId('held-versions-hold-button'));
+    fireEvent.change(screen.getByTestId('hold-version-package'), { target: { value: 'Git.Git' } });
+    fireEvent.change(screen.getByTestId('hold-version-version'), { target: { value: '2.50.0' } });
+    fireEvent.change(screen.getByTestId('hold-version-note'), { target: { value: 'Breaks the build' } });
+    fireEvent.click(screen.getByTestId('hold-version-submit'));
+    await waitFor(() =>
+      expect(api.set).toHaveBeenCalledWith({ provider: 'winget', packageId: 'Git.Git', version: '2.50.0' }, 'held', 'Breaks the build'),
+    );
+    await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
+    expect(screen.queryByTestId('hold-version-submit')).toBeNull();
+  });
+
+  it('an MFA refusal on Hold keeps the dialog and what was typed, and shows the readable toast', async () => {
+    api.set.mockResolvedValue(refuse(403, { error: 'MFA required', code: 'MFA_REQUIRED' }));
+    render(<HeldVersionsTab />);
+    fireEvent.click(await screen.findByTestId('held-versions-hold-button'));
+    fireEvent.change(screen.getByTestId('hold-version-package'), { target: { value: 'Git.Git' } });
+    fireEvent.change(screen.getByTestId('hold-version-version'), { target: { value: '2.50.0' } });
+    fireEvent.click(screen.getByTestId('hold-version-submit'));
+    await waitFor(() => expect(toast).toHaveBeenCalled());
+    expect(toast.mock.calls[0][0]).toMatchObject({ type: 'error', message: expect.stringMatching(/two-factor authentication/i) });
+    expect((screen.getByTestId('hold-version-package') as HTMLInputElement).value).toBe('Git.Git');
+  });
+
+  it('a 500 on Release shows the failure toast and keeps the row', async () => {
+    api.set.mockResolvedValue(refuse(500, { error: 'boom' }));
+    render(<HeldVersionsTab />);
+    fireEvent.click(await screen.findByTestId('held-version-release-h1'));
+    fireEvent.click(screen.getByTestId('held-version-release-confirm'));
+    await waitFor(() => expect(toast).toHaveBeenCalled());
+    expect(screen.getByTestId('held-version-row-h1')).toBeTruthy();
+    expect(api.list).toHaveBeenCalledTimes(1);
+  });
+
+  it('a 401 shows no toast and does not refetch', async () => {
+    api.set.mockResolvedValue(refuse(401, { error: 'expired' }));
+    render(<HeldVersionsTab />);
+    fireEvent.click(await screen.findByTestId('held-version-release-h1'));
+    fireEvent.click(screen.getByTestId('held-version-release-confirm'));
+    await waitFor(() => expect(api.set).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByTestId('held-version-release-h1')).not.toBeDisabled());
+    expect(toast).not.toHaveBeenCalled();
+    expect(api.list).toHaveBeenCalledTimes(1);
+  });
+
+  it('reopening Hold a version starts with an empty form', async () => {
+    api.set.mockResolvedValue(ok());
+    render(<HeldVersionsTab />);
+    fireEvent.click(await screen.findByTestId('held-versions-hold-button'));
+    fireEvent.change(screen.getByTestId('hold-version-package'), { target: { value: 'Git.Git' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('hold-version-package')).toBeNull());
+    fireEvent.click(screen.getByTestId('held-versions-hold-button'));
+    expect((screen.getByTestId('hold-version-package') as HTMLInputElement).value).toBe('');
+  });
+
+  it('shows a load failure with a retry', async () => {
+    api.list.mockRejectedValueOnce(new Error('boom'));
+    render(<HeldVersionsTab />);
+    expect(await screen.findByTestId('held-versions-load-failed')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('held-versions-retry'));
+    await screen.findByTestId('held-version-row-h1');
+  });
+});

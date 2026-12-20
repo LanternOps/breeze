@@ -406,7 +406,8 @@
       "vendorUpdates": "Hersteller-Updates",
       "jobs": "Jobs",
       "updateRings": "Updateringe",
-      "missingApps": "Fehlende Apps"
+      "missingApps": "Fehlende Apps",
+      "heldVersions": "Gesperrte Versionen"
     },
     "actions": {
       "runScan": "Scan ausführen",
@@ -669,6 +670,16 @@
       "cancel": "Abbrechen",
       "saving": "Wird gespeichert...",
       "saveRing": "Ring speichern"
+    },
+    "outcomeSwitches": {
+      "holdFailing": {
+        "label": "Fehlschlagende Versionen sperren",
+        "description": "Wenn eine Version eine App entfernt oder sich auf mehreren Geräten nicht installieren lässt, installiert Breeze sie nirgends mehr."
+      },
+      "restorePrevious": {
+        "label": "Vorherige Version zurückspielen, wenn ein Update die App entfernt",
+        "description": "Fehlt die App nach einem Update, installiert der Agent die Version neu, die das Gerät zuvor hatte."
+      }
     }
   },
   "updateRingList": {
@@ -807,5 +818,60 @@
       "failed": "Die Aktion ist fehlgeschlagen. Versuchen Sie es erneut."
     },
     "refreshFailed": "Diese Liste konnte nicht aktualisiert werden. Die Anzeige ist möglicherweise veraltet."
+  },
+  "heldVersions": {
+    "loading": "Gesperrte Versionen werden geladen",
+    "loadFailed": "Die gesperrten Versionen konnten nicht geladen werden.",
+    "refreshFailed": "Die Liste konnte nicht aktualisiert werden. Es wird das letzte Ergebnis angezeigt.",
+    "description": "Versionen, die Breeze auf keinem Gerät Ihres Partnerkontos installiert.",
+    "holdButton": "Version sperren",
+    "empty": "Keine Versionen gesperrt.",
+    "release": "Freigeben",
+    "untilReleased": "Bis zur Freigabe",
+    "fixesCves": "Behebt {{cves}}",
+    "columns": {
+      "package": "Paket",
+      "version": "Version",
+      "why": "Grund",
+      "until": "Bis",
+      "actions": "Aktionen"
+    },
+    "why": {
+      "removesApp_one": "Hat die App auf {{count}} Ihrer Geräte entfernt",
+      "removesApp_other": "Hat die App auf {{count}} Ihrer Geräte entfernt",
+      "failsToInstall_one": "Installation auf {{count}} Ihrer Geräte fehlgeschlagen",
+      "failsToInstall_other": "Installation auf {{count}} Ihrer Geräte fehlgeschlagen",
+      "removesAppNoCount": "Hat die App nach einem Update entfernt",
+      "failsToInstallNoCount": "Installation fehlgeschlagen",
+      "heldBy": "Gesperrt von {{name}}",
+      "heldManually": "Manuell gesperrt"
+    },
+    "releaseConfirm": {
+      "title": "Diese Version freigeben?",
+      "message": "{{packageId}} {{version}} kann auf allen Geräten Ihres Partnerkontos wieder installiert werden."
+    },
+    "toasts": {
+      "released": "{{packageId}} {{version}} freigegeben",
+      "held": "{{packageId}} {{version}} wird gesperrt"
+    },
+    "errors": {
+      "mfaRequired": "Zum Sperren oder Freigeben einer Version ist eine mit Zwei-Faktor-Authentifizierung angemeldete Sitzung erforderlich. Melden Sie sich erneut mit Ihrem zweiten Faktor an.",
+      "releaseFailed": "Die Version konnte nicht freigegeben werden",
+      "holdFailed": "Die Version konnte nicht gesperrt werden"
+    },
+    "dialog": {
+      "title": "Version sperren",
+      "explain": "Diese Sperre gilt für jede Organisation Ihres Partnerkontos. Breeze installiert die Version erst nach Ihrer Freigabe.",
+      "packageLabel": "Paket-ID",
+      "packagePlaceholder": "z. B. Zoom.Zoom",
+      "packageInvalid": "Geben Sie eine winget-Paket-ID wie Zoom.Zoom ein.",
+      "versionLabel": "Version",
+      "versionPlaceholder": "z. B. 6.4.1.1234",
+      "versionInvalid": "Geben Sie genau eine Version ohne Leerzeichen ein.",
+      "noteLabel": "Notiz (optional)",
+      "notePlaceholder": "Warum diese Version gesperrt ist",
+      "submit": "Version sperren"
+    },
+    "releaseRow": "{{packageId}} {{version}} freigeben"
   }
 }

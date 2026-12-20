@@ -64,6 +64,10 @@ export type UpdateRingItem = {
   appRules?: RingAppRule[];
   /** Windows feature releases: block (default) | allow | pin. */
   featureUpdates?: RingFeatureUpdates;
+  /** Hold a version that keeps failing (#14129). Absent on rings read before the switch existed: on. */
+  holdFailingVersions?: boolean;
+  /** Put the previous version back when an update removes the app (#14129). Absent: on. */
+  restorePreviousOnMissing?: boolean;
   compliancePercent?: number;
   deviceCount?: number;
   updatedAt?: string;
@@ -308,6 +312,7 @@ export default function UpdateRingList({
                     <div className="flex items-center justify-end gap-2">
                       <button
                         type="button"
+                        data-testid={`ring-edit-${ring.id}`}
                         onClick={() => onEdit?.(ring)}
                         disabled={manageDisabledReason !== undefined}
                         title={manageDisabledReason}
