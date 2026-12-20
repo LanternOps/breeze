@@ -801,6 +801,7 @@
       "notOpen": "This alert is already closed.",
       "previousVersionUnknown": "The version this device had before the update is not known. Install the latest version instead.",
       "failed": "The action failed. Try again."
-    }
+    },
+    "refreshFailed": "Could not refresh this list. What is shown may be out of date."
   }
 }

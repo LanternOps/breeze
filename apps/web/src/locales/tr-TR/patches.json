@@ -801,6 +801,7 @@
       "notOpen": "Bu uyarı zaten kapatıldı.",
       "previousVersionUnknown": "Cihazın güncellemeden önceki sürümü bilinmiyor. Bunun yerine en son sürümü yükleyin.",
       "failed": "İşlem başarısız oldu. Yeniden deneyin."
-    }
+    },
+    "refreshFailed": "Bu liste yenilenemedi. Gösterilenler güncel olmayabilir."
   }
 }

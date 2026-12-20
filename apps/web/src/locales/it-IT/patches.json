@@ -801,6 +801,7 @@
       "notOpen": "Questo avviso è già chiuso.",
       "previousVersionUnknown": "La versione che il dispositivo aveva prima dell'aggiornamento non è nota. Installa invece l'ultima versione.",
       "failed": "Azione non riuscita. Riprova."
-    }
+    },
+    "refreshFailed": "Impossibile aggiornare questo elenco. Quanto mostrato potrebbe non essere aggiornato."
   }
 }

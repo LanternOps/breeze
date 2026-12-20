@@ -136,12 +136,63 @@ describe('BrokenInstallBanner', () => {
     fireEvent.click(screen.getByTestId('broken-install-recheck-r1'));
     expect(api.recheck).toHaveBeenCalledTimes(1);
     release(ok());
-    await waitFor(() => expect((screen.getByTestId('broken-install-recheck-r1') as HTMLButtonElement).disabled).toBe(false));
+    // Queued: Dismiss comes back, a second re-check does not.
+    await waitFor(() => expect((screen.getByTestId('broken-install-dismiss-r1') as HTMLButtonElement).disabled).toBe(false));
+    expect((screen.getByTestId('broken-install-recheck-r1') as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('says so when the records cannot be read', async () => {
     api.list.mockRejectedValue(new Error('boom'));
     render(<BrokenInstallBanner deviceId="d1" />);
     expect(await screen.findByTestId('broken-install-load-failed')).toBeTruthy();
+  });
+});
+
+describe('BrokenInstallBanner refresh', () => {
+  it('keeps the banner but says so when the refresh after an action fails', async () => {
+    api.list.mockResolvedValueOnce([record()]).mockRejectedValueOnce(new Error('boom'));
+    api.recheck.mockResolvedValue(ok());
+    render(<BrokenInstallBanner deviceId="d1" />);
+    fireEvent.click(await screen.findByTestId('broken-install-recheck-r1'));
+    expect(await screen.findByTestId('broken-install-refresh-failed')).toBeTruthy();
+    expect(screen.getByTestId('broken-install-banner-r1')).toBeTruthy();
+  });
+
+  it('disables the buttons of every record while one request is in flight', async () => {
+    api.list.mockResolvedValue([record(), record({ id: 'r2' })]);
+    api.recheck.mockReturnValue(new Promise(() => {}));
+    render(<BrokenInstallBanner deviceId="d1" />);
+    fireEvent.click(await screen.findByTestId('broken-install-recheck-r1'));
+    await waitFor(() => expect((screen.getByTestId('broken-install-recheck-r2') as HTMLButtonElement).disabled).toBe(true));
+  });
+});
+
+describe('BrokenInstallBanner stale state', () => {
+  it('keeps repair and re-check disabled after one is queued, but not Dismiss', async () => {
+    api.recheck.mockResolvedValue(ok());
+    render(<BrokenInstallBanner deviceId="d1" />);
+    fireEvent.click(await screen.findByTestId('broken-install-recheck-r1'));
+    await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect((screen.getByTestId('broken-install-latest-r1') as HTMLButtonElement).disabled).toBe(true));
+    expect((screen.getByTestId('broken-install-recheck-r1') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId('broken-install-dismiss-r1') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('re-reads and drops the banner when the record closed meanwhile (409 not_open)', async () => {
+    api.list.mockResolvedValueOnce([record()]).mockResolvedValueOnce([]);
+    api.repair.mockResolvedValue(refuse(409, { error: 'closed', code: 'not_open' }));
+    render(<BrokenInstallBanner deviceId="d1" />);
+    fireEvent.click(await screen.findByTestId('broken-install-latest-r1'));
+    await waitFor(() => expect(screen.queryByTestId('broken-install-banner-r1')).toBeNull());
+    expect(api.list).toHaveBeenCalledTimes(2);
+  });
+
+  it('says to turn on two-factor sign-in on a 403 MFA_REQUIRED', async () => {
+    api.recheck.mockResolvedValue(refuse(403, { error: 'MFA required', code: 'MFA_REQUIRED' }));
+    render(<BrokenInstallBanner deviceId="d1" />);
+    fireEvent.click(await screen.findByTestId('broken-install-recheck-r1'));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('two-factor') })),
+    );
   });
 });

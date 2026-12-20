@@ -28,22 +28,31 @@ export default function BrokenInstallBanner({ deviceId }: { deviceId: string }) 
   // The record with a request in flight, and which button sent it: the server
   // de-duplicates nothing, so every button of that record is disabled meanwhile.
   const [busy, setBusy] = useState<{ id: string; action: ActionKey } | null>(null);
+  // Records with a repair or re-check already queued: the record stays open until the agent reports, and a
+  // second click would queue a second command. Dismiss stays available.
+  const [queued, setQueued] = useState<ReadonlySet<string>>(new Set());
   const [confirmDismiss, setConfirmDismiss] = useState<BrokenInstall | null>(null);
   const mounted = useRef(true);
+  // Only the newest read may set state: a slow read for a previous device must not overwrite this one.
+  const readSeq = useRef(0);
 
   const load = useCallback(async () => {
+    const seq = ++readSeq.current;
     try {
       const all = await listBrokenInstalls(deviceId);
-      if (!mounted.current) return;
+      if (!mounted.current || seq !== readSeq.current) return;
       setRecords(all.filter((r) => r.status === 'open'));
       setLoadFailed(false);
-    } catch {
-      if (mounted.current) setLoadFailed(true);
+    } catch (err) {
+      console.error('broken installs read failed', err);
+      if (mounted.current && seq === readSeq.current) setLoadFailed(true);
     }
   }, [deviceId]);
 
   useEffect(() => {
     mounted.current = true;
+    setRecords([]);
+    setLoadFailed(false);
     void load();
     return () => {
       mounted.current = false;
@@ -75,6 +84,7 @@ export default function BrokenInstallBanner({ deviceId }: { deviceId: string }) 
         successMessage,
         friendly,
       });
+      if (action !== 'dismiss') setQueued((prev) => new Set(prev).add(record.id));
       await load();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
@@ -100,7 +110,9 @@ export default function BrokenInstallBanner({ deviceId }: { deviceId: string }) 
       <div className="space-y-3" data-testid="broken-install-banners">
         {records.map((record) => {
           const name = record.packageId;
-          const rowBusy = busy?.id === record.id;
+          // Any request in flight disables every button: the server de-duplicates nothing.
+          const rowBusy = busy !== null;
+          const actionsDisabled = rowBusy || queued.has(record.id);
           const btn =
             'inline-flex h-8 items-center rounded-md border bg-background px-3 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50';
           return (
@@ -128,7 +140,7 @@ export default function BrokenInstallBanner({ deviceId }: { deviceId: string }) 
                       <button
                         type="button"
                         className={btn}
-                        disabled={rowBusy}
+                        disabled={actionsDisabled}
                         data-testid={`broken-install-reinstall-${record.id}`}
                         onClick={() =>
                           void run(record, 'reinstall', () => repairBrokenInstall(deviceId, record.id, 'previous'), t('brokenInstall.toasts.repairQueued'))
@@ -140,7 +152,7 @@ export default function BrokenInstallBanner({ deviceId }: { deviceId: string }) 
                     <button
                       type="button"
                       className={btn}
-                      disabled={rowBusy}
+                      disabled={actionsDisabled}
                       data-testid={`broken-install-latest-${record.id}`}
                       onClick={() =>
                         void run(record, 'latest', () => repairBrokenInstall(deviceId, record.id, 'latest'), t('brokenInstall.toasts.repairQueued'))
@@ -151,7 +163,7 @@ export default function BrokenInstallBanner({ deviceId }: { deviceId: string }) 
                     <button
                       type="button"
                       className={btn}
-                      disabled={rowBusy}
+                      disabled={actionsDisabled}
                       data-testid={`broken-install-recheck-${record.id}`}
                       onClick={() =>
                         void run(record, 'recheck', () => recheckBrokenInstall(deviceId, record.id), t('brokenInstall.toasts.recheckQueued'))
@@ -175,6 +187,11 @@ export default function BrokenInstallBanner({ deviceId }: { deviceId: string }) 
           );
         })}
       </div>
+      {loadFailed && (
+        <p data-testid="broken-install-refresh-failed" className="mt-2 text-sm text-muted-foreground">
+          {t('brokenInstall.refreshFailed')}
+        </p>
+      )}
       <ConfirmDialog
         open={confirmDismiss !== null}
         onClose={() => setConfirmDismiss(null)}

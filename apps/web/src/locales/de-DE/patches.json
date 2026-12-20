@@ -801,6 +801,7 @@
       "notOpen": "Diese Warnung ist bereits geschlossen.",
       "previousVersionUnknown": "Die Version vor dem Update ist nicht bekannt. Installieren Sie stattdessen die neueste Version.",
       "failed": "Die Aktion ist fehlgeschlagen. Versuchen Sie es erneut."
-    }
+    },
+    "refreshFailed": "Diese Liste konnte nicht aktualisiert werden. Die Anzeige ist möglicherweise veraltet."
   }
 }

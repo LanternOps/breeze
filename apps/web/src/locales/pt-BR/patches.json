@@ -801,6 +801,7 @@
       "notOpen": "Este alerta já está fechado.",
       "previousVersionUnknown": "A versão que o dispositivo tinha antes da atualização não é conhecida. Instale a mais recente.",
       "failed": "A ação falhou. Tente novamente."
-    }
+    },
+    "refreshFailed": "Não foi possível atualizar esta lista. O que é exibido pode estar desatualizado."
   }
 }
