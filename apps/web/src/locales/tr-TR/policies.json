@@ -1606,6 +1606,22 @@
       "brokenGroup": {
         "intro": "\"{{group}}\" grubu düzeltilene kadar çalıştırılacak hiçbir cihaz seçmez.",
         "otherFeatures": "İlkenin diğer özellikleri bu grup üzerinden uygulanmaya devam eder."
+      },
+      "roleOsOnGroupHint": "Bunun yerine rolü veya işletim sistemini grubun kuralına ekleyin.",
+      "preview": {
+        "devices_one": "Görebildiğiniz {{count}} cihaz",
+        "devices_other": "Görebildiğiniz {{count}} cihaz",
+        "inOrganization": "{{organization}} içinde",
+        "unavailable": "Sayı kullanılamıyor",
+        "evaluating": "Değerlendiriliyor",
+        "admitted_one": "Cihaz üzerinde çalışan özellikler, kabul edilen {{count}} cihaza uygulanır",
+        "admitted_other": "Cihaz üzerinde çalışan özellikler, kabul edilen {{count}} cihaza uygulanır",
+        "admittedInGroup_one": "Cihaz üzerinde çalışan özellikler, bu gruptaki kabul edilen {{count}} cihaza uygulanır",
+        "admittedInGroup_other": "Cihaz üzerinde çalışan özellikler, bu gruptaki kabul edilen {{count}} cihaza uygulanır",
+        "admittedUnknown": "Cihaz üzerinde çalışan özellikler yalnızca kabul edilen cihazlara uygulanır",
+        "removalProposed_one": "Kaldırılması önerilen {{count}} cihaz hâlâ uygulanıyor",
+        "removalProposed_other": "Kaldırılması önerilen {{count}} cihaz hâlâ uygulanıyor",
+        "differsFromReach": "Cihaz listesinin gösterdiği cihazları sayar. İlke kapsamı ayrıca hizmet dışı bırakılmış cihazları ve kuralın artık eşleşmediği kabul edilmiş cihazları da sayar, yalnızca algılayan monitörler ise kayıtlı üyeleri kullanır."
       }
     },
     "targetPicker": {

@@ -1606,6 +1606,22 @@
       "brokenGroup": {
         "intro": "Il gruppo \"{{group}}\" non seleziona alcun dispositivo su cui eseguire finché non viene corretto.",
         "otherFeatures": "Le altre funzionalità del criterio si applicano comunque tramite questo gruppo."
+      },
+      "roleOsOnGroupHint": "Aggiungi invece il ruolo o il sistema operativo alla regola del gruppo.",
+      "preview": {
+        "devices_one": "{{count}} dispositivo che puoi vedere",
+        "devices_other": "{{count}} dispositivi che puoi vedere",
+        "inOrganization": "in {{organization}}",
+        "unavailable": "Conteggio non disponibile",
+        "evaluating": "Valutazione in corso",
+        "admitted_one": "Le funzionalità eseguite sul dispositivo si applicano al {{count}} dispositivo ammesso",
+        "admitted_other": "Le funzionalità eseguite sul dispositivo si applicano ai {{count}} dispositivi ammessi",
+        "admittedInGroup_one": "Le funzionalità eseguite sul dispositivo si applicano al {{count}} dispositivo ammesso in questo gruppo",
+        "admittedInGroup_other": "Le funzionalità eseguite sul dispositivo si applicano ai {{count}} dispositivi ammessi in questo gruppo",
+        "admittedUnknown": "Le funzionalità eseguite sul dispositivo si applicano solo ai dispositivi ammessi",
+        "removalProposed_one": "{{count}} dispositivo proposto per la rimozione continua ad applicarsi",
+        "removalProposed_other": "{{count}} dispositivi proposti per la rimozione continuano ad applicarsi",
+        "differsFromReach": "Conta i dispositivi mostrati dall’elenco dei dispositivi. La copertura del criterio conta anche i dispositivi dismessi e i dispositivi ammessi che la regola non individua più, e i monitor di solo rilevamento usano i membri memorizzati."
       }
     },
     "targetPicker": {

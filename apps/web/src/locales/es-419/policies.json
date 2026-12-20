@@ -1606,6 +1606,22 @@
       "brokenGroup": {
         "intro": "El grupo \"{{group}}\" no selecciona ningún dispositivo para ejecutar hasta que se corrija.",
         "otherFeatures": "Las demás funciones de la política siguen aplicándose a través de este grupo."
+      },
+      "roleOsOnGroupHint": "Agregue el rol o el sistema operativo a la regla del grupo en su lugar.",
+      "preview": {
+        "devices_one": "{{count}} dispositivo que puede ver",
+        "devices_other": "{{count}} dispositivos que puede ver",
+        "inOrganization": "en {{organization}}",
+        "unavailable": "Conteo no disponible",
+        "evaluating": "Evaluando",
+        "admitted_one": "Las funciones que se ejecutan en el dispositivo se aplican al {{count}} dispositivo admitido",
+        "admitted_other": "Las funciones que se ejecutan en el dispositivo se aplican a los {{count}} dispositivos admitidos",
+        "admittedInGroup_one": "Las funciones que se ejecutan en el dispositivo se aplican al {{count}} dispositivo admitido en este grupo",
+        "admittedInGroup_other": "Las funciones que se ejecutan en el dispositivo se aplican a los {{count}} dispositivos admitidos en este grupo",
+        "admittedUnknown": "Las funciones que se ejecutan en el dispositivo se aplican solo a los dispositivos admitidos",
+        "removalProposed_one": "{{count}} dispositivo propuesto para eliminación sigue aplicándose",
+        "removalProposed_other": "{{count}} dispositivos propuestos para eliminación siguen aplicándose",
+        "differsFromReach": "Cuenta los dispositivos que muestra la lista de dispositivos. El alcance de la política también cuenta los dispositivos dados de baja y los dispositivos admitidos con los que la regla ya no coincide, y los monitores que solo detectan usan los miembros almacenados."
       }
     },
     "targetPicker": {

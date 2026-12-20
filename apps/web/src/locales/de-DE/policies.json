@@ -1606,6 +1606,22 @@
       "brokenGroup": {
         "intro": "Die Gruppe \"{{group}}\" wählt keine Geräte zur Ausführung aus, bis sie korrigiert ist.",
         "otherFeatures": "Die übrigen Funktionen der Richtlinie gelten über diese Gruppe weiterhin."
+      },
+      "roleOsOnGroupHint": "Fügen Sie stattdessen Rolle oder Betriebssystem zur Regel der Gruppe hinzu.",
+      "preview": {
+        "devices_one": "{{count}} Gerät, das Sie sehen können",
+        "devices_other": "{{count}} Geräte, die Sie sehen können",
+        "inOrganization": "in {{organization}}",
+        "unavailable": "Anzahl nicht verfügbar",
+        "evaluating": "Wird ausgewertet",
+        "admitted_one": "Funktionen, die auf dem Gerät ausgeführt werden, gelten für das {{count}} zugelassene Gerät",
+        "admitted_other": "Funktionen, die auf dem Gerät ausgeführt werden, gelten für die {{count}} zugelassenen Geräte",
+        "admittedInGroup_one": "Funktionen, die auf dem Gerät ausgeführt werden, gelten für das {{count}} zugelassene Gerät in dieser Gruppe",
+        "admittedInGroup_other": "Funktionen, die auf dem Gerät ausgeführt werden, gelten für die {{count}} zugelassenen Geräte in dieser Gruppe",
+        "admittedUnknown": "Funktionen, die auf dem Gerät ausgeführt werden, gelten nur für zugelassene Geräte",
+        "removalProposed_one": "{{count}} zur Entfernung vorgeschlagenes Gerät gilt weiterhin",
+        "removalProposed_other": "{{count}} zur Entfernung vorgeschlagene Geräte gelten weiterhin",
+        "differsFromReach": "Zählt die Geräte, die die Geräteliste anzeigt. Die Reichweite der Richtlinie zählt außerdem außer Betrieb genommene Geräte und zugelassene Geräte, auf die die Regel nicht mehr zutrifft, und Überwachungen, die nur erkennen, verwenden gespeicherte Mitglieder."
       }
     },
     "targetPicker": {
