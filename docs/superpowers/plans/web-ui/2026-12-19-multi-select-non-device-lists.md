@@ -838,6 +838,12 @@ collision with `/jobs/run/:deviceId`, `/jobs/run-all`, `/jobs/:id/cancel`.
 
 ## Owner questions
 
+**Rulings at plan approval (owner, 2026-12-20).** The plan is approved. The questions below are settled:
+
+- Q1: B. W4 is unblocked. A migration marks as permitted every Default Allowlist rule that has only a name and an optional vendor. Rules with a version bound, a catalog item or a reason stay required. The policy editor's checkbox turns a converted rule back.
+- Product rules confirmed for W1: a name taken from inventory is stored so that it matches that name literally, and the vendor the device reported is recorded on the rule.
+
+
 **Q1. What happens to approvals made before W1?**
 
 What the code says (verified at `0f2244aa67`):
