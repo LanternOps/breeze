@@ -362,6 +362,23 @@ describe('handleSoftwareRemediationCommandResult', () => {
     });
   });
 
+  // #14640 W1: a late failed result (of a command the reaper had timed out)
+  // must not undo a give-up; the error is still recorded.
+  it('keeps a gave_up row gave_up on a late failed result, appending the error', async () => {
+    mockLimit
+      .mockResolvedValueOnce([mockPolicy])
+      .mockResolvedValueOnce([{ ...mockCompliance, remediationStatus: 'gave_up' }]);
+
+    await handleSoftwareRemediationCommandResult(
+      makeCommand(),
+      makeResult({ status: 'failed', error: 'late failure' }),
+    );
+
+    const written = mockSet.mock.calls[0]![0];
+    expect(written.remediationStatus).toBe('gave_up');
+    expect(written.remediationErrors).toEqual([expect.objectContaining({ message: 'late failure' })]);
+  });
+
   it('does NOT schedule a compliance check on failure', async () => {
     mockLimit
       .mockResolvedValueOnce([mockPolicy])

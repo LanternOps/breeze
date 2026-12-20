@@ -1170,6 +1170,7 @@ export async function handleSoftwareRemediationCommandResult(
   const [compliance] = await db
     .select({
       id: softwareComplianceStatus.id,
+      remediationStatus: softwareComplianceStatus.remediationStatus,
       remediationErrors: softwareComplianceStatus.remediationErrors,
     })
     .from(softwareComplianceStatus)
@@ -1205,7 +1206,9 @@ export async function handleSoftwareRemediationCommandResult(
     await db
       .update(softwareComplianceStatus)
       .set({
-        remediationStatus: 'failed',
+        // #14640 W1: a late failed result (a command the reaper had already
+        // timed out) records its error but does not undo a give-up.
+        remediationStatus: compliance.remediationStatus === 'gave_up' ? 'gave_up' : 'failed',
         lastRemediationAttempt: new Date(),
         remediationErrors: nextErrors,
       })

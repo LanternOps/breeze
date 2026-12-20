@@ -27,7 +27,11 @@ export type SoftwareInventoryRow = {
 };
 
 export type SoftwarePolicyComplianceStatus = 'compliant' | 'violation' | 'unknown';
-export type SoftwarePolicyRemediationStatus = 'none' | 'pending' | 'in_progress' | 'completed' | 'failed';
+/**
+ * The uninstall verb's status. 'gave_up' (#14640 W1): the consecutive-attempt
+ * limit was reached with nothing in flight, and the automatic path stopped.
+ */
+export type SoftwarePolicyRemediationStatus = 'none' | 'pending' | 'in_progress' | 'completed' | 'failed' | 'gave_up';
 
 /**
  * Feature #5505 (contract D1): the install verb's own status axis. It is a
@@ -68,6 +72,8 @@ export type SoftwareComplianceUpsertInput = {
   remediationStatus?: SoftwarePolicyRemediationStatus;
   installRemediationStatus?: SoftwarePolicyInstallRemediationStatus;
   installRemediationAttempts?: number;
+  /** #14640 W1: the uninstall verb's consecutive counter; 0 is the reset and is written. */
+  uninstallRemediationAttempts?: number;
   /**
    * #6958 PR E: the derived `service_running` watch names. The compliance pass
    * always passes it (an array, or null when the policy derives no names for
@@ -288,6 +294,15 @@ export function evaluateSoftwarePolicyArming(
  * action strings are deliberately NOT refactored into a matching object here —
  * that is a separate, unrelated change.
  */
+/**
+ * Audit actions of the uninstall verb that have a named constant (#14640 W1).
+ * The older uninstall actions are written as literals at their call sites.
+ */
+export const SOFTWARE_POLICY_UNINSTALL_AUDIT_ACTIONS = {
+  /** Consecutive uninstall attempts exhausted; the automatic path stopped. */
+  gaveUp: 'remediation_gave_up',
+} as const;
+
 export const SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS = {
   /** An install was queued for a (policy, device). */
   queued: 'install_queued',
@@ -590,12 +605,13 @@ export async function evaluateSoftwarePolicyForDevice(
  * SQL objects, so each generated statement gets its own fragment.
  */
 type ComplianceUpsertOptionalKey = keyof SoftwareComplianceUpsertInput
-  & ('remediationStatus' | 'installRemediationStatus' | 'installRemediationAttempts' | 'serviceWatches');
+  & ('remediationStatus' | 'installRemediationStatus' | 'installRemediationAttempts' | 'uninstallRemediationAttempts' | 'serviceWatches');
 
 const COMPLIANCE_UPSERT_OPTIONAL_COLUMNS: Record<ComplianceUpsertOptionalKey, () => SQL> = {
   remediationStatus: () => sql`excluded.remediation_status`,
   installRemediationStatus: () => sql`excluded.install_remediation_status`,
   installRemediationAttempts: () => sql`excluded.install_remediation_attempts`,
+  uninstallRemediationAttempts: () => sql`excluded.uninstall_remediation_attempts`,
   serviceWatches: () => sql`excluded.service_watches`,
 };
 

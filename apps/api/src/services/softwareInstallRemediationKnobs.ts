@@ -22,6 +22,10 @@ const MAX_PER_PASS_DEFAULT = 50;
 const MAX_ATTEMPTS_ENV = 'SOFTWARE_INSTALL_REMEDIATION_MAX_ATTEMPTS';
 const MAX_ATTEMPTS_DEFAULT = 3;
 
+// #14640 W1 (OD-7): the uninstall verb's consecutive-attempt limit.
+const UNINSTALL_MAX_ATTEMPTS_ENV = 'SOFTWARE_UNINSTALL_REMEDIATION_MAX_ATTEMPTS';
+const UNINSTALL_MAX_ATTEMPTS_DEFAULT = 5;
+
 const KNOB_FLOOR = 1;
 
 function resolveCountKnob(envKey: string, defaultValue: number): number {
@@ -73,4 +77,16 @@ export function resolveInstallRemediationMaxPerPass(): number {
  */
 export function resolveInstallRemediationMaxAttempts(): number {
   return resolveCountKnob(MAX_ATTEMPTS_ENV, MAX_ATTEMPTS_DEFAULT);
+}
+
+/**
+ * CONSECUTIVE automatic uninstall attempts for one (policy, device) before the
+ * compliance pass gives up (#14640 W1, OD-7). Before this a failing uninstall
+ * was retried at every cooldown, without end. The pass writes
+ * remediation_status = 'gave_up' at the limit, once nothing is in flight; the
+ * counter resets when no armed `unauthorized` violation is left or a person
+ * retries.
+ */
+export function resolveUninstallRemediationMaxAttempts(): number {
+  return resolveCountKnob(UNINSTALL_MAX_ATTEMPTS_ENV, UNINSTALL_MAX_ATTEMPTS_DEFAULT);
 }

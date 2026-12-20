@@ -554,6 +554,120 @@ describe('processRemediateDevice — delivery window and dispatch-time stamp (#1
   });
 });
 
+/** Every Date and every literal SQL text inside a drizzle condition (cycle-safe). */
+function walkCondition(value: unknown, seen = new Set<unknown>()): { dates: Date[]; text: string } {
+  const out = { dates: [] as Date[], text: '' };
+  const visit = (node: unknown) => {
+    if (node === null || node === undefined) return;
+    if (node instanceof Date) { out.dates.push(node); return; }
+    if (typeof node === 'string') { out.text += node; return; }
+    if (typeof node !== 'object' || seen.has(node)) return;
+    seen.add(node);
+    // Columns and tables point back at their table; their names are not the condition.
+    if ((node as { constructor?: { name?: string } }).constructor?.name?.startsWith('Pg')) return;
+    for (const child of Object.values(node as Record<string, unknown>)) visit(child);
+  };
+  visit(value);
+  return out;
+}
+
+describe('processRemediateDevice — attempt counter and one in-flight uninstall per title (#14640 W1)', () => {
+  it('increments uninstall_remediation_attempts on each auto queue, in SQL', async () => {
+    primeDb(policyRow(ARMED));
+
+    await processRemediateDevice({ type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID, trigger: 'auto' });
+
+    const finished = setSpy.mock.calls[setSpy.mock.calls.length - 1]![0];
+    expect(finished.remediationStatus).toBe('pending');
+    expect(finished.uninstallRemediationAttempts).toBeDefined();
+    expect(typeof finished.uninstallRemediationAttempts).not.toBe('number');
+    expect(walkCondition(finished.uninstallRemediationAttempts).text).toContain('+ 1');
+  });
+
+  it('does not count an auto job that queued nothing', async () => {
+    primeDb(policyRow(ARMED), { inFlight: [{ payload: { name: 'Unwanted App', version: '1.0', policyId: POLICY_ID } }] });
+
+    await processRemediateDevice({ type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID, trigger: 'auto' });
+
+    expect(queueCommandMock).not.toHaveBeenCalled();
+    for (const call of setSpy.mock.calls) expect(call[0]).not.toHaveProperty('uninstallRemediationAttempts');
+  });
+
+  it('a verified manual retry resets the counter', async () => {
+    primeDb(policyRow({ enforceMode: false }), { consumeResult: [{ requestedByUserId: 'admin-9' }] });
+
+    await processRemediateDevice({
+      type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID, trigger: 'manual', manualRequestId: 'req-1',
+    });
+
+    expect(queueCommandMock).toHaveBeenCalledTimes(1);
+    const finished = setSpy.mock.calls[setSpy.mock.calls.length - 1]![0];
+    expect(finished.uninstallRemediationAttempts).toBe(0);
+  });
+
+  it('dedupes against a pending device-tab uninstall of the same name and version', async () => {
+    primeDb(policyRow(ARMED), {
+      inFlight: [{ payload: { name: 'unwanted app ', version: '1.0', source: 'device_software_tab' } }],
+    });
+
+    const result = await processRemediateDevice({ type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID, trigger: 'auto' });
+
+    expect(result.commandsQueued).toBe(0);
+    expect(queueCommandMock).not.toHaveBeenCalled();
+    expect(recordDecisionMock).toHaveBeenCalledWith('command_deduped');
+    // Not `pending`: the device-tab command is not this row's, so its result
+    // never settles the row. The next pass after the cooldown looks again.
+    const finished = setSpy.mock.calls[setSpy.mock.calls.length - 1]![0];
+    expect(finished.remediationStatus).toBe('none');
+    expect(finished.lastRemediationAttempt).toBeInstanceOf(Date);
+  });
+
+  it('stays pending when the in-flight uninstall is this policy\'s own', async () => {
+    primeDb(policyRow(ARMED), { inFlight: [{ payload: { name: 'Unwanted App', version: '1.0', policyId: POLICY_ID } }] });
+
+    await processRemediateDevice({ type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID, trigger: 'auto' });
+
+    const finished = setSpy.mock.calls[setSpy.mock.calls.length - 1]![0];
+    expect(finished.remediationStatus).toBe('pending');
+  });
+
+  it('does not dedupe a different version', async () => {
+    primeDb(policyRow(ARMED), {
+      inFlight: [{ payload: { name: 'Unwanted App', version: '0.9', source: 'device_software_tab' } }],
+    });
+
+    const result = await processRemediateDevice({ type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID, trigger: 'auto' });
+
+    expect(result.commandsQueued).toBe(1);
+    expect(queueCommandMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('dedupes against a pending command created 30 hours ago: the lookback covers the delivery window, from any source', async () => {
+    primeDb(policyRow(ARMED));
+    const wheres: unknown[] = [];
+    const prime = selectMock.getMockImplementation()!;
+    selectMock.mockImplementation((...args: unknown[]) => {
+      const inner = prime(...(args as [])) as any;
+      const whereOf = inner.where;
+      inner.from = () => inner;
+      inner.where = (condition: unknown) => { wheres.push(condition); return whereOf(condition); };
+      return inner;
+    });
+
+    await processRemediateDevice({ type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID, trigger: 'auto' });
+
+    // The in-flight read is the one that names software_uninstall.
+    const inFlight = wheres.map((condition) => walkCondition(condition)).find((walk) => walk.text.includes("('pending', 'sent')"));
+    expect(inFlight).toBeDefined();
+    const cutoff = inFlight!.dates[0]!;
+    expect(Date.now() - cutoff.getTime()).toBeGreaterThan(30 * 60 * 60 * 1000);
+    // Standard window (168 h) plus the 30-minute uninstall execution timeout.
+    expect(Date.now() - cutoff.getTime()).toBeGreaterThanOrEqual((168 * 60 + 30) * 60 * 1000 - 5_000);
+    // No policyId filter: a command from any source counts.
+    expect(inFlight!.text).not.toContain('policyId');
+  });
+});
+
 describe('scheduleSoftwareRemediation — trigger propagation (#3543)', () => {
   it('defaults to the gated automatic trigger when the caller passes no options', async () => {
     await scheduleSoftwareRemediation(POLICY_ID, [DEVICE_ID]);

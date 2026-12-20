@@ -161,3 +161,114 @@ describe('processCheckPolicy — the cooldown stamp is written at dispatch, not 
     expect(pendingWrites[0]).not.toHaveProperty('lastRemediationAttempt');
   });
 });
+
+describe('processCheckPolicy — uninstall attempt limit and gave_up (#14640 W1, OD-7)', () => {
+  const LONG_AGO = new Date(Date.now() - 24 * 60 * 60 * 1000);
+
+  it('queues below the limit', async () => {
+    primePass({ existing: { remediationStatus: 'failed', lastRemediationAttempt: LONG_AGO, uninstallRemediationAttempts: 4 } });
+
+    const result = await runPass();
+
+    expect(result.remediationQueued).toBe(1);
+    expect(upserted().remediationStatus).toBeUndefined();
+  });
+
+  it('at 5 sets remediation_status gave_up and stops queueing', async () => {
+    primePass({ existing: { remediationStatus: 'failed', lastRemediationAttempt: LONG_AGO, uninstallRemediationAttempts: 5 } });
+
+    const result = await runPass();
+
+    expect(result.remediationQueued).toBe(0);
+    expect(scheduleUninstallMock).not.toHaveBeenCalled();
+    expect(upserted().remediationStatus).toBe('gave_up');
+  });
+
+  it('waits for the fifth attempt still in flight before giving up', async () => {
+    primePass({ existing: { remediationStatus: 'pending', lastRemediationAttempt: LONG_AGO, uninstallRemediationAttempts: 5 } });
+
+    await runPass();
+
+    expect(scheduleUninstallMock).not.toHaveBeenCalled();
+    expect(upserted().remediationStatus).toBeUndefined();
+    expect(auditMock.mock.calls.map((call) => call[0].action)).not.toContain('remediation_gave_up');
+  });
+
+  it('writes remediation_gave_up once on the transition', async () => {
+    primePass({ existing: { remediationStatus: 'failed', lastRemediationAttempt: LONG_AGO, uninstallRemediationAttempts: 5 } });
+    await runPass();
+    const gaveUp = auditMock.mock.calls.map((call) => call[0]).filter((input) => input.action === 'remediation_gave_up');
+    expect(gaveUp).toHaveLength(1);
+    expect(gaveUp[0]).toMatchObject({
+      policyId: POLICY_ID,
+      deviceId: 'device-1',
+      actor: 'system',
+      details: expect.objectContaining({ attempts: 5, maxAttempts: 5 }),
+    });
+
+    vi.clearAllMocks();
+    resolveDeviceIdsMock.mockResolvedValue(['device-1']);
+    primePass({ existing: { remediationStatus: 'gave_up', lastRemediationAttempt: LONG_AGO, uninstallRemediationAttempts: 5 } });
+    await runPass();
+    expect(auditMock.mock.calls.map((call) => call[0].action)).not.toContain('remediation_gave_up');
+  });
+
+  it('a gave_up row is not re-queued by the cooldown', async () => {
+    primePass({ existing: { remediationStatus: 'gave_up', lastRemediationAttempt: LONG_AGO, uninstallRemediationAttempts: 5 } });
+
+    const result = await runPass();
+
+    expect(result.remediationQueued).toBe(0);
+    expect(scheduleUninstallMock).not.toHaveBeenCalled();
+    expect(upserted().remediationStatus).toBe('gave_up');
+  });
+
+  it('resets to 0 when no armed unauthorized violation is left', async () => {
+    primePass({
+      existing: { remediationStatus: 'gave_up', lastRemediationAttempt: LONG_AGO, uninstallRemediationAttempts: 5 },
+      inventory: [],
+    });
+
+    await runPass();
+
+    expect(upserted().uninstallRemediationAttempts).toBe(0);
+    // Compliant again: the give-up is over.
+    expect(upserted().remediationStatus).toBe('completed');
+  });
+
+  it('resets to 0 and clears gave_up when the policy is disarmed', async () => {
+    primePass({
+      policy: { ...ARMED_BLOCKLIST, enforceMode: false },
+      existing: { remediationStatus: 'gave_up', lastRemediationAttempt: LONG_AGO, uninstallRemediationAttempts: 5 },
+    });
+
+    await runPass();
+
+    expect(scheduleUninstallMock).not.toHaveBeenCalled();
+    expect(upserted().uninstallRemediationAttempts).toBe(0);
+    expect(upserted().remediationStatus).toBe('none');
+  });
+
+  it('leaves the counter alone while the device is still armed and below the limit', async () => {
+    primePass({ existing: { remediationStatus: 'failed', lastRemediationAttempt: new Date(), uninstallRemediationAttempts: 2 } });
+
+    await runPass();
+
+    expect(upserted().uninstallRemediationAttempts).toBeUndefined();
+  });
+
+  it('reads the limit per pass from SOFTWARE_UNINSTALL_REMEDIATION_MAX_ATTEMPTS', async () => {
+    const previous = process.env.SOFTWARE_UNINSTALL_REMEDIATION_MAX_ATTEMPTS;
+    process.env.SOFTWARE_UNINSTALL_REMEDIATION_MAX_ATTEMPTS = '2';
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      primePass({ existing: { remediationStatus: 'failed', lastRemediationAttempt: LONG_AGO, uninstallRemediationAttempts: 2 } });
+      await runPass();
+      expect(upserted().remediationStatus).toBe('gave_up');
+    } finally {
+      warn.mockRestore();
+      if (previous === undefined) delete process.env.SOFTWARE_UNINSTALL_REMEDIATION_MAX_ATTEMPTS;
+      else process.env.SOFTWARE_UNINSTALL_REMEDIATION_MAX_ATTEMPTS = previous;
+    }
+  });
+});
