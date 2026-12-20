@@ -405,7 +405,8 @@
       "patches": "Parches",
       "vendorUpdates": "Actualizaciones de fabricante",
       "jobs": "Trabajos",
-      "updateRings": "Actualizar anillos"
+      "updateRings": "Actualizar anillos",
+      "missingApps": "Apps faltantes"
     },
     "actions": {
       "runScan": "Ejecutar escaneo",
@@ -769,5 +770,38 @@
     },
     "pickOrganizationToRefresh": "Selecciona una organización para determinar la política de actualizaciones de fabricante de los dispositivos que aparecen En evaluación.",
     "refreshError": "No se pudieron actualizar los estados de las actualizaciones de fabricante. Los recuentos no están disponibles."
+  },
+  "missingApps": {
+    "presetLabel": "App faltante después de una actualización",
+    "empty": "Ningún dispositivo tiene una app faltante después de una actualización."
+  },
+  "brokenInstall": {
+    "title": "Falta {{name}} después de una actualización a {{failedVersion}} (era {{fromVersion}}).",
+    "titleNoPrevious": "Falta {{name}} después de una actualización a {{failedVersion}}.",
+    "restoreFailed": "Breeze intentó restaurar {{fromVersion}} y no pudo.",
+    "loadFailed": "No se pudo comprobar si faltan apps en este dispositivo.",
+    "actions": {
+      "reinstall": "Reinstalar {{fromVersion}}",
+      "latest": "Instalar la más reciente",
+      "recheck": "Volver a comprobar",
+      "dismiss": "Descartar"
+    },
+    "dismissConfirm": {
+      "title": "¿Descartar esta alerta?",
+      "message": "La app debía eliminarse."
+    },
+    "toasts": {
+      "repairQueued": "Reinstalación en cola. El dispositivo informará el resultado.",
+      "recheckQueued": "Nueva comprobación en cola. El dispositivo informará el resultado.",
+      "dismissed": "Descartada."
+    },
+    "errors": {
+      "agentTooOld": "Actualice el agente de Breeze en este dispositivo para reparar desde aquí.",
+      "mfaRequired": "Reinstalar o volver a comprobar requiere una sesión iniciada con autenticación de dos factores. Inicie sesión de nuevo con su segundo factor.",
+      "notOpen": "Esta alerta ya está cerrada.",
+      "previousVersionUnknown": "No se conoce la versión que tenía el dispositivo antes de la actualización. Instale la más reciente.",
+      "failed": "La acción falló. Inténtelo de nuevo."
+    },
+    "refreshFailed": "No se pudo actualizar esta lista. Lo que se muestra puede estar desactualizado."
   }
 }

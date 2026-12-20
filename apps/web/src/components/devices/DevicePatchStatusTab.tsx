@@ -25,6 +25,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import type { OSType } from './deviceTypes';
 import PatchInstallHistory from '../patches/PatchInstallHistory';
 import DeviceVendorUpdatesSection from './DeviceVendorUpdatesSection';
+import BrokenInstallBanner from './BrokenInstallBanner';
 import { widthPercentClass } from '@/lib/utils';
 import { isDateOnly, parseDateOnly } from '@/lib/dateOnly';
 import { formatDateTime as formatDateTimeCentral } from '@/lib/dateTimeFormat';
@@ -1463,6 +1464,9 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
 
   return (
     <div className="space-y-6">
+      {/* An app a winget update left missing (#14129) */}
+      <BrokenInstallBanner deviceId={deviceId} />
+
       {/* ================================================================ */}
       {/* Patch Controls                                                   */}
       {/* ================================================================ */}

@@ -405,7 +405,8 @@
       "patches": "Patch",
       "vendorUpdates": "Aggiornamenti del produttore",
       "jobs": "Job",
-      "updateRings": "Anelli di aggiornamento"
+      "updateRings": "Anelli di aggiornamento",
+      "missingApps": "App mancanti"
     },
     "actions": {
       "runScan": "Esegui scansione",
@@ -769,5 +770,38 @@
     },
     "pickOrganizationToRefresh": "Seleziona un’organizzazione per determinare il criterio degli aggiornamenti del produttore dei dispositivi mostrati In valutazione.",
     "refreshError": "Impossibile aggiornare gli stati degli aggiornamenti del produttore. I conteggi non sono disponibili."
+  },
+  "missingApps": {
+    "presetLabel": "App mancante dopo un aggiornamento",
+    "empty": "Nessun dispositivo ha un'app mancante dopo un aggiornamento."
+  },
+  "brokenInstall": {
+    "title": "{{name}} manca dopo un aggiornamento a {{failedVersion}} (era {{fromVersion}}).",
+    "titleNoPrevious": "{{name}} manca dopo un aggiornamento a {{failedVersion}}.",
+    "restoreFailed": "Breeze ha provato a ripristinare {{fromVersion}} senza riuscirci.",
+    "loadFailed": "Impossibile verificare le app mancanti su questo dispositivo.",
+    "actions": {
+      "reinstall": "Reinstalla {{fromVersion}}",
+      "latest": "Installa l'ultima versione",
+      "recheck": "Ricontrolla",
+      "dismiss": "Ignora"
+    },
+    "dismissConfirm": {
+      "title": "Ignorare questo avviso?",
+      "message": "L'app doveva essere rimossa."
+    },
+    "toasts": {
+      "repairQueued": "Reinstallazione in coda. Il dispositivo segnalerà il risultato.",
+      "recheckQueued": "Ricontrollo in coda. Il dispositivo segnalerà il risultato.",
+      "dismissed": "Ignorato."
+    },
+    "errors": {
+      "agentTooOld": "Aggiorna l'agente Breeze su questo dispositivo per riparare da qui.",
+      "mfaRequired": "Reinstallare o ricontrollare richiede una sessione con autenticazione a due fattori. Accedi di nuovo con il secondo fattore.",
+      "notOpen": "Questo avviso è già chiuso.",
+      "previousVersionUnknown": "La versione che il dispositivo aveva prima dell'aggiornamento non è nota. Installa invece l'ultima versione.",
+      "failed": "Azione non riuscita. Riprova."
+    },
+    "refreshFailed": "Impossibile aggiornare questo elenco. Quanto mostrato potrebbe non essere aggiornato."
   }
 }
