@@ -59,7 +59,7 @@ describe('every fixed value of the filter catalog reads as a label', () => {
     expect(summarizeCondition(field('status'), { field: 'status', operator: 'equals', value: 'online' })).toBe('Status is Online');
     expect(summarizeCondition(field('osType'), { field: 'osType', operator: 'equals', value: 'windows' })).toBe('OS Type is Windows');
     expect(summarizeCondition(field('osType'), { field: 'osType', operator: 'in', value: ['macos', 'linux'] })).toBe('OS Type is any of macOS, Linux');
-    expect(describeFilterConditions(and({ field: 'osType', operator: 'equals', value: 'macos' }))).toEqual(['OS Type equals macOS']);
+    expect(describeFilterConditions(and({ field: 'osType', operator: 'equals', value: 'macos' }))).toEqual(['OS Type is macOS']);
   });
 
   it('a field’s own labels come first, and a value no label covers reads as it is', () => {
@@ -116,7 +116,7 @@ describe('yes/no values held as text', () => {
       for (const f of YES_NO_FIELDS) {
         const condition = { field: f.key, operator: 'equals', value } as FilterCondition;
         expect(summarizeCondition(f, condition)).toBe(`${f.label} is ${word}`);
-        expect(describeFilterConditions(and(condition))).toEqual([`${f.label} equals ${word}`]);
+        expect(describeFilterConditions(and(condition))).toEqual([`${f.label} is ${word}`]);
       }
     },
   );

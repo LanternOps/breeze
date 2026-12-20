@@ -31,7 +31,7 @@ describe('software version filters', () => {
     const field = versionField();
     render(<OperatorSelector value="below" operators={field.operators} fieldType={field.type} onChange={vi.fn()} />);
     expect(screen.getAllByRole('option').map(o => [o.getAttribute('value'), o.textContent])).toEqual([
-      ['below', 'below'], ['atLeast', 'at least'], ['equals', 'equals']
+      ['below', 'below'], ['atLeast', 'at least'], ['equals', 'is']
     ]);
     expect(FILTER_FIELDS.find(f => f.key === 'software.vendor')?.operators).toEqual(['contains', 'equals']);
     expect(FILTER_FIELDS.filter(f => f.operators.some(op => op === 'below' || op === 'atLeast')).map(f => f.key)).toEqual(['software.version']);
