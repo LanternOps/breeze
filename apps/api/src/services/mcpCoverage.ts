@@ -960,6 +960,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'unifi/index.ts': { gap: '#6779' },
   'unifi/keys.ts': { exempt: 'vendor_console_admin', note: 'adds, replaces, renames and removes the UniFi Site Manager API keys (#12278); stores and rotates vendor API keys, like edr/connections.ts' },
   'updateRings.ts': { tools: ['manage_update_rings'] },
+  'userDashboardGroups.ts': { exempt: 'identity', note: "The device groups the signed-in user shows on their own dashboard." },
   'userListPreferences.ts': { exempt: 'identity', note: "The signed-in user's own list column, page-size and sort preferences." },
   'userRisk.ts': { tools: ['get_fleet_health', 'get_user_risk_scores', 'get_user_risk_detail', 'assign_security_training'] },
   'users.ts': { tools: ['list_users', 'get_user'] }, // W18 (#6789): every user write stays identity (W18-1); /me/* self-service has no tool
