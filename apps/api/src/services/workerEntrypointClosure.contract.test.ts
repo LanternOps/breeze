@@ -122,6 +122,8 @@ const EXPECTED_NAMES = [
   'brokenInstallSweep',
   // #14135: instance advisories for third-party patch versions.
   'patchAdvisoryAggregator',
+  // #14137: hourly pull of the signed patch advisory feed.
+  'patchAdvisoryFeedSync',
   'discoveryWorker', 'networkBaselineWorker', 'snmpWorker', 'monitorWorker',
   // #5291 W04 — dispatches `script` monitors' diagnostic probes.
   'monitorScriptWorker',

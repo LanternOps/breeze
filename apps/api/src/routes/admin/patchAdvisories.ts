@@ -5,6 +5,8 @@
  *   GET  /admin/patch-advisories[?state=]      every advisory, any state, with counts computed now
  *   POST /admin/patch-advisories/:id/activate  candidate → active (MFA, audited)
  *   POST /admin/patch-advisories/:id/withdraw  candidate | active → withdrawn, reason required (MFA, audited)
+ *   GET  /admin/patch-advisories/feed-status   the signed feed's configuration (never a key) and cursor
+ *   POST /admin/patch-advisories/feed-sync     queue one feed sync now (MFA, audited) (#14137)
  *
  * Mounted under `platformAdminMiddleware` (routes/admin/index.ts). `patch_advisories` is
  * instance-level and system-only for everything but active and withdrawn rows, so every read and
@@ -28,6 +30,9 @@ import { buildAuditLogParams } from '../../services/auditEvents';
 import { markRequestAuditWritten } from '../../services/auditRequestTracking';
 import { eligiblePartnerPredicate } from '../../services/patchAdvisories/eligibility';
 import { advisoryThresholds } from '../../services/patchAdvisories/thresholds';
+import { readPatchAdvisoryFeedConfig } from '../../services/patchAdvisories/feedConfig';
+import { readPatchAdvisoryFeedStatus } from '../../services/patchAdvisories/feedSync';
+import { enqueuePatchAdvisoryFeedSyncNow } from '../../jobs/patchAdvisoryFeedSync';
 
 export const patchAdvisoryAdminRoutes = new Hono();
 
@@ -306,3 +311,47 @@ patchAdvisoryAdminRoutes.post(
     return c.json({ data: toTransitionResponse(outcome.row) });
   },
 );
+
+// GET /admin/patch-advisories/feed-status (#14137, spec §10.3)
+patchAdvisoryAdminRoutes.get('/feed-status', async (c) => {
+  return c.json({ data: await readPatchAdvisoryFeedStatus() });
+});
+
+// POST /admin/patch-advisories/feed-sync (#14137, spec §10.3). Queues one run on the sync job's
+// queue rather than fetching here, so the feed's network time is never spent inside this request's
+// transaction. The result appears in feed-status.
+patchAdvisoryAdminRoutes.post('/feed-sync', requireMfa(), async (c) => {
+  const config = readPatchAdvisoryFeedConfig();
+  if (!config.enabled) {
+    return c.json({ error: 'The patch advisory feed is switched off (PATCH_ADVISORY_FEED_ENABLED)', code: 'feed_disabled' }, 409);
+  }
+  if (!config.configured) {
+    return c.json({ error: 'No patch advisory feed URL or feed key is configured', code: 'feed_not_configured' }, 409);
+  }
+  try {
+    if (!(await enqueuePatchAdvisoryFeedSyncNow())) {
+      return c.json({ error: 'The patch advisory feed is off or not configured', code: 'feed_not_configured' }, 409);
+    }
+  } catch (err) {
+    console.error('[patchAdvisories] could not queue a feed sync', err);
+    return c.json({ error: 'Could not queue the feed sync; try again', code: 'queue_unavailable' }, 503);
+  }
+
+  const auth = c.get('auth');
+  await withAdminSystemScope(async () => {
+    const { actorType = 'user', partnerId: _partnerId, trigger: _trigger, ...audit } = buildAuditLogParams(c, {
+      orgId: null,
+      action: 'patch.advisory.feed_sync',
+      resourceType: 'patch_advisory',
+      resourceName: 'Signed patch advisory feed',
+      actorType: 'user',
+      actorId: auth.user.id,
+      actorEmail: auth.user.email,
+      result: 'success',
+      details: { queued: true },
+    });
+    await db.insert(auditLogs).values({ actorType, ...audit, orgId: null, partnerId: null });
+  }, 'patchAdvisory.feedSync');
+  markRequestAuditWritten();
+  return c.json({ data: { queued: true } }, 202);
+});

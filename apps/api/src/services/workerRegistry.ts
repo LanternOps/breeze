@@ -324,6 +324,21 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     },
   },
   {
+    // #14129 W5a (#14137): hourly pull of the signed patch advisory feed (scheduled only when a
+    // feed URL and key are configured). A few outbound GETs (manifest, signature, new pages), then
+    // patch_advisories and signed_feed_cursors in one system transaction; no command, no socket,
+    // so `global`.
+    name: 'patchAdvisoryFeedSync',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/patchAdvisoryFeedSync');
+      return {
+        init: m.initializePatchAdvisoryFeedSyncWorker,
+        shutdown: m.shutdownPatchAdvisoryFeedSyncWorker,
+      };
+    },
+  },
+  {
     name: 'fleetFindingsWorker',
     placement: 'global',
     load: async () => {

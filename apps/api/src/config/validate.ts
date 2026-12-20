@@ -732,6 +732,21 @@ const envObjectSchema = z
       .string()
       .optional()
       .describe('Optional JSON object overriding the advisory thresholds; invalid JSON falls back to defaults.'),
+    // Signed patch advisory feed (#14129, wave #14137): read by jobs/patchAdvisoryFeedSync. Off
+    // until both a URL and a key are set; a bad value only makes the sync reject, so never
+    // boot-refused.
+    PATCH_ADVISORY_FEED_ENABLED: z
+      .string()
+      .optional()
+      .describe('Kill switch for the patch advisory feed sync: unset, true, 1, yes or on = on; any other value turns it off.'),
+    PATCH_ADVISORY_FEED_URL: z
+      .string()
+      .optional()
+      .describe('https URL of the directory holding the feed manifest.json; unset = no feed, no request.'),
+    PATCH_ADVISORY_FEED_PUBLIC_KEYS: z
+      .string()
+      .optional()
+      .describe("Comma-separated Ed25519 public keys of the feed's signer (never the release-signing keys); unset = no feed, no request."),
     TICKET_IMPORT_MAX_BYTES_PER_HOUR: z
       .string()
       .optional()

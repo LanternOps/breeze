@@ -478,6 +478,20 @@ Breeze prunes its own operational tables nightly so a long-running instance does
 | `DEVICE_SESSION_RETENTION_MAX_BATCHES` | `100` | Maximum batches per nightly run |
 | `DEVICE_SESSION_RETENTION_ENFORCE` | `false` | `true` or `1` (any letter case) turns deletion on; unset, empty or anything else keeps the job report-only: it counts eligible rows, logs a `REPORT-ONLY` line and sets `breeze_retention_rows_eligible`, and deletes nothing. See [Report-only retention jobs](#report-only-retention-jobs) |
 
+### Patch advisory feed
+
+The API can pull a signed feed of third-party patch advisories ("this version of this winget package is doing damage"). Once an hour (at minute 46) it makes plain HTTPS GET requests for `manifest.json`, `manifest.json.ed25519` and only the entry pages it has not applied yet. The requests carry no query string and nothing that identifies your instance: the only headers are `Host` and the fixed `User-Agent: Breeze-RMM`. Nothing is sent. Redirects are followed only to public addresses. Limits: 1 MiB for the manifest, 4 MiB per page, 30 seconds per request.
+
+The feed is off until you set both `PATCH_ADVISORY_FEED_URL` and `PATCH_ADVISORY_FEED_PUBLIC_KEYS`. There is no default URL and no default key, so an unconfigured instance never makes a request. To switch it off, set `PATCH_ADVISORY_FEED_ENABLED=false` (or unset the URL or the keys) and restart the API.
+
+The signature is checked over the manifest's exact bytes before anything is parsed. Each page must match its declared size and SHA-256, and sequence numbers must not go backwards or skip. If any check fails, nothing is applied and the last good state is kept. The error is shown to platform admins at `GET /admin/patch-advisories/feed-status`, and an ops alert (`OPS_ALERT_WEBHOOK_URL` / `OPS_ALERT_EMAIL`) is sent only when the error text changes. Entries become `active` advisories, enforced like an automatic hold: a partner can release the version for itself, and a platform admin can withdraw the advisory. Entries carry their own expiry, so a feed that stops updating cannot hold a version for ever. A package that is not in your winget package index is ignored. A platform admin can queue a sync now with `POST /admin/patch-advisories/feed-sync` (MFA required, audited).
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `PATCH_ADVISORY_FEED_ENABLED` | `true` | Kill switch. Unset, empty, `true`, `1`, `yes` or `on` (any letter case) keeps it on; any other value turns the sync off and removes its schedule (an unrecognised value also logs a warning). It still does nothing until the URL and a key are set. |
+| `PATCH_ADVISORY_FEED_URL` | _(unset)_ | The https URL of the directory that holds `manifest.json`. The signature file and entry pages are fetched from beside it. |
+| `PATCH_ADVISORY_FEED_PUBLIC_KEYS` | _(unset)_ | Comma-separated Ed25519 public keys of the feed's signer. Each is a base64 raw 32-byte key, a base64 SPKI DER key, or a PEM public key. These are the feed's own keys: `RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS` is never accepted for the feed, and feed keys are never accepted for release manifests. |
+
 Audit-log retention is **not** set here — it is a per-organization policy an operator saves in the app. See [Audit Logs → Retention](/reference/audit-logs/#retention-policies).
 
 #### Report-only retention jobs
