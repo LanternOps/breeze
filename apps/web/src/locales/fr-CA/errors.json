@@ -20,6 +20,7 @@
   "RACE_LOST": "Quelqu'un d'autre a déjà traité cette demande",
   "RE_ENROLLMENT_REQUIRED": "Cet appareil doit être réinscrit",
   "SOFTWARE_INVENTORY_LOCK_TIMEOUT": "La mise à jour de l'inventaire logiciel est occupée pour le moment : réessayez dans un instant",
+  "SOFTWARE_RULE_KEY_MODE_MISMATCH": "Une règle utilise un paramètre que le mode de cette politique ne prend pas en charge. « Autorisé, non requis » s'applique uniquement aux listes d'autorisation.",
   "TICKET_TRIAGE_DISABLED": "Les suggestions de triage par IA sont désactivées pour cette organisation",
   "TICKET_TRIAGE_UNAVAILABLE": "Aucune suggestion de triage par IA n'est disponible pour ce billet pour le moment",
   "TICKET_TRIAGE_PRIORITY_MISMATCH": "La priorité suggérée a changé : vérifiez-la à nouveau avant de l'appliquer",

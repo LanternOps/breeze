@@ -233,3 +233,6 @@ export * from './deviceBulkActions';
 // Per-request device cap of the device group membership routes. Leaf module.
 export * from './groupMembership';
 export * from './channelTemplatePlaceholders';
+
+// Multi-select bulk action caps (#7947)
+export * from './bulkActionCaps';

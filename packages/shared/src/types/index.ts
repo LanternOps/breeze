@@ -1115,3 +1115,19 @@ export * from './siteSummary';
 
 // Third-party patch outcomes (#14129)
 export * from './patchOutcome';
+
+// Multi-select bulk actions (#7947)
+// `BulkActionResult` is already exported by ./vulnerability; the new generic shape
+// is exported from the barrel as `BulkActionBatchResult` (import './bulkActions' directly for the original name).
+export type {
+  BulkItemOutcome,
+  BulkActionResult as BulkActionBatchResult,
+  SoftwareTitleKey,
+  SoftwareTitleBulkAction,
+  SoftwareTitleBulkCode,
+  ScriptBulkCode,
+  FlowBulkCode,
+  MonitorBulkCode,
+  BackupJobBulkCode,
+  SoftwareTitleSkipReason,
+} from './bulkActions';

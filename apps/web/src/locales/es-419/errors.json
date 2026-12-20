@@ -20,6 +20,7 @@
   "RACE_LOST": "Otra persona ya gestionó esta solicitud",
   "RE_ENROLLMENT_REQUIRED": "Este dispositivo debe volver a inscribirse",
   "SOFTWARE_INVENTORY_LOCK_TIMEOUT": "La actualización del inventario de software está ocupada en este momento: inténtalo de nuevo en unos instantes",
+  "SOFTWARE_RULE_KEY_MODE_MISMATCH": "Una regla usa un ajuste que el modo de esta política no admite. \"Permitido, no obligatorio\" se aplica solo a las listas de permitidos.",
   "TICKET_TRIAGE_DISABLED": "Las sugerencias de triaje con IA están desactivadas para esta organización",
   "TICKET_TRIAGE_UNAVAILABLE": "No hay ninguna sugerencia de triaje con IA disponible para este ticket en este momento",
   "TICKET_TRIAGE_PRIORITY_MISMATCH": "La prioridad sugerida cambió: revísala de nuevo antes de aplicarla",

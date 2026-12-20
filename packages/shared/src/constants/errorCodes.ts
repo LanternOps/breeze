@@ -172,6 +172,9 @@ export const ERROR_CODES = {
   // No organization got a deployment; the 200 body (success false) carries
   // each organization's outcome, and the same request id may be sent again.
   FLEET_DEPLOYMENT_NOT_CREATED: 'FLEET_DEPLOYMENT_NOT_CREATED',
+  // A software policy rule carries a key that only another mode reads (permittedOnly
+  // outside an allowlist); the answer is 400 and nothing was saved.
+  SOFTWARE_RULE_KEY_MODE_MISMATCH: 'SOFTWARE_RULE_KEY_MODE_MISMATCH',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;
