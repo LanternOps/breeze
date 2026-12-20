@@ -1,6 +1,7 @@
 ---
 title: Assign configuration policies by dynamic device group
-status: Draft for the owner's review. Code claims checked against main 0f2244aa67 (2026-12-19)
+status: Approved. Decisions ruled 2026-12-19 (section 8). Code claims checked against main 0f2244aa67 (2026-12-19)
+plan: docs/superpowers/plans/devices/2026-12-19-policy-assignment-by-dynamic-group.md
 date: 2026-12-19
 issues: "#8957 (this spec)"
 related: "#13119 (parent epic), #10498 / #10521 (partner-wide groups), #7414 (tag filter, held on precedence), #9179 / #9215 (group exclusion), #9900 / #13824 (reviewed membership), #13117 / #13184 (groups absorb saved filters), #13453 (save as group in target pickers), #13852 (one device list), #13870 (group evaluation cost)"
@@ -33,8 +34,9 @@ treat these passages as replaced by this section.
   its comments: "Accepted, needs a spec: assignment-level filters, relaxing `config_assignments_unique`",
   "this issue owns the assignment filter and the resolvers", and "it remains the per-assignment filter,
   complementary to a reusable group, as ruled in #10498".
-- #7414 body: a tag column on the assignment. A tag rule on a partner-wide group replaces it (§3);
-  whether #7414 closes depends on Decision 1.
+- #7414 body: a tag column on the assignment. A tag rule on a partner-wide group replaces it (§3).
+  Per Decision 1 as ruled, #7414 counts as delivered through a partner-wide tags group. This feature
+  neither closes nor comments on it.
 - `docs/superpowers/specs/devices/2026-12-04-device-groups-absorb-saved-filters-spec.md:6` (frontmatter
   "#8957 (per-assignment filters)") and `:383` ("Per-assignment filters (#8957), complementary as ruled
   in #10498").
@@ -108,7 +110,10 @@ notice appears (`TargetPicker.tsx:197-201, 229-232`). Pattern and gating are cop
 `apps/web/src/components/filters/DeviceTargetSelector.tsx:313-345, 525-560`, including
 `PartnerGroupCreateGate`. No new endpoint: the dialog calls `POST /groups`.
 
-- Shown only with `devices:write` (Decision 2). The server stays authoritative.
+- Shown on the Device Groups page gate (Decision 2): `devices:write`, plus `canCreatePartnerGroup`
+  (`apps/web/src/components/devices/partnerGroups.ts:29-36`, the web side of
+  `canManagePartnerWidePolicies`) for a partner-wide group. MFA is asked by the save, as on that page.
+  The server stays authoritative.
 - Owner follows the picker's context (Decision 3), and the button says which: **New partner-wide
   group** (`partnerOnly`) on a partner-wide policy with no organization chosen; **New group in
   <organization>** (`ownerOrgId`) inside a chosen organization or on an org policy. The owner comes
@@ -119,54 +124,88 @@ notice appears (`TargetPicker.tsx:197-201, 229-232`). Pattern and gating are cop
 - A new partner-wide group starts with 0 members and is evaluated after commit
   (`apps/api/src/services/deviceGroupSave.ts:1092-1093`); its row shows "Evaluating" from the group's
   evaluation state until the first result.
-- Site-restricted users: an org group create needs a permitted `siteId` (`groups.ts:750-752`). The plan
-  checks whether the dialog supplies one for such a user; if not, W2 hides the button for them rather
-  than offering a save that answers 403.
+- Site-restricted users: an org group create needs a permitted `siteId` (`groups.ts:750-752`). Checked
+  for the plan: the dialog sends no `siteId` (no site field in `DeviceGroupFormDialog.tsx`), and the
+  web does not hold a caller's site allowlist (`allowedSiteIds` appears in `apps/web/src` only in the
+  site settings), so the button cannot be hidden for them alone. It follows the Device Groups page,
+  which shows Create to the same user and answers the same 403 through `runAction`. Such a user could
+  not assign an org-wide group anyway: a group with no permitted single site is not a target they may
+  name (`configurationPolicy.ts:4045-4068`). A site field in the dialog is a follow-up, not this
+  feature.
 
 ### 5.2 Per-assignment preview
 
 Each row in **Applies to** shows how many devices it reaches, as a link that opens the Devices list on
-that set (`docs/agents/ui-coherence.md` rule 5). No new API (Decision 5): the web composes
-`POST /devices/query` (`apps/api/src/routes/devices/query.ts`; schema
-`packages/shared/src/validators/deviceList.ts:74-106`) with `includeTotal` and the smallest page:
+that set (`docs/agents/ui-coherence.md` rule 5). No new API route (Decision 5, ruled (a)). The count is
+the Devices list's own query, read through `POST /devices/query/counts`
+(`apps/api/src/services/deviceListQuery/counts.ts:1-29`), which counts the list's matching set "so a tile
+and the list under the matching quick filter cannot disagree: both are the one compiled query". The
+link carries the same filter, built with `devicesListHref`
+(`apps/web/src/components/devices/list/devicesHref.ts:28-31`):
 
-- scope from the row: organization `orgIds`, site `siteIds`, device group `groupIds`, partner none
-  (every organization the user can see); a device row needs no query;
+- the row's set as a filter condition on its own id: organization `orgId equals`, site
+  `siteId equals`, device group `groupId equals` (`groupReference`, the condition the review list
+  recognises); a partner row adds none; a device row has no count (its name is the link);
 - the row's role and OS as `deviceRole in` / `osType in` conditions;
-- the link is `openInDevicesHref` with the same filter
-  (`apps/web/src/components/devices/list/DeviceListView.tsx:351-359`).
+- class `agent`, as the Devices list reads by default;
+- the context the Devices list will open the link in: the row's organization, pinned in the link
+  (`orgId=`), when the row belongs to one organization; otherwise (a partner row, a partner-wide
+  group) the org switcher's current context, which the link leaves unchanged, and the row then names
+  the organization when the switcher holds one.
 
-For a device group the count is the group's stored members, which is what the Devices list shows for
-it. When the group is reviewed and the policy has features that run on the device, the row adds the
-admitted count from the verdict read it already makes
-(`packages/shared/src/types/deviceGroupExecution.ts:31-51`): "42 devices in this group; features that
-run on the device apply to the 30 admitted". That number is group-wide; on a stored row that also has
-role or OS, the plan checks whether the list's admission projection
-(`apps/api/src/services/deviceListQuery/projections/admission.ts`) can narrow it, else the line says
-"in this group". Counts say "devices you can see", like `ReachCount.tsx`.
+**What a caller sees on the row.** The counts route runs the list's scope rules for the caller
+(`apps/api/src/services/deviceListQuery/scope.ts:58-86`): only organizations the caller may reach
+(`auth.orgCondition`), and for a site-restricted caller only its allowed sites, with an empty allowlist
+counting nothing and a named site outside it answered 403. Named groups must be readable by the caller
+or the request is 404 (`deviceListQuery/groups.ts:56-72`; an org-wide or partner-wide group, whose
+`siteId` is null, is unreadable to a site-restricted caller: `groupSiteAccess.ts:13-19`). A
+site-restricted user is shown only the rows they may name: `GET /:id/assignments` drops organization and
+partner rows and any group without a permitted single site
+(`configPolicyLegibleAssignments.ts:44-54`, `configurationPolicy.ts:4008-4068`), and the panel says how
+many rows are hidden (`AppliesToPanel.tsx:359-364`). On the rows they do see (their sites, groups bound
+to one of their sites, whose members are kept inside that site: `deviceGroupSave.ts:721`, and devices)
+the count is that set within their sites. A row whose count is refused shows "Count unavailable", never
+0. Counts say "devices you can see", like `ReachCount.tsx`.
 
-Known differences from whole-policy reach, stated in the row's tooltip rather than hidden: reach counts
-a reviewed group's admitted devices that no longer match the rule (they have no membership row,
-`executionGroupMembers.ts:253-258`), and monitors that act on the device follow admission while
-detect-only monitors use stored members (`apps/api/src/services/monitors/monitorResolver.ts:36-44`).
-Inferred, the plan checks: the list scope and `resolveAssignmentDevices`
-(`apps/api/src/services/configPolicyAssignmentDevices.ts:120-130, 256-266`) apply the same exclusions
-(ephemeral devices verified in both; the partner holding organization not checked in the list).
+**Reviewed groups.** When the group is reviewed and the policy has features that admission changes (the
+same test `GroupExecutionNotice.tsx:33-46` applies), the row adds the admitted count: "42 devices in
+this group; features that run on the device apply to the 30 admitted". It is read from the same list
+the review link opens (`reviewListHref(groupId, 'admitted')`,
+`apps/web/src/components/devices/admissions/admissionHash.ts:60-66`): the counts route with the
+`admission` projection and `admission.state equals admitted`, the query the Devices list builds for that
+review state (`apps/web/src/components/devices/list/useDeviceListReview.tsx:221-240`). Admitted devices
+the rule no longer matches still run (`removal_proposed`,
+`packages/shared/src/types/deviceGroupExecution.ts:76-86`), so a second linked count "2 proposed for
+removal still apply" shows when there are any. These numbers are group-wide: the review list is active
+only when the list's filter is exactly the group (`useDeviceListReview.tsx:50-53`), so on a stored row
+that also has role or OS the line says "in this group". A caller who may not read the group's review
+list (an organization user and a partner-wide group: `groupAdmissionAccess.ts:31-39`) gets no admitted
+number; the line keeps its wording without one.
+
+Known differences from whole-policy reach, stated in the row's tooltip rather than hidden. Checked for
+the plan by reading both: the list excludes Quick Support devices, devices parked in the partner's
+holding organization, and decommissioned devices (`scope.ts:38-50`), while `resolveAssignmentDevices`
+excludes Quick Support devices and the holding organization at the partner level
+(`configPolicyAssignmentDevices.ts:119-139`) but keeps decommissioned devices. Monitors that act on the
+device follow admission while detect-only monitors use stored members
+(`apps/api/src/services/monitors/monitorResolver.ts:36-44`).
 
 ### 5.3 Copy that explains precedence
 
 The panel's legend already says "Most specific wins, per feature: Device › Device group › Site ›
 Organization › All organizations" (`AppliesToPanel.tsx:380-382`). Add, on the Device group level of
-the picker and on group rows: "A device group assignment outranks site and organization assignments,
+the picker (Decision 1 as ruled: a line on the picker, no "rank as" column): "A device group assignment outranks site and organization assignments,
 including other policies' assignments, for the features this policy sets. Between two groups, the lower
 priority number wins." The existing "Outranked on N devices" read (`GET /:id/precedence`,
 `apps/api/src/routes/configurationPolicies/precedence.ts:20-40`) is unchanged.
 
 ### 5.4 Role and OS on group rows
 
-Per Decision 4: on a device group row the role and OS editor is not offered for a new row; a stored row
-that has values keeps showing them, editable and removable, with "Add role or OS to the group's rule
-instead". Other levels keep the editor. The columns stay. Today, role or OS on a group row narrows the
+Per Decision 4 (ruled (b)): on a device group row the role and OS editor is not offered for a new row,
+nor for a stored group row that has no values; a stored group row that has values keeps showing them,
+editable and removable, with "Add role or OS to the group's rule instead". Whether the editor shows is
+read from the stored row, not the draft, so clearing the last value does not hide it mid-edit.
+Organization, site and partner rows keep the editor. The columns stay. Today, role or OS on a group row narrows the
 group's members (both must match: `configPolicyAssignmentDevices.ts:256-266`).
 
 ### 5.5 Site exclusion
@@ -175,8 +214,16 @@ Per Decision 7: `siteId` gains `notEquals` and `notIn` (today `equals` and `in` 
 `filterFieldCatalog.ts:124`, `filterFields.ts:108`). `site_id` is NOT NULL
 (`apps/api/src/db/schema/devices.ts:19`), so the generic operator (`filterEngine.ts:965-1012`) is
 correct, and `siteId` is server-controlled, so the execution tier does not change. `notIn` with an
-empty list compiles to TRUE (`filterEngine.ts:1003-1009`), so the save refuses an empty site exclusion
-instead of matching every device.
+empty list compiles to TRUE (`filterEngine.ts:1003-1009`), so `validateFilter` refuses an empty site
+exclusion instead of matching every device; every route that takes a rule, and the device list, runs
+that check (`requestRule.ts:143-172`, `deviceListQuery/filter.ts:54-58`). The existing test that pins
+the refusal of site negation (`filterEngine.test.ts:572-576`) flips in the same change.
+
+A site value is typed as an id today: only Device Group carries names in the rule editor
+(`ValueInput.tsx:414-421`; `DeviceGroupFormDialog.tsx:263-274` maps group ids to names). With Decision 7
+ruled (a), the org group dialog maps `siteId` the same way, to the owner organization's sites by name,
+as the independent read asked. The Devices list filter bar and the partner-wide group form keep typed
+ids (a follow-up).
 
 ## 6. Tenancy and data model impact
 
@@ -204,6 +251,34 @@ instead of matching every device.
 - Software version or vendor remediation flows (#10498 thread).
 
 ## 8. Open Decisions
+
+### Rulings (owner, 2026-12-19)
+
+The decision text below is kept as the record of the options. These outcomes govern; where a section
+above changed to match one, it says so.
+
+- **Direction, ruled by the owner.** A configuration policy is assigned to a dynamic device group; no
+  second filter object on the assignment. This supersedes the earlier note on #10498 and section 7 of
+  the device-groups spec (§2).
+- **Decision 1: (a), ruled by the owner.** Group-level ranking is accepted for a slice of an
+  organization. Priority orders groups among themselves. The picker gets a line explaining the ranking
+  (§5.3). No "rank as" column. #7414 counts as delivered through a partner-wide tags group; this feature
+  does not close or comment on it.
+- **Decision 2: (a), author and independent read agreed.** Creating a group from the picker uses the
+  Device Groups page gate, plus the partner-wide policy permission for a partner-wide group (§5.1).
+- **Decision 3: (a), author and independent read agreed.** A partner-wide policy's picker creates a
+  partner-wide group when no organization is chosen, and an organization group inside a chosen
+  organization (§5.1).
+- **Decision 4: (b), ruled by the owner.** The Role and OS columns stay and existing values stay
+  editable, but a new device-group row no longer offers them. Organization and site rows keep them
+  (§5.4).
+- **Decision 5: (a), ruled by the owner.** Each assignment row shows a count plus a link, produced by
+  the same query the Devices list uses, so the count and the list cannot disagree; a reviewed group also
+  shows its admitted count. No new API route for the count (§5.2).
+- **Decision 6: (a), taken as recommended.** Comment on #8957 now; the issue closes when the picker
+  waves ship in a release. It is community-filed: the plan does not close it.
+- **Decision 7: (a), ruled by the owner.** Site "is not" operators are part of this feature: the API
+  wave first, then the web filter list (§5.5).
 
 Advisor quorum: Claude formed the positions below first; Codex (`gpt-6.3-astra`, high, read-only) then
 gave an independent read from the same code pointers, without Claude's recommendations. It agreed on
@@ -262,31 +337,18 @@ exclusion) were checked and folded into §5.
 
 ## 9. Wave plan
 
-Each wave is one PR, independently shippable, API before web. Every web wave adds its strings to all 8
-locales (`en`, `de-DE`, `es-419`, `fr-CA`, `fr-FR`, `it-IT`, `pt-BR`, `tr-TR`) at distinct keys, and runs
-`pnpm pre-pr`, `apps/web/src/lib/i18n/localeParity.test.ts`, `translationCoverage.test.ts`,
-`apps/web/src/lib/__tests__/no-silent-mutations.test.ts` and `no-new-device-tables.test.ts`.
-
-| Wave | Content | Files owned | Tests |
-|---|---|---|---|
-| W1 (API) | `siteId` notEquals / notIn (Decision 7) in the catalog and the device list compiler | `apps/api/src/services/filterFieldCatalog.ts`; `apps/api/src/services/deviceListQuery/filter.ts` and `classes.ts` only if they gate operators | `filterEngine.test.ts` (both operators, empty list); `deviceListQuery/run.test.ts`; `routes/groups_get_create.test.ts` (a group saved with the rule) |
-| W2 (web) | Picker create-in-place (§5.1) and precedence copy (§5.3) | `appliesTo/TargetPicker.tsx`, new `appliesTo/CreateGroupTarget.tsx`; `locales/*/policies.json` keys under `targetPicker.createGroup*`, `targetPicker.groupPrecedence` | `TargetPicker.test.tsx`: hidden without `devices:write`; partner-wide dialog with no org, `ownerOrgId` inside an org; created group is picked and its notice shows; `TargetPicker.verdict.test.tsx` |
-| W3 (web) | Per-assignment preview (§5.2) and role/OS on group rows (§5.4) | `appliesTo/TargetRow.tsx`, `appliesTo/AppliesToPanel.tsx`, new `appliesTo/useAssignmentPreview.ts` and `AssignmentPreview.tsx`; `locales/*/policies.json` keys under `appliesToPanel.preview*`, `appliesToPanel.roleOsOnGroup*` | `useAssignmentPreview.test.ts` (scope per level, role/OS to conditions, empty role list counts 0, partner row); `TargetRow.test.tsx` (link href, admitted line, role/OS hidden on new group row, kept on stored row); `AppliesToPanel.test.tsx` |
-| W4 (web + docs) | `siteId` operators in the web catalog; docs | `apps/web/src/components/filters/filterFields.ts`; `apps/docs/src/content/docs/features/configuration-policies.mdx`, `device-groups.mdx`; release note draft | a FilterBuilder test that site offers the two operators; docs build |
-
-Order: W1, then W4 (needs W1); W2 and W3 in either order (distinct files; distinct locale keys).
+Superseded by the implementation plan:
+`docs/superpowers/plans/devices/2026-12-19-policy-assignment-by-dynamic-group.md`. It holds the waves,
+file ownership, tests and order.
 
 ## 10. Test and rollout notes
 
 - **Rigor:** no migration, no tenancy change, no auth change: red test first, typecheck, targeted
-  tests, one review round. W1 touches the filter compiler, so it also runs the group integration
-  suites listed for `filterEngine` in `.github/scripts/integration-suites.txt`.
+  tests, one review round. W1 touches the filter compiler, so it adds a real-Postgres test of site
+  exclusion in the device list and in group evaluation. `.github/scripts/integration-suites.txt` names no
+  suite for `filterEngine.ts`, so the full integration matrix runs on that PR.
 - **No behaviour change on upgrade:** stored assignments, including group rows with role or OS, resolve
   exactly as before. W3 only changes what the editor offers.
 - **Browser check before close:** create a group from the picker on an org policy and on a partner-wide
   policy, Apply, open the row's count and compare with the Devices list; a reviewed group shows both
   counts.
-- **If Decision 5 goes to (c),** W3 gains an API half first: `POST /configuration-policies/:id/assignments/preview`
-  in `apps/api/src/routes/configurationPolicies/` on `resolveAssignmentDevices` with reach options,
-  `devices:read`, caller context; its route test proves a site-restricted caller counts only its sites.
-- **If Decision 7 goes to (b),** W1 and the W4 catalog line drop out.
