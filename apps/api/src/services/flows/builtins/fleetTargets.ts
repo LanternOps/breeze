@@ -269,11 +269,14 @@ export async function resolveFleetFilterOnce(run: FleetRunOrg, filter: FleetFilt
   if (refused.length > 0) {
     return unresolvedFilter(`fleetFilter matches on field(s) a device reports about itself (${refused.join(', ')}); a script cannot be targeted by them.`);
   }
+  // Whether the statement compiles a group's rules: only then is a value Postgres cannot read the group's fault.
+  let rulesCompiled = false;
   try {
     return await inRunOrg(run, async () => {
       let groupMembers: SQL | undefined;
       if (filter.groupId !== undefined) {
         const partnerGroup = (await partnerGroupIdsForOwner(run, flowOwner, [filter.groupId.toLowerCase()])).size > 0;
+        rulesCompiled = !partnerGroup;
         const group = partnerGroup
           ? await partnerFleetFilterGroupMembers(run, filter.groupId)
           : await fleetFilterGroupMembers(run.orgId, filter.groupId);
@@ -286,7 +289,7 @@ export async function resolveFleetFilterOnce(run: FleetRunOrg, filter: FleetFilt
   } catch (error) {
     // Outside the bounded transaction AND the run-org one: both are over. A
     // cancelled filter is a refusal, never an empty or partial set.
-    if (filter.groupId !== undefined && isRuleEvaluationError(error)) return unresolvedFilter(GROUP_REFUSED_PROBLEM);
+    if (rulesCompiled && isRuleEvaluationError(error)) return unresolvedFilter(GROUP_REFUSED_PROBLEM);
     if (!(error instanceof FilterQueryTimeoutError)) throw error;
     reportFilterPreviewTimeout(run.orgId);
     return unresolvedFilter(FLEET_FILTER_TIMEOUT_PROBLEM);

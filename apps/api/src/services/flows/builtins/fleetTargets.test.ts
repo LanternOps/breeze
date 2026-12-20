@@ -351,7 +351,7 @@ describe('partner groups in a partner-wide flow (#14682)', () => {
 
     it('legacy conditions keep the run-org resolver, even for a partner owner', async () => {
       vi.mocked(resolveAutomationTargetsDetailed).mockResolvedValue({ deviceIds: [], warnings: [], problems: ['not in org'] });
-      await resolveTargetsOnce(RUN, { conditions: [{ type: 'group', operator: 'in', value: PG }] as never }, PARTNER_OWNER);
+      await resolveTargetsOnce(RUN, { conditions: [{ type: 'group', operator: 'is', value: PG }] as never }, PARTNER_OWNER);
       expect(m.trace).not.toContain('partner-groups');
       expect(vi.mocked(resolveAutomationTargetsDetailed)).toHaveBeenCalledTimes(1);
     });
@@ -370,6 +370,13 @@ describe('partner groups in a partner-wide flow (#14682)', () => {
       expect(q.params).toEqual(expect.arrayContaining([[id(1), id(2)], 'windows', ORG]));
       // Never the organization gate's group read.
       expect(m.trace).not.toContain('group-query');
+    });
+
+    it('a value Postgres cannot read in the other fields propagates; it is not called a group refusal (no rules were compiled)', async () => {
+      m.ownPartner.mockResolvedValue(new Set([PG]));
+      m.partner.mockResolvedValue({ deviceIds: [id(1)], warnings: [], problems: [], refusedGroupIds: [] });
+      m.bound.mockImplementation(() => { throw Object.assign(new Error('bad value'), { code: '22P02' }); });
+      await expect(resolveFleetFilterOnce(RUN, { groupId: PG, osType: 'windows' }, 10, PARTNER_OWNER)).rejects.toThrow('bad value');
     });
 
     it('a refused partner group is the refused problem, with no device query', async () => {

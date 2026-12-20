@@ -79,7 +79,7 @@ describe('a reviewed group named by a fleetFilter (#13824 A2c, real Postgres)', 
   });
   afterEach(() => __setReviewedGroupsExecuteForTest(null));
 
-  const resolve = () => resolveFleetFilterOnce({ orgId: f.orgId, partnerId: f.partnerId }, { groupId: f.groupId }, FLEET_MAX_TARGETS);
+  const resolve = () => resolveFleetFilterOnce({ orgId: f.orgId, partnerId: f.partnerId }, { groupId: f.groupId }, FLEET_MAX_TARGETS, { orgId: f.orgId, partnerId: f.partnerId });
   const saveIssues = async () => (await validateBuiltinStep(
     { id: 's1', tool: 'run_script_on_targets', input: { scriptId: randomUUID(), fleetFilter: { groupId: f.groupId } }, approval: 'default', onFailure: 'stop', timeoutSec: 60 } as never,
     0, { owner: { orgId: f.orgId, partnerId: f.partnerId }, catalog: new Map() },

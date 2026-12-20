@@ -150,6 +150,15 @@ async function seed() {
   await admit(gReviewed, a1, orgA.id);
   await admit(gReviewed, b1, orgB.id);
   const gOtherPartner = await seedPartnerGroup(q.id, all(rule('osType', 'equals', 'windows')), ['osType'], [{ deviceId: c1, orgId: orgC.id }]);
+  const orgGroup = async (orgId: string, deviceId: string) => {
+    const [group] = await getTestDb().execute<{ id: string }>(sql`
+      INSERT INTO device_groups (org_id, name, type) VALUES (${orgId}, ${`org-group-${randomUUID().slice(0, 8)}`}, 'static') RETURNING id
+    `);
+    await getTestDb().execute(sql`INSERT INTO device_group_memberships (device_id, group_id, org_id) VALUES (${deviceId}, ${group!.id}, ${orgId})`);
+    return group!.id;
+  };
+  const gOrgA = await orgGroup(orgA.id, a1);
+  const gOrgC = await orgGroup(orgC.id, c1);
 
   const role = await createRole({ scope: 'partner', partnerId: p.id });
   await grantRolePermissions(role.id, [
@@ -169,7 +178,7 @@ async function seed() {
   }).returning({ id: scripts.id }));
   return {
     partnerId: p.id, otherPartnerId: q.id, orgA: orgA.id, orgB: orgB.id, orgC: orgC.id,
-    a1, a2, a3, b1, c1, gPartner, gReviewed, gOtherPartner,
+    a1, a2, a3, b1, c1, gPartner, gReviewed, gOtherPartner, gOrgA, gOrgC,
     admin: { id: admin.id, email: admin.email }, selected: { id: selected.id, email: selected.email }, roleId: role.id,
     scriptId: script!.id,
   };
@@ -244,6 +253,15 @@ describe('a partner-wide flow on its partner\'s group (#14682, real Postgres)', 
     });
   });
 
+  runDb('3a. while reviewed groups do not run, a reviewed partner group is refused at save and resolves nothing', async () => {
+    __setReviewedGroupsExecuteForTest(false);
+    const saved = await validateFlowDocument(doc([runStep({ fleetFilter: { groupId: f.gReviewed } })]), { owner: partnerOwner() });
+    expect(saved.issues.map((i) => [i.code, i.pointer])).toContainEqual(['input_invalid', '/steps/0/input/fleetFilter/groupId']);
+    const resolved = await resolveTargetsOnce(runA(), { target: { type: 'groups', groupIds: [f.gReviewed] } }, partnerOwner());
+    expect(resolved.deviceIds).toEqual([]);
+    expect(resolved.problems).toEqual(['Every target device group was refused as an execution target; nothing was run']);
+  });
+
   runDb('3. a reviewed partner group runs only on A\'s admitted devices', async () => {
     __setReviewedGroupsExecuteForTest(true);
     expect(await viaResolveTargets(f.gReviewed)).toEqual([f.a1]);
@@ -293,6 +311,24 @@ describe('a partner-wide flow on its partner\'s group (#14682, real Postgres)', 
     const resolved = await resolveTargetsOnce(runA(), { target: { type: 'groups', groupIds: [f.gOtherPartner] } }, partnerOwner());
     expect(resolved.deviceIds).toEqual([]);
     expect(resolved.problems).toHaveLength(1);
+  });
+
+  runDb('6b. at save an organization group of P says so; another partner\'s organization group reads as not available', async () => {
+    const saved = await validateFlowDocument(doc([resolveStep(f.gOrgA), resolveStep(f.gOrgC)].map((s, i) => ({ ...s, id: `targets${i}` }))), { owner: partnerOwner() });
+    expect(saved.issues.filter((i) => i.pointer?.includes('/target/groupIds/')).map((i) => [i.code, i.pointer])).toEqual([
+      ['group_in_partner_flow', '/steps/0/input/target/groupIds/0'],
+      ['reference_not_owned', '/steps/1/input/target/groupIds/0'],
+    ]);
+  });
+
+  runDb('6c. a partner group in a legacy condition of a partner flow is refused at save, at run and by the resolver', async () => {
+    const conditions = [{ type: 'group', operator: 'is', value: f.gPartner }];
+    const saved = await validateFlowDocument(doc([{ ...resolveStep(f.gPartner), input: { conditions } }]), { owner: partnerOwner() });
+    expect(saved.issues.map((i) => [i.code, i.pointer])).toContainEqual(['group_in_partner_flow', '/steps/0/input/conditions/0/value']);
+    expect(await revalidateRenderedStep(RESOLVE_PIN, { conditions }, { owner: partnerOwner(), runOrgId: f.orgA })).toMatchObject({ ok: false, code: 'reference_not_owned' });
+    const resolved = await resolveTargetsOnce(runA(), { conditions: conditions as never }, partnerOwner());
+    expect(resolved.deviceIds).toEqual([]);
+    expect(resolved.problems.length).toBeGreaterThan(0);
   });
 
   runDb('7. a selected-access partner user cannot save the partner flow; an all-access one can', async () => {

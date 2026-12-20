@@ -346,7 +346,7 @@ const remediation = (f: Fixture, groupId: string, deviceIds?: string[]) => asSys
   { auditRefusedGroups: false, ...(deviceIds ? { deviceIds } : {}) },
 ));
 const fleetFilter = (f: Fixture, groupId: string) => runOutsideDbContext(() => resolveFleetFilterOnce(
-  { orgId: f.orgId, partnerId: f.partnerId }, { groupId } as never, FLEET_MAX_TARGETS,
+  { orgId: f.orgId, partnerId: f.partnerId }, { groupId } as never, FLEET_MAX_TARGETS, { orgId: f.orgId, partnerId: f.partnerId },
 ));
 
 const CAPABILITY_CALLERS: CapabilityCaller[] = [
@@ -715,6 +715,7 @@ describe('G5 a legacy group condition naming a reviewed group stays refused with
       const resolved = await resolveTargetsOnce(
         { orgId: f.orgId, partnerId: f.partnerId },
         { conditions: [{ type: 'group', operator, value: f.gReviewed }] },
+        { orgId: f.orgId, partnerId: f.partnerId },
       );
       expect(resolved.deviceIds).toEqual([]);
       expect(resolved.problems.length).toBeGreaterThan(0);
