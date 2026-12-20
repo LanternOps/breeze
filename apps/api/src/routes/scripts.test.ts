@@ -125,7 +125,7 @@ vi.mock('../db/schema', () => ({
   scriptExecutions: { cancelState: 'se.cancelState', outputPurgedAt: 'se.outputPurgedAt' },
   scriptExecutionBatches: {},
   // #9563 — sentinel for the deviceStatus projection on the execution reads.
-  devices: { status: 'd.status' },
+  devices: { status: 'd.status', displayName: 'd.displayName' },
   deviceCommands: {},
   organizations: { id: 'o.id', partnerId: 'o.partnerId' },
   patchPolicies: {},
@@ -2011,6 +2011,8 @@ describe('scripts routes', () => {
       // #9563 — Execution Details needs the device's real status to tell a
       // queued run on an offline device from one awaiting agent pickup.
       expect(projection).toHaveProperty('deviceStatus', 'd.status');
+      // #14316 — the Device cell shows displayName || hostname, as the device list does.
+      expect(projection).toHaveProperty('deviceDisplayName', 'd.displayName');
       // #4342 W2 — the UI says "output removed" only if the list carries it.
       expect(projection).toHaveProperty('outputPurgedAt', 'se.outputPurgedAt');
       const body = await res.json();
@@ -2048,6 +2050,8 @@ describe('scripts routes', () => {
       const projection = vi.mocked(db.select).mock.calls[0]?.[0] as Record<string, unknown>;
       expect(projection).toHaveProperty('cancelState', 'se.cancelState');
       expect(projection).toHaveProperty('deviceStatus', 'd.status');
+      // #14316 — the Device cell shows displayName || hostname, as the device list does.
+      expect(projection).toHaveProperty('deviceDisplayName', 'd.displayName');
       // #4342 W2 — the detail view renders the retention note from this.
       expect(projection).toHaveProperty('outputPurgedAt', 'se.outputPurgedAt');
       const body = await res.json();

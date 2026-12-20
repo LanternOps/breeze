@@ -168,6 +168,30 @@ describe('ExecutionHistory', () => {
 // the agent picks it up); the STARTED column must not misrender that as an
 // epoch date, and DURATION must be computed from real timestamps rather than
 // a `duration` field the API never returns.
+describe('ExecutionHistory device display name (#14316)', () => {
+  const named = [
+    { ...rows[0], deviceDisplayName: 'Front Desk PC' },
+    { ...rows[1], deviceDisplayName: null },
+  ] as unknown as ScriptExecution[];
+
+  it('shows the display name when set and the hostname when not', () => {
+    render(<ExecutionHistory executions={named} />);
+    expect(screen.getByRole('link', { name: 'Front Desk PC' })).toHaveAttribute('href', '/devices/d1');
+    expect(screen.queryByRole('link', { name: 'alpha-01' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'beta-02' })).toHaveAttribute('href', '/devices/d2');
+  });
+
+  it('search matches the display name and still matches the hostname', () => {
+    render(<ExecutionHistory executions={named} />);
+    const input = screen.getByPlaceholderText('Search...');
+    fireEvent.change(input, { target: { value: 'front desk' } });
+    expect(bodyRows()).toHaveLength(1);
+    fireEvent.change(input, { target: { value: 'alpha-01' } });
+    expect(bodyRows()).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'Front Desk PC' })).toBeInTheDocument();
+  });
+});
+
 describe('ExecutionHistory pending/duration rendering', () => {
   it('does not render an epoch date in the STARTED column for a pending execution', () => {
     const pendingRow = {
