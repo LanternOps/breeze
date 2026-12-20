@@ -47,14 +47,19 @@ import {
   type DestinationJobOutcome,
 } from '../../services/backupDestinationHealth';
 import { storedSnapshotBytesByProviderSince, sumStoredSnapshotBytes } from '../../services/backupStoredBytes';
-import { backupFailureFields } from '../../services/backupFailureSummary';
+import { backupFailureFields, HELPER_STOPPED } from '../../services/backupFailureSummary';
 
 export const dashboardRoutes = new Hono();
 
 // failureCategory and its optional finer failureCause travel together (#11768).
 function failureFields(job: { status: string; errorLog: string | null | undefined }) {
   const { category, cause } = classifyBackupFailureDetail(job);
-  return { failureCategory: category, failureCause: cause };
+  return {
+    failureCategory: category,
+    failureCause: cause,
+    errorLog: cause === 'helper_stopped' ? HELPER_STOPPED.backup : job.errorLog ?? null,
+    ...(cause === 'helper_stopped' ? { errorDetail: job.errorLog } : {}),
+  };
 }
 
 async function resolveSiteAllowedDeviceIds(orgId: string, perms: UserPermissions | undefined): Promise<string[] | null> {
@@ -332,7 +337,11 @@ async function resolveAttentionItems(
         // it is never the reason a device needs attention.
         // #11026: nor is a historic note that a file list did not fit in the
         // result: the list was not lost.
-        if (!reason && job.errorLog) reason = splitReparseSkipNotice(stripInlineIndexDropNote(job.errorLog).warning).diagnostic;
+        if (!reason && job.errorLog) {
+          reason = classifyBackupFailureDetail(job).cause === 'helper_stopped'
+            ? HELPER_STOPPED.backup
+            : splitReparseSkipNotice(stripInlineIndexDropNote(job.errorLog).warning).diagnostic;
+        }
       }
 
       const deviceName = latest.deviceName ?? latest.deviceHostname ?? deviceId.slice(0, 8);
@@ -690,7 +699,6 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
     createdAt: r.job.createdAt.toISOString(),
     totalSize: r.job.totalSize ?? null,
     errorCount: r.job.errorCount ?? null,
-    errorLog: r.job.errorLog ?? null,
     warning: backupJobWarning(r.job),
     ...failureFields(r.job),
     dataAccounting: deriveBackupJobDataAccounting(r.job),
@@ -873,6 +881,7 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
     jobs.find((j) => !isInFlight(j.status) && !isSkippedBackupMessage(j.status, j.errorLog)) ?? null;
 
   const activeJobs = await loadActiveBackupJobs(jobs);
+  const runningLastJob = lastJob?.status === 'running' ? activeJobs.find((job) => job.id === lastJob.id) : undefined;
 
   return c.json({
     data: {
@@ -886,6 +895,8 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
             id: lastJob.id,
             ...(lastJob.status === 'checkpointed' ? { coverageKind: 'seed_checkpoint' } : {}),
             status: lastJob.status,
+            phase: runningLastJob?.phase,
+            writerWaitUntil: runningLastJob?.writerWaitUntil,
             createdAt: lastJob.createdAt.toISOString(),
             completedAt: lastJob.completedAt?.toISOString() ?? null,
             // #3027: the device tab's VSS panel keys off this. Bounded and
@@ -900,7 +911,6 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
             // the run's warning text (error_log on older rows). Without this the device
             // tab showed a clean, green backup for a run that read every file
             // off the live volume. Already secret-redacted at write time.
-            errorLog: lastJob.errorLog ?? null,
             warning: backupJobWarning(lastJob),
             ...failureFields(lastJob),
             dataAccounting: deriveBackupJobDataAccounting(lastJob),
@@ -918,7 +928,8 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
         : null,
       lastSuccessAt: lastSuccess?.completedAt?.toISOString() ?? null,
       lastFailureAt: lastFailure?.completedAt?.toISOString() ?? null,
-      lastFailureError: lastFailure?.errorLog ?? null,
+      lastFailureError: lastFailureDetail?.cause === 'helper_stopped' ? HELPER_STOPPED.backup : lastFailure?.errorLog ?? null,
+      ...(lastFailureDetail?.cause === 'helper_stopped' ? { lastFailureDetail: lastFailure?.errorLog } : {}),
       lastFailureCategory: lastFailureDetail?.category ?? null,
       lastFailureCause: lastFailureDetail?.cause ?? null,
       nextScheduledAt: (() => {

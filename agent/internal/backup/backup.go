@@ -560,7 +560,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	}
 
 	// Whole-run progress keepalive. The long pre-upload phases below (VSS
-	// creation up to 10min, system-state collection, tree walk,
+	// creation up to 10min, system-state collection,
 	// previous-manifest download) emit no progress of their own, so the API's
 	// stale-progress reaper would treat a healthy job as dead and fail it
 	// before the first byte uploads. Capture the callback up front and heartbeat
@@ -643,6 +643,12 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		job.Error = err
 		return job, err
 	}
+	scratch, ephemeral, releaseScratch, err := newBackupScratch()
+	if err != nil {
+		return failRun(err)
+	}
+	defer releaseScratch()
+	runCtx = context.WithValue(runCtx, backupScratchKey{}, scratch)
 	var seedDir *seedState
 	// A seed requires persistent inventory. An ordinary run can skip
 	// retiring old seed state when the journal folder is unavailable.
@@ -693,6 +699,9 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		}()
 		stream.workspace, selectionErr = openFileSpool(m.GetStagingDir(), 0, fileSpoolFreeSpace, stream.spill)
 		if selectionErr == nil {
+			if !ephemeral {
+				stream.workspace.publicationDir = scratch
+			}
 			selectionErr = stream.prepare(runCtx, m, journalRoot)
 			if stream.dropSeed && seedDir != nil {
 				job.SeedResult.StopReason = "base_unavailable"
@@ -733,8 +742,8 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	// destination identity); VSS-shadow-rewritten forms are
 	// appended below once vssSession is known (a VSS run's walker only ever
 	// visits shadow-copy paths, never the literal ones — see that block's
-	// comment). Left nil only when neither directory resolved.
-	journalDirsForExclude := m.journalExclusions()
+	// comment). Also skip this run’s private scratch directory.
+	journalDirsForExclude := m.runExclusions(runCtx)
 	if journalRoot != nil {
 		var journalErr error
 		journal, resumedJournal, journalErr = openRunJournal(journalRoot, journalIdentity(m.config.Provider, m.config.Paths), journalMaxAge, stream)
@@ -1094,6 +1103,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		// own short-lived snapshot of that volume — unless VSS just failed
 		// here, in which case it goes straight to its reg.exe fallback.
 		ssOpts := systemstate.CollectOptions{
+			StagingDir:               scratch,
 			AcquireBackupPrivilege:   acquireBackupReadPrivilege,
 			SkipSystemVolumeSnapshot: vssFailed,
 		}
@@ -1297,7 +1307,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		stream.workspace.seedCoverage = false
 		stream.workspace.seedMerge = stream.seed != nil
 	}
-	// The tree walk emits nothing of its own and can run for many minutes on a
+	// The tree walk may spend a long time between entries and can run for many minutes on a
 	// large volume, so without a bounding pair of log lines it is
 	// indistinguishable from a hang. Same reasoning as the per-file upload
 	// timing in snapshot.go (#2790).
@@ -1311,10 +1321,11 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	var scanErr error
 	var fileCount int
 	if stream == nil {
-		files, reparseSkipped, scanErr = m.collectWithPermissions(runCtx, backupPaths, newExcludeMatcher(excludes), journalDirsForExclude, &permissions)
+		files, reparseSkipped, scanErr = m.collectWithPermissions(runCtx, backupPaths, newExcludeMatcher(excludes), journalDirsForExclude, &permissions, phases.countFiles("scanning"))
 		fileCount = len(files)
 	} else {
 		stream.walk = newWalkSink(stream.workspace.Dir, stream.budget)
+		stream.walk.scanned = phases.countFiles("scanning")
 		if vssSession != nil {
 			stream.shadows = vssSession.ShadowPaths
 		}
@@ -1569,21 +1580,21 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 			}
 			rec := newControlRecorder(nil)
 			snapshot.PublishedObjects = rec.objects
-			if _, pubErr := publishSystemState(runCtx, uploadProvider, m.config.StagingDir, rec, snapshot.ID, systemStateStagingDir, job.SystemStateManifest); pubErr != nil {
+			if _, pubErr := publishSystemState(runCtx, uploadProvider, scratch, rec, snapshot.ID, systemStateStagingDir, job.SystemStateManifest); pubErr != nil {
 				job.Status = jobStatusFailed
 				job.CompletedAt = time.Now().UTC()
 				job.Error = fmt.Errorf("system state publish failed: %w", pubErr)
 				return job, job.Error
 			}
 			if job.LayoutManifest != nil {
-				if _, pubErr := publishLayoutManifest(runCtx, uploadProvider, m.config.StagingDir, rec, snapshot.ID, job.LayoutManifest); pubErr != nil {
+				if _, pubErr := publishLayoutManifest(runCtx, uploadProvider, scratch, rec, snapshot.ID, job.LayoutManifest); pubErr != nil {
 					job.Status = jobStatusFailed
 					job.CompletedAt = time.Now().UTC()
 					job.Error = fmt.Errorf("layout manifest publish failed: %w", pubErr)
 					return job, job.Error
 				}
 			}
-			if _, pubErr := publishSnapshotManifest(runCtx, uploadProvider, m.config.StagingDir, rec, snapshot); pubErr != nil {
+			if _, pubErr := publishSnapshotManifest(runCtx, uploadProvider, scratch, rec, snapshot); pubErr != nil {
 				job.Status = jobStatusFailed
 				job.CompletedAt = time.Now().UTC()
 				job.Error = fmt.Errorf("system state publish failed: %w", pubErr)
@@ -1733,7 +1744,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	// that and slots in here unchanged.
 	snapshotOpts := []createSnapshotOption{
 		func(o *createSnapshotOptions) { o.phases = &phases },
-		withRunIdentity(runIdentity), withUploadStagingDir(m.config.StagingDir), withJunctions(reparseSkipped.junctions),
+		withRunIdentity(runIdentity), withUploadStagingDir(scratch), withJunctions(reparseSkipped.junctions),
 		// Mid-pass warnings (the window forecast, #11014) land on the job as
 		// they happen, so a run that later fails still reports them.
 		withRunWarning(func(w string) { appendWarning(job, w) }),
@@ -2378,7 +2389,7 @@ func (m *BackupManager) collectInventory(req *inventoryRequest) error {
 			roots[i] = cleanBackupRoot(root)
 		}
 	}
-	dirs := append(m.journalExclusions(), req.stateDir)
+	dirs := append(m.runExclusions(req.ctx), req.stateDir)
 	dirs = withJournalShadows(dirs, req.shadows)
 	excludes := m.runExcludes(req.excludes)
 	// Bind resumed selections to the effective policy even when the caller's
@@ -2575,11 +2586,12 @@ func skipBackupDataFile(path string, info os.FileInfo) (skippedReparsePoint, boo
 // unhydrated cloud placeholders are skipped without being read (#7326,
 // placeholder.go). The returned *reparseSkips is never nil.
 func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths []string, excl *excludeMatcher, journalDirs []string) ([]backupFile, *reparseSkips, error) {
-	return m.collectWithPermissions(ctx, paths, excl, journalDirs, &permissionReport{})
+	return m.collectWithPermissions(ctx, paths, excl, journalDirs, &permissionReport{}, nil)
 }
 
-func (m *BackupManager) collectWithPermissions(ctx context.Context, paths []string, excl *excludeMatcher, journalDirs []string, report *permissionReport) ([]backupFile, *reparseSkips, error) {
+func (m *BackupManager) collectWithPermissions(ctx context.Context, paths []string, excl *excludeMatcher, journalDirs []string, report *permissionReport, scanned func()) ([]backupFile, *reparseSkips, error) {
 	sink := &walkSink{}
+	sink.scanned = scanned
 	skips, err := m.walkWithPermissions(ctx, paths, excl, journalDirs, sink, report)
 	if errors.Is(err, errBackupStopped) {
 		return sink.files, skips, err

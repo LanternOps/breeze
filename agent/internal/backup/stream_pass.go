@@ -21,6 +21,7 @@ import (
 // synchronous resume traversal can write evidence. The lookahead traversal
 // reads the same ordered inputs but never touches the current visit.
 type streamPass struct {
+	checked      func()
 	seed         *seedCheckpoint
 	dir          *extsort.Dir
 	workspace    *fileSpool
@@ -428,6 +429,9 @@ func (p streamPass) join(ctx context.Context, walk *walkSink, base *baseSpool) (
 				return err
 			}
 			if covered != nil {
+				if p.checked != nil {
+					p.checked()
+				}
 				return nil
 			}
 		}
@@ -462,6 +466,9 @@ func (p streamPass) join(ctx context.Context, walk *walkSink, base *baseSpool) (
 					s.plannedBytes += max(0, f.size)
 				}
 			}
+		}
+		if p.checked != nil {
+			p.checked()
 		}
 		return s.add(d)
 	})

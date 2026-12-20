@@ -24,10 +24,11 @@ import (
 // after every cursor in the join has finished. The workspace is reached only
 // through dir (its verified handles). The manifest download itself is staged
 // by manifestsource's defaults, exactly like fetchServerOwnedBase and every
-// live reader (the root object in the OS temp directory, v4 parts in a
-// private manifest-reads slot under the helper's staging directory), never
+// live reader (the root object in private scratch, v4 parts in a
+// private manifest-reads slot under the same directory), never
 // by pathname inside the workspace.
 type baseSpoolOptions struct {
+	scratch          string
 	ordinaryFallback *bool // set only for the first slice without an open series
 	checkpoint       bool
 	dir              *extsort.Dir
@@ -388,6 +389,7 @@ func (o baseSpoolOptions) legacy(ctx context.Context, p providers.BackupProvider
 	}
 	// A concurrent replacement invalidates the entire ordering, including
 	// which snapshot belongs to this identity. Re-list at most once.
+	o.scratch = backupScratch(ctx)
 	s, why, err := o.selectLegacy(p, identity)
 	if errors.Is(err, manifestsource.ErrRootMismatch) {
 		s, why, err = o.selectLegacy(p, identity)
@@ -447,7 +449,7 @@ func (o baseSpoolOptions) readLegacy(p providers.BackupProvider, key string, exp
 	// needs a writer-based provider download (DownloadTo(ctx, key, io.Writer)
 	// into a file created through the run root), not a pathname.
 	download := &baseDownload{BackupProvider: p}
-	src, err := manifestsource.OpenManifest(download, path.Base(path.Dir(key)), manifestsource.Options{Key: key, Expected: expected})
+	src, err := manifestsource.OpenManifest(download, path.Base(path.Dir(key)), runManifestOptions(o.scratch, key, expected))
 	if err != nil {
 		if diskErr := download.stagingError(err); diskErr != nil {
 			return out, diskErr

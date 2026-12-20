@@ -1,3 +1,4 @@
+import { backupHelperStopped, HELPER_STOPPED } from '../../services/backupFailureSummary';
 import { releaseVerificationProgress } from '../../services/backupVerificationThrottle';
 import { and, desc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { db, withSystemDbAccessContext, withSystemDbAccessContextIsolated } from '../../db';
@@ -221,7 +222,13 @@ async function markVerificationFailedAndRefreshReadiness(params: {
   const details = (verification.details && typeof verification.details === 'object' && !Array.isArray(verification.details))
     ? verification.details as Record<string, unknown>
     : {};
-  details.reason = reason;
+  if (backupHelperStopped(reason)) {
+    details.reason = HELPER_STOPPED.verification;
+    details.errorDetail = reason;
+  } else {
+    details.reason = reason;
+    delete details.errorDetail;
+  }
   // A code left by an earlier timeout must not outlive the reason it explained.
   if (reasonCode) details.reasonCode = reasonCode;
   else delete details.reasonCode;
@@ -590,6 +597,7 @@ export async function processBackupVerificationResult(
     filesFailed: pending.filesFailed,
     filesIncomplete,
   });
+  delete details.errorDetail;
   if (reason) {
     details.reason = reason;
     details.source = 'agent.result';

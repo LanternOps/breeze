@@ -1413,7 +1413,7 @@
       "hint": "A sessão de envio terminou antes de a execução ser concluída. A próxima execução continua de onde esta parou."
     },
     "helper_stopped": {
-      "hint": "O processo de backup no dispositivo foi interrompido durante a execução, geralmente porque o dispositivo entrou em suspensão, reiniciou ou foi desligado. Mantenha-o ativo e ligado durante a janela de backup."
+      "hint": "O assistente de backup parou inesperadamente. Execute o backup novamente."
     },
     "agent_restarted": {
       "label": "Interrompido por uma reinicialização do agente",

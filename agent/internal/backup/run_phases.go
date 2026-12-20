@@ -11,6 +11,7 @@ type runPhases struct {
 	report             ProgressFn
 	reporting          *seedReporting
 	latest             RunProgress
+	phaseFiles         int
 	current, visible   string
 	started            time.Time
 	until              time.Time
@@ -31,6 +32,7 @@ func (r *runPhases) start(phase string) {
 	r.reporting.mu.Lock()
 	defer r.reporting.mu.Unlock()
 	if phase != r.current {
+		r.phaseFiles = 0
 		r.current = phase
 		r.send()
 	}
@@ -63,6 +65,10 @@ func (r *runPhases) wait(until time.Time) {
 func (r *runPhases) send() {
 	p := r.latest
 	p.Phase = r.current
+	// Keep this display count out of the file pass and its final totals.
+	if r.current == "scanning" || r.current == "checking" {
+		p.FilesDone = r.phaseFiles
+	}
 	if !r.until.IsZero() {
 		p.Phase = "waiting_for_previous_writer"
 		p.SeedPhase = p.Phase
@@ -92,5 +98,28 @@ func (r *runPhases) send() {
 func (r *runPhases) finish() {
 	if r.visible != "" {
 		log.Info("Backup phase ended", "jobId", r.jobID, "phase", r.visible, "duration", time.Since(r.started).String())
+	}
+}
+
+// Each pass has one producer. Only throttled updates take the reporting
+// lock. Keepalives and writer waits replay the same count until transition.
+func (r *runPhases) countFiles(phase string) func() {
+	if r == nil || r.report == nil {
+		return nil
+	}
+	var last time.Time
+	n := 0
+	return func() {
+		n++
+		if time.Since(last) < progressThrottle {
+			return
+		}
+		last = time.Now()
+		r.reporting.mu.Lock()
+		defer r.reporting.mu.Unlock()
+		if r.current == phase {
+			r.phaseFiles = n
+			r.send()
+		}
 	}
 }

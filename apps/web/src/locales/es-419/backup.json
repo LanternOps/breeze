@@ -1413,7 +1413,7 @@
       "hint": "La sesión de carga terminó antes de que finalizara la ejecución. La siguiente ejecución continúa desde donde se detuvo esta."
     },
     "helper_stopped": {
-      "hint": "El proceso de copia de seguridad del dispositivo se detuvo a mitad de la ejecución, comúnmente porque el dispositivo entró en suspensión, se reinició o se apagó. Manténgalo activo y encendido durante la ventana de copia de seguridad."
+      "hint": "El asistente de respaldo se detuvo de forma inesperada. Vuelve a ejecutar el respaldo."
     },
     "agent_restarted": {
       "label": "Interrumpida por un reinicio del agente",

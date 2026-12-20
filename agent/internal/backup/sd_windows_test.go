@@ -8,9 +8,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/breeze-rmm/agent/internal/securefs"
 )
 
 // TestFileSecurityReturnsSelfRelativeSD proves fileSecurity's output is a
@@ -62,10 +65,9 @@ func TestFileSecurityRoundTrip(t *testing.T) {
 	}
 	// Protected (P), two explicit ACEs: BUILTIN\Administrators full control,
 	// Authenticated Users read. The seed string also requests AI
-	// (auto-inherited), but SE_DACL_AUTO_INHERITED is a state the OS's
-	// inheritance engine computes, not a bit SetFileSecurityW/
-	// SetKernelObjectSecurity will honor from a caller-supplied SD, so it is
-	// not asserted below — confirmed by native Windows run 2026-09-23.
+	// (auto-inherited), but this SetFileSecurityW seed lacks the matching
+	// auto-inherit request bit (native Windows run 2026-09-23).
+	// TestRestoreInheritanceRoundTrip exercises the request on restore.
 	setFileSDDLForTest(t, src, "D:PAI(A;;FA;;;BA)(A;;FR;;;S-1-5-11)")
 
 	sd, err := fileSecurity(src)
@@ -202,8 +204,7 @@ func TestRestore_AppliesSecurityDescriptor(t *testing.T) {
 		t.Fatal(err)
 	}
 	// See TestFileSecurityRoundTrip: AI is requested in the seed but not
-	// asserted, since SE_DACL_AUTO_INHERITED is OS-computed, not settable
-	// via SetFileSecurityW.
+	// asserted, since the SetFileSecurityW seed lacks the request bit.
 	setFileSDDLForTest(t, src, "D:PAI(A;;FA;;;BA)(A;;FA;;;SY)(A;;FR;;;S-1-5-11)")
 	sd, err := fileSecurity(src)
 	if err != nil {
@@ -495,9 +496,70 @@ func testSelectedFolderSecurity(t *testing.T) {
 	}
 	for path, want := range map[string]string{dir: folderText, child: childText, systemFile: systemText} {
 		got := sdBytesToSDDLForTest(t, read(restoredPathForTest(t, target, path)))
-		// Windows computes the AI state. Compare the inheritance flags on the ACEs themselves.
-		if strings.ReplaceAll(got, "AI", "") != strings.ReplaceAll(want, "AI", "") {
+		if got != want {
 			t.Errorf("%s got %q, want %q", path, got, want)
 		}
+	}
+}
+
+func TestRestoreInheritanceRoundTrip(t *testing.T) {
+	defer enableRestoreSDPrivileges()()
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, acl := range []string{"D", "S"} {
+		t.Run(acl, func(t *testing.T) {
+			if acl == "S" && !hasSecurityPrivilege.Load() {
+				t.Skip("audit capture requires SeSecurityPrivilege")
+			}
+			for _, flags := range []string{"AI", "PAI", "P", ""} {
+				t.Run("flags_"+flags, func(t *testing.T) {
+					base := t.TempDir()
+					want := acl + ":" + flags + "("
+					sddl := want + "A;;FA;;;" + user.User.Sid.String() + ")"
+					if acl == "S" {
+						sddl = want + "AU;SA;FR;;;WD)"
+					}
+					desc, err := windows.SecurityDescriptorFromString(sddl)
+					if err != nil {
+						t.Fatal(err)
+					}
+					raw := unsafe.Slice((*byte)(unsafe.Pointer(desc)), desc.Length())
+					applier, err := securityApplier(raw)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Mkdir(filepath.Join(base, "dir"), 0700); err != nil {
+						t.Fatal(err)
+					}
+					if err := securefs.ApplyDirSecurity(base, "dir", *applier); err != nil {
+						t.Fatal(err)
+					}
+					src := filepath.Join(base, "source")
+					if err := os.WriteFile(src, []byte("data"), 0600); err != nil {
+						t.Fatal(err)
+					}
+					if warnings, err := securefs.InstallFileWithSecurity(base, "file", src, 0600, time.Time{}, nil, 0, applier); err != nil || len(warnings) > 0 {
+						t.Fatalf("install: %v %v", err, warnings)
+					}
+					for _, name := range []string{"dir", "file"} {
+						captured, err := fileSecurity(filepath.Join(base, name))
+						if err != nil {
+							t.Fatal(err)
+						}
+						table := newSDTable()
+						slot := table.index(captured)
+						saved, err := base64.StdEncoding.DecodeString(table.encoded()[slot-1])
+						if err != nil {
+							t.Fatal(err)
+						}
+						if got := alignedSD(saved).String(); !strings.Contains(got, want) {
+							t.Errorf("%s captured %q, want %q", name, got, want)
+						}
+					}
+				})
+			}
+		})
 	}
 }

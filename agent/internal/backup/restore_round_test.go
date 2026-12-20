@@ -102,7 +102,26 @@ func TestRestoreSweepsOnlyScratch(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(orphan, "ready"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(orphan, "data"), []byte("sample"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	empty := filepath.Join(root, "staging", "empty")
+	if err := os.MkdirAll(empty, 0700); err != nil {
+		t.Fatal(err)
+	}
+	var logs strings.Builder
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	defer slog.SetDefault(prev)
 	cleanupRestoreScratch(cfg.WorkRoot, t.TempDir())
+	if _, err := os.Stat(empty); !os.IsNotExist(err) {
+		t.Errorf("empty staging parent remains: %v", err)
+	}
+	for _, field := range []string{filepath.Base(orphan), "bytes=6", "age="} {
+		if !strings.Contains(logs.String(), field) {
+			t.Errorf("missing %s in %s", field, logs.String())
+		}
+	}
 	if _, err := os.Stat(orphan); !os.IsNotExist(err) {
 		t.Fatalf("orphan not removed: %v", err)
 	}
@@ -349,5 +368,48 @@ func TestRestoreScratchRemovalWarning(t *testing.T) {
 	group.close()
 	if strings.Count(messages.String(), "could not remove temporary restore files") != 1 {
 		t.Fatalf("expected one cleanup warning, got %q", messages.String())
+	}
+}
+
+func TestStagingParentLock(t *testing.T) {
+	root, _, err := prepareRestoreWorkRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := filepath.Join(root, "staging", "prior")
+	if err := os.MkdirAll(parent, 0700); err != nil {
+		t.Fatal(err)
+	}
+	release, err := AcquireFileLock(filepath.Join(root, "staging.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	sweepRestoreScratch(root)
+	if _, err := os.Stat(parent); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	sweepRestoreScratch(root)
+	if _, err := os.Stat(parent); !os.IsNotExist(err) {
+		t.Errorf("unused staging parent remains: %v", err)
+	}
+}
+
+func TestStagingLockLeavesSnapshotNamesAvailable(t *testing.T) {
+	root, _, err := prepareRestoreWorkRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := RestoreConfig{SnapshotID: ".parents.lock", TargetPath: t.TempDir()}
+	if err := validateSnapshotID(cfg.SnapshotID); err != nil {
+		t.Fatal(err)
+	}
+	stage, err := restoreStagingDir(cfg, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureRestoreStage(t.Context(), root, stage); err != nil {
+		t.Fatal(err)
 	}
 }

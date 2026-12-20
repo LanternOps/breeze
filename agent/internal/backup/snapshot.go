@@ -495,8 +495,8 @@ type contextUploader interface {
 	UploadContext(ctx context.Context, localPath, remotePath string) error
 }
 
-// RunProgress is one backup_run progress report. Every counter is cumulative
-// for the run and never decreases.
+// RunProgress is one backup_run progress report. Counters are cumulative
+// for the run except the phase-local file count during scanning and checking.
 type RunProgress struct {
 	Phase, WriterWaitUntil                                   string
 	SeedFilesCovered, SeedFilesCoveredOnly, SeedBytesCovered int64
@@ -507,7 +507,8 @@ type RunProgress struct {
 	SeedEntriesInventoried                                   int64
 	SeedFilesInventoried, SeedBytesInventoried               int64
 	SeedInventoryComplete                                    bool
-	// FilesDone/BytesDone are files and bytes completed so far (uploaded,
+	// Scanning and checking report entries visited in FilesDone. During
+	// the file pass FilesDone/BytesDone are files and bytes completed so far (uploaded,
 	// resumed from the checkpoint journal, or referenced from the dedupe
 	// base) out of the known FilesTotal/BytesTotal. Their meaning is
 	// unchanged by the Verified counters below (#5410 accounting).
@@ -1260,6 +1261,7 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 		if len(prevIndex) > 0 {
 			options.phases.start("checking")
 		}
+		checked := options.phases.countFiles("checking")
 		plannedDecisions = make([]plannedDecision, len(files))
 		claims := keyClaims.clone()
 		var entries []providers.PlannedUpload
@@ -1285,6 +1287,9 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 			}
 			decision, refEntry, hashed := decideFileHashed(file, prevIndex)
 			markDedupeHashed(file, hashed)
+			if checked != nil {
+				checked()
+			}
 			plannedDecisions[i] = plannedDecision{decided: true, decision: decision, ref: refEntry}
 			if decision == decideReference {
 				continue
@@ -1907,7 +1912,7 @@ func fetchPublishedManifestWithDigest(ctx context.Context, provider providers.Ba
 		}
 	}
 	manifestKey := path.Join(prefix, snapshotManifestKey)
-	src, err := manifestsource.OpenManifest(provider, path.Base(prefix), manifestsource.Options{Key: manifestKey})
+	src, err := manifestsource.OpenManifest(provider, path.Base(prefix), runManifestOptions(backupScratch(ctx), manifestKey, nil))
 	if err != nil {
 		if manifestsource.Kind(err) == "not_found" {
 			return nil, providers.UploadDigest{}, nil
@@ -1930,7 +1935,7 @@ func fetchPublishedManifestWithDigest(ctx context.Context, provider providers.Ba
 // leaseKey. Failure is logged, never fatal — see the upload.lease doc
 // comment in createSnapshotWithProgress.
 func refreshUploadLease(ctx context.Context, provider providers.BackupProvider, leaseKey string) {
-	tempFile, err := os.CreateTemp("", "upload-lease-*.txt")
+	tempFile, err := os.CreateTemp(backupScratch(ctx), "upload-lease-*.txt")
 	if err != nil {
 		log.Warn("failed to create upload lease temp file", "error", err.Error())
 		return
@@ -1945,7 +1950,7 @@ func refreshUploadLease(ctx context.Context, provider providers.BackupProvider, 
 		return
 	}
 	_ = tempFile.Close()
-	// Best-effort: tempPath is an OS temp file already uploaded (or about to
+	// Best-effort: tempPath is a temp file already uploaded (or about to
 	// fail trying) — a leftover on Remove failure is harmless temp-dir
 	// clutter, not a correctness issue worth surfacing.
 	defer func() { _ = os.Remove(tempPath) }()
@@ -1971,7 +1976,7 @@ func publishSnapshotManifest(ctx context.Context, provider providers.BackupProvi
 		manifestPath = prepared[0].path
 	} else {
 		var manifestErr error
-		manifestPath, manifestErr = writeSnapshotManifest(snapshot)
+		manifestPath, manifestErr = writeSnapshotManifestIn(stagingDir, snapshot)
 		if manifestErr != nil {
 			return PublishedObject{}, manifestErr
 		}
@@ -1994,7 +1999,7 @@ func publishLayoutManifest(ctx context.Context, provider providers.BackupProvide
 	if err != nil {
 		return PublishedObject{}, fmt.Errorf("encode layout manifest: %w", err)
 	}
-	tmp, err := os.CreateTemp("", "breeze-layout-*.json")
+	tmp, err := os.CreateTemp(stagingDir, "breeze-layout-*.json")
 	if err != nil {
 		return PublishedObject{}, fmt.Errorf("stage layout manifest: %w", err)
 	}
@@ -2095,11 +2100,11 @@ func publishSystemState(ctx context.Context, provider providers.BackupProvider, 
 		}
 	}
 
-	manifestPath, manifestErr := writeSystemStateManifest(manifest)
+	manifestPath, manifestErr := writeSystemStateManifest(uploadStagingDir, manifest)
 	if manifestErr != nil {
 		return PublishedObject{}, manifestErr
 	}
-	// Best-effort: manifestPath is a local OS temp file, already uploaded (or
+	// Best-effort: manifestPath is a local temp file, already uploaded (or
 	// about to fail trying) — a leftover on Remove failure is harmless OS
 	// temp-dir clutter, not a correctness issue worth failing the publish
 	// over. Matches the sibling cleanup in publishSnapshotManifest above.
@@ -2117,8 +2122,8 @@ func publishSystemState(ctx context.Context, provider providers.BackupProvider, 
 
 // writeSystemStateManifest serializes manifest to a temp file for upload,
 // mirroring writeSnapshotManifest.
-func writeSystemStateManifest(manifest *systemstate.SystemStateManifest) (string, error) {
-	tempFile, err := os.CreateTemp("", "system-state-manifest-*.json")
+func writeSystemStateManifest(dir string, manifest *systemstate.SystemStateManifest) (string, error) {
+	tempFile, err := os.CreateTemp(dir, "system-state-manifest-*.json")
 	if err != nil {
 		return "", fmt.Errorf("failed to create system state manifest: %w", err)
 	}
@@ -2343,6 +2348,10 @@ func cleanupSnapshotPrefix(provider providers.BackupProvider, snapshotID string)
 
 // ListSnapshots returns snapshots available from the provider.
 func ListSnapshots(provider providers.BackupProvider) ([]Snapshot, error) {
+	return listSnapshots(provider, "")
+}
+
+func listSnapshots(provider providers.BackupProvider, scratch string) ([]Snapshot, error) {
 	if provider == nil {
 		return nil, errors.New("backup provider is required")
 	}
@@ -2360,7 +2369,7 @@ func ListSnapshots(provider providers.BackupProvider) ([]Snapshot, error) {
 			continue
 		}
 
-		src, err := manifestsource.OpenManifest(provider, path.Base(path.Dir(item)), manifestsource.Options{Key: item})
+		src, err := manifestsource.OpenManifest(provider, path.Base(path.Dir(item)), runManifestOptions(scratch, item, nil))
 		if err != nil {
 			err = fmt.Errorf("failed to download manifest %s: %w", item, err)
 			errs = append(errs, err)
@@ -2444,7 +2453,11 @@ func isManifestPath(item string) bool {
 }
 
 func writeSnapshotManifest(snapshot *Snapshot) (string, error) {
-	tempFile, err := os.CreateTemp("", "snapshot-manifest-*.json")
+	return writeSnapshotManifestIn("", snapshot)
+}
+
+func writeSnapshotManifestIn(dir string, snapshot *Snapshot) (string, error) {
+	tempFile, err := os.CreateTemp(dir, "snapshot-manifest-*.json")
 	if err != nil {
 		return "", fmt.Errorf("failed to create snapshot manifest: %w", err)
 	}
@@ -2887,6 +2900,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	_, planner := unwrapProvider(provider).(providers.UploadPlanner)
 	if planner && baseCount > 0 {
 		options.phases.start("checking")
+		pass.checked = options.phases.countFiles("checking")
 	}
 	decisions, err := pass.join(ctx, walk, base)
 	if planner && baseCount > 0 && err == nil {

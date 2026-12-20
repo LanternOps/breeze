@@ -1166,7 +1166,10 @@ describe('verification timeout handling', () => {
     }
   });
 
-  it('clears the timeout code when a late agent result reports failure', async () => {
+  it.each([
+    ['helper crashed', 'helper crashed'],
+    ['backup command failed: session closed while waiting for response', 'The backup helper stopped unexpectedly. Run the verification again.'],
+  ])('clears the timeout code when a late agent result reports failure (%s)', async (error, reason) => {
     const orgId = 'org-late-failure';
     const verificationId = 'verify-late-failure';
     const commandId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -1193,13 +1196,14 @@ describe('verification timeout handling', () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
     try {
-      await processBackupVerificationResult(commandId, { status: 'failed', error: 'helper crashed' });
+      await processBackupVerificationResult(commandId, { status: 'failed', error });
 
       const persisted = (persistVerificationToDbMock.mock.calls.at(-1) as unknown[] | undefined)?.[0] as
         | { id: string; details: Record<string, unknown> }
         | undefined;
       expect(persisted?.id).toBe(verificationId);
-      expect(persisted?.details.reason).toBe('helper crashed');
+      expect(persisted?.details.reason).toBe(reason);
+      if (reason !== error) expect(persisted?.details.errorDetail).toBe(error);
       expect(persisted?.details.reasonCode).toBeUndefined();
     } finally {
       errorSpy.mockRestore();

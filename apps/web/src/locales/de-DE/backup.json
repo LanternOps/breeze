@@ -1413,7 +1413,7 @@
       "hint": "Die Upload-Sitzung wurde vor dem Ende des Laufs beendet. Der nächste Lauf setzt dort fort, wo dieser aufgehört hat."
     },
     "helper_stopped": {
-      "hint": "Der Sicherungsprozess auf dem Gerät wurde mitten im Lauf beendet, häufig weil das Gerät in den Ruhezustand ging, neu gestartet oder heruntergefahren wurde. Lassen Sie es während des Sicherungsfensters eingeschaltet und aktiv."
+      "hint": "Der Sicherungsassistent wurde unerwartet beendet. Führen Sie die Sicherung erneut aus."
     },
     "agent_restarted": {
       "label": "Durch einen Agent-Neustart unterbrochen",

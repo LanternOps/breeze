@@ -1413,7 +1413,7 @@
       "hint": "The upload session ended before the run finished. The next run continues from where this one stopped."
     },
     "helper_stopped": {
-      "hint": "The backup process on the device was stopped mid-run, commonly because the device slept, restarted or shut down. Keep it awake and on during the backup window."
+      "hint": "The backup helper stopped unexpectedly. Run the backup again."
     },
     "agent_restarted": {
       "label": "Interrupted by an agent restart",

@@ -1413,7 +1413,7 @@
       "hint": "La sessione di caricamento è terminata prima della fine dell’esecuzione. L’esecuzione successiva riprende da dove si è fermata questa."
     },
     "helper_stopped": {
-      "hint": "Il processo di backup sul dispositivo è stato interrotto durante l’esecuzione, comunemente perché il dispositivo è andato in stop, si è riavviato o si è spento. Mantienilo attivo e acceso durante la finestra di backup."
+      "hint": "Il componente di supporto per il backup si è arrestato in modo imprevisto. Esegui nuovamente il backup."
     },
     "agent_restarted": {
       "label": "Interrotto da un riavvio dell’agente",

@@ -562,6 +562,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
   const recentJobs = jobs.slice(0, 20);
   const lastJob = status?.lastJob ?? recentJobs[0] ?? null;
   const lastJobStatus = lastJob?.status as BackupJobStatus | undefined;
+  const runningPhase = status?.lastJob?.status === 'running' ? phaseWithWait(status.lastJob, t) : null;
   const latestVssWriters = getVssWriters(status?.lastJob?.vssMetadata);
   const showVssStatus = status?.lastJob?.vssMetadata != null;
   const hasVssWarnings = latestVssWriters.some((writer) => normalizeVssState(writer.state) !== 'stable');
@@ -700,6 +701,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                 <span className="text-xs text-muted-foreground">{t('deviceBackupTab.awaitingFirstBackupRun')}</span>
               </div>
             ) : null}
+            {runningPhase && <span className="text-xs font-medium">{runningPhase}</span>}
             {status?.lastSuccessAt && (
               <div className="flex items-center gap-1 text-xs text-muted-foreground">
                 <CheckCircle2 className="h-3.5 w-3.5 text-success" />

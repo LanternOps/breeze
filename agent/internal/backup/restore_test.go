@@ -405,6 +405,9 @@ func TestRestoreFromSnapshot_Resume(t *testing.T) {
 		t.Errorf("second file downloaded %d times, want 2", provider.callCounts[snapshot.Files[1].BackupPath])
 	}
 
+	if _, err := os.Stat(filepath.Dir(result1.StagingDir)); !os.IsNotExist(err) {
+		t.Errorf("snapshot folder remains: %v", err)
+	}
 	if _, err := os.Stat(result1.StagingDir); !os.IsNotExist(err) {
 		t.Errorf("expected staging dir %q to be removed after successful resume", result1.StagingDir)
 	}

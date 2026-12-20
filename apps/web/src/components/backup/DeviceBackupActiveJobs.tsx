@@ -86,8 +86,11 @@ export default function DeviceBackupActiveJobs({ jobs, onStop, stoppingId }: Dev
           // for that pass exists, so the bar is indeterminate and the card
           // shows the checked amount instead of "0% · 0 B of N processed".
           const checked = checkPassBytes(job);
+          const phaseFiles = checked == null && (activity === 'scanning' || activity === 'checking')
+            ? job.fileCount : null;
           const percent =
-            !seeding && checked == null && job.status === 'running' && total > 0 ? Math.min(100, (done / total) * 100) : null;
+            !seeding && checked == null && phaseFiles == null && job.status === 'running' && total > 0
+              ? Math.min(100, (done / total) * 100) : null;
           const heardAt = job.lastKeepaliveAt ?? job.lastProgressAt;
           return (
             <li
@@ -179,7 +182,8 @@ export default function DeviceBackupActiveJobs({ jobs, onStop, stoppingId }: Dev
                       : t('deviceBackupTab.activeJobs.checked', { done: formatBytes(checked) })}
                   </span>
                 )}
-                {checked == null && job.transferredSize != null && job.status === 'running' && (
+                {phaseFiles != null && <span>{t('deviceBackupTab.files')} {formatNumber(phaseFiles)}</span>}
+                {checked == null && phaseFiles == null && job.transferredSize != null && job.status === 'running' && (
                   <span>
                     {total > 0
                       ? t('deviceBackupTab.activeJobs.processedOfTotal', {
@@ -189,7 +193,7 @@ export default function DeviceBackupActiveJobs({ jobs, onStop, stoppingId }: Dev
                       : t('deviceBackupTab.activeJobs.processed', { done: formatBytes(done) })}
                   </span>
                 )}
-                {checked == null && job.fileCount != null && job.totalFiles != null && (
+                {checked == null && phaseFiles == null && job.fileCount != null && job.totalFiles != null && (
                   <span>{t('backupJobList.filesProgress', { done: job.fileCount, total: job.totalFiles })}</span>
                 )}
                 {bps != null && <span>{t('backupJobList.speedValue', { value: formatBytes(bps) })}</span>}

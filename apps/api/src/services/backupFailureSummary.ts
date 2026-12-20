@@ -3,6 +3,16 @@ import { redactAiToolOutputText } from './aiToolOutput';
 
 const FAILURE_SUMMARY_MAX_CHARS = 200;
 
+export const HELPER_STOPPED = {
+  backup: 'The backup helper stopped unexpectedly. Run the backup again.',
+  verification: 'The backup helper stopped unexpectedly. Run the verification again.',
+  restore: 'The backup helper stopped unexpectedly. Run the restore again.',
+} as const;
+
+export function backupHelperStopped(errorLog: string): boolean {
+  return classifyBackupFailureDetail({ status: 'failed', errorLog }).cause === 'helper_stopped';
+}
+
 export type BackupFailureFields = {
   failureCategory: ReturnType<typeof classifyBackupFailureDetail>['category'];
   failureCause: ReturnType<typeof classifyBackupFailureDetail>['cause'];
@@ -25,6 +35,9 @@ export function backupFailureFields(job: { status: string; errorLog?: string | n
   const { category, cause } = classifyBackupFailureDetail({
     status: job.status, errorLog: job.errorLog, agentRestarted: job.agentRestarted,
   });
+  if (cause === 'helper_stopped') {
+    return { failureCategory: category, failureCause: cause, failureSummary: HELPER_STOPPED.backup };
+  }
   // The inline file-index note ("|| bounded: snapshot file index omitted ...")
   // rides the reason's own line; it says nothing about why the run failed.
   const lines = (splitReparseSkipNotice(stripInlineIndexDropNote(job.errorLog).warning).diagnostic ?? '')

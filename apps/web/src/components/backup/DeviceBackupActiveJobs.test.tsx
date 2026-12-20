@@ -38,6 +38,16 @@ describe('DeviceBackupActiveJobs', () => {
     expect(screen.getByTestId('device-backup-active-job-phase')).toHaveTextContent(label);
   });
 
+  it.each([
+    ['scanning', null],
+    ['checking', 5000],
+  ] as const)('shows a file count without an upload percentage while %s', (phase, totalFiles) => {
+    render(<DeviceBackupActiveJobs jobs={[job({ phase, transferredSize: 0, fileCount: 1234, totalFiles })]} />);
+    expect(screen.getByText('Files: 1,234')).toBeVisible();
+    expect(screen.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow');
+    expect(screen.queryByText(/0 B of/)).toBeNull();
+  });
+
   it('shows the reported wait and minutes left', () => {
     render(<DeviceBackupActiveJobs jobs={[job({
       phase: 'waiting_for_previous_writer', writerWaitUntil: '2026-11-05T12:05:00.000Z',

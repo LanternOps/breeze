@@ -1413,7 +1413,7 @@
       "hint": "La session de téléversement s’est terminée avant la fin de l’exécution. La prochaine exécution reprend là où celle-ci s’est arrêtée."
     },
     "helper_stopped": {
-      "hint": "Le processus de sauvegarde sur l’appareil a été arrêté en cours d’exécution, généralement parce que l’appareil s’est mis en veille, a redémarré ou s’est éteint. Gardez-le allumé et actif pendant la fenêtre de sauvegarde."
+      "hint": "L’assistant de sauvegarde s’est arrêté de manière inattendue. Relancez la sauvegarde."
     },
     "agent_restarted": {
       "label": "Interrompue par un redémarrage de l’agent",

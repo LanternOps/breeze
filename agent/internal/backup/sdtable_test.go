@@ -149,3 +149,18 @@ func TestSnapshotSharesWalkDescriptors(t *testing.T) {
 		}
 	}
 }
+
+func TestRestoreInheritanceControl(t *testing.T) {
+	for _, tc := range []struct {
+		control uint16
+		info    uint32
+		want    uint16
+	}{
+		{0x9404, 4, 0x9504}, {0x8404, 4, 0x8504}, {0x9004, 4, 0x9004}, {0x8004, 4, 0x8004},
+		{0xac14, 12, 0xaf14}, {0xac14, 4, 0xad14}, {0x8810, 8, 0x8a10},
+	} {
+		if got := restoreInheritanceControl(tc.control, tc.info); got != tc.want {
+			t.Errorf("%x mask %x got %x want %x", tc.control, tc.info, got, tc.want)
+		}
+	}
+}

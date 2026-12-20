@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path"
 	"path/filepath"
@@ -925,9 +926,10 @@ func TestVerifyScratchLegacy(t *testing.T) {
 	dir := t.TempDir()
 	work := t.TempDir()
 	old := time.Now().Add(-25 * time.Hour)
-	keep := []string{"verify-file-01", "verify-file-4294967296", "verify-file-12.bak", "verify-file-abc", "verify-file-"}
+	keep := []string{"verify-file-01", "verify-manifest-01.json", "verify-manifest-2", "object-123", "verify-file-4294967296", "verify-file-12.bak", "verify-file-abc", "verify-file-"}
 	stale := "verify-file-1079559236"
-	for _, name := range append(keep, stale) {
+	manifest := "verify-manifest-123.json"
+	for _, name := range append(keep, stale, manifest) {
 		path := filepath.Join(dir, name)
 		if err := os.WriteFile(path, nil, 0600); err != nil {
 			t.Fatal(err)
@@ -978,7 +980,17 @@ func TestVerifyScratchLegacy(t *testing.T) {
 			t.Logf("another owner unavailable: %v", err)
 		}
 	}
+	var logs strings.Builder
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	defer slog.SetDefault(prev)
 	cleanupRestoreScratch(work, dir)
+	if _, err := os.Lstat(filepath.Join(dir, manifest)); !os.IsNotExist(err) {
+		t.Errorf("manifest retained: %v", err)
+	}
+	if !strings.Contains(logs.String(), "files=2") {
+		t.Errorf("missing summary: %s", logs.String())
+	}
 	if _, err := os.Lstat(filepath.Join(dir, stale)); !os.IsNotExist(err) {
 		t.Errorf("stale file retained: %v", err)
 	}

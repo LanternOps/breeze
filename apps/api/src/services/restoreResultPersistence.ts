@@ -1,3 +1,4 @@
+import { backupHelperStopped, HELPER_STOPPED } from './backupFailureSummary';
 import { STORAGE_SESSION_MAX_BATCH, STORAGE_SESSION_REFRESH_INTERVAL_SECONDS } from './backupStorageSessionBudget';
 import { and, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '../db';
@@ -162,6 +163,12 @@ export function buildRestoreResultMetadata(
   }
   if (typeof metadata.stderr === 'string') {
     metadata.stderr = redactSecretsFromOutput(metadata.stderr);
+  }
+  const failure = metadata.error || metadata.stderr;
+  if (commandType === 'backup_restore' && result.status === 'failed' &&
+      typeof failure === 'string' && backupHelperStopped(failure)) {
+    metadata.errorDetail = failure;
+    metadata.error = HELPER_STOPPED.restore;
   }
   if (typeof metadata.vmError === 'string') {
     metadata.vmError = redactSecretsFromOutput(metadata.vmError);

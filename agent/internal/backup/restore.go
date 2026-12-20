@@ -637,7 +637,7 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 		result.Status = "failed"
 		return result, fmt.Errorf("resolve staging dir: %w", err)
 	}
-	if err := securefs.EnsurePrivateDir(stagingDir); err != nil {
+	if err := ensureRestoreStage(ctx, workRoot, stagingDir); err != nil {
 		result.Status = "failed"
 		return result, fmt.Errorf("create staging dir: %w", err)
 	}
@@ -942,6 +942,7 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 			slog.Warn("failed to clean up staging dir", "dir", stagingDir, "error", err.Error())
 		} else {
 			result.StagingDir = ""
+			pruneStageParent(workRoot, cfg.SnapshotID)
 		}
 	}
 
@@ -2140,10 +2141,12 @@ func sweepRestoreScratch(root string) {
 	}
 	// Legacy helpers may still be finishing a seven-day restore.
 	cutoff := time.Now().Add(-8 * 24 * time.Hour)
-	remove := func(parent *os.Root, name string) {
+	remove := func(parent *os.Root, name string) bool {
 		if err := parent.RemoveAll(name); err != nil {
 			slog.Warn("Breeze could not remove temporary restore files. It will retry on the next restore.", "error", err)
+			return false
 		}
+		return true
 	}
 	var sweep func(*os.Root, int)
 	sweep = func(parent *os.Root, depth int) {
@@ -2183,9 +2186,16 @@ func sweepRestoreScratch(root string) {
 			case matches(name, "restore-scratch-") || matches(name, "restore-run-"):
 				discard = restoreScratchAbandoned(child, filepath.Join(root, name), old)
 			}
-			_ = child.Close()
+			var size int64
 			if discard {
-				remove(parent, name)
+				size = scratchBytes(child)
+			}
+			_ = child.Close()
+			if depth == 1 {
+				removeEmptyStage(leaf, parent, name)
+			}
+			if discard && remove(parent, name) {
+				logReclaimed(name, size, info.ModTime())
 			}
 		}
 	}
@@ -2214,6 +2224,101 @@ func restoreScratchAbandoned(dir *os.Root, path string, old bool) bool {
 	return true
 }
 
+// The snapshot parent is shared by every selection and target. Serialize
+// its creation with empty-directory removal. The keyed folder itself
+// keeps its parent alive throughout a restore, including between retries.
+func ensureRestoreStage(ctx context.Context, root, stage string) error {
+	staging := filepath.Join(root, "staging")
+	if err := securefs.EnsurePrivateDir(staging); err != nil {
+		return err
+	}
+	for {
+		release, err := AcquireFileLock(filepath.Join(root, "staging.lock"))
+		if err == nil {
+			defer release()
+			return securefs.EnsurePrivateDir(stage)
+		}
+		if !errors.Is(err, ErrLockBusy) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
+
+func pruneStageParent(root, name string) {
+	info, err := securefs.PrivateDirInfo(root)
+	if err != nil {
+		return
+	}
+	leaf, err := os.OpenRoot(root)
+	if err != nil {
+		return
+	}
+	defer func() { _ = leaf.Close() }()
+	if verifySpoolRoot(leaf, info) != nil {
+		return
+	}
+	stage, err := leaf.Lstat("staging")
+	if err != nil || !stage.IsDir() || isReparsePoint(stage) {
+		return
+	}
+	parent, err := leaf.OpenRoot("staging")
+	if err != nil {
+		return
+	}
+	defer func() { _ = parent.Close() }()
+	if verifySpoolRoot(parent, stage) == nil {
+		removeEmptyStage(leaf, parent, name)
+	}
+}
+
+func removeEmptyStage(leaf, parent *os.Root, name string) {
+	release, err := acquireFileLockInRoot(leaf, "staging.lock", filepath.Join(leaf.Name(), "staging.lock"))
+	if err != nil {
+		return
+	}
+	defer release()
+	info, err := parent.Lstat(name)
+	if err != nil || !info.IsDir() || isReparsePoint(info) {
+		return
+	}
+	// Never recursively remove another selection or a resumable journal.
+	if parent.Remove(name) == nil {
+		logReclaimed(name, 0, info.ModTime())
+	}
+}
+
+func logReclaimed(name string, size int64, modified time.Time) {
+	slog.Info("Breeze removed an unused backup work folder.", "folder", name, "bytes", size, "age", max(time.Duration(0), time.Since(modified)).Round(time.Second))
+}
+
+// Count regular files through pinned directories without following links.
+func scratchBytes(dir *os.Root) int64 {
+	var size int64
+	for e := range restoreScratchEntries(dir) {
+		info, err := dir.Lstat(e.Name())
+		if err != nil || isReparsePoint(info) {
+			continue
+		}
+		if info.Mode().IsRegular() {
+			size += info.Size()
+		} else if info.IsDir() {
+			child, err := dir.OpenRoot(e.Name())
+			if err == nil {
+				if verifySpoolRoot(child, info) == nil {
+					size += scratchBytes(child)
+				}
+				_ = child.Close()
+			}
+		}
+	}
+	return size
+}
+
 // Legacy os.CreateTemp("", "verify-file-*") used a decimal uint32 suffix.
 // Check individual files only. The system temp folder may be shared.
 func sweepLegacyVerifyFiles(temp string) {
@@ -2237,11 +2342,19 @@ func sweepLegacyVerifyFiles(temp string) {
 		return
 	}
 	cutoff := time.Now().Add(-24 * time.Hour)
+	removed := 0
 	for entry := range restoreScratchEntries(root) {
 		name := entry.Name()
 		suffix, ok := strings.CutPrefix(name, "verify-file-")
 		if !ok {
-			continue
+			stem, found := strings.CutSuffix(name, ".json")
+			if !found {
+				continue
+			}
+			suffix, ok = strings.CutPrefix(stem, "verify-manifest-")
+			if !ok {
+				continue
+			}
 		}
 		n, err := strconv.ParseUint(suffix, 10, 32)
 		if err != nil || strconv.FormatUint(n, 10) != suffix {
@@ -2260,8 +2373,13 @@ func sweepLegacyVerifyFiles(temp string) {
 		if file.Close() != nil || !remove {
 			continue
 		}
-		if err := root.Remove(name); err != nil && !os.IsNotExist(err) {
+		if err := root.Remove(name); err == nil {
+			removed++
+		} else if !os.IsNotExist(err) {
 			slog.Warn("Breeze could not remove an old verification file. It will try again when the backup helper restarts.", "error", err)
 		}
+	}
+	if removed > 0 {
+		slog.Info("Breeze removed old verification files.", "files", removed)
 	}
 }

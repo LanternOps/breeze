@@ -1240,6 +1240,8 @@ describe('backup dashboard routes', () => {
       expect(data.lastFailureCategory).toBe('agent');
       expect(data.lastJob.failureCause).toBe('helper_stopped');
       expect(data.lastFailureCause).toBe('helper_stopped');
+      expect(data.lastJob.errorLog).toBe('The backup helper stopped unexpectedly. Run the backup again.');
+      expect(data.lastJob.errorDetail).toBe('backup helper exited unexpectedly');
     });
 
     it('classifies lastFailure from the failed run when a later run succeeded', async () => {
@@ -1489,7 +1491,10 @@ describe('backup dashboard routes', () => {
       selectMock
         .mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }]))
         .mockReturnValueOnce(chainMock([
-          inFlight({ id: 'job-waiting', transferredSize: 0, writerPhase: 'waiting_for_previous_writer' }),
+          inFlight({
+            id: 'job-waiting', transferredSize: 0, startedAt: new Date('2026-11-05T10:03:00.000Z'),
+            phase: 'waiting_for_previous_writer', writerPhase: 'waiting_for_previous_writer',
+          }),
           inFlight({ id: 'job-moving', phase: 'recovering', startedAt: new Date('2026-11-05T10:02:00.000Z') }),
         ]))
         .mockReturnValueOnce(chainMock([])) // resumedAt
@@ -1504,6 +1509,11 @@ describe('backup dashboard routes', () => {
 
       const { data } = await res.json();
       const byId = Object.fromEntries(data.activeJobs.map((j: { id: string }) => [j.id, j]));
+      expect(data.lastJob).toMatchObject({
+        id: 'job-waiting',
+        phase: 'waiting_for_previous_writer',
+        writerWaitUntil: new Date(horizon.getTime() + 15 * 60_000).toISOString(),
+      });
       expect(byId['job-waiting'].writerPhase).toBe('waiting_for_previous_writer');
       expect(byId['job-waiting'].writerWaitUntil).toBe(new Date(horizon.getTime() + 15 * 60_000).toISOString());
       expect(byId['job-moving'].phase).toBe('recovering');

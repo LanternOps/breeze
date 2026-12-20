@@ -152,6 +152,15 @@ func TestSeedSeriesProgress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	scanned := false
+	for _, frame := range frames {
+		if frame.Phase == "scanning" && frame.FilesDone > 0 && frame.BytesDone == 0 {
+			scanned = true
+		}
+	}
+	if !scanned {
+		t.Error("missing scan count")
+	}
 	var phases []string
 	for _, p := range frames {
 		if len(phases) == 0 || phases[len(phases)-1] != p.Phase {
@@ -537,18 +546,67 @@ func TestReconcileProgressMarker(t *testing.T) {
 }
 
 func TestDedupeCheckActivity(t *testing.T) {
+	checked := false
 	src := createTempFile(t, t.TempDir(), "edited", "after")
 	prev := &Snapshot{ID: "prev", Files: []SnapshotFile{{SourcePath: src, BackupPath: "prev/files/edited.gz", Size: 5, ModTime: time.Unix(1, 0), Checksum: digestBytes([]byte("befor")).SHA256}}}
 	files := []backupFile{{sourcePath: src, snapshotPath: "edited", size: 5, modTime: time.Unix(2, 0)}}
 	var sequence []string
 	phases := &runPhases{reporting: &seedReporting{}, report: func(p RunProgress) {
+		if p.Phase == "checking" && p.FilesDone == 1 && p.BytesDone == 0 {
+			checked = true
+		}
 		if len(sequence) == 0 || sequence[len(sequence)-1] != p.Phase {
 			sequence = append(sequence, p.Phase)
 		}
 	}}
 	phases.start("uploading")
 	_, err := createSnapshotWithProgress(t.Context(), &plannerMockProvider{mockProvider: newMockProvider()}, files, phases.progress, nil, prev, nil, func(o *createSnapshotOptions) { o.phases = phases })
+	if !checked {
+		t.Error("missing check count")
+	}
 	if err != nil || fmt.Sprint(sequence) != "[uploading checking uploading publishing]" {
 		t.Fatalf("activities %v, err %v", sequence, err)
+	}
+}
+
+func TestStreamingCheckProgressAllReferenced(t *testing.T) {
+	defer setProgressThrottleForTest(0)()
+	w, err := openFileSpool(privateStreamStage(t, t.TempDir()), 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeDecisionTest(t, w)
+	walk := newWalkSink(w.Dir, 4096)
+	defer closeDecisionTest(t, walk.sorted)
+	builder := baseSpoolOptions{dir: w.Dir, budget: 4096}.builder()
+	for _, f := range poolFiles(t, 3) {
+		if err := walk.add(f); err != nil {
+			t.Fatal(err)
+		}
+		builder.keep(&SnapshotFile{SourcePath: f.sourcePath, Size: f.size, ModTime: f.modTime, BackupPath: "prior/" + f.snapshotPath})
+	}
+	base, _, err := builder.finish(&Snapshot{ID: "prior"}, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeDecisionTest(t, base)
+	var counts []int
+	phases := &runPhases{reporting: &seedReporting{}, report: func(p RunProgress) {
+		if p.Phase == "checking" && p.FilesDone > 0 {
+			if p.BytesDone != 0 {
+				t.Errorf("check reported %d transferred bytes", p.BytesDone)
+			}
+			counts = append(counts, p.FilesDone)
+		}
+	}}
+	phases.start("uploading")
+	var result streamResult
+	provider := &plannerMockProvider{mockProvider: newMockProvider()}
+	_, err = createStreamingSnapshot(t.Context(), w, streamPass{provider: provider}, walk, base, phases.progress, nil, &result, func(o *createSnapshotOptions) { o.phases = phases })
+	if result.reader != nil {
+		_ = result.reader.Close()
+	}
+	if err != nil || result.references != 3 || fmt.Sprint(counts) != "[1 2 3]" {
+		t.Fatalf("counts %v references %d err %v", counts, result.references, err)
 	}
 }

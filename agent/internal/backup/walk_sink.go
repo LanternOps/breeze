@@ -10,6 +10,7 @@ import (
 // A zero sink is the live collector. It never opens a spool or encodes
 // records. Insertion order is the walk sequence in either representation.
 type walkSink struct {
+	scanned     func()
 	permissions *sdTable
 	options     walkOptions
 	files       []backupFile
@@ -24,6 +25,9 @@ func newWalkSink(dir *extsort.Dir, budget int) *walkSink {
 func (s *walkSink) add(f backupFile) error {
 	seq := s.seq
 	s.seq++
+	if s.scanned != nil {
+		s.scanned()
+	}
 	if s.sorted == nil {
 		s.files = append(s.files, f)
 		return nil
