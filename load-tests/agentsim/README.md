@@ -157,7 +157,8 @@ prints a one-line diagnosis pointing here; it does not change the verdict.
 | Scenario | Lever | Honest about |
 |---|---|---|
 | `api-kill` | `docker kill --signal KILL`, hold 5 s, `docker start` | Unannounced: no shutdown phases, in-flight requests reset. If the restart policy restarts the container first, the end action is a no-op |
-| `rolling-deploy` | `docker stop --time 30`, `docker start` | One API instance: planned downtime, the baseline curve. W5c extends it per `api-N` |
+| `rolling-deploy` | `docker stop --time 30`, `docker start` | One API instance: planned downtime, the baseline curve |
+| `rolling-deploy-drain` | per process: `api-drain.cjs drain` in its container, hold 2 m 30 s, `docker stop`, `docker start`; then `api-drain.cjs shed $STORM_SHED_COUNT` on api-2 | Two API processes with the server-paced drain (W5c, #14262). Needs the multi-API topology and `STORM_API_1`, `STORM_API_2`, `STORM_SHED_COUNT` exported (`storm.sh` resolves one `api` only). Per-process accept rates come from each process's `http_requests_total` for the agent socket route, not from this report |
 | `socket-drop` | `docker restart` of the proxy | Server side: every socket and keep-alive cut at once, in-flight HTTP too |
 | `socket-drop-client` | internal `drop-sockets` | Client side: only the socket path |
 | `slow-loop` | `docker update --cpus $STORM_CPUS` for 5 min | CPU starvation, not a blocked loop (no lag-injection hook exists) |

@@ -198,7 +198,7 @@ import { customFieldRoutes } from './routes/customFields';
 import { customFieldImportRoutes } from './routes/customFieldImport';
 import { filterRoutes } from './routes/filters';
 import { deploymentRoutes } from './routes/deployments';
-import { createAgentWsRoutes } from './routes/agentWs';
+import { createAgentWsRoutes, listDrainableAgentSockets } from './routes/agentWs';
 import { createTerminalWsRoutes } from './routes/terminalWs';
 import { createDesktopWsRoutes } from './routes/desktopWs';
 import { createTunnelWsRoutes } from './routes/tunnelWs';
@@ -314,6 +314,11 @@ import { isBenignRejection, isRecoverablePostgresConnectionTeardown } from './se
 import { partnerGuardWithExemptions } from './middleware/partnerGuard';
 import { buildHealthPayload } from './services/versionInfo';
 import { servingProbe } from './routes/servingProbe';
+import { mountApiProcessDrain } from './routes/apiProcessDrain';
+import { closeAgentSocketsForShutdown, getApiProcessDrain } from './services/apiProcessDrain';
+import { resolveAdmissionConfig } from './services/admission/admissionConfig';
+import { holdsRemoteSessions } from './routes/agentMoveTeardown';
+import { INSTANCE_ID } from './services/instanceIdentity';
 import { warnOnVersionMismatch } from './services/versionMismatch';
 import {
   setWorkerReadinessTransitionHandler,
@@ -366,11 +371,11 @@ import {
 } from './jobs/agentCommandRelayWorker';
 import { shutdownAgentCommandRelayQueue } from './services/agentCommandRelay';
 import { stopAgentReconnectGrace } from './services/agentReconnectGrace';
-import { stopAgentStopDelivery } from './services/agentStopDelivery';
+import { pendingAgentStops, stopAgentStopDelivery } from './services/agentStopDelivery';
 import { startAgentDisconnectSubscriber, stopAgentDisconnectSubscriber } from './services/agentDisconnectSubscriber';
 import { startClusterWaiterSubscriber, stopClusterWaiterSubscriber } from './services/clusterWaiters';
 import { startAgentSocketRecheck, stopAgentSocketRecheck } from './services/agentSocketRecheck';
-import { AI_AGENTS_ENABLED, abuseSignalsEnabled, breezeApiSlots, breezeRole, eventDispatchMode } from './config/env';
+import { AI_AGENTS_ENABLED, abuseSignalsEnabled, breezeApiSlots, breezeInstanceSlot, breezeRole, eventDispatchMode } from './config/env';
 import { wispActingInputsSummary, wispEnabled } from './config/env';
 import { installWispGrantHooks } from './services/wisp/grantLifecycle';
 import { logAiAgentsSubsystemState } from './services/aiAgents/subsystemState';
@@ -688,7 +693,23 @@ app.get('/health/live', (c) => {
 app.get('/health/serving', servingProbe(() => ({
   shuttingDown: shutdownInProgress,
   bootComplete: servingBootComplete,
+  draining: getApiProcessDrain()?.isDraining() ?? false,
 })));
+
+// #14262 (W5c): the operator drain of this process, only with API slots
+// configured; with one process nothing is installed or mounted (main).
+// routes/apiProcessDrain.ts and services/apiProcessDrain.ts.
+mountApiProcessDrain(app, {
+  slots: breezeApiSlots(),
+  slot: breezeInstanceSlot(),
+  instanceId: INSTANCE_ID,
+  sockets: listDrainableAgentSockets,
+  holdsRemoteSessions,
+  // The other slots run the same configuration (deploy/docker-compose.multi-api.yml).
+  wsRatePerSec: resolveAdmissionConfig(process.env).config.wsRatePerSec,
+  pendingTeardown: pendingAgentStops,
+  token: () => process.env.BREEZE_API_DRAIN_TOKEN,
+});
 
 // Both readiness paths are aliases of the same bounded, cached evaluator.
 // `/health` and `/health/live` above remain process-liveness probes.
@@ -1602,6 +1623,14 @@ async function runStartupChecks(): Promise<void> {
   }
 }
 
+/**
+ * #14262: how long SIGTERM lets a running operator drain finish before it
+ * closes what is left at once. The default drain window; the multi-API
+ * override's stop grace (deploy/docker-compose.multi-api.yml) covers it plus
+ * the shutdown phases.
+ */
+const SHUTDOWN_DRAIN_WAIT_MS = 300_000;
+
 async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
   if (shutdownInProgress) {
     return;
@@ -1645,6 +1674,24 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
     auditRetryInterval = null;
   }
 
+  // #14262: with API slots, no agent socket outlives this point. A drain that
+  // is running finishes first (bounded; the multi-API override's stop grace
+  // covers it). The stops above are timers and retry loops only: the relay
+  // consumer, the shard and the registry entry stay until the phases below,
+  // so the agents still here keep getting their commands. What is left is
+  // then closed at once, with a window the other processes can absorb,
+  // before any handler can meet a closed pool. With no slots there is no
+  // drain and this is skipped (main).
+  if (getApiProcessDrain()) {
+    try {
+      const closedForShutdown = await closeAgentSocketsForShutdown(SHUTDOWN_DRAIN_WAIT_MS);
+      console.log(`[shutdown] closed ${closedForShutdown ?? 0} agent socket(s) with a drain hint`);
+    } catch (err) {
+      // Shutdown goes on: the sockets then end with the process, as on main.
+      console.error('[shutdown] closing agent sockets before shutdown failed:', err);
+      captureException(err instanceof Error ? err : new Error(String(err)));
+    }
+  }
   // Best-effort final drain of pending audit retries. Bounded by a hard
   // 5s timeout so a stuck DB doesn't block the rest of shutdown.
   // Pending aggregated refusal counts are written first, so their rows join
@@ -1743,6 +1790,8 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
         stopAgentStopDelivery,
         // #4134: per-instance producer handles (shared connection; hygiene).
         shutdownAgentCommandRelayQueue,
+        // #14262: the sweep that closes a socket opened after the shutdown close.
+        () => getApiProcessDrain()?.stop(),
       ],
     },
     // 3b. W05: the cluster cache subscriber owns its own duplicate connection.

@@ -20,10 +20,18 @@ export function agentSocketEnded(agentId: string): void {
   // A failed send can end a socket inside a request's transaction.
   runOutsideDbContext(() => {
     // Asked again at each poll: once the last session here has ended, the lease is no longer read.
-    const holdsSessions = () => [holdsTerminals, holdsDesktopRelays, holdsTunnels, holdsTunnelRelays, servesHttpTunnels]
-      .some((holds) => holds(agentId));
-    awaitAgentReturn(agentId, holdsSessions, () => endRemoteSessionsOnAgentMove(agentId));
+    awaitAgentReturn(agentId, () => holdsRemoteSessions(agentId), () => endRemoteSessionsOnAgentMove(agentId));
   });
+}
+
+/**
+ * The agent has a remote session bound to it on this process: a terminal, a
+ * desktop relay, a tunnel or an HTTP tunnel. An operator drain closes these
+ * agents last (#14262).
+ */
+export function holdsRemoteSessions(agentId: string): boolean {
+  return [holdsTerminals, holdsDesktopRelays, holdsTunnels, holdsTunnelRelays, servesHttpTunnels]
+    .some((holds) => holds(agentId));
 }
 
 /**

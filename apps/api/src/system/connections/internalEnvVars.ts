@@ -789,4 +789,5 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   BREEZE_API_SLOTS: 'slots the proxy routes to, when there are several API processes (unset with one)',
   BREEZE_AI_SLOT: 'the slot whose API process serves every AI session, when there are several (unset: the first slot)',
   BREEZE_REMOTE_TICKET_V3: 'rollout switch: bind viewer tickets to the API process that owns the agent socket',
+  BREEZE_API_DRAIN_TOKEN: 'deploy secret of the operator drain of one API process, used on loopback inside its container (#14262)',
 };
