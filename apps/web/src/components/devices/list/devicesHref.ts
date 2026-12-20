@@ -36,7 +36,7 @@ export function devicesListHref(link: DevicesListLink): string {
  * reference the Devices page Groups menu recognises (so it shows the group as
  * chosen). Class `agent` is explicit.
  */
-export function deviceGroupListState(groupId: string): ListHashState {
+export function deviceGroupListState(groupId: string): ListHashState & { cls: DeviceListClass } {
   return { ...EMPTY_LIST_HASH_STATE, cls: 'agent', filter: groupReference(groupId) };
 }
 
