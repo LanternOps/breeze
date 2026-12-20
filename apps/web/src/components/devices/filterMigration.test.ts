@@ -65,3 +65,10 @@ describe('describeFilterConditions: a missing group (#14316)', () => {
     expect(describeFilterConditions(filter(['gone-id-123']))).toEqual(['Device Group is any of gone-id-123']);
   });
 });
+
+describe('describeFilterConditions: an operator the table does not define', () => {
+  it('shows the raw operator and does not throw', () => {
+    const filter = { operator: 'AND', conditions: [{ field: 'hostname', operator: '__proto__', value: 'x' }] } as unknown as FilterConditionGroup;
+    expect(describeFilterConditions(filter)[0]).toContain('__proto__');
+  });
+});

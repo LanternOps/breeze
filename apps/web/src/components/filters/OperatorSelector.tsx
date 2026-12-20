@@ -43,7 +43,7 @@ const OPERATOR_LABELS: Record<FilterOperator, () => string> = {
 
 /** The words an operator reads as, in the current language. */
 export function operatorLabel(op: FilterOperator): string {
-  return OPERATOR_LABELS[op]?.() ?? op;
+  return Object.hasOwn(OPERATOR_LABELS, op) ? OPERATOR_LABELS[op]() : String(op);
 }
 
 // Shorter labels for compact display

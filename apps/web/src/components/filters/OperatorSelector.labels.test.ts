@@ -55,4 +55,10 @@ describe('operator labels', () => {
       expect(line).toBe(`Hostname ${listOperatorLabel(operator)} x`);
     }
   });
+
+  it('reads an operator the table does not define as its own text', () => {
+    for (const op of ['__proto__', 'constructor', 'toString', 'nope']) {
+      expect(operatorLabel(op as never)).toBe(op);
+    }
+  });
 });
