@@ -735,6 +735,14 @@ type ToolConfigCheckedLane interface {
 	CheckToolConfig() (Outcome, error)
 }
 
+// detachedInstaller is a lane whose installs run outside the processes it
+// starts (Dell: under Dell's own service, captured 2026-12-19). Its flash
+// guard section does not end merely because those processes exited; the agent
+// ends it when it reads the finished run (#14541).
+type detachedInstaller interface {
+	installsOutsideTool() bool
+}
+
 // FinishedRunReader is a lane whose vendor tool can outlive the agent, and
 // whose finished run can be read afterwards from what the tool left (#14541).
 // It must not spawn a process.

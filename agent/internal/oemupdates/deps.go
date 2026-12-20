@@ -77,6 +77,10 @@ type FlashGuard interface {
 	// HoldForRestart keeps the section as a restart hold once the install has
 	// staged firmware that applies at the next restart.
 	HoldForRestart(commandID string) error
+	// SetDetached marks a run whose installs run outside the processes it
+	// starts; ReleaseFinished ends its section once its finished run is read.
+	SetDetached(commandID string) error
+	ReleaseFinished(commandID string) (bool, error)
 }
 
 // Deps carries every seam. Production values come from ProductionDeps.
@@ -108,6 +112,20 @@ type Deps struct {
 // exited. A check that fails reads as running: the process may be installing.
 func (d Deps) toolStillRunning(m Marker) bool {
 	if m.EndedAt != nil || m.ToolProcess == nil {
+		return false
+	}
+	// Past the longest a flash may run, the run is not waited for any more:
+	// a hung tool must not refuse every later run (the flash guard's TTL is the
+	// same bound).
+	if age := d.now().Sub(m.StartedAt); age > flashguard.MaxTTL {
+		log.Warn("a vendor tool from an earlier run outlived the longest a run may take; no longer waiting for it",
+			"commandId", m.CommandID, "pid", m.ToolProcess.PID, "age", age.String())
+		return false
+	}
+	// Without its creation time a reused process id would read as the tool.
+	if m.ToolProcess.CreatedMs == 0 {
+		log.Warn("a vendor tool from an earlier run was recorded without its creation time; not waiting for it",
+			"commandId", m.CommandID, "pid", m.ToolProcess.PID)
 		return false
 	}
 	alive := d.ProcessAlive

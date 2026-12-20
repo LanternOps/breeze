@@ -109,6 +109,11 @@ func RecoverInterrupted(deps Deps) error {
 		}
 		return err
 	}
+	return recoverLocked(deps, m)
+}
+
+// recoverLocked is RecoverInterrupted for a caller that holds the run lock.
+func recoverLocked(deps Deps, m Marker) error {
 	if m.EndedAt != nil {
 		return nil
 	}
@@ -129,37 +134,44 @@ func RecoverInterrupted(deps Deps) error {
 		return fmt.Errorf("close interrupted marker: %w", err)
 	}
 	if !finished {
+		// A flash guard section the run left stays: its tool may have been
+		// cut off while the vendor's service still writes. It ends at the
+		// restart or its TTL.
 		log.Warn("a vendor update run was interrupted by an agent stop",
 			"commandId", m.CommandID, "lane", m.Lane, "stage", m.Stage, "flashStarted", m.FlashStarted)
 		return nil
 	}
 	log.Warn("a vendor update run finished after the agent stopped; its result was read from the tool's output",
 		"commandId", m.CommandID, "lane", m.Lane, "outcome", string(m.Outcome), "rebootRequired", m.RebootRequired)
-	if m.FlashStarted {
-		settleRecoveredFlash(deps, m, now)
-	}
+	settleRecoveredRun(deps, m, now)
 	return nil
 }
 
-// settleRecoveredFlash does for a recovered firmware run what the run's own end
-// would have: drops the verification when nothing could have flashed, or
-// measures it from now, and holds the flash guard for a staged restart.
-func settleRecoveredFlash(deps Deps, m Marker, now time.Time) {
-	if !flashMayHaveRun(m.Outcome) {
-		if err := removePendingVerification(deps.Store, m.CommandID); err != nil {
-			log.Warn("could not clear a pending vendor update verification", "error", err.Error())
+// settleRecoveredRun does for a recovered run what the run's own end would
+// have: settles a firmware run's verification, and ends its flash guard
+// section, as a restart hold when it staged firmware that needs the restart.
+func settleRecoveredRun(deps Deps, m Marker, now time.Time) {
+	staged := m.FlashStarted && m.RebootRequired && flashMayHaveRun(m.Outcome)
+	if m.FlashStarted {
+		if !flashMayHaveRun(m.Outcome) {
+			if err := removePendingVerification(deps.Store, m.CommandID); err != nil {
+				log.Warn("could not clear a pending vendor update verification", "error", err.Error())
+			}
+		} else if err := movePendingVerifyAfter(deps.Store, m.CommandID, now); err != nil {
+			log.Warn("could not update a pending vendor update verification; the one from the flash start stands", "error", err.Error())
+		}
+	}
+	if deps.Guard == nil {
+		return
+	}
+	if staged {
+		if err := deps.Guard.HoldForRestart(m.CommandID); err != nil {
+			log.Warn("could not hold the flash guard for a recovered run's restart", "commandId", m.CommandID, "error", err.Error())
 		}
 		return
 	}
-	if err := movePendingVerifyAfter(deps.Store, m.CommandID, now); err != nil {
-		log.Warn("could not update a pending vendor update verification; the one from the flash start stands", "error", err.Error())
-	}
-	if m.RebootRequired && deps.Guard != nil {
-		// The section may already have ended with its processes; then there is
-		// nothing left to hold.
-		if err := deps.Guard.HoldForRestart(m.CommandID); err != nil {
-			log.Debug("no flash guard section to hold for the recovered run's restart", "error", err.Error())
-		}
+	if _, err := deps.Guard.ReleaseFinished(m.CommandID); err != nil {
+		log.Warn("could not release a recovered run's flash guard section; it ends at its TTL", "commandId", m.CommandID, "error", err.Error())
 	}
 }
 

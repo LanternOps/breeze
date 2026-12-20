@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"runtime"
 	"time"
@@ -263,14 +264,28 @@ func (h *Heartbeat) watchOrphanedOemRuns() {
 }
 
 func watchOrphanedOemRun(stop <-chan struct{}, tick <-chan time.Time, j *commandJournal, outbox *backupResultOutbox) {
+	// Only the run a previous process left: once it is handled, or the marker
+	// names another run, the watch is over.
+	first, open := oemupdates.ReadInterruptedMarker(oemStore())
+	if !open || first.ToolProcess == nil || first.FromThisProcess() {
+		return
+	}
+	target := first.CommandID
 	for {
-		m, open := oemupdates.ReadInterruptedMarker(oemStore())
-		if !open || m.ToolProcess == nil {
+		m, err := oemupdates.ReadMarker(oemStore())
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
 			return
-		}
-		if !oemupdates.OrphanStillRunning(oemRecoveryDeps(), m) {
+		case err != nil:
+			// Unreadable for now (a scanner holding the file): look again.
+			log.Warn("vendor update run marker unreadable; the watch for an orphaned vendor tool keeps trying", "error", err.Error())
+		case m.CommandID != target || m.EndedAt != nil:
+			return
+		case !oemupdates.OrphanStillRunning(oemRecoveryDeps(), m):
 			// Report from the open marker, then close it.
-			j.RecoverOne(m.CommandID, outbox)
+			if !j.RecoverOne(target, outbox) {
+				log.Warn("an orphaned vendor run could not be reported now; the next start reports it", "commandId", target)
+			}
 			recoverOemRuns()
 			if _, stillOpen := oemupdates.ReadInterruptedMarker(oemStore()); !stillOpen {
 				return

@@ -151,6 +151,11 @@ func (l *dellLane) ToolVersion(path string) (string, error) { return l.host.file
 // -updateType, so even a driver-only run may write firmware.
 func (l *dellLane) FlashesOutsideFilter() bool { return true }
 
+// installsOutsideTool is true: dcu-cli hands each package to Dell's service,
+// which runs it (process tree, lab 2026-12-19). dcu-cli exiting, or being
+// killed, does not prove no package is still writing.
+func (l *dellLane) installsOutsideTool() bool { return true }
+
 // toolPath finds dcu-cli.exe under both Program Files directories, 64-bit
 // first, by file stat alone: it never opens or starts the tool.
 func (l *dellLane) toolPath() (string, bool) {

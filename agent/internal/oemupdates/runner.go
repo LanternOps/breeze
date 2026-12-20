@@ -65,17 +65,29 @@ func runChecked(ctx context.Context, req RunRequest, lane Lane, deps Deps) RunRe
 	// (#14541): Dell's tool outlives the agent. Nothing starts beside it, and
 	// its marker, which the next report is read from, is not overwritten.
 	if prev, err := ReadMarker(deps.Store); err == nil && prev.EndedAt == nil && prev.ToolProcess != nil {
-		if deps.toolStillRunning(prev) {
+		switch {
+		case deps.toolStillRunning(prev):
 			return refuse(req.Lane, OutcomeRetryLater, "vendor_tool_still_running",
 				fmt.Errorf("the vendor tool of command %s is still running", prev.CommandID))
+		case isThisProcess(prev.Agent):
+			// This process ran it and failed to close its marker; its result
+			// already left. Close it here rather than refuse every run.
+			if err := recoverLocked(deps, prev); err != nil {
+				log.Warn("could not close this process's earlier run marker", "commandId", prev.CommandID, "error", err.Error())
+			}
+		default:
+			// A previous process's run whose tool has exited: the agent's
+			// watch is about to report it from this marker.
+			return refuse(req.Lane, OutcomeRetryLater, "previous_run_unreported",
+				fmt.Errorf("the run of command %s has not been reported yet", prev.CommandID))
 		}
-		// It has exited and the agent's watch is about to report it.
-		return refuse(req.Lane, OutcomeRetryLater, "previous_run_unreported",
-			fmt.Errorf("the run of command %s has not been reported yet", prev.CommandID))
 	}
 
 	r := &run{req: req, lane: lane, deps: deps, start: start}
 	r.marker = Marker{CommandID: req.CommandID, Lane: req.Lane, Trigger: req.Trigger, StartedAt: start, Stage: StageStarting}
+	if self, err := selfRef(); err == nil {
+		r.marker.Agent = &self
+	}
 	if err := WriteMarker(deps.Store, r.marker); err != nil {
 		// No durable record means a restart could not tell this run happened,
 		// and a firmware install could not be verified: refuse.
@@ -299,7 +311,7 @@ func (e trackedExec) Run(ctx context.Context, spec ExecSpec) (ExecResult, error)
 		started = true
 		r.marker.ToolProcess, r.marker.ToolOutput = &ref, spec.StdoutFile
 		if err := WriteMarker(r.deps.Store, r.marker); err != nil {
-			log.Warn("could not record the vendor process in the run marker", "pid", ref.PID, "error", err.Error())
+			log.Error("could not record the vendor process in the run marker; a restart cannot find it", "pid", ref.PID, "error", err.Error())
 		}
 		if e.section {
 			if err := r.deps.Guard.AddOwner(cmd, ref); err != nil {
@@ -352,6 +364,16 @@ func (r *run) enterFlash(verify bool) (release func() error, refusal RunResult, 
 			return nil, refuse(r.req.Lane, OutcomeBlockedRebootPending, "flash_guard_busy", err), err
 		}
 		return nil, refuse(r.req.Lane, OutcomeFailed, "flash_guard_unavailable", err), err
+	}
+	if d, ok := r.lane.(detachedInstaller); ok && d.installsOutsideTool() {
+		// Unmarked, the section could end while the vendor's service still
+		// writes. Refuse rather than run so.
+		if err = deps.Guard.SetDetached(r.req.CommandID); err != nil {
+			if rerr := release(); rerr != nil {
+				log.Error("could not release the flash guard section; power actions stay held until it expires", "error", rerr.Error())
+			}
+			return nil, refuse(r.req.Lane, OutcomeFailed, "flash_guard_unavailable", err), err
+		}
 	}
 	r.marker.Stage = StageInstalling
 	if verify {
@@ -611,6 +633,18 @@ func refuse(lane string, outcome Outcome, code string, err error) RunResult {
 		r.ErrorCode = strPtr(code)
 	}
 	return r
+}
+
+// selfRef is this agent process, read once.
+var selfRef = sync.OnceValues(procident.Self)
+
+// isThisProcess reports that ref is this agent process.
+func isThisProcess(ref *procident.Ref) bool {
+	if ref == nil {
+		return false
+	}
+	self, err := selfRef()
+	return err == nil && self == *ref
 }
 
 func codeOr(err error, fallback string) string {

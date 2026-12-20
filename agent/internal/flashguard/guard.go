@@ -119,10 +119,19 @@ type Section struct {
 	// AwaitingRestart marks a restart hold: the install has ended and staged
 	// firmware that applies at the next restart.
 	AwaitingRestart bool `json:"awaitingRestart,omitempty"`
-	// UptimeAtStart is the machine's uptime when the section began (or the hold
-	// was set). A lower uptime later means the machine restarted since. Zero
-	// means it was not read.
+	// UptimeAtStart and BootID are the machine's uptime and boot id when the
+	// section began (or the hold was set). A different boot id, or with none a
+	// lower uptime, means the machine restarted since. Zero and "" mean unread.
 	UptimeAtStart time.Duration `json:"uptimeAtStart,omitempty"`
+	BootID        string        `json:"bootId,omitempty"`
+	// Detached marks a run whose installs run outside the processes it starts
+	// (Dell: under Dell's own service). Once a tool has started, the owners
+	// exiting does not end the section, since the tool may have been killed
+	// while the service still writes; the agent ends it when it reads the
+	// finished run (ReleaseFinished or HoldForRestart), or the restart or TTL.
+	Detached bool `json:"detached,omitempty"`
+	// ToolStarted records that a process was started inside the section.
+	ToolStarted bool `json:"toolStarted,omitempty"`
 }
 
 // Guard is one view of the on-disk state. All of its answers come from the
@@ -151,6 +160,7 @@ type Guard struct {
 	self   func() (procident.Ref, error)
 	alive  func(procident.Ref) (bool, error)
 	uptime func() (time.Duration, error)
+	bootID func() string
 }
 
 // Option adjusts a Guard built by New.
@@ -179,6 +189,11 @@ func WithUptime(uptime func() (time.Duration, error)) Option {
 	return func(g *Guard) { g.uptime = uptime }
 }
 
+// WithBootID replaces the boot id reader.
+func WithBootID(bootID func() string) Option {
+	return func(g *Guard) { g.bootID = bootID }
+}
+
 // New returns a Guard keeping its state in dir. dir must be absolute: the agent
 // and the watchdog have to agree on it, so a relative one is refused when the
 // guard is used (Enter fails, admission fails open). Non-positive timings and a
@@ -193,6 +208,7 @@ func New(dir string, opts ...Option) *Guard {
 		self:     procident.Self,
 		alive:    procident.Alive,
 		uptime:   procident.Uptime,
+		bootID:   procident.BootID,
 	}
 	for _, opt := range opts {
 		opt(g)
@@ -310,7 +326,7 @@ func (g *Guard) countdownArmed() bool {
 	now := g.now()
 	switch {
 	case err == nil:
-		if g.restartedSince(noted.UptimeAtNote) {
+		if g.restartedSince(noted.UptimeAtNote, noted.BootID) {
 			// The countdown has fired: the machine restarted after it was noted
 			// (#14541). Callers hold the exclusive lock.
 			g.removeStale(countdownFile, "cleared a noted shutdown countdown: the machine has restarted since")
@@ -370,7 +386,7 @@ func (g *Guard) Enter(kind, commandID string, ttl time.Duration) (release func()
 		return nil, ErrPowerActionPending
 	}
 	now := g.now()
-	section := Section{Kind: kind, CommandID: commandID, StartedAt: now, ExpiresAt: now.Add(ttl), UptimeAtStart: g.readUptime()}
+	section := Section{Kind: kind, CommandID: commandID, StartedAt: now, ExpiresAt: now.Add(ttl), UptimeAtStart: g.readUptime(), BootID: g.readBootID()}
 	if self, err := g.self(); err == nil && self.PID > 0 {
 		section.Owners = []procident.Ref{self}
 	} else {
@@ -454,7 +470,7 @@ func (g *Guard) clearExpired() {
 	case state == sectionExpired:
 		log.Warn("cleared an expired firmware update section; the install overran or the agent stopped during it",
 			"kind", s.Kind, "commandId", s.CommandID)
-	case g.restartedSince(s.UptimeAtStart):
+	case g.restartedSince(s.UptimeAtStart, s.BootID):
 		log.Info("cleared a firmware update section: the machine has restarted since it began",
 			"kind", s.Kind, "commandId", s.CommandID, "restartHold", s.AwaitingRestart)
 	default:
@@ -532,8 +548,40 @@ func (g *Guard) AddOwner(commandID string, ref procident.Ref) error {
 	}
 	return g.updateSection(commandID, "record a process", func(s *Section) {
 		s.Owners = append(s.Owners, ref)
-		s.Spawning = false
+		s.Spawning, s.ToolStarted = false, true
 	})
+}
+
+// SetDetached marks commandID's section as a run whose installs run outside
+// the processes it starts (see Section.Detached).
+func (g *Guard) SetDetached(commandID string) error {
+	return g.updateSection(commandID, "mark the run detached", func(s *Section) { s.Detached = true })
+}
+
+// ReleaseFinished ends commandID's section once the agent has read that its
+// run finished and staged nothing that waits for a restart. A restart hold, or
+// another command's section, is left alone.
+func (g *Guard) ReleaseFinished(commandID string) (ended bool, err error) {
+	lock, err := g.acquire(lockExclusive, g.lockWait)
+	if err != nil {
+		return false, fmt.Errorf("flashguard: take lock to release a finished run: %w", err)
+	}
+	defer lock.release()
+	var s Section
+	if err := g.readJSON(sectionFile, &s); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		return false, fmt.Errorf("flashguard: read section to release a finished run: %w", err)
+	}
+	if s.CommandID != commandID || s.AwaitingRestart {
+		return false, nil
+	}
+	if err := g.removeState(sectionFile); err != nil {
+		return false, fmt.Errorf("flashguard: remove section: %w", err)
+	}
+	log.Info("firmware update section released: the run finished", "kind", s.Kind, "commandId", commandID)
+	return true, nil
 }
 
 // EndSpawn ends a spawn that started no process.
@@ -552,7 +600,7 @@ func (g *Guard) HoldForRestart(commandID string) error {
 		s.AwaitingRestart = true
 		s.Owners, s.Spawning = nil, false
 		s.StartedAt, s.ExpiresAt = now, now.Add(MaxTTL)
-		s.UptimeAtStart = g.readUptime()
+		s.UptimeAtStart, s.BootID = g.readUptime(), g.readBootID()
 	})
 	if err == nil {
 		log.Info("firmware update staged; power actions other than a restart are held until the restart",
@@ -590,11 +638,11 @@ func (g *Guard) ClearAfterRestart() {
 	}
 	defer lock.release()
 	var noted notedCountdown
-	if err := g.readJSON(countdownFile, &noted); err == nil && g.restartedSince(noted.UptimeAtNote) {
+	if err := g.readJSON(countdownFile, &noted); err == nil && g.restartedSince(noted.UptimeAtNote, noted.BootID) {
 		g.removeStale(countdownFile, "cleared a noted shutdown countdown: the machine has restarted since")
 	}
 	var s Section
-	if err := g.readJSON(sectionFile, &s); err == nil && g.restartedSince(s.UptimeAtStart) {
+	if err := g.readJSON(sectionFile, &s); err == nil && g.restartedSince(s.UptimeAtStart, s.BootID) {
 		g.removeStale(sectionFile, "cleared a firmware update section: the machine has restarted since it began")
 	}
 }
@@ -634,14 +682,27 @@ func (g *Guard) readUptime() time.Duration {
 	return up
 }
 
-// restartedSince reports a restart after a record that saw the uptime then.
-// An unread uptime, then or now, never reads as a restart.
-func (g *Guard) restartedSince(then time.Duration) bool {
-	if then <= 0 {
+func (g *Guard) readBootID() string {
+	if g.bootID == nil {
+		return ""
+	}
+	return g.bootID()
+}
+
+// restartedSince reports a restart after a record that saw this uptime and
+// boot id. A boot id read both times decides; otherwise a lower uptime does.
+// Nothing unread ever reads as a restart.
+func (g *Guard) restartedSince(uptimeThen time.Duration, bootThen string) bool {
+	if bootThen != "" {
+		if now := g.readBootID(); now != "" {
+			return now != bootThen
+		}
+	}
+	if uptimeThen <= 0 {
 		return false
 	}
 	now := g.readUptime()
-	return now > 0 && now < then
+	return now > 0 && now < uptimeThen
 }
 
 // ownersGone reports that every owner of s is checked and has exited. No
@@ -714,10 +775,10 @@ func (g *Guard) NoteCountdown(delay time.Duration) {
 	defer g.noteMu.Unlock()
 	until := g.now().Add(delay + CountdownSlack)
 	var existing notedCountdown
-	if err := g.readJSON(countdownFile, &existing); err == nil && existing.Until.After(until) && !g.restartedSince(existing.UptimeAtNote) {
+	if err := g.readJSON(countdownFile, &existing); err == nil && existing.Until.After(until) && !g.restartedSince(existing.UptimeAtNote, existing.BootID) {
 		return
 	}
-	if err := g.writeJSON(countdownFile, notedCountdown{Until: until, UptimeAtNote: g.readUptime()}); err != nil {
+	if err := g.writeJSON(countdownFile, notedCountdown{Until: until, UptimeAtNote: g.readUptime(), BootID: g.readBootID()}); err != nil {
 		log.Warn("could not record the shutdown countdown", "error", err.Error())
 	}
 }
@@ -727,6 +788,7 @@ type notedCountdown struct {
 	// UptimeAtNote is the machine's uptime when the countdown was noted. A lower
 	// uptime later means the machine restarted, so the countdown has fired.
 	UptimeAtNote time.Duration `json:"uptimeAtNote,omitempty"`
+	BootID       string        `json:"bootId,omitempty"`
 }
 
 type sectionState int
@@ -773,10 +835,10 @@ func (g *Guard) classify(s Section) (Section, sectionState) {
 		return s, sectionExpired
 	}
 	s.ExpiresAt = expires
-	if g.restartedSince(s.UptimeAtStart) {
+	if g.restartedSince(s.UptimeAtStart, s.BootID) {
 		return s, sectionEnded
 	}
-	if !s.AwaitingRestart && g.ownersGone(s) {
+	if !s.AwaitingRestart && !(s.Detached && s.ToolStarted) && g.ownersGone(s) {
 		return s, sectionEnded
 	}
 	return s, sectionActive

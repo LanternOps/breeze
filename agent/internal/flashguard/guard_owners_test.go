@@ -40,19 +40,23 @@ func (p *fakeProcs) set(pid int32, alive bool) {
 	p.mu.Unlock()
 }
 
-// fakeUptime is a boot counter: a restart sets it back.
+// fakeUptime is a boot counter: a restart sets it back. bootID is "" (unknown)
+// unless a test sets it.
 type fakeUptime struct {
-	mu sync.Mutex
-	d  time.Duration
+	mu     sync.Mutex
+	d      time.Duration
+	bootID string
 }
 
 func (u *fakeUptime) get() (time.Duration, error) { u.mu.Lock(); defer u.mu.Unlock(); return u.d, nil }
 func (u *fakeUptime) set(d time.Duration)         { u.mu.Lock(); u.d = d; u.mu.Unlock() }
+func (u *fakeUptime) boot() string                { u.mu.Lock(); defer u.mu.Unlock(); return u.bootID }
+func (u *fakeUptime) setBoot(id string)           { u.mu.Lock(); u.bootID = id; u.mu.Unlock() }
 
 func ownedGuard(t *testing.T, dir string, clock *fakeClock, procs *fakeProcs, up *fakeUptime) *Guard {
 	t.Helper()
 	return New(dir, WithClock(clock.now), WithLockWait(50*time.Millisecond),
-		WithProcessChecks(procs.Self, procs.Alive), WithUptime(up.get))
+		WithProcessChecks(procs.Self, procs.Alive), WithUptime(up.get), WithBootID(up.boot))
 }
 
 // #14541 item 3. The lab stopped the agent during a Dell run; the vendor tool
@@ -365,5 +369,104 @@ func TestTheInstallsReleaseLeavesItsRestartHold(t *testing.T) {
 	}
 	if _, active := g.Active(); !active {
 		t.Fatal("the install's release ended its restart hold")
+	}
+}
+
+// Dell's packages run under Dell's own service, not under dcu-cli. A detached
+// section therefore does not end just because dcu-cli and the agent are gone:
+// dcu-cli may have been killed while the service still writes. It ends when
+// the agent reads the finished run, at a restart, or at its TTL (#14541 review).
+func TestADetachedSectionOutlivesItsTool(t *testing.T) {
+	clock, up := newFakeClock(), &fakeUptime{d: time.Hour}
+	procs := newFakeProcs(100)
+	dir := t.TempDir()
+	g := ownedGuard(t, dir, clock, procs, up)
+	mustEnterAs(t, g, "cmd-1")
+	if err := g.SetDetached("cmd-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.BeginSpawn("cmd-1"); err != nil {
+		t.Fatal(err)
+	}
+	procs.set(200, true)
+	if err := g.AddOwner("cmd-1", procident.Ref{PID: 200, CreatedMs: 3}); err != nil {
+		t.Fatal(err)
+	}
+	procs.set(100, false)
+	procs.set(200, false)
+	if _, active := g.Active(); !active {
+		t.Fatal("a detached section ended when its tool exited; the vendor service may still be writing")
+	}
+	if ended, err := g.ReleaseFinished("cmd-2"); err != nil || ended {
+		t.Fatalf("release for another command = %v, %v", ended, err)
+	}
+	if ended, err := g.ReleaseFinished("cmd-1"); err != nil || !ended {
+		t.Fatalf("release of the finished run = %v, %v", ended, err)
+	}
+	if _, active := g.Active(); active {
+		t.Fatal("the finished run's section survived its release")
+	}
+}
+
+func TestADetachedSectionWithNoToolStartedEndsWithTheAgent(t *testing.T) {
+	clock, up := newFakeClock(), &fakeUptime{d: time.Hour}
+	procs := newFakeProcs(100)
+	g := ownedGuard(t, t.TempDir(), clock, procs, up)
+	mustEnterAs(t, g, "cmd-1")
+	if err := g.SetDetached("cmd-1"); err != nil {
+		t.Fatal(err)
+	}
+	procs.set(100, false)
+	if _, active := g.Active(); active {
+		t.Fatal("nothing was started and the agent is gone: nothing can be writing")
+	}
+}
+
+// A recovered run holds its detached section for the restart.
+func TestADetachedSectionCanBecomeARestartHold(t *testing.T) {
+	clock, up := newFakeClock(), &fakeUptime{d: time.Hour}
+	procs := newFakeProcs(100)
+	g := ownedGuard(t, t.TempDir(), clock, procs, up)
+	mustEnterAs(t, g, "cmd-1")
+	if err := g.SetDetached("cmd-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.BeginSpawn("cmd-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.AddOwner("cmd-1", procident.Ref{PID: 200, CreatedMs: 3}); err != nil {
+		t.Fatal(err)
+	}
+	procs.set(100, false)
+	if err := ownedGuard(t, g.dir, clock, newFakeProcs(300), up).HoldForRestart("cmd-1"); err != nil {
+		t.Fatalf("hold after recovery: %v", err)
+	}
+	if s, active := g.Active(); !active || !s.AwaitingRestart {
+		t.Fatalf("section = %+v, %v", s, active)
+	}
+}
+
+// The boot id catches a restart the uptime cannot: the new boot has run longer
+// than the old one had when the record was made.
+func TestTheBootIDCatchesALongRunningNewBoot(t *testing.T) {
+	clock, up := newFakeClock(), &fakeUptime{d: 2 * time.Minute, bootID: "windows:41"}
+	dir := t.TempDir()
+	g := ownedGuard(t, dir, clock, newFakeProcs(100), up)
+	mustEnterAs(t, g, "cmd-1")
+	if err := g.HoldForRestart("cmd-1"); err != nil {
+		t.Fatal(err)
+	}
+	g.NoteCountdown(time.Minute)
+	up.set(3 * time.Hour) // still the same boot
+	if _, active := g.Active(); !active {
+		t.Fatal("no restart yet")
+	}
+	up.setBoot("windows:42")
+	if _, active := g.Active(); active {
+		t.Fatal("the boot id changed: the restart has happened")
+	}
+	g.ClearAfterRestart()
+	if _, err := os.Stat(filepath.Join(dir, countdownFile)); !os.IsNotExist(err) {
+		t.Fatalf("countdown from the old boot kept: %v", err)
 	}
 }

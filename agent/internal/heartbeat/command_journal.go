@@ -288,6 +288,9 @@ func (j *commandJournal) RecoverOne(commandID string, outbox *backupResultOutbox
 	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	if _, live := j.active[commandID]; live {
+		return false // this process is running it; its own result will come
+	}
 	path := j.entryPath(commandID)
 	if _, err := os.Stat(path); err != nil {
 		return false

@@ -218,12 +218,20 @@ func applyHung(res RunResult, hung []hungItem) RunResult {
 	if len(hung) == 0 {
 		return res
 	}
+	// One item per package, matched on the title as the result carries it.
 	byTitle := map[string]hungItem{}
+	var unique []hungItem
+	seen := map[string]bool{}
 	for _, h := range hung {
-		byTitle[h.title] = h
+		if seen[h.id] {
+			continue
+		}
+		seen[h.id] = true
+		unique = append(unique, h)
+		byTitle[sanitizeToolText(h.title, maxItemTitle)] = h
 	}
 	if len(res.Items) == 0 {
-		for _, h := range hung {
+		for _, h := range unique {
 			res.Items = append(res.Items, Item{Title: sanitizeToolText(h.title, maxItemTitle), Category: h.category,
 				Version: sanitizeToolText(h.version, maxVersionLen), Result: ItemFailed})
 		}

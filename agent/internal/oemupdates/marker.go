@@ -38,8 +38,11 @@ type Marker struct {
 	// through them at the next start (#14541).
 	ToolProcess *procident.Ref `json:"toolProcess,omitempty"`
 	ToolOutput  string         `json:"toolOutput,omitempty"`
-	EndedAt     *time.Time     `json:"endedAt,omitempty"`
-	Outcome     Outcome        `json:"outcome,omitempty"`
+	// Agent is the agent process that started the run, so a marker this very
+	// process failed to close is told from one a previous process left.
+	Agent   *procident.Ref `json:"agent,omitempty"`
+	EndedAt *time.Time     `json:"endedAt,omitempty"`
+	Outcome Outcome        `json:"outcome,omitempty"`
 	// RebootRequired and ShutdownRequired are the ended run's, kept so a
 	// result lost before hand-off still asks for the reboot it needs.
 	RebootRequired   bool `json:"rebootRequired,omitempty"`
@@ -63,6 +66,9 @@ func (m Marker) LostResult() (RunResult, bool) {
 	}
 	return r, r.Validate() == nil
 }
+
+// FromThisProcess reports that this agent process started m's run.
+func (m Marker) FromThisProcess() bool { return isThisProcess(m.Agent) }
 
 // WriteMarker records m durably.
 func WriteMarker(store Store, m Marker) error {

@@ -179,7 +179,11 @@ type fakeLane struct {
 	outsideFilter bool
 	// filter overrides Filter.
 	filter func(cats, blocked []string) (FilterPlan, error)
+	// detached makes the lane say its installs run outside its tool (Dell).
+	detached bool
 }
+
+func (l *fakeLane) installsOutsideTool() bool { return l.detached }
 
 var fakePrereqAllow = LaneAllowlist{Publishers: []string{".NET"}, Hosts: []string{"builds.dotnet.microsoft.com"}}
 
@@ -330,4 +334,8 @@ func (g *recordingGuard) AddOwner(commandID string, ref procident.Ref) error {
 func (g *recordingGuard) EndSpawn(commandID string) error { return g.inner.EndSpawn(commandID) }
 func (g *recordingGuard) HoldForRestart(commandID string) error {
 	return g.inner.HoldForRestart(commandID)
+}
+func (g *recordingGuard) SetDetached(commandID string) error { return g.inner.SetDetached(commandID) }
+func (g *recordingGuard) ReleaseFinished(commandID string) (bool, error) {
+	return g.inner.ReleaseFinished(commandID)
 }

@@ -64,3 +64,9 @@ func TestUptimeIsPositive(t *testing.T) {
 		t.Fatalf("Uptime = %v, %v", up, err)
 	}
 }
+
+func TestBootIDIsStable(t *testing.T) {
+	if a, b := BootID(), BootID(); a != b {
+		t.Fatalf("BootID changed within one boot: %q then %q", a, b)
+	}
+}

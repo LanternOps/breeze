@@ -156,3 +156,58 @@ func TestTheOrphanWatchStopsWithTheAgent(t *testing.T) {
 		t.Fatal("the watch outlived the agent stop")
 	}
 }
+
+// A command this process is running is never reported from the journal as an
+// orphan, whatever the marker says.
+func TestRecoverOneLeavesALiveCommandAlone(t *testing.T) {
+	root := t.TempDir()
+	j := newCommandJournal(commandJournalDir(root))
+	j.Begin(Command{ID: journalTestCmdID, Type: tools.CmdOemUpdateRun})
+	if j.RecoverOne(journalTestCmdID, newBackupResultOutbox(root)) {
+		t.Fatal("reported a command this process is running")
+	}
+	if left := jsonFilesIn(t, commandJournalDir(root)); len(left) != 1 {
+		t.Fatalf("journal = %v", left)
+	}
+}
+
+// A marker that cannot be read for a moment does not end the watch.
+func TestTheOrphanWatchSurvivesAnUnreadableMarker(t *testing.T) {
+	rig := newOrphanRig(t)
+	j := newCommandJournal(commandJournalDir(rig.root))
+	j.Recover(rig.outbox)
+	dir, _ := rig.store.Dir("work")
+	marker := filepath.Join(filepath.Dir(dir), "run.json")
+	good, err := os.ReadFile(marker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := make(chan struct{})
+	tick := make(chan time.Time)
+	done := make(chan struct{})
+	go func() { watchOrphanedOemRun(stop, tick, j, rig.outbox); close(done) }()
+	tick <- time.Now()
+	if err := os.WriteFile(marker, []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tick <- time.Now()
+	select {
+	case <-done:
+		t.Fatal("the watch ended on an unreadable marker")
+	default:
+	}
+	if err := os.WriteFile(marker, good, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rig.toolFinishes(t)
+	tick <- time.Now()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		close(stop)
+		t.Fatal("the watch did not report once the marker read again")
+	}
+	if got := rig.reported(t); len(got) != 1 || got[0].Outcome != oemupdates.OutcomeFailed {
+		t.Fatalf("reported = %+v", got)
+	}
+}

@@ -145,6 +145,8 @@ func (g errGuard) BeginSpawn(string) error                                   { r
 func (g errGuard) AddOwner(string, procident.Ref) error                      { return g.err }
 func (g errGuard) EndSpawn(string) error                                     { return g.err }
 func (g errGuard) HoldForRestart(string) error                               { return g.err }
+func (g errGuard) SetDetached(string) error                                  { return g.err }
+func (g errGuard) ReleaseFinished(string) (bool, error)                      { return false, g.err }
 
 func TestGuardRefusalCodes(t *testing.T) {
 	for _, c := range []struct {
