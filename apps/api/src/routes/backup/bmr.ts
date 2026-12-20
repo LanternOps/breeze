@@ -204,8 +204,21 @@ export function toTokenSummary(row: {
   authenticatedAt?: Date | null;
   completedAt?: Date | null;
   usedAt?: Date | null;
+  // Left-joined device names (list route only). `undefined` means the caller
+  // did not join devices, so no `device` key is emitted; null means the join
+  // found no visible device.
+  deviceHostname?: string | null;
+  deviceDisplayName?: string | null;
 }) {
+  const joinedDevice = row.deviceHostname === undefined && row.deviceDisplayName === undefined
+    ? {}
+    : {
+        device: row.deviceHostname == null && row.deviceDisplayName == null
+          ? null
+          : { hostname: row.deviceHostname ?? null, displayName: row.deviceDisplayName ?? null },
+      };
   return {
+    ...joinedDevice,
     id: row.id,
     deviceId: row.deviceId,
     snapshotId: row.snapshotId,
@@ -646,8 +659,11 @@ bmrRoutes.get(
         authenticatedAt: recoveryTokens.authenticatedAt,
         completedAt: recoveryTokens.completedAt,
         usedAt: recoveryTokens.usedAt,
+        deviceHostname: devices.hostname,
+        deviceDisplayName: devices.displayName,
       })
       .from(recoveryTokens)
+      .leftJoin(devices, eq(devices.id, recoveryTokens.deviceId))
       .where(
         and(
           eq(recoveryTokens.orgId, orgId),

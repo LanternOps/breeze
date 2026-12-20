@@ -1795,7 +1795,7 @@ export default function RecoveryBootstrapTab() {
                               {token.deviceId ? (
                                 // Sized and toned like the id line it sits in.
                                 <DeviceCell
-                                  device={{ id: token.deviceId, name: token.deviceId }}
+                                  device={{ id: token.deviceId, name: token.deviceName ?? token.deviceId }}
                                   showOrg={false}
                                   className="[&_.text-sm]:text-xs [&_.text-sm]:font-normal [&_a]:text-muted-foreground"
                                 />
