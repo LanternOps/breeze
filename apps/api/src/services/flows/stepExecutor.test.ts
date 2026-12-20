@@ -598,7 +598,7 @@ describe('executeFlowStep — a parked run_script_on_targets step', () => {
     expect(sent.reason).toContain('Sample: "host-0", "host-1", "host-2".');
     // The intent still names exactly the frozen devices and no selector.
     expect(sent.input).toEqual({ scriptId: SCRIPT, whenOffline: 'queue', deviceIds: ids });
-    expect(vi.mocked(resolveFleetFilterOnce)).toHaveBeenCalledExactlyOnceWith({ orgId: ORG, partnerId: PARTNER }, { osType: 'windows' }, 10);
+    expect(vi.mocked(resolveFleetFilterOnce)).toHaveBeenCalledExactlyOnceWith({ orgId: ORG, partnerId: PARTNER }, { osType: 'windows' }, 10, expect.objectContaining({ partnerId: PARTNER }));
   });
 
   it('over the AI ceiling no intent is created and the step records the refusal', async () => {

@@ -14,6 +14,15 @@
  * moved or deleted between resolution and the read drops out). It is never
  * truncated: the caller refuses an over-cap set.
  *
+ * A partner-wide flow's partner groups (#14682), in `target.groupIds` and in
+ * `fleetFilter.groupId`, resolve through `resolvePartnerFlowGroupMembers`
+ * (`partnerFlowGroups.ts`, the shared partner-group helper) in the same run-org
+ * context: the run organization's stored members, or admissions for a
+ * reviewed group, the devices a partner-wide automation would reach there.
+ * The flow's owner (`flowOwner`) and the run organization travel apart: only a
+ * partner-owned flow of the run's partner takes that path; an organization's
+ * flow naming a partner group resolves nothing, as before.
+ *
  * A `fleetFilter` selector (#12418 W02) does not go through the legacy
  * resolver: it reads the condition list `get_fleet_device_stats` counts
  * (`fleetConditions`), so the set a flow freezes is the set the count named.
@@ -33,7 +42,10 @@ import { reportFilterPreviewTimeout } from '../../filterPreviewTimeout';
 import { fleetFilterExecutionRefusedFields, isEmptyFleetFilter } from '../../fleetFilter';
 import { pgErrorCode } from '../../../utils/pgErrors';
 import { notParkedDeviceCondition } from '../../unassignedPool/selectorPredicate';
+import { readOwnPartnerGroupIds } from '../../partnerGroupTargets';
+import type { ToolOwnerRef } from '../../toolSources/resolver';
 import { flowDbAccessContext } from '../flowAuthContext';
+import { PARTNER_FLOW_NO_MEMBERS_WARNING, partnerFlowGroupNotAvailableProblem, resolvePartnerFlowGroupMembers } from '../partnerFlowGroups';
 import {
   GROUP_CHECK_STEP_BUDGET_MS,
   GroupCheckBudget,
@@ -87,8 +99,49 @@ function inRunOrg<T>(run: FleetRunOrg, fn: () => Promise<T>, options?: Parameter
   return runOutsideDbContext(() => withDbAccessContext(flowDbAccessContext(run.orgId, run.partnerId), fn, options));
 }
 
-export async function resolveTargetsOnce(run: FleetRunOrg, selector: FleetSelector): Promise<FleetTargetResolution> {
+/** Which of `ids` (lowercase) are the run partner's own groups, for a flow owned by that partner; none otherwise. Call inside a run-org context. */
+async function partnerGroupIdsForOwner(run: FleetRunOrg, flowOwner: ToolOwnerRef, ids: readonly string[]): Promise<Set<string>> {
+  if (flowOwner.orgId !== null || flowOwner.partnerId !== run.partnerId || ids.length === 0) return new Set();
+  return readOwnPartnerGroupIds(run.partnerId, ids);
+}
+
+/**
+ * A partner-owned flow's `groups` target: its own partner groups through the
+ * shared helper, any other id through the run-org resolver (a run-org group a
+ * template named, as before), unioned. A problem on either side resolves
+ * nothing. Call inside a run-org context.
+ */
+async function resolvePartnerFlowGroupsTarget(run: FleetRunOrg, flowOwner: ToolOwnerRef, groupIds: readonly string[]): Promise<FleetTargetResolution> {
+  const requested = [...new Set(groupIds.map((id) => id.toLowerCase()))];
+  if (flowOwner.partnerId !== run.partnerId) {
+    return { deviceIds: [], devices: [], warnings: [], problems: [partnerFlowGroupNotAvailableProblem(requested)] };
+  }
+  const partnerIds = await partnerGroupIdsForOwner(run, flowOwner, requested);
+  const orgIds = requested.filter((id) => !partnerIds.has(id));
+  const parts: Array<{ deviceIds: string[]; warnings: string[]; problems: string[] }> = [];
+  if (orgIds.length > 0 || partnerIds.size === 0) {
+    parts.push(await resolveAutomationTargetsDetailed({
+      orgId: run.orgId,
+      partnerId: null,
+      conditions: { type: 'groups', groupIds: orgIds } as never,
+      trigger: {},
+    }));
+  }
+  if (partnerIds.size > 0) parts.push(await resolvePartnerFlowGroupMembers(run, [...partnerIds]));
+  const problems = parts.flatMap((p) => p.problems);
+  let warnings = parts.flatMap((p) => p.warnings);
+  if (problems.length > 0) return { deviceIds: [], devices: [], warnings, problems };
+  const found = await loadRunOrgDevices(run.orgId, parts.flatMap((p) => p.deviceIds));
+  // One side with no members says nothing about the target when the other has devices.
+  if (found.length > 0) warnings = warnings.filter((w) => w !== PARTNER_FLOW_NO_MEMBERS_WARNING);
+  return { deviceIds: found.map((d) => d.id), devices: found, warnings: [...new Set(warnings)], problems: [] };
+}
+
+export async function resolveTargetsOnce(run: FleetRunOrg, selector: FleetSelector, flowOwner: ToolOwnerRef): Promise<FleetTargetResolution> {
   return inRunOrg(run, async () => {
+    if (flowOwner.orgId === null && selector.target?.type === 'groups') {
+      return resolvePartnerFlowGroupsTarget(run, flowOwner, selector.target.groupIds ?? []);
+    }
     const resolved = await resolveAutomationTargetsDetailed({
       orgId: run.orgId,
       partnerId: null,
@@ -157,6 +210,8 @@ export const FLEET_FILTER_EMPTY_PROBLEM = 'fleetFilter names no field, so it wou
 const GROUP_REFUSED_PROBLEM =
   'The device group this filter names is defined by field(s) a device reports about itself, or by rules or members that cannot be checked; a script cannot be targeted by it.';
 
+const GROUP_NOT_AVAILABLE_PROBLEM = 'The device group this filter names is not available to this flow run.';
+
 export const GROUP_CHECK_TIMEOUT_PROBLEM = 'The device group this filter names could not be checked in time. Name the devices or another filter field. Nothing was run.';
 
 /** A comparison the types do not have, and a value the driver cannot bind (it never reaches Postgres). */
@@ -188,7 +243,19 @@ async function fleetFilterGroupMembers(orgId: string, groupId: string): Promise<
     return { problem: GROUP_CHECK_TIMEOUT_PROBLEM };
   }
   if (judged.verdict === 'ok') return { members: judged.members };
-  return { problem: judged.verdict === 'missing' ? 'The device group this filter names is not available to this flow run.' : GROUP_REFUSED_PROBLEM };
+  return { problem: judged.verdict === 'missing' ? GROUP_NOT_AVAILABLE_PROBLEM : GROUP_REFUSED_PROBLEM };
+}
+
+/**
+ * A partner-owned flow's own partner group in `fleetFilter.groupId` (#14682):
+ * its stored members in the run org (admissions for a reviewed group), read
+ * through the shared helper; the rules are not compiled here, as for a
+ * partner-wide automation. Call inside the run-org context.
+ */
+async function partnerFleetFilterGroupMembers(run: FleetRunOrg, groupId: string): Promise<{ members: SQL } | { problem: string }> {
+  const resolved = await resolvePartnerFlowGroupMembers(run, [groupId]);
+  if (resolved.problems.length > 0) return { problem: resolved.refusedGroupIds.length > 0 ? GROUP_REFUSED_PROBLEM : GROUP_NOT_AVAILABLE_PROBLEM };
+  return { members: sql`${devices.id} = ANY(${sql.param(resolved.deviceIds)}::uuid[])` };
 }
 
 /**
@@ -196,7 +263,7 @@ async function fleetFilterGroupMembers(orgId: string, groupId: string): Promise<
  * 10 and 11). REPEATABLE READ: the group rows that are judged, the predicate
  * compiled from them and the device statement all read one snapshot.
  */
-export async function resolveFleetFilterOnce(run: FleetRunOrg, filter: FleetFilter, limit: number): Promise<FleetFilterResolution> {
+export async function resolveFleetFilterOnce(run: FleetRunOrg, filter: FleetFilter, limit: number, flowOwner: ToolOwnerRef): Promise<FleetFilterResolution> {
   if (isEmptyFleetFilter(filter)) return unresolvedFilter(FLEET_FILTER_EMPTY_PROBLEM);
   const refused = fleetFilterExecutionRefusedFields(filter);
   if (refused.length > 0) {
@@ -206,7 +273,10 @@ export async function resolveFleetFilterOnce(run: FleetRunOrg, filter: FleetFilt
     return await inRunOrg(run, async () => {
       let groupMembers: SQL | undefined;
       if (filter.groupId !== undefined) {
-        const group = await fleetFilterGroupMembers(run.orgId, filter.groupId);
+        const partnerGroup = (await partnerGroupIdsForOwner(run, flowOwner, [filter.groupId.toLowerCase()])).size > 0;
+        const group = partnerGroup
+          ? await partnerFleetFilterGroupMembers(run, filter.groupId)
+          : await fleetFilterGroupMembers(run.orgId, filter.groupId);
         if ('problem' in group) return unresolvedFilter(group.problem);
         groupMembers = group.members;
       }
