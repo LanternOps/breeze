@@ -21,7 +21,7 @@ import {
   titleKeyIdentity,
 } from '@breeze/shared/validators';
 import type {
-  BulkActionBatchResult,
+  BulkItemsResult,
   SoftwareTitleBulkCode,
   SoftwareTitleKey,
 } from '@breeze/shared/types';
@@ -34,7 +34,7 @@ import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '.
 import { writeInventoryDefaultLists } from '../services/softwareInventoryPolicy';
 import { findInventoryTitlesInOrg, resolveSoftwareTitleTargets } from '../services/softwareInventoryTargets';
 
-export type SoftwareTitleBulkResult = BulkActionBatchResult<SoftwareTitleKey, SoftwareTitleBulkCode>;
+export type SoftwareTitleBulkResult = BulkItemsResult<SoftwareTitleKey, SoftwareTitleBulkCode>;
 
 type BulkRouteDeps = {
   requireRead: MiddlewareHandler;

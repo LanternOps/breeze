@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { BulkActionBatchResult, BulkItemOutcome } from '@breeze/shared/types';
+import type { BulkItemsResult, BulkItemOutcome } from '@breeze/shared/types';
 import { safeErrorMessage } from '../services/aiModels/safeDbError';
 import { withDbAccessContext, runOutsideDbContext, type DbAccessContext } from '../db';
 
@@ -126,7 +126,7 @@ export async function runBulkItems<Id, Code extends string>(
   key: (id: Id) => string,
   perItem: (id: Id, batchId: string) => Promise<{ outcome: 'succeeded' | 'unchanged'; code?: Code }>,
   options?: { batchId?: string },
-): Promise<BulkActionBatchResult<Id, Code>> {
+): Promise<BulkItemsResult<Id, Code>> {
   const batchId = options?.batchId ?? randomUUID();
   const seen = new Set<string>();
   const distinct: Id[] = [];
@@ -137,7 +137,7 @@ export async function runBulkItems<Id, Code extends string>(
     distinct.push(item);
   }
 
-  const result: BulkActionBatchResult<Id, Code> = {
+  const result: BulkItemsResult<Id, Code> = {
     batchId,
     total: distinct.length,
     succeeded: 0,

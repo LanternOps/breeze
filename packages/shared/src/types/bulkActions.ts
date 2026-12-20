@@ -2,7 +2,11 @@
 
 export type BulkItemOutcome = 'succeeded' | 'unchanged' | 'skipped' | 'failed';
 
-export interface BulkActionResult<Id, Code extends string> {
+/**
+ * The answer of every `POST /<resource>/bulk` route (#7947). Named apart from
+ * the vulnerabilities `BulkActionResult` in ./vulnerability, a different shape.
+ */
+export interface BulkItemsResult<Id, Code extends string> {
   batchId: string;
   total: number;
   succeeded: number;
