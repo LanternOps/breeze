@@ -163,7 +163,7 @@ export default function SoftwareInventory({
         rowSelection={false}
         actions={actions}
         defaultSort={DEFAULT_SOFTWARE_TITLE_SORT}
-        sourceKey={siteId ?? ""}
+        sourceKey={JSON.stringify([orgId, siteId ?? null])}
         toolbar={(api) => (
           <div className="relative w-full max-w-md">
             <Search

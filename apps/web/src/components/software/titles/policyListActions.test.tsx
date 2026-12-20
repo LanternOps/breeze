@@ -194,6 +194,42 @@ describe('software title row actions', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('a failure that is not an API answer toasts the action failure and does not refresh', async () => {
+    const c = ctx();
+    fetchMock.mockImplementationOnce(() => {
+      throw new Error('request could not be built');
+    });
+    await runOn(c, 'approve', row());
+    // runAction turns a thrown request into its own error toast with the fallback.
+    expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Failed to approve' }));
+    expect(showToastMock).toHaveBeenCalledTimes(1);
+    expect(c.refresh).not.toHaveBeenCalled();
+  });
+
+  it('a not-linked default list is noted on its own, with no reason given', async () => {
+    const c = ctx();
+    fetchMock.mockResolvedValueOnce(json({ success: true, defaultConfigPolicyLink: { linked: false } }));
+    await runOn(c, 'approve', row());
+    const warnings = showToastMock.mock.calls.map(([t]) => t as { type: string; message: string }).filter((t) => t.type === 'warning');
+    expect(warnings).toEqual([
+      {
+        type: 'warning',
+        message: '"Default Allowlist" was saved, but it was not linked to this organization\'s default configuration policy: ',
+      },
+    ]);
+  });
+
+  it('refuses an "all matching" target, which the list never offers', async () => {
+    await expect(
+      byId(ctx(), 'approve').run({
+        mode: 'matching',
+        query: { orgId: 'org-1', sort: { by: 'name', order: 'asc' }, limit: 50, offset: 0 },
+        excluded: [],
+      }),
+    ).rejects.toThrow('Software title actions take row ids only');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('no action sets sameOrg', () => {
     for (const action of actionsFor(ctx())) expect(action.sameOrg).toBeUndefined();
   });

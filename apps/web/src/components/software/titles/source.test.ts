@@ -128,6 +128,38 @@ describe('software title source', () => {
 });
 
 describe('titleRowId', () => {
+  it('a 403 with no site is forbidden with no site text', async () => {
+    fetchMock.mockResolvedValue(failing(403));
+    const src = createSoftwareTitleSource({ orgId: null, siteId: null });
+    await expect(src.load(src.toServerQuery(state()), new AbortController().signal)).rejects.toEqual({
+      kind: 'forbidden',
+      message: '',
+    });
+  });
+
+  it('a 400 rejects with kind invalid', async () => {
+    fetchMock.mockResolvedValue(failing(400));
+    const src = createSoftwareTitleSource({ orgId: null, siteId: null });
+    await expect(src.load(src.toServerQuery(state()), new AbortController().signal)).rejects.toEqual({
+      kind: 'invalid',
+      message: 'Failed to load software inventory',
+    });
+  });
+
+  it('a failed request or an unreadable body rejects with the failed text', async () => {
+    const src = createSoftwareTitleSource({ orgId: null, siteId: null });
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await expect(src.load(src.toServerQuery(state()), new AbortController().signal)).rejects.toEqual({
+      kind: 'network',
+      message: 'Failed to load software inventory',
+    });
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => { throw new SyntaxError('Unexpected token <'); } });
+    await expect(src.load(src.toServerQuery(state()), new AbortController().signal)).rejects.toEqual({
+      kind: 'network',
+      message: 'Failed to load software inventory',
+    });
+  });
+
   it('titleRowId round-trips a name with a pipe and a null vendor', () => {
     const id = titleRowId({ name: 'a|b', vendor: null });
     expect(titleKeyFromRowId(id)).toEqual({ name: 'a|b', vendor: null });

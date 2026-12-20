@@ -21,9 +21,17 @@ interface ListWriteResult {
 }
 
 function titleKeys(targets: Parameters<ObjectAction<SoftwareTitleRow, SoftwareTitleQuery>['run']>[0]): SoftwareTitleKey[] {
-  // Row actions only in this wave: the list has no selection, so never "all matching".
-  if (targets.mode !== 'ids') throw new Error('Software title actions take ticked titles only');
+  // Row actions only (the list has no row selection), so targets are never "all matching".
+  if (targets.mode !== 'ids') throw new Error('Software title actions take row ids only');
   return targets.ids.map(titleKeyFromRowId);
+}
+
+type Translate = (key: string, opts?: Record<string, unknown>) => string;
+
+function failedText(action: ListWrite, t: Translate): string {
+  if (action === 'approve') return t('software.softwareInventory.failedToApprove');
+  if (action === 'deny') return t('software.softwareInventory.failedToDeny');
+  return t('software.softwareInventory.failedToClearStatus');
 }
 
 /**
@@ -35,14 +43,6 @@ function titleKeys(targets: Parameters<ObjectAction<SoftwareTitleRow, SoftwareTi
  * takes precedence over, and whether the default configuration policy could
  * be linked to the list.
  */
-type Translate = (key: string, opts?: Record<string, unknown>) => string;
-
-function failedText(action: ListWrite, t: Translate): string {
-  if (action === 'approve') return t('software.softwareInventory.failedToApprove');
-  if (action === 'deny') return t('software.softwareInventory.failedToDeny');
-  return t('software.softwareInventory.failedToClearStatus');
-}
-
 async function writeDefaultList(action: ListWrite, title: SoftwareTitleKey, t: Translate) {
   const listName = action === 'approve' ? 'Default Allowlist' : 'Default Blocklist';
   const successMessage =

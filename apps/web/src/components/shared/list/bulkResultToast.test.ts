@@ -55,6 +55,19 @@ describe('bulkResultMessage', () => {
     expect(out).toEqual({ type: 'success', message: '3 changed', details: ['1 already set that way'] });
   });
 
+  it('a skip code the page has no label for is counted, not dropped', () => {
+    const out = bulkResultMessage(
+      result({ total: 3, succeeded: 1, skipped: 2, skippedReasons: { NOT_FOUND: 1, SOMETHING_NEW: 1 } as Partial<Record<Code, number>> }),
+      labels,
+    );
+    expect(out.details).toEqual(['1 skipped: Not found', '1 skipped']);
+  });
+
+  it('nothing changed but some failed is a warning, not "nothing changed"', () => {
+    const out = bulkResultMessage(result({ total: 3, unchanged: 2, failed: 1 }), labels);
+    expect(out).toEqual({ type: 'warning', message: '0 of 3 changed', details: ['1 could not be changed', '2 already set that way'] });
+  });
+
   it('a skipped count with no reasons still says how many were skipped', () => {
     const out = bulkResultMessage(result({ total: 2, succeeded: 1, skipped: 1 }), labels);
     expect(out.type).toBe('warning');

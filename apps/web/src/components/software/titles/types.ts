@@ -25,9 +25,9 @@ export interface SoftwareTitleRow {
 }
 
 /**
- * A title as the default lists match it: name and vendor. The same shape as
- * `SoftwareTitleKey` in the shared bulk contract (C1), which this page reads
- * once that contract is on main.
+ * A title as the default lists match it: name and vendor. Mirrors
+ * `SoftwareTitleKey` of contract C1 in the multi-select plan; switch to the
+ * shared type when it exists (#14653).
  */
 export interface SoftwareTitleKey {
   name: string;

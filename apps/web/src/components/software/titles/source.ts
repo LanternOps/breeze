@@ -74,9 +74,15 @@ export function createSoftwareTitleSource(opts: SoftwareTitleSourceOptions): Sof
         }
         throw failure;
       }
-      const json = await res.json();
+      let json: { data?: unknown; pagination?: { total?: unknown } };
+      try {
+        json = await res.json();
+      } catch {
+        const failure: ListLoadError = { kind: 'network', message: failedToLoad() };
+        throw failure;
+      }
       return {
-        rows: Array.isArray(json.data) ? json.data : [],
+        rows: Array.isArray(json.data) ? (json.data as SoftwareTitleRow[]) : [],
         total: typeof json.pagination?.total === 'number' ? json.pagination.total : null,
       };
     },

@@ -9,7 +9,10 @@ import { i18n } from '../../../lib/i18n';
 import { formatNumber } from '../../../lib/i18n/format';
 import { showToast } from '../Toast';
 
-/** The counts of a bulk result (`BulkActionResult` in the shared contract has these fields). */
+/**
+ * The counts of a bulk result, as contract C1 of the multi-select plan defines
+ * them (not the vulnerabilities `BulkActionResult`, which has another shape).
+ */
 export interface BulkResultCounts<Code extends string> {
   total: number;
   succeeded: number;

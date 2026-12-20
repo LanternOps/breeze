@@ -115,3 +115,36 @@ describe('software title registry', () => {
     expect(screen.getByTestId(`software-titles-action-approve-${slack}`)).toBeInTheDocument();
   });
 });
+
+describe('software titles after a change', () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    window.localStorage.clear();
+    useOrgStore.setState({
+      currentOrgId: ORG,
+      allOrgs: false,
+      organizations: [{ id: ORG, name: 'Org One' }] as never,
+      organizationsLoaded: true,
+      error: null,
+    });
+    window.history.replaceState(null, '', '/software#inventory&q=zo&page=2');
+  });
+
+  it('reads the list again on the same page and search after Approve', async () => {
+    fetchMock.mockImplementation((url: string) =>
+      Promise.resolve(url.startsWith('/software-inventory/approve') ? json({ success: true }) : json({ data: rows, pagination: { total: 120 } })),
+    );
+    render(<SoftwareInventory />);
+    const zoom = titleRowId({ name: 'Zoom', vendor: 'Zoom Video' });
+    await screen.findAllByTestId(`software-title-name-${zoom}`);
+    const reads = () => fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith('/software-inventory?'));
+    const before = reads().length;
+    openMenu(zoom);
+    fireEvent.click(screen.getByTestId(`software-titles-action-approve-${zoom}`));
+    await waitFor(() => expect(reads().length).toBe(before + 1));
+    const last = new URLSearchParams(reads().at(-1)!.split('?')[1]);
+    expect(last.get('search')).toBe('zo');
+    expect(last.get('offset')).toBe('50');
+    expect(await screen.findAllByTestId(`software-title-name-${zoom}`)).not.toHaveLength(0);
+  });
+});
