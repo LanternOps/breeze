@@ -748,6 +748,29 @@ describe('partitionClaimable (#5128 W1 §G)', () => {
     }
   });
 
+  it('passes the row (id, type, deviceId, payload, createdBy) to the hold', async () => {
+    // #8959 W2: the software_uninstall hold decides on the payload source and
+    // the requester, so a hold sees the row, not only the device id.
+    __resetCommandRevalidationsForTests();
+    registerCommandRevalidation('install_patches', async () => null);
+    try {
+      const seen: unknown[] = [];
+      typeHolds.install_patches = async (r) => {
+        seen.push(r);
+        return false;
+      };
+      const payload = { patchJobId: 'job-1' };
+      await partitionClaimable(tx(), device, [
+        row({ id: 'inst', type: 'install_patches', payload, createdBy: USER }),
+      ]);
+      expect(seen).toEqual([
+        { id: 'inst', type: 'install_patches', deviceId: 'd1', payload, createdBy: USER },
+      ]);
+    } finally {
+      __resetCommandRevalidationsForTests();
+    }
+  });
+
   it('reboot, shutdown, reboot_safe_mode and force_reboot are the barrier set', () => {
     expect([...POWER_STATE_BARRIER_TYPES].sort()).toEqual(['force_reboot', 'reboot', 'reboot_safe_mode', 'shutdown']);
   });

@@ -278,9 +278,19 @@ const NON_DELIVERABLE_LIFECYCLE: ReadonlySet<string> = new Set(['decommissioned'
 /**
  * Per-type "hold" predicates: `true` = leave the row `pending` this heartbeat
  * and re-evaluate on the next one. W3 registers `install_patches` here so an
- * install is not delivered inside an active `suppressPatching` window.
+ * install is not delivered inside an active `suppressPatching` window;
+ * `software_uninstall` holds only automatic policy uninstalls inside a
+ * `suppressAutomations` window (#8959 W2), which is why a hold sees the row
+ * (payload source, requester) and not only the device.
  */
-export type TypeHold = (deviceId: string) => Promise<boolean>;
+export type TypeHoldRow = {
+  id: string;
+  deviceId: string;
+  type: string;
+  payload: unknown;
+  createdBy: string | null;
+};
+export type TypeHold = (row: TypeHoldRow) => Promise<boolean>;
 
 export const typeHolds: Record<string, TypeHold> = {};
 
@@ -1016,7 +1026,13 @@ export async function partitionClaimable(
     }
 
     const hold = typeHolds[row.type];
-    if (hold && (await hold(device.id))) {
+    if (hold && (await hold({
+      id: row.id,
+      deviceId: device.id,
+      type: row.type,
+      payload: row.payload,
+      createdBy: row.createdBy,
+    }))) {
       held.push({ id: row.id, reason: 'held_maintenance_suppression' });
       continue;
     }

@@ -249,6 +249,8 @@ afterEach(() => {
 });
 
 describe('installPatchesClaimHold (#5128 §E predicate 3)', () => {
+  const HOLD_ROW = { id: 'cmd-1', deviceId: DEVICE, type: 'install_patches', payload: null, createdBy: null };
+
   it('registers itself as the install_patches claim-time hold at module load', () => {
     // Load-bearing: without this registration a queued install is delivered
     // straight into an active suppression window, and nothing reports it.
@@ -260,7 +262,8 @@ describe('installPatchesClaimHold (#5128 §E predicate 3)', () => {
       active: true,
       suppressPatching: true,
     } as any);
-    await expect(installPatchesClaimHold(DEVICE)).resolves.toBe(true);
+    await expect(installPatchesClaimHold(HOLD_ROW)).resolves.toBe(true);
+    expect(checkDeviceMaintenanceWindow).toHaveBeenLastCalledWith(DEVICE);
   });
 
   it('does not hold when the window is open but does not suppress patching', async () => {
@@ -268,7 +271,7 @@ describe('installPatchesClaimHold (#5128 §E predicate 3)', () => {
       active: true,
       suppressPatching: false,
     } as any);
-    await expect(installPatchesClaimHold(DEVICE)).resolves.toBe(false);
+    await expect(installPatchesClaimHold(HOLD_ROW)).resolves.toBe(false);
   });
 
   it('does not hold outside a maintenance window', async () => {
@@ -276,7 +279,7 @@ describe('installPatchesClaimHold (#5128 §E predicate 3)', () => {
       active: false,
       suppressPatching: true,
     } as any);
-    await expect(installPatchesClaimHold(DEVICE)).resolves.toBe(false);
+    await expect(installPatchesClaimHold(HOLD_ROW)).resolves.toBe(false);
   });
 });
 
