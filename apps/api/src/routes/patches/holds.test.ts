@@ -4,10 +4,17 @@ import { HTTPException } from 'hono/http-exception';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
 
+// Work registered to run after the request transaction commits. Run at once unless a test holds it,
+// so it can see that nothing was published before the commit.
+const afterCommit = vi.hoisted(() => ({ hold: false, pending: [] as Array<{ label: string; work: () => unknown }> }));
 vi.mock('../../db', () => ({
   db: {
     execute: vi.fn(),
   },
+  runAfterDbContextCommit: vi.fn((label: string, work: () => unknown) => {
+    if (afterCommit.hold) afterCommit.pending.push({ label, work });
+    else void work();
+  }),
 }));
 
 // The read helper's own branch logic is covered in db/partnerAxisRead tests; here
@@ -259,6 +266,33 @@ describe('POST /patches/held-versions', () => {
     vi.clearAllMocks();
     grantedPermissions = ['devices:read', 'devices:execute'];
     mfaSatisfied = true;
+    afterCommit.hold = false;
+    afterCommit.pending = [];
+  });
+
+  it('publishes the hold event only once the request transaction has committed (#14133)', async () => {
+    afterCommit.hold = true;
+    vi.mocked(db.execute).mockResolvedValueOnce([heldDbRow({ inserted: true })] as never);
+    const res = await postJson(mountApp(PARTNER_WIDE), holdBody);
+    expect(res.status).toBe(200);
+    expect(publishVersionHoldEvent).not.toHaveBeenCalled();
+    expect(afterCommit.pending).toHaveLength(1);
+    expect(afterCommit.pending[0]!.label).toMatch(/patchHolds/);
+    await afterCommit.pending[0]!.work();
+    expect(publishVersionHoldEvent).toHaveBeenCalledWith('held', expect.objectContaining({ partnerId: PARTNER_ID, actorUserId: USER_ID }));
+  });
+
+  it('publishes the release event only once the request transaction has committed (#14133)', async () => {
+    afterCommit.hold = true;
+    vi.mocked(db.execute).mockResolvedValueOnce([heldDbRow({
+      state: 'released', released_by: USER_ID, released_at: new Date('2026-12-19T01:00:00Z'), inserted: false,
+    })] as never);
+    const res = await postJson(mountApp(PARTNER_WIDE), { provider: 'winget', packageId: 'Mozilla.Firefox', version: '128.0.1', state: 'released' });
+    expect(res.status).toBe(200);
+    expect(publishVersionHoldEvent).not.toHaveBeenCalled();
+    expect(afterCommit.pending.map((p) => p.label)).toEqual(['patchHolds.released.publish']);
+    await afterCommit.pending[0]!.work();
+    expect(publishVersionHoldEvent).toHaveBeenCalledWith('released', expect.objectContaining({ partnerId: PARTNER_ID, actorUserId: USER_ID }));
   });
 
   const holdBody = { provider: 'winget', packageId: 'Mozilla.Firefox', version: '128.0.1', state: 'held', note: 'breaks the PDF plugin' };

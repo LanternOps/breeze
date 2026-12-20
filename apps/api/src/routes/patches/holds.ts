@@ -10,7 +10,7 @@ import {
 } from '@breeze/shared';
 import { zValidator } from '../../lib/validation';
 import { requireMfa, requirePermission, requireScope, type AuthContext } from '../../middleware/auth';
-import { db } from '../../db';
+import { db, runAfterDbContextCommit } from '../../db';
 import { readOwnPartnerAxisRows } from '../../db/partnerAxisRead';
 import { PERMISSIONS } from '../../services/permissions';
 import { writeRouteAudit } from '../../services/auditEvents';
@@ -311,7 +311,9 @@ holdsRoutes.post(
       return c.json({ error: 'Failed to save the hold' }, 500);
     }
 
-    await publishVersionHoldEvent(body.state, {
+    // Announced only once the request transaction has committed; a rollback announces nothing.
+    // publishVersionHoldEvent never throws, so a publish failure never fails the request.
+    const holdEvent = {
       partnerId,
       provider: row.source,
       packageId: row.package_id,
@@ -320,7 +322,8 @@ holdsRoutes.post(
       reasonCode: row.reason_code,
       expiresAt: dateOrNull(row.expires_at),
       actorUserId: userId,
-    });
+    };
+    runAfterDbContextCommit(`patchHolds.${body.state}.publish`, () => publishVersionHoldEvent(body.state, holdEvent));
 
     writeRouteAudit(c, {
       orgId: null,
