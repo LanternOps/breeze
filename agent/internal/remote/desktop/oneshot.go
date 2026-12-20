@@ -45,7 +45,7 @@ type oneShotFallbackCapturer interface {
 //
 // A hard capture error returns immediately.
 func CaptureOneShot(capturer ScreenCapturer) (*image.RGBA, error) {
-	for i := 0; i < oneShotCaptureAttempts; i++ {
+	for range oneShotCaptureAttempts {
 		img, err := capturer.Capture()
 		if err != nil {
 			return nil, err
