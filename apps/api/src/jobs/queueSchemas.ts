@@ -64,6 +64,7 @@ export const backupProcessResultSchema = z.object({
   snapshotId: z.string().min(1).optional(),
   filesBackedUp: z.number().int().nonnegative().optional(),
   bytesBackedUp: z.number().nonnegative().optional(),
+  uploadedBytes: z.number().int().nonnegative().optional(),
   warning: z.string().min(1).optional(),
   errorCount: z.number().int().nonnegative().optional(),
   referencedFiles: z.number().int().nonnegative().optional(),

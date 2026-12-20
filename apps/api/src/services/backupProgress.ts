@@ -57,6 +57,7 @@ export const backupProgressPayloadSchema = z.object({
   writerWaitUntil: z.string().max(40).datetime({offset: true}).optional().catch(undefined),
   current: z.number().nonnegative().optional(),
   total: z.number().nonnegative().optional(),
+  phaseFiles: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional().catch(undefined),
   filesDone: z.number().nonnegative().optional(),
   filesRestored: z.number().int().nonnegative().max(2_147_483_647).optional(),
   bytesProcessed: z.number().int().nonnegative().optional(),
@@ -309,11 +310,19 @@ export async function applyBackupProgress(params: {
   const previous = sql`COALESCE(${backupJobs.seedResult}, '{}'::jsonb)`;
   let priorFrame = previous;
   if (jobPhase) {
-    const frame = JSON.stringify({ jobPhase, writerWaitUntil });
+    const phaseFiles = jobPhase === 'scanning' || jobPhase === 'checking' ? progress.phaseFiles : undefined;
+    if (phaseFiles !== undefined) {
+      advanced.push(sql`(${phaseFiles}::bigint > CASE WHEN ${backupJobs.seedResult}->>'jobPhase' = ${jobPhase}::text
+        THEN COALESCE((${backupJobs.seedResult}->>'phaseFiles')::bigint, 0) ELSE 0 END)`);
+    }
+    const bytesProcessed = progress.bytesProcessed;
+    const frame = JSON.stringify({ jobPhase, writerWaitUntil, phaseFiles, bytesProcessed });
     const base = job.seedOrdinal == null ? sql`(${previous} - 'seedPhase')` : previous;
     priorFrame = sql`CASE WHEN ${backupJobs.seedResult}->>'jobPhase' IS DISTINCT FROM ${jobPhase}::text
       OR ${backupJobs.seedResult}->>'writerWaitUntil' IS DISTINCT FROM ${writerWaitUntil ?? null}::text
-      THEN (${base} - 'writerWaitUntil') || ${frame}::jsonb
+      OR ${backupJobs.seedResult}->>'phaseFiles' IS DISTINCT FROM ${phaseFiles ?? null}::text
+      OR ${backupJobs.seedResult}->>'bytesProcessed' IS DISTINCT FROM ${bytesProcessed ?? null}::text
+      THEN (${base} - 'writerWaitUntil' - 'phaseFiles' - 'bytesProcessed') || ${frame}::jsonb
       ELSE ${backupJobs.seedResult} END`;
     updateSet.seedResult = priorFrame;
   }

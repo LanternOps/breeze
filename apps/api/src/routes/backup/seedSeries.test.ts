@@ -72,6 +72,13 @@ beforeEach(() => {
 });
 
 describe('seed series', () => {
+  it('includes files checked by the running job separately from coverage', async () => {
+    const activeJob = { phase: 'checking', phaseFiles: 1234 };
+    select.mockReturnValueOnce(chain([{ id: deviceId }])).mockReturnValueOnce(chain([{ ...series, activeJob }]));
+    const res = await get('/seed-series?deviceId=' + deviceId);
+    expect((await res.json()).data).toMatchObject([{ jobPhase: 'checking', phaseFiles: 1234 }]);
+  });
+
   it.each([[null, 512, true], [0, 0, false], [12, 12, false]])('displays checkpoint bytes only while coverage is reset (%s)', async (bytesCovered, expected, recalculating) => {
     const activeJob = {phase: 'waiting_for_previous_writer', writerWaitUntil: '2027-01-01T10:00:00Z'};
     select.mockReturnValueOnce(chain([{ id: deviceId }])).mockReturnValueOnce(chain([{

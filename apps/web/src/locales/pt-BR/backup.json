@@ -306,6 +306,8 @@
     "standard": "Padrão",
     "restorePointCount_one": "{{count}} ponto de restauração",
     "restorePointCount_other": "{{count}} pontos de restauração",
+    "filesScanned": "Arquivos examinados: {{files}}",
+    "filesChecked": "Arquivos verificados: {{files}}",
     "activePhase": {
       "waiting_for_device": "Enviado ao dispositivo, aguardando o início",
       "queued_on_device": "Aguardando outro backup neste dispositivo terminar",
@@ -1413,7 +1415,7 @@
       "hint": "A sessão de envio terminou antes de a execução ser concluída. A próxima execução continua de onde esta parou."
     },
     "helper_stopped": {
-      "hint": "O assistente de backup parou inesperadamente. Execute o backup novamente."
+      "hint": "A sessão com o assistente de backup terminou antes do esperado. Verifique se o dispositivo entrou em suspensão, reiniciou ou foi desligado. Mantenha-o ativo e ligado durante a janela de backup e execute o backup novamente."
     },
     "agent_restarted": {
       "label": "Interrompido por uma reinicialização do agente",

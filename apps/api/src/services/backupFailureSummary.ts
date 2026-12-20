@@ -4,9 +4,9 @@ import { redactAiToolOutputText } from './aiToolOutput';
 const FAILURE_SUMMARY_MAX_CHARS = 200;
 
 export const HELPER_STOPPED = {
-  backup: 'The backup helper stopped unexpectedly. Run the backup again.',
-  verification: 'The backup helper stopped unexpectedly. Run the verification again.',
-  restore: 'The backup helper stopped unexpectedly. Run the restore again.',
+  backup: 'The session with the backup helper ended early. Run the backup again.',
+  verification: 'The session with the backup helper ended early. Run the verification again.',
+  restore: 'The session with the backup helper ended early. Run the restore again.',
 } as const;
 
 export function backupHelperStopped(errorLog: string): boolean {

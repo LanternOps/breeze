@@ -1240,7 +1240,7 @@ describe('backup dashboard routes', () => {
       expect(data.lastFailureCategory).toBe('agent');
       expect(data.lastJob.failureCause).toBe('helper_stopped');
       expect(data.lastFailureCause).toBe('helper_stopped');
-      expect(data.lastJob.errorLog).toBe('The backup helper stopped unexpectedly. Run the backup again.');
+      expect(data.lastJob.errorLog).toBe('The session with the backup helper ended early. Run the backup again.');
       expect(data.lastJob.errorDetail).toBe('backup helper exited unexpectedly');
     });
 

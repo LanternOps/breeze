@@ -306,6 +306,8 @@
     "standard": "Standard",
     "restorePointCount_one": "{{count}} punto di ripristino",
     "restorePointCount_other": "{{count}} punti di ripristino",
+    "filesScanned": "File analizzati: {{files}}",
+    "filesChecked": "File controllati: {{files}}",
     "activePhase": {
       "waiting_for_device": "Inviato al dispositivo, in attesa dell'avvio",
       "queued_on_device": "In attesa che termini un altro backup su questo dispositivo",
@@ -1413,7 +1415,7 @@
       "hint": "La sessione di caricamento è terminata prima della fine dell’esecuzione. L’esecuzione successiva riprende da dove si è fermata questa."
     },
     "helper_stopped": {
-      "hint": "Il componente di supporto per il backup si è arrestato in modo imprevisto. Esegui nuovamente il backup."
+      "hint": "La sessione con il componente di supporto per il backup è terminata in anticipo. Verifica se il dispositivo è entrato in sospensione, si è riavviato o si è spento. Mantienilo acceso e attivo durante la finestra di backup ed esegui nuovamente il backup."
     },
     "agent_restarted": {
       "label": "Interrotto da un riavvio dell’agente",

@@ -24,12 +24,16 @@ export function backupJobColumns() {
   const { seedResult: _seedResult, ...columns } = getTableColumns(backupJobs);
   const phase = sql<string | null>`CASE WHEN ${backupJobs.status} = 'running'
     THEN ${reportedBackupPhase(sql`${backupJobs.seedResult}`)} END`;
+  const uploadCountReported = sql<boolean>`coalesce(${backupJobs.seedResult}->'uploadCountReported' = 'true'::jsonb, false)`;
+  const bytesProcessed = sql<number | null>`(${backupJobs.seedResult}->>'bytesProcessed')::double precision`;
+  const phaseFiles = sql<number | null>`CASE WHEN ${phase} IN ('scanning', 'checking')
+    THEN (${backupJobs.seedResult}->>'phaseFiles')::double precision END`;
   const writerWaitUntil = sql<string | null>`CASE WHEN ${phase} = 'waiting_for_previous_writer'
     THEN ${backupJobs.seedResult}->>'writerWaitUntil' END`;
   const writerPhase = sql<'waiting_for_previous_writer' | null>`CASE WHEN ${backupJobs.status} = 'running'
     AND COALESCE(${phase}, ${backupJobs.seedResult}->>'seedPhase') = 'waiting_for_previous_writer'
     THEN 'waiting_for_previous_writer' END`;
-  return { ...columns, agentRestarted: backupRestartColumn(), warning: backupWarningColumn(), phase, writerWaitUntil, writerPhase };
+  return { ...columns, agentRestarted: backupRestartColumn(), warning: backupWarningColumn(), phase, phaseFiles, bytesProcessed, uploadCountReported, writerWaitUntil, writerPhase };
 }
 
 // Return only the redacted diagnostic, never the job's internal dispatch fields.

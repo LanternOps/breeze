@@ -17,7 +17,7 @@ import { resolveSnapshotProviderConfig } from './recoveryBootstrap';
 
 type Series = typeof backupSeedSeries.$inferSelect;
 
-type ActiveSlice = {waiting?: boolean; phase: string | null; writerWaitUntil: string | null};
+type ActiveSlice = {waiting?: boolean; phase: string | null; phaseFiles?: number; writerWaitUntil: string | null};
 
 export function seedSeriesView(s: Series & {
   writerPhase?: string | null;
@@ -30,6 +30,7 @@ export function seedSeriesView(s: Series & {
   return {
     id: s.id, deviceId: s.deviceId, configId: s.configId, featureLinkId: s.featureLinkId,
     jobPhase,
+    phaseFiles: jobPhase === 'checking' || jobPhase === 'scanning' ? s.activeJob?.phaseFiles : undefined,
     writerPhase: waiting ? 'waiting_for_previous_writer' : undefined,
     writerWaitUntil: waiting ? s.activeJob?.writerWaitUntil : undefined,
     backupMode: s.backupMode, phase: s.phase, hold: s.hold, holdReason: s.holdReason,
@@ -85,6 +86,7 @@ export async function listOpenSeedSeries(
     // The wait belongs to the active job. Keep the durable series phase intact.
     activeJob: sql<ActiveSlice | null>`(
       SELECT jsonb_build_object('phase', ${reportedBackupPhase(sql`j.seed_result`)},
+        'phaseFiles', j.seed_result->'phaseFiles',
         'waiting', j.seed_result->>'seedPhase' = 'waiting_for_previous_writer',
         'writerWaitUntil', j.seed_result->>'writerWaitUntil')
       FROM backup_jobs j

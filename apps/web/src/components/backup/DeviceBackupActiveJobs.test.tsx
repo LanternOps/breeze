@@ -25,6 +25,21 @@ const job = (overrides: Partial<Job> = {}): Job => ({
 });
 
 describe('DeviceBackupActiveJobs', () => {
+  it('shows logical progress when all completed files were reused', () => {
+    render(<DeviceBackupActiveJobs jobs={[job({ phase: 'uploading', transferredSize: 0, bytesProcessed: 3000000, verifiedSize: 100 })]} />);
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '75');
+    expect(screen.queryByTestId('device-backup-active-job-eta')).toBeNull();
+  });
+
+  it.each([
+    ['scanning', 'Files scanned: 1,234'],
+    ['checking', 'Files checked: 1,234'],
+  ] as const)('labels the independent %s count', (phase, label) => {
+    render(<DeviceBackupActiveJobs jobs={[job({ phase, phaseFiles: 1234, verifiedSize: phase === 'checking' ? 1024 : null, fileCount: null, transferredSize: 0 })]} />);
+    expect(screen.getByText(label)).toBeVisible();
+    expect(screen.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow');
+  });
+
   it.each([
     ['preparing', 'Downloading the previous backup’s file list'],
     ['inventorying', 'Counting files'],

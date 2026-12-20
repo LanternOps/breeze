@@ -686,6 +686,8 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
   const latestJobs = recentJobs.map((r) => ({
     id: r.job.id,
     type: r.job.type,
+    phaseFiles: r.job.phaseFiles ?? undefined,
+    bytesProcessed: r.job.bytesProcessed ?? undefined,
     phase: r.job.phase ?? undefined,
     writerWaitUntil: r.job.writerWaitUntil ?? undefined,
     deviceId: r.job.deviceId,
@@ -751,7 +753,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
   });
 });
 
-type BackupJobRow = Omit<typeof backupJobs.$inferSelect, 'seedResult'> & Pick<ActiveBackupJob, 'phase' | 'writerWaitUntil'> & { writerPhase?: ActiveBackupJob['writerPhase'] | null };
+type BackupJobRow = Omit<typeof backupJobs.$inferSelect, 'seedResult'> & Pick<ActiveBackupJob, 'phase' | 'phaseFiles' | 'bytesProcessed' | 'writerWaitUntil'> & { writerPhase?: ActiveBackupJob['writerPhase'] | null };
 
 function isInFlight(status: string): status is ActiveBackupJob['status'] {
   return (IN_FLIGHT_BACKUP_JOB_STATUSES as readonly string[]).includes(status);
@@ -804,6 +806,8 @@ async function loadActiveBackupJobs(jobs: BackupJobRow[]): Promise<ActiveBackupJ
     lastProgressAt: j.lastProgressAt?.toISOString() ?? null,
     lastKeepaliveAt: j.lastKeepaliveAt?.toISOString() ?? null,
     resumedAt: resumedByJob.get(j.id)?.toISOString() ?? null,
+    phaseFiles: j.phaseFiles ?? undefined,
+    bytesProcessed: j.bytesProcessed ?? undefined,
     phase: j.phase ?? undefined,
     writerPhase: j.writerPhase ?? undefined,
     writerWaitUntil: j.writerWaitUntil ?? waitByJob.get(j.id)?.toISOString() ?? null,
@@ -895,6 +899,8 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
             id: lastJob.id,
             ...(lastJob.status === 'checkpointed' ? { coverageKind: 'seed_checkpoint' } : {}),
             status: lastJob.status,
+            phaseFiles: runningLastJob?.phaseFiles ?? undefined,
+            bytesProcessed: runningLastJob?.bytesProcessed ?? undefined,
             phase: runningLastJob?.phase,
             writerWaitUntil: runningLastJob?.writerWaitUntil,
             createdAt: lastJob.createdAt.toISOString(),

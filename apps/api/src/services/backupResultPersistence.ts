@@ -1119,6 +1119,12 @@ async function applyBackupCommandResult(params: {
     terminalStatus = hadFileFailures ? 'completed_with_errors' : 'completed';
   }
 
+  // A resumed or adopted snapshot can include this prefix's earlier uploads.
+  // Only the helper knows how much this run sent, even when publication fails.
+  const uploadMarker = result.uploadedBytes !== undefined ? { uploadCountReported: true } : {};
+  if (result.uploadedBytes !== undefined) {
+    updateData.transferredSize = result.uploadedBytes;
+  }
   // #2434: only store redacted diagnostics. The job has no warning column.
   // Keep successful warnings in the result JSON even for non-seed jobs,
   // where VSS metadata must stay absent unless a VSS session actually ran.
@@ -1166,7 +1172,11 @@ async function applyBackupCommandResult(params: {
       // completed (see the widened status guard below).
       updateData.errorLog = null;
     }
-    if (warning && terminalStatus === 'completed') updateData.seedResult = { warning };
+    if (warning && terminalStatus === 'completed') {
+      updateData.seedResult = { warning, ...uploadMarker };
+    } else if (result.uploadedBytes !== undefined) {
+      updateData.seedResult = sql`COALESCE(${updateData.seedResult}, '{}'::jsonb) || '{"uploadCountReported":true}'::jsonb`;
+    }
     if (result.errorCount !== undefined) {
       // Partial success: the agent uploaded some files but N failed — record
       // the count so the job list doesn't render a green job with 0 errors
@@ -1183,18 +1193,9 @@ async function applyBackupCommandResult(params: {
     if (result.referencedFiles !== undefined) {
       updateData.referencedFiles = result.referencedFiles;
     }
-    // #5410: finalize the transferred counter from the terminal result. While
-    // the run is in flight, backupProgress.ts mirrors the agent's `current`
-    // (bytes PROCESSED toward `total`, referenced files included — that is
-    // what a progress bar needs) into transferred_size. Left as-is, a fully
-    // deduped incremental run reads as having uploaded the whole corpus, and a
-    // job that completed while the API was restarting keeps whatever mid-run
-    // value the last progress message carried. The terminal result is the
-    // authority: uploaded bytes = protected bytes minus the bytes satisfied by
-    // referencing an earlier snapshot. An agent that reports no dedup stats
-    // (full backup, or one predating incrementals) uploaded everything it
-    // protected.
-    if (result.bytesBackedUp !== undefined) {
+    // #5410: legacy helpers report processed bytes during the run. Their
+    // best terminal estimate is protected bytes minus prior references.
+    if (result.uploadedBytes === undefined && result.bytesBackedUp !== undefined) {
       updateData.transferredSize =
         result.referencedBytes !== undefined
           ? Math.max(0, result.bytesBackedUp - result.referencedBytes)
@@ -1455,7 +1456,7 @@ async function applyBackupCommandResult(params: {
           return { rejected: true as const };
         }
         if (seedResult.seedCoverageKind === 'seed_checkpoint') updateData.errorLog = null;
-        updateData.seedResult = warning ? { ...seedResult, warning } : seedResult;
+        updateData.seedResult = { ...seedResult, ...uploadMarker, ...(warning ? { warning } : {}) };
         if (seedResult.seedCoverageKind) {
           // Releasing this savepoint retains the job row lock in the outer
           // request/worker transaction. Defer the UPDATE to the snapshot CTE.
@@ -1840,7 +1841,7 @@ async function applyBackupCommandResult(params: {
 
   const [snapshot] = publishing
     ? [await publishSeedSnapshot(publishing, {
-        ...seedPublishSchema.parse(result), ...(warning ? { warning } : {}),
+        ...seedPublishSchema.parse(result), ...uploadMarker, ...(warning ? { warning } : {}),
       }, insertValues, updateData,
         statusGuard, SNAPSHOT_ID_RESERVATION_CONSTRAINT)]
     : existingSnapshot

@@ -401,7 +401,7 @@ describe('backup jobs routes', () => {
     expect(data[1]).toHaveProperty('failureCause', null);
   });
 
-  it.each(['backup helper exited unexpectedly', 'backup command failed: session closed while waiting for response'])('GET /jobs/:id returns failureCategory (%s)', async errorLog => {
+  it.each(['agent closed the backup helper session (keepalive timeout)', 'backup helper exited unexpectedly', 'backup command failed: session closed while waiting for response'])('GET /jobs/:id returns failureCategory (%s)', async errorLog => {
     selectMock.mockReturnValueOnce(makeSelectChain([
       {
         job: makeJob({ status: 'failed', errorLog }),
@@ -419,7 +419,7 @@ describe('backup jobs routes', () => {
     expect(body.failureCategory).toBe('agent');
     expect(body.failureCause).toBe('helper_stopped');
     expect(body.errorLog).toBe(errorLog);
-    expect(body.failureSummary).toBe('The backup helper stopped unexpectedly. Run the backup again.');
+    expect(body.failureSummary).toBe('The session with the backup helper ended early. Run the backup again.');
   });
 
   it('returns the series id only for jobs belonging to a seed series, even in the same mode', async () => {

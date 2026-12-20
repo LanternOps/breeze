@@ -3,6 +3,7 @@
  * (BackupJobList) and the device Backup tab (DeviceBackupActiveJobs) so the two
  * compute speed, ETA and stall state the same way (#11027).
  */
+import { formatNumber } from '@/lib/i18n/format';
 import type { TFunction } from 'i18next';
 import type { ActiveBackupJob } from '@breeze/shared';
 
@@ -61,11 +62,11 @@ export function stallState(
 
 /** Null unless there is a positive total, a positive speed and bytes still to go. */
 export function estimateRemainingMs(
-  job: { transferredSize: number | null; totalSize: number | null },
+  job: { transferredSize: number | null; bytesProcessed?: number | null; totalSize: number | null },
   bps: number | undefined,
 ): number | null {
   const total = job.totalSize ?? 0;
-  const done = job.transferredSize ?? 0;
+  const done = job.bytesProcessed ?? job.transferredSize ?? 0;
   if (total <= 0 || bps == null || !(bps > 0) || done >= total) return null;
   return ((total - done) / bps) * 1000;
 }
@@ -87,6 +88,7 @@ export function writerWaitRemainingMs(
 }
 
 type CheckPassFields = {
+  bytesProcessed?: number | null;
   status?: string;
   transferredSize?: number | null;
   verifiedSize?: number | null;
@@ -94,6 +96,7 @@ type CheckPassFields = {
 
 export type JobPhaseFields = CheckPassFields & {
   phase?: string | null;
+  phaseFiles?: number | null;
   writerWaitUntil?: string | null;
 };
 
@@ -124,8 +127,18 @@ export function writerWaitLabel(ms: number, t: TFunction<'backup'>): string {
   return t('backup:seedSeries.waitRemaining', { minutes: Math.ceil(ms / MINUTE_MS) });
 }
 
+export function phaseFileLabel(job: JobPhaseFields, t: TFunction<'backup'>): string | null {
+  if (job.phaseFiles == null) return null;
+  const files = formatNumber(job.phaseFiles);
+  if (job.phase === 'scanning') return t('backup:deviceBackupTab.filesScanned', { files });
+  if (job.phase === 'checking') return t('backup:deviceBackupTab.filesChecked', { files });
+  return null;
+}
+
 export function phaseWithWait(job: JobPhaseFields, t: TFunction<'backup'>): string | null {
   const label = reportedPhaseLabel(reportedPhase(job), t);
+  const count = phaseFileLabel(job, t);
+  if (count) return count;
   if (job.phase !== 'waiting_for_previous_writer') return label;
   const wait = writerWaitRemainingMs({ status: 'running', writerWaitUntil: job.writerWaitUntil });
   return wait == null ? label : `${label} · ${writerWaitLabel(wait, t)}`;
@@ -153,7 +166,7 @@ export type ActivePhase =
  * hours, so a "0 B processed" reading would say the run is doing nothing.
  */
 export function checkPassBytes(job: CheckPassFields): number | null {
-  if (job.status !== 'running' || job.transferredSize) return null;
+  if (job.status !== 'running' || job.transferredSize || job.bytesProcessed) return null;
   const checked = job.verifiedSize ?? 0;
   return checked > 0 ? checked : null;
 }

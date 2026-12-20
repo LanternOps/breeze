@@ -66,6 +66,7 @@ type BackupJobRaw = JobPhaseFields & {
   writerPhase?: 'waiting_for_previous_writer';
   errorCount?: number | null;
   errorLog?: string | null;
+  failureSummary?: string | null;
   warning?: string | null;
   failureCategory?: BackupFailureCategory | null;
   failureCause?: BackupFailureCause | null;
@@ -235,6 +236,7 @@ function mapJob(raw: BackupJobRaw, t: TFunction<'backup'>): BackupJob {
     completedAt: raw.completedAt ?? null,
     duration: formatDuration(raw.startedAt, raw.completedAt),
     size: raw.totalSize ? formatBytes(raw.totalSize) : '--',
+    bytesProcessed: raw.bytesProcessed,
     transferredSize: raw.transferredSize ?? null,
     verifiedSize: raw.verifiedSize ?? null,
     totalSizeBytes: raw.totalSize ?? null,
@@ -243,6 +245,7 @@ function mapJob(raw: BackupJobRaw, t: TFunction<'backup'>): BackupJob {
     lastProgressAt: raw.lastProgressAt ?? null,
     lastKeepaliveAt: raw.lastKeepaliveAt ?? null,
     phase: raw.phase,
+    phaseFiles: raw.phaseFiles,
     writerPhase: raw.writerPhase,
     writerWaitUntil: raw.writerWaitUntil ?? null,
     errorCount: raw.errorCount ?? 0,
@@ -253,11 +256,13 @@ function mapJob(raw: BackupJobRaw, t: TFunction<'backup'>): BackupJob {
     failureCategory: raw.failureCategory ?? null,
     failureCause: raw.failureCause ?? null,
     dataAccounting: raw.dataAccounting ?? null,
-    errorSummary: cleanedErrorLog
-      ? truncateErrorSummary(cleanedErrorLog)
-      : raw.errorCount
-        ? i18n.t('backup:backupJobList.errorCount', { count: raw.errorCount })
-        : '-'
+    errorSummary: raw.failureCause === 'helper_stopped' && raw.failureSummary
+      ? raw.failureSummary
+      : cleanedErrorLog
+        ? truncateErrorSummary(cleanedErrorLog)
+        : raw.errorCount
+          ? i18n.t('backup:backupJobList.errorCount', { count: raw.errorCount })
+          : '-'
   };
 }
 
@@ -587,15 +592,15 @@ export default function BackupJobList() {
                 const isCancellable = job.status === 'running' || job.status === 'queued';
                 const isRunning = job.status === 'running';
                 // Percent only when totals are known; otherwise indeterminate.
-                const hasTotal = isRunning && !job.seeding && (job.totalSizeBytes ?? 0) > 0;
+                const hasTotal = isRunning && job.phaseFiles == null && !job.seeding && (job.totalSizeBytes ?? 0) > 0;
                 const percent = hasTotal
-                  ? Math.min(100, ((job.transferredSize ?? 0) / (job.totalSizeBytes as number)) * 100)
+                  ? Math.min(100, ((job.bytesProcessed ?? job.transferredSize ?? 0) / (job.totalSizeBytes as number)) * 100)
                   : null;
                 const speedBps = isRunning ? speeds[job.id] : undefined;
                 const showFiles = isRunning && job.fileCount != null && job.totalFiles != null;
                 const { stalled: isStalled, minutes: stalledMinutes } = stallState(job, Date.now());
                 const etaMs = isRunning && !job.seeding && !isStalled
-                  ? estimateRemainingMs({ transferredSize: job.transferredSize, totalSize: job.totalSizeBytes }, speedBps)
+                  ? estimateRemainingMs({ bytesProcessed: job.bytesProcessed, transferredSize: job.transferredSize, totalSize: job.totalSizeBytes }, speedBps)
                   : null;
                 // Details are cached. Keep the expanded phase in sync with the polled row.
                 const phase = isRunning ? phaseWithWait({ ...job, phase: job.phase ?? job.writerPhase }, t) : null;

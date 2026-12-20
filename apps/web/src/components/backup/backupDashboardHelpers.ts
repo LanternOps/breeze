@@ -37,6 +37,7 @@ export type BackupJob = JobPhaseFields & {
   totalSize?: number | null;
   errorCount?: number | null;
   errorLog?: string | null;
+  errorDetail?: string | null;
   warning?: string | null;
   failureCategory?: BackupFailureCategory | null;
   failureCause?: BackupFailureCause | null;

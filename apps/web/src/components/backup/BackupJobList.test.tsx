@@ -343,11 +343,18 @@ describe('BackupJobList', () => {
     [undefined, null],
     ['inventorying', 'Counting files'],
     ['uploading', 'Checking files'],
+    ['scanning', 'Files scanned: 2,000,000'],
+    ['checking', 'Files checked: 2,000,000'],
   ])('shows activity in the list and expanded details when reported (%s)', async (phase, label) => {
-    const run = runningJob({ phase, seedSeriesId: phase === 'inventorying' ? 's' : null, transferredSize: 0, verifiedSize: 100 });
+    const counting = phase === 'scanning' || phase === 'checking';
+    const run = runningJob({
+      phase, phaseFiles: counting ? 2000000 : undefined, totalSize: 3000,
+      seedSeriesId: phase === 'inventorying' ? 's' : null, transferredSize: 0, verifiedSize: 100,
+    });
     fetchMock.mockImplementation(async input => makeJsonResponse(String(input) === '/backup/jobs' ? { data: [run] } : run));
     render(<BackupJobList />);
     await act(async () => { await flush(); });
+    if (counting) expect(screen.queryByText('0%')).toBeNull();
     if (label) expect(screen.getByText(label)).toBeVisible();
     expect(screen.queryByText('Uploading')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /View details/ }));
@@ -1342,6 +1349,18 @@ describe('BackupJobList', () => {
       const row = (await screen.findByText('Gamma Laptop')).closest('tr') as HTMLElement;
       expect(within(row).queryByTestId('backup-failure-category')).toBeNull();
       expect(within(row).getByText('-')).toBeTruthy();
+    });
+
+    it('shows the helper summary with the raw text in expanded details', async () => {
+      mockJobs(partialJob({
+        status: 'failed', errorCount: 0, failureCause: 'helper_stopped',
+        errorLog: 'Session closed while waiting', failureSummary: 'Session ended',
+      }));
+      render(<BackupJobList />);
+      const row = (await screen.findByText('Gamma Laptop')).closest('tr') as HTMLElement;
+      expect(within(row).getByText('Session ended')).toBeTruthy();
+      fireEvent.click(within(row).getByRole('button', { name: /details/i }));
+      expect(await screen.findByText('Session closed while waiting')).toBeTruthy();
     });
 
     it('explains the category with its hint in the expanded details', async () => {

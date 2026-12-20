@@ -306,6 +306,8 @@
     "standard": "Standard",
     "restorePointCount_one": "{{count}} point de restauration",
     "restorePointCount_other": "{{count}} points de restauration",
+    "filesScanned": "Fichiers analysés: {{files}}",
+    "filesChecked": "Fichiers vérifiés: {{files}}",
     "activePhase": {
       "waiting_for_device": "Envoyée à l'appareil, en attente de démarrage",
       "queued_on_device": "En attente de la fin d'une autre sauvegarde sur cet appareil",
@@ -1413,7 +1415,7 @@
       "hint": "La session de téléversement s’est terminée avant la fin de l’exécution. La prochaine exécution reprend là où celle-ci s’est arrêtée."
     },
     "helper_stopped": {
-      "hint": "L’assistant de sauvegarde s’est arrêté de manière inattendue. Relancez la sauvegarde."
+      "hint": "La session avec l’assistant de sauvegarde a pris fin prématurément. Vérifiez si l’appareil est passé en veille, a redémarré ou s’est éteint. Gardez-le allumé et actif pendant la période de sauvegarde et relancez la sauvegarde."
     },
     "agent_restarted": {
       "label": "Interrompue par un redémarrage de l’agent",

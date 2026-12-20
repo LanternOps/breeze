@@ -507,13 +507,16 @@ type RunProgress struct {
 	SeedEntriesInventoried                                   int64
 	SeedFilesInventoried, SeedBytesInventoried               int64
 	SeedInventoryComplete                                    bool
-	// Scanning and checking report entries visited in FilesDone. During
-	// the file pass FilesDone/BytesDone are files and bytes completed so far (uploaded,
+	// Scanning and checking report entries visited in PhaseFiles.
+	PhaseFiles int
+	// During the file pass FilesDone/BytesDone are files and bytes completed so far (uploaded,
 	// resumed from the checkpoint journal, or referenced from the dedupe
 	// base) out of the known FilesTotal/BytesTotal. Their meaning is
 	// unchanged by the Verified counters below (#5410 accounting).
 	FilesDone, FilesTotal int
 	BytesDone, BytesTotal int64
+	// UploadedBytes excludes resumed, referenced and recovered objects. BytesDone still measures logical progress.
+	UploadedBytes *int64
 	// VerifiedFiles/VerifiedBytes count files, and their source sizes, that
 	// the run has finished CHECKING before deciding whether to upload them:
 	// the resume pass that re-reads every journaled file (and, for a
@@ -712,7 +715,23 @@ func CreateSnapshotContext(ctx context.Context, provider providers.BackupProvide
 // site to pass an explicit zero value.
 type createSnapshotOption func(*createSnapshotOptions)
 
+// Count each worker result once, including successful uploads drained after
+// a stop. A recovered object was already present before this run.
+func (out fileUploadOutcome) uploadedSize() int64 {
+	if !out.committed() || out.stored.recoveredBy != "" {
+		return 0
+	}
+	return out.stored.Size
+}
+
+func (o *createSnapshotOptions) countUpload(out fileUploadOutcome) {
+	if o.uploadedBytes != nil {
+		*o.uploadedBytes += out.uploadedSize()
+	}
+}
+
 type createSnapshotOptions struct {
+	uploadedBytes         *int64
 	phases                *runPhases
 	runIdentity           string
 	uploadStagingDir      string
@@ -986,7 +1005,7 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 	// The terminal result, not this mid-run value, sets the job's final
 	// transferred size.
 	inFlight := newInFlightProgress(onProgress != nil)
-	var reportedBytes int64
+	var reportedBytes, completedUploads, reportedUploads int64
 	emitProgress := func(force bool) {
 		if onProgress == nil {
 			return
@@ -997,10 +1016,12 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 			return
 		}
 		lastProgressAt = time.Now()
-		reportedBytes = max(reportedBytes, bytesDone+inFlight.load())
+		active := inFlight.load()
+		reportedBytes = max(reportedBytes, bytesDone+active)
+		reportedUploads = max(reportedUploads, completedUploads+active)
 		onProgress(RunProgress{
 			FilesDone: filesDone, FilesTotal: filesTotal,
-			BytesDone: reportedBytes, BytesTotal: bytesTotal,
+			BytesDone: reportedBytes, BytesTotal: bytesTotal, UploadedBytes: new(reportedUploads),
 			VerifiedFiles: verifiedFiles, VerifiedBytes: verifiedBytes,
 			SnapshotID: snapshot.ID,
 		})
@@ -1024,10 +1045,11 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 	// markUploaded counts one uploaded file and drops its in-flight bytes
 	// under the same lock, so no emission sees the file counted twice (its
 	// in-flight bytes plus its full size) or not at all.
-	markUploaded := func(byteCount int64, slot inFlightSlot) {
+	markUploaded := func(byteCount, uploaded int64, slot inFlightSlot) {
 		progressMu.Lock()
 		filesDone++
 		bytesDone += byteCount
+		completedUploads += uploaded
 		inFlight.release(slot)
 		progressMu.Unlock()
 	}
@@ -1361,7 +1383,7 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 	drainUploads := func() {
 		cancelWorkers()
 		for uploadsInFlight > 0 {
-			<-doneCh
+			options.countUpload((<-doneCh).outcome)
 			uploadsInFlight--
 		}
 		// Nothing past this point is accounted: drop every slot's in-flight
@@ -1378,6 +1400,7 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 	receiveUpload := func(d uploadDone) {
 		uploadsInFlight--
 		done := slots[d.index]
+		options.countUpload(d.outcome)
 		done.done, done.outcome = true, d.outcome
 		stagedBytes -= done.charged
 		done.charged = 0
@@ -1763,7 +1786,7 @@ func createSnapshotWithProgress(ctx context.Context, provider providers.BackupPr
 		snapshot.Files = append(snapshot.Files, entry)
 		snapshot.Size += entry.Size
 		recovery.add(out.stored.recoveredBy, s.hadJournalRecord)
-		markUploaded(file.size, s.progress)
+		markUploaded(file.size, s.outcome.uploadedSize(), s.progress)
 		emitProgress(false)
 		uploadedBytes += max(file.size, 0)
 		// Bytes the other uploads in flight have already read count as moved:
@@ -2771,7 +2794,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	var verifiedBytes int64
 	lastProgressAt := time.Now()
 	inFlight := newInFlightProgress(onProgress != nil)
-	var reportedBytes int64
+	var reportedBytes, completedUploads, reportedUploads int64
 	var publishing string
 	var coveredFiles, coveredFilesOnly, coveredBytes int64
 	emitProgress := func(force bool) {
@@ -2784,10 +2807,12 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			return
 		}
 		lastProgressAt = time.Now()
-		reportedBytes = max(reportedBytes, bytesDone+inFlight.load())
+		active := inFlight.load()
+		reportedBytes = max(reportedBytes, bytesDone+active)
+		reportedUploads = max(reportedUploads, completedUploads+active)
 		p := RunProgress{
 			FilesDone: filesDone, FilesTotal: filesTotal,
-			BytesDone: reportedBytes, BytesTotal: bytesTotal,
+			BytesDone: reportedBytes, BytesTotal: bytesTotal, UploadedBytes: new(reportedUploads),
 			VerifiedFiles: verifiedFiles, VerifiedBytes: verifiedBytes,
 			SnapshotID: snapshot.ID,
 		}
@@ -2817,10 +2842,11 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		progressMu.Unlock()
 		emitProgress(false)
 	}
-	markUploaded := func(byteCount int64, slot inFlightSlot) {
+	markUploaded := func(byteCount, uploaded int64, slot inFlightSlot) {
 		progressMu.Lock()
 		filesDone++
 		bytesDone += byteCount
+		completedUploads += uploaded
 		inFlight.release(slot)
 		progressMu.Unlock()
 	}
@@ -3085,6 +3111,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		cancelWorkers()
 		for uploadsInFlight > 0 {
 			d := <-doneCh
+			options.countUpload(d.outcome)
 			slots[d.index].outcome = d.outcome
 			uploadsInFlight--
 		}
@@ -3100,6 +3127,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	receiveUpload := func(d uploadDone) {
 		uploadsInFlight--
 		done := slots[d.index]
+		options.countUpload(d.outcome)
 		done.done, done.outcome = true, d.outcome
 		if slice != nil {
 			o := d.outcome
@@ -3326,7 +3354,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		case slotContentless:
 			markDone(1, 0)
 		case slotUpload:
-			markUploaded(file.size, s.progress)
+			markUploaded(file.size, s.outcome.uploadedSize(), s.progress)
 			emitProgress(false)
 			uploadedBytes += max(file.size, 0)
 			if warning := forecast.check(uploadedBytes+inFlight.load(), failedBytes); warning != "" {

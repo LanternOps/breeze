@@ -8,6 +8,7 @@ import { formatRelativeTime } from '@/lib/dateTimeFormat';
 import { formatBytes } from './backupDashboardHelpers';
 import {
   checkPassBytes,
+  phaseFileLabel,
   reportedPhase,
   reportedPhaseLabel,
   deriveActivePhase,
@@ -81,13 +82,14 @@ export default function DeviceBackupActiveJobs({ jobs, onStop, stoppingId }: Dev
           // No speed means no ETA: stalled above, and a resuming run has moved no bytes.
           const etaMs = seeding ? null : estimateRemainingMs(job, bps);
           const total = job.totalSize ?? 0;
-          const done = job.transferredSize ?? 0;
+          const done = job.bytesProcessed ?? job.transferredSize ?? 0;
           // #13805: while the run checks data it already uploaded, no total
           // for that pass exists, so the bar is indeterminate and the card
           // shows the checked amount instead of "0% · 0 B of N processed".
-          const checked = checkPassBytes(job);
+          const countLabel = phaseFileLabel(job, t);
+          const checked = countLabel ? null : checkPassBytes(job);
           const phaseFiles = checked == null && (activity === 'scanning' || activity === 'checking')
-            ? job.fileCount : null;
+            ? job.phaseFiles ?? job.fileCount : null;
           const percent =
             !seeding && checked == null && phaseFiles == null && job.status === 'running' && total > 0
               ? Math.min(100, (done / total) * 100) : null;
@@ -182,7 +184,7 @@ export default function DeviceBackupActiveJobs({ jobs, onStop, stoppingId }: Dev
                       : t('deviceBackupTab.activeJobs.checked', { done: formatBytes(checked) })}
                   </span>
                 )}
-                {phaseFiles != null && <span>{t('deviceBackupTab.files')} {formatNumber(phaseFiles)}</span>}
+                {phaseFiles != null && <span>{countLabel ?? `${t('deviceBackupTab.files')} ${formatNumber(phaseFiles)}`}</span>}
                 {checked == null && phaseFiles == null && job.transferredSize != null && job.status === 'running' && (
                   <span>
                     {total > 0

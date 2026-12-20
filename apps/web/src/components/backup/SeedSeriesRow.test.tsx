@@ -35,6 +35,8 @@ describe('checkpoint coverage', () => {
     expect(screen.getByTestId('seed-phase')).toHaveTextContent('Backing up files');
     view.rerender(row({ jobPhase: 'checking' }));
     expect(screen.getByTestId('seed-phase')).toHaveTextContent('Checking files');
+    view.rerender(row({ jobPhase: 'checking', phaseFiles: 1234 }));
+    expect(screen.getByTestId('seed-phase')).toHaveTextContent('Files checked: 1,234');
     view.rerender(row({ jobPhase: 'waiting_for_previous_writer', writerWaitUntil: new Date(Date.now() + 300000).toISOString() }));
     expect(screen.getByTestId('seed-phase')).toHaveTextContent(/session to end.*up to 5 min left/);
     view.rerender(row({ jobPhase: 'publishing' }));

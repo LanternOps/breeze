@@ -15,6 +15,7 @@ export type SeedSeries = {
   id: string;
   deviceId: string;
   backupMode: string | null;
+  phaseFiles?: number | null;
   jobPhase?: string | null;
   writerWaitUntil?: string | null;
   bytesRecalculating?: boolean;
@@ -169,7 +170,7 @@ export function SeedSeriesRow({ series, timezone, canExecute, onRefresh }: Props
         <h3 className="font-medium">
           {t('seedSeries.title')} · <span data-testid="seed-mode">{t(/* i18n-dynamic */ `deviceBackupTab.activeJobs.mode.${series.backupMode ?? 'file'}`)}</span>
           {' · '}<span data-testid="seed-phase">{
-            phaseWithWait({ phase: series.jobPhase ?? series.writerPhase, writerWaitUntil: series.writerWaitUntil }, t)
+            phaseWithWait({ phaseFiles: series.phaseFiles, phase: series.jobPhase ?? series.writerPhase, writerWaitUntil: series.writerWaitUntil }, t)
               ?? t(/* i18n-dynamic */ `seedSeries.${series.phase}`)
           }</span>
         </h3>

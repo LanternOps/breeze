@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { backupCommandResultSchema } from '../routes/backup/resultSchemas';
+import { backupProcessResultSchema } from '../jobs/queueSchemas';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
 // #3036: the diagnostic re-read runs on a NESTED transaction (a postgres.js
@@ -1423,6 +1425,20 @@ describe('backup result persistence', () => {
     };
     expect(setArg.referencedSize).toBe(50_000);
     expect(setArg.referencedFiles).toBe(17);
+  });
+
+  it.each([0, 18])('uses the run upload count %i even when the snapshot includes resumed files', async uploadedBytes => {
+    const update = chainMock([{ id: 'job-1', orgId: 'org-1', configId: null, backupType: 'file' }]);
+    vi.mocked(db.update).mockReturnValue(update as any);
+    await applyBackupCommandResultToJob({
+      jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'completed',
+      result: backupCommandResultSchema.parse(backupProcessResultSchema.parse({
+        filesBackedUp: 3, bytesBackedUp: 3000, referencedBytes: 1000, uploadedBytes, status: 'completed',
+      })),
+    });
+    const written = update.set.mock.calls[0][0];
+    expect(written).toMatchObject({ totalSize: 3000, referencedSize: 1000, transferredSize: uploadedBytes });
+    expect(new PgDialect().sqlToQuery(written.seedResult).sql).toContain('uploadCountReported');
   });
 
   it('finalizes transferredSize as uploaded bytes (bytesBackedUp minus referencedBytes) on completion (#5410)', async () => {

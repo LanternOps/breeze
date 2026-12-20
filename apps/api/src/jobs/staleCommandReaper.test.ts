@@ -1455,6 +1455,8 @@ describe('reapStaleBackupJobs — liveness vs progress (#2798)', () => {
     { name: 'at 12h despite fresh progress', elapsed: 12 * 60 * MIN, extra: {}, expected: 1 },
     { name: 'before the bound', elapsed: 12 * 60 * MIN - 1, extra: {}, expected: 0 },
     { name: 'after verification work', elapsed: 13 * 60 * MIN, extra: { verifiedFiles: 1 }, expected: 0 },
+    { name: 'after scanning started', elapsed: 13 * 60 * MIN,
+      extra: { seedResult: { seedFilesInventoried: 400, jobPhase: 'scanning', phaseFiles: 123 } }, expected: 0 },
     { name: 'after transfer', elapsed: 13 * 60 * MIN, extra: { transferredSize: 1 }, expected: 0 },
     { name: 'with no inventory yet', elapsed: 13 * 60 * MIN, extra: { seedResult: {} }, expected: 0 },
   ])('seed inventory timeout $name', async ({ elapsed, extra, expected }) => {
@@ -1518,6 +1520,14 @@ describe('reapStaleBackupJobs — liveness vs progress (#2798)', () => {
     selectMock
       .mockReturnValueOnce(selectChain([liveRow(0, { lastProgressAt: null, startedAt: new Date(T - BACKUP_NO_TRANSFER_MIN_WINDOW_MS - 1) })]))
       .mockReturnValueOnce(selectChain([]));
+    expect(await reapStaleBackupJobs()).toBe(1);
+  });
+
+  it('uses remaining logical work for the stall window when files are reused', async () => {
+    captureSet();
+    selectMock.mockReturnValueOnce(selectChain([liveRow(5 * 60 * MIN, {
+      totalSize: 100 * GiB, transferredSize: 18, seedResult: { bytesProcessed: 99 * GiB },
+    })])).mockReturnValueOnce(selectChain([]));
     expect(await reapStaleBackupJobs()).toBe(1);
   });
 

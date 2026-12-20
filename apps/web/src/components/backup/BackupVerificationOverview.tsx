@@ -1,3 +1,4 @@
+import { BackupErrorDetail } from './BackupErrorDetail';
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Clock, Loader2, ShieldCheck } from 'lucide-react';
 import { BACKUP_HIGH_READINESS_THRESHOLD, BACKUP_LOW_READINESS_THRESHOLD } from '@breeze/shared';
@@ -253,6 +254,7 @@ export default function BackupVerificationOverview() {
                     <td className="py-2 pr-4 text-destructive">{v.filesFailed}</td>
                     <td className="py-2 text-muted-foreground">
                       {typeof v.details?.reason === 'string' && v.details.reason.trim() ? v.details.reason.trim() : '--'}
+                      <BackupErrorDetail detail={v.details?.errorDetail} />
                     </td>
                   </tr>
                 ))}

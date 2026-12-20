@@ -306,6 +306,8 @@
     "standard": "Standard",
     "restorePointCount_one": "{{count}} restore point",
     "restorePointCount_other": "{{count}} restore points",
+    "filesScanned": "Files scanned: {{files}}",
+    "filesChecked": "Files checked: {{files}}",
     "activePhase": {
       "waiting_for_device": "Sent to the device, waiting for it to start",
       "queued_on_device": "Waiting for another backup on this device to finish",
@@ -1413,7 +1415,7 @@
       "hint": "The upload session ended before the run finished. The next run continues from where this one stopped."
     },
     "helper_stopped": {
-      "hint": "The backup helper stopped unexpectedly. Run the backup again."
+      "hint": "The session with the backup helper ended early. Check whether the device went to sleep, restarted or shut down. Keep it awake and on during the backup window and run the backup again."
     },
     "agent_restarted": {
       "label": "Interrupted by an agent restart",

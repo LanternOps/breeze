@@ -1168,7 +1168,7 @@ describe('verification timeout handling', () => {
 
   it.each([
     ['helper crashed', 'helper crashed'],
-    ['backup command failed: session closed while waiting for response', 'The backup helper stopped unexpectedly. Run the verification again.'],
+    ['backup command failed: session closed while waiting for response', 'The session with the backup helper ended early. Run the verification again.'],
   ])('clears the timeout code when a late agent result reports failure (%s)', async (error, reason) => {
     const orgId = 'org-late-failure';
     const verificationId = 'verify-late-failure';

@@ -1,3 +1,4 @@
+import { BackupErrorDetail } from './BackupErrorDetail';
 import { formatNumber } from '@/lib/i18n/format';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -358,6 +359,7 @@ export default function BackupVerificationTab({
                             {reason}
                           </p>
                         )}
+                        <BackupErrorDetail detail={v.details?.errorDetail} />
                       </td>
                       <td className="py-2 pr-4 text-muted-foreground">
                         {formatDateTime(v.startedAt)}

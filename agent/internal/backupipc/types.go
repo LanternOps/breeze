@@ -122,15 +122,16 @@ type BackupProgress struct {
 	Phase           string `json:"phase"`
 	Activity        string `json:"activity,omitempty"`
 	WriterWaitUntil string `json:"writerWaitUntil,omitempty"`
-	Current         int64  `json:"current"` // bytes done (backup_run) — restore keeps its existing meaning
+	Current         int64  `json:"current"` // bytes uploaded (backup_run) — restore keeps its existing meaning
 	Total           int64  `json:"total"`   // bytes total
+	PhaseFiles      int    `json:"phaseFiles,omitempty"`
 	FilesDone       int    `json:"filesDone,omitempty"`
 	FilesTotal      int    `json:"filesTotal,omitempty"`
 	// Completed restore counts, independent of the current phase's units.
 	// Pointers distinguish zero completed from a legacy helper.
 	FilesRestored *int   `json:"filesRestored,omitempty"`
 	BytesRestored *int64 `json:"bytesRestored,omitempty"`
-	// Cumulative restore I/O including checking and installation.
+	// Logical backup bytes including reused files, or cumulative restore I/O including checking and installation.
 	BytesProcessed int64 `json:"bytesProcessed,omitempty"`
 	// VerifiedFiles/VerifiedBytes (backup_run only) count files, and their
 	// source bytes, the run has finished checking before deciding whether to

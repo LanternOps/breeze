@@ -2339,6 +2339,7 @@ export async function processOrphanedCommandResult(
             snapshotId: backupData?.snapshotId,
             filesBackedUp: backupData?.filesBackedUp,
             bytesBackedUp: backupData?.bytesBackedUp,
+            uploadedBytes: backupData?.uploadedBytes,
             warning: backupData?.warning,
             errorCount: backupData?.errorCount,
             referencedFiles: backupData?.referencedFiles,

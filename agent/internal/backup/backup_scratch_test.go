@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,9 +20,15 @@ func TestBackupRunPrivateScratch(t *testing.T) {
 	defer func() { journalDataDirFn = old }()
 	journalDataDirFn = func() string { return data }
 	root := filepath.Join(data, "backup", "restore-work")
+	testBackupUploadFolders(t, root, "")
+	testBackupUploadFolders(t, root, t.TempDir())
+}
+
+func testBackupUploadFolders(t *testing.T, root, stage string) {
+	t.Helper()
 	for _, pass := range []string{"", "inmemory"} {
 		for _, server := range []bool{true, false} {
-			t.Run(fmt.Sprintf("pass=%s/server=%t", pass, server), func(t *testing.T) {
+			t.Run(fmt.Sprintf("pass=%s/server=%t/configured=%t", pass, server, stage != ""), func(t *testing.T) {
 				t.Setenv("BREEZE_BACKUP_FILE_PASS", pass)
 				p := newMockProvider()
 				oldCollect := collectSystemState
@@ -43,7 +50,7 @@ func TestBackupRunPrivateScratch(t *testing.T) {
 						}},
 					}, dir, nil
 				}
-				cfg := BackupConfig{Provider: p, SystemStateEnabled: true, Paths: []string{createTempFile(t, t.TempDir(), "file", "data")}, AgentID: "device"}
+				cfg := BackupConfig{StagingDir: stage, Provider: p, SystemStateEnabled: true, Paths: []string{createTempFile(t, t.TempDir(), "file", "data")}, AgentID: "device"}
 				id := "base"
 				key := "snapshots/" + id + "/manifest.json"
 				b := []byte(fmt.Sprintf(`{"id":"base","backupIdentity":%q,"files":[]}`, NewBackupManager(cfg).runBackupIdentity()))
@@ -65,15 +72,65 @@ func TestBackupRunPrivateScratch(t *testing.T) {
 						t.Errorf("download %v", c)
 					}
 				}
+				staged := false
 				for _, c := range p.uploadCalls {
+					if strings.HasPrefix(filepath.Base(c.localPath), stagedCopyPrefix) {
+						staged = true
+						if stage != "" {
+							if filepath.Dir(c.localPath) != stage {
+								t.Errorf("copy %q outside configured folder %q", c.localPath, stage)
+							}
+							continue
+						}
+					}
 					if !isWithinDir(c.localPath, root) {
 						t.Errorf("upload %v", c)
 					}
+				}
+				if !staged {
+					t.Error("expected staged upload")
 				}
 				if _, err := os.Stat(filepath.Dir(p.downloadCalls[0].localPath)); !errors.Is(err, os.ErrNotExist) {
 					t.Errorf("scratch retained: %v", err)
 				}
 			})
 		}
+	}
+}
+
+func TestBackupScratchFallback(t *testing.T) {
+	blocked := createTempFile(t, t.TempDir(), "data", "occupied")
+	old := journalDataDirFn
+	defer func() { journalDataDirFn = old }()
+	journalDataDirFn = func() string { return blocked }
+	dir, ephemeral, release, err := newBackupScratch()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Dir(dir)
+	if !ephemeral || filepath.Dir(root) != filepath.Clean(os.TempDir()) {
+		t.Errorf("expected temporary private root, got %q ephemeral=%t", root, ephemeral)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "ready")); err != nil {
+		t.Error(err)
+	}
+	release()
+	if _, err := os.Stat(root); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("root still present: %v", err)
+	}
+
+	primary := privateTestLocalProvider(t, privateStoreTempDir(t))
+	manager := NewBackupManager(BackupConfig{Provider: primary, Paths: []string{createTempFile(t, t.TempDir(), "file", "data")}})
+	job, err := manager.RunBackupContext(t.Context(), nil)
+	if err != nil || job.Status != jobStatusCompleted || job.Snapshot == nil {
+		t.Fatalf("backup with temporary scratch: %+v, %v", job, err)
+	}
+	vault, err := NewVaultManager(VaultConfig{VaultPath: privateStoreTempDir(t), RetentionCount: 5, Enabled: true}, primary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := vault.SyncAfterBackup(job.Snapshot.ID)
+	if err != nil || result == nil || !result.ManifestVerified {
+		t.Fatalf("vault with temporary scratch: %+v, %v", result, err)
 	}
 }

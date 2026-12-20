@@ -306,6 +306,8 @@
     "standard": "Standart",
     "restorePointCount_one": "{{count}} geri yükleme noktası",
     "restorePointCount_other": "{{count}} geri yükleme noktaları",
+    "filesScanned": "Taranan dosyalar: {{files}}",
+    "filesChecked": "Kontrol edilen dosyalar: {{files}}",
     "activePhase": {
       "waiting_for_device": "Cihaza gönderildi, başlaması bekleniyor",
       "queued_on_device": "Bu cihazdaki başka bir yedeklemenin bitmesi bekleniyor",
@@ -1413,7 +1415,7 @@
       "hint": "Yükleme oturumu çalıştırma bitmeden sona erdi. Sonraki çalıştırma, bunun kaldığı yerden devam eder."
     },
     "helper_stopped": {
-      "hint": "Yedekleme yardımcısı beklenmedik şekilde durdu. Yedeklemeyi yeniden çalıştırın."
+      "hint": "Yedekleme yardımcısıyla oturum erken sona erdi. Cihazın uyku moduna geçip geçmediğini, yeniden başlatılıp başlatılmadığını veya kapanıp kapanmadığını kontrol edin. Yedekleme süresince cihazı açık ve uyanık tutun ve yedeklemeyi yeniden çalıştırın."
     },
     "agent_restarted": {
       "label": "Aracının yeniden başlatılmasıyla kesildi",

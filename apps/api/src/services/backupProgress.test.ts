@@ -277,6 +277,20 @@ describe('applyBackupProgress', () => {
       return update.set.mock.calls[0][0];
     }
 
+    it('keeps processed bytes separate from uploaded bytes', async () => {
+      const set = await apply({phase: 'uploading', activity: 'uploading', current: 18, bytesProcessed: 3000});
+      expect(set.transferredSize).toBe(18);
+      expect(new PgDialect().sqlToQuery(set.seedResult).params).toContain(JSON.stringify({jobPhase: 'uploading', bytesProcessed: 3000}));
+    });
+
+    it.each(['scanning', 'checking'])('keeps %s counts out of fileCount even without a result', async activity => {
+      const set = await apply({phase: 'uploading', activity, phaseFiles: 2000000});
+      expect(set.fileCount).toBeUndefined();
+      const dialect = new PgDialect();
+      expect(dialect.sqlToQuery(set.seedResult).params).toContain(JSON.stringify({jobPhase: activity, phaseFiles: 2000000}));
+      expect(dialect.sqlToQuery(set.lastProgressAt).sql).toContain('phaseFiles');
+    });
+
     it.each(['preparing', 'recovering', 'checking', 'scanning', 'uploading', 'publishing', 'inventorying'])('stores the running phase %s', async phase => {
       const set = await apply({phase: 'uploading', activity: phase});
       expect(new PgDialect().sqlToQuery(set.seedResult).params).toContain(JSON.stringify({jobPhase: phase}));

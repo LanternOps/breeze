@@ -779,7 +779,7 @@ jobsRoutes.post(
   return c.json(response);
 });
 
-function toJobResponse(row: Omit<BackupJobRow, 'seedResult'> & { warning?: string | null; seedResult?: unknown; phase?: string | null; writerPhase?: string | null }) {
+function toJobResponse(row: Omit<BackupJobRow, 'seedResult'> & { warning?: string | null; seedResult?: unknown; phase?: string | null; phaseFiles?: number | null; bytesProcessed?: number | null; writerPhase?: string | null }) {
   return {
     id: row.id,
     type: row.type,
@@ -788,6 +788,8 @@ function toJobResponse(row: Omit<BackupJobRow, 'seedResult'> & { warning?: strin
     policyId: row.policyId ?? null,
     featureLinkId: row.featureLinkId ?? null,
     snapshotId: row.snapshotId ?? null,
+    phaseFiles: row.phaseFiles ?? undefined,
+    bytesProcessed: row.bytesProcessed ?? undefined,
     phase: row.phase ?? undefined,
     writerPhase: row.writerPhase ?? undefined,
     seedSeriesId: row.seedSeriesId ?? null,

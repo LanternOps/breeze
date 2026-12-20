@@ -1251,10 +1251,14 @@ func backupRunProgressFrame(commandID string, p backup.RunProgress) backupipc.Ba
 	if p.SeedPhase == "waiting_for_previous_writer" || p.SeedPhase == "scanning" {
 		phase = p.SeedPhase
 	}
+	current, processed := p.BytesDone, int64(0)
+	if p.UploadedBytes != nil {
+		current, processed = *p.UploadedBytes, p.BytesDone
+	}
 	return backupipc.BackupProgress{
 		CommandID: commandID, Phase: phase, Activity: p.Phase, WriterWaitUntil: p.WriterWaitUntil,
-		Current: p.BytesDone, Total: p.BytesTotal,
-		FilesDone: p.FilesDone, FilesTotal: p.FilesTotal,
+		Current: current, BytesProcessed: processed, Total: p.BytesTotal,
+		FilesDone: p.FilesDone, FilesTotal: p.FilesTotal, PhaseFiles: p.PhaseFiles,
 		// The resume/dedupe check counters (#11014): the server counts their
 		// movement as progress, so a long check pass is not reaped as wedged.
 		VerifiedFiles: p.VerifiedFiles, VerifiedBytes: p.VerifiedBytes,

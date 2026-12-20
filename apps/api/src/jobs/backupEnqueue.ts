@@ -97,6 +97,7 @@ export interface ProcessResultsResult {
   snapshotId?: string;
   filesBackedUp?: number;
   bytesBackedUp?: number;
+  uploadedBytes?: number;
   warning?: string;
   // Partial-success count and incremental dedup accounting. Must ride the
   // queue payload: the persistence layer only writes what arrives here, and

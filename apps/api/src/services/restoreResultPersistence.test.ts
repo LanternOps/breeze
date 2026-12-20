@@ -465,7 +465,7 @@ describe('deriveRestoreStatus', () => {
 
 it.each(['backup command failed: session closed while waiting for response', 'backup helper exited unexpectedly'])('explains an interrupted restore (%s)', error => {
   expect(buildRestoreResultMetadata('backup_restore', { status: 'failed', error }, {})).toMatchObject({
-    error: 'The backup helper stopped unexpectedly. Run the restore again.',
+    error: 'The session with the backup helper ended early. Run the restore again.',
     errorDetail: error,
   });
 });

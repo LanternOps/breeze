@@ -9,7 +9,7 @@ export function reportedBackupPhase(result: SQL) {
 // Update the live row so a concurrent warning or seed counter survives.
 // A seed's own phase is diagnostic. Only its writer wait is transient.
 export function clearBackupWriterPhase() {
-  const result = sql`(${backupJobs.seedResult} - 'writerWaitUntil' - 'jobPhase')`;
+  const result = sql`(${backupJobs.seedResult} - 'writerWaitUntil' - 'jobPhase' - 'phaseFiles')`;
   return sql`CASE WHEN ${backupJobs.seedOrdinal} IS NULL
     OR ${backupJobs.seedResult}->>'seedPhase' = 'waiting_for_previous_writer'
     THEN NULLIF(${result} - 'seedPhase', '{}'::jsonb)

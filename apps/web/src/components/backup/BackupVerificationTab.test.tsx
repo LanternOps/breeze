@@ -144,7 +144,7 @@ describe('BackupVerificationTab', () => {
               filesVerified: 0,
               filesFailed: 1,
               details: {
-                reason: 'sessionbroker: command timed out',
+                reason: 'sessionbroker: command timed out', errorDetail: 'Verification detail',
               },
             },
           ],
@@ -160,6 +160,7 @@ describe('BackupVerificationTab', () => {
 
     await screen.findByText('Failed');
     expect(await screen.findByText('sessionbroker: command timed out')).toBeTruthy();
+    expect(screen.getByText('Verification detail').closest('details')).toBeTruthy();
   });
 
   it('shows the reason on a partial verification (#6561)', async () => {

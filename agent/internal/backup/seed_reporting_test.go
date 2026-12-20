@@ -152,9 +152,13 @@ func TestSeedSeriesProgress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	checkSliceUploaded(t, job, frames)
 	scanned := false
 	for _, frame := range frames {
-		if frame.Phase == "scanning" && frame.FilesDone > 0 && frame.BytesDone == 0 {
+		if frame.Phase == "scanning" && frame.PhaseFiles > 0 && frame.BytesDone == 0 {
+			if frame.FilesDone != 0 {
+				t.Error("scanned files counted as completed")
+			}
 			scanned = true
 		}
 	}
@@ -527,9 +531,11 @@ func TestReconcileProgressMarker(t *testing.T) {
 	createTempFile(t, root, "added", "new")
 	var frames []RunProgress
 	m.SetProgressFn(func(p RunProgress) { frames = append(frames, p) })
-	if _, err := m.RunBackupContext(t.Context(), nil); err != nil {
+	job, err := m.RunBackupContext(t.Context(), nil)
+	if err != nil {
 		t.Fatal(err)
 	}
+	checkSliceUploaded(t, job, frames)
 	var reconciling, published bool
 	for _, p := range frames {
 		if p.SeedPhase == "publishing" {
@@ -552,7 +558,10 @@ func TestDedupeCheckActivity(t *testing.T) {
 	files := []backupFile{{sourcePath: src, snapshotPath: "edited", size: 5, modTime: time.Unix(2, 0)}}
 	var sequence []string
 	phases := &runPhases{reporting: &seedReporting{}, report: func(p RunProgress) {
-		if p.Phase == "checking" && p.FilesDone == 1 && p.BytesDone == 0 {
+		if p.Phase == "checking" && p.PhaseFiles == 1 && p.BytesDone == 0 {
+			if p.FilesDone != 0 {
+				t.Error("checked files counted as completed")
+			}
 			checked = true
 		}
 		if len(sequence) == 0 || sequence[len(sequence)-1] != p.Phase {
@@ -592,11 +601,14 @@ func TestStreamingCheckProgressAllReferenced(t *testing.T) {
 	defer closeDecisionTest(t, base)
 	var counts []int
 	phases := &runPhases{reporting: &seedReporting{}, report: func(p RunProgress) {
-		if p.Phase == "checking" && p.FilesDone > 0 {
+		if p.Phase == "checking" && p.PhaseFiles > 0 {
+			if p.FilesDone != 0 {
+				t.Error("checked files counted as completed")
+			}
 			if p.BytesDone != 0 {
 				t.Errorf("check reported %d transferred bytes", p.BytesDone)
 			}
-			counts = append(counts, p.FilesDone)
+			counts = append(counts, p.PhaseFiles)
 		}
 	}}
 	phases.start("uploading")
@@ -608,5 +620,51 @@ func TestStreamingCheckProgressAllReferenced(t *testing.T) {
 	}
 	if err != nil || result.references != 3 || fmt.Sprint(counts) != "[1 2 3]" {
 		t.Fatalf("counts %v references %d err %v", counts, result.references, err)
+	}
+}
+
+func checkSliceUploaded(t *testing.T, job *BackupJob, frames []RunProgress) {
+	t.Helper()
+	if job.UploadedBytes == nil || *job.UploadedBytes != 3 {
+		t.Errorf("expected three uploaded bytes in job")
+	}
+	var high int64
+	for _, frame := range frames {
+		if frame.UploadedBytes != nil {
+			high = max(high, *frame.UploadedBytes)
+		}
+	}
+	if high != 3 {
+		t.Errorf("uploaded bytes = %d, want 3", high)
+	}
+}
+
+func TestIncrementalUploadCounts(t *testing.T) {
+	for _, mode := range []string{"inmemory", "streaming"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv("BREEZE_BACKUP_FILE_PASS", mode)
+			root := t.TempDir()
+			createTempFile(t, root, "prior", "unchanged")
+			m := NewBackupManager(BackupConfig{Paths: []string{root}, StagingDir: t.TempDir(), Provider: newMockProvider(), AgentID: "device"})
+			var high int64
+			m.SetProgressFn(func(p RunProgress) {
+				if p.UploadedBytes != nil {
+					high = max(high, *p.UploadedBytes)
+				}
+			})
+			for i, want := range []int64{9, 3, 0} {
+				if i == 1 {
+					createTempFile(t, root, "added", "new")
+				}
+				high = 0
+				job, err := m.RunBackupContext(t.Context(), nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if job.UploadedBytes == nil || *job.UploadedBytes != want || high != want || job.BytesBackedUp-job.ReferencedBytes != want {
+					t.Fatalf("run %d expected %d uploaded bytes, peak %d, job %+v", i, want, high, job)
+				}
+			}
+		})
 	}
 }

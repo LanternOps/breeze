@@ -840,7 +840,7 @@ func lastResortStdout(stdout string, limit deliveryLimit) string {
 			}
 		}
 		if kind := string(obj["seedCoverageKind"]); kind == `"seed_checkpoint"` || kind == `"selection_complete"` {
-			for _, key := range []string{"filesBackedUp", "bytesBackedUp", "errorCount"} {
+			for _, key := range []string{"filesBackedUp", "bytesBackedUp", "uploadedBytes", "errorCount"} {
 				if raw := obj[key]; len(raw) > 0 && len(raw) <= 20 && !isJSONContainer(raw) {
 					minimal[key] = raw
 				}

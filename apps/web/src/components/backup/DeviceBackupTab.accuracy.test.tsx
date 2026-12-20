@@ -207,6 +207,15 @@ describe('DeviceBackupTab accuracy (#13805)', () => {
   });
 
   describe('4. failure reason', () => {
+    it('shows the helper detail on the failed job and its latest-run banner', async () => {
+      const job = { ...failedJob, errorLog: 'Session ended', failureSummary: 'Session ended', errorDetail: 'Job detail' };
+      mockTab({ status: { lastJob: job }, jobs: [job] });
+      render(<DeviceBackupTab deviceId="device-1" />);
+      await flush();
+      expect(within(rowFor('job-failed')).getByTestId('backup-job-error-details').textContent).toContain('Job detail');
+      expect(screen.getByTestId('backup-last-job-diagnostic').textContent).toContain('Job detail');
+    });
+
     it('shows the failure summary after the category chip and keeps scan warnings behind details', async () => {
       mockTab({ status: { lastJob: failedJob, lastFinishedJob: failedJob }, jobs: [failedJob] });
       render(<DeviceBackupTab deviceId="device-1" />);

@@ -225,6 +225,7 @@ type BackupJob struct {
 	// and TestMarshalBackupRunResultFailedSystemImageRunOmitsNullSnapshot.
 	Snapshot      *Snapshot `json:"snapshot,omitempty"`
 	FilesBackedUp int       `json:"filesBackedUp"`
+	UploadedBytes *int64    `json:"uploadedBytes,omitempty"`
 	BytesBackedUp int64     `json:"bytesBackedUp"`
 	Status        string    `json:"status"`
 	// Error is the agent's internal failure record. It is NOT the wire failure
@@ -536,9 +537,10 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	}()
 
 	job := &BackupJob{
-		ID:        newJobID(),
-		StartedAt: time.Now().UTC(),
-		Status:    jobStatusRunning,
+		UploadedBytes: new(int64),
+		ID:            newJobID(),
+		StartedAt:     time.Now().UTC(),
+		Status:        jobStatusRunning,
 	}
 	if cfg := m.config.Seed; cfg != nil && cfg.Block != nil {
 		job.SeedResult = &SeedResult{Block: cfg.Block}
@@ -649,6 +651,9 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	}
 	defer releaseScratch()
 	runCtx = context.WithValue(runCtx, backupScratchKey{}, scratch)
+	if strings.TrimSpace(stage) != "" {
+		runCtx = context.WithValue(runCtx, uploadCopyDirKey{}, stage)
+	}
 	var seedDir *seedState
 	// A seed requires persistent inventory. An ordinary run can skip
 	// retiring old seed state when the journal folder is unavailable.
@@ -1743,7 +1748,10 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	// function. D15's snapshotOpts/withSystemState wiring is independent of
 	// that and slots in here unchanged.
 	snapshotOpts := []createSnapshotOption{
-		func(o *createSnapshotOptions) { o.phases = &phases },
+		func(o *createSnapshotOptions) {
+			o.phases = &phases
+			o.uploadedBytes = job.UploadedBytes
+		},
 		withRunIdentity(runIdentity), withUploadStagingDir(scratch), withJunctions(reparseSkipped.junctions),
 		// Mid-pass warnings (the window forecast, #11014) land on the job as
 		// they happen, so a run that later fails still reports them.

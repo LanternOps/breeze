@@ -67,7 +67,7 @@ func (r *runPhases) send() {
 	p.Phase = r.current
 	// Keep this display count out of the file pass and its final totals.
 	if r.current == "scanning" || r.current == "checking" {
-		p.FilesDone = r.phaseFiles
+		p.PhaseFiles = r.phaseFiles
 	}
 	if !r.until.IsZero() {
 		p.Phase = "waiting_for_previous_writer"

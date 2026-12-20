@@ -1,3 +1,4 @@
+import { BackupErrorDetail } from './BackupErrorDetail';
 import { phaseWithWait } from './backupJobProgress';
 import type { RefObject } from 'react';
 import {
@@ -329,6 +330,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                         <span className="line-clamp-2">{jobDiagnostic}</span>
                       </div>
                     ) : null}
+                    <BackupErrorDetail detail={job.errorDetail} />
                   </div>
                 );
               })

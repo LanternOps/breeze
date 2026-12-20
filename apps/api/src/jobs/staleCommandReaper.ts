@@ -1725,8 +1725,9 @@ async function databaseRefusesWrites(): Promise<boolean> {
   return first.read_only;
 }
 
-function hasSeedInventory(result: unknown) {
-  const frame = result as { seedEntriesInventoried?: number; seedFilesInventoried?: number } | null;
+function hasOnlySeedInventory(result: unknown) {
+  const frame = result as { seedEntriesInventoried?: number; seedFilesInventoried?: number; phaseFiles?: number } | null;
+  if (frame?.phaseFiles) return false;
   return Number(frame?.seedEntriesInventoried ?? frame?.seedFilesInventoried) > 0;
 }
 
@@ -1737,6 +1738,7 @@ function inventoryOnlyTimeout(cutoff: Date) {
     AND COALESCE(${backupJobs.startedAt}, ${backupJobs.createdAt}) <= ${cutoff.toISOString()}
     AND COALESCE(${backupJobs.seedResult}->>'seedEntriesInventoried',
       ${backupJobs.seedResult}->>'seedFilesInventoried')::bigint > 0
+    AND COALESCE((${backupJobs.seedResult}->>'phaseFiles')::bigint, 0) = 0
     AND COALESCE(${backupJobs.transferredSize}, 0) = 0 AND COALESCE(${backupJobs.fileCount}, 0) = 0
     AND COALESCE(${backupJobs.verifiedSize}, 0) = 0 AND COALESCE(${backupJobs.verifiedFiles}, 0) = 0`;
 }
@@ -1808,7 +1810,9 @@ async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Pr
     if (!livenessRef || !transferRef) continue;
 
     const deviceOffline = isDeviceOfflineForReap(job.deviceStatus, job.deviceLastSeenAt);
-    const noTransferWindowMs = backupNoTransferWindowMs(job.totalSize, job.transferredSize);
+    // Size the stall window from remaining work, including progress through reused files.
+    const processed = (job.seedResult as { bytesProcessed?: number } | null)?.bytesProcessed;
+    const noTransferWindowMs = backupNoTransferWindowMs(job.totalSize, processed ?? job.transferredSize);
 
     let errorMsg: string | null = null;
     if (liveness && now - countedFrom(liveness) > BACKUP_STALL_TIMEOUT_MS) {
@@ -1822,7 +1826,7 @@ async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Pr
       errorMsg = 'Device went offline during backup';
     } else if (
       job.seedOrdinal != null && (job.startedAt ?? job.createdAt) <= inventoryCutoff &&
-      hasSeedInventory(job.seedResult) &&
+      hasOnlySeedInventory(job.seedResult) &&
       !job.transferredSize && !job.fileCount && !job.verifiedSize && !job.verifiedFiles
     ) {
       errorMsg = 'seed_inventory_timeout';

@@ -1,3 +1,4 @@
+import { BackupErrorDetail } from './BackupErrorDetail';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -91,6 +92,7 @@ type BackupJob = JobPhaseFields & {
   // be created, so paths were read live). Rendered accordingly below — labelled
   // by the job's own status rather than always as an error.
   errorLog?: string | null;
+  errorDetail?: string | null;
   warning?: string | null;
   failureCategory?: BackupFailureCategory | null;
   failureCause?: BackupFailureCause | null;
@@ -141,6 +143,7 @@ type Snapshot = {
 type BackupStatus = {
   protected?: boolean;
   lastJob?: BackupJob | null;
+  lastFailureDetail?: string | null;
   /** Newest finished job (#13805); null when none has finished. Absent on an older API. */
   lastFinishedJob?: FinishedBackupJob | null;
   lastSuccessAt?: string | null;
@@ -803,7 +806,8 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                     ? translateSeedLog(stripInternalTagPrefix(job.failureSummary), t)
                     : null;
                   const jobRowText = jobFailureSummary ?? jobDiagnostic;
-                  const jobHasMoreDetail = jobFailureSummary != null && !!jobDiagnostic && jobDiagnostic.trim() !== jobFailureSummary;
+                  const jobDetail = job.errorDetail ?? jobDiagnostic;
+                  const jobHasMoreDetail = !!jobDetail && (job.errorDetail || jobFailureSummary != null) && jobDetail.trim() !== jobRowText;
                   const phase = jStatus === 'running' ? phaseWithWait(job, t) : null;
                   const jobChecked = checkPassBytes(job);
                   return (
@@ -892,7 +896,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                               <summary className="cursor-pointer select-none hover:text-foreground">
                                 {t('deviceBackupTab.fullLog')}
                               </summary>
-                              <p className="mt-1 max-w-xl whitespace-pre-line break-words">{jobDiagnostic}</p>
+                              <p className="mt-1 max-w-xl whitespace-pre-line break-words">{jobDetail}</p>
                             </details>
                           )}
                         </div>
@@ -938,6 +942,7 @@ export default function DeviceBackupTab({ deviceId, deviceStatus, timezone }: De
                     : t('deviceBackupTab.lastBackupCompletedWithWarnings')}
             </p>
             <p className="mt-1 whitespace-pre-line break-words opacity-90">{lastJobDiagnostic}</p>
+            {lastJobFailed && <BackupErrorDetail detail={lastJob?.errorDetail ?? status?.lastFailureDetail} />}
             {lastFailureCategory && <BackupFailureCategoryHint category={lastFailureCategory} cause={lastFailureCause} className="mt-2" />}
           </div>
         </div>
