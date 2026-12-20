@@ -2290,7 +2290,8 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       {/* A pinned or hosted list sits inside its host page, which has its own header. */}
       {!inHost && (
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0">
+        {/* #14316: the title takes the room the buttons leave; the buttons keep their size. */}
+        <div className="min-w-0 flex-1">
           {/* #9035: the scope rides in the heading instead of a separate
               layout line above the banner (ContextScopeLine skips /devices). */}
           <h1 data-testid="devices-heading" className="text-xl font-semibold tracking-tight">
@@ -2307,7 +2308,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           </p>
         </div>
         {!listV2Denied && (
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-3">
             <button
               type="button"
               data-testid="devices-page-refresh"
@@ -2330,10 +2331,11 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
               aria-label={t('devicesPage.importFromRmm')}
               className="flex items-center gap-2 whitespace-nowrap rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted sm:px-4"
             >
-              {/* #9037: at phone width the full label wrapped to four lines. */}
+              {/* #9037: at phone width the full label wrapped to four lines. #14316: below
+                  xl it squeezed the title, so the short label runs up to xl. */}
               <Upload className="h-4 w-4 sm:hidden" aria-hidden="true" />
-              <span className="sm:hidden">{t('devicesPage.importFromRmmShort')}</span>
-              <span className="hidden sm:inline">{t('devicesPage.importFromRmm')}</span>
+              <span className="xl:hidden">{t('devicesPage.importFromRmmShort')}</span>
+              <span className="hidden xl:inline">{t('devicesPage.importFromRmm')}</span>
             </button>
             )}
             <AddAssetMenu
