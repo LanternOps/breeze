@@ -65,6 +65,7 @@ it('distinguishes interrupted verification from a timeout', async () => {
   const {tx, run} = fixture();
   await run('[]');
   const patch = tx.set.mock.calls[tx.update.mock.calls.findIndex(([t]) => t === backupVerifications)]![0];
+  expect(patch).toMatchObject({ filesVerified: 0 });
   expect(new PgDialect().sqlToQuery(patch.details).params).toContainEqual(expect.stringContaining('"reasonCode":"agent_restarted"'));
 });
 

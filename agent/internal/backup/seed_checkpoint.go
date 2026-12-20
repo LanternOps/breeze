@@ -221,6 +221,24 @@ func (c *seedCheckpoint) drainPermissions(visit func(SnapshotFile) error) error 
 	})
 }
 
+// Match restore metadata, independent of shadow paths and descriptor table order.
+// A fresh object with the same digest also represents the same file contents.
+func sameReconcileEntry(old, f SnapshotFile, prior []string, table *sdTable) bool {
+	if old.Kind != f.Kind || old.LinkTarget != f.LinkTarget || old.Size != f.Size ||
+		!old.ModTime.Equal(f.ModTime) || old.Mode != f.Mode || old.ModeBits != f.ModeBits ||
+		old.WinAttrs != f.WinAttrs || old.Volatile != f.Volatile || old.Placeholder != f.Placeholder ||
+		old.Checksum != f.Checksum || old.BackupPath != f.BackupPath && f.Checksum == "" {
+		return false
+	}
+	if old.Owner != f.Owner && (old.Owner == nil || f.Owner == nil || *old.Owner != *f.Owner) {
+		return false
+	}
+	if old.SDIndex <= 0 || f.SDIndex <= 0 {
+		return old.SDIndex == f.SDIndex
+	}
+	return old.SDIndex <= len(prior) && prior[old.SDIndex-1] == base64.StdEncoding.EncodeToString(table.blobs[f.SDIndex-1])
+}
+
 func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot, slice *sdTable, sink *manifestSink, result *streamResult) (err error) {
 	var prior Snapshot
 	if base != nil {
@@ -259,6 +277,7 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 	// descriptor payload stays below 182 MiB, excluding container overhead,
 	// transient encoding buffers and the per-entry slots in the walk spool.
 	table := newFileSDTable()
+	var replacement SnapshotFile
 	emit := func(f SnapshotFile, carried bool, previous *SnapshotFile) error {
 		kept := false
 		source := slice
@@ -316,6 +335,9 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 			if kept && f.SDIndex > 0 {
 				c.keptSD++
 			}
+		}
+		if previous != nil {
+			replacement = f
 		}
 		if result.observe != nil {
 			result.observe(f)
@@ -397,6 +419,8 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 			}
 		}
 		switch {
+		case key == replaced && replaced != "" && c.reconcile != nil && sameReconcileEntry(held, replacement, prior.SecurityDescriptors, table):
+			c.outcomes.Carried++
 		case key == replaced && replaced != "" || kind == implicitDir:
 			c.outcomes.Replaced++
 		case kind == absentPath:

@@ -16,7 +16,7 @@ import { backupJobColumns, backupJobWarning, loadJobResumedAt, loadJobWriterWait
 import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
 import { BACKUP_OWN_ORG_READ } from './ownOrgRead';
 import { backupJobHistoryOrderBy } from '../../services/backupJobOrdering';
-import { jobListSchema } from './schemas';
+import { idParamSchema, deviceIdParamSchema, jobListSchema } from './schemas';
 import { deriveBackupJobDataAccounting } from '@breeze/shared';
 import { backupFailureFields } from '../../services/backupFailureSummary';
 
@@ -169,14 +169,14 @@ jobsRoutes.get('/jobs', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zValida
   });
 });
 
-jobsRoutes.get('/jobs/:id', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), async (c) => {
+jobsRoutes.get('/jobs/:id', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zValidator('param', idParamSchema), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {
     return c.json({ error: 'orgId is required for this scope' }, 400);
   }
 
-  const jobId = c.req.param('id')!;
+  const jobId = c.req.valid('param').id;
   const [row] = await db
     .select({
       job: backupJobColumns(),
@@ -226,6 +226,7 @@ jobsRoutes.post(
   requireScope('organization', 'partner', 'system'),
   requirePermission(PERMISSIONS.DEVICES_EXECUTE.resource, PERMISSIONS.DEVICES_EXECUTE.action),
   requireMfa(),
+  zValidator('param', deviceIdParamSchema),
   async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
@@ -233,7 +234,7 @@ jobsRoutes.post(
     return c.json({ error: 'orgId is required for this scope' }, 400);
   }
 
-  const deviceId = c.req.param('deviceId')!;
+  const deviceId = c.req.valid('param').deviceId;
   const permissions = c.get('permissions') as UserPermissions | undefined;
 
   // Phase 1 — resolve and create the job rows. This context COMMITS when it
@@ -685,6 +686,7 @@ jobsRoutes.post(
   requireScope('organization', 'partner', 'system'),
   requirePermission(PERMISSIONS.DEVICES_EXECUTE.resource, PERMISSIONS.DEVICES_EXECUTE.action),
   requireMfa(),
+  zValidator('param', idParamSchema),
   async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
@@ -692,7 +694,7 @@ jobsRoutes.post(
     return c.json({ error: 'orgId is required for this scope' }, 400);
   }
 
-  const jobId = c.req.param('id')!;
+  const jobId = c.req.valid('param').id;
   const [current] = await db
     .select()
     .from(backupJobs)

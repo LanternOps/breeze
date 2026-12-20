@@ -271,6 +271,11 @@ export async function applyRestoreProgress(
       sql`${backupStorageSessions.deadline} < ${next}`,
     ));
 
+  // Downloads and installs overlap. Keep raw phases for timeout accounting,
+  // but show one stable phase from the first install until the terminal result.
+  const displayPhase = restoreProgress.filesRestored > 0
+    || Object.hasOwn(restoreProgress.phaseCurrent, 'installing')
+    || Object.hasOwn(restoreProgress.phaseCurrent, 'restoring') ? 'restoring' : safePhase;
   const [job] = await db.update(restoreJobs)
     .set({
       status: 'running',
@@ -279,7 +284,7 @@ export async function applyRestoreProgress(
       restoredFiles: sql`greatest(${restoreJobs.restoredFiles}, ${files})`,
       restoredSize: sql`greatest(${restoreJobs.restoredSize}, ${bytes})`,
       targetConfig: sql`coalesce(${restoreJobs.targetConfig}, '{}'::jsonb) || jsonb_build_object(
-        'result', jsonb_build_object('commandType', 'backup_restore', 'status', 'running', 'phase', ${safePhase}::text)
+        'result', jsonb_build_object('commandType', 'backup_restore', 'status', 'running', 'phase', ${displayPhase}::text)
       )`,
     })
     .where(and(

@@ -60,7 +60,7 @@ export async function reconcileBackupStartup(
     } else if (command.type === CommandTypes.BACKUP_VERIFY || command.type === CommandTypes.BACKUP_TEST_RESTORE) {
       const patch = {reason: verifyError, reasonCode: VERIFICATION_RESTART_REASON_CODE};
       await tx.update(backupVerifications).set({
-        status: 'failed', completedAt: now,
+        status: 'failed', completedAt: now, filesVerified: 0,
         details: sql`coalesce(${backupVerifications.details}, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb`,
       }).where(and(eq(backupVerifications.deviceId, deviceId),
         sql`${backupVerifications.details}->>'commandId' = ${command.id}`,

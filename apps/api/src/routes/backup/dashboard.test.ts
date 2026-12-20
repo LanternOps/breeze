@@ -145,6 +145,15 @@ vi.mock('../../services/backupStoredBytes', () => ({
 describe('backup dashboard routes', () => {
   let app: Hono;
 
+  it('rejects a malformed path ID for deviceId', async () => {
+    const res = await app.request('/backup/status/0c1fc9b7-', { headers: { Authorization: 'Bearer token' } });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({
+      error: expect.any(String),
+      details: { formErrors: [], fieldErrors: { deviceId: [expect.any(String)] } },
+    });
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     selectMock.mockReset();

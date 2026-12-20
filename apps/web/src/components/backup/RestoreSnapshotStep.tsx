@@ -132,7 +132,8 @@ export function SeedRestoreNotice({ snapshot, refreshing = false }: { snapshot: 
         <p data-testid="seed-restore-files">
           {t('seedSeries.files', {
             files: formatNumber(point.filesCovered)
-              + (point.inventoryComplete && point.filesInventoried != null ? ` / ${formatNumber(point.filesInventoried)}` : ''),
+              + (point.inventoryComplete && point.filesInventoried != null
+                && point.filesCovered <= point.filesInventoried ? ` / ${formatNumber(point.filesInventoried)}` : ''),
           })}
         </p>
       )}

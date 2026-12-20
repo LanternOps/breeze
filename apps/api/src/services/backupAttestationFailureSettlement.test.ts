@@ -57,6 +57,7 @@ describe('settleVerificationsForFailedAttestation', () => {
     expect(count).toBe(1);
 
     const verificationUpdate = state.updates.find((u) => u.table === 'backup_verifications');
+    expect(verificationUpdate?.payload.filesVerified).toBe(0);
     expect(verificationUpdate?.payload.status).toBe('failed');
     expect(verificationUpdate?.payload.completedAt).toBeInstanceOf(Date);
     const where = sqlOf(verificationUpdate!.where);

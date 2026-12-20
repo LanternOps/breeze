@@ -803,7 +803,7 @@ async function reportBackupJobPredicateMiss(params: {
     // `row.status` is the status at diagnosis time, read after the UPDATE.
     console.warn(
       `[BackupPersistence] Dropped a backup result for job ${jobId} (device ${deviceId}, source: ${source}): ` +
-      `the job is in status "${row.status}", which the result's status guard does not admit.`
+      `the job already has status "${row.status}". Breeze kept the recorded status.`
     );
   } catch (err) {
     // The re-read failed. Normally the savepoint's rollback has already restored

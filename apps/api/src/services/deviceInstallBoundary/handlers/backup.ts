@@ -96,7 +96,7 @@ export const backupRecoveryHandler: BoundaryHandler = {
 
     const verifications = rowCount(await db.execute(sql`
       UPDATE backup_verifications
-         SET status = 'failed', completed_at = now(),
+         SET status = 'failed', files_verified = 0, completed_at = now(),
              details = coalesce(details, '{}'::jsonb) || jsonb_build_object('reason', ${reason}::text)
        WHERE device_id = ${d}::uuid AND status IN ('pending', 'running')
       RETURNING id`));

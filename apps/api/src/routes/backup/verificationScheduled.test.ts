@@ -757,7 +757,7 @@ describe('verification timeout handling', () => {
       startedAt,
       completedAt: null,
       restoreTimeSeconds: null,
-      filesVerified: 0,
+      filesVerified: 42,
       filesFailed: 0,
       sizeBytes: null,
       details: { source: 'test', commandId },
@@ -778,6 +778,7 @@ describe('verification timeout handling', () => {
       expect(persistVerificationToDbMock).toHaveBeenCalledWith(expect.objectContaining({
         id: verificationId,
         status: 'failed',
+        filesVerified: 0,
         completedAt: expect.any(String),
         details: expect.objectContaining({
           reason: verificationTimeoutReason(2 * HOUR),

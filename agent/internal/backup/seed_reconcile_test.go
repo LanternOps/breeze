@@ -14,6 +14,7 @@ import (
 )
 
 func TestSeedReconcileView(t *testing.T) {
+	testPhaseSpace(t)
 	s := newSeriesServer(t, 3)
 	s.slice(t, 1, "", "")
 	if err := os.Remove(filepath.Join(s.root, "f002")); err != nil {
@@ -32,6 +33,9 @@ func TestSeedReconcileView(t *testing.T) {
 	job, err := s.run(t, 10, "")
 	if err != nil || job.Snapshot == nil || job.Snapshot.CoverageKind != "selection_complete" || job.ReferencedFiles != 1 || job.SeedResult.LiveRoots != 1 {
 		t.Fatalf("reconcile %+v %v", job, err)
+	}
+	if o := job.SeedResult.Outcomes; o.Carried != 1 || o.Replaced != 1 {
+		t.Fatalf("changed timestamp: %+v", o)
 	}
 	dir, ok := resolveJournalDir(s.stage)
 	if !ok {
@@ -117,6 +121,7 @@ func TestSeedFreshShadow(t *testing.T) {
 }
 
 func TestSeedReconcileImplicitDirectory(t *testing.T) {
+	testPhaseSpace(t)
 	s := newSeriesServer(t, 2)
 	s.slice(t, 10, "", "")
 	s.next.SliceKind = "reconcile"
@@ -129,7 +134,7 @@ func TestSeedReconcileImplicitDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	job, err := s.run(t, 10, "")
-	if err != nil || job.SeedResult.Outcomes.Replaced != 2 || job.SeedResult.Outcomes.DroppedDeleted != 0 {
+	if err != nil || job.SeedResult.Outcomes.Replaced != 1 || job.SeedResult.Outcomes.Carried != 1 || job.SeedResult.Outcomes.DroppedDeleted != 0 {
 		t.Fatalf("kind change %+v %v", job.SeedResult, err)
 	}
 }
@@ -256,5 +261,23 @@ func TestSeedVanishedAfterOutstanding(t *testing.T) {
 	s.next.SliceKind = "reconcile"
 	if last := s.slice(t, 10, "", ""); last.CoverageKind != "selection_complete" || len(last.Coverage.Outstanding) != 0 {
 		t.Fatalf("close %+v", last.Coverage)
+	}
+}
+
+func TestSeedReconcileCounts(t *testing.T) {
+	testPhaseSpace(t)
+	s := newSeriesServer(t, 2)
+	if err := os.Mkdir(filepath.Join(s.root, "empty"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	s.slice(t, 10, "", "")
+	s.next.SliceKind = "reconcile"
+	job, err := s.run(t, 10, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := job.SeedResult
+	if r.FilesInventoried != 2 || r.FilesCovered != 3 || r.Outcomes.Carried != 3 || r.Outcomes.Replaced != 0 {
+		t.Fatalf("unchanged files and directory: %+v", r)
 	}
 }

@@ -12,5 +12,6 @@ it('clears the writer phase when a device reinstall cancels a running backup', a
   });
   const dialect = new PgDialect();
   const updates = vi.mocked(db.execute).mock.calls.map(([query]) => dialect.sqlToQuery(query as import('drizzle-orm').SQL).sql);
+  expect(updates.find(statement => statement.includes("UPDATE backup_verifications"))).toContain("files_verified = 0");
   expect(updates.find(statement => statement.includes('UPDATE backup_jobs'))).toContain("- 'seedPhase'");
 });

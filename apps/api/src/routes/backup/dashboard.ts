@@ -32,7 +32,7 @@ import {
 import { backupJobColumns, backupJobWarning, getNextRun, loadJobResumedAt, loadJobWriterWaits, resolveScopedOrgId } from './helpers';
 import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
 import { BACKUP_OWN_ORG_READ } from './ownOrgRead';
-import { usageHistoryQuerySchema } from './schemas';
+import { deviceIdParamSchema, usageHistoryQuerySchema } from './schemas';
 import {
   getFirstPartyCoverageForDevices,
   getProviderAttentionItems,
@@ -802,14 +802,14 @@ async function loadActiveBackupJobs(jobs: BackupJobRow[]): Promise<ActiveBackupJ
   }));
 }
 
-dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), async (c) => {
+dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zValidator('param', deviceIdParamSchema), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {
     return c.json({ error: 'orgId is required for this scope' }, 400);
   }
 
-  const deviceId = c.req.param('deviceId')!;
+  const deviceId = c.req.valid('param').deviceId;
 
   const [device] = await db
     .select({ id: devices.id, siteId: devices.siteId })

@@ -399,7 +399,11 @@ func sendBackupResultWithBuild(conn *ipc.Conn, envelopeID, commandType string, r
 		)
 	}
 	if err := conn.SendTyped(envelopeID, backupipc.TypeBackupResult, fitted); err != nil {
-		log.Error("failed to send backup result — the job will have no terminal status server-side",
+		message := "The backup helper could not send the result to the agent. Check the command status before retrying."
+		if isBackupWorkload(commandType) || commandType == "backup_restore" || commandType == "backup_verify" || commandType == "backup_test_restore" {
+			message = "The backup helper could not send the result to the agent. The server marks the job failed when the agent restarts and reports it missing, or when the job times out. Check the job status before retrying."
+		}
+		log.Error(message,
 			"commandId", result.CommandID,
 			"envelopeId", envelopeID,
 			"sentBytes", marshalledSize(fitted),

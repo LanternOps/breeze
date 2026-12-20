@@ -214,6 +214,8 @@ async function markVerificationFailedAndRefreshReadiness(params: {
 }): Promise<void> {
   const { verification, orgId, reason, reasonCode, source } = params;
   verification.status = 'failed';
+  // Without a terminal tally, checks in progress are not confirmed successes.
+  verification.filesVerified = 0;
   verification.completedAt = new Date().toISOString();
   const details = (verification.details && typeof verification.details === 'object' && !Array.isArray(verification.details))
     ? verification.details as Record<string, unknown>
@@ -697,6 +699,7 @@ export async function timeoutStaleVerifications(): Promise<number> {
       // No orgId available — still handle command timeout and persist failure.
       console.warn(`[backupVerification] Verification ${v.id} timed out but has no orgId; persisting failure without readiness recompute`);
       v.status = 'failed';
+      v.filesVerified = 0;
       v.completedAt = new Date().toISOString();
       const details = (v.details && typeof v.details === 'object' && !Array.isArray(v.details))
         ? v.details as Record<string, unknown>

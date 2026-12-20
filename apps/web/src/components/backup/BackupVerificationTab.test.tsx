@@ -70,6 +70,15 @@ describe('BackupVerificationTab', () => {
     });
   });
 
+  it('distinguishes running checks from verified files', async () => {
+    fetchMock.mockResolvedValueOnce(makeJsonResponse({
+      data: [{ ...mockVerifications[0], status: 'running', completedAt: null, sizeBytes: null }],
+    }));
+    render(<BackupVerificationTab deviceId={deviceId} />);
+    await screen.findByText('42 checked');
+    expect(screen.queryByText('Files OK')).toBeNull();
+  });
+
   it('renders readiness score and verification history', async () => {
     render(<BackupVerificationTab deviceId={deviceId} />);
 

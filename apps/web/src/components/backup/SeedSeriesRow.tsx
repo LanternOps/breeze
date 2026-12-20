@@ -129,7 +129,7 @@ export function SeedSeriesRow({ series, timezone, canExecute, onRefresh }: Props
     ...(timezone ? { timeZone: timezone, timeZoneName: 'short' as const } : {}),
   });
   const covered = formatNumber(series.filesCovered ?? 0);
-  const files = series.inventoryComplete && series.filesInventoried != null
+  const files = series.inventoryComplete && series.filesInventoried != null && (series.filesCovered ?? 0) <= series.filesInventoried
     ? `${covered} / ${formatNumber(series.filesInventoried)}`
     : covered;
   const holds = {

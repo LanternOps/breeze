@@ -488,7 +488,8 @@ describe('backup result persistence', () => {
       expect(captureExceptionMock).not.toHaveBeenCalled();
     });
 
-    it('leaves a signal when a FAILED result is dropped by the status guard', async () => {
+    it.each(['cancelled', 'failed'])('warns when a late failure reaches a %s job', async status => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
       // The pre-existing orphan branch only fires for `isSuccessResult &&
       // providerSnapshotId`, and backupWorker.processResults discards this
       // function's return value and logs "result processed" either way — so
@@ -498,7 +499,7 @@ describe('backup result persistence', () => {
         updateChainCapturingWhere([]).chain
       );
       vi.mocked(txSelect).mockReturnValueOnce(
-      chainMock([{ deviceId: 'device-1', orgId: 'org-1', status: 'cancelled' }]) as any
+      chainMock([{ deviceId: 'device-1', orgId: 'org-1', status }]) as any
       );
 
       await applyBackupCommandResultToJob({
@@ -510,7 +511,9 @@ describe('backup result persistence', () => {
       });
 
       const lines = warn.mock.calls.map((call) => String(call[0]));
-      expect(lines.some((l) => l.includes('job-1') && l.includes('status "cancelled"'))).toBe(true);
+      expect(lines.some((l) => l.includes('job-1') && l.includes(`already has status "${status}"`))).toBe(true);
+      expect(error).not.toHaveBeenCalled();
+      error.mockRestore();
       warn.mockRestore();
     });
 

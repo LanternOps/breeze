@@ -37,6 +37,7 @@ export async function settleVerificationsForFailedAttestation(snapshotDbId: stri
     .update(backupVerifications)
     .set({
       status: 'failed',
+      filesVerified: 0,
       completedAt: now,
       details: sql`coalesce(${backupVerifications.details}, '{}'::jsonb) || ${detailsPatch}::jsonb`,
     })

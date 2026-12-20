@@ -1359,6 +1359,10 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 					return errBackupStopped
 				}
 				if c := stream.seed; c != nil && c.reconcile != nil {
+					if f.kind != KindDir {
+						c.inventoried++
+						c.inventoryBytes += f.size
+					}
 					if err := c.reconcile.mark(journalLookupKey(f), walkedPath); err != nil {
 						return err
 					}
@@ -1397,7 +1401,6 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 			}
 			fileCount = stream.result.total
 			if c := stream.seed; c != nil && c.reconcile != nil {
-				c.inventoried, c.inventoryBytes = int64(fileCount), stream.result.scanned
 				c.reconcile.scanErrors = stream.scanCount
 				if progressFn != nil {
 					progressFn(RunProgress{SeedPhase: "inventorying", SeedFilesInventoried: c.inventoried, SeedBytesInventoried: c.inventoryBytes, SeedInventoryComplete: c.coverage.InventoryComplete})

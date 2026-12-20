@@ -19,6 +19,11 @@ function row(changes: Partial<SeedSeries> = {}, canExecute = true) {
 beforeEach(() => vi.resetAllMocks());
 
 describe('checkpoint coverage', () => {
+  it('omits the file total when covered entries exceed it', () => {
+    render(row({ filesInventoried: 10, phase: 'reconciling' }));
+    expect(screen.getByText('Files covered: 12')).toBeVisible();
+  });
+
   it('shows the running phase and time left during a wait', () => {
     const view = render(row());
     expect(screen.getByTestId('seed-phase')).toHaveTextContent('Backing up files');

@@ -2,7 +2,7 @@ import { clearBackupWriterPhase } from './backupWriterPhase';
 import { z } from 'zod';
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
-import { backupJobs, devices, IN_FLIGHT_BACKUP_JOB_STATUSES } from '../db/schema';
+import { backupJobs, backupVerifications, devices, IN_FLIGHT_BACKUP_JOB_STATUSES } from '../db/schema';
 // Imported from the leaf module, not the `../db/schema` barrel: that barrel is
 // vi.mock'd with hand-written factories across dozens of suites, so a new named
 // export there breaks them all at import time. See backupConstants.ts.
@@ -115,8 +115,14 @@ function rememberUnmatched(key: string, reason: 'not-found' | 'invalid-command-i
   unmatchedProgress.set(key, { reason, until: now + UNMATCHED_PROGRESS_WINDOW_MS });
 }
 
+// Reserve the interval before awaiting the update so concurrent frames on
+// this connection cannot all write. Terminal writes never use this throttle.
+const verificationNextWrite = new Map<string, number>();
+const VERIFICATION_WRITE_INTERVAL_MS = 10_000;
+
 /** Test seam. */
 export function resetUnmatchedBackupProgressCache(): void {
+  verificationNextWrite.clear();
   unmatchedProgress.clear();
 }
 
@@ -206,6 +212,32 @@ export async function applyBackupProgress(params: {
     return { applied: false, reason: 'invalid-payload' };
   }
   const progress = parsed.payload;
+  if (progress.phase === 'verifying' || progress.phase === 'test_restore') {
+    // verify_progress.go sends entry counts in current/total too, never bytes.
+    const checked = progress.filesDone;
+    if (checked === undefined || !Number.isInteger(checked) || checked > 2_147_483_647) {
+      return { applied: false, reason: 'invalid-payload' };
+    }
+    if ((verificationNextWrite.get(unmatchedKey) ?? 0) > nowMs) return { applied: true };
+    if (verificationNextWrite.size >= UNMATCHED_PROGRESS_MAX_KEYS) {
+      for (const [key, until] of verificationNextWrite) {
+        if (until <= nowMs) verificationNextWrite.delete(key);
+      }
+      if (verificationNextWrite.size >= UNMATCHED_PROGRESS_MAX_KEYS) return { applied: true };
+    }
+    verificationNextWrite.set(unmatchedKey, nowMs + VERIFICATION_WRITE_INTERVAL_MS);
+    const v = backupVerifications;
+    const [updated] = await db.update(v)
+      .set({ status: 'running', filesVerified: checked })
+      .where(and(
+        sql`${v.details}->>'commandId' = ${params.commandId}`,
+        sql`exists (select 1 from ${devices} where ${devices.id} = ${v.deviceId} and ${devices.agentId} = ${params.agentId})`,
+        inArray(v.status, ['pending', 'running']),
+        sql`coalesce(${v.filesVerified}, 0) < ${checked}`,
+      ))
+      .returning({ id: v.id });
+    return updated ? { applied: true } : { applied: false, reason: 'not-found' };
+  }
   if (progress.filesRestored !== undefined && progress.bytesRestored !== undefined) {
     const applied = await applyRestoreProgress(
       params.agentId, params.commandId, progress.filesRestored, progress.bytesRestored, progress.phase,
