@@ -1163,6 +1163,7 @@
       "patch_job": "Processo patch",
       "patch_compliance_report": "Report di conformità delle patch",
       "patch_version_hold": "Versione patch trattenuta",
+      "patch_advisory": "Avviso patch",
       "pax8_company_mapping": "Mappatura azienda Pax8",
       "pax8_integration": "Integrazione Pax8",
       "pax8_order": "Ordine Pax8",

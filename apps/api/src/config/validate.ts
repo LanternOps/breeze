@@ -718,6 +718,20 @@ const envObjectSchema = z
       .string()
       .optional()
       .describe('Set to true to delete install outcome rows past PATCH_INSTALL_OUTCOME_RETENTION_DAYS; unset = report only.'),
+    // Instance patch advisories (#14129, wave #14135): read by
+    // jobs/patchAdvisoryAggregator; all fail safe, so never boot-refused.
+    PATCH_ADVISORY_AGGREGATION_ENABLED: z
+      .string()
+      .optional()
+      .describe('Kill switch for the patch advisory aggregator: unset = on; false, 0, no or off disables it.'),
+    PATCH_ADVISORY_AUTO_ACTIVATE: z
+      .string()
+      .optional()
+      .describe('Set to true or 1 to let the aggregator activate candidate advisories; unset = candidates only.'),
+    PATCH_ADVISORY_THRESHOLDS: z
+      .string()
+      .optional()
+      .describe('Optional JSON object overriding the advisory thresholds; invalid JSON falls back to defaults.'),
     TICKET_IMPORT_MAX_BYTES_PER_HOUR: z
       .string()
       .optional()

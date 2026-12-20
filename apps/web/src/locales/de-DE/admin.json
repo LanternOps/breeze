@@ -1163,6 +1163,7 @@
       "patch_job": "Patch-Auftrag",
       "patch_compliance_report": "Patch-Compliance-Bericht",
       "patch_version_hold": "Gesperrte Patch-Version",
+      "patch_advisory": "Patch-Hinweis",
       "pax8_company_mapping": "Pax8-Unternehmenszuordnung",
       "pax8_integration": "Pax8-Integration",
       "pax8_order": "Pax8-Bestellung",
