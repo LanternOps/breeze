@@ -20,9 +20,10 @@ export {
  *
  * Every enforcement point (the eligibility gate, every creator of an install command, the delivery
  * re-check) asks this module, which is a thin call to the SQL function `breeze_patch_held_versions`
- * (migration 2027-02-23-100300-patch-version-holds.sql). The function is SECURITY DEFINER: it
- * answers only a caller with access to the org (or system scope) and then reads the org's partner's
- * holds, so the agent's org context at delivery can read them too.
+ * (migration 2027-02-23-100300-patch-version-holds.sql). The function answers only a caller with
+ * access to the org (or system scope) and returns the org's partner's active holds. It changes no
+ * tenant setting: the caller's own context reads the rows (system scope, partner access, or the
+ * own-partner SELECT branch, which is how the agent's org context at delivery reads them).
  *
  * A version matches a hold exactly after trimming, case-insensitively. Identity is per device: the
  * version a caller asks about must be the one THIS device was offered

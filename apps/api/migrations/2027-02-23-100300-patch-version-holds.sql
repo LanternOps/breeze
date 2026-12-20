@@ -21,12 +21,14 @@
 -- so uniqueness is on lower(package_id), lower(version): a writer upserts with
 -- ON CONFLICT (partner_id, source, lower(package_id), lower(version)).
 --
--- breeze_patch_held_versions is SECURITY DEFINER because the delivery re-check runs in the agent's
--- org context, which cannot read partner rows (plan P4). It answers only a caller that has access to
--- the org (breeze_has_org_access, true for system scope), checked with the CALLER's settings before
--- it elects system scope for its own read. The election is transaction-local and restored before
--- returning; an error aborts the (sub)transaction, which reverts it. This wave returns partner holds
--- only; W4a replaces the body to add instance advisories.
+-- breeze_patch_held_versions answers only a caller with access to the org (breeze_has_org_access,
+-- true for system scope) and returns that org's partner's active holds. It changes no tenant
+-- setting. It is SECURITY DEFINER with a pinned search_path; where its owner is not exempt from RLS,
+-- the table's own policies still apply with the caller's settings, and every caller can read the
+-- rows it needs: system scope (workers), partner access (partner users), and the SELECT-only
+-- own-partner branch (org-scoped users, and the agent's claim context, whose current partner is
+-- the device org's partner, plan P4). This wave returns partner holds only; W4a replaces the body
+-- to add instance advisories.
 --
 -- This file writes no rows; the scope election keeps it safe to replay raw.
 
@@ -108,36 +110,23 @@ CREATE OR REPLACE FUNCTION public.breeze_patch_held_versions(
   p_include_automatic boolean
 )
 RETURNS TABLE (package_id text, version text, origin text, reason_code text, expires_at timestamptz)
-LANGUAGE plpgsql
--- VOLATILE, not STABLE: the body sets a configuration value.
-VOLATILE
+LANGUAGE sql
+STABLE
 SECURITY DEFINER
 SET search_path = public
 AS $$
-DECLARE
-  _prev_scope text := current_setting('breeze.scope', true);
-BEGIN
-  -- The caller's own access, judged before the election below.
-  IF p_org_id IS NULL OR NOT public.breeze_has_org_access(p_org_id) THEN
-    RETURN;
-  END IF;
-  IF p_package_ids IS NULL OR cardinality(p_package_ids) = 0 THEN
-    RETURN;
-  END IF;
-
-  PERFORM set_config('breeze.scope', 'system', true);
-  RETURN QUERY
-    SELECT h.package_id, h.version, h.origin, h.reason_code, h.expires_at
-    FROM public.organizations o
-    JOIN public.patch_version_holds h ON h.partner_id = o.partner_id
-    WHERE o.id = p_org_id
-      AND h.source = p_source
-      AND lower(h.package_id) IN (SELECT lower(x) FROM unnest(p_package_ids) AS x)
-      AND h.state = 'held'
-      AND (h.expires_at IS NULL OR h.expires_at > now())
-      AND (h.origin = 'manual' OR COALESCE(p_include_automatic, false));
-  PERFORM set_config('breeze.scope', COALESCE(_prev_scope, ''), true);
-END;
+  SELECT h.package_id, h.version, h.origin, h.reason_code, h.expires_at
+  FROM public.organizations o
+  JOIN public.patch_version_holds h ON h.partner_id = o.partner_id
+  -- The caller's own access to the org gates everything else.
+  WHERE p_org_id IS NOT NULL
+    AND public.breeze_has_org_access(p_org_id)
+    AND o.id = p_org_id
+    AND h.source = p_source
+    AND lower(h.package_id) IN (SELECT lower(x) FROM unnest(p_package_ids) AS x)
+    AND h.state = 'held'
+    AND (h.expires_at IS NULL OR h.expires_at > now())
+    AND (h.origin = 'manual' OR COALESCE(p_include_automatic, false));
 $$;
 
 REVOKE ALL ON FUNCTION public.breeze_patch_held_versions(uuid, text, text[], boolean) FROM PUBLIC;

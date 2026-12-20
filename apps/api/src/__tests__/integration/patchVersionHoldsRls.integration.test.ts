@@ -20,6 +20,7 @@ import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContex
 import { buildDbAccessContext } from '../../middleware/auth';
 import { patchPolicies, patchVersionHolds } from '../../db/schema';
 import { createOrganization, createPartner } from './db-utils';
+import { getTestDb } from './setup';
 import { findHeld, loadHeldVersions } from '../../services/patchHolds/resolver';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -209,6 +210,39 @@ describe('breeze_patch_held_versions (#14133)', () => {
     });
     expect(versions).toEqual(['6.4.1:manual', '6.4.2:auto']);
     expect(scopeAfter).toBe('organization');
+  });
+
+  // The function changes no tenant setting, so when its owner is NOT exempt from RLS (a database
+  // owned by a role that is neither superuser nor BYPASSRLS) the table policies apply with the
+  // caller's settings. Every real caller must still get its answer: an org-scoped session and the
+  // agent's claim context (own-partner branch), a partner user (partner access), system scope.
+  runDb('answers every real caller when its owner is subject to RLS', async () => {
+    const { partnerA, orgA, orgB } = await seed();
+    const sup = getTestDb();
+    const fn = sql.raw('public.breeze_patch_held_versions(uuid, text, text[], boolean)');
+    const [current] = (await sup.execute(sql`
+      SELECT r.rolname AS owner FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner
+      WHERE p.proname = 'breeze_patch_held_versions'`)) as unknown as Array<{ owner: string }>;
+    await sup.execute(sql.raw(`DO $do$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'breeze_holds_probe_owner') THEN
+        CREATE ROLE breeze_holds_probe_owner NOLOGIN NOSUPERUSER NOBYPASSRLS;
+      END IF; END $do$`));
+    await sup.execute(sql`GRANT SELECT ON public.organizations, public.patch_version_holds TO breeze_holds_probe_owner`);
+    await sup.execute(sql`ALTER FUNCTION ${fn} OWNER TO breeze_holds_probe_owner`);
+    try {
+      const [probe] = (await sup.execute(sql`
+        SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = 'breeze_holds_probe_owner'`)) as unknown as Array<{ rolsuper: boolean; rolbypassrls: boolean }>;
+      expect(probe).toEqual({ rolsuper: false, rolbypassrls: false });
+
+      const expected = ['6.4.1:manual', '6.4.2:auto'];
+      expect(await withDbAccessContext(orgCtx(orgA.id, partnerA.id), () => callResolver(orgA.id, true))).toEqual(expected);
+      expect(await withDbAccessContext(partnerCtx(partnerA.id, [orgA.id]), () => callResolver(orgA.id, true))).toEqual(expected);
+      expect(await withSystemDbAccessContext(() => callResolver(orgA.id, true))).toEqual(expected);
+      // Still nothing for an org the caller cannot access.
+      expect(await withDbAccessContext(orgCtx(orgA.id, partnerA.id), () => callResolver(orgB.id, true))).toEqual([]);
+    } finally {
+      await sup.execute(sql`ALTER FUNCTION ${fn} OWNER TO ${sql.raw(`"${current!.owner.replace(/"/g, '""')}"`)}`);
+    }
   });
 
   runDb('matches package ids case-insensitively and ignores packages not asked about', async () => {

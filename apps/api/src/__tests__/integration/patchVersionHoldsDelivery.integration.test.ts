@@ -6,7 +6,7 @@ import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Count every step outside the ambient DB context taken while the claim holds one: the hold read
-// must stay on the claim's own connection (#1105), which is why the resolver is SECURITY DEFINER.
+// must stay on the claim's own connection (#1105).
 const dbSpy = vi.hoisted(() => ({ outside: 0 }));
 vi.mock('../../db', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../db')>();
@@ -30,8 +30,9 @@ import { getTestDb } from './setup';
  * #14133 (W3a Task 6, plan P4): a queued `install_patches` whose winget package gains a held
  * version after the command was built is cancelled at delivery (`held_versions_changed`), because
  * a delivery cannot rewrite the payload. Runs as `breeze_app` under the exact context the agent
- * heartbeat builds (org scope, no partner axis): that context cannot read `patch_version_holds`
- * directly, so this proves the SECURITY DEFINER resolver answers it on the claim's own connection.
+ * heartbeat builds (org scope, no partner axis, current partner = the device org's partner): it
+ * reads its own partner's holds only through the SELECT-only own-partner branch, so this proves
+ * the resolver answers on the claim's own connection without changing any tenant setting.
  */
 
 const AGENT_CAPS = {
@@ -131,12 +132,16 @@ describe('install_patches delivery: held versions (#14133) — real PostgreSQL, 
     return row!;
   }
 
-  it('the agent context cannot read the hold table itself (why the resolver is SECURITY DEFINER)', async () => {
+  it('the agent context reads its own partner\'s holds through the own-partner branch, and only with it', async () => {
     await hold('6.4.1');
-    const rows = await withDbAccessContext({ ...agentContext(), currentPartnerId: null }, () =>
+    const own = await withDbAccessContext(agentContext(), () =>
       db.select({ id: patchVersionHolds.id }).from(patchVersionHolds)
     );
-    expect(rows).toHaveLength(0);
+    expect(own).toHaveLength(1);
+    const none = await withDbAccessContext({ ...agentContext(), currentPartnerId: null }, () =>
+      db.select({ id: patchVersionHolds.id }).from(patchVersionHolds)
+    );
+    expect(none).toHaveLength(0);
   });
 
   it('CONTROL: the holds the command already carries → delivered, read on the claim connection', async () => {

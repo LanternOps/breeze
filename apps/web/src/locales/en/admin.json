@@ -1162,6 +1162,7 @@
       "patch": "Patch",
       "patch_job": "Patch job",
       "patch_compliance_report": "Patch compliance report",
+      "patch_version_hold": "Patch version hold",
       "pax8_company_mapping": "Pax8 company mapping",
       "pax8_integration": "Pax8 integration",
       "pax8_order": "Pax8 order",

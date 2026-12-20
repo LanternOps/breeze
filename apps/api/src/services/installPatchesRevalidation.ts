@@ -165,9 +165,9 @@ async function requesterRefusal(
  * HELD VERSIONS (#14133, plan P4). Every `install_patches` command, with or
  * without a job, is checked last: for each `payload.patches[]` winget entry the
  * device org's partner's held versions are read through
- * `breeze_patch_held_versions` (SECURITY DEFINER: the agent's org context cannot
- * read partner rows) on the claim's own connection (`reader`, no second pooled
- * connection). A held version that is neither in that entry's `heldVersions`
+ * `breeze_patch_held_versions` on the claim's own connection (`reader`, no
+ * second pooled connection); the agent's org context reads its own partner's
+ * holds through the table's own-partner SELECT branch. A held version that is neither in that entry's `heldVersions`
  * nor confirmed for it (`payload.confirmedHeld`) means the agent would not know
  * to skip it, and a delivery cannot rewrite the payload: the command is
  * cancelled `held_versions_changed` with the packages and versions on the
