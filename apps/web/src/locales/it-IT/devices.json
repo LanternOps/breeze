@@ -4351,6 +4351,7 @@
     },
     "selectionCap": "Si possono assegnare al massimo {{max}} dispositivi per lotto.",
     "partnerRequired": "L'area di attesa appartiene a un partner. Scegli un'organizzazione di quel partner per vedere i dispositivi in attesa e le chiavi di distribuzione.",
+    "technicianRoleNeeded": "L'area di attesa richiede un ruolo con devices:write per elencare e assegnare i dispositivi in attesa, e anche devices:delete per ricollegarli. Chiedilo a un amministratore completo del partner.",
     "mfaRequired": {
       "title": "Accesso con autenticazione a più fattori richiesto",
       "setUp": "L'area di attesa richiede una sessione con accesso tramite autenticazione a più fattori. <link>Configura la MFA nel tuo profilo</link>, poi accedi di nuovo.",
@@ -4484,7 +4485,8 @@
       "loadFailed": "Impossibile caricare l'impostazione dello smistamento da parte dei tecnici.",
       "description": "Finché è attivato, i tecnici limitati a organizzazioni selezionate possono aprire questa area di attesa e assegnare o ricollegare i dispositivi in attesa alle organizzazioni che gestiscono. Chiavi di distribuzione, scadenza ed entrambi gli interruttori restano agli amministratori completi del partner. Attivarlo richiede un secondo fattore; disattivarlo ha effetto subito.",
       "exposure": "Ognuno di questi tecnici vede tutti i dispositivi in attesa del partner, compresi nome host e numero di serie di dispositivi che possono appartenere a clienti che non gestisce.",
-      "stepUpIntro": "Questo consente ai tecnici limitati alle organizzazioni selezionate di vedere tutti i dispositivi in attesa del partner, quindi richiede il tuo secondo fattore."
+      "stepUpIntro": "Questo consente ai tecnici limitati alle organizzazioni selezionate di vedere tutti i dispositivi in attesa del partner, quindi richiede il tuo secondo fattore.",
+      "roleNeeded": "I tecnici hanno anche bisogno di un ruolo con devices:write per elencare e assegnare i dispositivi in attesa, e anche devices:delete per ricollegarli. Il ruolo predefinito Partner Technician non ha nessuno dei due."
     }
   },
   "assignParkedDialog": {

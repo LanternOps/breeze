@@ -4351,6 +4351,7 @@
     },
     "selectionCap": "Au plus {{max}} appareils peuvent être attribués par lot.",
     "partnerRequired": "La zone d'attente appartient à un partenaire. Choisissez une organisation de ce partenaire pour voir ses appareils en attente et ses clés de déploiement.",
+    "technicianRoleNeeded": "La zone d'attente exige un rôle avec devices:write pour lister et attribuer les appareils en attente, et aussi devices:delete pour les rattacher. Demandez-en un à un administrateur complet du partenaire.",
     "mfaRequired": {
       "title": "Connexion avec authentification multifacteur requise",
       "setUp": "La zone d'attente exige une session ouverte avec l'authentification multifacteur. <link>Configurez l'AMF dans votre profil</link>, puis reconnectez-vous.",
@@ -4484,7 +4485,8 @@
       "loadFailed": "Impossible de charger le réglage du tri par les techniciens.",
       "description": "Tant qu'il est activé, les techniciens limités à des organisations sélectionnées peuvent ouvrir cette zone d'attente et attribuer ou rattacher les appareils en attente aux organisations qu'ils gèrent. Les clés de déploiement, l'expiration et les deux interrupteurs restent aux administrateurs complets du partenaire. L'activer demande un second facteur ; le désactiver prend effet immédiatement.",
       "exposure": "Chacun de ces techniciens voit tous les appareils en attente du partenaire, y compris le nom d'hôte et le numéro de série d'appareils qui peuvent appartenir à des clients qu'il ne gère pas.",
-      "stepUpIntro": "Cela permet aux techniciens limités à certaines organisations de voir tous les appareils en attente du partenaire ; il faut donc votre second facteur."
+      "stepUpIntro": "Cela permet aux techniciens limités à certaines organisations de voir tous les appareils en attente du partenaire ; il faut donc votre second facteur.",
+      "roleNeeded": "Les techniciens ont aussi besoin d'un rôle avec devices:write pour lister et attribuer les appareils en attente, et aussi devices:delete pour les rattacher. Le rôle intégré Partner Technician n'a ni l'un ni l'autre."
     }
   },
   "assignParkedDialog": {

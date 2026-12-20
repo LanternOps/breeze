@@ -4351,6 +4351,7 @@
     },
     "selectionCap": "Bir toplu işlemde en fazla {{max}} cihaz atanabilir.",
     "partnerRequired": "Bekleme alanı tek bir iş ortağına aittir. Bekleyen cihazlarını ve dağıtım anahtarlarını görmek için o iş ortağının bir kuruluşunu seçin.",
+    "technicianRoleNeeded": "Bekleme alanı, bekleyen cihazları listelemek ve atamak için devices:write, yeniden bağlamak için de devices:delete izni olan bir rol gerektirir. Tam yetkili bir iş ortağı yöneticisinden isteyin.",
     "mfaRequired": {
       "title": "Çok faktörlü oturum açma gerekli",
       "setUp": "Bekleme alanı, çok faktörlü kimlik doğrulamayla açılmış bir oturum gerektirir. <link>Profilinizde MFA'yı ayarlayın</link>, ardından yeniden oturum açın.",
@@ -4484,7 +4485,8 @@
       "loadFailed": "Teknisyen ayıklaması ayarı yüklenemedi.",
       "description": "Bu açıkken, seçili kuruluşlarla sınırlı teknisyenler bu bekleme alanını açabilir ve bekleyen cihazları yönettikleri kuruluşlara atayabilir veya yeniden bağlayabilir. Dağıtım anahtarları, süre sonu ve iki anahtar da tam yetkili iş ortağı yöneticilerinde kalır. Açmak ikinci bir doğrulama gerektirir; kapatmak hemen geçerli olur.",
       "exposure": "Bu teknisyenlerin her biri iş ortağının bekleyen tüm cihazlarını görür; buna yönetmediği müşterilere ait olabilecek cihazların ana bilgisayar adı ve seri numarası da dahildir.",
-      "stepUpIntro": "Bu, seçili kuruluşlarla sınırlı teknisyenlerin iş ortağının bekleyen tüm cihazlarını görmesini sağlar; bu nedenle ikinci faktörünüz gerekir."
+      "stepUpIntro": "Bu, seçili kuruluşlarla sınırlı teknisyenlerin iş ortağının bekleyen tüm cihazlarını görmesini sağlar; bu nedenle ikinci faktörünüz gerekir.",
+      "roleNeeded": "Teknisyenlerin ayrıca bekleyen cihazları listelemek ve atamak için devices:write, yeniden bağlamak için de devices:delete izni olan bir role ihtiyacı vardır. Yerleşik Partner Technician rolünde ikisi de yoktur."
     }
   },
   "assignParkedDialog": {

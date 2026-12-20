@@ -60,6 +60,8 @@ describe('TechnicianTriageSwitch', () => {
     render(<TechnicianTriageSwitch partnerId={null} resolvedPartnerId={PARTNER} />);
     expect((await screen.findByTestId('technician-triage-state')).textContent).toContain('Off');
     expect(screen.getByTestId('technician-triage-exposure').textContent).toMatch(/hostname and serial number/);
+    // #14488 review: what a technician's role needs for the switch to help.
+    expect(screen.getByTestId('technician-triage-role-needed').textContent).toMatch(/devices:write.*devices:delete.*Partner Technician/);
     expect(screen.getByTestId('technician-triage-on')).toBeTruthy();
   });
 

@@ -4351,6 +4351,7 @@
     },
     "selectionCap": "Pro Stapel können höchstens {{max}} Geräte zugewiesen werden.",
     "partnerRequired": "Der Wartebereich gehört zu einem Partner. Wählen Sie eine Organisation dieses Partners, um seine wartenden Geräte und Bereitstellungsschlüssel zu sehen.",
+    "technicianRoleNeeded": "Der Wartebereich erfordert eine Rolle mit devices:write, um wartende Geräte aufzulisten und zuzuweisen, und zusätzlich devices:delete, um sie neu zuzuordnen. Bitten Sie einen vollständigen Partner-Administrator darum.",
     "mfaRequired": {
       "title": "Anmeldung mit Multi-Faktor-Authentifizierung erforderlich",
       "setUp": "Der Wartebereich erfordert eine Sitzung, die mit Multi-Faktor-Authentifizierung angemeldet ist. <link>Richten Sie MFA in Ihrem Profil ein</link> und melden Sie sich dann erneut an.",
@@ -4484,7 +4485,8 @@
       "loadFailed": "Die Einstellung der Techniker-Triage konnte nicht geladen werden.",
       "description": "Solange dies eingeschaltet ist, können Techniker mit Zugriff auf ausgewählte Organisationen diesen Wartebereich öffnen und wartende Geräte den Organisationen zuweisen oder neu verknüpfen, die sie verwalten. Bereitstellungsschlüssel, Ablauf und beide Schalter bleiben bei vollständigen Partneradministratoren. Das Einschalten erfordert einen zweiten Faktor; das Ausschalten wirkt sofort.",
       "exposure": "Jeder dieser Techniker sieht alle wartenden Geräte des Partners, einschließlich Hostname und Seriennummer von Geräten, die Kunden gehören können, die er nicht verwaltet.",
-      "stepUpIntro": "Damit sehen Techniker, die auf ausgewählte Organisationen beschränkt sind, alle wartenden Geräte des Partners. Daher ist Ihr zweiter Faktor erforderlich."
+      "stepUpIntro": "Damit sehen Techniker, die auf ausgewählte Organisationen beschränkt sind, alle wartenden Geräte des Partners. Daher ist Ihr zweiter Faktor erforderlich.",
+      "roleNeeded": "Techniker brauchen außerdem eine Rolle mit devices:write, um wartende Geräte aufzulisten und zuzuweisen, und zusätzlich devices:delete, um sie neu zuzuordnen. Die integrierte Rolle Partner Technician hat keines von beiden."
     }
   },
   "assignParkedDialog": {

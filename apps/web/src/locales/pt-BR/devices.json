@@ -4351,6 +4351,7 @@
     },
     "selectionCap": "No máximo {{max}} dispositivos podem ser atribuídos em um lote.",
     "partnerRequired": "A área de espera pertence a um parceiro. Escolha uma organização desse parceiro para ver os dispositivos em espera e as chaves de implantação.",
+    "technicianRoleNeeded": "A área de espera exige um papel com devices:write para listar e atribuir dispositivos em espera, e também devices:delete para revinculá-los. Peça um a um administrador completo do parceiro.",
     "mfaRequired": {
       "title": "É preciso entrar com autenticação multifator",
       "setUp": "A área de espera exige uma sessão iniciada com autenticação multifator. <link>Configure a MFA no seu perfil</link> e entre novamente.",
@@ -4484,7 +4485,8 @@
       "loadFailed": "Não foi possível carregar a configuração de triagem por técnicos.",
       "description": "Enquanto estiver ligada, técnicos limitados a organizações selecionadas podem abrir esta área de espera e atribuir ou revincular dispositivos em espera às organizações que gerenciam. Chaves de implantação, expiração e os dois interruptores continuam com os administradores plenos do parceiro. Ligar exige um segundo fator; desligar vale na hora.",
       "exposure": "Cada um desses técnicos vê todos os dispositivos em espera do parceiro, inclusive o nome do host e o número de série de dispositivos que podem pertencer a clientes que ele não gerencia.",
-      "stepUpIntro": "Isso permite que técnicos limitados a organizações selecionadas vejam todos os dispositivos em espera do parceiro, por isso exige o seu segundo fator."
+      "stepUpIntro": "Isso permite que técnicos limitados a organizações selecionadas vejam todos os dispositivos em espera do parceiro, por isso exige o seu segundo fator.",
+      "roleNeeded": "Os técnicos também precisam de um papel com devices:write para listar e atribuir dispositivos em espera, e também devices:delete para revinculá-los. O papel padrão Partner Technician não tem nenhuma das duas."
     }
   },
   "assignParkedDialog": {

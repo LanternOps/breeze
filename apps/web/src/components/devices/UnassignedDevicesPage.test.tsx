@@ -8,15 +8,18 @@ const { fetchMock, gate, navigateToMock, partnerState, session } = vi.hoisted(()
   gate: { enabled: true, loaded: true },
   navigateToMock: vi.fn(async () => 'client'),
   partnerState: { current: { status: 'ready', partnerId: null } as { status: string; partnerId?: string | null } },
-  session: { canManagePartnerWide: undefined as boolean | undefined },
+  session: {
+    canManagePartnerWide: undefined as boolean | undefined,
+    permissions: undefined as Array<{ resource: string; action: string }> | undefined,
+  },
 }));
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: fetchMock,
   // Read when the org store loads (the shared list's organization scope).
   registerOrgIdProvider: vi.fn(),
-  useAuthStore: (select: (s: { user: { mfaEnabled: boolean; hasPassword: boolean; canManagePartnerWide?: boolean } }) => unknown) =>
-    select({ user: { mfaEnabled: false, hasPassword: true, canManagePartnerWide: session.canManagePartnerWide } }),
+  useAuthStore: (select: (s: { user: { mfaEnabled: boolean; hasPassword: boolean; canManagePartnerWide?: boolean; permissions?: unknown } }) => unknown) =>
+    select({ user: { mfaEnabled: false, hasPassword: true, canManagePartnerWide: session.canManagePartnerWide, permissions: session.permissions } }),
 }));
 // Which partner the routes act on: partner scope (null) unless a test says otherwise.
 vi.mock('../../lib/preAssignmentPartner', () => ({ usePreAssignmentPartner: () => partnerState.current }));
@@ -69,6 +72,7 @@ const list = (devices: unknown[], access?: { fullAdmin: boolean; technicianAcces
 
 beforeEach(() => {
   session.canManagePartnerWide = undefined;
+  session.permissions = undefined;
   fetchMock.mockReset();
   navigateToMock.mockClear();
   gate.enabled = true;
@@ -196,6 +200,27 @@ describe('UnassignedDevicesPage', () => {
     expect(screen.queryByTestId('unassigned-devices-page')).toBeNull();
     expect(screen.queryByTestId('parked-devices-error')).toBeNull();
     expect(screen.queryByText('Permission denied')).toBeNull();
+    expect(screen.queryByText(/devices:write/)).toBeNull();
+  });
+
+  // #14488 review: a technician whose role lacks devices:write (the built-in
+  // Partner Technician) is told what the holding area needs.
+  it('on a 403 for a technician without devices:write, names the role the holding area needs', async () => {
+    session.canManagePartnerWide = false;
+    session.permissions = [{ resource: 'devices', action: 'read' }, { resource: 'devices', action: 'execute' }];
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ error: 'Permission denied' }), { status: 403 }));
+    render(<UnassignedDevicesPage />);
+    await waitFor(() => expect(screen.getByTestId('unassigned-devices-denied')).toBeTruthy());
+    expect(screen.getByTestId('unassigned-devices-denied').textContent).toMatch(/devices:write.*devices:delete/);
+  });
+
+  it('a technician who has devices:write keeps the generic refusal (the switch is off)', async () => {
+    session.canManagePartnerWide = false;
+    session.permissions = [{ resource: 'devices', action: 'write' }];
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ error: 'Permission denied' }), { status: 403 }));
+    render(<UnassignedDevicesPage />);
+    await waitFor(() => expect(screen.getByTestId('unassigned-devices-denied')).toBeTruthy());
+    expect(screen.queryByText(/devices:write/)).toBeNull();
   });
 
   // #13250 review: every holding-area route is requireMfa()-gated; a session

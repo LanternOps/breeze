@@ -4351,6 +4351,7 @@
     },
     "selectionCap": "At most {{max}} devices can be assigned in one batch.",
     "partnerRequired": "The holding area belongs to one partner. Choose an organization of that partner to see its waiting devices and deploy keys.",
+    "technicianRoleNeeded": "The holding area needs a role with devices:write to list and assign waiting devices, and devices:delete as well to reattach them. Ask a full partner administrator for one.",
     "mfaRequired": {
       "title": "Multi-factor sign-in required",
       "setUp": "The holding area needs a session signed in with multi-factor authentication. <link>Set up MFA in your profile</link>, then sign in again.",
@@ -4484,7 +4485,8 @@
       "loadFailed": "Could not load the technician triage setting.",
       "description": "While this is on, technicians limited to selected organizations can open this holding area and assign or reattach waiting devices into the organizations they manage. Deploy keys, expiry and both switches stay with full partner administrators. Turning it on needs a second factor; turning it off takes effect at once.",
       "exposure": "Every such technician sees all waiting devices of the partner, including the hostname and serial number of devices that may belong to customers they do not manage.",
-      "stepUpIntro": "This lets technicians limited to selected organizations see every waiting device of the partner, so it needs your second factor."
+      "stepUpIntro": "This lets technicians limited to selected organizations see every waiting device of the partner, so it needs your second factor.",
+      "roleNeeded": "Technicians also need a role with devices:write to list and assign waiting devices, and devices:delete as well to reattach them. The built-in Partner Technician role has neither."
     }
   },
   "assignParkedDialog": {

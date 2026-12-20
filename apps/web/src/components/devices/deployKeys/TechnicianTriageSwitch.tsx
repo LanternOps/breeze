@@ -99,6 +99,9 @@ export default function TechnicianTriageSwitch({ partnerId, resolvedPartnerId }:
           <p className="mt-1 max-w-prose text-sm text-muted-foreground" data-testid="technician-triage-exposure">
             {t('deployKeys.technicianTriage.exposure')}
           </p>
+          <p className="mt-1 max-w-prose text-sm text-muted-foreground" data-testid="technician-triage-role-needed">
+            {t('deployKeys.technicianTriage.roleNeeded')}
+          </p>
         </div>
         {loadFailed ? (
           <button
