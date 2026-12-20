@@ -978,8 +978,12 @@ type Heartbeat struct {
 	inFlightSeq      atomic.Uint64
 
 	// Guard against concurrent cert renewals from successive heartbeats
-	certRenewing  atomic.Bool
-	tokenRotating atomic.Bool
+	certRenewing atomic.Bool
+	// The process's mTLS client certificate holder (#14579), shared with the
+	// WebSocket and the auxiliary API clients. Read it via clientCertSource.
+	certSource     *mtls.ClientCertSource
+	certSourceInit sync.Once
+	tokenRotating  atomic.Bool
 	// Retry schedule for a rotation owed because an older agent kept the
 	// helper token in agent.yaml (maybeStartOwedHelperTokenRotation).
 	owedRotationMu          sync.Mutex
@@ -1448,7 +1452,11 @@ func newHeartbeatHTTPClient(tlsCfg *tls.Config) *http.Client {
 	return httpguard.NewClient(ech.NewTransport(tlsCfg), 30*time.Second)
 }
 
-func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureString, tlsCfg *tls.Config) *Heartbeat {
+// NewWithVersion builds the heartbeat. certs is the process's mTLS client
+// certificate holder (#14579); nil gives the heartbeat a private, empty one.
+// The heartbeat stores every promoted certificate in it, so every client that
+// reads it follows the promotion.
+func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureString, certs *mtls.ClientCertSource) *Heartbeat {
 	secToken := token
 	if secToken == nil && cfg.AuthToken != "" {
 		secToken = secmem.NewSecureString(cfg.AuthToken)
@@ -1458,14 +1466,19 @@ func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureStri
 	// before any transport over it is built (#8869).
 	ech.Configure(cfg.ECH, cfg.ECHServerEnabled)
 
+	if certs == nil {
+		certs = mtls.NewClientCertSource(nil)
+	}
+
 	// Build HTTP client with optional mTLS transport
-	httpClient := newHeartbeatHTTPClient(tlsCfg)
+	httpClient := newHeartbeatHTTPClient(certs.TLSConfig())
 
 	outboxRoot := backupResultOutboxDir()
 	h := &Heartbeat{
 		config:        cfg,
 		secureToken:   secToken,
 		client:        httpClient,
+		certSource:    certs,
 		parkedState:   parked.New(),
 		stopChan:      make(chan struct{}),
 		pamUnableStop: make(chan struct{}),
@@ -2167,6 +2180,43 @@ func (h *Heartbeat) setHTTPClient(client *http.Client) {
 	h.clientMu.Lock()
 	h.client = client
 	h.clientMu.Unlock()
+}
+
+// clientCertSource returns the mTLS client certificate holder. A Heartbeat
+// built as a struct literal (tests) gets a private, empty one on first use.
+func (h *Heartbeat) clientCertSource() *mtls.ClientCertSource {
+	h.certSourceInit.Do(func() {
+		if h.certSource == nil {
+			h.certSource = mtls.NewClientCertSource(nil)
+		}
+	})
+	return h.certSource
+}
+
+// adoptActiveClientCert makes cert, a certificate the server has made this
+// device's active one, the certificate every agent client presents (#14579):
+// it goes into the shared holder, which the heartbeat client, the WebSocket
+// and the auxiliary API clients (UniFi collector, workspace index) all read
+// at handshake time. Connections opened with the previous certificate are not
+// reused: the heartbeat client is replaced and its idle connections closed,
+// the WebSocket reconnects, and the auxiliary clients swap their transports
+// on their next request (mtls.RotatingTransport).
+//
+// Never call it with a pending certificate: those are presented only by the
+// one-off confirmation client.
+func (h *Heartbeat) adoptActiveClientCert(cert *tls.Certificate) {
+	src := h.clientCertSource()
+	src.Store(cert)
+
+	old := h.httpClient()
+	h.setHTTPClient(newHeartbeatHTTPClient(src.TLSConfig()))
+	if old != nil {
+		old.CloseIdleConnections()
+	}
+	if h.wsClient != nil {
+		h.wsClient.UpdateTLSConfig(src.TLSConfig())
+		h.wsClient.ForceReconnect()
+	}
 }
 
 // AuditLog returns the audit logger for use by other components.
@@ -7176,9 +7226,9 @@ func (h *Heartbeat) buildExpiredCertRecoveryProof(renewClient *api.Client, devic
 // (rolling-upgrade compatibility): the certificate is already the server's
 // final active one, so it is written straight to the active fields.
 func (h *Heartbeat) promoteLegacyCertImmediately(m *api.MtlsCertData) {
-	tlsCfg, err := mtls.BuildTLSConfig(m.Certificate, m.PrivateKey)
+	cert, err := mtls.LoadClientCert(m.Certificate, m.PrivateKey)
 	if err != nil {
-		log.Error("failed to build TLS config from renewed cert", "error", err.Error())
+		log.Error("renewed mTLS cert/key pair failed to load", "error", err.Error())
 		return
 	}
 
@@ -7208,11 +7258,7 @@ func (h *Heartbeat) promoteLegacyCertImmediately(m *api.MtlsCertData) {
 		return
 	}
 
-	h.setHTTPClient(newHeartbeatHTTPClient(tlsCfg))
-	if h.wsClient != nil {
-		h.wsClient.UpdateTLSConfig(tlsCfg)
-		h.wsClient.ForceReconnect()
-	}
+	h.adoptActiveClientCert(cert)
 
 	log.Info("mTLS certificate renewed (legacy server, immediate promotion)", "expires", m.ExpiresAt)
 }
@@ -7422,9 +7468,9 @@ func (h *Heartbeat) promotePendingMTLSCert(certPEM, keyPEM string) {
 		expiresStr = notAfter.UTC().Format(time.RFC3339)
 	}
 
-	tlsCfg, err := mtls.BuildTLSConfig(certPEM, keyPEM)
+	cert, err := mtls.LoadClientCert(certPEM, keyPEM)
 	if err != nil {
-		log.Error("promoted mTLS cert/key failed to build a TLS config; NOT promoting, keeping current certificate", "error", err.Error())
+		log.Error("promoted mTLS cert/key pair failed to load; NOT promoting, keeping current certificate", "error", err.Error())
 		return
 	}
 
@@ -7487,11 +7533,7 @@ func (h *Heartbeat) promotePendingMTLSCert(certPEM, keyPEM string) {
 	}
 
 	h.pendingMTLSCertOnDisk.Store(false)
-	h.setHTTPClient(newHeartbeatHTTPClient(tlsCfg))
-	if h.wsClient != nil {
-		h.wsClient.UpdateTLSConfig(tlsCfg)
-		h.wsClient.ForceReconnect()
-	}
+	h.adoptActiveClientCert(cert)
 	log.Info("mTLS certificate renewed and confirmed", "expires", expiresStr)
 }
 
