@@ -781,16 +781,14 @@ export default function DeviceActions({
     </>
   );
 
-  const chat = record.get(START_CHAT_ACTION_ID);
-  const chatGate = menuOpen && canStartChat && chat
-    ? startChat.gateFor(device.id)
-    : undefined;
+  // Enabled like the list's: the dialog checks the device and states any refusal (#14316).
+  const chat = canStartChat ? record.get(START_CHAT_ACTION_ID) : undefined;
   const openChat = () => {
     moreTriggerRef.current?.focus();
     closeMenus();
     startChat.open(startChatDeviceFrom(device));
   };
-  const chatMenuItem = chat && chatGate && <StartChatMenuItem entry={chat} menuRole gate={chatGate} onSelect={openChat} />;
+  const chatMenuItem = chat && <StartChatMenuItem entry={chat} menuRole onSelect={openChat} />;
 
   // One copy for the compact and desktop "…" menus (the phone sheet builds its
   // own via sheetItem), so the two cannot drift.
@@ -812,7 +810,7 @@ export default function DeviceActions({
   // view-only role used to get Clear Sessions here and nothing else.
   const showMoreMenu =
     isolationMenu.item !== null ||
-    Boolean(chat && canStartChat) ||
+    Boolean(chat) ||
     canRefreshInventory ||
     (!online && record.has("reboot")) ||
     Boolean(vendorLane) ||
@@ -1013,8 +1011,6 @@ export default function DeviceActions({
         tabIndex={-1}
         data-testid={opts.testId}
         data-device-action={opts.registryId}
-        disabled={!!opts.onSelect && !!opts.reason}
-        title={opts.onSelect ? opts.reason : undefined}
         aria-disabled={opts.reason ? true : undefined}
         onClick={() => {
           if (opts.reason) return;
@@ -1116,12 +1112,11 @@ export default function DeviceActions({
           >
             {isolationMenu.item}
             {showWake && sheetAction("run-script")}
-            {chat && chatGate && sheetItem({
+            {chat && sheetItem({
               registryId: chat.id,
               action: chat.id,
               label: chat.label,
               icon: <chat.icon className="h-4 w-4" />,
-              reason: chatGate.disabledReason,
               testId: "device-action-start-chat",
               onSelect: openChat,
             })}
