@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { isRestrictOnlyFromSelfReportedGroup, type ConfigFeatureType, type GroupExecutionVerdict } from '@breeze/shared';
+import { isExecutionGatedFeatureType, isRestrictOnlyFromNonExecutionGroup, isRestrictOnlyFromSelfReportedGroup, type ConfigFeatureType, type GroupExecutionVerdict } from '@breeze/shared';
 import { brokenGroupReason } from '@/lib/groupExecutionVerdicts';
 import { configFeatureLabel } from '../configurationPolicies/configPolicyLabels';
 import { reviewListHref } from '../devices/admissions/admissionHash';
@@ -32,14 +32,32 @@ export function GroupExecutionNotice({ verdict, context = 'execution', groupName
   if (!verdict) return null;
   if (verdict.execution.source === 'admissions') {
     const { admitted = 0, proposed = 0 } = verdict.execution;
-    const runsOn = context === 'policy'
-      ? (admitted > 0
-        ? t('filters.groupExecution.admissions.policyRunsOn', { count: admitted })
-        : t('filters.groupExecution.admissions.policyRunsOnNone'))
-      : (admitted > 0
+    let runsOn: string[];
+    if (context === 'policy') {
+      // The server sends every feature as applying. Worded from the features, as
+      // Effective Config is: execution-gated ones run on admitted devices,
+      // Peripheral Control applies in full after admission, protective ones
+      // say nothing here. A policy with neither, or a verdict without the
+      // feature list, says nothing: admission changes nothing it does, so the
+      // proposal count and Review link are left out too.
+      const applies = (verdict.policyEffect?.applies ?? []) as ConfigFeatureType[];
+      const runsScripts = applies.some((type) => isExecutionGatedFeatureType(type));
+      const hasPeripheral = applies.some((type) => isRestrictOnlyFromNonExecutionGroup(type));
+      if (!runsScripts && !hasPeripheral) return null;
+      runsOn = [
+        runsScripts
+          ? (admitted > 0
+            ? t('filters.groupExecution.admissions.policyRunsOn', { count: admitted })
+            : t('filters.groupExecution.admissions.policyRunsOnNone'))
+          : '',
+        hasPeripheral ? t('filters.groupExecution.admissions.policyPeripheral') : '',
+      ];
+    } else {
+      runsOn = [admitted > 0
         ? t('filters.groupExecution.admissions.runsOn', { count: admitted })
-        : t('filters.groupExecution.admissions.runsOnNone'));
-    const sentences = [runsOn, admitted > 0 && proposed > 0 ? t('filters.groupExecution.admissions.proposed', { count: proposed }) : ''].filter(Boolean);
+        : t('filters.groupExecution.admissions.runsOnNone')];
+    }
+    const sentences = [...runsOn, admitted > 0 && proposed > 0 ? t('filters.groupExecution.admissions.proposed', { count: proposed }) : ''].filter(Boolean);
     const showReview = reviewable && proposed > 0;
     return (
       <p data-testid={`group-execution-notice-${verdict.groupId}`} className={`text-xs text-muted-foreground ${className}`}>

@@ -631,6 +631,7 @@
         "policyRunsOn_one": "Skripte und Automatisierungen aus dieser Richtlinie laufen auf {{count}} zugelassenem Gerät.",
         "policyRunsOn_other": "Skripte und Automatisierungen aus dieser Richtlinie laufen auf {{count}} zugelassenen Geräten.",
         "policyRunsOnNone": "Skripte und Automatisierungen aus dieser Richtlinie laufen auf 0 Geräten, bis Mitglieder zugelassen werden.",
+        "policyPeripheral": "Die Peripheriesteuerung aus dieser Richtlinie gilt vollständig, sobald ein Gerät zugelassen ist. Bis dahin gilt sie nur für die Geräteklassen, in denen sie strenger ist.",
         "proposed_one": "{{count}} Vorschlag ist nicht zugelassen.",
         "proposed_other": "{{count}} Vorschläge sind nicht zugelassen.",
         "review": "Prüfen"

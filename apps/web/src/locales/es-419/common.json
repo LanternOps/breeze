@@ -631,6 +631,7 @@
         "policyRunsOn_one": "Los scripts y las automatizaciones de esta política se ejecutan en {{count}} dispositivo admitido.",
         "policyRunsOn_other": "Los scripts y las automatizaciones de esta política se ejecutan en {{count}} dispositivos admitidos.",
         "policyRunsOnNone": "Los scripts y las automatizaciones de esta política se ejecutan en 0 dispositivos hasta que se admitan miembros.",
+        "policyPeripheral": "El control de periféricos de esta política se aplica por completo cuando se admite un dispositivo. Hasta entonces solo se aplica a las clases de dispositivo en las que es más estricto.",
         "proposed_one": "{{count}} propuesta no está admitida.",
         "proposed_other": "{{count}} propuestas no están admitidas.",
         "review": "Revisar"
