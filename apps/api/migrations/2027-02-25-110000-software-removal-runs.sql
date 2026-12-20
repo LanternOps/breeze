@@ -126,6 +126,13 @@ BEGIN
                                                     'installed_by_policy', 'ambiguous', 'already_queued',
                                                     'decommissioned'));
   END IF;
+
+  -- A skip reason exactly when the target was skipped.
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'software_removal_run_targets_skip_coherence_chk') THEN
+    ALTER TABLE software_removal_run_targets
+      ADD CONSTRAINT software_removal_run_targets_skip_coherence_chk
+      CHECK ((status = 'skipped') = (skip_reason IS NOT NULL));
+  END IF;
 END $$;
 
 CREATE INDEX IF NOT EXISTS software_removal_run_targets_org_idx

@@ -1220,6 +1220,7 @@
       "software_deployment_request": "Software deployment request",
       "software_install_method": "Software install method",
       "software_policy": "Software policy",
+      "software_removal_run": "Software removal",
       "software_version": "Software version",
       "sso_provider": "SSO provider",
       "sso_verified_domain": "SSO verified domain",

@@ -130,7 +130,7 @@ describe('software inventory removal routes', () => {
       ok: true as const,
       dropped: 0,
       runs: [{
-        runId: RUN_1, orgId: ORG, queued: 1, skipped: 1, requested: 2,
+        runId: RUN_1, orgId: ORG, queued: 1, skipped: 1, failed: 0, requested: 2,
         skippedByReason: { ambiguous: 1 },
         commands: [{
           deviceId: DEVICE_1, hostname: 'host-1', commandId: 'cmd-1', version: '1.0',
@@ -185,7 +185,7 @@ describe('software inventory removal routes', () => {
       mocks.createRemovalRuns.mockResolvedValue(created);
       const res = await post(app, '/remove', body);
       expect(res.status, await res.clone().text()).toBe(200);
-      expect(await res.json()).toEqual({ runs: [{ runId: RUN_1, orgId: ORG, queued: 1, skipped: 1 }], dropped: 0 });
+      expect(await res.json()).toEqual({ runs: [{ runId: RUN_1, orgId: ORG, queued: 1, skipped: 1, failed: 0 }], dropped: 0 });
       expect(mocks.createRemovalRuns).toHaveBeenCalledWith(expect.objectContaining({
         title: { name: 'Example App', vendor: 'Example' },
         deviceIds: [DEVICE_1, DEVICE_2],

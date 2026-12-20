@@ -66,4 +66,19 @@ describe('queueRemovalCommands', () => {
       expect.objectContaining({ deviceId: 'device-2', commandIds: ['cmd-2'] }),
     ]);
   });
+
+  it('a command the dispatch seam cancelled at once counts as refused, and every refused version is kept', async () => {
+    const queue = vi.fn(async (_deviceId: string, _type: string, payload: Record<string, unknown>) => (payload.version === '1.0'
+      ? { command: { id: 'cmd-1', status: 'cancelled' }, error: 'Cancelled: device is waiting to be assigned', refusal: 'cancelled' }
+      : payload.version === '2.0'
+        ? { error: 'Agent too old', refusal: 'bitlocker_agent_too_old' }
+        : { command: { id: 'cmd-3', status: 'pending' } }));
+    const [out] = await queueRemovalCommands([plan(1, ['1.0', '2.0', '3.0'])], { name: 'Example App', userId: 'user-1' }, queue as never);
+    expect(out!.commandIds).toEqual(['cmd-3']);
+    expect(out!.refused).toEqual([
+      { version: '1.0', refusal: 'cancelled', error: 'Cancelled: device is waiting to be assigned', commandId: 'cmd-1' },
+      { version: '2.0', refusal: 'bitlocker_agent_too_old', error: 'Agent too old', commandId: null },
+    ]);
+    expect(out!.error).toBe('1.0: Cancelled: device is waiting to be assigned; 2.0: Agent too old');
+  });
 });

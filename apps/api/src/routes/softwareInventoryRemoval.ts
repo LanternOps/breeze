@@ -140,7 +140,7 @@ softwareInventoryRemovalRoutes.post(
     }
 
     const body: SoftwareRemovalRunResult = {
-      runs: result.runs.map((r) => ({ runId: r.runId, orgId: r.orgId, queued: r.queued, skipped: r.skipped })),
+      runs: result.runs.map((r) => ({ runId: r.runId, orgId: r.orgId, queued: r.queued, skipped: r.skipped, failed: r.failed })),
       dropped: result.dropped,
     };
     return c.json(body);

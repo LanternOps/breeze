@@ -84,20 +84,38 @@ export async function stopRemovalRuns(params: {
     });
     const cancelledIds = cancelled.map((c) => c.id);
 
-    // A target is cancelled once none of its commands can still run: its
-    // latest command was cancelled here. A target with a claimed command
-    // stays queued for its result.
+    // A target is cancelled once none of its commands can still run. A device
+    // with several versions has one command per version, so a target whose
+    // other uninstall an agent already claimed stays queued for its result.
     let cancelledTargets = 0;
     if (cancelledIds.length > 0) {
-      const rows = await db.update(softwareRemovalRunTargets)
-        .set({ status: 'cancelled', completedAt: now })
+      const touched = await db
+        .select({ deviceId: deviceCommands.deviceId })
+        .from(deviceCommands)
+        .where(inArray(deviceCommands.id, cancelledIds));
+      const touchedDevices = Array.from(new Set(touched.map((r) => r.deviceId)));
+      const stillRunning = await db
+        .select({ deviceId: deviceCommands.deviceId })
+        .from(deviceCommands)
         .where(and(
-          eq(softwareRemovalRunTargets.runId, run.id),
-          eq(softwareRemovalRunTargets.status, 'queued'),
-          inArray(softwareRemovalRunTargets.deviceCommandId, cancelledIds),
-        ))
-        .returning({ id: softwareRemovalRunTargets.targetDeviceUuid });
-      cancelledTargets = rows.length;
+          inArray(deviceCommands.deviceId, touchedDevices),
+          eq(deviceCommands.type, CommandTypes.SOFTWARE_UNINSTALL),
+          inArray(deviceCommands.status, ['pending', 'sent']),
+          sql`${deviceCommands.payload} ->> 'removalRunId' = ${run.id}`,
+        ));
+      const running = new Set(stillRunning.map((r) => r.deviceId));
+      const settled = touchedDevices.filter((id) => !running.has(id));
+      if (settled.length > 0) {
+        const rows = await db.update(softwareRemovalRunTargets)
+          .set({ status: 'cancelled', completedAt: now })
+          .where(and(
+            eq(softwareRemovalRunTargets.runId, run.id),
+            eq(softwareRemovalRunTargets.status, 'queued'),
+            inArray(softwareRemovalRunTargets.targetDeviceUuid, settled),
+          ))
+          .returning({ id: softwareRemovalRunTargets.targetDeviceUuid });
+        cancelledTargets = rows.length;
+      }
     }
 
     await db.update(softwareRemovalRuns)

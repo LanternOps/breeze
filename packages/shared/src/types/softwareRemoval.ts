@@ -27,7 +27,8 @@ export interface SoftwareRemovalPreview {
 }
 
 export interface SoftwareRemovalRunResult {
-  runs: { runId: string; orgId: string; queued: number; skipped: number }[];
+  /** Per organization: devices with an uninstall queued, skipped with a reason, and refused by the command queue. */
+  runs: { runId: string; orgId: string; queued: number; skipped: number; failed: number }[];
   /** Posted device ids that no longer report the title; dropped, never replaced. */
   dropped: number;
 }

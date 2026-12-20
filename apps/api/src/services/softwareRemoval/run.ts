@@ -37,10 +37,21 @@ export interface QueuedRemovalCommand {
   payload: Record<string, unknown>;
 }
 
+/** A version whose uninstall will not run: refused by the dispatch seam, or cancelled by it at once. */
+export interface RefusedRemovalCommand {
+  version: string | null;
+  refusal: string | null;
+  error: string;
+  /** Set when the seam wrote the row and cancelled it immediately (`refusal: 'cancelled'`). */
+  commandId: string | null;
+}
+
 export interface RemovalQueueOutcome extends RemovalCommandPlan {
+  /** Commands that will run. */
   commandIds: string[];
   commands: QueuedRemovalCommand[];
-  /** Why no command, or not every command, was queued for this device. */
+  refused: RefusedRemovalCommand[];
+  /** Every refused version's reason, joined; absent when all queued. */
   error?: string;
 }
 
@@ -56,7 +67,7 @@ export async function queueRemovalCommands(
     const batch = plans.slice(i, i + REMOVAL_QUEUE_BATCH_SIZE);
     opts.onBatch?.(batch.length);
     for (const plan of batch) {
-      const outcome: RemovalQueueOutcome = { ...plan, commandIds: [], commands: [] };
+      const outcome: RemovalQueueOutcome = { ...plan, commandIds: [], commands: [], refused: [] };
       const versions: Array<string | null> = plan.versions.length > 0 ? plan.versions : [null];
       for (const version of versions) {
         const payload: Record<string, unknown> = {
@@ -69,12 +80,24 @@ export async function queueRemovalCommands(
           userId: opts.userId,
           preferHeartbeat: false,
         });
-        if (!queued.command) {
-          outcome.error = queued.error || 'The uninstall could not be queued';
+        // A refusal can come with a row the seam already cancelled: it will
+        // never run, so it is a refusal, not a queued command.
+        if (!queued.command || queued.refusal || queued.error) {
+          outcome.refused.push({
+            version,
+            refusal: queued.refusal ?? null,
+            error: queued.error || 'The uninstall could not be queued',
+            commandId: queued.command?.id ?? null,
+          });
           continue;
         }
         outcome.commandIds.push(queued.command.id);
         outcome.commands.push({ commandId: queued.command.id, version, payload });
+      }
+      if (outcome.refused.length > 0) {
+        outcome.error = outcome.refused
+          .map((r) => (versions.length > 1 && r.version ? `${r.version}: ${r.error}` : r.error))
+          .join('; ');
       }
       outcomes.push(outcome);
     }
@@ -129,6 +152,14 @@ export async function createRemovalRuns(params: {
 
   const candidates = await loadRemovalCandidates(scope, title, { deviceIds });
   if (candidates.length === 0) return { ok: false, reason: 'nothing_to_remove' };
+
+  // Serialize removals of one title per organization until this request
+  // commits, so two overlapping requests cannot both pass the already_queued
+  // check and queue the same uninstall twice. Taken in a fixed order.
+  for (const orgId of Array.from(new Set(candidates.map((c) => c.orgId))).sort()) {
+    await db.execute(sql`
+      SELECT pg_advisory_xact_lock(hashtextextended(${`software-removal:${orgId}:${title.name.toLowerCase()}`}, 0))`);
+  }
   const skips = await resolveSkips(candidates, title, scope.allowedSiteIds);
 
   const byOrg = new Map<string, typeof candidates>();

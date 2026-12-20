@@ -115,6 +115,18 @@ describe('software removal run tables: tenancy', () => {
     expect(pgCode(error)).toBe('23503');
   });
 
+  it('a skip reason exactly when the target was skipped (23514)', async () => {
+    const { orgAId } = await seedTwoOrgs();
+    const runId = await withSystemDbAccessContext(() => insertRun(orgAId));
+    for (const [status, reason] of [['skipped', null], ['queued', 'ambiguous']] as const) {
+      const error = await withSystemDbAccessContext(() => db.execute(sql`
+        INSERT INTO software_removal_run_targets (run_id, org_id, target_device_uuid, status, skip_reason)
+        VALUES (${runId}::uuid, ${orgAId}::uuid, gen_random_uuid(), ${status}, ${reason})`))
+        .catch((e: unknown) => e);
+      expect(pgCode(error), `${status}/${reason}`).toBe('23514');
+    }
+  });
+
   it('rejects an unknown status and an unknown skip reason (23514)', async () => {
     const { orgAId } = await seedTwoOrgs();
     const badRun = await withSystemDbAccessContext(() => db.execute(sql`
@@ -446,6 +458,30 @@ describe('POST /software-inventory/remove (real routes)', () => {
     expect(await uninstallCommands([f.ids.twoVersions, f.ids.offline, f.ids.siteB, f.ids.otherTitle])).toHaveLength(0);
   });
 
+  it("a posted id of another organization is dropped and gets no command", async () => {
+    const f = await seedPreviewOrg();
+    const other = await seedPreviewOrg();
+    const res = await call(f.env, 'POST', '/remove', { name: f.title, vendor: 'Example', deviceIds: [f.ids.plain, other.ids.plain] });
+    expect(res.status, await res.clone().text()).toBe(200);
+    const body = await res.json() as { runs: Array<{ orgId: string }>; dropped: number };
+    expect(body.dropped).toBe(1);
+    expect(body.runs.map((r) => r.orgId)).toEqual([f.orgId]);
+    expect(await runRows(other.orgId)).toHaveLength(0);
+    expect(await uninstallCommands([other.ids.plain])).toHaveLength(0);
+  });
+
+  it('an uninstall already sent counts as queued; one pinned to a version the device no longer has does not', async () => {
+    const f = await seedPreviewOrg();
+    await getTestDb().insert(deviceCommands).values([
+      { deviceId: f.ids.plain, type: 'software_uninstall', status: 'sent', payload: { name: f.title.toUpperCase(), version: '1.0' } },
+      { deviceId: f.ids.offline, type: 'software_uninstall', status: 'pending', payload: { name: f.title, version: '0.9' } },
+    ]);
+    const body = await (await call(f.env, 'POST', '/remove/preview', { orgId: f.orgId, name: f.title, vendor: 'Example' })).json() as PreviewBody;
+    expect(body.orgs[0]!.deviceIds).not.toContain(f.ids.plain);
+    expect(body.orgs[0]!.deviceIds).toContain(f.ids.offline);
+    expect(body.orgs[0]!.skipped.already_queued).toBe(2);
+  });
+
   it('nothing to remove is 409 and writes nothing', async () => {
     const f = await seedPreviewOrg();
     const res = await call(f.env, 'POST', '/remove', { orgId: f.orgId, name: f.title, vendor: 'Example', deviceIds: [f.ids.otherTitle] });
@@ -514,6 +550,49 @@ describe('POST /software-inventory/removals/stop and GET /removals (real routes)
     // Stopping again changes nothing.
     expect(await (await call(f.env, 'POST', '/removals/stop', { runIds: [runId] })).json())
       .toEqual({ runs: [{ runId, cancelled: 0, stopped: false }] });
+  });
+
+  it('a device with one uninstall still claimed is not marked cancelled; one with every uninstall cancelled is', async () => {
+    const f = await seedPreviewOrg();
+    const created = await (await call(f.env, 'POST', '/remove', {
+      orgId: f.orgId, name: f.title, vendor: 'Example', deviceIds: [f.ids.twoVersions, f.ids.plain],
+    })).json() as { runs: Array<{ runId: string }> };
+    const runId = created.runs[0]!.runId;
+    const commands = await uninstallCommands([f.ids.twoVersions]);
+    // The 1.0 uninstall was claimed; 2.0 (the target's latest command) is still pending.
+    const v1 = commands.find((c) => (c.payload as Record<string, unknown>).version === '1.0')!;
+    await getTestDb().update(deviceCommands).set({ status: 'sent' }).where(eq(deviceCommands.id, v1.id));
+
+    expect(await (await call(f.env, 'POST', '/removals/stop', { runIds: [runId] })).json())
+      .toEqual({ runs: [{ runId, cancelled: 2, stopped: true }] });
+    const targets = new Map((await targetRows(runId)).map((t) => [t.targetDeviceUuid, t.status]));
+    expect(targets.get(f.ids.twoVersions)).toBe('queued');
+    expect(targets.get(f.ids.plain)).toBe('cancelled');
+    expect((await runRows(f.orgId))[0]!.devicesCancelled).toBe(1);
+  });
+
+  it('a site-restricted caller cannot stop a run that reaches devices outside their sites', async () => {
+    const f = await seedPreviewOrg();
+    const created = await (await call(f.env, 'POST', '/remove', {
+      orgId: f.orgId, name: f.title, vendor: 'Example', deviceIds: [f.ids.plain, f.ids.siteB],
+    })).json() as { runs: Array<{ runId: string }> };
+    await setSiteCeiling(f.env, [f.env.site.id]);
+    const res = await call(f.env, 'POST', '/removals/stop', { runIds: [created.runs[0]!.runId] });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'SOFTWARE_REMOVAL_OUTSIDE_SITES' });
+    expect((await runRows(f.orgId))[0]).toMatchObject({ status: 'running', stoppedAt: null });
+    expect((await uninstallCommands([f.ids.plain, f.ids.siteB])).every((c) => c.status === 'pending')).toBe(true);
+  });
+
+  it('a batch naming one own and one foreign run stops nothing', async () => {
+    const f = await seedPreviewOrg();
+    const other = await seedPreviewOrg();
+    const own = await (await call(f.env, 'POST', '/remove', { orgId: f.orgId, name: f.title, vendor: 'Example', deviceIds: [f.ids.plain] })).json() as { runs: Array<{ runId: string }> };
+    const foreign = await (await call(other.env, 'POST', '/remove', { orgId: other.orgId, name: other.title, vendor: 'Example', deviceIds: [other.ids.plain] })).json() as { runs: Array<{ runId: string }> };
+    const res = await call(f.env, 'POST', '/removals/stop', { runIds: [own.runs[0]!.runId, foreign.runs[0]!.runId] });
+    expect(res.status).toBe(404);
+    expect((await runRows(f.orgId))[0]!.status).toBe('running');
+    expect((await uninstallCommands([f.ids.plain]))[0]!.status).toBe('pending');
   });
 
   it('a run of another organization is 404 RUN_NOT_FOUND', async () => {
