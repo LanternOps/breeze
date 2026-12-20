@@ -13,8 +13,7 @@ import { parseListHash } from '../../shared/list/useListHashState';
 import { parseHashGrammar } from '../../../lib/hashParams';
 import type { DraftRow, StoredAssignment } from './appliesToDraft';
 import type { PickerOwner } from './TargetPicker';
-import { DRY_RUN_DEBOUNCE_MS } from './AppliesToPanel';
-import { useAssignmentPreview, type RowPreview } from './useAssignmentPreview';
+import { DRY_RUN_DEBOUNCE_MS, EVALUATION_REREAD_MS, useAssignmentPreview, type RowPreview } from './useAssignmentPreview';
 
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('../../../hooks/useOrgScope', () => ({ useOrgScope: vi.fn() }));
@@ -211,6 +210,39 @@ describe('useAssignmentPreview', () => {
     await waitFor(() => expect(result.current[row.key]?.state).toBe('ready'));
     expect(ready(result.current[row.key])).toMatchObject({ count: 0, evaluating: true });
     expect(countRequests()[0]!.query.scope).toEqual({});
+  });
+
+  it('a pending group is read again until it is evaluated, then counted again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let pending = true;
+      byIdHandler = (url) =>
+        url === `/device-groups/${GROUP}`
+          ? { status: 200, body: { data: { id: GROUP, orgId: null, ownerScope: 'partner', evaluation: { state: pending ? 'pending' : 'current' } } } }
+          : undefined;
+      let members = 0;
+      countsHandler = answerAll(() => members);
+      const row: DraftRow = { kind: 'added', key: 'added-2', level: 'device_group', targetId: GROUP, name: 'POS', priority: 0, roleFilter: null, osFilter: null };
+      const { result } = renderHook(() => useAssignmentPreview([row], MSP, POLICY));
+      await waitFor(() => expect(result.current[row.key]?.state).toBe('ready'));
+      expect(ready(result.current[row.key]).evaluating).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(EVALUATION_REREAD_MS);
+      expect(byIdCalls(`/device-groups/${GROUP}`)).toBe(2);
+      expect(countRequests()).toHaveLength(1);
+
+      pending = false;
+      members = 6;
+      await vi.advanceTimersByTimeAsync(EVALUATION_REREAD_MS);
+      await vi.advanceTimersByTimeAsync(DRY_RUN_DEBOUNCE_MS + 10);
+      await waitFor(() => expect(ready(result.current[row.key]).count).toBe(6));
+      expect(ready(result.current[row.key]).evaluating).toBe(false);
+      const reads = byIdCalls(`/device-groups/${GROUP}`);
+      await vi.advanceTimersByTimeAsync(EVALUATION_REREAD_MS * 3);
+      expect(byIdCalls(`/device-groups/${GROUP}`)).toBe(reads);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a reviewed group with a feature that runs on the device reads admitted and removalProposed with the admission projection', async () => {

@@ -13,7 +13,6 @@ import { devicesListHref } from '../../devices/list/devicesHref';
 import { reviewStateListQuery } from '../../devices/list/reviewStateQuery';
 import { effectiveRow, rowIsLive, type DraftRow } from './appliesToDraft';
 import { assignmentRowSet, rowSetHref, type AssignmentRowSet, type RowSetContext } from './assignmentRowSet';
-import { DRY_RUN_DEBOUNCE_MS } from './AppliesToPanel';
 import type { PickerOwner } from './TargetPicker';
 
 // How many devices each applies-to row reaches, as the Devices list counts them
@@ -67,7 +66,16 @@ type TargetInfo = { orgId: string | null; evaluationPending: boolean };
 type CountValue = number | 'unavailable';
 type AdmittedValue = { admitted: number; removalProposed: number } | 'unavailable';
 
+/**
+ * How long the applies-to panel waits after the last change before it reads:
+ * its dry run and these counts. Defined here, not in the panel, which imports
+ * this hook.
+ */
+export const DRY_RUN_DEBOUNCE_MS = 400;
 const PAGE_SIZE = DEVICE_LIST_PAGE_SIZES[0];
+/** How often a group still being evaluated is read again, and for how long (as `GroupEvaluationStatus` polls). */
+export const EVALUATION_REREAD_MS = 5_000;
+const EVALUATION_REREAD_LIMIT_MS = 120_000;
 const contextKey = (context: RowSetContext) => (context.scope === 'org' ? `org:${context.orgId}` : 'all');
 const setKey = (set: AssignmentRowSet) => `${contextKey(set.context)}|${JSON.stringify(set.filter)}`;
 const targetKey = (level: string, targetId: string) => `${level}:${targetId}`;
@@ -108,6 +116,8 @@ export function useAssignmentPreview(rows: readonly DraftRow[], owner: PickerOwn
   const orgScope = useOrgScope();
   const claims = useJwtClaims();
   const [, rerender] = useReducer((n: number) => n + 1, 0);
+  // Bumped when cached counts are dropped, so the count effect reads them again.
+  const [epoch, bumpEpoch] = useReducer((n: number) => n + 1, 0);
   const targets = useRef(new Map<string, TargetInfo | 'failed'>());
   const targetsAsked = useRef(new Set<string>());
   const counts = useRef(new Map<string, CountValue>());
@@ -141,28 +151,52 @@ export function useAssignmentPreview(rows: readonly DraftRow[], owner: PickerOwn
   // and on an MSP policy every site. Each is read once per panel.
   const needsRead = (level: string) => level === 'device_group' || (level === 'site' && owner.kind === 'msp');
   const readsKey = live.filter((r) => needsRead(r.values.level)).map((r) => targetKey(r.values.level, r.values.targetId)).join(',');
+  const rereads = useRef(new Set<ReturnType<typeof setTimeout>>());
+  useEffect(() => () => rereads.current.forEach(clearTimeout), []);
+  const readTarget = (key: string, since: number) => {
+    const [level, id] = key.split(':') as [string, string];
+    const url = level === 'site' ? `/orgs/sites/${id}` : `/device-groups/${id}`;
+    void (async () => {
+      let info: TargetInfo | 'failed' = 'failed';
+      try {
+        // The id is explicit; the switcher's organization must not narrow the read.
+        const response = await fetchWithAuth(url, { skipOrgIdInjection: true });
+        if (response.ok) {
+          const read = orgIdOf(await response.json().catch(() => null));
+          if (read.found) info = { orgId: read.orgId, evaluationPending: read.evaluationPending };
+        }
+      } catch (err) {
+        console.warn('[applies-to preview] could not read the target:', err);
+      }
+      if (!mounted.current) return;
+      const before = targets.current.get(key);
+      targets.current.set(key, info);
+      if (typeof info === 'object' && info.evaluationPending) {
+        // A group not evaluated yet has no members: read it again until it is,
+        // for as long as the Device Groups page waits on a refresh.
+        if (Date.now() - since < EVALUATION_REREAD_LIMIT_MS) {
+          const timer = setTimeout(() => {
+            rereads.current.delete(timer);
+            readTarget(key, since);
+          }, EVALUATION_REREAD_MS);
+          rereads.current.add(timer);
+        }
+      } else if (typeof before === 'object' && before.evaluationPending) {
+        // Evaluated: the counts read before it are out of date.
+        for (const cached of [...counts.current.keys()]) if (cached.includes(id)) counts.current.delete(cached);
+        for (const cached of [...admitted.current.keys()]) if (cached.includes(id)) admitted.current.delete(cached);
+        bumpEpoch();
+      }
+      rerender();
+    })();
+  };
   useEffect(() => {
     const missing = readsKey ? readsKey.split(',').filter((key) => !targetsAsked.current.has(key)) : [];
     for (const key of missing) {
       targetsAsked.current.add(key);
-      const [level, id] = key.split(':') as [string, string];
-      const url = level === 'site' ? `/orgs/sites/${id}` : `/device-groups/${id}`;
-      void (async () => {
-        let info: TargetInfo | 'failed' = 'failed';
-        try {
-          // The id is explicit; the switcher's organization must not narrow the read.
-          const response = await fetchWithAuth(url, { skipOrgIdInjection: true });
-          if (response.ok) {
-            const read = orgIdOf(await response.json().catch(() => null));
-            if (read.found) info = { orgId: read.orgId, evaluationPending: read.evaluationPending };
-          }
-        } catch (err) {
-          console.warn('[applies-to preview] could not read the target:', err);
-        }
-        targets.current.set(key, info);
-        if (mounted.current) rerender();
-      })();
+      readTarget(key, Date.now());
     }
+    // readTarget only reads refs and setters.
   }, [readsKey]);
 
   /** The target's organization: undefined while it is read, 'failed' when it could not be. */
@@ -262,7 +296,7 @@ export function useAssignmentPreview(rows: readonly DraftRow[], owner: PickerOwn
       clearTimeout(timer);
     };
     // wantedKey stands for toCount and toAdmit: the effect runs when the sets to read change.
-  }, [wantedKey]);
+  }, [wantedKey, epoch]);
 
   const previews: Record<string, RowPreview> = {};
   for (const { key, set, groupWide } of planned) {
