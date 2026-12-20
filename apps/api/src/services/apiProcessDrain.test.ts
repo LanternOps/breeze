@@ -527,6 +527,30 @@ describe('ApiProcessDrain: the last serving process, and cancel (#14262 review 2
     expect(drain.isDraining()).toBe(false);
   });
 
+  it('a registry refresh read while the claim is in flight carries the old generation, so it cannot undo the claim', async () => {
+    const f = fleet();
+    let answer!: (v: { servingPeers: string[] }) => void;
+    let seenDuringClaim: number | null = null;
+    drain = controller(f, {
+      registry: servingRegistry(({ generation }) => {
+        expect(generation).toBe(1);
+        // What a refresh publishing now would carry: below the claim's 1, which the registry keeps.
+        seenDuringClaim = drain!.servingGeneration();
+        return new Promise((resolve) => { answer = resolve; });
+      }),
+    });
+    const started = drain.startDrain({ windowMs: 0 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seenDuringClaim).toBe(0);
+    expect(drain.servingGeneration()).toBe(0);
+    expect(drain.isDraining()).toBe(false);
+    answer({ servingPeers: ['api-1'] });
+    await started;
+    // The flip to draining and the claim's generation land together.
+    expect(drain.isDraining()).toBe(true);
+    expect(drain.servingGeneration()).toBe(1);
+  });
+
   it('a shutdown that begins while the claim is in flight wins: the drain is refused', async () => {
     const f = fleet();
     let answer!: (v: { servingPeers: string[] }) => void;

@@ -232,10 +232,13 @@ export class ApiProcessDrain {
       const force = opts.force === true;
       this.refuseDrainLocally();
       if (this.isDraining()) return { started: false, status: this.status() };
-      // Above every status published so far, whatever the claim does: a claim
-      // whose answer was lost may still have written it.
+      // The claim writes `draining` at a generation above every status
+      // published so far. This process keeps publishing the old one until the
+      // claim answers, so a refresh read meanwhile lands below it and cannot
+      // undo it. Then it moves to the claim's generation whatever happened: a
+      // claim whose answer was lost may still have written, and the next
+      // publish (serving, if refused) must win over that.
       const generation = this.generation + 1;
-      this.generation = generation;
       let servingPeers: string[] | null;
       try {
         ({ servingPeers } = await this.deps.servingRegistry.claimDrain({ generation, force }));
@@ -245,6 +248,8 @@ export class ApiProcessDrain {
           throw new DrainRefusedError('serving_state_unknown', 'the live-instance registry cannot say whether another API process serves; nothing changed (force drains anyway)');
         }
         servingPeers = null;
+      } finally {
+        this.generation = generation;
       }
       if (servingPeers !== null && servingPeers.length === 0 && !force) {
         throw new DrainRefusedError('last_serving_process', 'no other live API process serves: this one is the last; nothing changed (force drains anyway)');

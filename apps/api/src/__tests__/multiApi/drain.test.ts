@@ -282,6 +282,8 @@ describe('operator drain of one API process (#14262)', () => {
   });
 
   it('cancel: a drain that has not finished closes nothing more and the process serves again; cancel twice changes nothing', async () => {
+    const cancelRows = () => Number(sql(`select count(*) from audit_logs where action = 'api_process.drain_cancel' and result = 'success' and details->>'slot' = 'api-2'`));
+    const rowsBefore = cancelRows();
     const agents = await Promise.all(Array.from({ length: 3 }, () => SimAgent.enroll(PROXY, key).then((a) => { opened.push(a); return a; })));
     for (const agent of agents) await agent.connect(API_2);
     await eventually('the leases name api-2', 15_000, async () =>
@@ -300,8 +302,8 @@ describe('operator drain of one API process (#14262)', () => {
     await eventually('the registry to hear the cancel', 15_000, async () => (await publishedServing(redis, api2Instance)) === 'ok' || undefined);
 
     expect(drainCli(API_2_CONTAINER, 'cancel')).toMatchObject({ cancelled: false, from: 'idle' });
-    await eventually('the cancel audit row', 15_000, async () =>
-      Number(sql(`select count(*) from audit_logs where action = 'api_process.drain_cancel' and result = 'success' and details->>'slot' = 'api-2'`)) >= 2 || undefined);
+    // Both cancels are audited, the one that changed nothing included.
+    await eventually('the cancel audit rows', 15_000, async () => cancelRows() >= rowsBefore + 2 || undefined);
     for (const agent of agents) agent.close();
   });
 
@@ -323,6 +325,11 @@ describe('operator drain of one API process (#14262)', () => {
   });
 
   it('refuses to drain the last serving process (409, nothing changes), and force drains it, audited as forced', async () => {
+    const drainRows = (result: string, extra: string) => Number(sql(
+      `select count(*) from audit_logs where action = 'api_process.drain' and result = '${result}' and details->>'slot' = 'api-2' and ${extra}`,
+    ));
+    const refusedBefore = drainRows('failure', `details->>'reason' = 'last_serving_process'`);
+    const forcedBefore = drainRows('success', `details->>'force' = 'true'`);
     try {
       expect(drainCli(API_1_CONTAINER, 'drain', '--window-ms', '0')).toMatchObject({ slot: 'api-1', started: true });
       await eventually('the registry to hear api-1 draining', 10_000, async () => (await publishedServing(redis, api1Instance)) === 'draining' || undefined);
@@ -335,14 +342,14 @@ describe('operator drain of one API process (#14262)', () => {
       expect(drainCli(API_2_CONTAINER, 'status').status).toMatchObject({ state: 'idle', draining: false });
       expect(await publishedServing(redis, api2Instance)).toBe('ok');
       await eventually('the refusal audit row', 15_000, async () =>
-        Number(sql(`select count(*) from audit_logs where action = 'api_process.drain' and result = 'failure' and details->>'slot' = 'api-2' and details->>'reason' = 'last_serving_process'`)) >= 1 || undefined);
+        drainRows('failure', `details->>'reason' = 'last_serving_process'`) > refusedBefore || undefined);
 
       const forced = drainCliResult(API_2_CONTAINER, 'drain', '--window-ms', '0', '--force');
       expect(forced.code).toBe(0);
       expect(forced.first).toMatchObject({ started: true, force: true, servingPeers: [] });
       expect(await servingStatus(API_2)).toEqual({ code: 503, status: 'draining' });
       await eventually('the forced audit row', 15_000, async () =>
-        Number(sql(`select count(*) from audit_logs where action = 'api_process.drain' and result = 'success' and details->>'slot' = 'api-2' and details->>'force' = 'true'`)) >= 1 || undefined);
+        drainRows('success', `details->>'force' = 'true'`) > forcedBefore || undefined);
     } finally {
       drainCliResult(API_2_CONTAINER, 'cancel');
       drainCliResult(API_1_CONTAINER, 'cancel');
