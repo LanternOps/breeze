@@ -168,6 +168,15 @@ export type McpExemptReason =
    */
   | 'human_only_oem_updates'
   /**
+   * Broken installs (#14129): apps a winget update left missing on a device.
+   * Repair reinstalls the version the device had and Re-check asks the agent
+   * to look again; both are MFA-gated and audited, in an interactive session
+   * with a person choosing the device. The spec (§12) puts no AI in this path:
+   * broken installs reach the AI later only as read evidence of the patch
+   * agent (services/aiAgents/patchEvidence.ts), never as a repair tool.
+   */
+  | 'human_only_package_repair'
+  /**
    * The chat / script-builder session transport itself (sessions, messages,
    * interrupt, approve-plan). This is the plumbing the AI features run over,
    * not a tool surface an AI agent calls (W05 gap triage).
@@ -538,6 +547,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'devices/networkIsolation.ts': { tools: ['execute_containment', 'release_containment'] },
   'agents/isolationVerify.ts': { exempt: 'agent_transport' },
   'devices/forceReboot.ts': { exempt: 'human_only_force_reboot', note: 'Force reboot now: closes running apps; step-up bound to one device.' },
+  'devices/brokenInstalls.ts': { exempt: 'human_only_package_repair', note: 'Broken installs list, Repair, Re-check and Dismiss (#14131); Repair and Re-check require MFA. No AI tool by design (#14129 spec §12); broken installs reach the AI later only as patch-agent read evidence.' },
   'devices/oemUpdates.ts': { exempt: 'human_only_oem_updates', note: 'Run vendor updates (BIOS, firmware, drivers through the maker\'s tool) plus its status and history reads; no AI tool in v1 (#11065 Decision 9).' },
   'oemUpdates/fleet.ts': { exempt: 'human_only_oem_updates', note: 'Vendor updates fleet read: counts and the device list behind the Patches tab. Read-only; no AI tool in v1 (#11065 Decision 9).' },
   'devices/moveOrg.ts': { exempt: 'human_only_tenant_restructure', note: 'Cross-tenant device move -- rewrites which tenant owns the device.' },

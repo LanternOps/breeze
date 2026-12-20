@@ -121,6 +121,9 @@ export const FANOUT_MODULES: Record<string, { guards: number; reason: string }> 
   'services/subjectAlertOutbox.ts': { guards: 1, reason: 'device lookup carries the parked-device predicate' },
   'services/unifi/unifiCollectorService.ts': { guards: 1, reason: '1 guarded site' },
   'services/wakeOnLan.ts': { guards: 2, reason: '2 guarded sites' },
+  // #14129: broken installs (apps a winget update left missing).
+  'jobs/brokenInstallSweep.ts': { guards: 2, reason: 'the broken-install sweep queues verify_packages for devices with an open record or an unsettled install; both selectors leave parked devices out' },
+  'services/patchOutcomes/alerts.ts': { guards: 2, reason: '"App missing after update": the deferred-alert pass leaves parked devices out, and the raise of one record skips any device alert evaluation does not run on (parked, Quick Support, org not active)' },
 };
 
 // services/wakeAttempts.ts is ledger-only: it neither reads devices nor selects

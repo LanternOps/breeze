@@ -32,11 +32,23 @@ const queueVerify: QueueVerify = async (device, packages) => {
   return true;
 };
 
-async function seedDevice(fields: Partial<typeof devices.$inferInsert> = {}) {
+/** Only enrollment admission may create a device in a holding org (`breeze_guard_device_unassigned_pool_membership`). */
+async function createParkedDevice(orgId: string, siteId: string): Promise<{ id: string }> {
+  return getTestDb().transaction(async (tx) => {
+    await tx.execute(sql`SELECT set_config('breeze.parked_device_admission', 'enrollment', true)`);
+    const [row] = await tx.insert(devices).values({
+      orgId, siteId, agentId: `parked-${randomUUID()}`, hostname: `parked-${randomUUID().slice(0, 8)}`,
+      osType: 'windows', osVersion: '11', architecture: 'amd64', agentVersion: '2.0.0',
+    }).returning({ id: devices.id });
+    return row!;
+  });
+}
+
+async function seedDevice(fields: Partial<typeof devices.$inferInsert> = {}, orgType?: 'unassigned_pool') {
   const partner = await createPartner();
-  const org = await createOrganization({ partnerId: partner.id });
+  const org = await createOrganization({ partnerId: partner.id, ...(orgType ? { type: orgType } : {}) });
   const site = await createSite({ orgId: org.id });
-  const { id } = await createDevice({ orgId: org.id, siteId: site.id });
+  const { id } = orgType ? await createParkedDevice(org.id, site.id) : await createDevice({ orgId: org.id, siteId: site.id });
   await getTestDb().update(devices).set({ status: 'online', agentVersion: '9.9.9', ...fields }).where(eq(devices.id, id));
   return { orgId: org.id, deviceId: id };
 }
@@ -157,6 +169,14 @@ describe('broken-install sweep (#14129 W2a Task 9)', () => {
     await runBrokenInstallSweepOnce(new Date(), { queueVerify: flaky });
     expect(askedFor(good.deviceId)).toHaveLength(1);
     expect(await nextVerify(badRec.id)).toEqual(before);
+  });
+
+  runDb('a device parked in its partner\'s holding org is never asked to verify', async () => {
+    const d = await seedDevice({}, 'unassigned_pool');
+    await openRecord(d, 2 * HOUR, 'Parked.App');
+    await outcomeRow(d, { outcome: 'unverified', interrupted: true, packageId: 'Parked.Interrupted' });
+    await runBrokenInstallSweepOnce(new Date(), { queueVerify });
+    expect(askedFor(d.deviceId)).toHaveLength(0);
   });
 });
 

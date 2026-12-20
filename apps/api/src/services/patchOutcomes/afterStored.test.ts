@@ -9,12 +9,10 @@ vi.mock('./alerts', () => ({
   resolveAppMissingAlert: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('../sentry', () => ({ captureException: vi.fn() }));
-vi.mock('./queueVerify', () => ({ MAX_VERIFY_PACKAGES: 50, queueVerifyPackages: vi.fn().mockResolvedValue(true) }));
 
 import { publishEvent } from '../eventBus';
 import { emitAppMissingAlert, resolveAppMissingAlert } from './alerts';
 import { afterOutcomesStored } from './afterStored';
-import { queueVerifyPackages } from './queueVerify';
 import type { BrokenInstallChange } from './brokenInstalls';
 import type { StoredOutcome } from './ingest';
 
@@ -101,40 +99,6 @@ describe('afterOutcomesStored (#14129 W2a Task 7)', () => {
       ...base, outcomes: [outcome({})], changes: [change({ change: 'opened' })],
     })).resolves.toBeUndefined();
     expect(emitAppMissingAlert).toHaveBeenCalledWith({ recordId: 'rec-1' });
-  });
-
-  it('an interrupted install asks the device to verify those packages straight away, once per command', async () => {
-    await afterOutcomesStored({
-      ...base,
-      outcomes: [
-        outcome({ id: 'a', interrupted: true, outcome: 'unverified', reportedStatus: 'failed' }),
-        outcome({ id: 'b', interrupted: true, outcome: 'unverified', reportedStatus: 'failed', key: { provider: 'winget', packageId: 'Git.Git' } }),
-        outcome({ id: 'c', interrupted: false }),
-        outcome({ id: 'd', interrupted: true, bound: false, key: { provider: 'winget', packageId: 'Not.Bound' } }),
-      ],
-      changes: [],
-    });
-    expect(queueVerifyPackages).toHaveBeenCalledTimes(1);
-    expect(queueVerifyPackages).toHaveBeenCalledWith({ id: 'dev-1', orgId: 'org-1' }, [
-      { provider: 'winget', packageId: 'Zoom.Zoom' },
-      { provider: 'winget', packageId: 'Git.Git' },
-    ]);
-  });
-
-  it('an interrupted row a verify settled does not ask again', async () => {
-    await afterOutcomesStored({
-      ...base, commandType: 'verify_packages',
-      outcomes: [outcome({ interrupted: true, outcome: 'unverified' })],
-      changes: [],
-    });
-    expect(queueVerifyPackages).not.toHaveBeenCalled();
-  });
-
-  it('a failed verify queue does not reject', async () => {
-    vi.mocked(queueVerifyPackages).mockRejectedValueOnce(new Error('queue down'));
-    await expect(afterOutcomesStored({
-      ...base, outcomes: [outcome({ interrupted: true, outcome: 'unverified' })], changes: [],
-    })).resolves.toBeUndefined();
   });
 
   it('a record opened and closed by the same result publishes no install_broken and raises no alert', async () => {

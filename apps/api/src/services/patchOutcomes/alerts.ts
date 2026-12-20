@@ -1,8 +1,10 @@
 import { and, asc, eq, inArray, isNotNull, isNull, lte, ne, sql } from 'drizzle-orm';
 import { PATCH_ALERT_CATEGORY } from '@breeze/shared';
 import { db } from '../../db';
-import { alerts, deviceBrokenInstalls, devices } from '../../db/schema';
+import { alerts, deviceBrokenInstalls, devices, organizations } from '../../db/schema';
 import { createAlert, resolveAlert } from '../alertService';
+import { isAlertEligibleDeviceRow } from '../alertSweepEligibility';
+import { notParkedDeviceCondition } from '../unassignedPool/selectorPredicate';
 import { checkDeviceMaintenanceWindow } from '../featureConfigResolver';
 import { ensurePatchAlertRule, runWithSystemDbAccess, type PatchAlertTemplateConfig } from '../patchAlerts';
 import { captureException } from '../sentry';
@@ -70,12 +72,26 @@ export async function emitAppMissingAlert(input: { recordId: string }): Promise<
           restoreResult: deviceBrokenInstalls.restoreResult,
           alertId: deviceBrokenInstalls.alertId,
           hostname: devices.hostname,
+          isEphemeral: devices.isEphemeral,
+          orgStatus: organizations.status,
+          orgType: organizations.type,
         })
         .from(deviceBrokenInstalls)
         .leftJoin(devices, eq(devices.id, deviceBrokenInstalls.deviceId))
+        .leftJoin(organizations, eq(organizations.id, devices.orgId))
         .where(eq(deviceBrokenInstalls.id, recordId))
         .limit(1);
       if (!rec || rec.status !== 'open' || rec.alertId) return 'skipped';
+      // Alerts are raised only for devices alert evaluation runs on: not one parked in its partner's
+      // holding org, a Quick Support device, or one in an org that is not active. The record stays
+      // open and is tried again later, so the alert comes once the device is managed again.
+      if (!isAlertEligibleDeviceRow(rec)) {
+        await db
+          .update(deviceBrokenInstalls)
+          .set({ alertDeferredUntil: new Date(Date.now() + APP_MISSING_DEFER_MS) })
+          .where(and(eq(deviceBrokenInstalls.id, recordId), eq(deviceBrokenInstalls.status, 'open'), isNull(deviceBrokenInstalls.alertId)));
+        return 'skipped';
+      }
 
       const window = await checkDeviceMaintenanceWindow(rec.deviceId);
       if (window.active && window.suppressAlerts) {
@@ -207,10 +223,13 @@ export async function raiseDeferredAppMissingAlerts(now: Date = new Date()): Pro
   const due = await runWithSystemDbAccess(() => db
     .select({ id: deviceBrokenInstalls.id })
     .from(deviceBrokenInstalls)
+    .innerJoin(devices, eq(devices.id, deviceBrokenInstalls.deviceId))
     .where(and(
       eq(deviceBrokenInstalls.status, 'open'),
       isNull(deviceBrokenInstalls.alertId),
       lte(deviceBrokenInstalls.alertDeferredUntil, now),
+      // A parked device is left out here, so it never fills the batch.
+      notParkedDeviceCondition(),
     ))
     .orderBy(asc(deviceBrokenInstalls.alertDeferredUntil))
     .limit(DEFERRED_BATCH));

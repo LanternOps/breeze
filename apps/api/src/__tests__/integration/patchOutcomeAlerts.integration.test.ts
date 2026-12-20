@@ -7,9 +7,9 @@ import './setup';
 
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { db, withDbAccessContext, type DbAccessContext } from '../../db';
-import { alerts, deviceBrokenInstalls, deviceCommands } from '../../db/schema';
+import { alerts, deviceBrokenInstalls, deviceCommands, devices } from '../../db/schema';
 import { ingestPatchOutcomes } from '../../services/patchOutcomes/ingest';
 import { applyOutcomesToBrokenInstalls, dismissBrokenInstall } from '../../services/patchOutcomes/brokenInstalls';
 import {
@@ -45,11 +45,25 @@ const orgContext = (orgId: string): DbAccessContext => ({
   scope: 'organization', orgId, accessibleOrgIds: [orgId], accessiblePartnerIds: [], userId: null,
 });
 
-async function seedRecord(restore?: 'restored') {
+/** Only enrollment admission may create a device in a holding org (`breeze_guard_device_unassigned_pool_membership`). */
+async function createParkedDevice(orgId: string, siteId: string): Promise<{ id: string }> {
+  return getTestDb().transaction(async (tx) => {
+    await tx.execute(sql`SELECT set_config('breeze.parked_device_admission', 'enrollment', true)`);
+    const [row] = await tx.insert(devices).values({
+      orgId, siteId, agentId: `parked-${randomUUID()}`, hostname: `parked-${randomUUID().slice(0, 8)}`,
+      osType: 'windows', osVersion: '11', architecture: 'amd64', agentVersion: '2.0.0',
+    }).returning({ id: devices.id });
+    return row!;
+  });
+}
+
+async function seedRecord(restore?: 'restored', orgType?: 'unassigned_pool') {
   const partner = await createPartner();
-  const org = await createOrganization({ partnerId: partner.id });
+  const org = await createOrganization({ partnerId: partner.id, ...(orgType ? { type: orgType } : {}) });
   const site = await createSite({ orgId: org.id });
-  const { id: deviceId } = await createDevice({ orgId: org.id, siteId: site.id });
+  const { id: deviceId } = orgType
+    ? await createParkedDevice(org.id, site.id)
+    : await createDevice({ orgId: org.id, siteId: site.id });
   const ref = { id: randomUUID(), source: 'third_party', externalId: 'winget:Zoom.Zoom', title: 'Zoom' };
   const [command] = await getTestDb().insert(deviceCommands).values({
     deviceId, type: 'install_patches', status: 'sent', payload: { outcomeVerification: 1, patches: [ref] },
@@ -179,6 +193,14 @@ describe('App missing after update (#14129 W2a Task 6)', () => {
     expect(await resolveStaleAppMissingAlerts()).toBe(1);
     expect((await alertsFor(s.deviceId))[0]).toMatchObject({ status: 'resolved' });
     expect(await resolveStaleAppMissingAlerts()).toBe(0);
+  });
+
+  runDb('a device parked in its partner\'s holding org raises no alert, now or from the sweep', async () => {
+    const s = await seedRecord(undefined, 'unassigned_pool');
+    expect(await emitAppMissingAlert({ recordId: s.recordId })).toBe('skipped');
+    expect(await raiseDeferredAppMissingAlerts(new Date(Date.now() + 3 * HOUR))).toBe(0);
+    expect(await alertsFor(s.deviceId)).toHaveLength(0);
+    expect((await record(s.recordId)).status).toBe('open');
   });
 });
 

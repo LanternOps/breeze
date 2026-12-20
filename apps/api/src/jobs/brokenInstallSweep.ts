@@ -5,6 +5,7 @@ import { db, withSystemDbAccessContext } from '../db';
 import { deviceBrokenInstalls, devices } from '../db/schema';
 import { raiseDeferredAppMissingAlerts, resolveStaleAppMissingAlerts } from '../services/patchOutcomes/alerts';
 import { MAX_VERIFY_PACKAGES, queueVerifyPackages, type QueueVerify } from '../services/patchOutcomes/queueVerify';
+import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 import { getBullMQConnection } from '../services/redis';
 import { captureException } from '../services/sentry';
 import { attachWorkerObservability } from './workerObservability';
@@ -99,6 +100,8 @@ async function recheckOpenRecords(now: Date, queueVerify: QueueVerify): Promise<
       lte(deviceBrokenInstalls.nextVerifyAt, now),
       // In the query, so records on offline devices never fill the batch ahead of online ones.
       eq(devices.status, 'online'),
+      // A device parked in its partner's holding org is not managed: nothing is queued for it.
+      notParkedDeviceCondition(),
     ))
     .orderBy(asc(deviceBrokenInstalls.nextVerifyAt))
     .limit(BATCH));
@@ -149,6 +152,7 @@ async function settleUnjudgedInstalls(now: Date, queueVerify: QueueVerify): Prom
             OR (o.reboot_pending AND o.outcome IN ('unverified', 'unchanged') AND d.pending_reboot = false))
        AND d.status = 'online'
        AND d.org_id = o.org_id
+       AND ${notParkedDeviceCondition(sql.raw('d.org_id'))}
        -- A later install row (a settle, or a new install) already says what happened.
        AND NOT EXISTS (
          SELECT 1 FROM patch_install_outcomes later
