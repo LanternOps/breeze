@@ -2429,7 +2429,13 @@
       "policyWouldNotApplySameMode": "\"{{policy}}\" non si applicherebbe a nessun dispositivo di questa organizzazione, quindi non è stato modificato nulla. Ogni dispositivo segue un solo criterio software e {{winners}} prevale su tutti i dispositivi. Aggiungi invece il titolo a {{winner}} in Criteri software.",
       "theWinningConfigPolicy": "il criterio di configurazione che prevale",
       "nowOverridesPolicies": "\"{{policy}}\" ora prevale su {{names}} sui dispositivi di questa organizzazione.",
-      "defaultListNotLinked": "\"{{policy}}\" è stata salvata, ma non è stata collegata al criterio di configurazione predefinito di questa organizzazione: {{reason}}"
+      "defaultListNotLinked": "\"{{policy}}\" è stata salvata, ma non è stata collegata al criterio di configurazione predefinito di questa organizzazione: {{reason}}",
+      "addedToAllowlist": "\"{{name}}\" aggiunto all’elenco consentiti",
+      "addedToBlocklist": "\"{{name}}\" aggiunto all’elenco bloccati",
+      "statusCleared": "Stato del criterio di \"{{name}}\" cancellato",
+      "chooseOrganizationToChange": "Scegli un’organizzazione per modificarne gli elenchi software",
+      "filterByName": "Filtra questo elenco per nome del software...",
+      "tableLabel": "Titoli software"
     },
     "softwareInventoryView": {
       "failedToFetchSoftwareInventory": "Impossibile recuperare l'inventario software",

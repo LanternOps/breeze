@@ -2429,7 +2429,13 @@
       "policyWouldNotApplySameMode": "\"{{policy}}\" would apply to no devices in this organization, so nothing was changed. Each device follows one software policy, and {{winners}} wins on every device. Add the title to {{winner}} in Software Policies instead.",
       "theWinningConfigPolicy": "the winning configuration policy",
       "nowOverridesPolicies": "\"{{policy}}\" now takes precedence over {{names}} on this organization's devices.",
-      "defaultListNotLinked": "\"{{policy}}\" was saved, but it was not linked to this organization's default configuration policy: {{reason}}"
+      "defaultListNotLinked": "\"{{policy}}\" was saved, but it was not linked to this organization's default configuration policy: {{reason}}",
+      "addedToAllowlist": "\"{{name}}\" added to allowlist",
+      "addedToBlocklist": "\"{{name}}\" added to blocklist",
+      "statusCleared": "\"{{name}}\" policy status cleared",
+      "chooseOrganizationToChange": "Choose an organization to change its software lists",
+      "filterByName": "Filter this list by software name...",
+      "tableLabel": "Software titles"
     },
     "softwareInventoryView": {
       "failedToFetchSoftwareInventory": "Failed to fetch software inventory",

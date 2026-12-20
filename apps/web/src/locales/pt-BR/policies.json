@@ -2429,7 +2429,13 @@
       "policyWouldNotApplySameMode": "\"{{policy}}\" não se aplicaria a nenhum dispositivo desta organização, então nada foi alterado. Cada dispositivo segue uma única política de software, e {{winners}} prevalece em todos os dispositivos. Em vez disso, adicione o título a {{winner}} em Políticas de software.",
       "theWinningConfigPolicy": "a política de configuração que prevalece",
       "nowOverridesPolicies": "\"{{policy}}\" agora prevalece sobre {{names}} nos dispositivos desta organização.",
-      "defaultListNotLinked": "\"{{policy}}\" foi salva, mas não foi vinculada à política de configuração padrão desta organização: {{reason}}"
+      "defaultListNotLinked": "\"{{policy}}\" foi salva, mas não foi vinculada à política de configuração padrão desta organização: {{reason}}",
+      "addedToAllowlist": "\"{{name}}\" adicionado à lista de permissões",
+      "addedToBlocklist": "\"{{name}}\" adicionado à lista de bloqueio",
+      "statusCleared": "Status da política de \"{{name}}\" limpo",
+      "chooseOrganizationToChange": "Escolha uma organização para alterar suas listas de software",
+      "filterByName": "Filtrar esta lista por nome do software...",
+      "tableLabel": "Títulos de software"
     },
     "softwareInventoryView": {
       "failedToFetchSoftwareInventory": "Falha ao buscar o inventário de software",
