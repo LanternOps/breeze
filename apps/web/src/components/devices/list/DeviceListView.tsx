@@ -436,8 +436,8 @@ export function DeviceListView(props: DeviceListViewProps) {
   onRowsLoadedRef.current = onRowsLoaded;
 
   // The server's count of each class for the current filter; a page turn that
-  // reuses the total keeps the last counts.
-  const [classCounts, setClassCounts] = useState<Record<DeviceRowClass, number> | null>(null);
+  // reuses the total keeps the last counts. Keyed by `listKey`, below.
+  const [classCountsFor, setClassCountsFor] = useState<{ key: string; counts: Record<DeviceRowClass, number> } | null>(null);
 
   // Live changes to rows on the page, by device id, until the page is read again.
   const [livePatches, setLivePatches] = useState<Record<string, LivePatch>>({});
@@ -464,10 +464,16 @@ export function DeviceListView(props: DeviceListViewProps) {
   const attentionShown = useRef(false);
   // The visible columns, for the CSV export.
   const visibleColumns = useRef<string[]>([]);
-  // The query, total and row ids of the page shown, for the CSV export.
-  const [shownPage, setShownPage] = useState<{ query: DeviceListQuery; total: number | null; rowIds: string[] } | null>(null);
+  // The query, total and row ids of the page shown, for the CSV export. Keyed by `listKey`, below.
+  const [shownPageFor, setShownPageFor] = useState<{ key: string; query: DeviceListQuery; total: number | null; rowIds: string[] } | null>(null);
   const presetFilter = preset?.filter ?? null;
   const sourceKey = JSON.stringify([include ?? null, presetFilter]);
+  const contextKey = `${context.scope}:${context.orgId ?? ''}`;
+  // The page and class counts belong to the organization and source they were
+  // read for: while another one loads, the last ones are not shown (#14506).
+  const listKey = JSON.stringify([contextKey, sourceKey]);
+  const shownPage = shownPageFor?.key === listKey ? shownPageFor : null;
+  const classCounts = classCountsFor?.key === listKey ? classCountsFor.counts : null;
   // Stable across renders while the ids are the same, so the source is not rebuilt.
   const scopeGroupKey = scopeGroupIds?.join(',') ?? '';
   const fixedGroupIds = useMemo(() => (scopeGroupKey ? scopeGroupKey.split(',') : undefined), [scopeGroupKey]);
@@ -490,8 +496,11 @@ export function DeviceListView(props: DeviceListViewProps) {
       load: async (query, signal) => {
         const page = await loadDevicePage(query, signal);
         // A superseded read is not on screen.
-        if (!signal?.aborted) reviewRef.current.onRows(query, page.rows);
-        if (page.classCounts) setClassCounts(page.classCounts as Record<DeviceRowClass, number>);
+        const current = !signal?.aborted;
+        if (current) reviewRef.current.onRows(query, page.rows);
+        if (current && page.classCounts) {
+          setClassCountsFor({ key: listKey, counts: page.classCounts as Record<DeviceRowClass, number> });
+        }
         for (const row of page.rows) seenRows.current.set(row.rowId, row);
         // The server's rows are newer than any live change to them.
         setLivePatches((prev) => {
@@ -500,19 +509,22 @@ export function DeviceListView(props: DeviceListViewProps) {
           for (const row of page.rows) delete next[row.id];
           return next;
         });
-        setShownPage((prev) => ({
-          query,
-          // A page turn that reuses the total keeps the last one.
-          total: page.total ?? prev?.total ?? null,
-          rowIds: page.rows.map((row) => row.rowId),
-        }));
+        if (current) {
+          setShownPageFor((prev) => ({
+            key: listKey,
+            query,
+            // A page turn that reuses the total keeps the last one, of this list only.
+            total: page.total ?? (prev?.key === listKey ? prev.total : null),
+            rowIds: page.rows.map((row) => row.rowId),
+          }));
+        }
         // The attention counts are read only for a page that shows the column.
         setPageDeviceIds(attentionShown.current ? page.rows.filter((row) => row.class === 'agent').map((row) => row.id) : []);
         onRowsLoadedRef.current?.(page.rows);
         return page;
       },
     }),
-    [context, presetFilter, includeDecommissioned, include, fixedGroupIds, staticRows, agentOnly, defaultClass],
+    [context, presetFilter, includeDecommissioned, include, fixedGroupIds, staticRows, agentOnly, defaultClass, listKey],
   );
 
   const attention = useDeviceAttentionCounts(pageDeviceIds, pageDeviceIds.length > 0);
@@ -586,7 +598,6 @@ export function DeviceListView(props: DeviceListViewProps) {
   useEffect(() => setPendingMatching((prev) => (prev?.decision ? null : prev)), [review.selectionKey]);
   // Another organization, or other projection arguments: an answer still on its
   // way, or waiting for the user's confirm, is of the set being left.
-  const contextKey = `${context.scope}:${context.orgId ?? ''}`;
   useEffect(() => {
     matchingSeq.current += 1;
     setPendingMatching(null);
@@ -928,17 +939,18 @@ export function DeviceListView(props: DeviceListViewProps) {
 
   const renderGrid = (rows: DeviceRow[]) => {
     if (!gridCard) return null;
-    const captions = linkGroups.gridCaptions(rows);
     return (
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" data-testid={`${testId}-grid`}>
         {rows.map((row) => {
-          const caption = captions.get(row.id);
-          if (caption === undefined) return gridCard(row);
-          // A grouped device follows its group's lead, with a small caption naming it (#14460, #14464).
+          const parts = linkGroups.gridParts(row.id);
+          if (parts === undefined) return gridCard(row);
+          // A VM host carries its guests' toggle; a grouped device follows its
+          // group's lead, with a small caption naming it (#14460, #14464, #14506).
           return (
             <div key={row.rowId} className="space-y-1">
-              {caption}
+              {parts.above}
               {gridCard(row)}
+              {parts.below}
             </div>
           );
         })}

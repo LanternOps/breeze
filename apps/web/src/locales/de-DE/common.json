@@ -2293,7 +2293,10 @@
         "empty": {
           "title": "Die Flotte ist sauber",
           "noMatchesTitle": "Keine passenden Befunde",
-          "body": "Derzeit passt kein Befund zu diesen Filtern."
+          "body": "Derzeit passt kein Befund zu diesen Filtern.",
+          "orgTitle": "{{name}} hat keine Befunde",
+          "orgTitleNameless": "Diese Organisation hat keine Befunde",
+          "bodyClean": "Derzeit keine offenen oder bestätigten Befunde."
         },
         "errors": {
           "loadFailed": "Flotten-Befunde konnten nicht geladen werden",
@@ -2351,6 +2354,11 @@
         },
         "resolutionReasons": {
           "sourceCleared": "das zugrunde liegende Signal ist verschwunden"
+        },
+        "sourceKinds": {
+          "metric_anomaly_episode": "Metrikanomalie",
+          "log_correlation": "Protokollkorrelation",
+          "device_reliability": "Gerätezuverlässigkeit"
         }
       },
       "FixPicker": {
@@ -2961,6 +2969,10 @@
         "hasDrift": "Mit Abweichung",
         "kfmFolders": "Gemeldete KFM-Ordner",
         "kfmRedirected": "Umgeleitete KFM-Ordner"
+      },
+      "driftReasons": {
+        "not_mounted": "Nicht eingebunden",
+        "not_mounted_ambiguous": "Nicht eingebunden (mehrere Bibliotheken haben diesen Namen)"
       }
     }
   },

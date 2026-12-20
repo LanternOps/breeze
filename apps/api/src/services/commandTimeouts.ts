@@ -295,6 +295,9 @@ const LONG_TIMEOUT_TYPES = new Set<string>([
   // #14534: an update downloads and installs like an install does.
   CommandTypes.SOFTWARE_UPDATE,
   CommandTypes.INSTALL_PATCHES,
+  // #14130: a verify can settle snapshots and restore; a repair installs.
+  CommandTypes.VERIFY_PACKAGES,
+  CommandTypes.REPAIR_PACKAGE,
   // BACKUP_VERIFY / BACKUP_TEST_RESTORE are not here: their budget scales with
   // the snapshot (BACKUP_VERIFY_COMMAND_TYPES below).
   CommandTypes.BACKUP_CLEANUP,

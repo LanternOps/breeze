@@ -91,9 +91,15 @@ vi.mock('../db/schema', () => ({
     id: 'patchPolicies.id',
     kind: 'patchPolicies.kind',
   },
+  devicePatches: {
+    deviceId: 'devicePatches.deviceId',
+    patchId: 'devicePatches.patchId',
+    availableVersion: 'devicePatches.availableVersion',
+  },
   devices: {
     id: 'devices.id',
     orgId: 'devices.orgId',
+    agentVersion: 'devices.agentVersion',
     osType: 'devices.osType',
   },
   deviceCommands: {},
@@ -170,6 +176,8 @@ function createSelectChain(rows: any[] = []) {
 function createWhereSelectChain(rows: any[] = []) {
   const chain: any = {};
   chain.from = vi.fn(() => chain);
+  // The install's patch-record read joins this device's device_patches row (#14129).
+  chain.leftJoin = vi.fn(() => chain);
   chain.where = vi.fn(() => Promise.resolve(rows));
   return chain;
 }
@@ -366,6 +374,7 @@ describe('install_patches restore-point stamping (#4756)', () => {
     vi.mocked(db.select).mockImplementationOnce((() => {
       const chain: any = {};
       chain.from = vi.fn(() => chain);
+      chain.leftJoin = vi.fn(() => chain);
       chain.where = vi.fn(() => Promise.reject(new Error('read failed')));
       return chain;
     }) as any);
@@ -382,5 +391,112 @@ describe('install_patches restore-point stamping (#4756)', () => {
     vi.mocked(buildRestorePointRequest).mockRejectedValueOnce(new Error('db down'));
     await runPrepared();
     expect(JSON.stringify(inserted)).toContain('error_resolving_restore_point');
+  });
+});
+
+// #14129 W2a Task 8: the executor builds its payload through the shared helper.
+describe('install_patches payload through buildInstallPatchesPayload (#14129)', () => {
+  const WINGET_APPROVED = [
+    { patchId: 'patch-w', externalId: 'winget:Zoom.Zoom', requiresReboot: false, category: 'application' },
+    { patchId: 'patch-1', externalId: 'KB5000001', requiresReboot: true, category: 'definitions' },
+  ];
+
+  let patchChain: any;
+
+  function primeMixed(agentVersion: string | null) {
+    vi.mocked(db.select)
+      .mockImplementationOnce(() => createSelectChain([{
+        id: 'job-1',
+        orgId: 'org-1',
+        status: 'running',
+        patches: { ringId: null, autoApprove: {} },
+        targets: { deviceIds: ['device-1'], deployment: { rebootPolicy: 'if_required', offlineBehavior: 'queue' } },
+      }]) as any)
+      .mockImplementationOnce(() => createSelectChain([{ id: 'device-1', osType: 'windows', agentVersion }]) as any)
+      .mockImplementationOnce(((fields: any) => {
+        patchSelectFields = fields;
+        return patchChain = createWhereSelectChain([
+          { id: 'patch-w', source: 'third_party', externalId: 'winget:Zoom.Zoom', title: 'Zoom', expectedVersion: '6.4.1.1234' },
+          { id: 'patch-1', source: 'microsoft', externalId: 'KB5000001', title: 'KB5000001', expectedVersion: null },
+        ]);
+      }) as any);
+    vi.mocked(db.select).mockImplementation(() => createSelectChain([]) as any);
+    vi.mocked(resolveApprovedPatchesForDevice).mockResolvedValueOnce(WINGET_APPROVED as any);
+  }
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    shared.processorRef = undefined;
+    shared.processorRefs = {};
+    patchSelectFields = undefined;
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(db.insert).mockImplementation(() => ({ values: vi.fn(() => Promise.resolve()) }) as any);
+    vi.mocked(db.update).mockImplementation(() => ({
+      set: vi.fn(() => ({
+        where: vi.fn(() =>
+          Object.assign(Promise.resolve([{ id: 'w0' }]), {
+            returning: vi.fn(() => Promise.resolve([{ id: 'w0' }])),
+          }),
+        ),
+      })),
+    }) as any);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('is today\'s payload plus the winget keys, with no outcomeVerification at the shipped minimum', async () => {
+    primeMixed('0.133.0');
+    vi.mocked(buildRestorePointRequest).mockResolvedValueOnce(null);
+    queuedOk();
+    await runPrepared();
+    // This device's own reported version, never the shared row's (COALESCE with patches.version).
+    expect(patchSelectFields.expectedVersion).toBe('devicePatches.availableVersion');
+    // The version is this device's: the device_patches join is pinned to the patch AND this device.
+    expect(patchChain.leftJoin).toHaveBeenCalledTimes(1);
+    const joinCondition = JSON.stringify(patchChain.leftJoin.mock.calls[0][1]);
+    expect(joinCondition).toContain('devicePatches.patchId');
+    expect(joinCondition).toContain('devicePatches.deviceId');
+    expect(joinCondition).toContain('device-1');
+    expect(lastPayload()).toEqual({
+      patchJobId: 'job-1',
+      patchIds: ['patch-w', 'patch-1'],
+      patches: [
+        {
+          // The executor has never sent a packageId; the helper does not add one.
+          id: 'patch-w', source: 'third_party', externalId: 'winget:Zoom.Zoom', title: 'Zoom',
+          expectedVersion: '6.4.1.1234', restoreOnMissing: true,
+        },
+        { id: 'patch-1', source: 'microsoft', externalId: 'KB5000001', title: 'KB5000001' },
+      ],
+    });
+  });
+
+  it('keeps the restore point and the per-device category beside the winget keys', async () => {
+    primeMixed('0.133.0');
+    vi.mocked(buildRestorePointRequest).mockResolvedValueOnce(BLOCK);
+    queuedOk();
+    await runPrepared();
+    expect(lastPayload().restorePoint).toEqual(BLOCK);
+    expect(lastPayload().patches[0]).toEqual({
+      id: 'patch-w', source: 'third_party', externalId: 'winget:Zoom.Zoom', title: 'Zoom',
+      category: 'application', expectedVersion: '6.4.1.1234', restoreOnMissing: true,
+    });
+    expect(lastPayload().patches[1]).toEqual({
+      id: 'patch-1', source: 'microsoft', externalId: 'KB5000001', title: 'KB5000001', category: 'definitions',
+    });
+    expect(lastPayload()).not.toHaveProperty('outcomeVerification');
+  });
+
+  it('adds outcomeVerification: 1 for an agent at or above the minimum', async () => {
+    const { PATCH_OUTCOME_MIN_AGENT_VERSION } = await import('@breeze/shared');
+    primeMixed(PATCH_OUTCOME_MIN_AGENT_VERSION);
+    vi.mocked(buildRestorePointRequest).mockResolvedValueOnce(null);
+    queuedOk();
+    await runPrepared();
+    expect(lastPayload().outcomeVerification).toBe(1);
   });
 });

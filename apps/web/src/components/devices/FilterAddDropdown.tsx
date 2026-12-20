@@ -1,6 +1,7 @@
 // "+ Add filter" popover. Lists all V2_FILTER_FIELDS grouped by category,
 // with a search-as-you-type box at top. Calls onSelect(field) when user picks.
 import type { ReactNode } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -44,6 +45,17 @@ export function FilterAddDropdown({ onSelect, renderTrigger, align = 'left', onC
 
   useClickOutside(open, containerRef, () => setOpen(false));
 
+  // Escape closes only this popover (not an enclosing drawer) and hands focus
+  // back to the trigger, which `renderTrigger` does not expose a ref for.
+  const onPopoverKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    setOpen(false);
+    setQ('');
+    containerRef.current?.querySelector<HTMLElement>('button')?.focus();
+  };
+
   // Subscribed (not just read) so the field list re-renders once #6594's
   // GET /custom-fields resolves — getAllFilterFields() itself reads a plain
   // module cache with no signal of its own, so useMemo needs a reactive
@@ -86,7 +98,7 @@ export function FilterAddDropdown({ onSelect, renderTrigger, align = 'left', onC
       )}
 
       {open && (
-        <div className={`absolute top-9 z-30 w-80 rounded-md border bg-popover shadow-lg ${align === 'right' ? 'right-0' : 'left-0'}`} role="dialog">
+        <div className={`absolute top-9 z-30 w-80 rounded-md border bg-popover shadow-lg ${align === 'right' ? 'right-0' : 'left-0'}`} role="dialog" onKeyDown={onPopoverKeyDown}>
           <div className="flex items-center gap-2 border-b px-3 py-2">
             <Search className="h-4 w-4 text-muted-foreground" />
             <input

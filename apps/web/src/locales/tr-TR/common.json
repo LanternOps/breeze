@@ -2293,7 +2293,10 @@
         "empty": {
           "title": "Filo temiz",
           "noMatchesTitle": "Eşleşen bulgu yok",
-          "body": "Şu anda bu filtrelerle eşleşen bulgu yok."
+          "body": "Şu anda bu filtrelerle eşleşen bulgu yok.",
+          "orgTitle": "{{name}} için bulgu yok",
+          "orgTitleNameless": "Bu kuruluşun bulgusu yok",
+          "bodyClean": "Şu anda açık veya onaylanmış bulgu yok."
         },
         "errors": {
           "loadFailed": "Filo bulguları yüklenemedi",
@@ -2351,6 +2354,11 @@
         },
         "resolutionReasons": {
           "sourceCleared": "temel sinyal temizlendi"
+        },
+        "sourceKinds": {
+          "metric_anomaly_episode": "Metrik anomalisi",
+          "log_correlation": "Günlük korelasyonu",
+          "device_reliability": "Cihaz güvenilirliği"
         }
       },
       "FixPicker": {
@@ -2961,6 +2969,10 @@
         "hasDrift": "Sapması var",
         "kfmFolders": "Bildirilen KFM klasörleri",
         "kfmRedirected": "Yönlendirilen KFM klasörleri"
+      },
+      "driftReasons": {
+        "not_mounted": "Bağlı değil",
+        "not_mounted_ambiguous": "Bağlı değil (birden fazla kitaplık bu ada sahip)"
       }
     }
   },

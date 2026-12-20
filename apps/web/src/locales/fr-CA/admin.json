@@ -198,6 +198,12 @@
       "loading": "Chargement des dispositifs en quarantaine...",
       "refresh": "Actualiser",
       "retry": "Réessayer",
+      "success": {
+        "approve": "{{hostname}} approuvé.",
+        "approveNoName": "Appareil approuvé.",
+        "deny": "{{hostname}} refusé.",
+        "denyNoName": "Appareil refusé."
+      },
       "errors": {
         "fetch": "Impossible de récupérer les appareils en quarantaine",
         "generic": "Une erreur s’est produite",

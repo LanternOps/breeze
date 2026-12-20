@@ -176,13 +176,23 @@ and renames before merge if another migration lands first.
   "outcomeVerification": 1,              // W2a: only when agentSupportsPatchOutcomes(device.agentVersion)
   "patches": [{
     "id": "<patch uuid>", "source": "third_party", "externalId": "winget:Zoom.Zoom", "title": "…",
-    "packageId": "Zoom.Zoom",            // W2a: always present for a winget ref
-    "expectedVersion": "6.4.1.1234",     // W2a: omitted when the server has none
+    "packageId": "winget:Zoom.Zoom",     // unchanged: the caller's value, see below
+    "expectedVersion": "6.4.1.1234",     // W2a: THIS device's reported version; omitted when it reported none
     "restoreOnMissing": true,            // W2a
     "heldVersions": ["6.4.1.1234"]       // W3a: omitted when empty
   }]
 }
 ```
+
+**Per-device identity (corrected 2026-12-19, PR #14576).** `packageId` is not a W2a addition. It is
+whatever the creator already computed: the package id THIS device reported
+(`device_patches.reported_package_id`, so `winget:Zoom.Zoom`, or null), or no key at all (the patch job
+executor has never sent one). The payload helper never creates, rewrites or normalises `id`, `source`,
+`externalId` or `packageId`. It must never send a value derived from the shared `patches` row, which
+other tenants' devices write (`patchReportedIdentityPerTenant.integration.test.ts`). The agent resolves
+the package from the install id it already builds from `externalId`; it needs no new `packageId`.
+`expectedVersion` follows the same rule: only `device_patches.available_version` for this device,
+never `patches.version` and never `EFFECTIVE_PATCH_VERSION_SQL` (which falls back to the shared row).
 
 `repair_package`: `{ "outcomeVerification": 1, "provider": "winget", "packageId": "Zoom.Zoom",
 "version": "6.3.9.1100" /* omitted = latest */, "heldVersions": [] }`.
@@ -262,7 +272,9 @@ export function providerKeyString(key: ProviderKey): string;   // `${provider}:$
 ```
 
 `patchProviderKey` returns a key only when `externalId` starts with `winget:` and the remainder passes
-`providerPackageIdSchema`. `agentSupportsPatchOutcomes` copies `agentSupportsOemUpdates`
+`providerPackageIdSchema`. In the install payload it only classifies a ref as a verifiable winget
+package; nothing derived from it is written into the payload (see C1, per-device identity). The
+outcome, broken-install and hold tables do store the derived key. `agentSupportsPatchOutcomes` copies `agentSupportsOemUpdates`
 (`packages/shared/src/utils/oemUpdates.ts:19`, verified): fail closed on empty, `dev` or unparseable.
 
 ### C5. Tables (W2a)
@@ -306,7 +318,9 @@ false`, `interrupted boolean not null default false`, `reboot_pending boolean no
 ```ts
 // W2a  apps/api/src/services/patchOutcomes/installPayload.ts
 export type InstallPatchRefInput = { patchId: string; source: string; externalId: string | null;
-  title: string | null; category?: string | null; expectedVersion: string | null };
+  title: string | null; category?: string | null;
+  packageId?: string | null;        // THIS device's reported id, passed through untouched (null included)
+  expectedVersion: string | null }; // THIS device's reported version only; never the shared row's
 export type InstallPayloadDecision =
   | { ok: true; payload: Record<string, unknown> }
   | { ok: false; refused: Array<{ patchId: string; reason: 'held_version' | 'agent_too_old_for_held_package';
@@ -402,26 +416,56 @@ func systemReadPackageArgs(id string) []string
 func (p *SystemWingetProvider) ReadPackage(id string) PackageRead
 ```
 
-Starting arguments, to be confirmed by O1: `list --exact --id <id> --source winget
---accept-source-agreements --disable-interactivity` (no `--scope`: the unscoped retry exists because
-the machine-scope filter misses some installs). Timeout `systemWingetScanTimeout`.
+Arguments, confirmed by O1 (winget v1.29.380 as SYSTEM, 2026-12-19): `list --exact --id <id>
+--source winget --accept-source-agreements --disable-interactivity`. No `--scope`: with and without
+`--scope machine` stdout and exit code were byte-identical for every captured state (all test packages
+were machine scope, so this says nothing about user-scope installs). Timeout `systemWingetScanTimeout`.
+
+What the capture showed (fixtures under `agent/internal/patching/testdata/winget_verify/`):
+- "No installed package found" exits `0x8A150014`. An id the source does not know gives the same exit
+  code and the same bytes on `list`. Both are `absent`.
+- With an upgrade offered the header is `Name Id Version Available`. For a current package the
+  Available column is **absent**, not empty (`Name Id Version`). Output is UTF-8 without BOM, CRLF, no
+  spinner bytes; stderr was empty in every capture.
+- A warning line can precede the header (`Failed in attempting to update the source: winget`).
+- With the source unreachable winget answers from its cached index with exit 0. Only with the index
+  removed does it exit `0x8A15000F`.
+- With only Firefox ESR installed, `list --exact --id Mozilla.Firefox` exits 0 with one row whose Id
+  cell is exactly `Mozilla.Firefox` (Name `Mozilla Firefox ESR (x64 en-US)`): winget itself correlated
+  the installed app with the queried package, and the Id cell cannot reveal it.
+- The same release reads `24.09` from the EXE installer and `24.09.00.0` from the MSI one.
+- Localized output was not obtainable: with SYSTEM's UI language set to German, winget's output stayed
+  English byte for byte. No package with an `Unknown` / `< x` installed version was available.
 
 Rules:
-- `absent` only when the exit code is winget's "no installed package found" code. Copy that code from
-  the O1 capture into a named constant; do not write it from memory.
-- Exit 0 and exactly one parsed row whose Id equals `id` case-insensitively → `present`.
-- Anything else (runner error, other exit code, no table, no matching row, more than one row) → `unknown`.
-- Reuse `findColumnBoundaries` (`winget_parse.go:176`, reported) and add `extractListColumnsWithAvailable`.
-  Do not change `IsInstalled`.
+- `absent` only when the exit code is `0x8A150014` (named constant, copied from the capture).
+- Exit 0 and exactly one row whose Id cell equals `id` case-insensitively → `present`. The reader
+  reports what winget correlates and does not try to out-guess it (the ESR case above is `present`).
+  This cannot produce a false `missing`: the before-read records the Name cell, registry corroboration
+  matches Uninstall keys on that same Name, and `missing` still needs that key gone plus three negative
+  reads. Outcomes therefore describe the app winget associates with the id, the same association the
+  install path already acts on.
+- Anything else → `unknown`: runner error, any other exit code (`0x8A15000F` included), no table, a
+  header that does not parse (localized), no row, more than one row, a row whose Id cell is a
+  different, longer or truncated id.
+- Skip leading non-table lines: the header is the line directly above the dash separator.
+- Version strings are kept exactly as winget printed them (`Unknown` and `< x` included); nothing is
+  normalised.
+- Reuse `findColumnBoundaries`. The Id is located in the row itself and the Version/Available offsets
+  shifted by the same amount, so a non-ASCII Name cell does not break the read. Do not change
+  `IsInstalled`.
 
-- [ ] **Step 1:** Write `TestReadPackage*` from the O1 fixtures: `…UpgradeOffered` (present, both
-  versions set), `…Current` (present, `AvailableVersion == ""`), `…NotInstalled` (absent),
-  `…SourceError` (unknown), `…RunnerError` (unknown), `…SubstringIdIsNotAMatch` (a row for
-  `Zoom.ZoomRooms` when asked for `Zoom.Zoom` → unknown), `…LocalizedHeadersIsUnknown`.
-- [ ] **Step 2:** Run `go test ./internal/patching -run TestReadPackage -count=1`; expect FAIL (undefined).
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Re-run; expect PASS.
-- [ ] **Step 5:** Commit.
+- [x] **Step 1:** `TestReadPackage*` from the O1 fixtures: `…UpgradeOffered`, `…UpgradeOfferedMSIVersionStringKept`,
+  `…Current` (no Available column), `…NotInstalled`, `…NotInstalledUnsignedExitCode`,
+  `…UnknownIDIsAbsent`, `…LeadingWarningLineSkipped`, `…NotInstalledFromCacheIsAbsent`, `…SourceError`
+  (`0x8A15000F`), `…RunnerError`, `TestReadPackageMiscorrelatedRowIsPresent` (the ESR capture, with a
+  comment saying why), and `TestSystemReadPackageArgsMatchCapture`. From hand-written fixtures labelled
+  synthetic: `…DifferentIDRowIsUnknown`, `…LocalizedHeadersIsUnknown`
+  (`synthetic-localized-headers.stdout.txt`), `…UnknownVersionIsPresent`, `…LessThanVersionIsPresent`.
+- [x] **Step 2:** Run `go test ./internal/patching -run TestReadPackage -count=1`; expect FAIL (undefined).
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Re-run; expect PASS.
+- [x] **Step 5:** Commit.
 
 ### Task 2: Registry corroboration
 
@@ -928,19 +972,23 @@ siteId: string | null; deviceId: string; outcomes: StoredOutcome[]; changes: Bro
 Modify `jobs/patchJobExecutor.ts` (`:1619-1678`), `routes/devices/patches.ts` (`:650-765`),
 `services/vulnerabilityRemediation.ts` (`:762-767`). All reported.
 
-In this wave the helper never refuses: it adds `packageId`, `expectedVersion`, `restoreOnMissing`, and
-`outcomeVerification: 1` when `agentSupportsPatchOutcomes(agentVersion)`. Everything in `base` and
-every existing ref key passes through unchanged. Refs with no provider key are passed through as they are.
+In this wave the helper never refuses: on a winget ref it adds `expectedVersion` and
+`restoreOnMissing`, and at the top level `outcomeVerification: 1` when
+`agentSupportsPatchOutcomes(agentVersion)`. Everything in `base` and every existing ref key, `packageId`
+included, passes through unchanged (C1, per-device identity). Refs with no provider key get nothing added.
 
-- The executor selects `EFFECTIVE_PATCH_VERSION_SQL` (`services/patchReportedAttributes.ts:119-121`,
-  reported) as `expectedVersion` alongside its existing patch records.
+- Both creators select `device_patches.available_version` for this device as `expectedVersion` (the
+  executor through a left join pinned to the device). Not `EFFECTIVE_PATCH_VERSION_SQL`: it falls
+  back to the shared `patches.version`. *(Corrected 2026-12-19; the first draft said
+  `EFFECTIVE_PATCH_VERSION_SQL` and an added `packageId`.)*
 - The remediation payload today has `patchIds` and no `patches` (reported). It now sends `patches`
   too, built from the same columns the device route selects. Not checked: whether the agent can
   resolve a bare `patchIds` entry for winget today (`heartbeat.go:8731-8792`); the test below pins the
   new shape either way.
 
 - [ ] **Step 1:** Tests: with the constant at `999.0.0` the payload of each creator deep-equals today's
-  plus `packageId` / `expectedVersion` / `restoreOnMissing`, with **no** `outcomeVerification`; with
+  plus `expectedVersion` / `restoreOnMissing` on winget refs (and `packageId` exactly as the caller sent
+  it), with **no** `outcomeVerification`; a version left on the shared row is never sent; with
   the constant mocked to `0.1.0` it has `outcomeVerification: 1`; a Microsoft ref is unchanged;
   `base.patchJobId` and `base.restorePoint` survive; the remediation payload has a `patches` array.
 - [ ] **Step 2-4:** Red, implement, green; run the existing executor, device-patch-route and

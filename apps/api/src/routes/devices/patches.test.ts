@@ -976,6 +976,58 @@ describe('device patch routes', () => {
     );
   });
 
+  // #14129 W2a Task 8: the route builds its payload through the shared helper.
+  describe('winget refs through buildInstallPatchesPayload (#14129)', () => {
+    async function installWinget(agentVersion: string | undefined) {
+      vi.mocked(getDeviceWithOrgAndSiteCheck).mockResolvedValue({
+        id: DEVICE_ID, orgId: '11111111-1111-1111-1111-111111111111', agentVersion
+      } as any);
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectWhereResult([
+          {
+            id: PATCH_ID, source: 'third_party', externalId: 'winget:Zoom.Zoom',
+            packageId: 'winget:Zoom.Zoom', title: 'Zoom', expectedVersion: '6.4.1.1234'
+          }
+        ]) as any)
+        .mockReturnValueOnce(selectWhereResult([
+          { patchId: PATCH_ID, status: 'approved', ringId: null, updatedAt: null }
+        ]) as any);
+      vi.mocked(queueCommandForExecution).mockResolvedValue({
+        command: { id: 'cmd-install-w', status: 'sent' }
+      } as any);
+      const res = await app.request(`/devices/${DEVICE_ID}/patches/install`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ patchIds: [PATCH_ID] })
+      });
+      expect(res.status).toBe(200);
+      return vi.mocked(queueCommandForExecution).mock.calls.at(-1)![2] as Record<string, unknown>;
+    }
+
+    it('is today\'s payload plus expectedVersion and restoreOnMissing, with no outcomeVerification', async () => {
+      const payload = await installWinget('0.133.0');
+      expect(payload).toEqual({
+        patchIds: [PATCH_ID],
+        patches: [{
+          id: PATCH_ID,
+          source: 'third_party',
+          externalId: 'winget:Zoom.Zoom',
+          // Exactly what this device reported, untouched by the helper.
+          packageId: 'winget:Zoom.Zoom',
+          title: 'Zoom',
+          expectedVersion: '6.4.1.1234',
+          restoreOnMissing: true
+        }]
+      });
+    });
+
+    it('adds outcomeVerification: 1 for an agent at or above the minimum', async () => {
+      const { PATCH_OUTCOME_MIN_AGENT_VERSION } = await import('@breeze/shared');
+      const payload = await installWinget(PATCH_OUTCOME_MIN_AGENT_VERSION);
+      expect(payload.outcomeVerification).toBe(1);
+    });
+  });
+
   // Spec 4.6: an explicit action wins. Vendor updates narrow patch jobs only.
   it('a tech\'s manual install is unaffected by a vendor lane delivering that class', async () => {
     vi.mocked(getDeviceWithOrgAndSiteCheck).mockResolvedValue({ id: DEVICE_ID, orgId: '11111111-1111-1111-1111-111111111111' } as any);
@@ -1156,7 +1208,9 @@ describe('device patch routes', () => {
           source: 'third_party',
           externalId: 'winget:Google.Chrome',
           packageId: 'winget:Google.Chrome',
-          title: 'Google Chrome'
+          title: 'Google Chrome',
+          // #14129: the only key the payload helper adds to a winget ref with no reported version.
+          restoreOnMissing: true
         }]
       },
       { userId: USER_ID, preferHeartbeat: false }

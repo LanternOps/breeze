@@ -198,6 +198,12 @@
       "loading": "Carregando dispositivos em quarentena...",
       "refresh": "Atualizar",
       "retry": "Tentar novamente",
+      "success": {
+        "approve": "{{hostname}} aprovado.",
+        "approveNoName": "Dispositivo aprovado.",
+        "deny": "{{hostname}} negado.",
+        "denyNoName": "Dispositivo negado."
+      },
       "errors": {
         "fetch": "Falha ao buscar dispositivos em quarentena",
         "generic": "Ocorreu um erro",

@@ -1,6 +1,7 @@
 {
   "patchApprovalModal": {
     "title": "Examiner le correctif",
+    "unapproveTitle": "Retirer l'approbation du correctif",
     "close": "Fermer",
     "cancel": "Annuler",
     "deferUntil": "Reporter jusqu’au",

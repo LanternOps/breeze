@@ -112,6 +112,8 @@ export const FILTER_FIELDS: FilterFieldDefinition[] = [
   { key: 'networkIsolation.active', label: 'Network Isolated', category: 'core', type: 'boolean', operators: ['equals', 'notEquals'], description: 'Device has an unresolved network isolation episode' },
   { key: 'patches.pending', label: 'Has Pending Patches', category: 'core', type: 'boolean', operators: ['equals', 'notEquals'], description: 'Device has at least one pending patch' },
   { key: 'alerts.critical', label: 'Has Critical Alerts', category: 'core', type: 'boolean', operators: ['equals', 'notEquals'], description: 'Device has an active critical alert' },
+  // #14129: an open "missing app after update" record (device_broken_installs).
+  { key: 'hasBrokenInstall', label: 'App Missing After Update', category: 'core', type: 'boolean', operators: ['equals', 'notEquals'], description: 'Device has an app that went missing after an update and is still missing' },
   { key: 'system.rebootRequired', label: 'Reboot Required', category: 'core', type: 'boolean', operators: ['equals', 'notEquals'], description: 'Device OS reports a reboot is pending' },
   // #8611: online device whose log shipping has been failing for >= 30 min
   // (same verdict as deriveLogShipping; see logShippingFailingPredicate).

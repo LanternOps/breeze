@@ -182,6 +182,46 @@ describe('ObjectList: loading, states and paging', () => {
     expect(calls[2]!.query.sort).toEqual({ key: 'kind', dir: 'desc' });
   });
 
+  it('a sort changed from a later page goes back to page 1, in one request (#14316)', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await settle(calls[0]!, { rows: fruits(50), total: 120 });
+    fireEvent.click(screen.getByTestId('fruit-list-pager-page-2'));
+    await settle(calls[1]!, { rows: fruits(50, 50), total: null });
+    fireEvent.click(screen.getByTestId('fruit-list-table-sort-kind'));
+    expect(calls).toHaveLength(3);
+    expect(calls[2]!.query).toMatchObject({ page: 1, sort: { key: 'kind', dir: 'asc' } });
+    expect(window.location.hash).not.toContain('page=');
+  });
+
+  it('a sort chosen in the cards from a later page goes back to page 1 (#14316)', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await settle(calls[0]!, { rows: fruits(50), total: 120 });
+    fireEvent.click(screen.getByTestId('fruit-list-pager-page-2'));
+    await settle(calls[1]!, { rows: fruits(50, 50), total: null });
+    fireEvent.change(screen.getByTestId('fruit-list-cards-sort'), { target: { value: 'kind:desc' } });
+    expect(calls).toHaveLength(3);
+    expect(calls[2]!.query).toMatchObject({ page: 1, sort: { key: 'kind', dir: 'desc' } });
+    expect(window.location.hash).not.toContain('page=');
+  });
+
+  it('a deep link to page 2 with a saved sort still opens page 2 (#14316)', async () => {
+    window.localStorage.setItem(
+      'breeze.list.u1.fruit',
+      JSON.stringify({ v: 1, columns: [{ id: 'name', visible: true }, { id: 'kind', visible: true }], pageSize: 50, sort: { key: 'kind', dir: 'desc' } }),
+    );
+    window.history.replaceState(null, '', '/fruit#page=2');
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    // The saved sort is written into the link, and the page it named is kept.
+    expect(window.location.hash).toContain('sort=kind.desc');
+    expect(window.location.hash).toContain('page=2');
+    expect(calls.every((c) => c.query.page === 2)).toBe(true);
+    expect(calls.at(-1)!.query).toMatchObject({ page: 2, sort: { key: 'kind', dir: 'desc' } });
+  });
+
   it('writes the effective page size into the hash so a copied link carries it', async () => {
     const { source, calls } = serverSource();
     renderList({ source });
@@ -453,6 +493,37 @@ describe('ObjectList: a change of the source (sourceKey, #13852)', () => {
     await new Promise((resolve) => setTimeout(resolve, 350));
     expect(calls).toHaveLength(4);
     expect(calls[3]!.query).toMatchObject({ preset: 'ring-c', page: 1, includeTotal: true });
+  });
+
+  it('one change of a narrowing key from a later page sends one request, for page 1 (#14506)', async () => {
+    const calls: Deferred[] = [];
+    // A narrowing, as the review of a group's members: the query carries it, the source key does not change.
+    const narrowed = (narrow: string) => ({
+      ...ringSource('ring-a', calls),
+      toServerQuery: (state: ListQueryState): Query => ({ ...state, preset: `ring-a:${narrow}` }),
+    });
+    const props = (narrow: string): ObjectListProps<Fruit, Query> => ({
+      listId: 'fruit',
+      label: 'Fruit',
+      columns: COLUMNS,
+      defaultColumns: ['name', 'kind'],
+      source: narrowed(narrow),
+      sourceKey: 'ring-a',
+      narrowKey: narrow,
+      getRowId: (row) => row.id,
+      testId: 'fruit-list',
+    });
+    const view = render(<ObjectList {...props('')} />);
+    await settle(calls[0]!, { rows: fruits(50), total: 120 });
+    fireEvent.click(screen.getByTestId('fruit-list-pager-page-2'));
+    expect(calls).toHaveLength(2);
+    await settle(calls[1]!, { rows: fruits(50, 50), total: null });
+
+    view.rerender(<ObjectList {...props('pending')} />);
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(calls.slice(2).map((c) => c.query.page)).toEqual([1]);
+    expect(calls[2]!.query).toMatchObject({ preset: 'ring-a:pending', page: 1, includeTotal: true });
+    expect(window.location.hash).not.toContain('page=');
   });
 
   it('a late answer for the previous source is dropped, never shown under the next one', async () => {

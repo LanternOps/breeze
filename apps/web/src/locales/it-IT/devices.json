@@ -443,9 +443,9 @@
         "confirm": "Arresta"
       },
       "exitMaintenance": {
-        "title": "Esci dalla modalità manutenzione",
-        "message": "Vuoi davvero uscire dalla modalità manutenzione per {{hostname}}?",
-        "confirm": "Esci dalla manutenzione"
+        "title": "Termina manutenzione",
+        "message": "Terminare la manutenzione per {{hostname}}?",
+        "confirm": "Termina manutenzione"
       },
       "enterMaintenance": {
         "title": "Entra in modalità manutenzione",
@@ -2476,7 +2476,6 @@
     },
     "noOutput": "Nessun output",
     "output": "Output",
-    "queuedExpired": "Scaduto {{when}}",
     "queuedExpires": "Scade {{when}}",
     "refreshing": "Aggiornamento...",
     "runAgain": "Esegui di nuovo",
@@ -3032,6 +3031,7 @@
         "vendor": "Fornitore del software"
       },
       "logShippingFailing": "Invio dei log non riuscito",
+      "hasBrokenInstall": "App mancante dopo l'aggiornamento",
       "networkIsolation": {
         "active": "Isolato"
       },
@@ -3116,6 +3116,7 @@
         "vendor": "Fornitore del software"
       },
       "logShippingFailing": "Invio dei log non riuscito",
+      "hasBrokenInstall": "App mancante dopo l'aggiornamento",
       "networkIsolation": {
         "active": "Isolato"
       },
@@ -3217,6 +3218,7 @@
         "vendor": "Fornitore del software"
       },
       "logShippingFailing": "Invio dei log non riuscito",
+      "hasBrokenInstall": "App mancante dopo l'aggiornamento",
       "networkIsolation": {
         "active": "Isolato"
       },
@@ -5632,7 +5634,7 @@
       "runScript": "Esegui script",
       "deploySoftware": "Distribuisci software",
       "maintenanceOn": "Attiva manutenzione",
-      "maintenanceOff": "Disattiva manutenzione",
+      "maintenanceOff": "Termina manutenzione",
       "moveSite": "Sposta nella sede",
       "addToGroup": "Aggiungi al gruppo",
       "removeFromGroup": "Rimuovi dal gruppo",

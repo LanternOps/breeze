@@ -28,7 +28,7 @@ const LIST = 'encryption-list';
 const ORG_A = 'org-a';
 
 // The tiles' counts: the states and Not reported are the whole list (10).
-const TILES = { encrypted: 4, partial: 1, unencrypted: 2, notReported: 3, bitlocker: 4, filevault: 1, luks: 0, unknown: 0 };
+const TILES = { encrypted: 4, partial: 1, unencrypted: 2, notReported: 3, bitlocker: 3, filevault: 1, luks: 0, unknown: 0 };
 
 const device = (n: number, p: Partial<DeviceListSecurityStatusProjection>, over: Partial<DeviceSummary> = {}) =>
   summary(n, { orgId: ORG_A, orgName: 'Alpha Org', projections: { securityStatus: securityStatusFixture(p) }, ...over });
@@ -269,10 +269,12 @@ describe('EncryptionPage on the shared device list', () => {
     expect(screen.getByTestId('encryption-state-partial')).toHaveTextContent('1');
     expect(screen.getByTestId('encryption-state-unencrypted')).toHaveTextContent('2');
     expect(screen.getByTestId('encryption-state-not-reported')).toHaveTextContent('Not reported3');
-    expect(screen.getByTestId('encryption-method-bitlocker')).toHaveTextContent('4');
+    expect(screen.getByTestId('encryption-method-bitlocker')).toHaveTextContent('3');
     // Method none is exactly an unencrypted device.
     expect(screen.getByTestId('encryption-method-none')).toHaveTextContent('2');
     expect(screen.getByTestId('encryption-method-unknown')).toHaveTextContent('Unknown0');
+    // Other is what the named methods leave of the encrypted and partial devices: 4 + 1 - 3 - 1 - 0 - 0.
+    expect(screen.getByTestId('encryption-method-other')).toHaveTextContent('Other1');
     // The endpoint's summary is not read: one counts request, over the list's query.
     expect(server.calls.filter((c) => c.url.startsWith('/security/'))).toEqual([]);
     const [request, ...more] = countsCalls(server);

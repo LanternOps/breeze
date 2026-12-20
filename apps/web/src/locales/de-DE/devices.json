@@ -447,9 +447,9 @@
         "confirm": "Herunterfahren"
       },
       "exitMaintenance": {
-        "title": "Wartungsmodus beenden",
-        "message": "Soll der Wartungsmodus für {{hostname}} wirklich beendet werden?",
-        "confirm": "Wartungsmodus beenden"
+        "title": "Wartung beenden",
+        "message": "Wartung für {{hostname}} beenden?",
+        "confirm": "Wartung beenden"
       },
       "enterMaintenance": {
         "title": "Wartungsmodus aktivieren",
@@ -2476,7 +2476,6 @@
     },
     "noOutput": "Keine Ausgabe",
     "output": "Ausgabe",
-    "queuedExpired": "Abgelaufen {{when}}",
     "queuedExpires": "Läuft {{when}} ab",
     "refreshing": "Wird aktualisiert...",
     "runAgain": "Erneut ausführen",
@@ -3032,6 +3031,7 @@
         "vendor": "Softwareanbieter"
       },
       "logShippingFailing": "Log-Übertragung fehlerhaft",
+      "hasBrokenInstall": "App nach Update fehlt",
       "networkIsolation": {
         "active": "Isoliert"
       },
@@ -3116,6 +3116,7 @@
         "vendor": "Softwareanbieter"
       },
       "logShippingFailing": "Log-Übertragung fehlerhaft",
+      "hasBrokenInstall": "App nach Update fehlt",
       "networkIsolation": {
         "active": "Isoliert"
       },
@@ -3217,6 +3218,7 @@
         "vendor": "Softwareanbieter"
       },
       "logShippingFailing": "Log-Übertragung fehlerhaft",
+      "hasBrokenInstall": "App nach Update fehlt",
       "networkIsolation": {
         "active": "Isoliert"
       },
@@ -5632,7 +5634,7 @@
       "runScript": "Skript ausführen",
       "deploySoftware": "Software bereitstellen",
       "maintenanceOn": "Wartung aktivieren",
-      "maintenanceOff": "Wartung deaktivieren",
+      "maintenanceOff": "Wartung beenden",
       "moveSite": "An Standort verschieben",
       "addToGroup": "Zur Gruppe hinzufügen",
       "removeFromGroup": "Aus Gruppe entfernen",

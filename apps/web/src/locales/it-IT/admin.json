@@ -198,6 +198,12 @@
       "loading": "Caricamento dispositivi in quarantena...",
       "refresh": "Aggiorna",
       "retry": "Riprova",
+      "success": {
+        "approve": "{{hostname}} approvato.",
+        "approveNoName": "Dispositivo approvato.",
+        "deny": "{{hostname}} rifiutato.",
+        "denyNoName": "Dispositivo rifiutato."
+      },
       "errors": {
         "fetch": "Impossibile recuperare i dispositivi in quarantena",
         "generic": "Si è verificato un errore",

@@ -106,6 +106,7 @@ export function escapeLikePattern(value: string): string {
 // | status/watchdogStatus/isHeadless/uptimeSeconds/lastSeenIp | agent-reported device state         | allowed           |
 // | patches.pending/alerts.critical/system.rebootRequired | derived server-side signals, not a raw agent string | allowed |
 // | logShippingFailing             | derived from the agent's own heartbeat `logShipping` report (`devices.log_shipping_*`, #8607); the device chooses what it reports, so it can opt itself in or out of the set at will | refused |
+// | hasBrokenInstall               | an open `device_broken_installs` row (#14129), opened from the agent's own install-outcome report (`missing`); the device can report its way into the set | refused |
 //
 // A per-group acknowledged override (letting an admin explicitly accept a
 // self-reported field for one specific group) is intentionally NOT built
@@ -149,6 +150,9 @@ const EXECUTION_REFUSED_AGENT_FIELDS: ReadonlySet<string> = new Set([
   // agent-reported log-shipping health (#8611): an observational signal the
   // device's own heartbeat drives — never an execution-targeting key.
   'logShippingFailing',
+  // #14129: an open broken-install record is opened from the agent's own
+  // install-outcome report, so the device can put itself in the set.
+  'hasBrokenInstall',
 ]);
 
 export function isAgentReportedFilterField(fieldKey: string): boolean {
@@ -358,9 +362,13 @@ export function buildConditionSQL(condition: FilterCondition): SQL<unknown> {
   // on devices.id and needs no join. The chip bar emits `equals 'yes'`/`'no'`;
   // the advanced builder may send a real boolean — treat false/'no'/'false' as
   // the negative, and `notEquals` flips the polarity.
-  if (field === 'patches.pending' || field === 'alerts.critical' || field === 'system.rebootRequired' || field === 'networkIsolation.active') {
+  if (field === 'patches.pending' || field === 'alerts.critical' || field === 'system.rebootRequired' || field === 'networkIsolation.active' || field === 'hasBrokenInstall') {
     let inner: SQL<unknown>;
-    if (field === 'networkIsolation.active') {
+    if (field === 'hasBrokenInstall') {
+      // #14129: an app went missing after an update and is still missing
+      // (device_broken_installs_open_uq: at most one open row per package).
+      inner = sql`EXISTS (SELECT 1 FROM device_broken_installs WHERE device_id = ${devices.id} AND status = 'open')`;
+    } else if (field === 'networkIsolation.active') {
       // Matches device_network_isolations_one_unresolved_uniq, including local releases awaiting acknowledgement.
       inner = sql`EXISTS (SELECT 1 FROM device_network_isolations WHERE device_id = ${devices.id} AND state NOT IN ('released', 'expired', 'failed', 'uninstalled'))`;
     } else if (field === 'patches.pending') {

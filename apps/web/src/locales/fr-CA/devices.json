@@ -443,9 +443,9 @@
         "confirm": "Éteindre"
       },
       "exitMaintenance": {
-        "title": "Quitter le mode maintenance",
-        "message": "Êtes-vous sûr de vouloir sortir du mode maintenance pour {{hostname}} ?",
-        "confirm": "Désactiver la maintenance"
+        "title": "Terminer la maintenance",
+        "message": "Terminer la maintenance pour {{hostname}} ?",
+        "confirm": "Terminer la maintenance"
       },
       "enterMaintenance": {
         "title": "Entrer en mode maintenance",
@@ -2476,7 +2476,6 @@
     },
     "noOutput": "Aucune sortie",
     "output": "Production",
-    "queuedExpired": "Expiré {{when}}",
     "queuedExpires": "Expire {{when}}",
     "refreshing": "Rafraîchissant...",
     "runAgain": "Exécuter à nouveau",
@@ -3032,6 +3031,7 @@
         "vendor": "Fournisseur du logiciel"
       },
       "logShippingFailing": "Échec de l'envoi des journaux",
+      "hasBrokenInstall": "Application manquante après mise à jour",
       "networkIsolation": {
         "active": "Isolé"
       },
@@ -3116,6 +3116,7 @@
         "vendor": "Fournisseur du logiciel"
       },
       "logShippingFailing": "Échec de l'envoi des journaux",
+      "hasBrokenInstall": "Application manquante après mise à jour",
       "networkIsolation": {
         "active": "Isolé"
       },
@@ -3217,6 +3218,7 @@
         "vendor": "Fournisseur du logiciel"
       },
       "logShippingFailing": "Échec de l'envoi des journaux",
+      "hasBrokenInstall": "Application manquante après mise à jour",
       "networkIsolation": {
         "active": "Isolé"
       },
@@ -5632,7 +5634,7 @@
       "runScript": "Exécuter un script",
       "deploySoftware": "Déployer un logiciel",
       "maintenanceOn": "Activer la maintenance",
-      "maintenanceOff": "Désactiver la maintenance",
+      "maintenanceOff": "Terminer la maintenance",
       "moveSite": "Déplacer vers un site",
       "addToGroup": "Ajouter au groupe",
       "removeFromGroup": "Retirer du groupe",

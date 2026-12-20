@@ -752,7 +752,7 @@ describe('ported: row-menu maintenance mode (#4936)', () => {
     expect(off).not.toHaveBeenCalled();
   });
 
-  it('flips to Exit Maintenance for a device already in maintenance', async () => {
+  it('flips to End maintenance for a device already in maintenance', async () => {
     const on = vi.fn();
     const off = vi.fn();
     serve([summary(1, { status: 'maintenance' })]);
@@ -761,7 +761,7 @@ describe('ported: row-menu maintenance mode (#4936)', () => {
     openRowMenu(1);
     expect(screen.queryByTestId(`${LIST}-action-maintenance-on-${rid(1)}`)).toBeNull();
     const item = rowItem('maintenance-off', 1);
-    expect(item).toHaveTextContent('Disable maintenance');
+    expect(item).toHaveTextContent('End maintenance');
     fireEvent.click(item);
     await waitFor(() => expect(off).toHaveBeenCalledTimes(1));
     expect(on).not.toHaveBeenCalled();

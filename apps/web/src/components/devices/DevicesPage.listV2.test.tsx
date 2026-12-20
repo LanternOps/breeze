@@ -668,12 +668,16 @@ describe('DevicesPage — multi-boot groups and "Collapse linked inactive profil
     render(<PinnedDeviceList orgId="org-1" orgName="Org One" list={{ testId: 'org-devices' }} />);
     await screen.findByTestId('device-list-v2-stub');
     expect(listView.props!.multibootGroups).toBe(true);
+    // A pinned list has no page header: its "More actions" menu is the toolbar's end (#14506).
+    expect(listView.props!.toolbarEnd).toBeTruthy();
     cleanup();
 
     listView.props = null;
     render(<HostedDeviceList context={{ scope: 'all' }} list={{ testId: 'security-devices' }} />);
     await screen.findByTestId('device-list-v2-stub');
     expect(listView.props!.multibootGroups).toBe(false);
+    // A list that does not fold profiles gets no menu for the setting.
+    expect(listView.props!.toolbarEnd).toBeUndefined();
   });
 
   it('a pinned list forwards its preset to the list (#14516)', async () => {
