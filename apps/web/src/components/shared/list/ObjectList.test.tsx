@@ -1084,6 +1084,23 @@ describe('ObjectList: a sort the host says is not usable now (sortAllowed, #1431
     await waitFor(() => expect(window.location.hash).not.toContain('sort='));
     expect(calls).toHaveLength(2);
     expect(calls[1]!.query.sort).toBeNull();
+    await settle(calls[1]!, { rows: fruits(3), total: 3 });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('a sort in the URL the host cannot use gives way to the saved sort, which the URL then carries', async () => {
+    window.localStorage.setItem(
+      PREFS_KEY,
+      JSON.stringify({ v: 1, columns: [{ id: 'name', visible: true }, { id: 'kind', visible: true }], pageSize: 50, sort: { key: 'name', dir: 'asc' } }),
+    );
+    window.history.replaceState(null, '', '/fruit#sort=kind.desc');
+    const { source, calls } = serverSource();
+    renderList({ source, sortAllowed: noKind });
+    expect(calls[0]!.query.sort).toEqual({ key: 'name', dir: 'asc' });
+    await waitFor(() => expect(window.location.hash).toContain('sort=name.asc'));
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    expect(calls).toHaveLength(1);
+    expect(savedSort()).toEqual({ key: 'name', dir: 'asc' });
   });
 
   it('a saved sort the host cannot use stays saved, is not written into the URL, and applies again once usable', async () => {

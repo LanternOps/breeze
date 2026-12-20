@@ -202,6 +202,17 @@ describe('DeviceListView: device classes', () => {
     await waitFor(() => expect(window.location.hash).toContain('sort=os.asc'));
   });
 
+  it('a link to another class keeps a sort that class takes, though agents do not (#14316)', async () => {
+    const server = serveDeviceList(fetchMock, () => ({ rows: [summary(1)], total: 1, classCounts: COUNTS }));
+    window.history.replaceState(null, '', '/devices#class=manual&sort=type.asc');
+    renderView();
+    await findRow('host-1');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(server.queries.every((q) => q.class === 'manual')).toBe(true);
+    expect(server.queries.at(-1)!.sort).toEqual({ key: 'type', dir: 'asc' });
+    expect(window.location.hash).toContain('sort=type.asc');
+  });
+
   it('on agents the same column sorts', async () => {
     const server = serveDeviceList(fetchMock, () => ({ rows: [summary(1)], total: 5, classCounts: COUNTS }));
     window.history.replaceState(null, '', '/devices#class=agent&sort=os.asc');
