@@ -213,4 +213,11 @@ describe('TargetPicker', () => {
     expect(onPick).toHaveBeenLastCalledWith({ level: 'device_group', targetId: NEW_GROUP, name: 'Front desk' });
     expect(screen.queryByTestId('device-group-form-dialog-stub')).toBeNull();
   });
+
+  it('the create button is disabled while the picker is disabled', async () => {
+    render(<TargetPicker owner={{ kind: 'org', orgId: ORG, orgName: 'Acme' }} onPick={vi.fn()} disabled />);
+    fireEvent.click(screen.getByTestId('target-picker-level-device_group'));
+    await screen.findByTestId(`target-picker-option-${GROUP}`);
+    expect(screen.getByTestId('target-picker-create-group')).toBeDisabled();
+  });
 });
