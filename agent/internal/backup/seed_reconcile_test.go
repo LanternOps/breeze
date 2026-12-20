@@ -223,7 +223,7 @@ func TestSeedReconcileOutstandingAdoption(t *testing.T) {
 		t.Fatal(err)
 	}
 	snap := s.promote(t, job)
-	if snap == nil || job.Status != jobStatusPartial || job.ErrorCount != 1 || job.SeedResult.OutstandingFiles != 1 || job.SeedResult.Outcomes.Carried != 1 || snap.IncompleteFiles != 1 || len(snap.IncompleteFilePaths) != 1 || snap.IncompleteFilePaths[0] != name {
+	if snap == nil || job.Status != jobStatusPartial || job.ErrorCount != 1 || job.SeedResult.OutstandingFiles != 1 || job.SeedResult.Outcomes.Carried != 2 || snap.IncompleteFiles != 1 || len(snap.IncompleteFilePaths) != 1 || snap.IncompleteFilePaths[0] != name {
 		t.Fatalf("adopted %+v snapshot %+v", job, snap)
 	}
 }

@@ -426,9 +426,7 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 			}
 		}
 		switch {
-		// With outstanding files, retain the original merge accounting so carries
-		// distinguish prior copies kept for retry from current slice rows.
-		case key == replaced && replaced != "" && c.reconcile != nil && c.outstandingCount == 0 && sameReconcileEntry(held, replacement, prior.SecurityDescriptors, merged):
+		case key == replaced && replaced != "" && c.reconcile != nil && sameReconcileEntry(held, replacement, prior.SecurityDescriptors, merged):
 			c.outcomes.Carried++
 		case key == replaced && replaced != "" || kind == implicitDir:
 			c.outcomes.Replaced++
