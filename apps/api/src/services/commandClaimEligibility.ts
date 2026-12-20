@@ -425,6 +425,9 @@ export const REVALIDATION_REQUIRED_TYPES: ReadonlySet<string> = new Set([
   'software_uninstall',
   'software_update',
   'restart_service',
+  // #14129: broken-install Repair and Re-check (deviceActionCommandRevalidation.ts).
+  'repair_package',
+  'verify_packages',
 ]);
 
 /** Audit action of a claim-time cancel of a type registered with {@link auditClaimCancels}. */

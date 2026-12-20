@@ -334,6 +334,8 @@ const EXEMPT: Record<string, string> = {
   'jobs/alertCorrelation.ts': 'acts only on alerts that already exist; alert creation leaves parked devices out',
   'jobs/partnerTrustJobs.ts': 'ip-classify reads the one device a queued classification names, by id, to compare its stored enrollment IP before writing the class; selects no targets and dispatches nothing to a device',
   'jobs/backupRetention.ts': 'retention of existing snapshots, not target selection',
+  'services/patchOutcomes/ingest.ts': 'result path (#14129): reads the agent version, OS build and architecture of the ONE device whose command result is being recorded, by id; selects no targets and dispatches nothing',
+  'services/patchOutcomes/resultHandlers.ts': 'result path (#14129): reads the org and site of the ONE device whose command result is being recorded, by id; the verify an interrupted install owes goes through queueCommandForExecution, which refuses a parked device',
   'jobs/wakeAttemptSweep.ts': 'ledger maintenance: reads heartbeat only to resolve an existing dispatched wake attempt; selects no targets and sends nothing',
   'jobs/backupSlaWorker.ts': 'evaluates org-owned SLA configurations; the holding org owns none',
   'jobs/deviceBulkPurge.ts': 'lifecycle removal must reach every device',

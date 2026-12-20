@@ -284,6 +284,8 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/jobs/backupWorker.ts#backupWorkerInstance': BULLMQ_WORKER,
   'apps/api/src/jobs/backupWriteSessionJanitor.ts#queue': BULLMQ_QUEUE,
   'apps/api/src/jobs/backupWriteSessionJanitor.ts#worker': BULLMQ_WORKER,
+  'apps/api/src/jobs/brokenInstallSweep.ts#queue': BULLMQ_QUEUE,
+  'apps/api/src/jobs/brokenInstallSweep.ts#worker': BULLMQ_WORKER,
   'apps/api/src/jobs/browserSecurityJobs.ts#evalQueue': BULLMQ_QUEUE,
   'apps/api/src/jobs/browserSecurityJobs.ts#evalWorker': BULLMQ_WORKER,
   'apps/api/src/jobs/businessCalendarRecomputeWorker.ts#queue': BULLMQ_QUEUE,
