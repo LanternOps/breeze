@@ -11,7 +11,7 @@ import './setup';
 
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
 vi.mock('../../services/sentry', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/sentry')>();
@@ -73,7 +73,7 @@ async function statusOf(id: string) {
 
 describe('a claim-time hold whose window lookup fails (real PostgreSQL)', () => {
   let t: Tenant;
-  let errorSpy: ReturnType<typeof vi.spyOn>;
+  let errorSpy: MockInstance<typeof console.error>;
 
   beforeEach(async () => {
     t = await tenant();
@@ -86,7 +86,7 @@ describe('a claim-time hold whose window lookup fails (real PostgreSQL)', () => 
   });
 
   const holdFailureLogged = () =>
-    errorSpy.mock.calls.some(([msg]) => String(msg).includes('claim-time hold failed'));
+    errorSpy.mock.calls.some((call: unknown[]) => String(call[0]).includes('claim-time hold failed'));
 
   it('heartbeat claim in the org context: the uninstall is held, the rest is delivered, the transaction commits', async () => {
     const uninstall = await automaticUninstall(t);
