@@ -1,4 +1,5 @@
 ---
+tracking_issue: LanternOps/breeze#14666
 spec: docs/superpowers/specs/devices/2026-12-19-policy-assignment-by-dynamic-group-spec.md
 issue: LanternOps/breeze#8957
 ---
