@@ -1606,6 +1606,22 @@
       "brokenGroup": {
         "intro": "The group \"{{group}}\" selects no devices to run on until it is fixed.",
         "otherFeatures": "The policy's other features still apply through this group."
+      },
+      "roleOsOnGroupHint": "Add role or OS to the group's rule instead.",
+      "preview": {
+        "devices_one": "{{count}} device you can see",
+        "devices_other": "{{count}} devices you can see",
+        "inOrganization": "in {{organization}}",
+        "unavailable": "Count unavailable",
+        "evaluating": "Evaluating",
+        "admitted_one": "Features that run on the device apply to the {{count}} admitted device",
+        "admitted_other": "Features that run on the device apply to the {{count}} admitted devices",
+        "admittedInGroup_one": "Features that run on the device apply to the {{count}} admitted device in this group",
+        "admittedInGroup_other": "Features that run on the device apply to the {{count}} admitted devices in this group",
+        "admittedUnknown": "Features that run on the device apply only to admitted devices",
+        "removalProposed_one": "{{count}} device proposed for removal still applies",
+        "removalProposed_other": "{{count}} devices proposed for removal still apply",
+        "differsFromReach": "Counts the devices the Devices list shows. Policy reach also counts decommissioned devices and admitted devices the rule no longer matches, and detect-only monitors use stored members."
       }
     },
     "targetPicker": {

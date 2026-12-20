@@ -39,6 +39,7 @@ import { useAdmissionFilter } from '../admissions/useAdmissionFilter';
 import { useReviewList } from '../admissions/useReviewList';
 import { groupReference, referencedGroupId } from '../deviceGroupMenuData';
 import { deviceRowFacts, type DeviceAction } from './deviceActions';
+import { reviewStateListQuery } from './reviewStateQuery';
 
 /** The list's own filter state, as its URL names it. */
 export interface ListGroupState {
@@ -222,20 +223,7 @@ export function useDeviceListReview({ enabled, shown, groups, context, onChanged
     // A filter still settling names another group: its rows are not this review list's.
     const listed = active ? listedGroup(listState) : null;
     if (!listed || referencedGroupId(listed) !== groupId || !groupId) return query;
-    const next: DeviceListQuery = { ...query, include: [...(query.include ?? []), { name: 'admission', args: { groupId } }] };
-    if (!state) return next;
-    const { groupIds: _members, ...scope } = next.scope;
-    next.scope = shownOrg ? { ...scope, orgIds: [shownOrg] } : scope;
-    // A preset's conditions stay; only the group condition gives way.
-    const kept = !next.filter ? [] : next.filter.operator === 'AND' ? next.filter.conditions : [next.filter];
-    next.filter = {
-      operator: 'AND',
-      conditions: [
-        ...kept.filter((condition) => referencedGroupId({ operator: 'AND', conditions: [condition] }) !== groupId),
-        { field: 'admission.state', operator: 'equals', value: state },
-      ],
-    };
-    return next;
+    return reviewStateListQuery(query, groupId, state, shownOrg);
   };
 
   const matchingDecision = (actionId: string, query: DeviceListQuery, resolution: MatchingResolution): MatchingDecision | 'outdated' | null => {

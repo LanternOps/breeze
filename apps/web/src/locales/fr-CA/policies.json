@@ -1606,6 +1606,22 @@
       "brokenGroup": {
         "intro": "Le groupe « {{group}} » ne sélectionne aucun appareil pour l'exécution tant qu'il n'est pas corrigé.",
         "otherFeatures": "Les autres fonctionnalités de la stratégie s'appliquent toujours via ce groupe."
+      },
+      "roleOsOnGroupHint": "Ajoutez plutôt le rôle ou le système d’exploitation à la règle du groupe.",
+      "preview": {
+        "devices_one": "{{count}} appareil que vous pouvez voir",
+        "devices_other": "{{count}} appareils que vous pouvez voir",
+        "inOrganization": "dans {{organization}}",
+        "unavailable": "Dénombrement indisponible",
+        "evaluating": "Évaluation en cours",
+        "admitted_one": "Les fonctionnalités qui s’exécutent sur l’appareil s’appliquent à {{count}} appareil admis",
+        "admitted_other": "Les fonctionnalités qui s’exécutent sur l’appareil s’appliquent aux {{count}} appareils admis",
+        "admittedInGroup_one": "Les fonctionnalités qui s’exécutent sur l’appareil s’appliquent à {{count}} appareil admis dans ce groupe",
+        "admittedInGroup_other": "Les fonctionnalités qui s’exécutent sur l’appareil s’appliquent aux {{count}} appareils admis dans ce groupe",
+        "admittedUnknown": "Les fonctionnalités qui s’exécutent sur l’appareil s’appliquent uniquement aux appareils admis",
+        "removalProposed_one": "{{count}} appareil proposé pour retrait s’applique toujours",
+        "removalProposed_other": "{{count}} appareils proposés pour retrait s’appliquent toujours",
+        "differsFromReach": "Dénombre les appareils qu’affiche la liste des appareils. La portée de la stratégie dénombre aussi les appareils désaffectés et les appareils admis que la règle ne cible plus, et les moniteurs en détection seule utilisent les membres enregistrés."
       }
     },
     "targetPicker": {
