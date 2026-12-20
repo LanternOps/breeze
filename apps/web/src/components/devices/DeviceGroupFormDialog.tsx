@@ -242,6 +242,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   const [assignmentQuery, setAssignmentQuery] = useState("");
   const [loadedDevices, setLoadedDevices] = useState<DeviceGroupFormDevice[]>([]);
   const [orgGroups, setOrgGroups] = useState<DeviceGroupFormGroup[]>([]);
+  const [orgSites, setOrgSites] = useState<{ id: string; name: string }[]>([]);
   // Membership on an existing static group is edited against the server's own
   // answer, not the list payload: the diff on save issues DELETEs, so a stale
   // baseline would drop rows the user never touched. `undefined` means "not
@@ -266,13 +267,25 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
     const options = orgGroups.filter((g) => g.ownerScope !== "partner" && g.id !== group?.id
       // A create with no owner organization chosen yet has no groups to offer.
       && (formOrgId ? g.orgId === formOrgId : mode === "edit"));
-    return filterFields.map((field) => field.key !== "groupId" ? field : {
-      ...field,
-      type: "enum" as const,
-      enumValues: options.map((g) => g.id),
-      enumLabels: Object.fromEntries(options.map((g) => [g.id, g.name])),
+    return filterFields.map((field) => {
+      if (field.key === "siteId" && formOrgId) {
+        // A Site condition names one of the owner organization's sites (#14666).
+        return {
+          ...field,
+          type: "enum" as const,
+          enumValues: orgSites.map((s) => s.id),
+          enumLabels: Object.fromEntries(orgSites.map((s) => [s.id, s.name])),
+        };
+      }
+      if (field.key !== "groupId") return field;
+      return {
+        ...field,
+        type: "enum" as const,
+        enumValues: options.map((g) => g.id),
+        enumLabels: Object.fromEntries(options.map((g) => [g.id, g.name])),
+      };
     });
-  }, [isPartnerForm, filterFields, orgGroups, group?.id, formOrgId, mode]);
+  }, [isPartnerForm, filterFields, orgGroups, orgSites, group?.id, formOrgId, mode]);
 
   const {
     preview: formPreview,
@@ -375,6 +388,22 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
       .catch(() => undefined);
     return () => { active = false; };
   }, [open, readOrgId]);
+
+  // The owner organization's sites, so a Site condition is chosen by name.
+  // A partner-wide form has no owner organization and keeps typed ids.
+  useEffect(() => {
+    if (!open || isPartnerForm || !formOrgId) {
+      setOrgSites([]);
+      return;
+    }
+    let active = true;
+    void fetchWithAuth(`/orgs/sites?orgId=${encodeURIComponent(formOrgId)}&limit=200`, { skipOrgIdInjection: true })
+      .then(async (response) => {
+        if (response.ok && active) setOrgSites(asList<{ id: string; name: string }>(await response.json(), "sites"));
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [open, isPartnerForm, formOrgId]);
 
   const siteNameById = useMemo(() => {
     const names = new Map<string, string>();
