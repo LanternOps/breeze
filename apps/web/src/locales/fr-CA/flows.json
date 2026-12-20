@@ -41,7 +41,7 @@
     "inputs": "Entrées",
     "steps": "Étapes",
     "version": "Révision {{version}}",
-    "quietPeriod": "Période de silence: {{duration}}",
+    "quietPeriod": "Période de silence : {{duration}}",
     "createdInChat": "Créé dans Breeze AI",
     "movedFromJob": "Déplacé depuis une tâche",
     "movedFromJobReverted": "(remis en tâche)",

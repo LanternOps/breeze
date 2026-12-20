@@ -41,7 +41,7 @@
     "inputs": "Girdiler",
     "steps": "Adımlar",
     "version": "Revizyon {{version}}",
-    "quietPeriod": "Sessiz dönem: {{duration}}",
+    "quietPeriod": "Bekleme süresi: {{duration}}",
     "createdInChat": "Breeze AI'da oluşturuldu",
     "movedFromJob": "İşten taşındı",
     "movedFromJobReverted": "(geri taşındı)",
