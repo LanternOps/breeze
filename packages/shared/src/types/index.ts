@@ -1107,6 +1107,9 @@ export * from './deviceList';
 export * from './deviceListManagementPosture';
 export * from './deviceListSecurityStatus';
 
+// Device groups on the dashboard (#13139 W1)
+export * from './dashboardGroups';
+
 // Site record Overview counts (#14514 W08)
 export * from './siteSummary';
 

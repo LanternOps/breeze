@@ -24,6 +24,7 @@ import { canonicalizeTimezone, isValidIanaTimezone, UTC_TIMEZONE } from '../util
 export * from './automationActions';
 export * from './automationTriggers';
 export * from './listPreferences';
+export * from './dashboardGroups';
 
 export * from './reliability';
 export * from './businessEmail';
