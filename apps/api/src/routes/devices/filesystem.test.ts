@@ -718,10 +718,18 @@ describe('device filesystem routes', () => {
     vi.mocked(getLatestFilesystemSnapshot).mockResolvedValue(null as never);
 
     const missing = await app.request(`/devices/${deviceId}/filesystem`);
-    expect(missing.status).toBe(404);
+    expect(missing.status).toBe(200);
     const missingBody = await missing.json();
-    expect(missingBody.success).toBe(false);
-    expect(missingBody.error).toBe('No filesystem analysis available yet');
+    expect(missingBody.success).toBe(true);
+    expect(missingBody.data).toBeNull();
+    expect(missingBody.scanPath).toBe('/');
+
+    // A device that does not exist is still a 404, never an empty state.
+    vi.mocked(getDeviceWithOrgAndSiteCheck).mockResolvedValue(null as never);
+    const noDevice = await app.request(`/devices/${deviceId}/filesystem`);
+    expect(noDevice.status).toBe(404);
+    expect((await noDevice.json()).error).toBe('Device not found');
+    vi.mocked(getDeviceWithOrgAndSiteCheck).mockResolvedValue({ id: deviceId, orgId: 'org-123', hostname: 'host-1', osType: 'linux', agentVersion: '0.115.0' } as never);
 
     vi.mocked(getLatestFilesystemSnapshot).mockResolvedValue({
       id: 'snap-1', deviceId, capturedAt: new Date('2026-02-09T00:00:00Z'), trigger: 'on_demand',

@@ -566,9 +566,9 @@ Audit actions: `device.filesystem.cleanup.preview`, `device.filesystem.cleanup.e
 
 ## Troubleshooting
 
-### "No filesystem analysis available yet" (404)
+### `GET /devices/:id/filesystem` returns `data: null`
 
-No snapshot exists for **this volume**. Run `POST /devices/:id/filesystem/scan` with the volume's `path` and wait for it to complete. Scanning another volume does not help -- snapshots are per scan path.
+No snapshot exists for **this volume**. The route answers `200` with `{ "success": true, "data": null, "scanPath": "..." }`. Earlier versions answered `404` with "No filesystem analysis available yet"; `404` now means only that the device was not found. Run `POST /devices/:id/filesystem/scan` with the volume's `path` and wait for it to complete. Scanning another volume does not help -- snapshots are per scan path.
 
 ### "No filesystem snapshot available. Run a scan first." (404 on cleanup-preview)
 
