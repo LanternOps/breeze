@@ -317,7 +317,7 @@ async function assessFleetStep(
     return { eligibility: ineligible('max_targets_invalid') };
   }
   if (!opts.publicationId) return { eligibility: { eligible: true } };
-  const groupDefinitions = await loadDynamicGroupDefinitions(owner.orgId, fleetSelectorGroupIds(step.input));
+  const groupDefinitions = await loadDynamicGroupDefinitions({ orgId: owner.orgId, partnerId: owner.partnerId }, fleetSelectorGroupIds(step.input));
   return {
     eligibility: { eligible: true },
     binding: buildFleetBinding({ publicationId: opts.publicationId, step, owner, material, maxTargets, groupDefinitions }),
