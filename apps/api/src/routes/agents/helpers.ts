@@ -1271,6 +1271,86 @@ export async function handleSoftwareRemediationCommandResult(
   recordSoftwareRemediationDecision('command_result_completed');
 }
 
+/** How a policy uninstall ended without an agent result. */
+export type SoftwareUninstallEndedWithoutResult = 'cancelled' | 'expired' | 'timeout';
+
+/** Statuses a command that ended without a result may settle (#14640 W1). */
+const SETTLEABLE_UNINSTALL_STATUSES = ['pending', 'in_progress', 'failed'] as const;
+
+/**
+ * #14640 W1: a policy uninstall whose command ended without a result (cancelled
+ * before delivery, expired undelivered, or timed out) settles its compliance
+ * row to `failed` with the reason. Otherwise nothing ever moves the row off
+ * `pending`, and the compliance pass reads `pending` as in progress, so the
+ * title is never queued again.
+ *
+ * Writes through `executor`, the caller's transaction (the cancel or the
+ * reaper's propagation), and only a row still waiting on a command
+ * (`pending`, `in_progress`) or already `failed`: a row a later pass settled
+ * (`completed`, `none`) or that gave up keeps its state. The attempt stamp is
+ * left alone, so the cooldown runs from the dispatch. A command without a
+ * `policyId` and `complianceStatusId` (a device-tab or removal-run uninstall)
+ * is not this row's; returns whether a row was settled.
+ */
+export async function settleSoftwareUninstallWithoutResult(
+  executor: Pick<typeof db, 'select' | 'update'>,
+  input: {
+    commandId: string;
+    payload: Record<string, unknown> | null;
+    status: SoftwareUninstallEndedWithoutResult;
+    message: string;
+  },
+): Promise<boolean> {
+  const payload = isObject(input.payload) ? input.payload : {};
+  const policyId = readTrimmedString(payload.policyId);
+  const complianceStatusId = readTrimmedString(payload.complianceStatusId);
+  if (!policyId || !isUuid(policyId) || !complianceStatusId || !isUuid(complianceStatusId)) {
+    return false;
+  }
+
+  const [row] = await executor
+    .select({
+      id: softwareComplianceStatus.id,
+      remediationStatus: softwareComplianceStatus.remediationStatus,
+      remediationErrors: softwareComplianceStatus.remediationErrors,
+    })
+    .from(softwareComplianceStatus)
+    .where(and(
+      eq(softwareComplianceStatus.id, complianceStatusId),
+      eq(softwareComplianceStatus.policyId, policyId),
+    ))
+    .limit(1)
+    .for('update');
+  if (!row || !(SETTLEABLE_UNINSTALL_STATUSES as readonly string[]).includes(row.remediationStatus ?? '')) {
+    return false;
+  }
+
+  const existingErrors = Array.isArray(row.remediationErrors) ? row.remediationErrors : [];
+  const entry = {
+    commandId: input.commandId,
+    softwareName: readTrimmedString(payload.name) ?? 'unknown',
+    softwareVersion: readTrimmedString(payload.version) ?? null,
+    message: input.message,
+    status: input.status,
+    failedAt: new Date().toISOString(),
+  };
+  const updated = await executor
+    .update(softwareComplianceStatus)
+    .set({
+      remediationStatus: 'failed',
+      remediationErrors: [...existingErrors, entry].slice(-25),
+    })
+    .where(and(
+      eq(softwareComplianceStatus.id, row.id),
+      inArray(softwareComplianceStatus.remediationStatus, [...SETTLEABLE_UNINSTALL_STATUSES]),
+    ))
+    .returning({ id: softwareComplianceStatus.id });
+  if (updated.length === 0) return false;
+
+  recordSoftwareRemediationDecision('command_settled_without_result');
+  return true;
+}
+
 export async function handleCisCommandResult(
   command: typeof deviceCommands.$inferSelect,
   resultData: z.infer<typeof commandResultSchema>

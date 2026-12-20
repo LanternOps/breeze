@@ -381,6 +381,22 @@ export async function propagateCancelledDeviceCommand(params: {
     await failVaultSyncWithoutResult({ commandId, payload, reason: errorMessage, completedAt, executor });
   }
 
+  // #14640 W1 — a cancelled policy uninstall leaves its compliance row
+  // `pending` forever otherwise, and the compliance pass reads `pending` as in
+  // progress, so the title is never queued again. Only a command that carries
+  // a policyId is the policy's (a device-tab or removal-run uninstall is not).
+  // DYNAMIC import to keep this module a leaf; in the caller's transaction and
+  // not try/caught, like every branch above.
+  if (type === 'software_uninstall' && typeof payload?.policyId === 'string' && payload.policyId.length > 0) {
+    const { settleSoftwareUninstallWithoutResult } = await import('../routes/agents/helpers');
+    await settleSoftwareUninstallWithoutResult(executor, {
+      commandId,
+      payload,
+      status: 'cancelled',
+      message: errorMessage,
+    });
+  }
+
   await executor
     .update(deploymentResults)
     .set({ status: 'cancelled', errorMessage, completedAt })
