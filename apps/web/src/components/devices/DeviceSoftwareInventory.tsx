@@ -22,6 +22,8 @@ import { outcomeFromCommand, uninstallKey, unreadableOutcome, UNINSTALL_POLL_MAX
 
 // Uninstalls can run for many minutes (server timeout is 30), so poll gently.
 const UNINSTALL_POLL_MS = 5_000;
+// Prefix of the winget ids the agent reports for third-party updates.
+const WINGET_ID_PREFIX = 'winget:';
 
 function isApplePublisher(publisher: string): boolean {
   const p = publisher.toLowerCase();
@@ -279,13 +281,17 @@ export default function DeviceSoftwareInventory({ deviceId, timezone, osType }: 
         : t('deviceSoftwareInventory.actions.uninstall');
       // Updates send the winget packageId (when known) so the agent upgrades by
       // --id, and never pin a version — we always want the latest available.
-      // Only a winget-shaped id is forwarded: the third_party patch bucket also
+      // The agent reports winget ids as "winget:<id>" (#14583); the prefix is
+      // stripped first. Only a winget-shaped id is forwarded: the third_party patch bucket also
       // carries Homebrew ids like "homebrew:cask:foo" whose colons the API
       // rejects — those fall back to a name-based upgrade (which brew uses anyway).
       const body: Record<string, string> = { name };
       if (action === 'update') {
-        if (opts?.packageId && WINGET_PACKAGE_ID_RE.test(opts.packageId)) {
-          body.packageId = opts.packageId;
+        const packageId = opts?.packageId?.startsWith(WINGET_ID_PREFIX)
+          ? opts.packageId.slice(WINGET_ID_PREFIX.length)
+          : opts?.packageId;
+        if (packageId && WINGET_PACKAGE_ID_RE.test(packageId)) {
+          body.packageId = packageId;
         }
       } else if (version) {
         body.version = version;
