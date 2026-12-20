@@ -101,6 +101,15 @@ function device(over: Partial<CandidateRow> = {}): CandidateRow {
   } as CandidateRow;
 }
 
+/** The same link, with only the HP lane turned on. */
+function hpLink(over: Record<string, unknown> = {}): ResolvedOemUpdatesLink {
+  const resolved = link(over);
+  resolved.settings.vendors = {
+    hp: { enabled: true, categories: { bios: true, driver: true }, blockedUpdateIds: [] },
+  } as ResolvedOemUpdatesLink['settings']['vendors'];
+  return resolved;
+}
+
 function link(over: Record<string, unknown> = {}, vendor: Record<string, unknown> = {}): ResolvedOemUpdatesLink {
   return {
     linkId: 'link-1',
@@ -492,11 +501,16 @@ describe('selectDueDevices: one exclusion each', () => {
     await expect(selected(device({ rebootPendingSince: new Date('2027-01-19T02:00:00.000Z') }))).resolves.toEqual([]);
   });
 
-  it('a pending reboot under never keeps asking the tool', async () => {
+  // #14673: every Dell category needs a reboot Breeze controls, so `never` sends no
+  // Dell run at all. The HP lane keeps asking the tool (decideScheduledRun below).
+  it('reboot never sends a Dell device nothing, drivers and applications included', async () => {
+    await expect(selected(device(), link({ reboot: 'never' }, {
+      categories: { bios: true, firmware: true, driver: true, application: true },
+    }))).resolves.toEqual([]);
     await expect(selected(
       device({ rebootPendingSince: new Date('2027-01-19T02:00:00.000Z') }),
-      link({ reboot: 'never' }),
-    )).resolves.toEqual([D1]);
+      link({ reboot: 'never' }, { categories: { driver: true } }),
+    )).resolves.toEqual([]);
   });
 
   it('a release still on its way to the agent', async () => {
@@ -589,8 +603,34 @@ describe('decideScheduledRun', () => {
     expect(decision).toMatchObject({ due: true, requestedCategories: ['bios', 'driver'] satisfies OemCategory[] });
   });
 
-  it('reboot never is not a reboot Breeze controls', () => {
-    expect(decideScheduledRun({ ...base, link: link({ reboot: 'never' }) })).toMatchObject({ due: true, rebootControlled: false });
+  it('reboot never is not a reboot Breeze controls (HP)', () => {
+    expect(decideScheduledRun({ ...base, lane: 'hp', link: hpLink({ reboot: 'never' }) }))
+      .toMatchObject({ due: true, rebootControlled: false, requestedCategories: ['bios', 'driver'] });
+  });
+
+  it('a pending reboot under never keeps asking the HP tool', () => {
+    expect(decideScheduledRun({
+      ...base,
+      lane: 'hp',
+      status: { rebootPendingSince: new Date('2027-01-19T02:00:00.000Z') },
+      link: hpLink({ reboot: 'never' }),
+    })).toMatchObject({ due: true, rebootControlled: false });
+  });
+
+  // #14673: the Dell tool restarts the device by itself when nobody is signed in.
+  it.each([
+    [{ driver: true }],
+    [{ application: true }],
+    [{ driver: true, application: true }],
+    [{ bios: true, firmware: true, driver: true, application: true }],
+  ])('reboot never sends no Dell run: %j', (categories) => {
+    expect(decideScheduledRun({ ...base, link: link({ reboot: 'never' }, { categories }) }))
+      .toEqual({ due: false, reason: 'no_open_categories' });
+  });
+
+  it('reboot overnight sends a Dell driver run, under reboot control', () => {
+    expect(decideScheduledRun({ ...base, link: link({}, { categories: { driver: true } }) }))
+      .toMatchObject({ due: true, rebootControlled: true, requestedCategories: ['driver'] });
   });
 
   it('names why a device is not due', () => {
