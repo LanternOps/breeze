@@ -112,7 +112,7 @@ function lockable(rows: any[]) {
 
 /**
  * Mock helper: db.select().from().where() — resolves directly (no .limit())
- * Used by: getPolicyStatusMap, clear endpoint
+ * Used by: clear endpoint
  */
 function mockSelectFromWhere(rows: any[]) {
   vi.mocked(db.select).mockReturnValueOnce({
@@ -185,11 +185,9 @@ describe('software inventory routes', () => {
   // ============================================
   describe('GET /software-inventory/', () => {
     it('returns aggregated software list with pagination', async () => {
-      // getPolicyStatusMap: db.select().from().where() => []
-      mockSelectFromWhere([]);
-      // Count query: db.execute
+      // Count query (titles after the status filter): db.execute
       vi.mocked(db.execute).mockResolvedValueOnce([{ total: '2' }] as any);
-      // Data query: db.execute
+      // Data query (policy status joined in SQL): db.execute
       vi.mocked(db.execute).mockResolvedValueOnce([
         {
           name: 'Visual Studio Code',
@@ -248,7 +246,6 @@ describe('software inventory routes', () => {
         return next();
       });
 
-      mockSelectFromWhere([]); // getPolicyStatusMap
       vi.mocked(db.execute)
         .mockResolvedValueOnce([{ total: '0' }] as any)
         .mockResolvedValueOnce([] as any);
@@ -263,7 +260,6 @@ describe('software inventory routes', () => {
     });
 
     it('filters by search term', async () => {
-      mockSelectFromWhere([]); // getPolicyStatusMap
       vi.mocked(db.execute)
         .mockResolvedValueOnce([{ total: '0' }] as any)
         .mockResolvedValueOnce([] as any);
@@ -279,12 +275,7 @@ describe('software inventory routes', () => {
     });
 
     it('applies policy status from active policies', async () => {
-      // getPolicyStatusMap - has an allowlist entry
-      mockSelectFromWhere([{
-        mode: 'allowlist',
-        rules: { software: [{ name: 'Visual Studio Code', vendor: 'Microsoft' }] },
-        isActive: true,
-      }]);
+      // The status CTE resolves the allowlist entry inside the data query.
       vi.mocked(db.execute)
         .mockResolvedValueOnce([{ total: '1' }] as any)
         .mockResolvedValueOnce([{
@@ -294,6 +285,8 @@ describe('software inventory routes', () => {
           first_seen: '2026-01-01T00:00:00Z',
           last_seen: '2026-03-01T00:00:00Z',
           version_data: [],
+          policy_status: 'allowed',
+          allowed_required: true,
         }] as any);
 
       const res = await app.request('/software-inventory', {
@@ -304,6 +297,35 @@ describe('software inventory routes', () => {
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.data[0].policyStatus).toBe('allowed');
+      expect(body.data[0].allowedRequired).toBe(true);
+    });
+
+    it('accepts one or repeated policyStatus values and rejects an unknown one', async () => {
+      const { PgDialect } = await import('drizzle-orm/pg-core');
+      const paramsOf = (call: number) =>
+        new PgDialect().sqlToQuery(vi.mocked(db.execute).mock.calls[call]?.[0] as any).params;
+
+      vi.mocked(db.execute)
+        .mockResolvedValueOnce([{ total: '0' }] as any)
+        .mockResolvedValueOnce([] as any)
+        .mockResolvedValueOnce([{ total: '0' }] as any)
+        .mockResolvedValueOnce([] as any);
+
+      const one = await app.request('/software-inventory?policyStatus=audit', { headers: { Authorization: 'Bearer token' } });
+      expect(one.status).toBe(200);
+      expect(paramsOf(1)).toContain('audit');
+
+      const repeated = await app.request('/software-inventory?policyStatus=blocked&policyStatus=allowed', {
+        headers: { Authorization: 'Bearer token' },
+      });
+      expect(repeated.status).toBe(200);
+      expect(paramsOf(3)).toEqual(expect.arrayContaining(['allowed', 'blocked']));
+
+      const unknown = await app.request('/software-inventory?policyStatus=blocked&policyStatus=banned', {
+        headers: { Authorization: 'Bearer token' },
+      });
+      expect(unknown.status).toBe(400);
+      expect(db.execute).toHaveBeenCalledTimes(4);
     });
   });
 
@@ -488,8 +510,6 @@ describe('software inventory routes', () => {
         return next();
       });
 
-      // getPolicyStatusMap returns empty for different org
-      mockSelectFromWhere([]);
       // Count returns 0 because filtered by ORG_ID_OTHER (not ORG_ID)
       vi.mocked(db.execute)
         .mockResolvedValueOnce([{ total: '0' }] as any)
