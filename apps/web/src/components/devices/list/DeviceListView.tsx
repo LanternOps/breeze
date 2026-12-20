@@ -31,7 +31,7 @@
  *   the old ones too (C8); the old local column and page-size settings seed this
  *   account's list settings once, when it has none on the server or locally.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DEVICE_BULK_ACTIONS, deviceListSortKeyAllowed, isDevicePageBulkActionId } from '@breeze/shared';
 import type { PermissionAction, PermissionResource } from '@breeze/shared';
@@ -535,6 +535,9 @@ export function DeviceListView(props: DeviceListViewProps) {
   const customFields = useCustomFieldDefinitionsFor(optionsOrgId);
   const deviceColumns = useDeviceColumns({ attention, customFields, effectiveAgentVersionByOrgId });
   const sortNotForClass = t('deviceListV2.classes.sortNotForClass');
+  // A sort the class shown cannot take leaves the URL too, not only the query
+  // (`withClassSort`); a saved one stays saved for the classes that take it.
+  const sortAllowedForClass = useCallback((key: string) => deviceListSortKeyAllowed(listClass, key), [listClass]);
   const orgScoped = context.scope === 'org';
   const organizationHidden = t('deviceListV2.columns.organizationHidden');
   const columns = useMemo(() => {
@@ -984,6 +987,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       presetChip={preset ? { label: preset.label } : undefined}
       states={emptyState ? { empty: emptyState } : undefined}
       defaultSort={defaultSort}
+      sortAllowed={staticRows ? undefined : sortAllowedForClass}
       sourceKey={sourceKey}
       onMatchingPreflight={onMatchingPreflight}
       onForbiddenChange={onAccessDenied}

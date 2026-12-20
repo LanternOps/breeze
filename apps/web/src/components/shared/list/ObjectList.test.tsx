@@ -1040,6 +1040,52 @@ describe('ObjectList: a sort the server refuses (#14049)', () => {
   });
 });
 
+describe('ObjectList: a sort the host says is not usable now (sortAllowed, #14316)', () => {
+  const PREFS_KEY = 'breeze.list.u1.fruit';
+  const savedSort = () => (JSON.parse(window.localStorage.getItem(PREFS_KEY) ?? '{}') as { sort?: unknown }).sort;
+  const noKind = (key: string) => key !== 'kind';
+
+  it('a sort in the URL the host cannot use is not sent and leaves the URL, in one request', async () => {
+    vi.mocked(showToast).mockClear();
+    window.history.replaceState(null, '', '/fruit#sort=kind.desc');
+    const { source, calls } = serverSource();
+    renderList({ source, sortAllowed: noKind });
+    expect(calls[0]!.query.sort).toBeNull();
+    await waitFor(() => expect(window.location.hash).not.toContain('sort='));
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    expect(calls).toHaveLength(1);
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('a sort that stops being usable leaves the URL and the next request', async () => {
+    window.history.replaceState(null, '', '/fruit#sort=kind.asc');
+    const { source, calls } = serverSource();
+    const { rerender, props } = renderList({ source, sortAllowed: () => true });
+    expect(calls[0]!.query.sort).toEqual({ key: 'kind', dir: 'asc' });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    rerender(<ObjectList {...props} sortAllowed={noKind} />);
+    await waitFor(() => expect(window.location.hash).not.toContain('sort='));
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.query.sort).toBeNull();
+  });
+
+  it('a saved sort the host cannot use stays saved, is not written into the URL, and applies again once usable', async () => {
+    window.localStorage.setItem(
+      PREFS_KEY,
+      JSON.stringify({ v: 1, columns: [{ id: 'name', visible: true }, { id: 'kind', visible: true }], pageSize: 50, sort: { key: 'kind', dir: 'desc' } }),
+    );
+    const { source, calls } = serverSource();
+    const { rerender, props } = renderList({ source, sortAllowed: noKind });
+    expect(calls[0]!.query.sort).toBeNull();
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    expect(window.location.hash).not.toContain('sort=');
+    expect(savedSort()).toEqual({ key: 'kind', dir: 'desc' });
+    rerender(<ObjectList {...props} sortAllowed={() => true} />);
+    await waitFor(() => expect(window.location.hash).toContain('sort=kind.desc'));
+    expect(calls.at(-1)!.query.sort).toEqual({ key: 'kind', dir: 'desc' });
+  });
+});
+
 describe('ObjectList: a static source the page loads', () => {
   const row = (id: string) => screen.queryByTestId(`fruit-list-table-row-${id}`);
   const bulkAssign = () => action({ id: 'peel', surfaces: ['bulk'] });
