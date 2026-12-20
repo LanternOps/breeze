@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ApiProcessDrain,
   DRAIN_RECONNECT_WITHIN_MS,
+  DrainRefusedError,
   PROXY_CONVERGENCE_MS,
   type DrainableSocket,
+  type ServingRegistry,
 } from './apiProcessDrain';
 
 /** A fake agent socket: what the controller sees of routes/agentWs.ts. */
@@ -39,12 +41,21 @@ function fleet() {
   return { sockets, add };
 }
 
-function controller(f: ReturnType<typeof fleet>, opts: { survivors?: number; wsRatePerSec?: number; pending?: () => number; sockets?: () => DrainableSocket[] } = {}) {
+/** The live-instance registry as the drain sees it: by default another process serves. */
+function servingRegistry(claim: ServingRegistry['claimDrain'] = async () => ({ servingPeers: ['api-1'] })) {
+  return { claimDrain: vi.fn(claim), publish: vi.fn(async () => {}) };
+}
+
+function controller(f: ReturnType<typeof fleet>, opts: {
+  survivors?: number; wsRatePerSec?: number; pending?: () => number; sockets?: () => DrainableSocket[];
+  registry?: ReturnType<typeof servingRegistry>;
+} = {}) {
   return new ApiProcessDrain({
     sockets: opts.sockets ?? (() => [...f.sockets]),
     survivors: opts.survivors ?? 1,
     wsRatePerSec: opts.wsRatePerSec ?? 10,
     pendingTeardown: opts.pending ?? (() => 0),
+    servingRegistry: opts.registry ?? servingRegistry(),
     random: () => 0.5,
   });
 }
@@ -70,7 +81,7 @@ describe('ApiProcessDrain', () => {
     for (let i = 0; i < 20; i++) f.add();
     drain = controller(f);
     expect(drain.isDraining()).toBe(false);
-    const { started } = drain.startDrain({ windowMs: 0 }); // as fast as the safe rate allows
+    const { started } = await drain.startDrain({ windowMs: 0 }); // as fast as the safe rate allows
     expect(started).toBe(true);
     expect(drain.isDraining()).toBe(true);
     await vi.advanceTimersByTimeAsync(PROXY_CONVERGENCE_MS - 1);
@@ -84,7 +95,7 @@ describe('ApiProcessDrain', () => {
     const f = fleet();
     for (let i = 0; i < 100; i++) f.add();
     drain = controller(f); // safe rate 0.5 x 1 x 10 = 5/s
-    drain.startDrain({ windowMs: 50_000 });
+    await drain.startDrain({ windowMs: 50_000 });
     await vi.advanceTimersByTimeAsync(PROXY_CONVERGENCE_MS);
     const perTick = await ticks(50, f); // to the end of the window
     expect(Math.max(...perTick)).toBeLessThanOrEqual(2); // 100 over 50 s, not 5/s
@@ -97,7 +108,7 @@ describe('ApiProcessDrain', () => {
     const f = fleet();
     const three = Array.from({ length: 3 }, () => f.add());
     drain = controller(f);
-    drain.startDrain({ windowMs: 21_000 });
+    await drain.startDrain({ windowMs: 21_000 });
     await vi.advanceTimersByTimeAsync(PROXY_CONVERGENCE_MS + 22_000);
     const at = three.map((s) => s.closedAt! - PROXY_CONVERGENCE_MS).sort((a, b) => a - b);
     expect(f.sockets).toHaveLength(0);
@@ -109,7 +120,7 @@ describe('ApiProcessDrain', () => {
     const f = fleet();
     for (let i = 0; i < 300; i++) f.add();
     drain = controller(f, { survivors: 2, wsRatePerSec: 10 }); // 10/s
-    drain.startDrain({ windowMs: 10_000 });
+    await drain.startDrain({ windowMs: 10_000 });
     await vi.advanceTimersByTimeAsync(PROXY_CONVERGENCE_MS);
     const perTick = await ticks(35, f);
     expect(Math.max(...perTick)).toBe(10);
@@ -121,7 +132,7 @@ describe('ApiProcessDrain', () => {
     const f = fleet();
     for (let i = 0; i < 3; i++) f.add();
     drain = controller(f, { survivors: 1, wsRatePerSec: 0.5 }); // 0.25/s: one close every 4 s
-    drain.startDrain({ windowMs: 0 });
+    await drain.startDrain({ windowMs: 0 });
     await vi.advanceTimersByTimeAsync(PROXY_CONVERGENCE_MS);
     expect(f.sockets).toHaveLength(2); // the first batch goes as closing starts
     const perTick = await ticks(12, f);
@@ -137,7 +148,7 @@ describe('ApiProcessDrain', () => {
     const ok = f.add();
     const notOpen = f.add({ open: false });
     drain = controller(f);
-    drain.startDrain({ windowMs: 0 });
+    await drain.startDrain({ windowMs: 0 });
     await vi.advanceTimersByTimeAsync(PROXY_CONVERGENCE_MS + 5_000);
     expect(ok.hint).toBe(DRAIN_RECONNECT_WITHIN_MS);
     expect(notOpen.closedAt).not.toBeNull();
@@ -150,7 +161,7 @@ describe('ApiProcessDrain', () => {
     const withSessions = f.add({ holdsSessions: true });
     const others = Array.from({ length: 9 }, () => f.add());
     drain = controller(f, { wsRatePerSec: 2 }); // one close a second
-    drain.startDrain({ windowMs: 0 });
+    await drain.startDrain({ windowMs: 0 });
     await vi.advanceTimersByTimeAsync(PROXY_CONVERGENCE_MS + 12_000);
     expect(f.sockets).toHaveLength(0);
     expect(withSessions.closedAt!).toBeGreaterThan(Math.max(...others.map((s) => s.closedAt!)));
@@ -161,7 +172,7 @@ describe('ApiProcessDrain', () => {
     f.add();
     let pending = 2;
     drain = controller(f, { pending: () => pending });
-    drain.startDrain({ windowMs: 0 });
+    await drain.startDrain({ windowMs: 0 });
     await vi.advanceTimersByTimeAsync(PROXY_CONVERGENCE_MS + 2_000);
     expect(f.sockets).toHaveLength(0);
     expect(drain.status()).toMatchObject({ sockets: 0, pendingTeardown: 2, done: false });
@@ -176,15 +187,15 @@ describe('ApiProcessDrain', () => {
     const f = fleet();
     f.add();
     drain = controller(f);
-    expect(drain.startDrain({ windowMs: 5_000 }).started).toBe(true);
-    expect(drain.startDrain({ windowMs: 600_000 }).started).toBe(false);
+    expect((await drain.startDrain({ windowMs: 5_000 })).started).toBe(true);
+    expect((await drain.startDrain({ windowMs: 600_000 })).started).toBe(false);
     expect(drain.status().windowMs).toBe(5_000);
   });
 
-  it('refuses to drain when no other process is configured', () => {
+  it('refuses to drain when no other process is configured', async () => {
     const f = fleet();
     drain = controller(f, { survivors: 0 });
-    expect(() => drain!.startDrain({ windowMs: 5_000 })).toThrow(/no other API process/);
+    await expect(drain.startDrain({ windowMs: 5_000 })).rejects.toThrow(/no other API process/);
     expect(drain.isDraining()).toBe(false);
   });
 
@@ -211,7 +222,7 @@ describe('ApiProcessDrain', () => {
     drain = controller(f);
     drain.startShed({ count: 2, windowMs: 60_000 });
     expect(drain.startShed({ count: 5, windowMs: 1_000 })).toMatchObject({ started: false, status: { windowMs: 60_000, shed: { requested: 2 } } });
-    drain.startDrain({ windowMs: 5_000 });
+    await drain.startDrain({ windowMs: 5_000 });
     expect(drain.isDraining()).toBe(true);
     expect(drain.status()).toMatchObject({ state: 'withdrawing', shed: null });
     expect(() => drain!.startShed({ count: 1, windowMs: 1_000 })).toThrow(/draining/);
@@ -291,7 +302,7 @@ describe('ApiProcessDrain: edges (#14262 review)', () => {
   it('an empty process is done once the proxy withdrawal is over, not before', async () => {
     const f = fleet();
     drain = controller(f);
-    drain.startDrain({ windowMs: 0 });
+    await drain.startDrain({ windowMs: 0 });
     expect(drain.status()).toMatchObject({ state: 'withdrawing', sockets: 0, done: false });
     await vi.advanceTimersByTimeAsync(PROXY_CONVERGENCE_MS + 1_000);
     expect(drain.status()).toMatchObject({ state: 'drained', done: true });
@@ -324,7 +335,7 @@ describe('ApiProcessDrain: edges (#14262 review)', () => {
       },
     });
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    drain.startDrain({ windowMs: 1_000 });
+    await drain.startDrain({ windowMs: 1_000 });
     await vi.advanceTimersByTimeAsync(PROXY_CONVERGENCE_MS + 3_000);
     expect(drain.status()).toMatchObject({ tickFailures: 1, state: 'drained', closed: 1 });
     errorSpy.mockRestore();
@@ -336,14 +347,194 @@ describe('ApiProcessDrain: edges (#14262 review)', () => {
     const modes: string[] = [];
     drain = new ApiProcessDrain({
       sockets: () => [...f.sockets], survivors: 1, wsRatePerSec: 10, pendingTeardown: () => 0,
+      servingRegistry: servingRegistry(),
       onClosed: (mode) => { modes.push(mode); },
     });
-    drain.startDrain({ windowMs: 60_000 });
+    await drain.startDrain({ windowMs: 60_000 });
     await vi.advanceTimersByTimeAsync(2_000);
     expect(drain.closeAllForShutdown()).toBe(5);
     await vi.advanceTimersByTimeAsync(20_000);
     expect(modes).toEqual(['shutdown', 'shutdown', 'shutdown', 'shutdown', 'shutdown']);
-    expect(() => drain!.startDrain({ windowMs: 1_000 })).toThrow(/shutting down/);
+    await expect(drain.startDrain({ windowMs: 1_000 })).rejects.toThrow(/shutting down/);
     expect(() => drain!.startShed({ count: 1, windowMs: 1_000 })).toThrow(/shutting down/);
+  });
+});
+
+describe('ApiProcessDrain: the last serving process, and cancel (#14262 review 2)', () => {
+  let drain: ApiProcessDrain | null = null;
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(0); });
+  afterEach(() => { drain?.stop(); drain = null; vi.useRealTimers(); });
+
+  const refusal = async (p: Promise<unknown>) => {
+    const err = await p.then(() => null, (e: unknown) => e);
+    expect(err).toBeInstanceOf(DrainRefusedError);
+    return (err as DrainRefusedError).code;
+  };
+
+  it('refuses a drain while no other live process serves: 409 code last_serving_process, and the process keeps serving', async () => {
+    const f = fleet();
+    f.add();
+    const registry = servingRegistry(async () => ({ servingPeers: [] }));
+    drain = controller(f, { registry });
+    expect(await refusal(drain.startDrain({ windowMs: 0 }))).toBe('last_serving_process');
+    expect(registry.claimDrain).toHaveBeenCalledWith({ generation: 1, force: false });
+    expect(drain.isDraining()).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(f.sockets).toHaveLength(1);
+  });
+
+  it('fails closed: a registry that cannot be read refuses the drain (serving_state_unknown)', async () => {
+    const f = fleet();
+    const errorSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    drain = controller(f, { registry: servingRegistry(async () => { throw new Error('ECONNREFUSED'); }) });
+    expect(await refusal(drain.startDrain({ windowMs: 0 }))).toBe('serving_state_unknown');
+    expect(drain.isDraining()).toBe(false);
+    errorSpy.mockRestore();
+  });
+
+  it('force drains the last serving process, and with the registry unreadable, and says so', async () => {
+    const f = fleet();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const registry = servingRegistry(async () => ({ servingPeers: [] }));
+    drain = controller(f, { registry });
+    expect(await drain.startDrain({ windowMs: 0, force: true })).toMatchObject({ started: true, servingPeers: [] });
+    expect(registry.claimDrain).toHaveBeenCalledWith({ generation: 1, force: true });
+    expect(drain.isDraining()).toBe(true);
+    drain.stop();
+
+    drain = controller(f, { registry: servingRegistry(async () => { throw new Error('ECONNREFUSED'); }) });
+    expect(await drain.startDrain({ windowMs: 0, force: true })).toMatchObject({ started: true, servingPeers: null });
+    expect(drain.isDraining()).toBe(true);
+    warn.mockRestore();
+  });
+
+  it('claims with a generation above every earlier one, and moves past it whatever the claim did', async () => {
+    const f = fleet();
+    let peers: string[] = [];
+    const registry = servingRegistry(async () => ({ servingPeers: peers }));
+    drain = controller(f, { registry });
+    expect(drain.servingGeneration()).toBe(0);
+    await refusal(drain.startDrain({ windowMs: 0 }));
+    // A refused claim may still have written before its answer was lost:
+    // the next publish carries a generation at least as high, so it wins.
+    expect(drain.servingGeneration()).toBe(1);
+    peers = ['api-1'];
+    expect(await drain.startDrain({ windowMs: 0 })).toMatchObject({ started: true, servingPeers: ['api-1'] });
+    expect(registry.claimDrain).toHaveBeenLastCalledWith({ generation: 2, force: false });
+    expect(drain.servingGeneration()).toBe(2);
+    await drain.cancel();
+    expect(drain.servingGeneration()).toBe(3);
+  });
+
+  it('cancel during the withdrawal: serving again at once, nothing closes, and the registry hears it', async () => {
+    const f = fleet();
+    for (let i = 0; i < 5; i++) f.add();
+    const registry = servingRegistry();
+    drain = controller(f, { registry });
+    await drain.startDrain({ windowMs: 0 });
+    await vi.advanceTimersByTimeAsync(2_000);
+    const result = await drain.cancel();
+    expect(result).toMatchObject({ cancelled: true, from: 'withdrawing', status: { state: 'idle', draining: false } });
+    expect(drain.isDraining()).toBe(false);
+    expect(registry.publish).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(f.sockets).toHaveLength(5);
+  });
+
+  it('cancel in the middle of the paced closes stops closing; what closed stays closed', async () => {
+    const f = fleet();
+    for (let i = 0; i < 10; i++) f.add();
+    drain = controller(f, { wsRatePerSec: 2 }); // one close a second
+    await drain.startDrain({ windowMs: 0 });
+    await vi.advanceTimersByTimeAsync(PROXY_CONVERGENCE_MS + 3_000);
+    const left = f.sockets.length;
+    expect(left).toBeGreaterThan(0);
+    expect(left).toBeLessThan(10);
+    expect((await drain.cancel()).cancelled).toBe(true);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(f.sockets).toHaveLength(left);
+    expect(drain.status()).toMatchObject({ state: 'idle', draining: false, closed: 10 - left });
+  });
+
+  it('cancel of a finished drain returns the process to serving', async () => {
+    const f = fleet();
+    f.add();
+    drain = controller(f);
+    await drain.startDrain({ windowMs: 0 });
+    await vi.advanceTimersByTimeAsync(PROXY_CONVERGENCE_MS + 2_000);
+    expect(drain.status()).toMatchObject({ state: 'drained', done: true });
+    expect(await drain.cancel()).toMatchObject({ cancelled: true, from: 'drained', status: { state: 'idle', draining: false } });
+  });
+
+  it('cancel is idempotent: with nothing running it changes nothing and reports so', async () => {
+    const f = fleet();
+    const registry = servingRegistry();
+    drain = controller(f, { registry });
+    expect(await drain.cancel()).toMatchObject({ cancelled: false, from: 'idle' });
+    await drain.startDrain({ windowMs: 0 });
+    expect((await drain.cancel()).cancelled).toBe(true);
+    expect((await drain.cancel()).cancelled).toBe(false);
+    expect(registry.publish).toHaveBeenCalledTimes(1);
+    // Draining again after a cancel is an ordinary drain.
+    expect((await drain.startDrain({ windowMs: 0 })).started).toBe(true);
+  });
+
+  it('cancel stops a running shed', async () => {
+    const f = fleet();
+    for (let i = 0; i < 10; i++) f.add();
+    drain = controller(f, { wsRatePerSec: 1 });
+    drain.startShed({ count: 8, windowMs: 0 });
+    await vi.advanceTimersByTimeAsync(2_000);
+    const left = f.sockets.length;
+    expect(await drain.cancel()).toMatchObject({ cancelled: true, from: 'shedding', status: { state: 'idle' } });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(f.sockets).toHaveLength(left);
+  });
+
+  it('cancel is refused once shutdown has begun', async () => {
+    const f = fleet();
+    drain = controller(f);
+    drain.closeAllForShutdown();
+    expect(await refusal(drain.cancel())).toBe('shutting_down');
+  });
+
+  it('a cancel whose registry write fails still serves; the next refresh publishes it', async () => {
+    const f = fleet();
+    const registry = servingRegistry();
+    registry.publish.mockRejectedValue(new Error('ECONNREFUSED'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    drain = controller(f, { registry });
+    await drain.startDrain({ windowMs: 0 });
+    expect((await drain.cancel()).cancelled).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(drain.isDraining()).toBe(false);
+    warn.mockRestore();
+  });
+
+  it('a drain and a cancel sent together run in the order they came: the cancel wins', async () => {
+    const f = fleet();
+    f.add();
+    let answer!: (v: { servingPeers: string[] }) => void;
+    drain = controller(f, { registry: servingRegistry(() => new Promise((resolve) => { answer = resolve; })) });
+    const started = drain.startDrain({ windowMs: 0 });
+    const cancelled = drain.cancel();
+    await vi.advanceTimersByTimeAsync(0);
+    answer({ servingPeers: ['api-1'] });
+    expect((await started).started).toBe(true);
+    expect((await cancelled).cancelled).toBe(true);
+    expect(drain.isDraining()).toBe(false);
+  });
+
+  it('a shutdown that begins while the claim is in flight wins: the drain is refused', async () => {
+    const f = fleet();
+    let answer!: (v: { servingPeers: string[] }) => void;
+    drain = controller(f, { registry: servingRegistry(() => new Promise((resolve) => { answer = resolve; })) });
+    const started = drain.startDrain({ windowMs: 0 });
+    await vi.advanceTimersByTimeAsync(0);
+    drain.closeAllForShutdown();
+    answer({ servingPeers: ['api-1'] });
+    expect(await refusal(started)).toBe('shutting_down');
   });
 });

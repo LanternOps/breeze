@@ -11,7 +11,11 @@ import { directPeerAddress } from './metricsScrapeAuth';
 export const OPERATOR_PATH_PREFIX = '/ops/api-process/';
 
 const LOOPBACK = new Set(['127.0.0.1', '::1']);
-const FORWARDING_HEADERS = ['forwarded', 'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-real-ip'];
+/** Any one of these means a proxy (ours, a CDN or another) relayed the request. */
+const FORWARDING_HEADERS = [
+  'forwarded', 'via', 'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-forwarded-port', 'x-real-ip',
+  'cf-connecting-ip', 'true-client-ip',
+];
 
 /** The TCP peer of this request, IPv4-mapped addresses unmapped; never a forwarded one. */
 export function socketPeer(c: Context): string | undefined {

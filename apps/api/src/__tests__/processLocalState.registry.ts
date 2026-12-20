@@ -1164,6 +1164,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/services/instanceRegistry.ts#peers': { kind: 'cluster-shared', store: 'Redis (instance registry)', reason: 'this process\'s last listing of the other live instances, re-read every 10 s' },
   'apps/api/src/services/instanceRegistry.ts#peersReadAt': { kind: 'cluster-shared', store: 'Redis (instance registry)', reason: 'time of that listing; a stale or failed read empties the peer view' },
   'apps/api/src/services/instanceRegistry.ts#registryReadFailing': LOG_DEDUPE,
+  'apps/api/src/services/instanceRegistry.ts#servingSource': { kind: 'per-process-ok', reason: 'reads this process\'s own /health/serving status and drain generation, which it publishes to the Redis registry on each refresh; set only with API slots configured (#14262)' },
   'apps/api/src/services/instanceRegistry.ts#setInterval@startInstanceRegistry': { kind: 'per-process-ok', reason: 'read-only topology check of the Redis instance registry every 10 s on each non-worker process; N processes make N reads and set their own gauges' },
   'apps/api/src/services/instanceRegistry.ts#topologyTimer': TIMER_HANDLE,
   'apps/api/src/services/instanceRegistry.ts#unsupportedTopologyLogged': LOG_DEDUPE,

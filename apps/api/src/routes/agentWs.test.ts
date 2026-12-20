@@ -2000,6 +2000,12 @@ describe('WS lifecycle status writes — terminal-status guard (#2230)', () => {
       expect(isAgentConnected('agent-123')).toBe(false);
     });
 
+    it('an ordinary socket (not drained) that errors does write offline', async () => {
+      const { handlers, ws } = await openSocket();
+      handlers.onError({}, ws as any);
+      await vi.waitFor(() => expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-123', ['online'], expect.any(Object)));
+    });
+
     it('a drained socket that errors instead of closing writes no offline either', async () => {
       const { handlers, ws } = await openSocket();
       listDrainableAgentSockets().find((s) => s.agentId === 'agent-123')!.drain(10_000);

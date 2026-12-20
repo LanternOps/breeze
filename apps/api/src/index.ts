@@ -23,7 +23,7 @@ import { notFoundResponse } from './middleware/notFoundResponse';
 import { agentAdmission } from './middleware/agentAdmission';
 import { publicAuthPoolLane } from './middleware/poolLane';
 import { startAdmissionControl, stopAdmissionControl } from './services/admission/admissionRuntime';
-import { startInstanceRegistry, stopInstanceRegistry } from './services/instanceRegistry';
+import { publishServingState, startInstanceRegistry, stopInstanceRegistry } from './services/instanceRegistry';
 import { createGlobalBodyLimitMiddleware } from './middleware/bodyLimitGate';
 import { globalRateLimit, registerGlobalRateLimitSkipPrefix } from './middleware/globalRateLimit';
 import { apiSlotRouting } from './middleware/apiSlotRouting';
@@ -313,7 +313,7 @@ import { startRedisMemoryMonitor, stopRedisMemoryMonitor } from './services/redi
 import { isBenignRejection, isRecoverablePostgresConnectionTeardown } from './services/rejectionSuppressions';
 import { partnerGuardWithExemptions } from './middleware/partnerGuard';
 import { buildHealthPayload } from './services/versionInfo';
-import { servingProbe } from './routes/servingProbe';
+import { servingProbe, servingStatus, type ServingState } from './routes/servingProbe';
 import { mountApiProcessDrain } from './routes/apiProcessDrain';
 import { closeAgentSocketsForShutdown, getApiProcessDrain } from './services/apiProcessDrain';
 import { resolveAdmissionConfig } from './services/admission/admissionConfig';
@@ -690,11 +690,12 @@ app.get('/health/live', (c) => {
 // The probe of a proxy with several API upstreams (#14533): process-local. 503
 // until boot is complete and once shutdown has begun; nothing else. See
 // routes/servingProbe.ts and docs/operations/health-probes.md.
-app.get('/health/serving', servingProbe(() => ({
+const currentServingState = (): ServingState => ({
   shuttingDown: shutdownInProgress,
   bootComplete: servingBootComplete,
   draining: getApiProcessDrain()?.isDraining() ?? false,
-})));
+});
+app.get('/health/serving', servingProbe(currentServingState));
 
 // #14262 (W5c): the operator drain of this process, only with API slots
 // configured; with one process nothing is installed or mounted (main).
@@ -709,7 +710,19 @@ mountApiProcessDrain(app, {
   wsRatePerSec: resolveAdmissionConfig(process.env).config.wsRatePerSec,
   pendingTeardown: pendingAgentStops,
   token: () => process.env.BREEZE_API_DRAIN_TOKEN,
+  // Published to the live-instance registry, so a drain can see who else serves.
+  servingStatus: () => servingStatus(currentServingState()),
 });
+
+/**
+ * #14262: tell the live-instance registry this process's serving status now
+ * rather than at the next refresh. A no-op with no API slots configured.
+ */
+function publishServingStateSoon(when: string): void {
+  void publishServingState().catch((err: unknown) => {
+    console.warn(`[instanceRegistry] publishing the serving status (${when}) failed; the next refresh publishes it:`, err instanceof Error ? err.message : err);
+  });
+}
 
 // Both readiness paths are aliases of the same bounded, cached evaluator.
 // `/health` and `/health/live` above remain process-liveness probes.
@@ -1638,6 +1651,7 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
 
   shutdownInProgress = true;
   console.log(`[shutdown] Received ${signal}, shutting down gracefully...`);
+  publishServingStateSoon('shutdown');
   // The start-up policy pass holds one database connection: cancel it now and
   // wait for it (bounded) in the drain phase, before the database goes away.
   const policyPassStopped = policyPredicatePass?.stop() ?? Promise.resolve();
@@ -2567,6 +2581,8 @@ async function bootstrap(): Promise<void> {
 
   await initializeWorkers();
   servingBootComplete = true;
+  // A deploy drains the next process as soon as this one answers /health/serving 200.
+  publishServingStateSoon('boot complete');
   // #14533 round 3: with slots, a relay consumer that did not start here (its
   // start failed, or Redis was down) or later loses its shard is restarted
   // with backoff. /health/serving does not wait for it. No slots: a no-op.

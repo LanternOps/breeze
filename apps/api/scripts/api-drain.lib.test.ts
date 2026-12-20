@@ -97,4 +97,61 @@ describe('api-drain CLI (#14262)', () => {
     ], { command: 'drain', wait: true })).toBe(1);
     expect(await run([{ status: 200, body: { slot: 'api-2' } }], { command: 'status', wait: false })).toBe(1);
   });
+
+  it('parses cancel and drain --force', () => {
+    expect(parseApiDrainArgs(['cancel'])).toEqual({ command: 'cancel', wait: false });
+    expect(parseApiDrainArgs(['drain', '--force'])).toEqual({ command: 'drain', force: true, wait: false });
+    expect(parseApiDrainArgs(['drain', '--force', '--wait', '--window-ms', '0'])).toEqual({ command: 'drain', force: true, windowMs: 0, wait: true });
+    expect(() => parseApiDrainArgs(['cancel', 'now'])).toThrow(/usage/);
+    expect(() => parseApiDrainArgs(['shed', '3', '--force'])).toThrow(/usage/);
+  });
+
+  it('cancel posts to /cancel on loopback and exits 0; the process serves again', async () => {
+    const { fetchFn, calls } = fakeFetch([{ status: 200, body: { slot: 'api-2', cancelled: true, from: 'draining', status: { state: 'idle', draining: false } } }]);
+    const out: string[] = [];
+    expect(await runApiDrain({ command: 'cancel', wait: false }, { env: { BREEZE_API_DRAIN_TOKEN: TOKEN }, fetch: fetchFn, log: (l) => out.push(l) })).toBe(0);
+    expect(calls[0]!.url).toBe('http://127.0.0.1:3001/ops/api-process/cancel');
+    expect(calls[0]!.init.method).toBe('POST');
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({});
+    expect(out.join('\n')).not.toContain(TOKEN);
+  });
+
+  it('drain --force sends force; a drain refused as the last serving process exits 1 and says what to do', async () => {
+    const forced = fakeFetch([{ status: 202, body: status({ state: 'withdrawing' }) }]);
+    expect(await runApiDrain({ command: 'drain', force: true, wait: false }, { env: { BREEZE_API_DRAIN_TOKEN: TOKEN }, fetch: forced.fetchFn, log: () => {} })).toBe(0);
+    expect(JSON.parse(String(forced.calls[0]!.init.body))).toEqual({ force: true });
+
+    const out: string[] = [];
+    const refused = fakeFetch([{ status: 409, body: { error: 'last_serving_process', message: 'no other live API process serves' } }]);
+    expect(await runApiDrain({ command: 'drain', wait: true }, { env: { BREEZE_API_DRAIN_TOKEN: TOKEN }, fetch: refused.fetchFn, log: (l) => out.push(l) })).toBe(1);
+    expect(refused.calls).toHaveLength(1);
+    expect(out.join('\n')).toMatch(/nothing was drained/);
+    expect(out.join('\n')).toMatch(/--force/);
+  });
+
+  it('a drain --wait that gives up or fails says the process stays withdrawn: restart it or cancel to undrain', async () => {
+    let now = 0;
+    const out: string[] = [];
+    const { fetchFn } = fakeFetch([{ status: 202, body: status({}) }, { status: 200, body: status({}) }]);
+    expect(await runApiDrain({ command: 'drain', wait: true }, {
+      env: { BREEZE_API_DRAIN_TOKEN: TOKEN }, fetch: fetchFn, log: (l) => out.push(l), now: () => now, sleep: async (ms) => { now += ms; },
+    })).toBe(2);
+    expect(out.join('\n')).toMatch(/restart it or run `api-drain cancel` to undrain/);
+
+    const lost: string[] = [];
+    const broken = fakeFetch([{ status: 202, body: status({}) }, { status: 500, body: 'oops' }]);
+    expect(await runApiDrain({ command: 'drain', wait: true }, {
+      env: { BREEZE_API_DRAIN_TOKEN: TOKEN }, fetch: broken.fetchFn, log: (l) => lost.push(l), now: () => now, sleep: async (ms) => { now += ms; },
+    })).toBe(1);
+    expect(lost.join('\n')).toMatch(/restart it or run `api-drain cancel` to undrain/);
+
+    // Someone else cancelled the drain being waited on: not done, and it says so.
+    const cancelled: string[] = [];
+    const undone = fakeFetch([{ status: 202, body: status({}) }, { status: 200, body: status({ state: 'idle', draining: false }) }]);
+    expect(await runApiDrain({ command: 'drain', wait: true }, {
+      env: { BREEZE_API_DRAIN_TOKEN: TOKEN }, fetch: undone.fetchFn, log: (l) => cancelled.push(l), now: () => now, sleep: async (ms) => { now += ms; },
+    })).toBe(1);
+    expect(cancelled.join('\n')).toMatch(/the drain was cancelled/);
+  });
 });
+

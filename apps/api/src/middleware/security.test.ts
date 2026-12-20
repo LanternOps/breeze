@@ -235,7 +235,7 @@ describe('securityMiddleware', () => {
     afterEach(() => { __resetApiProcessDrainForTests(); });
 
     it('lets a loopback call from inside the container through while this process has a drain (slots configured)', async () => {
-      installApiProcessDrain({ sockets: () => [], survivors: 1, wsRatePerSec: 10, pendingTeardown: () => 0 });
+      installApiProcessDrain({ sockets: () => [], survivors: 1, wsRatePerSec: 10, pendingTeardown: () => 0, servingRegistry: { claimDrain: async () => ({ servingPeers: [] }), publish: async () => undefined } });
       const res = await opsApp().request(request(), undefined, LOOPBACK);
       expect(res.status).toBe(200);
       expect(await res.text()).toBe('drain-status');
@@ -247,10 +247,10 @@ describe('securityMiddleware', () => {
     });
 
     it('never exempts a request that is not loopback, or that a proxy relayed', async () => {
-      installApiProcessDrain({ sockets: () => [], survivors: 1, wsRatePerSec: 10, pendingTeardown: () => 0 });
+      installApiProcessDrain({ sockets: () => [], survivors: 1, wsRatePerSec: 10, pendingTeardown: () => 0, servingRegistry: { claimDrain: async () => ({ servingPeers: [] }), publish: async () => undefined } });
       const remote = await opsApp().request(request(), undefined, { incoming: { socket: { remoteAddress: '172.31.77.10' } } });
       expect(remote.status).toBe(400);
-      for (const header of ['x-forwarded-for', 'forwarded', 'x-forwarded-host', 'x-forwarded-proto', 'x-real-ip']) {
+      for (const header of ['x-forwarded-for', 'forwarded', 'x-forwarded-host', 'x-forwarded-proto', 'x-real-ip', 'via', 'x-forwarded-port', 'cf-connecting-ip', 'true-client-ip']) {
         const relayed = new Request('http://127.0.0.1:3001/ops/api-process/drain', { headers: { host: '127.0.0.1:3001', [header]: 'x' } });
         expect((await opsApp().request(relayed, undefined, LOOPBACK)).status, header).toBe(400);
       }

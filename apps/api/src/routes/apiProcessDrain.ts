@@ -2,10 +2,19 @@
  * The operator drain of one API process (#13656 W5c, #14262):
  *
  *   GET  /ops/api-process/drain   this process's drain status
- *   POST /ops/api-process/drain   {windowMs?}  withdraw /health/serving, then
- *                                 close this process's agent sockets, paced
+ *   POST /ops/api-process/drain   {windowMs?, force?}  withdraw /health/serving,
+ *                                 then close this process's agent sockets,
+ *                                 paced. 409 `last_serving_process` while no
+ *                                 other live process serves, and
+ *                                 `serving_state_unknown` when Redis cannot
+ *                                 say; `force` overrides both (a full stop).
+ *   POST /ops/api-process/cancel  stop a drain (finished or not) or a shed;
+ *                                 the process serves again. Idempotent.
  *   POST /ops/api-process/shed    {count, windowMs?}  close `count` of them,
  *                                 paced, and keep serving (a rebalance)
+ *
+ * A body that is not a JSON object is a 400, never a default drain. No body
+ * at all is `{}`.
  *
  * Mounted by index.ts only with API slots configured. Deploy tooling calls it
  * inside the container it drains, on loopback:
@@ -19,7 +28,9 @@
  * tenant-scoped caller can drain. Anything else that is not loopback, and every
  * request while no token is set, gets the 404 of a route that is not there.
  * Every POST that reaches the token check writes an audit row (system actor,
- * org NULL): `api_process.drain` / `api_process.shed`, refused ones included.
+ * org NULL): `api_process.drain` (with `force` and the serving peers),
+ * `api_process.drain_cancel` and `api_process.shed`, refused ones included.
+ * The token is never logged or audited.
  */
 import { Hono, type Context, type Next } from 'hono';
 import { z } from 'zod';
@@ -38,6 +49,8 @@ import {
 import { recordDrainSocketClosed, recordDrainState } from '../services/apiProcessDrainMetrics';
 import { safeEqual } from '../services/metricsScrapeAuth';
 import { isLoopbackOperatorRequest, socketPeer } from '../services/loopbackOperator';
+import { claimDrainWhileOthersServe, publishServingState, setServingStateSource } from '../services/instanceRegistry';
+import type { ServingStatus } from './servingProbe';
 
 export const MIN_DRAIN_TOKEN_LENGTH = 32;
 const SYSTEM_ACTOR_ID = '00000000-0000-0000-0000-000000000000';
@@ -52,7 +65,23 @@ export interface ApiProcessDrainRouteDeps {
 
 const drainBody = z.object({
   windowMs: z.number().int().min(0).max(MAX_DRAIN_WINDOW_MS).optional(),
+  force: z.boolean().optional(),
 }).strict();
+
+const cancelBody = z.object({}).strict();
+
+type OperatorAction = 'api_process.drain' | 'api_process.drain_cancel' | 'api_process.shed';
+
+/** No body is `{}`; anything that does not parse as JSON is `undefined` (a 400). */
+async function readJsonBody(c: Context): Promise<unknown> {
+  const text = await c.req.text();
+  if (text.trim() === '') return {};
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
+}
 
 const shedBody = z.object({
   count: z.number().int().min(0).max(1_000_000),
@@ -67,7 +96,7 @@ function configuredToken(deps: ApiProcessDrainRouteDeps): string | null {
 export function createApiProcessDrainRoutes(deps: ApiProcessDrainRouteDeps): Hono {
   const routes = new Hono();
 
-  const audit = (c: Context, action: 'api_process.drain' | 'api_process.shed', result: 'success' | 'failure' | 'denied', details: Record<string, unknown>) => {
+  const audit = (c: Context, action: OperatorAction, result: 'success' | 'failure' | 'denied', details: Record<string, unknown>) => {
     createAuditLogAsync({
       orgId: null,
       actorType: 'system',
@@ -83,7 +112,11 @@ export function createApiProcessDrainRoutes(deps: ApiProcessDrainRouteDeps): Hon
     });
   };
 
-  const actionOf = (c: Context) => (c.req.path.endsWith('/shed') ? 'api_process.shed' : 'api_process.drain');
+  const actionOf = (c: Context): OperatorAction => {
+    if (c.req.path.endsWith('/shed')) return 'api_process.shed';
+    if (c.req.path.endsWith('/cancel')) return 'api_process.drain_cancel';
+    return 'api_process.drain';
+  };
 
   routes.use('*', async (c: Context, next: Next) => {
     const token = configuredToken(deps);
@@ -98,7 +131,7 @@ export function createApiProcessDrainRoutes(deps: ApiProcessDrainRouteDeps): Hon
   const respond = (c: Context, started: boolean, status: DrainStatus) =>
     c.json({ slot: deps.slot, instanceId: deps.instanceId, started, status }, started ? 202 : 200);
 
-  const refused = (c: Context, action: 'api_process.drain' | 'api_process.shed', err: unknown, details: Record<string, unknown>) => {
+  const refused = (c: Context, action: OperatorAction, err: unknown, details: Record<string, unknown>) => {
     if (!(err instanceof DrainRefusedError)) {
       audit(c, action, 'failure', { ...details, reason: 'internal_error' });
       throw err;
@@ -107,7 +140,7 @@ export function createApiProcessDrainRoutes(deps: ApiProcessDrainRouteDeps): Hon
     return c.json({ error: err.code, message: err.message }, 409);
   };
 
-  const invalid = (c: Context, action: 'api_process.drain' | 'api_process.shed', issues: z.ZodIssue[]) => {
+  const invalid = (c: Context, action: OperatorAction, issues: z.ZodIssue[]) => {
     audit(c, action, 'failure', { reason: 'invalid_body' });
     return c.json({ error: 'invalid_body', issues }, 400);
   };
@@ -115,20 +148,40 @@ export function createApiProcessDrainRoutes(deps: ApiProcessDrainRouteDeps): Hon
   routes.get('/drain', (c) => c.json({ slot: deps.slot, instanceId: deps.instanceId, status: deps.drain()!.status() }));
 
   routes.post('/drain', async (c) => {
-    const parsed = drainBody.safeParse(await c.req.json().catch(() => undefined) ?? {});
+    const parsed = drainBody.safeParse(await readJsonBody(c));
     if (!parsed.success) return invalid(c, 'api_process.drain', parsed.error.issues);
     const windowMs = parsed.data.windowMs ?? DEFAULT_DRAIN_WINDOW_MS;
+    const force = parsed.data.force === true;
     try {
-      const { started, status } = deps.drain()!.startDrain({ windowMs });
-      audit(c, 'api_process.drain', 'success', { windowMs, started, sockets: status.sockets });
-      return respond(c, started, status);
+      const { started, status, servingPeers } = await deps.drain()!.startDrain({ windowMs, force });
+      audit(c, 'api_process.drain', 'success', {
+        windowMs, force, started, sockets: status.sockets,
+        ...(servingPeers === undefined ? {} : { servingPeers }),
+      });
+      return c.json({
+        slot: deps.slot, instanceId: deps.instanceId, started, force,
+        ...(servingPeers === undefined ? {} : { servingPeers }),
+        status,
+      }, started ? 202 : 200);
     } catch (err) {
-      return refused(c, 'api_process.drain', err, { windowMs });
+      return refused(c, 'api_process.drain', err, { windowMs, force });
+    }
+  });
+
+  routes.post('/cancel', async (c) => {
+    const parsed = cancelBody.safeParse(await readJsonBody(c));
+    if (!parsed.success) return invalid(c, 'api_process.drain_cancel', parsed.error.issues);
+    try {
+      const { cancelled, from, status } = await deps.drain()!.cancel();
+      audit(c, 'api_process.drain_cancel', 'success', { cancelled, from, sockets: status.sockets });
+      return c.json({ slot: deps.slot, instanceId: deps.instanceId, cancelled, from, status });
+    } catch (err) {
+      return refused(c, 'api_process.drain_cancel', err, {});
     }
   });
 
   routes.post('/shed', async (c) => {
-    const parsed = shedBody.safeParse(await c.req.json().catch(() => undefined) ?? {});
+    const parsed = shedBody.safeParse(await readJsonBody(c));
     if (!parsed.success) return invalid(c, 'api_process.shed', parsed.error.issues);
     const { count } = parsed.data;
     const windowMs = parsed.data.windowMs ?? DEFAULT_DRAIN_WINDOW_MS;
@@ -156,13 +209,17 @@ export interface ApiProcessDrainSetup {
   wsRatePerSec: number;
   pendingTeardown: ApiProcessDrainDeps['pendingTeardown'];
   token(): string | undefined;
+  /** What `/health/serving` answers now (routes/servingProbe.ts), published to the live-instance registry. */
+  servingStatus(): ServingStatus;
 }
 
 /**
  * index.ts: the operator drain of this process, only with API slots configured.
  * With one process there is nowhere to send its agents, so this returns null,
- * installs nothing and mounts nothing: `/health/serving`, the routes and
- * shutdown are main's. Inert until asked: no timer, no Redis, no database.
+ * installs nothing, mounts nothing and publishes no serving state:
+ * `/health/serving`, the routes, the registry and shutdown are main's. Inert
+ * until asked: no timer and no database; its only Redis use is the serving
+ * status the registry refresh already carries.
  */
 export function mountApiProcessDrain(app: Hono, setup: ApiProcessDrainSetup): ApiProcessDrain | null {
   if (setup.slots.length === 0) return null;
@@ -171,9 +228,11 @@ export function mountApiProcessDrain(app: Hono, setup: ApiProcessDrainSetup): Ap
     survivors: setup.slots.length - 1,
     wsRatePerSec: setup.wsRatePerSec,
     pendingTeardown: setup.pendingTeardown,
+    servingRegistry: { claimDrain: claimDrainWhileOthersServe, publish: publishServingState },
     onClosed: recordDrainSocketClosed,
     onStateChange: recordDrainState,
   });
+  setServingStateSource(() => ({ generation: drain.servingGeneration(), status: setup.servingStatus() }));
   recordDrainState('idle');
   app.route('/ops/api-process', createApiProcessDrainRoutes({
     drain: getApiProcessDrain,

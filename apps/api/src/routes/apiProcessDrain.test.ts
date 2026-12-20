@@ -11,17 +11,23 @@ import {
   DEFAULT_DRAIN_WINDOW_MS,
   getApiProcessDrain,
 } from '../services/apiProcessDrain';
+import { hasServingStateSource, setServingStateSource } from '../services/instanceRegistry';
 import { createApiProcessDrainRoutes, mountApiProcessDrain } from './apiProcessDrain';
 
 const TOKEN = 'drain-token-0123456789abcdef0123456789abcdef';
 const LOOPBACK = { incoming: { socket: { remoteAddress: '127.0.0.1' } } };
 
-function setup(opts: { token?: string | undefined; survivors?: number } = {}) {
+function setup(opts: { token?: string | undefined; survivors?: number; servingPeers?: string[] | Error } = {}) {
+  const peers = opts.servingPeers ?? ['api-1'];
   const drain = new ApiProcessDrain({
     sockets: () => [],
     survivors: opts.survivors ?? 1,
     wsRatePerSec: 10,
     pendingTeardown: () => 0,
+    servingRegistry: {
+      claimDrain: async () => { if (peers instanceof Error) throw peers; return { servingPeers: peers }; },
+      publish: async () => {},
+    },
   });
   const app = new Hono();
   app.route('/ops/api-process', createApiProcessDrainRoutes({
@@ -30,16 +36,18 @@ function setup(opts: { token?: string | undefined; survivors?: number } = {}) {
     slot: 'api-2',
     instanceId: 'instance-2',
   }));
-  const call = (method: 'GET' | 'POST', path: string, init: { body?: unknown; auth?: string | null; headers?: Record<string, string>; env?: unknown } = {}) =>
-    app.request(`/ops/api-process${path}`, {
+  const call = (method: 'GET' | 'POST', path: string, init: { body?: unknown; raw?: string; auth?: string | null; headers?: Record<string, string>; env?: unknown } = {}) => {
+    const body = init.raw ?? (init.body !== undefined ? JSON.stringify(init.body) : undefined);
+    return app.request(`/ops/api-process${path}`, {
       method,
       headers: {
         ...(init.auth === null ? {} : { authorization: init.auth ?? `Bearer ${TOKEN}` }),
-        ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}),
+        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
         ...init.headers,
       },
-      ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+      ...(body !== undefined ? { body } : {}),
     }, init.env ?? LOOPBACK);
+  };
   return { drain, call };
 }
 
@@ -92,10 +100,14 @@ describe('operator drain routes (#14262)', () => {
     ['a loopback request with X-Forwarded-Proto', { headers: { 'x-forwarded-proto': 'https' } }],
     ['a loopback request with X-Real-IP', { headers: { 'x-real-ip': '203.0.113.7' } }],
     ['a loopback request with an empty X-Forwarded-For', { headers: { 'x-forwarded-for': '' } }],
+    ['a loopback request with Via', { headers: { via: '1.1 caddy' } }],
+    ['a loopback request with X-Forwarded-Port', { headers: { 'x-forwarded-port': '443' } }],
+    ['a loopback request with CF-Connecting-IP', { headers: { 'cf-connecting-ip': '203.0.113.7' } }],
+    ['a loopback request with True-Client-IP', { headers: { 'true-client-ip': '203.0.113.7' } }],
     ['a request with no socket peer', { env: {} }],
   ])('is not there for %s: 404 and nothing changes', async (_label, init) => {
     const { drain, call } = setup();
-    for (const [method, path] of [['POST', '/drain'], ['POST', '/shed'], ['GET', '/drain']] as const) {
+    for (const [method, path] of [['POST', '/drain'], ['POST', '/shed'], ['POST', '/cancel'], ['GET', '/drain']] as const) {
       const res = await call(method, path, { ...init, body: method === 'POST' ? { count: 1 } : undefined });
       expect(res.status).toBe(404);
     }
@@ -107,6 +119,7 @@ describe('operator drain routes (#14262)', () => {
     for (const token of [undefined, '', 'short-token']) {
       const { drain, call } = setup({ token });
       expect((await call('POST', '/drain', { body: {}, auth: 'Bearer short-token' })).status).toBe(404);
+      expect((await call('POST', '/cancel', { body: {}, auth: 'Bearer short-token' })).status).toBe(404);
       expect((await call('GET', '/drain', { auth: 'Bearer short-token' })).status).toBe(404);
       expect(drain.isDraining()).toBe(false);
     }
@@ -141,6 +154,8 @@ describe('operator drain routes (#14262)', () => {
     [{ windowMs: 1.5 }],
     [{ windowMs: '300000' }],
     [{ extra: true }],
+    [{ force: 'yes' }],
+    [{ force: 1 }],
   ])('rejects a drain body %j with 400', async (body) => {
     const { drain, call } = setup();
     expect((await call('POST', '/drain', { body })).status).toBe(400);
@@ -174,6 +189,121 @@ describe('operator drain routes (#14262)', () => {
     drain.stop();
   });
 
+  it.each([
+    ['/drain', '{'],
+    ['/drain', 'not json'],
+    ['/drain', '[]'],
+    ['/drain', 'null'],
+    ['/shed', '{"count":'],
+    ['/shed', 'nope'],
+    ['/cancel', '{'],
+  ])('answers a malformed body on %s (%s) with 400: never a default drain', async (path, raw) => {
+    const { drain, call } = setup();
+    const res = await call('POST', path, { raw });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: 'invalid_body' });
+    expect(drain.isDraining()).toBe(false);
+    expect(drain.status().state).toBe('idle');
+    expect(createAuditLogAsync).toHaveBeenCalledWith(expect.objectContaining({ result: 'failure', details: expect.objectContaining({ reason: 'invalid_body' }) }));
+  });
+
+  it('a POST with no body at all is the default drain', async () => {
+    const { drain, call } = setup();
+    expect((await call('POST', '/drain')).status).toBe(202);
+    expect(drain.status().windowMs).toBe(DEFAULT_DRAIN_WINDOW_MS);
+    drain.stop();
+  });
+
+  it('refuses to drain the last serving process: 409 last_serving_process, audited, and still serving', async () => {
+    const { drain, call } = setup({ servingPeers: [] });
+    const res = await call('POST', '/drain', { body: {} });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'last_serving_process' });
+    expect(drain.isDraining()).toBe(false);
+    expect(createAuditLogAsync).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'api_process.drain', result: 'failure', details: expect.objectContaining({ reason: 'last_serving_process', force: false }),
+    }));
+  });
+
+  it('refuses to drain when the registry cannot say who serves: 409 serving_state_unknown (fail closed)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { drain, call } = setup({ servingPeers: new Error('ECONNREFUSED') });
+    const res = await call('POST', '/drain', { body: {} });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'serving_state_unknown' });
+    expect(drain.isDraining()).toBe(false);
+    warn.mockRestore();
+  });
+
+  it('force drains the last serving process and records the force in the audit row', async () => {
+    const { drain, call } = setup({ servingPeers: [] });
+    const res = await call('POST', '/drain', { body: { force: true } });
+    expect(res.status).toBe(202);
+    expect(await res.json()).toMatchObject({ started: true, force: true, servingPeers: [] });
+    expect(drain.isDraining()).toBe(true);
+    expect(createAuditLogAsync).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'api_process.drain', result: 'success', details: expect.objectContaining({ force: true, servingPeers: [] }),
+    }));
+    drain.stop();
+  });
+
+  it('records the other serving processes and force false on an ordinary drain', async () => {
+    const { drain, call } = setup();
+    await call('POST', '/drain', { body: {} });
+    expect(createAuditLogAsync).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'api_process.drain', result: 'success', details: expect.objectContaining({ force: false, servingPeers: ['api-1'] }),
+    }));
+    drain.stop();
+  });
+
+  it('cancels a drain: the process serves again, the cancel is audited, and a second cancel changes nothing', async () => {
+    const { drain, call } = setup();
+    await call('POST', '/drain', { body: {} });
+    expect(drain.isDraining()).toBe(true);
+    const res = await call('POST', '/cancel', { body: {} });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ slot: 'api-2', cancelled: true, from: 'withdrawing', status: { state: 'idle', draining: false } });
+    expect(drain.isDraining()).toBe(false);
+    expect(createAuditLogAsync).toHaveBeenLastCalledWith(expect.objectContaining({
+      orgId: null, actorType: 'system', action: 'api_process.drain_cancel', resourceType: 'api_process', result: 'success',
+      details: expect.objectContaining({ cancelled: true, from: 'withdrawing', credential: 'drain-token' }),
+    }));
+    const again = await call('POST', '/cancel');
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({ cancelled: false, from: 'idle' });
+  });
+
+  it('refuses a cancel without the token (401, audited) and once shutdown has begun (409)', async () => {
+    const { drain, call } = setup();
+    await call('POST', '/drain', { body: {} });
+    expect((await call('POST', '/cancel', { auth: 'Bearer not-the-token-0123456789abcdef0123456789' })).status).toBe(401);
+    expect(createAuditLogAsync).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'api_process.drain_cancel', result: 'denied' }));
+    expect(drain.isDraining()).toBe(true);
+    expect((await call('POST', '/cancel', { body: { extra: 1 } })).status).toBe(400);
+    expect(drain.isDraining()).toBe(true);
+    drain.closeAllForShutdown();
+    const res = await call('POST', '/cancel');
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'shutting_down' });
+    drain.stop();
+  });
+
+  it('never logs or audits the token', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { drain, call } = setup({ servingPeers: new Error('ECONNREFUSED') });
+    await call('POST', '/drain', { body: {} });
+    await call('POST', '/drain', { body: { force: true } });
+    await call('POST', '/cancel', { raw: '{' });
+    await call('POST', '/cancel');
+    await call('POST', '/shed', { body: { count: 1 }, auth: `Bearer ${TOKEN}x` });
+    const seen = JSON.stringify([createAuditLogAsync.mock.calls, log.mock.calls, warn.mock.calls, error.mock.calls]);
+    expect(seen).not.toContain(TOKEN);
+    log.mockRestore(); warn.mockRestore(); error.mockRestore();
+    drain.stop();
+  });
+
   it('reports the status to the same caller', async () => {
     const { call } = setup();
     const res = await call('GET', '/drain');
@@ -186,18 +316,22 @@ describe('operator drain routes (#14262)', () => {
 describe('mountApiProcessDrain: one process is main (#14262)', () => {
   const setupFor = (slots: string[]) => ({
     slots, slot: slots[0] ?? null, instanceId: 'i-1', sockets: () => [], holdsRemoteSessions: () => false,
-    wsRatePerSec: 10, pendingTeardown: () => 0, token: () => TOKEN,
+    wsRatePerSec: 10, pendingTeardown: () => 0, token: () => TOKEN, servingStatus: () => 'ok' as const,
   });
-  afterEach(() => { __resetApiProcessDrainForTests(); });
+  afterEach(() => { __resetApiProcessDrainForTests(); setServingStateSource(null); });
 
   it('installs nothing and mounts nothing with no API slots configured', async () => {
     const app = new Hono();
     app.notFound((c) => c.text('main 404', 404));
     expect(mountApiProcessDrain(app, setupFor([]))).toBeNull();
     expect(getApiProcessDrain()).toBeNull();
-    const res = await app.request('/ops/api-process/drain', { method: 'POST', headers: { authorization: `Bearer ${TOKEN}` } }, LOOPBACK);
-    expect(res.status).toBe(404);
-    expect(await res.text()).toBe('main 404');
+    for (const path of ['/ops/api-process/drain', '/ops/api-process/cancel', '/ops/api-process/shed']) {
+      const res = await app.request(path, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}` } }, LOOPBACK);
+      expect(res.status).toBe(404);
+      expect(await res.text()).toBe('main 404');
+    }
+    // No serving state is published to the live-instance registry.
+    expect(hasServingStateSource()).toBe(false);
     expect(await closeAgentSocketsForShutdown(1_000)).toBeNull();
   });
 
@@ -209,6 +343,7 @@ describe('mountApiProcessDrain: one process is main (#14262)', () => {
     expect(getApiProcessDrain()).toBe(drain);
     expect(vi.getTimerCount()).toBe(0);
     expect((await app.request('/ops/api-process/drain', { headers: { authorization: `Bearer ${TOKEN}` } }, LOOPBACK)).status).toBe(200);
+    expect(hasServingStateSource()).toBe(true);
     vi.useRealTimers();
   });
 
@@ -225,7 +360,7 @@ describe('mountApiProcessDrain: one process is main (#14262)', () => {
       ...setupFor(['api-1', 'api-2']),
       sockets: () => [...live].map((agentId) => ({ key: agentId, agentId, drain: () => { live.delete(agentId); return { hinted: true, closed: true }; } })),
     });
-    getApiProcessDrain()!.startDrain({ windowMs: 0 });
+    await getApiProcessDrain()!.startDrain({ windowMs: 0, force: true });
     const result = closeAgentSocketsForShutdown(waitMs);
     await vi.advanceTimersByTimeAsync(waitMs);
     expect(await result).toBe(atOnce);

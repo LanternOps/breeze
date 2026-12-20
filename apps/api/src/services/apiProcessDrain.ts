@@ -26,12 +26,26 @@
  * rotation and closes `count` of the sockets it held when asked, once each,
  * paced the same way. The proxy's round robin spreads them over every process.
  *
+ * Cancel. A drain, finished or not, or a shed, stops: nothing more closes
+ * and `/health/serving` answers 200 again. A drained process simply holds few
+ * agents until a shed elsewhere sends it some. Restarting it does the same.
+ *
+ * The last serving process. A drain is refused (`last_serving_process`) while
+ * no other live API process serves, read from the live-instance registry,
+ * where each process publishes its serving status on the registry refresh
+ * (services/instanceRegistry.ts). The read and this process's own `draining`
+ * are one Redis script, so two processes drained at the same moment cannot
+ * both pass. A registry that cannot be read refuses the drain
+ * (`serving_state_unknown`). `force` overrides both, for a deliberate full stop.
+ *
  * Shutdown. With slots, SIGTERM closes every socket that is left at once, with
  * a window the other processes can absorb, before the database closes under
  * its handlers (index.ts shutdownRuntime).
  *
- * Process-local: each process drains only its own sockets. No Redis, no
- * database, no lock. One timer, only while a drain, a shed or a shutdown runs.
+ * Each process drains only its own sockets. Redis is read once per drain
+ * request (the claim above) and written once per cancel; the paced closes use
+ * no Redis, no database and no lock. One timer, only while a drain, a shed or
+ * a shutdown runs.
  */
 
 /** The hint of a paced batch: each batch is at most a second of the safe rate. */
@@ -70,8 +84,25 @@ export interface DrainableSocket {
   drain(reconnectWithinMs: number): { hinted: boolean; closed: boolean };
 }
 
+/**
+ * This process's entry in the live-instance registry (services/instanceRegistry.ts).
+ * Every status it publishes carries {@link ApiProcessDrain.servingGeneration};
+ * the registry never lets a lower generation overwrite a higher one.
+ */
+export interface ServingRegistry {
+  /**
+   * In one Redis script: the slots of the other live processes that serve,
+   * and, when there is one or `force` is set, this process published as
+   * draining at `generation`. Rejects when Redis cannot answer.
+   */
+  claimDrain(opts: { generation: number; force: boolean }): Promise<{ servingPeers: string[] }>;
+  /** Publish this process's current status now. Rejects when Redis cannot answer. */
+  publish(): Promise<unknown>;
+}
+
 export interface ApiProcessDrainDeps {
   sockets(): DrainableSocket[];
+  servingRegistry: ServingRegistry;
   /** The other configured API processes. */
   survivors: number;
   /** One process's agent upgrade rate at admission level 0 (BREEZE_ADMISSION_WS_RATE_PER_SEC). */
@@ -115,8 +146,10 @@ export interface DrainStatus {
   shed: { requested: number; closed: number; remaining: number } | null;
 }
 
+export type DrainRefusalCode = 'no_other_process' | 'last_serving_process' | 'serving_state_unknown' | 'draining' | 'shutting_down';
+
 export class DrainRefusedError extends Error {
-  constructor(readonly code: 'no_other_process' | 'draining' | 'shutting_down', message: string) {
+  constructor(readonly code: DrainRefusalCode, message: string) {
     super(message);
     this.name = 'DrainRefusedError';
   }
@@ -151,10 +184,29 @@ export class ApiProcessDrain {
   private tickFailures = 0;
   private shedKeys: Set<string> | null = null;
   private shed: { requested: number; closed: number } | null = null;
+  /** Raised by every drain claim and every cancel; see {@link servingGeneration}. */
+  private generation = 0;
+  /** Drain and cancel requests run one at a time, in the order they came. */
+  private queue: Promise<unknown> = Promise.resolve();
   private readonly random: () => number;
 
   constructor(private readonly deps: ApiProcessDrainDeps) {
     this.random = deps.random ?? Math.random;
+  }
+
+  /**
+   * Orders this process's serving statuses in the registry: raised before a
+   * drain claim and by a cancel, so a refresh read before either can never
+   * overwrite what they published.
+   */
+  servingGeneration(): number {
+    return this.generation;
+  }
+
+  private serial<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(fn, fn);
+    this.queue = run.catch(() => undefined);
+    return run;
   }
 
   /** Whether `/health/serving` is withdrawn. */
@@ -171,16 +223,73 @@ export class ApiProcessDrain {
     return this.safeRate(this.deps.survivors);
   }
 
-  startDrain(opts: { windowMs: number }): { started: boolean; status: DrainStatus } {
+  /**
+   * `servingPeers`: the other processes that serve, as the claim read them;
+   * `null` when a forced drain went ahead without an answer from the registry.
+   */
+  startDrain(opts: { windowMs: number; force?: boolean }): Promise<{ started: boolean; status: DrainStatus; servingPeers?: string[] | null }> {
+    return this.serial(async () => {
+      const force = opts.force === true;
+      this.refuseDrainLocally();
+      if (this.isDraining()) return { started: false, status: this.status() };
+      // Above every status published so far, whatever the claim does: a claim
+      // whose answer was lost may still have written it.
+      const generation = this.generation + 1;
+      this.generation = generation;
+      let servingPeers: string[] | null;
+      try {
+        ({ servingPeers } = await this.deps.servingRegistry.claimDrain({ generation, force }));
+      } catch (err) {
+        console.warn('[apiDrain] the live-instance registry could not be read:', err instanceof Error ? err.message : err);
+        if (!force) {
+          throw new DrainRefusedError('serving_state_unknown', 'the live-instance registry cannot say whether another API process serves; nothing changed (force drains anyway)');
+        }
+        servingPeers = null;
+      }
+      if (servingPeers !== null && servingPeers.length === 0 && !force) {
+        throw new DrainRefusedError('last_serving_process', 'no other live API process serves: this one is the last; nothing changed (force drains anyway)');
+      }
+      // A shutdown may have begun while the registry answered.
+      this.refuseDrainLocally();
+      this.beginDrain(opts.windowMs);
+      return { started: true, status: this.status(), servingPeers };
+    });
+  }
+
+  private refuseDrainLocally(): void {
     if (this.state === 'shutdown') throw new DrainRefusedError('shutting_down', 'the process is shutting down');
-    if (this.isDraining()) return { started: false, status: this.status() };
     if (this.deps.survivors < 1 || this.drainRate() <= 0) {
       throw new DrainRefusedError('no_other_process', 'no other API process is configured to take the agents');
     }
+  }
+
+  /**
+   * Stop a drain (finished or not) or a shed: nothing more closes, and
+   * `/health/serving` answers 200 again at once. `cancelled` is false when
+   * nothing ran. The registry hears it now if Redis answers, else on the next
+   * refresh; serving does not wait for it.
+   */
+  cancel(): Promise<{ cancelled: boolean; from: DrainState; status: DrainStatus }> {
+    return this.serial(async () => {
+      const from = this.state;
+      if (from === 'shutdown') throw new DrainRefusedError('shutting_down', 'the process is shutting down');
+      if (from === 'idle') return { cancelled: false, from, status: this.status() };
+      this.stop();
+      this.shedKeys = null;
+      this.generation += 1;
+      this.setState('idle');
+      void this.deps.servingRegistry.publish().catch((err: unknown) => {
+        console.warn('[apiDrain] publishing the cancel to the live-instance registry failed; the next refresh publishes it:', err instanceof Error ? err.message : err);
+      });
+      return { cancelled: true, from, status: this.status() };
+    });
+  }
+
+  private beginDrain(windowMs: number): void {
     const now = Date.now();
     this.shedKeys = null;
     this.shed = null;
-    this.windowMs = clampDrainWindowMs(opts.windowMs);
+    this.windowMs = clampDrainWindowMs(windowMs);
     this.startedAt = now;
     this.closingStartsAt = now + PROXY_CONVERGENCE_MS;
     this.deadline = this.closingStartsAt + this.windowMs;
@@ -190,7 +299,6 @@ export class ApiProcessDrain {
     this.resetCounts();
     this.setState('withdrawing');
     this.ensureTimer(DRAIN_TICK_MS);
-    return { started: true, status: this.status() };
   }
 
   startShed(opts: { count: number; windowMs: number }): { started: boolean; status: DrainStatus } {
