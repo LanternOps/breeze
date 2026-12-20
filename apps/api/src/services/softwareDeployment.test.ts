@@ -2684,6 +2684,46 @@ describe('createSoftwareDeployment — policy origin (#5505 W03)', () => {
   });
 });
 
+describe('createSoftwareDeployment — fleet request id (#13183)', () => {
+  it('stores input.requestId on the inserted row, and null when not supplied', async () => {
+    const insertedValues: Array<Record<string, unknown>> = [];
+    const primeCreate = () => {
+      const selectResults = [
+        [{ id: 'im-1', catalogId: 'cat-1', platform: 'windows', kind: 'winget', packageId: 'Vendor.App', enabled: true }],
+        [{ id: 'cat-1', orgId: null, name: 'App', integrationProvider: null }],
+      ];
+      let call = 0;
+      selectMock.mockImplementation(() =>
+        policyOriginChain(selectResults[Math.min(call++, selectResults.length - 1)]),
+      );
+      insertMock.mockImplementation(() => ({
+        values: (v: Record<string, unknown> | Array<Record<string, unknown>>) => {
+          if (!Array.isArray(v)) insertedValues.push(v);
+          return policyOriginChain(Array.isArray(v) ? [] : [{ id: 'dep-1', ...v }]);
+        },
+      }));
+      updateMock.mockImplementation(() => ({ set: () => policyOriginChain([]) }));
+    };
+    const base = {
+      orgId: 'org-1',
+      installMethodId: 'im-1',
+      deploymentType: 'install' as const,
+      deviceIds: [],
+      scheduleType: 'scheduled' as const,
+      createdBy: null,
+    };
+
+    primeCreate();
+    await createSoftwareDeployment({ ...base, requestId: 'req-1' });
+    primeCreate();
+    await createSoftwareDeployment(base);
+
+    expect(insertedValues).toHaveLength(2);
+    expect(insertedValues[0]!.requestId).toBe('req-1');
+    expect(insertedValues[1]!.requestId).toBeNull();
+  });
+});
+
 describe('buildAndDispatchSoftwareInstalls — install scripts, zip and agent gates (#6958)', () => {
   const catalogItem = { name: 'DNS Client', integrationProvider: null };
   const OLD = '0.124.0';

@@ -258,6 +258,8 @@ export async function listSoftwareDeployments(params: DeploymentReadScope & {
     const entry = statusMap.get(item.id);
     return {
       ...item,
+      // #13183: the fleet request that made this row; null for every other deployment.
+      requestId: item.requestId ?? null,
       status: entry?.status ?? 'pending',
       counts: entry?.counts ?? emptyStatusCounts(),
     };

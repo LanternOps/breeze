@@ -1217,6 +1217,7 @@
       "software_catalog": "Catalogue de logiciels",
       "software_catalog_item": "Élément du catalogue de logiciels",
       "software_deployment": "Déploiement de logiciel",
+      "software_deployment_request": "Demande de déploiement de logiciel",
       "software_install_method": "Méthode d'installation de logiciel",
       "software_policy": "Politique logicielle",
       "software_version": "Version de logiciel",

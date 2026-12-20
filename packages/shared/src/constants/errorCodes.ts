@@ -149,6 +149,29 @@ export const ERROR_CODES = {
   // The route (the mobile quick action) does not take a BitLocker choice;
   // restart through POST /devices/:id/commands instead. 400.
   BITLOCKER_CHOICE_NOT_ACCEPTED: 'BITLOCKER_CHOICE_NOT_ACCEPTED',
+  // Fleet software deployments (#13183, POST /software/deployment-requests):
+  // one partner-owned package to partner-wide device groups, one deployment
+  // per organization, joined by a request id.
+  // A target resolved to no device (every group refused, or no members); 400.
+  NO_TARGETS: 'NO_TARGETS',
+  // Only a partner user with access to every organization may send one; 403.
+  FLEET_DEPLOYMENT_FULL_ACCESS_REQUIRED: 'FLEET_DEPLOYMENT_FULL_ACCESS_REQUIRED',
+  // A user restricted to selected sites may not send one; 403.
+  FLEET_DEPLOYMENT_SITE_RESTRICTED: 'FLEET_DEPLOYMENT_SITE_RESTRICTED',
+  // The groups resolve to more distinct devices than one request may reach;
+  // the answer is 400 and names the count. Nothing is truncated.
+  FLEET_DEPLOYMENT_TOO_MANY_DEVICES: 'FLEET_DEPLOYMENT_TOO_MANY_DEVICES',
+  // The package belongs to one organization; only partner-owned packages; 400.
+  FLEET_DEPLOYMENT_PACKAGE_NOT_PARTNER_OWNED: 'FLEET_DEPLOYMENT_PACKAGE_NOT_PARTNER_OWNED',
+  // A maintenance-window schedule; immediate or scheduled only; 400.
+  FLEET_DEPLOYMENT_SCHEDULE_UNSUPPORTED: 'FLEET_DEPLOYMENT_SCHEDULE_UNSUPPORTED',
+  // The request id was already used with another package, type or sender; 409.
+  DEPLOYMENT_REQUEST_ID_REUSED: 'DEPLOYMENT_REQUEST_ID_REUSED',
+  // Another call with this request id is still running; send it again later; 409.
+  DEPLOYMENT_REQUEST_IN_PROGRESS: 'DEPLOYMENT_REQUEST_IN_PROGRESS',
+  // No organization got a deployment; the 200 body (success false) carries
+  // each organization's outcome, and the same request id may be sent again.
+  FLEET_DEPLOYMENT_NOT_CREATED: 'FLEET_DEPLOYMENT_NOT_CREATED',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;
