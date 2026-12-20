@@ -24,7 +24,7 @@ import { applyAssignments, parseApplyFailure } from "../configurationPolicies/ap
 import { showToast } from "../shared/Toast";
 import type { ScriptAdmissionResult } from "@breeze/shared";
 import type { FilterConditionGroup } from "@breeze/shared";
-import { devicesListHref } from "./list/devicesHref";
+import { deviceGroupDevicesHref } from "./list/devicesHref";
 import { useDeviceFilterFields } from "../filters/useDeviceFilterFields";
 import { describeFilterConditions } from "./filterMigration";
 import {
@@ -1028,12 +1028,7 @@ export default function DeviceGroupsPage() {
                       {/* One-click jump into the device list with this group
                           applied as a chip (the list resolves the id server-side). */}
                       <a
-                        href={devicesListHref({
-                          filter: {
-                            operator: "AND",
-                            conditions: [{ field: "groupId", operator: "in", value: [group.id] }],
-                          },
-                        })}
+                        href={deviceGroupDevicesHref(group.id)}
                         data-testid={`group-view-devices-${group.id}`}
                         className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium transition hover:bg-muted"
                       >
