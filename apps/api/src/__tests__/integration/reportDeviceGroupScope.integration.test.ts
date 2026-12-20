@@ -262,6 +262,8 @@ describe('report device group scope (#13138)', () => {
     expect((completed!.result as { deviceGroups: Array<{ id: string }> }).deviceGroups).toEqual([expect.objectContaining({ id: g })]);
     expect(emailProbe.calls).toBe(1);
 
+    // Memberships first, as the group delete route removes them with the group.
+    await getTestDb().delete(deviceGroupMemberships).where(eq(deviceGroupMemberships.groupId, g));
     await getTestDb().delete(deviceGroups).where(eq(deviceGroups.id, g));
     emailProbe.calls = 0;
     await runScheduled(reportId);
