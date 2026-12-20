@@ -460,8 +460,17 @@ groupRoutes.get(
       results = results.filter((group) => group.name.toLowerCase().includes(term));
     }
 
-    // Get device counts for all groups
+    // Get device counts for all groups. A partner-wide group spans
+    // organizations, so it counts its members in every organization the caller
+    // can access, as its review summary does, whatever `?orgId` the header
+    // sends (#14316). An organization's group keeps the requested-org narrowing.
     const groupIds = results.map((g) => g.id);
+    const partnerGroupIds = results.filter(isPartnerOwnedGroup).map((g) => g.id);
+    const orgGroupIds = results.filter((g) => !isPartnerOwnedGroup(g)).map((g) => g.id);
+    const countScope = or(
+      orgGroupIds.length ? and(inArray(deviceGroupMemberships.groupId, orgGroupIds), memberOrgCondition(auth, query.orgId)) : undefined,
+      partnerGroupIds.length ? and(inArray(deviceGroupMemberships.groupId, partnerGroupIds), memberOrgCondition(auth)) : undefined,
+    );
     const countRows = groupIds.length
       ? perms?.allowedSiteIds
         ? perms.allowedSiteIds.length > 0
@@ -472,13 +481,7 @@ groupRoutes.get(
               })
               .from(deviceGroupMemberships)
               .innerJoin(devices, eq(deviceGroupMemberships.deviceId, devices.id))
-              .where(
-                and(
-                  inArray(deviceGroupMemberships.groupId, groupIds),
-                  memberOrgCondition(auth, query.orgId),
-                  inArray(devices.siteId, perms.allowedSiteIds)
-                )
-              )
+              .where(and(countScope, inArray(devices.siteId, perms.allowedSiteIds)))
               .groupBy(deviceGroupMemberships.groupId)
           : []
         : await db
@@ -487,7 +490,7 @@ groupRoutes.get(
               count: sql<number>`count(*)`
             })
             .from(deviceGroupMemberships)
-            .where(and(inArray(deviceGroupMemberships.groupId, groupIds), memberOrgCondition(auth, query.orgId)))
+            .where(countScope)
             .groupBy(deviceGroupMemberships.groupId)
       : [];
 
