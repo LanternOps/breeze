@@ -871,6 +871,7 @@
       "noteLabel": "Nota (facoltativa)",
       "notePlaceholder": "Perché questa versione è bloccata",
       "submit": "Blocca versione"
-    }
+    },
+    "releaseRow": "Sblocca {{packageId}} {{version}}"
   }
 }

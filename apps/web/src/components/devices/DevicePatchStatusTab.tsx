@@ -1355,7 +1355,18 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
       setControlNotice({ kind: 'error', message: t('devicePatchStatusTab.heldInstall.agentTooOld'), testId: 'held-install-agent-too-old' });
       return true;
     }
-    setHeldPrompt({ refusal, resend });
+    // Only held versions can be confirmed. A refusal that names none (or only entries with no version)
+    // would reopen this dialog forever, so say what the server said instead.
+    const confirmable = confirmHeldFor(refusal);
+    if (confirmable.length === 0) {
+      setControlNotice({ kind: 'error', message: err.message });
+      return true;
+    }
+    const confirmableIds = new Set(confirmable.map((c) => `${c.patchId}|${c.version}`));
+    setHeldPrompt({
+      refusal: { ...refusal, held: refusal.held.filter((h) => confirmableIds.has(`${h.patchId}|${h.version}`)) },
+      resend,
+    });
     return true;
   }, [t]);
 

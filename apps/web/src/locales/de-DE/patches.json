@@ -871,6 +871,7 @@
       "noteLabel": "Notiz (optional)",
       "notePlaceholder": "Warum diese Version gesperrt ist",
       "submit": "Version sperren"
-    }
+    },
+    "releaseRow": "{{packageId}} {{version}} freigeben"
   }
 }

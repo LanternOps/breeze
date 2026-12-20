@@ -30,7 +30,9 @@ export async function listHeldVersions(): Promise<HeldVersion[]> {
   const res = await fetchWithAuth('/patches/held-versions');
   if (!res.ok) throw new Error(`held versions: ${res.status}`);
   const body = (await res.json()) as { data?: HeldVersion[] };
-  return Array.isArray(body.data) ? body.data : [];
+  // A 200 with no list is a failed read, not "nothing is held": the install gate still blocks.
+  if (!Array.isArray(body.data)) throw new Error('held versions: malformed response');
+  return body.data;
 }
 
 export interface HoldTarget {

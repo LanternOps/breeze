@@ -46,6 +46,8 @@ export default function HeldVersionsTab() {
   const [rows, setRows] = useState<HeldVersion[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Exact in-flight latch: `busy` is render state, so two events in one tick could both read false.
+  const inFlight = useRef(false);
   const [confirmRelease, setConfirmRelease] = useState<HeldVersion | null>(null);
   const [holdOpen, setHoldOpen] = useState(false);
   const mounted = useRef(true);
@@ -77,7 +79,8 @@ export default function HeldVersionsTab() {
 
   // One mutation at a time: the buttons are disabled while any request is in flight.
   const run = async (request: () => Promise<Response>, successMessage: string, errorFallback: string): Promise<boolean> => {
-    if (busy) return false;
+    if (inFlight.current) return false;
+    inFlight.current = true;
     setBusy(true);
     try {
       await runAction({ request, errorFallback, successMessage, friendly });
@@ -88,6 +91,7 @@ export default function HeldVersionsTab() {
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: errorFallback });
       return false;
     } finally {
+      inFlight.current = false;
       if (mounted.current) setBusy(false);
     }
   };
@@ -191,6 +195,7 @@ export default function HeldVersionsTab() {
                           type="button"
                           data-testid={`held-version-release-${row.id}`}
                           disabled={busy}
+                          aria-label={t('heldVersions.releaseRow', { packageId: row.packageId, version: row.version })}
                           onClick={() => setConfirmRelease(row)}
                           className="h-8 rounded-md border bg-background px-3 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
                         >
@@ -220,7 +225,8 @@ export default function HeldVersionsTab() {
         variant="warning"
         confirmTestId="held-version-release-confirm"
       />
-      <HoldVersionDialog open={holdOpen} busy={busy} onClose={() => setHoldOpen(false)} onSubmit={(input) => void hold(input)} />
+      {/* Mounted only while open, so each opening starts with an empty form. */}
+      {holdOpen && <HoldVersionDialog open busy={busy} onClose={() => setHoldOpen(false)} onSubmit={(input) => void hold(input)} />}
     </div>
   );
 }

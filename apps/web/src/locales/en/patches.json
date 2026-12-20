@@ -871,6 +871,7 @@
       "noteLabel": "Note (optional)",
       "notePlaceholder": "Why this version is held",
       "submit": "Hold version"
-    }
+    },
+    "releaseRow": "Release {{packageId}} {{version}}"
   }
 }

@@ -871,6 +871,7 @@
       "noteLabel": "Nota (opcional)",
       "notePlaceholder": "Por qué se retiene esta versión",
       "submit": "Retener versión"
-    }
+    },
+    "releaseRow": "Liberar {{packageId}} {{version}}"
   }
 }

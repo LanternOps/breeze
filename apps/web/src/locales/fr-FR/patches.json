@@ -871,6 +871,7 @@
       "noteLabel": "Note (facultatif)",
       "notePlaceholder": "Pourquoi cette version est suspendue",
       "submit": "Suspendre la version"
-    }
+    },
+    "releaseRow": "Lever la suspension de {{packageId}} {{version}}"
   }
 }

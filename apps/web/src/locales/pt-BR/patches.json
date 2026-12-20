@@ -871,6 +871,7 @@
       "noteLabel": "Observação (opcional)",
       "notePlaceholder": "Por que esta versão está retida",
       "submit": "Reter versão"
-    }
+    },
+    "releaseRow": "Liberar {{packageId}} {{version}}"
   }
 }

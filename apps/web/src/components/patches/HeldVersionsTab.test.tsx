@@ -101,10 +101,16 @@ describe('HeldVersionsTab', () => {
     });
   });
 
-  it('shows the actions for a user with partner-wide access, and when the flag is not loaded yet', async () => {
+  it.each([[true], [undefined]])('shows the actions when canManagePartnerWide is %s (undefined = not loaded yet)', async (flag) => {
+    h.canManagePartnerWide = flag;
     render(<HeldVersionsTab />);
     expect(await screen.findByTestId('held-version-release-h1')).toBeTruthy();
     expect(screen.getByTestId('held-versions-hold-button')).toBeTruthy();
+  });
+
+  it('gives each Release button the package and version in its name', async () => {
+    render(<HeldVersionsTab />);
+    expect(await screen.findByRole('button', { name: 'Release Zoom.Zoom 6.4.1.1234' })).toBeTruthy();
   });
 
   it('Release asks first, posts released, then refetches', async () => {
@@ -155,6 +161,50 @@ describe('HeldVersionsTab', () => {
     );
     await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
     expect(screen.queryByTestId('hold-version-submit')).toBeNull();
+  });
+
+  it('an MFA refusal on Hold keeps the dialog and what was typed, and shows the readable toast', async () => {
+    api.set.mockResolvedValue(refuse(403, { error: 'MFA required', code: 'MFA_REQUIRED' }));
+    render(<HeldVersionsTab />);
+    fireEvent.click(await screen.findByTestId('held-versions-hold-button'));
+    fireEvent.change(screen.getByTestId('hold-version-package'), { target: { value: 'Git.Git' } });
+    fireEvent.change(screen.getByTestId('hold-version-version'), { target: { value: '2.50.0' } });
+    fireEvent.click(screen.getByTestId('hold-version-submit'));
+    await waitFor(() => expect(toast).toHaveBeenCalled());
+    expect(toast.mock.calls[0][0]).toMatchObject({ type: 'error', message: expect.stringMatching(/two-factor authentication/i) });
+    expect((screen.getByTestId('hold-version-package') as HTMLInputElement).value).toBe('Git.Git');
+  });
+
+  it('a 500 on Release shows the failure toast and keeps the row', async () => {
+    api.set.mockResolvedValue(refuse(500, { error: 'boom' }));
+    render(<HeldVersionsTab />);
+    fireEvent.click(await screen.findByTestId('held-version-release-h1'));
+    fireEvent.click(screen.getByTestId('held-version-release-confirm'));
+    await waitFor(() => expect(toast).toHaveBeenCalled());
+    expect(screen.getByTestId('held-version-row-h1')).toBeTruthy();
+    expect(api.list).toHaveBeenCalledTimes(1);
+  });
+
+  it('a 401 shows no toast and does not refetch', async () => {
+    api.set.mockResolvedValue(refuse(401, { error: 'expired' }));
+    render(<HeldVersionsTab />);
+    fireEvent.click(await screen.findByTestId('held-version-release-h1'));
+    fireEvent.click(screen.getByTestId('held-version-release-confirm'));
+    await waitFor(() => expect(api.set).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByTestId('held-version-release-h1')).not.toBeDisabled());
+    expect(toast).not.toHaveBeenCalled();
+    expect(api.list).toHaveBeenCalledTimes(1);
+  });
+
+  it('reopening Hold a version starts with an empty form', async () => {
+    api.set.mockResolvedValue(ok());
+    render(<HeldVersionsTab />);
+    fireEvent.click(await screen.findByTestId('held-versions-hold-button'));
+    fireEvent.change(screen.getByTestId('hold-version-package'), { target: { value: 'Git.Git' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('hold-version-package')).toBeNull());
+    fireEvent.click(screen.getByTestId('held-versions-hold-button'));
+    expect((screen.getByTestId('hold-version-package') as HTMLInputElement).value).toBe('');
   });
 
   it('shows a load failure with a retry', async () => {

@@ -871,6 +871,7 @@
       "noteLabel": "Not (isteğe bağlı)",
       "notePlaceholder": "Bu sürümün neden bekletildiği",
       "submit": "Sürümü beklet"
-    }
+    },
+    "releaseRow": "{{packageId}} {{version}} sürümünü serbest bırak"
   }
 }

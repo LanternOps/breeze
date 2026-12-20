@@ -1632,4 +1632,43 @@ describe('DevicePatchStatusTab held versions (#14134)', () => {
     expect(screen.queryByTestId('held-install-confirm')).toBeNull();
     expect(installBodies()).toHaveLength(1);
   });
+
+  it('a refusal that names no confirmable version shows the server message instead of a dialog that cannot help', async () => {
+    mockInstall([makeJsonResponse({ error: 'A version of a package in this install is held', code: 'held_version', held: [] }, false, 409)]);
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    fireEvent.click(await screen.findByLabelText('Install Zoom Workplace'));
+    await screen.findByText('A version of a package in this install is held');
+    expect(screen.queryByTestId('held-install-dialog')).toBeNull();
+    expect(installBodies()).toHaveLength(1);
+  });
+
+  it('lists only the held versions the tech can confirm when the refusal also names an entry with no version', async () => {
+    mockInstall([
+      makeJsonResponse(heldBody(), false, 409),
+    ]);
+    const body = heldBody();
+    body.held.push({ patchId: 'zoom-1', packageId: 'Other.Pkg', version: null as unknown as string, reasonCode: 'removes_app', expiresAt: null });
+    fetchWithAuthMock.mockReset();
+    const answers = [makeJsonResponse(body, false, 409), makeJsonResponse({ commandId: 'c1', commandStatus: 'queued', patchCount: 1 })];
+    fetchWithAuthMock.mockImplementation(async (url: string) =>
+      typeof url === 'string' && url.includes('/patches/install') ? (answers.shift() as Response) : makeJsonResponse(patchData));
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    fireEvent.click(await screen.findByLabelText('Install Zoom Workplace'));
+    const dialog = await screen.findByTestId('held-install-dialog');
+    expect(dialog.querySelectorAll('li')).toHaveLength(1);
+    expect(dialog.textContent).not.toContain('Other.Pkg');
+  });
+
+  it('when the confirmed request is refused again as agent too old, shows the notice and no second dialog', async () => {
+    mockInstall([
+      makeJsonResponse(heldBody(), false, 409),
+      makeJsonResponse({ error: 'old', code: 'agent_too_old_for_held_package', held: [] }, false, 409),
+    ]);
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    fireEvent.click(await screen.findByLabelText('Install Zoom Workplace'));
+    fireEvent.click(await screen.findByTestId('held-install-confirm'));
+    await screen.findByTestId('held-install-agent-too-old');
+    expect(screen.queryByTestId('held-install-dialog')).toBeNull();
+    expect(installBodies()).toHaveLength(2);
+  });
 });
