@@ -98,6 +98,13 @@ const GOVERNANCE_TABLE_NAMES = [
  * site-ceiling gate. Every entry carries the reason it is exempt.
  */
 const ALLOWED_WITHOUT_CEILING_CHECK: Record<string, string> = {
+  // #7947: the one write of an organization's Default Allowlist / Default
+  // Blocklist. It takes no caller identity; every caller gates first: the row
+  // routes and POST /software-inventory/bulk (routes/softwareInventory.ts,
+  // routes/softwareInventoryBulk.ts) call canMutateOrgWideGovernance, and the
+  // AI tool (services/aiToolsSoftwareInventory.ts) calls orgWideWriteDenied.
+  'services/softwareInventoryDefaultLists.ts':
+    'reached only through writeInventoryDefaultLists, whose callers (routes/softwareInventory.ts, routes/softwareInventoryBulk.ts, services/aiToolsSoftwareInventory.ts) run canMutateOrgWideGovernance / orgWideWriteDenied first — verify every caller still gates when editing this file',
   // Portal Entra tenant proof writes to the AI for Office tenant mapping table.
   // recordEntraTenantProof, removePortalEntraTenant and
   // proveEntraTenantFromM365Connection are reached only through
