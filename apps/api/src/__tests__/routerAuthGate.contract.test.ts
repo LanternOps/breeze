@@ -75,6 +75,8 @@ beforeAll(() => {
   // authentication is what answers here.
   vi.stubEnv(PREVIEW_FEATURES_ENV, HIDDEN_FEATURE_KEYS.join(','));
   vi.stubEnv('SYNTHETIC_TEST_TOKEN', 'router-auth-contract-test-token');
+  // The feed publisher export answers 404 until a token of 32+ characters is set (#14138).
+  vi.stubEnv('PATCH_ADVISORY_EXPORT_TOKEN', 'router-auth-contract-test-token-patch-advisory-export');
 });
 afterAll(() => vi.unstubAllEnvs());
 
