@@ -16,7 +16,8 @@
  *   out bios and firmware. A run still in flight has no result, so it proves nothing.
  *   A Run Now hands the class back until the next scheduled run, which is the safe way.
  * - Firmware needs a reboot Breeze controls. Without one the seam drops bios and
- *   firmware from every run, so a `never` policy delivers neither.
+ *   firmware from every run, so a `never` policy delivers neither. On Dell every
+ *   category needs one (#14673), so a `never` policy has a Dell lane deliver nothing.
  * - Firmware needs BIOS on as well, on a lane where BIOS is its own category.
  *   Windows Update files a system BIOS capsule as firmware and nothing on the update
  *   tells them apart, so firmware alone could strand a BIOS. Surface has no separate
@@ -36,6 +37,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import {
   agentSupportsOemUpdates,
   OEM_LANES,
+  oemCategoryNeedsRestartControl,
   type OemCategory,
   type OemLane,
   type OemOutcome,
@@ -162,13 +164,19 @@ function deliveredClasses(row: LaneDeliveryRow, link: ResolvedOemUpdatesLink | u
     return delivered;
   }
 
+  // Sendable as the scheduler decides it (`hasSendableCategory`): under `never`, none of
+  // the lane's categories that need a restart Breeze controls is ever sent, so the lane
+  // delivers none of them, whatever an earlier run did. On Dell that is every category
+  // (#14673); elsewhere it is BIOS and firmware.
   const categoryDelivered = (category: OemCategory) =>
-    vendor.categories[category] === true && isCategoryOpen(lane, category, { deviceId }) && lastRun.has(category);
+    vendor.categories[category] === true
+    && (reboot === 'overnight' || !oemCategoryNeedsRestartControl(lane, category))
+    && isCategoryOpen(lane, category, { deviceId })
+    && lastRun.has(category);
 
   if (categoryDelivered('driver')) delivered.classes.add('driver');
   if (
-    reboot === 'overnight'
-    && categoryDelivered('firmware')
+    categoryDelivered('firmware')
     && (LANES_WITHOUT_SEPARATE_BIOS.has(lane) || categoryDelivered('bios'))
   ) {
     delivered.classes.add('firmware');

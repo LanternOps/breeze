@@ -5235,6 +5235,8 @@
     "whenFinishedDescription": "Breeze riavvia il dispositivo dopo l'esecuzione, con l'avviso stabilito dal suo criterio di patch. Sono inclusi gli aggiornamenti di BIOS e firmware.",
     "leaveToMeLabel": "Lascia il riavvio a me",
     "leaveToMeDescription": "Breeze non riavvia il dispositivo. Qualcuno lo riavvia in seguito per completare gli aggiornamenti.",
+    "leaveToMeUnavailable": "Con questa scelta gli aggiornamenti {{vendor}} non vengono eseguiti. Lo strumento {{vendor}} riavvia il dispositivo da solo quando nessuno ha effettuato l'accesso.",
+    "vendorRestartsItselfNote": "Quando nessuno ha effettuato l'accesso, lo strumento {{vendor}} riavvia il dispositivo pochi minuti dopo l'installazione, senza il conto alla rovescia.",
     "skippedNote": "Con questa scelta gli aggiornamenti di BIOS e firmware vengono saltati, perché richiedono un riavvio controllato da Breeze. Driver e applicazioni vengono comunque eseguiti.",
     "confirm": "Esegui aggiornamenti",
     "submitting": "Avvio in corso...",

@@ -5235,6 +5235,8 @@
     "whenFinishedDescription": "Breeze startet das Gerät nach dem Lauf neu, mit der Warnung, die seine Patch-Richtlinie festlegt. BIOS- und Firmware-Updates sind eingeschlossen.",
     "leaveToMeLabel": "Neustart mir überlassen",
     "leaveToMeDescription": "Breeze startet das Gerät nicht neu. Jemand startet es später neu, um die Updates abzuschließen.",
+    "leaveToMeUnavailable": "{{vendor}}-Updates werden bei dieser Auswahl nicht ausgeführt. Das {{vendor}}-Tool startet ein Gerät selbst neu, wenn niemand angemeldet ist.",
+    "vendorRestartsItselfNote": "Wenn niemand angemeldet ist, startet das {{vendor}}-Tool das Gerät wenige Minuten nach der Installation selbst neu, ohne den Countdown.",
     "skippedNote": "BIOS- und Firmware-Updates werden bei dieser Auswahl übersprungen, weil sie einen Neustart benötigen, den Breeze steuert. Treiber und Anwendungen werden weiterhin ausgeführt.",
     "confirm": "Updates ausführen",
     "submitting": "Wird gestartet...",

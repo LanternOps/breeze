@@ -15,12 +15,13 @@ import {
   hasUnsupportedBlockedUpdateIds,
   OEM_CATEGORIES,
   OEM_LANES,
+  oemCategoryNeedsRestartControl,
   type OemLane,
   type OemOutcome,
   type OemUpdatesInlineSettings,
 } from '@breeze/shared';
 import type { OemApplicabilityState } from '../../db/schema/oemUpdates';
-import { OEM_FLASH_CATEGORIES, resolveApplicability } from './applicability';
+import { resolveApplicability } from './applicability';
 import { deriveOemDisplayState, type OemDisplayState } from './displayState';
 import { laneDisabledByKillSwitch, oemUpdatesEnabled } from './flags';
 import { computeOccurrence, type OemOccurrence } from './occurrence';
@@ -41,7 +42,11 @@ export type OemPolicySide = {
   paused?: boolean;
 };
 
-/** A category the link asks for, open for this device, and allowed by its reboot mode. */
+/**
+ * A category the link asks for, open for this device, and allowed by its reboot mode:
+ * under `never`, none of the lane's categories that need a reboot Breeze controls
+ * (`OEM_RESTART_CONTROLLED_CATEGORIES`; on Dell that is every category, #14673).
+ */
 export function hasSendableCategory(settings: OemUpdatesInlineSettings, lane: OemLane, deviceId: string): boolean {
   const vendor = settings.vendors[lane];
   if (!vendor?.enabled) return false;
@@ -49,7 +54,7 @@ export function hasSendableCategory(settings: OemUpdatesInlineSettings, lane: Oe
   const open = new Set(openCategoriesForLane(lane, { deviceId }));
   return OEM_CATEGORIES.some((category) => vendor.categories[category] === true
     && open.has(category)
-    && (rebootControlled || !OEM_FLASH_CATEGORIES.has(category)));
+    && (rebootControlled || !oemCategoryNeedsRestartControl(lane, category)));
 }
 
 export function oemPolicySide(input: {

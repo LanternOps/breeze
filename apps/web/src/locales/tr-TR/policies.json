@@ -1366,6 +1366,8 @@
         "rebootNever": "Hiçbir zaman yeniden başlatma",
         "scheduleHelp": "Bir çalıştırma yalnızca kendi penceresi içinde başlar. Gecesini kaçıran bir cihaz her telafi gecesinde yeniden dener.",
         "rebootNeverHelp": "Breeze'in kontrol ettiği bir yeniden başlatma olmadan BIOS ve bellenim güncellemeleri atlanır.",
+        "restartNeverVendorRestartsItself": "Bu seçimle {{vendor}} güncellemeleri çalıştırılmaz. {{vendor}} aracı, oturum açmış kimse yokken cihazı kendiliğinden yeniden başlatır.",
+        "restartOvernightVendorRestartsItself": "{{vendor}} güncellemeleri cihazı pencere içinde yeniden başlatır. Oturum açmış kimse yokken {{vendor}} aracı, cihazı kurulumdan birkaç dakika sonra geri sayım olmadan yeniden başlatır.",
         "weeks": {
           "first": "Birinci",
           "second": "İkinci",

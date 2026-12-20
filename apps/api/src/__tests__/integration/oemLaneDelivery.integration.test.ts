@@ -365,14 +365,18 @@ describe('the predicate and the evaluator together (real Postgres)', () => {
     expect(await approvedIds(device.id, org.id)).toEqual([patchId]);
   });
 
-  runDb('a policy that never reboots leaves firmware with Windows Update and drivers with the lane', async () => {
+  // #14673: a policy that never restarts sends no Dell run at all (every Dell category
+  // needs a restart Breeze controls), so a Dell lane delivers neither class and both stay
+  // with Windows Update, whatever an earlier run delivered. Another lane keeps its drivers
+  // under `never` (laneDelivery.test.ts).
+  runDb('a policy that never reboots leaves a Dell device\'s firmware and drivers with Windows Update', async () => {
     const firmware = await deliveringFixture(armedSettings({ reboot: 'never' }), 'firmware', 'driver');
     await seedDeliveringStatus(firmware.device.id, firmware.org.id);
     expect(await approvedIds(firmware.device.id, firmware.org.id)).toEqual([firmware.patchId]);
 
     const driver = await deliveringFixture(armedSettings({ reboot: 'never' }));
     await seedDeliveringStatus(driver.device.id, driver.org.id);
-    expect(await approvedIds(driver.device.id, driver.org.id)).toEqual([]);
+    expect(await approvedIds(driver.device.id, driver.org.id)).toEqual([driver.patchId]);
   });
 
   runDb('RLS: an org context reads its own device, and nothing for another org\'s', async () => {

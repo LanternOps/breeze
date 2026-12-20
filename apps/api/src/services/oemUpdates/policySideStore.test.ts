@@ -159,6 +159,48 @@ describe('computeOemPolicySideRow', () => {
     expect(live.state).toBe('not_managed');
   });
 
+  // #14673: under `never` no Dell run is sent at all (every Dell category needs a restart
+  // Breeze controls), so the device is not managed rather than Overdue, and not paused:
+  // nothing is closed, the policy simply asks for nothing Dell can run.
+  it('Dell with reboot never → linkEnabled false, not paused, reads Not managed', () => {
+    h.open = ['bios', 'firmware', 'driver', 'application'];
+    const never = {
+      ...armedSettings,
+      reboot: 'never' as const,
+      vendors: { dell: { enabled: true, categories: { driver: true, application: true }, blockedUpdateIds: [] } },
+    };
+    expect(row(facts(), [candidate({ inlineSettings: never })])).toMatchObject({
+      offeredLane: 'dell',
+      linkEnabled: false,
+      rebootMode: 'never',
+      occurrenceKey: null,
+      refreshAfter: null,
+    });
+    const f = facts();
+    const resolved = pickOemLink([candidate({ inlineSettings: never })], { id: f.deviceId, orgId: f.orgId, siteId: f.siteId, deviceRole: f.deviceRole, osType: f.osType }, f.partnerId, []);
+    const live = classifyOemDevice({
+      facts: { ...f, statusLane: null, applicability: null, lastOutcome: null, occurrenceKey: null, attempts: null, lastSuccessAt: null, rebootPendingSince: null },
+      lane: 'dell',
+      link: resolved,
+      timezone: 'UTC',
+      now: NOW,
+      occurrenceOf: oemOccurrenceMemo(NOW),
+    });
+    expect(live.side).toMatchObject({ linkEnabled: false, paused: false });
+    expect(live.state).toBe('not_managed');
+  });
+
+  it('HP with reboot never still sends its drivers → linkEnabled true', () => {
+    h.open = ['bios', 'driver'];
+    const never = {
+      ...armedSettings,
+      reboot: 'never' as const,
+      vendors: { hp: { enabled: true, categories: { bios: true, driver: true }, blockedUpdateIds: [] } },
+    };
+    expect(row(facts({ manufacturer: 'HP', model: 'HP EliteBook 840 G8' }), [candidate({ inlineSettings: never })]))
+      .toMatchObject({ offeredLane: 'hp', linkEnabled: true, rebootMode: 'never' });
+  });
+
   it('occurrence fields are null when the link is disabled', () => {
     const disabled = candidate({ inlineSettings: { ...armedSettings, enabled: false } });
     expect(row(facts(), [disabled])).toMatchObject({

@@ -1366,6 +1366,8 @@
         "rebootNever": "Ne jamais redémarrer",
         "scheduleHelp": "Une exécution ne démarre que dans sa fenêtre. Un appareil qui manque sa nuit réessaie à chaque nuit de rattrapage.",
         "rebootNeverHelp": "Sans redémarrage piloté par Breeze, les mises à jour du BIOS et des micrologiciels sont ignorées.",
+        "restartNeverVendorRestartsItself": "Les mises à jour {{vendor}} ne sont pas exécutées avec ce choix. L’outil {{vendor}} redémarre l’appareil de lui-même quand personne n’a ouvert de session.",
+        "restartOvernightVendorRestartsItself": "Les mises à jour {{vendor}} redémarrent l’appareil dans la fenêtre. Quand personne n’a ouvert de session, l’outil {{vendor}} le redémarre quelques minutes après l’installation, sans le compte à rebours.",
         "weeks": {
           "first": "Première",
           "second": "Deuxième",

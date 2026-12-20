@@ -298,7 +298,8 @@ describe('dispatchOemUpdateRun: categories', () => {
     expect(isLaneOpen).toHaveBeenCalledWith('dell', { deviceId: DEVICE_ID });
   });
 
-  it('bios and firmware are dropped without a reboot Breeze controls', async () => {
+  it('bios and firmware are dropped without a reboot Breeze controls (HP)', async () => {
+    state.device = { ...eligibleDevice(), manufacturer: 'HP', model: 'HP EliteBook 840 G8' };
     const res = await dispatchOemUpdateRun(input({
       requestedCategories: ['bios', 'firmware', 'driver'],
       rebootControlled: false,
@@ -309,6 +310,7 @@ describe('dispatchOemUpdateRun: categories', () => {
   });
 
   it('reports only what was open and dropped for the reboot, never a closed gate', async () => {
+    state.device = { ...eligibleDevice(), manufacturer: 'HP', model: 'HP EliteBook 840 G8' };
     vi.mocked(openCategoriesForLane).mockReturnValue(['bios', 'driver']);
     const res = await dispatchOemUpdateRun(input({
       requestedCategories: ['bios', 'firmware', 'driver', 'application'],
@@ -329,6 +331,28 @@ describe('dispatchOemUpdateRun: categories', () => {
 
   it('only bios without a reboot Breeze controls has nothing to send', async () => {
     await expectRefusal('no_open_categories', { requestedCategories: ['bios'], rebootControlled: false });
+  });
+
+  // Decision 2026-12-20 (#14673): the Dell tool restarts the device by itself when
+  // nobody is signed in, so every Dell category needs a restart Breeze controls.
+  it.each(['bios', 'firmware', 'driver', 'application'] as const)(
+    'a Dell run without a reboot Breeze controls sends nothing: %s alone',
+    async (category) => {
+      await expectRefusal('no_open_categories', { requestedCategories: [category], rebootControlled: false });
+    },
+  );
+
+  it('a Dell run without a reboot Breeze controls sends nothing for every category at once', async () => {
+    await expectRefusal('no_open_categories', {
+      requestedCategories: ['bios', 'firmware', 'driver', 'application'],
+      rebootControlled: false,
+    });
+  });
+
+  it('a Dell run with a reboot Breeze controls sends drivers and applications', async () => {
+    const res = await dispatchOemUpdateRun(input({ requestedCategories: ['driver', 'application'], rebootControlled: true }));
+    expect(res).toMatchObject({ ok: true, categories: ['driver', 'application'], skippedCategories: [] });
+    expect(sentPayload()).toMatchObject({ lane: 'dell', rebootControlled: true });
   });
 
   it('a duplicate request is sent once', async () => {

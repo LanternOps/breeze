@@ -53,7 +53,7 @@ This feature makes that the managed default for a fleet and removes the login fr
 | **HP, Lenovo and Surface BIOS and firmware stay off until a lab leg passes on that vendor** | My call; Todd has no experience with these vendors, and the docs below are weak or conflicting |
 | Breeze triggers each run; the vendor tool's own scheduler is turned off (amended by #12267: Breeze no longer touches it; see §4.2) | My call (§4.2) |
 | The agent makes sure the tool is present as part of the run; no generated software policy | My call (§4.4) |
-| The tool never reboots itself; Breeze's reboot path does. If Dell can't flash BIOS that way, Dell BIOS stays off until the lifecycle is revised | My call (§4.5), after advisor review |
+| The tool never reboots itself; Breeze's reboot path does. If Dell can't flash BIOS that way, Dell BIOS stays off until the lifecycle is revised. **Does not hold for Dell; see Decision 2026-12-20 in §4.5.** | My call (§4.5), after advisor review |
 | One owner per update class, for Breeze patch jobs only and only where the vendor lane is really delivering. Native Windows Update isn't touched | My call (§4.6), after advisor review |
 | Protective trust tier, with arming still requiring `devices.execute` and MFA | My call (§4.1), after advisor review |
 | BIOS and firmware need an overnight reboot, AC power and an escrowed recovery key | My call (§4.5) |
@@ -214,11 +214,20 @@ The result carries the lane, tool version, raw exit code, an error code, and an 
   - The "next window opening" is **tomorrow night's** window at the same time, not next month's. A pending vendor reboot is held and retried nightly.
   - If a policy allows deferral and someone at the machine defers, it can't run past the window's close. It moves to the next night and is never pushed into the working day.
   - After 3 nights of holding, the device shows **Reboot overdue** to the tech. It isn't forced.
-- **Run Now** asks the tech to choose **reboot when finished** or **leave reboot to me**.
+- **Run Now** asks the tech to choose **reboot when finished** or **leave reboot to me**. (Superseded for Dell, see Decision 2026-12-20: **leave reboot to me** is refused for a Dell device.)
 - **Shutdown vs reboot:** Lenovo's ThinkCentre BIOS packages can request a shutdown (other source). The result must be able to carry that, and it must not be treated as a reboot.
 
+> **Decision 2026-12-20 (#14673):** Dell Command | Update restarts a device by itself after an install that needs a restart when nobody is signed in, even with `-reboot=disable`; its deferral settings cover only its own scheduled runs. Seen on two BIOS runs on one lab desktop (tool 5.7.2); for drivers it is read from the tool's code, not yet seen. So "the tool never reboots itself" (above) does not hold for Dell. Consequences:
+> 1. One shared per-vendor list of categories that need a restart Breeze controls (`OEM_RESTART_CONTROLLED_CATEGORIES`). Dell: BIOS, firmware, drivers, vendor applications. HP, Surface, Lenovo: BIOS and firmware, unchanged. The agent keeps its own copy per lane (`SkippedForNoReboot`), pinned by a contract test against a generated fixture.
+> 2. A policy with Restart = "Never restart" sends no Dell run (`no_open_categories` when Dell is the only thing selected). Other vendors still run drivers and applications under "Never restart". A Dell lane also stops claiming drivers or firmware from Windows Update under "Never restart".
+> 3. Run now on a Dell device: "Leave reboot to me" is disabled with the reason beside it, and the API refuses it with 409 `no_open_categories`. "Reboot when finished" says the Dell tool restarts the device within a few minutes of the install when nobody is signed in, without the countdown.
+> 4. Agent: with `rebootControlled: false` the Dell lane skips every category (`no_reboot_control`) and the run ends `failed` / `all_categories_skipped`. `-reboot=disable` stays; Breeze never passes `-reboot=enable`.
+> 5. Scheduled Dell runs start only inside the nightly window (regular night, catch-up nights, retries), and the overnight restart Breeze queues stays inside it. If the Dell tool already restarted the device, Breeze clears reboot-pending once two check-ins agree on the new boot and queues no second restart, and the agent drops a restart Breeze scheduled before that boot. Not covered: a run result that reaches the server only after the device restarted, and a sweep tick between reconnect and the first heartbeat; both are named on the #14673 PR as open.
+>
+> All Dell gates stay closed.
+
 **BIOS and firmware get stricter rules than drivers:**
-- **They need a reboot Breeze controls.** With `reboot: 'never'` or **leave reboot to me**, that run skips those categories. A `RebootCount` limits reboots, not time, so a machine that never reboots could stay suspended indefinitely.
+- **They need a reboot Breeze controls** (for Dell the list is longer, see Decision 2026-12-20). With `reboot: 'never'` or **leave reboot to me**, that run skips those categories. A `RebootCount` limits reboots, not time, so a machine that never reboots could stay suspended indefinitely.
 - **AC power is mandatory**, whatever `PatchRequireACPower` says, since that config can turn the check off. The battery must also be at or above 25%, because Surface capsules fail below that (vendor doc) and AC-connected alone passes today. The check runs immediately before the install.
 - **An escrowed recovery key is required when BitLocker is on.** If Breeze doesn't hold a current key for the device, those categories are skipped and the outcome is `blocked_no_recovery_key`. Otherwise a tech can't help a user locked out the next morning. The plan must define "current" against the existing recovery-key flow.
 - **Nothing may interrupt a flash.** `schedule_reboot` deliberately bypasses the command barrier (`commandClaimEligibility.ts:110`), and agent upgrades defer for backups but not firmware. The agent holds a durable local critical section while a BIOS or firmware install runs, and reboot timers, agent upgrades and duplicate runs all respect it. `force_reboot` gets the same treatment: it must wait.

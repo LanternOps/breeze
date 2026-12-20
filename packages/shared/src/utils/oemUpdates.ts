@@ -80,6 +80,37 @@ export type OemDisplayState = (typeof OEM_DISPLAY_STATES)[number];
 export const OEM_CATEGORIES = ['bios', 'firmware', 'driver', 'application'] as const;
 export type OemCategory = (typeof OEM_CATEGORIES)[number];
 
+/**
+ * Per lane, the categories that need a restart Breeze controls (spec 4.5). A run without
+ * restart control (policy Restart "Never restart", Run now "Leave reboot to me") sends none of
+ * them, and the agent refuses them (`no_reboot_control`).
+ *
+ * BIOS and firmware write the machine's firmware, on every lane. Dell adds drivers and vendor
+ * applications (decision 2026-12-20, #14673): Dell Command | Update restarts the device by itself
+ * after an install that needs one when nobody is signed in, even when Breeze starts it with
+ * `-reboot=disable`, so every Dell run is treated as one that restarts the device.
+ *
+ * The agent keeps its own copy per lane (`SkippedForNoReboot`). The generated fixture
+ * `fixtures/oem-restart-controlled-categories.json` pins the two together: the TS suite fails
+ * when it is stale, and the Go contract test fails when a lane differs from it.
+ */
+export const OEM_RESTART_CONTROLLED_CATEGORIES: Readonly<Record<OemLane, readonly OemCategory[]>> = Object.freeze({
+  dell: Object.freeze(['bios', 'firmware', 'driver', 'application'] as const),
+  surface: Object.freeze(['bios', 'firmware'] as const),
+  hp: Object.freeze(['bios', 'firmware'] as const),
+  lenovo: Object.freeze(['bios', 'firmware'] as const),
+});
+
+/** Whether installing this category on this lane needs a restart Breeze controls. */
+export function oemCategoryNeedsRestartControl(lane: OemLane, category: OemCategory): boolean {
+  return OEM_RESTART_CONTROLLED_CATEGORIES[lane].includes(category);
+}
+
+/** True for a lane where nothing can run without restart control (Dell). */
+export function oemLaneNeedsRestartControlForEveryCategory(lane: OemLane): boolean {
+  return OEM_CATEGORIES.every((category) => oemCategoryNeedsRestartControl(lane, category));
+}
+
 export const OEM_OUTCOMES = [
   'success',
   'success_reboot_required',
