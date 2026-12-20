@@ -26,6 +26,7 @@ import { claimPendingCommandForDelivery, claimPendingCommandsForDevice } from '.
 import { commandResultHandlers } from '../../services/commandResultHandlers';
 import { dispatchOemUpdateRun, type OemDispatchInput } from '../../services/oemUpdates/dispatch';
 import { applyOemUpdateResult, applyOemUpdateVerification } from '../../services/oemUpdates/results';
+import { parseStoredOemResult } from '../../services/oemUpdates/storedResult';
 import { runOemUpdatesTick } from '../../jobs/oemUpdatesWorker';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
@@ -580,9 +581,36 @@ describe('vendor update seam against real PostgreSQL', () => {
     });
     const [stored] = await getTestDb().select({ result: deviceCommands.result }).from(deviceCommands)
       .where(eq(deviceCommands.id, biosCommandId));
-    const rewritten = JSON.parse((stored!.result as { stdout: string }).stdout);
+    // Read back the way the history does.
+    const rewritten = parseStoredOemResult(stored!.result);
     expect(rewritten).toMatchObject({ outcome: 'failed', errorCode: 'bios_unchanged_needs_display' });
-    expect(rewritten.items[0].result).toBe('failed');
+    expect(rewritten!.items[0]!.result).toBe('failed');
+    // The status row belongs to the later run: the rewrite does not reach it.
+    expect(after!.lastOutcome).toBe('success_reboot_required');
+    expect(after!.lastErrorCode).toBeNull();
+  });
+
+  runDb('an unchanged BIOS on the current run fails the run on the status row too', async () => {
+    const { org, deviceId } = await seed();
+    const biosRun = await dispatchOemUpdateRun(runInput(deviceId, org.id, { requestedCategories: ['bios'] }));
+    const commandId = biosRun.ok ? biosRun.commandId : '';
+    const result = {
+      lane: 'dell', outcome: 'success_reboot_required', toolVersion: '5.7.2', rawExitCode: 1, errorCode: null,
+      rebootRequired: true, shutdownRequired: false, skippedCategories: [], takeover: 'not_attempted',
+      items: [{ title: 'Dell Latitude 7420 System BIOS', category: 'bios', version: '1.21.0', result: 'installed' }],
+    };
+    await getTestDb().update(deviceCommands)
+      .set({ status: 'completed', result: { status: 'completed', exitCode: 0, stdout: JSON.stringify(result) } })
+      .where(eq(deviceCommands.id, commandId));
+    await applyOemUpdateResult({ commandId, deviceId, result });
+    await expect(applyOemUpdateVerification({
+      deviceId,
+      verification: { commandId, bitlockerAfter: 'on', biosVersionAfter: '1.20.0' },
+    })).resolves.toBe(true);
+    expect(await statusRow(deviceId)).toMatchObject({
+      lastOutcome: 'failed', lastErrorCode: 'bios_unchanged_after_restart', installedCount: 0, failedCount: 1,
+      returnDeadlineAt: null, rebootRequired: false,
+    });
   });
 
   runDb('verification for an older BIOS run is ignored once a newer BIOS run owns the monitor', async () => {

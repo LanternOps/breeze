@@ -447,7 +447,15 @@ async function failUnchangedBios(input: {
   storedResult: unknown;
 }): Promise<void> {
   const parsed = parseStoredOemResult(input.storedResult);
-  if (!parsed) return;
+  if (!parsed) {
+    // The run's result is not stored, or not readable: the report stands, the
+    // unchanged BIOS is not recorded on the run.
+    console.warn('[oemUpdates/results] BIOS unchanged after the restart, but the run result is unreadable', {
+      commandId: input.commandId,
+      deviceId: input.deviceId,
+    });
+    return;
+  }
   const next = failBiosItems(parsed, biosUnchangedErrorCode(input.lane ?? parsed.lane, input.model));
   if (!next) return;
   const stored = (input.storedResult ?? {}) as Record<string, unknown>;
