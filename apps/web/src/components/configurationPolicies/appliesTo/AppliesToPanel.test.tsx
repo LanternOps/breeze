@@ -12,6 +12,8 @@ import AppliesToPanel from './AppliesToPanel';
 import { Drawer } from '../../shared/Drawer';
 import type { ConfigPolicyAppliesToSummary } from '../appliesToSummary';
 import type { ConfigPolicyReach } from './appliesToApi';
+// Creating a group from the picker has its own suites (CreateGroupTarget.test.tsx, TargetPicker.test.tsx).
+vi.mock('./CreateGroupTarget', () => ({ default: () => null }));
 
 const jsonResponse = (payload: unknown, status = 200): Response =>
   ({ ok: status >= 200 && status < 300, status, json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
