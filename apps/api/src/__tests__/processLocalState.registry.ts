@@ -1054,6 +1054,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/services/backupStorageWriteSessions.ts#headSessions': { kind: 'per-process-ok', reason: 'Each replica keeps its own session rate limiter and client cache and allows 25 concurrent HEAD requests per session. The database call budget still bounds each session across all replicas.' },
   'apps/api/src/services/backupStorageWriteSessions.ts#headSlots.active': { kind: 'per-process-ok', reason: 'Each replica allows 200 concurrent HEAD requests, up to 200 × N across N replicas.' },
   'apps/api/src/services/backupStorageWriteSessions.ts#headSlots.waiters': { kind: 'per-process-ok', reason: 'Each replica queues only its own callers waiting for one of its 200 HEAD slots. Queue length depends on local demand.' },
+  'apps/api/src/services/backupVerificationThrottle.ts#nextWrite': { kind: 'per-process-ok', reason: '10 s write throttle for running-verification progress, keyed by command and agent, capped at 5k and released at terminal state; with N processes at most N progress writes per 10 s per verification, and the SQL guard keeps the counter from decreasing' },
   'apps/api/src/services/binaryEdition.ts#binaryEditionWarned': LOG_DEDUPE,
   'apps/api/src/services/binarySource.ts#binarySourceWarned': LOG_DEDUPE,
   'apps/api/src/services/binarySync.ts#binarySyncDeferred': { kind: 'per-process-ok', reason: 'this process\'s own deferral and retry state for its boot-time binary registration; each process retries the same upserts, so at most N retries' },
