@@ -654,6 +654,43 @@ describe('POST /software-inventory/removals/stop and GET /removals (real routes)
     expect(await (await call(f.env, 'GET', path)).json()).toEqual({ data: [] });
   });
 
+  it("stop and list follow the device's current site, not the site at run time", async () => {
+    const f = await seedPreviewOrg();
+    const path = `/removals?orgId=${f.orgId}&name=${encodeURIComponent(f.title)}&vendor=Example`;
+    const moveTo = (deviceId: string, siteId: string) =>
+      getTestDb().update(devices).set({ siteId }).where(eq(devices.id, deviceId));
+
+    // Created while the device is in site A, then the device moves to site B.
+    const leaving = await (await call(f.env, 'POST', '/remove', { orgId: f.orgId, name: f.title, vendor: 'Example', deviceIds: [f.ids.plain] })).json() as { runs: Array<{ runId: string }> };
+    // Created while one device is in site B; it moves into site A later.
+    const arriving = await (await call(f.env, 'POST', '/remove', { orgId: f.orgId, name: f.title, vendor: 'Example', deviceIds: [f.ids.offline, f.ids.siteB] })).json() as { runs: Array<{ runId: string }> };
+    await moveTo(f.ids.plain, f.siteB.id);
+    await setSiteCeiling(f.env, [f.env.site.id]);
+
+    const listed = async () => ((await (await call(f.env, 'GET', path)).json()) as { data: Array<{ id: string }> }).data.map((r) => r.id);
+    expect.soft(await listed()).toEqual([]);
+    const refused = await call(f.env, 'POST', '/removals/stop', { runIds: [leaving.runs[0]!.runId] });
+    expect(refused.status).toBe(403);
+    expect((await runRows(f.orgId)).find((r) => r.id === leaving.runs[0]!.runId)!.status).toBe('running');
+
+    // Every device of the second run now sits in site A: visible and stoppable.
+    await moveTo(f.ids.siteB, f.env.site.id);
+    expect(await listed()).toEqual([arriving.runs[0]!.runId]);
+    const stopped = await call(f.env, 'POST', '/removals/stop', { runIds: [arriving.runs[0]!.runId] });
+    expect(stopped.status, await stopped.clone().text()).toBe(200);
+  });
+
+  it('a run whose device no longer exists is outside every site ceiling', async () => {
+    const f = await seedPreviewOrg();
+    const created = await (await call(f.env, 'POST', '/remove', { orgId: f.orgId, name: f.title, vendor: 'Example', deviceIds: [f.ids.plain] })).json() as { runs: Array<{ runId: string }> };
+    await getTestDb().update(softwareRemovalRunTargets)
+      .set({ targetDeviceUuid: randomUUID() })
+      .where(eq(softwareRemovalRunTargets.runId, created.runs[0]!.runId));
+    await setSiteCeiling(f.env, [f.env.site.id]);
+    expect((await call(f.env, 'POST', '/removals/stop', { runIds: [created.runs[0]!.runId] })).status).toBe(403);
+    expect(await (await call(f.env, 'GET', `/removals?orgId=${f.orgId}&name=${encodeURIComponent(f.title)}&vendor=Example`)).json()).toEqual({ data: [] });
+  });
+
   it('the removal routes answer when mounted beside the inventory router under one prefix', async () => {
     const f = await seedPreviewOrg();
     const both = new Hono();

@@ -10,7 +10,7 @@
 import { and, desc, eq, inArray, isNull, notExists, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import type { SoftwareRemovalRunSummary } from '@breeze/shared';
 import { db } from '../../db';
-import { deviceCommands, softwareRemovalRuns, softwareRemovalRunTargets } from '../../db/schema';
+import { deviceCommands, devices, softwareRemovalRuns, softwareRemovalRunTargets } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
 import { CommandTypes } from '../commandQueue';
 import { cancelDeviceCommands } from '../commandCancelPropagation';
@@ -56,12 +56,15 @@ export async function stopRemovalRuns(params: {
   if (runs.length !== new Set(runIds).size) return { ok: false, reason: 'not_found' };
 
   // A site-restricted caller may stop only runs whose every device sits in
-  // their sites: stopping cancels commands on all of them.
+  // their sites now: stopping cancels commands on all of them. The device's
+  // current site decides (site_id_snapshot is for display); a device that is
+  // gone or not visible counts as outside.
   if (allowedSiteIds) {
     const allowed = new Set(allowedSiteIds);
     const targets = await db
-      .select({ siteId: softwareRemovalRunTargets.siteIdSnapshot })
+      .select({ siteId: devices.siteId })
       .from(softwareRemovalRunTargets)
+      .leftJoin(devices, eq(devices.id, softwareRemovalRunTargets.targetDeviceUuid))
       .where(inArray(softwareRemovalRunTargets.runId, runs.map((r) => r.id)));
     if (targets.some((t) => !t.siteId || !allowed.has(t.siteId))) return { ok: false, reason: 'outside_sites' };
   }
@@ -134,7 +137,7 @@ export async function stopRemovalRuns(params: {
 /**
  * The latest runs for one title, newest first, in the caller's organizations.
  * A caller with a site ceiling sees only runs whose every device sits in their
- * sites (the rule stop applies), so the counters never cover other sites.
+ * sites now (the rule stop applies), so the counters never cover other sites.
  */
 export async function listRemovalRuns(params: {
   auth: AuthContext;
@@ -153,14 +156,17 @@ export async function listRemovalRuns(params: {
   const orgCondition = params.orgId ? eq(softwareRemovalRuns.orgId, params.orgId) : auth.orgCondition(softwareRemovalRuns.orgId);
   if (orgCondition) conditions.push(orgCondition);
   if (allowedSiteIds) {
+    // The device's current site decides, as for stop; a device that is gone
+    // or not visible counts as outside.
     conditions.push(notExists(
       db.select({ one: sql`1` })
         .from(softwareRemovalRunTargets)
+        .leftJoin(devices, eq(devices.id, softwareRemovalRunTargets.targetDeviceUuid))
         .where(and(
           eq(softwareRemovalRunTargets.runId, softwareRemovalRuns.id),
           or(
-            isNull(softwareRemovalRunTargets.siteIdSnapshot),
-            notInArray(softwareRemovalRunTargets.siteIdSnapshot, allowedSiteIds),
+            isNull(devices.siteId),
+            notInArray(devices.siteId, allowedSiteIds),
           ),
         )),
     ));

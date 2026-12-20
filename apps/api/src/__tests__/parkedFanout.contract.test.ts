@@ -561,6 +561,7 @@ const EXEMPT: Record<string, string> = {
   'services/softwareInventoryObservations.ts': 'agent self-service: Agent\'s own inventory-ingest route; acts only on the calling device\'s own row',
   'services/softwareProtectedTitles.ts': 'Pure name check; never reads the devices table (its refusal message says "removed from devices", which the raw-SQL pattern matches)',
   'services/softwarePolicyExecutableRulesAuthorization.ts': 'Pure permission/authorization helper; never reads the devices table',
+  'services/softwareRemoval/stop.ts': 'request path (#8959 W3a): joins devices only to read the current site of an existing run\'s devices for the caller\'s site check; it selects no device to act on, and stop only cancels that run\'s pending commands',
   'services/softwareRemoval/run.ts': 'request path (#8959 W3a): reads devices only to check the posted ids against the caller\'s sites; the removal targets come from services/softwareRemoval/scope.ts, which leaves parked devices out, and command delivery refuses a parked device',
   'services/softwarePolicyRemediationPreview.ts': 'request path: Preview scoped by the caller\'s own orgCondition/site allowlist from the request path',
   'services/systemCleanup.ts': 'request path: Per-device lock scoped by device.id+orgId passed in from route/AI tool call',
