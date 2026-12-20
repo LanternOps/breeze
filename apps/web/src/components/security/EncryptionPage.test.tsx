@@ -273,8 +273,8 @@ describe('EncryptionPage on the shared device list', () => {
     // Method none is exactly an unencrypted device.
     expect(screen.getByTestId('encryption-method-none')).toHaveTextContent('2');
     expect(screen.getByTestId('encryption-method-unknown')).toHaveTextContent('Unknown0');
-    expect(screen.getByTestId('encryption-method-other')).toHaveTextContent('Other1');
     // Other is what the named methods leave of the encrypted and partial devices: 4 + 1 - 3 - 1 - 0 - 0.
+    expect(screen.getByTestId('encryption-method-other')).toHaveTextContent('Other1');
     // The endpoint's summary is not read: one counts request, over the list's query.
     expect(server.calls.filter((c) => c.url.startsWith('/security/'))).toEqual([]);
     const [request, ...more] = countsCalls(server);
