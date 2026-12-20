@@ -28,6 +28,11 @@
 # and BREEZE_DOCKER_SUBNET. The check compares subnets: a list that names the
 # wrong address inside the right subnet is not caught.
 #
+# Limit: the proxy must be on a network the API containers are attached to.
+# A proxy on none of them (an external load balancer, a routed overlay) cannot
+# run with slots today, and there is no override: the only way out is
+# TRUST_PROXY_HEADERS=false. Multi-host is a later wave (#14267).
+#
 # Before enabling: the release that carries slot-aware clients (desktop viewer,
 # web console) must be the minimum your technicians run. An older viewer or a
 # cached web bundle fails remote sessions about half the time on a server with

@@ -172,9 +172,31 @@ describe('refuseOnTrustedProxyCidrFault', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it('passes for a loopback proxy and when no non-loopback subnet is attached (cannot judge)', () => {
+  it('passes for a loopback proxy even when no non-loopback subnet is attached (host networking)', () => {
     expect(() => refuseOnTrustedProxyCidrFault({ ...on, TRUSTED_PROXY_CIDRS: '127.0.0.1/32' }, { interfaces: ifaces })).not.toThrow();
-    expect(() => refuseOnTrustedProxyCidrFault({ ...on, TRUSTED_PROXY_CIDRS: '198.51.100.7/32' }, { interfaces: { lo: [v4('127.0.0.1/8', true)] } })).not.toThrow();
+    expect(() => refuseOnTrustedProxyCidrFault({ ...on, TRUSTED_PROXY_CIDRS: '127.0.0.1/32' }, { interfaces: { lo: [v4('127.0.0.1/8', true)] } })).not.toThrow();
+  });
+
+  it('refuses when no non-loopback subnet is attached and the pin is not loopback: an unverified pin is not a passing one', () => {
+    for (const interfaces of [{ lo: [v4('127.0.0.1/8', true)] }, {}]) {
+      let message = '';
+      try { refuseOnTrustedProxyCidrFault({ ...on, TRUSTED_PROXY_CIDRS: '198.51.100.7/32' }, { interfaces }); } catch (err) { message = (err as Error).message; }
+      expect(message).toContain('[proxy-trust]');
+      expect(message).toContain('no attached subnets');
+    }
+  });
+
+  it('says plainly that a proxy on none of the API networks cannot run with slots, and the way out', () => {
+    let message = '';
+    try { refuseOnTrustedProxyCidrFault({ ...on, TRUSTED_PROXY_CIDRS: '198.51.100.7/32' }, { interfaces: ifaces }); } catch (err) { message = (err as Error).message; }
+    expect(message).toContain('not on any network this API is attached to');
+    expect(message).toContain('TRUST_PROXY_HEADERS=false');
+  });
+
+  it('the one-process warning is unchanged when no subnet is attached (cannot judge)', () => {
+    const warn = vi.fn();
+    warnOnTrustedProxyCidrMismatch({ TRUST_PROXY_HEADERS: 'true', TRUSTED_PROXY_CIDRS: '198.51.100.7/32' }, { interfaces: {}, warn });
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it('checks nothing when proxy headers are not trusted (nothing reads the pin)', () => {

@@ -125,6 +125,12 @@ function compressIpv6(groups: number[]): string {
   return `${hex.slice(0, bestStart).join(':')}::${hex.slice(bestStart + bestLen).join(':')}`;
 }
 
+/** Stated in every refusal: there is deliberately no override while several API processes share one host. */
+const PROXY_NETWORK_LIMIT =
+  'With BREEZE_API_SLOTS set the proxy must be on a network this API is attached to; a proxy that is not on any network this API is attached to '
+  + '(an external load balancer, a routed overlay) cannot run with slots yet (multi-host is a later wave, #14267). '
+  + 'The only way out today is TRUST_PROXY_HEADERS=false.';
+
 export interface TrustedProxyCidrCheckInput {
   trustProxyHeaders: boolean;
   trustedProxyCidrs: string | undefined;
@@ -157,7 +163,6 @@ export function findTrustedProxyCidrMismatch(input: TrustedProxyCidrCheckInput):
       if (net) attached.push(net);
     }
   }
-  if (attached.length === 0) return null;
 
   if (configured.some((c) => attached.some((a) => overlaps(c, a)))) return null;
 
@@ -166,6 +171,17 @@ export function findTrustedProxyCidrMismatch(input: TrustedProxyCidrCheckInput):
   const loopbacks = [parseCidr('127.0.0.0/8'), parseCidr('::1/128')].filter((l): l is ParsedCidr => l !== null);
   if (configured.some((c) => loopbacks.some((l) => overlaps(c, l)))) return null;
 
+  if (attached.length === 0) {
+    // Advisory callers cannot judge without a subnet; a refusing caller will not
+    // start on a pin it could not verify.
+    if (!input.refusing) return null;
+    return (
+      `[proxy-trust] TRUSTED_PROXY_CIDRS (${configured.map((c) => c.raw).join(', ')}) could not be verified: no attached subnets were found `
+      + 'for this API, and BREEZE_API_SLOTS is set, so this process refuses to start rather than trust an unverified pin. '
+      + `${PROXY_NETWORK_LIMIT}`
+    );
+  }
+
   const uniqueAttached = [...new Set(attached.map((a) => a.raw))];
   if (input.refusing) {
     return (
@@ -173,7 +189,8 @@ export function findTrustedProxyCidrMismatch(input: TrustedProxyCidrCheckInput):
       + `(${uniqueAttached.join(', ')}). With BREEZE_API_SLOTS set the proxy is on one of these networks, so the list is STALE `
       + '(for example a pinned container address that changed after a recreate or host reboot): this process refuses to start '
       + 'rather than treat every proxied request as coming from an untrusted peer. '
-      + 'Set TRUSTED_PROXY_CIDRS to the proxy\'s current address (a /32 or /128), or leave it unset so it follows BREEZE_CADDY_IP.'
+      + 'Set TRUSTED_PROXY_CIDRS to the proxy\'s current address (a /32 or /128), or leave it unset so it follows BREEZE_CADDY_IP. '
+      + PROXY_NETWORK_LIMIT
     );
   }
   return (

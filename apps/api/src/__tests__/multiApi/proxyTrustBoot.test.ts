@@ -51,9 +51,13 @@ interface Outcome { exitCode: number | null; log: string; stoppedByTest: boolean
  * (`null` removes a variable). Resolves when it exits, or when `windowMs` has
  * passed and the test stops it.
  */
-async function runOneOff(overrides: Record<string, string | null>, windowMs: number): Promise<Outcome> {
+async function runOneOff(
+  overrides: Record<string, string | null>,
+  windowMs: number,
+  networkOverride?: string,
+): Promise<Outcome> {
   const source = inspect(API_2_CONTAINER_NAME);
-  const network = Object.keys(source.NetworkSettings.Networks)[0]!;
+  const network = networkOverride ?? Object.keys(source.NetworkSettings.Networks)[0]!;
   const env: Record<string, string> = {
     ...envOf(API_2_CONTAINER_NAME),
     // Nothing a one-off starts may reach the stack's database or Redis.
@@ -113,12 +117,29 @@ describe('the trusted-proxy list with two real API processes (#13656 W5b)', () =
     expect(outcome.log).toContain('refuses to start');
   }, REFUSAL_WINDOW_MS + 30_000);
 
-  it('no list at all refuses to start', async () => {
+  it('no list at all is refused by production configuration validation, before the proxy-trust check', async () => {
     const outcome = await runOneOff({ TRUSTED_PROXY_CIDRS: null }, REFUSAL_WINDOW_MS);
     expect(outcome.stoppedByTest, `still running after ${REFUSAL_WINDOW_MS} ms:\n${outcome.log}`).toBe(false);
     expect(outcome.exitCode).not.toBe(0);
-    // Production refuses a missing list in its own validation; outside it, the proxy-trust check does.
-    expect(outcome.log).toMatch(/non-empty CIDR list|\[proxy-trust\] TRUSTED_PROXY_CIDRS is missing/);
+    // In production the schema refuses first; it is not the proxy-trust check under test.
+    expect(outcome.log).toContain('non-empty CIDR list');
+    expect(outcome.log).not.toContain('[proxy-trust]');
+  }, REFUSAL_WINDOW_MS + 30_000);
+
+  it('no list at all, past the production schema, is refused by the proxy-trust check', async () => {
+    const outcome = await runOneOff({ TRUSTED_PROXY_CIDRS: null, NODE_ENV: 'development' }, REFUSAL_WINDOW_MS);
+    expect(outcome.stoppedByTest, `still running after ${REFUSAL_WINDOW_MS} ms:\n${outcome.log}`).toBe(false);
+    expect(outcome.exitCode).not.toBe(0);
+    expect(outcome.log).toContain('[proxy-trust] TRUSTED_PROXY_CIDRS is missing');
+  }, REFUSAL_WINDOW_MS + 30_000);
+
+  it('a pin that cannot be checked because no network is attached refuses to start', async () => {
+    const outcome = await runOneOff({}, REFUSAL_WINDOW_MS, 'none');
+    expect(outcome.stoppedByTest, `still running after ${REFUSAL_WINDOW_MS} ms:\n${outcome.log}`).toBe(false);
+    expect(outcome.exitCode).not.toBe(0);
+    expect(outcome.log).toContain('[proxy-trust]');
+    expect(outcome.log).toContain('no attached subnets');
+    expect(outcome.log).toContain('TRUST_PROXY_HEADERS=false');
   }, REFUSAL_WINDOW_MS + 30_000);
 
   it('with no slots the same stale list is only a warning: the process still starts', async () => {
