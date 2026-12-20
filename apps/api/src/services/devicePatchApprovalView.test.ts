@@ -35,6 +35,11 @@ vi.mock('../db/schema', () => ({
 vi.mock('./featureConfigResolver', () => ({ resolvePatchConfigPolicyForDevice: vi.fn() }));
 vi.mock('./configPolicyPatching', () => ({ loadPolicyLocalPatchConfig: vi.fn() }));
 vi.mock('./sentry', () => ({ captureException: vi.fn() }));
+const { loadHeldMock } = vi.hoisted(() => ({ loadHeldMock: vi.fn() }));
+vi.mock('./patchHolds/resolver', async () => {
+  const match = await vi.importActual<typeof import('./patchHolds/match')>('./patchHolds/match');
+  return { ...match, loadHeldVersions: (...a: unknown[]) => loadHeldMock(...a) };
+});
 
 import { db } from '../db';
 import { resolvePatchConfigPolicyForDevice } from './featureConfigResolver';
@@ -93,6 +98,8 @@ function mockEvaluatorReads(pending: unknown[], approvals: unknown[] = []) {
 }
 
 beforeEach(() => {
+  loadHeldMock.mockReset();
+  loadHeldMock.mockResolvedValue(new Map());
   vi.mocked(db.select).mockReset();
   vi.mocked(resolvePatchConfigPolicyForDevice).mockReset();
   vi.mocked(loadPolicyLocalPatchConfig).mockReset();
@@ -224,3 +231,22 @@ describe('loadDevicePatchApprovalView (#7625)', () => {
     expect(view.byPatchId.get(P1)?.state).toBe('auto_approved');
   });
 });
+
+describe('loadDevicePatchApprovalView: version holds (#14133)', () => {
+  it('reports a patch offered at a held version as excluded (held_version) until the hold expires', async () => {
+    const expires = new Date('2027-01-10T00:00:00.000Z');
+    loadHeldMock.mockResolvedValue(new Map([['winget:zoom.zoom', [{
+      provider: 'winget', packageId: 'Zoom.Zoom', version: '6.4.1', origin: 'partner_auto', reasonCode: 'removes_app', expiresAt: expires,
+    }]]]));
+    mockRingPolicy({ enabled: true, severities: ['critical'], deferralDays: 0 }, 0, PARTNER, ['third_party']);
+    mockEvaluatorReads(
+      [row({ patchId: P1, source: 'third_party', externalId: 'winget:Zoom.Zoom', packageId: 'Zoom.Zoom', version: '6.4.1', offeredVersion: '6.4.1' })],
+      [{ patchId: P1, status: 'approved', ringId: null }],
+    );
+
+    const view = await loadDevicePatchApprovalView(DEV, ORG);
+
+    expect(view.byPatchId.get(P1)).toEqual({ state: 'excluded', reason: 'held_version', holdUntil: expires.toISOString() });
+  });
+});
+

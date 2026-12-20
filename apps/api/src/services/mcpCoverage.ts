@@ -177,6 +177,15 @@ export type McpExemptReason =
    */
   | 'human_only_package_repair'
   /**
+   * Holding or releasing a third-party package version for a whole partner
+   * (#14129 W3a, #14133). A hold gates every install path for every org under
+   * the partner, and a release lifts it. The spec keeps AI out of the
+   * detection, hold and advisory path (spec §12, "No AI"): interactive session,
+   * devices:execute, MFA and partner-wide access only. The held state reaches a
+   * human through the patch and device views.
+   */
+  | 'human_only_patch_holds'
+  /**
    * The chat / script-builder session transport itself (sessions, messages,
    * interrupt, approve-plan). This is the plumbing the AI features run over,
    * not a tool surface an AI agent calls (W05 gap triage).
@@ -721,6 +730,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'patchPolicies.ts': { exempt: 'internal_plumbing', note: "Read-only kind='legacy' surface superseded by config-policy patch features; retire rather than build a tool. From #6804." },
   'patches/appOptions.ts': { exempt: 'internal_plumbing' },
   'patches/approvals.ts': { tools: ['manage_patches'] },
+  'patches/holds.ts': { exempt: 'human_only_patch_holds', note: 'GET/POST /patches/held-versions (#14133); spec §12 keeps AI out of the hold path.' },
   'patches/compliance.ts': { tools: ['manage_patches'] },
   // Bulk install from the device list; the assistant installs through manage_patches action install.
   'patches/install.ts': { tools: ['manage_patches'] },

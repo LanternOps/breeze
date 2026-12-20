@@ -1162,6 +1162,7 @@
       "patch": "Parche",
       "patch_job": "Trabajo de parches",
       "patch_compliance_report": "Informe de cumplimiento de parches",
+      "patch_version_hold": "Versión de parche retenida",
       "pax8_company_mapping": "Asignación de empresa de Pax8",
       "pax8_integration": "Integración de Pax8",
       "pax8_order": "Pedido de Pax8",

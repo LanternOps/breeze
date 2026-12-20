@@ -442,6 +442,10 @@ const PARTNER_TENANT_TABLES: ReadonlyMap<string, string> = new Map<string, strin
   // Functional cross-partner forge proof: update-rings-partner-scope.integration.test.ts.
   ['patch_policies', 'partner_id'],
   ['patch_approvals', 'partner_id'],
+  // patch_version_holds (#14133, 2027-02-23-100300): partner axis + the separate SELECT-only
+  // breeze_own_partner_select branch; no org_id, so no org cascade / merge / export entry (the
+  // partner FK cascades). Functional forge proof: patchVersionHoldsRls.integration.test.ts.
+  ['patch_version_holds', 'partner_id'],
   // SentinelOne (partner-wide re-key, #1735): credentials + site mappings are
   // partner-axis (Shape 3). org_id is denormalized/nullable metadata only.
   // Also listed in ORG_AXIS_POLICY_EXCLUDED_TABLES (dual-list trap).

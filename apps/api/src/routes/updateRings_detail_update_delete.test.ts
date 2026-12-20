@@ -763,6 +763,37 @@ describe('updateRings routes', () => {
       expect(setMock.mock.calls[0]![0]).not.toHaveProperty('appRules');
     });
 
+    it('PATCH persists both ring switches and returns them (#14133)', async () => {
+      const { setMock } = patchRing({ holdFailingVersions: false, restorePreviousOnMissing: false });
+
+      const res = await patch({ holdFailingVersions: false, restorePreviousOnMissing: false });
+
+      expect(res.status).toBe(200);
+      const updateFields = setMock.mock.calls[0]![0] as Record<string, unknown>;
+      expect(updateFields.holdFailingVersions).toBe(false);
+      expect(updateFields.restorePreviousOnMissing).toBe(false);
+      const body = await res.json();
+      expect(body.holdFailingVersions).toBe(false);
+      expect(body.restorePreviousOnMissing).toBe(false);
+    });
+
+    it('PATCH can turn one switch back on without touching the other (#14133)', async () => {
+      const { setMock } = patchRing({ holdFailingVersions: true });
+      const res = await patch({ holdFailingVersions: true });
+      expect(res.status).toBe(200);
+      const updateFields = setMock.mock.calls[0]![0] as Record<string, unknown>;
+      expect(updateFields.holdFailingVersions).toBe(true);
+      expect(updateFields).not.toHaveProperty('restorePreviousOnMissing');
+    });
+
+    it('PATCH omitting the ring switches leaves both columns untouched (#14133)', async () => {
+      const { setMock } = patchRing({});
+      const res = await patch({ name: 'Renamed' });
+      expect(res.status).toBe(200);
+      expect(setMock.mock.calls[0]![0]).not.toHaveProperty('holdFailingVersions');
+      expect(setMock.mock.calls[0]![0]).not.toHaveProperty('restorePreviousOnMissing');
+    });
+
     it('PATCH rejects duplicate appRules (same canonical key) with 400 (#8184)', async () => {
       vi.mocked(db.update).mockClear();
       const res = await patch({
