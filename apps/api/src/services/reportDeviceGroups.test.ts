@@ -19,7 +19,7 @@ import {
   reportGroupIds,
   resolveReportDeviceGroups,
 } from './reportDeviceGroups';
-import { ReportDeviceGroupUnavailableError } from './reportErrors';
+import { ReportDeviceGroupUnavailableError, UnexecutableReportScopeError } from './reportErrors';
 import type { SiteScopeV1 } from './siteScope';
 
 const ORG_ID = '11111111-1111-4111-8111-111111111111';
@@ -90,12 +90,19 @@ beforeEach(() => {
 });
 
 describe('reportGroupIds', () => {
-  it('reads filters.groupIds lower-cased and distinct, ignoring a malformed value', () => {
+  it('reads filters.groupIds lower-cased and distinct', () => {
     expect(reportGroupIds({ filters: { groupIds: [ORG_GROUP.toUpperCase(), ORG_GROUP, PARTNER_GROUP] } }))
       .toEqual([ORG_GROUP, PARTNER_GROUP]);
     expect(reportGroupIds({})).toEqual([]);
-    expect(reportGroupIds({ filters: { groupIds: 'nope' } })).toEqual([]);
-    expect(reportGroupIds({ filters: { groupIds: [1, ORG_GROUP] } })).toEqual([ORG_GROUP]);
+    expect(reportGroupIds({ filters: {} })).toEqual([]);
+    expect(reportGroupIds({ filters: { groupIds: null } })).toEqual([]);
+    expect(reportGroupIds({ filters: { groupIds: [] } })).toEqual([]);
+  });
+
+  it('refuses a malformed stored list instead of reading it as no groups', () => {
+    for (const groupIds of ['nope', ORG_GROUP, {}, [1, ORG_GROUP], ['not-a-uuid']]) {
+      expect(() => reportGroupIds({ filters: { groupIds } })).toThrow(UnexecutableReportScopeError);
+    }
   });
 });
 

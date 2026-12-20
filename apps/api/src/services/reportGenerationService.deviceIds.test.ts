@@ -242,6 +242,13 @@ describe('filters.groupIds (#13138)', () => {
     expect(db.select).not.toHaveBeenCalled();
   });
 
+  it('a malformed stored groupIds is refused before any device is read, never read as no groups', async () => {
+    queueSelects([deviceRow(DEVICE_A, 'host-a')], []);
+    await expect(generateReport('device_inventory', organizationScope(ORG_ID), { filters: { groupIds: GROUP_A } }, authority()))
+      .rejects.toBeInstanceOf(UnexecutableReportScopeError);
+    expect(db.select).not.toHaveBeenCalled();
+  });
+
   it('a type without device group scope refuses a stored non-empty groupIds rather than ignore it', async () => {
     queueSelects([]);
     await expect(generateReport('alert_summary', organizationScope(ORG_ID), { filters: { groupIds: [GROUP_A] } }, authority()))

@@ -344,7 +344,9 @@ export function assertReportExecutionPreflight(
   // scope may carry one. Writes refuse it with a 400; a stored config that
   // names groups on any other type is refused here rather than ignored, which
   // would report on every device.
-  if (reportType && reportGroupIds(config).length > 0 && !reportTypeDef(reportType).deviceGroupScope) {
+  // reportGroupIds also refuses a malformed stored list.
+  const namedGroupIds = reportGroupIds(config);
+  if (reportType && namedGroupIds.length > 0 && !reportTypeDef(reportType).deviceGroupScope) {
     throw new UnexecutableReportScopeError(`filters.groupIds is not supported for report type ${reportType}`);
   }
   if (

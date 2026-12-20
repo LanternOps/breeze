@@ -1011,6 +1011,8 @@ export async function processRunScheduledReport(
         console.warn('[ReportScheduleWorker] A device group of the report is unavailable', {
           reportId: report.id,
           ownerOrgId,
+          groupIds,
+          scopeKind: effectiveScope.kind,
         });
         await deny('scope_group_unavailable');
         return;

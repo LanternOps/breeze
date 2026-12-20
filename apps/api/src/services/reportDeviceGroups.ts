@@ -25,8 +25,9 @@ import { groupEvaluationState } from './deviceGroupEvaluationState';
 import { hasEvaluableRule } from './deviceGroupFilterShape';
 import { groupSiteAllowed } from './groupSiteAccess';
 import type { UserPermissions } from './permissions';
-import { ReportDeviceGroupUnavailableError } from './reportErrors';
+import { ReportDeviceGroupUnavailableError, UnexecutableReportScopeError } from './reportErrors';
 import type { SiteScopeV1 } from './siteScope';
+import { PG_UUID_REGEX } from '../utils/uuid';
 
 export interface ReportDeviceGroupRef {
   id: string;
@@ -38,14 +39,21 @@ export interface ReportDeviceGroupRef {
   static: boolean;
 }
 
-/** The distinct group ids a report config names, lower-cased. A malformed
- *  value names nothing (the config schemas refuse it on every write). */
+/**
+ * The distinct group ids a report config names, lower-cased. The config
+ * schemas refuse a malformed list on every write; a stored one that is not a
+ * list of uuids anyway (written by other means) is refused here rather than
+ * read as "no groups", which would report on every device.
+ */
 export function reportGroupIds(config: Record<string, unknown>): string[] {
   const filters = config?.filters;
   if (!filters || typeof filters !== 'object' || Array.isArray(filters)) return [];
   const raw = (filters as Record<string, unknown>).groupIds;
-  if (!Array.isArray(raw)) return [];
-  return [...new Set(raw.filter((id): id is string => typeof id === 'string').map((id) => id.toLowerCase()))];
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw) || !raw.every((id) => typeof id === 'string' && PG_UUID_REGEX.test(id))) {
+    throw new UnexecutableReportScopeError('filters.groupIds is malformed');
+  }
+  return [...new Set((raw as string[]).map((id) => id.toLowerCase()))];
 }
 
 type ReportGroupRow = Awaited<ReturnType<typeof readReportGroups>>[number];

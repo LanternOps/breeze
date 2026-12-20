@@ -31,7 +31,7 @@ import {
   grantRolePermissions,
 } from './db-utils';
 import { insertDevices, seedTwoPartners } from './deviceListQuery.fixtures';
-import { deviceGroupMemberships, deviceGroups, organizationUsers, reportRuns, reports } from '../../db/schema';
+import { deviceGroupMemberships, deviceGroups, devices, organizationUsers, reportRuns, reportSeries, reports } from '../../db/schema';
 import { createAccessToken } from '../../services/jwt';
 import { withSystemDbAccessContext } from '../../db';
 import { reportRoutes } from '../../routes/reports';
@@ -74,7 +74,7 @@ function callerFor(userId: string, token: string): Caller {
 
 async function token(userId: string, email: string, roleId: string, scope: 'partner' | 'organization', partnerId: string, orgId: string | null) {
   return createAccessToken({
-    sub: userId, email, roleId, orgId, partnerId, scope, mfa: false, aep: 1, mep: 1, sid: randomUUID(),
+    sub: userId, email, roleId, orgId, partnerId, scope, mfa: true, aep: 1, mep: 1, sid: randomUUID(),
   });
 }
 
@@ -145,8 +145,11 @@ describe('report device group scope (#13138)', () => {
     expect(scoped.ids).not.toContain(outside);
     expect(scoped.deviceGroups).toEqual([expect.objectContaining({ id: g, name: 'Kiosks', owner: 'organization' })]);
 
-    // Intersection, not union.
+    // Intersection, not union, with each other filter.
     expect((await adHocDeviceIds(user, [g], { siteIds: [f.p1.siteA1] })).ids).toEqual([inA1]);
+    expect((await adHocDeviceIds(user, [g], { deviceIds: [inA2, outside] })).ids).toEqual([inA2]);
+    await getTestDb().update(devices).set({ osType: 'windows' }).where(eq(devices.id, inA1!));
+    expect((await adHocDeviceIds(user, [g], { osTypes: ['windows'] })).ids).toEqual([inA1]);
   });
 
   runDb('a partner-wide group read from one organization covers only that organization', async () => {
@@ -187,6 +190,30 @@ describe('report device group scope (#13138)', () => {
     expect(stored).toHaveLength(0);
   });
 
+  runDb("a stored report naming another organization's group is refused at the scheduled run (system scope)", async () => {
+    const f = await seedTwoPartners();
+    const [memberB] = await insertDevices([{ orgId: f.p1.orgB, siteId: f.p1.siteB1 }]);
+    await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    const groupOfB = await group({ orgId: f.p1.orgB, name: 'Org B group' });
+    await members(groupOfB, [{ deviceId: memberB!, orgId: f.p1.orgB }]);
+    const user = await orgCaller(f.p1.id, f.p1.orgA);
+    const created = await user.request('POST', '', {
+      name: 'Nightly', type: 'device_inventory', schedule: 'daily', format: 'csv',
+      config: { emailRecipients: ['ops@example.com'] },
+    });
+    expect(created.status).toBe(201);
+    const reportId = (await created.json() as { id: string }).id;
+    // Written by other means: the save path would have refused it.
+    await getTestDb().update(reports)
+      .set({ config: { filters: { groupIds: [groupOfB] }, emailRecipients: ['ops@example.com'] } })
+      .where(eq(reports.id, reportId));
+
+    emailProbe.calls = 0;
+    await runScheduled(reportId);
+    expect(await runsOf(reportId)).toEqual([expect.objectContaining({ status: 'failed', errorMessage: 'scope_group_unavailable', result: null })]);
+    expect(emailProbe.calls).toBe(0);
+  });
+
   runDb('a site-restricted caller: a group at an allowed site is clamped to the allowed sites; an org-wide group is refused', async () => {
     const f = await seedTwoPartners();
     const [atA1, atA2] = await insertDevices([
@@ -223,7 +250,7 @@ describe('report device group scope (#13138)', () => {
       name: 'Nightly kiosks', type: 'device_inventory', schedule: 'daily', format: 'csv',
       config: { filters: { groupIds: [g] }, emailRecipients: ['ops@example.com'] },
     });
-    expect(created.status).toBe(201);
+    if (created.status !== 201) throw new Error(`create: ${created.status} ${await created.text()}`);
     const reportId = (await created.json() as { id: string }).id;
 
     // Positive control: the same run completes while the group exists.
@@ -261,9 +288,10 @@ describe('report device group scope (#13138)', () => {
     const refused = await partner.request('POST', '/series', seriesBody(orgGroup));
     expect(refused.status).toBe(400);
     expect(await refused.json()).toEqual({ error: 'series_config_org_specific', key: 'filters.groupIds' });
+    expect(await getTestDb().select({ id: reportSeries.id }).from(reportSeries)).toHaveLength(0);
 
     const created = await partner.request('POST', '/series', seriesBody(wide));
-    expect(created.status).toBe(201);
+    if (created.status !== 201) throw new Error(`series create: ${created.status} ${await created.text()}`);
     const seriesId = (await created.json() as { series: { id: string } }).series.id;
 
     const children = await getTestDb()
