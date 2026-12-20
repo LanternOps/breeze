@@ -7,7 +7,7 @@
  * (`pending`), through cancelDeviceCommands; a claimed command keeps running
  * and its result still lands on its target (W3b).
  */
-import { and, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, notExists, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import type { SoftwareRemovalRunSummary } from '@breeze/shared';
 import { db } from '../../db';
 import { deviceCommands, softwareRemovalRuns, softwareRemovalRunTargets } from '../../db/schema';
@@ -131,13 +131,19 @@ export async function stopRemovalRuns(params: {
   return { ok: true, runs: out };
 }
 
-/** The latest runs for one title, newest first, in the caller's organizations. */
+/**
+ * The latest runs for one title, newest first, in the caller's organizations.
+ * A caller with a site ceiling sees only runs whose every device sits in their
+ * sites (the rule stop applies), so the counters never cover other sites.
+ */
 export async function listRemovalRuns(params: {
   auth: AuthContext;
+  allowedSiteIds: string[] | null;
   orgId?: string;
   title: RemovalTitle;
 }): Promise<SoftwareRemovalRunSummary[]> {
-  const { auth, title } = params;
+  const { auth, allowedSiteIds, title } = params;
+  if (allowedSiteIds && allowedSiteIds.length === 0) return [];
   const conditions: SQL[] = [
     sql`lower(${softwareRemovalRuns.softwareName}) = lower(${title.name})`,
     title.vendor
@@ -146,6 +152,19 @@ export async function listRemovalRuns(params: {
   ];
   const orgCondition = params.orgId ? eq(softwareRemovalRuns.orgId, params.orgId) : auth.orgCondition(softwareRemovalRuns.orgId);
   if (orgCondition) conditions.push(orgCondition);
+  if (allowedSiteIds) {
+    conditions.push(notExists(
+      db.select({ one: sql`1` })
+        .from(softwareRemovalRunTargets)
+        .where(and(
+          eq(softwareRemovalRunTargets.runId, softwareRemovalRuns.id),
+          or(
+            isNull(softwareRemovalRunTargets.siteIdSnapshot),
+            notInArray(softwareRemovalRunTargets.siteIdSnapshot, allowedSiteIds),
+          ),
+        )),
+    ));
+  }
 
   const rows = await db
     .select()

@@ -3,10 +3,10 @@
  * (one, or every organization they can reach), and the devices in them that
  * report the title. Runs in the request's DB context, so RLS applies on top.
  *
- * Site is an app-layer-only authorization axis (RLS does not defend it). The
- * candidates are loaded across every site of the organization, so the preview
- * can count devices outside a site-restricted caller's sites; classification
- * (preview.ts) is what keeps those devices out of the removal.
+ * Site is an app-layer-only authorization axis (RLS does not defend it). For a
+ * caller with a site ceiling the candidate query itself is limited to their
+ * sites, so the preview covers only the sites the caller can manage: devices
+ * elsewhere are never loaded, listed, sampled or counted.
  */
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
@@ -66,10 +66,11 @@ export interface RemovalCandidate {
 const vendorKey = (vendor: string | null | undefined) => (vendor ?? '').trim().toLowerCase();
 
 /**
- * Devices in scope that report the title. Ephemeral (Quick Support) devices
- * and devices parked in a holding organization are left out; decommissioned
- * devices are returned and skipped by classification, so they are counted.
- * Network and manual assets have no inventory rows, so they never appear.
+ * Devices in scope that report the title. Ephemeral (Quick Support) devices,
+ * devices parked in a holding organization and, for a caller with a site
+ * ceiling, devices outside their sites are left out; decommissioned devices
+ * are returned and skipped by classification, so they are counted. Network
+ * and manual assets have no inventory rows, so they never appear.
  *
  * With `deviceIds`, only those devices are read (the confirm path).
  */
@@ -79,6 +80,7 @@ export async function loadRemovalCandidates(
   opts: { deviceIds?: readonly string[] } = {},
 ): Promise<RemovalCandidate[]> {
   if (opts.deviceIds && opts.deviceIds.length === 0) return [];
+  if (scope.allowedSiteIds && scope.allowedSiteIds.length === 0) return [];
 
   const conditions: SQL[] = [
     sql`lower(${softwareInventory.name}) = lower(${title.name})`,
@@ -86,6 +88,7 @@ export async function loadRemovalCandidates(
     notParkedDeviceCondition(),
   ];
   if (scope.orgCondition) conditions.push(scope.orgCondition);
+  if (scope.allowedSiteIds) conditions.push(inArray(devices.siteId, scope.allowedSiteIds));
   if (opts.deviceIds) conditions.push(inArray(devices.id, [...opts.deviceIds]));
 
   const rows = await db

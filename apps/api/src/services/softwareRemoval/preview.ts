@@ -33,8 +33,8 @@ export interface RefusalSets {
 
 /**
  * One skip reason per device, the first that applies, in this order:
- * outside the caller's sites (only for a caller with a site ceiling), a
- * protected title, decommissioned, managed, installed by policy or approved,
+ * outside the caller's sites (a guard only: the candidate query already
+ * limits a caller with a site ceiling to their sites), a protected title, decommissioned, managed, installed by policy or approved,
  * ambiguous, already queued. A device with no entry is removed.
  */
 export function classifyCandidates(

@@ -191,12 +191,14 @@ softwareInventoryRemovalRoutes.get(
   zValidator('query', softwareRemovalListQuerySchema),
   async (c) => {
     const auth = c.get('auth');
+    const perms = c.get('permissions') as UserPermissions | undefined;
     const query = c.req.valid('query');
     if (query.orgId && !auth.canAccessOrg(query.orgId)) {
       return c.json({ error: 'Access to this organization denied' }, 403);
     }
     const data = await listRemovalRuns({
       auth,
+      allowedSiteIds: perms?.allowedSiteIds ?? null,
       ...(query.orgId ? { orgId: query.orgId } : {}),
       title: { name: query.name, ...(query.vendor ? { vendor: query.vendor } : {}) },
     });

@@ -279,12 +279,25 @@ describe('POST /software-inventory/remove/preview (real routes)', () => {
     expect(body.orgs[0]!.skipped.decommissioned).toBe(1);
   });
 
-  it('a site-restricted user sees only allowed sites', async () => {
+  it('the preview of a caller restricted to site A covers only site A', async () => {
     const f = await seedPreviewOrg();
     await setSiteCeiling(f.env, [f.env.site.id]);
     const body = await (await call(f.env, 'POST', '/remove/preview', { name: f.title, vendor: 'Example' })).json() as PreviewBody;
-    expect(body.orgs[0]!.deviceIds).not.toContain(f.ids.siteB);
-    expect(body.orgs[0]!.skipped.outside_sites).toBe(1);
+    expect(body.orgs).toHaveLength(1);
+    const org = body.orgs[0]!;
+    // Site A's removable devices only; the site B device is neither listed, sampled nor counted.
+    expect(new Set(org.deviceIds)).toEqual(new Set([f.ids.plain, f.ids.twoVersions, f.ids.offline]));
+    expect(org.samples.map((s) => s.deviceId)).not.toContain(f.ids.siteB);
+    expect(Object.keys(org.versionsByDevice)).not.toContain(f.ids.siteB);
+    expect(org.totalDevices).toBe(3);
+    expect(org.skipped).toEqual({ ambiguous: 1, decommissioned: 1, already_queued: 1 });
+    expect(body.totalDevices).toBe(3);
+
+    // A title installed only in site B previews nothing at all.
+    const onlyB = `Only B ${f.sfx}`;
+    await installs(f.orgId, [{ deviceId: f.ids.siteB, name: onlyB, vendor: 'Example' }]);
+    expect(await (await call(f.env, 'POST', '/remove/preview', { name: onlyB })).json())
+      .toEqual({ orgs: [], totalDevices: 0, capped: false });
   });
 
   it('an empty allowlist previews zero devices', async () => {
@@ -622,6 +635,23 @@ describe('POST /software-inventory/removals/stop and GET /removals (real routes)
     expect(body.data).toHaveLength(10);
     expect(body.data[0]!.devicesTargeted).toBe(10);
     expect(body.data.every((r) => r.softwareName === f.title)).toBe(true);
+  });
+
+  it('GET /removals shows a site-restricted caller only runs whose every device is in their sites', async () => {
+    const f = await seedPreviewOrg();
+    const inSites = await (await call(f.env, 'POST', '/remove', { orgId: f.orgId, name: f.title, vendor: 'Example', deviceIds: [f.ids.plain] })).json() as { runs: Array<{ runId: string }> };
+    const spanning = await (await call(f.env, 'POST', '/remove', { orgId: f.orgId, name: f.title, vendor: 'Example', deviceIds: [f.ids.offline, f.ids.siteB] })).json() as { runs: Array<{ runId: string }> };
+    const path = `/removals?orgId=${f.orgId}&name=${encodeURIComponent(f.title)}&vendor=Example`;
+
+    const unrestricted = await (await call(f.env, 'GET', path)).json() as { data: Array<{ id: string }> };
+    expect(new Set(unrestricted.data.map((r) => r.id))).toEqual(new Set([inSites.runs[0]!.runId, spanning.runs[0]!.runId]));
+
+    await setSiteCeiling(f.env, [f.env.site.id]);
+    const restricted = await (await call(f.env, 'GET', path)).json() as { data: Array<{ id: string }> };
+    expect(restricted.data.map((r) => r.id)).toEqual([inSites.runs[0]!.runId]);
+
+    await setSiteCeiling(f.env, []);
+    expect(await (await call(f.env, 'GET', path)).json()).toEqual({ data: [] });
   });
 
   it('the removal routes answer when mounted beside the inventory router under one prefix', async () => {
