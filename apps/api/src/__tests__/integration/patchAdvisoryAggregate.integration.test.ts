@@ -382,6 +382,34 @@ describe('runAdvisoryAggregation: lifecycle (#14135)', () => {
     expect((await advisories())[0]).toMatchObject({ state: 'candidate' });
   });
 
+  it('a publication approval ends with its evidence cycle: an expired or withdrawn row comes back unapproved (#14138)', async () => {
+    await indexPackage();
+    const ps = await threePartnerDamage();
+    const t0 = new Date();
+    await runAdvisoryAggregation(t0);
+    await withSystemDbAccessContext(() => db.update(patchAdvisories).set({ state: 'active', activatedAt: t0, publishState: 'approved' }));
+
+    // Renewal and a severity change inside an active cycle keep the approval.
+    for (const p of ps) await missing(p.orgId, { createdAt: new Date(t0.getTime() + 60_000) });
+    await runAdvisoryAggregation(new Date(t0.getTime() + 120_000));
+    expect((await advisories())[0]).toMatchObject({ state: 'active', publishState: 'approved' });
+
+    const later = new Date(t0.getTime() + 31 * DAY);
+    await runAdvisoryAggregation(later);
+    expect((await advisories())[0]).toMatchObject({ state: 'expired', publishState: 'approved' });
+    for (const p of ps) await missing(p.orgId, { createdAt: new Date(later.getTime() + 120_000) });
+    await runAdvisoryAggregation(new Date(later.getTime() + 180_000));
+    expect((await advisories())[0]).toMatchObject({ state: 'candidate', publishState: 'none' });
+
+    // Withdrawn and approved, then new damage: back as a candidate, unapproved.
+    const withdrawnAt = new Date(later.getTime() + 200_000);
+    await withSystemDbAccessContext(() => db.update(patchAdvisories)
+      .set({ state: 'withdrawn', withdrawnAt, withdrawalReason: 'false positive', publishState: 'approved' }));
+    for (const p of ps) await missing(p.orgId, { createdAt: new Date(withdrawnAt.getTime() + 1000) });
+    await runAdvisoryAggregation(new Date(withdrawnAt.getTime() + 60_000));
+    expect((await advisories())[0]).toMatchObject({ state: 'candidate', publishState: 'none' });
+  });
+
   it('a withdrawn advisory is not revived by evidence older than its withdrawal', async () => {
     await indexPackage();
     const ps = await threePartnerDamage();

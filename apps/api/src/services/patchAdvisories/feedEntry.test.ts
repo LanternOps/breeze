@@ -136,6 +136,19 @@ describe('toFeedEntryDraft', () => {
     for (const v of draft.affectedFromVersions ?? []) expect(v).toMatch(/^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/);
   });
 
+  it('drops a uuid-shaped from-version (the publisher refuses any uuid-shaped value)', () => {
+    const draft = toFeedEntryDraft(row(), ['55555555-5555-4555-8555-555555555555', '6.3.9']);
+    expect(draft.affectedFromVersions).toEqual(['6.3.9']);
+  });
+
+  it('accepts the timestamps postgres returns as strings', () => {
+    const draft = toFeedEntryDraft(row({
+      first_flagged_at: '2026-12-10 08:00:00+00', activated_at: '2026-12-14 09:00:00+00', expires_at: '2027-01-13 09:00:00+00',
+    }), []);
+    expect(draft.issuedAt).toBe('2026-12-14T09:00:00.000Z');
+    expect(draft.expiresAt).toBe('2027-01-13T09:00:00.000Z');
+  });
+
   it('refuses a row whose package id or version fails the public pattern', () => {
     expect(() => toFeedEntryDraft(row({ package_id: 'Acme Dental Group' }), [])).toThrow();
     expect(() => toFeedEntryDraft(row({ version: '1.0 (lab)' }), [])).toThrow();

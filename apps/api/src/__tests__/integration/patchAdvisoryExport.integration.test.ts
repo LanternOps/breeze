@@ -191,9 +191,19 @@ describe('patch advisory publication approval and export', () => {
     const river = await tenant({ partner: 'Riverside Family Clinic', org: 'Riverside Clinic North', site: 'North Wing', host: 'RFC-RECEPTION-PC' });
     const young = await tenant({ partner: 'Brand New MSP', org: 'Brand New Org', site: 'Brand New Site', host: 'NEW-PC-01' }, 1);
     const id = await advisory({ packageId: 'Contoso.Export', version: '2.0.0' });
-    for (let i = 0; i < 12; i += 1) await missing(i % 2 ? acme : river, 'Contoso.Export', '2.0.0', `1.${i}.0`);
-    await missing(acme, 'Contoso.Export', '2.0.0', '1.0.0'); // a repeat: distinct values only
+    // Each from-version seen at both eligible partners; 1.0.0 on one extra device (most devices first).
+    for (let i = 0; i < 12; i += 1) {
+      await missing(acme, 'Contoso.Export', '2.0.0', `1.${i}.0`);
+      await missing(river, 'Contoso.Export', '2.0.0', `1.${i}.0`);
+    }
+    const acme2 = { orgId: acme.orgId, deviceId: (await createDevice({ orgId: acme.orgId, siteId: (await createSite({ orgId: acme.orgId })).id })).id };
+    await missing(acme2, 'Contoso.Export', '2.0.0', '1.0.0');
     await missing(young, 'Contoso.Export', '2.0.0', '0.9.9'); // ineligible partner: never counted
+    // One partner only, on more devices than any other value: it would rank first, and is never exported.
+    for (let i = 0; i < 5; i += 1) {
+      const d = await createDevice({ orgId: acme.orgId, siteId: (await createSite({ orgId: acme.orgId })).id });
+      await missing({ orgId: acme.orgId, deviceId: d.id }, 'Contoso.Export', '2.0.0', 'AcmeLab-0.1');
+    }
     expect((await admin.approve(id)).status).toBe(200);
     expect((await admin.withdraw(id)).status).toBe(200); // the reason is free text: must not leak
 
@@ -204,6 +214,7 @@ describe('patch advisory publication approval and export', () => {
     expect(from).toHaveLength(10);
     expect(new Set(from).size).toBe(10);
     expect(from).not.toContain('0.9.9');
+    expect(from).toContain('1.0.0');
     expect(from[0]).toBe('1.0.0'); // two devices: most devices first
 
     expect(Object.keys(body).sort()).toEqual(['entries', 'generatedAt', 'schemaVersion']);
@@ -216,7 +227,7 @@ describe('patch advisory publication approval and export', () => {
     const forbidden = [
       'Acme Dental Group', 'Acme Dental — Main Street', 'Main Street Office', 'ACME-FRONTDESK-01',
       'Riverside Family Clinic', 'Riverside Clinic North', 'North Wing', 'RFC-RECEPTION-PC',
-      'Brand New MSP', 'NEW-PC-01', 'Northwind IT Partners', 'Jane Doe', 'acmedental.example', WITHDRAWAL_REASON,
+      'Brand New MSP', 'NEW-PC-01', 'Northwind IT Partners', 'Jane Doe', 'acmedental.example', WITHDRAWAL_REASON, 'AcmeLab',
       acme.orgId, acme.deviceId, river.orgId, river.deviceId, id,
     ];
     for (const k of keys) expect(UUID_RE.test(k)).toBe(false);
@@ -227,6 +238,17 @@ describe('patch advisory publication approval and export', () => {
       expect(UUID_RE.test(leaf)).toBe(false);
       for (const f of forbidden) expect(leaf.toLowerCase()).not.toContain(f.toLowerCase());
     }
+  });
+
+  runDb('the export filter: an approved feed row or candidate is never exported; an approved expired row is, as active', async () => {
+    await advisory({ packageId: 'Feed.Export', version: '1.0.0', origin: 'feed', feedId: 'f'.repeat(32), feedRevision: 1, publishState: 'approved' });
+    await advisory({ packageId: 'Cand.Export', version: '1.0.0', state: 'candidate', activatedAt: null, publishState: 'approved' });
+    const past = new Date(Date.now() - DAY);
+    await advisory({ packageId: 'Contoso.Export', version: '3.0.0', state: 'expired', expiresAt: past, publishState: 'approved' });
+    const body = await readExport();
+    expect(body.entries).toEqual([expect.objectContaining({
+      packageId: 'Contoso.Export', version: '3.0.0', state: 'active', expiresAt: past.toISOString(),
+    })]);
   });
 
   runDb('internal route: 404 with no token configured, 401 on a wrong token', async () => {

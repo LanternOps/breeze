@@ -21,6 +21,14 @@ import { advisoryThresholds } from './thresholds';
  */
 
 export const MAX_AFFECTED_FROM_VERSIONS = 10;
+/**
+ * A from-version is exported only when devices of at least this many eligible partners reported it:
+ * a version string is device-reported, so one partner alone never puts one in the public feed.
+ */
+export const MIN_PARTNERS_PER_FROM_VERSION = 2;
+
+/** The publisher refuses any uuid-shaped value; one never leaves this instance either. */
+const UUID_SHAPED = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The eight keys every draft carries, in order. */
 export const FEED_ENTRY_DRAFT_REQUIRED_KEYS = [
@@ -74,12 +82,13 @@ export type ExportableAdvisoryRow = {
 
 const iso = (v: Date | string): string => (v instanceof Date ? v : new Date(v)).toISOString();
 
-/** Distinct versions that pass the public version pattern, first `MAX_AFFECTED_FROM_VERSIONS` kept. */
+/** Distinct versions that pass the public version pattern and are not uuid-shaped, first ten kept. */
 function affectedFrom(fromVersions: readonly string[]): string[] {
   const out: string[] = [];
   for (const v of fromVersions) {
     if (out.length >= MAX_AFFECTED_FROM_VERSIONS) break;
-    if (typeof v === 'string' && providerVersionSchema.safeParse(v).success && !out.includes(v)) out.push(v);
+    if (typeof v !== 'string' || UUID_SHAPED.test(v) || out.includes(v)) continue;
+    if (providerVersionSchema.safeParse(v).success) out.push(v);
   }
   return out;
 }
@@ -126,7 +135,8 @@ const FROM_VERSION_CANDIDATES = 50;
  * org-scoped and candidate rows system-only). Read only.
  *
  * `affectedFromVersions` are the `from_version` values of the bound `missing` installs behind the
- * advisory: eligible partners, inside the aggregation window, most devices first.
+ * advisory: eligible partners, inside the aggregation window, reported by at least
+ * `MIN_PARTNERS_PER_FROM_VERSION` of them, most devices first.
  */
 export async function loadFeedExport(now: Date = new Date()): Promise<FeedExport> {
   const t = advisoryThresholds();
@@ -151,6 +161,7 @@ export async function loadFeedExport(now: Date = new Date()): Promise<FeedExport
                   AND o.created_at >= ${since}::timestamptz
                   AND ${eligible}
                 GROUP BY o.from_version
+               HAVING count(DISTINCT org.partner_id) >= ${MIN_PARTNERS_PER_FROM_VERSION}
                 ORDER BY devices DESC, o.from_version
                 LIMIT ${FROM_VERSION_CANDIDATES}
              ) fv
