@@ -172,6 +172,9 @@ urgent install, or a test before arming a policy. The wizard says this in one li
 
 ## 7. Open Decisions
 
+**Rulings (owner, 2026-12-20).** The spec and plan are approved with the recommended answers: (1) no maintenance-window schedule in a fleet request, immediate or scheduled only; (2) 500 devices per fleet request until W1's timing measure says otherwise; (3) the all-organizations deployments list shows fleet requests, each opening its per-organization breakdown; (4) fleet mode targets partner-wide groups only. Migration slot: the name `2027-02-24-100000-...` is taken by wave #14641 of feature #14640; this feature's migration is `2027-02-24-120000-software-deployments-request-id.sql`, re-checked against main when the wave starts.
+
+
 **Rulings (owner, 2026-12-19)**
 
 - Packages: a deployment to a partner-wide group offers partner-owned packages only. Letting a partner
