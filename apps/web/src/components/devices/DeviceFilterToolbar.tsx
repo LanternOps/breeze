@@ -501,7 +501,10 @@ export function DeviceFilterToolbar({
         excludes,
         label: count === undefined ? label : `${label} (${formatNumber(count)})`,
       }))
-    : QUICK_ADD_CHIPS.map((chip) => ({ id: chip.id, condition: chip.condition, label: t(/* i18n-dynamic */ chip.translationKey) }));
+    : QUICK_ADD_CHIPS
+        // A field the list hides (one its preset pins) offers no standard chip either (#14316).
+        .filter((chip) => !hiddenFields?.includes(chip.condition.field))
+        .map((chip) => ({ id: chip.id, condition: chip.condition, label: t(/* i18n-dynamic */ chip.translationKey) }));
 
   const activeConditions = topLevelConditions(value);
   const activeLabelFor = (condition: FilterCondition): string | undefined =>

@@ -243,6 +243,15 @@ describe('DeviceFilterToolbar — adding a filter field (#14049)', () => {
     expect(screen.getByTestId('filter-add-field-siteId')).toBeInTheDocument();
   });
 
+  it('drops the standard quick chips whose field is hidden (a list pinned to Online, #14316)', () => {
+    renderToolbar({ hiddenFields: ['status'] });
+    expect(screen.queryByTestId('quick-add-online')).toBeNull();
+    expect(screen.queryByTestId('quick-add-offline')).toBeNull();
+    expect(screen.getByTestId('quick-add-servers')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('filter-more-button'));
+    expect(screen.queryByTestId('filter-add-field-status')).toBeNull();
+  });
+
   it('leaves hidden fields out of the Advanced drawer field select too', () => {
     renderToolbar({
       hiddenFields: ['orgId'],

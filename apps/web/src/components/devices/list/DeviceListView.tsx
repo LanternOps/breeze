@@ -265,6 +265,21 @@ const LEGACY_LIST_IDS: ReadonlySet<string> = new Set([DEVICES_LIST_ID, ORG_DEVIC
 /** Filter fields an org-pinned list leaves out: every row is that organization's. */
 const ORG_SCOPED_HIDDEN_FIELDS: readonly string[] = ['orgId'];
 
+/**
+ * Fields the preset pins to one value (a top-level `equals` in an AND group):
+ * every row has that value, so a filter on the field says nothing or matches
+ * nothing (Offline on a list pinned to Online, #14316).
+ */
+export function presetPinnedFields(preset: FilterConditionGroup | null): string[] {
+  if (!preset || preset.operator !== 'AND') return [];
+  const fields: string[] = [];
+  for (const cond of preset.conditions) {
+    if ('conditions' in cond || cond.operator !== 'equals') continue;
+    if (!fields.includes(cond.field)) fields.push(cond.field);
+  }
+  return fields;
+}
+
 const NO_LIST_FILTER: ListGroupState = { filter: null, groupIds: [] };
 
 const LIST_CLASSES: readonly DeviceListClass[] = ['agent', 'network', 'manual', 'all'];
@@ -539,6 +554,10 @@ export function DeviceListView(props: DeviceListViewProps) {
   // (`withClassSort`); a saved one stays saved for the classes that take it.
   const sortAllowedForClass = useCallback((key: string) => deviceListSortKeyAllowed(listClass, key), [listClass]);
   const orgScoped = context.scope === 'org';
+  const hiddenFields = useMemo(() => {
+    const fields = [...(orgScoped ? ORG_SCOPED_HIDDEN_FIELDS : []), ...presetPinnedFields(presetFilter)];
+    return fields.length > 0 ? fields : undefined;
+  }, [orgScoped, presetFilter]);
   const organizationHidden = t('deviceListV2.columns.organizationHidden');
   const columns = useMemo(() => {
     const own = new Map(extraColumns?.map((col) => [col.id, col]));
@@ -909,7 +928,7 @@ export function DeviceListView(props: DeviceListViewProps) {
           onChange={api.setFilter}
           listFilters={{ search: api.search }}
           onListFiltersChange={(next) => api.setSearch(next.search)}
-          hiddenFields={orgScoped ? ORG_SCOPED_HIDDEN_FIELDS : undefined}
+          hiddenFields={hiddenFields}
           quickFilters={quickFilters}
           {...toolbarOptions}
         />
