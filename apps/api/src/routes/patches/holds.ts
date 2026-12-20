@@ -28,6 +28,13 @@ import { resolvePartnerIdForOrg } from './helpers';
  * can see a device's patches sees that a version is held, its reason and expiry. The device counts
  * span the whole partner, and a manual hold's note and author are a technician's, so those four keys
  * go only to a caller with partner-wide access — the same predicate that gates writing a hold.
+ *
+ * The list also carries instance advisories (#14135, spec §9 and §11): an `active`, unexpired
+ * advisory the partner has not released, only for a package already in the caller's own fleet
+ * (`device_patches`, read under the caller's own RLS context, so an org-limited caller never gets
+ * more than a partner-wide one). An advisory row carries exactly `provider, packageId, name,
+ * version, origin, severity, expiresAt`: no counts, no failure class, no ids, nothing about which
+ * partners contributed. No endpoint looks up an arbitrary package.
  */
 export const holdsRoutes = new Hono();
 
@@ -214,7 +221,81 @@ function selectHeldVersions(partnerId: string) {
   `);
 }
 
-// GET /patches/held-versions - The caller's partner's active holds
+type FleetAdvisoryRow = {
+  source: PatchProvider;
+  package_id: string;
+  version: string;
+  severity: Extract<HoldReasonCode, 'removes_app' | 'fails_to_install'>;
+  expires_at: Date | string;
+  name: string | null;
+};
+
+/**
+ * Active, unexpired advisories for packages on at least one device of `partnerId` that the caller
+ * can see. Runs in the caller's own context: `device_patches` and `organizations` RLS limit the
+ * fleet to the caller's orgs, and the partner pin keeps a system caller to the partner it named.
+ */
+function selectFleetAdvisories(partnerId: string) {
+  return db.execute<FleetAdvisoryRow>(sql`
+    WITH a AS (
+      SELECT a.source, a.package_id, a.version, a.severity, a.expires_at
+      FROM patch_advisories a
+      WHERE a.state = 'active'
+        AND a.expires_at > now()
+        AND a.source = 'winget'
+    ),
+    fleet AS (
+      SELECT DISTINCT lower(p.external_id) AS key
+      FROM patches p
+      JOIN device_patches dp ON dp.patch_id = p.id
+      JOIN organizations o ON o.id = dp.org_id
+      WHERE p.source = 'third_party'
+        AND lower(p.external_id) IN (SELECT 'winget:' || lower(package_id) FROM a)
+        AND o.partner_id = ${partnerId}::uuid
+    ),
+    wn AS (
+      SELECT DISTINCT ON (lower(w.package_id)) lower(w.package_id) AS key, w.name_segment AS name
+      FROM winget_package_index w
+      WHERE lower(w.package_id) IN (SELECT lower(package_id) FROM a)
+      ORDER BY lower(w.package_id), w.package_id
+    )
+    SELECT a.source, a.package_id, a.version, a.severity, a.expires_at, wn.name
+    FROM a
+    JOIN fleet f ON f.key = 'winget:' || lower(a.package_id)
+    LEFT JOIN wn ON wn.key = lower(a.package_id)
+    ORDER BY lower(a.package_id), lower(a.version)
+    LIMIT ${HELD_VERSIONS_LIST_LIMIT}
+  `);
+}
+
+/** `lower(package_id)|lower(version)` of the partner's released rows among `packageIds`. */
+async function selectReleasedKeys(partnerId: string, packageIds: string[]): Promise<Set<string>> {
+  if (packageIds.length === 0) return new Set();
+  const rows = await db.execute<{ key: string }>(sql`
+    SELECT lower(package_id) || '|' || lower(version) AS key
+    FROM patch_version_holds
+    WHERE partner_id = ${partnerId}::uuid
+      AND source = 'winget'
+      AND state = 'released'
+      AND lower(package_id) IN (${sql.join(packageIds.map((id) => sql`${id.toLowerCase()}`), sql`, `)})
+  `);
+  return new Set([...rows].map((r) => r.key));
+}
+
+/** The seven keys a tenant may see for an advisory, and nothing else. */
+function toAdvisoryRow(row: FleetAdvisoryRow) {
+  return {
+    provider: row.source,
+    packageId: row.package_id,
+    name: row.name ?? null,
+    version: row.version,
+    origin: 'advisory' as const,
+    severity: row.severity,
+    expiresAt: isoOrNull(row.expires_at),
+  };
+}
+
+// GET /patches/held-versions - The caller's partner's active holds, and advisories for its fleet
 holdsRoutes.get(
   '/held-versions',
   requireScope('organization', 'partner', 'system'),
@@ -235,7 +316,18 @@ holdsRoutes.get(
     const rows = await readOwnPartnerAxisRows(partnerId, () => selectHeldVersions(partnerId));
     const partnerWide = canManagePartnerWidePolicies(auth);
 
-    return c.json({ data: [...rows].map((row) => toHeldVersion(row, partnerWide)) });
+    // Advisories: the fleet is read in the caller's own context, never an elevated one; the
+    // partner's releases are read like its holds.
+    const advisories = [...await selectFleetAdvisories(partnerId)];
+    const released = advisories.length === 0
+      ? new Set<string>()
+      : await readOwnPartnerAxisRows(partnerId, () =>
+        selectReleasedKeys(partnerId, [...new Set(advisories.map((a) => a.package_id))]));
+    const advisoryRows = advisories
+      .filter((a) => !released.has(`${a.package_id.toLowerCase()}|${a.version.toLowerCase()}`))
+      .map(toAdvisoryRow);
+
+    return c.json({ data: [...[...rows].map((row) => toHeldVersion(row, partnerWide)), ...advisoryRows] });
   }
 );
 

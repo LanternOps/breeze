@@ -281,6 +281,9 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'admin/desktopFinalization.ts': { exempt: 'platform_admin' },
   'admin/entitlements.ts': { exempt: 'platform_admin' },
   'admin/partners.ts': { exempt: 'platform_admin' },
+  // #14135: platform review of instance patch advisories (activate / withdraw with MFA); a human
+  // platform decision by design, no tenant or agent equivalent.
+  'admin/patchAdvisories.ts': { exempt: 'platform_admin' },
   'admin/previewFeatures.ts': { exempt: 'platform_admin' },
   'admin/exchangeRates.ts': { exempt: 'platform_admin' },
   'admin/llmProviderCatalog.ts': { exempt: 'platform_admin' },
