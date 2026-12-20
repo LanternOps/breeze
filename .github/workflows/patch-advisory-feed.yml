@@ -1,7 +1,7 @@
 name: Patch Advisory Feed
 
 # Publishes the patch advisories that platform admins approved as a signed, public feed (#14138,
-# spec §10.1, plan contract C8). Two people stand between an advisory and the feed: a platform
+# spec §10.1, plan contract C8). Two human steps stand between an advisory and the feed: a platform
 # admin approves it (MFA, audited) on the instance, and this workflow runs only when someone
 # dispatches it and the signing-production deployment goes through.
 #
