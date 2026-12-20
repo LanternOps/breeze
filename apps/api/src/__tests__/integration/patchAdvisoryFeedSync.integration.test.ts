@@ -16,7 +16,12 @@
  *   - a feed withdrawal never withdraws an instance-origin row; it withdraws a feed row, and a higher
  *     revision brings that row back; a row a platform admin withdrew stays withdrawn;
  *   - `feed_revision` only moves up;
- *   - a cursor that moved while this run was fetching applies nothing.
+ *   - a cursor that moved while this run was fetching applies nothing;
+ *   - an alert that was not delivered is retried on the next run;
+ *   - a database failure partway through a batch rolls back every entry and the cursor, and is
+ *     recorded and alerted as `apply_failed`;
+ *   - a candidate the aggregator brought back after a platform admin's withdrawal is not promoted;
+ *   - one batch holding two revisions of the same entry ends at the higher one.
  */
 import './setup';
 
@@ -337,5 +342,79 @@ describe('applying feed entries (#14137)', () => {
     expect(result).toEqual({ status: 'up_to_date' });
     expect(await rows()).toHaveLength(0);
     expect(await cursorRow()).toMatchObject({ lastSeq: 5 });
+  });
+
+  it('retries an alert that was not delivered', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const reject = async (): Promise<SignedFeedResult<FeedEntry>> => ({ status: 'rejected', reason: 'fetch_failed', detail: 'HTTP 503' });
+    const failing = vi.fn(async () => false);
+    expect(await runPatchAdvisoryFeedSync({ fetchFeed: reject, sendAlert: failing })).toMatchObject({ alerted: false });
+    const throwing = vi.fn(async () => { throw new Error('webhook down'); });
+    expect(await runPatchAdvisoryFeedSync({ fetchFeed: reject, sendAlert: throwing })).toMatchObject({ alerted: false });
+    const working = vi.fn(async () => true);
+    expect(await runPatchAdvisoryFeedSync({ fetchFeed: reject, sendAlert: working })).toMatchObject({ alerted: true });
+    expect(await runPatchAdvisoryFeedSync({ fetchFeed: reject, sendAlert: working })).toMatchObject({ alerted: false });
+    expect(failing).toHaveBeenCalledTimes(1);
+    expect(throwing).toHaveBeenCalledTimes(1);
+    expect(working).toHaveBeenCalledTimes(1);
+    expect(await cursorRow()).toMatchObject({ lastError: 'fetch_failed: HTTP 503', lastAlertedError: 'fetch_failed: HTTP 503' });
+  });
+
+  it('a database failure partway through a batch rolls back every entry and the cursor, and is recorded', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const sendAlert = vi.fn(async () => true);
+    // The second entry bypasses the schema (as a bug would) and fails the table's CHECK.
+    const bad = { ...entry({ seq: 2, packageId: 'Mozilla.Firefox' }), version: 'bad version' } as FeedEntry;
+    await expect(runPatchAdvisoryFeedSync({
+      fetchFeed: async () => applied([entry({ seq: 1 }), bad], 2),
+      sendAlert,
+    })).rejects.toThrow();
+    expect(await rows()).toHaveLength(0);
+    const cursor = await cursorRow();
+    expect(cursor).toMatchObject({ lastSeq: 0, lastManifestHash: null });
+    expect(cursor!.lastError).toMatch(/^apply_failed: /);
+    expect(sendAlert).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not promote a candidate the aggregator brought back after a platform admin withdrew it', async () => {
+    await insertAdvisory({
+      state: 'candidate', withdrawnAt: new Date(Date.now() - DAY), withdrawalReason: 'Not our problem', reviewedBy: null,
+    });
+    const result = await runPatchAdvisoryFeedSync({ fetchFeed: async () => applied([entry({ seq: 1 })], 1) });
+    expect(result).toMatchObject({ result: { keptWithdrawn: 1, applied: 0 } });
+    expect((await rows())[0]).toMatchObject({ state: 'candidate', activatedAt: null });
+  });
+
+  it('brings an expired instance row back as active', async () => {
+    await insertAdvisory({ state: 'expired', expiresAt: new Date(Date.now() - DAY) });
+    await runPatchAdvisoryFeedSync({ fetchFeed: async () => applied([entry({ seq: 1, severity: 'fails_to_install', failureClass: 'installer_failed' })], 1) });
+    const [row] = await rows();
+    expect(row).toMatchObject({ origin: 'instance', state: 'active' });
+    expect(row!.expiresAt.getTime()).toBeGreaterThan(Date.now() + 19 * DAY);
+  });
+
+  it('a feed withdrawal keeps the reason and reviewer of a feed row a platform admin withdrew', async () => {
+    const partner = await createPartner();
+    const admin = await createUser({ partnerId: partner.id });
+    const id = '5'.repeat(32);
+    await insertAdvisory({
+      origin: 'feed', state: 'withdrawn', withdrawnAt: new Date(), withdrawalReason: 'Checked by hand', reviewedBy: admin.id,
+      feedId: id, feedRevision: 1,
+    });
+    await runPatchAdvisoryFeedSync({ fetchFeed: async () => applied([entry({ seq: 1, id, revision: 2, state: 'withdrawn' })], 1) });
+    expect((await rows())[0]).toMatchObject({ state: 'withdrawn', withdrawalReason: 'Checked by hand', reviewedBy: admin.id, feedRevision: 2 });
+  });
+
+  it('one batch holding two revisions of the same entry, out of order, ends at the higher one', async () => {
+    const id = '6'.repeat(32);
+    const result = await runPatchAdvisoryFeedSync({
+      fetchFeed: async () => applied([
+        entry({ seq: 2, id, revision: 2, state: 'withdrawn' }),
+        entry({ seq: 1, id, revision: 1 }),
+      ], 2),
+    });
+    expect(result).toMatchObject({ result: { applied: 2 } });
+    expect((await rows())[0]).toMatchObject({ origin: 'feed', state: 'withdrawn', feedRevision: 2 });
   });
 });

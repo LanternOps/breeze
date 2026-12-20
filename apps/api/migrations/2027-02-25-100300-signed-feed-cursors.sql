@@ -3,8 +3,9 @@
 --
 --   signed_feed_cursors   one row per feed namespace (the patch advisory feed is
 --                         'patch-advisories'): the last sequence applied, the hash of the last
---                         manifest applied, and the last check and the last error. Written by the
---                         feed sync job in the same system transaction that applies the entries.
+--                         manifest applied, the last check, the last error, and the last error an
+--                         ops alert was delivered for. On apply, the cursor moves in the same
+--                         system transaction that applies the entries.
 --
 -- Instance-level: no org_id and no partner_id, so no org cascade, merge or export-policy
 -- registration applies (listed in INTENTIONAL_UNSCOPED in rls-coverage). It holds no tenant data.
@@ -24,12 +25,15 @@ CREATE TABLE IF NOT EXISTS signed_feed_cursors (
   last_checked_at    timestamptz,
   last_error         text,
   last_error_at      timestamptz,
+  last_alerted_error text,
   CONSTRAINT signed_feed_cursors_namespace_chk CHECK (namespace ~ '^[a-z][a-z0-9-]{0,63}$'),
   CONSTRAINT signed_feed_cursors_last_seq_chk CHECK (last_seq >= 0),
   CONSTRAINT signed_feed_cursors_manifest_hash_chk
     CHECK (last_manifest_hash IS NULL OR last_manifest_hash ~ '^[0-9a-f]{64}$'),
   CONSTRAINT signed_feed_cursors_last_error_chk
-    CHECK (last_error IS NULL OR char_length(last_error) <= 2000)
+    CHECK (last_error IS NULL OR char_length(last_error) <= 2000),
+  CONSTRAINT signed_feed_cursors_last_alerted_error_chk
+    CHECK (last_alerted_error IS NULL OR char_length(last_alerted_error) <= 2000)
 );
 
 ALTER TABLE signed_feed_cursors ENABLE ROW LEVEL SECURITY;

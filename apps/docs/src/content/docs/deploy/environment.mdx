@@ -480,7 +480,7 @@ Breeze prunes its own operational tables nightly so a long-running instance does
 
 ### Patch advisory feed
 
-The API can pull a signed feed of third-party patch advisories ("this version of this winget package is doing damage"). Once an hour (at minute 46) it makes plain HTTPS GET requests for `manifest.json`, `manifest.json.ed25519` and only the entry pages it has not applied yet. The requests carry no query string, no custom header and nothing that identifies your instance. Nothing is sent. Redirects are followed only to public addresses. Limits: 1 MiB for the manifest, 4 MiB per page, 30 seconds per request.
+The API can pull a signed feed of third-party patch advisories ("this version of this winget package is doing damage"). Once an hour (at minute 46) it makes plain HTTPS GET requests for `manifest.json`, `manifest.json.ed25519` and only the entry pages it has not applied yet. The requests carry no query string and nothing that identifies your instance: the only headers are `Host` and the fixed `User-Agent: Breeze-RMM`. Nothing is sent. Redirects are followed only to public addresses. Limits: 1 MiB for the manifest, 4 MiB per page, 30 seconds per request.
 
 The feed is off until you set both `PATCH_ADVISORY_FEED_URL` and `PATCH_ADVISORY_FEED_PUBLIC_KEYS`. There is no default URL and no default key, so an unconfigured instance never makes a request. To switch it off, set `PATCH_ADVISORY_FEED_ENABLED=false` (or unset the URL or the keys) and restart the API.
 

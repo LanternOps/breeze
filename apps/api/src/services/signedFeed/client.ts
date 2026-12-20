@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { safeFetchFollowingRedirects } from '../urlSafety';
 import { parseEd25519PublicKeyList, verifyEd25519 } from './keys';
+import { signedFeedDirectoryUrl } from './url';
 
 /**
  * A generic client for a signed, append-only feed of entries (#14129 W5a, spec §10.3 and §10.4).
@@ -15,8 +16,9 @@ import { parseEd25519PublicKeyList, verifyEd25519 } from './keys';
  *
  * What a fetch does, in order:
  *   1. GET the manifest and its signature through the SSRF-safe fetch helper (every redirect hop is
- *      re-resolved and checked before it is dialed). Plain GETs: no query string, no custom header,
- *      nothing that identifies the instance. Size and time are capped per request.
+ *      re-resolved and checked before it is dialed). Plain GETs: no query string and no header of
+ *      this client's own; the helper sends only `Host` and its fixed `User-Agent: Breeze-RMM`, so
+ *      nothing identifies the instance. Size and time are capped per request.
  *   2. Verify the signature over the raw manifest bytes BEFORE parsing them.
  *   3. Same manifest hash as the cursor: `up_to_date`. `headSeq` below the cursor: `seq_regression`.
  *   4. Fetch every page that holds a sequence past the cursor. A page's file name is a bare file
@@ -138,26 +140,21 @@ function parseJson(bytes: Buffer, label: string): unknown {
   }
 }
 
-/** `baseUrl` with exactly one trailing slash, so file names resolve inside it. */
-function directoryUrl(baseUrl: string): URL {
-  const url = new URL(baseUrl);
-  if (url.protocol !== 'https:') throw new Error('feed URL must use https');
-  if (url.username || url.password) throw new Error('feed URL must not carry credentials');
-  if (url.search || url.hash) throw new Error('feed URL must not carry a query string or fragment');
-  if (!url.pathname.endsWith('/')) url.pathname = `${url.pathname}/`;
-  return url;
-}
-
 async function fetchOnce<E>(config: SignedFeedConfig<E>, cursor: SignedFeedCursor): Promise<SignedFeedResult<E>> {
   let base: URL;
   let keys: ReturnType<typeof parseEd25519PublicKeyList>;
   try {
-    base = directoryUrl(config.baseUrl);
+    base = signedFeedDirectoryUrl(config.baseUrl);
     keys = parseEd25519PublicKeyList(config.publicKeys, 'feed public key list is invalid');
   } catch (err) {
     throw new FeedRejection('bad_config', errorText(err));
   }
   if (keys.length === 0) throw new FeedRejection('bad_config', 'feed public key list is empty');
+  // A feed key must be Ed25519 (an RSA or EC key would parse, then fail every signature).
+  const wrongType = keys.findIndex((key) => key.asymmetricKeyType !== 'ed25519');
+  if (wrongType !== -1) {
+    throw new FeedRejection('bad_config', `feed public key ${wrongType + 1} is not an Ed25519 key`);
+  }
 
   const maxManifestBytes = config.maxManifestBytes ?? SIGNED_FEED_DEFAULT_MAX_MANIFEST_BYTES;
   const maxPageBytes = config.maxPageBytes ?? SIGNED_FEED_DEFAULT_MAX_PAGE_BYTES;
@@ -256,6 +253,8 @@ export async function fetchSignedFeed<E>(
     return await fetchOnce(config, cursor);
   } catch (err) {
     if (err instanceof FeedRejection) return { status: 'rejected', reason: err.reason, detail: err.message };
-    return { status: 'rejected', reason: 'fetch_failed', detail: errorText(err) };
+    // Not a classified rejection: most likely a bug. Applied nothing all the same; keep the stack.
+    console.error('[signedFeed] unexpected error while fetching a signed feed', err);
+    return { status: 'rejected', reason: 'fetch_failed', detail: `unexpected error: ${errorText(err)}` };
   }
 }

@@ -329,7 +329,9 @@ patchAdvisoryAdminRoutes.post('/feed-sync', requireMfa(), async (c) => {
     return c.json({ error: 'No patch advisory feed URL or feed key is configured', code: 'feed_not_configured' }, 409);
   }
   try {
-    await enqueuePatchAdvisoryFeedSyncNow();
+    if (!(await enqueuePatchAdvisoryFeedSyncNow())) {
+      return c.json({ error: 'The patch advisory feed is off or not configured', code: 'feed_not_configured' }, 409);
+    }
   } catch (err) {
     console.error('[patchAdvisories] could not queue a feed sync', err);
     return c.json({ error: 'Could not queue the feed sync; try again', code: 'queue_unavailable' }, 503);

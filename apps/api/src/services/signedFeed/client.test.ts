@@ -216,15 +216,32 @@ describe('fetchSignedFeed', () => {
     expect(await fetchSignedFeed(config(), FRESH)).toMatchObject({ status: 'rejected', reason: 'hash_mismatch' });
   });
 
-  it('refuses a page larger than its declared size', async () => {
-    const feed = buildTestFeed({ key, entries: entries(1, 2) });
-    const [file, body] = [...feed.pages.entries()][0]!;
-    stub = serve(feed, { [`/patch-advisories/${file}`]: { status: 200, body: Buffer.concat([body, Buffer.from('   ')]) } });
+  it('refuses a page whose body is larger than its declared size, cutting the read at the size', async () => {
+    // The sha256 matches the full body; only the signed size is smaller, so the size cap is what refuses it.
+    const feed = buildTestFeed({ key, entries: entries(1, 2), mutate: (m) => { m.pages[0]!.size -= 1; } });
+    stub = serve(feed);
     const result = await fetchSignedFeed(config(), FRESH);
-    expect(result.status).toBe('rejected');
+    expect(result).toMatchObject({ status: 'rejected', reason: 'fetch_failed' });
     if (result.status !== 'rejected') return;
-    expect(['fetch_failed', 'hash_mismatch']).toContain(result.reason);
-    expect(result.detail).toMatch(/size|maxBytes/);
+    expect(result.detail).toMatch(/maxBytes/);
+  });
+
+  it('refuses a page whose body is shorter than its declared size', async () => {
+    const feed = buildTestFeed({ key, entries: entries(1, 2), mutate: (m) => { m.pages[0]!.size += 5; } });
+    stub = serve(feed);
+    const result = await fetchSignedFeed(config(), FRESH);
+    expect(result).toMatchObject({ status: 'rejected', reason: 'hash_mismatch' });
+    if (result.status !== 'rejected') return;
+    expect(result.detail).toMatch(/declares size/);
+  });
+
+  it('refuses a key list holding a key that is not Ed25519, without a request', async () => {
+    const { publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    const ecPem = publicKey.export({ format: 'pem', type: 'spki' }) as string;
+    stub = installRequestStub(() => ({ status: 500 }));
+    expect(await fetchSignedFeed(config({ publicKeys: [key.publicKeyBase64, ecPem] }), FRESH))
+      .toMatchObject({ status: 'rejected', reason: 'bad_config', detail: 'feed public key 2 is not an Ed25519 key' });
+    expect(stub.requests).toHaveLength(0);
   });
 
   it('rejects a missing sequence number as seq_gap', async () => {

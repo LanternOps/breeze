@@ -42,7 +42,10 @@ export type FeedApplyResult = {
   skippedStale: number;
   /** A withdrawal for a version this instance has no row for. */
   skippedNoRow: number;
-  /** An active entry for a row a platform admin withdrew here: the row stays withdrawn. */
+  /**
+   * An active entry for a row a platform admin withdrew here: the row keeps its state (still
+   * withdrawn, or a candidate the aggregator brought back after the withdrawal).
+   */
   keptWithdrawn: number;
 };
 
@@ -52,6 +55,7 @@ type ExistingRow = {
   state: PatchAdvisoryState;
   severity: PatchAdvisorySeverity;
   expires_at: Date | string;
+  withdrawn_at: Date | string | null;
   withdrawal_reason: string | null;
   reviewed_by: string | null;
   feed_id: string | null;
@@ -69,9 +73,18 @@ function withdrawnByFeed(row: ExistingRow): boolean {
   return row.withdrawal_reason === FEED_WITHDRAWAL_REASON && row.reviewed_by === null;
 }
 
+/**
+ * A platform admin withdrew this row here. The aggregator keeps `withdrawn_at` when new evidence
+ * brings such a row back as a candidate and then never activates it automatically; the feed
+ * follows the same rule, so only a person on this instance activates it again.
+ */
+function withdrawnLocally(row: ExistingRow): boolean {
+  return row.withdrawn_at !== null && !withdrawnByFeed(row);
+}
+
 async function lockRow(packageId: string, version: string): Promise<ExistingRow | undefined> {
   const [row] = [...await db.execute<ExistingRow>(sql`
-    SELECT id, origin, state, severity, expires_at, withdrawal_reason, reviewed_by, feed_id, feed_revision
+    SELECT id, origin, state, severity, expires_at, withdrawn_at, withdrawal_reason, reviewed_by, feed_id, feed_revision
       FROM patch_advisories
      WHERE source = 'winget' AND lower(package_id) = lower(${packageId}) AND lower(version) = lower(${version})
      FOR UPDATE
@@ -150,9 +163,9 @@ async function applyOne(entry: FeedEntry, now: Date): Promise<Outcome> {
     return 'applied';
   }
 
-  // Active entry. A row a platform admin withdrew on this instance stays withdrawn; the feed's
+  // Active entry. A row a platform admin withdrew on this instance keeps its state; the feed's
   // revision is recorded so it is not offered again.
-  if (row.state === 'withdrawn' && !withdrawnByFeed(row)) {
+  if (withdrawnLocally(row)) {
     await db.execute(sql`
       UPDATE patch_advisories
          SET feed_id = ${entry.id}, feed_revision = ${entry.revision}, content_hash = ${contentHash},
@@ -197,9 +210,11 @@ async function applyOne(entry: FeedEntry, now: Date): Promise<Outcome> {
  * Otherwise upserted on (source, package, version), case-insensitively:
  *   - active entry, no row: a new `active` row with origin `feed`;
  *   - active entry, existing row: `active` (a candidate is promoted, an expired row comes back),
- *     except a row a platform admin withdrew here, which stays withdrawn;
- *   - withdrawn entry: a `feed` row becomes `withdrawn`; an `instance` row keeps its state and only
- *     loses the feed fields; no row, nothing;
+ *     except a row a platform admin withdrew here, which keeps its state (withdrawn, or the
+ *     candidate the aggregator brought back after the withdrawal);
+ *   - withdrawn entry: an `active` or `candidate` feed row becomes `withdrawn` (an expired or
+ *     already withdrawn feed row only records the revision); an `instance` row keeps its state and
+ *     only loses the feed fields; no row, nothing;
  *   - `feed_revision` only moves up: an entry at or below the stored revision changes nothing.
  */
 export async function applyFeedEntries(entries: readonly FeedEntry[], now: Date = new Date()): Promise<FeedApplyResult> {

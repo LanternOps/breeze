@@ -9,6 +9,7 @@ import {
 import { defineEntry, isFlagOn } from './statusHelpers';
 import { readPatchAdvisoryFeedConfig } from '../../services/patchAdvisories/feedConfig';
 import { parseEd25519PublicKey } from '../../services/signedFeed/keys';
+import { signedFeedDirectoryUrl } from '../../services/signedFeed/url';
 import type { ConnectionEntry } from './types';
 
 /**
@@ -834,16 +835,23 @@ export const CONNECTION_REGISTRY: readonly ConnectionEntry[] = [
       kind: 'custom',
       fn: (env) => {
         const config = readPatchAdvisoryFeedConfig(env);
-        if (!config.enabled) return { status: 'disabled', reason: 'PATCH_ADVISORY_FEED_ENABLED is off' };
-        if (!config.configured) return { status: 'disabled' };
-        let https = false;
-        try {
-          https = new URL(config.url).protocol === 'https:';
-        } catch {
-          https = false;
+        if (!config.enabled) {
+          const raw = env.PATCH_ADVISORY_FEED_ENABLED?.trim().toLowerCase() ?? '';
+          return ['false', '0', 'no', 'off'].includes(raw)
+            ? { status: 'disabled', reason: 'PATCH_ADVISORY_FEED_ENABLED is off' }
+            : { status: 'misconfigured', reason: 'PATCH_ADVISORY_FEED_ENABLED has an unrecognised value, so the feed is off' };
         }
-        if (!https) return { status: 'misconfigured', reason: 'PATCH_ADVISORY_FEED_URL must be an https URL' };
-        if (config.publicKeys.some((key) => parseEd25519PublicKey(key) === null)) {
+        const hasUrl = config.url.length > 0;
+        const hasKeys = config.publicKeys.length > 0;
+        if (!hasUrl && !hasKeys) return { status: 'disabled' };
+        if (!hasUrl) return { status: 'misconfigured', reason: 'PATCH_ADVISORY_FEED_PUBLIC_KEYS is set but PATCH_ADVISORY_FEED_URL is missing' };
+        if (!hasKeys) return { status: 'misconfigured', reason: 'PATCH_ADVISORY_FEED_URL is set but PATCH_ADVISORY_FEED_PUBLIC_KEYS is missing' };
+        try {
+          signedFeedDirectoryUrl(config.url);
+        } catch (err) {
+          return { status: 'misconfigured', reason: `PATCH_ADVISORY_FEED_URL: ${err instanceof Error ? err.message : 'invalid'}` };
+        }
+        if (config.publicKeys.some((key) => parseEd25519PublicKey(key)?.asymmetricKeyType !== 'ed25519')) {
           return { status: 'misconfigured', reason: 'PATCH_ADVISORY_FEED_PUBLIC_KEYS holds a value that is not an Ed25519 public key' };
         }
         return { status: 'enabled' };

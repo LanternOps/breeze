@@ -6,8 +6,8 @@ import { bigint, check, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
  * §10.4). Migration: 2027-02-25-100300-signed-feed-cursors.sql, which also owns the RLS policy.
  *
  * Instance-level: no tenant column and no tenant data. RLS is forced with one system-only policy
- * (the shape `ai_kill_state` has); listed in `INTENTIONAL_UNSCOPED` (rls-coverage). The feed sync
- * job writes the cursor in the same system transaction that applies the feed's entries.
+ * (the shape `ai_kill_state` has); listed in `INTENTIONAL_UNSCOPED` (rls-coverage). On apply, the
+ * feed sync job moves the cursor in the same system transaction that applies the feed's entries.
  */
 export const signedFeedCursors = pgTable('signed_feed_cursors', {
   namespace: text('namespace').primaryKey(),
@@ -19,6 +19,8 @@ export const signedFeedCursors = pgTable('signed_feed_cursors', {
   /** The last rejection, kept until a later check succeeds. */
   lastError: text('last_error'),
   lastErrorAt: timestamp('last_error_at', { withTimezone: true }),
+  /** The last error an ops alert was delivered for; the same error is not alerted twice. */
+  lastAlertedError: text('last_alerted_error'),
 }, () => [
   check('signed_feed_cursors_namespace_chk', sql`namespace ~ '^[a-z][a-z0-9-]{0,63}$'`),
   check('signed_feed_cursors_last_seq_chk', sql`last_seq >= 0`),
@@ -27,6 +29,10 @@ export const signedFeedCursors = pgTable('signed_feed_cursors', {
     sql`last_manifest_hash IS NULL OR last_manifest_hash ~ '^[0-9a-f]{64}$'`,
   ),
   check('signed_feed_cursors_last_error_chk', sql`last_error IS NULL OR char_length(last_error) <= 2000`),
+  check(
+    'signed_feed_cursors_last_alerted_error_chk',
+    sql`last_alerted_error IS NULL OR char_length(last_alerted_error) <= 2000`,
+  ),
 ]);
 
 export type SignedFeedCursorRow = typeof signedFeedCursors.$inferSelect;

@@ -73,7 +73,8 @@ export async function enqueuePatchAdvisoryFeedSyncNow(): Promise<boolean> {
   await getQueue().add(
     MANUAL_JOB_NAME,
     { type: MANUAL_JOB_NAME, queuedAt: new Date().toISOString() },
-    { jobId: `${PATCH_ADVISORY_FEED_SYNC_QUEUE}-now`, removeOnComplete: true, removeOnFail: { count: 20 } },
+    // removeOnFail: a failed run kept under this id would make every later add() a silent no-op.
+    { jobId: `${PATCH_ADVISORY_FEED_SYNC_QUEUE}-now`, removeOnComplete: true, removeOnFail: true },
   );
   return true;
 }
