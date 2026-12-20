@@ -1594,12 +1594,25 @@
     },
     "toasts": {
       "activated": "Aviso activado para {{packageId}} {{version}}",
-      "withdrawn": "Aviso retirado para {{packageId}} {{version}}"
+      "withdrawn": "Aviso retirado para {{packageId}} {{version}}",
+      "published": "Aviso aprobado para publicación: {{packageId}} {{version}}",
+      "unpublished": "Aprobación de publicación revocada para {{packageId}} {{version}}"
     },
     "errors": {
       "mfaRequired": "Activar o retirar un aviso requiere una sesión iniciada con autenticación de dos factores. Inicie sesión de nuevo con su segundo factor.",
       "activateFailed": "No se pudo activar el aviso",
-      "withdrawFailed": "No se pudo retirar el aviso"
+      "withdrawFailed": "No se pudo retirar el aviso",
+      "publishFailed": "No se pudo aprobar el aviso para publicación",
+      "unpublishFailed": "No se pudo revocar la aprobación de publicación"
+    },
+    "publish": "Aprobar para publicación",
+    "unpublish": "Revocar aprobación",
+    "publishRow": "Aprobar {{packageId}} {{version}} para publicación",
+    "unpublishRow": "Revocar la aprobación de publicación de {{packageId}} {{version}}",
+    "publishedLabel": "Aprobado para publicación",
+    "publishConfirm": {
+      "title": "¿Aprobar este aviso para publicación?",
+      "message": "{{packageId}} {{version}} se incluirá la próxima vez que se publique el feed de avisos firmado. Toda instalación de Breeze que obtenga el feed retendrá entonces esta versión. La publicación sigue requiriendo ejecutar el flujo de trabajo del feed."
     }
   }
 }

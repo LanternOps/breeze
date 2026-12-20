@@ -1594,12 +1594,25 @@
     },
     "toasts": {
       "activated": "Activated advisory for {{packageId}} {{version}}",
-      "withdrawn": "Withdrew advisory for {{packageId}} {{version}}"
+      "withdrawn": "Withdrew advisory for {{packageId}} {{version}}",
+      "published": "Approved advisory for publication: {{packageId}} {{version}}",
+      "unpublished": "Revoked publication approval for {{packageId}} {{version}}"
     },
     "errors": {
       "mfaRequired": "Activating or withdrawing an advisory requires a session signed in with two-factor authentication. Sign in again with your second factor.",
       "activateFailed": "Could not activate the advisory",
-      "withdrawFailed": "Could not withdraw the advisory"
+      "withdrawFailed": "Could not withdraw the advisory",
+      "publishFailed": "Could not approve the advisory for publication",
+      "unpublishFailed": "Could not revoke the publication approval"
+    },
+    "publish": "Approve for publication",
+    "unpublish": "Revoke approval",
+    "publishRow": "Approve {{packageId}} {{version}} for publication",
+    "unpublishRow": "Revoke publication approval for {{packageId}} {{version}}",
+    "publishedLabel": "Approved for publication",
+    "publishConfirm": {
+      "title": "Approve this advisory for publication?",
+      "message": "{{packageId}} {{version}} will be included the next time the signed advisory feed is published. Every Breeze install that pulls the feed will then hold this version. Publication still needs the feed workflow to be run."
     }
   }
 }

@@ -1594,12 +1594,25 @@
     },
     "toasts": {
       "activated": "Avis activé pour {{packageId}} {{version}}",
-      "withdrawn": "Avis retiré pour {{packageId}} {{version}}"
+      "withdrawn": "Avis retiré pour {{packageId}} {{version}}",
+      "published": "Avis approuvé pour publication : {{packageId}} {{version}}",
+      "unpublished": "Approbation de publication révoquée pour {{packageId}} {{version}}"
     },
     "errors": {
       "mfaRequired": "Activer ou retirer un avis exige une session ouverte avec l'authentification à deux facteurs. Reconnectez-vous avec votre second facteur.",
       "activateFailed": "Impossible d'activer l'avis",
-      "withdrawFailed": "Impossible de retirer l'avis"
+      "withdrawFailed": "Impossible de retirer l'avis",
+      "publishFailed": "Impossible d'approuver l'avis pour publication",
+      "unpublishFailed": "Impossible de révoquer l'approbation de publication"
+    },
+    "publish": "Approuver pour publication",
+    "unpublish": "Révoquer l'approbation",
+    "publishRow": "Approuver {{packageId}} {{version}} pour publication",
+    "unpublishRow": "Révoquer l'approbation de publication de {{packageId}} {{version}}",
+    "publishedLabel": "Approuvé pour publication",
+    "publishConfirm": {
+      "title": "Approuver cet avis pour publication ?",
+      "message": "{{packageId}} {{version}} sera inclus lors de la prochaine publication du flux d'avis signé. Toute installation Breeze qui récupère le flux mettra alors cette version en attente. La publication nécessite toujours l'exécution du workflow du flux."
     }
   }
 }
