@@ -498,6 +498,22 @@ describe('the bounded rebind, happy path (#8318 §6.1–§6.4)', () => {
       expect(ledger).toMatchObject({ sourceParked: true, sourceKeyParked: deployKeyId !== null, sourceDeployKeyId: deployKeyId });
     }
   });
+
+  // #14584 follow-up: for a technician's intent, confirm records the ledger
+  // read its revalidation made under the same lock.
+  it('a technician\'s confirmed reattach records the same provenance', async () => {
+    const tenant = await seedReattachTenant();
+    await setTechnicianTriage(tenant, true);
+    const source = await parkedSource(tenant);
+    await recordParkedEnrollment(tenant, source, null);
+    const target = await silentTarget(tenant.orgA);
+    const intent = await requestIntent(tenant, source, target, { actor: { userId: tenant.techA.id } });
+    const set = stagedSet();
+    expect((await phase1(source, intent.id, set.hashes)).status).toBe(200);
+    expect((await confirm(source.agentId, set.tokens.confirmationToken)).status).toBe(200);
+    const [ledger] = await getTestDb().select().from(deviceReattachments).where(eq(deviceReattachments.intentId, intent.id));
+    expect(ledger).toMatchObject({ actorUserId: tenant.techA.id, sourceParked: true, sourceKeyParked: false, sourceDeployKeyId: null });
+  });
 });
 
 describe('phase 1 (#8318 §6.3)', () => {
