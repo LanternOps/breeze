@@ -87,6 +87,7 @@ async function runJob(rule: Record<string, unknown>): Promise<string[] | null> {
         deferralDays: 0, thirdPartyApps: false, autoApproveUnrated: true,
       },
       appRules: [], featureUpdates: { mode: 'block' },
+      holdFailingVersions: true, restorePreviousOnMissing: true,
     },
   });
   const results = [

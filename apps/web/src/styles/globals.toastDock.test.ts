@@ -25,3 +25,23 @@ describe('globals.css toast anchor with the dock open', () => {
     expect(block![1]).toMatch(/--breeze-toast-left:\s*1rem/);
   });
 });
+
+// #14316: an open shared Drawer (stamps data-toast-drawer) puts the stack at
+// the top right at every width, below the drawer header, clear of its footer.
+// The rule must come after the dock and rail rules so it wins when two apply.
+describe('globals.css toast anchor with a drawer open', () => {
+  it('moves the stack to the top right at every width', () => {
+    const rule = css.match(/html\[data-toast-drawer\]\s*\{([^}]*)\}/);
+    expect(rule, 'expected an html[data-toast-drawer] rule').not.toBeNull();
+    expect(rule![1]).toMatch(/--breeze-toast-top:\s*4\.5rem/);
+    expect(rule![1]).toMatch(/--breeze-toast-bottom:\s*auto/);
+    expect(rule![1]).toMatch(/--breeze-toast-right:\s*1\.5rem/);
+    expect(rule![1]).toMatch(/--breeze-toast-left:\s*auto/);
+  });
+
+  it('is declared after the dock and rail rules', () => {
+    const at = css.indexOf('html[data-toast-drawer]');
+    expect(at).toBeGreaterThan(css.lastIndexOf('html[data-toast-dock]'));
+    expect(at).toBeGreaterThan(css.lastIndexOf('html[data-toast-rail]'));
+  });
+});

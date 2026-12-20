@@ -2648,6 +2648,8 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     autoApprove: ringAutoApproveSchema.optional(),
     appRules: ringAppRulesSchema.optional(),
     featureUpdates: ringFeatureUpdatesSchema.optional(),
+    holdFailingVersions: z.boolean().optional(),
+    restorePreviousOnMissing: z.boolean().optional(),
     enabled: z.boolean().optional(),
     limit: z.number().int().min(1).max(100).optional(),
   }),
@@ -2900,4 +2902,20 @@ export function validateToolInput(
     }),
   ].join('; ');
   return { success: false, error: `Invalid input: ${issues}` };
+}
+
+/**
+ * The input refusal for a call about to be filed as an approval, or null.
+ * #9854 (chat) and #14490 (background agent runs): a call this check refuses
+ * can never run, because `executeTool` applies the same `validateToolInput`
+ * when the approved action is released, so it must not be put to a human.
+ *
+ * A tool with no registered schema returns null: tenant (BYO MCP), extension,
+ * flow and session-aware (Microsoft 365, Google Workspace) tools validate on
+ * their own path, as in chat. Release keeps its own check either way.
+ */
+export function preApprovalToolInputRefusal(toolName: string, input: Record<string, unknown>): string | null {
+  if (!Object.hasOwn(toolInputSchemas, toolName)) return null;
+  const validation = validateToolInput(toolName, input);
+  return validation.success ? null : validation.error;
 }

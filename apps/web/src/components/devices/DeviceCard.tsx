@@ -1,6 +1,6 @@
 import { useStartChat } from "./startChat/useStartChat";
 import { DeviceActionMenuItems } from "./DeviceActionMenuItems";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Monitor,
   MoreVertical,
@@ -8,7 +8,7 @@ import {
   Package,
   Trash2,
 } from "lucide-react";
-import type { Device, DeviceStatus, OSType } from "./DeviceList";
+import type { Device, DeviceStatus, OSType } from "./deviceTypes";
 import { fetchWithAuth } from "../../stores/auth";
 import { acquire, DEFAULT_FETCH_LIMIT } from "@/lib/fetchLimiter";
 import { formatLastSeen } from "@/lib/formatTime";
@@ -217,6 +217,7 @@ export default function DeviceCard({
 }: DeviceCardProps) {
   const { t } = useTranslation("devices");
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const [historyState, setHistoryState] = useState<
     "loading" | "ready" | "empty" | "error"
   >("loading");
@@ -429,6 +430,7 @@ export default function DeviceCard({
           <div className="relative">
             <button
               type="button"
+              ref={menuTriggerRef}
               data-testid={`device-${device.id}-actions-menu`}
               onClick={(e) => {
                 e.stopPropagation();
@@ -445,6 +447,7 @@ export default function DeviceCard({
                   device={device}
                   onAction={onAction}
                   startChat={startChat}
+                  triggerRef={menuTriggerRef}
                   onClose={() => setMenuOpen(false)}
                 />
               </div>

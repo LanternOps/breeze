@@ -2,7 +2,7 @@ import type { JSX, MouseEvent } from 'react';
 import { cn } from '@/lib/utils';
 import { navigateTo } from '@/lib/navigation';
 
-export type EntityKind = 'org' | 'site' | 'device' | 'ticket' | 'alert';
+export type EntityKind = 'org' | 'site' | 'device' | 'ticket' | 'alert' | 'policy';
 
 const ENTITY_PATHS: Record<EntityKind, string> = {
   org: '/organizations',
@@ -10,6 +10,7 @@ const ENTITY_PATHS: Record<EntityKind, string> = {
   device: '/devices',
   ticket: '/tickets',
   alert: '/alerts',
+  policy: '/configuration-policies',
 };
 
 /** Canonical record URL for an entity. `id` is encoded as a single path segment. */
@@ -59,7 +60,7 @@ export interface EntityLinkProps {
 }
 
 /**
- * A quiet link to an org / site / device / ticket / alert record.
+ * A quiet link to an org / site / device / ticket / alert / policy record.
  *
  * Safe inside any clickable row: it always stops propagation so the row
  * handler does not fire. Because React's stopPropagation also halts the native

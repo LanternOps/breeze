@@ -8,6 +8,7 @@ import {
   newFlowValues,
   parseDocumentText,
   withFormValues,
+  withSavedDocument,
   withTabSwitch,
   withText,
 } from './editorState';
@@ -16,7 +17,8 @@ const SCRIPT = '33333333-3333-4333-8333-333333333333';
 const CHANNEL = '55555555-5555-4555-8555-555555555555';
 const formValues: FlowFormValues = {
   name: 'Nightly cleanup',
-  trigger: { type: 'schedule', cron: '0 2 * * *', timezone: 'UTC' },
+  triggers: [{ kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }],
+  quietPeriodMinutes: 60,
   target: { kind: 'target', target: { type: 'all' } },
   actions: [{ type: 'run_script', scriptId: SCRIPT, whenOffline: 'queue' }],
   onFailure: { mode: 'stop' },
@@ -115,12 +117,35 @@ describe('editorState', () => {
     expect(isEditableStatus('enabled')).toBe(false);
   });
 
-  it('a new flow starts as a scheduled script on all devices with an empty name', () => {
+  it('a new flow starts as a scheduled script with no devices chosen (never all devices) and an empty name', () => {
     const v = newFlowValues('Europe/Berlin');
     expect(v.name).toBe('');
-    expect(v.trigger).toEqual({ type: 'schedule', cron: '0 2 * * *', timezone: 'Europe/Berlin' });
-    expect(v.target).toEqual({ kind: 'target', target: { type: 'all' } });
+    expect(v.triggers).toEqual([{ kind: 'schedule', cron: '0 2 * * *', timezone: 'Europe/Berlin' }]);
+    expect(v.quietPeriodMinutes).toBe(60);
+    expect(v.target).toEqual({ kind: 'unset' });
     expect(v.actions).toEqual([{ type: 'run_script', scriptId: '', whenOffline: 'queue' }]);
     expect(v.onFailure).toEqual({ mode: 'stop' });
+  });
+
+  describe('withSavedDocument', () => {
+    const savedWithIds = () => {
+      const doc = compileFlowForm(formValues) as unknown as { triggers: Array<Record<string, unknown>> };
+      return { ...doc, triggers: doc.triggers.map((t, i) => ({ ...t, id: `77777777-7777-4777-8777-00000000000${i}` })) };
+    };
+
+    it('replaces the editor with the saved document when the text is still what was sent', () => {
+      const state = editorFromValues(formValues);
+      const saved = savedWithIds();
+      const next = withSavedDocument(state, state.text, saved);
+      expect(next).toEqual(editorFromDocument(saved));
+      expect(next.formValues?.triggers[0]).toMatchObject({ id: '77777777-7777-4777-8777-000000000000' });
+    });
+
+    it('leaves the editor alone when the text changed while the save was in flight', () => {
+      const state = editorFromValues(formValues);
+      const sent = state.text;
+      const typed = withFormValues(state, { ...formValues, name: 'Typed meanwhile' });
+      expect(withSavedDocument(typed, sent, savedWithIds())).toBe(typed);
+    });
   });
 });

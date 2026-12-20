@@ -78,7 +78,7 @@ const TIME_UNITS = new Set(['minutes', 'hours', 'days', 'weeks', 'months']);
  * Yes/no fields whose value only chooses the polarity (`buildConditionSQL`):
  * no value, true/false or yes/no. No value reads as yes.
  */
-const POLARITY_FIELDS = new Set(['patches.pending', 'alerts.critical', 'system.rebootRequired', 'networkIsolation.active', 'logShippingFailing']);
+const POLARITY_FIELDS = new Set(['patches.pending', 'alerts.critical', 'system.rebootRequired', 'networkIsolation.active', 'logShippingFailing', 'hasBrokenInstall']);
 /** Text matches: the compiler reads their value as one string. */
 const TEXT_MATCH_OPERATORS = new Set(['contains', 'notContains', 'startsWith', 'endsWith']);
 /** Operators whose value is not one value: a list, a range, `{ amount, unit }`, or none. */

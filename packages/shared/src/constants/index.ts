@@ -41,6 +41,7 @@ export * from './aiConnectionKinds';
 // Why an automation run was recorded as skipped (#9900 A1a): the API run
 // writers and the web run history both import it. Leaf module, no imports.
 export * from './automationRunSkipReasons';
+export * from './automationRunTriggers';
 
 // Backup recovery-readiness score bands shared by the API summary/alerts and
 // the web readiness views. Leaf module, no imports.

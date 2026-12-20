@@ -12,7 +12,7 @@ vi.mock('../../lib/permissions', () => ({
 }));
 
 import DeviceActions from './DeviceActions';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -360,12 +360,13 @@ describe('DeviceActions — Force reboot now (#8729)', () => {
   const onlineDevice: Device = { ...offlineDevice, status: 'online', agentVersion: '0.125.0' };
 
   it('is not offered without devices:execute', async () => {
-    // devices:write keeps the maintenance item, so the Power menu is still drawn.
+    // devices:write keeps the maintenance item, but it lives in More actions
+    // (#14316), so there is nothing left for the Power menu to hold.
     h.granted.add('devices:write');
     render(<DeviceActions device={onlineDevice} />);
-    await userEvent.click(screen.getByTestId('device-power-menu'));
-    expect(screen.getByTestId('device-power-action-maintenance')).toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: /^reboot$/i })).toBeNull();
+    expect(screen.queryByTestId('device-power-menu')).toBeNull();
+    await userEvent.click(screen.getByTestId('device-actions-menu'));
+    expect(screen.getByRole('menuitem', { name: /^enable maintenance$/i })).toBeInTheDocument();
     expect(screen.queryByTestId('device-power-action-force-reboot')).toBeNull();
   });
 

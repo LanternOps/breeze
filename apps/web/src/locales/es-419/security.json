@@ -208,7 +208,6 @@
   "securityAntivirusPage": {
     "active": "Activo",
     "antivirusCoverage": "Cobertura antivirus",
-    "atRisk": "En riesgo",
     "coverage": "Cobertura",
     "endpointProtectionStatusAcrossAllDevices": "Estado de protección de endpoints en todos los dispositivos",
     "inactive": "Inactivo",
@@ -221,9 +220,11 @@
     "providerDistribution": "Distribución de proveedores",
     "realTime": "En tiempo real",
     "status": "Estado",
+    "statusUnknown": "Desconocido",
     "totalDevices": "Dispositivos totales",
     "unknown": "Desconocido",
     "unprotected": "Desprotegido",
+    "updating": "Actualizando",
     "windows": "Windows"
   },
   "securityDeviceSecurityStatus": {
@@ -353,6 +354,7 @@
     "linux": "Linux",
     "luks": "LUKS",
     "zfs": "ZFS",
+    "other": "Otros",
     "macos": "macOS",
     "method": "Método",
     "missing": "Faltante",
@@ -2373,6 +2375,7 @@
       "os": "OS",
       "status": "Estado"
     },
+    "windowsOnlyNotice": "Aplicar solo está disponible para líneas base de Windows, por lo que Vista previa de cambios está desactivada para esta línea base.",
     "selectedDevices": "{{selected}} de dispositivos {{total}} seleccionados",
     "actions": {
       "previewChanges": "Vista previa de cambios",

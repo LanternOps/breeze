@@ -13,6 +13,8 @@
 
 /** Antivirus posture, as `/security/status` computes it. */
 export type DeviceListSecurityState = 'protected' | 'at_risk' | 'unprotected' | 'offline';
+/** The antivirus-only status: real-time protection and active threats; `unknown` is no real-time reading. */
+export type DeviceListAntivirusState = 'protected' | 'unprotected' | 'unknown';
 export type DeviceListSecurityRiskLevel = 'low' | 'medium' | 'high' | 'critical';
 export type DeviceListEncryptionState = 'encrypted' | 'partial' | 'unencrypted';
 
@@ -51,6 +53,8 @@ export interface DeviceListSecurityStatusProjection {
   lastScanType: string | null;
   /** `offline` for a device that is not online, whatever it reported. */
   status: DeviceListSecurityState | null;
+  /** Antivirus only (#14548): holds while the device is offline or updating. */
+  antivirusStatus: DeviceListAntivirusState | null;
   riskLevel: DeviceListSecurityRiskLevel | null;
   gatekeeperEnabled: boolean | null;
   /** `null`: not reported. */

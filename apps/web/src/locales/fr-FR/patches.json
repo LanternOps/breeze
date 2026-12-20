@@ -1,6 +1,7 @@
 {
   "patchApprovalModal": {
     "title": "Examiner le correctif",
+    "unapproveTitle": "Retirer l'approbation du correctif",
     "close": "Fermer",
     "cancel": "Annuler",
     "deferUntil": "Reporter jusqu’au",
@@ -404,7 +405,8 @@
       "patches": "Correctifs",
       "vendorUpdates": "Mises à jour des fabricants",
       "jobs": "Tâches",
-      "updateRings": "Anneaux de mise à jour"
+      "updateRings": "Anneaux de mise à jour",
+      "missingApps": "Applications manquantes"
     },
     "actions": {
       "runScan": "Lancer Scan",
@@ -540,7 +542,11 @@
       "all_managed_by_vendor_updates": "Ignoré : toutes les mises à jour en attente sur cet appareil sont gérées par les mises à jour du fabricant ; aucune approbation n’est nécessaire.",
       "requested_patches_not_eligible": "Ignoré : aucune des mises à jour sélectionnées pour cette tâche ne peut être installée sur cet appareil selon sa politique de mise à jour actuelle.",
       "invalid_patch_ids": "Ignoré : la liste des mises à jour sélectionnées pour cette tâche n'était pas valide ; rien n'a été installé.",
-      "requested_patches_no_longer_eligible": "Annulé avant la livraison : au moins une des mises à jour sélectionnées pour cette tâche n’est plus éligible sur cet appareil. Relancez l’installation pour installer celles qui le sont encore."
+      "requested_patches_no_longer_eligible": "Annulé avant la livraison : au moins une des mises à jour sélectionnées pour cette tâche n’est plus éligible sur cet appareil. Relancez l’installation pour installer celles qui le sont encore.",
+      "held_version": "Ignoré : la version proposée à cet appareil est retenue, elle n'a donc pas été installée.",
+      "agent_too_old_for_held_package": "Ignoré : ce paquet a une version retenue et l'agent de l'appareil est trop ancien pour vérifier quelle version serait installée. Mettez l'agent à jour pour l'installer.",
+      "all_patches_held": "Ignoré : toutes les mises à jour approuvées pour cet appareil sont retenues ou nécessitent un agent plus récent pour vérifier les versions retenues.",
+      "held_versions_changed": "Annulé avant la livraison : une version d'un paquet de cette installation a été retenue après sa mise en file d'attente. Relancez l'installation pour envoyer les versions retenues actuelles."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Redémarrage retenu : l’agent est trop ancien pour suspendre BitLocker. Mettez l’agent à jour ou redémarrez l’appareil sans suspendre BitLocker.",
@@ -768,5 +774,38 @@
     },
     "pickOrganizationToRefresh": "Sélectionnez une organisation pour déterminer la stratégie de mises à jour des fabricants des appareils affichés En cours d’évaluation.",
     "refreshError": "Impossible d’actualiser les états des mises à jour des fabricants. Les décomptes ne sont pas disponibles."
+  },
+  "missingApps": {
+    "presetLabel": "Application manquante après une mise à jour",
+    "empty": "Aucun appareil n'a d'application manquante après une mise à jour."
+  },
+  "brokenInstall": {
+    "title": "{{name}} est manquante après une mise à jour vers {{failedVersion}} (c'était {{fromVersion}}).",
+    "titleNoPrevious": "{{name}} est manquante après une mise à jour vers {{failedVersion}}.",
+    "restoreFailed": "Breeze a essayé de rétablir {{fromVersion}} sans y parvenir.",
+    "loadFailed": "Impossible de vérifier les applications manquantes sur cet appareil.",
+    "actions": {
+      "reinstall": "Réinstaller {{fromVersion}}",
+      "latest": "Installer la dernière version",
+      "recheck": "Revérifier",
+      "dismiss": "Ignorer"
+    },
+    "dismissConfirm": {
+      "title": "Ignorer cette alerte ?",
+      "message": "L'application devait être supprimée."
+    },
+    "toasts": {
+      "repairQueued": "Réinstallation mise en file d'attente. L'appareil signalera le résultat.",
+      "recheckQueued": "Revérification mise en file d'attente. L'appareil signalera le résultat.",
+      "dismissed": "Ignorée."
+    },
+    "errors": {
+      "agentTooOld": "Mettez à jour l'agent Breeze sur cet appareil pour réparer depuis ici.",
+      "mfaRequired": "Réinstaller ou revérifier nécessite une session ouverte avec l'authentification à deux facteurs. Reconnectez-vous avec votre second facteur.",
+      "notOpen": "Cette alerte est déjà fermée.",
+      "previousVersionUnknown": "La version qu'avait l'appareil avant la mise à jour est inconnue. Installez plutôt la dernière version.",
+      "failed": "L'action a échoué. Réessayez."
+    },
+    "refreshFailed": "Impossible d'actualiser cette liste. L'affichage peut être obsolète."
   }
 }

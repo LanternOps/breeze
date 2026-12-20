@@ -501,7 +501,10 @@ export function DeviceFilterToolbar({
         excludes,
         label: count === undefined ? label : `${label} (${formatNumber(count)})`,
       }))
-    : QUICK_ADD_CHIPS.map((chip) => ({ id: chip.id, condition: chip.condition, label: t(/* i18n-dynamic */ chip.translationKey) }));
+    : QUICK_ADD_CHIPS
+        // A field the list hides (one its preset pins) offers no standard chip either (#14316).
+        .filter((chip) => !hiddenFields?.includes(chip.condition.field))
+        .map((chip) => ({ id: chip.id, condition: chip.condition, label: t(/* i18n-dynamic */ chip.translationKey) }));
 
   const activeConditions = topLevelConditions(value);
   const activeLabelFor = (condition: FilterCondition): string | undefined =>
@@ -546,8 +549,9 @@ export function DeviceFilterToolbar({
           router keeps the previous page's inline dev stylesheet on Back, and a
           variant that exists nowhere else can be missing from that copy. */}
       <div className="flex flex-col gap-2 rounded-lg border bg-background px-2 py-1.5 transition focus-within:ring-2 focus-within:ring-ring sm:flex-row sm:items-center">
-        {/* Device search — borderless, blends into the bar (the one live filter). */}
-        <div className="flex shrink-0 items-center gap-2 sm:w-56">
+        {/* Device search — borderless, blends into the bar (the one live filter).
+            Narrower below xl so the quick chips keep room for three (#14316). */}
+        <div className="flex shrink-0 items-center gap-2 sm:w-44 xl:w-56">
           <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
           <input
             type="text"

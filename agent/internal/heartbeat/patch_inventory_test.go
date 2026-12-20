@@ -46,6 +46,7 @@ func TestSendPatchInventoryDataSendsPendingThenInstalled(t *testing.T) {
 		"microsoft",
 		false,
 		nil,
+		nil,
 	)
 	if pendingErr != nil {
 		t.Fatalf("pendingErr = %v", pendingErr)
@@ -107,6 +108,7 @@ func TestSendPatchInventoryDataSkipsLinuxInstalledPackageInventory(t *testing.T)
 		"linux",
 		false,
 		nil,
+		nil,
 	)
 	if pendingErr != nil {
 		t.Fatalf("pendingErr = %v", pendingErr)
@@ -142,6 +144,7 @@ func TestSendPatchInventoryDataStopsWhenPendingUploadFails(t *testing.T) {
 		[]map[string]any{{"name": "pkg", "source": "linux"}},
 		"linux",
 		false,
+		nil,
 		nil,
 	)
 	if pendingErr == nil {
@@ -179,6 +182,7 @@ func TestSendPatchInventoryDataFullIncludesCoveredSources(t *testing.T) {
 		"",
 		true,
 		[]string{"microsoft"},
+		nil,
 	)
 	if pendingErr != nil {
 		t.Fatalf("pendingErr = %v", pendingErr)
@@ -229,6 +233,7 @@ func TestSendPatchInventoryDataFullOmitsNilCoveredSources(t *testing.T) {
 		"",
 		true,
 		nil,
+		nil,
 	)
 	if pendingErr != nil {
 		t.Fatalf("pendingErr = %v", pendingErr)
@@ -278,6 +283,7 @@ func TestSendPatchInventoryDataFullIncludesEmptyCoveredSources(t *testing.T) {
 		"",
 		true,
 		[]string{}, // non-nil, empty: every provider skipped
+		nil,
 	)
 	if pendingErr != nil {
 		t.Fatalf("pendingErr = %v", pendingErr)

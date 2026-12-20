@@ -18,6 +18,7 @@ import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import { useHashState } from "../../lib/useHashState";
 import { parseHashGrammar } from "../../lib/hashParams";
+import { keepHashAcrossOrgSwitch } from "../../lib/orgSwitch";
 import { FleetPostureDrillDown } from "./FleetPostureDrillDown";
 import { clearPostureListHash, postureStatusLabel } from "./fleetPostureList";
 import {
@@ -111,6 +112,13 @@ export default function FleetPostureReport() {
     const tab = parseHashGrammar(raw, CATEGORY_ORDER).tab;
     return tab !== null && isCategoryKey(tab) ? tab : undefined;
   });
+  // #14316: a header org switch re-renders this page in place. Keep the category
+  // tab (same meaning in every org); never the `posture.*` drill-down keys, which
+  // belong to the org being left. Read at switch time.
+  useEffect(() => keepHashAcrossOrgSwitch(() => {
+    const tab = parseHashGrammar(window.location.hash, CATEGORY_ORDER).tab;
+    return tab !== null && isCategoryKey(tab) ? tab : null;
+  }), []);
   const [stalenessDays, setStalenessDays] = useState(7);
   const [summary, setSummary] = useState<Summary>();
   const [remoteAccess, setRemoteAccess] = useState<Summary>();

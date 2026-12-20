@@ -13,6 +13,7 @@ import {
 } from './columnVisibility';
 import { DEFAULT_PAGE_SIZE, readPageSizePreference } from './pageSizePreference';
 
+
 export type NotSavedListState = 'search' | 'vpn' | 'deviceClass' | 'sort' | 'columns' | 'pageSize';
 
 export interface ListStateInput {

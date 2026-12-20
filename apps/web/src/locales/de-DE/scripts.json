@@ -311,7 +311,10 @@
     "title": "Ausführungsverlauf",
     "summary": "{{shown}} von {{total}} Ausführungen",
     "filters": {
-      "allStatus": "Alle Status"
+      "allStatus": "Alle Status",
+      "allTriggers": "Alle Auslöser",
+      "trigger": "Auslöser",
+      "triggerLoadedOnly": "Der Trigger-Filter gilt für die bisher geladenen Ausführungen. Lade mehr, um ältere Ausführungen zu durchsuchen."
     },
     "status": {
       "success": "Erfolg",
@@ -366,7 +369,28 @@
     "notAdmitted_other": "{{count}} Vorschläge nicht zugelassen",
     "summaryMore": "Angezeigte Ausführungen: {{shown}}. Ältere Ausführungen sind verfügbar.",
     "loading": "Wird geladen…",
-    "noMatch": "Keine geladene Ausführung hat diesen Status."
+    "noMatch": "Keine geladene Ausführung hat diesen Status.",
+    "trigger": {
+      "label": "Auslöser",
+      "daily": "täglich {{time}}",
+      "schedule": "Zeitplan, {{when}}",
+      "scheduleBare": "Zeitplan",
+      "event": "Ereignis",
+      "webhook": "Webhook",
+      "manual": "Manuell",
+      "unknown": "Unbekannter Auslöser",
+      "eventType": {
+        "cameOnline": "Ging online",
+        "wentOffline": "Ging offline",
+        "enrolled": "Registriert",
+        "alertTriggered": "Warnung ausgelöst",
+        "alertResolved": "Warnung behoben"
+      }
+    },
+    "counters": "{{covered}} Ereignisse abgedeckt, {{dropped}} verworfen in den letzten 7 Tagen",
+    "countersUnavailable": "Die Anzahl verworfener Ereignisse ist derzeit nicht verfügbar.",
+    "rateLimitWarning": "Ereignisse wurden im letzten Tag durch das Ratenlimit verworfen",
+    "rateLimitNote": "Ereignisauslöser unterliegen einem Ratenlimit. Ereignisse über dem Limit werden verworfen und im Ausführungsverlauf gezählt."
   },
   "automationsPage": {
     "fallback": {

@@ -276,6 +276,17 @@
       "descending": "Absteigend",
       "sortBy": "Sortieren nach {{label}}",
       "sortByWithDirection": "Sortieren nach {{label}}, {{direction}}"
+    },
+    "siteScope": {
+      "label": "Standort: {{name}}",
+      "loading": "Standort wird geladen…",
+      "remove": "Standortfilter entfernen",
+      "forbidden": "Sie haben keinen Zugriff auf diesen Standort",
+      "notFound": "Dieser Standort wurde nicht gefunden",
+      "error": "Dieser Standort konnte nicht geladen werden",
+      "mismatch": "{{site}} gehört nicht zu {{orgName}}",
+      "mismatchAll": "{{site}} gehört nicht zur ausgewählten Organisation",
+      "noRows": "Entfernen Sie den Standortfilter, um die Liste dieser Organisation zu sehen."
     }
   },
   "dashboard": {
@@ -533,12 +544,12 @@
       "noMatches": "Keine Geräte entsprechen den aktuellen Filterkriterien"
     },
     "operators": {
-      "equals": "ist gleich",
-      "notEquals": "ist ungleich",
-      "greaterThan": "ist größer als",
-      "greaterThanOrEquals": "ist größer oder gleich",
-      "lessThan": "ist kleiner als",
-      "lessThanOrEquals": "ist kleiner oder gleich",
+      "equals": "ist",
+      "notEquals": "ist nicht",
+      "greaterThan": "größer als",
+      "greaterThanOrEquals": "größer oder gleich",
+      "lessThan": "kleiner als",
+      "lessThanOrEquals": "kleiner oder gleich",
       "contains": "enthält",
       "notContains": "enthält nicht",
       "startsWith": "beginnt mit",
@@ -552,9 +563,9 @@
       "isNotEmpty": "ist nicht leer",
       "isNull": "ist null",
       "isNotNull": "ist nicht null",
-      "before": "liegt vor",
-      "after": "liegt nach",
-      "between": "liegt zwischen",
+      "before": "vor",
+      "after": "nach",
+      "between": "zwischen",
       "withinLast": "innerhalb der letzten",
       "notWithinLast": "nicht innerhalb der letzten",
       "below": "niedriger als",
@@ -620,6 +631,7 @@
         "policyRunsOn_one": "Skripte und Automatisierungen aus dieser Richtlinie laufen auf {{count}} zugelassenem Gerät.",
         "policyRunsOn_other": "Skripte und Automatisierungen aus dieser Richtlinie laufen auf {{count}} zugelassenen Geräten.",
         "policyRunsOnNone": "Skripte und Automatisierungen aus dieser Richtlinie laufen auf 0 Geräten, bis Mitglieder zugelassen werden.",
+        "policyPeripheral": "Die Peripheriesteuerung aus dieser Richtlinie gilt vollständig, sobald ein Gerät zugelassen ist. Bis dahin gilt sie nur für die Geräteklassen, in denen sie strenger ist.",
         "proposed_one": "{{count}} Vorschlag ist nicht zugelassen.",
         "proposed_other": "{{count}} Vorschläge sind nicht zugelassen.",
         "review": "Prüfen"
@@ -854,7 +866,11 @@
       },
       "numberHint": "{{mod}}1–9 zum Öffnen",
       "thisCustomerOnly": "Nur dieser Kunde",
-      "partnerWide": "Partnerweit"
+      "partnerWide": "Partnerweit",
+      "siteTabs": {
+        "policies": "Konfigurationsrichtlinien",
+        "details": "Details"
+      }
     },
     "notifications": {
       "replyToast": {
@@ -2278,7 +2294,10 @@
         "empty": {
           "title": "Die Flotte ist sauber",
           "noMatchesTitle": "Keine passenden Befunde",
-          "body": "Derzeit passt kein Befund zu diesen Filtern."
+          "body": "Derzeit passt kein Befund zu diesen Filtern.",
+          "orgTitle": "{{name}} hat keine Befunde",
+          "orgTitleNameless": "Diese Organisation hat keine Befunde",
+          "bodyClean": "Derzeit keine offenen oder bestätigten Befunde."
         },
         "errors": {
           "loadFailed": "Flotten-Befunde konnten nicht geladen werden",
@@ -2336,6 +2355,11 @@
         },
         "resolutionReasons": {
           "sourceCleared": "das zugrunde liegende Signal ist verschwunden"
+        },
+        "sourceKinds": {
+          "metric_anomaly_episode": "Metrikanomalie",
+          "log_correlation": "Protokollkorrelation",
+          "device_reliability": "Gerätezuverlässigkeit"
         }
       },
       "FixPicker": {
@@ -2946,6 +2970,10 @@
         "hasDrift": "Mit Abweichung",
         "kfmFolders": "Gemeldete KFM-Ordner",
         "kfmRedirected": "Umgeleitete KFM-Ordner"
+      },
+      "driftReasons": {
+        "not_mounted": "Nicht eingebunden",
+        "not_mounted_ambiguous": "Nicht eingebunden (mehrere Bibliotheken haben diesen Namen)"
       }
     }
   },

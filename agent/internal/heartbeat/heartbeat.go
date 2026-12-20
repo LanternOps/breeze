@@ -978,8 +978,12 @@ type Heartbeat struct {
 	inFlightSeq      atomic.Uint64
 
 	// Guard against concurrent cert renewals from successive heartbeats
-	certRenewing  atomic.Bool
-	tokenRotating atomic.Bool
+	certRenewing atomic.Bool
+	// The process's mTLS client certificate holder (#14579), shared with the
+	// WebSocket and the auxiliary API clients. Read it via clientCertSource.
+	certSource     *mtls.ClientCertSource
+	certSourceInit sync.Once
+	tokenRotating  atomic.Bool
 	// Retry schedule for a rotation owed because an older agent kept the
 	// helper token in agent.yaml (maybeStartOwedHelperTokenRotation).
 	owedRotationMu          sync.Mutex
@@ -1448,7 +1452,11 @@ func newHeartbeatHTTPClient(tlsCfg *tls.Config) *http.Client {
 	return httpguard.NewClient(ech.NewTransport(tlsCfg), 30*time.Second)
 }
 
-func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureString, tlsCfg *tls.Config) *Heartbeat {
+// NewWithVersion builds the heartbeat. certs is the process's mTLS client
+// certificate holder (#14579); nil gives the heartbeat a private, empty one.
+// The heartbeat stores every promoted certificate in it, so every client that
+// reads it follows the promotion.
+func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureString, certs *mtls.ClientCertSource) *Heartbeat {
 	secToken := token
 	if secToken == nil && cfg.AuthToken != "" {
 		secToken = secmem.NewSecureString(cfg.AuthToken)
@@ -1458,14 +1466,19 @@ func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureStri
 	// before any transport over it is built (#8869).
 	ech.Configure(cfg.ECH, cfg.ECHServerEnabled)
 
+	if certs == nil {
+		certs = mtls.NewClientCertSource(nil)
+	}
+
 	// Build HTTP client with optional mTLS transport
-	httpClient := newHeartbeatHTTPClient(tlsCfg)
+	httpClient := newHeartbeatHTTPClient(certs.TLSConfig())
 
 	outboxRoot := backupResultOutboxDir()
 	h := &Heartbeat{
 		config:        cfg,
 		secureToken:   secToken,
 		client:        httpClient,
+		certSource:    certs,
 		parkedState:   parked.New(),
 		stopChan:      make(chan struct{}),
 		pamUnableStop: make(chan struct{}),
@@ -1513,6 +1526,9 @@ func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureStri
 		hwhealthCol:                    hwhealth.New(hwhealth.Options{DataDir: config.GetDataDir(), ExtraToolDirs: cfg.Hardware.ToolDirs}),
 		hwConfig:                       hwhealth.Config{Enabled: true, PollInterval: 10 * time.Minute, DiskHealthInterval: time.Hour},
 	}
+	// Patch outcome snapshots are authenticated with a key derived from the
+	// token; set before Recover reads them for interrupted installs (#14130).
+	setPatchOutcomeKeySource(secToken)
 	// Before any websocket exists, so the first connect's outbox flush carries
 	// a failed result for every command the previous process died running
 	// (#8296).
@@ -2164,6 +2180,43 @@ func (h *Heartbeat) setHTTPClient(client *http.Client) {
 	h.clientMu.Lock()
 	h.client = client
 	h.clientMu.Unlock()
+}
+
+// clientCertSource returns the mTLS client certificate holder. A Heartbeat
+// built as a struct literal (tests) gets a private, empty one on first use.
+func (h *Heartbeat) clientCertSource() *mtls.ClientCertSource {
+	h.certSourceInit.Do(func() {
+		if h.certSource == nil {
+			h.certSource = mtls.NewClientCertSource(nil)
+		}
+	})
+	return h.certSource
+}
+
+// adoptActiveClientCert makes cert, a certificate the server has made this
+// device's active one, the certificate every agent client presents (#14579):
+// it goes into the shared holder, which the heartbeat client, the WebSocket
+// and the auxiliary API clients (UniFi collector, workspace index) all read
+// at handshake time. Connections opened with the previous certificate are not
+// reused: the heartbeat client is replaced and its idle connections closed,
+// the WebSocket reconnects, and the auxiliary clients swap their transports
+// on their next request (mtls.RotatingTransport).
+//
+// Never call it with a pending certificate: those are presented only by the
+// one-off confirmation client.
+func (h *Heartbeat) adoptActiveClientCert(cert *tls.Certificate) {
+	src := h.clientCertSource()
+	src.Store(cert)
+
+	old := h.httpClient()
+	h.setHTTPClient(newHeartbeatHTTPClient(src.TLSConfig()))
+	if old != nil {
+		old.CloseIdleConnections()
+	}
+	if h.wsClient != nil {
+		h.wsClient.UpdateTLSConfig(src.TLSConfig())
+		h.wsClient.ForceReconnect()
+	}
 }
 
 // AuditLog returns the audit logger for use by other components.
@@ -4450,13 +4503,15 @@ func (h *Heartbeat) sendPatchInventory() {
 		log.Debug("patch inventory skipped: device awaiting assignment")
 		return
 	}
-	pendingItems, installedItems, coveredSources, err := h.collectPatchInventory()
+	pendingItems, installedItems, coveredSources, installedCoveredSources, err := h.collectPatchInventory()
 	if err != nil {
 		log.Warn("patch inventory collection warning", "error", err.Error())
 	}
 	installedItems = installedPatchStateItems(installedItems)
 
-	if len(pendingItems) == 0 && len(installedItems) == 0 {
+	// A complete installed listing is worth sending even when it is empty: it
+	// is how the server learns the last update of a source went away (#14480).
+	if len(pendingItems) == 0 && len(installedItems) == 0 && len(installedCoveredSources) == 0 {
 		if err != nil {
 			// Collection FAILED and produced nothing. The scheduler already
 			// stamped lastPatchUpdate, so returning quietly here would strand
@@ -4486,7 +4541,7 @@ func (h *Heartbeat) sendPatchInventory() {
 		log.Warn("pending patch collection failed and produced no items with no coverage info — uploading installed only, skipping full sweep")
 	}
 
-	pendingErr, installedErr := h.sendPatchInventoryData(pendingItems, installedItems, "", fullSweep, coveredSources)
+	pendingErr, installedErr := h.sendPatchInventoryData(pendingItems, installedItems, "", fullSweep, coveredSources, installedCoveredSources)
 	if pendingErr != nil {
 		log.Warn("failed to send pending patch inventory", "error", pendingErr.Error())
 	}
@@ -4553,7 +4608,15 @@ func (h *Heartbeat) recordPatchSendOutcome(ok bool) {
 // which source buckets this scan actually covered, so pending rows from
 // skipped providers (e.g. winget without a helper session) aren't swept to
 // 'missing' (#2217). A nil coveredSources preserves the legacy full sweep.
-func (h *Heartbeat) sendPatchInventoryData(pendingItems, installedItems []map[string]any, source string, full bool, coveredSources []string) (error, error) {
+//
+// installedCoveredSources lists the source buckets whose installed listing is
+// complete this scan (see installedCoverage). On an untargeted upload with at
+// least one such bucket, the installed upload carries full=true and those
+// buckets, and the API marks installed rows of those buckets that the list
+// no longer contains as missing (#14480). It is sent even when the list is
+// empty. Otherwise the installed upload carries no marker and the API only
+// upserts, as for every agent before #14480.
+func (h *Heartbeat) sendPatchInventoryData(pendingItems, installedItems []map[string]any, source string, full bool, coveredSources, installedCoveredSources []string) (error, error) {
 	installedItems = installedPatchStateItems(installedItems)
 	pendingPayload := map[string]any{
 		"patches": pendingItems,
@@ -4583,12 +4646,18 @@ func (h *Heartbeat) sendPatchInventoryData(pendingItems, installedItems []map[st
 	if pendingErr != nil {
 		return pendingErr, nil
 	}
-	if len(installedItems) == 0 {
+	installedPayload := map[string]any{"installed": installedItems}
+	complete := source == "" && len(installedCoveredSources) > 0
+	if complete {
+		installedPayload["full"] = true
+		installedPayload["coveredSources"] = installedCoveredSources
+	}
+	if len(installedItems) == 0 && !complete {
 		return nil, nil
 	}
 	installedErr := h.sendInventoryData(
 		"patches/installed",
-		map[string]any{"installed": installedItems},
+		installedPayload,
 		fmt.Sprintf("installed patches (%d)", len(installedItems)),
 	)
 	return nil, installedErr
@@ -4606,17 +4675,25 @@ func installedPatchStateItems(items []map[string]any) []map[string]any {
 }
 
 // collectPatchInventory gathers pending + installed patch inventory. The third
-// return value lists the source buckets the scan actually covered (see
+// return value lists the source buckets the pending scan actually covered (see
 // coveredPatchSources); it is nil on the legacy collector path, which carries
-// no per-provider coverage information.
-func (h *Heartbeat) collectPatchInventory() ([]map[string]any, []map[string]any, []string, error) {
+// no per-provider coverage information. The fourth lists the buckets whose
+// installed listing is complete (see installedCoverage); it is nil on the
+// legacy collector path, which reads a 90-day window, never a full listing.
+func (h *Heartbeat) collectPatchInventory() ([]map[string]any, []map[string]any, []string, []string, error) {
 	if h.patchMgr != nil && len(h.patchMgr.ProviderIDs()) > 0 {
 		available, coveredProviders, scanErr := h.patchMgr.ScanWithCoverage()
-		installed, installedErr := h.patchMgr.GetInstalled()
+		installed, installedProviders, installedErr := h.patchMgr.GetInstalledWithCoverage()
 
 		pendingItems := h.availablePatchesToMaps(available)
 		installedItems := h.installedPatchesToMaps(installed)
 		coveredSources := h.coveredPatchSources(h.patchMgr.ProviderIDs(), coveredProviders)
+		installedCoveredSources := h.installedCoverage(h.patchMgr.ProviderIDs(), installedProviders)
+		if uncovered := h.uncoveredPatchSources(h.patchMgr.ProviderIDs(), installedCoveredSources); len(uncovered) > 0 {
+			log.Debug("installed listing not complete for some source buckets; their installed rows will not be swept to missing",
+				"installedCoveredSources", installedCoveredSources,
+				"notCompleteSources", uncovered)
+		}
 
 		// Surface the coverage decision so a field operator can correlate a
 		// narrowed full-scan sweep on the server with which providers actually
@@ -4644,20 +4721,20 @@ func (h *Heartbeat) collectPatchInventory() ([]map[string]any, []map[string]any,
 		}
 
 		if scanErr != nil && installedErr != nil {
-			return pendingItems, installedItems, coveredSources, fmt.Errorf("patch scan failed: %w; installed scan failed: %w", scanErr, installedErr)
+			return pendingItems, installedItems, coveredSources, installedCoveredSources, fmt.Errorf("patch scan failed: %w; installed scan failed: %w", scanErr, installedErr)
 		}
 		if scanErr != nil {
-			return pendingItems, installedItems, coveredSources, scanErr
+			return pendingItems, installedItems, coveredSources, installedCoveredSources, scanErr
 		}
 		if installedErr != nil {
-			return pendingItems, installedItems, coveredSources, installedErr
+			return pendingItems, installedItems, coveredSources, installedCoveredSources, installedErr
 		}
 
-		return pendingItems, installedItems, coveredSources, nil
+		return pendingItems, installedItems, coveredSources, installedCoveredSources, nil
 	}
 
 	pendingItems, installedItems, err := h.collectPatchInventoryFromCollectors()
-	return pendingItems, installedItems, nil, err
+	return pendingItems, installedItems, nil, nil, err
 }
 
 // coveredPatchSources maps the provider IDs that actually scanned to the API
@@ -4699,6 +4776,16 @@ func (h *Heartbeat) coveredPatchSources(providerIDs, coveredProviders []string) 
 	}
 	slices.Sort(sources)
 	return sources
+}
+
+// installedCoverage returns the source buckets whose installed listing is
+// complete this scan (#14480): every registered provider feeding the bucket
+// listed completely (same all-or-nothing rule as coveredPatchSources). The
+// linux bucket is never included: installed uploads drop linux rows (see
+// installedPatchStateItems), so no installed upload can be complete for it.
+func (h *Heartbeat) installedCoverage(providerIDs, completeProviders []string) []string {
+	covered := h.coveredPatchSources(providerIDs, completeProviders)
+	return slices.DeleteFunc(covered, func(source string) bool { return source == "linux" })
 }
 
 // uncoveredPatchSources returns the source buckets that the registered
@@ -7139,9 +7226,9 @@ func (h *Heartbeat) buildExpiredCertRecoveryProof(renewClient *api.Client, devic
 // (rolling-upgrade compatibility): the certificate is already the server's
 // final active one, so it is written straight to the active fields.
 func (h *Heartbeat) promoteLegacyCertImmediately(m *api.MtlsCertData) {
-	tlsCfg, err := mtls.BuildTLSConfig(m.Certificate, m.PrivateKey)
+	cert, err := mtls.LoadClientCert(m.Certificate, m.PrivateKey)
 	if err != nil {
-		log.Error("failed to build TLS config from renewed cert", "error", err.Error())
+		log.Error("renewed mTLS cert/key pair failed to load", "error", err.Error())
 		return
 	}
 
@@ -7171,11 +7258,7 @@ func (h *Heartbeat) promoteLegacyCertImmediately(m *api.MtlsCertData) {
 		return
 	}
 
-	h.setHTTPClient(newHeartbeatHTTPClient(tlsCfg))
-	if h.wsClient != nil {
-		h.wsClient.UpdateTLSConfig(tlsCfg)
-		h.wsClient.ForceReconnect()
-	}
+	h.adoptActiveClientCert(cert)
 
 	log.Info("mTLS certificate renewed (legacy server, immediate promotion)", "expires", m.ExpiresAt)
 }
@@ -7385,9 +7468,9 @@ func (h *Heartbeat) promotePendingMTLSCert(certPEM, keyPEM string) {
 		expiresStr = notAfter.UTC().Format(time.RFC3339)
 	}
 
-	tlsCfg, err := mtls.BuildTLSConfig(certPEM, keyPEM)
+	cert, err := mtls.LoadClientCert(certPEM, keyPEM)
 	if err != nil {
-		log.Error("promoted mTLS cert/key failed to build a TLS config; NOT promoting, keeping current certificate", "error", err.Error())
+		log.Error("promoted mTLS cert/key pair failed to load; NOT promoting, keeping current certificate", "error", err.Error())
 		return
 	}
 
@@ -7450,11 +7533,7 @@ func (h *Heartbeat) promotePendingMTLSCert(certPEM, keyPEM string) {
 	}
 
 	h.pendingMTLSCertOnDisk.Store(false)
-	h.setHTTPClient(newHeartbeatHTTPClient(tlsCfg))
-	if h.wsClient != nil {
-		h.wsClient.UpdateTLSConfig(tlsCfg)
-		h.wsClient.ForceReconnect()
-	}
+	h.adoptActiveClientCert(cert)
 	log.Info("mTLS certificate renewed and confirmed", "expires", expiresStr)
 }
 
@@ -8543,6 +8622,11 @@ type patchCommandRef struct {
 	// restore-point block (#4609 W07); "" when absent. Only the
 	// definitions-update checkpoint skip reads it.
 	Category string
+	// Verified-install inputs (#14130, contract C1). Read only on the
+	// verified path, which needs outcomeVerification >= 1 on the command.
+	ExpectedVersion  string
+	HeldVersions     []string
+	RestoreOnMissing bool
 }
 
 // patchBeforeInstallFunc runs immediately before one patch is installed — see
@@ -8551,12 +8635,13 @@ type patchCommandRef struct {
 type patchBeforeInstallFunc func(ref patchCommandRef, providerCategory string)
 
 func (h *Heartbeat) executePatchInstallCommand(payload map[string]any, rollback bool) tools.CommandResult {
-	return h.executePatchInstall(payload, rollback, nil)
+	return h.executePatchInstall("", payload, rollback, nil)
 }
 
-// executePatchInstall is executePatchInstallCommand with an optional
-// before-install hook (install only; rollback never calls it).
-func (h *Heartbeat) executePatchInstall(payload map[string]any, rollback bool, before patchBeforeInstallFunc) tools.CommandResult {
+// executePatchInstall is executePatchInstallCommand with the command id (which
+// keys verified-install snapshots) and an optional before-install hook
+// (install only; rollback never calls it).
+func (h *Heartbeat) executePatchInstall(commandID string, payload map[string]any, rollback bool, before patchBeforeInstallFunc) tools.CommandResult {
 	start := time.Now()
 	if h.patchMgr == nil || len(h.patchMgr.ProviderIDs()) == 0 {
 		return tools.NewErrorResult(fmt.Errorf("no patch providers available"), time.Since(start).Milliseconds())
@@ -8605,6 +8690,46 @@ func (h *Heartbeat) executePatchInstall(payload map[string]any, rollback bool, b
 			ref := ref
 			hook = func(providerCategory string) { before(ref, providerCategory) }
 		}
+
+		if verifier, localID, ok := h.verifiedInstallerFor(payload, installID); ok {
+			// #14130: read before and after, classify, restore once on
+			// missing. Only with outcomeVerification >= 1 from the server.
+			req := patching.VerifiedInstallRequest{
+				CommandID:        commandID,
+				PackageID:        localID,
+				ExpectedVersion:  ref.ExpectedVersion,
+				HeldVersions:     ref.HeldVersions,
+				RestoreOnMissing: ref.RestoreOnMissing,
+				PatchRef:         map[string]string{"id": ref.ID, "source": ref.Source, "externalId": ref.ExternalID, "title": ref.Title},
+			}
+			if hook != nil {
+				req.BeforeInstall = func() { hook("") }
+			}
+			vr := verifier.InstallVerified(req)
+			result := patchCommandResultFields(ref, installID)
+			switch {
+			case vr.Err != nil:
+				failedCount++
+				result["status"] = "failed"
+				result["error"] = vr.Err.Error()
+			case vr.Skipped:
+				skippedCount++
+				result["status"] = "skipped"
+				result["skipReason"] = vr.SkipReason
+				result["rebootRequired"] = false
+				result["message"] = vr.Message
+			default:
+				successCount++
+				rebootRequired = rebootRequired || vr.RebootRequired
+				result["status"] = "installed"
+				result["rebootRequired"] = vr.RebootRequired
+				result["message"] = vr.Message
+			}
+			addVerifiedOutcomeFields(result, vr)
+			results = append(results, result)
+			continue
+		}
+
 		installResult, err := h.patchMgr.InstallWithHook(installID, hook)
 		if err != nil {
 			failedCount++
@@ -8648,6 +8773,8 @@ func (h *Heartbeat) executePatchInstall(payload map[string]any, rollback bool, b
 	}
 	if rollback {
 		summary["rolledBackCount"] = successCount
+	} else if payloadOutcomeVerification(payload) >= 1 {
+		summary["outcomeVerification"] = patchOutcomeVerificationVersion
 	}
 
 	// Post-install rescan: trigger an immediate patch inventory so the
@@ -8746,6 +8873,10 @@ func (h *Heartbeat) patchRefsFromPayload(payload map[string]any) []patchCommandR
 				PackageID:  tools.GetPayloadString(obj, "packageId", ""),
 				Title:      tools.GetPayloadString(obj, "title", ""),
 				Category:   tools.GetPayloadString(obj, "category", ""),
+
+				ExpectedVersion:  tools.GetPayloadString(obj, "expectedVersion", ""),
+				HeldVersions:     tools.GetPayloadStringSlice(obj, "heldVersions"),
+				RestoreOnMissing: tools.GetPayloadBool(obj, "restoreOnMissing", false),
 			}
 			key := fmt.Sprintf("%s|%s|%s", ref.ID, ref.Source, ref.ExternalID)
 			if key == "||" {

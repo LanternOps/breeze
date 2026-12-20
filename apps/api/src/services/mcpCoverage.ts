@@ -168,6 +168,24 @@ export type McpExemptReason =
    */
   | 'human_only_oem_updates'
   /**
+   * Broken installs (#14129): apps a winget update left missing on a device.
+   * Repair reinstalls the version the device had and Re-check asks the agent
+   * to look again; both are MFA-gated and audited, in an interactive session
+   * with a person choosing the device. The spec (§12) puts no AI in this path:
+   * broken installs reach the AI later only as read evidence of the patch
+   * agent (services/aiAgents/patchEvidence.ts), never as a repair tool.
+   */
+  | 'human_only_package_repair'
+  /**
+   * Holding or releasing a third-party package version for a whole partner
+   * (#14129 W3a, #14133). A hold gates every install path for every org under
+   * the partner, and a release lifts it. The spec keeps AI out of the
+   * detection, hold and advisory path (spec §12, "No AI"): interactive session,
+   * devices:execute, MFA and partner-wide access only. The held state reaches a
+   * human through the patch and device views.
+   */
+  | 'human_only_patch_holds'
+  /**
    * The chat / script-builder session transport itself (sessions, messages,
    * interrupt, approve-plan). This is the plumbing the AI features run over,
    * not a tool surface an AI agent calls (W05 gap triage).
@@ -538,6 +556,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'devices/networkIsolation.ts': { tools: ['execute_containment', 'release_containment'] },
   'agents/isolationVerify.ts': { exempt: 'agent_transport' },
   'devices/forceReboot.ts': { exempt: 'human_only_force_reboot', note: 'Force reboot now: closes running apps; step-up bound to one device.' },
+  'devices/brokenInstalls.ts': { exempt: 'human_only_package_repair', note: 'Broken installs list, Repair, Re-check and Dismiss (#14131); Repair and Re-check require MFA. No AI tool by design (#14129 spec §12); broken installs reach the AI later only as patch-agent read evidence.' },
   'devices/oemUpdates.ts': { exempt: 'human_only_oem_updates', note: 'Run vendor updates (BIOS, firmware, drivers through the maker\'s tool) plus its status and history reads; no AI tool in v1 (#11065 Decision 9).' },
   'oemUpdates/fleet.ts': { exempt: 'human_only_oem_updates', note: 'Vendor updates fleet read: counts and the device list behind the Patches tab. Read-only; no AI tool in v1 (#11065 Decision 9).' },
   'devices/moveOrg.ts': { exempt: 'human_only_tenant_restructure', note: 'Cross-tenant device move -- rewrites which tenant owns the device.' },
@@ -673,6 +692,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'orgSummary.ts': { tools: ['get_org_summary'] }, // W18 (#6789)
   'orgTicketSettings.ts': { tools: ['manage_ticket_config'] }, // W06 (#6776): get_org_settings / update_org_settings
   'orgs.ts': { tools: ['list_sites', 'get_site', 'list_organizations', 'manage_organizations'] },
+  'siteSummary.ts': { exempt: 'staff_ui_render', note: 'Site record Overview counts (#14514 W08): one count per list the Overview links to (devices, open alerts, discovered assets, policies assigned at the site), each equal to that list\'s row total. The AI reaches every one of those lists through its per-domain read tools; a tool here would add no capability. Revisit if an agent workflow wants a get_site_summary like get_org_summary.' },
   'siteLocation.ts': { exempt: 'mobile_surface', note: 'Technician pin of a site coordinate from the phone\'s current fix (#4186), deliberately without MFA step-up. An agent has no position to pin; the same fields are editable through PATCH /orgs/sites/:id.' },
   'packageSearch.ts': { tools: ['search_packages'] }, // W12 (#6782)
   'pam.ts': { tools: ['request_elevation', 'revoke_elevation', 'get_elevation_history', 'manage_pam_rules'] }, // W11 (#6781): rules, org config, signer groups (#6141 gap)
@@ -701,7 +721,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'partnerApi/provisioning.ts': { exempt: 'partner_api_surface', note: 'Machine-to-machine Partner API for service principals (#3243); duplicates in-product reads that already have tools.' },
   'partnerApi/relationships.ts': { exempt: 'partner_api_surface', note: 'Machine-to-machine Partner API for service principals (#3243); duplicates in-product reads that already have tools.' },
   'partnerLoginBranding.ts': { exempt: 'internal_plumbing', note: "Cosmetic, one-time partner login branding setup. From #6802." },
-  'preAssignment.ts': { exempt: 'human_only_tenant_restructure', note: 'Parked-device assignment and holding-area incident actions (enrollment switch, expire by deploy key) -- full-partner-admin surface that decides which customer org a pre-assignment device joins; no AI tool in v1.' },
+  'preAssignment.ts': { exempt: 'human_only_tenant_restructure', note: 'Parked-device assignment and holding-area incident actions (enrollment switch, expire by deploy key) -- full-partner-admin surface, and with the partner technician-triage switch on (#8318 wave H) also technicians limited to selected orgs for listing and assigning into their orgs; it decides which customer org a pre-assignment device joins; no AI tool in v1.' },
   'preAssignmentDeployKeys.ts': { exempt: 'human_only_tenant_restructure', note: 'Holding-area deploy keys (#8318 wave D-1): minting, rotating and revoking the image credential that parks devices in the partner holding area -- full-partner-admin surface, MFA and step-up gated, plaintext shown once; no AI tool.' },
   'partnerSendingDomains.ts': { exempt: 'human_only_trust_material', note: "DNS verification is completed by a human at the registrar; test-send leaves the tenant. From #6803." },
   'partnerServicePrincipals.ts': { exempt: 'identity' },
@@ -710,6 +730,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'patchPolicies.ts': { exempt: 'internal_plumbing', note: "Read-only kind='legacy' surface superseded by config-policy patch features; retire rather than build a tool. From #6804." },
   'patches/appOptions.ts': { exempt: 'internal_plumbing' },
   'patches/approvals.ts': { tools: ['manage_patches'] },
+  'patches/holds.ts': { exempt: 'human_only_patch_holds', note: 'GET/POST /patches/held-versions (#14133); spec §12 keeps AI out of the hold path.' },
   'patches/compliance.ts': { tools: ['manage_patches'] },
   // Bulk install from the device list; the assistant installs through manage_patches action install.
   'patches/install.ts': { tools: ['manage_patches'] },

@@ -7,7 +7,9 @@
 # forged slots, headers and hosts against stub upstreams that echo
 # "<service>|<path>|<slot>|<cert-verified>|<cert-serial>|<raw cert header>|<tunnel-site>".
 # It also checks the AI pin (#13656 W4d, contract item 8): the AI session
-# families go to the AI slot's process, from the API and the streaming route.
+# families go to the AI slot's process, from the API and the streaming route;
+# and the pool of #14260 (W5a): every other API route is balanced over the
+# slots' processes ("pool" below: api-1 or api-2), never the one-process `api`.
 # A missing prerequisite is a hard failure under CI and a skip locally (same
 # policy as check-tunnel-site-routing.sh).
 set -euo pipefail
@@ -51,6 +53,12 @@ refuses "refused list: an octal escape is not a character"    'api-\061'
 refuses "refused list: a name with a capital"                 'Api-1'
 refuses "refused AI slot: not a listed slot"                  'api-1,api-2' 'api-3'
 refuses "refused AI slot: two names"                          'api-1,api-2' 'api-1,api-2'
+# #14260: slots are separated only by comma, space, tab, CR and LF (as splitApiSlots in config/env.ts);
+# any other whitespace stays inside a name, so these lists are refused, under BusyBox as well.
+refuses "refused list: a vertical tab is not a separator"      "$(printf 'api-1\013api-2')"
+refuses "refused list: a form feed is not a separator"         "$(printf 'api-1\014api-2')"
+refuses "refused list: a no-break space is not a separator"    "$(printf 'api-1\302\240api-2')"
+refuses "refused AI slot: padded by a no-break space"          'api-1,api-2' "$(printf '\302\240api-2')"
 
 tmo 120 docker network create "${NET}" >/dev/null
 for service in api api-1 api-2; do
@@ -89,9 +97,10 @@ for alias in edge-closed edge-ai2 edge; do
   [ "${ready}" = 1 ] || { echo "FAIL ${alias} never became ready" >&2; docker logs "${NET}-${alias}" 2>&1 | tail -20 >&2; exit 1; }
 done
 
-expect() { # expect <label> <expected> <host> <path> [extra curl args...]
+expect() { # expect <label> <expected> <host> <path> [extra curl args...]; "200 pool|…" is api-1 or api-2
   local label="$1" expected="$2"; shift 2
   local got; got="$(probe "$@")"
+  case "${expected}" in "200 pool|"*) got="$(printf '%s' "${got}" | sed -E 's/^200 api-[12][|]/200 pool|/')" ;; esac
   if [ "${got}" = "${expected}" ]; then echo "ok   ${label}"; else echo "FAIL ${label}: expected '${expected}' got '${got}'"; fail=1; fi
 }
 APP=app.example.test
@@ -107,11 +116,17 @@ done
 expect "slot: the live session list"               "200 api-2|/api/v1/devices/d/sessions/live|api-2|false|||" "${APP}" /i/api-2/api/v1/devices/d/sessions/live
 expect "slot: a client cannot assert a slot, a certificate or a tunnel" "200 api-1|/api/v1/tunnels|api-1|false|||" "${APP}" /i/api-1/api/v1/tunnels "${FORGED[@]}"
 expect "slot: a verified certificate is normalized as on the API route" "200 api-1|/api/v1/tunnels|api-1|true|0A1B||" "${APP}" /i/api-1/api/v1/tunnels "${VERIFIED[@]}"
-expect "API route: the same certificate result"    "200 api|/api/v1/tunnels||true|0A1B||"      "${APP}" /api/v1/tunnels "${VERIFIED[@]}"
-expect "API route: a client's slot is removed"     "200 api|/api/v1/tunnels||false|||"         "${APP}" /api/v1/tunnels "${FORGED[@]}"
+expect "API route: the same certificate result"    "200 pool|/api/v1/tunnels||true|0A1B||"      "${APP}" /api/v1/tunnels "${VERIFIED[@]}"
+expect "API route: a client's slot is removed"     "200 pool|/api/v1/tunnels||false|||"         "${APP}" /api/v1/tunnels "${FORGED[@]}"
 
-expect "streaming route: a client's slot is removed" "200 api|/api/v1/mcp/sse|||||"               "${APP}" /api/v1/mcp/sse "${FORGED[@]}"
-expect "OAuth route: a client's slot is removed"   "200 api|/oauth/token|||||"                   "${APP}" /oauth/token "${FORGED[@]}"
+expect "streaming route: a client's slot is removed" "200 pool|/api/v1/mcp/sse|||||"               "${APP}" /api/v1/mcp/sse "${FORGED[@]}"
+expect "OAuth route: a client's slot is removed"   "200 pool|/oauth/token|||||"                   "${APP}" /oauth/token "${FORGED[@]}"
+
+# Round robin over both processes; the one-process upstream is never used.
+seen=""
+for _ in 1 2 3 4; do seen="${seen} $(probe "${APP}" /api/v1/users/me | cut -d'|' -f1)"; done
+case "${seen}" in *"200 api-1"*"200 api-2"*|*"200 api-2"*"200 api-1"*) echo "ok   pool: both processes serve the API route" ;; *) echo "FAIL pool: the API route went to${seen}"; fail=1 ;; esac
+expect "pool: a WebSocket upgrade takes the API route's handler" "200 pool|/api/v1/users/me||false|||" "${APP}" /api/v1/users/me -H "Upgrade: websocket" -H "Connection: Upgrade"
 
 expect "unknown slot"                              "${NOT_FOUND}" "${APP}" /i/api-9/api/v1/tunnels
 expect "a slot that is another host and port"      "${NOT_FOUND}" "${APP}" /i/web:4321/api/v1/tunnels
@@ -125,13 +140,13 @@ expect "nor through a dot segment"                 "${NOT_FOUND}" "${APP}" "/i/a
 expect "nor through an encoded dot segment"        "${NOT_FOUND}" "${APP}" "/i/api-1/api/v1/tunnels/%2e%2e/agents/${AGENT}/heartbeat"
 expect "nor any other API route"                   "${NOT_FOUND}" "${APP}" /i/api-1/api/v1/users/me
 expect "nor another device route"                  "${NOT_FOUND}" "${APP}" /i/api-1/api/v1/devices/d/sessions/active
-expect "a slot under a slot is no slot route (the API has no such path)" "200 api|/i/api-1/i/api-2/api/v1/tunnels||false|||" "${APP}" /i/api-1/i/api-2/api/v1/tunnels
-expect "the invite landing page keeps its route"   "200 api|/i/api-1||false|||"                "${APP}" /i/api-1
-expect "and its download link"                     "200 api|/i/Ab3/download/win||false|||"     "${APP}" /i/Ab3/download/win
+expect "a slot under a slot is no slot route (the API has no such path)" "200 pool|/i/api-1/i/api-2/api/v1/tunnels||false|||" "${APP}" /i/api-1/i/api-2/api/v1/tunnels
+expect "the invite landing page keeps its route"   "200 pool|/i/api-1||false|||"                "${APP}" /i/api-1
+expect "and its download link"                     "200 pool|/i/Ab3/download/win||false|||"     "${APP}" /i/Ab3/download/win
 
 expect "tunnel host with a slot"                   "200 api-2|/x|api-2||||1" "${TUNNEL_ID}--api-2.${SUFFIX}" /x "${FORGED[@]}" "${VERIFIED[@]}"
 expect "tunnel host in capitals"                   "200 api-2|/x|api-2||||1" "$(printf '%s' "${TUNNEL_ID}--api-2.${SUFFIX}" | tr '[:lower:]' '[:upper:]')" /x
-expect "tunnel host without a slot"                "200 api|/x|||||1"        "${TUNNEL_ID}.${SUFFIX}" /x "${FORGED[@]}"
+expect "tunnel host without a slot"                "200 pool|/x|||||1"        "${TUNNEL_ID}.${SUFFIX}" /x "${FORGED[@]}"
 expect "tunnel host with an unknown slot"          "${NOT_FOUND}"            "${TUNNEL_ID}--api-9.${SUFFIX}" /x
 
 # AI sessions on one process (#13656 W4d). BREEZE_AI_SLOT is unset on `edge`:
@@ -152,17 +167,17 @@ expect "AI pin: a proposal's change request"       "200 api-1|/api/v1/ai/script-
 expect "AI pin: a client cannot assert a slot or a certificate" "200 api-1|/api/v1/ai/sessions/${S}/messages||false|||" "${APP}" "/api/v1/ai/sessions/${S}/messages" "${FORGED[@]}"
 expect "AI pin: a verified certificate is normalized as on the API route" "200 api-1|/api/v1/ai/sessions||true|0A1B||" "${APP}" /api/v1/ai/sessions "${VERIFIED[@]}"
 expect "AI pin: a client cannot assert one on the streaming route" "200 api-1|/api/v1/ai/sessions/${S}/stream|||||" "${APP}" "/api/v1/ai/sessions/${S}/stream" "${FORGED[@]}"
-expect "not pinned: AI usage"                      "200 api|/api/v1/ai/usage||false|||"                 "${APP}" /api/v1/ai/usage
-expect "not pinned: the model list"                "200 api|/api/v1/ai/models||false|||"                "${APP}" /api/v1/ai/models
-expect "not pinned: a proposal"                    "200 api|/api/v1/ai/script-proposals/${S}||false|||" "${APP}" "/api/v1/ai/script-proposals/${S}"
-expect "not pinned: the add-in sign-in"            "200 api|/api/v1/client-ai/auth/exchange||false|||"  "${APP}" /api/v1/client-ai/auth/exchange
-expect "not pinned: helper config"                 "200 api|/api/v1/helper/config||false|||"            "${APP}" /api/v1/helper/config
-expect "not pinned: legacy MCP SSE (#14366)"       "200 api|/api/v1/mcp/sse|||||"                       "${APP}" /api/v1/mcp/sse
+expect "not pinned: AI usage"                      "200 pool|/api/v1/ai/usage||false|||"                 "${APP}" /api/v1/ai/usage
+expect "not pinned: the model list"                "200 pool|/api/v1/ai/models||false|||"                "${APP}" /api/v1/ai/models
+expect "not pinned: a proposal"                    "200 pool|/api/v1/ai/script-proposals/${S}||false|||" "${APP}" "/api/v1/ai/script-proposals/${S}"
+expect "not pinned: the add-in sign-in"            "200 pool|/api/v1/client-ai/auth/exchange||false|||"  "${APP}" /api/v1/client-ai/auth/exchange
+expect "not pinned: helper config"                 "200 pool|/api/v1/helper/config||false|||"            "${APP}" /api/v1/helper/config
+expect "not pinned: legacy MCP SSE (#14366)"       "200 pool|/api/v1/mcp/sse|||||"                       "${APP}" /api/v1/mcp/sse
 expect "AI pin: no slot route carries an AI family" "${NOT_FOUND}"                                       "${APP}" "/i/api-2/api/v1/ai/sessions/${S}/messages"
 EDGE=edge-ai2
 expect "BREEZE_AI_SLOT=api-2: a chat message"      "200 api-2|/api/v1/ai/sessions/${S}/messages||false|||" "${APP}" "/api/v1/ai/sessions/${S}/messages"
 expect "BREEZE_AI_SLOT=api-2: attach"              "200 api-2|/api/v1/ai/sessions/${S}/stream|||||"  "${APP}" "/api/v1/ai/sessions/${S}/stream"
-expect "BREEZE_AI_SLOT=api-2: nothing else moves"  "200 api|/api/v1/ai/usage||false|||"                 "${APP}" /api/v1/ai/usage
+expect "BREEZE_AI_SLOT=api-2: nothing else moves"  "200 pool|/api/v1/ai/usage||false|||"                 "${APP}" /api/v1/ai/usage
 EDGE=edge
 
 # The cutover barrier holds on a slot route as on the route it stands for.

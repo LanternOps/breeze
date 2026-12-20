@@ -1,23 +1,26 @@
 import '@/lib/i18n';
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEVICE_STANDARD_BULK_ACTION_IDS, type DeviceSummary } from '@breeze/shared';
 
 import { navigateTo } from '@/lib/navigation';
-import DevicesPage from './DevicesPage';
+import DevicesPage, { HostedDeviceList, PinnedDeviceList } from './DevicesPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllDevices, fetchAllNetworkDevices, fetchAllManualAssets } from '../../lib/devicesFetch';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import type { DeviceListViewProps } from './list/DeviceListView';
 import { sendBulkCommand } from '../../services/deviceActions';
 import { showToast } from '../shared/Toast';
-import { encodeListFilter } from '../shared/list/useListHashState';
+import {
+  LINKED_PROFILE_COLLAPSE_STORAGE_KEY,
+  readLinkedProfileCollapsePreference,
+  writeLinkedProfileCollapsePreference,
+} from '../../lib/appearance';
 
-// The Devices page's two lists (#13852 W2c, W3a4): the new list is the
-// default and makes none of the old list's fleet-wide reads; `#list=classic`
-// (the page's overflow menu) shows the old list for one release.
+// The Devices page's list (#13852 W2c, W3a4, W3b): the new list is the only
+// list and makes none of the old list's fleet-wide reads.
 
 // Feature flags are evaluated at module load, so expose a mutable holder we can
 // flip per-test. Default the network arm ON here since most #1322 cases below
@@ -176,7 +179,8 @@ vi.mock('./ScriptPickerModal', () => ({
     ) : null,
 }));
 vi.mock('./AddDeviceModal', () => ({
-  default: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <div data-testid="add-device-modal-stub" /> : null),
+  default: ({ isOpen, initialSiteId }: { isOpen: boolean; initialSiteId?: string | null }) =>
+    isOpen ? <div data-testid="add-device-modal-stub" data-initial-site={initialSiteId ?? ''} /> : null,
 }));
 vi.mock('./AddNetworkAssetModal', () => ({
   default: ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) =>
@@ -239,12 +243,6 @@ vi.mock('./DeviceCard', () => ({
   ),
 }));
 
-
-vi.mock('./DeviceList', () => ({
-  default: ({ devices }: { devices: Array<{ id: string }> }) => (
-    <div data-testid="device-list" data-device-count={devices.length} />
-  ),
-}));
 
 // The new list is covered by its own suite; this stand-in records what the page hands it.
 const listView = vi.hoisted(() => ({ props: null as null | DeviceListViewProps }));
@@ -333,59 +331,6 @@ describe('DevicesPage — the new list is the default (#13852 W3a4)', () => {
     expect(fetchAllDevices).not.toHaveBeenCalled();
   });
 
-  it('#list=classic mounts the old list, which reads the whole fleet and never calls POST /devices/query', async () => {
-    setPreview('off');
-    history.replaceState(null, '', '/devices#list=classic');
-    render(<DevicesPage />);
-    expect(await screen.findByTestId('device-list')).toBeInTheDocument();
-    expect(fetchAllDevices).toHaveBeenCalled();
-    expect(urlsFetched()).toContain('/device-groups?includeMemberships=true');
-    expect(urlsFetched().some((url) => url.startsWith('/devices/query'))).toBe(false);
-    expect(screen.queryByTestId('device-list-v2-stub')).toBeNull();
-  });
-
-  it('the overflow menu switches to the old list and back, keeping the filter the new list wrote', async () => {
-    setPreview('off');
-    // The new list writes its keys and mirrors them to the old ones (C8).
-    const online = encodeListFilter({ operator: 'AND', conditions: [{ field: 'status', operator: 'equals', value: 'online' }] });
-    history.replaceState(null, '', `/devices#filters=${online}&class=network&filtersV2=${online}&deviceClass=network&sort=hostname.asc`);
-    render(<DevicesPage />);
-    await screen.findByTestId('device-list-v2-stub');
-
-    fireEvent.click(screen.getByTestId('devices-page-more'));
-    fireEvent.click(await screen.findByTestId('devices-page-use-classic-list'));
-    expect(await screen.findByTestId('device-list')).toBeInTheDocument();
-    expect(screen.queryByTestId('device-list-v2-stub')).toBeNull();
-    const classicHash = new URLSearchParams(window.location.hash.slice(1));
-    expect(classicHash.get('list')).toBe('classic');
-    expect(classicHash.get('filtersV2')).toBe(online);
-    expect(classicHash.get('deviceClass')).toBe('network');
-    expect(fetchAllDevices).toHaveBeenCalledTimes(1);
-
-    fireEvent.click(screen.getByTestId('devices-page-more'));
-    fireEvent.click(await screen.findByTestId('devices-page-use-new-list'));
-    expect(await screen.findByTestId('device-list-v2-stub')).toBeInTheDocument();
-    expect(screen.queryByTestId('device-list')).toBeNull();
-    const newHash = new URLSearchParams(window.location.hash.slice(1));
-    expect(newHash.has('list')).toBe(false);
-    // The new keys go, so the new list adopts what the old list last wrote.
-    expect(newHash.has('filters')).toBe(false);
-    expect(newHash.has('class')).toBe(false);
-    expect(newHash.get('filtersV2')).toBe(online);
-    expect(newHash.get('sort')).toBe('hostname.asc');
-  });
-
-  it('a link to #list=classic followed while the new list is shown switches to the old list', async () => {
-    setPreview('off');
-    render(<DevicesPage />);
-    await screen.findByTestId('device-list-v2-stub');
-    act(() => {
-      window.location.hash = 'list=classic';
-      window.dispatchEvent(new HashChangeEvent('hashchange'));
-    });
-    expect(await screen.findByTestId('device-list')).toBeInTheDocument();
-  });
-
   it('opening and closing a dialog keeps the new list\'s keys and the org in the hash', async () => {
     setPreview('off');
     history.replaceState(null, '', '/devices#filters=abc&page=3&size=50&orgId=org-1');
@@ -406,6 +351,18 @@ describe('DevicesPage — the new list is the default (#13852 W3a4)', () => {
     expect(await screen.findByTestId('network-asset-modal-close')).toBeInTheDocument();
   });
 
+  it('#add-device&site=<id> opens Add device on that site, and a plain #add-device on none (#14516)', async () => {
+    setPreview('off');
+    const site = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    history.replaceState(null, '', `/devices#add-device&site=${site}`);
+    render(<DevicesPage />);
+    expect((await screen.findByTestId('add-device-modal-stub')).getAttribute('data-initial-site')).toBe(site);
+    cleanup();
+    history.replaceState(null, '', '/devices#add-device');
+    render(<DevicesPage />);
+    expect((await screen.findByTestId('add-device-modal-stub')).getAttribute('data-initial-site')).toBe('');
+  });
+
   it.each([
     ['add-network-asset', 'network-asset-modal-close'],
     ['add-manual-asset', 'manual-asset-modal-stub'],
@@ -418,19 +375,6 @@ describe('DevicesPage — the new list is the default (#13852 W3a4)', () => {
     expect(await screen.findByTestId(testId)).toBeInTheDocument();
   });
 
-  it('the old list stays when a later hash write drops list=classic (a dialog clearing the hash)', async () => {
-    setPreview('off');
-    history.replaceState(null, '', '/devices#list=classic');
-    render(<DevicesPage />);
-    await screen.findByTestId('device-list');
-    act(() => {
-      window.location.hash = '';
-      window.dispatchEvent(new HashChangeEvent('hashchange'));
-    });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(screen.getByTestId('device-list')).toBeInTheDocument();
-    expect(screen.queryByTestId('device-list-v2-stub')).toBeNull();
-  });
 });
 
 describe('DevicesPage — device_list_v2 on', () => {
@@ -462,6 +406,25 @@ describe('DevicesPage — device_list_v2 on', () => {
     expect(screen.getByTestId('device-list-v2-stub')).toBeInTheDocument();
     act(() => listView.props!.onAccessDenied!(false));
     expect(screen.getByTestId('devices-page-import-rmm')).toBeInTheDocument();
+  });
+
+  // #14316: at 1024 px the full import label squeezed the title to four lines.
+  // jsdom has no layout; the browser check measured the boxes. This pins the
+  // responsive classes that check relied on.
+  it('the header keeps the title on one line at laptop width: short import label below xl, buttons do not shrink', async () => {
+    setPreview('on');
+    render(<DevicesPage />);
+    const importButton = await screen.findByTestId('devices-page-import-rmm');
+    // The full label stays the accessible name at every width.
+    expect(importButton).toHaveAccessibleName('Import custom fields from another RMM');
+    const shortLabel = within(importButton).getByText('Import');
+    const fullLabel = within(importButton).getByText('Import custom fields from another RMM');
+    expect(shortLabel).toHaveClass('xl:hidden');
+    expect(fullLabel).toHaveClass('hidden', 'xl:inline');
+    expect(fullLabel).not.toHaveClass('sm:inline');
+    const titleBlock = screen.getByTestId('devices-heading').parentElement!;
+    expect(titleBlock).toHaveClass('min-w-0', 'flex-1');
+    expect(importButton.parentElement).toHaveClass('shrink-0');
   });
 
   // #14309: POST /devices/manual, POST /devices/network and both custom-field
@@ -701,5 +664,75 @@ describe('DevicesPage — device_list_v2 on', () => {
     expect(screen.getByTestId('device-list-v2-stub')).toBeInTheDocument();
     expect(screen.queryByTestId('device-grid-header-strip')).toBeNull();
     expect(fetchAllDevices).not.toHaveBeenCalled();
+  });
+});
+
+// Multi-boot groups fold offline boot profiles out of sight, so only the lists
+// the earlier list drew them on do it: the Devices page and an organization's
+// Devices list (#14464). The setting that governs them is in the page's menu.
+describe('DevicesPage — multi-boot groups and "Collapse linked inactive profiles" (#14464)', () => {
+  const openMore = async () => {
+    fireEvent.click(screen.getByTestId('devices-page-more'));
+    return screen.findByTestId('devices-page-collapse-linked');
+  };
+
+  it('the Devices page and an organization\'s Devices list draw multi-boot groups; a hosted list does not', async () => {
+    setPreview('off');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    expect(listView.props!.multibootGroups).toBe(true);
+    cleanup();
+
+    listView.props = null;
+    render(<PinnedDeviceList orgId="org-1" orgName="Org One" list={{ testId: 'org-devices' }} />);
+    await screen.findByTestId('device-list-v2-stub');
+    expect(listView.props!.multibootGroups).toBe(true);
+    // A pinned list has no page header: its "More actions" menu is the toolbar's end (#14506).
+    expect(listView.props!.toolbarEnd).toBeTruthy();
+    cleanup();
+
+    listView.props = null;
+    render(<HostedDeviceList context={{ scope: 'all' }} list={{ testId: 'security-devices' }} />);
+    await screen.findByTestId('device-list-v2-stub');
+    expect(listView.props!.multibootGroups).toBe(false);
+    // A list that does not fold profiles gets no menu for the setting.
+    expect(listView.props!.toolbarEnd).toBeUndefined();
+  });
+
+  it('a pinned list forwards its preset to the list (#14516)', async () => {
+    setPreview('off');
+    const preset = { filter: { operator: 'AND' as const, conditions: [{ field: 'siteId', operator: 'equals' as const, value: 'site-1' }] }, label: 'Site: Main' };
+    render(<PinnedDeviceList orgId="org-1" orgName="Org One" list={{ testId: 'site-devices', preset }} />);
+    await screen.findByTestId('device-list-v2-stub');
+    expect(listView.props!.preset).toEqual(preset);
+  });
+
+  it('the overflow menu shows the stored setting, and choosing it stores the other value', async () => {
+    setPreview('off');
+    writeLinkedProfileCollapsePreference('off');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+
+    const item = await openMore();
+    expect(item).toHaveAttribute('role', 'menuitemcheckbox');
+    expect(item).toHaveTextContent('Collapse linked inactive profiles');
+    expect(item).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(item);
+    expect(readLinkedProfileCollapsePreference()).toBe('on');
+    expect(window.localStorage.getItem(LINKED_PROFILE_COLLAPSE_STORAGE_KEY)).toBe('on');
+
+    expect(await openMore()).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(screen.getByTestId('devices-page-collapse-linked'));
+    expect(readLinkedProfileCollapsePreference()).toBe('off');
+  });
+
+  it('follows a change made elsewhere (another tab or page) while open', async () => {
+    setPreview('off');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    expect(await openMore()).toHaveAttribute('aria-checked', 'true');
+    fireEvent.keyDown(screen.getByTestId('devices-page-collapse-linked'), { key: 'Escape' });
+    act(() => writeLinkedProfileCollapsePreference('off'));
+    expect(await openMore()).toHaveAttribute('aria-checked', 'false');
   });
 });

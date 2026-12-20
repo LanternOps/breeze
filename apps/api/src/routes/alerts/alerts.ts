@@ -16,6 +16,7 @@ import {
   alertNotifications,
   devices,
   organizations,
+  sites,
   tickets,
   ticketAlertLinks,
 } from '../../db/schema';
@@ -40,11 +41,11 @@ import { writeRouteAudit } from '../../services/auditEvents';
 import { publishEvent } from '../../services/eventBus';
 import { emitAlertStateFeedback } from '../../services/mlFeedbackEmitters';
 import { latestVerdictsForAlerts, projectAlertAiVerdictSummary } from '../../services/aiAgents/alertVerdicts';
-import { listAlertsSchema, resolveAlertSchema, suppressAlertSchema, unsuppressAlertSchema, bulkAlertActionSchema, type AlertSeverityValue, type AlertStatusValue } from './schemas';
+import { alertSummaryQuerySchema, listAlertsSchema, resolveAlertSchema, suppressAlertSchema, unsuppressAlertSchema, bulkAlertActionSchema, type AlertSeverityValue, type AlertStatusValue } from './schemas';
 import { escapeLikePattern, evaluateFilterInOrgs, FilterQueryTimeoutError, type FilterConditionGroup } from '../../services/filterEngine';
 import { checkRequestRule } from '../../services/requestRule';
 import { FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS, reportFilterPreviewTimeout } from '../../services/filterPreviewTimeout';
-import { getPagination, ensureOrgAccess, getAlertWithOrgCheck, alertSiteScopeCondition } from './helpers';
+import { getPagination, ensureOrgAccess, getAlertWithOrgCheck, alertSiteScopeCondition, alertDevicesJoinOn, alertOwnedBySiteCondition } from './helpers';
 import { fillStoredAlertCopy } from './alertCopy';
 import { enrichAlertSubjects } from '../../services/alertSubject';
 import { withAlertActorNames } from './actorNames';
@@ -288,6 +289,35 @@ function deviceFilterOrgIds(
   return [];
 }
 
+type AlertSiteFilter = { id: string; orgId: string };
+
+/**
+ * #14520 — resolves the `siteId` filter of the list and the summary. Site
+ * isolation is enforced here, not by RLS: a caller whose site allowlist does
+ * not name the site (an empty allowlist included) gets 403 before any read.
+ * The site is then read in the request's DB context, so a site outside the
+ * caller's tenancy, or in an organization the caller cannot access, is 404.
+ * The returned organization constrains every query alongside the site.
+ */
+async function resolveAlertSiteFilter(
+  siteId: string,
+  auth: { canAccessOrg: (orgId: string) => boolean },
+  perms: Pick<UserPermissions, 'allowedSiteIds'> | undefined,
+): Promise<{ site: AlertSiteFilter } | { error: string; status: 403 | 404 }> {
+  if (!perms || !canAccessSite(perms, siteId)) {
+    return { error: 'Access to this site denied', status: 403 };
+  }
+  const [site] = await db
+    .select({ id: sites.id, orgId: sites.orgId })
+    .from(sites)
+    .where(eq(sites.id, siteId))
+    .limit(1);
+  if (!site || !ensureOrgAccess(site.orgId, auth)) {
+    return { error: 'Site not found', status: 404 };
+  }
+  return { site };
+}
+
 // GET /alerts - List alerts with filters
 alertsRoutes.get(
   '/',
@@ -306,6 +336,14 @@ alertsRoutes.get(
 
     // Build conditions array
     const conditions: SQL[] = [];
+
+    let siteFilter: AlertSiteFilter | undefined;
+    if (query.siteId) {
+      const resolved = await resolveAlertSiteFilter(query.siteId, auth, perms);
+      if ('error' in resolved) return c.json({ error: resolved.error }, resolved.status);
+      siteFilter = resolved.site;
+      conditions.push(alertOwnedBySiteCondition(siteFilter));
+    }
 
     // Filter by org access based on scope
     if (auth.scope === 'organization') {
@@ -429,13 +467,16 @@ alertsRoutes.get(
 
     const whereCondition = conditions.length > 0 ? and(...conditions) : undefined;
 
-    // Get total count
+    // Get total count. A site filter joins devices exactly as the rows do, so
+    // the total always equals the rows (#14520).
     const countQuery = db
       .select({ count: sql<number>`count(*)` })
       .from(alerts);
-    const countResult = await (perms?.allowedSiteIds
-      ? countQuery.leftJoin(devices, eq(alerts.deviceId, devices.id)).where(whereCondition)
-      : countQuery.where(whereCondition));
+    const countResult = await (siteFilter
+      ? countQuery.leftJoin(devices, alertDevicesJoinOn()).where(whereCondition)
+      : perms?.allowedSiteIds
+        ? countQuery.leftJoin(devices, eq(alerts.deviceId, devices.id)).where(whereCondition)
+        : countQuery.where(whereCondition));
     const total = Number(countResult[0]?.count ?? 0);
 
     // Get alerts with device and rule info
@@ -475,7 +516,7 @@ alertsRoutes.get(
         orgName: organizations.name
       })
       .from(alerts)
-      .leftJoin(devices, and(eq(alerts.deviceId, devices.id), eq(alerts.orgId, devices.orgId)))
+      .leftJoin(devices, alertDevicesJoinOn())
       .leftJoin(alertRules, eq(alerts.ruleId, alertRules.id))
       .leftJoin(organizations, eq(alerts.orgId, organizations.id))
       .where(whereCondition)
@@ -567,9 +608,18 @@ alertsRoutes.get(
   '/summary',
   requireScope('organization', 'partner', 'system'),
   requireAlertRead,
+  zValidator('query', alertSummaryQuerySchema),
   async (c) => {
     const auth = c.get('auth');
-    const { orgId } = c.req.query();
+    const perms = c.get('permissions');
+    const { orgId, siteId } = c.req.valid('query');
+
+    let siteFilter: AlertSiteFilter | undefined;
+    if (siteId) {
+      const resolved = await resolveAlertSiteFilter(siteId, auth, perms);
+      if ('error' in resolved) return c.json({ error: resolved.error }, resolved.status);
+      siteFilter = resolved.site;
+    }
 
     // Build org filter based on scope
     let orgFilter: ReturnType<typeof eq> | undefined;
@@ -602,7 +652,14 @@ alertsRoutes.get(
       orgFilter = eq(alerts.orgId, orgId);
     }
 
-    const visibleFilter = and(orgFilter, alertSiteScopeCondition(c.get('permissions').allowedSiteIds));
+    const visibleFilter = and(
+      orgFilter,
+      alertSiteScopeCondition(perms.allowedSiteIds),
+      siteFilter ? alertOwnedBySiteCondition(siteFilter) : undefined,
+    );
+    // Same devices join as the list's rows when a site is named, so these
+    // counts equal the list's total for the same filter (#14520).
+    const devicesJoin = siteFilter ? alertDevicesJoinOn() : eq(alerts.deviceId, devices.id);
 
     // Get counts by severity (only active alerts)
     const severityCounts = await db
@@ -611,7 +668,7 @@ alertsRoutes.get(
         count: sql<number>`count(*)`
       })
       .from(alerts)
-      .leftJoin(devices, eq(alerts.deviceId, devices.id))
+      .leftJoin(devices, devicesJoin)
       .where(and(visibleFilter, eq(alerts.status, 'active')))
       .groupBy(alerts.severity);
 
@@ -622,7 +679,7 @@ alertsRoutes.get(
         count: sql<number>`count(*)`
       })
       .from(alerts)
-      .leftJoin(devices, eq(alerts.deviceId, devices.id))
+      .leftJoin(devices, devicesJoin)
       .where(visibleFilter)
       .groupBy(alerts.status);
 
@@ -630,7 +687,7 @@ alertsRoutes.get(
     const totalResult = await db
       .select({ count: sql<number>`count(*)` })
       .from(alerts)
-      .leftJoin(devices, eq(alerts.deviceId, devices.id))
+      .leftJoin(devices, devicesJoin)
       .where(visibleFilter);
 
     // Open (active + acknowledged) counts by severity: the Alerts page's
@@ -642,7 +699,7 @@ alertsRoutes.get(
         count: sql<number>`count(*)`
       })
       .from(alerts)
-      .leftJoin(devices, eq(alerts.deviceId, devices.id))
+      .leftJoin(devices, devicesJoin)
       .where(and(visibleFilter, inArray(alerts.status, ['active', 'acknowledged'])))
       .groupBy(alerts.severity);
 

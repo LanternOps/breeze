@@ -208,7 +208,6 @@
   "securityAntivirusPage": {
     "active": "Active",
     "antivirusCoverage": "Antivirus Coverage",
-    "atRisk": "At Risk",
     "coverage": "Coverage",
     "endpointProtectionStatusAcrossAllDevices": "Endpoint protection status across all devices",
     "inactive": "Inactive",
@@ -221,9 +220,11 @@
     "providerDistribution": "Provider Distribution",
     "realTime": "Real-time",
     "status": "Status",
+    "statusUnknown": "Unknown",
     "totalDevices": "Total Devices",
     "unknown": "Unknown",
     "unprotected": "Unprotected",
+    "updating": "Updating",
     "windows": "Windows"
   },
   "securityDeviceSecurityStatus": {
@@ -353,6 +354,7 @@
     "linux": "Linux",
     "luks": "LUKS",
     "zfs": "ZFS",
+    "other": "Other",
     "macos": "macOS",
     "method": "Method",
     "missing": "Missing",
@@ -2373,6 +2375,7 @@
       "os": "OS",
       "status": "Status"
     },
+    "windowsOnlyNotice": "Apply is only available for Windows baselines, so Preview Changes is turned off for this baseline.",
     "selectedDevices": "{{selected}} of {{total}} devices selected",
     "actions": {
       "previewChanges": "Preview Changes",

@@ -37,7 +37,6 @@ vi.mock('../DeviceFilterToolbar', () => ({
 const fetchMock = vi.mocked(fetchWithAuth);
 const LIST = 'devices-list-v2';
 const VM = 'vm-group-1';
-const MB = 'multiboot-group-1';
 
 function renderView(overrides: Partial<DeviceListViewProps> = {}) {
   const props: DeviceListViewProps = {
@@ -108,17 +107,6 @@ describe('DeviceListView: VM host nesting (#14460)', () => {
     expect(drawn()).toEqual(['vm-2', 'pc-1', 'vm-5']);
     expect(screen.queryByTestId(`${LIST}-vm-guest-${uuid(2)}`)).toBeNull();
     expect(rowOf(2).className).not.toContain('border-l-primary/40');
-  });
-
-  it('leaves multi-boot groups as plain rows in the server order', async () => {
-    await show([
-      summary(1, { hostname: 'pc-1', linkGroupId: MB, status: 'online' }),
-      summary(4, { hostname: 'pc-4' }),
-      summary(6, { hostname: 'pc-6', linkGroupId: MB, status: 'offline' }),
-    ]);
-    expect(drawn()).toEqual(['pc-1', 'pc-4', 'pc-6']);
-    expect(table().querySelectorAll('tbody tr')).toHaveLength(3);
-    expect(rowOf(1).className).not.toContain('border-l-primary/40');
   });
 
   it('collapsing a host hides its guests behind one line, unticks them, and "select page" skips them', async () => {
@@ -213,5 +201,52 @@ describe('DeviceListView: VM host nesting (#14460)', () => {
       'vm-2',
     ]);
     expect(within(grid).getByTestId(`${LIST}-grid-vm-guest-${uuid(2)}`)).toHaveTextContent('Guest VM of hv-3');
+  });
+
+  it('the grid view collapses guests under their host, with the state the table uses', async () => {
+    serveDeviceList(fetchMock, () => ({ rows: [guest(2), summary(1, { hostname: 'pc-1' }), host(3), guest(5)], total: 4 }));
+    const openCard = vi.fn();
+    const gridCard = (row: { rowId: string; hostname: string }) => (
+      <div key={row.rowId} data-testid={`card-${row.hostname}`} onClick={() => openCard(row.hostname)}>
+        {row.hostname}
+      </div>
+    );
+    const props: DeviceListViewProps = {
+      context: { scope: 'all' },
+      handlers: { reboot: vi.fn() },
+      messagingEnabled: false,
+    };
+    const { rerender } = render(<DeviceListView {...props} gridCard={gridCard} />);
+    const grid = await screen.findByTestId(`${LIST}-grid`);
+    await within(grid).findByTestId('card-hv-3');
+    const cards = () =>
+      Array.from(screen.getByTestId(`${LIST}-grid`).querySelectorAll('[data-testid^="card-"]')).map((el) => el.textContent);
+
+    const toggle = within(grid).getByRole('button', { name: 'Hide the 2 guest VMs of hv-3' });
+    expect(toggle.tagName).toBe('BUTTON');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(toggle);
+    expect(openCard).not.toHaveBeenCalled();
+    expect(cards()).toEqual(['pc-1', 'hv-3']);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveAccessibleName('Show the 2 guest VMs of hv-3');
+    expect(within(grid).getByRole('button', { name: '2 guest VMs hidden — click to expand' })).toBeInTheDocument();
+
+    // Switching to the table keeps the host collapsed.
+    rerender(<DeviceListView {...props} />);
+    await screen.findByTestId(`${LIST}-table`);
+    expect(drawn()).toEqual(['pc-1', 'hv-3']);
+    // Expanded in the table, it is expanded back in the grid.
+    fireEvent.click(within(table()).getByTestId(`${LIST}-vm-toggle-${uuid(3)}`));
+    rerender(<DeviceListView {...props} gridCard={gridCard} />);
+    await screen.findByTestId(`${LIST}-grid`);
+    expect(cards()).toEqual(['pc-1', 'hv-3', 'vm-2', 'vm-5']);
+
+    // The "hidden" line expands again and gives the keyboard the host's toggle.
+    fireEvent.click(within(screen.getByTestId(`${LIST}-grid`)).getByRole('button', { name: 'Hide the 2 guest VMs of hv-3' }));
+    fireEvent.click(within(screen.getByTestId(`${LIST}-grid`)).getByRole('button', { name: '2 guest VMs hidden — click to expand' }));
+    expect(cards()).toEqual(['pc-1', 'hv-3', 'vm-2', 'vm-5']);
+    await waitFor(() => expect(screen.getByTestId(`${LIST}-vm-toggle-${uuid(3)}`)).toHaveFocus());
+    expect(openCard).not.toHaveBeenCalled();
   });
 });

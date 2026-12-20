@@ -5,7 +5,7 @@ import {
   updateTicketSchema, changeTicketStatusSchema,
   assignTicketSchema, addTicketCommentSchema, listTicketsQuerySchema,
   ticketCategoryInputSchema, bulkTicketActionSchema, editCommentSchema, moveTicketOrgSchema,
-  createTicketFromChatSchema
+  createTicketFromChatSchema, TICKET_STATUS_TRANSITIONS
 } from './tickets';
 
 describe('ticket validators', () => {
@@ -139,6 +139,19 @@ describe('ticket validators', () => {
     expect(ok.success).toBe(true);
     if (ok.success) expect(ok.data.deviceId).toBe('3f2f1d8e-1111-4222-8333-444455556666');
     expect(listTicketsQuerySchema.safeParse({ deviceId: 'not-a-uuid' }).success).toBe(false);
+  });
+
+  // #14528: "Tickets on this site's devices" filters the queue by device site.
+  it('list query accepts a uuid siteId', () => {
+    const ok = listTicketsQuerySchema.safeParse({ siteId: '7a6b5c4d-3333-4444-8555-666677778888' });
+    expect(ok.success).toBe(true);
+    if (ok.success) expect(ok.data.siteId).toBe('7a6b5c4d-3333-4444-8555-666677778888');
+    expect(listTicketsQuerySchema.parse({}).siteId).toBeUndefined();
+  });
+
+  it('list query rejects a non-uuid siteId', () => {
+    expect(listTicketsQuerySchema.safeParse({ siteId: 'not-a-uuid' }).success).toBe(false);
+    expect(listTicketsQuerySchema.safeParse({ siteId: '' }).success).toBe(false);
   });
 
   it('listTicketsQuerySchema accepts slaState values', () => {
@@ -476,5 +489,18 @@ describe('W03 provenance keys are not on the staff HTTP schemas (#4176)', () => 
     expect(updated).not.toHaveProperty('deviceLinkSource');
     expect(updated).not.toHaveProperty('requesterVerification');
     expect(updated).not.toHaveProperty('deviceLinkConfirmedBy');
+  });
+});
+
+describe('TICKET_STATUS_TRANSITIONS', () => {
+  it('equals the server lifecycle table', () => {
+    expect(TICKET_STATUS_TRANSITIONS).toEqual({
+      new: ['open', 'pending', 'on_hold', 'resolved', 'closed'],
+      open: ['pending', 'on_hold', 'resolved', 'closed'],
+      pending: ['open', 'on_hold', 'resolved', 'closed'],
+      on_hold: ['open', 'pending', 'resolved', 'closed'],
+      resolved: ['open', 'closed'],
+      closed: ['open'],
+    });
   });
 });

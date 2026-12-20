@@ -208,7 +208,6 @@
   "securityAntivirusPage": {
     "active": "Actif",
     "antivirusCoverage": "Couverture antivirus",
-    "atRisk": "À risque",
     "coverage": "Couverture",
     "endpointProtectionStatusAcrossAllDevices": "État de la protection des terminaux sur tous les appareils",
     "inactive": "Inactif",
@@ -221,9 +220,11 @@
     "providerDistribution": "Distribution des fournisseurs",
     "realTime": "Temps réel",
     "status": "Statut",
+    "statusUnknown": "Inconnu",
     "totalDevices": "Nombre total d’appareils",
     "unknown": "Inconnu",
     "unprotected": "Non protégé",
+    "updating": "Mise à jour",
     "windows": "Windows"
   },
   "securityDeviceSecurityStatus": {
@@ -353,6 +354,7 @@
     "linux": "Linux",
     "luks": "LUKS",
     "zfs": "ZFS",
+    "other": "Autre",
     "macos": "macOS",
     "method": "Méthode",
     "missing": "Manquants",
@@ -2373,6 +2375,7 @@
       "os": "OS",
       "status": "Statut"
     },
+    "windowsOnlyNotice": "L'application n'est disponible que pour les références Windows ; l'aperçu des modifications est donc désactivé pour cette référence.",
     "selectedDevices": "{{selected}} de {{total}} dispositifs sélectionnés",
     "actions": {
       "previewChanges": "Aperçu des modifications",

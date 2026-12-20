@@ -71,7 +71,7 @@ import {
   parseBlockLocalInputResult,
   type BlockLocalInputState,
 } from '../lib/blockLocalInput';
-import { mediaClassName, scrollerClassName, type ViewScaling } from '../lib/displayScaling';
+import { mediaClassName, scrollerClassName, scaleCanvasCoords, type ViewScaling } from '../lib/displayScaling';
 import type { StatsSample } from '../lib/statsReporter';
 import { statsOverlayRows } from '../lib/statsOverlay';
 import { getTauriPrefsStore, loadDevicePrefs, loadKeyboardMode, saveDevicePrefs, saveKeyboardMode, type DevicePrefs } from '../lib/devicePrefs';
@@ -1942,17 +1942,8 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
     const canvas = canvasRef.current;
     if (!canvas) return { x: 0, y: 0 };
 
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
-
     // Clamped: pointer capture delivers moves from outside the canvas mid-drag.
-    const maxX = Math.max(0, Math.round(canvas.width / scale) - 1);
-    const maxY = Math.max(0, Math.round(canvas.height / scale) - 1);
-    return {
-      x: Math.max(0, Math.min(maxX, Math.round((clientX - rect.left) * scaleX / scale))),
-      y: Math.max(0, Math.min(maxY, Math.round((clientY - rect.top) * scaleY / scale))),
-    };
+    return scaleCanvasCoords(clientX, clientY, canvas.getBoundingClientRect(), canvas.width, canvas.height, scale);
   }, [scale, transport]);
 
   // ── Input: keyboard mode (W06, #8242) ──────────────────────────────

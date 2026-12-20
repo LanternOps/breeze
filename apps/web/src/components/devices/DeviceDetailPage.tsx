@@ -19,7 +19,7 @@ import ScriptPickerModal, {
 import MaintenanceModeDialog from "./MaintenanceModeDialog";
 import MoveDeviceOrgDialog from "./MoveDeviceOrgDialog";
 import { isInMaintenance } from "../../lib/maintenanceResource";
-import type { Device, DeviceStatus, OSType } from "./DeviceList";
+import type { Device, DeviceStatus, OSType } from "./deviceTypes";
 import { parseWakeAvailability } from "./deviceRowTransform";
 import type { DeviceActionOptions } from "./DeviceActions";
 import { restartBitLockerOptions } from "./restartBitLockerChoice";

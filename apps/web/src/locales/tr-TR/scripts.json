@@ -311,7 +311,10 @@
     "title": "Çalıştırma Geçmişi",
     "summary": "{{shown}} / {{total}} çalıştırma",
     "filters": {
-      "allStatus": "Tüm Durumlar"
+      "allStatus": "Tüm Durumlar",
+      "allTriggers": "Tüm tetikleyiciler",
+      "trigger": "Tetikleyici",
+      "triggerLoadedOnly": "Tetikleyici filtresi şimdiye kadar yüklenen çalıştırmaları kapsar. Daha eski çalıştırmalarda aramak için daha fazlasını yükleyin."
     },
     "status": {
       "success": "Başarılı",
@@ -366,7 +369,28 @@
     "notAdmitted_other": "{{count}} öneri kabul edilmedi",
     "summaryMore": "Gösterilen çalıştırma: {{shown}}. Daha eski çalıştırmalar mevcut.",
     "loading": "Yükleniyor…",
-    "noMatch": "Yüklenen çalıştırmaların hiçbiri bu durumda değil."
+    "noMatch": "Yüklenen çalıştırmaların hiçbiri bu durumda değil.",
+    "trigger": {
+      "label": "Tetikleyici",
+      "daily": "her gün {{time}}",
+      "schedule": "Zamanlama, {{when}}",
+      "scheduleBare": "Zamanlama",
+      "event": "Olay",
+      "webhook": "Webhook",
+      "manual": "Manuel",
+      "unknown": "Bilinmeyen tetikleyici",
+      "eventType": {
+        "cameOnline": "Çevrimiçi oldu",
+        "wentOffline": "Çevrimdışı oldu",
+        "enrolled": "Kaydedildi",
+        "alertTriggered": "Uyarı tetiklendi",
+        "alertResolved": "Uyarı çözüldü"
+      }
+    },
+    "counters": "Son 7 günde {{covered}} olay karşılandı, {{dropped}} olay düşürüldü",
+    "countersUnavailable": "Atılan olay sayıları şu anda kullanılamıyor.",
+    "rateLimitWarning": "Son bir günde hız sınırı nedeniyle olaylar düşürüldü",
+    "rateLimitNote": "Olay tetikleyicileri hız sınırına tabidir. Sınırı aşan olaylar düşürülür ve çalıştırma geçmişinde sayılır."
   },
   "automationsPage": {
     "fallback": {

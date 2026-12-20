@@ -139,7 +139,9 @@ import { checkMcpOrigin } from '../services/corsPolicy';
 import { type McpToolExecutionLedgerHandle } from '../services/mcpToolExecutionLedger';
 import { McpExecutionOrgError, mcpExecutionOrgRpcError, resolveMcpExecutionContext, resolveMcpExecutionOrgId } from './mcpExecutionOrg';
 import { getRedis } from '../services/redis';
-import { forgetSseSessionOwner, recordSseSessionOwner, findSseSessionHeldElsewhere } from '../services/mcpSseSessionOwner';
+import {
+  forgetSseSessionOwner, recordSseSessionOwner, findSseSessionHeldElsewhere, SSE_KEEPALIVE_INTERVAL_MS,
+} from '../services/mcpSseSessionOwner';
 import { rateLimiter } from '../services/rate-limit';
 import { getTrustedClientIp } from '../services/clientIp';
 import { enforceIpAllowlist, IP_NOT_ALLOWED_BODY, isBlocked } from '../services/ipAllowlist';
@@ -609,15 +611,21 @@ mcpServerRoutes.get(
         data: messageUrl
       });
 
-      // Send keepalive pings
+      // Send keepalive pings. Each one that reaches the stream also renews the
+      // owner record (#14376); a renewal that lands after the stream closed is
+      // deleted again, so it cannot outlive the stream.
       keepalive = setInterval(async () => {
         try {
           await stream.writeSSE({ event: 'ping', data: '' });
         } catch (err) {
           console.warn('[MCP] SSE keepalive failed, closing session:', sessionId, err);
           cleanup();
+          return;
         }
-      }, 30_000);
+        if (!alive) return;
+        await recordSseSessionOwner(sessionId, principalKey);
+        if (!alive) forgetSseSessionOwner(sessionId);
+      }, SSE_KEEPALIVE_INTERVAL_MS);
 
       try {
         while (alive) {

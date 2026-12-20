@@ -199,8 +199,8 @@ import { createLatestFrameRunner } from '../services/latestFrameRunner';
 import { sniffCommandId, sniffTerminalMessageType } from '../services/agentWsTerminalMessageSniff';
 import { registerConnectedAgentSource } from '../services/capacityMetrics';
 import { registerLocalAgentSockets } from '../services/localAgentSockets';
-import { agentReturnedHere } from '../services/agentReconnectGrace';
-import { deliverAgentStop, noteAgentStopAnswer } from '../services/agentStopDelivery';
+import { agentOnlineWriteSettled, agentReconnectedHere } from '../services/agentReconnectGrace';
+import { deliverAgentStopUntilTaken, noteAgentStopAnswer } from '../services/agentStopDelivery';
 import { apiSlotsConfigured } from '../services/apiSlots';
 import { agentSocketEnded, endRemoteSessionsOnAgentMove } from './agentMoveTeardown';
 import {
@@ -283,17 +283,18 @@ async function updateTunnelSessionForAuthenticatedDevice(
 const OPEN_TUNNEL_STATUSES = ['pending', 'connecting', 'active'] as const satisfies readonly TunnelSessionStatus[];
 
 /**
- * With slots configured, a result of the agent that comes late must not rewrite
- * how, when and why a tunnel ended: the page around it reads the reason
- * (#13656 W3b). With none, the statement of these results is unchanged.
+ * A result of the agent that comes late must not rewrite how, when and why a
+ * tunnel ended: the first verdict stands (#13656 W3b; with one process too
+ * since #14399 item 7). The page around a tunnel reads the reason.
  */
-function firstVerdictOnly(): typeof OPEN_TUNNEL_STATUSES | undefined {
-  return apiSlotsConfigured() ? OPEN_TUNNEL_STATUSES : undefined;
-}
+const FIRST_VERDICT_ONLY = OPEN_TUNNEL_STATUSES;
 
-/** With slots configured, whether this is a tunnel of the device and it has ended. False for a row not committed yet. */
+/**
+ * Whether this is a tunnel of the device and it has ended. False for a row not
+ * committed yet. Asked only when a guarded update matched nothing, to tell a
+ * late result from a refused one.
+ */
 async function isEndedTunnelOfDevice(tunnelId: string, authenticatedDeviceId: string): Promise<boolean> {
-  if (!apiSlotsConfigured()) return false;
   const [row] = await withSystemDbAccessContext(() =>
     db
       .select({ status: tunnelSessions.status })
@@ -1997,7 +1998,7 @@ export async function processOrphanedCommandResult(
           status: 'failed',
           errorMessage: result.error || result.stderr || 'Agent failed to open tunnel',
           endedAt: new Date(),
-        }, firstVerdictOnly());
+        }, FIRST_VERDICT_ONLY);
         if (!updated) {
           if (await isEndedTunnelOfDevice(tunnelId, authenticatedDeviceId)) return;
           console.warn(
@@ -2024,11 +2025,11 @@ export async function processOrphanedCommandResult(
           // Register ownership so agent binary frames are accepted
           // and early data can be buffered before the browser connects.
           registerTunnelOwnership(tunnelId, agentId, updated.deviceId);
-        } else if (await isEndedTunnelOfDevice(tunnelId, authenticatedDeviceId)) {
-          // The tunnel was closed while the agent was still connecting it. The
+        } else if (apiSlotsConfigured() && await isEndedTunnelOfDevice(tunnelId, authenticatedDeviceId)) {
+          // With slots: the tunnel was closed while the agent was still connecting it. The
           // agent then drops the close and finishes the open, so nothing would
           // end it. Not the id of the first close: the agent runs an id once.
-          deliverAgentStop(agentId, { id: `tun-close-${tunnelId}-late`, type: 'tunnel_close', payload: { tunnelId } });
+          deliverAgentStopUntilTaken(agentId, { id: `tun-close-${tunnelId}-late`, type: 'tunnel_close', payload: { tunnelId } });
         } else {
           console.warn(
             `[AgentWs] Rejected tunnel ${tunnelId} open success from agent ${agentId}: ` +
@@ -2057,7 +2058,7 @@ export async function processOrphanedCommandResult(
         status: 'disconnected',
         endedAt: new Date(),
         errorMessage: result.error || null,
-      }, firstVerdictOnly());
+      }, FIRST_VERDICT_ONLY);
       if (!updated) {
         if (await isEndedTunnelOfDevice(tunnelId, authenticatedDeviceId)) return;
         console.warn(
@@ -3722,7 +3723,13 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
       // Tunnels survive a socket reconnect; a later drop starts a new grace.
       noteTunnelAgentReconnected(agentId);
       // The same for every other session, with slots configured (#13656 W3b).
-      agentReturnedHere(agentId);
+      // Until this socket's online write settles (bounded), the periodic check
+      // of a viewer socket leaves the device row's offline to the grace (#14399 item 1).
+      const returned = agentReconnectedHere(agentId);
+      void markedOnline.then(
+        () => agentOnlineWriteSettled(agentId, returned),
+        () => agentOnlineWriteSettled(agentId, returned),
+      );
       console.log(`Agent ${agentId} connected via WebSocket. Active connections: ${activeConnections.size}`);
 
       // Update device status under tenant DB context. Pending commands are

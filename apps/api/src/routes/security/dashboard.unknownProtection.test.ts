@@ -133,3 +133,23 @@ describe('GET /dashboard — unknown AV / firewall state', () => {
     expect(byId.other).toMatchObject({ providerName: 'Other', deviceCount: 1 });
   });
 });
+
+describe('GET /dashboard: antivirus card agrees with the antivirus status (#14548)', () => {
+  it('counts exactly what computeAntivirusStatus gives each device', async () => {
+    const { computeAntivirusStatus } = await import('./helpers');
+    const rows = [
+      statusRow({ deviceId: 'a', realTimeProtection: true }),
+      statusRow({ deviceId: 'b', realTimeProtection: true, firewallEnabled: false, deviceState: 'offline' }),
+      statusRow({ deviceId: 'c', realTimeProtection: false }),
+      statusRow({ deviceId: 'd', realTimeProtection: true, threatCount: 3 }),
+      statusRow({ deviceId: 'e', realTimeProtection: null }),
+    ];
+    listStatusRowsMock.mockResolvedValue(rows);
+    const res = await buildApp().request('/security/dashboard');
+    const { data } = await res.json();
+    const expected = { protected: 0, unprotected: 0, unknown: 0 };
+    for (const r of rows) expected[computeAntivirusStatus(r as never)] += 1;
+    expect(expected).toEqual({ protected: 2, unprotected: 2, unknown: 1 });
+    expect(data.antivirus).toEqual(expected);
+  });
+});

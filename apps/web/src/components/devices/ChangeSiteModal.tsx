@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { X, Loader2, MapPin } from "lucide-react";
-import type { Device } from "./DeviceList";
+import type { Device } from "./deviceTypes";
 import { Dialog } from "../shared/Dialog";
 import { fetchWithAuth } from "../../stores/auth";
 import { fetchAllSites } from "@/lib/fetchAllSites";

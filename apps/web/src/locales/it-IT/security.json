@@ -208,7 +208,6 @@
   "securityAntivirusPage": {
     "active": "Attivo",
     "antivirusCoverage": "Copertura antivirus",
-    "atRisk": "A rischio",
     "coverage": "Copertura",
     "endpointProtectionStatusAcrossAllDevices": "Stato della protezione endpoint su tutti i dispositivi",
     "inactive": "Inattivo",
@@ -221,9 +220,11 @@
     "providerDistribution": "Distribuzione provider",
     "realTime": "In tempo reale",
     "status": "Stato",
+    "statusUnknown": "Sconosciuto",
     "totalDevices": "Dispositivi totali",
     "unknown": "Sconosciuto",
     "unprotected": "Non protetto",
+    "updating": "In aggiornamento",
     "windows": "Windows"
   },
   "securityDeviceSecurityStatus": {
@@ -353,6 +354,7 @@
     "linux": "Linux",
     "luks": "LUKS",
     "zfs": "ZFS",
+    "other": "Altro",
     "macos": "macOS",
     "method": "Metodo",
     "missing": "Mancante",
@@ -2373,6 +2375,7 @@
       "os": "OS",
       "status": "Stato"
     },
+    "windowsOnlyNotice": "L'applicazione è disponibile solo per le baseline Windows, quindi l'anteprima delle modifiche è disattivata per questa baseline.",
     "selectedDevices": "{{selected}} di {{total}} dispositivi selezionati",
     "actions": {
       "previewChanges": "Anteprima modifiche",

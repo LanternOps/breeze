@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Shield } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { Device } from '../DeviceList';
+import type { Device } from '../deviceTypes';
 import { useDeviceIsolation } from './useDeviceIsolation';
 import { releaseEligibility, startEligibility, refusalKey } from './isolationEligibility';
 import IsolateDialog from './IsolateDialog';

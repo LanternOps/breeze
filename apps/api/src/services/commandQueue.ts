@@ -517,6 +517,9 @@ const AUDITED_COMMANDS: Set<string> = new Set([
   CommandTypes.SCRIPT_CANCEL,
   CommandTypes.PATCH_SCAN,
   CommandTypes.INSTALL_PATCHES,
+  // #14130: a verify can run a restore install as SYSTEM; a repair installs.
+  CommandTypes.VERIFY_PACKAGES,
+  CommandTypes.REPAIR_PACKAGE,
   CommandTypes.ROLLBACK_PATCHES,
   CommandTypes.SOFTWARE_INSTALL,
   CommandTypes.SOFTWARE_UNINSTALL,

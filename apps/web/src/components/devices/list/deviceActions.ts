@@ -55,7 +55,7 @@ import {
   Monitor, Package, Pencil, Power, RotateCcw, Send, Server, Shield, ShieldCheck, Terminal,
   Trash2, Zap, type LucideIcon,
 } from 'lucide-react';
-import type { Device, DeviceStatus } from '../DeviceList';
+import type { Device, DeviceStatus } from '../deviceTypes';
 import {
   CONFIRM_REQUIRED_BULK_COMMANDS,
   DECOMMISSION_BLOCKED_BULK_ACTIONS,
@@ -143,7 +143,7 @@ export const DEVICE_ACTION_PERMISSIONS: Record<
   'reboot-safe-mode': { resource: 'devices', action: 'execute' },
   shutdown: { resource: 'devices', action: 'execute' },
   lock: { resource: 'devices', action: 'execute' },
-  // The API also requires tickets:write. DeviceListView checks it and the dialog shows a server refusal.
+  // The API also requires tickets:write: useCanStartChat checks it, and the dialog states any server refusal.
   [START_CHAT_ACTION_ID]: { resource: 'endpoint_messages', action: 'send' },
   'send-message': { resource: 'endpoint_messages', action: 'send' },
   'run-script': { resource: 'scripts', action: 'execute' }, // POST /scripts/:id/execute
@@ -444,10 +444,11 @@ function rowOnlyActions(t: DeviceTranslation): Record<RowOnlyDeviceActionId, Spe
       visibleFor: isAgent,
       appliesTo: () => true,
     },
+    // The server refuses Start chat on a removed or quarantined device (#14316).
     [START_CHAT_ACTION_ID]: {
       label: t('devices:startChat.menuLabel'),
       surfaces: ['row', 'record'],
-      visibleFor: (row) => isAgent(row) && !isRemoved(row),
+      visibleFor: (row) => isAgent(row) && !isRemoved(row) && row.status !== 'quarantined',
       appliesTo: () => true,
     },
     // A live session needs a connected agent.

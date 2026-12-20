@@ -128,6 +128,8 @@ export function criticalAutoApproveRing(deferralDays = 0): RingConfig {
     categoryRules: [],
     autoApprove: { enabled: true, severities: ['critical'], deferralDays },
     deferralDays,
+    holdFailingVersions: true,
+    restorePreviousOnMissing: true,
   };
 }
 

@@ -311,7 +311,10 @@
     "title": "Historique d’exécution",
     "summary": "{{shown}} sur {{total}} exécutions",
     "filters": {
-      "allStatus": "Tous les statuts"
+      "allStatus": "Tous les statuts",
+      "allTriggers": "Tous les déclencheurs",
+      "trigger": "Déclencheur",
+      "triggerLoadedOnly": "Le filtre de déclencheur porte sur les exécutions chargées jusqu'ici. Chargez-en davantage pour chercher dans les exécutions plus anciennes."
     },
     "status": {
       "success": "Réussi",
@@ -366,7 +369,28 @@
     "notAdmitted_other": "{{count}} propositions non admises",
     "summaryMore": "Exécutions affichées : {{shown}}. Des exécutions plus anciennes sont disponibles.",
     "loading": "Chargement…",
-    "noMatch": "Aucune exécution chargée n'a ce statut."
+    "noMatch": "Aucune exécution chargée n'a ce statut.",
+    "trigger": {
+      "label": "Déclencheur",
+      "daily": "tous les jours à {{time}}",
+      "schedule": "Planification, {{when}}",
+      "scheduleBare": "Planification",
+      "event": "Événement",
+      "webhook": "Webhook",
+      "manual": "Manuel",
+      "unknown": "Déclencheur inconnu",
+      "eventType": {
+        "cameOnline": "Passé en ligne",
+        "wentOffline": "Passé hors ligne",
+        "enrolled": "Inscrit",
+        "alertTriggered": "Alerte déclenchée",
+        "alertResolved": "Alerte résolue"
+      }
+    },
+    "counters": "{{covered}} événements couverts, {{dropped}} abandonnés au cours des 7 derniers jours",
+    "countersUnavailable": "Le nombre d'événements abandonnés n'est pas disponible pour le moment.",
+    "rateLimitWarning": "La limite de débit a fait abandonner des événements au cours du dernier jour",
+    "rateLimitNote": "Les déclencheurs d'événements sont soumis à une limite de débit. Les événements au-delà de la limite sont abandonnés et comptés dans l'historique des exécutions."
   },
   "automationsPage": {
     "fallback": {

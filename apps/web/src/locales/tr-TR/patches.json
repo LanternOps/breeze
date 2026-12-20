@@ -1,6 +1,7 @@
 {
   "patchApprovalModal": {
     "title": "Yamayı İncele",
+    "unapproveTitle": "Yama onayını kaldır",
     "close": "Kapat",
     "cancel": "İptal",
     "deferUntil": "Ertele",
@@ -404,7 +405,8 @@
       "patches": "Yamalar",
       "vendorUpdates": "Üretici güncellemeleri",
       "jobs": "İşler",
-      "updateRings": "Zilleri Güncelle"
+      "updateRings": "Zilleri Güncelle",
+      "missingApps": "Eksik uygulamalar"
     },
     "actions": {
       "runScan": "Taramayı Çalıştır",
@@ -540,7 +542,11 @@
       "all_managed_by_vendor_updates": "Atlandı: bu cihazdaki bekleyen tüm güncellemeler Üretici güncellemeleri tarafından yönetiliyor, onay gerekmiyor.",
       "requested_patches_not_eligible": "Atlandı: bu iş için seçilen güncellemelerin hiçbiri, geçerli güncelleme ilkesine göre bu cihaza yüklenemez.",
       "invalid_patch_ids": "Atlandı: bu iş için seçilen güncellemelerin listesi geçerli değildi, bu nedenle hiçbir şey yüklenmedi.",
-      "requested_patches_no_longer_eligible": "Teslimden önce iptal edildi: bu iş için seçilen güncellemelerden en az biri artık bu cihaz için uygun değil. Hâlâ uygun olanları yüklemek için yüklemeyi yeniden çalıştırın."
+      "requested_patches_no_longer_eligible": "Teslimden önce iptal edildi: bu iş için seçilen güncellemelerden en az biri artık bu cihaz için uygun değil. Hâlâ uygun olanları yüklemek için yüklemeyi yeniden çalıştırın.",
+      "held_version": "Atlandı: bu cihaza sunulan sürüm tutuluyor, bu yüzden yüklenmedi.",
+      "agent_too_old_for_held_package": "Atlandı: bu paketin tutulan bir sürümü var ve cihazın aracısı hangi sürümü yükleyeceğini denetleyemeyecek kadar eski. Yüklemek için aracıyı güncelleyin.",
+      "all_patches_held": "Atlandı: bu cihaz için onaylanan tüm güncellemeler tutuluyor veya tutulan sürümleri denetlemek için daha yeni bir aracı gerektiriyor.",
+      "held_versions_changed": "Gönderimden önce iptal edildi: bu yüklemedeki bir paketin sürümü kuyruğa alındıktan sonra tutuldu. Güncel tutulan sürümleri göndermek için yüklemeyi yeniden çalıştırın."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Yeniden başlatma tutuldu: aracı, BitLocker’ı askıya almak için çok eski. Aracıyı güncelleyin veya cihazı BitLocker’ı askıya almadan yeniden başlatın.",
@@ -768,5 +774,38 @@
     },
     "pickOrganizationToRefresh": "Değerlendiriliyor olarak görünen cihazların üretici güncelleme politikasını belirlemek için bir kuruluş seçin.",
     "refreshError": "Üretici güncelleme durumları yenilenemedi. Sayılar kullanılamıyor."
+  },
+  "missingApps": {
+    "presetLabel": "Güncellemeden sonra eksik uygulama",
+    "empty": "Güncellemeden sonra uygulaması eksik olan cihaz yok."
+  },
+  "brokenInstall": {
+    "title": "{{name}}, {{failedVersion}} sürümüne güncellemeden sonra eksik (önceki sürüm {{fromVersion}}).",
+    "titleNoPrevious": "{{name}}, {{failedVersion}} sürümüne güncellemeden sonra eksik.",
+    "restoreFailed": "Breeze {{fromVersion}} sürümünü geri yüklemeyi denedi ve başaramadı.",
+    "loadFailed": "Bu cihazda eksik uygulamalar denetlenemedi.",
+    "actions": {
+      "reinstall": "{{fromVersion}} sürümünü yeniden yükle",
+      "latest": "En son sürümü yükle",
+      "recheck": "Yeniden denetle",
+      "dismiss": "Yoksay"
+    },
+    "dismissConfirm": {
+      "title": "Bu uyarı yoksayılsın mı?",
+      "message": "Uygulamanın kaldırılması amaçlanmıştı."
+    },
+    "toasts": {
+      "repairQueued": "Yeniden yükleme sıraya alındı. Cihaz sonucu bildirecek.",
+      "recheckQueued": "Yeniden denetleme sıraya alındı. Cihaz sonucu bildirecek.",
+      "dismissed": "Yoksayıldı."
+    },
+    "errors": {
+      "agentTooOld": "Buradan onarmak için bu cihazdaki Breeze aracısını güncelleyin.",
+      "mfaRequired": "Yeniden yükleme veya yeniden denetleme, iki adımlı doğrulamayla açılmış bir oturum gerektirir. İkinci faktörünüzle yeniden oturum açın.",
+      "notOpen": "Bu uyarı zaten kapatıldı.",
+      "previousVersionUnknown": "Cihazın güncellemeden önceki sürümü bilinmiyor. Bunun yerine en son sürümü yükleyin.",
+      "failed": "İşlem başarısız oldu. Yeniden deneyin."
+    },
+    "refreshFailed": "Bu liste yenilenemedi. Gösterilenler güncel olmayabilir."
   }
 }

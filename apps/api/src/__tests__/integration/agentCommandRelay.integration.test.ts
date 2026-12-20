@@ -88,9 +88,15 @@ function agentId(label: string): string {
   return `agent-int-${RUN}-${label}`;
 }
 
-function installFakeSocket(id: string): string[] {
+/** `connectionToken`: the socket's own, which its presence lease names (as in production). Random when absent. */
+function installFakeSocket(id: string, connectionToken?: string): string[] {
   const frames: string[] = [];
-  __installAgentSocketForTest(id, { readyState: 1, send: (data: string) => frames.push(data) });
+  if (connectionToken === undefined) {
+    __installAgentSocketForTest(id, { readyState: 1, send: (data: string) => frames.push(data) });
+  } else {
+    registerConnection(id, { readyState: 1, send: (data: string) => frames.push(data) },
+      { partnerId: 'test-partner', trustState: 'trusted', connectionToken });
+  }
   return frames;
 }
 
@@ -160,7 +166,7 @@ describe('agent command relay — real Redis (wave 3.5b, #4084)', () => {
 
   it('forced-relay E2E: exactly one frame reaches the agent, byte-identical to the command', async () => {
     const id = agentId('e2e-1');
-    const frames = installFakeSocket(id);
+    const frames = installFakeSocket(id, 't-int');
     await setAgentPresence(id, { instanceId: INSTANCE_ID, connectionToken: 't-int' });
     await startConsumer();
 

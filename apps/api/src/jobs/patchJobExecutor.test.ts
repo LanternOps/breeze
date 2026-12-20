@@ -108,9 +108,15 @@ vi.mock('../db/schema', () => ({
     id: 'patchPolicies.id',
     kind: 'patchPolicies.kind',
   },
+  devicePatches: {
+    deviceId: 'devicePatches.deviceId',
+    patchId: 'devicePatches.patchId',
+    availableVersion: 'devicePatches.availableVersion',
+  },
   devices: {
     id: 'devices.id',
     orgId: 'devices.orgId',
+    agentVersion: 'devices.agentVersion',
   },
   deviceCommands: {},
 }));
@@ -145,6 +151,12 @@ vi.mock('../services/dispatchDeviceCommand', () => ({
 
 // A redelivered device job looks for an install it already sent. None by
 // default; the redelivery tests below set the answer.
+// #14423: the retried task's release of a stranded restart is a DB write of its own (integration-tested); here only
+// whether it is asked for.
+vi.mock('../services/patchJobFinalizer', async (importActual) => ({
+  ...await importActual<typeof import('../services/patchJobFinalizer')>(),
+  releaseStrandedPatchRestart: vi.fn(async () => 0),
+}));
 vi.mock('../services/patchInstallRedelivery', () => ({
   findEarlierPatchInstall: vi.fn(async () => ({ kind: 'none' })),
 }));
@@ -156,6 +168,13 @@ vi.mock('../services/commandOfflinePolicy', () => ({
 vi.mock('../services/commandCancelPropagation', () => ({
   cancelDeviceCommands: vi.fn(async () => []),
 }));
+
+// #14133: the install payload helper reads holds; a test that names a winget patch sets them.
+const { loadHeldMock } = vi.hoisted(() => ({ loadHeldMock: vi.fn() }));
+vi.mock('../services/patchHolds/resolver', async () => {
+  const match = await vi.importActual<typeof import('../services/patchHolds/match')>('../services/patchHolds/match');
+  return { ...match, loadHeldVersions: (...a: unknown[]) => loadHeldMock(...a) };
+});
 
 vi.mock('../services/sentry', () => ({
   captureException: vi.fn(),
@@ -185,6 +204,7 @@ import { dispatchDeviceCommand } from '../services/dispatchDeviceCommand';
 import { cancelDeviceCommands } from '../services/commandCancelPropagation';
 import { evaluateRebootPolicy, executeReboot } from '../services/patchRebootHandler';
 import { findEarlierPatchInstall } from '../services/patchInstallRedelivery';
+import { releaseStrandedPatchRestart } from '../services/patchJobFinalizer';
 
 function createSelectChain(rows: any[] = []) {
   const chain: any = {};
@@ -208,6 +228,8 @@ function createUpdateChain(returnedRows: any[] = []) {
 function createWhereSelectChain(rows: any[] = []) {
   const chain: any = {};
   chain.from = vi.fn(() => chain);
+  // The install's patch-record read joins this device's device_patches row (#14129).
+  chain.leftJoin = vi.fn(() => chain);
   chain.where = vi.fn(() => Promise.resolve(rows));
   return chain;
 }
@@ -840,6 +862,23 @@ describe('patch job executor queueing', () => {
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('ringFeatureUpdates'), expect.any(String));
     expect(captureException).toHaveBeenCalled();
     warnSpy.mockRestore();
+  });
+
+  it('threads the ring outcome switches to the evaluator; a job frozen without them means on (#14133)', async () => {
+    await runDeviceJobWithPatches({
+      ringId: null, autoApprove: {}, apps: [],
+      ringHoldFailingVersions: false, ringRestorePreviousOnMissing: false,
+    });
+    expect(resolveApprovedPatchesForDevice).toHaveBeenLastCalledWith(
+      'device-1', 'org-1',
+      expect.objectContaining({ holdFailingVersions: false, restorePreviousOnMissing: false }),
+    );
+
+    await runDeviceJobWithPatches({ ringId: null, autoApprove: {}, apps: [] });
+    expect(resolveApprovedPatchesForDevice).toHaveBeenLastCalledWith(
+      'device-1', 'org-1',
+      expect.objectContaining({ holdFailingVersions: true, restorePreviousOnMissing: true }),
+    );
   });
 
   it('leaves ringAppRules undefined without a warning when the key is absent (pre-#8184 job)', async () => {
@@ -1565,7 +1604,8 @@ describe('post-patch reboot policy is independent of overall job success (#4228)
     expect(executeReboot).toHaveBeenCalledWith(
       'device-1',
       'Installed patch requires reboot',
-      { expectedOrgId: 'org-1', windowEndsAt: null, patchJobId: 'job-1' },
+      // #14423: written through the task's transaction, pushed after it commits.
+      { expectedOrgId: 'org-1', windowEndsAt: null, patchJobId: 'job-1', deferDelivery: true },
     );
   });
 
@@ -1601,7 +1641,7 @@ describe('post-patch reboot policy is independent of overall job success (#4228)
     expect(executeReboot).toHaveBeenCalledWith(
       'device-1',
       'In active maintenance window',
-      { expectedOrgId: 'org-1', windowEndsAt, patchJobId: 'job-1' },
+      { expectedOrgId: 'org-1', windowEndsAt, patchJobId: 'job-1', deferDelivery: true },
     );
   });
 
@@ -1923,6 +1963,40 @@ describe('per-patch patch_job_results status is not collapsed to the batch statu
     expect(insertedRows).toHaveLength(3);
     expect(insertedRows.every((r: any) => r.status === 'skipped' && r.errorMessage === 'device_moved_org')).toBe(true);
     expect(result).toMatchObject({ success: false, applied: true });
+  });
+
+  // #14133: on the synchronous (online) path a refused patch's skipped row is written once, AFTER
+  // the finalizer's own rows; written before, the device's only rows would be terminal and the
+  // finalizer's double-write fence would drop the agent's result.
+  it('writes a held patch\'s skipped row once, after the finalizer records the installed one', async () => {
+    loadHeldMock.mockResolvedValue(new Map([['winget:zoom.zoom', [{
+      provider: 'winget', packageId: 'Zoom.Zoom', version: '6.4.1', origin: 'partner_manual', reasonCode: 'manual', expiresAt: null,
+    }]]]));
+    const insertedRows: any[] = [];
+
+    const result: any = await runDeviceExecution({
+      approvedPatches: [
+        { patchId: 'patch-1', externalId: 'KB5000001', requiresReboot: false },
+        // The device row carries no agent version, so the agent cannot check holds itself.
+        { patchId: 'patch-w', externalId: 'winget:Zoom.Zoom', requiresReboot: false },
+      ],
+      command: agentCommandRow({
+        success: true,
+        installedCount: 1,
+        failedCount: 0,
+        rebootRequired: false,
+        results: [{ id: 'patch-1', externalId: 'KB5000001', status: 'installed', rebootRequired: false }],
+      }),
+      insertedRows,
+    });
+
+    expect(result).toMatchObject({ applied: true });
+    const payload = vi.mocked(dispatchDeviceCommand).mock.calls[0]![0].payload as any;
+    expect(payload.patchIds).toEqual(['patch-1']);
+    expect(insertedRows.map((r: any) => [r.patchId, r.status, r.errorMessage ?? null])).toEqual([
+      ['patch-1', 'completed', null],
+      ['patch-w', 'skipped', 'agent_too_old_for_held_package'],
+    ]);
   });
 
   it('records a mixed batch (one failed, two installed) with per-patch status, not all-failed', async () => {
@@ -2929,6 +3003,9 @@ describe('device worker re-delays while the parent is still scheduled (#6632)', 
 
       expect(result).toEqual({ kind: 'skipped', skipped: true, reason: 'Job not running' });
       expect(job.moveToDelayed).not.toHaveBeenCalled();
+      // #14423: a finished job's retried task gives back a restart stranded `sent`; a cancelled job's never.
+      if (status === 'cancelled') expect(releaseStrandedPatchRestart).not.toHaveBeenCalled();
+      else expect(releaseStrandedPatchRestart).toHaveBeenCalledWith(job.data.patchJobId, job.data.deviceId);
     },
   );
 
@@ -3468,6 +3545,7 @@ describe('a redelivered device job does not send install_patches twice', () => {
     const result: any = await runDeviceJob();
 
     expect(findEarlierPatchInstall).toHaveBeenCalledWith('job-1', 'device-1');
+    expect(releaseStrandedPatchRestart).toHaveBeenCalledWith('job-1', 'device-1');
     expect(dispatchDeviceCommand).not.toHaveBeenCalled();
     expect(resolveApprovedPatchesForDevice).not.toHaveBeenCalled();
     expect(result).toMatchObject({ kind: 'skipped', skipped: true });

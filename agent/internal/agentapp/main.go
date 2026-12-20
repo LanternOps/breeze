@@ -2,7 +2,6 @@ package agentapp
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -68,13 +67,31 @@ func (t *unifiAuthTransport) RoundTrip(req *http.Request) (*http.Response, error
 	return t.base.RoundTrip(req)
 }
 
+// CloseIdleConnections forwards to the base transport so http.Client's
+// CloseIdleConnections reaches the pool.
+func (t *unifiAuthTransport) CloseIdleConnections() {
+	if c, ok := t.base.(interface{ CloseIdleConnections() }); ok {
+		c.CloseIdleConnections()
+	}
+}
+
 // newUnifiAPIClient builds an http.Client that authenticates to the Breeze API
 // as this agent and refuses redirects (token-leak guard). It backs the UniFi
 // collector config/telemetry calls and the workspace-index client, so its TLS
-// goes through the shared ECH dialer like the heartbeat's (#8869); tlsCfg may
-// be nil.
-func newUnifiAPIClient(token *secmem.SecureString, tlsCfg *tls.Config) *http.Client {
-	tr := ech.NewTransport(tlsCfg)
+// goes through the shared ECH dialer like the heartbeat's (#8869).
+//
+// certs is the process's mTLS certificate holder (nil = no client
+// certificate). The client is built once at startup, so it reads the
+// certificate from the holder and drops its pooled connections when the
+// certificate changes: after a confirmed renewal it presents the new
+// certificate without being rebuilt (#14579).
+func newUnifiAPIClient(token *secmem.SecureString, certs *mtls.ClientCertSource) *http.Client {
+	var tr http.RoundTripper
+	if certs == nil {
+		tr = ech.NewTransport(nil)
+	} else {
+		tr = mtls.NewRotatingTransport(certs, ech.NewTransport)
+	}
 	return &http.Client{
 		Timeout:       30 * time.Second,
 		Transport:     &unifiAuthTransport{base: tr, token: token},
@@ -924,53 +941,9 @@ func startAgent(cfg *config.Config) (*agentComponents, error) {
 		}
 	}
 
-	// Load mTLS client certificate if configured
-	var tlsCfg *tls.Config
-	if cfg.MtlsCertPEM != "" {
-		if mtls.IsExpired(cfg.MtlsCertExpires) {
-			// FINAL-REVIEW I2: this used to synchronously call the LEGACY
-			// bearer-only RenewCert here, with no recovery proof. That request
-			// is denied outright under AGENT_MTLS_BINDING_MODE=enforce (an
-			// expired active row requires a valid proof — see
-			// evaluateRenewalAuthorization), and it also bypassed the
-			// two-phase pending/confirm protocol and its durable staging
-			// entirely, so a crash mid-renewal could strand a real Cloudflare
-			// certificate with no local record.
-			//
-			// Renewal is now owned solely by the heartbeat's
-			// maybeSelfInitiateCertRenewal, which runs at Start() and on every
-			// tick: it presents the current certificate when it is still
-			// valid, builds a proof-of-possession from the expired
-			// certificate's private key when it is not, and stages the result
-			// durably before confirming. Startup only needs to avoid loading a
-			// dead certificate into the TLS config, so the agent runs
-			// bearer-only for at most one tick while that completes.
-			//
-			// The private key is deliberately LEFT IN PLACE: it is the input
-			// to the recovery proof. Clearing it here would destroy the only
-			// thing that can re-establish this device's identity.
-			// The certificate and key are deliberately LEFT IN PLACE rather
-			// than cleared: the expired certificate's private key is the
-			// input to the recovery proof, and MtlsCertPEM/MtlsCertExpires
-			// are what tell the heartbeat there IS an identity to recover.
-			// Clearing either (as this path used to, on renewal failure)
-			// destroys the only thing that can re-establish this device's
-			// identity and silently downgrades it to bearer-only forever.
-			// Only the TLS config is skipped, so the expired certificate is
-			// never presented in a handshake.
-			log.Warn("mTLS certificate expired; running bearer-only until the heartbeat's recovery renewal completes",
-				"expires", cfg.MtlsCertExpires)
-		} else {
-			var err error
-			tlsCfg, err = mtls.BuildTLSConfig(cfg.MtlsCertPEM, cfg.MtlsKeyPEM)
-			if err != nil {
-				log.Error("failed to load mTLS certificate, continuing without mTLS", "error", err.Error())
-				tlsCfg = nil
-			} else if tlsCfg != nil {
-				log.Info("mTLS client certificate loaded")
-			}
-		}
-	}
+	// One holder for the mTLS client certificate, shared by every client that
+	// presents it, so a confirmed renewal reaches all of them (#14579).
+	certSource := startupClientCertSource(cfg, nil)
 
 	// Propagate service/headless flags. On Windows, desktop sessions route
 	// through the IPC user helper. On macOS, the daemon handles desktop
@@ -1015,7 +988,7 @@ func startAgent(cfg *config.Config) (*agentComponents, error) {
 	}
 
 	// Start heartbeat - this implements the main agent run loop
-	hb := heartbeat.NewWithVersion(cfg, version, secureToken, tlsCfg)
+	hb := heartbeat.NewWithVersion(cfg, version, secureToken, certSource)
 	hb.SetAuthMonitor(authMon)
 	hb.SetParkedState(parkedState)
 	// #8619: a server-signalled watchdog target on a host whose watchdog is
@@ -1075,7 +1048,7 @@ func startAgent(cfg *config.Config) (*agentComponents, error) {
 		ServerURL: cfg.ServerURL,
 		AgentID:   cfg.AgentID,
 		AuthToken: secureToken,
-		TLSConfig: tlsCfg,
+		TLSConfig: certSource.TLSConfig(),
 
 		FirstReconnectWindow: wsReconnectConfig(cfg),
 		Parked:               parkedState,
@@ -1112,7 +1085,7 @@ func startAgent(cfg *config.Config) (*agentComponents, error) {
 			// instead of POSTing to the dead one forever (#2423).
 			APIBaseURL: hb.ServerURL,
 			AgentID:    cfg.AgentID,
-			HTTP:       parked.WrapClient(newUnifiAPIClient(secureToken, tlsCfg), parkedState),
+			HTTP:       parked.WrapClient(newUnifiAPIClient(secureToken, certSource), parkedState),
 			Parked:     parkedState,
 			// Loop failures here are config-fetch / telemetry-upload errors —
 			// operationally significant and, unlike poll errors, never surface
@@ -1136,7 +1109,7 @@ func startAgent(cfg *config.Config) (*agentComponents, error) {
 		// URL provider, not a copied string — see the UniFi collector wiring
 		// above (#2423). The agent ID builds the default base (#12690).
 		workspaceClient := workspaceindex.NewClient(workspaceIndexClientConfig(
-			cfg, hb.ServerURL, secureToken, parked.WrapClient(newUnifiAPIClient(secureToken, tlsCfg), parkedState), authMon))
+			cfg, hb.ServerURL, secureToken, parked.WrapClient(newUnifiAPIClient(secureToken, certSource), parkedState), authMon))
 		var workspaceIndexCtx context.Context
 		workspaceIndexCtx, workspaceIndexCancel = context.WithCancel(context.Background())
 		workspaceIndexDeps := workspaceindex.Deps{Client: workspaceClient, Parked: parkedState}

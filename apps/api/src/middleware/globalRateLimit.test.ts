@@ -296,6 +296,15 @@ describe('ISOLATED_BUCKETS pins', () => {
     expect((await app.request('/api/v1/dashboard')).status).toBe(200);
     expect((await app.request('/api/v1/dashboard')).status).toBe(429);
   });
+  // #14533: a proxy with several API upstreams checks this path on every
+  // upstream every few seconds, from its own address. Metered, a full bucket
+  // would take every upstream out of the rotation at once.
+  it.each(['/health', '/ready', '/health/serving'])('never meters the probe %s on an app host', async (path) => {
+    const app = new Hono();
+    app.use('*', globalRateLimit({ limit: 1, windowSeconds: 60 }));
+    app.get('*', (c) => c.text('ok'));
+    for (let i = 0; i < 5; i += 1) expect((await app.request(path)).status).toBe(200);
+  });
   it.each(['/health', '/api/v1/agents/x'])('never path-skips tunnel-surface requests (%s) but still skips them on app hosts', async (path) => {
     const app = new Hono();
     app.use('*', async (c, next) => {

@@ -4033,6 +4033,10 @@ describe('BREEZE_API_SLOTS (#13656 W3a2)', () => {
     ['a list without this process', { ...slot1, BREEZE_API_SLOTS: 'api-2,api-3' }, /own BREEZE_INSTANCE_SLOT/],
     ['no slot of its own', { BREEZE_REMOTE_TICKET_V3: 'true', BREEZE_API_SLOTS: 'api-1' }, /own BREEZE_INSTANCE_SLOT/],
     ['V3 tickets off', { BREEZE_INSTANCE_SLOT: 'api-1', BREEZE_API_SLOTS: 'api-1,api-2' }, /needs BREEZE_REMOTE_TICKET_V3=true/],
+    // #14260: separators the proxy renderer does not split on (it refuses these lists).
+    ['a vertical tab between names', { ...slot1, BREEZE_API_SLOTS: 'api-1\u000bapi-2' }, /must list different slot names/],
+    ['a no-break space between names', { ...slot1, BREEZE_API_SLOTS: 'api-1\u00a0api-2' }, /must list different slot names/],
+    ['only a no-break space', { ...slot1, BREEZE_API_SLOTS: '\u00a0' }, /must list different slot names/],
   ])('refuses boot with %s', (_name, env, message) => {
     withEnv({ ...validEnv, ...env }, () => {
       expect(() => validateConfig()).toThrow(message);
@@ -4058,6 +4062,9 @@ describe('BREEZE_AI_SLOT (#13656 W4d)', () => {
     ['an invalid name', { ...slots, BREEZE_AI_SLOT: 'API-2' }],
     ['two names', { ...slots, BREEZE_AI_SLOT: 'api-1,api-2' }],
     ['a worker with a slot that is not listed', { BREEZE_ROLE: 'worker', BREEZE_API_SLOTS: 'api-1,api-2', BREEZE_AI_SLOT: 'api-3' }],
+    // #14260: padding the proxy renderer does not trim (it refuses these values).
+    ['a slot padded by a no-break space', { ...slots, BREEZE_AI_SLOT: '\u00a0api-2' }],
+    ['a slot padded by a vertical tab', { ...slots, BREEZE_AI_SLOT: 'api-2\u000b' }],
   ])('refuses boot with %s', (_name, env) => {
     withEnv({ ...validEnv, ...env }, () => {
       expect(() => validateConfig()).toThrow(/BREEZE_AI_SLOT must be one of the slots in BREEZE_API_SLOTS/);

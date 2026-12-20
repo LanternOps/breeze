@@ -3320,6 +3320,7 @@
           "managed_by_vendor_updates": "Von Hersteller-Updates verwaltet",
           "blocked_by_app_rule": "Durch eine App-Regel blockiert",
           "blocked_by_feature_update_policy": "Durch die Richtlinie des Rings für Windows-Funktionsupdates ausgeschlossen",
+          "held_version": "Diese Version ist gesperrt",
           "awaiting_manual_approval": "Wartet auf manuelle Genehmigung",
           "awaiting_device_report": "Wartet auf eine erneute Meldung des Geräts",
           "explicitly_declined": "Ausdrücklich abgelehnt",
@@ -7407,9 +7408,6 @@
       "unsaved": "Nicht gespeicherte Änderungen",
       "savedAt": "Gespeichert bei {{time}}"
     },
-    "sidebar": {
-      "title": "Standort-Einstellungen"
-    },
     "tabs": {
       "details": "Details",
       "policies": "Konfigurationsrichtlinien",
@@ -7426,7 +7424,7 @@
       "sendMessage": "Nachricht senden"
     },
     "policies": {
-      "assignedTitle": "Zugewiesene Richtlinien",
+      "assignedTitle": "An diesem Standort zugewiesen",
       "empty": "Dieser Standort sind noch keine Konfigurationsrichtlinien zugewiesen.",
       "policyName": "Richtlinienname",
       "priority": "Priorität",
@@ -7434,7 +7432,10 @@
       "policy": "Richtlinie",
       "selectPolicy": "Wählen Sie eine Richtlinie aus...",
       "assigning": "Zuweisen...",
-      "assign": "Richtlinie zuweisen"
+      "assign": "Richtlinie zuweisen",
+      "remove": "Richtlinienzuweisung entfernen",
+      "allOrgPolicies": "Alle Richtlinien für {{organization}}",
+      "removeConfirmMessage": "„{{policy}}“ gilt nicht mehr für die Geräte dieses Standorts, sofern es nicht auch auf einer anderen Ebene zugewiesen ist."
     },
     "devices": {
       "title": "Geräte",
@@ -7442,6 +7443,40 @@
       "viewAll": "Alle Geräte anzeigen"
     },
     "allContactsLink": "Alle Kontakte dieses Kunden"
+  },
+  "siteRecord": {
+    "tabs": {
+      "overview": "Übersicht"
+    },
+    "header": {
+      "scopeLine": "Die Kopfzeile zeigt {{currentOrg}}; diese Seite zeigt {{orgName}}",
+      "scopeLineAll": "Die Kopfzeile zeigt alle Organisationen; diese Seite zeigt {{orgName}}",
+      "edit": "Bearbeiten"
+    },
+    "states": {
+      "forbiddenTitle": "Sie haben keinen Zugriff auf diesen Standort",
+      "forbiddenDescription": "Dieser Standort liegt außerhalb Ihrer Organisation oder der Standorte, die Sie öffnen dürfen. Fragen Sie bei Bedarf einen Administrator.",
+      "notFoundTitle": "Dieser Standort wurde nicht gefunden",
+      "notFoundDescription": "Er wurde möglicherweise gelöscht, oder der Link ist falsch.",
+      "errorTitle": "Dieser Standort konnte nicht geladen werden",
+      "errorDescription": "Beim Lesen des Standorts ist ein Fehler aufgetreten. Versuchen Sie es erneut."
+    },
+    "overview": {
+      "factsTitle": "Standortdetails",
+      "notSet": "Nicht festgelegt",
+      "ticketsFor": "Tickets für {{orgName}}",
+      "ticketsForOrg": "Tickets der Organisation",
+      "couldNotLoad": "Konnte nicht geladen werden",
+      "noOpenAlerts": "Keine offenen Alarme",
+      "noNetworkAssets": "Keine Netzwerk-Assets",
+      "noPolicies": "Hier sind keine Richtlinien zugewiesen",
+      "subAgent": "mit Agent",
+      "subNetwork": "Netzwerk",
+      "subManual": "manuell",
+      "subCritical": "kritisch",
+      "subHigh": "hoch",
+      "noDevices": "Keine Geräte"
+    }
   },
   "siteForm": {
     "description": "Es ist nur der Standort-Name erforderlich. Adresse und Kontakt sind optional – Sie können diese später ausfüllen.",

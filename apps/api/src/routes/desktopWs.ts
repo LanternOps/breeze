@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { and, eq, inArray } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { remoteSessions, devices, users } from '../db/schema';
+import { captureException } from '../services/sentry';
 import {
   createViewerAccessToken,
   verifyViewerAccessToken,
@@ -715,6 +716,25 @@ function reportRetainedDesktopCleanup(
     trigger,
     ...(error === undefined ? {} : { error: error instanceof Error ? error.message : String(error) }),
   });
+  // Nobody awaits these: before they were caught, their rejection reached error
+  // tracking as an unhandled one, and must still (#14399 item 8). Once per
+  // failure: the move and both socket handlers share one cleanup and its
+  // rejection (item 4).
+  if (error !== undefined && UNAWAITED_CLEANUP_TRIGGERS.has(trigger) && firstReportOf(error)) {
+    captureException(error instanceof Error ? error : new Error(String(error)));
+  }
+}
+
+const UNAWAITED_CLEANUP_TRIGGERS: ReadonlySet<string> = new Set(['client_close', 'socket_error', 'agent_moved']);
+/** Cleanup failures already sent to error tracking; a WeakSet, so it holds none of them. */
+const reportedCleanupFailures = new WeakSet<object>();
+
+/** True the first time a failure is seen. One that is not an object cannot be told apart, and is reported. */
+function firstReportOf(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return true;
+  if (reportedCleanupFailures.has(error)) return false;
+  reportedCleanupFailures.add(error);
+  return true;
 }
 
 async function validateDesktopUpgradeContext(

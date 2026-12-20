@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { captureException } from '../services/sentry';
 
 const {
   persistDesktopFinalizationIntentMock,
@@ -24,6 +25,7 @@ const {
 }));
 
 // Existing route cases exercise the non-isolated ICE plan.
+vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
 vi.mock('./remote/desktopRelayPolicy', async () => {
   const { getIceServers } = await import('./remote/helpers');
   return {
@@ -975,6 +977,20 @@ describe('the agent of a WebSocket-fallback desktop moves (#13656 W3b)', () => {
     endDesktopRelaysOnAgentMove(AGENT_ID);
     await expect(handlers[event]({}, ws)).resolves.toBeUndefined();
     expect(error).toHaveBeenCalledWith(expect.stringContaining('cleanup retained'), expect.objectContaining({ trigger: event === 'onClose' ? 'client_close' : 'socket_error' }));
+    // It still reaches error tracking, as the unhandled rejection it was did (#14399 item 8).
+    expect(captureException).toHaveBeenCalledWith(expect.objectContaining({ message: 'store down' }));
+    error.mockRestore();
+  });
+
+  it('one failed cleanup that the move and both handlers share reaches error tracking once (#14399 item 4)', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { handlers, ws } = await open();
+    acceptPublishedStart();
+    persistDesktopFinalizationIntentMock.mockRejectedValueOnce(new Error('store down'));
+    vi.mocked(captureException).mockClear();
+    endDesktopRelaysOnAgentMove(AGENT_ID);
+    await Promise.all([handlers.onClose({}, ws), handlers.onError({}, ws)]);
+    expect(vi.mocked(captureException).mock.calls.filter(([err]) => (err as Error)?.message === 'store down')).toHaveLength(1);
     error.mockRestore();
   });
 

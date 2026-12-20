@@ -421,8 +421,8 @@ func resolveRunAsSession(broker *sessionbroker.Broker, runAs string) *sessionbro
 	}
 
 	// runAs=user means "current interactive user". Prefer a user-role helper
-	// (runs as the logged-in user) over a SYSTEM helper. On Windows and Linux the
-	// candidate is constrained to the active console session so a co-logged-in
+	// (runs as the logged-in user) over a SYSTEM helper. The candidate is
+	// constrained to the active console user's helper so a co-logged-in
 	// user's helper can't intercept the script (#1009).
 	if strings.EqualFold(target, "user") {
 		return broker.PreferredRunAsUserSession()

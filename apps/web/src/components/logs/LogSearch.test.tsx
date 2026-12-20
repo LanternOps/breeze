@@ -197,6 +197,17 @@ describe('LogSearch result device', () => {
     expect(screen.getByText('Site One')).toBeInTheDocument();
   });
 
+  it('shows the display name when the device has one, as the device list does (#14316)', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeResponse({
+      results: [{ ...row, device: { ...row.device, displayName: 'Front Desk PC' } }],
+      total: 1,
+    }));
+    render(<LogSearch />);
+
+    expect(await screen.findByRole('link', { name: 'Front Desk PC' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(screen.queryByRole('link', { name: 'host-1' })).toBeNull();
+  });
+
   it('names the link with the device id when the result has no device details', async () => {
     fetchWithAuthMock.mockResolvedValue(makeResponse({ results: [{ ...row, device: null }], total: 1 }));
     render(<LogSearch />);

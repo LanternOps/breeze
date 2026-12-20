@@ -39,6 +39,7 @@ import {
   isValidInstanceSlot,
   ROUTED_SLOT_MAX_LENGTH,
   splitApiSlots,
+  trimSlotValue,
 } from './env';
 
 const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -705,6 +706,18 @@ const envObjectSchema = z
     FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE: z.string().optional(),
     USER_NOTIFICATION_READ_RETENTION_ENFORCE: z.string().optional(),
     RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_ENFORCE: z.string().optional(),
+    // Third-party install outcome retention (#14129, plan P11): read by
+    // jobs/historyRetention/patchAndPosture.ts, which clamps the window to
+    // 1..1095 and runs report-only unless the flag is true/1. Declared here
+    // for the env contract only; never boot-refused (both fail safe).
+    PATCH_INSTALL_OUTCOME_RETENTION_DAYS: z
+      .string()
+      .optional()
+      .describe('Days to keep third-party install outcome rows and closed missing-app records: 1-1095, default 180.'),
+    PATCH_INSTALL_OUTCOME_RETENTION_ENFORCE: z
+      .string()
+      .optional()
+      .describe('Set to true to delete install outcome rows past PATCH_INSTALL_OUTCOME_RETENTION_DAYS; unset = report only.'),
     TICKET_IMPORT_MAX_BYTES_PER_HOUR: z
       .string()
       .optional()
@@ -3050,7 +3063,7 @@ const envSchema = envObjectSchema
       }
       // #13656 W4d. The proxy renders its AI route from the same value: a name it
       // has no route to would leave AI sessions on no process at all.
-      const aiSlotRaw = (data.BREEZE_AI_SLOT ?? '').trim();
+      const aiSlotRaw = trimSlotValue(data.BREEZE_AI_SLOT);
       if (aiSlotRaw && !apiSlots.includes(aiSlotRaw)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,

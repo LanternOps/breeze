@@ -50,6 +50,8 @@ type DeploymentResultRow = {
   retryCount?: number;
   deviceCommandId?: string | null;
   hostname?: string | null;
+  /** #14316: the device's display name, when set. */
+  deviceDisplayName?: string | null;
   queuedOffline?: boolean;
   /** #3578: when the server handed the command to the agent (null until then). */
   sentAt?: string | null;
@@ -579,7 +581,7 @@ export default function DeploymentProgress({
                   >
                     <td className="px-4 py-3 font-medium text-foreground">
                       <DeviceCell
-                        device={{ id: result.deviceId, name: result.hostname ?? result.deviceId }}
+                        device={{ id: result.deviceId, name: result.deviceDisplayName || result.hostname || result.deviceId }}
                         showOrg={false}
                       />
                     </td>

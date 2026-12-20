@@ -169,6 +169,9 @@ const createRingSchema = z.object({
   appRules: ringAppRulesSchema.optional(),
   // Windows feature-release policy; omitted on create = block.
   featureUpdates: ringFeatureUpdatesSchema.optional(),
+  // Outcome switches (#14133); omitted on create = on (the column default).
+  holdFailingVersions: z.boolean().optional(),
+  restorePreviousOnMissing: z.boolean().optional(),
   targets: z.record(z.string(), z.unknown()).optional(),
 });
 
@@ -189,6 +192,9 @@ const updateRingSchema = z.object({
   appRules: ringAppRulesSchema.optional(),
   // Windows feature-release policy; omitted on update leaves the column alone.
   featureUpdates: ringFeatureUpdatesSchema.optional(),
+  // Outcome switches (#14133); omitted on update leaves the column alone.
+  holdFailingVersions: z.boolean().optional(),
+  restorePreviousOnMissing: z.boolean().optional(),
   targets: z.record(z.string(), z.unknown()).optional(),
 });
 
@@ -254,6 +260,8 @@ updateRingRoutes.get(
         // Read-only until W02 adds a writer (#8184).
         appRules: patchPolicies.appRules,
         featureUpdates: patchPolicies.featureUpdates,
+        holdFailingVersions: patchPolicies.holdFailingVersions,
+        restorePreviousOnMissing: patchPolicies.restorePreviousOnMissing,
         targets: patchPolicies.targets,
         createdAt: patchPolicies.createdAt,
         updatedAt: patchPolicies.updatedAt,
@@ -317,6 +325,8 @@ updateRingRoutes.post(
         categoryRules: data.categoryRules ?? [],
         appRules: data.appRules ?? [],
         featureUpdates: data.featureUpdates ?? DEFAULT_RING_FEATURE_UPDATES,
+        holdFailingVersions: data.holdFailingVersions ?? true,
+        restorePreviousOnMissing: data.restorePreviousOnMissing ?? true,
         targets: data.targets ?? {},
         createdBy: auth.user.id,
       })
@@ -443,6 +453,8 @@ updateRingRoutes.patch(
     if (data.categoryRules !== undefined) updateFields.categoryRules = data.categoryRules;
     if (data.appRules !== undefined) updateFields.appRules = data.appRules;
     if (data.featureUpdates !== undefined) updateFields.featureUpdates = data.featureUpdates;
+    if (data.holdFailingVersions !== undefined) updateFields.holdFailingVersions = data.holdFailingVersions;
+    if (data.restorePreviousOnMissing !== undefined) updateFields.restorePreviousOnMissing = data.restorePreviousOnMissing;
     if (data.targets !== undefined) updateFields.targets = data.targets;
 
     // Disabling a ring fails closed for every policy linked to it (#8909):

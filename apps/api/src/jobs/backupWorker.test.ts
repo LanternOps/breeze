@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { DispatchOutcome } from '../services/agentCommandRelay';
+import { BACKUP_APP_CACHE_EXCLUSIONS } from '@breeze/shared';
 
 // Mock db module — backupWorker uses `import * as dbModule from '../db'`
 // then destructures: `const { db } = dbModule;`
@@ -157,10 +158,11 @@ describe('resolveBackupTargets', () => {
 
   it('returns file targets unchanged, omitting excludes when not configured', async () => {
     // No excludes key at all — the agent treats a missing field as "fall back
-    // to locally-configured excludes", so the worker must not invent one.
+    // to locally-configured excludes", so the worker must not invent one
+    // (with application caches skipped, the built-in list is the one it sends).
     const result = await resolveBackupTargets(
       'file',
-      { paths: ['/data', '/etc'] },
+      { paths: ['/data', '/etc'], skipAppCaches: false },
       'device-id'
     );
     expect(result).toEqual([
@@ -176,7 +178,7 @@ describe('resolveBackupTargets', () => {
     // Explicit [] means "no exclusions for this run" on the agent side.
     const result = await resolveBackupTargets(
       'file',
-      { paths: ['/data'], excludes: [] },
+      { paths: ['/data'], excludes: [], skipAppCaches: false },
       'device-id'
     );
     expect(result).toEqual([
@@ -190,6 +192,7 @@ describe('resolveBackupTargets', () => {
       {
         paths: ['C:\\Users'],
         excludes: ['*.tmp', 'node_modules/**', '**/AppData/Local/Temp/**'],
+        skipAppCaches: false,
       },
       'device-id'
     );
@@ -202,6 +205,74 @@ describe('resolveBackupTargets', () => {
         },
       },
     ]);
+  });
+
+  describe('application caches (#14580)', () => {
+    it('appends the built-in cache patterns when the setting is absent (a policy saved before #14580)', async () => {
+      const result = await resolveBackupTargets(
+        'file',
+        { paths: ['C:\\Users'], excludes: ['*.log'] },
+        'device-id'
+      );
+      expect(result).toEqual([
+        {
+          commandType: 'backup_run',
+          payload: { paths: ['C:\\Users'], excludes: ['*.log', ...BACKUP_APP_CACHE_EXCLUSIONS] },
+        },
+      ]);
+    });
+
+    it('appends them when the setting is on', async () => {
+      const result = await resolveBackupTargets(
+        'file',
+        { paths: ['C:\\Users'], excludes: ['*.log'], skipAppCaches: true },
+        'device-id'
+      );
+      expect(result[0]!.payload.excludes).toEqual(['*.log', ...BACKUP_APP_CACHE_EXCLUSIONS]);
+    });
+
+    it('sends the built-in list alone when the policy has no exclusions of its own', async () => {
+      const omitted = await resolveBackupTargets('file', { paths: ['/home'] }, 'device-id');
+      expect(omitted[0]!.payload.excludes).toEqual([...BACKUP_APP_CACHE_EXCLUSIONS]);
+      const empty = await resolveBackupTargets('file', { paths: ['/home'], excludes: [] }, 'device-id');
+      expect(empty[0]!.payload.excludes).toEqual([...BACKUP_APP_CACHE_EXCLUSIONS]);
+    });
+
+    it('does not repeat a built-in pattern the policy already lists', async () => {
+      const result = await resolveBackupTargets(
+        'file',
+        { paths: ['C:\\Users'], excludes: ['**/AppData/Local/Temp/**', 'AppData/Local/Microsoft/Olk/EBWebView/**'] },
+        'device-id'
+      );
+      const excludes = result[0]!.payload.excludes as string[];
+      expect(excludes.slice(0, 2)).toEqual(['**/AppData/Local/Temp/**', 'AppData/Local/Microsoft/Olk/EBWebView/**']);
+      expect(excludes.filter((p) => p === '**/AppData/Local/Temp/**')).toHaveLength(1);
+      expect(excludes).not.toContain('**/AppData/Local/Microsoft/Olk/EBWebView/**');
+      expect(excludes).toHaveLength(2 + BACKUP_APP_CACHE_EXCLUSIONS.length - 2);
+    });
+
+    it("sends only the policy's own patterns when the setting is off", async () => {
+      const result = await resolveBackupTargets(
+        'file',
+        { paths: ['C:\\Users'], excludes: ['*.log'], skipAppCaches: false },
+        'device-id'
+      );
+      expect(result[0]!.payload).toEqual({ paths: ['C:\\Users'], excludes: ['*.log'] });
+    });
+
+    it('never adds them to a whole-machine system image backup', async () => {
+      mockDb.select.mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue([{ osType: 'windows' }]),
+        }),
+      });
+      const result = await resolveBackupTargets(
+        'system_image',
+        { includeSystemState: true, wholeMachine: true, excludes: ['/pagefile.sys'] },
+        'device-id'
+      );
+      expect(result[0]!.payload.excludes).toEqual(['/pagefile.sys']);
+    });
   });
 
   it('returns system_image target', async () => {
@@ -655,7 +726,7 @@ describe('resolveBackupTargets', () => {
     try {
       const result = await resolveBackupTargets(
         'file',
-        { paths: ['C:\\Users', '', null as unknown as string, '   '] },
+        { paths: ['C:\\Users', '', null as unknown as string, '   '], skipAppCaches: false },
         'device-id'
       );
       expect(result[0]!.payload).toEqual({ paths: ['C:\\Users'] });
@@ -678,7 +749,7 @@ describe('resolveBackupTargets', () => {
   });
 
   it('trims surrounding whitespace off dispatched paths', async () => {
-    const result = await resolveBackupTargets('file', { paths: ['  C:\\Users  '] }, 'device-id');
+    const result = await resolveBackupTargets('file', { paths: ['  C:\\Users  '], skipAppCaches: false }, 'device-id');
     expect(result).toEqual([
       { commandType: 'backup_run', payload: { paths: ['C:\\Users'] } },
     ]);
@@ -1059,6 +1130,10 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
   let jobStatusRows: Array<{ status: string }> = [];
   let catchUpJobRows: Array<Record<string, unknown>> = [];
   let catchUpClaimRows: Array<{ id: string }> = [{ id: 'job-1' }];
+  // The suites below pin exact payload bytes, so the default job runs with
+  // application caches NOT skipped (#14580); the #14580 case overrides it.
+  const DEFAULT_MODE_TARGETS = { paths: ['/data'], skipAppCaches: false };
+  let jobModeTargets: Record<string, unknown> = DEFAULT_MODE_TARGETS;
   const selectWhereLog: Array<{ keys: string[]; where: unknown }> = [];
 
   // Route every db.select() call by the shape of its column-selector argument
@@ -1080,7 +1155,7 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
         rows = catchUpJobRows; // #11013: the row a catch-up dispatch re-validates
       } else if (keys.includes('featureLinkId')) {
         // job mode lookup
-        rows = jobRowVisible ? [{ featureLinkId: null, backupMode: 'file', modeTargets: { paths: ['/data'] },
+        rows = jobRowVisible ? [{ featureLinkId: null, backupMode: 'file', modeTargets: jobModeTargets,
           ...(keys.includes('seedOrdinal') ? {seedOrdinal: stampedOrdinal} : {}) }] : [];
       } else if (keys.length === 2 && keys.includes('id') && keys.includes('snapshotId')) {
         rows = []; // D18 W01: stampDispatchPinAndIdentity's base-candidate lookup — no eligible base by default
@@ -1161,11 +1236,27 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
     jobStatusRows = [];
     catchUpJobRows = [];
     catchUpClaimRows = [{ id: 'job-1' }];
+    jobModeTargets = DEFAULT_MODE_TARGETS;
     wireSelects();
     wireUpdates();
     agentRelayMock.isAgentConnectedAnywhere.mockReset();
     agentRelayMock.isAgentConnectedAnywhere.mockResolvedValue(true);
     agentRelayMock.dispatchCommandToAgent.mockResolvedValue({ status: 'sent', via: 'local' });
+  });
+
+  it('a dispatched file backup carries the built-in cache exclusions when its job does not turn them off (#14580)', async () => {
+    jobModeTargets = { paths: ['/data'], excludes: ['*.log'] };
+    expect(await __testOnly.processDispatchBackup(DATA as never)).toEqual({ dispatched: true });
+    const [, command] = agentRelayMock.dispatchCommandToAgent.mock.calls[0] as unknown as [string, { type: string; payload: Record<string, unknown> }];
+    expect(command.type).toBe('backup_run');
+    expect(command.payload.excludes).toEqual(['*.log', ...BACKUP_APP_CACHE_EXCLUSIONS]);
+  });
+
+  it("a dispatched file backup carries only the policy's own exclusions when they are turned off (#14580)", async () => {
+    jobModeTargets = { paths: ['/data'], excludes: ['*.log'], skipAppCaches: false };
+    expect(await __testOnly.processDispatchBackup(DATA as never)).toEqual({ dispatched: true });
+    const [, command] = agentRelayMock.dispatchCommandToAgent.mock.calls[0] as unknown as [string, { payload: Record<string, unknown> }];
+    expect(command.payload.excludes).toEqual(['*.log']);
   });
 
   describe('writes address the job row the payload describes, not the id alone', () => {

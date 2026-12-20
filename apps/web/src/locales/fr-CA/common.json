@@ -276,6 +276,17 @@
       "descending": "Décroissant",
       "sortBy": "Trier par {{label}}",
       "sortByWithDirection": "Trier par {{label}}, {{direction}}"
+    },
+    "siteScope": {
+      "label": "Emplacement : {{name}}",
+      "loading": "Chargement de l’emplacement…",
+      "remove": "Retirer le filtre d’emplacement",
+      "forbidden": "Vous n’avez pas accès à cet emplacement",
+      "notFound": "Cet emplacement est introuvable",
+      "error": "Impossible de charger cet emplacement",
+      "mismatch": "{{site}} ne fait pas partie de {{orgName}}",
+      "mismatchAll": "{{site}} ne fait pas partie de l’organisation sélectionnée",
+      "noRows": "Retirez le filtre d’emplacement pour voir la liste de cette organisation."
     }
   },
   "dashboard": {
@@ -533,28 +544,28 @@
       "noMatches": "Aucun appareil ne correspond aux critères actuels de filtrage"
     },
     "operators": {
-      "equals": "égaux",
-      "notEquals": "ne vaut pas",
-      "greaterThan": "plus grand que",
-      "greaterThanOrEquals": "plus grand que ou égal",
-      "lessThan": "moins que",
-      "lessThanOrEquals": "inférieur ou égal",
+      "equals": "est",
+      "notEquals": "n’est pas",
+      "greaterThan": "supérieur à",
+      "greaterThanOrEquals": "supérieur ou égal à",
+      "lessThan": "inférieur à",
+      "lessThanOrEquals": "inférieur ou égal à",
       "contains": "contient",
       "notContains": "ne contient pas",
       "startsWith": "commence par",
       "endsWith": "se termine par",
       "matches": "Matches Regex",
-      "in": "est l’un des",
-      "notIn": "n’est pas l’un des",
+      "in": "est l’un de",
+      "notIn": "n’est aucun de",
       "hasAny": "Est-ce que l’un des",
       "hasAll": "a tout",
       "isEmpty": "est vide",
       "isNotEmpty": "n’est pas vide",
       "isNull": "est nul",
       "isNotNull": "n’est pas nul",
-      "before": "est avant",
-      "after": "est après",
-      "between": "est entre",
+      "before": "avant",
+      "after": "après",
+      "between": "entre",
       "withinLast": "dans la fin",
       "notWithinLast": "Pas dans la dernière",
       "below": "inférieure à",
@@ -620,6 +631,7 @@
         "policyRunsOn_one": "Les scripts et automatisations de cette politique s'exécutent sur {{count}} appareil admis.",
         "policyRunsOn_other": "Les scripts et automatisations de cette politique s'exécutent sur {{count}} appareils admis.",
         "policyRunsOnNone": "Les scripts et automatisations de cette politique s'exécutent sur 0 appareil tant que des membres ne sont pas admis.",
+        "policyPeripheral": "Le contrôle des périphériques de cette politique s'applique entièrement une fois qu'un appareil est admis. D'ici là, il ne s'applique qu'aux classes d'appareils où il est plus strict.",
         "proposed_one": "{{count}} proposition n'est pas admise.",
         "proposed_other": "{{count}} propositions ne sont pas admises.",
         "review": "Examiner"
@@ -854,7 +866,11 @@
       },
       "numberHint": "{{mod}}1–9 pour ouvrir",
       "thisCustomerOnly": "Ce client seulement",
-      "partnerWide": "Tout le partenaire"
+      "partnerWide": "Tout le partenaire",
+      "siteTabs": {
+        "policies": "Politiques de configuration",
+        "details": "Détails"
+      }
     },
     "notifications": {
       "replyToast": {
@@ -2278,7 +2294,10 @@
         "empty": {
           "title": "Le parc est sain",
           "noMatchesTitle": "Aucun constat correspondant",
-          "body": "Aucun constat ne correspond à ces filtres pour l'instant."
+          "body": "Aucun constat ne correspond à ces filtres pour l'instant.",
+          "orgTitle": "{{name}} n'a aucun constat",
+          "orgTitleNameless": "Cette organisation n'a aucun constat",
+          "bodyClean": "Aucun constat ouvert ou pris en compte pour le moment."
         },
         "errors": {
           "loadFailed": "Échec du chargement des constats du parc",
@@ -2336,6 +2355,11 @@
         },
         "resolutionReasons": {
           "sourceCleared": "le signal sous-jacent a disparu"
+        },
+        "sourceKinds": {
+          "metric_anomaly_episode": "Anomalie de métrique",
+          "log_correlation": "Corrélation de journaux",
+          "device_reliability": "Fiabilité de l'appareil"
         }
       },
       "FixPicker": {
@@ -2946,6 +2970,10 @@
         "hasDrift": "Avec écart",
         "kfmFolders": "Dossiers KFM signalés",
         "kfmRedirected": "Dossiers KFM redirigés"
+      },
+      "driftReasons": {
+        "not_mounted": "Non montée",
+        "not_mounted_ambiguous": "Non montée (plus d'une bibliothèque porte ce nom)"
       }
     }
   },

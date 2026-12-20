@@ -102,6 +102,8 @@ export const SENTRY_EVENT_CODES = [
   'redis_memory_high',
   /** Redis memory watchdog itself threw while evaluating (e.g. Redis down). */
   'redis_memory_check_failed',
+  /** Redis lost this process's job schedulers and they were registered again (#13592). */
+  'job_schedulers_restored',
   /** A compare-and-set write that expected rows affected zero (BREEZE-X). */
   'db_write_expecting_rows_zero',
 
@@ -114,6 +116,8 @@ export const SENTRY_EVENT_CODES = [
   'nvd_pagination_truncated',
   /** NVD pagination finished without the feed ever reporting a total. */
   'nvd_pagination_no_total',
+  /** A queued NVD re-import by CVE id failed; the CVE stays queued (#14475). */
+  'nvd_reimport_failed',
   /** A CVE feed sync skipped an abnormal share of its entries. */
   'cve_feed_high_skip_rate',
   /** The FX provider returned rows the sync could not use. */

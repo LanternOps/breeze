@@ -3,14 +3,14 @@
  * software tools: the "All Orgs" read scope, the policy-status badge map and
  * the list / name-search / per-title device queries. Moved verbatim from the
  * GET handlers. Each returns plain data, or `{ error, status }` for a refused
- * `?orgId=`.
+ * `?orgId=` or `?siteId=`.
  */
 import { and, eq, inArray, sql, desc, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { db } from '../db';
-import { devices, softwareInventory, softwarePolicies } from '../db/schema';
+import { devices, sites, softwareInventory, softwarePolicies } from '../db/schema';
 import type { AuthContext } from '../middleware/auth';
-import type { UserPermissions } from './permissions';
+import { canAccessSite, type UserPermissions } from './permissions';
 import { escapeLike } from '../utils/sql';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 
@@ -95,7 +95,47 @@ export async function getPolicyStatusMap(
 // Reads
 // ============================================
 
-type InventoryReadError = { error: string; status: 403 };
+type InventoryReadError = { error: string; status: 403 | 404 };
+
+/**
+ * The optional one-site filter (`?siteId=`) shared by the list and the
+ * drill-down. Site isolation is app-layer (RLS does not enforce it), so:
+ *  - a site outside the caller's `allowedSiteIds` (an empty list included) is
+ *    refused with 403 before any read;
+ *  - the site is read under the request's DB context, so RLS decides whether
+ *    it is visible; no row, an organization the caller cannot reach, or a site
+ *    outside the requested `?orgId=` answers 404;
+ *  - the returned predicates pin both the device's site and organization and
+ *    the inventory row's organization to the site's, so a site id can never
+ *    widen the read beyond that site's organization.
+ * No `siteId` → no predicates; the caller's allowlist narrowing still applies.
+ */
+async function resolveInventorySiteFilter(
+  auth: AuthContext,
+  perms: Pick<UserPermissions, 'allowedSiteIds'> | undefined,
+  siteId: string | undefined,
+  requestedOrgId: string | undefined,
+): Promise<{ conditions: SQL[] } | InventoryReadError> {
+  if (!siteId) return { conditions: [] };
+  if (perms && !canAccessSite(perms, siteId)) {
+    return { error: 'Access to this site denied', status: 403 };
+  }
+  const [site] = await db
+    .select({ id: sites.id, orgId: sites.orgId })
+    .from(sites)
+    .where(eq(sites.id, siteId))
+    .limit(1);
+  if (!site || !auth.canAccessOrg(site.orgId) || (requestedOrgId && requestedOrgId !== site.orgId)) {
+    return { error: 'Site not found', status: 404 };
+  }
+  return {
+    conditions: [
+      eq(devices.siteId, site.id),
+      eq(devices.orgId, site.orgId),
+      eq(softwareInventory.orgId, site.orgId),
+    ],
+  };
+}
 
 /** GET / — software titles aggregated across the caller's devices. */
 export async function listInventory(params: {
@@ -103,6 +143,8 @@ export async function listInventory(params: {
   perms: Pick<UserPermissions, 'allowedSiteIds'> | undefined;
   /** The explicitly requested org (`?orgId=`); omitted = every reachable org. */
   orgId?: string;
+  /** Only software on this site's devices (`?siteId=`); omitted = no site filter. */
+  siteId?: string;
   search?: string;
   vendor?: string;
   limit: number;
@@ -116,6 +158,8 @@ export async function listInventory(params: {
   if ('error' in orgScope) {
     return { error: orgScope.error, status: orgScope.status } satisfies InventoryReadError;
   }
+  const siteFilter = await resolveInventorySiteFilter(auth, perms, params.siteId, params.orgId);
+  if ('error' in siteFilter) return siteFilter;
 
   // Ephemeral Quick Support devices live in the hidden Quick Support org that
   // deliberately stays inside accessibleOrgIds so RLS lets a tech reach their own
@@ -131,6 +175,7 @@ export async function listInventory(params: {
     }
     conditions.push(inArray(devices.siteId, perms.allowedSiteIds));
   }
+  conditions.push(...siteFilter.conditions);
 
   if (search) {
     const escaped = search.replace(/[%_\\]/g, '\\$&');
@@ -286,6 +331,8 @@ export async function listInventoryDevices(params: {
   auth: AuthContext;
   perms: Pick<UserPermissions, 'allowedSiteIds'> | undefined;
   orgId?: string;
+  /** Only this site's devices (`?siteId=`); omitted = no site filter. */
+  siteId?: string;
   softwareName: string;
   vendor?: string;
   limit: number;
@@ -297,9 +344,12 @@ export async function listInventoryDevices(params: {
   if ('error' in orgScope) {
     return { error: orgScope.error, status: orgScope.status } satisfies InventoryReadError;
   }
+  const siteFilter = await resolveInventorySiteFilter(auth, perms, params.siteId, params.orgId);
+  if ('error' in siteFilter) return siteFilter;
 
   const conditions: SQL[] = [
     sql`LOWER(${softwareInventory.name}) = LOWER(${softwareName})`,
+    ...siteFilter.conditions,
   ];
   const deviceOrgFilter = orgScope.applyTo(devices.orgId);
   if (deviceOrgFilter) conditions.push(deviceOrgFilter);

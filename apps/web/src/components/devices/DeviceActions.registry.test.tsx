@@ -27,7 +27,7 @@ vi.mock('../shared/Toast', async () => {
 import { i18n } from '../../lib/i18n';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import DeviceActions from './DeviceActions';
-import type { Device, DeviceStatus } from './DeviceList';
+import type { Device, DeviceStatus } from './deviceTypes';
 import {
   DEVICE_ACTION_IDS,
   DEVICE_RECORD_ACTION_IDS,
@@ -93,9 +93,11 @@ describe('labels come from the registry', () => {
     expect(screen.getByRole('button', { name: label('run-script') })).toBeInTheDocument();
 
     await openPower();
-    for (const id of ['reboot', 'reboot-safe-mode', 'shutdown', 'maintenance-on'] as const) {
+    for (const id of ['reboot', 'reboot-safe-mode', 'shutdown'] as const) {
       expect(screen.getByRole('menuitem', { name: label(id) }), id).toBeInTheDocument();
     }
+    // Maintenance is a server-side flag, listed once in More actions (#14316).
+    expect(screen.queryByRole('menuitem', { name: label('maintenance-on') })).toBeNull();
     await userEvent.keyboard('{Escape}');
 
     await openMore();
@@ -192,11 +194,10 @@ describe('permissions come from the registry', () => {
     h.granted = new Set(['scripts:execute', 'devices:write']);
     render(<DeviceActions device={base} />);
     expect(screen.getByRole('button', { name: label('run-script') })).toBeInTheDocument();
-    await openPower();
-    expect(screen.getByRole('menuitem', { name: label('maintenance-on') })).toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: label('reboot') })).toBeNull();
-    await userEvent.keyboard('{Escape}');
+    // devices:write brings maintenance back, in More actions only; no Power menu.
+    expect(screen.queryByTestId('device-power-menu')).toBeNull();
     await openMore();
+    expect(screen.getByRole('menuitem', { name: label('maintenance-on') })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: label('move-site') })).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: label('deploy-software') })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: label('decommission') })).toBeNull();

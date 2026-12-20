@@ -19,7 +19,8 @@ export function agentSocketEnded(agentId: string): void {
   if (!apiSlotsConfigured()) return;
   // A failed send can end a socket inside a request's transaction.
   runOutsideDbContext(() => {
-    const holdsSessions = [holdsTerminals, holdsDesktopRelays, holdsTunnels, holdsTunnelRelays, servesHttpTunnels]
+    // Asked again at each poll: once the last session here has ended, the lease is no longer read.
+    const holdsSessions = () => [holdsTerminals, holdsDesktopRelays, holdsTunnels, holdsTunnelRelays, servesHttpTunnels]
       .some((holds) => holds(agentId));
     awaitAgentReturn(agentId, holdsSessions, () => endRemoteSessionsOnAgentMove(agentId));
   });

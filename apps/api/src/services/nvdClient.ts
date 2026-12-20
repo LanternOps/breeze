@@ -12,6 +12,10 @@ export interface NvdRecord {
   cvssVector: string | null;
   severity: string | null;
   cpeMatches: Array<{ cpePrefix: string; range: VersionRange }>;
+  /** NVD has analysed the CVE: it carries at least one configuration node (#14475). */
+  hasConfigurations: boolean;
+  /** NVD vulnStatus is "Rejected": the CVE affects nothing (#14475). */
+  rejected: boolean;
 }
 
 export interface FetchNvdPageParams {
@@ -43,6 +47,15 @@ function asNumber(value: unknown): number | null {
 
 export function cpePrefix(criteria: string): string {
   return criteria.split(':').slice(0, 5).join(':');
+}
+
+/**
+ * The CPE 2.3 version field (6th part), or null when it is absent. Colons
+ * inside a component are backslash-escaped, so split on unescaped colons only.
+ */
+export function cpeVersionField(criteria: string): string | null {
+  const parts = criteria.split(/(?<!\\):/);
+  return parts.length > 5 ? (parts[5] ?? null) : null;
 }
 
 function selectedMetric(cve: JsonObject): JsonObject | null {
@@ -109,22 +122,37 @@ export function parseNvd(doc: unknown): NvdParseResult {
     const cvssData = asObject(metric?.cvssData);
     const cvssScore = asNumber(cvssData?.baseScore);
     const cpeMatches: NvdRecord['cpeMatches'] = [];
+    const nodes = flattenNodes(cve.configurations);
 
-    for (const node of flattenNodes(cve.configurations)) {
+    for (const node of nodes) {
       for (const cpeMatch of asArray(node.cpeMatch)) {
         const match = asObject(cpeMatch);
         const criteria = asString(match?.criteria);
         if (!match || match.vulnerable === false || !criteria) continue;
 
-        cpeMatches.push({
-          cpePrefix: cpePrefix(criteria),
-          range: {
-            startIncluding: asString(match.versionStartIncluding),
-            startExcluding: asString(match.versionStartExcluding),
-            endIncluding: asString(match.versionEndIncluding),
-            endExcluding: asString(match.versionEndExcluding),
-          },
-        });
+        const range = {
+          startIncluding: asString(match.versionStartIncluding),
+          startExcluding: asString(match.versionStartExcluding),
+          endIncluding: asString(match.versionEndIncluding),
+          endExcluding: asString(match.versionEndExcluding),
+        };
+
+        // With no range bounds the CPE's own version field decides (#14475):
+        // `*` is every version, `-` is "not applicable" (no installed
+        // software), anything else is that one version.
+        if (!range.startIncluding && !range.startExcluding && !range.endIncluding && !range.endExcluding) {
+          const version = cpeVersionField(criteria);
+          // Not applicable, malformed (missing/empty field), or a pattern we cannot
+          // compare as one version (`15.0.*`, `1.?`): record nothing rather than
+          // widen it to every version.
+          if (!version || version === '-' || /(?<!\\)[*?]/.test(version) && version !== '*') continue;
+          if (version !== '*') {
+            range.startIncluding = version;
+            range.endIncluding = version;
+          }
+        }
+
+        cpeMatches.push({ cpePrefix: cpePrefix(criteria), range });
       }
     }
 
@@ -136,6 +164,8 @@ export function parseNvd(doc: unknown): NvdParseResult {
       // Stored lowercase: the API filter, summaries and web contract use lowercase (#11902).
       severity: (asString(metric?.baseSeverity) ?? asString(cvssData?.baseSeverity))?.toLowerCase() ?? null,
       cpeMatches,
+      hasConfigurations: nodes.length > 0,
+      rejected: asString(cve.vulnStatus)?.toLowerCase() === 'rejected',
     });
   }
 
@@ -149,13 +179,11 @@ export function parseNvd(doc: unknown): NvdParseResult {
   return { records, skippedCveIds: malformedCveIds, skippedCount, entryCount: items.length };
 }
 
-export async function fetchNvdPage(params: FetchNvdPageParams): Promise<NvdResponse> {
-  const url = new URL(NVD_CVES_URL);
-  url.searchParams.set('lastModStartDate', params.lastModStartDate);
-  url.searchParams.set('lastModEndDate', params.lastModEndDate);
-  url.searchParams.set('startIndex', String(params.startIndex));
-  url.searchParams.set('resultsPerPage', String(params.resultsPerPage ?? 2000));
+export function hasNvdApiKey(): boolean {
+  return Boolean(process.env.NVD_API_KEY?.trim());
+}
 
+async function fetchNvd(url: URL): Promise<NvdResponse> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   const apiKey = process.env.NVD_API_KEY?.trim();
   if (apiKey) {
@@ -171,4 +199,20 @@ export async function fetchNvdPage(params: FetchNvdPageParams): Promise<NvdRespo
   }
 
   return response.json();
+}
+
+export async function fetchNvdPage(params: FetchNvdPageParams): Promise<NvdResponse> {
+  const url = new URL(NVD_CVES_URL);
+  url.searchParams.set('lastModStartDate', params.lastModStartDate);
+  url.searchParams.set('lastModEndDate', params.lastModEndDate);
+  url.searchParams.set('startIndex', String(params.startIndex));
+  url.searchParams.set('resultsPerPage', String(params.resultsPerPage ?? 2000));
+  return fetchNvd(url);
+}
+
+/** One CVE by id (`?cveId=`), in the same response shape as a page (#14475). */
+export async function fetchNvdCve(cveId: string): Promise<NvdResponse> {
+  const url = new URL(NVD_CVES_URL);
+  url.searchParams.set('cveId', cveId);
+  return fetchNvd(url);
 }

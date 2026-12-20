@@ -208,7 +208,6 @@
   "securityAntivirusPage": {
     "active": "Aktif",
     "antivirusCoverage": "Antivirüs Kapsamı",
-    "atRisk": "Risk Altında",
     "coverage": "Kapsama Alanı",
     "endpointProtectionStatusAcrossAllDevices": "Tüm cihazlarda uç nokta koruma durumu",
     "inactive": "Etkin değil",
@@ -221,9 +220,11 @@
     "providerDistribution": "Sağlayıcı Dağıtımı",
     "realTime": "Gerçek zamanlı",
     "status": "Durum",
+    "statusUnknown": "Bilinmiyor",
     "totalDevices": "Toplam Cihaz Sayısı",
     "unknown": "Bilinmiyor",
     "unprotected": "Korumasız",
+    "updating": "Güncelleniyor",
     "windows": "Windows"
   },
   "securityDeviceSecurityStatus": {
@@ -353,6 +354,7 @@
     "linux": "Linux",
     "luks": "LUKS",
     "zfs": "ZFS",
+    "other": "Diğer",
     "macos": "macOS",
     "method": "Yöntem",
     "missing": "Eksik",
@@ -2373,6 +2375,7 @@
       "os": "İşletim Sistemi",
       "status": "Durum"
     },
+    "windowsOnlyNotice": "Uygulama yalnızca Windows temel çizgileri için kullanılabilir; bu nedenle bu temel çizgi için Değişiklikleri Önizle devre dışıdır.",
     "selectedDevices": "{{selected}} / {{total}} cihaz seçildi",
     "actions": {
       "previewChanges": "Değişiklikleri Önizle",

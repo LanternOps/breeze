@@ -277,7 +277,7 @@ This section is the sizing rule the task asks for. It becomes executable in W5p.
 
 1. **Lanes are per process, by design.** Each process holds its own reserve. A console request that
    lands on a saturated process still finds that process's R; it does not borrow another process's.
-   With least-connections balancing, console traffic spreads, so the cluster holds Σ R reserved
+   With round-robin balancing (#14533), console traffic spreads, so the cluster holds Σ R reserved
    permits, and agent plus background work can hold at most Σ (P − R).
 2. **Lanes partition permits, not Postgres.** They guarantee a console request a connection, not
    Postgres CPU or disk. When Postgres itself is the limit, reserved permits do not make console
@@ -496,7 +496,8 @@ Not shipped to operators.
 **Files:** create `docker/docker-compose.multi-api.test.yml` (override: the existing `api` service as
 slot 1 plus `api-2` from a YAML anchor, as W5a will ship; the W4c shared volume; `BREEZE_ROLE=api`, `BREEZE_INSTANCE_SLOT` once W3a1 exists, one `worker`, Postgres
 `max_connections` per W5p), `docker/Caddyfile.multi-api.test` (two upstreams, `least_conn`, active
-health checks on `/ready`), `apps/api/src/__tests__/multiApi/` (a small Vitest suite that drives the
+health checks on `/ready`; both replaced by #14533, see W5a; the file itself was removed by W5a, whose
+test layer runs the shipped override and the shipped proxy file instead), `apps/api/src/__tests__/multiApi/` (a small Vitest suite that drives the
 stack over HTTP and WS with the simulator's enrollment helpers), a CI workflow job `multi-api` and
 `docs/agents/testing.md` (one row). Reuse `pnpm test-stack` conventions where they fit (not checked).
 
@@ -829,7 +830,9 @@ Routing each session to its own process is #14428.
   only when that process is the AI process; elsewhere it is skipped, as it is today with a separate
   worker, and the `ai_messages` row stays the record.
 - **Availability.** A proposal's change request is pinned because its live notice reaches the author's
-  session; while the AI process is down an approver gets the retryable 503 for it, although the decision
+  session; while the AI process is down an approver gets a 502 from the proxy for it (corrected by
+  #14260: the typed, retryable 503 `AI_PROCESS_ELSEWHERE` comes only from a running process that is not
+  the AI process, which the proxy never picks for these paths), although the decision
   itself is durable. The other proposal routes, approvals of tool executions from `/approvals`, the model
   list, usage and budget are not pinned.
 - **Observability.** A refusal counts `breeze_ai_pin_refusals_total` and logs one warning per minute per
@@ -843,7 +846,9 @@ Routing each session to its own process is #14428.
 **For W5a:** set `BREEZE_AI_SLOT` (or accept the first slot), give the proxy the same value as the API
 processes, and say in the release notes and W6 docs that AI capacity and availability are those of one
 process: while the AI process is down, AI requests fail with the clients' existing unavailable handling
-and everything else keeps working. Draining or restarting the AI process ends its live AI sessions, as a
+and everything else keeps working. The answer they get then is the proxy's 502, not the typed 503
+(measured by `__tests__/multiApi/shippedTopology.test.ts`): the Office add-in reconnects its event stream
+with backoff on it; the web console restores the draft, without a retry button for that code. Draining or restarting the AI process ends its live AI sessions, as a
 restart of the single process does today.
 
 **For W5c:** a rolling deploy either drains the AI slot last, or accepts that its live AI sessions end
@@ -1031,13 +1036,86 @@ Postgres `max_connections=200`; the shared volume of W4c). Keeping `api` matters
 portal services depend on its health and web SSR addresses it (`docker-compose.yml:1107-1113, 1194-1199,
 1244-1247, 1262-1264, 1290-1296`, reported). The wave decides whether internal callers keep `api:3001`
 (slot 1 only) or go through the proxy; `docker/Caddyfile.prod` (upstream list from
-`BREEZE_API_UPSTREAMS`, default `api:3001`; `lb_policy least_conn` and active health checks on `/ready`
-only when more than one upstream is set; `stream_close_delay` for reloads), the budget script in
-`--enforce` for the override.
+`BREEZE_API_UPSTREAMS`, default `api:3001`; `lb_policy round_robin`, active health checks on
+`/health/serving` and no retries, only when more than one upstream is set (#14533, below);
+`stream_close_delay` for reloads), the budget script in `--enforce` for the override. *(Superseded in
+part by the as-built note below: the upstream list comes from `BREEZE_API_SLOTS` through the renderer,
+and failed connections are retried.)*
+
+Settled by #14533 (lab gate L2), first in the W5a0 test proxy file (since removed) and now in the
+shipped pool; each is held by
+`apps/api/src/__tests__/multiApi/proxyUpstreams.test.ts`:
+
+- **Health check on `/health/serving`, not `/ready`.** With the database frozen, `/ready` emptied the
+  pool and the proxy answered 503 to 10 of 10 requests while both processes were alive; with
+  `/health/serving` (process-local, 503 once shutdown begins) all 10 were answered.
+- **`round_robin` for plain requests and WebSocket upgrades.** With one process holding 6 more proxied
+  agent sockets, `least_conn` sent it 0 of 40 plain requests and 1 of 8 new sockets; `round_robin`
+  sent 20 of 40 and 4 of 8.
+- **No retries** (as #14533 left it; changed by #14260, below). With a dial-failures-only retry
+  (`lb_retries` with a never-matching `lb_retry_match`), a GET held by a process that then died was
+  replayed on the other process and answered 200; without it that GET is a 502, and requests to a dead
+  process fail only until its check fails (2 s interval, plus the 2 s timeout when the process hangs).
 
 - [ ] Red: rendered-config tests: `the default compose and proxy render as today`; `the override
   renders N services with distinct slots and passes the budget`.
 - [ ] Self-hosters: opt-in by adding the override file and three variables; W6 documents it as Beta.
+
+**As built (#14260).**
+
+- `deploy/docker-compose.multi-api.yml`, an override for the root `docker-compose.yml` only (it uses
+  `extends` on that file and its bundled Postgres; `deploy/docker-compose.prod.yml` is not covered). The
+  shipped `api` service stays and is slot `api-1` (network alias); `api-2` is on, `api-3` and `api-4` sit
+  behind profiles of the same name; each is `BREEZE_ROLE=api` with `BREEZE_INSTANCE_SLOT`,
+  `DB_POOL_MAX=${BREEZE_API_DB_POOL_MAX:-15}`, `BREEZE_REMOTE_TICKET_V3=true` and the same
+  `BREEZE_API_SLOTS` (default `api-1,api-2`) and `BREEZE_AI_SLOT` (default first slot) as the proxy. The
+  worker profile is on; Postgres gets `max_connections=${POSTGRES_MAX_CONNECTIONS:-200}`; the W4c volume
+  `api_shared` is handed to the API image's user by a one-shot `api-shared-init`. Two to four API
+  processes pass the budget script in `--enforce`; a fifth fails it until `max_connections` is raised.
+- **Internal callers keep `api:3001`.** Web and portal server-side rendering reach slot 1 directly, as
+  before: through the proxy the API would see the proxy as their peer, which changes the portal relay
+  and HTTPS-exemption rules (a W5b question). Cost: while `api-1` is down, those calls fail as they do on
+  one process today, and web and portal (and the proxy) still wait for `api-1` to be healthy at start.
+  The proxy waits for slot 1 only, so a later slot that fails to start never keeps ingress down.
+- **Proxy.** `docker/render-caddy-api-slots.sh` renders the shipped `docker/Caddyfile.prod` at start,
+  from the same variables: with no slots it prints the file byte for byte, and a default install does
+  not run it at all. With slots, every `reverse_proxy api:3001 {` (streaming, OAuth, OAuth well-known,
+  the API route, the tunnel site) imports one pool of all slots, and WebSocket upgrades on the API route
+  get the route's copy with a rotation of their own (`@apiUpgrade`). The pool: `round_robin`,
+  `/health/serving` every 2 s with a 2 s timeout, two failures to eject and two passes to return,
+  `stream_close_delay 5m` (a `caddy reload` keeps proxied sockets open for up to 5 minutes; recreating
+  the proxy container still closes them), and retries for failed connections only.
+- **Decision (a): retry a request whose connection failed, with upstream keep-alive off.**
+  `lb_retries 2` with `lb_retry_match { expression false }`, so a request that reached a process is
+  never sent again whatever its method; keep-alive off removes the replay #14533 found (with keep-alive
+  on, Go's transport re-sent a held GET on a new connection, which failed to dial and was retried).
+  Measured in the two-process suite, three runs each, requests in the first 6 s after `docker kill`:
+  no retry 76 / 103 / 110 of about 430 failed; with the retry 0 / 0 / 0, and the held-GET case stays
+  `[200, 502]` with one request on the survivor. Price: about 0.2 ms more at p50 per proxied plain
+  request (0.76 → 0.93–1.05 ms, sequential, one host) and one TIME_WAIT socket per request on the proxy
+  and the API process. On default Linux settings that caps one proxy at roughly 470 sustained plain
+  requests per second per upstream (about 28,000 ephemeral ports over 60 s of TIME_WAIT); L2 saw about
+  80 per second at 2,000 agents. L3/L4 must measure it; `net.ipv4.tcp_tw_reuse` on the proxy is the first
+  remedy to evaluate. A hung process (accepting, not answering) is not helped: its requests wait until
+  its check fails.
+- **Decision (b): two failures to eject, as decided above.** Measured with no retry: `health_fails 1`
+  45 / 36 / 34 failed requests in the first 6 s, against 76–110 with 2. With (a) a killed or restarting
+  process costs 0 at either value, so 1 would buy nothing there and would drop the damping for one slow
+  probe; it would help only a hung process, by about one check.
+- **AI process down:** AI requests through the proxy get 502 (the pinned routes have one upstream and no
+  check); everything else is served by the other process (`__tests__/multiApi/shippedTopology.test.ts`).
+- **Slot lists.** The API splits `BREEZE_API_SLOTS` and trims `BREEZE_AI_SLOT` on exactly the
+  renderer's characters (comma, space, tab, CR, LF), so it refuses every value the renderer refuses
+  (a vertical tab, a no-break space…); cross-parser cases in `config/caddyApiSlots.test.ts` and, under
+  BusyBox in the stock proxy image, `scripts/check-api-slot-routing.sh`.
+- **Test stack.** `docker/docker-compose.multi-api.test.yml` is now a third layer on the shipped override
+  and adds only ports, names, a model stub and restart policies; `docker/Caddyfile.multi-api.test` is
+  gone. The two-process suite therefore runs the shipped override and the shipped proxy file.
+- **Lab gate L2 is partial for this topology.** It ran on the W5a0 test proxy before #14533 and this
+  wave; it is re-run on the shipped override (N = 2 and 3), which now also measures the retry's cost.
+- **Release ordering.** Slots may be enabled only after the release carrying slot-aware viewer and web
+  clients is the minimum supported (W3a2). The override sets V3 tickets on, which every process of that
+  release reads.
 
 ### Execution split and parallelism (W5a)
 

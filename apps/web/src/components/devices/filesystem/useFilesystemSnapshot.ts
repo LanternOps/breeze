@@ -11,8 +11,9 @@
  *     switch left the previous language's fallback strings in place. It is
  *     declared here.
  *
- * A 404 is NOT an error: it is the honest answer for a volume that has never
- * been scanned, and the caller renders the "run Analyze" empty state.
+ * `data: null` is NOT an error: it is the honest answer for a volume that has
+ * never been scanned, and the caller renders the "run Analyze" empty state.
+ * A 404 means the device itself was not found and is surfaced as an error.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -71,9 +72,7 @@ export function useFilesystemSnapshot(
 
         if (controller.signal.aborted) return;
 
-        if (snapshotResponse.status === 404) {
-          setSnapshot(null);
-        } else if (!snapshotResponse.ok) {
+        if (!snapshotResponse.ok) {
           const body = await snapshotResponse.json().catch(() => null);
           throw new Error(
             (body && typeof body.error === 'string' && body.error)

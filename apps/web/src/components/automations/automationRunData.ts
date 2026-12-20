@@ -9,6 +9,10 @@ function asString(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
+function isRunTriggerKind(value: unknown): value is NonNullable<AutomationRun['triggerKind']> {
+  return value === 'schedule' || value === 'event' || value === 'webhook' || value === 'manual';
+}
+
 /** One run of either run list (`/automations/:id/runs` or a policy's `automation-runs`). */
 export function toRunHistoryRun(raw: unknown, automation: { id: string; name: string }): AutomationRun {
   const run = isPlainRecord(raw) ? raw : {};
@@ -50,6 +54,8 @@ export function toRunHistoryRun(raw: unknown, automation: { id: string; name: st
     devicesSkipped: 0,
     devicesCancelled: Number(run.devicesCancelled ?? 0),
     skipReason: asString(run.skipReason),
+    triggerKind: isRunTriggerKind(run.triggerKind) ? run.triggerKind : null,
+    triggerKey: asString(run.triggerKey) ?? null,
     devicesNotAdmitted: typeof run.devicesNotAdmitted === 'number' ? run.devicesNotAdmitted : undefined,
     itemName: asString(run.itemName),
     deviceResults: [],

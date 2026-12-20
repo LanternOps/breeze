@@ -1,8 +1,8 @@
-import { Fragment } from "react";
+import { Fragment, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { ENABLE_ENDPOINT_MESSAGING } from "@/lib/featureFlags";
 import { usePermissions } from "@/lib/permissions";
-import type { Device } from "./DeviceList";
+import type { Device } from "./deviceTypes";
 import { actionGateHint } from "./bulkActionGating";
 import { buildDeviceActions, DEVICE_MENU_HANDLERS, deviceMenuEntries, deviceMenuFacts } from "./list/deviceActions";
 import { StartChatMenuItem, startChatDeviceFrom, useCanStartChat, type useStartChat } from "./startChat/useStartChat";
@@ -12,9 +12,11 @@ type Props = {
   onAction?: (action: string, device: Device) => void;
   onClose: () => void;
   startChat: ReturnType<typeof useStartChat>;
+  /** The host's menu button: Start chat focuses it first, so the dialog hands focus back to it on close. */
+  triggerRef?: RefObject<HTMLButtonElement | null>;
 };
 
-export function DeviceActionMenuItems({ device, onAction, onClose, startChat }: Props) {
+export function DeviceActionMenuItems({ device, onAction, onClose, startChat, triggerRef }: Props) {
   const { t } = useTranslation("devices");
   const { can } = usePermissions();
   const canStartChat = useCanStartChat();
@@ -32,10 +34,10 @@ export function DeviceActionMenuItems({ device, onAction, onClose, startChat }: 
             <StartChatMenuItem
               key={id}
               entry={entry}
-              gate={startChat.gateFor(device.id)}
               onSelect={() => {
-                startChat.open(startChatDeviceFrom(device));
+                triggerRef?.current?.focus();
                 onClose();
+                startChat.open(startChatDeviceFrom(device));
               }}
             />
           );

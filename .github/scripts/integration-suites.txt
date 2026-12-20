@@ -345,15 +345,24 @@ suite patch tests apps/api/src/__tests__/integration/patch[!a-z0-9]*
 suite patch sources apps/api/src/services/patch*
 suite patch sources apps/api/src/routes/patch*
 suite patch sources apps/api/src/jobs/patch*
+# patchJobRestartAfterCommit pushes the restart over a real socket and the relay (#14423).
+suite patch sources apps/api/src/routes/agentWs.ts
+suite patch sources apps/api/src/services/agentCommandRelay.ts
 # import evidence: owned by another suite and imported by a test here
 suite patch sources apps/api/src/routes/agents/patches.ts
+# #14129: patchOutcomeResultHandlers posts results through the agent router; the sweep re-checks broken installs.
+suite patch sources apps/api/src/routes/agents.ts
+suite patch sources apps/api/src/jobs/brokenInstallSweep.ts
 suite patch sources apps/api/src/routes/devices/patches.ts
 suite patch sources apps/api/src/routes/partnerApi/configuration.ts
 suite patch sources apps/api/src/services/aiAgents/patchEvidence.ts
 suite patch sources apps/api/src/services/aiTools.ts
 suite patch sources apps/api/src/services/aiToolsFleet.ts
+suite patch sources apps/api/src/services/deviceDeletion.ts
+suite patch sources apps/api/src/services/deviceOrgMove/moveDeviceOrgInTransaction.ts
 suite patch sources apps/api/src/services/devicePatchApprovalView.ts
 suite patch sources apps/api/src/services/deviceStats.ts
+suite patch sources apps/api/src/services/orgMerge.ts
 suite patch sources apps/api/src/services/portal/securityReadModel.ts
 
 # ── portal ──

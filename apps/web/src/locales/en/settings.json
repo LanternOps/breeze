@@ -3320,6 +3320,7 @@
           "managed_by_vendor_updates": "Managed by Vendor updates",
           "blocked_by_app_rule": "Blocked by an app rule",
           "blocked_by_feature_update_policy": "Excluded by the ring's Windows feature-update policy",
+          "held_version": "This version is held",
           "awaiting_manual_approval": "Awaiting manual approval",
           "awaiting_device_report": "Waiting for the device to report the update again",
           "explicitly_declined": "Explicitly declined",
@@ -7465,9 +7466,6 @@
       "unsaved": "Unsaved changes",
       "savedAt": "Saved at {{time}}"
     },
-    "sidebar": {
-      "title": "Site Settings"
-    },
     "tabs": {
       "details": "Details",
       "policies": "Configuration Policies",
@@ -7484,7 +7482,7 @@
       "sendMessage": "Send message"
     },
     "policies": {
-      "assignedTitle": "Assigned Policies",
+      "assignedTitle": "Assigned at this site",
       "empty": "No configuration policies assigned to this site yet.",
       "policyName": "Policy Name",
       "priority": "Priority",
@@ -7492,7 +7490,10 @@
       "policy": "Policy",
       "selectPolicy": "Select a policy...",
       "assigning": "Assigning...",
-      "assign": "Assign Policy"
+      "assign": "Assign Policy",
+      "remove": "Remove policy assignment",
+      "allOrgPolicies": "All policies for {{organization}}",
+      "removeConfirmMessage": "“{{policy}}” stops applying to this site's devices unless it is also assigned at another level."
     },
     "devices": {
       "title": "Devices",
@@ -7500,6 +7501,40 @@
       "viewAll": "View all devices"
     },
     "allContactsLink": "All contacts for this customer"
+  },
+  "siteRecord": {
+    "tabs": {
+      "overview": "Overview"
+    },
+    "header": {
+      "scopeLine": "The header shows {{currentOrg}}; this page shows {{orgName}}",
+      "scopeLineAll": "The header shows all organizations; this page shows {{orgName}}",
+      "edit": "Edit"
+    },
+    "states": {
+      "forbiddenTitle": "You do not have access to this site",
+      "forbiddenDescription": "This site is outside your organization or the sites you can open. Ask an administrator if you need access.",
+      "notFoundTitle": "This site was not found",
+      "notFoundDescription": "It may have been deleted, or the link may be wrong.",
+      "errorTitle": "Could not load this site",
+      "errorDescription": "Something went wrong while reading the site. Try again."
+    },
+    "overview": {
+      "factsTitle": "Site details",
+      "notSet": "Not set",
+      "ticketsFor": "Tickets for {{orgName}}",
+      "ticketsForOrg": "Organization tickets",
+      "couldNotLoad": "Could not load",
+      "noOpenAlerts": "No open alerts",
+      "noNetworkAssets": "No network assets",
+      "noPolicies": "No policies assigned here",
+      "subAgent": "agent",
+      "subNetwork": "network",
+      "subManual": "manual",
+      "subCritical": "critical",
+      "subHigh": "high",
+      "noDevices": "No devices"
+    }
   },
   "siteForm": {
     "description": "Only the site name is required. Address and contact are optional — you can fill these in later.",

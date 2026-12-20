@@ -19,6 +19,16 @@ export const TICKET_TYPES = ['incident', 'service_request', 'problem', 'change']
 export const ticketTypeSchema = z.enum(TICKET_TYPES);
 export type TicketType = z.infer<typeof ticketTypeSchema>;
 export type TicketStatus = z.infer<typeof ticketStatusSchema>;
+
+// Lifecycle per spec §2 (docs/superpowers/specs/ticketing/2026-06-09-native-ticketing-design.md). Closed/resolved reopen only to 'open'; any active status can short-circuit to resolved/closed. The API enforces this table (409 INVALID_TRANSITION) and the web status select offers only these targets.
+export const TICKET_STATUS_TRANSITIONS: Record<TicketStatus, readonly TicketStatus[]> = {
+  new: ['open', 'pending', 'on_hold', 'resolved', 'closed'],
+  open: ['pending', 'on_hold', 'resolved', 'closed'],
+  pending: ['open', 'on_hold', 'resolved', 'closed'],
+  on_hold: ['open', 'pending', 'resolved', 'closed'],
+  resolved: ['open', 'closed'],
+  closed: ['open']
+};
 export type TicketPriority = z.infer<typeof ticketPrioritySchema>;
 
 // #7900 W02: ticket-to-ticket links (ticket_links). A stored row reads
@@ -291,6 +301,9 @@ export const listTicketsQuerySchema = z.object({
   statusGroup: z.enum(['open', 'closed']).optional(),
   orgId: z.string().guid().optional(),
   deviceId: z.string().guid().optional(),
+  // #14528: tickets whose device is currently at this site. Device-less
+  // tickets are excluded under this filter only.
+  siteId: z.string().guid().optional(),
   assignee: z.union([z.literal('me'), z.literal('unassigned'), z.string().guid()]).optional(),
   categoryId: z.string().guid().optional(),
   // #7900: `?ticketType=incident,change` (comma list; a repeated key works

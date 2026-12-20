@@ -8,6 +8,7 @@ import type { Dispatch, SetStateAction } from "react";
 import { AlertTriangle, Loader2, Plug, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import { scrollWithinNearest } from "@/lib/scrollWithin";
 import RestrictedKeyNotice from "./RestrictedKeyNotice";
 import { mapKey } from "./unifiTypes";
 import type {
@@ -23,6 +24,8 @@ type SiteMappingCardProps =
       hosts: UnifiHostOption[] | null;
       hostsLoading: boolean;
       hostsError: string | null;
+      // Labels of the keys UniFi rejected (every key failed to authenticate).
+      hostsRejectedKeys?: string[];
       // False when a key failed during the live read (#11808).
       hostsComplete?: boolean;
       hostKeys?: HostKeyOutcome[];
@@ -168,6 +171,7 @@ export default function SiteMappingCard(props: SiteMappingCardProps) {
     hosts,
     hostsLoading,
     hostsError,
+    hostsRejectedKeys = [],
     savingMappings,
     hostsComplete = true,
     hostKeys = [],
@@ -226,7 +230,26 @@ export default function SiteMappingCard(props: SiteMappingCardProps) {
           className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800"
           data-testid="unifi-mapping-error"
         >
-          {hostsError}
+          {hostsRejectedKeys.length > 0 ? (
+            <>
+              {t("unifiIntegration.hostsKeysRejected", {
+                keys: hostsRejectedKeys.join(", "),
+              })}{" "}
+              <button
+                type="button"
+                className="font-medium underline"
+                data-testid="unifi-mapping-error-keys-link"
+                onClick={() => {
+                  const card = document.getElementById("unifi-keys-card");
+                  if (card) scrollWithinNearest(card, { block: "start" });
+                }}
+              >
+                {t("unifiIntegration.hostsKeysRejectedAction")}
+              </button>
+            </>
+          ) : (
+            hostsError
+          )}
         </div>
       ) : !hosts || hosts.length === 0 ? (
         <p

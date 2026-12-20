@@ -73,3 +73,16 @@ export function parseSyncRuns(json: unknown): SyncRun[] {
         : null,
     })) as unknown as SyncRun[];
 }
+
+/**
+ * The labels of the keys named in a GET /unifi/hosts failure body when UniFi
+ * rejected them (`reason: "auth_failed"`). Empty for any other failure and for
+ * an older body that carries only a message.
+ */
+export function rejectedKeyLabels(json: unknown): string[] {
+  if (!isObj(json) || json.reason !== "auth_failed") return [];
+  return asArray(json.keys)
+    .filter(isObj)
+    .filter((k) => k.authFailure === true && typeof k.label === "string")
+    .map((k) => k.label as string);
+}

@@ -425,6 +425,34 @@ describe('DeviceListView: review decisions', () => {
     await waitFor(() => expect(screen.queryByTestId(`${LIST}-bulk`)).toBeNull());
   });
 
+  it('the bulk bar shows all five decisions inline, in their order, with the rest under More (#14316)', async () => {
+    serve();
+    renderView();
+    await reviewed(2);
+    tick(2);
+    const bar = await screen.findByTestId(`${LIST}-bulk`);
+    await bulk('group-admit');
+    const inline = Array.from(bar.querySelectorAll<HTMLElement>(`:scope > [data-testid^="${LIST}-bulk-action-"]`)).map((el) => el.dataset.testid);
+    expect(inline).toEqual(['admit', 'dismiss', 'remove', 'keep', 'undismiss'].map((id) => `${LIST}-bulk-action-group-${id}`));
+    // A decision the ticked rows do not take stays disabled with its reason.
+    expect(screen.getByTestId(`${LIST}-bulk-action-group-undismiss`)).toHaveAttribute('aria-disabled', 'true');
+    // The page's own actions follow under More.
+    expect(within(bar).getByTestId(`${LIST}-bulk-more`)).toBeInTheDocument();
+  });
+
+  it('outside a review the bulk bar keeps three actions inline (#14316)', async () => {
+    source = 'members';
+    serve();
+    renderView([ORG_GROUP], {
+      handlers: { reboot: vi.fn(), wake: vi.fn(), 'maintenance-on': vi.fn(), 'maintenance-off': vi.fn(), 'move-site': vi.fn() },
+    });
+    await screen.findByTestId(`${LIST}-table-select-${agent(1)}`);
+    tick(1);
+    const bar = await screen.findByTestId(`${LIST}-bulk`);
+    await waitFor(() => expect(within(bar).getByTestId(`${LIST}-bulk-more`)).toBeInTheDocument());
+    expect(bar.querySelectorAll(`:scope > [data-testid^="${LIST}-bulk-action-"]`)).toHaveLength(3);
+  });
+
   it('remove asks first; keep and undo dismissal do not', async () => {
     fleet = [...ORG_FLEET, { n: 5, host: 'dismissed-box', org: ORG_A, state: 'dismissed', member: true }];
     const server = serve();

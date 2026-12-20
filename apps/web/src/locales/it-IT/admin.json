@@ -198,6 +198,12 @@
       "loading": "Caricamento dispositivi in quarantena...",
       "refresh": "Aggiorna",
       "retry": "Riprova",
+      "success": {
+        "approve": "{{hostname}} approvato.",
+        "approveNoName": "Dispositivo approvato.",
+        "deny": "{{hostname}} rifiutato.",
+        "denyNoName": "Dispositivo rifiutato."
+      },
       "errors": {
         "fetch": "Impossibile recuperare i dispositivi in quarantena",
         "generic": "Si è verificato un errore",
@@ -1156,6 +1162,7 @@
       "patch": "Patch",
       "patch_job": "Processo patch",
       "patch_compliance_report": "Report di conformità delle patch",
+      "patch_version_hold": "Versione patch trattenuta",
       "pax8_company_mapping": "Mappatura azienda Pax8",
       "pax8_integration": "Integrazione Pax8",
       "pax8_order": "Ordine Pax8",

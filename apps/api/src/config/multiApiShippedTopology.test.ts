@@ -1,0 +1,303 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+/**
+ * The shipped multi-API topology (#13656 W5a, #14260): the opt-in override
+ * deploy/docker-compose.multi-api.yml on top of the root docker-compose.yml, and
+ * what a default install renders without it. The two-process suite
+ * (src/__tests__/multiApi, the `multi-api` workflow) runs this override with a
+ * test layer on top; this file runs on every PR (Test API).
+ */
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
+const OVERRIDE = 'deploy/docker-compose.multi-api.yml';
+const ENV_FILE = '.env.example';
+const DOCKER_SPAWN_TIMEOUT_MS = 60_000;
+
+/** What the override adds to a process and a default install never has. */
+const OVERRIDE_ONLY_ENV = [
+  'BREEZE_API_SLOTS', 'BREEZE_INSTANCE_SLOT', 'BREEZE_AI_SLOT', 'BREEZE_REMOTE_TICKET_V3',
+  'SOFTWARE_UPLOAD_DIR', 'SOFTWARE_UPLOAD_DIR_SHARED', 'SCREENSHOT_STORAGE_DIR', 'AI_TRANSCRIPT_DIR_SHARED',
+];
+
+interface RenderedService {
+  container_name?: string;
+  image?: string;
+  profiles?: string[];
+  entrypoint?: string[] | null;
+  command?: string[] | null;
+  user?: string;
+  restart?: string;
+  environment?: Record<string, string | null>;
+  ports?: unknown[];
+  volumes?: Array<{ type: string; source: string; target: string; read_only?: boolean }>;
+  depends_on?: Record<string, { condition: string }>;
+  networks?: Record<string, { aliases?: string[]; ipv4_address?: string } | null>;
+  healthcheck?: unknown;
+  cap_drop?: string[];
+  security_opt?: string[];
+  tmpfs?: string[];
+  secrets?: unknown[];
+  stop_grace_period?: string;
+}
+
+interface RenderedProject {
+  services: Record<string, RenderedService>;
+  volumes?: Record<string, unknown>;
+}
+
+const tmp = mkdtempSync(path.join(tmpdir(), 'multi-api-shipped-'));
+afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+
+function render(files: string[], extraEnv: Record<string, string> = {}, profiles: string[] = []): RenderedProject {
+  // A shell variable outranks --env-file, so nothing but PATH/HOME may leak in.
+  const env = { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', ...extraEnv };
+  return JSON.parse(execFileSync('docker', [
+    'compose', '--project-directory', REPO_ROOT,
+    '--env-file', path.join(REPO_ROOT, ENV_FILE),
+    ...files.flatMap((f) => ['-f', path.isAbsolute(f) ? f : path.join(REPO_ROOT, f)]),
+    ...profiles.flatMap((p) => ['--profile', p]),
+    'config', '--format', 'json',
+  ], { cwd: REPO_ROOT, encoding: 'utf8', env })) as RenderedProject;
+}
+
+const maxConnections = (project: RenderedProject) =>
+  Number(/max_connections=(\d+)/.exec((project.services.postgres!.command ?? []).join(' '))?.[1]);
+const apiProcesses = (project: RenderedProject) => Object.entries(project.services)
+  .filter(([, s]) => s.environment?.BREEZE_ROLE === 'api')
+  .map(([name]) => name)
+  .sort();
+
+/** Runs the W5p budget script in --enforce on a rendered project. */
+async function budget(project: RenderedProject): Promise<{ code: number; out: string }> {
+  const { main } = await import(path.join(REPO_ROOT, 'scripts/check-db-connection-budget.mjs')) as {
+    main: (argv: string[], io: Record<string, unknown>) => Promise<number>;
+  };
+  const lines: string[] = [];
+  const code = await main(['--enforce', '--config-json', 'rendered.json'], {
+    stdout: (t: string) => lines.push(t),
+    stderr: (t: string) => lines.push(t),
+    readConfig: async () => JSON.stringify(project),
+  });
+  return { code, out: lines.join('\n') };
+}
+
+/** One more API process at the override's pool size, beyond the four it ships (budget only). */
+function fifthProcessFile(): string {
+  const file = path.join(tmp, 'api-5.yml');
+  writeFileSync(file, [
+    'services:',
+    '  api-5:',
+    '    extends:',
+    '      file: docker-compose.yml',
+    '      service: api',
+    '    container_name: breeze-api-5',
+    '    environment:',
+    '      BREEZE_ROLE: api',
+    '      DB_POOL_MAX: 15',
+    '',
+  ].join('\n'));
+  return file;
+}
+
+describe('a default install renders as today: no slots, one API process (#14260)', () => {
+  let project: RenderedProject;
+  beforeAll(() => {
+    project = render(['docker-compose.yml']);
+  }, DOCKER_SPAWN_TIMEOUT_MS);
+
+  it('one `all` process and the worker behind its opt-in profile', () => {
+    expect(Object.entries(project.services).filter(([, s]) => s.environment?.BREEZE_ROLE).map(([n, s]) => `${n}:${s.environment!.BREEZE_ROLE}`))
+      .toEqual(['api:all']);
+    expect(Object.keys(project.services)).not.toContain('api-2');
+    expect(Object.keys(project.services)).not.toContain('api-shared-init');
+    expect(render(['docker-compose.yml'], {}, ['worker-split']).services.worker!.environment!.BREEZE_ROLE).toBe('worker');
+  });
+
+  it('no service gets a slot, V3 tickets or a shared directory', () => {
+    for (const [name, service] of Object.entries(project.services)) {
+      for (const key of OVERRIDE_ONLY_ENV) expect(service.environment ?? {}, `${name}.${key}`).not.toHaveProperty(key);
+      expect((service.volumes ?? []).map((v) => v.source), name).not.toContain('api_shared');
+    }
+  });
+
+  it('the proxy runs the shipped file as it is: no renderer, no entrypoint', () => {
+    const caddy = project.services.caddy!;
+    expect(caddy.entrypoint ?? null).toBeNull();
+    expect(caddy.command ?? null).toBeNull();
+    expect(caddy.volumes!.filter((v) => v.target.startsWith('/etc/caddy/')).map((v) => [v.source, v.target]))
+      .toEqual([[path.join(REPO_ROOT, 'docker/Caddyfile.prod'), '/etc/caddy/Caddyfile']]);
+  });
+
+  it('the database keeps the Postgres default of 100 connections and passes the budget', async () => {
+    expect(maxConnections(project)).toBe(100);
+    expect((await budget(project)).code).toBe(0);
+  });
+});
+
+describe('deploy/docker-compose.multi-api.yml (#14260)', () => {
+  let project: RenderedProject;
+  let base: RenderedProject;
+  beforeAll(() => {
+    base = render(['docker-compose.yml']);
+    project = render(['docker-compose.yml', OVERRIDE]);
+  }, 2 * DOCKER_SPAWN_TIMEOUT_MS);
+
+  it('runs `api` as slot api-1 and api-2 beside it, both `api`-role, and one worker', () => {
+    expect(apiProcesses(project)).toEqual(['api', 'api-2']);
+    const { api, 'api-2': api2, worker } = project.services;
+    expect([api!.environment!.BREEZE_INSTANCE_SLOT, api2!.environment!.BREEZE_INSTANCE_SLOT]).toEqual(['api-1', 'api-2']);
+    // Slot 1 keeps the service and container of a one-process install: web,
+    // portal and the proxy depend on it, and web SSR addresses it.
+    expect(api!.container_name).toBe(base.services.api!.container_name);
+    expect(api2!.container_name).toBe('breeze-api-2');
+    expect(api2!.image).toBe(api!.image);
+    // An `api` process starts no global workers, so the worker must run.
+    expect(worker!.profiles ?? []).toEqual([]);
+    expect(worker!.environment!.BREEZE_ROLE).toBe('worker');
+    expect(worker!.environment).not.toHaveProperty('BREEZE_INSTANCE_SLOT');
+  });
+
+  it('gives every API process the same environment but for its slot', () => {
+    const { BREEZE_INSTANCE_SLOT: _s1, ...env1 } = project.services.api!.environment!;
+    const { BREEZE_INSTANCE_SLOT: _s2, ...env2 } = project.services['api-2']!.environment!;
+    expect(env2).toEqual(env1);
+    expect(env1).toMatchObject({
+      BREEZE_ROLE: 'api',
+      BREEZE_API_SLOTS: 'api-1,api-2',
+      BREEZE_AI_SLOT: '',
+      BREEZE_REMOTE_TICKET_V3: 'true',
+      DB_POOL_MAX: '15',
+    });
+    // The rest is the shipped `api` service's, unchanged.
+    const { BREEZE_ROLE: _r, DB_POOL_MAX: _p, CLAUDE_CONFIG_DIR: _c, ...shipped } = base.services.api!.environment!;
+    for (const [key, value] of Object.entries(shipped)) expect(env1[key], key).toBe(value);
+  });
+
+  it('each slot name resolves to its process; the proxy gets the same slots and AI slot', () => {
+    const reachable = (name: string) => [name, ...(project.services[name]!.networks?.breeze?.aliases ?? [])];
+    expect(reachable('api')).toContain('api-1');
+    expect(reachable('api-2')).toContain('api-2');
+    const caddy = project.services.caddy!;
+    expect(caddy.environment!.BREEZE_API_SLOTS).toBe(project.services.api!.environment!.BREEZE_API_SLOTS);
+    expect(caddy.environment!.BREEZE_AI_SLOT).toBe(project.services.api!.environment!.BREEZE_AI_SLOT);
+    const slots = (project.services.api!.environment!.BREEZE_API_SLOTS ?? '').split(',');
+    expect(slots.map((slot) => apiProcesses(project).find((name) => reachable(name).includes(slot)))).toEqual(['api', 'api-2']);
+  });
+
+  it('one value of BREEZE_API_SLOTS and BREEZE_AI_SLOT reaches the proxy and every API process', () => {
+    const custom = render(['docker-compose.yml', OVERRIDE], { BREEZE_API_SLOTS: 'api-1,api-2,api-3', BREEZE_AI_SLOT: 'api-2' });
+    for (const name of ['caddy', 'api', 'api-2']) {
+      expect(custom.services[name]!.environment, name).toMatchObject({ BREEZE_API_SLOTS: 'api-1,api-2,api-3', BREEZE_AI_SLOT: 'api-2' });
+    }
+  });
+
+  it('the proxy renders the shipped file with the slot routes and the pool at start', () => {
+    const caddy = project.services.caddy!;
+    expect(caddy.volumes!.filter((v) => v.target === '/etc/caddy/Caddyfile').map((v) => v.source))
+      .toEqual([path.join(REPO_ROOT, 'docker/Caddyfile.prod')]);
+    expect(caddy.volumes!.filter((v) => v.target === '/etc/caddy/render-caddy-api-slots.sh').map((v) => [v.source, v.read_only]))
+      .toEqual([[path.join(REPO_ROOT, 'docker/render-caddy-api-slots.sh'), true]]);
+    expect(caddy.entrypoint).toEqual(['sh', '-ec']);
+    expect(caddy.command!.join('\n')).toContain('sh /etc/caddy/render-caddy-api-slots.sh /etc/caddy/Caddyfile > /tmp/Caddyfile');
+    expect(caddy.command!.join('\n')).toContain('exec caddy run --config /tmp/Caddyfile --adapter caddyfile');
+    // It does not wait for every API process: one that fails to start must not
+    // keep the proxy down. The health check keeps it out of the pool instead.
+    expect(Object.keys(caddy.depends_on!).sort()).toEqual(Object.keys(base.services.caddy!.depends_on!).sort());
+  });
+
+  it('internal callers keep `api:3001`: web and portal server rendering reach slot 1, not the proxy', () => {
+    for (const name of ['web', 'portal']) {
+      expect(project.services[name]!.environment!.INTERNAL_API_URL, name).toBe(base.services[name]!.environment!.INTERNAL_API_URL);
+      expect(project.services[name]!.depends_on, name).toEqual(base.services[name]!.depends_on);
+    }
+    expect(project.services.api!.environment!.INTERNAL_API_HOSTS).toBe(base.services.api!.environment!.INTERNAL_API_HOSTS);
+  });
+
+  it('shares the upload, screenshot and transcript directories across every process (#14253)', () => {
+    const shared = '/var/lib/breeze-shared';
+    for (const name of ['api', 'api-2', 'worker']) {
+      const service = project.services[name]!;
+      expect(service.volumes, name).toContainEqual(expect.objectContaining({ source: 'api_shared', target: shared }));
+      expect(service.environment, name).toMatchObject({
+        SOFTWARE_UPLOAD_DIR: `${shared}/uploads`,
+        SOFTWARE_UPLOAD_DIR_SHARED: 'true',
+        SCREENSHOT_STORAGE_DIR: `${shared}/screenshots`,
+        CLAUDE_CONFIG_DIR: `${shared}/claude`,
+        AI_TRANSCRIPT_DIR_SHARED: 'true',
+      });
+      expect(service.depends_on?.['api-shared-init'], name).toMatchObject({ condition: 'service_completed_successfully' });
+    }
+    // The volume starts owned by root; a one-shot step hands it to the API image's user.
+    const init = project.services['api-shared-init']!;
+    expect(init.image).toBe(project.services.api!.image);
+    expect(init.restart).toBe('no');
+    expect(init.user).toBe('0:0');
+    const script = (init.command ?? []).join('\n');
+    expect(script).toMatch(/^mkdir -p \/shared\/uploads \/shared\/screenshots \/shared\/claude$/m);
+    // Not recursive: bounded work at every start, whatever the volume holds.
+    expect(script).toMatch(/^chown hono:nodejs \/shared \/shared\/uploads \/shared\/screenshots \/shared\/claude$/m);
+    expect(init.volumes).toContainEqual(expect.objectContaining({ source: 'api_shared' }));
+    expect(project.volumes).toHaveProperty('api_shared');
+  });
+
+  it('keeps every other property of the shipped `api` service on each API process', () => {
+    for (const name of ['api', 'api-2']) {
+      const service = project.services[name]!;
+      for (const key of ['healthcheck', 'cap_drop', 'security_opt', 'tmpfs', 'secrets', 'stop_grace_period', 'restart'] as const) {
+        expect(service[key], `${name}.${key}`).toEqual(base.services.api![key]);
+      }
+      expect(service.ports ?? [], name).toEqual([]);
+      for (const volume of base.services.api!.volumes!) expect(service.volumes, name).toContainEqual(volume);
+    }
+  });
+
+  it('changes no shipped service but api, the proxy and the database (the worker is opt-in in the base)', () => {
+    const changed = Object.keys(base.services).filter((name) =>
+      JSON.stringify(project.services[name]) !== JSON.stringify(base.services[name]));
+    expect(changed.sort()).toEqual(['api', 'caddy', 'postgres']);
+    // The worker exists only under its profile in the base.
+    expect(Object.keys(base.services)).not.toContain('worker');
+  });
+
+  it('sizes the pools by the budget rule, and the budget script passes it in --enforce', async () => {
+    expect(maxConnections(project)).toBe(200);
+    const result = await budget(project);
+    expect(result.code, result.out).toBe(0);
+    expect(result.out).toContain('PASS');
+  });
+
+  it('runs api-3 and api-4 only under their profiles', () => {
+    expect(Object.keys(project.services)).not.toContain('api-3');
+    expect(Object.keys(project.services)).not.toContain('api-4');
+  });
+
+  it('a third and a fourth process, enabled as the header shows, get distinct slots and still pass the budget', async () => {
+    const four = render(['docker-compose.yml', OVERRIDE], { BREEZE_API_SLOTS: 'api-1,api-2,api-3,api-4' }, ['api-3', 'api-4']);
+    expect(apiProcesses(four)).toEqual(['api', 'api-2', 'api-3', 'api-4']);
+    const slots = apiProcesses(four).map((name) => four.services[name]!.environment!.BREEZE_INSTANCE_SLOT);
+    expect(slots).toEqual(['api-1', 'api-2', 'api-3', 'api-4']);
+    const containers = apiProcesses(four).map((name) => four.services[name]!.container_name);
+    expect(new Set(containers).size).toBe(4);
+    for (const name of [...apiProcesses(four), 'caddy']) {
+      expect(four.services[name]!.environment, name).toMatchObject({ BREEZE_API_SLOTS: 'api-1,api-2,api-3,api-4', BREEZE_AI_SLOT: '' });
+    }
+    for (const name of apiProcesses(four)) {
+      expect(four.services[name]!.volumes, name).toContainEqual(expect.objectContaining({ source: 'api_shared' }));
+    }
+    expect((await budget(four)).code).toBe(0);
+  });
+
+  it('a fifth process fails the budget until max_connections is raised', async () => {
+    const files = ['docker-compose.yml', OVERRIDE, fifthProcessFile()];
+    const profiles = ['api-3', 'api-4'];
+    const five = await budget(render(files, {}, profiles));
+    expect(five.code, five.out).toBe(1);
+    expect(five.out).toMatch(/connection budget exceeded/);
+    expect((await budget(render(files, { POSTGRES_MAX_CONNECTIONS: '250' }, profiles))).code).toBe(0);
+  });
+});

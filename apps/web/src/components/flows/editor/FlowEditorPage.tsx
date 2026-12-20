@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import {
   FLOW_LIMITS,
+  formNeedsTarget,
   sameFlowDocument,
   type DeploymentTargetConfig,
   type FlowDetailDto,
@@ -24,6 +25,7 @@ import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { showToast } from '../../shared/Toast';
 import { createFlowDraft, disableFlow, getFlow, isDraftInlineFailure, updateFlowDraft, type EnableFlowResult } from '../api';
 import { targetFilterError } from '../../filters/targetFilterCompleteness';
+import { hasBlockingTriggerIssue } from '../../configurationPolicies/featureTabs/AutomationTriggerList';
 import { FlowEnableDialog } from '../FlowEnableDialog';
 import { FlowIssuesPanel } from '../FlowIssuesPanel';
 import { FlowStepList } from '../FlowStepList';
@@ -37,6 +39,7 @@ import {
   newFlowValues,
   parseDocumentText,
   withFormValues,
+  withSavedDocument,
   withTabSwitch,
   withText,
   type EditorState,
@@ -164,6 +167,10 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
   const [savedNotice, setSavedNotice] = useState(false);
   // Why Save refused the target's filter (#14360); cleared on the next edit.
   const [targetFilterMessage, setTargetFilterMessage] = useState<string | null>(null);
+  // Save was held because the triggers list marks a trigger or the quiet period invalid; cleared on the next edit.
+  const [triggersInvalid, setTriggersInvalid] = useState(false);
+  // Save was held because no devices are chosen for the script or alert actions (#14538 review); cleared on the next edit.
+  const [targetUnsetHeld, setTargetUnsetHeld] = useState(false);
   const [savedThisSession, setSavedThisSession] = useState(false);
   const [secretInvalidated, setSecretInvalidated] = useState(false);
   const [enableTarget, setEnableTarget] = useState<{ flow: FlowDetailDto; validation: FlowValidationResult } | null>(null);
@@ -189,6 +196,7 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
         setEditor(next);
         setSaveError(null);
         setTargetFilterMessage(null);
+        setTargetUnsetHeld(false);
         setStatus('ready');
         if (next.formValues === null) openTab('document');
       })
@@ -254,6 +262,7 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
     if (!parsed.ok) return null;
     if (isNew && createdIdRef.current !== null) return null;
     const document = parsed.value as Record<string, unknown>;
+    const sentText = editor.text;
     if (!isNew && flow && !dirty) return { flow, created: false };
     setSaving(true);
     setSaveError(null);
@@ -266,6 +275,8 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
       }
       const res = await updateFlowDraft(flowId as string, { document, expectedVersion: version as number });
       setLoadedState({ flow: res.flow, baseline: res.flow.definition, version: res.flow.definitionVersion, validation: res.validation });
+      // The server minted ids for triggers sent without one: adopt the stored document so the next Save sees no change.
+      setEditor((e) => (e ? withSavedDocument(e, sentText, res.flow.definition) : e));
       return { flow: res.flow, created: false };
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return null; // auth redirect handles it
@@ -335,6 +346,23 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
   };
 
   const start = (action: Pending) => {
+    // The form produced the text being saved and its triggers list shows a blocking issue: the inline
+    // message says what to fix, so do not send a document the server will refuse.
+    const fromForm = editor.formValues !== null && editor.formText === editor.text;
+    if (fromForm && editor.formValues && hasBlockingTriggerIssue('flow', editor.formValues.triggers, editor.formValues.quietPeriodMinutes)) {
+      setTouched(true);
+      setTriggersInvalid(true);
+      return;
+    }
+    // No devices chosen (a trigger edit or an owner change left the target unset): the person must
+    // choose in the Devices section. Never sent, so the API never sees a flow that names no devices.
+    if (fromForm && editor.formValues && formNeedsTarget(editor.formValues)) {
+      setTouched(true);
+      setTargetUnsetHeld(true);
+      // The Devices section is on the Form tab: bring the person to it.
+      if (tab !== 'form') openTab('form');
+      return;
+    }
     if (isNew && !edited) {
       setTouched(true);
       // Never edited and already known invalid: show the issues instead of sending a doomed create.
@@ -388,11 +416,19 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
       const v = e?.formValues;
       if (!e || !v) return e;
       let values = v;
+      // Unset, never "all devices": the person chooses again (Save is held until they do).
       if (next === 'partner' && v.target.kind === 'target' && (v.target.target.type === 'devices' || v.target.target.type === 'groups')) {
-        values = { ...values, target: { kind: 'target', target: { type: 'all' } } };
+        values = { ...values, target: { kind: 'unset' } };
       }
-      if (next === 'organization' && values.trigger.type === 'webhook' && values.trigger.orgResolver) {
-        values = { ...values, trigger: { type: 'webhook', auth: values.trigger.auth } };
+      if (next === 'organization' && values.triggers.some((tr) => tr.kind === 'webhook' && tr.orgResolver)) {
+        values = {
+          ...values,
+          triggers: values.triggers.map((tr) => {
+            if (tr.kind !== 'webhook' || !tr.orgResolver) return tr;
+            const { orgResolver: _drop, ...rest } = tr;
+            return rest;
+          }),
+        };
       }
       return values === v ? e : withFormValues(e, values);
     });
@@ -401,6 +437,8 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
   const onFormChange = (values: FlowFormValues) => {
     setSavedNotice(false);
     setTargetFilterMessage(null);
+    setTriggersInvalid(false);
+    setTargetUnsetHeld(false);
     setTouched(true);
     setEdited(true);
     setEditor((e) => (e ? withFormValues(e, values) : e));
@@ -408,6 +446,8 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
   const onTextChange = (text: string) => {
     setSavedNotice(false);
     setTargetFilterMessage(null);
+    setTriggersInvalid(false);
+    setTargetUnsetHeld(false);
     setTouched(true);
     setEdited(true);
     setEditor((e) => (e ? withText(e, text) : e));
@@ -522,6 +562,18 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
 
       {live.error && (
         <p className="text-sm text-destructive" data-testid="flow-editor-validate-error">{t('flowEditor.validateFailed', { message: live.error })}</p>
+      )}
+
+      {triggersInvalid && (
+        <p role="alert" className="rounded border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive" data-testid="flow-editor-triggers-invalid">
+          {t('flowEditor.triggersInvalid')}
+        </p>
+      )}
+
+      {targetUnsetHeld && (
+        <p role="alert" className="rounded border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive" data-testid="flow-editor-target-unset">
+          {t('flowEditor.targetUnset')}
+        </p>
       )}
 
       {targetFilterMessage && (

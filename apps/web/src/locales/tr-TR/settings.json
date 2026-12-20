@@ -3320,6 +3320,7 @@
           "managed_by_vendor_updates": "Üretici güncellemeleri tarafından yönetiliyor",
           "blocked_by_app_rule": "Bir uygulama kuralı tarafından engellendi",
           "blocked_by_feature_update_policy": "Halkanın Windows özellik güncellemesi ilkesi tarafından dışlandı",
+          "held_version": "Bu sürüm tutuluyor",
           "awaiting_manual_approval": "Manuel onay bekleniyor",
           "awaiting_device_report": "Cihazın güncellemeyi yeniden bildirmesi bekleniyor",
           "explicitly_declined": "Açıkça reddedildi",
@@ -7470,9 +7471,6 @@
       "unsaved": "Kaydedilmemiş değişiklikler",
       "savedAt": "{{time}} adresinde kaydedildi"
     },
-    "sidebar": {
-      "title": "Site Ayarları"
-    },
     "tabs": {
       "details": "Ayrıntılar",
       "policies": "Yapılandırma Politikaları",
@@ -7489,7 +7487,7 @@
       "sendMessage": "Mesaj gönder"
     },
     "policies": {
-      "assignedTitle": "Atanan Politikalar",
+      "assignedTitle": "Bu sitede atananlar",
       "empty": "Bu siteye henüz atanan yapılandırma politikası yok.",
       "policyName": "Politika Adı",
       "priority": "Öncelik",
@@ -7497,7 +7495,10 @@
       "policy": "Politika",
       "selectPolicy": "Bir politika seçin...",
       "assigning": "Atanıyor...",
-      "assign": "Politika Ata"
+      "assign": "Politika Ata",
+      "remove": "İlke atamasını kaldır",
+      "allOrgPolicies": "{{organization}} için tüm politikalar",
+      "removeConfirmMessage": "“{{policy}}”, başka bir düzeyde de atanmadıkça bu sitenin cihazlarına uygulanmaz."
     },
     "devices": {
       "title": "Cihazlar\nBu siteye atanmış ",
@@ -7505,6 +7506,40 @@
       "viewAll": "Tüm cihazları görüntüle"
     },
     "allContactsLink": "Bu müşterinin tüm kişileri"
+  },
+  "siteRecord": {
+    "tabs": {
+      "overview": "Genel bakış"
+    },
+    "header": {
+      "scopeLine": "Üst bilgi {{currentOrg}} kuruluşunu gösteriyor; bu sayfa {{orgName}} kuruluşunu gösteriyor",
+      "scopeLineAll": "Üst bilgi tüm kuruluşları gösteriyor; bu sayfa {{orgName}} kuruluşunu gösteriyor",
+      "edit": "Düzenle"
+    },
+    "states": {
+      "forbiddenTitle": "Bu siteye erişiminiz yok",
+      "forbiddenDescription": "Bu site, kuruluşunuzun veya açabileceğiniz sitelerin dışında. Gerekirse bir yöneticiden erişim isteyin.",
+      "notFoundTitle": "Bu site bulunamadı",
+      "notFoundDescription": "Silinmiş olabilir veya bağlantı yanlış olabilir.",
+      "errorTitle": "Bu site yüklenemedi",
+      "errorDescription": "Site okunurken bir şeyler ters gitti. Tekrar deneyin."
+    },
+    "overview": {
+      "factsTitle": "Site ayrıntıları",
+      "notSet": "Ayarlanmadı",
+      "ticketsFor": "{{orgName}} kayıtları",
+      "ticketsForOrg": "Kuruluş kayıtları",
+      "couldNotLoad": "Yüklenemedi",
+      "noOpenAlerts": "Açık uyarı yok",
+      "noNetworkAssets": "Ağ varlığı yok",
+      "noPolicies": "Burada atanmış ilke yok",
+      "subAgent": "aracılı",
+      "subNetwork": "ağ",
+      "subManual": "manuel",
+      "subCritical": "kritik",
+      "subHigh": "yüksek",
+      "noDevices": "Cihaz yok"
+    }
   },
   "siteForm": {
     "description": "Yalnızca site adı gereklidir. Adres ve iletişim bilgileri isteğe bağlıdır; bunları daha sonra doldurabilirsiniz.",

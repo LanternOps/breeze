@@ -198,6 +198,12 @@
       "loading": "Loading quarantined devices...",
       "refresh": "Refresh",
       "retry": "Try again",
+      "success": {
+        "approve": "Approved {{hostname}}.",
+        "approveNoName": "Device approved.",
+        "deny": "Denied {{hostname}}.",
+        "denyNoName": "Device denied."
+      },
       "errors": {
         "fetch": "Failed to fetch quarantined devices",
         "generic": "An error occurred",
@@ -1156,6 +1162,7 @@
       "patch": "Patch",
       "patch_job": "Patch job",
       "patch_compliance_report": "Patch compliance report",
+      "patch_version_hold": "Patch version hold",
       "pax8_company_mapping": "Pax8 company mapping",
       "pax8_integration": "Pax8 integration",
       "pax8_order": "Pax8 order",

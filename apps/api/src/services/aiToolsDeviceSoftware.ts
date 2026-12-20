@@ -31,6 +31,7 @@ import { mfaGatedToolError } from './aiToolMfaGate';
 import { homebrewBootstrapPayload } from './homebrewBootstrap';
 import { escapeLikePattern } from './packageSearch';
 import { softwareActionPayloadSchema } from './softwareActionPayload';
+import { checkSoftwareUpdateHolds } from './patchHolds/softwareUpdate';
 import { DEVICE_SOFTWARE_ACTIONS } from './aiToolSchemasSoftware';
 import { auditToolWrite, bounded, clampLimit, clampOffset, json, jsonError, notFound, thrown } from './aiToolsSoftwareShared';
 
@@ -149,6 +150,21 @@ export function registerDeviceSoftwareTools(aiTools: Map<string, AiTool>): void 
         const payload: Record<string, unknown> = { name: data.name, source: 'ai_tool' };
         if (data.version) payload.version = data.version;
         if (action === 'update' && data.packageId && isWindows) payload.packageId = data.packageId;
+        if (action === 'update') {
+          // #14133: the same hold check as the route; the AI tool has no override.
+          const holds = await checkSoftwareUpdateHolds({
+            orgId: device.orgId,
+            packageId: typeof payload.packageId === 'string' ? payload.packageId : null,
+            version: data.version ?? null,
+          });
+          if (holds.refused) {
+            const versions = holds.refused.held.map((h) => h.version).join(', ');
+            return jsonError(
+              `A version of ${String(payload.packageId)} is held for this partner (${versions}); nothing was queued, whatever version is pinned, because the update can end on the latest version winget offers. A technician must confirm the held version(s) on the device's Software tab to update anyway.`,
+              'HELD_VERSION',
+            );
+          }
+        }
         const type = action === 'update' ? CommandTypes.SOFTWARE_UPDATE : CommandTypes.SOFTWARE_UNINSTALL;
         const command = await aiQueueCommand(auth, 'manage_device_software', device.id, type, payload, auth.user.id);
         auditToolWrite(auth, {

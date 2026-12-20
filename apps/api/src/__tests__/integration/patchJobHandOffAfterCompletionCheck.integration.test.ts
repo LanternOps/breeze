@@ -117,6 +117,8 @@ describe('poll hand-off after the completion check, more devices than the worker
           approvedPatches: [{ patchId, externalId: 'KB-handoff', requiresReboot: false }] as never,
           targets: { deployment: { rebootPolicy: 'never' } },
         },
+        // Reboot policy `never`: no restart is owed, so nothing is pushed after the commit.
+        {},
       ),
     ) as Promise<HandOffOutcome>;
   }
