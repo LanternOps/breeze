@@ -146,6 +146,11 @@ test('classifier: a topology-browser path reports topology_browser=true (and alw
   for (const path of [
     'apps/web/src/components/topology/layout.worker.ts',
     'apps/web/src/components/topology/TopologyExplorer.tsx',
+    'apps/web/src/components/discovery/DiscoveryPage.tsx',
+    'apps/web/src/components/discovery/discoveryHash.ts',
+    'apps/web/src/hooks/useSiteFromHash.ts',
+    'apps/web/src/components/shared/SiteScopeChip.tsx',
+    'apps/web/src/pages/discovery/index.astro',
     'apps/web/src/middleware.ts',
     'apps/web/astro.config.mjs',
     'apps/web/vite.config.ts',
@@ -176,6 +181,7 @@ test('classifier: unrelated code paths do not trigger the topology browser gate'
   for (const path of [
     'apps/api/src/routes/topology.ts',
     'apps/web/src/components/devices/DeviceDetailPage.tsx',
+    'apps/web/src/components/discovery/DiscoveryPage.test.tsx',
     'packages/shared/src/utils/topologyHelpers.ts',
     'e2e-tests/tests/devices.spec.ts',
     'e2e-tests/pages/DevicesPage.ts',
