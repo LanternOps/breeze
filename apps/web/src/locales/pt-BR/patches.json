@@ -844,7 +844,9 @@
       "removesAppNoCount": "Removeu o aplicativo após uma atualização",
       "failsToInstallNoCount": "Falhou ao instalar",
       "heldBy": "Retida por {{name}}",
-      "heldManually": "Retida manualmente"
+      "heldManually": "Retida manualmente",
+      "advisoryRemovesApp": "Aviso da Breeze: remove o aplicativo",
+      "advisoryFailsToInstall": "Aviso da Breeze: falha ao instalar"
     },
     "releaseConfirm": {
       "title": "Liberar esta versão?",

@@ -7,7 +7,7 @@ import { formatDate } from '@/lib/dateTimeFormat';
 import { useAuthStore } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
-import { listHeldVersions, setVersionHold, type HeldVersion } from '@/lib/api/heldVersions';
+import { heldVersionKey, listHeldVersions, setVersionHold, type HeldVersion } from '@/lib/api/heldVersions';
 import HoldVersionDialog, { type HoldVersionInput } from './HoldVersionDialog';
 
 /**
@@ -16,6 +16,13 @@ import HoldVersionDialog, { type HoldVersionInput } from './HoldVersionDialog';
  * count-less wording rather than "0 of your devices".
  */
 export function holdReason(row: HeldVersion, t: TFunction<'patches'>): { text: string; note: string | null } {
+  // A Breeze advisory carries a severity and nothing else a tenant may see: no count, no holder.
+  if (row.origin === 'advisory') {
+    return {
+      text: row.severity === 'removes_app' ? t('heldVersions.why.advisoryRemovesApp') : t('heldVersions.why.advisoryFailsToInstall'),
+      note: null,
+    };
+  }
   switch (row.reasonCode) {
     case 'removes_app': {
       const count = row.damagedDevices ?? 0;
@@ -172,28 +179,29 @@ export default function HeldVersionsTab() {
             <tbody className="divide-y">
               {rows.map((row) => {
                 const why = holdReason(row, t);
+                const key = heldVersionKey(row);
                 return (
-                  <tr key={row.id} data-testid={`held-version-row-${row.id}`}>
+                  <tr key={key} data-testid={`held-version-row-${key}`}>
                     <td className="px-4 py-3">
                       <div className="font-medium">{row.name ?? row.packageId}</div>
                       {row.name && <div className="text-xs text-muted-foreground">{row.packageId}</div>}
                     </td>
                     <td className="px-4 py-3 font-mono text-xs">{row.version}</td>
-                    <td className="px-4 py-3" data-testid={`held-version-why-${row.id}`}>
+                    <td className="px-4 py-3" data-testid={`held-version-why-${key}`}>
                       <span>{why.text}</span>
                       {why.note && <span className="block text-xs text-muted-foreground">{why.note}</span>}
-                      {row.fixesCves.length > 0 && (
+                      {row.origin !== 'advisory' && row.fixesCves.length > 0 && (
                         <span className="block text-xs text-muted-foreground">{t('heldVersions.fixesCves', { cves: row.fixesCves.join(', ') })}</span>
                       )}
                     </td>
-                    <td className="px-4 py-3" data-testid={`held-version-until-${row.id}`}>
+                    <td className="px-4 py-3" data-testid={`held-version-until-${key}`}>
                       {row.expiresAt ? formatDate(row.expiresAt) : t('heldVersions.untilReleased')}
                     </td>
                     {canManage && (
                       <td className="px-4 py-3 text-right">
                         <button
                           type="button"
-                          data-testid={`held-version-release-${row.id}`}
+                          data-testid={`held-version-release-${key}`}
                           disabled={busy}
                           aria-label={t('heldVersions.releaseRow', { packageId: row.packageId, version: row.version })}
                           onClick={() => setConfirmRelease(row)}

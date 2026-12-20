@@ -1546,5 +1546,60 @@
         "description": "Choose which display to view in the remote desktop viewer."
       }
     }
+  },
+  "patchAdvisories": {
+    "title": "Patch advisories",
+    "description": "Versions that fail on devices across several partners. Candidates appear here for review.",
+    "note": "Candidates are computed for review and are not enforced until activated. An active advisory shows to every partner that has the package in its fleet until it expires or is withdrawn.",
+    "loading": "Loading patch advisories",
+    "loadFailed": "Patch advisories could not be loaded.",
+    "refreshFailed": "The list could not be refreshed. Showing the last result.",
+    "unauthorized": "Patch advisories are available to platform admins only.",
+    "empty": "No advisories yet.",
+    "columns": {
+      "package": "Package",
+      "version": "Version",
+      "severity": "Severity",
+      "state": "State",
+      "partners": "Partners",
+      "devices": "Devices",
+      "expires": "Expires",
+      "actions": "Actions"
+    },
+    "severity": {
+      "removes_app": "Removes the app",
+      "fails_to_install": "Fails to install"
+    },
+    "state": {
+      "candidate": "Candidate",
+      "active": "Active",
+      "withdrawn": "Withdrawn",
+      "expired": "Expired"
+    },
+    "activate": "Activate",
+    "withdraw": "Withdraw",
+    "activateRow": "Activate {{packageId}} {{version}}",
+    "withdrawRow": "Withdraw {{packageId}} {{version}}",
+    "activateConfirm": {
+      "title": "Activate this advisory?",
+      "message": "{{packageId}} {{version}} will show as a Breeze advisory to every partner that has this package in its fleet."
+    },
+    "withdrawDialog": {
+      "title": "Withdraw this advisory",
+      "explain": "{{packageId}} {{version}} stops showing to partners. Say why, for the audit log.",
+      "reasonLabel": "Reason",
+      "reasonPlaceholder": "Why this advisory is withdrawn",
+      "reasonHint": "At least {{min}} characters.",
+      "submit": "Withdraw advisory"
+    },
+    "toasts": {
+      "activated": "Activated advisory for {{packageId}} {{version}}",
+      "withdrawn": "Withdrew advisory for {{packageId}} {{version}}"
+    },
+    "errors": {
+      "mfaRequired": "Activating or withdrawing an advisory requires a session signed in with two-factor authentication. Sign in again with your second factor.",
+      "activateFailed": "Could not activate the advisory",
+      "withdrawFailed": "Could not withdraw the advisory"
+    }
   }
 }

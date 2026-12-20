@@ -8,7 +8,7 @@ export type HoldReason = 'removes_app' | 'fails_to_install' | 'manual';
  * caller with partner-wide access (a technician limited to some organizations gets none of them),
  * so they are optional here and the UI falls back to count-less wording.
  */
-export interface HeldVersion {
+export interface HoldRow {
   id: string;
   provider: string;
   packageId: string;
@@ -24,6 +24,27 @@ export interface HeldVersion {
   note?: string | null;
   heldBy?: { id: string; name: string | null } | null;
 }
+
+/**
+ * A Breeze advisory for a version in the caller's fleet (`origin: 'advisory'`). It is not a hold: it
+ * has no id, holder, note or count, and the server sends a tenant nothing more than this (no
+ * partner number, no failure class). Release it like a hold, by provider, package and version.
+ */
+export interface AdvisoryRow {
+  provider: string;
+  packageId: string;
+  name: string | null;
+  version: string;
+  origin: 'advisory';
+  severity: 'removes_app' | 'fails_to_install';
+  expiresAt: string | null;
+}
+
+export type HeldVersion = HoldRow | AdvisoryRow;
+
+/** The key a row is listed under: a hold's id, an advisory's provider, package and version. */
+export const heldVersionKey = (row: HeldVersion): string =>
+  row.origin === 'advisory' ? `advisory:${row.provider}:${row.packageId}:${row.version}` : row.id;
 
 /** The held versions of the caller's partner. Throws on a failed read. */
 export async function listHeldVersions(): Promise<HeldVersion[]> {

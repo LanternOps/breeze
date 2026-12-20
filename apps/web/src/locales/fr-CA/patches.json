@@ -844,7 +844,9 @@
       "removesAppNoCount": "A supprimé l'application après une mise à jour",
       "failsToInstallNoCount": "Échec de l'installation",
       "heldBy": "Suspendue par {{name}}",
-      "heldManually": "Suspendue manuellement"
+      "heldManually": "Suspendue manuellement",
+      "advisoryRemovesApp": "Avis Breeze : supprime l'application",
+      "advisoryFailsToInstall": "Avis Breeze : échec de l'installation"
     },
     "releaseConfirm": {
       "title": "Lever la suspension de cette version ?",
