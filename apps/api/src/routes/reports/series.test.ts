@@ -60,6 +60,10 @@ vi.mock('../../services/reportSeries/store', async (importOriginal) => {
   return { ...actual, ...store };
 });
 
+// #13138 ruling R1: which named groups are partner-wide groups of the caller's partner.
+const partnerGroups = vi.hoisted(() => ({ readSeriesPartnerGroupIds: vi.fn() }));
+vi.mock('../../services/reportSeries/partnerGroups', () => partnerGroups);
+
 import { reportSeriesRoutes } from './series';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { SeriesAuthorityUnverifiableError } from '../../services/reportSeries/authority';
@@ -286,6 +290,49 @@ describe('POST /reports/series', () => {
 });
 
 // Final review minor #5: same check, same body as core.ts create/edit.
+describe('device groups in a series config (#13138 ruling R1)', () => {
+  const PARTNER_GROUP = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const ORG_GROUP = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const scoped = (groupId: string) => createBody({ type: 'device_inventory', config: { filters: { groupIds: [groupId] } } });
+
+  beforeEach(() => {
+    partnerGroups.readSeriesPartnerGroupIds.mockImplementation(async (ids: string[]) =>
+      new Set(ids.filter((id) => id === PARTNER_GROUP)));
+  });
+
+  it("create with an org group is 400; with a partner group of the caller's partner is 201", async () => {
+    const refused = await post('/reports/series', scoped(ORG_GROUP));
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toEqual({ error: 'series_config_org_specific', key: 'filters.groupIds' });
+    expect(store.createSeries).not.toHaveBeenCalled();
+
+    const created = await post('/reports/series', scoped(PARTNER_GROUP));
+    expect(created.status).toBe(201);
+    expect(partnerGroups.readSeriesPartnerGroupIds).toHaveBeenLastCalledWith([PARTNER_GROUP], PARTNER_ID, expect.anything());
+    expect(store.createSeries).toHaveBeenCalledWith(
+      expect.objectContaining({ config: { filters: { groupIds: [PARTNER_GROUP] } } }),
+      expect.anything(), 'tx', expect.anything(),
+    );
+  });
+
+  it('PATCH with an org group is 400 and with a partner group passes', async () => {
+    store.loadOwnSeries.mockResolvedValue({ ...seriesRow, type: 'device_inventory' });
+    const patchConfig = (groupId: string) => app().request(`/reports/series/${SERIES_ID}`, {
+      method: 'PATCH', headers: JSON_HEADERS, body: JSON.stringify({ config: { filters: { groupIds: [groupId] } } }),
+    });
+    const refused = await patchConfig(ORG_GROUP);
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toEqual({ error: 'series_config_org_specific', key: 'filters.groupIds' });
+    expect(store.updateSeries).not.toHaveBeenCalled();
+    expect((await patchConfig(PARTNER_GROUP)).status).toBe(200);
+  });
+
+  it('reads no groups when the config names none', async () => {
+    expect((await post('/reports/series', createBody())).status).toBe(201);
+    expect(partnerGroups.readSeriesPartnerGroupIds).not.toHaveBeenCalled();
+  });
+});
+
 describe("the type's underlying read permissions (missingReportTypePermission)", () => {
   const patch = (body: Record<string, unknown>) =>
     app().request(`/reports/series/${SERIES_ID}`, { method: 'PATCH', headers: JSON_HEADERS, body: JSON.stringify(body) });

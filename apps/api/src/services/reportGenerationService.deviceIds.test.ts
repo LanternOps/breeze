@@ -16,9 +16,24 @@ vi.mock('../db', () => ({
   },
 }));
 
+// #13138: the dispatcher checks the named groups before any generator runs.
+vi.mock('./reportDeviceGroups', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./reportDeviceGroups')>();
+  return { ...actual, resolveReportDeviceGroups: vi.fn() };
+});
+
 import { db } from '../db';
 import type { OrgReportExecutionAuthority } from './siteScope';
-import { generateDeviceInventoryReport } from './reportGenerationService';
+import {
+  generateComplianceReport,
+  generateDeviceInventoryReport,
+  generateReport,
+  generateSoftwareInventoryReport,
+  UnexecutableReportScopeError,
+} from './reportGenerationService';
+import { resolveReportDeviceGroups, type ReportDeviceGroupRef } from './reportDeviceGroups';
+import { ReportDeviceGroupUnavailableError } from './reportErrors';
+import { organizationScope } from './reportScope';
 
 const ORG_ID = '11111111-1111-4111-8111-111111111111';
 const USER_ID = '33333333-3333-4333-8333-333333333333';
@@ -147,5 +162,91 @@ describe('device_inventory filters.deviceIds (#5776)', () => {
     expect(Object.keys(vi.mocked(db.select).mock.calls[0]?.[0] ?? {})).toContain('productSku');
     expect(report.rows.find((r) => r.deviceId === DEVICE_A)?.productSku).toBe('5S3F8EA#ABB');
     expect(report.rows.find((r) => r.serialNumber === 'MANUAL-SN')?.productSku).toBeNull();
+  });
+});
+
+describe('filters.groupIds (#13138)', () => {
+  const GROUP_A = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const GROUP_B = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  const SITE = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+  const dialect = new PgDialect();
+  const sqlOf = (conditions: SQL[]) => conditions.map((c) => dialect.sqlToQuery(c).sql).join(' ');
+  const refs: ReportDeviceGroupRef[] = [
+    { id: GROUP_A, name: 'Kiosks', owner: 'organization', evaluationState: 'current', evaluatedAt: '2026-12-19T10:04:00.000Z', static: false },
+    { id: GROUP_B, name: 'All laptops', owner: 'partner', evaluationState: 'pending', evaluatedAt: null, static: false },
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    capturedWhere.length = 0;
+    vi.mocked(resolveReportDeviceGroups).mockResolvedValue(refs);
+  });
+
+  it('groupIds adds groupScopeCondition for device_inventory, software_inventory, compliance', async () => {
+    const config = { filters: { groupIds: [GROUP_A, GROUP_B] } };
+    for (const generate of [generateDeviceInventoryReport, generateSoftwareInventoryReport, generateComplianceReport]) {
+      capturedWhere.length = 0;
+      queueSelects([]);
+      await generate(ORG_ID, config, authority());
+      const where = capturedWhere[0]!;
+      expect(sqlOf(where)).toContain('"device_group_memberships"');
+      expect(paramsOf(where)).toEqual(expect.arrayContaining([GROUP_A, GROUP_B, ORG_ID]));
+    }
+  });
+
+  it('groupIds with siteIds ANDs both', async () => {
+    queueSelects([]);
+    await generateDeviceInventoryReport(ORG_ID, { filters: { groupIds: [GROUP_A], siteIds: [SITE] } }, authority());
+    // One statement whose WHERE is the conjunction: the group EXISTS and the
+    // site predicate sit side by side in the same and(...).
+    const text = sqlOf(capturedWhere[0]!);
+    expect(text).toContain('"device_group_memberships"');
+    expect(text).toMatch(/"site_id" in \(\$\d+\)/);
+    expect(text).not.toMatch(/\) or /);
+    expect(paramsOf(capturedWhere[0]!)).toEqual(expect.arrayContaining([GROUP_A, SITE]));
+
+    capturedWhere.length = 0;
+    queueSelects([]);
+    await generateComplianceReport(ORG_ID, { filters: { groupIds: [GROUP_A], siteIds: [SITE] } }, authority());
+    expect(paramsOf(capturedWhere[0]!)).toEqual(expect.arrayContaining([GROUP_A, SITE]));
+  });
+
+  it('groupIds drops the manual-asset branch', async () => {
+    queueSelects([deviceRow(DEVICE_A, 'host-a')], [{ name: 'Spare Laptop', serialNumber: 'M', createdAt: new Date() }]);
+    const report = await generateDeviceInventoryReport(ORG_ID, { filters: { groupIds: [GROUP_A] } }, authority());
+    expect(db.select).toHaveBeenCalledTimes(1);
+    expect(report.rows.every((r) => r.deviceId !== null)).toBe(true);
+  });
+
+  it('result.deviceGroups lists each group', async () => {
+    queueSelects([deviceRow(DEVICE_A, 'host-a')]);
+    const auth = authority();
+    const result = await generateReport('device_inventory', organizationScope(ORG_ID), { filters: { groupIds: [GROUP_A, GROUP_B.toUpperCase()] } }, auth);
+    expect(resolveReportDeviceGroups).toHaveBeenCalledWith(ORG_ID, [GROUP_A, GROUP_B], auth.scope);
+    expect(result.deviceGroups).toEqual(refs);
+    expect(result.rowCount).toBe(1);
+  });
+
+  it('a report with no groups reads no groups and carries no deviceGroups', async () => {
+    queueSelects([deviceRow(DEVICE_A, 'host-a')], []);
+    const result = await generateReport('device_inventory', organizationScope(ORG_ID), {}, authority());
+    expect(resolveReportDeviceGroups).not.toHaveBeenCalled();
+    expect(result).not.toHaveProperty('deviceGroups');
+  });
+
+  it('an unavailable group stops generation before any device is read', async () => {
+    vi.mocked(resolveReportDeviceGroups).mockRejectedValue(new ReportDeviceGroupUnavailableError());
+    queueSelects([deviceRow(DEVICE_A, 'host-a')]);
+    await expect(generateReport('software_inventory', organizationScope(ORG_ID), { filters: { groupIds: [GROUP_A] } }, authority()))
+      .rejects.toBeInstanceOf(ReportDeviceGroupUnavailableError);
+    expect(db.select).not.toHaveBeenCalled();
+  });
+
+  it('a type without device group scope refuses a stored non-empty groupIds rather than ignore it', async () => {
+    queueSelects([]);
+    await expect(generateReport('alert_summary', organizationScope(ORG_ID), { filters: { groupIds: [GROUP_A] } }, authority()))
+      .rejects.toBeInstanceOf(UnexecutableReportScopeError);
+    expect(resolveReportDeviceGroups).not.toHaveBeenCalled();
+    expect(db.select).not.toHaveBeenCalled();
   });
 });
