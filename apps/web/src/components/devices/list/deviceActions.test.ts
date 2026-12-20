@@ -328,6 +328,7 @@ describe('row menus', () => {
     expect(chat.visibleFor?.(row())).toBe(true);
     expect(chat.visibleFor?.(row({ status: 'offline' }))).toBe(true);
     expect(chat.visibleFor?.(row({ status: 'decommissioned' }))).toBe(false);
+    expect(chat.visibleFor?.(row({ status: 'quarantined' }))).toBe(false);
     expect(chat.visibleFor?.(row({ class: 'manual' }))).toBe(false);
     expect(chat.visibleFor?.(row({ class: 'network' }))).toBe(false);
     expect(byId(build({ handlers: {} })).has(chat.id)).toBe(false);
@@ -569,6 +570,16 @@ describe('individual menus', () => {
 });
 
 describe('record surface', () => {
+  it('offers no Start chat for a quarantined device, on the row menu or the record page (#14316)', () => {
+    const actions = buildDeviceActions({ t, can: allowAll, handlers: handlersFor(DEVICE_ACTION_IDS), messagingEnabled: true });
+    const facts = deviceMenuFacts({ status: 'quarantined', orgId: 'org', siteId: 'site' });
+    for (const surface of ['row', 'record'] as const) {
+      expect({ surface, ids: deviceMenuEntries(actions, facts, surface).map(a => a.id) })
+        .toEqual({ surface, ids: expect.not.arrayContaining(['start-chat']) });
+      expect(deviceMenuEntries(actions, { ...facts, status: 'online' }, surface).map(a => a.id)).toContain('start-chat');
+    }
+  });
+
   it('offers exactly the actions the device record page reads on the record surface', () => {
     const onRecord = build().filter((a) => a.surfaces.includes('record')).map((a) => a.id).sort();
     expect(onRecord).toEqual([...DEVICE_RECORD_ACTION_IDS].sort());
