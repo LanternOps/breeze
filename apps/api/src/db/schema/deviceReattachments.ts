@@ -22,6 +22,11 @@ export const deviceReattachments = pgTable('device_reattachments', {
   sourceAgentId: varchar('source_agent_id', { length: 64 }).notNull(),
   sourceOrgId: uuid('source_org_id').notNull(),
   sourceParked: boolean('source_parked').notNull(),
+  // Parking provenance at confirm (#8318 §9.3, #14051 follow-up). NULL on rows
+  // written before the columns existed. `sourceDeployKeyId` is a snapshot,
+  // no FK: the record outlives the key.
+  sourceKeyParked: boolean('source_key_parked'),
+  sourceDeployKeyId: uuid('source_deploy_key_id'),
   targetDeviceId: uuid('target_device_id').notNull(),
   targetOrgId: uuid('target_org_id').notNull(),
   targetSiteId: uuid('target_site_id').notNull(),
@@ -48,6 +53,8 @@ export const deviceReattachments = pgTable('device_reattachments', {
     sql`${table.evidenceLevel} IN ('hint', 'tpm_continuity')`),
   check('device_reattachments_distinct_devices_chk',
     sql`${table.sourceDeviceId} <> ${table.targetDeviceId}`),
+  check('device_reattachments_deploy_key_provenance_chk',
+    sql`${table.sourceDeployKeyId} IS NULL OR ${table.sourceKeyParked} IS TRUE`),
 ]);
 
 export type DeviceReattachment = typeof deviceReattachments.$inferSelect;
