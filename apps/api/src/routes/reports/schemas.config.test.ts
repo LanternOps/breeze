@@ -5,6 +5,7 @@ import {
   endpointManagementConfigSchema,
   generateReportSchema,
   identityAccessConfigSchema,
+  parseStoredReportConfig,
   threatDetectionConfigSchema,
   updateReportSchema,
   vulnerabilityManagementConfigSchema,
@@ -371,4 +372,43 @@ describe('generateReportSchema config (#3198 W02)', () => {
       type: 'hardware_lifecycle', config: { emailRecipients: ['nope'] },
     }).success).toBe(false);
   });
+
+describe('filters.groupIds scope (#13138)', () => {
+  const guid = '11111111-1111-4111-8111-111111111111';
+  const issuePaths = (r: { success: boolean; error?: { issues: { path: PropertyKey[] }[] } }) =>
+    r.error?.issues.map((i) => i.path) ?? [];
+
+  it('a non-empty filters.groupIds on alert_summary is 400 naming filters.groupIds', () => {
+    const create = createReportSchema.safeParse({
+      name: 'r', type: 'alert_summary', config: { filters: { groupIds: [guid] } },
+    });
+    expect(create.success).toBe(false);
+    expect(issuePaths(create)).toContainEqual(['config', 'filters', 'groupIds']);
+
+    const generate = generateReportSchema.safeParse({
+      type: 'alert_summary', config: { filters: { groupIds: [guid] } },
+    });
+    expect(generate.success).toBe(false);
+    expect(issuePaths(generate)).toContainEqual(['config', 'filters', 'groupIds']);
+
+    const stored = parseStoredReportConfig('alert_summary', { filters: { groupIds: [guid] } });
+    expect(stored.success).toBe(false);
+    expect(issuePaths(stored)).toContainEqual(['filters', 'groupIds']);
+
+    const posture = parseStoredReportConfig('security_compliance_posture', { filters: { groupIds: [guid] } });
+    expect(posture.success).toBe(false);
+    expect(issuePaths(posture)).toContainEqual(['filters', 'groupIds']);
+  });
+
+  it('device_inventory keeps groupIds; an empty list on alert_summary is no filter; PUT (no type) does not refuse', () => {
+    const ok = createReportSchema.parse({
+      name: 'r', type: 'device_inventory', config: { filters: { groupIds: [guid] } },
+    });
+    expect((ok.config as { filters: { groupIds: string[] } }).filters.groupIds).toEqual([guid]);
+    expect(createReportSchema.safeParse({
+      name: 'r', type: 'alert_summary', config: { filters: { groupIds: [] } },
+    }).success).toBe(true);
+    expect(updateReportSchema.safeParse({ config: { filters: { groupIds: [guid] } } }).success).toBe(true);
+  });
+});
 });
