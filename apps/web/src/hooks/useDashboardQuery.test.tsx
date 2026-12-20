@@ -320,3 +320,33 @@ describe('useDashboardQuery init (POST body)', () => {
     expect(lastState?.data).toBe(11);
   });
 });
+
+// #13139 W2b: a refusal names its status, so a consumer can tell "refused"
+// from "switched off" (both are `unavailable`).
+describe('useDashboardQuery refusedStatus', () => {
+  it('names a 404 refusal', async () => {
+    fetchWithAuthMock.mockResolvedValue(jsonResponse({ error: 'gone' }, 404));
+    render(<Probe token={0} />);
+    await waitFor(() => expect(lastState?.unavailable).toBe(true));
+    expect(lastState?.refusedStatus).toBe(404);
+  });
+
+  it('a slot switched off is unavailable without a refusal', async () => {
+    function Off() {
+      lastState = useDashboardQuery<number>('/x', 0, (j: any) => j, { enabled: false });
+      return null;
+    }
+    render(<Off />);
+    await waitFor(() => expect(lastState?.unavailable).toBe(true));
+    expect(lastState?.refusedStatus).toBeUndefined();
+  });
+
+  it('a successful read clears the refusal', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(jsonResponse({ error: 'gone' }, 404));
+    const { rerender } = render(<Probe token={0} />);
+    await waitFor(() => expect(lastState?.refusedStatus).toBe(404));
+    rerender(<Probe token={1} />);
+    await waitFor(() => expect(lastState?.data).toBe(7));
+    expect(lastState?.refusedStatus).toBeUndefined();
+  });
+});

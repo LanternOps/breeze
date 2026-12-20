@@ -5,7 +5,7 @@
  * (`deviceGroupListState`), so the number on the card is the number of rows
  * the link shows, for the same user and organization scope.
  */
-import { MAX_LIST_COUNTS, type DeviceListCountsRequest } from '@breeze/shared';
+import { MAX_LIST_COUNTS, type DashboardGroup, type DeviceListCountsRequest } from '@breeze/shared';
 import { toDeviceListQuery, type DeviceListContext } from '../../lib/deviceList/deviceListClient';
 import type { ListHashState } from '../shared/list/useListHashState';
 import type { ListQueryState } from '../shared/list/types';
@@ -45,4 +45,32 @@ export function dashboardGroupCountsRequest(context: DeviceListContext, groupIds
       filter ? { key: dashboardGroupCountKey(index), filter } : { key: dashboardGroupCountKey(index) },
     ),
   };
+}
+
+/**
+ * The groups the card draws for the switcher's scope. With one organization
+ * selected: that organization's groups and partner-wide groups (counted, as
+ * the list counts them, over that organization only). With all selected:
+ * every group. `hidden` counts the rest, which stay stored.
+ */
+export function dashboardGroupsInScope(
+  groups: readonly DashboardGroup[],
+  currentOrgId: string | null,
+): { shown: DashboardGroup[]; hidden: number } {
+  const shown = currentOrgId === null ? [...groups] : groups.filter((g) => g.orgId === null || g.orgId === currentOrgId);
+  return { shown, hidden: groups.length - shown.length };
+}
+
+/** The counts answer by group id; throws when a count is missing, so the slot shows an error. */
+export function dashboardGroupCountsById(json: unknown, groupIds: readonly string[]): Record<string, number> {
+  const counts = (json as { counts?: Record<string, unknown> } | null)?.counts;
+  const out: Record<string, number> = {};
+  groupIds.forEach((id, index) => {
+    const value = counts?.[dashboardGroupCountKey(index)];
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      throw new Error(`The device counts answer has no count for ${dashboardGroupCountKey(index)}`);
+    }
+    out[id] = value;
+  });
+  return out;
 }

@@ -27,6 +27,12 @@ export interface DashboardQueryState<T> {
    * denominator over the new org's zeros. See `fleetPresence` (#3613).
    */
   staleScope: boolean;
+  /**
+   * The status of the refusal behind `unavailable` (403 or 404); absent when
+   * the slot is switched off (`enabled: false`) or not refused, so a consumer
+   * can tell a refused read from a skipped one.
+   */
+  refusedStatus?: 403 | 404;
 }
 
 /** A slot sent as a JSON POST; see `useDashboardQuery`. */
@@ -131,6 +137,7 @@ export function useDashboardQuery<T>(
             isFetching: false,
             unavailable: true,
             staleScope: false,
+            refusedStatus: response.status,
           });
           return;
         }

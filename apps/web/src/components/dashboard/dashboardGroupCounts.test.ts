@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { DeviceListQuery } from '@breeze/shared';
+import type { DashboardGroup, DeviceListQuery } from '@breeze/shared';
 import { parseListHash, type ListHashState } from '../shared/list/useListHashState';
 import { toDeviceListQuery, type DeviceListContext } from '../../lib/deviceList/deviceListClient';
 import { deviceGroupDevicesHref } from '../devices/list/devicesHref';
-import { dashboardGroupCountsRequest } from './dashboardGroupCounts';
+import { dashboardGroupCountsById, dashboardGroupCountsRequest, dashboardGroupsInScope } from './dashboardGroupCounts';
 
 const ids = [
   '11111111-1111-4111-8111-111111111111',
@@ -64,5 +64,32 @@ describe('dashboardGroupCountsRequest', () => {
   it('refuses more than one request takes', () => {
     const nine = Array.from({ length: 9 }, (_, i) => `${i}0000000-0000-4000-8000-000000000000`);
     expect(() => dashboardGroupCountsRequest({ scope: 'all' }, nine)).toThrow();
+  });
+});
+
+describe('dashboardGroupsInScope', () => {
+  const g = (id: string, orgId: string | null): DashboardGroup => ({
+    id, name: id, ownerScope: orgId ? 'organization' : 'partner', orgId, siteId: null, type: 'static', evaluation: null,
+  });
+  const groups = [g('a', 'org-1'), g('b', null), g('c', 'org-2')];
+
+  it('one organization: its groups and partner-wide groups, in stored order; the rest counted', () => {
+    const { shown, hidden } = dashboardGroupsInScope(groups, 'org-1');
+    expect(shown.map((x) => x.id)).toEqual(['a', 'b']);
+    expect(hidden).toBe(1);
+  });
+
+  it('all organizations: every group', () => {
+    expect(dashboardGroupsInScope(groups, null)).toEqual({ shown: groups, hidden: 0 });
+  });
+});
+
+describe('dashboardGroupCountsById', () => {
+  it('maps each key back to the group it was sent for', () => {
+    expect(dashboardGroupCountsById({ counts: { g0: 3, g1: 0 } }, ['a', 'b'])).toEqual({ a: 3, b: 0 });
+  });
+
+  it('throws when a count is missing', () => {
+    expect(() => dashboardGroupCountsById({ counts: { g0: 3 } }, ['a', 'b'])).toThrow(/g1/);
   });
 });
