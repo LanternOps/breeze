@@ -309,7 +309,7 @@ describe('flow fleetFilter resolves the set the stats tool counts (#12418 W02, r
 
   runDb('above the ceiling the exact count is named and no device id leaves the resolver', async () => {
     for (let i = 0; i < 9; i++) await seedDevice({ orgId: f.orgA, siteId: f.s1, name: `x${i}` });
-    const ctx = { run: { id: randomUUID(), orgId: f.orgA }, auth: { partnerId: f.partnerId } } as unknown as BuiltinContext;
+    const ctx = { run: { id: randomUUID(), orgId: f.orgA }, owner: { orgId: f.orgA, partnerId: f.partnerId }, auth: { partnerId: f.partnerId } } as unknown as BuiltinContext;
     const input = { scriptId: randomUUID(), whenOffline: 'queue', fleetFilter: { osType: 'windows' } } as RunScriptOnTargetsInput;
     expect(await resolveFleetFilterOnce(runA(), { osType: 'windows' }, 10, runA())).toEqual({ count: 11, deviceIds: [], problems: [] });
     expect(await resolveFleetSelection(input, ctx, undefined, { maxTargets: 10 })).toEqual({ kind: 'outcome', outcome: {
@@ -338,7 +338,7 @@ describe('flow fleetFilter resolves the set the stats tool counts (#12418 W02, r
       await Promise.race([released, new Promise((r) => setTimeout(r, 4_000))]);
     });
     await Promise.race([isLocked, holder]);
-    const ctx = { run: { id: randomUUID(), orgId: f.orgA }, auth: { partnerId: f.partnerId } } as unknown as BuiltinContext;
+    const ctx = { run: { id: randomUUID(), orgId: f.orgA }, owner: { orgId: f.orgA, partnerId: f.partnerId }, auth: { partnerId: f.partnerId } } as unknown as BuiltinContext;
     const input = { scriptId: randomUUID(), whenOffline: 'queue', fleetFilter: { pendingPatches: true } } as RunScriptOnTargetsInput;
     let out: unknown;
     const started = Date.now();
