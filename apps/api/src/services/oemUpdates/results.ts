@@ -14,7 +14,7 @@
  * in the device's org, read fresh: a device moved mid-run reports against its
  * current org.
  */
-import { and, eq, gt, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import {
   oemUpdateReleaseResultSchema,
   oemUpdateRunResultSchema,
@@ -406,7 +406,10 @@ async function loadStagingRun(deviceId: string, commandId: string) {
     .where(and(
       eq(deviceCommands.deviceId, deviceId),
       eq(deviceCommands.type, CommandTypes.OEM_UPDATE_RUN),
-      gt(deviceCommands.createdAt, command.createdAt),
+      ne(deviceCommands.id, command.id),
+      // Compared in SQL: created_at keeps microseconds a JavaScript Date drops, so
+      // the run itself would read as newer than its own millisecond copy.
+      sql`${deviceCommands.createdAt} > (SELECT dc.created_at FROM device_commands dc WHERE dc.id = ${command.id})`,
       sql`jsonb_exists_any(${deviceCommands.payload}->'categories', array['bios','firmware'])`,
     ))
     .limit(1);
@@ -420,7 +423,6 @@ async function loadRunCommand(commandId: string) {
       deviceId: deviceCommands.deviceId,
       type: deviceCommands.type,
       payload: deviceCommands.payload,
-      createdAt: deviceCommands.createdAt,
       result: deviceCommands.result,
     })
     .from(deviceCommands)

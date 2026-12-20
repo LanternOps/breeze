@@ -9,7 +9,7 @@ import {
   type OemUpdatesInlineSettings,
 } from '@breeze/shared';
 import { describeFirstZodIssue } from '../../lib/zodIssues';
-import { isCategoryOpenForPolicyWrite } from './toolManifest';
+import { isCategoryOpen, labOverrideOpensForPolicyWrite } from './toolManifest';
 
 /**
  * The single write-time check for an `oem_updates` (Vendor updates) feature
@@ -106,7 +106,8 @@ export type OemUpdatesGateReader = (lane: OemLane, category: OemCategory) => boo
  */
 export function closedGateCategories(
   settings: OemUpdatesInlineSettings,
-  isCategoryGateOpen: OemUpdatesGateReader = (lane, category) => isCategoryOpenForPolicyWrite(lane, category),
+  isCategoryGateOpen: OemUpdatesGateReader = (lane, category) =>
+    isCategoryOpen(lane, category) || labOverrideOpensForPolicyWrite(lane, category),
   previous: OemUpdatesInlineSettings | null = null,
 ): string[] {
   const closed: string[] = [];

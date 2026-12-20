@@ -141,14 +141,14 @@ export function isCategoryOpen(lane: OemLane, category: OemCategory, opts?: { de
 }
 
 /**
- * The gate a policy write checks (#14541). A closed category may be stored on a
- * non-production server where the lab override is set, so a scheduled run can be
- * tried on a lab device before the gate opens; every device still gets the
- * category only through `isCategoryOpen` with its own id. A category blocked in
- * code stays refused.
+ * Whether a policy write may store a category its gate keeps closed (#14541): only on
+ * a non-production server where the lab override is set, so a scheduled run can be
+ * tried on a lab device before the gate opens. Every device still gets the category
+ * only through `isCategoryOpen` with its own id. A category blocked in code stays
+ * refused.
  */
-export function isCategoryOpenForPolicyWrite(lane: OemLane, category: OemCategory): boolean {
-  return categoryOpenIn(getLaneManifest(lane), category, labOverrideActive());
+export function labOverrideOpensForPolicyWrite(lane: OemLane, category: OemCategory): boolean {
+  return labOverrideActive() && categoryOpenIn(getLaneManifest(lane), category, true);
 }
 
 export function openCategoriesForLane(lane: OemLane, opts?: { deviceId?: string }): OemCategory[] {
