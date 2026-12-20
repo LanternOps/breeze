@@ -774,6 +774,23 @@ it('#7347 self-manages the manual automation trigger and software deploy/retry P
   }
 });
 
+// #13183: the fleet request create writes each organization's deployment in
+// its own short transaction and pushes after each commits; preview and the
+// reads keep the request context.
+it('self-manages POST /software/deployment-requests and no sibling route', () => {
+  for (const path of ['/api/v1/software/deployment-requests', '/api/v1/software/deployment-requests/']) {
+    expect(isSelfManagedDbContextRoute('POST', path), path).toBe(true);
+  }
+  for (const [method, path] of <Array<[string, string]>>[
+    ['POST', '/api/v1/software/deployment-requests/preview'],
+    ['GET', '/api/v1/software/deployment-requests'],
+    ['GET', '/api/v1/software/deployment-requests/66666666-6666-4666-8666-666666666666'],
+    ['POST', '/api/v1/software/deployment-requests/66666666-6666-4666-8666-666666666666'],
+  ]) {
+    expect(isSelfManagedDbContextRoute(method, path), `${method} ${path}`).toBe(false);
+  }
+});
+
 // Parked-device assignment: every pre-assignment route runs one short system
 // context per device (and the list its own read), so none may hold the request
 // transaction's connection while it does.

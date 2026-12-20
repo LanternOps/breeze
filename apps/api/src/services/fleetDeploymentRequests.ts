@@ -1,0 +1,498 @@
+/**
+ * #13183 — fleet software deployment requests: one partner-owned package to
+ * partner-wide device groups, one deployment per organization (more when a
+ * package-manager item splits by platform), every row joined by the
+ * client-made `request_id`.
+ *
+ * Create (`createFleetDeploymentRequest`), on a route with no ambient request
+ * transaction (middleware/selfManagedDbContextRoutes.ts):
+ *  1. A Redis lock per request id (`SET NX PX`, random token, renewed while
+ *     held, released by token; pattern services/uploadSessionLock.ts). Not
+ *     taken → 409 DEPLOYMENT_REQUEST_IN_PROGRESS; Redis unavailable → 503.
+ *     It never proceeds unlocked.
+ *  2. In one short read context: the package check, the reuse pre-check (a
+ *     row of this request id with another package, type or sender → 409
+ *     DEPLOYMENT_REQUEST_ID_REUSED) and target resolution.
+ *  3. Per organization, sorted by id, in sequence, each in its own
+ *     transaction (`commitThenDeliverWithAuth`, pushes sent after commit): the
+ *     first statement is an advisory lock on (request id, org), then that
+ *     org's rows of the request are read (found → `existing`), else the
+ *     shared create path runs with that org's devices. A thrown create rolls
+ *     back that org only and is `not_created` with a fixed message, audited as
+ *     `software.deployment_request.org_failed`; a retry with the same request
+ *     id creates only the organizations without rows.
+ *  4. 201 when some organization has a deployment; 200 `success: false` with
+ *     every outcome when none has.
+ *
+ * Reads (`list`, `get`) run in the caller's context and are kept to the
+ * organizations the caller can access.
+ */
+import { randomUUID } from 'node:crypto';
+import { and, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { db } from '../db';
+import { deploymentResults, organizations, softwareDeployments, softwareInstallMethods } from '../db/schema';
+import { withAuthDbAccessContext, type AuthContext } from '../middleware/auth';
+import type { RouteAuditInput } from './auditEvents';
+import {
+  checkFleetPackage,
+  resolveFleetDeploymentTargets,
+  type FleetDeploymentPayload,
+  type FleetDeploymentPreviewPayload,
+} from './fleetDeploymentTargets';
+import type { UserPermissions } from './permissions';
+import { getRedis } from './redis';
+import {
+  commitThenDeliverWithAuth,
+  createSoftwareDeploymentFromRequest,
+  getDeploymentStatusMap,
+  type CreateDeploymentPayload,
+} from './softwareDeploymentOps';
+import {
+  computeSoftwareDeploymentAggregateStatus,
+  emptyStatusCounts,
+  type SoftwareDeploymentAggregateStatus,
+} from './softwareDeploymentQueries';
+
+export type FleetOrgOutcomeKind = 'created' | 'existing' | 'failed' | 'not_created';
+
+export interface FleetOrgOutcome {
+  orgId: string;
+  orgName: string;
+  outcome: FleetOrgOutcomeKind;
+  deploymentIds: string[];
+  deviceCount: number;
+  message?: string;
+}
+
+export type FleetServiceResult = {
+  status: 200 | 201 | 400 | 403 | 404 | 409 | 503;
+  body: Record<string, unknown>;
+};
+
+/** Stored and returned for an organization whose transaction failed; never the driver's message. */
+export const FLEET_ORG_NOT_CREATED_MESSAGE =
+  'The deployment could not be created in this organization. Send the request again to retry it.';
+
+// ---------------------------------------------------------------------------
+// Request lock
+// ---------------------------------------------------------------------------
+
+const LOCK_TTL_MS = 30_000;
+const LOCK_RENEW_MS = 10_000;
+const RENEW = `if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('pexpire', KEYS[1], ARGV[2]) end return 0`;
+const RELEASE = `if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0`;
+
+export const fleetRequestLockKey = (requestId: string): string => `breeze:fleet-deploy-request:${requestId}`;
+
+type LockOutcome<T> = { kind: 'held'; value: T } | { kind: 'busy' } | { kind: 'unavailable' };
+
+/**
+ * Run `fn` holding the request's lock. It serialises calls with one request
+ * id; it does not fence (the per-org advisory lock and the per-org read of
+ * existing rows are what keep each organization's rows single).
+ */
+async function withFleetRequestLock<T>(requestId: string, fn: () => Promise<T>): Promise<LockOutcome<T>> {
+  const redis = getRedis();
+  if (!redis) return { kind: 'unavailable' };
+  const key = fleetRequestLockKey(requestId);
+  const token = randomUUID();
+  let answer: unknown;
+  try {
+    answer = await redis.set(key, token, 'PX', LOCK_TTL_MS, 'NX');
+  } catch (err) {
+    console.error('[fleetDeploymentRequests] request lock unavailable', err instanceof Error ? err.name : 'unknown');
+    return { kind: 'unavailable' };
+  }
+  if (answer !== 'OK') return { kind: 'busy' };
+
+  const renew = setInterval(() => {
+    redis.eval(RENEW, 1, key, token, LOCK_TTL_MS).catch(() => undefined);
+  }, LOCK_RENEW_MS);
+  renew.unref?.();
+  try {
+    return { kind: 'held', value: await fn() };
+  } finally {
+    clearInterval(renew);
+    try {
+      await redis.eval(RELEASE, 1, key, token);
+    } catch {
+      // It expires by itself within the TTL.
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Create
+// ---------------------------------------------------------------------------
+
+type EarlierRow = {
+  id: string;
+  orgId: string;
+  softwareVersionId: string | null;
+  methodCatalogId: string | null;
+  deploymentType: string;
+  createdBy: string | null;
+};
+
+/** True when an earlier row of this request id was made for the same package, type and sender. */
+function sameRequest(row: EarlierRow, payload: FleetDeploymentPayload, createdBy: string | null): boolean {
+  const samePackage = payload.softwareVersionId
+    ? row.softwareVersionId === payload.softwareVersionId
+    : row.softwareVersionId === null && row.methodCatalogId === payload.catalogId;
+  return samePackage && row.deploymentType === payload.deploymentType && row.createdBy === createdBy;
+}
+
+function byOrgName(a: FleetOrgOutcome, b: FleetOrgOutcome): number {
+  return a.orgName.localeCompare(b.orgName) || a.orgId.localeCompare(b.orgId);
+}
+
+/** The deployment ids a create result carries: every row of a split, or the one version-path row. */
+function resultDeploymentIds(body: Record<string, unknown>): string[] {
+  const deployments = body.deployments as Array<{ id?: unknown }> | undefined;
+  if (Array.isArray(deployments)) return deployments.map((row) => row.id).filter((id): id is string => typeof id === 'string');
+  const id = (body.data as { id?: unknown } | undefined)?.id;
+  return typeof id === 'string' ? [id] : [];
+}
+
+export async function createFleetDeploymentRequest(input: {
+  auth: AuthContext;
+  permissions: UserPermissions | undefined;
+  partnerId: string;
+  payload: FleetDeploymentPayload;
+  createdBy: string | null;
+  audit: (event: RouteAuditInput) => void;
+}): Promise<FleetServiceResult> {
+  const { requestId } = input.payload;
+  const locked = await withFleetRequestLock(requestId, () => createUnderLock(input));
+  if (locked.kind === 'busy') {
+    return {
+      status: 409,
+      body: {
+        error: 'This fleet deployment request is still being processed. Wait for it to finish, then send it again.',
+        code: 'DEPLOYMENT_REQUEST_IN_PROGRESS',
+        requestId,
+      },
+    };
+  }
+  if (locked.kind === 'unavailable') {
+    return { status: 503, body: { error: 'Fleet deployments are unavailable right now. Try again shortly.', requestId } };
+  }
+  return locked.value;
+}
+
+async function createUnderLock(input: {
+  auth: AuthContext;
+  permissions: UserPermissions | undefined;
+  partnerId: string;
+  payload: FleetDeploymentPayload;
+  createdBy: string | null;
+  audit: (event: RouteAuditInput) => void;
+}): Promise<FleetServiceResult> {
+  const { auth, permissions, partnerId, payload, createdBy, audit } = input;
+  const { requestId } = payload;
+
+  const plan = await withAuthDbAccessContext(auth, async () => {
+    const pkg = await checkFleetPackage(payload, partnerId);
+    if (!pkg.ok) return { refusal: { status: pkg.status, body: { error: pkg.error, code: pkg.code } } as FleetServiceResult };
+
+    const earlier: EarlierRow[] = await db
+      .select({
+        id: softwareDeployments.id,
+        orgId: softwareDeployments.orgId,
+        softwareVersionId: softwareDeployments.softwareVersionId,
+        methodCatalogId: softwareInstallMethods.catalogId,
+        deploymentType: softwareDeployments.deploymentType,
+        createdBy: softwareDeployments.createdBy,
+      })
+      .from(softwareDeployments)
+      .leftJoin(softwareInstallMethods, eq(softwareInstallMethods.id, softwareDeployments.installMethodId))
+      .where(eq(softwareDeployments.requestId, requestId));
+    if (earlier.some((row) => !sameRequest(row, payload, createdBy))) {
+      return {
+        refusal: {
+          status: 409,
+          body: {
+            error: 'This request id was already used for another package, deployment type or user. Start a new request.',
+            code: 'DEPLOYMENT_REQUEST_ID_REUSED',
+            requestId,
+          },
+        } as FleetServiceResult,
+      };
+    }
+
+    const targets = await resolveFleetDeploymentTargets({ auth, partnerId, partnerGroupIds: payload.partnerGroupIds });
+    if (!targets.ok) {
+      const { ok: _ok, status, ...body } = targets;
+      return { refusal: { status, body } as FleetServiceResult };
+    }
+    return { targets };
+  });
+  if ('refusal' in plan) return plan.refusal;
+  const { targets } = plan;
+
+  const partnerGroupIds = [...new Set(payload.partnerGroupIds.map((id) => id.toLowerCase()))];
+  const fleetDetails = { requestId, partnerGroupIds };
+  // Every audit the shared create path writes for this request names it.
+  const requestAudit = (event: RouteAuditInput) =>
+    audit({ ...event, details: { ...(event.details ?? {}), ...fleetDetails } });
+
+  const outcomes: FleetOrgOutcome[] = [];
+  for (const orgId of [...targets.byOrg.keys()].sort()) {
+    const deviceIds = targets.byOrg.get(orgId)!;
+    const orgName = targets.orgNames.get(orgId) ?? orgId;
+    const base = { orgId, orgName, deviceCount: deviceIds.length };
+    try {
+      const outcome = await commitThenDeliverWithAuth(auth, async (deliveries) => {
+        // First statement: one transaction per (request, org) at a time.
+        await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${requestId}:${orgId}`}, 0))`);
+        const existing = await db
+          .select({ id: softwareDeployments.id })
+          .from(softwareDeployments)
+          .where(and(eq(softwareDeployments.orgId, orgId), eq(softwareDeployments.requestId, requestId)));
+        if (existing.length > 0) {
+          const ids = existing.map((row) => row.id);
+          const [counted] = await db
+            .select({ count: sql<number>`count(*)::int` })
+            .from(deploymentResults)
+            .where(inArray(deploymentResults.deploymentId, ids));
+          return { ...base, outcome: 'existing', deploymentIds: ids, deviceCount: Number(counted?.count ?? 0) } satisfies FleetOrgOutcome;
+        }
+
+        const orgPayload: CreateDeploymentPayload = {
+          name: payload.name,
+          softwareVersionId: payload.softwareVersionId,
+          catalogId: payload.catalogId,
+          versionMode: payload.versionMode,
+          requestedVersion: payload.requestedVersion,
+          deploymentType: payload.deploymentType,
+          targetType: 'devices',
+          targetIds: deviceIds,
+          scheduleType: payload.scheduleType,
+          scheduledAt: payload.scheduledAt,
+          options: payload.options,
+        };
+        const result = await createSoftwareDeploymentFromRequest({
+          auth,
+          permissions,
+          orgId,
+          payload: orgPayload,
+          createdBy,
+          deliveries,
+          audit: requestAudit,
+          requestId,
+        });
+        const body = result.body as Record<string, unknown>;
+        const data = body.data as { id?: string; status?: string; message?: string } | undefined;
+
+        if (result.status === 201) {
+          return { ...base, outcome: 'created', deploymentIds: resultDeploymentIds(body) } satisfies FleetOrgOutcome;
+        }
+        if (result.status === 200 && data?.status === 'failed') {
+          const ids = resultDeploymentIds(body);
+          // The version path returns before its own audit when the deployment
+          // failed (softwareDeploymentOps.ts); a fleet request records it.
+          if (payload.softwareVersionId && !Array.isArray(body.deployments)) {
+            requestAudit({
+              orgId,
+              action: 'software.deployment.create',
+              resourceType: 'software_deployment',
+              resourceId: ids[0] ?? null,
+              resourceName: payload.name,
+              result: 'failure',
+              details: { deploymentType: payload.deploymentType, targetType: 'devices', deviceCount: deviceIds.length, status: 'failed' },
+            });
+          }
+          return {
+            ...base,
+            outcome: 'failed',
+            deploymentIds: ids,
+            ...(typeof data.message === 'string' ? { message: data.message } : {}),
+          } satisfies FleetOrgOutcome;
+        }
+        // A refusal returned before any row was written: the shared path's own
+        // fixed wording, never a driver message.
+        const refusal = typeof body.error === 'string' ? body.error : FLEET_ORG_NOT_CREATED_MESSAGE;
+        return { ...base, outcome: 'not_created', deploymentIds: [], message: refusal } satisfies FleetOrgOutcome;
+      });
+      outcomes.push(outcome);
+    } catch (err) {
+      console.error(
+        `[fleetDeploymentRequests] request ${requestId}: organization ${orgId} not created`,
+        err instanceof Error ? err.name : 'unknown error',
+      );
+      outcomes.push({ ...base, outcome: 'not_created', deploymentIds: [], message: FLEET_ORG_NOT_CREATED_MESSAGE });
+    }
+
+    const last = outcomes.at(-1)!;
+    if (last.outcome === 'not_created') {
+      audit({
+        orgId,
+        action: 'software.deployment_request.org_failed',
+        resourceType: 'software_deployment_request',
+        resourceId: requestId,
+        resourceName: payload.name,
+        result: 'failure',
+        details: { ...fleetDetails, deviceCount: deviceIds.length, message: last.message },
+      });
+    }
+  }
+
+  outcomes.sort(byOrgName);
+  if (outcomes.every((outcome) => outcome.outcome === 'not_created')) {
+    return {
+      status: 200,
+      body: {
+        success: false,
+        code: 'FLEET_DEPLOYMENT_NOT_CREATED',
+        error: 'No organization got a deployment. Send the request again to retry.',
+        requestId,
+        warnings: targets.warnings,
+        organizations: outcomes,
+      },
+    };
+  }
+  return { status: 201, body: { requestId, warnings: targets.warnings, organizations: outcomes } };
+}
+
+// ---------------------------------------------------------------------------
+// Preview
+// ---------------------------------------------------------------------------
+
+/** What a request would reach, per organization; writes nothing (a refused group's audit aside). */
+export async function previewFleetDeploymentRequest(input: {
+  auth: AuthContext;
+  partnerId: string;
+  payload: FleetDeploymentPreviewPayload;
+}): Promise<FleetServiceResult> {
+  const { auth, partnerId, payload } = input;
+  const pkg = await checkFleetPackage(payload, partnerId);
+  if (!pkg.ok) return { status: pkg.status, body: { error: pkg.error, code: pkg.code } };
+  const targets = await resolveFleetDeploymentTargets({ auth, partnerId, partnerGroupIds: payload.partnerGroupIds });
+  if (!targets.ok) {
+    const { ok: _ok, status, ...body } = targets;
+    return { status, body };
+  }
+  const organizationsOut = [...targets.byOrg.entries()]
+    .map(([orgId, deviceIds]) => ({ orgId, orgName: targets.orgNames.get(orgId) ?? orgId, deviceCount: deviceIds.length }))
+    .sort((a, b) => a.orgName.localeCompare(b.orgName) || a.orgId.localeCompare(b.orgId));
+  return { status: 200, body: { deviceCount: targets.deviceCount, warnings: targets.warnings, organizations: organizationsOut } };
+}
+
+// ---------------------------------------------------------------------------
+// Reads
+// ---------------------------------------------------------------------------
+
+export interface FleetRequestRow {
+  requestId: string;
+  name: string;
+  createdAt: string;
+  createdBy: string | null;
+  organizationCount: number;
+  deviceCount: number;
+  status: SoftwareDeploymentAggregateStatus;
+}
+
+/** `GET /software/deployment-requests`: one row per request, newest first. */
+export async function listFleetDeploymentRequests(input: {
+  auth: AuthContext;
+  page: number;
+  limit: number;
+}): Promise<{ data: FleetRequestRow[]; pagination: { page: number; limit: number; total: number } }> {
+  const { auth, page, limit } = input;
+  const scope = and(isNotNull(softwareDeployments.requestId), auth.orgCondition(softwareDeployments.orgId));
+
+  const groups = await db
+    .select({
+      requestId: sql<string>`${softwareDeployments.requestId}`,
+      // The first row's name and sender; a platform split suffixes the name.
+      name: sql<string>`(array_agg(${softwareDeployments.name} ORDER BY ${softwareDeployments.createdAt}, ${softwareDeployments.id}))[1]`,
+      createdBy: sql<string | null>`(array_agg(${softwareDeployments.createdBy} ORDER BY ${softwareDeployments.createdAt}, ${softwareDeployments.id}))[1]`,
+      createdAt: sql<string | Date>`min(${softwareDeployments.createdAt})`,
+      organizationCount: sql<number>`count(DISTINCT ${softwareDeployments.orgId})::int`,
+    })
+    .from(softwareDeployments)
+    .where(scope)
+    .groupBy(softwareDeployments.requestId)
+    .orderBy(desc(sql`min(${softwareDeployments.createdAt})`), desc(softwareDeployments.requestId))
+    .limit(limit)
+    .offset((page - 1) * limit);
+  const [totalRow] = await db
+    .select({ total: sql<number>`count(DISTINCT ${softwareDeployments.requestId})::int` })
+    .from(softwareDeployments)
+    .where(scope);
+
+  const requestIds = groups.map((row) => row.requestId);
+  const statusRows = requestIds.length === 0 ? [] : await db
+    .select({
+      requestId: sql<string>`${softwareDeployments.requestId}`,
+      status: deploymentResults.status,
+      count: sql<number>`count(*)::int`,
+    })
+    .from(deploymentResults)
+    .innerJoin(softwareDeployments, eq(softwareDeployments.id, deploymentResults.deploymentId))
+    .where(and(inArray(softwareDeployments.requestId, requestIds), auth.orgCondition(softwareDeployments.orgId)))
+    .groupBy(softwareDeployments.requestId, deploymentResults.status);
+
+  const byRequest = new Map<string, Array<{ status: string; count: number }>>();
+  for (const row of statusRows) {
+    const bucket = byRequest.get(row.requestId) ?? [];
+    bucket.push({ status: row.status, count: Number(row.count) });
+    byRequest.set(row.requestId, bucket);
+  }
+
+  return {
+    data: groups.map((row) => {
+      const buckets = byRequest.get(row.requestId) ?? [];
+      return {
+        requestId: row.requestId,
+        name: row.name,
+        createdAt: new Date(row.createdAt).toISOString(),
+        createdBy: row.createdBy,
+        organizationCount: Number(row.organizationCount),
+        deviceCount: buckets.reduce((sum, bucket) => sum + bucket.count, 0),
+        status: computeSoftwareDeploymentAggregateStatus(buckets),
+      };
+    }),
+    pagination: { page, limit, total: Number(totalRow?.total ?? 0) },
+  };
+}
+
+/** `GET /software/deployment-requests/:requestId`: the request's deployments per organization; null when the caller sees none. */
+export async function getFleetDeploymentRequest(input: { auth: AuthContext; requestId: string }) {
+  const { auth, requestId } = input;
+  const rows = await db
+    .select()
+    .from(softwareDeployments)
+    .where(and(eq(softwareDeployments.requestId, requestId), auth.orgCondition(softwareDeployments.orgId)))
+    .orderBy(softwareDeployments.createdAt, softwareDeployments.id);
+  if (rows.length === 0) return null;
+
+  const orgIds = [...new Set(rows.map((row) => row.orgId))];
+  const orgRows = await db
+    .select({ id: organizations.id, name: organizations.name })
+    .from(organizations)
+    .where(inArray(organizations.id, orgIds));
+  const orgNames = new Map(orgRows.map((row) => [row.id, row.name]));
+  const statusMap = await getDeploymentStatusMap(rows.map((row) => row.id));
+
+  const byOrg = new Map<string, Array<Record<string, unknown>>>();
+  for (const row of rows) {
+    const entry = statusMap.get(row.id);
+    const list = byOrg.get(row.orgId) ?? [];
+    list.push({
+      ...row,
+      requestId: row.requestId ?? null,
+      status: entry?.status ?? 'pending',
+      counts: entry?.counts ?? emptyStatusCounts(),
+    });
+    byOrg.set(row.orgId, list);
+  }
+
+  return {
+    requestId,
+    name: rows[0]!.name,
+    organizations: [...byOrg.entries()]
+      .map(([orgId, deployments]) => ({ orgId, orgName: orgNames.get(orgId) ?? orgId, deployments }))
+      .sort((a, b) => a.orgName.localeCompare(b.orgName) || a.orgId.localeCompare(b.orgId)),
+  };
+}

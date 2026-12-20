@@ -152,8 +152,6 @@ export type FleetTargetResolution =
       orgNames: Map<string, string>;
       deviceCount: number;
       warnings: string[];
-      /** The requested groups (lowercase, deduplicated) the gate accepted. */
-      acceptedGroupIds: string[];
     }
   | (Failure<400 | 404> & { count?: number; warnings?: string[] });
 
@@ -245,7 +243,6 @@ export async function resolveFleetDeploymentTargets(input: {
     orgNames,
     deviceCount,
     warnings,
-    acceptedGroupIds: judged.groups.map((group) => group.groupId.toLowerCase()),
   };
 }
 

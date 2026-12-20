@@ -180,6 +180,7 @@ import { monitoringRoutes } from './routes/monitoring';
 import { auditBaselineRoutes } from './routes/auditBaselines';
 import { softwareRoutes } from './routes/software';
 import { softwareBuiltinPackagesRoutes } from './routes/softwareBuiltinPackages';
+import { softwareDeploymentRequestRoutes } from './routes/softwareDeploymentRequests';
 import { softwarePoliciesRoutes } from './routes/softwarePolicies';
 import { vulnerabilityRoutes, vulnerabilitySyncRoutes } from './routes/vulnerabilities';
 import { systemRoutes } from './routes/system';
@@ -1196,6 +1197,8 @@ api.route('/monitoring', monitoringPrintersRoutes);
 api.route('/audit-baselines', auditBaselineRoutes);
 // #6958 D2: deeper mount first so `/software` never shadows it.
 api.route('/software/builtin-packages', softwareBuiltinPackagesRoutes);
+// #13183: fleet deployment requests, also mounted before `/software`.
+api.route('/software/deployment-requests', softwareDeploymentRequestRoutes);
 api.route('/software', softwareRoutes);
 api.route('/software-policies', softwarePoliciesRoutes);
 // Deeper mount first: isolates the platform-admin sync router from the main

@@ -488,6 +488,12 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // call `deliver()` after it commits.
   { method: 'POST', pattern: /^\/api\/v1\/software\/(deployments|deploy)\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/software\/deployments\/[^/]+\/retry\/?$/ },
+  // #13183 — fleet deployment request create. Same reason, once per
+  // organization: each organization's rows are written in their own short
+  // withAuthDbAccessContext block (so one organization's failure rolls back
+  // only its rows) and its pushes go out after that block commits. Preview and
+  // the reads keep the ambient transaction.
+  { method: 'POST', pattern: /^\/api\/v1\/software\/deployment-requests\/?$/ },
   // #6597 — manual backup runs (single device and run-all). Each creates
   // backup_jobs rows and enqueues a dispatch the backup worker picks up on its
   // own connection within milliseconds. Under the ambient request transaction
