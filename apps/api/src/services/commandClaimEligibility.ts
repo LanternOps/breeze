@@ -1,6 +1,6 @@
 import { neverAutoPrepare } from '../db/autoPrepare';
 import { and, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
-import { runAfterDbContextExit, type db } from '../db';
+import { runAfterDbContextExit, runOnDbTransaction, type db } from '../db';
 import { deviceCommands } from '../db/schema';
 import { isNetworkIsolationCommand } from './networkIsolation/bypass';
 import { isolationDeliveryRefusal } from './networkIsolation/deliveryBinding';
@@ -278,9 +278,19 @@ const NON_DELIVERABLE_LIFECYCLE: ReadonlySet<string> = new Set(['decommissioned'
 /**
  * Per-type "hold" predicates: `true` = leave the row `pending` this heartbeat
  * and re-evaluate on the next one. W3 registers `install_patches` here so an
- * install is not delivered inside an active `suppressPatching` window.
+ * install is not delivered inside an active `suppressPatching` window;
+ * `software_uninstall` holds only automatic policy uninstalls inside a
+ * `suppressAutomations` window (#8959 W2), which is why a hold sees the row
+ * (payload source, requester) and not only the device.
  */
-export type TypeHold = (deviceId: string) => Promise<boolean>;
+export type TypeHoldRow = {
+  id: string;
+  deviceId: string;
+  type: string;
+  payload: unknown;
+  createdBy: string | null;
+};
+export type TypeHold = (row: TypeHoldRow) => Promise<boolean>;
 
 export const typeHolds: Record<string, TypeHold> = {};
 
@@ -1016,9 +1026,46 @@ export async function partitionClaimable(
     }
 
     const hold = typeHolds[row.type];
-    if (hold && (await hold(device.id))) {
-      held.push({ id: row.id, reason: 'held_maintenance_suppression' });
-      continue;
+    if (hold) {
+      let holdIt: boolean;
+      try {
+        // A hold reads the maintenance window through the ambient `db`, so it
+        // runs in its own savepoint with the ambient executor rebound to that
+        // savepoint (`runOnDbTransaction`). A callback that ignored `sp` would
+        // leave its statements on the outer scope, where postgres.js rethrows
+        // a caught failure when the claim transaction ends. Every claim path
+        // holds a context (system on push, poll and drain; organization on the
+        // heartbeat), which `runOnDbTransaction` asserts.
+        holdIt = await tx.transaction((sp) => runOnDbTransaction(sp, () => hold({
+          id: row.id,
+          deviceId: device.id,
+          type: row.type,
+          payload: row.payload,
+          createdBy: row.createdBy,
+        })));
+      } catch (e) {
+        // Same fail-closed contract as the trust, requester and revalidation
+        // checks above: never deliver past an unresolved hold, never cancel on
+        // a fault, and never let one fault 500 the heartbeat.
+        console.error(
+          '[commandClaimEligibility] claim-time hold failed; holding the command rather than delivering or cancelling it',
+          {
+            commandId: row.id,
+            deviceId: device.id,
+            type: row.type,
+            error: e instanceof Error ? e.message : String(e),
+          },
+        );
+        if (shouldReportEligibilityFault(device.id, Date.now())) {
+          captureException(e instanceof Error ? e : new Error(String(e)));
+        }
+        held.push({ id: row.id, reason: 'eligibility_check_failed' });
+        continue;
+      }
+      if (holdIt) {
+        held.push({ id: row.id, reason: 'held_maintenance_suppression' });
+        continue;
+      }
     }
 
     claimable.push(row);
