@@ -920,9 +920,10 @@ export function DeviceListView(props: DeviceListViewProps) {
       )}
       {/* A shrinkable flex item (min-w-0): the filter bar's own minimum is the sum of
           its quick chips, which would push it past the list's edge (#14049). The basis
-          fits the search box and the bar's controls; with less room on the row it wraps
-          to a line of its own, and the chip strip scrolls. */}
-      <div className="min-w-0 grow basis-xl" data-testid={`${testId}-filters`}>
+          fits the search box, the bar's controls and three quick chips; with less room
+          on the row it wraps to a line of its own (#14316: with the class segment or
+          beside Export it was left one clipped chip), and the chip strip scrolls. */}
+      <div className="min-w-0 grow basis-3xl" data-testid={`${testId}-filters`}>
         <DeviceFilterToolbar
           value={api.filter}
           onChange={api.setFilter}

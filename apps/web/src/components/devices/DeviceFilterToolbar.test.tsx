@@ -55,6 +55,14 @@ describe('DeviceFilterToolbar — device search', () => {
     expect(onListFiltersChange).toHaveBeenCalledWith({ search: 'Reception' });
   });
 
+  // #14316: at 1024 px the fixed 224 px search left one clipped chip. Below xl the
+  // search is narrower so the strip keeps three whole chips (measured in a browser).
+  it('narrows the search box below xl so the quick chips keep room', () => {
+    render(<DeviceFilterToolbar value={null} onChange={vi.fn()} listFilters={{ search: '' }} onListFiltersChange={vi.fn()} />);
+    const searchBox = screen.getByTestId('device-filter-search').parentElement!;
+    expect(searchBox).toHaveClass('sm:w-44', 'xl:w-56');
+  });
+
   it('localizes the live quick-filter toolbar without changing canonical filters', async () => {
     await applyLocale('pt-BR');
     const onChange = vi.fn();

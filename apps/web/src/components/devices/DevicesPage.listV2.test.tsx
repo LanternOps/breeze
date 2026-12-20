@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEVICE_STANDARD_BULK_ACTION_IDS, type DeviceSummary } from '@breeze/shared';
@@ -408,7 +408,26 @@ describe('DevicesPage — device_list_v2 on', () => {
     expect(screen.getByTestId('devices-page-import-rmm')).toBeInTheDocument();
   });
 
-  // #14309: POST /devices/manual, POST /devices/network and both custom-field
+  // #14316: at 1024 px the full import label squeezed the title to four lines.
+  // jsdom has no layout; the browser check measured the boxes. This pins the
+  // responsive classes that check relied on.
+  it('the header keeps the title on one line at laptop width: short import label below xl, buttons do not shrink', async () => {
+    setPreview('on');
+    render(<DevicesPage />);
+    const importButton = await screen.findByTestId('devices-page-import-rmm');
+    // The full label stays the accessible name at every width.
+    expect(importButton).toHaveAccessibleName('Import custom fields from another RMM');
+    const shortLabel = within(importButton).getByText('Import');
+    const fullLabel = within(importButton).getByText('Import custom fields from another RMM');
+    expect(shortLabel).toHaveClass('xl:hidden');
+    expect(fullLabel).toHaveClass('hidden', 'xl:inline');
+    expect(fullLabel).not.toHaveClass('sm:inline');
+    const titleBlock = screen.getByTestId('devices-heading').parentElement!;
+    expect(titleBlock).toHaveClass('min-w-0', 'flex-1');
+    expect(importButton.parentElement).toHaveClass('shrink-0');
+  });
+
+
   // import routes require devices:write; minting an enrollment key requires
   // organizations:write. A role with neither is offered neither button.
   describe('header Add and Import follow the permissions their routes require (#14309)', () => {
