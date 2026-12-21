@@ -177,6 +177,7 @@ export interface EndpointMessageDelivery {
   id: string;
   deviceId: string;
   hostname: string | null;
+  displayName?: string | null;
   siteId: string | null;
   status: EndpointMessageDeliveryStatus;
   surface: 'assist' | 'native' | null;

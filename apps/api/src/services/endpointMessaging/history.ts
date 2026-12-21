@@ -187,6 +187,7 @@ export interface MessageDetail extends MessageListItem {
     id: string;
     deviceId: string;
     hostname: string | null;
+    displayName: string | null;
     siteId: string;
     status: string;
     surface: string | null;
@@ -223,6 +224,7 @@ export async function getEndpointMessageDetail(args: {
       id: endpointMessageDeliveries.id,
       deviceId: endpointMessageDeliveries.deviceId,
       hostname: devices.hostname,
+      displayName: devices.displayName,
       siteId: devices.siteId,
       status: endpointMessageDeliveries.status,
       surface: endpointMessageDeliveries.surface,
@@ -281,6 +283,7 @@ export async function getEndpointMessageDetail(args: {
       id: r.id,
       deviceId: r.deviceId,
       hostname: r.hostname,
+      displayName: r.displayName,
       siteId: r.siteId,
       status: r.status,
       surface: r.surface,

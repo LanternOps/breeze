@@ -122,6 +122,7 @@ vi.mock('../../db/schema', () => ({
     siteId: 'devices.siteId',
     agentId: 'devices.agentId',
     hostname: 'devices.hostname',
+    displayName: 'devices.displayName',
     osType: 'devices.osType',
   },
   deviceHardware: { deviceId: 'deviceHardware.deviceId', gpuModel: 'deviceHardware.gpuModel' },
@@ -734,6 +735,29 @@ describe('remote sessions — site-scope enforcement', () => {
 
       expect(res.status).toBe(403);
       expect(await res.json()).toEqual({ error: 'Device not found or access denied', code: ERROR_CODES.ACCESS_DENIED });
+    });
+
+    it('returns the device display name next to the hostname (#14589)', async () => {
+      const row = { ...makeRemoteSessionRow(DEVICE_IN_ALLOWED), status: 'disconnected', deviceDisplayName: 'Front Desk PC' };
+      rigSessionHistoryUnrestricted([row]);
+
+      const res = await app.request('/remote/sessions/history', { headers: { Authorization: 'Bearer t' } });
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.data[0].device).toMatchObject({ hostname: 'host-1', displayName: 'Front Desk PC' });
+      const projection = vi.mocked(db.select).mock.calls.at(-1)![0] as Record<string, unknown>;
+      expect(projection).toHaveProperty('deviceDisplayName');
+    });
+
+    it('returns a null display name for a device that has none (#14589)', async () => {
+      const row = { ...makeRemoteSessionRow(DEVICE_IN_ALLOWED), status: 'disconnected', deviceDisplayName: null };
+      rigSessionHistoryUnrestricted([row]);
+
+      const res = await app.request('/remote/sessions/history', { headers: { Authorization: 'Bearer t' } });
+
+      const body = await res.json();
+      expect(body.data[0].device).toMatchObject({ hostname: 'host-1', displayName: null });
     });
 
     it('narrows session history and stats to the caller allowed sites', async () => {

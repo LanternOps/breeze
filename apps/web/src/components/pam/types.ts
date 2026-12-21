@@ -115,6 +115,8 @@ export interface ElevationRequest {
   remediationApprovalMatchesCurrent?: boolean | null;
   // Joined by the API
   deviceHostname?: string | null;
+  /** The device's display name; null when unset or the device is gone (the hostname is then the snapshot). */
+  deviceDisplayName?: string | null;
   siteName?: string | null;
   // Decider display names joined by the API (null when unset or when the
   // joined user row isn't visible to the caller).

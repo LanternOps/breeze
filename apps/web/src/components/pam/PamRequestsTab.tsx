@@ -45,6 +45,7 @@ import {
 } from './ui';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { DeviceCell } from '../shared/list';
+import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 
 const STATUS_OPTIONS: Array<ElevationStatus | ''> = [
   '',
@@ -306,7 +307,7 @@ export default function PamRequestsTab({ liveTick }: { liveTick: number }) {
                       {formatDateTime(r.requestedAt)}
                     </td>
                     <td className={`${tdClass} font-medium`}>
-                    <DeviceCell device={{ id: r.deviceId, name: r.deviceHostname ?? r.deviceId }} showOrg={false} />
+                    <DeviceCell device={{ id: r.deviceId, name: deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId) }} showOrg={false} />
                   </td>
                     <td className={tdClass}>{r.subjectUsername}</td>
                     <td className={`${tdClass} max-w-[260px]`}>
