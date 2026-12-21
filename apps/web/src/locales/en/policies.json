@@ -2305,6 +2305,9 @@
       "dryRunUnassigned": "0 devices — usually because this policy is not assigned to any device yet, but a fully compliant fleet or an empty site allowlist also reads as 0",
       "manageAssignments": "Manage configuration policy assignments",
       "gracePeriodHelp": "Applied on the next compliance pass",
+      "permittedOnly": "Permitted, not required",
+      "permittedOnlyHelp": "Allowed where installed, never reported missing or installed.",
+      "permittedOnlyCleared": "Permitted, not required applies only to allowlist rules, so it was cleared.",
       "scope": "Scope",
       "allOrganizations": "All organizations",
       "partnerWideTemplate": "(partner-wide template)",
@@ -2417,6 +2420,7 @@
     },
     "softwareInventory": {
       "allowed": "Allowed",
+      "allowedRequired": "Allowed, required",
       "blocked": "Blocked",
       "audit": "Audit",
       "noPolicy": "No Policy",

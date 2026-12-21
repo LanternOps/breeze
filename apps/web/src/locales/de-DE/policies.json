@@ -2305,6 +2305,9 @@
       "dryRunUnassigned": "0 Geräte — meist, weil diese Richtlinie noch keinem Gerät zugewiesen ist; eine vollständig konforme Flotte oder eine leere Standort-Freigabeliste ergibt ebenfalls 0",
       "manageAssignments": "Zuweisungen von Konfigurationsrichtlinien verwalten",
       "gracePeriodHelp": "Wird beim nächsten Konformitätsprüflauf angewendet",
+      "permittedOnly": "Erlaubt, nicht erforderlich",
+      "permittedOnlyHelp": "Erlaubt, wo installiert, wird nie als fehlend gemeldet oder installiert.",
+      "permittedOnlyCleared": "„Erlaubt, nicht erforderlich“ gilt nur für Allowlist-Regeln und wurde daher zurückgesetzt.",
       "scope": "Umfang",
       "allOrganizations": "Alle Organisationen",
       "partnerWideTemplate": "(partnerweite Vorlage)",
@@ -2417,6 +2420,7 @@
     },
     "softwareInventory": {
       "allowed": "Erlaubt",
+      "allowedRequired": "Erlaubt, erforderlich",
       "blocked": "Blockiert",
       "audit": "Prüfung",
       "noPolicy": "Keine Richtlinie",

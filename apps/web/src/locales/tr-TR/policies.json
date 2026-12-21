@@ -2305,6 +2305,9 @@
       "dryRunUnassigned": "0 cihaz — genellikle bu ilke henüz hiçbir cihaza atanmadığı için; tamamen uyumlu bir filo veya boş bir site izin listesi de 0 verir",
       "manageAssignments": "Yapılandırma ilkesi atamalarını yönet",
       "gracePeriodHelp": "Bir sonraki uyumluluk denetiminde uygulanır",
+      "permittedOnly": "İzinli, zorunlu değil",
+      "permittedOnlyHelp": "Kurulu olduğu yerde izinlidir; hiçbir zaman eksik olarak raporlanmaz veya kurulmaz.",
+      "permittedOnlyCleared": "\"İzinli, zorunlu değil\" yalnızca izin listesi kurallarına uygulanır, bu yüzden işaret kaldırıldı.",
       "scope": "Kapsam",
       "allOrganizations": "Tüm kuruluşlar",
       "partnerWideTemplate": "(iş ortağı çapında şablon)",
@@ -2417,6 +2420,7 @@
     },
     "softwareInventory": {
       "allowed": "İzin veriliyor",
+      "allowedRequired": "İzin veriliyor, zorunlu",
       "blocked": "Engellendi",
       "audit": "Denetim",
       "noPolicy": "Politika Yok",

@@ -2305,6 +2305,9 @@
       "dryRunUnassigned": "0 dispositivos — normalmente porque esta política aún no está asignada a ningún dispositivo, aunque una flota totalmente conforme o una lista de sitios vacía también da 0",
       "manageAssignments": "Administrar asignaciones de políticas de configuración",
       "gracePeriodHelp": "Se aplica en la próxima verificación de cumplimiento",
+      "permittedOnly": "Permitido, no obligatorio",
+      "permittedOnlyHelp": "Permitido donde esté instalado; nunca se informa como faltante ni se instala.",
+      "permittedOnlyCleared": "«Permitido, no obligatorio» solo se aplica a reglas de lista de permitidos, por lo que se desmarcó.",
       "scope": "Alcance",
       "allOrganizations": "Todas las organizaciones",
       "partnerWideTemplate": "(plantilla en todo el socio)",
@@ -2417,6 +2420,7 @@
     },
     "softwareInventory": {
       "allowed": "Permitido",
+      "allowedRequired": "Permitido, obligatorio",
       "blocked": "Bloqueado",
       "audit": "Auditoría",
       "noPolicy": "Sin política",
