@@ -289,7 +289,8 @@ const DISPATCH_ROWS: DispatchRow[] = [
     localWrite: false, presenceRead: false, enqueued: false,
   },
   {
-    row: 'local socket, ws.send throws → offline (attempted write), no relay fallback',
+    // #14621 W2: was `offline`, which released the claim and wrote the frame again.
+    row: 'local socket, ws.send throws → indeterminate (attempted write), no relay fallback',
     arrange: () => {
       const agentId = nextAgent('local-throw');
       const ws = fakeWs();
@@ -297,7 +298,7 @@ const DISPATCH_ROWS: DispatchRow[] = [
       connect(agentId, ws);
       return { agentId, cmd: command(), ws };
     },
-    outcome: { status: 'offline' },
+    outcome: { status: 'indeterminate' },
     localWrite: true, presenceRead: false, enqueued: false,
   },
   {
