@@ -149,8 +149,12 @@ export async function planBulkPatchInstall(reachable: readonly BulkInstallDevice
  *     with `'any'`): latest by `updated_at` to the millisecond, as the plan reads
  *     it into a JavaScript Date, and a tie is the decline. No partner, nothing.
  *
- * The parity with the plan is proved on real Postgres
- * (`patchBulkActions.integration.test.ts`).
+ * It reads `patch_approvals` under the caller's row security, where the plan
+ * uses `readOwnPartnerAxisRows`. Both see the same rows for a partner,
+ * organization or system caller, whose context sees its own partner's
+ * approvals (`ambientContextSeesOwnPartnerRows`). A context with no partner
+ * would read none and count nothing, never more. The parity with the plan is
+ * proved on real Postgres (`patchBulkActions.integration.test.ts`).
  */
 export function bulkInstallableDeviceSql(device: { id: SQL; orgId: SQL; status: SQL }): SQL {
   return sql`(${device.status} IS DISTINCT FROM 'decommissioned' AND EXISTS (SELECT 1 FROM ${devicePatches} install_dp
