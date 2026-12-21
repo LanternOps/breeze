@@ -230,6 +230,56 @@ describe('SoftwareRemovalDialog', () => {
     expect(isBlocked()).toBe(false);
   });
 
+  it('a blocked confirm posts nothing when clicked', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 10))])));
+    renderDialog();
+    fireEvent.change(await screen.findByTestId('software-removal-count'), { target: { value: '9' } });
+    fireEvent.click(confirm());
+    fireEvent.keyDown(confirm(), { key: 'Enter' });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(removeCalls()).toHaveLength(0);
+  });
+
+  it('a count typed for one opening does not arm the next', async () => {
+    fetchMock.mockResolvedValue(json(preview([org(ORG_A, 'Acme', range(1, 10))])));
+    const props = { title: { name: 'Zoom', vendor: 'Zoom Video' }, orgId: ORG_A, onClose: vi.fn() };
+    const { rerender } = render(<SoftwareRemovalDialog open {...props} />);
+    fireEvent.change(await screen.findByTestId('software-removal-count'), { target: { value: '10' } });
+    expect(isBlocked()).toBe(false);
+    rerender(<SoftwareRemovalDialog open={false} {...props} />);
+    rerender(<SoftwareRemovalDialog open {...props} />);
+    expect(await screen.findByTestId('software-removal-count')).toHaveValue('');
+    expect(isBlocked()).toBe(true);
+  });
+
+  it('says when ticked devices are past the devices one removal covers', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview(
+      [org(ORG_A, 'Acme', range(1, 500), { totalDevices: 640, capped: true })],
+      { totalDevices: 640, capped: true },
+    )));
+    renderDialog({ selection: { deviceIds: [dev(1), dev(600), dev(601)], rows: [] } });
+    const beyond = await screen.findByTestId('software-removal-beyond-cap');
+    expect(beyond.textContent).toContain('2');
+    expect(beyond.textContent).toContain('500');
+    expect(screen.queryByTestId('software-removal-not-in-run')).toBeNull();
+  });
+
+  it('with a selection, shows only hostnames and offline counts it knows, and labels skips as title-wide', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview([
+      org(ORG_A, 'Acme', range(1, 3), { samples: [], skipped: { approved: 4 } }),
+    ])));
+    renderDialog({
+      selection: { deviceIds: range(1, 3), rows: [{ id: dev(1), hostname: 'picked-1', status: 'offline' }] },
+    });
+    const body = await screen.findByTestId('software-removal-preview');
+    expect(within(body).getAllByTestId('software-removal-sample').map((n) => n.textContent)).toEqual(['picked-1']);
+    expect(body.textContent).not.toContain(dev(2));
+    expect(body.textContent).toContain('and 2 more device(s)');
+    // Two selected devices were never shown in this list: their status is unknown here.
+    expect(screen.queryByTestId('software-removal-offline')).toBeNull();
+    expect(screen.getByTestId('software-removal-skipped').textContent).toContain('Skipped across every device with this application');
+  });
+
   it('with a selection, removes only the selected devices the preview can remove', async () => {
     fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 5))])));
     const selected = [dev(2), dev(4), dev(99)];

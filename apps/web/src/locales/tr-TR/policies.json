@@ -2698,6 +2698,7 @@
       "offline_one": "{{count}} cihaz şu anda çevrimdışı. Uygulama, cihaz bir sonraki bağlanışında kaldırılır; komutlar varsayılan olarak en fazla 7 gün bekler.",
       "offline_other": "{{count}} cihaz şu anda çevrimdışı. Uygulama, cihazlar bir sonraki bağlanışlarında kaldırılır; komutlar varsayılan olarak en fazla 7 gün bekler.",
       "skippedHeading": "Kaldırılmayanlar",
+      "skippedHeadingTitleWide": "Bu uygulamaya sahip tüm cihazlarda atlananlar",
       "skipReasons": {
         "outside_sites": "Sitelerinizin dışında",
         "protected": "Korumalı uygulama",
@@ -2710,6 +2711,8 @@
       },
       "notInRun_one": "Seçilen cihazlardan {{count}} tanesinden kaldırılmayacak: atlandı veya artık uygulamaya sahip değil.",
       "notInRun_other": "Seçilen cihazlardan {{count}} tanesinden kaldırılmayacak: atlandılar veya artık uygulamaya sahip değiller.",
+      "beyondCap_one": "Seçilen {{count}} cihaz, bir kaldırma işleminin kapsadığı ilk {{max}} cihazın dışında kalmış olabilir. Önce bunları kaldırın, ardından kalanlar için tekrarlayın.",
+      "beyondCap_other": "Seçilen {{count}} cihaz, bir kaldırma işleminin kapsadığı ilk {{max}} cihazın dışında kalmış olabilir. Önce bunları kaldırın, ardından kalanlar için tekrarlayın.",
       "capped": "{{total}} cihazda bu uygulama var. Bir kaldırma işlemi en fazla {{max}} cihaza ulaşır; kalanlara ulaşmak için bundan sonra yeniden çalıştırın.",
       "confirm_one": "{{count}} cihazdan kaldır",
       "confirm_other": "{{count}} cihazdan kaldır",
@@ -2750,7 +2753,8 @@
       "stopMessage": "Henüz hiçbir cihazın almadığı kaldırma işlemleri iptal edilir. Kaldırmayı zaten çalıştıran bir cihaz işlemi tamamlar.",
       "stopped_one": "Kaldırma durduruldu: {{count}} kaldırma işlemi iptal edildi.",
       "stopped_other": "Kaldırma durduruldu: {{count}} kaldırma işlemi iptal edildi.",
-      "stopFailed": "Kaldırma işlemi durdurulamadı"
+      "stopFailed": "Kaldırma işlemi durdurulamadı",
+      "summaryFailed": "Kaldırma ilerlemesi okunamadı."
     }
   }
 }

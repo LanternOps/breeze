@@ -135,8 +135,10 @@ export const SOFTWARE_APP_DEVICES_HASH_PREFIX = 'devices';
 
 /**
  * The drawer's filter after a removal is confirmed: the devices whose latest
- * removal of the title is waiting, running or could not be queued. Right after
- * the confirm these are the devices of that run.
+ * removal of the title is queued (offline devices wait for a check-in),
+ * running or failed. It is not scoped to one run: right after a confirm it
+ * shows that run's devices plus any earlier run's devices still in one of
+ * these states.
  */
 export function removalProgressFilter(): FilterConditionGroup {
   return {

@@ -42,11 +42,15 @@ const SUMMARY_POLL_MS = 15_000;
 /**
  * The removal progress of the drawer's title (`POST /removals/summary`): the
  * server's counts for the caller's sites, re-read while a removal runs. A
- * failed read leaves the last answer (or none) and is logged: the progress is
- * an aid, the list's Removal column is the record.
+ * failed read keeps the last answer, is logged, sets `failed` (the drawer says
+ * so, since Stop depends on this read) and is tried again on the poll.
+ * `reads` counts successful reads, so a caller can tell a fresh answer that
+ * happens to equal the last one.
  */
 function useRemovalSummary(name: string, vendor: string | null, orgId: string | null, reloadKey: number) {
   const [summary, setSummary] = useState<SoftwareRemovalTitleSummary | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [reads, setReads] = useState(0);
   const [poll, setPoll] = useState(0);
   useEffect(() => {
     let cancelled = false;
@@ -61,11 +65,16 @@ function useRemovalSummary(name: string, vendor: string | null, orgId: string | 
         if (cancelled) return;
         if (!res.ok || !body?.data) {
           console.warn('[ApplicationDevicesDrawer] the removal summary failed', res.status);
+          setFailed(true);
           return;
         }
         setSummary(body.data[softwareRemovalTitleKey(name, vendor)] ?? null);
+        setFailed(false);
+        setReads((n) => n + 1);
       } catch (err) {
-        if (!cancelled) console.warn('[ApplicationDevicesDrawer] the removal summary failed', err);
+        if (cancelled) return;
+        console.warn('[ApplicationDevicesDrawer] the removal summary failed', err);
+        setFailed(true);
       }
     })();
     return () => {
@@ -73,13 +82,13 @@ function useRemovalSummary(name: string, vendor: string | null, orgId: string | 
     };
   }, [name, vendor, orgId, reloadKey, poll]);
 
-  const active = (summary?.activeRunIds.length ?? 0) > 0;
+  const active = (summary?.activeRunIds.length ?? 0) > 0 || failed;
   useEffect(() => {
     if (!active) return;
     const timer = setInterval(() => setPoll((n) => n + 1), SUMMARY_POLL_MS);
     return () => clearInterval(timer);
   }, [active]);
-  return summary;
+  return { summary, failed, reads };
 }
 
 /**
@@ -122,9 +131,10 @@ export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId,
 
   const [listKey, setListKey] = useState(0);
   const [summaryKey, setSummaryKey] = useState(0);
-  const summary = useRemovalSummary(softwareName, vendorOrNull, currentOrgId, summaryKey);
+  const { summary, failed: summaryFailed, reads: summaryReads } = useRemovalSummary(softwareName, vendorOrNull, currentOrgId, summaryKey);
 
   // The progress the list was last read at: a different answer offers Refresh.
+  // After a reload the next successful read sets it, even when it equals the last.
   const seenProgress = useRef<string | null>(null);
   const progress = summary ? JSON.stringify(summary.counts) : null;
   const [progressMoved, setProgressMoved] = useState(false);
@@ -132,7 +142,7 @@ export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId,
     if (progress === null) return;
     if (seenProgress.current === null) seenProgress.current = progress;
     else if (seenProgress.current !== progress) setProgressMoved(true);
-  }, [progress]);
+  }, [progress, summaryReads]);
   const reload = useCallback(() => {
     seenProgress.current = null;
     setProgressMoved(false);
@@ -222,8 +232,21 @@ export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId,
         </span>
       }
     >
-      {(canStop || progressMoved) && (
+      {(canStop || progressMoved || summaryFailed) && (
         <div className="mb-3 flex flex-wrap items-center justify-end gap-2" data-testid="software-removal-bar">
+          {summaryFailed && (
+            <span data-testid="software-removal-summary-failed" className="mr-auto flex items-center gap-2 text-sm text-warning">
+              {t('software.removal.summaryFailed')}
+              <button
+                type="button"
+                onClick={() => setSummaryKey((n) => n + 1)}
+                data-testid="software-removal-summary-retry"
+                className="rounded-md border px-3 py-1.5 text-sm text-foreground hover:bg-muted"
+              >
+                {t('common:actions.retry')}
+              </button>
+            </span>
+          )}
           {progressMoved && (
             <button
               type="button"

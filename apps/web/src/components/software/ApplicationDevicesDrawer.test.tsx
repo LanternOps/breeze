@@ -95,7 +95,8 @@ describe('ApplicationDevicesDrawer', () => {
     let fail = true;
     serveDeviceList(listFetch, () => (fail ? json({ error: 'boom' }, 500) : { rows: [withSoftware(2, ['1.0'])], total: 1 }));
     render(<ApplicationDevicesDrawer softwareName="Chrome" vendor="Google LLC" onClose={() => {}} />);
-    const retry = await screen.findByRole('button', { name: /retry|try again/i });
+    // The removal summary fails too and offers its own Retry; this is the list's.
+    const retry = await within(screen.getByTestId('software-app-devices-list')).findByRole('button', { name: /retry|try again/i });
     expect(screen.queryByText(/no devices/i)).not.toBeInTheDocument();
     fail = false;
     fireEvent.click(retry);
@@ -362,6 +363,79 @@ describe('ApplicationDevicesDrawer', () => {
         fireEvent.click(await screen.findByTestId('software-removal-refresh'));
         await waitFor(() => expect(server.queries.length).toBeGreaterThan(reads));
         await waitFor(() => expect(screen.queryByTestId('software-removal-refresh')).toBeNull());
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('the row action removes from that device only', async () => {
+      const server = serveDeviceList(
+        listFetch,
+        () => ({ rows: [withRemoval(1, null), withRemoval(2, null)], total: 2 }),
+        (url) => {
+          if (url === '/software-inventory/remove/preview') return json(removalPreview([uuid(1), uuid(2)]));
+          if (url === '/software-inventory/remove') return json(runResult(1));
+          return undefined;
+        },
+      );
+      render(<ApplicationDevicesDrawer softwareName="Chrome" vendor="Google LLC" onClose={() => {}} />);
+      await screen.findAllByText('host-1');
+      tick(2);
+      fireEvent.click(screen.getAllByTestId(`${LIST}-menu-agent:${uuid(1)}`)[0]!);
+      fireEvent.click(await screen.findByTestId(`${LIST}-action-software-remove-agent:${uuid(1)}`));
+      await screen.findByTestId('software-removal-preview');
+      fireEvent.click(screen.getByTestId('software-removal-confirm'));
+      await waitFor(() => expect(server.calls.some((c) => c.url === '/software-inventory/remove')).toBe(true));
+      expect((server.calls.find((c) => c.url === '/software-inventory/remove')!.body as { deviceIds: string[] }).deviceIds).toEqual([uuid(1)]);
+    });
+
+    it('says when the removal progress could not be read, and reads it again on Retry', async () => {
+      let ok = false;
+      serveDeviceList(
+        listFetch,
+        () => ({ rows: [withRemoval(1, 'queued')], total: 1 }),
+        (url) => {
+          if (url !== '/software-inventory/removals/summary') return undefined;
+          return ok
+            ? json({ data: { 'chrome\u0001google llc': { activeRunIds: ['run-1'], counts: { queued: 1 }, keepRemoving: false, recentFailures: 0 } } })
+            : json({ error: 'boom' }, 500);
+        },
+      );
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      try {
+        render(<ApplicationDevicesDrawer softwareName="Chrome" vendor="Google LLC" onClose={() => {}} />);
+        expect(await screen.findByTestId('software-removal-summary-failed')).toHaveTextContent('Could not read the removal progress');
+        ok = true;
+        fireEvent.click(screen.getByTestId('software-removal-summary-retry'));
+        expect(await screen.findByTestId('software-removal-stop')).toBeInTheDocument();
+        expect(screen.queryByTestId('software-removal-summary-failed')).toBeNull();
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it('after Refresh, the next move of the progress offers Refresh again', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        let counts: Record<string, number> = { queued: 2 };
+        serveDeviceList(
+          listFetch,
+          () => ({ rows: [withRemoval(1, 'queued')], total: 1 }),
+          (url) => (url === '/software-inventory/removals/summary'
+            ? json({ data: { 'chrome\u0001google llc': { activeRunIds: ['run-1'], counts, keepRemoving: false, recentFailures: 0 } } })
+            : undefined),
+        );
+        render(<ApplicationDevicesDrawer softwareName="Chrome" vendor="Google LLC" onClose={() => {}} />);
+        await screen.findByTestId('software-removal-stop');
+        counts = { queued: 1, uninstalled: 1 };
+        await vi.advanceTimersByTimeAsync(15_000);
+        fireEvent.click(await screen.findByTestId('software-removal-refresh'));
+        await waitFor(() => expect(screen.queryByTestId('software-removal-refresh')).toBeNull());
+        // The read after Refresh answers the same counts; the next change must still be offered.
+        await vi.advanceTimersByTimeAsync(100);
+        counts = { uninstalled: 2, running: 0, queued: 0 };
+        await vi.advanceTimersByTimeAsync(15_000);
+        expect(await screen.findByTestId('software-removal-refresh')).toBeInTheDocument();
       } finally {
         vi.useRealTimers();
       }

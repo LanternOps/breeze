@@ -4,22 +4,26 @@
  * title: it asks the server which devices the removal would reach
  * (`useSoftwareRemovalPreview`), states the organizations, the count, ten
  * sample devices, how many are offline and what is skipped and why, and
- * confirms by posting exactly the device ids it showed, so what runs is what
- * was shown. At ten devices or more the count must be typed.
+ * confirms by posting exactly the device ids the preview returned (after any
+ * selection filter), so what runs is what was previewed. At ten devices or
+ * more the count must be typed.
  *
  * - Without `selection` the removal covers every device in scope that has the
  *   title (the preview's ids, at most the cap).
  * - With `selection` (the drawer's ticked rows or a confirmed "all matching")
  *   it covers the selected devices the preview can remove, and says how many
- *   selected devices it leaves out.
+ *   selected devices it leaves out (or, above the cap, that they may be past
+ *   the devices one removal covers). Hostnames and the offline count come from
+ *   the rows the list has shown; the skip reasons are for the whole title.
  * - A protected title (the Breeze agent, Breeze Assist) is skipped by the
- *   server for every device; the dialog shows the server's refusal and never
- *   offers the removal.
+ *   server for every device; the dialog shows the protected-title message (the
+ *   code the remove route refuses with) and never offers the removal.
  * - The organization the user saw is pinned for the preview and the remove.
  */
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  SOFTWARE_REMOVAL_MAX_DEVICES,
   SOFTWARE_REMOVAL_SKIP_REASONS,
   type SoftwareRemovalPreview,
   type SoftwareRemovalRunResult,
@@ -66,10 +70,13 @@ interface RemovalPlan {
   orgs: OrgLine[];
   deviceIds: string[];
   samples: Array<{ deviceId: string; hostname: string }>;
-  offline: number;
+  /** Null when some selected device was never shown in the list, so its status is unknown here. */
+  offline: number | null;
   skipped: Array<[SoftwareRemovalSkipReason, number]>;
   protectedTitle: boolean;
   notInRun: number;
+  /** Selected devices left out while the preview stopped at the cap: they may simply be past it. */
+  beyondCap: boolean;
 }
 
 /** What the dialog shows and posts, from the server's preview and the user's selection. Pure. */
@@ -95,12 +102,18 @@ export function planRemoval(
     .map((reason): [SoftwareRemovalSkipReason, number] => [reason, skippedTotals.get(reason)!]);
 
   let samples: RemovalPlan['samples'];
-  let offline: number;
+  let offline: number | null;
   if (selection) {
     const rows = new Map(selection.rows.map((r) => [r.id, r]));
     const hostnames = new Map(preview.orgs.flatMap((o) => o.samples.map((s) => [s.deviceId, s.hostname] as const)));
-    samples = deviceIds.slice(0, SAMPLE_SIZE).map((id) => ({ deviceId: id, hostname: rows.get(id)?.hostname ?? hostnames.get(id) ?? id }));
-    offline = deviceIds.filter((id) => rows.get(id)?.status === 'offline').length;
+    // Only names this list or the preview has; the rest count under "and N more".
+    samples = deviceIds
+      .map((id) => ({ deviceId: id, hostname: rows.get(id)?.hostname ?? hostnames.get(id) }))
+      .filter((s): s is { deviceId: string; hostname: string } => !!s.hostname)
+      .slice(0, SAMPLE_SIZE);
+    offline = deviceIds.every((id) => rows.has(id))
+      ? deviceIds.filter((id) => rows.get(id)?.status === 'offline').length
+      : null;
   } else {
     samples = orgs.length === 1
       ? preview.orgs.find((o) => o.orgId === orgs[0]!.orgId)!.samples.slice(0, SAMPLE_SIZE)
@@ -108,6 +121,7 @@ export function planRemoval(
     offline = preview.orgs.reduce((n, o) => n + o.offlineCount, 0);
   }
 
+  const notInRun = selection ? selection.deviceIds.length - deviceIds.length : 0;
   return {
     orgs,
     deviceIds,
@@ -115,7 +129,8 @@ export function planRemoval(
     offline,
     skipped,
     protectedTitle: skippedTotals.has('protected'),
-    notInRun: selection ? selection.deviceIds.length - deviceIds.length : 0,
+    notInRun,
+    beyondCap: notInRun > 0 && preview.capped,
   };
 }
 
@@ -144,7 +159,7 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, o
   const handleConfirm = async () => {
     if (!plan || !removable) return;
     const deviceIds = plan.deviceIds;
-    const offline = plan.offline;
+    const offline = plan.offline ?? 0;
     setSubmitting(true);
     try {
       const result = await runAction<SoftwareRemovalRunResult>({
@@ -296,13 +311,19 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, o
             </div>
           )}
 
-          {count > 0 && plan.offline > 0 && (
+          {count > 0 && plan.offline !== null && plan.offline > 0 && (
             <p data-testid="software-removal-offline" className="text-muted-foreground">
               {t('policies:software.removal.offline', { count: plan.offline })}
             </p>
           )}
 
-          {count > 0 && plan.notInRun > 0 && (
+          {plan.beyondCap && (
+            <p data-testid="software-removal-beyond-cap" className="text-warning">
+              {t('policies:software.removal.beyondCap', { count: plan.notInRun, max: formatNumber(SOFTWARE_REMOVAL_MAX_DEVICES) })}
+            </p>
+          )}
+
+          {count > 0 && plan.notInRun > 0 && !plan.beyondCap && (
             <p data-testid="software-removal-not-in-run" className="text-muted-foreground">
               {t('policies:software.removal.notInRun', { count: plan.notInRun })}
             </p>
@@ -311,7 +332,9 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, o
           {plan.skipped.length > 0 && (
             <div data-testid="software-removal-skipped">
               <p className="text-xs font-medium uppercase text-muted-foreground">
-                {t('policies:software.removal.skippedHeading')}
+                {selection
+                  ? t('policies:software.removal.skippedHeadingTitleWide')
+                  : t('policies:software.removal.skippedHeading')}
               </p>
               <ul className="mt-1 space-y-0.5">
                 {plan.skipped.map(([reason, n]) => (

@@ -2698,6 +2698,7 @@
       "offline_one": "{{count}} dispositivo è ora offline. L'applicazione viene rimossa al prossimo check-in; i comandi restano in attesa fino a 7 giorni per impostazione predefinita.",
       "offline_other": "{{count}} dispositivi sono ora offline. L'applicazione viene rimossa al loro prossimo check-in; i comandi restano in attesa fino a 7 giorni per impostazione predefinita.",
       "skippedHeading": "Non rimossi",
+      "skippedHeadingTitleWide": "Saltati su tutti i dispositivi con questa applicazione",
       "skipReasons": {
         "outside_sites": "Fuori dai tuoi siti",
         "protected": "Applicazione protetta",
@@ -2710,6 +2711,8 @@
       },
       "notInRun_one": "{{count}} dei dispositivi selezionati non viene rimosso: è saltato o non ha più l'applicazione.",
       "notInRun_other": "{{count}} dei dispositivi selezionati non vengono rimossi: sono saltati o non hanno più l'applicazione.",
+      "beyondCap_one": "{{count}} dispositivo selezionato potrebbe trovarsi oltre i primi {{max}} dispositivi coperti da una rimozione. Rimuovi questi, poi ripeti per il resto.",
+      "beyondCap_other": "{{count}} dispositivi selezionati potrebbero trovarsi oltre i primi {{max}} dispositivi coperti da una rimozione. Rimuovi questi, poi ripeti per il resto.",
       "capped": "{{total}} dispositivi hanno questa applicazione. Una rimozione ne riguarda al massimo {{max}}; eseguila di nuovo dopo questa per raggiungere gli altri.",
       "confirm_one": "Rimuovi da {{count}} dispositivo",
       "confirm_other": "Rimuovi da {{count}} dispositivi",
@@ -2750,7 +2753,8 @@
       "stopMessage": "Le disinstallazioni che nessun dispositivo ha ancora preso in carico vengono annullate. Un dispositivo che sta già eseguendo la disinstallazione la completa.",
       "stopped_one": "Rimozione interrotta: {{count}} disinstallazione annullata.",
       "stopped_other": "Rimozione interrotta: {{count}} disinstallazioni annullate.",
-      "stopFailed": "Impossibile interrompere la rimozione"
+      "stopFailed": "Impossibile interrompere la rimozione",
+      "summaryFailed": "Impossibile leggere l'avanzamento della rimozione."
     }
   }
 }

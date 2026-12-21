@@ -2698,6 +2698,7 @@
       "offline_one": "{{count}} dispositivo está sin conexión ahora. Se quita cuando se conecte de nuevo; los comandos esperan hasta 7 días de forma predeterminada.",
       "offline_other": "{{count}} dispositivos están sin conexión ahora. Se quitan cuando se conecten de nuevo; los comandos esperan hasta 7 días de forma predeterminada.",
       "skippedHeading": "No eliminados",
+      "skippedHeadingTitleWide": "Omitidos en todos los dispositivos con esta aplicación",
       "skipReasons": {
         "outside_sites": "Fuera de sus sitios",
         "protected": "Aplicación protegida",
@@ -2710,6 +2711,8 @@
       },
       "notInRun_one": "{{count}} de los dispositivos seleccionados no se elimina: se omite o ya no tiene la aplicación.",
       "notInRun_other": "{{count}} de los dispositivos seleccionados no se eliminan: se omiten o ya no tienen la aplicación.",
+      "beyondCap_one": "{{count}} dispositivo seleccionado puede quedar después de los primeros {{max}} dispositivos que abarca una eliminación. Elimine estos y luego repita para el resto.",
+      "beyondCap_other": "{{count}} dispositivos seleccionados pueden quedar después de los primeros {{max}} dispositivos que abarca una eliminación. Elimine estos y luego repita para el resto.",
       "capped": "{{total}} dispositivos tienen esta aplicación. Una eliminación abarca como máximo {{max}}; vuelva a ejecutarla después de esta para alcanzar el resto.",
       "confirm_one": "Quitar de {{count}} dispositivo",
       "confirm_other": "Quitar de {{count}} dispositivos",
@@ -2750,7 +2753,8 @@
       "stopMessage": "Se cancelan las desinstalaciones que ningún dispositivo ha tomado aún. Un dispositivo que ya está ejecutando la desinstalación la termina.",
       "stopped_one": "Eliminación detenida: {{count}} desinstalación cancelada.",
       "stopped_other": "Eliminación detenida: {{count}} desinstalaciones canceladas.",
-      "stopFailed": "No se pudo detener la eliminación"
+      "stopFailed": "No se pudo detener la eliminación",
+      "summaryFailed": "No se pudo leer el progreso de la eliminación."
     }
   }
 }

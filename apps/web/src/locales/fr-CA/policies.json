@@ -2698,6 +2698,7 @@
       "offline_one": "{{count}} appareil est actuellement hors ligne. L'application est supprimée à sa prochaine connexion ; les commandes attendent jusqu'à 7 jours par défaut.",
       "offline_other": "{{count}} appareils sont actuellement hors ligne. L'application est supprimée à leur prochaine connexion ; les commandes attendent jusqu'à 7 jours par défaut.",
       "skippedHeading": "Non supprimés",
+      "skippedHeadingTitleWide": "Ignorés sur tous les appareils ayant cette application",
       "skipReasons": {
         "outside_sites": "Hors de vos sites",
         "protected": "Application protégée",
@@ -2710,6 +2711,8 @@
       },
       "notInRun_one": "{{count}} des appareils sélectionnés n'est pas concerné : il est ignoré ou n'a plus l'application.",
       "notInRun_other": "{{count}} des appareils sélectionnés ne sont pas concernés : ils sont ignorés ou n'ont plus l'application.",
+      "beyondCap_one": "{{count}} appareil sélectionné se trouve peut-être après les {{max}} premiers appareils couverts par une suppression. Supprimez ceux-ci, puis recommencez pour le reste.",
+      "beyondCap_other": "{{count}} appareils sélectionnés se trouvent peut-être après les {{max}} premiers appareils couverts par une suppression. Supprimez ceux-ci, puis recommencez pour le reste.",
       "capped": "{{total}} appareils ont cette application. Une suppression en concerne {{max}} au maximum ; relancez-la après celle-ci pour atteindre les autres.",
       "confirm_one": "Supprimer de {{count}} appareil",
       "confirm_other": "Supprimer de {{count}} appareils",
@@ -2750,7 +2753,8 @@
       "stopMessage": "Les désinstallations qu'aucun appareil n'a encore prises en charge sont annulées. Un appareil qui exécute déjà la désinstallation la termine.",
       "stopped_one": "Suppression arrêtée : {{count}} désinstallation annulée.",
       "stopped_other": "Suppression arrêtée : {{count}} désinstallations annulées.",
-      "stopFailed": "Impossible d'arrêter la suppression"
+      "stopFailed": "Impossible d'arrêter la suppression",
+      "summaryFailed": "Impossible de lire la progression de la suppression."
     }
   }
 }

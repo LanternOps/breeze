@@ -2698,6 +2698,7 @@
       "offline_one": "{{count}} device is offline now. It is removed when it next checks in; commands wait up to 7 days by default.",
       "offline_other": "{{count}} devices are offline now. They are removed when they next check in; commands wait up to 7 days by default.",
       "skippedHeading": "Not removed",
+      "skippedHeadingTitleWide": "Skipped across every device with this application",
       "skipReasons": {
         "outside_sites": "Outside your sites",
         "protected": "Protected application",
@@ -2710,6 +2711,8 @@
       },
       "notInRun_one": "{{count}} of the selected devices is not removed: it is skipped or no longer has the application.",
       "notInRun_other": "{{count}} of the selected devices are not removed: they are skipped or no longer have the application.",
+      "beyondCap_one": "{{count}} selected device may be past the first {{max}} devices one removal covers. Remove these, then repeat for the rest.",
+      "beyondCap_other": "{{count}} selected devices may be past the first {{max}} devices one removal covers. Remove these, then repeat for the rest.",
       "capped": "{{total}} devices have this application. One removal takes at most {{max}}; remove it again after this one to reach the rest.",
       "confirm_one": "Remove from {{count}} device",
       "confirm_other": "Remove from {{count}} devices",
@@ -2750,7 +2753,8 @@
       "stopMessage": "Uninstalls no device has picked up yet are cancelled. A device that is already running the uninstall finishes it.",
       "stopped_one": "Removal stopped: {{count}} uninstall cancelled.",
       "stopped_other": "Removal stopped: {{count}} uninstalls cancelled.",
-      "stopFailed": "Could not stop the removal"
+      "stopFailed": "Could not stop the removal",
+      "summaryFailed": "Could not read the removal progress."
     }
   }
 }

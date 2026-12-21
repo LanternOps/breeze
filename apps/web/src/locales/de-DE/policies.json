@@ -2698,6 +2698,7 @@
       "offline_one": "{{count}} Gerät ist derzeit offline. Die Anwendung wird entfernt, sobald es sich das nächste Mal meldet; Befehle warten standardmäßig bis zu 7 Tage.",
       "offline_other": "{{count}} Geräte sind derzeit offline. Die Anwendung wird entfernt, sobald sie sich das nächste Mal melden; Befehle warten standardmäßig bis zu 7 Tage.",
       "skippedHeading": "Nicht entfernt",
+      "skippedHeadingTitleWide": "Übersprungen, über alle Geräte mit dieser Anwendung",
       "skipReasons": {
         "outside_sites": "Außerhalb Ihrer Standorte",
         "protected": "Geschützte Anwendung",
@@ -2710,6 +2711,8 @@
       },
       "notInRun_one": "{{count}} der ausgewählten Geräte wird nicht entfernt: Es wird übersprungen oder hat die Anwendung nicht mehr.",
       "notInRun_other": "{{count}} der ausgewählten Geräte werden nicht entfernt: Sie werden übersprungen oder haben die Anwendung nicht mehr.",
+      "beyondCap_one": "{{count}} ausgewähltes Gerät liegt möglicherweise hinter den ersten {{max}} Geräten, die eine Entfernung erfasst. Entfernen Sie diese und wiederholen Sie es dann für den Rest.",
+      "beyondCap_other": "{{count}} ausgewählte Geräte liegen möglicherweise hinter den ersten {{max}} Geräten, die eine Entfernung erfasst. Entfernen Sie diese und wiederholen Sie es dann für den Rest.",
       "capped": "{{total}} Geräte haben diese Anwendung. Eine Entfernung umfasst höchstens {{max}}; führen Sie sie nach diesem Lauf erneut aus, um die übrigen zu erreichen.",
       "confirm_one": "Von {{count}} Gerät entfernen",
       "confirm_other": "Von {{count}} Geräten entfernen",
@@ -2750,7 +2753,8 @@
       "stopMessage": "Deinstallationen, die noch kein Gerät übernommen hat, werden abgebrochen. Ein Gerät, das die Deinstallation bereits ausführt, schließt sie ab.",
       "stopped_one": "Entfernung gestoppt: {{count}} Deinstallation abgebrochen.",
       "stopped_other": "Entfernung gestoppt: {{count}} Deinstallationen abgebrochen.",
-      "stopFailed": "Die Entfernung konnte nicht gestoppt werden"
+      "stopFailed": "Die Entfernung konnte nicht gestoppt werden",
+      "summaryFailed": "Der Fortschritt der Entfernung konnte nicht gelesen werden."
     }
   }
 }
