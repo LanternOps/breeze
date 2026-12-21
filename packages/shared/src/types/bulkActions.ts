@@ -40,6 +40,8 @@ export type FlowBulkCode =
   | 'NOT_ENABLED'
   | 'FLOW_HAS_HISTORY'
   | 'VALIDATION_FAILED';
-export type MonitorBulkCode = 'NOT_FOUND' | 'OWNERSHIP_FORBIDDEN' | 'MONITOR_HAS_DEPENDENTS';
+// VALIDATION_FAILED (W7a): the definition as stored no longer passes the PATCH
+// route's checks, which the row route answers 400 INVALID_MONITOR.
+export type MonitorBulkCode = 'NOT_FOUND' | 'OWNERSHIP_FORBIDDEN' | 'MONITOR_HAS_DEPENDENTS' | 'VALIDATION_FAILED';
 export type BackupJobBulkCode = 'NOT_FOUND' | 'SITE_DENIED' | 'NOT_CANCELABLE' | 'STOP_SIGNAL_NOT_SENT';
 export type SoftwareTitleSkipReason = 'excluded' | 'alreadyApplied';
