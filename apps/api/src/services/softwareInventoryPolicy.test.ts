@@ -10,14 +10,19 @@ vi.mock('../db', () => {
   };
   db.transaction = vi.fn(async (cb: (tx: unknown) => unknown) => cb(db));
   // A savepoint in the held request transaction: a throw inside rolls back
-  // what the callback wrote (recorded in savepoint.rolledBack).
-  const savepoint = { rolledBack: 0 };
+  // what the callback wrote. savepoint.rolledBack counts rollbacks of the
+  // outermost savepoint, which discards everything written inside it; the
+  // re-link's own savepoint wraps the link's (#14718).
+  const savepoint = { rolledBack: 0, depth: 0 };
   const withDbTransaction = vi.fn(async (fn: () => Promise<unknown>) => {
+    savepoint.depth += 1;
     try {
       return await fn();
     } catch (err) {
-      savepoint.rolledBack += 1;
+      if (savepoint.depth === 1) savepoint.rolledBack += 1;
       throw err;
+    } finally {
+      savepoint.depth -= 1;
     }
   });
   return { db, withDbTransaction, savepoint };
@@ -60,6 +65,7 @@ vi.mock('./softwarePolicyService', () => ({
 // #9635 placement guard: real resolver behaviour is pinned on Postgres by
 // softwarePolicyTie.integration.test.ts; here only its contract with the writes.
 vi.mock('./softwarePolicyUninstallCancel', () => ({ cancelAutomaticPolicyUninstalls: vi.fn(async () => 0) }));
+vi.mock('./sentry', () => ({ captureException: vi.fn() }));
 vi.mock('./softwarePolicyCoverage', () => ({
   checkDefaultListPlacement: vi.fn(async () => ({ ok: true, overrides: [] })),
 }));
@@ -110,6 +116,7 @@ vi.mock('./configPolicyCodeAuthoring', async (importOriginal) => ({
 import * as dbModule from '../db';
 import { db } from '../db';
 import { checkDefaultListPlacement } from './softwarePolicyCoverage';
+import { captureException } from './sentry';
 import { recordSoftwarePolicyAudit } from './softwarePolicyService';
 import { cancelAutomaticPolicyUninstalls } from './softwarePolicyUninstallCancel';
 import {
@@ -649,6 +656,7 @@ describe('the re-link judges what it wrote', () => {
       });
       expect(savepoint.rolledBack).toBe(1);
       expect(execRules.inForce).toHaveBeenCalledWith('p1');
+      expect(captureException).not.toHaveBeenCalled();
     } finally {
       warn.mockRestore();
     }
@@ -677,6 +685,29 @@ describe('the re-link judges what it wrote', () => {
       const result = await approveInventorySoftware({ auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit: vi.fn() });
       expect(result.body).toMatchObject({ defaultConfigPolicyLink: { linked: false, code: 'MFA_REQUIRED' } });
       expect(savepoint.rolledBack).toBe(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('a database error before the link\'s own writes is caught outside a savepoint (#14718)', async () => {
+    mockLockedSelect([{ id: 'p1', name: 'Default List', rules: { software: [] } }], vi.fn());
+    vi.mocked(db.update).mockReturnValueOnce({ set: vi.fn().mockReturnValue({ where: () => Promise.resolve() }) } as any);
+    // The default config policy lookup fails.
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: () => ({ where: () => ({ limit: () => Promise.reject(new Error('statement failed')) }) }),
+    } as any);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const result = await approveInventorySoftware({ auth, orgId: ORG, softwareName: 'Acme', actorUserId: USER, audit: vi.fn() });
+      expect(result.status).toBe(200);
+      expect(result.body).toMatchObject({
+        success: true,
+        policyId: 'p1',
+        defaultConfigPolicyLink: { linked: false, error: expect.stringContaining('could not be linked') },
+      });
+      expect(savepoint.rolledBack).toBe(1);
+      expect(captureException).toHaveBeenCalledTimes(1);
     } finally {
       warn.mockRestore();
     }
