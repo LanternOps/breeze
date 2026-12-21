@@ -6,11 +6,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // Software Inventory: remove an application from the devices in its drawer
-// (#14646, feature #14640). Three tests run in order on one set of data:
+// (#14646, feature #14640). Four tests run in order on one set of data:
 //   1. select the page of 12 devices, Remove, type the count, confirm;
 //   2. stop the run (the uninstall commands stay `pending`: no agent runs in
 //      the test stack);
-//   3. filter the drawer to Failed, retry those devices, find a new run.
+//   3. filter the drawer to Failed, retry those devices, find a new run;
+//   4. from the titles list (#14651): the row's Remove from devices opens the
+//      dialog for the title, and the row's status line counts the retry's
+//      queued devices and opens the drawer on them.
 //
 // Data: 12 agent devices copied from the seeded Windows device (two of them
 // offline), each reporting one title of this spec's own. beforeAll removes any
@@ -327,4 +330,41 @@ test.describe('Software Inventory: remove an application from its devices', () =
     ).split('\n').filter(Boolean);
     expect(retried).toEqual(failed);
   });
+
+  test('remove from a row', async ({ authedPage: page }) => {
+    test.setTimeout(120_000);
+    const retry = latestRun();
+    expect(retry.byStatus, 'test 3 left a run of three queued devices').toBe('queued:3');
+
+    await chooseOrganization(page, orgId, orgName);
+    await page.goto('/software-inventory#inventory');
+    await page.reload();
+    await page.getByTestId('software-titles-search').fill(TITLE);
+    const table = page.getByTestId('software-titles-table');
+    const rowId = JSON.stringify([TITLE, VENDOR]);
+    await expect(table.getByTestId(`software-title-name-${rowId}`)).toBeVisible({ timeout: 20_000 });
+
+    // The status line: one summary for the page, the retry's three queued devices.
+    const line = table.getByTestId(`software-title-removal-${rowId}`);
+    await expect(line.getByTestId('software-title-removal-count-queued')).toContainText('3', { timeout: 20_000 });
+    await expect(line.getByTestId('software-title-removal-stop')).toBeVisible();
+
+    // The row menu opens the removal dialog for this title.
+    await table.getByTestId(`software-titles-menu-${rowId}`).click();
+    await page.getByTestId(`software-titles-action-software-remove-${rowId}`).click();
+    const dialog = page.getByTestId('software-removal-dialog');
+    await expect(dialog).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('software-removal-preview')).toBeVisible({ timeout: 15_000 });
+    // The three queued devices are skipped as already being removed; the other nine are offered.
+    await expect(page.getByTestId('software-removal-skip-already_queued')).toContainText('3');
+    await expect(page.getByTestId(`software-removal-org-${orgId}`)).toContainText(String(DEVICE_COUNT - 3));
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+
+    // A count opens the drawer filtered to that state.
+    await line.getByTestId('software-title-removal-count-queued').click();
+    await expect(page.getByTestId('software-app-devices-drawer')).toBeVisible({ timeout: 20_000 });
+    await expect(rowCheckboxes(page)).toHaveCount(3, { timeout: 20_000 });
+  });
 });
+

@@ -2577,6 +2577,36 @@
       "versionRequired": "La versione è obbligatoria",
       "downloadUrlInvalid": "Inserisci un URL http(s) valido, ad esempio https://example.com/package.msi"
     },
+    "titleRemoval": {
+      "keepRemoving": "Continua a rimuovere",
+      "stopRemoving": "Smetti di rimuovere",
+      "oneAtATime": "Rimuovi un'applicazione alla volta",
+      "keepConfirmTitleOne": "Continuare a rimuovere \"{{name}}\"?",
+      "keepConfirmTitleMany": "Continuare a rimuovere {{formatted}} applicazioni?",
+      "keepConfirmMessage": "Vengono aggiunte alla blocklist predefinita dell'organizzazione e disinstallate dai dispositivi governati da quella lista ogni volta che vengono trovate, ora e dopo i successivi controlli dell'inventario. Breeze non può annullare una disinstallazione.",
+      "keepOnOne": "\"Continua a rimuovere\" è attivo per \"{{name}}\".",
+      "keepOnMany": "\"Continua a rimuovere\" è attivo per {{formatted}} applicazioni.",
+      "keepOffOne": "\"Continua a rimuovere\" è disattivato per \"{{name}}\". Resta bloccata.",
+      "keepOffMany": "\"Continua a rimuovere\" è disattivato per {{formatted}} applicazioni. Restano bloccate.",
+      "enforcementTurnedOn": "L'applicazione forzata era disattivata sulla blocklist predefinita e ora è attiva.",
+      "autoUninstallAlreadyOn": "La blocklist predefinita disinstalla già ogni applicazione presente nella lista.",
+      "cancelled": "Disinstallazioni automatiche annullate prima della consegna: {{formatted}}.",
+      "keepFailed": "Impossibile attivare \"Continua a rimuovere\"",
+      "stopFailed": "Impossibile disattivare \"Continua a rimuovere\"",
+      "removing": "Rimozione in corso:",
+      "keepRemovingOn": "Continua a rimuovere: attivo",
+      "recentFailures": "{{formatted}} non riuscite nelle ultime 24 ore",
+      "counts": {
+        "queued": "{{formatted}} in coda",
+        "running": "{{formatted}} in esecuzione",
+        "uninstalled": "{{formatted}} disinstallate, in attesa dell'inventario",
+        "removed": "{{formatted}} rimosse",
+        "still_present": "{{formatted}} ancora presenti",
+        "failed": "{{formatted}} non riuscite",
+        "expired": "{{formatted}} scadute",
+        "cancelled": "{{formatted}} annullate"
+      }
+    },
     "variableInput": {
       "insertADeployTimeVariable": "Inserisci una variabile di distribuzione",
       "insertVariable": "Inserisci variabile",

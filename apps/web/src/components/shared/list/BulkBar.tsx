@@ -27,6 +27,7 @@ export type BulkGateInput<Row> =
 
 function capReason<Row, Q>(action: ObjectAction<Row, Q>, eligible: number): string | null {
   if (action.maxTargets !== undefined && eligible > action.maxTargets) {
+    if (action.overCapReason) return action.overCapReason;
     return i18n.t('common:list.bulk.overCap', { action: action.label, max: formatNumber(action.maxTargets), eligible: formatNumber(eligible) });
   }
   if (action.minTargets !== undefined && eligible < action.minTargets) {
@@ -85,7 +86,7 @@ export function gateBulkAction<Row, Q>(action: ObjectAction<Row, Q>, input: Bulk
     return {
       eligible,
       selected,
-      reason: i18n.t('common:list.bulk.overCap', { action: action.label, max: formatNumber(action.maxTargets ?? eligible), eligible: formatNumber(eligible) }),
+      reason: action.overCapReason ?? i18n.t('common:list.bulk.overCap', { action: action.label, max: formatNumber(action.maxTargets ?? eligible), eligible: formatNumber(eligible) }),
     };
   }
   return { eligible, selected, reason: capReason(action, eligible) };

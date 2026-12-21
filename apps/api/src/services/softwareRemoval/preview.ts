@@ -180,7 +180,11 @@ async function keepRemovingCoverage(
 export async function buildRemovalPreview(params: {
   scope: RemovalScope;
   title: RemovalTitle;
-  /** Set when the caller asked for one organization; only then is keep-removing coverage computed. */
+  /**
+   * Set when the caller asked for one organization; only then is keep-removing
+   * coverage computed, and never for a caller limited to some sites, whom
+   * /keep-removing and remove-with-keepRemoving refuse.
+   */
   orgId?: string;
 }): Promise<SoftwareRemovalPreview> {
   const { scope, title } = params;
@@ -192,7 +196,7 @@ export async function buildRemovalPreview(params: {
   const orgNames = await loadOrgNames(Array.from(new Set(candidates.map((c) => c.orgId))));
   const preview = assemblePreview(candidates, skips, orgNames);
 
-  if (params.orgId) {
+  if (params.orgId && scope.allowedSiteIds === null) {
     const org = preview.orgs.find((o) => o.orgId === params.orgId);
     if (org) {
       const removable = candidates.filter((c) => c.orgId === params.orgId && !skips.has(c.deviceId)).map((c) => c.deviceId);

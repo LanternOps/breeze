@@ -1,5 +1,31 @@
-import { describe, expect, it } from 'vitest';
-import { assemblePreview, classifyCandidates, type RefusalSets } from './preview';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+  loadRemovalCandidates: vi.fn(),
+  getSoftwarePolicyCoverage: vi.fn(),
+  dbRows: [] as unknown[][],
+}));
+
+vi.mock('./scope', () => ({ loadRemovalCandidates: mocks.loadRemovalCandidates }));
+vi.mock('./refusals', () => ({
+  findManagedDevices: vi.fn(async () => new Set()),
+  findPolicySkips: vi.fn(async () => new Map()),
+  findAlreadyQueuedDevices: vi.fn(async () => new Set()),
+}));
+vi.mock('../softwarePolicyCoverage', () => ({ getSoftwarePolicyCoverage: mocks.getSoftwarePolicyCoverage }));
+vi.mock('../../db', () => {
+  // Each select resolves to the next queued row set, however it is chained.
+  const chain = (): unknown => {
+    const rows = () => Promise.resolve(mocks.dbRows.shift() ?? []);
+    const node: Record<string, unknown> = {};
+    for (const m of ['from', 'where', 'limit']) node[m] = () => node;
+    node.then = (ok: (v: unknown) => unknown, bad?: (e: unknown) => unknown) => rows().then(ok, bad);
+    return node;
+  };
+  return { db: { select: () => chain() } };
+});
+
+import { assemblePreview, buildRemovalPreview, classifyCandidates, type RefusalSets } from './preview';
 import type { RemovalCandidate } from './scope';
 
 const ORG_A = '00000000-0000-4000-8000-00000000000a';
@@ -113,5 +139,44 @@ describe('assemblePreview', () => {
     const preview = assemblePreview(c, new Map([[c[0]!.deviceId, 'protected' as const]]), names);
     expect(preview.orgs).toEqual([expect.objectContaining({ orgId: ORG_B, deviceIds: [], totalDevices: 0, skipped: { protected: 1 } })]);
     expect(preview.totalDevices).toBe(0);
+  });
+});
+
+describe('buildRemovalPreview keep-removing coverage', () => {
+  beforeEach(() => {
+    mocks.loadRemovalCandidates.mockReset();
+    mocks.getSoftwarePolicyCoverage.mockReset();
+    mocks.dbRows = [];
+    mocks.loadRemovalCandidates.mockResolvedValue([candidate(1), candidate(2)]);
+    mocks.getSoftwarePolicyCoverage.mockResolvedValue({ appliesToDeviceCount: 2, overriddenBy: [] });
+  });
+
+  const title = { name: 'Example App', vendor: 'Example' };
+
+  it('an organization-wide scope gets keepRemovingCoverage for the requested organization', async () => {
+    // loadOrgNames, then the Default Blocklist lookup.
+    mocks.dbRows = [[{ id: ORG_A, name: 'Org A' }], [{ id: 'policy-1', remediationOptions: {} }]];
+    const preview = await buildRemovalPreview({
+      scope: { orgCondition: undefined, allowedSiteIds: null },
+      title,
+      orgId: ORG_A,
+    });
+    expect(preview.orgs[0]?.keepRemovingCoverage).toEqual({
+      governedByDefaultBlocklist: 2,
+      otherPolicies: [],
+      autoUninstallAlreadyOn: false,
+    });
+  });
+
+  it('a scope limited to some sites gets no keepRemovingCoverage: keep removing refuses that caller', async () => {
+    mocks.dbRows = [[{ id: ORG_A, name: 'Org A' }], [{ id: 'policy-1', remediationOptions: {} }]];
+    const preview = await buildRemovalPreview({
+      scope: { orgCondition: undefined, allowedSiteIds: ['site-1'] },
+      title,
+      orgId: ORG_A,
+    });
+    expect(preview.orgs[0]?.deviceIds).toHaveLength(2);
+    expect(preview.orgs[0]).not.toHaveProperty('keepRemovingCoverage');
+    expect(mocks.getSoftwarePolicyCoverage).not.toHaveBeenCalled();
   });
 });

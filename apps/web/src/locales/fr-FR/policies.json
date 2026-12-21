@@ -2577,6 +2577,36 @@
       "versionRequired": "La version est obligatoire",
       "downloadUrlInvalid": "Saisissez une URL http(s) valide, par exemple https://example.com/package.msi"
     },
+    "titleRemoval": {
+      "keepRemoving": "Continuer à supprimer",
+      "stopRemoving": "Arrêter de supprimer",
+      "oneAtATime": "Supprimer une application à la fois",
+      "keepConfirmTitleOne": "Continuer à supprimer « {{name}} » ?",
+      "keepConfirmTitleMany": "Continuer à supprimer {{formatted}} applications ?",
+      "keepConfirmMessage": "Elles sont ajoutées à la liste de blocage par défaut de l'organisation et désinstallées des appareils que cette liste régit chaque fois qu'elles sont trouvées, maintenant et après les prochaines vérifications d'inventaire. Breeze ne peut pas annuler une désinstallation.",
+      "keepOnOne": "« Continuer à supprimer » est activé pour « {{name}} ».",
+      "keepOnMany": "« Continuer à supprimer » est activé pour {{formatted}} applications.",
+      "keepOffOne": "« Continuer à supprimer » est désactivé pour « {{name}} ». L'application reste refusée.",
+      "keepOffMany": "« Continuer à supprimer » est désactivé pour {{formatted}} applications. Elles restent refusées.",
+      "enforcementTurnedOn": "L'application des règles était désactivée sur la liste de blocage par défaut et est maintenant activée.",
+      "autoUninstallAlreadyOn": "La liste de blocage par défaut désinstalle déjà toutes les applications qu'elle contient.",
+      "cancelled": "Désinstallations automatiques annulées avant la livraison : {{formatted}}.",
+      "keepFailed": "Impossible d'activer « Continuer à supprimer »",
+      "stopFailed": "Impossible de désactiver « Continuer à supprimer »",
+      "removing": "Suppression en cours :",
+      "keepRemovingOn": "Continuer à supprimer : activé",
+      "recentFailures": "{{formatted}} en échec au cours des dernières 24 heures",
+      "counts": {
+        "queued": "{{formatted}} en file d'attente",
+        "running": "{{formatted}} en cours",
+        "uninstalled": "{{formatted}} désinstallées, en attente de l'inventaire",
+        "removed": "{{formatted}} supprimées",
+        "still_present": "{{formatted}} toujours présentes",
+        "failed": "{{formatted}} en échec",
+        "expired": "{{formatted}} expirées",
+        "cancelled": "{{formatted}} annulées"
+      }
+    },
     "variableInput": {
       "insertADeployTimeVariable": "Insérer une variable de temps de déploiement",
       "insertVariable": "Variable d’insertion",

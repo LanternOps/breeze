@@ -144,7 +144,8 @@ export function softwareTitleColumns(opts: SoftwareTitleColumnOptions): ListColu
             </span>
             {statusLines.map((line, i) => {
               const node = line(row);
-              return node == null ? null : <div key={i}>{node}</div>;
+              // `empty:hidden`: a line whose component draws nothing takes no room under the badge.
+              return node == null ? null : <div key={i} className="empty:hidden">{node}</div>;
             })}
           </div>
         );
