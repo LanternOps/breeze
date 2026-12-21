@@ -419,6 +419,7 @@ suite quote sources apps/api/src/services/reportScope.ts
 suite report tests apps/api/src/__tests__/integration/report[!a-z0-9]*
 suite report sources apps/api/src/services/report*
 suite report sources apps/api/src/routes/report*
+suite report sources apps/api/src/routes/groupsReportUsage.ts
 suite report sources apps/api/src/jobs/report*
 # import evidence: owned by another suite and imported by a test here
 suite report sources apps/api/src/routes/devices.ts
