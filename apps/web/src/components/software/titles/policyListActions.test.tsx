@@ -86,7 +86,7 @@ describe('software title row actions', () => {
       ['createPolicy', 'Create Policy'],
     ]);
     for (const action of actionsFor(c)) expect(action.surfaces).toContain('row');
-    expect(SOFTWARE_TITLE_ACTION_PROVIDERS).toEqual([usePolicyListTitleActions, useCreatePolicyTitleAction]);
+    expect(SOFTWARE_TITLE_ACTION_PROVIDERS.slice(0, 2)).toEqual([usePolicyListTitleActions, useCreatePolicyTitleAction]);
   });
 
   it('Clear is hidden unless the row is allowed or blocked', () => {

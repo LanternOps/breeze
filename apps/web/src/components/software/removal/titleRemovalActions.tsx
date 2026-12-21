@@ -1,0 +1,229 @@
+/**
+ * Remove from devices, Keep removing and Stop removing on the Software
+ * Inventory titles list (feature #14640 W6, spec §4.2 "Inventory row"), on a
+ * row and on the bulk bar, through the titles registry.
+ *
+ * - Remove from devices opens the removal dialog for one title. It is not
+ *   blocked with all organizations selected: the removal spans them, one line
+ *   per organization in the dialog. The bulk bar takes one ticked title.
+ * - Keep removing and Stop removing write the selected organization's Default
+ *   Blocklist (up to KEEP_REMOVING_MAX_TITLES titles per request), so they are
+ *   blocked with all organizations selected.
+ * - Gating mirrors the routes (`routes/softwareInventoryRemoval.ts`): Remove
+ *   needs devices.execute; Keep and Stop need devices.write and
+ *   devices.execute. Every other refusal is the server's, shown by runAction.
+ */
+import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { KEEP_REMOVING_MAX_TITLES, type KeepRemovingResult } from '@breeze/shared';
+import { fetchWithAuth } from '../../../stores/auth';
+import { useOrgStore } from '../../../stores/orgStore';
+import { usePermissions } from '../../../lib/permissions';
+import { ActionError, runAction } from '../../../lib/runAction';
+import { formatNumber } from '../../../lib/i18n/format';
+import { showToast } from '../../shared/Toast';
+import { ConfirmDialog } from '../../shared/ConfirmDialog';
+import type { ActionTargets, ObjectAction } from '../../shared/list/types';
+import type { SoftwareTitleActionContext } from '../titles/registry';
+import { titleKeyFromRowId, type SoftwareTitleKey, type SoftwareTitleQuery, type SoftwareTitleRow } from '../titles/types';
+import SoftwareRemovalDialog from './SoftwareRemovalDialog';
+
+type TitleAction = ObjectAction<SoftwareTitleRow, SoftwareTitleQuery>;
+type KeepWrite = 'keep' | 'stop';
+type Translate = ReturnType<typeof useTranslation<'policies'>>['t'];
+
+/** Keep or stop removing `titles` in `orgId`; toasts the outcome. Throws what runAction throws. */
+async function writeKeepRemoving(write: KeepWrite, titles: SoftwareTitleKey[], orgId: string, t: Translate) {
+  const result = await runAction<KeepRemovingResult>({
+    request: () =>
+      fetchWithAuth(write === 'keep' ? '/software-inventory/keep-removing' : '/software-inventory/stop-removing', {
+        method: 'POST',
+        orgIdOverride: orgId,
+        body: JSON.stringify({
+          orgId,
+          titles: titles.map((title) => ({ name: title.name, ...(title.vendor ? { vendor: title.vendor } : {}) })),
+        }),
+      }),
+    errorFallback: write === 'keep' ? t('software.titleRemoval.keepFailed') : t('software.titleRemoval.stopFailed'),
+  });
+  const one = titles.length === 1 ? titles[0]!.name : null;
+  const message =
+    write === 'keep'
+      ? one !== null
+        ? t('software.titleRemoval.keepOnOne', { name: one })
+        : t('software.titleRemoval.keepOnMany', { formatted: formatNumber(titles.length) })
+      : one !== null
+        ? t('software.titleRemoval.keepOffOne', { name: one })
+        : t('software.titleRemoval.keepOffMany', { formatted: formatNumber(titles.length) });
+  const details: string[] = [];
+  if (result?.enforcementTurnedOn) details.push(t('software.titleRemoval.enforcementTurnedOn'));
+  if (write === 'keep' && result?.autoUninstallAlreadyOn) details.push(t('software.titleRemoval.autoUninstallAlreadyOn'));
+  if ((result?.cancelled ?? 0) > 0) {
+    details.push(t('software.titleRemoval.cancelled', { formatted: formatNumber(result!.cancelled!) }));
+  }
+  // The server's own words: the change is saved and applies on the next scheduled pass.
+  if (result?.warning) details.push(result.warning);
+  showToast(
+    details.length > 0
+      ? { type: result?.warning ? 'warning' : 'success', message, detail: details.join(' ') }
+      : { type: 'success', message },
+  );
+}
+
+/** Toasts a failure runAction has not already toasted; a 401 is the sign-in redirect's. */
+function toastUnlessToasted(err: unknown, fallback: string): void {
+  if (err instanceof ActionError) return;
+  console.error('[software] keep removing failed', err);
+  showToast({ type: 'error', message: fallback });
+}
+
+interface PendingKeep {
+  titles: SoftwareTitleKey[];
+  /** The organization the titles were ticked in: the write goes there. */
+  orgId: string;
+}
+
+export function useTitleRemovalActions(ctx: SoftwareTitleActionContext): {
+  actions: TitleAction[];
+  element: ReactNode;
+} {
+  const { t } = useTranslation('policies');
+  const { scope, orgId, refresh } = ctx;
+  const { can } = usePermissions();
+  const canExecute = can('devices', 'execute');
+  const canKeep = canExecute && can('devices', 'write');
+
+  // The title being removed, with the organization the user saw (null = all).
+  const [removal, setRemoval] = useState<{ title: SoftwareTitleKey; orgId: string | null } | null>(null);
+  const [pendingKeep, setPendingKeep] = useState<PendingKeep | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const stopRemoving = useCallback(
+    async (titles: SoftwareTitleKey[], target: string) => {
+      try {
+        await writeKeepRemoving('stop', titles, target, t);
+      } catch (err) {
+        toastUnlessToasted(err, t('software.titleRemoval.stopFailed'));
+        return;
+      }
+      refresh();
+    },
+    [t, refresh],
+  );
+
+  const actions = useMemo<TitleAction[]>(() => {
+    if (!canExecute) return [];
+    const titlesOf = (targets: ActionTargets<SoftwareTitleQuery>) =>
+      targets.mode === 'ids' ? targets.ids.map(titleKeyFromRowId) : [];
+    const list: TitleAction[] = [
+      {
+        id: 'software-remove',
+        label: t('software.removal.action'),
+        permission: 'devices:execute',
+        appliesTo: () => true,
+        maxTargets: 1,
+        overCapReason: t('software.titleRemoval.oneAtATime'),
+        matching: false,
+        confirm: 'destructive',
+        surfaces: ['row', 'bulk'],
+        run: async (targets) => {
+          const titles = titlesOf(targets);
+          if (titles.length !== 1) return;
+          setRemoval({ title: titles[0]!, orgId });
+        },
+      },
+    ];
+    if (!canKeep) return list;
+    // The Default Blocklist belongs to one organization; the API refuses a write with none chosen.
+    const blockedReason = scope === 'all' ? t('software.softwareInventory.chooseOrganizationToChange') : undefined;
+    list.push(
+      {
+        id: 'keep-removing',
+        label: t('software.titleRemoval.keepRemoving'),
+        permission: 'devices:execute',
+        appliesTo: () => true,
+        blockedReason,
+        maxTargets: KEEP_REMOVING_MAX_TITLES,
+        matching: false,
+        surfaces: ['row', 'bulk'],
+        run: async (targets) => {
+          const titles = titlesOf(targets);
+          if (titles.length === 0 || !orgId) return;
+          setPendingKeep({ titles, orgId });
+        },
+      },
+      {
+        id: 'stop-removing',
+        label: t('software.titleRemoval.stopRemoving'),
+        permission: 'devices:execute',
+        appliesTo: () => true,
+        blockedReason,
+        maxTargets: KEEP_REMOVING_MAX_TITLES,
+        matching: false,
+        surfaces: ['row', 'bulk'],
+        run: async (targets) => {
+          const titles = titlesOf(targets);
+          if (titles.length === 0 || !orgId) return;
+          await stopRemoving(titles, orgId);
+        },
+      },
+    );
+    return list;
+  }, [t, scope, orgId, canExecute, canKeep, stopRemoving]);
+
+  const pendingOrgName = useOrgStore((s) =>
+    pendingKeep ? (s.organizations.find((o) => o.id === pendingKeep.orgId)?.name ?? null) : null,
+  );
+
+  const confirmKeep = async () => {
+    if (!pendingKeep) return;
+    setSubmitting(true);
+    try {
+      await writeKeepRemoving('keep', pendingKeep.titles, pendingKeep.orgId, t);
+    } catch (err) {
+      toastUnlessToasted(err, t('software.titleRemoval.keepFailed'));
+      setSubmitting(false);
+      setPendingKeep(null);
+      return;
+    }
+    setSubmitting(false);
+    setPendingKeep(null);
+    refresh();
+  };
+
+  const element = (
+    <>
+      <SoftwareRemovalDialog
+        open={removal !== null}
+        title={removal?.title ?? null}
+        orgId={removal?.orgId ?? null}
+        onClose={() => setRemoval(null)}
+        onQueued={refresh}
+      />
+      {pendingKeep && (
+        <ConfirmDialog
+          open
+          onClose={() => setPendingKeep(null)}
+          onConfirm={() => void confirmKeep()}
+          title={
+            pendingKeep.titles.length === 1
+              ? t('software.titleRemoval.keepConfirmTitleOne', { name: pendingKeep.titles[0]!.name })
+              : t('software.titleRemoval.keepConfirmTitleMany', { formatted: formatNumber(pendingKeep.titles.length) })
+          }
+          message={t('software.titleRemoval.keepConfirmMessage')}
+          variant="destructive"
+          confirmLabel={t('software.titleRemoval.keepRemoving')}
+          isLoading={submitting}
+          confirmTestId="software-keep-removing-confirm-submit"
+          dialogTestId="software-keep-removing-confirm"
+        >
+          <p className="text-sm">
+            {t('software.softwareInventory.bulk.organization', { name: pendingOrgName ?? pendingKeep.orgId })}
+          </p>
+        </ConfirmDialog>
+      )}
+    </>
+  );
+
+  return { actions, element };
+}

@@ -2577,6 +2577,36 @@
       "versionRequired": "Version is required",
       "downloadUrlInvalid": "Enter a valid http(s) URL, for example https://example.com/package.msi"
     },
+    "titleRemoval": {
+      "keepRemoving": "Keep removing",
+      "stopRemoving": "Stop removing",
+      "oneAtATime": "Remove one application at a time",
+      "keepConfirmTitleOne": "Keep removing \"{{name}}\"?",
+      "keepConfirmTitleMany": "Keep removing {{formatted}} applications?",
+      "keepConfirmMessage": "They are added to the organization's Default Blocklist and uninstalled from the devices that list governs whenever they are found, now and after later inventory checks. Breeze cannot undo an uninstall.",
+      "keepOnOne": "Keep removing is on for \"{{name}}\".",
+      "keepOnMany": "Keep removing is on for {{formatted}} applications.",
+      "keepOffOne": "Keep removing is off for \"{{name}}\". It stays denied.",
+      "keepOffMany": "Keep removing is off for {{formatted}} applications. They stay denied.",
+      "enforcementTurnedOn": "Enforcement was off on the Default Blocklist and is now on.",
+      "autoUninstallAlreadyOn": "The Default Blocklist already uninstalls every application on it.",
+      "cancelled": "Automatic uninstalls cancelled before delivery: {{formatted}}.",
+      "keepFailed": "Could not turn on keep removing",
+      "stopFailed": "Could not turn off keep removing",
+      "removing": "Removing:",
+      "keepRemovingOn": "Keep removing: on",
+      "recentFailures": "{{formatted}} failed in the last 24 hours",
+      "counts": {
+        "queued": "{{formatted}} queued",
+        "running": "{{formatted}} running",
+        "uninstalled": "{{formatted}} uninstalled, waiting for inventory",
+        "removed": "{{formatted}} removed",
+        "still_present": "{{formatted}} still present",
+        "failed": "{{formatted}} failed",
+        "expired": "{{formatted}} expired",
+        "cancelled": "{{formatted}} cancelled"
+      }
+    },
     "variableInput": {
       "insertADeployTimeVariable": "Insert a deploy-time variable",
       "insertVariable": "Insert variable",

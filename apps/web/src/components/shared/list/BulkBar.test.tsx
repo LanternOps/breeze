@@ -109,6 +109,18 @@ describe('gateBulkAction (ids mode, from row facts)', () => {
   });
 });
 
+describe('gateBulkAction: an action that names its own cap reason', () => {
+  it('shows overCapReason in place of the generic cap message, in both modes', () => {
+    const one = action({ id: 'Remove', maxTargets: 1, overCapReason: 'One at a time' });
+    expect(gateBulkAction(one, { mode: 'ids', rows: ticked(1) }).reason).toBeNull();
+    expect(gateBulkAction(one, { mode: 'ids', rows: ticked(2) }).reason).toBe('One at a time');
+    expect(gateBulkAction(one, { mode: 'matching', selected: 2, count: null }).reason).toBe('One at a time');
+    expect(gateBulkAction(one, { mode: 'matching', selected: 2, count: { eligible: 2, overCap: true, blockReason: null } }).reason).toBe(
+      'One at a time',
+    );
+  });
+});
+
 describe('gateBulkAction: sameOrg, matching and visibleFor on ticked rows', () => {
   const inOrg = (orgId: string, count: number, kind: Fruit['kind'] = 'apple', from = 0) => {
     const rows = new Map<string, TickedRow<Fruit>>();

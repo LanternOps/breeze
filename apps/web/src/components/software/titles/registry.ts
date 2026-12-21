@@ -9,6 +9,7 @@ import type { ReactNode } from 'react';
 import type { ObjectAction } from '../../shared/list/types';
 import { useCreatePolicyTitleAction } from './createPolicyAction';
 import { usePolicyListTitleActions } from './policyListActions';
+import { useTitleRemovalActions } from '../removal/titleRemovalActions';
 import type { SoftwareTitleQuery, SoftwareTitleRow } from './types';
 
 export interface SoftwareTitleActionContext {
@@ -34,6 +35,7 @@ export type SoftwareTitleActionProvider = (ctx: SoftwareTitleActionContext) => {
 export const SOFTWARE_TITLE_ACTION_PROVIDERS: readonly SoftwareTitleActionProvider[] = [
   usePolicyListTitleActions,
   useCreatePolicyTitleAction,
+  useTitleRemovalActions,
 ];
 
 /** Lines drawn under a title's policy badge; one that returns null draws nothing. */

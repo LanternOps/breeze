@@ -145,6 +145,8 @@ export interface ObjectAction<Row, Q> {
   appliesToFacts?: (facts: RowFacts) => true | { reason: string };
   minTargets?: number; // absent = no minimum
   maxTargets?: number; // absent = no cap
+  /** Shown on the bulk bar in place of the generic cap message when more than `maxTargets` rows are eligible. */
+  overCapReason?: string;
   /** Every eligible target must belong to one organization (blocked as `mixedOrg` otherwise). */
   sameOrg?: boolean;
   /** Whether "all matching" may target this action; `false` = ticked rows only. Absent = true. */
