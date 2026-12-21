@@ -449,6 +449,20 @@ describe('DevicesPage — device_list_v2 on', () => {
       expect(screen.queryByTestId('manual-asset-modal-stub')).toBeNull();
       consoleError.mockRestore();
     });
+
+    it('when the asset is no longer listed (retired or linked since the page loaded), says so and opens nothing', async () => {
+      setPreview('on');
+      vi.mocked(fetchWithAuth).mockImplementation(async (url: string) => {
+        if (url === '/orgs') return jsonResponse({ data: [{ id: 'org-1', name: 'Org One' }] });
+        if (url.startsWith('/devices/manual?')) return jsonResponse({ data: [] });
+        return jsonResponse({ data: [] });
+      });
+      render(<DevicesPage />);
+      await screen.findByTestId('device-list-v2-stub');
+      act(() => listView.props!.onOpenManualRow!(manualRow()));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Failed to load device details' })));
+      expect(screen.queryByTestId('manual-asset-modal-stub')).toBeNull();
+    });
   });
 
   // #14316: at 1024 px the full import label squeezed the title to four lines.
