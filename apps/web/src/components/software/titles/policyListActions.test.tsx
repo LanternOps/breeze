@@ -609,6 +609,21 @@ describe('Clear on a title with keep removing on', () => {
     expect(screen.queryByTestId('software-clear-keep-removing-confirm')).not.toBeInTheDocument();
   });
 
+  it('a confirmed Clear the API refuses toasts once, closes and does not refresh', async () => {
+    const c = ctx({ orgId: ORG_A });
+    const h = mountHarness(c);
+    await act(async () => {
+      await h.action('clear').run({ mode: 'ids', ids: [titleRowId(row({ policyStatus: 'blocked' }))], facts: [] });
+    });
+    await screen.findByTestId('software-clear-keep-removing-confirm');
+    fetchMock.mockResolvedValueOnce(json({ error: 'nope' }, 500));
+    fireEvent.click(screen.getByTestId('software-clear-keep-removing-confirm-submit'));
+    await waitFor(() => expect(screen.queryByTestId('software-clear-keep-removing-confirm')).not.toBeInTheDocument());
+    expect(showToastMock).toHaveBeenCalledTimes(1);
+    expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'nope' }));
+    expect(c.refresh).not.toHaveBeenCalled();
+  });
+
   it('Cancel closes the confirm and writes nothing', async () => {
     const c = ctx({ orgId: ORG_A });
     const h = mountHarness(c);

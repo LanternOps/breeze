@@ -349,6 +349,37 @@ describe('a cancelled automatic uninstall leaves its compliance row as no attemp
     expect(after.lastRemediationAttempt?.getTime()).toBe(before.lastRemediationAttempt?.getTime());
   });
 
+  it('one job\'s several queued uninstalls cancelled by one save give back its one attempt, once', async () => {
+    const f = await seedOrg({ rules: [{ name: TITLE, autoRemove: true }, { name: 'Other Tool', autoRemove: true }] });
+    const rowId = await seedComplianceRow(f.deviceId, f.policyId, { attempts: 3 });
+    const first = await queueRowUninstall(f.deviceId, f.policyId, rowId);
+    const [second] = await getTestDb().insert(deviceCommands).values({
+      deviceId: f.deviceId,
+      type: 'software_uninstall',
+      status: 'pending',
+      payload: { name: 'Other Tool', version: '1.0', policyId: f.policyId, complianceStatusId: rowId, source: 'software_policy' },
+      createdBy: null,
+    }).returning({ id: deviceCommands.id });
+
+    const res = await request(f.env, 'PATCH', f.policyId, { rules: { software: [{ name: TITLE }, { name: 'Other Tool' }] } });
+    expect(res.status, await res.clone().text()).toBe(200);
+
+    expect(await statusOf(first)).toBe('cancelled');
+    expect(await statusOf(second!.id)).toBe('cancelled');
+    expect(await complianceRow(rowId)).toMatchObject({ remediationStatus: 'none', attempts: 2 });
+  });
+
+  it('the attempt count never goes below zero', async () => {
+    const f = await seedOrg({ rules: [{ name: TITLE, autoRemove: true }] });
+    const rowId = await seedComplianceRow(f.deviceId, f.policyId, { attempts: 0 });
+    await queueRowUninstall(f.deviceId, f.policyId, rowId);
+
+    const res = await request(f.env, 'PATCH', f.policyId, { rules: { software: [{ name: TITLE }] } });
+    expect(res.status, await res.clone().text()).toBe(200);
+
+    expect(await complianceRow(rowId)).toMatchObject({ remediationStatus: 'none', attempts: 0 });
+  });
+
   it('an attempt still in flight on the device keeps the row waiting on it', async () => {
     const f = await seedOrg({ rules: [{ name: TITLE, autoRemove: true }] });
     const rowId = await seedComplianceRow(f.deviceId, f.policyId, { attempts: 3 });
