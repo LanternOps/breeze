@@ -235,10 +235,15 @@ export async function createRemovalRuns(params: {
     const now = new Date();
 
     // Counters are set at creation; W3b settles removed/failed from results.
+    // With keep removing the run records the Default Blocklist it armed
+    // (#14781). Both callers narrow a keep-removing request to the one
+    // organization whose list the step armed, so that list is this run's.
     const [run] = await db.insert(softwareRemovalRuns).values({
       orgId,
       softwareName: title.name,
       vendor: title.vendor ?? null,
+      keepRemoving: policyId !== undefined,
+      policyId: policyId ?? null,
       requestedByUserId: userId,
       devicesTargeted: toQueue.length,
       devicesSkipped: skipped,
