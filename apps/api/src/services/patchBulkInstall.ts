@@ -31,9 +31,9 @@
  * The final per-device result of each install is on the job
  * (`GET /patches/jobs/:id`).
  */
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
-import { devicePatches, organizations, patchJobs } from '../db/schema';
+import { devicePatches, organizations, patchApprovals, patchJobs } from '../db/schema';
 import { readManualInstallApprovedPatchIds } from './patchManualDecisions';
 
 export type BulkInstallSkipReason = 'notFound' | 'siteDenied' | 'decommissioned' | 'noApprovedPatches';
@@ -131,6 +131,37 @@ export async function planBulkPatchInstall(reachable: readonly BulkInstallDevice
 
   const jobs = [...byOrg].map(([orgId, group]) => ({ orgId, deviceIds: group.deviceIds, patchIds: [...group.patchIds].sort() }));
   return { verdicts, jobs };
+}
+
+/**
+ * Whether {@link planBulkPatchInstall} would install anything on the device, as
+ * one SQL condition, for counts that must name the devices the install then
+ * takes: the "all matching" Install count (`deviceListQuery/targets.ts`) and the
+ * patch projection's `installable`, which gates Install on ticked rows (#14586).
+ *
+ * The same rule, read the same way:
+ *   - the device is not decommissioned;
+ *   - a `pending` row of the device, under the caller's row security, whatever
+ *     organization the row names (the plan does not pin it either);
+ *   - not a per-user row (`scope = 'user'`); a NULL scope is machine-wide;
+ *   - the latest approved-or-rejected decision of the partner of the device's
+ *     organization, in any ring, is an approval (`resolveLatestManualDecisions`
+ *     with `'any'`): latest by `updated_at` to the millisecond, as the plan reads
+ *     it into a JavaScript Date, and a tie is the decline. No partner, nothing.
+ *
+ * The parity with the plan is proved on real Postgres
+ * (`patchBulkActions.integration.test.ts`).
+ */
+export function bulkInstallableDeviceSql(device: { id: SQL; orgId: SQL; status: SQL }): SQL {
+  return sql`(${device.status} IS DISTINCT FROM 'decommissioned' AND EXISTS (SELECT 1 FROM ${devicePatches} install_dp
+    WHERE install_dp.device_id = ${device.id} AND install_dp.status = 'pending'
+      AND install_dp.scope IS DISTINCT FROM 'user'
+      AND (SELECT install_pa.status FROM ${patchApprovals} install_pa
+            WHERE install_pa.partner_id = (SELECT install_o.partner_id FROM ${organizations} install_o WHERE install_o.id = ${device.orgId})
+              AND install_pa.patch_id = install_dp.patch_id
+              AND install_pa.status IN ('approved', 'rejected')
+            ORDER BY date_trunc('milliseconds', install_pa.updated_at) DESC, (install_pa.status = 'rejected') DESC
+            LIMIT 1) = 'approved'))`;
 }
 
 /** Writes one `scheduled` patch job per organization plan; returns the job ids in plan order. */

@@ -45,10 +45,14 @@ export function patchProjection(row: DeviceRow): DeviceListPatchProjection | nul
   return (row.projections?.patch as DeviceListPatchProjection | undefined) ?? null;
 }
 
-/** Whether the device reports a patch an install could take: an approved one, or one whose last attempt failed. */
+/**
+ * Whether a patch install would take the device: the server's own rule
+ * (`installable`, the rule of `POST /patches/install`), not the counts of the
+ * ring shown, so ticked rows and "all matching" offer Install on the same
+ * devices (#14586).
+ */
 export function hasInstallablePatches(row: DeviceRow): boolean {
-  const patch = patchProjection(row);
-  return patch !== null && patch.approved + patch.failed > 0;
+  return patchProjection(row)?.installable === true;
 }
 
 // ---------------------------------------------------------------------------

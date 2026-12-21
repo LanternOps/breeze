@@ -5737,7 +5737,8 @@
         "admissionState": "Prüfstatus lässt diese Aktion nicht zu: {{formatted}}",
         "lockMacos": "Sperren wird unter macOS nicht unterstützt: {{formatted}}",
         "lockOsNotSupported": "Sperren wird auf diesem Gerät nicht unterstützt: {{formatted}}",
-        "lockAgentUpgrade": "Agent älter als {{version}}: {{formatted}}"
+        "lockAgentUpgrade": "Agent älter als {{version}}: {{formatted}}",
+        "noApprovedPatches": "Keine freigegebenen Patches zu installieren: {{formatted}}"
       },
       "devices": "Geräte, für die diese Entscheidung gilt",
       "deviceReported": "Ausgewählt nach {{fields}}, Werten, die Geräte selbst melden.",

@@ -5737,7 +5737,8 @@
         "admissionState": "Review state does not allow this action: {{formatted}}",
         "lockMacos": "Lock is not supported on macOS: {{formatted}}",
         "lockOsNotSupported": "Lock is not supported on this device: {{formatted}}",
-        "lockAgentUpgrade": "Agent older than {{version}}: {{formatted}}"
+        "lockAgentUpgrade": "Agent older than {{version}}: {{formatted}}",
+        "noApprovedPatches": "No approved patches to install: {{formatted}}"
       },
       "devices": "Devices this decision covers",
       "deviceReported": "Selected by {{fields}}, which devices report about themselves.",

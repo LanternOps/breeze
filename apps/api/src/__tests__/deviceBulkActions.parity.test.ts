@@ -51,6 +51,12 @@ describe('DEVICE_BULK_ACTIONS mirrors the API caps', () => {
     expect(createLinkGroupSchema.safeParse({ kind: 'multiboot', deviceIds: ids(MAX_LINK_GROUP_SIZE) }).success).toBe(true);
     expect(createLinkGroupSchema.safeParse({ kind: 'multiboot', deviceIds: ids(MAX_LINK_GROUP_SIZE + 1) }).success).toBe(false);
   });
+  it('only patch install skips devices with nothing to install, the rule POST /patches/install applies (#14586)', () => {
+    expect(DEVICE_BULK_ACTIONS['patch-install'].patchInstallable).toBe(true);
+    for (const [id, limits] of Object.entries(DEVICE_BULK_ACTIONS)) {
+      if (id !== 'patch-install') expect(limits.patchInstallable, id).toBeUndefined();
+    }
+  });
   it('patch scan and install match the patch route caps and their request schemas', () => {
     expect(DEVICE_BULK_ACTIONS['patch-scan'].maxTargets).toBe(PATCH_SCAN_MAX_DEVICES);
     expect(DEVICE_BULK_ACTIONS['patch-install'].maxTargets).toBe(PATCH_INSTALL_MAX_DEVICES);

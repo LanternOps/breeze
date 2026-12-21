@@ -5737,7 +5737,8 @@
         "admissionState": "O estado de revisão não permite esta ação: {{formatted}}",
         "lockMacos": "Bloquear não é compatível com macOS: {{formatted}}",
         "lockOsNotSupported": "Bloquear não é compatível com este dispositivo: {{formatted}}",
-        "lockAgentUpgrade": "Agente anterior a {{version}}: {{formatted}}"
+        "lockAgentUpgrade": "Agente anterior a {{version}}: {{formatted}}",
+        "noApprovedPatches": "Nenhum patch aprovado para instalar: {{formatted}}"
       },
       "devices": "Dispositivos abrangidos por esta decisão",
       "deviceReported": "Selecionados por {{fields}}, valores que os dispositivos informam sobre si mesmos.",

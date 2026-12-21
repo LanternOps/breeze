@@ -5737,7 +5737,8 @@
         "admissionState": "İnceleme durumu bu işleme izin vermiyor: {{formatted}}",
         "lockMacos": "Kilitle macOS’ta desteklenmiyor: {{formatted}}",
         "lockOsNotSupported": "Kilitle bu cihazda desteklenmiyor: {{formatted}}",
-        "lockAgentUpgrade": "{{version}} sürümünden eski ajan: {{formatted}}"
+        "lockAgentUpgrade": "{{version}} sürümünden eski ajan: {{formatted}}",
+        "noApprovedPatches": "Kurulacak onaylı yama yok: {{formatted}}"
       },
       "devices": "Bu kararın kapsadığı cihazlar",
       "deviceReported": "Cihazların kendileri hakkında bildirdiği değerler olan {{fields}} ile seçildi.",

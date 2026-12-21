@@ -12,6 +12,8 @@
  *   - `decommissioned` / `status`: its status is one the action skips;
  *   - `admissionState`: a group decision (`group-admit`, `group-dismiss`) does
  *     not apply to its state in the group's review list;
+ *   - `noApprovedPatches`: a patch install would take nothing on the device
+ *     (`bulkInstallableDeviceSql`, the install's own rule);
  *   - otherwise eligible.
  *
  * Preflight (`countOnly`) counts the eligible rows of every requested action
@@ -59,6 +61,7 @@ import {
 } from '@breeze/shared';
 import { deviceGroups, devices, discoveredAssets, manualAssets, organizations, sites } from '../../db/schema';
 import { canListGroupMembers } from '../deviceGroupReadAccess';
+import { bulkInstallableDeviceSql } from '../patchBulkInstall';
 import { groupSiteAllowed } from '../groupSiteAccess';
 import { MAX_JUDGED_GROUPS } from '../deviceGroupTargetJudge';
 import { isExecutionRefusedFilterField } from '../filterEngine';
@@ -76,7 +79,8 @@ import type { DeviceListAuth, DeviceListPermissions } from './scope';
 export type BlockReason = 'mixedOrg' | 'belowMin';
 export type SkipReason =
   | 'excluded' | 'notAgent' | 'notManual' | 'decommissioned' | 'status' | 'admissionState'
-  | LockSkipReason;
+  | LockSkipReason
+  | 'noApprovedPatches';
 
 export interface MatchingCount {
   eligible: number;
@@ -172,6 +176,10 @@ function skipReason(limits: DeviceBulkActionLimits, excluded: readonly string[])
     arms.push(sql`WHEN matching.admission_state IS NULL OR matching.admission_state NOT IN (${textList(limits.admissionStates)}) THEN 'admissionState'`);
   }
   if (limits.lockable) arms.push(...lockArms());
+  // #14586: the install's own rule, so the count names the devices it queues.
+  if (limits.patchInstallable) {
+    arms.push(sql`WHEN NOT ${bulkInstallableDeviceSql({ id: sql`matching.id`, orgId: sql`matching.org_id`, status: sql`matching.status` })} THEN 'noApprovedPatches'`);
+  }
   return sql`(CASE ${sql.join(arms, sql` `)} END)`;
 }
 

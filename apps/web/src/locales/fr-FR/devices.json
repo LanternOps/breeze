@@ -5737,7 +5737,8 @@
         "admissionState": "L’état de révision ne permet pas cette action : {{formatted}}",
         "lockMacos": "Verrouiller n’est pas pris en charge sur macOS : {{formatted}}",
         "lockOsNotSupported": "Verrouiller n’est pas pris en charge sur cet appareil : {{formatted}}",
-        "lockAgentUpgrade": "Agent antérieur à {{version}} : {{formatted}}"
+        "lockAgentUpgrade": "Agent antérieur à {{version}} : {{formatted}}",
+        "noApprovedPatches": "Aucun correctif approuvé à installer : {{formatted}}"
       },
       "devices": "Appareils concernés par cette décision",
       "deviceReported": "Sélectionnés par {{fields}}, des valeurs que les appareils déclarent eux-mêmes.",
