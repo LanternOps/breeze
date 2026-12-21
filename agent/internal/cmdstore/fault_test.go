@@ -1,0 +1,730 @@
+//go:build cmdstore_faults
+
+package cmdstore
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+var errDiskFull = &os.PathError{Op: "write", Path: "disk", Err: syscall.ENOSPC}
+
+// disk is a fault hook that behaves like a disk with problems.
+type disk struct {
+	// fail decides the error of a step.
+	fail func(point, path string) error
+	// durable is the size of each file at its last completed fsync.
+	durable map[string]int64
+	points  []string
+}
+
+func installDisk(t *testing.T) *disk {
+	t.Helper()
+	d := &disk{durable: map[string]int64{}}
+	SetFault(d.hook)
+	t.Cleanup(func() { SetFault(nil) })
+	return d
+}
+
+func (d *disk) hook(point, path string) error {
+	d.points = append(d.points, point)
+	if point == "file.synced" {
+		if info, err := os.Stat(path); err == nil {
+			d.durable[path] = info.Size()
+		}
+	}
+	if d.fail != nil {
+		return d.fail(point, path)
+	}
+	return nil
+}
+
+func isLog(path string) bool { return strings.Contains(filepath.Base(path), "accept-") }
+
+// losePower drops every byte of the log that no fsync covered.
+func (d *disk) losePower(t *testing.T, s *Store) {
+	t.Helper()
+	path := s.log.path
+	abandon(s)
+	size, ok := d.durable[path]
+	if !ok {
+		size = d.durable[path+tmpSuffix] // synced before it was renamed
+	}
+	must(t, os.Truncate(path, size))
+}
+
+func TestAppendIsDurableBeforeReturn(t *testing.T) {
+	d := installDisk(t)
+	root, c := t.TempDir(), newClocks()
+	s, _ := mustOpen(t, root, testAgent, c.options())
+	accepted, disowned := newID(), newID()
+	must(t, s.Accept(accepted, "x"))
+	must(t, s.Disown(disowned, newID()))
+
+	// The process dies after the write and before the fsync of a third line.
+	lost := newID()
+	d.fail = func(point, path string) error {
+		if point == "file.sync" && isLog(path) {
+			panic("killed")
+		}
+		return nil
+	}
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("Accept returned without an fsync of the log")
+			}
+		}()
+		_ = s.Accept(lost, "x")
+	}()
+	info, err := os.Stat(s.log.path)
+	must(t, err)
+	if info.Size() <= s.log.size {
+		t.Fatal("the line was not written before the fsync")
+	}
+	d.fail = nil
+	d.losePower(t, s)
+	s, _ = mustOpen(t, root, testAgent, c.options())
+	wantState(t, s, accepted, StateAccepted) // returned, so it survives
+	wantState(t, s, disowned, StateDisowned)
+	wantAbsent(t, s, lost)
+}
+
+func TestReserveIs1MiBAndRecreatedWhenSpaceReturns(t *testing.T) {
+	d := installDisk(t)
+	root, c := t.TempDir(), newClocks()
+	s, _ := mustOpen(t, root, testAgent, c.options())
+	if got := reserveSize(t, root); got != 1<<20 {
+		t.Fatalf("reserve = %d bytes, want 1 MiB", got)
+	}
+	free := false // only the reserve's space is there
+	d.fail = func(point, path string) error {
+		switch {
+		case free:
+		case strings.HasPrefix(filepath.Base(path), reserveName) && point == "file.write":
+			return errDiskFull
+		case point == "append.write" && reserveSize(t, root) >= 0:
+			return errDiskFull
+		}
+		return nil
+	}
+	must(t, s.Accept(newID(), "x"))
+	if reserveSize(t, root) != -1 {
+		t.Fatal("the reserve was not released")
+	}
+	c.pass(2 * time.Minute)
+	must(t, s.Accept(newID(), "x"))
+	if reserveSize(t, root) != -1 {
+		t.Fatal("the reserve came back on a full disk")
+	}
+	free = true
+	d.points = nil
+	must(t, s.Accept(newID(), "x"))
+	if slices.Contains(d.points, "file.write") {
+		t.Fatal("the reserve was tried again within its interval")
+	}
+	c.pass(2 * time.Minute)
+	must(t, s.Accept(newID(), "x"))
+	if got := reserveSize(t, root); got != 1<<20 {
+		t.Fatalf("reserve = %d bytes once space returned, want 1 MiB", got)
+	}
+}
+
+func TestAcceptOnFullDiskReleasesReserveAndRetriesOnce(t *testing.T) {
+	for _, point := range []string{"append.write", "file.sync"} {
+		t.Run(point, func(t *testing.T) {
+			d := installDisk(t)
+			root, c := t.TempDir(), newClocks()
+			s, _ := mustOpen(t, root, testAgent, c.options())
+			before := newID()
+			must(t, s.Accept(before, "x"))
+			tries := 0
+			d.fail = func(p, path string) error {
+				if p != point || !isLog(path) {
+					return nil
+				}
+				tries++
+				if reserveSize(t, root) >= 0 {
+					return errDiskFull
+				}
+				return nil
+			}
+			id := newID()
+			must(t, s.Accept(id, "cleanup"))
+			if tries != 2 || reserveSize(t, root) != -1 {
+				t.Fatalf("%d tries, reserve %d bytes; want 2 tries and no reserve", tries, reserveSize(t, root))
+			}
+			if s.Degraded() {
+				t.Fatal("degraded after a write that succeeded")
+			}
+			d.fail = nil
+			s, report := reopen(t, s, root, testAgent, c.options())
+			if report != (OpenReport{}) {
+				t.Fatalf("report = %+v", report)
+			}
+			wantState(t, s, before, StateAccepted)
+			wantState(t, s, id, StateAccepted)
+		})
+	}
+}
+
+func TestAcceptFailsWithErrNotDurableAfterReserveGone(t *testing.T) {
+	d := installDisk(t)
+	root, c := t.TempDir(), newClocks()
+	s, _ := mustOpen(t, root, testAgent, c.options())
+	tries := 0
+	d.fail = func(p, path string) error {
+		if p == "file.sync" && isLog(path) {
+			tries++
+			return errDiskFull
+		}
+		return nil
+	}
+	refused := []string{newID(), newID()}
+	for i, id := range refused {
+		tries = 0
+		err := s.Accept(id, "x")
+		if !errors.Is(err, ErrNotDurable) || !errors.Is(err, syscall.ENOSPC) {
+			t.Fatalf("Accept = %v, want ErrNotDurable naming the cause", err)
+		}
+		if want := 2 - i; tries != want { // no reserve left the second time
+			t.Fatalf("Accept %d tried %d times, want %d", i+1, tries, want)
+		}
+		wantAbsent(t, s, id)
+	}
+	if !s.Degraded() {
+		t.Fatal("not degraded although nothing can be written")
+	}
+	d.fail = nil
+	after := newID()
+	must(t, s.Accept(after, "x"))
+	if s.Degraded() {
+		t.Fatal("still degraded after a successful write")
+	}
+	s, report := reopen(t, s, root, testAgent, c.options())
+	if report != (OpenReport{}) {
+		t.Fatalf("failed writes left damage: %+v", report)
+	}
+	wantState(t, s, after, StateAccepted)
+	for _, id := range refused {
+		wantAbsent(t, s, id)
+	}
+}
+
+// A failed line that cannot be cut off must not end up in the middle of the
+// log: nothing is appended until it is gone.
+func TestIncompleteLineIsRemovedBeforeTheNextOne(t *testing.T) {
+	d := installDisk(t)
+	root, c := t.TempDir(), newClocks()
+	s, _ := mustOpen(t, root, testAgent, c.options())
+	d.fail = func(p, path string) error {
+		if (p == "file.sync" && isLog(path)) || p == "log.truncate" {
+			return syscall.EIO
+		}
+		return nil
+	}
+	if err := s.Accept(newID(), strings.Repeat("long", 40)); !errors.Is(err, ErrNotDurable) {
+		t.Fatalf("Accept = %v", err)
+	}
+	d.fail = func(p, _ string) error {
+		if p == "log.truncate" {
+			return syscall.EIO
+		}
+		return nil
+	}
+	if err := s.Accept(newID(), "x"); !errors.Is(err, ErrNotDurable) {
+		t.Fatalf("Accept over an incomplete line = %v, want ErrNotDurable", err)
+	}
+	d.fail = nil
+	id := newID()
+	must(t, s.Accept(id, "x"))
+	abandon(s)
+	s, report := mustOpen(t, root, testAgent, c.options())
+	if report != (OpenReport{}) {
+		t.Fatalf("report = %+v, want a clean log", report)
+	}
+	wantState(t, s, id, StateAccepted)
+}
+
+func TestReadOnlyFilesystemIsErrNotDurableAndDegraded(t *testing.T) {
+	d := installDisk(t)
+	root, c := t.TempDir(), newClocks()
+	s, _ := mustOpen(t, root, testAgent, c.options())
+	known := newID()
+	must(t, s.Accept(known, "x"))
+	readOnly := func(p, _ string) error {
+		if p == "file.synced" || p == "dir.synced" {
+			return nil
+		}
+		return syscall.EROFS
+	}
+	d.fail = readOnly
+	if err := s.Accept(newID(), "x"); !errors.Is(err, ErrNotDurable) || !errors.Is(err, syscall.EROFS) {
+		t.Fatalf("Accept = %v, want ErrNotDurable", err)
+	}
+	if !s.Degraded() || reserveSize(t, root) != 1<<20 {
+		t.Fatalf("degraded = %v, reserve = %d", s.Degraded(), reserveSize(t, root))
+	}
+	wantState(t, s, known, StateAccepted) // lookups still work
+	must(t, s.Close())
+
+	if _, _, err := Open(root, testAgent, c.options()); !errors.Is(err, ErrNoDurableStore) {
+		t.Fatalf("Open on a read-only disk = %v, want ErrNoDurableStore", err)
+	}
+	d.fail = nil
+	s, report := mustOpen(t, root, testAgent, c.options())
+	if report != (OpenReport{}) {
+		t.Fatalf("report = %+v", report)
+	}
+	wantState(t, s, known, StateAccepted)
+}
+
+func TestDisownWriteFailureReturnsError(t *testing.T) {
+	d := installDisk(t)
+	root, c := t.TempDir(), newClocks()
+	s, _ := mustOpen(t, root, testAgent, c.options())
+	d.fail = func(p, path string) error {
+		if p == "file.sync" && isLog(path) {
+			return errDiskFull
+		}
+		return nil
+	}
+	id := newID()
+	if err := s.Disown(id, newID()); !errors.Is(err, ErrNotDurable) {
+		t.Fatalf("Disown = %v, want ErrNotDurable", err)
+	}
+	wantAbsent(t, s, id)
+	if !s.Degraded() {
+		t.Fatal("not degraded")
+	}
+	if reserveSize(t, root) != 1<<20 {
+		t.Fatal("Disown used the space reserved for accepting commands")
+	}
+}
+
+// A Finish or Acked that did not reach the disk still counts in this process,
+// is not reported durable on a retry, and is written by the retry.
+func TestFailedProgressIsRememberedAndRetried(t *testing.T) {
+	for _, tc := range []struct {
+		state State
+		call  func(*Store, string) error
+	}{{StateFinished, (*Store).Finish}, {StateAcked, (*Store).Acked}} {
+		t.Run(string(tc.state), func(t *testing.T) {
+			d := installDisk(t)
+			root, c := t.TempDir(), newClocks()
+			s, _ := mustOpen(t, root, testAgent, c.options())
+			id := newID()
+			must(t, s.Accept(id, "x"))
+			d.fail = func(p, _ string) error {
+				if p == "append.write" {
+					return errDiskFull
+				}
+				return nil
+			}
+			for range 2 {
+				if err := tc.call(s, id); !errors.Is(err, ErrNotDurable) {
+					t.Fatalf("call = %v, want ErrNotDurable", err)
+				}
+				wantState(t, s, id, tc.state)
+			}
+			d.fail = nil
+			must(t, tc.call(s, id))
+			abandon(s)
+			s, _ = mustOpen(t, root, testAgent, c.options())
+			wantState(t, s, id, tc.state)
+		})
+	}
+}
+
+func TestDirectoryThatCannotBeSecuredMeansNoStore(t *testing.T) {
+	d := installDisk(t)
+	root := t.TempDir()
+	d.fail = func(p, _ string) error {
+		if p == "dir.secure" {
+			return syscall.EPERM
+		}
+		return nil
+	}
+	if _, _, err := Open(root, testAgent, newClocks().options()); !errors.Is(err, ErrNoDurableStore) {
+		t.Fatalf("Open = %v, want ErrNoDurableStore", err)
+	}
+	entries, err := os.ReadDir(root)
+	must(t, err)
+	if len(entries) != 0 {
+		t.Fatalf("Open left %v", entries)
+	}
+}
+
+// If a damaged store cannot be moved away there is no store. It must not be
+// reused or overwritten.
+func TestDamagedStoreThatCannotMoveMeansNoStore(t *testing.T) {
+	d := installDisk(t)
+	root, c := t.TempDir(), newClocks()
+	s, _ := mustOpen(t, root, testAgent, c.options())
+	must(t, s.Close())
+	path := filepath.Join(root, dirName, headerName)
+	must(t, os.WriteFile(path, []byte("x"), 0o600))
+	d.fail = func(p, _ string) error {
+		if p == "dir.aside" {
+			return syscall.EACCES
+		}
+		return nil
+	}
+	if _, _, err := Open(root, testAgent, c.options()); !errors.Is(err, ErrNoDurableStore) {
+		t.Fatalf("Open = %v, want ErrNoDurableStore", err)
+	}
+	if raw, err := os.ReadFile(path); err != nil || string(raw) != "x" {
+		t.Fatalf("damaged header was changed: %q, %v", raw, err)
+	}
+}
+
+func TestOpenOnFullDiskUsesTheReserve(t *testing.T) {
+	d := installDisk(t)
+	root, c := t.TempDir(), newClocks()
+	s, _ := mustOpen(t, root, testAgent, c.options())
+	id := newID()
+	must(t, s.Accept(id, "x"))
+	must(t, s.Close())
+	d.fail = func(p, path string) error {
+		reserve := strings.HasPrefix(filepath.Base(path), reserveName)
+		if p == "file.write" && (reserve || reserveSize(t, root) >= 0) {
+			return errDiskFull
+		}
+		return nil
+	}
+	s, _ = mustOpen(t, root, testAgent, c.options())
+	wantState(t, s, id, StateAccepted)
+	if got := s.Lineage(); len(got) != 2 {
+		t.Fatalf("lineage = %v, want both sessions", got)
+	}
+}
+
+// Once a new log may or may not be the one read back, recording into the old
+// one could lose lines without a trace. The store stops instead.
+func TestUnsettledCompactionStopsTheStore(t *testing.T) {
+	d := installDisk(t)
+	root, c := t.TempDir(), newClocks()
+	opts := c.options()
+	opts.limits = defaultLimits()
+	opts.limits.compactBytes = 1024
+	s, _ := mustOpen(t, root, testAgent, opts)
+	d.fail = func(p, path string) error {
+		if (p == "log.open" || p == "log.remove") && isLog(path) {
+			return syscall.EIO
+		}
+		return nil
+	}
+	var durable []string
+	var refused error
+	for range 40 {
+		id := newID()
+		if refused = s.Accept(id, "x"); refused != nil {
+			break
+		}
+		durable = append(durable, id)
+	}
+	if !errors.Is(refused, ErrNotDurable) || !s.Degraded() {
+		t.Fatalf("Accept after an unsettled compaction = %v, degraded %v", refused, s.Degraded())
+	}
+	d.fail = nil
+	if err := s.Accept(newID(), "x"); !errors.Is(err, ErrNotDurable) {
+		t.Fatalf("the store resumed without being reopened: %v", err)
+	}
+	if err := s.Disown(newID(), newID()); !errors.Is(err, ErrNotDurable) {
+		t.Fatalf("Disown in a log that may not be read back = %v, want ErrNotDurable", err)
+	}
+	s, report := reopen(t, s, root, testAgent, opts)
+	if report != (OpenReport{}) {
+		t.Fatalf("report = %+v", report)
+	}
+	for _, id := range durable {
+		wantState(t, s, id, StateAccepted)
+	}
+}
+
+func TestFailedCompactionKeepsTheOldLog(t *testing.T) {
+	for _, point := range []string{"file.write", "file.sync", "file.rename", "log.open"} {
+		t.Run(point, func(t *testing.T) {
+			d := installDisk(t)
+			root, c := t.TempDir(), newClocks()
+			opts := c.options()
+			opts.limits = defaultLimits()
+			opts.limits.compactBytes = 1024
+			s, _ := mustOpen(t, root, testAgent, opts)
+			first := logPath(t, root)
+			failures := 0
+			d.fail = func(p, path string) error {
+				replacement := isLog(path) && !strings.HasPrefix(path, first)
+				if p == point && replacement {
+					failures++
+					return errDiskFull
+				}
+				return nil
+			}
+			var ids []string
+			for range 20 {
+				id := newID()
+				ids = append(ids, id)
+				must(t, s.Accept(id, "x"))
+			}
+			if failures == 0 {
+				t.Fatal("no compaction was attempted")
+			}
+			if failures > 5 {
+				t.Fatalf("compaction tried %d times in 20 appends", failures)
+			}
+			if logPath(t, root) != first {
+				t.Fatal("a failed compaction left another log")
+			}
+			d.fail = nil
+			abandon(s)
+			s, _ = mustOpen(t, root, testAgent, opts)
+			for _, id := range ids {
+				wantState(t, s, id, StateAccepted)
+			}
+		})
+	}
+}
+
+// Rotation changes the header and the log. If the header does not follow, the
+// old store stays in use as a whole.
+func TestFailedRotationKeepsTheOldStore(t *testing.T) {
+	d := installDisk(t)
+	root, c := t.TempDir(), newClocks()
+	opts := c.options()
+	opts.limits = defaultLimits()
+	opts.limits.unacked = 6
+	s, _ := mustOpen(t, root, testAgent, opts)
+	storeID, session := s.StoreID(), s.SessionID()
+	var ids []string
+	for range 6 {
+		id := newID()
+		ids = append(ids, id)
+		must(t, s.Accept(id, "x"))
+	}
+	d.fail = func(p, path string) error {
+		if p == "file.rename" && filepath.Base(path) == headerName {
+			return errDiskFull
+		}
+		return nil
+	}
+	over := newID()
+	if err := s.Accept(over, "x"); !errors.Is(err, ErrNotDurable) {
+		t.Fatalf("Accept = %v, want ErrNotDurable: there is no room", err)
+	}
+	if s.StoreID() != storeID || s.SessionID() != session {
+		t.Fatal("ids changed although the rotation failed")
+	}
+	d.fail = nil
+	abandon(s)
+	s, _ = mustOpen(t, root, testAgent, c.options()) // with the normal cap
+	if s.StoreID() != storeID {
+		t.Fatal("the store on disk was replaced")
+	}
+	for _, id := range ids {
+		wantState(t, s, id, StateAccepted)
+	}
+	wantAbsent(t, s, over)
+}
+
+// The header reached its place but not provably the disk. Either store may be
+// read back, so the process records nothing more in either.
+func TestUnsettledRotationStopsTheStore(t *testing.T) {
+	d := installDisk(t)
+	root, c := t.TempDir(), newClocks()
+	opts := c.options()
+	opts.limits = defaultLimits()
+	opts.limits.unacked = 6
+	s, _ := mustOpen(t, root, testAgent, opts)
+	for range 6 {
+		must(t, s.Accept(newID(), "x"))
+	}
+	d.fail = func(p, path string) error {
+		if p == "file.renamed" && filepath.Base(path) == headerName {
+			return syscall.EIO
+		}
+		return nil
+	}
+	for range 2 {
+		if err := s.Accept(newID(), "x"); !errors.Is(err, ErrNotDurable) {
+			t.Fatalf("Accept = %v, want ErrNotDurable", err)
+		}
+		d.fail = nil
+	}
+	if !s.Degraded() {
+		t.Fatal("not degraded")
+	}
+	logs, err := filepath.Glob(filepath.Join(root, dirName, "accept-*.log"))
+	must(t, err)
+	if len(logs) != 2 {
+		t.Fatalf("logs = %v, want both candidates kept", logs)
+	}
+	_, report := reopen(t, s, root, testAgent, c.options())
+	if report != (OpenReport{}) {
+		t.Fatalf("report = %+v", report)
+	}
+}
+
+// The re-executed half of the crash tests: it runs until the fault point ends
+// the process.
+func TestCrashHelper(t *testing.T) {
+	root := os.Getenv("CMDSTORE_CRASH_ROOT")
+	if root == "" {
+		t.Skip("runs only as the child of a crash test")
+	}
+	opts := newClocks().options()
+	opts.limits = crashLimits(os.Getenv("CMDSTORE_CRASH_CASE"))
+	s, _, err := Open(root, testAgent, opts)
+	must(t, err)
+	for id := range strings.SplitSeq(os.Getenv("CMDSTORE_CRASH_IDS"), ",") {
+		must(t, s.Accept(id, "x"))
+	}
+}
+
+func crashLimits(name string) limits {
+	l := defaultLimits()
+	if name == "rotation" {
+		l.unacked = 4
+	}
+	return l
+}
+
+func runCrash(t *testing.T, name, point, root string, ids []string) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestCrashHelper$")
+	cmd.Env = append(os.Environ(), FaultEnv+"="+point, "CMDSTORE_CRASH_ROOT="+root,
+		"CMDSTORE_CRASH_CASE="+name, "CMDSTORE_CRASH_IDS="+strings.Join(ids, ","))
+	out, err := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != FaultExitCode {
+		t.Fatalf("child did not die at %s: %v\n%s", point, err, out)
+	}
+}
+
+func TestKillDuringCompactionLeavesOldOrNewLogNeverMixed(t *testing.T) {
+	for _, point := range []string{
+		"file.write@accept-2", "file.sync@accept-2", "file.synced@accept-2",
+		"file.rename@accept-2", "file.renamed@accept-2", "log.open@accept-2",
+	} {
+		t.Run(point, func(t *testing.T) {
+			root, c := t.TempDir(), newClocks()
+			s, _ := mustOpen(t, root, testAgent, c.options())
+			storeID := s.StoreID()
+			want := map[string]State{}
+			for i := range 6 {
+				id := newID()
+				want[id] = StateAccepted
+				must(t, s.Accept(id, "x"))
+				if i%2 == 0 {
+					want[id] = StateFinished
+					must(t, s.Finish(id))
+				}
+			}
+			disowned := newID()
+			want[disowned] = StateDisowned
+			must(t, s.Disown(disowned, newID()))
+			must(t, s.Close())
+
+			runCrash(t, "compaction", point, root, []string{newID()})
+			s, report := mustOpen(t, root, testAgent, c.options())
+			if report != (OpenReport{}) || s.StoreID() != storeID {
+				t.Fatalf("report = %+v, same store = %v", report, s.StoreID() == storeID)
+			}
+			if len(s.records) != len(want) {
+				t.Fatalf("store lists %d ids, want %d", len(s.records), len(want))
+			}
+			for id, state := range want {
+				wantState(t, s, id, state)
+			}
+			logPath(t, root) // exactly one log
+		})
+	}
+}
+
+func TestKillDuringRotationLeavesOldOrNewStore(t *testing.T) {
+	// The child's Open writes the header once for its session, compacts twice
+	// (at startup and before rotating), then rotates.
+	for point, rotated := range map[string]bool{
+		"file.write@accept-4":               false,
+		"file.rename@accept-4":              false,
+		"log.open@accept-4":                 false,
+		"file.write@" + headerName + "#2":   false,
+		"file.rename@" + headerName + "#2":  false,
+		"file.renamed@" + headerName + "#2": true,
+	} {
+		t.Run(point, func(t *testing.T) {
+			root, c := t.TempDir(), newClocks()
+			s, _ := mustOpen(t, root, testAgent, c.options())
+			storeID, session := s.StoreID(), s.SessionID()
+			ids := []string{newID(), newID(), newID(), newID(), newID()}
+			for _, id := range ids {
+				must(t, s.Accept(id, "x"))
+			}
+			must(t, s.Close())
+			runCrash(t, "rotation", point, root, []string{newID()})
+
+			s, report := mustOpen(t, root, testAgent, c.options())
+			if report != (OpenReport{}) {
+				t.Fatalf("report = %+v", report)
+			}
+			if got := s.StoreID() != storeID; got != rotated {
+				t.Fatalf("new store = %v, want %v", got, rotated)
+			}
+			if rotated {
+				if slices.Contains(s.Lineage(), session) {
+					t.Fatal("the rotated store kept an old session")
+				}
+				return
+			}
+			for _, id := range ids {
+				wantState(t, s, id, StateAccepted)
+			}
+		})
+	}
+}
+
+func TestKillDuringCreationStartsOver(t *testing.T) {
+	for _, point := range []string{
+		"file.renamed@accept-1", "log.open@accept-1",
+		"file.write@" + headerName, "file.rename@" + headerName, "file.renamed@" + headerName,
+	} {
+		t.Run(point, func(t *testing.T) {
+			root := t.TempDir()
+			runCrash(t, "creation", point, root, []string{newID()})
+			s, report := mustOpen(t, root, testAgent, newClocks().options())
+			if report.DamagedMovedAside || report.TornTailTruncated {
+				t.Fatalf("an unfinished creation was taken for damage: %+v", report)
+			}
+			id := newID()
+			must(t, s.Accept(id, "x"))
+			s, _ = reopen(t, s, root, testAgent, newClocks().options())
+			wantState(t, s, id, StateAccepted)
+		})
+	}
+}
+
+func TestKillDuringAcceptNeverReportsDamage(t *testing.T) {
+	for _, point := range []string{"append.write", "file.sync@accept-1.log#2", "file.synced@accept-1.log#2"} {
+		t.Run(point, func(t *testing.T) {
+			root := t.TempDir()
+			id := newID()
+			runCrash(t, "accept", point, root, []string{id})
+			s, report := mustOpen(t, root, testAgent, newClocks().options())
+			if report != (OpenReport{}) {
+				t.Fatalf("report = %+v", report)
+			}
+			// Written and not yet acknowledged to the caller: present is right,
+			// because the only cost is a command reported as interrupted.
+			if _, ok := s.Lookup(id); ok != (point != "append.write") {
+				t.Fatalf("id present = %v after a kill at %s", ok, point)
+			}
+		})
+	}
+}
