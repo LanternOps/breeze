@@ -506,7 +506,7 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   { method: 'POST', pattern: /^\/api\/v1\/backup\/jobs\/run\/[^/]+\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/backup\/jobs\/run-all\/?$/ },
   // #7947 W8a bulk cancel — same connection-hold reason as devices/bulk/site.
-  // runBulkItems cancels each job (row lock + guarded UPDATE, then the queued
+  // runBulkItems cancels each job (status-guarded UPDATE, then the queued
   // dispatch removal and the stop command) in its own short caller-scoped
   // transaction, up to BACKUP_JOB_BULK_MAX. Under the ambient request
   // transaction one pooled connection would sit idle-in-transaction for the

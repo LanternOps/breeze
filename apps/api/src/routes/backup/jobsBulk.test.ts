@@ -428,6 +428,17 @@ describe('POST /backup/jobs/bulk per job', () => {
     expect(h.queueBackupStopCommand).not.toHaveBeenCalled();
   });
 
+  it('a pending job whose dispatch had left the queue and whose stop failed is succeeded with no code, as the row route gives no warning', async () => {
+    addJob(1, 'pending');
+    h.removeQueuedBackupDispatch.mockResolvedValue(false);
+    h.queueBackupStopCommand.mockResolvedValue({ error: 'Backup stop could not be dispatched immediately' });
+
+    const body = await (await post({ action: 'cancel', ids: [id(1)] })).json();
+
+    expect(h.queueBackupStopCommand).toHaveBeenCalledTimes(1);
+    expect(body.results).toEqual([{ id: id(1), outcome: 'succeeded' }]);
+  });
+
   it('a pending job waiting for its device sends no stop (#11013)', async () => {
     addJob(1, 'pending', { catchUpUntil: new Date(Date.now() + 3_600_000) });
     h.removeQueuedBackupDispatch.mockResolvedValue(false);
