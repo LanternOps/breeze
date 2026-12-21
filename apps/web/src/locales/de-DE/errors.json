@@ -20,6 +20,7 @@
   "RACE_LOST": "Jemand anderes hat diese Anfrage bereits bearbeitet",
   "RE_ENROLLMENT_REQUIRED": "Dieses Gerät muss erneut registriert werden",
   "SOFTWARE_INVENTORY_LOCK_TIMEOUT": "Die Aktualisierung des Software-Inventars ist gerade ausgelastet – versuchen Sie es in Kürze erneut",
+  "SOFTWARE_RULE_KEY_MODE_MISMATCH": "Eine Regel verwendet eine Einstellung, die der Modus dieser Richtlinie nicht unterstützt. „Erlaubt, nicht erforderlich“ gilt nur für Zulassungslisten.",
   "TICKET_TRIAGE_DISABLED": "KI-Triage-Vorschläge sind für diese Organisation deaktiviert",
   "TICKET_TRIAGE_UNAVAILABLE": "Für dieses Ticket ist derzeit kein KI-Triage-Vorschlag verfügbar",
   "TICKET_TRIAGE_PRIORITY_MISMATCH": "Die vorgeschlagene Priorität hat sich geändert – prüfen Sie sie vor dem Anwenden erneut",

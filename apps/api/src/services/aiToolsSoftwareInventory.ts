@@ -14,8 +14,10 @@
  *    only when it is a `users` row (W12-D3, QW4), and refuses site- or
  *    device-restricted sessions (REST parity: `canMutateOrgWideGovernance`).
  *
- * Approve/deny keep any entry in the opposite list; clear removes from both,
- * so they are not exact inverses (QW8). No partner-wide row is ever written
+ * Approve permits a title (an allowlist rule marked permitted, not required)
+ * and takes it off the default blocklist; deny takes it off the default
+ * allowlist; clear removes it from both (#7947). The two default lists stay
+ * exclusive. No partner-wide row is ever written
  * (W12-D9): partner-wide allowlists stay with `manage_software_policy`.
  */
 import type { AuthContext } from '../middleware/auth';
@@ -50,7 +52,7 @@ export function registerSoftwareInventoryTools(aiTools: Map<string, AiTool>): vo
     searchHint: 'software seen across the fleet; approve or block an application for an organization',
     definition: {
       name: TOOL,
-      description: 'Fleet software inventory. list (with allow/block status), names (search), devices (who has softwareName); approve/deny add to the org default allow/blocklist, clear removes. Writes need approval.',
+      description: 'Fleet software inventory. list (with allow/block status), names (search), devices (who has softwareName); approve permits (org default allowlist, off the blocklist), deny blocks (default blocklist, off the allowlist), clear removes from both. Writes need approval.',
       input_schema: {
         type: 'object' as const,
         properties: {

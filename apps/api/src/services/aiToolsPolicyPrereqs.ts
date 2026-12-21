@@ -53,7 +53,24 @@ import {
 } from '../jobs/peripheralJobs';
 import { resolveWritableToolOrgId } from './aiToolWriteOrg';
 import { managedOrgRefusal } from './unassignedPool/protectedOrg';
+import { ERROR_CODES, ruleKeyModeIssues, type SoftwarePolicyRuleMode } from '@breeze/shared';
 import type { ToolExecutionContext } from './toolExecutionContext';
+
+/**
+ * #7947: a software rule key that only one mode reads (allowlist
+ * `permittedOnly`) is refused under another mode, over the resulting mode and
+ * rules, as routes/softwarePolicies.ts and manage_software_policy refuse it.
+ */
+function softwareRuleKeyModeRefusal(mode: unknown, rules: unknown): string | null {
+  if (mode !== 'allowlist' && mode !== 'blocklist' && mode !== 'audit') return null;
+  const software = (rules && typeof rules === 'object' && Array.isArray((rules as { software?: unknown }).software))
+    ? ((rules as { software: unknown[] }).software.filter((r) => !!r && typeof r === 'object') as Array<Record<string, unknown>>)
+    : [];
+  const issues = ruleKeyModeIssues(mode as SoftwarePolicyRuleMode, software);
+  if (issues.length === 0) return null;
+  const keys = Array.from(new Set(issues.map((issue) => issue.key))).join(', ');
+  return JSON.stringify({ error: `Rule option ${keys} is not valid for a ${mode} policy`, code: ERROR_CODES.SOFTWARE_RULE_KEY_MODE_MISMATCH, issues });
+}
 
 /**
  * #6911: `manage_update_rings:create`, `manage_software_policies:create` and
@@ -468,7 +485,7 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
           name: { type: 'string', description: 'Policy name (required for create)' },
           description: { type: 'string', description: 'Policy description' },
           mode: { type: 'string', enum: ['allowlist', 'blocklist', 'audit'], description: 'Policy mode (required for create)' },
-          rules: { type: 'object', description: 'Rules definition: { software: [{ name, vendor?, minVersion?, maxVersion?, catalogId?, reason? }], allowUnknown?: false }' },
+          rules: { type: 'object', description: 'Rules definition: { software: [{ name, vendor?, minVersion?, maxVersion?, catalogId?, reason?, permittedOnly? }], allowUnknown?: false }' },
           enforceMode: { type: 'boolean', description: 'Whether to enforce (block/uninstall) or just alert (default: false)' },
           remediationOptions: { type: 'object', description: "Options: autoUninstall, notifyUser, gracePeriod, cooldownMinutes, maintenanceWindowOnly. autoInstall is forbidden here; arming installs needs a human with MFA." },
           isActive: { type: 'boolean', description: 'Active state (for update)' },
@@ -548,6 +565,8 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
         }
         if (!input.name) return JSON.stringify({ error: 'name is required' });
         if (!input.mode) return JSON.stringify({ error: 'mode is required (allowlist, blocklist, or audit)' });
+        const createKeyModeRefusal = softwareRuleKeyModeRefusal(input.mode, input.rules);
+        if (createKeyModeRefusal) return createKeyModeRefusal;
 
         // Contract-A D4: AI callers may never arm software installation.
         if (remediationOptionsArmsAutoInstall(input.remediationOptions)) {
@@ -613,6 +632,16 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
         // #6960: a generated (security_agents) policy is owned by its config policy.
         const managed = await managedSoftwarePolicyRefusal(existing);
         if (managed) return JSON.stringify(managed);
+
+        // #7947: judged only when the mode or the rules change, over the
+        // resulting pair, so a rename is never refused for what is stored.
+        if (typeof input.mode === 'string' || input.rules) {
+          const updateKeyModeRefusal = softwareRuleKeyModeRefusal(
+            typeof input.mode === 'string' ? input.mode : existing.mode,
+            input.rules ?? existing.rules,
+          );
+          if (updateKeyModeRefusal) return updateKeyModeRefusal;
+        }
 
         // Contract-A D4: AI callers may never arm software installation.
         if (remediationOptionsArmsAutoInstall(input.remediationOptions)) {

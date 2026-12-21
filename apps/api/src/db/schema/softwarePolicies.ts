@@ -15,6 +15,7 @@ import { sql } from 'drizzle-orm';
 import { organizations, partners } from './orgs';
 import { users } from './users';
 import { devices } from './devices';
+import type { SoftwarePolicyRule } from '@breeze/shared';
 
 export const softwarePolicyModeEnum = pgEnum('software_policy_mode', [
   'allowlist',
@@ -22,14 +23,7 @@ export const softwarePolicyModeEnum = pgEnum('software_policy_mode', [
   'audit',
 ]);
 
-export type SoftwarePolicyRuleDefinition = {
-  name: string;
-  vendor?: string;
-  minVersion?: string;
-  maxVersion?: string;
-  catalogId?: string;
-  reason?: string;
-};
+export type SoftwarePolicyRuleDefinition = SoftwarePolicyRule;
 
 export type SoftwarePolicyExecutableRule = {
   name: string;

@@ -159,14 +159,6 @@ function setMultiOrgAuth(scope: 'partner' | 'system', orgIds: string[] | null) {
   });
 }
 
-function mockPolicyStatusMap(rows: any[] = []) {
-  vi.mocked(db.select).mockReturnValueOnce({
-    from: vi.fn().mockReturnValue({
-      where: vi.fn().mockResolvedValue(rows),
-    }),
-  } as any);
-}
-
 function mockDrilldownCount(rows: any[], whereArgs: unknown[]) {
   vi.mocked(db.select).mockReturnValueOnce({
     from: vi.fn().mockReturnValue({
@@ -234,7 +226,6 @@ describe('softwareInventoryRoutes site-scope reads', () => {
             version_data: [{ version: '122.0', device_id: DEVICE_ALLOWED }],
           },
         ] as any);
-      mockPolicyStatusMap();
 
       const res = await app.request('/software-inventory', {
         method: 'GET',
@@ -268,7 +259,6 @@ describe('softwareInventoryRoutes site-scope reads', () => {
             ],
           },
         ] as any);
-      mockPolicyStatusMap();
 
       const res = await app.request('/software-inventory', {
         method: 'GET',
@@ -296,7 +286,6 @@ describe('softwareInventoryRoutes site-scope reads', () => {
       vi.mocked(db.execute)
         .mockResolvedValueOnce([{ total: '1' }] as any)
         .mockResolvedValueOnce([FIREFOX_ROW] as any);
-      mockPolicyStatusMap();
 
       const res = await app.request('/software-inventory', {
         method: 'GET',
@@ -317,7 +306,6 @@ describe('softwareInventoryRoutes site-scope reads', () => {
       vi.mocked(db.execute)
         .mockResolvedValueOnce([{ total: '1' }] as any)
         .mockResolvedValueOnce([FIREFOX_ROW] as any);
-      mockPolicyStatusMap();
 
       const res = await app.request('/software-inventory', {
         method: 'GET',
@@ -332,7 +320,6 @@ describe('softwareInventoryRoutes site-scope reads', () => {
       vi.mocked(db.execute)
         .mockResolvedValueOnce([{ total: '1' }] as any)
         .mockResolvedValueOnce([FIREFOX_ROW] as any);
-      mockPolicyStatusMap();
 
       const res = await app.request(`/software-inventory?orgId=${ORG_A}`, {
         method: 'GET',
@@ -500,7 +487,6 @@ describe('softwareInventoryRoutes site-scope reads', () => {
       vi.mocked(db.execute)
         .mockResolvedValueOnce([{ total: '1' }] as any)
         .mockResolvedValueOnce([FIREFOX_ROW] as any);
-      mockPolicyStatusMap();
 
       const res = await app.request(`/software-inventory?siteId=${SITE_ALLOWED}`, {
         headers: { Authorization: 'Bearer token' },
@@ -525,7 +511,6 @@ describe('softwareInventoryRoutes site-scope reads', () => {
       vi.mocked(db.execute)
         .mockResolvedValueOnce([{ total: '1' }] as any)
         .mockResolvedValueOnce([FIREFOX_ROW] as any);
-      mockPolicyStatusMap();
 
       const res = await app.request(`/software-inventory?siteId=${SITE_ALLOWED}`, {
         headers: { Authorization: 'Bearer token' },

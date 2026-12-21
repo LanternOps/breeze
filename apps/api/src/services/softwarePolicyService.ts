@@ -359,6 +359,10 @@ export function normalizeSoftwarePolicyRules(rules: unknown): SoftwarePolicyRule
       if (maxVersion) rule.maxVersion = maxVersion;
       if (catalogId) rule.catalogId = catalogId;
       if (reason) rule.reason = reason;
+      if (entry.literalName === true) rule.literalName = true;
+      // Allowlist-only keys (#7947)
+      if (entry.permittedOnly === true) rule.permittedOnly = true;
+      // Blocklist-only keys (#8959)
 
       return rule;
     })
@@ -408,7 +412,8 @@ export function matchesSoftwareRule(
 
   // Bounded wildcard match: rule names are tenant-written with any number
   // of `*`, and this runs for every installed row in a shared worker.
-  if (!matchesRuleName(rule.name, installed.name)) {
+  // A literalName rule (a name taken from inventory) treats `*` as a character.
+  if (!matchesRuleName(rule.name, installed.name, { literal: rule.literalName === true })) {
     return false;
   }
 
@@ -473,7 +478,9 @@ export function evaluateSoftwareInventoryDetailed(
     for (const rule of softwareRules) {
       const found = inventory.some((installed) => matchesSoftwareRule(installed, rule));
       if (found) matchedRuleNames.add(rule.name);
-      if (!found) {
+      // #7947: a permitted title is authorized where installed (the loop
+      // above) and asked for nowhere, so its absence is not a violation.
+      if (!found && rule.permittedOnly !== true) {
         violations.push({
           type: 'missing',
           rule: {

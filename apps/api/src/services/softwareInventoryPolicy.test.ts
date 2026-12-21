@@ -41,12 +41,16 @@ vi.mock('../db/schema', () => ({
   softwarePolicies: {
     id: 'sp.id',
     orgId: 'sp.orgId',
+    partnerId: 'sp.partnerId',
     name: 'sp.name',
     mode: 'sp.mode',
     isActive: 'sp.isActive',
+    rules: 'sp.rules',
+    createdAt: 'sp.createdAt',
     managedByLinkId: 'sp.managedByLinkId',
     approvalGeneration: 'sp.approvalGeneration',
   },
+  organizations: { id: 'o.id', partnerId: 'o.partnerId' },
 }));
 
 vi.mock('./softwarePolicyService', () => ({
@@ -111,18 +115,29 @@ import {
   clearInventorySoftware,
   denyInventorySoftware,
   FOREIGN_DEFAULT_CONFIG_LINK_ERROR,
+  writeInventoryDefaultLists,
 } from './softwareInventoryPolicy';
 
 const ORG = '11111111-1111-1111-1111-111111111111';
 const USER = '22222222-2222-2222-2222-222222222222';
 const auth = { scope: 'organization', orgId: ORG } as any;
 
-/** select().from().where()[.limit()].for() chain; records the .for() lock mode. */
-function mockLockedSelect(rows: any[], forSpy: ReturnType<typeof vi.fn>, withLimit = true) {
-  forSpy.mockResolvedValueOnce(rows);
-  const tail = { for: forSpy };
+/**
+ * The locked read of both default rows (select().from().where().orderBy().for());
+ * records the .for() lock mode. A row's mode follows its name unless given; a
+ * row named 'Default List' stands for both defaults (same id, empty rules), so
+ * one fixture serves Approve and Deny alike.
+ */
+function mockLockedSelect(rows: any[], forSpy: ReturnType<typeof vi.fn>) {
+  const full = rows.flatMap((row) => (row.name === 'Default List'
+    ? [
+      { isActive: true, ...row, name: 'Default Allowlist', mode: 'allowlist' },
+      { isActive: true, ...row, name: 'Default Blocklist', mode: 'blocklist' },
+    ]
+    : [{ mode: String(row.name).includes('Blocklist') ? 'blocklist' : 'allowlist', isActive: true, ...row }]));
+  forSpy.mockResolvedValueOnce(full);
   vi.mocked(db.select).mockReturnValueOnce({
-    from: () => ({ where: () => (withLimit ? { limit: () => tail } : tail) }),
+    from: () => ({ where: () => ({ orderBy: () => ({ for: forSpy }) }) }),
   } as any);
 }
 
@@ -375,7 +390,7 @@ describe('softwareInventoryPolicy writes', () => {
   });
 
   it('refuseForeignConfigLink: proceeds when the config policy holds only this flow\'s link', async () => {
-    mockLockedSelect([{ id: 'p1', name: 'Default Allowlist', rules: { software: [{ name: 'Acme' }] } }], vi.fn());
+    mockLockedSelect([{ id: 'p1', name: 'Default Allowlist', rules: { software: [{ name: 'Acme', permittedOnly: true }] } }], vi.fn());
     mockSelect([{ id: 'cfg-1' }], true);
     mockSelect([{ featureType: 'software_policy', featurePolicyId: 'p1' }], false);
     mockSelect([{ id: 'cfg-1' }], true); // ensureDefaultConfigPolicyLink lookup
@@ -386,7 +401,7 @@ describe('softwareInventoryPolicy writes', () => {
     });
 
     expect(result).toEqual({ status: 200, body: { success: true, policyId: 'p1' } });
-    expect(db.update).not.toHaveBeenCalled(); // already present, rules unchanged
+    expect(db.update).not.toHaveBeenCalled(); // already permitted, rules unchanged
   });
 
   it('#9635: a refused placement answers 409 with the guard body and writes nothing', async () => {
@@ -400,7 +415,9 @@ describe('softwareInventoryPolicy writes', () => {
     expect(checkDefaultListPlacement).toHaveBeenCalledWith({
       orgId: ORG, mode: 'blocklist', policyName: 'Default Blocklist', configPolicyName: 'Default Blocklist Config',
     });
-    expect(db.transaction).not.toHaveBeenCalled();
+    // The placement check runs inside the write's transaction, after the
+    // organization's default-list lock; refused, nothing is locked or written.
+    expect(db.update).not.toHaveBeenCalled();
     expect(db.insert).not.toHaveBeenCalled();
     expect(audit).not.toHaveBeenCalled();
   });
@@ -423,12 +440,40 @@ describe('softwareInventoryPolicy writes', () => {
     });
   });
 
+  it('a batch writes one software_policy_audit row and one audit log row per changed title, with one batch id', async () => {
+    mockLockedSelect([
+      { id: 'a', name: 'Default Allowlist', rules: { software: [{ name: 'Same', permittedOnly: true }] } },
+      { id: 'b', name: 'Default Blocklist', rules: { software: [{ name: 'Moved' }] } },
+    ], vi.fn());
+    vi.mocked(db.update).mockReturnValue({ set: () => ({ where: () => Promise.resolve() }) } as any);
+    mockSelect([{ id: 'cfg-1' }], true);
+    vi.mocked(db.insert).mockReturnValue(upserts());
+    const audit = vi.fn();
+
+    const outcome = await writeInventoryDefaultLists({
+      auth, orgId: ORG, actorUserId: USER, audit, action: 'approve', batchId: 'batch-1',
+      titles: [{ name: 'New', vendor: 'Acme' }, { name: 'Moved', vendor: null }, { name: 'Same', vendor: null }],
+    });
+
+    expect('results' in outcome && outcome.results.map((r) => r.outcome)).toEqual(['succeeded', 'succeeded', 'unchanged']);
+    // Two changed titles: two rows in each trail, none for the unchanged one.
+    expect(recordSoftwarePolicyAudit).toHaveBeenCalledTimes(2);
+    expect(audit).toHaveBeenCalledTimes(2);
+    for (const [row] of vi.mocked(recordSoftwarePolicyAudit).mock.calls) {
+      expect(row).toMatchObject({ action: 'inventory_approve', policyId: 'a', details: { batchId: 'batch-1', permittedOnly: true } });
+    }
+    expect(vi.mocked(recordSoftwarePolicyAudit).mock.calls[1]![0].details).toMatchObject({ softwareName: 'Moved', movedFromOtherList: true });
+    for (const [event] of audit.mock.calls) expect(event.details).toMatchObject({ batchId: 'batch-1' });
+    // Both lists changed: one update each, whatever the number of titles.
+    expect(db.update).toHaveBeenCalledTimes(2);
+  });
+
   it('clear locks both default rows FOR UPDATE and reports cleared', async () => {
     const forSpy = vi.fn();
     mockLockedSelect([
       { id: 'a', name: 'Default Allowlist', mode: 'allowlist', rules: { software: [{ name: 'Acme' }] } },
       { id: 'b', name: 'Default Blocklist', mode: 'blocklist', rules: { software: [] } },
-    ], forSpy, false);
+    ], forSpy);
     vi.mocked(db.update).mockReturnValue({ set: () => ({ where: () => Promise.resolve() }) } as any);
     const audit = vi.fn();
 
@@ -477,10 +522,10 @@ describe('inventory approve / deny re-link and executable rules', () => {
     const order: string[] = [];
     const forSpy = vi.fn(async () => {
       order.push('lock');
-      return [{ id: 'p1', name, rules: { software: [] } }];
+      return [{ id: 'p1', name, mode, isActive: true, rules: { software: [] } }];
     });
     vi.mocked(db.select).mockReturnValueOnce({
-      from: () => ({ where: () => ({ limit: () => ({ for: forSpy }) }) }),
+      from: () => ({ where: () => ({ orderBy: () => ({ for: forSpy }) }) }),
     } as any);
     execRules.brings
       .mockImplementationOnce(async () => { order.push('judge'); return false; })
@@ -661,7 +706,7 @@ describe('the re-link runs the assignment checks', () => {
     written: { link?: boolean; assignment?: boolean },
     inherited = false,
   ) {
-    mockLockedSelect([{ id: 'p1', name: 'Default Allowlist', rules: { software: [] } }], vi.fn());
+    mockLockedSelect([{ id: 'p1', name: 'Default List', rules: { software: [] } }], vi.fn());
     vi.mocked(db.update).mockReturnValueOnce({ set: vi.fn().mockReturnValue({ where: () => Promise.resolve() }) } as any);
     mockSelect([{ id: 'cfg-1', parentPolicyId: inherited ? 'parent-1' : null }], true); // the named default config policy
     policyLinks.byPolicy = inherited ? { 'parent-1': [link] } : { 'cfg-1': [link] };

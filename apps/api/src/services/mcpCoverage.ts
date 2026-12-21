@@ -850,6 +850,9 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'softwareDeploymentRequests.ts': { exempt: 'human_only_fleet_execution', note: 'Fleet deployment to partner-wide groups across every organization (#13183); per-organization deployments stay on manage_software_deployments.' },
   'softwareInstallMethods.ts': { tools: ['manage_software_catalog'] }, // W12 (#6782): install methods + import-package
   'softwareInventory.ts': { tools: ['manage_software_inventory'] }, // W12 (#6782)
+  // #7947: POST /bulk is many titles of the same approve/deny/clear the tool mirrors per title; /query/targets resolves a
+  // browser "select all N matching" selection.
+  'softwareInventoryBulk.ts': { tools: ['manage_software_inventory'] },
   'softwarePolicies.ts': { tools: ['get_software_compliance', 'manage_software_policy', 'manage_software_policies', 'remediate_software_violation'] },
   'softwareUploads.ts': { exempt: 'ui_file_transfer', note: 'Chunked binary upload -- a browser file flow.' },
   'sso.ts': { exempt: 'identity' },

@@ -20,6 +20,7 @@
   "RACE_LOST": "Bu isteği başka biri zaten işledi",
   "RE_ENROLLMENT_REQUIRED": "Bu cihazın yeniden kaydedilmesi gerekiyor",
   "SOFTWARE_INVENTORY_LOCK_TIMEOUT": "Yazılım envanteri güncellemesi şu anda meşgul, kısa süre sonra tekrar deneyin",
+  "SOFTWARE_RULE_KEY_MODE_MISMATCH": "Bir kural, bu ilkenin modunun desteklemediği bir ayar kullanıyor. \"İzinli, zorunlu değil\" yalnızca izin listelerine uygulanır.",
   "TICKET_TRIAGE_DISABLED": "Bu kuruluş için yapay zekâ triyaj önerileri kapalı",
   "TICKET_TRIAGE_UNAVAILABLE": "Bu bilet için şu anda kullanılabilir bir yapay zekâ triyaj önerisi yok",
   "TICKET_TRIAGE_PRIORITY_MISMATCH": "Önerilen öncelik değişti, uygulamadan önce yeniden inceleyin",

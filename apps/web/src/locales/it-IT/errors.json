@@ -20,6 +20,7 @@
   "RACE_LOST": "Qualcun altro ha già gestito questa richiesta",
   "RE_ENROLLMENT_REQUIRED": "Questo dispositivo deve essere registrato di nuovo",
   "SOFTWARE_INVENTORY_LOCK_TIMEOUT": "L'aggiornamento dell'inventario software è occupato al momento: riprova tra poco",
+  "SOFTWARE_RULE_KEY_MODE_MISMATCH": "Una regola usa un'impostazione che la modalità di questa policy non supporta. \"Consentito, non richiesto\" si applica solo alle allowlist.",
   "TICKET_TRIAGE_DISABLED": "I suggerimenti di triage con IA sono disattivati per questa organizzazione",
   "TICKET_TRIAGE_UNAVAILABLE": "Al momento non è disponibile alcun suggerimento di triage con IA per questo ticket",
   "TICKET_TRIAGE_PRIORITY_MISMATCH": "La priorità suggerita è cambiata: controllala di nuovo prima di applicarla",
