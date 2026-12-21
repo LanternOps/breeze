@@ -62,13 +62,13 @@ func TestOutboxedResultKeepsRestorePointAcrossFlush(t *testing.T) {
 	// flushed on the next connect, possibly after an agent restart. The
 	// outcome must survive that disk round trip or the ledger row stays
 	// `requested` forever.
-	o := newBackupResultOutbox(filepath.Join(t.TempDir(), "outbox"))
+	o := newResultOutbox(filepath.Join(t.TempDir(), "outbox"))
 	out := &systemrestore.Outcome{Status: systemrestore.StatusExistingAccepted, RequestID: "11111111-2222-4333-8444-555555555555", AttemptedAt: "t", FrequencyMinutes: 1440}
 	if !o.Enqueue(toWSCommandResult("11111111-aaaa-4bbb-8ccc-dddddddddddd", tools.CommandResult{Status: "completed", RestorePoint: out})) {
 		t.Fatal("enqueue failed")
 	}
 	var flushed []websocket.CommandResult
-	o.Flush(func(r websocket.CommandResult) error { flushed = append(flushed, r); return nil })
+	o.Replay(func(r websocket.CommandResult) error { flushed = append(flushed, r); return nil }, nil)
 	if len(flushed) != 1 || flushed[0].RestorePoint == nil {
 		t.Fatalf("flushed = %+v, want one result carrying RestorePoint", flushed)
 	}

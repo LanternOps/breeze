@@ -20,13 +20,13 @@ import (
 
 const journalTestCmdID = "3bb7ac81-be24-4206-8896-f5cf7dbea12b"
 
-func flushAll(t *testing.T, o *backupResultOutbox) []websocket.CommandResult {
+func flushAll(t *testing.T, o *resultOutbox) []websocket.CommandResult {
 	t.Helper()
 	var out []websocket.CommandResult
-	o.Flush(func(r websocket.CommandResult) error {
+	o.Replay(func(r websocket.CommandResult) error {
 		out = append(out, r)
 		return nil
-	})
+	}, nil)
 	return out
 }
 
@@ -46,7 +46,7 @@ func jsonFilesIn(t *testing.T, dir string) []string {
 // `sent` until the server's reaper fires hours later.
 func TestCommandJournal_RecoverReportsInterruptedCommandAsFailed(t *testing.T) {
 	root := t.TempDir()
-	outbox := newBackupResultOutbox(root)
+	outbox := newResultOutbox(root)
 
 	before := newCommandJournal(commandJournalDir(root))
 	before.Begin(Command{ID: journalTestCmdID, Type: tools.CmdInstallPatches})
@@ -82,7 +82,7 @@ func TestCommandJournal_RecoverReportsInterruptedCommandAsFailed(t *testing.T) {
 // wins — recovery must not queue a contradicting synthetic failure for it.
 func TestCommandJournal_RecoverPrefersARealOutboxedResult(t *testing.T) {
 	root := t.TempDir()
-	outbox := newBackupResultOutbox(root)
+	outbox := newResultOutbox(root)
 
 	j := newCommandJournal(commandJournalDir(root))
 	j.Begin(Command{ID: journalTestCmdID, Type: tools.CmdInstallPatches})
@@ -104,7 +104,7 @@ func TestCommandJournal_RecoverPrefersARealOutboxedResult(t *testing.T) {
 
 func TestCommandJournal_EndClearsTheEntry(t *testing.T) {
 	root := t.TempDir()
-	outbox := newBackupResultOutbox(root)
+	outbox := newResultOutbox(root)
 	j := newCommandJournal(commandJournalDir(root))
 	j.Begin(Command{ID: journalTestCmdID, Type: tools.CmdInstallPatches})
 	j.End(journalTestCmdID)
@@ -138,7 +138,7 @@ func TestCommandJournal_SkipsEphemeralAndNonUUIDCommands(t *testing.T) {
 // never mistake a journal entry for a result to flush.
 func TestCommandJournal_DoesNotLeakIntoOutboxFlush(t *testing.T) {
 	root := t.TempDir()
-	outbox := newBackupResultOutbox(root)
+	outbox := newResultOutbox(root)
 	newCommandJournal(commandJournalDir(root)).Begin(Command{ID: journalTestCmdID, Type: tools.CmdInstallPatches})
 	if got := flushAll(t, outbox); len(got) != 0 {
 		t.Fatalf("outbox flushed a journal entry: %+v", got)
@@ -157,7 +157,7 @@ func TestSetWebSocketClient_HandOffClearsOnlyTheExecutingDelivery(t *testing.T) 
 
 	root := t.TempDir()
 	h := newResultSubmitHeartbeat(srv.URL)
-	h.backupOutbox = newBackupResultOutbox(root)
+	h.resultOutbox = newResultOutbox(root)
 	h.commandJournal = newCommandJournal(commandJournalDir(root))
 	if h.seenCommands == nil {
 		h.seenCommands = make(map[string]time.Time)
@@ -220,7 +220,7 @@ func TestPreserveUndeliveredResult_OutboxFailureKeepsTheJournalEntry(t *testing.
 	}
 	journalDir := filepath.Join(root, "journal")
 	h := &Heartbeat{
-		backupOutbox:   newBackupResultOutbox(blocked), // MkdirAll fails: a file is in the way
+		resultOutbox:   newResultOutbox(blocked), // MkdirAll fails: a file is in the way
 		commandJournal: newCommandJournal(journalDir),
 	}
 	cmd := Command{ID: journalTestCmdID, Type: tools.CmdInstallPatches}
@@ -233,7 +233,7 @@ func TestPreserveUndeliveredResult_OutboxFailureKeepsTheJournalEntry(t *testing.
 	if left := jsonFilesIn(t, journalDir); len(left) != 1 {
 		t.Fatalf("journal = %v after an unpersistable result; want the entry kept for Recover", left)
 	}
-	working := newBackupResultOutbox(filepath.Join(root, "outbox"))
+	working := newResultOutbox(filepath.Join(root, "outbox"))
 	if n := newCommandJournal(journalDir).Recover(working); n != 1 {
 		t.Fatalf("Recover reported %d, want 1 for the result that was never persisted", n)
 	}
@@ -282,7 +282,7 @@ func TestCommandJournal_RecoverDropsCorruptAndHostileEntries(t *testing.T) {
 			if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 				t.Fatal(err)
 			}
-			outbox := newBackupResultOutbox(root)
+			outbox := newResultOutbox(root)
 			if n := newCommandJournal(dir).Recover(outbox); n != 0 {
 				t.Fatalf("Recover reported %d for a bad entry, want 0", n)
 			}
@@ -311,7 +311,7 @@ func TestCommandJournal_RecoverKeepsEntryWhenOutboxFailsAndClearsTmp(t *testing.
 		t.Fatal(err)
 	}
 
-	if n := newCommandJournal(dir).Recover(newBackupResultOutbox(blocked)); n != 0 {
+	if n := newCommandJournal(dir).Recover(newResultOutbox(blocked)); n != 0 {
 		t.Fatalf("Recover reported %d with an unwritable outbox, want 0", n)
 	}
 	if left := jsonFilesIn(t, dir); len(left) != 1 {
@@ -328,7 +328,7 @@ func TestNewWithVersion_RecoversInterruptedCommands(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	outboxRoot := backupResultOutboxDir()
+	outboxRoot, _ := resultOutboxDir()
 	if !strings.HasPrefix(outboxRoot, home) {
 		t.Skipf("outbox dir %q is not under the test HOME on this host; cannot isolate", outboxRoot)
 	}
@@ -336,7 +336,7 @@ func TestNewWithVersion_RecoversInterruptedCommands(t *testing.T) {
 
 	_ = NewWithVersion(&config.Config{AgentID: "agent-1", ServerURL: "http://127.0.0.1:1", AuthToken: "t"}, "test", nil, nil)
 
-	got := flushAll(t, newBackupResultOutbox(outboxRoot))
+	got := flushAll(t, newResultOutbox(outboxRoot))
 	if len(got) != 1 || got[0].CommandID != journalTestCmdID || got[0].Error != interruptedCommandError {
 		t.Fatalf("after construction the outbox holds %+v, want the interrupted-command failure", got)
 	}
@@ -369,7 +369,7 @@ func TestResultProducedAfterStop_IsFlushedOnNextConnect(t *testing.T) {
 	}))
 	defer srv1.Close()
 
-	h1 := &Heartbeat{backupOutbox: newBackupResultOutbox(root)}
+	h1 := &Heartbeat{resultOutbox: newResultOutbox(root)}
 	ws1 := websocket.New(&websocket.Config{ServerURL: srv1.URL, AgentID: "a", AuthToken: secmem.NewSecureString("t"), StartDialWindow: noStartDialJitter()},
 		func(cmd websocket.Command) websocket.CommandResult {
 			close(started)
@@ -417,7 +417,7 @@ func TestResultProducedAfterStop_IsFlushedOnNextConnect(t *testing.T) {
 	}))
 	defer srv2.Close()
 
-	h2 := &Heartbeat{backupOutbox: newBackupResultOutbox(root)}
+	h2 := &Heartbeat{resultOutbox: newResultOutbox(root)}
 	ws2 := websocket.New(&websocket.Config{ServerURL: srv2.URL, AgentID: "a", AuthToken: secmem.NewSecureString("t"), StartDialWindow: noStartDialJitter()},
 		func(websocket.Command) websocket.CommandResult { return websocket.CommandResult{} })
 	h2.SetWebSocketClient(ws2)
@@ -448,7 +448,7 @@ func TestProcessCommand_RESTSubmitFailureGoesToOutbox(t *testing.T) {
 	defer srv.Close()
 
 	h := newResultSubmitHeartbeat(srv.URL)
-	h.backupOutbox = newBackupResultOutbox(root)
+	h.resultOutbox = newResultOutbox(root)
 	h.commandJournal = newCommandJournal(commandJournalDir(root))
 	if h.seenCommands == nil {
 		h.seenCommands = make(map[string]time.Time)
@@ -465,7 +465,7 @@ func TestProcessCommand_RESTSubmitFailureGoesToOutbox(t *testing.T) {
 		t.Fatal("the REST submit never reached the server")
 	}
 
-	got := flushAll(t, h.backupOutbox)
+	got := flushAll(t, h.resultOutbox)
 	if len(got) != 1 || got[0].CommandID != journalTestCmdID || got[0].Type != "command_result" || got[0].Status != "failed" {
 		t.Fatalf("outbox = %+v, want the undeliverable failed result for %s", got, journalTestCmdID)
 	}

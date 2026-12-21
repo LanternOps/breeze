@@ -90,6 +90,9 @@ type commandJournal struct {
 	// End forgets them in memory but leaves the file, so the next start
 	// reports the command failed rather than nothing at all.
 	pinned map[string]struct{}
+	// kept holds ids whose file End left behind for a pin. The result was
+	// still sent directly, so an acknowledgement can yet arrive and clear it.
+	kept map[string]struct{}
 
 	nowFn func() time.Time
 }
@@ -100,6 +103,7 @@ func newCommandJournal(dir string) *commandJournal {
 		active:          make(map[string]struct{}),
 		handOffExpected: make(map[string]struct{}),
 		pinned:          make(map[string]struct{}),
+		kept:            make(map[string]struct{}),
 		nowFn:           time.Now,
 	}
 }
@@ -182,8 +186,13 @@ func (j *commandJournal) endLocked(commandID string) {
 	if _, pinned := j.pinned[commandID]; pinned {
 		// The result never reached the outbox: keep the file for Recover.
 		delete(j.pinned, commandID)
+		j.kept[commandID] = struct{}{}
 		return
 	}
+	j.removeEntryLocked(commandID)
+}
+
+func (j *commandJournal) removeEntryLocked(commandID string) {
 	// A failed remove leaves a file Recover will turn into a synthetic
 	// failure for a command that finished. That is harmless: by then the
 	// server row is terminal, and a terminal row ignores a second result
@@ -237,16 +246,31 @@ func (j *commandJournal) Pin(commandID string) {
 	}
 }
 
+// Acked notes that the server has commandID's result. A pin is then no longer
+// needed: the entry goes now, or with the End that is still to come.
+func (j *commandJournal) Acked(commandID string) {
+	if j == nil {
+		return
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	delete(j.pinned, commandID)
+	if _, ok := j.kept[commandID]; ok {
+		delete(j.kept, commandID)
+		j.removeEntryLocked(commandID)
+	}
+}
+
 // Recover runs once at startup, before the first websocket connect. Every
 // entry left behind belongs to a command the previous process started and
 // never handed a result off for. Each is reported failed through the outbox,
-// so the first connect's flush delivers it — unless the outbox already holds
+// so the first connect's replay delivers it — unless the outbox already holds
 // that command's real result (the process died between the outbox write and
 // End), which wins. Returns how many synthetic failures it queued.
 //
 // An entry is removed only once it is resolved, so one that cannot be read or
 // outboxed now is retried at the next start rather than silently dropped.
-func (j *commandJournal) Recover(outbox *backupResultOutbox) int {
+func (j *commandJournal) Recover(outbox *resultOutbox) int {
 	if j == nil || outbox == nil {
 		return 0
 	}
@@ -282,7 +306,7 @@ func (j *commandJournal) Recover(outbox *backupResultOutbox) int {
 // RecoverOne reports the entry of commandID, left by Recover because its
 // result was deferred, now that its owner says it is ready. A no-op when there
 // is no such entry. Returns whether it queued a result.
-func (j *commandJournal) RecoverOne(commandID string, outbox *backupResultOutbox) bool {
+func (j *commandJournal) RecoverOne(commandID string, outbox *resultOutbox) bool {
 	if j == nil || outbox == nil || !safeOutboxFilenameID(commandID) {
 		return false
 	}
@@ -300,7 +324,7 @@ func (j *commandJournal) RecoverOne(commandID string, outbox *backupResultOutbox
 
 // recoverEntryLocked reports one entry left by a previous process. With
 // honorDefer, an entry whose type defers its result is left in place.
-func (j *commandJournal) recoverEntryLocked(path string, outbox *backupResultOutbox, honorDefer bool) bool {
+func (j *commandJournal) recoverEntryLocked(path string, outbox *resultOutbox, honorDefer bool) bool {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		log.Warn("skipping unreadable command journal entry", "path", path, "error", err.Error())
@@ -345,7 +369,7 @@ func (j *commandJournal) recoverEntryLocked(path string, outbox *backupResultOut
 	if body, ok := interruptedResultBody(entry); ok {
 		synthetic.Stdout = body
 	}
-	if !outbox.Enqueue(synthetic) {
+	if !outbox.enqueue(entry.Type, synthetic) {
 		return false
 	}
 	_ = os.Remove(path)

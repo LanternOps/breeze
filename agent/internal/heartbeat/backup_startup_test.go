@@ -68,7 +68,7 @@ func TestBackupStartupJournal(t *testing.T) {
 	} {
 		t.Run(typ, func(t *testing.T) {
 			root := t.TempDir()
-			outbox := newBackupResultOutbox(root)
+			outbox := newResultOutbox(root)
 			newCommandJournal(commandJournalDir(root)).Begin(Command{ID: journalTestCmdID, Type: typ})
 			newCommandJournal(commandJournalDir(root)).Recover(outbox)
 			got := flushAll(t, outbox)

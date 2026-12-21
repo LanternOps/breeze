@@ -21,15 +21,17 @@ import (
 // resubmission after a successful record hits a 0-row CAS and is simply acked,
 // so a duplicate is harmless.
 //
-// Results are otherwise fire-and-forget once written to the socket, so the
-// agent keeps a short-lived, bounded, in-memory record of what it sent, keyed
-// by command id, and resends from it when the server asks. It deliberately does
-// NOT reuse the on-disk backup-result outbox for this: that outbox is flushed
-// only on reconnect (a live connection may not reconnect for hours), keeps no
-// attempt count, and caps at a handful of entries shared with terminal backup
-// results that a burst of resubmissions would evict. The outbox is still the
-// fallback when a resend cannot even be queued (client stopped, channel full) —
-// see Client.resendResult.
+// The agent keeps a bounded record, keyed by command id, of the results it
+// sent and has no answer for. A result the heartbeat stores on disk until it
+// is acknowledged (#14621) is represented by its id and attempt count only; a
+// resend reads the stored entry. Any other result (rowless monitor and SNMP
+// ids, an agent with no durable directory, a full disk) has no such entry, so
+// the record holds a copy of it in memory, as it did before #14621.
+//
+// The attempt cap applies to resends the server asked for on a live
+// connection. Replays after a reconnect are not counted: giving up here only
+// ends the retries for now, and a stored result is sent again on the next
+// connect.
 //
 // Old servers never send this code; for them the record is written on send and
 // cleared by the `ack` they already return (or by the TTL), with no resend.
@@ -84,15 +86,28 @@ func resultResendDelay(attempt int) time.Duration {
 // sentResult is one command result the agent sent and has not yet seen
 // acknowledged.
 type sentResult struct {
+	// result and size are zero when stored is true.
 	result   CommandResult
 	size     int
+	stored   bool
 	lastSent time.Time
+	// queued and written count the frames for this id that wait in the send
+	// channel, and that went out on the current connection with no answer yet.
+	// An answer names only the command id. One id can have two different
+	// results on the way (a backup's "started" reply and its outcome), and the
+	// answer to the first must not settle the second.
+	queued  int
+	written int
 	// resends counts resends already scheduled for this command id. Kept across
 	// re-records (the resend itself, an outbox flush) so the cap holds.
 	resends int
 	// timer is non-nil while a resend is scheduled.
 	timer *time.Timer
 }
+
+// resendFunc sends a recorded result again. For a stored one result is empty
+// and the function reads it from the owner.
+type resendFunc func(id string, result CommandResult, stored bool)
 
 // sentResultTracker is the bounded record of recently sent command results.
 // All methods are safe for concurrent use: record runs on SendResult's caller,
@@ -125,7 +140,9 @@ func newSentResultTracker() *sentResultTracker {
 // sending, and reports whether it created a new record (false when it
 // refreshed an existing one). Re-recording an id refreshes its result and send
 // time but keeps its resend count and any scheduled resend.
-func (t *sentResultTracker) record(result CommandResult, size int) (created bool) {
+//
+// stored says the owner keeps the result on disk: then no copy is held here.
+func (t *sentResultTracker) record(result CommandResult, size int, stored bool) (created bool) {
 	id := result.CommandID
 	if t == nil || id == "" {
 		return false
@@ -135,14 +152,19 @@ func (t *sentResultTracker) record(result CommandResult, size int) (created bool
 
 	now := t.now()
 	t.pruneExpiredLocked(now)
+	if stored {
+		result, size = CommandResult{}, 0
+	}
 
 	if e, ok := t.entries[id]; ok {
 		t.totalBytes += size - e.size
 		e.result = result
 		e.size = size
+		e.stored = stored
 		e.lastSent = now
+		e.queued++
 	} else {
-		t.entries[id] = &sentResult{result: result, size: size, lastSent: now}
+		t.entries[id] = &sentResult{result: result, size: size, stored: stored, lastSent: now, queued: 1}
 		t.totalBytes += size
 		created = true
 	}
@@ -167,8 +189,91 @@ func (t *sentResultTracker) record(result CommandResult, size int) (created bool
 	return created
 }
 
-// ack forgets id: the server recorded it (ack) or definitively rejected it.
-func (t *sentResultTracker) ack(id string) {
+// refused undoes record for a result that could not be queued.
+func (t *sentResultTracker) refused(id string, created bool) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if created {
+		t.removeLocked(id)
+	} else if e, ok := t.entries[id]; ok && e.queued > 0 {
+		e.queued--
+	}
+}
+
+// dequeued notes that a queued frame for id left the send channel: about to be
+// written to the current connection, or not.
+func (t *sentResultTracker) dequeued(id string, written bool) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	e, ok := t.entries[id]
+	if !ok {
+		return
+	}
+	if e.queued > 0 {
+		e.queued--
+	}
+	if written {
+		e.written++
+	}
+}
+
+// connectionReset forgets which frames await an answer: none will arrive on a
+// new connection for frames written to an earlier one.
+func (t *sentResultTracker) connectionReset() {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, e := range t.entries {
+		e.written = 0
+	}
+}
+
+// ack handles a final answer to one frame for id (an acknowledgement, or a
+// definitive rejection). It reports whether the id is settled: no other frame
+// for it is queued or awaits an answer. A settled id is forgotten.
+func (t *sentResultTracker) ack(id string) (settled bool) {
+	if t == nil {
+		return true
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	e, ok := t.entries[id]
+	if !ok {
+		return true
+	}
+	if e.written > 0 {
+		e.written--
+	}
+	if e.queued > 0 || e.written > 0 {
+		return false
+	}
+	t.removeLocked(id)
+	return true
+}
+
+// dropped notes that the server discarded one frame for id without looking at
+// the result.
+func (t *sentResultTracker) dropped(id string) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if e, ok := t.entries[id]; ok && e.written > 0 {
+		e.written--
+	}
+}
+
+// forget drops the record of id, whatever is still on the way.
+func (t *sentResultTracker) forget(id string) {
 	if t == nil {
 		return
 	}
@@ -191,9 +296,9 @@ func (t *sentResultTracker) tracked(id string) bool {
 // onProcessingFailed handles a RESULT_PROCESSING_FAILED frame for id. It
 // returns false when id is not a result this agent has on record (never sent,
 // already acked, evicted or expired) — those are never resent. Otherwise it
-// either schedules resend(result) after a jittered backoff or, once
+// either schedules resend(id, result, stored) after a jittered backoff or, once
 // resultResendMaxAttempts is spent, gives up and forgets the record.
-func (t *sentResultTracker) onProcessingFailed(id string, resend func(CommandResult)) bool {
+func (t *sentResultTracker) onProcessingFailed(id string, resend resendFunc) bool {
 	if t == nil {
 		return false
 	}
@@ -208,16 +313,19 @@ func (t *sentResultTracker) onProcessingFailed(id string, resend func(CommandRes
 		t.removeLocked(id)
 		return false
 	}
+	if e.written > 0 {
+		e.written-- // this answers one of them
+	}
 	if e.timer != nil {
 		// A resend is already scheduled (e.g. the same result also went out via
 		// an outbox flush and drew its own error frame); it covers this one.
 		return true
 	}
 	if e.resends >= resultResendMaxAttempts {
-		log.Warn("giving up resubmitting a command result the server could not record; the command stays failed server-side",
+		log.Warn("giving up resubmitting a command result the server could not record, for this connection",
 			"commandId", id,
-			"status", e.result.Status,
 			"resends", e.resends,
+			"keptForNextConnect", e.stored,
 		)
 		t.removeLocked(id)
 		return true
@@ -238,7 +346,7 @@ func (t *sentResultTracker) onProcessingFailed(id string, resend func(CommandRes
 
 // fire runs a scheduled resend, unless the record was acked, evicted or
 // replaced by a fresh one in the meantime.
-func (t *sentResultTracker) fire(id string, scheduled *sentResult, resend func(CommandResult)) {
+func (t *sentResultTracker) fire(id string, scheduled *sentResult, resend resendFunc) {
 	t.mu.Lock()
 	e, ok := t.entries[id]
 	if !ok || e != scheduled || e.timer == nil {
@@ -246,10 +354,10 @@ func (t *sentResultTracker) fire(id string, scheduled *sentResult, resend func(C
 		return
 	}
 	e.timer = nil
-	result := e.result
+	result, stored := e.result, e.stored
 	t.mu.Unlock()
 
-	resend(result)
+	resend(id, result, stored)
 }
 
 func (t *sentResultTracker) pruneExpiredLocked(now time.Time) {
@@ -272,7 +380,8 @@ func (t *sentResultTracker) removeLocked(id string) {
 	delete(t.entries, id)
 }
 
-// handleAckFrame clears the resend record for an acknowledged command result.
+// handleAckFrame clears the resend record for an acknowledged command result
+// and tells the owner of the stored copy.
 func (c *Client) handleAckFrame(raw []byte) {
 	var frame struct {
 		CommandID string `json:"commandId"`
@@ -280,16 +389,19 @@ func (c *Client) handleAckFrame(raw []byte) {
 	if err := json.Unmarshal(raw, &frame); err != nil || frame.CommandID == "" {
 		return
 	}
-	c.resends.ack(frame.CommandID)
+	if c.resends.ack(frame.CommandID) && c.OnResultAcked != nil {
+		c.OnResultAcked(frame.CommandID)
+	}
 }
 
 // handleServerErrorFrame logs a server rejection and, for a command result,
 // acts on it: RESULT_PROCESSING_FAILED schedules a bounded resend of a result
 // this agent sent; INVALID_MESSAGE is a definitive rejection of the frame's
 // content (resending the same bytes would be rejected again), so the record is
-// dropped. Any other code (e.g. a transient MESSAGE_RATE_BUDGET_EXCEEDED drop)
-// leaves the record — and any resend already scheduled — alone; it ages out by
-// TTL if nothing else touches it.
+// dropped, and the stored copy with it. Any other code (e.g. a transient
+// MESSAGE_RATE_BUDGET_EXCEEDED drop) leaves the record — and any resend already
+// scheduled — alone; it ages out by TTL if nothing else touches it, and a
+// stored result is sent again on the next connect.
 func (c *Client) handleServerErrorFrame(raw []byte) {
 	frame, ok := logServerErrorFrame(raw)
 	if !ok || frame.MessageType != "command_result" || frame.CommandID == "" {
@@ -303,14 +415,30 @@ func (c *Client) handleServerErrorFrame(raw []byte) {
 				"commandId", frame.CommandID)
 		}
 	case invalidMessageCode:
-		c.resends.ack(frame.CommandID)
+		if c.resends.ack(frame.CommandID) && c.OnResultRejected != nil {
+			c.OnResultRejected(frame.CommandID)
+		}
+	default:
+		c.resends.dropped(frame.CommandID)
 	}
 }
 
 // resendResult re-queues a result the server asked for again. If it cannot
 // even be queued (client stopped, send channel full) it goes to the on-disk
 // outbox via OnResultWriteFailed, which the next (re)connect flushes.
-func (c *Client) resendResult(result CommandResult) {
+func (c *Client) resendResult(id string, result CommandResult, stored bool) {
+	if stored {
+		var ok bool
+		if c.LoadStoredResult != nil {
+			result, ok = c.LoadStoredResult(id)
+		}
+		if !ok {
+			// Acknowledged over REST in the meantime, or evicted.
+			log.Info("the result to resubmit is no longer stored; not resending", "commandId", id)
+			c.resends.forget(id)
+			return
+		}
+	}
 	if err := c.SendResult(result); err != nil {
 		log.Warn("could not queue a command result resubmission; handing it to the outbox",
 			"commandId", result.CommandID, "error", err.Error())

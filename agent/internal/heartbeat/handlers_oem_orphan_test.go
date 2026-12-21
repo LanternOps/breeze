@@ -32,7 +32,7 @@ type orphanRig struct {
 	root   string
 	store  oemupdates.Store
 	alive  atomic.Bool
-	outbox *backupResultOutbox
+	outbox *resultOutbox
 }
 
 func newOrphanRig(t *testing.T) *orphanRig {
@@ -40,7 +40,7 @@ func newOrphanRig(t *testing.T) *orphanRig {
 	base, _ := filepath.EvalSymlinks(t.TempDir())
 	rig := &orphanRig{root: t.TempDir(), store: oemupdates.NewDirStore(filepath.Join(base, "oem"))}
 	rig.alive.Store(true)
-	rig.outbox = newBackupResultOutbox(rig.root)
+	rig.outbox = newResultOutbox(rig.root)
 	prevStore, prevAlive, prevGuard, prevGOOS := oemStore, oemProcessAlive, oemRecoveryGuard, oemGOOS
 	oemGOOS = "windows"
 	oemStore = func() oemupdates.Store { return rig.store }
@@ -77,6 +77,7 @@ func (rig *orphanRig) toolFinishes(t *testing.T) {
 	rig.alive.Store(false)
 }
 
+// reported returns the results waiting in the outbox, and acknowledges them.
 func (rig *orphanRig) reported(t *testing.T) []oemupdates.RunResult {
 	t.Helper()
 	var out []oemupdates.RunResult
@@ -86,6 +87,7 @@ func (rig *orphanRig) reported(t *testing.T) []oemupdates.RunResult {
 			t.Fatalf("stdout = %q: %v", r.Stdout, err)
 		}
 		out = append(out, rr)
+		rig.outbox.Ack(r.CommandID)
 	}
 	return out
 }
@@ -163,7 +165,7 @@ func TestRecoverOneLeavesALiveCommandAlone(t *testing.T) {
 	root := t.TempDir()
 	j := newCommandJournal(commandJournalDir(root))
 	j.Begin(Command{ID: journalTestCmdID, Type: tools.CmdOemUpdateRun})
-	if j.RecoverOne(journalTestCmdID, newBackupResultOutbox(root)) {
+	if j.RecoverOne(journalTestCmdID, newResultOutbox(root)) {
 		t.Fatal("reported a command this process is running")
 	}
 	if left := jsonFilesIn(t, commandJournalDir(root)); len(left) != 1 {

@@ -302,7 +302,8 @@ func drainResults(c *Client) int {
 	n := 0
 	for {
 		select {
-		case <-c.resultChan:
+		case res := <-c.resultChan:
+			c.resends.dequeued(res.result.CommandID, true)
 			n++
 		default:
 			return n
@@ -405,7 +406,7 @@ func TestSentResultTracker_EntryCapEvictsOldest(t *testing.T) {
 	tr := newBoundedTracker(3, 1<<20, time.Hour, &now)
 	for _, id := range []string{"a", "b", "c", "d"} {
 		now = now.Add(time.Second)
-		tr.record(CommandResult{CommandID: id}, 10)
+		tr.record(CommandResult{CommandID: id}, 10, false)
 	}
 	if tr.tracked("a") {
 		t.Fatal("oldest entry survived past the entry cap")
@@ -422,7 +423,7 @@ func TestSentResultTracker_ByteCapEvictsOldest(t *testing.T) {
 	tr := newBoundedTracker(100, 250, time.Hour, &now)
 	for _, id := range []string{"a", "b", "c"} {
 		now = now.Add(time.Second)
-		tr.record(CommandResult{CommandID: id}, 100)
+		tr.record(CommandResult{CommandID: id}, 100, false)
 	}
 	if tr.tracked("a") {
 		t.Fatal("oldest entry survived past the byte cap")
@@ -438,9 +439,9 @@ func TestSentResultTracker_ByteCapEvictsOldest(t *testing.T) {
 func TestSentResultTracker_TTLExpiresUnackedEntries(t *testing.T) {
 	now := time.Unix(1_000, 0)
 	tr := newBoundedTracker(100, 1<<20, time.Minute, &now)
-	tr.record(CommandResult{CommandID: "old"}, 10)
+	tr.record(CommandResult{CommandID: "old"}, 10, false)
 	now = now.Add(2 * time.Minute)
-	tr.record(CommandResult{CommandID: "new"}, 10)
+	tr.record(CommandResult{CommandID: "new"}, 10, false)
 	if tr.tracked("old") {
 		t.Fatal("an entry older than the TTL survived")
 	}
@@ -449,7 +450,7 @@ func TestSentResultTracker_TTLExpiresUnackedEntries(t *testing.T) {
 	}
 	// An expired entry must not be resent even if the prune has not run yet.
 	now = now.Add(2 * time.Minute)
-	if tr.onProcessingFailed("new", func(CommandResult) { t.Fatal("resent an expired entry") }) {
+	if tr.onProcessingFailed("new", func(string, CommandResult, bool) { t.Fatal("resent an expired entry") }) {
 		t.Fatal("onProcessingFailed reported an expired entry as known")
 	}
 }
@@ -459,15 +460,15 @@ func TestSentResultTracker_RerecordKeepsAttemptCount(t *testing.T) {
 	tr := newBoundedTracker(100, 1<<20, time.Hour, &now)
 	fired := make(chan CommandResult, 8)
 	tr.delay = func(int) time.Duration { return time.Millisecond }
-	tr.record(CommandResult{CommandID: "x"}, 10)
+	tr.record(CommandResult{CommandID: "x"}, 10, false)
 	for i := 0; i < resultResendMaxAttempts; i++ {
-		if !tr.onProcessingFailed("x", func(r CommandResult) { fired <- r }) {
+		if !tr.onProcessingFailed("x", func(_ string, r CommandResult, _ bool) { fired <- r }) {
 			t.Fatalf("attempt %d: entry unknown", i+1)
 		}
 		r := <-fired
-		tr.record(r, 10) // what SendResult does on the resend
+		tr.record(r, 10, false) // what SendResult does on the resend
 	}
-	if !tr.onProcessingFailed("x", func(CommandResult) { t.Fatal("resent past the attempt cap") }) {
+	if !tr.onProcessingFailed("x", func(string, CommandResult, bool) { t.Fatal("resent past the attempt cap") }) {
 		t.Fatal("entry at the cap reported as unknown")
 	}
 	if tr.tracked("x") {

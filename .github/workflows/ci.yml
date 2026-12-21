@@ -3146,6 +3146,28 @@ jobs:
           $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
           if ($passes -ne 1) { throw "expected exactly 1 top-level PASS line, got $passes - the test was renamed or removed" }
 
+      # #14621: command results stay on disk until the server acknowledges
+      # them. ./internal/heartbeat is not in the package list above, so this step
+      # names the tests whose Windows half runs nowhere else: the private DACL on
+      # the outbox directory (new, and left open by an older release), the
+      # publish-by-rename of an entry, and what a process ended with
+      # TerminateProcess at each point leaves for the next one. The count keeps a
+      # renamed test from silently dropping out of the filter.
+      - name: Run Windows command result outbox tests (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          $out = go test ./internal/heartbeat -run '^Test(OutboxDirAclSystemAndAdministratorsOnly|ExistingOutboxDirPermissionsTightenedOnStart|PutFsyncsFileAndDirectoryBeforeReturning|FlushNoLongerDeletesOnSend|AckDeletesEntry|BoundsStripBodiesPastTotalBytes|DamagedEntryMovedAsideOthersReplayed|EnvelopeReadableByPreviousReleaseDecoder|KillAfterResultFsyncBeforeQueue_ResultReplayedOnce|KillBetweenExecuteAndResultWrite_JournalReportsInterrupted|KillAfterSocketWriteBeforeAck_ReplayedAndAcked|DiskFullOnResultWrite_DeliveredDirectly_JournalKept)$' -count=1 -v 2>&1
+          $exit = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
+          $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
+          $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test').Count
+          if ($skips -ne 0) { throw "$skips of the command result outbox tests SKIPPED" }
+          if ($passes -ne 12) { throw "expected exactly 12 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+
       # #7765: the heartbeat DHCP check reads adapter flags in-process
       # (GetAdaptersAddresses) instead of spawning powershell Get-NetIPInterface
       # per adapter IP. This compares the two sources on a real Windows host;
