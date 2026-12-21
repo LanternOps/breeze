@@ -2,6 +2,7 @@
   "patchApprovalModal": {
     "title": "Revisar parche",
     "unapproveTitle": "Anular aprobación del parche",
+    "unapproveSummary": "Esto quita la aprobación de este parche. No se implementará hasta que se apruebe de nuevo.",
     "close": "Cerrar",
     "cancel": "Cancelar",
     "deferUntil": "Aplazar hasta",
