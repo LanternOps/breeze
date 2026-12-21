@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
+import { useId, useRef, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
 import { i18n } from '../../../lib/i18n';
@@ -121,6 +121,7 @@ const DESTRUCTIVE_BUTTON =
 export function BulkBar<Row, Q>({ selectedLabel, actions, gateFor, onRun, onClear, unavailable, emptyHint, inlineCount = 3, testId }: BulkBarProps<Row, Q>) {
   const { t } = useTranslation('common');
   const barRef = useRef<HTMLDivElement>(null);
+  const reasonIdBase = useId();
 
   const stateOf = (action: ObjectAction<Row, Q>) => {
     if (unavailable) return { disabled: true, hint: unavailable };
@@ -163,6 +164,16 @@ export function BulkBar<Row, Q>({ selectedLabel, actions, gateFor, onRun, onClea
     };
   });
 
+  // A disabled button's reason is shown as text and wired with aria-describedby,
+  // so a keyboard or screen-reader user gets it without hovering (#14316).
+  // Identical reasons share one line.
+  const disabledReasons: string[] = [];
+  for (const action of inline) {
+    const { disabled, hint } = stateOf(action);
+    if (disabled && hint && !disabledReasons.includes(hint)) disabledReasons.push(hint);
+  }
+  const reasonIdFor = (hint: string) => `${reasonIdBase}-reason-${disabledReasons.indexOf(hint)}`;
+
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     const controls = Array.from(barRef.current?.querySelectorAll<HTMLElement>('button') ?? []);
@@ -203,6 +214,7 @@ export function BulkBar<Row, Q>({ selectedLabel, actions, gateFor, onRun, onClea
             className={action.confirm === 'destructive' ? DESTRUCTIVE_BUTTON : ACTION_BUTTON}
             aria-disabled={disabled ? 'true' : undefined}
             title={hint ?? undefined}
+            aria-describedby={disabled && hint ? reasonIdFor(hint) : undefined}
             data-testid={`${testId}-action-${action.id}`}
             onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
               if (disabled) return;
@@ -224,6 +236,16 @@ export function BulkBar<Row, Q>({ selectedLabel, actions, gateFor, onRun, onClea
         <X className="h-4 w-4" aria-hidden="true" />
         {t('list.selection.clear')}
       </button>
+      {disabledReasons.map((reason) => (
+        <span
+          key={reason}
+          id={reasonIdFor(reason)}
+          className="w-full text-xs text-muted-foreground"
+          data-testid={`${testId}-disabled-reason`}
+        >
+          {reason}
+        </span>
+      ))}
     </div>
   );
 }

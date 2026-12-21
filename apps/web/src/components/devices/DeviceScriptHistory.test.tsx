@@ -234,6 +234,26 @@ describe('DeviceScriptHistory highlighted execution (#4886)', () => {
     expect(window.location.hash).toBe('#scripts/view=all');
   });
 
+  it('Escape closes the details dialog and focus returns to the row that opened it (#14316)', async () => {
+    render(<DeviceScriptHistory deviceId={DEVICE_ID} orgId="org-b" />);
+    const row = (await screen.findByText('Collect Inventory')).closest('tr') as HTMLElement;
+    row.focus();
+    fireEvent.click(row);
+    const dialog = await screen.findByRole('dialog');
+
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+
+    await waitFor(() => expect(screen.queryByText('Execution Details')).toBeNull());
+    expect(row).toHaveFocus();
+  });
+
+  it('Enter on a focused row opens the details dialog (#14316)', async () => {
+    render(<DeviceScriptHistory deviceId={DEVICE_ID} orgId="org-b" />);
+    const row = (await screen.findByText('Collect Inventory')).closest('tr') as HTMLElement;
+    fireEvent.keyDown(row, { key: 'Enter' });
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
   it('closing a row opened by hand keeps a pending highlight hash', async () => {
     window.location.hash = '#scripts/exec-pending';
     render(<DeviceScriptHistory deviceId={DEVICE_ID} highlightExecutionId="exec-pending" />);

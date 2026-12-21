@@ -41,6 +41,7 @@ import { useFilterPreview } from "../../hooks/useFilterPreview";
 import { GroupOwnerScopeField } from "./GroupOwnerScopeField";
 import { membershipBatches } from "./bulkGroupMembership";
 import { legacyRulesToFilterConditions } from "./filterMigration";
+import { deviceLabel } from "./linkGroupSelection";
 import { deviceOsType, type DeviceGroupRule } from "./deviceGroupMatching";
 import {
   usePartnerGroupCapabilities,
@@ -82,6 +83,7 @@ export interface DeviceGroupFormGroup {
 export interface DeviceGroupFormDevice {
   id: string;
   hostname?: string;
+  displayName?: string | null;
   osType?: string;
   os?: string;
   siteId?: string;
@@ -426,6 +428,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
     if (!query) return devices;
     return devices.filter((device) =>
       String(device.hostname ?? "").toLowerCase().includes(query) ||
+      String(device.displayName ?? "").toLowerCase().includes(query) ||
       Boolean(device.tags?.some((tag) => String(tag ?? "").toLowerCase().includes(query))));
   }, [assignmentQuery, devices]);
 
@@ -865,8 +868,9 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
                         className="h-4 w-4 rounded border-muted text-primary focus:ring-primary"
                       />
                       <div className="flex-1">
-                        <p className="text-sm font-medium text-foreground">{device.hostname}</p>
+                        <p className="text-sm font-medium text-foreground">{deviceLabel({ hostname: device.hostname ?? "", displayName: device.displayName })}</p>
                         <p className="text-xs text-muted-foreground">
+                          {device.displayName && device.hostname && device.displayName !== device.hostname ? `${device.hostname} · ` : ""}
                           {osLabel(device)} ·{" "}
                           {device.siteName ?? (device.siteId ? (siteNameById.get(device.siteId) ?? "") : "")}
                         </p>

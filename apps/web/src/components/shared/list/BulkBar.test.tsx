@@ -244,6 +244,18 @@ describe('BulkBar', () => {
     expect(props.onRun).not.toHaveBeenCalled();
   });
 
+  it('a disabled action\'s reason is visible text its button is described by, not only a hover title (#14316)', () => {
+    renderBar({
+      actions: [action({ id: 'Peel' }), action({ id: 'Wash' })],
+      gateFor: () => ({ eligible: 0, selected: 2, reason: 'Nothing selected can be peeled.' }),
+    });
+    const reason = screen.getAllByText('Nothing selected can be peeled.');
+    expect(reason).toHaveLength(1);
+    for (const id of ['Peel', 'Wash']) {
+      expect(screen.getByTestId(`fruit-bulk-action-${id}`)).toHaveAccessibleDescription('Nothing selected can be peeled.');
+    }
+  });
+
   it('every action is unavailable with the given reason', () => {
     renderBar({ unavailable: 'Bulk actions are unavailable until the list loads.' });
     expect(screen.getByTestId('fruit-bulk-action-Peel')).toHaveAttribute('title', 'Bulk actions are unavailable until the list loads.');
