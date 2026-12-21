@@ -14,7 +14,7 @@
  *    only when it is a `users` row (W12-D3, QW4), and refuses site- or
  *    device-restricted sessions (REST parity: `canMutateOrgWideGovernance`).
  *
- *  - `remove_preview` (t1, devices.execute) / `remove` / `stop_removing`
+ *  - `remove_preview` (t1, devices.execute) / `remove` / `stop_removal`
  *    (supervised, devices.execute + MFA; #8959 W7): the AI twin of
  *    POST /software-inventory/remove/preview, /remove and /removals/stop
  *    (routes/softwareInventoryRemoval.ts), calling the same services. `remove`
@@ -22,7 +22,7 @@
  *    returned; its approval pins all of them (pinnedEffectPolicy.ts), and the
  *    service runs only those ids, never more. `keepRemoving` also arms the
  *    title on the org's Default Blocklist (devices.write and organization-wide
- *    governance, as POST /keep-removing). `stop_removing` stops the title's
+ *    governance, as POST /keep-removing). `stop_removal` stops the title's
  *    running removals in the organization; it does not turn keep removing off.
  *
  * Approve permits a title (an allowlist rule marked permitted, not required)
@@ -76,11 +76,11 @@ function serviceRefusal(status: number, body: Record<string, unknown>): string {
 }
 
 /**
- * remove_preview / remove / stop_removing (#8959 W7). Each resolves ONE organization (the one its approval is
+ * remove_preview / remove / stop_removal (#8959 W7). Each resolves ONE organization (the one its approval is
  * filed in and, for remove, pinned to) and hands the caller's site ceiling to the removal services, which own
  * every site, organization, protected-title and skip rule.
  */
-async function handleRemoval(action: 'remove_preview' | 'remove' | 'stop_removing', input: Record<string, unknown>, auth: AuthContext): Promise<string> {
+async function handleRemoval(action: 'remove_preview' | 'remove' | 'stop_removal', input: Record<string, unknown>, auth: AuthContext): Promise<string> {
   // The services apply the site axis only; a session bound to exact devices gets no removal.
   const deviceBound = deviceBoundDenied(auth, 'Software removal');
   if (deviceBound) return deviceBound;
@@ -111,7 +111,7 @@ async function handleRemoval(action: 'remove_preview' | 'remove' | 'stop_removin
     ...(event.details ? { details: event.details } : {}),
   });
 
-  if (action === 'stop_removing') {
+  if (action === 'stop_removal') {
     const runIds = (await listRemovalRuns({ auth, allowedSiteIds, orgId, title, status: 'running' }))
       .filter((r) => r.status === 'running')
       .map((r) => r.id);
@@ -218,7 +218,7 @@ export function registerSoftwareInventoryTools(aiTools: Map<string, AiTool>): vo
     searchHint: 'software seen across the fleet; approve or block an application for an organization',
     definition: {
       name: TOOL,
-      description: 'Fleet software inventory: list, names, devices (who has softwareName); approve, deny, clear (org default allow/blocklist); remove_preview, remove (uninstall one title from the previewed deviceIds), stop_removing (cancel removals not yet started). Writes need approval.',
+      description: 'Fleet software inventory: list, names, devices (who has softwareName); approve, deny, clear (default allow/blocklist; clear ends keep removing); remove_preview, remove (uninstall from previewed deviceIds), stop_removal (stop removals not finished; does not end keep removing). Writes need approval.',
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -226,7 +226,7 @@ export function registerSoftwareInventoryTools(aiTools: Map<string, AiTool>): vo
           orgId: { type: 'string', description: 'Organization UUID (required for remove, and for writes in partner scope)' },
           search: { type: 'string', description: 'list: name filter' },
           vendor: { type: 'string', description: 'list/devices filter; approve/deny/clear: vendor of softwareName' },
-          softwareName: { type: 'string', description: 'devices/approve/deny/clear/remove_preview/remove/stop_removing: exact software name' },
+          softwareName: { type: 'string', description: 'devices/approve/deny/clear/remove_preview/remove/stop_removal: exact software name' },
           deviceIds: { type: 'array', items: { type: 'string' }, description: 'remove: the device UUIDs from remove_preview (1 to 500); the approval is for exactly these' },
           keepRemoving: { type: 'boolean', description: 'remove: also add the title to the default blocklist with automatic removal, so it is removed whenever found again' },
           query: { type: 'string', description: 'names: search text' },
@@ -249,7 +249,7 @@ export function registerSoftwareInventoryTools(aiTools: Map<string, AiTool>): vo
 
       // Outside the try: a removal that fails part-way must throw, so the call's transaction rolls back its run,
       // targets and queued commands (the route's 500), rather than commit them behind an error answer.
-      if (action === 'remove_preview' || action === 'remove' || action === 'stop_removing') {
+      if (action === 'remove_preview' || action === 'remove' || action === 'stop_removal') {
         return handleRemoval(action, input, auth);
       }
       try {

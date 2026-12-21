@@ -1,5 +1,5 @@
 /**
- * #8959 W7: `manage_software_inventory` remove, stop_removing and
+ * #8959 W7: `manage_software_inventory` remove, stop_removal and
  * remove_preview. The handler calls the removal services the REST routes call
  * (services/softwareRemoval/*, services/softwareKeepRemoving.ts); these tests
  * pin what it hands them and how it surfaces their refusals. The services' own
@@ -262,13 +262,31 @@ describe('manage_software_inventory remove with keepRemoving (#8959 W7)', () => 
   });
 });
 
-describe('manage_software_inventory stop_removing (#8959 W7)', () => {
+describe('manage_software_inventory stop_removal is Stop removal, not Stop removing (#14790)', () => {
+  const definition = () => tools.get('manage_software_inventory')!.definition;
+
+  it('the action is stop_removal; the old name is gone', async () => {
+    const actionEnum = (definition().input_schema.properties as Record<string, { enum?: string[] }>).action!.enum!;
+    expect(actionEnum).toContain('stop_removal');
+    expect(actionEnum).not.toContain('stop_removing');
+    expect(await run({ action: 'stop_removing', orgId: ORG, softwareName: 'Zoom' })).toMatchObject({ error: 'Unknown action: stop_removing' });
+    expect(h.listRuns).not.toHaveBeenCalled();
+  });
+
+  it('the description says stop_removal does not end keep removing and clear does', () => {
+    const text = definition().description;
+    expect(text).toMatch(/stop_removal \(stop removals not finished; does not end keep removing\)/);
+    expect(text).toMatch(/clear ends keep removing/);
+  });
+});
+
+describe('manage_software_inventory stop_removal (#8959 W7)', () => {
   const runSummary = (id: string, status: string) => ({ id, orgId: ORG, softwareName: 'Zoom', vendor: null, status });
 
   it('stops the title\'s running removals in the organization through stopRemovalRuns', async () => {
     h.listRuns.mockResolvedValue([runSummary(RUN, 'running'), runSummary(RUN_2, 'completed')]);
     h.stopRuns.mockResolvedValue({ ok: true, runs: [{ runId: RUN, orgId: ORG, softwareName: 'Zoom', cancelled: 3, stopped: true }] });
-    const out = await run({ action: 'stop_removing', orgId: ORG, softwareName: 'Zoom' }, siteRestricted());
+    const out = await run({ action: 'stop_removal', orgId: ORG, softwareName: 'Zoom' }, siteRestricted());
     expect(h.listRuns).toHaveBeenCalledWith(expect.objectContaining({ orgId: ORG, title: { name: 'Zoom' }, allowedSiteIds: [SITE], status: 'running' }));
     expect(h.stopRuns).toHaveBeenCalledWith(expect.objectContaining({ runIds: [RUN], allowedSiteIds: [SITE], userId: 'user-1' }));
     expect(out).toEqual({ runs: [{ runId: RUN, cancelled: 3, stopped: true }] });
@@ -277,7 +295,7 @@ describe('manage_software_inventory stop_removing (#8959 W7)', () => {
 
   it('with nothing running, stops nothing and says so', async () => {
     h.listRuns.mockResolvedValue([runSummary(RUN_2, 'completed')]);
-    const out = await run({ action: 'stop_removing', orgId: ORG, softwareName: 'Zoom' });
+    const out = await run({ action: 'stop_removal', orgId: ORG, softwareName: 'Zoom' });
     expect(h.stopRuns).not.toHaveBeenCalled();
     expect(out).toMatchObject({ runs: [] });
   });
@@ -285,20 +303,20 @@ describe('manage_software_inventory stop_removing (#8959 W7)', () => {
   it('a failure part-way through a stop is thrown, so nothing half-stopped commits', async () => {
     h.listRuns.mockResolvedValue([runSummary(RUN, 'running')]);
     h.stopRuns.mockRejectedValueOnce(new Error('lock timeout'));
-    await expect(tools.get('manage_software_inventory')!.handler({ action: 'stop_removing', orgId: ORG, softwareName: 'Zoom' }, makeAuth())).rejects.toThrow('lock timeout');
+    await expect(tools.get('manage_software_inventory')!.handler({ action: 'stop_removal', orgId: ORG, softwareName: 'Zoom' }, makeAuth())).rejects.toThrow('lock timeout');
   });
 
   it('surfaces the service refusals with their codes', async () => {
     h.listRuns.mockResolvedValue([runSummary(RUN, 'running')]);
     h.stopRuns.mockResolvedValueOnce({ ok: false, reason: 'not_found' });
-    expect((await run({ action: 'stop_removing', orgId: ORG, softwareName: 'Zoom' })).code).toBe('SOFTWARE_REMOVAL_RUN_NOT_FOUND');
+    expect((await run({ action: 'stop_removal', orgId: ORG, softwareName: 'Zoom' })).code).toBe('SOFTWARE_REMOVAL_RUN_NOT_FOUND');
     h.stopRuns.mockResolvedValueOnce({ ok: false, reason: 'outside_sites' });
-    expect((await run({ action: 'stop_removing', orgId: ORG, softwareName: 'Zoom' })).code).toBe('SOFTWARE_REMOVAL_OUTSIDE_SITES');
+    expect((await run({ action: 'stop_removal', orgId: ORG, softwareName: 'Zoom' })).code).toBe('SOFTWARE_REMOVAL_OUTSIDE_SITES');
   });
 
   it('needs MFA and refuses a device-bound session', async () => {
-    expect((await run({ action: 'stop_removing', orgId: ORG, softwareName: 'Zoom' }, makeAuth({ token: {} }))).code).toBe('MFA_REQUIRED');
-    expect((await run({ action: 'stop_removing', orgId: ORG, softwareName: 'Zoom' }, deviceBound())).code).toBe('ACCESS_DENIED');
+    expect((await run({ action: 'stop_removal', orgId: ORG, softwareName: 'Zoom' }, makeAuth({ token: {} }))).code).toBe('MFA_REQUIRED');
+    expect((await run({ action: 'stop_removal', orgId: ORG, softwareName: 'Zoom' }, deviceBound())).code).toBe('ACCESS_DENIED');
     expect(h.listRuns).not.toHaveBeenCalled();
   });
 });

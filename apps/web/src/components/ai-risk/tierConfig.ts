@@ -624,7 +624,7 @@ export const TIER_DEFINITIONS: TierDefinition[] = [
       { name: 'manage_software_deployments (create/retry)', description: 'Install a catalog package on up to 100 named devices, or retry failed installs', category: 'Fleet Operations' },
       { name: 'manage_device_software (update/uninstall)', description: 'Update or uninstall an application on one device (uninstall is not offered to AI agents)', category: 'Fleet Operations' },
       { name: 'bootstrap_homebrew', description: 'Install Homebrew on one Mac (not offered to AI agents)', category: 'Fleet Operations' },
-      { name: 'manage_software_inventory (approve/deny/clear/remove/stop_removing)', description: 'Add software to, or remove it from, the organization\'s default allowlist or blocklist; remove uninstalls an application from devices (with keep removing set it also writes the blocklist rule); stop_removing stops the title\'s running removals and does not turn keep removing off', category: 'Fleet Operations' },
+      { name: 'manage_software_inventory (approve/deny/clear/remove/stop_removal)', description: 'Add software to, or remove it from, the organization\'s default allowlist or blocklist; remove uninstalls an application from devices (with Keep removing set it also writes the blocklist rule); stop_removal (Stop removal) stops the title\'s removals that have not finished and does not end Keep removing; clear ends it', category: 'Fleet Operations' },
       { name: 'manage_custom_fields (delete_definition/set_values)', description: 'Delete a custom field (removes every device\'s value) or set values on a device', category: 'Other' },
       // Full-control W13 (#6783): function changes which devices dynamic groups select; a manual-asset delete is
       // permanent; a warranty refresh sends the serial number to the manufacturer.
@@ -1062,7 +1062,7 @@ export const RBAC_MAPPINGS: Record<string, string | Record<string, string>> = {
     list: 'devices.read', names: 'devices.read', devices: 'devices.read',
     approve: 'devices.write', deny: 'devices.write', clear: 'devices.write',
     // remove with keepRemoving set also needs devices.write.
-    remove_preview: 'devices.execute', remove: 'devices.execute', stop_removing: 'devices.execute',
+    remove_preview: 'devices.execute', remove: 'devices.execute', stop_removal: 'devices.execute',
   },
   manage_fleet_findings: 'devices.write',
   manage_custom_fields: 'devices.write',

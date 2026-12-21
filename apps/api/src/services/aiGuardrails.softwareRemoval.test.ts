@@ -28,8 +28,8 @@ describe('manage_software_inventory removal guardrails (#8959 W7)', () => {
     expect(result).toMatchObject({ tier: 3, requiresApproval: true, approvalScope: 'supervised' });
   });
 
-  it('stop_removing is Tier 3 supervised', () => {
-    const result = checkGuardrails(TOOL, { action: 'stop_removing', orgId: 'o', softwareName: 'Zoom' });
+  it('stop_removal is Tier 3 supervised', () => {
+    const result = checkGuardrails(TOOL, { action: 'stop_removal', orgId: 'o', softwareName: 'Zoom' });
     expect(result).toMatchObject({ tier: 3, allowed: true, requiresApproval: true, approvalScope: 'supervised' });
   });
 
@@ -45,16 +45,16 @@ describe('manage_software_inventory removal guardrails (#8959 W7)', () => {
     expect(requiredPermissionsForTool(TOOL, { action: 'remove', keepRemoving: true })).toEqual([EXECUTE, WRITE]);
   });
 
-  it('stop_removing and remove_preview need devices.execute', () => {
-    expect(requiredPermissionsForTool(TOOL, { action: 'stop_removing' })).toEqual([EXECUTE]);
+  it('stop_removal and remove_preview need devices.execute', () => {
+    expect(requiredPermissionsForTool(TOOL, { action: 'stop_removal' })).toEqual([EXECUTE]);
     expect(requiredPermissionsForTool(TOOL, { action: 'remove_preview' })).toEqual([EXECUTE]);
     // keepRemoving means nothing outside remove.
-    expect(requiredPermissionsForTool(TOOL, { action: 'stop_removing', keepRemoving: true })).toEqual([EXECUTE]);
+    expect(requiredPermissionsForTool(TOOL, { action: 'stop_removal', keepRemoving: true })).toEqual([EXECUTE]);
   });
 
-  it('remove and stop_removing need MFA; the preview does not', () => {
+  it('remove and stop_removal need MFA; the preview does not', () => {
     expect(isMfaGatedToolAction(TOOL, 'remove')).toBe(true);
-    expect(isMfaGatedToolAction(TOOL, 'stop_removing')).toBe(true);
+    expect(isMfaGatedToolAction(TOOL, 'stop_removal')).toBe(true);
     expect(isMfaGatedToolAction(TOOL, 'remove_preview')).toBe(false);
   });
 });

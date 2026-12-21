@@ -534,7 +534,7 @@ const BINDINGS: readonly Binding[] = [
   // conditional (aiGuardrails.softwareRemoval.test.ts pins it), as the route checks it inline.
   { tool: 'manage_software_inventory', action: 'remove_preview', routeFile: 'softwareInventoryRemoval.ts', method: 'post', path: '/remove/preview' },
   { tool: 'manage_software_inventory', action: 'remove', routeFile: 'softwareInventoryRemoval.ts', method: 'post', path: '/remove' },
-  { tool: 'manage_software_inventory', action: 'stop_removing', routeFile: 'softwareInventoryRemoval.ts', method: 'post', path: '/removals/stop' },
+  { tool: 'manage_software_inventory', action: 'stop_removal', routeFile: 'softwareInventoryRemoval.ts', method: 'post', path: '/removals/stop' },
   { tool: 'manage_fleet_findings', action: 'acknowledge', routeFile: 'fleetFindings.ts', method: 'patch', path: '/:id' },
   { tool: 'manage_fleet_findings', action: 'dismiss', routeFile: 'fleetFindings.ts', method: 'patch', path: '/:id' },
   { tool: 'manage_fleet_findings', action: 'reopen', routeFile: 'fleetFindings.ts', method: 'patch', path: '/:id' },

@@ -4949,7 +4949,7 @@
           "names": "Rechercher des noms de logiciels",
           "remove": "Supprimer un logiciel des appareils",
           "remove_preview": "Aperçu de la suppression d'un logiciel",
-          "stop_removing": "Arrêter la suppression d'un logiciel"
+          "stop_removal": "Arrêter la suppression"
         },
         "manage_software_policies": {
           "create": "Créer une politique logicielle",

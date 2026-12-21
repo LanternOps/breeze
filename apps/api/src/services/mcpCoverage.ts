@@ -859,7 +859,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   // #7947: POST /bulk is many titles of the same approve/deny/clear the tool mirrors per title; /query/targets resolves a
   // browser "select all N matching" selection.
   'softwareInventoryBulk.ts': { tools: ['manage_software_inventory'] },
-  'softwareInventoryRemoval.ts': { tools: ['manage_software_inventory'] }, // #8959 W7: remove_preview, remove, stop_removing
+  'softwareInventoryRemoval.ts': { tools: ['manage_software_inventory'] }, // #8959 W7: remove_preview, remove, stop_removal
   'softwarePolicies.ts': { tools: ['get_software_compliance', 'manage_software_policy', 'manage_software_policies', 'remediate_software_violation'] },
   'softwareUploads.ts': { exempt: 'ui_file_transfer', note: 'Chunked binary upload -- a browser file flow.' },
   'sso.ts': { exempt: 'identity' },

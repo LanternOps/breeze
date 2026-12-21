@@ -4949,7 +4949,7 @@
           "names": "Buscar nombres de software",
           "remove": "Quitar software de los dispositivos",
           "remove_preview": "Vista previa de la eliminación de software",
-          "stop_removing": "Detener la eliminación de software"
+          "stop_removal": "Detener eliminación"
         },
         "manage_software_policies": {
           "create": "Crear una política de software",

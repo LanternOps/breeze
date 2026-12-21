@@ -46,7 +46,7 @@ describe('manage_software_inventory:remove pin (#8959 W7)', () => {
     expect(requiresPinnedEffectDigest(TOOL, { action: 'remove' })).toBe(true);
     expect(effectDigestResolverKey(TOOL, 'remove')).toBe(`${TOOL}:remove`);
     // Control: the other writes and the reads stay unpinned.
-    for (const action of ['approve', 'deny', 'clear', 'stop_removing', 'remove_preview', 'list']) {
+    for (const action of ['approve', 'deny', 'clear', 'stop_removal', 'remove_preview', 'list']) {
       expect(requiresPinnedEffectDigest(TOOL, { action }), action).toBe(false);
       expect(effectDigestResolverKey(TOOL, action), action).toBeNull();
     }
