@@ -1539,6 +1539,34 @@ describe('TicketWorkbench pending/on_hold prompt', () => {
     expect(screen.getByTestId('ticket-workbench-status')).toHaveValue('pending');
   });
 
+  it('says the status change was not saved when the resolve form is left by switching tickets', async () => {
+    mockTicketApiWithUsers({ 'tk-1': makeTicket({ status: 'open' }), 'tk-2': makeTicket({ id: 'tk-2', status: 'open' }) });
+    const { rerender } = render(<TicketWorkbench ticketId="tk-1" />);
+
+    await screen.findByTestId('ticket-workbench');
+    fireEvent.change(screen.getByTestId('ticket-workbench-status'), { target: { value: 'resolved' } });
+    expect(screen.getByTestId('ticket-workbench-resolve-form')).toBeInTheDocument();
+    showToast.mockClear();
+
+    rerender(<TicketWorkbench ticketId="tk-2" />);
+
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'warning',
+      message: 'Status change not saved. Add the note and resolve to save it.',
+    }));
+  });
+
+  it('stays quiet when a ticket is left with no form open', async () => {
+    mockTicketApiWithUsers({ 'tk-1': makeTicket({ status: 'open' }), 'tk-2': makeTicket({ id: 'tk-2', status: 'open' }) });
+    const { rerender } = render(<TicketWorkbench ticketId="tk-1" />);
+
+    await screen.findByTestId('ticket-workbench');
+    showToast.mockClear();
+    rerender(<TicketWorkbench ticketId="tk-2" />);
+
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
   it('cancelling the pending form reverts the select back to the ticket\'s real status', async () => {
     mockTicketApiWithUsers({ 'tk-1': makeTicket({ status: 'open' }) });
     render(<TicketWorkbench ticketId="tk-1" />);

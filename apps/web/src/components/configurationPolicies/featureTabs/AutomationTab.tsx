@@ -737,7 +737,7 @@ export default function AutomationTab({
                                       e.target.value as ActionType,
                                     )
                                   }
-                                  className="mt-1 h-8 w-full rounded-md border bg-background px-2 text-sm"
+                                  className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm"
                                 >
                                   {actionTypeOptions.map((o) => (
                                     <option key={o.value} value={o.value}>

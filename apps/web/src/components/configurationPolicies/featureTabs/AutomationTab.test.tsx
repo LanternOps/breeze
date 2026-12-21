@@ -85,6 +85,15 @@ describe('AutomationTab — deploy_software action', () => {
     expect(screen.getByRole('option', { name: 'Implantar software' })).toBeInTheDocument();
   });
 
+  it('gives the Action Type select the shared 36px control height, not the 32px one that clips its text', () => {
+    renderTab();
+    fireEvent.click(screen.getAllByRole('button', { name: /Add Automation/i })[0]);
+
+    const actionTypeSelect = screen.getByDisplayValue('Run Script');
+    expect(actionTypeSelect.className).toContain('h-9');
+    expect(actionTypeSelect.className).not.toContain('h-8');
+  });
+
   it('renders a catalog picker + helper text and emits { type:"deploy_software", catalogId }', async () => {
     renderTab();
 

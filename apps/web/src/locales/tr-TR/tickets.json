@@ -771,6 +771,7 @@
     "toast": {
       "statusUpdated": "Durum güncellendi",
       "statusUpdateFailed": "Durum güncellemesi başarısız oldu. Tekrar dene.",
+      "statusChangeNotSaved": "Durum değişikliği kaydedilmedi. Kaydetmek için notu ekleyip çözün.",
       "ticketResolved": "Bilet çözüldü",
       "resolveFailed": "Çözümleme başarısız oldu. Tekrar dene.",
       "replyFailed": "Yanıt başarısız oldu. Tekrar dene.",

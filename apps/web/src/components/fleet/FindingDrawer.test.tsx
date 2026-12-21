@@ -115,6 +115,18 @@ describe('FindingDrawer content', () => {
     expect(run.textContent).toContain('1');
   });
 
+  it.each([['an empty object', {}], ['an empty array', []]])(
+    'shows no Evidence section for %s (never raw braces)',
+    async (_label, evidence) => {
+      getFindingMock.mockResolvedValue(detail({ evidence: evidence as Record<string, unknown> }));
+      render(<FindingDrawer findingId={FINDING_ID} onClose={vi.fn()} />);
+
+      await waitFor(() => expect(screen.getByTestId('finding-drawer')).toBeTruthy());
+      expect(screen.queryByTestId('finding-evidence')).toBeNull();
+      expect(screen.queryByText('Evidence')).toBeNull();
+    }
+  );
+
   it("never shows the previous finding's details or members while another finding loads", async () => {
     const OTHER_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
     let release: (d: FleetFindingDetail) => void = () => undefined;

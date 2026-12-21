@@ -771,6 +771,7 @@
     "toast": {
       "statusUpdated": "Statut mis à jour",
       "statusUpdateFailed": "Mise à jour de statut échouée. Réessayez.",
+      "statusChangeNotSaved": "Changement de statut non enregistré. Ajoutez la note et résolvez pour l'enregistrer.",
       "ticketResolved": "Billet résolu",
       "resolveFailed": "Impossible de résoudre. Réessayez.",
       "replyFailed": "Réponse échouée. Réessayez.",
