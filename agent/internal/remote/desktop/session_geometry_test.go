@@ -642,6 +642,9 @@ func TestEveryInputOffsetPathHoldsTheSecureDesktopRule(t *testing.T) {
 	if !strings.Contains(start, "session.applyInputOffset(capturer, ") {
 		t.Error("StartSession must set the input offset through applyInputOffset with the session's capturer")
 	}
+	if i := strings.Index(start, "session.captureOrigin = captureOrigin(capturer)"); i < 0 || i > strings.Index(start, "session.applyInputOffset(capturer, ") {
+		t.Error("StartSession must record the capture origin before setting the input offset")
+	}
 	ctl := read("session_control.go")
 	if !strings.Contains(ctl[strings.Index(ctl, "func (s *Session) switchMonitor("):], "s.applyInputOffset(newCap, index)") {
 		t.Error("switchMonitor must set the input offset through applyInputOffset with the new capturer")

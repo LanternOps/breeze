@@ -26,3 +26,22 @@ func GetScreenResolution(displayIndex int) (int, int) {
 	// Fall back to primary
 	return monitors[0].Width, monitors[0].Height
 }
+
+// GetScreenOrigin returns where the given monitor sits in virtual screen space.
+// An unknown index is (0, 0), matching capture's fall back to the whole screen.
+func GetScreenOrigin(displayIndex int) (int, int) {
+	monitors, err := ListMonitors()
+	if err != nil {
+		return 0, 0
+	}
+	return monitorOrigin(monitors, displayIndex)
+}
+
+func monitorOrigin(monitors []MonitorInfo, displayIndex int) (int, int) {
+	for _, m := range monitors {
+		if m.Index == displayIndex {
+			return m.X, m.Y
+		}
+	}
+	return 0, 0
+}

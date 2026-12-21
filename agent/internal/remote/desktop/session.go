@@ -464,6 +464,9 @@ func (m *SessionManager) CaptureScreenshot(displayIndex int) (*image.RGBA, int, 
 		s.mu.RLock()
 		active := s.isActive
 		idx := s.displayIndex
+		// A capturer that reports an origin grabs only its own monitor, so it
+		// cannot stand in for another one.
+		_, ownMonitorOnly := s.capturer.(CaptureOriginReporter)
 		s.mu.RUnlock()
 		if !active {
 			continue
@@ -472,7 +475,7 @@ func (m *SessionManager) CaptureScreenshot(displayIndex int) (*image.RGBA, int, 
 			target = s
 			break
 		}
-		if fallback == nil {
+		if fallback == nil && !ownMonitorOnly {
 			fallback = s
 		}
 	}

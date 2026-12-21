@@ -276,6 +276,9 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 	// to virtual screen coords (required for multi-monitor setups). A session
 	// that starts on a secure desktop keeps the origin: no desktop switch
 	// follows to correct a monitor origin (#12194).
+	// Recorded before the offset and the probe, so a monitor that moves during
+	// startup still counts as an origin change (#13052).
+	session.captureOrigin = captureOrigin(capturer)
 	session.applyInputOffset(capturer, displayIndex)
 
 	// Get screen bounds first — needed for bitrate scaling and encoder init.

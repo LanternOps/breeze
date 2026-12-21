@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"log/slog"
+	"runtime"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/remote/desktop"
@@ -88,7 +89,7 @@ func ComputerActionWithCapture(payload map[string]any, capFn CaptureFunc) Comman
 
 	// Execute the input action (skip for screenshot-only)
 	if action != "screenshot" {
-		if err := executeInputAction(action, x, y, text, key, modifiers, scrollDelta); err != nil {
+		if err := executeInputAction(monitor, action, x, y, text, key, modifiers, scrollDelta); err != nil {
 			return NewErrorResult(fmt.Errorf("input action %q failed: %w", action, err), time.Since(start).Milliseconds())
 		}
 
@@ -139,8 +140,19 @@ func validateComputerActionInput(text, key string, modifiers []string) (string, 
 	return text, key, validated, nil
 }
 
-func executeInputAction(action string, x, y int, text, key string, modifiers []string, scrollDelta int) error {
-	input := desktop.NewInputHandler("user_session")
+// Test seams.
+var (
+	newInputHandler = desktop.NewInputHandler
+	screenOrigin    = desktop.GetScreenOrigin
+)
+
+func executeInputAction(monitor int, action string, x, y int, text, key string, modifiers []string, scrollDelta int) error {
+	input := newInputHandler("user_session")
+	// x and y are relative to the screenshot, which on Linux shows only the
+	// selected monitor (#13052).
+	if runtime.GOOS == "linux" {
+		input.SetDisplayOffset(screenOrigin(monitor))
+	}
 
 	switch action {
 	case "left_click":
