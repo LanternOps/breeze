@@ -258,7 +258,7 @@ func (l *dellLane) Apply(ctx context.Context, tool ToolState, plan FilterPlan, e
 	}
 	// The scan only labels items. Its failure costs the item list, never the run.
 	var types map[string]string
-	if scan, err := ex.Run(ctx, ExecSpec{Path: tool.Path, Args: l.scanArgv(plan), StdoutFile: dellOutFile(plan, dellScanOut)}); err != nil {
+	if scan, err := ex.Run(ctx, ExecSpec{Path: tool.Path, Args: l.scanArgv(plan), StdoutFile: dellOutFile(plan, dellScanOut), ReadOnly: true}); err != nil {
 		if ctx.Err() != nil {
 			return res, err
 		}

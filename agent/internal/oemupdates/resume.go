@@ -95,7 +95,8 @@ func FinishedRun(deps Deps, m Marker) (RunResult, bool) {
 // A vendor tool that outlived the agent and still runs leaves the marker open:
 // the agent watches for it to exit and reports then (#14541). One that has
 // exited closes the marker with the outcome read from what it printed, where
-// its lane can read it; otherwise the run is interrupted.
+// its lane can read it; otherwise the run is interrupted. One interrupted in its
+// scan also gives its flash guard section back (#14818).
 func RecoverInterrupted(deps Deps) error {
 	release, err := AcquireRunLock(deps.Store)
 	if err != nil {
@@ -123,6 +124,14 @@ func recoverLocked(deps Deps, m Marker) error {
 		return nil
 	}
 	res, finished := FinishedRun(deps, m)
+	scanOnly := !finished && m.ScanOnly
+	if scanOnly {
+		// Before the marker closes: once it has, nothing looks at the section
+		// again. Doing it twice is harmless.
+		if err := settleScanOnlyRun(deps, m); err != nil {
+			return err
+		}
+	}
 	now := deps.now()
 	m.EndedAt = &now
 	m.Outcome = OutcomeInterrupted
@@ -132,6 +141,11 @@ func recoverLocked(deps Deps, m Marker) error {
 	}
 	if err := WriteMarker(deps.Store, m); err != nil {
 		return fmt.Errorf("close interrupted marker: %w", err)
+	}
+	if scanOnly {
+		log.Warn("a vendor update run was interrupted by an agent stop before it applied anything",
+			"commandId", m.CommandID, "lane", m.Lane)
+		return nil
 	}
 	if !finished {
 		// A flash guard section the run left stays: its tool may have been
@@ -173,6 +187,25 @@ func settleRecoveredRun(deps Deps, m Marker, now time.Time) {
 	if _, err := deps.Guard.ReleaseFinished(m.CommandID); err != nil {
 		log.Warn("could not release a recovered run's flash guard section; it ends at its TTL", "commandId", m.CommandID, "error", err.Error())
 	}
+}
+
+// settleScanOnlyRun ends what an interrupted run left behind when it had only
+// scanned (#14818): the flash guard section, which would refuse every run and
+// power action until its TTL, and the verification waiting for a restart that
+// no install asked for.
+func settleScanOnlyRun(deps Deps, m Marker) error {
+	if m.FlashStarted {
+		if err := removePendingVerification(deps.Store, m.CommandID); err != nil {
+			return fmt.Errorf("clear an interrupted scan's pending verification: %w", err)
+		}
+	}
+	if deps.Guard == nil {
+		return nil
+	}
+	if _, err := deps.Guard.ReleaseFinished(m.CommandID); err != nil {
+		return fmt.Errorf("release an interrupted scan's flash guard section: %w", err)
+	}
+	return nil
 }
 
 // ResumeBitLocker runs the BitLocker guard's resume pass, unless a run is live or

@@ -1118,10 +1118,11 @@ func (c *Client) processCommand(cmd Command) {
 	result.CommandID = cmd.ID
 
 	// #11154: another process owns this result (the Windows self_uninstall
-	// helper). Not sent, not outboxed, and not handed off: the heartbeat keeps
-	// the command's journal entry for a restart to report.
+	// helper, or for a vendor update run the next agent start, #14818). Not
+	// sent, not outboxed, and not handed off: the heartbeat keeps the command's
+	// journal entry for a restart to report.
 	if result.Status == wire.ResultStatusHandedOff {
-		log.Info("command result handed to another process; not sending it", "commandId", cmd.ID, "commandType", cmd.Type)
+		log.Info("command result is reported separately; not sending one now", "commandId", cmd.ID, "commandType", cmd.Type)
 		return
 	}
 
