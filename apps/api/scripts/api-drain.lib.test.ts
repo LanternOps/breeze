@@ -153,5 +153,84 @@ describe('api-drain CLI (#14262)', () => {
     })).toBe(1);
     expect(cancelled.join('\n')).toMatch(/the drain was cancelled/);
   });
-});
 
+  describe('pacing on the takers (#14773)', () => {
+    it('parses --ignore-load (drain only) and --max-hold-ms (drain and shed), and sends them', async () => {
+      expect(parseApiDrainArgs(['drain', '--ignore-load', '--max-hold-ms', '60000', '--wait'])).toEqual({ command: 'drain', ignoreLoad: true, maxHoldMs: 60_000, wait: true });
+      expect(parseApiDrainArgs(['shed', '5', '--max-hold-ms', '0'])).toEqual({ command: 'shed', count: 5, maxHoldMs: 0, wait: false });
+      expect(() => parseApiDrainArgs(['shed', '5', '--ignore-load'])).toThrow(/usage/);
+      expect(() => parseApiDrainArgs(['drain', '--max-hold-ms', 'long'])).toThrow(/max-hold/);
+      const sent = fakeFetch([{ status: 202, body: status({ state: 'withdrawing' }) }]);
+      await runApiDrain({ command: 'drain', ignoreLoad: true, maxHoldMs: 60_000, wait: false }, { env: { BREEZE_API_DRAIN_TOKEN: TOKEN }, fetch: sent.fetchFn, log: () => {} });
+      expect(JSON.parse(String(sent.calls[0]!.init.body))).toEqual({ ignoreLoad: true, maxHoldMs: 60_000 });
+    });
+
+    it('a drain refused because the survivors shed exits 1 and says what to do', async () => {
+      const out: string[] = [];
+      const refused = fakeFetch([{ status: 409, body: { error: 'survivors_overloaded', message: 'api-1 level 2' } }]);
+      expect(await runApiDrain({ command: 'drain', wait: true }, { env: { BREEZE_API_DRAIN_TOKEN: TOKEN }, fetch: refused.fetchFn, log: (l) => out.push(l) })).toBe(1);
+      expect(out.join('\n')).toMatch(/nothing was drained/);
+      expect(out.join('\n')).toMatch(/--ignore-load/);
+    });
+
+    it('waits longer by the time the server reports held, and no longer', async () => {
+      let now = 0;
+      // Expected end 60 s; held 90 s so far, then still held: gives up at 60 + 90 + 60 s.
+      const { fetchFn } = fakeFetch([
+        { status: 202, body: status({}) },
+        { status: 200, body: status({ expectedDoneBy: new Date(10_000_000).toISOString(), hold: { held: true, reason: 'takers_overloaded', heldMs: 90_000 } }) },
+      ]);
+      const out: string[] = [];
+      expect(await runApiDrain({ command: 'drain', wait: true }, {
+        env: { BREEZE_API_DRAIN_TOKEN: TOKEN }, fetch: fetchFn, log: (l) => out.push(l), now: () => now, sleep: async (ms) => { now += ms; },
+      })).toBe(2);
+      expect(now).toBeGreaterThanOrEqual(210_000);
+      expect(now).toBeLessThan(215_000);
+    });
+
+    it('keeps the held time it saw once the pacing ends, so a drain held long and then nearly done is not given up on', async () => {
+      let now = 0;
+      const { fetchFn } = fakeFetch([
+        { status: 202, body: status({}) },
+        { status: 200, body: status({ hold: { held: true, reason: 'takers_overloaded', heldMs: 200_000 } }) },
+        ...Array.from({ length: 60 }, () => ({ status: 200, body: status({ state: 'drained', sockets: 0, pendingTeardown: 1, done: false, hold: null }) })),
+        { status: 200, body: status({ state: 'drained', sockets: 0, pendingTeardown: 0, done: true, hold: null }) },
+      ]);
+      expect(await runApiDrain({ command: 'drain', wait: true }, {
+        env: { BREEZE_API_DRAIN_TOKEN: TOKEN }, fetch: fetchFn, log: () => {}, now: () => now, sleep: async (ms) => { now += ms; },
+      })).toBe(0);
+      expect(now).toBeGreaterThan(120_000); // past the first estimate plus the minute
+    });
+
+    it('a drain that stopped at its hold bound exits 1 and says the process serves again', async () => {
+      let now = 0;
+      const startedAt = new Date(0).toISOString();
+      const out: string[] = [];
+      const { fetchFn } = fakeFetch([
+        { status: 202, body: status({ startedAt }) },
+        { status: 200, body: status({ state: 'idle', draining: false, lastStop: { reason: 'hold_limit', limit: 'continuous', holdReason: 'takers_overloaded', mode: 'drain', startedAt, closed: 3, remaining: 7, heldMs: 120_000 } }) },
+      ]);
+      expect(await runApiDrain({ command: 'drain', wait: true }, {
+        env: { BREEZE_API_DRAIN_TOKEN: TOKEN }, fetch: fetchFn, log: (l) => out.push(l), now: () => now, sleep: async (ms) => { now += ms; },
+      })).toBe(1);
+      const text = out.join('\n');
+      expect(text).toMatch(/stopped/);
+      expect(text).toMatch(/takers_overloaded/);
+      expect(text).toMatch(/serves again/);
+      expect(text).not.toMatch(/the drain was cancelled/);
+    });
+
+    it('a shed that stopped at its hold bound says why', async () => {
+      let now = 0;
+      const out: string[] = [];
+      const { fetchFn } = fakeFetch([
+        { status: 202, body: status({ state: 'shedding', startedAt: new Date(0).toISOString() }) },
+        { status: 200, body: status({ state: 'idle', shed: { requested: 5, closed: 2, remaining: 3 }, lastStop: { reason: 'hold_limit', limit: 'cumulative', holdReason: 'registry_unreadable', mode: 'shed', startedAt: new Date(0).toISOString(), closed: 2, remaining: 3, heldMs: 300_000 } }) },
+      ]);
+      expect(await runApiDrain({ command: 'shed', count: 5, wait: true }, {
+        env: { BREEZE_API_DRAIN_TOKEN: TOKEN }, fetch: fetchFn, log: (l) => out.push(l), now: () => now, sleep: async (ms) => { now += ms; },
+      })).toBe(1);
+      expect(out.join('\n')).toMatch(/registry_unreadable/);
+    });
+  });
+});

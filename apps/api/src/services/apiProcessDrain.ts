@@ -38,15 +38,51 @@
  * both pass. A registry that cannot be read refuses the drain
  * (`serving_state_unknown`). `force` overrides both, for a deliberate full stop.
  *
- * Shutdown. With slots, SIGTERM closes every socket that is left at once, with
- * a window the other processes can absorb, before the database closes under
- * its handlers (index.ts shutdownRuntime).
+ * Paced on the takers (#14773). The safe rate above assumes the processes
+ * that take the agents admit at their level-0 rate; under load they admit far
+ * less. So a drain or a shed also holds its closes while any taker reports an
+ * admission level above 0, while a taker's level is unknown, while none
+ * serves, and while the registry cannot be read; it resumes only after the
+ * takers have read clear for a full redial window, and it closes at the rate
+ * of the takers that are live, never above the configured one. The held time
+ * is bounded; at the bound the operation stops, nothing is forced, and a
+ * drain returns the process to serving (as cancel does): staying withdrawn
+ * would keep its agents' requests on the overloaded takers. The rule is
+ * services/apiProcessDrainPacing.ts. Before the claim, a drain is also refused
+ * while a survivor already reports a level above 0 or has no level record
+ * (`survivors_overloaded`, `survivor_load_unknown`): the withdrawal moves this
+ * process's plain HTTP to them at once, before any hold can act. `ignoreLoad`
+ * overrides only that refusal; `force` (a deliberate full stop) overrides it
+ * and the holds, and paces at the configured rate as before.
+ *
+ * Shutdown. With slots, SIGTERM freezes the drain (no cancel, no new drain or
+ * shed, and the bound no longer returns the process to serving), lets a
+ * running drain go on, paced, for up to the shutdown wait, then closes every
+ * socket that is left at once, with a redial window sized for what the
+ * weakest taker admits at its current level (the longest the agent honours
+ * when that cannot be read), before the database closes under its handlers
+ * (index.ts shutdownRuntime).
  *
  * Each process drains only its own sockets. Redis is read once per drain
- * request (the claim above) and written once per cancel; the paced closes use
- * no Redis, no database and no lock. One timer, only while a drain, a shed or
- * a shutdown runs.
+ * request (the pre-flight and the claim above), written once per cancel or
+ * stop, and read once per tick while a drain or shed runs (the takers' state);
+ * the closes themselves use no Redis, no database and no lock. One timer, only
+ * while a drain, a shed or a shutdown runs.
  */
+import {
+  DEFAULT_MAX_HOLD_MS,
+  MAX_MAX_HOLD_MS,
+  TakerPacer,
+  holdReasonOf,
+  shutdownHintRate,
+  summarizePeers,
+  takerRate,
+  type HoldReason,
+  type PeerLoad,
+  type PacerVerdict,
+  type Taker,
+  type TakerSummary,
+} from './apiProcessDrainPacing';
 
 /** The hint of a paced batch: each batch is at most a second of the safe rate. */
 export const DRAIN_RECONNECT_WITHIN_MS = 10_000;
@@ -100,9 +136,22 @@ export interface ServingRegistry {
   publish(): Promise<unknown>;
 }
 
+/** What the pacing reads (services/instanceRegistry.ts readPeerLoads, and this process's admission level). */
+export interface TakerSource {
+  read(): Promise<PeerLoad[]>;
+  /** This process's admission level, for a shed (it takes a share itself); `null` when unknown. */
+  ownLevel(): number | null;
+}
+
 export interface ApiProcessDrainDeps {
   sockets(): DrainableSocket[];
   servingRegistry: ServingRegistry;
+  /**
+   * The takers' state. Always given in production (routes/apiProcessDrain.ts);
+   * without it the closes are paced at the configured rate only, as before
+   * #14773 (unit tests of the close mechanics).
+   */
+  takers?: TakerSource;
   /** The other configured API processes. */
   survivors: number;
   /** One process's agent upgrade rate at admission level 0 (BREEZE_ADMISSION_WS_RATE_PER_SEC). */
@@ -112,6 +161,12 @@ export interface ApiProcessDrainDeps {
   random?: () => number;
   onClosed?(mode: DrainMode, outcome: DrainCloseOutcome): void;
   onStateChange?(state: DrainState): void;
+  /** The closes are now held for `reason`, or (null) no longer held. */
+  onHold?(mode: 'drain' | 'shed', reason: HoldReason | null): void;
+  /** Seconds held since the last report. */
+  onHeld?(mode: 'drain' | 'shed', seconds: number): void;
+  /** A drain or shed stopped at its hold bound. */
+  onHoldLimit?(mode: 'drain' | 'shed'): void;
 }
 
 export type DrainMode = 'drain' | 'shed' | 'shutdown';
@@ -139,6 +194,17 @@ export interface DrainStatus {
   /** When the paced closes are expected to end (window, or longer if the safe rate binds). */
   expectedDoneBy: string | null;
   safeRatePerSec: number;
+  /** The pacing on the takers while a drain or shed runs with it; null otherwise (force, idle, a finished drain). */
+  hold: {
+    held: boolean;
+    reason: HoldReason | null;
+    heldMs: number;
+    maxHoldMs: number;
+    /** The takers as last read; null when no current read. */
+    takers: Taker[] | null;
+  } | null;
+  /** The last drain or shed that stopped at its hold bound; cleared when the next one starts. */
+  lastStop: DrainStop | null;
   /**
    * The last shed, kept after it ends. `remaining` above 0 once it has ended
    * means sockets it was to close went away by themselves first.
@@ -146,7 +212,25 @@ export interface DrainStatus {
   shed: { requested: number; closed: number; remaining: number } | null;
 }
 
-export type DrainRefusalCode = 'no_other_process' | 'last_serving_process' | 'serving_state_unknown' | 'draining' | 'shutting_down';
+export interface DrainStop {
+  reason: 'hold_limit';
+  /** `continuous`: one unbroken hold reached its limit; `cumulative`: all holds together reached maxHoldMs. */
+  limit: 'continuous' | 'cumulative';
+  /** Why the closes were held when it stopped. */
+  holdReason: HoldReason;
+  mode: 'drain' | 'shed';
+  /** When the stopped operation started (it names the operation). */
+  startedAt: string;
+  at: string;
+  closed: number;
+  /** Sockets it still had to close; nothing closed them. */
+  remaining: number;
+  heldMs: number;
+}
+
+export type DrainRefusalCode =
+  | 'no_other_process' | 'last_serving_process' | 'serving_state_unknown' | 'draining' | 'shutting_down'
+  | 'survivors_overloaded' | 'survivor_load_unknown';
 
 export class DrainRefusedError extends Error {
   constructor(readonly code: DrainRefusalCode, message: string) {
@@ -166,6 +250,17 @@ function shuffle<T>(items: T[], random: () => number): T[] {
 export function clampDrainWindowMs(value: number): number {
   return Math.min(MAX_DRAIN_WINDOW_MS, Math.max(MIN_DRAIN_WINDOW_MS, Math.floor(value)));
 }
+
+export function clampMaxHoldMs(value: number | undefined): number {
+  if (value === undefined) return DEFAULT_MAX_HOLD_MS;
+  return Math.min(MAX_MAX_HOLD_MS, Math.max(0, Math.floor(value)));
+}
+
+/** How long the shutdown waits for a fresh read of the takers before it sizes the redial hint without one. */
+export const SHUTDOWN_TAKERS_READ_TIMEOUT_MS = 2_000;
+
+const describeTakers = (takers: Taker[] | null | undefined): string =>
+  takers && takers.length > 0 ? takers.map((t) => `${t.slot} level ${t.level ?? 'unknown'}`).join(', ') : 'none';
 
 export class ApiProcessDrain {
   private state: DrainState = 'idle';
@@ -188,6 +283,24 @@ export class ApiProcessDrain {
   private generation = 0;
   /** Drain and cancel requests run one at a time, in the order they came. */
   private queue: Promise<unknown> = Promise.resolve();
+  /** The pacing of the running drain or shed; null without one, or when it is not paced on the takers. */
+  private pacer: TakerPacer | null = null;
+  private maxHoldMs = DEFAULT_MAX_HOLD_MS;
+  private holdReason: HoldReason | null = null;
+  private lastVerdict: PacerVerdict | null = null;
+  private lastStop: DrainStop | null = null;
+  /** Raised by every start, stop and cancel; a takers read of an older operation is dropped. */
+  private op = 0;
+  /** The operation whose takers read is in flight. */
+  private readInFlight: number | null = null;
+  private readFailing = false;
+  /** The drain has reached `drained` once: late sockets close at the configured rate, never held. */
+  private reachedDrained = false;
+  /** SIGTERM: no cancel, no new drain or shed; the bound no longer returns the process to serving. */
+  private frozen = false;
+  /** A drain stopped at its bound during the shutdown wait: nothing more closes until the shutdown close. */
+  private closingStopped = false;
+  private shutdownSummary: TakerSummary | null = null;
   private readonly random: () => number;
 
   constructor(private readonly deps: ApiProcessDrainDeps) {
@@ -227,9 +340,12 @@ export class ApiProcessDrain {
    * `servingPeers`: the other processes that serve, as the claim read them;
    * `null` when a forced drain went ahead without an answer from the registry.
    */
-  startDrain(opts: { windowMs: number; force?: boolean }): Promise<{ started: boolean; status: DrainStatus; servingPeers?: string[] | null }> {
+  startDrain(opts: { windowMs: number; force?: boolean; ignoreLoad?: boolean; maxHoldMs?: number }): Promise<{ started: boolean; status: DrainStatus; servingPeers?: string[] | null }> {
     return this.serial(async () => {
       const force = opts.force === true;
+      this.refuseDrainLocally();
+      if (this.isDraining()) return { started: false, status: this.status() };
+      const preflight = force || opts.ignoreLoad === true ? null : await this.preflight();
       this.refuseDrainLocally();
       if (this.isDraining()) return { started: false, status: this.status() };
       // The claim writes `draining` at a generation above every status
@@ -256,13 +372,38 @@ export class ApiProcessDrain {
       }
       // A shutdown may have begun while the registry answered.
       this.refuseDrainLocally();
-      this.beginDrain(opts.windowMs);
+      this.beginDrain(opts.windowMs, { paced: !force, maxHoldMs: opts.maxHoldMs, preflight });
       return { started: true, status: this.status(), servingPeers };
     });
   }
 
+  /**
+   * Before the claim: refuse while a survivor already sheds or its level is
+   * unknown. The read it made is the drain's first reading of its takers.
+   * With no serving survivor it refuses nothing: the claim says that.
+   */
+  private async preflight(): Promise<{ at: number; summary: TakerSummary } | null> {
+    if (!this.deps.takers) return null;
+    let peers: PeerLoad[];
+    try {
+      peers = await this.deps.takers.read();
+    } catch (err) {
+      console.warn('[apiDrain] the other processes\' load could not be read:', err instanceof Error ? err.message : err);
+      throw new DrainRefusedError('serving_state_unknown', 'the live-instance registry cannot say how loaded the other API processes are; nothing changed (force drains anyway)');
+    }
+    const summary = summarizePeers(peers);
+    const reason = summary.takers.length > 0 ? holdReasonOf(summary) : null;
+    if (reason === 'taker_load_unknown') {
+      throw new DrainRefusedError('survivor_load_unknown', `an API process that would take the agents publishes no admission level (${describeTakers(summary.takers)}); nothing changed (--ignore-load drains anyway)`);
+    }
+    if (reason === 'takers_overloaded') {
+      throw new DrainRefusedError('survivors_overloaded', `the API processes that would take the agents already shed load (${describeTakers(summary.takers)}); nothing changed. Wait for them to settle, add capacity, or --ignore-load`);
+    }
+    return { at: Date.now(), summary };
+  }
+
   private refuseDrainLocally(): void {
-    if (this.state === 'shutdown') throw new DrainRefusedError('shutting_down', 'the process is shutting down');
+    if (this.state === 'shutdown' || this.frozen) throw new DrainRefusedError('shutting_down', 'the process is shutting down');
     if (this.deps.survivors < 1 || this.drainRate() <= 0) {
       throw new DrainRefusedError('no_other_process', 'no other API process is configured to take the agents');
     }
@@ -277,20 +418,26 @@ export class ApiProcessDrain {
   cancel(): Promise<{ cancelled: boolean; from: DrainState; status: DrainStatus }> {
     return this.serial(async () => {
       const from = this.state;
-      if (from === 'shutdown') throw new DrainRefusedError('shutting_down', 'the process is shutting down');
+      if (from === 'shutdown' || this.frozen) throw new DrainRefusedError('shutting_down', 'the process is shutting down');
       if (from === 'idle') return { cancelled: false, from, status: this.status() };
       this.stop();
       this.shedKeys = null;
-      this.generation += 1;
-      this.setState('idle');
-      void this.deps.servingRegistry.publish().catch((err: unknown) => {
-        console.warn('[apiDrain] publishing the cancel to the live-instance registry failed; the next refresh publishes it:', err instanceof Error ? err.message : err);
-      });
+      this.endPacing();
+      this.returnToServing('cancel');
       return { cancelled: true, from, status: this.status() };
     });
   }
 
-  private beginDrain(windowMs: number): void {
+  /** `/health/serving` answers 200 again at once; the registry hears it now if Redis answers. */
+  private returnToServing(what: string): void {
+    this.generation += 1;
+    this.setState('idle');
+    void this.deps.servingRegistry.publish().catch((err: unknown) => {
+      console.warn(`[apiDrain] publishing the ${what} to the live-instance registry failed; the next refresh publishes it:`, err instanceof Error ? err.message : err);
+    });
+  }
+
+  private beginDrain(windowMs: number, opts: { paced: boolean; maxHoldMs?: number; preflight: { at: number; summary: TakerSummary } | null }): void {
     const now = Date.now();
     this.shedKeys = null;
     this.shed = null;
@@ -302,12 +449,78 @@ export class ApiProcessDrain {
     this.allowance = 1;
     this.lastTickAt = this.closingStartsAt;
     this.resetCounts();
+    this.reachedDrained = false;
+    this.beginPacing(opts.paced, opts.maxHoldMs, this.closingStartsAt);
+    if (opts.preflight) this.pacer?.noteRead(opts.preflight.at, opts.preflight.summary);
     this.setState('withdrawing');
     this.ensureTimer(DRAIN_TICK_MS);
+    this.readTakers();
   }
 
-  startShed(opts: { count: number; windowMs: number }): { started: boolean; status: DrainStatus } {
-    if (this.state === 'shutdown') throw new DrainRefusedError('shutting_down', 'the process is shutting down');
+  /** A new operation: a fresh pacer (or none), and no report of an earlier stop. */
+  private beginPacing(paced: boolean, maxHoldMs: number | undefined, from: number): void {
+    this.op += 1;
+    this.lastStop = null;
+    this.closingStopped = false;
+    this.readFailing = false;
+    this.maxHoldMs = clampMaxHoldMs(maxHoldMs);
+    this.pacer = paced && this.deps.takers ? new TakerPacer({ maxHoldMs: this.maxHoldMs }, from) : null;
+    this.lastVerdict = null;
+    this.noteHoldReason(null, null, true);
+  }
+
+  /** The operation ends: no more pacing, and a read still in flight is dropped. */
+  private endPacing(): void {
+    this.op += 1;
+    this.pacer = null;
+    this.lastVerdict = null;
+    this.noteHoldReason(null, null, true);
+  }
+
+  private modeNow(): 'drain' | 'shed' {
+    return this.state === 'shedding' ? 'shed' : 'drain';
+  }
+
+  /** `quiet`: the operation started or ended; no hold to log, only the metric to clear. */
+  private noteHoldReason(reason: HoldReason | null, takers?: Taker[] | null, quiet = false): void {
+    if (reason === this.holdReason) return;
+    const mode = this.modeNow();
+    if (!quiet && reason === null) console.log(`[apiDrain] ${mode}: the takers read clear; closes resume`);
+    else if (!quiet) console.warn(`[apiDrain] ${mode}: holding closes (${reason}; takers: ${describeTakers(takers)})`);
+    this.holdReason = reason;
+    this.deps.onHold?.(mode, reason);
+  }
+
+  /** Read the takers once, unless a read of this operation is in flight. A failure holds (the pacer sees no read). */
+  private readTakers(): void {
+    const takers = this.deps.takers;
+    if (!this.pacer || !takers || this.readInFlight === this.op) return;
+    const op = this.op;
+    const shedding = this.state === 'shedding';
+    this.readInFlight = op;
+    takers.read().then(
+      (peers) => {
+        if (op !== this.op || !this.pacer) return;
+        if (this.readFailing) console.warn('[apiDrain] the other processes\' load can be read again');
+        this.readFailing = false;
+        const all = shedding
+          ? [...peers, { instanceId: '(this process)', slot: '(this process)', status: 'ok', level: takers.ownLevel() }]
+          : peers;
+        this.pacer.noteRead(Date.now(), summarizePeers(all));
+      },
+      (err: unknown) => {
+        if (op !== this.op || !this.pacer) return;
+        if (!this.readFailing) console.warn('[apiDrain] reading the other processes\' load failed; closes hold until it can be read:', err instanceof Error ? err.message : err);
+        this.readFailing = true;
+        this.pacer.noteRead(Date.now(), null);
+      },
+    ).finally(() => {
+      if (this.readInFlight === op) this.readInFlight = null;
+    });
+  }
+
+  startShed(opts: { count: number; windowMs: number; maxHoldMs?: number }): { started: boolean; status: DrainStatus } {
+    if (this.state === 'shutdown' || this.frozen) throw new DrainRefusedError('shutting_down', 'the process is shutting down');
     if (this.isDraining()) throw new DrainRefusedError('draining', 'the process is draining');
     if (this.state === 'shedding') return { started: false, status: this.status() };
     const sockets = this.deps.sockets();
@@ -326,7 +539,9 @@ export class ApiProcessDrain {
     this.lastTickAt = now;
     this.resetCounts();
     this.setState('shedding');
+    this.beginPacing(true, opts.maxHoldMs, now);
     this.ensureTimer(DRAIN_TICK_MS);
+    this.readTakers();
     return { started: true, status: this.status() };
   }
 
@@ -336,20 +551,64 @@ export class ApiProcessDrain {
    * that still opens until {@link stop}. Returns how many it closed now.
    */
   closeAllForShutdown(): number {
+    this.frozen = true;
     this.shedKeys = null;
+    this.endPacing();
     this.setState('shutdown');
     const sockets = this.deps.sockets();
-    const rate = this.drainRate();
+    // With the takers known (refreshTakersForShutdown), what the weakest of
+    // them admits now; without them, as before (unit tests of the mechanics).
+    const rate = this.deps.takers ? Math.min(this.drainRate(), shutdownHintRate(this.shutdownSummary, this.deps.wsRatePerSec)) : this.drainRate();
     const spreadMs = rate > 0 ? Math.ceil((sockets.length / rate) * 1000) : DRAIN_MAX_RECONNECT_WITHIN_MS;
     const within = Math.min(DRAIN_MAX_RECONNECT_WITHIN_MS, Math.max(DRAIN_RECONNECT_WITHIN_MS, spreadMs));
+    if (sockets.length > 0 && spreadMs > DRAIN_MAX_RECONNECT_WITHIN_MS) {
+      console.warn(
+        `[apiDrain] shutdown: ${sockets.length} agent socket(s) left, more than the other processes admit in ${DRAIN_MAX_RECONNECT_WITHIN_MS / 1000} s `
+        + `(takers: ${describeTakers(this.shutdownSummary?.takers)}); closing them with the longest redial window. The agents they refuse back off and retry`,
+      );
+    }
     for (const socket of sockets) this.close(socket, within, 'shutdown');
     this.ensureTimer(SHUTDOWN_SWEEP_MS, true);
     return sockets.length;
   }
 
-  /** Resolves once no socket is left, or at `deadlineAt` (epoch ms), whichever is first. */
+  /** SIGTERM, first thing: no cancel, no new drain or shed; a drain that reaches its bound now stays withdrawn. */
+  freezeForShutdown(): void {
+    this.frozen = true;
+  }
+
+  /**
+   * SIGTERM, before the shutdown close: read the takers once, bounded by
+   * {@link SHUTDOWN_TAKERS_READ_TIMEOUT_MS}. A failed or late read leaves no
+   * view, and the close then gives the longest redial window.
+   */
+  async refreshTakersForShutdown(timeoutMs = SHUTDOWN_TAKERS_READ_TIMEOUT_MS): Promise<void> {
+    this.shutdownSummary = null;
+    const takers = this.deps.takers;
+    if (!takers) return;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const peers = await Promise.race([
+        takers.read(),
+        new Promise<null>((resolve) => {
+          timer = setTimeout(() => resolve(null), timeoutMs);
+          timer.unref?.();
+        }),
+      ]);
+      this.shutdownSummary = peers ? summarizePeers(peers) : null;
+    } catch (err) {
+      console.warn('[apiDrain] shutdown: the other processes\' load could not be read; their redial window is the longest:', err instanceof Error ? err.message : err);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Resolves once no socket is left, at `deadlineAt` (epoch ms), or once the
+   * drain no longer closes (cancelled, or stopped at its hold bound), whichever is first.
+   */
   async waitUntilEmpty(deadlineAt: number): Promise<void> {
-    while (this.deps.sockets().length > 0 && Date.now() < deadlineAt) {
+    while (this.deps.sockets().length > 0 && Date.now() < deadlineAt && this.isDraining() && !this.closingStopped) {
       await new Promise<void>((resolve) => {
         const t = setTimeout(resolve, Math.min(DRAIN_TICK_MS, Math.max(0, deadlineAt - Date.now())));
         t.unref?.();
@@ -373,7 +632,7 @@ export class ApiProcessDrain {
   status(): DrainStatus {
     const sockets = this.deps.sockets().length;
     const pendingTeardown = this.deps.pendingTeardown();
-    const rate = this.state === 'shedding' ? this.safeRate(this.deps.survivors + 1) : this.drainRate();
+    const rate = this.currentRate(this.state === 'shedding');
     let expectedDoneBy: string | null = null;
     if (this.startedAt !== null && (this.state === 'withdrawing' || this.state === 'draining' || this.state === 'shedding')) {
       const left = this.state === 'shedding' && this.shed ? this.shed.requested - this.shed.closed : sockets;
@@ -395,8 +654,27 @@ export class ApiProcessDrain {
       startedAt: this.startedAt === null ? null : new Date(this.startedAt).toISOString(),
       expectedDoneBy,
       safeRatePerSec: rate,
+      hold: this.pacer && this.lastVerdict
+        ? {
+          held: this.lastVerdict.hold,
+          reason: this.lastVerdict.reason,
+          heldMs: this.lastVerdict.heldMs,
+          maxHoldMs: this.maxHoldMs,
+          takers: this.lastVerdict.summary?.takers ?? null,
+        }
+        : this.pacer
+          ? { held: true, reason: 'resume_dwell', heldMs: 0, maxHoldMs: this.maxHoldMs, takers: null }
+          : null,
+      lastStop: this.lastStop,
       shed: this.shed ? { ...this.shed, remaining: this.shed.requested - this.shed.closed } : null,
     };
+  }
+
+  /** The close rate now: the configured one, or, while paced on a current read of the takers, theirs. */
+  private currentRate(shedding: boolean): number {
+    const configured = shedding ? this.safeRate(this.deps.survivors + 1) : this.drainRate();
+    const summary = this.pacer?.currentSummary(Date.now());
+    return summary ? takerRate(summary, this.deps.wsRatePerSec, configured) : configured;
   }
 
   private setState(next: DrainState): void {
@@ -460,25 +738,49 @@ export class ApiProcessDrain {
       this.stop();
       return;
     }
+    // One read of the takers a tick; its answer is used from the next tick on.
+    this.readTakers();
     if (now < this.closingStartsAt) return;
     if (this.state === 'withdrawing') this.setState('draining');
+    // Stopped at the bound during the shutdown wait: the shutdown close takes the rest.
+    if (this.closingStopped) return;
 
     const shedding = this.state === 'shedding';
-    const rate = shedding ? this.safeRate(this.deps.survivors + 1) : this.drainRate();
-    // Fractional rates carry over between ticks; at most one second is banked.
-    this.allowance = Math.min(Math.max(1, rate), this.allowance + ((now - this.lastTickAt) / 1000) * rate);
-    this.lastTickAt = now;
-
     const keys = this.shedKeys;
     const candidates = keys ? this.deps.sockets().filter((s) => keys.has(s.key)) : this.deps.sockets();
     const shedLeft = this.shed ? this.shed.requested - this.shed.closed : 0;
     const excess = shedding ? Math.min(shedLeft, candidates.length) : candidates.length;
     if (excess === 0) {
       if (shedding) this.finishShed();
-      else this.setState('drained');
+      else {
+        this.setState('drained');
+        // A finished drain is never held, so it never stops at a bound by
+        // itself: a late socket closes at the configured rate.
+        if (!this.reachedDrained) this.endPacing();
+        this.reachedDrained = true;
+      }
       return;
     }
     if (this.state === 'drained') this.setState('draining');
+
+    if (this.pacer) {
+      const verdict = this.pacer.step(now);
+      this.lastVerdict = verdict;
+      this.noteHoldReason(verdict.reason, verdict.summary?.takers);
+      if (verdict.hold) {
+        // Nothing closes and nothing accrues; the window moves with the hold.
+        const held = Math.max(0, now - this.lastTickAt);
+        this.deadline += held;
+        this.lastTickAt = now;
+        if (held > 0) this.deps.onHeld?.(shedding ? 'shed' : 'drain', held / 1000);
+        if (verdict.limit) this.stopAtHoldLimit(verdict, shedding, excess);
+        return;
+      }
+    }
+    const rate = this.currentRate(shedding);
+    // Fractional rates carry over between ticks; at most one second is banked.
+    this.allowance = Math.min(Math.max(1, rate), this.allowance + ((now - this.lastTickAt) / 1000) * rate);
+    this.lastTickAt = now;
     // An even share of what is left for this tick and every later one before
     // the deadline, carried over in fractions so a few sockets spread over the
     // whole window; capped by the safe rate.
@@ -500,8 +802,50 @@ export class ApiProcessDrain {
 
   private finishShed(): void {
     this.shedKeys = null;
+    this.endPacing();
     this.setState('idle');
     this.stop();
+  }
+
+  /**
+   * The held time reached its bound: stop, and say so. Nothing more closes and
+   * nothing is forced. A drain returns the process to serving, as cancel does
+   * (withdrawn, all of its agents' requests stay on the takers that cannot
+   * take more), except during the shutdown wait, where it stays withdrawn and
+   * the shutdown close takes the rest. Runs inside a tick: no request runs
+   * between the decision and the change.
+   */
+  private stopAtHoldLimit(verdict: PacerVerdict, shedding: boolean, remaining: number): void {
+    const mode = shedding ? 'shed' : 'drain';
+    this.lastStop = {
+      reason: 'hold_limit',
+      limit: verdict.limit!,
+      holdReason: verdict.reason ?? 'registry_unreadable',
+      mode,
+      startedAt: new Date(this.startedAt ?? Date.now()).toISOString(),
+      at: new Date().toISOString(),
+      closed: shedding && this.shed ? this.shed.closed : this.closed,
+      remaining,
+      heldMs: verdict.heldMs,
+    };
+    console.error(
+      `[apiDrain] ${mode} stopped: closes were held ${Math.round(verdict.heldMs / 1000)} s (${verdict.limit} limit; ${verdict.reason}; `
+      + `takers: ${describeTakers(verdict.summary?.takers)}); ${remaining} socket(s) not closed. `
+      + (shedding ? 'The shed ended short.' : this.frozen ? 'The shutdown closes the rest.' : 'This process serves again.'),
+    );
+    this.deps.onHoldLimit?.(mode);
+    if (shedding) {
+      this.finishShed();
+      return;
+    }
+    if (this.frozen) {
+      this.endPacing();
+      this.closingStopped = true;
+      return;
+    }
+    this.stop();
+    this.endPacing();
+    this.returnToServing('stop at the hold bound');
   }
 }
 
@@ -524,17 +868,23 @@ export function getApiProcessDrain(): ApiProcessDrain | null {
 
 /**
  * SIGTERM (index.ts shutdownRuntime), first thing: a drain that is running
- * finishes, for up to `waitMs`, then every socket left is closed at once.
+ * finishes, paced and held as usual, for up to `waitMs` (less when it stops at
+ * its hold bound), then every socket left is closed at once with a redial
+ * window sized for the takers' current state (one read, bounded at
+ * {@link SHUTDOWN_TAKERS_READ_TIMEOUT_MS}).
  * Returns how many that closed, or null with no API slots configured (no
  * drain installed), where shutdown is main's.
  */
 export async function closeAgentSocketsForShutdown(waitMs: number): Promise<number | null> {
   const drain = runtime;
   if (!drain) return null;
+  drain.freezeForShutdown();
+  const deadlineAt = Date.now() + waitMs;
   if (drain.isDraining()) {
     console.log('[shutdown] waiting for the operator drain to finish');
-    await drain.waitUntilEmpty(Date.now() + waitMs);
+    await drain.waitUntilEmpty(deadlineAt);
   }
+  await drain.refreshTakersForShutdown();
   return drain.closeAllForShutdown();
 }
 
