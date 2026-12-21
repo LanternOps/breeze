@@ -4055,6 +4055,34 @@ describe('BREEZE_API_SLOTS (#13656 W3a2)', () => {
   });
 });
 
+describe('BREEZE_API_DRAIN_TOKEN (#14262)', () => {
+  // Proxy headers off: the trusted-proxy list rule for slots is tested on its own below.
+  const slots = {
+    BREEZE_INSTANCE_SLOT: 'api-1', BREEZE_REMOTE_TICKET_V3: 'true', BREEZE_API_SLOTS: 'api-1,api-2',
+    TRUST_PROXY_HEADERS: 'false',
+  };
+
+  it.each<[string, string]>([
+    ['too short to be a secret', 'short-drain-token'],
+    ['31 characters', 'a'.repeat(31)],
+    ['whitespace inside', `${'a'.repeat(20)} ${'b'.repeat(20)}`],
+  ])('refuses boot with a token %s', (_name, token) => {
+    withEnv({ ...validEnv, ...slots, BREEZE_API_DRAIN_TOKEN: token }, () => {
+      expect(() => validateConfig()).toThrow(/BREEZE_API_DRAIN_TOKEN must be at least 32 characters/);
+    });
+  });
+
+  it.each<Record<string, string>>([
+    { ...slots }, { ...slots, BREEZE_API_DRAIN_TOKEN: '' }, { ...slots, BREEZE_API_DRAIN_TOKEN: 'x'.repeat(32) },
+    // One process: the token is never read, and a set one changes nothing (main).
+    { BREEZE_API_DRAIN_TOKEN: 'x'.repeat(48) }, { BREEZE_API_DRAIN_TOKEN: 'short' },
+  ])('accepts %j', (env) => {
+    withEnv({ ...validEnv, ...env }, () => {
+      expect(() => validateConfig()).not.toThrow();
+    });
+  });
+});
+
 describe('trusted-proxy list with BREEZE_API_SLOTS (#13656 W5b)', () => {
   const slots = { BREEZE_INSTANCE_SLOT: 'api-1', BREEZE_REMOTE_TICKET_V3: 'true', BREEZE_API_SLOTS: 'api-1,api-2' };
 

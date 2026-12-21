@@ -22,6 +22,7 @@ const DOCKER_SPAWN_TIMEOUT_MS = 60_000;
 const OVERRIDE_ONLY_ENV = [
   'BREEZE_API_SLOTS', 'BREEZE_INSTANCE_SLOT', 'BREEZE_AI_SLOT', 'BREEZE_REMOTE_TICKET_V3',
   'SOFTWARE_UPLOAD_DIR', 'SOFTWARE_UPLOAD_DIR_SHARED', 'SCREENSHOT_STORAGE_DIR', 'AI_TRANSCRIPT_DIR_SHARED',
+  'BREEZE_API_DRAIN_TOKEN',
 ];
 
 interface RenderedService {
@@ -273,12 +274,36 @@ describe('deploy/docker-compose.multi-api.yml (#14260)', () => {
   it('keeps every other property of the shipped `api` service on each API process', () => {
     for (const name of ['api', 'api-2']) {
       const service = project.services[name]!;
-      for (const key of ['healthcheck', 'cap_drop', 'security_opt', 'tmpfs', 'secrets', 'stop_grace_period', 'restart'] as const) {
+      for (const key of ['healthcheck', 'cap_drop', 'security_opt', 'tmpfs', 'secrets', 'restart'] as const) {
         expect(service[key], `${name}.${key}`).toEqual(base.services.api![key]);
       }
       expect(service.ports ?? [], name).toEqual([]);
       for (const volume of base.services.api!.volumes!) expect(service.volumes, name).toContainEqual(volume);
     }
+  });
+
+  // #14262 (W5c): SIGTERM lets a running operator drain finish (index.ts
+  // SHUTDOWN_DRAIN_WAIT_MS, 300 s) before the shutdown phases (the shipped
+  // 90 s budget, services/shutdownPhases.ts). Only the override waits that long.
+  it('gives every API process a stop grace that covers a running drain and the shutdown after it', () => {
+    const seconds = (value: string | undefined) => {
+      const m = /^(?:(\d+)m)?(?:(\d+)s)?$/.exec(value ?? '');
+      return m ? Number(m[1] ?? 0) * 60 + Number(m[2] ?? 0) : NaN;
+    };
+    expect(seconds(base.services.api!.stop_grace_period)).toBe(90);
+    for (const name of ['api', 'api-2']) {
+      expect(seconds(project.services[name]!.stop_grace_period), name).toBeGreaterThanOrEqual(300 + 90);
+    }
+    expect(seconds(project.services.worker!.stop_grace_period)).toBe(90);
+  });
+
+  it('passes the drain token to every API process and to nothing else (#14262)', () => {
+    const withToken = render(['docker-compose.yml', OVERRIDE], { BREEZE_API_DRAIN_TOKEN: 'x'.repeat(48) });
+    for (const name of ['api', 'api-2']) expect(withToken.services[name]!.environment!.BREEZE_API_DRAIN_TOKEN, name).toBe('x'.repeat(48));
+    for (const [name, service] of Object.entries(withToken.services)) {
+      if (!['api', 'api-2'].includes(name)) expect(service.environment ?? {}, name).not.toHaveProperty('BREEZE_API_DRAIN_TOKEN');
+    }
+    expect(project.services.api!.environment!.BREEZE_API_DRAIN_TOKEN).toBe('');
   });
 
   it('changes no shipped service but api, the proxy and the database (the worker is opt-in in the base)', () => {

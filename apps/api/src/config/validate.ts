@@ -1110,6 +1110,9 @@ const envObjectSchema = z
     BREEZE_API_SLOTS: z.string().optional(),
     // The slot that serves AI sessions (#13656 W4d). Read by breezeAiSlot() in env.ts.
     BREEZE_AI_SLOT: z.string().optional(),
+    // The deployment secret of the operator drain routes (#14262,
+    // routes/apiProcessDrain.ts). Unset: those routes are not there.
+    BREEZE_API_DRAIN_TOKEN: z.string().optional(),
 
     // M365 Tier-3 write-action AI tools (the ten M365_HEADLESS_ACTIONS tools, e.g. m365_disable_user)
     // and the action-intents release worker's headless dispatch. Dark by
@@ -3076,6 +3079,16 @@ const envSchema = envObjectSchema
         message:
           'BREEZE_REMOTE_TICKET_V3 must be a boolean (true/false, 1/0, yes/no, on/off) when set. ' +
           'Defaults to false (viewer tickets are minted in the V2 format).',
+      });
+    }
+    // #14262: a token a deploy tool could guess is refused, not silently ignored.
+    // Read only with API slots configured (one process has no drain), so only checked then.
+    const drainToken = (data.BREEZE_API_DRAIN_TOKEN ?? '').trim();
+    if (drainToken && splitApiSlots(data.BREEZE_API_SLOTS).length > 0 && (drainToken.length < 32 || /\s/.test(drainToken))) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['BREEZE_API_DRAIN_TOKEN'],
+        message: 'BREEZE_API_DRAIN_TOKEN must be at least 32 characters with no whitespace when set (for example `openssl rand -hex 32`).',
       });
     }
     // #13656 W3a2. Slot URLs are followed by browsers and viewers, so a list

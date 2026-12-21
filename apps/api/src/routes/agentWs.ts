@@ -170,6 +170,7 @@ import {
   type OrphanedResultExpectation,
 } from '../services/orphanedResultExpectations';
 import { beginOfflineTransition } from '../services/admission/admissionRuntime';
+import { DRAIN_CLOSE_CODE, DRAIN_CLOSE_REASON, type DrainableSocket } from '../services/apiProcessDrain';
 import type { WsSetupSlot } from '../services/admission/wsUpgradeGate';
 import { breezeRole } from '../config/env';
 import { partnerTrustMode } from '../config/partnerTrustMode';
@@ -412,6 +413,14 @@ interface ActiveAgentConnection {
 
 // Store active WebSocket connections and their connect-time trust snapshot by agentId.
 const activeConnections = new Map<string, ActiveAgentConnection>();
+
+/**
+ * Sockets an operator drain closed (#14262, services/apiProcessDrain.ts). The
+ * agent was told when to come back, so their close or error leaves the
+ * offline flip to the offline detector, as admission does under load: the
+ * lease is still released at once. Weak: an entry goes with its socket.
+ */
+const drainedSockets = new WeakSet<WSContext>();
 
 const PARTNER_TRUST_CHANGED_CHANNEL = 'partner-trust:changed';
 let partnerTrustSubscriber: Redis | null = null;
@@ -3477,7 +3486,12 @@ function buildAgentWsHandlers(agentId: string, preValidatedAgent: AgentDbContext
     // always at level 1+, and past a small in-flight cap at level 0, so a
     // planned drain's own writes cannot escalate the level (#9520). The lease
     // is released either way, so command routing treats the agent as gone.
-    admitOfflineWrite: (kind) => (agentDb ? beginOfflineTransition(kind) : null),
+    // #14262: a drained socket's agent redials within its hint; writing it
+    // offline would flap every device of a rolling deploy and fire their
+    // device.offline effects. A restart without a drain does not either.
+    admitOfflineWrite: (kind) => (openedWs !== null && drainedSockets.has(openedWs)
+      ? null
+      : (agentDb ? beginOfflineTransition(kind) : null)),
     readStatus: async (kind) => {
       const [current] = await runWithAgentDbAccess(`agentWs.${kind === 'close' ? 'onClose' : 'onError'}.markOffline`, () =>
         withDbTransaction(() => db
@@ -6233,6 +6247,49 @@ function liveSocketToken(agentId: string): string | null {
 /**
  * Get all connected agent IDs
  */
+/**
+ * The agent sockets an operator drain may close (#14262): every installed
+ * socket that is not already closing itself (superseded or revoked).
+ */
+export function listDrainableAgentSockets(): Array<Omit<DrainableSocket, 'holdsSessions'>> {
+  const sockets: Array<Omit<DrainableSocket, 'holdsSessions'>> = [];
+  for (const [agentId, conn] of activeConnections) {
+    if (conn.superseded || conn.credentialRevoked) continue;
+    const ws = conn.ws;
+    sockets.push({ key: conn.connectionToken, agentId, drain: (within) => drainAgentSocket(ws, within) });
+  }
+  return sockets;
+}
+
+/**
+ * Marks the socket drained, sends the drain frame (agent/internal/websocket/
+ * drain.go), then closes with 1001. `hinted` only when the socket was OPEN and
+ * the write did not throw: a frame that may not have left is not counted. A
+ * close that throws unmarks the socket (its later close writes offline as
+ * usual) and reports `closed: false`, so the drain tries it again.
+ */
+function drainAgentSocket(ws: WSContext, reconnectWithinMs: number): { hinted: boolean; closed: boolean } {
+  drainedSockets.add(ws);
+  let hinted = false;
+  if (ws.readyState === WS_READY_STATE_OPEN) {
+    try {
+      ws.send(JSON.stringify({ type: 'drain', reconnectWithinMs, reason: DRAIN_CLOSE_REASON }));
+      hinted = true;
+    } catch (err) {
+      // Closed under us: the close below still runs; the frame is not counted.
+      console.warn('[AgentWs] drain frame not written:', err instanceof Error ? err.message : err);
+    }
+  }
+  try {
+    ws.close(DRAIN_CLOSE_CODE, DRAIN_CLOSE_REASON);
+  } catch (err) {
+    drainedSockets.delete(ws);
+    console.error('[AgentWs] drain close failed:', err instanceof Error ? err.message : err);
+    return { hinted, closed: false };
+  }
+  return { hinted, closed: true };
+}
+
 export function getConnectedAgentIds(): string[] {
   return Array.from(activeConnections.keys());
 }

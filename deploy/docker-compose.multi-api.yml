@@ -75,9 +75,21 @@
 # by hand: `caddy reload --config /tmp/Caddyfile --adapter caddyfile`;
 # reloading /etc/caddy/Caddyfile would drop the slot routes and the pool.
 #
-# Not in this file yet: a rolling deploy that drains a process first (W5c). A
-# `docker compose up -d` after an upgrade recreates each API container without
-# a drain, as with one process.
+#   BREEZE_API_DRAIN_TOKEN   the secret of the operator drain (#14262), at least
+#                            32 characters (`openssl rand -hex 32`). Unset: no
+#                            drain, and a deploy recreates each API container
+#                            as with one process. It never leaves the containers:
+#                            the drain is called inside the one it empties.
+#
+# Rolling deploy, one process at a time (docs/agents/merge-and-deploy.md has the
+# full loop, and the rebalance after it):
+#   docker compose ... exec -T api-2 node dist/scripts/api-drain.cjs drain --wait
+#   docker compose ... up -d --no-deps api-2
+# The drain withdraws the process from the proxy, then closes its agent sockets
+# over 5 minutes, paced so the other processes admit every agent; each agent is
+# told when to come back. A process that is stopped while it drains finishes
+# the drain first (up to 5 minutes, hence the 7-minute stop grace below); one
+# stopped without a drain closes its sockets at once, before its database pool.
 
 # Every API process: the shipped `api` service plus these.
 x-api-process-env: &api-process-env
@@ -87,6 +99,8 @@ x-api-process-env: &api-process-env
   BREEZE_REMOTE_TICKET_V3: "true"
   BREEZE_API_SLOTS: &api-slots ${BREEZE_API_SLOTS:-api-1,api-2}
   BREEZE_AI_SLOT: &ai-slot ${BREEZE_AI_SLOT:-}
+  # The operator drain (#14262); empty leaves its routes off.
+  BREEZE_API_DRAIN_TOKEN: ${BREEZE_API_DRAIN_TOKEN:-}
   # Per-host shared storage (#14253): what one process writes, another reads.
   SOFTWARE_UPLOAD_DIR: /var/lib/breeze-shared/uploads
   SOFTWARE_UPLOAD_DIR_SHARED: "true"
@@ -106,6 +120,7 @@ x-api-process: &api-process
     <<: *api-process-env
   volumes:
     - api_shared:/var/lib/breeze-shared
+  stop_grace_period: &api-stop-grace 7m
   depends_on:
     api-shared-init:
       condition: service_completed_successfully
@@ -124,6 +139,9 @@ services:
       BREEZE_INSTANCE_SLOT: api-1
     volumes:
       - api_shared:/var/lib/breeze-shared
+    # A stop during an operator drain lets it finish (index.ts
+    # SHUTDOWN_DRAIN_WAIT_MS, 5 minutes) before the 90-second shutdown.
+    stop_grace_period: *api-stop-grace
     depends_on:
       api-shared-init:
         condition: service_completed_successfully

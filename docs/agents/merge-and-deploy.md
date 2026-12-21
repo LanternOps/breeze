@@ -148,6 +148,53 @@ ssh root@<droplet> "cd /opt/breeze && set -a && . ./.env && set +a && \
 # every line must be OK; any SKEW means that service was never rolled.
 ```
 
+### Several API processes (multi-API override, #14262)
+
+Where `.env` sets `BREEZE_API_SLOTS` and the stack runs `deploy/docker-compose.multi-api.yml`, the line above is wrong twice: it names only `api` (slot `api-1`), so `api-2..N` stay on the old image, and a plain `up -d` recreates every API process together, which drops every agent socket at once and boots several versions concurrently (#14378 items 1 and 2 are not fixed for that). Roll one process at a time with the server-paced drain instead. `BREEZE_API_DRAIN_TOKEN` must be set (at least 32 characters); without it the drain answers 404 and the loop stops.
+
+```bash
+ssh root@<droplet> 'cd /opt/breeze && set -a && . ./.env && set +a && \
+  DC="docker compose -f docker-compose.yml -f deploy/docker-compose.multi-api.yml" && \
+  svc() { [ "$1" = api-1 ] && echo api || echo "$1"; } && \
+  SLOTS=$(echo "$BREEZE_API_SLOTS" | tr ", " "\n\n" | grep .) && \
+  AI=${BREEZE_AI_SLOT:-$(echo "$SLOTS" | head -n1)} && \
+  ORDER="$(echo "$SLOTS" | grep -vx "$AI") $AI" && \
+  $DC pull api worker web portal && \
+  undrain() { $DC exec -T $(svc $1) node dist/scripts/api-drain.cjs cancel; } && \
+  for s in $ORDER; do \
+    for o in $SLOTS; do [ "$o" = "$s" ] || [ "$($DC exec -T $(svc $o) wget -qO- http://127.0.0.1:3001/health/serving 2>/dev/null)" = "{\"status\":\"ok\"}" ] \
+      || { echo "STOP: $o is not serving; $s would have nowhere to send its agents"; exit 1; }; done; \
+    $DC exec -T $(svc $s) node dist/scripts/api-drain.cjs drain --wait \
+      || { undrain $s; echo "STOP: drain of $s did not finish; cancelled, $s serves again"; exit 1; }; \
+    $DC up -d --no-deps $(svc $s) || { undrain $s; echo "STOP: $s was not replaced; cancelled if it still runs"; exit 1; }; \
+    ok=; for i in $(seq 1 120); do [ "$($DC exec -T $(svc $s) wget -qO- http://127.0.0.1:3001/health/serving 2>/dev/null)" = "{\"status\":\"ok\"}" ] && { ok=1; break; }; sleep 5; done; \
+    [ -n "$ok" ] || { echo "STOP: $s did not come back serving within 10 minutes"; exit 1; }; \
+    sleep 12; \
+  done && \
+  $DC up -d --no-deps worker web portal'
+```
+
+- **Order:** the AI slot goes last, so AI sessions are cut once. Before each drain the loop checks that every other process answers `/health/serving` `ok` (not `/ready`, which stays 200 on a draining process): a drain sends its agents to them. With two processes the other one carries every agent while one drains; size for N−1 (spec W5c's "start the replacement capacity first" does not apply to fixed slots).
+- **The last serving process is not drained.** The API refuses a drain (409 `last_serving_process`, nothing changes) while no other live process serves, read from the live-instance registry, and refuses it (409 `serving_state_unknown`) when Redis cannot answer. `drain --force` overrides both and is recorded in the audit row: only for a deliberate full stop. The registry knows a process serves from its last refresh, so a process that crashed still counts for up to 30 s (its key's lifetime); the loop's own `/health/serving` check of every other slot covers that, and its `sleep 12` gives a restarted process one refresh before the next drain reads it.
+- **Restart or cancel to undrain.** A drained process stays out of the proxy until it is restarted or cancelled: `$DC exec -T <service> node dist/scripts/api-drain.cjs cancel` stops a drain, finished or not, and the process serves again (it holds few agents until a rebalance). The loop cancels on any failed step and stops.
+- **What a drain does:** `/health/serving` answers 503 at once, the proxy ejects the process within about 6 s, then the agents get a drain frame with their redial window and a 1001 close, in batches spread over 5 minutes and never faster than half of what the other processes' socket accept limits admit. `drain --wait` prints progress and exits 0 when the process holds no agent socket and no remote-session stop is pending, 2 one minute after the end the process expected (then the loop stops: find out why before you stop a process that still holds agents). Remote sessions on the process end as on any move, after its other agents.
+- **Stopping a draining process** lets the drain finish first, up to 5 minutes (the override's stop grace is 7 minutes). A process stopped without a drain closes its sockets at once, with a redial window sized for the others, before its database pool closes.
+- **Rebalance afterwards.** Agent sockets are long-lived, so the process restarted last ends with none. Read each process's count, then shed `count - min` from each process above the minimum, one process at a time; the proxy's round robin spreads them over every process, the empty one included:
+
+```bash
+ssh root@<droplet> 'cd /opt/breeze && set -a && . ./.env && set +a && \
+  DC="docker compose -f docker-compose.yml -f deploy/docker-compose.multi-api.yml" && \
+  svc() { [ "$1" = api-1 ] && echo api || echo "$1"; } && \
+  SLOTS=$(echo "$BREEZE_API_SLOTS" | tr ", " "\n\n" | grep .) && \
+  for s in $SLOTS; do echo "$s $($DC exec -T $(svc $s) node dist/scripts/api-drain.cjs status | sed -n "s/.*\"sockets\":\([0-9]*\).*/\1/p")"; done > /tmp/counts && \
+  MIN=$(awk "{print \$2}" /tmp/counts | sort -n | head -n1) && \
+  while read -r s n; do [ "$n" -gt "$MIN" ] && $DC exec -T $(svc $s) node dist/scripts/api-drain.cjs shed $((n - MIN)) --wait </dev/null; done < /tmp/counts; \
+  cat /tmp/counts'
+```
+
+- **Parity covers every slot.** The `docker ps` check below lists every container of the image, `breeze-api-2..N` included; also confirm that each slot runs at all: `for s in $SLOTS; do docker ps --format "{{.Names}}" | grep -qx "breeze-$( [ $s = api-1 ] && echo api || echo $s)" || echo "MISSING $s"; done` must print nothing.
+- **Rollback** is the same loop with the previous `BREEZE_VERSION`. Without a drain token the loop cannot drain; a plain `up -d` then behaves as before this section existed.
+
 **Assert every promoted agent slot is still downloadable (#12843).** Hosted runs `AGENT_AUTO_PROMOTE=false`, so after a deploy the promoted release is the *previous* one while the binaries volume holds only the new build. The Windows install command pins its download to the promoted version, so that download must be served from the kept copy in object storage (`agent/versions/<version>/`). A release synced before the kept copies existed has none, and new installs 409 until you promote. Run from anywhere:
 
 ```bash
