@@ -30,6 +30,7 @@ import {
 import { canManagePartnerWidePolicies } from './partnerWideAccess';
 import {
   auditSoftwarePolicyToolEvent,
+  auditToolDisarmCancel,
   summarizeEnforcementChange,
   AI_AUTO_INSTALL_REFUSAL_MESSAGE,
   remediationOptionsArmsAutoInstall,
@@ -54,7 +55,7 @@ import {
 import { resolveWritableToolOrgId } from './aiToolWriteOrg';
 import { managedOrgRefusal } from './unassignedPool/protectedOrg';
 import { ERROR_CODES, ruleKeyModeIssues, type SoftwarePolicyRuleMode } from '@breeze/shared';
-import { protectedAutoRemoveRefusal, SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE, willBeArmedForRemoval, type SoftwarePolicyRemovalArmingPatch, type SoftwarePolicyRemovalArmingState } from './softwarePolicyRemovalArming';
+import { disarmsRemoval, protectedAutoRemoveRefusal, SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE, willBeArmedForRemoval, type SoftwarePolicyRemovalArmingPatch, type SoftwarePolicyRemovalArmingState } from './softwarePolicyRemovalArming';
 import type { ToolExecutionContext } from './toolExecutionContext';
 
 /**
@@ -733,9 +734,25 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
             eq(softwarePolicies.id, existing.id),
             eq(softwarePolicies.approvalGeneration, existing.approvalGeneration),
           ))
-          .returning({ id: softwarePolicies.id });
+          .returning({
+            mode: softwarePolicies.mode,
+            enforceMode: softwarePolicies.enforceMode,
+            isActive: softwarePolicies.isActive,
+            rules: softwarePolicies.rules,
+            remediationOptions: softwarePolicies.remediationOptions,
+          });
         if (written.length === 0) {
           return JSON.stringify({ error: SOFTWARE_POLICY_CHANGED_MESSAGE, code: SOFTWARE_POLICY_CHANGED_CODE });
+        }
+        // #14736: as the REST PATCH, the titles this save stopped removing lose
+        // their queued automatic uninstalls, in the tool call's transaction
+        // (safeHandler's savepoint). Loaded on use: it pulls the schema barrel.
+        let disarmCancel = { names: [] as string[], cancelled: 0 };
+        if (disarmsRemoval(existing, written[0]!)) {
+          const { cancelDisarmedPolicyUninstalls } = await import('./softwarePolicyUninstallCancel');
+          disarmCancel = await cancelDisarmedPolicyUninstalls({
+            policy: existing, before: existing, after: written[0]!, reason: 'policy_update',
+          });
         }
 
         auditSoftwarePolicyToolEvent(auth, 'manage_software_policies', {
@@ -754,6 +771,13 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
             ...summarizeEnforcementChange(input),
           },
         });
+        if (disarmCancel.cancelled > 0) auditToolDisarmCancel(
+          auth,
+          'manage_software_policies',
+          { ...existing, name: (updates.name as string | undefined) ?? existing.name },
+          'policy_update',
+          disarmCancel,
+        );
 
         return JSON.stringify({ success: true, message: `Software policy "${existing.name}" updated` });
       }

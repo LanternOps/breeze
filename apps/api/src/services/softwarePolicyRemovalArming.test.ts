@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { protectedAutoRemoveRefusal, willBeArmedForRemoval } from './softwarePolicyRemovalArming';
+import { disarmsRemoval, protectedAutoRemoveRefusal, rulesArmedForRemoval, willBeArmedForRemoval } from './softwarePolicyRemovalArming';
 
 const flagged = { software: [{ name: 'Example Toolbar', vendor: 'Example', autoRemove: true }] };
 const stored = { mode: 'blocklist', enforceMode: true, isActive: true, rules: flagged };
@@ -28,6 +28,46 @@ describe('willBeArmedForRemoval (#8959)', () => {
     expect(willBeArmedForRemoval(stored, { rules: { software: [{ name: 'EXAMPLE TOOLBAR', vendor: 'example', autoRemove: true }] } })).toBe(false);
     expect(willBeArmedForRemoval(stored, { enforceMode: false })).toBe(false);
     expect(willBeArmedForRemoval(stored, {})).toBe(false);
+  });
+});
+
+describe('rulesArmedForRemoval (#14736)', () => {
+  const rules = { software: [{ name: 'Flagged', autoRemove: true }, { name: 'Plain' }] };
+  const enforced = { mode: 'blocklist', enforceMode: true, isActive: true, rules, remediationOptions: null };
+  const names = (state: Parameters<typeof rulesArmedForRemoval>[0]) => rulesArmedForRemoval(state).map((rule) => rule.name);
+
+  it('an enforced active blocklist arms its autoRemove rules only', () => {
+    expect(names(enforced)).toEqual(['Flagged']);
+  });
+  it('the list-wide automatic uninstall arms every rule', () => {
+    expect(names({ ...enforced, remediationOptions: { autoUninstall: true } })).toEqual(['Flagged', 'Plain']);
+  });
+  it('nothing is armed when the list is inactive, unenforced, or not a blocklist', () => {
+    const listWide = { ...enforced, remediationOptions: { autoUninstall: true } };
+    expect(names({ ...listWide, isActive: false })).toEqual([]);
+    expect(names({ ...listWide, enforceMode: false })).toEqual([]);
+    expect(names({ ...listWide, mode: 'allowlist' })).toEqual([]);
+    expect(names({ ...listWide, mode: 'audit' })).toEqual([]);
+  });
+});
+
+describe('disarmsRemoval (#14736)', () => {
+  const before = { mode: 'blocklist', enforceMode: true, isActive: true, remediationOptions: null, rules: flagged };
+  it('clearing the flag, deleting the rule, deactivating or unenforcing the list disarms', () => {
+    expect(disarmsRemoval(before, { ...before, rules: { software: [{ name: 'Example Toolbar', vendor: 'Example' }] } })).toBe(true);
+    expect(disarmsRemoval(before, { ...before, rules: { software: [] } })).toBe(true);
+    expect(disarmsRemoval(before, { ...before, isActive: false })).toBe(true);
+    expect(disarmsRemoval(before, { ...before, enforceMode: false })).toBe(true);
+  });
+  it('the list-wide option turned off disarms the rules only it armed', () => {
+    const listWide = { ...before, remediationOptions: { autoUninstall: true }, rules: { software: [{ name: 'Plain' }] } };
+    expect(disarmsRemoval(listWide, { ...listWide, remediationOptions: { autoUninstall: false } })).toBe(true);
+    expect(disarmsRemoval({ ...before, remediationOptions: { autoUninstall: true } }, before)).toBe(false);
+  });
+  it('a rename, a case-only change or a list that was never armed disarms nothing', () => {
+    expect(disarmsRemoval(before, { ...before })).toBe(false);
+    expect(disarmsRemoval(before, { ...before, rules: { software: [{ name: 'EXAMPLE TOOLBAR', vendor: 'example', autoRemove: true }] } })).toBe(false);
+    expect(disarmsRemoval({ ...before, enforceMode: false }, { ...before, isActive: false })).toBe(false);
   });
 });
 
