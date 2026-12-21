@@ -12,6 +12,7 @@ import { AllOrgsBadge, PartnerGroupMembers } from "./PartnerGroupDetails";
 import { GroupEvaluationStatus, useGroupRefresh, type GroupEvaluation } from "./GroupEvaluationStatus";
 import { usePartnerGroupCapabilities, groupApiErrorMessage, type GroupOwnerScope } from "./partnerGroups";
 import { DeviceGroupFormDialog } from "./DeviceGroupFormDialog";
+import { DeviceGroupReportUsage } from "./DeviceGroupReportUsage";
 import { UnconvertedSavedFilters } from "./UnconvertedSavedFilters";
 import { ActionMenu } from "../shared/ActionMenu";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
@@ -528,47 +529,47 @@ export default function DeviceGroupsPage() {
     setSubmitting(true);
     setFormError(undefined);
     try {
-      const response = await fetchWithAuth(
-        `/device-groups/${selectedGroup.id}`,
-        {
+      await runAction({
+        request: () => fetchWithAuth(`/device-groups/${selectedGroup.id}`, {
           method: "DELETE",
           body: JSON.stringify({
             reassignGroupId: selectedGroup.ownerScope === "partner" ? null : deleteReassignGroupId || null,
           }),
-        },
-      );
-
-      if (!response.ok) {
-        const errorBody = await response.json().catch(() => null);
-        if (response.status === 409) {
-          const body = errorBody as
+        }),
+        errorFallback: t("deviceGroupsPage.failedToDeleteGroup"),
+        successMessage: t("deviceGroupsPage.groupDeleted", { name: selectedGroup.name }),
+        // A 409 names the contracts and quotes that block the delete.
+        friendly: (_code, _message, body) => {
+          const blocked = body as
             {
               contractCount?: number;
               contracts?: Array<{ name: string }>;
               quoteCount?: number;
               quotes?: Array<{ quoteNumber: string | null }>;
-            } | null;
+            } | null | undefined;
           const parts: string[] = [];
-          if (body?.contractCount) {
-            const names = body.contracts?.map((contract) => contract.name).join(", ");
+          if (blocked?.contractCount) {
+            const names = blocked.contracts?.map((contract) => contract.name).join(", ");
             parts.push(names
-              ? t("deviceGroupsPage.billedByContracts", { count: body.contractCount, names })
-              : t("deviceGroupsPage.billedByContractsCount", { count: body.contractCount }));
+              ? t("deviceGroupsPage.billedByContracts", { count: blocked.contractCount, names })
+              : t("deviceGroupsPage.billedByContractsCount", { count: blocked.contractCount }));
           }
-          if (body?.quoteCount) {
-            const numbers = body.quotes?.map((quote) => quote.quoteNumber).filter(Boolean).join(", ");
+          if (blocked?.quoteCount) {
+            const numbers = blocked.quotes?.map((quote) => quote.quoteNumber).filter(Boolean).join(", ");
             parts.push(numbers
-              ? t("deviceGroupsPage.quotedByQuotes", { count: body.quoteCount, names: numbers })
-              : t("deviceGroupsPage.quotedByQuotesCount", { count: body.quoteCount }));
+              ? t("deviceGroupsPage.quotedByQuotes", { count: blocked.quoteCount, names: numbers })
+              : t("deviceGroupsPage.quotedByQuotesCount", { count: blocked.quoteCount }));
           }
-          if (parts.length > 0) throw new Error(parts.join(" "));
-        }
-        throw new Error(groupApiErrorMessage(errorBody, t("deviceGroupsPage.failedToDeleteGroup")));
-      }
+          return parts.length > 0 ? parts.join(" ") : undefined;
+        },
+      });
 
       await fetchGroups();
       handleCloseModal();
     } catch (err) {
+      // A 401 is the auth redirect's; runAction already toasted other
+      // ActionErrors, and the dialog keeps the reason beside the confirm.
+      if (err instanceof ActionError && err.status === 401) return;
       setFormError(
         err instanceof Error
           ? err.message
@@ -1276,6 +1277,7 @@ export default function DeviceGroupsPage() {
                 ))}
             </select>
           </div>}
+          <DeviceGroupReportUsage groupId={selectedGroup.id} />
           {formError && (
             <div role="alert" className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
               {formError}

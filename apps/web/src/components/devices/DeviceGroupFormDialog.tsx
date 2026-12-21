@@ -591,6 +591,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
       }
       if (confirmReviewChange) payload.confirmReviewChange = confirmReviewChange;
 
+      const createdMessage = t("deviceGroupsPage.groupCreated", { name: trimmedName });
       const saved = await runAction<{ data?: DeviceGroupFormGroup }>({
         request: () => fetchWithAuth(isEdit ? `/device-groups/${group!.id}` : "/device-groups", {
           // The update route is PATCH /:id (#3554); create is POST.
@@ -598,6 +599,9 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
           body: JSON.stringify(payload),
         }),
         errorFallback,
+        // A create that carries every device confirms here; one with later
+        // batches confirms after them, so a partial create gets one message.
+        ...(!isEdit && laterDeviceIds.length === 0 ? { successMessage: createdMessage } : {}),
         // The review-change dialog explains this answer.
         suppressErrorToast: (status, code, body) =>
           status === 409 && code === REVIEW_CHANGE_CONFIRMATION_REQUIRED && readReviewChanges(body) !== null,
@@ -616,6 +620,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
         try {
           if (!createdId) throw new Error("The created group came back without an id");
           await addMembers(createdId, laterDeviceIds, { quiet: true, onBatchAdded: (count) => { added += count; } });
+          showToast({ type: "success", message: createdMessage });
         } catch (batchErr) {
           onChanged?.();
           if (batchErr instanceof ActionError && batchErr.status === 401) return;
