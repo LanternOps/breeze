@@ -163,3 +163,59 @@ describe('runBulkItems', () => {
     expect(events).toEqual(['start a', 'end a', 'start b', 'end b']);
   });
 });
+
+describe('runBulkItems onItemCommitted', () => {
+  const ctx = { scope: 'organization', orgId: 'o1', accessibleOrgIds: ['o1'] } as never;
+
+  it('is called once per committed item, in order, after its transaction and before the next item starts', async () => {
+    const events: string[] = [];
+    withDbAccessContext.mockImplementation(async (_ctx: unknown, fn: () => Promise<unknown>) => {
+      const value = await fn();
+      events.push('commit');
+      return value;
+    });
+    const r = await runBulkItems(ctx, ['a', 'b', 'c'], (id) => id, async (id) => {
+      events.push(`item ${id}`);
+      return id === 'b' ? { outcome: 'unchanged' as const } : { outcome: 'succeeded' as const, code: 'INFO' };
+    }, {
+      batchId: 'batch-1',
+      onItemCommitted: async (id, itemResult, batchId) => {
+        events.push(`hook ${id} ${itemResult.outcome} ${itemResult.code ?? '-'} ${batchId}`);
+      },
+    });
+    expect(events).toEqual([
+      'item a', 'commit', 'hook a succeeded INFO batch-1',
+      'item b', 'commit', 'hook b unchanged - batch-1',
+      'item c', 'commit', 'hook c succeeded INFO batch-1',
+    ]);
+    expect(r.results.map((x) => x.outcome)).toEqual(['succeeded', 'unchanged', 'succeeded']);
+  });
+
+  it('is not called for a refused or failed item', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const hook = vi.fn();
+    const r = await runBulkItems(ctx, ['a', 'b', 'c'], (id) => id, async (id) => {
+      if (id === 'a') throw new BulkItemRefusal('NOT_FOUND');
+      if (id === 'b') throw new Error('boom');
+      return { outcome: 'succeeded' as const };
+    }, { onItemCommitted: hook });
+    expect(hook).toHaveBeenCalledTimes(1);
+    expect(hook).toHaveBeenCalledWith('c', { outcome: 'succeeded' }, r.batchId);
+  });
+
+  it('a throwing hook is logged with the batch id and changes no outcome or later item', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const perItem = vi.fn().mockResolvedValue({ outcome: 'succeeded' });
+    const r = await runBulkItems(ctx, ['a', 'b'], (id) => id, perItem, {
+      batchId: 'batch-2',
+      onItemCommitted: async (id) => { if (id === 'a') throw new Error('audit down'); },
+    });
+    expect(perItem).toHaveBeenCalledTimes(2);
+    expect(r).toMatchObject({ total: 2, succeeded: 2, failed: 0 });
+    expect(r.results).toEqual([{ id: 'a', outcome: 'succeeded' }, { id: 'b', outcome: 'succeeded' }]);
+    expect(console.error).toHaveBeenCalledWith(
+      '[runBulkItems] onItemCommitted failed:',
+      expect.objectContaining({ batchId: 'batch-2', item: 'a', error: 'audit down' }),
+    );
+  });
+});

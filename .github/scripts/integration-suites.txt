@@ -428,6 +428,7 @@ suite report sources apps/api/src/services/orgMergeRegistry.ts
 
 # ── script ──
 suite script tests apps/api/src/__tests__/integration/script[!a-z0-9]*
+suite script tests apps/api/src/__tests__/integration/scriptsBulk.integration.test.ts
 suite script tests apps/api/src/jobs/scriptVerifyReconciliation.integration.test.ts
 suite script tests apps/api/src/services/scriptProposals/reviewConcurrency.integration.test.ts
 suite script tests apps/api/src/services/scriptProposals/mcpUnattendedCeilingLock.integration.test.ts

@@ -1841,6 +1841,7 @@ describe('scripts routes', () => {
     expect(res.status).toBe(409);
     const body = await res.json();
     expect(body.error).toContain('active executions');
+    expect(body.activeExecutions).toBe(1);
   });
 
   // Mocks the script-found SELECT then the zero-active-executions count SELECT
