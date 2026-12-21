@@ -1040,7 +1040,6 @@
       "macos": "macOS",
       "linux": "Linux"
     },
-    "summary": "{{shown}} sur {{total}}",
     "headers": {
       "language": "Langage",
       "category": "Catégorie",
@@ -1049,14 +1048,22 @@
     },
     "empty": "Aucun script trouvé. Essayez d’ajuster votre recherche ou vos filtres.",
     "actions": {
-      "runTitle": "Exécuter le script",
-      "editTitle": "Modifier le script",
-      "duplicateTitle": "Dupliquer le script",
-      "deleteTitle": "Supprimer le script"
+      "duplicateTitle": "Dupliquer le script"
     },
-    "pagination": {
-      "showing": "Affichage de {{start}} à {{end}} sur {{total}}",
-      "page": "Page {{page}} sur {{total}}"
+    "bulk": {
+      "changeCategory": "Changer la catégorie",
+      "deleteTitle": "Supprimer les scripts",
+      "deleteMessage": "Supprimer les scripts sélectionnés ({{formatted}}) ? Les scripts qui ne peuvent pas être supprimés sont ignorés, puis nommés.",
+      "categoryTitle": "Changer la catégorie",
+      "categoryMessage": "Définir la catégorie des scripts sélectionnés ({{formatted}}).",
+      "categoryPlaceholder": "Choisissez ou saisissez une catégorie",
+      "failed": "Impossible de modifier les scripts",
+      "codes": {
+        "NOT_FOUND": "Introuvable",
+        "SYSTEM_SCRIPT_READ_ONLY": "Les scripts système sont en lecture seule",
+        "PARTNER_WIDE_FORBIDDEN": "Autorisation requise pour les scripts à l’échelle du partenaire",
+        "ACTIVE_EXECUTIONS": "A des exécutions actives"
+      }
     },
     "status": {
       "active": "Actif",

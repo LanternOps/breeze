@@ -1040,7 +1040,6 @@
       "macos": "macOS",
       "linux": "Linux"
     },
-    "summary": "{{shown}} de {{total}}",
     "headers": {
       "language": "Idioma",
       "category": "Categoría",
@@ -1049,14 +1048,22 @@
     },
     "empty": "No se encontraron scripts. Intente ajustar su búsqueda o filtros.",
     "actions": {
-      "runTitle": "Ejecutar script",
-      "editTitle": "Editar script",
-      "duplicateTitle": "Duplicar script",
-      "deleteTitle": "Eliminar script"
+      "duplicateTitle": "Duplicar script"
     },
-    "pagination": {
-      "showing": "Mostrando {{start}} a {{end}} de {{total}}",
-      "page": "Página {{page}} de {{total}}"
+    "bulk": {
+      "changeCategory": "Cambiar categoría",
+      "deleteTitle": "Eliminar scripts",
+      "deleteMessage": "¿Eliminar los scripts seleccionados ({{formatted}})? Los scripts que no se pueden eliminar se omiten y se nombran después.",
+      "categoryTitle": "Cambiar categoría",
+      "categoryMessage": "Establece la categoría de los scripts seleccionados ({{formatted}}).",
+      "categoryPlaceholder": "Elige o escribe una categoría",
+      "failed": "No se pudieron cambiar los scripts",
+      "codes": {
+        "NOT_FOUND": "No encontrado",
+        "SYSTEM_SCRIPT_READ_ONLY": "Los scripts del sistema son de solo lectura",
+        "PARTNER_WIDE_FORBIDDEN": "Requiere permiso para scripts de todo el partner",
+        "ACTIVE_EXECUTIONS": "Tiene ejecuciones activas"
+      }
     },
     "status": {
       "active": "Activo",
