@@ -2478,7 +2478,8 @@
         "excluded": "Abgewählt, übersprungen: {{formatted}}",
         "noneToChange": "Kein passender Titel würde sich ändern.",
         "approveMeaning": "Genehmigte Titel sind dort erlaubt, wo sie installiert sind, und nirgends erforderlich.",
-        "nothingToClear": "Nur ein erlaubter oder blockierter Titel hat einen Status, der zurückgesetzt werden kann."
+        "nothingToClear": "Nur ein erlaubter oder blockierter Titel hat einen Status, der zurückgesetzt werden kann.",
+        "savedNoSummary": "Gespeichert. Die Zusammenfassung der Änderungen konnte nicht angezeigt werden."
       }
     },
     "softwareInventoryView": {

@@ -2478,7 +2478,8 @@
         "excluded": "Desmarcados, omitidos: {{formatted}}",
         "noneToChange": "Ningún título coincidente cambiaría.",
         "approveMeaning": "Los títulos aprobados están permitidos donde están instalados y no son obligatorios en ningún lugar.",
-        "nothingToClear": "Solo un título permitido o bloqueado tiene un estado que borrar."
+        "nothingToClear": "Solo un título permitido o bloqueado tiene un estado que borrar.",
+        "savedNoSummary": "Guardado. No se pudo mostrar el resumen de los cambios."
       }
     },
     "softwareInventoryView": {

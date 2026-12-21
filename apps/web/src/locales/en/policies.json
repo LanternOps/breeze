@@ -2478,7 +2478,8 @@
         "excluded": "Unticked, skipped: {{formatted}}",
         "noneToChange": "No matching title would change.",
         "approveMeaning": "Approved titles are permitted where they are installed and required nowhere.",
-        "nothingToClear": "Only an allowed or blocked title has a status to clear."
+        "nothingToClear": "Only an allowed or blocked title has a status to clear.",
+        "savedNoSummary": "Saved. The summary of the changes could not be shown."
       }
     },
     "softwareInventoryView": {

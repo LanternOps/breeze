@@ -2478,7 +2478,8 @@
         "excluded": "Décochés, ignorés : {{formatted}}",
         "noneToChange": "Aucun titre correspondant ne changerait.",
         "approveMeaning": "Les titres approuvés sont permis là où ils sont installés et ne sont exigés nulle part.",
-        "nothingToClear": "Seul un titre autorisé ou bloqué a un état à effacer."
+        "nothingToClear": "Seul un titre autorisé ou bloqué a un état à effacer.",
+        "savedNoSummary": "Enregistré. Le résumé des modifications n'a pas pu être affiché."
       }
     },
     "softwareInventoryView": {

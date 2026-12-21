@@ -152,7 +152,7 @@ test.describe('Software Inventory bulk approve', () => {
       await page.getByTestId('software-titles-table-select-page').check();
       await page.getByTestId('software-titles-select-all-matching').click();
       await expect(page.getByTestId('software-titles-bulk')).toBeVisible();
-      await expect(page.getByTestId('software-titles-bulk-count')).toContainText(String(before.length));
+      await expect(page.getByTestId('software-titles-bulk-count')).toHaveText(new RegExp(`\\b${before.length}\\b`));
     });
 
     await test.step('approve, confirm the counts, and read the result toast', async () => {

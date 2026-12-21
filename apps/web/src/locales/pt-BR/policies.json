@@ -2478,7 +2478,8 @@
         "excluded": "Desmarcados, ignorados: {{formatted}}",
         "noneToChange": "Nenhum título correspondente mudaria.",
         "approveMeaning": "Títulos aprovados são permitidos onde estão instalados e não são exigidos em lugar nenhum.",
-        "nothingToClear": "Apenas um título permitido ou bloqueado tem um status para limpar."
+        "nothingToClear": "Apenas um título permitido ou bloqueado tem um status para limpar.",
+        "savedNoSummary": "Salvo. Não foi possível mostrar o resumo das alterações."
       }
     },
     "softwareInventoryView": {

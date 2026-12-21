@@ -2478,7 +2478,8 @@
         "excluded": "Deselezionati, saltati: {{formatted}}",
         "noneToChange": "Nessun titolo corrispondente cambierebbe.",
         "approveMeaning": "I titoli approvati sono consentiti dove sono installati e non sono richiesti da nessuna parte.",
-        "nothingToClear": "Solo un titolo consentito o bloccato ha uno stato da cancellare."
+        "nothingToClear": "Solo un titolo consentito o bloccato ha uno stato da cancellare.",
+        "savedNoSummary": "Salvato. Non è stato possibile mostrare il riepilogo delle modifiche."
       }
     },
     "softwareInventoryView": {

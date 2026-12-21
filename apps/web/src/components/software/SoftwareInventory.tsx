@@ -134,9 +134,9 @@ export default function SoftwareInventory({
 
   // The rows the list has drawn, by row id, so a bulk action gets only the
   // ticked titles it applies to (the bar counts the others as skipped). A
-  // ticked row stays ticked across pages, so rows are kept until the
-  // organization or site changes the source.
-  const seenRows = useRef(new Map<string, SoftwareTitleRow>());
+  // ticked row stays ticked across pages, so rows are kept until a load for
+  // another organization or site (which also clears the selection) starts over.
+  const seenRows = useRef<{ key: string; rows: Map<string, SoftwareTitleRow> }>({ key: "", rows: new Map() });
   const actions: ObjectAction<SoftwareTitleRow, SoftwareTitleQuery>[] = provided
     .flatMap((p) => p.actions)
     .map((action) => {
@@ -144,7 +144,7 @@ export default function SoftwareInventory({
       const run = (targets: ActionTargets<SoftwareTitleQuery>) => {
         if (targets.mode !== "ids") return action.run(targets);
         const ids = targets.ids.filter((id) => {
-          const row = seenRows.current.get(id);
+          const row = seenRows.current.rows.get(id);
           return !row || action.appliesTo(row) === true;
         });
         return ids.length === 0 ? Promise.resolve() : action.run({ ...targets, ids });
@@ -159,13 +159,13 @@ export default function SoftwareInventory({
   );
   const source = useMemo(() => {
     const base = createSoftwareTitleSource({ orgId, siteId: siteId ?? null });
-    const seen = new Map<string, SoftwareTitleRow>();
-    seenRows.current = seen;
+    const key = JSON.stringify([orgId, siteId ?? null]);
     return {
       ...base,
       async load(q: SoftwareTitleQuery, signal: AbortSignal) {
         const page = await base.load(q, signal);
-        for (const row of page.rows) seen.set(titleRowId(row), row);
+        if (seenRows.current.key !== key) seenRows.current = { key, rows: new Map() };
+        for (const row of page.rows) seenRows.current.rows.set(titleRowId(row), row);
         return page;
       },
     };

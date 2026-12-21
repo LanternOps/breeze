@@ -145,8 +145,14 @@ async function writeDefaultListBulk(action: ListWrite, titles: SoftwareTitleKey[
     errorFallback: failedText(action, t),
     friendly,
   });
-  showBulkWriteResult(action, result, t);
-  noteListWrite(action, result, t);
+  // The write landed: a fault while describing it must not read as a failed write.
+  try {
+    showBulkWriteResult(action, result, t);
+    noteListWrite(action, result, t);
+  } catch (err) {
+    console.error(`[software] the "${action}" bulk result could not be shown`, err);
+    showToast({ type: 'success', message: t('software.softwareInventory.bulk.savedNoSummary') });
+  }
 }
 
 /** Toasts a failure runAction has not already toasted. */
@@ -311,31 +317,28 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
         confirmTestId="software-titles-bulk-confirm-submit"
         dialogTestId="software-titles-bulk-confirm"
         message={
-          <div className="space-y-1 text-sm">
-            {pendingOrgName && <p>{t('software.softwareInventory.bulk.organization', { name: pendingOrgName })}</p>}
-            {resolution.overCap ? (
-              <p>
-                {t('common:list.bulk.overCap', {
-                  action: pending.label,
-                  max: formatNumber(resolution.maxTargets ?? SOFTWARE_TITLE_BULK_MAX),
-                  eligible: formatNumber(resolution.eligibleCount),
-                })}
-              </p>
-            ) : resolution.eligibleIds.length === 0 ? (
-              <p>{t('software.softwareInventory.bulk.noneToChange')}</p>
-            ) : (
-              <p>{t('software.softwareInventory.bulk.toChange', { formatted: formatNumber(resolution.eligibleCount) })}</p>
-            )}
-            {alreadyApplied > 0 && (
-              <p>{t('software.softwareInventory.bulk.alreadyApplied', { formatted: formatNumber(alreadyApplied) })}</p>
-            )}
-            {excluded > 0 && <p>{t('software.softwareInventory.bulk.excluded', { formatted: formatNumber(excluded) })}</p>}
-            {pending.action === 'approve' && !blocked && (
-              <p className="text-muted-foreground">{t('software.softwareInventory.bulk.approveMeaning')}</p>
-            )}
-          </div>
+          resolution.overCap
+            ? t('common:list.bulk.overCap', {
+                action: pending.label,
+                max: formatNumber(resolution.maxTargets ?? SOFTWARE_TITLE_BULK_MAX),
+                eligible: formatNumber(resolution.eligibleCount),
+              })
+            : resolution.eligibleIds.length === 0
+              ? t('software.softwareInventory.bulk.noneToChange')
+              : t('software.softwareInventory.bulk.toChange', { formatted: formatNumber(resolution.eligibleCount) })
         }
-      />
+      >
+        <div className="space-y-1 text-sm">
+          <p>{t('software.softwareInventory.bulk.organization', { name: pendingOrgName ?? pending.orgId })}</p>
+          {alreadyApplied > 0 && (
+            <p>{t('software.softwareInventory.bulk.alreadyApplied', { formatted: formatNumber(alreadyApplied) })}</p>
+          )}
+          {excluded > 0 && <p>{t('software.softwareInventory.bulk.excluded', { formatted: formatNumber(excluded) })}</p>}
+          {pending.action === 'approve' && !blocked && (
+            <p className="text-muted-foreground">{t('software.softwareInventory.bulk.approveMeaning')}</p>
+          )}
+        </div>
+      </ConfirmDialog>
     );
   }
 

@@ -2478,7 +2478,8 @@
         "excluded": "İşareti kaldırılan, atlandı: {{formatted}}",
         "noneToChange": "Eşleşen hiçbir başlık değişmez.",
         "approveMeaning": "Onaylanan başlıklar yüklü oldukları yerde izinlidir ve hiçbir yerde zorunlu değildir.",
-        "nothingToClear": "Yalnızca izin verilen veya engellenen bir başlığın temizlenecek durumu vardır."
+        "nothingToClear": "Yalnızca izin verilen veya engellenen bir başlığın temizlenecek durumu vardır.",
+        "savedNoSummary": "Kaydedildi. Değişikliklerin özeti gösterilemedi."
       }
     },
     "softwareInventoryView": {

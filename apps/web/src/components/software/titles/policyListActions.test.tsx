@@ -454,8 +454,84 @@ describe('software title bulk actions', () => {
     expect(within(dialog).getByText('Deny takes up to 1,000; 1,204 are eligible. Narrow the filter.')).toBeTruthy();
     const submit = screen.getByTestId('software-titles-bulk-confirm-submit');
     expect(submit.hasAttribute('disabled') || submit.getAttribute('aria-disabled') === 'true').toBe(true);
-    fireEvent.click(submit);
+  });
+
+  it('a resolution with no title left to change says so and cannot be confirmed', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    fetchMock.mockResolvedValueOnce(json(resolution({ eligibleIds: [], eligibleCount: 0, skipped: { alreadyApplied: 9 } })));
+    await act(() => h.action('clear').run({ mode: 'matching', query: matchingQuery(), excluded: [] }));
+    const dialog = await screen.findByTestId('software-titles-bulk-confirm');
+    expect(within(dialog).getByText('No matching title would change.')).toBeTruthy();
+    expect(within(dialog).getByText('Already set that way, skipped: 9')).toBeTruthy();
+    const submit = screen.getByTestId('software-titles-bulk-confirm-submit');
+    expect(submit.hasAttribute('disabled') || submit.getAttribute('aria-disabled') === 'true').toBe(true);
+  });
+
+  it('Cancel closes the confirm and writes nothing', async () => {
+    const c = ctx({ orgId: ORG_A });
+    const h = mountHarness(c);
+    fetchMock.mockResolvedValueOnce(json(resolution()));
+    await act(() => h.action('approve').run({ mode: 'matching', query: matchingQuery(), excluded: [] }));
+    const dialog = await screen.findByTestId('software-titles-bulk-confirm');
+    expect(dialog).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('software-titles-bulk-confirm')).toBeNull());
     expect(bulkCalls()).toHaveLength(0);
+    expect(c.refresh).not.toHaveBeenCalled();
+  });
+
+  it('a refused confirm toasts once, closes and does not refresh', async () => {
+    const c = ctx({ orgId: ORG_A });
+    const h = mountHarness(c);
+    fetchMock.mockResolvedValueOnce(json(resolution()));
+    await act(() => h.action('deny').run({ mode: 'matching', query: matchingQuery(), excluded: [] }));
+    fetchMock.mockResolvedValueOnce(json({ error: 'Organization is managed by Breeze' }, 403));
+    fireEvent.click(await screen.findByTestId('software-titles-bulk-confirm-submit'));
+    await waitFor(() => expect(screen.queryByTestId('software-titles-bulk-confirm')).toBeNull());
+    expect(showToastMock).toHaveBeenCalledTimes(1);
+    expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+    expect(c.refresh).not.toHaveBeenCalled();
+  });
+
+  it('MOVED_FROM_OTHER_LIST names the list the titles left', async () => {
+    const moved = bulkResult({
+      results: [
+        { id: { name: 'Zoom', vendor: 'Zoom Video' }, outcome: 'succeeded', code: 'MOVED_FROM_OTHER_LIST' },
+        { id: { name: 'Slack', vendor: null }, outcome: 'succeeded' },
+      ],
+    });
+    const ids = [titleRowId(row()), titleRowId(row({ name: 'Slack', vendor: null }))];
+    fetchMock.mockResolvedValueOnce(json(moved));
+    await byId(ctx({ orgId: ORG_A }), 'approve').run({ mode: 'ids', ids, facts: [] });
+    expect((showToastMock.mock.calls[0]![0] as { detail: string }).detail).toContain('1 taken off "Default Blocklist"');
+    fetchMock.mockResolvedValueOnce(json(moved));
+    await byId(ctx({ orgId: ORG_A }), 'deny').run({ mode: 'ids', ids, facts: [] });
+    expect((showToastMock.mock.calls[1]![0] as { detail: string }).detail).toContain('1 taken off "Default Allowlist"');
+  });
+
+  it('a bulk request that fails before any answer toasts the action failure and does not refresh', async () => {
+    const c = ctx({ orgId: ORG_A });
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await byId(c, 'approve').run({ mode: 'ids', ids: [titleRowId(row()), titleRowId(row({ name: 'Slack' }))], facts: [] });
+    expect(showToastMock).toHaveBeenCalledTimes(1);
+    expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Failed to approve' }));
+    expect(c.refresh).not.toHaveBeenCalled();
+  });
+
+  it('a written batch whose summary cannot be shown still refreshes and does not read as a failure', async () => {
+    const c = ctx({ orgId: ORG_A });
+    fetchMock.mockResolvedValueOnce(json(bulkResult()));
+    showToastMock.mockImplementationOnce(() => {
+      throw new Error('toast failed');
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await byId(c, 'approve').run({ mode: 'ids', ids: [titleRowId(row()), titleRowId(row({ name: 'Slack' }))], facts: [] });
+    expect(showToastMock).toHaveBeenLastCalledWith({
+      type: 'success',
+      message: 'Saved. The summary of the changes could not be shown.',
+    });
+    expect(showToastMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+    expect(c.refresh).toHaveBeenCalledTimes(1);
   });
 
   it('a resolution that fails toasts the reason and opens nothing', async () => {
