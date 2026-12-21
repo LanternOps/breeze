@@ -16,6 +16,29 @@
     "trigger": "Déclencheur",
     "updated": "Mis à jour"
   },
+  "bulk": {
+    "tableLabel": "Flux",
+    "open": "Ouvrir",
+    "deleteDraft": "Supprimer le brouillon",
+    "deleteDraftMessage_one": "Supprimer {{count}} brouillon? Cette action est irréversible.",
+    "deleteDraftMessage_other": "Supprimer {{count}} brouillons? Cette action est irréversible.",
+    "alreadyEnabled": "Déjà activé",
+    "notEnabled": "Non activé",
+    "notDraft": "Seul un brouillon jamais publié peut être supprimé",
+    "failed": "L'action groupée n'a pas pu être effectuée.",
+    "codes": {
+      "NOT_FOUND": "Introuvable",
+      "PARTNER_WIDE_FORBIDDEN": "Flux à l'échelle du partenaire que vous ne pouvez pas modifier",
+      "VERSION_CONFLICT": "Modifié depuis le chargement de la liste",
+      "ALREADY_ENABLED": "Déjà activé",
+      "NOT_ENABLED": "Non activé",
+      "FLOW_HAS_HISTORY": "A été publié ou déplacé depuis une tâche",
+      "VALIDATION_FAILED": "Doit être corrigé avant de pouvoir être activé",
+      "DELEGATION_SCOPE_RESTRICTED": "Votre accès est limité à certains sites",
+      "SLUG_UNAVAILABLE": "Un flux portant ce nom est déjà utilisé",
+      "CONVERSION_NOT_SWITCHED": "La tâche d'origine n'est pas basculée"
+    }
+  },
   "status": {
     "draft": "Brouillon",
     "enabled": "Activé",
