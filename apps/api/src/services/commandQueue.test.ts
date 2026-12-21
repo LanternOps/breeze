@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
 process.env.APP_ENCRYPTION_KEY = process.env.APP_ENCRYPTION_KEY || 'test-app-encryption-key-for-vitest';
@@ -1539,9 +1539,10 @@ describe('command queue service', () => {
     // write result → outcome → retry/release chain is covered end to end.
     async function useRealFacade() {
       const actual = await vi.importActual<typeof import('./agentCommandRelay')>('./agentCommandRelay');
-      vi.mocked(dispatchCommandToAgent).mockImplementationOnce(actual.dispatchCommandToAgent)
-        .mockImplementationOnce(actual.dispatchCommandToAgent)
-        .mockImplementationOnce(actual.dispatchCommandToAgent);
+      const bridge = vi.mocked(dispatchCommandToAgent).getMockImplementation()!;
+      vi.mocked(dispatchCommandToAgent).mockImplementation(actual.dispatchCommandToAgent);
+      // Restored here: clearAllMocks keeps implementations.
+      onTestFinished(() => { vi.mocked(dispatchCommandToAgent).mockImplementation(bridge); });
       vi.mocked(isAgentConnected).mockReturnValue(true);
     }
 
@@ -1554,7 +1555,8 @@ describe('command queue service', () => {
 
       expect(writeCommandToLocalSocket).toHaveBeenCalledTimes(1);
       expect(releaseClaimedCommandDelivery).not.toHaveBeenCalled();
-      expect(result.error).not.toBe(DEVICE_UNREACHABLE_ERROR);
+      // The claim is kept, so the call goes on to poll for the result.
+      expect(result.status).toBe('completed');
     });
 
     it('still retries and releases when the local socket is not connected', async () => {
