@@ -231,7 +231,7 @@ registerTool({
               reason: { type: 'string' },
               literalName: { type: 'boolean', description: 'Match the name exactly as written: * is a character, not a wildcard' },
               permittedOnly: { type: 'boolean', description: 'Allowlist only: the title is permitted where installed but not required (never missing, never installed)' },
-              autoRemove: { type: 'boolean', description: 'Blocklist only: keep removing this title from every device the policy governs while enforcement is on, even with autoUninstall off. Turning it on needs a person with devices.execute and MFA.' },
+              autoRemove: { type: 'boolean', description: 'Blocklist only: keep removing this title while enforcement is on, even with autoUninstall off. Needs devices.execute and MFA.' },
             },
           },
           description: 'Software rule definitions',

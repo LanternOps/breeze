@@ -84,6 +84,8 @@ export const REVIEWED_AI_AGENT_SITES: Record<string, Classification> = {
   'services/configPolicyCodeAuthoring.ts:if (isAutomationPrincipal(auth)) {': 'automation',
   'services/configPolicyCodeAuthoring.ts:if (isAutomationPrincipal(auth)) return undefined;': 'automation',
   'services/softwarePolicyExecutableRulesAuthorization.ts:if (isAutomationPrincipal(auth)) return denied;': 'automation',
+  // #8959 W4a: arming automatic removal needs a person's devices.execute; a machine principal has no role.
+  'services/softwarePolicyAuthorization.ts:if (isAutomationPrincipal(auth)) return denied;': 'automation',
   // A device-acting policy automation needs a person's devices:execute; a machine principal has no role.
   'services/aiToolsConfigPolicy.ts:if (isAutomationPrincipal(auth)) {': 'automation',
   'services/aiToolsRestoreAuthorization.ts:if (isAutomationPrincipal(auth)) return fallback;': 'automation',
