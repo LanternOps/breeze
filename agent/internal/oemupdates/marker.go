@@ -38,6 +38,11 @@ type Marker struct {
 	// through them at the next start (#14541).
 	ToolProcess *procident.Ref `json:"toolProcess,omitempty"`
 	ToolOutput  string         `json:"toolOutput,omitempty"`
+	// ScanOnly is set while the run has started read-only vendor processes and
+	// nothing else (#14818). It is cleared, durably, before the first process
+	// that may install. Unset says nothing: no process yet, one that may have
+	// installed, a lane that installs without one, or an older agent's marker.
+	ScanOnly bool `json:"scanOnly,omitempty"`
 	// Agent is the agent process that started the run, so a marker this very
 	// process failed to close is told from one a previous process left.
 	Agent   *procident.Ref `json:"agent,omitempty"`
@@ -55,6 +60,9 @@ type Marker struct {
 func (m Marker) LostResult() (RunResult, bool) {
 	if m.EndedAt == nil || !containsOutcome(m.Outcome) {
 		return RunResult{}, false
+	}
+	if m.ScanOnly && m.Outcome == OutcomeInterrupted {
+		return m.InterruptedResult(), true // no detail was lost: nothing was applied
 	}
 	r := RunResult{
 		Lane: m.Lane, Outcome: m.Outcome, ErrorCode: strPtr("result_lost_after_run"),
@@ -79,8 +87,13 @@ func WriteMarker(store Store, m Marker) error {
 	return store.WriteFile(markerFile, data)
 }
 
-// ReadMarker returns the marker, fs.ErrNotExist when there is none, and an error
-// for one that cannot be read.
+// ErrMarkerCorrupt is a marker whose bytes were read but name no run. Reading it
+// again cannot help; any other error from ReadMarker may pass.
+var ErrMarkerCorrupt = errors.New("run marker is corrupt")
+
+// ReadMarker returns the marker, fs.ErrNotExist when there is none,
+// ErrMarkerCorrupt for one that says nothing, and another error for one that
+// cannot be read now.
 func ReadMarker(store Store) (Marker, error) {
 	data, err := store.ReadFile(markerFile)
 	if err != nil {
@@ -88,10 +101,10 @@ func ReadMarker(store Store) (Marker, error) {
 	}
 	var m Marker
 	if err := json.Unmarshal(data, &m); err != nil {
-		return Marker{}, fmt.Errorf("run marker is corrupt: %w", err)
+		return Marker{}, fmt.Errorf("%w: %w", ErrMarkerCorrupt, err)
 	}
 	if m.CommandID == "" || !IsLane(m.Lane) {
-		return Marker{}, errors.New("run marker names no command or lane")
+		return Marker{}, fmt.Errorf("%w: it names no command or lane", ErrMarkerCorrupt)
 	}
 	return m, nil
 }
@@ -113,12 +126,17 @@ func ReadInterruptedMarker(store Store) (Marker, bool) {
 }
 
 // InterruptedResult is the result reported for a run the agent stopped during.
-// Whatever the marker knows is kept; the stage names where it stopped.
+// Whatever the marker knows is kept; the stage names where it stopped, except
+// that a run stopped in its scan says no update was applied.
 func (m Marker) InterruptedResult() RunResult {
+	code := "agent_restarted_during_" + stageCode(m.Stage)
+	if m.ScanOnly {
+		code = "agent_restarted_before_install"
+	}
 	r := RunResult{
 		Lane:      m.Lane,
 		Outcome:   OutcomeInterrupted,
-		ErrorCode: strPtr("agent_restarted_during_" + stageCode(m.Stage)),
+		ErrorCode: &code,
 		Takeover:  TakeoverNotAttempted,
 	}
 	if m.ToolVersion != "" {
