@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { i18n } from '@/lib/i18n';
-import { SOFTWARE_REMOVAL_TARGET_STATUSES, type DeviceListSoftwareRemovalProjection } from '@breeze/shared';
+import { SOFTWARE_REMOVAL_DEVICE_STATES, type DeviceListSoftwareRemovalProjection } from '@breeze/shared';
 import { summary } from '../../devices/list/deviceListTestKit';
 import type { DeviceRow } from '../../../lib/deviceList/types';
 import {
@@ -53,6 +53,16 @@ describe('the Removal column', () => {
     expect(cell(row({ status: null })).text).toBe('-');
   });
 
+  it('a device where the application came back reads Found again, not Removed (#14796)', () => {
+    expect(cell(row({ status: 'found_again' })).text).toBe('Found again');
+  });
+
+  it('shows the automatic uninstall, alone or under the state of a person\'s removal (#14796)', () => {
+    expect(cell(row({ status: null, automatic: 'queued' })).text).toBe('Automatic uninstall queued');
+    expect(cell(row({ status: null, automatic: 'running' })).text).toBe('Automatic uninstall running');
+    expect(cell(row({ status: 'found_again', automatic: 'failed' })).text).toBe('Found againAutomatic uninstall failed');
+  });
+
   it('derives a hint only from reasons it recognizes', () => {
     expect(removalHint('failed', 'Access is denied.')).toBe('accessDenied');
     expect(removalHint('failed', 'removed the machine-wide Uninstall entries for "Zoom", but it is still present in this device\'s software inventory')).toBe('stillPresent');
@@ -73,14 +83,19 @@ describe('the Removal column', () => {
     expect(column.exportValue?.(row({ status: 'failed' }))).toBe('failed');
   });
 
-  it('offers a filter on the removal state with a label for every state', () => {
-    const [field] = softwareRemovalFilterFields(i18n.t.bind(i18n) as never);
-    expect(field).toMatchObject({ key: 'softwareRemoval.status', type: 'enum', label: 'Removal' });
-    expect(field!.enumValues).toEqual([...SOFTWARE_REMOVAL_TARGET_STATUSES]);
-    for (const status of SOFTWARE_REMOVAL_TARGET_STATUSES) {
-      expect(field!.enumLabels?.[status]).toBeTruthy();
-      expect(field!.enumLabels?.[status]).not.toContain('software.removal');
+  it('offers filters on the removal state and the automatic uninstall, with a label for every value', () => {
+    const [state, automatic] = softwareRemovalFilterFields(i18n.t.bind(i18n) as never);
+    expect(state).toMatchObject({ key: 'softwareRemoval.status', type: 'enum', label: 'Removal' });
+    // The list holds devices that report the application, so "removed" never matches one.
+    expect(state!.enumValues).toEqual(SOFTWARE_REMOVAL_DEVICE_STATES.filter((s) => s !== 'removed'));
+    expect(automatic).toMatchObject({ key: 'softwareRemoval.automatic', type: 'enum', label: 'Automatic uninstall' });
+    expect(automatic!.enumValues).toEqual(['queued', 'running', 'failed']);
+    for (const [field, values] of [[state!, SOFTWARE_REMOVAL_DEVICE_STATES], [automatic!, ['queued', 'running', 'failed']]] as const) {
+      for (const value of values) {
+        expect(field.enumLabels?.[value]).toBeTruthy();
+        expect(field.enumLabels?.[value]).not.toContain('software.removal');
+      }
+      expect(field.operators).toEqual(['in', 'notIn', 'equals', 'notEquals', 'isNull', 'isNotNull']);
     }
-    expect(field!.operators).toEqual(['in', 'notIn', 'equals', 'notEquals', 'isNull', 'isNotNull']);
   });
 });

@@ -2594,6 +2594,8 @@
       "keepFailed": "Não foi possível ativar \"Continuar removendo\"",
       "stopFailed": "Não foi possível desativar \"Continuar removendo\"",
       "removing": "Removendo:",
+      "stopped": "Remoção interrompida:",
+      "automatic": "Automáticas:",
       "keepRemovingOn": "Continuar removendo: ativado",
       "recentFailures": "{{formatted}} falharam nas últimas 24 horas",
       "counts": {
@@ -2601,6 +2603,7 @@
         "running": "{{formatted}} em execução",
         "uninstalled": "{{formatted}} desinstalados, aguardando o inventário",
         "removed": "{{formatted}} removidos",
+        "found_again": "{{formatted}} encontrados de novo",
         "still_present": "{{formatted}} ainda presentes",
         "failed": "{{formatted}} falharam",
         "expired": "{{formatted}} expirados",
@@ -2772,11 +2775,18 @@
         "running": "Removendo",
         "uninstalled": "Desinstalado, aguardando o inventário",
         "removed": "Removido",
+        "found_again": "Encontrado de novo",
         "still_present": "Ainda presente",
         "failed": "Falhou",
         "expired": "Expirado",
         "cancelled": "Cancelado",
         "skipped": "Ignorado"
+      },
+      "automatic": {
+        "label": "Desinstalação automática",
+        "queued": "Desinstalação automática na fila",
+        "running": "Desinstalação automática em execução",
+        "failed": "Falha na desinstalação automática"
       },
       "hints": {
         "noSilentUninstaller": "Sem desinstalador silencioso: remova manualmente ou com um script",

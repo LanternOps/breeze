@@ -15,6 +15,11 @@
  * - Keep and Stop removing are hidden once the status lines' summary says the
  *   caller may not change keep removing (limited to some sites or to exact
  *   devices, `keepRemovingAllowed`); until it answers they show as before.
+ * - A title the server refuses by its name (the summary's `refusal`, #14796)
+ *   has the action disabled with the reason: Remove and Keep removing for the
+ *   Breeze agent and Breeze Assist, Keep removing for a name with `*`. Stop
+ *   removing is disabled for a protected title too, unless a list does have it
+ *   on. Until the summary answers they show as before.
  * - Gating mirrors the routes (`routes/softwareInventoryRemoval.ts`): Remove
  *   needs devices.execute; Keep and Stop need devices.write and
  *   devices.execute. Every other refusal is the server's, shown by runAction.
@@ -37,7 +42,7 @@ import { knownKeepRemovingAllowed, knownTitleRemovalSummary, useTitleRemovalSumm
 
 type TitleAction = ObjectAction<SoftwareTitleRow, SoftwareTitleQuery>;
 type KeepWrite = 'keep' | 'stop';
-type Translate = ReturnType<typeof useTranslation<'policies'>>['t'];
+type Translate = ReturnType<typeof useTranslation<['policies', 'errors']>>['t'];
 
 /** Keep or stop removing `titles` in `orgId`; toasts the outcome. Throws what runAction throws. */
 async function writeKeepRemoving(write: KeepWrite, titles: SoftwareTitleKey[], orgId: string, t: Translate) {
@@ -94,7 +99,7 @@ export function useTitleRemovalActions(ctx: SoftwareTitleActionContext): {
   actions: TitleAction[];
   element: ReactNode;
 } {
-  const { t } = useTranslation('policies');
+  const { t } = useTranslation(['policies', 'errors']);
   const { scope, orgId, siteId, refresh } = ctx;
   const { can } = usePermissions();
   const canExecute = can('devices', 'execute');
@@ -122,28 +127,44 @@ export function useTitleRemovalActions(ctx: SoftwareTitleActionContext): {
 
   const actions = useMemo<TitleAction[]>(() => {
     if (!canExecute) return [];
-    const titlesOf = (targets: ActionTargets<SoftwareTitleQuery>) =>
-      targets.mode === 'ids' ? targets.ids.map(titleKeyFromRowId) : [];
+    const summaryOf = (title: SoftwareTitleKey) => knownTitleRemovalSummary(orgId, { name: title.name, vendor: title.vendor }, siteId);
+    const refusals = {
+      protected: { reason: t('errors:SOFTWARE_REMOVAL_PROTECTED_TITLE') },
+      wildcard: { reason: t('errors:KEEP_REMOVING_WILDCARD') },
+    };
+    const canRemove = (title: SoftwareTitleKey) =>
+      summaryOf(title)?.refusal === 'protected' ? refusals.protected : true;
+    const canKeepRemoving = (title: SoftwareTitleKey) => {
+      const refusal = summaryOf(title)?.refusal;
+      return refusal ? refusals[refusal] : true;
+    };
+    const canStopRemoving = (title: SoftwareTitleKey) => {
+      const summary = summaryOf(title);
+      return summary?.refusal === 'protected' && !summary.keepRemoving ? refusals.protected : true;
+    };
+    /** The ticked titles the action applies to: what the bulk bar counted. */
+    const titlesOf = (targets: ActionTargets<SoftwareTitleQuery>, applies: (title: SoftwareTitleKey) => true | { reason: string }) =>
+      targets.mode === 'ids' ? targets.ids.map(titleKeyFromRowId).filter((title) => applies(title) === true) : [];
     const list: TitleAction[] = [
       {
         id: 'software-remove',
         label: t('software.removal.action'),
         permission: 'devices:execute',
-        appliesTo: () => true,
+        appliesTo: canRemove,
+        explainIneligible: true,
         maxTargets: 1,
         overCapReason: t('software.titleRemoval.oneAtATime'),
         matching: false,
         confirm: 'destructive',
         surfaces: ['row', 'bulk'],
         run: async (targets) => {
-          const titles = titlesOf(targets);
+          const titles = titlesOf(targets, canRemove);
           if (titles.length !== 1) return;
           setRemoval({ title: titles[0]!, orgId, siteId });
         },
       },
     ];
     if (!canKeep || knownKeepRemovingAllowed(orgId, siteId) === false) return list;
-    const keyOf = (row: SoftwareTitleRow) => ({ name: row.name, vendor: row.vendor });
     // The Default Blocklist belongs to one organization; the API refuses a write with none chosen.
     const blockedReason = scope === 'all' ? t('software.softwareInventory.chooseOrganizationToChange') : undefined;
     list.push(
@@ -151,15 +172,16 @@ export function useTitleRemovalActions(ctx: SoftwareTitleActionContext): {
         id: 'keep-removing',
         label: t('software.titleRemoval.keepRemoving'),
         permission: 'devices:execute',
-        appliesTo: () => true,
+        appliesTo: canKeepRemoving,
+        explainIneligible: true,
         // The row's status line read whether the title already keeps removing; while unknown both show.
-        visibleFor: (row) => knownTitleRemovalSummary(orgId, keyOf(row), siteId)?.keepRemoving !== true,
+        visibleFor: (row) => summaryOf(row)?.keepRemoving !== true,
         blockedReason,
         maxTargets: KEEP_REMOVING_MAX_TITLES,
         matching: false,
         surfaces: ['row', 'bulk'],
         run: async (targets) => {
-          const titles = titlesOf(targets);
+          const titles = titlesOf(targets, canKeepRemoving);
           if (titles.length === 0 || !orgId) return;
           setPendingKeep({ titles, orgId });
         },
@@ -168,14 +190,15 @@ export function useTitleRemovalActions(ctx: SoftwareTitleActionContext): {
         id: 'stop-removing',
         label: t('software.titleRemoval.stopRemoving'),
         permission: 'devices:execute',
-        appliesTo: () => true,
-        visibleFor: (row) => knownTitleRemovalSummary(orgId, keyOf(row), siteId)?.keepRemoving !== false,
+        appliesTo: canStopRemoving,
+        explainIneligible: true,
+        visibleFor: (row) => summaryOf(row)?.keepRemoving !== false,
         blockedReason,
         maxTargets: KEEP_REMOVING_MAX_TITLES,
         matching: false,
         surfaces: ['row', 'bulk'],
         run: async (targets) => {
-          const titles = titlesOf(targets);
+          const titles = titlesOf(targets, canStopRemoving);
           if (titles.length === 0 || !orgId) return;
           await stopRemoving(titles, orgId);
         },
@@ -211,6 +234,7 @@ export function useTitleRemovalActions(ctx: SoftwareTitleActionContext): {
         title={removal?.title ?? null}
         orgId={removal?.orgId ?? null}
         siteId={removal?.siteId ?? null}
+        summary={removal ? knownTitleRemovalSummary(removal.orgId, removal.title, removal.siteId) ?? null : null}
         onClose={() => setRemoval(null)}
         onQueued={refresh}
       />

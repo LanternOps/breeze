@@ -2,8 +2,12 @@
  * The removal status line under a Software Inventory title's policy badge
  * (feature #14640 W6, spec §4.2): "Removing: 12 queued · 3 running · 40
  * removed · 2 failed", "Keep removing: on", failures of the last 24 hours
- * when no removal runs, and Stop removal. Each count opens the application
- * drawer filtered to that state (ui-coherence rule 5).
+ * when no removal runs, and Stop removal. A stopped removal's devices stay on
+ * the line until they settle ("Removal stopped: 6 uninstalled, waiting for
+ * inventory"), and the uninstalls a policy queued by itself have a line of
+ * their own ("Automatic: 2 queued") (#14796). Each count opens the application
+ * drawer filtered to that state (ui-coherence rule 5), except "removed": the
+ * drawer lists devices that report the application, and these no longer do.
  *
  * One request per page: each row asks for its title and the requests made
  * in the same turn go out as one `POST /software-inventory/removals/summary`
@@ -18,13 +22,15 @@
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  SOFTWARE_REMOVAL_AUTOMATIC_STATES,
   SOFTWARE_REMOVAL_STOP_MAX_RUNS,
   SOFTWARE_REMOVAL_SUMMARY_MAX_TITLES,
   softwareRemovalTitleKey,
   type FilterConditionGroup,
+  type SoftwareRemovalAutomaticState,
+  type SoftwareRemovalDeviceState,
   type SoftwareRemovalSummary,
   type SoftwareRemovalSummaryResponse,
-  type SoftwareRemovalTargetStatus,
   type SoftwareRemovalTitleSummary,
 } from '@breeze/shared';
 import { fetchWithAuth } from '../../../stores/auth';
@@ -204,11 +210,12 @@ async function readSummaries(
 // ---------------------------------------------------------------------------
 
 /** The states a running removal's devices are counted in, in the line's order. */
-const COUNTED: readonly SoftwareRemovalTargetStatus[] = [
+const COUNTED: readonly SoftwareRemovalDeviceState[] = [
   'queued',
   'running',
   'uninstalled',
   'removed',
+  'found_again',
   'still_present',
   'failed',
   'expired',
@@ -216,17 +223,18 @@ const COUNTED: readonly SoftwareRemovalTargetStatus[] = [
 ];
 
 /** What "failed in the last 24 hours" counts (`recentFailures`, services/softwareRemoval/summary.ts). */
-const FAILURE_STATES: SoftwareRemovalTargetStatus[] = ['failed', 'expired', 'still_present'];
+const FAILURE_STATES: SoftwareRemovalDeviceState[] = ['failed', 'expired', 'still_present'];
 
 type Translate = ReturnType<typeof useTranslation<'policies'>>['t'];
 
-function countLabel(t: Translate, status: SoftwareRemovalTargetStatus, n: number): string {
+function countLabel(t: Translate, status: SoftwareRemovalDeviceState, n: number): string {
   const formatted = formatNumber(n);
   switch (status) {
     case 'queued': return t('software.titleRemoval.counts.queued', { formatted });
     case 'running': return t('software.titleRemoval.counts.running', { formatted });
     case 'uninstalled': return t('software.titleRemoval.counts.uninstalled', { formatted });
     case 'removed': return t('software.titleRemoval.counts.removed', { formatted });
+    case 'found_again': return t('software.titleRemoval.counts.found_again', { formatted });
     case 'still_present': return t('software.titleRemoval.counts.still_present', { formatted });
     case 'failed': return t('software.titleRemoval.counts.failed', { formatted });
     case 'expired': return t('software.titleRemoval.counts.expired', { formatted });
@@ -234,18 +242,53 @@ function countLabel(t: Translate, status: SoftwareRemovalTargetStatus, n: number
   }
 }
 
-/** Opens the application drawer on the title with its device list filtered to `statuses`. */
-function openDrawerOn(title: SoftwareTitleKey, statuses: SoftwareRemovalTargetStatus[]): void {
+function automaticLabel(t: Translate, state: SoftwareRemovalAutomaticState, n: number): string {
+  // A failure is counted for the same 24 hours as a person's removal's.
+  if (state === 'failed') return t('software.titleRemoval.recentFailures', { formatted: formatNumber(n) });
+  return countLabel(t, state, n);
+}
+
+/** Opens the application drawer on the title with its device list filtered to `values` of `field`. */
+function openDrawerOn(title: SoftwareTitleKey, field: 'softwareRemoval.status' | 'softwareRemoval.automatic', values: string[]): void {
   const opened = writeDrawerHash(window.location.hash, { name: title.name, vendor: title.vendor });
   const opts = { hashPrefix: SOFTWARE_APP_DEVICES_HASH_PREFIX };
   const filter: FilterConditionGroup = {
     operator: 'AND',
-    conditions: [{ field: 'softwareRemoval.status', operator: 'in', value: statuses }],
+    conditions: [{ field, operator: 'in', value: values }],
   };
   window.location.hash = writeListHash(opened, { ...parseListHash(opened, opts), filter, page: 1 }, opts);
 }
 
 const LINK = 'text-primary hover:underline';
+
+interface LineCount {
+  key: string;
+  label: string;
+  testId: string;
+  /** Opens the drawer on the counted devices; absent = plain text. */
+  onOpen?: () => void;
+}
+
+/** One labelled row of counts: "Removing: 12 queued · 3 running". */
+function CountLine({ label, counts, testId }: { label: string; counts: LineCount[]; testId?: string }) {
+  return (
+    <p className="flex flex-wrap items-baseline gap-x-1" data-testid={testId}>
+      <span className="text-muted-foreground">{label}</span>
+      {counts.map((count, i) => (
+        <span key={count.key} className="whitespace-nowrap">
+          {i > 0 && <span aria-hidden="true" className="mr-1 text-muted-foreground">·</span>}
+          {count.onOpen ? (
+            <button type="button" onClick={count.onOpen} className={LINK} data-testid={count.testId}>
+              {count.label}
+            </button>
+          ) : (
+            <span data-testid={count.testId}>{count.label}</span>
+          )}
+        </span>
+      ))}
+    </p>
+  );
+}
 
 export function TitleRemovalStatus({ row }: { row: SoftwareTitleRow }) {
   const { t } = useTranslation('policies');
@@ -278,10 +321,20 @@ export function TitleRemovalStatus({ row }: { row: SoftwareTitleRow }) {
   // view); `activeRunIds` only those wholly inside them, the ones Stop may stop. So a removal
   // that also reaches other sites still shows its counts here, without Stop.
   const counts = COUNTED.filter((s) => (summary.counts[s] ?? 0) > 0);
+  // An API from before #14796 sends neither of the next two.
+  const stopped = COUNTED.filter((s) => (summary.stoppedCounts?.[s] ?? 0) > 0);
+  const automatic = SOFTWARE_REMOVAL_AUTOMATIC_STATES.filter((s) => (summary.automatic?.[s] ?? 0) > 0);
   const showFailures = counts.length === 0 && summary.recentFailures > 0;
   // As the drawer: only what no device has picked up yet can be stopped.
   const canStop = can('devices', 'execute') && active && (summary.counts.queued ?? 0) > 0;
-  if (counts.length === 0 && !summary.keepRemoving && !showFailures && !canStop) return null;
+  if (counts.length + stopped.length + automatic.length === 0 && !summary.keepRemoving && !showFailures && !canStop) return null;
+
+  const stateCount = (state: SoftwareRemovalDeviceState, n: number, testId: string): LineCount => ({
+    key: state,
+    label: countLabel(t, state, n),
+    testId,
+    ...(state === 'removed' ? {} : { onOpen: () => openDrawerOn(title, 'softwareRemoval.status', [state]) }),
+  });
 
   const stop = async () => {
     setStopping(true);
@@ -318,28 +371,35 @@ export function TitleRemovalStatus({ row }: { row: SoftwareTitleRow }) {
   return (
     <div className="space-y-0.5 text-xs" data-testid={`software-title-removal-${titleRowId(row)}`}>
       {counts.length > 0 && (
-        <p className="flex flex-wrap items-baseline gap-x-1">
-          <span className="text-muted-foreground">{t('software.titleRemoval.removing')}</span>
-          {counts.map((status, i) => (
-            <span key={status} className="whitespace-nowrap">
-              {i > 0 && <span aria-hidden="true" className="mr-1 text-muted-foreground">·</span>}
-              <button
-                type="button"
-                onClick={() => openDrawerOn(title, [status])}
-                className={LINK}
-                data-testid={`software-title-removal-count-${status}`}
-              >
-                {countLabel(t, status, summary.counts[status] ?? 0)}
-              </button>
-            </span>
-          ))}
-        </p>
+        <CountLine
+          label={t('software.titleRemoval.removing')}
+          counts={counts.map((state) => stateCount(state, summary.counts[state] ?? 0, `software-title-removal-count-${state}`))}
+        />
+      )}
+      {stopped.length > 0 && (
+        <CountLine
+          testId="software-title-removal-stopped"
+          label={t('software.titleRemoval.stopped')}
+          counts={stopped.map((state) => stateCount(state, summary.stoppedCounts[state] ?? 0, `software-title-removal-stopped-${state}`))}
+        />
+      )}
+      {automatic.length > 0 && (
+        <CountLine
+          testId="software-title-removal-automatic"
+          label={t('software.titleRemoval.automatic')}
+          counts={automatic.map((state) => ({
+            key: state,
+            label: automaticLabel(t, state, summary.automatic[state] ?? 0),
+            testId: `software-title-removal-automatic-${state}`,
+            onOpen: () => openDrawerOn(title, 'softwareRemoval.automatic', [state]),
+          }))}
+        />
       )}
       {showFailures && (
         <p>
           <button
             type="button"
-            onClick={() => openDrawerOn(title, FAILURE_STATES)}
+            onClick={() => openDrawerOn(title, 'softwareRemoval.status', FAILURE_STATES)}
             className="text-destructive hover:underline"
             data-testid="software-title-removal-failures"
           >

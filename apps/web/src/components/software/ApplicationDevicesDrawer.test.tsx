@@ -251,6 +251,29 @@ describe('ApplicationDevicesDrawer', () => {
       expect(screen.queryByTestId(`${LIST}-bulk-action-software-remove`)).toBeNull();
     });
 
+    it('offers no Remove from devices for a protected application (#14796)', async () => {
+      serveDeviceList(
+        listFetch,
+        () => ({ rows: [withRemoval(1, null), withRemoval(2, null)], total: 2 }),
+        (url) => (url === '/software-inventory/removals/summary'
+          ? json({ data: { 'breeze agent\u0001lanternops': { activeRunIds: [], counts: {}, stoppedCounts: {}, automatic: {}, keepRemoving: false, recentFailures: 0, refusal: 'protected' } } })
+          : undefined),
+      );
+      render(<ApplicationDevicesDrawer softwareName="Breeze Agent" vendor="LanternOps" onClose={() => {}} />);
+      await screen.findAllByText('host-1');
+      tick(2);
+      expect(await screen.findByTestId(`${LIST}-bulk-action-deploy-software`)).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByTestId(`${LIST}-bulk-action-software-remove`)).toBeNull());
+    });
+
+    it('the body has the header\'s side gutter and scrolls inside the drawer (#14796)', async () => {
+      serveDeviceList(listFetch, () => ({ rows: [withRemoval(1, null)], total: 1 }));
+      render(<ApplicationDevicesDrawer softwareName="Chrome" vendor="Google LLC" onClose={() => {}} />);
+      const body = screen.getByTestId('software-app-devices-body');
+      expect(body).toHaveClass('px-5', 'min-h-0', 'flex-1', 'overflow-y-auto');
+      expect(within(body).getByTestId(LIST)).toBeInTheDocument();
+    });
+
     it('all matching resolves through /devices/query/targets with action software-remove', async () => {
       const ids = [uuid(1), uuid(2), uuid(250)];
       const server = serveDeviceList(

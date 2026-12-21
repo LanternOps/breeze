@@ -2594,6 +2594,8 @@
       "keepFailed": "„Weiter entfernen“ konnte nicht aktiviert werden",
       "stopFailed": "„Weiter entfernen“ konnte nicht deaktiviert werden",
       "removing": "Wird entfernt:",
+      "stopped": "Entfernung gestoppt:",
+      "automatic": "Automatisch:",
       "keepRemovingOn": "Weiter entfernen: an",
       "recentFailures": "{{formatted}} in den letzten 24 Stunden fehlgeschlagen",
       "counts": {
@@ -2601,6 +2603,7 @@
         "running": "{{formatted}} laufen",
         "uninstalled": "{{formatted}} deinstalliert, warten auf Inventar",
         "removed": "{{formatted}} entfernt",
+        "found_again": "{{formatted}} erneut gefunden",
         "still_present": "{{formatted}} weiterhin vorhanden",
         "failed": "{{formatted}} fehlgeschlagen",
         "expired": "{{formatted}} abgelaufen",
@@ -2772,11 +2775,18 @@
         "running": "Wird entfernt",
         "uninstalled": "Deinstalliert, wartet auf Inventar",
         "removed": "Entfernt",
+        "found_again": "Erneut gefunden",
         "still_present": "Weiterhin vorhanden",
         "failed": "Fehlgeschlagen",
         "expired": "Abgelaufen",
         "cancelled": "Abgebrochen",
         "skipped": "Übersprungen"
+      },
+      "automatic": {
+        "label": "Automatische Deinstallation",
+        "queued": "Automatische Deinstallation in Warteschlange",
+        "running": "Automatische Deinstallation läuft",
+        "failed": "Automatische Deinstallation fehlgeschlagen"
       },
       "hints": {
         "noSilentUninstaller": "Kein stiller Deinstaller: manuell oder per Skript entfernen",
@@ -2789,7 +2799,7 @@
         "expired": "Das Gerät hat sich nicht gemeldet, bevor der Befehl ablief"
       },
       "stop": "Entfernung stoppen",
-      "stopTitle": "„{{name}}“ nicht mehr entfernen?",
+      "stopTitle": "Entfernung von „{{name}}“ stoppen?",
       "stopMessage": "Deinstallationen, die noch kein Gerät übernommen hat, werden abgebrochen. Ein Gerät, das die Deinstallation bereits ausführt, schließt sie ab.",
       "stopped_one": "Entfernung gestoppt: {{count}} Deinstallation abgebrochen.",
       "stopped_other": "Entfernung gestoppt: {{count}} Deinstallationen abgebrochen.",

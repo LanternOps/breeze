@@ -2594,6 +2594,8 @@
       "keepFailed": "Impossibile attivare \"Continua a rimuovere\"",
       "stopFailed": "Impossibile disattivare \"Continua a rimuovere\"",
       "removing": "Rimozione in corso:",
+      "stopped": "Rimozione interrotta:",
+      "automatic": "Automatiche:",
       "keepRemovingOn": "Continua a rimuovere: attivo",
       "recentFailures": "{{formatted}} non riuscite nelle ultime 24 ore",
       "counts": {
@@ -2601,6 +2603,7 @@
         "running": "{{formatted}} in esecuzione",
         "uninstalled": "{{formatted}} disinstallate, in attesa dell'inventario",
         "removed": "{{formatted}} rimosse",
+        "found_again": "{{formatted}} trovate di nuovo",
         "still_present": "{{formatted}} ancora presenti",
         "failed": "{{formatted}} non riuscite",
         "expired": "{{formatted}} scadute",
@@ -2772,11 +2775,18 @@
         "running": "Rimozione in corso",
         "uninstalled": "Disinstallata, in attesa dell'inventario",
         "removed": "Rimossa",
+        "found_again": "Trovata di nuovo",
         "still_present": "Ancora presente",
         "failed": "Non riuscita",
         "expired": "Scaduta",
         "cancelled": "Annullata",
         "skipped": "Saltata"
+      },
+      "automatic": {
+        "label": "Disinstallazione automatica",
+        "queued": "Disinstallazione automatica in coda",
+        "running": "Disinstallazione automatica in esecuzione",
+        "failed": "Disinstallazione automatica non riuscita"
       },
       "hints": {
         "noSilentUninstaller": "Nessun programma di disinstallazione silenzioso: rimuovila manualmente o con uno script",

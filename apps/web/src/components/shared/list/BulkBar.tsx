@@ -52,9 +52,13 @@ export function gateBulkAction<Row, Q>(action: ObjectAction<Row, Q>, input: Bulk
     let eligible = 0;
     const orgs = new Set<string | null>();
     let withoutFacts = 0;
+    const refusals = new Set<string>();
     for (const { row, facts } of input.rows.values()) {
       const verdict = action.appliesToFacts && facts ? action.appliesToFacts(facts) : action.appliesTo(row);
-      if (verdict !== true) continue;
+      if (verdict !== true) {
+        refusals.add(verdict.reason);
+        continue;
+      }
       eligible += 1;
       if (!action.sameOrg) continue;
       if (facts) orgs.add(facts.orgId);
@@ -62,6 +66,7 @@ export function gateBulkAction<Row, Q>(action: ObjectAction<Row, Q>, input: Bulk
     }
     const selected = input.rows.size;
     if (action.blockedReason) return { eligible, selected, reason: action.blockedReason };
+    if (eligible === 0 && action.explainIneligible && refusals.size === 1) return { eligible, selected, reason: [...refusals][0]! };
     if (eligible === 0) return { eligible, selected, reason: i18n.t('common:list.bulk.noneEligible', { action: action.label }) };
     if (withoutFacts > 0 && import.meta.env.DEV && !warnedSameOrgWithoutFacts.has(action.id)) {
       warnedSameOrgWithoutFacts.add(action.id);

@@ -2594,6 +2594,8 @@
       "keepFailed": "Could not turn on keep removing",
       "stopFailed": "Could not turn off keep removing",
       "removing": "Removing:",
+      "stopped": "Removal stopped:",
+      "automatic": "Automatic:",
       "keepRemovingOn": "Keep removing: on",
       "recentFailures": "{{formatted}} failed in the last 24 hours",
       "counts": {
@@ -2601,6 +2603,7 @@
         "running": "{{formatted}} running",
         "uninstalled": "{{formatted}} uninstalled, waiting for inventory",
         "removed": "{{formatted}} removed",
+        "found_again": "{{formatted}} found again",
         "still_present": "{{formatted}} still present",
         "failed": "{{formatted}} failed",
         "expired": "{{formatted}} expired",
@@ -2772,11 +2775,18 @@
         "running": "Removing",
         "uninstalled": "Uninstalled, waiting for inventory",
         "removed": "Removed",
+        "found_again": "Found again",
         "still_present": "Still present",
         "failed": "Failed",
         "expired": "Expired",
         "cancelled": "Cancelled",
         "skipped": "Skipped"
+      },
+      "automatic": {
+        "label": "Automatic uninstall",
+        "queued": "Automatic uninstall queued",
+        "running": "Automatic uninstall running",
+        "failed": "Automatic uninstall failed"
       },
       "hints": {
         "noSilentUninstaller": "No silent uninstaller: remove it by hand or with a script",
@@ -2789,7 +2799,7 @@
         "expired": "The device did not check in before the command expired"
       },
       "stop": "Stop removal",
-      "stopTitle": "Stop removing \"{{name}}\"?",
+      "stopTitle": "Stop the removal of \"{{name}}\"?",
       "stopMessage": "Uninstalls no device has picked up yet are cancelled. A device that is already running the uninstall finishes it.",
       "stopped_one": "Removal stopped: {{count}} uninstall cancelled.",
       "stopped_other": "Removal stopped: {{count}} uninstalls cancelled.",

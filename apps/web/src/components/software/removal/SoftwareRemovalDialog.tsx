@@ -29,6 +29,7 @@ import {
   type SoftwareRemovalPreview,
   type SoftwareRemovalRunResult,
   type SoftwareRemovalSkipReason,
+  type SoftwareRemovalTitleSummary,
 } from '@breeze/shared';
 import { ActionError, runAction } from '@/lib/runAction';
 import { replaceUrl } from '@/lib/replaceUrl';
@@ -39,6 +40,7 @@ import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { showToast } from '../../shared/Toast';
 import { TypedCountConfirm, typedCountMatches } from '../../shared/TypedCountConfirm';
 import { removalProgressHash } from '../softwareDeviceList';
+import { ScrollCueList } from './ScrollCueList';
 import { useSoftwareRemovalPreview } from './useSoftwareRemovalPreview';
 
 /** What the dialog needs of a selected device row. */
@@ -57,6 +59,12 @@ export interface SoftwareRemovalDialogProps {
   selection?: { deviceIds: string[]; rows: RemovalRowFacts[] } | null;
   /** The site in view (the inventory's site scope chip); absent or null = no site. */
   siteId?: string | null;
+  /**
+   * The title's removal summary the opener last read, or null while unknown:
+   * with keep removing already on the dialog says so instead of offering it,
+   * and a name the server refuses it for is not offered it (#14796).
+   */
+  summary?: SoftwareRemovalTitleSummary | null;
   onClose: () => void;
   /** Called after the server accepted the removal. */
   onQueued?: (result: SoftwareRemovalRunResult) => void;
@@ -136,7 +144,7 @@ export function planRemoval(
   };
 }
 
-export default function SoftwareRemovalDialog({ open, title, orgId, selection, siteId = null, onClose, onQueued }: SoftwareRemovalDialogProps) {
+export default function SoftwareRemovalDialog({ open, title, orgId, selection, siteId = null, summary = null, onClose, onQueued }: SoftwareRemovalDialogProps) {
   const { t } = useTranslation(['policies', 'common', 'errors']);
   const name = title?.name ?? '';
   const vendor = title?.vendor ?? null;
@@ -175,8 +183,10 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, s
   const keepCoverage = keepOrg?.keepRemovingCoverage;
   const keepOffered =
     removable && !!keepOrg && !!keepCoverage && keepCoverage.governedByDefaultBlocklist > 0 &&
+    !summary?.refusal &&
     can('devices', 'write') && can('devices', 'execute');
-  const keepPosted = keepOffered && keepRemoving;
+  const keepOn = summary?.keepRemoving === true;
+  const keepPosted = keepOffered && !keepOn && keepRemoving;
 
   const handleConfirm = async () => {
     if (!plan || !removable) return;
@@ -311,7 +321,7 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, s
               <p className="text-xs font-medium uppercase text-muted-foreground">
                 {t('policies:software.removal.organizationsHeading')}
               </p>
-              <ul className="mt-1 max-h-32 space-y-0.5 overflow-y-auto">
+              <ScrollCueList testId="software-removal-orgs">
                 {plan.orgs.map((o) => (
                   <li key={o.orgId} data-testid={`software-removal-org-${o.orgId}`} className="flex justify-between gap-2">
                     <span className="truncate">{o.orgName}</span>
@@ -320,7 +330,7 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, s
                     </span>
                   </li>
                 ))}
-              </ul>
+              </ScrollCueList>
             </div>
           )}
 
@@ -339,13 +349,13 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, s
               <p className="text-xs font-medium uppercase text-muted-foreground">
                 {t('policies:software.remediateConfirm.devicesHeading')}
               </p>
-              <ul className="mt-1 max-h-32 space-y-0.5 overflow-y-auto">
+              <ScrollCueList testId="software-removal-samples">
                 {plan.samples.map((s) => (
                   <li key={s.deviceId} data-testid="software-removal-sample" className="truncate font-mono text-xs">
                     {s.hostname}
                   </li>
                 ))}
-              </ul>
+              </ScrollCueList>
               {/* Outside the scrolling list, so a list cut by its height never looks complete. */}
               {moreDevices > 0 && (
                 <p data-testid="software-removal-more" className="mt-1 text-xs text-muted-foreground">
@@ -387,23 +397,27 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, s
 
           {keepOffered && keepOrg && keepCoverage && (
             <div className="space-y-1">
-              <label className="flex items-start gap-2">
-                <input
-                  type="checkbox"
-                  checked={keepRemoving}
-                  onChange={(e) => {
-                    setKeepRemoving(e.target.checked);
-                    setKeepRefused(false);
-                  }}
-                  disabled={submitting}
-                  data-testid="software-removal-keep-removing"
-                  className="mt-0.5 h-4 w-4"
-                />
-                <span>
-                  <span className="font-medium">{t('policies:software.removal.keepRemoving')}</span>
-                  <span className="block text-xs text-muted-foreground">{t('policies:software.removal.keepRemovingHelp')}</span>
-                </span>
-              </label>
+              {keepOn ? (
+                <p data-testid="software-removal-keep-on">{t('policies:software.titleRemoval.keepRemovingOn')}</p>
+              ) : (
+                <label className="flex items-start gap-2">
+                  <input
+                    type="checkbox"
+                    checked={keepRemoving}
+                    onChange={(e) => {
+                      setKeepRemoving(e.target.checked);
+                      setKeepRefused(false);
+                    }}
+                    disabled={submitting}
+                    data-testid="software-removal-keep-removing"
+                    className="mt-0.5 h-4 w-4"
+                  />
+                  <span>
+                    <span className="font-medium">{t('policies:software.removal.keepRemoving')}</span>
+                    <span className="block text-xs text-muted-foreground">{t('policies:software.removal.keepRemovingHelp')}</span>
+                  </span>
+                </label>
+              )}
               {keepCoverage.governedByDefaultBlocklist < keepOrg.totalDevices && (
                 <p data-testid="software-removal-keep-partial" className="text-xs text-muted-foreground">
                   {t('policies:software.removal.keepRemovingPartial', {

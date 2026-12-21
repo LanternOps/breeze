@@ -22,9 +22,9 @@ vi.mock('../../../lib/runAction', async (importOriginal) => {
 });
 // The dialog has its own tests; here it only shows what it was opened with.
 vi.mock('./SoftwareRemovalDialog', () => ({
-  default: (props: { open: boolean; title: { name: string; vendor: string | null } | null; orgId: string | null; siteId?: string | null }) =>
+  default: (props: { open: boolean; title: { name: string; vendor: string | null } | null; orgId: string | null; siteId?: string | null; summary?: { keepRemoving: boolean } | null }) =>
     props.open ? (
-      <div data-testid="removal-dialog-stub" data-name={props.title?.name} data-vendor={props.title?.vendor ?? ''} data-org={props.orgId ?? 'all'} data-site={props.siteId ?? 'none'} />
+      <div data-testid="removal-dialog-stub" data-name={props.title?.name} data-vendor={props.title?.vendor ?? ''} data-org={props.orgId ?? 'all'} data-site={props.siteId ?? 'none'} data-keep={String(props.summary?.keepRemoving)} />
     ) : null,
 }));
 
@@ -292,6 +292,50 @@ describe('Software Inventory title removal actions', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     await act(async () => undefined);
     expect(hook.result.current.actions.map((a) => a.id)).toEqual(['software-remove', 'keep-removing', 'stop-removing']);
+    useOrgStore.setState({ currentOrgId: null } as never);
+  });
+
+  it('a title removal refuses by name has the action disabled with the reason, on the row and the bulk bar (#14796)', async () => {
+    const PROTECTED = 'The Breeze agent and Breeze Assist cannot be removed from devices';
+    resetTitleRemovalSummaryForTests();
+    const { useOrgStore } = await import('../../../stores/orgStore');
+    useOrgStore.setState({ currentOrgId: 'org-1' } as never);
+    const refusals: Record<string, string> = { Guarded: 'protected', 'Star *': 'wildcard' };
+    fetchMock.mockImplementation(async (_url: string, init: { body: string }) => {
+      const { titles } = JSON.parse(init.body) as { titles: Array<{ name: string; vendor?: string }> };
+      return json({ data: Object.fromEntries(titles.map((t) => [softwareRemovalTitleKey(t.name, t.vendor), {
+        activeRunIds: [], counts: {}, stoppedCounts: {}, automatic: {}, keepRemoving: t.name === 'Zoom', recentFailures: 0, refusal: refusals[t.name] ?? null,
+      }])) });
+    });
+    const stable = ctx({ orgId: 'org-1' });
+    const hook = renderHook(() => useTitleRemovalActions(stable));
+    const before = hook.result.current.actions;
+    const [guarded, star, zoom] = [row({ name: 'Guarded' }), row({ name: 'Star *' }), row()];
+    render(<>{[guarded, star, zoom].map((r) => <TitleRemovalStatus key={r.name} row={r} />)}</>);
+    await waitFor(() => expect(hook.result.current.actions).not.toBe(before));
+    const byId = (id: string) => hook.result.current.actions.find((a) => a.id === id)!;
+    const gate = (id: string, ...rows: SoftwareTitleRow[]) => gateBulkAction(byId(id), {
+      mode: 'ids', rows: new Map(rows.map((r) => [titleRowId(r), { row: r, facts: undefined } as unknown as TickedRow<SoftwareTitleRow>])),
+    });
+
+    for (const id of ['software-remove', 'keep-removing', 'stop-removing']) {
+      expect(byId(id).appliesTo(guarded), id).toEqual({ reason: PROTECTED });
+      expect(gate(id, guarded), id).toEqual({ eligible: 0, selected: 1, reason: PROTECTED });
+      expect(byId(id).appliesTo(zoom), id).toBe(true);
+    }
+    expect(byId('software-remove').appliesTo(star)).toBe(true);
+    expect(byId('keep-removing').appliesTo(star)).toEqual({ reason: expect.stringContaining('contains *') });
+    expect(byId('stop-removing').appliesTo(star)).toBe(true);
+    expect(gate('keep-removing', guarded, star, zoom)).toEqual({ eligible: 1, selected: 3, reason: null });
+
+    // What runs is what the bar counted: the refused titles are left out of the confirm.
+    await act(() => byId('keep-removing').run({ mode: 'ids', ids: [guarded, star, zoom].map(titleRowId), facts: [] }));
+    render(<>{hook.result.current.element}</>);
+    expect(screen.getByTestId('software-keep-removing-confirm')).toHaveTextContent('Keep removing "Zoom"?');
+    // The dialog is told what the line read, so it can say keep removing is on.
+    await act(() => byId('software-remove').run({ mode: 'ids', ids: [titleRowId(zoom)], facts: [] }));
+    render(<>{hook.result.current.element}</>);
+    expect(screen.getByTestId('removal-dialog-stub')).toHaveAttribute('data-keep', 'true');
     useOrgStore.setState({ currentOrgId: null } as never);
   });
 

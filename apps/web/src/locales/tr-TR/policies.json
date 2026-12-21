@@ -2594,6 +2594,8 @@
       "keepFailed": "\"Kaldırmaya devam et\" açılamadı",
       "stopFailed": "\"Kaldırmaya devam et\" kapatılamadı",
       "removing": "Kaldırılıyor:",
+      "stopped": "Kaldırma durduruldu:",
+      "automatic": "Otomatik:",
       "keepRemovingOn": "Kaldırmaya devam et: açık",
       "recentFailures": "Son 24 saatte {{formatted}} başarısız oldu",
       "counts": {
@@ -2601,6 +2603,7 @@
         "running": "{{formatted}} çalışıyor",
         "uninstalled": "{{formatted}} kaldırıldı, envanter bekleniyor",
         "removed": "{{formatted}} kaldırıldı",
+        "found_again": "{{formatted}} yeniden bulundu",
         "still_present": "{{formatted}} hâlâ mevcut",
         "failed": "{{formatted}} başarısız",
         "expired": "{{formatted}} süresi doldu",
@@ -2772,11 +2775,18 @@
         "running": "Kaldırılıyor",
         "uninstalled": "Kaldırıldı, envanter bekleniyor",
         "removed": "Kaldırıldı",
+        "found_again": "Yeniden bulundu",
         "still_present": "Hâlâ mevcut",
         "failed": "Başarısız",
         "expired": "Süresi doldu",
         "cancelled": "İptal edildi",
         "skipped": "Atlandı"
+      },
+      "automatic": {
+        "label": "Otomatik kaldırma",
+        "queued": "Otomatik kaldırma kuyrukta",
+        "running": "Otomatik kaldırma çalışıyor",
+        "failed": "Otomatik kaldırma başarısız"
       },
       "hints": {
         "noSilentUninstaller": "Sessiz kaldırıcı yok: elle veya bir betikle kaldırın",
