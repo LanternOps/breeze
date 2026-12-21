@@ -8,7 +8,7 @@
  * and its result still lands on its target (W3b).
  */
 import { and, desc, eq, inArray, isNull, notExists, notInArray, or, sql, type SQL } from 'drizzle-orm';
-import type { SoftwareRemovalRunSummary } from '@breeze/shared';
+import { SOFTWARE_REMOVAL_STOP_MAX_RUNS, type SoftwareRemovalRunSummary } from '@breeze/shared';
 import { db } from '../../db';
 import { deviceCommands, devices, softwareRemovalRuns, softwareRemovalRunTargets } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
@@ -157,6 +157,8 @@ export async function listRemovalRuns(params: {
   allowedSiteIds: string[] | null;
   orgId?: string;
   title: RemovalTitle;
+  /** #8959 W7: only runs in this state (the AI stop reads every running run, up to the stop cap, not the latest 10). */
+  status?: SoftwareRemovalRunSummary['status'];
 }): Promise<SoftwareRemovalRunSummary[]> {
   const { auth, allowedSiteIds, title } = params;
   if (allowedSiteIds && allowedSiteIds.length === 0) return [];
@@ -168,6 +170,7 @@ export async function listRemovalRuns(params: {
   ];
   const orgCondition = params.orgId ? eq(softwareRemovalRuns.orgId, params.orgId) : auth.orgCondition(softwareRemovalRuns.orgId);
   if (orgCondition) conditions.push(orgCondition);
+  if (params.status) conditions.push(eq(softwareRemovalRuns.status, params.status));
   if (allowedSiteIds) {
     // The device's current site decides, as for stop; a device that is gone
     // or not visible counts as outside.
@@ -190,7 +193,7 @@ export async function listRemovalRuns(params: {
     .from(softwareRemovalRuns)
     .where(and(...conditions))
     .orderBy(desc(softwareRemovalRuns.createdAt), desc(softwareRemovalRuns.id))
-    .limit(SOFTWARE_REMOVAL_LIST_LIMIT);
+    .limit(params.status ? SOFTWARE_REMOVAL_STOP_MAX_RUNS : SOFTWARE_REMOVAL_LIST_LIMIT);
 
   return rows.map((r) => ({
     id: r.id,

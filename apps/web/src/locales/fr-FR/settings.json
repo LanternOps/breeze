@@ -4946,7 +4946,10 @@
           "deny": "Bloquer un logiciel",
           "devices": "Postes disposant du logiciel",
           "list": "Lister l'inventaire logiciel",
-          "names": "Rechercher des noms de logiciels"
+          "names": "Rechercher des noms de logiciels",
+          "remove": "Supprimer un logiciel des appareils",
+          "remove_preview": "Aperçu de la suppression d'un logiciel",
+          "stop_removing": "Arrêter la suppression d'un logiciel"
         },
         "manage_software_policies": {
           "create": "Créer une politique logicielle",

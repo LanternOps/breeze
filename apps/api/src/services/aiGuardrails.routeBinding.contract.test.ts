@@ -530,6 +530,11 @@ const BINDINGS: readonly Binding[] = [
   { tool: 'manage_software_inventory', action: 'approve', routeFile: 'softwareInventory.ts', method: 'post', path: '/approve', toolOnly: { extra: [], reason: 'Refuses to adopt a same-named default configuration policy that carries other settings (quorum QW7).' } },
   { tool: 'manage_software_inventory', action: 'deny', routeFile: 'softwareInventory.ts', method: 'post', path: '/deny', toolOnly: { extra: [], reason: 'Refuses to adopt a same-named default configuration policy that carries other settings (quorum QW7).' } },
   { tool: 'manage_software_inventory', action: 'clear', routeFile: 'softwareInventory.ts', method: 'post', path: '/clear' },
+  // #8959 W7: the removal twins of routes/softwareInventoryRemoval.ts. remove's keepRemoving devices.write is input
+  // conditional (aiGuardrails.softwareRemoval.test.ts pins it), as the route checks it inline.
+  { tool: 'manage_software_inventory', action: 'remove_preview', routeFile: 'softwareInventoryRemoval.ts', method: 'post', path: '/remove/preview' },
+  { tool: 'manage_software_inventory', action: 'remove', routeFile: 'softwareInventoryRemoval.ts', method: 'post', path: '/remove' },
+  { tool: 'manage_software_inventory', action: 'stop_removing', routeFile: 'softwareInventoryRemoval.ts', method: 'post', path: '/removals/stop' },
   { tool: 'manage_fleet_findings', action: 'acknowledge', routeFile: 'fleetFindings.ts', method: 'patch', path: '/:id' },
   { tool: 'manage_fleet_findings', action: 'dismiss', routeFile: 'fleetFindings.ts', method: 'patch', path: '/:id' },
   { tool: 'manage_fleet_findings', action: 'reopen', routeFile: 'fleetFindings.ts', method: 'patch', path: '/:id' },

@@ -2071,7 +2071,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
       notifyUser: z.boolean().optional(),
       gracePeriod: z.number().int().min(0).max(24 * 90).optional(), // hours; max 90 days
       cooldownMinutes: z.number().int().min(1).max(24 * 90 * 60).optional(),
-      maintenanceWindowOnly: z.boolean().optional(),
+      maintenanceWindowOnly: z.boolean().optional(), // accepted for compatibility; does nothing and is not offered (#8959 OD-4)
     }).optional(),
     limit: z.number().int().min(1).max(200).optional(),
   }).refine(
@@ -2794,7 +2794,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
       notifyUser: z.boolean().optional(),
       gracePeriod: z.number().int().min(0).max(2160).optional(),
       cooldownMinutes: z.number().int().min(1).max(129600).optional(),
-      maintenanceWindowOnly: z.boolean().optional(),
+      maintenanceWindowOnly: z.boolean().optional(), // accepted for compatibility; does nothing and is not offered (#8959 OD-4)
     }).optional(),
     isActive: z.boolean().optional(),
     limit: z.number().int().min(1).max(100).optional(),
