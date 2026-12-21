@@ -274,8 +274,11 @@ export function TitleRemovalStatus({ row }: { row: SoftwareTitleRow }) {
   const title = { name, vendor };
   const runIds = summary.activeRunIds;
   const active = runIds.length > 0;
-  const counts = active ? COUNTED.filter((s) => (summary.counts[s] ?? 0) > 0) : [];
-  const showFailures = !active && summary.recentFailures > 0;
+  // `counts` covers every running removal that reaches the caller's devices (and the site in
+  // view); `activeRunIds` only those wholly inside them, the ones Stop may stop. So a removal
+  // that also reaches other sites still shows its counts here, without Stop.
+  const counts = COUNTED.filter((s) => (summary.counts[s] ?? 0) > 0);
+  const showFailures = counts.length === 0 && summary.recentFailures > 0;
   // As the drawer: only what no device has picked up yet can be stopped.
   const canStop = can('devices', 'execute') && active && (summary.counts.queued ?? 0) > 0;
   if (counts.length === 0 && !summary.keepRemoving && !showFailures && !canStop) return null;

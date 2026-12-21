@@ -126,6 +126,16 @@ describe('TitleRemovalStatus', () => {
     expect(within(line).getByTestId('software-title-removal-keep')).toHaveTextContent('Keep removing: on');
   });
 
+  it('shows the counts of a running removal it may not stop (one that also reaches devices outside the site in view), without Stop', async () => {
+    serveSummaries({ Zoom: summary({ activeRunIds: [], counts: { queued: 1 }, recentFailures: 4 }) });
+    render(<TitleRemovalStatus row={row()} />);
+    const line = await screen.findByTestId(`software-title-removal-${titleRowId(row())}`);
+    expect(line).toHaveTextContent('Removing:1 queued');
+    expect(screen.queryByTestId('software-title-removal-stop')).toBeNull();
+    // Failures of the last day are the line for a title with nothing running.
+    expect(screen.queryByTestId('software-title-removal-failures')).toBeNull();
+  });
+
   it('draws nothing while the summary loads, when it fails, or when there is nothing to say', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     let answer!: (r: Response) => void;
