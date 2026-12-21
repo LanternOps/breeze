@@ -269,5 +269,5 @@
   "requests.shot.error.network": "Bağlanılamadı. Bağlantınızı kontrol edip tekrar deneyin.",
   "requests.shot.error.failed": "Ekran görüntüsü gönderilmedi.",
   "requests.shot.error.capture_failed": "Ekran görüntüsü alınamadı. Bunun yerine bir görüntü yapıştırabilir veya dosya ekleyebilirsiniz.",
-  "welcome.row.messagesHintNamed": "When {partnerName} needs to tell you something, such as a restart, it appears here with their name on it."
+  "welcome.row.messagesHintNamed": "{partnerName} size bir şey bildirmek istediğinde, örneğin yeniden başlatma, bu mesaj burada o adla görünür."
 }
