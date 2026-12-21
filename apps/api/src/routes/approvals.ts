@@ -40,6 +40,7 @@ import { revokeUserOauthClient } from './lifecycle';
 import { recordActionIntentEvent } from '../services/actionIntents/metrics';
 import { canAccessOrg, canAccessSite, hasPermission, PERMISSIONS } from '../services/permissions';
 import { getDeciderPermissionsForOrg } from '../services/approvals/deciderPermissions';
+import { resolveApprovalDeviceLists } from '../services/approvals/removalDeviceList';
 import {
   isIntentRowLiveAuthorized,
   isIntentRowVisibleToUser,
@@ -644,7 +645,7 @@ function toIntentOutcome(
  * pending tab and another in Recent is exactly the confusion this issue is
  * about.
  */
-async function serializePage(page: AuthorizedApproval[]) {
+async function serializePage(page: AuthorizedApproval[], userId: string) {
   // Batched lookup: one query resolves the customer tenant for ALL M365
   // mutation rows in this page (no N+1).
   const tenants = await lookupCustomerTenants(page.map((r) => r.approval));
@@ -670,6 +671,13 @@ async function serializePage(page: AuthorizedApproval[]) {
     runId: targetRef?.requestingAgentRunId ?? null,
     orgId: targetRef?.orgId ?? null,
   })));
+  // #14795: the pinned devices of an assistant removal, named under THIS reader's access. One batched pass per page.
+  const deviceLists = await resolveApprovalDeviceLists(userId, page.map(({ approval, targetRef }) => ({
+    key: approval.id,
+    toolName: approval.actionToolName,
+    args: approval.actionArguments,
+    orgId: targetRef?.orgId ?? null,
+  })));
   return page.map(({ approval, approvalScope, attribution, targetRef, intent }) => {
     const executionOrg = (!targetRef && approval.executionId && executionOrgs.get(approval.executionId)) || null;
     const orgId = targetRef?.orgId ?? executionOrg?.orgId ?? null;
@@ -692,6 +700,7 @@ async function serializePage(page: AuthorizedApproval[]) {
       ),
       wispHandled,
       ticket: ticketRefs.get(approval.id) ?? null,
+      targetDeviceList: deviceLists.get(approval.id) ?? null,
     };
   });
 }
@@ -717,7 +726,7 @@ approvalRoutes.get('/pending', async (c) => {
   const recentView = c.req.query('view') === 'recent';
   if (recentView) {
     const rows = await fetchAuthorizedRecentApprovals(userId, Math.min(limit, RECENT_PAGE_MAX));
-    return c.json({ approvals: await serializePage(rows), nextCursor: null });
+    return c.json({ approvals: await serializePage(rows, userId), nextCursor: null });
   }
 
   const authorized = await fetchAuthorizedPendingApprovals(userId);
@@ -731,7 +740,7 @@ approvalRoutes.get('/pending', async (c) => {
       ? encodePendingCursor(last.approval.createdAt, last.approval.id)
       : null;
 
-  return c.json({ approvals: await serializePage(page), nextCursor });
+  return c.json({ approvals: await serializePage(page, userId), nextCursor });
 });
 
 // Registered BEFORE the `/:id` param route below so Hono never captures
@@ -977,15 +986,22 @@ approvalRoutes.get('/:id', async (c) => {
   const tenants = await lookupCustomerTenants([row]);
   const customerTenant = (row.executionId && tenants.get(row.executionId)) || null;
   const targetDevices = await resolveTargetDevices([{ key: row.id, intent: live.targetRef }]);
+  const deviceLists = await resolveApprovalDeviceLists(userId, [{
+    key: row.id, toolName: row.actionToolName, args: row.actionArguments, orgId: live.targetRef?.orgId ?? null,
+  }]);
   return c.json({
-    approval: serialize(
-      row,
-      customerTenant,
-      live.approvalScope,
-      live.attribution,
-      targetDevices.get(row.id) ?? null,
-      live.targetRef?.orgId ?? null,
-    ),
+    approval: {
+      ...serialize(
+        row,
+        customerTenant,
+        live.approvalScope,
+        live.attribution,
+        targetDevices.get(row.id) ?? null,
+        live.targetRef?.orgId ?? null,
+      ),
+      // #14795: same list, same reader rule as the pending page.
+      targetDeviceList: deviceLists.get(row.id) ?? null,
+    },
   });
 });
 
