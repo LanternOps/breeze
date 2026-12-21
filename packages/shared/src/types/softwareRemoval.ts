@@ -25,6 +25,17 @@ export interface SoftwareRemovalPreview {
   orgs: SoftwareRemovalPreviewOrg[];
   totalDevices: number;
   capped: boolean;
+  /**
+   * Only when the request named `deviceIds` (#14757): the posted ids that no
+   * organization line lists. `skipped.outside_sites` counts ids outside the
+   * caller's reach (another site, or none the caller can see), which the
+   * remove route refuses; `dropped` counts ids in reach that do not report the
+   * title, which it drops. Nothing is ever added to what was posted.
+   */
+  selection?: {
+    skipped: Partial<Record<SoftwareRemovalSkipReason, number>>;
+    dropped: number;
+  };
 }
 
 export interface SoftwareRemovalRunResult {

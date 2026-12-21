@@ -83,6 +83,21 @@ export async function narrowRemovalScopeToSite(
   };
 }
 
+/**
+ * The posted ids a caller with a site ceiling (or under a site) can see in
+ * their sites; null when the scope has no ceiling, so nothing is outside it.
+ * The same rule the remove route refuses on (`run.ts` postedIdsOutsideSites):
+ * an id the caller cannot see at all counts as outside, like one of another site.
+ */
+export async function removalIdsInSites(scope: RemovalScope, deviceIds: readonly string[]): Promise<Set<string> | null> {
+  if (!scope.allowedSiteIds) return null;
+  if (scope.allowedSiteIds.length === 0 || deviceIds.length === 0) return new Set();
+  const conditions: SQL[] = [inArray(devices.id, [...deviceIds]), inArray(devices.siteId, scope.allowedSiteIds)];
+  if (scope.orgCondition) conditions.push(scope.orgCondition);
+  const rows = await db.select({ id: devices.id }).from(devices).where(and(...conditions));
+  return new Set(rows.map((r) => r.id));
+}
+
 /** One device that reports the title, with every inventory row it has under that name. */
 export interface RemovalCandidate {
   deviceId: string;

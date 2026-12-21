@@ -18,7 +18,17 @@ const unique = (values: string[]) => new Set(values).size === values.length;
  */
 const siteField = { siteId: z.string().uuid().optional() };
 
-export const softwareRemovalPreviewSchema = z.object({ ...titleFields, ...siteField }).strict();
+export const softwareRemovalPreviewSchema = z
+  .object({
+    ...titleFields,
+    ...siteField,
+    // The devices the person ticked (#14757): the preview answers for exactly
+    // these, so a device past the first SOFTWARE_REMOVAL_MAX_DEVICES by
+    // hostname is still previewed. Absent = every device in scope.
+    deviceIds: z.array(z.string().uuid()).min(1).max(SOFTWARE_REMOVAL_MAX_DEVICES).optional(),
+  })
+  .strict()
+  .refine((v) => !v.deviceIds || unique(v.deviceIds), { message: 'deviceIds must be unique', path: ['deviceIds'] });
 
 export const softwareRemovalRunSchema = z
   .object({

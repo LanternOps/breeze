@@ -27,6 +27,12 @@ describe('softwareRemovalPreviewSchema', () => {
     expect(softwareRemovalPreviewSchema.safeParse({ name: 'x', siteId: uuid(2) }).success).toBe(true);
     expect(softwareRemovalPreviewSchema.safeParse({ name: 'x', siteId: 'site-1' }).success).toBe(false);
   });
+  it('takes optional unique deviceIds, at most the removal cap (#14757)', () => {
+    expect(softwareRemovalPreviewSchema.safeParse({ name: 'x', deviceIds: ids(500) }).success).toBe(true);
+    expect(softwareRemovalPreviewSchema.safeParse({ name: 'x', deviceIds: ids(501) }).success).toBe(false);
+    expect(softwareRemovalPreviewSchema.safeParse({ name: 'x', deviceIds: [] }).success).toBe(false);
+    expect(softwareRemovalPreviewSchema.safeParse({ name: 'x', deviceIds: [uuid(1), uuid(1)] }).success).toBe(false);
+  });
 });
 
 describe('softwareRemovalRunSchema', () => {

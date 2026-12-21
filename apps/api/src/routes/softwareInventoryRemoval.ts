@@ -89,6 +89,7 @@ softwareInventoryRemovalRoutes.post(
       scope,
       title: { name: input.name, ...(input.vendor ? { vendor: input.vendor } : {}) },
       ...(orgId ? { orgId } : {}),
+      ...(input.deviceIds ? { deviceIds: input.deviceIds } : {}),
     });
     return c.json(preview);
   },

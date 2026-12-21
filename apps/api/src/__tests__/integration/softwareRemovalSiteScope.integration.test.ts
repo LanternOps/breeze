@@ -2,9 +2,10 @@ import './setup';
 
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import {
+  SOFTWARE_REMOVAL_MAX_DEVICES,
   softwareRemovalTitleKey,
   type SoftwareRemovalPreview,
   type SoftwareRemovalSummary,
@@ -179,5 +180,64 @@ describe('the removal routes under a site (#14786)', () => {
     const inBRun = ((await inB.json()) as { runs: Array<{ runId: string }> }).runs[0]!.runId;
     const both = ((await (await call(f.env, '/removals/summary', { siteId: f.siteB, titles: [{ name: second }] })).json()) as { data: SoftwareRemovalSummary }).data;
     expect(both[softwareRemovalTitleKey(second, null)]).toMatchObject({ activeRunIds: [inBRun], counts: { queued: 1 } });
+  });
+});
+
+describe('the preview of a device selection (#14757)', () => {
+  it('answers for exactly the posted devices, including one past the first devices by hostname', async () => {
+    const f = await seed();
+    // More devices with the title than one removal covers, seeded by SQL; hostnames sort before the late one.
+    const extra = SOFTWARE_REMOVAL_MAX_DEVICES + 5;
+    await getTestDb().execute(sql`
+      WITH made AS (
+        INSERT INTO devices (org_id, site_id, agent_id, hostname, os_type, os_version, architecture, agent_version, status)
+        SELECT ${f.orgId}::uuid, ${f.siteA}::uuid, 'bulk-' || ${f.sfx} || '-' || n, 'aaa-' || lpad(n::text, 5, '0'),
+               'windows', '11', 'amd64', '2.0.0', 'online'
+        FROM generate_series(1, ${extra}) AS n
+        RETURNING id
+      )
+      INSERT INTO software_inventory (org_id, device_id, name, vendor, version)
+      SELECT ${f.orgId}::uuid, made.id, ${f.title}, 'Example', '1.0' FROM made`);
+    const late = await device(f.orgId, f.siteA, `zzz-late-${f.sfx}`);
+    await install(f.orgId, [late], f.title);
+
+    const whole = await (await call(f.env, '/remove/preview', { orgId: f.orgId, name: f.title })).json() as SoftwareRemovalPreview;
+    expect(whole.capped).toBe(true);
+    expect(whole.orgs[0]!.deviceIds).not.toContain(late);
+
+    const res = await call(f.env, '/remove/preview', { orgId: f.orgId, name: f.title, deviceIds: [late, f.ids.b1] });
+    expect(res.status, await res.clone().text()).toBe(200);
+    const body = await res.json() as SoftwareRemovalPreview;
+    expect(new Set(body.orgs[0]!.deviceIds)).toEqual(new Set([late, f.ids.b1]));
+    expect(body.totalDevices).toBe(2);
+    expect(body.capped).toBe(false);
+    expect(body.selection).toEqual({ skipped: {}, dropped: 0 });
+  });
+
+  it('reports posted devices outside the caller\'s reach as skipped and never adds one', async () => {
+    const f = await seed();
+    await setSiteCeiling(f.env, [f.siteA]);
+    const noTitle = await device(f.orgId, f.siteA, `site-a-none-${f.sfx}`);
+    const res = await call(f.env, '/remove/preview', {
+      orgId: f.orgId, name: f.title, deviceIds: [f.ids.a1, f.ids.b1, noTitle, randomUUID()],
+    });
+    expect(res.status, await res.clone().text()).toBe(200);
+    const body = await res.json() as SoftwareRemovalPreview;
+    expect(body.orgs.flatMap((o) => o.deviceIds)).toEqual([f.ids.a1]);
+    // Site B's device and an unknown id are outside the caller's sites; the device without the title is dropped.
+    expect(body.selection).toEqual({ skipped: { outside_sites: 2 }, dropped: 1 });
+
+    // Under a site the same holds for a device of another site.
+    await setSiteCeiling(f.env, null);
+    const underA = await (await call(f.env, '/remove/preview', { name: f.title, siteId: f.siteA, deviceIds: [f.ids.a1, f.ids.b1] })).json() as SoftwareRemovalPreview;
+    expect(underA.orgs.flatMap((o) => o.deviceIds)).toEqual([f.ids.a1]);
+    expect(underA.selection).toEqual({ skipped: { outside_sites: 1 }, dropped: 0 });
+  });
+
+  it('refuses more device ids than one removal covers', async () => {
+    const f = await seed();
+    const ids = Array.from({ length: SOFTWARE_REMOVAL_MAX_DEVICES + 1 }, () => randomUUID());
+    const res = await call(f.env, '/remove/preview', { orgId: f.orgId, name: f.title, deviceIds: ids });
+    expect(res.status).toBe(400);
   });
 });

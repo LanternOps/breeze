@@ -121,8 +121,15 @@ describe('software inventory removal routes', () => {
     });
 
     it('rejects unknown keys', async () => {
-      const res = await post(app, '/remove/preview', { name: 'Example App', deviceIds: [DEVICE_1] });
+      const res = await post(app, '/remove/preview', { name: 'Example App', extra: 1 });
       expect(res.status).toBe(400);
+    });
+
+    it('hands a device selection to the preview (#14757)', async () => {
+      mocks.buildRemovalPreview.mockResolvedValue({ orgs: [], totalDevices: 0, capped: false, selection: { skipped: {}, dropped: 1 } });
+      const res = await post(app, '/remove/preview', { name: 'Example App', deviceIds: [DEVICE_1] });
+      expect(res.status).toBe(200);
+      expect(mocks.buildRemovalPreview).toHaveBeenCalledWith(expect.objectContaining({ deviceIds: [DEVICE_1] }));
     });
   });
 
