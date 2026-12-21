@@ -84,6 +84,18 @@ func TestPermissionCheckFailureMeansNoStore(t *testing.T) {
 			t.Fatalf("Open = %v, want ErrNoDurableStore", err)
 		}
 	})
+	t.Run("a store file belongs to another account", func(t *testing.T) {
+		if os.Geteuid() != 0 {
+			t.Skip("only root can give a file away")
+		}
+		root := t.TempDir()
+		s, _ := mustOpen(t, root, testAgent, c.options())
+		must(t, s.Close())
+		must(t, os.Chown(logPath(t, root), 12345, -1))
+		if _, _, err := Open(root, testAgent, c.options()); !errors.Is(err, ErrNoDurableStore) {
+			t.Fatalf("Open = %v, want ErrNoDurableStore", err)
+		}
+	})
 	t.Run("root cannot be written", func(t *testing.T) {
 		if os.Geteuid() == 0 {
 			t.Skip("root ignores directory modes; covered by the fault-point tests")

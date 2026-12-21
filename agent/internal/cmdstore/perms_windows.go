@@ -3,8 +3,11 @@
 package cmdstore
 
 import (
+	"errors"
 	"fmt"
 	"os"
+
+	"golang.org/x/sys/windows"
 )
 
 // secureFile checks that an existing store file is a plain file. Its access
@@ -26,4 +29,9 @@ func syncDir(dir string) error {
 		return err
 	}
 	return fault("dir.synced", dir)
+}
+
+func isMediaError(err error) bool {
+	return errors.Is(err, windows.ERROR_CRC) || errors.Is(err, windows.ERROR_IO_DEVICE) ||
+		errors.Is(err, windows.ERROR_FILE_CORRUPT) || errors.Is(err, windows.ERROR_DISK_CORRUPT)
 }

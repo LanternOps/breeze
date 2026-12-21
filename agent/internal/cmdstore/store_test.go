@@ -591,7 +591,7 @@ func TestNoClockUsedForCorrectness(t *testing.T) {
 
 func TestImportFillsOnlyANewStore(t *testing.T) {
 	root, c := t.TempDir(), newClocks()
-	interrupted, done := newID(), newID()
+	interrupted, done, doneLater := newID(), newID(), newID()
 	calls := 0
 	opts := c.options()
 	opts.Import = func() []ImportEntry {
@@ -600,25 +600,32 @@ func TestImportFillsOnlyANewStore(t *testing.T) {
 			{ID: interrupted, Type: "install_patches", State: StateAccepted},
 			{ID: done, State: StateFinished},
 			{ID: done, Type: "run_script", State: StateAccepted}, // journal and outbox both list it
+			{ID: doneLater, Type: "run_script", State: StateAccepted},
+			{ID: doneLater, State: StateFinished},
 			{ID: "mon-1", State: StateFinished},
 			{ID: newID(), State: StateDisowned},
 		}
 	}
 	s, report := mustOpen(t, root, testAgent, opts)
-	if report.Imported != 2 {
-		t.Fatalf("Imported = %d, want 2", report.Imported)
+	if report.Imported != 3 {
+		t.Fatalf("Imported = %d, want 3", report.Imported)
 	}
 	s, report = reopen(t, s, root, testAgent, opts)
 	if calls != 1 || report.Imported != 0 {
 		t.Fatalf("Import ran %d times, second report %+v; want once, at creation", calls, report)
 	}
 	wantState(t, s, interrupted, StateAccepted)
-	wantState(t, s, done, StateFinished)
+	for _, id := range []string{done, doneLater} {
+		wantState(t, s, id, StateFinished)
+		if e, _ := s.Lookup(id); e.Type != "run_script" {
+			t.Fatalf("type of %s = %q, want the one either record names", id, e.Type)
+		}
+	}
 
 	must(t, s.Close())
 	must(t, os.WriteFile(filepath.Join(root, dirName, headerName), []byte("x"), 0o600))
 	s, report = mustOpen(t, root, testAgent, opts)
-	if calls != 2 || !report.DamagedMovedAside || report.Imported != 2 {
+	if calls != 2 || !report.DamagedMovedAside || report.Imported != 3 {
 		t.Fatalf("after damage: calls %d, report %+v", calls, report)
 	}
 	wantState(t, s, done, StateFinished)

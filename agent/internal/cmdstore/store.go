@@ -360,18 +360,18 @@ func (s *Store) load(report *OpenReport) (bool, error) {
 	if !haveHeader {
 		return false, s.checkUnborn(logs)
 	}
-	raw, err := os.ReadFile(filepath.Join(s.dir, headerName))
+	raw, err := readFile(filepath.Join(s.dir, headerName))
 	if err != nil {
-		return false, damaged("read header: %w", err)
+		return false, err
 	}
 	h, err := decodeHeader(raw)
 	if err != nil {
 		return false, damaged("header: %w", err)
 	}
 	for _, n := range logs {
-		raw, err := os.ReadFile(filepath.Join(s.dir, logName(n)))
+		raw, err := readFile(filepath.Join(s.dir, logName(n)))
 		if err != nil {
-			return false, damaged("read log %d: %w", n, err)
+			return false, err
 		}
 		p, err := parseLog(raw)
 		if err != nil {
@@ -391,20 +391,36 @@ func (s *Store) load(report *OpenReport) (bool, error) {
 	return false, damaged("no log belongs to the header")
 }
 
-// checkUnborn judges logs found without a header. A creation writes its log
-// first, so a log that lists no command is one that did not complete; anything
-// else is a store that lost its header.
+// checkUnborn judges logs found without a header. A creation writes log 1
+// first, with any imported commands, so a log 1 to which nothing was appended
+// is a creation that did not complete. Anything else is a store that lost its
+// header.
 func (s *Store) checkUnborn(logs []int) error {
 	for _, n := range logs {
-		raw, err := os.ReadFile(filepath.Join(s.dir, logName(n)))
+		raw, err := readFile(filepath.Join(s.dir, logName(n)))
 		if err != nil {
-			return damaged("read log %d: %w", n, err)
+			return err
 		}
-		if p, err := parseLog(raw); err != nil || p.torn || len(p.records) > 0 {
+		if p, err := parseLog(raw); err != nil || n != 1 || p.torn || p.lastSeq != p.head.Seq {
 			return damaged("log %d has no header", n)
 		}
 	}
 	return nil
+}
+
+// readFile reads a store file. A disk that cannot return the bytes is damage.
+// Any other failure (no file handles left, a file held open by another program)
+// may pass, so it must not cost the store: Open fails and leaves it in place.
+func readFile(path string) ([]byte, error) {
+	err := fault("file.read", path)
+	var raw []byte
+	if err == nil {
+		raw, err = os.ReadFile(path)
+	}
+	if err != nil && isMediaError(err) {
+		return nil, damaged("read %s: %w", filepath.Base(path), err)
+	}
+	return raw, err
 }
 
 // useLog opens log n and cuts off a torn last line.

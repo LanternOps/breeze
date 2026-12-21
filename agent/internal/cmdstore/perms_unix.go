@@ -52,3 +52,5 @@ func syncDir(dir string) error {
 	}
 	return fault("dir.synced", dir)
 }
+
+func isMediaError(err error) bool { return errors.Is(err, syscall.EIO) }

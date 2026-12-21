@@ -362,6 +362,35 @@ func TestDirectoryThatCannotBeSecuredMeansNoStore(t *testing.T) {
 	}
 }
 
+// A read that fails for a passing reason must not cost the store.
+func TestPassingReadErrorKeepsTheStore(t *testing.T) {
+	for _, name := range []string{headerName, "accept-1.log"} {
+		t.Run(name, func(t *testing.T) {
+			d := installDisk(t)
+			root, c := t.TempDir(), newClocks()
+			s, _ := mustOpen(t, root, testAgent, c.options())
+			id := newID()
+			must(t, s.Accept(id, "x"))
+			must(t, s.Close())
+			d.fail = func(p, path string) error {
+				if p == "file.read" && filepath.Base(path) == name {
+					return syscall.EMFILE
+				}
+				return nil
+			}
+			if _, _, err := Open(root, testAgent, c.options()); !errors.Is(err, ErrNoDurableStore) || !errors.Is(err, syscall.EMFILE) {
+				t.Fatalf("Open = %v, want ErrNoDurableStore naming the cause", err)
+			}
+			d.fail = nil
+			s, report := mustOpen(t, root, testAgent, c.options())
+			if report != (OpenReport{}) {
+				t.Fatalf("report = %+v", report)
+			}
+			wantState(t, s, id, StateAccepted)
+		})
+	}
+}
+
 // If a damaged store cannot be moved away there is no store. It must not be
 // reused or overwritten.
 func TestDamagedStoreThatCannotMoveMeansNoStore(t *testing.T) {
@@ -409,6 +438,12 @@ func TestOpenOnFullDiskUsesTheReserve(t *testing.T) {
 // Once a new log may or may not be the one read back, recording into the old
 // one could lose lines without a trace. The store stops instead.
 func TestUnsettledCompactionStopsTheStore(t *testing.T) {
+	for _, point := range []string{"file.renamed", "log.open"} {
+		t.Run(point, func(t *testing.T) { testUnsettledCompaction(t, point) })
+	}
+}
+
+func testUnsettledCompaction(t *testing.T, point string) {
 	d := installDisk(t)
 	root, c := t.TempDir(), newClocks()
 	opts := c.options()
@@ -416,7 +451,7 @@ func TestUnsettledCompactionStopsTheStore(t *testing.T) {
 	opts.limits.compactBytes = 1024
 	s, _ := mustOpen(t, root, testAgent, opts)
 	d.fail = func(p, path string) error {
-		if (p == "log.open" || p == "log.remove") && isLog(path) {
+		if (p == point || p == "log.remove") && strings.HasSuffix(path, "accept-2.log") {
 			return syscall.EIO
 		}
 		return nil
@@ -450,7 +485,7 @@ func TestUnsettledCompactionStopsTheStore(t *testing.T) {
 }
 
 func TestFailedCompactionKeepsTheOldLog(t *testing.T) {
-	for _, point := range []string{"file.write", "file.sync", "file.rename", "log.open"} {
+	for _, point := range []string{"file.write", "file.sync", "file.rename", "file.renamed", "log.open"} {
 		t.Run(point, func(t *testing.T) {
 			d := installDisk(t)
 			root, c := t.TempDir(), newClocks()
@@ -581,6 +616,9 @@ func TestCrashHelper(t *testing.T) {
 	}
 	opts := newClocks().options()
 	opts.limits = crashLimits(os.Getenv("CMDSTORE_CRASH_CASE"))
+	if os.Getenv("CMDSTORE_CRASH_CASE") == "import" {
+		opts.Import = crashImport
+	}
 	s, _, err := Open(root, testAgent, opts)
 	must(t, err)
 	for id := range strings.SplitSeq(os.Getenv("CMDSTORE_CRASH_IDS"), ",") {
@@ -690,6 +728,10 @@ func TestKillDuringRotationLeavesOldOrNewStore(t *testing.T) {
 	}
 }
 
+func crashImport() []ImportEntry {
+	return []ImportEntry{{ID: "11111111-1111-4111-8111-111111111111", State: StateFinished}}
+}
+
 func TestKillDuringCreationStartsOver(t *testing.T) {
 	for _, point := range []string{
 		"file.renamed@accept-1", "log.open@accept-1",
@@ -697,11 +739,14 @@ func TestKillDuringCreationStartsOver(t *testing.T) {
 	} {
 		t.Run(point, func(t *testing.T) {
 			root := t.TempDir()
-			runCrash(t, "creation", point, root, []string{newID()})
-			s, report := mustOpen(t, root, testAgent, newClocks().options())
+			runCrash(t, "import", point, root, []string{newID()})
+			opts := newClocks().options()
+			opts.Import = crashImport
+			s, report := mustOpen(t, root, testAgent, opts)
 			if report.DamagedMovedAside || report.TornTailTruncated {
 				t.Fatalf("an unfinished creation was taken for damage: %+v", report)
 			}
+			wantState(t, s, crashImport()[0].ID, StateFinished)
 			id := newID()
 			must(t, s.Accept(id, "x"))
 			s, _ = reopen(t, s, root, testAgent, newClocks().options())
@@ -727,4 +772,114 @@ func TestKillDuringAcceptNeverReportsDamage(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestUnreadableDiskBlockMovesStoreAside(t *testing.T) {
+	if !isMediaError(syscall.EIO) {
+		t.Skip("this system reports a bad block with other codes")
+	}
+	d := installDisk(t)
+	root, c := t.TempDir(), newClocks()
+	s, _ := mustOpen(t, root, testAgent, c.options())
+	must(t, s.Close())
+	d.fail = func(p, path string) error {
+		if p == "file.read" && isLog(path) {
+			return &os.PathError{Op: "read", Path: path, Err: syscall.EIO}
+		}
+		return nil
+	}
+	_, report := mustOpen(t, root, testAgent, c.options())
+	if !report.DamagedMovedAside || !report.Created {
+		t.Fatalf("report = %+v, want a new store", report)
+	}
+}
+
+// A renamed file is only current for certain once its directory is on disk, so
+// a compaction goes on only after that.
+func TestReplacedLogIsDurableBeforeUse(t *testing.T) {
+	d := installDisk(t)
+	root, c := t.TempDir(), newClocks()
+	s, _ := mustOpen(t, root, testAgent, c.options())
+	must(t, s.Close())
+	d.points = nil
+	d.fail = func(p, path string) error {
+		if !strings.Contains(path, "accept-2.log") && p != "dir.synced" {
+			d.points = d.points[:len(d.points)-1]
+		}
+		return nil
+	}
+	mustOpen(t, root, testAgent, c.options())
+	i := slices.Index(d.points, "file.write")
+	want := []string{"file.write", "file.sync", "file.synced", "file.rename", "file.renamed", "dir.synced", "log.open"}
+	if i < 0 || len(d.points) < i+len(want) || !slices.Equal(d.points[i:i+len(want)], want) {
+		t.Fatalf("steps = %v, want %v", d.points, want)
+	}
+}
+
+func TestUnsettledCompactionDuringOpenMeansNoStore(t *testing.T) {
+	// accept-2 is the compaction at startup, accept-3 the one that makes room.
+	for _, name := range []string{"accept-2.log", "accept-3.log"} {
+		t.Run(name, func(t *testing.T) {
+			d := installDisk(t)
+			root, c := t.TempDir(), newClocks()
+			s, _ := mustOpen(t, root, testAgent, c.options())
+			var ids []string
+			for range 4 {
+				id := newID()
+				ids = append(ids, id)
+				must(t, s.Accept(id, "x"))
+			}
+			must(t, s.Close())
+			opts := c.options()
+			opts.limits = defaultLimits()
+			if name == "accept-3.log" {
+				opts.limits.unacked = 4
+			}
+			d.fail = func(p, path string) error {
+				if (p == "file.renamed" || p == "log.remove") && filepath.Base(path) == name {
+					return syscall.EIO
+				}
+				return nil
+			}
+			if _, _, err := Open(root, testAgent, opts); !errors.Is(err, ErrNoDurableStore) {
+				t.Fatalf("Open = %v, want ErrNoDurableStore", err)
+			}
+			d.fail = nil
+			s, _ = mustOpen(t, root, testAgent, c.options())
+			for _, id := range ids {
+				wantState(t, s, id, StateAccepted)
+			}
+		})
+	}
+}
+
+// Progress that missed the disk is written by the next compaction.
+func TestCompactionSavesProgressThatMissedTheDisk(t *testing.T) {
+	d := installDisk(t)
+	root, c := t.TempDir(), newClocks()
+	opts := c.options()
+	opts.limits = defaultLimits()
+	opts.limits.compactBytes = 1024
+	s, _ := mustOpen(t, root, testAgent, opts)
+	first, id := logPath(t, root), newID()
+	must(t, s.Accept(id, "x"))
+	d.fail = func(p, _ string) error {
+		if p == "append.write" {
+			return errDiskFull
+		}
+		return nil
+	}
+	if err := s.Finish(id); !errors.Is(err, ErrNotDurable) {
+		t.Fatalf("Finish = %v", err)
+	}
+	d.fail = nil
+	for range 20 {
+		must(t, s.Accept(newID(), "x"))
+	}
+	if logPath(t, root) == first {
+		t.Fatal("no compaction ran")
+	}
+	abandon(s)
+	s, _ = mustOpen(t, root, testAgent, c.options())
+	wantState(t, s, id, StateFinished)
 }

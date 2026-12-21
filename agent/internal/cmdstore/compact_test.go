@@ -219,3 +219,41 @@ func TestOpenRotatesAStoreOverTheCap(t *testing.T) {
 		t.Fatalf("report = %+v, want Rotated with a new store id", report)
 	}
 }
+
+// What a rotation gives up is finished commands only: acked lines do not use
+// up the room of running and disowned ones, however many there are.
+func TestRotationKeepsRunningAndDisownedFirst(t *testing.T) {
+	c := newClocks()
+	opts := c.options()
+	opts.limits = defaultLimits()
+	opts.limits.unacked = 10
+	s, _ := mustOpen(t, t.TempDir(), testAgent, opts)
+	storeID := s.StoreID()
+	running, disowned := []string{newID(), newID()}, []string{newID(), newID()}
+	for _, id := range running {
+		must(t, s.Accept(id, "x"))
+	}
+	for _, id := range disowned {
+		must(t, s.Disown(id, newID()))
+	}
+	for range 12 {
+		id := newID()
+		must(t, s.Accept(id, "x"))
+		must(t, s.Acked(id))
+	}
+	for range 6 {
+		id := newID()
+		must(t, s.Accept(id, "x"))
+		must(t, s.Finish(id))
+	}
+	must(t, s.Accept(newID(), "x"))
+	if s.StoreID() == storeID {
+		t.Fatal("did not rotate")
+	}
+	for _, id := range running {
+		wantState(t, s, id, StateAccepted)
+	}
+	for _, id := range disowned {
+		wantState(t, s, id, StateDisowned)
+	}
+}
