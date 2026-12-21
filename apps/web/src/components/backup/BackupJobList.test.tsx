@@ -50,7 +50,7 @@ const screen = new Proxy(globalScreen, {
     }
     const get = (...args: unknown[]) => {
       const found = pick(args);
-      if (found.length === 0) return (target as never)[`getBy${all ?? ''}${by}`](...args);
+      if (found.length === 0) return ((target as never)[`getBy${all ?? ''}${by}`] as (...a: unknown[]) => unknown)(...args);
       if (!all && found.length > 1) throw new Error(`Found multiple elements for ${prop}`);
       return all ? found : found[0];
     };
