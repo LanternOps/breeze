@@ -15,6 +15,7 @@ import RunChainSection, { analysisScopeLabel } from './RunChainSection';
 import { badgeClass, isUnreviewedTerminalStatus, runStatusTone, verdictTone } from './statusBadge';
 import { EmptyState } from '../shared/EmptyState';
 import { DeviceCell } from '../shared/list';
+import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
 import {
   AI_SWEEP_KINDS,
   AI_SWEEP_SEVERITIES,
@@ -990,10 +991,13 @@ function evidenceHostnameFallback(evidence: AiAgentRunSweepFindingDto['evidence'
 /** A finding's device, as a link to the device itself when the sweep resolved
  *  one — the id is otherwise a dead end (UI critique finding #2). */
 function SweepFindingDevice({ finding, className }: { finding: AiAgentRunSweepFindingDto; className?: string }) {
-  const hostname = finding.deviceHostname ?? evidenceHostnameFallback(finding.evidence);
-  if (!hostname) return <>—</>;
-  if (!finding.deviceId) return <>{hostname}</>;
-  return <DeviceCell device={{ id: finding.deviceId, name: hostname }} showOrg={false} className={className} />;
+  const name = deviceDisplayLabel(
+    finding.deviceDisplayName,
+    finding.deviceHostname ?? evidenceHostnameFallback(finding.evidence),
+  );
+  if (!name) return <>—</>;
+  if (!finding.deviceId) return <>{name}</>;
+  return <DeviceCell device={{ id: finding.deviceId, name }} showOrg={false} className={className} />;
 }
 
 /**

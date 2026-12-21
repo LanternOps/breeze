@@ -40,6 +40,7 @@ import {
   type CoverageVendorSummary,
 } from "../../lib/securityAgentCoverage";
 import { DeviceCell } from "../shared/list";
+import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 type Policy = {
   id: string;
   name: string;
@@ -85,6 +86,7 @@ type ViolationRow = {
   device: {
     id: string;
     hostname: string;
+    displayName?: string | null;
   };
   compliance: {
     policyId: string;
@@ -993,7 +995,7 @@ export default function ComplianceDashboard({
             >
               <div>
                 <DeviceCell
-                  device={{ id: row.device.id, name: row.device.hostname }}
+                  device={{ id: row.device.id, name: deviceDisplayLabel(row.device.displayName, row.device.hostname) }}
                   showOrg={false}
                 />
                 <p className="text-xs text-muted-foreground">
