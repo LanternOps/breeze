@@ -8,7 +8,10 @@
  *   per organization in the dialog. The bulk bar takes one ticked title.
  * - Keep removing and Stop removing write the selected organization's Default
  *   Blocklist (up to KEEP_REMOVING_MAX_TITLES titles per request), so they are
- *   blocked with all organizations selected.
+ *   blocked with all organizations selected. Under a site they still act on
+ *   the organization, and Keep removing's confirm names it.
+ * - Under a site (the inventory's site scope chip, #14786) Remove from devices
+ *   covers only that site's devices.
  * - Gating mirrors the routes (`routes/softwareInventoryRemoval.ts`): Remove
  *   needs devices.execute; Keep and Stop need devices.write and
  *   devices.execute. Every other refusal is the server's, shown by runAction.
@@ -89,15 +92,15 @@ export function useTitleRemovalActions(ctx: SoftwareTitleActionContext): {
   element: ReactNode;
 } {
   const { t } = useTranslation('policies');
-  const { scope, orgId, refresh } = ctx;
+  const { scope, orgId, siteId, refresh } = ctx;
   const { can } = usePermissions();
   const canExecute = can('devices', 'execute');
   const canKeep = canExecute && can('devices', 'write');
   // `visibleFor` reads the status lines' answers: a new answer rebuilds the actions so the row menus follow.
   const summaryVersion = useTitleRemovalSummaryVersion();
 
-  // The title being removed, with the organization the user saw (null = all).
-  const [removal, setRemoval] = useState<{ title: SoftwareTitleKey; orgId: string | null } | null>(null);
+  // The title being removed, with the organization (null = all) and site (null = none) the user saw.
+  const [removal, setRemoval] = useState<{ title: SoftwareTitleKey; orgId: string | null; siteId: string | null } | null>(null);
   const [pendingKeep, setPendingKeep] = useState<PendingKeep | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -132,7 +135,7 @@ export function useTitleRemovalActions(ctx: SoftwareTitleActionContext): {
         run: async (targets) => {
           const titles = titlesOf(targets);
           if (titles.length !== 1) return;
-          setRemoval({ title: titles[0]!, orgId });
+          setRemoval({ title: titles[0]!, orgId, siteId });
         },
       },
     ];
@@ -147,7 +150,7 @@ export function useTitleRemovalActions(ctx: SoftwareTitleActionContext): {
         permission: 'devices:execute',
         appliesTo: () => true,
         // The row's status line read whether the title already keeps removing; while unknown both show.
-        visibleFor: (row) => knownTitleRemovalSummary(orgId, keyOf(row))?.keepRemoving !== true,
+        visibleFor: (row) => knownTitleRemovalSummary(orgId, keyOf(row), siteId)?.keepRemoving !== true,
         blockedReason,
         maxTargets: KEEP_REMOVING_MAX_TITLES,
         matching: false,
@@ -163,7 +166,7 @@ export function useTitleRemovalActions(ctx: SoftwareTitleActionContext): {
         label: t('software.titleRemoval.stopRemoving'),
         permission: 'devices:execute',
         appliesTo: () => true,
-        visibleFor: (row) => knownTitleRemovalSummary(orgId, keyOf(row))?.keepRemoving !== false,
+        visibleFor: (row) => knownTitleRemovalSummary(orgId, keyOf(row), siteId)?.keepRemoving !== false,
         blockedReason,
         maxTargets: KEEP_REMOVING_MAX_TITLES,
         matching: false,
@@ -176,7 +179,7 @@ export function useTitleRemovalActions(ctx: SoftwareTitleActionContext): {
       },
     );
     return list;
-  }, [t, scope, orgId, canExecute, canKeep, stopRemoving, summaryVersion]);
+  }, [t, scope, orgId, siteId, canExecute, canKeep, stopRemoving, summaryVersion]);
 
   const pendingOrgName = useOrgStore((s) =>
     pendingKeep ? (s.organizations.find((o) => o.id === pendingKeep.orgId)?.name ?? null) : null,
@@ -204,6 +207,7 @@ export function useTitleRemovalActions(ctx: SoftwareTitleActionContext): {
         open={removal !== null}
         title={removal?.title ?? null}
         orgId={removal?.orgId ?? null}
+        siteId={removal?.siteId ?? null}
         onClose={() => setRemoval(null)}
         onQueued={refresh}
       />

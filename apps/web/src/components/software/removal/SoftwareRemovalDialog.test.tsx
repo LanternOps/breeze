@@ -276,19 +276,46 @@ describe('SoftwareRemovalDialog', () => {
     expect(isBlocked()).toBe(true);
   });
 
-  it('says when ticked devices are past the devices one removal covers', async () => {
+  it('with a selection, asks the preview for exactly the ticked devices and reports the ones it lists nowhere (#14757)', async () => {
     fetchMock.mockResolvedValueOnce(json(preview(
-      [org(ORG_A, 'Acme', range(1, 500), { totalDevices: 640, capped: true })],
-      { totalDevices: 640, capped: true },
+      [org(ORG_A, 'Acme', [dev(601)], { skipped: { approved: 1 } })],
+      { selection: { skipped: { outside_sites: 1 }, dropped: 1 } },
     )));
-    renderDialog({ selection: { deviceIds: [dev(1), dev(600), dev(601)], rows: [] } });
-    const beyond = await screen.findByTestId('software-removal-beyond-cap');
-    expect(beyond.textContent).toContain('2');
-    expect(beyond.textContent).toContain('500');
-    expect(screen.queryByTestId('software-removal-not-in-run')).toBeNull();
+    const picked = [dev(1), dev(600), dev(601), dev(602)];
+    renderDialog({ selection: { deviceIds: picked, rows: [] } });
+    const body = await screen.findByTestId('software-removal-preview');
+    const previewCall = fetchMock.mock.calls.find(([url]) => url === '/software-inventory/remove/preview')!;
+    expect(JSON.parse(String((previewCall[1] as RequestInit).body))).toEqual({ name: 'Zoom', vendor: 'Zoom Video', orgId: ORG_A, deviceIds: picked });
+    expect(dialogText()).toMatch(/from 1 device/);
+    // No cap message: the preview answered for the selection itself.
+    expect(screen.queryByTestId('software-removal-beyond-cap')).toBeNull();
+    expect(screen.getByTestId('software-removal-not-in-run').textContent).toMatch(/3 of the selected devices are not removed/);
+    // The skips describe the selection, outside-site ids included.
+    expect(within(body).getByTestId('software-removal-skip-outside_sites').textContent).toMatch(/1 device/);
+    expect(within(body).getByTestId('software-removal-skip-approved').textContent).toMatch(/1 device/);
+    expect(screen.getByTestId('software-removal-skipped').textContent).toContain('Not removed');
   });
 
-  it('with a selection, shows only hostnames and offline counts it knows, and labels skips as title-wide', async () => {
+  it('under a site, previews and removes only that site and offers no keep removing (#14786)', async () => {
+    const SITE = '33333333-3333-4333-8333-333333333333';
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), {
+      keepRemovingCoverage: { governedByDefaultBlocklist: 2, otherPolicies: [], autoUninstallAlreadyOn: false },
+    })])));
+    renderDialog({ siteId: SITE });
+    await screen.findByTestId('software-removal-preview');
+    const previewCall = fetchMock.mock.calls.find(([url]) => url === '/software-inventory/remove/preview')!;
+    expect(JSON.parse(String((previewCall[1] as RequestInit).body))).toEqual({ name: 'Zoom', vendor: 'Zoom Video', orgId: ORG_A, siteId: SITE });
+    // Keep removing is an organization setting: never offered under a site.
+    expect(screen.queryByTestId('software-removal-keep-removing')).toBeNull();
+    fetchMock.mockResolvedValueOnce(json({ runs: [{ runId: 'r1', orgId: ORG_A, queued: 2, skipped: 0, failed: 0 }], dropped: 0 }));
+    fireEvent.click(confirm());
+    await waitFor(() => expect(removeCalls()).toHaveLength(1));
+    expect(JSON.parse(String((removeCalls()[0]![1] as RequestInit).body))).toEqual({
+      name: 'Zoom', vendor: 'Zoom Video', orgId: ORG_A, siteId: SITE, deviceIds: range(1, 2),
+    });
+  });
+
+  it('with a selection, shows only hostnames and offline counts it knows, and labels skips as the selection\'s', async () => {
     fetchMock.mockResolvedValueOnce(json(preview([
       org(ORG_A, 'Acme', range(1, 3), { samples: [], skipped: { approved: 4 } }),
     ])));
@@ -301,7 +328,7 @@ describe('SoftwareRemovalDialog', () => {
     expect(body.textContent).toContain('and 2 more devices');
     // Two selected devices were never shown in this list: their status is unknown here.
     expect(screen.queryByTestId('software-removal-offline')).toBeNull();
-    expect(screen.getByTestId('software-removal-skipped').textContent).toContain('Skipped across every device with this application');
+    expect(screen.getByTestId('software-removal-skipped').textContent).toContain('Not removed');
   });
 
   it('with a selection, removes only the selected devices the preview can remove', async () => {

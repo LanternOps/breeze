@@ -2732,7 +2732,6 @@
       "offline_one": "{{count}} dispositivo è ora offline. L'applicazione viene rimossa al prossimo check-in; i comandi restano in attesa fino a 7 giorni per impostazione predefinita.",
       "offline_other": "{{count}} dispositivi sono ora offline. L'applicazione viene rimossa al loro prossimo check-in; i comandi restano in attesa fino a 7 giorni per impostazione predefinita.",
       "skippedHeading": "Non rimossi",
-      "skippedHeadingTitleWide": "Saltati su tutti i dispositivi con questa applicazione",
       "skipReasons": {
         "outside_sites": "Fuori dai tuoi siti",
         "protected": "Applicazione protetta",
@@ -2745,8 +2744,6 @@
       },
       "notInRun_one": "{{count}} dei dispositivi selezionati non viene rimosso: è saltato o non ha più l'applicazione.",
       "notInRun_other": "{{count}} dei dispositivi selezionati non vengono rimossi: sono saltati o non hanno più l'applicazione.",
-      "beyondCap_one": "{{count}} dispositivo selezionato potrebbe trovarsi oltre i primi {{max}} dispositivi coperti da una rimozione. Rimuovi questi, poi ripeti per il resto.",
-      "beyondCap_other": "{{count}} dispositivi selezionati potrebbero trovarsi oltre i primi {{max}} dispositivi coperti da una rimozione. Rimuovi questi, poi ripeti per il resto.",
       "keepRemoving": "Continua a rimuoverla quando viene trovata di nuovo",
       "keepRemovingHelp": "Attiva Disinstalla se trovata per questa applicazione nella blocklist predefinita dell'organizzazione, così viene rimossa da ogni dispositivo governato da quella lista ogni volta che viene trovata.",
       "keepRemovingPartial_one": "La blocklist predefinita governa {{governed}} di {{count}} dispositivo con questa applicazione.",

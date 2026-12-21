@@ -368,6 +368,35 @@ describe('ApplicationDevicesDrawer', () => {
       }
     });
 
+    it('on one site, the progress, the preview and the removal name the site; the preview gets the ticked devices (#14786, #14757)', async () => {
+      const site = '33333333-3333-4333-8333-333333333333';
+      const server = serveDeviceList(
+        listFetch,
+        () => ({ rows: [withRemoval(1, null), withRemoval(2, null)], total: 2 }),
+        (url) => {
+          if (url === '/software-inventory/removals/summary') return json({ data: {} });
+          if (url === '/software-inventory/remove/preview') return json(removalPreview([uuid(1), uuid(2)]));
+          if (url === '/software-inventory/remove') return json(runResult(2));
+          return undefined;
+        },
+      );
+      render(<ApplicationDevicesDrawer softwareName="Chrome" vendor="Google LLC" siteId={site} onClose={() => {}} />);
+      await screen.findAllByText('host-1');
+      await waitFor(() => expect(server.calls.some((c) => c.url === '/software-inventory/removals/summary')).toBe(true));
+      expect(server.calls.find((c) => c.url === '/software-inventory/removals/summary')!.body)
+        .toEqual({ siteId: site, titles: [{ name: 'Chrome', vendor: 'Google LLC' }] });
+      tick(1);
+      tick(2);
+      fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-software-remove`));
+      await screen.findByTestId('software-removal-preview');
+      expect(server.calls.find((c) => c.url === '/software-inventory/remove/preview')!.body)
+        .toEqual({ name: 'Chrome', vendor: 'Google LLC', siteId: site, deviceIds: [uuid(1), uuid(2)] });
+      fireEvent.click(screen.getByTestId('software-removal-confirm'));
+      await waitFor(() => expect(server.calls.some((c) => c.url === '/software-inventory/remove')).toBe(true));
+      expect(server.calls.find((c) => c.url === '/software-inventory/remove')!.body)
+        .toEqual({ name: 'Chrome', vendor: 'Google LLC', siteId: site, deviceIds: [uuid(1), uuid(2)] });
+    });
+
     it('the row action removes from that device only', async () => {
       const server = serveDeviceList(
         listFetch,

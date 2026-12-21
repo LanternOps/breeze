@@ -2732,7 +2732,6 @@
       "offline_one": "{{count}} dispositivo está offline agora. O aplicativo é removido quando ele se conectar novamente; os comandos aguardam até 7 dias por padrão.",
       "offline_other": "{{count}} dispositivos estão offline agora. O aplicativo é removido quando eles se conectarem novamente; os comandos aguardam até 7 dias por padrão.",
       "skippedHeading": "Não removidos",
-      "skippedHeadingTitleWide": "Ignorados em todos os dispositivos com este aplicativo",
       "skipReasons": {
         "outside_sites": "Fora dos seus sites",
         "protected": "Aplicativo protegido",
@@ -2745,8 +2744,6 @@
       },
       "notInRun_one": "{{count}} dos dispositivos selecionados não é removido: foi ignorado ou não tem mais o aplicativo.",
       "notInRun_other": "{{count}} dos dispositivos selecionados não são removidos: foram ignorados ou não têm mais o aplicativo.",
-      "beyondCap_one": "{{count}} dispositivo selecionado pode estar além dos primeiros {{max}} dispositivos que uma remoção abrange. Remova estes e depois repita para o restante.",
-      "beyondCap_other": "{{count}} dispositivos selecionados podem estar além dos primeiros {{max}} dispositivos que uma remoção abrange. Remova estes e depois repita para o restante.",
       "keepRemoving": "Continuar removendo quando for encontrado de novo",
       "keepRemovingHelp": "Ativa Desinstalar quando encontrado para este aplicativo na lista de bloqueio padrão da organização, para que seja removido de todo dispositivo regido por essa lista sempre que for encontrado.",
       "keepRemovingPartial_one": "A lista de bloqueio padrão rege {{governed}} de {{count}} dispositivo com este aplicativo.",

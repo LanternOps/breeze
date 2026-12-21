@@ -2732,7 +2732,6 @@
       "offline_one": "{{count}} dispositivo está sin conexión ahora. Se quita cuando se conecte de nuevo; los comandos esperan hasta 7 días de forma predeterminada.",
       "offline_other": "{{count}} dispositivos están sin conexión ahora. Se quitan cuando se conecten de nuevo; los comandos esperan hasta 7 días de forma predeterminada.",
       "skippedHeading": "No eliminados",
-      "skippedHeadingTitleWide": "Omitidos en todos los dispositivos con esta aplicación",
       "skipReasons": {
         "outside_sites": "Fuera de sus sitios",
         "protected": "Aplicación protegida",
@@ -2745,8 +2744,6 @@
       },
       "notInRun_one": "{{count}} de los dispositivos seleccionados no se elimina: se omite o ya no tiene la aplicación.",
       "notInRun_other": "{{count}} de los dispositivos seleccionados no se eliminan: se omiten o ya no tienen la aplicación.",
-      "beyondCap_one": "{{count}} dispositivo seleccionado puede quedar después de los primeros {{max}} dispositivos que abarca una eliminación. Elimine estos y luego repita para el resto.",
-      "beyondCap_other": "{{count}} dispositivos seleccionados pueden quedar después de los primeros {{max}} dispositivos que abarca una eliminación. Elimine estos y luego repita para el resto.",
       "keepRemoving": "Seguir eliminándola cuando se vuelva a encontrar",
       "keepRemovingHelp": "Activa Desinstalar al encontrar para esta aplicación en la lista de bloqueados predeterminada de la organización, de modo que se quite de cada dispositivo que rige esa lista siempre que se encuentre.",
       "keepRemovingPartial_one": "La lista de bloqueados predeterminada rige {{governed}} de {{count}} dispositivo con esta aplicación.",

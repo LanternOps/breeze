@@ -2732,7 +2732,6 @@
       "offline_one": "{{count}} device is offline now. It is removed when it next checks in; commands wait up to 7 days by default.",
       "offline_other": "{{count}} devices are offline now. They are removed when they next check in; commands wait up to 7 days by default.",
       "skippedHeading": "Not removed",
-      "skippedHeadingTitleWide": "Skipped across every device with this application",
       "skipReasons": {
         "outside_sites": "Outside your sites",
         "protected": "Protected application",
@@ -2745,8 +2744,6 @@
       },
       "notInRun_one": "{{count}} of the selected devices is not removed: it is skipped or no longer has the application.",
       "notInRun_other": "{{count}} of the selected devices are not removed: they are skipped or no longer have the application.",
-      "beyondCap_one": "{{count}} selected device may be past the first {{max}} devices one removal covers. Remove these, then repeat for the rest.",
-      "beyondCap_other": "{{count}} selected devices may be past the first {{max}} devices one removal covers. Remove these, then repeat for the rest.",
       "keepRemoving": "Keep removing it when it is found again",
       "keepRemovingHelp": "Turns on Uninstall when found for this application on the organization's Default Blocklist, so every device that list governs has it removed whenever it is found.",
       "keepRemovingPartial_one": "The Default Blocklist governs {{governed}} of the {{count}} device with this application.",
