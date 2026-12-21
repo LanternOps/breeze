@@ -1,0 +1,105 @@
+/**
+ * Removal arming, the pure decision (#8959 W4a). `autoRemove` on a blocklist
+ * rule ("keep removing") uninstalls that title from every device the list
+ * governs, so arming it needs devices.execute and MFA
+ * (softwarePolicyAuthorization.ts asserts it). Imports nothing that reaches the
+ * database, so the AI tools can decide before loading the permission lookup.
+ */
+import { isProtectedSoftwareTitle, PROTECTED_SOFTWARE_TITLE_CODE, PROTECTED_SOFTWARE_TITLE_MESSAGE } from './softwareProtectedTitles';
+
+/**
+ * A policy write is conditional on the approval generation of the row its
+ * gates judged; when that row has changed since, nothing is saved.
+ */
+export const SOFTWARE_POLICY_CHANGED_MESSAGE = 'This policy changed while you were editing it. Reload and try again.';
+export const SOFTWARE_POLICY_CHANGED_CODE = 'SOFTWARE_POLICY_CHANGED' as const;
+
+export const ARM_REMOVE_EXECUTE_DENIED_MESSAGE =
+  'Turning on automatic removal of a title (autoRemove on a blocklist rule) uninstalls it from managed devices, '
+  + 'so it requires the devices.execute permission, the same permission as removing software from devices.';
+
+/** A policy's state as far as removal arming reads it. */
+export type SoftwarePolicyRemovalArmingState = {
+  mode: string | null | undefined;
+  enforceMode: boolean | null | undefined;
+  isActive?: boolean | null;
+  rules: unknown;
+};
+
+/** The subset of a policy write that can change removal arming; an absent field keeps its stored value. */
+export type SoftwarePolicyRemovalArmingPatch = {
+  mode?: string | null;
+  enforceMode?: boolean | null;
+  isActive?: boolean | null;
+  rules?: unknown;
+};
+
+function readSoftwareRules(rules: unknown): Array<Record<string, unknown>> {
+  if (!rules || typeof rules !== 'object') return [];
+  const software = (rules as Record<string, unknown>).software;
+  return Array.isArray(software)
+    ? software.filter((rule): rule is Record<string, unknown> => !!rule && typeof rule === 'object')
+    : [];
+}
+
+const lowerText = (value: unknown) => (typeof value === 'string' ? value.trim().toLowerCase() : '');
+const text = (value: unknown) => (typeof value === 'string' ? value : '');
+
+/**
+ * Every armed `autoRemove` rule of a policy state, keyed by everything that
+ * decides what the rule matches. Nothing is armed unless the policy is an
+ * active blocklist with enforcement on.
+ */
+function armedRemovalRuleKeys(state: SoftwarePolicyRemovalArmingState): Set<string> {
+  const keys = new Set<string>();
+  if (state.mode !== 'blocklist' || state.enforceMode !== true || state.isActive === false) return keys;
+  for (const rule of readSoftwareRules(state.rules)) {
+    if (rule.autoRemove !== true) continue;
+    keys.add(JSON.stringify([
+      lowerText(rule.name),
+      lowerText(rule.vendor),
+      text(rule.minVersion),
+      text(rule.maxVersion),
+      text(rule.catalogId),
+      rule.literalName === true,
+    ]));
+  }
+  return keys;
+}
+
+/**
+ * True when the write leaves an armed `autoRemove` rule that the stored policy
+ * did not have armed: a rule that gains the flag, a flagged rule whose match
+ * changes (a dropped vendor widens it), or a flagged list whose enforcement,
+ * activation or mode turns it on. An armed rule left as it was needs nothing.
+ */
+export function willBeArmedForRemoval(
+  stored: SoftwarePolicyRemovalArmingState | null,
+  patch: SoftwarePolicyRemovalArmingPatch,
+): boolean {
+  const resulting: SoftwarePolicyRemovalArmingState = {
+    mode: patch.mode !== undefined ? patch.mode : stored?.mode,
+    enforceMode: patch.enforceMode !== undefined ? patch.enforceMode : stored?.enforceMode,
+    isActive: patch.isActive !== undefined ? patch.isActive : (stored ? stored.isActive : true),
+    rules: patch.rules !== undefined ? patch.rules : stored?.rules,
+  };
+  const before = stored ? armedRemovalRuleKeys(stored) : new Set<string>();
+  for (const key of armedRemovalRuleKeys(resulting)) {
+    if (!before.has(key)) return true;
+  }
+  return false;
+}
+
+/**
+ * A rule that names the Breeze agent or Breeze Assist can never carry
+ * `autoRemove`: the command queue refuses every uninstall of them, so the flag
+ * could only fail. Refused up front with the queue's message and code.
+ */
+export function protectedAutoRemoveRefusal(
+  rules: unknown,
+): { error: string; code: typeof PROTECTED_SOFTWARE_TITLE_CODE } | null {
+  const hit = readSoftwareRules(rules).some(
+    (rule) => rule.autoRemove === true && typeof rule.name === 'string' && isProtectedSoftwareTitle(rule.name),
+  );
+  return hit ? { error: PROTECTED_SOFTWARE_TITLE_MESSAGE, code: PROTECTED_SOFTWARE_TITLE_CODE } : null;
+}

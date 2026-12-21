@@ -453,6 +453,8 @@ suite software sources apps/api/src/routes/software*
 suite software sources apps/api/src/jobs/software*
 suite software sources apps/api/src/services/fleetDeployment*
 # import evidence: owned by another suite and imported by a test here
+suite software sources apps/api/src/services/aiToolsCompliance.ts
+suite software sources apps/api/src/services/aiToolsPolicyPrereqs.ts
 suite software sources apps/api/src/routes/agentWs.ts
 suite software sources apps/api/src/routes/agents/helpers.ts
 suite software sources apps/api/src/services/deviceDeletion.ts

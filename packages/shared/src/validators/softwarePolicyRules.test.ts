@@ -25,6 +25,15 @@ describe('softwarePolicyRuleSchema', () => {
   it('ruleKeyModeIssues ignores permittedOnly false', () => {
     expect(ruleKeyModeIssues('blocklist', [{ name: 'A', permittedOnly: false }])).toEqual([]);
   });
+  it('accepts autoRemove on a rule (#8959)', () => {
+    expect(softwarePolicyRuleSchema.parse({ name: 'A', autoRemove: true }).autoRemove).toBe(true);
+  });
+  it('ruleKeyModeIssues flags autoRemove under allowlist and audit, not blocklist (#8959)', () => {
+    const rules = [{ name: 'A' }, { name: 'B', autoRemove: true }];
+    expect(ruleKeyModeIssues('allowlist', rules)).toEqual([{ index: 1, key: 'autoRemove' }]);
+    expect(ruleKeyModeIssues('audit', rules)).toEqual([{ index: 1, key: 'autoRemove' }]);
+    expect(ruleKeyModeIssues('blocklist', rules)).toEqual([]);
+  });
   it('every MODE_ONLY_RULE_KEYS key is a schema key', () => {
     for (const key of Object.keys(MODE_ONLY_RULE_KEYS)) {
       expect(Object.keys(softwarePolicyRuleSchema.shape)).toContain(key);

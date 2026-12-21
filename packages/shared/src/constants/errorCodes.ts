@@ -46,6 +46,15 @@ export const ERROR_CODES = {
   SOFTWARE_REMOVAL_NOTHING_TO_REMOVE: 'SOFTWARE_REMOVAL_NOTHING_TO_REMOVE',
   // The removal run does not exist, or is not visible to the caller. 404.
   SOFTWARE_REMOVAL_RUN_NOT_FOUND: 'SOFTWARE_REMOVAL_RUN_NOT_FOUND',
+  // Keep removing cannot be turned on for a name with `*` from the inventory. 400.
+  KEEP_REMOVING_WILDCARD: 'KEEP_REMOVING_WILDCARD',
+  // The title is on the organization's Default Allowlist; clear it first. 409.
+  KEEP_REMOVING_APPROVED: 'KEEP_REMOVING_APPROVED',
+  // The Default Blocklist has automatic uninstall on and enforcement off, so
+  // turning keep removing on would remove every title on it. 409.
+  KEEP_REMOVING_WOULD_ARM_LIST: 'KEEP_REMOVING_WOULD_ARM_LIST',
+  // Turning on automatic removal of a title needs the devices.execute permission. 403.
+  ARM_REMOVE_EXECUTE_DENIED: 'ARM_REMOVE_EXECUTE_DENIED',
   TICKET_TRIAGE_DISABLED: 'TICKET_TRIAGE_DISABLED',
   TICKET_TRIAGE_UNAVAILABLE: 'TICKET_TRIAGE_UNAVAILABLE',
   TICKET_TRIAGE_PRIORITY_MISMATCH: 'TICKET_TRIAGE_PRIORITY_MISMATCH',
@@ -184,6 +193,9 @@ export const ERROR_CODES = {
   // A software policy rule carries a key that only another mode reads (permittedOnly
   // outside an allowlist); the answer is 400 and nothing was saved.
   SOFTWARE_RULE_KEY_MODE_MISMATCH: 'SOFTWARE_RULE_KEY_MODE_MISMATCH',
+  // The software policy changed after the write's checks read it (its
+  // approval generation moved), so nothing was saved; reload and retry. 409.
+  SOFTWARE_POLICY_CHANGED: 'SOFTWARE_POLICY_CHANGED',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

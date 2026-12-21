@@ -29,7 +29,8 @@ import {
 } from '../services/softwarePolicyRemediationPreview';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
-import { assertMayArmInstall } from '../services/softwarePolicyAuthorization';
+import { assertMayArmInstall, assertMayArmRemoval, protectedAutoRemoveRefusal } from '../services/softwarePolicyAuthorization';
+import { SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE } from '../services/softwarePolicyRemovalArming';
 import { assertMayManageExecutableRules } from '../services/softwarePolicyExecutableRulesAuthorization';
 import { captureException } from '../services/sentry';
 import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/permissions';
@@ -350,6 +351,19 @@ softwarePoliciesRoutes.post(
 
     const keyModeRefusal = ruleKeyModeRefusal(payload.mode, rules.software);
     if (keyModeRefusal) return c.json(keyModeRefusal, 400);
+
+    // #8959: the Breeze agent and Breeze Assist are never removed.
+    const protectedRefusal = protectedAutoRemoveRefusal(rules);
+    if (protectedRefusal) return c.json(protectedRefusal, 400);
+
+    // #8959: arming autoRemove on a rule needs devices.execute + MFA.
+    const armRemoveDenied = await assertMayArmRemoval(c, null, {
+      mode: payload.mode,
+      enforceMode: payload.enforceMode ?? false,
+      isActive: true,
+      rules,
+    });
+    if (armRemoveDenied) return armRemoveDenied;
 
     // PAM authority (#5480): setting rules.executable[] on an
     // allowlist/blocklist policy feeds the PAM auto-approve/auto-deny bridge,
@@ -706,6 +720,23 @@ softwarePoliciesRoutes.patch(
       if (keyModeRefusal) return c.json(keyModeRefusal, 400);
     }
 
+    // #8959: the Breeze agent and Breeze Assist are never removed. Judged on
+    // the rules this update writes, so a stored rule never blocks a rename.
+    if (normalizedRules !== undefined) {
+      const protectedRefusal = protectedAutoRemoveRefusal(normalizedRules);
+      if (protectedRefusal) return c.json(protectedRefusal, 400);
+    }
+
+    // #8959: an update that arms an autoRemove rule (a new flag, a widened
+    // flagged rule, or enforcement turned on for a flagged list) needs
+    // devices.execute + MFA; an armed rule left unchanged does not.
+    const armRemoveDenied = await assertMayArmRemoval(
+      c,
+      { mode: policy.mode, enforceMode: policy.enforceMode, isActive: policy.isActive, rules: policy.rules },
+      { mode: payload.mode, enforceMode: payload.enforceMode, isActive: payload.isActive, rules: normalizedRules },
+    );
+    if (armRemoveDenied) return armRemoveDenied;
+
     // PAM authority (#5480): setting/changing rules.executable[], switching
     // mode on a policy that carries executable[], or setting such a policy
     // active again (an inactive or deleted one) feeds the PAM
@@ -741,11 +772,19 @@ softwarePoliciesRoutes.patch(
     let updated: typeof policy | undefined;
     try {
       updated = await db.transaction(async (tx) => {
+        // Compare-and-set on the generation of the row every gate above judged
+        // (#8959 W4a). The row lock taken at the read already serializes
+        // concurrent edits; this keeps the write conditional on that same row
+        // even if the read ever loses its lock.
         const [next] = await tx
           .update(softwarePolicies)
           .set(updates)
-          .where(eq(softwarePolicies.id, policy.id))
+          .where(and(
+            eq(softwarePolicies.id, policy.id),
+            eq(softwarePolicies.approvalGeneration, policy.approvalGeneration),
+          ))
           .returning();
+        if (!next) return undefined;
         if (policy.isActive && payload.isActive === false) {
           await cleanupSoftwarePolicyElevations(tx, policy.id);
         }
@@ -755,6 +794,9 @@ softwarePoliciesRoutes.patch(
       console.error(`[softwarePolicies] Failed to update policy ${id}:`, error);
       captureException(error);
       return c.json({ error: 'Failed to update policy' }, 500);
+    }
+    if (!updated) {
+      return c.json({ error: SOFTWARE_POLICY_CHANGED_MESSAGE, code: SOFTWARE_POLICY_CHANGED_CODE }, 409);
     }
 
     let scheduleWarning: string | undefined;

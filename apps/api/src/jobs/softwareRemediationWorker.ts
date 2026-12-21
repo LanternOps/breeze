@@ -10,10 +10,13 @@ import { defaultOfflinePolicy, deliverByFor, deliveryTtlMs } from '../services/c
 import { getCommandTimeoutMs } from '../services/commandTimeouts';
 import {
   evaluateSoftwarePolicyArming,
+  hasArmedRemovalRule,
+  matchArmedUninstallViolations,
   normalizeSoftwarePolicyRules,
   recordSoftwarePolicyAudit,
   SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS,
 } from '../services/softwarePolicyService';
+import { isProtectedSoftwareTitle, PROTECTED_SOFTWARE_TITLE_MESSAGE } from '../services/softwareProtectedTitles';
 import { resolveSecurityAgentsLinkForDevice } from '../services/featureConfigResolver';
 import {
   loadManagedRuleApplicability,
@@ -298,6 +301,7 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
       mode: softwarePolicies.mode,
       enforceMode: softwarePolicies.enforceMode,
       remediationOptions: softwarePolicies.remediationOptions,
+      rules: softwarePolicies.rules,
     })
     .from(softwarePolicies)
     .where(eq(softwarePolicies.id, data.policyId))
@@ -440,6 +444,15 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
   const trigger: SoftwareRemediationTrigger = manualAuth.authorized ? 'manual' : 'auto';
 
   const arming = evaluateSoftwarePolicyArming(policy, 'uninstall');
+  // #8959 W4a: with the policy's automatic uninstall off, an automatic job
+  // still runs when a rule is armed by `autoRemove` ("keep removing"), and then
+  // removes only the titles such a rule matches (below). Re-read from the LIVE
+  // rules: a flag removed after the job was queued arms nothing.
+  const policyRules = normalizeSoftwarePolicyRules(policy.rules);
+  const armedByRule = trigger === 'auto'
+    && !arming.armed
+    && arming.reason === 'auto_uninstall_off'
+    && hasArmedRemovalRule(policy, policyRules);
   // A verified manual action overrides `enforce_mode_off` / `auto_uninstall_off`
   // ONLY — NEVER `audit_mode` (#3553). A policy flipped to audit mode after the
   // operator authorized must not be bypassed; audit_mode falls through to the
@@ -464,7 +477,7 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
       },
     });
     recordSoftwareRemediationDecision('manual_override');
-  } else if (!arming.armed) {
+  } else if (!arming.armed && !armedByRule) {
     console.warn('[SoftwareRemediationWorker] Policy is not armed for uninstall, skipping remediation', {
       policyId: policy.id,
       deviceId: data.deviceId,
@@ -587,9 +600,11 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
   try {
     const rawViolations = Array.isArray(compliance.violations) ? compliance.violations : [];
     const unauthorizedViolations: Array<{
+      type?: string;
       software?: {
         name?: string;
         version?: string | null;
+        vendor?: string | null;
       };
     }> = [];
     const seenViolationKeys = new Set<string>();
@@ -597,7 +612,7 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
       if (!violation || typeof violation !== 'object') continue;
       const typed = violation as {
         type?: string;
-        software?: { name?: string; version?: string | null };
+        software?: { name?: string; version?: string | null; vendor?: string | null };
       };
       if (typed.type !== 'unauthorized') continue;
       const softwareName = typed.software?.name?.trim();
@@ -625,6 +640,38 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
       };
     }
 
+    // #8959 W4a: what this job may uninstall. An automatic job acts on the
+    // violations an armed live rule matches (every one when the policy itself
+    // is armed); a verified manual job keeps today's meaning. Neither ever
+    // targets the Breeze agent or Breeze Assist: the command queue refuses
+    // those, so queueing one would only fail and use up the attempt budget.
+    const actionableViolations = trigger === 'manual'
+      ? unauthorizedViolations.filter((violation) => !isProtectedSoftwareTitle(violation.software?.name ?? ''))
+      : matchArmedUninstallViolations(policy, policyRules, unauthorizedViolations);
+    if (actionableViolations.length === 0) {
+      const protectedNames = unauthorizedViolations
+        .map((violation) => violation.software?.name?.trim() ?? '')
+        .filter((name) => name && isProtectedSoftwareTitle(name));
+      // Not completed (the titles are still there) and not failed (nothing was
+      // tried): `none`, with the reason when a protected title is why.
+      await db
+        .update(softwareComplianceStatus)
+        .set({
+          remediationStatus: 'none',
+          remediationErrors: protectedNames.length > 0
+            ? protectedNames.map((softwareName) => ({ softwareName, message: PROTECTED_SOFTWARE_TITLE_MESSAGE }))
+            : null,
+        })
+        .where(eq(softwareComplianceStatus.id, compliance.id));
+      recordSoftwareRemediationDecision(protectedNames.length > 0 ? 'protected_title' : 'no_armed_violations');
+      return {
+        policyId: data.policyId,
+        deviceId: data.deviceId,
+        commandsQueued: 0,
+        errors: 0,
+      };
+    }
+
     const remediationErrors: RemediationError[] = [];
     const inFlightKeys = await readInFlightUninstallKeys(data.deviceId, policy.id);
     let skippedInFlight = 0;
@@ -643,7 +690,7 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
     // row waits on another source's uninstall (see the final write below).
     let dispatchAttempted = false;
 
-    for (const violation of unauthorizedViolations) {
+    for (const violation of actionableViolations) {
       const softwareName = violation.software?.name?.trim();
       if (!softwareName) {
         remediationErrors.push({ message: 'Unauthorized violation missing software name' });

@@ -41,6 +41,10 @@ vi.mock('./auditEvents', () => ({
   requestLikeFromSnapshot: vi.fn(() => ({ req: { header: () => undefined } })),
 }));
 
+const { armRemovalRefusalMock } = vi.hoisted(() => ({ armRemovalRefusalMock: vi.fn() }));
+// The person-behind-the-session lookup is covered in softwarePolicyAuthorization.test.ts.
+vi.mock('./softwarePolicyAuthorization', () => ({ aiCallerArmRemovalRefusal: armRemovalRefusalMock }));
+
 import { registerPolicyPrereqTools } from './aiToolsPolicyPrereqs';
 
 const PARTNER_ID = '00000000-0000-0000-0000-000000000001';
@@ -73,7 +77,8 @@ function mockInsertReturns(row: unknown) {
 }
 
 function mockUpdate() {
-  const where = vi.fn(async () => undefined);
+  // The update is conditional and returns the row it wrote (#8959 W4a).
+  const where = vi.fn(() => Object.assign(Promise.resolve(undefined), { returning: async () => [{ id: 'written' }] }));
   const set = vi.fn((_payload: Record<string, unknown>) => ({ where }));
   updateMock.mockReturnValue({ set });
   return { set, where };
@@ -124,5 +129,62 @@ describe('manage_software_policies rule keys (#7947)', () => {
     mockUpdate();
     const out = JSON.parse(await tool().handler({ action: 'update', policyId: POLICY_ID, name: 'New' }, makeOrgAuth()));
     expect(out.success).toBe(true);
+  });
+});
+
+describe('manage_software_policies autoRemove (#8959)', () => {
+  const flaggedRules = { software: [{ name: 'Example Toolbar', vendor: 'Example', autoRemove: true }] };
+
+  beforeEach(() => {
+    armRemovalRefusalMock.mockReset();
+    armRemovalRefusalMock.mockResolvedValue({ error: 'needs execute', code: 'ARM_REMOVE_EXECUTE_DENIED' });
+  });
+
+  it('an update that arms autoRemove asks the person-behind-the-session check and is refused', async () => {
+    mockSelectReturns([{ id: POLICY_ID, name: 'Blocked', orgId: ORG_ID, partnerId: null, mode: 'blocklist', enforceMode: true, isActive: true, rules: { software: [{ name: 'Example Toolbar', vendor: 'Example' }] } }]);
+    mockUpdate();
+    const out = JSON.parse(await tool().handler({ action: 'update', policyId: POLICY_ID, rules: flaggedRules }, makeOrgAuth()));
+    expect(out.code).toBe('ARM_REMOVE_EXECUTE_DENIED');
+    expect(updateMock).not.toHaveBeenCalled();
+    expect(armRemovalRefusalMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('a create that arms autoRemove is refused and writes nothing', async () => {
+    const out = JSON.parse(await tool().handler({
+      action: 'create', name: 'Blocked', mode: 'blocklist', enforceMode: true, rules: flaggedRules,
+    }, makeOrgAuth()));
+    expect(out.code).toBe('ARM_REMOVE_EXECUTE_DENIED');
+    expect(insertMock).not.toHaveBeenCalled();
+  });
+
+  it('a rename of an armed list does not ask', async () => {
+    mockSelectReturns([{ id: POLICY_ID, name: 'Old', orgId: ORG_ID, partnerId: null, mode: 'blocklist', enforceMode: true, isActive: true, rules: flaggedRules }]);
+    mockUpdate();
+    const out = JSON.parse(await tool().handler({ action: 'update', policyId: POLICY_ID, name: 'New' }, makeOrgAuth()));
+    expect(out.success).toBe(true);
+    expect(armRemovalRefusalMock).not.toHaveBeenCalled();
+  });
+
+  it('autoRemove on a protected title is refused', async () => {
+    const out = JSON.parse(await tool().handler({
+      action: 'create', name: 'Blocked', mode: 'blocklist', rules: { software: [{ name: 'Breeze Agent', autoRemove: true }] },
+    }, makeOrgAuth()));
+    expect(out.code).toBe('SOFTWARE_REMOVAL_PROTECTED_TITLE');
+    expect(insertMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('manage_software_policies update writes only the row its gates judged', () => {
+  it('when the row changed since it was judged: SOFTWARE_POLICY_CHANGED and no audit of a change', async () => {
+    recordPolicyAuditMock.mockClear();
+    writeAuditEventMock.mockClear();
+    mockSelectReturns([{ id: POLICY_ID, name: 'Old', orgId: ORG_ID, partnerId: null, mode: 'blocklist', approvalGeneration: 41, rules: { software: [] } }]);
+    const returning = vi.fn(async () => []);
+    updateMock.mockReturnValue({ set: () => ({ where: () => Object.assign(Promise.resolve(undefined), { returning }) }) });
+    const out = JSON.parse(await tool().handler({ action: 'update', policyId: POLICY_ID, name: 'New' }, makeOrgAuth()));
+    expect(out.code).toBe('SOFTWARE_POLICY_CHANGED');
+    expect(returning).toHaveBeenCalled();
+    expect(recordPolicyAuditMock).not.toHaveBeenCalled();
+    expect(writeAuditEventMock).not.toHaveBeenCalled();
   });
 });

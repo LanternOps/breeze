@@ -92,7 +92,8 @@ function mockInsertReturns(row: unknown) {
 }
 
 function mockUpdate() {
-  const where = vi.fn(async () => undefined);
+  // The update is conditional and returns the row it wrote (#8959 W4a).
+  const where = vi.fn(() => Object.assign(Promise.resolve(undefined), { returning: async () => [{ id: 'written' }] }));
   const set = vi.fn((_payload: Record<string, unknown>) => ({ where }));
   updateMock.mockReturnValue({ set });
   return { set, where };

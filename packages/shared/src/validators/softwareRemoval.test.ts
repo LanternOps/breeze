@@ -5,8 +5,10 @@ import {
   softwareRemovalStopSchema,
   softwareRemovalListQuerySchema,
   softwareRemovalSummarySchema,
+  keepRemovingSchema,
 } from './softwareRemoval';
 import { softwareRemovalTitleKey } from '../constants/softwareRemoval';
+import { KEEP_REMOVING_MAX_TITLES } from '../constants/softwareRemoval';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const ids = (n: number) => Array.from({ length: n }, (_, i) => uuid(i + 1));
@@ -86,5 +88,24 @@ describe('softwareRemovalTitleKey', () => {
     expect(softwareRemovalTitleKey('Example App', 'Example')).toBe(softwareRemovalTitleKey('example app', 'EXAMPLE'));
     expect(softwareRemovalTitleKey('Example App')).toBe(softwareRemovalTitleKey('Example App', ''));
     expect(softwareRemovalTitleKey('Example App')).not.toBe(softwareRemovalTitleKey('Example App', 'Example'));
+  });
+});
+
+describe('keep removing (#8959 W4a)', () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  it('softwareRemovalRunSchema takes keepRemoving', () => {
+    expect(softwareRemovalRunSchema.parse({ name: 'A', deviceIds: [id], keepRemoving: true }).keepRemoving).toBe(true);
+    expect(softwareRemovalRunSchema.safeParse({ name: 'A', deviceIds: [id], keepRemoving: 'yes' }).success).toBe(false);
+  });
+  it('keepRemovingSchema takes 1 to KEEP_REMOVING_MAX_TITLES titles and folds a blank vendor to null', () => {
+    const parsed = keepRemovingSchema.parse({ orgId: id, titles: [{ name: ' A ', vendor: '' }] });
+    expect(parsed.titles).toEqual([{ name: 'A', vendor: null }]);
+    expect(keepRemovingSchema.safeParse({ titles: [] }).success).toBe(false);
+    const many = Array.from({ length: KEEP_REMOVING_MAX_TITLES + 1 }, (_, i) => ({ name: `T${i}` }));
+    expect(keepRemovingSchema.safeParse({ titles: many }).success).toBe(false);
+    expect(keepRemovingSchema.safeParse({ titles: many.slice(1) }).success).toBe(true);
+  });
+  it('keepRemovingSchema is strict', () => {
+    expect(keepRemovingSchema.safeParse({ titles: [{ name: 'A' }], extra: 1 }).success).toBe(false);
   });
 });

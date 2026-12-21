@@ -24,6 +24,7 @@ vi.mock('../middleware/auth', () => ({
 
 vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 vi.mock('../services/auditEvents', () => ({ writeRouteAudit: vi.fn() }));
+vi.mock('../services/softwarePolicyUninstallCancel', () => ({ cancelAutomaticPolicyUninstalls: vi.fn(async () => 0) }));
 vi.mock('../services/softwareInventoryPolicy', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/softwareInventoryPolicy')>()),
   writeInventoryDefaultLists: vi.fn(),

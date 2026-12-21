@@ -59,7 +59,13 @@ type QueueFn = typeof queueCommandForExecution;
 
 export async function queueRemovalCommands(
   plans: readonly RemovalCommandPlan[],
-  opts: { name: string; userId: string; onBatch?: (size: number) => void },
+  opts: {
+    name: string;
+    userId: string;
+    /** Keep removing (#8959 W4a): the Default Blocklist, so the policy's result handling and in-flight check see these commands as its own. */
+    policyId?: string;
+    onBatch?: (size: number) => void;
+  },
   queue: QueueFn = queueCommandForExecution,
 ): Promise<RemovalQueueOutcome[]> {
   const outcomes: RemovalQueueOutcome[] = [];
@@ -75,6 +81,7 @@ export async function queueRemovalCommands(
           ...(version ? { version } : {}),
           source: 'software_inventory',
           removalRunId: plan.runId,
+          ...(opts.policyId ? { policyId: opts.policyId } : {}),
         };
         const queued = await queue(plan.deviceId, CommandTypes.SOFTWARE_UNINSTALL, payload, {
           userId: opts.userId,
@@ -119,9 +126,17 @@ export interface CreatedRemovalRun {
   commands: Array<QueuedRemovalCommand & { deviceId: string; hostname: string }>;
 }
 
+/** The keep-removing step a request with `keepRemoving` runs before anything is queued (#8959 W4a). */
+export type KeepRemovingStep = () => Promise<
+  /** `notes`: what the keep-removing write wants the person to know (a warning, an unlinked or inactive list). */
+  | { ok: true; policyId: string; notes: Record<string, unknown> }
+  | { ok: false; status: 400 | 403 | 409 | 500 | 503; body: Record<string, unknown> }
+>;
+
 export type CreateRemovalRunsResult =
-  | { ok: true; runs: CreatedRemovalRun[]; dropped: number }
-  | { ok: false; reason: 'outside_sites' | 'nothing_to_remove' };
+  | { ok: true; runs: CreatedRemovalRun[]; dropped: number; keepRemoving?: Record<string, unknown> }
+  | { ok: false; reason: 'outside_sites' | 'nothing_to_remove' }
+  | { ok: false; reason: 'keep_removing_refused'; refusal: { status: 400 | 403 | 409 | 500 | 503; body: Record<string, unknown> } };
 
 /**
  * The site check on the posted ids, before anything else is read or written.
@@ -140,11 +155,36 @@ async function postedIdsOutsideSites(scope: RemovalScope, deviceIds: readonly st
   return deviceIds.some((id) => !inSites.has(id));
 }
 
+/**
+ * Resets the uninstall attempt counter, and a `gave_up`, on the devices'
+ * compliance rows whose unauthorized violations name the title (any policy).
+ */
+async function resetUninstallAttempts(deviceIds: readonly string[], name: string): Promise<void> {
+  for (let i = 0; i < deviceIds.length; i += 500) {
+    const slice = deviceIds.slice(i, i + 500);
+    await db.execute(sql`
+      UPDATE software_compliance_status
+         SET uninstall_remediation_attempts = 0,
+             remediation_status = CASE WHEN remediation_status = 'gave_up' THEN 'none' ELSE remediation_status END
+       WHERE device_id IN (${sql.join(slice.map((id) => sql`${id}::uuid`), sql`, `)})
+         AND (uninstall_remediation_attempts > 0 OR remediation_status = 'gave_up')
+         AND EXISTS (
+           SELECT 1 FROM jsonb_array_elements(
+             CASE WHEN jsonb_typeof(violations) = 'array' THEN violations ELSE '[]'::jsonb END
+           ) AS v
+            WHERE v ->> 'type' = 'unauthorized'
+              AND lower(v -> 'software' ->> 'name') = lower(${name})
+         )`);
+  }
+}
+
 export async function createRemovalRuns(params: {
   scope: RemovalScope;
   title: RemovalTitle;
   deviceIds: readonly string[];
   userId: string;
+  /** Keep removing (#8959 W4a): sets the flag on the Default Blocklist first; its id is stamped on each command. */
+  keepRemoving?: KeepRemovingStep;
 }): Promise<CreateRemovalRunsResult> {
   const { scope, title, deviceIds, userId } = params;
 
@@ -152,6 +192,17 @@ export async function createRemovalRuns(params: {
 
   const candidates = await loadRemovalCandidates(scope, title, { deviceIds });
   if (candidates.length === 0) return { ok: false, reason: 'nothing_to_remove' };
+
+  // Before the per-title lock below: keep removing takes the organization's
+  // default-list lock, and no path takes the two in the other order.
+  let policyId: string | undefined;
+  let keepRemovingNotes: Record<string, unknown> | undefined;
+  if (params.keepRemoving) {
+    const armed = await params.keepRemoving();
+    if (!armed.ok) return { ok: false, reason: 'keep_removing_refused', refusal: { status: armed.status, body: armed.body } };
+    policyId = armed.policyId;
+    keepRemovingNotes = armed.notes;
+  }
 
   // Serialize removals of one title per organization until this request
   // commits, so two overlapping requests cannot both pass the already_queued
@@ -211,7 +262,7 @@ export async function createRemovalRuns(params: {
 
     const outcomes = await queueRemovalCommands(
       toQueue.map((c) => ({ runId, orgId, deviceId: c.deviceId, hostname: c.hostname, versions: c.versions })),
-      { name: title.name, userId },
+      { name: title.name, userId, ...(policyId ? { policyId } : {}) },
     );
 
     let failed = 0;
@@ -245,6 +296,11 @@ export async function createRemovalRuns(params: {
         .where(eq(softwareRemovalRuns.id, runId));
     }
 
+    // A person's removal starts the automatic path's attempt budget again on
+    // the devices it reached (spec §4.4): their compliance rows that name the
+    // title leave `gave_up` and count from zero.
+    await resetUninstallAttempts(outcomes.filter((o) => o.commandIds.length > 0).map((o) => o.deviceId), title.name);
+
     runs.push({
       runId,
       orgId,
@@ -257,5 +313,10 @@ export async function createRemovalRuns(params: {
     });
   }
 
-  return { ok: true, runs, dropped: deviceIds.length - candidates.length };
+  return {
+    ok: true,
+    runs,
+    dropped: deviceIds.length - candidates.length,
+    ...(keepRemovingNotes ? { keepRemoving: keepRemovingNotes } : {}),
+  };
 }

@@ -28,6 +28,7 @@ import {
 } from './configPolicyCodeAuthoring';
 import type { RouteAuditInput } from './auditEvents';
 import { recordSoftwarePolicyAudit } from './softwarePolicyService';
+import { cancelAutomaticPolicyUninstalls } from './softwarePolicyUninstallCancel';
 import type { SoftwarePolicyCompetitor } from './softwarePolicyCoverage';
 import {
   applyDefaultListChange,
@@ -480,6 +481,43 @@ export async function writeInventoryDefaultLists(params: DefaultListWriteParams)
 
   if ('refused' in change) return { refusal: change.refused };
   const { target, created, overrides, results, changedRows } = change.applied;
+
+  // #8959 (owner ruling Q2): Clear ends keep removing with the rule, and the
+  // blocklist's automatic uninstalls of the cleared titles that no agent has
+  // claimed yet are cancelled, so nothing runs after the person undid the
+  // decision. Approve takes the title off the Default Blocklist the same way
+  // and cancels the same uninstalls: an approved title is never removed by a
+  // command queued before the approval. Nothing is reinstalled.
+  if (action === 'clear' || action === 'approve') {
+    for (const row of changedRows) {
+      if (row.mode !== 'blocklist') continue;
+      const titleNames = results
+        .filter((result) => result.outcome === 'succeeded' && (result.changedRows ?? []).includes(row.id))
+        .map((result) => result.title.name);
+      const cancelled = await cancelAutomaticPolicyUninstalls({
+        orgId,
+        policyId: row.id,
+        names: titleNames,
+        reason: action === 'clear'
+          ? 'The application was cleared from the Default Blocklist'
+          : 'The application was approved and taken off the Default Blocklist',
+      });
+      if (cancelled > 0) {
+        const details = { softwareNames: titleNames, cancelled, reason: `inventory_${action}`, ...(params.batchId ? { batchId: params.batchId } : {}) };
+        await recordSoftwarePolicyAudit({
+          orgId, policyId: row.id, action: 'inventory_uninstalls_cancelled', actor, actorId: actorUserId, details,
+        });
+        audit({
+          orgId,
+          action: 'software_policy.inventory_uninstalls_cancelled',
+          resourceType: 'software_policy',
+          resourceId: row.id,
+          resourceName: row.name,
+          details,
+        });
+      }
+    }
+  }
 
   // Ensure the config policy link exists (auto-link a new list so devices
   // receive it). Once per write, however many titles.
