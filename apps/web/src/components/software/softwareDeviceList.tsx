@@ -7,6 +7,7 @@
 import type { DeviceListSoftwareProjection, FilterConditionGroup } from '@breeze/shared';
 import { i18n } from '@/lib/i18n';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
+import { parseListHash, writeListHash } from '../shared/list/useListHashState';
 import type { ListColumn } from '../shared/list/types';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import type { DeviceAction } from '../devices/list/deviceActions';
@@ -107,6 +108,28 @@ export function writeDrawerHash(currentHash: string, state: DrawerHashState | nu
     { app: state ? [state.name] : null, vendor: state?.vendor ? [state.vendor] : null },
     TABS,
   );
+}
+
+/** The hash prefix of the drawer's device list. */
+export const SOFTWARE_APP_DEVICES_HASH_PREFIX = 'devices';
+
+/**
+ * The drawer's filter after a removal is confirmed: the devices whose latest
+ * removal of the title is waiting, running or could not be queued. Right after
+ * the confirm these are the devices of that run.
+ */
+export function removalProgressFilter(): FilterConditionGroup {
+  return {
+    operator: 'AND',
+    conditions: [{ field: 'softwareRemoval.status', operator: 'in', value: ['queued', 'running', 'failed'] }],
+  };
+}
+
+/** The hash with the drawer open on `state` and its list filtered to the removal in progress; every other key stays. */
+export function removalProgressHash(currentHash: string, state: DrawerHashState): string {
+  const opened = writeDrawerHash(currentHash, state);
+  const opts = { hashPrefix: SOFTWARE_APP_DEVICES_HASH_PREFIX };
+  return writeListHash(opened, { ...parseListHash(opened, opts), filter: removalProgressFilter(), page: 1 }, opts);
 }
 
 /** The drawer's list keys (`devices.` prefix) go with it when it closes. */

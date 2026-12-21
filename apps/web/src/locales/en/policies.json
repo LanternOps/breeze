@@ -2678,6 +2678,45 @@
         "loadFailed": "Could not load this fleet request.",
         "notFound": "This fleet request was not found."
       }
+    },
+    "removal": {
+      "action": "Remove from devices",
+      "dialogTitle": "Remove \"{{name}}\" from devices?",
+      "loading": "Finding the devices that have this application…",
+      "previewFailed": "Could not load the devices this removal would reach.",
+      "previewFailedWithReason": "Could not load the devices this removal would reach: {{reason}}",
+      "nothingToRemove": "No device in your scope has this application now.",
+      "nothingSelected": "None of the selected devices can have it removed now.",
+      "message_one": "This uninstalls the application from {{count}} device. Breeze cannot undo an uninstall.",
+      "message_other": "This uninstalls the application from {{count}} devices. Breeze cannot undo an uninstall.",
+      "organizationsHeading": "Organizations",
+      "offline_one": "{{count}} device is offline now. It is removed when it next checks in; commands wait up to 7 days by default.",
+      "offline_other": "{{count}} devices are offline now. They are removed when they next check in; commands wait up to 7 days by default.",
+      "skippedHeading": "Not removed",
+      "skipReasons": {
+        "outside_sites": "Outside your sites",
+        "protected": "Protected application",
+        "managed": "Installed by a Security Agents policy",
+        "approved": "Approved by a software policy",
+        "installed_by_policy": "Installed by a software policy",
+        "ambiguous": "Same name from another vendor",
+        "already_queued": "Already being removed",
+        "decommissioned": "Decommissioned"
+      },
+      "notInRun_one": "{{count}} of the selected devices is not removed: it is skipped or no longer has the application.",
+      "notInRun_other": "{{count}} of the selected devices are not removed: they are skipped or no longer have the application.",
+      "capped": "{{total}} devices have this application. One removal takes at most {{max}}; remove it again after this one to reach the rest.",
+      "confirm_one": "Remove from {{count}} device",
+      "confirm_other": "Remove from {{count}} devices",
+      "failed": "Could not start the removal",
+      "queued_one": "Removal queued on {{count}} device.",
+      "queued_other": "Removal queued on {{count}} devices.",
+      "queuedWaiting_one": "{{count}} offline device waits for its next check-in.",
+      "queuedWaiting_other": "{{count}} offline devices wait for their next check-in.",
+      "notQueued_one": "{{count}} of the confirmed devices was not queued: it was skipped, could not be queued, or no longer has the application.",
+      "notQueued_other": "{{count}} of the confirmed devices were not queued: they were skipped, could not be queued, or no longer have the application.",
+      "queuedNone": "Nothing was queued: the confirmed devices were skipped, could not be queued, or no longer have the application.",
+      "showDevices": "Show devices"
     }
   }
 }
