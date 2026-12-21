@@ -349,7 +349,7 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
                     <div key={s.deviceId} className="flex items-center gap-2 rounded-md border bg-yellow-500/5 px-3 py-2 text-xs">
                       <AlertTriangle className="h-3.5 w-3.5 text-yellow-600" />
                       <DeviceCell
-                        device={{ id: s.deviceId, name: deviceDisplayLabel(s, s.deviceId) }}
+                        device={{ id: s.deviceId, name: deviceDisplayLabel(s.displayName, s.hostname, s.deviceId) }}
                         showOrg={false}
                         className="[&_span]:text-xs"
                       />

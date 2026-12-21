@@ -252,7 +252,7 @@ export default function ComplianceStatusTab({
                   >
                     <td className="px-4 py-3 font-medium">
                       <DeviceCell
-                        device={{ id: row.deviceId, name: deviceDisplayLabel({ displayName: row.deviceDisplayName, hostname: row.deviceHostname }, row.deviceId) }}
+                        device={{ id: row.deviceId, name: deviceDisplayLabel(row.deviceDisplayName, row.deviceHostname, row.deviceId) }}
                         showOrg={false}
                       />
                     </td>

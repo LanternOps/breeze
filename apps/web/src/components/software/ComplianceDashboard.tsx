@@ -995,7 +995,7 @@ export default function ComplianceDashboard({
             >
               <div>
                 <DeviceCell
-                  device={{ id: row.device.id, name: deviceDisplayLabel(row.device) }}
+                  device={{ id: row.device.id, name: deviceDisplayLabel(row.device.displayName, row.device.hostname) }}
                   showOrg={false}
                 />
                 <p className="text-xs text-muted-foreground">

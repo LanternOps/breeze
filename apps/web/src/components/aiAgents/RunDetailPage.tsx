@@ -991,10 +991,10 @@ function evidenceHostnameFallback(evidence: AiAgentRunSweepFindingDto['evidence'
 /** A finding's device, as a link to the device itself when the sweep resolved
  *  one — the id is otherwise a dead end (UI critique finding #2). */
 function SweepFindingDevice({ finding, className }: { finding: AiAgentRunSweepFindingDto; className?: string }) {
-  const name = deviceDisplayLabel({
-    displayName: finding.deviceDisplayName,
-    hostname: finding.deviceHostname ?? evidenceHostnameFallback(finding.evidence),
-  });
+  const name = deviceDisplayLabel(
+    finding.deviceDisplayName,
+    finding.deviceHostname ?? evidenceHostnameFallback(finding.evidence),
+  );
   if (!name) return <>—</>;
   if (!finding.deviceId) return <>{name}</>;
   return <DeviceCell device={{ id: finding.deviceId, name }} showOrg={false} className={className} />;
