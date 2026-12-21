@@ -28,6 +28,15 @@ describe('queueRemovalCommands', () => {
     expect(out.map((r) => [r.deviceId, r.commandIds.length, r.error ?? null])).toEqual([['device-1', 2, null], ['device-2', 1, null]]);
   });
 
+  it('with keep removing, stamps the Default Blocklist policyId on each command (#8959 W4a)', async () => {
+    const queue = vi.fn(async () => ({ command: { id: 'cmd', status: 'pending' } }));
+    await queueRemovalCommands([plan(1, ['1.0', '2.0'])], { name: 'Example App', userId: 'user-1', policyId: 'policy-1' }, queue as never);
+    expect(queue.mock.calls.map((call) => (call as unknown[])[2])).toEqual([
+      { name: 'Example App', version: '1.0', source: 'software_inventory', removalRunId: RUN, policyId: 'policy-1' },
+      { name: 'Example App', version: '2.0', source: 'software_inventory', removalRunId: RUN, policyId: 'policy-1' },
+    ]);
+  });
+
   it('uses queueCommandForExecution with preferHeartbeat false', async () => {
     const queue = vi.fn(async () => ({ command: { id: 'cmd', status: 'pending' } }));
     await queueRemovalCommands([plan(1)], { name: 'Example App', userId: 'user-1' }, queue as never);

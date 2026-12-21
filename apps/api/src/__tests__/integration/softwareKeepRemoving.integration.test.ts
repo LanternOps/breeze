@@ -371,3 +371,43 @@ describe('a partner-wide blocklist with autoRemove (Review Focus 1)', () => {
     expect(row!.remediation_status).not.toBe('gave_up');
   });
 });
+
+describe('POST /software-inventory/remove with keepRemoving (real routes)', () => {
+  it('sets the flag first and stamps the Default Blocklist policyId on each command', async () => {
+    const f = await seedOrgEnv();
+    const res = await call(f.env, '/remove', {
+      orgId: f.orgId, name: f.title, vendor: 'Example', deviceIds: [f.deviceId], keepRemoving: true,
+    });
+    expect(res.status, await res.clone().text()).toBe(200);
+
+    const list = await defaultList(f.orgId, 'Default Blocklist');
+    expect(rulesOf(list)).toEqual([{ name: f.title, vendor: 'Example', autoRemove: true }]);
+    const commands = await getTestDb().select({ payload: deviceCommands.payload, createdBy: deviceCommands.createdBy })
+      .from(deviceCommands)
+      .where(and(eq(deviceCommands.deviceId, f.deviceId), eq(deviceCommands.type, 'software_uninstall')));
+    expect(commands).toHaveLength(1);
+    expect(commands[0]!.payload).toMatchObject({ name: f.title, source: 'software_inventory', policyId: list!.id });
+    expect(commands[0]!.createdBy).toBe(f.env.user.id);
+  });
+
+  it('a person\'s removal of a title resets uninstall_remediation_attempts and gave_up on that device\'s rows that name it', async () => {
+    const f = await seedOrgEnv();
+    const policyId = await linkedPolicy({ orgId: f.orgId, partnerId: null, name: 'Other list', level: 'organization', targetId: f.orgId, rules: [{ name: f.title }] });
+    const otherPolicy = await linkedPolicy({ orgId: f.orgId, partnerId: null, name: 'Unrelated list', level: 'organization', targetId: f.orgId, rules: [{ name: 'Unrelated' }] });
+    const violation = (name: string) => [{ type: 'unauthorized', software: { name, version: '1.0' }, severity: 'critical', detectedAt: new Date().toISOString() }];
+    await getTestDb().execute(sql`
+      INSERT INTO software_compliance_status (device_id, policy_id, status, last_checked, violations, remediation_status, uninstall_remediation_attempts)
+      VALUES (${f.deviceId}::uuid, ${policyId}::uuid, 'violation', now(), ${JSON.stringify(violation(f.title.toUpperCase()))}::jsonb, 'gave_up', 5),
+             (${f.deviceId}::uuid, ${otherPolicy}::uuid, 'violation', now(), ${JSON.stringify(violation('Unrelated'))}::jsonb, 'gave_up', 5)`);
+
+    const res = await call(f.env, '/remove', { orgId: f.orgId, name: f.title, vendor: 'Example', deviceIds: [f.deviceId] });
+    expect(res.status, await res.clone().text()).toBe(200);
+
+    const rows = await getTestDb().execute<{ policy_id: string; remediation_status: string; uninstall_remediation_attempts: number }>(sql`
+      SELECT policy_id, remediation_status, uninstall_remediation_attempts FROM software_compliance_status
+       WHERE device_id = ${f.deviceId}::uuid`);
+    const byPolicy = new Map(rows.map((row) => [row.policy_id, row]));
+    expect(byPolicy.get(policyId)).toMatchObject({ remediation_status: 'none', uninstall_remediation_attempts: 0 });
+    expect(byPolicy.get(otherPolicy)).toMatchObject({ remediation_status: 'gave_up', uninstall_remediation_attempts: 5 });
+  });
+});

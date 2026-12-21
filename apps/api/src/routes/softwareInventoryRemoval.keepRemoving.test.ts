@@ -12,6 +12,7 @@ const POLICY = '55555555-5555-4555-8555-555555555555';
 
 const mocks = vi.hoisted(() => ({
   keepRemovingTitles: vi.fn(),
+  createRemovalRuns: vi.fn(),
   stopRemovingTitles: vi.fn(),
   managedOrgRefusal: vi.fn(async () => null),
   writeRouteAudit: vi.fn(),
@@ -33,7 +34,10 @@ vi.mock('../middleware/auth', () => ({
   requireScope: vi.fn(() => async (_c: any, next: any) => next()),
   requirePermission: vi.fn((resource: string, action: string) => async (c: any, next: any) => {
     if (c.req.header('x-deny') === `${resource}.${action}`) return c.json({ error: 'Permission denied' }, 403);
-    c.set('permissions', { permissions: [{ resource, action }] });
+    const granted = (c.req.header('x-grant') ?? '').split(',').filter(Boolean)
+      .map((perm: string) => ({ resource: perm.split('.')[0], action: perm.split('.')[1] }));
+    const prior = c.get('permissions')?.permissions ?? [];
+    c.set('permissions', { permissions: [...prior, ...granted, { resource, action }] });
     return next();
   }),
   requireMfa: vi.fn(() => async (c: any, next: any) => {
@@ -44,7 +48,7 @@ vi.mock('../middleware/auth', () => ({
 
 vi.mock('../services/auditEvents', () => ({ writeRouteAudit: mocks.writeRouteAudit }));
 vi.mock('../services/softwareRemoval/preview', () => ({ buildRemovalPreview: vi.fn() }));
-vi.mock('../services/softwareRemoval/run', () => ({ createRemovalRuns: vi.fn() }));
+vi.mock('../services/softwareRemoval/run', () => ({ createRemovalRuns: mocks.createRemovalRuns }));
 vi.mock('../services/softwareRemoval/stop', () => ({ stopRemovalRuns: vi.fn(), listRemovalRuns: vi.fn() }));
 vi.mock('../services/softwareKeepRemoving', () => ({
   keepRemovingTitles: mocks.keepRemovingTitles,
@@ -162,5 +166,78 @@ describe.each([
     const many = Array.from({ length: 101 }, (_, i) => ({ name: `T${i}` }));
     expect((await post(path, { orgId: ORG, titles: many })).status).toBe(400);
     expect((await post(path, { orgId: ORG, titles: many.slice(1) })).status).toBe(200);
+  });
+});
+
+describe('POST /remove with keepRemoving (#8959 W4a)', () => {
+  const DEVICE = '33333333-3333-4333-8333-333333333331';
+  const RUN = '44444444-4444-4444-8444-444444444441';
+  const body = { orgId: ORG, name: 'Example Toolbar', vendor: 'Example', deviceIds: [DEVICE], keepRemoving: true };
+  const created = {
+    ok: true as const,
+    dropped: 0,
+    runs: [{ runId: RUN, orgId: ORG, queued: 1, skipped: 0, failed: 0, requested: 1, skippedByReason: {}, commands: [] }],
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.auth.current = orgAuth();
+    mocks.keepRemovingTitles.mockResolvedValue({ ok: true, result: { ...RESULT }, extras: {} });
+    // The service calls the keep-removing step before it queues anything.
+    mocks.createRemovalRuns.mockImplementation(async (params: { keepRemoving?: () => Promise<unknown> }) => {
+      const armed = params.keepRemoving ? await params.keepRemoving() : null;
+      if (armed && (armed as { ok: boolean }).ok === false) return { ok: false, reason: 'keep_removing_refused', refusal: armed };
+      return created;
+    });
+  });
+
+  it('remove with keepRemoving sets the flag first and stamps policyId on each command', async () => {
+    const res = await post('/remove', body, { 'x-grant': 'devices.write' });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(mocks.keepRemovingTitles).toHaveBeenCalledWith(expect.objectContaining({
+      orgId: ORG, titles: [{ name: 'Example Toolbar', vendor: 'Example' }], actorUserId: 'user-1',
+    }));
+    expect(mocks.writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      action: 'software_inventory.remove', details: expect.objectContaining({ keepRemoving: true }),
+    }));
+  });
+
+  it('needs devices.write as well', async () => {
+    const res = await post('/remove', body);
+    expect(res.status).toBe(403);
+    expect(mocks.createRemovalRuns).not.toHaveBeenCalled();
+  });
+
+  it('needs organization-wide governance as well', async () => {
+    mocks.auth.current = orgAuth({ allowedSiteIds: ['site-1'] });
+    const res = await post('/remove', body, { 'x-grant': 'devices.write' });
+    expect(res.status).toBe(403);
+    expect(mocks.createRemovalRuns).not.toHaveBeenCalled();
+  });
+
+  it('is 400 with all organizations', async () => {
+    mocks.auth.current = orgAuth({
+      scope: 'partner', orgId: null, partnerId: 'p-1', accessibleOrgIds: [ORG, OTHER_ORG], canAccessOrg: () => true,
+    });
+    const { orgId: _omit, ...allOrgs } = body;
+    const res = await post('/remove', allOrgs, { 'x-grant': 'devices.write' });
+    expect(res.status).toBe(400);
+    expect(mocks.createRemovalRuns).not.toHaveBeenCalled();
+  });
+
+  it('a keep-removing refusal is the answer and nothing is queued', async () => {
+    mocks.keepRemovingTitles.mockResolvedValueOnce({ ok: false, status: 409, body: { error: 'approved', code: 'KEEP_REMOVING_APPROVED' } });
+    const res = await post('/remove', body, { 'x-grant': 'devices.write' });
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('KEEP_REMOVING_APPROVED');
+    expect(mocks.writeRouteAudit).not.toHaveBeenCalled();
+  });
+
+  it('without keepRemoving, devices.write is not needed and no keep-removing step is passed', async () => {
+    const { keepRemoving: _omit, ...plain } = body;
+    const res = await post('/remove', plain);
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(mocks.createRemovalRuns.mock.calls[0]![0].keepRemoving).toBeUndefined();
+    expect(mocks.keepRemovingTitles).not.toHaveBeenCalled();
   });
 });
