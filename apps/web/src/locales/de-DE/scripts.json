@@ -1040,7 +1040,6 @@
       "macos": "macOS",
       "linux": "Linux"
     },
-    "summary": "{{shown}} von {{total}}",
     "headers": {
       "language": "Sprache",
       "category": "Kategorie",
@@ -1049,14 +1048,22 @@
     },
     "empty": "Keine Skripte gefunden. Versuchen Sie, Ihre Suche oder Filter anzupassen.",
     "actions": {
-      "runTitle": "Skript ausführen",
-      "editTitle": "Skript bearbeiten",
-      "duplicateTitle": "Skript duplizieren",
-      "deleteTitle": "Skript löschen"
+      "duplicateTitle": "Skript duplizieren"
     },
-    "pagination": {
-      "showing": "Zeigt {{start}} bis {{end}} von {{total}}",
-      "page": "Seite {{page}} von {{total}}"
+    "bulk": {
+      "changeCategory": "Kategorie ändern",
+      "deleteTitle": "Skripte löschen",
+      "deleteMessage": "Die ausgewählten Skripte ({{formatted}}) löschen? Skripte, die nicht gelöscht werden können, werden übersprungen und anschließend genannt.",
+      "categoryTitle": "Kategorie ändern",
+      "categoryMessage": "Kategorie der ausgewählten Skripte ({{formatted}}) festlegen.",
+      "categoryPlaceholder": "Kategorie wählen oder eingeben",
+      "failed": "Die Skripte konnten nicht geändert werden",
+      "codes": {
+        "NOT_FOUND": "Nicht gefunden",
+        "SYSTEM_SCRIPT_READ_ONLY": "Systemskripte sind schreibgeschützt",
+        "PARTNER_WIDE_FORBIDDEN": "Berechtigung für partnerweite Skripte erforderlich",
+        "ACTIVE_EXECUTIONS": "Hat aktive Ausführungen"
+      }
     },
     "status": {
       "active": "Aktiv",

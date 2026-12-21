@@ -15,6 +15,7 @@ import { useJwtClaims } from '@/lib/authScope';
 import { useOrgStore } from '../../stores/orgStore';
 import { showToast } from '../shared/Toast';
 import { PageHeader } from '../shared/PageHeader';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { cn } from '@/lib/utils';
 import { navigateTo } from '@/lib/navigation';
 import { asList } from '@/lib/asList';
@@ -62,7 +63,6 @@ export default function ScriptsPage() {
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [selectedScript, setSelectedScript] = useState<ScriptWithDetails | null>(null);
   const [selectedExecution, setSelectedExecution] = useState<ScriptExecution | null>(null);
-  const [submitting, setSubmitting] = useState(false);
   const [systemScripts, setSystemScripts] = useState<SystemScript[]>([]);
   const [loadingLibrary, setLoadingLibrary] = useState(false);
   const [importingId, setImportingId] = useState<string | null>(null);
@@ -240,18 +240,15 @@ export default function ScriptsPage() {
     setTimeout(async () => {
       if (cancelled) return;
       try {
-        const response = await fetchWithAuth(`/scripts/${scriptToDelete.id}`, {
-          method: 'DELETE'
+        await runAction({
+          request: () => fetchWithAuth(`/scripts/${scriptToDelete.id}`, { method: 'DELETE' }),
+          errorFallback: t('scriptsPage.errors.delete'),
+          successMessage: t('scriptsPage.toast.deleted', { name: scriptToDelete.name }),
+          onUnauthorized: () => void navigateTo('/login', { replace: true }),
         });
-
-        if (!response.ok) {
-          throw new Error(t('scriptsPage.errors.delete'));
-        }
-
-        showToast({ type: 'success', message: t('scriptsPage.toast.deleted', { name: scriptToDelete.name }) });
-        await fetchScripts();
+        await fetchScripts({ silent: true });
       } catch (err) {
-        showToast({ type: 'error', message: err instanceof Error ? err.message : t('scriptsPage.errors.deleteTryAgain') });
+        handleActionError(err, t('scriptsPage.errors.deleteTryAgain'));
       }
     }, 5000);
   };
@@ -432,6 +429,7 @@ export default function ScriptsPage() {
           onDuplicate={(script) => void handleDuplicate(script)}
           onDelete={handleDelete}
           onOpenLibrary={() => void handleOpenLibrary()}
+          onChanged={() => void fetchScripts({ silent: true })}
           organizations={organizations}
         />
       )}
@@ -456,36 +454,17 @@ export default function ScriptsPage() {
         />
       )}
 
-      {/* Delete Confirmation Modal */}
-      {modalMode === 'delete' && selectedScript && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-xs">
-            <h2 className="text-lg font-semibold">{t('scriptsPage.deleteDialog.title')}</h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t('scriptsPage.deleteDialog.confirmPrefix')}{' '}
-              <span className="font-medium">{selectedScript.name}</span>?{' '}
-              {t('scriptsPage.deleteDialog.confirmSuffix')}
-            </p>
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={handleCloseModal}
-                className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
-              >
-                {t('common:actions.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDelete}
-                disabled={submitting}
-                className="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-destructive-foreground transition hover:bg-destructive/90 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {submitting ? t('scriptsPage.actions.deleting') : t('common:actions.delete')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Delete confirmation (the delete itself waits out an undo window) */}
+      <ConfirmDialog
+        open={modalMode === 'delete' && selectedScript !== null}
+        onClose={handleCloseModal}
+        onConfirm={handleConfirmDelete}
+        title={t('scriptsPage.deleteDialog.title')}
+        message={`${t('scriptsPage.deleteDialog.confirmPrefix')} ${selectedScript?.name ?? ''}? ${t('scriptsPage.deleteDialog.confirmSuffix')}`}
+        confirmLabel={t('common:actions.delete')}
+        confirmTestId="script-delete-confirm"
+        dialogTestId="script-delete-dialog"
+      />
 
       {/* Bundle export/import (#3245) */}
       {modalMode === 'bundle-export' && (
