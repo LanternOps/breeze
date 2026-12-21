@@ -31,6 +31,9 @@ const h = vi.hoisted(() => ({
   active: new Map<string, number>(),
   updates: [] as Array<{ id: string; set: Record<string, unknown> }>,
   failUpdateFor: new Set<string>(),
+  // Soft-deleted by someone else between the guard's read and the UPDATE.
+  deleteBeforeUpdate: new Set<string>(),
+  activeStatuses: [] as unknown[],
 }));
 
 vi.mock('../middleware/auth', () => ({
@@ -61,7 +64,7 @@ vi.mock('drizzle-orm', async (importOriginal) => {
     eq: (col: unknown, val: unknown) => ({ op: 'eq', col, val }),
     and: (...xs: unknown[]) => ({ op: 'and', xs }),
     isNull: (col: unknown) => ({ op: 'isNull', col }),
-    inArray: (col: unknown, vals: unknown) => ({ op: 'inArray', col, vals }),
+    inArray: (col: unknown, val: unknown) => ({ op: 'inArray', col, val }),
     sql: () => ({ op: 'sql' }),
   };
 });
@@ -80,7 +83,10 @@ vi.mock('../db', () => {
     select: () => ({
       from: (table: { id?: string; scriptId?: string }) => ({
         where: (c: Cond) => {
-          if (table.scriptId) return Promise.resolve([{ count: h.active.get(idOf(c, 'se.scriptId')) ?? 0 }]);
+          if (table.scriptId) {
+            h.activeStatuses.push(flat(c).find((x) => x.op === 'inArray')?.val);
+            return Promise.resolve([{ count: h.active.get(idOf(c, 'se.scriptId')) ?? 0 }]);
+          }
           return { limit: () => Promise.resolve(readScript(c)) };
         },
       }),
@@ -92,6 +98,7 @@ vi.mock('../db', () => {
             const id = idOf(c, 'scripts.id');
             if (h.failUpdateFor.has(id)) throw new Error('simulated database failure');
             const row = h.scripts.get(id);
+            if (row && h.deleteBeforeUpdate.has(id)) row.deletedAt = new Date();
             if (!row || (liveOnly(c) && row.deletedAt)) return [];
             Object.assign(row, set);
             h.updates.push({ id, set });
@@ -190,6 +197,8 @@ beforeEach(() => {
   h.active.clear();
   h.updates = [];
   h.failUpdateFor.clear();
+  h.deleteBeforeUpdate.clear();
+  h.activeStatuses = [];
   for (const id of [S1, S2, S3]) seed({ id });
   seed({ id: SYSTEM, orgId: null, partnerId: null, isSystem: true });
   seed({ id: PARTNER_WIDE, orgId: null, partnerId: PARTNER });
@@ -285,7 +294,25 @@ describe('POST /scripts/bulk delete', () => {
     expect(body).toMatchObject({ succeeded: 1, skipped: 1, skippedReasons: { ACTIVE_EXECUTIONS: 1 } });
     expect(body.results[1]).toEqual({ id: S2, outcome: 'skipped', code: 'ACTIVE_EXECUTIONS' });
     expect(h.scripts.get(S2)!.deletedAt).toBeNull();
-    expect(audits().map((a) => a.resourceId)).toEqual([S1]);
+    expect(audits().map((a) => a.resourceId)).toEqual([S1]);    // Every live state blocks a delete, not only `running`.
+    expect(h.activeStatuses).toEqual([
+      ['pending', 'queued', 'running'],
+      ['pending', 'queued', 'running'],
+    ]);
+  });
+
+  it('a system-scope caller may delete a system script', async () => {
+    h.auth = { ...orgAuth(), scope: 'system', orgId: null, partnerId: null, canAccessOrg: () => true };
+    const body = await ok({ action: 'delete', ids: [SYSTEM] });
+    expect(body.results).toEqual([{ id: SYSTEM, outcome: 'succeeded' }]);
+    expect(audits()).toEqual([expect.objectContaining({ action: 'script.delete', resourceId: SYSTEM, orgId: null })]);
+  });
+
+  it('a script deleted by someone else between the read and the write is unchanged, with no audit', async () => {
+    h.deleteBeforeUpdate.add(S1);
+    const body = await ok({ action: 'delete', ids: [S1, S2] });
+    expect(body.results).toEqual([{ id: S1, outcome: 'unchanged' }, { id: S2, outcome: 'succeeded' }]);
+    expect(audits().map((a) => a.resourceId)).toEqual([S2]);
   });
 
   it('a partner-wide script without partner-wide rights is skipped PARTNER_WIDE_FORBIDDEN', async () => {

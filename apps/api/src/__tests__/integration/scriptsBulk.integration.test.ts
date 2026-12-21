@@ -262,7 +262,11 @@ describe('scripts bulk isolation and outcomes', () => {
     const again = await bulk(f.p1.token, { action: 'delete', ids: [a, b] });
     expect(again).toMatchObject({ total: 2, succeeded: 0, unchanged: 2, skipped: 0, failed: 0 });
     expect(again.batchId).not.toBe(body.batchId);
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    // Audits are written in order after each request; once a later delete's
+    // audit has landed, a second audit for a or b would have landed too.
+    const later = await seedScript({ orgId: f.orgA, partnerId: f.partner1 });
+    expect((await bulk(f.p1.token, { action: 'delete', ids: [later] })).succeeded).toBe(1);
+    await expect.poll(async () => (await auditFor([later], 'script.delete')).length).toBe(1);
     expect(await auditFor([a, b], 'script.delete')).toHaveLength(2);
   });
 
