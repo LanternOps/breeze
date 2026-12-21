@@ -41,6 +41,7 @@ import { createRole, createUser, grantRolePermissions } from './db-utils';
 import {
   parkedSource,
   readDevice,
+  recordParkedEnrollment,
   seedAgentDevice,
   seedReattachTenant,
   silentTarget,
@@ -427,6 +428,34 @@ describe('GET /devices/:id/reinstall-candidates — no leaks (#8318 §7.3)', () 
     const techView = await getCandidates(tech, source.id);
     expect(techView.status).toBe(404);
     expect(await techView.text()).not.toContain(target.hostname);
+  });
+
+  // #14488 follow-up: the read says whether the source counts as key-parked,
+  // by the rule the request applies, so the console need not assume it.
+  it('source.keyParked follows the ledger: a key, no key, no enrolled row, never parked', async () => {
+    const tenant = await seedReattachTenant();
+    const admin = await partnerCaller(tenant, 'admin');
+    await oldTarget(tenant.orgA);
+    const keyOf = async (device: SeededAgentDevice) => {
+      const res = await getCandidates(admin, device.id);
+      expect(res.status).toBe(200);
+      return ((await res.json()) as any).source.keyParked;
+    };
+
+    const byKey = await withHardware(await parkedSource(tenant));
+    await recordParkedEnrollment(tenant, byKey, randomUUID());
+    expect(await keyOf(byKey)).toBe(true);
+
+    const withoutKey = await withHardware(await parkedSource(tenant));
+    await recordParkedEnrollment(tenant, withoutKey, null);
+    expect(await keyOf(withoutKey)).toBe(false);
+
+    // No `enrolled` row: a parked device counts as key-parked (fail closed).
+    const noRow = await withHardware(await parkedSource(tenant));
+    expect(await keyOf(noRow)).toBe(true);
+
+    const neverParked = await withHardware(await seedAgentDevice(tenant.orgA, { rebindProtocolVersion: 1 }));
+    expect(await keyOf(neverParked)).toBe(false);
   });
 
   it('a candidate in an org the technician lacks is only reviewPending', async () => {

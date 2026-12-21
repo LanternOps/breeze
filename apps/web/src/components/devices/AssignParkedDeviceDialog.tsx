@@ -393,12 +393,11 @@ export default function AssignParkedDeviceDialog({
           // re-enrolled target arrives with a new version and restarts it).
           onConflict={() => { void reattach.reload(); }}
           onBusyChange={setReattachBusy}
-          // A parked source counts as key-parked here: a deploy key is the only
-          // way into the holding area, and §9.3 also counts a parked device with
-          // no `enrolled` ledger row. The server reads the ledger and decides; if
-          // the two ever differ, this only hides a submit the server would allow,
-          // never the reverse.
-          fullAdminRequiredForHint={!fullAdmin}
+          // A hint-only reattach of a key-parked source needs a full partner
+          // admin (§9.3). The candidates read says whether the ledger counts
+          // this source as key-parked; without the field, assume it is, which
+          // only hides a submit the server would allow, never the reverse.
+          fullAdminRequiredForHint={!fullAdmin && (reattachView.source.keyParked ?? true)}
         />
       ) : (
       <>
