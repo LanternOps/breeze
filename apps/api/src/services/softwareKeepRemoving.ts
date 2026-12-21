@@ -39,6 +39,7 @@ import {
   DEFAULT_BLOCKLIST_NAME,
   ruleMatchesTitle,
   takeDefaultListsLock,
+  type DefaultListTx,
 } from './softwareInventoryDefaultLists';
 import { writeInventoryDefaultLists } from './softwareInventoryPolicy';
 import { readSoftwarePolicyAutoUninstall, recordSoftwarePolicyAudit } from './softwarePolicyService';
@@ -187,9 +188,13 @@ function writeAudits(
   return Promise.all(writes);
 }
 
-/** The organization's Default Blocklist, as the default-list writer finds it (oldest first). */
-async function defaultBlocklist(orgId: string) {
-  const [row] = await db
+/**
+ * The organization's Default Blocklist, as the default-list writer finds it
+ * (oldest first), locked FOR UPDATE until the request transaction ends: a
+ * policy edit cannot change what the refusal judged before the write lands.
+ */
+async function lockDefaultBlocklist(tx: DefaultListTx, orgId: string) {
+  const [row] = await tx
     .select({ enforceMode: softwarePolicies.enforceMode, remediationOptions: softwarePolicies.remediationOptions })
     .from(softwarePolicies)
     .where(and(
@@ -199,7 +204,8 @@ async function defaultBlocklist(orgId: string) {
       isNull(softwarePolicies.managedByLinkId),
     ))
     .orderBy(asc(softwarePolicies.createdAt), asc(softwarePolicies.id))
-    .limit(1);
+    .limit(1)
+    .for('update');
   return row ?? null;
 }
 
@@ -228,8 +234,10 @@ export async function keepRemovingTitles(params: KeepRemovingParams): Promise<Ke
   // the same lists. Re-entrant for writeInventoryDefaultLists, which takes it
   // again in its own savepoint.
   const prechecked = await db.transaction(async (tx) => {
+    // Lock order as the default-list writer: the organization's advisory
+    // lock, then the list row.
     await takeDefaultListsLock(tx, params.orgId);
-    const blocklist = await defaultBlocklist(params.orgId);
+    const blocklist = await lockDefaultBlocklist(tx, params.orgId);
     return {
       approved: await titlesOnDefaultAllowlist(params.orgId, titles),
       // Turning enforcement on for a list whose automatic uninstall is already

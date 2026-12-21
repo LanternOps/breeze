@@ -35,7 +35,7 @@ vi.mock('../../jobs/softwareComplianceWorker', async (importOriginal) => ({
   scheduleSoftwareComplianceCheck: vi.fn(async () => 'job-1'),
 }));
 
-import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
+import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import {
   configPolicyAssignments,
   configPolicyFeatureLinks,
@@ -49,8 +49,13 @@ import {
 import { processCheckPolicy } from '../../jobs/softwareComplianceWorker';
 import { processRemediateDevice } from '../../jobs/softwareRemediationWorker';
 import { softwareInventoryRoutes } from '../../routes/softwareInventory';
+import { softwarePoliciesRoutes } from '../../routes/softwarePolicies';
 import { softwareInventoryRemovalRoutes } from '../../routes/softwareInventoryRemoval';
 import { clearPermissionCache } from '../../services/permissions';
+import type { AiTool } from '../../services/aiTools';
+import { registerComplianceTools } from '../../services/aiToolsCompliance';
+import { registerPolicyPrereqTools } from '../../services/aiToolsPolicyPrereqs';
+import type { AuthContext } from '../../middleware/auth';
 import { createDevice, createOrganization, createSite, setupTestEnvironment, type TestEnvironment } from './db-utils';
 import { getTestDb } from './setup';
 
@@ -481,5 +486,238 @@ describe('POST /software-inventory/remove with keepRemoving (real routes)', () =
     const byPolicy = new Map(rows.map((row) => [row.policy_id, row]));
     expect(byPolicy.get(policyId)).toMatchObject({ remediation_status: 'none', uninstall_remediation_attempts: 0 });
     expect(byPolicy.get(otherPolicy)).toMatchObject({ remediation_status: 'gave_up', uninstall_remediation_attempts: 5 });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Arming is judged on the row the write locks, never on an earlier read.
+//
+// Two concurrent PATCHes from a caller WITHOUT devices.execute: one stages
+// autoRemove with enforcement off, one turns enforcement on. Each alone arms
+// nothing; together they would. A trigger holds the first PATCH at its UPDATE
+// (its row lock taken at the read) on an advisory lock the test owns, the
+// second PATCH starts, and only then is the first released. The second must
+// be judged on the first's committed result and refused.
+// ---------------------------------------------------------------------------
+
+const HOLD_KEY = 81_595_404;
+
+async function installUpdateHold(policyId: string): Promise<void> {
+  if (!/^[0-9a-f-]{36}$/.test(policyId)) throw new Error('bad id');
+  await getTestDb().execute(sql.raw(`
+    CREATE OR REPLACE FUNCTION test_hold_software_policy_update() RETURNS trigger AS $fn$
+    BEGIN PERFORM pg_advisory_lock(${HOLD_KEY}); PERFORM pg_advisory_unlock(${HOLD_KEY}); RETURN NEW; END
+    $fn$ LANGUAGE plpgsql;
+    DROP TRIGGER IF EXISTS test_hold_software_policy_update ON software_policies;
+    CREATE TRIGGER test_hold_software_policy_update BEFORE UPDATE ON software_policies
+      FOR EACH ROW WHEN (OLD.id = '${policyId}'::uuid) EXECUTE FUNCTION test_hold_software_policy_update();`));
+}
+
+async function removeUpdateHold(): Promise<void> {
+  await getTestDb().execute(sql.raw(`
+    DROP TRIGGER IF EXISTS test_hold_software_policy_update ON software_policies;
+    DROP FUNCTION IF EXISTS test_hold_software_policy_update();`));
+}
+
+/** Holds HOLD_KEY in a privileged transaction until `release()` is called. */
+async function holdAdvisoryKey(): Promise<{ release: () => Promise<void> }> {
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  let locked!: () => void;
+  const isLocked = new Promise<void>((resolve) => { locked = resolve; });
+  const holder = getTestDb().transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(${HOLD_KEY})`);
+    locked();
+    await released;
+  });
+  await isLocked;
+  return { release: async () => { release(); await holder; } };
+}
+
+/** Polls a condition on pg_locks; never a fixed sleep. */
+async function waitUntil(query: () => Promise<boolean>, label: string): Promise<void> {
+  for (let i = 0; i < 400; i += 1) {
+    if (await query()) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`timed out waiting for ${label}`);
+}
+
+const someoneWaitsOnTheHold = async () => {
+  const rows = await getTestDb().execute<{ n: number }>(sql`
+    SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND objid = ${HOLD_KEY}`);
+  return (rows[0]?.n ?? 0) > 0;
+};
+const someoneWaitsOnARowLock = async () => {
+  const rows = await getTestDb().execute<{ n: number }>(sql`
+    SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted AND locktype IN ('transactionid', 'tuple')`);
+  return (rows[0]?.n ?? 0) > 0;
+};
+
+function patchPolicy(env: TestEnvironment, policyId: string, body: unknown) {
+  const instance = new Hono();
+  instance.route('/software-policies', softwarePoliciesRoutes);
+  return instance.request(`/software-policies/${policyId}`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${env.token}`, 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+describe('two concurrent PATCHes cannot together arm removal without devices.execute', () => {
+  const flagged = { software: [{ name: 'Example Toolbar', autoRemove: true }] };
+  const plain = { software: [{ name: 'Example Toolbar' }] };
+
+  it.each([
+    ['flag first, then enforcement', { rules: plain, enforceMode: false }, { rules: flagged }, { enforceMode: true }],
+    ['enforcement first, then flag', { rules: plain, enforceMode: false }, { enforceMode: true }, { rules: flagged }],
+  ])('%s', async (_label, initial, first, second) => {
+    const env = await setupTestEnvironment({
+      scope: 'organization',
+      rolePermissions: PERMS.filter((perm) => perm.action !== 'execute'),
+      sessionWithSecondFactor: true,
+    });
+    const [policy] = await getTestDb().insert(softwarePolicies).values({
+      orgId: env.organization.id,
+      name: `Race list ${randomUUID().slice(0, 6)}`,
+      mode: 'blocklist',
+      rules: initial.rules as { software: Array<{ name: string }> },
+      enforceMode: initial.enforceMode,
+    }).returning({ id: softwarePolicies.id });
+    const policyId = policy!.id;
+
+    await installUpdateHold(policyId);
+    const hold = await holdAdvisoryKey();
+    try {
+      // A: alone it arms nothing, so it passes the gate, then stalls at its UPDATE.
+      const firstRes = patchPolicy(env, policyId, first);
+      await waitUntil(someoneWaitsOnTheHold, 'the first PATCH to reach its UPDATE');
+      // B starts while A holds the row: it must wait for A, not read around it.
+      const secondRes = patchPolicy(env, policyId, second);
+      const secondDone = secondRes.then(() => 'done' as const);
+      const outcome = await Promise.race([
+        secondDone,
+        waitUntil(someoneWaitsOnARowLock, 'the second PATCH to wait on the row').then(() => 'waiting' as const),
+      ]);
+      await hold.release();
+
+      expect((await firstRes).status).toBe(200);
+      const secondStatus = (await secondRes).status;
+      const [row] = await getTestDb().select().from(softwarePolicies).where(eq(softwarePolicies.id, policyId));
+      const armed = row!.enforceMode === true && rulesOf(row!).some((rule) => rule.autoRemove === true);
+      expect(outcome, 'the second PATCH must wait for the first one\'s row lock').toBe('waiting');
+      expect(secondStatus).toBe(403);
+      expect(armed, 'no armed autoRemove rule may be left by callers without devices.execute').toBe(false);
+    } finally {
+      await hold.release().catch(() => undefined);
+      await removeUpdateHold();
+    }
+  });
+});
+
+describe('two concurrent AI policy writes cannot together arm removal without devices.execute', () => {
+  function tool(name: 'manage_software_policy' | 'manage_software_policies'): AiTool['handler'] {
+    const registry = new Map<string, AiTool>();
+    registerComplianceTools(registry);
+    registerPolicyPrereqTools(registry);
+    return registry.get(name)!.handler;
+  }
+
+  function runTool(env: TestEnvironment, name: 'manage_software_policy' | 'manage_software_policies', input: Record<string, unknown>) {
+    const orgId = env.organization.id;
+    const auth = {
+      user: { id: env.user.id, email: 'tech@example.com', name: 'Tech', isPlatformAdmin: false },
+      token: { mfa: true },
+      scope: 'organization',
+      orgId,
+      partnerId: env.partner.id,
+      accessibleOrgIds: [orgId],
+      orgCondition: (column: Parameters<typeof eq>[0]) => eq(column, orgId),
+      canAccessOrg: (id: string) => id === orgId,
+    } as unknown as AuthContext;
+    // As aiTools.ts runs a tool: inside the caller's own DB context transaction.
+    return runOutsideDbContext(() => withDbAccessContext(
+      { scope: 'organization', orgId, accessibleOrgIds: [orgId], accessiblePartnerIds: [], userId: env.user.id },
+      () => tool(name)({ action: 'update', ...input }, auth),
+    ));
+  }
+
+  it.each([
+    ['manage_software_policy', { software: [{ name: 'Example Toolbar', autoRemove: true }] }, { enforceMode: true }],
+    ['manage_software_policy', { enforceMode: true }, { software: [{ name: 'Example Toolbar', autoRemove: true }] }],
+    ['manage_software_policies', { rules: { software: [{ name: 'Example Toolbar', autoRemove: true }] } }, { enforceMode: true }],
+    ['manage_software_policies', { enforceMode: true }, { rules: { software: [{ name: 'Example Toolbar', autoRemove: true }] } }],
+  ] as const)('%s: %j then %j', async (name, first, second) => {
+    const env = await setupTestEnvironment({
+      scope: 'organization',
+      rolePermissions: PERMS.filter((perm) => perm.action !== 'execute'),
+    });
+    const [policy] = await getTestDb().insert(softwarePolicies).values({
+      orgId: env.organization.id,
+      name: `AI race list ${randomUUID().slice(0, 6)}`,
+      mode: 'blocklist',
+      rules: { software: [{ name: 'Example Toolbar' }] },
+      enforceMode: false,
+    }).returning({ id: softwarePolicies.id });
+    const policyId = policy!.id;
+
+    await installUpdateHold(policyId);
+    const hold = await holdAdvisoryKey();
+    try {
+      const firstRun = runTool(env, name, { policyId, ...first });
+      await waitUntil(someoneWaitsOnTheHold, 'the first write to reach its UPDATE');
+      const secondRun = runTool(env, name, { policyId, ...second });
+      const outcome = await Promise.race([
+        secondRun.then(() => 'done' as const),
+        waitUntil(someoneWaitsOnARowLock, 'the second write to wait on the row').then(() => 'waiting' as const),
+      ]);
+      await hold.release();
+
+      expect(JSON.parse(await firstRun)).toMatchObject({ success: true });
+      const secondResult = JSON.parse(await secondRun);
+      const [row] = await getTestDb().select().from(softwarePolicies).where(eq(softwarePolicies.id, policyId));
+      const armed = row!.enforceMode === true && rulesOf(row!).some((rule) => rule.autoRemove === true);
+      expect(outcome, 'the second write must wait for the first one\'s row lock').toBe('waiting');
+      expect(secondResult.code).toBe('ARM_REMOVE_EXECUTE_DENIED');
+      expect(armed).toBe(false);
+    } finally {
+      await hold.release().catch(() => undefined);
+      await removeUpdateHold();
+    }
+  });
+});
+
+describe('keep removing judges the whole-list refusal on the row it locks', () => {
+  it('a concurrent edit that turns automatic uninstall on is seen, and keep removing is refused', async () => {
+    const f = await seedOrgEnv();
+    expect((await call(f.env, '/deny', { softwareName: 'Something Else' })).status).toBeLessThan(300);
+    const list = await defaultList(f.orgId, 'Default Blocklist');
+    expect(list!.enforceMode).toBe(false);
+
+    await installUpdateHold(list!.id);
+    const hold = await holdAdvisoryKey();
+    try {
+      // A: automatic uninstall on, enforcement still off (arms nothing on its own).
+      const edit = patchPolicy(f.env, list!.id, { remediationOptions: { autoUninstall: true } });
+      await waitUntil(someoneWaitsOnTheHold, 'the edit to reach its UPDATE');
+      const kept = call(f.env, '/keep-removing', { orgId: f.orgId, titles: [{ name: f.title, vendor: 'Example' }] });
+      const outcome = await Promise.race([
+        kept.then(() => 'done' as const),
+        waitUntil(someoneWaitsOnARowLock, 'keep removing to wait on the row').then(() => 'waiting' as const),
+      ]);
+      await hold.release();
+
+      expect((await edit).status).toBe(200);
+      const res = await kept;
+      expect(outcome).toBe('waiting');
+      expect(res.status, await res.clone().text()).toBe(409);
+      expect((await res.json()).code).toBe('KEEP_REMOVING_WOULD_ARM_LIST');
+      const after = await defaultList(f.orgId, 'Default Blocklist');
+      expect(after!.enforceMode).toBe(false);
+      expect(rulesOf(after).map((rule) => rule.name)).toEqual(['Something Else']);
+    } finally {
+      await hold.release().catch(() => undefined);
+      await removeUpdateHold();
+    }
   });
 });
