@@ -605,10 +605,65 @@ func TestUnsettledRotationStopsTheStore(t *testing.T) {
 	if len(logs) != 2 {
 		t.Fatalf("logs = %v, want both candidates kept", logs)
 	}
-	_, report := reopen(t, s, root, testAgent, c.options())
+	header := filepath.Join(root, dirName, headerName)
+	before, err := os.ReadFile(header)
+	must(t, err)
+	must(t, s.Close())
+	if after, err := os.ReadFile(header); err != nil || !slices.Equal(before, after) {
+		t.Fatalf("Close wrote a header although it cannot tell which one is current: %v", err)
+	}
+	_, report := mustOpen(t, root, testAgent, c.options())
 	if report != (OpenReport{}) {
 		t.Fatalf("report = %+v", report)
 	}
+}
+
+// Retrying a Finish that missed the disk adds no line if the command was listed
+// before, so a store exactly at its cap must not rotate for it.
+func TestRetriedFinishOfListedCommandDoesNotRotate(t *testing.T) {
+	d := installDisk(t)
+	s, _ := smallStore(t, t.TempDir(), newClocks(), 6)
+	old := s.Identity()
+	id := newID()
+	accept(t, s, id, "x")
+	for range 5 {
+		accept(t, s, newID(), "x")
+	}
+	d.fail = func(p, _ string) error {
+		if p == "append.write" {
+			return errDiskFull
+		}
+		return nil
+	}
+	if _, err := s.Finish(id); !errors.Is(err, ErrNotDurable) {
+		t.Fatalf("Finish = %v, want ErrNotDurable", err)
+	}
+	d.fail = nil
+	if got, err := s.Finish(id); err != nil || !sameIdentity(got, old) {
+		t.Fatalf("Finish = %+v, %v; want the identity %+v", got, err, old)
+	}
+	wantState(t, s, id, StateFinished)
+}
+
+func TestDisownThatCannotMakeRoomIsRefusedAndDegraded(t *testing.T) {
+	d := installDisk(t)
+	c := newClocks()
+	s, _ := smallStore(t, t.TempDir(), c, 6)
+	for range 6 {
+		disown(t, s, newID(), newID())
+	}
+	c.pass(8 * 24 * time.Hour) // all expired, so a compaction would make room
+	d.fail = func(p, path string) error {
+		if p == "file.write" && isLog(path) {
+			return errDiskFull
+		}
+		return nil
+	}
+	id := newID()
+	if _, err := s.Disown(id, newID()); !errors.Is(err, ErrNotDurable) || !s.Degraded() {
+		t.Fatalf("Disown = %v, degraded %v; want ErrNotDurable and degraded", err, s.Degraded())
+	}
+	wantAbsent(t, s, id)
 }
 
 // The re-executed half of the crash tests: it runs until the fault point ends
@@ -648,6 +703,7 @@ func runCrash(t *testing.T, name, point, root string, ids []string) {
 	if !errors.As(err, &exit) || exit.ExitCode() != FaultExitCode {
 		t.Fatalf("child did not die at %s: %v\n%s", point, err, out)
 	}
+	waitForRelease(t, root)
 }
 
 func TestKillDuringCompactionLeavesOldOrNewLogNeverMixed(t *testing.T) {

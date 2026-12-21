@@ -3,6 +3,7 @@ package cmdstore
 import (
 	"bytes"
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 )
@@ -104,5 +105,25 @@ func TestTornTailTruncated(t *testing.T) {
 			wantState(t, s, ids[0], StateAccepted)
 			wantState(t, s, after, StateAccepted)
 		})
+	}
+}
+
+// Another agent's store is moved aside as it is, whatever state its log is in.
+func TestTornLogOfAnotherAgentIsMovedAsideUnchanged(t *testing.T) {
+	root, c := t.TempDir(), newClocks()
+	s, _ := mustOpen(t, root, testAgent, c.options())
+	accept(t, s, newID(), "x")
+	must(t, s.Close())
+	path := logPath(t, root)
+	damageLog(t, root, tailDamage["bit flipped in the last line"].do)
+	before, err := os.ReadFile(path)
+	must(t, err)
+	_, report := mustOpen(t, root, "agent-b", c.options())
+	if want := (OpenReport{Created: true, AgentChanged: true, MovedAsideTo: report.MovedAsideTo}); report != want {
+		t.Fatalf("report = %+v, want %+v", report, want)
+	}
+	after, err := os.ReadFile(filepath.Join(report.MovedAsideTo, filepath.Base(path)))
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("the other agent's log was changed: %v", err)
 	}
 }

@@ -816,7 +816,9 @@ func (s *Store) advance(rawID string, to State) error {
 		return fmt.Errorf("%w: %w", ErrNotDurable, errClosed)
 	}
 	var err error
-	if to == StateFinished && (!known || prev.unsaved) { // may add a line
+	// Only an unlisted id adds a line. It may be listed by now, but only here in
+	// memory, by an earlier try that found no room.
+	if to == StateFinished && (!known || prev.unsaved && s.unacked > s.limits.unacked) {
 		_, err = s.makeRoom()
 	}
 	rec := s.stamp(record{ID: id, Type: prev.Type, State: to})

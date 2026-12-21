@@ -73,24 +73,26 @@ func (h *holder) kill() {
 	_ = h.cmd.Wait()
 }
 
-// openAfterDeath opens a store whose last user was killed. Windows may release
-// a dead process's lock a moment late.
-func openAfterDeath(t *testing.T, root string) (*Store, OpenReport) {
+// waitForRelease returns once the lock of a process that died is free. Windows
+// may release it a moment late.
+func waitForRelease(t *testing.T, root string) {
 	t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		s, report, err := Open(root, testAgent, Options{})
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		var s Store
+		err := s.takeLock(root)
 		if err == nil {
-			t.Cleanup(func() { _ = s.Close() })
-			return s, report
+			must(t, s.release())
+			return
 		}
 		if !errors.Is(err, ErrInUse) || time.Now().After(deadline) {
-			t.Fatalf("Open after the other process died: %v", err)
+			t.Fatalf("lock of a dead process: %v", err)
 		}
 	}
 }
 
 // diskState describes every file under root. The lock file's bytes are left
-// out, because Windows does not let another process read them.
+// out, because Windows does not let another process read them, and so are the
+// times, which Windows updates late for a file another process has open.
 func diskState(t *testing.T, root string) map[string]string {
 	t.Helper()
 	state := map[string]string{}
@@ -108,7 +110,7 @@ func diskState(t *testing.T, root string) map[string]string {
 				return err
 			}
 		}
-		state[path] = fmt.Sprintf("%v %v %x", info.Mode(), info.ModTime(), sha256.Sum256(content))
+		state[path] = fmt.Sprintf("%v %x", info.Mode(), sha256.Sum256(content))
 		return nil
 	}))
 	return state
@@ -138,7 +140,8 @@ func TestSecondProcessGetsNoStoreAndChangesNothing(t *testing.T) {
 
 	other.accept(t, after)
 	other.kill()
-	s, report := openAfterDeath(t, root)
+	waitForRelease(t, root)
+	s, report := mustOpen(t, root, testAgent, Options{})
 	if report != (OpenReport{}) {
 		t.Fatalf("report = %+v", report)
 	}
