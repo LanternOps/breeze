@@ -416,6 +416,7 @@ describe('GET /devices/:id/oem-updates/status', () => {
       observe: false,
       status: null,
       gates: { bios: 'closed', firmware: 'closed', driver: 'closed', application: 'closed' },
+      notRunReason: null,
     });
   });
 
@@ -547,6 +548,24 @@ describe('GET /devices/:id/oem-updates/status', () => {
       h.resolveOemUpdatesLinkForDevice.mockResolvedValue(link);
       h.rows.status = row();
       expect((await (await get('status')).json()).displayState).toBe('not_managed');
+    });
+
+    // #14713: "no policy schedules vendor updates here" was wrong for these two.
+    it.each([
+      ['Never restart', policy({ reboot: 'never' }), 'restart_never'],
+      ['a window too short for Dell', policy({ schedule: { weekOfMonth: 'third', dayOfWeek: 'wed', windowStart: '01:00', windowHours: 2 } }), 'window_too_short'],
+    ])('a policy that reaches the device but sends it no run says why: %s', async (_label, link, reason) => {
+      h.resolveOemUpdatesLinkForDevice.mockResolvedValue(link);
+      h.rows.status = row();
+      expect(await (await get('status')).json()).toMatchObject({ displayState: 'not_managed', notRunReason: reason });
+    });
+
+    it('no reason when the policy runs, or none reaches the device', async () => {
+      h.rows.status = row();
+      for (const link of [policy(), null]) {
+        h.resolveOemUpdatesLinkForDevice.mockResolvedValue(link);
+        expect((await (await get('status')).json()).notRunReason).toBeNull();
+      }
     });
 
     describe('a schedule that could not have run is not a miss (#11074)', () => {

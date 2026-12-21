@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
 
@@ -76,6 +76,7 @@ vi.mock('./alerts', () => ({
 }));
 
 vi.mock('../sentry', () => ({ captureException: vi.fn() }));
+vi.mock('../../jobs/oemUpdatesWorker', () => ({ requestOemRebootDecision: vi.fn(async () => undefined) }));
 
 import { captureException } from '../sentry';
 import {
@@ -86,6 +87,7 @@ import {
 import { applyOemUpdateRelease, applyOemUpdateResult, applyOemUpdateVerification } from './results';
 import { executeReboot, resolveRebootPlan } from '../patchRebootHandler';
 import { runAfterDbContextCommit } from '../../db';
+import { requestOemRebootDecision } from '../../jobs/oemUpdatesWorker';
 import { getLaneManifest } from './toolManifest';
 import { OEM_TOOL_CONFIG_ERROR_CODES } from '@breeze/shared';
 
@@ -737,6 +739,131 @@ describe('reboot when finished (#11065 W04)', () => {
     vi.mocked(executeReboot).mockRejectedValue(new Error('pool'));
     await expect(applied(needsReboot())).resolves.toBeUndefined();
     expect(captureException).toHaveBeenCalledTimes(1);
+  });
+});
+
+// #14713: a result the agent could not deliver before the device restarted arrives when it
+// reconnects. The restart it asks for has happened, and used to be asked for again.
+describe('applyOemUpdateResult: the device restarted after the run started (#14713)', () => {
+  const STARTED = new Date('2027-01-20T01:20:00.000Z');
+  const RESTARTED = new Date('2027-01-20T01:50:00.000Z');
+  const MINUTE = 60_000;
+  const MONTH = 30 * 24 * 60 * 60;
+  const needsReboot = goodResult({ outcome: 'success_reboot_required', rebootRequired: true });
+  const run = (payload: Record<string, unknown>) => {
+    state.command = {
+      id: COMMAND_ID,
+      deviceId: DEVICE_ID,
+      type: 'oem_update_run',
+      submittedOrgId: ORG_ID,
+      createdAt: new Date(STARTED.getTime() - 2_000),
+      executedAt: STARTED,
+      payload: { categories: ['driver'], ...payload },
+    };
+  };
+  const scheduled = () => run({ trigger: 'scheduled', occurrenceKey: '2027-01', rebootControlled: true });
+  const whenFinished = () => run({ trigger: 'on_demand', rebootControlled: true });
+  /** The device row as a heartbeat at `at` leaves it, for a device that booted at `bootedAt`. */
+  const heartbeat = (at: Date, bootedAt: Date) => {
+    state.device = {
+      ...state.device!,
+      lastSeenAt: at,
+      uptimeSeconds: Math.floor((at.getTime() - bootedAt.getTime()) / 1000),
+      powerReportedAt: new Date(at.getTime() + 40).toISOString(),
+    };
+  };
+  /** Socket open at `at`; the last heartbeat is from before the restart, on a device up for a month. */
+  const reconnected = (at: Date) => {
+    state.device = {
+      ...state.device!,
+      lastSeenAt: at,
+      uptimeSeconds: MONTH,
+      powerReportedAt: new Date(STARTED.getTime() + 5 * MINUTE).toISOString(),
+    };
+  };
+  const applied = async (result: unknown) => {
+    await apply(result);
+    await Promise.all(state.afterCommit);
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2027-01-20T01:53:00.000Z'));
+    vi.mocked(requestOemRebootDecision).mockClear();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it.each([
+    ['a scheduled run', scheduled],
+    ['a Run now, restart when finished', whenFinished],
+  ])('%s, after a heartbeat that shows the restart: none is owed and none is queued', async (_name, command) => {
+    command();
+    heartbeat(new Date('2027-01-20T01:52:00.000Z'), RESTARTED);
+    await applied(needsReboot);
+    expect(state.updates[0]).toMatchObject({ lastOutcome: 'success_reboot_required', rebootRequired: false, rebootPendingSince: null });
+    expect(executeReboot).not.toHaveBeenCalled();
+    expect(requestOemRebootDecision).not.toHaveBeenCalled();
+  });
+
+  it('that restart also settles one an earlier run was still owed', async () => {
+    scheduled();
+    state.status = statusRow({ rebootPendingSince: new Date('2027-01-18T01:20:00.000Z') });
+    heartbeat(new Date('2027-01-20T01:52:00.000Z'), RESTARTED);
+    await applied(needsReboot);
+    expect(state.updates[0]).toMatchObject({ rebootRequired: false, rebootPendingSince: null });
+  });
+
+  it('a scheduled result ahead of the first heartbeat starts the clock at the run, so the restart since then ends it', async () => {
+    scheduled();
+    reconnected(new Date('2027-01-20T01:52:30.000Z'));
+    await applied(needsReboot);
+    // Not `now`: that is after the restart, and the sweep would then queue another.
+    expect(state.updates[0]!.rebootPendingSince).toEqual(STARTED);
+    expect(state.updates[0]!.rebootRequired).toBe(true);
+  });
+
+  it('a Run now result ahead of the first heartbeat queues no restart yet: it is decided after one', async () => {
+    whenFinished();
+    reconnected(new Date('2027-01-20T01:52:30.000Z'));
+    await applied(needsReboot);
+    expect(executeReboot).not.toHaveBeenCalled();
+    expect(state.updates[0]!.rebootPendingSince).toEqual(STARTED);
+    expect(requestOemRebootDecision).toHaveBeenCalledWith({ commandId: COMMAND_ID, deviceId: DEVICE_ID, orgId: ORG_ID });
+  });
+
+  it('the clock is never before the run was queued, whatever the two clocks say', async () => {
+    scheduled();
+    // The sweep reads whose restart it is from the newest run queued at or before the clock.
+    const createdAt = new Date(STARTED.getTime() + 700);
+    state.command = { ...state.command!, createdAt };
+    reconnected(new Date('2027-01-20T01:52:30.000Z'));
+    await applied(needsReboot);
+    expect((state.updates[0]!.rebootPendingSince as Date).getTime()).toBeGreaterThan(createdAt.getTime());
+  });
+
+  it('no restart since the run started: owed from now, and Run now queues it, as before', async () => {
+    heartbeat(new Date('2027-01-20T01:52:00.000Z'), new Date('2026-12-20T00:00:00.000Z'));
+    whenFinished();
+    await applied(needsReboot);
+    expect(state.updates[0]!.rebootPendingSince).toEqual(new Date('2027-01-20T01:53:00.000Z'));
+    expect(executeReboot).toHaveBeenCalledTimes(1);
+  });
+
+  it('a device that started moments before the run is not one that restarted after it', async () => {
+    // The uptime is up to a heartbeat's travel time old when it is stored, so the start
+    // reads that much too late.
+    whenFinished();
+    heartbeat(new Date('2027-01-20T01:52:00.000Z'), new Date(STARTED.getTime() + 20_000));
+    await applied(needsReboot);
+    expect(executeReboot).toHaveBeenCalledTimes(1);
+  });
+
+  it('a device whose heartbeats carry no stamp is read as before', async () => {
+    whenFinished();
+    reconnected(new Date('2027-01-20T01:52:30.000Z'));
+    state.device = { ...state.device!, powerReportedAt: null };
+    await applied(needsReboot);
+    expect(executeReboot).toHaveBeenCalledTimes(1);
   });
 });
 

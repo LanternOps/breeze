@@ -239,6 +239,65 @@ describe('VendorUpdatesTab', () => {
     });
   });
 
+  // #14713: a Dell run starts at least 2 hours before the window closes, so a shorter
+  // window than 3 hours holds none. A warning only: other vendors in the policy still run.
+  describe('a window too short for Dell', () => {
+    const withWindow = (windowHours: number, over: Record<string, unknown> = {}) => stored({ driver: true }, {
+      schedule: { weekOfMonth: 'third', dayOfWeek: 'wed', windowStart: '01:00', windowHours },
+      vendors: {
+        dell: { enabled: true, categories: { driver: true }, blockedUpdateIds: [] },
+        hp: { enabled: true, categories: { driver: true }, blockedUpdateIds: [] },
+      },
+      ...over,
+    });
+    const warning = () => screen.queryByTestId('vendor-updates-dell-window-too-short');
+    const open = async (settings: Record<string, unknown>) => {
+      serveGates(gates({ driver: true }));
+      render(<VendorUpdatesTab {...props} existingLink={link(settings)} />);
+      await waitFor(() => expect(box('vendor-updates-enabled').checked).toBe(true));
+    };
+
+    it('warns and names the shortest window, for Dell only', async () => {
+      await open(withWindow(2));
+      expect(warning()?.textContent).toBe('This window is too short for Dell updates, so none will run. Set the window to at least 3 hours.');
+      expect(screen.queryByTestId('vendor-updates-hp-window-too-short')).toBeNull();
+    });
+
+    it('follows the field: gone at 3 hours, back at 1, silent while it is empty', async () => {
+      await open(withWindow(2));
+      const hours = screen.getByTestId('vendor-updates-window-hours');
+      fireEvent.change(hours, { target: { value: '3' } });
+      expect(warning()).toBeNull();
+      fireEvent.change(hours, { target: { value: '1' } });
+      expect(warning()).not.toBeNull();
+      fireEvent.change(hours, { target: { value: '' } });
+      expect(warning()).toBeNull();
+    });
+
+    it('is not shown with Dell off, nor with Never restart, which already says none run', async () => {
+      await open(withWindow(2));
+      fireEvent.change(screen.getByTestId('vendor-updates-reboot'), { target: { value: 'never' } });
+      expect(warning()).toBeNull();
+      expect(screen.getByTestId('vendor-updates-dell-restart-note').textContent).toMatch(/not run with this choice/);
+      fireEvent.change(screen.getByTestId('vendor-updates-reboot'), { target: { value: 'overnight' } });
+      expect(warning()).not.toBeNull();
+      fireEvent.click(screen.getByTestId('vendor-updates-dell-enabled'));
+      expect(warning()).toBeNull();
+    });
+
+    it('does not claim that Dell updates restart the device in a window that runs none', async () => {
+      await open(withWindow(2));
+      expect(screen.queryByTestId('vendor-updates-dell-restart-note')).toBeNull();
+    });
+
+    it('does not block saving', async () => {
+      await open(withWindow(2));
+      fireEvent.click(screen.getByTestId('vendor-updates-save'));
+      await waitFor(() => expect(m.save).toHaveBeenCalledTimes(1));
+      expect(lastSaved().schedule.windowHours).toBe(2);
+    });
+  });
+
   // #12265: Dell cannot honour a blocklist, so the tab does not offer one.
   it('Dell offers no blocked-updates field, with a short reason; other vendors keep it', async () => {
     serveGates(gates({ driver: true }));

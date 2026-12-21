@@ -257,12 +257,12 @@ describe('stableOffsetMinutes', () => {
   const ids = Array.from({ length: 200 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
 
   it('is stable for a device', () => {
-    for (const id of ids) expect(stableOffsetMinutes(id, 240)).toBe(stableOffsetMinutes(id, 240));
+    for (const id of ids) expect(stableOffsetMinutes(id, 240, 'hp')).toBe(stableOffsetMinutes(id, 240, 'hp'));
   });
 
   it('stays inside the first hour of a long window', () => {
     for (const id of ids) {
-      const offset = stableOffsetMinutes(id, 480);
+      const offset = stableOffsetMinutes(id, 480, 'hp');
       expect(offset).toBeGreaterThanOrEqual(0);
       expect(offset).toBeLessThan(60);
       expect(Number.isInteger(offset)).toBe(true);
@@ -271,7 +271,7 @@ describe('stableOffsetMinutes', () => {
 
   it('stays inside the first half of a 1-hour window', () => {
     for (const id of ids) {
-      const offset = stableOffsetMinutes(id, 60);
+      const offset = stableOffsetMinutes(id, 60, 'hp');
       expect(offset).toBeGreaterThanOrEqual(0);
       expect(offset).toBeLessThan(30);
     }
@@ -282,10 +282,10 @@ describe('stableOffsetMinutes', () => {
     // before notAfter would be seen by none, every night.
     for (const windowMinutes of [60, 90, 120, 180, 240, 480]) {
       const start = Date.UTC(2027, 0, 20, 1, 0);
-      const notAfter = notAfterFor(new Date(start + windowMinutes * MINUTE), windowMinutes).getTime();
+      const notAfter = notAfterFor(new Date(start + windowMinutes * MINUTE), windowMinutes, 'hp').getTime();
       for (let phase = 0; phase < 10; phase += 1) {
         for (const id of ids) {
-          const startsAt = start + stableOffsetMinutes(id, windowMinutes) * MINUTE;
+          const startsAt = start + stableOffsetMinutes(id, windowMinutes, 'hp') * MINUTE;
           let ticks = 0;
           for (let t = start + phase * MINUTE; t < notAfter; t += 10 * MINUTE) if (t >= startsAt) ticks += 1;
           expect(ticks, `${windowMinutes} min window, phase ${phase}, ${id}`).toBeGreaterThanOrEqual(2);
@@ -295,16 +295,16 @@ describe('stableOffsetMinutes', () => {
   });
 
   it('a 3-hour window or longer still spreads over its whole first hour', () => {
-    expect(Math.max(...ids.map((id) => stableOffsetMinutes(id, 180)))).toBeGreaterThan(50);
+    expect(Math.max(...ids.map((id) => stableOffsetMinutes(id, 180, 'hp')))).toBeGreaterThan(50);
   });
 
   it('spreads devices out', () => {
-    expect(new Set(ids.map((id) => stableOffsetMinutes(id, 240))).size).toBeGreaterThan(20);
+    expect(new Set(ids.map((id) => stableOffsetMinutes(id, 240, 'hp'))).size).toBeGreaterThan(20);
   });
 
   it('a degenerate window has no offset', () => {
-    expect(stableOffsetMinutes(ids[0]!, 0)).toBe(0);
-    expect(stableOffsetMinutes(ids[0]!, 1)).toBe(0);
+    expect(stableOffsetMinutes(ids[0]!, 0, 'hp')).toBe(0);
+    expect(stableOffsetMinutes(ids[0]!, 1, 'hp')).toBe(0);
   });
 });
 
@@ -312,24 +312,69 @@ describe('notAfterFor', () => {
   const end = new Date('2027-01-20T05:00:00.000Z');
 
   it('stops an hour before a long window closes', () => {
-    expect(notAfterFor(end, 240)).toEqual(new Date('2027-01-20T04:00:00.000Z'));
+    expect(notAfterFor(end, 240, 'hp')).toEqual(new Date('2027-01-20T04:00:00.000Z'));
   });
 
   it('stops at the middle of a 1-hour window', () => {
-    expect(notAfterFor(end, 60)).toEqual(new Date('2027-01-20T04:30:00.000Z'));
+    expect(notAfterFor(end, 60, 'hp')).toEqual(new Date('2027-01-20T04:30:00.000Z'));
   });
 
   it('is always after the latest offset, so no device is offset past its own deadline', () => {
     for (const windowMinutes of [60, 90, 120, 180, 240, 480]) {
       const start = end.getTime() - windowMinutes * MINUTE;
       const latest = start + (stableOffsetBound(windowMinutes) - 1) * MINUTE;
-      expect(notAfterFor(end, windowMinutes).getTime()).toBeGreaterThan(latest);
+      expect(notAfterFor(end, windowMinutes, 'hp').getTime()).toBeGreaterThan(latest);
     }
   });
 
   function stableOffsetBound(windowMinutes: number): number {
     return Math.min(60, windowMinutes / 2);
   }
+});
+
+// #14713 (decision 2026-12-21): the Dell tool restarts the device by itself, so a Dell run
+// has to be over, restart included, before the window closes.
+describe('the earlier cut-off on a lane that restarts the device by itself', () => {
+  const ids = Array.from({ length: 200 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
+  const start = Date.UTC(2027, 0, 20, 1, 0);
+  const endOf = (windowMinutes: number) => new Date(start + windowMinutes * MINUTE);
+
+  it.each([180, 240, 480])('a Dell run in a %i minute window starts at least 120 minutes before it closes', (windowMinutes) => {
+    expect(notAfterFor(endOf(windowMinutes), windowMinutes, 'dell').getTime())
+      .toBe(endOf(windowMinutes).getTime() - 120 * MINUTE);
+  });
+
+  it.each(['hp', 'surface', 'lenovo'] as const)('%s keeps its hour before the close', (lane) => {
+    expect(notAfterFor(endOf(240), 240, lane).getTime()).toBe(endOf(240).getTime() - 60 * MINUTE);
+  });
+
+  it('a Dell window of 2 hours or less leaves no time to start', () => {
+    for (const windowMinutes of [60, 120]) {
+      expect(notAfterFor(endOf(windowMinutes), windowMinutes, 'dell').getTime()).toBeLessThanOrEqual(start);
+      for (const id of ids) expect(stableOffsetMinutes(id, windowMinutes, 'dell')).toBe(0);
+    }
+  });
+
+  it('the spread fits before the cut-off: at least two ticks see every device, whatever the tick phase', () => {
+    for (const windowMinutes of [180, 240, 300, 480]) {
+      const notAfter = notAfterFor(endOf(windowMinutes), windowMinutes, 'dell').getTime();
+      for (let phase = 0; phase < 10; phase += 1) {
+        for (const id of ids) {
+          const startsAt = start + stableOffsetMinutes(id, windowMinutes, 'dell') * MINUTE;
+          let ticks = 0;
+          for (let t = start + phase * MINUTE; t < notAfter; t += 10 * MINUTE) if (t >= startsAt) ticks += 1;
+          expect(ticks, `${windowMinutes} min window, phase ${phase}, ${id}`).toBeGreaterThanOrEqual(2);
+        }
+      }
+    }
+  });
+
+  it('a 3-hour Dell window spreads over 40 minutes, a 4-hour one over the hour', () => {
+    const offsets = (windowMinutes: number) => ids.map((id) => stableOffsetMinutes(id, windowMinutes, 'dell'));
+    expect(Math.max(...offsets(180))).toBeLessThan(40);
+    expect(Math.max(...offsets(180))).toBeGreaterThan(30);
+    expect(Math.max(...offsets(240))).toBeGreaterThan(50);
+  });
 });
 
 describe('attempts', () => {

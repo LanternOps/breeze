@@ -47,6 +47,7 @@ vi.mock('../services/oemUpdates/candidates', () => ({
 vi.mock('../services/oemUpdates/dispatch', () => ({ dispatchOemUpdateRun: vi.fn() }));
 vi.mock('../services/oemUpdates/resolver', () => ({ resolveOemUpdatesLinkForDevice: vi.fn() }));
 vi.mock('../services/oemUpdates/rebootSweep', () => ({ runOemRebootSweep: vi.fn(async () => undefined) }));
+vi.mock('../services/oemUpdates/rebootWhenFinished', () => ({ settleRebootWhenFinished: vi.fn(async () => 'settled') }));
 vi.mock('../services/oemUpdates/overdueSweep', () => ({ runOemOverdueSweep: vi.fn(async () => undefined) }));
 vi.mock('../services/oemUpdates/releaseSweep', () => ({ runOemReleaseSweep: vi.fn(async () => undefined) }));
 vi.mock('../services/oemUpdates/policySideStore', () => ({
@@ -58,10 +59,16 @@ vi.mock('../services/oemUpdates/policySideRefreshTrigger', () => ({
 
 import { captureException } from '../services/sentry';
 import { runOemOverdueSweep } from '../services/oemUpdates/overdueSweep';
+import { settleRebootWhenFinished } from '../services/oemUpdates/rebootWhenFinished';
 import { runOemReleaseSweep } from '../services/oemUpdates/releaseSweep';
 import { refreshOemPolicySide } from '../services/oemUpdates/policySideStore';
 import { resolveOemPolicySideRefreshScope } from '../services/oemUpdates/policySideRefreshTrigger';
-import { initializeOemUpdatesWorker, requestOemPolicySideRefresh, runOemUpdatesTick } from './oemUpdatesWorker';
+import {
+  initializeOemUpdatesWorker,
+  requestOemPolicySideRefresh,
+  requestOemRebootDecision,
+  runOemUpdatesTick,
+} from './oemUpdatesWorker';
 
 const NOW = new Date('2027-01-21T02:00:00.000Z');
 
@@ -151,5 +158,56 @@ describe('the worker processor', () => {
     await h.processor!({ name: 'policy-side-refresh', data: { type: 'policy-side-refresh', configPolicyId: 'gone' } });
 
     expect(refreshOemPolicySide).not.toHaveBeenCalled();
+  });
+});
+
+// #14713: a Run now result that arrived ahead of the first heartbeat after a reconnect.
+describe('the restart decision of a Run now', () => {
+  const RUN = { commandId: 'command-1', deviceId: 'device-1', orgId: 'org-1' };
+
+  beforeEach(() => {
+    vi.mocked(settleRebootWhenFinished).mockReset();
+    vi.mocked(settleRebootWhenFinished).mockResolvedValue('settled');
+  });
+
+  it('is asked for once per run, a couple of minutes out: time for a heartbeat', async () => {
+    await requestOemRebootDecision(RUN);
+    expect(h.added).toEqual([{
+      name: 'reboot-decision',
+      data: { type: 'reboot-decision', ...RUN, tries: 0 },
+      opts: expect.objectContaining({ delay: 120_000, jobId: 'oem-reboot-decision-command-1-0', removeOnComplete: true }),
+    }]);
+    expect(String(h.added[0]!.opts.jobId)).not.toContain(':');
+  });
+
+  it('a queue error is reported and does not break the result', async () => {
+    h.addError = new Error('redis down');
+    await expect(requestOemRebootDecision(RUN)).resolves.toBeUndefined();
+    expect(captureException).toHaveBeenCalled();
+  });
+
+  it('settled: nothing more is queued, and the tick does not run', async () => {
+    await initializeOemUpdatesWorker();
+    h.added = [];
+    await h.processor!({ name: 'reboot-decision', data: { type: 'reboot-decision', ...RUN, tries: 0 } });
+    expect(settleRebootWhenFinished).toHaveBeenCalledWith(RUN);
+    expect(h.added).toEqual([]);
+    expect(runOemOverdueSweep).not.toHaveBeenCalled();
+  });
+
+  it('no heartbeat yet: asks again, and gives up after half an hour with the restart still shown as owed', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await initializeOemUpdatesWorker();
+    h.added = [];
+    vi.mocked(settleRebootWhenFinished).mockResolvedValue('no_heartbeat_yet');
+    await h.processor!({ name: 'reboot-decision', data: { type: 'reboot-decision', ...RUN, tries: 0 } });
+    expect(h.added.map(({ data }) => (data as { tries: number }).tries)).toEqual([1]);
+    expect(warn).not.toHaveBeenCalled();
+
+    h.added = [];
+    await h.processor!({ name: 'reboot-decision', data: { type: 'reboot-decision', ...RUN, tries: 14 } });
+    expect(h.added).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('no heartbeat'), expect.objectContaining({ commandId: 'command-1', deviceId: 'device-1' }));
+    warn.mockRestore();
   });
 });

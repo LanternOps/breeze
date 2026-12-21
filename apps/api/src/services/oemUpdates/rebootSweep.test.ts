@@ -90,6 +90,8 @@ function row(over: Record<string, unknown> = {}): Record<string, unknown> {
     lastSeenAt: new Date(TONIGHT.getTime() - 60_000),
     // Up for a month: it has not restarted since the reboot became owed.
     uptimeSeconds: 30 * 24 * 60 * 60,
+    // Stamped by the heartbeat that wrote both of the above, a moment after last_seen_at.
+    powerReportedAt: new Date(TONIGHT.getTime() - 60_000 + 40).toISOString(),
     rebootPendingSince: new Date(TONIGHT.getTime() - 30 * 60_000),
     rebootScheduledAt: null,
     siteTimezone: null,
@@ -365,18 +367,22 @@ describe('runOemRebootSweep: what it never reboots', () => {
 });
 
 describe('runOemRebootSweep: the reboot happened', () => {
+  /** A row as a heartbeat at `lastSeenAt` leaves it. */
+  const heartbeat = (over: Record<string, unknown> & { lastSeenAt: Date }) =>
+    row({ powerReportedAt: new Date(over.lastSeenAt.getTime() + 40).toISOString(), ...over });
+
   it('a reboot held then completed clears reboot_pending_since, once two ticks agree', async () => {
     const pendingSince = new Date(TONIGHT.getTime() - 2 * DAY);
     // Booted a day after the reboot became owed.
     const lastSeenAt = new Date(TONIGHT.getTime() - 60_000);
     const uptimeSeconds = (lastSeenAt.getTime() - (pendingSince.getTime() + DAY)) / 1000;
-    seed([row({ rebootPendingSince: pendingSince, lastSeenAt, uptimeSeconds })]);
+    seed([heartbeat({ rebootPendingSince: pendingSince, lastSeenAt, uptimeSeconds })]);
     await runOemRebootSweep(TONIGHT);
     // The first reading neither clears nor reboots again.
     expect(state.updates).toEqual([]);
     expect(executeReboot).not.toHaveBeenCalled();
 
-    seed([row({ rebootPendingSince: pendingSince, lastSeenAt: new Date(lastSeenAt.getTime() + 600_000), uptimeSeconds: uptimeSeconds + 600 })]);
+    seed([heartbeat({ rebootPendingSince: pendingSince, lastSeenAt: new Date(lastSeenAt.getTime() + 600_000), uptimeSeconds: uptimeSeconds + 600 })]);
     await runOemRebootSweep(new Date(TONIGHT.getTime() + 600_000));
     expect(state.updates).toEqual([expect.objectContaining({ rebootRequired: false, rebootPendingSince: null })]);
     expect(executeReboot).not.toHaveBeenCalled();
@@ -392,7 +398,7 @@ describe('runOemRebootSweep: the reboot happened', () => {
     expect(state.updates).toEqual([]);
 
     // The first heartbeat brings the real uptime: the boot is from before the clock.
-    const fresh = row({ rebootPendingSince: pendingSince, lastSeenAt: new Date(TONIGHT.getTime() + 600_000), uptimeSeconds: 5 * 60 * 60 });
+    const fresh = heartbeat({ rebootPendingSince: pendingSince, lastSeenAt: new Date(TONIGHT.getTime() + 600_000), uptimeSeconds: 5 * 60 * 60 });
     seed([fresh]);
     await runOemRebootSweep(new Date(TONIGHT.getTime() + 600_000));
     expect(state.updates).toEqual([]);
@@ -408,31 +414,88 @@ describe('runOemRebootSweep: the reboot happened', () => {
     const pendingSince = new Date(TONIGHT.getTime() - 8 * 60_000);
     const dellRestart = new Date(pendingSince.getTime() + 3 * 60_000);
     const first = new Date(dellRestart.getTime() + 2 * 60_000);
-    seed([row({ rebootPendingSince: pendingSince, lastSeenAt: first, uptimeSeconds: (first.getTime() - dellRestart.getTime()) / 1000 })]);
+    seed([heartbeat({ rebootPendingSince: pendingSince, lastSeenAt: first, uptimeSeconds: (first.getTime() - dellRestart.getTime()) / 1000 })]);
     await runOemRebootSweep(TONIGHT);
     expect(state.updates).toEqual([]);
     expect(executeReboot).not.toHaveBeenCalled();
 
     const second = new Date(first.getTime() + 600_000);
-    seed([row({ rebootPendingSince: pendingSince, lastSeenAt: second, uptimeSeconds: (second.getTime() - dellRestart.getTime()) / 1000 })]);
+    seed([heartbeat({ rebootPendingSince: pendingSince, lastSeenAt: second, uptimeSeconds: (second.getTime() - dellRestart.getTime()) / 1000 })]);
     await runOemRebootSweep(new Date(TONIGHT.getTime() + 600_000));
     expect(state.updates).toEqual([expect.objectContaining({ rebootRequired: false, rebootPendingSince: null })]);
     expect(executeReboot).not.toHaveBeenCalled();
   });
 
+  // #14713: after a restart the agent's socket opens, and moves last_seen_at, before the
+  // first heartbeat replaces the uptime. A tick in between used to read "up for a month,
+  // seen just now", so not restarted, and queued a second restart.
+  describe('a tick between the reconnect and the first heartbeat', () => {
+    const pendingSince = new Date(TONIGHT.getTime() - 20 * 60_000);
+    const lastHeartbeat = new Date(TONIGHT.getTime() - 15 * 60_000);
+    const MONTH = 30 * 24 * 60 * 60;
+    const reconnected = (over: Record<string, unknown> = {}) => row({
+      rebootPendingSince: pendingSince,
+      // Restarted at -10 min, socket open 5 seconds ago, uptime still from before.
+      lastSeenAt: new Date(TONIGHT.getTime() - 5_000),
+      uptimeSeconds: MONTH,
+      powerReportedAt: lastHeartbeat.toISOString(),
+      ...over,
+    });
+
+    it('queues no restart and clears nothing: the uptime is older than the reconnect', async () => {
+      seed([reconnected()]);
+      await runOemRebootSweep(TONIGHT);
+      expect(executeReboot).not.toHaveBeenCalled();
+      expect(state.updates).toEqual([]);
+    });
+
+    it('the heartbeats after it show the restart, and that clears the clock', async () => {
+      const restartedAt = TONIGHT.getTime() - 10 * 60_000;
+      const beat = (at: number) => reconnected({
+        lastSeenAt: new Date(at),
+        uptimeSeconds: (at - restartedAt) / 1000,
+        powerReportedAt: new Date(at + 40).toISOString(),
+      });
+      seed([reconnected()]);
+      await runOemRebootSweep(TONIGHT);
+      seed([beat(TONIGHT.getTime() + 9 * 60_000)]);
+      await runOemRebootSweep(new Date(TONIGHT.getTime() + 600_000));
+      seed([beat(TONIGHT.getTime() + 19 * 60_000)]);
+      await runOemRebootSweep(new Date(TONIGHT.getTime() + 1_200_000));
+      expect(executeReboot).not.toHaveBeenCalled();
+      expect(state.updates).toEqual([expect.objectContaining({ rebootRequired: false, rebootPendingSince: null })]);
+    });
+
+    it('a device that only reconnected gets its restart on the tick after its heartbeat', async () => {
+      seed([reconnected()]);
+      await runOemRebootSweep(TONIGHT);
+      expect(executeReboot).not.toHaveBeenCalled();
+      const beat = TONIGHT.getTime() + 9 * 60_000;
+      seed([reconnected({ lastSeenAt: new Date(beat), uptimeSeconds: MONTH + 1_440, powerReportedAt: new Date(beat + 40).toISOString() })]);
+      await runOemRebootSweep(new Date(TONIGHT.getTime() + 600_000));
+      expect(executeReboot).toHaveBeenCalledTimes(1);
+    });
+
+    it('a device with no heartbeat stamp is read as before: it must not wait for ever', async () => {
+      seed([reconnected({ powerReportedAt: null })]);
+      await runOemRebootSweep(TONIGHT);
+      expect(executeReboot).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('clears it whatever the policy says, even with the flag off', async () => {
     vi.stubEnv('BREEZE_OEM_UPDATES_ENABLED', 'false');
     const lastSeenAt = new Date(TONIGHT.getTime() - 60_000);
-    seed([row({ rebootPendingSince: new Date(TONIGHT.getTime() - DAY), lastSeenAt, uptimeSeconds: 60 })], null);
+    seed([heartbeat({ rebootPendingSince: new Date(TONIGHT.getTime() - DAY), lastSeenAt, uptimeSeconds: 60 })], null);
     await runOemRebootSweep(TONIGHT);
-    seed([row({ rebootPendingSince: new Date(TONIGHT.getTime() - DAY), lastSeenAt: new Date(lastSeenAt.getTime() + 600_000), uptimeSeconds: 660 })], null);
+    seed([heartbeat({ rebootPendingSince: new Date(TONIGHT.getTime() - DAY), lastSeenAt: new Date(lastSeenAt.getTime() + 600_000), uptimeSeconds: 660 })], null);
     await runOemRebootSweep(new Date(TONIGHT.getTime() + 600_000));
     expect(state.updates).toEqual([expect.objectContaining({ rebootPendingSince: null })]);
   });
 
   it('a boot from before the reboot became owed clears nothing', async () => {
     const pendingSince = new Date(TONIGHT.getTime() - 60_000);
-    seed([row({ rebootPendingSince: pendingSince, lastSeenAt: TONIGHT, uptimeSeconds: 3600 })]);
+    seed([heartbeat({ rebootPendingSince: pendingSince, lastSeenAt: TONIGHT, uptimeSeconds: 3600 })]);
     await runOemRebootSweep(TONIGHT);
     expect(state.updates).toEqual([]);
   });

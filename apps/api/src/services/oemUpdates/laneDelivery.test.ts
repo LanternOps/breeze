@@ -287,6 +287,22 @@ describe('getVendorManagedClasses: a pending reboot does not hide a lane that st
     );
     expect(await classes()).toEqual(new Set());
   });
+
+  // #14713: a window too short for a Dell run starts none either.
+  it('a Dell lane under a 2-hour window delivers nothing, and under a 3-hour one it does', async () => {
+    givenDevice({}, link({ schedule: { ...SCHEDULE, windowHours: 2 } }));
+    expect(await classes()).toEqual(new Set());
+    givenDevice({}, link({ schedule: { ...SCHEDULE, windowHours: 3 } }));
+    expect(await classes()).toEqual(new Set(['driver', 'firmware']));
+  });
+
+  it('a Surface lane under a 1-hour window still delivers', async () => {
+    givenDevice(
+      { manufacturer: 'Microsoft Corporation', model: 'Surface Laptop 5', statusLane: 'surface' },
+      link({ schedule: { ...SCHEDULE, windowHours: 1 } }),
+    );
+    expect(await classes()).toEqual(new Set(['driver', 'firmware']));
+  });
 });
 
 // A success says the tool ran, not that it was asked for this class or took it.

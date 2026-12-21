@@ -258,8 +258,8 @@ describe('selectDueDevices: what a due device carries', () => {
       requestedCategories: ['bios', 'driver'],
       blockedUpdateIds: [],
       rebootControlled: true,
-      // An hour before the 05:00 close.
-      notAfter: new Date('2027-01-20T04:00:00.000Z'),
+      // Two hours before the 05:00 close: a Dell run ends with a restart inside the window (#14713).
+      notAfter: new Date('2027-01-20T03:00:00.000Z'),
     });
   });
 
@@ -425,13 +425,41 @@ describe('selectDueDevices: one exclusion each', () => {
   });
 
   it('a scheduled run never starts after its notAfter, inside the last of the window', async () => {
-    await expect(selected(device(), link(), new Date('2027-01-20T04:00:00.000Z'))).resolves.toEqual([]);
+    await expect(selected(device(), link(), new Date('2027-01-20T02:59:00.000Z'))).resolves.toEqual([D1]);
+    await expect(selected(device(), link(), new Date('2027-01-20T03:00:00.000Z'))).resolves.toEqual([]);
+  });
+
+  // #14713: the same on every night a run can start. The catch-up nights and the retry
+  // after a failed night come through this selection too.
+  it('no catch-up night and no retry selects a Dell device after the cut-off', async () => {
+    const retry = {
+      occurrenceKey: OCCURRENCE,
+      attempts: 1,
+      lastOutcome: 'failed',
+      lastTrigger: 'scheduled',
+      lastAttemptAt: new Date('2027-01-20T01:20:00.000Z'),
+      lastScheduledAttemptAt: new Date('2027-01-20T01:20:00.000Z'),
+      commandStatus: 'completed',
+    } as const;
+    for (const day of ['21', '24', '27']) {
+      for (const row of [device(), device(retry)]) {
+        await expect(selected(row, link(), new Date(`2027-01-${day}T02:59:00.000Z`)), day).resolves.toEqual([D1]);
+        await expect(selected(row, link(), new Date(`2027-01-${day}T03:00:00.000Z`)), day).resolves.toEqual([]);
+      }
+    }
+  });
+
+  it('a window too short to hold a Dell run selects no Dell device', async () => {
+    const short = link({ schedule: { weekOfMonth: 'third', dayOfWeek: 'wed', windowStart: '01:00', windowHours: 2 } });
+    for (const minute of ['00', '01', '30', '59']) {
+      await expect(selected(device(), short, new Date(`2027-01-20T01:${minute}:00.000Z`)), minute).resolves.toEqual([]);
+    }
   });
 
   it('offset not reached', async () => {
     const id = Array.from({ length: 50 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`)
-      .find((candidate) => stableOffsetMinutes(candidate, 240) >= 5)!;
-    const offset = stableOffsetMinutes(id, 240);
+      .find((candidate) => stableOffsetMinutes(candidate, 240, 'dell') >= 5)!;
+    const offset = stableOffsetMinutes(id, 240, 'dell');
     const start = new Date('2027-01-20T01:00:00.000Z').getTime();
     await expect(selected(device({ deviceId: id }), link(), new Date(start + (offset - 1) * 60_000))).resolves.toEqual([]);
     await expect(selected(device({ deviceId: id }), link(), new Date(start + offset * 60_000))).resolves.toEqual([id]);
@@ -615,6 +643,58 @@ describe('decideScheduledRun', () => {
       status: { rebootPendingSince: new Date('2027-01-19T02:00:00.000Z') },
       link: hpLink({ reboot: 'never' }),
     })).toMatchObject({ due: true, rebootControlled: false });
+  });
+
+  // #14713: a Dell run may take the 110 minutes the agent allows it, and the Dell tool then
+  // restarts the device, so its last start is 120 minutes before the window closes.
+  describe('the cut-off before the window closes', () => {
+    const SCHEDULE = { weekOfMonth: 'third', dayOfWeek: 'wed', windowStart: '01:00' } as const;
+    const at = (time: string) => new Date(`2027-01-20T${time}.000Z`);
+
+    it('Dell: due a second before 03:00 in a 01:00 to 05:00 window, refused at 03:00', () => {
+      expect(decideScheduledRun({ ...base, link: link(), now: at('02:59:59') })).toMatchObject({ due: true, notAfter: at('03:00:00') });
+      expect(decideScheduledRun({ ...base, link: link(), now: at('03:00:00') })).toEqual({ due: false, reason: 'past_not_after' });
+    });
+
+    it('HP: unchanged, due until 04:00', () => {
+      const hp = { ...base, lane: 'hp' as const, link: hpLink() };
+      expect(decideScheduledRun({ ...hp, now: at('03:59:59') })).toMatchObject({ due: true, notAfter: at('04:00:00') });
+      expect(decideScheduledRun({ ...hp, now: at('04:00:00') })).toEqual({ due: false, reason: 'past_not_after' });
+    });
+
+    it.each([1, 2])('a %i-hour window holds no Dell run, all window long, with a reason of its own', (windowHours) => {
+      const short = link({ schedule: { ...SCHEDULE, windowHours } });
+      for (let minute = 0; minute < windowHours * 60; minute += 10) {
+        const now = new Date(at('01:00:00').getTime() + minute * 60_000);
+        expect(decideScheduledRun({ ...base, link: short, now }), `minute ${minute}`).toEqual({ due: false, reason: 'window_too_short' });
+      }
+    });
+
+    it('3 hours is enough', () => {
+      const enough = link({ schedule: { ...SCHEDULE, windowHours: 3 } });
+      expect(decideScheduledRun({ ...base, link: enough, now: at('01:59:59') })).toMatchObject({ due: true, notAfter: at('02:00:00') });
+    });
+
+    it('the same short window still runs the HP lane of the policy', () => {
+      const short = hpLink({ schedule: { ...SCHEDULE, windowHours: 1 } });
+      expect(decideScheduledRun({ ...base, lane: 'hp', link: short, now: at('01:15:00') })).toMatchObject({ due: true });
+    });
+
+    it('a clock change that shortens tonight to 2 hours starts no Dell run', () => {
+      // New York springs forward at 02:00 on 14 March 2027, so 01:00 to 04:00 lasts 2 hours.
+      const shortened = link({ schedule: { weekOfMonth: 'second', dayOfWeek: 'sun', windowStart: '01:00', windowHours: 3 } });
+      const night = { ...base, link: shortened, timezone: 'America/New_York' };
+      expect(decideScheduledRun({ ...night, now: new Date('2027-03-14T06:00:00.000Z') })).toEqual({ due: false, reason: 'window_too_short' });
+      // The next night is 3 hours again.
+      expect(decideScheduledRun({ ...night, now: new Date('2027-03-15T05:50:00.000Z') })).toMatchObject({ due: true });
+    });
+
+    it('a clock change that lengthens a 2-hour window does not make it long enough: the policy page says no Dell run', () => {
+      // New York falls back at 02:00 on 7 November 2027, so 01:00 to 03:00 lasts 3 hours.
+      const lengthened = link({ schedule: { weekOfMonth: 'first', dayOfWeek: 'sun', windowStart: '01:00', windowHours: 2 } });
+      expect(decideScheduledRun({ ...base, link: lengthened, timezone: 'America/New_York', now: new Date('2027-11-07T05:50:00.000Z') }))
+        .toEqual({ due: false, reason: 'window_too_short' });
+    });
   });
 
   // #14673: the Dell tool restarts the device by itself when nobody is signed in.
