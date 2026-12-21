@@ -881,6 +881,7 @@ sentinelOneRoutes.get(
           integrationId: s1Threats.integrationId,
           deviceId: s1Threats.deviceId,
           deviceName: devices.hostname,
+          deviceDisplayName: devices.displayName,
           threatName: s1Threats.threatName,
           classification: s1Threats.classification,
           severity: s1Threats.severity,

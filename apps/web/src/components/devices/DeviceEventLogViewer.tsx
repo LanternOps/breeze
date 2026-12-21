@@ -778,6 +778,7 @@ export default function DeviceEventLogViewer({
                 type="button"
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
                 disabled={page <= 1}
+                aria-label={t("common:actions.previousPage")}
                 className="inline-flex h-7 w-7 items-center justify-center rounded-md border text-muted-foreground transition hover:bg-muted disabled:opacity-40"
               >
                 <ChevronLeft className="h-4 w-4" />
@@ -790,6 +791,7 @@ export default function DeviceEventLogViewer({
                 data-testid="event-log-next-page"
                 onClick={() => setPage((p) => p + 1)}
                 disabled={!canGoNext}
+                aria-label={t("common:actions.nextPage")}
                 className="inline-flex h-7 w-7 items-center justify-center rounded-md border text-muted-foreground transition hover:bg-muted disabled:opacity-40"
               >
                 <ChevronRight className="h-4 w-4" />

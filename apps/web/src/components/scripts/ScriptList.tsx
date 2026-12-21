@@ -1,10 +1,17 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { Search, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Play, Pencil, Copy, Trash2 } from 'lucide-react';
+import { Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { ScriptLanguage, OSType, ScriptRunAs, ScriptOrigin } from '@breeze/shared';
+import { formatDate } from '../../lib/dateTimeFormat';
+import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
+import { replaceUrl } from '../../lib/replaceUrl';
+import { useHashState } from '../../lib/useHashState';
 import { ScopeBadge } from '../shared/ScopeBadge';
+import { ObjectList } from '../shared/list';
+import type { ListColumn } from '../shared/list/types';
+import { useScriptListActions } from './scriptListActions';
 export type { ScriptLanguage, OSType } from '@breeze/shared';
 export type ScriptStatus = 'active' | 'draft' | 'archived';
 type ScriptsT = TFunction<'scripts'>;
@@ -51,7 +58,8 @@ type ScriptListProps = {
   onDuplicate?: (script: Script) => void;
   onDelete?: (script: Script) => void;
   onOpenLibrary?: () => void;
-  pageSize?: number;
+  /** A bulk action changed scripts: the page reloads them. */
+  onChanged?: () => void;
   timezone?: string;
   organizations?: Organization[];
 };
@@ -101,8 +109,63 @@ function formatLastRun(dateString: string | null | undefined, t: ScriptsT, timez
   if (diffHours < 24) return t('scriptList.relativeTime.hoursAgo', { count: diffHours });
   if (diffDays < 7) return t('scriptList.relativeTime.daysAgo', { count: diffDays });
   const tz = timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
-  return date.toLocaleDateString(undefined, { timeZone: tz });
+  return formatDate(date, { timeZone: tz });
 }
+
+const FILTER_KEYS = { search: 'sq', category: 'category', language: 'lang', os: 'os', origin: 'origin' } as const;
+
+type ScriptFilters = { search: string; category: string; language: string; os: string; origin: string };
+const NO_FILTERS: ScriptFilters = { search: '', category: 'all', language: 'all', os: 'all', origin: 'all' };
+
+function readFilters(hash: string): ScriptFilters {
+  const { params } = parseHashGrammar(hash, []);
+  const one = (key: string, fallback: string) => params[key]?.join(',') ?? fallback;
+  return {
+    search: one(FILTER_KEYS.search, ''),
+    category: one(FILTER_KEYS.category, 'all'),
+    language: one(FILTER_KEYS.language, 'all'),
+    os: one(FILTER_KEYS.os, 'all'),
+    origin: one(FILTER_KEYS.origin, 'all'),
+  };
+}
+
+/**
+ * The page's own filters, kept in the hash beside the list's sort and page. They
+ * narrow the rows the page hands the static source, so the list's own filter
+ * state is not used; `narrowKey` sends the list back to page one on a change.
+ */
+function useScriptFilters(): { filters: ScriptFilters; set(patch: Partial<ScriptFilters>): void; clear(): void } {
+  const [filters, setFilters] = useHashState<ScriptFilters>(NO_FILTERS, readFilters);
+  const write = useCallback(
+    (next: ScriptFilters) => {
+      if (typeof window === 'undefined') return;
+      const owned: Record<string, string[] | null> = {
+        [FILTER_KEYS.search]: next.search !== '' ? [next.search] : null,
+        [FILTER_KEYS.category]: next.category !== 'all' ? [next.category] : null,
+        [FILTER_KEYS.language]: next.language !== 'all' ? [next.language] : null,
+        [FILTER_KEYS.os]: next.os !== 'all' ? [next.os] : null,
+        [FILTER_KEYS.origin]: next.origin !== 'all' ? [next.origin] : null,
+        // A new set of rows starts at page one.
+        page: null,
+      };
+      const hash = writeHashKeys(window.location.hash, owned, []);
+      replaceUrl(window.location.pathname + window.location.search + hash);
+      setFilters(next);
+    },
+    [setFilters],
+  );
+  const set = useCallback(
+    (patch: Partial<ScriptFilters>) => write({ ...readFilters(typeof window === 'undefined' ? '' : window.location.hash), ...patch }),
+    [write],
+  );
+  const clear = useCallback(() => write(NO_FILTERS), [write]);
+  return { filters, set, clear };
+}
+
+const FILTER_CONTROL =
+  'h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring';
+
+const DEFAULT_COLUMNS = ['name', 'language', 'category', 'origin', 'os', 'lastRun', 'status'];
 
 export default function ScriptList({
   scripts,
@@ -112,425 +175,307 @@ export default function ScriptList({
   onDuplicate,
   onDelete,
   onOpenLibrary,
-  pageSize = 10,
+  onChanged,
   timezone,
   organizations = [],
 }: ScriptListProps) {
-  // `scripts` stays the default namespace, so every existing `t('scriptList.…')`
-  // call is unaffected; `common` is added for the pagination labels below.
+  // `scripts` stays the default namespace, so every `t('scriptList.…')` call is
+  // unaffected; `common` is added for the shared labels.
   const { t } = useTranslation(['scripts', 'common']);
-  // The pagination arrows are icon-only, so their accessible name has to come
-  // from an aria-label — a screen reader announced them as unlabelled buttons
-  // (#3452). Reuses the shared `common:actions.*` pair ConfigPolicyList already
-  // uses rather than minting a scripts-namespace duplicate.
-  const previousPageLabel = t('common:actions.previousPage');
-  const nextPageLabel = t('common:actions.nextPage');
-  const [query, setQuery] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState<string>('all');
-  const [languageFilter, setLanguageFilter] = useState<string>('all');
-  const [osFilter, setOsFilter] = useState<string>('all');
-  const [originFilter, setOriginFilter] = useState<string>('all');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [sortColumn, setSortColumn] = useState<string | null>(null);
-  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
+  const { filters, set, clear } = useScriptFilters();
+  const filtersActive = JSON.stringify(filters) !== JSON.stringify(NO_FILTERS);
 
-  const toggleSort = (column: string) => {
-    if (sortColumn === column) {
-      setSortDirection(d => d === 'asc' ? 'desc' : 'asc');
-    } else {
-      setSortColumn(column);
-      setSortDirection('asc');
-    }
-    setCurrentPage(1);
-  };
-
-  // Extract unique categories from scripts if not provided
+  // Categories come from the scripts unless the page names them.
   const availableCategories = useMemo(() => {
     if (categories.length > 0) return categories;
-    const cats = new Set(scripts.map(s => s.category));
-    return Array.from(cats).sort();
+    return Array.from(new Set(scripts.map((s) => s.category))).sort();
   }, [scripts, categories]);
 
   const filteredScripts = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-
-    return scripts.filter(script => {
-      const matchesQuery = normalizedQuery.length === 0
-        ? true
-        : script.name.toLowerCase().includes(normalizedQuery) ||
-          script.description?.toLowerCase().includes(normalizedQuery);
-      const matchesCategory = categoryFilter === 'all' ? true : script.category === categoryFilter;
-      const matchesLanguage = languageFilter === 'all' ? true : script.language === languageFilter;
-      const matchesOs = osFilter === 'all' ? true : script.osTypes.includes(osFilter as OSType);
-      const matchesOrigin = originFilter === 'all' ? true : (script.origin ?? 'human') === originFilter;
-
-      return matchesQuery && matchesCategory && matchesLanguage && matchesOs && matchesOrigin;
+    const q = filters.search.trim().toLowerCase();
+    return scripts.filter((script) => {
+      const matchesQuery =
+        q.length === 0 || script.name.toLowerCase().includes(q) || script.description?.toLowerCase().includes(q);
+      return (
+        matchesQuery &&
+        (filters.category === 'all' || script.category === filters.category) &&
+        (filters.language === 'all' || script.language === filters.language) &&
+        (filters.os === 'all' || script.osTypes.includes(filters.os as OSType)) &&
+        (filters.origin === 'all' || (script.origin ?? 'human') === filters.origin)
+      );
     });
-  }, [scripts, query, categoryFilter, languageFilter, osFilter, originFilter]);
+  }, [scripts, filters]);
 
-  const sortedScripts = useMemo(() => {
-    if (!sortColumn) return filteredScripts;
-    return [...filteredScripts].sort((a, b) => {
-      let cmp = 0;
-      switch (sortColumn) {
-        case 'name':
-          cmp = a.name.localeCompare(b.name);
-          break;
-        case 'language':
-          cmp = a.language.localeCompare(b.language);
-          break;
-        case 'category':
-          cmp = a.category.localeCompare(b.category);
-          break;
-        case 'lastRun':
-          cmp = (a.lastRunAt ?? '').localeCompare(b.lastRunAt ?? '');
-          break;
-        case 'status':
-          cmp = (a.status ?? 'active').localeCompare(b.status ?? 'active');
-          break;
-      }
-      return sortDirection === 'asc' ? cmp : -cmp;
-    });
-  }, [filteredScripts, sortColumn, sortDirection]);
+  const { actions, element } = useScriptListActions({
+    scripts,
+    categories: availableCategories,
+    onRun,
+    onEdit,
+    onDuplicate,
+    onDelete,
+    onChanged: onChanged ?? (() => undefined),
+  });
 
-  const totalPages = Math.ceil(sortedScripts.length / pageSize);
-  const startIndex = (currentPage - 1) * pageSize;
-  const paginatedScripts = sortedScripts.slice(startIndex, startIndex + pageSize);
+  const columns = useMemo<ListColumn<Script>[]>(
+    () => [
+      {
+        id: 'name',
+        label: t('common:labels.name'),
+        sortKey: 'name',
+        locked: true,
+        card: 'title',
+        exportValue: (s) => s.name,
+        cell: (s) => (
+          <div className="min-w-0 max-w-[280px]">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => onEdit?.(s)}
+                className="truncate text-left text-sm font-medium hover:underline"
+                title={s.name}
+                data-testid={`script-name-${s.id}`}
+              >
+                {s.name}
+              </button>
+              {(s.isSystem !== undefined || s.partnerId !== undefined || s.orgId !== undefined) && (
+                <ScopeBadge
+                  orgId={s.orgId ?? null}
+                  partnerId={s.partnerId ?? null}
+                  isSystem={s.isSystem ?? false}
+                  orgName={organizations.find((o) => o.id === s.orgId)?.name}
+                />
+              )}
+            </div>
+            {s.description && (
+              <p className="max-w-xs truncate text-xs text-muted-foreground" title={s.description}>
+                {s.description}
+              </p>
+            )}
+          </div>
+        ),
+      },
+      {
+        id: 'language',
+        label: t('scriptList.headers.language'),
+        sortKey: 'language',
+        card: 'field',
+        exportValue: (s) => s.language,
+        cell: (s) => (
+          <span
+            className={cn(
+              'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium',
+              languageConfig[s.language].color,
+            )}
+          >
+            <span className="font-mono text-[10px]">{languageConfig[s.language].icon}</span>
+            {t(/* i18n-dynamic */ `scriptList.${languageConfig[s.language].label}`)}
+          </span>
+        ),
+      },
+      {
+        id: 'category',
+        label: t('scriptList.headers.category'),
+        sortKey: 'category',
+        card: 'field',
+        exportValue: (s) => s.category,
+        cell: (s) => <span className="text-sm">{s.category}</span>,
+      },
+      {
+        id: 'origin',
+        label: t('provenance.origin'),
+        card: 'field',
+        cell: (s) => (
+          <div data-testid={`script-origin-${s.id}`} className="flex flex-wrap items-center gap-1.5 text-sm">
+            <span>{t(/* i18n-dynamic */ `provenance.origin${ORIGIN_KEY_SUFFIX[s.origin ?? 'human']}`)}</span>
+            {(s.origin ?? 'human') === 'ai_proposal' &&
+              (s.reviewedAtHead ? (
+                <span
+                  data-testid={`script-badge-reviewed-${s.id}`}
+                  className="inline-flex items-center rounded-full bg-success/15 px-1.5 py-0.5 text-[10px] font-medium text-success"
+                >
+                  {t('provenance.reviewed')}
+                </span>
+              ) : s.originProposalId ? (
+                // Honest downgrade (spec §4.1): a human edit cuts a head with no
+                // review, so the badge must stop claiming the AI review still
+                // describes the code.
+                <span
+                  data-testid={`script-badge-edited-since-review-${s.id}`}
+                  className="inline-flex items-center rounded-full bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-warning"
+                >
+                  {t('provenance.editedSinceReview')}
+                </span>
+              ) : (
+                // No originProposalId at all (Fleet Design apply, #5654):
+                // AI-authored, human-approved at apply, but never
+                // model-reviewed. "Edited since review" would imply a review
+                // once existed.
+                <span
+                  data-testid={`script-badge-not-reviewed-${s.id}`}
+                  className="inline-flex items-center rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
+                >
+                  {t('provenance.notReviewed')}
+                </span>
+              ))}
+          </div>
+        ),
+      },
+      {
+        id: 'os',
+        label: t('scriptList.headers.os'),
+        card: 'field',
+        cell: (s) => (
+          <div className="flex flex-wrap gap-1">
+            {s.osTypes.map((os) => (
+              <span key={os} className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-xs">
+                {t(/* i18n-dynamic */ `scriptList.${osLabels[os]}`)}
+              </span>
+            ))}
+          </div>
+        ),
+      },
+      {
+        id: 'lastRun',
+        label: t('scriptList.headers.lastRun'),
+        sortKey: 'lastRun',
+        card: 'field',
+        exportValue: (s) => s.lastRunAt ?? null,
+        cell: (s) => <span className="text-sm text-muted-foreground">{formatLastRun(s.lastRunAt, t, timezone)}</span>,
+      },
+      {
+        id: 'status',
+        label: t('common:labels.status'),
+        sortKey: 'status',
+        card: 'field',
+        exportValue: (s) => s.status ?? 'active',
+        cell: (s) => {
+          const cfg = statusConfig[s.status ?? 'active'];
+          return (
+            <span className={cn('inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium', cfg.color)}>
+              {t(/* i18n-dynamic */ `scriptList.${cfg.label}`)}
+            </span>
+          );
+        },
+      },
+    ],
+    // `t` changes with the language, so the labels are rebuilt then.
+    [t, onEdit, organizations, timezone],
+  );
+
+  const isSelectable = useCallback(
+    (script: Script): true | { reason: string } =>
+      // System scripts are read-only on the server, so no bulk action takes them.
+      script.isSystem ? { reason: t('scriptList.bulk.codes.SYSTEM_SCRIPT_READ_ONLY') } : true,
+    [t],
+  );
+
+  const noMatch = (
+    <div className="py-10 text-center" data-testid="script-no-match">
+      <p className="text-sm text-muted-foreground">{t('scriptList.empty')}</p>
+      {filtersActive && (
+        <button
+          type="button"
+          onClick={clear}
+          data-testid="script-clear-filters"
+          className="mt-3 text-sm font-medium text-primary underline-offset-2 hover:underline"
+        >
+          {t('common:list.states.clearFilters')}
+        </button>
+      )}
+    </div>
+  );
 
   return (
-    <div className="rounded-lg border bg-card p-6 shadow-xs">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="flex flex-1 flex-col gap-2 sm:flex-row sm:items-center flex-wrap">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              type="search"
-              placeholder={t('scriptList.searchPlaceholder')}
-              value={query}
-              onChange={event => {
-                setQuery(event.target.value);
-                setCurrentPage(1);
+    <div data-testid="script-list">
+      <ObjectList<Script, unknown>
+        listId="scripts"
+        label={t('scriptsPage.title')}
+        columns={columns}
+        defaultColumns={DEFAULT_COLUMNS}
+        source={{ kind: 'static', rows: filteredScripts }}
+        getRowId={(s) => s.id}
+        getRowLabel={(s) => s.name}
+        isSelectable={isSelectable}
+        actions={actions}
+        narrowKey={JSON.stringify(filters)}
+        toolbar={
+          <div className="flex flex-1 flex-col flex-wrap gap-2 sm:flex-row sm:items-center">
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <input
+                type="search"
+                aria-label={t('scriptList.searchPlaceholder')}
+                placeholder={t('scriptList.searchPlaceholder')}
+                value={filters.search}
+                onChange={(e) => set({ search: e.target.value })}
+                data-testid="script-search"
+                className={cn(FILTER_CONTROL, 'pl-9 sm:w-56')}
+              />
+            </div>
+            <select
+              aria-label={t('scriptList.headers.category')}
+              data-testid="script-category-filter"
+              value={filters.category}
+              onChange={(e) => set({ category: e.target.value })}
+              className={cn(FILTER_CONTROL, 'sm:w-36')}
+            >
+              <option value="all">{t('scriptList.filters.allCategories')}</option>
+              {availableCategories.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label={t('scriptList.headers.language')}
+              data-testid="script-language-filter"
+              value={filters.language}
+              onChange={(e) => set({ language: e.target.value })}
+              className={cn(FILTER_CONTROL, 'sm:w-36')}
+            >
+              <option value="all">{t('scriptList.filters.allLanguages')}</option>
+              <option value="powershell">{t('scriptList.languages.powershell')}</option>
+              <option value="bash">{t('scriptList.languages.bash')}</option>
+              <option value="python">{t('scriptList.languages.python')}</option>
+              <option value="cmd">{t('scriptList.languages.cmd')}</option>
+            </select>
+            <select
+              aria-label={t('scriptList.headers.os')}
+              data-testid="script-os-filter"
+              value={filters.os}
+              onChange={(e) => set({ os: e.target.value })}
+              className={cn(FILTER_CONTROL, 'sm:w-32')}
+            >
+              <option value="all">{t('scriptList.filters.allOs')}</option>
+              <option value="windows">{t('scriptList.os.windows')}</option>
+              <option value="macos">{t('scriptList.os.macos')}</option>
+              <option value="linux">{t('scriptList.os.linux')}</option>
+            </select>
+            <select
+              aria-label={t('provenance.origin')}
+              data-testid="script-origin-filter"
+              value={filters.origin}
+              onChange={(e) => {
+                if (e.target.value === 'system' && onOpenLibrary) {
+                  onOpenLibrary();
+                  return;
+                }
+                set({ origin: e.target.value });
               }}
-              className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring sm:w-56"
-            />
-          </div>
-          <select
-            value={categoryFilter}
-            onChange={event => {
-              setCategoryFilter(event.target.value);
-              setCurrentPage(1);
-            }}
-            className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring sm:w-36"
-          >
-            <option value="all">{t('scriptList.filters.allCategories')}</option>
-            {availableCategories.map(cat => (
-              <option key={cat} value={cat}>
-                {cat}
-              </option>
-            ))}
-          </select>
-          <select
-            value={languageFilter}
-            onChange={event => {
-              setLanguageFilter(event.target.value);
-              setCurrentPage(1);
-            }}
-            className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring sm:w-36"
-          >
-            <option value="all">{t('scriptList.filters.allLanguages')}</option>
-            <option value="powershell">{t('scriptList.languages.powershell')}</option>
-            <option value="bash">{t('scriptList.languages.bash')}</option>
-            <option value="python">{t('scriptList.languages.python')}</option>
-            <option value="cmd">{t('scriptList.languages.cmd')}</option>
-          </select>
-          <select
-            value={osFilter}
-            onChange={event => {
-              setOsFilter(event.target.value);
-              setCurrentPage(1);
-            }}
-            className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring sm:w-32"
-          >
-            <option value="all">{t('scriptList.filters.allOs')}</option>
-            <option value="windows">{t('scriptList.os.windows')}</option>
-            <option value="macos">{t('scriptList.os.macos')}</option>
-            <option value="linux">{t('scriptList.os.linux')}</option>
-          </select>
-          <select
-            data-testid="script-origin-filter"
-            value={originFilter}
-            onChange={event => {
-              if (event.target.value === 'system' && onOpenLibrary) {
-                onOpenLibrary();
-                return;
-              }
-              setOriginFilter(event.target.value);
-              setCurrentPage(1);
-            }}
-            className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring sm:w-36"
-          >
-            <option value="all">{t('provenance.allOrigins')}</option>
-            <option value="human">{t('provenance.originHuman')}</option>
-            <option value="ai_proposal">{t('provenance.originAiProposal')}</option>
-            <option value="imported">{t('provenance.originImported')}</option>
-            <option value="system">{t('provenance.originSystem')}</option>
-          </select>
-        </div>
-        <span className="text-xs text-muted-foreground tabular-nums whitespace-nowrap">
-          {t('scriptList.summary', { shown: filteredScripts.length, total: scripts.length })}
-        </span>
-      </div>
-
-      <div className="mt-4 overflow-x-auto rounded-md border">
-        <table className="min-w-full divide-y">
-          <thead className="bg-muted/40">
-            <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <th className="px-4 py-2.5 cursor-pointer select-none transition-colors hover:text-foreground" onClick={() => toggleSort('name')}>
-                <span className="inline-flex items-center gap-1">
-                  {t('common:labels.name')}
-                  {sortColumn === 'name' && (sortDirection === 'asc' ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />)}
-                </span>
-              </th>
-              <th className="px-4 py-2.5 cursor-pointer select-none transition-colors hover:text-foreground" onClick={() => toggleSort('language')}>
-                <span className="inline-flex items-center gap-1">
-                  {t('scriptList.headers.language')}
-                  {sortColumn === 'language' && (sortDirection === 'asc' ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />)}
-                </span>
-              </th>
-              <th className="px-4 py-2.5 cursor-pointer select-none transition-colors hover:text-foreground" onClick={() => toggleSort('category')}>
-                <span className="inline-flex items-center gap-1">
-                  {t('scriptList.headers.category')}
-                  {sortColumn === 'category' && (sortDirection === 'asc' ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />)}
-                </span>
-              </th>
-              <th data-testid="script-col-origin" className="px-4 py-2.5">
-                {t('provenance.origin')}
-              </th>
-              <th className="px-4 py-2.5">{t('scriptList.headers.os')}</th>
-              <th className="px-4 py-2.5 cursor-pointer select-none transition-colors hover:text-foreground" onClick={() => toggleSort('lastRun')}>
-                <span className="inline-flex items-center gap-1">
-                  {t('scriptList.headers.lastRun')}
-                  {sortColumn === 'lastRun' && (sortDirection === 'asc' ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />)}
-                </span>
-              </th>
-              <th className="px-4 py-2.5 cursor-pointer select-none transition-colors hover:text-foreground" onClick={() => toggleSort('status')}>
-                <span className="inline-flex items-center gap-1">
-                  {t('common:labels.status')}
-                  {sortColumn === 'status' && (sortDirection === 'asc' ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />)}
-                </span>
-              </th>
-              <th className="px-4 py-2.5 text-right">{t('common:labels.actions')}</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {paginatedScripts.length === 0 ? (
-              <tr data-testid="script-empty-row">
-                <td colSpan={8} className="px-4 py-6 text-center text-sm text-muted-foreground">
-                  {t('scriptList.empty')}
-                </td>
-              </tr>
-            ) : (
-              paginatedScripts.map(script => (
-                <tr
-                  key={script.id}
-                  data-testid={`script-row-${script.id}`}
-                  tabIndex={0}
-                  role="button"
-                  className="transition hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-hidden"
-                  onClick={() => onEdit?.(script)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') { e.preventDefault(); onEdit?.(script); }
-                    if (e.key === ' ') { e.preventDefault(); onRun?.(script); }
-                  }}
-                >
-                  <td className="max-w-[280px] px-4 py-3">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <p className="truncate text-sm font-medium" title={script.name}>{script.name}</p>
-                        {(script.isSystem !== undefined || script.partnerId !== undefined || script.orgId !== undefined) && (
-                          <ScopeBadge
-                            orgId={script.orgId ?? null}
-                            partnerId={script.partnerId ?? null}
-                            isSystem={script.isSystem ?? false}
-                            orgName={organizations.find(o => o.id === script.orgId)?.name}
-                          />
-                        )}
-                      </div>
-                      {script.description && (
-                        <p className="text-xs text-muted-foreground truncate max-w-xs" title={script.description}>
-                          {script.description}
-                        </p>
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className={cn(
-                      'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium',
-                      languageConfig[script.language].color
-                    )}>
-                      <span className="font-mono text-[10px]">{languageConfig[script.language].icon}</span>
-                      {t(/* i18n-dynamic */ `scriptList.${languageConfig[script.language].label}`)}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-sm">{script.category}</td>
-                  <td data-testid={`script-origin-${script.id}`} className="px-4 py-3 text-sm">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span>{t(/* i18n-dynamic */ `provenance.origin${ORIGIN_KEY_SUFFIX[script.origin ?? 'human']}`)}</span>
-                      {(script.origin ?? 'human') === 'ai_proposal' && (
-                        script.reviewedAtHead ? (
-                          <span
-                            data-testid={`script-badge-reviewed-${script.id}`}
-                            className="inline-flex items-center rounded-full bg-success/15 px-1.5 py-0.5 text-[10px] font-medium text-success"
-                          >
-                            {t('provenance.reviewed')}
-                          </span>
-                        ) : script.originProposalId ? (
-                          // Honest downgrade (spec §4.1): a human edit cuts a
-                          // head with no review, so the badge must stop
-                          // claiming the AI review still describes the code.
-                          <span
-                            data-testid={`script-badge-edited-since-review-${script.id}`}
-                            className="inline-flex items-center rounded-full bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-warning"
-                          >
-                            {t('provenance.editedSinceReview')}
-                          </span>
-                        ) : (
-                          // No originProposalId at all (e.g. Fleet Design
-                          // apply, #5654): AI-authored, human-approved at
-                          // apply, but never model-reviewed. "Edited since
-                          // review" would falsely imply a review once existed.
-                          <span
-                            data-testid={`script-badge-not-reviewed-${script.id}`}
-                            className="inline-flex items-center rounded-full bg-muted text-muted-foreground px-1.5 py-0.5 text-[10px] font-medium"
-                          >
-                            {t('provenance.notReviewed')}
-                          </span>
-                        )
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex flex-wrap gap-1">
-                      {script.osTypes.map(os => (
-                        <span
-                          key={os}
-                          className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-xs"
-                        >
-                          {t(/* i18n-dynamic */ `scriptList.${osLabels[os]}`)}
-                        </span>
-                      ))}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 text-sm text-muted-foreground">
-                    {formatLastRun(script.lastRunAt, t, timezone)}
-                  </td>
-                  <td className="px-4 py-3">
-                    {(() => {
-                      const cfg = statusConfig[script.status ?? 'active'];
-                      return (
-                        <span className={cn(
-                          'inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium',
-                          cfg.color
-                        )}>
-                          {t(/* i18n-dynamic */ `scriptList.${cfg.label}`)}
-                        </span>
-                      );
-                    })()}
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center justify-end gap-1">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onRun?.(script);
-                        }}
-                        className="inline-flex h-7 items-center gap-1 rounded-md bg-primary/10 px-2 text-xs font-medium text-primary hover:bg-primary/20 transition-colors"
-                        title={t('scriptList.actions.runTitle')}
-                      >
-                        <Play className="h-3 w-3" />
-                        {t('common:actions.run')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onEdit?.(script);
-                        }}
-                        className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
-                        title={t('scriptList.actions.editTitle')}
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </button>
-                      {onDuplicate && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onDuplicate(script);
-                          }}
-                          className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
-                          title={t('scriptList.actions.duplicateTitle')}
-                        >
-                          <Copy className="h-4 w-4" />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onDelete?.(script);
-                        }}
-                        className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted text-destructive"
-                        title={t('scriptList.actions.deleteTitle')}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {totalPages > 1 && (
-        <div className="mt-4 flex items-center justify-between">
-          <p className="text-sm text-muted-foreground">
-            {t('scriptList.pagination.showing', {
-              start: startIndex + 1,
-              end: Math.min(startIndex + pageSize, filteredScripts.length),
-              total: filteredScripts.length
-            })}
-          </p>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-              disabled={currentPage === 1}
-              title={previousPageLabel}
-              aria-label={previousPageLabel}
-              className="flex h-9 w-9 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+              className={cn(FILTER_CONTROL, 'sm:w-36')}
             >
-              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-            </button>
-            <span className="text-sm">
-              {t('scriptList.pagination.page', { page: currentPage, total: totalPages })}
-            </span>
-            <button
-              type="button"
-              onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-              disabled={currentPage === totalPages}
-              title={nextPageLabel}
-              aria-label={nextPageLabel}
-              className="flex h-9 w-9 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <ChevronRight className="h-4 w-4" aria-hidden="true" />
-            </button>
+              <option value="all">{t('provenance.allOrigins')}</option>
+              <option value="human">{t('provenance.originHuman')}</option>
+              <option value="ai_proposal">{t('provenance.originAiProposal')}</option>
+              <option value="imported">{t('provenance.originImported')}</option>
+              <option value="system">{t('provenance.originSystem')}</option>
+            </select>
           </div>
-        </div>
-      )}
+        }
+        states={{ empty: noMatch, noMatch }}
+        testId="script"
+      />
+      {element}
     </div>
   );
 }

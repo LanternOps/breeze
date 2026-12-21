@@ -8,6 +8,7 @@ import type { PrinterFleetResponse, PrinterFleetRow, PrinterUsageResponse } from
 import PrintersPage from './PrintersPage';
 import { fetchWithAuth } from '@/stores/auth';
 import { downloadBlob } from '@/lib/downloadBlob';
+import { navigateTo } from '@/lib/navigation';
 import { showToast } from '@/components/shared/Toast';
 import { row, supply, usageRow } from './printerTestFixtures';
 
@@ -15,7 +16,11 @@ vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('@/lib/downloadBlob', () => ({ downloadBlob: vi.fn() }));
 vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
-vi.mock('@/stores/orgStore', () => ({ useOrgStore: (sel: (s: unknown) => unknown) => sel({ currentOrgId: 'org-1', fetchOrganizations: vi.fn() }) }));
+vi.mock('@/stores/orgStore', () => ({
+  useOrgStore: (sel: (s: unknown) => unknown) => sel({
+    currentOrgId: 'org-1', allOrgs: false, organizations: [{ id: 'org-1', name: 'Org One' }], organizationsLoaded: true, error: null, fetchOrganizations: vi.fn(),
+  }),
+}));
 
 const scopeState: { scope: 'all' | 'org'; orgId: string | null } = { scope: 'org', orgId: 'org-1' };
 vi.mock('@/hooks/useOrgScope', () => ({
@@ -88,6 +93,7 @@ type RenderOptions = {
 function renderPage({ fleet = FLEET, usage = USAGE, fleetStatus = 200, usageStatus = 200, scope = 'org' }: RenderOptions = {}) {
   scopeState.scope = scope;
   fetchMock.mockImplementation((url: string) => {
+    if (url.startsWith('/orgs/sites/')) return Promise.resolve(res({ id: url.split('/').pop(), name: 'Site', orgId: 'org-1' }));
     if (url.startsWith('/monitoring/printers/usage')) {
       return Promise.resolve(usageStatus >= 400 ? res({ error: 'boom' }, usageStatus) : res(usage));
     }
@@ -143,11 +149,11 @@ describe('PrintersPage — supplies', () => {
   });
 
   it('reads the filters from the hash on load', async () => {
-    window.history.replaceState(window.history.state, '', `/monitoring/printers#supplies&site=${SITE_WH}`);
+    window.history.replaceState(window.history.state, '', '/monitoring/printers#supplies&state=not_monitored');
     renderPage({ fleet: FLEET });
     await screen.findByTestId('printers-card-monitored');
     expect(desktop().getAllByTestId(/^printer-row-/)).toHaveLength(1);
-    expect(screen.getByTestId('printers-filter-site')).toHaveValue(SITE_WH);
+    expect(screen.getByTestId('printers-filter-state')).toHaveValue('not_monitored');
   });
 
   it('search and the site filter narrow the rows', async () => {
@@ -157,6 +163,10 @@ describe('PrintersPage — supplies', () => {
     expect(window.location.hash).toContain('q=xerox');
     await userEvent.clear(screen.getByTestId('printers-search'));
     await userEvent.selectOptions(screen.getByTestId('printers-filter-site'), SITE_WH);
+    // Choosing a site makes it the page's scope: resolved, then asked of the API.
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(`/monitoring/printers?siteId=${SITE_WH}`));
+    expect(await screen.findByTestId('site-scope-chip')).toBeInTheDocument();
+    expect(screen.queryByTestId('printers-filter-site')).toBeNull();
     expect(desktop().getAllByTestId(/^printer-row-/)).toHaveLength(1);
     await userEvent.selectOptions(screen.getByTestId('printers-filter-state'), 'not_monitored');
     expect(screen.getByTestId('printers-no-match')).toBeInTheDocument();
@@ -519,5 +529,76 @@ describe('PrintersPage — UTC hint', () => {
     expect(screen.queryByText('Days are counted in UTC.')).not.toBeInTheDocument();
     await userEvent.click(screen.getByTestId('printers-tab-usage'));
     expect(await screen.findByText('Days are counted in UTC.')).toBeInTheDocument();
+  });
+});
+
+describe('PrintersPage — a site in the hash (#14522)', () => {
+  const siteBody = { id: SITE_HQ, name: 'HQ', orgId: 'org-1' };
+  const urls = () => fetchMock.mock.calls.map(([url]) => String(url));
+
+  function renderSite(site: Response | null, hash = `#supplies&site=${SITE_HQ}`) {
+    window.history.replaceState(window.history.state, '', `/monitoring/printers${hash}`);
+    fetchMock.mockImplementation((url: string) => {
+      if (url.startsWith('/orgs/sites/')) return Promise.resolve(site ?? res(siteBody));
+      if (url.startsWith('/monitoring/printers/usage')) return Promise.resolve(res(USAGE));
+      if (url.startsWith('/monitoring/printers')) return Promise.resolve(res(FLEET));
+      return Promise.resolve(res({}));
+    });
+    return render(<PrintersPage />);
+  }
+
+  it('asks the API for the site, after the site resolves, and shows the chip', async () => {
+    renderSite(null);
+    await screen.findByTestId('printers-card-monitored');
+    expect(urls()).toEqual([`/orgs/sites/${SITE_HQ}`, `/monitoring/printers?siteId=${SITE_HQ}`]);
+    expect(screen.getByTestId('site-scope-chip')).toHaveTextContent('Site: HQ');
+  });
+
+  it('the usage request carries the site too', async () => {
+    renderSite(null, `#usage&site=${SITE_HQ}`);
+    await waitFor(() => expect(urls().some((u) => u.startsWith('/monitoring/printers/usage'))).toBe(true));
+    const usageUrl = urls().find((u) => u.startsWith('/monitoring/printers/usage'))!;
+    expect(new URLSearchParams(usageUrl.split('?')[1]).get('siteId')).toBe(SITE_HQ);
+  });
+
+  it.each([
+    [403, 'forbidden'],
+    [404, 'notFound'],
+    [500, 'error'],
+  ] as const)('an unreadable site (HTTP %i) shows the chip state, makes no list request, keeps the key', async (status, state) => {
+    renderSite(res({ error: 'x' }, status));
+    const chip = await screen.findByTestId('site-scope-chip');
+    await waitFor(() => expect(chip).toHaveAttribute('data-status', state));
+    await act(async () => {});
+    expect(urls()).toEqual([`/orgs/sites/${SITE_HQ}`]);
+    expect(screen.queryByTestId('printers-card-monitored')).toBeNull();
+    expect(screen.queryByTestId('printers-tab-supplies')).toBeNull();
+    expect(window.location.hash).toBe(`#supplies&site=${SITE_HQ}`);
+  });
+
+  it('a malformed site key is not found, with no request at all', async () => {
+    renderSite(null, '#supplies&site=not-a-uuid');
+    expect(await screen.findByTestId('site-scope-chip')).toHaveAttribute('data-status', 'notFound');
+    await act(async () => {});
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('printers-card-monitored')).toBeNull();
+  });
+
+  it('without a site the list is requested unfiltered and no site lookup is made', async () => {
+    renderPage();
+    await screen.findByTestId('printers-card-monitored');
+    expect(urls()).toEqual(['/monitoring/printers']);
+  });
+
+  it('removing the chip pushes the hash without the site and reads the unfiltered list', async () => {
+    vi.mocked(navigateTo).mockImplementation(async (path: string) => {
+      window.location.hash = path.slice(path.indexOf('#'));
+      return 'soft';
+    });
+    renderSite(null);
+    await screen.findByTestId('printers-card-monitored');
+    await userEvent.click(screen.getByTestId('site-scope-chip-remove'));
+    await waitFor(() => expect(window.location.hash).toBe('#supplies'));
+    await waitFor(() => expect(urls()).toContain('/monitoring/printers'));
   });
 });

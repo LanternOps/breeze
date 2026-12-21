@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { seedResultShape } from '../../services/backupSeedResultSchema';
+
+export { pickSeedResult, seedResultSchema, seedResultShape, type SeedResult } from '../../services/backupSeedResultSchema';
 
 // File/snapshot timestamps come straight from the agent's OS. File mtimes in
 // particular carry a local UTC offset (e.g. Windows: ...-07:00), not a `Z`, so
@@ -86,6 +89,7 @@ export const backupBareMetalResultSchema = z.object({
 });
 
 export const backupCommandResultSchema = z.object({
+  ...seedResultShape,
   jobId: z.string().optional(),
   snapshotId: z.string().optional(),
   // CAREFUL — this field means two different things depending on what is being
@@ -110,6 +114,7 @@ export const backupCommandResultSchema = z.object({
   status: z.string().optional(),
   filesBackedUp: z.number().int().nonnegative().optional(),
   bytesBackedUp: z.number().nonnegative().refine(Number.isInteger, 'expected integer').optional(),
+  uploadedBytes: z.number().nonnegative().refine(Number.isInteger, 'expected integer').optional(),
   warning: z.string().optional(),
   // Per-file upload failures in a PARTIALLY successful run (agent-side
   // BackupJob.ErrorCount): the job completes, but N files were skipped /

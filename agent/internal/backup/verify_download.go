@@ -16,6 +16,7 @@ import (
 // VerifyOptions tunes a VerifyIntegrity or TestRestore run. The zero value
 // is valid: no progress callback and no time budget.
 type VerifyOptions struct {
+	WorkRoot string // private helper state for verification staging
 	// Progress, when set, is called on the caller's goroutine each time a
 	// manifest entry finishes (verified, failed or skipped as content-less).
 	// done counts finished entries; total is the number of manifest entries.
@@ -265,6 +266,7 @@ func downloadWithStallTimeout(ctx context.Context, provider providers.BackupProv
 	}
 	window := downloadStallWindow()
 
+	report, _ := ctx.Value(restoreByteProgress{}).(func(string, int64))
 	var received atomic.Int64
 	var lastProgress atomic.Int64 // UnixNano of the last observed progress
 	lastProgress.Store(downloadClock.Now().UnixNano())
@@ -273,6 +275,9 @@ func downloadWithStallTimeout(ctx context.Context, provider providers.BackupProv
 	defer cancel(nil)
 	fileCtx = providers.WithDownloadProgress(fileCtx, func(n int64) {
 		received.Add(n)
+		if report != nil && n > 0 {
+			report("downloading", n)
+		}
 		advanceProgress(&lastProgress, downloadClock.Now().UnixNano())
 	})
 
@@ -296,6 +301,7 @@ func downloadWithStallTimeout(ctx context.Context, provider providers.BackupProv
 			}
 			now := downloadClock.Now()
 			if size := localFileSize(localPath); size > maxSize {
+				growth := size - maxSize
 				maxSize = size
 				// A reporting provider's bytes were stamped by the callback
 				// when they landed; crediting growth again now would extend
@@ -306,6 +312,9 @@ func downloadWithStallTimeout(ctx context.Context, provider providers.BackupProv
 				// hook), so once one byte is reported, later bytes (including
 				// a fallback candidate's) are reported too.
 				if received.Load() == 0 {
+					if report != nil {
+						report("downloading", growth)
+					}
 					advanceProgress(&lastProgress, now.UnixNano())
 				}
 			}

@@ -543,4 +543,17 @@ describe('outcomes recorded through the service (breeze_app, org context)', () =
     expect(after).not.toBeNull();
     expect(Math.abs(Date.now() - after!.getTime())).toBeLessThan(10_000);
   }, T);
+
+  it('#14083: a follow-up draft send (first response already stamped) moves updated_at', async () => {
+    const s = await seedService();
+    await q(sql`UPDATE tickets SET updated_at = now() - interval '1 hour', first_response_at = now() - interval '1 hour'
+      WHERE id = ${s.ticketId}::uuid`);
+    const updatedAt = async () =>
+      (await q<{ at: string }>(sql`SELECT updated_at::text AS at FROM tickets WHERE id = ${s.ticketId}::uuid`))[0]!.at;
+    const before = await updatedAt();
+    const draftId = await s.seedDraft('reply', 'Following up');
+    const { firstResponseStamped } = await withDbAccessContext(s.ctx, () => sendTicketDraft(s.ticketId, draftId, undefined, s.actor));
+    expect(firstResponseStamped).toBe(false);
+    expect(await updatedAt() > before).toBe(true);
+  }, T);
 });

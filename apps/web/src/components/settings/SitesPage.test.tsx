@@ -2,8 +2,9 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SitesPage from './SitesPage';
-import { decodeFilterFromHash } from '../devices/filterUrl';
-import { readDeviceClassFromHash } from '../devices/deviceClassFilter';
+import { parseListHash } from '../shared/list/useListHashState';
+const decodeFilterFromHash = (hash: string) => parseListHash(hash).filter;
+const readDeviceClassFromHash = (hash: string) => parseListHash(hash).cls;
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore, type Organization } from '../../stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
@@ -117,26 +118,19 @@ describe('SitesPage (#9794)', () => {
     expect(String(listCalls()[0]![0])).toBe('/orgs/sites?page=1&limit=100');
   });
 
-  it('Edit in fleet view writes to the row\'s own org, not the (null) ambient scope', async () => {
+  it('Edit navigates to the site record on its Details tab and does not open the edit modal', async () => {
     granted.add('sites:write');
     serveSites([SITE_A, SITE_B]);
-    fetchMock.mockImplementation(async (input, init) => {
-      const method = (init as RequestInit | undefined)?.method;
-      if (method === 'PATCH') return jsonResponse({});
-      return jsonResponse({ data: [SITE_A, SITE_B] });
-    });
     render(<SitesPage />);
     await screen.findByTestId(`sites-row-${SITE_B.id}`);
+    vi.mocked(navigateTo).mockClear();
 
     fireEvent.click(screen.getByTestId(`site-${SITE_B.id}-menu`));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
-    fireEvent.change(await screen.findByLabelText('Site name'), { target: { value: 'Renamed' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
-    await waitFor(() => expect(fetchMock.mock.calls.some(([, i]) => (i as RequestInit | undefined)?.method === 'PATCH')).toBe(true));
-    const patch = fetchMock.mock.calls.find(([, i]) => (i as RequestInit | undefined)?.method === 'PATCH')!;
-    expect(patch[0]).toBe(`/orgs/sites/${SITE_B.id}`);
-    expect((patch[1] as { orgIdOverride?: string }).orgIdOverride).toBe(ORG_B);
+    expect(navigateTo).toHaveBeenCalledWith(`/settings/sites/${SITE_B.id}#details`);
+    expect(screen.queryByLabelText('Site name')).toBeNull();
+    expect(fetchMock.mock.calls.some(([, i]) => (i as RequestInit | undefined)?.method === 'PATCH')).toBe(false);
   });
 
   it('hides Add site, Edit and Delete without sites:write', async () => {
@@ -198,7 +192,7 @@ describe('SitesPage (#9794)', () => {
     const link = (await screen.findAllByTestId(`sites-device-count-link-${SITE_B.id}`))[0]!;
     expect(link).toHaveTextContent('5');
     const href = link.getAttribute('href')!;
-    expect(href.startsWith(`/devices#orgId=${ORG_B}&deviceClass=agent&filtersV2=`)).toBe(true);
+    expect(href.startsWith(`/devices#orgId=${ORG_B}&filters=`)).toBe(true);
     const hash = href.slice(href.indexOf('#'));
     expect(decodeFilterFromHash(hash)).toEqual({
       operator: 'AND',

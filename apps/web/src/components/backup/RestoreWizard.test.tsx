@@ -1,9 +1,13 @@
+import { StrictMode } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import RestoreWizard from './RestoreWizard';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth } from '../../stores/auth';
+
+const scrollWithinNearest = vi.hoisted(() => vi.fn<typeof import('@/lib/scrollWithin').scrollWithinNearest>(() => true));
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
 
 const authState = vi.hoisted(() => ({ user: { mfaEnabled: true } as { mfaEnabled?: boolean } | null }));
 vi.mock('../../stores/auth', () => ({
@@ -28,6 +32,152 @@ describe('RestoreWizard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     authState.user = { mfaEnabled: true };
+  });
+
+  describe('partial restore', () => {
+    const complete = { id: 'full', deviceId: 'a', label: 'Complete copy' };
+    const partial = { id: 'part', deviceId: 'a', label: 'Earlier', coverageKind: 'seed_checkpoint' };
+    const other = { id: 'other', deviceId: 'b', label: 'Other device' };
+    const click = (name: RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+    const posts = () => fetchMock.mock.calls
+      .filter(([url, init]) => url === '/backup/restore' && init?.method === 'POST')
+      .map(([, init]) => JSON.parse(String(init?.body)));
+
+    beforeEach(() => {
+      fetchMock.mockImplementation(async input => {
+        if (input === '/backup/snapshots') return makeJsonResponse({ data: [complete, partial, other] });
+        if (String(input).endsWith('/browse')) {
+          return makeJsonResponse({ data: [{ name: 'report.txt', path: '/report.txt', type: 'file' }] });
+        }
+        if (input === '/backup/restore') return makeJsonResponse({ id: 'job', status: 'pending' });
+        return makeJsonResponse({ data: [] });
+      });
+    });
+
+    async function pickFile() {
+      click(/Select files/i);
+      fireEvent.click(await screen.findByRole('checkbox', { name: /report.txt/ }));
+    }
+
+    it.each(['snapshot', 'device', 'submit'])('keeps the scope after a manual pick or deep link (%s)', async action => {
+      render(<RestoreWizard initialSnapshotId={action === 'device' ? 'part' : undefined} />);
+      const select = await screen.findByTestId('restore-device-select');
+      if (action !== 'device') {
+        fireEvent.change(select, { target: { value: 'a' } });
+        click(/Earlier/);
+      }
+      await pickFile();
+      if (action !== 'submit') {
+        click(/Select snapshot/i);
+        if (action === 'device') {
+          fireEvent.change(screen.getByTestId('restore-device-select'), { target: { value: 'b' } });
+        } else {
+          click(/Complete copy/);
+        }
+        click(/Review/i);
+        expect(screen.getByRole('button', { name: /Start restore/i })).toBeDisabled();
+        expect(posts()).toEqual([]);
+        if (action === 'device') {
+          await pickFile();
+        } else {
+          click(/Restore type/i);
+          fireEvent.click(screen.getByTestId('restore-type-full'));
+        }
+      }
+      click(/Review/i);
+      click(/Start restore/i);
+      await screen.findByTestId('restore-success-banner');
+      expect(posts()).toEqual([expect.objectContaining({
+        snapshotId: action === 'submit' ? 'part' : action === 'device' ? 'other' : 'full',
+        restoreType: action === 'snapshot' ? 'full' : 'selective',
+        selectedPaths: action === 'snapshot' ? [] : ['/report.txt'],
+      })]);
+    });
+
+    it('blocks Start when a second list response replaces the partial selection', async () => {
+      let resolveList!: (response: Response) => void;
+      const reload = new Promise<Response>(resolve => { resolveList = resolve; });
+      fetchMock.mockImplementation(async input => {
+        if (input === '/backup/snapshots') return reload;
+        if (String(input).endsWith('/browse')) {
+          return makeJsonResponse({ data: [{ name: 'report.txt', path: '/report.txt', type: 'file' }] });
+        }
+        return makeJsonResponse({ data: [] });
+      }).mockResolvedValueOnce(makeJsonResponse({ data: [partial, complete] }));
+      // StrictMode runs the mount effect twice, giving us two real list reads.
+      render(<StrictMode><RestoreWizard /></StrictMode>);
+      await screen.findByTestId('seed-restore-notice');
+      await pickFile();
+      click(/Review/i);
+      expect(screen.getByRole('button', { name: /Start restore/i })).toBeEnabled();
+      await act(async () => resolveList(makeJsonResponse({ data: [complete] })));
+      expect(screen.getByTestId('restore-review-snapshot')).toHaveTextContent('Complete copy');
+      expect(screen.getByRole('button', { name: /Start restore/i })).toBeDisabled();
+    });
+  });
+
+  it('keeps an older incomplete backup marked without a matching series', async () => {
+    fetchMock.mockImplementation(async input => {
+      if (input === '/backup/snapshots') return makeJsonResponse({ data: [
+        { id: 'old', deviceId: 'dev', label: 'Old', coverageKind: 'seed_checkpoint', bareMetalRestorable: true },
+      ] });
+      if (String(input).includes('seed-series')) return makeJsonResponse({}, false);
+      return makeJsonResponse({ data: [] });
+    });
+    render(<RestoreWizard />);
+    expect(await screen.findByTestId('seed-restore-notice')).toHaveTextContent('Incomplete backup');
+    expect(screen.queryByTestId('seed-folders-toggle')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
+    expect(screen.getByTestId('restore-type-full')).toBeDisabled();
+  });
+
+  it('marks incomplete backups and keeps the newer complete snapshot first', async () => {
+    fetchMock.mockImplementation(async input => {
+      if (input === '/backup/snapshots') return makeJsonResponse({ data: [
+        { id: 'new', deviceId: 'dev', label: 'Newest' },
+        { id: 'part', deviceId: 'dev', label: 'Earlier', coverageKind: 'seed_checkpoint' },
+      ] });
+      if (input === '/backup/seed-series/series/outstanding') {
+        return makeJsonResponse({ pendingRoots: ['/<img src=x>'], pendingRootsTruncated: true });
+      }
+      if (input === '/backup/seed-series?deviceId=dev') return makeJsonResponse({ data: [
+        { baseSnapshotDbId: 'new', lastAdvanceAt: null },
+        { id: 'series', baseSnapshotDbId: 'part', lastAdvanceAt: '2026-10-20T10:00:00Z', outstandingFiles: 7 },
+      ] });
+      return makeJsonResponse({ data: [] });
+    });
+    render(<RestoreWizard />);
+    const partial = await screen.findByRole('button', { name: /Earlier.*Incomplete backup/ });
+    expect(screen.queryByTestId('seed-restore-notice')).toBeNull();
+    fireEvent.click(partial);
+    expect(await screen.findByText('Files that could not be backed up (7)')).toBeTruthy();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/outstanding'))).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Folders not yet backed up' }));
+    expect(screen.getByTestId('seed-folders-loading')).toBeTruthy();
+    expect((await screen.findByText('/<img src=x>')).tagName).toBe('LI');
+    expect(screen.getByRole('list', { name: 'Folders not yet backed up' })).toHaveAttribute('tabindex', '0');
+    expect(screen.getByTestId('seed-folders-truncated')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
+    expect(screen.getByRole('button', { name: /Full restore/i })).toBeDisabled();
+    expect(screen.getByTestId('seed-restore-notice').textContent).toContain('Only listed files');
+    fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
+    expect(screen.getByTestId('restore-wizard-current-dir')).toBeTruthy();
+  });
+
+  it.each([
+    ['checkpoint_not_ready', 'This checkpoint is not ready'],
+    ['checkpoint_selective_only', 'Only listed files'],
+  ])('explains a server refusal for an unmarked checkpoint %s', async (code, reason) => {
+    fetchMock.mockImplementation(async input => {
+      if (input === '/backup/snapshots') return makeJsonResponse({ data: [{ id: 'old', label: 'Earlier' }] });
+      if (input === '/backup/restore') return makeJsonResponse({ code, error: 'Server refusal' }, false, 409);
+      return makeJsonResponse({ data: [] });
+    });
+    render(<RestoreWizard />);
+    await screen.findByText('Earlier');
+    for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Start restore/i }));
+    expect((await screen.findByTestId('restore-refusal')).textContent).toContain(reason);
   });
 
   it('shows restore history and renders the latest restore job after creation', async () => {
@@ -121,11 +271,10 @@ describe('RestoreWizard', () => {
     expect(screen.getByText(/pending/i)).toBeTruthy();
 
     // "View progress" takes the operator to the Latest restore job panel.
-    const scrollIntoView = vi.fn();
-    Element.prototype.scrollIntoView = scrollIntoView;
     fireEvent.click(screen.getByRole('button', { name: /View progress/i }));
-    expect(scrollIntoView).toHaveBeenCalledTimes(1);
-    expect(scrollIntoView.mock.contexts[0]).toBe(screen.getByTestId('restore-latest-job'));
+    expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
+    expect(scrollWithinNearest.mock.calls[0][0]).toBe(screen.getByTestId('restore-latest-job'));
+    expect(scrollWithinNearest).toHaveBeenCalledWith(screen.getByTestId('restore-latest-job'), { block: 'start', behavior: 'smooth' });
   });
 
   it('asks for confirmation before restoring a backup without an integrity attestation, then resubmits', async () => {
@@ -346,6 +495,21 @@ describe('RestoreWizard', () => {
     const hints = screen.getAllByTestId('snapshot-second-factor-hint');
     expect(hints).toHaveLength(1);
     expect(hints[0].textContent).toBe('Needs second factor');
+  });
+
+  it('keeps the helper detail in the latest restore and its history row', async () => {
+    fetchMock.mockImplementation(async (input) => {
+      if (String(input) === '/backup/restore?limit=6') {
+        return makeJsonResponse({ data: [{
+          id: 'restore-1', snapshotId: 'snap-1', deviceId: 'device-1', restoreType: 'full', status: 'failed',
+          createdAt: '2026-03-31T11:00:00.000Z', updatedAt: '2026-03-31T11:05:00.000Z',
+          errorSummary: 'Session ended', resultDetails: { errorDetail: 'Restore detail' },
+        }] });
+      }
+      return makeJsonResponse({ data: [{ id: 'snap-1', label: 'Server snapshot' }] });
+    });
+    render(<RestoreWizard />);
+    expect(await screen.findAllByText('Restore detail')).toHaveLength(2);
   });
 
   it('leads the Latest restore job panel with device and restore type; the command id is behind a copy control (#9626)', async () => {

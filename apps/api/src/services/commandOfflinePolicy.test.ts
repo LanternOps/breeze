@@ -12,6 +12,8 @@ import {
   deliveryTtlMs,
   resolveOfflinePolicy,
 } from './commandOfflinePolicy';
+import { POWER_STATE_BARRIER_TYPES, REVALIDATION_REQUIRED_TYPES } from './commandClaimEligibility';
+import { RESTART_COMMAND_TYPES } from '@breeze/shared';
 
 describe('commandOfflinePolicy registry (#5128 W1)', () => {
   afterEach(() => {
@@ -224,6 +226,21 @@ describe('commandOfflinePolicy registry (#5128 W1)', () => {
     expect(deliveryTtlMs('live_only')).toBe(15 * 60 * 1000);
   });
 
+  // #14130: verify_packages queues like patch_scan (a re-check can wait for the
+  // device), repair_package like install_patches; both stay partner-trust gated.
+  it('registers verify_packages and repair_package with the patch commands (#14130)', () => {
+    expect(CommandTypes.VERIFY_PACKAGES).toBe('verify_packages');
+    expect(CommandTypes.REPAIR_PACKAGE).toBe('repair_package');
+    expect(EXPLICITLY_CLASSIFIED_COMMAND_TYPES).toContain('verify_packages');
+    expect(EXPLICITLY_CLASSIFIED_COMMAND_TYPES).toContain('repair_package');
+    expect(defaultOfflinePolicy('verify_packages')).toEqual(defaultOfflinePolicy(CommandTypes.PATCH_SCAN));
+    expect(defaultOfflinePolicy('repair_package')).toEqual(defaultOfflinePolicy(CommandTypes.INSTALL_PATCHES));
+    for (const type of ['verify_packages', 'repair_package']) {
+      expect(GATED_COMMAND_TYPES).toContain(type);
+      expect(LIFECYCLE_COMMAND_TYPES).not.toContain(type);
+    }
+  });
+
   it('registers notify_user as a standard queueable type and keeps it partner-trust gated (#8293)', () => {
     expect(Object.values(CommandTypes)).toContain('notify_user');
     expect(EXPLICITLY_CLASSIFIED_COMMAND_TYPES).toContain('notify_user');
@@ -244,6 +261,24 @@ describe('commandOfflinePolicy registry (#5128 W1)', () => {
     // is GATED like notify_user and never a lifecycle type (decision T2).
     expect(GATED_COMMAND_TYPES).toContain('pam_request_notify');
     expect(LIFECYCLE_COMMAND_TYPES).not.toContain('pam_request_notify');
+  });
+
+  it('queues lock for an offline device for 15 minutes only, without joining the power-state barrier (#14375)', () => {
+    // Owner ruling: a lock is only useful now. It waits 15 minutes for an
+    // offline device and then expires, never 24 hours like reboot.
+    expect(COMMAND_OFFLINE_POLICY_REGISTRY.lock).toBe('live_only');
+    expect(defaultOfflinePolicy('lock')).toEqual({ kind: 'queue', deliverWithinMs: 15 * 60 * 1000 });
+    expect(defaultOfflinePolicy('lock')).not.toEqual(defaultOfflinePolicy('reboot'));
+    expect(EXPLICITLY_CLASSIFIED_COMMAND_TYPES).toContain('lock');
+    // Lock is not a restart: it must not be held behind in-flight work, nor
+    // hold other work, at claim.
+    expect(POWER_STATE_BARRIER_TYPES.has('lock')).toBe(false);
+    expect(RESTART_COMMAND_TYPES as readonly string[]).not.toContain('lock');
+    // Same partner-trust class as reboot.
+    expect(GATED_COMMAND_TYPES).toContain('lock');
+    expect(GATED_COMMAND_TYPES).toContain('reboot');
+    // Same claim-time authority re-check as reboot.
+    expect(REVALIDATION_REQUIRED_TYPES.has('lock')).toBe(true);
   });
 
   it('registers the endpoint chat types as live (never queued for an offline device) (#8743)', () => {

@@ -9,6 +9,8 @@ import { fetchWithAuth } from "../../stores/auth";
 const softwareRuleSchema = z.object({
   name: z.string().min(1, "Software name is required").max(500),
   vendor: z.string().max(200).optional().or(z.literal("")),
+  // Blocklist only: uninstall the title wherever this list finds it (keep removing).
+  autoRemove: z.boolean().optional(),
   minVersion: z.string().max(100).optional().or(z.literal("")),
   maxVersion: z.string().max(100).optional().or(z.literal("")),
   reason: z.string().max(1000).optional().or(z.literal("")),
@@ -16,6 +18,11 @@ const softwareRuleSchema = z.object({
   // policy has something concrete to install (#5509). Empty string = no
   // link, matching the other optional string fields' convention above.
   catalogId: z.string().optional().or(z.literal("")),
+  // Allowlist only: permit the title where installed, require it nowhere.
+  permittedOnly: z.boolean().optional(),
+  // Hidden pass-through (no UI): a name taken from inventory is matched
+  // literally. Kept in the schema so a load and save does not strip it.
+  literalName: z.boolean().optional(),
 });
 const policyFormSchema = z.object({
   name: z.string().min(1, "Policy name is required").max(200),
@@ -65,6 +72,9 @@ type PolicyFormProps = {
    *  not load it", not "this org has no catalog items" — the two must not look
    *  alike, or the authoring warning blames the operator for a broken feed. */
   catalogUnavailable?: boolean;
+  /** True when the person holds devices.execute, which turning on "Uninstall
+   *  when found" needs. UX only: the server re-checks. */
+  canArmRemoval?: boolean;
 };
 export default function PolicyForm({
   onSubmit,
@@ -76,6 +86,7 @@ export default function PolicyForm({
   policyId,
   catalogItems = [],
   catalogUnavailable = false,
+  canArmRemoval = false,
 }: PolicyFormProps) {
   useTranslation("policies");
   const {
@@ -83,6 +94,8 @@ export default function PolicyForm({
     handleSubmit,
     control,
     watch,
+    getValues,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<PolicyFormValues>({
     resolver: zodResolver(policyFormSchema) as never,
@@ -112,6 +125,7 @@ export default function PolicyForm({
     control,
     name: "software",
   });
+  const [permittedCleared, setPermittedCleared] = useState(false);
   const watchMode = watch("mode");
   const watchEnforceMode = watch("enforceMode");
   const watchAutoInstall = watch("autoInstall");
@@ -238,7 +252,24 @@ export default function PolicyForm({
           <select
             id="policy-mode"
             className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-            {...register("mode")}
+            {...register("mode", {
+              onChange: (event: { target: { value: string } }) => {
+                if (event.target.value === "allowlist") {
+                  setPermittedCleared(false);
+                  return;
+                }
+                // "Permitted, not required" only exists on allowlist rules.
+                const rules = getValues("software") ?? [];
+                let cleared = false;
+                rules.forEach((rule, i) => {
+                  if (rule?.permittedOnly) {
+                    cleared = true;
+                    setValue(`software.${i}.permittedOnly`, false);
+                  }
+                });
+                setPermittedCleared(cleared);
+              },
+            })}
           >
             <option value="blocklist">
               {i18n.t("policies:software.policyForm.blocklist")}
@@ -357,6 +388,63 @@ export default function PolicyForm({
                       </option>
                     ))}
                   </select>
+                  {watchMode === "blocklist" && (
+                    <div className="sm:col-span-2 md:col-span-6">
+                      <label className="flex items-center gap-2 text-xs">
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 rounded border-border"
+                          data-testid={`policy-rule-auto-remove-${index}`}
+                          disabled={
+                            !canArmRemoval && !watchSoftware[index]?.autoRemove
+                          }
+                          aria-describedby={
+                            !canArmRemoval
+                              ? `policy-rule-auto-remove-reason-${index}`
+                              : undefined
+                          }
+                          {...register(`software.${index}.autoRemove`)}
+                        />
+                        <span>
+                          {i18n.t("policies:software.policyForm.autoRemove")}
+                          <span className="ml-1 text-muted-foreground">
+                            {i18n.t(
+                              "policies:software.policyForm.autoRemoveHelp",
+                            )}
+                          </span>
+                        </span>
+                      </label>
+                      {/* Shown on an armed rule too: editing its name, vendor
+                          or versions re-arms it, which also needs execute. */}
+                      {!canArmRemoval && (
+                        <p
+                          id={`policy-rule-auto-remove-reason-${index}`}
+                          data-testid={`policy-rule-auto-remove-reason-${index}`}
+                          className="text-xs text-muted-foreground"
+                        >
+                          {i18n.t("errors:ARM_REMOVE_EXECUTE_DENIED")}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  {watchMode === "allowlist" && (
+                    <label className="flex items-center gap-2 text-xs sm:col-span-2 md:col-span-6">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 rounded border-border"
+                        data-testid={`policy-rule-permitted-${index}`}
+                        {...register(`software.${index}.permittedOnly`)}
+                      />
+                      <span>
+                        {i18n.t("policies:software.policyForm.permittedOnly")}
+                        <span className="ml-1 text-muted-foreground">
+                          {i18n.t(
+                            "policies:software.policyForm.permittedOnlyHelp",
+                          )}
+                        </span>
+                      </span>
+                    </label>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -387,6 +475,15 @@ export default function PolicyForm({
               )}
             </p>
           </div>
+        )}
+
+        {permittedCleared && watchMode !== "allowlist" && (
+          <p
+            className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700"
+            data-testid="policy-permitted-cleared-note"
+          >
+            {i18n.t("policies:software.policyForm.permittedOnlyCleared")}
+          </p>
         )}
 
         {catalogUnavailable && (

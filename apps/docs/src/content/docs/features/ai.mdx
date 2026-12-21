@@ -191,7 +191,9 @@ When an approved Microsoft 365 **password reset** executes this way, the request
 
 ### Rate limits
 
-Many tools have a per-tool sliding window rate limit. Requests that exceed the limit are rejected and logged in the **Rejection & Denial Log**. Read-only or lower-risk tools not listed here (for example `get_user_experience_metrics`, `query_backups`, `get_backup_status`, `browse_snapshots`, `create_incident`, `get_incident_timeline`, `generate_incident_report`, and `list_playbooks`) currently have no rate limit.
+Many tools have a per-tool sliding window rate limit. Requests that exceed the limit are rejected and logged in the **Rejection & Denial Log**. Read-only or lower-risk tools not listed here (for example `get_user_experience_metrics`, `get_backup_status`, `browse_snapshots`, `create_incident`, `get_incident_timeline`, `generate_incident_report`, and `list_playbooks`) currently have no rate limit.
+
+When you ask which files a first backup left out, each user can read up to two checkpoints per organization every five minutes. `query_backups` and the backup API share this limit. If you reach it, the tool tells you how many seconds to wait. Checking progress does not count.
 
 | Tool | Limit | Window |
 |---|---|---|
@@ -501,7 +503,7 @@ The AI assistant can query, manage, and operate backups, disaster recovery plans
 
 | Tool | Tier | Description |
 |------|------|-------------|
-| `query_backups` | 1 | List backup configurations, jobs, and policies |
+| `query_backups` | 1 | List backup configurations, jobs, and policies. Check first backups in progress, see which have stalled, and find files left out of the latest checkpoint and why. |
 | `get_backup_status` | 1 | Health summary for a device or organization (active configs, job counts, storage totals) |
 | `browse_snapshots` | 1 | List available snapshots for a device with timestamps, sizes, and expiration |
 | `query_hyperv_vms` | 1 | List Hyper-V VMs on a device |
@@ -747,7 +749,7 @@ The dashboard includes a slide-out documentation panel that opens the correct do
 | Devices | Device management docs |
 | Configuration Policies | Policy docs |
 
-The help panel coordinates with the AI chat sidebar — opening one closes the other. When the AI assistant references documentation in a chat response, the links open directly in the help panel instead of a new browser tab.
+The help panel shares the dock with Breeze AI and Ticket reply, and the dock shows one of them at a time. When the AI assistant references documentation in a chat response, the links open directly in the help panel instead of a new browser tab.
 
 ### AI Documentation Search
 

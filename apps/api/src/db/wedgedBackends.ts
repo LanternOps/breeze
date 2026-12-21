@@ -525,3 +525,46 @@ export async function terminateBackends(pids: number[]): Promise<number[]> {
     },
   );
 }
+
+/**
+ * One backend, identified beyond its pid (#14533 round 4): its start and the
+ * start of the transaction it was in, as whole microseconds since the epoch
+ * (text, as read by `(extract(epoch from …) * 1000000)::bigint::text`).
+ */
+export interface BackendTransactionIdentity {
+  pid: number;
+  backendStartUs: string;
+  xactStartUs: string;
+}
+
+/**
+ * Terminates the backend only while it is still the same backend in the same
+ * transaction. A bare pid may by then be another session's (pid reuse), and a
+ * pooled connection whose transaction ended may already run someone else's.
+ */
+export const TERMINATE_BACKEND_IF_UNCHANGED_SQL = `
+  select pg_terminate_backend(pid) as signalled
+    from pg_stat_activity
+   where pid = $1
+     and (extract(epoch from backend_start) * 1000000)::bigint = $2::bigint
+     and (extract(epoch from xact_start) * 1000000)::bigint = $3::bigint
+`;
+
+/**
+ * Side-client terminator for one backend, conditional on its identity (see
+ * TERMINATE_BACKEND_IF_UNCHANGED_SQL). True when the signal was sent; false
+ * when no backend matched (it ended, or the pid or connection moved on).
+ */
+export async function terminateBackendIfUnchanged(identity: BackendTransactionIdentity): Promise<boolean> {
+  return withSideClient(
+    WEDGED_BACKEND_RECLAIM_APPLICATION_NAME,
+    getWedgedBackendReclaimTimeoutMs(),
+    async (sql) => {
+      const rows = await sql.unsafe(
+        TERMINATE_BACKEND_IF_UNCHANGED_SQL,
+        [identity.pid, identity.backendStartUs, identity.xactStartUs],
+      );
+      return (rows as unknown as { signalled: boolean }[]).some((row) => row.signalled === true);
+    },
+  );
+}

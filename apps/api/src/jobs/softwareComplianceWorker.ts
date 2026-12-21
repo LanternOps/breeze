@@ -21,11 +21,13 @@ import { getBullMQConnection } from '../services/redis';
 import {
   evaluateSoftwareInventoryDetailed,
   evaluateSoftwarePolicyArming,
+  matchArmedUninstallViolations,
   getSoftwareInventoryByDeviceIds,
   normalizeSoftwarePolicyRules,
   recordSoftwarePolicyAudit,
   upsertSoftwareComplianceStatuses,
   SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS,
+  SOFTWARE_POLICY_UNINSTALL_AUDIT_ACTIONS,
   withStableViolationTimestamps,
   type SoftwarePolicyComplianceStatus,
   type SoftwarePolicyInstallRemediationStatus,
@@ -51,6 +53,7 @@ import {
 import {
   resolveInstallRemediationMaxAttempts,
   resolveInstallRemediationMaxPerPass,
+  resolveUninstallRemediationMaxAttempts,
 } from '../services/softwareInstallRemediationKnobs';
 import { captureException } from '../services/sentry';
 import { attachWorkerObservability } from './workerObservability';
@@ -117,6 +120,8 @@ type ExistingComplianceState = {
   installRemediationStatus: SoftwarePolicyInstallRemediationStatus | null;
   lastInstallRemediationAttempt: Date | null;
   installRemediationAttempts: number;
+  // #14640 W1: the uninstall verb's consecutive counter.
+  uninstallRemediationAttempts: number;
 };
 
 function parseComplianceStatus(value: unknown): SoftwarePolicyComplianceStatus {
@@ -133,15 +138,16 @@ function parseRemediationStatus(value: unknown): SoftwarePolicyRemediationStatus
     || value === 'in_progress'
     || value === 'completed'
     || value === 'failed'
+    || value === 'gave_up'
   ) {
     return value;
   }
   return null;
 }
 
-/** Superset of parseRemediationStatus: the install axis adds two terminal states. */
+/** Superset of parseRemediationStatus: the install axis adds 'skipped'. */
 function parseInstallRemediationStatus(value: unknown): SoftwarePolicyInstallRemediationStatus | null {
-  if (value === 'gave_up' || value === 'skipped') return value;
+  if (value === 'skipped') return value;
   return parseRemediationStatus(value);
 }
 
@@ -174,6 +180,7 @@ async function readComplianceStateByDevice(
         installRemediationStatus: softwareComplianceStatus.installRemediationStatus,
         lastInstallRemediationAttempt: softwareComplianceStatus.lastInstallRemediationAttempt,
         installRemediationAttempts: softwareComplianceStatus.installRemediationAttempts,
+        uninstallRemediationAttempts: softwareComplianceStatus.uninstallRemediationAttempts,
       })
       .from(softwareComplianceStatus)
       .where(and(
@@ -191,6 +198,7 @@ async function readComplianceStateByDevice(
         installRemediationStatus: parseInstallRemediationStatus(row.installRemediationStatus),
         lastInstallRemediationAttempt: row.lastInstallRemediationAttempt,
         installRemediationAttempts: parseAttemptCount(row.installRemediationAttempts),
+        uninstallRemediationAttempts: parseAttemptCount(row.uninstallRemediationAttempts),
       });
     }
   }
@@ -914,8 +922,8 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
   // Contract D11: ONE arming truth, shared with softwareRemediationWorker.ts and
   // the AI compliance tool. Evaluated once per pass — the policy row cannot
   // change mid-loop, and the generation gate above already refused a job whose
-  // policy was edited after enqueue.
-  const uninstallArming = evaluateSoftwarePolicyArming(policy, 'uninstall');
+  // policy was edited after enqueue. The uninstall verb is armed per rule
+  // (matchArmedUninstallViolations, in the device loop, #8959 W4a).
   const installArming = evaluateSoftwarePolicyArming(policy, 'install');
   const existingByDevice = await readComplianceStateByDevice(policy.id, deviceIds);
 
@@ -1011,6 +1019,9 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
   // load (contract D5); the cap is per policy per pass by definition.
   const installMaxPerPass = resolveInstallRemediationMaxPerPass();
   const installMaxAttempts = resolveInstallRemediationMaxAttempts();
+  // #14640 W1: the uninstall attempt limit, read per pass like the knobs above
+  // (it is a per-device limit, not a per-pass cap).
+  const uninstallMaxAttempts = resolveUninstallRemediationMaxAttempts();
   const installTargets: InstallRemediationTarget[] = [];
   const complianceUpserts: Parameters<typeof upsertSoftwareComplianceStatuses>[0] = [];
 
@@ -1069,7 +1080,7 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
       );
       const status = violationsWithStableTimestamps.length > 0 ? 'violation' : 'compliant';
 
-      let remediationStatus: 'none' | 'pending' | 'in_progress' | 'completed' | 'failed' | undefined;
+      let remediationStatus: SoftwarePolicyRemediationStatus | undefined;
       if (status === 'compliant') {
         if (
           existing?.remediationStatus
@@ -1195,6 +1206,79 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
       }
       // ---- end install verb -------------------------------------------------
 
+      // ---- The uninstall verb -------------------------------------------------
+      // Two INDEPENDENT gates over the same violation set (spec §2). A policy
+      // may arm both, one, or neither, and a device may be queued for both
+      // verbs in one pass: removing an unauthorised app and installing a
+      // required one are not in conflict.
+      //
+      // #14640 W1 (spec OD-7: 5 attempts, then gave_up): a consecutive-attempt limit, as the install verb has.
+      // The counter is added to by the remediation worker on each automatic
+      // dispatch; this pass resets it and decides the give-up.
+      // #8959 W4a: armed per rule. With automatic uninstall off on the policy,
+      // only the titles of its armed `autoRemove` rules count; a protected
+      // title (the Breeze agent, Breeze Assist) never does, so it is never
+      // queued and never uses up the attempt budget.
+      const armedUnauthorized = matchArmedUninstallViolations(policy, normalizedRules, violationsWithStableTimestamps);
+      const uninstallAxisArmed = armedUnauthorized.length > 0;
+      let uninstallRemediationAttempts: number | undefined;
+      if (!uninstallAxisArmed) {
+        // Nothing armed to remove any more (removed, or the policy disarmed):
+        // a recurrence starts with a full budget, and a give-up is over. A
+        // compliant device already settled 'gave_up' to 'completed' above.
+        if ((existing?.uninstallRemediationAttempts ?? 0) > 0) {
+          uninstallRemediationAttempts = 0;
+        }
+        if (existing?.remediationStatus === 'gave_up' && remediationStatus === undefined) {
+          remediationStatus = 'none';
+        }
+      } else {
+        const attempts = existing?.uninstallRemediationAttempts ?? 0;
+        const previous = existing?.remediationStatus ?? null;
+        // An attempt still in flight is waited for first, so the give-up
+        // carries the last attempt's result and a late result cannot undo it.
+        const inFlight = previous === 'pending' || previous === 'in_progress';
+        if (!inFlight && attempts >= uninstallMaxAttempts) {
+          remediationStatus = 'gave_up';
+          recordSoftwareRemediationDecision('attempts_exhausted');
+          // Audit the give-up ONCE, on the transition (as the install verb does).
+          if (previous !== 'gave_up') {
+            fireAudit({
+              orgId: policy.orgId ?? orgByDevice.get(deviceId) ?? null,
+              partnerId: policy.partnerId,
+              policyId: policy.id,
+              deviceId,
+              action: SOFTWARE_POLICY_UNINSTALL_AUDIT_ACTIONS.gaveUp,
+              actor: 'system',
+              details: {
+                policyName: policy.name,
+                attempts,
+                maxAttempts: uninstallMaxAttempts,
+              },
+            });
+          }
+        } else {
+          const remediationDecision = shouldQueueAutoRemediation({
+            // Grace runs from the earliest ARMED violation's detection.
+            violations: armedUnauthorized,
+            violationType: 'unauthorized',
+            previousRemediationStatus: previous,
+            lastRemediationAttempt: existing?.lastRemediationAttempt ?? null,
+            now,
+            gracePeriodHours: remediationOptions.gracePeriodHours,
+            cooldownMinutes: remediationOptions.cooldownMinutes,
+          });
+
+          if (remediationDecision.queue) {
+            remediationTargets.add(deviceId);
+            recordSoftwareRemediationDecision('queued');
+          } else {
+            recordSoftwareRemediationDecision(remediationDecision.reason ?? 'skipped');
+          }
+        }
+      }
+      // ---- end uninstall verb -----------------------------------------------
+
       complianceUpserts.push({
         deviceId,
         policyId: policy.id,
@@ -1204,6 +1288,7 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
         remediationStatus,
         installRemediationStatus,
         installRemediationAttempts,
+        uninstallRemediationAttempts,
         // undefined when the bridge failed: leave the stored list alone.
         serviceWatches: bridgeUnavailable ? undefined : serviceWatches,
       });
@@ -1225,32 +1310,6 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
             violationCount: violationsWithStableTimestamps.length,
           },
         });
-
-        // Two INDEPENDENT gates over the same violation set (spec §2). A policy
-        // may arm both, one, or neither, and a device may be queued for both
-        // verbs in one pass — removing an unauthorised app and installing a
-        // required one are not in conflict.
-        if (
-          uninstallArming.armed
-          && violationsWithStableTimestamps.some((violation) => violation.type === 'unauthorized')
-        ) {
-          const remediationDecision = shouldQueueAutoRemediation({
-            violations: violationsWithStableTimestamps,
-            violationType: 'unauthorized',
-            previousRemediationStatus: existing?.remediationStatus ?? null,
-            lastRemediationAttempt: existing?.lastRemediationAttempt ?? null,
-            now,
-            gracePeriodHours: remediationOptions.gracePeriodHours,
-            cooldownMinutes: remediationOptions.cooldownMinutes,
-          });
-
-          if (remediationDecision.queue) {
-            remediationTargets.add(deviceId);
-            recordSoftwareRemediationDecision('queued');
-          } else {
-            recordSoftwareRemediationDecision(remediationDecision.reason ?? 'skipped');
-          }
-        }
       }
     } catch (error) {
       console.error('[SoftwareComplianceWorker] Device compliance evaluation failed', {
@@ -1293,12 +1352,16 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
     remediationQueued = await scheduleSoftwareRemediation(policy.id, remediationTargetIds);
 
     if (remediationQueued > 0) {
+      // #14640 W1: `pending` only. The cooldown stamp (last_remediation_attempt)
+      // is written by the remediation worker when it dispatches a command. A
+      // stamp written here, at enqueue, could be read by the very job this pass
+      // enqueued, which then deferred itself for the whole cooldown and queued
+      // nothing (bug #14672).
       for (const chunk of chunkArray(remediationTargetIds)) {
         await db
           .update(softwareComplianceStatus)
           .set({
             remediationStatus: 'pending',
-            lastRemediationAttempt: new Date(),
           })
           .where(and(
             eq(softwareComplianceStatus.policyId, policy.id),

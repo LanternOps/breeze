@@ -156,6 +156,93 @@ describe('ActionMenu', () => {
     expect(menu.style.position).toBe('fixed');
   });
 
+  it('a menu taller than the room on its side is capped to that room and scrolls inside (#14049)', () => {
+    const innerHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 });
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      top: 400, bottom: 430, left: 800, right: 900, width: 100, height: 30, x: 800, y: 400, toJSON: () => ({}),
+    } as DOMRect);
+    const scrollHeight = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(700);
+    try {
+      render(
+        <ActionMenu
+          label="More bulk actions"
+          items={Array.from({ length: 20 }, (_, i) => ({ id: `a${i}`, label: `Action ${i}`, onSelect: () => undefined }))}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'More bulk actions' }));
+      const menu = screen.getByRole('menu');
+      // Below the trigger: 900 - (430 + 4) - 4 = 462 px of room; above it: 400 - 8 = 392. Below wins.
+      expect(menu.style.top).toBe('434px');
+      expect(menu.style.maxHeight).toBe('462px');
+      expect(menu.className).toContain('overflow-y-auto');
+    } finally {
+      rect.mockRestore();
+      scrollHeight.mockRestore();
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: innerHeight });
+    }
+  });
+
+  // #14316: a trigger near the content's left edge (an organization's Devices
+  // tab) opened its right-aligned menu leftward over the sidebar.
+  describe('horizontal placement inside the content area', () => {
+    const rectOf = (left: number, right: number, top = 400, bottom = 430) =>
+      ({ top, bottom, left, right, width: right - left, height: bottom - top, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
+
+    function openIn(triggerLeft: number, triggerRight: number, menuWidth: number, inMain = true) {
+      const innerWidth = window.innerWidth;
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 });
+      const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        if (this.tagName === 'MAIN') return rectOf(256, 1024, 0, 700);
+        if (this.getAttribute('role') === 'menu') return rectOf(0, menuWidth, 0, 40);
+        return rectOf(triggerLeft, triggerRight);
+      });
+      const menu = <ActionMenu label="More actions" items={[{ id: 'a', label: 'Collapse linked inactive profiles', onSelect: () => undefined }]} />;
+      render(inMain ? <main>{menu}</main> : menu);
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+      const popup = screen.getByRole('menu');
+      rect.mockRestore();
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: innerWidth });
+      return popup;
+    }
+
+    it('keeps the menu aligned to the trigger’s right edge when it fits', () => {
+      const menu = openIn(900, 932, 258);
+      expect(menu.style.right).toBe('92px');
+      expect(menu.style.left).toBe('');
+    });
+
+    it('aligns to the trigger’s left edge when the right-aligned menu would cross the content’s left edge', () => {
+      const menu = openIn(410, 442, 258);
+      expect(menu.style.left).toBe('410px');
+      expect(menu.style.right).toBe('');
+    });
+
+    it('opened rightward, a menu wider than the room to the window edge is pulled back inside it', () => {
+      const menu = openIn(300, 332, 800);
+      expect(menu.style.left).toBe('224px');
+    });
+
+    it('outside <main> (a dialog), a menu that fits the window stays right-aligned', () => {
+      expect(openIn(300, 332, 258, false).style.right).toBe('692px');
+    });
+
+    it('outside <main>, only the window edge turns it rightward', () => {
+      expect(openIn(10, 42, 258, false).style.left).toBe('10px');
+    });
+  });
+
+  it('puts an item’s dataAttributes on its menuitem', () => {
+    render(
+      <ActionMenu
+        label="Row actions"
+        items={[{ id: 'reboot', label: 'Reboot', onSelect: () => undefined, dataAttributes: { 'data-device-action': 'reboot' } }]}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Row actions' }));
+    expect(screen.getByRole('menuitem', { name: 'Reboot' })).toHaveAttribute('data-device-action', 'reboot');
+  });
+
   it('a mousedown inside the portalled menu is not an outside click', () => {
     const { onArchive } = renderMenu();
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
@@ -238,5 +325,35 @@ describe('ActionMenu', () => {
     expect(def.children).toHaveLength(1);
     expect(def.firstElementChild?.tagName.toLowerCase()).toBe('svg');
     expect(def.firstElementChild).toHaveAttribute('aria-hidden', 'true');
+  });
+  it('an item with `checked` is a menuitemcheckbox that says its state, in the arrow-key order with the others', () => {
+    const onToggle = vi.fn();
+    render(
+      <ActionMenu
+        label="More"
+        testId="menu"
+        items={[
+          { id: 'a', label: 'A', onSelect: vi.fn(), testId: 'item-a' },
+          { id: 'collapse', label: 'Collapse', checked: true, onSelect: onToggle, testId: 'item-collapse' },
+          { id: 'b', label: 'B', checked: false, onSelect: vi.fn(), testId: 'item-b' },
+        ]}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('menu'));
+    const [on, off] = screen.getAllByRole('menuitemcheckbox');
+    expect(on).toBe(screen.getByTestId('item-collapse'));
+    expect(on).toHaveAttribute('aria-checked', 'true');
+    expect(off).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getAllByRole('menuitem')).toHaveLength(1);
+
+    const a = screen.getByTestId('item-a');
+    fireEvent.keyDown(a, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(on);
+    fireEvent.keyDown(on, { key: 'End' });
+    expect(document.activeElement).toBe(off);
+
+    fireEvent.click(on);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
 });

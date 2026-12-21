@@ -26,6 +26,10 @@ type PatchApprovalModalProps = {
   onClose: () => void;
   onSubmit?: (patchId: string, action: PatchApprovalAction, notes: string) => void | Promise<void>;
   loading?: boolean;
+  /** Set when the viewer is a partner user the API refuses approvals for
+   *  (org access is not "all", #14047; or a role without devices:execute,
+   *  #14309): submit is disabled and this is the visible reason. */
+  partnerWideDeniedReason?: string;
 };
 
 const actionConfig: Record<PatchApprovalAction, { labelKey: string; descriptionKey: string; color: string; icon: typeof CheckCircle }> = {
@@ -65,7 +69,8 @@ export default function PatchApprovalModal({
   initialAction,
   onClose,
   onSubmit,
-  loading
+  loading,
+  partnerWideDeniedReason
 }: PatchApprovalModalProps) {
   const { t } = useTranslation('patches');
   const [action, setAction] = useState<PatchApprovalAction>('approve');
@@ -119,7 +124,12 @@ export default function PatchApprovalModal({
   // two without reading both.
   const jwt = useJwtClaims();
   const approvalAccess: 'unresolved' | 'allowed' | 'denied' =
-    jwt.status === 'unresolved' ? 'unresolved' : jwt.claims.scope === 'organization' ? 'denied' : 'allowed';
+    jwt.status === 'unresolved'
+      ? 'unresolved'
+      : jwt.claims.scope === 'organization' || partnerWideDeniedReason !== undefined
+        ? 'denied'
+        : 'allowed';
+  const deniedReason = partnerWideDeniedReason ?? t('patchApprovalModal.errors.partnerLevel');
   const canSubmit = useMemo(() => {
     if (isSubmitting) return false;
     if (approvalAccess !== 'allowed') return false;
@@ -139,6 +149,10 @@ export default function PatchApprovalModal({
     const { scope } = getJwtClaims();
     if (scope === 'organization') {
       setSubmitError(t('patchApprovalModal.errors.partnerLevel'));
+      return;
+    }
+    if (partnerWideDeniedReason !== undefined) {
+      setSubmitError(partnerWideDeniedReason);
       return;
     }
     // Gate approve behind a scope-naming confirm dialog.
@@ -210,12 +224,19 @@ export default function PatchApprovalModal({
     }
   };
 
+  // Row Unapprove on an approved patch reuses the decline flow (#5585); name it
+  // for what the user clicked while the decline tab is still selected.
+  // Opened from Unapprove, the dialog offers no other decision: the cards are
+  // hidden and the one outcome is stated instead.
+  const isUnapprove = initialAction === 'decline' && patch.approvalStatus === 'approved';
+  const dialogTitle = isUnapprove ? t('patchApprovalModal.unapproveTitle') : t('patchApprovalModal.title');
+
   return (
     <>
-    <Dialog open={open} onClose={onClose} title={t('patchApprovalModal.title')} className="p-6">
+    <Dialog open={open} onClose={onClose} title={dialogTitle} className="p-6">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 className="text-lg font-semibold">{t('patchApprovalModal.title')}</h2>
+            <h2 className="text-lg font-semibold">{dialogTitle}</h2>
             <p className="mt-1 text-sm text-muted-foreground">{patch.title}</p>
           </div>
           <button
@@ -228,6 +249,14 @@ export default function PatchApprovalModal({
           </button>
         </div>
 
+        {isUnapprove ? (
+          <p
+            data-testid="patch-unapprove-summary"
+            className="mt-5 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+          >
+            {t('patchApprovalModal.unapproveSummary')}
+          </p>
+        ) : (
         <div className="mt-5 space-y-3">
           {(['approve', 'decline', 'defer'] as PatchApprovalAction[]).map(option => {
             const config = actionConfig[option];
@@ -255,6 +284,7 @@ export default function PatchApprovalModal({
             );
           })}
         </div>
+        )}
 
         <div className="mt-6">
           <label htmlFor="patch-approval-notes" className="text-sm font-medium">{t('patchApprovalModal.notes.label')}</label>
@@ -317,7 +347,7 @@ export default function PatchApprovalModal({
             className="mt-4 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-foreground"
           >
             {approvalAccess === 'denied'
-              ? t('patchApprovalModal.errors.partnerLevel')
+              ? deniedReason
               : t('patchApprovalModal.checkingAccess')}
           </div>
         )}
@@ -344,7 +374,7 @@ export default function PatchApprovalModal({
             data-testid="patch-approval-submit"
             title={
               approvalAccess === 'denied'
-                ? t('patchApprovalModal.errors.partnerLevel')
+                ? deniedReason
                 : approvalAccess === 'unresolved'
                   ? t('patchApprovalModal.checkingAccess')
                   : undefined
@@ -353,7 +383,7 @@ export default function PatchApprovalModal({
           >
             <span className="inline-flex items-center gap-2">
               {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
-              {t(/* i18n-dynamic */ actionConfig[action].labelKey)}
+              {isUnapprove ? t('patchList.actions.unapprove') : t(/* i18n-dynamic */ actionConfig[action].labelKey)}
             </span>
           </button>
         </div>

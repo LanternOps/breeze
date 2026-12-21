@@ -198,6 +198,12 @@
       "loading": "Cargando dispositivos en cuarentena...",
       "refresh": "Actualizar",
       "retry": "Intentar otra vez",
+      "success": {
+        "approve": "Se aprobó {{hostname}}.",
+        "approveNoName": "Dispositivo aprobado.",
+        "deny": "Se denegó {{hostname}}.",
+        "denyNoName": "Dispositivo denegado."
+      },
       "errors": {
         "fetch": "No se pudieron recuperar los dispositivos en cuarentena",
         "generic": "Se produjo un error",
@@ -210,6 +216,7 @@
       },
       "table": {
         "hostname": "Nombre de host",
+        "agentId": "ID del agente",
         "os": "OS",
         "quarantinedAt": "En cuarentena en",
         "reason": "Razón",
@@ -227,7 +234,6 @@
         "descriptionPrefix": "¿Está seguro de que desea negarlo?",
         "descriptionSuffix": "Esto desmantelará permanentemente el dispositivo y revocará su certificado. El agente dejará de informar y el dispositivo ya no será administrado.",
         "cancel": "Cancelar",
-        "denying": "Negando...",
         "confirm": "Denegar y desmantelar"
       }
     },
@@ -973,7 +979,10 @@
       "unifi.controller.register": "Controlador UniFi registrado",
       "unifi.controller.remove": "Controlador UniFi eliminado",
       "unifi.site.map": "Sitio UniFi asignado",
-      "unifi.site.unmap": "Asignación de sitio UniFi eliminada"
+      "unifi.site.unmap": "Asignación de sitio UniFi eliminada",
+      "unifi.key.add": "Clave de API de UniFi agregada",
+      "unifi.key.update": "Clave de API de UniFi actualizada",
+      "unifi.key.remove": "Clave de API de UniFi quitada"
     },
     "resourceTypes": {
       "abuse_signal": "Señal de abuso",
@@ -1013,6 +1022,7 @@
       "analytics_query": "Consulta de análisis",
       "analytics_widget": "Widget de análisis",
       "api_key": "Clave de API",
+      "api_process": "Proceso de la API",
       "approval_request": "Solicitud de aprobación",
       "asset_checkout": "Préstamo de activo",
       "audit_baseline": "Línea base de auditoría",
@@ -1028,6 +1038,7 @@
       "backup_provider_connection": "Conexión del proveedor de respaldo",
       "backup_provider_customer": "Cliente del proveedor de respaldo",
       "backup_provider_device": "Dispositivo del proveedor de respaldo",
+      "backup_seed_series": "Serie de respaldo inicial",
       "backup_sla_config": "SLA de respaldo",
       "backup_snapshot": "Instantánea de respaldo",
       "backup_storage_credential": "Credencial de almacenamiento de respaldo",
@@ -1150,7 +1161,10 @@
       "partner_service_principal": "Entidad de servicio del socio",
       "partner_service_principal_key": "Secreto de entidad de servicio del socio",
       "patch": "Parche",
+      "patch_job": "Trabajo de parches",
       "patch_compliance_report": "Informe de cumplimiento de parches",
+      "patch_version_hold": "Versión de parche retenida",
+      "patch_advisory": "Aviso de parche",
       "pax8_company_mapping": "Asignación de empresa de Pax8",
       "pax8_integration": "Integración de Pax8",
       "pax8_order": "Pedido de Pax8",
@@ -1204,8 +1218,10 @@
       "software_catalog": "Catálogo de software",
       "software_catalog_item": "Elemento del catálogo de software",
       "software_deployment": "Implementación de software",
+      "software_deployment_request": "Solicitud de implementación de software",
       "software_install_method": "Método de instalación de software",
       "software_policy": "Política de software",
+      "software_removal_run": "Eliminación de software",
       "software_version": "Versión de software",
       "sso_provider": "Proveedor de SSO",
       "sso_verified_domain": "Dominio verificado de SSO",
@@ -1249,6 +1265,7 @@
       "tunnel_allowlist": "Lista de permitidos del túnel",
       "tunnel_session": "Sesión de túnel",
       "unifi_collector": "Controlador de UniFi",
+      "unifi_integration_key": "Clave de API de UniFi",
       "unifi_site_mapping": "Asignación de sitio de UniFi",
       "update_ring": "Anillo de actualización",
       "user": "Usuario",
@@ -1531,6 +1548,74 @@
         "name": "Selector de pantalla (visor)",
         "description": "Elija qué pantalla ver en el visor de escritorio remoto."
       }
+    }
+  },
+  "patchAdvisories": {
+    "title": "Avisos de parches",
+    "description": "Versiones que fallan en dispositivos de varios socios. Los candidatos aparecen aquí para revisión.",
+    "note": "Los candidatos se calculan para revisión y no se aplican hasta que se activan. Un aviso activo se muestra a todo socio que tenga el paquete en su flota hasta que venza o se retire.",
+    "loading": "Cargando avisos de parches",
+    "loadFailed": "No se pudieron cargar los avisos de parches.",
+    "refreshFailed": "No se pudo actualizar la lista. Se muestra el último resultado.",
+    "unauthorized": "Los avisos de parches solo están disponibles para administradores de la plataforma.",
+    "empty": "Aún no hay avisos.",
+    "columns": {
+      "package": "Paquete",
+      "version": "Versión",
+      "severity": "Gravedad",
+      "state": "Estado",
+      "partners": "Socios",
+      "devices": "Dispositivos",
+      "expires": "Vence",
+      "actions": "Acciones"
+    },
+    "severity": {
+      "removes_app": "Elimina la aplicación",
+      "fails_to_install": "Falla al instalar"
+    },
+    "state": {
+      "candidate": "Candidato",
+      "active": "Activo",
+      "withdrawn": "Retirado",
+      "expired": "Vencido"
+    },
+    "activate": "Activar",
+    "withdraw": "Retirar",
+    "activateRow": "Activar {{packageId}} {{version}}",
+    "withdrawRow": "Retirar {{packageId}} {{version}}",
+    "activateConfirm": {
+      "title": "¿Activar este aviso?",
+      "message": "{{packageId}} {{version}} se mostrará como aviso de Breeze a todo socio que tenga este paquete en su flota."
+    },
+    "withdrawDialog": {
+      "title": "Retirar este aviso",
+      "explain": "{{packageId}} {{version}} deja de mostrarse a los socios. Indique el motivo para el registro de auditoría.",
+      "reasonLabel": "Motivo",
+      "reasonPlaceholder": "Por qué se retira este aviso",
+      "reasonHint": "Al menos {{min}} caracteres.",
+      "submit": "Retirar aviso"
+    },
+    "toasts": {
+      "activated": "Aviso activado para {{packageId}} {{version}}",
+      "withdrawn": "Aviso retirado para {{packageId}} {{version}}",
+      "published": "Aviso aprobado para publicación: {{packageId}} {{version}}",
+      "unpublished": "Aprobación de publicación revocada para {{packageId}} {{version}}"
+    },
+    "errors": {
+      "mfaRequired": "Activar o retirar un aviso requiere una sesión iniciada con autenticación de dos factores. Inicie sesión de nuevo con su segundo factor.",
+      "activateFailed": "No se pudo activar el aviso",
+      "withdrawFailed": "No se pudo retirar el aviso",
+      "publishFailed": "No se pudo aprobar el aviso para publicación",
+      "unpublishFailed": "No se pudo revocar la aprobación de publicación"
+    },
+    "publish": "Aprobar para publicación",
+    "unpublish": "Revocar aprobación",
+    "publishRow": "Aprobar {{packageId}} {{version}} para publicación",
+    "unpublishRow": "Revocar la aprobación de publicación de {{packageId}} {{version}}",
+    "publishedLabel": "Aprobado para publicación",
+    "publishConfirm": {
+      "title": "¿Aprobar este aviso para publicación?",
+      "message": "{{packageId}} {{version}} se incluirá la próxima vez que se publique el feed de avisos firmado. Toda instalación de Breeze que obtenga el feed retendrá entonces esta versión. La publicación sigue requiriendo ejecutar el flujo de trabajo del feed."
     }
   }
 }

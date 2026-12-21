@@ -1,21 +1,30 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
-const h = vi.hoisted(() => ({ granted: new Set<string>() }));
+const h = vi.hoisted(() => ({
+  granted: new Set<string>(),
+  // undefined = /users/me has not answered yet.
+  permissions: [] as unknown[] | undefined,
+  scope: 'partner' as 'partner' | 'organization',
+}));
 vi.mock('../../lib/permissions', () => ({
-  usePermissions: () => ({ permissions: [], can: (r: string, a: string) => h.granted.has(`${r}:${a}`) }),
+  usePermissions: () => ({ permissions: h.permissions, can: (r: string, a: string) => h.granted.has(`${r}:${a}`) }),
   hasPermission: (_p: unknown, r: string, a: string) => h.granted.has(`${r}:${a}`),
 }));
 
 vi.mock('../../components/shared/Toast', () => ({ showToast: vi.fn() }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+// The current table: the shared device list is off (PatchComplianceView.list.test.tsx covers it on).
+vi.mock('../devices/list/useDeviceListPreview', () => ({
+  useDeviceListPreview: () => ({ available: false, settled: true }),
+}));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: null }) }));
 vi.mock('../../stores/orgStore', () => {
   const read = () => ({ currentOrgId: null, organizations: [{ id: 'org-1', name: 'Acme Corp' }] });
   return { useOrgStore: Object.assign(read, { getState: read }) };
 });
 vi.mock('../../lib/authScope', () => {
-  const claims = () => ({ scope: 'partner', partnerId: 'p1', orgId: null });
+  const claims = () => ({ scope: h.scope, partnerId: h.scope === 'partner' ? 'p1' : null, orgId: h.scope === 'organization' ? 'org-1' : null });
   return { getJwtClaims: claims, useJwtClaims: () => ({ status: 'resolved' as const, claims: claims() }) };
 });
 
@@ -55,5 +64,102 @@ describe('PatchesPage Run Scan is permission-gated (#7215)', () => {
     render(<PatchesPage />);
     expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
     expect(await screen.findByTestId('patch-run-scan')).toBeInTheDocument();
+  });
+});
+
+// #14309: approve, bulk-approve, decline and defer all require devices:execute.
+describe('PatchesPage approvals follow devices:execute (#14309)', () => {
+  const HINT = 'Approving, declining or deferring patches requires the devices:execute permission.';
+  const desktop = () => within(screen.getByTestId('responsive-table-desktop'));
+  const patchRow = (id: string, title: string, approvalStatus: string) => ({
+    id, title, approvalStatus, severity: 'critical', source: 'microsoft', os: 'windows', releaseDate: '2026-04-01T00:00:00.000Z',
+  });
+  const mutations = () =>
+    fetchMock.mock.calls.filter(([, init]) => ((init as RequestInit | undefined)?.method ?? 'GET') !== 'GET');
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    h.granted.clear();
+    h.granted.add('devices:read');
+    h.permissions = [];
+    h.scope = 'partner';
+    window.history.replaceState({}, '', '/#patches');
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/update-rings') return json({ data: [] });
+      if (url === '/patches?limit=200') {
+        return json({ data: [patchRow('patch-1', 'Pending Update', 'pending'), patchRow('patch-2', 'Approved Update', 'approved')] });
+      }
+      if (url === '/patches/bulk-approve') return json({ approved: ['patch-1'], failed: [] });
+      return json({}, false, 404);
+    });
+  });
+
+  async function selectBoth() {
+    render(<PatchesPage />);
+    await screen.findAllByText('Pending Update');
+    fireEvent.click(desktop().getByRole('button', { name: 'Select Pending Update' }));
+    fireEvent.click(desktop().getByRole('button', { name: 'Select Approved Update' }));
+  }
+
+  it('disables bulk approve, bulk decline and row Unapprove with the reason, and sends nothing', async () => {
+    await selectBoth();
+    for (const control of [
+      screen.getByTestId('patch-bulk-approve'),
+      screen.getByTestId('patch-bulk-decline'),
+      desktop().getByTestId('patch-row-patch-2-unapprove'),
+    ]) {
+      expect(control).toBeDisabled();
+      expect(control).toHaveAttribute('title', HINT);
+      fireEvent.click(control);
+    }
+    expect(screen.getByTestId('patches-approval-permission-notice')).toHaveTextContent(HINT);
+    expect(mutations()).toEqual([]);
+  });
+
+  it('keeps Review readable but disables its submit with the reason', async () => {
+    await selectBoth();
+    fireEvent.click(desktop().getByTestId('patch-row-patch-1-review'));
+    const submit = await screen.findByTestId('patch-approval-submit');
+    expect(submit).toBeDisabled();
+    expect(submit).toHaveAttribute('title', HINT);
+    expect(screen.getByTestId('patch-approval-scope-notice')).toHaveTextContent(HINT);
+    fireEvent.click(submit);
+    expect(mutations()).toEqual([]);
+  });
+
+  it('keeps every approval control enabled with devices:execute', async () => {
+    h.granted.add('devices:execute');
+    await selectBoth();
+    expect(screen.queryByTestId('patches-approval-permission-notice')).toBeNull();
+    expect(screen.getByTestId('patch-bulk-decline')).toBeEnabled();
+    expect(desktop().getByTestId('patch-row-patch-2-unapprove')).toBeEnabled();
+    const approve = screen.getByTestId('patch-bulk-approve');
+    expect(approve).toBeEnabled();
+    expect(approve).not.toHaveAttribute('title');
+    fireEvent.click(desktop().getByTestId('patch-row-patch-1-review'));
+    expect(await screen.findByTestId('patch-approval-submit')).toBeEnabled();
+    fireEvent.click(approve);
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith('/patches/bulk-approve', expect.objectContaining({ method: 'POST' })),
+    );
+  });
+
+  it('claims no missing permission while the permissions are still loading', async () => {
+    h.permissions = undefined;
+    await selectBoth();
+    expect(screen.queryByTestId('patches-approval-permission-notice')).toBeNull();
+    expect(screen.getByTestId('patch-bulk-approve')).toBeEnabled();
+  });
+
+  it('gives a read-only organization user the same disabled controls, and the partner-level reason in the modal', async () => {
+    h.scope = 'organization';
+    await selectBoth();
+    expect(screen.getByTestId('patch-bulk-approve')).toBeDisabled();
+    expect(screen.getByTestId('patch-bulk-decline')).toBeDisabled();
+    fireEvent.click(desktop().getByTestId('patch-row-patch-1-review'));
+    expect(await screen.findByTestId('patch-approval-scope-notice')).toHaveTextContent(
+      'Patch approvals are managed at the partner level',
+    );
   });
 });

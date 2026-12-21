@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { optionalJsonValidator, zValidator } from '../../lib/validation';
-import { and, asc, eq, gte, ne, sql, desc, inArray, type SQL } from 'drizzle-orm';
+import { and, asc, eq, ne, sql, inArray, type SQL } from 'drizzle-orm';
 import { deviceSearchCondition } from './searchFilter';
 import { db, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../../db';
 import { createHash, randomBytes, randomUUID } from 'crypto';
@@ -11,6 +11,7 @@ import { onboardingServerUrl } from '../../services/onboardingServerUrl';
 import { invalidateOrgDeviceCount } from '../../services/agentOrgRateLimit';
 import { CLEARED_AGENT_CREDENTIALS } from '../../services/agentCredentialHashes';
 import { revokePrincipalTokens } from '../../services/helperPrincipalTokens';
+import { deviceSampleWindow, latest, lookback, recentSamples } from '../../services/metricsStore';
 import { reliabilityProvisionalSql } from '../../services/reliabilityBaselineQueries';
 import {
   devices,
@@ -20,7 +21,6 @@ import {
   deviceReliability,
   deviceWarranty,
   deviceNetwork,
-  deviceMetrics,
   deviceGroupMemberships,
   deviceGroups,
   sites,
@@ -91,11 +91,7 @@ import { captureException } from '../../services/sentry';
 import type { InheritableRemoteAccessSettings } from '@breeze/shared';
 import { ERROR_CODES } from '@breeze/shared';
 import { hashEnrollmentKey } from '../../services/enrollmentKeySecurity';
-import {
-  disconnectAgent,
-  disconnectAgentCredentialGeneration,
-  publishAgentCredentialRevocation,
-} from '../agentWs';
+import { disconnect, disconnectGeneration } from '../../services/agentRouting';
 import { terminateDeviceRemoteSessions, TEARDOWN_FAILED } from '../../services/remoteSessionTeardown';
 import { decommissionDeviceInTransaction } from '../../services/deviceDecommission';
 import { NetworkIsolationUnresolvedError } from '../../services/networkIsolation/lifecycle';
@@ -220,6 +216,15 @@ import { DEVICE_HARDWARE_READ_COLUMNS } from '../../services/deviceHardwareColum
  * INTENTIONALLY_NO_ORG_ID in moveOrg.coverage.test.ts. The outcome sweeper
  * cancels in-flight rows whose device left the org.
  *
+ * patch_install_outcomes is deliberately ABSENT too (#14129): third-party
+ * install-outcome history stays with the org the install ran in, the
+ * fix_outcomes rule. It has no device key, so nothing refuses the move. It is
+ * excluded from breeze_device_child_orgid_tables() by
+ * 2027-02-22-100300-patch-install-outcomes.sql and listed in
+ * INTENTIONALLY_NO_ORG_ID in moveOrg.coverage.test.ts. The device's
+ * device_broken_installs records, which name these rows, are deleted instead
+ * (CORE_DEVICE_ORG_MOVE_DELETE_TABLES below).
+ *
  * device_ownership_epochs / device_ownership_epoch_closures are deliberately
  * ABSENT too (PAM ownership epochs W1, #8203): ownership lineage is
  * append-only (UPDATE trigger-blocked and revoked). An org change appends a
@@ -280,20 +285,25 @@ const CORE_DEVICE_ORG_DENORMALIZED_TABLES = [
   'agent_health_observations', 'agent_logs', 'ai_screenshots', 'ai_sessions', 'alerts', 'asset_checkouts', 'asset_physical_placements',
   'audit_baseline_results', 'audit_policy_states',
   'automation_action_results', 'automation_run_device_results',
-  'backup_chains', 'backup_jobs', 'backup_restore_authorizations', 'backup_sla_events', 'backup_snapshot_attestations', 'backup_snapshot_id_reservations',
+  'backup_chains', 'backup_jobs', 'backup_restore_authorizations', 'backup_seed_series', 'backup_sla_events', 'backup_snapshot_attestations', 'backup_snapshot_id_reservations',
   'backup_snapshot_retirements', 'backup_snapshots', 'backup_storage_session_uploads', 'backup_storage_sessions', 'backup_tree_checkpoints',
   'backup_verifications', 'bare_metal_recoveries',
   'brain_device_context', 'browser_extensions', 'browser_policy_violations',
   'capacity_predictions',
   'cis_baseline_results', 'cis_remediation_actions',
   'deployment_invites',
-  'device_agent_health_latest', 'device_boot_metrics', 'device_change_log', 'device_config_state',
+  'device_agent_health_latest', 'device_boot_metrics',
+  // Third-party patch outcomes (#14129): listed for the coverage contract, but never restamped. It is in
+  // CORE_DEVICE_ORG_MOVE_DELETE_TABLES, and the BEFORE UPDATE OF org_id trigger
+  // breeze_patch_broken_installs_device_moved deletes the rows on a cross-org move.
+  'device_broken_installs',
+  'device_change_log', 'device_config_state',
   'device_connections', 'device_custom_field_values', 'device_disks', 'device_event_logs',
   'device_external_links',
   'device_filesystem_cleanup_runs', 'device_filesystem_scan_state',
   'device_filesystem_snapshots',
   'device_function_assessments',
-  'device_group_memberships', 'device_hardware',
+  'device_group_admissions', 'device_group_memberships', 'device_hardware',
   'device_hardware_components', 'device_hardware_events', 'device_hardware_health',
   'device_ip_history', 'device_memory_modules',
   'device_metrics', 'device_mtls_certificates', 'device_network', 'device_patches',
@@ -333,6 +343,9 @@ const CORE_DEVICE_ORG_DENORMALIZED_TABLES = [
   // breeze_cascade_device_org_id() trigger then restamps both tables, so this
   // loop's UPDATE normally matches nothing.
   'endpoint_message_deliveries', 'endpoint_message_receipts',
+  // BitLocker restart event receipts (#12321): restamped by
+  // breeze_cascade_device_org_id() with the device.
+  'restart_bitlocker_event_receipts',
   'fleet_finding_devices',
   'group_membership_log',
   'huntress_agents', 'huntress_incidents', 'hyperv_vms', 'local_vaults',
@@ -462,6 +475,12 @@ export const CORE_DEVICE_ORG_MOVE_DELETE_TABLES: readonly string[] = [
   // breeze_device_moved_backup_tree_checkpoints deletes it once the devices UPDATE's database cascade has
   // restamped backup_snapshots (whose tenancy reset clears every pointer to it), so this loop is the fallback.
   'backup_tree_checkpoints',
+  'backup_seed_series', // The config stays with the source org.
+  // Third-party patch outcomes (#14129): (opened_outcome_id, org_id) names a SOURCE-org install outcome, which
+  // stays behind as history, so a restamp would 23503. The device is re-verified in the target org. The BEFORE
+  // UPDATE OF org_id trigger breeze_patch_broken_installs_device_moved deletes the rows first; this loop is the
+  // fallback.
+  'device_broken_installs',
 ];
 
 export function getDeviceOrgMoveDeleteTables(): readonly string[] {
@@ -1191,7 +1210,7 @@ coreRoutes.get(
     const latestMetricsByDevice = new Map<string, {
       cpuPercent: number;
       ramPercent: number;
-      timestamp: Date;
+      timestamp: Date | string;
     }>();
 
     // Best current LAN address per device for the opt-in list column (#2503);
@@ -1208,48 +1227,24 @@ coreRoutes.get(
     }>>();
 
     if (deviceIds.length > 0) {
-      // Per-device latest-row lookup via LATERAL + LIMIT 1 against the
-      // (device_id, timestamp) primary key. Index-scan-backward returns
-      // one row per device in O(log n) per device. Replaces a
-      // GROUP BY MAX + self-join shape that scanned every metric row
-      // per device to compute the max timestamp — quadratic in metric
-      // history depth, observed at ~1 s on a 70-device fleet with
-      // ~8.8k rows/device.
-      //
-      // Build a VALUES tuple list so each id is bound as its own $N::uuid
-      // parameter. Drizzle's sql template spreads a JS array into N
-      // positional params (not a single uuid[]), which breaks the
-      // natural-looking `unnest(${ids}::uuid[])` form at runtime —
-      // PostgresError: cannot cast type record to uuid[]. The VALUES
-      // form sidesteps that.
+      // One statement for the whole page, one index probe per device.
+      const latestSamples = await latest(
+        { orgIds: [...new Set(deviceList.map((d) => d.orgId))], siteIds: allowedSiteIds, deviceIds },
+        deviceIds,
+        ['cpuPercent', 'ramPercent'],
+        deviceSampleWindow(),
+      );
+      for (const { deviceId, ...sample } of latestSamples) latestMetricsByDevice.set(deviceId, sample);
+
+      // Each id is bound as its own $N::uuid parameter in a VALUES tuple list.
+      // Drizzle's sql template spreads a JS array into N positional params (not
+      // a single uuid[]), which breaks the natural-looking
+      // `unnest(${ids}::uuid[])` form at runtime — PostgresError: cannot cast
+      // type record to uuid[]. The VALUES form sidesteps that.
       const idTuples = sql.join(
         deviceIds.map((id) => sql`(${id}::uuid)`),
         sql`, `
       );
-      const metricsRows = await db.execute<{
-        device_id: string;
-        cpu_percent: number;
-        ram_percent: number;
-        timestamp: Date;
-      }>(sql`
-        SELECT d.device_id, m.cpu_percent, m.ram_percent, m.timestamp
-        FROM (VALUES ${idTuples}) AS d(device_id)
-        INNER JOIN LATERAL (
-          SELECT cpu_percent, ram_percent, timestamp
-          FROM ${deviceMetrics}
-          WHERE device_id = d.device_id
-          ORDER BY timestamp DESC
-          LIMIT 1
-        ) AS m ON true
-      `);
-
-      for (const row of metricsRows) {
-        latestMetricsByDevice.set(row.device_id, {
-          cpuPercent: row.cpu_percent,
-          ramPercent: row.ram_percent,
-          timestamp: row.timestamp,
-        });
-      }
 
       // LAN IP for the opt-in list column (#2503). One batched query for the
       // whole page rather than a correlated subquery per row, and NOT a
@@ -1503,18 +1498,11 @@ coreRoutes.get(
       .where(eq(deviceNetwork.deviceId, deviceId));
 
     // Get recent metrics (last 24 hours, sampled)
-    const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const recentMetricsRaw = await db
-      .select()
-      .from(deviceMetrics)
-      .where(
-        and(
-          eq(deviceMetrics.deviceId, deviceId),
-          gte(deviceMetrics.timestamp, oneDayAgo)
-        )
-      )
-      .orderBy(desc(deviceMetrics.timestamp))
-      .limit(288); // ~5 min intervals for 24 hours
+    const recentMetricsRaw = await recentSamples(
+      { deviceId, orgId: device.orgId },
+      lookback(24 * 60 * 60 * 1000),
+      { limit: 288 }, // ~5 min intervals for 24 hours
+    );
 
     // Convert BigInt fields to numbers for JSON serialization
     const recentMetrics = recentMetricsRaw.map(m => ({
@@ -2253,21 +2241,13 @@ coreRoutes.post(
     // The device update holds the mint lock through this request transaction.
     await revokePrincipalTokens(updated.id, { reason: 'rotated' });
 
-    // The DB generation check in agentWs is cluster-authoritative; this local
-    // close is the low-latency path for a socket owned by this API instance.
+    // The DB generation check in agentWs is cluster-authoritative; this is
+    // the low-latency path: this process's socket now, the others through the
+    // revocation channel once this request commits (never on a rollback). The
+    // audit records this process's close.
     const agentWsDisconnect = device.agentId
-      ? disconnectAgentCredentialGeneration(
-          device.agentId,
-          revokedTokenHashes,
-          'Agent credentials rotated',
-        )
+      ? disconnectGeneration(device.agentId, revokedTokenHashes, 'Agent credentials rotated')
       : 'not-connected';
-    if (device.agentId && revokedTokenHashes.length > 0) {
-      void publishAgentCredentialRevocation({
-        agentId: device.agentId,
-        revokedTokenHashes,
-      });
-    }
 
     writeRouteAudit(c, {
       orgId: device.orgId,
@@ -2392,13 +2372,14 @@ coreRoutes.delete(
 
     // Same connect-time-only gap applies to the agent's own WS control
     // channel (#2230): a connected agent would keep its full command channel
-    // after decommission. Force-close it; the handshake gate
+    // after decommission. Force-close it, here now and on every other API
+    // process after this request commits (#13656 W2c); the handshake gate
     // (validateAgentToken) rejects the reconnect for decommissioned devices.
     // ('close-failed' means the channel may still be live — recorded in the
     // audit trail below. Quarantine flows don't force-close the socket; they
     // rely on the terminal-status write guard in agentWs.updateDeviceStatus.)
     const agentWsDisconnect = device.agentId
-      ? disconnectAgent(device.agentId, 4041, 'Device decommissioned')
+      ? disconnect(device.agentId, 4041, 'Device decommissioned')
       : 'not-connected';
 
     writeRouteAudit(c, {

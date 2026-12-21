@@ -5,7 +5,10 @@ import DnsSecurityEventsTab from './DnsSecurityEventsTab';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+}));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
@@ -88,6 +91,27 @@ describe('DnsSecurityEventsTab', () => {
     expect(screen.getByText('TST-LAPTOP-01')).toBeInTheDocument();
     expect(screen.getByText('10.0.0.99')).toBeInTheDocument(); // sourceIp fallback for the unknown row
     expect(screen.getAllByText('blocked').length).toBeGreaterThan(0);
+  });
+
+  it('links an event matched to a device to its record; an unmatched source stays text', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(
+      makeJsonResponse({
+        data: [
+          { ...eventRow('a'), deviceId: 'dev-1', deviceHostname: 'host-a' },
+          { ...eventRow('b'), deviceId: null, deviceHostname: null, sourceHostname: 'source-b' },
+          { ...eventRow('c'), deviceId: 'dev-3', deviceHostname: null },
+        ],
+        pagination: { total: 3 },
+      }),
+    );
+
+    render(<DnsSecurityEventsTab />);
+
+    expect(await screen.findByRole('link', { name: 'host-a' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(screen.getByText('source-b')).toBeInTheDocument();
+    // Neither the unmatched source nor the row with no name at all is a link.
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+    expect(screen.getByText('unknown')).toBeInTheDocument();
   });
 
   // #10054 — bounded window, keyset "Load more", capped count.
@@ -234,5 +258,42 @@ describe('DnsSecurityEventsTab', () => {
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent(/Failed to load events/);
     });
+  });
+});
+
+describe('DnsSecurityEventsTab device display name (#14589)', () => {
+  const eventRow = (id: string) => ({
+    id,
+    timestamp: '2026-10-27T10:00:00.000Z',
+    domain: `${id}.example.com`,
+    queryType: 'A',
+    action: 'blocked',
+    category: 'malware',
+    threatType: null,
+    sourceIp: null,
+    sourceHostname: null,
+    deviceId: null,
+    deviceHostname: null,
+    integrationId: 'int-1',
+  });
+
+  it('shows the display name, then the hostname, and keeps the source fallbacks for an unmatched event', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(
+      makeJsonResponse({
+        data: [
+          { ...eventRow('a'), deviceId: 'dev-1', deviceHostname: 'host-a', deviceDisplayName: 'Front desk' },
+          { ...eventRow('b'), deviceId: 'dev-2', deviceHostname: 'host-b', deviceDisplayName: null },
+          { ...eventRow('c'), deviceId: null, deviceHostname: null, deviceDisplayName: null, sourceHostname: 'source-c' },
+        ],
+        pagination: { total: 3 },
+      }),
+    );
+
+    render(<DnsSecurityEventsTab />);
+
+    expect(await screen.findByRole('link', { name: 'Front desk' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(screen.getByRole('link', { name: 'host-b' })).toHaveAttribute('href', '/devices/dev-2');
+    expect(screen.queryByRole('link', { name: 'host-a' })).toBeNull();
+    expect(screen.getByText('source-c')).toBeInTheDocument();
   });
 });

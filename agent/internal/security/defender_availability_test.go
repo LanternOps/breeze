@@ -415,6 +415,11 @@ func TestParseDefenderStatusFields(t *testing.T) {
 			want: DefenderStatus{Enabled: true, DefinitionsUpdatedAt: "2026-01-02T03:04:05Z"},
 		},
 		{
+			name: "passive Defender beside a third-party antivirus (#14481)",
+			json: `{"AMRunningMode":" EDR Block Mode ","AMServiceEnabled":true,"AntispywareEnabled":true,"AntivirusEnabled":true,"RealTimeProtectionEnabled":false}`,
+			want: DefenderStatus{Enabled: true, RunningMode: "EDR Block Mode"},
+		},
+		{
 			name: "everything off",
 			json: `{"AMServiceEnabled":false,"AntispywareEnabled":false,"AntivirusEnabled":false,"QuickScanEndTime":"not a date"}`,
 			want: DefenderStatus{LastQuickScan: "not a date"},
@@ -426,5 +431,20 @@ func TestParseDefenderStatusFields(t *testing.T) {
 				t.Fatalf("parse = %+v, %v; want %+v", got, err, tc.want)
 			}
 		})
+	}
+}
+
+// Windows PowerShell 5.1 serializes DateTime as "\/Date(ms)\/" in ConvertTo-Json.
+func TestNormalizeTimeStringParsesPowerShell51JSONDate(t *testing.T) {
+	cases := map[string]string{
+		`\/Date(1765000000000)\/`:      "2025-12-06T05:46:40Z",
+		`/Date(1765000000000)/`:        "2025-12-06T05:46:40Z",
+		`\/Date(1765000000000+0100)\/`: "2025-12-06T05:46:40Z",
+		`not a date`:                   "not a date",
+	}
+	for in, want := range cases {
+		if got := normalizeTimeString(in); got != want {
+			t.Errorf("normalizeTimeString(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

@@ -1,3 +1,4 @@
+import { checkpointRestoreRefusal } from '@breeze/shared';
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { eq, and, or, sql, inArray } from 'drizzle-orm';
@@ -28,6 +29,7 @@ import {
 } from './restoreIntegrityGate';
 import { resolveScopedOrgId } from './helpers';
 import {
+  snapshotIdParamSchema,
   bmrVmRestoreSchema,
   instantBootSchema,
 } from './schemas';
@@ -280,6 +282,9 @@ vmRestoreRoutes.post(
     if (!targetDevice) {
       return c.json({ error: 'Target device not found' }, 404);
     }
+    if (snapshot.coverageKind === 'seed_checkpoint') {
+      return c.json(checkpointRestoreRefusal(snapshot, 'full'), 409);
+    }
     if (targetDevice.status !== 'online') {
       recordBackupDispatchFailure('manual_restore', 'device_offline');
       return c.json({ error: `Device is ${targetDevice.status}, cannot execute command` }, 409);
@@ -454,6 +459,9 @@ vmRestoreRoutes.post(
 
     if (!targetDevice) {
       return c.json({ error: 'Target device not found' }, 404);
+    }
+    if (snapshot.coverageKind === 'seed_checkpoint') {
+      return c.json(checkpointRestoreRefusal(snapshot, 'full'), 409);
     }
     if (targetDevice.status !== 'online') {
       recordBackupDispatchFailure('manual_restore', 'device_offline');
@@ -653,14 +661,14 @@ vmRestoreRoutes.get(
 
 // ── GET /backup/restore/as-vm/estimate/:snapshotId — VM estimate ────
 
-vmRestoreRoutes.get('/restore/as-vm/estimate/:snapshotId', requirePermission(PERMISSIONS.BACKUP_READ.resource, PERMISSIONS.BACKUP_READ.action), async (c) => {
+vmRestoreRoutes.get('/restore/as-vm/estimate/:snapshotId', requirePermission(PERMISSIONS.BACKUP_READ.resource, PERMISSIONS.BACKUP_READ.action), zValidator('param', snapshotIdParamSchema), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {
     return c.json({ error: 'orgId is required for this scope' }, 400);
   }
 
-  const snapshotId = c.req.param('snapshotId')!;
+  const snapshotId = c.req.valid('param').snapshotId;
   const authorization = await authorizeRouteResilienceResources(c, orgId, [
     { kind: 'snapshot', id: snapshotId, role: 'source' },
   ], 'read');

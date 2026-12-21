@@ -23,7 +23,10 @@ import type {
   FilterValue
 } from '@breeze/shared';
 import { operatorLabel } from './filterFields';
+import { defaultFilterValue } from './defaultFilterValue';
 import { ValueInput } from '../filters/ValueInput';
+import { formatHeldDateTime } from '../../lib/filterDateTime';
+import { filterValueLabel } from '../filters/filterValueLabels';
 import { X, Search } from 'lucide-react';
 
 const NO_VALUE_OPERATORS: FilterOperator[] = ['isNull', 'isNotNull', 'isEmpty', 'isNotEmpty'];
@@ -49,16 +52,6 @@ export interface FilterValueEditorProps {
   onSoftwareSearch?: (q: string) => void;
 }
 
-function defaultValueForOp(field: FilterFieldDefinition, op: FilterOperator): FilterValue {
-  if (field.key === 'software.version') return { name: '', version: '' };
-  if (NO_VALUE_OPERATORS.includes(op)) return '';
-  if (op === 'in' || op === 'notIn' || op === 'hasAny' || op === 'hasAll') return [];
-  if (op === 'withinLast' || op === 'notWithinLast') return { amount: 7, unit: 'days' };
-  if (field.type === 'number') return 0;
-  if (field.type === 'enum' && field.enumValues?.length) return field.enumValues[0];
-  return '';
-}
-
 function isSoftwareField(key: string): boolean {
   return key === 'software.installed' || key === 'software.notInstalled';
 }
@@ -78,7 +71,7 @@ export function FilterValueEditor({
   useEffect(() => {
     if (!field.operators.includes(op)) {
       const nextOp = field.operators[0];
-      onChange({ ...condition, operator: nextOp, value: defaultValueForOp(field, nextOp) });
+      onChange({ ...condition, operator: nextOp, value: defaultFilterValue(field, nextOp) });
     }
     // Intentionally keyed on field.key only: snap the operator when the field
     // changes, not on every onChange/condition identity change.
@@ -88,7 +81,7 @@ export function FilterValueEditor({
     // below / atLeast / equals all take the same { name, version } value: keep what was typed.
     const v = condition.value;
     const keepSoftwareVersion = field.key === 'software.version' && typeof v === 'object' && v !== null && 'name' in v && 'version' in v;
-    onChange({ ...condition, operator: nextOp, value: keepSoftwareVersion ? v : defaultValueForOp(field, nextOp) });
+    onChange({ ...condition, operator: nextOp, value: keepSoftwareVersion ? v : defaultFilterValue(field, nextOp) });
   };
 
   const setValue = (v: FilterValue) => {
@@ -407,19 +400,16 @@ function SoftwareMultiSelect({ field, condition, onChange, options, optionCounts
   );
 }
 
-// This chip bar is uniformly hard-coded English (see filterFields.ts) rather
-// than i18n-driven, so enum display overrides here are literal strings, not
-// locale keys — mirrors ValueInput's ENUM_VALUE_OVERRIDE_KEYS in spirit
-// (raw value -> product-preferred display text) without pulling in i18n.
-const CHIP_VALUE_DISPLAY_OVERRIDES: Record<string, string> = {
-  decommissioned: 'Removed'
-};
-
 export function summarizeCondition(field: FilterFieldDefinition, c: FilterCondition, lookups?: {
   orgs?: NamedRef[]; sites?: NamedRef[]; groups?: NamedRef[];
 }): string {
   const op = operatorLabel(c.operator);
   if (NO_VALUE_OPERATORS.includes(c.operator)) return `${field.label} ${op}`;
+  // A value reads as its label (#14387): the field's own labels (a page's
+  // fields carry the column's: "Method is BitLocker", not "bitlocker"), the
+  // labels the app uses for the catalog's fixed values ("Status is Online",
+  // "OS Type is macOS"), and Yes / No for a yes/no value held in any form.
+  const valueLabel = (val: unknown) => filterValueLabel(field, val);
   let v: string;
   const lookupTable = !lookups ? undefined
     : field.key === 'orgId' ? lookups.orgs
@@ -432,10 +422,14 @@ export function summarizeCondition(field: FilterFieldDefinition, c: FilterCondit
       const byId = new Map(lookupTable.map(o => [o.id, o.name]));
       display = display.map(id => byId.get(id) ?? id.slice(0, 8));
     }
-    display = display.map(val => CHIP_VALUE_DISPLAY_OVERRIDES[val] ?? val);
+    display = display.map(val => valueLabel(val));
     v = display.length <= 2 ? display.join(', ') : `${display.length} values`;
   } else if (typeof c.value === 'object' && c.value && 'name' in c.value && 'version' in c.value) {
     v = `${c.value.name} ${c.value.version}`.trim();
+  } else if (typeof c.value === 'object' && c.value && 'from' in c.value && 'to' in c.value) {
+    const day = (d: unknown) =>
+      d instanceof Date ? (Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10)) : String(d ?? '').slice(0, 10);
+    v = `${day(c.value.from)} – ${day(c.value.to)}`;
   } else if (typeof c.value === 'object' && c.value && 'amount' in c.value) {
     const rd = c.value as { amount: number; unit: string };
     v = `${rd.amount} ${rd.unit}`;
@@ -444,7 +438,12 @@ export function summarizeCondition(field: FilterFieldDefinition, c: FilterCondit
     // Scalar equals/notEquals on org/site/group carry a bare id — resolve it
     // to a name too (#9262); unknown ids keep the raw value.
     const named = lookupTable?.find(o => o.id === raw)?.name;
-    v = named ?? CHIP_VALUE_DISPLAY_OVERRIDES[raw] ?? raw;
+    // A date-time reads as the local time the value input shows.
+    v = named ?? (field.type === 'datetime' ? formatHeldDateTime(c.value) : valueLabel(c.value));
+  }
+  // "Software installed: any of 7-Zip" reads as a sentence; "Software installed has any of 7-Zip" did not.
+  if (field.key.startsWith('software.') && (c.operator === 'hasAny' || c.operator === 'hasAll')) {
+    return `${field.label}: ${c.operator === 'hasAny' ? 'any of' : 'all of'} ${v}`;
   }
   return `${field.label} ${op} ${v}`;
 }

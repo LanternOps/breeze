@@ -8,6 +8,7 @@ import {
   OEM_UPDATES_POLICY_DEFAULTS,
   OEM_WEEKS_OF_MONTH,
   oemLaneHonoursBlockedUpdateIds,
+  oemLaneNeedsRestartControlForEveryCategory,
   oemUpdatesInlineSettingsSchema,
   oemUpdatesInlineSettingsWriteSchema,
   type OemCategory,
@@ -381,6 +382,14 @@ export default function VendorUpdatesTab({
           {form.reboot === 'never' && (
             <p data-testid="vendor-updates-reboot-never-note" className="mt-1 text-xs text-muted-foreground">{k('rebootNeverHelp')}</p>
           )}
+          {/* #14673: a vendor tool that restarts the device by itself (Dell) runs only with a restart Breeze controls. */}
+          {OEM_LANES.filter((lane) => form.vendors[lane].enabled && oemLaneNeedsRestartControlForEveryCategory(lane)).map((lane) => (
+            <p key={lane} data-testid={`vendor-updates-${lane}-restart-note`} className="mt-1 text-xs text-foreground">
+              {form.reboot === 'never'
+                ? t('configurationPolicies.featureTabs.vendorUpdatesTab.restartNeverVendorRestartsItself', { vendor: VENDOR_NAMES[lane] })
+                : t('configurationPolicies.featureTabs.vendorUpdatesTab.restartOvernightVendorRestartsItself', { vendor: VENDOR_NAMES[lane] })}
+            </p>
+          ))}
         </section>
 
         <section className="space-y-3">

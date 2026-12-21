@@ -24,7 +24,7 @@ import {
   formatTime as formatUserTime,
 } from "@/lib/dateTimeFormat";
 import { csvRow } from "@/lib/csvExport";
-import type { Device, DeviceStatus, OSType } from "./DeviceList";
+import type { Device, DeviceStatus, OSType } from "./deviceTypes";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
@@ -428,11 +428,11 @@ function normalizeDeviceDetail(
   const agent = source.agent as Record<string, unknown> | undefined;
   const cpuPercent = toNumber(
     source.cpuPercent ?? cpu?.percent ?? fallback.cpuPercent,
-    fallback.cpuPercent,
+    fallback.cpuPercent ?? undefined,
   );
   const ramPercent = toNumber(
     source.ramPercent ?? memory?.percent ?? fallback.ramPercent,
-    fallback.ramPercent,
+    fallback.ramPercent ?? undefined,
   );
   const lastSeen = String(
     source.lastSeen ?? source.lastSeenAt ?? fallback.lastSeen,

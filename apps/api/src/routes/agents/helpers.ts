@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { randomBytes } from 'crypto';
-import { db, withSystemDbAccessContext, getCurrentDbAccessContext, withDbTransaction } from '../../db';
+import { db, withSystemDbAccessContext, getCurrentDbAccessContext, withDbTransaction, withDbTransactionIfHeld } from '../../db';
 import type { AgentAuthContext } from '../../middleware/agentAuth';
 import {
   devices,
@@ -20,7 +20,6 @@ import {
   sensitiveDataScans,
   organizations,
   partners,
-  deviceGroupMemberships,
   configPolicyAssignments,
   configurationPolicies,
   configPolicyEffectiveFeatureLinks,
@@ -42,6 +41,8 @@ import {
   recordSoftwareRemediationDecision
 } from '../metrics';
 import { queueCommandForExecution } from '../../services/commandQueue';
+import { followUpAfterCommit } from '../../services/commandResultFollowUp';
+import type { CommandResultAfterCommit } from '../../services/commandResultHandlers';
 import { releaseFilesystemScanGenerationForCommand } from '../../services/filesystemScanGenerationRelease';
 import { parseCisCollectorOutput } from '../../services/cisHardening';
 import { VENDOR_STAGES, vendorStage } from '../../services/vendorCanary';
@@ -68,6 +69,8 @@ import { resolveEffectiveWarrantyInlineSettings } from '../../services/warrantyP
 import { resolveWakeOnLanSettingsForDevice } from '../../services/featureConfigResolver';
 import { hierarchyFor, type DeviceHierarchyOpts } from '../../services/deviceHierarchy';
 import { applicableCandidates, candidatesWithLink, policySetFor, type ApplicabilityRule, type DevicePolicySetOpts } from '../../services/devicePolicySet';
+import { candidateGroupIdsForDevice, executionCandidatesWithLink, keepExecutionGroupAssignments, withAdmittedGroups } from '../../services/executionGatedAssignments';
+import { storedGroupIdsForDevice } from '../../services/executionGroupMembers';
 import { devicePolicyCacheOrg, readDevicePolicyCache, writeDevicePolicyCache, type DevicePolicyCacheOpts } from '../../services/devicePolicyCache';
 import { warrantyHpCmslCollectionEffective } from '@breeze/shared/validators';
 import { policyOwnershipCondition } from '../../services/configPolicyOwnership';
@@ -92,6 +95,7 @@ import { getBinaryEdition } from '../../services/binaryEdition';
 import { isUpgradeTargetServable } from '../../services/localBinaryBuild';
 import { evaluateOsFloor, noteOsFloorHold, type DeviceOsFacts, type OsFloorHoldReason } from '../../services/agentOsFloor';
 import { redactSecretsDeep, redactOptionalSecretText } from '../../services/secretRedaction';
+import { removalRunIdFromPayload, settleRemovalTarget } from '../../services/softwareRemoval/outcomes';
 import { CloudflareMtlsService, parseIssuedLeafCertificate } from '../../services/cloudflareMtls';
 import { recordIssuedCertificateForDevice, revokeInlineAfterContextExit } from '../../services/deviceMtlsCertificateIssuance';
 import { resolveMonitorsForDevice } from '../../services/monitors/monitorResolver';
@@ -1139,8 +1143,18 @@ export async function handleSoftwareRemediationCommandResult(
   }
 
   const payload = isObject(command.payload) ? command.payload : {};
+  // #8959 W3b (C4): a removal-run uninstall settles its run target first;
+  // one that also names a policy (keep removing) then falls through to its
+  // compliance row.
+  const removalRunId = removalRunIdFromPayload(payload);
+  if (removalRunId) await settleRemovalRunTargetFromResult(command, removalRunId);
+
   const policyId = readTrimmedString(payload.policyId);
-  if (!policyId || !isUuid(policyId)) {
+  // A device-tab or removal-run uninstall carries no policyId and has no
+  // compliance row to update; since both transports call this (#14640 W1),
+  // that is routine and not worth a warning.
+  if (!policyId) return;
+  if (!isUuid(policyId)) {
     console.warn(
       `[agents/helpers] software_uninstall command ${command.id} for device ${command.deviceId} ` +
       `has missing or invalid policyId — cannot update compliance status`
@@ -1167,6 +1181,7 @@ export async function handleSoftwareRemediationCommandResult(
   const [compliance] = await db
     .select({
       id: softwareComplianceStatus.id,
+      remediationStatus: softwareComplianceStatus.remediationStatus,
       remediationErrors: softwareComplianceStatus.remediationErrors,
     })
     .from(softwareComplianceStatus)
@@ -1202,7 +1217,9 @@ export async function handleSoftwareRemediationCommandResult(
     await db
       .update(softwareComplianceStatus)
       .set({
-        remediationStatus: 'failed',
+        // #14640 W1: a late failed result (a command the reaper had already
+        // timed out) records its error but does not undo a give-up.
+        remediationStatus: compliance.remediationStatus === 'gave_up' ? 'gave_up' : 'failed',
         lastRemediationAttempt: new Date(),
         remediationErrors: nextErrors,
       })
@@ -1266,6 +1283,117 @@ export async function handleSoftwareRemediationCommandResult(
     console.error('[agents/helpers] Audit write failed for software_uninstalled:', err);
   });
   recordSoftwareRemediationDecision('command_result_completed');
+}
+
+/**
+ * #8959 W3b: re-derive the removal target from the run's commands and recount
+ * the run. Both transports call this inside their result transaction; the
+ * write runs in a savepoint and its failure is reported, not thrown, so a
+ * broken target write never loses the command result or the compliance
+ * update. Re-deriving is idempotent: a repeated or late result is a no-op or a
+ * repair, never a double count.
+ */
+async function settleRemovalRunTargetFromResult(
+  command: typeof deviceCommands.$inferSelect,
+  runId: string,
+): Promise<void> {
+  try {
+    await withDbTransactionIfHeld(() => settleRemovalTarget(db, { runId, deviceId: command.deviceId }));
+  } catch (err) {
+    console.error(
+      `[agents/helpers] could not settle removal run ${runId} for device ${command.deviceId} from command ${command.id}:`,
+      err,
+    );
+    captureException(err instanceof Error ? err : new Error(String(err)));
+  }
+}
+
+/** How a policy uninstall ended without an agent result. */
+export type SoftwareUninstallEndedWithoutResult = 'cancelled' | 'expired' | 'timeout';
+
+/** Statuses a command that ended without a result may settle (#14640 W1). */
+const SETTLEABLE_UNINSTALL_STATUSES = ['pending', 'in_progress', 'failed'] as const;
+
+/**
+ * #14640 W1: a policy uninstall whose command ended without a result (cancelled
+ * before delivery, expired undelivered, or timed out) settles its compliance
+ * row to `failed` with the reason. Otherwise nothing ever moves the row off
+ * `pending`, and the compliance pass reads `pending` as in progress, so the
+ * title is never queued again.
+ *
+ * Writes through `executor`, the caller's transaction (the cancel or the
+ * reaper's propagation), and only a row still waiting on a command
+ * (`pending`, `in_progress`) or already `failed`: a row a later pass settled
+ * (`completed`, `none`) or that gave up keeps its state. The attempt stamp is
+ * left alone, so the cooldown runs from the dispatch. A command without a
+ * `policyId` (a device-tab or removal-run uninstall) is not this row's.
+ *
+ * @returns whether a row was settled.
+ */
+export async function settleSoftwareUninstallWithoutResult(
+  executor: Pick<typeof db, 'select' | 'update'>,
+  input: {
+    commandId: string;
+    payload: Record<string, unknown> | null;
+    status: SoftwareUninstallEndedWithoutResult;
+    message: string;
+  },
+): Promise<boolean> {
+  const payload = isObject(input.payload) ? input.payload : {};
+  const policyId = readTrimmedString(payload.policyId);
+  if (!policyId || !isUuid(policyId)) return false;
+  const complianceStatusId = readTrimmedString(payload.complianceStatusId);
+  if (!complianceStatusId || !isUuid(complianceStatusId)) {
+    // Every policy uninstall the remediation worker queues names its row; one
+    // that does not cannot be settled, so say so rather than leave it silent.
+    console.warn(
+      `[agents/helpers] software_uninstall command ${input.commandId} for policy ${policyId} has no valid ` +
+      `complianceStatusId; its compliance row is not settled (${input.status})`,
+    );
+    return false;
+  }
+
+  const [row] = await executor
+    .select({
+      id: softwareComplianceStatus.id,
+      remediationStatus: softwareComplianceStatus.remediationStatus,
+      remediationErrors: softwareComplianceStatus.remediationErrors,
+    })
+    .from(softwareComplianceStatus)
+    .where(and(
+      eq(softwareComplianceStatus.id, complianceStatusId),
+      eq(softwareComplianceStatus.policyId, policyId),
+    ))
+    .limit(1)
+    .for('update');
+  if (!row || !(SETTLEABLE_UNINSTALL_STATUSES as readonly string[]).includes(row.remediationStatus ?? '')) {
+    return false;
+  }
+
+  const existingErrors = Array.isArray(row.remediationErrors) ? row.remediationErrors : [];
+  const entry = {
+    commandId: input.commandId,
+    softwareName: readTrimmedString(payload.name) ?? 'unknown',
+    softwareVersion: readTrimmedString(payload.version) ?? null,
+    message: input.message,
+    status: input.status,
+    failedAt: new Date().toISOString(),
+  };
+  const updated = await executor
+    .update(softwareComplianceStatus)
+    .set({
+      remediationStatus: 'failed',
+      remediationErrors: [...existingErrors, entry].slice(-25),
+    })
+    .where(and(
+      eq(softwareComplianceStatus.id, row.id),
+      inArray(softwareComplianceStatus.remediationStatus, [...SETTLEABLE_UNINSTALL_STATUSES]),
+    ))
+    .returning({ id: softwareComplianceStatus.id });
+  if (updated.length === 0) return false;
+
+  recordSoftwareRemediationDecision('command_settled_without_result');
+  return true;
 }
 
 export async function handleCisCommandResult(
@@ -1793,11 +1921,16 @@ async function releaseFailedFilesystemScanGeneration(
   await releaseFilesystemScanGenerationForCommand(command, status);
 }
 
+/**
+ * Returns the delivery of the next scan of the chain, when it queued one: the
+ * transport runs it after the transaction that recorded this result commits.
+ */
 export async function handleFilesystemAnalysisCommandResult(
   command: typeof deviceCommands.$inferSelect,
   resultData: z.infer<typeof commandResultSchema>,
-  orgId: string
-): Promise<void> {
+  orgId: string,
+  agentId: string
+): Promise<CommandResultAfterCommit | void> {
   if (resultData.status !== 'completed') {
     // #8509 (scan_in_progress refusal) and #8945 (any failed/timeout result):
     // a scan that produced no result must not stay registered as the volume's
@@ -2012,11 +2145,14 @@ export async function handleFilesystemAnalysisCommandResult(
     {
       userId: command.createdBy ?? undefined,
       preferHeartbeat: false,
+      deferDelivery: true,
     }
   );
   if (queued.command) {
     await setFilesystemScanGeneration(command.deviceId, orgId, scanPath, queued.command.id);
-    return;
+    return followUpAfterCommit({
+      label: 'commandResult.filesystemContinuation.deliver', agentId, deliver: queued.deliver,
+    });
   }
 
   // The queue refused (or could not reach) the device. Never hand-write the
@@ -2183,10 +2319,7 @@ async function resolveDeviceEventLogSettings(deviceId: string, opts?: DevicePoli
   // 3. Load device group memberships
   const groupIds = passed
     ? [...passed.groupIds]
-    : (await db
-      .select({ groupId: deviceGroupMemberships.groupId })
-      .from(deviceGroupMemberships)
-      .where(eq(deviceGroupMemberships.deviceId, deviceId))).map((r) => r.groupId);
+    : await storedGroupIdsForDevice(deviceId);
 
   // 4. Build target match conditions
   const targetConditions = [
@@ -2357,10 +2490,7 @@ async function resolveHardwareMonitoring(deviceId: string, opts?: DevicePolicySe
 
   const groupIds = passed
     ? [...passed.groupIds]
-    : (await db
-      .select({ groupId: deviceGroupMemberships.groupId })
-      .from(deviceGroupMemberships)
-      .where(eq(deviceGroupMemberships.deviceId, deviceId))).map((r) => r.groupId);
+    : await storedGroupIdsForDevice(deviceId);
 
   const targetConditions = [
     and(eq(configPolicyAssignments.level, 'device'), eq(configPolicyAssignments.targetId, deviceId)),
@@ -2731,10 +2861,11 @@ export const SOFTWARE_SERVICE_ONLY_CHECK_INTERVAL_SECONDS = 300;
  * Who can hold a software_compliance_status row for this device: the
  * software_policy resolver's rule (resolveSoftwarePolicyForDevice:
  * loadDeviceHierarchy drops the partner — ownership AND target — for an
- * unassigned_pool org; SQL role/OS filter). The security_agents resolver uses
- * the same rule over a SUBSET of the device's groups (execution-safe ones),
- * so this rule admits a superset of both: the pre-filter below can only ever
- * say "maybe" too often, never "no" wrongly.
+ * unassigned_pool org; SQL role/OS filter). It and the security_agents resolver take a
+ * group assignment only from the device's execution groups. The pre-filter
+ * below matches group assignments on the device's stored groups and the groups
+ * a person admitted it to, a superset of its execution groups, so it says
+ * "maybe" too often, never "no" wrongly.
  */
 const SOFTWARE_SERVICE_WATCH_APPLICABILITY: ApplicabilityRule = {
   ownership: 'orgOrPartnerUnlessUnassignedPool', partnerTarget: 'partnerUnlessUnassignedPool', roleOs: 'sql',
@@ -2772,7 +2903,7 @@ export async function resolveSoftwarePolicyServiceWatches(
 ): Promise<MonitoringWatchConfig[]> {
   const set = policySetFor(deviceId, opts);
   if (set) {
-    const linked = applicableCandidates(set, SOFTWARE_SERVICE_WATCH_APPLICABILITY)
+    const linked = applicableCandidates(withAdmittedGroups(set), SOFTWARE_SERVICE_WATCH_APPLICABILITY)
       .some((c) => c.links.software_policy !== undefined || c.links.security_agents !== undefined);
     if (!linked) return [];
   }
@@ -3000,10 +3131,7 @@ async function resolvePolicyCheckInterval(deviceId: string, opts?: DevicePolicyS
   // 3. Load device group memberships
   const groupIds = passed
     ? [...passed.groupIds]
-    : (await db
-      .select({ groupId: deviceGroupMemberships.groupId })
-      .from(deviceGroupMemberships)
-      .where(eq(deviceGroupMemberships.deviceId, deviceId))).map((r) => r.groupId);
+    : await storedGroupIdsForDevice(deviceId);
 
   // 4. Build target match conditions
   const targetConditions = [
@@ -3659,7 +3787,7 @@ async function resolveDevicePamSettings(deviceId: string, opts?: PamConfigUpdate
   const set = policySetFor(deviceId, opts);
   if (set) {
     const orgFallbackFromSet = opts?.loadOrgPamFallback ?? resolveOrgPamFallback;
-    return pamSettingsFromRows(candidatesWithLink(set, 'pam', PAM_APPLICABILITY).map(({ candidate, link }) => ({
+    return pamSettingsFromRows((await executionCandidatesWithLink(set, 'pam', PAM_APPLICABILITY)).map(({ candidate, link }) => ({
       level: candidate.level, assignmentPriority: candidate.priority, inlineSettings: link.inlineSettings,
     }))) ?? orgFallbackFromSet(set.hierarchy.orgId);
   }
@@ -3684,13 +3812,9 @@ async function resolveDevicePamSettings(deviceId: string, opts?: PamConfigUpdate
       .where(eq(organizations.id, device.orgId))
       .limit(1);
 
-  // 3. Load device group memberships
-  const groupIds = passed
-    ? [...passed.groupIds]
-    : (await db
-      .select({ groupId: deviceGroupMemberships.groupId })
-      .from(deviceGroupMemberships)
-      .where(eq(deviceGroupMemberships.deviceId, deviceId))).map((r) => r.groupId);
+  // 3. Candidate groups: stored and admitted. A group's row applies only where
+  // the device executes in the group (execution-gated, kept below).
+  const groupIds = await candidateGroupIdsForDevice(deviceId, passed);
 
   // 4. Build target match conditions
   const targetConditions = [
@@ -3713,6 +3837,7 @@ async function resolveDevicePamSettings(deviceId: string, opts?: PamConfigUpdate
   const rows = await db
     .select({
       level: configPolicyAssignments.level,
+      targetId: configPolicyAssignments.targetId,
       assignmentPriority: configPolicyAssignments.priority,
       inlineSettings: configPolicyEffectiveFeatureLinks.inlineSettings,
     })
@@ -3729,7 +3854,7 @@ async function resolveDevicePamSettings(deviceId: string, opts?: PamConfigUpdate
     ))
     .orderBy(asc(configPolicyAssignments.createdAt), asc(configPolicyAssignments.id));
 
-  return pamSettingsFromRows(rows) ?? orgFallback(device.orgId);
+  return pamSettingsFromRows(await keepExecutionGroupAssignments(deviceId, rows)) ?? orgFallback(device.orgId);
 }
 
 const PAM_CACHE_TTL_SECONDS = 120;
@@ -3947,7 +4072,7 @@ async function selectOnedriveWinner(deviceId: string, opts?: DevicePolicySetOpts
   const passed = hierarchyFor(deviceId, opts);
   const set = policySetFor(deviceId, opts);
   if (set) {
-    const winner = onedriveWinnerFromRows(candidatesWithLink(set, 'onedrive_helper', ONEDRIVE_APPLICABILITY).flatMap(({ candidate, link }) =>
+    const winner = onedriveWinnerFromRows((await executionCandidatesWithLink(set, 'onedrive_helper', ONEDRIVE_APPLICABILITY)).flatMap(({ candidate, link }) =>
       link.onedrive
         ? [{
           level: candidate.level, assignmentPriority: candidate.priority, settingsId: link.onedrive.id,
@@ -3977,12 +4102,9 @@ async function selectOnedriveWinner(deviceId: string, opts?: DevicePolicySetOpts
       .where(eq(organizations.id, device.orgId))
       .limit(1);
 
-  const groupIds = passed
-    ? [...passed.groupIds]
-    : (await db
-      .select({ groupId: deviceGroupMemberships.groupId })
-      .from(deviceGroupMemberships)
-      .where(eq(deviceGroupMemberships.deviceId, deviceId))).map((r) => r.groupId);
+  // Candidate groups: stored and admitted; a group's row applies only where the
+  // device executes in the group (execution-gated, kept below).
+  const groupIds = await candidateGroupIdsForDevice(deviceId, passed);
 
   const targetConditions = [
     and(eq(configPolicyAssignments.level, 'device'), eq(configPolicyAssignments.targetId, deviceId)),
@@ -4010,6 +4132,7 @@ async function selectOnedriveWinner(deviceId: string, opts?: DevicePolicySetOpts
   const rows = await db
     .select({
       level: configPolicyAssignments.level,
+      targetId: configPolicyAssignments.targetId,
       assignmentPriority: configPolicyAssignments.priority,
       settingsId: configPolicyOnedriveSettings.id,
       silentAccountConfig: configPolicyOnedriveSettings.silentAccountConfig,
@@ -4034,7 +4157,7 @@ async function selectOnedriveWinner(deviceId: string, opts?: DevicePolicySetOpts
     ))
     .orderBy(asc(configPolicyAssignments.createdAt), asc(configPolicyAssignments.id));
 
-  const winner = onedriveWinnerFromRows(rows);
+  const winner = onedriveWinnerFromRows(await keepExecutionGroupAssignments(deviceId, rows));
   return winner ? { orgId: device.orgId, winner } : null;
 }
 

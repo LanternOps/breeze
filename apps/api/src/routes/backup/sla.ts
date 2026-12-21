@@ -98,6 +98,7 @@ slaRoutes.post(
         name: payload.name,
         rpoTargetMinutes: payload.rpoTargetMinutes,
         rtoTargetMinutes: payload.rtoTargetMinutes,
+        ...(payload.seedOverdueGraceDays !== undefined ? { seedOverdueGraceDays: payload.seedOverdueGraceDays } : {}),
         targetDevices: payload.targetDevices ?? [],
         targetGroups: payload.targetGroups ?? [],
         alertOnBreach: payload.alertOnBreach ?? true,
@@ -117,7 +118,11 @@ slaRoutes.post(
       resourceType: 'backup_sla_config',
       resourceId: row.id,
       resourceName: row.name,
-      details: { rpoMinutes: row.rpoTargetMinutes, rtoMinutes: row.rtoTargetMinutes },
+      details: {
+        rpoMinutes: row.rpoTargetMinutes,
+        rtoMinutes: row.rtoTargetMinutes,
+        seedOverdueGraceDays: row.seedOverdueGraceDays,
+      },
     });
 
     return c.json({ data: row }, 201);
@@ -211,6 +216,7 @@ slaRoutes.patch(
     if (payload.name !== undefined) updateData.name = payload.name;
     if (payload.rpoTargetMinutes !== undefined) updateData.rpoTargetMinutes = payload.rpoTargetMinutes;
     if (payload.rtoTargetMinutes !== undefined) updateData.rtoTargetMinutes = payload.rtoTargetMinutes;
+    if (payload.seedOverdueGraceDays !== undefined) updateData.seedOverdueGraceDays = payload.seedOverdueGraceDays;
     if (payload.targetDevices !== undefined) updateData.targetDevices = payload.targetDevices;
     if (payload.targetGroups !== undefined) updateData.targetGroups = payload.targetGroups;
     // A changed scope has not been evaluated yet: read as not measured until the worker re-checks it.

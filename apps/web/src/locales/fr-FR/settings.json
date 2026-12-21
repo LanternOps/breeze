@@ -613,6 +613,8 @@
       "verifyQueued": "Vérification du modèle mise en file d'attente",
       "verifyFailed": "Impossible de mettre la vérification du modèle en file d'attente.",
       "verifyGatewayHint": "Exécute un test d'appel d'outils sur votre point de terminaison. Voir la note sur les coûts ci-dessus.",
+      "verifyFailureTitle": "Pourquoi la vérification a échoué",
+      "verifyNeedsResponsesApi": "Ce modèle n'accepte pas les outils de fonction sur l'API Chat Completions. Il nécessite l'API Responses, que Breeze ne prend pas encore en charge sur cette connexion.",
       "remove": "Retirer le modèle",
       "removeTitle": "Retirer ce modèle ?",
       "removeMessage": "« {{model}} » sera supprimé de cette connexion. L’historique d’utilisation et de coûts est conservé. Vous pourrez le rajouter plus tard.",
@@ -1062,6 +1064,8 @@
     "sessionTimeout": "Temps mort de la session (minutes)",
     "maxSessions": "Sessions simultanées Max",
     "requireMfa": "Exiger MFA pour tous les utilisateurs",
+    "allowIdpStepUp": "Autoriser la MFA du fournisseur d'identité pour déplacer des appareils",
+    "allowIdpStepUpHelp": "Les techniciens du partenaire peuvent vérifier les déplacements avec une MFA récente d'un fournisseur OIDC lié et explicitement approuvé. Désactivé par défaut. L'inscription Breeze et les autres actions sensibles restent inchangées.",
     "ipAllowlist": "IP Liste des autorisés",
     "inactiveWarning": "Allowlist configuré mais <strong>inactive</strong> — le API ne voit pas de vraies IP clients. Configurez le proxy trust (<first>TRUST_PROXY_HEADERS</first> + <second>TRUSTED_PROXY_CIDRS</second>) pour qu’il prenne effet.",
     "statusUnavailable": "Je n’ai pas pu vérifier le statut de liste autorisée. Le serveur applique toujours toute liste d’autorisation enregistrée — vérifiez que votre propre IP est couvert avant d’enregistrer.",
@@ -2934,6 +2938,8 @@
       "label": "Inactif",
       "hint": "Aucune référence à l’échelle du partenaire n’existe encore pour ce type. Un agent propre à l’organisation ne fait que remplacer une référence : il n’a donc aucun effet tant qu’aucune n’est créée."
     },
+    "ungrantedOperationsBadge_one": "{{count}} opération non accordée à examiner",
+    "ungrantedOperationsBadge_other": "{{count}} opérations non accordées à examiner",
     "lastRun": {
       "never": "Jamais exécuté",
       "at": "Dernière exécution {{at}}"
@@ -3314,6 +3320,7 @@
           "managed_by_vendor_updates": "Géré par les mises à jour du constructeur",
           "blocked_by_app_rule": "Bloquée par une règle d'application",
           "blocked_by_feature_update_policy": "Exclu par la stratégie de mises à jour de fonctionnalités Windows de l'anneau",
+          "held_version": "Cette version est retenue",
           "awaiting_manual_approval": "En attente d'approbation manuelle",
           "awaiting_device_report": "En attente d'un nouveau signalement de l'appareil",
           "explicitly_declined": "Refusé explicitement",
@@ -4725,6 +4732,7 @@
           "membership_log": "Historique d'appartenance au groupe",
           "preview": "Prévisualiser l'appartenance au groupe",
           "remove_devices": "Retirer des postes d'un groupe",
+          "review_state": "État de vérification d'un groupe vérifié",
           "update": "Mettre à jour un groupe de postes"
         },
         "manage_hyperv_checkpoints": {
@@ -4938,7 +4946,10 @@
           "deny": "Bloquer un logiciel",
           "devices": "Postes disposant du logiciel",
           "list": "Lister l'inventaire logiciel",
-          "names": "Rechercher des noms de logiciels"
+          "names": "Rechercher des noms de logiciels",
+          "remove": "Supprimer un logiciel des appareils",
+          "remove_preview": "Aperçu de la suppression d'un logiciel",
+          "stop_removal": "Arrêter la suppression"
         },
         "manage_software_policies": {
           "create": "Créer une politique logicielle",
@@ -5091,7 +5102,9 @@
         "query_backups": {
           "list_configs": "Lister les configurations de sauvegarde",
           "list_jobs": "Lister les tâches de sauvegarde",
-          "list_policies": "Lister les politiques de sauvegarde"
+          "list_policies": "Lister les politiques de sauvegarde",
+          "list_seed_outstanding": "Lister les fichiers omis d'une première sauvegarde",
+          "list_seed_series": "Lister les premières sauvegardes en cours"
         },
         "query_custom_fields": {
           "get_device_values": "Valeurs des champs personnalisés d'un poste",
@@ -5189,6 +5202,12 @@
       "capabilityCount_other": "{{count}} capacités",
       "allowlistCapRefused_one": "Cela ajouterait {{count}} autorisation d'outil, et cet agent n'a de place que pour {{left}} de plus. Un agent peut avoir au plus {{max}} autorisations d'outils. Décochez d'abord les capacités dont il n'a pas besoin.",
       "allowlistCapRefused_other": "Cela ajouterait {{count}} autorisations d'outils, et cet agent n'a de place que pour {{left}} de plus. Un agent peut avoir au plus {{max}} autorisations d'outils. Décochez d'abord les capacités dont il n'a pas besoin.",
+      "ungrantedOperations_one": "{{count}} opération non accordée à examiner",
+      "ungrantedOperations_other": "{{count}} opérations non accordées à examiner",
+      "ungrantedOperationsReview": "Examiner",
+      "ungrantedOperationsHint": "Cette capacité a été choisie en entier, mais cet agent n’a pas ces opérations. Cochez celles qu’il doit avoir, puis enregistrez. « Ne plus suivre » retire cette mention et n’accorde rien.",
+      "ungrantedOperationTag": "Non accordée",
+      "ungrantedOperationsStopTracking": "Ne plus suivre",
       "highImpactConfirm": {
         "title": "Accorder les opérations de {{capability}} ?",
         "message_one": "{{capability}} est une capacité à impact élevé. Cela ajoute {{count}} opération que cet agent peut utiliser.",
@@ -6204,6 +6223,8 @@
     "withStatus": "{{name}}, {{status}}"
   },
   "ssoProviderForm": {
+    "stepUpAcrLabel": "Contexte de nouvelle MFA pour les déplacements d'appareils (ACR)",
+    "stepUpAcrHelp": "Facultatif, pour les fournisseurs OIDC gérés par le partenaire dont la MFA est approuvée. Saisissez l'ACR exact associé à une MFA obligatoire à chaque vérification. Dans Keycloak, associez-le à un niveau d'authentification MFA avec LoA Max Age 0 et incluez acr, auth_time et amr (mfa ou phr) dans le jeton d'ID signé. Une session MFA mémorisée ne doit pas satisfaire ce contexte. Laissez le champ vide pour utiliser uniquement les facteurs Breeze.",
     "providerNameIsRequired": "Le nom du fournisseur est requis",
     "emailAttributeIsRequired": "L’attribut email est requis",
     "nameAttributeIsRequired": "L’attribut nom est requis",
@@ -7390,9 +7411,6 @@
       "unsaved": "Modifications non enregistrées",
       "savedAt": "Enregistré à {{time}}"
     },
-    "sidebar": {
-      "title": "Paramètres du site"
-    },
     "tabs": {
       "details": "Détails",
       "policies": "Politiques de configuration",
@@ -7409,7 +7427,7 @@
       "sendMessage": "Envoyer un message"
     },
     "policies": {
-      "assignedTitle": "Politiques assignées",
+      "assignedTitle": "Assignées à ce site",
       "empty": "Aucune politique de configuration n’est encore assignée à ce site.",
       "policyName": "Nom de la politique",
       "priority": "Priorité",
@@ -7417,7 +7435,10 @@
       "policy": "Politique",
       "selectPolicy": "Choisissez une stratégie...",
       "assigning": "Assignation...",
-      "assign": "Politique d’attribution"
+      "assign": "Politique d’attribution",
+      "remove": "Retirer l'affectation de politique",
+      "allOrgPolicies": "Toutes les politiques de {{organization}}",
+      "removeConfirmMessage": "« {{policy}} » cesse de s'appliquer aux appareils de ce site, sauf si elle est aussi assignée à un autre niveau."
     },
     "devices": {
       "title": "Dispositifs",
@@ -7425,6 +7446,40 @@
       "viewAll": "Voir tous les appareils"
     },
     "allContactsLink": "Tous les contacts de ce client"
+  },
+  "siteRecord": {
+    "tabs": {
+      "overview": "Aperçu"
+    },
+    "header": {
+      "scopeLine": "L'en-tête affiche {{currentOrg}} ; cette page affiche {{orgName}}",
+      "scopeLineAll": "L'en-tête affiche toutes les organisations ; cette page affiche {{orgName}}",
+      "edit": "Modifier"
+    },
+    "states": {
+      "forbiddenTitle": "Vous n'avez pas accès à ce site",
+      "forbiddenDescription": "Ce site est en dehors de votre organisation ou des sites que vous pouvez ouvrir. Demandez l'accès à un administrateur si nécessaire.",
+      "notFoundTitle": "Ce site est introuvable",
+      "notFoundDescription": "Il a peut-être été supprimé, ou le lien est incorrect.",
+      "errorTitle": "Impossible de charger ce site",
+      "errorDescription": "Une erreur s'est produite lors de la lecture du site. Réessayez."
+    },
+    "overview": {
+      "factsTitle": "Détails du site",
+      "notSet": "Non défini",
+      "ticketsFor": "Tickets de {{orgName}}",
+      "ticketsForOrg": "Tickets de l'organisation",
+      "couldNotLoad": "Chargement impossible",
+      "noOpenAlerts": "Aucune alerte ouverte",
+      "noNetworkAssets": "Aucun actif réseau",
+      "noPolicies": "Aucune politique attribuée ici",
+      "subAgent": "avec agent",
+      "subNetwork": "réseau",
+      "subManual": "manuels",
+      "subCritical": "critiques",
+      "subHigh": "élevées",
+      "noDevices": "Aucun appareil"
+    }
   },
   "siteForm": {
     "description": "Seul le nom du site est requis. L’adresse et le contact sont optionnels — vous pourrez les remplir plus tard.",

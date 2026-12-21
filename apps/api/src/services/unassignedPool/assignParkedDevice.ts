@@ -20,13 +20,24 @@
  *   9. the `assigned` ledger row.
  * Any refusal throws inside the transaction, so nothing is written.
  *
- * Only full partner admins (canManagePartnerWidePolicies) and system scope
- * may assign; the check is repeated here, not only in the route.
+ * Who may assign (holdingAreaAccess.ts, #8318 §9.4): full partner admins
+ * (canManagePartnerWidePolicies) and system scope; and, while the partner's
+ * technician-triage switch is on, a technician limited to selected orgs, into
+ * an org they reach now. The check is repeated here, not only in the route:
+ * up front for the role, then under the holding-area lock (step 1) the switch
+ * is re-read and, after step 3, the destination org is checked against the
+ * technician's reachable orgs.
  */
 import { assertNoUnresolvedIsolation, NetworkIsolationUnresolvedError } from '../networkIsolation/lifecycle';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import type { AuthContext } from '../../middleware/auth';
 import { canManagePartnerWidePolicies } from '../partnerWideAccess';
+import {
+  holdingAreaRole,
+  readHoldingAreaTechnicianAccess,
+  technicianReachesOrg,
+  type HoldingAreaRole,
+} from './holdingAreaAccess';
 import {
   DevicePoolMembershipRefusedError,
   moveDeviceOrgInTransaction,
@@ -55,7 +66,7 @@ import { isDeviceUninstallDraining } from '../deviceUninstallDrain';
 import { requestDeviceGroupReevaluation } from '../../jobs/deviceGroupJobs';
 import { invalidateOrgDeviceCount } from '../agentOrgRateLimit';
 import { getRedis } from '../redis';
-import { disconnectAgent } from '../../routes/agentWs';
+import { disconnect } from '../agentRouting';
 import { raiseDeviceIdentityCollisionAlert } from '../deviceIdentityCollisionAlert';
 import { writeAuditEvent, type RequestLike } from '../auditEvents';
 import { schedulePeripheralPolicyDevice } from '../../jobs/peripheralJobs';
@@ -77,6 +88,7 @@ import {
 } from './assignParkedDeviceSteps';
 import { devicePoolAssignmentEvents } from '../../db/schema';
 import { scheduleTicketLinkRemovalNotes } from '../ticketLinkMoveNotes';
+import { auditEndedAdmissions } from '../deviceGroupAdmissionEnd';
 import type { DevicePoolAssignmentMethod } from '../../db/schema/devicePoolAssignmentEvents';
 
 export type ParkedAssignRefusalCode =
@@ -87,6 +99,8 @@ export type ParkedAssignRefusalCode =
   | 'DEVICE_PARKING_EXPIRED'
   | 'TARGET_ORG_INVALID'
   | 'TARGET_SITE_INVALID'
+  // A technician limited to selected orgs named an org they do not reach.
+  | 'TARGET_ORG_ACCESS_DENIED'
   | 'DEVICE_IDENTITY_COLLISION'
   | 'PARTNER_DEVICE_LIMIT_REACHED'
   | 'STEP_UP_REQUIRED'
@@ -106,13 +120,14 @@ export type ParkedAssignRefusalCode =
 
 const REFUSAL_MESSAGES: Record<ParkedAssignRefusalCode, string> = {
   isolation_unresolved: 'Release network isolation first',
-  PARTNER_WIDE_WRITE_DENIED: 'Assigning parked devices requires full partner org access',
+  PARTNER_WIDE_WRITE_DENIED: 'Assigning parked devices requires full partner org access, or technician triage turned on for your partner',
   DEVICE_NOT_FOUND: 'Parked device not found',
   DEVICE_NOT_PARKED: 'This device is not waiting for assignment',
   DEVICE_NOT_ASSIGNABLE: 'This device is being removed and cannot be assigned',
   DEVICE_PARKING_EXPIRED: 'This device waited too long for assignment and has expired',
   TARGET_ORG_INVALID: 'Target organization cannot receive devices',
   TARGET_SITE_INVALID: 'Target site not found in the target organization',
+  TARGET_ORG_ACCESS_DENIED: 'You can assign parked devices only into organizations you have access to',
   DEVICE_IDENTITY_COLLISION: 'A device with this hostname already exists at the target site',
   PARTNER_DEVICE_LIMIT_REACHED: 'Licensed device limit reached',
   STEP_UP_REQUIRED: 'Step-up required',
@@ -183,7 +198,7 @@ const NON_ASSIGNABLE_TARGET_TYPES = new Set(['unassigned_pool', 'quick_support']
 /**
  * The `assigned` ledger row, written inside the assignment transaction so it
  * exists iff the move committed. Reached only from the two exported entry
- * points below, both gated on canManagePartnerWidePolicies.
+ * points below, both gated on the holding-area rule (holdingAreaAccess.ts).
  */
 async function insertAssignedLedgerRow(
   tx: AssignTx,
@@ -225,12 +240,18 @@ async function assignInTransaction(
     item: ParkedAssignmentItem;
     method: DevicePoolAssignmentMethod;
     stepUp: StepUpMode;
+    role: HoldingAreaRole;
     hooks?: AssignParkedDeviceHooks;
   },
 ): Promise<Committed> {
-  const { actor, item, stepUp, hooks } = ctx;
+  const { actor, item, stepUp, hooks, role } = ctx;
 
   await lockPartnerHoldingArea(tx, actor.partnerId);
+  // A technician's access hangs on the partner's switch: re-read under the
+  // lock its writer takes, so a switch turned off stops every later item.
+  if (role === 'technician' && !(await readHoldingAreaTechnicianAccess(actor.partnerId, tx))) {
+    throw new ParkedAssignmentRefusedError('PARTNER_WIDE_WRITE_DENIED');
+  }
 
   const device = await lockDeviceForAssignment(tx, item.deviceId);
   if (!device || device.orgPartnerId !== actor.partnerId) {
@@ -262,6 +283,10 @@ async function assignInTransaction(
     || target.deletedAt !== null
   ) {
     throw new ParkedAssignmentRefusedError('TARGET_ORG_INVALID');
+  }
+  // §9.2: a technician assigns only into an org they reach now.
+  if (role === 'technician' && !technicianReachesOrg(actor.auth, target.id)) {
+    throw new ParkedAssignmentRefusedError('TARGET_ORG_ACCESS_DENIED');
   }
   if (!(await siteBelongsToOrg(tx, item.targetSiteId, target.id))) {
     throw new ParkedAssignmentRefusedError('TARGET_SITE_INVALID');
@@ -436,6 +461,7 @@ function afterCommit(
   committed: Committed,
   actor: ParkedAssignmentActor,
   method: DevicePoolAssignmentMethod,
+  role: HoldingAreaRole,
   stepUpUsed: boolean,
   audit: RequestLike,
 ): void {
@@ -446,6 +472,8 @@ function afterCommit(
   // left the holding org. Committed already; scheduled through the commit-only
   // queue so a context still held by the caller is respected.
   safely(item.deviceId, 'ticket link notes', () => scheduleTicketLinkRemovalNotes(committed.move.removedTicketLinks));
+  // #13824: the group admissions the move ended.
+  safely(item.deviceId, 'admission end audit', () => auditEndedAdmissions(committed.move.endedAdmissions, 'device_org_move'));
 
   safely(item.deviceId, 'audit', () => {
     const { customFieldRehome, removedConfigPolicyAssignments } = committed.move;
@@ -463,6 +491,7 @@ function afterCommit(
         toOrgId: item.targetOrgId,
         targetSiteId: item.targetSiteId,
         method,
+        actorRole: role,
         possessionConfirmed: true,
         stepUp: stepUpUsed ? 'grant' : 'disabled_2fa',
         ledgerEventId: committed.ledgerEventId,
@@ -506,7 +535,7 @@ function afterCommit(
   });
   // The agent reconnects and authenticates as an ordinary device of its new org.
   safely(item.deviceId, 'agent disconnect', () => {
-    disconnectAgent(committed.agentId, 4040, 'device assigned to an organization, reconnecting');
+    disconnect(committed.agentId, 4040, 'device assigned to an organization, reconnecting');
   });
 
   if (collidingDeviceIds.length > 0) {
@@ -539,6 +568,17 @@ function toResult(committed: Committed): ParkedAssignmentResult {
 }
 
 /**
+ * The actor's role before any lock: a full partner admin (or system scope),
+ * or a technician limited to selected orgs acting on their own partner. A
+ * technician's switch is checked under the holding-area lock, per item.
+ */
+function actorRole(actor: ParkedAssignmentActor): HoldingAreaRole | null {
+  if (canManagePartnerWidePolicies(actor.auth)) return 'full_admin';
+  if (actor.auth.partnerId !== actor.partnerId) return null;
+  return holdingAreaRole(actor.auth, true);
+}
+
+/**
  * Assign one parked device. `stepUp` is the caller's validated binding (null
  * when two-factor authentication is off on this deployment); the grant is
  * consumed inside the transaction. Refusals are returned; unexpected errors
@@ -554,16 +594,17 @@ export async function assignParkedDevice(
   options: { hooks?: AssignParkedDeviceHooks } = {},
 ): Promise<ParkedAssignmentResult> {
   const { actor, item } = input;
-  if (!canManagePartnerWidePolicies(actor.auth)) return refusal(item.deviceId, 'PARTNER_WIDE_WRITE_DENIED');
+  const role = actorRole(actor);
+  if (!role) return refusal(item.deviceId, 'PARTNER_WIDE_WRITE_DENIED');
   const stepUp: StepUpMode = input.stepUp ? { kind: 'consume', ...input.stepUp } : { kind: 'none' };
   let committed: Committed;
   try {
-    committed = await runOne({ actor, item, method: 'manual', stepUp, hooks: options.hooks });
+    committed = await runOne({ actor, item, method: 'manual', stepUp, role, hooks: options.hooks });
   } catch (err) {
     if (err instanceof ParkedAssignmentRefusedError) return refusal(item.deviceId, err.code, err.collidingDeviceIds);
     throw err;
   }
-  afterCommit(committed, actor, 'manual', input.stepUp !== null, input.audit);
+  afterCommit(committed, actor, 'manual', role, input.stepUp !== null, input.audit);
   return toResult(committed);
 }
 
@@ -583,7 +624,8 @@ export async function assignParkedDevicesBulk(
   options: { hooks?: AssignParkedDeviceHooks } = {},
 ): Promise<{ ok: true; results: ParkedAssignmentResult[] } | { ok: false; code: 'PARTNER_WIDE_WRITE_DENIED' | 'STEP_UP_REQUIRED' }> {
   const { actor } = input;
-  if (!canManagePartnerWidePolicies(actor.auth)) return { ok: false, code: 'PARTNER_WIDE_WRITE_DENIED' };
+  const role = actorRole(actor);
+  if (!role) return { ok: false, code: 'PARTNER_WIDE_WRITE_DENIED' };
   if (input.stepUp && !(await consumeStepUpGrant(input.stepUp.grantId, input.stepUp.binding))) {
     return { ok: false, code: 'STEP_UP_REQUIRED' };
   }
@@ -593,7 +635,7 @@ export async function assignParkedDevicesBulk(
   for (const item of input.items) {
     let committed: Committed;
     try {
-      committed = await runOne({ actor, item, method: 'bulk', stepUp, hooks: options.hooks });
+      committed = await runOne({ actor, item, method: 'bulk', stepUp, role, hooks: options.hooks });
     } catch (err) {
       if (err instanceof ParkedAssignmentRefusedError) {
         results.push(refusal(item.deviceId, err.code, err.collidingDeviceIds));
@@ -606,7 +648,7 @@ export async function assignParkedDevicesBulk(
     }
     // Outside the try: the device has moved, whatever post-commit work does.
     results.push(toResult(committed));
-    afterCommit(committed, actor, 'bulk', input.stepUp !== null, input.audit);
+    afterCommit(committed, actor, 'bulk', role, input.stepUp !== null, input.audit);
   }
   return { ok: true, results };
 }

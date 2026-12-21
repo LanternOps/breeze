@@ -14,14 +14,38 @@
  *    only when it is a `users` row (W12-D3, QW4), and refuses site- or
  *    device-restricted sessions (REST parity: `canMutateOrgWideGovernance`).
  *
- * Approve/deny keep any entry in the opposite list; clear removes from both,
- * so they are not exact inverses (QW8). No partner-wide row is ever written
+ *  - `remove_preview` (t1, devices.execute) / `remove` / `stop_removal`
+ *    (supervised, devices.execute + MFA; #8959 W7): the AI twin of
+ *    POST /software-inventory/remove/preview, /remove and /removals/stop
+ *    (routes/softwareInventoryRemoval.ts), calling the same services. `remove`
+ *    takes ONE organization, ONE title and the exact device ids the preview
+ *    returned; its approval pins all of them (pinnedEffectPolicy.ts), and the
+ *    service runs only those ids, never more. `keepRemoving` also arms the
+ *    title on the org's Default Blocklist (devices.write and organization-wide
+ *    governance, as POST /keep-removing). `stop_removal` stops the title's
+ *    running removals in the organization; it does not turn keep removing off.
+ *
+ * Approve permits a title (an allowlist rule marked permitted, not required)
+ * and takes it off the default blocklist; deny takes it off the default
+ * allowlist; clear removes it from both (#7947). The two default lists stay
+ * exclusive. No partner-wide row is ever written
  * (W12-D9): partner-wide allowlists stay with `manage_software_policy`.
  */
+import { withDbTransactionIfHeld } from '../db';
 import type { AuthContext } from '../middleware/auth';
 import type { RouteAuditInput } from './auditEvents';
 import type { AiTool } from './aiTools';
+import { ERROR_CODES } from '@breeze/shared';
+import { aiQueueCommandForExecution } from './aiDispatch';
 import { mfaGatedToolError } from './aiToolMfaGate';
+import { commandAuditDetails } from './commandAudit';
+import { CommandTypes } from './commandTypes';
+import { keepRemovingTitles } from './softwareKeepRemoving';
+import { isProtectedSoftwareTitle, PROTECTED_SOFTWARE_TITLE_MESSAGE } from './softwareProtectedTitles';
+import { buildRemovalPreview } from './softwareRemoval/preview';
+import { createRemovalRuns, type KeepRemovingStep, type QueueFn } from './softwareRemoval/run';
+import { resolveRemovalScope } from './softwareRemoval/scope';
+import { listRemovalRuns, stopRemovalRuns } from './softwareRemoval/stop';
 import { managedOrgRefusal } from './unassignedPool/protectedOrg';
 import { SOFTWARE_POLICY_WOULD_NOT_APPLY } from './softwarePolicyCoverage';
 import {
@@ -43,6 +67,150 @@ function readScope(auth: AuthContext): { allowedSiteIds?: string[] } | undefined
   return auth.allowedSiteIds !== undefined ? { allowedSiteIds: [...auth.allowedSiteIds] } : undefined;
 }
 
+/** The route's wording (routes/softwareInventoryRemoval.ts). */
+const OUTSIDE_SITES_MESSAGE = 'One or more devices are outside the sites you can manage';
+
+/** A removal service's refusal: its own code when it has one (SOFTWARE_POLICY_CHANGED and the like), else the HTTP class. */
+function serviceRefusal(status: number, body: Record<string, unknown>): string {
+  return typeof body.code === 'string' && typeof body.error === 'string' ? bounded(body) : httpResult({ status, body });
+}
+
+/**
+ * remove_preview / remove / stop_removal (#8959 W7). Each resolves ONE organization (the one its approval is
+ * filed in and, for remove, pinned to) and hands the caller's site ceiling to the removal services, which own
+ * every site, organization, protected-title and skip rule.
+ */
+async function handleRemoval(action: 'remove_preview' | 'remove' | 'stop_removal', input: Record<string, unknown>, auth: AuthContext): Promise<string> {
+  // The services apply the site axis only; a session bound to exact devices gets no removal.
+  const deviceBound = deviceBoundDenied(auth, 'Software removal');
+  if (deviceBound) return deviceBound;
+  const missing = requireFields(input, action === 'remove' ? ['orgId', 'softwareName', 'deviceIds'] : ['softwareName'], action);
+  if (missing) return missing;
+  const softwareName = String(input.softwareName);
+  const vendor = str(input.vendor);
+  const title = { name: softwareName, ...(vendor ? { vendor } : {}) };
+  const resolved = resolveWritableToolOrgId(auth, str(input.orgId));
+  if (resolved.error || !resolved.orgId) return jsonError(resolved.error ?? 'orgId is required', 'VALIDATION_ERROR');
+  const orgId = resolved.orgId;
+  const allowedSiteIds = auth.allowedSiteIds !== undefined ? [...auth.allowedSiteIds] : null;
+  const scope = resolveRemovalScope(auth, { allowedSiteIds: allowedSiteIds ?? undefined }, orgId);
+  if ('error' in scope) return jsonError(scope.error, 'ACCESS_DENIED');
+
+  if (action === 'remove_preview') {
+    return bounded(await buildRemovalPreview({ scope, title, orgId }));
+  }
+
+  // The run and every command record who asked for them; the AI lane refuses an unattributed dispatch.
+  if (!auth.aiOrigin) return jsonError('This removal has no AI session to record it against', 'ACCESS_DENIED');
+  const actorUserId = await verifiedUserIdOrNull(auth);
+  if (!actorUserId) return jsonError('A removal must be requested by a person', 'ACCESS_DENIED');
+  const audit = (event: RouteAuditInput) => auditToolWrite(auth, {
+    orgId: event.orgId ?? orgId, action: event.action, resourceType: event.resourceType,
+    ...(event.resourceId ? { resourceId: event.resourceId } : {}),
+    ...(event.resourceName ? { resourceName: event.resourceName } : {}),
+    ...(event.details ? { details: event.details } : {}),
+  });
+
+  if (action === 'stop_removal') {
+    const runIds = (await listRemovalRuns({ auth, allowedSiteIds, orgId, title, status: 'running' }))
+      .filter((r) => r.status === 'running')
+      .map((r) => r.id);
+    if (runIds.length === 0) return bounded({ runs: [], message: `No removal of ${softwareName} is running in this organization` });
+    const stopped = await stopRemovalRuns({ auth, allowedSiteIds, runIds, userId: actorUserId });
+    if (!stopped.ok) {
+      return stopped.reason === 'not_found'
+        ? jsonError('Removal not found', ERROR_CODES.SOFTWARE_REMOVAL_RUN_NOT_FOUND)
+        : jsonError(OUTSIDE_SITES_MESSAGE, ERROR_CODES.SOFTWARE_REMOVAL_OUTSIDE_SITES);
+    }
+    for (const r of stopped.runs) {
+      audit({
+        orgId: r.orgId, action: 'software_inventory.remove.stop', resourceType: 'software_removal_run',
+        resourceId: r.runId, resourceName: r.softwareName,
+        details: { runId: r.runId, softwareName: r.softwareName, cancelled: r.cancelled, stopped: r.stopped },
+      });
+    }
+    return bounded({ runs: stopped.runs.map((r) => ({ runId: r.runId, cancelled: r.cancelled, stopped: r.stopped })) });
+  }
+
+  // remove. The Breeze agent and Breeze Assist are never removed: the route's refusal, before any read or write.
+  if (isProtectedSoftwareTitle(softwareName)) {
+    return jsonError(PROTECTED_SOFTWARE_TITLE_MESSAGE, ERROR_CODES.SOFTWARE_REMOVAL_PROTECTED_TITLE);
+  }
+  const ids = Array.isArray(input.deviceIds) ? input.deviceIds : [];
+  if (ids.length === 0 || ids.some((id) => typeof id !== 'string')) {
+    return jsonError('deviceIds must list at least one device id', 'VALIDATION_ERROR');
+  }
+  // The approved set, as the approval pinned it. The service reads only these ids and never adds one.
+  const deviceIds = [...new Set(ids as string[])].sort();
+
+  // Keep removing writes the org's Default Blocklist: what POST /remove asks for on top of its own gate.
+  // devices.write is required by the guardrails (inputConditionalExtraPermissions) for the requester,
+  // the approver and the release alike.
+  let keepRemoving: KeepRemovingStep | undefined;
+  if (input.keepRemoving === true) {
+    const denied = orgWideWriteDenied(auth, 'Keep removing (the default software blocklist)');
+    if (denied) return denied;
+    const managed = await managedOrgRefusal(orgId);
+    if (managed) return jsonError(managed.error, managed.code);
+    keepRemoving = async () => {
+      const outcome = await keepRemovingTitles({
+        auth, orgId, titles: [{ name: softwareName, vendor: vendor ?? null }], actorUserId, audit,
+      });
+      if (!outcome.ok) return outcome;
+      if (!outcome.result.policyId) return { ok: false, status: 500, body: { error: 'The Default Blocklist was not written' } };
+      return { ok: true, policyId: outcome.result.policyId, notes: { ...outcome.result, ...outcome.extras } };
+    };
+  }
+
+  const queue: QueueFn = (deviceId, type, payload, options) =>
+    aiQueueCommandForExecution(auth, TOOL, deviceId, type, payload, options);
+  const result = await createRemovalRuns({
+    scope, title, deviceIds, userId: actorUserId, queue, ...(keepRemoving ? { keepRemoving } : {}),
+  });
+  if (!result.ok) {
+    if (result.reason === 'keep_removing_refused') return serviceRefusal(result.refusal.status, result.refusal.body);
+    return result.reason === 'outside_sites'
+      ? jsonError(OUTSIDE_SITES_MESSAGE, ERROR_CODES.SOFTWARE_REMOVAL_OUTSIDE_SITES)
+      : jsonError('None of the selected devices still has this application', ERROR_CODES.SOFTWARE_REMOVAL_NOTHING_TO_REMOVE);
+  }
+
+  for (const r of result.runs) {
+    audit({
+      orgId: r.orgId, action: 'software_inventory.remove', resourceType: 'software_removal_run',
+      resourceId: r.runId, resourceName: softwareName,
+      details: {
+        softwareName, vendor: vendor ?? null, requested: r.requested, queued: r.queued, skipped: r.skippedByReason,
+        failed: r.failed, keepRemoving: input.keepRemoving === true, runId: r.runId,
+      },
+    });
+    for (const command of r.commands) {
+      audit({
+        orgId: r.orgId, action: 'device.software.uninstall.queue', resourceType: 'device',
+        resourceId: command.deviceId, resourceName: command.hostname,
+        details: {
+          ...commandAuditDetails(command.commandId, CommandTypes.SOFTWARE_UNINSTALL, command.payload),
+          softwareName, softwareVersion: command.version, removalRunId: r.runId,
+        },
+      });
+    }
+  }
+  const runs = result.runs.map((r) => ({ runId: r.runId, orgId: r.orgId, queued: r.queued, skipped: r.skipped, failed: r.failed }));
+  const failed = runs.reduce((n, r) => n + r.failed, 0);
+  if (failed > 0 && runs.every((r) => r.queued === 0)) {
+    // Every uninstall was refused (the AI remote-tools policy, the command queue): the run records each reason.
+    return bounded({
+      error: `No uninstall could be queued on any of the ${failed} device(s); each device's reason is on the removal run`,
+      code: 'FAILED',
+      runs,
+    });
+  }
+  return bounded({
+    runs,
+    dropped: result.dropped,
+    ...(result.keepRemoving ? { keepRemoving: result.keepRemoving } : {}),
+  });
+}
+
 export function registerSoftwareInventoryTools(aiTools: Map<string, AiTool>): void {
   aiTools.set(TOOL, {
     tier: 1,
@@ -50,15 +218,17 @@ export function registerSoftwareInventoryTools(aiTools: Map<string, AiTool>): vo
     searchHint: 'software seen across the fleet; approve or block an application for an organization',
     definition: {
       name: TOOL,
-      description: 'Fleet software inventory. list (with allow/block status), names (search), devices (who has softwareName); approve/deny add to the org default allow/blocklist, clear removes. Writes need approval.',
+      description: 'Fleet software inventory: list, names, devices (who has softwareName); approve, deny, clear (default allow/blocklist; clear ends keep removing); remove_preview, remove (uninstall from previewed deviceIds), stop_removal (stop removals not finished; does not end keep removing). Writes need approval.',
       input_schema: {
         type: 'object' as const,
         properties: {
           action: { type: 'string', enum: [...SOFTWARE_INVENTORY_ACTIONS], description: 'The action to perform' },
-          orgId: { type: 'string', description: 'Organization UUID (required for writes in partner scope)' },
+          orgId: { type: 'string', description: 'Organization UUID (required for remove, and for writes in partner scope)' },
           search: { type: 'string', description: 'list: name filter' },
           vendor: { type: 'string', description: 'list/devices filter; approve/deny/clear: vendor of softwareName' },
-          softwareName: { type: 'string', description: 'devices/approve/deny/clear: exact software name' },
+          softwareName: { type: 'string', description: 'devices/approve/deny/clear/remove_preview/remove/stop_removal: exact software name' },
+          deviceIds: { type: 'array', items: { type: 'string' }, description: 'remove: the device UUIDs from remove_preview (1 to 500); the approval is for exactly these' },
+          keepRemoving: { type: 'boolean', description: 'remove: also add the title to the default blocklist with automatic removal, so it is removed whenever found again' },
           query: { type: 'string', description: 'names: search text' },
           sortBy: { type: 'string', enum: ['name', 'vendor', 'deviceCount', 'lastSeen'], description: 'list sort' },
           sortOrder: { type: 'string', enum: ['asc', 'desc'], description: 'list sort order' },
@@ -69,12 +239,19 @@ export function registerSoftwareInventoryTools(aiTools: Map<string, AiTool>): vo
         additionalProperties: false,
       },
     },
+    // remove: every approved id passes the central org + site + exact-device gate before the handler runs.
+    deviceArgs: ['deviceIds'],
     handler: async (input, auth) => {
       const action = input.action as Action;
       if (!SOFTWARE_INVENTORY_ACTIONS.includes(action)) return jsonError(`Unknown action: ${String(action)}`);
       const mfa = mfaGatedToolError(TOOL, action, auth);
       if (mfa) return mfa;
 
+      // Outside the try: a removal that fails part-way must throw, so the call's transaction rolls back its run,
+      // targets and queued commands (the route's 500), rather than commit them behind an error answer.
+      if (action === 'remove_preview' || action === 'remove' || action === 'stop_removal') {
+        return handleRemoval(action, input, auth);
+      }
       try {
         if (action === 'list' || action === 'names' || action === 'devices') {
           // The readers apply the site axis only; a session bound to exact devices gets no fleet-wide inventory.
@@ -127,11 +304,13 @@ export function registerSoftwareInventoryTools(aiTools: Map<string, AiTool>): vo
           ...(event.details ? { details: event.details } : {}),
         });
         const params = { auth, orgId, softwareName, vendor, actorUserId, audit, actor: 'ai' as const, refuseForeignConfigLink: true };
-        const result = action === 'approve'
-          ? await approveInventorySoftware(params)
+        // Its own savepoint (the catch below is outside it): a database failure inside the tool call's transaction
+        // would otherwise abort it, and the caught answer would fail when that transaction ends.
+        const result = await withDbTransactionIfHeld(() => (action === 'approve'
+          ? approveInventorySoftware(params)
           : action === 'deny'
-            ? await denyInventorySoftware(params)
-            : await clearInventorySoftware(params);
+            ? denyInventorySoftware(params)
+            : clearInventorySoftware(params)));
         // #9635: keep the refusal's structure (which policy wins, same mode or
         // not) so the model can explain it instead of a bare CONFLICT.
         const body = result.body as { code?: unknown } | null;

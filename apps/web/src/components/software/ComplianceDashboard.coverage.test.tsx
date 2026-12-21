@@ -1,7 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (sel?: (s: { user: null }) => unknown) => (sel ? sel({ user: null }) : { user: null }),
+}));
 vi.mock('@/lib/authScope', async () => {
   const actual = await vi.importActual<typeof import('@/lib/authScope')>('@/lib/authScope');
   return { ...actual, getJwtClaims: () => ({ scope: 'organization', partnerId: null, orgId: 'org-1' }) };
@@ -86,6 +89,15 @@ describe('ComplianceDashboard — security agent coverage strip', () => {
     expect(within(strip).getByTestId('coverage-chip-pending')).toHaveTextContent('0');
     const url = fetchMock.mock.calls.map((c) => String(c[0])).find((u) => u.startsWith('/edr/security-agents/coverage'));
     expect(url).toContain('orgId=org-1');
+  });
+
+  it('links coverage rows that have a device and leaves agent-only rows as text', async () => {
+    route(serverCoverage());
+    render(<ComplianceDashboard />);
+    expect(await screen.findByRole('link', { name: 'Device-01' })).toHaveAttribute('href', '/devices/dev-x');
+    const agentOnly = screen.getAllByTestId('coverage-row')[2]!;
+    expect(agentOnly).toHaveTextContent('Vendor-only agent');
+    expect(within(agentOnly).queryByRole('link')).toBeNull();
   });
 
   it('clicking a chip writes #coverage=<state> and filters the table', async () => {

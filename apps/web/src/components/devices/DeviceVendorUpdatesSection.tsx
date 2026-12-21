@@ -3,8 +3,10 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Loader2, RefreshCw } from 'lucide-react';
 import {
+  isOemBiosUnchangedErrorCode,
   isOemToolConfigErrorCode,
   OEM_CATEGORIES,
+  type OemBiosUnchangedErrorCode,
   type OemCategory,
   type OemLane,
   type OemOutcome,
@@ -151,8 +153,19 @@ function runOutcomeLabel(outcome: OemOutcome, errorCode: string | null, t: Devic
 }
 
 /** What to do next. Nothing for an outcome that needs nothing. */
+/** Why a BIOS update the restart did not apply failed (#14541). */
+function biosUnchangedReason(code: OemBiosUnchangedErrorCode, t: DevicesT): string {
+  switch (code) {
+    case 'bios_unchanged_needs_display':
+      return t('vendorUpdates.biosUnchanged.needsDisplay');
+    case 'bios_unchanged_after_restart':
+      return t('vendorUpdates.biosUnchanged.afterRestart');
+  }
+}
+
 function outcomeHelp(outcome: OemOutcome, errorCode: string | null, t: DevicesT): string | null {
   if (outcome === 'tool_unavailable' && isOemToolConfigErrorCode(errorCode)) return toolConfigHelp(errorCode, t);
+  if (isOemBiosUnchangedErrorCode(errorCode)) return biosUnchangedReason(errorCode, t);
   switch (outcome) {
     case 'partial':
       return t('vendorUpdates.outcomeHelp.partial');
@@ -267,6 +280,11 @@ function RunRow({ run, t }: { run: OemRunView; t: DevicesT }) {
             </li>
           ))}
         </ul>
+      )}
+      {isOemBiosUnchangedErrorCode(run.errorCode) && (
+        <p data-testid="vendor-updates-run-reason" className="mt-2 text-xs text-muted-foreground">
+          {biosUnchangedReason(run.errorCode, t)}
+        </p>
       )}
     </li>
   );

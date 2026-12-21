@@ -169,7 +169,7 @@ export const TIER_DEFINITIONS: TierDefinition[] = [
       { name: 'manage_automations (list/get/history)', description: 'View automations', category: 'Fleet Operations' },
       { name: 'generate_report (list/data/history/download)', description: 'View and download reports', category: 'Fleet Operations' },
       // Backup & Recovery
-      { name: 'query_backups', description: 'List backup configs, jobs, and policies', category: 'Backup & Recovery' },
+      { name: 'query_backups', description: 'List backup configs, jobs, policies, and first backups in progress', category: 'Backup & Recovery' },
       { name: 'get_backup_status', description: 'Backup health summary', category: 'Backup & Recovery' },
       { name: 'browse_snapshots', description: 'Browse backup snapshots', category: 'Backup & Recovery' },
       // W01 (#6755): Hyper-V, MSSQL, vault, SLA and C2C reads
@@ -276,7 +276,7 @@ export const TIER_DEFINITIONS: TierDefinition[] = [
       { name: 'search_packages', description: 'Search winget or Homebrew for a package id', category: 'Fleet Operations' },
       { name: 'manage_software_deployments (list/get/summary/results)', description: 'View software deployments and per-device results', category: 'Fleet Operations' },
       { name: 'get_device_software', description: 'Installed software on one device', category: 'Fleet Operations' },
-      { name: 'manage_software_inventory (list/names/devices)', description: 'Software seen across the fleet, with allow/block status and the devices that have it', category: 'Fleet Operations' },
+      { name: 'manage_software_inventory (list/names/devices/remove_preview)', description: 'Software seen across the fleet, with allow/block status and the devices that have it; remove_preview shows which devices a removal would reach without removing anything', category: 'Fleet Operations' },
       // Full-control W13 (#6783): device inventory reads. Device-reported text is untrusted data.
       { name: 'get_device_events', description: 'Activity timeline for one device: what ran, changed or failed, and who or what did it (no emails or IP addresses)', category: 'Devices & Hardware' },
       { name: 'get_device_health', description: "The Breeze agent's latest health report for one device", category: 'Devices & Hardware' },
@@ -624,7 +624,7 @@ export const TIER_DEFINITIONS: TierDefinition[] = [
       { name: 'manage_software_deployments (create/retry)', description: 'Install a catalog package on up to 100 named devices, or retry failed installs', category: 'Fleet Operations' },
       { name: 'manage_device_software (update/uninstall)', description: 'Update or uninstall an application on one device (uninstall is not offered to AI agents)', category: 'Fleet Operations' },
       { name: 'bootstrap_homebrew', description: 'Install Homebrew on one Mac (not offered to AI agents)', category: 'Fleet Operations' },
-      { name: 'manage_software_inventory (approve/deny/clear)', description: 'Add software to, or remove it from, the organization\'s default allowlist or blocklist', category: 'Fleet Operations' },
+      { name: 'manage_software_inventory (approve/deny/clear/remove/stop_removal)', description: 'Add software to, or remove it from, the organization\'s default allowlist or blocklist; remove uninstalls an application from devices (with Keep removing set it also writes the blocklist rule); stop_removal (Stop removal) stops the title\'s removals that have not finished and does not end Keep removing; clear ends it', category: 'Fleet Operations' },
       { name: 'manage_custom_fields (delete_definition/set_values)', description: 'Delete a custom field (removes every device\'s value) or set values on a device', category: 'Other' },
       // Full-control W13 (#6783): function changes which devices dynamic groups select; a manual-asset delete is
       // permanent; a warranty refresh sends the serial number to the manufacturer.
@@ -890,7 +890,7 @@ export const RATE_LIMIT_CONFIGS: RateLimitConfig[] = [
   { toolName: 'manage_software_deployments', tier: 1, permission: 'devices.read / devices.execute', category: 'Fleet Operations' },
   { toolName: 'get_device_software', tier: 1, permission: 'devices.read', category: 'Fleet Operations' },
   { toolName: 'manage_device_software', tier: 3, permission: 'devices.execute', category: 'Fleet Operations' },
-  { toolName: 'manage_software_inventory', tier: 1, permission: 'devices.read / devices.write', category: 'Fleet Operations' },
+  { toolName: 'manage_software_inventory', tier: 1, permission: 'devices.read / devices.write / devices.execute', category: 'Fleet Operations' },
   { toolName: 'bootstrap_homebrew', tier: 3, permission: 'devices.execute', category: 'Fleet Operations' },
   { toolName: 'manage_fleet_findings', tier: 2, permission: 'devices.write', category: 'Devices & Hardware' },
   { toolName: 'manage_custom_fields', tier: 2, permission: 'devices.write', category: 'Other' },
@@ -1061,6 +1061,8 @@ export const RBAC_MAPPINGS: Record<string, string | Record<string, string>> = {
   manage_software_inventory: {
     list: 'devices.read', names: 'devices.read', devices: 'devices.read',
     approve: 'devices.write', deny: 'devices.write', clear: 'devices.write',
+    // remove with keepRemoving set also needs devices.write.
+    remove_preview: 'devices.execute', remove: 'devices.execute', stop_removal: 'devices.execute',
   },
   manage_fleet_findings: 'devices.write',
   manage_custom_fields: 'devices.write',
@@ -1231,7 +1233,7 @@ export const RBAC_MAPPINGS: Record<string, string | Record<string, string>> = {
   // Per-action map, matching routes/backup/configs.ts (backup:read),
   // routes/backup/jobs.ts (organizations:read) and routes/configurationPolicies/
   // crud.ts (devices:read).
-  query_backups: { list_configs: 'backup.read', list_jobs: 'organizations.read', list_policies: 'devices.read' },
+  query_backups: { list_configs: 'backup.read', list_jobs: 'organizations.read', list_policies: 'devices.read', list_seed_series: 'backup.read', list_seed_outstanding: 'backup.read' },
   get_backup_status: 'organizations.read',
   browse_snapshots: 'backup.read',
   trigger_backup: 'devices.execute',
@@ -1288,6 +1290,7 @@ export const RBAC_MAPPINGS: Record<string, string | Record<string, string>> = {
     get: 'devices.read',
     preview: 'devices.read',
     membership_log: 'devices.read',
+    review_state: 'devices.read',
     create: 'devices.write',
     update: 'devices.write',
     delete: 'devices.write',

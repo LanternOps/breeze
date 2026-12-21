@@ -3,6 +3,7 @@ package backup
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -15,8 +16,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/backup/extsort"
 	"github.com/breeze-rmm/agent/internal/backup/layout"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
+	"github.com/breeze-rmm/agent/internal/backup/seedinventory"
 	"github.com/breeze-rmm/agent/internal/backup/systemstate"
 	"github.com/breeze-rmm/agent/internal/backup/vss"
 	"github.com/breeze-rmm/agent/internal/config"
@@ -83,6 +86,7 @@ var collectLayout = layout.Collect
 
 // BackupConfig defines backup configuration settings.
 type BackupConfig struct {
+	Seed               *SeedConfig
 	Provider           providers.BackupProvider
 	Paths              []string
 	Excludes           []string // Glob exclusion patterns for file-mode backups (see excludeMatcher)
@@ -93,7 +97,7 @@ type BackupConfig struct {
 	// SACL when SeSecurityPrivilege is available) for every file AND every
 	// directory on a Windows run — see sdtable.go. No-op on Linux/macOS
 	// (fileSecurity there always returns nil, nil). Off by default; the
-	// whole-machine Windows preset turns it on — see D-ACL in Part 0 §4.
+	// file and whole-machine managers turn it on — see D-ACL in Part 0 §4.
 	CaptureSecurityDescriptors bool
 	StagingDir                 string // Base directory for temporary staging (empty = OS temp dir)
 
@@ -202,6 +206,9 @@ type BaseAttestation struct {
 // `bytesBackedUp`, `filesBackedUp`). Without tags Go emits PascalCase and the
 // server can't record snapshot id / size (total_size stays null).
 type BackupJob struct {
+	seedStopReason string
+	SeedResult     *SeedResult `json:"-"`
+	*SeedDecline
 	ID          string    `json:"id"`
 	StartedAt   time.Time `json:"startedAt"`
 	CompletedAt time.Time `json:"completedAt"`
@@ -218,6 +225,7 @@ type BackupJob struct {
 	// and TestMarshalBackupRunResultFailedSystemImageRunOmitsNullSnapshot.
 	Snapshot      *Snapshot `json:"snapshot,omitempty"`
 	FilesBackedUp int       `json:"filesBackedUp"`
+	UploadedBytes *int64    `json:"uploadedBytes,omitempty"`
 	BytesBackedUp int64     `json:"bytesBackedUp"`
 	Status        string    `json:"status"`
 	// Error is the agent's internal failure record. It is NOT the wire failure
@@ -271,7 +279,9 @@ type BackupJob struct {
 // backup_run commands, which the helper executes via RunBackupWithExcludes.
 // There is deliberately no agent-local scheduler (#2452).
 type BackupManager struct {
-	config BackupConfig
+	readSecurity       func(string) ([]byte, error) // Per-manager substitute for fileSecurity in tests.
+	seedJournalForTest string                       // Per-manager fixture, deliberately outside BackupConfig.
+	config             BackupConfig
 
 	mu         sync.Mutex
 	jobRunning bool
@@ -370,8 +380,8 @@ func (m *BackupManager) GetSystemStateEnabled() bool {
 }
 
 // GetCaptureSecurityDescriptors reports whether this manager captures the
-// NTFS security descriptor of every file and directory (whole-machine
-// Windows runs; a no-op elsewhere — see BackupConfig.CaptureSecurityDescriptors).
+// NTFS security descriptor of every file and directory (Windows runs;
+// a no-op elsewhere — see BackupConfig.CaptureSecurityDescriptors).
 func (m *BackupManager) GetCaptureSecurityDescriptors() bool {
 	return m.config.CaptureSecurityDescriptors
 }
@@ -454,6 +464,14 @@ func (m *BackupManager) RunBackupWithExcludes(excludes []string) (*BackupJob, er
 	return m.RunBackupContext(context.Background(), excludes)
 }
 
+// A non-nil policy replaces the configured defaults, even when empty.
+func (m *BackupManager) runExcludes(excludes []string) []string {
+	if excludes == nil {
+		return m.config.Excludes
+	}
+	return excludes
+}
+
 // RunBackupContext is identical to RunBackupWithExcludes except the run's
 // internal context is derived from the caller-supplied ctx (via
 // context.WithCancel) instead of context.Background(). This lets an external
@@ -463,14 +481,24 @@ func (m *BackupManager) RunBackupWithExcludes(excludes []string) (*BackupJob, er
 // never go through Stop() (#2452 follow-up: backup_stop must actually cancel
 // payload-manager runs, not just agent.yaml-manager runs).
 func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string) (*BackupJob, error) {
+	if os.Getenv("BREEZE_BACKUP_FILE_PASS") == "inmemory" {
+		return m.runWithPass(ctx, excludes, nil)
+	}
+	run := &streamRun{}
+	if ctx != nil {
+		run.consume, _ = ctx.Value(resultConsumerKey{}).(func(*BackupJob, error, ResultFileIndex))
+		run.budget, _ = ctx.Value(spillBudgetKey{}).(int)
+	}
+	return m.runWithPass(ctx, excludes, run)
+}
+
+func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stream *streamRun) (out *BackupJob, runErr error) {
 	ctx, release, err := AcquireExecution(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer release()
-	if excludes == nil {
-		excludes = m.config.Excludes
-	}
+	excludes = m.runExcludes(excludes)
 	if m.config.Provider == nil {
 		return nil, errors.New("backup provider is required")
 	}
@@ -509,9 +537,13 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 	}()
 
 	job := &BackupJob{
-		ID:        newJobID(),
-		StartedAt: time.Now().UTC(),
-		Status:    jobStatusRunning,
+		UploadedBytes: new(int64),
+		ID:            newJobID(),
+		StartedAt:     time.Now().UTC(),
+		Status:        jobStatusRunning,
+	}
+	if cfg := m.config.Seed; cfg != nil && cfg.Block != nil {
+		job.SeedResult = &SeedResult{Block: cfg.Block}
 	}
 	backupPaths := append([]string(nil), m.config.Paths...)
 	log.Info("backup run starting",
@@ -530,7 +562,7 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 	}
 
 	// Whole-run progress keepalive. The long pre-upload phases below (VSS
-	// creation up to 10min, system-state collection, tree walk,
+	// creation up to 10min, system-state collection,
 	// previous-manifest download) emit no progress of their own, so the API's
 	// stale-progress reaper would treat a healthy job as dead and fail it
 	// before the first byte uploads. Capture the callback up front and heartbeat
@@ -543,6 +575,24 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 	m.mu.Lock()
 	progressFn := m.progressFn
 	m.mu.Unlock()
+	// Inventory and writer waits can emit alongside this ticker. Preserve the callback's
+	// single-caller contract while retaining liveness during a slow walk.
+	var reporting seedReporting
+	phases := runPhases{jobID: job.ID, report: progressFn, reporting: &reporting}
+	if cfg := m.config.Seed; cfg != nil && cfg.Block != nil {
+		phases.inventoryAfterWait = cfg.Block.SliceKind != "reconcile"
+	}
+	defer phases.finish()
+	if progressFn != nil {
+		progressFn = phases.progress
+	}
+	if writer, ok := unwrapProvider(m.config.Provider).(interface{ SetWriterWaitDeadline(func(time.Time)) }); ok {
+		writer.SetWriterWaitDeadline(phases.wait)
+		defer writer.SetWriterWaitDeadline(nil)
+	}
+	if m.config.BaseSnapshotID != nil && *m.config.BaseSnapshotID != "" {
+		phases.start("preparing")
+	}
 	stopRunKeepalive := startRunKeepalive(runCtx, progressFn)
 	defer stopRunKeepalive()
 
@@ -550,37 +600,165 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 	// endpoint/bucket/path + the *configured* source paths — never the
 	// VSS-rewritten or system-state-staging paths in backupPaths, which are
 	// ephemeral per run and would defeat identity matching across runs).
-	// The journal dir comes from resolveJournalDir: explicit StagingDir, else
+	// The journal dir comes from protectedJournalDir:
 	// a root-owned per-user/agent dir — NEVER the world-writable OS temp dir
 	// (a deterministic root-owned filename there is a symlink/tamper surface;
 	// a forged journal can trigger remote snapshot cleanup or silent file
 	// skips). If no secure dir exists, the run simply doesn't journal: resume
 	// is an optimization, never worth a world-writable root-owned write.
+	journalDir, located := m.protectedJournalDir()
+	var journalRoot *os.Root
+	var rootErr error
+	seedRun := m.config.Seed != nil && m.config.Seed.Block != nil
+	stage := m.GetStagingDir()
+	separateJournal := !seedRun && filepath.IsAbs(stage) && !isWithinDir(stage, journalDir) && !isWithinDir(journalDir, stage)
+	warnFull := sync.OnceFunc(func() {
+		appendWarning(job, fmt.Sprintf("The disk holding the checkpoint folder %s is full. An interrupted backup will start over. Free up space on that disk.", journalDir))
+	})
+	if located {
+		journalRoot, rootErr = openPrivateRoot(journalDir, seedRun)
+		if rootErr == nil {
+			defer func() { _ = journalRoot.Close() }()
+		} else if separateJournal && localDiskFull(rootErr) {
+			warnFull()
+		} else if !seedRun {
+			appendWarning(job, fmt.Sprintf("Cannot use the checkpoint folder %s. An interrupted backup will start over. Ask your administrator to check folder ownership and permissions for the backup service.", journalDir))
+			log.Warn("checkpoint folder unavailable, proceeding without resume support", "path", journalDir, "error", rootErr)
+		}
+	} else if !seedRun {
+		log.Warn("no secure checkpoint journal directory available, proceeding without resume support")
+	}
 	var journal *snapshotJournal
 	var resumedJournal bool
-	// journalDirsForExclude is threaded into collectBackupFilesFromPaths
-	// below so the walker never backs up this run's own checkpoint-journal
-	// files (or another run's, sharing the same directory) as ordinary
-	// content — see collectBackupFilesFromPaths's journalDirs doc comment
-	// and #5581. Holds the LITERAL journal directory whenever one resolved,
-	// even if opening the journal itself failed (the directory can still
-	// hold OTHER journal files, e.g. from a concurrent run with a different
-	// destination identity); a second, VSS-shadow-rewritten form is
-	// appended below once vssSession is known (a VSS run's walker only ever
-	// visits shadow-copy paths, never the literal ones — see that block's
-	// comment). Left nil only when resolveJournalDir found nowhere secure
-	// to journal at all, matching "no journal, nothing to exclude".
+	// Uploads still need staging when streaming falls back to memory.
+	if stage := m.GetStagingDir(); strings.TrimSpace(stage) != "" {
+		if err := os.MkdirAll(stage, 0700); err != nil {
+			log.Warn("could not prepare backup staging directory", "path", stage, "error", err)
+		}
+	}
 	// Staged upload copies an interrupted run left behind.
 	sweepStaleStagedCopies(m.config.StagingDir, staleStagingAge)
 
-	var journalDirsForExclude []string
-	if journalDir, ok := resolveJournalDir(m.GetStagingDir()); !ok {
-		log.Warn("no secure checkpoint journal directory available, proceeding without resume support")
-	} else {
-		journalDirsForExclude = append(journalDirsForExclude, journalDir)
+	failRun := func(err error) (*BackupJob, error) {
+		job.Status = jobStatusFailed
+		job.CompletedAt = time.Now().UTC()
+		job.Error = err
+		return job, err
+	}
+	scratch, ephemeral, releaseScratch, err := newBackupScratch()
+	if err != nil {
+		return failRun(err)
+	}
+	defer releaseScratch()
+	runCtx = context.WithValue(runCtx, backupScratchKey{}, scratch)
+	if strings.TrimSpace(stage) != "" {
+		runCtx = context.WithValue(runCtx, uploadCopyDirKey{}, stage)
+	}
+	var seedDir *seedState
+	// A seed requires persistent inventory. An ordinary run can skip
+	// retiring old seed state when the journal folder is unavailable.
+	if seedRun && rootErr != nil {
+		return failRun(rootErr)
+	}
+	if cfg := m.config.Seed; cfg != nil && rootErr == nil {
+		if cfg.Block != nil && stream == nil {
+			return failRun(errors.New("seed requires streaming file pass"))
+		}
+		seedDir, err = m.beginSeedRun(cfg, stream)
+		if err != nil {
+			return failRun(err)
+		}
+		if seedDir != nil {
+			// Storage acceptance does not imply promotion. The next dispatch
+			// may still need this inventory for reconciliation.
+			defer seedDir.close()
+		}
+	}
+	var fallback bool
+	var selectionErr error
+	pass, reason := "inmemory", "BREEZE_BACKUP_FILE_PASS=inmemory"
+	if stream != nil {
+		owner := stream
+		defer func() {
+			// Delivery is final. Cleanup cannot revoke an already built result.
+			if !fallback {
+				if err := owner.close(); err != nil {
+					log.Warn("failed to close backup workspace", "error", err)
+				}
+			}
+		}()
+		defer func() {
+			if out == nil {
+				return
+			}
+			if fallback {
+				if owner.consume != nil {
+					owner.consume(out, runErr, nil)
+				}
+				return
+			}
+			if classified := owner.workspace.spoolError(runErr); errors.Is(classified, extsort.ErrDiskFull) {
+				out, runErr = failRun(classified)
+			}
+			owner.deliver(out, runErr)
+		}()
+		stream.workspace, selectionErr = openFileSpool(m.GetStagingDir(), 0, fileSpoolFreeSpace, stream.spill)
+		if selectionErr == nil {
+			if !ephemeral {
+				stream.workspace.publicationDir = scratch
+			}
+			selectionErr = stream.prepare(runCtx, m, journalRoot)
+			if stream.dropSeed && seedDir != nil {
+				job.SeedResult.StopReason = "base_unavailable"
+				if err := m.declineSeed(seedDir); err != nil {
+					return failRun(err)
+				}
+				seedDir = nil
+			}
+		}
+		if err := runCtx.Err(); err != nil {
+			selectionErr = err
+		}
+		if selectionErr != nil && seedDir != nil && runCtx.Err() == nil {
+			return failRun(selectionErr)
+		}
+		if fallback = fallbackOnWorkspaceError(selectionErr); fallback {
+			// Release the projection and any temporary base before the fallback
+			// starts, including the process-wide limit installed on first spill.
+			warnWorkspaceFallback(selectionErr, owner.close())
+			owner.base = nil
+			stream = nil
+			reason = "workspace unavailable"
+		} else {
+			pass, reason = "streaming", "default"
+		}
+	}
+	log.Info("selected backup file pass", "pass", pass, "reason", reason)
+	if selectionErr != nil && !fallback {
+		return stopBackupRun()
+	}
+	// journalDirsForExclude is threaded into both file passes
+	// below so the walker never backs up this run's own checkpoint-journal
+	// files (or another run's, sharing the same directory) as ordinary
+	// content — see collectBackupFilesFromPaths's journalDirs doc comment
+	// and #5581. Holds the literal journal and staging directories when resolved,
+	// even if opening the journal itself failed (the directory can still
+	// hold OTHER journal files, e.g. from a concurrent run with a different
+	// destination identity); VSS-shadow-rewritten forms are
+	// appended below once vssSession is known (a VSS run's walker only ever
+	// visits shadow-copy paths, never the literal ones — see that block's
+	// comment). Also skip this run’s private scratch directory.
+	journalDirsForExclude := m.runExclusions(runCtx)
+	if journalRoot != nil {
 		var journalErr error
-		journal, resumedJournal, journalErr = openSnapshotJournal(journalDir, journalIdentity(m.config.Provider, m.config.Paths), journalMaxAge)
+		journal, resumedJournal, journalErr = openRunJournal(journalRoot, journalIdentity(m.config.Provider, m.config.Paths), journalMaxAge, stream)
 		if journalErr != nil {
+			if stream != nil && (errors.Is(journalErr, extsort.ErrDiskFull) || !separateJournal && localDiskFull(journalErr)) {
+				return failRun(localWriteError(journalErr))
+			}
+			if separateJournal && localDiskFull(journalErr) {
+				warnFull()
+			}
 			// A journal is a best-effort checkpoint, never a correctness
 			// requirement: degrade to a journal-less run rather than failing
 			// the backup over it.
@@ -599,6 +777,9 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 	// closes it here via Abandon() (idempotent alongside Complete() — both
 	// just Close() the file; a resumable journal with zero new entries is
 	// harmless to leave for pickup on the next run).
+	if separateJournal && journal != nil {
+		journal.onFull = warnFull
+	}
 	journalOwned := false
 	if journal != nil {
 		defer func() {
@@ -619,7 +800,7 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 			readOnly, bindErr := m.bindBrokeredJournal(runCtx, journal, issuer, dispatched)
 			switch {
 			case errors.Is(bindErr, errJournalUnusable):
-				warnJournalUnusable(job, bindErr)
+				warnJournalUnusable(job, bindErr, journal.onFull)
 				journal.Abandon()
 				journal = nil
 			case bindErr != nil:
@@ -631,7 +812,7 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 				readOnlyCompletion = readOnly
 			}
 		} else if err := journal.BindRun(m.config.JobID, dispatched); errors.Is(err, errJournalUnusable) {
-			warnJournalUnusable(job, err)
+			warnJournalUnusable(job, err, journal.onFull)
 			journal.Abandon()
 			journal = nil
 		} else if err != nil {
@@ -646,7 +827,7 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 		if staleID, ok := journal.StaleSnapshotID(); ok {
 			// StaleSnapshotID covers both an actually-stale (>journalMaxAge)
 			// journal and the (near-impossible) identity-mismatch case — see
-			// openSnapshotJournal — so the message below is deliberately
+			// openRunJournal — so the message below is deliberately
 			// generic rather than claiming a specific cause. The agent no
 			// longer cleans up the STALE JOURNAL'S remote prefix itself
 			// (D18 §3.5): that prefix belongs to a PRIOR, different run
@@ -662,7 +843,9 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 		if journal.DiscardedOldFormat() {
 			appendWarning(job, warnJournalDiscardedOldFormat+": an interrupted run's checkpoint from an earlier helper version was discarded; this run started a new snapshot")
 		}
-		if journal.CheckpointingDisabled() {
+		if separateJournal && journal.tailFull {
+			warnFull()
+		} else if journal.CheckpointingDisabled() {
 			appendWarning(job, warnJournalCheckpointingDisabled+": the interrupted run's checkpoint is damaged and could not be repaired, often because the disk is full; this run resumed from it but records no new progress")
 		}
 		if resumedJournal {
@@ -683,7 +866,11 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 	// error fails the job closed right here.
 	if journal != nil && resumedJournal && !journal.ContinuedFromOtherJob() {
 		resumePrefix := path.Join(snapshotRootDir, journal.snapshotID)
-		existing, existingDigest, fetchErr := fetchPublishedManifestWithDigest(runCtx, m.config.Provider, resumePrefix)
+		fetch := fetchPublishedManifestWithDigest
+		if stream != nil {
+			fetch = stream.adopt
+		}
+		existing, existingDigest, fetchErr := fetch(runCtx, m.config.Provider, resumePrefix)
 		if fetchErr != nil {
 			job.Status = jobStatusFailed
 			job.CompletedAt = time.Now().UTC()
@@ -691,27 +878,48 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 			return job, job.Error
 		}
 		if existing != nil {
+			var count int
+			if stream == nil {
+				count = len(existing.Files)
+			} else {
+				count = stream.result.index.Len()
+			}
+			if job.SeedResult != nil && existing.CoverageKind != "" {
+				if err := job.SeedResult.adopt(seedDir, existing, count); err != nil {
+					return failRun(err)
+				}
+			}
 			log.Info("resume: manifest already published, skipping the entire run",
 				"snapshotId", existing.ID,
-				"files", len(existing.Files),
+				"files", count,
 			)
 			if err := journal.Complete(); err != nil {
 				log.Warn("failed to remove completed checkpoint journal", "error", err.Error())
 			}
 			journalOwned = true
 			job.Status = jobStatusCompleted
+			if existing.CoverageKind == selectionComplete && job.SeedResult != nil {
+				job.ErrorCount = job.SeedResult.adoptErrors
+				if job.SeedResult.adoptPartial {
+					job.Status = jobStatusPartial
+				}
+			}
 			job.CompletedAt = time.Now().UTC()
 			job.Snapshot = existing
-			job.FilesBackedUp = len(existing.Files)
+			job.FilesBackedUp = count
 			job.BytesBackedUp = existing.Size
-			for _, f := range existing.Files {
-				// A content-less entry (symlink/dir) is never a reference —
-				// isReferenceEntry already guards on BackupPath=="", this is
-				// belt-and-suspenders against the same miscount (review
-				// finding, PR #5520).
-				if f.HasContent() && isReferenceEntry(f, existing.ID) {
-					job.ReferencedFiles++
-					job.ReferencedBytes += f.Size
+			if stream != nil {
+				job.ReferencedFiles, job.ReferencedBytes = stream.result.references, stream.result.referencedBytes
+			} else {
+				for _, f := range existing.Files {
+					// A content-less entry (symlink/dir) is never a reference —
+					// isReferenceEntry already guards on BackupPath=="", this is
+					// belt-and-suspenders against the same miscount (review
+					// finding, PR #5520).
+					if f.HasContent() && isReferenceEntry(f, existing.ID) {
+						job.ReferencedFiles++
+						job.ReferencedBytes += f.Size
+					}
 				}
 			}
 			// The checkpoint's header stays readable in memory after
@@ -766,8 +974,48 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 		// Best effort, like every journal write.
 		_ = journal.StartAttempt()
 	}
+	// Probing writes to the reservation. Journal adoption and the writer
+	// fence must have settled before the first probe.
+	var seed *SeedBlock
+	if seedDir != nil {
+		seed, err = m.prepareSeed(runCtx, job, seedDir)
+		if err != nil {
+			if runCtx.Err() != nil {
+				return stopBackupRun()
+			}
+			return failRun(err)
+		}
+	}
+	var dispatch *seedDispatch
+	scanCtx := runCtx
+	finishEmptySlice := func(reason string) (*BackupJob, error) {
+		dispatch.reason = reason
+		job.Status, job.CompletedAt = jobStatusCompleted, dispatch.now().UTC()
+		return job, nil
+	}
+	if seed != nil {
+		var releaseDispatch func()
+		dispatch, releaseDispatch = startSeedDispatch(runCtx, seed, m.config.Provider)
+		defer releaseDispatch()
+		if stream != nil && stream.seedNow != nil {
+			dispatch.now = stream.seedNow
+		}
+		scanCtx = dispatch.work
+		reporting.start(dispatch, unwrapProvider(m.config.Provider), seed)
+		defer func() {
+			job.seedStopReason = dispatch.reason
+			job.SeedResult.StopReason = dispatch.reason
+			if stream != nil && stream.seed != nil {
+				job.SeedResult.finish(job, stream.seed)
+			}
+		}()
+		if why := dispatch.minimum(); why != "" && seed.SliceKind != "reconcile" {
+			return finishEmptySlice(why)
+		}
+	}
 	// VSS: create shadow copy on Windows for application-consistent backup
 	var vssSession *vss.VSSSession
+	var freezeLowerBound time.Time
 	// vssFailed records that this run asked for VSS and did not get it, so
 	// system-state collection does not ask the same VSS subsystem again for
 	// its own system-volume snapshot (systemstate.CollectOptions).
@@ -783,6 +1031,10 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 		flushRegistryBeforeSnapshot()
 		vssStart := time.Now()
 		vssCtx, cancel := context.WithTimeout(runCtx, 10*time.Minute)
+		// CreatedAt is sampled after the freeze and can overstate coverage.
+		if dispatch != nil && seed.SliceKind == "reconcile" {
+			freezeLowerBound = dispatch.now().UTC()
+		}
 		session, vssErr := provider.CreateShadowCopy(vssCtx, extractVolumes(m.config.Paths))
 		cancel()
 		if vssErr == nil && session == nil {
@@ -856,6 +1108,7 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 		// own short-lived snapshot of that volume — unless VSS just failed
 		// here, in which case it goes straight to its reg.exe fallback.
 		ssOpts := systemstate.CollectOptions{
+			StagingDir:               scratch,
 			AcquireBackupPrivilege:   acquireBackupReadPrivilege,
 			SkipSystemVolumeSnapshot: vssFailed,
 		}
@@ -966,33 +1219,7 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 		var unmappedIdx []int
 		backupPaths, unmappedIdx = rewritePathsForVSS(backupPaths, vssSession.ShadowPaths, systemStateStagingIdx)
 
-		// journalDirsForExclude was computed from the LITERAL staging dir
-		// above, before this rewrite — but the walker below only ever
-		// visits the REWRITTEN backupPaths on a VSS run, never the literal
-		// ones. That alone would make the hard-exclude silently never fire
-		// under VSS: VSS snapshots the WHOLE volume, so the shadow copy
-		// also contains whatever the journal directory held at the instant
-		// of the snapshot (a real, uploadable file, not a hypothetical) —
-		// only the whole-machine preset's glob exclude would be left
-		// protecting a whole-machine run, and nothing would protect a
-		// custom path selection (review finding on #5583). Run every
-		// already-collected literal journal dir through the SAME
-		// volume→shadow substitution rewritePathsForVSS just used, and add
-		// whichever ones actually mapped to a shadow root (a dir on a
-		// volume VSS couldn't shadow is unmapped — matches
-		// rewritePathsForVSS's own live-volume fallback, nothing to add).
-		literalJournalDirs := journalDirsForExclude
-		rewrittenJournalDirs, unmappedJournalIdx := rewritePathsForVSS(literalJournalDirs, vssSession.ShadowPaths, noStagingIdx)
-		unmappedJournalSet := make(map[int]struct{}, len(unmappedJournalIdx))
-		for _, idx := range unmappedJournalIdx {
-			unmappedJournalSet[idx] = struct{}{}
-		}
-		for i, shadowed := range rewrittenJournalDirs {
-			if _, unmapped := unmappedJournalSet[i]; unmapped {
-				continue
-			}
-			journalDirsForExclude = append(journalDirsForExclude, shadowed)
-		}
+		journalDirsForExclude = withJournalShadows(journalDirsForExclude, vssSession.ShadowPaths)
 		if liveReads := reportableLiveReads(backupPaths, unmappedIdx, systemStateStagingIdx); len(liveReads) > 0 {
 			shadowedVolumes := make([]string, 0, len(vssSession.ShadowPaths))
 			for vol := range vssSession.ShadowPaths {
@@ -1030,18 +1257,186 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 	if err := runCtx.Err(); err != nil {
 		return stopBackupRun()
 	}
-	// The tree walk emits nothing of its own and can run for many minutes on a
+	if seed != nil {
+		if stream == nil || journal == nil {
+			return failRun(errors.New("seed requires streaming workspace and journal"))
+		}
+
+		if seed.SliceKind != "reconcile" {
+			phases.start("inventorying")
+		}
+		stream.seed = newSeedCheckpoint(stream.workspace.Dir, stream.budget, m.config.Paths, excludes)
+		if stream.base != nil && stream.seed.exclude != nil {
+			stream.base.excluded = stream.seed.excluded
+		}
+		stream.seed.state = seedDir.config
+		stream.seed.dispatch = dispatch
+		stream.seed.replay = journal.replay
+		defer func() {
+			if closeState := stream.seed.closeCrashes; closeState != nil {
+				runErr = errors.Join(runErr, closeState())
+			}
+		}()
+		stream.seed.coverage.SeriesID = seed.SeriesID
+		stream.seed.coverage.Ordinal = seed.Ordinal
+		var shadows map[string]string
+		if vssSession != nil {
+			shadows = vssSession.ShadowPaths
+		}
+		for i, root := range backupPaths {
+			if _, mapped := mappedPathForVSS(root, shadows); !mapped {
+				stream.seed.coverage.RootViews[fmt.Sprintf("path_%d", i)] = "live"
+			}
+		}
+		if seed.SliceKind == "reconcile" {
+			cutoff := dispatch.now().UTC()
+			if vssSession != nil {
+				cutoff = freezeLowerBound
+			}
+			stream.seed.coverage.CutoffAt = &cutoff
+			if err := stream.seed.startReconcile(stream.workspace.Dir, stream.budget, seed.LayoutFingerprint); err != nil {
+				return failRun(err)
+			}
+			defer dispatch.watch()()
+		} else if err := m.inventorySeed(dispatch.work, seedDir, seed, excludes, shadows, progressFn, stream); err != nil {
+			if runCtx.Err() == nil && dispatch.work.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, errBackupStopped)) {
+				return finishEmptySlice(dispatch.interrupted())
+			}
+			if runCtx.Err() != nil {
+				return stopBackupRun()
+			}
+			return failRun(err)
+		}
+	}
+	if stream != nil {
+		stream.workspace.seedCoverage = false
+		stream.workspace.seedMerge = stream.seed != nil
+	}
+	// The tree walk may spend a long time between entries and can run for many minutes on a
 	// large volume, so without a bounding pair of log lines it is
 	// indistinguishable from a hang. Same reasoning as the per-file upload
 	// timing in snapshot.go (#2790).
+	phases.start("scanning")
 	log.Info("scanning backup paths", "jobId", job.ID, "pathCount", len(backupPaths))
 	scanStart := time.Now()
-	files, reparseSkipped, scanErr := m.collectBackupFilesWithSkips(runCtx, backupPaths, newExcludeMatcher(excludes), journalDirsForExclude)
+	capturePermissions := m.config.CaptureSecurityDescriptors && (runtime.GOOS == "windows" || m.readSecurity != nil)
+	var permissions permissionReport
+	var files []backupFile
+	var reparseSkipped *reparseSkips
+	var scanErr error
+	var fileCount int
+	if stream == nil {
+		files, reparseSkipped, scanErr = m.collectWithPermissions(runCtx, backupPaths, newExcludeMatcher(excludes), journalDirsForExclude, &permissions, phases.countFiles("scanning"))
+		fileCount = len(files)
+	} else {
+		stream.walk = newWalkSink(stream.workspace.Dir, stream.budget)
+		stream.walk.scanned = phases.countFiles("scanning")
+		if vssSession != nil {
+			stream.shadows = vssSession.ShadowPaths
+		}
+		if stream.source != nil {
+			reparseSkipped, scanErr = newReparseSkips(), stream.source(stream.walk)
+		} else {
+			reparseSkipped, scanErr = m.walkWithPermissions(scanCtx, backupPaths, newExcludeMatcher(excludes), journalDirsForExclude, stream.walk, &permissions, stream)
+		}
+		if stream.seed != nil && stream.seed.reconcile != nil && runCtx.Err() == nil {
+			if scanCtx.Err() != nil && (scanErr == nil || errors.Is(scanErr, errBackupStopped)) {
+				dispatch.reason = dispatch.interrupted()
+				stream.seed.stop = errSliceEnd
+				scanErr = nil
+			} else if scanErr == nil {
+				stream.seed.coverage.InventoryComplete = true
+			}
+			scanCtx = dispatch.publish
+		}
+		if dispatch != nil && runCtx.Err() == nil && scanCtx.Err() != nil && (scanErr == nil || errors.Is(scanErr, errBackupStopped)) {
+			return finishEmptySlice(dispatch.interrupted())
+		}
+		if scanErr != nil && !errors.Is(scanErr, errBackupStopped) {
+			return failRun(scanErr)
+		}
+		if scanErr == nil {
+			scanErr = errors.Join(stream.scanDetails...)
+			if err := stream.walk.finish(); err != nil {
+				return failRun(err)
+			}
+			if c := stream.seed; capturePermissions && c != nil && stream.base != nil {
+				c.permissionRows = c.spool.New(c.sortBudget, walkLess)
+				c.permissions = stream.walk.permissions
+				defer func() { _ = c.permissionRows.Close() }()
+			}
+			var projected, reconcileFiles int64
+			var seedPrefix string
+			if stream.seed != nil && stream.seed.coverage.InventoryComplete {
+				seedPrefix = path.Join(snapshotRootDir, journal.snapshotID)
+			}
+			if err := stream.walk.drain(func(f backupFile) error {
+				if scanCtx.Err() != nil {
+					return errBackupStopped
+				}
+				if c := stream.seed; c != nil && c.reconcile != nil {
+					if f.kind != KindDir {
+						reconcileFiles++
+					}
+					if err := c.reconcile.mark(journalLookupKey(f), walkedPath); err != nil {
+						return err
+					}
+				}
+				if c := stream.seed; c != nil && c.permissionRows != nil && (f.kind == "" || f.kind == KindDir) {
+					if err := c.recordPermissions(f); err != nil {
+						return err
+					}
+				}
+				if seedPrefix != "" {
+					n, err := projectedEntryBytes(seedPrefix, f)
+					if err != nil {
+						return err
+					}
+					projected += n
+				}
+				stream.result.total++
+				stream.result.scanned += f.size
+				return nil
+			}); err != nil {
+				if dispatch != nil && runCtx.Err() == nil && errors.Is(err, errBackupStopped) {
+					return finishEmptySlice(dispatch.interrupted())
+				}
+				if errors.Is(err, errBackupStopped) {
+					return stopBackupRun()
+				}
+				return failRun(err)
+			}
+			if seedPrefix != "" {
+				if err := stream.result.limits.project(projected); err != nil {
+					if scanErr != nil {
+						log.Warn("backup file scan completed with errors", "count", stream.scanCount, "error", scanErr.Error())
+					}
+					return failRun(joinManifestError(scanErr, err))
+				}
+			}
+			fileCount = stream.result.total
+			if c := stream.seed; c != nil && c.reconcile != nil {
+				c.inventoried, c.inventoryBytes = reconcileFiles, stream.result.scanned
+				c.reconcile.entries = fileCount
+				c.reconcile.scanErrors = stream.scanCount
+				if progressFn != nil {
+					progressFn(RunProgress{SeedPhase: "inventorying", SeedFilesInventoried: c.inventoried, SeedEntriesInventoried: int64(c.reconcile.entries), SeedBytesInventoried: c.inventoryBytes, SeedInventoryComplete: c.coverage.InventoryComplete})
+				}
+			}
+		}
+	}
 	if scanErr != nil {
 		if errors.Is(scanErr, errBackupStopped) {
 			return stopBackupRun()
 		}
-		log.Warn("backup file scan completed with errors", "error", scanErr.Error())
+		if stream == nil {
+			log.Warn("backup file scan completed with errors", "error", scanErr.Error())
+		} else {
+			log.Warn("backup file scan completed with errors", "count", stream.scanCount, "error", scanErr.Error())
+			if stream.scanCount > len(stream.scanDetails) {
+				scanErr = streamScanError{stream.scanDetails, stream.scanCount}
+			}
+		}
 	}
 	// Junctions and mount points the walk skipped (#7051). Reported right
 	// after a completed scan, so the Warning is on the job however the rest
@@ -1068,10 +1463,10 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 	}
 	log.Info("scan complete",
 		"jobId", job.ID,
-		"files", len(files),
+		"files", fileCount,
 		"elapsedMs", time.Since(scanStart).Milliseconds(),
 	)
-	if vssSession != nil {
+	if stream == nil && vssSession != nil {
 		// Recover the pre-VSS-rewrite path for each file so the checkpoint
 		// journal has a stable resume key — see originalPathsForVSS and the
 		// backupFile.originalPath doc comment.
@@ -1117,7 +1512,10 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 		}
 	}
 
-	if len(files) == 0 {
+	if fileCount == 0 && (seed == nil || stream.base == nil) {
+		if seed != nil {
+			return failRun(errors.New("empty seed selection"))
+		}
 		if err := runCtx.Err(); err != nil {
 			return stopBackupRun()
 		}
@@ -1187,21 +1585,21 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 			}
 			rec := newControlRecorder(nil)
 			snapshot.PublishedObjects = rec.objects
-			if _, pubErr := publishSystemState(runCtx, uploadProvider, m.config.StagingDir, rec, snapshot.ID, systemStateStagingDir, job.SystemStateManifest); pubErr != nil {
+			if _, pubErr := publishSystemState(runCtx, uploadProvider, scratch, rec, snapshot.ID, systemStateStagingDir, job.SystemStateManifest); pubErr != nil {
 				job.Status = jobStatusFailed
 				job.CompletedAt = time.Now().UTC()
 				job.Error = fmt.Errorf("system state publish failed: %w", pubErr)
 				return job, job.Error
 			}
 			if job.LayoutManifest != nil {
-				if _, pubErr := publishLayoutManifest(runCtx, uploadProvider, m.config.StagingDir, rec, snapshot.ID, job.LayoutManifest); pubErr != nil {
+				if _, pubErr := publishLayoutManifest(runCtx, uploadProvider, scratch, rec, snapshot.ID, job.LayoutManifest); pubErr != nil {
 					job.Status = jobStatusFailed
 					job.CompletedAt = time.Now().UTC()
 					job.Error = fmt.Errorf("layout manifest publish failed: %w", pubErr)
 					return job, job.Error
 				}
 			}
-			if _, pubErr := publishSnapshotManifest(runCtx, uploadProvider, m.config.StagingDir, rec, snapshot); pubErr != nil {
+			if _, pubErr := publishSnapshotManifest(runCtx, uploadProvider, scratch, rec, snapshot); pubErr != nil {
 				job.Status = jobStatusFailed
 				job.CompletedAt = time.Now().UTC()
 				job.Error = fmt.Errorf("system state publish failed: %w", pubErr)
@@ -1258,7 +1656,13 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 			// of baseSnapshotId in the backup_run payload (see
 			// exec_backup.go). The agent never lists the bucket to choose a
 			// base in this mode.
-			prev, reason := fetchServerOwnedBase(runCtx, m.config.Provider, *m.config.BaseSnapshotID, runIdentity, m.config.BaseAttestation)
+			var prev *Snapshot
+			var reason string
+			if stream != nil {
+				prev, reason = stream.previous()
+			} else {
+				prev, reason = fetchServerOwnedBase(runCtx, m.config.Provider, *m.config.BaseSnapshotID, runIdentity, m.config.BaseAttestation)
+			}
 			if prev == nil && isBaseAttestationFallback(reason) {
 				// The run still completes, as a full one; say why.
 				appendWarning(job, reason)
@@ -1279,7 +1683,13 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 		} else {
 			// Legacy mode: server predates the field, fall back to the
 			// original bucket-listing lookup.
-			prev, reason := previousManifest(runCtx, m.config.Provider, runIdentity)
+			var prev *Snapshot
+			var reason string
+			if stream != nil {
+				prev, reason = stream.previous()
+			} else {
+				prev, reason = previousManifest(runCtx, m.config.Provider, runIdentity)
+			}
 			if prev == nil {
 				log.Info("running full backup, no reference dedupe", "mode", "legacy", "reason", reason)
 			} else {
@@ -1310,6 +1720,12 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 	// stale-prefix cleanup) is fast local/one-shot I/O, not a reaper concern.
 	stopRunKeepalive()
 
+	phases.reconcile = seed != nil && seed.SliceKind == "reconcile"
+	if journal != nil && journal.resumed {
+		phases.start("recovering")
+	} else {
+		phases.start("uploading")
+	}
 	if progressFn != nil {
 		var bytesTotal int64
 		for _, f := range files {
@@ -1320,7 +1736,10 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 		// before the (throttled) per-file progress calls start arriving.
 		// No snapshot exists yet — createSnapshotWithProgress mints the ID
 		// below and emits it on its own first (forced) progress call.
-		progressFn(RunProgress{FilesTotal: len(files), BytesTotal: bytesTotal})
+		if stream != nil {
+			bytesTotal = stream.result.scanned
+		}
+		progressFn(RunProgress{FilesTotal: fileCount, BytesTotal: bytesTotal})
 	}
 
 	// D18 W03 hoisted the journal-open (and its stale-journal handling) to
@@ -1329,7 +1748,11 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 	// function. D15's snapshotOpts/withSystemState wiring is independent of
 	// that and slots in here unchanged.
 	snapshotOpts := []createSnapshotOption{
-		withRunIdentity(runIdentity), withUploadStagingDir(m.config.StagingDir), withJunctions(reparseSkipped.junctions),
+		func(o *createSnapshotOptions) {
+			o.phases = &phases
+			o.uploadedBytes = job.UploadedBytes
+		},
+		withRunIdentity(runIdentity), withUploadStagingDir(scratch), withJunctions(reparseSkipped.junctions),
 		// Mid-pass warnings (the window forecast, #11014) land on the job as
 		// they happen, so a run that later fails still reports them.
 		withRunWarning(func(w string) { appendWarning(job, w) }),
@@ -1350,30 +1773,85 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 	// completed/Abandon defer) — this function's defer above must not also
 	// Abandon() it out from under that call.
 	journalOwned = true
-	snapshot, snapErr := createSnapshotWithProgress(runCtx, uploadProvider, files, progressFn, journal, prevSnapshot, sourceLiveness, snapshotOpts...)
+	var snapshot *Snapshot
+	var snapErr error
+	if stream == nil {
+		snapshot, snapErr = createSnapshotWithProgress(runCtx, uploadProvider, files, progressFn, journal, prevSnapshot, sourceLiveness, snapshotOpts...)
+	} else {
+		pass := streamPass{seed: stream.seed, provider: uploadProvider, journal: journal, budget: stream.budget}
+		// A direct caller can inspect an unspilled snapshot. Preserve the
+		// original path bytes here: JSON round-tripping replaces invalid UTF-8.
+		var directFiles []SnapshotFile
+		if stream.seed == nil && stream.consume == nil && !stream.spilled {
+			stream.result.observe = func(f SnapshotFile) {
+				if !stream.spilled {
+					directFiles = append(directFiles, f)
+				}
+			}
+		}
+		if capturePermissions {
+			observe := stream.result.observe
+			stream.result.observe = func(f SnapshotFile) {
+				permissions.countMissing(f)
+				if observe != nil {
+					observe(f)
+				}
+			}
+		}
+		snapshot, snapErr = createStreamingSnapshot(runCtx, stream.workspace, pass, stream.walk, stream.base, progressFn, sourceLiveness, &stream.result, snapshotOpts...)
+		if snapshot != nil && !stream.spilled && !stream.result.index.spilled {
+			snapshot.Files = directFiles
+		}
+	}
+	if dispatch != nil && snapErr == nil && snapshot == nil && runCtx.Err() == nil {
+		if stream.seed.reconcile != nil && stream.seed.coverage.InventoryComplete && stream.seed.stop == nil && !stream.seed.reconcile.pending && fileCount == 0 {
+			job.Status, job.CompletedAt = jobStatusSkipped, dispatch.now().UTC()
+			job.Error = scanErr
+			return job, scanErr
+		}
+		return finishEmptySlice(dispatch.reason)
+	}
 	if errors.Is(snapErr, errBackupStopped) {
 		return stopBackupRun()
 	}
 	job.CompletedAt = time.Now().UTC()
 	job.Snapshot = snapshot
 	if snapshot != nil {
-		job.FilesBackedUp = len(snapshot.Files)
+		if capturePermissions && stream == nil {
+			for _, f := range snapshot.Files {
+				permissions.countMissing(f)
+			}
+		}
+		if stream != nil && stream.seed != nil {
+			permissions.earlier = stream.seed.missingPriorSD
+			permissions.kept = stream.seed.keptSD
+			permissions.rejected += stream.seed.mergeOverflow
+		}
+		if warning := permissions.warning(); warning != "" {
+			appendWarning(job, warning)
+			log.Warn(warning)
+		}
 		job.BytesBackedUp = snapshot.Size
-		// Derived purely from the finished manifest (no isRef flag — see
-		// isReferenceEntry) rather than a counter threaded out of
-		// createSnapshotWithProgress: Snapshot itself must stay clean of any
-		// reference-count fields (they're result/wire-only, not manifest
-		// content — see BackupJob.ReferencedFiles's doc comment).
-		for _, f := range snapshot.Files {
-			// See the identical guard/comment above: a content-less entry
-			// is never a reference (review finding, PR #5520).
-			if f.HasContent() && isReferenceEntry(f, snapshot.ID) {
-				job.ReferencedFiles++
-				job.ReferencedBytes += f.Size
+		if stream != nil {
+			job.FilesBackedUp = stream.result.index.Len()
+			job.ReferencedFiles, job.ReferencedBytes = stream.result.references, stream.result.referencedBytes
+		} else {
+			job.FilesBackedUp = len(snapshot.Files)
+			// Derived purely from the finished manifest (no isRef flag — see
+			// isReferenceEntry) rather than a counter threaded out of
+			// createSnapshotWithProgress: Snapshot itself must stay clean of any
+			// reference-count fields (they're result/wire-only, not manifest
+			// content — see BackupJob.ReferencedFiles's doc comment).
+			for _, f := range snapshot.Files {
+				// See the identical guard/comment above: a content-less entry
+				// is never a reference (review finding, PR #5520).
+				if f.HasContent() && isReferenceEntry(f, snapshot.ID) {
+					job.ReferencedFiles++
+					job.ReferencedBytes += f.Size
+				}
 			}
 		}
 	}
-
 	if err := runCtx.Err(); err != nil {
 		return stopBackupRun()
 	}
@@ -1382,7 +1860,7 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 		if errors.Is(snapErr, errBackupStopped) {
 			return stopBackupRun()
 		}
-		combinedErr := errors.Join(scanErr, snapErr)
+		combinedErr := joinManifestError(scanErr, snapErr)
 		job.Status = jobStatusFailed
 		job.Error = combinedErr
 		return job, combinedErr
@@ -1410,7 +1888,10 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 	// ErrorCount, appending after any earlier system-state warning.
 	if snapshot != nil && len(snapshot.UploadFailures) > 0 {
 		job.ErrorCount = len(snapshot.UploadFailures)
-		failureWarning := summarizeUploadFailures(snapshot.UploadFailures, len(files))
+		if stream != nil {
+			job.ErrorCount = stream.result.failures
+		}
+		failureWarning := uploadFailureSummary(snapshot.UploadFailures, fileCount, job.ErrorCount)
 		appendWarning(job, failureWarning)
 		log.Warn("snapshot completed with upload failures", "warning", failureWarning, "errorCount", job.ErrorCount)
 	}
@@ -1435,9 +1916,15 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 	// Error field's doc comment). Success path only: on a hard failure scanErr
 	// already rides job.Error alongside the fatal error above.
 	scanFailures := flattenJoinedErrors(scanErr)
-	if len(scanFailures) > 0 {
-		job.ErrorCount += len(scanFailures)
-		scanWarning := summarizeScanErrors(scanFailures)
+	scanCount := len(scanFailures)
+	scanned := totalScannedBytes(files)
+	if stream != nil {
+		scanCount = stream.scanCount
+		scanned = stream.result.scanned
+	}
+	if scanCount > 0 {
+		job.ErrorCount += scanCount
+		scanWarning := scanErrorSummary(scanFailures, scanCount)
 		appendWarning(job, scanWarning)
 		log.Warn("snapshot completed with scan failures", "warning", scanWarning)
 	}
@@ -1448,14 +1935,22 @@ func (m *BackupManager) RunBackupContext(ctx context.Context, excludes []string)
 	// downgrades only a DISPROPORTIONATE loss to `partial`; a handful of
 	// failures in a large run still completes, preserving the deliberate
 	// partial-success design above.
-	job.Status = classifyCompletionStatus(job.BytesBackedUp, totalScannedBytes(files), job.ErrorCount, len(files)+len(scanFailures))
+	protected := job.BytesBackedUp
+	if stream != nil && stream.seed != nil && stream.seed.reconcile != nil {
+		protected = stream.seed.reconcile.protected
+	}
+	job.Status = classifyCompletionStatus(protected, scanned, job.ErrorCount, fileCount+scanCount)
 	job.Error = scanErr
+	if stream != nil && scanCount > 0 && len(stream.directErrors) == scanCount {
+		job.Error = errors.Join(stream.directErrors...)
+	}
 	log.Info("backup run finished",
 		"status", job.Status,
 		"jobId", job.ID,
 		"snapshotId", snapshotID(snapshot),
 		"filesBackedUp", job.FilesBackedUp,
 		"bytesBackedUp", job.BytesBackedUp,
+		"headTimeouts", headTimeouts(uploadProvider),
 		"referencedFiles", job.ReferencedFiles,
 		"referencedBytes", job.ReferencedBytes,
 		"errorCount", job.ErrorCount,
@@ -1482,7 +1977,10 @@ const maxUploadFailureDetails = 5
 // failures as a human-readable Warning fragment:
 // "N of M files failed to upload: <first errors> (+K more)".
 func summarizeUploadFailures(failures []error, filesTotal int) string {
-	if len(failures) == 0 {
+	return uploadFailureSummary(failures, filesTotal, len(failures))
+}
+func uploadFailureSummary(failures []error, filesTotal, count int) string {
+	if count == 0 {
 		return ""
 	}
 	details := make([]string, 0, maxUploadFailureDetails)
@@ -1493,9 +1991,9 @@ func summarizeUploadFailures(failures []error, filesTotal int) string {
 		details = append(details, err.Error())
 	}
 	summary := fmt.Sprintf("%d of %d files failed to upload: %s",
-		len(failures), filesTotal, strings.Join(details, "; "))
-	if len(failures) > maxUploadFailureDetails {
-		summary += fmt.Sprintf(" (+%d more)", len(failures)-maxUploadFailureDetails)
+		count, filesTotal, strings.Join(details, "; "))
+	if count > maxUploadFailureDetails {
+		summary += fmt.Sprintf(" (+%d more)", count-maxUploadFailureDetails)
 	}
 	return summary
 }
@@ -1506,7 +2004,10 @@ func summarizeUploadFailures(failures []error, filesTotal int) string {
 // as summarizeUploadFailures (the full list can be thousands of entries and
 // the Warning lands in a DB text column and the UI).
 func summarizeScanErrors(failures []error) string {
-	if len(failures) == 0 {
+	return scanErrorSummary(failures, len(failures))
+}
+func scanErrorSummary(failures []error, count int) string {
+	if count == 0 {
 		return ""
 	}
 	details := make([]string, 0, maxUploadFailureDetails)
@@ -1517,9 +2018,9 @@ func summarizeScanErrors(failures []error) string {
 		details = append(details, err.Error())
 	}
 	summary := fmt.Sprintf("%d file(s) could not be read during collection: %s",
-		len(failures), strings.Join(details, "; "))
-	if len(failures) > maxUploadFailureDetails {
-		summary += fmt.Sprintf(" (+%d more)", len(failures)-maxUploadFailureDetails)
+		count, strings.Join(details, "; "))
+	if count > maxUploadFailureDetails {
+		summary += fmt.Sprintf(" (+%d more)", count-maxUploadFailureDetails)
 	}
 	return summary
 }
@@ -1622,7 +2123,11 @@ func removeWarning(job *BackupJob, fragment string) {
 // warnJournalUnusable reports a checkpoint journal that could not be restarted
 // (see errJournalUnusable). The run still completes, but if it dies nothing
 // records how far it got, so the job says so.
-func warnJournalUnusable(job *BackupJob, err error) {
+func warnJournalUnusable(job *BackupJob, err error, onFull func()) {
+	if onFull != nil && localDiskFull(err) {
+		onFull()
+		return
+	}
 	log.Warn("checkpoint journal could not be restarted, proceeding without resume support", "error", err.Error())
 	appendWarning(job, warnJournalCheckpointingDisabled+": the checkpoint journal could not be created, often because the disk is full; this run started a new snapshot and cannot resume if interrupted")
 }
@@ -1690,13 +2195,14 @@ var (
 	journalDataDirFn = config.GetDataDir
 )
 
-// resolveJournalDir returns the directory the checkpoint journal may live in
-// and whether journaling is allowed at all. Precedence mirrors the heartbeat
+// resolveJournalDir resolves staging and spool placement. For persistent
+// checkpoints, protectedJournalDir passes an empty staging path.
+// Precedence mirrors the heartbeat
 // backup-result outbox's fallback chain (backupResultOutboxDir in
 // internal/heartbeat), minus its final temp-dir fallback:
 //
 //  1. An explicitly configured StagingDir — the operator chose it, use it
-//     as-is (openSnapshotJournal creates it 0700 if missing).
+//     as-is for staging and the spool only.
 //  2. The per-user ~/.breeze dir, then the agent's config data dir — both
 //     owned by the invoking user (root/SYSTEM for the helper), not
 //     world-writable.
@@ -1757,10 +2263,13 @@ type backupFile struct {
 	// bytes, via fileSecurity), nil when CaptureSecurityDescriptors is off,
 	// the platform is not Windows, the entry is a symlink (out of scope —
 	// see Part 0 Global Constraints), or capture failed for this one entry
-	// (logged, never fails the backup — see captureSD). Deduplicated into an
+	// (logged, never fails the backup — see capturePermission). Deduplicated into an
 	// sdTable and reduced to SnapshotFile.SDIndex only at manifest-assembly
 	// time (snapshot.go), because the table is per run.
 	sd []byte
+	// walkSlot belongs only to the current walk. Resolve it to sd before
+	// assigning an independent slot in the snapshot descriptor table.
+	walkSlot int
 }
 
 // fullModeBits keeps perm + setuid/setgid/sticky; everything else (type bits)
@@ -1769,20 +2278,31 @@ func fullModeBits(mode os.FileMode) uint32 {
 	return uint32(mode & (os.ModePerm | os.ModeSetuid | os.ModeSetgid | os.ModeSticky))
 }
 
-// captureSD returns path's security descriptor when
+// capturePermission returns path's security descriptor when
 // m.config.CaptureSecurityDescriptors is set, else nil. A capture error is
-// logged and treated as "no SD for this entry" — never a backup failure; the
+// counted at manifest emission. It never fails the backup. The
 // file/directory's CONTENT (or, for a directory, its presence) is still
 // backed up normally. The capture privileges are held for the walk by
 // collectBackupFilesFromPaths, not here.
-func (m *BackupManager) captureSD(path string) []byte {
+func (m *BackupManager) capturePermission(path string, table *sdTable, report *permissionReport) []byte {
 	if !m.config.CaptureSecurityDescriptors {
 		return nil
 	}
-	sd, err := fileSecurity(path)
+	read := m.readSecurity
+	if read == nil {
+		read = fileSecurity
+	}
+	sd, err := read(path)
 	if err != nil {
-		log.Warn("failed to capture security descriptor", "path", path, "error", err.Error())
+		report.reads.record("Windows refused to read permissions for this item. Backup will continue.", path, err)
 		return nil
+	}
+	if table != nil && len(sd) > 0 {
+		slot := table.index(sd)
+		if slot == sdOverflow {
+			return []byte(overflowRecord)
+		}
+		return table.blobs[slot-1]
 	}
 	return sd
 }
@@ -1828,7 +2348,107 @@ func dirNeedsEntry(info os.FileInfo, owner *FileOwner, empty, sdCapture bool) bo
 	return owner.UID != os.Geteuid() || owner.GID != os.Getegid()
 }
 
-func (m *BackupManager) collectBackupFiles() ([]backupFile, error) {
+// inventoryRequest is opt-in. A seed walk streams records to visit without
+// allocating a backupFile slice. No ordinary run supplies this request.
+type inventoryRequest struct {
+	checkpoint               *seedCheckpoint
+	stateRoot                *os.Root
+	ctx                      context.Context
+	stateDir, layout, filter string
+	excludes                 []string
+	shadows                  map[string]string
+	coverage                 seedinventory.Coverage
+	progress                 func(seedinventory.Progress)
+	visit                    func(seedinventory.Record) error
+}
+
+func (m *BackupManager) collectInventory(req *inventoryRequest) error {
+	state := req.stateRoot
+	if state == nil {
+		root, err := openStateRoot(req.stateDir)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = root.Close() }()
+		state = root
+	}
+	dir, release, err := lockInventoryLayout(state, req.layout)
+	if err != nil {
+		return err
+	}
+	// A seed upload outlives the inventory scan. Transfer the layout
+	// lock and pinned handle together until the slice has drained.
+	if cp := req.checkpoint; cp != nil && req.stateRoot != nil {
+		if err := cp.holdLayout(dir, release); err != nil {
+			return err
+		}
+	} else {
+		defer func() { _ = dir.Close() }()
+		defer release()
+	}
+	for _, name := range seedinventory.StateFiles() {
+		if _, err := stateFileExists(dir, name); err != nil {
+			return err
+		}
+	}
+	roots, _ := rewritePathsForVSS(m.config.Paths, req.shadows, noStagingIdx)
+	for i, root := range roots {
+		if root != "" {
+			roots[i] = cleanBackupRoot(root)
+		}
+	}
+	dirs := append(m.runExclusions(req.ctx), req.stateDir)
+	dirs = withJournalShadows(dirs, req.shadows)
+	excludes := m.runExcludes(req.excludes)
+	// Bind resumed selections to the effective policy even when the caller's
+	// filter fingerprint is unchanged. Leave a missing fingerprint invalid.
+	filter := req.filter
+	if filter != "" {
+		filter = fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%q %q", filter, excludes)))
+	}
+	// Use the same volume spelling as the streaming walk, even when the
+	// configured drive letter differs in case from the VSS volume map.
+	var joinRoots []string
+	if req.coverage != nil || req.checkpoint != nil {
+		joinRoots = make([]string, len(roots))
+		for i, root := range roots {
+			joinRoots[i] = livePathForVSS(root, req.shadows)
+			if req.checkpoint != nil {
+				req.checkpoint.liveRoots[fmt.Sprintf("path_%d", i)] = joinRoots[i]
+			}
+		}
+	}
+	err = seedinventory.RunDetailed(req.ctx, seedinventory.Options{
+		FreeSpaceForTest: seedParentFreeSpace,
+		JoinRoots:        joinRoots,
+		Dir:              dir.Name(), StateRoot: dir, LayoutFingerprint: req.layout, FilterFingerprint: filter,
+		Roots: roots, LiveRoots: m.config.Paths, StateDirs: dirs, Exclude: newExcludeMatcher(excludes).matches,
+		Coverage: req.coverage, Progress: req.progress, EnterWalk: m.enterBackupWalk,
+		Skip: func(path string, info os.FileInfo) bool {
+			if info.Mode()&os.ModeSymlink != 0 {
+				return false // recorded as a link by both walks
+			}
+			if info.IsDir() {
+				_, skip := notStoredLocally(path, info)
+				return skip
+			}
+			_, skip := skipBackupDataFile(path, info)
+			return skip
+		},
+	}, req.visit)
+	if err == nil && req.checkpoint != nil {
+		return req.checkpoint.unknown(dir)
+	}
+	return err
+}
+
+func (m *BackupManager) collectBackupFiles(inventory ...*inventoryRequest) ([]backupFile, error) {
+	if len(inventory) > 0 {
+		if len(inventory) != 1 || inventory[0] == nil {
+			return nil, errors.New("expected one inventory request")
+		}
+		return nil, m.collectInventory(inventory[0])
+	}
 	return m.collectBackupFilesFromPaths(context.Background(), m.config.Paths, newExcludeMatcher(m.config.Excludes), nil)
 }
 
@@ -1936,6 +2556,36 @@ func (m *BackupManager) collectBackupFilesFromPaths(ctx context.Context, paths [
 	return files, err
 }
 
+// Both walks expose placeholders on the walking thread before classifying
+// entries, so an unhydrated file cannot look like ordinary local data.
+func (m *BackupManager) enterBackupWalk() func() {
+	restore := exposePlaceholdersForWalk()
+	if !m.config.CaptureSecurityDescriptors {
+		return restore
+	}
+	releasePrivileges := enableCaptureSDPrivileges()
+	return func() { releasePrivileges(); restore() }
+}
+
+// skipBackupDataFile handles non-directory entries after link handling.
+// Mount points and junctions are never data files, while
+// local WOF and cloud files may be read through their filter (#7326).
+// A skipped Unix special file has no reparse kind to report.
+func skipBackupDataFile(path string, info os.FileInfo) (skippedReparsePoint, bool) {
+	if sp, skip := notStoredLocally(path, info); skip {
+		return sp, true
+	}
+	if info.Mode().IsRegular() {
+		return skippedReparsePoint{}, false
+	}
+	sp, classified := skippedReparsePointFor(path, info)
+	if !classified {
+		return skippedReparsePoint{}, true
+	}
+	skip := !captureAsDataFile(&sp)
+	return sp, skip
+}
+
 // collectBackupFilesWithSkips is collectBackupFilesFromPaths plus a record of
 // every reparse point the walk skipped (#7051): junctions, volume mount points
 // and other reparse points Go reports as os.ModeIrregular. Those are neither
@@ -1944,64 +2594,144 @@ func (m *BackupManager) collectBackupFilesFromPaths(ctx context.Context, paths [
 // unhydrated cloud placeholders are skipped without being read (#7326,
 // placeholder.go). The returned *reparseSkips is never nil.
 func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths []string, excl *excludeMatcher, journalDirs []string) ([]backupFile, *reparseSkips, error) {
-	skips := newReparseSkips()
-	// Placeholders must look like placeholders to this walk, or an
-	// unhydrated OneDrive file reads as a plain file and the upload
-	// downloads it (#7326). Scoped to this goroutine's locked OS thread.
-	releasePlaceholders := exposePlaceholdersForWalk()
-	defer releasePlaceholders()
-	if m.config.CaptureSecurityDescriptors {
-		// Scoped to this walk: SeBackupPrivilege/SeSecurityPrivilege are
-		// disabled again on return, never left enabled process-wide.
-		release := enableCaptureSDPrivileges()
-		defer release()
+	return m.collectWithPermissions(ctx, paths, excl, journalDirs, &permissionReport{}, nil)
+}
+
+func (m *BackupManager) collectWithPermissions(ctx context.Context, paths []string, excl *excludeMatcher, journalDirs []string, report *permissionReport, scanned func()) ([]backupFile, *reparseSkips, error) {
+	sink := &walkSink{}
+	sink.scanned = scanned
+	skips, err := m.walkWithPermissions(ctx, paths, excl, journalDirs, sink, report)
+	if errors.Is(err, errBackupStopped) {
+		return sink.files, skips, err
 	}
-	var files []backupFile
+	return sink.sortedFiles(), skips, err
+}
+
+func (m *BackupManager) walkBackupFiles(ctx context.Context, paths []string, excl *excludeMatcher, journalDirs []string, sink *walkSink, streaming ...*streamRun) (*reparseSkips, error) {
+	return m.walkWithPermissions(ctx, paths, excl, journalDirs, sink, &permissionReport{}, streaming...)
+}
+
+func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string, excl *excludeMatcher, journalDirs []string, sink *walkSink, permissions *permissionReport, streaming ...*streamRun) (*reparseSkips, error) {
+	var table *sdTable
+	if sink.sorted != nil {
+		// Spilled walks intern at insertion so only a slot goes to disk.
+		if m.config.SystemStateEnabled {
+			sink.permissions = newSDTable()
+		}
+		defer func() { permissions.rejected = sink.permissions.overflow }()
+	} else if m.config.CaptureSecurityDescriptors && !m.config.SystemStateEnabled {
+		table = newFileSDTable()
+		defer func() { permissions.rejected = table.overflow }()
+	}
+	defer func() { permissions.reads.summarize("read") }()
+	capture := func(name string) []byte { return m.capturePermission(name, table, permissions) }
+	skips := newReparseSkips()
+	release := m.enterBackupWalk()
+	defer release()
+
 	var errs []error
-	seen := make(map[string]struct{})
+	unknown := func(string) error { return nil }
+	skipped := unknown
+	var rec *streamRun
+	var checks map[int]seedinventory.RootIdentity
+	var emptyDirs *extsort.Sorter
+	empty := map[int]bool{}
+	add := sink.add
+	report := func(err error) { errs = append(errs, err) }
+	if len(streaming) > 0 {
+		r := streaming[0]
+		report = r.recordScan
+		if r.seed != nil && r.seed.reconcile != nil {
+			rec = r
+			defer func() {
+				if emptyDirs != nil {
+					_ = emptyDirs.Close()
+				}
+			}()
+			var err error
+			checks, err = r.reconcileRoots(ctx, paths)
+			if err != nil {
+				return skips, err
+			}
+			skipped = func(name string) error { return r.seed.protectPath(livePathForVSS(name, r.shadows)) }
+			unknown = func(name string) error { return r.seed.unknownPath(livePathForVSS(name, r.shadows)) }
+		}
+		if r.shadows != nil {
+			add = func(f backupFile) error {
+				// The mapping can be an identity. Only an unmatched path
+				// leaves originalPath empty, as in originalPathsForVSS.
+				if live, matched := mappedPathForVSS(f.sourcePath, r.shadows); matched {
+					f.originalPath = live
+				}
+				return sink.add(f)
+			}
+		}
+	}
 
 	for idx, root := range paths {
 		if err := ctx.Err(); err != nil {
-			return files, skips, errBackupStopped
+			return skips, errBackupStopped
 		}
 		if root == "" {
-			errs = append(errs, fmt.Errorf("backup path at index %d is empty", idx))
+			report(fmt.Errorf("backup path at index %d is empty", idx))
 			continue
 		}
 		cleanRoot := cleanBackupRoot(root)
-		info, err := os.Stat(cleanRoot)
+		var info os.FileInfo
+		var err error
+		volumeGap, directoryLink := false, false
+		if rec == nil {
+			info, err = os.Stat(cleanRoot)
+		} else {
+			info, err = os.Lstat(cleanRoot)
+			if prior, ok := checks[idx]; ok && err == nil {
+				err = prior.Check(cleanRoot, info)
+			}
+			if err == nil && info.Mode()&os.ModeSymlink != 0 {
+				// Selected file links use target data on the initial and ordinary walks.
+				if !checks[idx].File {
+					err = errors.New("unexpected root link")
+				} else {
+					info, err = os.Stat(cleanRoot)
+					// walkTree uses Lstat and captures a directory link itself.
+					directoryLink = err == nil && info.IsDir()
+				}
+			}
+			if errors.Is(err, seedinventory.ErrVolumeChanged) {
+				report(fmt.Errorf("unverified root %s: %w", cleanRoot, err))
+				if err = unknown(cleanRoot); err != nil {
+					return skips, err
+				}
+				volumeGap = true
+			}
+		}
 		if err != nil {
-			errs = append(errs, fmt.Errorf("failed to stat backup path %s: %w", cleanRoot, err))
+			if err := unknown(cleanRoot); err != nil {
+				return skips, err
+			}
+			report(fmt.Errorf("failed to stat backup path %s: %w", cleanRoot, err))
 			continue
 		}
 
 		rootLabel := fmt.Sprintf("path_%d", idx)
 		if !info.IsDir() {
-			// Same placeholder policy as the walk below (#7326).
-			if sp, skip := notStoredLocally(cleanRoot, info); skip {
-				skips.addNotLocal(sp)
-				continue
-			}
-			if !info.Mode().IsRegular() {
-				sp, ok := skippedReparsePointFor(cleanRoot, info)
-				if !ok || !captureAsDataFile(&sp) {
-					if ok {
-						skips.add(sp)
-					}
-					continue
+			if sp, skip := skipBackupDataFile(cleanRoot, info); skip {
+				if err := skipped(cleanRoot); err != nil {
+					return skips, err
 				}
+				if sp.kind == reparseKindNotLocal {
+					skips.addNotLocal(sp)
+				} else if sp.kind != "" {
+					skips.add(sp)
+				}
+				continue
 			}
 			relPath := filepath.Base(cleanRoot)
 			if excl.matches(relPath) || isWithinAnyDir(cleanRoot, journalDirs) {
 				continue
 			}
 			snapshotPath := filepath.ToSlash(filepath.Join(rootLabel, relPath))
-			if _, exists := seen[snapshotPath]; exists {
-				log.Debug("duplicate backup path skipped", "snapshotPath", snapshotPath)
-				continue
-			}
-			seen[snapshotPath] = struct{}{}
-			files = append(files, backupFile{
+			if err := add(backupFile{
 				sourcePath:   cleanRoot,
 				snapshotPath: snapshotPath,
 				size:         info.Size(),
@@ -2010,15 +2740,17 @@ func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths [
 				modeBits:     fullModeBits(info.Mode()),
 				owner:        fileOwner(info),
 				winAttrs:     winFileAttrs(info),
-				sd:           m.captureSD(cleanRoot),
-			})
+				sd:           capture(cleanRoot),
+			}); err != nil {
+				return skips, err
+			}
 			continue
 		}
 
 		// walkedDir/dirs/childCount defer the "does this directory need its
-		// own manifest entry" decision until after the walk: emptiness is
+		// own manifest entry" decision until leaving each directory: emptiness is
 		// only known once every child has been visited (see dirNeedsEntry).
-		// childCount is keyed by the ABSOLUTE parent path and counts only
+		// childCount on each active parent counts only
 		// children that actually make it into the backup (non-excluded
 		// files/symlinks/subdirs) — an excluded child, file or directory,
 		// does NOT count. That matters two ways (#5493):
@@ -2026,7 +2758,7 @@ func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths [
 		//     holding only *.tmp files under a "*.tmp" exclude) still reads
 		//     as empty and gets its own manifest entry, same as a directory
 		//     that was always empty.
-		//   - a directory that is ITSELF excluded (walkedDir.forced below)
+		//   - on a whole-machine run, an excluded directory (walkedDir.forced)
 		//     is force-recorded regardless of childCount/mode — its contents
 		//     are skipped, but the directory's presence, mode, and ownership
 		//     still need to survive a rebuild. This is what keeps mount
@@ -2046,23 +2778,47 @@ func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths [
 			// resulting backupFile/SnapshotFile as Placeholder, which
 			// restore uses to avoid re-permissioning an already-existing
 			// directory (review fix, #5493).
-			forced bool
+			forced     bool
+			childCount int
 		}
 		var dirs []walkedDir
-		childCount := map[string]int{}
+		countChild := func(path string, delta int) {
+			if n := len(dirs); n > 0 && dirs[n-1].path == filepath.Dir(path) {
+				dirs[n-1].childCount += delta
+			}
+		}
 
-		err = filepath.WalkDir(cleanRoot, func(path string, entry fs.DirEntry, walkErr error) error {
+		if rec != nil {
+			if sp, skip := notStoredLocally(cleanRoot, info); skip {
+				skips.addNotLocal(sp)
+				if err := skipped(cleanRoot); err != nil {
+					return skips, err
+				}
+				continue
+			}
+			if !volumeGap && !directoryLink {
+				empty[idx] = true
+			}
+		}
+		err = walkTree(cleanRoot, sink.options, func(path string, entry fs.DirEntry, walkErr error) error {
 			if err := ctx.Err(); err != nil {
 				return errBackupStopped
 			}
+			if rec != nil && walkErr == nil && path == cleanRoot {
+				if directoryLink && entry.Type()&os.ModeSymlink == 0 || !directoryLink && !entry.IsDir() {
+					walkErr = errors.New("root changed kind during walk")
+				}
+			}
 			if walkErr != nil {
-				errs = append(errs, fmt.Errorf("walk error for %s: %w", path, walkErr))
-				return nil
+				delete(empty, idx)
+				report(fmt.Errorf("walk error for %s: %w", path, walkErr))
+				return unknown(path)
 			}
 			relPath, relErr := filepath.Rel(cleanRoot, path)
 			if relErr != nil {
-				errs = append(errs, fmt.Errorf("failed to resolve relative path for %s: %w", path, relErr))
-				return nil
+				delete(empty, idx)
+				report(fmt.Errorf("failed to resolve relative path for %s: %w", path, relErr))
+				return unknown(path)
 			}
 			slashRel := filepath.ToSlash(relPath)
 			if entry.IsDir() {
@@ -2088,7 +2844,7 @@ func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths [
 				// TestRunBackupContext_JournalHardExclude_MatchesVSSShadowPath
 				// and TestRunBackupContext_JournalHardExclude_WinsOverMatchingUserExclude.
 				//
-				// Only THEN does a PATTERN-excluded directory get
+				// Only THEN, on whole-machine runs, is an excluded directory
 				// force-recorded (see walkedDir.forced above): it
 				// represents a real, user-owned filesystem location (e.g.
 				// /proc, /tmp under the whole-machine preset) that a
@@ -2096,8 +2852,13 @@ func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths [
 				if isWithinAnyDir(path, journalDirs) {
 					return fs.SkipDir
 				}
+				delete(empty, idx)
 				if excl != nil && excl.matches(slashRel) {
-					dirs = append(dirs, walkedDir{path: path, rel: slashRel, forced: true})
+					// File selections omit the directory itself, including when
+					// rebuilding a seed inventory after a policy change.
+					if m.config.SystemStateEnabled {
+						dirs = append(dirs, walkedDir{path: path, rel: slashRel, forced: true})
+					}
 					return fs.SkipDir
 				}
 				// A directory with no local representation (RECALL_ON_OPEN,
@@ -2106,86 +2867,69 @@ func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths [
 				if dinfo, infoErr := entry.Info(); infoErr == nil {
 					if sp, skip := notStoredLocally(path, dinfo); skip {
 						skips.addNotLocal(sp)
+						if err := skipped(path); err != nil {
+							return err
+						}
 						return fs.SkipDir
 					}
+				} else if rec != nil {
+					report(fmt.Errorf("failed to read info for %s: %w", path, infoErr))
+					if err := unknown(path); err != nil {
+						return err
+					}
+					return fs.SkipDir
 				}
+				countChild(path, 1)
 				dirs = append(dirs, walkedDir{path: path, rel: slashRel})
-				childCount[filepath.Dir(path)]++
+				return nil
+			}
+			// A file or link at a former mount point would block restore
+			// of every carried child. Treat it like a root that changed kind.
+			if rec != nil && checks[idx].Mount(relPath) {
 				return nil
 			}
 			if excl.matches(slashRel) || isWithinAnyDir(path, journalDirs) {
 				return nil
 			}
-			childCount[filepath.Dir(path)]++
+			delete(empty, idx)
+			countChild(path, 1)
 			snapshotPath := filepath.ToSlash(filepath.Join(rootLabel, relPath))
-			if _, exists := seen[snapshotPath]; exists {
-				log.Debug("duplicate backup path skipped", "snapshotPath", snapshotPath)
-				return nil
-			}
 			info, err := entry.Info() // Lstat semantics: never follows the link
 			if err != nil {
-				errs = append(errs, fmt.Errorf("failed to read info for %s: %w", path, err))
-				return nil
+				report(fmt.Errorf("failed to read info for %s: %w", path, err))
+				return unknown(path)
 			}
 			if entry.Type()&os.ModeSymlink != 0 {
 				target, linkErr := os.Readlink(path)
 				if linkErr != nil {
-					errs = append(errs, fmt.Errorf("failed to read symlink %s: %w", path, linkErr))
-					return nil
+					report(fmt.Errorf("failed to read symlink %s: %w", path, linkErr))
+					return unknown(path)
 				}
-				seen[snapshotPath] = struct{}{}
-				files = append(files, backupFile{
+				return add(backupFile{
 					sourcePath: path, snapshotPath: snapshotPath, modTime: info.ModTime(), mode: info.Mode(),
 					kind: KindSymlink, linkTarget: target, owner: fileOwner(info), winAttrs: winFileAttrs(info),
 				})
-				return nil
 			}
-			// A file whose data is not on this machine (an unhydrated cloud
-			// placeholder, #7326) is skipped and reported before anything
-			// opens it: reading it would download it. Like a skipped
-			// reparse point it does not count as its parent's child.
-			if sp, skip := notStoredLocally(path, info); skip {
-				childCount[filepath.Dir(path)]--
-				skips.addNotLocal(sp)
-				return nil
-			}
-			if !info.Mode().IsRegular() {
-				// A WOF-compressed file, or a cloud file whose data is
-				// local, is a data file Go reports as ModeIrregular (#7326).
-				// Once it opens through its filter it is read like any other
-				// file, so it leaves this block and is captured below as a
-				// regular file.
-				sp, classified := skippedReparsePointFor(path, info)
-				if !classified || !captureAsDataFile(&sp) {
-					// Neither a directory, a regular file nor a symlink: on
-					// Windows that includes junctions and volume mount
-					// points, which Go reports as ModeIrregular and WalkDir
-					// therefore never descends into. Not captured, but
-					// recorded so the run's Warning names it (#7051). Either
-					// way the entry is not in the backup, so it must not
-					// count as a child: a directory whose only child was
-					// skipped is empty and needs its own entry to be
-					// recreated on restore.
-					//
-					// A junction with a drive-path target is captured as a
-					// link instead (#7325, junction.go). It still does not
-					// count as a child: junctions sit in their own manifest
-					// array that older readers ignore, so its parent keeps
-					// the KindDir entry it had before and an older restore
-					// recreates exactly what it did before.
-					childCount[filepath.Dir(path)]--
-					if classified {
-						if j, captured := capturedJunction(&sp, info); captured {
-							skips.junctions = append(skips.junctions, j)
-						} else {
-							skips.add(sp)
-						}
+			if sp, skip := skipBackupDataFile(path, info); skip {
+				// A skipped entry cannot make its parent non-empty. Junctions
+				// have their own manifest array ignored by older readers, so
+				// preserve their parent directory entry as well (#7325).
+				countChild(path, -1)
+				if sp.kind == reparseKindNotLocal {
+					skips.addNotLocal(sp)
+				} else if sp.kind != "" {
+					if j, captured := capturedJunction(&sp, info); captured {
+						// A folder replaced by a drive-path junction is now a link.
+						// Reconcile drops its old entries just as an ordinary run does.
+						skips.junctions = append(skips.junctions, j)
+						return nil
+					} else {
+						skips.add(sp)
 					}
-					return nil
 				}
+				return skipped(path)
 			}
-			seen[snapshotPath] = struct{}{}
-			files = append(files, backupFile{
+			return add(backupFile{
 				sourcePath:   path,
 				snapshotPath: snapshotPath,
 				size:         info.Size(),
@@ -2194,21 +2938,28 @@ func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths [
 				modeBits:     fullModeBits(info.Mode()),
 				owner:        fileOwner(info),
 				winAttrs:     winFileAttrs(info),
-				sd:           m.captureSD(path),
+				sd:           capture(path),
 			})
-			return nil
-		})
-		if err != nil {
-			if errors.Is(err, errBackupStopped) {
-				return files, skips, errBackupStopped
+		}, func(path string) error {
+			if len(dirs) == 0 || dirs[len(dirs)-1].path != path {
+				return nil
 			}
-			errs = append(errs, fmt.Errorf("backup walk failed for %s: %w", cleanRoot, err))
-		}
-
-		for _, d := range dirs {
+			d := dirs[len(dirs)-1]
+			dirs = dirs[:len(dirs)-1]
 			info, statErr := os.Lstat(d.path)
 			if statErr != nil {
-				continue
+				if rec != nil {
+					report(fmt.Errorf("failed to stat directory %s: %w", path, statErr))
+				}
+				return unknown(path)
+			}
+			if rec != nil && rec.base != nil && !checks[idx].Recorded && !d.forced && d.childCount == 0 {
+				if emptyDirs == nil {
+					emptyDirs = rec.seed.spool.New(rec.seed.sortBudget, walkLess)
+				}
+				if err := emptyDirs.Add(emptyDirRow(livePathForVSS(path, rec.shadows))); err != nil {
+					return err
+				}
 			}
 			owner := fileOwner(info)
 			// A forced (pattern-excluded — never the journal dir, see the
@@ -2222,30 +2973,44 @@ func (m *BackupManager) collectBackupFilesWithSkips(ctx context.Context, paths [
 			// apply its mode/owner when creating it fresh, never re-apply
 			// them over a directory a customer may have deliberately
 			// reconfigured since the backup — see SnapshotFile.Placeholder.
-			if !d.forced && !dirNeedsEntry(info, owner, childCount[d.path] == 0, m.config.CaptureSecurityDescriptors) {
-				continue
+			if !d.forced && !dirNeedsEntry(info, owner, d.childCount == 0, m.config.CaptureSecurityDescriptors) {
+				// Restore creates this directory implicitly. A file at the same
+				// path in the base has changed kind, not vanished.
+				if len(streaming) > 0 {
+					r := streaming[0]
+					if r.seed != nil && r.seed.reconcile != nil {
+						return r.seed.reconcile.mark(livePathForVSS(path, r.shadows), implicitDir)
+					}
+				}
+				return nil
 			}
 			snapshotPath := filepath.ToSlash(filepath.Join(rootLabel, d.rel))
-			if _, exists := seen[snapshotPath]; exists {
-				continue
-			}
-			seen[snapshotPath] = struct{}{}
-			files = append(files, backupFile{
+			return add(backupFile{
 				sourcePath: d.path, snapshotPath: snapshotPath, modTime: info.ModTime(), mode: info.Mode(),
 				kind: KindDir, modeBits: fullModeBits(info.Mode()), owner: owner, placeholder: d.forced,
-				winAttrs: winFileAttrs(info), sd: m.captureSD(d.path),
+				winAttrs: winFileAttrs(info), sd: capture(d.path),
 			})
+		})
+		if err != nil {
+			if errors.Is(err, errBackupStopped) {
+				return skips, errBackupStopped
+			}
+			// Filesystem errors are handled by the callback. A spool failure
+			// cannot be downgraded to a partial scan.
+			return skips, err
 		}
 	}
-
-	sort.Slice(files, func(i, j int) bool {
-		return files[i].snapshotPath < files[j].snapshotPath
-	})
-
-	if len(files) == 0 && len(errs) > 0 {
-		return nil, skips, errors.Join(errs...)
+	if emptyDirs != nil {
+		if err := rec.checkEmptyDirs(ctx, emptyDirs); err != nil {
+			return skips, err
+		}
 	}
-	return files, skips, errors.Join(errs...)
+	if len(empty) > 0 && rec.base != nil {
+		if err := rec.checkEmptyRoots(ctx, empty); err != nil {
+			return skips, err
+		}
+	}
+	return skips, errors.Join(errs...)
 }
 
 // extractVolumes returns unique volume roots from a list of paths.
@@ -2454,24 +3219,9 @@ func originalPathsForVSS(files []backupFile, shadowPaths map[string]string) {
 	if len(shadowPaths) == 0 {
 		return
 	}
-	shadowToVolume := make(map[string]string, len(shadowPaths))
-	for vol, shadow := range shadowPaths {
-		if shadow == "" {
-			continue
-		}
-		shadowToVolume[shadow] = vol
-	}
 	for i := range files {
-		p := files[i].sourcePath
-		for shadow, vol := range shadowToVolume {
-			if p == shadow {
-				files[i].originalPath = vol
-				break
-			}
-			if strings.HasPrefix(p, shadow+string(filepath.Separator)) {
-				files[i].originalPath = vol + p[len(shadow):]
-				break
-			}
+		if live, matched := mappedPathForVSS(files[i].sourcePath, shadowPaths); matched {
+			files[i].originalPath = live
 		}
 	}
 }

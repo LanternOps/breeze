@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DeviceCard from './DeviceCard';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../lib/permissions', () => ({
@@ -75,6 +75,15 @@ describe('DeviceCard sparkline history', () => {
     await screen.findByTestId('ram-sparkline-device-1');
 
     expect(fetchWithAuthMock).toHaveBeenCalledWith('/devices/device-1/metrics?range=1h', { signal: expect.any(AbortSignal) });
+  });
+
+  it('shows a dash, not 0%, for an online device with no CPU or RAM sample (#14306)', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({ metrics: [] }));
+    render(<DeviceCard device={{ ...baseDevice, cpuPercent: null, ramPercent: null }} />);
+    expect(screen.getByTestId('device-card-cpu-device-1')).toHaveTextContent('—');
+    expect(screen.getByTestId('device-card-ram-device-1')).toHaveTextContent('—');
+    expect(screen.queryByText('0%')).toBeNull();
+    await screen.findByText('No trend data');
   });
 
   it('rounds a raw float percent before printing it', async () => {
@@ -410,7 +419,7 @@ describe('DeviceCard — "Edit details" in the actions menu', () => {
     await act(async () => {});
 
     fireEvent.click(screen.getByTestId('device-device-1-actions-menu'));
-    fireEvent.click(screen.getByRole('button', { name: /^edit details$/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /^edit details$/i }));
 
     expect(onAction).toHaveBeenCalledTimes(1);
     expect(onAction).toHaveBeenCalledWith('edit-details', baseDevice);

@@ -9,6 +9,7 @@
 // Headers are the stable English COLUMN_LABELS (the Column chooser's labels),
 // not the translated table headers, so a file diffs and scripts the same in
 // every locale.
+import { deviceListExportHeader } from '@breeze/shared';
 import { toCsv } from '../../lib/csvExport';
 import { dropdownChoiceLabel } from '../../lib/customFieldChoice';
 import { isDateOnly } from '../../lib/dateOnly';
@@ -16,9 +17,9 @@ import { getDeviceRoleLabel } from '../../lib/deviceRoles';
 import { getVpnProviderLabel, vpnList } from '../../lib/vpnProviders';
 import type { DeviceAttention } from './deviceAttentionCounts';
 import { ATTENTION_SEVERITIES } from './deviceAttentionCounts';
-import { COLUMN_LABELS, type ColumnId } from './columnVisibility';
+import type { ColumnId } from './columnVisibility';
 import { formatDeviceOsVersion } from './osDisplay';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 import { displayedDiskPercent, displayedDisks, type DiskUsageScope } from './diskUsage';
 
 export type ExportCustomFieldDef = {
@@ -157,19 +158,11 @@ export function exportColumns(columns: readonly ColumnId[]): ColumnId[] {
   return ['hostname', ...columns.filter((c) => c !== 'hostname')];
 }
 
-// Numeric cells export raw numbers (MB / GB / seconds / percent), so the unit
-// goes in the header — COLUMN_LABELS is shared with the Column chooser and
-// stays unit-less.
-const EXPORT_HEADER_OVERRIDES: Partial<Record<ColumnId, string>> = {
-  ramTotal: 'RAM (MB)',
-  diskTotal: 'Disk (GB)',
-  uptime: 'Uptime (s)',
-  power: 'Power (%)',
-};
-
+// Header text: `deviceListExportHeader` (`@breeze/shared`), shared with the
+// server export: the Column chooser label, with the unit for a numeric cell.
 export function buildDevicesCsv(input: DevicesCsvInput): string {
   const columns = exportColumns(input.columns);
-  const header = [...columns.map((c) => EXPORT_HEADER_OVERRIDES[c] ?? COLUMN_LABELS[c]), ...input.customFieldDefs.map((d) => d.name)];
+  const header = [...columns.map((c) => deviceListExportHeader(c)), ...input.customFieldDefs.map((d) => d.name)];
   const rows = input.devices.map((d) => [
     ...columns.map((c) => columnCell(c, d, input)),
     ...input.customFieldDefs.map((def) => customFieldCell(def, d)),

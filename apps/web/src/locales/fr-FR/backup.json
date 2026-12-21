@@ -1,4 +1,77 @@
 {
+  "seedJobs": {
+    "checkpointed": "Point de contrôle envoyé",
+    "uploading": "Envoi en cours",
+    "seed_snapshot_dropped": "Le point de contrôle a été écarté.",
+    "seed_not_due": "La sauvegarde initiale ne peut pas encore reprendre.",
+    "seed_window_closed": "La période de sauvegarde est terminée.",
+    "helper_downgraded": "La version installée de l’utilitaire de sauvegarde ne prend pas en charge la sauvegarde initiale par étapes.",
+    "seed_result_missing": "L’utilitaire de sauvegarde n’a pas renvoyé de rapport complet sur la sauvegarde initiale.",
+    "seed_result_mismatch": "Le résultat de la sauvegarde initiale ne correspond pas à cette tâche.",
+    "base_unavailable": "La sauvegarde précédente est indisponible.",
+    "seed_empty_slice": "Aucune progression lors de cette exécution.",
+    "deferred_for_update": "La sauvegarde initiale a été reportée pour une mise à jour.",
+    "deferred_for_reboot": "La sauvegarde initiale a été reportée pour un redémarrage.",
+    "otherStarted": "Les autres sauvegardes ont démarré.",
+    "seed_checkpoint_mismatch": "Le point de contrôle envoyé ne correspond pas à cette sauvegarde.",
+    "seed_epoch_conflict": "La progression de la sauvegarde initiale a changé avant la confirmation du point de contrôle.",
+    "seeding_disabled": "La sauvegarde initiale par étapes est désactivée."
+  },
+  "seedRestore": {
+    "completeRequired": "Une restauration sur matériel nu ou sur une machine virtuelle nécessite une sauvegarde complète.",
+    "partial": "Sauvegarde incomplète",
+    "selective": "Seuls les fichiers de la liste peuvent être restaurés. Sélectionnez les fichiers dont vous avez besoin. Une restauration sur matériel nu ou sur une machine virtuelle nécessite une sauvegarde complète.",
+    "folders": "Dossiers pas encore sauvegardés",
+    "loading": "Chargement des dossiers…",
+    "error": "Impossible de charger les dossiers.",
+    "empty": "Aucun dossier répertorié.",
+    "notReady": "Ce point de contrôle ne peut pas encore servir à une restauration. Breeze doit d’abord le confirmer et terminer la liste des fichiers."
+  },
+  "seedSeries": {
+    "title": "Sauvegarde initiale",
+    "waiting_for_previous_writer": "En attente de la fin de la session de sauvegarde précédente",
+    "preparing": "Téléchargement de la liste des fichiers de la sauvegarde précédente",
+    "checking": "Vérification des fichiers",
+    "publishing": "Publication de la sauvegarde",
+    "recalculating": "{{size}} sauvegardés (nouveau calcul en cours)",
+    "waitRemaining": "encore {{minutes}} min au maximum",
+    "inventorying": "Inventaire des fichiers en cours",
+    "seeding": "Sauvegarde des fichiers en cours",
+    "reconciling": "Vérification des modifications",
+    "coverage": "{{percent}} % de {{total}} sauvegardés",
+    "bytes": "Données sauvegardées : {{size}}",
+    "files": "Fichiers sauvegardés : {{files}}",
+    "last": "Dernier point de contrôle : {{time}}",
+    "next": "Prochaine exécution possible à partir de {{time}}",
+    "live": "Un ou plusieurs dossiers ont été lus directement sur le système en activité. Des fichiers ont pu changer pendant la sauvegarde.",
+    "restarted": "La sauvegarde initiale a redémarré après une modification de la stratégie. Données déjà sauvegardées : {{size}}.",
+    "paused": "Sauvegarde initiale en pause",
+    "disabled": "La sauvegarde initiale par étapes est désactivée.",
+    "waiting": "En attente de la prochaine période de sauvegarde",
+    "unsupported": "La destination ne prend pas en charge la sauvegarde initiale par étapes.",
+    "stalled": "La sauvegarde initiale est bloquée.",
+    "no_promotion_72h": "La sauvegarde initiale est bloquée. Aucun nouveau point de contrôle en 72 heures disponibles pour la sauvegarde.",
+    "not_converging": "La sauvegarde initiale est bloquée. Le volume de données restant n’a pas diminué en trois exécutions.",
+    "pause": "Suspendre la sauvegarde initiale",
+    "resume": "Reprendre la sauvegarde initiale",
+    "resumed": "Sauvegarde initiale reprise",
+    "warning": "La sauvegarde initiale est en pause, mais Breeze n’a pas pu arrêter l’exécution en cours.",
+    "mfa": "Reconnectez-vous avec l’authentification à deux facteurs pour modifier la sauvegarde initiale.",
+    "failed": "Impossible de modifier la sauvegarde initiale.",
+    "conflict": "L’état de la sauvegarde initiale a changé. Actualisez la page et réessayez.",
+    "outstanding": "Fichiers qui n’ont pas pu être sauvegardés",
+    "loading": "Chargement de la liste des fichiers non sauvegardés…",
+    "empty": "Aucun fichier n’a été omis de la sauvegarde.",
+    "error": "Impossible de charger la liste des fichiers non sauvegardés.",
+    "limited": "Trop de demandes. Réessayez dans quelques minutes.",
+    "segmented": "La liste des fichiers est divisée en plusieurs parties et ne peut pas encore être affichée.",
+    "truncated": "Seuls les 100 premiers fichiers non sauvegardés sont affichés.",
+    "too_large_for_session": "Trop volumineux pour une seule session",
+    "unreadable": "Lecture impossible",
+    "set_aside_after_crashes": "Ignoré après plusieurs arrêts inattendus",
+    "incomplete": "Cette liste est peut-être incomplète.",
+    "loaded": "Liste des fichiers chargée."
+  },
   "backupDashboard": {
     "loading": "Chargement...",
     "loadingBackupOverview": "Chargement de la sauvegarde générale...",
@@ -36,6 +109,19 @@
     "noBackupJobsMatchYourFilters": "Aucun job de sauvegarde ne correspond à vos filtres.",
     "cancel": "Annuler",
     "stop": "Arrêter",
+    "failedToCancelJob": "Échec de l'annulation de la tâche",
+    "notStoppable": "Seules les tâches en attente et en cours peuvent être arrêtées",
+    "viewDetails": "Afficher les détails",
+    "stopManyTitle": "Arrêter {{count}} tâches de sauvegarde ?",
+    "stopManyMessage": "{{count}} tâches de sauvegarde en attente ou en cours seront arrêtées. Les tâches déjà terminées restent telles quelles.",
+    "jobDetailsTitle": "Tâche de sauvegarde sur {{device}}",
+    "bulkCode": {
+      "notFound": "Tâche introuvable",
+      "siteDenied": "Aucun accès au site de l'appareil",
+      "notCancelable": "Déjà terminée",
+      "stopSignalNotSent": "L'arrêt n'a pas été envoyé à l'appareil",
+      "stopSignalNotSentCount": "{{count}} arrêtées sans joindre l'appareil, qui peut encore envoyer des données"
+    },
     "stalled": "Bloqué",
     "stalledTooltip": "Aucune donnée reçue depuis {{minutes}} min",
     "filesProgress": "{{done}} / {{total}} fichiers",
@@ -233,6 +319,8 @@
     "standard": "Standard",
     "restorePointCount_one": "{{count}} point de restauration",
     "restorePointCount_other": "{{count}} points de restauration",
+    "filesScanned": "Fichiers analysés: {{files}}",
+    "filesChecked": "Fichiers vérifiés: {{files}}",
     "activePhase": {
       "waiting_for_device": "Envoyée à l'appareil, en attente de démarrage",
       "queued_on_device": "En attente de la fin d'une autre sauvegarde sur cet appareil",
@@ -603,6 +691,10 @@
     "cancelRestoreFailed": "Impossible d’annuler la restauration."
   },
   "sLAConfigDialog": {
+    "seedGrace": "Délai de grâce pour la sauvegarde initiale (jours)",
+    "seedGraceError": "Saisissez un nombre entier de 1 à 365.",
+    "seedGraceHelp": "Lors de la première sauvegarde, les notifications peuvent être différées. Les objectifs non atteints restent comptabilisés.",
+    "saveFailed": "Impossible d’enregistrer la configuration du SLA.",
     "name": "Nom",
     "eGCriticalServersSla": "par exemple Serveurs critiques SLA",
     "rpoTargetMinutes": "Objectif RPO (minutes)",
@@ -620,6 +712,11 @@
     "scopeRequired": "Choisissez au moins un appareil ou un groupe d'appareils."
   },
   "sLADashboard": {
+    "rpoBreach": "Dépassement du RPO",
+    "rtoBreach": "Dépassement du RTO",
+    "missedBackup": "Sauvegarde manquée",
+    "seeding": "Sauvegarde initiale (objectif de point de récupération non atteint)",
+    "held": "Notification en attente",
     "loadingSlaData": "Chargement des données SLA...",
     "compliance": "Conformité",
     "activeBreaches": "Brèches actives",
@@ -1277,6 +1374,10 @@
       "label": "Problème de stockage",
       "hint": "Breeze n’a pas pu écrire dans la destination de sauvegarde, ou l’autorisation de téléversement a expiré. Testez la configuration du stockage et vérifiez ses identifiants et l’espace libre."
     },
+    "device_disk_low": {
+      "label": "Espace disque insuffisant sur l’appareil",
+      "hint": "L’appareil manque d’espace disque pour les fichiers de travail de la sauvegarde. Libérez de l’espace sur le disque indiqué dans le message. La sauvegarde reprendra à la prochaine exécution."
+    },
     "staging_volume_low": {
       "label": "Lecteur de préparation presque plein",
       "hint": "L’hôte Hyper-V a manqué d’espace pour la copie temporaire qu’il crée de chaque VM avant le téléversement. Libérez de l’espace sur le volume indiqué dans le message, ou déplacez le dossier de préparation vers un volume disposant de plus d’espace (voir la documentation des sauvegardes Hyper-V)."
@@ -1327,7 +1428,7 @@
       "hint": "La session de téléversement s’est terminée avant la fin de l’exécution. La prochaine exécution reprend là où celle-ci s’est arrêtée."
     },
     "helper_stopped": {
-      "hint": "Le processus de sauvegarde sur l’appareil a été arrêté en cours d’exécution, généralement parce que l’appareil s’est mis en veille, a redémarré ou s’est éteint. Gardez-le allumé et actif pendant la fenêtre de sauvegarde."
+      "hint": "La session avec l’assistant de sauvegarde a pris fin prématurément. Vérifiez si l’appareil est passé en veille, a redémarré ou s’est éteint. Gardez-le allumé et actif pendant la période de sauvegarde et relancez la sauvegarde."
     },
     "agent_restarted": {
       "label": "Interrompue par un redémarrage de l’agent",

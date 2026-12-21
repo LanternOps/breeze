@@ -189,6 +189,26 @@ groups:
       # Until then, mass closes are only visible as a drop in
       # breeze_agent_ws_connections.
 
+      # --- #8840 A ---
+      # Pool lanes: agent and background work never take the interactive
+      # reserve, and interactive work may also use idle shared capacity. An
+      # interactive request therefore waits only when (a) the top-level capacity
+      # is full and console load exceeds the reserve, or (b) pre-auth sign-in
+      # requests are held by their sub-cap (max(1, floor(reserve / 2)) permits).
+      # Nested interactive escalations count as interactive waiters too. Agent
+      # waiting is expected under load and is not alerted here. breeze-worker is
+      # excluded by the job matcher (it runs with no reserve and serves no
+      # console traffic). Tests:
+      # monitoring/rules/tests/breeze-tenant-isolation-alerts.test.yml.
+      - alert: ApiDbPoolInteractiveWaiting
+        expr: max by (job, instance) (breeze_db_pool_lane_waiting{job=~"breeze-api.*",lane="interactive"}) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Console requests are queueing for DB permits on {{ $labels.instance }}"
+          description: "{{ $value }} interactive (console/API) request(s) have waited for a transaction permit for 2m on {{ $labels.job }}. Either the pool is full and console load exceeds the interactive reserve (breeze_db_pool_interactive_reserve; 0 means the reserve is disabled), or pre-auth sign-in requests are held by their sub-cap. Split breeze_db_pool_lane_in_use by lane: interactive well above the reserve means console/API load itself fills the pool; interactive at or below the reserve points at a sign-in flood."
+
   - name: breeze-infrastructure-alerts
     interval: 30s
     rules:
@@ -512,6 +532,46 @@ groups:
           summary: "Alert processing backlog detected"
           description: "{{ $value }} alerts waiting to be processed"
 
+      # Cleanup normally runs every six hours. Allow an hour of scheduling
+      # drift and cover both split workers and combined API deployments.
+      - alert: BackupGcUnitBlocked
+        expr: |
+          sum by (job, reason) (
+            increase(breeze_backup_gc_units_total{job=~"breeze-(worker|api).*",outcome="blocked"}[7h])
+          ) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Backup garbage collection blocked on {{ $labels.job }}"
+          description: "At least one backup sweep unit was blocked in the last 7 hours ({{ $labels.reason }}). Check BackupGC logs for the affected storage and resolve the cause before unreclaimed data accumulates."
+
+      # Other identities can sweep on the same job. Allow two hours of drift
+      # for daily cleanup and keep storage identities out of metric labels.
+      - alert: BackupGcUnitDeferred
+        expr: |
+          sum by (job, reason) (
+            increase(breeze_backup_gc_units_total{job=~"breeze-(worker|api).*",outcome="deferred"}[26h])
+          ) > 0
+        # One increment stays visible for nearly the entire lookback.
+        for: 26h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Backup garbage collection deferred on {{ $labels.job }}"
+          description: >-
+            {{ if eq $labels.reason "fence_unresolved" -}}
+            Reclamation is halted on at least one storage identity behind an unresolved erasure fence.
+            Find the identity in the API/worker log and Sentry event by searching for
+            "[BackupGC] Erasure-fenced manifest unreadable, all deletes on this identity deferred" or
+            "[BackupGC] Erasure-fenced snapshot has no single readable key root, all deletes on this identity deferred".
+            The deferral clears when the fenced snapshot's manifest becomes readable or the fence rows are fixed.
+            {{- else -}}
+            Check BackupGC logs for repeated v4 deferrals ({{ $labels.reason }}). Reads restart each cycle.
+            For legitimate work raise
+            {{ if eq $labels.reason "manifest_bytes" }}BACKUP_MANIFEST_MAX_DECODED_BYTES{{ else if eq $labels.reason "manifest_time" }}BACKUP_MANIFEST_TIME_BUDGET_MS{{ else }}BACKUP_SNAPSHOT_CLEANUP_TIME_BUDGET_MS{{ end }}.
+            {{- end }}
+
       - alert: BackupDispatchFailuresDetected
         expr: |
           increase(breeze_backup_dispatch_failures_total{job=~"breeze-api.*"}[15m]) > 0
@@ -770,3 +830,54 @@ groups:
       # workspace crawl-config poll the simulator also models).
       - record: breeze:agent_requests_per_agent_minute:region
         expr: 60 * sum by (region) (rate(http_requests_total{job=~"breeze-api.*", route=~"/api/v1/agents/.*|/api/v1/workspace/agent/.*"}[5m])) / (breeze:agent_ws_connections:region > 0)
+
+  # Connection budget (#14247, #13656 W5p). Budget rule: Σ(P + s) + overlap
+  # ≤ 0.8 × max_connections. The ratio is cluster-wide (every API and worker
+  # process reports the same backends / max_connections), so max() collapses the
+  # per-process copies instead of alerting once per instance. The series is
+  # ABSENT, not zero, when the read fails, so an outage of the read never
+  # satisfies or clears this rule.
+  - name: breeze-db-connection-budget
+    interval: 1m
+    rules:
+      - alert: BreezeDbConnectionBudgetHigh
+        expr: max(breeze_db_connection_budget_ratio) > 0.8
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "breeze-api connections exceed 80% of Postgres max_connections"
+          description: "breeze-api backends are at {{ $value | humanizePercentage }} of max_connections for 10m, past the connection budget rule (Σ(P+s)+overlap ≤ 0.8 × max_connections). Rolling deploys overlap two generations, so there is little headroom left before new connections are refused. Lower DB_POOL_MAX or the process count, or raise POSTGRES_MAX_CONNECTIONS (see docs deploy/environment)."
+
+  # Cross-process agent command relay (#13656 W2b, #4136). The owner_mismatch
+  # ratio carries a minimum-volume guard so a handful of dispatches cannot fire
+  # it; the queue-age p95 is the relay's own wait, against a 5 s delivery deadline.
+  - name: breeze-agent-relay
+    interval: 1m
+    rules:
+      - alert: BreezeAgentRelayOwnerMismatchSustained
+        expr: |
+          (
+            sum(rate(breeze_agent_relay_outcomes_total{outcome="owner_mismatch"}[10m]))
+            / sum(rate(breeze_agent_relay_outcomes_total[10m]))
+          ) > 0.05
+          and
+          sum(rate(breeze_agent_relay_outcomes_total[10m])) > 0.05
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Agent command relay keeps reaching a process that no longer owns the agent"
+          description: "{{ $value | humanizePercentage }} of agent command relay attempts were answered owner_mismatch over 10m. Sustained owner_mismatch means presence leases keep naming an instance that no longer holds the agent's socket: lease fencing or the live-instance registry is not converging. The pre-send retry hides single moves, so this is not a one-off agent reconnect."
+
+      - alert: BreezeAgentRelayQueueAgeHigh
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(breeze_agent_relay_queue_age_seconds_bucket[5m])) by (le)
+          ) > 2
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Agent command relay jobs are waiting in the shard queue"
+          description: "p95 relay queue age is {{ $value | humanizeDuration }} over 5m. Relay jobs are waiting close to the 5s delivery deadline in a shard queue; past it they answer expired and the command waits for the agent's next heartbeat."

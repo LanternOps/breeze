@@ -51,7 +51,17 @@ type ReportData = {
     topCpu?: { deviceId: string; hostname: string; value: number }[];
     topRam?: { deviceId: string; hostname: string; value: number }[];
     topDisk?: { deviceId: string; hostname: string; value: number }[];
+    // Device groups the report was scoped to (#13138), as checked at generation
+    deviceGroups?: ReportDeviceGroupLine[];
   };
+};
+
+type ReportDeviceGroupLine = {
+  id: string;
+  name: string;
+  evaluationState: 'pending' | 'partial' | 'current';
+  evaluatedAt: string | null;
+  static: boolean;
 };
 
 type ReportPreviewProps = {
@@ -194,6 +204,25 @@ export default function ReportPreview({
                 date: formatDateTime(data.generatedAt, { timeZone: effectiveTimezone })
               })}
           </p>
+          {data.data.deviceGroups && data.data.deviceGroups.length > 0 && (
+            <ul className="mt-1 space-y-0.5 text-sm text-muted-foreground" data-testid="report-preview-device-groups">
+              {data.data.deviceGroups.map((group) => (
+                <li key={group.id} data-testid={`report-preview-device-group-${group.id}`}>
+                  {t('reports.reportPreview.deviceGroup', { name: group.name })}
+                  {'. '}
+                  {group.static
+                    ? t('reports.reportPreview.deviceGroupStatic')
+                    : group.evaluationState === 'pending'
+                      ? t('reports.reportPreview.deviceGroupPending')
+                      : group.evaluatedAt
+                        ? t('reports.reportPreview.deviceGroupEvaluated', {
+                          date: formatDateTime(group.evaluatedAt, { timeZone: effectiveTimezone })
+                        })
+                        : null}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
 
         <div className="flex items-center gap-2">

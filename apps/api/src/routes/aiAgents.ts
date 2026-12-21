@@ -76,8 +76,9 @@ import {
   createAgent, disableAgent, getAgent, listAgents, recordAgentMutation, updateAgent, withAgentRowLocked,
   ActPrerequisitesNotMetError, AgentInvariantError, AgentKindConflictError,
   InvalidSupervisedActionKeysError, SupervisedKeysGrantOnlyError, ModeNotAllowedForKindError,
-  UnsupportedAgentModeError,
+  UnknownToolCapabilityError, UnsupportedAgentModeError,
 } from '../services/aiAgents/agentService';
+import { loadUngrantedOperationCounts } from '../services/aiAgents/toolGrantReview';
 import { InvalidScriptIdsError } from '../services/aiAgents/scriptAuthorization';
 import { buildAgentToolCatalog } from '../services/aiAgents/agentToolCatalog';
 import { buildAgentPreview } from '../services/aiAgents/agentPreview';
@@ -206,6 +207,8 @@ function mapRow(row: AiAgentRow): AiAgentDto {
     allOrgs: row.partnerId !== null,
     supportedModes: SUPPORTED_AGENT_MODES,
     toolAllowlist: row.toolAllowlist,
+    // Agent tool grants W2 (#13236): a picker record, no effect on authority.
+    toolCapabilitiesChosen: row.toolCapabilitiesChosen,
     protectedResources: row.protectedResources,
     limits: row.limits,
     triggers: row.triggers,
@@ -273,6 +276,11 @@ export function mapError(c: Context, err: unknown) {
   // from the 422 above, matching the create route's zod issue shape.
   if (err instanceof ModeNotAllowedForKindError) {
     return c.json({ error: err.code }, 400);
+  }
+  // Agent tool grants W2 (#13236): a toolCapabilitiesChosen id that is not a
+  // capability. `unknown` names the refused ids.
+  if (err instanceof UnknownToolCapabilityError) {
+    return c.json({ error: err.message, code: err.code, unknown: err.unknown }, 400);
   }
   // Task 6 (#3826): the write is mode-legal ('act' is now a supported mode)
   // but would leave the row unable to actually act — no one to notify, or no
@@ -533,6 +541,10 @@ aiAgentsRoutes.get(
     // below reported `agent.enabled` as "Running" on a server where the
     // platform kill switch made every trigger a no-op.
     const system = await loadAiAgentsSystemStatus(auth);
+    // Agent tool grants W2 (#13236): the "N ungranted operations to review"
+    // badge. Each organization row is counted against its OWN partner's live
+    // baseline (never `auth.partnerId`), in at most two reads for the page.
+    const ungrantedCounts = await loadUngrantedOperationCounts(rows);
     return c.json({
       data: rows.map((row) => {
         const last = lastRuns.get(row.id);
@@ -545,6 +557,7 @@ aiAgentsRoutes.get(
           lastRunStatus: last?.lastRunStatus ?? null,
           lastRunFindingsToReview: last?.lastRunFindingsToReview ?? null,
           nextOccurrenceAt: nextOccurrences.get(row.id) ?? null,
+          ungrantedOperationCount: ungrantedCounts.get(row.id) ?? null,
           openCircuits: openCircuits.get(row.id) ?? [],
           ...(spendToday ? { spendToday: spendToday.get(row.id) ?? [] } : {}),
         };
@@ -1631,7 +1644,7 @@ aiAgentsRoutes.get('/runs/:runId', scopes, requireAiRead, async (c) => {
   ])];
   const hostnameRows = sweepDeviceIds.length > 0
     ? await db
-      .select({ id: devices.id, hostname: devices.hostname })
+      .select({ id: devices.id, hostname: devices.hostname, displayName: devices.displayName })
       .from(devices)
       .where(and(
         inArray(devices.id, sweepDeviceIds),
@@ -1640,6 +1653,10 @@ aiAgentsRoutes.get('/runs/:runId', scopes, requireAiRead, async (c) => {
       ))
     : [];
   const deviceHostnames = new Map(hostnameRows.map((row) => [row.id, row.hostname]));
+  // Same row, same org pin: the display name rides along, never a second read.
+  const deviceDisplayNames = new Map(
+    hostnameRows.flatMap((row) => (row.displayName ? [[row.id, row.displayName] as const] : [])),
+  );
 
   // Phase 2 wave P2-3 (weekly org narrative), Task A7 — the linked narrative
   // artifact's provenance scalars (period + context-truncation), projected out
@@ -1903,6 +1920,7 @@ aiAgentsRoutes.get('/runs/:runId', scopes, requireAiRead, async (c) => {
     artifactRows.map(toArtifactDto),
     workspaceRow ?? null,
     isAnalysisRun ? { chainRows, siteName: siteRow?.name ?? null } : null,
+    deviceDisplayNames,
   );
   return c.json({
     data: {

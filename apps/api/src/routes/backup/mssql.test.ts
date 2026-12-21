@@ -268,6 +268,14 @@ describe('mssql routes', () => {
       body: JSON.stringify({ deviceId: DEVICE_ID, snapshotId: SNAPSHOT_DB_ID, targetDatabase: 'AppDb_Restore', ...body }),
     });
 
+    it('refuses a seed checkpoint before dispatch', async () => {
+      selectMock.mockReturnValueOnce(chainMock([{ id: DEVICE_ID, coverageKind: 'seed_checkpoint' }]));
+      const res = await post();
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'checkpoint_selective_only' });
+      expect(dispatchTrackedDbRestoreMock).not.toHaveBeenCalled();
+    });
+
     it('answers a step-up request and queues nothing', async () => {
       snapshotRow();
       integrityGate.gate.mockResolvedValueOnce({ ok: false, status: 403, body: { code: 'STEP_UP_REQUIRED', error: 'confirm' } });

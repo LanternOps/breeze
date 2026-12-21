@@ -23,6 +23,7 @@
  * with nothing masked — schema, live catalog, live tier/scope and ownership
  * of every referenced asset in the run's org.
  */
+import { randomUUID } from 'node:crypto';
 import type { ErrorObject } from 'ajv';
 import { z } from 'zod';
 import {
@@ -31,9 +32,11 @@ import {
   FLOW_LIMITS,
   FLOW_STEP_ID_RE,
   flowDocumentV1Schema,
+  flowDocumentV2InputSchema,
+  flowTriggersOf,
   isFlowBuiltin,
   templateLeafKinds,
-  type FlowDocumentV1,
+  type FlowDocument,
   type FlowIssue,
   type FlowStepSummary,
   type FlowValidationResult,
@@ -45,8 +48,24 @@ import { findUnknownInputKeys, formatUnknownKeyFinding } from './aiToolUnknownKe
 import { EVENT_TYPES } from './eventBus';
 import type { SubscriberId } from './eventSubscriberIds';
 import { FLOW_OWNED_REFERENCE_FIELDS, isRegisteredCoreTool, loadFlowCatalog, type FlowCatalog, type FlowCatalogEntry } from './flows/catalog';
-import { findOwnedDeviceGroupIds, findOwnedDeviceIds, findOwnedScriptIds, type ReferenceCallerReach, type ScriptReadExecutor } from './flows/ownedReferences';
-import { builtinApprovalScope, builtinStepTier, checkFleetFilterGroups, fleetBuiltinReferences, isFlowToolName, validateBuiltinStep, validateNoticesChannel } from './flows/validateBuiltins';
+import {
+  findOwnedDeviceGroupIds,
+  findOwnedDeviceIds,
+  findOwnedPartnerDeviceGroupIds,
+  findOwnedScriptIds,
+  type ReferenceCallerReach,
+  type ScriptReadExecutor,
+} from './flows/ownedReferences';
+import {
+  builtinApprovalScope,
+  builtinStepTier,
+  checkFleetFilterGroups,
+  fleetBuiltinReferences,
+  isFlowToolName,
+  isPartnerGroupPath,
+  validateBuiltinStep,
+  validateNoticesChannel,
+} from './flows/validateBuiltins';
 import {
   containsTemplate,
   escapePointerSegment,
@@ -83,7 +102,7 @@ export interface FlowValidationContext {
   callerReach?: ReferenceCallerReach;
 }
 
-export type FlowDocumentValidation = FlowValidationResult & { document?: FlowDocumentV1 };
+export type FlowDocumentValidation = FlowValidationResult & { document?: FlowDocument };
 
 type StepTier = 1 | 2 | 3 | null;
 
@@ -178,7 +197,7 @@ function inferredSource(tool: string): FlowStepSummary['source'] {
   return isRegisteredCoreTool(tool) ? 'core' : 'unknown';
 }
 
-function result(issues: FlowIssue[], steps: FlowStepSummary[], document?: FlowDocumentV1): FlowDocumentValidation {
+function result(issues: FlowIssue[], steps: FlowStepSummary[], document?: FlowDocument): FlowDocumentValidation {
   const tiers = steps.map((s) => s.tier);
   const effectiveTier = steps.length > 0 && tiers.every((t) => t !== null)
     ? (Math.max(...(tiers as number[])) as 1 | 2 | 3)
@@ -225,6 +244,40 @@ export function isFlowEventDeliveryDurable(): boolean {
     && eventDispatchQueueSubscribers().has(FLOW_EVENT_TRIGGER_SUBSCRIBER_ID);
 }
 
+/** The catalog-aware rules of each trigger, pointing at it in the document's own shape. */
+function triggerIssues(document: FlowDocument, owner: ToolOwnerRef): FlowIssue[] {
+  const issues: FlowIssue[] = [];
+  flowTriggersOf(document).forEach((trigger, i) => {
+    const base = document.version === 2 ? `/triggers/${i}` : '/trigger';
+    switch (trigger.kind) {
+      case 'webhook':
+        // W5 (#5220, Decision 5): a partner-wide flow names how a delivery picks
+        // its org; an org flow always runs in its own org.
+        if (!owner.orgId && !trigger.orgResolver) {
+          issues.push(issue('webhook_org_resolver_required', 'A partner-wide webhook flow must say which body field names the customer organization.', { pointer: `${base}/orgResolver` }));
+        } else if (owner.orgId && trigger.orgResolver) {
+          issues.push(issue('webhook_org_resolver_not_allowed', 'An organization\'s webhook flow always runs in that organization; remove the org resolver.', { pointer: `${base}/orgResolver` }));
+        }
+        break;
+      case 'event': {
+        const pointer = `${base}/${document.version === 2 ? 'eventType' : 'event'}`;
+        if (!KNOWN_EVENTS.has(trigger.eventType)) {
+          issues.push(issue('event_unknown', `Event '${trigger.eventType}' is not a known event type.`, { pointer }));
+        } else if (!isFlowEventDeliveryDurable()) {
+          issues.push(issue('event_dispatch_not_durable', EVENT_NOT_DURABLE_MESSAGE, { pointer, severity: 'warning' }));
+        }
+        break;
+      }
+      case 'schedule':
+        if (!isValidTimeZone(trigger.timezone)) {
+          issues.push(issue('schema', `Unknown time zone '${trigger.timezone}'.`, { pointer: `${base}/timezone` }));
+        }
+        break;
+    }
+  });
+  return issues;
+}
+
 export async function validateFlowDocument(doc: unknown, ctx: FlowValidationContext): Promise<FlowDocumentValidation> {
   // 0. Raw bound — the tool inputs are open records, so this runs before any schema.
   const bytes = utf8Bytes(doc);
@@ -232,12 +285,17 @@ export async function validateFlowDocument(doc: unknown, ctx: FlowValidationCont
     return result([issue('document_too_large', `Flow document is larger than ${FLOW_LIMITS.maxDocumentBytes} bytes.`)], []);
   }
 
-  // 1. Document schema.
-  const parsed = flowDocumentV1Schema.safeParse(doc);
+  // 1. Document schema: each version against its own, so an unknown version reads as it always did.
+  const isV2 = doc !== null && typeof doc === 'object' && (doc as { version?: unknown }).version === 2;
+  const parsed = isV2 ? flowDocumentV2InputSchema.safeParse(doc) : flowDocumentV1Schema.safeParse(doc);
   if (!parsed.success) {
     return result(parsed.error.issues.map((zi) => issue('schema', zi.message, { pointer: toPointer(zi.path) })), []);
   }
-  const document = parsed.data;
+  // #13824: a v2 trigger sent without an id gets one here (a save already
+  // settled them against the flow's own, flows/triggerIds.ts).
+  const document: FlowDocument = parsed.data.version === 2
+    ? { ...parsed.data, triggers: parsed.data.triggers.map((t) => ({ ...t, id: t.id ?? randomUUID() })) }
+    : parsed.data;
   const unresolved = (): FlowStepSummary[] => document.steps.map((s) => ({
     id: s.id, tool: s.tool, source: inferredSource(s.tool), tier: null, approval: s.approval,
   }));
@@ -246,25 +304,8 @@ export async function validateFlowDocument(doc: unknown, ctx: FlowValidationCont
   const issues: FlowIssue[] = [...checkFlowStructure(document)];
   const structureFailed = issues.some((i) => i.severity === 'error');
 
-  // 3. Trigger.
-  const trigger = document.trigger;
-  if (trigger.type === 'webhook') {
-    // W5 (#5220, Decision 5): a partner-wide flow names how a delivery picks
-    // its org; an org flow always runs in its own org.
-    if (!ctx.owner.orgId && !trigger.orgResolver) {
-      issues.push(issue('webhook_org_resolver_required', 'A partner-wide webhook flow must say which body field names the customer organization.', { pointer: '/trigger/orgResolver' }));
-    } else if (ctx.owner.orgId && trigger.orgResolver) {
-      issues.push(issue('webhook_org_resolver_not_allowed', 'An organization\'s webhook flow always runs in that organization; remove the org resolver.', { pointer: '/trigger/orgResolver' }));
-    }
-  } else if (trigger.type === 'event') {
-    if (!KNOWN_EVENTS.has(trigger.event)) {
-      issues.push(issue('event_unknown', `Event '${trigger.event}' is not a known event type.`, { pointer: '/trigger/event' }));
-    } else if (!isFlowEventDeliveryDurable()) {
-      issues.push(issue('event_dispatch_not_durable', EVENT_NOT_DURABLE_MESSAGE, { pointer: '/trigger/event', severity: 'warning' }));
-    }
-  } else if (trigger.type === 'schedule' && !isValidTimeZone(trigger.timezone)) {
-    issues.push(issue('schema', `Unknown time zone '${trigger.timezone}'.`, { pointer: '/trigger/timezone' }));
-  }
+  // 3. Triggers.
+  issues.push(...triggerIssues(document, ctx.owner));
 
   if (structureFailed) return result(issues, unresolved(), document);
 
@@ -459,7 +500,7 @@ export class FlowStepPinError extends Error {
   }
 }
 
-function pinForEntry(step: FlowDocumentV1['steps'][number], entry: FlowCatalogEntry | undefined, catalog: FlowCatalog): FlowStepPin {
+function pinForEntry(step: FlowDocument['steps'][number], entry: FlowCatalogEntry | undefined, catalog: FlowCatalog): FlowStepPin {
   if (!entry) throw new FlowStepPinError(step.id);
   if (entry.source === 'builtin') {
     // W5 (#5220, Decision 12): a Tier-3 built-in (an http_request write) parks
@@ -488,7 +529,7 @@ function pinForEntry(step: FlowDocumentV1['steps'][number], entry: FlowCatalogEn
  * literal-input guardrail call). Call it only for a document that validated
  * with zero errors; a step that no longer resolves throws `FlowStepPinError`.
  */
-export async function stepPinsFor(doc: FlowDocumentV1, ctx: FlowValidationContext): Promise<FlowStepPin[]> {
+export async function stepPinsFor(doc: FlowDocument, ctx: FlowValidationContext): Promise<FlowStepPin[]> {
   const catalog = await loadFlowCatalog(ctx.owner);
   return doc.steps.map((step) => pinForEntry(step, isFlowToolName(step.tool) ? undefined : catalog.get(step.tool), catalog));
 }
@@ -589,6 +630,10 @@ export async function revalidateRenderedStep(
     const scriptIds: string[] = [];
     const groupIds: string[] = [];
     const deviceIds: string[] = [];
+    // #14682: groups a partner-owned flow may take from its own partner (a fleet built-in's target or fleetFilter).
+    const partnerGroupIds = new Set<string>();
+    // The same id on any other path (a legacy condition) keeps it to the run org.
+    const runOrgOnlyGroupIds = new Set<string>();
     if (entry.source === 'core') {
       for (const [field, kind] of Object.entries(FLOW_OWNED_REFERENCE_FIELDS[pin.tool] ?? {})) {
         (kind === 'script' ? scriptIds : groupIds).push(...renderedStrings(rendered[field]));
@@ -600,6 +645,7 @@ export async function revalidateRenderedStep(
       for (const r of fleetBuiltinReferences(pin.tool, rendered)) {
         if (typeof r.value !== 'string') continue;
         (r.kind === 'script' ? scriptIds : r.kind === 'group' ? groupIds : deviceIds).push(r.value);
+        if (r.kind === 'group') (isPartnerGroupPath(r.path) ? partnerGroupIds : runOrgOnlyGroupIds).add(r.value);
       }
     }
 
@@ -608,9 +654,19 @@ export async function revalidateRenderedStep(
       const owned = await find(ids);
       return ids.some((id) => !owned.has(id));
     };
+    // A group is the run org's; for a partner-owned flow, a target or fleetFilter
+    // group may instead be one of its own partner's groups (never an org flow's,
+    // never a legacy condition's or a core tool's).
+    const ownedGroups = async (ids: string[]): Promise<Set<string>> => {
+      const owned = await findOwnedDeviceGroupIds(ctx.runOrgId, ids);
+      const rest = ids.filter((id) => !owned.has(id));
+      if (ctx.owner.orgId !== null || rest.length === 0 || !rest.every((id) => partnerGroupIds.has(id) && !runOrgOnlyGroupIds.has(id))) return owned;
+      const partnerOwned = await findOwnedPartnerDeviceGroupIds(ctx.owner.partnerId, rest);
+      return new Set([...owned, ...partnerOwned]);
+    };
     if (
       await anyNotOwned(scriptIds, (ids) => findOwnedScriptIds(ctx.owner, ids))
-      || await anyNotOwned(groupIds, (ids) => findOwnedDeviceGroupIds(ctx.runOrgId, ids))
+      || await anyNotOwned(groupIds, ownedGroups)
       || await anyNotOwned(deviceIds, (ids) => findOwnedDeviceIds(ctx.runOrgId, ids))
     ) {
       return { ok: false, code: 'reference_not_owned', message: REFERENCE_NOT_OWNED_MESSAGE };

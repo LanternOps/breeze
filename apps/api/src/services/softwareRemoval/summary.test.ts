@@ -1,0 +1,52 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import { softwareRemovalTitleKey } from '@breeze/shared';
+
+const { execute } = vi.hoisted(() => ({ execute: vi.fn() }));
+vi.mock('../../db', () => ({ db: { execute } }));
+
+import { summarizeRemovals } from './summary';
+
+const RUN_A = '11111111-1111-4111-8111-111111111111';
+const RUN_B = '22222222-2222-4222-8222-222222222222';
+const auth = { orgCondition: () => undefined } as never;
+const titles = Array.from({ length: 200 }, (_, i) => ({ name: `App ${i}`, ...(i % 2 ? { vendor: 'Example' } : {}) }));
+
+describe('summarizeRemovals', () => {
+  beforeEach(() => execute.mockReset());
+
+  it('reads 200 titles in one grouped statement plus one rules read, and keys every title', async () => {
+    execute.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    const summary = await summarizeRemovals({ auth, allowedSiteIds: null, titles });
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(Object.keys(summary)).toHaveLength(200);
+    expect(summary[softwareRemovalTitleKey('App 1', 'Example')]).toEqual({ activeRunIds: [], counts: {}, keepRemoving: false, recentFailures: 0 });
+    const { sql: text } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
+    expect(text).toMatch(/GROUP BY/);
+  });
+
+  it('folds the grouped rows: counts of active runs, active runs only when every device is in the sites, recent failures of any run', async () => {
+    execute
+      .mockResolvedValueOnce([
+        { idx: 0, run_id: RUN_A, run_status: 'running', target_status: 'queued', in_sites: 2, recent_in_sites: 0, all_in_sites: true },
+        { idx: 0, run_id: RUN_A, run_status: 'running', target_status: 'failed', in_sites: 1, recent_in_sites: 1, all_in_sites: true },
+        { idx: 0, run_id: RUN_B, run_status: 'running', target_status: 'queued', in_sites: 1, recent_in_sites: 0, all_in_sites: false },
+        { idx: 1, run_id: RUN_B, run_status: 'completed', target_status: 'still_present', in_sites: 3, recent_in_sites: 2, all_in_sites: true },
+      ])
+      .mockResolvedValueOnce([{ idx: 1 }]);
+    const summary = await summarizeRemovals({ auth, allowedSiteIds: ['site-1'], titles: titles.slice(0, 2) });
+    expect(summary[softwareRemovalTitleKey('App 0')]).toEqual({
+      activeRunIds: [RUN_A], counts: { queued: 3, failed: 1 }, keepRemoving: false, recentFailures: 1,
+    });
+    expect(summary[softwareRemovalTitleKey('App 1', 'Example')]).toEqual({
+      activeRunIds: [], counts: {}, keepRemoving: true, recentFailures: 2,
+    });
+  });
+
+  it('an empty site allowlist reads no run and counts nothing', async () => {
+    execute.mockResolvedValueOnce([]);
+    const summary = await summarizeRemovals({ auth, allowedSiteIds: [], titles: titles.slice(0, 1) });
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(summary[softwareRemovalTitleKey('App 0')]!.counts).toEqual({});
+  });
+});

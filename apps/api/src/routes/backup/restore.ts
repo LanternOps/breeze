@@ -12,7 +12,7 @@ import { resolveBackupProviderConfig, resolveBackupDestinationError } from '../.
 import { backupReadCredentialPayload } from '../../services/backupCommandCredentials';
 import { resolveScopedOrgId } from './helpers';
 import { attachDeviceNames, restoreModeFromTargetConfig } from './deviceNames';
-import { restoreListSchema, restoreSchema } from './schemas';
+import { idParamSchema, restoreListSchema, restoreSchema } from './schemas';
 import { selectedSnapshotPathError } from '../../services/backupSelectedPaths';
 import { IndexQueryTimeoutError, resolveSelectedSnapshotPathsInDb } from '../../services/backupSnapshotBrowse';
 import { readSnapshotIndexView } from '../../services/backupSnapshotIndexView';
@@ -27,7 +27,7 @@ import { isRestoreHelperUpdateRequiredError } from '../../services/backupRestore
 import { isTenantInactiveRefusal, tenantInactiveRefusalResponse } from '../../services/tenantWorkEligibility';
 import { randomUUID } from 'node:crypto';
 import { checkRestoreIntegrityRequest, recordRequestAuthorization, restoreIntegrityResponse } from './restoreIntegrityGate';
-import { isVolumeRootRestoreTarget, RESTORE_WOULD_OVERWRITE_ORIGINALS } from '@breeze/shared';
+import { checkpointRestoreRefusal, isVolumeRootRestoreTarget, RESTORE_WOULD_OVERWRITE_ORIGINALS } from '@breeze/shared';
 
 export const restoreRoutes = new Hono();
 
@@ -176,6 +176,7 @@ restoreRoutes.get(
 restoreRoutes.get(
   '/restore/:id',
   requirePermission(PERMISSIONS.BACKUP_READ.resource, PERMISSIONS.BACKUP_READ.action),
+  zValidator('param', idParamSchema),
   async (c) => {
     const auth = c.get('auth');
     const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
@@ -183,7 +184,7 @@ restoreRoutes.get(
       return c.json({ error: 'orgId is required for this scope' }, 400);
     }
 
-    const restoreId = c.req.param('id')!;
+    const restoreId = c.req.valid('param').id;
     const authorization = await authorizeRouteResilienceResources(c, orgId, [
       { kind: 'restore_job', id: restoreId, role: 'source' },
       { kind: 'restore_job', id: restoreId, role: 'target' },
@@ -257,6 +258,11 @@ restoreRoutes.post(
 
     if (!snapshot) {
       return c.json({ error: 'Snapshot not found' }, 404);
+    }
+
+    if (snapshot.coverageKind === 'seed_checkpoint') {
+      const refusal = checkpointRestoreRefusal(snapshot, payload.restoreType);
+      if (refusal) return c.json(refusal, 409);
     }
 
     let selectedPaths: string[] = [];
@@ -507,6 +513,7 @@ restoreRoutes.post(
   requirePermission(PERMISSIONS.BACKUP_READ.resource, PERMISSIONS.BACKUP_READ.action),
   requirePermission(PERMISSIONS.DEVICES_EXECUTE.resource, PERMISSIONS.DEVICES_EXECUTE.action),
   requireMfa(),
+  zValidator('param', idParamSchema),
   async (c) => {
     const auth = c.get('auth');
     const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
@@ -514,7 +521,7 @@ restoreRoutes.post(
       return c.json({ error: 'orgId is required for this scope' }, 400);
     }
 
-    const restoreId = c.req.param('id')!;
+    const restoreId = c.req.valid('param').id;
     const authorization = await authorizeRouteResilienceResources(c, orgId, [
       { kind: 'restore_job', id: restoreId, role: 'source' },
       { kind: 'restore_job', id: restoreId, role: 'target' },
@@ -623,6 +630,10 @@ restoreRoutes.post(
     if (!rebuildRecoveryId && (current.status === 'running' || (current.status === 'pending' && !dispatchRemoved))) {
       try {
         const { error } = await queueBackupStopCommand(row.deviceId, {
+          // File restores are tracked by the device command ID in the helper.
+          ...(current.commandId && !config?.engine && !restoreModeFromTargetConfig(config)
+            && (current.restoreType === 'full' || current.restoreType === 'selective')
+            ? { jobId: current.commandId } : {}),
           userId: auth?.user?.id ?? undefined,
         });
         stopQueued = !error;

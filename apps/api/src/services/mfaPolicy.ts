@@ -51,6 +51,7 @@ import { captureException } from './sentry';
  * path's normal DB dependency, so a role-join failure is an intentional hard
  * error (failing the request is correct, not the optional-enrichment case the
  * settings fail-open covers). Do not add a try/catch around the role join.
+ * IdP step-up is separate from enrolled factors and always defaults closed.
  */
 export interface MfaPolicyInput {
   scope: 'system' | 'partner' | 'organization';
@@ -62,6 +63,7 @@ export interface MfaAllowedMethods { totp: boolean; sms: boolean; passkey: boole
 export interface EffectiveMfaPolicy {
   required: boolean;
   allowedMethods: MfaAllowedMethods;
+  idpStepUpAllowed: boolean;
   /**
    * #5306 — set while this user's enrolment grace window is OPEN. It describes
    * the window, not the verdict: a settings-read failure under `failClosed` can
@@ -80,6 +82,7 @@ export interface EffectiveMfaPolicy {
 
 export interface MfaSecuritySettings {
   requireMfa?: boolean;
+  allowIdpStepUp?: boolean;
   allowedMethods?: { totp?: boolean; sms?: boolean };
   /** #5306 — partner-configurable enrolment grace length in days (0..30, default 14). */
   mfaEnrollmentGraceDays?: number;
@@ -165,6 +168,7 @@ export function combineMfaPolicyFacts(facts: {
 
   return {
     required,
+    idpStepUpAllowed: facts.settingsUnavailable !== true && facts.security?.allowIdpStepUp === true,
     allowedMethods: methodsFromSettings(
       facts.security,
       facts.settingsUnavailable === true,
@@ -245,6 +249,7 @@ export async function getEffectiveMfaPolicy(
   if (input.scope === 'system') {
     return {
       required: false,
+      idpStepUpAllowed: false,
       allowedMethods: { totp: true, sms: true, passkey: true },
       pendingEnrollment: null,
       source: {
@@ -331,7 +336,7 @@ export async function getEffectiveMfaPolicy(
       // Each control gate opts into the axis it must fail closed. Login leaves
       // both flags unset for availability; factor enrollment/use denies the
       // tenant-disableable methods when policy settings are unreadable.
-      return combineMfaPolicyFacts({
+      const policy = combineMfaPolicyFacts({
         roleForceMfa,
         security,
         settingsUnavailable: settingsReadFailed,
@@ -339,6 +344,7 @@ export async function getEffectiveMfaPolicy(
         failClosedMethods: opts?.failClosedMethods === true,
         grace,
       });
+      return { ...policy, idpStepUpAllowed: input.scope === 'partner' && policy.idpStepUpAllowed };
     }),
   );
 }

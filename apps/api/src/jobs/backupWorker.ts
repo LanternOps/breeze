@@ -7,12 +7,19 @@
  * - process-results: Updates job/snapshot rows from agent result payload
  */
 
+import { clearBackupWriterPhase } from '../services/backupWriterPhase';
 import { randomUUID } from 'node:crypto';
 import { Worker, Job } from 'bullmq';
-import { hypervStagingDirSchema, type BackupFullRunReason } from '@breeze/shared';
+import {
+  hypervStagingDirSchema,
+  mergeAppCacheExclusions,
+  skipsAppCaches,
+  type BackupFullRunReason,
+} from '@breeze/shared';
 import * as dbModule from '../db';
 import {
   backupJobs,
+  backupSeedSeries,
   backupSnapshots,
   backupSnapshotRetirements,
   backupConfigs,
@@ -46,8 +53,11 @@ import { recordDispatchedExpectation } from '../services/agentWorkExpectation';
 import { attachWorkerObservability } from './workerObservability';
 import { recordBackupWriteDispatch } from '../services/backupMetrics';
 import { backupWriteRefusalMessage, brokerWorkerBackupPayload } from '../services/backupStorageWriteDelivery';
+import { prepareSeedDispatch, stampSeedDispatch, supersedeSeed, type SeedBlock } from '../services/backupSeedBlock';
+import { checkSeedDelivery, progressiveSeedingEnabledForOrg } from '../services/backupProgressiveSeedingFlag';
 import { resolveMintKeyRoot } from '../services/backupStorageWriteSessions';
 import { LEGACY_FLAT_ROOT, sameKeyRoot, snapshotKeyRootOf, type SnapshotKeyRoot } from '../services/backupKeyLayout';
+import { isCommandDeliveryDeferral } from '../services/commandDeliveryRefusal';
 import { BACKUP_HELPER_UNREPORTED_MESSAGE, backupHelperProtocolsUnreported } from '../services/backupHelperProtocols';
 import {
   backupWriteHelperRefusal,
@@ -424,13 +434,11 @@ async function processCheckSchedules(): Promise<{ enqueued: number }> {
 
     for (const job of due) {
       try {
-        // enqueueBackupDispatch reads the config's approval generation, so it
-        // needs a context of its own — a fresh one, after the creation above
-        // has committed.
-        await runWithSystemDbAccess(() => (job.catchUpUntil
+        // enqueueBackupDispatch reads the config's approval generation in
+        // its own context after creation has committed, then releases it.
+        await (job.catchUpUntil
           ? enqueueBackupDispatch(job.jobId, job.configId, orgId, job.deviceId, undefined, { catchUpUntil: job.catchUpUntil })
-          : enqueueBackupDispatch(job.jobId, job.configId, orgId, job.deviceId))
-        );
+          : enqueueBackupDispatch(job.jobId, job.configId, orgId, job.deviceId));
         enqueued++;
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : String(err);
@@ -545,7 +553,7 @@ export async function resolveBackupTargets(
 ): Promise<BackupTarget[]> {
   switch (backupMode) {
     case 'file': {
-      const t = targets as { paths?: string[]; excludes?: string[] };
+      const t = targets as { paths?: string[]; excludes?: string[]; skipAppCaches?: unknown };
       // #6001: REFUSE rather than emit `{ paths: [] }`. The only thing an empty
       // list can ever produce is a command the agent bounces at 0s with
       // "backup_run payload has no paths"; failing here turns that late, opaque
@@ -576,11 +584,25 @@ export async function resolveBackupTargets(
           'backing up the remaining ' + `${paths.length}`
         );
       }
-      // Preserve the omitted-vs-empty distinction the agent relies on: a
+      // #14580: "Skip application caches" (on unless the policy's Backup tab
+      // turned it off; absent = on) appends the built-in cache list to the
+      // policy's own patterns. This is the one place a settings row or a
+      // profile spec becomes a file backup command, so scheduled, manual,
+      // retried and seeded runs all get it. The list is built here, not
+      // validated against the user-facing schema: the shared suite pins every
+      // built-in pattern to the agent's dialect and length limit.
+      //
+      // With the setting off, preserve the omitted-vs-empty distinction: a
       // missing excludes field means "fall back to locally-configured
-      // excludes", an explicit [] means "no exclusions for this run".
+      // excludes", an explicit [] means "no exclusions for this run". The
+      // helper sets no local excludes for a file backup (only a whole-machine
+      // run does), so sending the built-in list where the policy has none
+      // replaces nothing.
       const payload: Record<string, unknown> = { paths };
-      if (t.excludes !== undefined) {
+      const ownExcludes = Array.isArray(t.excludes) ? t.excludes : undefined;
+      if (skipsAppCaches(t)) {
+        payload.excludes = mergeAppCacheExclusions(ownExcludes);
+      } else if (t.excludes !== undefined) {
         payload.excludes = t.excludes;
       }
       return [{ commandType: 'backup_run', payload }];
@@ -1061,6 +1083,9 @@ export interface BaseCandidateProbe {
   keyPrefix: string | null;
   backupType: string | null;
   jobStatus: string | null;
+  coverageKind?: string | null;
+  seedPromotedAt?: Date | null;
+  seedDroppedAt?: Date | null;
   retired: boolean;
 }
 
@@ -1094,7 +1119,9 @@ export function classifyMissingBaseReason(
       : probe.backupType === 'file' || probe.backupType === null;
   if (!typeMatches) return 'backup_type_mismatch';
   if (probe.expiresAt !== null && probe.expiresAt <= ctx.now) return 'base_expired';
-  if (!(INCREMENTAL_BASE_JOB_STATUSES as readonly (string | null)[]).includes(probe.jobStatus)) {
+  if (probe.coverageKind === 'seed_checkpoint' || probe.seedDroppedAt ||
+      (probe.coverageKind === 'selection_complete' && !probe.seedPromotedAt) ||
+      !(INCREMENTAL_BASE_JOB_STATUSES as readonly (string | null)[]).includes(probe.jobStatus)) {
     return 'base_job_not_completed';
   }
   if (probe.retired) return 'base_retired';
@@ -1129,6 +1156,9 @@ async function readBaseCandidateProbe(
       keyPrefix: backupSnapshots.keyPrefix,
       backupType: backupSnapshots.backupType,
       jobStatus: backupJobs.status,
+      coverageKind: backupSnapshots.coverageKind,
+      seedDroppedAt: backupSnapshots.seedDroppedAt,
+      seedPromotedAt: backupSnapshots.seedPromotedAt,
       retirementId: backupSnapshotRetirements.id,
     })
     .from(backupSnapshots)
@@ -1152,6 +1182,9 @@ async function readBaseCandidateProbe(
     keyPrefix: row.keyPrefix ?? null,
     backupType: row.backupType ?? null,
     jobStatus: row.jobStatus ?? null,
+    coverageKind: row.coverageKind,
+    seedDroppedAt: row.seedDroppedAt,
+    seedPromotedAt: row.seedPromotedAt,
     retired: row.retirementId != null,
   };
 }
@@ -1197,14 +1230,21 @@ function logFullBackupFallback(
 /** The attested base manifest a capable helper checks its downloaded base against. */
 export type BaseAttestation = { manifestKey: string; manifestSha256: string; manifestSize: number };
 
+class SeedGateChanged extends Error {
+  constructor(readonly seriesId: string, readonly reason: 'seeding_disabled' | 'helper_downgraded') {
+    super(reason);
+  }
+}
+
 async function stampDispatchPinAndIdentity(params: {
+  dispatch?: { orgId: string; payload: Record<string, unknown> };
   deviceId: string;
   configId: string;
   jobId: string;
   mode: 'file' | 'system_image' | null;
   provider: string;
   providerConfig: Record<string, unknown>;
-}): Promise<{ baseSnapshotId: string; publishLeaseExpiresAt: Date | null; baseAttestation: BaseAttestation | null }> {
+}): Promise<{ baseSnapshotId: string; publishLeaseExpiresAt: Date | null; baseAttestation: BaseAttestation | null; seed?: SeedBlock }> {
   const storageIdentity = normalizeStorageIdentity(params.provider, params.providerConfig);
 
   if (params.mode === null) {
@@ -1237,7 +1277,8 @@ async function stampDispatchPinAndIdentity(params: {
   // failure).
   let pendingFallback: FullBackupFallbackReason | 'diagnose' | 'diagnose_attested' | null = null;
 
-  const outcome = await db.transaction(async (tx) => {
+  type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+  const pin = async (tx: Tx, ordinary = false): ReturnType<typeof stampDispatchPinAndIdentity> => {
     // Review fix (spec §3.1 selection criteria): "no retirement row" is part
     // of the SELECTION itself, not a post-hoc check on whatever sorted first
     // — a LEFT JOIN + IS NULL here means a retired newest snapshot simply
@@ -1251,22 +1292,74 @@ async function stampDispatchPinAndIdentity(params: {
     // producer_only attestation), plus that base manifest's attested digest
     // to check the downloaded bytes against. No such candidate means a full
     // run. Older helpers keep the unrestricted selection.
+    const rollout = !ordinary && params.dispatch && mode === 'file' && params.provider === 's3' && mintRoot.ok
+      && progressiveSeedingEnabledForOrg(params.dispatch.orgId);
     const [deviceRow] = await tx
       .select({
         integrityVersion: devices.backupIntegrityProtocolVersion,
+        manifestVersion: devices.backupManifestProtocolVersion,
+        ...(rollout ? { seedVersion: devices.backupSeedProtocolVersion } : {}),
         incarnationStartedAt: devices.incarnationStartedAt,
       })
       .from(devices)
       .where(eq(devices.id, params.deviceId))
       .limit(1);
+    const [job] = await tx.select({
+      seedSeriesId: backupJobs.seedSeriesId, ...(rollout ? {seedOrdinal: backupJobs.seedOrdinal} : {}),
+    })
+      .from(backupJobs).where(eq(backupJobs.id, params.jobId)).limit(1);
+    if (job?.seedSeriesId === undefined) throw new Error('base_unavailable');
+    const plan = rollout && params.dispatch && mintRoot.ok && deviceRow?.seedVersion === 1
+      ? await prepareSeedDispatch(tx, {
+          jobId: params.jobId, deviceId: params.deviceId, configId: params.configId,
+          orgId: params.dispatch.orgId, storageIdentity, root: mintRoot.root,
+          incarnationStartedAt: deviceRow.incarnationStartedAt, payload: params.dispatch.payload,
+        })
+      : undefined;
+    // A job bound to a series must never silently become an ordinary backup.
+    if (params.dispatch && job.seedSeriesId && !plan) {
+      if (!progressiveSeedingEnabledForOrg(params.dispatch.orgId)) {
+        throw new SeedGateChanged(job.seedSeriesId, 'seeding_disabled');
+      }
+      if (rollout && deviceRow?.seedVersion !== 1) {
+        throw new SeedGateChanged(job.seedSeriesId, 'helper_downgraded');
+      }
+      throw new Error('base_unavailable');
+    }
+    const seriesId = plan ? plan.seriesId : job.seedSeriesId;
+    const [series] = seriesId ? await tx.select({
+      base: backupSeedSeries.baseSnapshotDbId,
+      ordinal: backupSeedSeries.nextOrdinal,
+    }).from(backupSeedSeries).where(and(
+      eq(backupSeedSeries.id, seriesId),
+      eq(backupSeedSeries.deviceId, params.deviceId),
+      eq(backupSeedSeries.configId, params.configId),
+      eq(backupSeedSeries.storageIdentity, storageIdentity),
+      isNull(backupSeedSeries.closedAt),
+    )).for('share') : [];
+    // A selection can outlive its pinned snapshot. Never substitute another
+    // base for a slice. Close the locked series, then choose an ordinary
+    // base in this transaction, including on a retention race below.
+    const lostBase = async () => {
+      if (!seriesId || !plan || ordinary) throw new Error('base_unavailable');
+      await supersedeSeed(tx, seriesId, plan.orgId, params.deviceId, new Date(), 'base_lost');
+      if (job.seedSeriesId || job.seedOrdinal != null) {
+        await tx.update(backupJobs).set({
+          seedSeriesId: null, seedOrdinal: null, seedBaseEpoch: null, seedSliceKind: null, seedResult: null,
+        }).where(eq(backupJobs.id, params.jobId));
+      }
+      return pin(tx, true);
+    };
+    if (seriesId && (!series || (!series.base && series.ordinal !== 1))) return lostBase();
     // Not reported yet (NULL) is not "older helper": the dispatch waits for
     // the report, and should this read still see NULL (a re-enrollment in
     // between), only an attested base is pinned — safe for either helper.
-    const requireAttestedBase = deviceRow !== undefined
+    const requireAttestedBase = !!plan || !!seriesId || deviceRow !== undefined
       && (deviceRow.integrityVersion === null || deviceRow.integrityVersion >= 1);
     const baseStatusIsLocal = storageIdentity.startsWith('local::');
 
     if (!mintRoot.ok) {
+      if (seriesId) throw new Error('base_unavailable');
       // No root to match: no base. Mint refuses the write itself.
       await tx
         .update(backupJobs)
@@ -1278,6 +1371,10 @@ async function stampDispatchPinAndIdentity(params: {
     const runRoot = mintRoot.root;
 
     const eligible = and(
+      // Exclude unreadable bases before ordering so an older eligible snapshot can still win.
+      deviceRow?.manifestVersion === 1
+        ? undefined
+        : sql`(${backupSnapshots.metadata}->>'manifestFormatVersion') IS DISTINCT FROM '4'`,
       eq(backupSnapshots.deviceId, params.deviceId),
       eq(backupSnapshots.configId, params.configId),
       // Review fix: scope by THIS dispatch's storage identity too. Without
@@ -1310,7 +1407,26 @@ async function stampDispatchPinAndIdentity(params: {
       // child's own manifest in the mark-and-sweep root set, so letting
       // the parent ROW expire on schedule is safe.
       or(isNull(backupSnapshots.expiresAt), gt(backupSnapshots.expiresAt, dispatchedAt)),
-      inArray(backupJobs.status, INCREMENTAL_BASE_JOB_STATUSES),
+      seriesId && !plan?.priorCompleteBase
+        ? and(
+            series?.base ? eq(backupSnapshots.id, series.base) : sql`false`,
+            eq(backupSnapshots.seedSeriesId, seriesId),
+            eq(backupSnapshots.coverageKind, 'seed_checkpoint'),
+            eq(backupJobs.status, 'checkpointed'),
+            isNotNull(backupSnapshots.seedPromotedAt),
+            isNull(backupSnapshots.seedDroppedAt),
+          )
+        : and(
+            inArray(backupJobs.status, INCREMENTAL_BASE_JOB_STATUSES),
+            // A later run's first checkpoint was dropped before promotion.
+            // Retry from the same verified ordinary base at epoch zero.
+            plan?.priorCompleteBase ? eq(backupSnapshots.id, plan.priorCompleteBase) : undefined,
+            plan ? sql`${backupJobs.featureLinkId} IS NOT DISTINCT FROM ${plan.featureLinkId}` : undefined,
+            plan ? sql`${backupJobs.backupMode} IS NOT DISTINCT FROM ${plan.backupMode}` : undefined,
+            sql`${backupSnapshots.coverageKind} IS DISTINCT FROM 'seed_checkpoint'`,
+            isNull(backupSnapshots.seedDroppedAt),
+            or(isNull(backupSnapshots.coverageKind), isNotNull(backupSnapshots.seedPromotedAt)),
+          ),
       isNull(backupSnapshotRetirements.id),
       // #8318 §5.4: a snapshot taken before the device's current install
       // incarnation began was produced by an earlier install, so the chain
@@ -1345,7 +1461,7 @@ async function stampDispatchPinAndIdentity(params: {
             // cannot read — the same device's own producer_only statement
             // (the device, config and identity filters below bind it to this
             // device and destination).
-            baseStatusIsLocal
+            baseStatusIsLocal && !seriesId
               ? inArray(backupSnapshotAttestations.status, ['verified', 'producer_only'])
               : eq(backupSnapshotAttestations.status, 'verified'),
             // The attestation describes the run the snapshot row names.
@@ -1378,6 +1494,10 @@ async function stampDispatchPinAndIdentity(params: {
       candidate = row ? { ...row, baseAttestation: null } : undefined;
     }
 
+    if (series?.base && (candidate?.id !== series.base || !candidate.baseAttestation?.manifestSha256)) {
+      return lostBase();
+    }
+
     // Lock order: JOB row first (this UPDATE stamps identity/lease/tentative
     // pin unconditionally — every dispatched backup_run job gets these).
     await tx
@@ -1388,11 +1508,16 @@ async function stampDispatchPinAndIdentity(params: {
         baseSnapshotId: candidate?.snapshotId ?? null,
         // #11027: NULL when a base was found. A diagnosed fallback fills this
         // in after commit, and a redispatch must not keep an earlier reason.
-        fullBackupReason: !candidate && requireAttestedBase ? 'no_verified_base' : null,
+        fullBackupReason: !seriesId && !candidate && requireAttestedBase ? 'no_verified_base' : null,
       })
       .where(eq(backupJobs.id, params.jobId));
 
     if (!candidate) {
+      if (plan) {
+        const seed = await stampSeedDispatch(tx, plan, null);
+        if (seed) return { baseSnapshotId: '', publishLeaseExpiresAt, baseAttestation: null, seed };
+      }
+      if (seriesId) return { baseSnapshotId: '', publishLeaseExpiresAt, baseAttestation: null };
       pendingFallback = requireAttestedBase ? 'diagnose_attested' : 'diagnose';
       return { baseSnapshotId: '', publishLeaseExpiresAt, baseAttestation: null };
     }
@@ -1406,6 +1531,7 @@ async function stampDispatchPinAndIdentity(params: {
       .for('share');
 
     if (!locked) {
+      if (seriesId) return lostBase();
       // Row already gone — a concurrent retention delete won the race.
       await tx.update(backupJobs).set({ baseSnapshotId: null, fullBackupReason: 'base_deleted_race' }).where(eq(backupJobs.id, params.jobId));
       pendingFallback = 'base_deleted_race';
@@ -1424,13 +1550,19 @@ async function stampDispatchPinAndIdentity(params: {
       .limit(1);
 
     if (retirement) {
+      if (seriesId) return lostBase();
       await tx.update(backupJobs).set({ baseSnapshotId: null, fullBackupReason: 'base_retired_race' }).where(eq(backupJobs.id, params.jobId));
       pendingFallback = 'base_retired_race';
       return { baseSnapshotId: '', publishLeaseExpiresAt, baseAttestation: null };
     }
 
-    return { baseSnapshotId: candidate.snapshotId, publishLeaseExpiresAt, baseAttestation: candidate.baseAttestation };
-  });
+    const seed = plan ? await stampSeedDispatch(tx, plan, candidate) : undefined;
+    return {
+      baseSnapshotId: candidate.snapshotId, publishLeaseExpiresAt, baseAttestation: candidate.baseAttestation,
+      ...(seed ? { seed } : {}),
+    };
+  };
+  const outcome = await db.transaction(tx => pin(tx));
 
   if (pendingFallback !== null) {
     const logParams = {
@@ -1519,6 +1651,12 @@ async function prepareBackupDispatchTargets(
   // pending clock, which would otherwise read the time since the schedule. In
   // this transaction, so a rollback of the build below leaves the job waiting.
   if (data.catchUpDispatch) {
+    // Also covers an agent that reconnected while its waiting row was
+    // being stamped. Hold the selection lock through the claim and pin.
+    if (progressiveSeedingEnabledForOrg(data.orgId)) {
+      const {seedCatchUpDue} = await import('../services/backupJobCreation');
+      if (!(await seedCatchUpDue(data))) return { status: 'done', result: { dispatched: false } };
+    }
     const now = new Date();
     const claimed = await db
       .update(backupJobs)
@@ -1544,6 +1682,7 @@ async function prepareBackupDispatchTargets(
       featureLinkId: backupJobs.featureLinkId,
       backupMode: backupJobs.backupMode,
       modeTargets: backupJobs.modeTargets,
+      ...(data.capabilityWaitAttempt ? {seedOrdinal: backupJobs.seedOrdinal} : {}),
     })
     .from(backupJobs)
     .where(dispatchJobRow(data))
@@ -1565,6 +1704,12 @@ async function prepareBackupDispatchTargets(
     captureException(new Error(message), undefined, {
       backup_dispatch_issue: 'job-row-not-visible',
     });
+    return { status: 'done', result: { dispatched: false } };
+  }
+
+  // A retry after the pre-relay check still owns its stamp, even when a
+  // later run has no series yet. Don't rebuild it as an ordinary command.
+  if (job.seedOrdinal != null && await checkSeedDelivery(data.jobId, data.deviceId)) {
     return { status: 'done', result: { dispatched: false } };
   }
 
@@ -1729,7 +1874,8 @@ async function prepareBackupDispatchTargets(
       continue;
     }
 
-    const dispatchPin = await stampDispatchPinAndIdentity({
+    const pin = () => stampDispatchPinAndIdentity({
+      dispatch: { orgId: data.orgId, payload: target.payload },
       deviceId: data.deviceId,
       configId: data.configId,
       jobId: commandJobId,
@@ -1740,6 +1886,37 @@ async function prepareBackupDispatchTargets(
       provider: destination.provider,
       providerConfig: destination.providerConfig,
     });
+
+    let dispatchPin: Awaited<ReturnType<typeof pin>>;
+    try {
+      dispatchPin = target.commandType === 'backup_run' ? await dbModule.withDbTransactionIfHeld(pin) : await pin();
+    } catch (error) {
+      // The selection may have been paused, backed off or passed its
+      // window while the job waited in the queue. Let the monitor retry.
+      if (error instanceof SeedGateChanged ||
+          (error instanceof Error && ['seed_not_due', 'seed_window_closed'].includes(error.message))) {
+        if (error instanceof SeedGateChanged) {
+          await db.update(backupSeedSeries).set({
+            hold: error.reason === 'seeding_disabled' ? 'paused' : 'helper_downgraded',
+            holdReason: error.reason, updatedAt: new Date(),
+          }).where(and(eq(backupSeedSeries.id, error.seriesId), eq(backupSeedSeries.deviceId, data.deviceId),
+            eq(backupSeedSeries.orgId, data.orgId), isNull(backupSeedSeries.closedAt), isNull(backupSeedSeries.hold)));
+        }
+        await db.update(backupJobs).set({
+          status: 'cancelled', errorLog: error.message, completedAt: new Date(), updatedAt: new Date(),
+        }).where(and(dispatchJobRow({...data, jobId: commandJobId}), inArray(backupJobs.status, ['pending', 'running'])));
+        return { status: 'done', result: { dispatched: false } };
+      }
+      if (!(error instanceof Error) || error.message !== 'base_unavailable') throw error;
+      // The savepoint has rolled back any tentative base. Settle this job
+      // before moving on so a later target's failure cannot strand it.
+      await db.update(backupJobs)
+        .set({ status: 'failed', errorLog: 'base_unavailable', errorCount: 1, completedAt: new Date(), updatedAt: new Date() })
+        .where(and(dispatchJobRow({ ...data, jobId: commandJobId }), inArray(backupJobs.status, ['pending', 'running'])));
+      if (commandJobId === data.jobId) parentFailureDetail = 'base_unavailable';
+      preFailedTargets.push(`${target.commandType} (base_unavailable)`);
+      continue;
+    }
 
     // The storage destination itself goes into a payload only when it is a
     // local path. For S3 it is used here, in memory, for identity stamping
@@ -1760,6 +1937,7 @@ async function prepareBackupDispatchTargets(
       ...(target.commandType === 'backup_run'
         ? {
             baseSnapshotId: dispatchPin.baseSnapshotId,
+            ...(dispatchPin.seed ? { seed: dispatchPin.seed } : {}),
             publishLeaseExpiresAt: dispatchPin.publishLeaseExpiresAt!.toISOString(),
             // Only for a verified base pinned for a capable helper, which
             // checks the downloaded base manifest against it.
@@ -1868,7 +2046,8 @@ async function settleUndeliveredDispatchTargets(
   });
   if (undelivered.length === 0) return;
 
-  const reason = cause instanceof Error ? cause.message : String(cause);
+  console.error(`[BackupWorker] Dispatch stopped before all targets were sent for backup ${data.jobId}.`, cause);
+  const reason = backupEnqueue.backupDispatchErrorCode(cause);
   try {
     await runWithSystemDbAccess(async () => {
       for (const target of undelivered) {
@@ -1878,7 +2057,7 @@ async function settleUndeliveredDispatchTargets(
             status: 'failed',
             completedAt: new Date(),
             updatedAt: new Date(),
-            errorLog: `Backup dispatch aborted; the ${target.commandType} target never reached the agent: ${reason}`,
+            errorLog: `Breeze stopped before sending this backup to the agent (${reason}). Retry this backup.`,
           })
           .where(and(
             eq(backupJobs.id, target.commandJobId),
@@ -1971,6 +2150,7 @@ async function processDispatchBackup(
         precheck.backupHypervCheckpointProtocolVersion,
       ));
   } catch (err) {
+    if (isCommandDeliveryDeferral(err)) return holdForHelperReport(data);
     if (!(err instanceof TransientWriteSessionError)) throw err;
     // Nothing was committed and nothing was sent: try the dispatch again.
     if (data.catchUpDispatch) return { dispatched: false }; // the rollback left it waiting
@@ -2031,6 +2211,27 @@ async function processDispatchBackup(
         dispatchRefusal = refusal;
         failUnattemptedTargets(refusal);
         break;
+      }
+
+      // Worker backup_run goes straight to the relay, bypassing the queued
+      // command refresher. Recheck the capability after preparation here too.
+      if (target.commandType === 'backup_run' && target.command.payload.seed) {
+        let reason;
+        try {
+          reason = await checkSeedDelivery(target.commandJobId, data.deviceId);
+        } catch (error) {
+          // File backups have a single target and nothing has been sent.
+          if (!isCommandDeliveryDeferral(error)) throw error;
+          // Phase 3 already claimed any catch-up window.
+          return holdForHelperReport({...data, catchUpDispatch: undefined});
+        }
+        if (reason) {
+          sendState.set(target.commandJobId, 'failed');
+          dispatchRefusal = reason;
+          failedTargets.push(`${target.commandType} (${reason})`);
+          if (target.commandJobId === data.jobId) parentFailureDetail = reason;
+          continue;
+        }
       }
 
       // Set BEFORE the await: if the send throws, delivery is ambiguous and
@@ -2119,7 +2320,7 @@ async function processDispatchBackup(
       for (const failure of failedChildJobs) {
         await db
           .update(backupJobs)
-          .set({ status: 'failed', completedAt: new Date(), updatedAt: new Date(), errorLog: failure.detail })
+          .set({ status: 'failed', completedAt: new Date(), updatedAt: new Date(), errorLog: failure.detail, seedResult: clearBackupWriterPhase() })
           .where(eq(backupJobs.id, failure.commandJobId));
       }
 
@@ -2326,7 +2527,7 @@ async function markDispatchJobFailed(
 ): Promise<void> {
   await db
     .update(backupJobs)
-    .set({ status: 'failed', completedAt: new Date(), errorLog: error, updatedAt: new Date() })
+    .set({ status: 'failed', completedAt: new Date(), errorLog: error, updatedAt: new Date(), seedResult: clearBackupWriterPhase() })
     .where(and(dispatchJobRow(data), inArray(backupJobs.status, ['pending', 'running'])));
 }
 

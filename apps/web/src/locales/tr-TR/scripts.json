@@ -263,7 +263,8 @@
       "running": "Çalışıyor",
       "success": "Başarılı",
       "failed": "Başarısız",
-      "partial": "Kısmi"
+      "partial": "Kısmi",
+      "skipped": "Atlandı"
     }
   },
   "automationRunHistory": {
@@ -300,7 +301,8 @@
       "uncancellableActions_one": "{{count}} eylem durdurulamadı ve kendi başına çalışmaya devam ediyor olabilir.",
       "uncancellableActions_other": "{{count}} eylem durdurulamadı ve kendi başına çalışmaya devam ediyor olabilir.",
       "cancelRunSuccess_one": "İptal edildi — {{count}} yürütme durduruldu.",
-      "cancelRunSuccess_other": "İptal edildi — {{count}} yürütme durduruldu."
+      "cancelRunSuccess_other": "İptal edildi — {{count}} yürütme durduruldu.",
+      "loadMore": "Daha fazla yükle"
     },
     "timestamps": {
       "started": "Başlangıç: {{date}}",
@@ -309,7 +311,10 @@
     "title": "Çalıştırma Geçmişi",
     "summary": "{{shown}} / {{total}} çalıştırma",
     "filters": {
-      "allStatus": "Tüm Durumlar"
+      "allStatus": "Tüm Durumlar",
+      "allTriggers": "Tüm tetikleyiciler",
+      "trigger": "Tetikleyici",
+      "triggerLoadedOnly": "Tetikleyici filtresi şimdiye kadar yüklenen çalıştırmaları kapsar. Daha eski çalıştırmalarda aramak için daha fazlasını yükleyin."
     },
     "status": {
       "success": "Başarılı",
@@ -349,8 +354,43 @@
       "truncated": "Çıktı kısaltıldı — tam metin bu görünümde gösterilmez."
     },
     "errors": {
-      "cancelRun": "Çalıştırma iptal edilemedi."
-    }
+      "cancelRun": "Çalıştırma iptal edilemedi.",
+      "load": "Çalıştırma geçmişi yüklenemedi.",
+      "forbidden": "Çalıştırma geçmişini görüntüleme izniniz yok."
+    },
+    "skipReason": {
+      "no_target_devices": "Hedeflenen cihaz yoktu.",
+      "no_admitted_members": "İncelenen grupta kabul edilmiş cihaz yok.",
+      "policy_inactive": "Yapılandırma ilkesi etkin değil.",
+      "all_devices_in_maintenance": "Tüm hedef cihazlar bakım penceresindeydi.",
+      "all_devices_covered": "Tüm hedef cihazlar bu otomasyonu sessiz dönem içinde zaten çalıştırdı."
+    },
+    "notAdmitted_one": "{{count}} öneri kabul edilmedi",
+    "notAdmitted_other": "{{count}} öneri kabul edilmedi",
+    "summaryMore": "Gösterilen çalıştırma: {{shown}}. Daha eski çalıştırmalar mevcut.",
+    "loading": "Yükleniyor…",
+    "noMatch": "Yüklenen çalıştırmaların hiçbiri bu durumda değil.",
+    "trigger": {
+      "label": "Tetikleyici",
+      "daily": "her gün {{time}}",
+      "schedule": "Zamanlama, {{when}}",
+      "scheduleBare": "Zamanlama",
+      "event": "Olay",
+      "webhook": "Webhook",
+      "manual": "Manuel",
+      "unknown": "Bilinmeyen tetikleyici",
+      "eventType": {
+        "cameOnline": "Çevrimiçi oldu",
+        "wentOffline": "Çevrimdışı oldu",
+        "enrolled": "Kaydedildi",
+        "alertTriggered": "Uyarı tetiklendi",
+        "alertResolved": "Uyarı çözüldü"
+      }
+    },
+    "counters": "Son 7 günde {{covered}} olay karşılandı, {{dropped}} olay düşürüldü",
+    "countersUnavailable": "Atılan olay sayıları şu anda kullanılamıyor.",
+    "rateLimitWarning": "Son bir günde hız sınırı nedeniyle olaylar düşürüldü",
+    "rateLimitNote": "Olay tetikleyicileri hız sınırına tabidir. Sınırı aşan olaylar düşürülür ve çalıştırma geçmişinde sayılır."
   },
   "automationsPage": {
     "fallback": {
@@ -740,7 +780,6 @@
       "selectedCount": "{{count}} grup seçildi",
       "dynamic": "Dinamik",
       "deviceCount": "{{count}} cihaz",
-      "refusedReason": "Yürütme hedefi olarak kullanılamaz: bu grubun kuralları cihazın kendisinin bildirdiği alanlara dayanıyor ({{fields}}).",
       "loading": "Cihaz grupları yükleniyor...",
       "loadFailed": "Cihaz grupları yüklenemedi.",
       "retry": "Yeniden dene",
@@ -1001,7 +1040,6 @@
       "macos": "macOS",
       "linux": "Linux"
     },
-    "summary": "{{shown}} / {{total}}",
     "headers": {
       "language": "Dil",
       "category": "Kategori",
@@ -1010,14 +1048,22 @@
     },
     "empty": "Komut dosyası bulunamadı. Aramanızı veya filtrelerinizi ayarlamayı deneyin.",
     "actions": {
-      "runTitle": "Komut dosyasını çalıştır",
-      "editTitle": "Komut dosyasını düzenle",
-      "duplicateTitle": "Komut dosyasını çoğalt",
-      "deleteTitle": "Komut dosyasını sil"
+      "duplicateTitle": "Komut dosyasını çoğalt"
     },
-    "pagination": {
-      "showing": "{{start}} ila {{end}} / {{total}} gösteriliyor",
-      "page": "Sayfa {{page}} / {{total}}"
+    "bulk": {
+      "changeCategory": "Kategoriyi değiştir",
+      "deleteTitle": "Komut dosyalarını sil",
+      "deleteMessage": "Seçili komut dosyaları ({{formatted}}) silinsin mi? Silinemeyen komut dosyaları atlanır ve sonradan belirtilir.",
+      "categoryTitle": "Kategoriyi değiştir",
+      "categoryMessage": "Seçili komut dosyalarının ({{formatted}}) kategorisini belirleyin.",
+      "categoryPlaceholder": "Bir kategori seçin veya yazın",
+      "failed": "Komut dosyaları değiştirilemedi",
+      "codes": {
+        "NOT_FOUND": "Bulunamadı",
+        "SYSTEM_SCRIPT_READ_ONLY": "Sistem komut dosyaları salt okunurdur",
+        "PARTNER_WIDE_FORBIDDEN": "Partner genelindeki komut dosyaları için izin gerekir",
+        "ACTIVE_EXECUTIONS": "Etkin yürütmeleri var"
+      }
     },
     "status": {
       "active": "Aktif",

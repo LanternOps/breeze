@@ -5,7 +5,6 @@ import {
   devices,
   manualAssets,
   deviceSoftware,
-  deviceMetrics,
   deviceHardware,
   alerts,
   alertRules,
@@ -54,9 +53,13 @@ import {
   UnexecutableReportScopeError,
   UnsupportedReportScopeError,
 } from './reportErrors';
+import { groupScopeCondition } from './deviceListQuery/groups';
+import { reportGroupIds, resolveReportDeviceGroups, type ReportDeviceGroupRef } from './reportDeviceGroups';
 
 import { managedDeviceConditions } from './managedDeviceScope';
+import { reportRange, sampleSummaryByDevice } from './metricsStore';
 export {
+  ReportDeviceGroupUnavailableError,
   StoredArtifactOnlyReportError,
   UnexecutableReportScopeError,
   UnsupportedReportScopeError,
@@ -90,6 +93,11 @@ export type ReportResult = {
    * render from the stored result alone. Only `summary` is copied — never
    * `previous` — so baselines don't chain. */
   previous?: { generatedAt: string | null; summary?: Record<string, unknown> };
+  /** #13138: the device groups the report was scoped to (`filters.groupIds`),
+   *  as checked at generation, so the PDF, the email and the preview name
+   *  each group and when its members were last evaluated. Absent when the
+   *  report names no group. */
+  deviceGroups?: ReportDeviceGroupRef[];
 };
 
 /** Baseline from the most recent completed run of this report, if it captured
@@ -264,7 +272,7 @@ function assertRequestedScopeWithinAuthority(
  *  devices. Absent / null / an empty array all mean "no filter"; anything else
  *  (including a malformed non-array value) is refused on a partner owner. */
 const PARTNER_SCOPE_REFUSED_TOP_LEVEL_SELECTORS = ['sites', 'orgId', 'orgIds'] as const;
-const PARTNER_SCOPE_REFUSED_FILTER_SELECTORS = ['siteIds', 'deviceIds'] as const;
+const PARTNER_SCOPE_REFUSED_FILTER_SELECTORS = ['siteIds', 'deviceIds', 'groupIds'] as const;
 
 function selectsSomething(value: unknown): boolean {
   if (value === undefined || value === null) return false;
@@ -332,6 +340,15 @@ export function assertReportExecutionPreflight(
     return;
   }
   assertExecutableAuthority(owner.orgId, authority);
+  // #13138 (plan decision 6): only a type whose generator reads the group
+  // scope may carry one. Writes refuse it with a 400; a stored config that
+  // names groups on any other type is refused here rather than ignored, which
+  // would report on every device.
+  // reportGroupIds also refuses a malformed stored list.
+  const namedGroupIds = reportGroupIds(config);
+  if (reportType && namedGroupIds.length > 0 && !reportTypeDef(reportType).deviceGroupScope) {
+    throw new UnexecutableReportScopeError(`filters.groupIds is not supported for report type ${reportType}`);
+  }
   if (
     reportType
     && authority.principalKind === 'portal_user'
@@ -448,6 +465,13 @@ export async function generateDeviceInventoryReport(
     conditions.push(inArray(devices.siteId, filters.siteIds));
   }
 
+  // #13138: the stored members of the named groups, ANDed with every other
+  // condition (the Devices list's own reader). The dispatcher has checked the
+  // groups against this organization and the authority's sites.
+  const groupIds = reportGroupIds(config);
+  const groupCondition = groupScopeCondition(groupIds);
+  if (groupCondition) conditions.push(groupCondition);
+
   if (addAllowedSiteCondition(conditions, authority)) {
     return emptyRowsReport();
   }
@@ -465,12 +489,14 @@ export async function generateDeviceInventoryReport(
   // than given columns of their own: a report consumer (CSV, PDF, the portal
   // table) reads one header row, and a second shape would silently truncate.
   //
-  // An OS-type or device-id filter drops the branch entirely: a hand-entered
-  // asset has no OS and no device id to match, so keeping it would widen a
-  // report the requester explicitly narrowed.
+  // An OS-type, device-id or device-group filter drops the branch entirely: a
+  // hand-entered asset has no OS, no device id and no group membership to
+  // match, so keeping it would widen a report the requester explicitly
+  // narrowed.
   const includeManualAssets = filters?.includeManualAssets !== false
     && !(Array.isArray(filters?.osTypes) && filters.osTypes.length > 0)
-    && !(Array.isArray(filters?.deviceIds) && filters.deviceIds.length > 0);
+    && !(Array.isArray(filters?.deviceIds) && filters.deviceIds.length > 0)
+    && groupIds.length === 0;
 
   if (includeManualAssets) {
     const manualConditions: SQL[] = [
@@ -553,6 +579,9 @@ export async function generateSoftwareInventoryReport(
   if (filters?.deviceIds && Array.isArray(filters.deviceIds) && filters.deviceIds.length > 0) {
     conditions.push(inArray(devices.id, filters.deviceIds));
   }
+  // #13138: see generateDeviceInventoryReport.
+  const groupCondition = groupScopeCondition(reportGroupIds(config));
+  if (groupCondition) conditions.push(groupCondition);
 
   if (addAllowedSiteCondition(conditions, authority)) {
     return emptyRowsReport();
@@ -638,6 +667,9 @@ export async function generateComplianceReport(
   if (filters?.siteIds && Array.isArray(filters.siteIds) && filters.siteIds.length > 0) {
     conditions.push(inArray(devices.siteId, filters.siteIds));
   }
+  // #13138: see generateDeviceInventoryReport.
+  const groupCondition = groupScopeCondition(reportGroupIds(config));
+  if (groupCondition) conditions.push(groupCondition);
 
   if (addAllowedSiteCondition(conditions, authority)) {
     return {
@@ -719,31 +751,15 @@ export async function generatePerformanceReport(
     return { rows: [], rowCount: 0 };
   }
 
-  const conditions: SQL[] = [inArray(deviceMetrics.deviceId, deviceIds)];
-
   const reportWindow = resolveReportDateRange(config.dateRange);
-  if (reportWindow.start) conditions.push(gte(deviceMetrics.timestamp, reportWindow.start));
-  if (reportWindow.end) conditions.push(lte(deviceMetrics.timestamp, reportWindow.end));
-
-  const whereCondition = and(...conditions);
-
-  // Get aggregated metrics per device
-  const data = await db
-    .select({
-      deviceId: deviceMetrics.deviceId,
-      hostname: devices.hostname,
-      avgCpu: sql<number>`avg(${deviceMetrics.cpuPercent})`,
-      maxCpu: sql<number>`max(${deviceMetrics.cpuPercent})`,
-      avgRam: sql<number>`avg(${deviceMetrics.ramPercent})`,
-      maxRam: sql<number>`max(${deviceMetrics.ramPercent})`,
-      avgDisk: sql<number>`avg(${deviceMetrics.diskPercent})`,
-      maxDisk: sql<number>`max(${deviceMetrics.diskPercent})`
-    })
-    .from(deviceMetrics)
-    .innerJoin(devices, eq(deviceMetrics.deviceId, devices.id))
-    .where(whereCondition)
-    .groupBy(deviceMetrics.deviceId, devices.hostname)
-    .orderBy(devices.hostname);
+  const data = await sampleSummaryByDevice(
+    {
+      orgIds: [orgId],
+      siteIds: authority.scope.kind === 'restricted' ? authority.scope.siteIds : undefined,
+      deviceIds,
+    },
+    reportRange(reportWindow.start, reportWindow.end),
+  );
 
   const rows = data.map(d => ({
     hostname: d.hostname,
@@ -1069,6 +1085,21 @@ async function dispatchReportGeneration(
       `Portal-user authority cannot generate report type ${type}`,
     );
   }
+  // #13138 (plan decisions 3 and 5): every named device group must belong to
+  // the report's organization or its partner and, for a restricted authority,
+  // sit at one of its sites. Checked explicitly because a scheduled run reads
+  // in system scope, where RLS filters nothing. Throws
+  // ReportDeviceGroupUnavailableError before anything is generated. The
+  // preflight has already refused groups on a partner owner and on a type
+  // without device group scope.
+  const groupIds = reportGroupIds(config);
+  let deviceGroups: ReportDeviceGroupRef[] | undefined;
+  if (groupIds.length > 0) {
+    if (scope.kind !== 'organization') {
+      throw new UnexecutableReportScopeError('filters.groupIds requires an organization-owned report');
+    }
+    deviceGroups = await resolveReportDeviceGroups(scope.orgId, groupIds, authority.scope);
+  }
   if (authority.scope.kind === 'restricted' && authority.scope.siteIds.length === 0) {
     return zeroSafeReport(type, authority.scope.orgId);
   }
@@ -1080,7 +1111,9 @@ async function dispatchReportGeneration(
     return zeroSafeReport(type, authority.scope.orgId);
   }
 
-  return def.generate(scope, config, authority, evidence, options);
+  const result = await def.generate(scope, config, authority, evidence, options);
+  if (deviceGroups) result.deviceGroups = deviceGroups;
+  return result;
 }
 
 /** Dispatch to the matching report generator by type (request path).

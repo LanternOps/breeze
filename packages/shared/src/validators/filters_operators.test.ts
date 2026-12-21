@@ -101,15 +101,30 @@ describe('filterValueSchema', () => {
     expect(result.data).toEqual({ from: 10, to: 90 });
   });
 
-  it('still coerces a date range to real Date instances', () => {
-    // The narrower numeric branch must not shadow the date branch.
-    const result = filterValueSchema.safeParse({ from: '2026-01-01', to: '2026-12-31' });
-
+  // #14387. No range end is coerced: the column decides what an end must be,
+  // which this schema does not know. Coercion turned "10" and "90" on a number
+  // field into dates in 2001 and 1990, and "2026-02-30" into 2 March.
+  it.each([
+    [{ from: '2026-01-01', to: '2026-12-31' }],
+    [{ from: '10', to: '90' }],
+    [{ from: '2026-02-30', to: '2026-04-01T00:00:00.000Z' }],
+    [{ from: 10, to: '90' }],
+  ])('parses the range %j as sent, in the same kind', (range) => {
+    const result = filterValueSchema.safeParse(range);
     expect(result.success).toBe(true);
-    const range = result.data as { from: Date; to: Date };
-    expect(range.from).toBeInstanceOf(Date);
-    expect(range.to).toBeInstanceOf(Date);
-    expect(range.from.toISOString()).toBe('2026-01-01T00:00:00.000Z');
+    expect(result.data).toEqual(range);
+  });
+
+  it('keeps a Date range end a Date, never turned into another kind', () => {
+    const from = new Date('2026-01-01T00:00:00.000Z');
+    const result = filterValueSchema.safeParse({ from, to: '2026-12-31' });
+    expect(result.success).toBe(true);
+    expect((result.data as { from: unknown }).from).toBe(from);
+  });
+
+  it('refuses a range end that is neither a number, a text nor a Date', () => {
+    expect(filterValueSchema.safeParse({ from: true, to: 1 }).success).toBe(false);
+    expect(filterValueSchema.safeParse({ from: ['2026-01-01'], to: '2026-02-01' }).success).toBe(false);
   });
 
   it('does not mistake a relative-time value for a range', () => {

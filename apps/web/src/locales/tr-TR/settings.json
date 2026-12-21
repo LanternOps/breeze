@@ -613,6 +613,8 @@
       "verifyQueued": "Model denetimi sıraya alındı",
       "verifyFailed": "Model denetimi sıraya alınamadı.",
       "verifyGatewayHint": "Uç noktanıza bir araç çağırma testi uygular. Yukarıdaki maliyet notuna bakın.",
+      "verifyFailureTitle": "Doğrulama neden başarısız oldu",
+      "verifyNeedsResponsesApi": "Bu model, Chat Completions API'sinde işlev araçlarını kabul etmiyor. Breeze'in bu bağlantıda henüz desteklemediği Responses API'sini gerektiriyor.",
       "remove": "Modeli kaldır",
       "removeTitle": "Bu model kaldırılsın mı?",
       "removeMessage": "“{{model}}” bu bağlantıdan silinecek. Geçmiş kullanım ve maliyet kayıtları korunur. Daha sonra yeniden ekleyebilirsiniz.",
@@ -1062,6 +1064,8 @@
     "sessionTimeout": "Oturum Zaman Aşımı (dakika)",
     "maxSessions": "Maksimum Eşzamanlı Oturum Sayısı",
     "requireMfa": "Tüm kullanıcılar için MFA'yı zorunlu kılın",
+    "allowIdpStepUp": "Cihaz taşıma için kimlik sağlayıcısı MFA doğrulamasına izin ver",
+    "allowIdpStepUpHelp": "İş ortağı teknisyenleri, açıkça güvenilen bağlı bir OIDC sağlayıcısının yeni MFA doğrulamasıyla cihaz taşımalarını doğrulayabilir. Varsayılan olarak kapalıdır. Breeze kaydı ve diğer hassas işlemler değişmez.",
     "ipAllowlist": "IP İzin verilenler listesi",
     "inactiveWarning": "İzin verilenler listesi yapılandırıldı ancak <strong>etkin değil</strong> — API gerçek istemci IP'lerini görmüyor. Etkili olması için proxy güvenini (<first>TRUST_PROXY_HEADERS</first> + <second>TRUSTED_PROXY_CIDRS</second>) yapılandırın.",
     "statusUnavailable": "İzin verilenler listesi durumu doğrulanamadı. Sunucu yine de kayıtlı izin verilenler listesini zorunlu kılıyor; kaydetmeden önce kendi IP listenizin kapsandığını bir kez daha kontrol edin.",
@@ -2934,6 +2938,8 @@
       "label": "Pasif",
       "hint": "Bu tür için henüz iş ortağı genelinde bir temel çizgi yok. Yalnızca kuruluşa özgü bir aracı yalnızca bir temel çizgiyi geçersiz kılar, bu nedenle biri oluşturulana kadar hiçbir etkisi olmaz."
     },
+    "ungrantedOperationsBadge_one": "İncelenecek {{count}} verilmemiş işlem",
+    "ungrantedOperationsBadge_other": "İncelenecek {{count}} verilmemiş işlem",
     "lastRun": {
       "never": "Hiç çalıştırılmadı",
       "at": "Son çalıştırma {{at}}"
@@ -3314,6 +3320,7 @@
           "managed_by_vendor_updates": "Üretici güncellemeleri tarafından yönetiliyor",
           "blocked_by_app_rule": "Bir uygulama kuralı tarafından engellendi",
           "blocked_by_feature_update_policy": "Halkanın Windows özellik güncellemesi ilkesi tarafından dışlandı",
+          "held_version": "Bu sürüm tutuluyor",
           "awaiting_manual_approval": "Manuel onay bekleniyor",
           "awaiting_device_report": "Cihazın güncellemeyi yeniden bildirmesi bekleniyor",
           "explicitly_declined": "Açıkça reddedildi",
@@ -4725,6 +4732,7 @@
           "membership_log": "Grup üyeliği geçmişi",
           "preview": "Grup üyeliğini önizle",
           "remove_devices": "Bir gruptan cihaz kaldır",
+          "review_state": "İncelenen grubun inceleme durumu",
           "update": "Bir cihaz grubunu güncelle"
         },
         "manage_hyperv_checkpoints": {
@@ -4938,7 +4946,10 @@
           "deny": "Yazılımı engelle",
           "devices": "Yazılım bulunan cihazlar",
           "list": "Yazılım envanterini listele",
-          "names": "Yazılım adlarında ara"
+          "names": "Yazılım adlarında ara",
+          "remove": "Yazılımı cihazlardan kaldır",
+          "remove_preview": "Yazılım kaldırma önizlemesi",
+          "stop_removal": "Kaldırmayı durdur"
         },
         "manage_software_policies": {
           "create": "Bir yazılım politikası oluştur",
@@ -5091,7 +5102,9 @@
         "query_backups": {
           "list_configs": "Yedekleme yapılandırmalarını listele",
           "list_jobs": "Yedekleme işlerini listele",
-          "list_policies": "Yedekleme politikalarını listele"
+          "list_policies": "Yedekleme politikalarını listele",
+          "list_seed_outstanding": "İlk yedeklemede atlanan dosyaları listele",
+          "list_seed_series": "Devam eden ilk yedeklemeleri listele"
         },
         "query_custom_fields": {
           "get_device_values": "Bir cihazın özel alan değerleri",
@@ -5189,6 +5202,12 @@
       "capabilityCount_other": "{{count}} yetenek",
       "allowlistCapRefused_one": "Bu, {{count}} araç izni ekler; bu aracının yalnızca {{left}} izinlik yeri kaldı. Bir aracı en fazla {{max}} araç iznine sahip olabilir. Önce ihtiyaç duymadığı yeteneklerin işaretini kaldırın.",
       "allowlistCapRefused_other": "Bu, {{count}} araç izni ekler; bu aracının yalnızca {{left}} izinlik yeri kaldı. Bir aracı en fazla {{max}} araç iznine sahip olabilir. Önce ihtiyaç duymadığı yeteneklerin işaretini kaldırın.",
+      "ungrantedOperations_one": "İncelenecek {{count}} verilmemiş işlem",
+      "ungrantedOperations_other": "İncelenecek {{count}} verilmemiş işlem",
+      "ungrantedOperationsReview": "İncele",
+      "ungrantedOperationsHint": "Bu yetenek tamamıyla seçildi, ancak bu aracı bu işlemlere sahip değil. Sahip olması gerekenleri işaretleyin, ardından kaydedin. “İzlemeyi bırak” bu notu kaldırır ve hiçbir izin vermez.",
+      "ungrantedOperationTag": "Verilmedi",
+      "ungrantedOperationsStopTracking": "İzlemeyi bırak",
       "highImpactConfirm": {
         "title": "“{{capability}}” yeteneğindeki işlemlere izin verilsin mi?",
         "message_one": "“{{capability}}” yüksek etkili bir yetenektir. Bu, bu aracının kullanabileceği {{count}} işlem ekler.",
@@ -6204,6 +6223,8 @@
     "withStatus": "{{name}}, {{status}}"
   },
   "ssoProviderForm": {
+    "stepUpAcrLabel": "Cihaz taşımaları için yeni MFA bağlamı (ACR)",
+    "stepUpAcrHelp": "İsteğe bağlıdır; MFA doğrulamasına güvenilen, iş ortağı tarafından yönetilen OIDC sağlayıcıları içindir. Her doğrulamada zorunlu MFA ile eşleştirilen tam ACR değerini girin. Keycloak içinde bunu LoA Max Age 0 olan bir MFA kimlik doğrulama düzeyiyle eşleştirin ve imzalı ID token içine acr, auth_time ve amr (mfa veya phr) ekleyin. Hatırlanan bir MFA oturumu bu bağlamı karşılamamalıdır. Yalnızca Breeze faktörlerini kullanmak için boş bırakın.",
     "providerNameIsRequired": "Sağlayıcı adı gerekli",
     "emailAttributeIsRequired": "E-posta özelliği gerekli",
     "nameAttributeIsRequired": "Ad özelliği gerekli",
@@ -7453,9 +7474,6 @@
       "unsaved": "Kaydedilmemiş değişiklikler",
       "savedAt": "{{time}} adresinde kaydedildi"
     },
-    "sidebar": {
-      "title": "Site Ayarları"
-    },
     "tabs": {
       "details": "Ayrıntılar",
       "policies": "Yapılandırma Politikaları",
@@ -7472,7 +7490,7 @@
       "sendMessage": "Mesaj gönder"
     },
     "policies": {
-      "assignedTitle": "Atanan Politikalar",
+      "assignedTitle": "Bu sitede atananlar",
       "empty": "Bu siteye henüz atanan yapılandırma politikası yok.",
       "policyName": "Politika Adı",
       "priority": "Öncelik",
@@ -7480,7 +7498,10 @@
       "policy": "Politika",
       "selectPolicy": "Bir politika seçin...",
       "assigning": "Atanıyor...",
-      "assign": "Politika Ata"
+      "assign": "Politika Ata",
+      "remove": "İlke atamasını kaldır",
+      "allOrgPolicies": "{{organization}} için tüm politikalar",
+      "removeConfirmMessage": "“{{policy}}”, başka bir düzeyde de atanmadıkça bu sitenin cihazlarına uygulanmaz."
     },
     "devices": {
       "title": "Cihazlar\nBu siteye atanmış ",
@@ -7488,6 +7509,40 @@
       "viewAll": "Tüm cihazları görüntüle"
     },
     "allContactsLink": "Bu müşterinin tüm kişileri"
+  },
+  "siteRecord": {
+    "tabs": {
+      "overview": "Genel bakış"
+    },
+    "header": {
+      "scopeLine": "Üst bilgi {{currentOrg}} kuruluşunu gösteriyor; bu sayfa {{orgName}} kuruluşunu gösteriyor",
+      "scopeLineAll": "Üst bilgi tüm kuruluşları gösteriyor; bu sayfa {{orgName}} kuruluşunu gösteriyor",
+      "edit": "Düzenle"
+    },
+    "states": {
+      "forbiddenTitle": "Bu siteye erişiminiz yok",
+      "forbiddenDescription": "Bu site, kuruluşunuzun veya açabileceğiniz sitelerin dışında. Gerekirse bir yöneticiden erişim isteyin.",
+      "notFoundTitle": "Bu site bulunamadı",
+      "notFoundDescription": "Silinmiş olabilir veya bağlantı yanlış olabilir.",
+      "errorTitle": "Bu site yüklenemedi",
+      "errorDescription": "Site okunurken bir şeyler ters gitti. Tekrar deneyin."
+    },
+    "overview": {
+      "factsTitle": "Site ayrıntıları",
+      "notSet": "Ayarlanmadı",
+      "ticketsFor": "{{orgName}} kayıtları",
+      "ticketsForOrg": "Kuruluş kayıtları",
+      "couldNotLoad": "Yüklenemedi",
+      "noOpenAlerts": "Açık uyarı yok",
+      "noNetworkAssets": "Ağ varlığı yok",
+      "noPolicies": "Burada atanmış ilke yok",
+      "subAgent": "aracılı",
+      "subNetwork": "ağ",
+      "subManual": "manuel",
+      "subCritical": "kritik",
+      "subHigh": "yüksek",
+      "noDevices": "Cihaz yok"
+    }
   },
   "siteForm": {
     "description": "Yalnızca site adı gereklidir. Adres ve iletişim bilgileri isteğe bağlıdır; bunları daha sonra doldurabilirsiniz.",

@@ -563,7 +563,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         properties: {
           id: { type: 'string', format: 'uuid' },
           deviceId: { type: 'string', format: 'uuid' },
-          type: { type: 'string', enum: ['script', 'reboot', 'shutdown', 'update'] },
+          type: { type: 'string', enum: ['script', 'reboot', 'shutdown', 'lock', 'update'] },
           status: { type: 'string', enum: ['pending', 'sent', 'completed', 'failed', 'cancelled'] },
           payload: { type: 'object' },
           result: { type: 'object', nullable: true },
@@ -774,7 +774,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           id: { type: 'string', format: 'uuid' },
           automationId: { type: 'string', format: 'uuid' },
           triggeredBy: { type: 'string' },
-          status: { type: 'string', enum: ['running', 'completed', 'failed', 'partial', 'cancelled'] },
+          status: { type: 'string', enum: ['running', 'completed', 'failed', 'partial', 'cancelled', 'skipped'] },
           devicesTargeted: { type: 'integer' },
           devicesSucceeded: { type: 'integer' },
           devicesFailed: { type: 'integer' },
@@ -2704,6 +2704,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                 type: 'object',
                 additionalProperties: false,
                 properties: {
+                  bitLockerChoice: { type: 'string', enum: ['policy', 'none'], description: 'Optional. `policy` (the default) follows the device\'s patch policy; `none` sends this one force reboot without suspending BitLocker. It needs no extra permission, and the step-up grant is still required. Any other value is refused with 400. Echoed at the top level of the response when sent, and recorded as `bitLockerChoice: "none"` in the `agent.command.force_reboot` audit entry.' },
                   stepUpGrant: { type: 'string', format: 'uuid', description: 'Step-up grant id from POST /auth/mfa/step-up (operation device_force_reboot, resource { deviceId }). Required when two-factor authentication is enabled.' },
                 },
               },
@@ -2754,7 +2755,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                 schema: {
                   type: 'object',
                   properties: {
-                    source: { type: 'object', description: 'deviceId, parked, rebindSupported, and the comparison fields (hostname, osType, osVersion, serialNumber, manufacturer, model, systemUuid, lastSeenAt, …)' },
+                    source: { type: 'object', description: 'deviceId, parked, rebindSupported, keyParked (a deploy key parked the source, now or before it was assigned out: a technician\'s hint-only reattach of it needs a full partner admin), and the comparison fields (hostname, osType, osVersion, serialNumber, manufacturer, model, systemUuid, lastSeenAt, …)' },
                     candidates: {
                       type: 'array',
                       items: {
@@ -2928,7 +2929,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'runDeviceVendorUpdates',
         tags: ['Devices'],
         summary: 'Run vendor updates on a device now',
-        description: "Runs the device maker's own update tool (Dell Command Update today), which can install drivers and applications and flash BIOS and firmware. Requires devices:execute, an interactive user session (API keys, MCP grants and AI agents are refused) and an MFA-assured session. Every category whose gate is open is requested. `reboot` has no default: `when_finished` queues a `schedule_reboot` with the device's patch policy delay and prompt text if the run reports it needs one; `leave_to_me` queues no reboot and skips BIOS and firmware, which need a reboot Breeze controls. Closed by default: the deployment flag and the per-vendor gates must be open.",
+        description: "Runs the device maker's own update tool (Dell Command Update today), which can install drivers and applications and flash BIOS and firmware. Requires devices:execute, an interactive user session (API keys, MCP grants and AI agents are refused) and an MFA-assured session. Every category whose gate is open is requested. `reboot` has no default: `when_finished` queues a `schedule_reboot` with the device's patch policy delay and prompt text if the run reports it needs one; `leave_to_me` queues no reboot and skips BIOS and firmware, which need a reboot Breeze controls. On a Dell every category needs one (the Dell tool restarts the device by itself when nobody is signed in), so `leave_to_me` on a Dell is refused with 409 `no_open_categories`. Closed by default: the deployment flag and the per-vendor gates must be open.",
         parameters: [{ $ref: '#/components/parameters/idParam' }],
         requestBody: {
           required: true,
@@ -3136,12 +3137,12 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'listParkedDevices',
         tags: ['Devices'],
         summary: 'List devices waiting for assignment',
-        description: 'Devices enrolled with a partner deploy key and parked in the partner\'s hidden holding area until assigned to a customer organization. Identity fields are reported by the device and are not verified. Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only.',
+        description: 'Devices enrolled with a partner deploy key and parked in the partner\'s hidden holding area until assigned to a customer organization. Identity fields are reported by the device and are not verified. Requires partner or system scope, devices:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and either full partner org access (a partner user with access to all organizations, who also needs organizations:write, or system scope) or, while the partner\'s technician-triage switch is on (POST /pre-assignment/technician-access), a partner user limited to selected organizations. The response carries `access` ({ fullAdmin, technicianAccess }). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only.',
         parameters: [{ name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Required for system scope' }],
         responses: {
           '200': { description: 'Parked devices, the list of device-reported fields, and a verification notice' },
           '400': { description: 'System scope without partnerId' },
-          '403': { description: 'Missing permission, non-interactive principal, non-assured session, or not a full partner admin' },
+          '403': { description: 'Missing permission, non-interactive principal, non-assured session, or neither a full partner admin nor a technician with technician triage on' },
         },
       },
     },
@@ -3150,7 +3151,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'assignParkedDevice',
         tags: ['Devices'],
         summary: 'Assign a parked device to an organization and site',
-        description: 'Moves one parked device into a customer organization and site in one transaction; the device starts counting toward licensed capacity here. Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only. While two-factor authentication is enabled, needs a single-use step-up grant for operation `parked_device_assign` bound to { deviceId, orgId, siteId }.',
+        description: 'Moves one parked device into a customer organization and site in one transaction; the device starts counting toward licensed capacity here. Requires partner or system scope, devices:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and either full partner org access (a partner user with access to all organizations, who also needs organizations:write, or system scope) or, while the partner\'s technician-triage switch is on (POST /pre-assignment/technician-access), a partner user limited to selected organizations. A technician may assign only into an organization they reach (403 `TARGET_ORG_ACCESS_DENIED`). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only. While two-factor authentication is enabled, needs a single-use step-up grant for operation `parked_device_assign` bound to { deviceId, orgId, siteId }.',
         parameters: [
           { $ref: '#/components/parameters/idParam' },
           { name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Required for system scope' },
@@ -3187,7 +3188,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'assignParkedDevicesBulk',
         tags: ['Devices'],
         summary: 'Assign up to 50 parked devices',
-        description: 'Each device is assigned in its own transaction; results are per item, in request order. Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only. While two-factor authentication is enabled, one step-up grant for operation `parked_device_assign_bulk` covers exactly this batch.',
+        description: 'Each device is assigned in its own transaction; results are per item, in request order. Requires partner or system scope, devices:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and either full partner org access (a partner user with access to all organizations, who also needs organizations:write, or system scope) or, while the partner\'s technician-triage switch is on (POST /pre-assignment/technician-access), a partner user limited to selected organizations. A technician\'s item into an organization they do not reach is refused with `TARGET_ORG_ACCESS_DENIED`. System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only. While two-factor authentication is enabled, one step-up grant for operation `parked_device_assign_bulk` covers exactly this batch.',
         parameters: [{ name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Required for system scope' }],
         requestBody: {
           required: true,
@@ -3240,6 +3241,37 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           '403': { description: 'Gate refusal, or `STEP_UP_REQUIRED` when turning it on' },
           '404': { description: 'Partner not found' },
           '409': { description: '`PRE_ASSIGNMENT_PLATFORM_DISABLED`: turning it on while the platform flag is off' },
+        },
+      },
+    },
+    '/pre-assignment/technician-access': {
+      post: {
+        operationId: 'setHoldingAreaTechnicianAccess',
+        tags: ['Devices'],
+        summary: 'Turn holding-area triage by technicians on or off for a partner',
+        description: 'Sets the partner\'s technician-triage switch (default off, #8318 §9). With it on, partner users limited to selected organizations may list the partner\'s parked devices and assign or reattach them into organizations they reach, except a hint-only reattach of a device a deploy key parked; expiry, deploy keys and both switches stay with full partner admins. Turning it ON needs, while two-factor authentication is enabled, a single-use step-up grant for operation `holding_area_technician_access_enable` bound to { partnerId, enabled: true }; turning it OFF needs none. Audited. Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only.',
+        parameters: [{ name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Required for system scope' }],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { type: 'object', required: ['enabled'], properties: { enabled: { type: 'boolean' }, stepUpGrant: { type: 'string', format: 'uuid', description: 'Required to turn it on while two-factor authentication is enabled' } } } } },
+        },
+        responses: {
+          '200': { description: '{ enabled, previous }' },
+          '403': { description: 'Gate refusal, or `STEP_UP_REQUIRED` when turning it on' },
+          '404': { description: 'Partner not found' },
+        },
+      },
+    },
+    '/pre-assignment/access': {
+      get: {
+        operationId: 'getHoldingAreaAccess',
+        tags: ['Devices'],
+        summary: 'What the caller may do in the holding area',
+        description: 'Returns { fullAdmin, technicianAccess, canTriage } for the caller: whether they are a full partner admin, whether the partner\'s technician-triage switch is on, and whether they may list and assign parked devices. Never returns a device or a count. Requires partner or system scope, devices:write and an interactive user session; no MFA, so a client can explain an MFA refusal of the holding-area routes. System scope may name the partner with ?partnerId=.',
+        parameters: [{ name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'For system scope' }],
+        responses: {
+          '200': { description: '{ fullAdmin, technicianAccess, canTriage }' },
+          '403': { description: 'Gate refusal, or another partner' },
         },
       },
     },
@@ -3497,8 +3529,9 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
               schema: {
                 type: 'object',
                 properties: {
-                  type: { type: 'string', enum: ['script', 'reboot', 'shutdown', 'update'] },
-                  payload: { type: 'object' }
+                  type: { type: 'string', enum: ['script', 'reboot', 'reboot_safe_mode', 'shutdown', 'lock', 'update', 'collect_evidence', 'execute_containment', 'wake', 'refresh_inventory', 'time_resync', 'time_set_timezone', 'time_apply_policy'] },
+                  payload: { type: 'object' },
+                  bitLockerChoice: { type: 'string', enum: ['policy', 'none'], description: 'Optional, top level only (not inside `payload`), and only for `reboot` and `reboot_safe_mode`; any other command type is refused with 400. `policy` (the default, the same as leaving it out) follows the device\'s patch policy. `none` sends this one restart without suspending BitLocker, even when the policy has "suspend BitLocker before restart" on; it needs no extra permission, and the delay and agent-version refusals that exist only for suspension do not apply. Any other value, a misspelt key, or the field inside `payload` is refused with 400. Echoed at the top level of the response when sent, and recorded as `bitLockerChoice: "none"` in the `device.command.queue` audit entry.' }
                 },
                 required: ['type']
               }
@@ -4740,7 +4773,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           { $ref: '#/components/parameters/idParam' },
           { $ref: '#/components/parameters/pageParam' },
           { $ref: '#/components/parameters/limitParam' },
-          { name: 'status', in: 'query', schema: { type: 'string', enum: ['running', 'completed', 'failed', 'partial', 'cancelled'] } }
+          { name: 'status', in: 'query', schema: { type: 'string', enum: ['running', 'completed', 'failed', 'partial', 'cancelled', 'skipped'] } }
         ],
         responses: {
           '200': {

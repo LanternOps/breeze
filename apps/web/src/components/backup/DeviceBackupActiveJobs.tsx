@@ -8,11 +8,15 @@ import { formatRelativeTime } from '@/lib/dateTimeFormat';
 import { formatBytes } from './backupDashboardHelpers';
 import {
   checkPassBytes,
+  phaseFileLabel,
+  reportedPhase,
+  reportedPhaseLabel,
   deriveActivePhase,
   estimateRemainingMs,
   formatEta,
   nextSpeedSample,
   stallState,
+  writerWaitLabel,
   writerWaitRemainingMs,
   type ProgressSample,
 } from './backupJobProgress';
@@ -65,27 +69,36 @@ export default function DeviceBackupActiveJobs({ jobs, onStop, stoppingId }: Dev
       <h3 className="mb-4 font-semibold">{t('deviceBackupTab.activeJobs.title')}</h3>
       <ul className="space-y-3">
         {jobs.map((job) => {
+          const activity = job.status === 'running' ? reportedPhase(job) : null;
+          const reported = reportedPhaseLabel(activity, t);
           const phase = deriveActivePhase(job, progress.now);
           const waitMs = writerWaitRemainingMs(job, progress.now);
           const { stalled, minutes } = stallState(job, progress.now);
           const bps = stalled ? undefined : progress.speeds.get(job.id);
+          // A legacy single-selection file backup has a null mode.
+          const mode = job.backupMode ?? job.backupType;
+          const seeding = !!job.seedSeriesId;
+          const uploading = seeding && (phase === 'backing_up' || (phase === 'scanning' && !!(job.bytesProcessed ?? job.transferredSize)));
           // No speed means no ETA: stalled above, and a resuming run has moved no bytes.
-          const etaMs = estimateRemainingMs(job, bps);
+          const etaMs = seeding ? null : estimateRemainingMs(job, bps);
           const total = job.totalSize ?? 0;
-          const done = job.transferredSize ?? 0;
+          const done = job.bytesProcessed ?? job.transferredSize ?? 0;
           // #13805: while the run checks data it already uploaded, no total
           // for that pass exists, so the bar is indeterminate and the card
           // shows the checked amount instead of "0% · 0 B of N processed".
-          const checked = checkPassBytes(job);
+          const countLabel = phaseFileLabel(job, t);
+          const checked = countLabel ? null : checkPassBytes(job);
+          const phaseFiles = checked == null && (activity === 'scanning' || activity === 'checking')
+            ? job.phaseFiles ?? job.fileCount : null;
           const percent =
-            checked == null && job.status === 'running' && total > 0 ? Math.min(100, (done / total) * 100) : null;
+            !seeding && checked == null && phaseFiles == null && job.status === 'running' && total > 0
+              ? Math.min(100, (done / total) * 100) : null;
           const heardAt = job.lastKeepaliveAt ?? job.lastProgressAt;
-          const mode = job.backupMode ?? job.backupType;
           return (
             <li
               key={job.id}
               data-testid="device-backup-active-job"
-              data-phase={phase}
+              data-phase={reported ? activity : uploading ? 'uploading' : phase}
               className="rounded-md border bg-background p-4"
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
@@ -95,7 +108,10 @@ export default function DeviceBackupActiveJobs({ jobs, onStop, stoppingId }: Dev
                       className={cn('h-4 w-4 text-primary', job.status === 'running' && !stalled && 'animate-spin')}
                       aria-hidden="true"
                     />
-                    <span className="text-sm font-medium">{t(/* i18n-dynamic */ `deviceBackupTab.activePhase.${phase}`)}</span>
+                    <span data-testid="device-backup-active-job-phase" className="text-sm font-medium">
+                      {reported ?? (phase === 'waiting_for_previous_writer' ? t('seedSeries.waiting_for_previous_writer')
+                        : uploading ? t('seedJobs.uploading') : t(/* i18n-dynamic */ `deviceBackupTab.activePhase.${phase}`))}
+                    </span>
                     {stalled && (
                       <span
                         data-testid="device-backup-active-job-stalled"
@@ -113,7 +129,7 @@ export default function DeviceBackupActiveJobs({ jobs, onStop, stoppingId }: Dev
                       title={t('backupJobList.writerWaitExplain')}
                       className="text-xs text-muted-foreground"
                     >
-                      {t('backupJobList.writerWaitRemaining', { value: formatEta(waitMs) })}
+                      {reported ? writerWaitLabel(waitMs, t) : t('backupJobList.writerWaitRemaining', { value: formatEta(waitMs) })}
                     </p>
                   )}
                   {isKnownMode(mode) && (
@@ -168,7 +184,8 @@ export default function DeviceBackupActiveJobs({ jobs, onStop, stoppingId }: Dev
                       : t('deviceBackupTab.activeJobs.checked', { done: formatBytes(checked) })}
                   </span>
                 )}
-                {checked == null && job.transferredSize != null && job.status === 'running' && (
+                {phaseFiles != null && <span>{countLabel ?? `${t('deviceBackupTab.files')} ${formatNumber(phaseFiles)}`}</span>}
+                {checked == null && phaseFiles == null && job.transferredSize != null && job.status === 'running' && (
                   <span>
                     {total > 0
                       ? t('deviceBackupTab.activeJobs.processedOfTotal', {
@@ -178,7 +195,7 @@ export default function DeviceBackupActiveJobs({ jobs, onStop, stoppingId }: Dev
                       : t('deviceBackupTab.activeJobs.processed', { done: formatBytes(done) })}
                   </span>
                 )}
-                {checked == null && job.fileCount != null && job.totalFiles != null && (
+                {checked == null && phaseFiles == null && job.fileCount != null && job.totalFiles != null && (
                   <span>{t('backupJobList.filesProgress', { done: job.fileCount, total: job.totalFiles })}</span>
                 )}
                 {bps != null && <span>{t('backupJobList.speedValue', { value: formatBytes(bps) })}</span>}

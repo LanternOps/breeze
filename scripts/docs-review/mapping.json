@@ -2042,7 +2042,7 @@
       ]
     },
     {
-      "pattern": "apps/web/src/components/devices/DeviceList.tsx",
+      "pattern": "apps/web/src/components/devices/list/DeviceListView.tsx",
       "docs": [
         "features/devices.mdx"
       ]
@@ -5318,6 +5318,113 @@
       "pattern": "apps/api/src/services/helperSettings.ts",
       "docs": [
         "agents/helper.mdx"
+      ]
+    },
+    {
+      "pattern": "apps/api/src/routes/devices/assistStart.ts",
+      "docs": [
+        "features/endpoint-messaging.mdx",
+        "reference/api.mdx"
+      ]
+    },
+    {
+      "pattern": "apps/web/src/components/devices/startChat/**",
+      "docs": [
+        "features/endpoint-messaging.mdx",
+        "features/ticketing.mdx"
+      ]
+    },
+    {
+      "pattern": "apps/api/src/jobs/ticketRequesterReplyNotify.ts",
+      "docs": [
+        "features/ticketing.mdx",
+        "features/notifications.mdx"
+      ]
+    },
+    {
+      "pattern": "apps/api/src/services/ticketPush.ts",
+      "docs": [
+        "features/mobile.mdx",
+        "features/notifications.mdx"
+      ]
+    },
+    {
+      "pattern": "apps/mobile/src/screens/devices/StartChatSheet.tsx",
+      "docs": [
+        "features/mobile.mdx"
+      ]
+    },
+    {
+      "pattern": "agent/internal/helper/config_write*.go",
+      "docs": [
+        "agents/helper.mdx"
+      ]
+    },
+    {
+      "pattern": "apps/api/src/services/helperAiAgent.ts",
+      "docs": [
+        "agents/helper.mdx"
+      ]
+    },
+    {
+      "pattern": "apps/api/src/config/httpServerTimeouts.ts",
+      "docs": [
+        "deploy/tls.mdx"
+      ]
+    },
+    {
+      "pattern": "apps/web/src/components/devices/list/**",
+      "docs": [
+        "features/devices.mdx"
+      ]
+    },
+    {
+      "pattern": "apps/web/src/components/shared/list/**",
+      "docs": [
+        "features/devices.mdx"
+      ]
+    },
+    {
+      "pattern": "apps/web/src/lib/deviceList/**",
+      "docs": [
+        "features/devices.mdx"
+      ]
+    },
+    {
+      "pattern": "apps/api/src/services/deviceListQuery/**",
+      "docs": [
+        "features/devices.mdx",
+        "reference/api.mdx"
+      ]
+    },
+    {
+      "pattern": "apps/api/src/services/flows/**",
+      "docs": [
+        "features/flows.mdx"
+      ]
+    },
+    {
+      "pattern": "apps/web/src/components/flows/**",
+      "docs": [
+        "features/flows.mdx"
+      ]
+    },
+    {
+      "pattern": "apps/web/src/components/patches/**",
+      "docs": [
+        "features/patch-management.mdx"
+      ]
+    },
+    {
+      "pattern": "apps/web/src/components/endpointMessages/**",
+      "docs": [
+        "features/endpoint-messaging.mdx"
+      ]
+    },
+    {
+      "pattern": "apps/api/src/services/aiModels/**",
+      "docs": [
+        "features/bring-your-own-llm-key.mdx"
       ]
     }
   ]

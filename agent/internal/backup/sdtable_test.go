@@ -111,3 +111,56 @@ func TestSecurityInfoForSD(t *testing.T) {
 		})
 	}
 }
+
+func TestDescriptorLimits(t *testing.T) {
+	table := newFileSDTable()
+	for i := range 65536 {
+		if table.index([]byte{byte(i), byte(i >> 8)}) != i+1 {
+			t.Fatal(i)
+		}
+	}
+	if table.index([]byte("additional")) != -1 || table.index([]byte{0, 0}) != 1 {
+		t.Error("slot limit or reuse")
+	}
+	table = newFileSDTable()
+	for i := range 512 {
+		b := make([]byte, 65536)
+		b[0], b[1] = byte(i), byte(i>>8)
+		if table.index(b) != i+1 {
+			t.Fatal(i)
+		}
+	}
+	if table.index([]byte("additional")) != -1 {
+		t.Error("byte limit")
+	}
+}
+
+func TestSnapshotSharesWalkDescriptors(t *testing.T) {
+	sink := newWalkSink(testSpool(t), 1024)
+	walk := newSDTable()
+	sink.permissions = walk
+	walk.index([]byte("first"))
+	walk.index([]byte("second"))
+	snapshot := sink.snapshotSDTable()
+	for _, i := range []int{1, 0} {
+		slot := snapshot.index(walk.blobs[i])
+		if slot != 2-i || &snapshot.blobs[slot-1][0] != &walk.blobs[i][0] {
+			t.Fatalf("walk descriptor %d not shared in snapshot slot %d", i, slot)
+		}
+	}
+}
+
+func TestRestoreInheritanceControl(t *testing.T) {
+	for _, tc := range []struct {
+		control uint16
+		info    uint32
+		want    uint16
+	}{
+		{0x9404, 4, 0x9504}, {0x8404, 4, 0x8504}, {0x9004, 4, 0x9004}, {0x8004, 4, 0x8104}, {0x8014, 4, 0x8114},
+		{0xac14, 12, 0xaf14}, {0xac14, 4, 0xad14}, {0x8810, 8, 0x8a10},
+	} {
+		if got := restoreInheritanceControl(tc.control, tc.info); got != tc.want {
+			t.Errorf("%x mask %x got %x want %x", tc.control, tc.info, got, tc.want)
+		}
+	}
+}

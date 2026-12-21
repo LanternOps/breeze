@@ -63,6 +63,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   AI_TRANSCRIPT_RETENTION_BATCH_SIZE: 'retention sweep batch knob',
   AI_TRANSCRIPT_RETENTION_ENFORCE: 'retention enforcement switch',
   AI_TRANSCRIPT_RETENTION_MAX_BATCHES: 'retention sweep batch knob',
+  AI_TRANSCRIPT_DIR_SHARED: 'multi-process test topology: transcript directory is mounted by every API process',
   AI_TRANSCRIPT_SWEEPER_CRON: 'job schedule override',
   AI_TRANSCRIPT_SWEEPER_ENABLED: 'job toggle',
   AI_TRANSCRIPT_SWEEPER_GRACE_HOURS: 'transcript sweep grace window',
@@ -119,6 +120,11 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   BACKUP_CRITICAL_DEVICE_TAGS: 'backup criticality tuning',
   BACKUP_GC_GRACE_MS: 'timing knob',
   BACKUP_GC_LIVE_SET_MAX_BYTES: 'worker memory knob',
+  BACKUP_GC_LIVE_SET_MODE: 'worker GC live set implementation',
+  BACKUP_MANIFEST_MAX_DECODED_BYTES: 'v4 backup manifest decoded byte budget (defaults to the 16 GiB format ceiling)',
+  BACKUP_MANIFEST_TIME_BUDGET_MS: 'v4 backup manifest read time budget',
+  BACKUP_ATTESTATION_TIME_BUDGET_MS: 'time budget per v4 snapshot attestation read',
+  BACKUP_RECONCILE_TIME_BUDGET_MS: 'storage reconciliation request time budget, including previews',
   BACKUP_GC_MANIFESTLESS_PREFIX_MAX_AGE_MS: 'timing knob',
   BACKUP_GC_MAX_DELETES_PER_RUN: 'worker throughput knob',
   BACKUP_GC_ORPHAN_MANIFEST_MAX_AGE_MS: 'timing knob',
@@ -126,7 +132,12 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   BACKUP_INDEX_DELTA_PUBLISH_ORG_IDS: 'comma-separated org UUIDs that publish the delta index format when BACKUP_INDEX_DELTA_PUBLISH=canary',
   BACKUP_HYPERV_CHECKPOINT: 'Hyper-V checkpoint backup method rollout switch: off (default) | canary | on',
   BACKUP_HYPERV_CHECKPOINT_ORG_IDS: 'comma-separated org UUIDs allowed the Hyper-V checkpoint backup method when BACKUP_HYPERV_CHECKPOINT=canary',
+  BACKUP_MANIFEST_SEGMENTS: 'segmented manifest writes rollout switch: off (default) | canary | on',
+  BACKUP_MANIFEST_SEGMENTS_ORG_IDS: 'comma-separated org UUIDs allowed the segmented manifest writes when BACKUP_MANIFEST_SEGMENTS=canary',
+  BACKUP_FILE_INDEX_SPOOL_MAX_BYTES: 'compressed byte limit per v4 file index spool',
   BACKUP_LOCAL_ROOT: 'filesystem path (operator root for API-side local backup storage)',
+  BACKUP_PROGRESSIVE_SEEDING: 'Progressive backup seeding rollout switch: off (default) | canary | on',
+  BACKUP_PROGRESSIVE_SEEDING_ORG_IDS: 'comma-separated org UUIDs allowed to seed backups when BACKUP_PROGRESSIVE_SEEDING=canary',
   BACKUP_PUBLISH_MARGIN_MS: 'timing knob',
   BACKUP_RESTORE_PIN_LINGER_MS: 'timing knob',
   BACKUP_SNAPSHOT_CLEANUP_CRON: 'job schedule override',
@@ -214,6 +225,11 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   DB_POOL_HEALTH_WINDOW_MS: 'database pool/watchdog tuning',
   DB_REQUEST_STATEMENT_TIMEOUT_MS: 'database pool/watchdog tuning',
   DB_POOL_MAX: 'database pool/watchdog tuning',
+  DB_POOL_INTERACTIVE_RESERVE: 'database pool: permits reserved for console/API requests (#8840); 0 disables',
+  DB_POLICY_STATEMENT_CONTEXT_DISABLED: 'database maintenance switch',
+  DB_AUTO_PREPARE: 'database pool tuning: automatic statement preparation (#13913), off by default',
+  DB_AUTO_PREPARE_MIN_HITS: 'database pool tuning: automatic statement preparation threshold (#13913)',
+  DB_AUTO_PREPARE_MAX_STATEMENTS: 'database pool tuning: automatic statement preparation cap (#13913)',
   DB_STORAGE_LIMIT_GB: 'database storage headroom alert threshold',
   DB_TIMER_LAG_GRACE_MS: 'database pool/watchdog tuning',
   DB_WEDGED_BACKEND_CONFIRM_DELAY_MS: 'database pool/watchdog tuning',
@@ -232,7 +248,10 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   DEVICE_COMMAND_QUEUE_POWER_STATE_TTL_HOURS: 'timing knob',
   DEVICE_COMMAND_QUEUE_SHORT_TTL_HOURS: 'timing knob',
   DEVICE_COMMAND_QUEUE_TTL_HOURS: 'timing knob',
+  DEVICE_METRICS_RETENTION_BATCH_PAUSE_MS: 'retention sweep pacing knob',
+  DEVICE_METRICS_RETENTION_BATCH_SIZE: 'retention sweep batch knob',
   DEVICE_METRICS_RETENTION_DAYS: 'data retention window',
+  DEVICE_METRICS_RETENTION_MAX_BATCHES: 'retention sweep batch knob',
   DEVICE_UNINSTALL_DRAIN_WINDOW_HOURS: 'timing knob',
   DEVICE_VOLUME_USAGE_RETENTION_DAYS: 'data retention window',
   // DEV_*
@@ -474,6 +493,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   // PATH
   PATH: 'OS env passed to the Agent SDK CLI by a dev spike script',
   // PATCH_*
+  PATCH_ADVISORY_EXPORT_TOKEN: 'inbound bearer for the feed publisher export (names only)',
   PATCH_CATALOG_NEW_ROWS_PER_DEVICE_DAY: 'agent ingest quota knob',
   PATCH_CATALOG_NEW_ROWS_PER_REQUEST: 'agent ingest quota knob',
   PATCH_REPORT_ORPHAN_MIN_AGE_MS: 'timing knob',
@@ -499,7 +519,10 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   PRINTER_READINGS_RETENTION_DAYS: 'data retention window',
   PRINTER_READINGS_RETENTION_ENFORCE: 'retention enforcement switch',
   // PROCESS_*
+  PROCESS_SAMPLE_RETENTION_BATCH_PAUSE_MS: 'retention sweep pacing knob',
+  PROCESS_SAMPLE_RETENTION_BATCH_SIZE: 'retention sweep batch knob',
   PROCESS_SAMPLE_RETENTION_DAYS: 'data retention window',
+  PROCESS_SAMPLE_RETENTION_MAX_BATCHES: 'retention sweep batch knob',
   // PROMPT_*
   PROMPT_HOST_ENABLED_KINDS: 'on-device prompt kinds rollout flag / kill switch (#10190)',
   // PROVISION_*
@@ -546,6 +569,11 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   // REQUIRE_*
   REQUIRE_DB_ON_STARTUP: 'boot strictness flag',
   REQUIRE_REDIS_ON_STARTUP: 'boot strictness flag',
+  // RESTART_*
+  RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_BATCH_SIZE: 'retention sweep batch knob',
+  RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_DAYS: 'data retention window',
+  RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_ENFORCE: 'retention enforcement switch',
+  RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_MAX_BATCHES: 'retention sweep batch knob',
   // RESTORE_*
   RESTORE_POINT_ATTEMPT_RETENTION_BATCH_SIZE: 'retention sweep batch knob',
   RESTORE_POINT_ATTEMPT_RETENTION_DAYS: 'data retention window',
@@ -558,6 +586,11 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   SECURITY_POSTURE_SNAPSHOT_RETENTION_ENFORCE: 'retention enforcement switch',
   CIS_BASELINE_RESULT_RETENTION_DAYS: 'data retention window',
   CIS_BASELINE_RESULT_RETENTION_ENFORCE: 'retention enforcement switch',
+  PATCH_INSTALL_OUTCOME_RETENTION_DAYS: 'data retention window',
+  PATCH_INSTALL_OUTCOME_RETENTION_ENFORCE: 'retention enforcement switch',
+  PATCH_ADVISORY_AGGREGATION_ENABLED: 'job kill switch',
+  PATCH_ADVISORY_AUTO_ACTIVATE: 'rollout flag',
+  PATCH_ADVISORY_THRESHOLDS: 'advisory threshold overrides',
   AUTOMATION_RUN_RETENTION_DAYS: 'data retention window',
   AUTOMATION_RUN_RETENTION_ENFORCE: 'retention enforcement switch',
   REPORT_RUN_RETENTION_DAYS: 'data retention window',
@@ -677,8 +710,11 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   SNMP_METRICS_RETENTION_DAYS: 'data retention window',
   SNMP_METRICS_RETENTION_MAX_BATCHES: 'retention sweep batch knob',
   // SOFTWARE_*
+  SOFTWARE_UPLOAD_DIR: 'filesystem path',
+  SOFTWARE_UPLOAD_DIR_SHARED: 'multi-process test topology: upload directory is mounted by every API process',
   SOFTWARE_INSTALL_REMEDIATION_MAX_ATTEMPTS: 'remediation retry limit',
   SOFTWARE_INSTALL_REMEDIATION_MAX_PER_PASS: 'worker throughput knob',
+  SOFTWARE_UNINSTALL_REMEDIATION_MAX_ATTEMPTS: 'remediation retry limit (uninstall)',
   SOFTWARE_INVENTORY_OBSERVATION_RETENTION_BATCH_SIZE: 'retention sweep batch knob',
   SOFTWARE_INVENTORY_OBSERVATION_RETENTION_DAYS: 'data retention window',
   SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE: 'retention enforcement switch',
@@ -753,4 +789,10 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   // WS_*
   WS_TICKETS_REQUIRE_REDIS: 'remote access strictness flag',
   WS_TICKET_BIND_IP: 'remote access ticket binding flag',
+  // Several API processes (#13656 W3a1); documented when that topology ships
+  BREEZE_INSTANCE_SLOT: 'stable name of one API process among several (unset with one)',
+  BREEZE_API_SLOTS: 'slots the proxy routes to, when there are several API processes (unset with one)',
+  BREEZE_AI_SLOT: 'the slot whose API process serves every AI session, when there are several (unset: the first slot)',
+  BREEZE_REMOTE_TICKET_V3: 'rollout switch: bind viewer tickets to the API process that owns the agent socket',
+  BREEZE_API_DRAIN_TOKEN: 'deploy secret of the operator drain of one API process, used on loopback inside its container (#14262)',
 };

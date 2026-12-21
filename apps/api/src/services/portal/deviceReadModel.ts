@@ -65,6 +65,10 @@ export async function enrichedDevicesForOrg(
         )`,
         ...(edrVisible ? { hasEdrEndpoint: edrEndpointProtectedSql(orgId) } : {}),
         encryption: securityStatus.encryptionStatus,
+        seeding: sql<boolean>`exists (
+          select 1 from backup_seed_series s where s.org_id = ${orgId}
+            and s.device_id = ${devices.id} and s.closed_at is null
+        )`,
         lastBackupAt: sql<Date | string | null>`(
           select max(${backupJobs.completedAt})
           from ${backupJobs}
@@ -133,6 +137,7 @@ export async function enrichedDevicesForOrg(
       hasEdrEndpoint: edrVisible && (row as { hasEdrEndpoint?: boolean }).hasEdrEndpoint === true,
     }),
     encryption: row.encryption,
+    ...(row.seeding ? { seeding: true } : {}),
     lastBackupAt: formatTimestamp(row.lastBackupAt),
     warrantyEndsAt: row.warrantyEndsAt,
   }));

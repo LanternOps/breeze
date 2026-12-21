@@ -22,7 +22,7 @@ import {
 } from './helpers';
 import { moveOrgSchema } from './schemas';
 import { writeRouteAudit } from '../../services/auditEvents';
-import { disconnectAgent } from '../agentWs';
+import { disconnect } from '../../services/agentRouting';
 import { captureException } from '../../services/sentry';
 import {
   TicketMoveCurrencyBlockedError,
@@ -44,6 +44,7 @@ import { invalidateDevicePolicyCaches } from '../../services/devicePolicyCache';
 import { checkPoolMembershipTransition } from '../../services/unassignedPool/orgType';
 import { TicketServiceError } from '../../services/ticketService';
 import { scheduleTicketLinkRemovalNotes } from '../../services/ticketLinkMoveNotes';
+import { auditEndedAdmissions } from '../../services/deviceGroupAdmissionEnd';
 import {
   DevicePoolMembershipRefusedError,
   moveDeviceOrgInTransaction,
@@ -387,6 +388,8 @@ moveOrgRoutes.post(
     // tickets. Registered here, once the move is final, and run only after
     // the request transaction commits (never inside the move: see moveTicketOrg).
     scheduleTicketLinkRemovalNotes(moved!.removedTicketLinks);
+    // #13824: the group admissions the move ended, audited the same way.
+    auditEndedAdmissions(moved!.endedAdmissions, 'device_org_move');
 
     // #8257: drop the device's cached heartbeat policy config once the move
     // has committed. The entries are org-bound, so this is belt and braces —
@@ -418,7 +421,7 @@ moveOrgRoutes.post(
     // (status, IP history, event publish, command result) writes telemetry
     // under the OLD org's RLS context until the agent eventually reconnects.
     if (updated?.agentId) {
-      disconnectAgent(updated.agentId, 4040, 'device moved to a different organization, reconnecting');
+      disconnect(updated.agentId, 4040, 'device moved to a different organization, reconnecting');
     }
 
     // Audit on BOTH orgs so the move shows up in source and target feeds.

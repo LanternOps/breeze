@@ -98,6 +98,8 @@ suite ai sources apps/api/src/services/ticketChecklistTemplateService.ts
 suite ai sources apps/api/src/services/ticketService.ts
 suite ai sources apps/api/src/services/topology/templateApplicationTypes.ts
 suite ai sources apps/api/src/services/wisp/budget.ts
+suite ai sources apps/api/src/services/backupSnapshotStorage.ts
+suite ai sources apps/api/src/services/backupStorageIdentity.ts
 suite ai sources apps/api/src/services/wisp/checkInTriggers.ts
 suite ai sources apps/api/src/services/wisp/coordinator.ts
 suite ai sources apps/api/src/services/wisp/memoryService.ts
@@ -141,6 +143,7 @@ suite automation sources apps/api/src/services/flows/conversion/service.ts
 suite automation sources apps/api/src/services/flows/conversion/switch.ts
 suite automation sources apps/api/src/services/flows/eventTrigger.ts
 suite automation sources apps/api/src/services/flows/runService.ts
+suite automation sources apps/api/src/services/flows/builtins/fleetTargets.ts
 suite automation sources apps/api/src/services/orgMerge.ts
 suite automation sources apps/api/src/services/scriptDispatch.ts
 suite automation sources apps/api/src/services/scriptRunTargets.ts
@@ -159,6 +162,7 @@ suite backup sources apps/api/src/routes/agents.ts
 suite backup sources apps/api/src/routes/devices/moveOrg.ts
 suite backup sources apps/api/src/services/agentCommandRelay.ts
 suite backup sources apps/api/src/services/agentWorkExpectation.ts
+suite backup sources apps/api/src/services/alertConditions/handlers/backupContinuity.ts
 suite backup sources apps/api/src/services/deviceDeletion.ts
 suite backup sources apps/api/src/services/deviceOrgMove/moveDeviceOrgInTransaction.ts
 suite backup sources apps/api/src/services/orgMerge.ts
@@ -181,6 +185,7 @@ suite device sources apps/api/src/services/device*
 suite device sources apps/api/src/routes/device*
 suite device sources apps/api/src/jobs/device*
 # import evidence: owned by another suite and imported by a test here
+suite device sources apps/api/src/services/orgGroupEvaluation.ts
 suite device sources apps/api/src/jobs/alertCorrelation.ts
 suite device sources apps/api/src/jobs/automationWorker.ts
 suite device sources apps/api/src/jobs/backupRetention.ts
@@ -196,9 +201,11 @@ suite device sources apps/api/src/routes/alerts.ts
 suite device sources apps/api/src/routes/partnerApi/alerts.ts
 suite device sources apps/api/src/routes/partnerApi/configuration.ts
 suite device sources apps/api/src/routes/partnerApi/schemas.ts
+suite device sources apps/api/src/routes/patches/index.ts
 suite device sources apps/api/src/services/agentCredentialUse.ts
 suite device sources apps/api/src/services/agentOwnDeviceRow.ts
 suite device sources apps/api/src/services/agentPresence.ts
+suite device sources apps/api/src/services/agentRouting.ts
 suite device sources apps/api/src/services/aiAgents/alertVerdictSubscriber.ts
 suite device sources apps/api/src/services/aiAgents/runService.ts
 suite device sources apps/api/src/services/aiAgents/skipVisibility.ts
@@ -211,9 +218,11 @@ suite device sources apps/api/src/services/contractQuantities.ts
 suite device sources apps/api/src/services/orgMerge.ts
 suite device sources apps/api/src/services/orgMergeRegistry.ts
 suite device sources apps/api/src/services/partnerServicePrincipalKeys.ts
+suite device sources apps/api/src/services/patchInstallAttemptSql.ts
 
 # ── flow ──
 suite flow tests apps/api/src/__tests__/integration/flow[!a-z0-9]*
+suite flow tests apps/api/src/__tests__/integration/flowsBulk.integration.test.ts
 suite flow sources apps/api/src/services/flow*
 suite flow sources apps/api/src/routes/flow*
 suite flow sources apps/api/src/jobs/flow*
@@ -226,8 +235,11 @@ suite flow sources apps/api/src/services/aiModels/connectionFactory.ts
 suite flow sources apps/api/src/services/aiModels/resolveModel.ts
 suite flow sources apps/api/src/services/aiTools.ts
 suite flow sources apps/api/src/services/automationRuntime.ts
+suite flow sources apps/api/src/services/automationRuntimePartnerGroups.ts
 suite flow sources apps/api/src/services/orgMergeCustomExecutors.ts
 suite flow sources apps/api/src/services/orgMergeExecutors.ts
+suite flow sources apps/api/src/services/partnerGroupTargets.ts
+suite flow sources apps/api/src/services/partnerWideAccess.ts
 
 # ── m365 ──
 suite m365 tests apps/api/src/__tests__/integration/m365[!a-z0-9]*
@@ -338,15 +350,24 @@ suite patch tests apps/api/src/__tests__/integration/patch[!a-z0-9]*
 suite patch sources apps/api/src/services/patch*
 suite patch sources apps/api/src/routes/patch*
 suite patch sources apps/api/src/jobs/patch*
+# patchJobRestartAfterCommit pushes the restart over a real socket and the relay (#14423).
+suite patch sources apps/api/src/routes/agentWs.ts
+suite patch sources apps/api/src/services/agentCommandRelay.ts
 # import evidence: owned by another suite and imported by a test here
 suite patch sources apps/api/src/routes/agents/patches.ts
+# #14129: patchOutcomeResultHandlers posts results through the agent router; the sweep re-checks broken installs.
+suite patch sources apps/api/src/routes/agents.ts
+suite patch sources apps/api/src/jobs/brokenInstallSweep.ts
 suite patch sources apps/api/src/routes/devices/patches.ts
 suite patch sources apps/api/src/routes/partnerApi/configuration.ts
 suite patch sources apps/api/src/services/aiAgents/patchEvidence.ts
 suite patch sources apps/api/src/services/aiTools.ts
 suite patch sources apps/api/src/services/aiToolsFleet.ts
+suite patch sources apps/api/src/services/deviceDeletion.ts
+suite patch sources apps/api/src/services/deviceOrgMove/moveDeviceOrgInTransaction.ts
 suite patch sources apps/api/src/services/devicePatchApprovalView.ts
 suite patch sources apps/api/src/services/deviceStats.ts
+suite patch sources apps/api/src/services/orgMerge.ts
 suite patch sources apps/api/src/services/portal/securityReadModel.ts
 
 # ── portal ──
@@ -398,6 +419,7 @@ suite quote sources apps/api/src/services/reportScope.ts
 suite report tests apps/api/src/__tests__/integration/report[!a-z0-9]*
 suite report sources apps/api/src/services/report*
 suite report sources apps/api/src/routes/report*
+suite report sources apps/api/src/routes/groupsReportUsage.ts
 suite report sources apps/api/src/jobs/report*
 # import evidence: owned by another suite and imported by a test here
 suite report sources apps/api/src/routes/devices.ts
@@ -408,9 +430,11 @@ suite report sources apps/api/src/services/orgMergeRegistry.ts
 
 # ── script ──
 suite script tests apps/api/src/__tests__/integration/script[!a-z0-9]*
+suite script tests apps/api/src/__tests__/integration/scriptsBulk.integration.test.ts
 suite script tests apps/api/src/jobs/scriptVerifyReconciliation.integration.test.ts
 suite script tests apps/api/src/services/scriptProposals/reviewConcurrency.integration.test.ts
 suite script tests apps/api/src/services/scriptProposals/mcpUnattendedCeilingLock.integration.test.ts
+suite script sources apps/api/src/routes/devices/scripts.ts
 suite script sources apps/api/src/services/script*
 suite script sources apps/api/src/routes/script*
 suite script sources apps/api/src/jobs/script*
@@ -425,13 +449,21 @@ suite script sources apps/api/src/services/orgMerge.ts
 # ── software ──
 suite software tests apps/api/src/__tests__/integration/software[!a-z0-9]*
 suite software sources apps/api/src/services/software*
+# softwareRemovalAiIntent.integration.test.ts imports it directly (the tool's permission check)
+suite software sources apps/api/src/services/aiGuardrails.ts
 suite software sources apps/api/src/routes/software*
 suite software sources apps/api/src/jobs/software*
+suite software sources apps/api/src/services/fleetDeployment*
 # import evidence: owned by another suite and imported by a test here
+suite software sources apps/api/src/services/aiToolsCompliance.ts
+suite software sources apps/api/src/services/aiToolsPolicyPrereqs.ts
+suite software sources apps/api/src/routes/agentWs.ts
 suite software sources apps/api/src/routes/agents/helpers.ts
 suite software sources apps/api/src/services/deviceDeletion.ts
 suite software sources apps/api/src/services/deviceHierarchy.ts
 suite software sources apps/api/src/services/devicePolicySet.ts
+suite software sources apps/api/src/services/deviceOrgMove/moveDeviceOrgInTransaction.ts
+suite software sources apps/api/src/services/orgMerge.ts
 
 # ── ticket ──
 suite ticket tests apps/api/src/__tests__/integration/ticket[!a-z0-9]*

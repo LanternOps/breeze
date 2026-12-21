@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { assistStartRoutes } from './assistStart';
 import { coreRoutes } from './core';
 import { siteAssignmentConfirmationRoutes } from './siteAssignmentConfirmation';
 import { metricsRoutes } from './metrics';
@@ -18,6 +19,7 @@ import { deviceMonitorsRoutes } from './monitors';
 import { anomaliesRoutes } from './anomalies';
 import { groupsRoutes } from './groups';
 import { patchesRoutes } from './patches';
+import { brokenInstallsRoutes } from './brokenInstalls';
 import { scriptsRoutes } from './scripts';
 import { deviceAiOriginRoutes } from './aiOrigin';
 import { eventsRoutes } from './events';
@@ -58,6 +60,10 @@ import { healthRoutes } from './health';
 import { removalConfigRoutes } from './removalConfig';
 import { bulkLifecycleRoutes } from './bulkLifecycle';
 import { bulkSiteRoutes } from './bulkSite';
+import { deviceQueryRoutes } from './query';
+import { deviceQueryTargetsRoutes } from './queryTargets';
+import { deviceQueryExportRoutes } from './queryExport';
+import { deviceQueryCountsRoutes } from './queryCounts';
 import { agentRollbackRoutes } from '../agentRollback';
 
 export const deviceRoutes = new Hono();
@@ -80,6 +86,7 @@ deviceRoutes.route('/', customFieldValuesRoutes);
 //    where it is — would be the same #2066 shadowing of the API-key branch that
 //    the comment above exists to prevent.
 deviceRoutes.route('/', customFieldImportRoutes);
+deviceRoutes.route('/', assistStartRoutes);
 
 // Mount the server-backed selector before coreRoutes so the static `/options`
 // path cannot be consumed by core's `GET /:id` matcher.
@@ -160,6 +167,15 @@ deviceRoutes.route('/', bulkLifecycleRoutes);
 // POST /devices/bulk/site (#9796) — same reason: the static `bulk` segment must be matched before
 // core's `/:id`. Pinned by bulkLifecycle.mountorder.test.ts.
 deviceRoutes.route('/', bulkSiteRoutes);
+// POST /devices/query (#13852): the device list endpoint. Static `query` segment, so BEFORE core's
+// `/:id`. Pinned by bulkLifecycle.mountorder.test.ts.
+deviceRoutes.route('/', deviceQueryRoutes);
+// POST /devices/query/targets (#13852 W3a1): "select all matching" resolved for one bulk action.
+deviceRoutes.route('/', deviceQueryTargetsRoutes);
+// POST /devices/query/export (#13852 W3a1): the device list as CSV, at most 10,000 rows.
+deviceRoutes.route('/', deviceQueryExportRoutes);
+// POST /devices/query/counts (#13852): counts over the list's matching set, for a page's tiles.
+deviceRoutes.route('/', deviceQueryCountsRoutes);
 
 // Mount core routes (/, /:id, PATCH /:id, DELETE /:id)
 // Topology site location W3 (#7887): PUT/DELETE /:id/site-assignment-confirmation ("Keep at <site>").
@@ -187,6 +203,8 @@ deviceRoutes.route('/', alertsRoutes);
 deviceRoutes.route('/', deviceMonitorsRoutes);
 deviceRoutes.route('/', anomaliesRoutes);
 deviceRoutes.route('/', patchesRoutes);
+// #14129: apps a winget update left missing (repair, re-check, dismiss).
+deviceRoutes.route('/', brokenInstallsRoutes);
 // #11065 W04: POST /:id/oem-updates/run (Run vendor updates), GET status and history.
 deviceRoutes.route('/', oemUpdatesRoutes);
 deviceRoutes.route('/', scriptsRoutes);

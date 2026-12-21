@@ -193,6 +193,7 @@ const PRE = (tables: readonly TicketChildTable[], extra: Partial<TicketChildWrit
 });
 
 export const TICKET_CHILD_WRITERS: Record<string, TicketChildWriter> = {
+  'services/assistRequests/start.ts::insertStart': TF(['assist_requests', 'ticket_comments'], { assistActivity: 'bump' }),
   'services/assistRequests/create.ts::insertAssistRequest': TF(['assist_requests']),
   'services/assistRequests/activity.ts::noteAssistStaffActivity': TF(['assist_requests'], { lockHeldByCaller: true }),
   'services/assistRequests/attachments.ts::uploadAssistAttachment': TF(['ticket_attachments']),

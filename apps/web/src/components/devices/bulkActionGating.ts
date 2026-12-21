@@ -43,7 +43,7 @@
 // cycle with DeviceList is fine: `import type` is erased.) Keep every import in
 // this module type-only. See isCommandQueueable.
 import type { useTranslation } from 'react-i18next';
-import type { DeviceStatus } from './DeviceList';
+import type { DeviceStatus } from './deviceTypes';
 
 /**
  * Can this device still accept a QUEUED agent command?
@@ -70,7 +70,7 @@ export function isCommandQueueable(status: string): boolean {
  * status — `offline` included — is queued and runs on reconnect, so those devices
  * deliberately stay in the batch.
  *
- * `shutdown` / `lock` / `reboot_safe_mode` have no bulk button today, but
+ * `shutdown` / `reboot_safe_mode` have no bulk button today, but
  * runBulkAction's switch already routes them through sendBulkCommand, so they are
  * classified up front: wiring a button later must not silently skip the gate.
  *
@@ -199,11 +199,11 @@ function oneOrgAgentSelectionBlock<T extends MoveSiteCandidate>(
 }
 
 /**
- * Per-request cap of POST /device-groups/:id/devices/remove. MIRRORS
- * `BULK_GROUP_MEMBERSHIP_CAP` in apps/api/src/routes/groups.ts — change both
- * together. Applied to the bulk ADD too (POST /device-groups/:id/devices has no
- * cap of its own), so the two items behave alike; above it they are disabled
- * with a reason, never chunked.
+ * Per-request cap of the device group membership routes (add, remove, create
+ * with devices). EQUALS `BULK_GROUP_MEMBERSHIP_CAP` in @breeze/shared (a
+ * literal here because this module keeps no runtime imports; the parity test
+ * in bulkActionGating.groupMembership.test.ts holds them together). The
+ * device-list bulk items are disabled above it with a reason, never chunked.
  */
 export const BULK_GROUP_MEMBERSHIP_CAP = 500;
 
@@ -332,38 +332,6 @@ export function notQueueableTitle(
   // a plain `string`, so it does NOT narrow `DeviceStatus` and leaves 'online'
   // in the index type. notOnlineTitle already narrows correctly.
   return isCommandQueueable(status) ? undefined : notOnlineTitle(status, t);
-}
-
-/**
- * The one-line reason shown BELOW an open action menu when any item in it is
- * gated (#2630).
- *
- * Why a visible line and not just the `title`: a `title` never renders on touch,
- * and a `disabled` button is removed from the tab order, so a keyboard or
- * screen-reader user cannot focus it to hear the reason. The disabled item is
- * wired to this text via `aria-describedby`. Same pattern as the billing
- * actions (QuoteActions/InvoiceActions), which are test-pinned under #1975.
- *
- * One line is always enough: `notOnlineTitle` is defined for EVERY non-online
- * status, and the only status that also blocks queued commands
- * (`decommissioned`) maps to the same string — so the set of distinct reasons in
- * a menu never exceeds one. The suffix names what is actually unavailable, so an
- * offline device doesn't read as though everything is blocked when only the live
- * session is.
- */
-export function actionGateHint(
-  status: DeviceStatus,
-  t: DeviceTranslation,
-): string | undefined {
-  const reason = notOnlineTitle(status, t);
-  if (!reason) return undefined;
-  // Namespace-qualified: this module has no useTranslation() of its own, so the
-  // i18n key-usage guard (src/lib/i18n/keyUsage.test.ts) would otherwise resolve
-  // these against `common` and fail. The `t` handed in is already bound to
-  // `devices`; the explicit prefix is redundant at runtime and required statically.
-  return isCommandQueueable(status)
-    ? t('devices:deviceActions.gateHint.liveSessionOnly', { reason })
-    : t('devices:deviceActions.gateHint.allCommands', { reason });
 }
 
 /**

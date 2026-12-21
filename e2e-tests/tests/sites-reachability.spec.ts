@@ -181,7 +181,8 @@ test.describe('Sites reachability', () => {
 
     test('bulk-moves a device into the new site from the devices list', async () => {
       const devices = new DevicesPage(page);
-      await devices.gotoAgents();
+      // The old list stays for one release (#13852 W3a4); W3b ports this to the new list.
+      await devices.gotoClassicAgents();
       await expect(devices.rowSelect(seed.deviceAId)).toBeVisible({ timeout: 15_000 });
       await devices.rowSelect(seed.deviceAId).check();
       await devices.bulkActionsTrigger().click();
@@ -208,15 +209,30 @@ test.describe('Sites reachability', () => {
       await expect(sites.deviceCountLink(newSiteId)).toHaveText(/^\s*1\b/,{ timeout: 15_000 });
       const href = (await sites.deviceCountLink(newSiteId).getAttribute('href')) ?? '';
       expect(href).toContain(`orgId=${seed.orgAId}`);
-      expect(href).toContain('deviceClass=agent');
-      expect(href).toContain('filtersV2=');
+      expect(href).toContain('class=agent');
+      expect(href).toContain('filters=');
       expect(await sites.deviceCount(seed.siteAId), 'Default Site count after the move').toBe(siteACountBefore - 1);
 
       await sites.deviceCountLink(newSiteId).click();
       await expect(devices.heading()).toBeVisible({ timeout: 15_000 });
-      // "{shown} of {fleet total}": the site filter leaves exactly one row.
-      await expect(devices.countLine()).toHaveText(/^\s*1 of \d+ devices?/, { timeout: 15_000 });
-      await expect(devices.rowCell(seed.deviceAId)).toBeVisible();
+      // The link lands on the new list (the default): the site filter leaves exactly one row.
+      await expect(devices.listTable()).toBeVisible({ timeout: 15_000 });
+      await expect(devices.listPagerRange()).toHaveText(/1\D+1 of 1$/, { timeout: 15_000 });
+      await expect(devices.listRow(seed.deviceAId)).toBeVisible();
+    });
+
+    test('the site opens as a record on Overview, and a reload on #details keeps the Details tab', async () => {
+      await page.goto(`/settings/sites/${seed.siteAId}`);
+      await expect(page.getByTestId('site-record-header')).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByTestId('site-overview-facts')).toBeVisible();
+      // The jump-off strip: the organization's tickets are labelled with the organization.
+      await expect(page.getByTestId('record-jump-offs')).toBeVisible();
+
+      await page.goto(`/settings/sites/${seed.siteAId}#details`);
+      await expect(page.getByTestId('site-detail-timezone-trigger')).toBeVisible({ timeout: 15_000 });
+      await page.reload();
+      await expect(page.getByTestId('site-detail-timezone-trigger')).toBeVisible({ timeout: 15_000 });
+      expect(new URL(page.url()).hash).toBe('#details');
     });
   });
 
@@ -248,7 +264,8 @@ test.describe('Sites reachability', () => {
 
     test('bulk move is disabled with a reason for devices of two organizations', async () => {
       const devices = new DevicesPage(page);
-      await devices.gotoAgents();
+      // The old list stays for one release (#13852 W3a4); W3b ports this to the new list.
+      await devices.gotoClassicAgents();
       await expect(devices.rowSelect(seed.deviceAId)).toBeVisible({ timeout: 15_000 });
       await expect(devices.rowSelect(seed.deviceBId)).toBeVisible();
       await devices.rowSelect(seed.deviceAId).check();
@@ -256,6 +273,62 @@ test.describe('Sites reachability', () => {
       await devices.bulkActionsTrigger().click();
       await expect(devices.bulkMoveSite()).toBeDisabled();
       await expect(devices.bulkMoveSiteDisabledReason()).toHaveText('Selected devices belong to more than one organization');
+    });
+
+    // #14519: a site link resolves the site before any read, then switches the
+    // header from All organizations to the site's organization. Each page load
+    // starts from All organizations (the init script above), so every test
+    // here is an arrival from the fleet view.
+    test('the network map opens on the site from All organizations, without the organization prompt', async () => {
+      await page.goto(`/discovery#topology/site/${seed.siteBId}`);
+      await expect(page.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'resolved', { timeout: 20_000 });
+      await expect(page.getByTestId('topology-entry')).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByTestId('org-required-state')).toHaveCount(0);
+      expect(new URL(page.url()).hash).toBe(`#topology/site/${seed.siteBId}`);
+    });
+
+    test('network assets open filtered to the site from All organizations; removing the chip and Back', async () => {
+      const assetsRead = page.waitForResponse((r) => {
+        const url = new URL(r.url());
+        return url.pathname.endsWith('/discovery/assets') && url.searchParams.get('siteId') === seed.siteBId;
+      });
+      await page.goto(`/discovery#assets/site/${seed.siteBId}`);
+      expect((await assetsRead).status()).toBe(200);
+      await expect(page.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'resolved');
+      await expect(page.getByTestId('org-required-state')).toHaveCount(0);
+
+      await page.getByTestId('site-scope-chip-remove').click();
+      await expect(page.getByTestId('site-scope-chip')).toHaveCount(0);
+      expect(new URL(page.url()).hash).toBe('#assets');
+
+      await page.goBack();
+      await expect(page.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'resolved', { timeout: 15_000 });
+      expect(new URL(page.url()).hash).toBe(`#assets/site/${seed.siteBId}`);
+    });
+
+    test('network changes open filtered to the site from All organizations', async () => {
+      const changesRead = page.waitForResponse((r) => {
+        const url = new URL(r.url());
+        return url.pathname.endsWith('/network/changes') && url.searchParams.get('siteId') === seed.siteBId;
+      });
+      await page.goto(`/discovery#changes/site/${seed.siteBId}`);
+      expect((await changesRead).status()).toBe(200);
+      await expect(page.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'resolved');
+      await expect(page.getByTestId('org-required-state')).toHaveCount(0);
+    });
+
+    test('an unknown site shows the not-found state and reads no list', async () => {
+      const listReads: string[] = [];
+      page.on('request', (req) => {
+        const p = new URL(req.url()).pathname;
+        if (p.endsWith('/discovery/assets') || p.endsWith('/discovery/profiles')) listReads.push(p);
+      });
+      await page.goto('/discovery#assets/site/00000000-0000-4000-8000-000000000000');
+      await expect(page.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'notFound', { timeout: 20_000 });
+      await expect(page.getByTestId('org-required-state')).toHaveCount(0);
+      expect(listReads).toEqual([]);
+      // Leave the fleet view selected for the specs that share this worker's storage.
+      await page.goto('/');
     });
   });
 });

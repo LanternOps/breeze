@@ -250,3 +250,19 @@ export function writeRouteAudit(c: AuthContext, event: RouteAuditInput): void {
     actorEmail: user?.email,
   });
 }
+
+/**
+ * `writeRouteAudit` that resolves once the first insert attempt has settled
+ * (a failed insert does not reject: it goes to the retry queue). For a caller that
+ * must not move on before the row is in, such as a bulk route writing each
+ * item's audit as that item commits (#14729).
+ */
+export function writeRouteAuditAsync(c: AuthContext, event: RouteAuditInput): Promise<void> {
+  const auth = c.get('auth');
+  const user = auth?.user;
+  return writeAuditEventAsync(c, {
+    ...event,
+    actorId: user?.id ?? ANONYMOUS_ACTOR_ID,
+    actorEmail: user?.email,
+  });
+}

@@ -102,6 +102,8 @@ function criticalAutoApproveRing(): RingConfig {
     categoryRules: [],
     autoApprove: { enabled: true, severities: ['critical'] },
     deferralDays: 0,
+    holdFailingVersions: true,
+    restorePreviousOnMissing: true,
   };
 }
 

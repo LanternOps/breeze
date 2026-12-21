@@ -1308,6 +1308,48 @@ describe('command queue service', () => {
     }));
   });
 
+  // #14130 behavioural pin for AUDITED_COMMANDS membership: verify_packages
+  // can run a restore install as SYSTEM and repair_package installs, so each
+  // dispatch leaves an audit row like install_patches does.
+  it.each([
+    [CommandTypes.VERIFY_PACKAGES, { outcomeVerification: 1, packages: [{ provider: 'winget', packageId: 'Zoom.Zoom' }] }],
+    [CommandTypes.REPAIR_PACKAGE, { outcomeVerification: 1, provider: 'winget', packageId: 'Zoom.Zoom' }],
+  ])('writes an audit log when queueing %s', async (type, payload) => {
+    const auditValues = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(db.insert)
+      .mockReturnValueOnce({
+        values: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([{ id: 'pkg-cmd-1' }]),
+        }),
+      } as any)
+      .mockReturnValueOnce({ values: auditValues } as any);
+
+    const schema = await import('../db/schema');
+    vi.mocked(db.select).mockImplementation((() => ({
+      from: vi.fn((table: unknown) => ({
+        where: vi.fn().mockReturnValue({
+          limit: vi.fn().mockResolvedValue(
+            table === schema.devices
+              ? [{ orgId: 'org-9', hostname: 'host-9' }]
+              : [{ id: 'user-9' }],
+          ),
+        }),
+      })),
+    })) as any);
+
+    await queueCommand('dev-9', type, payload, 'user-9');
+
+    await vi.waitFor(() => expect(auditValues).toHaveBeenCalled());
+    expect(auditValues).toHaveBeenCalledWith(expect.objectContaining({
+      action: `agent.command.${type}`,
+      actorId: 'user-9',
+      resourceType: 'device',
+      resourceId: 'dev-9',
+      orgId: 'org-9',
+      result: 'dispatched',
+    }));
+  });
+
   // Registry reads run on the device under devices:execute, so each one leaves
   // a dispatch audit row naming the device and the hive and path read. Pinned
   // per type because AUDITED_COMMANDS is module-private.
@@ -3434,6 +3476,50 @@ describe('#12321 suspendBitLocker fence', () => {
     await expect(queueCommand('d1', 'reboot', { suspendBitLocker: true }, 'u1')).rejects.toBeInstanceOf(
       RestartSuspendKeyRefusedError,
     );
+    expect(db.select).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  // #13202 — the server's decision asks for a suspend through a queueCommand
+  // OPTION; the key is put on the payload here, after the fence has checked
+  // the caller's own payload, and the row gets the server-only marker.
+  function stubInsert() {
+    vi.mocked(db.select).mockReturnValue({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: 'u1' }]) }),
+      }),
+    } as any);
+    const values = vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'cmd-suspend' }]) });
+    vi.mocked(db.insert).mockReturnValue({ values } as any);
+    return values;
+  }
+
+  it('#13202: the bitlockerSuspend option writes the key as true and the marker', async () => {
+    const values = stubInsert();
+    await queueCommand('d1', 'schedule_reboot', { delayMinutes: 15 }, 'u1', { bitlockerSuspend: true });
+    expect(values).toHaveBeenCalledWith(expect.objectContaining({
+      payload: { delayMinutes: 15, suspendBitLocker: true },
+      bitlockerSuspend: true,
+    }));
+  });
+
+  it('#13202: without the option the row is unmarked and the payload untouched', async () => {
+    const values = stubInsert();
+    await queueCommand('d1', 'reboot', { delay: 0 }, 'u1');
+    const written = values.mock.calls[0]![0] as Record<string, unknown>;
+    expect(written.payload).toEqual({ delay: 0 });
+    expect(written.bitlockerSuspend).toBeUndefined();
+  });
+
+  it('#13202: the option does not lift the fence on a caller payload carrying the key', async () => {
+    await expect(
+      queueCommand('d1', 'reboot', { suspendBitLocker: true }, 'u1', { bitlockerSuspend: true }),
+    ).rejects.toBeInstanceOf(RestartSuspendKeyRefusedError);
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('#13202: the option on a non-restart type is refused before any read or insert', async () => {
+    await expect(queueCommand('d1', 'script', {}, 'u1', { bitlockerSuspend: true })).rejects.toThrow(/restart/);
     expect(db.select).not.toHaveBeenCalled();
     expect(db.insert).not.toHaveBeenCalled();
   });

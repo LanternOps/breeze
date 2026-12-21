@@ -9,7 +9,7 @@
  * - get_compliance_status (Tier 1): Device-level compliance for a policy
  */
 
-import { db } from '../db';
+import { db, runOnDbTransaction } from '../db';
 import {
   devices,
   softwareComplianceStatus,
@@ -27,9 +27,12 @@ import { scheduleSoftwareComplianceCheck } from '../jobs/softwareComplianceWorke
 import { scheduleSoftwareRemediation } from '../jobs/softwareRemediationWorker';
 import { MAX_REMEDIATION_DEVICES } from './softwarePolicyRemediationPreview';
 import { cleanupSoftwarePolicyElevations, evaluateSoftwarePolicyArming, normalizeSoftwarePolicyRules } from './softwarePolicyService';
-import { willBeArmedForInstall } from './softwarePolicyAuthorization';
+import { aiCallerArmRemovalRefusal, protectedAutoRemoveRefusal, willBeArmedForInstall } from './softwarePolicyAuthorization';
+import { disarmsRemoval, SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE } from './softwarePolicyRemovalArming';
+import { cancelDisarmedPolicyUninstalls } from './softwarePolicyUninstallCancel';
 import {
   auditSoftwarePolicyToolEvent,
+  auditToolDisarmCancel,
   summarizeEnforcementChange,
   AI_AUTO_INSTALL_REFUSAL_MESSAGE,
   remediationOptionsArmsAutoInstall,
@@ -46,6 +49,25 @@ import {
 } from './aiToolsSiteScope';
 import type { ToolExecutionContext } from './toolExecutionContext';
 import { resolveWritableToolOrgId } from './aiToolWriteOrg';
+import { ERROR_CODES, ruleKeyModeIssues, type SoftwarePolicyRuleMode } from '@breeze/shared';
+
+/**
+ * #7947: a rule key only one mode reads (allowlist `permittedOnly`) is refused
+ * under any other mode. Same message and code as routes/softwarePolicies.ts.
+ */
+function softwareRuleKeyModeRefusal(
+  mode: SoftwarePolicyRuleMode,
+  software: ReadonlyArray<Record<string, unknown>>,
+): { error: string; code: string; issues: Array<{ index: number; key: string }> } | null {
+  const issues = ruleKeyModeIssues(mode, software);
+  if (issues.length === 0) return null;
+  const keys = Array.from(new Set(issues.map((issue) => issue.key))).join(', ');
+  return {
+    error: `Rule option ${keys} is not valid for a ${mode} policy`,
+    code: ERROR_CODES.SOFTWARE_RULE_KEY_MODE_MISMATCH,
+    issues,
+  };
+}
 
 type AiToolTier = 1 | 2 | 3 | 4;
 
@@ -210,6 +232,9 @@ registerTool({
               maxVersion: { type: 'string' },
               catalogId: { type: 'string' },
               reason: { type: 'string' },
+              literalName: { type: 'boolean', description: 'Match the name exactly as written: * is a character, not a wildcard' },
+              permittedOnly: { type: 'boolean', description: 'Allowlist only: the title is permitted where installed but not required (never missing, never installed)' },
+              autoRemove: { type: 'boolean', description: 'Blocklist only: keep removing this title while enforcement is on, even with autoUninstall off. Needs devices.execute and MFA.' },
             },
           },
           description: 'Software rule definitions',
@@ -220,7 +245,7 @@ registerTool({
         priority: { type: 'number', description: 'Policy priority (0-100)' },
         enforceMode: { type: 'boolean', description: 'Auto-remediate violations' },
         isActive: { type: 'boolean', description: 'Enable/disable policy' },
-        remediationOptions: { type: 'object', description: "Options: autoUninstall, notifyUser, gracePeriod, cooldownMinutes, maintenanceWindowOnly. autoInstall is forbidden here; arming installs needs a human with MFA." },
+        remediationOptions: { type: 'object', description: "Options: autoUninstall, notifyUser, gracePeriod, cooldownMinutes. autoInstall is forbidden here; arming installs needs a human with MFA." },
         limit: { type: 'number', description: 'Max results (default 50, max 200)' },
       },
       required: ['action'],
@@ -298,6 +323,21 @@ registerTool({
       if (rules.software.length === 0) {
         return JSON.stringify({ error: 'At least one software rule is required' });
       }
+
+      const createKeyModeRefusal = softwareRuleKeyModeRefusal(input.mode as SoftwarePolicyRuleMode, rules.software);
+      if (createKeyModeRefusal) return JSON.stringify(createKeyModeRefusal);
+
+      // #8959: never autoRemove the Breeze agent or Breeze Assist, and arming
+      // autoRemove needs devices.execute + MFA from the person, as the route does.
+      const createProtectedRefusal = protectedAutoRemoveRefusal(rules);
+      if (createProtectedRefusal) return JSON.stringify(createProtectedRefusal);
+      const createArmRemovalRefusal = await aiCallerArmRemovalRefusal(auth, null, {
+        mode: input.mode as string,
+        enforceMode: input.enforceMode === true,
+        isActive: true,
+        rules,
+      });
+      if (createArmRemovalRefusal) return JSON.stringify(createArmRemovalRefusal);
 
       // Contract-A D4: AI callers may never arm software installation.
       if (remediationOptionsArmsAutoInstall(input.remediationOptions)) {
@@ -388,6 +428,41 @@ registerTool({
       const managed = await managedSoftwarePolicyRefusal(existing);
       if (managed) return JSON.stringify(managed);
 
+      // #7947: judged over the resulting (mode, software[]) pair, only when this
+      // update changes either, so a rename or deactivation is never refused
+      // for what is stored. Same rule as routes/softwarePolicies.ts PATCH.
+      if (typeof input.mode === 'string' || Array.isArray(input.software)) {
+        const updateKeyModeRefusal = softwareRuleKeyModeRefusal(
+          (typeof input.mode === 'string' ? input.mode : existing.mode) as SoftwarePolicyRuleMode,
+          normalizeSoftwarePolicyRules(
+            Array.isArray(input.software) ? { software: input.software } : existing.rules,
+          ).software,
+        );
+        if (updateKeyModeRefusal) return JSON.stringify(updateKeyModeRefusal);
+      }
+
+      // #8959: the same protected-title and removal-arming gates as the route
+      // PATCH, over the post-write state (a software[] replacement, else the
+      // stored rules).
+      const nextSoftwareRules = Array.isArray(input.software)
+        ? normalizeSoftwarePolicyRules({ software: input.software })
+        : undefined;
+      if (nextSoftwareRules) {
+        const updateProtectedRefusal = protectedAutoRemoveRefusal(nextSoftwareRules);
+        if (updateProtectedRefusal) return JSON.stringify(updateProtectedRefusal);
+      }
+      const updateArmRemovalRefusal = await aiCallerArmRemovalRefusal(
+        auth,
+        { mode: existing.mode, enforceMode: existing.enforceMode, isActive: existing.isActive, rules: existing.rules },
+        {
+          mode: typeof input.mode === 'string' ? input.mode : undefined,
+          enforceMode: typeof input.enforceMode === 'boolean' ? input.enforceMode : undefined,
+          isActive: typeof input.isActive === 'boolean' ? input.isActive : undefined,
+          rules: nextSoftwareRules,
+        },
+      );
+      if (updateArmRemovalRefusal) return JSON.stringify(updateArmRemovalRefusal);
+
       // #5480: this tool has no field to set rules.executable[] directly, but
       // it CAN switch `mode` on an existing policy that already carries
       // executable rules set earlier through the HTTP route — the same change
@@ -471,17 +546,34 @@ registerTool({
 
       // Same transaction shape as REST PATCH: the write and the PAM elevation
       // cleanup (W04-D15) commit or roll back together.
+      // Compare-and-set on the generation of the row the gates above judged
+      // (#8959 W4a), as the REST PATCH does.
+      let disarmCancel = { names: [] as string[], cancelled: 0 };
       const [updated] = await db.transaction(async (tx) => {
         const rows = await tx
           .update(softwarePolicies)
           .set(updates)
-          .where(eq(softwarePolicies.id, existing.id))
+          .where(and(
+            eq(softwarePolicies.id, existing.id),
+            eq(softwarePolicies.approvalGeneration, existing.approvalGeneration),
+          ))
           .returning();
+        if (rows.length === 0) return rows;
         if (existing.isActive && input.isActive === false) {
           await cleanupSoftwarePolicyElevations(tx, existing.id);
         }
+        // #14736: as the REST PATCH, the titles this save stopped removing
+        // lose their queued automatic uninstalls in the same transaction.
+        if (disarmsRemoval(existing, rows[0]!)) {
+          disarmCancel = await runOnDbTransaction(tx, () => cancelDisarmedPolicyUninstalls({
+            policy: existing, before: existing, after: rows[0]!, reason: 'policy_update',
+          }));
+        }
         return rows;
       });
+      if (!updated) {
+        return JSON.stringify({ error: SOFTWARE_POLICY_CHANGED_MESSAGE, code: SOFTWARE_POLICY_CHANGED_CODE });
+      }
 
       let scheduleWarning: string | undefined;
       try {
@@ -510,6 +602,7 @@ registerTool({
           ...summarizeEnforcementChange(input),
         },
       });
+      if (disarmCancel.cancelled > 0) auditToolDisarmCancel(auth, 'manage_software_policy', updated, 'policy_update', disarmCancel);
 
       return JSON.stringify({ success: true, policyId: existing.id, name: updated?.name ?? existing.name, ...(scheduleWarning ? { warning: scheduleWarning } : {}) });
     }
@@ -529,7 +622,8 @@ registerTool({
         );
       }
 
-      const [existing] = await db.select().from(softwarePolicies).where(and(...conditions)).limit(1);
+      // Locked: the uninstalls cancelled below are judged on this row.
+      const [existing] = await db.select().from(softwarePolicies).where(and(...conditions)).limit(1).for('update');
       if (!existing) return JSON.stringify({ error: 'Policy not found or access denied' });
 
       // Same partner-wide administration gate as update.
@@ -541,6 +635,7 @@ registerTool({
       const managed = await managedSoftwarePolicyRefusal(existing);
       if (managed) return JSON.stringify(managed);
 
+      let disarmCancel = { names: [] as string[], cancelled: 0 };
       await db.transaction(async (tx) => {
         await tx
           .update(softwarePolicies)
@@ -556,6 +651,14 @@ registerTool({
         // W04-D15: revoke elevations this policy minted, as REST DELETE does.
         await cleanupSoftwarePolicyElevations(tx, existing.id);
 
+        // #14736: a deleted list removes nothing, as REST DELETE.
+        const deleted = { ...existing, isActive: false };
+        if (disarmsRemoval(existing, deleted)) {
+          disarmCancel = await runOnDbTransaction(tx, () => cancelDisarmedPolicyUninstalls({
+            policy: existing, before: existing, after: deleted, reason: 'policy_delete',
+          }));
+        }
+
         await tx
           .delete(softwareComplianceStatus)
           .where(eq(softwareComplianceStatus.policyId, existing.id));
@@ -570,6 +673,7 @@ registerTool({
         auditLogAction: 'software_policy.delete',
         details: { name: existing.name },
       });
+      if (disarmCancel.cancelled > 0) auditToolDisarmCancel(auth, 'manage_software_policy', existing, 'policy_delete', disarmCancel);
 
       return JSON.stringify({ success: true, message: `Policy "${existing.name}" disabled` });
     }

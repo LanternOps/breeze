@@ -259,6 +259,7 @@ type Manager struct {
 	spawnFunc         SpawnFunc
 	sessionEnumerator SessionEnumerator
 	sessions          map[string]*sessionState
+	sessionACL        sessionFolderACL // nil off Windows
 	isOurProcessFunc  func(pid int, binaryPath string) bool
 	// stopIfOursFunc terminates a helper by PID only after confirming, on the
 	// SAME OS process handle it kills with, that the PID is a Breeze helper.
@@ -266,6 +267,9 @@ type Manager struct {
 	// TOCTOU (#2531) — never split the identity check and the kill back into
 	// two separate isOurProcess()+stopByPID() opens.
 	stopIfOursFunc func(pid int, binaryPath string) (bool, error)
+	// pinProcessFunc returns the session key a process runs under and keeps its
+	// PID from being reused until release. See stopStatusPIDLocked.
+	pinProcessFunc func(pid int) (sessionKey string, release func(), err error)
 
 	// keptBackup is the pre-update backup a failed rollback kept because it
 	// is the only good copy of the helper (#7357); the zero value means none.
@@ -367,8 +371,10 @@ func New(ctx context.Context, serverURL func() string, authToken *secmem.SecureS
 		agentID:           agentID,
 		sessionEnumerator: NewPlatformEnumerator(),
 		sessions:          make(map[string]*sessionState),
+		sessionACL:        newSessionFolderACL(),
 		isOurProcessFunc:  isOurProcess,
 		stopIfOursFunc:    stopByPIDIfOurs,
+		pinProcessFunc:    pinProcess,
 		binaryVersionFunc: readBinaryVersion,
 		readWebView2Func:  readInstalledWebView2,
 	}
@@ -576,11 +582,16 @@ func (m *Manager) Apply(settings *Settings) {
 			// Each session keeps its own branding, read from its own file so a
 			// missing decision keeps the last-known value across restarts.
 			cfg := m.sessionConfig(state, baseCfg, settings.Branding)
-			if !state.configUnchanged(cfg) {
+			m.identifySessionUserLocked(state)
+			// #14048: the folder also needs a write when its user has no access
+			// yet, e.g. the key went to another user with the same settings.
+			configChanged := !state.configUnchanged(cfg)
+			if configChanged || state.grantDue() {
 				if err := m.writeSessionConfig(state, cfg, si); err != nil {
-					log.Error("failed to write per-session config", "session", si.Key, "error", err.Error())
+					state.noteWriteFailure(err)
 					continue
 				}
+				state.noteWriteWorked()
 				if !m.helperSupportsConfigFlag() {
 					// The legacy file is shared by all sessions, so it carries no branding.
 					legacyCfg := *cfg
@@ -591,8 +602,11 @@ func (m *Manager) Apply(settings *Settings) {
 				}
 				// The new config is on disk, but a helper that's already running
 				// only read its config at spawn — flag it for a restart so the
-				// updated tray settings actually take effect (#1382).
-				state.pendingConfigRestart = true
+				// updated tray settings actually take effect (#1382). A retried
+				// grant that failed again changed nothing for Assist.
+				if configChanged || !state.grantDue() {
+					state.pendingConfigRestart = true
+				}
 			}
 
 			state.refreshPID()
@@ -712,8 +726,13 @@ func (m *Manager) uninstallLocked() {
 	}
 
 	sessionsDir := filepath.Join(m.baseDir, "sessions")
-	if err := os.RemoveAll(sessionsDir); err != nil {
+	if err := removeSessionFolders(sessionsDir); err != nil {
 		log.Warn("uninstall: remove sessions dir failed", "path", sessionsDir, "error", err.Error())
+	}
+	// Turning Assist on again must write and grant from scratch.
+	for _, state := range m.sessions {
+		state.lastConfig = nil
+		state.grantedSID = ""
 	}
 
 	if err := os.Remove(m.legacyConfigPath()); err != nil && !os.IsNotExist(err) {
@@ -861,15 +880,19 @@ func (m *Manager) writeSessionConfig(state *sessionState, cfg *Config, si Sessio
 	if runtime.GOOS != "windows" && si.UID > 0 && si.UID <= math.MaxInt32 {
 		_ = os.Chown(dir, int(si.UID), -1)
 	}
+	grantee := m.prepareSessionFolder(state, dir)
 
 	data, err := yaml.Marshal(cfg)
 	if err != nil {
 		return fmt.Errorf("marshal config: %w", err)
 	}
 
-	if err := writeHelperConfigFile(state.configPath, data, 0600); err != nil {
+	state.configStale = true // until the write is known to have worked
+	if err := runInFolder(dir, func() error { return replaceHelperConfig(state.configPath, data, 0600) }); err != nil {
 		return err
 	}
+	state.configStale = false
+	m.grantSessionFolder(state, dir, grantee)
 
 	copied := *cfg
 	if cfg.Branding != nil {
@@ -1037,18 +1060,23 @@ func semverCoreAtLeast(v, target [3]int) bool {
 func (m *Manager) ensureStoppedSession(state *sessionState) error {
 	// The exits this causes are the agent's doing, not crashes.
 	m.dropAssistExitProbesLocked(state)
-	// Kill by spawned PID (authoritative) and status-file PID if different.
-	// stopIfOursFunc verifies helper identity on the same handle it terminates
-	// with, so PID reuse can't redirect the kill (#2531).
+	// Kill by spawned PID (authoritative), then by status-file PID if different,
+	// which its user writes and stopStatusPIDLocked checks. stopIfOursFunc
+	// verifies helper identity on the same handle it terminates with, so PID
+	// reuse can't redirect the kill (#2531).
 	stopped := make(map[int]bool, 2)
-	for _, pid := range []int{state.spawnedPID, state.pid} {
-		if pid <= 0 {
-			continue
-		}
-		if _, err := m.stopIfOursFunc(pid, m.binaryPath); err != nil {
+	if state.spawnedPID > 0 {
+		if _, err := m.stopIfOursFunc(state.spawnedPID, m.binaryPath); err != nil {
 			return err
 		}
-		stopped[pid] = true
+		stopped[state.spawnedPID] = true
+	}
+	if state.pid > 0 && !stopped[state.pid] {
+		done, err := m.stopStatusPIDLocked(state)
+		if err != nil {
+			return err
+		}
+		stopped[state.pid] = done
 	}
 	// Then every helper still running in the session, whoever started it
 	// (#6251). The tracked PIDs above are frequently unknown: a helper launched
@@ -1076,7 +1104,7 @@ func (m *Manager) allSessionsIdle() bool {
 		if err != nil {
 			continue
 		}
-		if status.ChatActive && time.Since(status.LastActivity) < idleTimeout {
+		if status.chatting() {
 			return false
 		}
 	}

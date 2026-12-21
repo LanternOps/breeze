@@ -10,7 +10,16 @@ import type { OwnerScope } from '@/hooks/useDefaultOwnerScope';
 import SetupStepper from '../../setup/SetupStepper';
 import { useAgentToolCatalog } from './useAgentToolCatalog';
 import { useAgentFormLists } from './useAgentFormLists';
-import { ALERT_SEVERITY_KINDS, authorizedScriptCountFor, buildAgentSaveBody, type Draft, draftFrom, firstFreeKind, freeKinds } from './agentDraft';
+import {
+  ALERT_SEVERITY_KINDS,
+  authorizedScriptCountFor,
+  buildAgentSaveBody,
+  type Draft,
+  draftFrom,
+  firstFreeKind,
+  freeKinds,
+  toolCapabilitiesChosenToSend,
+} from './agentDraft';
 import { agentFriendlyError, agentSaveIssuesFromError } from './agentErrors';
 import PurposeStep from './steps/PurposeStep';
 import WhatItDoesStep from './steps/WhatItDoesStep';
@@ -108,7 +117,7 @@ export default function AgentCreateFlow({
   const kindsExhausted = freeKinds(agents, draft.ownerScope, orgScope.orgId).length === 0;
 
   const ownerOrgId = draft.ownerScope === 'organization' ? orgScope.orgId : null;
-  const { catalog: fetchedCatalog, ceiling, ceilingResolved, ceilingFailed, loading: catalogLoading } = useAgentToolCatalog({
+  const { catalog: fetchedCatalog, ceiling, ceilingResolved, ceilingFailed, ceilingState, loading: catalogLoading } = useAgentToolCatalog({
     kind: draft.kind,
     ownerScope: draft.ownerScope,
     orgId: ownerOrgId,
@@ -186,7 +195,13 @@ export default function AgentCreateFlow({
     }
     setIssues([]);
     setSaving(true);
-    const body = buildAgentSaveBody(draft, { isCreate: true, orgId: orgScope.orgId });
+    // #13236 W2: the live chosen set, only when the picker could judge it
+    // (create then stores the schema default, []).
+    const body = buildAgentSaveBody(draft, {
+      isCreate: true,
+      orgId: orgScope.orgId,
+      toolCapabilitiesChosen: toolCapabilitiesChosenToSend(draft, { catalogLoaded: catalog !== null, ceilingState, ceiling }),
+    });
     // #13113: quoted back by the cap sentence if the server refuses the list.
     const toolAllowlistCount = Array.isArray(body.toolAllowlist) ? body.toolAllowlist.length : undefined;
 
@@ -212,7 +227,7 @@ export default function AgentCreateFlow({
       setSaving(false);
     }
     if (created) onCreated(created);
-  }, [draft, orgScope.orgId, saving, onCreated, t]);
+  }, [draft, orgScope.orgId, saving, onCreated, t, catalog, ceilingState, ceiling]);
 
   const orgName = draft.ownerScope === 'organization' ? (orgScope.org?.name ?? null) : null;
 
@@ -273,6 +288,7 @@ export default function AgentCreateFlow({
               patch={patch}
               catalog={catalog}
               ceiling={ceiling}
+              ceilingState={ceilingState}
               catalogLoading={catalogLoading}
               // #5065: scripts ticked on the Safety step drive run_script's
               // outcome here (partner ∩ org, like effectivePolicy.ts). Nothing

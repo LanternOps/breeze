@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { verifiedNetworkSchema } from '@breeze/shared';
+import { seedResultShape } from '../services/backupSeedResultSchema';
 import { EVENT_SUBSCRIBER_IDS } from '../services/eventSubscriberIds';
 
 export const desktopSessionFinalizationJobDataSchema = z.object({
@@ -52,6 +53,7 @@ export const backupSnapshotSummarySchema = z.object({
 }).strict();
 
 export const backupProcessResultSchema = z.object({
+  ...seedResultShape,
   status: z.string().min(1),
   // The AGENT's own terminal status, as opposed to `status` above which is the
   // outer command-result status (completed/failed, derived from a success
@@ -62,6 +64,7 @@ export const backupProcessResultSchema = z.object({
   snapshotId: z.string().min(1).optional(),
   filesBackedUp: z.number().int().nonnegative().optional(),
   bytesBackedUp: z.number().nonnegative().optional(),
+  uploadedBytes: z.number().int().nonnegative().optional(),
   warning: z.string().min(1).optional(),
   errorCount: z.number().int().nonnegative().optional(),
   referencedFiles: z.number().int().nonnegative().optional(),
@@ -364,6 +367,10 @@ export const automationQueueJobDataSchema = z.discriminatedUnion('type', [
     // this id. Optional purely so jobs enqueued before the deploy still parse;
     // handlers fall back to `policyId`, which has always carried the same value.
     configPolicyId: z.string().min(1).optional(),
+    // #13838 (C10): the schedule trigger of the item this slot is for. Absent
+    // on a job queued before #13838, which ran the item's legacy columns; the
+    // handler runs such a job under its legacy occurrence key.
+    triggerKey: z.string().uuid().optional(),
     slotKey: z.string().min(1),
     scanAt: z.string().min(1),
   }).strict(),
@@ -517,6 +524,9 @@ export const vulnSourceSyncSchema = z.object({
   month: z.string().optional(),
 }).strict();
 
+/** `nvd-reimport` tick on the vuln-source-sync queue (#14475): no payload. */
+export const nvdReimportJobSchema = z.object({}).strict();
+
 /**
  * Wave 3.5c dispatch queue (#4085): the envelope for a `BreezeEvent` as it
  * rides a job payload. Mirrors `BreezeEvent`'s own field set exactly (see
@@ -620,6 +630,7 @@ export type FixWatchQueueJobData = z.infer<typeof fixWatchQueueJobDataSchema>;
 export type DrExecutionQueueJobData = z.infer<typeof drExecutionQueueJobDataSchema>;
 export type RecoveryMediaQueueJobData = z.infer<typeof recoveryMediaQueueJobDataSchema>;
 export type VulnSourceSyncJobData = z.infer<typeof vulnSourceSyncSchema>;
+export type NvdReimportJobData = z.infer<typeof nvdReimportJobSchema>;
 export type ScriptReviewQueueJobData = z.infer<typeof scriptReviewQueueJobDataSchema>;
 // W03 (#5612): `script-verify` queue — the dequeue-boundary parse of
 // services/scriptProposals/verify.ts's `ScriptVerifyJobData`.

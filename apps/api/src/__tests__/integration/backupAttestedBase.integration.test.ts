@@ -9,11 +9,12 @@ import './setup';
 
 import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { db, withSystemDbAccessContext } from '../../db';
 import {
   backupConfigs,
   backupJobs,
+  backupSeedSeries,
   backupSnapshotAttestations,
   backupSnapshots,
   devices,
@@ -90,12 +91,61 @@ async function seed(integrity: number | null, provider: 'local' | 's3' = 'local'
   });
 }
 
-function stamp(f: Awaited<ReturnType<typeof seed>>) {
+function stamp(f: Awaited<ReturnType<typeof seed>>, progressive = false) {
   return withSystemDbAccessContext(() => __testOnly.stampDispatchPinAndIdentity({
     deviceId: f.deviceId, configId: f.configId, jobId: f.dispatchJobId,
     mode: 'file', provider: f.provider, providerConfig: f.providerConfig,
+    ...(progressive ? { dispatch: { orgId: f.orgId, payload: { paths: ['data'] } } } : {}),
   }));
 }
+
+async function progressiveFixture() {
+  const f = await seed(1, 's3');
+  await withSystemDbAccessContext(() => db.update(devices).set({ backupSeedProtocolVersion: 1 })
+    .where(eq(devices.id, f.deviceId)));
+  return f;
+}
+
+runDb('progressive dispatch opens one series for a first backup and reuses it on retry', async () => {
+  vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+  try {
+    const f = await progressiveFixture();
+    const first = await stamp(f, true);
+    expect(first.seed?.seriesId).toBeTruthy();
+    expect((await stamp(f, true)).seed?.seriesId).toBe(first.seed?.seriesId);
+    await withSystemDbAccessContext(async () => {
+      const [job] = await db.select().from(backupJobs).where(eq(backupJobs.id, f.dispatchJobId));
+      expect(job).toMatchObject({ seedSeriesId: first.seed!.seriesId, seedOrdinal: 1, fullBackupReason: null });
+      expect(await db.select().from(backupSeedSeries).where(eq(backupSeedSeries.configId, f.configId))).toHaveLength(1);
+    });
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+runDb('progressive dispatch pins a verified complete base without starting another series', async () => {
+  vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+  try {
+    const f = await progressiveFixture();
+    const base = await withSystemDbAccessContext(async () => {
+      const id = await f.snapshot('complete', 30, 'verified');
+      await db.update(backupJobs).set({ backupMode: 'file' }).where(eq(backupJobs.configId, f.configId));
+      return id;
+    });
+    const outcome = await stamp(f, true);
+    expect(outcome.seed).toBeUndefined();
+    expect(outcome.baseSnapshotId).toBe(base);
+    expect(outcome.baseAttestation?.manifestSha256).toBe(sha(`manifest ${base}`));
+    await withSystemDbAccessContext(async () => {
+      const [job] = await db.select().from(backupJobs).where(eq(backupJobs.id, f.dispatchJobId));
+      expect(job).toMatchObject({ baseSnapshotId: base, fullBackupReason: null,
+        seedSeriesId: null, seedOrdinal: null, seedResult: null });
+      expect(await db.select().from(backupSeedSeries).where(eq(backupSeedSeries.configId, f.configId))).toEqual([]);
+    });
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
 
 runDb('a capable helper gets the newest VERIFIED base and its attested manifest digest', async () => {
   const f = await seed(1);
@@ -218,5 +268,73 @@ runDb('#8318 §5.4: after a reattach, a snapshot of an earlier install is never 
     const fresh = await withSystemDbAccessContext(() => f.snapshot('new-install', 10, 'verified'));
     const incremental = await stamp(f);
     expect(incremental.baseSnapshotId).toBe(fresh);
+  }
+});
+
+runDb('ordinary dispatch ignores checkpoint coverage and a series pins only its promoted verified base', async () => {
+  const f = await seed(1, 's3');
+  const ordinary = await withSystemDbAccessContext(() => f.snapshot('ordinary', 30, 'verified'));
+  const { seriesId, base, pending } = await withSystemDbAccessContext(async () => {
+    const [series] = await db.insert(backupSeedSeries).values({
+      orgId: f.orgId, configId: f.configId, deviceId: f.deviceId, backupMode: 'file',
+      storageIdentity: normalizeStorageIdentity(f.provider, f.providerConfig),
+      layoutFingerprint: sha('layout'), filterFingerprint: sha('filters'), phase: 'seeding',
+    }).returning();
+    const checkpoint = async (name: string, age: number, verified: boolean) => {
+      const snapshotId = await f.snapshot(name, age, verified ? 'verified' : 'pending');
+      const [row] = await db.update(backupSnapshots).set({
+        coverageKind: 'seed_checkpoint', seedSeriesId: series!.id, seedPromotedAt: new Date(),
+      }).where(eq(backupSnapshots.snapshotId, snapshotId)).returning();
+      // Leave the newest row completed to exercise the independent coverage filter.
+      if (name !== 'mixed') await db.update(backupJobs).set({
+        status: 'checkpointed', seedSeriesId: series!.id,
+      }).where(eq(backupJobs.id, row!.jobId));
+      return row!;
+    };
+    const base = await checkpoint('base', 60, true);
+    const pending = await checkpoint('unverified', 20, false);
+    await checkpoint('mixed', 10, true);
+    await db.update(backupSeedSeries).set({ baseSnapshotDbId: base.id }).where(eq(backupSeedSeries.id, series!.id));
+    return { seriesId: series!.id, base, pending };
+  });
+  expect((await stamp(f)).baseSnapshotId).toBe(ordinary);
+  await withSystemDbAccessContext(() => db.update(backupJobs).set({ seedSeriesId: seriesId, seedOrdinal: 2 })
+    .where(eq(backupJobs.id, f.dispatchJobId)));
+  expect(await stamp(f)).toMatchObject({
+    baseSnapshotId: base.snapshotId, baseAttestation: { manifestSha256: sha(`manifest ${base.snapshotId}`) },
+  });
+  await withSystemDbAccessContext(() => db.update(backupSeedSeries).set({ baseSnapshotDbId: pending.id })
+    .where(eq(backupSeedSeries.id, seriesId)));
+  await expect(stamp(f)).rejects.toThrow('base_unavailable');
+});
+
+runDb('without segment support, both SQL NULL metadata and a non-v4 marker remain eligible behind a newer v4 base', async () => {
+  for (const metadata of [null, { manifestFormatVersion: 3 }]) {
+    const f = await seed(1);
+    const eligible = await withSystemDbAccessContext(async () => {
+      await db.update(devices).set({ backupManifestProtocolVersion: 0 }).where(eq(devices.id, f.deviceId));
+      const single = await f.snapshot('single', 20, 'verified');
+      const segmented = await f.snapshot('segmented', 10, 'verified');
+      await db.update(backupSnapshots).set({ metadata }).where(eq(backupSnapshots.snapshotId, single));
+      await db.update(backupSnapshots).set({ metadata: { manifestFormatVersion: 4 } })
+        .where(eq(backupSnapshots.snapshotId, segmented));
+      return single;
+    });
+    expect((await stamp(f)).baseSnapshotId).toBe(eligible);
+  }
+});
+
+runDb('only a v4 reader pins the newest segmented base, older helpers pin the eligible single object', async () => {
+  for (const version of [null, 0, 1, 2]) {
+    const f = await seed(1);
+    const { older, newest } = await withSystemDbAccessContext(async () => {
+      await db.update(devices).set({ backupManifestProtocolVersion: version }).where(eq(devices.id, f.deviceId));
+      const older = await f.snapshot('single', 20, 'verified');
+      const newest = await f.snapshot('segmented', 10, 'verified');
+      await db.update(backupSnapshots).set({ metadata: { manifestFormatVersion: 4 } })
+        .where(eq(backupSnapshots.snapshotId, newest));
+      return { older, newest };
+    });
+    expect((await stamp(f)).baseSnapshotId).toBe(version === 1 ? newest : older);
   }
 });

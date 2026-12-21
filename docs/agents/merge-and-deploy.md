@@ -3,18 +3,18 @@
 Moved verbatim from `CLAUDE.md` (2026-10-07). Read before merging a PR or deploying to the EU/US droplets.
 
 ## PR Merge Process — merge queue (since 2026-09-07)
-- `main` uses GitHub's **merge queue**. Merge with `gh pr merge <N>` (no strategy flag, no `--admin`): the PR is enqueued, the queue rebuilds it on top of whatever is ahead of it, runs the full `CI Success` gate on that merge ref, and lands it serially. The queue owns the strategy (squash); passing `--squash` only prints a warning.
+- Enqueue a reviewed, green PR with `gh pr merge <N>`. GitHub builds a merge group on top of the entries ahead of it. The queue owns the squash strategy and lands entries in order. Leave off the strategy and admin flags.
 - **Never `--admin`.** Admin bypass skips the queue and lands the commit directly, which is exactly what produced the 09-06/09-07 pile-ups: concurrent sessions each admin-merging cancelled 59 of 80 main CI runs in 48h, so main's true state was never evaluated, and sibling PRs went CONFLICTING mid-sweep. Reserve `--admin` for a genuine emergency (main red and the fix itself cannot pass the queue), say so in the PR, and immediately run `gh workflow run CI --ref main` — `ci.yml` no longer runs on pushes to main (queue landings were already evaluated on their merge-group ref), so a bypass merge is untested until you dispatch it.
-- No reviewer approval is required by the ruleset any more; the review round is the `/pr-review-toolkit:review-pr` pass recorded on the PR, not a GitHub approval. Required check is `CI Success` only. `ci.yml` runs on every PR; its `changes` job classifies the diff and a docs-only PR (`docs/**`, `apps/docs/**`, `*.md`, `*.mdx`) skips the code jobs, runs only the `docs-check` job (astro check + build, formerly `docs-ci.yml`), and still gets a passing `CI Success` so it can enter the queue (the queue then runs the full suite on the merge ref). Only `ci.yml` ever reports `CI Success` — never add a second workflow with that check name, two reporters race for the required-check slot.
-- Queue semantics to know: a PR must be green on its own head to be enqueued; the queue then runs `ci.yml` under the `merge_group` event with the smoke jobs blocking (they are non-blocking on `pull_request` only). The `changes` classifier runs there too (since #5863): a queue entry is classified from a `git diff` of `merge_group.base_sha...head_sha` with the same rules as a PR, so a docs-only entry skips the code jobs — and anything unresolvable falls back to the full suite. If the queue run fails, the PR is dequeued with a comment — fix and re-enqueue, do not bypass.
-- Any session may enqueue its own reviewed, green PR. Serialisation is the queue's job now, not a single-merger rule.
+- Both `CI Success` and the pinned `CI Gate` workflow are required. The ruleset requires zero GitHub approvals. Complete the `/pr-review-toolkit:review-pr` review round and record it on the PR. Only `ci.yml` may report `CI Success`, including for docs-only changes that run `docs-check` and skip code jobs.
+- The queue classifies the merge-group diff again. Smoke jobs block applicable queue entries even though they are advisory on PRs. Only the pinned gate can authorize reuse of PR results. Ambiguous selection falls back to full checks. Investigate failures and re-enqueue after a fix.
+- Any session may enqueue its own reviewed, green PR as soon as it is ready. For a [reviewed commit awaiting CI](../../scripts/ci-shepherd/README.md#first-queue-entry-for-a-reviewed-commit), a maintainer can authorize that exact SHA locally. Start with the read-only pilot. Keep coordinated release batches manual.
 - Native stacked PRs work with CI and the merge queue for docs-only changes (trial 2026-12-08); wave PRs stay based on `main` until a code stack has been through. See `docs/agents/stacked-prs.md`.
 
 ## CI Gate (pinned merge-queue gate, #10746)
 
 `.github/workflows/ci-gate.yml`, job `CI Gate`. An org ruleset requires it and reads it from `main`, so a change cannot edit the gate that judges it. `CI Success` stays required and means what it did.
 
-**It does nothing until the org ruleset exists.** Both triggers are filtered to the never-matching branch `ci-gate-ruleset-only`, so the ordinary trigger never fires, and `gh run list --workflow ci-gate.yml` stays empty. The ruleset ignores those filters. To see the current state: `gh api orgs/LanternOps/rulesets --jq '.[]|{id,name,enforcement}'` (needs `admin:org`). `gh api repos/LanternOps/breeze/rules/branches/main --jq '[.[]|select(.type=="workflows")]'` lists the rule only under Active, because GitHub leaves evaluate and disabled rulesets out of that endpoint. The rollout is Evaluate first (cannot block a merge), then Active; the owner does both. Evidence and steps are in `docs/superpowers/plans/ci/2026-11-05-ci-throughput-w02.md`.
+The active organization ruleset runs the pinned workflow even though both ordinary triggers filter on the never-matching branch `ci-gate-ruleset-only`. Check enforcement with `gh api repos/LanternOps/breeze/rules/branches/main --jq '[.[]|select(.type=="workflows")]'`. The endpoint lists the workflow rule only under Active enforcement. Evaluate and Disabled both return an empty list. The rollout steps are in `docs/superpowers/plans/ci/2026-11-05-ci-throughput-w02.md`.
 
 **What it does:**
 - `merge_group`: `ci-gate.mjs select` first publishes the entry's queue selection (below). Then `ci-gate.mjs verify` waits for the entry's `ci.yml` run, classifies the entry diff with the **base** revision's classifier, and runs the **base** revision's `ci-success` script against job results from the Actions API and that selection. Exit 0 only on `verdict=pass`.
@@ -147,6 +147,57 @@ ssh root@<droplet> "cd /opt/breeze && set -a && . ./.env && set +a && \
     [ \"\$t\" = \"\$BREEZE_VERSION\" ] && echo \"OK    \$n \$t\" || echo \"SKEW  \$n \$t (expected \$BREEZE_VERSION)\"; done"
 # every line must be OK; any SKEW means that service was never rolled.
 ```
+
+### Several API processes (multi-API override, #14262)
+
+Where `.env` sets `BREEZE_API_SLOTS` and the stack runs `deploy/docker-compose.multi-api.yml`, the line above is wrong twice: it names only `api` (slot `api-1`), so `api-2..N` stay on the old image, and a plain `up -d` recreates every API process together, which drops every agent socket at once and boots several versions concurrently (#14378 items 1 and 2 are not fixed for that). Roll one process at a time with the server-paced drain instead. `BREEZE_API_DRAIN_TOKEN` must be set (at least 32 characters); without it the drain answers 404 and the loop stops.
+
+```bash
+ssh root@<droplet> 'cd /opt/breeze && set -a && . ./.env && set +a && \
+  DC="docker compose -f docker-compose.yml -f deploy/docker-compose.multi-api.yml" && \
+  svc() { [ "$1" = api-1 ] && echo api || echo "$1"; } && \
+  SLOTS=$(echo "$BREEZE_API_SLOTS" | tr ", " "\n\n" | grep .) && \
+  AI=${BREEZE_AI_SLOT:-$(echo "$SLOTS" | head -n1)} && \
+  ORDER="$(echo "$SLOTS" | grep -vx "$AI") $AI" && \
+  $DC pull api worker web portal && \
+  undrain() { $DC exec -T $(svc $1) node dist/scripts/api-drain.cjs cancel; } && \
+  for s in $ORDER; do \
+    for o in $SLOTS; do [ "$o" = "$s" ] || [ "$($DC exec -T $(svc $o) wget -qO- http://127.0.0.1:3001/health/serving 2>/dev/null)" = "{\"status\":\"ok\"}" ] \
+      || { echo "STOP: $o is not serving; $s would have nowhere to send its agents"; exit 1; }; done; \
+    $DC exec -T $(svc $s) node dist/scripts/api-drain.cjs drain --wait \
+      || { undrain $s; echo "STOP: drain of $s did not finish; cancelled, $s serves again"; exit 1; }; \
+    $DC up -d --no-deps $(svc $s) || { undrain $s; echo "STOP: $s was not replaced; cancelled if it still runs"; exit 1; }; \
+    ok=; for i in $(seq 1 120); do [ "$($DC exec -T $(svc $s) wget -qO- http://127.0.0.1:3001/health/serving 2>/dev/null)" = "{\"status\":\"ok\"}" ] && { ok=1; break; }; sleep 5; done; \
+    [ -n "$ok" ] || { echo "STOP: $s did not come back serving within 10 minutes"; exit 1; }; \
+    sleep 12; \
+  done && \
+  $DC up -d --no-deps worker web portal'
+```
+
+- **Order:** the AI slot goes last, so AI sessions are cut once. Before each drain the loop checks that every other process answers `/health/serving` `ok` (not `/ready`, which stays 200 on a draining process): a drain sends its agents to them. With two processes the other one carries every agent while one drains; size for N−1 (spec W5c's "start the replacement capacity first" does not apply to fixed slots).
+- **The last serving process is not drained.** The API refuses a drain (409 `last_serving_process`, nothing changes) while no other live process serves, read from the live-instance registry, and refuses it (409 `serving_state_unknown`) when Redis cannot answer. `drain --force` overrides both and is recorded in the audit row: only for a deliberate full stop. The registry knows a process serves from its last refresh, so a process that crashed still counts for up to 30 s (its key's lifetime); the loop's own `/health/serving` check of every other slot covers that, and its `sleep 12` gives a restarted process one refresh before the next drain reads it.
+- **Restart or cancel to undrain.** A drained process stays out of the proxy until it is restarted or cancelled (a drain stopped at its hold bound serves again by itself, outside a shutdown): `$DC exec -T <service> node dist/scripts/api-drain.cjs cancel` stops a drain, finished or not, and the process serves again (it holds few agents until a rebalance). The loop cancels on any failed step and stops.
+- **What a drain does:** `/health/serving` answers 503 at once, the proxy ejects the process within about 6 s, then the agents get a drain frame with their redial window and a 1001 close, in batches spread over 5 minutes and never faster than half of what the other *live, serving* processes' socket accept limits admit (shared with any other process draining at the same time). Remote sessions on the process end as on any move, after its other agents.
+- **The drain paces on the processes that take the agents (#14773).** Each process publishes its admission level (`breeze_admission_level`) to the registry on every change and every 10 s refresh, with a 15 s expiry. Only a process in admission `enforce` mode publishes a level above 0: in `observe` and `off` (`BREEZE_ADMISSION_MODE`) it refuses nothing, so it publishes 0 and never holds or refuses a drain. The drain holds its closes while any of those processes reports level 1 or more, while one has no current level record, while none serves, and while the registry cannot be read. It closes again only after they have read level 0 for 10 s in a row, the agents' redial window, so the first close comes about 10 s after the call, not 6 s. While held, nothing closes and the 5-minute spread pauses; `status` shows `hold` (reason, held time, each process's level), and `breeze_api_drain_hold{reason}` and `breeze_api_drain_held_seconds_total` show it in metrics.
+- **A drain stops when its takers stay overloaded.** One unbroken hold of 2 minutes, or 5 minutes held in all (`--max-hold-ms N` changes the total, at least 20 s), stops the drain: nothing more closes, nothing is forced, and the process serves again, as after `cancel`. `drain --wait` then exits 1 with the reason, and the loop cancels and stops. It means the other processes could not carry this one's agents (N−1 too small for the fleet, or a quieter window needed); add capacity, or roll without a drain, before you replace it. `breeze_api_drain_hold_limit_total` counts these stops.
+- **A drain is refused while the processes that would take the agents already shed load** (409 `survivors_overloaded`), or while one publishes no level (409 `survivor_load_unknown`). Nothing changes. Withdrawing a process moves all of its plain HTTP to the others at once, before any hold can act. Wait until every other process shows `breeze_admission_level` 0 and rerun the loop. `drain --ignore-load` drains anyway: the drain still holds its closes while one of them reports level 1 or more, and paces a process with no level record (an older build, or a record that lapsed) at the configured rate instead of holding on it. `--force` (a deliberate full stop) skips this refusal and the holds, and paces as before.
+- **`drain --wait`** prints progress and exits 0 when the process holds no agent socket and no remote-session stop is pending. It exits 1 when the drain stopped at its hold bound, and 2 one minute after the end it expected plus the time its closes were held (then the loop stops: find out why before you stop a process that still holds agents).
+- **Stopping a draining process** lets the drain go on first, paced and held as above, for up to 5 minutes (the override's stop grace is 7 minutes); no cancel is accepted meanwhile. A drain that reaches its hold bound during that wait stays withdrawn, and the shutdown close takes the rest. Whatever is left then closes at once. That applies too to a process stopped without a drain: its sockets close at once, before its database pool closes. The redial window is sized for what the most loaded of the other processes admits at its current level, at most 10 minutes (the longest the agent honours). When the registry cannot be read, or no other process serves, it is the window of the configured slots, as before the paced drain.
+- **Rebalance afterwards.** A `shed` holds its closes the same way, counting this process's own level too, and stops short at the same bound (with `--wait`, exit 1 with the reason). Agent sockets are long-lived, so the process restarted last ends with none. Read each process's count, then shed `count - min` from each process above the minimum, one process at a time; the proxy's round robin spreads them over every process, the empty one included:
+
+```bash
+ssh root@<droplet> 'cd /opt/breeze && set -a && . ./.env && set +a && \
+  DC="docker compose -f docker-compose.yml -f deploy/docker-compose.multi-api.yml" && \
+  svc() { [ "$1" = api-1 ] && echo api || echo "$1"; } && \
+  SLOTS=$(echo "$BREEZE_API_SLOTS" | tr ", " "\n\n" | grep .) && \
+  for s in $SLOTS; do echo "$s $($DC exec -T $(svc $s) node dist/scripts/api-drain.cjs status | sed -n "s/.*\"sockets\":\([0-9]*\).*/\1/p")"; done > /tmp/counts && \
+  MIN=$(awk "{print \$2}" /tmp/counts | sort -n | head -n1) && \
+  while read -r s n; do [ "$n" -gt "$MIN" ] && $DC exec -T $(svc $s) node dist/scripts/api-drain.cjs shed $((n - MIN)) --wait </dev/null; done < /tmp/counts; \
+  cat /tmp/counts'
+```
+
+- **Parity covers every slot.** The `docker ps` check below lists every container of the image, `breeze-api-2..N` included; also confirm that each slot runs at all: `for s in $SLOTS; do docker ps --format "{{.Names}}" | grep -qx "breeze-$( [ $s = api-1 ] && echo api || echo $s)" || echo "MISSING $s"; done` must print nothing.
+- **Rollback** is the same loop with the previous `BREEZE_VERSION`. Without a drain token the loop cannot drain; a plain `up -d` then behaves as before this section existed.
 
 **Assert every promoted agent slot is still downloadable (#12843).** Hosted runs `AGENT_AUTO_PROMOTE=false`, so after a deploy the promoted release is the *previous* one while the binaries volume holds only the new build. The Windows install command pins its download to the promoted version, so that download must be served from the kept copy in object storage (`agent/versions/<version>/`). A release synced before the kept copies existed has none, and new installs 409 until you promote. Run from anywhere:
 

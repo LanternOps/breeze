@@ -5,15 +5,18 @@ import {
   useCallback,
   type DragEvent,
 } from "react";
-import { Plus, Pencil, Trash2, Shield, Play, ListFilter } from "lucide-react";
+import { Plus, Pencil, Trash2, Shield, Play, ListFilter, LayoutDashboard } from "lucide-react";
 import { fetchWithAuth } from "@/stores/auth";
 import { fetchAllSites } from "@/lib/fetchAllSites";
 import { AllOrgsBadge, PartnerGroupMembers } from "./PartnerGroupDetails";
 import { GroupEvaluationStatus, useGroupRefresh, type GroupEvaluation } from "./GroupEvaluationStatus";
 import { usePartnerGroupCapabilities, groupApiErrorMessage, type GroupOwnerScope } from "./partnerGroups";
 import { DeviceGroupFormDialog } from "./DeviceGroupFormDialog";
+import { DeviceGroupReportUsage } from "./DeviceGroupReportUsage";
 import { UnconvertedSavedFilters } from "./UnconvertedSavedFilters";
 import { ActionMenu } from "../shared/ActionMenu";
+import { ConfirmDialog } from "../shared/ConfirmDialog";
+import { Dialog } from "../shared/Dialog";
 import DeployMonitorDialog from "../monitoring/DeployMonitorDialog";
 import { useFleetOrgOwner } from "@/hooks/useFleetOrgOwner";
 import { asList } from "@/lib/asList";
@@ -22,7 +25,7 @@ import { applyAssignments, parseApplyFailure } from "../configurationPolicies/ap
 import { showToast } from "../shared/Toast";
 import type { ScriptAdmissionResult } from "@breeze/shared";
 import type { FilterConditionGroup } from "@breeze/shared";
-import { encodeFilterToHash } from "./filterUrl";
+import { deviceGroupDevicesHref } from "./list/devicesHref";
 import { useDeviceFilterFields } from "../filters/useDeviceFilterFields";
 import { describeFilterConditions } from "./filterMigration";
 import {
@@ -31,9 +34,14 @@ import {
   type DeviceGroupRule,
 } from "./deviceGroupMatching";
 import { useTranslation } from "react-i18next";
+import { MAX_DASHBOARD_GROUPS } from "@breeze/shared";
+import { useDashboardGroups, type DashboardGroupsState } from "../../lib/dashboardGroups";
 import { admissionReasonsSummary } from "../scripts/admissionReason";
 import "../../lib/i18n";
 import { useHashState } from "../../lib/useHashState";
+import { replaceUrl } from "../../lib/replaceUrl";
+import type { GroupExecutionSummary } from "@breeze/shared";
+import { GroupReviewCounts, readReviewSummary } from "./admissions/GroupReviewCounts";
 
 type OSType = "windows" | "macos" | "linux";
 
@@ -60,6 +68,8 @@ type DeviceGroup = {
   orgId?: string | null;
   ownerScope?: GroupOwnerScope;
   evaluation?: GroupEvaluation | null;
+  /** What execution features do with the group; null for a redacted row. */
+  execution?: GroupExecutionSummary | null;
   name: string;
   description?: string | null;
   type: GroupType;
@@ -191,8 +201,30 @@ const parseDragPayload = (event: DragEvent): DragPayload | null => {
   return null;
 };
 
+/** "Show on dashboard" on a group row (#13139); hidden when the dashboard groups cannot be read. */
+function GroupDashboardToggle({ dashboard, groupId }: { dashboard: DashboardGroupsState; groupId: string }) {
+  const { t } = useTranslation("devices");
+  if (dashboard.unavailable || dashboard.groupIds === null) return null;
+  const shown = dashboard.isShown(groupId);
+  const blocked = !shown && dashboard.atLimit;
+  return (
+    <button
+      type="button"
+      data-testid={`group-dashboard-toggle-${groupId}`}
+      onClick={() => void dashboard.toggle(groupId)}
+      disabled={blocked || dashboard.pendingId === groupId}
+      title={blocked ? t("deviceGroupsPage.dashboard.limit", { count: MAX_DASHBOARD_GROUPS }) : undefined}
+      className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+    >
+      <LayoutDashboard className="h-4 w-4" />
+      {shown ? t("deviceGroupsPage.dashboard.remove") : t("deviceGroupsPage.dashboard.show")}
+    </button>
+  );
+}
+
 export default function DeviceGroupsPage() {
   const { t } = useTranslation("devices");
+  const dashboard = useDashboardGroups();
   // Static catalog + org/partner custom fields (#8843): the rule builder's
   // field picker and the card's condition chips both draw from it.
   const filterFields = useDeviceFilterFields();
@@ -208,8 +240,23 @@ export default function DeviceGroupsPage() {
     else hash.set("owner", owner);
     window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}${hash.size ? `#${hash}` : ""}`);
   };
+  const [needsReview, setNeedsReview] = useHashState<boolean>(false, (hash) =>
+    new URLSearchParams(hash).get("review") === "needs" ? true : undefined);
+  const toggleNeedsReview = () => {
+    const next = !needsReview;
+    setNeedsReview(next);
+    const hash = new URLSearchParams(window.location.hash.slice(1));
+    if (next) hash.set("review", "needs");
+    else hash.delete("review");
+    replaceUrl(`${window.location.pathname}${window.location.search}${hash.size ? `#${hash}` : ""}`);
+  };
   const [groups, setGroups] = useState<DeviceGroup[]>([]);
-  const visibleGroups = useMemo(() => groups.filter((group) => ownerFilter === "all" || (group.ownerScope ?? "organization") === ownerFilter), [groups, ownerFilter]);
+  const visibleGroups = useMemo(
+    () => groups.filter((group) =>
+      (ownerFilter === "all" || (group.ownerScope ?? "organization") === ownerFilter) &&
+      (!needsReview || (readReviewSummary(group.execution)?.toReview ?? 0) > 0)),
+    [groups, ownerFilter, needsReview],
+  );
   const [devices, setDevices] = useState<Device[]>([]);
   const [sites, setSites] = useState<Site[]>([]);
   const [policies, setPolicies] = useState<Policy[]>([]);
@@ -280,6 +327,7 @@ export default function DeviceGroupsPage() {
       const data = await response.json();
       const nextGroups = asList<DeviceGroup>(data, "groups").map(normalizeGroup);
       setGroups(nextGroups);
+      return nextGroups;
     } catch (err) {
       setError(
         err instanceof Error
@@ -302,7 +350,7 @@ export default function DeviceGroupsPage() {
       // The list on screen stays; the next full load shows any error.
     }
   }, []);
-  const { refresh: refreshGroup, refreshingIds, retryAfterSeconds, refreshOutcomes } = useGroupRefresh(() => void reloadGroupsQuietly());
+  const { refresh: refreshGroup, watch: watchGroup, refreshingIds, retryAfterSeconds, refreshOutcomes } = useGroupRefresh(() => void reloadGroupsQuietly());
 
   const fetchDevices = useCallback(async () => {
     try {
@@ -440,9 +488,11 @@ export default function DeviceGroupsPage() {
    *
    * Membership is NOT part of the group's definition: `PATCH /device-groups/:id`
    * has no `deviceIds` field, so folding membership into it is a write that
-   * silently does nothing (#3554). Adds go to `POST /:id/devices` in one call;
-   * removals are one `DELETE /:id/devices/:deviceId` each, because the API
-   * offers no bulk-remove verb.
+   * silently does nothing (#3554). Its one caller moves a single device
+   * between two groups: the add is one `POST /:id/devices` and the removal one
+   * `DELETE /:id/devices/:deviceId`. A caller with more than
+   * `BULK_GROUP_MEMBERSHIP_CAP` devices sends them in batches
+   * (`membershipBatches`).
    */
   const applyMembershipChanges = async (
     groupId: string,
@@ -479,47 +529,47 @@ export default function DeviceGroupsPage() {
     setSubmitting(true);
     setFormError(undefined);
     try {
-      const response = await fetchWithAuth(
-        `/device-groups/${selectedGroup.id}`,
-        {
+      await runAction({
+        request: () => fetchWithAuth(`/device-groups/${selectedGroup.id}`, {
           method: "DELETE",
           body: JSON.stringify({
             reassignGroupId: selectedGroup.ownerScope === "partner" ? null : deleteReassignGroupId || null,
           }),
-        },
-      );
-
-      if (!response.ok) {
-        const errorBody = await response.json().catch(() => null);
-        if (response.status === 409) {
-          const body = errorBody as
+        }),
+        errorFallback: t("deviceGroupsPage.failedToDeleteGroup"),
+        successMessage: t("deviceGroupsPage.groupDeleted", { name: selectedGroup.name }),
+        // A 409 names the contracts and quotes that block the delete.
+        friendly: (_code, _message, body) => {
+          const blocked = body as
             {
               contractCount?: number;
               contracts?: Array<{ name: string }>;
               quoteCount?: number;
               quotes?: Array<{ quoteNumber: string | null }>;
-            } | null;
+            } | null | undefined;
           const parts: string[] = [];
-          if (body?.contractCount) {
-            const names = body.contracts?.map((contract) => contract.name).join(", ");
+          if (blocked?.contractCount) {
+            const names = blocked.contracts?.map((contract) => contract.name).join(", ");
             parts.push(names
-              ? t("deviceGroupsPage.billedByContracts", { count: body.contractCount, names })
-              : t("deviceGroupsPage.billedByContractsCount", { count: body.contractCount }));
+              ? t("deviceGroupsPage.billedByContracts", { count: blocked.contractCount, names })
+              : t("deviceGroupsPage.billedByContractsCount", { count: blocked.contractCount }));
           }
-          if (body?.quoteCount) {
-            const numbers = body.quotes?.map((quote) => quote.quoteNumber).filter(Boolean).join(", ");
+          if (blocked?.quoteCount) {
+            const numbers = blocked.quotes?.map((quote) => quote.quoteNumber).filter(Boolean).join(", ");
             parts.push(numbers
-              ? t("deviceGroupsPage.quotedByQuotes", { count: body.quoteCount, names: numbers })
-              : t("deviceGroupsPage.quotedByQuotesCount", { count: body.quoteCount }));
+              ? t("deviceGroupsPage.quotedByQuotes", { count: blocked.quoteCount, names: numbers })
+              : t("deviceGroupsPage.quotedByQuotesCount", { count: blocked.quoteCount }));
           }
-          if (parts.length > 0) throw new Error(parts.join(" "));
-        }
-        throw new Error(groupApiErrorMessage(errorBody, t("deviceGroupsPage.failedToDeleteGroup")));
-      }
+          return parts.length > 0 ? parts.join(" ") : undefined;
+        },
+      });
 
       await fetchGroups();
       handleCloseModal();
     } catch (err) {
+      // A 401 is the auth redirect's; runAction already toasted other
+      // ActionErrors, and the dialog keeps the reason beside the confirm.
+      if (err instanceof ActionError && err.status === 401) return;
       setFormError(
         err instanceof Error
           ? err.message
@@ -845,6 +895,16 @@ export default function DeviceGroupsPage() {
         </div>
       )}
 
+      {(needsReview || groups.some((group) => readReviewSummary(group.execution))) && (
+        <div className="flex flex-wrap gap-1">
+          <button type="button" data-testid="group-review-filter" aria-pressed={needsReview}
+            onClick={toggleNeedsReview}
+            className={`rounded-md border px-3 py-2 text-sm ${needsReview ? "bg-primary/10 text-primary border-primary" : "hover:bg-muted"}`}>
+            {t("deviceGroupsPage.review.filter")}
+          </button>
+        </div>
+      )}
+
       {selectedGroupIds.size > 0 && (
         <div className="flex flex-col gap-3 rounded-md border bg-muted/40 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="text-sm font-medium">
@@ -913,6 +973,7 @@ export default function DeviceGroupsPage() {
                 .map((id) => deviceById.get(id))
                 .filter((device): device is Device => Boolean(device));
               const deviceCount = getGroupDeviceCount(group);
+              const reviewSummary = readReviewSummary(group.execution);
               // Describe what the server actually evaluates. Legacy `rules`
               // are only shown for rows that have no filter — otherwise a
               // stale stub would misreport the group's membership.
@@ -964,9 +1025,13 @@ export default function DeviceGroupsPage() {
                           {isPartner && <AllOrgsBadge groupId={group.id} />}
                         </div>
                         <div className="mt-3 flex flex-wrap gap-2 text-xs text-muted-foreground">
-                          <span className="rounded-full border bg-muted px-2 py-0.5">
-                            {t("deviceGroupsPage.deviceCount", { count: deviceCount })}
-                          </span>
+                          {reviewSummary ? (
+                            <GroupReviewCounts groupId={group.id} execution={group.execution} />
+                          ) : (
+                            <span className="rounded-full border bg-muted px-2 py-0.5">
+                              {t("deviceGroupsPage.deviceCount", { count: deviceCount })}
+                            </span>
+                          )}
                           {!isRedacted && <span className="rounded-full border bg-muted px-2 py-0.5">
                             Group assignment: {group.policy?.name || "None"}
                           </span>}
@@ -988,16 +1053,14 @@ export default function DeviceGroupsPage() {
                       {/* One-click jump into the device list with this group
                           applied as a chip (the list resolves the id server-side). */}
                       <a
-                        href={`/devices#${encodeFilterToHash({
-                          operator: "AND",
-                          conditions: [{ field: "groupId", operator: "in", value: [group.id] }],
-                        })}`}
+                        href={deviceGroupDevicesHref(group.id)}
                         data-testid={`group-view-devices-${group.id}`}
                         className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium transition hover:bg-muted"
                       >
                         <ListFilter className="h-4 w-4" />
                         {t("deviceGroupsPage.viewDevices")}
                       </a>
+                      <GroupDashboardToggle dashboard={dashboard} groupId={group.id} />
                       {(!isPartner || canWritePartnerGroups) && <>
                       <button
                         type="button"
@@ -1161,180 +1224,186 @@ export default function DeviceGroupsPage() {
         devices={devices}
         sites={siteOptions}
         onClose={handleCloseModal}
-        onSaved={async () => {
-          await fetchGroups();
+        onSaved={async (saved) => {
+          const saveRow = (await fetchGroups())?.find((g) => g.id === saved.id);
           handleCloseModal();
+          // A partner group is evaluated in the background (#13569).
+          if (saveRow?.evaluation?.state === "pending") watchGroup(saveRow);
         }}
         onChanged={() => void reloadGroupsQuietly()}
       />
 
       {modalMode === "delete" && selectedGroup && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-xs">
-            <h2 className="text-lg font-semibold">
-              {t("deviceGroupsPage.deleteGroup")}
-            </h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t("deviceGroupsPage.deleteConfirm", { name: selectedGroup.name, count: getGroupDeviceCount(selectedGroup) })}
-            </p>
-            {selectedGroup.ownerScope === "partner" ? (
-              <p className="mt-4 text-sm text-muted-foreground">{t("deviceGroupsPage.partnerDeleteWarning")}</p>
-            ) : <div className="mt-4">
-              <label className="text-sm font-medium">
-                {t("deviceGroupsPage.reassignDevicesOptional")}
-              </label>
-              <select
-                value={deleteReassignGroupId}
-                onChange={(event) =>
-                  setDeleteReassignGroupId(event.target.value)
-                }
-                className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-              >
-                <option value="">
-                  {t("deviceGroupsPage.leaveUnassigned")}
+        <ConfirmDialog
+          open
+          onClose={() => {
+            if (!submitting) handleCloseModal();
+          }}
+          onConfirm={() => void handleConfirmDelete()}
+          title={t("deviceGroupsPage.deleteGroup")}
+          message={t("deviceGroupsPage.deleteConfirm", { name: selectedGroup.name, count: getGroupDeviceCount(selectedGroup) })}
+          confirmLabel={t("deviceGroupsPage.deleteGroup2")}
+          variant="destructive"
+          isLoading={submitting}
+          dialogTestId="delete-group-dialog"
+          confirmTestId="delete-group-confirm"
+        >
+          {selectedGroup.ownerScope === "partner" ? (
+            <p className="text-sm text-muted-foreground">{t("deviceGroupsPage.partnerDeleteWarning")}</p>
+          ) : <div>
+            <label htmlFor="delete-group-reassign" className="text-sm font-medium">
+              {t("deviceGroupsPage.reassignDevicesOptional")}
+            </label>
+            <select
+              id="delete-group-reassign"
+              value={deleteReassignGroupId}
+              onChange={(event) =>
+                setDeleteReassignGroupId(event.target.value)
+              }
+              className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+            >
+              <option value="">
+                {t("deviceGroupsPage.leaveUnassigned")}
+              </option>
+              {groups
+                .filter(
+                  (group) =>
+                    group.id !== selectedGroup.id && group.type === "static",
+                )
+                .map((group) => (
+                  <option key={group.id} value={group.id}>
+                    {group.name}
+                  </option>
+                ))}
+            </select>
+          </div>}
+          <DeviceGroupReportUsage groupId={selectedGroup.id} />
+          {formError && (
+            <div role="alert" className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {formError}
+            </div>
+          )}
+        </ConfirmDialog>
+      )}
+
+      <Dialog
+        open={modalMode === "bulk-script"}
+        onClose={() => {
+          if (!submitting) handleCloseModal();
+        }}
+        title={t("deviceGroupsPage.runScriptOnGroups")}
+        labelledBy="bulk-script-title"
+        maxWidth="md"
+        className="p-6"
+      >
+        <div data-testid="bulk-script-dialog">
+          <h2 id="bulk-script-title" className="text-lg font-semibold">
+            {t("deviceGroupsPage.runScriptOnGroups")}
+          </h2>
+          <p className="mt-2 text-sm text-muted-foreground">
+            {t("deviceGroupsPage.scriptOnGroupsPrompt", { count: selectedGroupIds.size })}
+          </p>
+          <div className="mt-4">
+            <label htmlFor="bulk-script-select" className="text-sm font-medium">
+              {t("deviceGroupsPage.script")}
+            </label>
+            <select
+              id="bulk-script-select"
+              value={bulkScriptId}
+              onChange={(event) => setBulkScriptId(event.target.value)}
+              className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+            >
+              <option value="">{t("deviceGroupsPage.selectAScript")}</option>
+              {scripts.map((script) => (
+                <option key={script.id} value={script.id}>
+                  {script.name}
                 </option>
-                {groups
-                  .filter(
-                    (group) =>
-                      group.id !== selectedGroup.id && group.type === "static",
-                  )
-                  .map((group) => (
-                    <option key={group.id} value={group.id}>
-                      {group.name}
-                    </option>
-                  ))}
-              </select>
-            </div>}
-            {formError && (
-              <div role="alert" className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                {formError}
-              </div>
-            )}
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={handleCloseModal}
-                className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
-              >
-                {t("deviceGroupsPage.cancel")}{" "}
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDelete}
-                disabled={submitting}
-                className="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-destructive-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {submitting
-                  ? t("deviceGroupsPage.deleting")
-                  : t("deviceGroupsPage.deleteGroup2")}
-              </button>
+              ))}
+            </select>
+          </div>
+          {formError && (
+            <div role="alert" className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {formError}
             </div>
+          )}
+          <div className="mt-6 flex justify-end gap-3">
+            <button
+              type="button"
+              onClick={handleCloseModal}
+              className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
+            >
+              {t("deviceGroupsPage.cancel")}{" "}
+            </button>
+            <button
+              type="button"
+              onClick={handleBulkScript}
+              disabled={submitting || !bulkScriptId}
+              className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {submitting
+                ? t("deviceGroupsPage.running")
+                : t("deviceGroupsPage.runScript")}
+            </button>
           </div>
         </div>
-      )}
+      </Dialog>
 
-      {modalMode === "bulk-script" && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-xs">
-            <h2 className="text-lg font-semibold">
-              {t("deviceGroupsPage.runScriptOnGroups")}
-            </h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t("deviceGroupsPage.scriptOnGroupsPrompt", { count: selectedGroupIds.size })}
-            </p>
-            <div className="mt-4">
-              <label className="text-sm font-medium">
-                {t("deviceGroupsPage.script")}
-              </label>
-              <select
-                value={bulkScriptId}
-                onChange={(event) => setBulkScriptId(event.target.value)}
-                className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-              >
-                <option value="">{t("deviceGroupsPage.selectAScript")}</option>
-                {scripts.map((script) => (
-                  <option key={script.id} value={script.id}>
-                    {script.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            {formError && (
-              <div role="alert" className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                {formError}
-              </div>
-            )}
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={handleCloseModal}
-                className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
-              >
-                {t("deviceGroupsPage.cancel")}{" "}
-              </button>
-              <button
-                type="button"
-                onClick={handleBulkScript}
-                disabled={submitting || !bulkScriptId}
-                className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {submitting
-                  ? t("deviceGroupsPage.running")
-                  : t("deviceGroupsPage.runScript")}
-              </button>
-            </div>
+      <Dialog
+        open={modalMode === "bulk-policy"}
+        onClose={() => {
+          if (!submitting) handleCloseModal();
+        }}
+        title={t("deviceGroupsPage.applyPolicyToGroups")}
+        labelledBy="bulk-policy-title"
+        maxWidth="md"
+        className="p-6"
+      >
+        <div data-testid="bulk-policy-dialog">
+          <h2 id="bulk-policy-title" className="text-lg font-semibold">
+            {t("deviceGroupsPage.applyPolicyToGroups")}
+          </h2>
+          <p className="mt-2 text-sm text-muted-foreground">
+            {t("deviceGroupsPage.policyOnGroupsPrompt", { count: selectedGroupIds.size })}
+          </p>
+          <div className="mt-4">
+            <label htmlFor="bulk-policy-select" className="text-sm font-medium">
+              {t("deviceGroupsPage.policy2")}
+            </label>
+            <select
+              id="bulk-policy-select"
+              value={bulkPolicyId}
+              onChange={(event) => setBulkPolicyId(event.target.value)}
+              className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+            >
+              <option value="">{t("deviceGroupsPage.selectAPolicy")}</option>
+              {policies.map((policy) => (
+                <option key={policy.id} value={policy.id}>
+                  {policy.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="mt-6 flex justify-end gap-3">
+            <button
+              type="button"
+              onClick={handleCloseModal}
+              className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
+            >
+              {t("deviceGroupsPage.cancel")}{" "}
+            </button>
+            <button
+              type="button"
+              onClick={handleBulkPolicy}
+              disabled={submitting || !bulkPolicyId}
+              className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {submitting
+                ? t("deviceGroupsPage.applying")
+                : t("deviceGroupsPage.applyPolicy")}
+            </button>
           </div>
         </div>
-      )}
-
-      {modalMode === "bulk-policy" && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-xs">
-            <h2 className="text-lg font-semibold">
-              {t("deviceGroupsPage.applyPolicyToGroups")}
-            </h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t("deviceGroupsPage.policyOnGroupsPrompt", { count: selectedGroupIds.size })}
-            </p>
-            <div className="mt-4">
-              <label className="text-sm font-medium">
-                {t("deviceGroupsPage.policy2")}
-              </label>
-              <select
-                value={bulkPolicyId}
-                onChange={(event) => setBulkPolicyId(event.target.value)}
-                className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-              >
-                <option value="">{t("deviceGroupsPage.selectAPolicy")}</option>
-                {policies.map((policy) => (
-                  <option key={policy.id} value={policy.id}>
-                    {policy.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={handleCloseModal}
-                className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
-              >
-                {t("deviceGroupsPage.cancel")}{" "}
-              </button>
-              <button
-                type="button"
-                onClick={handleBulkPolicy}
-                disabled={submitting || !bulkPolicyId}
-                className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {submitting
-                  ? t("deviceGroupsPage.applying")
-                  : t("deviceGroupsPage.applyPolicy")}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      </Dialog>
 
       {tagOptions.length > 0 && (
         <datalist id="tag-options">

@@ -1,5 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { Search } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { formatOsLabel } from '../devices/formatOsLabel';
 import type { UseDeviceOptionsResult } from '../../hooks/useDeviceOptions';
 
 export type DeviceOptionPickerProps = {
@@ -27,6 +29,7 @@ export function DeviceOptionPicker({
   disabled = false,
   className = '',
 }: DeviceOptionPickerProps) {
+  const { t } = useTranslation('devices');
   const optionIds = useMemo(
     () => new Set(result.options.map((option) => option.id)),
     [result.options],
@@ -128,14 +131,15 @@ export function DeviceOptionPicker({
                   {label !== device.hostname && (
                     <span className="block truncate text-xs text-muted-foreground">{device.hostname}</span>
                   )}
-                  <span className="text-xs text-muted-foreground">{device.osType}</span>
+                  {/* OS and status read as the Devices list reads them (#14388). */}
+                  <span className="text-xs text-muted-foreground">{formatOsLabel(device.osType, null)}</span>
                 </div>
                 <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
                   device.status === 'online'
                     ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400'
                     : 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-400'
                 }`}>
-                  {device.status}
+                  {t(/* i18n-dynamic */ `deviceList.statuses.full.${device.status}`, { defaultValue: device.status })}
                 </span>
               </label>
             );

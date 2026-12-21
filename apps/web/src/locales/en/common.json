@@ -128,7 +128,8 @@
     "findings": "Findings",
     "impact": "Impact",
     "aiKnowledgeSources": "Knowledge sources",
-    "wispLockedServer": "Wisp runs on Breeze Cloud. It is not available on this server."
+    "wispLockedServer": "Wisp runs on Breeze Cloud. It is not available on this server.",
+    "patchAdvisories": "Patch Advisories"
   },
   "documentTitles": {
     "dashboard": "Dashboard",
@@ -270,6 +271,23 @@
       "searchPlaceholder": "Search time zones…",
       "noResults": "No matching time zones",
       "invalidStored": "“{{value}}” is not a recognized time zone. Pick one from the list — this setting cannot be saved until you do."
+    },
+    "sortableTh": {
+      "ascending": "Ascending",
+      "descending": "Descending",
+      "sortBy": "Sort by {{label}}",
+      "sortByWithDirection": "Sort by {{label}}, {{direction}}"
+    },
+    "siteScope": {
+      "label": "Site: {{name}}",
+      "loading": "Loading site…",
+      "remove": "Remove site filter",
+      "forbidden": "You do not have access to this site",
+      "notFound": "This site was not found",
+      "error": "Could not load this site",
+      "mismatch": "{{site}} is not in {{orgName}}",
+      "mismatchAll": "{{site}} is not in the selected organization",
+      "noRows": "Remove the site filter to see this organization's list."
     }
   },
   "dashboard": {
@@ -335,6 +353,17 @@
         "site": "Site",
         "page": "Page"
       }
+    },
+    "groups": {
+      "title": "Device groups",
+      "empty": "Show the device groups you watch here.",
+      "emptyAction": "Open Device groups",
+      "remove": "Remove from dashboard",
+      "otherOrgs_one": "{{count}} more in other organizations",
+      "otherOrgs_other": "{{count}} more in other organizations",
+      "evaluated": "Evaluated {{time}}",
+      "loadFailed": "The device counts for these groups could not be loaded.",
+      "saveFailed": "Your dashboard could not be updated."
     },
     "alerts": {
       "title": "Recent Alerts",
@@ -510,10 +539,12 @@
       "noGroups": "No device groups available",
       "deviceCount": "{{count}} devices",
       "dynamic": "Dynamic",
-      "refusedGroup": "Unavailable as a target: this group's rules match on fields a device reports about itself ({{fields}}).",
       "savedGroupNotSelected": "\"{{name}}\" was saved as a device group but not selected: the target is still this filter.",
       "unavailableGroup": "Not available as a target here (group {{id}}). Untick it to remove it.",
-      "savedGroupNotPartnerWide": "Only partner-wide device groups can be targets here."
+      "savedGroupNotPartnerWide": "Only partner-wide device groups can be targets here.",
+      "conditionRequired": "Add at least one filter condition, or choose another target.",
+      "conditionIncompleteNext": "Finish or remove the \"{{field}}\" condition before continuing.",
+      "conditionGroupEmptyNext": "Add a condition to the empty condition group, or remove the group, before continuing."
     },
     "preview": {
       "title": "Matching Devices",
@@ -525,28 +556,28 @@
       "noMatches": "No devices match the current filter criteria"
     },
     "operators": {
-      "equals": "equals",
-      "notEquals": "does not equal",
-      "greaterThan": "greater than",
-      "greaterThanOrEquals": "greater than or equals",
-      "lessThan": "less than",
-      "lessThanOrEquals": "less than or equals",
+      "equals": "is",
+      "notEquals": "is not",
+      "greaterThan": ">",
+      "greaterThanOrEquals": ">=",
+      "lessThan": "<",
+      "lessThanOrEquals": "<=",
       "contains": "contains",
       "notContains": "does not contain",
       "startsWith": "starts with",
       "endsWith": "ends with",
       "matches": "matches regex",
-      "in": "is one of",
-      "notIn": "is not one of",
+      "in": "is any of",
+      "notIn": "is none of",
       "hasAny": "has any of",
       "hasAll": "has all of",
       "isEmpty": "is empty",
       "isNotEmpty": "is not empty",
-      "isNull": "is empty",
-      "isNotNull": "is not empty",
-      "before": "is before",
-      "after": "is after",
-      "between": "is between",
+      "isNull": "is null",
+      "isNotNull": "is not null",
+      "before": "before",
+      "after": "after",
+      "between": "between",
       "withinLast": "within last",
       "notWithinLast": "not within last",
       "below": "below",
@@ -563,6 +594,9 @@
       "hostnameExample": "e.g., srv-web-01",
       "softwareExample": "e.g., Chrome",
       "enterValue": "Enter value",
+      "selectValue": "Select a value",
+      "unknownGroup": "Unknown group",
+      "unknownSite": "Unknown site",
       "units": {
         "minutes": "minutes",
         "hours": "hours",
@@ -574,7 +608,47 @@
         "decommissioned": "Removed"
       },
       "softwareName": "Software name",
-      "softwareVersion": "Software version"
+      "softwareVersion": "Software version",
+      "watchdogStatus": {
+        "connected": "Connected",
+        "failover": "Failover"
+      }
+    },
+    "groupExecution": {
+      "skip": "Scripts, automations and software deployments will skip this group.",
+      "skipFields": "Scripts, automations and software deployments will skip this group: its rule uses {{fields}}, which the device reports itself.",
+      "skipFieldsReferenced": "Scripts, automations and software deployments will skip this group: a group its rules reference uses {{fields}}, which the device reports itself.",
+      "reasons": {
+        "unavailable": "This group could not be resolved: it no longer exists or is not visible here.",
+        "unavailableReferenced": "A group this group's rules reference could not be resolved: it no longer exists or is not in the same organization. Remove the reference, or point it at a group of the same organization.",
+        "unavailableUnnamed": "This group cannot be resolved: it, or a group its rules reference, is not available to you here. Review the groups its rules reference.",
+        "cycle": "This group's rules reference groups in a chain that leads back to one of them. Remove one of the references.",
+        "limit": "This group's rules reference more device groups, directly or through other groups, than a target may. Reduce how deeply groups reference each other.",
+        "unexplainedMembers": "This group holds members its definition does not explain: save a dynamic group with no rules again, or remove the devices from a static group and add them again.",
+        "unexplainedMembersReferenced": "A group this group's rules reference holds members its definition does not explain: save a dynamic group with no rules again, or remove the devices from a static group and add them again.",
+        "unreadableRules": "This group's rules cannot be read. Open the group and save its rules again.",
+        "unreadableRulesReferenced": "The rules of a group this group references cannot be read. Open that group and save its rules again."
+      },
+      "policy": {
+        "fields": "This group's rule uses {{fields}}, which the device reports itself.",
+        "fieldsReferenced": "A group this group's rules reference uses {{fields}}, which the device reports itself.",
+        "skips_one": "{{features}} will skip this group.",
+        "skips_other": "{{features}} will skip this group.",
+        "applies_one": "{{features}} still applies.",
+        "applies_other": "{{features}} still apply."
+      },
+      "admissions": {
+        "runsOn_one": "Runs on {{count}} admitted device.",
+        "runsOn_other": "Runs on {{count}} admitted devices.",
+        "runsOnNone": "Runs on 0 devices until members are admitted.",
+        "policyRunsOn_one": "Scripts and automations from this policy run on {{count}} admitted device.",
+        "policyRunsOn_other": "Scripts and automations from this policy run on {{count}} admitted devices.",
+        "policyRunsOnNone": "Scripts and automations from this policy run on 0 devices until members are admitted.",
+        "policyPeripheral": "Peripheral Control from this policy applies in full once a device is admitted. Until then it applies only to the device classes where it is stricter.",
+        "proposed_one": "{{count}} proposal is not admitted.",
+        "proposed_other": "{{count}} proposals are not admitted.",
+        "review": "Review"
+      }
     }
   },
   "account": {
@@ -699,8 +773,8 @@
         "switched": "Switched to {{name}}",
         "linkedOrgUnavailable": "The linked organization is not available. Showing your current selection instead."
       },
-      "fleetView_one": "Fleet view \u00b7 {{count}} organization",
-      "fleetView_other": "Fleet view \u00b7 {{count}} organizations",
+      "fleetView_one": "Fleet view · {{count}} organization",
+      "fleetView_other": "Fleet view · {{count}} organizations",
       "noSelection": "Select organization",
       "searchOrganizations": "Search organizations…",
       "noMatches": "No organizations match",
@@ -728,6 +802,7 @@
       "ai": "Breeze AI",
       "aiTitle": "Breeze AI (⌘⇧A)",
       "help": "Help and docs",
+      "ticketReply": "Ticket reply",
       "helpTitle": "Help & Docs (Cmd+Shift+H)",
       "theme": "Theme",
       "themeOptions": {
@@ -804,9 +879,16 @@
       },
       "numberHint": "{{mod}}1–9 to open",
       "thisCustomerOnly": "This customer only",
-      "partnerWide": "Partner-wide"
+      "partnerWide": "Partner-wide",
+      "siteTabs": {
+        "policies": "Configuration Policies",
+        "details": "Details"
+      }
     },
     "notifications": {
+      "replyToast": {
+        "open": "Open"
+      },
       "title": "Notifications",
       "ariaUnread": "Notifications, {{count}} unread",
       "ariaUnread_one": "Notifications, {{count}} unread",
@@ -2225,7 +2307,10 @@
         "empty": {
           "title": "Fleet is clean",
           "noMatchesTitle": "No matching findings",
-          "body": "No findings match these filters right now."
+          "body": "No findings match these filters right now.",
+          "orgTitle": "{{name}} has no findings",
+          "orgTitleNameless": "This organization has no findings",
+          "bodyClean": "No open or acknowledged findings right now."
         },
         "errors": {
           "loadFailed": "Failed to load fleet findings",
@@ -2249,9 +2334,8 @@
         "membersHeading": "Affected devices",
         "membersEmpty": "No member devices are recorded for this finding.",
         "table": {
-          "device": "Device",
           "source": "Source",
-          "lastSeen": "Last seen"
+          "memberLastSeen": "Last seen in finding"
         },
         "runsHeading": "Remediation history",
         "runsEmpty": "No remediation has been run for this finding yet.",
@@ -2284,6 +2368,11 @@
         },
         "resolutionReasons": {
           "sourceCleared": "the underlying signal cleared"
+        },
+        "sourceKinds": {
+          "metric_anomaly_episode": "Metric anomaly",
+          "log_correlation": "Log correlation",
+          "device_reliability": "Device reliability"
         }
       },
       "FixPicker": {
@@ -2861,6 +2950,44 @@
       "saving": "Saving…",
       "saved": "MCP tool list saved",
       "saveFailed": "Could not save the MCP tool list"
+    },
+    "onedrive": {
+      "presetLabel": "Reporting OneDrive state",
+      "empty": "No devices are reporting OneDrive state yet. Enable the OneDrive Helper feature on a configuration policy and assign it to your devices — they report on the next heartbeat after the policy applies.",
+      "tiles": {
+        "devicesReporting": "Devices reporting",
+        "devicesWithState": "devices with OneDrive state",
+        "ofReporting": "of {{total}} reporting",
+        "devicesWithDrift": "devices with mount drift"
+      },
+      "columns": {
+        "signIn": "Sign-in",
+        "filesOnDemand": "Files On-Demand",
+        "kfm": "Known Folder Move",
+        "mounted": "Mounted",
+        "entitled": "Entitled",
+        "drift": "Drift",
+        "lastReported": "Last reported"
+      },
+      "values": {
+        "signedIn": "Signed in",
+        "notSignedIn": "Not signed in",
+        "on": "On",
+        "off": "Off",
+        "noFolders": "No folders",
+        "redirected": "{{redirected}}/{{total}} redirected"
+      },
+      "filters": {
+        "kfmProtected": "KFM protected",
+        "kfmGap": "KFM gap",
+        "hasDrift": "Has drift",
+        "kfmFolders": "KFM folders reported",
+        "kfmRedirected": "KFM folders redirected"
+      },
+      "driftReasons": {
+        "not_mounted": "Not mounted",
+        "not_mounted_ambiguous": "Not mounted (more than one library has this name)"
+      }
     }
   },
   "whatsNew": {
@@ -2967,5 +3094,111 @@
   "featureLock": {
     "lockedLabel": "Locked",
     "upgrade": "See plans"
+  },
+  "list": {
+    "selection": {
+      "selectPage": "Select all on this page",
+      "selectRow": "Select {{name}}",
+      "selectAllMatching": "Select all {{formatted}} matching",
+      "selectAllMatching_one": "Select the {{formatted}} matching row",
+      "selectAllMatching_other": "Select all {{formatted}} matching",
+      "pageSelected": "All {{formatted}} on this page are selected.",
+      "pageSelected_one": "The {{formatted}} row on this page is selected.",
+      "pageSelected_other": "All {{formatted}} on this page are selected.",
+      "clear": "Clear selection",
+      "announceSelected": "{{formatted}} selected",
+      "announceSelected_one": "{{formatted}} selected",
+      "announceSelected_other": "{{formatted}} selected",
+      "announceAllMatching": "All {{formatted}} matching selected",
+      "announceCleared": "Selection cleared because the filter changed"
+    },
+    "bulk": {
+      "toolbarLabel": "Bulk actions",
+      "more": "More bulk actions",
+      "overCap": "{{action}} takes up to {{max}}; {{eligible}} are eligible. Narrow the filter.",
+      "belowMin": "{{action}} needs at least {{min}} eligible.",
+      "noneEligible": "{{action}} does not apply to any selected row.",
+      "skipped": "{{skipped}} of {{selected}} selected will be skipped.",
+      "mixedOrg": "The selection spans more than one organization.",
+      "unavailable": "Bulk actions are unavailable until the list loads.",
+      "counting": "Counting eligible rows…",
+      "countFailed": "The eligible count could not be loaded. Clear the selection and choose it again."
+    },
+    "row": {
+      "actionsHeader": "Row actions",
+      "menuLabel": "Actions for {{name}}"
+    },
+    "columns": {
+      "trigger": "Columns",
+      "title": "Columns",
+      "searchLabel": "Filter columns",
+      "searchPlaceholder": "Filter columns…",
+      "noMatches": "No columns match “{{query}}”",
+      "shown": "Shown, in order",
+      "hidden": "Hidden",
+      "showColumn": "Show {{column}}",
+      "hideColumn": "Hide {{column}}",
+      "alwaysShown": "Always shown",
+      "moveUp": "Move {{column}} up",
+      "moveDown": "Move {{column}} down",
+      "reset": "Reset to defaults"
+    },
+    "pager": {
+      "label": "Pagination",
+      "range": "{{from}}–{{to}} of {{total}}",
+      "pageOnly": "Page {{page}}",
+      "first": "First page",
+      "previous": "Previous page",
+      "next": "Next page",
+      "last": "Last page",
+      "goTo": "Page {{page}}",
+      "pageSize": "Rows per page"
+    },
+    "states": {
+      "loading": "Loading…",
+      "emptyTitle": "Nothing here yet",
+      "noMatchTitle": "No results match",
+      "noMatchDescription": "Try a different filter or search.",
+      "clearFilters": "Clear filters",
+      "errorTitle": "The list could not be loaded",
+      "retry": "Retry",
+      "timeoutTitle": "The list took too long to load",
+      "timeoutDescription": "Narrow the filter or retry.",
+      "orgRequiredTitle": "Choose an organization",
+      "orgRequiredDescription": "This list shows one organization at a time. Choose one with the organization switcher at the top of the page."
+    },
+    "sort": {
+      "label": "Sort by",
+      "none": "Default order",
+      "optionAsc": "{{column}}, ascending",
+      "optionDesc": "{{column}}, descending",
+      "refused": "This list can't be sorted that way here, so it is shown in its default order."
+    },
+    "preset": {
+      "locked": "This filter is part of the list and cannot be removed."
+    },
+    "preferences": {
+      "saveFailed": "Your list settings could not be saved. They are kept in this browser."
+    },
+    "actionFailed": "The action could not be completed.",
+    "bulkResult": {
+      "succeeded": "{{formatted}} changed",
+      "succeeded_one": "{{formatted}} changed",
+      "succeeded_other": "{{formatted}} changed",
+      "partial": "{{changed}} of {{total}} changed",
+      "nothingChanged": "Nothing changed: every item was already set that way",
+      "skippedReason": "{{formatted}} skipped: {{reason}}",
+      "skippedReason_one": "{{formatted}} skipped: {{reason}}",
+      "skippedReason_other": "{{formatted}} skipped: {{reason}}",
+      "skipped": "{{formatted}} skipped",
+      "skipped_one": "{{formatted}} skipped",
+      "skipped_other": "{{formatted}} skipped",
+      "failed": "{{formatted}} could not be changed",
+      "failed_one": "{{formatted}} could not be changed",
+      "failed_other": "{{formatted}} could not be changed",
+      "unchanged": "{{formatted}} already set that way",
+      "unchanged_one": "{{formatted}} already set that way",
+      "unchanged_other": "{{formatted}} already set that way"
+    }
   }
 }

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 
 import { SegmentedControl } from '../components/ui/SegmentedControl';
@@ -65,6 +65,32 @@ export function ShellTitlebar() {
 }
 
 /**
+ * Which ends of the scrolling tab strip hide a tab. At 360 px five tabs are
+ * wider than the window in every locale, so the strip scrolls and fades the
+ * hidden end.
+ */
+function useScrollEdges() {
+  const ref = useRef<HTMLElement>(null);
+  const [edges, setEdges] = useState({ start: false, end: false });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const update = () =>
+      setEdges({ start: el.scrollLeft > 0, end: el.scrollLeft + el.clientWidth < el.scrollWidth - 1 });
+    update();
+    el.addEventListener('scroll', update, { passive: true });
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+    ro?.observe(el);
+    if (el.firstElementChild) ro?.observe(el.firstElementChild);
+    return () => {
+      el.removeEventListener('scroll', update);
+      ro?.disconnect();
+    };
+  }, []);
+  return [ref, edges] as const;
+}
+
+/**
  * The one header of the main window: the title row (logo, app name, the
  * window's drag region) and the tabs, the same on every tab so the tabs never
  * move. Home passes its branded band (`band`), drawn below the tabs in the
@@ -83,10 +109,25 @@ export function ShellHeader({
   band?: ReactNode;
 }) {
   const bandStyle = useBandStyle();
+  const [tabsRef, edges] = useScrollEdges();
+  // The selected tab, by click or arrow key, comes into view on the scrolling strip.
+  useEffect(() => {
+    tabsRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [tabsRef, value]);
   return (
     <header className="ws-shell-header" data-testid="shell-header">
       <ShellTitlebar />
-      <nav className="ws-shell-tabs">
+      <nav
+        ref={tabsRef}
+        className="ws-shell-tabs"
+        data-testid="shell-tabs"
+        data-fade-start={edges.start || undefined}
+        data-fade-end={edges.end || undefined}
+        // A mouse wheel scrolls the strip sideways.
+        onWheel={(e) => {
+          if (!e.deltaX) e.currentTarget.scrollLeft += e.deltaY;
+        }}
+      >
         <SegmentedControl options={tabs} value={value} onChange={onSelect} />
       </nav>
       {band && (

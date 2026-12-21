@@ -198,6 +198,12 @@
       "loading": "Geräte in Quarantäne werden geladen...",
       "refresh": "Aktualisieren",
       "retry": "Erneut versuchen",
+      "success": {
+        "approve": "{{hostname}} genehmigt.",
+        "approveNoName": "Gerät genehmigt.",
+        "deny": "{{hostname}} abgelehnt.",
+        "denyNoName": "Gerät abgelehnt."
+      },
       "errors": {
         "fetch": "Geräte in Quarantäne konnten nicht abgerufen werden",
         "generic": "Ein Fehler ist aufgetreten",
@@ -210,6 +216,7 @@
       },
       "table": {
         "hostname": "Hostname",
+        "agentId": "Agent-ID",
         "os": "Betriebssystem",
         "quarantinedAt": "Unter Quarantäne gestellt am",
         "reason": "Begründung",
@@ -227,7 +234,6 @@
         "descriptionPrefix": "Soll dieses Gerät wirklich abgelehnt werden:",
         "descriptionSuffix": "Dadurch wird das Gerät dauerhaft außer Betrieb genommen und sein Zertifikat widerrufen. Der Agent sendet keine Daten mehr und das Gerät wird nicht länger verwaltet.",
         "cancel": "Abbrechen",
-        "denying": "Wird abgelehnt...",
         "confirm": "Ablehnen und außer Betrieb nehmen"
       }
     },
@@ -973,7 +979,10 @@
       "unifi.controller.register": "UniFi-Controller registriert",
       "unifi.controller.remove": "UniFi-Controller entfernt",
       "unifi.site.map": "UniFi-Standort zugeordnet",
-      "unifi.site.unmap": "UniFi-Standortzuordnung aufgehoben"
+      "unifi.site.unmap": "UniFi-Standortzuordnung aufgehoben",
+      "unifi.key.add": "UniFi-API-Schlüssel hinzugefügt",
+      "unifi.key.update": "UniFi-API-Schlüssel aktualisiert",
+      "unifi.key.remove": "UniFi-API-Schlüssel entfernt"
     },
     "resourceTypes": {
       "abuse_signal": "Missbrauchssignal",
@@ -1013,6 +1022,7 @@
       "analytics_query": "Analyseabfrage",
       "analytics_widget": "Analyse-Widget",
       "api_key": "API-Schlüssel",
+      "api_process": "API-Prozess",
       "approval_request": "Genehmigungsanfrage",
       "asset_checkout": "Asset-Ausgabe",
       "audit_baseline": "Audit-Baseline",
@@ -1028,6 +1038,7 @@
       "backup_provider_connection": "Backup-Anbieterverbindung",
       "backup_provider_customer": "Backup-Anbieterkunde",
       "backup_provider_device": "Backup-Anbietergerät",
+      "backup_seed_series": "Serie zur Backup-Erstsicherung",
       "backup_sla_config": "Backup-SLA",
       "backup_snapshot": "Backup-Snapshot",
       "backup_storage_credential": "Backup-Speicherzugangsdaten",
@@ -1150,7 +1161,10 @@
       "partner_service_principal": "Partner-Dienstprinzipal",
       "partner_service_principal_key": "Partner-Dienstprinzipal-Geheimnis",
       "patch": "Patch",
+      "patch_job": "Patch-Auftrag",
       "patch_compliance_report": "Patch-Compliance-Bericht",
+      "patch_version_hold": "Gesperrte Patch-Version",
+      "patch_advisory": "Patch-Hinweis",
       "pax8_company_mapping": "Pax8-Unternehmenszuordnung",
       "pax8_integration": "Pax8-Integration",
       "pax8_order": "Pax8-Bestellung",
@@ -1204,8 +1218,10 @@
       "software_catalog": "Softwarekatalog",
       "software_catalog_item": "Softwarekatalogeintrag",
       "software_deployment": "Softwarebereitstellung",
+      "software_deployment_request": "Softwarebereitstellungsanfrage",
       "software_install_method": "Softwareinstallationsmethode",
       "software_policy": "Softwarerichtlinie",
+      "software_removal_run": "Softwareentfernung",
       "software_version": "Softwareversion",
       "sso_provider": "SSO-Anbieter",
       "sso_verified_domain": "SSO-verifizierte Domain",
@@ -1249,6 +1265,7 @@
       "tunnel_allowlist": "Tunnel-Zulassungsliste",
       "tunnel_session": "Tunnelsitzung",
       "unifi_collector": "UniFi-Controller",
+      "unifi_integration_key": "UniFi-API-Schlüssel",
       "unifi_site_mapping": "UniFi-Standortzuordnung",
       "update_ring": "Update-Ring",
       "user": "Benutzer",
@@ -1531,6 +1548,74 @@
         "name": "Bildschirmauswahl (Viewer)",
         "description": "Im Remote-Desktop-Viewer auswählen, welcher Bildschirm angezeigt wird."
       }
+    }
+  },
+  "patchAdvisories": {
+    "title": "Patch-Hinweise",
+    "description": "Versionen, die auf Geräten mehrerer Partner fehlschlagen. Kandidaten erscheinen hier zur Prüfung.",
+    "note": "Kandidaten werden zur Prüfung berechnet und erst nach der Aktivierung durchgesetzt. Ein aktiver Hinweis wird jedem Partner angezeigt, der das Paket in seinem Bestand hat, bis er abläuft oder zurückgezogen wird.",
+    "loading": "Patch-Hinweise werden geladen",
+    "loadFailed": "Die Patch-Hinweise konnten nicht geladen werden.",
+    "refreshFailed": "Die Liste konnte nicht aktualisiert werden. Das letzte Ergebnis wird angezeigt.",
+    "unauthorized": "Patch-Hinweise sind nur für Plattformadministratoren verfügbar.",
+    "empty": "Noch keine Hinweise.",
+    "columns": {
+      "package": "Paket",
+      "version": "Version",
+      "severity": "Schweregrad",
+      "state": "Status",
+      "partners": "Partner",
+      "devices": "Geräte",
+      "expires": "Läuft ab",
+      "actions": "Aktionen"
+    },
+    "severity": {
+      "removes_app": "Entfernt die App",
+      "fails_to_install": "Installation schlägt fehl"
+    },
+    "state": {
+      "candidate": "Kandidat",
+      "active": "Aktiv",
+      "withdrawn": "Zurückgezogen",
+      "expired": "Abgelaufen"
+    },
+    "activate": "Aktivieren",
+    "withdraw": "Zurückziehen",
+    "activateRow": "{{packageId}} {{version}} aktivieren",
+    "withdrawRow": "{{packageId}} {{version}} zurückziehen",
+    "activateConfirm": {
+      "title": "Diesen Hinweis aktivieren?",
+      "message": "{{packageId}} {{version}} wird jedem Partner mit diesem Paket im Bestand als Breeze-Hinweis angezeigt."
+    },
+    "withdrawDialog": {
+      "title": "Diesen Hinweis zurückziehen",
+      "explain": "{{packageId}} {{version}} wird Partnern nicht mehr angezeigt. Nennen Sie den Grund für das Audit-Protokoll.",
+      "reasonLabel": "Grund",
+      "reasonPlaceholder": "Warum dieser Hinweis zurückgezogen wird",
+      "reasonHint": "Mindestens {{min}} Zeichen.",
+      "submit": "Hinweis zurückziehen"
+    },
+    "toasts": {
+      "activated": "Hinweis für {{packageId}} {{version}} aktiviert",
+      "withdrawn": "Hinweis für {{packageId}} {{version}} zurückgezogen",
+      "published": "Hinweis zur Veröffentlichung freigegeben: {{packageId}} {{version}}",
+      "unpublished": "Veröffentlichungsfreigabe für {{packageId}} {{version}} widerrufen"
+    },
+    "errors": {
+      "mfaRequired": "Zum Aktivieren oder Zurückziehen eines Hinweises ist eine mit Zwei-Faktor-Authentifizierung angemeldete Sitzung nötig. Melden Sie sich erneut mit Ihrem zweiten Faktor an.",
+      "activateFailed": "Der Hinweis konnte nicht aktiviert werden",
+      "withdrawFailed": "Der Hinweis konnte nicht zurückgezogen werden",
+      "publishFailed": "Der Hinweis konnte nicht zur Veröffentlichung freigegeben werden",
+      "unpublishFailed": "Die Veröffentlichungsfreigabe konnte nicht widerrufen werden"
+    },
+    "publish": "Zur Veröffentlichung freigeben",
+    "unpublish": "Freigabe widerrufen",
+    "publishRow": "{{packageId}} {{version}} zur Veröffentlichung freigeben",
+    "unpublishRow": "Veröffentlichungsfreigabe für {{packageId}} {{version}} widerrufen",
+    "publishedLabel": "Zur Veröffentlichung freigegeben",
+    "publishConfirm": {
+      "title": "Diesen Hinweis zur Veröffentlichung freigeben?",
+      "message": "{{packageId}} {{version}} wird bei der nächsten Veröffentlichung des signierten Hinweis-Feeds aufgenommen. Jede Breeze-Installation, die den Feed abruft, hält diese Version dann zurück. Für die Veröffentlichung muss weiterhin der Feed-Workflow ausgeführt werden."
     }
   }
 }

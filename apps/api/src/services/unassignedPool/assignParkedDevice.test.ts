@@ -69,7 +69,7 @@ vi.mock('../../jobs/deviceGroupJobs', () => ({ requestDeviceGroupReevaluation: v
 vi.mock('../agentOrgRateLimit', () => ({ invalidateOrgDeviceCount: vi.fn(async () => undefined) }));
 vi.mock('../devicePolicyCache', () => ({ invalidateDevicePolicyCaches: vi.fn(async () => undefined) }));
 vi.mock('../redis', () => ({ getRedis: vi.fn(() => ({ redis: true })) }));
-vi.mock('../../routes/agentWs', () => ({ disconnectAgent: vi.fn(() => 'disconnected') }));
+vi.mock('../agentRouting', () => ({ disconnect: vi.fn(() => 'closed') }));
 vi.mock('../deviceIdentityCollisionAlert', () => ({
   raiseDeviceIdentityCollisionAlert: vi.fn(async () => { calls.push(`alert:${ctx.stack.join('>')}`); return 'alert'; }),
 }));
@@ -77,6 +77,14 @@ vi.mock('../auditEvents', () => ({ writeAuditEvent: vi.fn() }));
 vi.mock('../../jobs/peripheralJobs', () => ({ schedulePeripheralPolicyDevice: vi.fn(async () => 'job') }));
 vi.mock('../sentry', () => ({ captureException: vi.fn() }));
 vi.mock('../ticketLinkMoveNotes', () => ({ scheduleTicketLinkRemovalNotes: vi.fn() }));
+// #8318 §9 (wave H): the technician-triage switch, read under the holding-area lock.
+vi.mock('./holdingAreaAccess', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./holdingAreaAccess')>();
+  return {
+    ...actual,
+    readHoldingAreaTechnicianAccess: vi.fn(async () => { calls.push('technicianSwitch'); return false; }),
+  };
+});
 
 import {
   assignParkedDevice,
@@ -103,10 +111,11 @@ import { captureException } from '../sentry';
 import { scheduleTicketLinkRemovalNotes } from '../ticketLinkMoveNotes';
 import { invalidateOrgDeviceCount } from '../agentOrgRateLimit';
 import { invalidateDevicePolicyCaches } from '../devicePolicyCache';
-import { disconnectAgent } from '../../routes/agentWs';
+import { disconnect as disconnectAgent } from '../agentRouting';
 import { raiseDeviceIdentityCollisionAlert } from '../deviceIdentityCollisionAlert';
 import { writeAuditEvent } from '../auditEvents';
 import { db } from '../../db';
+import { readHoldingAreaTechnicianAccess } from './holdingAreaAccess';
 
 const PARTNER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const OTHER_PARTNER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -206,14 +215,15 @@ beforeEach(() => {
       removedTicketLinks: [],
       expiredElevationRequests: 0,
       removedConfigPolicyAssignments: [],
+      endedAdmissions: [],
     };
   });
 });
 
 describe('assignParkedDevice', () => {
-  it('refuses a caller who is not a full partner admin, before any transaction', async () => {
+  it('refuses a partner user with no org access, before any transaction', async () => {
     const result = await assignParkedDevice({
-      actor: { auth: { ...auth, partnerOrgAccess: 'selected' }, partnerId: PARTNER, allowedSiteIds: undefined },
+      actor: { auth: { ...auth, partnerOrgAccess: 'none' }, partnerId: PARTNER, allowedSiteIds: undefined },
       item: { deviceId: DEVICE, targetOrgId: TARGET_ORG, targetSiteId: TARGET_SITE },
       stepUp: { grantId: GRANT, binding },
       audit: request,
@@ -288,6 +298,7 @@ describe('assignParkedDevice', () => {
       linkGroupDissolved: false, currencyGuard: null, alertChildRewrite: null,
       customFieldRehome: { rehomed: 0, dropped: 0 }, removedTicketLinks: removed, expiredElevationRequests: 0,
       removedConfigPolicyAssignments: [],
+      endedAdmissions: [],
     }));
     await single();
     expect(scheduleTicketLinkRemovalNotes).toHaveBeenCalledWith(removed);
@@ -300,6 +311,7 @@ describe('assignParkedDevice', () => {
       linkGroupDissolved: false, currencyGuard: null, alertChildRewrite: null,
       customFieldRehome: { rehomed: 0, dropped: 0 }, removedTicketLinks: [], expiredElevationRequests: 0,
       removedConfigPolicyAssignments: removedAssignments,
+      endedAdmissions: [],
     }));
     await single();
     expect(writeAuditEvent).toHaveBeenCalledWith(request, expect.objectContaining({
@@ -525,8 +537,8 @@ describe('assignParkedDevicesBulk', () => {
     expect(out.ok && out.results.map((r) => (r.ok ? 'ok' : r.code))).toEqual(['ASSIGNMENT_FAILED', 'ok']);
   });
 
-  it('refuses a caller who is not a full partner admin', async () => {
-    const out = await assignParkedDevicesBulk({ actor: { auth: { ...auth, partnerOrgAccess: 'selected' }, partnerId: PARTNER, allowedSiteIds: undefined }, items, stepUp: { grantId: GRANT, binding: bulkBinding }, audit: request });
+  it('refuses a partner user with no org access', async () => {
+    const out = await assignParkedDevicesBulk({ actor: { auth: { ...auth, partnerOrgAccess: 'none' }, partnerId: PARTNER, allowedSiteIds: undefined }, items, stepUp: { grantId: GRANT, binding: bulkBinding }, audit: request });
     expect(out).toEqual({ ok: false, code: 'PARTNER_WIDE_WRITE_DENIED' });
     expect(consumeStepUpGrant).not.toHaveBeenCalled();
   });
@@ -570,6 +582,15 @@ describe('assignParkedDevice — refusals raised by the move engine', () => {
   });
 });
 
+describe('assignParkedDevice — agentRouting', () => {
+  it('uses agentRouting', async () => {
+    expect(await single()).toMatchObject({ ok: true });
+    expect(disconnectAgent).toHaveBeenCalledWith(
+      `agent-${DEVICE.slice(0, 4)}`, 4040, 'device assigned to an organization, reconnecting',
+    );
+  });
+});
+
 describe('assignParkedDevice — post-commit work never turns a committed assignment into a failure', () => {
   it('single: a throwing post-commit effect still answers ok', async () => {
     vi.mocked(disconnectAgent).mockImplementationOnce(() => { throw new Error('socket registry down'); });
@@ -577,7 +598,7 @@ describe('assignParkedDevice — post-commit work never turns a committed assign
   });
 
   it('bulk: a throwing post-commit effect still reports the moved device as assigned', async () => {
-    vi.mocked(disconnectAgent).mockImplementationOnce(() => { throw new Error('socket registry down'); });
+    vi.mocked(disconnectAgent).mockRejectedValueOnce(new Error('socket registry down'));
     const out = await assignParkedDevicesBulk({
       actor: { auth, partnerId: PARTNER, allowedSiteIds: undefined },
       items: [
@@ -644,5 +665,107 @@ describe('network isolation assignment refusals', () => {
       { ok: false, deviceId: DEVICE, code: 'isolation_unresolved' },
       { ok: true, deviceId: DEVICE_2 },
     ] });
+  });
+});
+
+describe('assignParkedDevice — technicians limited to selected orgs (#8318 §9)', () => {
+  const technician = {
+    ...auth,
+    partnerOrgAccess: 'selected',
+    accessibleOrgIds: [TARGET_ORG],
+    user: { id: 'user-2', email: 'tech@example.com' },
+  };
+  const asTechnician = (overrides: Record<string, unknown> = {}) => single({
+    actor: { auth: technician, partnerId: PARTNER, allowedSiteIds: undefined },
+    ...overrides,
+  });
+
+  it('switch off: refused under the holding-area lock, before any device is locked or a grant spent', async () => {
+    const result = await asTechnician();
+    expect(result).toMatchObject({ ok: false, code: 'PARTNER_WIDE_WRITE_DENIED' });
+    expect(calls).toEqual(['partnerLock', 'technicianSwitch']);
+    expect(consumeStepUpGrant).not.toHaveBeenCalled();
+    expect(moveDeviceOrgInTransaction).not.toHaveBeenCalled();
+  });
+
+  it('switch on: assigns into an org they reach, and the audit names the technician', async () => {
+    vi.mocked(readHoldingAreaTechnicianAccess).mockImplementation(async () => { calls.push('technicianSwitch'); return true; });
+    const result = await asTechnician();
+    expect(result).toMatchObject({ ok: true, targetOrgId: TARGET_ORG });
+    expect(calls.slice(0, 3)).toEqual(['partnerLock', 'technicianSwitch', `deviceLock:${DEVICE}`]);
+    expect(readHoldingAreaTechnicianAccess).toHaveBeenCalledWith(PARTNER, expect.anything());
+    expect(ledgerRows[0]).toMatchObject({ assignedByUserId: 'user-2', toOrgId: TARGET_ORG });
+    await vi.waitFor(() => expect(writeAuditEvent).toHaveBeenCalled());
+    expect(writeAuditEvent).toHaveBeenCalledWith(request, expect.objectContaining({
+      action: 'device.parked.assigned',
+      resourceId: DEVICE,
+      actorId: 'user-2',
+      orgId: TARGET_ORG,
+      details: expect.objectContaining({ actorRole: 'technician', toOrgId: TARGET_ORG }),
+    }));
+  });
+
+  it('switch on: an org they do not reach is TARGET_ORG_ACCESS_DENIED, and nothing is spent', async () => {
+    vi.mocked(readHoldingAreaTechnicianAccess).mockResolvedValue(true);
+    const result = await asTechnician({
+      actor: { auth: { ...technician, accessibleOrgIds: ['77777777-7777-4777-8777-777777777777'] }, partnerId: PARTNER, allowedSiteIds: undefined },
+    });
+    expect(result).toMatchObject({ ok: false, code: 'TARGET_ORG_ACCESS_DENIED' });
+    expect(consumeStepUpGrant).not.toHaveBeenCalled();
+    expect(moveDeviceOrgInTransaction).not.toHaveBeenCalled();
+    expect(ledgerRows).toHaveLength(0);
+  });
+
+  it('a technician acting on another partner is refused before any transaction', async () => {
+    const result = await asTechnician({ actor: { auth: technician, partnerId: OTHER_PARTNER, allowedSiteIds: undefined } });
+    expect(result).toMatchObject({ ok: false, code: 'PARTNER_WIDE_WRITE_DENIED' });
+    expect(db.transaction).not.toHaveBeenCalled();
+  });
+
+  it('a full partner admin never reads the switch', async () => {
+    await single();
+    expect(readHoldingAreaTechnicianAccess).not.toHaveBeenCalled();
+  });
+
+  it('bulk: the switch is re-read per item, and turning it off stops the rest of the batch', async () => {
+    let on = true;
+    vi.mocked(readHoldingAreaTechnicianAccess).mockImplementation(async () => { const v = on; on = false; return v; });
+    const out = await assignParkedDevicesBulk({
+      actor: { auth: technician, partnerId: PARTNER, allowedSiteIds: undefined },
+      items: [
+        { deviceId: DEVICE, targetOrgId: TARGET_ORG, targetSiteId: TARGET_SITE },
+        { deviceId: DEVICE_2, targetOrgId: TARGET_ORG, targetSiteId: TARGET_SITE },
+      ],
+      stepUp: { grantId: GRANT, binding: { ...binding, operation: 'parked_device_assign_bulk' } },
+      audit: request,
+    });
+    expect(out).toMatchObject({ ok: true, results: [
+      { ok: true, deviceId: DEVICE },
+      { ok: false, deviceId: DEVICE_2, code: 'PARTNER_WIDE_WRITE_DENIED' },
+    ] });
+  });
+
+  it('bulk: an item into an org they do not reach is refused alone; each assigned item is audited', async () => {
+    vi.mocked(readHoldingAreaTechnicianAccess).mockResolvedValue(true);
+    const OTHER_ORG = '77777777-7777-4777-8777-777777777777';
+    vi.mocked(steps.lockTargetOrg).mockImplementation(async (_tx, id) => targetOrg({ id }));
+    const out = await assignParkedDevicesBulk({
+      actor: { auth: technician, partnerId: PARTNER, allowedSiteIds: undefined },
+      items: [
+        { deviceId: DEVICE, targetOrgId: OTHER_ORG, targetSiteId: TARGET_SITE },
+        { deviceId: DEVICE_2, targetOrgId: TARGET_ORG, targetSiteId: TARGET_SITE },
+      ],
+      stepUp: { grantId: GRANT, binding: { ...binding, operation: 'parked_device_assign_bulk' } },
+      audit: request,
+    });
+    expect(out).toMatchObject({ ok: true, results: [
+      { ok: false, deviceId: DEVICE, code: 'TARGET_ORG_ACCESS_DENIED' },
+      { ok: true, deviceId: DEVICE_2 },
+    ] });
+    await vi.waitFor(() => expect(writeAuditEvent).toHaveBeenCalledTimes(1));
+    expect(writeAuditEvent).toHaveBeenCalledWith(request, expect.objectContaining({
+      resourceId: DEVICE_2, actorId: 'user-2', orgId: TARGET_ORG,
+      details: expect.objectContaining({ actorRole: 'technician', method: 'bulk' }),
+    }));
   });
 });

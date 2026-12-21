@@ -1,406 +1,234 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  ChevronDown,
-  ChevronRight,
-  Loader2,
-  Search,
-  Shield,
-  ShieldOff,
-} from "lucide-react";
-import {
-  formatNumber,
-  friendlyFetchError,
-  widthPercentClass,
-} from "@/lib/utils";
-import { errorKindOf, throwIfNotOk, type LoadErrorKind } from "@/lib/httpError";
-import { fetchWithAuth } from "@/stores/auth";
+import { useCallback, useMemo, useState } from "react";
+import type { TFunction } from "i18next";
+import type { FilterCondition, FilterFieldDefinition } from "@breeze/shared";
+import { CircleDashed, CircleHelp, Shield, ShieldOff } from "lucide-react";
+import { formatNumber, widthPercentClass } from "@/lib/utils";
+import type { DeviceRow } from "../../lib/deviceList/types";
 import AccessDenied from "../shared/AccessDenied";
-import { FilterSelect } from "../shared/FilterSelect";
+import type { ListColumn } from "../shared/list/types";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
-type FirewallProfile = {
-  name: string;
-  enabled: boolean | null;
-  inboundPolicy: string;
-  outboundPolicy: string;
-};
-type FirewallDevice = {
-  deviceId: string;
-  deviceName: string;
-  os: string;
-  // null = unknown: the agent's collector failed or never reported (#8252).
-  // The API sends no profiles and a null rulesCount for it.
-  firewallEnabled: boolean | null;
-  profiles: FirewallProfile[];
-  rulesCount: number | null;
-};
-type Summary = {
-  total: number;
-  enabled: number;
-  disabled: number;
-  unknown?: number;
-  coveragePercent: number;
-};
-type Pagination = {
-  page: number;
-  limit: number;
-  total: number;
-  totalPages: number;
-};
+import {
+  Blank,
+  Pill,
+  SecurityDeviceList,
+  osQuickFilters,
+  quickFilter,
+  securityFilterField,
+  securityReportFilterField,
+  securityStatusOf,
+  useListAccessDenied,
+} from "./securityDeviceList";
+import { NOT_REPORTED_CONDITION, percentOf, reportingDevices, useSecurityTiles, type TileConditions } from "./securityTiles";
+
+type T = TFunction<"security">;
+
+/** Preference key of the list. */
+export const FIREWALL_LIST_ID = "security.firewall";
+const LIST_TEST_ID = "firewall-list";
+
+/**
+ * "Unknown" (#14388): a device that sent a security report without a firewall
+ * reading. The server never matches a device with no report on a report value,
+ * so this is not "Not reported".
+ */
+export const FIREWALL_UNKNOWN_CONDITION: FilterCondition = { field: "securityStatus.firewallEnabled", operator: "isNull", value: "" };
+
+/**
+ * The tiles (#13852), one counts request: the list's total and the conditions
+ * of the Enabled, Disabled, Unknown and Not reported quick filters, which add
+ * up to the total (#14388).
+ */
+export const FIREWALL_TILES = {
+  total: null,
+  enabled: { field: "securityStatus.firewallEnabled", operator: "equals", value: true },
+  disabled: { field: "securityStatus.firewallEnabled", operator: "equals", value: false },
+  unknown: FIREWALL_UNKNOWN_CONDITION,
+  notReported: NOT_REPORTED_CONDITION,
+} satisfies TileConditions<string>;
+
+export const FIREWALL_DEFAULT_COLUMNS: readonly string[] = ["hostname", "os", "firewallEnabled"];
+
+/** The projection's firewall field; "is empty" is the Unknown reading. */
+export function firewallFilterFields(t: T): FilterFieldDefinition[] {
+  return [
+    securityFilterField("firewallEnabled", t("security:securityFirewallPage.firewall"), "nullableBoolean"),
+    securityReportFilterField(t),
+  ];
+}
+
+/**
+ * Whether the firewall is on, sorted on the server by the projection's key. A
+ * report without a reading is Unknown (#14388); a device with no report stays
+ * blank. The old table's profiles and rule count are not carried by the
+ * projection and are not shown.
+ */
+export function firewallColumns(t: T): ListColumn<DeviceRow>[] {
+  return [
+    {
+      id: "firewallEnabled",
+      label: t("security:securityFirewallPage.firewall"),
+      sortKey: "securityStatus.firewallEnabled",
+      card: "subtitle",
+      testId: "device-col-firewallEnabled",
+      exportProjection: { projection: 'securityStatus', field: 'firewallEnabled' },
+      exportValue: (row) => {
+        const enabled = securityStatusOf(row)?.firewallEnabled;
+        return enabled === undefined || enabled === null ? null : String(enabled);
+      },
+      cell: (row) => {
+        const status = securityStatusOf(row);
+        const enabled = status?.firewallEnabled;
+        const testId = `firewall-enabled-${row.id}`;
+        if (enabled === true) return <Pill tone="green" testId={testId}>{t("security:securityFirewallPage.enabled")}</Pill>;
+        if (enabled === false) return <Pill tone="red" testId={testId}>{t("security:securityFirewallPage.disabled")}</Pill>;
+        if (status?.reported) return <Pill tone="slate" testId={testId}>{t("security:securityFirewallPage.unknown")}</Pill>;
+        return <Blank testId={testId} />;
+      },
+    },
+  ];
+}
+
 export default function FirewallPage() {
   const { t } = useTranslation("security");
-  const [devices, setDevices] = useState<FirewallDevice[]>([]);
-  const [summary, setSummary] = useState<Summary>({
-    total: 0,
-    enabled: 0,
-    disabled: 0,
-    coveragePercent: 0,
-  });
-  const [pagination, setPagination] = useState<Pagination>({
-    page: 1,
-    limit: 50,
-    total: 0,
-    totalPages: 1,
-  });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
-  const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
-  const [osFilter, setOsFilter] = useState("");
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const abortRef = useRef<AbortController | null>(null);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(search), 300);
-    return () => clearTimeout(timer);
-  }, [search]);
-  const fetchData = useCallback(
-    async (page = 1) => {
-      setError(undefined);
-      setErrorKind("none");
-      setLoading(true);
-      abortRef.current?.abort();
-      const controller = new AbortController();
-      abortRef.current = controller;
-      try {
-        const params = new URLSearchParams({ page: String(page), limit: "50" });
-        if (debouncedSearch) params.set("search", debouncedSearch);
-        if (statusFilter) params.set("status", statusFilter);
-        if (osFilter) params.set("os", osFilter);
-        const res = await fetchWithAuth(`/security/firewall?${params}`, {
-          signal: controller.signal,
-        });
-        // HttpError (not a bare Error) so a 403 survives the throw and the render
-        // can tell "you may not see this" from "this broke, try again" (#2472).
-        throwIfNotOk(res);
-        const json = await res.json();
-        if (!Array.isArray(json.data))
-          throw new Error(t("securityFirewallPage.invalidResponseFromServer"));
-        setDevices(json.data);
-        if (json.pagination) setPagination(json.pagination);
-        if (json.summary) setSummary(json.summary);
-      } catch (err) {
-        if (err instanceof DOMException && err.name === "AbortError") return;
-        console.error("[FirewallPage] fetch error:", err);
-        const kind = errorKindOf(err);
-        setErrorKind(kind);
-        // 'denied' renders AccessDenied, which supplies its own copy.
-        if (kind === "other") setError(friendlyFetchError(err));
-      } finally {
-        setLoading(false);
-      }
-    },
-    [debouncedSearch, statusFilter, osFilter],
+  const { summary, errorKind, error, loading, reload } = useSecurityTiles(FIREWALL_TILES, "FirewallPage");
+  const [listDenied, setListDenied] = useListAccessDenied();
+  const [listKey, setListKey] = useState(0);
+  const refresh = useCallback(() => {
+    reload();
+    setListKey((key) => key + 1);
+  }, [reload]);
+
+  const columns = useMemo(() => firewallColumns(t), [t]);
+  const filterFields = useMemo(() => firewallFilterFields(t), [t]);
+  const quickFilters = useMemo(
+    () => [
+      quickFilter("firewall-enabled", t("securityFirewallPage.enabled"), {
+        field: "securityStatus.firewallEnabled",
+        operator: "equals",
+        value: true,
+      }),
+      quickFilter("firewall-disabled", t("securityFirewallPage.disabled"), {
+        field: "securityStatus.firewallEnabled",
+        operator: "equals",
+        value: false,
+      }),
+      {
+        ...quickFilter("firewall-unknown", t("securityFirewallPage.unknown"), FIREWALL_UNKNOWN_CONDITION),
+        activeLabel: t("securityFirewallPage.unknownFilterChip"),
+      },
+      ...osQuickFilters({
+        windows: t("securityFirewallPage.windows"),
+        macos: t("securityFirewallPage.macos"),
+        linux: t("securityFirewallPage.linux"),
+      }),
+    ],
+    [t],
   );
-  useEffect(() => {
-    fetchData();
-    return () => abortRef.current?.abort();
-  }, [fetchData]);
-  const toggleExpand = (id: string) => {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-  if (loading && devices.length === 0) {
+
+  const header = (withRefresh: boolean) => (
+    <SecurityPageHeader
+      title={t("securityFirewallPage.firewallStatus")}
+      subtitle={t("securityFirewallPage.networkProtectionAcrossAllDevices")}
+      loading={withRefresh ? loading : undefined}
+      onRefresh={withRefresh ? refresh : undefined}
+    />
+  );
+
+  // A 403 is terminal for this user: stop before the summary tiles, whose zeros
+  // would tell someone who may not see the data that 0 devices are covered. (#2472)
+  if (errorKind === "denied" || listDenied) {
     return (
       <div className="space-y-6">
-        <SecurityPageHeader
-          title={t("securityFirewallPage.firewallStatus")}
-          subtitle={t("securityFirewallPage.networkProtectionAcrossAllDevices")}
-        />
-        <div className="flex items-center justify-center py-20">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-        </div>
-      </div>
-    );
-  }
-  // A 403 is terminal for this user — a retry hits the same permission gate. Stop
-  // before the summary tiles: falling through would paint the zeroed `summary`
-  // default and tell someone who may not see the data that 0 devices are
-  // covered. Fabricated zeros are worse than an error. (#2472)
-  if (errorKind === "denied") {
-    return (
-      <div className="space-y-6">
-        <SecurityPageHeader
-          title={t("securityFirewallPage.firewallStatus")}
-          subtitle={t("securityFirewallPage.networkProtectionAcrossAllDevices")}
-        />
+        {header(false)}
         <AccessDenied testId="security-firewall-denied" />
       </div>
     );
   }
-  // On a 500/network failure (errorKind "other") the summary is still the zeroed
-  // initial state — show an em dash instead of fabricated zeros. A genuinely
-  // empty 200 tenant keeps its real 0s. Mirrors AntivirusPage (#2485).
-  const hasData = errorKind !== "other";
-  const stat = (value: number) => (hasData ? formatNumber(value) : "—");
-  return (
-    <div className="space-y-6">
-      <SecurityPageHeader
-        title={t("securityFirewallPage.firewallStatus")}
-        subtitle={t("securityFirewallPage.networkProtectionAcrossAllDevices")}
-        loading={loading}
-        onRefresh={() => fetchData(pagination.page)}
-      />
 
-      <div className="grid gap-4 sm:grid-cols-4">
+  // Until the tiles load, and after they fail, a tile shows an em dash,
+  // never a fabricated 0 (#2485).
+  const stat = (value: number | undefined) => (summary && value !== undefined ? formatNumber(value) : "—");
+  // Coverage of the devices that sent a report: "Not reported" stands beside it.
+  const coveragePercent = summary ? percentOf(summary.enabled, reportingDevices(summary)) : 0;
+  return (
+    <div className="space-y-6" data-testid="firewall-page">
+      {header(true)}
+
+      <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
         <SecurityStatCard
           icon={Shield}
           label={t("securityFirewallPage.totalDevices")}
-          value={stat(summary.total)}
+          testId="firewall-stat-total"
+          value={stat(summary?.total)}
         />
         <SecurityStatCard
           icon={Shield}
           label={t("securityFirewallPage.enabled")}
-          value={stat(summary.enabled)}
-          variant={hasData ? "success" : "default"}
+          testId="firewall-stat-enabled"
+          value={stat(summary?.enabled)}
+          variant={summary ? "success" : "default"}
         />
         <SecurityStatCard
           icon={ShieldOff}
           label={t("securityFirewallPage.disabled")}
-          value={stat(summary.disabled)}
-          variant={hasData ? "danger" : "default"}
+          testId="firewall-stat-disabled"
+          value={stat(summary?.disabled)}
+          variant={summary ? "danger" : "default"}
+        />
+        <SecurityStatCard
+          icon={CircleHelp}
+          label={t("securityFirewallPage.unknown")}
+          testId="firewall-stat-unknown"
+          value={stat(summary?.unknown)}
+        />
+        <SecurityStatCard
+          icon={CircleDashed}
+          label={t("security:securityDeviceList.notReported")}
+          testId="firewall-stat-not-reported"
+          value={stat(summary?.notReported)}
         />
         <SecurityStatCard
           icon={Shield}
           label={t("securityFirewallPage.coverage")}
-          value={hasData ? `${summary.coveragePercent}%` : "—"}
-          variant={
-            hasData ? (summary.coveragePercent >= 90 ? "success" : "warning") : "default"
-          }
+          testId="firewall-stat-coverage"
+          value={summary ? `${coveragePercent}%` : "—"}
+          variant={summary ? (coveragePercent >= 90 ? "success" : "warning") : "default"}
         />
       </div>
 
-      {/* Hide the coverage bar on a failed read — an empty (0%-width) bar reads
-          as "0% coverage", the same fabricated all-clear as the zeroed tiles. */}
-      {hasData && (
+      {/* No bar without a summary: an empty (0%-width) bar reads as "0% coverage". */}
+      {summary && (
         <div className="h-3 w-full rounded-full bg-muted">
-          <div
-            className={`h-3 rounded-full bg-sky-500 ${widthPercentClass(summary.coveragePercent)}`}
-          />
+          <div className={`h-3 rounded-full bg-sky-500 ${widthPercentClass(coveragePercent)}`} />
         </div>
       )}
 
       {error && (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-center">
+        <div
+          role="alert"
+          data-testid="firewall-summary-error"
+          className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-center"
+        >
           <p className="text-sm text-destructive">{error}</p>
         </div>
       )}
 
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-        <div className="relative w-full lg:w-64">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <input
-            type="search"
-            placeholder={t("securityFirewallPage.searchDevices")}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-          />
-        </div>
-        <FilterSelect
-          label={t("securityFirewallPage.statusFilterLabel")}
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="h-10"
-        >
-          <option value="">{t("securityFirewallPage.allStatuses")}</option>
-          <option value="enabled">{t("securityFirewallPage.enabled")}</option>
-          <option value="disabled">{t("securityFirewallPage.disabled")}</option>
-        </FilterSelect>
-        <FilterSelect
-          label={t("securityFirewallPage.osFilterLabel")}
-          value={osFilter}
-          onChange={(e) => setOsFilter(e.target.value)}
-          className="h-10"
-        >
-          <option value="">{t("securityFirewallPage.allOS")}</option>
-          <option value="windows">{t("securityFirewallPage.windows")}</option>
-          <option value="macos">{t("securityFirewallPage.macos")}</option>
-          <option value="linux">{t("securityFirewallPage.linux")}</option>
-        </FilterSelect>
-      </div>
-
-      <div className="overflow-x-auto rounded-lg border bg-card shadow-xs">
-        <table className="min-w-full divide-y">
-          <thead className="bg-muted/40">
-            <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <th className="px-4 py-3 w-8" />
-              <th className="px-4 py-3">{t("securityFirewallPage.device")}</th>
-              <th className="px-4 py-3">{t("securityFirewallPage.os")}</th>
-              <th className="px-4 py-3">
-                {t("securityFirewallPage.firewall")}
-              </th>
-              <th className="px-4 py-3 text-right">
-                {t("securityFirewallPage.rules")}
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {devices.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={5}
-                  className="px-4 py-8 text-center text-sm text-muted-foreground"
-                >
-                  {t("securityFirewallPage.noDevicesFound")}
-                </td>
-              </tr>
-            ) : (
-              devices.map((d) => {
-                const isExpanded = expanded.has(d.deviceId);
-                return (
-                  <tr key={d.deviceId} className="group">
-                    <td colSpan={5} className="p-0">
-                      <div
-                        className="flex cursor-pointer items-center transition hover:bg-muted/40"
-                        onClick={() => toggleExpand(d.deviceId)}
-                      >
-                        <div className="px-4 py-3 w-8">
-                          {isExpanded ? (
-                            <ChevronDown className="h-4 w-4 text-muted-foreground" />
-                          ) : (
-                            <ChevronRight className="h-4 w-4 text-muted-foreground" />
-                          )}
-                        </div>
-                        <div className="flex-1 px-4 py-3 text-sm font-medium">
-                          {d.deviceName}
-                        </div>
-                        <div className="px-4 py-3 text-sm capitalize text-muted-foreground">
-                          {d.os}
-                        </div>
-                        <div className="px-4 py-3">
-                          {d.firewallEnabled === null ? (
-                            <span className="inline-flex rounded-full border bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground">
-                              {t("securityFirewallPage.unknown")}
-                            </span>
-                          ) : d.firewallEnabled ? (
-                            <span className="inline-flex rounded-full border bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-700 border-emerald-500/30">
-                              {t("securityFirewallPage.enabled")}
-                            </span>
-                          ) : (
-                            <span className="inline-flex rounded-full border bg-red-500/15 px-2 py-0.5 text-xs font-semibold text-red-700 border-red-500/30">
-                              {t("securityFirewallPage.disabled")}
-                            </span>
-                          )}
-                        </div>
-                        <div className="px-4 py-3 text-right text-sm text-muted-foreground">
-                          {d.rulesCount ?? "—"}
-                        </div>
-                      </div>
-                      {isExpanded && (
-                        <div className="border-t bg-muted/20 px-12 py-3">
-                          <table className="w-full text-sm">
-                            <thead>
-                              <tr className="text-left text-xs font-semibold uppercase text-muted-foreground">
-                                <th className="pb-2">
-                                  {t("securityFirewallPage.profile")}
-                                </th>
-                                <th className="pb-2">
-                                  {t("securityFirewallPage.status")}
-                                </th>
-                                <th className="pb-2">
-                                  {t("securityFirewallPage.inbound")}
-                                </th>
-                                <th className="pb-2">
-                                  {t("securityFirewallPage.outbound")}
-                                </th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {d.profiles.map((p) => (
-                                <tr key={p.name}>
-                                  <td className="py-1 font-medium">{p.name}</td>
-                                  <td className="py-1">
-                                    {p.enabled === null ? (
-                                      <span className="text-muted-foreground">
-                                        {t("securityFirewallPage.unknown")}
-                                      </span>
-                                    ) : p.enabled ? (
-                                      <span className="text-emerald-600">
-                                        {t("securityFirewallPage.active")}
-                                      </span>
-                                    ) : (
-                                      <span className="text-red-600">
-                                        {t("securityFirewallPage.inactive")}
-                                      </span>
-                                    )}
-                                  </td>
-                                  <td className="py-1 capitalize text-muted-foreground">
-                                    {p.inboundPolicy}
-                                  </td>
-                                  <td className="py-1 capitalize text-muted-foreground">
-                                    {p.outboundPolicy}
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {pagination.totalPages > 1 && (
-        <div className="flex items-center justify-between">
-          <p className="text-sm text-muted-foreground">
-            {t("securityFirewallPage.pageOf", {
-              page: pagination.page,
-              totalPages: pagination.totalPages,
-            })}
-          </p>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              disabled={pagination.page <= 1}
-              onClick={() => fetchData(pagination.page - 1)}
-              className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50"
-            >
-              {t("securityFirewallPage.previous")}
-            </button>
-            <button
-              type="button"
-              disabled={pagination.page >= pagination.totalPages}
-              onClick={() => fetchData(pagination.page + 1)}
-              className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50"
-            >
-              {t("securityFirewallPage.next")}
-            </button>
-          </div>
-        </div>
-      )}
+      <SecurityDeviceList
+        listId={FIREWALL_LIST_ID}
+        label={t("securityFirewallPage.firewallStatus")}
+        columns={columns}
+        defaultColumns={FIREWALL_DEFAULT_COLUMNS}
+        filterFields={filterFields}
+        quickFilters={quickFilters}
+        refreshKey={listKey}
+        onDevicesChanged={reload}
+        onAccessDenied={setListDenied}
+        emptyText={t("securityFirewallPage.noDevicesFound")}
+        testId={LIST_TEST_ID}
+      />
     </div>
   );
 }

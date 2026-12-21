@@ -128,7 +128,8 @@
     "findings": "Bulgular",
     "impact": "Etki",
     "aiKnowledgeSources": "Bilgi kaynakları",
-    "wispLockedServer": "Wisp, Breeze Cloud üzerinde çalışır. Bu sunucuda kullanılamaz."
+    "wispLockedServer": "Wisp, Breeze Cloud üzerinde çalışır. Bu sunucuda kullanılamaz.",
+    "patchAdvisories": "Yama bildirimleri"
   },
   "documentTitles": {
     "dashboard": "Kontrol Paneli",
@@ -270,6 +271,23 @@
       "searchPlaceholder": "Saat dilimlerini arayın…",
       "noResults": "Eşleşen saat dilimi yok",
       "invalidStored": "“{{value}}” tanınan bir saat dilimi değil. Listeden birini seçin; siz bunu yapana kadar bu ayar kaydedilemez."
+    },
+    "sortableTh": {
+      "ascending": "Artan",
+      "descending": "Azalan",
+      "sortBy": "Şuna göre sırala: {{label}}",
+      "sortByWithDirection": "Şuna göre sırala: {{label}}, {{direction}}"
+    },
+    "siteScope": {
+      "label": "Site filtresi: {{name}}",
+      "loading": "Site yükleniyor…",
+      "remove": "Site filtresini kaldır",
+      "forbidden": "Bu siteye erişiminiz yok",
+      "notFound": "Bu site bulunamadı",
+      "error": "Bu site yüklenemedi",
+      "mismatch": "{{site}}, {{orgName}} içinde değil",
+      "mismatchAll": "{{site}}, seçili organizasyonda değil",
+      "noRows": "Bu organizasyonun listesini görmek için site filtresini kaldırın."
     }
   },
   "dashboard": {
@@ -335,6 +353,17 @@
         "site": "Site",
         "page": "Sayfa"
       }
+    },
+    "groups": {
+      "title": "Cihaz grupları",
+      "empty": "Takip ettiğiniz cihaz gruplarını burada gösterin.",
+      "emptyAction": "Cihaz gruplarını aç",
+      "remove": "Kontrol panelinden kaldır",
+      "otherOrgs_one": "Diğer kuruluşlarda {{count}} tane daha",
+      "otherOrgs_other": "Diğer kuruluşlarda {{count}} tane daha",
+      "evaluated": "Değerlendirildi: {{time}}",
+      "loadFailed": "Bu grupların cihaz sayıları yüklenemedi.",
+      "saveFailed": "Kontrol paneliniz güncellenemedi."
     },
     "alerts": {
       "title": "Son Uyarılar",
@@ -510,10 +539,12 @@
       "noGroups": "Kullanılabilir cihaz grubu yok",
       "deviceCount": "{{count}} cihazlar",
       "dynamic": "Dinamik",
-      "refusedGroup": "Hedef olarak kullanılamaz: bu grubun kuralları cihazın kendisinin bildirdiği alanlara dayanıyor ({{fields}}).",
       "savedGroupNotSelected": "\"{{name}}\" cihaz grubu olarak kaydedildi ancak seçilmedi: hedef hâlâ bu filtre.",
       "unavailableGroup": "Burada hedef olarak kullanılamaz (grup {{id}}). Kaldırmak için işaretini kaldırın.",
-      "savedGroupNotPartnerWide": "Burada yalnızca iş ortağı genelindeki cihaz grupları hedef olabilir."
+      "savedGroupNotPartnerWide": "Burada yalnızca iş ortağı genelindeki cihaz grupları hedef olabilir.",
+      "conditionRequired": "En az bir filtre koşulu ekleyin veya başka bir hedef seçin.",
+      "conditionIncompleteNext": "Devam etmeden önce \"{{field}}\" koşulunu tamamlayın veya kaldırın.",
+      "conditionGroupEmptyNext": "Devam etmeden önce boş koşul grubuna bir koşul ekleyin veya grubu kaldırın."
     },
     "preview": {
       "title": "Eşleşen Cihazlar",
@@ -525,28 +556,28 @@
       "noMatches": "Mevcut filtre kriterleriyle eşleşen cihaz yok"
     },
     "operators": {
-      "equals": "eşittir",
-      "notEquals": "eşit değil",
+      "equals": "şudur",
+      "notEquals": "şu değildir",
       "greaterThan": "büyüktür",
       "greaterThanOrEquals": "büyük veya eşittir",
-      "lessThan": "daha az",
+      "lessThan": "küçüktür",
       "lessThanOrEquals": "küçük veya eşittir",
       "contains": "içerir",
       "notContains": "içermiyor",
       "startsWith": "ile başlar",
       "endsWith": "ile biter",
       "matches": "normal ifadeyle eşleşir",
-      "in": "bunlardan biri",
-      "notIn": "bunlardan biri değil",
+      "in": "şunlardan biridir",
+      "notIn": "şunların hiçbiri değildir",
       "hasAny": "aşağıdakilerden herhangi birine sahip",
       "hasAll": "hepsine sahip",
       "isEmpty": "boş",
       "isNotEmpty": "boş değil",
-      "isNull": "boş",
-      "isNotNull": "boş değil",
-      "before": "öncedir",
-      "after": "peşinde",
-      "between": "arasındadır",
+      "isNull": "null",
+      "isNotNull": "null değil",
+      "before": "öncesi",
+      "after": "sonrası",
+      "between": "arasında",
       "withinLast": "sonuncu içinde",
       "notWithinLast": "sonuncusu içinde değil",
       "below": "daha düşük",
@@ -563,6 +594,9 @@
       "hostnameExample": "örneğin, srv-web-01",
       "softwareExample": "örneğin Chrome",
       "enterValue": "Değeri girin",
+      "selectValue": "Bir değer seçin",
+      "unknownGroup": "Bilinmeyen grup",
+      "unknownSite": "Bilinmeyen site",
       "units": {
         "minutes": "dakika",
         "hours": "saat",
@@ -574,7 +608,47 @@
         "decommissioned": "Çıkarıldı"
       },
       "softwareName": "Yazılım adı",
-      "softwareVersion": "Yazılım sürümü"
+      "softwareVersion": "Yazılım sürümü",
+      "watchdogStatus": {
+        "connected": "Bağlı",
+        "failover": "Yük devretme"
+      }
+    },
+    "groupExecution": {
+      "skip": "Betikler, otomasyonlar ve yazılım dağıtımları bu grubu atlayacak.",
+      "skipFields": "Betikler, otomasyonlar ve yazılım dağıtımları bu grubu atlayacak: kuralı, cihazın kendisinin bildirdiği {{fields}} bilgisini kullanıyor.",
+      "skipFieldsReferenced": "Betikler, otomasyonlar ve yazılım dağıtımları bu grubu atlayacak: kurallarının başvurduğu bir grup, cihazın kendisinin bildirdiği {{fields}} bilgisini kullanıyor.",
+      "reasons": {
+        "unavailable": "Bu grup çözümlenemedi: artık yok veya burada görünmüyor.",
+        "unavailableReferenced": "Bu grubun kurallarının başvurduğu bir grup çözümlenemedi: artık yok veya aynı kuruluşta değil. Başvuruyu kaldırın veya aynı kuruluştaki bir gruba yönlendirin.",
+        "unavailableUnnamed": "Bu grup çözümlenemiyor: grubun kendisi veya kurallarının başvurduğu bir grup burada sizin için kullanılabilir değil. Kurallarının başvurduğu grupları gözden geçirin.",
+        "cycle": "Bu grubun kuralları, gruplardan birine geri dönen bir zincir oluşturuyor. Başvurulardan birini kaldırın.",
+        "limit": "Bu grubun kuralları, doğrudan veya başka gruplar üzerinden, bir hedefin izin verdiğinden fazla cihaz grubuna başvuruyor. Grupların birbirine başvurma derinliğini azaltın.",
+        "unexplainedMembers": "Bu grupta tanımının açıklamadığı üyeler var: kuralı olmayan bir dinamik grubu yeniden kaydedin veya statik gruptaki cihazları kaldırıp yeniden ekleyin.",
+        "unexplainedMembersReferenced": "Başvurulan bir grupta tanımının açıklamadığı üyeler var: kuralı olmayan bir dinamik grubu yeniden kaydedin veya statik gruptaki cihazları kaldırıp yeniden ekleyin.",
+        "unreadableRules": "Bu grubun kuralları okunamıyor. Grubu açın ve kurallarını yeniden kaydedin.",
+        "unreadableRulesReferenced": "Başvurulan bir grubun kuralları okunamıyor. O grubu açın ve kurallarını yeniden kaydedin."
+      },
+      "policy": {
+        "fields": "Bu grubun kuralı, cihazın kendisinin bildirdiği {{fields}} bilgisini kullanıyor.",
+        "fieldsReferenced": "Bu grubun kurallarının başvurduğu bir grup, cihazın kendisinin bildirdiği {{fields}} bilgisini kullanıyor.",
+        "skips_one": "{{features}} bu grubu atlayacak.",
+        "skips_other": "{{features}} bu grubu atlayacak.",
+        "applies_one": "{{features}} yine uygulanır.",
+        "applies_other": "{{features}} yine uygulanır."
+      },
+      "admissions": {
+        "runsOn_one": "{{count}} kabul edilmiş cihazda çalışır.",
+        "runsOn_other": "{{count}} kabul edilmiş cihazda çalışır.",
+        "runsOnNone": "Üyeler kabul edilene kadar 0 cihazda çalışır.",
+        "policyRunsOn_one": "Bu ilkedeki betikler ve otomasyonlar {{count}} kabul edilmiş cihazda çalışır.",
+        "policyRunsOn_other": "Bu ilkedeki betikler ve otomasyonlar {{count}} kabul edilmiş cihazda çalışır.",
+        "policyRunsOnNone": "Bu ilkedeki betikler ve otomasyonlar, üyeler kabul edilene kadar 0 cihazda çalışır.",
+        "policyPeripheral": "Bu ilkedeki Çevre Birimi Denetimi, bir cihaz kabul edildiğinde tamamen uygulanır. O zamana kadar yalnızca daha kısıtlayıcı olduğu cihaz sınıflarına uygulanır.",
+        "proposed_one": "{{count}} öneri kabul edilmedi.",
+        "proposed_other": "{{count}} öneri kabul edilmedi.",
+        "review": "İncele"
+      }
     }
   },
   "account": {
@@ -699,8 +773,8 @@
         "switched": "{{name}} olarak değiştirildi",
         "linkedOrgUnavailable": "Bağlantıdaki kuruluş kullanılamıyor. Bunun yerine geçerli seçiminiz gösteriliyor."
       },
-      "fleetView_one": "Filo görünümü \u00b7 {{count}} kuruluş",
-      "fleetView_other": "Filo görünümü \u00b7 {{count}} kuruluş",
+      "fleetView_one": "Filo görünümü · {{count}} kuruluş",
+      "fleetView_other": "Filo görünümü · {{count}} kuruluş",
       "noSelection": "Kuruluşu seçin",
       "searchOrganizations": "Arama kuruluşları…",
       "noMatches": "Hiçbir kuruluş eşleşmiyor",
@@ -728,6 +802,7 @@
       "ai": "Breeze AI",
       "aiTitle": "Breeze AI (⌘⇧A)",
       "help": "Yardım ve dokümanlar",
+      "ticketReply": "Bilet yanıtı",
       "helpTitle": "Yardım ve Belgeler (Cmd+Shift+H)",
       "theme": "Tema",
       "themeOptions": {
@@ -804,9 +879,16 @@
       },
       "numberHint": "Açmak için {{mod}}1–9",
       "thisCustomerOnly": "Yalnızca bu müşteri",
-      "partnerWide": "Tüm iş ortağı"
+      "partnerWide": "Tüm iş ortağı",
+      "siteTabs": {
+        "policies": "Yapılandırma Politikaları",
+        "details": "Ayrıntılar"
+      }
     },
     "notifications": {
+      "replyToast": {
+        "open": "Aç"
+      },
       "title": "Bildirimler",
       "ariaUnread": "Bildirimler, {{count}} okunmamış",
       "ariaUnread_one": "Bildirimler, {{count}} okunmamış",
@@ -2225,7 +2307,10 @@
         "empty": {
           "title": "Filo temiz",
           "noMatchesTitle": "Eşleşen bulgu yok",
-          "body": "Şu anda bu filtrelerle eşleşen bulgu yok."
+          "body": "Şu anda bu filtrelerle eşleşen bulgu yok.",
+          "orgTitle": "{{name}} için bulgu yok",
+          "orgTitleNameless": "Bu kuruluşun bulgusu yok",
+          "bodyClean": "Şu anda açık veya onaylanmış bulgu yok."
         },
         "errors": {
           "loadFailed": "Filo bulguları yüklenemedi",
@@ -2249,9 +2334,8 @@
         "membersHeading": "Etkilenen cihazlar",
         "membersEmpty": "Bu bulgu için hiçbir üye cihaz kaydedilmemiştir.",
         "table": {
-          "device": "Cihaz",
           "source": "Kaynak",
-          "lastSeen": "Son görülme"
+          "memberLastSeen": "Bulguda son görülme"
         },
         "runsHeading": "Düzeltme geçmişi",
         "runsEmpty": "Bu bulgu için henüz herhangi bir düzeltme yapılmadı.",
@@ -2284,6 +2368,11 @@
         },
         "resolutionReasons": {
           "sourceCleared": "temel sinyal temizlendi"
+        },
+        "sourceKinds": {
+          "metric_anomaly_episode": "Metrik anomalisi",
+          "log_correlation": "Günlük korelasyonu",
+          "device_reliability": "Cihaz güvenilirliği"
         }
       },
       "FixPicker": {
@@ -2861,6 +2950,44 @@
       "saving": "Kaydediliyor…",
       "saved": "MCP araç listesi kaydedildi",
       "saveFailed": "MCP araç listesi kaydedilemedi"
+    },
+    "onedrive": {
+      "presetLabel": "OneDrive durumu bildiren",
+      "empty": "Henüz OneDrive durumu bildiren cihaz yok. Bir yapılandırma ilkesinde OneDrive Helper özelliğini etkinleştirin ve cihazlarınıza atayın — ilke uygulandıktan sonraki ilk heartbeat'te bildirirler.",
+      "tiles": {
+        "devicesReporting": "Bildiren cihazlar",
+        "devicesWithState": "OneDrive durumu olan cihazlar",
+        "ofReporting": "bildiren {{total}} cihazdan",
+        "devicesWithDrift": "bağlama sapması olan cihazlar"
+      },
+      "columns": {
+        "signIn": "Oturum",
+        "filesOnDemand": "İsteğe Bağlı Dosyalar",
+        "kfm": "Bilinen Klasörü Taşıma",
+        "mounted": "Bağlı",
+        "entitled": "Yetkili",
+        "drift": "Sapma",
+        "lastReported": "Son bildirim"
+      },
+      "values": {
+        "signedIn": "Oturum açık",
+        "notSignedIn": "Oturum açık değil",
+        "on": "Açık",
+        "off": "Kapalı",
+        "noFolders": "Klasör yok",
+        "redirected": "{{redirected}}/{{total}} yönlendirildi"
+      },
+      "filters": {
+        "kfmProtected": "KFM korumalı",
+        "kfmGap": "KFM açığı",
+        "hasDrift": "Sapması var",
+        "kfmFolders": "Bildirilen KFM klasörleri",
+        "kfmRedirected": "Yönlendirilen KFM klasörleri"
+      },
+      "driftReasons": {
+        "not_mounted": "Bağlı değil",
+        "not_mounted_ambiguous": "Bağlı değil (birden fazla kitaplık bu ada sahip)"
+      }
     }
   },
   "whatsNew": {
@@ -2967,5 +3094,111 @@
   },
   "inheritChoice": {
     "inherit": "Devral — {{value}} ({{source}})"
+  },
+  "list": {
+    "selection": {
+      "selectPage": "Bu sayfadaki tümünü seç",
+      "selectRow": "{{name}} öğesini seç",
+      "selectAllMatching": "Eşleşen {{formatted}} satırın tümünü seç",
+      "selectAllMatching_one": "Eşleşen {{formatted}} satırı seç",
+      "selectAllMatching_other": "Eşleşen {{formatted}} satırın tümünü seç",
+      "pageSelected": "Bu sayfadaki {{formatted}} satırın tümü seçili.",
+      "pageSelected_one": "Bu sayfadaki {{formatted}} satır seçili.",
+      "pageSelected_other": "Bu sayfadaki {{formatted}} satırın tümü seçili.",
+      "clear": "Seçimi temizle",
+      "announceSelected": "{{formatted}} seçili",
+      "announceSelected_one": "{{formatted}} seçili",
+      "announceSelected_other": "{{formatted}} seçili",
+      "announceAllMatching": "Eşleşen {{formatted}} satırın tümü seçildi",
+      "announceCleared": "Filtre değiştiği için seçim temizlendi"
+    },
+    "bulk": {
+      "toolbarLabel": "Toplu eylemler",
+      "more": "Diğer toplu eylemler",
+      "overCap": "{{action}} en fazla {{max}} satıra uygulanabilir; {{eligible}} satır uygun. Filtreyi daraltın.",
+      "belowMin": "{{action}} için en az {{min}} uygun satır gerekir.",
+      "noneEligible": "{{action}} seçili satırların hiçbirine uygulanamaz.",
+      "skipped": "Seçili {{selected}} satırdan {{skipped}} tanesi atlanacak.",
+      "mixedOrg": "Seçim birden fazla kuruluşu kapsıyor.",
+      "unavailable": "Toplu eylemler liste yüklenene kadar kullanılamaz.",
+      "counting": "Uygun satırlar sayılıyor…",
+      "countFailed": "Uygun satır sayısı yüklenemedi. Seçimi temizleyip yeniden seçin."
+    },
+    "row": {
+      "actionsHeader": "Satır eylemleri",
+      "menuLabel": "{{name}} için eylemler"
+    },
+    "columns": {
+      "trigger": "Sütunlar",
+      "title": "Sütunlar",
+      "searchLabel": "Sütunları filtrele",
+      "searchPlaceholder": "Sütunları filtrele…",
+      "noMatches": "“{{query}}” ile eşleşen sütun yok",
+      "shown": "Gösterilenler, sırasıyla",
+      "hidden": "Gizlenenler",
+      "showColumn": "{{column}} sütununu göster",
+      "hideColumn": "{{column}} sütununu gizle",
+      "alwaysShown": "Her zaman gösterilir",
+      "moveUp": "{{column}} sütununu yukarı taşı",
+      "moveDown": "{{column}} sütununu aşağı taşı",
+      "reset": "Varsayılanlara sıfırla"
+    },
+    "pager": {
+      "label": "Sayfalama",
+      "range": "{{from}}–{{to}} / {{total}}",
+      "pageOnly": "Sayfa {{page}}",
+      "first": "İlk sayfa",
+      "previous": "Önceki sayfa",
+      "next": "Sonraki sayfa",
+      "last": "Son sayfa",
+      "goTo": "Sayfa {{page}}",
+      "pageSize": "Sayfa başına satır"
+    },
+    "states": {
+      "loading": "Yükleniyor…",
+      "emptyTitle": "Henüz burada bir şey yok",
+      "noMatchTitle": "Eşleşen sonuç yok",
+      "noMatchDescription": "Başka bir filtre veya arama deneyin.",
+      "clearFilters": "Filtreleri temizle",
+      "errorTitle": "Liste yüklenemedi",
+      "retry": "Yeniden dene",
+      "timeoutTitle": "Listenin yüklenmesi çok uzun sürdü",
+      "timeoutDescription": "Filtreyi daraltın veya yeniden deneyin.",
+      "orgRequiredTitle": "Bir kuruluş seçin",
+      "orgRequiredDescription": "Bu liste aynı anda tek bir kuruluşu gösterir. Sayfanın üstündeki kuruluş seçiciyle birini seçin."
+    },
+    "sort": {
+      "label": "Sıralama ölçütü",
+      "none": "Varsayılan sıra",
+      "optionAsc": "{{column}}, artan",
+      "optionDesc": "{{column}}, azalan",
+      "refused": "Liste burada bu şekilde sıralanamıyor, bu yüzden varsayılan sırasıyla gösteriliyor."
+    },
+    "preset": {
+      "locked": "Bu filtre listenin bir parçasıdır ve kaldırılamaz."
+    },
+    "preferences": {
+      "saveFailed": "Liste ayarlarınız kaydedilemedi. Bu tarayıcıda saklanıyor."
+    },
+    "actionFailed": "İşlem tamamlanamadı.",
+    "bulkResult": {
+      "succeeded": "{{formatted}} değiştirildi",
+      "succeeded_one": "{{formatted}} değiştirildi",
+      "succeeded_other": "{{formatted}} değiştirildi",
+      "partial": "{{total}} öğeden {{changed}} tanesi değiştirildi",
+      "nothingChanged": "Hiçbir şey değişmedi: tüm öğeler zaten bu şekilde ayarlıydı",
+      "skippedReason": "{{formatted}} atlandı: {{reason}}",
+      "skippedReason_one": "{{formatted}} atlandı: {{reason}}",
+      "skippedReason_other": "{{formatted}} atlandı: {{reason}}",
+      "skipped": "{{formatted}} atlandı",
+      "skipped_one": "{{formatted}} atlandı",
+      "skipped_other": "{{formatted}} atlandı",
+      "failed": "{{formatted}} değiştirilemedi",
+      "failed_one": "{{formatted}} değiştirilemedi",
+      "failed_other": "{{formatted}} değiştirilemedi",
+      "unchanged": "{{formatted}} zaten bu şekilde ayarlı",
+      "unchanged_one": "{{formatted}} zaten bu şekilde ayarlı",
+      "unchanged_other": "{{formatted}} zaten bu şekilde ayarlı"
+    }
   }
 }

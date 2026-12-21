@@ -21,6 +21,7 @@ vi.mock('../db/schema', () => ({
     orgId: 'devices.orgId',
     siteId: 'devices.siteId',
     hostname: 'devices.hostname',
+    displayName: 'devices.displayName',
     status: 'devices.status',
     osType: 'devices.osType',
   },
@@ -84,6 +85,15 @@ vi.mock('../services/permissions', () => ({
   // allowedSiteIds) always pass; otherwise the site must be in the allowlist.
   canAccessSite: (perms: any, siteId: string) =>
     !perms?.allowedSiteIds || perms.allowedSiteIds.includes(siteId),
+}));
+
+// Which devices a policy covers now is the compliance resolver's (integration
+// covered). Here it covers whatever the route asks about, or the two fixture
+// devices for the implicit path, unless a test narrows it.
+const remediationCoveredDeviceIds = vi.hoisted(() => vi.fn<(policyId: string, restrictTo?: readonly string[]) => Promise<string[]>>());
+vi.mock('../services/softwarePolicyRemediationPreview', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/softwarePolicyRemediationPreview')>()),
+  remediationCoveredDeviceIds,
 }));
 
 import {
@@ -328,9 +338,32 @@ describe('POST /:id/remediate — site scope', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(scheduleSoftwareRemediation).mockResolvedValue(1 as any);
+    remediationCoveredDeviceIds.mockImplementation(async (_policyId, restrictTo) =>
+      restrictTo ? [...restrictTo] : [DEVICE_ALLOWED, DEVICE_DENIED]);
     mockComplianceUpdate();
     app = new Hono();
     app.route('/software-policies', softwarePoliciesRoutes);
+  });
+
+  it('schedules only the explicitly named devices the policy covers, and counts the rest as notCovered', async () => {
+    setAuth();
+    mockPolicyLookup();
+    // Both devices are in the caller's org; the policy covers one of them.
+    mockExplicitDeviceSelect([{ id: DEVICE_ALLOWED }, { id: DEVICE_DENIED }]);
+    remediationCoveredDeviceIds.mockImplementation(async (_policyId, restrictTo) =>
+      (restrictTo ?? []).filter((id) => id === DEVICE_ALLOWED));
+
+    const res = await app.request(`/software-policies/${POLICY_ID}/remediate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceIds: [DEVICE_ALLOWED, DEVICE_DENIED] }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(remediationCoveredDeviceIds).toHaveBeenCalledWith(POLICY_ID, [DEVICE_ALLOWED, DEVICE_DENIED]);
+    expect(vi.mocked(scheduleSoftwareRemediation)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(scheduleSoftwareRemediation).mock.calls[0]![1]).toEqual([DEVICE_ALLOWED]);
+    expect(await res.json()).toMatchObject({ deviceIds: [DEVICE_ALLOWED], notCovered: 1 });
   });
 
   it('denies the batch when an explicit deviceId is outside the caller site allowlist (403)', async () => {
@@ -778,6 +811,22 @@ describe('GET /violations — site scope', () => {
     expect(rendered).not.toContain(SITE_DENIED);
   });
 
+  it('selects the device display name next to the hostname from the joined devices row (#14589)', async () => {
+    mockViolationsSelect([
+      { device: { id: DEVICE_ALLOWED, hostname: 'allowed-device', displayName: 'Front desk' }, compliance: { id: 'compliance-1' } },
+    ], []);
+
+    const res = await app.request('/software-policies/violations', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token' },
+    });
+
+    expect(res.status).toBe(200);
+    const fields = vi.mocked(db.select).mock.calls.at(-1)![0] as { device: Record<string, unknown> };
+    expect(fields.device.hostname).toBe('devices.hostname');
+    expect(fields.device.displayName).toBe('devices.displayName');
+  });
+
   it('keeps unrestricted violation reads unchanged with no site predicate', async () => {
     const whereArgs: unknown[] = [];
     mockViolationsSelect([
@@ -1063,5 +1112,215 @@ describe('software policies generated from a security_agents link are read-only 
     expect(JSON.stringify(await res.json())).toMatch(/managedByLinkId/);
     expect(db.select).not.toHaveBeenCalled();
     expect(db.insert).not.toHaveBeenCalled();
+  });
+});
+
+// ───────────── permittedOnly is an allowlist-only rule key (#7947) ─────────────
+
+describe('permittedOnly rule key is allowlist-only (#7947)', () => {
+  const PARTNER_ID = '99999999-9999-4999-8999-999999999999';
+  const ORG_ID = '11111111-1111-1111-1111-111111111111';
+  const POLICY_ID = '22222222-2222-2222-2222-222222222222';
+
+  let app: Hono;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(db.select).mockReset();
+    vi.mocked(db.insert).mockReset();
+    vi.mocked(db.transaction).mockReset();
+    vi.mocked(authMiddleware).mockImplementation((c: any, next: any) => {
+      c.set('auth', {
+        scope: 'partner',
+        orgId: null,
+        partnerId: PARTNER_ID,
+        partnerOrgAccess: 'all',
+        accessibleOrgIds: [ORG_ID],
+        canAccessOrg: (orgId: string) => orgId === ORG_ID,
+        orgCondition: () => undefined,
+        user: { id: 'user-123', email: 'test@example.com' },
+      });
+      c.set('permissions', { permissions: [{ resource: '*', action: '*' }] });
+      return next();
+    });
+    app = new Hono();
+    app.route('/', softwarePoliciesRoutes);
+  });
+
+  function mockStoredPolicy(row: Record<string, unknown>) {
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          limit: vi.fn().mockReturnValue(lockableRows([{
+            id: POLICY_ID, partnerId: null, name: 'Default Allowlist', isActive: true,
+            enforceMode: false, remediationOptions: null, managedByLinkId: null,
+            ...row,
+          }])),
+        }),
+      }),
+    } as any);
+  }
+
+  function mockInsertEcho() {
+    const insertValues = vi.fn((values: any) => ({
+      returning: vi.fn().mockResolvedValue([{ id: POLICY_ID, ...values }]),
+    }));
+    vi.mocked(db.insert).mockReturnValue({ values: insertValues } as any);
+    return insertValues;
+  }
+
+  it.each([
+    ['partner-wide', { ownerScope: 'partner' }],
+    ['org', { orgId: ORG_ID }],
+  ])('create blocklist with permittedOnly is 400 SOFTWARE_RULE_KEY_MODE_MISMATCH (%s)', async (_shape, owner) => {
+    const insertValues = mockInsertEcho();
+    const res = await app.request('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...owner,
+        name: 'Fleet blocklist',
+        mode: 'blocklist',
+        rules: { software: [{ name: 'BitTorrent' }, { name: 'Zoom', permittedOnly: true }] },
+      }),
+    });
+
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.code).toBe('SOFTWARE_RULE_KEY_MODE_MISMATCH');
+    expect(body.issues).toEqual([{ index: 1, key: 'permittedOnly' }]);
+    expect(typeof body.error).toBe('string');
+    expect(insertValues).not.toHaveBeenCalled();
+  });
+
+  it('create audit with permittedOnly false is accepted (only a true value is mode-only)', async () => {
+    const insertValues = mockInsertEcho();
+    const res = await app.request('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ownerScope: 'partner',
+        name: 'Audit',
+        mode: 'audit',
+        rules: { software: [{ name: 'Zoom', permittedOnly: false }] },
+      }),
+    });
+    expect(res.status).toBe(201);
+    expect(insertValues).toHaveBeenCalled();
+  });
+
+  it('update mode to blocklist on a policy whose stored rules carry permittedOnly is 400', async () => {
+    mockStoredPolicy({
+      orgId: ORG_ID,
+      mode: 'allowlist',
+      rules: { software: [{ name: 'Chrome' }, { name: 'Zoom', permittedOnly: true }], allowUnknown: false },
+    });
+
+    const res = await app.request(`/${POLICY_ID}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'blocklist' }),
+    });
+
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.code).toBe('SOFTWARE_RULE_KEY_MODE_MISMATCH');
+    expect(body.issues).toEqual([{ index: 1, key: 'permittedOnly' }]);
+    expect(db.transaction).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it('update rules with permittedOnly on a stored blocklist (no mode in body) is 400', async () => {
+    mockStoredPolicy({
+      orgId: null,
+      partnerId: PARTNER_ID,
+      mode: 'blocklist',
+      rules: { software: [{ name: 'BitTorrent' }], allowUnknown: false },
+    });
+
+    const res = await app.request(`/${POLICY_ID}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rules: { software: [{ name: 'Zoom', permittedOnly: true }] } }),
+    });
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).code).toBe('SOFTWARE_RULE_KEY_MODE_MISMATCH');
+    expect(db.transaction).not.toHaveBeenCalled();
+  });
+
+  it('a rename is not refused for a mode-only key already stored under another mode', async () => {
+    mockStoredPolicy({
+      orgId: ORG_ID,
+      mode: 'blocklist',
+      rules: { software: [{ name: 'Zoom', permittedOnly: true }], allowUnknown: false },
+    });
+
+    const res = await app.request(`/${POLICY_ID}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Renamed' }),
+    });
+
+    expect(res.status).not.toBe(400);
+    const body = await res.json().catch(() => ({}));
+    expect(body.code).not.toBe('SOFTWARE_RULE_KEY_MODE_MISMATCH');
+  });
+
+  it('a saved allowlist keeps permittedOnly and literalName', async () => {
+    const insertValues = mockInsertEcho();
+    const res = await app.request('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        orgId: ORG_ID,
+        name: 'Default Allowlist',
+        mode: 'allowlist',
+        rules: {
+          software: [
+            { name: 'Chrome' },
+            { name: 'Zoom', permittedOnly: true },
+            { name: 'Weird*Name', literalName: true },
+          ],
+        },
+      }),
+    });
+
+    expect(res.status).toBe(201);
+    expect(insertValues).toHaveBeenCalledWith(expect.objectContaining({
+      mode: 'allowlist',
+      rules: expect.objectContaining({
+        software: [
+          { name: 'Chrome' },
+          { name: 'Zoom', permittedOnly: true },
+          { name: 'Weird*Name', literalName: true },
+        ],
+      }),
+    }));
+  });
+
+  it('an update that switches mode to allowlist with permittedOnly rules is saved with the flag', async () => {
+    mockStoredPolicy({
+      orgId: ORG_ID,
+      mode: 'audit',
+      rules: { software: [{ name: 'Chrome' }], allowUnknown: false },
+    });
+    const set = vi.fn().mockReturnValue({
+      where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: POLICY_ID }]) }),
+    });
+    const tx = { update: vi.fn().mockReturnValue({ set }) };
+    vi.mocked(db.transaction).mockImplementationOnce(async (fn: any) => fn(tx));
+
+    const res = await app.request(`/${POLICY_ID}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'allowlist', rules: { software: [{ name: 'Zoom', permittedOnly: true }] } }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({
+      mode: 'allowlist',
+      rules: expect.objectContaining({ software: [{ name: 'Zoom', permittedOnly: true }] }),
+    }));
   });
 });

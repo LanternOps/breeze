@@ -79,6 +79,8 @@ import { getPartnersMe } from '../../lib/api/partnersMe';
 import { SERVICE_MANAGEMENT_MODES, useOrgStore, type ServiceManagementMode } from '../../stores/orgStore';
 import { navItemHref } from '../../lib/navGates';
 import { useToolSourcesGate, useFlowsGate, usePreAssignmentGate, useAiOperatorTasksGate } from '../../stores/featuresStore';
+import { useHoldingAreaTriage } from '../../lib/holdingAreaAccess';
+import { hasPermission } from '../../lib/permissions';
 import { useAutopayEnabled } from '../../lib/autopayVisibility';
 import { isNavGateVisible, type NavGateContext } from '../../lib/navGates';
 import { SETTINGS_CATALOG, sidebarSettingsEntries, type SettingsGroup } from '../../lib/settingsCatalog';
@@ -208,6 +210,13 @@ type NavItem = {
   ticketType?: TicketType;
   // Stable e2e/test hook for entries that share a pathname.
   testId?: string;
+  /**
+   * A catch-all entry: every page under its path that has no entry of its own
+   * is reached through it, so it stays lit there (More settings, #6220). Any
+   * other entry that is the parent of entries in its section is that section's
+   * overview, lit on its own path only (#14388).
+   */
+  hub?: true;
   // Hidden unless the current user is a platform admin. Keeps cross-tenant
   // platform-operator nav (and its badge fetch) out of ordinary users' UI.
   platformAdminOnly?: boolean;
@@ -254,6 +263,8 @@ type NavItem = {
   requiresModule?: 'service_management';
   // Hidden unless the user may administer partner-wide state (see navGates.ts).
   requiresPartnerWideAdmin?: boolean;
+  // The holding area: full partner admins, or technicians while technician triage is on (see navGates.ts).
+  requiresHoldingArea?: boolean;
   // Additional permissions the user must all hold (see navGates.ts).
   alsoRequiredPermissions?: readonly PermissionGrant[];
   // #10135: the in-section heading this item sits under (declared once in the
@@ -395,7 +406,7 @@ export const navSections: NavSection[] = [
       { name: 'Sites', labelKey: 'nav.sites', href: '/settings/sites', icon: MapPin, testId: 'nav-sites', requiredPermission: { resource: 'sites', action: 'read' } },
       // Parked devices waiting for assignment — full partner admins only; the
       // pre-assignment routes also require devices:write and organizations:write.
-      { name: 'Unassigned Devices', labelKey: 'nav.unassignedDevices', href: '/devices/unassigned', icon: Inbox, partnerScopeOnly: true, requiresPreAssignment: true, requiresPartnerWideAdmin: true, requiredPermission: { resource: 'devices', action: 'write' }, alsoRequiredPermissions: [{ resource: 'organizations', action: 'write' }] },
+      { name: 'Unassigned Devices', labelKey: 'nav.unassignedDevices', href: '/devices/unassigned', icon: Inbox, partnerScopeOnly: true, requiresPreAssignment: true, requiresHoldingArea: true, requiredPermission: { resource: 'devices', action: 'write' } },
       { name: 'Config Policies', labelKey: 'nav.configPolicies', href: '/configuration-policies', icon: Layers, requiredPermission: { resource: 'devices', action: 'read' } },
       // Three distinct pages: /software is the catalog (Catalog + Deployments),
       // /software-inventory and /software-policies mount SoftwarePage (#7123).
@@ -521,7 +532,7 @@ export const navSections: NavSection[] = [
       // A `sidebarOnly` entry is a group hub (Settings → AI, #10135); it carries
       // its group so visibility can require a card in that group.
       ...sidebarSettingsEntries().map((entry) => (entry.sidebarOnly ? { ...entry, hubGroup: entry.group } : entry)),
-      { name: 'More settings', labelKey: 'nav.moreSettings', href: '/settings', icon: Settings },
+      { name: 'More settings', labelKey: 'nav.moreSettings', href: '/settings', icon: Settings, hub: true },
     ],
   },
   {
@@ -555,6 +566,8 @@ export const navSections: NavSection[] = [
       { name: 'Monitor Conversion', labelKey: 'nav.monitorConversion', href: '/admin/monitor-conversion', icon: ArrowRightLeft, platformAdminOnly: true },
       // #13604: switch a preview feature on for one partner.
       { name: 'Preview Features', labelKey: 'nav.previewFeatures', href: '/admin/preview-features', icon: FlaskConical, platformAdminOnly: true },
+      // #14129: platform review of instance patch advisories (candidates, activate, withdraw).
+      { name: 'Patch Advisories', labelKey: 'nav.patchAdvisories', href: '/admin/patch-advisories', icon: ShieldAlert, platformAdminOnly: true },
     ],
   },
 ];
@@ -660,6 +673,39 @@ function groupByHeading(items: NavItem[]): Array<{ heading?: NavHeadingId; items
 }
 
 // Determine which section a given href belongs to (for auto-expand)
+/**
+ * Each section's overview entry, by its path: an entry, not a `hub`, whose path
+ * is the parent of another entry's path in the same section (Security →
+ * Overview at `/security`, beside `/security/scans`). It is lit on its own path
+ * only, so a page under it with no entry of its own (`/security/encryption`)
+ * lights no entry; `sectionForPath` still opens its section (#14388). Any other
+ * entry keeps matching its child paths (a device record lights Devices).
+ */
+const hrefPath = (href: string): string => href.split('#')[0]!;
+export const sectionOverviewPaths: ReadonlyMap<string, string> = new Map(
+  navSections.flatMap((section) => {
+    const paths = section.items.map((item) => hrefPath(item.href));
+    return section.items
+      .filter((item) => !item.hub)
+      .map((item) => hrefPath(item.href))
+      .filter((path) => path !== '/' && paths.some((other) => other.startsWith(`${path}/`)))
+      .map((path) => [path, section.id] as const);
+  }),
+);
+
+/** The section whose overview entry is the nearest parent of `path`, when no entry matches it. */
+function sectionForPath(path: string): string | null {
+  let best: string | null = null;
+  let bestLen = -1;
+  for (const [overview, sectionId] of sectionOverviewPaths) {
+    if (path.startsWith(`${overview}/`) && overview.length > bestLen) {
+      best = sectionId;
+      bestLen = overview.length;
+    }
+  }
+  return best;
+}
+
 function sectionForHref(href: string): string | null {
   for (const section of navSections) {
     for (const item of section.items) {
@@ -829,6 +875,14 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
   const { enabled: toolSourcesEnabled } = useToolSourcesGate();
   const { enabled: flowsEnabled } = useFlowsGate();
   const { enabled: preAssignmentEnabled } = usePreAssignmentGate();
+  // #8318 §9: a technician sees the holding area only while the partner's
+  // technician triage is on, which only GET /pre-assignment/access knows.
+  const holdingAreaTriage = useHoldingAreaTriage(
+    preAssignmentEnabled
+      && jwtScope === 'partner'
+      && canManagePartnerWide === false
+      && hasPermission(permissions, 'devices', 'write'),
+  );
   const { enabled: aiOperatorTasksEnabled } = useAiOperatorTasksGate();
   // Hidden features the server previews (/config, loaded by the gates above).
   const previewFeatures = usePreviewFeatures();
@@ -1055,22 +1109,23 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
     const hashType = ticketTypeFromHash(currentHash);
     const candidates = extensionsSection ? [...allNavItems, ...extensionsSection.items] : allNavItems;
     for (const item of candidates) {
-      const hrefPath = item.href.split('#')[0];
+      const itemPath = hrefPath(item.href);
       let matches: boolean;
       if (item.activePaths) {
         matches = item.activePaths.some((p) => resolvedPath === p || resolvedPath.startsWith(p + '/'));
       } else if (item.ticketType) {
-        matches = resolvedPath === hrefPath && hashType === item.ticketType;
-      } else if (hrefPath === TICKETS_PATH) {
+        matches = resolvedPath === itemPath && hashType === item.ticketType;
+      } else if (itemPath === TICKETS_PATH) {
         matches = resolvedPath === TICKETS_PATH ? hashType === null : resolvedPath.startsWith(TICKETS_PATH + '/');
-      } else if (hrefPath === '/') {
-        matches = resolvedPath === '/';
+      } else if (itemPath === '/' || sectionOverviewPaths.has(itemPath)) {
+        // The home page, and a section's overview entry, are lit on their own path only.
+        matches = resolvedPath === itemPath;
       } else {
-        matches = resolvedPath === hrefPath || resolvedPath.startsWith(hrefPath + '/');
+        matches = resolvedPath === itemPath || resolvedPath.startsWith(itemPath + '/');
       }
       const matchLen = item.activePaths
         ? Math.max(...item.activePaths.map((p) => p.length))
-        : hrefPath.length;
+        : itemPath.length;
       if (matches && matchLen > bestLen) {
         best = item.href;
         bestLen = matchLen;
@@ -1081,13 +1136,14 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
 
   // Auto-expand: the section containing the active page should be expanded.
   // Falls back to the extensions section (not covered by the static
-  // `sectionForHref`) when the active href belongs to it.
+  // `sectionForHref`) when the active href belongs to it. A page with no entry
+  // under a section's overview opens that section (#14388).
   const activeSectionId = activeHref
     ? (sectionForHref(activeHref)
         ?? (extensionsSection && extensionsSection.items.some((item) => item.href === activeHref)
           ? extensionsSection.id
           : null))
-    : null;
+    : sectionForPath(resolvedPath);
 
   // --- Expanded sections state (with auto-expand for active page) ----------
   // Start empty to match server render; hydrate from localStorage in effect
@@ -1174,6 +1230,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
     wispEnabled,
     serviceManagementMode,
     canManagePartnerWide,
+    holdingAreaTriage,
     // Extension names from the validated `/extensions/<name>/…` nav hrefs.
     loadedExtensions: extensionNavLinks.map((link) => link.href.split('/')[2]).filter(Boolean),
     previewFeatures,
@@ -1511,11 +1568,14 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
       {/* Stable gutter only with labels: it stops the labels shifting when a
           section expands and a scrollbar appears. In the 64px icon rail it
           would eat ~15px of a 48px content box on classic scrollbars, pushing
-          the icons off-centre (see Sidebar.collapsedrail.test.tsx). */}
+          the icons off-centre (see Sidebar.collapsedrail.test.tsx).
+          `relative` makes the nav the containing block of the sr-only labels
+          inside it, so they scroll and clip with it instead of extending the
+          app frame below the window (#14038). */}
       <nav
         ref={navScrollRef}
         data-tour="sidebar-nav"
-        className="sidebar-nav flex-1 min-h-0 space-y-1 overflow-y-auto p-2"
+        className="sidebar-nav relative flex-1 min-h-0 space-y-1 overflow-y-auto p-2"
         style={{ scrollbarGutter: showLabels ? 'stable' : 'auto' }}
       >
         {renderTopLevelNav()}

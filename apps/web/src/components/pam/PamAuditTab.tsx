@@ -36,6 +36,8 @@ import {
   rowClass,
 } from './ui';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { DeviceCell } from '../shared/list';
+import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 
 const STATUS_OPTIONS: Array<ElevationStatus | ''> = [
   '',
@@ -365,7 +367,9 @@ export default function PamAuditTab({ liveTick }: { liveTick: number }) {
                   <td className={`${tdClass} whitespace-nowrap tabular-nums text-muted-foreground`}>
                     {formatDateTime(r.requestedAt)}
                   </td>
-                  <td className={`${tdClass} font-medium`}>{r.deviceHostname ?? r.deviceId}</td>
+                  <td className={`${tdClass} font-medium`}>
+                    <DeviceCell device={{ id: r.deviceId, name: deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId) }} showOrg={false} />
+                  </td>
                   <td className={tdClass}>{r.subjectUsername}</td>
                   <td className={`${tdClass} max-w-[280px]`}>
                     <div className="flex items-center gap-1.5">

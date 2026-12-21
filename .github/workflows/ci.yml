@@ -137,6 +137,8 @@ jobs:
       # or a comma list. Shadow: integration-test logs it, every file still runs.
       # `all` for every other event, and whenever the step fails.
       integration_suites: ${{ steps.suites.outputs.integration_suites || 'all' }}
+      # Diagnostic only. A synthetic PR merge can omit paths already on main.
+      suite_map_paths_sha256: ${{ steps.suites.outputs.suite_map_paths_sha256 }}
       # Docs-only PRs can break tests reading docs by path; the map declares them.
       # path_readers=true with an empty reader_tests list runs every mapped test.
       path_readers: ${{ steps.classify.outputs.path_readers }}
@@ -232,9 +234,20 @@ jobs:
             # The PR files API stops at 3000 files without saying so; a
             # truncated list could select a subset.
             echo "::warning title=Integration suites::The PR lists 3000 or more paths, the files API's cap, so every suite is selected."
-          elif ! suites=$(printf '%s\n' "${files}" | node .github/scripts/integration-suites.mjs select); then
-            echo "::warning title=Integration suites::The selector failed, so every suite is selected."
-            suites=all
+          else
+            if ! suites=$(printf '%s\n' "${files}" | node .github/scripts/integration-suites.mjs select); then
+              echo "::warning title=Integration suites::The selector failed, so every suite is selected."
+              suites=all
+            fi
+            # Compare the already-listed PR paths with the two checkout trees
+            # on API shard 1. Counting previous names rules out renames, too.
+            if [[ "${files}" == *".github/scripts/integration-suites.txt"* ]] &&
+               [[ "${PR_FILE_COUNT:-}" =~ ^[1-9][0-9]*$ ]] &&
+               (( $(printf '%s\n' "${files}" | wc -l) == PR_FILE_COUNT )) &&
+               digest=$(printf '%s\n' "${files}" | LC_ALL=C sort | shasum -a 256) &&
+               [[ "${digest}" =~ ^([0-9a-f]{64})[[:space:]] ]]; then
+              echo "suite_map_paths_sha256=${BASH_REMATCH[1]}" >> "${GITHUB_OUTPUT}"
+            fi
           fi
           # Only a well-formed value reaches GITHUB_OUTPUT.
           if [[ ! "${suites}" =~ ^(all|[a-z][a-z0-9-]*(,[a-z][a-z0-9-]*)*)$ ]]; then
@@ -245,6 +258,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_FILE_COUNT: ${{ github.event.pull_request.changed_files }}
 
       - name: Read the CI Gate's queue selection (W05)
         # W05 (#10749): the pinned CI Gate decides which jobs this entry may skip and
@@ -363,6 +377,10 @@ jobs:
         timeout-minutes: 10
         run: bash scripts/check-tunnel-site-routing.sh
 
+      - name: API slot routing (real Caddy)
+        timeout-minutes: 10
+        run: bash scripts/check-api-slot-routing.sh
+
       # The quickstart tells self-hosters to `cp .env.example .env` and bring the
       # stack up, so a BREEZE_VERSION whose images were never published breaks
       # every new install. The pin sat at 0.81.0 for ~25 releases (portal images
@@ -415,6 +433,14 @@ jobs:
           node scripts/check-tauri-versions.mjs
         timeout-minutes: 10
 
+      # #13656 W5p: the Postgres connection budget rule and the minimum reserve
+      # of console-serving processes. Renders the shipped compose file (and the
+      # multi-API test overlay) with Docker, so it also guards the default
+      # max_connections of 100.
+      - name: Test DB connection budget checker
+        run: node --test --test-timeout=300000 scripts/check-db-connection-budget.test.mjs
+        timeout-minutes: 10
+
       # The deploy runbook runs this checker against each hosted region's live
       # Caddyfile (#11647); keep it able to parse the current repo file.
       - name: Test Caddy route parity checker
@@ -465,6 +491,10 @@ jobs:
         run: node --test --test-timeout=300000 .github/scripts/ci-cache-policy.test.mjs
         timeout-minutes: 10
 
+      - name: Test integration runner setup
+        run: node --test --test-timeout=300000 .github/scripts/prepare-integration.test.mjs
+        timeout-minutes: 10
+
       - name: Test shard retry wrapper
         run: node --test --test-timeout=300000 .github/scripts/retry-shard.test.mjs
         timeout-minutes: 10
@@ -478,6 +508,10 @@ jobs:
       # Named integration suite map and its import evidence (W07b1, #10751).
       - name: Test integration suite map
         run: node --test --test-timeout=300000 .github/scripts/integration-suites.test.mjs
+        timeout-minutes: 10
+
+      - name: Test suite map area comparison
+        run: node --test --test-timeout=300000 .github/scripts/suite-map-shadow.test.mjs
         timeout-minutes: 10
 
       # Related-test narrowing of queue unit suites, shadow: the always list
@@ -513,6 +547,13 @@ jobs:
       # release.yml only runs for releases, so this is the PR-time check.
       - name: Test viewer Windows updater packaging
         run: node --test --test-timeout=300000 scripts/release/package-viewer-windows-updater.test.mjs
+        timeout-minutes: 10
+
+      # A custom Tauri WiX template whose [#file] reference crosses components
+      # fails ICE69 when light.exe links the MSI, and only release.yml builds
+      # MSIs, so the tag build was the first to see it (#14295).
+      - name: Test Tauri WiX template file references
+        run: node --test --test-timeout=300000 scripts/release/tauri-wix-file-refs.test.mjs
         timeout-minutes: 10
 
       # The classifier fast-tracks changes to OTHER workflow files (app=false), and
@@ -614,11 +655,8 @@ jobs:
     runs-on: ubuntu-latest
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.api == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-api,')
-    # ~2470 vitest files, import-time dominated, 26-34 min unsharded. Only the
-    # main `test:run` invocation below is split across shards (mirrors
-    # integration-test's sharding); every other named step here is a
-    # single-DB-independent contract check pinned to shard 1 so it still runs
-    # exactly once.
+    # Split the main Vitest run eight ways. Run the extra checks once each,
+    # spreading them across shards 1–3 so one runner doesn't carry all of them.
     strategy:
       fail-fast: false
       matrix:
@@ -672,6 +710,16 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      # Reuse the two trees fetched above. Compare against the actual path
+      # flags, then log the job IDs that a narrower area rule would omit.
+      - name: Suite map area comparison (shadow)
+        if: matrix.shard == 1 && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          SUITE_MAP_OBSERVED: ${{ toJSON(needs.changes.outputs) }}
+        run: node .github/scripts/suite-map-shadow.mjs "$GITHUB_EVENT_NAME" "$CI_BASE_SHA" HEAD
 
       - name: Test extension SDK
         if: matrix.shard == 1
@@ -740,7 +788,7 @@ jobs:
       # no effect, because Node/V8 cache the resolved zone at first Date/Intl
       # use within a process.
       - name: Run API tests (auth/SSO, pinned non-UTC TZ)
-        if: matrix.shard == 1
+        if: matrix.shard == 3
         env:
           TZ: America/Denver
         run: pnpm --filter=@breeze/api test:tz
@@ -761,7 +809,7 @@ jobs:
       # rather than the non-blocking smoke-test. Guards both the `:deviceId`-URL
       # coverage and the input-sourced/list-style detector against regressions.
       - name: Run site-scope coverage contract test
-        if: matrix.shard == 1
+        if: matrix.shard == 2
         run: pnpm --filter=@breeze/api test:site-scope-coverage
 
       # #4522 — invoiceService.issue.integration.test.ts and
@@ -808,7 +856,7 @@ jobs:
       # digest as that file; bump both together. The endpoint is the
       # container's bridge IP because the backup SSRF guard refuses loopback.
       - name: Run S3-compatibility smoke test (RustFS)
-        if: matrix.shard == 1
+        if: matrix.shard == 2
         run: |
           docker run -d --name rustfs -e RUSTFS_ACCESS_KEY=rustfsadmin -e RUSTFS_SECRET_KEY=rustfsadmin \
             rustfs/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
@@ -1475,6 +1523,7 @@ jobs:
 
       - name: Compile unsigned iOS simulator app
         working-directory: apps/mobile/ios
+        # Use the hosted Mac's three cores and skip the IDE index on this clean build.
         run: |
           set -o pipefail
           xcodebuild \
@@ -1484,7 +1533,9 @@ jobs:
             -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/breeze-ios-derived-data" \
-            -jobs 2 \
+            -jobs 3 \
+            -showBuildTimingSummary \
+            COMPILER_INDEX_STORE_ENABLE=NO \
             CODE_SIGNING_ALLOWED=NO \
             build 2>&1 | tee "$RUNNER_TEMP/breeze-ios-build.log"
 
@@ -2640,7 +2691,7 @@ jobs:
   test-agent-windows:
     name: Test Agent (Windows)
     runs-on: windows-latest
-    needs: [lint, changes]
+    needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.agent_code == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-agent-windows,')
     timeout-minutes: 20
     steps:
@@ -2835,11 +2886,15 @@ jobs:
       # GetVolumePathNameW and the system volume through the Windows directory;
       # its windows-tagged tests run only here. Its dependencies are x/sys and
       # gopsutil, no cgo.
+      # ./internal/backup/extsort (#13547 H2) is the external sort and the free-space
+      # and disk-full classification under the streaming file pass. Its Windows
+      # half (locking, GetDiskFreeSpaceEx, ERROR_DISK_FULL / quota codes) ran on no
+      # Windows runner before the pass became the default.
       - name: Run Windows Go tests
         working-directory: agent
         env:
           CGO_ENABLED: "0"
-        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/hpwarrantyobserve ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/volinfo ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/collectors/timesync ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./internal/wingetenv ./internal/agentfile ./cmd/breeze-watchdog
+        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/hpwarrantyobserve ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/volinfo ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/backup/extsort ./internal/collectors/timesync ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./internal/wingetenv ./internal/agentfile ./internal/bitlockerwmi ./internal/restartsuspend ./cmd/breeze-watchdog
 
       # The step above runs without -v, so a t.Skip is indistinguishable from a
       # pass in its output. That matters here more than usual: elevaccount's two
@@ -2919,6 +2974,31 @@ jobs:
           if ($windows -ne 6) { throw "expected 6 passing Windows trust tests, got $windows" }
           $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
           if ($passes -lt 40) { throw "expected at least 40 passing restore tests, got $passes - the -run filter no longer selects them" }
+
+      # Progressive seeding (#13547) starts only on Windows helpers, and no other
+      # job runs its tests there. Both packages also hold tests that were never
+      # run on Windows, so this step selects the seed tests. The checkpoint and
+      # slice tests belong to them under other names. seedinventory is the file
+      # inventory and runs whole. The counts guard against a rename that would
+      # leave the filter matching nothing.
+      - name: Run Windows backup seeding tests
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          # Collect both native exit codes even under pwsh's Stop preference.
+          $PSNativeCommandUseErrorActionPreference = $false
+          $failures = @()
+          foreach ($t in @(@('./internal/backup', 'Seed|^TestCheckpoint|^TestSlice', 125), @('./cmd/breeze-backup', 'Seed', 20), @('./internal/backup/seedinventory', '.', 38))) {
+            $out = go test $t[0] -run $t[1] -timeout 20m -v 2>&1
+            $exit = $LASTEXITCODE
+            $out | ForEach-Object { Write-Host $_ }
+            if ($exit -ne 0) { $failures += "go test $($t[0]) failed (exit $exit)" }
+            $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
+            if ($passes -lt $t[2]) { $failures += "only $passes seeding tests passed in $($t[0]), expected at least $($t[2])" }
+          }
+          if ($failures.Count) { throw ($failures -join "`n") }
 
       # The local backup store resolves every key through one root handle and
       # requires a private root. Its Windows behaviour (protected DACLs on the
@@ -3022,6 +3102,31 @@ jobs:
           $skips = @($out | Select-String -Pattern '^--- SKIP: Test').Count
           if ($skips -ne 0) { throw "$skips of the config owner/DACL tests SKIPPED - the runner token is not elevated, so the #7394 owner path has no live coverage here" }
           if ($passes -ne 24) { throw "expected exactly 24 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+
+      # #14048: Breeze Assist runs as the signed-in user and must be able to read
+      # its settings file and write its status file in its own session folder,
+      # and nobody else may. The TestWindowsSession* tests read the real access
+      # lists back, repeat Assist's file operations with a filtered token, and
+      # hold a real oplock; the code sets owners, so they need this elevated runner.
+      # Two more check that a PID from the status file is stopped only in the
+      # session that owns the file.
+      # The other names are the platform-neutral tests of the same write and
+      # read paths. internal/helper is not in the package list above because the
+      # rest of its tests have never been run on Windows.
+      - name: Run Windows Assist session folder tests (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          $out = go test ./internal/helper -run '^Test(WindowsSession|WindowsUntrustedReads|WriteSessionConfig|MigrateToSessions|ReadStatus|UntrustedReadsRefuseDirectory|RunInFolder|RemoveSessionFolders|PinProcess)' -count=1 -v 2>&1
+          $exit = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
+          $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
+          $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test').Count
+          if ($skips -ne 0) { throw "$skips of the Assist session folder tests SKIPPED" }
+          if ($passes -ne 38) { throw "expected exactly 38 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
 
       # #7629: a support session's executable and private folder are removed
       # after it exits, even when it still held files in the folder when it
@@ -3820,7 +3925,7 @@ jobs:
   # ─── Go agent race tests (broad) ──────────────────────────────────────
   # test-agent runs the suite CGO-off (no race detector). This job races the
   # ENTIRE agent tree so new concurrency-heavy packages are covered
-  # automatically without a hand-maintained list (~80s). The race detector
+  # automatically without a hand-maintained list. The race detector
   # requires CGO; it runs on macOS to match the repo's only cgo agent build
   # (build-agent darwin) — the linux agent is never cgo-built in CI, and the
   # concurrency logic under test is platform-independent. Windows-only
@@ -3830,11 +3935,12 @@ jobs:
     runs-on: macos-latest
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.agent_code == 'true'
-    # Room for a package retry (W1, #10744): "go test -race" measured 16.5 min
-    # median / 19.2 max, setup ≤ 2.1 min, across six CI runs 2026-10-29..30
-    # (macOS runners vary ~2×). 2 × 19.2 + 5 ≈ 43. retry-shard's
-    # --budget-minutes is this minus a 5-min setup allowance.
-    timeout-minutes: 50
+    # Room for a whole-run retry (W1, #10744). "go test -race" first attempts took
+    # 23.2 and 27.6 min on 2026-12-16 (16.5 median / 19.2 max in late October;
+    # macOS runners vary ~2×), and the 45-min budget refused both retries.
+    # 2 × 27.6 = 55.2, so a 60-min budget fits one (first attempt up to 30 min).
+    # retry-shard's --budget-minutes is this minus a 5-min setup allowance.
+    timeout-minutes: 65
     # The flaky ledger is read from the BASE commit, never the PR head
     # (retry-shard + flaky-ledger.mjs, W1 #10744). Empty for other events →
     # nothing quarantined.
@@ -3877,11 +3983,12 @@ jobs:
         working-directory: agent
         run: go mod download
 
-      # A failed shard re-runs once, uncached, via retry-shard (W1, #10744).
+      # Start the two slow yarascan packages early so they overlap other tests.
+      # Go runs each package once per attempt, even when both patterns match.
       - name: go test -race ./...
         env:
           CGO_LDFLAGS_ALLOW: '-weak_framework|ScreenCaptureKit'
-        run: CGO_ENABLED=1 node .github/scripts/retry-shard.mjs --runner go --go-dir agent --label agent-race --budget-minutes 45 -- go test -race -count=1 -timeout 20m ./...
+        run: CGO_ENABLED=1 node .github/scripts/retry-shard.mjs --runner go --go-dir agent --label agent-race --budget-minutes 60 -- go test -race -count=1 -timeout 20m ./internal/yarascan/... ./...
 
       # Retry wrapper report (W1, #10744): written only when attempt 1 failed.
       - name: Upload flake report
@@ -4294,42 +4401,8 @@ jobs:
       - name: Restore pnpm cache
         uses: ./.github/actions/restore-pnpm-cache
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Start test-stack containers
-        run: |
-          # #5892: `docker compose pull` can fail transiently with ECONNRESET
-          # from Docker Hub, reddening this job for reasons unrelated to the
-          # actual tests. Retry the pull with backoff, separately from `up
-          # -d`, so a flaky pull doesn't need the whole step to fail once
-          # before a rerun.
-          attempts=3
-          for attempt in $(seq 1 "${attempts}"); do
-            if docker compose -f docker-compose.test.yml pull; then
-              echo "Test-stack images pulled (attempt ${attempt})."
-              break
-            fi
-            if [ "${attempt}" -eq "${attempts}" ]; then
-              echo "::error::Failed to pull test-stack images after ${attempts} attempts — see the last attempt's output above. A repeated Docker Hub ECONNRESET/connection-reset is the known transient case this retry targets; any other error (e.g. a bad image tag or registry auth failure) means retrying will never help."
-              exit 1
-            fi
-            echo "::warning::docker compose pull failed (attempt ${attempt}/${attempts}); retrying in $((attempt * 10))s"
-            sleep $((attempt * 10))
-          done
-          docker compose -f docker-compose.test.yml up -d
-          timeout 60 bash -c 'until docker exec breeze-postgres-test pg_isready -U breeze_test -d breeze_test; do sleep 1; done'
-          timeout 60 bash -c 'until docker exec breeze-redis-test redis-cli ping | grep -q PONG; do sleep 1; done'
-
-      - name: Start second test stack
-        env:
-          COMPOSE_PROJECT_NAME: breeze-test-b
-          BREEZE_TEST_PG_PORT: '5434'
-          BREEZE_TEST_REDIS_PORT: '6381'
-          BREEZE_TEST_PG_CONTAINER: breeze-postgres-test-b
-          BREEZE_TEST_REDIS_CONTAINER: breeze-redis-test-b
-          BREEZE_TEST_NETWORK: breeze-test-network-b
-        run: docker compose -f docker-compose.test.yml up -d --wait --wait-timeout 60
+      - name: Install dependencies and start both test stacks
+        run: bash .github/scripts/prepare-integration.sh
 
       - name: Run integration tests
         env:
@@ -4732,8 +4805,12 @@ jobs:
           FORCE_HTTPS=false
           EOF
 
+      - name: Pull smoke dependencies
+        shell: bash
+        run: docker compose -f docker-compose.yml -f docker-compose.override.yml.ci config --format json | node scripts/smoke-pull.mjs
+
       - name: Start containers from shared images
-        run: docker compose -f docker-compose.yml -f docker-compose.override.yml.ci up --no-build -d
+        run: docker compose -f docker-compose.yml -f docker-compose.override.yml.ci up --no-build -d --pull never
 
       - name: Wait for API ready (DB + Redis)
         run: |
@@ -4981,7 +5058,8 @@ jobs:
   guided-setup-smoke:
     name: Guided Setup Smoke (self-host installer)
     runs-on: ubuntu-latest
-    needs: [lint, typecheck, changes, build-smoke-images]
+    # The installer consumes the images. CI Success checks lint and typecheck independently.
+    needs: [changes, build-smoke-images]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && (needs.changes.outputs.api == 'true' || needs.changes.outputs.web == 'true' || needs.changes.outputs.portal == 'true')
     continue-on-error: ${{ github.event_name == 'pull_request' }}
     timeout-minutes: 30
@@ -5036,14 +5114,17 @@ jobs:
           # first (as the guided smoke's own login() helper does) and carry it
           # through the login via a cookie jar.
           COOKIE_JAR=$(mktemp)
-          BOOTSTRAP_STATUS=$(curl -sk -o /dev/null -w '%{http_code}' -c "${COOKIE_JAR}" \
+          # Keep the actual localhost origin while using the host port Docker assigned after reboot.
+          CADDY_HTTPS=$(docker port breeze-caddy 443/tcp)
+          [[ "${CADDY_HTTPS}" =~ ^127\.0\.0\.1:[0-9]+$ ]] || exit 1
+          BOOTSTRAP_STATUS=$(curl --connect-to "localhost:443:${CADDY_HTTPS}" -sk -o /dev/null -w '%{http_code}' -c "${COOKIE_JAR}" \
             -H 'Origin: https://localhost' \
             -X POST https://localhost/api/v1/auth/browser-binding/bootstrap)
           if [ "${BOOTSTRAP_STATUS}" != "204" ]; then
             echo "ERROR: auth binding bootstrap failed with ${BOOTSTRAP_STATUS} (expected 204)"
             exit 1
           fi
-          LOGIN_BODY=$(curl -skf -X POST https://localhost/api/v1/auth/login \
+          LOGIN_BODY=$(curl --connect-to "localhost:443:${CADDY_HTTPS}" -skf -X POST https://localhost/api/v1/auth/login \
             -b "${COOKIE_JAR}" -c "${COOKIE_JAR}" \
             -H 'Content-Type: application/json' \
             -H 'Origin: https://localhost' \
@@ -5053,7 +5134,7 @@ jobs:
             exit 1
           }
           TOKEN=$(jq -er '.tokens.accessToken' <<<"${LOGIN_BODY}")
-          RESPONSE=$(curl -sk -o /tmp/guided-trust-response -w '%{http_code}' \
+          RESPONSE=$(curl --connect-to "localhost:443:${CADDY_HTTPS}" -sk -o /tmp/guided-trust-response -w '%{http_code}' \
             -X POST https://localhost/api/v1/remote/sessions \
             -H "Authorization: Bearer ${TOKEN}" \
             -H 'Content-Type: application/json' \

@@ -41,7 +41,7 @@ import { AgentModelNotAllowedError } from '../services/aiAgents/agentModelErrors
 // Resolves to the MOCKED class (vi.mock('../services/aiAgents/agentService')
 // below) — needed so a PATCH test can construct the exact instance
 // `updateAgentMock` rejects with.
-import { ModeNotAllowedForKindError } from '../services/aiAgents/agentService';
+import { ModeNotAllowedForKindError, UnknownToolCapabilityError } from '../services/aiAgents/agentService';
 import { TroubleshootAgentEditError } from '../services/aiAgents/troubleshootAgentEdit';
 
 const {
@@ -281,6 +281,14 @@ vi.mock('../services/aiAgents/agentService', () => ({
   ActPrerequisitesNotMetError,
   InvalidSupervisedActionKeysError,
   SupervisedKeysGrantOnlyError,
+  // Agent tool grants W2 (#13236) — faithful: mapError reads `.code` and `.unknown`.
+  UnknownToolCapabilityError: class UnknownToolCapabilityError extends Error {
+    readonly code = 'unknown_tool_capability';
+    constructor(public unknown: string[]) {
+      super(`unknown_tool_capability: ${unknown.join(', ')}`);
+      this.name = 'UnknownToolCapabilityError';
+    }
+  },
   createAgent: vi.fn(),
   updateAgent: updateAgentMock,
   disableAgent: vi.fn(),
@@ -456,6 +464,15 @@ vi.mock('../services/aiAgents/effectivePolicy', () => ({
 
 vi.mock('../services/aiAgents/agentToolCatalog', () => ({
   buildAgentToolCatalog: buildAgentToolCatalogMock,
+}));
+
+// Agent tool grants W2 (#13236): the badge count's semantics are pinned in
+// toolGrantReview.test.ts (and on real Postgres in the integration suite);
+// here only the route's plumbing of it.
+const loadUngrantedOperationCountsMock = vi.hoisted(() =>
+  vi.fn(async (_rows: unknown[]) => new Map<string, number | null>()));
+vi.mock('../services/aiAgents/toolGrantReview', () => ({
+  loadUngrantedOperationCounts: loadUngrantedOperationCountsMock,
 }));
 
 vi.mock('../services/aiAgents/graduationService', () => ({
@@ -1315,6 +1332,7 @@ const runDetailResponseSchema = z.object({
         severity: z.string(),
         deviceId: z.string().nullable(),
         deviceHostname: z.string().nullable(),
+        deviceDisplayName: z.string().nullable(),
         title: z.string(),
         detail: z.string(),
         evidence: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])),
@@ -2047,7 +2065,7 @@ describe('GET /ai-agents/runs/:runId (execution-trace detail, #3828)', () => {
       // The ONE batched hostname read (no session, so this is the only other
       // query the route makes).
       .mockReturnValueOnce(selectChain(
-        [{ id: DEVICE_ID, hostname: 'WKS-042' }],
+        [{ id: DEVICE_ID, hostname: 'WKS-042', displayName: 'Front desk' }],
         (predicate) => { hostnameWhere = predicate; },
       ));
 
@@ -2080,7 +2098,7 @@ describe('GET /ai-agents/runs/:runId (execution-trace detail, #3828)', () => {
       findings: [
         {
           kind: 'service_down', severity: 'critical', deviceId: DEVICE_ID,
-          deviceHostname: 'WKS-042', title: 'Spooler is stopped', detail: 'Stopped for 3 days.',
+          deviceHostname: 'WKS-042', deviceDisplayName: 'Front desk', title: 'Spooler is stopped', detail: 'Stopped for 3 days.',
           evidence: { state: 'stopped' },
           proposal: {
             tool: 'manage_services', action: 'restart', disposition: 'intent_created',
@@ -2094,7 +2112,7 @@ describe('GET /ai-agents/runs/:runId (execution-trace detail, #3828)', () => {
           kind: 'service_down', severity: 'high', deviceId: OTHER_DEVICE_ID,
           // Not in the batched read's result (deleted, or RLS-invisible) —
           // the finding still projects, with a null hostname.
-          deviceHostname: null, title: 'W32Time is stopped', detail: 'Stopped for 1 day.',
+          deviceHostname: null, deviceDisplayName: null, title: 'W32Time is stopped', detail: 'Stopped for 1 day.',
           evidence: { state: 'stopped' }, proposal: null,
         },
       ],
@@ -4903,6 +4921,7 @@ function agentRow(overrides: Record<string, unknown> = {}) {
     orgId: ORG_ID,
     partnerId: null,
     toolAllowlist: [],
+    toolCapabilitiesChosen: [],
     protectedResources: {},
     limits: {},
     triggers: {},
@@ -6243,5 +6262,97 @@ describe('POST /ai-agents/runs/:runId/cancel (#12951)', () => {
 
     expect(res.status).toBe(404);
     expect(selectMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('toolCapabilitiesChosen and ungrantedOperationCount (agent tool grants W2, #13236)', () => {
+  beforeEach(() => {
+    selectDistinctOnMock.mockReturnValue(distinctChain([]));
+    loadEnabledBaselineCadencesMock.mockResolvedValue([]);
+  });
+
+  it('GET /:id returns toolCapabilitiesChosen', async () => {
+    getAgentMock.mockResolvedValueOnce(agentRow({ disabledAt: null, toolCapabilitiesChosen: ['alerts_monitoring', 'tickets'] }));
+    const res = await buildApp().request(`/ai-agents/${AGENT_ID}`);
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.toolCapabilitiesChosen).toEqual(['alerts_monitoring', 'tickets']);
+  });
+
+  it('GET / carries each row its own count from ONE loader call over the page rows, null preserved', async () => {
+    const rows = [
+      agentRow({ id: AGENT_ID, disabledAt: null, toolCapabilitiesChosen: ['tickets'] }),
+      agentRow({ id: OTHER_ORG_ID, disabledAt: null, kind: 'patch', toolCapabilitiesChosen: ['tickets'] }),
+      agentRow({ id: RUN_ID, disabledAt: null, kind: 'helpdesk' }),
+    ];
+    listAgentsMock.mockResolvedValueOnce(rows);
+    loadUngrantedOperationCountsMock.mockResolvedValueOnce(new Map([[AGENT_ID, 1], [OTHER_ORG_ID, null], [RUN_ID, 0]]));
+
+    const res = await buildApp().request('/ai-agents');
+
+    expect(res.status).toBe(200);
+    expect(loadUngrantedOperationCountsMock).toHaveBeenCalledTimes(1);
+    expect(loadUngrantedOperationCountsMock).toHaveBeenCalledWith(rows);
+    const body = await res.json();
+    const byId = (id: string) => body.data.find((r: { id: string }) => r.id === id);
+    expect(byId(AGENT_ID).ungrantedOperationCount).toBe(1);
+    expect(byId(OTHER_ORG_ID).ungrantedOperationCount).toBeNull();
+    expect(byId(RUN_ID).ungrantedOperationCount).toBe(0);
+    expect(byId(AGENT_ID).toolCapabilitiesChosen).toEqual(['tickets']);
+  });
+
+  it('a row the loader did not answer reports null, never a guessed 0', async () => {
+    listAgentsMock.mockResolvedValueOnce([agentRow({ disabledAt: null })]);
+    loadUngrantedOperationCountsMock.mockResolvedValueOnce(new Map());
+    const res = await buildApp().request('/ai-agents');
+    expect((await res.json()).data[0].ungrantedOperationCount).toBeNull();
+  });
+
+  it("a system caller (no partner of its own) gets the same counts: the loader is keyed on the rows, not the caller", async () => {
+    const rows = [agentRow({ id: AGENT_ID, disabledAt: null, toolCapabilitiesChosen: ['tickets'] })];
+    listAgentsMock.mockResolvedValue(rows);
+    loadUngrantedOperationCountsMock.mockResolvedValue(new Map([[AGENT_ID, 2]]));
+
+    const asPartner = await (await buildApp(false, { scope: 'partner', partnerId: PARTNER_ID }).request('/ai-agents')).json();
+    const asSystem = await (await buildApp(false, { scope: 'system', partnerId: null, orgId: null }).request('/ai-agents')).json();
+
+    expect(asPartner.data[0].ungrantedOperationCount).toBe(2);
+    expect(asSystem.data[0].ungrantedOperationCount).toBe(2);
+    for (const call of loadUngrantedOperationCountsMock.mock.calls) expect(call).toEqual([rows]);
+  });
+
+  it('POST with an unknown capability id → 400 unknown_tool_capability naming the ids', async () => {
+    const { createAgent } = await import('../services/aiAgents/agentService');
+    vi.mocked(createAgent).mockRejectedValueOnce(new UnknownToolCapabilityError(['no_such_capability']));
+    const res = await buildApp().request('/ai-agents', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'triage', name: 'Triage', toolCapabilitiesChosen: ['no_such_capability'] }),
+    });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'unknown_tool_capability', unknown: ['no_such_capability'] });
+  });
+
+  it('PATCH with an unknown capability id → 400 unknown_tool_capability', async () => {
+    updateAgentMock.mockRejectedValueOnce(new UnknownToolCapabilityError(['bogus']));
+    const res = await buildApp().request(`/ai-agents/${AGENT_ID}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ toolCapabilitiesChosen: ['bogus'] }),
+    });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'unknown_tool_capability', unknown: ['bogus'] });
+  });
+
+  it('POST passes the parsed list through to createAgent', async () => {
+    const { createAgent } = await import('../services/aiAgents/agentService');
+    vi.mocked(createAgent).mockResolvedValueOnce(agentRow({ toolCapabilitiesChosen: ['tickets'] }) as never);
+    const res = await buildApp().request('/ai-agents', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ kind: 'triage', name: 'Triage', toolCapabilitiesChosen: ['tickets'] }),
+    });
+    expect(res.status).toBe(201);
+    expect(vi.mocked(createAgent).mock.calls[0]?.[2]).toMatchObject({ toolCapabilitiesChosen: ['tickets'] });
+    expect((await res.json()).data.toolCapabilitiesChosen).toEqual(['tickets']);
   });
 });

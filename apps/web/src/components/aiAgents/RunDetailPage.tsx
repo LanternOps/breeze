@@ -14,6 +14,8 @@ import RunWorkspaceSection from './RunWorkspaceSection';
 import RunChainSection, { analysisScopeLabel } from './RunChainSection';
 import { badgeClass, isUnreviewedTerminalStatus, runStatusTone, verdictTone } from './statusBadge';
 import { EmptyState } from '../shared/EmptyState';
+import { DeviceCell } from '../shared/list';
+import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
 import {
   AI_SWEEP_KINDS,
   AI_SWEEP_SEVERITIES,
@@ -988,15 +990,14 @@ function evidenceHostnameFallback(evidence: AiAgentRunSweepFindingDto['evidence'
 
 /** A finding's device, as a link to the device itself when the sweep resolved
  *  one — the id is otherwise a dead end (UI critique finding #2). */
-function SweepFindingDevice({ finding }: { finding: AiAgentRunSweepFindingDto }) {
-  const hostname = finding.deviceHostname ?? evidenceHostnameFallback(finding.evidence);
-  if (!hostname) return <>—</>;
-  if (!finding.deviceId) return <>{hostname}</>;
-  return (
-    <a href={`/devices/${finding.deviceId}`} className="text-primary hover:underline">
-      {hostname}
-    </a>
+function SweepFindingDevice({ finding, className }: { finding: AiAgentRunSweepFindingDto; className?: string }) {
+  const name = deviceDisplayLabel(
+    finding.deviceDisplayName,
+    finding.deviceHostname ?? evidenceHostnameFallback(finding.evidence),
   );
+  if (!name) return <>—</>;
+  if (!finding.deviceId) return <>{name}</>;
+  return <DeviceCell device={{ id: finding.deviceId, name }} showOrg={false} className={className} />;
 }
 
 /**
@@ -1177,9 +1178,9 @@ function SweepFindingCard({
           {sweepSeverityLabel(t, finding.severity)}
         </span>
         <span className="text-xs text-muted-foreground">{sweepKindLabel(t, finding.kind)}</span>
-        <span className="text-xs text-muted-foreground" data-testid={ids.device(index)}>
-          <SweepFindingDevice finding={finding} />
-        </span>
+        <div className="min-w-0 text-xs text-muted-foreground" data-testid={ids.device(index)}>
+          <SweepFindingDevice finding={finding} className="[&_.text-sm]:text-xs" />
+        </div>
       </div>
       <p className="mt-1.5 text-sm font-medium">{finding.title}</p>
       <p className="mt-0.5 text-sm text-muted-foreground">{finding.detail}</p>

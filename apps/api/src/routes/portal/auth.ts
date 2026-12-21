@@ -11,6 +11,7 @@ import { organizations, partners, portalBranding, portalUsers } from '../../db/s
 import { getDummyPasswordHash, hashPassword, isPasswordStrong, verifyPassword } from '../../services/password';
 import { getEmailService } from '../../services/email';
 import { getRedis } from '../../services/redis';
+import { warnRedisStoreError } from '../../services/redisStoreWarning';
 import { getActiveOrgTenant } from '../../services/tenantStatus';
 import { rateLimitIpKey } from '../../services/clientIp';
 import { authResponseFloorPromise } from '../auth/helpers';
@@ -72,6 +73,7 @@ import { purgeClientAiSessionsForUsers } from '../../services/clientAiSessionSto
 import { portalSessionRevokedSql, revokePortalSessionDurably } from '../../services/portal/sessionRevocation';
 import { ANONYMOUS_ACTOR_ID, writeAuditEventAsync } from '../../services/auditEvents';
 import { portalLoginEmailEquals, portalLoginEmailMatchIsAmbiguous } from '../../services/portalLoginEmail';
+import { withPoolLane } from '../../middleware/poolLane';
 
 export const authRoutes = new Hono();
 const ALLOW_IN_MEMORY_PORTAL_STATE = !PORTAL_USE_REDIS;
@@ -202,6 +204,10 @@ async function isPortalPasswordResetEnabled(orgId: string): Promise<boolean> {
 const portalOrgNameSql = () => sql<string | null>`(select o.name from organizations o where o.id = ${portalUsers.orgId})`;
 
 export async function portalAuthMiddleware(c: Context, next: Next) {
+  return withPoolLane(c, 'interactive', () => portalAuthMiddlewareOnPoolLane(c, next));
+}
+
+async function portalAuthMiddlewareOnPoolLane(c: Context, next: Next) {
   sweepPortalState();
 
   const authHeader = c.req.header('Authorization');
@@ -221,18 +227,19 @@ export async function portalAuthMiddleware(c: Context, next: Next) {
 
   if (PORTAL_USE_REDIS) {
     const redis = getRedis();
-    if (!redis) {
-      if (process.env.NODE_ENV === 'production') {
-        return c.json({ error: 'Service temporarily unavailable' }, 503);
-      }
-    } else {
-      const raw = await redis.get(PORTAL_REDIS_KEYS.session(token));
-      if (raw) {
-        try {
-          sessionData = parseStoredPortalSession(JSON.parse(raw));
-        } catch (err) {
-          console.error('[portal] Failed to parse Redis session data:', (err as Error).message);
-        }
+    if (!redis) return c.json({ error: 'Service temporarily unavailable' }, 503);
+    let raw: string | null;
+    try {
+      raw = await redis.get(PORTAL_REDIS_KEYS.session(token));
+    } catch (error) {
+      warnRedisStoreError('[portal] Session lookup failed', error);
+      return c.json({ error: 'Service temporarily unavailable' }, 503);
+    }
+    if (raw) {
+      try {
+        sessionData = parseStoredPortalSession(JSON.parse(raw));
+      } catch (err) {
+        console.error('[portal] Failed to parse Redis session data:', (err as Error).message);
       }
     }
   }

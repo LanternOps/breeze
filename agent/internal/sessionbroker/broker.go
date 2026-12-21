@@ -334,6 +334,11 @@ type Broker struct {
 	// build-tagged GetConsoleSessionID(), which this defaults to in New().
 	consoleSessionIDFn func() string
 
+	// linuxConsoleUIDFn returns the UID owning the active seat0 session;
+	// known is false when no seat session is active or logind cannot answer.
+	// Nil uses logind; tests override it.
+	linuxConsoleUIDFn func() (uid uint32, known bool)
+
 	// goos is the effective OS for console-session-binding decisions. Defaults
 	// to runtime.GOOS in New(); tests override it to drive the Windows
 	// multi-user code path on a darwin host.
@@ -1295,19 +1300,24 @@ func (b *Broker) PreferredSessionWithScopeMatching(scope string, keep func(*Sess
 }
 
 // PreferredRunAsUserSession returns the run_as_user helper to target for the
-// current host. On Windows it is constrained to the active console session so a
-// co-logged-in user's helper can never intercept a run_as_user script meant for
-// the console operator (#1009).
+// current host. On Windows, Linux and macOS it is constrained to the active
+// console session so a co-logged-in user's helper can never intercept a
+// run_as_user script meant for the console operator (#1009).
 func (b *Broker) PreferredRunAsUserSession() *Session {
 	return b.preferredRunAsUserSessionForOS(b.effectiveGOOS())
 }
 
 // preferredRunAsUserSessionForOS is the goos-parameterized core of
 // PreferredRunAsUserSession, kept separate so the console-session filter is
-// unit-testable on non-Windows hosts.
+// unit-testable on any host.
 func (b *Broker) preferredRunAsUserSessionForOS(goos string) *Session {
-	if goos != "windows" {
-		// Non-Windows: single interactive session; preserve prior behavior.
+	switch goos {
+	case "linux":
+		return b.preferredLinuxRunAsUserSession()
+	case "darwin":
+		return b.preferredDarwinRunAsUserSession()
+	case "windows":
+	default:
 		return b.PreferredSessionWithScope("run_as_user")
 	}
 
@@ -3246,10 +3256,6 @@ func (b *Broker) grantScopes(role ipc.HelperRole, authReq ipc.AuthRequest, goos,
 	if role == ipc.HelperRoleAssist && authReq.SupportsMessaging {
 		scopes = append(scopes, ipc.ScopeMessaging)
 	}
-	// Endpoint live chat (#8743): same shape, its own advertisement.
-	if role == ipc.HelperRoleAssist && authReq.SupportsChat {
-		scopes = append(scopes, ipc.ScopeChat)
-	}
 	// Prompt host (#10190): prompt / prompt_operator only for kinds this
 	// renderer advertised, filtered by role and copy class.
 	scopes = append(scopes, promptGrantFromAuth(role, authReq).scopes...)
@@ -3740,12 +3746,12 @@ func (b *Broker) dispatchHelperMessage(s *Session, env *ipc.Envelope) {
 		// further (#2998). Cleared before the forward: the handler may block
 		// on a websocket send, and the run must already be untracked by then.
 		if env.Type == backupipc.TypeBackupResult {
-			b.noteBackupRunResult(env)
+			b.noteBackupRunResult(s, env)
 		}
 		// A queued run that reports any phase past "queued" has started, and
 		// is failed rather than re-sent if its helper session ends (#12193).
 		if env.Type == backupipc.TypeBackupProgress {
-			b.noteBackupRunProgress(env)
+			b.noteBackupRunProgress(s, env)
 		}
 		if b.onMessage != nil {
 			b.onMessage(s, env)
@@ -3755,18 +3761,6 @@ func (b *Broker) dispatchHelperMessage(s *Session, env *ipc.Envelope) {
 		ipc.TypeDesktopClipboardRead:
 		if !shouldForwardUnsolicitedHelperMessage(s, env) {
 			log.Warn("dropping unsolicited or unauthorized helper message",
-				"type", env.Type, "sessionId", s.SessionID, "role", s.HelperRole)
-			return
-		}
-		if b.onMessage != nil {
-			b.onMessage(s, env)
-		}
-	case ipc.TypeChatReply, ipc.TypeChatPresented:
-		// Endpoint live chat (#8743). A chat_presented answering a live
-		// chat_open/chat_message is matched to its waiter before dispatch;
-		// reaching here means a replay or a user reply.
-		if !shouldForwardUnsolicitedHelperMessage(s, env) {
-			log.Warn("dropping chat event from a session without chat scope",
 				"type", env.Type, "sessionId", s.SessionID, "role", s.HelperRole)
 			return
 		}
@@ -4049,8 +4043,6 @@ func shouldForwardUnsolicitedHelperMessage(session *Session, env *ipc.Envelope) 
 		return session.HasScope("watchdog")
 	case ipc.TypeMessagePresented, ipc.TypeMessageAck, ipc.TypeMessageDismissed:
 		return session.HasScope(ipc.ScopeMessaging)
-	case ipc.TypeChatReply, ipc.TypeChatPresented:
-		return session.HasScope(ipc.ScopeChat)
 	case ipc.TypePromptPresented, ipc.TypePromptAction, ipc.TypePromptClosed:
 		return session.HasPromptScope()
 	case ipc.TypeNotifyResult, ipc.TypeClipboardData, ipc.TypeCommandResult:

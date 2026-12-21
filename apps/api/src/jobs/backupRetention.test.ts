@@ -1,3 +1,4 @@
+import { v4Fixture } from '../services/backupManifestSource.testFixture';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, symlink, utimes, writeFile } from 'node:fs/promises';
@@ -8,6 +9,7 @@ import { createHash } from 'node:crypto';
 import vm from 'node:vm';
 import { Readable } from 'node:stream';
 import { backupSnapshots } from '../db/schema';
+import { ExactLiveKeySet } from './backupGcLiveSet';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
 // ── Chainable Drizzle mock ────────────────────────────────────────────────
@@ -55,7 +57,7 @@ const mockDb = {
   delete: vi.fn(() => chainable([])),
   // Raw statements: the device row's key-share lock each retirement takes
   // first (same order as device purge). Returns no rows.
-  execute: vi.fn(async () => []),
+  execute: vi.fn(async (): Promise<unknown[]> => []),
   update: vi.fn((table: unknown) => ({
     set: (payload: Record<string, unknown>) => {
       updateCalls.push({ table, payload });
@@ -73,6 +75,7 @@ const mockDb = {
 const assertOutsideHeldDbContextMock = vi.fn();
 vi.mock('../db', () => ({
   db: mockDb,
+  withDbTransaction: (fn: () => unknown) => fn(),
   withSystemDbAccessContext: (fn: () => unknown) => fn(),
   // D18 §3.7 review fix: cleanupExpiredSnapshots/sweepStorageIdentity assert
   // no ambient context is held on entry — a pass-through here (this suite's
@@ -251,7 +254,6 @@ const {
   orphanManifestSnapshotIds,
   backupGcResumeCursorFor,
   BACKUP_GC_MAX_CANDIDATE_BUFFER_PER_GROUP,
-  fingerprintLiveKeysBySnapshotId,
   listedKeysProvablyAllLive,
   retentionKeeperId,
   snapshotsKeptPastExpiry,
@@ -362,7 +364,7 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
       },
     ]); // expired query (enumeration pass)
     selectQueue.push(groupWith({ id: 'snap-expired-1', deviceId: 'device-1', configId: 'config-1' })); // retention groups
-    selectQueue.push([{ id: 'snap-expired-1', legalHold: false, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock
+    selectQueue.push([{ id: 'snap-expired-1', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock
     selectQueue.push(RESTORABLE_READ); // the group's newest restorable snapshot, re-read under the lock
     selectQueue.push([]); // backup pin -- none
     selectQueue.push([]); // restore pin -- none
@@ -387,7 +389,7 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
       { id: 'snap-pinned', snapshotId: 'snap-pinned-provider', deviceId: 'device-1', configId: 'config-1', storageIdentity: 's3::e::b', keyLayout: 'legacy_flat', backupType: 'file' },
     ]); // expired query
     selectQueue.push(groupWith({ id: 'snap-pinned', deviceId: 'device-1', configId: 'config-1' })); // retention groups
-    selectQueue.push([{ id: 'snap-pinned', legalHold: false, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock
+    selectQueue.push([{ id: 'snap-pinned', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock
     selectQueue.push(RESTORABLE_READ); // newest restorable snapshot
     selectQueue.push([{ id: 'job-1' }]); // backup pin -- found, short-circuits
     selectQueue.push([]); // versionBoundSnapshots query
@@ -408,7 +410,7 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
       { id: 'snap-chain-base', snapshotId: 'snap-chain-base-provider', deviceId: 'device-1', configId: 'config-1', storageIdentity: 's3::e::b', keyLayout: 'legacy_flat', backupType: 'application' },
     ]); // expired query
     selectQueue.push(groupWith({ id: 'snap-chain-base', deviceId: 'device-1', configId: 'config-1' })); // retention groups
-    selectQueue.push([{ id: 'snap-chain-base', legalHold: false, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock
+    selectQueue.push([{ id: 'snap-chain-base', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock
     selectQueue.push(RESTORABLE_READ); // newest restorable snapshot
     selectQueue.push([]); // backup pin -- none
     selectQueue.push([]); // restore pin -- none
@@ -430,7 +432,7 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
       { id: 'snap-dead-chain', snapshotId: 'snap-dead-chain-provider', deviceId: 'device-1', configId: 'config-1', storageIdentity: 's3::e::b', keyLayout: 'legacy_flat', backupType: 'application' },
     ]); // expired query
     selectQueue.push(groupWith({ id: 'snap-dead-chain', deviceId: 'device-1', configId: 'config-1' })); // retention groups
-    selectQueue.push([{ id: 'snap-dead-chain', legalHold: false, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock
+    selectQueue.push([{ id: 'snap-dead-chain', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock
     selectQueue.push(RESTORABLE_READ); // newest restorable snapshot
     selectQueue.push([]); // backup pin -- none
     selectQueue.push([]); // restore pin -- none
@@ -467,7 +469,7 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
       { id: 'snap-unresolved', snapshotId: 'snap-unresolved-provider', deviceId: 'device-1', configId: null, storageIdentity: null, keyLayout: 'legacy_flat', backupType: 'file' },
     ]); // expired query
     selectQueue.push(groupWith({ id: 'snap-unresolved', deviceId: 'device-1', configId: null })); // retention groups
-    selectQueue.push([{ id: 'snap-unresolved', legalHold: false, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock
+    selectQueue.push([{ id: 'snap-unresolved', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock
     selectQueue.push(RESTORABLE_READ); // newest restorable snapshot
     selectQueue.push([]); // versionBoundSnapshots query
 
@@ -504,7 +506,7 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
     // Per-candidate FOR UPDATE locks + pin checks, in slice order [s3, s4, s5]:
     selectQueue.push([{ id: 's3', legalHold: true, isImmutable: false, immutableUntil: null }]); // s3 lock -- held
     selectQueue.push([{ id: 's4', legalHold: false, isImmutable: true, immutableUntil: future }]); // s4 lock -- immutable
-    selectQueue.push([{ id: 's5', legalHold: false, isImmutable: false, immutableUntil: null }]); // s5 lock -- clean
+    selectQueue.push([{ id: 's5', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]); // s5 lock -- clean
     selectQueue.push(RESTORABLE_READ); // s5: the group's newest restorable snapshot (s1) still restorable
     selectQueue.push([]); // s5 backup pin -- none
     selectQueue.push([]); // s5 restore pin -- none
@@ -538,7 +540,7 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
       { ...base, id: 'mv1', snapshotId: 'snap-mv-1', timestamp: new Date('2026-05-05') }, // kept (within cap)
       { ...base, id: 'mv2', snapshotId: 'snap-mv-2', timestamp: new Date('2026-05-04') }, // over cap, chain base
     ]); // versionBoundSnapshots query
-    selectQueue.push([{ id: 'mv2', legalHold: false, isImmutable: false, immutableUntil: null }]); // mv2 lock
+    selectQueue.push([{ id: 'mv2', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]); // mv2 lock
     selectQueue.push(RESTORABLE_READ); // mv2: newest restorable snapshot (mv1)
     selectQueue.push([]); // mv2 backup pin -- none
     selectQueue.push([]); // mv2 restore pin -- none
@@ -573,7 +575,7 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
     )); // retention groups
     // Row 1 (snap-fk-blocked): lock + newest restorable re-read + 4 pin
     // checks, all clear, then the delete itself throws.
-    selectQueue.push([{ id: 'snap-fk-blocked', legalHold: false, isImmutable: false, immutableUntil: null }]);
+    selectQueue.push([{ id: 'snap-fk-blocked', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]);
     selectQueue.push(RESTORABLE_READ); // newest restorable snapshot
     selectQueue.push([]); // backup pin
     selectQueue.push([]); // restore pin
@@ -581,7 +583,7 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
     selectQueue.push([]); // active chain base pin (#5421)
     // Row 2 (snap-ok): lock + newest restorable re-read + 4 pin checks, all
     // clear, delete succeeds.
-    selectQueue.push([{ id: 'snap-ok', legalHold: false, isImmutable: false, immutableUntil: null }]);
+    selectQueue.push([{ id: 'snap-ok', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]);
     selectQueue.push(RESTORABLE_READ); // newest restorable snapshot
     selectQueue.push([]); // backup pin
     selectQueue.push([]); // restore pin
@@ -656,7 +658,7 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
       },
     ]); // expired query
     selectQueue.push(groupWith({ id: 'snap-prefixed', deviceId: 'device-1', configId: 'config-1' })); // retention groups
-    selectQueue.push([{ id: 'snap-prefixed', legalHold: false, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock
+    selectQueue.push([{ id: 'snap-prefixed', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock
     selectQueue.push(RESTORABLE_READ); // newest restorable snapshot
     selectQueue.push([]); // backup pin
     selectQueue.push([]); // restore pin
@@ -680,7 +682,7 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
       { id: 'snap-l', snapshotId: 'snap-l-provider', deviceId: 'device-1', configId: 'config-1', storageIdentity: 's3::e::b', keyLayout: 'legacy_flat', keyPrefix: null, backupType: 'file' },
     ]);
     selectQueue.push(groupWith({ id: 'snap-l', deviceId: 'device-1', configId: 'config-1' })); // retention groups
-    selectQueue.push([{ id: 'snap-l', legalHold: false, isImmutable: false, immutableUntil: null }]);
+    selectQueue.push([{ id: 'snap-l', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]);
     selectQueue.push(RESTORABLE_READ); // newest restorable snapshot
     selectQueue.push([], [], [], [], []); // pins, then the version-pass retention groups
 
@@ -734,7 +736,7 @@ describe('cleanupExpiredSnapshots -- newest restorable snapshot and the hold in 
     id, snapshotId: `${id}-provider`, deviceId: 'device-1', configId: 'config-1',
     storageIdentity: 's3::e::b', keyLayout: 'legacy_flat', backupType: 'file' as const, ...extra,
   });
-  const unlocked = (id: string) => [{ id, legalHold: false, isImmutable: false, immutableUntil: null }];
+  const unlocked = (id: string) => [{ id, expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }];
   const readAs = (integrityStatus: string) => [{ ...RESTORABLE_READ[0], integrityStatus }];
 
   beforeEach(() => {
@@ -759,6 +761,225 @@ describe('cleanupExpiredSnapshots -- newest restorable snapshot and the hold in 
     expect(insertedRows).toEqual([]);
     // Resolved for the row's own device, with the hold-carrying rows locked.
     expect(findPolicyBackupLegalHoldMock).toHaveBeenCalledWith('org-1', { deviceId: 'device-1', lockForShare: true });
+  });
+
+  it.each(['pending', 'running', 'completed', 'failed', 'cancelled', 'partial', 'completed_with_errors'])(
+    'preserves ordinary keeper selection for %s', async (jobStatus) => {
+      const row = expiredRow('ordinary', { jobStatus, coverageKind: null });
+      selectQueue.push([row], [row], []);
+      expect(await cleanupExpiredSnapshots('org-1')).toMatchObject({ deleted: 0, skippedLastRestorable: 1 });
+      expect(selectQueue).toEqual([]);
+    },
+  );
+
+  it.each([
+    { coverageKind: 'seed_checkpoint', jobStatus: 'completed' },
+    { coverageKind: null, jobStatus: 'checkpointed' },
+  ])('does not spend a version slot on $coverageKind / $jobStatus', async (seed) => {
+    const retention = { maxVersions: 1 };
+    selectQueue.push([], [expiredRow('seed', { ...seed, retention }), expiredRow('ordinary', { retention })]);
+    expect(await cleanupExpiredSnapshots('org-1')).toMatchObject({ prunedByMaxVersions: 0 });
+    expect(mockDb.select).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['dropped', { seedDroppedAt: new Date() }, [{ base: 'other', pending: null }], 1],
+    ['pending', { seedPromotedAt: null }, [], 0],
+    ['open base', {}, [{ base: 'old', pending: null, closedAt: null }], 0],
+    ['orphan after retentionDays', { seedSeriesId: null }, [], 1],
+  ] as const)('applies checkpoint retention to a %s row', async (_label, overrides, series, deleted) => {
+    const row = expiredRow('old', {
+      orgId: 'org-1', coverageKind: 'seed_checkpoint', seedSeriesId: 'series', seedOrdinal: 1, jobId: 'job',
+      seedPromotedAt: new Date(), captureEndedAt: new Date(0), fileIndexStatus: 'complete', ...overrides,
+    });
+    selectQueue.push([row], [], [row]);
+    if (series.length) selectQueue.push([...series]);
+    if ('seedSeriesId' in overrides) selectQueue.push([], [{ policyId: 'p' }], [{ gfsConfig: { retentionDays: 1 } }]);
+    expect(await cleanupExpiredSnapshots('org-1')).toMatchObject({ deleted, failed: 0, skippedPinned: 0 });
+    expect(insertedRows).toHaveLength(deleted);
+  });
+
+  const checkpoint = (extra: Record<string, unknown> = {}) => expiredRow('old', {
+    orgId: 'org-1', coverageKind: 'seed_checkpoint', seedSeriesId: 'series', seedOrdinal: 1, jobId: 'job',
+    seedPromotedAt: new Date(), captureEndedAt: new Date(), fileIndexStatus: 'complete', ...extra,
+  });
+
+  it.each(['pending', 'mismatch', 'failed integrity', 'bad root', 'verified'])(
+    'requires a restorable later snapshot (%s)', async (status) => {
+      const row = checkpoint();
+      const later = {
+        ...RESTORABLE_READ[0], id: 'newer',
+        keyLayout: status === 'bad root' ? 'prefixed_flat' : 'legacy_flat',
+        integrityStatus: status === 'failed integrity' ? 'attestation_failed' : 'unattested_legacy',
+        attestation: status.includes(' ') ? null : {
+          ...RESTORABLE_READ[0], status, providerSnapshotId: 'newer',
+          manifestKey: 'snapshots/newer/manifest.json', manifestSha256: 'a'.repeat(64),
+        },
+      };
+      selectQueue.push([row], [], [row], [{ base: row.id, phase: 'superseded', closedAt: new Date() }], [later]);
+      expect(await cleanupExpiredSnapshots('org-1')).toMatchObject({ deleted: Number(status === 'verified'), failed: 0 });
+    },
+  );
+
+  it('continues past a refused later snapshot to a restorable one for an orphan', async () => {
+    const row = checkpoint({ seedSeriesId: null });
+    selectQueue.push([row], [], [row],
+      [{ ...RESTORABLE_READ[0], id: 'bad', integrityStatus: 'attestation_failed' }],
+      [{ ...RESTORABLE_READ[0], id: 'good' }]);
+    expect(await cleanupExpiredSnapshots('org-1')).toMatchObject({ deleted: 1, failed: 0 });
+    expect(insertedRows).toHaveLength(1);
+  });
+
+  it.each([null, new Date(Date.now() + 86_400_000)])('rechecks expiry under lock (%s)', async expiresAt => {
+    const row = expiredRow('old');
+    selectQueue.push([row], groupWith(row), [{ ...row, expiresAt }], RESTORABLE_READ);
+    expect(await cleanupExpiredSnapshots('org-1')).toMatchObject({ deleted: 0, failed: 0 });
+    expect(insertedRows).toEqual([]);
+  });
+
+  it('uses seed retention for a dropped ordinary-status row without coverage', async () => {
+    const row = checkpoint({ seedDroppedAt: new Date(), coverageKind: null, jobStatus: 'completed', expiresAt: null });
+    selectQueue.push([row], [row], [row], [{ base: 'other' }]);
+    expect(await cleanupExpiredSnapshots('org-1')).toMatchObject({ deleted: 1, failed: 0 });
+  });
+
+  it.each(['pending', 'base'])('guards a dropped %s pointer', async pointer => {
+    const row = checkpoint({ seedDroppedAt: new Date() });
+    selectQueue.push([row], [], [row], [{ [pointer]: row.id }]);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(await cleanupExpiredSnapshots('org-1')).toMatchObject({ deleted: 0, seedRetained: { droppedPointer: 1 } });
+      expect(warn).toHaveBeenCalledWith(expect.objectContaining({ snapshotId: row.id, reason: 'droppedPointer' }));
+    } finally { warn.mockRestore(); }
+  });
+
+  const successor = {
+    id: 'next', fileIndexStatus: 'complete', seedPromotedAt: new Date(),
+    seedResult: { seedFilesDroppedByFilter: 1, seedFilesDroppedDeleted: 1 },
+  };
+  // backupGcReclamation.integration.test.ts exercises real rows in
+  // "an older %s checkpoint and a releasable second slice" (incomplete, mismatch, held).
+  it('checks all pin sources before releasing a slice with no older pinned checkpoint', async () => {
+    const row = checkpoint({ seedOrdinal: 2 });
+    const select = mockDb.select.getMockImplementation()!;
+    const olderRead: unknown[] = [];
+    const predicates: string[] = [];
+    mockDb.select.mockImplementation(() => {
+      const isOlder = selectQueue[0] === olderRead;
+      const query = select();
+      if (isOlder) query.where = (condition: Parameters<PgDialect['sqlToQuery']>[0]) => {
+        const predicate = new PgDialect().sqlToQuery(condition).sql;
+        predicates.push(predicate);
+        return query;
+      };
+      return query;
+    });
+    selectQueue.push([row], [], [row], [{ base: 'third' }], olderRead, [{ ...successor, seedOrdinal: 3 }]);
+    mockDb.execute.mockImplementation(async () => [{ prior_ms: 0, missing: '2' }]);
+    try {
+      const result = await cleanupExpiredSnapshots('org-1');
+      expect(result.deleted).toBe(1);
+      expect(result.seedRetained?.olderCheckpoint ?? 0).toBe(0);
+      for (const column of ['legal_hold', 'restore_jobs', 'recovery_tokens', 'backup_chains', 'publish_lease_expires_at']) {
+        expect(predicates[0]).toContain(column);
+      }
+    } finally {
+      mockDb.select.mockImplementation(select);
+      mockDb.execute.mockReset();
+    }
+  });
+
+  it.each(['superseded', 'protected'])('releases a stranded predecessor after the %s base left', async phase => {
+    const row = checkpoint({ captureEndedAt: new Date(0), fileIndexStatus: 'none' });
+    selectQueue.push([row], [], [row], [{ base: null, phase, closedAt: new Date() }]);
+    if (phase === 'superseded') selectQueue.push(RESTORABLE_READ);
+    else selectQueue.push([], [{ policyId: 'p' }], [{ gfsConfig: { retentionDays: 1 } }]);
+    expect(await cleanupExpiredSnapshots('org-1')).toMatchObject({ deleted: 1, failed: 0 });
+  });
+
+  it.each(['match', 'gap', 'ambiguous', 'malformed', 'mismatch'])('sums only the promoted path across retired ordinals (%s)', async state => {
+    const row = checkpoint();
+    const middle = {
+      seedOrdinal: 2, snapshotId: 'middle', baseSnapshotId: 'first',
+      seedResult: state === 'malformed' ? {} : { seedFilesDroppedByFilter: 1, seedFilesDroppedDeleted: 0 },
+    };
+    selectQueue.push([row], [], [row], [{ base: 'third' }], [{ ...successor, seedOrdinal: 3, baseSnapshotId: 'middle' }], [
+      { id: 'job', seedOrdinal: 1, snapshotId: 'first' },
+      { ...middle, snapshotId: 'dropped-retry' },
+      ...(state === 'gap' ? [] : [middle]),
+      ...(state === 'ambiguous' ? [middle] : []),
+    ]);
+    mockDb.execute.mockImplementation(async () => [{ prior_ms: 0, missing: state === 'mismatch' ? '2' : '3' }]);
+    try {
+      expect(await cleanupExpiredSnapshots('org-1')).toMatchObject({ deleted: Number(state === 'match'), failed: 0 });
+    } finally { mockDb.execute.mockReset(); }
+  });
+
+  it('releases in order across passes even when ordinal two is enumerated first', async () => {
+    const first = checkpoint();
+    const second = checkpoint({ ...successor, seedOrdinal: 2, snapshotId: 'second' });
+    const series = [{ base: 'third' }];
+    mockDb.execute.mockImplementation(async () => [{ prior_ms: 0, missing: '2' }]);
+    try {
+      selectQueue.push([second, first], [], [second], series, [first], [first], series, [second], [], [], [], [], []);
+      expect(await cleanupExpiredSnapshots('org-1')).toMatchObject({ deleted: 1, seedRetained: { olderCheckpoint: 1 } });
+      expect(insertedRows).toMatchObject([{ snapshotId: first.snapshotId }]);
+      expect(selectQueue).toEqual([]);
+      selectQueue.push([second], [], [second], series, [], [{ ...successor, id: 'third' }]);
+      expect(await cleanupExpiredSnapshots('org-1')).toMatchObject({ deleted: 1 });
+      expect(insertedRows).toMatchObject([{ snapshotId: first.snapshotId }, { snapshotId: second.snapshotId }]);
+    } finally { mockDb.execute.mockReset(); }
+  });
+
+  it.each(['indexMismatch', 'indexTimeout', 'indexError'])('counts and logs %s without paths', async reason => {
+    const row = checkpoint();
+    selectQueue.push([row], [], [row], [{ base: 'next' }], [successor]);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const statements: string[] = [];
+    mockDb.execute.mockImplementation(async (...args: unknown[]) => {
+      const query = new PgDialect().sqlToQuery(args[0] as Parameters<PgDialect['sqlToQuery']>[0]).sql;
+      statements.push(query);
+      if (!query.includes('EXCEPT ALL')) return [{ prior_ms: 0 }];
+      if (reason === 'indexMismatch') return [{ missing: '3' }];
+      throw Object.assign(new Error('/private/path'), { code: reason === 'indexTimeout' ? '57014' : 'XX000' });
+    });
+    try {
+      expect(await cleanupExpiredSnapshots('org-1')).toMatchObject({ deleted: 0, failed: 0, seedRetained: { [reason]: 1 } });
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(expect.objectContaining({
+        snapshotId: row.id, seriesId: 'series', ordinal: 1, reason,
+        ...(reason === 'indexMismatch' ? { expected: 2, found: 3 } : { errorClass: expect.any(String) }),
+      }));
+      expect(JSON.stringify(warn.mock.calls)).not.toContain('/private/path');
+      expect(statements.slice(0, statements.findIndex(q => q.includes('EXCEPT ALL'))).join(' ')).toContain('statement_timeout');
+    } finally {
+      mockDb.execute.mockReset();
+      warn.mockRestore();
+    }
+  });
+
+  it.each([
+    ['matching drops', 'complete', 'complete', 2, 1],
+    ['unexplained loss', 'complete', 'complete', 3, 0],
+    ['incomplete predecessor', 'none', 'complete', 2, 0],
+    ['incomplete successor', 'complete', 'none', 2, 0],
+  ] as const)('checks both indexes before release — %s', async (_label, before, after, missing, deleted) => {
+    const row = expiredRow('old', {
+      orgId: 'org-1', coverageKind: 'seed_checkpoint', seedSeriesId: 'series', seedOrdinal: 1, jobId: 'job',
+      seedPromotedAt: new Date(), fileIndexStatus: before,
+    });
+    selectQueue.push([row], [], [row], [{ base: 'next', pending: null, closedAt: null }], [{
+      id: 'next', fileIndexStatus: after, seedPromotedAt: new Date(),
+      seedResult: { seedFilesDroppedByFilter: 1, seedFilesDroppedDeleted: 1 },
+    }]);
+    mockDb.execute.mockResolvedValueOnce([]).mockResolvedValueOnce([{ prior_ms: 0 }])
+      .mockResolvedValueOnce([]).mockResolvedValueOnce([{ missing }]);
+    try {
+      expect(await cleanupExpiredSnapshots('org-1')).toMatchObject({ deleted, failed: 0, skippedPinned: 0 });
+      expect(insertedRows).toHaveLength(deleted);
+    } finally {
+      mockDb.execute.mockReset();
+    }
   });
 
   it('never nominates the newest restorable snapshot of a group, even once it has expired', async () => {
@@ -1010,6 +1231,48 @@ describe('sweepUnreferencedBackupObjects', () => {
     selectQueue.push(opts.retirements ?? []);
     selectQueue.push(opts.capability ?? []);
   }
+
+  describe.each(['exact', 'hashed'])('seed checkpoint roots (%s)', mode => {
+    beforeEach(() => { vi.stubEnv('BACKUP_GC_LIVE_SET_MODE', mode); });
+    afterEach(() => { vi.unstubAllEnvs(); });
+
+    it.each(['pending', 'dropped'])('marks a %s checkpoint until its row is retired', async state => {
+      const root = 'snapshots/C/manifest.json';
+      const live = 'snapshots/C/files/live';
+      const dead = 'snapshots/C/files/dead';
+      pushRunLevel([destination]);
+      const retained = [{
+        snapshotId: 'C', coverageKind: 'seed_checkpoint', seedPromotedAt: null,
+        seedDroppedAt: state === 'dropped' ? new Date() : null,
+      }];
+      pushIdentity({ retained });
+      // The queued rows bypass SQL. Pin the actual root predicate as well.
+      const select = mockDb.select.getMockImplementation()!;
+      const predicates: string[] = [];
+      mockDb.select.mockImplementation(() => {
+        const isRootRead = selectQueue[0] === retained;
+        const query = select();
+        if (isRootRead) query.where = (condition: Parameters<PgDialect['sqlToQuery']>[0]) => {
+          predicates.push(new PgDialect().sqlToQuery(condition).sql);
+          return query;
+        };
+        return query;
+      });
+      try {
+        rootListingMock.mockResolvedValueOnce([root, live, dead].map(key => ({ key, lastModified: new Date(0) })));
+        fetchBackupObjectTextMock.mockResolvedValueOnce(JSON.stringify({
+          coverageKind: 'seed_checkpoint', files: [{ backupPath: live }],
+        }));
+        deleteBackupObjectKeysMock.mockImplementation(async ({ keys }) => ({ deletedKeys: keys, failedKeys: [] }));
+        expect(await sweepUnreferencedBackupObjects()).toMatchObject({ blockedIdentities: 0, deleted: 1 });
+        expect(predicates).toHaveLength(1);
+        expect(predicates[0]).not.toMatch(/coverage_kind|seed_dropped_at|seed_promoted_at/);
+        expect(deleteBackupObjectKeysMock.mock.calls.flatMap(([input]) => input.keys)).toEqual([dead]);
+      } finally {
+        mockDb.select.mockImplementation(select);
+      }
+    });
+  });
 
   // #12061: a sweep over large manifests ran past the next scheduled tick.
   // A run now stops between storage identities once its time budget is spent,
@@ -1943,9 +2206,33 @@ describe('sweepUnreferencedBackupObjects', () => {
       expect(captureExceptionMock).toHaveBeenCalledWith(expect.objectContaining({ name: 'BackupGcGroupRelistError' }));
     });
 
+    it.each([
+      { cap: 1, pending: 1 },
+      { cap: 2, pending: 0 },
+    ])('reports only cleanup left after a cap of $cap', async ({ cap, pending }) => {
+      process.env.BACKUP_GC_MAX_DELETES_PER_RUN = String(cap);
+      pushRunLevel([destination]);
+      pushIdentity({ retirements: [{ id: 'retirement-cap', snapshotId: 'CAP' }] });
+      rootListingMock.mockResolvedValueOnce(['file', 'manifest.json'].map(name => ({
+        key: 'snapshots/CAP/' + name, lastModified: new Date(Date.UTC(2026, 0, 1)),
+      })));
+      deleteBackupObjectKeysMock.mockImplementation(async ({ keys }: { keys: string[] }) => ({ deletedKeys: keys, failedKeys: [] }));
+      const log = vi.spyOn(console, 'log');
+      try {
+        expect((await sweepUnreferencedBackupObjects()).deleted).toBe(cap);
+        const summary = log.mock.calls.find(([line]) => String(line).includes('Run complete'))?.[0];
+        expect(summary).toContain('Deletion cap reached');
+        if (pending) expect(summary).toMatch(/1 object remains.*next run/);
+        else expect(summary).not.toContain('next run');
+      } finally {
+        log.mockRestore();
+      }
+    });
+
     it('selects exactly the oldest `cap` candidates (ties in listing order) when a group has far more than 2x cap', async () => {
       process.env.BACKUP_GC_MAX_DELETES_PER_RUN = '3';
       pushRunLevel([destination]);
+      const log = vi.spyOn(console, 'log');
       pushIdentity({ retirements: [{ id: 'retirement-big', snapshotId: 'BIG' }] });
       const ageDays = [12, 40, 25, 40, 33, 18, 40, 29, 21, 15, 38, 40, 11, 27];
       const items = ageDays.map((d, i) => ({
@@ -1962,6 +2249,8 @@ describe('sweepUnreferencedBackupObjects', () => {
       expect(deleteBackupObjectKeysMock).toHaveBeenCalledTimes(1);
       expect((deleteBackupObjectKeysMock.mock.calls[0]![0] as { keys: string[] }).keys)
         .toEqual(['snapshots/BIG/files/f01', 'snapshots/BIG/files/f03', 'snapshots/BIG/files/f06']);
+      expect(log).toHaveBeenCalledWith(expect.stringMatching(/Run complete.*cap reached.*12 objects remain.*next run.*BACKUP_GC_MAX_DELETES_PER_RUN.*BACKUP_SNAPSHOT_CLEANUP_CRON/));
+      log.mockRestore();
       expect(result.deleted).toBe(3); // manifest NOT deleted — 11 non-manifest keys remain
     });
 
@@ -2567,7 +2856,28 @@ describe('sweepUnreferencedBackupObjects', () => {
   // group holds no non-live key at all (listed key set == live key set for
   // that group). Anything short of proof falls back to the re-list, so the
   // skip can only ever mean "delete nothing", never "delete something else".
-  describe('rooted re-list skip when every listed key is provably live (#6843 gap 4)', () => {
+  describe.each(['exact', 'hashed'])('rooted re-list skip when every listed key is provably live (#6843 gap 4) %s', mode => {
+    beforeEach(() => { vi.stubEnv('BACKUP_GC_LIVE_SET_MODE', mode); });
+    afterEach(() => { vi.unstubAllEnvs(); });
+
+    it.runIf(mode === 'hashed')('re-lists when two live hashes collide and the counts differ', async () => {
+      const live = await import('./backupGcLiveSet');
+      const hash = vi.spyOn(live, 'createGcRunHasher').mockReturnValue(() => 1n);
+      try {
+        pushRunLevel([destination]);
+        pushIdentity({ retained: [{ snapshotId: 'R' }] });
+        const keys = ['snapshots/R/files/a', 'snapshots/R/files/b'];
+        manifestsByKey({ 'snapshots/R/manifest.json': manifestJson(keys.map(backupPath => ({ backupPath }))) });
+        rootListingMock.mockResolvedValueOnce([...keys, 'snapshots/R/manifest.json'].map(key => ({ key, lastModified: old() })));
+        const result = await sweepUnreferencedBackupObjects();
+        expect(relistPrefixes()).toEqual(['snapshots/R']);
+        expect(deleteBackupObjectKeysMock).not.toHaveBeenCalled();
+        expect(result.blockedIdentities).toBe(0);
+        expect(hash).toHaveBeenCalledOnce();
+      } finally {
+        hash.mockRestore();
+      }
+    });
     const old = () => new Date(Date.now() - 30 * DAY_MS);
 
     function relistPrefixes(): string[] {
@@ -3453,7 +3763,8 @@ describe('sweepUnreferencedBackupObjects', () => {
       expect(result.blockedIdentities).toBe(1);
     });
 
-    it('deletes nothing when the live keys pass BACKUP_GC_LIVE_SET_MAX_BYTES, and sweeps once they fit', async () => {
+    it.each(['exact', 'hashed'])('deletes nothing when the live keys pass BACKUP_GC_LIVE_SET_MAX_BYTES, and sweeps once they fit (%s)', async mode => {
+      vi.stubEnv('BACKUP_GC_LIVE_SET_MODE', mode);
       const files = Array.from({ length: 50 }, (_, i) => ({ backupPath: `snapshots/A/files/${'k'.repeat(100)}-${i}.dat` }));
       const run = async () => {
         pushRunLevel([destination]);
@@ -3464,17 +3775,18 @@ describe('sweepUnreferencedBackupObjects', () => {
       };
       try {
         // 50 keys of about 120 characters plus the per-key charge: well past 4,000 bytes.
-        process.env.BACKUP_GC_LIVE_SET_MAX_BYTES = '4000';
+        process.env.BACKUP_GC_LIVE_SET_MAX_BYTES = mode === 'exact' ? '4000' : '700';
         const over = await run();
         expect(deleteBackupObjectKeysMock).not.toHaveBeenCalled();
         expect(over.blockedIdentities).toBe(1);
 
-        process.env.BACKUP_GC_LIVE_SET_MAX_BYTES = String(1024 * 1024);
+        process.env.BACKUP_GC_LIVE_SET_MAX_BYTES = String(mode === 'exact' ? 1024 * 1024 : 52 * 72);
         deleteBackupObjectKeysMock.mockResolvedValueOnce({ deletedKeys: [], failedKeys: [] });
         const fits = await run();
         expect(fits.blockedIdentities).toBe(0);
         expect(deleteBackupObjectKeysMock).toHaveBeenCalledTimes(1);
       } finally {
+        vi.unstubAllEnvs();
         delete process.env.BACKUP_GC_LIVE_SET_MAX_BYTES;
       }
     });
@@ -3789,6 +4101,26 @@ describe('sweepUnreferencedBackupObjects', () => {
   });
 
   describe('swept_at is set only once a FRESH listing confirms the prefix is gone (two-pass, §3.4 v3)', () => {
+    it('reclaims v4 data then root, parts on run two, and confirms retirement on run three', async () => {
+      const data = 'snapshots/OLD/files/a';
+      const root = 'snapshots/OLD/manifest.json';
+      const { segments } = v4Fixture('OLD', Buffer.from(JSON.stringify({ files: [{ backupPath: data }] })), 1);
+      const parts = [...segments.keys()];
+      const run = async (keys: string[]) => {
+        pushRunLevel([destination]);
+        pushIdentity({ retirements: [{ id: 'ret-v4', snapshotId: 'OLD' }] });
+        rootListingMock.mockResolvedValueOnce(keys.map(key => ({ key, lastModified: new Date(0) })));
+        deleteBackupObjectKeysMock.mockClear();
+        deleteBackupObjectKeysMock.mockImplementation(async ({ keys }) => ({ deletedKeys: keys, failedKeys: [] }));
+        return sweepUnreferencedBackupObjects();
+      };
+      expect(await run([data, root, ...parts])).toMatchObject({ deleted: 2, retiredSwept: 0 });
+      expect(deleteBackupObjectKeysMock.mock.calls.map(([input]) => input.keys)).toEqual([[data], [root]]);
+      expect(await run(parts)).toMatchObject({ deleted: 1, retiredSwept: 0 });
+      expect(deleteBackupObjectKeysMock.mock.calls.map(([input]) => input.keys)).toEqual([parts]);
+      expect(await run([])).toMatchObject({ deleted: 0, retiredSwept: 1 });
+    });
+
     it('does not set swept_at in the same pass as the deletes, but does on a later run once the listing shows it gone', async () => {
       pushRunLevel([destination]);
       pushIdentity({ retirements: [{ id: 'retirement-1', snapshotId: 'RETIRED1' }] });
@@ -4281,6 +4613,12 @@ describe('sweepUnreferencedBackupObjects', () => {
 // describing the SAME physical bucket, or two configs on one bucket split into
 // two identities and cross-config deletion comes back via the back door.
 describe('listedKeysProvablyAllLive layout-key guard (#6843 gap 4)', () => {
+  function fingerprintLiveKeysBySnapshotId(keys: Set<string>) {
+    const live = new ExactLiveKeySet(4096);
+    for (const key of keys) live.add(key, key.endsWith('/layout.json') ? null : 'R');
+    live.seal();
+    return live.fingerprints;
+  }
   // Unreachable through sweepUnreferencedBackupObjects today (every root's
   // layout key is marked live), so pinned directly: a LISTED layout.json that
   // is not live must defeat the skip even when the digests match.

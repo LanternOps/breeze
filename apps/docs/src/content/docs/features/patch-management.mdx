@@ -177,7 +177,9 @@ A smoke test verifies installation only; it is not a substitute for validating t
 
 ## Scanning for Patches
 
-Trigger an on-demand patch scan by posting to `/patches/scan` with a list of device IDs. The `source` field is optional — omit it to scan all sources.
+In the dashboard, scan from **Patches → Compliance** (see [Scanning and installing on many devices](#scanning-and-installing-on-many-devices)) or click **Run Scan** on the Patches page.
+
+Trigger an on-demand patch scan by posting to `/patches/scan` with a list of device IDs. The `source` field is optional — omit it to scan all sources. From v0.133.0 one request takes at most 500 device IDs, and a larger list is refused with `400`. The Patches page's **Run Scan** sends a larger fleet in batches of 500 and reports one total.
 
 ```bash
 POST /patches/scan
@@ -206,6 +208,7 @@ Scanning is asynchronous. The scan command is sent to the agent on each target d
 - **What an update is, per device.** The title, vendor, package ID, version and release date are also kept for each device as that device reported them. The patch job's deferral window starts from the device's own release date, the feature-update policy reads the device's own title, app rules match the device's own package ID, and **Install** on a device sends only the package ID that device reported (none if it reported none; the agent then installs by the update's ID). The patch list and update ring list show what your devices reported. For a third-party app in Breeze's curated catalog, the catalog's name and vendor are shown instead.
 - **Values recorded before this release.** Until a device reports its own value, it uses the value recorded on the patch before the upgrade. The reboot flag, title and package ID are sent on every scan, so this lasts until the device's next scan. Only Windows Update sends a release date: release dates recorded on other patches are cleared on upgrade and never used, and those patches start their deferral window when the device first reported them. Description and vendor are display only, and some app sources never send them. The vendor of an app that is not in the curated catalog is shown to an organization or partner only once its own devices have reported it, and is blank until then. **Install** never uses a recorded package ID. For third-party apps, severity and category recorded before the upgrade are reset: apps in the curated catalog take the catalog's default severity and category again, and other apps use each device's own report. CVE identifiers and a raised severity come back only for catalog entries with an OSV ecosystem and a last tested version, after the daily enrichment run (it handles up to 100 patches per run); other entries keep the catalog default. Severity and category recorded on Windows Update, Apple, Linux and custom updates are no longer used and are cleared on upgrade (next point).
 - **Severity and category per device.** For Windows Update, Apple, Linux and custom updates, each device's own reported severity and category decide approval, deferral, compliance and what you see: device views, the patch list and detail, update ring lists, reports, exports, AI tools and the portal. Breeze has no catalog that rates these updates, so each device's own report decides its classification; shared values recorded by older reports are no longer read. A device that reported no severity shows the update as **Unrated**, and auto-approval leaves it for manual approval unless the update ring approves unrated updates. Third-party apps use the curated catalog's severity and category when the app is in the catalog, otherwise each device's own.
+- **Linux security updates (agent 0.133.0).** A Linux device now reports an update as category `security` when apt takes it from a `-security` suite (Ubuntu and Debian security pockets) or when a dnf/yum security advisory covers it (Red Hat family). Other Linux updates keep their previous category (`system`). Update ring category rules see the new category from each device's next scan. If the device's repositories publish no advisory data, the scan reports what it did before.
 - **Updates waiting for their device.** A pending update, from any source, that has no category from its device (and none from the curated catalog) waits for that device's next scan. Until then, category rules and the update ring's severity and third-party auto-approval do not apply to it: its **Patches** tab shows it as pending approval, waiting for the device to report it again. After a manual approval, **Install** on the row installs it right away. Scheduled installs stay subject to the update ring's blocks and category lists: they include a manually approved update unless the ring has included or excluded categories (the update waits for its category) or the update is a Windows Update and the ring blocks or pins feature updates: it counts as a feature release until its category arrives if its title names a Windows release, or if its device has not reported a title either, since the title then comes from the shared catalog entry. The **Patches** tab then shows it as pending approval, waiting for the device. A declined update stays declined. The device's next scan (once a day by default, or run one) sends the category and the ring's rules apply again; the first scheduled run after that scan includes a manually approved update if the ring's blocks and category lists let that category through. Every Breeze agent sends a category with each update it reports, so only updates a device has not reported since it started keeping its own category wait.
 - **New patches per device.** One device can add a limited number of patches Breeze has not seen before: 5,000 per day by default, and up to that many in one report (`PATCH_CATALOG_NEW_ROWS_PER_DEVICE_DAY`, `PATCH_CATALOG_NEW_ROWS_PER_REQUEST`). Updates already known to Breeze are always recorded. Entries over the limit are reported back as `deferred` and are recorded on the device's next scan; devices scan once a day by default, so a device with more new updates than the daily limit catches up one day's limit per day, or sooner if you run a scan. Without Redis only the per-report limit applies.
 
@@ -290,6 +293,30 @@ An install the AI assistant created for specific updates (after you approved it)
 From v0.132.0, a queued install is cancelled when the person who asked for it can no longer run it. When the install reaches the device, Breeze checks that its requester still holds `devices:execute` for the device's organization and site. The requester is the user who clicked **Install** on the device or started a CVE remediation, or the user who started the patch job from a configuration policy or the AI assistant. If the requester no longer qualifies (for example, they were removed, their role changed, or they lost access to the site), the install is cancelled with the reason `scope_changed`, shown on the patch job's device result, and the cancel is recorded in the audit log as `device_command.claim_cancelled`. Patch jobs created by a configuration policy's schedule have no requester and are not affected. To install the updates, a user who has the permission starts the install again.
 
 Scheduled patch jobs are reliable across restarts. If a job's scheduled run is ever lost before it reaches the queue — for example during a service restart — Breeze automatically detects the stranded job after its scheduled time and re-runs it, so no scheduled patch cycle is silently skipped.
+
+### Scanning and installing on many devices
+
+From v0.133.0, **Patches → Compliance** lists devices with the same list controls as the Devices page. Tick devices, or use **select all matching** to take every device the current filter matches, then choose **Scan for patches** or **Install patches**. A confirmation shows how many devices the action covers before anything is sent. The same two actions are on each row.
+
+| Action | Devices at a time | What it does |
+|---|---|---|
+| **Scan for patches** | Up to 500 | Queues a patch scan on each device, as `POST /patches/scan` does. |
+| **Install patches** | 1–100 | Installs each device's approved pending patches. |
+
+When the selection is over the limit, the action is disabled and says why: narrow the filter or select fewer devices. Both actions need `devices:execute` and an MFA-verified session. **Install patches** is unavailable on a row with no approved patches to install.
+
+**Install patches** uses the same approval rule as **Install** on a device's **Patches** tab: it takes only pending patches a technician approved. A patch that the ring only auto-approves is left for the next scheduled run. Breeze creates one patch job per organization. Each device then installs under its own update ring, so the job can still skip a patch the ring blocks, and the install never restarts the device. The result banner shows how many devices were queued and how many were skipped and why, with a **View results** link to each organization's job.
+
+Skipped devices join no job:
+
+| Reason | Meaning |
+|---|---|
+| `noApprovedPatches` | The device has no approved pending patches |
+| `notFound` | The device does not exist or is outside your organizations |
+| `siteDenied` | The device is in a site you cannot access |
+| `decommissioned` | The device was removed from Breeze |
+
+The API equivalent is `POST /patches/install` with `{ "deviceIds": [...] }` (1–100 IDs; needs `devices:execute` and MFA). The response lists the created jobs and, for each device, `queued` (with its `jobId` and `patchCount`) or `skipped` (with its `reason`). Each device's result is on `GET /patches/jobs/:id`.
 
 ### Monitoring Jobs
 
@@ -477,12 +504,13 @@ Content-Type: application/json
 | `scheduleDayOfMonth` | integer | For monthly schedules: day 1–28 |
 | `rebootPolicy` | string | Post-patch reboot behavior: `never`, `if_required`, `always`, or `maintenance_window` |
 | `rebootDelayMinutes` | integer | How long the logged-in user is warned before a post-patch reboot fires (1–1440 minutes). Default: `15` |
-| `rebootAllowDeferral` | boolean | Let the signed-in user postpone a Breeze-scheduled restart. **Default: `false`** — with it off, the reboot behaves exactly as it always has (warn, then restart). There is no switch to suppress the warning itself; at least one warning always fires. Supported on Windows, macOS and Linux; on Linux the dialog is drawn by the agent itself and needs `zenity` installed plus a signed-in graphical session (see [What the end user sees](#what-the-end-user-sees)) |
+| `rebootAllowDeferral` | boolean | Let the signed-in user postpone a Breeze-scheduled restart. **Default: `false`** — with it off, the reboot behaves exactly as it always has (warn, then restart). There is no switch to suppress the warning itself; at least one warning always fires. Supported on Windows, macOS and Linux; on Linux the dialog is drawn by the agent itself and needs `zenity` installed plus a signed-in graphical session (see [End-user restart prompts](#end-user-restart-prompts)) |
 | `rebootMaxDeferrals` | integer | How many times one user may postpone a single restart before it proceeds (0–10). Must be at least `1` when `rebootAllowDeferral` is on. Default: `3` |
 | `rebootDeferralMinutes` | integer | How far each postponement pushes the restart out (5–1440 minutes). Default: `60`. `rebootDelayMinutes + rebootMaxDeferrals × rebootDeferralMinutes` may not exceed `10080` (7 days) — that sum is the hard deadline the restart is measured against, and the agent refuses a restart scheduled further out than that |
 | `rebootPromptTitle` | string \| null | Replaces the title of every restart warning (up to 100 characters). `null` or blank keeps the built-in English title. See [Custom restart-prompt text](#custom-restart-prompt-text). Default: `null` |
 | `rebootPromptBody` | string \| null | Replaces the message of every restart warning (up to 500 characters, line breaks allowed). `{{countdown}}` is replaced with the time left until the restart. `null` or blank keeps the built-in English message. Default: `null` |
 | `rebootPromptButton` | string \| null | Replaces the **Restart now** button label (up to 40 characters). `null` or blank keeps the built-in label. Default: `null` |
+| `rebootSuspendBitLocker` | boolean | From v0.133.0. Suspend BitLocker on Windows devices before each restart Breeze sends them, so a PC with a BitLocker startup PIN or key does not stop at the PIN prompt. Turning it on needs `devices:execute` and MFA. Set with the **Suspend BitLocker before restart** switch in the **Patch** tab. See [Suspending BitLocker before a restart](#suspending-bitlocker-before-a-restart). Default: `false` |
 | `exclusiveWindowsUpdate` | boolean | **Manage Windows Update exclusively through Breeze.** When enabled, Breeze disables the device's native Windows Update automatic-install channel, so updates on that device only arrive through Breeze's approval rings and schedule — no unexpected OS-initiated installs or reboots outside your policy. Turning it back off restores Windows' native update behavior. **Windows-only** — has no effect on macOS or Linux devices. Default: `false` |
 | `offlineBehavior` | string | What happens when a patch job targets a device that's offline: `queue` (default) holds the install and delivers it the moment the device reconnects, up to a 7-day deadline; `skip` leaves the device out of the job entirely rather than waiting for it. See [Offline devices](#offline-devices) below. |
 
@@ -505,6 +533,8 @@ When `rebootAllowDeferral` is on and a restart is scheduled while someone is sig
 - Doing nothing — closing the dialog or letting its countdown run out — changes nothing. The restart proceeds exactly as scheduled; silence never postpones and never accelerates it.
 
 The deadline is an absolute cutoff, not a second budget: once it passes, the restart proceeds regardless of how much postponement budget is left. Once the postponement budget is spent, or the deadline no longer leaves room to defer, no further dialog is shown: the remaining warnings go back to being plain notifications, and they say "This restart can no longer be postponed." The final warning, fired as the OS-owned countdown begins, never offers a postponement either — by that point the countdown belongs to the operating system, not Breeze.
+
+**A running backup (agent 0.133.0).** When a restart Breeze scheduled comes due while a Breeze backup is running on the device, the restart no longer cuts the backup off. With `rebootAllowDeferral` on, the restart waits for the backup and checks again every minute, but only within the restart's postponement budget and deadline; the user gets a **Restart Delayed** notice with the time the wait ends. If the backup is still running at that point, or if postponing is off, the agent stops the backup cleanly (up to about 20 seconds) and then restarts. The backup run is recorded as stopped by a restart, not as a crash. This applies to restarts the agent schedules, such as post-patch and maintenance-window restarts, not to a restart the user or the operating system starts.
 
 **What the user sees.** A restart warning ladder runs from the moment the restart is scheduled until the machine goes down: a lead warning when the restart is booked, then reminders at 60, 15 and 5 minutes before the restart, then a final warning at one minute. Reminders that would land too close to the previous warning are skipped, so a short delay shows fewer rungs (a delay under two minutes collapses to the final warning alone).
 
@@ -547,6 +577,26 @@ By default the restart warnings are in English. To show them in your users' lang
 - On Windows the dialog uses fixed **Yes**/**No** buttons, so the custom button label is named in the dialog text rather than on a button.
 - The text is fixed when the restart is scheduled. An edit to the policy applies to the next restart, not to one that is already counting down.
 - Agents older than this release ignore these fields and keep the built-in text.
+
+#### Suspending BitLocker before a restart
+
+From v0.133.0, off by default. A Windows PC protected by a BitLocker **startup PIN or startup key** stops at the PIN prompt after a restart until someone types it in, which strands an unattended machine. With `rebootSuspendBitLocker` on in a policy's patch settings, each restart Breeze sends to a Windows device the policy reaches asks the agent to suspend BitLocker on the system drive just before the restart. The agent switches protection back on after the restart. This covers post-patch restarts, maintenance-window restarts, vendor-update restarts, restarts a technician sends from the console or the mobile app, and automatic fixes. A device with no PIN or startup-key protector, or no BitLocker, restarts as before, and macOS and Linux devices are unchanged. What the agent does in each case is described in [Suspending BitLocker before a restart](/agents/commands/#suspending-bitlocker-before-a-restart) in the agent command reference.
+
+**Turning it on.** In the policy's **Patch** tab, under the restart settings, turn on **Suspend BitLocker before restart**. The switch shows whatever the reboot policy is, because it covers every restart Breeze sends to the device. Through the API, set `"rebootSuspendBitLocker": true` in the patch feature's `inlineSettings` (see [Adding a patch feature to a policy](#adding-a-patch-feature-to-a-policy)). Any change that puts the setting into effect on devices needs `devices:execute` and an MFA-verified session: turning it on, and also assigning or activating a policy that has it on, or creating a policy based on a parent that has it on. Turning it off needs only the usual policy permission. The AI assistant can keep the setting or turn it off, but never turn it on (see [AI tools](/features/ai-tools/#full-inline-settings-reference)). Patch settings are replaced on each API update, so an update that leaves the key out turns it off. Saving the **Patch** tab in the console keeps it. Every user sees a note on the switch that turning it on needs `devices:execute` and MFA, and a save that turns it on without both is refused.
+
+**What changes when it is on:**
+
+- **Agent 0.133.0 or later is required.** Breeze does not restart a Windows device whose agent is older until its agent is updated. A restart from the console is refused with a message to update the agent, and a maintenance-window restart skips the device. A patch job installs the patches but holds the device's restart: its result in `GET /patches/jobs/:id` carries `restartHoldReason: "bitlocker_agent_too_old"`, and the audit log records `device.reboot.bitlocker_agent_too_old`. The patch job page shows it as **Restart held: the agent is too old to suspend BitLocker**. To restart that device anyway, update the agent, or restart it with **Don't suspend BitLocker this time** (see below).
+- **The agent does not restart if it cannot suspend BitLocker.** A patch job then records `restartHoldReason: "bitlocker_suspend_failed"` for the device, and the patch job page shows **Restart held: BitLocker could not be suspended, so the device was not restarted.**
+- **An immediate restart only, or a scheduled one.** A **Reboot** or **Reboot to Safe Mode** sent with a delay is refused: send it without a delay. A scheduled restart, such as the post-patch restart with its warnings and postponements, keeps its time, and the agent suspends BitLocker when the restart begins.
+- **Protection comes back on its own.** The agent switches BitLocker back on once the PC is up again: within 24 hours while the agent runs, otherwise when Windows' own count of two restarts runs out. Windows shows its own "BitLocker suspended" notice while protection is off. Breeze does not hide it.
+- **If the policy cannot be read**, the restart goes out without the suspension, as it would with the setting off, and the audit log records `device.reboot.bitlocker_policy_unavailable`.
+
+**Skipping it for one restart.** **Reboot**, **Reboot to Safe Mode** and **Force reboot now** on a device, the bulk **Reboot** and **Reboot in safe mode** actions, and the confirmation for an all-matching selection in the device list show a **Don't suspend BitLocker this time** box. It is unticked by default and appears when a Windows device is involved, or when the operating system of some selected devices is not known. Ticking it sends that restart without suspending BitLocker, even when the policy has the switch on. It is also the way out when the agent is too old or a delayed restart is refused. It needs no extra permission. The mobile app has no box and follows the policy. The API form, `bitLockerChoice`, is in the [agent command reference](/agents/commands/#skipping-the-suspension-for-one-restart).
+
+**When not to use it.** Suspending BitLocker leaves the drive unprotected until protection comes back. Where a site has BitLocker Network Unlock, prefer it: the PC unlocks itself on the company network and needs no suspension. Do not turn it on for laptops that leave the building, because they are unprotected while suspended. An agent removed by hand, not through Breeze's uninstall, cannot switch protection back on, so the suspension ends by Windows' count of two restarts.
+
+**Known limit.** An agent that is downgraded while it is connected can receive a restart before its stored version changes in Breeze.
 
 #### Patch Sources
 
@@ -611,13 +661,15 @@ The response includes the IDs of all created jobs, total device counts, and skip
 | **GET** | `/patches` | List patches with approval status (`?source=&severity=&os=&orgId=`) |
 | **GET** | `/patches/sources` | List available patch sources (`?os=`) |
 | **GET** | `/patches/:id` | Get full patch details |
-| **POST** | `/patches/scan` | Trigger patch scan on devices |
+| **POST** | `/patches/scan` | Trigger patch scan on devices (up to 500 per request) |
+| **POST** | `/patches/install` | Install the approved pending patches on 1–100 devices, one patch job per organization; needs `devices:execute` and MFA |
 | **GET** | `/patches/approvals` | List approval records (`?status=&patchId=&orgId=`) |
 | **POST** | `/patches/:id/approve` | Approve patch |
 | **POST** | `/patches/:id/decline` | Reject patch |
 | **POST** | `/patches/:id/defer` | Defer patch to date |
 | **POST** | `/patches/bulk-approve` | Approve multiple patches |
 | **GET** | `/patches/jobs` | List patch deployment jobs (`?status=`) |
+| **GET** | `/patches/jobs/:id` | Get a patch job with its per-device results |
 | **POST** | `/patches/:id/rollback` | Roll back installed patch |
 | **GET** | `/patches/compliance` | Real-time compliance summary |
 | **GET** | `/patches/compliance/report` | Request compliance report (async) |

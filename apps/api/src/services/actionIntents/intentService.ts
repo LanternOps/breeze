@@ -771,6 +771,21 @@ const IMPACT_SUMMARY_BUILDERS: Record<string, ImpactSummaryBuilder> = {
   // (nothing) and later. The ordinary grant keeps the generic line (it is in
   // the frozen IMPACT_SUMMARY_BASELINE of impactSummaryCoverage.contract).
   manage_ai_agents: (input) => (isWispLanePromotion('manage_ai_agents', input) ? wispPromotionApprovalCopy(input).impact : null),
+  // #8959 W7: an approval of a removal is for the listed devices only (the pin); approve / deny / clear keep the
+  // generic line (frozen IMPACT_SUMMARY_BASELINE).
+  manage_software_inventory: (input) => {
+    const name = typeof input.softwareName === 'string' && input.softwareName.trim() ? `"${input.softwareName.trim()}"` : 'this application';
+    if (input.action === 'stop_removal') {
+      return `Stops the running removals of ${name} in this organization: uninstalls no device has started are cancelled. Nothing is reinstalled, and keep removing stays as it is.`;
+    }
+    if (input.action !== 'remove') return null;
+    const count = Array.isArray(input.deviceIds) ? new Set(input.deviceIds).size : 0;
+    const devices = count > 0 ? `the ${count} listed device${count === 1 ? '' : 's'}` : 'the listed devices';
+    const keep = input.keepRemoving === true
+      ? ` Also adds it to the organization's Default Blocklist with automatic removal, so it is removed whenever it is found again.`
+      : '';
+    return `Uninstalls ${name} from ${devices}, and from no other device. An uninstall cannot be undone.${keep}`;
+  },
   // Topology M4 Task 4: the materialized proposal names its pinned origin,
   // context, family and expiry; nothing on the device changes.
   diagnose_connectivity: (input) => {

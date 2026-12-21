@@ -11,6 +11,16 @@ The **Devices** page is the home view for every managed endpoint — servers, wo
 
 ## The Device List
 
+### Paging, sorting and links
+
+Since v0.133.0 the list loads one page at a time. Breeze filters, searches, sorts and counts on the server across every device you can access, so the total, the device class counts and the sort order cover the whole fleet, not only the rows on screen. Choose **Rows per page** (10, 25, 50, 100 or 200; 50 by default) in the pager below the list.
+
+Names and other text columns sort in natural order (v0.133.0): `host-2` comes before `host-10`, and case and accents are ignored. A column that can't be sorted while the current device class is shown loses its sort control and says why.
+
+The page address carries the view — filters, search, device class, sort, page and page size — so a copied link or a bookmark opens the same view (v0.133.0). Whoever opens it still sees only the devices they have access to. Links into the list from the dashboard, device groups and contract coverage open it filtered, and links saved from earlier versions still open filtered.
+
+The rows on the page update as devices come online or go offline. When the change affects which devices the list holds (a device enrolls, or a status filter is applied), a **The list has changed.** notice offers **Refresh** instead of moving rows under you.
+
 ### Columns
 
 The list shows a compact set of columns by default — hostname, class, organization, site, OS, role, status, **Attention** (v0.124.0: the device's open alerts by severity and open tickets, or **Nothing open**), CPU, RAM, and last seen. Many more columns are available but hidden until you enable them through the **Columns** chooser in the list toolbar (v0.124.0: type to filter the column list by name), including:
@@ -28,7 +38,7 @@ The list shows a compact set of columns by default — hostname, class, organiza
 - **Serial, asset tag, location** — inventory fields for manual assets (asset tag and location) and, where reported, serial number (manual assets and agent devices); see [Manual Assets](#manual-assets).
 - **Product Number** (v0.127.0, in the chooser's Inventory group) — the manufacturer's product or machine code reported by Windows and Linux agents 0.127.0 and later, such as an HP product number or a Lenovo or Dell machine type. macOS has no equivalent, so the cell stays empty. Like other columns, it is included in the CSV export when visible.
 
-Your column selection and order are remembered per browser, so each technician can tailor the list to their workflow. Most columns are sortable by clicking the header.
+Since v0.133.0 your column selection and order, page size and sort are saved to your account rather than to one browser, so each technician can tailor the list once and get the same list on any computer. The first time you open the new list, the column and page-size settings the previous list kept in that browser are carried over. **Reset to defaults** in the **Columns** chooser restores the default columns and clears your saved sort. An organization's **Devices** tab keeps its own settings. Most columns are sortable by clicking the header. A CPU or RAM value the device has not reported shows a dash (v0.133.0).
 
 ### Agent Version Colouring
 
@@ -48,19 +58,45 @@ Above the list you can:
 
 - **Search** by display name, hostname, IP address, serial number, asset tag, or last logged-in user. Typing a user's name (for example `harry`) finds the PC they last signed in to.
 - Build **structured filters** with the filter toolbar — status, OS, role, organization, site, group, hardware attributes, and more. To keep a filter, save it as a [device group](/features/device-groups/#saving-a-filter-as-a-group); the **Groups** menu applies a saved group to the list.
-- Switch the **class facet** between All, Agent (endpoints running the Breeze agent), Network (devices found by network discovery), and Manual (hand-entered assets — see [Manual Assets](#manual-assets)). The list opens on **Agent** by default and remembers the last facet you chose.
+- Switch the **class facet** between All, Agent (endpoints running the Breeze agent), Network (devices found by network discovery), and Manual (hand-entered assets — see [Manual Assets](#manual-assets)). The list opens on **Agent** unless the link names another class. Since v0.133.0 the class you choose is kept in the page address, each option shows how many devices of that class match the current filter, and the switch appears once there is more than agent devices to choose from.
 - Filter by **VPN** when the VPN column is enabled (see below).
 - Filter by **Warranty Status** (v0.126.0, under Hardware in **+ Add filter**): Active, Expiring, Expired, Unknown or Subscription Active. A device that has never had a warranty lookup counts as Unknown. The status is the one stored at the last warranty sync, so a warranty that ended since then keeps its old status until the next sync; the **Warranty Ends** date is always current.
 
+Conditions that need no value (**is empty**, **is not empty**, **is null**, **is not null**) apply as soon as you choose them, and a condition you haven't given a value yet is left out of the search until you do (v0.133.0).
+
 ### Exporting the list to CSV
 
-**Export CSV** (v0.126.0), next to **Columns** in the list header, downloads `devices-YYYY-MM-DD.csv`. It includes **every device matching the current view** (search, organization, class facet, filters, and whether removed devices are shown), in the sort order shown, not just the current page. If you have checked rows, only those are exported and the button reads **Export CSV (N selected)**.
+**Export CSV** (v0.126.0), in the list toolbar, downloads `devices-YYYY-MM-DD.csv`. Since v0.133.0 it opens a menu:
 
-The file has the columns you have visible, in the same order, with hostname first, plus any visible custom-field columns. Headers use the English column names from the **Columns** chooser, and timestamps are in ISO format. If open alerts and tickets can't be loaded for some devices, those **Attention** cells read `unavailable` and a warning is shown. An organization's **Devices** tab has the same button.
+- **This page**: the rows on the page you are looking at.
+- **Selected (N)**: the rows you ticked. If you used **Select all N matching**, it is the whole matching set, unless you then unticked some rows. In that case export **All matching**, or tick the rows you want.
+- **All matching (N)**: every device matching the current view (search, organization, device class, filters, and whether removed devices are shown), across all pages.
+
+Rows are in the sort order shown. One export holds up to 10,000 rows. Narrow the filter if more devices match.
+
+The file has the device name first, then the columns you have visible, in the same order, including any visible custom-field columns. **Disk usage** is not exported. Headers use the English column names from the **Columns** chooser, timestamps are in ISO 8601 format, and yes/no values read `Yes` or `No`. An organization's **Devices** tab has the same button. On the other pages that use this list (see [Other pages that use the device list](#other-pages-that-use-the-device-list)), the page's own columns are exported where possible. A notice names any that are left out.
+
+### Selecting every matching device
+
+Ticking the header checkbox selects the rows on the current page. Since v0.133.0 the list then offers **Select all N matching**, which selects every device the current filter, search and device class find, on every page. You can untick individual rows afterwards. Changing the filter, search or class clears the selection.
+
+The bulk actions bar works out how many selected devices each action applies to. When some will be skipped, it says how many (for example, "12 of 340 selected will be skipped"). An action that can't run on the selection is disabled with the reason, for example:
+
+- The selection is larger than the action allows. Commands such as **Reboot**, **Run script** and **Deploy software** take up to 500 devices, and **Move to site** takes up to 100. The reason gives the limit and the eligible count, and asks you to narrow the filter.
+- The action needs devices from one organization and the selection spans several.
+- No selected device is one the action applies to.
+
+**Compare**, **Link as multi-boot** and **Link as VM host and guests** work on ticked rows only, not on an all-matching selection.
+
+When you choose an action on an all-matching selection, Breeze resolves the devices at that moment. The confirmation shows **Included:** with the number of devices the action will run on. Under **Skipped:** it lists those it leaves out and why: rows you unticked, devices that aren't agent devices, removed devices, or devices in a status the action skips. **Wake** skips devices that are already online, and **Disable maintenance** skips devices that aren't in maintenance, both in the count and when the action runs. When the set was chosen partly by values devices report about themselves (such as an installed application), the confirmation says which. A user who can't run any bulk action on devices can still tick rows to export them. The bar then says they don't have permission, and actions they can't perform aren't offered.
 
 ### Bulk power and lock actions
 
-Selecting several devices and choosing **Reboot**, **Reboot into safe mode**, **Shut down**, **Lock**, **Wake** or **End maintenance** from the bulk actions bar asks for confirmation first (v0.124.0). The dialog names the action and the device count, the organization (or how many organizations) the devices belong to, and splits the count into devices that are **online now** and devices that will be **queued for next check-in** — see [Queued Actions](#queued-actions).
+Ticking several devices and choosing **Reboot**, **Reboot in safe mode**, **Shut down**, **Lock**, **Wake** or **Disable maintenance** from the bulk actions bar asks for confirmation first (v0.124.0). The dialog names the action and the device count, the organization (or how many organizations) the devices belong to, and splits the count into devices that are **online now** and devices that will be **queued for next check-in** — see [Queued Actions](#queued-actions). On an all-matching selection the confirmation shows the included and skipped counts instead (see [Selecting every matching device](#selecting-every-matching-device)).
+
+For **Reboot** and **Reboot in safe mode**, the dialog also shows a **Don't suspend BitLocker this time** box when a selected device runs Windows, or when the operating system of some selected devices is not known. See [Suspending BitLocker before a restart](/features/patch-management/#suspending-bitlocker-before-a-restart).
+
+**Lock** locks the signed-in user's session on Windows and Linux devices running agent 0.134.0 or later. Other selected devices are skipped, and the confirmation and the result say how many and why: macOS is not supported, other operating systems are not supported, and older agents need an update. When you select every device matching a filter, the count and the per-action limit cover only the devices that can be locked. A lock for an offline device waits at most 15 minutes for it to reconnect; after that it expires and never runs.
 
 ### Moving devices to another site
 
@@ -73,11 +109,31 @@ Pick the target site and confirm with MFA. Each device is moved on its own, so o
 
 ### Adding devices to a static group
 
-Select devices and choose **Add to group…** or **Remove from group…** from the bulk actions bar (v0.126.0). The dialog offers only the selection's organization's **static** groups; a group tied to a site is offered only when every selected device is at that site. Dynamic groups and partner-owned groups can't be changed this way. The selection must be agent devices from one organization, up to 500 at a time; otherwise the actions are disabled with the reason shown. The whole selection is sent at once, and the result reports what happened to each device. Changing group membership needs `devices:write`.
+Select devices and choose **Add to group** or **Remove from group** from the bulk actions bar (v0.126.0). The dialog offers only the selection's organization's **static** groups; a group tied to a site is offered only when every selected device is at that site. Dynamic groups and partner-owned groups can't be changed this way. The selection must be agent devices from one organization, up to 500 at a time; otherwise the actions are disabled with the reason shown. The whole selection is sent at once, and the result reports what happened to each device. Changing group membership needs `devices:write`.
 
 ### Force reboot now
 
-**Force reboot now**, in the device page's **Power** menu, restarts the device immediately and closes running applications instead of waiting for them, so unsaved work is lost. Use it when an unattended device is stuck behind "this app is preventing shutdown". You type the hostname to confirm and pass an MFA check. It needs `devices:execute`, an online device and agent 0.125.0 or later, and it is not available as a bulk action or to API keys, MCP clients or the AI assistant. See [`force_reboot`](/agents/commands/#force_reboot).
+**Force reboot now**, in the device page's **Power** menu, restarts the device immediately and closes running applications instead of waiting for them, so unsaved work is lost. Use it when an unattended device is stuck behind "this app is preventing shutdown". You type the hostname to confirm and pass an MFA check. On a Windows device the dialog has a **Don't suspend BitLocker this time** box (see [Suspending BitLocker before a restart](/features/patch-management/#suspending-bitlocker-before-a-restart)). It needs `devices:execute`, an online device and agent 0.125.0 or later, and it is not available as a bulk action or to API keys, MCP clients or the AI assistant. See [`force_reboot`](/agents/commands/#force_reboot).
+
+### Other pages that use the device list
+
+Since v0.133.0 these pages show their devices in the same list, with its **Columns** chooser, paging, sorting, filter toolbar and **Export CSV**. Each page offers the row and bulk actions that fit it, and some (such as a fleet finding's members) offer none:
+
+- **Quarantined Devices**
+- **Software Inventory**: the devices that have an application installed
+- **Patches**: the **Compliance** and **Vendor updates** tabs
+- **Security**: the Encryption, Firewall, Password policy and Antivirus pages
+- **OneDrive**
+- The **Fleet Posture Report** drill-down, and the member devices of a fleet finding
+- The member devices of a partner-wide device group
+- The **Terminal** and **File Transfer** launchers, which list online devices with **Open Terminal** or **Open Files** on each row
+- An organization's **Devices** tab
+
+A device's **Linked Profiles** tab and the **Unassigned Devices** page use the same table, with sorting, the columns chooser and page size, but they have no filter toolbar, **Export CSV** or **Select all N matching**.
+
+### Classic list (v0.133.0 only)
+
+If something you rely on behaves differently in the new list, open the **More actions** menu next to **Add** at the top of the Devices page and choose **Use the classic list**, described in the menu as "The previous Devices list, kept for one more release." **Use the new list** in the same menu switches back. A link to `/devices#list=classic` opens the classic list directly. The classic list loads the whole fleet in the browser as earlier versions did, and the new-list features on this page (paging on the server, **Select all N matching**, settings saved to your account) don't apply to it.
 
 ---
 

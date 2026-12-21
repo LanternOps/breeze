@@ -222,6 +222,10 @@
       "friday": "Cuma",
       "saturday": "Cumartesi",
       "sunday": "Pazar"
+    },
+    "siteJumpOffs": {
+      "networkMap": "Ağ haritası",
+      "networkAssets": "Ağ varlıkları"
     }
   },
   "discoveryProfileForm": {
@@ -633,6 +637,9 @@
       "layoutSaved": "Düzen kaydedildi",
       "nodeAdded": "Düğüm eklendi",
       "nodeRemoved": "Düğüm kaldırıldı"
+    },
+    "status": {
+      "warning": "Uyarı"
     },
     "title": "Ağ Topolojisi",
     "tryAgain": "Tekrar deneyin",

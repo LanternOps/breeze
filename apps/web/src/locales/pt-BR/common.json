@@ -128,7 +128,8 @@
     "findings": "Descobertas",
     "impact": "Impacto",
     "aiKnowledgeSources": "Fontes de conhecimento",
-    "wispLockedServer": "O Wisp é executado no Breeze Cloud. Ele não está disponível neste servidor."
+    "wispLockedServer": "O Wisp é executado no Breeze Cloud. Ele não está disponível neste servidor.",
+    "patchAdvisories": "Avisos de patches"
   },
   "documentTitles": {
     "dashboard": "Painel",
@@ -270,6 +271,23 @@
       "searchPlaceholder": "Pesquisar fusos horários…",
       "noResults": "Nenhum fuso horário correspondente",
       "invalidStored": "“{{value}}” não é um fuso horário reconhecido. Escolha um da lista — esta configuração não pode ser salva até que você o faça."
+    },
+    "sortableTh": {
+      "ascending": "crescente",
+      "descending": "decrescente",
+      "sortBy": "Ordenar por {{label}}",
+      "sortByWithDirection": "Ordenar por {{label}}, {{direction}}"
+    },
+    "siteScope": {
+      "label": "Local: {{name}}",
+      "loading": "Carregando local…",
+      "remove": "Remover filtro de local",
+      "forbidden": "Você não tem acesso a este local",
+      "notFound": "Este local não foi encontrado",
+      "error": "Não foi possível carregar este local",
+      "mismatch": "{{site}} não pertence a {{orgName}}",
+      "mismatchAll": "{{site}} não pertence à organização selecionada",
+      "noRows": "Remova o filtro de local para ver a lista desta organização."
     }
   },
   "dashboard": {
@@ -335,6 +353,17 @@
         "site": "Site",
         "page": "Página"
       }
+    },
+    "groups": {
+      "title": "Grupos de dispositivos",
+      "empty": "Mostre aqui os grupos de dispositivos que você acompanha.",
+      "emptyAction": "Abrir Grupos de dispositivos",
+      "remove": "Remover do painel",
+      "otherOrgs_one": "Mais {{count}} em outras organizações",
+      "otherOrgs_other": "Mais {{count}} em outras organizações",
+      "evaluated": "Avaliado {{time}}",
+      "loadFailed": "Não foi possível carregar a contagem de dispositivos desses grupos.",
+      "saveFailed": "Não foi possível atualizar seu painel."
     },
     "alerts": {
       "title": "Alertas recentes",
@@ -510,10 +539,12 @@
       "noGroups": "Nenhum grupo de dispositivos disponível",
       "deviceCount": "{{count}} dispositivos",
       "dynamic": "Dinâmico",
-      "refusedGroup": "Indisponível como alvo: as regras deste grupo usam campos que o próprio dispositivo informa ({{fields}}).",
       "savedGroupNotSelected": "\"{{name}}\" foi salvo como grupo de dispositivos, mas não foi selecionado: o alvo continua sendo este filtro.",
       "unavailableGroup": "Indisponível como alvo aqui (grupo {{id}}). Desmarque-o para removê-lo.",
-      "savedGroupNotPartnerWide": "Aqui, apenas grupos de dispositivos de todo o parceiro podem ser alvos."
+      "savedGroupNotPartnerWide": "Aqui, apenas grupos de dispositivos de todo o parceiro podem ser alvos.",
+      "conditionRequired": "Adicione pelo menos uma condição de filtro ou escolha outro destino.",
+      "conditionIncompleteNext": "Conclua ou remova a condição \"{{field}}\" antes de continuar.",
+      "conditionGroupEmptyNext": "Adicione uma condição ao grupo de condições vazio ou remova o grupo antes de continuar."
     },
     "preview": {
       "title": "Dispositivos correspondentes",
@@ -525,8 +556,8 @@
       "noMatches": "Nenhum dispositivo corresponde aos critérios de filtro atuais"
     },
     "operators": {
-      "equals": "é igual a",
-      "notEquals": "não é igual a",
+      "equals": "é",
+      "notEquals": "não é",
       "greaterThan": "maior que",
       "greaterThanOrEquals": "maior ou igual a",
       "lessThan": "menor que",
@@ -536,17 +567,17 @@
       "startsWith": "começa com",
       "endsWith": "termina com",
       "matches": "corresponde à expressão regular",
-      "in": "é um de",
-      "notIn": "não é um de",
+      "in": "é qualquer um de",
+      "notIn": "não é nenhum de",
       "hasAny": "tem qualquer um de",
       "hasAll": "tem todos",
       "isEmpty": "está vazio",
       "isNotEmpty": "não está vazio",
-      "isNull": "está vazio",
-      "isNotNull": "não está vazio",
-      "before": "é anterior a",
-      "after": "é posterior a",
-      "between": "está entre",
+      "isNull": "é nulo",
+      "isNotNull": "não é nulo",
+      "before": "antes de",
+      "after": "depois de",
+      "between": "entre",
       "withinLast": "nos últimos",
       "notWithinLast": "não nos últimos",
       "below": "inferior a",
@@ -563,6 +594,9 @@
       "hostnameExample": "ex.: srv-web-01",
       "softwareExample": "ex.: Chrome",
       "enterValue": "Digite um valor",
+      "selectValue": "Selecione um valor",
+      "unknownGroup": "Grupo desconhecido",
+      "unknownSite": "Site desconhecido",
       "units": {
         "minutes": "minutos",
         "hours": "horas",
@@ -574,7 +608,47 @@
         "decommissioned": "Removido"
       },
       "softwareName": "Nome do software",
-      "softwareVersion": "Versão do software"
+      "softwareVersion": "Versão do software",
+      "watchdogStatus": {
+        "connected": "Conectado",
+        "failover": "Em contingência"
+      }
+    },
+    "groupExecution": {
+      "skip": "Scripts, automações e implantações de software ignorarão este grupo.",
+      "skipFields": "Scripts, automações e implantações de software ignorarão este grupo: a regra usa {{fields}}, dados que o próprio dispositivo informa.",
+      "skipFieldsReferenced": "Scripts, automações e implantações de software ignorarão este grupo: um grupo referenciado pelas regras usa {{fields}}, dados que o próprio dispositivo informa.",
+      "reasons": {
+        "unavailable": "Não foi possível resolver este grupo: ele não existe mais ou não está visível aqui.",
+        "unavailableReferenced": "Não foi possível resolver um grupo referenciado pelas regras deste grupo: ele não existe mais ou não pertence à mesma organização. Remova a referência ou aponte-a para um grupo da mesma organização.",
+        "unavailableUnnamed": "Não é possível resolver este grupo: ele, ou um grupo referenciado pelas regras dele, não está disponível para você aqui. Revise os grupos referenciados pelas regras dele.",
+        "cycle": "As regras deste grupo referenciam grupos em uma cadeia que volta a um deles. Remova uma das referências.",
+        "limit": "As regras deste grupo referenciam, diretamente ou por meio de outros grupos, mais grupos de dispositivos do que um destino permite. Reduza a profundidade das referências.",
+        "unexplainedMembers": "Este grupo tem membros que a definição não explica: salve novamente um grupo dinâmico sem regras ou remova os dispositivos de um grupo estático e adicione-os de novo.",
+        "unexplainedMembersReferenced": "Um grupo referenciado tem membros que a definição não explica: salve novamente um grupo dinâmico sem regras ou remova os dispositivos de um grupo estático e adicione-os de novo.",
+        "unreadableRules": "Não é possível ler as regras deste grupo. Abra o grupo e salve as regras novamente.",
+        "unreadableRulesReferenced": "Não é possível ler as regras de um grupo referenciado. Abra esse grupo e salve as regras novamente."
+      },
+      "policy": {
+        "fields": "A regra deste grupo usa {{fields}}, dados que o próprio dispositivo informa.",
+        "fieldsReferenced": "Um grupo referenciado pelas regras deste grupo usa {{fields}}, dados que o próprio dispositivo informa.",
+        "skips_one": "{{features}} ignorará este grupo.",
+        "skips_other": "{{features}} ignorarão este grupo.",
+        "applies_one": "{{features}} continua valendo.",
+        "applies_other": "{{features}} continuam valendo."
+      },
+      "admissions": {
+        "runsOn_one": "Executa em {{count}} dispositivo admitido.",
+        "runsOn_other": "Executa em {{count}} dispositivos admitidos.",
+        "runsOnNone": "Executa em 0 dispositivos até que membros sejam admitidos.",
+        "policyRunsOn_one": "Scripts e automações desta política executam em {{count}} dispositivo admitido.",
+        "policyRunsOn_other": "Scripts e automações desta política executam em {{count}} dispositivos admitidos.",
+        "policyRunsOnNone": "Scripts e automações desta política executam em 0 dispositivos até que membros sejam admitidos.",
+        "policyPeripheral": "O controle de periféricos desta política se aplica integralmente quando um dispositivo é admitido. Até lá, ele se aplica apenas às classes de dispositivo em que é mais rígido.",
+        "proposed_one": "{{count}} proposta não está admitida.",
+        "proposed_other": "{{count}} propostas não estão admitidas.",
+        "review": "Revisar"
+      }
     }
   },
   "account": {
@@ -699,8 +773,8 @@
         "switched": "Alterado para {{name}}",
         "linkedOrgUnavailable": "A organização vinculada não está disponível. Mostrando sua seleção atual."
       },
-      "fleetView_one": "Visão de frota \u00b7 {{count}} organização",
-      "fleetView_other": "Visão de frota \u00b7 {{count}} organizações",
+      "fleetView_one": "Visão de frota · {{count}} organização",
+      "fleetView_other": "Visão de frota · {{count}} organizações",
       "noSelection": "Selecionar organização",
       "searchOrganizations": "Buscar organizações…",
       "noMatches": "Nenhuma organização corresponde",
@@ -728,6 +802,7 @@
       "ai": "Breeze AI",
       "aiTitle": "Breeze AI (⌘⇧A)",
       "help": "Ajuda e documentação",
+      "ticketReply": "Resposta ao chamado",
       "helpTitle": "Ajuda e documentação (Cmd+Shift+H)",
       "theme": "Tema",
       "themeOptions": {
@@ -804,9 +879,16 @@
       },
       "numberHint": "{{mod}}1–9 para abrir",
       "thisCustomerOnly": "Somente este cliente",
-      "partnerWide": "Todo o parceiro"
+      "partnerWide": "Todo o parceiro",
+      "siteTabs": {
+        "policies": "Políticas de configuração",
+        "details": "Detalhes"
+      }
     },
     "notifications": {
+      "replyToast": {
+        "open": "Abrir"
+      },
       "title": "Notificações",
       "ariaUnread": "Notificações, {{count}} não lidas",
       "ariaUnread_one": "Notificações, {{count}} não lida",
@@ -2225,7 +2307,10 @@
         "empty": {
           "title": "A frota está limpa",
           "noMatchesTitle": "Nenhuma descoberta correspondente",
-          "body": "Nenhuma descoberta corresponde a estes filtros no momento."
+          "body": "Nenhuma descoberta corresponde a estes filtros no momento.",
+          "orgTitle": "{{name}} não tem achados",
+          "orgTitleNameless": "Esta organização não tem achados",
+          "bodyClean": "Nenhum achado aberto ou reconhecido no momento."
         },
         "errors": {
           "loadFailed": "Falha ao carregar as descobertas da frota",
@@ -2249,9 +2334,8 @@
         "membersHeading": "Dispositivos afetados",
         "membersEmpty": "Nenhum dispositivo registrado para esta descoberta.",
         "table": {
-          "device": "Dispositivo",
           "source": "Origem",
-          "lastSeen": "Visto por último"
+          "memberLastSeen": "Visto na descoberta pela última vez"
         },
         "runsHeading": "Histórico de remediação",
         "runsEmpty": "Nenhuma remediação foi executada para esta descoberta ainda.",
@@ -2284,6 +2368,11 @@
         },
         "resolutionReasons": {
           "sourceCleared": "o sinal subjacente desapareceu"
+        },
+        "sourceKinds": {
+          "metric_anomaly_episode": "Anomalia de métrica",
+          "log_correlation": "Correlação de logs",
+          "device_reliability": "Confiabilidade do dispositivo"
         }
       },
       "FixPicker": {
@@ -2861,6 +2950,44 @@
       "saving": "Salvando…",
       "saved": "Lista de ferramentas MCP salva",
       "saveFailed": "Não foi possível salvar a lista de ferramentas MCP"
+    },
+    "onedrive": {
+      "presetLabel": "Informa estado do OneDrive",
+      "empty": "Nenhum dispositivo informa o estado do OneDrive ainda. Ative o recurso OneDrive Helper em uma política de configuração e atribua-a aos seus dispositivos — eles informarão no próximo heartbeat após a aplicação da política.",
+      "tiles": {
+        "devicesReporting": "Dispositivos informando",
+        "devicesWithState": "dispositivos com estado do OneDrive",
+        "ofReporting": "de {{total}} informando",
+        "devicesWithDrift": "dispositivos com desvio de montagem"
+      },
+      "columns": {
+        "signIn": "Conexão",
+        "filesOnDemand": "Arquivos sob demanda",
+        "kfm": "Movimentação de pastas conhecidas",
+        "mounted": "Montadas",
+        "entitled": "Com direito",
+        "drift": "Desvio",
+        "lastReported": "Último relatório"
+      },
+      "values": {
+        "signedIn": "Conectado",
+        "notSignedIn": "Não conectado",
+        "on": "Ativado",
+        "off": "Desativado",
+        "noFolders": "Nenhuma pasta",
+        "redirected": "{{redirected}}/{{total}} redirecionadas"
+      },
+      "filters": {
+        "kfmProtected": "Protegido por KFM",
+        "kfmGap": "Lacuna de KFM",
+        "hasDrift": "Com desvio",
+        "kfmFolders": "Pastas KFM informadas",
+        "kfmRedirected": "Pastas KFM redirecionadas"
+      },
+      "driftReasons": {
+        "not_mounted": "Não montada",
+        "not_mounted_ambiguous": "Não montada (mais de uma biblioteca tem este nome)"
+      }
     }
   },
   "whatsNew": {
@@ -2967,5 +3094,111 @@
   },
   "inheritChoice": {
     "inherit": "Herdar — {{value}} ({{source}})"
+  },
+  "list": {
+    "selection": {
+      "selectPage": "Selecionar tudo nesta página",
+      "selectRow": "Selecionar {{name}}",
+      "selectAllMatching": "Selecionar todos os {{formatted}} resultados correspondentes",
+      "selectAllMatching_one": "Selecionar a linha correspondente ({{formatted}})",
+      "selectAllMatching_other": "Selecionar todos os {{formatted}} resultados correspondentes",
+      "pageSelected": "Todas as {{formatted}} linhas desta página estão selecionadas.",
+      "pageSelected_one": "A linha ({{formatted}}) desta página está selecionada.",
+      "pageSelected_other": "Todas as {{formatted}} linhas desta página estão selecionadas.",
+      "clear": "Limpar seleção",
+      "announceSelected": "{{formatted}} selecionadas",
+      "announceSelected_one": "{{formatted}} selecionada",
+      "announceSelected_other": "{{formatted}} selecionadas",
+      "announceAllMatching": "Todos os {{formatted}} resultados correspondentes foram selecionados",
+      "announceCleared": "Seleção limpa porque o filtro mudou"
+    },
+    "bulk": {
+      "toolbarLabel": "Ações em massa",
+      "more": "Mais ações em massa",
+      "overCap": "{{action}} aceita até {{max}}; {{eligible}} são elegíveis. Restrinja o filtro.",
+      "belowMin": "{{action}} exige pelo menos {{min}} linhas elegíveis.",
+      "noneEligible": "{{action}} não se aplica a nenhuma das linhas selecionadas.",
+      "skipped": "{{skipped}} das {{selected}} linhas selecionadas serão ignoradas.",
+      "mixedOrg": "A seleção abrange mais de uma organização.",
+      "unavailable": "As ações em massa ficam indisponíveis até a lista carregar.",
+      "counting": "Contando as linhas elegíveis…",
+      "countFailed": "Não foi possível carregar a quantidade de linhas elegíveis. Limpe a seleção e escolha novamente."
+    },
+    "row": {
+      "actionsHeader": "Ações da linha",
+      "menuLabel": "Ações para {{name}}"
+    },
+    "columns": {
+      "trigger": "Colunas",
+      "title": "Colunas",
+      "searchLabel": "Filtrar colunas",
+      "searchPlaceholder": "Filtrar colunas…",
+      "noMatches": "Nenhuma coluna corresponde a “{{query}}”",
+      "shown": "Exibidas, em ordem",
+      "hidden": "Ocultas",
+      "showColumn": "Exibir {{column}}",
+      "hideColumn": "Ocultar {{column}}",
+      "alwaysShown": "Sempre exibida",
+      "moveUp": "Mover {{column}} para cima",
+      "moveDown": "Mover {{column}} para baixo",
+      "reset": "Restaurar padrões"
+    },
+    "pager": {
+      "label": "Paginação",
+      "range": "{{from}}–{{to}} de {{total}}",
+      "pageOnly": "Página {{page}}",
+      "first": "Primeira página",
+      "previous": "Página anterior",
+      "next": "Próxima página",
+      "last": "Última página",
+      "goTo": "Página {{page}}",
+      "pageSize": "Linhas por página"
+    },
+    "states": {
+      "loading": "Carregando…",
+      "emptyTitle": "Ainda não há nada aqui",
+      "noMatchTitle": "Nenhum resultado corresponde",
+      "noMatchDescription": "Tente outro filtro ou outra busca.",
+      "clearFilters": "Limpar filtros",
+      "errorTitle": "Não foi possível carregar a lista",
+      "retry": "Tentar novamente",
+      "timeoutTitle": "A lista demorou demais para carregar",
+      "timeoutDescription": "Restrinja o filtro ou tente novamente.",
+      "orgRequiredTitle": "Escolha uma organização",
+      "orgRequiredDescription": "Esta lista mostra uma organização por vez. Escolha uma no seletor de organização, no topo da página."
+    },
+    "sort": {
+      "label": "Ordenar por",
+      "none": "Ordem padrão",
+      "optionAsc": "{{column}}, crescente",
+      "optionDesc": "{{column}}, decrescente",
+      "refused": "A lista não pode ser ordenada assim aqui, então é exibida na ordem padrão."
+    },
+    "preset": {
+      "locked": "Este filtro faz parte da lista e não pode ser removido."
+    },
+    "preferences": {
+      "saveFailed": "Não foi possível salvar as configurações da sua lista. Elas ficam salvas neste navegador."
+    },
+    "actionFailed": "Não foi possível concluir a ação.",
+    "bulkResult": {
+      "succeeded": "{{formatted}} alterados",
+      "succeeded_one": "{{formatted}} alterado",
+      "succeeded_other": "{{formatted}} alterados",
+      "partial": "{{changed}} de {{total}} alterados",
+      "nothingChanged": "Nada foi alterado: todos os itens já estavam assim",
+      "skippedReason": "{{formatted}} ignorados: {{reason}}",
+      "skippedReason_one": "{{formatted}} ignorado: {{reason}}",
+      "skippedReason_other": "{{formatted}} ignorados: {{reason}}",
+      "skipped": "{{formatted}} ignorados",
+      "skipped_one": "{{formatted}} ignorado",
+      "skipped_other": "{{formatted}} ignorados",
+      "failed": "Não foi possível alterar {{formatted}}",
+      "failed_one": "Não foi possível alterar {{formatted}}",
+      "failed_other": "Não foi possível alterar {{formatted}}",
+      "unchanged": "{{formatted}} já estavam assim",
+      "unchanged_one": "{{formatted}} já estava assim",
+      "unchanged_other": "{{formatted}} já estavam assim"
+    }
   }
 }

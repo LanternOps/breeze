@@ -226,7 +226,10 @@ vi.mock('../services/flowValidator', async () => {
   };
 });
 
-import { compileFlowForm, evaluateExpr, isTruthy, parseExpr, renderTemplates, type FlowDocumentV1, type FlowScope } from '@breeze/shared';
+import { compileFlowForm, evaluateExpr, isTruthy, parseExpr, renderTemplates, type FlowDocumentV1, type FlowFormDocument, type FlowScope } from '@breeze/shared';
+
+/** The stored id of the form-compiled documents' schedule trigger (a stored v2 trigger always has one). */
+const FORM_TRIGGER_ID = '99999999-9999-4999-8999-999999999901';
 import { processFlowRunJob } from './flowRunner';
 
 const RUN_ID = 'bbbbbbbb-0000-4000-8000-000000000001';
@@ -1443,10 +1446,11 @@ describe('processFlowRunJob — a for-each step whose when is false (#12481)', (
   }
 
   /** One script action, on-failure Notify per device (a flow moved from a Job) to two channels, then a second action — compiled by the form. */
-  function formDoc(): FlowDocumentV1 {
+  function formDoc(): FlowFormDocument {
     return compileFlowForm({
       name: 'Nightly',
-      trigger: { type: 'schedule', cron: '0 2 * * *', timezone: 'UTC' },
+      triggers: [{ id: FORM_TRIGGER_ID, kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }],
+      quietPeriodMinutes: 0,
       target: { kind: 'target', target: { type: 'groups', groupIds: [GROUP_ID] } },
       actions: [
         { type: 'run_script', scriptId: SCRIPT_ID, whenOffline: 'queue' },
@@ -1456,7 +1460,7 @@ describe('processFlowRunJob — a for-each step whose when is false (#12481)', (
     });
   }
 
-  function seedDoc(doc: FlowDocumentV1, runOverrides?: Row): void {
+  function seedDoc(doc: FlowFormDocument, runOverrides?: Row): void {
     seed({ steps: [], run: runOverrides });
     h.state.publication!.definition = structuredClone(doc);
     h.state.publication!.stepPins = doc.steps.map((st) => ({ stepId: st.id, tool: st.tool, source: 'builtin', tier: 1, approvalScope: null }));
@@ -1666,10 +1670,11 @@ describe('processFlowRunJob — a for-each step whose when is false (#12481)', (
     });
 
     /** Two script actions with on-failure Notify as a summary to two channels — compiled by the form. */
-    function summaryDoc(): FlowDocumentV1 {
+    function summaryDoc(): FlowFormDocument {
       return compileFlowForm({
         name: 'Nightly',
-        trigger: { type: 'schedule', cron: '0 2 * * *', timezone: 'UTC' },
+        triggers: [{ id: FORM_TRIGGER_ID, kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }],
+        quietPeriodMinutes: 0,
         target: { kind: 'target', target: { type: 'groups', groupIds: [GROUP_ID] } },
         actions: [
           { type: 'run_script', scriptId: SCRIPT_ID, whenOffline: 'queue' },

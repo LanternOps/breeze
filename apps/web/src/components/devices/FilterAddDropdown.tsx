@@ -1,12 +1,14 @@
 // "+ Add filter" popover. Lists all V2_FILTER_FIELDS grouped by category,
 // with a search-as-you-type box at top. Calls onSelect(field) when user picks.
 import type { ReactNode } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { FilterFieldDefinition } from '@breeze/shared';
-import { getAllFilterFields, fieldCategoryLabel } from './filterFields';
-import { useCustomFieldDefinitionsStore } from '../../stores/customFieldDefinitions';
+import { fieldCategoryLabel } from './filterFields';
+import { useFilterFieldLookup } from './pageFilterFields';
+import { useListCustomFieldDefinitions } from './useListCustomFieldDefinitions';
 import { useClickOutside } from '../../hooks/useClickOutside';
 
 export interface FilterAddDropdownProps {
@@ -25,9 +27,12 @@ export interface FilterAddDropdownProps {
   // the one create form for groups (an inline form here once made empty
   // static groups with no org owner, #9865).
   onCreateGroup?: () => void;
+  // Field keys left out of the picker (an organization's Devices tab has no
+  // Organization field: every row is that organization's).
+  hiddenFields?: readonly string[];
 }
 
-export function FilterAddDropdown({ onSelect, renderTrigger, align = 'left', onCreateGroup }: FilterAddDropdownProps) {
+export function FilterAddDropdown({ onSelect, renderTrigger, align = 'left', onCreateGroup, hiddenFields }: FilterAddDropdownProps) {
   const { t } = useTranslation('devices');
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
@@ -40,13 +45,27 @@ export function FilterAddDropdown({ onSelect, renderTrigger, align = 'left', onC
 
   useClickOutside(open, containerRef, () => setOpen(false));
 
+  // Escape closes only this popover (not an enclosing drawer) and hands focus
+  // back to the trigger, which `renderTrigger` does not expose a ref for.
+  const onPopoverKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    setOpen(false);
+    setQ('');
+    containerRef.current?.querySelector<HTMLElement>('button')?.focus();
+  };
+
   // Subscribed (not just read) so the field list re-renders once #6594's
   // GET /custom-fields resolves — getAllFilterFields() itself reads a plain
   // module cache with no signal of its own, so useMemo needs a reactive
   // dependency to know when to recompute.
-  const customFieldCount = useCustomFieldDefinitionsStore((s) => s.definitions.length);
+  const customFieldCount = useListCustomFieldDefinitions().length;
+  const fieldLookup = useFilterFieldLookup();
+  const hiddenKey = (hiddenFields ?? []).join('\u0000');
   const groups = useMemo(() => {
-    const allFields = getAllFilterFields();
+    const hidden = new Set(hiddenFields ?? []);
+    const allFields = fieldLookup.all().filter((f) => !hidden.has(f.key));
     const lcq = q.toLowerCase().trim();
     const filtered = lcq
       ? allFields.filter(f =>
@@ -60,7 +79,7 @@ export function FilterAddDropdown({ onSelect, renderTrigger, align = 'left', onC
       byCat.set(f.category, list);
     }
     return Array.from(byCat.entries());
-  }, [q, customFieldCount]);
+  }, [q, customFieldCount, hiddenKey, fieldLookup]);
 
   return (
     <div className="relative inline-block" ref={containerRef}>
@@ -79,7 +98,7 @@ export function FilterAddDropdown({ onSelect, renderTrigger, align = 'left', onC
       )}
 
       {open && (
-        <div className={`absolute top-9 z-30 w-80 rounded-md border bg-popover shadow-lg ${align === 'right' ? 'right-0' : 'left-0'}`} role="dialog">
+        <div className={`absolute top-9 z-30 w-80 rounded-md border bg-popover shadow-lg ${align === 'right' ? 'right-0' : 'left-0'}`} role="dialog" onKeyDown={onPopoverKeyDown}>
           <div className="flex items-center gap-2 border-b px-3 py-2">
             <Search className="h-4 w-4 text-muted-foreground" />
             <input
@@ -114,7 +133,9 @@ export function FilterAddDropdown({ onSelect, renderTrigger, align = 'left', onC
                         }}
                         className="w-full rounded px-2 py-1 text-left text-sm hover:bg-muted"
                       >
-                        {t(/* i18n-dynamic */ `filterAddDropdown.fields.${f.key}`, { defaultValue: f.label })}
+                        {fieldLookup.translatesLabel(f.key)
+                          ? t(/* i18n-dynamic */ `filterAddDropdown.fields.${f.key}`, { defaultValue: f.label })
+                          : f.label}
                       </button>
                     </li>
                   ))}

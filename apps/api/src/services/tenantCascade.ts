@@ -479,6 +479,7 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // recovery: CASCADE; user: SET NULL), so position is determinism, not
   // correctness.
   'backup_restore_authorizations',
+  'backup_seed_series',
   'backup_sla_configs',
   'backup_sla_events',
   // Snapshot attestations: org_id denormalised from the device; every FK
@@ -594,6 +595,10 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'deployments',
   'device_agent_health_latest',
   'device_boot_metrics',
+  // Third-party patch outcomes (#14129): current broken-install records. Their
+  // (opened_outcome_id, org_id) key names patch_install_outcomes with NO ACTION on
+  // delete, so this entry must stay before patch_install_outcomes.
+  'device_broken_installs',
   'device_change_log',
   'device_config_state',
   'device_connections',
@@ -609,6 +614,9 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // Leaf table (Fleet Designer W02, #5652): composite FK to devices ON DELETE
   // CASCADE, run FK ON DELETE SET NULL (run_id); no children of its own.
   'device_function_assessments',
+  // #13824: group FK ON DELETE CASCADE; composite device FK (NO ACTION), so
+  // deleted before devices, as memberships are.
+  'device_group_admissions',
   'device_group_memberships',
   'device_groups',
   'device_hardware',
@@ -920,6 +928,9 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // every org_id-columned public table be enumerated for auditability).
   'partner_enrollment_key_idempotency',
   'patch_compliance_reports',
+  // Third-party patch outcomes (#14129): append-only install-outcome history. Parent of
+  // device_broken_installs (deleted earlier); no device key.
+  'patch_install_outcomes',
   'patch_jobs',
   'pax8_company_mappings',
   'pax8_contract_line_links',
@@ -990,6 +1001,8 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // partner sweep (partner_id column).
   'report_series_org_targets',
   'reports',
+  // BitLocker restart event receipts (#12321): device FK ON DELETE CASCADE.
+  'restart_bitlocker_event_receipts',
   'restore_jobs',
   'roles',
   's1_actions',
@@ -1046,6 +1059,11 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'software_policies',
   'software_policy_audit',
   'software_remediation_requests',
+  // #8959 W3a removal runs. The target's composite (run_id, org_id) FK to the
+  // run is ON DELETE CASCADE and the target sorts first anyway (children
+  // before parents), the fleet remediation tables' situation.
+  'software_removal_run_targets',
+  'software_removal_runs',
   'software_upload_sessions',
   'sql_instances',
   'sso_providers',
@@ -1613,6 +1631,9 @@ interface FkEdge {
  *   that staying true).
  */
 export const CASCADE_ORDER_SET_NULL_EDGE_BREAKS: ReadonlySet<string> = new Set([
+  // Delete snapshots first. Only the series' snapshot pointers are cleared.
+  'backup_seed_series_base_snapshot_org_fk',
+  'backup_seed_series_pending_snapshot_org_fk',
   'report_runs_artifact_id_ai_run_artifacts_id_fk',
   // Wisp W02: wisp_grants.current_revision_id -> wisp_grant_revisions is ON
   // DELETE SET NULL (current_revision_id); the reverse edge (revisions ->

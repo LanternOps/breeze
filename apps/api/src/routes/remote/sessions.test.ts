@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ERROR_CODES } from '@breeze/shared';
 import { Hono } from 'hono';
 
@@ -122,6 +122,7 @@ vi.mock('../../db/schema', () => ({
     siteId: 'devices.siteId',
     agentId: 'devices.agentId',
     hostname: 'devices.hostname',
+    displayName: 'devices.displayName',
     osType: 'devices.osType',
   },
   deviceHardware: { deviceId: 'deviceHardware.deviceId', gpuModel: 'deviceHardware.gpuModel' },
@@ -290,7 +291,8 @@ vi.mock('../../services/desktopStartInFlight', () => ({
 import { sessionRoutes } from './sessions';
 import { db, runOutsideDbContext } from '../../db';
 import { buildRemoteSessionPromptPayload, logSessionAudit } from './helpers';
-import { RemoteSessionPromptPolicyError } from './consentGate';
+import { REMOTE_PROMPT_POLICY_UNAVAILABLE_CODE, RemoteSessionPromptPolicyError } from './consentGate';
+import { registerLocalAgentSockets, type LocalAgentSockets } from '../../services/localAgentSockets';
 
 const ORG_ID = 'org-111';
 const ALLOWED_SITE = 'site-a';
@@ -733,6 +735,29 @@ describe('remote sessions — site-scope enforcement', () => {
 
       expect(res.status).toBe(403);
       expect(await res.json()).toEqual({ error: 'Device not found or access denied', code: ERROR_CODES.ACCESS_DENIED });
+    });
+
+    it('returns the device display name next to the hostname (#14589)', async () => {
+      const row = { ...makeRemoteSessionRow(DEVICE_IN_ALLOWED), status: 'disconnected', deviceDisplayName: 'Front Desk PC' };
+      rigSessionHistoryUnrestricted([row]);
+
+      const res = await app.request('/remote/sessions/history', { headers: { Authorization: 'Bearer t' } });
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.data[0].device).toMatchObject({ hostname: 'host-1', displayName: 'Front Desk PC' });
+      const projection = vi.mocked(db.select).mock.calls.at(-1)![0] as Record<string, unknown>;
+      expect(projection).toHaveProperty('deviceDisplayName');
+    });
+
+    it('returns a null display name for a device that has none (#14589)', async () => {
+      const row = { ...makeRemoteSessionRow(DEVICE_IN_ALLOWED), status: 'disconnected', deviceDisplayName: null };
+      rigSessionHistoryUnrestricted([row]);
+
+      const res = await app.request('/remote/sessions/history', { headers: { Authorization: 'Bearer t' } });
+
+      const body = await res.json();
+      expect(body.data[0].device).toMatchObject({ hostname: 'host-1', displayName: null });
     });
 
     it('narrows session history and stats to the caller allowed sites', async () => {
@@ -1446,6 +1471,74 @@ describe('remote sessions — site-scope enforcement', () => {
         expect(vi.mocked(sendCommandToAgent)).not.toHaveBeenCalled();
       });
 
+      it('with slots configured, refuses an agent that is not connected here before any side effect (#13656 W3a2)', async () => {
+        vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+        try {
+          primeOffer('pending');
+          const res = await offer();
+          expect(res.status).toBe(503);
+          expect((await res.json()).code).toBe('DEVICE_UNREACHABLE');
+          expect(db.update).not.toHaveBeenCalled();
+          expect(vi.mocked(sendCommandToAgent)).not.toHaveBeenCalled();
+        } finally {
+          vi.unstubAllEnvs();
+        }
+      });
+
+      describe('with API slots configured (#13656 W3a2)', () => {
+        const connectedHere = (here: boolean) =>
+          registerLocalAgentSockets({ hasLiveSocket: () => here } as unknown as LocalAgentSockets);
+        const submitIce = () => app.request(`/remote/sessions/${SESSION_ID}/ice`, {
+          method: 'POST',
+          headers: { Authorization: 'Bearer t', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ candidate: { candidate: 'candidate:late' } }),
+        });
+        beforeEach(() => {
+          vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+          vi.stubEnv('BREEZE_INSTANCE_SLOT', 'api-2');
+          primeOffer('connecting');
+        });
+        afterEach(() => { vi.unstubAllEnvs(); connectedHere(false); });
+
+        it('an accepted offer names the slot of the process that accepted it, and none without slots', async () => {
+          connectedHere(true);
+          primeOffer('pending');
+          expect(await (await offer()).json()).toMatchObject({ status: 'connecting', slotUrl: '/i/api-2' });
+          vi.stubEnv('BREEZE_API_SLOTS', '');
+          primeOffer('pending');
+          const main = await (await offer()).json();
+          expect(Object.keys(main)).toEqual(['id', 'status', 'webrtcOffer']);
+        });
+
+        it('a consent refusal is the answer before the process is', async () => {
+          vi.mocked(buildRemoteSessionPromptPayload).mockRejectedValueOnce(new RemoteSessionPromptPolicyError(DEVICE_IN_ALLOWED, 'down'));
+          const res = await offer();
+          expect({ status: res.status, code: (await res.json()).code }).toEqual({ status: 503, code: REMOTE_PROMPT_POLICY_UNAVAILABLE_CODE });
+        });
+
+        it('an agent that moves between the check and the start: the offer asks for its new owner (#13656 W3b)', async () => {
+          let asked: unknown;
+          const spied = new Hono();
+          spied.use('*', async (c, next) => { await next(); asked = c.get('agentOwnerLookup'); });
+          spied.route('/', app);
+          connectedHere(true);
+          primeOffer('pending');
+          vi.mocked(sendCommandToAgent).mockImplementationOnce(() => { connectedHere(false); return false; });
+          const res = await spied.request(`/remote/sessions/${SESSION_ID}/offer`, {
+            method: 'POST', headers: { Authorization: 'Bearer t', 'Content-Type': 'application/json' }, body: JSON.stringify({ offer: 'v=0' }),
+          });
+          expect(res.status).toBe(503);
+          expect(asked).toMatchObject({ answer: 'refuse' });
+        });
+
+        it('refuses an ICE candidate for an agent that is not connected here before it is stored', async () => {
+          const res = await submitIce();
+          expect(res.status).toBe(503);
+          expect((await res.json()).code).toBe('DEVICE_UNREACHABLE');
+          expect(db.update).not.toHaveBeenCalled();
+        });
+      });
+
       it('accepts a reconnect offer on an active session', async () => {
         primeOffer('active', { startCommandId: IN_FLIGHT_COMMAND, hasAnswer: true });
         readDesktopStartInFlight.mockResolvedValueOnce(IN_FLIGHT_COMMAND);
@@ -1769,6 +1862,23 @@ describe('remote sessions — site-scope enforcement', () => {
       expect(res.status).toBe(503);
       expect(res.headers.get('Cache-Control')).toBe('no-store');
     });
+  });
+
+  it('a WebSocket ticket names the agent and returns what the mint returned, slot URL included (#13656 W3a1)', async () => {
+    getSessionWithOrgCheck.mockResolvedValue({
+      session: { id: SESSION_ID, type: 'terminal', status: 'active', deviceId: DEVICE_IN_ALLOWED, userId: 'user-1' },
+      device: { id: DEVICE_IN_ALLOWED, siteId: ALLOWED_SITE, orgId: ORG_ID, agentId: 'agent-1', status: 'online' },
+    });
+    const issued = { ticket: 'tkt', expiresInSeconds: 60, slotUrl: '/i/api-2' };
+    vi.mocked(createWsTicket).mockResolvedValueOnce(issued);
+
+    const res = await app.request(`/remote/sessions/${SESSION_ID}/ws-ticket`, {
+      method: 'POST', headers: { Authorization: 'Bearer t' },
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(issued);
+    expect(createWsTicket).toHaveBeenCalledWith(expect.objectContaining({ sessionId: SESSION_ID, agentId: 'agent-1' }));
   });
 
   it('passes the parked-device code through when a live session\'s device is parked', async () => {

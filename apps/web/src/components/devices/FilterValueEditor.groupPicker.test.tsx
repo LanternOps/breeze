@@ -106,7 +106,7 @@ describe('FilterValueEditor — device group picker', () => {
     expect((screen.getByTestId('filter-operator-select') as HTMLSelectElement).value).toBe('notIn');
   });
 
-  it('keeps in as in on toggle and renders no operator picker for org/site (only `in` offered)', () => {
+  it('keeps in as in on toggle for a group and renders no operator picker for Organization (only `in` offered)', () => {
     const onChange = vi.fn();
     const { unmount } = render(
       <FilterValueEditor
@@ -122,13 +122,58 @@ describe('FilterValueEditor — device group picker', () => {
 
     render(
       <FilterValueEditor
-        field={getFieldDef('siteId')!}
-        condition={{ field: 'siteId', operator: 'in', value: [] }}
+        field={getFieldDef('orgId')!}
+        condition={{ field: 'orgId', operator: 'in', value: [] }}
         onChange={vi.fn()}
-        sites={groups}
+        orgs={groups}
       />
     );
-    expect(screen.getByTestId('filter-site-picker')).toBeDefined();
+    expect(screen.getByTestId('filter-org-picker')).toBeDefined();
     expect(screen.queryByTestId('filter-operator-select')).toBeNull();
+  });
+
+  describe('Site offers include and exclude like Device Group (#14666)', () => {
+    it('shows the operator picker with is one of / is not one of', () => {
+      render(
+        <FilterValueEditor
+          field={getFieldDef('siteId')!}
+          condition={{ field: 'siteId', operator: 'in', value: [] }}
+          onChange={vi.fn()}
+          sites={groups}
+        />
+      );
+      expect(screen.getByTestId('filter-site-picker')).toBeDefined();
+      const select = screen.getByTestId('filter-operator-select') as HTMLSelectElement;
+      expect(Array.from(select.options).map((o) => o.value)).toEqual(['in', 'notIn']);
+    });
+
+    it('switching to exclude keeps the selected sites and writes notIn', () => {
+      const onChange = vi.fn();
+      render(
+        <FilterValueEditor
+          field={getFieldDef('siteId')!}
+          condition={{ field: 'siteId', operator: 'in', value: [A] }}
+          onChange={onChange}
+          sites={groups}
+        />
+      );
+      fireEvent.change(screen.getByTestId('filter-operator-select'), { target: { value: 'notIn' } });
+      expect(onChange.mock.calls[0][0]).toMatchObject({ operator: 'notIn', value: [A] });
+    });
+
+    it('keeps notIn when a site is ticked, and shows a scalar notEquals as none-of', () => {
+      const onChange = vi.fn();
+      render(
+        <FilterValueEditor
+          field={getFieldDef('siteId')!}
+          condition={{ field: 'siteId', operator: 'notEquals', value: A }}
+          onChange={onChange}
+          sites={groups}
+        />
+      );
+      expect((screen.getByTestId('filter-operator-select') as HTMLSelectElement).value).toBe('notIn');
+      fireEvent.click(screen.getByTestId(`filter-site-picker-option-${B}`));
+      expect(onChange.mock.calls[0][0]).toMatchObject({ operator: 'notIn', value: [A, B] });
+    });
   });
 });

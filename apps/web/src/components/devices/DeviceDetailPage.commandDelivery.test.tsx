@@ -17,6 +17,12 @@ import DeviceDetailPage from './DeviceDetailPage';
 const DEVICE_ID = '33333333-3333-3333-3333-333333333333';
 
 const fetchWithAuthMock = vi.hoisted(() => vi.fn());
+// A technician with every grant: the device record's actions are offered by
+// permission (the device list's registry, #13852).
+vi.mock('../../lib/permissions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/permissions')>()),
+  usePermissions: () => ({ permissions: [], can: () => true }),
+}));
 vi.mock('../../stores/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../stores/auth')>();
   return { ...actual, fetchWithAuth: fetchWithAuthMock };
@@ -177,5 +183,52 @@ describe('DeviceDetailPage single-command toast reads delivery, not device.statu
     const error = toasts.find((t) => t.type === 'error');
     expect(error?.message).toMatch(/not sent to ws-detail-01/i);
     expect(error?.message).toContain('requester_inactive');
+  });
+});
+
+// #13204: the detail page has no restart confirm of its own; DeviceActions
+// asks, and the page forwards the answer to the request builder. Read the
+// POST body the real builder sends.
+describe('DeviceDetailPage forwards "Don\'t suspend BitLocker this time" to the restart request (#13204)', () => {
+  function commandBodies(): Array<Record<string, unknown>> {
+    return fetchWithAuthMock.mock.calls
+      .filter(([url, init]) => url === `/devices/${DEVICE_ID}/commands` && (init as RequestInit | undefined)?.method === 'POST')
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
+  }
+
+  async function openRestart(item: string) {
+    fetchWithAuthMock.mockReset();
+    showToastMock.mockReset();
+    fetchWithAuthMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === `/devices/${DEVICE_ID}` && (!init || (init.method ?? 'GET') === 'GET')) {
+        return Promise.resolve(deviceResponse());
+      }
+      if (url === `/devices/${DEVICE_ID}/commands` && init?.method === 'POST') {
+        return Promise.resolve(jsonResponse({ id: 'cmd-1', delivery: 'delivered', deliverBy: null }));
+      }
+      return Promise.resolve(jsonResponse({}, false, 404));
+    });
+    render(<DeviceDetailPage deviceId={DEVICE_ID} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Power' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: item }));
+  }
+
+  it.each([
+    ['Reboot', 'Reboot', 'reboot'],
+    ['Reboot in safe mode', 'Reboot to Safe Mode', 'reboot_safe_mode'],
+  ])('%s with the box ticked sends bitLockerChoice none at the top level', async (item, confirm, type) => {
+    await openRestart(item);
+    fireEvent.click(await screen.findByTestId('restart-bitlocker-none'));
+    fireEvent.click(await screen.findByRole('button', { name: confirm }));
+    await waitFor(() => expect(commandBodies()).toHaveLength(1));
+    expect(commandBodies()[0]).toEqual({ type, bitLockerChoice: 'none' });
+  });
+
+  it('Reboot with the box unticked sends no bitLockerChoice', async () => {
+    await openRestart('Reboot');
+    expect(await screen.findByTestId('restart-bitlocker-none')).not.toBeChecked();
+    fireEvent.click(await screen.findByRole('button', { name: 'Reboot' }));
+    await waitFor(() => expect(commandBodies()).toHaveLength(1));
+    expect(commandBodies()[0]).toEqual({ type: 'reboot' });
   });
 });

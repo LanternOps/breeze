@@ -25,11 +25,68 @@ func (c *dxgiCapturer) pinCaptureThreadLocked() {
 
 // closeDesktopHandle closes the desktop handle opened via OpenInputDesktop.
 // Called during final cleanup (Close).
+//
+// CloseDesktop refuses a handle that is still some thread's desktop. The
+// constructor's handle is on no thread by the time Close runs, unless the
+// constructor could not move its thread back off it (it warns then). A handle
+// a later desktop switch attached the capture thread to can still be that
+// thread's desktop here, and then it stays open.
 func (c *dxgiCapturer) closeDesktopHandle() {
-	if c.currentDesktop != 0 {
-		procCloseDesktop.Call(c.currentDesktop)
-		c.currentDesktop = 0
+	if c.currentDesktop == 0 {
+		return
 	}
+	calls := c.desktopCalls
+	if calls == nil {
+		calls = win32DesktopCalls{where: "closeDesktopHandle"}
+	}
+	if err := calls.closeDesktop(c.currentDesktop); err != nil {
+		attrs := []any{"desktop", fmt.Sprintf("0x%X", c.currentDesktop), "error", err.Error()}
+		if desktopCloseRefusedInUse(err) {
+			slog.Debug("CloseDesktop refused: a thread is still on the desktop; the handle stays open", attrs...)
+		} else {
+			slog.Warn("CloseDesktop failed; the desktop handle stays open", attrs...)
+		}
+	}
+	c.currentDesktop = 0
+}
+
+// win32DesktopCalls is desktopCalls over the real Win32 calls. where names the
+// caller in the SetThreadDesktop failure log.
+type win32DesktopCalls struct{ where string }
+
+func (win32DesktopCalls) openInputDesktop() (uintptr, error) {
+	hDesk, _, err := procOpenInputDesktop.Call(
+		0,                          // dwFlags
+		0,                          // fInherit (FALSE)
+		uintptr(desktopGenericAll), // dwDesiredAccess
+	)
+	if hDesk == 0 {
+		return 0, err
+	}
+	return hDesk, nil
+}
+
+func (w win32DesktopCalls) setThreadDesktop(desk uintptr) error {
+	ret, _, err := procSetThreadDesktop.Call(desk)
+	if ret == 0 {
+		logSetThreadDesktopFailure(w.where, desk, err)
+		return err
+	}
+	return nil
+}
+
+func (win32DesktopCalls) threadDesktop() uintptr {
+	threadID, _, _ := procGetCurrentThreadId.Call()
+	desk, _, _ := procGetThreadDesktop.Call(threadID)
+	return desk
+}
+
+func (win32DesktopCalls) closeDesktop(desk uintptr) error {
+	ret, _, err := procCloseDesktop.Call(desk)
+	if ret == 0 {
+		return err
+	}
+	return nil
 }
 
 // switchToInputDesktop attempts to switch the calling thread to the currently
@@ -329,8 +386,12 @@ func (c *dxgiCapturer) switchToGDI() {
 // to call from any goroutine without affecting capturer bookkeeping.
 //
 // The caller MUST have called runtime.LockOSThread() first, because
-// SetThreadDesktop is per-OS-thread. The returned desktop handle is left open
-// (it becomes the thread's current desktop); closing it would detach the thread.
+// SetThreadDesktop is per-OS-thread. The desktop handle is left open and owned
+// by nothing: it becomes the thread's current desktop, and CloseDesktop refuses
+// a handle that is still a thread's desktop. Each call therefore leaves one
+// handle open. The DXGI capturer's constructor, which runs once per standalone
+// capture, uses runInitOnInputDesktop instead, which hands the handle to the
+// capturer to close (#14648).
 func switchThreadToInputDesktop() bool {
 	hDesk, _, err := procOpenInputDesktop.Call(
 		0,                          // dwFlags

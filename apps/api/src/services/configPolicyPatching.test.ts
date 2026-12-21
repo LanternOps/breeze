@@ -316,6 +316,30 @@ describe('loadPolicyLocalPatchConfig', () => {
     expect(result?.settings.exclusiveWindowsUpdate).toBe(true);
   });
 
+  it('surfaces rebootSuspendBitLocker from the normalized column (#12321)', async () => {
+    vi.mocked(db.select).mockReturnValueOnce(selectJoinLimitRows([{
+      configPolicyId: 'policy-1',
+      configPolicyName: 'Policy 1',
+      orgId: 'org-1',
+      featureLinkId: 'link-1',
+      featurePolicyId: null,
+      storedInlineSettings: { sources: ['os'] },
+      patchSettings: {
+        sources: ['os'],
+        scheduleFrequency: 'weekly',
+        scheduleTime: '02:00',
+        scheduleDayOfWeek: 'sun',
+        scheduleDayOfMonth: 1,
+        rebootPolicy: 'if_required',
+        rebootSuspendBitLocker: true,
+      },
+    }]) as any);
+
+    const result = await loadPolicyLocalPatchConfig('policy-1');
+
+    expect(result?.settings.rebootSuspendBitLocker).toBe(true);
+  });
+
   it('falls back to defaults with a warn and Sentry report when inline JSON is malformed and no patchSettings row exists', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
@@ -764,6 +788,54 @@ describe('resolvePatchPolicyReference — ring appRules (#8184)', () => {
   });
 });
 
+// #14133: the ring's two outcome switches reach the evaluator through the
+// resolution. The columns are NOT NULL DEFAULT true; a row read without them
+// (a pre-migration shape) still means on.
+describe('resolvePatchPolicyReference — ring outcome switches (#14133)', () => {
+  const ringRow = (o: Record<string, unknown> = {}) => ({
+    id: 'ring-1', kind: 'ring', name: 'Pilot', enabled: true, categoryRules: [],
+    categories: [], excludeCategories: [], autoApprove: {}, appRules: [], ...o,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getCurrentDbAccessContext).mockReset();
+    vi.mocked(getCurrentDbAccessContext).mockReturnValue({
+      scope: 'organization', orgId: 'org-1', accessibleOrgIds: ['org-1'],
+      accessiblePartnerIds: [], currentPartnerId: 'partner-1',
+    } as any);
+  });
+
+  it('valid_ring carries both switches off the ring row', async () => {
+    vi.mocked(db.select).mockReturnValueOnce(selectJoinLimitRows([ringRow({
+      holdFailingVersions: false, restorePreviousOnMissing: true,
+    })]) as any);
+
+    const result = await resolvePatchPolicyReference('partner-1', 'ring-1');
+
+    expect(result.classification).toBe('valid_ring');
+    expect(result.holdFailingVersions).toBe(false);
+    expect(result.restorePreviousOnMissing).toBe(true);
+    const projection = vi.mocked(db.select).mock.calls[0]![0] as Record<string, unknown>;
+    expect(projection).toHaveProperty('holdFailingVersions');
+    expect(projection).toHaveProperty('restorePreviousOnMissing');
+  });
+
+  it('a row read without the switches resolves both to true', async () => {
+    vi.mocked(db.select).mockReturnValueOnce(selectJoinLimitRows([ringRow()]) as any);
+    const result = await resolvePatchPolicyReference('partner-1', 'ring-1');
+    expect(result.holdFailingVersions).toBe(true);
+    expect(result.restorePreviousOnMissing).toBe(true);
+  });
+
+  it('no usable ring resolves both switches to true', async () => {
+    const result = await resolvePatchPolicyReference('partner-1', null);
+    expect(result.classification).toBe('null');
+    expect(result.holdFailingVersions).toBe(true);
+    expect(result.restorePreviousOnMissing).toBe(true);
+  });
+});
+
 // #8678: ring DELETE is a soft delete (enabled = false). The ring picker and
 // GET /update-rings hide such a ring, so the resolver must not keep enforcing
 // it either: it is an invalid reference and the policy's patching is held.
@@ -801,6 +873,8 @@ describe('resolvePatchPolicyReference — disabled (soft-deleted) ring (#8678)',
       autoApprove: {},
       appRules: [],
       featureUpdates: { mode: 'block' },
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     });
   });
 

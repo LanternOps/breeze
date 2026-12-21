@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm, useFieldArray, Controller, FormProvider } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
+import { getEventTypeOptions } from './eventTypeOptions';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
@@ -22,6 +23,8 @@ import { cn } from '@/lib/utils';
 import type { TriggerType } from './AutomationList';
 import { type DeploymentTargetConfig, MONITOR_KINDS } from '@breeze/shared';
 import { DeviceTargetSelector } from '../filters/DeviceTargetSelector';
+import { targetFilterError } from '../filters/targetFilterCompleteness';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import ActionsEditor, {
   type Script,
   type NotificationChannel,
@@ -186,22 +189,8 @@ const getTriggerTypeOptions = (t: ScriptsT): { value: TriggerType; label: string
 ];
 
 /** The event types a Job (and a hand-built flow, flows completion W01e) can trigger on. */
-export const getEventTypeOptions = (t: ScriptsT) => [
-  { value: 'device.online', label: t('automationForm.eventTypes.deviceOnline') },
-  { value: 'device.offline', label: t('automationForm.eventTypes.deviceOffline') },
-  { value: 'device.enrolled', label: t('automationForm.eventTypes.deviceEnrolled') },
-  { value: 'alert.triggered', label: t('automationForm.eventTypes.alertTriggered') },
-  { value: 'alert.resolved', label: t('automationForm.eventTypes.alertResolved') },
-  { value: 'script.completed', label: t('automationForm.eventTypes.scriptCompleted') },
-  { value: 'script.failed', label: t('automationForm.eventTypes.scriptFailed') },
-  { value: 'policy.violation', label: t('automationForm.eventTypes.policyViolation') },
-  { value: 'huntress.incident_created', label: t('automationForm.eventTypes.huntressIncidentCreated') },
-  { value: 'huntress.incident_updated', label: t('automationForm.eventTypes.huntressIncidentUpdated') },
-  { value: 'huntress.agent_offline', label: t('automationForm.eventTypes.huntressAgentOffline') },
-  { value: 's1.threat_detected', label: t('automationForm.eventTypes.sentinelOneThreatDetected') },
-  { value: 's1.device_isolated', label: t('automationForm.eventTypes.sentinelOneDeviceIsolated') },
-  { value: 's1.threat_action_completed', label: t('automationForm.eventTypes.sentinelOneThreatActionCompleted') }
-];
+// The flow and automation event catalogue lives in a leaf module so the flow triggers list can use it without this form's imports.
+export { getEventTypeOptions };
 
 const getConditionTypeOptions = (t: ScriptsT) => [
   { value: 'site', label: t('common:labels.site') },
@@ -247,6 +236,25 @@ export default function AutomationForm({
   const [automationTargetConfig, setAutomationTargetConfig] = useState<DeploymentTargetConfig>(
     defaultValues?.targetConfig ?? { type: 'all' }
   );
+  // The stored target the form opened with: its filter, left as it was, saves as it is (#14360).
+  const [openedTargetConfig] = useState(defaultValues?.targetConfig ?? null);
+  // Why Save refused the advanced target's filter; cleared once the target changes.
+  const [targetFilterMessage, setTargetFilterMessage] = useState<string | null>(null);
+  // Save sits several sections below the target: each refusal brings the
+  // message into view and moves focus to it (as useSecondFactorStepUp reveals its prompt).
+  const targetFilterMessageRef = useRef<HTMLDivElement>(null);
+  const [targetFilterRefusals, setTargetFilterRefusals] = useState(0);
+  useEffect(() => {
+    if (targetFilterRefusals === 0) return;
+    const el = targetFilterMessageRef.current;
+    if (!el) return;
+    scrollWithinNearest(el, { block: 'center' });
+    el.focus({ preventScroll: true });
+  }, [targetFilterRefusals]);
+  const changeAutomationTargetConfig = (next: DeploymentTargetConfig) => {
+    setAutomationTargetConfig(next);
+    setTargetFilterMessage(null);
+  };
 
   const automationSchema = useMemo(() => createAutomationSchema(t), [t]);
   const triggerTypeOptions = useMemo(() => getTriggerTypeOptions(t), [t]);
@@ -341,6 +349,14 @@ export default function AutomationForm({
     <FormProvider {...methods}>
     <form
       onSubmit={handleSubmit(async values => {
+        if (conditionMode === 'advanced') {
+          const message = targetFilterError(automationTargetConfig, openedTargetConfig);
+          setTargetFilterMessage(message);
+          if (message) {
+            setTargetFilterRefusals((n) => n + 1);
+            return;
+          }
+        }
         await onSubmit?.({
           ...values,
           conditions: conditionMode === 'simple' ? (values.conditions ?? []) : values.conditions,
@@ -650,7 +666,7 @@ export default function AutomationForm({
               <div className="flex rounded-md border">
                 <button
                   type="button"
-                  onClick={() => setConditionMode('simple')}
+                  onClick={() => { setConditionMode('simple'); setTargetFilterMessage(null); }}
                   className={cn(
                     'px-3 py-1 text-xs font-medium rounded-l-md transition',
                     conditionMode === 'simple' ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'
@@ -660,7 +676,7 @@ export default function AutomationForm({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setConditionMode('advanced')}
+                  onClick={() => { setConditionMode('advanced'); setTargetFilterMessage(null); }}
                   className={cn(
                     'px-3 py-1 text-xs font-medium rounded-r-md transition',
                     conditionMode === 'advanced' ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'
@@ -725,13 +741,13 @@ export default function AutomationForm({
               <>
                 <DeviceTargetSelector
                   value={automationTargetConfig}
-                  onChange={setAutomationTargetConfig}
+                  onChange={changeAutomationTargetConfig}
                   modes={['all', 'groups', 'filter']}
                   showPreview={true}
                   orgId={partnerWide ? undefined : ownerOrgId}
                   groupOwnerScope={partnerWide ? 'partner' : 'organization'}
                   onUnavailableGroupsChange={setUnavailableGroupIds}
-                  flagRefusedGroups
+                  executionTarget
                 />
                 {partnerIdTargetBlocked && (
                   <div
@@ -740,6 +756,17 @@ export default function AutomationForm({
                     className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
                   >
                     {t('automationForm.partnerTargetBlocked')}
+                  </div>
+                )}
+                {targetFilterMessage && (
+                  <div
+                    role="alert"
+                    data-testid="automation-target-filter-incomplete"
+                    ref={targetFilterMessageRef}
+                    tabIndex={-1}
+                    className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {targetFilterMessage}
                   </div>
                 )}
                 {emptyGroupsTargetBlocked && (

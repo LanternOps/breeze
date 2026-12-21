@@ -61,6 +61,11 @@ describe('ExecutionHistory filter selects accessible name (#7156)', () => {
 });
 
 describe('ExecutionHistory', () => {
+  it('shows the device of each run as a link to the device record', () => {
+    render(<ExecutionHistory executions={rows} />);
+    expect(screen.getByRole('link', { name: 'alpha-01' })).toHaveAttribute('href', '/devices/d1');
+  });
+
   it('filters on a search term without throwing when scriptName or deviceHostname is missing', () => {
     render(<ExecutionHistory executions={rows} />);
 
@@ -156,6 +161,42 @@ describe('ExecutionHistory', () => {
       expect(row).not.toHaveAttribute('role', 'button');
       expect(row).not.toHaveAttribute('tabindex');
     }
+  });
+});
+
+describe('ExecutionHistory device display name (#14316)', () => {
+  const named = [
+    { ...rows[0], deviceDisplayName: 'Front Desk PC' },
+    { ...rows[1], deviceDisplayName: null },
+  ] as unknown as ScriptExecution[];
+
+  it('shows the display name when set and the hostname when not', () => {
+    render(<ExecutionHistory executions={named} />);
+    expect(screen.getByRole('link', { name: 'Front Desk PC' })).toHaveAttribute('href', '/devices/d1');
+    expect(screen.queryByRole('link', { name: 'alpha-01' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'beta-02' })).toHaveAttribute('href', '/devices/d2');
+  });
+
+  it('sorts by the shown name, not the hostname', () => {
+    // hostname order is alpha-01 < beta-02; shown-name order is "Zulu Desk" > beta-02.
+    const mixed = [
+      { ...rows[0], deviceDisplayName: 'Zulu Desk' },
+      { ...rows[1], deviceDisplayName: null },
+    ] as unknown as ScriptExecution[];
+    render(<ExecutionHistory executions={mixed} />);
+    fireEvent.click(screen.getByText('Device'));
+    expect(within(bodyRows()[0]).getByRole('link', { name: 'beta-02' })).toBeInTheDocument();
+    expect(within(bodyRows()[1]).getByRole('link', { name: 'Zulu Desk' })).toBeInTheDocument();
+  });
+
+  it('search matches the display name and still matches the hostname', () => {
+    render(<ExecutionHistory executions={named} />);
+    const input = screen.getByPlaceholderText('Search...');
+    fireEvent.change(input, { target: { value: 'front desk' } });
+    expect(bodyRows()).toHaveLength(1);
+    fireEvent.change(input, { target: { value: 'alpha-01' } });
+    expect(bodyRows()).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'Front Desk PC' })).toBeInTheDocument();
   });
 });
 

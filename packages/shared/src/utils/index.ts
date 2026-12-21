@@ -3,6 +3,7 @@ export * from './currency';
 export * from './locale';
 export * from './docsMapping';
 export * from './semverCompare';
+export * from './mobilePushReasons';
 export * from './timezone';
 export * from './windowsZones';
 export * from './assuranceLevel';
@@ -20,6 +21,8 @@ export * from './depositMath';
 export * from './laborMath';
 export * from './invoiceLineDetail';
 export * from './csvExport';
+export * from './deviceOsDisplay';
+export * from './deviceDisplayLabels';
 export * from './reportRunCsv';
 export * from './xlsxExport';
 export * from './ticketSlaPerformanceWorkbook';
@@ -30,6 +33,7 @@ export * from './softwareFileType';
 export * from './cron';
 export * from './approvalBatchGrouping';
 export * from './agentOutcome';
+export * from './agentToolGrants';
 export * from './agentUpdateAttempt';
 export * from './aiToolHandoff';
 export * from './aiToolOutputTombstone';
@@ -53,6 +57,7 @@ export {
   type ExclusionPatternVerdict,
   type ExclusionPatternProblem,
 } from './backupExclusionGlob';
+export * from './backupAppCacheExclusions';
 export * from './hardwareLifecycle';
 export * from './hardwareLifecycleStorage';
 export * from './storageFormat';
@@ -77,6 +82,8 @@ export * from './paymentMethodLabel';
 export * from './discoverySubnetLimit';
 export * from './networkProxyOptIn';
 export * from './forceReboot';
+export * from './deviceLock';
+export * from './restartBitLocker';
 export * from './networkIsolation';
 export * from './businessTime';
 export * from './evidenceCursor';
@@ -87,3 +94,6 @@ export * from './orgNameMatch';
 export * from './printerMib';
 export * from './printerDerivations';
 export * from './wispConcernFold';
+
+// Third-party patch outcomes (#14129)
+export * from './patchOutcomes';

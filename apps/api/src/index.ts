@@ -21,9 +21,12 @@ import { exceptPathPrefix } from './middleware/pathExemption';
 import { requestPathLogger } from './middleware/requestPathLogger';
 import { notFoundResponse } from './middleware/notFoundResponse';
 import { agentAdmission } from './middleware/agentAdmission';
-import { startAdmissionControl, stopAdmissionControl } from './services/admission/admissionRuntime';
+import { publicAuthPoolLane } from './middleware/poolLane';
+import { currentRefusingLevel, startAdmissionControl, stopAdmissionControl } from './services/admission/admissionRuntime';
+import { publishServingState, startInstanceRegistry, stopInstanceRegistry } from './services/instanceRegistry';
 import { createGlobalBodyLimitMiddleware } from './middleware/bodyLimitGate';
 import { globalRateLimit, registerGlobalRateLimitSkipPrefix } from './middleware/globalRateLimit';
+import { apiSlotRouting } from './middleware/apiSlotRouting';
 import { exceptTunnelSurface, isTunnelSurface, tunnelHostClassifier, tunnelHostDispatch } from './middleware/tunnelHostDispatch';
 import { tunnelHostRoutes } from './routes/tunnelHost';
 import { authRoutes } from './routes/auth';
@@ -83,6 +86,7 @@ import { orgRoutes } from './routes/orgs';
 import { orgMergeRoutes } from './routes/orgMerge';
 import { orgArchiveRoutes } from './routes/orgArchive';
 import { orgSummaryRoutes } from './routes/orgSummary';
+import { siteSummaryRoutes } from './routes/siteSummary';
 import { orgAccountReadinessRoutes } from './routes/orgAccountReadiness';
 import { serviceDeliverableRoutes } from './routes/serviceDeliverables';
 import { deliverableTemplateRoutes } from './routes/deliverableTemplates';
@@ -106,6 +110,8 @@ import { wellKnownRoutes } from './routes/oauthWellKnown';
 import { oauthInteractionRoutes } from './routes/oauthInteraction';
 import { connectedAppsRoutes } from './routes/connectedApps';
 import { userRoutes } from './routes/users';
+import { userListPreferenceRoutes } from './routes/userListPreferences';
+import { userDashboardGroupRoutes } from './routes/userDashboardGroups';
 import { roleRoutes } from './routes/roles';
 import { permissionsCatalogRoutes } from './routes/permissionsCatalog';
 import { auditLogRoutes } from './routes/auditLogs';
@@ -175,6 +181,7 @@ import { monitoringRoutes } from './routes/monitoring';
 import { auditBaselineRoutes } from './routes/auditBaselines';
 import { softwareRoutes } from './routes/software';
 import { softwareBuiltinPackagesRoutes } from './routes/softwareBuiltinPackages';
+import { softwareDeploymentRequestRoutes } from './routes/softwareDeploymentRequests';
 import { softwarePoliciesRoutes } from './routes/softwarePolicies';
 import { vulnerabilityRoutes, vulnerabilitySyncRoutes } from './routes/vulnerabilities';
 import { systemRoutes } from './routes/system';
@@ -193,7 +200,7 @@ import { customFieldRoutes } from './routes/customFields';
 import { customFieldImportRoutes } from './routes/customFieldImport';
 import { filterRoutes } from './routes/filters';
 import { deploymentRoutes } from './routes/deployments';
-import { createAgentWsRoutes } from './routes/agentWs';
+import { createAgentWsRoutes, listDrainableAgentSockets } from './routes/agentWs';
 import { createTerminalWsRoutes } from './routes/terminalWs';
 import { createDesktopWsRoutes } from './routes/desktopWs';
 import { createTunnelWsRoutes } from './routes/tunnelWs';
@@ -241,11 +248,13 @@ import { runCachedInviteSealing } from './services/cachedInviteSealing';
 import { safeErrorMessage } from './services/aiModels/safeDbError';
 import { baselineCredentialHistory } from './services/backupStorageCredentialHistory';
 import { runStartupTaskWithRetry } from './services/startupTaskRetry';
+import { runBootSeed } from './db/bootSeedLock';
 import { seedDefaultAuditBaselines } from './services/auditBaselineService';
 import { changesRoutes } from './routes/changes';
 import { dnsSecurityRoutes } from './routes/dnsSecurity';
 import { sentinelOneRoutes } from './routes/sentinelOne';
 import { softwareInventoryRoutes } from './routes/softwareInventory';
+import { softwareInventoryRemovalRoutes } from './routes/softwareInventoryRemoval';
 import { huntressRoutes } from './routes/huntress';
 import { pax8Routes } from './routes/pax8';
 import { pax8OrderRoutes } from './routes/pax8Orders';
@@ -266,6 +275,7 @@ import { adminRoutes } from './routes/admin';
 import { extensionsAdminRoutes } from './routes/extensionsAdmin';
 import { extensionsWebRoutes } from './routes/extensionsWeb';
 import { internalSyntheticRoutes } from './routes/internal/synthetic';
+import { internalPatchAdvisoryExportRoutes } from './routes/internal/patchAdvisoryExport';
 import { toolSourcesRoutes } from './routes/toolSources';
 import { flowsRoutes } from './routes/flows';
 import { bootstrapPlatformAdmins } from './services/platformAdminBootstrap';
@@ -296,6 +306,8 @@ import {
   stopDbPoolHealthMonitor,
 } from './db/dbPoolHealthMonitor';
 import { getWedgedBackendMinAgeMs } from './db/wedgedBackends';
+import { startPolicyPredicatePass, type PolicyPredicatePassHandle } from './db/policyPredicatePass';
+import { startAutoPrepareCounting, withoutAutoPrepareCounting } from './db/autoPrepare';
 import {
   startReadOnlySessionRecovery,
   stopReadOnlySessionRecovery,
@@ -305,6 +317,12 @@ import { startRedisMemoryMonitor, stopRedisMemoryMonitor } from './services/redi
 import { isBenignRejection, isRecoverablePostgresConnectionTeardown } from './services/rejectionSuppressions';
 import { partnerGuardWithExemptions } from './middleware/partnerGuard';
 import { buildHealthPayload } from './services/versionInfo';
+import { servingProbe, servingStatus, type ServingState } from './routes/servingProbe';
+import { mountApiProcessDrain } from './routes/apiProcessDrain';
+import { closeAgentSocketsForShutdown, getApiProcessDrain } from './services/apiProcessDrain';
+import { resolveAdmissionConfig } from './services/admission/admissionConfig';
+import { holdsRemoteSessions } from './routes/agentMoveTeardown';
+import { INSTANCE_ID } from './services/instanceIdentity';
 import { warnOnVersionMismatch } from './services/versionMismatch';
 import {
   setWorkerReadinessTransitionHandler,
@@ -342,6 +360,7 @@ import { warmBreezeToolSurface } from './services/aiAgentSdkTools';
 import { buildWebhookFanoutDeps } from './services/webhookFanoutDeps';
 import { closeRedis, getRedis, isRedisAvailable } from './services/redis';
 import { getClusterCacheBus } from './services/clusterCacheBus';
+import { isRedisConfigured } from './services/sharedStateBackend';
 import { shutdownEventDispatcher } from './services/eventDispatcher';
 import { shutdownChatRunBridge } from './services/workspace/chatRunBridge';
 import { initializeEventDispatchWorker, shutdownEventDispatchWorker } from './jobs/eventDispatchWorker';
@@ -351,9 +370,16 @@ import {
   initializeAgentCommandRelayWorker,
   releaseAgentCommandRelayClaim,
   shutdownAgentCommandRelayWorker,
+  startAgentCommandRelayRecovery,
+  stopAgentCommandRelayRecovery,
 } from './jobs/agentCommandRelayWorker';
 import { shutdownAgentCommandRelayQueue } from './services/agentCommandRelay';
-import { AI_AGENTS_ENABLED, abuseSignalsEnabled, breezeRole, eventDispatchMode } from './config/env';
+import { stopAgentReconnectGrace } from './services/agentReconnectGrace';
+import { pendingAgentStops, stopAgentStopDelivery } from './services/agentStopDelivery';
+import { startAgentDisconnectSubscriber, stopAgentDisconnectSubscriber } from './services/agentDisconnectSubscriber';
+import { startClusterWaiterSubscriber, stopClusterWaiterSubscriber } from './services/clusterWaiters';
+import { startAgentSocketRecheck, stopAgentSocketRecheck } from './services/agentSocketRecheck';
+import { AI_AGENTS_ENABLED, abuseSignalsEnabled, breezeApiSlots, breezeInstanceSlot, breezeRole, eventDispatchMode } from './config/env';
 import { wispActingInputsSummary, wispEnabled } from './config/env';
 import { installWispGrantHooks } from './services/wisp/grantLifecycle';
 import { logAiAgentsSubsystemState } from './services/aiAgents/subsystemState';
@@ -375,6 +401,7 @@ import { initializeDatabaseForStartup } from './db/databaseStartup';
 import { observeReadOnlyProbeResult, TRANSACTION_READ_ONLY_PROBE_SQL } from './db/readOnlyDatabase';
 import { installReadOnlyLogThrottle } from './db/readOnlyLogThrottle';
 import { startDbStorageSampler, stopDbStorageSampler } from './services/dbStorageMetrics';
+import { startMetricStorageSampler, stopMetricStorageSampler } from './services/metricsStore';
 import { clearPermissionCache } from './services/permissions';
 import { loadBuiltinExtensions } from './extensions/builtinExtensions';
 import { extensionContributionRegistry } from './extensions/contributionRegistry';
@@ -406,6 +433,7 @@ import {
 import { createReadinessHandler } from './routes/readiness';
 import { dbSaturationResponse } from './middleware/dbSaturationResponse';
 import { dbStatementTimeoutResponse } from './middleware/dbStatementTimeoutResponse';
+import { filterValueErrorResponse } from './middleware/filterValueErrorResponse';
 import { httpExceptionResponse } from './middleware/httpExceptionResponse';
 import { resolveReadinessTiming } from './config/readinessConfig';
 import { applyHttpServerTimeouts } from './config/httpServerTimeouts';
@@ -477,9 +505,39 @@ const readinessTiming = resolveReadinessTiming(
  */
 let warnedWorkersNeverStarted = false;
 
+/**
+ * #14533 (the decision on #14260): both readiness database probes in one
+ * context with one interactive permit, its acquisition bounded by the probe
+ * deadline and its statements (and idle time inside the transaction) by the
+ * same limit on the server. One per process. The whole context, COMMIT
+ * included, is bounded by twice that (readinessTiming.dbProbeDeadlineMs), the
+ * evaluator's own deadline for it:
+ * past it the permit is released and the backend terminated, so the next
+ * evaluation runs a fresh probe. `checkDatabaseConnectivity` and
+ * `checkDatabaseReadOnly` join the context it opens.
+ */
+const readinessDbProbeContext = <T>(work: () => Promise<T>): Promise<T> => {
+  // Read at call time, like runWithSystemDbAccess above: a test's partial mock
+  // of ./db may not define it (vitest throws on reading a missing mock export),
+  // and then each probe opens its own context.
+  let withProbeContext: typeof dbModule.withReadinessProbeDbContext | undefined;
+  try {
+    withProbeContext = dbModule.withReadinessProbeDbContext;
+  } catch {
+    withProbeContext = undefined;
+  }
+  if (typeof withProbeContext !== 'function') return work();
+  return withProbeContext(work, {
+    acquireTimeoutMs: readinessTiming.probeTimeoutMs,
+    statementTimeoutMs: readinessTiming.probeTimeoutMs,
+    deadlineMs: readinessTiming.dbProbeDeadlineMs,
+  });
+};
+
 const readiness = createReadinessEvaluator({
   checkDb: () => checkDatabaseConnectivity(),
   checkDbReadOnly: () => checkDatabaseReadOnly(),
+  dbProbeContext: readinessDbProbeContext,
   binarySyncPending: () => isBinarySyncDeferred(),
   checkRedis: () => checkRedisConnectivity(),
   workerRegistry: workerReadinessRegistry,
@@ -534,6 +592,13 @@ app.use('*', agentAdmission());
 // tunnel-site assertion. Runs after metrics/logging (they cover tunnel traffic)
 // and before every app header/CORS middleware (those skip tunnel surfaces).
 app.use('*', tunnelHostClassifier());
+// #8840: pre-auth sign-in routes (/api/v1/auth/*: login, refresh, MFA; public
+// SSO; portal login) take the interactive lane, sub-capped, so sign-in still
+// works while agent ingest saturates the DB pool. Authenticated routes get their lane from their
+// auth middleware; anything else is background (middleware/poolLane.ts).
+// After the classifier, because it matches on method + path only: on a tunnel
+// host those are the device's own paths, and they stay background.
+app.use('*', exceptTunnelSurface(publicAuthPoolLane()));
 
 // The tunnel-http proxy route (routes/tunnelHttp.ts) sets its own response
 // headers on every request — a restrictive sandboxed CSP that intentionally
@@ -626,6 +691,46 @@ app.get('/health/live', (c) => {
   return c.json({ status: 'ok' });
 });
 
+// The probe of a proxy with several API upstreams (#14533): process-local. 503
+// until boot is complete and once shutdown has begun; nothing else. See
+// routes/servingProbe.ts and docs/operations/health-probes.md.
+const currentServingState = (): ServingState => ({
+  shuttingDown: shutdownInProgress,
+  bootComplete: servingBootComplete,
+  draining: getApiProcessDrain()?.isDraining() ?? false,
+});
+app.get('/health/serving', servingProbe(currentServingState));
+
+// #14262 (W5c): the operator drain of this process, only with API slots
+// configured; with one process nothing is installed or mounted (main).
+// routes/apiProcessDrain.ts and services/apiProcessDrain.ts.
+mountApiProcessDrain(app, {
+  slots: breezeApiSlots(),
+  slot: breezeInstanceSlot(),
+  instanceId: INSTANCE_ID,
+  sockets: listDrainableAgentSockets,
+  holdsRemoteSessions,
+  // The other slots run the same configuration (deploy/docker-compose.multi-api.yml).
+  wsRatePerSec: resolveAdmissionConfig(process.env).config.wsRatePerSec,
+  pendingTeardown: pendingAgentStops,
+  token: () => process.env.BREEZE_API_DRAIN_TOKEN,
+  // Published to the live-instance registry, so a drain can see who else serves.
+  servingStatus: () => servingStatus(currentServingState()),
+  // Published with an expiry, so the other processes' drains hold while this one sheds (#14773).
+  // The level it refuses at: 0 in observe and off modes, which refuse nothing.
+  admissionLevel: currentRefusingLevel,
+});
+
+/**
+ * #14262: tell the live-instance registry this process's serving status now
+ * rather than at the next refresh. A no-op with no API slots configured.
+ */
+function publishServingStateSoon(when: string): void {
+  void publishServingState().catch((err: unknown) => {
+    console.warn(`[instanceRegistry] publishing the serving status (${when}) failed; the next refresh publishes it:`, err instanceof Error ? err.message : err);
+  });
+}
+
 // Both readiness paths are aliases of the same bounded, cached evaluator.
 // `/health` and `/health/live` above remain process-liveness probes.
 const readinessHandler = createReadinessHandler({
@@ -665,6 +770,10 @@ if (process.env.MCP_OAUTH_ENABLED === 'true') {
 
 // API routes
 const api = new Hono();
+
+// #13656 W3a2. Outermost on the API: it looks an agent's owner up after the
+// route's DB transaction has ended. A pass-through with BREEZE_API_SLOTS unset.
+api.use('*', apiSlotRouting());
 
 // Blocklist: routes that should NOT get fallback audit events.
 // Everything else under /api/v1/ with a mutating method WILL be audited.
@@ -942,6 +1051,7 @@ api.route('/orgs', orgRoutes);
 api.route('/orgs', orgMergeRoutes);
 api.route('/orgs', orgArchiveRoutes);
 api.route('/orgs', orgSummaryRoutes);
+api.route('/orgs', siteSummaryRoutes); // GET /orgs/sites/:id/summary — site record Overview counts (#14514 W08)
 api.route('/orgs', orgAccountReadinessRoutes); // GET /orgs/account-readiness — Organizations board bulk read (#5721 W01)
 api.route('/orgs', serviceDeliverableRoutes); // /orgs/:orgId/deliverables/* (#5573 W01)
 api.route('/deliverable-templates', deliverableTemplateRoutes); // (#5573 W05)
@@ -953,6 +1063,8 @@ api.route('/orgs', trustPageContentRoutes); // /orgs/:orgId/trust-page/{faq,subp
 api.route('/orgs', trustPageAccessRoutes); // /orgs/:orgId/trust-page/access/* (Trust Center W2, W02d)
 api.route('/trust-page-template', trustPageTemplateRoutes); // partner-wide template (Trust Center W2, W02g)
 api.route('/orgs', orgKeyDateRoutes);         // /orgs/:orgId/key-dates/* (#5573 W01)
+api.route('/users', userListPreferenceRoutes); // /users/me/preferences/lists/:listId; before userRoutes
+api.route('/users', userDashboardGroupRoutes); // /users/me/preferences/dashboard-groups (#13139); before userRoutes
 api.route('/users', userRoutes);
 api.route('/roles', roleRoutes);
 api.route('/permissions', permissionsCatalogRoutes);
@@ -1125,6 +1237,8 @@ api.route('/monitoring', monitoringPrintersRoutes);
 api.route('/audit-baselines', auditBaselineRoutes);
 // #6958 D2: deeper mount first so `/software` never shadows it.
 api.route('/software/builtin-packages', softwareBuiltinPackagesRoutes);
+// #13183: fleet deployment requests, also mounted before `/software`.
+api.route('/software/deployment-requests', softwareDeploymentRequestRoutes);
 api.route('/software', softwareRoutes);
 api.route('/software-policies', softwarePoliciesRoutes);
 // Deeper mount first: isolates the platform-admin sync router from the main
@@ -1149,6 +1263,8 @@ api.route('/partner/sending-domains', partnerSendingDomainsRoutes);
 api.route('/partner/device-capacity', partnerDeviceCapacityRoutes);
 api.route('/partner', partnerRoutes);
 api.route('/internal/synthetic', internalSyntheticRoutes);
+// #14138: token-gated export of approved patch advisories for the feed publisher workflow.
+api.route('/internal/patch-advisories', internalPatchAdvisoryExportRoutes);
 api.route('/partner/known-guests', networkKnownGuestsRoutes);
 api.route('/tags', tagRoutes);
 // Mounted BEFORE customFieldRoutes so `/custom-fields/import*` is matched by
@@ -1222,6 +1338,9 @@ api.route('/pax8', pax8Routes);
 api.route('/pax8', pax8OrderRoutes);
 api.route('/unifi', unifiRoutes);
 api.route('/accounting', accountingRoutes);
+// Removal routes first: softwareInventoryRoutes has `/:name/...` routes and
+// wildcard middleware that would otherwise run on these paths (#8959).
+api.route('/software-inventory', softwareInventoryRemovalRoutes);
 api.route('/software-inventory', softwareInventoryRoutes);
 api.route('/sensitive-data', sensitiveDataRoutes);
 api.route('/peripherals', peripheralControlRoutes);
@@ -1289,6 +1408,11 @@ app.onError((err, c) => {
   const statementTimedOut = dbStatementTimeoutResponse(err, c);
   if (statementTimedOut) return statementTimedOut;
 
+  // A filter value its column cannot read (#14387): 400 naming the field, on
+  // every route that evaluates a stored or sent rule (see the middleware).
+  const unreadableFilterValue = filterValueErrorResponse(err, c);
+  if (unreadableFilterValue) return unreadableFilterValue;
+
   // #3022 — say out loud what a CONNECT_TIMEOUT actually means before the raw
   // error is logged. The driver's own message is `write CONNECT_TIMEOUT
   // <host>:<port>`, which reads as a database or network fault and sent the
@@ -1325,7 +1449,14 @@ const port = parseInt(process.env.API_PORT || '3001', 10);
 const workerStatus: Record<string, boolean> = {};
 let server: ReturnType<typeof serve> | null = null;
 let shutdownInProgress = false;
+/**
+ * #14533: boot has finished initializeWorkers(), whether or not the relay
+ * consumer started there. The server listens before that, so until then
+ * /health/serving answers 503 `starting`.
+ */
+let servingBootComplete = false;
 let auditRetryInterval: NodeJS.Timeout | null = null;
+let policyPredicatePass: PolicyPredicatePassHandle | null = null;
 
 async function initializeWorkers(): Promise<void> {
   const redisAvailable = startupChecks.redisOk && isRedisAvailable();
@@ -1520,6 +1651,14 @@ async function runStartupChecks(): Promise<void> {
   }
 }
 
+/**
+ * #14262: how long SIGTERM lets a running operator drain finish before it
+ * closes what is left at once. The default drain window; the multi-API
+ * override's stop grace (deploy/docker-compose.multi-api.yml) covers it plus
+ * the shutdown phases.
+ */
+const SHUTDOWN_DRAIN_WAIT_MS = 300_000;
+
 async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
   if (shutdownInProgress) {
     return;
@@ -1527,12 +1666,17 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
 
   shutdownInProgress = true;
   console.log(`[shutdown] Received ${signal}, shutting down gracefully...`);
+  publishServingStateSoon('shutdown');
+  // The start-up policy pass holds one database connection: cancel it now and
+  // wait for it (bounded) in the drain phase, before the database goes away.
+  const policyPassStopped = policyPredicatePass?.stop() ?? Promise.resolve();
 
   // The sampler is already unref'd, so this is tidiness rather than a
   // requirement — it just stops starvation warnings from being emitted about a
   // process that is deliberately winding down and no longer serving traffic.
   stopEventLoopMonitor();
   stopAdmissionControl();
+  stopInstanceRegistry();
   // #3214. Also already unref'd, so this is tidiness — but it additionally stops
   // the watchdog opening a fresh probe connection while the pool is draining,
   // which would report `database-unreachable` about a process that is simply
@@ -1541,6 +1685,7 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
   stopWedgedBackendMonitor();
   stopReadOnlySessionRecovery();
   stopDbStorageSampler();
+  stopMetricStorageSampler();
   // #11741: deferred startup writes (CIS catalog seed, patch-settings repair)
   // must not retry against a pool that is draining.
   stopDeferredWrites();
@@ -1549,11 +1694,33 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
   // that is draining. Nor must a network retry of the boot sync (#11641).
   stopDeferredBinarySyncRetry();
   stopGithubSyncRetry();
+  // #14533 round 4: the relay recovery loop must not claim the shard or start
+  // a consumer while the process shuts down. No attempt starts after this; an
+  // attempt in flight is awaited by shutdownAgentCommandRelayWorker() later.
+  void stopAgentCommandRelayRecovery();
   if (auditRetryInterval) {
     clearInterval(auditRetryInterval);
     auditRetryInterval = null;
   }
 
+  // #14262: with API slots, no agent socket outlives this point. A drain that
+  // is running finishes first (bounded; the multi-API override's stop grace
+  // covers it). The stops above are timers and retry loops only: the relay
+  // consumer, the shard and the registry entry stay until the phases below,
+  // so the agents still here keep getting their commands. What is left is
+  // then closed at once, with a window the other processes can absorb,
+  // before any handler can meet a closed pool. With no slots there is no
+  // drain and this is skipped (main).
+  if (getApiProcessDrain()) {
+    try {
+      const closedForShutdown = await closeAgentSocketsForShutdown(SHUTDOWN_DRAIN_WAIT_MS);
+      console.log(`[shutdown] closed ${closedForShutdown ?? 0} agent socket(s) with a drain hint`);
+    } catch (err) {
+      // Shutdown goes on: the sockets then end with the process, as on main.
+      console.error('[shutdown] closing agent sockets before shutdown failed:', err);
+      captureException(err instanceof Error ? err : new Error(String(err)));
+    }
+  }
   // Best-effort final drain of pending audit retries. Bounded by a hard
   // 5s timeout so a stuck DB doesn't block the rest of shutdown.
   // Pending aggregated refusal counts are written first, so their rows join
@@ -1621,7 +1788,7 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
 
   const report = await runShutdownPhases([
     // 1. Final local drains that need DB/Redis still up.
-    { name: 'drain', tasks: [boundedAuditDrainTask, boundedLlmEgressDrainTask] },
+    { name: 'drain', tasks: [boundedAuditDrainTask, boundedLlmEgressDrainTask, () => policyPassStopped] },
     // 2. Every worker/consumer close — concurrent, as today, but now
     //    guaranteed to fully settle before shared infrastructure goes away.
     workersShutdownPhase(workerShutdownTasks),
@@ -1640,8 +1807,20 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
         shutdownEventDispatchWorker,
         shutdownEventDispatchQueue,
         shutdownAgentCommandRelayWorker,
+        // #13656 W2c: agent sockets can stay open until the process exits, so
+        // these stop only now, before Redis and the DB pool do.
+        stopAgentDisconnectSubscriber,
+        // #13656 W2d: waiters can be settled from other processes until exit.
+        stopClusterWaiterSubscriber,
+        stopAgentSocketRecheck,
+        // #13656 W3b: sessions that wait for their agent, then the pending
+        // repeats of a session's stop; before the relay queues they use.
+        stopAgentReconnectGrace,
+        stopAgentStopDelivery,
         // #4134: per-instance producer handles (shared connection; hygiene).
         shutdownAgentCommandRelayQueue,
+        // #14262: the sweep that closes a socket opened after the shutdown close.
+        () => getApiProcessDrain()?.stop(),
       ],
     },
     // 3b. W05: the cluster cache subscriber owns its own duplicate connection.
@@ -1885,6 +2064,8 @@ async function bootstrap(): Promise<void> {
   // #11732: database size + DB_STORAGE_LIMIT_GB for the storage headroom
   // alerts. One pg_database_size() per 5 minutes.
   startDbStorageSampler();
+  // #14216: bytes per metric table, one catalog query per 5 minutes.
+  startMetricStorageSampler();
   // Migrations may have changed role_permissions (W02 seeded agreements:* and
   // back-filled it onto every role holding the equivalent contracts grant), and
   // the permission resolver caches UserPermissions for CACHE_TTL = 5 minutes
@@ -1976,8 +2157,10 @@ async function bootstrap(): Promise<void> {
     }
   }
 
+  // #13656 W4f: no unique key protects the next three seeds, so each runs under
+  // a lock on its own transaction when several processes boot together.
   try {
-    await runWithSystemDbAccess(async () => {
+    await runBootSeed('system-script-library', async () => {
       const ensured = await ensureSystemLibraryScripts();
       if (ensured.created > 0 || ensured.updated > 0) {
         console.log(
@@ -1991,7 +2174,7 @@ async function bootstrap(): Promise<void> {
 
 
   try {
-    await runWithSystemDbAccess(async () => {
+    await runBootSeed('audit-baseline-templates', async () => {
       const seeded = await seedDefaultAuditBaselines();
       if (seeded.created > 0) {
         console.log(`[startup] Seeded ${seeded.created} audit baseline template(s)`);
@@ -2002,12 +2185,11 @@ async function bootstrap(): Promise<void> {
   }
 
   try {
-    await runWithSystemDbAccess(async () => {
-      const result = await backfillC2cConnectionSecrets();
-      if (result.updated > 0) {
-        console.log(`[startup] Encrypted C2C secrets for ${result.updated} connection(s)`);
-      }
-    });
+    // Takes the seed lock itself, once per batch.
+    const result = await backfillC2cConnectionSecrets();
+    if (result.updated > 0) {
+      console.log(`[startup] Encrypted C2C secrets for ${result.updated} connection(s)`);
+    }
   } catch (err) {
     console.error('[startup] Failed to backfill C2C connection secrets:', err);
   }
@@ -2135,6 +2317,8 @@ async function bootstrap(): Promise<void> {
   // write on another instance reaches this one's hot-path caches. Bounded at
   // 1 s and never throws; without Redis the caches stay TTL-only.
   const clusterCacheOutcome = startupChecks.redisOk ? await getClusterCacheBus().start() : 'unavailable';
+  // A configured Redis absent at init: not awaited (it would only wait out the timeout); the bus retries until it subscribes (#8638).
+  if (!startupChecks.redisOk && isRedisConfigured()) void getClusterCacheBus().start();
   if (clusterCacheOutcome === 'subscribed') console.log('[clusterCache] subscriber subscribed');
   else console.warn(`[clusterCache] subscriber ${clusterCacheOutcome}: hot-path caches on this instance are TTL-only until it subscribes`);
 
@@ -2142,10 +2326,20 @@ async function bootstrap(): Promise<void> {
   // it in a presence lease (producers answer `offline` for a shard without an
   // owner). The consumer itself starts in initializeWorkers(). Never throws.
   if (breezeRole() !== 'worker' && startupChecks.redisOk) await claimAgentCommandRelayShard();
+  // #13656 W2a: the shard owner key just claimed is this process's entry in
+  // the live-instance registry; this loop only reads the registry and
+  // publishes the topology (a second live BREEZE_ROLE=all process is flagged).
+  if (breezeRole() !== 'worker') startInstanceRegistry();
 
   // W08: start sampling only after migrations and boot work, so their stalls
   // never enter the controller's history. Admission never affects /ready.
   startAdmissionControl();
+  // #13913: automatic statement preparation (DB_AUTO_PREPARE=on) counts
+  // executions only from here: migrations, the inline first-install seed()
+  // and the boot seeds above share this pool and must not use up its cap. The
+  // detached startup tasks launched below run under withoutAutoPrepareCounting.
+  // A no-op when the flag is off.
+  startAutoPrepareCounting();
   server = serve({
     fetch: app.fetch,
     port
@@ -2160,212 +2354,226 @@ async function bootstrap(): Promise<void> {
   });
 
   injectWebSocket(server);
+  // #13656 W2c: from the first socket on, whatever Redis or the workers below
+  // do: the periodic re-check needs neither, and the subscriber retries until
+  // Redis answers. Neither blocks boot; both are no-ops on the worker role.
+  startAgentSocketRecheck();
+  startAgentDisconnectSubscriber();
+  // #13656 W2d: waiters across processes; the same retrying loop, it does not block boot and is a no-op on the worker role.
+  startClusterWaiterSubscriber();
 
   console.log(`Breeze API running at http://localhost:${port}`);
   console.log(`WebSocket endpoint available at ws://localhost:${port}/api/v1/agent-ws/:id/ws`);
 
-  // Built-in CPU / memory / disk monitors for partners created before the
-  // feature shipped. Detached and AFTER the listener is up: hundreds of
-  // partners × ~40 queries each must never delay /health. One-time per partner
-  // (partners.settings marker), each partner its own transaction; opt out with
-  // BREEZE_BUILTIN_MONITORS_AUTOSEED=false.
-  void runStartupTaskWithRetry('built-in monitors provisioning', () => ensureBuiltInMonitorsForAllPartners(), {
-    hasFailures: (r) => r.failed > 0,
-    onFailure: ({ attempt, error, result }) =>
-      console.error(`[startup] Built-in monitors provisioning attempt ${attempt + 1} failed:`, error ?? `${result?.failed} partner(s) failed`),
-  })
-    .then((result) => {
-      if (result.provisioned > 0 || result.failed > 0) {
+  // #13913: one-shot boot work launched after counting started (above). Each
+  // task can loop one statement over every partner or row; inside this scope
+  // those executions never count toward, or take, an automatic-preparation
+  // slot. Only these detached launches are wrapped: the scope follows their
+  // async chains, and nothing long-lived is started in here.
+  withoutAutoPrepareCounting(() => {
+    // Built-in CPU / memory / disk monitors for partners created before the
+    // feature shipped. Detached and AFTER the listener is up: hundreds of
+    // partners × ~40 queries each must never delay /health. One-time per partner
+    // (partners.settings marker), each partner its own transaction; opt out with
+    // BREEZE_BUILTIN_MONITORS_AUTOSEED=false.
+    void runStartupTaskWithRetry('built-in monitors provisioning', () => ensureBuiltInMonitorsForAllPartners(), {
+      hasFailures: (r) => r.failed > 0,
+      onFailure: ({ attempt, error, result }) =>
+        console.error(`[startup] Built-in monitors provisioning attempt ${attempt + 1} failed:`, error ?? `${result?.failed} partner(s) failed`),
+    })
+      .then((result) => {
+        if (result.provisioned > 0 || result.failed > 0) {
+          console.log(
+            `[startup] Built-in monitors provisioned for ${result.provisioned} partner(s), ${result.failed} failed`
+          );
+        }
+      })
+      .catch((err) => {
+        console.error('[startup] Failed to provision built-in monitors:', err);
+      });
+
+    // #6958: move every partner's provisioned DNS built-in rows forward to the
+    // code-pinned version. Forward-only (an older replica booting never reverts
+    // a newer pin), one row-locked transaction per catalog row, per-row failures
+    // counted rather than thrown. Detached after serve() like the task above.
+    void runStartupTaskWithRetry('pinned built-in package refresh', () => refreshPinnedBuiltinPackages(), {
+      hasFailures: (r) => r.failed > 0,
+      onFailure: ({ attempt, error, result }) =>
+        console.error(`[startup] pinned built-in package refresh attempt ${attempt + 1} failed:`, error ?? `${result?.failed} row(s) failed`),
+    })
+      .then((result) => {
+        // Counts are from the last attempt. Rows still failing after the retries
+        // are already in Sentry per key; surface the exhaustion as an error too.
+        const line = `[startup] pinned built-in package refresh: refreshed ${result.refreshed}, failed ${result.failed}`;
+        if (result.failed > 0) console.error(`${line} (retries exhausted)`);
+        else console.log(line);
+      })
+      .catch((err) => {
+        console.error('[startup] pinned built-in package refresh failed:', err);
+      });
+
+    // Notification-channel secrets in partner/org/site settings are sealed on
+    // write; this seals values stored before that. Detached after serve() like
+    // the built-ins above: readers open both forms, so nothing waits on it.
+    // Idempotent — once every value is sealed it finds nothing to do.
+    void runStartupTaskWithRetry('settings secret sealing', () => sealUnsealedSettingsSecrets(), {
+      hasFailures: (r) => Object.values(r).some((s) => s.failed > 0),
+      onFailure: ({ attempt, error }) =>
+        console.error(`[startup] Sealing stored settings secrets attempt ${attempt + 1} failed:`, error ?? 'row failures'),
+    })
+      .then((result) => {
+        const touched = Object.entries(result).filter(([, stats]) => stats.scanned > 0);
+        if (touched.length > 0) {
+          console.log(
+            `[startup] Settings secrets sealed: ${touched
+              .map(([table, s]) => `${table} ${s.sealed}/${s.scanned} row(s) (${s.contended} changed concurrently, ${s.failed} failed)`)
+              .join('; ')}`,
+          );
+        }
+      })
+      .catch((err) => {
+        console.error('[startup] Sealing stored settings secrets failed:', err);
+        captureException(err, undefined, { area: 'settings_secret_backfill' });
+      });
+
+    // Staff and portal invites are sealed by the API on issue; this seals, once,
+    // the invites an earlier release stored (they live 7 days), then records
+    // completion in the database. Readers honour an unsealed invite only until
+    // that record exists or a fixed time after this version first started,
+    // whichever is first. Detached like the sweeps around it; retries in process
+    // with backoff; safe on several replicas at once and a no-op once recorded.
+    void runCachedInviteSealing()
+      .then((outcome) => {
+        const s = 'stats' in outcome ? outcome.stats : undefined;
+        const counts = s
+          ? `; ${s.sealed} sealed, ${s.alreadySealed} already sealed, ${s.skipped} left unsealed, `
+            + `${s.unreadable} of another type, ${s.contended} changed concurrently`
+          : '';
+        if (outcome.status === 'already_complete') return;
+        if (outcome.status === 'done' || outcome.status === 'superseded') {
+          console.log(`[startup] Cached invites: ${outcome.status}${counts}`);
+        } else if (outcome.status === 'expired' && !outcome.firstReport) {
+          // Reported by the first boot that saw it.
+          console.log('[startup] Cached invites: time limit passed earlier; unsealed invites are refused');
+        } else {
+          console.error(`[startup] Cached invites: ${outcome.status}${counts}; unsealed invites are refused once the time limit has passed`);
+          captureException(new Error(`cached invite sealing ended: ${outcome.status}`), undefined, { area: 'cached_invite_sealing' });
+        }
+      })
+      .catch((err) => {
+        console.error('[startup] Sealing cached invites failed:', err);
+        captureException(err, undefined, { area: 'cached_invite_sealing' });
+      });
+
+    // Backup destination credentials (backup_configs.provider_config) are sealed
+    // on write by the column type; this seals rows stored before that. Detached
+    // and idempotent like the settings sweep above — readers open both forms.
+    void sealUnsealedBackupProviderConfigs()
+      .then((stats) => {
+        if (stats.scanned > 0) {
+          console.log(
+            `[startup] Backup destination credentials sealed: ${stats.sealed}/${stats.scanned} config(s) `
+              + `(${stats.contended} changed concurrently, ${stats.failed} failed)`,
+          );
+        }
+        if (stats.failed > 0 || stats.contended > 0) {
+          captureException(
+            new Error(`backup destination credential sealing left ${stats.failed} failed and ${stats.contended} contended config(s)`),
+            undefined,
+            { area: 'backup_provider_config_backfill' },
+          );
+        }
+      })
+      .catch((err) => {
+        console.error('[startup] Sealing stored backup destination credentials failed:', err);
+        captureException(err, undefined, { area: 'backup_provider_config_backfill' });
+      });
+
+    // Installer bootstrap tokens are stored as a keyed hash on issue; this hashes
+    // the plaintext rows issued before that. Detached and idempotent like the
+    // sweeps above — redemption matches both forms. A missing
+    // ENROLLMENT_KEY_PEPPER rejects the whole sweep here (logged + reported),
+    // never the boot.
+    void hashLegacyInstallerBootstrapTokens()
+      .then((stats) => {
+        if (stats.scanned > 0) {
+          console.log(
+            `[startup] Installer bootstrap tokens hashed: ${stats.hashed}/${stats.scanned} token(s) `
+              + `(${stats.contended} changed concurrently, ${stats.failed} failed)`,
+          );
+        }
+        if (stats.failed > 0 || stats.contended > 0) {
+          captureException(
+            new Error(`installer bootstrap token hashing left ${stats.failed} failed and ${stats.contended} contended token(s)`),
+            undefined,
+            { area: 'installer_bootstrap_token_hash_backfill' },
+          );
+        }
+      })
+      .catch((err) => {
+        console.error('[startup] Hashing stored installer bootstrap tokens failed:', err);
+        captureException(err, undefined, { area: 'installer_bootstrap_token_hash_backfill' });
+      });
+
+    // W06 (#7604, D6): MCP_LLM_PROVIDER=openai-compatible → one env-managed
+    // OpenAI-compatible connection + priced offering per partner (and the chat
+    // default re-pointed once); unset → those connections are released. Each
+    // partner's registry gate (ensurePartnerCutover, W08 bootstrap) runs FIRST
+    // inside the bootstrap, so the gate can never undo it. Detached and retried on a
+    // bounded schedule; idempotent across restarts and replicas (per-partner
+    // registry lock). One Sentry event if it still ends incomplete; then, every
+    // 10 minutes, partners created since boot get their connection. Never logs
+    // the key.
+    void runEnvOpenAiBootstrapAtBoot()
+      .catch((err) => {
+        console.error('[startup] MCP_LLM_* env bootstrap failed:', safeErrorMessage(err));
+        captureException(reportableCutoverError(err), undefined, { area: 'ai_env_openai_bootstrap' });
+      });
+
+    // Storage keys that S3 backup destinations used before backups were written
+    // only through storage sessions are recorded once, so each stays listed
+    // until there is evidence it was disabled. Detached after serve() like the
+    // backfills above; idempotent (a destination whose current key is recorded is
+    // skipped) and never logs a key.
+    void runStartupTaskWithRetry('backup storage key history', () => baselineCredentialHistory(), {
+      hasFailures: (r) => r.failed > 0,
+      onFailure: ({ attempt, error }) =>
+        console.error(
+          `[startup] Recording backup storage key history attempt ${attempt + 1} failed:`,
+          error instanceof Error ? error.name : error ? 'unknown' : 'destination failures',
+        ),
+    })
+      .then((result) => {
+        if (result.recorded > 0 || result.failed > 0) {
+          console.log(
+            `[startup] Backup storage key history: ${result.recorded} recorded, ${result.failed} failed `
+            + `(${result.scanned} S3 destination(s) scanned)`,
+          );
+        }
+      })
+      .catch((err) => {
+        console.error('[startup] Recording backup storage key history failed:', err instanceof Error ? err.name : 'unknown');
+        captureException(err, undefined, { area: 'backup_storage_key_history' });
+      });
+
+    // W05d — convert whatever legacy alerting the W05c release left unconverted,
+    // retire what cannot convert (listed in the Monitors banner), then count what
+    // is still unretired. Detached after serve() for the same reason as the
+    // built-ins above; chained so the count runs AFTER the sweep and cannot fire
+    // spuriously on the first boot after upgrade. Never refuses boot.
+    void runLegacyAlertingRetirement({ retryDelaysMs: LEGACY_ALERTING_RETRY_DELAYS_MS })
+      .then((r) => {
         console.log(
-          `[startup] Built-in monitors provisioned for ${result.provisioned} partner(s), ${result.failed} failed`
+          `[startup] Legacy alerting retirement: ${r.partners} partner(s) swept, ${r.converted} converted, ` +
+          `${r.retired} retired, ${r.failed} failed; ${r.skipped > 0 ? `${r.skipped} not processed; ` : ''}` +
+          `unretired rules=${r.remaining.configPolicyAlertRules} watches=${r.remaining.configPolicyMonitoringWatches}`,
         );
-      }
-    })
-    .catch((err) => {
-      console.error('[startup] Failed to provision built-in monitors:', err);
-    });
-
-  // #6958: move every partner's provisioned DNS built-in rows forward to the
-  // code-pinned version. Forward-only (an older replica booting never reverts
-  // a newer pin), one row-locked transaction per catalog row, per-row failures
-  // counted rather than thrown. Detached after serve() like the task above.
-  void runStartupTaskWithRetry('pinned built-in package refresh', () => refreshPinnedBuiltinPackages(), {
-    hasFailures: (r) => r.failed > 0,
-    onFailure: ({ attempt, error, result }) =>
-      console.error(`[startup] pinned built-in package refresh attempt ${attempt + 1} failed:`, error ?? `${result?.failed} row(s) failed`),
-  })
-    .then((result) => {
-      // Counts are from the last attempt. Rows still failing after the retries
-      // are already in Sentry per key; surface the exhaustion as an error too.
-      const line = `[startup] pinned built-in package refresh: refreshed ${result.refreshed}, failed ${result.failed}`;
-      if (result.failed > 0) console.error(`${line} (retries exhausted)`);
-      else console.log(line);
-    })
-    .catch((err) => {
-      console.error('[startup] pinned built-in package refresh failed:', err);
-    });
-
-  // Notification-channel secrets in partner/org/site settings are sealed on
-  // write; this seals values stored before that. Detached after serve() like
-  // the built-ins above: readers open both forms, so nothing waits on it.
-  // Idempotent — once every value is sealed it finds nothing to do.
-  void runStartupTaskWithRetry('settings secret sealing', () => sealUnsealedSettingsSecrets(), {
-    hasFailures: (r) => Object.values(r).some((s) => s.failed > 0),
-    onFailure: ({ attempt, error }) =>
-      console.error(`[startup] Sealing stored settings secrets attempt ${attempt + 1} failed:`, error ?? 'row failures'),
-  })
-    .then((result) => {
-      const touched = Object.entries(result).filter(([, stats]) => stats.scanned > 0);
-      if (touched.length > 0) {
-        console.log(
-          `[startup] Settings secrets sealed: ${touched
-            .map(([table, s]) => `${table} ${s.sealed}/${s.scanned} row(s) (${s.contended} changed concurrently, ${s.failed} failed)`)
-            .join('; ')}`,
-        );
-      }
-    })
-    .catch((err) => {
-      console.error('[startup] Sealing stored settings secrets failed:', err);
-      captureException(err, undefined, { area: 'settings_secret_backfill' });
-    });
-
-  // Staff and portal invites are sealed by the API on issue; this seals, once,
-  // the invites an earlier release stored (they live 7 days), then records
-  // completion in the database. Readers honour an unsealed invite only until
-  // that record exists or a fixed time after this version first started,
-  // whichever is first. Detached like the sweeps around it; retries in process
-  // with backoff; safe on several replicas at once and a no-op once recorded.
-  void runCachedInviteSealing()
-    .then((outcome) => {
-      const s = 'stats' in outcome ? outcome.stats : undefined;
-      const counts = s
-        ? `; ${s.sealed} sealed, ${s.alreadySealed} already sealed, ${s.skipped} left unsealed, `
-          + `${s.unreadable} of another type, ${s.contended} changed concurrently`
-        : '';
-      if (outcome.status === 'already_complete') return;
-      if (outcome.status === 'done' || outcome.status === 'superseded') {
-        console.log(`[startup] Cached invites: ${outcome.status}${counts}`);
-      } else if (outcome.status === 'expired' && !outcome.firstReport) {
-        // Reported by the first boot that saw it.
-        console.log('[startup] Cached invites: time limit passed earlier; unsealed invites are refused');
-      } else {
-        console.error(`[startup] Cached invites: ${outcome.status}${counts}; unsealed invites are refused once the time limit has passed`);
-        captureException(new Error(`cached invite sealing ended: ${outcome.status}`), undefined, { area: 'cached_invite_sealing' });
-      }
-    })
-    .catch((err) => {
-      console.error('[startup] Sealing cached invites failed:', err);
-      captureException(err, undefined, { area: 'cached_invite_sealing' });
-    });
-
-  // Backup destination credentials (backup_configs.provider_config) are sealed
-  // on write by the column type; this seals rows stored before that. Detached
-  // and idempotent like the settings sweep above — readers open both forms.
-  void sealUnsealedBackupProviderConfigs()
-    .then((stats) => {
-      if (stats.scanned > 0) {
-        console.log(
-          `[startup] Backup destination credentials sealed: ${stats.sealed}/${stats.scanned} config(s) `
-            + `(${stats.contended} changed concurrently, ${stats.failed} failed)`,
-        );
-      }
-      if (stats.failed > 0 || stats.contended > 0) {
-        captureException(
-          new Error(`backup destination credential sealing left ${stats.failed} failed and ${stats.contended} contended config(s)`),
-          undefined,
-          { area: 'backup_provider_config_backfill' },
-        );
-      }
-    })
-    .catch((err) => {
-      console.error('[startup] Sealing stored backup destination credentials failed:', err);
-      captureException(err, undefined, { area: 'backup_provider_config_backfill' });
-    });
-
-  // Installer bootstrap tokens are stored as a keyed hash on issue; this hashes
-  // the plaintext rows issued before that. Detached and idempotent like the
-  // sweeps above — redemption matches both forms. A missing
-  // ENROLLMENT_KEY_PEPPER rejects the whole sweep here (logged + reported),
-  // never the boot.
-  void hashLegacyInstallerBootstrapTokens()
-    .then((stats) => {
-      if (stats.scanned > 0) {
-        console.log(
-          `[startup] Installer bootstrap tokens hashed: ${stats.hashed}/${stats.scanned} token(s) `
-            + `(${stats.contended} changed concurrently, ${stats.failed} failed)`,
-        );
-      }
-      if (stats.failed > 0 || stats.contended > 0) {
-        captureException(
-          new Error(`installer bootstrap token hashing left ${stats.failed} failed and ${stats.contended} contended token(s)`),
-          undefined,
-          { area: 'installer_bootstrap_token_hash_backfill' },
-        );
-      }
-    })
-    .catch((err) => {
-      console.error('[startup] Hashing stored installer bootstrap tokens failed:', err);
-      captureException(err, undefined, { area: 'installer_bootstrap_token_hash_backfill' });
-    });
-
-  // W06 (#7604, D6): MCP_LLM_PROVIDER=openai-compatible → one env-managed
-  // OpenAI-compatible connection + priced offering per partner (and the chat
-  // default re-pointed once); unset → those connections are released. Each
-  // partner's registry gate (ensurePartnerCutover, W08 bootstrap) runs FIRST
-  // inside the bootstrap, so the gate can never undo it. Detached and retried on a
-  // bounded schedule; idempotent across restarts and replicas (per-partner
-  // registry lock). One Sentry event if it still ends incomplete; then, every
-  // 10 minutes, partners created since boot get their connection. Never logs
-  // the key.
-  void runEnvOpenAiBootstrapAtBoot()
-    .catch((err) => {
-      console.error('[startup] MCP_LLM_* env bootstrap failed:', safeErrorMessage(err));
-      captureException(reportableCutoverError(err), undefined, { area: 'ai_env_openai_bootstrap' });
-    });
-
-  // Storage keys that S3 backup destinations used before backups were written
-  // only through storage sessions are recorded once, so each stays listed
-  // until there is evidence it was disabled. Detached after serve() like the
-  // backfills above; idempotent (a destination whose current key is recorded is
-  // skipped) and never logs a key.
-  void runStartupTaskWithRetry('backup storage key history', () => baselineCredentialHistory(), {
-    hasFailures: (r) => r.failed > 0,
-    onFailure: ({ attempt, error }) =>
-      console.error(
-        `[startup] Recording backup storage key history attempt ${attempt + 1} failed:`,
-        error instanceof Error ? error.name : error ? 'unknown' : 'destination failures',
-      ),
-  })
-    .then((result) => {
-      if (result.recorded > 0 || result.failed > 0) {
-        console.log(
-          `[startup] Backup storage key history: ${result.recorded} recorded, ${result.failed} failed `
-          + `(${result.scanned} S3 destination(s) scanned)`,
-        );
-      }
-    })
-    .catch((err) => {
-      console.error('[startup] Recording backup storage key history failed:', err instanceof Error ? err.name : 'unknown');
-      captureException(err, undefined, { area: 'backup_storage_key_history' });
-    });
-
-  // W05d — convert whatever legacy alerting the W05c release left unconverted,
-  // retire what cannot convert (listed in the Monitors banner), then count what
-  // is still unretired. Detached after serve() for the same reason as the
-  // built-ins above; chained so the count runs AFTER the sweep and cannot fire
-  // spuriously on the first boot after upgrade. Never refuses boot.
-  void runLegacyAlertingRetirement({ retryDelaysMs: LEGACY_ALERTING_RETRY_DELAYS_MS })
-    .then((r) => {
-      console.log(
-        `[startup] Legacy alerting retirement: ${r.partners} partner(s) swept, ${r.converted} converted, ` +
-        `${r.retired} retired, ${r.failed} failed; unretired rules=${r.remaining.configPolicyAlertRules} ` +
-        `watches=${r.remaining.configPolicyMonitoringWatches}`,
-      );
-    })
-    .catch((err) => {
-      console.error('[startup] Legacy alerting retirement failed:', err);
-      captureException(err, undefined, { area: 'legacy_alerting_sweep' });
-    });
+      })
+      .catch((err) => {
+        console.error('[startup] Legacy alerting retirement failed:', err);
+        captureException(err, undefined, { area: 'legacy_alerting_sweep' });
+      });
+  });
 
   // Explicit registration (wave 3.5d-b, #4086): the lazy worker registry only
   // loads `jobs/aiAgentRunner` for a process that runs global workers, so an
@@ -2387,6 +2595,27 @@ async function bootstrap(): Promise<void> {
   initializeDeviceEventHandlers();
 
   await initializeWorkers();
+  servingBootComplete = true;
+  // A deploy drains the next process as soon as this one answers /health/serving 200.
+  publishServingStateSoon('boot complete');
+  // #14533 round 3: with slots, a relay consumer that did not start here (its
+  // start failed, or Redis was down) or later loses its shard is restarted
+  // with backoff. /health/serving does not wait for it. No slots: a no-op.
+  if (!shutdownInProgress) startAgentCommandRelayRecovery({
+    slotsConfigured: breezeApiSlots().length > 0,
+    relayRole: breezeRole() !== 'worker',
+    shuttingDown: () => shutdownInProgress,
+    redisAvailable: async () => {
+      const client = getRedis();
+      if (!client) return false;
+      try {
+        await client.ping();
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  });
 
   // #11004: build the static AI tool surface (~340 Zod tool declarations, their
   // registry metadata and one throwaway SDK MCP server) now, so the first AI
@@ -2417,6 +2646,24 @@ async function bootstrap(): Promise<void> {
   auditRetryInterval.unref?.();
 
   installSignalHandlers();
+
+  // Rewrites the org-access policies of a fixed list of tables so they
+  // evaluate the caller's tenant context once per statement. Detached and
+  // last: the API is already serving, and the pass can leave tables
+  // unconverted but never fails or delays the boot (its promise never
+  // rejects). DB_POLICY_STATEMENT_CONTEXT_DISABLED turns it off. The
+  // try/catch keeps a synchronous throw from ever rejecting bootstrap().
+  try {
+    policyPredicatePass = startPolicyPredicatePass();
+    void policyPredicatePass.done.catch(() => {});
+  } catch (error) {
+    try {
+      console.warn('[policy-predicates] failed {"stage":"start"}', error);
+      captureException(new Error('start-up policy pass failed at stage start'), undefined, { policy_pass_stage: 'start' });
+    } catch {
+      // Logging or reporting must not reject bootstrap() either.
+    }
+  }
 }
 
 if (!process.env.VITEST) {

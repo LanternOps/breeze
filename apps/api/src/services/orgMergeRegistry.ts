@@ -948,6 +948,7 @@ const REPOINT_TABLES: readonly string[] = [
   "backup_provider_devices",
   // Restore authorizations travel with their target device and snapshot.
   "backup_restore_authorizations",
+  "backup_seed_series",
   "backup_sla_configs",
   "backup_sla_events",
   // Snapshot attestations travel with their device and snapshot.
@@ -1012,6 +1013,12 @@ const REPOINT_TABLES: readonly string[] = [
   "deployments",
   "device_agent_health_latest",
   "device_boot_metrics",
+  // Third-party patch outcomes (#14129): plain repoint. The open-record unique key
+  // (device_id, source, package_id) is per device, so it cannot collide across orgs; the
+  // (opened_outcome_id, org_id) and (device_id, org_id) keys are DEFERRABLE INITIALLY
+  // IMMEDIATE for the merge's SET CONSTRAINTS ALL DEFERRED. The device-move trigger
+  // breeze_patch_broken_installs_device_moved stands down while the loser is merging.
+  "device_broken_installs",
   "device_change_log",
   "device_config_state",
   "device_connections",
@@ -1044,6 +1051,10 @@ const REPOINT_TABLES: readonly string[] = [
   "device_filesystem_cleanup_runs",
   "device_filesystem_scan_state",
   "device_filesystem_snapshots",
+  // #13824: repointed with their device and group, like memberships; the
+  // device-org trigger's merge fence keeps them, and the deferred owner check
+  // sees the group and the row in the survivor at COMMIT.
+  "device_group_admissions",
   "device_group_memberships",
   "device_groups",
   "device_hardware",
@@ -1263,6 +1274,9 @@ const REPOINT_TABLES: readonly string[] = [
   "partner_api_idempotency_keys",
   "partner_enrollment_key_idempotency",
   "patch_compliance_reports",
+  // Third-party patch outcomes (#14129): plain repoint. Its unique key leads with
+  // reported_by_command_id (one device's command), so it cannot collide across orgs.
+  "patch_install_outcomes",
   "patch_jobs",
   "pax8_company_mappings",
   "pax8_contract_line_links",
@@ -1316,6 +1330,9 @@ const REPOINT_TABLES: readonly string[] = [
   "report_runs",
   "report_schedule_recipients",
   // "reports" is SPECIAL (custom) — see its note there.
+  // BitLocker restart event receipts (#12321): plain repoint; the (device_id,
+  // org_id) composite FK re-resolves at commit under SET CONSTRAINTS ALL DEFERRED.
+  "restart_bitlocker_event_receipts",
   "restore_jobs",
   "roles",
   "s1_actions",
@@ -1364,6 +1381,12 @@ const REPOINT_TABLES: readonly string[] = [
   "software_policies",
   "software_policy_audit",
   "software_remediation_requests",
+  // #8959 W3a removal runs. Own org_id (shape 1); unique keys are the run id
+  // and (run_id, target_device_uuid), neither org-scoped, so a plain repoint
+  // cannot collide. The target's composite (run_id, org_id) FK is DEFERRABLE
+  // INITIALLY IMMEDIATE, so run and target repoint in separate statements.
+  "software_removal_run_targets",
+  "software_removal_runs",
   "software_upload_sessions",
   "sql_instances",
   "sso_providers",

@@ -121,6 +121,7 @@ vi.mock('../db/schema', () => ({
     agentId: 'agent_id',
     siteId: 'site_id',
     hostname: 'hostname',
+    displayName: 'display_name',
     customFields: 'custom_fields',
     osType: 'os_type',
     outboundNetworkPolicyVersion: 'outbound_network_policy_version',
@@ -234,6 +235,13 @@ vi.mock('../services/softwareDownloadPolicy', () => ({
   getOrganizationSoftwareDownloadPolicy: vi.fn(),
   setOrganizationSoftwareDownloadPolicy: vi.fn(),
   setSiteSoftwareDownloadPolicy: vi.fn(),
+}));
+
+// The deployment save rule's judge (groupTargetSaveRule.ts): every group is
+// allowed here; software.deployments.groupTarget.test.ts covers its refusals.
+vi.mock('../services/executionTargetGating', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../services/executionTargetGating')>(),
+  resolveExecutionSafeGroupIds: vi.fn(async (groupIds: string[]) => ({ allowedGroupIds: [...groupIds], refusedGroups: [] })),
 }));
 
 vi.mock('../services/deploymentTargetResolver', () => ({
@@ -3191,6 +3199,9 @@ describe('software routes', () => {
       expect(body.data).toEqual([resultRow]);
       // hostname join + derived flag are part of the row shape
       expect(body.data[0].hostname).toBe('WS-01');
+      // #14316 — the page query also selects the device display name.
+      const selected = vi.mocked(db.select).mock.calls[1]?.[0] as Record<string, unknown>;
+      expect(selected).toHaveProperty('deviceDisplayName', 'display_name');
       expect(body.data[0].queuedOffline).toBe(true);
       // limit capped at 500; offset passed through — all in SQL
       expect(page.calls.limit).toEqual([[500]]);

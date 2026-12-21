@@ -6,7 +6,8 @@ import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import type { ElevationRequest } from './types';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
   // usePermissions() (PAM RBAC UI gating, PR review fix) reads grants off the
   // store; grant the admin wildcard here so this file's existing tests (which
@@ -560,5 +561,34 @@ describe('PamRequestsTab', () => {
         expect.objectContaining({ method: 'POST' }),
       );
     });
+  });
+});
+
+describe('PamRequestsTab device cell', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('links the device by hostname, or by id when the row has no hostname', async () => {
+    fetchWithAuthMock.mockResolvedValue(
+      listResponse([pendingRequest, { ...pendingRequest, id: 'req-2', deviceId: 'dev-2', deviceHostname: null }]),
+    );
+    render(<PamRequestsTab liveTick={0} />);
+
+    expect(await screen.findByRole('link', { name: 'WS-ALPHA' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(screen.getByRole('link', { name: 'dev-2' })).toHaveAttribute('href', '/devices/dev-2');
+  });
+
+  it('names the device by its display name, keeping the hostname when there is none (#14589)', async () => {
+    fetchWithAuthMock.mockResolvedValue(
+      listResponse([
+        { ...pendingRequest, deviceDisplayName: 'Front Desk PC' },
+        { ...pendingRequest, id: 'req-2', deviceId: 'dev-2', deviceHostname: 'SNAPSHOT-HOST', deviceDisplayName: null },
+      ]),
+    );
+    render(<PamRequestsTab liveTick={0} />);
+
+    expect(await screen.findByRole('link', { name: 'Front Desk PC' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(screen.getByRole('link', { name: 'SNAPSHOT-HOST' })).toHaveAttribute('href', '/devices/dev-2');
   });
 });

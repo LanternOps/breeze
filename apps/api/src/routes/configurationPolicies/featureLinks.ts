@@ -52,6 +52,12 @@ import {
   overrideDeleteArmsOemUpdates,
 } from './oemUpdatesGate';
 import {
+  checkPatchBitLockerArmAllowed,
+  overrideDeleteArmsPatchBitLocker,
+  patchBitLockerPreviousForWrite,
+} from './patchBitLockerGate';
+import { patchBitLockerTurnsOn, PatchBitLockerLinkWriteError } from '../../services/patchBitLockerLinkWrite';
+import {
   getConfigPolicy,
   getRetiredFeatureLink,
   addFeatureLink,
@@ -85,6 +91,7 @@ import {
 } from './schemas';
 import { AutomationReferenceAuthorizationError } from '../../services/automationReferenceAuthorization';
 import { AutomationValidationError, normalizeAutomationActions } from '../../services/automationRuntime';
+import { AutomationTriggerError, automationSettingsTriggerError } from '../../services/configPolicyAutomationTriggers';
 import { checkHpCmslWriteAllowed, overrideDeleteStartsHpCmslCollection, warrantyCollectionInForce, warrantyLinkEnablesCollection } from './hpCmslGate';
 import {
   checkExecutableRulesArmAllowed, inheritedSoftwarePolicyLink, linkBringsExecutableRules, linkChangeBringsExecutableRules,
@@ -173,10 +180,12 @@ function isCodeRunningFeatureType(featureType: string): boolean {
 /**
  * #13623: validate each automation item's actions with the same normaliser the
  * write path uses, BEFORE any write, so an incomplete action (e.g. run_script
- * without a script) answers 400 with its message instead of a 500. Pure
- * function: no query, so no transaction/rollback interplay with the caller.
+ * without a script) answers 400 with its message instead of a 500. Then the
+ * trigger list's checks that need no stored state (#13837): the cap, the
+ * shared schema, the quiet period, answered with their code. Pure function:
+ * no query, so no transaction/rollback interplay with the caller.
  */
-function automationSettingsError(settings: unknown): string | null {
+function automationSettingsError(settings: unknown): { error: string; code?: string } | null {
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return null;
   const items = (settings as { items?: unknown }).items;
   if (!Array.isArray(items)) return null;
@@ -187,11 +196,12 @@ function automationSettingsError(settings: unknown): string | null {
     try {
       normalizeAutomationActions(actions);
     } catch (error) {
-      if (error instanceof AutomationValidationError) return error.message;
+      if (error instanceof AutomationValidationError) return { error: error.message };
       throw error;
     }
   }
-  return null;
+  const triggerError = automationSettingsTriggerError(settings);
+  return triggerError ? { error: triggerError.message, code: triggerError.code } : null;
 }
 
 /**
@@ -428,6 +438,18 @@ featureLinkRoutes.post(
       data.inlineSettings = check.inlineSettings;
     }
 
+    // #13202: turning on BitLocker suspension before restarts (against the patch
+    // link in effect: the parent's, for a new override) needs devices.execute +
+    // MFA, like arming vendor updates. Authorization before validation.
+    let patchBitLockerArmAuthorized = false;
+    if (data.featureType === 'patch') {
+      const gate = checkPatchBitLockerArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      patchBitLockerArmAuthorized = gate.allowed;
+      if (!gate.allowed && patchBitLockerTurnsOn(patchBitLockerPreviousForWrite(policy), data.inlineSettings ?? null)) {
+        return c.json(gate.body, 403);
+      }
+    }
+
     // An automation that runs a script, runs a command or deploys software acts
     // on every device the policy reaches: devices:execute + MFA, like the
     // sibling device-acting links. Authorization before validation, so a caller
@@ -605,7 +627,7 @@ featureLinkRoutes.post(
 
     if (data.featureType === 'automation') {
       const automationError = automationSettingsError(data.inlineSettings);
-      if (automationError) return c.json({ error: automationError }, 400);
+      if (automationError) return c.json(automationError, 400);
     }
 
     if (data.featureType === 'hardware_monitoring' && data.inlineSettings) {
@@ -709,6 +731,16 @@ featureLinkRoutes.post(
             undefined,
             { oemUpdatesArmAuthorized },
           )
+        : data.featureType === 'patch'
+        ? await addFeatureLink(
+            id,
+            data.featureType,
+            data.featurePolicyId,
+            data.inlineSettings,
+            { userId: auth.user.id },
+            undefined,
+            { patchBitLockerArmAuthorized },
+          )
         : isCodeRunningFeatureType(data.featureType)
         ? await addFeatureLink(
             id,
@@ -737,6 +769,9 @@ featureLinkRoutes.post(
             { userId: auth.user.id }
           );
     } catch (error) {
+      if (error instanceof AutomationTriggerError) {
+        return c.json({ error: error.message, code: error.code }, 400);
+      }
       if (error instanceof AutomationValidationError) {
         return c.json({ error: error.message }, 400);
       }
@@ -753,6 +788,9 @@ featureLinkRoutes.post(
         return c.json(error.body, error.status);
       }
       if (error instanceof OemUpdatesLinkWriteError) {
+        return c.json(error.body, error.status);
+      }
+      if (error instanceof PatchBitLockerLinkWriteError) {
         return c.json(error.body, error.status);
       }
       if (error instanceof PamLinkWriteError) {
@@ -900,6 +938,18 @@ featureLinkRoutes.patch(
       });
       if (!check.ok) return c.json(check.refusal.body, check.refusal.status);
       if (data.inlineSettings !== undefined) data.inlineSettings = check.inlineSettings;
+    }
+
+    // #13202: same gate as POST, compared with the stored link. A
+    // featurePolicyId-only edit sends no settings and turns nothing on.
+    const patchWrite = existingLink.featureType === 'patch';
+    let patchBitLockerArmAuthorized = false;
+    if (patchWrite) {
+      const gate = checkPatchBitLockerArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      patchBitLockerArmAuthorized = gate.allowed;
+      if (!gate.allowed && patchBitLockerTurnsOn(existingLink.inlineSettings ?? null, data.inlineSettings)) {
+        return c.json(gate.body, 403);
+      }
     }
 
     // Same gate as POST, compared with the stored link: only a write that makes
@@ -1101,7 +1151,7 @@ featureLinkRoutes.patch(
       }
       if (existingLink.featureType === 'automation') {
         const automationError = automationSettingsError(data.inlineSettings);
-        if (automationError) return c.json({ error: automationError }, 400);
+        if (automationError) return c.json(automationError, 400);
       }
       if (existingLink.featureType === 'hardware_monitoring') {
         const parsed = hardwareMonitoringInlineSettingsSchema.safeParse(data.inlineSettings);
@@ -1175,6 +1225,11 @@ featureLinkRoutes.patch(
             oemUpdatesArmAuthorized,
             onLockedPrevious,
           })
+        : patchWrite
+        ? await updateFeatureLink(linkId, data, id, { userId: auth.user.id }, undefined, {
+            patchBitLockerArmAuthorized,
+            onLockedPrevious,
+          })
         : isCodeRunningFeatureType(existingLink.featureType)
         ? await updateFeatureLink(linkId, data, id, { userId: auth.user.id }, undefined, {
             codeAuthority: codeAuthorityFor(auth, c.get('permissions') as UserPermissions | undefined),
@@ -1189,6 +1244,9 @@ featureLinkRoutes.patch(
     } catch (error) {
       if (error instanceof LockedLinkWriteRefusal) {
         return c.json(error.body, 403);
+      }
+      if (error instanceof AutomationTriggerError) {
+        return c.json({ error: error.message, code: error.code }, 400);
       }
       if (error instanceof AutomationValidationError) {
         return c.json({ error: error.message }, 400);
@@ -1206,6 +1264,9 @@ featureLinkRoutes.patch(
         return c.json(error.body, error.status);
       }
       if (error instanceof OemUpdatesLinkWriteError) {
+        return c.json(error.body, error.status);
+      }
+      if (error instanceof PatchBitLockerLinkWriteError) {
         return c.json(error.body, error.status);
       }
       if (error instanceof PamLinkWriteError) {
@@ -1301,6 +1362,14 @@ featureLinkRoutes.delete(
     // through a second door. Fails CLOSED on an unresolved parent.
     if (existingLink.featureType === 'oem_updates' && overrideDeleteArmsOemUpdates(policy)) {
       const gate = checkOemUpdatesArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+
+    // #13202: deleting a patch override reverts the policy to its parent's patch
+    // link. When that has BitLocker suspension on and the override did not, it
+    // turns it on through a second door. Fails CLOSED on an unresolved parent.
+    if (existingLink.featureType === 'patch' && overrideDeleteArmsPatchBitLocker(policy)) {
+      const gate = checkPatchBitLockerArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
       if (!gate.allowed) return c.json(gate.body, 403);
     }
 

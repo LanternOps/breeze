@@ -19,21 +19,23 @@
  */
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
-import type {
-  FlowDocumentV1,
-  FlowEnableRequest,
-  FlowEnableResultDto,
-  FlowPausedReason,
-  FlowStatus,
-  FlowValidationResult,
-  PreApprovalEligibility,
+import {
+  flowTriggersOf,
+  flowWebhookTriggerOf,
+  type FlowDocument,
+  type FlowEnableRequest,
+  type FlowEnableResultDto,
+  type FlowPausedReason,
+  type FlowStatus,
+  type FlowValidationResult,
+  type PreApprovalEligibility,
 } from '@breeze/shared';
 import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { sqlTimestamptz } from '../../db/sqlValues';
 import { actionIntents, flowRuns, flows, flowVersions, users, type FlowRow, type FlowVersionRow } from '../../db/schema';
 import { isInteractiveUserSession, type AuthContext } from '../../middleware/auth';
 import { publishIntentTerminalOutbox } from '../aiOperator/taskOutbox';
-import { requestLikeFromSnapshot, writeAuditEvent } from '../auditEvents';
+import { requestLikeFromSnapshot, writeAuditEvent, type AuditEventInput } from '../auditEvents';
 import {
   FlowStepPinError,
   isFlowEventDeliveryDurable,
@@ -56,6 +58,7 @@ import { conversionForFlow } from './conversion/claims';
 import type { ScriptReadExecutor } from './ownedReferences';
 import { assessPreApprovals, type FlowPreApprovalBinding } from './preApproval';
 import { ownerForFlowRow } from './repository';
+import { initialScheduleCursor } from './scheduleCursor';
 import { assertFlowSlugAvailable, lockFlowSlugsForPartner, toDetailDto } from './service';
 
 export type EnableFlowResult =
@@ -98,6 +101,22 @@ export interface EnableFlowOptions {
   scriptReadExecutor?: ScriptReadExecutor;
   /** The shadow conversion this enable switches; any other enable of a shadow conversion's draft is refused. */
   switchingConversionId?: string;
+  /** Extra `flow.enable` audit details (the bulk route's `batchId`, #7947). The service's own keys win. */
+  auditDetails?: Record<string, unknown>;
+  /**
+   * When set, the `flow.enable` audit event is handed here instead of written,
+   * for a caller that writes it once its own transaction has committed (the
+   * bulk route, #14729). The row route leaves it unset.
+   */
+  onAudit?: (event: AuditEventInput) => void;
+}
+
+/** Options of `disableFlow`. */
+export interface DisableFlowOptions {
+  /** Extra `flow.disable` audit details (the bulk route's `batchId`, #7947). The service's own keys win. */
+  auditDetails?: Record<string, unknown>;
+  /** As `EnableFlowOptions.onAudit`, for the `flow.disable` event. */
+  onAudit?: (event: AuditEventInput) => void;
 }
 
 export type DisableFlowResult =
@@ -135,7 +154,7 @@ export function ceilingAllowsDelegation(perms: UserPermissions | null, owner: To
  * manual run (runService.startManualRun) — the same rule for both.
  */
 export function missingPermissionsFor(
-  doc: FlowDocumentV1,
+  doc: FlowDocument,
   pins: FlowStepPin[],
   perms: UserPermissions,
 ): Array<{ stepId: string; permission: string }> {
@@ -168,9 +187,10 @@ function audit(
   row: Pick<FlowRow, 'id' | 'name' | 'orgId' | 'partnerId'>,
   actor: { id: string; email: string } | null,
   details: Record<string, unknown>,
+  onAudit?: (event: AuditEventInput) => void,
 ): void {
   try {
-    writeAuditEvent(requestLikeFromSnapshot({}), {
+    const event: AuditEventInput = {
       orgId: row.orgId,
       ...(row.orgId ? {} : { partnerId: row.partnerId }),
       ...(actor ? { actorId: actor.id, actorEmail: actor.email } : { actorType: 'system' as const }),
@@ -180,7 +200,9 @@ function audit(
       resourceName: row.name,
       result: 'success',
       details,
-    });
+    };
+    if (onAudit) onAudit(event);
+    else writeAuditEvent(requestLikeFromSnapshot({}), event);
   } catch (err) {
     console.error('[flows] audit write failed', err);
     captureException(err, undefined,
@@ -195,10 +217,11 @@ function inSystemContext<T>(fn: () => Promise<T>, label: string): Promise<T> {
   return runOutsideDbContext(() => withSystemDbAccessContext(fn, label));
 }
 
-/** The occurrence a schedule trigger is on right now, so enabling never fires a past one (A9 compares against it). */
-function currentOccurrenceKey(doc: FlowDocumentV1, now: Date): string | null {
-  if (doc.trigger.type !== 'schedule') return null;
-  return latestCronOccurrence(doc.trigger.cron, doc.trigger.timezone, now)?.key ?? null;
+/** The schedule cursor a publication starts with: the occurrence each schedule trigger is on right now, so enabling never fires a past one (A9 compares against it). */
+function currentScheduleCursor(doc: FlowDocument, now: Date): string | null {
+  return initialScheduleCursor(flowTriggersOf(doc).flatMap((t) => (t.kind === 'schedule'
+    ? [{ triggerId: doc.version === 2 ? t.id : null, key: latestCronOccurrence(t.cron, t.timezone, now)?.key ?? null }]
+    : [])));
 }
 
 /** Same answer for "absent" and "an org token looking at a partner-wide row it can read but never write". */
@@ -309,9 +332,10 @@ export async function enableFlow(
   const { document, ...validation } = validated;
   if (!validation.valid || !document) return { ok: false, error: 'invalid', validation };
 
-  if (document.trigger.type === 'event' && !isFlowEventDeliveryDurable()) return { ok: false, error: 'event_dispatch_not_durable' };
+  const hasWebhook = flowWebhookTriggerOf(document) !== null;
+  if (flowTriggersOf(document).some((t) => t.kind === 'event') && !isFlowEventDeliveryDurable()) return { ok: false, error: 'event_dispatch_not_durable' };
   // W5 (#5220, Decision 3): a webhook flow goes live only with a secret to verify against.
-  if (document.trigger.type === 'webhook' && !row.webhookSecretEncrypted) return { ok: false, error: 'webhook_secret_missing' };
+  if (hasWebhook && !row.webhookSecretEncrypted) return { ok: false, error: 'webhook_secret_missing' };
 
   let pins: FlowStepPin[];
   try {
@@ -407,7 +431,7 @@ export async function enableFlow(
   // change: createFlowRun compares webhook_secret_rotated_at, so a delivery
   // verified a moment earlier is refused as well (`flow_changed`).
   const latestDefinitionVersion = maxRow?.latestDefinitionVersion ?? null;
-  const invalidateWebhookSecret = document.trigger.type === 'webhook' && !webhookSecretSurvivesEnable({
+  const invalidateWebhookSecret = hasWebhook && !webhookSecretSurvivesEnable({
     secretRotatedAt: row.webhookSecretRotatedAt,
     flowUpdatedAt: row.updatedAt,
     definitionVersion: row.definitionVersion,
@@ -424,7 +448,7 @@ export async function enableFlow(
       enabledByUserId: auth.user.id,
       enabledAt: now,
       pausedReason: null,
-      scheduleLastOccurrenceKey: currentOccurrenceKey(document, now),
+      scheduleLastOccurrenceKey: currentScheduleCursor(document, now),
       updatedAt: now,
       ...(invalidateWebhookSecret ? { webhookSecretEncrypted: null, webhookSecretFingerprint: null, webhookSecretRotatedAt: null } : {}),
     })
@@ -458,9 +482,10 @@ export async function enableFlow(
   if (opts.onPublished) await opts.onPublished(db, { publication, flow: updated });
 
   audit('flow.enable', updated, auth.user, {
+    ...opts.auditDetails,
     publicationSeq, definitionVersion: row.definitionVersion, preApprovedStepIds: requested, effectiveTier,
     ...(invalidateWebhookSecret ? { webhookSecretInvalidated: true, invalidatedSecretFingerprint: row.webhookSecretFingerprint } : {}),
-  });
+  }, opts.onAudit);
 
   return {
     ok: true,
@@ -481,7 +506,7 @@ export async function enableFlow(
  * get `cancel_requested_at` and stop at their next checkpoint. One
  * transaction, the caller's.
  */
-export async function disableFlow(auth: AuthContext, flowId: string): Promise<DisableFlowResult> {
+export async function disableFlow(auth: AuthContext, flowId: string, opts: DisableFlowOptions = {}): Promise<DisableFlowResult> {
   const [row] = await db.select().from(flows).where(eq(flows.id, flowId)).limit(1);
   if (!row) return { ok: false, error: 'flow_not_found' };
   const reach = partnerWideReach(row, auth);
@@ -530,12 +555,13 @@ export async function disableFlow(auth: AuthContext, flowId: string): Promise<Di
     .returning({ id: flowRuns.id });
 
   audit('flow.disable', row, auth.user, {
+    ...opts.auditDetails,
     previousStatus: row.status,
     publicationSeq: row.enabledPublicationSeq,
     cancelledRuns: cancelled.length,
     cancelRequestedRuns: parked.length + running.length,
     cancelledIntents,
-  });
+  }, opts.onAudit);
   return { ok: true, cancelledRuns: cancelled.length };
 }
 
@@ -650,7 +676,7 @@ export async function pauseFlow(
 export async function assertDelegatorAuthority(
   publication: Pick<FlowVersionRow, 'enabledByUserId'>,
   owner: ToolOwnerRef,
-  rule7: { doc: FlowDocumentV1; pins: readonly FlowStepPin[] },
+  rule7: { doc: FlowDocument; pins: readonly FlowStepPin[] },
 ): Promise<boolean> {
   const userId = publication.enabledByUserId;
   if (!userId) return false;

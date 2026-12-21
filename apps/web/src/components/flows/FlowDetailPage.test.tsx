@@ -588,3 +588,81 @@ describe('FlowDetailPage', () => {
     });
   });
 });
+
+describe('FlowDetailPage — a document with several triggers (#13824)', () => {
+  const withTriggers = (triggers: unknown[], over: Record<string, unknown> = {}) => {
+    const d = detail();
+    const { trigger: _v1, ...rest } = d.flow.definition;
+    return { ...d, flow: { ...d.flow, ...over, definition: { ...rest, version: 2, quietPeriodMinutes: 60, triggers } } };
+  };
+  const schedule = { id: '11111111-1111-4111-8111-000000000001', kind: 'schedule', cron: '15 6 * * *', timezone: 'UTC' };
+  const webhook = { id: '11111111-1111-4111-8111-000000000002', kind: 'webhook', auth: 'hmac' };
+
+  it('lists every trigger, offers Run now, and shows the Webhook tab when one is a webhook', async () => {
+    api.getFlow.mockResolvedValue(withTriggers([schedule, webhook], {
+      status: 'enabled', enabledPublicationSeq: 1,
+      webhook: { url: 'https://x/api', authMode: 'hmac', secretFingerprint: null, secretRotatedAt: null, lastAuthFailureAt: null, lastAuthFailureReason: null },
+    }));
+    render(<FlowDetailPage flowId={ID} />);
+    const trigger = await screen.findByTestId('flow-trigger');
+    expect(trigger).toHaveTextContent('Schedule: 15 6 * * * (UTC)');
+    expect(trigger).toHaveTextContent('Webhook');
+    expect(screen.getByTestId('flow-run-now')).toBeInTheDocument();
+    expect(screen.getByTestId('flow-tab-webhook')).toBeInTheDocument();
+  });
+
+  it('an empty list reads as manual', async () => {
+    api.getFlow.mockResolvedValue(withTriggers([]));
+    render(<FlowDetailPage flowId={ID} />);
+    expect(await screen.findByTestId('flow-trigger')).toHaveTextContent('Manual');
+  });
+
+  it('a v1 scheduled flow still offers no Run now', async () => {
+    const d = detail();
+    api.getFlow.mockResolvedValue({ ...d, flow: { ...d.flow, status: 'enabled', enabledPublicationSeq: 1 } });
+    render(<FlowDetailPage flowId={ID} />);
+    await screen.findByTestId('flow-disable');
+    expect(screen.queryByTestId('flow-run-now')).not.toBeInTheDocument();
+  });
+});
+
+describe('FlowDetailPage — revision label and quiet period (#14316)', () => {
+  const v2 = (quiet: number | undefined) => {
+    const d = detail();
+    const { trigger: _v1, ...rest } = d.flow.definition;
+    const definition: Record<string, unknown> = {
+      ...rest, version: 2,
+      triggers: [{ id: '11111111-1111-4111-8111-000000000001', kind: 'schedule', cron: '15 6 * * *', timezone: 'UTC' }],
+    };
+    if (quiet !== undefined) definition.quietPeriodMinutes = quiet;
+    return { ...d, flow: { ...d.flow, definition } };
+  };
+
+  it('calls the edit counter a revision, not a version', async () => {
+    api.getFlow.mockResolvedValue(detail());
+    render(<FlowDetailPage flowId={ID} />);
+    await screen.findByTestId('flow-name');
+    expect(screen.getByText('Revision 3')).toBeInTheDocument();
+    expect(screen.queryByText('Version 3')).not.toBeInTheDocument();
+  });
+
+  it('shows a 30 minute quiet period next to the trigger', async () => {
+    api.getFlow.mockResolvedValue(v2(30));
+    render(<FlowDetailPage flowId={ID} />);
+    expect((await screen.findByTestId('flow-quiet-period')).textContent).toBe('Quiet period: 30 minutes');
+  });
+
+  it.each([['zero', 0], ['absent', undefined]])('hides the quiet period when it is %s', async (_n, quiet) => {
+    api.getFlow.mockResolvedValue(v2(quiet as number | undefined));
+    render(<FlowDetailPage flowId={ID} />);
+    await screen.findByTestId('flow-trigger');
+    expect(screen.queryByTestId('flow-quiet-period')).not.toBeInTheDocument();
+  });
+
+  it('hides the quiet period for a v1 document', async () => {
+    api.getFlow.mockResolvedValue(detail());
+    render(<FlowDetailPage flowId={ID} />);
+    await screen.findByTestId('flow-trigger');
+    expect(screen.queryByTestId('flow-quiet-period')).not.toBeInTheDocument();
+  });
+});

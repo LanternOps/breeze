@@ -32,6 +32,7 @@ import { limitTopologyMutationBody } from './topology/mutations';
 import { isCronDue } from '../services/automationRuntime';
 import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/permissions';
 import { DiscoveredAssetSiteMoveError, moveDiscoveredAssetsToSite } from '../services/discoveredAssetSiteMove';
+import { discoveredAssetListWhere } from '../services/discoveredAssetListConditions';
 import { createDiscoveryJobIfIdle } from '../services/discoveryJobCreation';
 import {
   findLinkPlacementConflict,
@@ -1484,24 +1485,16 @@ discoveryRoutes.get(
     const orgResult = resolveOrgId(auth, query.orgId);
     if ('error' in orgResult) return c.json({ error: orgResult.error }, orgResult.status);
 
-    const conditions: SQL[] = [];
-    if (orgResult.orgId) conditions.push(eq(discoveredAssets.orgId, orgResult.orgId));
-    if (query.siteId) {
-      if (perms?.allowedSiteIds && !canAccessSite(perms, query.siteId)) {
-        return c.json({ error: 'Access to this site denied' }, 403);
-      }
-      conditions.push(eq(discoveredAssets.siteId, query.siteId));
-    } else if (perms?.allowedSiteIds) {
-      if (perms.allowedSiteIds.length === 0) {
-        return c.json({ data: [] });
-      }
-      conditions.push(inArray(discoveredAssets.siteId, perms.allowedSiteIds));
+    // One definition of the list's conditions, site allowlist included, shared
+    // with the site summary's asset count (services/siteSummary.ts).
+    const listWhere = discoveredAssetListWhere({ ...query, orgId: orgResult.orgId }, perms);
+    if (listWhere.kind === 'site_denied') {
+      return c.json({ error: 'Access to this site denied' }, 403);
     }
-    if (query.approvalStatus) conditions.push(eq(discoveredAssets.approvalStatus, query.approvalStatus));
-    if (query.assetType) conditions.push(eq(discoveredAssets.assetType, query.assetType));
-    if (query.linkedDeviceId) conditions.push(eq(discoveredAssets.linkedDeviceId, query.linkedDeviceId));
-
-    const where = conditions.length ? and(...conditions) : undefined;
+    if (listWhere.kind === 'no_sites') {
+      return c.json({ data: [] });
+    }
+    const { where } = listWhere;
     const results = await db
       .select({
         asset: discoveredAssets,

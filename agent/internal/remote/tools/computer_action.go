@@ -222,7 +222,7 @@ func captureScreenshotWithFn(monitor int, capFn CaptureFunc) (*ScreenshotRespons
 	}
 	defer capturer.Close()
 
-	img, err = capturer.Capture()
+	img, err = desktop.CaptureOneShot(capturer)
 	if err != nil {
 		return nil, fmt.Errorf("failed to capture screen: %w", err)
 	}

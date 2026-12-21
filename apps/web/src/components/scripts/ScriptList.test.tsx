@@ -1,64 +1,168 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
+import { useAuthStore } from '../../stores/auth';
+
+const fetchMock = vi.hoisted(() => vi.fn());
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: fetchMock,
+}));
+const showToastMock = vi.hoisted(() => vi.fn());
+vi.mock('../shared/Toast', () => ({ showToast: showToastMock }));
 
 import ScriptList, { type Script } from './ScriptList';
 
-// pageSize defaults to 10 — 12 scripts guarantees a second page so the
-// pagination controls (and their icon-only prev/next buttons) render.
-const scripts: Script[] = Array.from({ length: 12 }, (_, i) => ({
-  id: `script-${i + 1}`,
-  name: `Script ${i + 1}`,
-  language: 'bash',
-  category: 'maintenance',
-  osTypes: ['linux'],
-  createdAt: '2026-02-09T10:00:00.000Z',
-  updatedAt: '2026-02-09T10:00:00.000Z',
-}));
-
-describe('ScriptList pagination', () => {
-  it('exposes the prev/next icon buttons by an accessible name (#3452)', () => {
-    render(<ScriptList scripts={scripts} />);
-
-    // The buttons are icon-only, so their accessible name must come from
-    // aria-label/title rather than visible text.
-    const previousButton = screen.getByRole('button', { name: 'Previous page' });
-    const nextButton = screen.getByRole('button', { name: 'Next page' });
-
-    expect(previousButton).toBeInTheDocument();
-    expect(nextButton).toBeInTheDocument();
-    expect(previousButton).toHaveAttribute('title', 'Previous page');
-    expect(nextButton).toHaveAttribute('title', 'Next page');
-    expect(previousButton).toBeDisabled();
-    expect(nextButton).not.toBeDisabled();
-  });
-});
-
-describe('ScriptList duplicate action (#4887)', () => {
-  const oneScript: Script[] = [{
-    id: 'script-1',
-    name: 'Cleanup Temp Files',
+function script(i: number, overrides: Partial<Script> = {}): Script {
+  return {
+    id: `script-${i}`,
+    name: `Script ${i}`,
     language: 'bash',
     category: 'maintenance',
     osTypes: ['linux'],
     createdAt: '2026-02-09T10:00:00.000Z',
     updatedAt: '2026-02-09T10:00:00.000Z',
-  }];
+    ...overrides,
+  };
+}
 
-  it('renders a Duplicate row action and calls onDuplicate with the script', () => {
-    const onDuplicate = vi.fn();
-    render(<ScriptList scripts={oneScript} onDuplicate={onDuplicate} />);
+const scripts: Script[] = Array.from({ length: 12 }, (_, i) => script(i + 1));
 
-    const duplicateButton = screen.getByRole('button', { name: 'Duplicate script' });
-    fireEvent.click(duplicateButton);
+function setAllPermissions() {
+  useAuthStore.setState({
+    user: { id: 'u1', email: 'u@example.test', name: 'U', permissions: [{ resource: '*', action: '*' }] },
+  } as never);
+}
 
-    expect(onDuplicate).toHaveBeenCalledTimes(1);
-    expect(onDuplicate).toHaveBeenCalledWith(oneScript[0]);
+// The list draws a table and phone cards; row controls repeat in both, so look in the table.
+const inTable = () => within(screen.getByTestId('script-table'));
+
+function json(body: unknown, status = 200): Response {
+  return { ok: status >= 200 && status < 300, status, json: async () => body } as unknown as Response;
+}
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  showToastMock.mockReset();
+  window.history.replaceState(null, '', '/scripts');
+  window.localStorage.clear();
+  setAllPermissions();
+});
+
+describe('ScriptList on the shared list', () => {
+  it('draws the rows through ObjectList with a static source and numbered pages', async () => {
+    render(<ScriptList scripts={scripts} />);
+    expect(await screen.findByTestId('script-table-row-script-1')).toBeInTheDocument();
+    expect(screen.getByTestId('script-table')).toBeInTheDocument();
+    expect(screen.getByTestId('script-pager-range')).toHaveTextContent('1–12 of 12');
   });
 
-  it('does not render a Duplicate action when no onDuplicate handler is passed', () => {
-    render(<ScriptList scripts={oneScript} />);
+  it('keeps the filters in the hash: a category filter narrows the rows and is written to the URL', async () => {
+    const list = [script(1, { category: 'security' }), script(2), script(3)];
+    render(<ScriptList scripts={list} />);
+    fireEvent.change(await screen.findByTestId('script-category-filter'), { target: { value: 'security' } });
+    expect(screen.getByTestId('script-table-row-script-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('script-table-row-script-2')).not.toBeInTheDocument();
+    expect(window.location.hash).toContain('category=security');
+  });
 
-    expect(screen.queryByRole('button', { name: 'Duplicate script' })).not.toBeInTheDocument();
+  it('adopts a filter from the URL on load', async () => {
+    window.history.replaceState(null, '', '/scripts#sq=Script%202');
+    render(<ScriptList scripts={[script(1), script(2)]} />);
+    expect(await screen.findByTestId('script-table-row-script-2')).toBeInTheDocument();
+    expect(screen.queryByTestId('script-table-row-script-1')).not.toBeInTheDocument();
+    expect((screen.getByTestId('script-search') as HTMLInputElement).value).toBe('Script 2');
+  });
+
+  it('sorts by a header, in the hash', async () => {
+    render(<ScriptList scripts={[script(1, { name: 'Bravo' }), script(2, { name: 'Alpha' })]} />);
+    fireEvent.click(await screen.findByTestId('script-table-sort-name'));
+    const rows = screen.getAllByTestId(/^script-table-row-/).map((r) => r.getAttribute('data-testid'));
+    expect(rows).toEqual(['script-table-row-script-2', 'script-table-row-script-1']);
+    expect(window.location.hash).toContain('sort=name.asc');
+  });
+
+  it('says nothing matches, with a way back, when the filters hide every row', async () => {
+    render(<ScriptList scripts={[script(1)]} />);
+    fireEvent.change(await screen.findByTestId('script-search'), { target: { value: 'zzz' } });
+    expect(await screen.findByTestId('script-no-match')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('script-clear-filters'));
+    expect(await screen.findByTestId('script-table-row-script-1')).toBeInTheDocument();
+  });
+
+  it('keeps Run inline and Edit, Delete in the row menu', async () => {
+    const user = userEvent.setup();
+    const onRun = vi.fn();
+    const onEdit = vi.fn();
+    const onDelete = vi.fn();
+    render(<ScriptList scripts={[script(1)]} onRun={onRun} onEdit={onEdit} onDelete={onDelete} />);
+    await user.click(await inTable().findByTestId('script-inline-run-script-1'));
+    await waitFor(() => expect(onRun).toHaveBeenCalledWith(expect.objectContaining({ id: 'script-1' })));
+    await user.click(inTable().getByTestId('script-menu-script-1'));
+    await user.click(await screen.findByTestId('script-action-edit-script-1'));
+    await waitFor(() => expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: 'script-1' })));
+    await user.click(inTable().getByTestId('script-menu-script-1'));
+    await user.click(await screen.findByTestId('script-action-delete-script-1'));
+    await waitFor(() => expect(onDelete).toHaveBeenCalledWith(expect.objectContaining({ id: 'script-1' })));
+  });
+
+  it('shows Duplicate in the row menu only with a handler', async () => {
+    const user = userEvent.setup();
+    const onDuplicate = vi.fn();
+    const { unmount } = render(<ScriptList scripts={[script(1, { name: 'Cleanup Temp Files' })]} />);
+    await user.click(await inTable().findByTestId('script-menu-script-1'));
+    expect(screen.queryByTestId('script-action-duplicate-script-1')).not.toBeInTheDocument();
+    unmount();
+    render(<ScriptList scripts={[script(1, { name: 'Cleanup Temp Files' })]} onDuplicate={onDuplicate} />);
+    await user.click(await inTable().findByTestId('script-menu-script-1'));
+    await user.click(await screen.findByTestId('script-action-duplicate-script-1'));
+    await waitFor(() => expect(onDuplicate).toHaveBeenCalledWith(expect.objectContaining({ id: 'script-1' })));
+  });
+
+  it('does not let a system script be ticked, and says why', async () => {
+    render(<ScriptList scripts={[script(1, { isSystem: true, orgId: null, partnerId: null }), script(2)]} />);
+    const box = (await screen.findByTestId('script-table-select-script-1')) as HTMLInputElement;
+    expect(box).toBeDisabled();
+    expect(box.getAttribute('title') ?? box.getAttribute('aria-label') ?? '').toMatch(/read-only|System scripts/i);
+    expect(screen.getByTestId('script-table-select-script-2')).not.toBeDisabled();
+  });
+
+  it('bulk Delete confirms as a destructive dialog and goes through POST /scripts/bulk', async () => {
+    fetchMock.mockResolvedValue(json({
+      batchId: 'b', total: 2, succeeded: 2, unchanged: 0, skipped: 0, failed: 0, skippedReasons: {}, results: [],
+    }));
+    const onChanged = vi.fn();
+    render(<ScriptList scripts={[script(1), script(2), script(3)]} onChanged={onChanged} />);
+    fireEvent.click(await screen.findByTestId('script-table-select-script-1'));
+    fireEvent.click(screen.getByTestId('script-table-select-script-2'));
+    fireEvent.click(await screen.findByTestId('script-bulk-action-bulkDelete'));
+    expect(fetchMock).not.toHaveBeenCalled();
+    const dialog = await screen.findByTestId('script-bulk-delete-dialog');
+    expect(within(dialog).getByText(/\(2\)/)).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('script-bulk-delete-confirm'));
+    });
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({ action: 'delete', ids: ['script-1', 'script-2'] });
+  });
+
+  it('Change category opens a dialog listing the categories', async () => {
+    render(<ScriptList scripts={[script(1), script(2, { category: 'security' })]} />);
+    fireEvent.click(await screen.findByTestId('script-table-select-script-1'));
+    fireEvent.click(await screen.findByTestId('script-bulk-action-changeCategory'));
+    await screen.findByTestId('script-bulk-category-dialog');
+    const values = Array.from(document.querySelectorAll('#script-bulk-category-options option')).map((o) => (o as HTMLOptionElement).value);
+    expect(values).toEqual(['maintenance', 'security']);
+  });
+
+  it('offers no bulk Delete to a viewer without scripts.delete', async () => {
+    useAuthStore.setState({
+      user: { id: 'u1', permissions: [{ resource: 'scripts', action: 'write' }] },
+    } as never);
+    render(<ScriptList scripts={[script(1)]} />);
+    fireEvent.click(await screen.findByTestId('script-table-select-script-1'));
+    expect(await screen.findByTestId('script-bulk-action-changeCategory')).toBeInTheDocument();
+    expect(screen.queryByTestId('script-bulk-action-bulkDelete')).not.toBeInTheDocument();
   });
 });

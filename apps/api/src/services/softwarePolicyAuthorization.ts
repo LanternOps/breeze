@@ -1,7 +1,22 @@
 import type { Context } from 'hono';
-import { hasSatisfiedMfa } from '../middleware/auth';
-import { hasPermission, PERMISSIONS, type UserPermissions } from './permissions';
+import { hasSatisfiedMfa, type AuthContext } from '../middleware/auth';
+import { isAutomationPrincipal } from '../middleware/principalKind';
+import { getUserPermissions, hasPermission, PERMISSIONS, type UserPermissions } from './permissions';
 import { readSoftwarePolicyAutoInstall, type SoftwarePolicyArmingInput } from './softwarePolicyService';
+import {
+  ARM_REMOVE_EXECUTE_DENIED_MESSAGE,
+  willBeArmedForRemoval,
+  type SoftwarePolicyRemovalArmingPatch,
+  type SoftwarePolicyRemovalArmingState,
+} from './softwarePolicyRemovalArming';
+
+export {
+  ARM_REMOVE_EXECUTE_DENIED_MESSAGE,
+  protectedAutoRemoveRefusal,
+  willBeArmedForRemoval,
+  type SoftwarePolicyRemovalArmingPatch,
+  type SoftwarePolicyRemovalArmingState,
+} from './softwarePolicyRemovalArming';
 
 /**
  * Install-arming authorization (#5505 D3).
@@ -95,5 +110,64 @@ export async function assertMayArmInstall(
     return c.json({ error: 'MFA required', code: 'MFA_REQUIRED' }, 403);
   }
 
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Removal arming (#8959 W4a): `autoRemove` on a blocklist rule ("keep
+// removing") uninstalls that title from every device the list governs. Running
+// a removal needs devices.execute and MFA (routes/softwareInventoryRemoval.ts),
+// and arming one is the same authority, so a write that arms a rule needs both
+// on top of the policy write gate, as autoInstall does above.
+// ---------------------------------------------------------------------------
+
+/**
+ * Returns `null` when the write may go on, or the 401/403 `Response` the
+ * handler returns. Same shape as assertMayArmInstall.
+ */
+export async function assertMayArmRemoval(
+  c: Context,
+  stored: SoftwarePolicyRemovalArmingState | null,
+  patch: SoftwarePolicyRemovalArmingPatch,
+): Promise<Response | null> {
+  if (!willBeArmedForRemoval(stored, patch)) return null;
+
+  const auth = c.get('auth');
+  if (!auth) {
+    return c.json({ error: 'Not authenticated', code: 'NOT_AUTHENTICATED' }, 401);
+  }
+  // Fail closed off a route that never resolved permissions.
+  const perms = c.get('permissions') as UserPermissions | undefined;
+  if (!perms || !hasPermission(perms, PERMISSIONS.DEVICES_EXECUTE.resource, PERMISSIONS.DEVICES_EXECUTE.action)) {
+    return c.json({ error: ARM_REMOVE_EXECUTE_DENIED_MESSAGE, code: 'ARM_REMOVE_EXECUTE_DENIED' }, 403);
+  }
+  if (!hasSatisfiedMfa(auth)) {
+    return c.json({ error: 'MFA required', code: 'MFA_REQUIRED' }, 403);
+  }
+  return null;
+}
+
+/**
+ * The same decision for the AI/MCP tools that write software policies
+ * directly, judged against the person behind the session. An autonomous agent
+ * or flow run has no devices.execute of its own and is refused.
+ */
+export async function aiCallerArmRemovalRefusal(
+  auth: AuthContext,
+  stored: SoftwarePolicyRemovalArmingState | null,
+  patch: SoftwarePolicyRemovalArmingPatch,
+): Promise<{ error: string; code: 'ARM_REMOVE_EXECUTE_DENIED' | 'MFA_REQUIRED' } | null> {
+  if (!willBeArmedForRemoval(stored, patch)) return null;
+  const denied = { error: ARM_REMOVE_EXECUTE_DENIED_MESSAGE, code: 'ARM_REMOVE_EXECUTE_DENIED' as const };
+  if (isAutomationPrincipal(auth)) return denied;
+  const perms = await getUserPermissions(auth.user.id, {
+    partnerId: auth.partnerId || undefined,
+    orgId: auth.orgId || undefined,
+    scope: auth.scope,
+  });
+  if (!perms || !hasPermission(perms, PERMISSIONS.DEVICES_EXECUTE.resource, PERMISSIONS.DEVICES_EXECUTE.action)) {
+    return denied;
+  }
+  if (!hasSatisfiedMfa(auth)) return { error: 'MFA required', code: 'MFA_REQUIRED' };
   return null;
 }

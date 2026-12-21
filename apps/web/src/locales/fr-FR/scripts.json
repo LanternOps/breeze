@@ -263,7 +263,8 @@
       "running": "En cours",
       "success": "Réussi",
       "failed": "Échec",
-      "partial": "Partiel"
+      "partial": "Partiel",
+      "skipped": "Ignorée"
     }
   },
   "automationRunHistory": {
@@ -300,7 +301,8 @@
       "uncancellableActions_one": "{{count}} action n'a pas pu être arrêtée et pourrait continuer à s'exécuter seule.",
       "uncancellableActions_other": "{{count}} actions n'ont pas pu être arrêtées et pourraient continuer à s'exécuter seules.",
       "cancelRunSuccess_one": "Annulé — {{count}} exécution arrêtée.",
-      "cancelRunSuccess_other": "Annulé — {{count}} exécutions arrêtées."
+      "cancelRunSuccess_other": "Annulé — {{count}} exécutions arrêtées.",
+      "loadMore": "Charger plus"
     },
     "timestamps": {
       "started": "Démarré le {{date}}",
@@ -309,7 +311,10 @@
     "title": "Historique d’exécution",
     "summary": "{{shown}} sur {{total}} exécutions",
     "filters": {
-      "allStatus": "Tous les statuts"
+      "allStatus": "Tous les statuts",
+      "allTriggers": "Tous les déclencheurs",
+      "trigger": "Déclencheur",
+      "triggerLoadedOnly": "Le filtre de déclencheur porte sur les exécutions chargées jusqu'ici. Chargez-en davantage pour chercher dans les exécutions plus anciennes."
     },
     "status": {
       "success": "Réussi",
@@ -349,8 +354,43 @@
       "truncated": "Sortie tronquée : le texte complet n’est pas affiché dans cette vue."
     },
     "errors": {
-      "cancelRun": "Impossible d'annuler l'exécution."
-    }
+      "cancelRun": "Impossible d'annuler l'exécution.",
+      "load": "Impossible de charger l'historique des exécutions.",
+      "forbidden": "Vous n'êtes pas autorisé à consulter l'historique des exécutions."
+    },
+    "skipReason": {
+      "no_target_devices": "Aucun appareil n'était ciblé.",
+      "no_admitted_members": "Le groupe examiné ne contient aucun appareil admis.",
+      "policy_inactive": "La politique de configuration n'est pas active.",
+      "all_devices_in_maintenance": "Tous les appareils ciblés étaient dans une fenêtre de maintenance.",
+      "all_devices_covered": "Tous les appareils ciblés ont déjà exécuté cette automatisation pendant leur période de silence."
+    },
+    "notAdmitted_one": "{{count}} proposition non admise",
+    "notAdmitted_other": "{{count}} propositions non admises",
+    "summaryMore": "Exécutions affichées : {{shown}}. Des exécutions plus anciennes sont disponibles.",
+    "loading": "Chargement…",
+    "noMatch": "Aucune exécution chargée n'a ce statut.",
+    "trigger": {
+      "label": "Déclencheur",
+      "daily": "tous les jours à {{time}}",
+      "schedule": "Planification, {{when}}",
+      "scheduleBare": "Planification",
+      "event": "Événement",
+      "webhook": "Webhook",
+      "manual": "Manuel",
+      "unknown": "Déclencheur inconnu",
+      "eventType": {
+        "cameOnline": "Passé en ligne",
+        "wentOffline": "Passé hors ligne",
+        "enrolled": "Inscrit",
+        "alertTriggered": "Alerte déclenchée",
+        "alertResolved": "Alerte résolue"
+      }
+    },
+    "counters": "{{covered}} événements couverts, {{dropped}} abandonnés au cours des 7 derniers jours",
+    "countersUnavailable": "Le nombre d'événements abandonnés n'est pas disponible pour le moment.",
+    "rateLimitWarning": "La limite de débit a fait abandonner des événements au cours du dernier jour",
+    "rateLimitNote": "Les déclencheurs d'événements sont soumis à une limite de débit. Les événements au-delà de la limite sont abandonnés et comptés dans l'historique des exécutions."
   },
   "automationsPage": {
     "fallback": {
@@ -740,7 +780,6 @@
       "selectedCount": "{{count}} groupe(s) sélectionné(s)",
       "dynamic": "Dynamique",
       "deviceCount": "{{count}} appareil(s)",
-      "refusedReason": "Indisponible comme cible d'exécution : les règles de ce groupe reposent sur des champs que l'appareil signale lui-même ({{fields}}).",
       "loading": "Chargement des groupes d'appareils...",
       "loadFailed": "Impossible de charger les groupes d'appareils.",
       "retry": "Réessayer",
@@ -1001,7 +1040,6 @@
       "macos": "macOS",
       "linux": "Linux"
     },
-    "summary": "{{shown}} sur {{total}}",
     "headers": {
       "language": "Langage",
       "category": "Catégorie",
@@ -1010,14 +1048,22 @@
     },
     "empty": "Aucun script trouvé. Essayez d’ajuster votre recherche ou vos filtres.",
     "actions": {
-      "runTitle": "Exécuter le script",
-      "editTitle": "Modifier le script",
-      "duplicateTitle": "Dupliquer le script",
-      "deleteTitle": "Supprimer le script"
+      "duplicateTitle": "Dupliquer le script"
     },
-    "pagination": {
-      "showing": "Affichage de {{start}} à {{end}} sur {{total}}",
-      "page": "Page {{page}} sur {{total}}"
+    "bulk": {
+      "changeCategory": "Changer la catégorie",
+      "deleteTitle": "Supprimer les scripts",
+      "deleteMessage": "Supprimer les scripts sélectionnés ({{formatted}}) ? Les scripts qui ne peuvent pas être supprimés sont ignorés, puis nommés.",
+      "categoryTitle": "Changer la catégorie",
+      "categoryMessage": "Définir la catégorie des scripts sélectionnés ({{formatted}}).",
+      "categoryPlaceholder": "Choisissez ou saisissez une catégorie",
+      "failed": "Impossible de modifier les scripts",
+      "codes": {
+        "NOT_FOUND": "Introuvable",
+        "SYSTEM_SCRIPT_READ_ONLY": "Les scripts système sont en lecture seule",
+        "PARTNER_WIDE_FORBIDDEN": "Autorisation requise pour les scripts à l’échelle du partenaire",
+        "ACTIVE_EXECUTIONS": "A des exécutions actives"
+      }
     },
     "status": {
       "active": "Actif",

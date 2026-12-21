@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -104,6 +105,21 @@ func (c *dirChain) close() {
 	c.handles = nil
 }
 
+// absentError marks a not-found status as fs.ErrNotExist while keeping the
+// status itself. The walk opens through NtCreateFile, and windows.NTStatus has
+// no Is method, so without this a missing file satisfies errors.Is only on the
+// Unix walk, where the same miss is an ENOENT.
+type absentError struct{ error }
+
+func (e absentError) Unwrap() []error { return []error{e.error, fs.ErrNotExist} }
+
+func reportAbsence(err error) error {
+	if isNotFound(err) {
+		return absentError{err}
+	}
+	return err
+}
+
 // openRelativeComponent is the openat equivalent: name is resolved relative to
 // parent, never from the volume root.
 //
@@ -130,7 +146,7 @@ func openRelativeComponent(parent windows.Handle, name string, access uint32, sh
 	var iosb windows.IO_STATUS_BLOCK
 	if err := windows.NtCreateFile(&handle, access|windows.SYNCHRONIZE, oa, &iosb, nil,
 		windows.FILE_ATTRIBUTE_NORMAL, share, disposition, options, 0, 0); err != nil {
-		return windows.InvalidHandle, err
+		return windows.InvalidHandle, reportAbsence(err)
 	}
 	return handle, nil
 }
@@ -373,19 +389,8 @@ func privateDirInfo(path string) (os.FileInfo, error) {
 		return nil, err
 	}
 	defer chain.close()
-	if err := verifyPrivateDirOwner(chain.leaf()); err != nil {
+	if err := checkPrivateDirHandle(uintptr(chain.leaf())); err != nil {
 		return nil, err
-	}
-	// An existing root may inherit its entries (older agents created the
-	// default store under the protected data directory, so it carries only
-	// inherited SYSTEM and Administrators entries); every entry must still
-	// meet the private policy.
-	conforms, err := privateDACLConformsHandle(chain.leaf(), false)
-	if err != nil {
-		return nil, err
-	}
-	if !conforms {
-		return nil, errors.New("directory access list grants access to another account or lacks full control for the service account")
 	}
 	var duplicate windows.Handle
 	if err := windows.DuplicateHandle(windows.CurrentProcess(), chain.leaf(), windows.CurrentProcess(), &duplicate, 0, false, windows.DUPLICATE_SAME_ACCESS); err != nil {
@@ -394,6 +399,25 @@ func privateDirInfo(path string) (os.FileInfo, error) {
 	file := os.NewFile(uintptr(duplicate), path)
 	defer file.Close()
 	return file.Stat()
+}
+
+func checkPrivateDirHandle(raw uintptr) error {
+	handle := windows.Handle(raw)
+	if err := verifyPrivateDirOwner(handle); err != nil {
+		return err
+	}
+	// An existing root may inherit its entries (older agents created the
+	// default store under the protected data directory, so it carries only
+	// inherited SYSTEM and Administrators entries); every entry must still
+	// meet the private policy.
+	conforms, err := privateDACLConformsHandle(handle, false)
+	if err != nil {
+		return err
+	}
+	if !conforms {
+		return errors.New("directory access list grants access to another account or lacks full control for the service account")
+	}
+	return nil
 }
 
 func ensurePrivateDirInRoot(root *os.Root, relative string) error {
@@ -575,7 +599,7 @@ var (
 	publishTemporary = renameRelative
 )
 
-func installFile(base, relative, source string, mode os.FileMode, modTime time.Time, owner *Owner, winAttrs uint32, sec *SecurityApplier, removeSource bool, input *os.File) ([]error, error) {
+func installFile(base, relative, source string, mode os.FileMode, modTime time.Time, owner *Owner, winAttrs uint32, sec *SecurityApplier, removeSource bool, input *os.File, wrap func(io.Reader) io.Reader) ([]error, error) {
 	parent := base
 	if dir := filepath.Dir(relative); dir != "." {
 		parent = filepath.Join(base, dir)
@@ -610,7 +634,11 @@ func installFile(base, relative, source string, mode os.FileMode, modTime time.T
 		// ACCESS_SYSTEM_SECURITY without SeSecurityPrivilege), so retry the
 		// exclusive create once with the base mask, skip Apply (the handle
 		// could not honour it) and report the file as restored with a warning.
-		secWarn = fmt.Errorf("could not reapply security descriptor: %w", err)
+		if sec.Failure != nil {
+			*sec.Failure = err
+		} else {
+			secWarn = fmt.Errorf("could not reapply security descriptor: %w", err)
+		}
 		sec = nil
 		tempHandle, err = createTemporary(parentHandle, tempName, baseTempAccess)
 	}
@@ -649,13 +677,17 @@ func installFile(base, relative, source string, mode os.FileMode, modTime time.T
 	if err != nil {
 		return nil, fmt.Errorf("open staging file: %w", err)
 	}
+	var content io.Reader = src
+	if wrap != nil {
+		content = wrap(content)
+	}
 	var holeWarn, copyErr error
 	if winAttrs&windows.FILE_ATTRIBUTE_SPARSE_FILE != 0 && sparseWarn == nil {
 		// #6446: the temporary really is sparse now, so recreate the holes
 		// instead of allocating every zero run the source left unallocated.
-		holeWarn, copyErr = copySparse(temp, tempHandle, src)
+		holeWarn, copyErr = copySparse(temp, tempHandle, content)
 	} else {
-		_, copyErr = io.Copy(temp, src)
+		_, copyErr = io.Copy(temp, content)
 	}
 	closeErr := src.Close()
 	if copyErr != nil {
@@ -856,7 +888,7 @@ func setRenameInformation(handle, parent windows.Handle, name string, class uint
 	copy((*[windows.MAX_LONG_PATH]uint16)(unsafe.Pointer(&info.FileName[0]))[:nameLen/2:nameLen/2], nameUTF16)
 
 	var iosb windows.IO_STATUS_BLOCK
-	return ntSetRenameInformation(handle, &iosb, &buf[0], uint32(len(buf)), class)
+	return reportAbsence(ntSetRenameInformation(handle, &iosb, &buf[0], uint32(len(buf)), class))
 }
 
 // ntSetRenameInformation is the rename syscall itself. It is a variable only so
@@ -909,15 +941,17 @@ func statFile(base, relative string) (os.FileInfo, error) {
 	}
 	chain, err := openVerifiedDir(parent, false, nil, 0)
 	if err != nil {
-		return nil, reportAbsence(err)
+		return nil, err
 	}
 	defer chain.close()
 
 	name := filepath.Base(relative)
+	// Either a file or a directory, as on other platforms: the restore asks
+	// whether an excluded folder already exists. Links are refused below.
 	handle, err := openRelativeComponent(chain.leaf(), name, windows.FILE_READ_ATTRIBUTES,
-		shareFile, windows.FILE_OPEN, ntFileOptions, nil)
+		shareFile, windows.FILE_OPEN, windows.FILE_OPEN_REPARSE_POINT|windows.FILE_SYNCHRONOUS_IO_NONALERT, nil)
 	if err != nil {
-		return nil, reportAbsence(err)
+		return nil, err
 	}
 	f := os.NewFile(uintptr(handle), filepath.Join(parent, name))
 	defer func() { _ = f.Close() }()
@@ -1372,4 +1406,25 @@ func applyDirSecurity(base, relative string, sec SecurityApplier) error {
 	}
 	defer chain.close()
 	return sec.Apply(uintptr(chain.leaf()))
+}
+
+func openRegularAt(base *os.File, name string, writable bool) (*os.File, error) {
+	access := uint32(windows.GENERIC_READ)
+	if writable {
+		access |= windows.GENERIC_WRITE
+	}
+	h, err := openRelativeComponent(windows.Handle(base.Fd()), name, access, shareFile, windows.FILE_OPEN, ntFileOptions, nil)
+	if err != nil {
+		return nil, err
+	}
+	var info windows.ByHandleFileInformation
+	err = windows.GetFileInformationByHandle(h, &info)
+	if err == nil && info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+		err = fmt.Errorf("%q is a reparse point", name)
+	}
+	if err != nil {
+		_ = windows.CloseHandle(h)
+		return nil, err
+	}
+	return os.NewFile(uintptr(h), filepath.Join(base.Name(), name)), nil
 }

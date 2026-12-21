@@ -58,6 +58,9 @@ export const FILTER_FIELDS: FilterFieldDefinition[] = [
   // failing for >= 30 min. Refused as an execution-target field (see
   // lib/executionRefusedFields.ts).
   { key: 'logShippingFailing', label: 'Log Shipping Failing', category: 'core', type: 'boolean', operators: B },
+  // An app went missing after an update and is still missing (#14129, an open
+  // device_broken_installs row). Refused as an execution-target field.
+  { key: 'hasBrokenInstall', label: 'App Missing After Update', category: 'core', type: 'boolean', operators: B },
 
   // OS
   { key: 'osType', label: 'OS Type', category: 'os', type: 'enum', operators: E, enumValues: ['windows', 'macos', 'linux'] },
@@ -94,7 +97,7 @@ export const FILTER_FIELDS: FilterFieldDefinition[] = [
 
   // Software — multi-select chip uses hasAny/hasAll; contains/notContains keep
   // the single-name form working.
-  { key: 'software.installed', label: 'Has Software Installed', category: 'software', type: 'string', operators: ['contains', 'notContains', 'equals', 'in', 'hasAny', 'hasAll'] },
+  { key: 'software.installed', label: 'Software installed', category: 'software', type: 'string', operators: ['contains', 'notContains', 'equals', 'in', 'hasAny', 'hasAll'] },
   { key: 'software.notInstalled', label: 'Missing Software', category: 'software', type: 'string', operators: ['contains', 'equals', 'in', 'hasAny'] },
 
   { key: 'software.version', label: 'Software Version', category: 'software', type: 'string', operators: ['below', 'atLeast', 'equals'] },
@@ -102,7 +105,7 @@ export const FILTER_FIELDS: FilterFieldDefinition[] = [
 
   // Hierarchy
   { key: 'orgId', label: 'Organization', category: 'hierarchy', type: 'string', operators: ['equals', 'in'] },
-  { key: 'siteId', label: 'Site', category: 'hierarchy', type: 'string', operators: ['equals', 'in'] },
+  { key: 'siteId', label: 'Site', category: 'hierarchy', type: 'string', operators: ['equals', 'notEquals', 'in', 'notIn'] },
   { key: 'groupId', label: 'Device Group', category: 'hierarchy', type: 'string', operators: ['equals', 'notEquals', 'in', 'notIn'], description: 'Group membership. Excluding a dynamic group uses its last evaluated membership.' },
 
   // Computed

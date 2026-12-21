@@ -260,6 +260,19 @@ describe('runOemRebootSweep: overnight', () => {
     expect(state.updates).toEqual([]);
   });
 
+  // #13202: the device's patch policy suspends BitLocker before restarts and
+  // its agent is too old to. Expected every night until the agent updates, so
+  // not a tracker event; the row stays owed like any refusal.
+  it('a restart the BitLocker policy kept back does not reach Sentry, and the row stays owed', async () => {
+    seed([row()]);
+    vi.mocked(executeReboot).mockResolvedValue({
+      success: false, error: 'agent too old', refusal: 'bitlocker_agent_too_old',
+    });
+    await expect(runOemRebootSweep(TONIGHT)).resolves.toBeUndefined();
+    expect(captureException).not.toHaveBeenCalled();
+    expect(state.updates).toEqual([]);
+  });
+
   it('a throw for one device does not stop the others', async () => {
     seed([row({ deviceId: D1 }), row({ deviceId: D2 })]);
     vi.mocked(executeReboot).mockRejectedValueOnce(new Error('boom'));
@@ -384,6 +397,27 @@ describe('runOemRebootSweep: the reboot happened', () => {
     await runOemRebootSweep(new Date(TONIGHT.getTime() + 600_000));
     expect(state.updates).toEqual([]);
     expect(executeReboot).toHaveBeenCalledTimes(1);
+  });
+
+  // #14673: the Dell tool restarts the device by itself a few minutes after an install
+  // when nobody is signed in, without Breeze's countdown. Breeze must not restart it a
+  // second time for that run: the boot after the clock clears it, and nothing is queued
+  // while the two readings are taken. (A restart Breeze had already scheduled on the
+  // agent before that boot is dropped there: TestRestoreDiscardsARestartFromAnEarlierBoot.)
+  it('Dell restarted the device itself minutes after the run: cleared, and no second restart', async () => {
+    const pendingSince = new Date(TONIGHT.getTime() - 8 * 60_000);
+    const dellRestart = new Date(pendingSince.getTime() + 3 * 60_000);
+    const first = new Date(dellRestart.getTime() + 2 * 60_000);
+    seed([row({ rebootPendingSince: pendingSince, lastSeenAt: first, uptimeSeconds: (first.getTime() - dellRestart.getTime()) / 1000 })]);
+    await runOemRebootSweep(TONIGHT);
+    expect(state.updates).toEqual([]);
+    expect(executeReboot).not.toHaveBeenCalled();
+
+    const second = new Date(first.getTime() + 600_000);
+    seed([row({ rebootPendingSince: pendingSince, lastSeenAt: second, uptimeSeconds: (second.getTime() - dellRestart.getTime()) / 1000 })]);
+    await runOemRebootSweep(new Date(TONIGHT.getTime() + 600_000));
+    expect(state.updates).toEqual([expect.objectContaining({ rebootRequired: false, rebootPendingSince: null })]);
+    expect(executeReboot).not.toHaveBeenCalled();
   });
 
   it('clears it whatever the policy says, even with the flag off', async () => {

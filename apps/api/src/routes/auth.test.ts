@@ -270,6 +270,8 @@ vi.mock('../services/mfaStepUpGrant', () => ({
   parkedAssignResourceDigest: vi.fn(() => 'sha256:9a7ked0a551900000000000000000000000000000000000000000000000000001'),
   parkedBulkAssignResourceDigest: vi.fn(() => 'sha256:9a7ked0b01k000000000000000000000000000000000000000000000000000002'),
   preAssignmentEnableResourceDigest: vi.fn(() => 'sha256:9reass19ne00000000000000000000000000000000000000000000000000000003'),
+  // Technician triage (#8318 wave H): one more distinct constant, same reason.
+  holdingAreaTechnicianAccessEnableResourceDigest: vi.fn(() => 'sha256:7ec4acce55000000000000000000000000000000000000000000000000000000h1'),
   // Deploy keys (#8318 wave D-1): two more distinct constants, same reason.
   deployKeyMintResourceDigest: vi.fn(() => 'sha256:de9101e7000000000000000000000000000000000000000000000000000000d1'),
   deployKeyRotateResourceDigest: vi.fn(() => 'sha256:de9107a7000000000000000000000000000000000000000000000000000000d2'),
@@ -514,7 +516,7 @@ import { hashRecoveryCode, encryptMfaSecret } from './auth/helpers';
 import { finalizeSsoPendingLink } from './auth/ssoLinkCompletion';
 import * as mfaPolicyModule from '../services/mfaPolicy';
 import { enforceIpAllowlist } from '../services/ipAllowlist';
-import { mintStepUpGrant, validateStepUpGrant, consumeStepUpGrant, maintenanceResourceDigest, moveOrgResourceDigest, forceRebootResourceDigest, deviceReattachResourceDigest, parkedAssignResourceDigest, parkedBulkAssignResourceDigest, preAssignmentEnableResourceDigest, deployKeyMintResourceDigest, deployKeyRotateResourceDigest, scriptLanePolicyResourceDigest, partnerScriptCeilingResourceDigest, partnerMcpProposalCeilingResourceDigest, unattestedRestoreResourceDigest, autopayChargeNowResourceDigest, partnerPaymentSettingsResourceDigest, autopayRequestRecipientResourceDigest, orgPaymentSettingsResourceDigest, recoveryKeyRevealResourceDigest, recoveryCredentialMintResourceDigest } from '../services/mfaStepUpGrant';
+import { mintStepUpGrant, validateStepUpGrant, consumeStepUpGrant, maintenanceResourceDigest, moveOrgResourceDigest, forceRebootResourceDigest, deviceReattachResourceDigest, parkedAssignResourceDigest, parkedBulkAssignResourceDigest, preAssignmentEnableResourceDigest, deployKeyMintResourceDigest, deployKeyRotateResourceDigest, scriptLanePolicyResourceDigest, partnerScriptCeilingResourceDigest, partnerMcpProposalCeilingResourceDigest, unattestedRestoreResourceDigest, autopayChargeNowResourceDigest, partnerPaymentSettingsResourceDigest, autopayRequestRecipientResourceDigest, orgPaymentSettingsResourceDigest, recoveryKeyRevealResourceDigest, recoveryCredentialMintResourceDigest, holdingAreaTechnicianAccessEnableResourceDigest } from '../services/mfaStepUpGrant';
 import { checkPasskeyRemovalEligibility, verifyStepUpPasskeyAssertion } from './auth/passkeys';
 import { getTwilioService } from '../services/twilio';
 import { authMiddleware } from '../middleware/auth';
@@ -2064,6 +2066,7 @@ describe('auth routes', () => {
       const policySpy = vi.spyOn(mfaPolicyModule, 'getEffectiveMfaPolicy').mockResolvedValueOnce({
         required: true,
         allowedMethods: { totp: false, sms: false, passkey: true },
+        idpStepUpAllowed: false,
         pendingEnrollment: null,
         source: { roleForceMfa: true, settingsRequireMfa: true, killSwitchOff: false, graceWindow: 'none' as const },
       });
@@ -3580,6 +3583,7 @@ describe('auth routes', () => {
       vi.spyOn(mfaPolicyModule, 'getEffectiveMfaPolicy').mockResolvedValueOnce({
         required: false,
         allowedMethods: { totp: true, sms: true, passkey: true },
+        idpStepUpAllowed: false,
         pendingEnrollment: { deadline },
         source: {
           roleForceMfa: true,
@@ -3682,6 +3686,7 @@ describe('auth routes', () => {
       const policySpy = vi.spyOn(mfaPolicyModule, 'getEffectiveMfaPolicy').mockResolvedValueOnce({
         required: true,
         allowedMethods: { totp: false, sms: false, passkey: true },
+        idpStepUpAllowed: false,
         pendingEnrollment: null,
         source: { roleForceMfa: true, settingsRequireMfa: true, killSwitchOff: false, graceWindow: 'none' as const },
       });
@@ -4002,6 +4007,7 @@ describe('auth routes', () => {
       const policySpy = vi.spyOn(mfaPolicyModule, 'getEffectiveMfaPolicy').mockResolvedValueOnce({
         required: true,
         allowedMethods: { totp: false, sms: false, passkey: true },
+        idpStepUpAllowed: false,
         pendingEnrollment: null,
         source: { roleForceMfa: true, settingsRequireMfa: true, killSwitchOff: false, graceWindow: 'none' as const },
       });
@@ -4768,6 +4774,7 @@ describe('auth routes', () => {
         return vi.spyOn(mfaPolicyModule, 'getEffectiveMfaPolicy').mockResolvedValue({
           required: false,
           allowedMethods: { totp: true, sms: true, passkey: true },
+          idpStepUpAllowed: false,
           pendingEnrollment: null,
           source: { roleForceMfa: false, settingsRequireMfa: false, killSwitchOff: true, graceWindow: 'none' as const },
         });
@@ -5072,6 +5079,7 @@ describe('auth routes', () => {
       return vi.spyOn(mfaPolicyModule, 'getEffectiveMfaPolicy').mockResolvedValue({
         required: false,
         allowedMethods: { totp: true, sms: true, passkey: true },
+        idpStepUpAllowed: false,
         pendingEnrollment: null,
         source: { roleForceMfa: false, settingsRequireMfa: false, killSwitchOff: true, graceWindow: 'none' as const },
       });
@@ -5300,6 +5308,7 @@ describe('auth routes', () => {
 			policySpy = vi.spyOn(mfaPolicyModule, 'getEffectiveMfaPolicy').mockResolvedValue({
 				required: false,
 				allowedMethods: { totp: true, sms: true, passkey: true },
+				idpStepUpAllowed: false,
 				pendingEnrollment: null,
 				source: { roleForceMfa: false, settingsRequireMfa: false, killSwitchOff: false, graceWindow: 'none' as const },
 			});
@@ -6010,6 +6019,36 @@ describe('auth routes', () => {
 			expect(mintStepUpGrant).not.toHaveBeenCalled();
 		});
 
+		it('mints a holding_area_technician_access_enable grant bound to the partner and enabled=true (#8318 wave H)', async () => {
+			vi.mocked(verifyStepUpPasskeyAssertion).mockResolvedValueOnce(true);
+			vi.mocked(mintStepUpGrant).mockResolvedValueOnce('grant-triage');
+			const resource = { partnerId: '00000000-0000-4000-8000-000000000040', enabled: true };
+			const res = await app.request('/auth/mfa/step-up', {
+				method: 'POST',
+				headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
+				body: JSON.stringify({ method: 'passkey', credential: { id: 'credential-1' }, operation: 'holding_area_technician_access_enable', resource }),
+			});
+			expect(res.status).toBe(200);
+			expect(holdingAreaTechnicianAccessEnableResourceDigest).toHaveBeenCalledWith({ partnerId: resource.partnerId });
+			expect(preAssignmentEnableResourceDigest).not.toHaveBeenCalled();
+			expect(mintStepUpGrant).toHaveBeenCalledWith(expect.objectContaining({
+				operation: 'holding_area_technician_access_enable',
+				resourceDigest: 'sha256:7ec4acce55000000000000000000000000000000000000000000000000000000h1',
+			}));
+		});
+
+		it('refuses a holding_area_technician_access_enable grant for enabled=false or without a resource', async () => {
+			for (const resource of [{ partnerId: '00000000-0000-4000-8000-000000000040', enabled: false }, undefined]) {
+				const res = await app.request('/auth/mfa/step-up', {
+					method: 'POST',
+					headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
+					body: JSON.stringify({ method: 'passkey', credential: { id: 'credential-1' }, operation: 'holding_area_technician_access_enable', resource }),
+				});
+				expect(res.status).toBe(400);
+			}
+			expect(mintStepUpGrant).not.toHaveBeenCalled();
+		});
+
 		it('refuses a pre_assignment_enable grant for enabled=false (disabling needs no step-up)', async () => {
 			const res = await app.request('/auth/mfa/step-up', {
 				method: 'POST',
@@ -6106,6 +6145,7 @@ describe('auth routes', () => {
       const policySpy = vi.spyOn(mfaPolicyModule, 'getEffectiveMfaPolicy').mockResolvedValueOnce({
         required: true,
         allowedMethods: { totp: true, sms: true, passkey: false },
+        idpStepUpAllowed: false,
         pendingEnrollment: null,
         source: { roleForceMfa: true, settingsRequireMfa: true, killSwitchOff: false, graceWindow: 'none' as const },
       });
@@ -6156,6 +6196,7 @@ describe('auth routes', () => {
       const policySpy = vi.spyOn(mfaPolicyModule, 'getEffectiveMfaPolicy').mockResolvedValueOnce({
         required: true,
         allowedMethods: { totp: false, sms: true, passkey: true },
+        idpStepUpAllowed: false,
         pendingEnrollment: null,
         source: { roleForceMfa: true, settingsRequireMfa: true, killSwitchOff: false, graceWindow: 'none' as const },
       });
@@ -6199,6 +6240,7 @@ describe('auth routes', () => {
 			policySpy.mockResolvedValueOnce({
 				required: true,
 				allowedMethods: { totp: false, sms: true, passkey: true },
+				idpStepUpAllowed: false,
 				pendingEnrollment: null,
 				source: { roleForceMfa: false, settingsRequireMfa: true, killSwitchOff: false, graceWindow: 'none' as const },
 			});
@@ -6233,6 +6275,7 @@ describe('auth routes', () => {
 			policySpy.mockResolvedValueOnce({
 				required: true,
 				allowedMethods: { totp: true, sms: false, passkey: true },
+				idpStepUpAllowed: false,
 				pendingEnrollment: null,
 				source: { roleForceMfa: false, settingsRequireMfa: true, killSwitchOff: false, graceWindow: 'none' as const },
 			});
@@ -6400,6 +6443,7 @@ describe('auth routes', () => {
       const policySpy = vi.spyOn(mfaPolicyModule, 'getEffectiveMfaPolicy').mockResolvedValueOnce({
         required: true,
         allowedMethods: { totp: true, sms: false, passkey: true },
+        idpStepUpAllowed: false,
         pendingEnrollment: null,
         source: { roleForceMfa: true, settingsRequireMfa: true, killSwitchOff: false, graceWindow: 'none' as const },
       });

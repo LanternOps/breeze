@@ -16,12 +16,15 @@ import (
 
 const tornTestIdentity = "identity-torn"
 
+// One value for the whole run: two calls must agree across a second boundary.
+var tornTestModTime = time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+
 func tornTestEntry(name string) SnapshotFile {
 	return SnapshotFile{
 		SourcePath: "/" + name,
 		BackupPath: "snapshots/x/files/" + name + ".gz",
 		Size:       3,
-		ModTime:    time.Now().Add(-time.Hour).UTC().Truncate(time.Second),
+		ModTime:    tornTestModTime,
 		Checksum:   strings.Repeat("a", 64),
 	}
 }
@@ -396,10 +399,7 @@ func TestResumeVerify_ATornTailKeepsTheEntriesButNotTheirRecords(t *testing.T) {
 	seedVerifiedJournal(t, staging, identity, brokeredJournalID, brokeredOtherJob,
 		journalEntryLine{SnapshotFile: ea, Verification: recordFor(storedCheckOK, time.Hour)},
 		journalEntryLine{SnapshotFile: eb, Verification: recordFor(storedCheckOK, time.Hour)})
-	journalDir, ok := resolveJournalDir(staging)
-	if !ok {
-		t.Fatal("no journal dir")
-	}
+	journalDir := defaultTestJournal(t)
 	appendRaw(t, pathpkg.Join(journalDir, journalFileName(identity)), longFragment(t))
 	rewriteKeepingStat(t, a, "ALPHA")
 
@@ -543,10 +543,7 @@ func TestJournalTornTail_ARepairThatStoppedPartWayStillDropsRecords(t *testing.T
 // to be this run's, so it goes without an attestation.
 func TestResume_ATornPublishRecordIsAdoptedWithoutAnAttestation(t *testing.T) {
 	f := newAdoptionFixture(t)
-	journalDir, ok := resolveJournalDir(f.staging)
-	if !ok {
-		t.Fatal("no journal dir")
-	}
+	journalDir := defaultTestJournal(t)
 	path := pathpkg.Join(journalDir, journalFileName(backupIdentity(f.provider, []string{f.src})))
 	info, err := os.Stat(path)
 	if err != nil {
@@ -701,10 +698,7 @@ func TestRunBackupContext_AFailedRepairWarnsAndStillResumes(t *testing.T) {
 	p := continuingIssuer(map[string]string{ea.BackupPath: "alpha"})
 	identity := backupIdentity(p, []string{src})
 	seedVerifiedJournal(t, staging, identity, brokeredJournalID, brokeredOtherJob, journalEntryLine{SnapshotFile: ea})
-	journalDir, ok := resolveJournalDir(staging)
-	if !ok {
-		t.Fatal("no journal dir")
-	}
+	journalDir := defaultTestJournal(t)
 	appendRaw(t, pathpkg.Join(journalDir, journalFileName(identity)), longFragment(t))
 	defer setJournalTailRepairFnForTest(func(string, int64, journalHeader) error {
 		return errors.New("no space left on device")
@@ -756,7 +750,7 @@ func TestJournalTornTail_AnUnrepairedJournalCanStillRestartOrComplete(t *testing
 		seedTornTestJournal(t, dir, false)
 		j, _ := openTornTestJournal(t, dir)
 		defer j.Abandon()
-		j.path = pathpkg.Join(dir, "missing", "journal.jsonl")
+		j.location.name = pathpkg.Join("missing", "journal.jsonl")
 		if err := j.restartFresh(); err == nil {
 			t.Fatal("fixture: the restart must fail")
 		}

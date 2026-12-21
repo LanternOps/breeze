@@ -1,0 +1,109 @@
+import type { SoftwareRemovalRunStatus, SoftwareRemovalSkipReason } from '../constants/softwareRemoval';
+import type { SoftwareRemovalTargetStatus } from '../constants/softwareRemoval';
+
+export interface SoftwareRemovalPreviewOrg {
+  orgId: string;
+  orgName: string;
+  /** At most 500 across the whole preview. */
+  deviceIds: string[];
+  /** Installed versions per device id ('' never appears; a null version is reported as []). */
+  versionsByDevice: Record<string, string[]>;
+  /** Devices with the title that would be removed, before the cap. */
+  totalDevices: number;
+  capped: boolean;
+  offlineCount: number;
+  samples: { deviceId: string; hostname: string }[];
+  skipped: Partial<Record<SoftwareRemovalSkipReason, number>>;
+  keepRemovingCoverage?: {
+    governedByDefaultBlocklist: number;
+    otherPolicies: { id: string; name: string; devices: number }[];
+    autoUninstallAlreadyOn: boolean;
+  };
+}
+
+export interface SoftwareRemovalPreview {
+  orgs: SoftwareRemovalPreviewOrg[];
+  totalDevices: number;
+  capped: boolean;
+  /**
+   * Only when the request named `deviceIds` (#14757): the posted ids that no
+   * organization line lists. `skipped.outside_sites` counts ids outside the
+   * caller's reach (another site, or none the caller can see), which the
+   * remove route refuses; `dropped` counts ids in reach that do not report the
+   * title, which it drops. Nothing is ever added to what was posted.
+   */
+  selection?: {
+    skipped: Partial<Record<SoftwareRemovalSkipReason, number>>;
+    dropped: number;
+  };
+}
+
+export interface SoftwareRemovalRunResult {
+  /** Per organization: devices with an uninstall queued, skipped with a reason, and refused by the command queue. */
+  runs: { runId: string; orgId: string; queued: number; skipped: number; failed: number }[];
+  /** Posted device ids that no longer report the title; dropped, never replaced. */
+  dropped: number;
+  /** With `keepRemoving` (#8959 W4a): the keep-removing answer for the title. */
+  keepRemoving?: KeepRemovingResult;
+}
+
+/** Keep removing / stop removing answer (#8959 W4a). */
+export interface KeepRemovingResult {
+  /** The organization's Default Blocklist. Null when stop removing found none. */
+  policyId: string | null;
+  /** The Default Blocklist was created by this request. */
+  created: boolean;
+  /** Per title: `changed` when its rule's flag was set (keep) or cleared (stop). */
+  titles: { name: string; vendor: string | null; outcome: 'changed' | 'unchanged' }[];
+  /** Keep removing: enforcement was off on the list and is now on. */
+  enforcementTurnedOn?: boolean;
+  /** The list already removes every title on it (automatic uninstall on), so the flag changes nothing. */
+  autoUninstallAlreadyOn: boolean;
+  /** Stop removing: queued automatic uninstalls of these titles that were cancelled. */
+  cancelled?: number;
+  /** A compliance check could not be queued; the next scheduled pass applies the change. */
+  warning?: string;
+}
+
+export interface SoftwareRemovalRunSummary {
+  id: string;
+  orgId: string;
+  softwareName: string;
+  vendor: string | null;
+  status: SoftwareRemovalRunStatus;
+  devicesTargeted: number;
+  devicesSkipped: number;
+  devicesRemoved: number;
+  devicesFailed: number;
+  devicesCancelled: number;
+  requestedByUserId: string | null;
+  createdAt: string;
+  completedAt: string | null;
+  stoppedAt: string | null;
+}
+
+/** Removal progress of one inventory title, for its row (POST /software-inventory/removals/summary). */
+export interface SoftwareRemovalTitleSummary {
+  /** Runs still in progress (`running`), that the caller may stop. */
+  activeRunIds: string[];
+  /** Devices of those runs by state, counting only devices in the caller's sites. */
+  counts: Partial<Record<SoftwareRemovalTargetStatus, number>>;
+  /** The organization's Default Blocklist keeps removing the title (its rule has `autoRemove`). */
+  keepRemoving: boolean;
+  /** Devices of any run of the title that failed, expired or still had it, in the last 24 hours. */
+  recentFailures: number;
+}
+
+/** Keyed by `softwareRemovalTitleKey(name, vendor)`; every requested title has an entry. */
+export type SoftwareRemovalSummary = Record<string, SoftwareRemovalTitleSummary>;
+
+/** `POST /software-inventory/removals/summary`. */
+export interface SoftwareRemovalSummaryResponse {
+  data: SoftwareRemovalSummary;
+  /**
+   * The caller may change keep removing for the organization (the check
+   * /keep-removing and /stop-removing make): false for a caller limited to
+   * some sites or to exact devices.
+   */
+  keepRemovingAllowed: boolean;
+}

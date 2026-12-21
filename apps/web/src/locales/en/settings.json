@@ -613,6 +613,8 @@
       "verifyQueued": "Model check queued",
       "verifyFailed": "Couldn't queue the model check.",
       "verifyGatewayHint": "Runs a tool-calling test against your endpoint. See the cost note above.",
+      "verifyFailureTitle": "Why verification failed",
+      "verifyNeedsResponsesApi": "This model does not accept function tools on the Chat Completions API. It needs the Responses API, which Breeze does not support on this connection yet.",
       "remove": "Remove model",
       "removeTitle": "Remove this model?",
       "removeMessage": "“{{model}}” will be deleted from this connection. Past usage and cost history is kept. You can add it again later.",
@@ -1062,6 +1064,8 @@
     "sessionTimeout": "Session Timeout (minutes)",
     "maxSessions": "Max Concurrent Sessions",
     "requireMfa": "Require MFA for all users",
+    "allowIdpStepUp": "Allow identity-provider MFA for device moves",
+    "allowIdpStepUpHelp": "Partner technicians may verify device moves with fresh MFA from an explicitly trusted, linked OIDC provider. Disabled by default. Breeze enrollment and other sensitive actions are unchanged.",
     "ipAllowlist": "IP Allowlist",
     "inactiveWarning": "Allowlist configured but <strong>inactive</strong> — the API isn’t seeing real client IPs. Configure proxy trust (<first>TRUST_PROXY_HEADERS</first> + <second>TRUSTED_PROXY_CIDRS</second>) for it to take effect.",
     "statusUnavailable": "Couldn’t verify allowlist status. The server still enforces any saved allowlist — double-check your own IP is covered before saving.",
@@ -2934,6 +2938,8 @@
       "label": "Inactive",
       "hint": "No partner-wide baseline exists yet for this kind. An organization-only agent only overrides a baseline, so it has no effect until one is created."
     },
+    "ungrantedOperationsBadge_one": "{{count}} ungranted operation to review",
+    "ungrantedOperationsBadge_other": "{{count}} ungranted operations to review",
     "lastRun": {
       "never": "Never run",
       "at": "Last run {{at}}"
@@ -3314,6 +3320,7 @@
           "managed_by_vendor_updates": "Managed by Vendor updates",
           "blocked_by_app_rule": "Blocked by an app rule",
           "blocked_by_feature_update_policy": "Excluded by the ring's Windows feature-update policy",
+          "held_version": "This version is held",
           "awaiting_manual_approval": "Awaiting manual approval",
           "awaiting_device_report": "Waiting for the device to report the update again",
           "explicitly_declined": "Explicitly declined",
@@ -4725,6 +4732,7 @@
           "membership_log": "Group membership history",
           "preview": "Preview group membership",
           "remove_devices": "Remove devices from a group",
+          "review_state": "Review state of a reviewed group",
           "update": "Update a device group"
         },
         "manage_hyperv_checkpoints": {
@@ -4938,7 +4946,10 @@
           "deny": "Block software",
           "devices": "Devices with software",
           "list": "List software inventory",
-          "names": "Search software names"
+          "names": "Search software names",
+          "remove": "Remove software from devices",
+          "remove_preview": "Preview a software removal",
+          "stop_removal": "Stop removal"
         },
         "manage_software_policies": {
           "create": "Create a software policy",
@@ -5091,7 +5102,9 @@
         "query_backups": {
           "list_configs": "List backup configurations",
           "list_jobs": "List backup jobs",
-          "list_policies": "List backup policies"
+          "list_policies": "List backup policies",
+          "list_seed_outstanding": "List files left out of a first backup",
+          "list_seed_series": "List first backups in progress"
         },
         "query_custom_fields": {
           "get_device_values": "Custom field values for a device",
@@ -5189,6 +5202,12 @@
       "capabilityCount_other": "{{count}} capabilities",
       "allowlistCapRefused_one": "That would add {{count}} tool permission, and this agent has room for {{left}} more. An agent can have at most {{max}} tool permissions. Untick capabilities it doesn't need first.",
       "allowlistCapRefused_other": "That would add {{count}} tool permissions, and this agent has room for {{left}} more. An agent can have at most {{max}} tool permissions. Untick capabilities it doesn't need first.",
+      "ungrantedOperations_one": "{{count}} ungranted operation to review",
+      "ungrantedOperations_other": "{{count}} ungranted operations to review",
+      "ungrantedOperationsReview": "Review",
+      "ungrantedOperationsHint": "This capability was chosen in full, but this agent does not have these operations. Tick the ones it should have, then save. Stop tracking removes this note and grants nothing.",
+      "ungrantedOperationTag": "Not granted",
+      "ungrantedOperationsStopTracking": "Stop tracking",
       "highImpactConfirm": {
         "title": "Grant {{capability}} operations?",
         "message_one": "{{capability}} is a high-impact capability. This adds {{count}} operation this agent can use.",
@@ -6267,6 +6286,8 @@
     "enforceSSOOnlyLogin": "Enforce SSO-only login",
     "usersMustUseSSOToSignInPasswordLoginWillBeDisabled": "Users must use SSO to sign in. Password login will be disabled.",
     "trustThisProvidersMFA": "Trust this provider's MFA",
+    "stepUpAcrLabel": "Fresh MFA context for device moves (ACR)",
+    "stepUpAcrHelp": "Optional, for partner-owned OIDC providers with trusted MFA. Enter the exact ACR mapped to mandatory MFA on every verification. For Keycloak, map it to an MFA authentication level with LoA Max Age 0 and include acr, auth_time, and amr (mfa or phr) in the signed ID token. A remembered MFA session must not satisfy this context. Leave blank to use Breeze factors only.",
     "trustThisProvidersMFAHelperText": "When your identity provider reports multi-factor or phishing-resistant (e.g. passkey) authentication (`amr: mfa` / `amr: phr`), treat MFA as satisfied in Breeze. Your IdP must include the `amr` claim in its ID token — most require this to be enabled explicitly. Off by default.",
     "warningSSOEnforcementEnabled": "Warning: SSO enforcement enabled",
     "usersWillNotBeAbleToSignInWithPasswordsMakeSureYourSSOCo": "Users will not be able to sign in with passwords. Make sure your SSO configuration is working correctly before enabling this option. Consider having at least one admin account that can bypass SSO for emergency access.",
@@ -7448,9 +7469,6 @@
       "unsaved": "Unsaved changes",
       "savedAt": "Saved at {{time}}"
     },
-    "sidebar": {
-      "title": "Site Settings"
-    },
     "tabs": {
       "details": "Details",
       "policies": "Configuration Policies",
@@ -7467,7 +7485,7 @@
       "sendMessage": "Send message"
     },
     "policies": {
-      "assignedTitle": "Assigned Policies",
+      "assignedTitle": "Assigned at this site",
       "empty": "No configuration policies assigned to this site yet.",
       "policyName": "Policy Name",
       "priority": "Priority",
@@ -7475,7 +7493,10 @@
       "policy": "Policy",
       "selectPolicy": "Select a policy...",
       "assigning": "Assigning...",
-      "assign": "Assign Policy"
+      "assign": "Assign Policy",
+      "remove": "Remove policy assignment",
+      "allOrgPolicies": "All policies for {{organization}}",
+      "removeConfirmMessage": "“{{policy}}” stops applying to this site's devices unless it is also assigned at another level."
     },
     "devices": {
       "title": "Devices",
@@ -7483,6 +7504,40 @@
       "viewAll": "View all devices"
     },
     "allContactsLink": "All contacts for this customer"
+  },
+  "siteRecord": {
+    "tabs": {
+      "overview": "Overview"
+    },
+    "header": {
+      "scopeLine": "The header shows {{currentOrg}}; this page shows {{orgName}}",
+      "scopeLineAll": "The header shows all organizations; this page shows {{orgName}}",
+      "edit": "Edit"
+    },
+    "states": {
+      "forbiddenTitle": "You do not have access to this site",
+      "forbiddenDescription": "This site is outside your organization or the sites you can open. Ask an administrator if you need access.",
+      "notFoundTitle": "This site was not found",
+      "notFoundDescription": "It may have been deleted, or the link may be wrong.",
+      "errorTitle": "Could not load this site",
+      "errorDescription": "Something went wrong while reading the site. Try again."
+    },
+    "overview": {
+      "factsTitle": "Site details",
+      "notSet": "Not set",
+      "ticketsFor": "Tickets for {{orgName}}",
+      "ticketsForOrg": "Organization tickets",
+      "couldNotLoad": "Could not load",
+      "noOpenAlerts": "No open alerts",
+      "noNetworkAssets": "No network assets",
+      "noPolicies": "No policies assigned here",
+      "subAgent": "agent",
+      "subNetwork": "network",
+      "subManual": "manual",
+      "subCritical": "critical",
+      "subHigh": "high",
+      "noDevices": "No devices"
+    }
   },
   "siteForm": {
     "description": "Only the site name is required. Address and contact are optional — you can fill these in later.",

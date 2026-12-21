@@ -11,6 +11,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/patching"
 	"github.com/breeze-rmm/agent/internal/remote/tools"
+	"github.com/breeze-rmm/agent/internal/restartsuspend"
 	"github.com/breeze-rmm/agent/internal/systemrestore"
 )
 
@@ -30,6 +31,9 @@ const (
 func init() {
 	handlerRegistry[tools.CmdPatchScan] = handlePatchScan
 	handlerRegistry[tools.CmdInstallPatches] = handleInstallPatches
+	interruptedResultBodies[tools.CmdInstallPatches] = patchInterruptedResultBody
+	handlerRegistry[tools.CmdVerifyPackages] = handleVerifyPackages
+	handlerRegistry[tools.CmdRepairPackage] = handleRepairPackage
 	handlerRegistry[tools.CmdRollbackPatches] = handleRollbackPatches
 	handlerRegistry[tools.CmdDownloadPatches] = handleDownloadPatches
 	handlerRegistry[tools.CmdScheduleReboot] = handleScheduleReboot
@@ -45,11 +49,14 @@ func handlePatchScan(h *Heartbeat, cmd Command) tools.CommandResult {
 		log.Info("patch scan requested", "source", source)
 	}
 
-	pendingItems, installedItems, coveredSources, err := h.collectPatchInventory()
+	pendingItems, installedItems, coveredSources, installedCoveredSources, err := h.collectPatchInventory()
 	// Read before err is rebuilt as a plain warning string below.
 	var degraded *patching.ScanDegradedError
 	scanDegraded := errors.As(err, &degraded)
-	if err != nil && len(pendingItems) == 0 && len(installedItems) == 0 {
+	// A complete installed listing is worth uploading even when empty (#14480);
+	// only an untargeted scan sends one.
+	completeInstalled := source == "" && len(installedCoveredSources) > 0
+	if err != nil && len(pendingItems) == 0 && len(installedItems) == 0 && !completeInstalled {
 		log.Error("patch scan failed", "source", source, "error", err.Error())
 		return h.patchScanErrorResult(err, time.Since(start).Milliseconds())
 	}
@@ -76,7 +83,12 @@ func handlePatchScan(h *Heartbeat, cmd Command) tools.CommandResult {
 	}
 	installedItems = installedPatchStateItems(installedItems)
 
-	pendingErr, installedErr := h.sendPatchInventoryData(pendingItems, installedItems, source, source == "", coveredSources)
+	if source != "" {
+		// A targeted scan reports one source; its installed upload never
+		// claims completeness (sendPatchInventoryData ignores it there too).
+		installedCoveredSources = nil
+	}
+	pendingErr, installedErr := h.sendPatchInventoryData(pendingItems, installedItems, source, source == "", coveredSources, installedCoveredSources)
 	if pendingErr != nil {
 		err = fmt.Errorf("pending patch inventory send failed: %w", pendingErr)
 		log.Error("patch scan inventory send failed",
@@ -226,7 +238,7 @@ func handleInstallPatches(h *Heartbeat, cmd Command) (result tools.CommandResult
 		}
 		takeCheckpoint(cp)
 	}
-	result = h.executePatchInstall(cmd.Payload, false, before)
+	result = h.executePatchInstall(cmd.ID, cmd.Payload, false, before)
 	if sawDefinitions.Load() {
 		// No-op once a checkpoint was taken: only an all-definitions command
 		// that installed something is reported this way.
@@ -413,6 +425,20 @@ func handleScheduleReboot(h *Heartbeat, cmd Command) tools.CommandResult {
 		return tools.NewErrorResult(fmt.Errorf("deadlineAction hold needs a deadline"), time.Since(start).Milliseconds())
 	}
 	opts.DeadlineAction = action
+
+	// #12321: the server-only BitLocker request, read at the top level only.
+	suspend, err := tools.ParsePayloadTrue(cmd.Payload, tools.SuspendBitLockerKey)
+	if err != nil {
+		return tools.NewErrorResult(err, time.Since(start).Milliseconds())
+	}
+	if suspend && !restartsuspend.Default().Wired() {
+		// Refused on arrival, not hours later when the restart fires.
+		return tools.NewErrorResult(restartsuspend.ErrNotWired, time.Since(start).Milliseconds())
+	}
+	opts.SuspendBitLocker = suspend
+	if suspend {
+		opts.SuspendOwner = cmd.ID
+	}
 
 	if err := h.rebootMgr.ScheduleWithOptions(delay, deadline, reason, source, opts); err != nil {
 		return tools.NewErrorResult(err, time.Since(start).Milliseconds())

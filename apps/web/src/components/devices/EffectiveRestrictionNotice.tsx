@@ -4,9 +4,19 @@ import { ShieldMinus } from "lucide-react";
 import "../../lib/i18n";
 import { configFeatureLabel } from "../configurationPolicies/configPolicyLabels";
 
+/** One device class of the device's peripheral rule, as the device gets it (#14069). */
+export type PeripheralClassAnswer = {
+  deviceClass: "storage" | "all_usb" | "bluetooth" | "thunderbolt";
+  policyId: string;
+  policyName: string | null;
+  action: "allow" | "block" | "read_only" | "alert";
+  /** The class's rule comes from the restricting group's policy. */
+  fromRestriction: boolean;
+};
+
 /** GET /configuration-policies/effective/:deviceId → restrictions (one entry per restricted feature). */
 export type AppliedRestriction = {
-  featureType: "remote_access" | "containment";
+  featureType: "remote_access" | "containment" | "peripheral_control";
   sourcePolicyId: string;
   sourcePolicyName: string;
   sourceLevel: string;
@@ -14,6 +24,12 @@ export type AppliedRestriction = {
   sourceTargetName: string | null;
   /** What the device gets: the stricter of the winner (or the defaults) and the restriction. */
   appliedSettings: Record<string, unknown>;
+  /** The group is a reviewed group the device is not admitted to: the policy applies in full once it is. */
+  appliesAfterAdmission?: true;
+  /** Peripheral control: the device's rule per device class (classes with no rule are allowed). */
+  peripheralClasses?: PeripheralClassAnswer[];
+  /** Peripheral control: the rule per class could not be read. */
+  peripheralClassesUnreadable?: true;
 };
 
 const REMOTE_ACCESS_TOGGLES = [
@@ -28,7 +44,7 @@ const REMOTE_ACCESS_TOGGLES = [
 
 const PROMPT_TOGGLES = ["notifyOnSessionEnd", "showActiveIndicator", "allowUserEndSession"] as const;
 
-type Line = { key: string; label: string; value: string };
+type Line = { key: string; label: string; value: string; note?: string };
 
 /**
  * A remote-access or containment policy that reaches the device through a
@@ -36,6 +52,11 @@ type Line = { key: string; label: string; value: string };
  * restriction. Names the restricting policy and the group, and lists the
  * settings the device actually gets (computed by the API with the functions
  * enforcement uses).
+ *
+ * Peripheral control (#14069): a policy that reaches the device through a
+ * group it is a member of but does not run in applies only to the device
+ * classes where it is at least as strict. Lists the device's rule per class,
+ * marking the classes the group's policy decides.
  */
 export default function EffectiveRestrictionNotice({
   restriction,
@@ -45,7 +66,7 @@ export default function EffectiveRestrictionNotice({
   /** The restricting policy's name, linked when the viewer can open it. */
   policy: ReactNode;
 }) {
-  const { t } = useTranslation("devices");
+  const { t } = useTranslation(["devices", "peripherals"]);
   const s = restriction.appliedSettings;
   const onOff = (v: unknown) => (v === true ? t("deviceEffectiveConfigTab.restriction.on") : t("deviceEffectiveConfigTab.restriction.off"));
   const lines: Line[] = [];
@@ -107,6 +128,19 @@ export default function EffectiveRestrictionNotice({
         });
       }
     }
+  } else if (restriction.featureType === "peripheral_control") {
+    if (restriction.peripheralClassesUnreadable === true) unreadable.push(t("deviceEffectiveConfigTab.restriction.peripheralClassesUnreadable"));
+    for (const rule of restriction.peripheralClasses ?? []) {
+      lines.push({
+        key: rule.deviceClass,
+        label: t(/* i18n-dynamic */ `peripherals:peripheralPoliciesList.classes.${rule.deviceClass}`),
+        value: t("deviceEffectiveConfigTab.restriction.peripheralRule", {
+          action: t(/* i18n-dynamic */ `peripherals:peripheralPoliciesList.actions.${rule.action}`),
+          policy: rule.policyName ?? rule.policyId,
+        }),
+        note: rule.fromRestriction ? t("deviceEffectiveConfigTab.restriction.peripheralFromRestriction") : undefined,
+      });
+    }
   } else {
     if (typeof s.requireSignedReleaseToken === "boolean") {
       lines.push({ key: "requireSignedReleaseToken", label: t("deviceEffectiveConfigTab.restriction.settings.requireSignedReleaseToken"), value: onOff(s.requireSignedReleaseToken) });
@@ -124,6 +158,12 @@ export default function EffectiveRestrictionNotice({
   }
 
   const testId = `effective-config-restriction-${restriction.featureType}`;
+  const isPeripheral = restriction.featureType === "peripheral_control";
+  const explain = !isPeripheral
+    ? t("deviceEffectiveConfigTab.restriction.explain")
+    : restriction.appliesAfterAdmission
+      ? t("deviceEffectiveConfigTab.restriction.peripheralExplainAdmission")
+      : t("deviceEffectiveConfigTab.restriction.peripheralExplain");
   return (
     <div data-testid={testId} role="note" className="mt-3 rounded-md border bg-muted/30 px-3 py-2 text-xs">
       <p className="flex items-start gap-1.5 font-medium text-foreground">
@@ -134,16 +174,27 @@ export default function EffectiveRestrictionNotice({
           {t("deviceEffectiveConfigTab.restriction.throughGroup", { group: restriction.sourceTargetName ?? restriction.sourceTargetId })}
         </span>
       </p>
-      <p className="mt-1 text-muted-foreground">{t("deviceEffectiveConfigTab.restriction.explain")}</p>
-      {unreadable.length > 0 && <p data-testid={`${testId}-unreadable`} className="mt-1 text-destructive">{unreadable.join(" ")}</p>}
+      <p className="mt-1 text-muted-foreground">{explain}</p>
       {lines.length > 0 && (
         <ul className="mt-1 space-y-0.5 text-muted-foreground">
           {lines.map((line) => (
             <li key={line.key} data-testid={`${testId}-${line.key}`}>
               {line.label}: <span className="text-foreground">{line.value}</span>
+              {line.note && <> ({line.note})</>}
             </li>
           ))}
         </ul>
+      )}
+      {restriction.appliesAfterAdmission && (
+        <p data-testid={`${testId}-after-admission`} className="mt-1 text-muted-foreground">
+          {t("deviceEffectiveConfigTab.restriction.afterAdmission")}
+        </p>
+      )}
+      {unreadable.length > 0 && <p data-testid={`${testId}-unreadable`} className="mt-1 text-destructive">{unreadable.join(" ")}</p>}
+      {isPeripheral && restriction.peripheralClasses?.length === 0 && (
+        <p data-testid={`${testId}-none`} className="mt-1 text-muted-foreground">
+          {t("deviceEffectiveConfigTab.restriction.peripheralNoRule")}
+        </p>
       )}
     </div>
   );

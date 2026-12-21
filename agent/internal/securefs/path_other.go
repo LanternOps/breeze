@@ -20,6 +20,10 @@ func privateDirInfo(path string) (os.FileInfo, error) {
 	return nil, fmt.Errorf("private directory verification is unsupported on this platform")
 }
 
+func checkPrivateDirHandle(uintptr) error {
+	return fmt.Errorf("private directory verification is unsupported on this platform")
+}
+
 func ensurePrivateDirInRoot(root *os.Root, relative string) error {
 	return fmt.Errorf("rooted private directory creation is unsupported on this platform")
 }
@@ -129,7 +133,7 @@ func rejectLinkedPath(base, relative string, create bool) error {
 	return nil
 }
 
-func installFile(base, relative, source string, mode os.FileMode, modTime time.Time, owner *Owner, _ uint32, sec *SecurityApplier, removeSource bool, input *os.File) ([]error, error) {
+func installFile(base, relative, source string, mode os.FileMode, modTime time.Time, owner *Owner, _ uint32, sec *SecurityApplier, removeSource bool, input *os.File, wrap func(io.Reader) io.Reader) ([]error, error) {
 	if err := rejectLinkedPath(base, filepath.Dir(relative), true); err != nil {
 		return nil, err
 	}
@@ -159,7 +163,11 @@ func installFile(base, relative, source string, mode os.FileMode, modTime time.T
 	if err != nil {
 		return nil, err
 	}
-	_, copyErr := io.Copy(dst, src)
+	var content io.Reader = src
+	if wrap != nil {
+		content = wrap(content)
+	}
+	_, copyErr := io.Copy(dst, content)
 	closeSrcErr := src.Close()
 	if copyErr != nil {
 		return nil, copyErr
@@ -280,4 +288,8 @@ func applyDirSecurity(base, relative string, sec SecurityApplier) error {
 	}
 	defer func() { _ = dir.Close() }()
 	return sec.Apply(dir.Fd())
+}
+
+func openRegularAt(*os.File, string, bool) (*os.File, error) {
+	return nil, fmt.Errorf("rooted regular file open is unsupported on this platform")
 }

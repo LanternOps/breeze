@@ -1,0 +1,538 @@
+/**
+ * #7947 W1 on real Postgres: the organization's two default software lists
+ * written by many titles at once.
+ *
+ *  - default list writes: Approve and Deny serialize per organization on a
+ *    transaction-scoped advisory lock (services/softwareInventoryDefaultLists.ts),
+ *    so two first-time writes cannot both pass the placement check and tie,
+ *    and two writes of one title end with it on exactly one list. Driven
+ *    through the services, each call in its own top-level withDbAccessContext
+ *    transaction as `breeze_app` under forced RLS, as the tie suite
+ *    (softwarePolicyTie.integration.test.ts) does.
+ *  - all matching resolution: POST /software-inventory/query/targets.
+ *  - bulk route tenancy: POST /software-inventory/bulk.
+ *
+ * Route requests use the production auth middleware (bearer tokens) and the
+ * unprivileged application role; fixture writes use the privileged
+ * integration connection. The global setup resets the database between tests.
+ */
+import './setup';
+
+import { randomUUID } from 'node:crypto';
+import { and, eq, inArray } from 'drizzle-orm';
+import { Hono } from 'hono';
+import { describe, expect, it, vi } from 'vitest';
+
+import { getTestDb } from './setup';
+import {
+  createDevice,
+  createOrganization,
+  createPartner,
+  createSite,
+  setupTestEnvironment,
+  type TestEnvironment,
+} from './db-utils';
+import { withDbAccessContext, type DbAccessContext } from '../../db';
+import {
+  configPolicyAssignments,
+  configPolicyFeatureLinks,
+  configurationPolicies,
+  organizationUsers,
+  softwareInventory,
+  softwarePolicies,
+  softwarePolicyAudit,
+} from '../../db/schema';
+import type { AuthContext } from '../../middleware/auth';
+import { softwareInventoryRoutes } from '../../routes/softwareInventory';
+import type { SoftwareTitleBulkResult } from '../../routes/softwareInventoryBulk';
+import { clearPermissionCache } from '../../services/permissions';
+import { SITE_CEILING_WRITE_DENIED_MESSAGE } from '../../services/siteCeilingAccess';
+import { approveInventorySoftware, denyInventorySoftware } from '../../services/softwareInventoryPolicy';
+import { getSoftwarePolicyCoverage, SOFTWARE_POLICY_WOULD_NOT_APPLY } from '../../services/softwarePolicyCoverage';
+import type { SoftwareTitleTargets } from '../../services/softwareInventoryTargets';
+
+const READ_WRITE = [{ resource: 'devices', action: 'read' }, { resource: 'devices', action: 'write' }];
+
+type StoredRule = { name?: string; vendor?: string; permittedOnly?: boolean; [key: string]: unknown };
+
+// ============================================
+// Service-level helpers (default list writes)
+// ============================================
+
+function orgContext(orgId: string, partnerId: string): DbAccessContext {
+  return {
+    scope: 'organization',
+    orgId,
+    accessibleOrgIds: [orgId],
+    accessiblePartnerIds: [],
+    userId: null,
+    currentPartnerId: partnerId,
+  };
+}
+
+type WriteParams = Parameters<typeof approveInventorySoftware>[0];
+
+function writeParams(orgId: string, softwareName: string, vendor?: string): WriteParams {
+  return {
+    auth: { scope: 'organization', orgId } as unknown as AuthContext,
+    orgId,
+    softwareName,
+    vendor,
+    actorUserId: null,
+    audit: vi.fn(),
+  };
+}
+
+/**
+ * Resolves once `parties` callers have arrived. Each concurrent write awaits
+ * it INSIDE its own withDbAccessContext, so both top-level transactions are
+ * open before either one starts writing: without the advisory lock, both
+ * placement checks would run before either list exists.
+ */
+function barrier(parties: number): () => Promise<void> {
+  let arrived = 0;
+  let release!: () => void;
+  const all = new Promise<void>((resolve) => { release = resolve; });
+  return async () => {
+    arrived += 1;
+    if (arrived === parties) release();
+    await all;
+  };
+}
+
+/** One org, one or two sites, one device per listed site (two on a single site). */
+async function seedOrg(opts: { sites: 1 | 2 }) {
+  const partnerId = (await createPartner()).id as string;
+  const orgId = (await createOrganization({ partnerId })).id as string;
+  const siteA = (await createSite({ orgId, name: `Bulk site A ${randomUUID().slice(0, 6)}` })).id as string;
+  if (opts.sites === 1) {
+    const deviceIds = [(await createDevice({ orgId, siteId: siteA })).id, (await createDevice({ orgId, siteId: siteA })).id];
+    return { partnerId, orgId, siteA, siteB: null, deviceIds };
+  }
+  const siteB = (await createSite({ orgId, name: `Bulk site B ${randomUUID().slice(0, 6)}` })).id as string;
+  const deviceIds = [(await createDevice({ orgId, siteId: siteA })).id, (await createDevice({ orgId, siteId: siteB })).id];
+  return { partnerId, orgId, siteA, siteB, deviceIds };
+}
+
+/** A default list wired to its default config policy, assigned to one site. */
+async function seedSiteDefaultList(opts: {
+  orgId: string;
+  siteId: string;
+  mode: 'allowlist' | 'blocklist';
+  rules: StoredRule[];
+}): Promise<string> {
+  const testDb = getTestDb();
+  const name = opts.mode === 'allowlist' ? 'Default Allowlist' : 'Default Blocklist';
+  const [policy] = await testDb.insert(softwarePolicies)
+    .values({ orgId: opts.orgId, name, mode: opts.mode, rules: { software: opts.rules } as never })
+    .returning({ id: softwarePolicies.id });
+  const [config] = await testDb.insert(configurationPolicies)
+    .values({ orgId: opts.orgId, name: `${name} Config`, status: 'active' })
+    .returning({ id: configurationPolicies.id });
+  await testDb.insert(configPolicyFeatureLinks)
+    .values({ configPolicyId: config!.id, featureType: 'software_policy', featurePolicyId: policy!.id });
+  await testDb.insert(configPolicyAssignments)
+    .values({ configPolicyId: config!.id, level: 'site', targetId: opts.siteId, priority: 0 });
+  return policy!.id;
+}
+
+async function defaultLists(orgId: string) {
+  const rows = await getTestDb()
+    .select({ id: softwarePolicies.id, name: softwarePolicies.name, mode: softwarePolicies.mode, rules: softwarePolicies.rules })
+    .from(softwarePolicies)
+    .where(and(eq(softwarePolicies.orgId, orgId), inArray(softwarePolicies.name, ['Default Allowlist', 'Default Blocklist'])));
+  return rows.map((row) => ({ ...row, software: ((row.rules as { software?: StoredRule[] } | null)?.software ?? []) }));
+}
+
+async function auditRows(orgId: string) {
+  return getTestDb()
+    .select({ action: softwarePolicyAudit.action, policyId: softwarePolicyAudit.policyId, details: softwarePolicyAudit.details })
+    .from(softwarePolicyAudit)
+    .where(eq(softwarePolicyAudit.orgId, orgId));
+}
+
+// ============================================
+// Route-level helpers
+// ============================================
+
+function app(): Hono {
+  const instance = new Hono();
+  instance.route('/software-inventory', softwareInventoryRoutes);
+  return instance;
+}
+
+function post(token: string, path: string, body: unknown) {
+  return app().request(`/software-inventory${path}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+async function targets(token: string, body: unknown): Promise<SoftwareTitleTargets> {
+  const res = await post(token, '/query/targets', body);
+  expect(res.status, await res.clone().text()).toBe(200);
+  return await res.json() as SoftwareTitleTargets;
+}
+
+async function installTitles(orgId: string, deviceId: string, titles: Array<{ name: string; vendor?: string | null }>) {
+  await getTestDb().insert(softwareInventory).values(
+    titles.map((title) => ({ orgId, deviceId, name: title.name, vendor: title.vendor ?? null, version: '1.0' })),
+  );
+}
+
+async function setSiteCeiling(env: TestEnvironment, siteIds: string[] | null): Promise<void> {
+  await getTestDb()
+    .update(organizationUsers)
+    .set({ siteIds })
+    .where(and(eq(organizationUsers.userId, env.user.id), eq(organizationUsers.orgId, env.organization.id)));
+  await clearPermissionCache(env.user.id);
+}
+
+/** What an organization holds of the default-list machinery: lists, config policies, audit rows. */
+async function writtenFor(orgId: string) {
+  const testDb = getTestDb();
+  return {
+    policies: (await testDb.select({ id: softwarePolicies.id }).from(softwarePolicies).where(eq(softwarePolicies.orgId, orgId))).length,
+    configPolicies: (await testDb.select({ id: configurationPolicies.id }).from(configurationPolicies).where(eq(configurationPolicies.orgId, orgId))).length,
+    audit: (await auditRows(orgId)).length,
+  };
+}
+
+const NOTHING = { policies: 0, configPolicies: 0, audit: 0 };
+
+/**
+ * Two partners with two organizations each, one device per organization. The
+ * partner-1 user (all-org access, devices read + write, MFA session) reaches
+ * A and B; partner 2 owns C and D.
+ */
+async function seedTenancy() {
+  const suffix = randomUUID().slice(0, 8);
+  const p1 = await setupTestEnvironment({ scope: 'partner', rolePermissions: READ_WRITE, sessionWithSecondFactor: true });
+  const p2 = await setupTestEnvironment({ scope: 'partner', rolePermissions: READ_WRITE, sessionWithSecondFactor: true });
+  const orgA = p1.organization.id as string;
+  const orgB = (await createOrganization({ partnerId: p1.partner.id })).id as string;
+  const orgC = p2.organization.id as string;
+  const orgD = (await createOrganization({ partnerId: p2.partner.id })).id as string;
+  const siteB = (await createSite({ orgId: orgB })).id as string;
+  const siteD = (await createSite({ orgId: orgD })).id as string;
+  const deviceA = (await createDevice({ orgId: orgA, siteId: p1.site.id })).id;
+  const deviceB = (await createDevice({ orgId: orgB, siteId: siteB })).id;
+  const deviceC = (await createDevice({ orgId: orgC, siteId: p2.site.id })).id;
+  const deviceD = (await createDevice({ orgId: orgD, siteId: siteD })).id;
+  return { suffix, p1, p2, orgA, orgB, orgC, orgD, deviceA, deviceB, deviceC, deviceD };
+}
+
+// ============================================
+// 1. default list writes
+// ============================================
+
+describe('default list writes', () => {
+  it('two concurrent first-time Approve and Deny in one organization: one default list governs devices, the other call is 409, no tie', async () => {
+    const f = await seedOrg({ sites: 1 });
+    const ctx = orgContext(f.orgId, f.partnerId);
+    const arrive = barrier(2);
+
+    // Two independent top-level transactions, started together.
+    const [approved, denied] = await Promise.all([
+      withDbAccessContext(ctx, async () => { await arrive(); return approveInventorySoftware(writeParams(f.orgId, 'Zoom')); }),
+      withDbAccessContext(ctx, async () => { await arrive(); return denyInventorySoftware(writeParams(f.orgId, 'TeamViewer')); }),
+    ]);
+
+    // Whichever took the lock first created its list and assigned it to the
+    // organization at priority 0 before committing; the other then sees that
+    // assignment, ties with it (same level and priority, later assignment) and
+    // is refused with nothing written.
+    expect([approved.status, denied.status].sort()).toEqual([201, 409]);
+    const approveWon = approved.status === 201;
+    const winner = approveWon ? approved : denied;
+    const loser = approveWon ? denied : approved;
+    const winnerName = approveWon ? 'Default Allowlist' : 'Default Blocklist';
+    const loserName = approveWon ? 'Default Blocklist' : 'Default Allowlist';
+
+    expect(loser.body.code).toBe(SOFTWARE_POLICY_WOULD_NOT_APPLY);
+    expect(loser.body.winners).toEqual([expect.objectContaining({ name: winnerName, deviceCount: 2 })]);
+
+    // Exactly one default list and one default config policy exist.
+    const lists = await defaultLists(f.orgId);
+    expect(lists.map((row) => row.name)).toEqual([winnerName]);
+    const configs = await getTestDb().select({ name: configurationPolicies.name }).from(configurationPolicies)
+      .where(eq(configurationPolicies.orgId, f.orgId));
+    expect(configs.map((row) => row.name)).toEqual([`${winnerName} Config`]);
+    expect(configs.map((row) => row.name)).not.toContain(`${loserName} Config`);
+
+    // The winning list really governs both devices.
+    const coverage = await withDbAccessContext(ctx, () => getSoftwarePolicyCoverage(winner.body.policyId as string));
+    expect(coverage).toMatchObject({ assignedDeviceCount: 2, appliesToDeviceCount: 2, overriddenBy: [] });
+  });
+
+  it('concurrent Approve of A and Deny of A end with A on exactly one list', async () => {
+    const f = await seedOrg({ sites: 2 });
+    // Both lists exist and each governs one device: the allowlist is assigned
+    // to site A, the blocklist to site B, so neither write is refused.
+    const allowlistId = await seedSiteDefaultList({ orgId: f.orgId, siteId: f.siteA, mode: 'allowlist', rules: [{ name: 'Seeded allow' }] });
+    const blocklistId = await seedSiteDefaultList({ orgId: f.orgId, siteId: f.siteB!, mode: 'blocklist', rules: [{ name: 'Seeded block' }] });
+    const ctx = orgContext(f.orgId, f.partnerId);
+    const arrive = barrier(2);
+
+    const [approved, denied] = await Promise.all([
+      withDbAccessContext(ctx, async () => { await arrive(); return approveInventorySoftware(writeParams(f.orgId, 'AnyDesk', 'AnyDesk Software')); }),
+      withDbAccessContext(ctx, async () => { await arrive(); return denyInventorySoftware(writeParams(f.orgId, 'AnyDesk', 'AnyDesk Software')); }),
+    ]);
+    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
+    expect(denied.status, JSON.stringify(denied.body)).toBe(200);
+    expect(approved.body.policyId).toBe(allowlistId);
+    expect(denied.body.policyId).toBe(blocklistId);
+
+    const lists = await defaultLists(f.orgId);
+    const holding = lists.filter((row) => row.software.some((rule) => rule.name === 'AnyDesk'));
+    expect(holding).toHaveLength(1);
+    // Each list keeps its own seeded rule.
+    expect(lists.find((row) => row.id === allowlistId)!.software).toContainEqual({ name: 'Seeded allow' });
+    expect(lists.find((row) => row.id === blocklistId)!.software).toContainEqual({ name: 'Seeded block' });
+
+    // The writes ran one after the other: the second moved A off the first's
+    // list, and A ends on the second's list.
+    const audit = (await auditRows(f.orgId)).filter((row) => row.action === 'inventory_approve' || row.action === 'inventory_deny');
+    expect(audit).toHaveLength(2);
+    const moved = audit.filter((row) => (row.details as { movedFromOtherList?: boolean } | null)?.movedFromOtherList === true);
+    expect(moved).toHaveLength(1);
+    expect(holding[0]!.id).toBe(moved[0]!.policyId);
+    expect(holding[0]!.mode).toBe((moved[0]!.details as { mode: string }).mode);
+  });
+
+  it('approve takes the title off the Default Blocklist; the rule is permitted, not required', async () => {
+    const f = await seedOrg({ sites: 2 });
+    const allowlistId = await seedSiteDefaultList({ orgId: f.orgId, siteId: f.siteA, mode: 'allowlist', rules: [{ name: 'Seeded allow' }] });
+    // The blocklist names the title in other letter cases: the key is case-insensitive.
+    const blocklistId = await seedSiteDefaultList({
+      orgId: f.orgId,
+      siteId: f.siteB!,
+      mode: 'blocklist',
+      rules: [{ name: 'Seeded block' }, { name: 'teamviewer', vendor: 'TEAMVIEWER GMBH' }],
+    });
+    const ctx = orgContext(f.orgId, f.partnerId);
+
+    const approved = await withDbAccessContext(ctx, () => approveInventorySoftware(writeParams(f.orgId, 'TeamViewer', 'TeamViewer GmbH')));
+    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
+    expect(approved.body.policyId).toBe(allowlistId);
+
+    const lists = await defaultLists(f.orgId);
+    expect(lists.find((row) => row.id === allowlistId)!.software).toEqual([
+      { name: 'Seeded allow' },
+      { name: 'TeamViewer', vendor: 'TeamViewer GmbH', permittedOnly: true },
+    ]);
+    expect(lists.find((row) => row.id === blocklistId)!.software).toEqual([{ name: 'Seeded block' }]);
+
+    const audit = await auditRows(f.orgId);
+    expect(audit).toEqual([
+      expect.objectContaining({
+        action: 'inventory_approve',
+        policyId: allowlistId,
+        details: expect.objectContaining({ softwareName: 'TeamViewer', permittedOnly: true, movedFromOtherList: true }),
+      }),
+    ]);
+  });
+});
+
+// ============================================
+// 2. all matching resolution
+// ============================================
+
+describe('all matching resolution', () => {
+  it('returns eligible keys for 40 matching titles', async () => {
+    const f = await seedTenancy();
+    const names = Array.from({ length: 40 }, (_, i) => `match-${f.suffix}-${String(i).padStart(2, '0')}`);
+    await installTitles(f.orgA, f.deviceA, [
+      ...names.map((name) => ({ name, vendor: 'Acme' })),
+      { name: `unrelated-${randomUUID().slice(0, 8)}`, vendor: 'Acme' },
+    ]);
+
+    const body = await targets(f.p1.token, { query: { orgId: f.orgA, search: f.suffix }, excluded: [], action: 'approve' });
+    expect(body).toEqual({
+      eligibleIds: names.map((name) => ({ name, vendor: 'Acme' })),
+      eligibleCount: 40,
+      maxTargets: 1000,
+      overCap: false,
+      blockReason: null,
+      skipped: {},
+      deviceReportedFields: [],
+    });
+  });
+
+  it('1,200 eligible → overCap, no keys, eligibleCount 1200', async () => {
+    const f = await seedTenancy();
+    // One multi-row insert.
+    await installTitles(
+      f.orgA,
+      f.deviceA,
+      Array.from({ length: 1200 }, (_, i) => ({ name: `cap-${f.suffix}-${String(i).padStart(4, '0')}`, vendor: null })),
+    );
+
+    const body = await targets(f.p1.token, { query: { orgId: f.orgA, search: f.suffix }, excluded: [], action: 'deny' });
+    expect(body).toMatchObject({ eligibleIds: [], eligibleCount: 1200, maxTargets: 1000, overCap: true, blockReason: null });
+  });
+
+  it('excluded keys are counted under excluded', async () => {
+    const f = await seedTenancy();
+    const names = Array.from({ length: 5 }, (_, i) => `excl-${f.suffix}-${i}`);
+    await installTitles(f.orgA, f.deviceA, [
+      { name: names[0]!, vendor: 'Acme' },
+      { name: names[1]!, vendor: null },
+      { name: names[2]!, vendor: 'Acme' },
+      { name: names[3]!, vendor: 'Acme' },
+      { name: names[4]!, vendor: 'Acme' },
+    ]);
+
+    // Unticked keys match case-insensitively, and a vendor "" is the missing vendor.
+    const body = await targets(f.p1.token, {
+      query: { orgId: f.orgA, search: f.suffix },
+      excluded: [{ name: names[0]!.toUpperCase(), vendor: 'ACME' }, { name: names[1]!, vendor: '' }],
+      action: 'approve',
+    });
+    expect(body.skipped).toEqual({ excluded: 2 });
+    expect(body.eligibleCount).toBe(3);
+    expect(body.eligibleIds.map((key) => key.name)).toEqual([names[2], names[3], names[4]]);
+  });
+
+  it('titles already permitted are counted under alreadyApplied for approve', async () => {
+    const f = await seedTenancy();
+    const permitted = `permitted-${f.suffix}`;
+    const required = `required-${f.suffix}`;
+    const blocked = `blocked-${f.suffix}`;
+    const none = `none-${f.suffix}`;
+    await installTitles(f.orgA, f.deviceA, [permitted, required, blocked, none].map((name) => ({ name, vendor: 'Acme' })));
+    await getTestDb().insert(softwarePolicies).values([
+      {
+        orgId: f.orgA,
+        name: 'Default Allowlist',
+        mode: 'allowlist',
+        rules: { software: [{ name: permitted.toUpperCase(), vendor: 'acme', permittedOnly: true }, { name: required, vendor: 'Acme' }] } as never,
+      },
+      { orgId: f.orgA, name: 'Default Blocklist', mode: 'blocklist', rules: { software: [{ name: blocked, vendor: 'Acme' }] } as never },
+    ]);
+
+    // Approve would not change the permitted title; it would set the flag on
+    // the required one and move the blocked one.
+    const approve = await targets(f.p1.token, { query: { orgId: f.orgA, search: f.suffix }, excluded: [], action: 'approve' });
+    expect(approve.skipped).toEqual({ alreadyApplied: 1 });
+    expect(approve.eligibleCount).toBe(3);
+    expect(approve.eligibleIds.map((key) => key.name).sort()).toEqual([blocked, none, required].sort());
+
+    // For deny it is the blocked title that is already applied.
+    const deny = await targets(f.p1.token, { query: { orgId: f.orgA, search: f.suffix }, excluded: [], action: 'deny' });
+    expect(deny.skipped).toEqual({ alreadyApplied: 1 });
+    expect(deny.eligibleIds.map((key) => key.name)).not.toContain(blocked);
+
+    // For clear it is the title on neither list.
+    const clear = await targets(f.p1.token, { query: { orgId: f.orgA, search: f.suffix }, excluded: [], action: 'clear' });
+    expect(clear.skipped).toEqual({ alreadyApplied: 1 });
+    expect(clear.eligibleIds.map((key) => key.name).sort()).toEqual([blocked, permitted, required].sort());
+  });
+
+  it('query.orgId the caller cannot reach is 403', async () => {
+    const f = await seedTenancy();
+    await installTitles(f.orgC, f.deviceC, [{ name: `p2-${f.suffix}`, vendor: 'Acme' }]);
+
+    for (const orgId of [f.orgC, f.orgD]) {
+      const res = await post(f.p1.token, '/query/targets', { query: { orgId, search: f.suffix }, excluded: [], action: 'approve' });
+      expect(res.status, await res.clone().text()).toBe(403);
+      expect(await res.json()).toEqual({ error: 'Access to this organization denied' });
+    }
+  });
+
+  it('titles of another organization never appear', async () => {
+    const f = await seedTenancy();
+    const shared = `shared-${f.suffix}`;
+    const onlyB = `only-b-${f.suffix}`;
+    const onlyC = `only-c-${f.suffix}`;
+    await installTitles(f.orgA, f.deviceA, [{ name: shared, vendor: 'Acme' }]);
+    await installTitles(f.orgB, f.deviceB, [{ name: shared, vendor: 'Acme' }, { name: onlyB, vendor: 'Acme' }]);
+    await installTitles(f.orgC, f.deviceC, [{ name: shared, vendor: 'Acme' }, { name: onlyC, vendor: 'Acme' }]);
+
+    const a = await targets(f.p1.token, { query: { orgId: f.orgA, search: f.suffix }, excluded: [], action: 'approve' });
+    expect(a.eligibleIds).toEqual([{ name: shared, vendor: 'Acme' }]);
+    expect(a.eligibleCount).toBe(1);
+
+    // The same caller's other organization holds its own titles only.
+    const b = await targets(f.p1.token, { query: { orgId: f.orgB, search: f.suffix }, excluded: [], action: 'approve' });
+    expect(b.eligibleIds.map((key) => key.name).sort()).toEqual([onlyB, shared].sort());
+    expect(b.eligibleIds.map((key) => key.name)).not.toContain(onlyC);
+  });
+});
+
+// ============================================
+// 3. bulk route tenancy
+// ============================================
+
+describe('bulk route tenancy', () => {
+  it('a title installed only in organization B, sent for organization A, is NOT_FOUND and writes nothing', async () => {
+    const f = await seedTenancy();
+    const onlyB = `only-b-${f.suffix}`;
+    await installTitles(f.orgB, f.deviceB, [{ name: onlyB, vendor: 'Acme' }]);
+
+    const res = await post(f.p1.token, `/bulk?orgId=${f.orgA}`, { action: 'approve', titles: [{ name: onlyB, vendor: 'Acme' }] });
+    expect(res.status, await res.clone().text()).toBe(200);
+    const body = await res.json() as SoftwareTitleBulkResult & { policyId?: string };
+    expect(body).toMatchObject({
+      total: 1,
+      succeeded: 0,
+      unchanged: 0,
+      skipped: 1,
+      failed: 0,
+      skippedReasons: { NOT_FOUND: 1 },
+      results: [{ id: { name: onlyB, vendor: 'Acme' }, outcome: 'skipped', code: 'NOT_FOUND' }],
+    });
+    expect(body.batchId).toEqual(expect.any(String));
+    expect(body.policyId).toBeUndefined();
+
+    expect(await writtenFor(f.orgA)).toEqual(NOTHING);
+    expect(await writtenFor(f.orgB)).toEqual(NOTHING);
+  });
+
+  it('a partner-2 orgId is 403', async () => {
+    const f = await seedTenancy();
+    const title = `p2-${f.suffix}`;
+    await installTitles(f.orgC, f.deviceC, [{ name: title, vendor: 'Acme' }]);
+
+    const res = await post(f.p1.token, `/bulk?orgId=${f.orgC}`, { action: 'deny', titles: [{ name: title, vendor: 'Acme' }] });
+    expect(res.status, await res.clone().text()).toBe(403);
+    expect(await res.json()).toEqual({ error: 'Access to this organization denied' });
+    expect(await writtenFor(f.orgC)).toEqual(NOTHING);
+  });
+
+  it('a site-restricted user is refused at the site-ceiling gate', async () => {
+    const env = await setupTestEnvironment({ scope: 'organization', rolePermissions: READ_WRITE, sessionWithSecondFactor: true });
+    const device = await createDevice({ orgId: env.organization.id, siteId: env.site.id });
+    const title = `ceiling-${randomUUID().slice(0, 8)}`;
+    await installTitles(env.organization.id, device.id, [{ name: title, vendor: 'Acme' }]);
+    // Restricted to the very site that holds the device: org-wide lists are still refused.
+    await setSiteCeiling(env, [env.site.id]);
+
+    const res = await post(env.token, '/bulk', { action: 'approve', titles: [{ name: title, vendor: 'Acme' }] });
+    expect(res.status, await res.clone().text()).toBe(403);
+    expect(await res.json()).toEqual({ error: SITE_CEILING_WRITE_DENIED_MESSAGE });
+    expect(await writtenFor(env.organization.id)).toEqual(NOTHING);
+  });
+
+  it('one batch id on every audit row', async () => {
+    const f = await seedTenancy();
+    const titles = ['one', 'two', 'three'].map((n) => ({ name: `batch-${n}-${f.suffix}`, vendor: 'Acme' }));
+    await installTitles(f.orgA, f.deviceA, titles);
+
+    const res = await post(f.p1.token, `/bulk?orgId=${f.orgA}`, { action: 'approve', titles });
+    expect(res.status, await res.clone().text()).toBe(200);
+    const body = await res.json() as SoftwareTitleBulkResult & { policyId?: string };
+    expect(body).toMatchObject({ total: 3, succeeded: 3, skipped: 0, failed: 0 });
+    expect(body.policyId).toEqual(expect.any(String));
+
+    const rows = (await auditRows(f.orgA)).filter((row) => row.action === 'inventory_approve');
+    expect(rows).toHaveLength(3);
+    for (const row of rows) {
+      expect(row.policyId).toBe(body.policyId);
+      expect((row.details as { batchId?: string }).batchId).toBe(body.batchId);
+    }
+    expect(rows.map((row) => (row.details as { softwareName: string }).softwareName).sort())
+      .toEqual(titles.map((t) => t.name).sort());
+  });
+});

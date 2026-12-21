@@ -2,6 +2,7 @@ import { keepReadablePolicies } from '../services/configPolicyReadable';
 import { Hono } from 'hono';
 import { policyAwareMonitorEventLogWarnings } from '../services/monitorEventLogWarnings';
 import { monitorConversionRoutes } from './monitorDefinitions.conversion';
+import { registerMonitorDefinitionBulkRoutes } from './monitorDefinitionsBulk';
 import { z } from 'zod';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { zValidator } from '../lib/validation';
@@ -218,6 +219,10 @@ monitorDefinitionRoutes.post(
 
 // Literal conversion resource must be registered before parameterized ids.
 monitorDefinitionRoutes.route('/conversion', monitorConversionRoutes);
+
+// POST /monitor-definitions/bulk (#7947): enable, disable or delete many.
+// Literal path, registered before the parameterized ids.
+registerMonitorDefinitionBulkRoutes(monitorDefinitionRoutes);
 
 // GET /monitors/:id
 monitorDefinitionRoutes.get('/:id', requireScope('organization', 'partner', 'system'), requireAlertRead, async (c) => {

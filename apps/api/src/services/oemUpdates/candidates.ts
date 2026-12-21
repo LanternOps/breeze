@@ -115,7 +115,10 @@ export type ScheduledRunPlan = {
   notAfter: Date;
   requestedCategories: OemCategory[];
   blockedUpdateIds: string[];
-  /** False skips bios and firmware, at the seam: they need a reboot Breeze controls. */
+  /**
+   * False skips, at the seam, the lane's categories that need a reboot Breeze controls
+   * (bios and firmware; on Dell every category, so a `never` policy sends no Dell run).
+   */
   rebootControlled: boolean;
 };
 

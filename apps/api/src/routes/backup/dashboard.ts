@@ -1,3 +1,4 @@
+import { intentionalSeedStop } from '../../services/backupSeedOutcome';
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { eq, and, sql, gte, lte, inArray } from 'drizzle-orm';
@@ -28,10 +29,10 @@ import {
   type BackupFailureCategory,
   type BackupFailureCause,
 } from '@breeze/shared';
-import { getNextRun, loadJobResumedAt, loadJobWriterWaits, resolveScopedOrgId } from './helpers';
+import { backupJobColumns, backupJobWarning, getNextRun, loadJobResumedAt, loadJobWriterWaits, resolveScopedOrgId } from './helpers';
 import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
 import { BACKUP_OWN_ORG_READ } from './ownOrgRead';
-import { usageHistoryQuerySchema } from './schemas';
+import { deviceIdParamSchema, usageHistoryQuerySchema } from './schemas';
 import {
   getFirstPartyCoverageForDevices,
   getProviderAttentionItems,
@@ -46,14 +47,19 @@ import {
   type DestinationJobOutcome,
 } from '../../services/backupDestinationHealth';
 import { storedSnapshotBytesByProviderSince, sumStoredSnapshotBytes } from '../../services/backupStoredBytes';
-import { backupFailureFields } from '../../services/backupFailureSummary';
+import { backupFailureFields, HELPER_STOPPED } from '../../services/backupFailureSummary';
 
 export const dashboardRoutes = new Hono();
 
 // failureCategory and its optional finer failureCause travel together (#11768).
 function failureFields(job: { status: string; errorLog: string | null | undefined }) {
   const { category, cause } = classifyBackupFailureDetail(job);
-  return { failureCategory: category, failureCause: cause };
+  return {
+    failureCategory: category,
+    failureCause: cause,
+    errorLog: cause === 'helper_stopped' ? HELPER_STOPPED.backup : job.errorLog ?? null,
+    ...(cause === 'helper_stopped' ? { errorDetail: job.errorLog } : {}),
+  };
 }
 
 async function resolveSiteAllowedDeviceIds(orgId: string, perms: UserPermissions | undefined): Promise<string[] | null> {
@@ -166,6 +172,7 @@ async function loadDestinationEvidence(
       eq(backupConfigs.isActive, true),
       gte(backupJobs.completedAt, new Date(now.getTime() - DESTINATION_LOOKBACK_MS)),
       inArray(backupJobs.status, [...DESTINATION_TERMINAL_STATUSES]),
+      sql`NOT ${intentionalSeedStop()}`,
       jobDeviceScope,
     ));
 
@@ -254,7 +261,7 @@ async function resolveAttentionItems(
         rn: sql<number>`row_number() over (partition by ${backupJobs.deviceId} order by ${latestBackupRunWindowOrder})`.as('rn'),
       })
       .from(backupJobs)
-      .where(and(eq(backupJobs.orgId, orgId), jobDeviceScope))
+      .where(and(eq(backupJobs.orgId, orgId), jobDeviceScope, sql`NOT ${intentionalSeedStop()}`))
       .as('ranked_backup_jobs_for_attention');
 
     // The savepoint is what lets the catch below work: a failure of this read
@@ -330,7 +337,11 @@ async function resolveAttentionItems(
         // it is never the reason a device needs attention.
         // #11026: nor is a historic note that a file list did not fit in the
         // result: the list was not lost.
-        if (!reason && job.errorLog) reason = splitReparseSkipNotice(stripInlineIndexDropNote(job.errorLog).warning).diagnostic;
+        if (!reason && job.errorLog) {
+          reason = classifyBackupFailureDetail(job).cause === 'helper_stopped'
+            ? HELPER_STOPPED.backup
+            : splitReparseSkipNotice(stripInlineIndexDropNote(job.errorLog).warning).diagnostic;
+        }
       }
 
       const deviceName = latest.deviceName ?? latest.deviceHostname ?? deviceId.slice(0, 8);
@@ -405,17 +416,18 @@ async function resolveOverdueDevices(
   orgId: string,
   assignedDeviceIds: string[],
   nameByDeviceId: ReadonlyMap<string, string>,
-): Promise<Array<{ id: string; name: string; lastBackup: string | null }>> {
+): Promise<Array<{ id: string; name: string; lastBackup: string | null; seeding?: boolean }>> {
   if (assignedDeviceIds.length === 0) return [];
   const firstParty = await getFirstPartyCoverageForDevices(orgId, assignedDeviceIds);
   const provider = await getProviderCoverageForDevices(orgId, assignedDeviceIds);
-  const overdue: Array<{ id: string; name: string; lastBackup: string | null }> = [];
+  const overdue: Array<{ id: string; name: string; lastBackup: string | null; seeding?: boolean }> = [];
   for (const deviceId of assignedDeviceIds) {
     if (firstParty.get(deviceId)?.covered) continue;
     if (provider.get(deviceId)?.covered) continue;
     overdue.push({
       id: deviceId,
       name: nameByDeviceId.get(deviceId) ?? deviceId.slice(0, 8),
+      ...(firstParty.get(deviceId)?.seeding ? { seeding: true } : {}),
       lastBackup: firstParty.get(deviceId)?.lastSuccessAt ?? null,
     });
     if (overdue.length >= OVERDUE_MAX_ITEMS) break;
@@ -561,9 +573,10 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
       noSiteAllowedDevices ? Promise.resolve(0) : db
         .select({ count: sql<number>`count(*)::int` })
         .from(backupSnapshots)
-        .where(and(eq(backupSnapshots.orgId, orgId), snapshotDeviceScope))
+        .where(and(eq(backupSnapshots.orgId, orgId), snapshotDeviceScope,
+          sql`${backupSnapshots.coverageKind} is distinct from 'seed_checkpoint'`))
         .then((r) => r[0]?.count ?? 0),
-      noSiteAllowedDevices ? Promise.resolve({ completed: 0, completedWithErrors: 0, failed: 0, partial: 0, running: 0, pending: 0 }) : db
+      noSiteAllowedDevices ? Promise.resolve({ completed: 0, completedWithErrors: 0, failed: 0, partial: 0, checkpointed: 0, running: 0, pending: 0 }) : db
         .select({
           completed: sql<number>`count(*) filter (where ${backupJobs.status} = 'completed')::int`,
           // #5396: restore points that missed files under the threshold. Own
@@ -573,6 +586,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
           // #3000: without its own counter a partial job vanishes from BOTH
           // sides of the dashboard's success-rate fraction, so a device whose
           // every run is partial reads as having no runs at all.
+          checkpointed: sql<number>`count(*) filter (where ${backupJobs.status} = 'checkpointed')::int`,
           partial: sql<number>`count(*) filter (where ${backupJobs.status} = 'partial')::int`,
           running: sql<number>`count(*) filter (where ${backupJobs.status} = 'running')::int`,
           pending: sql<number>`count(*) filter (where ${backupJobs.status} = 'pending')::int`,
@@ -582,17 +596,18 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
           and(
             eq(backupJobs.orgId, orgId),
             gte(backupJobs.createdAt, dayAgo),
+            sql`NOT ${intentionalSeedStop()}`,
             jobDeviceScope
           )
         )
-        .then((r) => r[0] ?? { completed: 0, completedWithErrors: 0, failed: 0, partial: 0, running: 0, pending: 0 }),
+        .then((r) => r[0] ?? { completed: 0, completedWithErrors: 0, failed: 0, partial: 0, checkpointed: 0, running: 0, pending: 0 }),
       // Stored bytes, not the sum of logical snapshot sizes (#9631).
       noSiteAllowedDevices
         ? Promise.resolve({ totalBytes: 0, count: 0 })
         : sumStoredSnapshotBytes(and(eq(backupSnapshots.orgId, orgId), snapshotDeviceScope)),
       noSiteAllowedDevices ? Promise.resolve([]) : db
         .select({
-          job: backupJobs,
+          job: backupJobColumns(),
           deviceName: devices.displayName,
           deviceHostname: devices.hostname,
           configName: backupConfigs.name,
@@ -639,7 +654,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
   // dashboard — and must SAY it degraded, so the UI never renders "no devices
   // need backup" it cannot vouch for. There is one flag for the three reads, so
   // partial results have nothing to report them with.
-  let overdueDevices: Array<{ id: string; name: string; lastBackup: string | null }> = [];
+  let overdueDevices: Array<{ id: string; name: string; lastBackup: string | null; seeding?: boolean }> = [];
   let providerCoverage = new Map<string, { covered: boolean; health: string }>();
   let providerAttention: AttentionItem[] = [];
   let providerError = false;
@@ -671,17 +686,22 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
   const latestJobs = recentJobs.map((r) => ({
     id: r.job.id,
     type: r.job.type,
+    phaseFiles: r.job.phaseFiles ?? undefined,
+    bytesProcessed: r.job.bytesProcessed ?? undefined,
+    phase: r.job.phase ?? undefined,
+    writerWaitUntil: r.job.writerWaitUntil ?? undefined,
     deviceId: r.job.deviceId,
     deviceName: r.deviceName ?? r.deviceHostname ?? null,
     configId: r.job.configId,
     configName: r.configName ?? null,
+    ...(r.job.status === 'checkpointed' ? { coverageKind: 'seed_checkpoint' } : {}),
     status: r.job.status,
     startedAt: r.job.startedAt?.toISOString() ?? null,
     completedAt: r.job.completedAt?.toISOString() ?? null,
     createdAt: r.job.createdAt.toISOString(),
     totalSize: r.job.totalSize ?? null,
     errorCount: r.job.errorCount ?? null,
-    errorLog: r.job.errorLog ?? null,
+    warning: backupJobWarning(r.job),
     ...failureFields(r.job),
     dataAccounting: deriveBackupJobDataAccounting(r.job),
   }));
@@ -701,6 +721,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
         // Must be serialized, not just counted: the web success-rate fraction
         // reads `partial` off this object, and omitting it here silently makes
         // that fix inert while every unit test still passes (#3000).
+        ...(last24hStats.checkpointed ? { checkpointed: last24hStats.checkpointed } : {}),
         partial: last24hStats.partial,
         running: last24hStats.running,
         queued: last24hStats.pending,
@@ -732,7 +753,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
   });
 });
 
-type BackupJobRow = typeof backupJobs.$inferSelect;
+type BackupJobRow = Omit<typeof backupJobs.$inferSelect, 'seedResult'> & Pick<ActiveBackupJob, 'phase' | 'phaseFiles' | 'bytesProcessed' | 'writerWaitUntil'> & { writerPhase?: ActiveBackupJob['writerPhase'] | null };
 
 function isInFlight(status: string): status is ActiveBackupJob['status'] {
   return (IN_FLIGHT_BACKUP_JOB_STATUSES as readonly string[]).includes(status);
@@ -769,6 +790,7 @@ async function loadActiveBackupJobs(jobs: BackupJobRow[]): Promise<ActiveBackupJ
   return active.map((j) => ({
     id: j.id,
     status: j.status as ActiveBackupJob['status'],
+    seedSeriesId: j.seedSeriesId ?? null,
     backupMode: j.backupMode ?? null,
     backupType: j.backupType ?? null,
     createdAt: j.createdAt.toISOString(),
@@ -784,18 +806,22 @@ async function loadActiveBackupJobs(jobs: BackupJobRow[]): Promise<ActiveBackupJ
     lastProgressAt: j.lastProgressAt?.toISOString() ?? null,
     lastKeepaliveAt: j.lastKeepaliveAt?.toISOString() ?? null,
     resumedAt: resumedByJob.get(j.id)?.toISOString() ?? null,
-    writerWaitUntil: waitByJob.get(j.id)?.toISOString() ?? null,
+    phaseFiles: j.phaseFiles ?? undefined,
+    bytesProcessed: j.bytesProcessed ?? undefined,
+    phase: j.phase ?? undefined,
+    writerPhase: j.writerPhase ?? undefined,
+    writerWaitUntil: j.writerWaitUntil ?? waitByJob.get(j.id)?.toISOString() ?? null,
   }));
 }
 
-dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), async (c) => {
+dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zValidator('param', deviceIdParamSchema), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {
     return c.json({ error: 'orgId is required for this scope' }, 400);
   }
 
-  const deviceId = c.req.param('deviceId')!;
+  const deviceId = c.req.valid('param').deviceId;
 
   const [device] = await db
     .select({ id: devices.id, siteId: devices.siteId })
@@ -826,10 +852,10 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
   // planner handed back the OLDER run, which silently hid the VSS Status panel
   // (it renders only when the chosen lastJob carries vss_metadata).
   const jobRows = await db
-    .select()
+    .select(backupJobColumns())
     .from(backupJobs)
     .where(
-      and(eq(backupJobs.orgId, orgId), eq(backupJobs.deviceId, deviceId))
+      and(eq(backupJobs.orgId, orgId), eq(backupJobs.deviceId, deviceId), sql`NOT ${intentionalSeedStop()}`)
     )
     .orderBy(...latestBackupRunOrderBy);
 
@@ -859,6 +885,7 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
     jobs.find((j) => !isInFlight(j.status) && !isSkippedBackupMessage(j.status, j.errorLog)) ?? null;
 
   const activeJobs = await loadActiveBackupJobs(jobs);
+  const runningLastJob = lastJob?.status === 'running' ? activeJobs.find((job) => job.id === lastJob.id) : undefined;
 
   return c.json({
     data: {
@@ -870,7 +897,12 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
       lastJob: lastJob
         ? {
             id: lastJob.id,
+            ...(lastJob.status === 'checkpointed' ? { coverageKind: 'seed_checkpoint' } : {}),
             status: lastJob.status,
+            phaseFiles: runningLastJob?.phaseFiles ?? undefined,
+            bytesProcessed: runningLastJob?.bytesProcessed ?? undefined,
+            phase: runningLastJob?.phase,
+            writerWaitUntil: runningLastJob?.writerWaitUntil,
             createdAt: lastJob.createdAt.toISOString(),
             completedAt: lastJob.completedAt?.toISOString() ?? null,
             // #3027: the device tab's VSS panel keys off this. Bounded and
@@ -882,10 +914,10 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
             // #3027: the companion channel, and the ONLY one that exists for
             // the worst VSS outcome — when the shadow copy could not be created
             // at all there is no vssMetadata to send, so the degradation rides
-            // the run's warning text into error_log. Without this the device
+            // the run's warning text (error_log on older rows). Without this the device
             // tab showed a clean, green backup for a run that read every file
             // off the live volume. Already secret-redacted at write time.
-            errorLog: lastJob.errorLog ?? null,
+            warning: backupJobWarning(lastJob),
             ...failureFields(lastJob),
             dataAccounting: deriveBackupJobDataAccounting(lastJob),
           }
@@ -893,6 +925,7 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
       lastFinishedJob: lastFinishedJob
         ? {
             id: lastFinishedJob.id,
+            ...(lastFinishedJob.status === 'checkpointed' ? { coverageKind: 'seed_checkpoint' } : {}),
             status: lastFinishedJob.status,
             startedAt: lastFinishedJob.startedAt?.toISOString() ?? null,
             completedAt: lastFinishedJob.completedAt?.toISOString() ?? null,
@@ -901,7 +934,8 @@ dashboardRoutes.get('/status/:deviceId', requireOrgReadOrOwnOrgRead(BACKUP_OWN_O
         : null,
       lastSuccessAt: lastSuccess?.completedAt?.toISOString() ?? null,
       lastFailureAt: lastFailure?.completedAt?.toISOString() ?? null,
-      lastFailureError: lastFailure?.errorLog ?? null,
+      lastFailureError: lastFailureDetail?.cause === 'helper_stopped' ? HELPER_STOPPED.backup : lastFailure?.errorLog ?? null,
+      ...(lastFailureDetail?.cause === 'helper_stopped' ? { lastFailureDetail: lastFailure?.errorLog } : {}),
       lastFailureCategory: lastFailureDetail?.category ?? null,
       lastFailureCause: lastFailureDetail?.cause ?? null,
       nextScheduledAt: (() => {

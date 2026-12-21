@@ -28,14 +28,17 @@ import { suppressSecondFactorStepUpToast, useSecondFactorStepUp } from '../share
 import { formatBytes, formatTime } from './backupDashboardHelpers';
 import BareMetalRecoveryPanel from './BareMetalRecoveryPanel';
 import RestoreResultNotices, { isAdvisoryRestoreWarning } from './RestoreResultNotices';
+import { isIncomplete, recoveryOptionLabel } from './snapshotCoverage';
 import { useTranslation } from 'react-i18next';
 import MaturityBadge from '../shared/MaturityBadge';
 import { i18n } from '@/lib/i18n';
+import { DeviceCell } from '../shared/list';
 
 type RecoveryTokenStatus = 'active' | 'revoked' | 'expired' | 'used' | 'completed' | string;
 type RecoveryTokenRestoreType = 'full' | 'selective' | 'bare_metal' | string;
 
 type SnapshotSummary = {
+  coverageKind: string;
   id: string;
   label?: string | null;
   timestamp?: string | null;
@@ -603,6 +606,7 @@ export default function RecoveryBootstrapTab() {
             if (!isRecord(item) || !toText(item.id)) return null;
             return {
               id: toText(item.id),
+              coverageKind: toText(item.coverageKind),
               label: item.label == null ? null : toText(item.label),
               timestamp: item.timestamp == null ? null : toText(item.timestamp),
               size: toNumber(item.size ?? item.sizeBytes ?? item.totalBytes),
@@ -612,7 +616,9 @@ export default function RecoveryBootstrapTab() {
 
         if (cancelled) return;
         setSnapshots(nextSnapshots);
-        setCreateSnapshotId((current) => current || nextSnapshots[0]?.id || '');
+        // Even a selective recovery token grants access to the whole snapshot.
+        const eligible = nextSnapshots.filter((snapshot) => !isIncomplete(snapshot));
+        setCreateSnapshotId((current) => eligible.some((s) => s.id === current) ? current : eligible[0]?.id ?? '');
 
         const existing = readStoredTokens();
         const existingById = new Map(existing.map((item) => [item.id, item]));
@@ -774,7 +780,7 @@ export default function RecoveryBootstrapTab() {
     setErrorReasons([]);
     setTokenMessage(undefined);
 
-    if (!createSnapshotId) {
+    if (!createSnapshotId || !snapshots.some((s) => s.id === createSnapshotId && !isIncomplete(s))) {
       setError('Select a snapshot first.');
       return false;
     }
@@ -853,7 +859,7 @@ export default function RecoveryBootstrapTab() {
     } finally {
       setCreating(false);
     }
-  }, [createExpiresInHours, createRestoreType, createSnapshotId, createTargetConfig, upsertToken, runWithSecondFactor]);
+  }, [snapshots, createExpiresInHours, createRestoreType, createSnapshotId, createTargetConfig, upsertToken, runWithSecondFactor]);
 
   const { run: runWithStepUp } = unattestedStepUp;
   const handleCreateToken = useCallback(
@@ -1215,8 +1221,9 @@ export default function RecoveryBootstrapTab() {
                     <option value="">{t('recoveryBootstrapTab.noSnapshotsAvailable')}</option>
                   ) : (
                     snapshots.map((snapshot) => (
-                      <option key={snapshot.id} value={snapshot.id}>
-                        {snapshot.label ?? snapshot.id}
+                      <option key={snapshot.id} value={snapshot.id} disabled={isIncomplete(snapshot)}
+                        data-testid={isIncomplete(snapshot) ? 'bootstrap-incomplete-backup' : undefined}>
+                        {recoveryOptionLabel(t, snapshot, snapshot.label ?? snapshot.id)}
                       </option>
                     ))
                   )}
@@ -1272,7 +1279,7 @@ export default function RecoveryBootstrapTab() {
               <button
                 type="button"
                 onClick={() => void handleCreateToken()}
-                disabled={creating || snapshots.length === 0}
+                disabled={creating || snapshots.length === 0 || !createSnapshotId}
                 className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
               >
                 {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
@@ -1785,9 +1792,16 @@ export default function RecoveryBootstrapTab() {
                           <td className="py-3 pr-4">
                             <div className="space-y-1">
                               <p className="font-mono text-xs text-foreground">{token.id}</p>
-                              <p className="text-xs text-muted-foreground">
-                                {token.deviceId ?? '-'}
-                              </p>
+                              {token.deviceId ? (
+                                // Sized and toned like the id line it sits in.
+                                <DeviceCell
+                                  device={{ id: token.deviceId, name: token.deviceName ?? token.deviceId }}
+                                  showOrg={false}
+                                  className="[&_.text-sm]:text-xs [&_.text-sm]:font-normal [&_a]:text-muted-foreground"
+                                />
+                              ) : (
+                                <p className="text-xs text-muted-foreground">-</p>
+                              )}
                             </div>
                           </td>
                           <td className="py-3 pr-4">

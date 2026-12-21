@@ -38,6 +38,7 @@ import { listWebhookDeliveries } from '../services/flows/webhook/deliveries';
 import { runBodiesRestricted } from '../services/flows/runBodyAccess';
 import { registerFlowLimitsRoutes } from './flowLimits';
 import { flowConversionRoutes } from './flowConversions';
+import { registerFlowBulkRoutes } from './flowsBulk';
 
 export const flowsRoutes = new Hono();
 
@@ -58,6 +59,10 @@ registerFlowLimitsRoutes(flowsRoutes);
 // W06 (#5221): legacy Job → flow conversions. Mounted before `/:id` for the
 // same reason; inherits the auth, kill switch and automations.read above.
 flowsRoutes.route('/conversions', flowConversionRoutes);
+
+// #7947 W6a: POST /bulk (enable, disable, delete draft on many flows). A
+// literal path, registered before every `/:id` route for the same reason.
+registerFlowBulkRoutes(flowsRoutes);
 
 // ── Flows completion W01b (#12435): REST drafts ────────────────────────────
 // POST / and PUT /:id over the same `saveDraftFlow` the draft_flow tool calls;

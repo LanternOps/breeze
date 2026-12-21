@@ -6,6 +6,7 @@ const state = vi.hoisted(() => ({
   command: null as Record<string, unknown> | null,
   device: null as Record<string, unknown> | null,
   status: null as Record<string, unknown> | null,
+  newerFlashRun: null as Record<string, unknown> | null,
   updates: [] as Array<Record<string, unknown>>,
   inserts: [] as Array<Record<string, unknown>>,
   failReads: false,
@@ -29,6 +30,7 @@ vi.mock('../../db', () => {
   return {
     db: {
       select: vi.fn((shape: Record<string, unknown>) => {
+        if ('newerFlashRunId' in shape) return chain(() => (state.newerFlashRun ? [state.newerFlashRun] : []));
         if ('type' in shape) return chain(() => (state.command ? [state.command] : []));
         if ('hardwareModel' in shape) return chain(() => (state.device ? [state.device] : []));
         return chain(() => (state.status ? [state.status] : []));
@@ -130,6 +132,7 @@ beforeEach(() => {
   state.command = { id: COMMAND_ID, deviceId: DEVICE_ID, type: 'oem_update_run', payload: { categories: ['bios'] } };
   state.device = { orgId: ORG_ID, hardwareModel: 'Latitude 7420', hardwareBiosVersion: '1.20.0' };
   state.status = statusRow();
+  state.newerFlashRun = null;
   state.updates = [];
   state.inserts = [];
   state.failReads = false;
@@ -438,8 +441,9 @@ describe('applyOemUpdateVerification', () => {
     expect(state.updates).toHaveLength(1);
   });
 
-  it('a report for a run that is not the current one is ignored', async () => {
+  it('a report for a run that is not the current one, and staged nothing, is ignored', async () => {
     state.status = statusRow({ lastCommandId: '99999999-9999-4999-8999-999999999999' });
+    state.command = { ...state.command!, payload: { categories: ['driver'] } };
     await expect(verify()).resolves.toBe(false);
     expect(state.updates).toEqual([]);
     expect(emitProtectionStillSuspendedAlert).not.toHaveBeenCalled();
@@ -448,6 +452,126 @@ describe('applyOemUpdateVerification', () => {
   it('a report with no status row is ignored', async () => {
     state.status = null;
     await expect(verify()).resolves.toBe(false);
+  });
+
+  // #14541 item 5. In the lab a later run (an application run refused with exit 5)
+  // became current before the device restarted, and the BIOS run's report was
+  // dropped: no version-after, no BitLocker-after, the return deadline left set.
+  describe('a report for the run that staged the update, after a later run became current', () => {
+    const LATER_RUN = '99999999-9999-4999-8999-999999999999';
+    beforeEach(() => {
+      state.status = statusRow({
+        lastCommandId: LATER_RUN, biosVersionBefore: '1.17.0', returnDeadlineAt: new Date(), rebootPendingSince: new Date(),
+      });
+      state.command = {
+        id: COMMAND_ID, deviceId: DEVICE_ID, type: 'oem_update_run', payload: { categories: ['bios'] },
+        createdAt: new Date('2026-12-19T09:27:00Z'), result: null,
+      };
+    });
+
+    it('records version-after and BitLocker-after and clears the return deadline', async () => {
+      await expect(verify({ biosVersionAfter: '1.32.0' })).resolves.toBe(true);
+      expect(state.updates).toHaveLength(1);
+      expect(state.updates[0]).toMatchObject({
+        bitlockerAfter: 'on', biosVersionAfter: '1.32.0', returnDeadlineAt: null, notReturnedAlertedAt: null,
+      });
+      expect(state.updates[0]!.verifiedAt).toBeInstanceOf(Date);
+      expect(resolveReturnedDeviceAlerts).toHaveBeenCalledWith([DEVICE_ID]);
+    });
+
+    it("leaves the later run's reboot clock to that run", async () => {
+      await verify({ biosVersionAfter: '1.32.0' });
+      expect(state.updates[0]).not.toHaveProperty('rebootRequired');
+      expect(state.updates[0]).not.toHaveProperty('rebootPendingSince');
+      expect(state.updates[0]).not.toHaveProperty('lastOutcome');
+    });
+
+    it('is ignored when a newer BIOS or firmware run owns the monitor', async () => {
+      state.newerFlashRun = { newerFlashRunId: LATER_RUN };
+      await expect(verify()).resolves.toBe(false);
+      expect(state.updates).toEqual([]);
+    });
+
+    it('is ignored for a run that asked for no BIOS or firmware', async () => {
+      state.command = { ...state.command!, payload: { categories: ['driver'] } };
+      await expect(verify()).resolves.toBe(false);
+      expect(state.updates).toEqual([]);
+    });
+
+    it("is ignored for another device's command, or one that is not a vendor run", async () => {
+      state.command = { ...state.command!, deviceId: OTHER_DEVICE_ID };
+      await expect(verify()).resolves.toBe(false);
+      state.command = { ...state.command!, deviceId: DEVICE_ID, type: 'run_script' };
+      await expect(verify()).resolves.toBe(false);
+      expect(state.updates).toEqual([]);
+    });
+  });
+
+  // #14541 item 9. The lab BIOS run staged 1.32.0, restarted, came back on 1.17.0
+  // and read as a success.
+  describe('a BIOS version unchanged by the restart', () => {
+    const stored = (items: unknown[], over: Record<string, unknown> = {}) => ({
+      status: 'completed',
+      exitCode: 0,
+      stdout: JSON.stringify(goodResult({ outcome: 'success_reboot_required', rebootRequired: true, items, ...over })),
+    });
+    const biosItem = { title: 'Dell OptiPlex 7060 System BIOS', category: 'bios', version: '1.32.0', result: 'installed' };
+    const commandResult = () => {
+      const write = state.updates.find((u) => 'result' in u);
+      return write ? JSON.parse((write.result as { stdout: string }).stdout) : null;
+    };
+
+    beforeEach(() => {
+      state.device = { orgId: ORG_ID, hardwareModel: 'OptiPlex 7060', hardwareBiosVersion: '1.17.0' };
+      state.status = statusRow({ biosVersionBefore: '1.17.0', returnDeadlineAt: new Date() });
+      state.command = {
+        id: COMMAND_ID, deviceId: DEVICE_ID, type: 'oem_update_run', payload: { categories: ['bios'] },
+        createdAt: new Date('2026-12-19T09:27:00Z'), result: stored([biosItem]),
+      };
+    });
+
+    it('fails the run\'s BIOS item with a reason that names the display on an OptiPlex 7060', async () => {
+      await expect(verify({ biosVersionAfter: '1.17.0' })).resolves.toBe(true);
+      const rewritten = commandResult();
+      expect(rewritten).not.toBeNull();
+      expect(rewritten.items).toEqual([{ ...biosItem, result: 'failed' }]);
+      expect(rewritten.outcome).toBe('failed');
+      expect(rewritten.errorCode).toBe('bios_unchanged_needs_display');
+      const statusWrite = state.updates.find((u) => 'lastOutcome' in u);
+      expect(statusWrite).toMatchObject({
+        lastOutcome: 'failed', lastErrorCode: 'bios_unchanged_needs_display', installedCount: 0, failedCount: 1,
+      });
+    });
+
+    it('gives the plain reason on other models', async () => {
+      state.device = { orgId: ORG_ID, hardwareModel: 'Latitude 7420', hardwareBiosVersion: '1.17.0' };
+      await verify({ biosVersionAfter: '1.17.0' });
+      expect(commandResult().errorCode).toBe('bios_unchanged_after_restart');
+    });
+
+    it('rewrites only the run\'s history when a later run is current', async () => {
+      state.status = statusRow({ lastCommandId: '99999999-9999-4999-8999-999999999999', biosVersionBefore: '1.17.0' });
+      await verify({ biosVersionAfter: '1.17.0' });
+      expect(commandResult().outcome).toBe('failed');
+      expect(state.updates.some((u) => 'lastOutcome' in u)).toBe(false);
+    });
+
+    it('changes nothing when the version changed', async () => {
+      await verify({ biosVersionAfter: '1.32.0' });
+      expect(commandResult()).toBeNull();
+      expect(state.updates.some((u) => 'lastOutcome' in u)).toBe(false);
+    });
+
+    it('does not judge from the inventory when the agent read no version after the restart', async () => {
+      await verify({ biosVersionAfter: null });
+      expect(commandResult()).toBeNull();
+    });
+
+    it('changes nothing for a run that reported no installed BIOS item', async () => {
+      state.command = { ...state.command!, result: stored([{ ...biosItem, category: 'driver' }]) };
+      await verify({ biosVersionAfter: '1.17.0' });
+      expect(commandResult()).toBeNull();
+    });
   });
 });
 
@@ -482,6 +606,25 @@ describe('reboot when finished (#11065 W04)', () => {
       source: 'oem_updates',
       commitBeforeDelivery: true,
     });
+  });
+
+  // #13202: the device's patch policy suspends BitLocker before restarts and
+  // its agent is too old to: an expected outcome, not a tracker event.
+  it('a restart the BitLocker policy kept back does not reach Sentry', async () => {
+    whenFinished();
+    vi.mocked(executeReboot).mockResolvedValue({
+      success: false, error: 'agent too old', refusal: 'bitlocker_agent_too_old',
+    });
+    await applied(needsReboot());
+    expect(executeReboot).toHaveBeenCalledTimes(1);
+    expect(captureException).not.toHaveBeenCalled();
+  });
+
+  it('any other refused restart still reaches Sentry', async () => {
+    whenFinished();
+    vi.mocked(executeReboot).mockResolvedValue({ success: false, error: 'trust denied', refusal: 'trust_denied' });
+    await applied(needsReboot());
+    expect(captureException).toHaveBeenCalledTimes(1);
   });
 
   it('waits for the result to commit: the reboot never rides the result transaction', async () => {

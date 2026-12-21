@@ -1,0 +1,591 @@
+package backup
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"iter"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/breeze-rmm/agent/internal/backup/extsort"
+	"github.com/breeze-rmm/agent/internal/backup/providers"
+)
+
+const checkpointKind = "seed_checkpoint"
+const coverageSampleLimit = 2000
+
+// SeedCoverage is part of the attested manifest. Arrays are bounded samples.
+type SeedCoverage struct {
+	SeriesID              *string           `json:"seriesId"`
+	Ordinal               int               `json:"ordinal"`
+	CaptureStartedAt      time.Time         `json:"captureStartedAt"`
+	CaptureEndedAt        time.Time         `json:"captureEndedAt"`
+	CutoffAt              *time.Time        `json:"cutoffAt,omitempty"`
+	InventoryComplete     bool              `json:"inventoryComplete"`
+	PendingRoots          []string          `json:"pendingRoots"`
+	PendingRootsTruncated bool              `json:"pendingRootsTruncated"`
+	UnknownSubtrees       []string          `json:"unknownSubtrees"`
+	RootViews             map[string]string `json:"rootViews"`
+	Outstanding           []SeedOutstanding `json:"outstanding"`
+}
+
+type SeedOutstanding struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
+}
+
+type seedOutcomes struct{ Carried, Replaced, DroppedByFilter, DroppedDeleted int64 }
+
+type seedCheckpoint struct {
+	permissionRows        *extsort.Sorter
+	permissions           *sdTable
+	missingPriorSD        bool
+	keptSD, mergeOverflow int
+
+	spool        *extsort.Dir
+	sortBudget   int
+	reconcile    *seedReconcile
+	dispatch     *seedDispatch
+	crashes      *seedCrashes
+	replay       *journalSpool
+	closeCrashes func() error
+	state        *os.Root
+	entries      *extsort.Sorter
+	roots        []string
+	liveRoots    map[string]string
+	pendingSeen  map[string]struct{}
+	exclude      *excludeMatcher
+	outcomes     seedOutcomes
+	coverage     SeedCoverage
+	committed    int
+	stop         error
+
+	// Full counts, independent of the bounded manifest samples.
+	inventoried, inventoryBytes    int64
+	filesCoveredOnly               int64
+	unknownCount, outstandingCount int64
+}
+
+func newSeedCheckpoint(dir *extsort.Dir, budget int, roots, excludes []string) *seedCheckpoint {
+	c := &seedCheckpoint{spool: dir, sortBudget: joinSortBudget(budget), entries: dir.New(joinSortBudget(budget), checkpointLess), roots: roots, exclude: newExcludeMatcher(excludes)}
+	c.coverage = SeedCoverage{RootViews: map[string]string{}, PendingRoots: []string{}, UnknownSubtrees: []string{}, Outstanding: []SeedOutstanding{}}
+	c.pendingSeen = make(map[string]struct{})
+	c.liveRoots = make(map[string]string, len(roots))
+	for i, root := range roots {
+		label := fmt.Sprintf("path_%d", i)
+		c.coverage.RootViews[label] = "shadow"
+		c.liveRoots[label] = root
+	}
+	return c
+}
+
+func seedBudgetStop(err error) bool {
+	return errors.Is(err, providers.ErrSeedCallsLimit) || errors.Is(err, providers.ErrSeedObjectsLimit)
+}
+
+// Both inputs use a length-prefixed live key, ordinal, length-prefixed
+// object key and JSON. Never sort by escaped JSON or by a VSS device name.
+func checkpointLess(a, b []byte) bool {
+	ka, kb := walkKey(a), walkKey(b)
+	if !bytes.Equal(ka, kb) {
+		return bytes.Compare(ka, kb) < 0
+	}
+	return bytes.Compare(walkKey(a[12+len(ka):]), walkKey(b[12+len(kb):])) < 0
+}
+
+func decodeCheckpoint(record []byte) (SnapshotFile, uint64, error) {
+	var f SnapshotFile
+	key := walkKey(record)
+	if key == nil || len(record) < 12+len(key) {
+		return f, 0, errInvalidWalkRecord
+	}
+	n := walkOrder.Uint64(record[4+len(key):])
+	tail := record[12+len(key):]
+	obj := walkKey(tail)
+	if obj == nil {
+		return f, 0, errInvalidWalkRecord
+	}
+	if err := json.Unmarshal(tail[4+len(obj):], &f); err != nil {
+		return f, 0, err
+	}
+	if len(key) == 0 || string(obj) != f.BackupPath || string(key) != journalEntryKey(f) {
+		return f, 0, errInvalidWalkRecord
+	}
+	return f, n, nil
+}
+
+// Failed attempts participate only in incomplete-path accounting. They
+// cannot displace an entry, even if they sort before a successful retry.
+func (c *seedCheckpoint) add(f SnapshotFile, failed bool) error {
+	raw, err := json.Marshal(f)
+	if err != nil {
+		return err
+	}
+	var flag uint64
+	if failed || f.HasContent() && f.BackupPath == "" {
+		flag = 1
+	} else {
+		c.committed++
+	}
+	record := walkOrder.AppendUint64(spoolKey(journalEntryKey(f)), flag)
+	record = append(record, spoolKey(f.BackupPath)...)
+	return c.entries.Add(append(record, raw...))
+}
+
+// Older manifests have no explicit root. With overlapping roots, drop
+// an ambiguous carry only if every possible membership is excluded.
+func (c *seedCheckpoint) excluded(key, label string) bool {
+	if c.exclude == nil {
+		return false
+	}
+	matched := false
+	for i, root := range c.roots {
+		if label != "" && label != fmt.Sprintf("path_%d", i) {
+			continue
+		}
+		rel, err := filepath.Rel(root, key)
+		if err != nil || !filepath.IsLocal(rel) {
+			continue
+		}
+		if rel == "." {
+			rel = filepath.Base(key)
+		}
+		rel = filepath.ToSlash(rel)
+		for rel != "." && !c.exclude.matches(rel) {
+			parent := path.Dir(rel)
+			if parent == rel {
+				return false
+			}
+			rel = parent
+		}
+		if rel == "." {
+			return false
+		}
+		matched = true
+	}
+	return matched
+}
+
+func junctionKey(j SnapshotJunction) string {
+	if j.OriginalPath != "" {
+		return j.OriginalPath
+	}
+	return j.SourcePath
+}
+
+func (c *seedCheckpoint) junctions(old, current []SnapshotJunction) []SnapshotJunction {
+	all := append(slices.Clone(old), current...)
+	slices.SortStableFunc(all, func(a, b SnapshotJunction) int { return strings.Compare(junctionKey(a), junctionKey(b)) })
+	out := all[:0]
+	for _, j := range all {
+		key := junctionKey(j)
+		if c.excluded(key, "") {
+			continue
+		}
+		if len(out) > 0 && junctionKey(out[len(out)-1]) == key {
+			out[len(out)-1] = j
+		} else {
+			out = append(out, j)
+		}
+	}
+	return out
+}
+
+// A seed skips covered names before upload decisions. Join the walk's
+// current permissions back to unchanged carries by live path, including
+// across VSS sessions. Spill paths and slots, never a map per file.
+func (c *seedCheckpoint) recordPermissions(f backupFile) error {
+	row := backupFile{snapshotPath: journalLookupKey(f), kind: f.kind, size: f.size, modTime: f.modTime}
+	// The unsigned walk ordinal represents sdOverflow as all ones.
+	raw, err := encodeWalkRecord(row, uint64(c.permissions.index(f.sd)))
+	if err != nil {
+		return err
+	}
+	return c.permissionRows.Add(raw)
+}
+
+func (c *seedCheckpoint) drainPermissions(visit func(SnapshotFile) error) error {
+	return c.permissionRows.Drain(func(raw []byte) error {
+		row, slot, err := decodeWalkRecord(raw)
+		if err != nil || slot != ^uint64(0) && slot > uint64(len(c.permissions.blobs)) {
+			return errInvalidWalkRecord
+		}
+		return visit(SnapshotFile{SourcePath: row.snapshotPath, Kind: row.kind, Size: row.size, ModTime: row.modTime, SDIndex: int(slot)})
+	})
+}
+
+// Match restore metadata, independent of shadow paths and descriptor table order.
+// A fresh object with the same digest also represents the same file contents.
+func sameReconcileEntry(old, f SnapshotFile, prior, merged []string) bool {
+	if old.Kind != f.Kind || old.LinkTarget != f.LinkTarget || old.Size != f.Size ||
+		!old.ModTime.Equal(f.ModTime) || old.Mode != f.Mode || old.ModeBits != f.ModeBits ||
+		old.WinAttrs != f.WinAttrs || old.Volatile != f.Volatile || old.Placeholder != f.Placeholder ||
+		old.Checksum != f.Checksum || old.BackupPath != f.BackupPath && f.Checksum == "" {
+		return false
+	}
+	if old.Owner != f.Owner && (old.Owner == nil || f.Owner == nil || *old.Owner != *f.Owner) {
+		return false
+	}
+	if old.SDIndex <= 0 || f.SDIndex <= 0 {
+		return old.SDIndex == f.SDIndex
+	}
+	return old.SDIndex <= len(prior) && f.SDIndex <= len(merged) && prior[old.SDIndex-1] == merged[f.SDIndex-1]
+}
+
+func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot, slice *sdTable, sink *manifestSink, result *streamResult) (err error) {
+	var prior Snapshot
+	if base != nil {
+		if !base.checkpoint || base.metadata == nil {
+			return errors.New("base_unavailable: missing checkpoint metadata")
+		}
+		prior = *base.metadata
+	}
+	var lookup func(string) (byte, error)
+	if c.reconcile != nil && c.coverage.InventoryComplete {
+		if err := c.matchProtected(ctx, base, prior.Junctions); err != nil {
+			return err
+		}
+		prior.Junctions, err = c.reconcile.unknownJunctions(ctx, prior.Junctions)
+		if err != nil {
+			return err
+		}
+		var done func()
+		lookup, done = c.reconcile.presence(ctx)
+		defer done()
+	}
+	s.Junctions = c.junctions(prior.Junctions, s.Junctions)
+	s.CoverageKind, s.Coverage = checkpointKind, &c.coverage
+	closing := c.reconcile != nil && c.coverage.InventoryComplete && c.stop == nil && !c.reconcile.pending
+	if closing {
+		s.CoverageKind = selectionComplete
+	}
+	var current func(string) (*SnapshotFile, error)
+	if c.permissionRows != nil {
+		var done func(*error)
+		current, done = orderedMatch(ctx, c.drainPermissions, journalEntryKey)
+		defer done(&err)
+	}
+	// Walk join, slice and merged tables can hold 3 x 32 MiB raw.
+	// With capped prior and output base64 tables (up to 42.84 MiB each),
+	// descriptor payload stays below 182 MiB, excluding container overhead,
+	// transient encoding buffers and the per-entry slots in the walk spool.
+	table := newFileSDTable()
+	var merged []string
+	var replacement SnapshotFile
+	emit := func(f SnapshotFile, carried bool, previous *SnapshotFile) error {
+		kept := false
+		source := slice
+		if carried {
+			source = nil
+		}
+		if carried && current != nil {
+			row, err := current(journalEntryKey(f))
+			if err != nil {
+				return err
+			}
+			// Never attach permissions from a replacement to older content.
+			if row != nil && row.Kind == f.Kind && (f.Kind == KindDir || row.Size == f.Size && row.ModTime.Equal(f.ModTime)) {
+				if row.SDIndex > 0 {
+					source = c.permissions
+					f.SDIndex = row.SDIndex
+				} else if f.SDIndex > 0 {
+					kept = true
+				} else if row.SDIndex == sdOverflow {
+					f.SDIndex = sdOverflow
+				}
+			}
+		}
+		// Reconcile emits unchanged references as slice rows, not carries.
+		if previous != nil && f.SDIndex <= 0 && previous.SDIndex != 0 && f.Kind == previous.Kind &&
+			(f.Kind == KindDir || f.BackupPath == previous.BackupPath && f.Size == previous.Size && f.ModTime.Equal(previous.ModTime)) {
+			source = nil
+			f.SDIndex = previous.SDIndex
+			if f.SDIndex > 0 {
+				kept = true
+			}
+		}
+		if source == nil && f.SDIndex == 0 && (f.HasContent() || f.Kind == KindDir) {
+			c.missingPriorSD = true
+		}
+		if f.SDIndex != 0 && f.SDIndex != sdOverflow {
+			i := f.SDIndex - 1
+			var sd []byte
+			if source == nil {
+				if i < 0 || i >= len(prior.SecurityDescriptors) {
+					return errors.New("invalid carried descriptor index")
+				}
+				var err error
+				sd, err = base64.StdEncoding.DecodeString(prior.SecurityDescriptors[i])
+				if err != nil || len(sd) == 0 {
+					return errors.New("invalid carried descriptor")
+				}
+			} else {
+				if i < 0 || i >= len(source.blobs) {
+					return errors.New("invalid slice descriptor index")
+				}
+				sd = source.blobs[i]
+			}
+			f.SDIndex = table.index(sd)
+			// Encode each new slot once for both comparison and manifest output.
+			if f.SDIndex > len(merged) {
+				merged = append(merged, base64.StdEncoding.EncodeToString(sd))
+			}
+			if kept && f.SDIndex > 0 {
+				c.keptSD++
+			}
+		}
+		replacement = f
+		if result.observe != nil {
+			result.observe(f)
+		}
+		if f.CapturedLive || f.SourcePath == journalEntryKey(f) {
+			if _, known := c.coverage.RootViews[f.SeedRoot]; known {
+				c.coverage.RootViews[f.SeedRoot] = "live"
+			} else {
+				for i, root := range c.roots {
+					if rel, err := filepath.Rel(root, journalEntryKey(f)); err == nil && filepath.IsLocal(rel) {
+						c.coverage.RootViews[fmt.Sprintf("path_%d", i)] = "live"
+					}
+				}
+			}
+		}
+		if f.Volatile {
+			s.VolatileFiles++
+		}
+		if snapshotNeedsFidelityFormat([]SnapshotFile{f}) {
+			s.FormatVersion = manifestFormatFidelity
+		}
+		if f.HasContent() && isReferenceEntry(f, s.ID) {
+			result.references++
+			result.referencedBytes += f.Size
+		}
+		if f.Kind != KindDir {
+			c.filesCoveredOnly++
+		}
+		s.Size += f.Size
+		if c.reconcile != nil && !carried {
+			c.reconcile.protected += f.Size
+		}
+		if closing {
+			return c.stageClosing(f)
+		}
+		return sink.Append(f)
+	}
+
+	// Pull just one base row ahead. Drain every ordinal, including duplicates
+	// and entries that ordinary incremental dedupe would omit as tainted.
+	var readErr error
+	var tainted bool
+	next, stop := iter.Pull(func(yield func(SnapshotFile) bool) {
+		if base == nil {
+			return
+		}
+		readErr = base.entries.Drain(func(raw []byte) error {
+			if ctx.Err() != nil {
+				return errBackupStopped
+			}
+			f, n, err := decodeCheckpoint(raw)
+			if err != nil {
+				return err
+			}
+			if n >= base.count {
+				return errInvalidWalkRecord
+			}
+			// Filter before matching so even a run of excluded duplicates
+			// cannot hide a new entry or suppress its incomplete record.
+			if c.excluded(journalEntryKey(f), f.SeedRoot) {
+				c.outcomes.DroppedByFilter++
+				return nil
+			}
+			tainted = base.tainted.has(n)
+			if !yield(f) {
+				return errBackupStopped
+			}
+			return nil
+		})
+	})
+	defer stop()
+	held, ok := next()
+	var replaced string
+	advance := func() error {
+		key := journalEntryKey(held)
+		kind := walkedPath
+		if lookup != nil {
+			var err error
+			kind, err = lookup(key)
+			if err != nil {
+				return err
+			}
+		}
+		switch {
+		case key == replaced && replaced != "" && c.reconcile != nil && sameReconcileEntry(held, replacement, prior.SecurityDescriptors, merged):
+			c.outcomes.Carried++
+		case key == replaced && replaced != "" || kind == implicitDir:
+			c.outcomes.Replaced++
+		case kind == absentPath:
+			c.outcomes.DroppedDeleted++
+		default:
+			if err := emit(held, true, nil); err != nil {
+				return err
+			}
+			c.outcomes.Carried++
+		}
+		held, ok = next()
+		return readErr
+	}
+	var failedKey string
+	var failures int
+	flushFailures := func() {
+		s.IncompleteFiles += failures
+		for ; failures > 0 && len(s.IncompleteFilePaths) < maxManifestIncompletePaths; failures-- {
+			s.IncompleteFilePaths = append(s.IncompleteFilePaths, failedKey)
+		}
+		failures = 0
+	}
+	var cleanMatch func(string) (*SnapshotFile, error)
+	var finishMatch func(*error)
+	defer func() {
+		if finishMatch != nil {
+			finishMatch(&err)
+		}
+	}()
+	err = c.entries.Drain(func(raw []byte) error {
+		if ctx.Err() != nil {
+			return errBackupStopped
+		}
+		f, failed, err := decodeCheckpoint(raw)
+		if err != nil {
+			return err
+		}
+		key := journalEntryKey(f)
+		if failedKey != key {
+			flushFailures()
+			failedKey = key
+		}
+		for ok && journalEntryKey(held) < key {
+			if err := advance(); err != nil {
+				return err
+			}
+		}
+		if readErr != nil {
+			return readErr
+		}
+		// Coverage skips tainted objects. Carry them if necessary, but
+		// never let one suppress a retry, even a volatile upload.
+		match := ok && journalEntryKey(held) == key
+		if match && tainted && (failed != 0 || f.Volatile || f.Placeholder) {
+			// Object order can put a tainted duplicate before a clean one.
+			// Open a coverage cursor only on this rare path, keeping the
+			// carry cursor intact even for arbitrarily large groups.
+			if cleanMatch == nil {
+				coverage := *base
+				coverage.excluded = c.excluded
+				cleanMatch, finishMatch = orderedMatch(ctx, coverage.Drain, journalEntryKey)
+			}
+			clean, err := cleanMatch(key)
+			if err != nil {
+				return err
+			}
+			match = clean != nil
+		}
+		if failed != 0 {
+			if !match && replaced != key {
+				failures++
+			}
+			return nil
+		}
+		if match && (f.Volatile || f.Placeholder) {
+			return nil
+		}
+		replaced = key
+		failures = 0
+		if match && c.reconcile != nil {
+			return emit(f, false, &held)
+		}
+		return emit(f, false, nil)
+	})
+	if err != nil {
+		return err
+	}
+	flushFailures()
+	for ok {
+		if err := advance(); err != nil {
+			return err
+		}
+	}
+	if readErr != nil {
+		return readErr
+	}
+	o := c.outcomes
+	if base != nil && uint64(o.Carried+o.Replaced+o.DroppedByFilter+o.DroppedDeleted) != base.count {
+		return errors.New("checkpoint base entry count mismatch")
+	}
+	c.mergeOverflow = table.overflow
+	s.SecurityDescriptors = merged
+	if closing {
+		return c.reconcile.emit(ctx, sink)
+	}
+	return nil
+}
+
+func (c *seedCheckpoint) liveDirectory(name string) string {
+	label, rel, _ := strings.Cut(name, "/")
+	root := c.liveRoots[label]
+	if root == "" || rel != "" && !filepath.IsLocal(filepath.FromSlash(rel)) {
+		return ""
+	}
+	return filepath.Join(root, filepath.FromSlash(rel))
+}
+
+func (c *seedCheckpoint) pending(file backupFile) {
+	if c.reconcile != nil {
+		c.reconcile.pending = true
+		c.reconcile.remaining += max(0, file.size)
+	}
+	if c.coverage.PendingRootsTruncated {
+		return
+	}
+	dir := path.Dir(filepath.ToSlash(file.snapshotPath))
+	parts := strings.SplitN(dir, "/", 4)
+	dir = c.liveDirectory(strings.Join(parts[:min(3, len(parts))], "/"))
+	if dir == "" {
+		return
+	}
+	if dir == journalLookupKey(file) { // A single-file root has no directory label of its own.
+		dir = filepath.Dir(dir)
+	}
+	if _, seen := c.pendingSeen[dir]; seen {
+		return
+	}
+	if len(c.coverage.PendingRoots) == coverageSampleLimit {
+		c.coverage.PendingRootsTruncated = true
+		return
+	}
+	c.pendingSeen[dir] = struct{}{}
+	c.coverage.PendingRoots = append(c.coverage.PendingRoots, dir)
+}
+
+// A replay holds one receipt per live key. Reuse it only for the root
+// that wrote it. Earlier journals without a label need an exact key match.
+func (s *decisionSpool) seedReceiptMatches(file backupFile, line journalEntryLine) bool {
+	if line.SeedRoot == "" {
+		return s.natural(file) == line.BackupPath
+	}
+	root, _, _ := strings.Cut(file.snapshotPath, "/")
+	return root == line.SeedRoot
+}
+
+func stampSeedEntry(entry *SnapshotFile, file backupFile) {
+	entry.SeedRoot, _, _ = strings.Cut(file.snapshotPath, "/")
+	// On resume the receipt describes the capture, even if today's walk
+	// has switched between a shadow copy and the live tree.
+	entry.CapturedLive = entry.OriginalPath == ""
+}

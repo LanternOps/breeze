@@ -229,6 +229,12 @@ const LIVE_ONLY: readonly string[] = [
   // barrier (commandClaimEligibility.ts), so a reboot held by in-flight work
   // expires visibly instead of firing late.
   C.FORCE_REBOOT,
+  // #14375: Lock a device's signed-in session. A lock that reaches a laptop
+  // hours later locks whoever is signed in by then, so it waits 15 minutes
+  // (the route caps it there: services/deviceLock.ts) and then expires; the
+  // claim never takes it past that deadline and the reaper records it. Not a
+  // power-state change, so it is NOT in the power-state barrier.
+  'lock',
 ];
 
 /**
@@ -283,6 +289,7 @@ const EXTRA_ROUTE_TYPES: readonly string[] = [
   'reboot',
   'shutdown',
   'reboot_safe_mode',
+  'lock',
   'schedule_reboot',
   'update',
   'set_auto_update',
@@ -312,7 +319,10 @@ const STANDARD_REVIEWED: readonly string[] = [
   C.CIS_BENCHMARK,
   C.APPLY_CIS_REMEDIATION,
   C.PATCH_SCAN,
+  // #14130: a re-check queues like a scan; a repair like an install.
+  C.VERIFY_PACKAGES,
   C.INSTALL_PATCHES,
+  C.REPAIR_PACKAGE,
   C.ROLLBACK_PATCHES,
   C.SECURITY_SCAN,
   C.SECURITY_THREAT_QUARANTINE,

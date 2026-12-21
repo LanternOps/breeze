@@ -217,6 +217,8 @@ Open the policy and pick the feature you want to configure in the feature list o
 
 There is no auto-approve setting on this tab. Patch approval — automatic approval, severities, deferral days and per-application rules — is configured only on the [update ring](/features/update-rings/) the policy links to.
 
+From v0.133.0 the patch settings can also suspend BitLocker on Windows devices before each restart Breeze sends (`rebootSuspendBitLocker`, off by default). It is the **Suspend BitLocker before restart** switch in the restart section of this tab. Turning it on, and assigning or activating a policy that has it on, or basing a new policy on one, needs `devices:execute` and MFA. See [Suspending BitLocker before a restart](/features/patch-management/#suspending-bitlocker-before-a-restart).
+
 Patch Management is available on partner-wide (all organizations) policies — an [update ring](/features/update-rings/) can be linked directly, and the policy patches devices across every organization you manage. Behind the scenes, deployments are still tracked per organization: creating a deployment job from a partner-wide policy produces one job per organization with matching devices, so each customer's patch history and compliance reporting stay separate even though the schedule and approval rules are defined once.
 
 ### Monitors
@@ -286,6 +288,8 @@ When a backup feature is linked to a configuration policy, the schedule, retenti
 ### Security, Monitoring, Automation
 
 Configure security policy settings for **Security**; check intervals and targets for **Monitoring**; and event triggers, cron schedules, and action chains for **Automation**.
+
+An **Automation** item can have up to 5 triggers (up to 3 schedules and one event trigger per event type) and a quiet period, 60 minutes by default: a device runs the item at most once per quiet period, whichever trigger started it, and an item starts at most 60 event-started device runs a minute. See [Several triggers, quiet period and event rate limit](/features/automations/#several-triggers-quiet-period-and-event-rate-limit).
 
 Saving **Automation** settings that run a script or a command (a **Run script** or **Execute command** action), or **Compliance Rules** that name a remediation script, needs the `scripts:execute` permission, the same permission running that script directly needs, and the script must be one you can run: a built-in script, an MSP-wide script, or one owned by an organization you can access. A **Deploy software** action needs the `devices:execute` permission and MFA, as starting a software deployment directly does. The rule applies to the policy editor, the AI assistant and MCP tool, and copying a policy. It is checked on save, against what the save keeps: a save that removes every script, command and deployment needs nothing extra, and existing settings keep running until someone edits them.
 
@@ -449,15 +453,54 @@ To apply one policy to several device groups at once, select the groups on **Dev
   A closer policy that carries the **Automations** or **Compliance** feature with an empty list wins that feature, like any other feature. The broader policy's automations or compliance rules do not run on the devices it covers, and their open compliance alerts close. Before v0.131.0 an empty list was skipped and the next policy up applied. To let the broader list apply, remove the feature from the closer policy instead of leaving it empty. An Automations list whose items have all been retired is still skipped.
 </Aside>
 
+### Assigning a policy to a dynamic device group
+
+To apply a policy to "the Windows workstations that are not in the warehouse" or "every device with this tag", assign it to a [dynamic device group](/features/device-groups/#dynamic-groups). The group holds the rule, the policy holds the assignment, and a device picks the policy up or drops it as its attributes change and the group is re-evaluated.
+
+<Steps>
+
+1. Open the policy, click **Edit** (or **Assign**), and choose **Device group** as the target level.
+
+2. Pick an existing group, or create one without leaving the editor: **New group in &lt;organization&gt;** (inside a chosen organization, or on an organization-managed policy) or **New partner-wide group** (on an MSP-managed policy with no organization chosen). Either opens the group form with an empty rule. Build the rule and save. The new group is added to the staged targets as if you had picked it from the list.
+
+3. Click **Apply**. A group you created stays saved under **Devices → Groups** even if you never apply it here.
+
+</Steps>
+
+A new partner-wide group starts with 0 devices and its row shows **Evaluating** until the first result. The create buttons need the same permissions as the **Device Groups** page: `devices:write` and MFA, plus access to all organizations for a partner-wide group. A user limited to some sites gets the same refusal there as on that page.
+
+The Device group level carries the ranking line: **A device group assignment outranks site and organization assignments, including other policies' assignments, for the features this policy sets. Between two groups, the lower priority number wins.**
+
+#### The count on each row
+
+Each Organization, Site, Device group and partner row shows how many devices it reaches, for example **42 devices you can see**, as a link that opens the Devices list on the same set. The number is the Devices list's own count, so it covers only the devices you are allowed to see, and a site-limited user's counts cover their sites only. It can differ from the policy's real reach: the list leaves out decommissioned devices, while the policy still reaches them; devices admitted to a reviewed group that no longer match its rule still apply; and detect-only monitors use the group's stored members. The row's tooltip says the same. A row whose count cannot be read shows **Count unavailable**, not 0. On a partner-wide policy the organization switcher decides which organization a partner row or partner-wide group counts, and the row names it.
+
+On a [reviewed group](/features/device-groups/#reviewed-groups), when the policy has features that run on the device, the row adds **Features that run on the device apply to the N admitted devices**, and, when there are any, **N devices proposed for removal still apply**. Each is a link to the group's review list on that state. If you may not read the group's review list, the line appears without a number.
+
+#### Role and OS on group rows
+
+A new device group row has no **Role Filter** or **OS Filter**. Put the role or OS in the group's rule instead (the row says **Add role or OS to the group's rule instead**). A stored group row that already has role or OS values keeps showing them, editable and removable, and they keep narrowing the group's members. Organization, site and partner rows keep both filters.
+
 ### Where another policy wins a feature
 
 A policy can reach a device and still not decide a feature there: a policy assigned closer to the device, or at the same level with a lower priority number (or, on an exact tie, assigned earlier), wins that feature instead. The policy page says where this happens, feature by feature:
 
 - **Outranked on N devices:** the open feature shows how many of the devices this policy reaches get that feature from another policy. The same count follows the feature's state in the feature list on the left, for example **Set here · Outranked on 3 devices**.
 - **Nothing shown:** no other policy wins the feature on any device this policy reaches, or the count could not be read. The page never shows "outranked on 0 devices" for a count it does not have.
+- **Applies as a restriction on N devices:** a Remote Access or Containment policy assigned to a group that matches on details the device reports, or a Peripheral Control policy assigned to a group the device is a member of but does not run in (it waits for admission, was dismissed, or the group is skipped as an execution target), only makes the device stricter there. Those devices are counted here, not as outranked. For Peripheral Control the line also says how many of them are not admitted yet: the policy applies to them in full once they are (see [Peripheral Control](/features/peripheral-control/#device-groups-that-need-review)).
 - **Too many devices to count:** on a very large fleet the page does not guess a number. Open a device's **Configuration** tab to see which policy won each feature there and why (see [Viewing effective configuration](#viewing-effective-configuration)).
 
 The count covers only devices you can see, and it counts a feature this policy inherits from its [parent](#parent-policies) as well as its own. It includes other policies you cannot open, such as one managed by your MSP, without naming them. An inactive policy is counted as if it were active, so you can see what activating it would change.
+
+### Policies on reviewed device groups
+
+A policy feature that runs something (automations, scripts and the other execution-gated features) assigned to a [reviewed device group](/features/device-groups/#reviewed-groups) applies to the group's admitted devices. For the group's other members, the broader assignment (site, organization or partner) decides.
+
+A scheduled policy automation on a reviewed group records how many of the group's devices were not admitted. When none is admitted, the slot is recorded as skipped with reason `no_admitted_members`: the policy runs on a reviewed device group and no device of it is admitted yet; admit devices from the group's review list.
+
+A software policy assigned to a reviewed group installs and removes software only on the group's admitted devices. The devices it applies to (the compliance check and its **Applies to** count) and each device's winning software policy are both decided over the groups the device runs in, so they agree. The same winner decides PAM elevation rules that come from a software policy. A configuration-policy maintenance window assigned to a reviewed group applies to its admitted devices in the same way. A member that is waiting or dismissed takes its software policy and maintenance window from the next assignment that applies to it: another group it runs in, or its site, organization or partner. If that policy is enforced with automatic install or uninstall, it acts on the device; admit the devices a group policy should govern.
+
+Patch policies are protective: a group assignment reaches every stored member and, for a reviewed group, its admitted devices too. A device's winning patch policy is decided over the same groups. Scheduled security scans, peripheral control and the Wake-on-LAN status list also keep covering every stored member of a group.
 
 ## Per-device compliance status
 
@@ -565,7 +608,7 @@ All paths are relative to `/api/v1`.
 | POST | `/configuration-policies/:id/assignments/apply` | Staged Apply: `add`, `update` (priority and filters) and `remove` in one all-or-nothing change, each list capped at 200. `dryRun: true` writes nothing and returns `{ dryRun: true, delta: { added, removed, partial? } }`. A changed or colliding row answers `409 { error: "assignment_conflict", message, entry }` and nothing is applied. |
 | GET | `/configuration-policies/:id/reach` | Device counts for one policy: `{ direct, throughChildren, organizations, partial? }`, counting only devices the caller can see. `partial: true` means each number is a lower bound. |
 | GET | `/configuration-policies/reach?ids=…` | The same counts for up to 100 policies: `{ data: { [policyId]: reach } }`. Policies the caller cannot read are absent. |
-| GET | `/configuration-policies/:id/precedence` | Where another policy wins each feature: `{ capped: false, features: { [featureType]: { reached, outranked } } }`, counting only devices the caller can see, or `{ capped: true }` with no numbers when there are too many devices to count. A feature absent from `features` has no count. |
+| GET | `/configuration-policies/:id/precedence` | Where another policy wins each feature: `{ capped: false, features: { [featureType]: { reached, outranked } } }`, counting only devices the caller can see, or `{ capped: true }` with no numbers when there are too many devices to count. A feature absent from `features` has no count. `remote_access`, `containment` and `peripheral_control` also carry `restricting` and `restrictingGroups`; `peripheral_control` carries `awaitingAdmission`. |
 | DELETE | `/configuration-policies/:id/assignments/:aid` | Unassign |
 | GET | `/configuration-policies/effective/:deviceId` | Resolve effective config for a device |
 | POST | `/configuration-policies/effective/:deviceId/diff` | Preview change diff |

@@ -2,9 +2,15 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceDetails from './DeviceDetails';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 
 const fetchWithAuthMock = vi.hoisted(() => vi.fn());
+// A technician with every grant: the device record's actions are offered by
+// permission (the device list's registry, #13852).
+vi.mock('../../lib/permissions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/permissions')>()),
+  usePermissions: () => ({ permissions: [], can: () => true }),
+}));
 vi.mock('../../stores/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../stores/auth')>();
   return { ...actual, fetchWithAuth: fetchWithAuthMock };
@@ -46,7 +52,7 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 404):
 // The Install Homebrew entry lives in the header overflow ("…") menu, which is
 // the LAST button in the action bar.
 async function openOverflowMenu(user: ReturnType<typeof userEvent.setup>) {
-  const actionBar = screen.getByText('Run Script').closest('div')!.parentElement!;
+  const actionBar = screen.getByText('Run script').closest('div')!.parentElement!;
   const buttons = Array.from(actionBar.querySelectorAll('button'));
   await user.click(buttons[buttons.length - 1]!);
 }

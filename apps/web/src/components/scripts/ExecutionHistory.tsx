@@ -9,6 +9,7 @@ import { isCancelledBeforeDelivery, type ExecutionStatus, type CancelState } fro
 import type { RunContextValue } from '@/components/common/RunContext';
 import { hasPermission } from '@/lib/permissions';
 import { FilterSelect } from '../shared/FilterSelect';
+import { DeviceCell } from '../shared/list';
 import type { Permission } from '@/stores/auth';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import type { RestorePointBadgeOutcome } from '../restorePoints/RestorePointBadge';
@@ -42,6 +43,8 @@ export type ScriptExecution = {
   scriptName: string;
   deviceId: string;
   deviceHostname: string;
+  /** #14316: the device's display name, when set; the Device cell prefers it over the hostname. */
+  deviceDisplayName?: string | null;
   status: ExecutionStatus;
   // NULL from the API for any execution the agent hasn't picked up yet
   // (`pending`) — `started_at` is only ever written once a run actually
@@ -100,6 +103,11 @@ type ExecutionHistoryProps = {
   showScriptName?: boolean;
   timezone?: string;
 };
+
+/** Same rule as the device list: displayName || hostname (#14316). */
+function executionDeviceName(e: Pick<ScriptExecution, 'deviceHostname' | 'deviceDisplayName'>): string {
+  return e.deviceDisplayName || e.deviceHostname || '';
+}
 
 export function formatDuration(seconds?: number): string {
   if (seconds === undefined || seconds === null) return '—';
@@ -223,7 +231,8 @@ export default function ExecutionHistory({
       const matchesQuery = normalizedQuery.length === 0
         ? true
         : (execution.scriptName ?? '').toLowerCase().includes(normalizedQuery) ||
-          (execution.deviceHostname ?? '').toLowerCase().includes(normalizedQuery);
+          (execution.deviceHostname ?? '').toLowerCase().includes(normalizedQuery) ||
+          (execution.deviceDisplayName ?? '').toLowerCase().includes(normalizedQuery);
 
       const matchesStatus = statusFilter === 'all' ? true : execution.status === statusFilter;
 
@@ -266,7 +275,7 @@ export default function ExecutionHistory({
           cmp = (a.scriptName ?? '').localeCompare(b.scriptName ?? '');
           break;
         case 'device':
-          cmp = (a.deviceHostname ?? '').localeCompare(b.deviceHostname ?? '');
+          cmp = executionDeviceName(a).localeCompare(executionDeviceName(b));
           break;
         case 'status':
           cmp = a.status.localeCompare(b.status);
@@ -410,7 +419,12 @@ export default function ExecutionHistory({
                     {showScriptName && (
                       <td className="px-4 py-3 text-sm font-medium">{execution.scriptName}</td>
                     )}
-                    <td className="px-4 py-3 text-sm">{execution.deviceHostname}</td>
+                    <td className="px-4 py-3 text-sm">
+                      <DeviceCell
+                        device={{ id: execution.deviceId, name: executionDeviceName(execution), status: execution.deviceStatus }}
+                        showOrg={false}
+                      />
+                    </td>
                     <td className="px-4 py-3">
                       <span
                         data-testid={`execution-status-${execution.id}`}

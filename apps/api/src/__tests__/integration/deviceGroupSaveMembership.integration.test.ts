@@ -24,7 +24,7 @@ import { and, eq } from 'drizzle-orm';
 import { ERROR_CODES } from '@breeze/shared';
 
 import { db, withSystemDbAccessContext } from '../../db';
-import { deviceGroupMemberships, deviceGroups, groupMembershipLog } from '../../db/schema';
+import { deviceGroupMemberships, deviceGroups, devices, groupMembershipLog } from '../../db/schema';
 import {
   WEB_RULE, call, groupRow, memberOf, members, HAS_DB, runTool, setup, sorted, unique, type Fixture,
 } from './deviceGroupSaveFixtures';
@@ -47,9 +47,21 @@ async function rows(groupId: string): Promise<Array<{ deviceId: string; addedBy:
   return found.sort((a, b) => a.deviceId.localeCompare(b.deviceId));
 }
 
+/** A PATCH; a 409 asking to confirm a review change is answered once with that confirmation. */
+async function patchConfirmingReview(f: Fixture, path: string, body: Record<string, unknown>) {
+  const first = await call(f, 'PATCH', path, body);
+  if (first.status !== 409 || first.body.code !== 'GROUP_REVIEW_CHANGE_CONFIRMATION_REQUIRED') return first;
+  const changes = first.body.changes as Array<{ groupId: string; direction: 'enter' | 'exit'; revision: number }>;
+  expect(changes.length).toBeGreaterThan(0);
+  return call(f, 'PATCH', path, {
+    ...body,
+    confirmReviewChange: changes.map(({ groupId, direction, revision }) => ({ groupId, direction, revision })),
+  });
+}
+
 /** A dynamic group whose rule added web1 and web2, with web1 pinned and db1 added by hand. */
-async function dynamicGroupWithMixedRows(f: Fixture): Promise<string> {
-  const group = await call(f, 'POST', '/groups', { name: unique('mixed'), type: 'dynamic', filterConditions: WEB_RULE });
+async function dynamicGroupWithMixedRows(f: Fixture, rule: unknown = WEB_RULE): Promise<string> {
+  const group = await call(f, 'POST', '/groups', { name: unique('mixed'), type: 'dynamic', filterConditions: rule });
   expect(group.status).toBe(201);
   const id = group.body.data.id as string;
   expect((await call(f, 'POST', `/groups/${id}/devices/${f.web1}/pin`)).status).toBe(201);
@@ -77,14 +89,20 @@ describe('device group save: only rows a rule added are removed', () => {
   runDb('a rule clear through the API keeps pinned and hand-added rows', async () => {
     const f = await setup();
     const id = await dynamicGroupWithMixedRows(f);
-    const res = await call(f, 'PATCH', `/groups/${id}`, { filterConditions: null });
+    const res = await patchConfirmingReview(f, `/groups/${id}`, { filterConditions: null });
     expect(res.status).toBe(200);
     expect(await members(id)).toEqual(KEPT(f));
   });
 
   runDb('a rule clear through the assistant keeps pinned and hand-added rows', async () => {
     const f = await setup();
-    const id = await dynamicGroupWithMixedRows(f);
+    // The assistant cannot confirm a review change (#13824 A5); this case uses a rule that stays out of review.
+    // The db host runs linux, so this rule adds web1 and web2 only, as the hostname rule does.
+    await withSystemDbAccessContext(() => db.update(devices).set({ osType: 'linux' }).where(eq(devices.id, f.db1)));
+    const id = await dynamicGroupWithMixedRows(f, {
+      operator: 'AND' as const,
+      conditions: [{ field: 'osType', operator: 'notEquals', value: 'linux' }],
+    });
     const res = await runTool(f.auth, { action: 'update', groupId: id, filterConditions: null });
     expect(res.error).toBeUndefined();
     expect(await members(id)).toEqual(KEPT(f));
@@ -93,11 +111,11 @@ describe('device group save: only rows a rule added are removed', () => {
   runDb('dynamic -> static keeps pinned and hand-added rows, through both route families', async () => {
     const f = await setup();
     const viaRoute = await dynamicGroupWithMixedRows(f);
-    expect((await call(f, 'PATCH', `/groups/${viaRoute}`, { type: 'static' })).status).toBe(200);
+    expect((await patchConfirmingReview(f, `/groups/${viaRoute}`, { type: 'static' })).status).toBe(200);
     expect(await members(viaRoute)).toEqual(KEPT(f));
 
     const viaLegacy = await dynamicGroupWithMixedRows(f);
-    expect((await call(f, 'PATCH', `/devices/groups/${viaLegacy}`, { type: 'static' })).status).toBe(200);
+    expect((await patchConfirmingReview(f, `/devices/groups/${viaLegacy}`, { type: 'static' })).status).toBe(200);
     expect(await members(viaLegacy)).toEqual(KEPT(f));
   });
 

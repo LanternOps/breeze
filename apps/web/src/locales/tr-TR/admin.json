@@ -198,6 +198,12 @@
       "loading": "Karantinaya alınmış cihazlar yükleniyor...",
       "refresh": "Yenile",
       "retry": "Tekrar deneyin",
+      "success": {
+        "approve": "{{hostname}} onaylandı.",
+        "approveNoName": "Cihaz onaylandı.",
+        "deny": "{{hostname}} reddedildi.",
+        "denyNoName": "Cihaz reddedildi."
+      },
       "errors": {
         "fetch": "Karantinaya alınan cihazlar getirilemedi",
         "generic": "Bir hata oluştu",
@@ -210,6 +216,7 @@
       },
       "table": {
         "hostname": "Ana Bilgisayar Adı",
+        "agentId": "Ajan Kimliği",
         "os": "İşletim Sistemi",
         "quarantinedAt": "Karantinaya Alındı",
         "reason": "Sebep",
@@ -227,7 +234,6 @@
         "descriptionPrefix": "Reddetmek istediğinizden emin misiniz?",
         "descriptionSuffix": "Bu, cihazın kullanımdan kalıcı olarak çıkarılmasına ve sertifikasının iptal edilmesine neden olacaktır. Temsilci raporlamayı durduracak ve cihaz artık yönetilmeyecek.",
         "cancel": "İptal",
-        "denying": "Reddediliyor...",
         "confirm": "Reddet ve Hizmetten Çıkarma"
       }
     },
@@ -973,7 +979,10 @@
       "unifi.controller.register": "UniFi denetleyicisi kaydedildi",
       "unifi.controller.remove": "UniFi denetleyicisi kaldırıldı",
       "unifi.site.map": "UniFi sitesi eşlendi",
-      "unifi.site.unmap": "UniFi sitesi eşlemesi kaldırıldı"
+      "unifi.site.unmap": "UniFi sitesi eşlemesi kaldırıldı",
+      "unifi.key.add": "UniFi API anahtarı eklendi",
+      "unifi.key.update": "UniFi API anahtarı güncellendi",
+      "unifi.key.remove": "UniFi API anahtarı kaldırıldı"
     },
     "resourceTypes": {
       "abuse_signal": "Kötüye kullanım sinyali",
@@ -1013,6 +1022,7 @@
       "analytics_query": "Analiz sorgusu",
       "analytics_widget": "Analiz parçacığı",
       "api_key": "API anahtarı",
+      "api_process": "API işlemi",
       "approval_request": "Onay isteği",
       "asset_checkout": "Varlık teslimi",
       "audit_baseline": "Denetim temel çizgisi",
@@ -1028,6 +1038,7 @@
       "backup_provider_connection": "Yedekleme sağlayıcı bağlantısı",
       "backup_provider_customer": "Yedekleme sağlayıcı müşterisi",
       "backup_provider_device": "Yedekleme sağlayıcı cihazı",
+      "backup_seed_series": "İlk yedekleme serisi",
       "backup_sla_config": "Yedekleme SLA'sı",
       "backup_snapshot": "Yedekleme anlık görüntüsü",
       "backup_storage_credential": "Yedekleme depolama kimlik bilgisi",
@@ -1150,7 +1161,10 @@
       "partner_service_principal": "İş ortağı hizmet sorumlusu",
       "partner_service_principal_key": "İş ortağı hizmet sorumlusu gizli anahtarı",
       "patch": "Yama",
+      "patch_job": "Yama işi",
       "patch_compliance_report": "Yama uyumluluk raporu",
+      "patch_version_hold": "Tutulan yama sürümü",
+      "patch_advisory": "Yama uyarısı",
       "pax8_company_mapping": "Pax8 şirket eşlemesi",
       "pax8_integration": "Pax8 entegrasyonu",
       "pax8_order": "Pax8 siparişi",
@@ -1204,8 +1218,10 @@
       "software_catalog": "Yazılım kataloğu",
       "software_catalog_item": "Yazılım katalog öğesi",
       "software_deployment": "Yazılım dağıtımı",
+      "software_deployment_request": "Yazılım dağıtım isteği",
       "software_install_method": "Yazılım yükleme yöntemi",
       "software_policy": "Yazılım ilkesi",
+      "software_removal_run": "Yazılım kaldırma",
       "software_version": "Yazılım sürümü",
       "sso_provider": "SSO sağlayıcısı",
       "sso_verified_domain": "SSO doğrulanmış alan adı",
@@ -1249,6 +1265,7 @@
       "tunnel_allowlist": "Tünel izin listesi",
       "tunnel_session": "Tünel oturumu",
       "unifi_collector": "UniFi denetleyicisi",
+      "unifi_integration_key": "UniFi API anahtarı",
       "unifi_site_mapping": "UniFi site eşlemesi",
       "update_ring": "Güncelleme halkası",
       "user": "Kullanıcı",
@@ -1531,6 +1548,74 @@
         "name": "Ekran seçici (görüntüleyici)",
         "description": "Uzak masaüstü görüntüleyicisinde hangi ekranın görüntüleneceğini seçin."
       }
+    }
+  },
+  "patchAdvisories": {
+    "title": "Yama bildirimleri",
+    "description": "Birden çok iş ortağının cihazlarında başarısız olan sürümler. Adaylar incelenmek üzere burada görünür.",
+    "note": "Adaylar inceleme için hesaplanır ve etkinleştirilene kadar uygulanmaz. Etkin bir bildirim, süresi dolana veya geri çekilene kadar paketi filosunda bulunan her iş ortağına gösterilir.",
+    "loading": "Yama bildirimleri yükleniyor",
+    "loadFailed": "Yama bildirimleri yüklenemedi.",
+    "refreshFailed": "Liste yenilenemedi. Son sonuç gösteriliyor.",
+    "unauthorized": "Yama bildirimleri yalnızca platform yöneticilerine açıktır.",
+    "empty": "Henüz bildirim yok.",
+    "columns": {
+      "package": "Paket",
+      "version": "Sürüm",
+      "severity": "Önem",
+      "state": "Durum",
+      "partners": "İş ortakları",
+      "devices": "Cihazlar",
+      "expires": "Bitiş",
+      "actions": "Eylemler"
+    },
+    "severity": {
+      "removes_app": "Uygulamayı kaldırır",
+      "fails_to_install": "Yüklenemiyor"
+    },
+    "state": {
+      "candidate": "Aday",
+      "active": "Etkin",
+      "withdrawn": "Geri çekildi",
+      "expired": "Süresi doldu"
+    },
+    "activate": "Etkinleştir",
+    "withdraw": "Geri çek",
+    "activateRow": "{{packageId}} {{version}} sürümünü etkinleştir",
+    "withdrawRow": "{{packageId}} {{version}} sürümünü geri çek",
+    "activateConfirm": {
+      "title": "Bu bildirim etkinleştirilsin mi?",
+      "message": "{{packageId}} {{version}}, bu paketi filosunda bulunan her iş ortağına Breeze bildirimi olarak gösterilecek."
+    },
+    "withdrawDialog": {
+      "title": "Bu bildirimi geri çek",
+      "explain": "{{packageId}} {{version}} artık iş ortaklarına gösterilmez. Denetim kaydı için nedenini yazın.",
+      "reasonLabel": "Neden",
+      "reasonPlaceholder": "Bu bildirim neden geri çekiliyor",
+      "reasonHint": "En az {{min}} karakter.",
+      "submit": "Bildirimi geri çek"
+    },
+    "toasts": {
+      "activated": "{{packageId}} {{version}} için bildirim etkinleştirildi",
+      "withdrawn": "{{packageId}} {{version}} için bildirim geri çekildi",
+      "published": "Bildirim yayın için onaylandı: {{packageId}} {{version}}",
+      "unpublished": "{{packageId}} {{version}} için yayın onayı geri alındı"
+    },
+    "errors": {
+      "mfaRequired": "Bir bildirimi etkinleştirmek veya geri çekmek için iki adımlı doğrulamayla açılmış bir oturum gerekir. İkinci adımınızla yeniden oturum açın.",
+      "activateFailed": "Bildirim etkinleştirilemedi",
+      "withdrawFailed": "Bildirim geri çekilemedi",
+      "publishFailed": "Bildirim yayın için onaylanamadı",
+      "unpublishFailed": "Yayın onayı geri alınamadı"
+    },
+    "publish": "Yayın için onayla",
+    "unpublish": "Onayı geri al",
+    "publishRow": "{{packageId}} {{version}} sürümünü yayın için onayla",
+    "unpublishRow": "{{packageId}} {{version}} için yayın onayını geri al",
+    "publishedLabel": "Yayın için onaylandı",
+    "publishConfirm": {
+      "title": "Bu bildirim yayın için onaylansın mı?",
+      "message": "{{packageId}} {{version}}, imzalı bildirim akışı bir sonraki yayımlandığında dahil edilecek. Akışı çeken her Breeze kurulumu bu sürümü bekletecek. Yayımlamak için akış iş akışının yine de çalıştırılması gerekir."
     }
   }
 }

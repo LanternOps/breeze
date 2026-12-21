@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeFilterFromHash } from '../devices/filterUrl';
-import { readDeviceClassFromHash } from '../devices/deviceClassFilter';
+import { parseListHash } from '../shared/list/useListHashState';
 import { topLevelNav, navSections } from '../layout/Sidebar';
 import { canOpenDestination, pickNavGate, type NavViewer } from '../../lib/navVisibility';
 import {
@@ -11,6 +10,7 @@ import {
   type MetricKey,
 } from './dashboardLinks';
 import type { DeviceStats } from './types';
+import { deviceGroupDevicesHref } from '../devices/list/devicesHref';
 
 const stats: DeviceStats = {
   total: 10,
@@ -32,6 +32,7 @@ const viewer = (over: Partial<NavViewer> = {}): NavViewer => ({
 });
 
 const entries = Object.entries(DASHBOARD_METRICS) as Array<[MetricKey, MetricDef]>;
+const GROUP_ID = '11111111-1111-4111-8111-111111111111';
 
 describe('DASHBOARD_METRICS registry', () => {
   it('every entry has a valid kind', () => {
@@ -68,12 +69,15 @@ describe('devices hrefs', () => {
   const decode = (key: MetricKey) => {
     const href = metricHref(key, { devices: stats })!;
     const hash = href.slice(href.indexOf('#'));
-    return { href, hash, filter: decodeFilterFromHash(hash), cls: readDeviceClassFromHash(hash) };
+    // The new list's keys (C8); the old ones are not written.
+    expect(href).not.toMatch(/filtersV2=|deviceClass=/);
+    const parsed = parseListHash(hash);
+    return { href, hash, filter: parsed.filter, cls: parsed.cls };
   };
 
   it('Total devices → agent class, no status filter', () => {
     const { href, filter, cls } = decode('kpi.totalDevices');
-    expect(href).toBe('/devices#deviceClass=agent');
+    expect(href).toBe('/devices#class=agent');
     expect(filter).toBeNull();
     expect(cls).toBe('agent');
   });
@@ -108,7 +112,7 @@ describe('devices hrefs', () => {
 
   it('card titles are section links', () => {
     expect(DASHBOARD_METRICS['fleet.title'].kind).toBe('section');
-    expect(metricHref('fleet.title', { devices: stats })).toBe('/devices#deviceClass=agent');
+    expect(metricHref('fleet.title', { devices: stats })).toBe('/devices#class=agent');
   });
 });
 
@@ -150,6 +154,31 @@ describe('patch registry (#9791 C)', () => {
   });
 });
 
+// #13139 W2b: a group on the dashboard opens the Devices list for that group,
+// through the one link the Device groups page uses.
+describe('device groups card registry', () => {
+  it('dashboardGroups.count is a count link to the group devices', () => {
+    expect(DASHBOARD_METRICS['dashboardGroups.count'].kind).toBe('count');
+    expect(metricHref('dashboardGroups.count', { groupId: GROUP_ID })).toBe(deviceGroupDevicesHref(GROUP_ID));
+  });
+
+  it('dashboardGroups.count has no link without a group', () => {
+    expect(metricHref('dashboardGroups.count')).toBeNull();
+  });
+
+  it('dashboardGroups.count is gated by /devices', () => {
+    const noDevices = viewer({ permissions: [{ resource: 'alerts', action: 'read' }] });
+    expect(DASHBOARD_METRICS['dashboardGroups.count'].visible?.(noDevices)).toBe(false);
+    expect(DASHBOARD_METRICS['dashboardGroups.count'].visible?.(viewer())).toBe(true);
+  });
+
+  it('dashboardGroups.otherOrgs is exempt with a reason', () => {
+    const def: MetricDef = DASHBOARD_METRICS['dashboardGroups.otherOrgs'];
+    expect(def.kind).toBe('exempt');
+    expect(def.reason?.length).toBeGreaterThan(10);
+  });
+});
+
 describe('visibility gates (R4)', () => {
   it('devices links need devices:read', () => {
     const v = viewer({ permissions: [{ resource: 'alerts', action: 'read' }] });
@@ -175,7 +204,7 @@ describe('each metric is gated by its own destination', () => {
   for (const [key, def] of entries) {
     if (def.kind === 'exempt') continue;
     it(key, () => {
-      const href = metricHref(key, { devices: stats })!;
+      const href = metricHref(key, { devices: stats, groupId: GROUP_ID })!;
       // A sub-page (`/security/vulnerabilities`) is gated by its Sidebar section
       // root (`/security`): resolve to the longest registered gate prefix.
       const pathname = new URL(href, 'http://x').pathname;

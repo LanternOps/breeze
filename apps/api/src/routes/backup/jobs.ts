@@ -6,16 +6,15 @@ import { backupJobs, backupConfigs, devices } from '../../db/schema';
 import { requireMfa, requirePermission, requireScope, withAuthDbAccessContext } from '../../middleware/auth';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { createManualBackupJobIfIdle, deviceHelperQueues } from '../../services/backupJobCreation';
-import { removeQueuedBackupDispatch } from '../../jobs/backupEnqueue';
 import { recordBackupDispatchFailure } from '../../services/backupMetrics';
 import { resolveBackupConfigForDevice, resolveAllBackupAssignedDevices } from '../../services/featureConfigResolver';
-import { queueBackupStopCommand } from '../../services/commandQueue';
+import { BACKUP_JOB_STOP_NOT_SENT_WARNING, cancelBackupJob } from '../../services/backupJobCancel';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../../services/permissions';
-import { loadJobResumedAt, loadJobWriterWaits, resolveScopedOrgId } from './helpers';
+import { backupJobColumns, backupJobWarning, loadJobResumedAt, loadJobWriterWaits, resolveScopedOrgId } from './helpers';
 import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
 import { BACKUP_OWN_ORG_READ } from './ownOrgRead';
 import { backupJobHistoryOrderBy } from '../../services/backupJobOrdering';
-import { jobListSchema } from './schemas';
+import { idParamSchema, deviceIdParamSchema, jobListSchema } from './schemas';
 import { deriveBackupJobDataAccounting } from '@breeze/shared';
 import { backupFailureFields } from '../../services/backupFailureSummary';
 
@@ -31,16 +30,6 @@ export const jobsRoutes = new Hono();
 function canAccessDeviceSite(device: { siteId?: string | null }, permissions: UserPermissions | undefined): boolean {
   if (!permissions?.allowedSiteIds) return true;
   return typeof device.siteId === 'string' && canAccessSite(permissions, device.siteId);
-}
-
-async function canAccessDeviceIdSite(orgId: string, deviceId: string, permissions: UserPermissions | undefined): Promise<boolean> {
-  if (!permissions?.allowedSiteIds) return true;
-  const [device] = await db
-    .select({ siteId: devices.siteId })
-    .from(devices)
-    .where(and(eq(devices.id, deviceId), eq(devices.orgId, orgId)))
-    .limit(1);
-  return Boolean(device && canAccessDeviceSite(device, permissions));
 }
 
 async function resolveSiteAllowedDeviceIds(orgId: string, perms: UserPermissions | undefined): Promise<string[] | null> {
@@ -140,7 +129,7 @@ jobsRoutes.get('/jobs', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zValida
 
   const rows = await db
     .select({
-      job: backupJobs,
+      job: backupJobColumns(),
       deviceName: devices.displayName,
       deviceHostname: devices.hostname,
       siteId: devices.siteId,
@@ -163,22 +152,22 @@ jobsRoutes.get('/jobs', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zValida
       ...toJobResponse(r.job),
       deviceName: r.deviceName ?? r.deviceHostname ?? null,
       configName: r.configName ?? null,
-      writerWaitUntil: writerWaits.get(r.job.id)?.toISOString() ?? null,
+      writerWaitUntil: r.job.writerWaitUntil ?? writerWaits.get(r.job.id)?.toISOString() ?? null,
     })),
   });
 });
 
-jobsRoutes.get('/jobs/:id', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), async (c) => {
+jobsRoutes.get('/jobs/:id', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zValidator('param', idParamSchema), async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
   if (!orgId) {
     return c.json({ error: 'orgId is required for this scope' }, 400);
   }
 
-  const jobId = c.req.param('id')!;
+  const jobId = c.req.valid('param').id;
   const [row] = await db
     .select({
-      job: backupJobs,
+      job: backupJobColumns(),
       deviceName: devices.displayName,
       deviceHostname: devices.hostname,
       siteId: devices.siteId,
@@ -203,11 +192,11 @@ jobsRoutes.get('/jobs/:id', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), asy
     deviceName: row.deviceName ?? row.deviceHostname ?? null,
     configName: row.configName ?? null,
     resumedAt: resumedAt.get(row.job.id)?.toISOString() ?? null,
-    writerWaitUntil: writerWaits.get(row.job.id)?.toISOString() ?? null,
+    writerWaitUntil: row.job.writerWaitUntil ?? writerWaits.get(row.job.id)?.toISOString() ?? null,
   });
 });
 
-type BackupJobRow = NonNullable<Awaited<ReturnType<typeof createManualBackupJobIfIdle>>>['job'];
+type BackupJobRow = typeof backupJobs.$inferSelect;
 
 // #6597 — `POST /jobs/run/:deviceId` and `POST /jobs/run-all` are registered in
 // middleware/selfManagedDbContextRoutes.ts: they run with NO ambient request
@@ -225,6 +214,7 @@ jobsRoutes.post(
   requireScope('organization', 'partner', 'system'),
   requirePermission(PERMISSIONS.DEVICES_EXECUTE.resource, PERMISSIONS.DEVICES_EXECUTE.action),
   requireMfa(),
+  zValidator('param', deviceIdParamSchema),
   async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
@@ -232,14 +222,14 @@ jobsRoutes.post(
     return c.json({ error: 'orgId is required for this scope' }, 400);
   }
 
-  const deviceId = c.req.param('deviceId')!;
+  const deviceId = c.req.valid('param').deviceId;
   const permissions = c.get('permissions') as UserPermissions | undefined;
 
   // Phase 1 — resolve and create the job rows. This context COMMITS when it
   // returns, before anything is enqueued below.
   const phase1 = await withAuthDbAccessContext(auth, async (): Promise<
     | { response: Response }
-    | { createdJobs: BackupJobRow[]; configId: string; featureLinkId: string | null }
+    | { createdJobs: BackupJobRow[]; seedNotDue: boolean; configId: string; featureLinkId: string | null }
   > => {
     const [targetDevice] = await db
       .select({ id: devices.id, status: devices.status, siteId: devices.siteId })
@@ -301,6 +291,7 @@ jobsRoutes.post(
     // device+mode). Legacy custom links create a single NULL-mode job as before.
     const specs = resolved?.selectionSpecs ?? [undefined];
     const createdJobs: BackupJobRow[] = [];
+    let seedNotDue = false;
 
     const helperQueues = await deviceHelperQueues(deviceId);
     for (const spec of specs) {
@@ -310,6 +301,7 @@ jobsRoutes.post(
         featureLinkId,
         deviceId,
         helperQueues,
+        reportSeedNotDue: true,
         ...(spec ? { backupMode: spec.backupMode, modeTargets: spec.targets } : {}),
       });
       if (!result) {
@@ -322,20 +314,28 @@ jobsRoutes.post(
         }
         return { response: c.json({ error }, 500) };
       }
-      if (result.created) {
+      if ('reason' in result) {
+        seedNotDue = true;
+      } else if (result.created) {
         createdJobs.push(result.job);
       }
     }
 
-    if (createdJobs.length === 0) {
+    if (!seedNotDue && createdJobs.length === 0) {
       return { response: c.json({ error: 'A backup job is already pending or running for this device' }, 409) };
     }
 
-    return { createdJobs, configId, featureLinkId };
+    return { createdJobs, configId, featureLinkId, seedNotDue };
   });
 
   if ('response' in phase1) return phase1.response;
-  const { createdJobs, configId, featureLinkId } = phase1;
+  const { createdJobs, configId, featureLinkId, seedNotDue } = phase1;
+  const notDueResponse = () => c.json({
+    code: 'seed_not_due',
+    error: 'A backup seed series is not due for its next slice.',
+    jobIds: createdJobs.map(job => job.id),
+  }, 409);
+  if (createdJobs.length === 0) return notDueResponse();
 
   // Phase 2 — enqueue BullMQ dispatch for each now-committed job. The Redis
   // call runs OUTSIDE any DB context (it needs none, and inside one it holds a
@@ -391,6 +391,8 @@ jobsRoutes.post(
     details: { deviceId, configId, featureLinkId, jobCount: createdJobs.length },
   });
 
+  // Siblings must be committed, enqueued and audited before reporting the conflict.
+  if (seedNotDue) return notDueResponse();
   return c.json(
     {
       ...toJobResponse(row),
@@ -672,6 +674,7 @@ jobsRoutes.post(
   requireScope('organization', 'partner', 'system'),
   requirePermission(PERMISSIONS.DEVICES_EXECUTE.resource, PERMISSIONS.DEVICES_EXECUTE.action),
   requireMfa(),
+  zValidator('param', idParamSchema),
   async (c) => {
   const auth = c.get('auth');
   const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
@@ -679,91 +682,29 @@ jobsRoutes.post(
     return c.json({ error: 'orgId is required for this scope' }, 400);
   }
 
-  const jobId = c.req.param('id')!;
-  const [current] = await db
-    .select()
-    .from(backupJobs)
-    .where(and(eq(backupJobs.id, jobId), eq(backupJobs.orgId, orgId)))
-    .limit(1);
-
-  if (!current) {
-    return c.json({ error: 'Job not found' }, 404);
-  }
-  if (!(await canAccessDeviceIdSite(orgId, current.deviceId, c.get('permissions') as UserPermissions | undefined))) {
-    return c.json({ error: 'Access to this site denied' }, 403);
-  }
-
-  if (current.status !== 'running' && current.status !== 'pending') {
-    return c.json({ error: 'Job is not cancelable' }, 409);
-  }
-
-  const now = new Date();
-  const [row] = await db
-    .update(backupJobs)
-    .set({
-      status: 'cancelled',
-      completedAt: now,
-      updatedAt: now,
-      errorLog: 'Cancelled by user',
-    })
-    .where(and(
-      eq(backupJobs.id, jobId),
-      inArray(backupJobs.status, ['pending', 'running'])
-    ))
-    .returning();
-
-  if (!row) {
-    return c.json({ error: 'Job is not cancelable' }, 409);
-  }
-
-  let dispatchRemoved = false;
-  try {
-    dispatchRemoved = await removeQueuedBackupDispatch(row.id);
-  } catch (err) {
-    console.warn(`[BackupJobs] Failed to remove queued dispatch for job ${row.id}:`, err);
-  }
-
-  // A job still waiting for its device was never sent (#11013): there is nothing
-  // to stop, and a pre-queue helper would apply the stop to the whole device.
-  // Read off the row the cancel itself settled, not `current`: a catch-up claim
-  // between that read and the cancel clears the window and sends the backup.
-  const neverSent = current.status === 'pending' && row.catchUpUntil != null;
-  let stopQueued = false;
-  if (current.status === 'running' || (current.status === 'pending' && !dispatchRemoved && !neverSent)) {
-    try {
-      const { error } = await queueBackupStopCommand(row.deviceId, {
-        userId: auth?.user?.id ?? undefined,
-        jobId: row.id,
-      });
-      stopQueued = !error;
-      if (error) {
-        console.warn(`[BackupJobs] Failed to queue backup_stop for job ${row.id}: ${error}`);
-      }
-    } catch (err) {
-      console.warn(`[BackupJobs] Failed to queue backup_stop for job ${row.id}:`, err);
-    }
-  }
-
-  writeRouteAudit(c, {
+  const jobId = c.req.valid('param').id;
+  const outcome = await cancelBackupJob({
     orgId,
-    action: 'backup.job.cancel',
-    resourceType: 'backup_job',
-    resourceId: row.id,
-    details: {
-      deviceId: row.deviceId,
-      dispatchRemoved,
-      stopQueued,
-    },
+    jobId,
+    permissions: c.get('permissions') as UserPermissions | undefined,
+    userId: auth?.user?.id,
+    audit: (event) => writeRouteAudit(c, event),
   });
 
-  const response = toJobResponse(row);
-  if (current.status === 'running' && !stopQueued) {
-    return c.json({ ...response, warning: 'Job marked as cancelled but the stop signal could not be delivered to the agent. The backup may still be running on the device.' });
+  if (!outcome.ok) {
+    if (outcome.reason === 'not_found') return c.json({ error: 'Job not found' }, 404);
+    if (outcome.reason === 'site_denied') return c.json({ error: 'Access to this site denied' }, 403);
+    return c.json({ error: 'Job is not cancelable' }, 409);
+  }
+
+  const response = toJobResponse(outcome.row);
+  if (!outcome.alreadyCancelled && outcome.stopSignalNotSent) {
+    return c.json({ ...response, warning: BACKUP_JOB_STOP_NOT_SENT_WARNING });
   }
   return c.json(response);
 });
 
-function toJobResponse(row: typeof backupJobs.$inferSelect) {
+function toJobResponse(row: Omit<BackupJobRow, 'seedResult'> & { warning?: string | null; seedResult?: unknown; phase?: string | null; phaseFiles?: number | null; bytesProcessed?: number | null; writerPhase?: string | null }) {
   return {
     id: row.id,
     type: row.type,
@@ -772,6 +713,11 @@ function toJobResponse(row: typeof backupJobs.$inferSelect) {
     policyId: row.policyId ?? null,
     featureLinkId: row.featureLinkId ?? null,
     snapshotId: row.snapshotId ?? null,
+    phaseFiles: row.phaseFiles ?? undefined,
+    bytesProcessed: row.bytesProcessed ?? undefined,
+    phase: row.phase ?? undefined,
+    writerPhase: row.writerPhase ?? undefined,
+    seedSeriesId: row.seedSeriesId ?? null,
     status: row.status,
     startedAt: row.startedAt?.toISOString() ?? null,
     completedAt: row.completedAt?.toISOString() ?? null,
@@ -793,10 +739,11 @@ function toJobResponse(row: typeof backupJobs.$inferSelect) {
     // The whole log stays here for the page's details control; scan warnings
     // come first in it and the reason is its last line.
     errorLog: row.errorLog ?? null,
+    warning: backupJobWarning(row),
     // failureCause is the optional finer reason under failureCategory
     // (#11768); failureSummary is that last line, the same one the AI tools
     // report (#13805).
-    ...backupFailureFields({ status: row.status, errorLog: row.errorLog }),
+    ...backupFailureFields(row),
     dataAccounting: deriveBackupJobDataAccounting(row),
   };
 }

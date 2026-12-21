@@ -263,7 +263,8 @@
       "running": "In esecuzione",
       "success": "Completata",
       "failed": "Non riuscita",
-      "partial": "Parziale"
+      "partial": "Parziale",
+      "skipped": "Saltata"
     }
   },
   "automationRunHistory": {
@@ -300,7 +301,8 @@
       "uncancellableActions_one": "{{count}} azione non è stata interrotta e potrebbe essere ancora in esecuzione per conto proprio.",
       "uncancellableActions_other": "{{count}} azioni non sono state interrotte e potrebbero essere ancora in esecuzione per conto proprio.",
       "cancelRunSuccess_one": "Annullato — {{count}} esecuzione interrotta.",
-      "cancelRunSuccess_other": "Annullato — {{count}} esecuzioni interrotte."
+      "cancelRunSuccess_other": "Annullato — {{count}} esecuzioni interrotte.",
+      "loadMore": "Carica altro"
     },
     "timestamps": {
       "started": "Avviata: {{date}}",
@@ -309,7 +311,10 @@
     "title": "Cronologia esecuzioni",
     "summary": "{{shown}} di {{total}} esecuzioni",
     "filters": {
-      "allStatus": "Tutti gli stati"
+      "allStatus": "Tutti gli stati",
+      "allTriggers": "Tutti i trigger",
+      "trigger": "Trigger",
+      "triggerLoadedOnly": "Il filtro del trigger riguarda le esecuzioni caricate finora. Carica altre esecuzioni per cercare tra quelle più vecchie."
     },
     "status": {
       "success": "Completata",
@@ -349,8 +354,43 @@
       "truncated": "Output troncato: il testo completo non è mostrato in questa vista."
     },
     "errors": {
-      "cancelRun": "Impossibile annullare l'esecuzione."
-    }
+      "cancelRun": "Impossibile annullare l'esecuzione.",
+      "load": "Impossibile caricare la cronologia delle esecuzioni.",
+      "forbidden": "Non hai l'autorizzazione per visualizzare la cronologia delle esecuzioni."
+    },
+    "skipReason": {
+      "no_target_devices": "Nessun dispositivo era destinatario.",
+      "no_admitted_members": "Il gruppo revisionato non ha dispositivi ammessi.",
+      "policy_inactive": "Il criterio di configurazione non è attivo.",
+      "all_devices_in_maintenance": "Tutti i dispositivi di destinazione erano in una finestra di manutenzione.",
+      "all_devices_covered": "Tutti i dispositivi di destinazione hanno già eseguito questa automazione nel periodo di quiete."
+    },
+    "notAdmitted_one": "{{count}} proposta non ammessa",
+    "notAdmitted_other": "{{count}} proposte non ammesse",
+    "summaryMore": "Esecuzioni mostrate: {{shown}}. Sono disponibili esecuzioni precedenti.",
+    "loading": "Caricamento…",
+    "noMatch": "Nessuna esecuzione caricata ha questo stato.",
+    "trigger": {
+      "label": "Trigger",
+      "daily": "ogni giorno alle {{time}}",
+      "schedule": "Pianificazione, {{when}}",
+      "scheduleBare": "Pianificazione",
+      "event": "Evento",
+      "webhook": "Webhook",
+      "manual": "Manuale",
+      "unknown": "Trigger sconosciuto",
+      "eventType": {
+        "cameOnline": "Tornato online",
+        "wentOffline": "Andato offline",
+        "enrolled": "Registrato",
+        "alertTriggered": "Avviso attivato",
+        "alertResolved": "Avviso risolto"
+      }
+    },
+    "counters": "{{covered}} eventi coperti, {{dropped}} scartati negli ultimi 7 giorni",
+    "countersUnavailable": "Il numero di eventi scartati non è al momento disponibile.",
+    "rateLimitWarning": "Il limite di frequenza ha scartato eventi nell'ultimo giorno",
+    "rateLimitNote": "I trigger di evento hanno un limite di frequenza. Gli eventi oltre il limite vengono scartati e conteggiati nella cronologia delle esecuzioni."
   },
   "automationsPage": {
     "fallback": {
@@ -740,7 +780,6 @@
       "selectedCount": "{{count}} gruppo/i selezionato/i",
       "dynamic": "Dinamico",
       "deviceCount": "{{count}} dispositivo/i",
-      "refusedReason": "Non disponibile come destinazione di esecuzione: le regole di questo gruppo si basano su campi che il dispositivo stesso segnala ({{fields}}).",
       "loading": "Caricamento dei gruppi di dispositivi...",
       "loadFailed": "Impossibile caricare i gruppi di dispositivi.",
       "retry": "Riprova",
@@ -1001,7 +1040,6 @@
       "macos": "macOS",
       "linux": "Linux"
     },
-    "summary": "{{shown}} di {{total}}",
     "headers": {
       "language": "Linguaggio",
       "category": "Categoria",
@@ -1010,14 +1048,22 @@
     },
     "empty": "Nessuno script trovato. Prova a modificare la ricerca o i filtri.",
     "actions": {
-      "runTitle": "Esegui script",
-      "editTitle": "Modifica script",
-      "duplicateTitle": "Duplica script",
-      "deleteTitle": "Elimina script"
+      "duplicateTitle": "Duplica script"
     },
-    "pagination": {
-      "showing": "Visualizzazione da {{start}} a {{end}} di {{total}}",
-      "page": "Pagina {{page}} di {{total}}"
+    "bulk": {
+      "changeCategory": "Cambia categoria",
+      "deleteTitle": "Elimina script",
+      "deleteMessage": "Eliminare gli script selezionati ({{formatted}})? Gli script che non possono essere eliminati vengono saltati e indicati dopo.",
+      "categoryTitle": "Cambia categoria",
+      "categoryMessage": "Imposta la categoria degli script selezionati ({{formatted}}).",
+      "categoryPlaceholder": "Scegli o digita una categoria",
+      "failed": "Impossibile modificare gli script",
+      "codes": {
+        "NOT_FOUND": "Non trovato",
+        "SYSTEM_SCRIPT_READ_ONLY": "Gli script di sistema sono di sola lettura",
+        "PARTNER_WIDE_FORBIDDEN": "Serve il permesso per gli script a livello di partner",
+        "ACTIVE_EXECUTIONS": "Ha esecuzioni attive"
+      }
     },
     "status": {
       "active": "Attivo",

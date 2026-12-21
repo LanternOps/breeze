@@ -76,6 +76,10 @@ vi.mock('../services/featureConfigResolver', () => ({
   resolveMaintenanceConfigForDevice: vi.fn(async () => null),
   isInMaintenanceWindow: vi.fn(() => ({ active: false, suppressAutomations: false })),
 }));
+vi.mock('../services/configPolicyAutomationTriggerReads', async () =>
+  (await import('../services/__testutils__/automationWorkerModules')).legacyTriggerReadsModule());
+vi.mock('../services/automationQuietPeriod', async () =>
+  (await import('../services/__testutils__/automationWorkerModules')).quietPeriodOffModule());
 vi.mock('../services/redis', () => ({
   getBullMQConnection: vi.fn(() => ({})),
   isRedisAvailable: vi.fn(() => true),
@@ -118,9 +122,12 @@ const AUTOMATION = {
   timezone: 'UTC',
 };
 
+const TRIGGER_KEY = '11111111-1111-4111-8111-111111111111';
+
 function candidate(policyId: string, targetId: string) {
   return {
     automation: AUTOMATION as any,
+    trigger: { key: TRIGGER_KEY, cron: AUTOMATION.cronExpression, timezone: AUTOMATION.timezone },
     assignmentLevel: 'organization',
     assignmentTargetId: targetId,
     policyId,
@@ -300,7 +307,8 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
     });
     // #13622 — and the slot leaves a visible run row saying why.
     expect(recordConfigPolicyAutomationRunNotStarted).toHaveBeenCalledWith(expect.objectContaining({
-      status: 'completed',
+      status: 'skipped',
+      skipReason: 'policy_inactive',
       reason: expect.stringContaining('archived'),
       occurrenceKey: expect.stringContaining(':schedule:'),
     }));
@@ -384,6 +392,8 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
       configPolicyId: 'child-a',
       occurrenceKey: 'cp-auto-1:schedule:202601011000',
     }));
+    // A failure is not a skip: it carries no skip reason.
+    expect(vi.mocked(recordConfigPolicyAutomationRunNotStarted).mock.calls[0]![0].skipReason).toBeUndefined();
   });
 
   it('records nothing when every device resolves to a DIFFERENT policy (the sibling dispatch runs them)', async () => {
@@ -428,9 +438,10 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
       reason: expect.stringContaining('could not be checked'),
       details: expect.objectContaining({ devicesConsidered: 2, maintenanceCheckErrors: 2 }),
     }));
+    expect(vi.mocked(recordConfigPolicyAutomationRunNotStarted).mock.calls[0]![0].skipReason).toBeUndefined();
   });
 
-  it('records a completed skip when every device is in a suppressing maintenance window (#13622)', async () => {
+  it('records a skipped slot when every device is in a suppressing maintenance window (#13622, #9900)', async () => {
     const deviceChain: any = {
       from: vi.fn(() => deviceChain),
       innerJoin: vi.fn(() => deviceChain),
@@ -447,9 +458,29 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
 
     expect(await processTriggerConfigPolicySchedule(jobData)).toEqual({ skipped: 'all_devices_in_maintenance' });
     expect(recordConfigPolicyAutomationRunNotStarted).toHaveBeenCalledWith(expect.objectContaining({
-      status: 'completed',
+      status: 'skipped',
+      skipReason: 'all_devices_in_maintenance',
       reason: expect.stringContaining('maintenance window'),
       details: expect.objectContaining({ devicesConsidered: 1, maintenanceCheckErrors: 0 }),
+    }));
+  });
+
+  it('records a skipped slot with no_target_devices when the assignments resolve to no devices (#9900)', async () => {
+    vi.mocked(db.select)
+      .mockReturnValueOnce(automationChain())
+      .mockReturnValueOnce(chain([{ orgId: 'org-a', partnerId: null, status: 'active' }]))
+      .mockReturnValueOnce(chain([{ id: 'fl-parent' }]))
+      .mockReturnValueOnce(chain([{ level: 'organization', targetId: 'org-a' }])) // policy assignments
+      .mockReturnValueOnce(chain([]) as any); // device resolution → none
+
+    expect(await processTriggerConfigPolicySchedule(jobData)).toEqual({ skipped: 'no_target_devices' });
+    expect(queueAdd).not.toHaveBeenCalled();
+    expect(recordConfigPolicyAutomationRunNotStarted).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'skipped',
+      skipReason: 'no_target_devices',
+      reason: expect.stringContaining('resolve to no devices'),
+      configPolicyId: 'child-a',
+      occurrenceKey: 'cp-auto-1:schedule:202601011000',
     }));
   });
 
@@ -495,7 +526,7 @@ describe('processScanSchedules — schedule-stage job identity', () => {
     vi.mocked(db.select).mockReturnValueOnce(chain([]) as any);
   });
 
-  it('keys the schedule job on (automation, assigned policy, slot)', async () => {
+  it('keys the schedule job on (automation, trigger, assigned policy, slot)', async () => {
     vi.mocked(scanScheduledAutomations).mockResolvedValue([
       candidate('child-a', 'org-a'),
       candidate('child-b', 'org-b'),
@@ -513,7 +544,8 @@ describe('processScanSchedules — schedule-stage job identity', () => {
     for (const [, payload, opts] of scheduleJobs) {
       const policyId = (payload as any).configPolicyId as string;
       expect(['child-a', 'child-b']).toContain(policyId);
-      expect(opts!.jobId).toBe(`cp-automation-schedule-cp-auto-1-${policyId}-${(payload as any).slotKey}`);
+      expect((payload as any).triggerKey).toBe(TRIGGER_KEY);
+      expect(opts!.jobId).toBe(`cp-automation-schedule-cp-auto-1-${TRIGGER_KEY}-${policyId}-${(payload as any).slotKey}`);
     }
   });
 });

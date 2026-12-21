@@ -1,5 +1,6 @@
+import { neverAutoPrepare } from '../db/autoPrepare';
 import { and, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
-import { runAfterDbContextExit, type db } from '../db';
+import { runAfterDbContextExit, runOnDbTransaction, type db } from '../db';
 import { deviceCommands } from '../db/schema';
 import { isNetworkIsolationCommand } from './networkIsolation/bypass';
 import { isolationDeliveryRefusal } from './networkIsolation/deliveryBinding';
@@ -25,7 +26,8 @@ import { PARKED_DEVICE_CANCEL_REASON } from './unassignedPool/deliveryEligibilit
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
 import { commandStampIsCurrent, SUPERSEDED_BY_REATTACH_REASON } from './commandIncarnation';
-import { payloadCarriesRestartSuspendKey, RESTART_SUSPEND_CLAIM_CANCEL_REASON } from './restartSuspendFence';
+import { payloadCarriesRestartSuspendKey, restartSuspendClaimRefusal } from './restartSuspendFence';
+import { lockDeliveryCancel, LOCK_NO_LONGER_SUPPORTED_CANCEL_REASON } from './deviceLock';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -52,11 +54,31 @@ export type ClaimCancelReason =
    */
   | 'requested_patches_no_longer_eligible'
   /**
-   * #12321: the row carries the server-only BitLocker-suspend key, which no
-   * rule may yet put on a command (services/restartSuspendFence.ts). Covers a
-   * row queued before the write-time fence was deployed.
+   * #14133: a queued install names a winget package that has gained a held
+   * version since the command was built, and that version is not in the
+   * entry's `heldVersions` (nor confirmed on the command). Delivery cannot
+   * rewrite a queued payload, so the command is cancelled and the next install
+   * is built with the current list (services/installPatchesRevalidation.ts).
+   */
+  | 'held_versions_changed'
+  /**
+   * #12321: the row carries the server-only BitLocker-suspend key without the
+   * server's say-so: not marked `bitlocker_suspend`, not a restart, or the
+   * device no longer Windows (services/restartSuspendFence.ts). Covers a row
+   * queued before the write-time fence was deployed.
    */
   | 'restart_suspend_not_allowed'
+  /**
+   * #13202: a restart the server marked to suspend BitLocker, for a device
+   * whose current agent cannot (downgraded since it was queued).
+   */
+  | 'restart_suspend_agent_too_old'
+  /**
+   * #14375: a queued `lock` for a device whose CURRENT OS or agent no longer
+   * passes the lock rule (rolled back below the minimum, or now macOS) since
+   * it was queued (services/deviceLock.ts `lockDeliveryCancel`).
+   */
+  | typeof LOCK_NO_LONGER_SUPPORTED_CANCEL_REASON
   | 'isolation_episode_mismatch'
   | 'network-isolation-version-floor'
   /**
@@ -118,6 +140,14 @@ export type ClaimEligibilityDevice = {
    * install's work.
    */
   installIncarnation: number;
+  /**
+   * `devices.os_type` and `devices.agent_version` (#13202). Required for the
+   * same reason: a restart the server marked to suspend BitLocker is delivered
+   * only to a Windows device whose CURRENT agent can do it, so a claim path
+   * that forgot to read them must not compile.
+   */
+  osType: string;
+  agentVersion: string | null;
 };
 
 export type ClaimCandidate = {
@@ -136,6 +166,12 @@ export type ClaimCandidate = {
    * column's Drizzle type is; it is narrowed at the one place it is read.
    */
   payload: unknown;
+  /**
+   * `device_commands.bitlocker_suspend` (#13202): the server's restart decision
+   * put the BitLocker-suspend key on this row. A row carrying the key without
+   * it is cancelled.
+   */
+  bitlockerSuspend: boolean;
 };
 
 /**
@@ -146,6 +182,8 @@ export type ClaimCancellation = {
   id: string;
   reason: ClaimCancelReason;
   detail?: Readonly<Record<string, unknown>>;
+  /** A sentence for the command history, written as `result.error` (#14375 lock). */
+  error?: string;
   recordReasonOnOwner?: true;
 };
 
@@ -240,9 +278,19 @@ const NON_DELIVERABLE_LIFECYCLE: ReadonlySet<string> = new Set(['decommissioned'
 /**
  * Per-type "hold" predicates: `true` = leave the row `pending` this heartbeat
  * and re-evaluate on the next one. W3 registers `install_patches` here so an
- * install is not delivered inside an active `suppressPatching` window.
+ * install is not delivered inside an active `suppressPatching` window;
+ * `software_uninstall` holds only automatic policy uninstalls inside a
+ * `suppressAutomations` window (#8959 W2), which is why a hold sees the row
+ * (payload source, requester) and not only the device.
  */
-export type TypeHold = (deviceId: string) => Promise<boolean>;
+export type TypeHoldRow = {
+  id: string;
+  deviceId: string;
+  type: string;
+  payload: unknown;
+  createdBy: string | null;
+};
+export type TypeHold = (row: TypeHoldRow) => Promise<boolean>;
 
 export const typeHolds: Record<string, TypeHold> = {};
 
@@ -388,11 +436,16 @@ export const REVALIDATION_REQUIRED_TYPES: ReadonlySet<string> = new Set([
   'shutdown',
   'reboot_safe_mode',
   'force_reboot',
+  // #14375: queued on devices:execute like reboot; re-checked the same way.
+  'lock',
   'execute_containment',
   'software_install',
   'software_uninstall',
   'software_update',
   'restart_service',
+  // #14129: broken-install Repair and Re-check (deviceActionCommandRevalidation.ts).
+  'repair_package',
+  'verify_packages',
 ]);
 
 /** Audit action of a claim-time cancel of a type registered with {@link auditClaimCancels}. */
@@ -533,7 +586,9 @@ export async function prepareCommandRevalidations(
   const types = Object.keys(commandRevalidationPreparers).filter((type) => !allowlist || allowlist.includes(type));
   if (types.length === 0) return NO_PREPARATION;
 
-  const rows: CommandRevalidationRow[] = await reader
+  // #13913: never automatically prepared. `status` is bound, and only a
+  // custom plan can prove the pending-only partial index usable for it.
+  const rows: CommandRevalidationRow[] = await neverAutoPrepare(reader
     .select({
       id: deviceCommands.id,
       type: deviceCommands.type,
@@ -555,7 +610,7 @@ export async function prepareCommandRevalidations(
       ),
     )
     .orderBy(deviceCommands.createdAt)
-    .limit(PREPARE_ROW_LIMIT);
+    .limit(PREPARE_ROW_LIMIT));
   if (rows.length === 0) return NO_PREPARATION;
 
   const prepared = new Map<string, unknown>();
@@ -763,10 +818,15 @@ export async function partitionClaimable(
     }
 
     // #12321: ahead of the drain and teardown exemptions, so no command type
-    // can carry the server-only BitLocker-suspend key to an agent.
+    // can carry the server-only BitLocker-suspend key to an agent. #13202: the
+    // one exception is a restart the server marked, for a Windows device whose
+    // current agent can suspend; it then goes through every check below.
     if (payloadCarriesRestartSuspendKey(row.payload)) {
-      cancelled.push({ id: row.id, reason: RESTART_SUSPEND_CLAIM_CANCEL_REASON });
-      continue;
+      const refusal = restartSuspendClaimRefusal(device, row);
+      if (refusal) {
+        cancelled.push({ id: row.id, reason: refusal });
+        continue;
+      }
     }
 
     // Checked FIRST among the rest, ahead of every other cancel: see DRAIN_EXEMPT_TYPES above.
@@ -945,6 +1005,18 @@ export async function partitionClaimable(
       continue;
     }
 
+    // #14375: a lock is checked again on the device's CURRENT OS and agent
+    // version, with the rule and minimum used when it was queued (the same
+    // delivery-time pattern as the BitLocker-suspend agent check above). An
+    // agent rolled back below the minimum could report a lock it did not make.
+    if (row.type === 'lock') {
+      const lockCancel = lockDeliveryCancel(device);
+      if (lockCancel) {
+        cancelled.push({ id: row.id, reason: lockCancel.reason, detail: lockCancel.detail, error: lockCancel.error });
+        continue;
+      }
+    }
+
     // Workstation prompts created before the tier went dark (or while the
     // feature is off) are not handed to an agent: held, not cancelled, so the
     // row stays pending and expires normally, or resumes if re-enabled.
@@ -954,9 +1026,46 @@ export async function partitionClaimable(
     }
 
     const hold = typeHolds[row.type];
-    if (hold && (await hold(device.id))) {
-      held.push({ id: row.id, reason: 'held_maintenance_suppression' });
-      continue;
+    if (hold) {
+      let holdIt: boolean;
+      try {
+        // A hold reads the maintenance window through the ambient `db`, so it
+        // runs in its own savepoint with the ambient executor rebound to that
+        // savepoint (`runOnDbTransaction`). A callback that ignored `sp` would
+        // leave its statements on the outer scope, where postgres.js rethrows
+        // a caught failure when the claim transaction ends. Every claim path
+        // holds a context (system on push, poll and drain; organization on the
+        // heartbeat), which `runOnDbTransaction` asserts.
+        holdIt = await tx.transaction((sp) => runOnDbTransaction(sp, () => hold({
+          id: row.id,
+          deviceId: device.id,
+          type: row.type,
+          payload: row.payload,
+          createdBy: row.createdBy,
+        })));
+      } catch (e) {
+        // Same fail-closed contract as the trust, requester and revalidation
+        // checks above: never deliver past an unresolved hold, never cancel on
+        // a fault, and never let one fault 500 the heartbeat.
+        console.error(
+          '[commandClaimEligibility] claim-time hold failed; holding the command rather than delivering or cancelling it',
+          {
+            commandId: row.id,
+            deviceId: device.id,
+            type: row.type,
+            error: e instanceof Error ? e.message : String(e),
+          },
+        );
+        if (shouldReportEligibilityFault(device.id, Date.now())) {
+          captureException(e instanceof Error ? e : new Error(String(e)));
+        }
+        held.push({ id: row.id, reason: 'eligibility_check_failed' });
+        continue;
+      }
+      if (holdIt) {
+        held.push({ id: row.id, reason: 'held_maintenance_suppression' });
+        continue;
+      }
     }
 
     claimable.push(row);
@@ -993,6 +1102,7 @@ export async function partitionClaimable(
             reason: c.reason,
             cancelledBy: 'claim_eligibility',
             ...(c.detail ? { detail: c.detail } : {}),
+            ...(c.error ? { error: c.error } : {}),
           },
           ...terminalPayloadErasureSet(),
         })

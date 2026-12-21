@@ -79,6 +79,25 @@ describe('FlowIssuesPanel friendly messages (#12497)', () => {
     expect(sentence.length).toBeGreaterThan(10);
   });
 
+  it.each<[string, RegExp]>([
+    ['/triggers/0/cron', /not a valid cron expression/],
+    ['/triggers/2/timezone', /time zone is not recognized/],
+    ['/triggers/1/eventType', /Choose the event/],
+    ['/triggers/1/filter/bad key', /event filter field name/],
+    ['/triggers/0/orgResolver', /organization lookup/],
+    ['/triggers/0/orgResolver/path', /organization lookup/],
+    ['/triggers/0/devicePath', /device field is not valid/],
+    ['/quietPeriodMinutes', /quiet period from 0 to 1440/],
+    ['/triggers', /up to 5 triggers/],
+    ['/triggers/3', /up to 5 triggers/],
+    ['/triggers/3/kind', /up to 5 triggers/],
+  ])('maps the version 2 pointer %s to its sentence', (pointer, expected) => {
+    render(<FlowIssuesPanel issues={[issue({ pointer, message: 'SERVER-TEXT' })]} />);
+    const text = screen.getByTestId('flow-issue-schema').textContent ?? '';
+    expect(text).toMatch(expected);
+    expect(text).not.toContain('SERVER-TEXT');
+  });
+
   it('does not print the server message twice when a name-carrying code falls back to it', () => {
     render(<FlowIssuesPanel issues={[issue({ code: 'tool_not_found', message: "Tool 'x' was not found." })]} />);
     // No pointer, so a mapped sentence is still used; detail shows once. With an unmapped code the text is the message and no detail row exists.

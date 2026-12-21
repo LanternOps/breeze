@@ -7,6 +7,10 @@ import {
   AdmissionRuntime,
   __setAdmissionRuntimeForTests,
   beginOfflineTransition,
+  currentRefusingLevel,
+  setAdmissionLevelListener,
+  startAdmissionControl,
+  stopAdmissionControl,
 } from './admissionRuntime';
 import { classifyAgentRequest } from './agentRouteClasses';
 
@@ -411,5 +415,74 @@ describe('AdmissionRuntime rise gate and level-1 hold (#9353)', () => {
     (await slow).release('resolved');                                  // granted after 243 ms
     const seen = Array.from({ length: 5 }, () => { nowMs += 1_000; return rt.tick().level; });
     expect(seen).toEqual([0, 0, 0, 0, 0]);
+  });
+});
+
+describe('admission level listener (#14773: a drain reads the levels of its takers)', () => {
+  afterEach(() => { setAdmissionLevelListener(null); stopAdmissionControl(); vi.useRealTimers(); });
+
+  it('hears every level change, the fail-open reset included, and nothing on a tick that changes nothing', () => {
+    vi.useFakeTimers();
+    const heard: number[] = [];
+    setAdmissionLevelListener((level) => heard.push(level));
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { rt, raiseTo, tickWith, setBroken } = make();
+    tickWith({});
+    expect(heard).toEqual([]);
+    raiseTo(2);
+    expect(heard).toEqual([2]);
+    rt.start(1_000);
+    setBroken(true);
+    vi.advanceTimersByTime(5_000);
+    expect(rt.level).toBe(0);
+    expect(heard).toEqual([2, 0]);
+    rt.stop();
+    errors.mockRestore();
+  });
+
+  it('a listener that throws never breaks the tick', () => {
+    setAdmissionLevelListener(() => { throw new Error('boom'); });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { raiseTo } = make();
+    expect(() => raiseTo(1)).not.toThrow();
+    warn.mockRestore();
+  });
+
+  it('hears the starting level when the process starts admission control', () => {
+    const heard: number[] = [];
+    setAdmissionLevelListener((level) => heard.push(level));
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    startAdmissionControl({});
+    expect(heard).toEqual([0]);
+    log.mockRestore();
+  });
+});
+
+describe('refusing level (#14773 review: only enforce mode refuses, so only it holds or refuses a drain)', () => {
+  afterEach(() => { __setAdmissionRuntimeForTests(null); });
+
+  it('is the level in enforce mode, and 0 in observe and off, where nothing is refused', () => {
+    const enforce = make({ mode: 'enforce' });
+    enforce.raiseTo(2);
+    expect(enforce.rt.refusingLevel).toBe(2);
+    for (const mode of ['observe', 'off'] as const) {
+      const other = make({ mode });
+      other.raiseTo(2);
+      expect(other.rt.level).toBe(2);
+      expect(other.rt.refusingLevel).toBe(0);
+    }
+  });
+
+  it('the process value is null before admission control starts, then the running one\'s', () => {
+    __setAdmissionRuntimeForTests(null);
+    expect(currentRefusingLevel()).toBeNull();
+    const { rt, raiseTo } = make({ mode: 'observe' });
+    raiseTo(3);
+    __setAdmissionRuntimeForTests(rt);
+    expect(currentRefusingLevel()).toBe(0);
+    const enforce = make({ mode: 'enforce' });
+    enforce.raiseTo(3);
+    __setAdmissionRuntimeForTests(enforce.rt);
+    expect(currentRefusingLevel()).toBe(3);
   });
 });

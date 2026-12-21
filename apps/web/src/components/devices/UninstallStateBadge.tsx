@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { formatTimeUntil } from "@/lib/formatTime";
-import type { Device } from "./DeviceList";
+import type { Device } from "./deviceTypes";
 
 /**
  * What became of the agent-uninstall a Remove queued (#3987 item 7).

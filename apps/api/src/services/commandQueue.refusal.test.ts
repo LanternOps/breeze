@@ -57,6 +57,18 @@ describe.each(entryPoints)('$name refusal class (#8022)', ({ seam, call }) => {
     await expect(call()).resolves.toEqual({ error: 'TRUST_PROBATION', refusal: 'trust_denied', trust });
   });
 
+  // #13202: the patch job records the versions on its audit entry.
+  it('keeps the agent and minimum versions on a bitlocker_agent_too_old refusal', async () => {
+    vi.mocked(seam).mockResolvedValueOnce({
+      ok: false, code: 'bitlocker_agent_too_old', error: 'too old', agentVersion: '0.130.0', minAgentVersion: '0.140.0',
+    } as never);
+    await expect(call()).resolves.toEqual({
+      error: 'too old',
+      refusal: 'bitlocker_agent_too_old',
+      bitlockerAgent: { agentVersion: '0.130.0', minAgentVersion: '0.140.0' },
+    });
+  });
+
   it('classes a claim-time cancel as cancelled', async () => {
     const command = { id: 'cmd-1', status: 'cancelled' };
     vi.mocked(seam).mockResolvedValueOnce({

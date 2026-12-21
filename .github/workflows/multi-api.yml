@@ -1,0 +1,126 @@
+# Two real API processes (#13656, waves W5a0 and W5a): the shipped override
+# deploy/docker-compose.multi-api.yml under the test layer
+# docker/docker-compose.multi-api.test.yml, and the suite in
+# apps/api/src/__tests__/multiApi.
+#
+# NOT a merge gate (Gate B D6): path-filtered on PRs, nightly on main, absent
+# from the merge queue and from `CI Success`. A red run here blocks nothing. It
+# becomes a merge-queue job after two stable weeks, and only then belongs in
+# ci.yml, whose `CI Success` the queue requires.
+name: Multi-API
+
+on:
+  pull_request:
+    paths:
+      - apps/api/src/services/agentPresence.ts
+      - apps/api/src/services/agentCommand*
+      - apps/api/src/services/agentRouting*
+      - apps/api/src/services/agentDisconnectSubscriber.ts
+      - apps/api/src/services/agentSocketRecheck.ts
+      - apps/api/src/services/instanceRegistry.ts
+      - apps/api/src/services/remoteSessionAuth.ts
+      - apps/api/src/services/remoteTicketOwner.ts
+      - apps/api/src/services/apiSlots.ts
+      - apps/api/src/services/agentReconnectGrace.ts
+      - apps/api/src/services/agentStopDelivery.ts
+      - apps/api/src/services/apiProcessDrain*
+      - apps/api/src/routes/apiProcessDrain.ts
+      - apps/api/scripts/api-drain*
+      - apps/api/src/services/remoteSessionMove.ts
+      - apps/api/src/middleware/apiSlotRouting.ts
+      - apps/api/src/routes/tunnel*.ts
+      - apps/api/src/routes/*Ws.ts
+      - apps/api/src/routes/agentMoveTeardown.ts
+      - apps/api/src/routes/liveAgentSocket.ts
+      - docker/*multi-api*
+      - deploy/docker-compose.multi-api.yml
+      - docker/Caddyfile.prod
+      - docker/render-caddy-api-slots.sh
+      - apps/api/src/config/proxyTrustBootCheck.ts
+      - apps/api/src/__tests__/multiApi/**
+      - apps/api/vitest.config.multi-api.ts
+      - .github/workflows/multi-api.yml
+  schedule:
+    # Off the hour and clear of every other cron in this repo.
+    - cron: '7 4 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  PNPM_VERSION: '10.34.5'
+  COMPOSE: docker compose --env-file docker/multi-api.test.env -f docker-compose.yml -f deploy/docker-compose.multi-api.yml -f docker/docker-compose.multi-api.test.yml
+  BREEZE_API_IMAGE_REF: breeze-api:multi-api-${{ github.run_id }}
+
+jobs:
+  multi-api:
+    name: Two API processes
+    runs-on: ubuntu-latest
+    # Forks with Actions enabled must not run the schedule.
+    if: github.event_name == 'pull_request' || github.repository == 'LanternOps/breeze'
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .node-version
+
+      # Restore-only, like every workflow but the seed (docs/agents/testing.md).
+      - name: Restore pnpm cache
+        uses: ./.github/actions/restore-pnpm-cache
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      # The same build as ci.yml's smoke image, from the layers the seed saves.
+      - name: Build the API image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: docker/Dockerfile.api
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: ${{ env.BREEZE_API_IMAGE_REF }}
+          cache-from: type=gha,scope=ci-smoke-api
+
+      - name: Pull dependencies
+        run: |
+          set -euo pipefail
+          $COMPOSE config --format json | node scripts/smoke-pull.mjs
+
+      # Naming the services leaves web and portal out; `--wait` fails the step
+      # if any process does not become healthy.
+      - name: Start two API processes, a worker and the proxy
+        run: $COMPOSE up -d --no-build --wait --wait-timeout 300 caddy worker
+
+      - name: Run the two-process suite
+        run: pnpm --filter @breeze/api test:multi-api
+
+      - name: Show container state and logs on failure
+        if: failure()
+        run: |
+          $COMPOSE ps -a || true
+          $COMPOSE logs --tail=200 || true
+
+      - name: Teardown
+        if: always()
+        run: $COMPOSE down -v --remove-orphans || true

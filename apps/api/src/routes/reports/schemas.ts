@@ -110,6 +110,22 @@ function configSchemaFor(type: string | undefined): z.ZodType<Record<string, unk
   return def?.configSchema ?? legacyReportConfigSchema;
 }
 
+/** A non-empty `filters.groupIds` on a type whose generator does not honour it
+ *  (no `deviceGroupScope`) is refused, never silently ignored (#13138). */
+function groupIdsIssue(type: string, config: Record<string, unknown>): z.ZodError | undefined {
+  const filters = config.filters;
+  if (filters === null || typeof filters !== 'object') return undefined;
+  const groupIds = (filters as Record<string, unknown>).groupIds;
+  if (!Array.isArray(groupIds) || groupIds.length === 0) return undefined;
+  const def = (REPORT_GENERATORS as Readonly<Record<string, ReportTypeDef | undefined>>)[type];
+  if (def?.deviceGroupScope === true) return undefined;
+  return new z.ZodError([{
+    code: 'custom',
+    path: ['filters', 'groupIds'],
+    message: `filters.groupIds is not supported for report type ${type}`,
+  }]);
+}
+
 /**
  * Validate a config for PERSISTENCE against `type`'s own schema (the legacy
  * shared schema when the type is unknown or absent).
@@ -131,6 +147,8 @@ export function parseStoredReportConfig(
 ): ConfigParseResult {
   const parsed = configSchemaFor(type).safeParse(config);
   if (!parsed.success) return { success: false, error: parsed.error };
+  const groupIdsError = type === undefined ? undefined : groupIdsIssue(type, parsed.data);
+  if (groupIdsError) return { success: false, error: groupIdsError };
   // `type` is never a config field: the row's own `type` column is the only
   // type (#3198 W02 Task 13). A client-sent `config.type` is dropped rather
   // than persisted, so no stored config can later masquerade as a selector.
@@ -250,6 +268,11 @@ export const generateReportSchema = z
     const parsed = reportTypeDef(body.type).configSchema.safeParse(body.config);
     if (!parsed.success) {
       forwardIssues(ctx, parsed.error, ['config']);
+      return z.NEVER;
+    }
+    const groupIdsError = groupIdsIssue(body.type, parsed.data);
+    if (groupIdsError) {
+      forwardIssues(ctx, groupIdsError, ['config']);
       return z.NEVER;
     }
     return { ...body, config: parsed.data };

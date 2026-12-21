@@ -6,7 +6,8 @@ const { fetchWithAuth, showToastMock } = vi.hoisted(() => ({
   showToastMock: vi.fn(),
 }));
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
 }));
 vi.mock('../shared/Toast', () => ({ showToast: showToastMock }));
@@ -44,6 +45,7 @@ type ThreatFixture = {
   id: string;
   deviceId: string;
   deviceName: string;
+  deviceDisplayName?: string | null;
   name: string;
   category: string;
   severity: string;
@@ -269,5 +271,70 @@ describe('ThreatList', () => {
     await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'success' }),
     ));
+  });
+});
+
+describe('ThreatList device cell', () => {
+  it('links the device without opening the threat detail', async () => {
+    routeFetch([threatFixture]);
+    const onSelectThreat = vi.fn();
+
+    render(<ThreatList onSelectThreat={onSelectThreat} />);
+
+    for (const layout of ['responsive-table-desktop', 'responsive-table-cards']) {
+      const view = within(await screen.findByTestId(layout));
+      const link = await view.findByRole('link', { name: 'Workstation 1' });
+      expect(link).toHaveAttribute('href', '/devices/dev-1');
+      fireEvent.click(link);
+    }
+    expect(onSelectThreat).not.toHaveBeenCalled();
+  });
+});
+
+describe('ThreatList device display name (#14589)', () => {
+  const other = { ...threatFixture, id: 't2', deviceId: 'dev-2', name: 'Blocked script' };
+
+  it('shows the display name, and the hostname when none is set', async () => {
+    routeFetch([
+      { ...threatFixture, deviceDisplayName: 'Front desk' },
+      { ...other, deviceName: 'pc-02', deviceDisplayName: null },
+    ]);
+
+    render(<ThreatList />);
+
+    const desktop = within(await screen.findByTestId('responsive-table-desktop'));
+    expect(await desktop.findByRole('link', { name: 'Front desk' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(desktop.getByRole('link', { name: 'pc-02' })).toHaveAttribute('href', '/devices/dev-2');
+  });
+
+  it('keys the device filter on the device id, so two devices with one display name stay separate', async () => {
+    routeFetch([
+      { ...threatFixture, deviceDisplayName: 'Kiosk' },
+      { ...other, deviceName: 'pc-02', deviceDisplayName: 'Kiosk' },
+    ]);
+
+    render(<ThreatList />);
+
+    await within(await screen.findByTestId('responsive-table-desktop')).findByText('Emotet');
+    const deviceSelect = screen.getAllByRole('combobox')[2];
+    const options = within(deviceSelect).getAllByRole('option').filter((o) => (o as HTMLOptionElement).value !== 'all');
+    expect(options.map((o) => (o as HTMLOptionElement).value)).toEqual(['dev-1', 'dev-2']);
+    expect(options.map((o) => o.textContent)).toEqual(['Kiosk', 'Kiosk']);
+  });
+
+  it('filters by the chosen device id', async () => {
+    routeFetch([
+      { ...threatFixture, deviceDisplayName: 'Kiosk' },
+      { ...other, deviceName: 'pc-02', deviceDisplayName: 'Kiosk' },
+    ]);
+
+    render(<ThreatList />);
+
+    const desktop = within(await screen.findByTestId('responsive-table-desktop'));
+    await desktop.findByText('Emotet');
+    fireEvent.change(screen.getAllByRole('combobox')[2], { target: { value: 'dev-2' } });
+
+    await waitFor(() => expect(desktop.queryByText('Emotet')).toBeNull());
+    expect(desktop.getByText('Blocked script')).toBeInTheDocument();
   });
 });

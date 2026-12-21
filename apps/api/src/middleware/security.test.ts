@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 import { securityMiddleware, _resetForceHttpsRedirectWarnStateForTests } from './security';
+import { __resetApiProcessDrainForTests, installApiProcessDrain } from '../services/apiProcessDrain';
 
 function createApp(options?: Parameters<typeof securityMiddleware>[0]) {
   const app = new Hono();
@@ -9,6 +10,7 @@ function createApp(options?: Parameters<typeof securityMiddleware>[0]) {
   app.get('/health', (c) => c.text('healthy'));
   app.get('/health/live', (c) => c.text('live'));
   app.get('/health/ready', (c) => c.text('ready-probe'));
+  app.get('/health/serving', (c) => c.text('serving-probe'));
   app.get('/ready', (c) => c.text('ready'));
   return app;
 }
@@ -207,6 +209,7 @@ describe('securityMiddleware', () => {
     it.each([
       ['/health/live', 'live'],
       ['/health/ready', 'ready-probe'],
+      ['/health/serving', 'serving-probe'],
     ])('passes %s through under FORCE_HTTPS with a non-canonical Host over http', async (path, body) => {
       const app = createApp({ forceHttps: 'true', publicApiUrl: PUBLIC_API_URL });
       const req = new Request(`http://localhost:3001${path}`, {
@@ -215,6 +218,44 @@ describe('securityMiddleware', () => {
       const res = await app.request(req);
       expect(res.status).toBe(200);
       expect(await res.text()).toBe(body);
+    });
+  });
+
+  describe('operator drain routes under FORCE_HTTPS (#14262)', () => {
+    const PUBLIC_API_URL = 'https://api.example.com';
+    const LOOPBACK = { incoming: { socket: { remoteAddress: '127.0.0.1' } } };
+
+    function opsApp() {
+      const app = createApp({ forceHttps: 'true', publicApiUrl: PUBLIC_API_URL });
+      app.get('/ops/api-process/drain', (c) => c.text('drain-status'));
+      return app;
+    }
+    const request = () => new Request('http://127.0.0.1:3001/ops/api-process/drain', { headers: { host: '127.0.0.1:3001' } });
+
+    afterEach(() => { __resetApiProcessDrainForTests(); });
+
+    it('lets a loopback call from inside the container through while this process has a drain (slots configured)', async () => {
+      installApiProcessDrain({ sockets: () => [], survivors: 1, wsRatePerSec: 10, pendingTeardown: () => 0, servingRegistry: { claimDrain: async () => ({ servingPeers: [] }), publish: async () => undefined } });
+      const res = await opsApp().request(request(), undefined, LOOPBACK);
+      expect(res.status).toBe(200);
+      expect(await res.text()).toBe('drain-status');
+    });
+
+    it('is main with no slots configured: the same request is refused for its Host', async () => {
+      const res = await opsApp().request(request(), undefined, LOOPBACK);
+      expect(res.status).toBe(400);
+    });
+
+    it('never exempts a request that is not loopback, or that a proxy relayed', async () => {
+      installApiProcessDrain({ sockets: () => [], survivors: 1, wsRatePerSec: 10, pendingTeardown: () => 0, servingRegistry: { claimDrain: async () => ({ servingPeers: [] }), publish: async () => undefined } });
+      const remote = await opsApp().request(request(), undefined, { incoming: { socket: { remoteAddress: '172.31.77.10' } } });
+      expect(remote.status).toBe(400);
+      for (const header of ['x-forwarded-for', 'forwarded', 'x-forwarded-host', 'x-forwarded-proto', 'x-real-ip', 'via', 'x-forwarded-port', 'cf-connecting-ip', 'true-client-ip']) {
+        const relayed = new Request('http://127.0.0.1:3001/ops/api-process/drain', { headers: { host: '127.0.0.1:3001', [header]: 'x' } });
+        expect((await opsApp().request(relayed, undefined, LOOPBACK)).status, header).toBe(400);
+      }
+      const otherPath = new Request('http://127.0.0.1:3001/test', { headers: { host: '127.0.0.1:3001' } });
+      expect((await opsApp().request(otherPath, undefined, LOOPBACK)).status).toBe(400);
     });
   });
 
@@ -497,7 +538,7 @@ describe('FORCE_HTTPS redirect warning (#3047)', () => {
   // they claim to test — green for the wrong reason.
   it('does not warn for health probes, which are exempt from the redirect', async () => {
     const app = createApp(opts);
-    for (const p of ['/health', '/health/live', '/health/ready', '/ready']) {
+    for (const p of ['/health', '/health/live', '/health/ready', '/health/serving', '/ready']) {
       await app.request(`http://api.example.com${p}`, {
         headers: { host: 'api.example.com', 'x-forwarded-for': '203.0.113.9' },
       });

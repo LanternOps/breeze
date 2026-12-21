@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { backupCommandResultSchema } from '../routes/backup/resultSchemas';
+import { backupProcessResultSchema } from '../jobs/queueSchemas';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
 // #3036: the diagnostic re-read runs on a NESTED transaction (a postgres.js
@@ -240,6 +242,121 @@ describe('backup result persistence', () => {
     findForeignSnapshotClaimMock.mockResolvedValue(null);
   });
 
+  it('rejects a claimed full fallback that still references a parent', async () => {
+    const echoes = {seedSeriesId: null, seedOrdinal: 1, seedBaseEpoch: 0};
+    const job = {...echoes, id: 'job-1', orgId: 'org-1', status: 'running', seedSliceKind: 'seed', baseSnapshotId: 'base'};
+    txSelect.mockReturnValueOnce(chainMock([job]));
+    const write = chainMock([job]);
+    vi.mocked(db.update).mockReturnValue(write as any);
+    vi.mocked(db.select).mockReturnValue(chainMock([]) as any);
+    vi.mocked(db.insert).mockReturnValue(chainMock([]) as any);
+    await applyBackupCommandResultToJob({
+      jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'completed',
+      result: {...echoes, seedStopReason: 'base_unavailable', snapshot: {id: 'snap', baseSnapshotId: 'base'}},
+    });
+    expect(write.set).toHaveBeenCalledWith(expect.objectContaining({status: 'failed', errorLog: 'seed_result_mismatch'}));
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('preserves a reaped seed failure on a late empty result (live lease %s)', async live => {
+    const stamp = {seedSeriesId: '00000000-0000-4000-8000-000000000001', seedOrdinal: 1, seedBaseEpoch: 0};
+    txSelect.mockReturnValueOnce(chainMock([{
+      ...stamp, seedSliceKind: 'seed', status: 'failed', errorLog: '[stale-backup-reaper] reaped: no progress',
+      publishLeaseExpiresAt: new Date(Date.now() + (live ? 60000 : -60000)),
+    }]));
+    vi.mocked(db.update).mockReturnValue(chainMock([]) as any);
+    const outcome = await applyBackupCommandResultToJob({
+      jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'completed',
+      result: {...stamp, seedStopReason: 'slice_time'},
+    });
+    expect(db.update).not.toHaveBeenCalled();
+    expect(outcome.applied).toBe(false);
+  });
+
+  it.each([
+    ['inline or queued malformed success', true, undefined, {}],
+    ['queue schema rejection', false, undefined, {}],
+    ['malformed command result', undefined, undefined, {}],
+    ['failure with a snapshot id', true, 'failed', {snapshotId: 'snap'}],
+    ['failure with a nested snapshot id', true, 'failed', {snapshot: {id: 'snap'}}],
+    ['failure without a verified dispatch', undefined, 'failed', {}],
+  ] as const)('preserves the base lease for %s', async (_, verified, agentStatus, result) => {
+    const write = chainMock([{id: 'job-1', orgId: 'org-1'}]);
+    vi.mocked(db.update).mockReturnValue(write as any);
+    await applyBackupCommandResultToJob({
+      jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'failed',
+      agentStatus, dispatchExpectationVerified: verified, result: {...result, error: 'Backup failed'},
+    });
+    expect(write.set.mock.calls[0][0]).not.toHaveProperty('publishLeaseExpiresAt');
+  });
+
+  it('rejects a late success after an agent failure released its lease', async () => {
+    const write = chainMock([{id: 'job-1', orgId: 'org-1'}]);
+    vi.mocked(db.update).mockReturnValueOnce(write as any);
+    const job = {jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', dispatchExpectationVerified: true};
+    await applyBackupCommandResultToJob({...job, resultStatus: 'failed', agentStatus: 'failed',
+      result: {error: 'Stopped'}});
+    const failed = write.set.mock.calls[0][0];
+    expect(failed).toMatchObject({status: 'failed', publishLeaseExpiresAt: null});
+    txSelect.mockReturnValueOnce(chainMock([{...job, ...failed}]));
+    const late = chainMock([]);
+    vi.mocked(db.update).mockReturnValueOnce(late as any);
+    const outcome = await applyBackupCommandResultToJob({...job, resultStatus: 'completed', result: {snapshotId: 'late'}});
+    expect(JSON.stringify(late.where.mock.calls[0][0])).toContain('[stale-backup-reaper]');
+    expect(outcome.applied).toBe(false);
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('keeps a failed stop with a snapshot out of the empty slice branch', async () => {
+    const write = chainMock([{id: 'job-1', orgId: 'org-1'}]);
+    vi.mocked(db.update).mockReturnValue(write as any);
+    await applyBackupCommandResultToJob({
+      jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'failed',
+      result: {seedSeriesId: '00000000-0000-4000-8000-000000000001', seedOrdinal: 1, seedBaseEpoch: 0,
+        seedStopReason: 'stop_requested', snapshotId: 'snap'},
+    });
+    expect(write.set.mock.calls[0][0]).not.toHaveProperty('publishLeaseExpiresAt');
+    const {params} = new PgDialect().sqlToQuery(write.set.mock.calls[0][0].seedResult);
+    expect(params).toContainEqual(expect.stringContaining('stop_requested'));
+    expect(params).not.toContainEqual(expect.stringContaining('emptySlice'));
+  });
+
+  it('ends a validated empty job like a deferral without inserting a snapshot', async () => {
+    const echoes = {seedSeriesId: '00000000-0000-4000-8000-000000000001', seedOrdinal: 1, seedBaseEpoch: 0};
+    txSelect.mockReturnValueOnce(chainMock([{...echoes, status: 'running', seedSliceKind: 'seed'}]));
+    const write = chainMock([{id: 'job-1', orgId: 'org-1'}]);
+    vi.mocked(db.update).mockReturnValue(write as any);
+    const result = {...echoes, seedStopReason: 'slice_time' as const};
+    const outcome = await applyBackupCommandResultToJob({
+      jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'completed', result,
+    });
+    expect(write.set).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'failed', publishLeaseExpiresAt: null, errorLog: 'seed_empty_slice', seedResult: {...result, emptySlice: true},
+    }));
+    expect(outcome.snapshotDbId).toBeNull();
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['seed_result_missing', { id: 'job-1', status: 'completed', snapshotId: 'snap',
+      warning: 'backup result exceeded the 4934464 byte server result budget and was reduced to a terminal status; detail was dropped' }],
+    ['seed_result_mismatch', { snapshotId: 'snap', seedCoverageKind: 'seed_checkpoint' as const,
+      seedSeriesId: '00000000-0000-4000-8000-000000000001', seedOrdinal: 2, seedBaseEpoch: 0 }],
+  ] as const)('fails a stamped success closed with %s before snapshot insertion', async (reason, result) => {
+    txSelect.mockReturnValueOnce(chainMock([{ status: 'running', seedOrdinal: 1, seedSliceKind: 'seed',
+      seedSeriesId: '00000000-0000-4000-8000-000000000001', seedBaseEpoch: 0 }]));
+    const write = chainMock([{id: 'job-1', orgId: 'org-1'}]);
+    vi.mocked(db.update).mockReturnValue(write as any);
+    vi.mocked(db.select).mockReturnValue(chainMock([]) as any);
+    vi.mocked(db.insert).mockReturnValue(chainMock([]) as any);
+    const outcome = await applyBackupCommandResultToJob({
+      jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'completed', result,
+    });
+    expect(write.set).toHaveBeenCalledWith(expect.objectContaining({status: 'failed', errorLog: reason}));
+    expect(outcome.snapshotDbId).toBeNull();
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
   it('ignores stale backup job results when the job is no longer in flight', async () => {
     vi.mocked(db.update).mockReturnValue({
       set: vi.fn().mockReturnValue({
@@ -373,7 +490,7 @@ describe('backup result persistence', () => {
       expect(captureExceptionMock).not.toHaveBeenCalled();
     });
 
-    it('leaves a signal when a FAILED result is dropped by the status guard', async () => {
+    it.each(['cancelled', 'failed'])('warns when a late failure reaches a %s job', async status => {
       // The pre-existing orphan branch only fires for `isSuccessResult &&
       // providerSnapshotId`, and backupWorker.processResults discards this
       // function's return value and logs "result processed" either way — so
@@ -383,7 +500,7 @@ describe('backup result persistence', () => {
         updateChainCapturingWhere([]).chain
       );
       vi.mocked(txSelect).mockReturnValueOnce(
-      chainMock([{ deviceId: 'device-1', orgId: 'org-1', status: 'cancelled' }]) as any
+      chainMock([{ deviceId: 'device-1', orgId: 'org-1', status }]) as any
       );
 
       await applyBackupCommandResultToJob({
@@ -395,7 +512,11 @@ describe('backup result persistence', () => {
       });
 
       const lines = warn.mock.calls.map((call) => String(call[0]));
-      expect(lines.some((l) => l.includes('job-1') && l.includes('status "cancelled"'))).toBe(true);
+      expect(lines.some((l) => l.includes('job-1') && l.includes(`already has status "${status}"`))).toBe(true);
+      expect(lines).toContainEqual(expect.stringContaining(
+        `the job already has status "${status}". Breeze kept the recorded status.`
+      ));
+      expect(captureExceptionMock).not.toHaveBeenCalled();
       warn.mockRestore();
     });
 
@@ -540,23 +661,80 @@ describe('backup result persistence', () => {
       vi.useRealTimers();
     });
 
-    function arrange(jobCreatedAt: Date) {
+    function arrange(jobCreatedAt: Date, coverageKind: string | null = null, seedSliceKind: string | null = null) {
       vi.mocked(db.update)
         .mockReturnValueOnce(chainMock([{
-          id: 'job-1', orgId: 'org-1', configId: 'config-1', backupType: 'file', createdAt: jobCreatedAt,
+          id: 'job-1', orgId: 'org-1', configId: 'config-1', backupType: 'file', createdAt: jobCreatedAt, seedSliceKind,
         }]) as any)
         .mockReturnValue(chainMock([]) as any);
       vi.mocked(db.select)
         .mockReturnValueOnce(chainMock([]) as any)
         .mockReturnValueOnce(chainMock([{ featureLinkId: null, policyId: null, deviceId: 'device-1' }]) as any);
       vi.mocked(db.insert).mockReturnValueOnce(
-        chainMock([{ id: 'snapshot-db-1', jobId: 'job-1', snapshotId: 'provider-snap-1' }]) as any
+        chainMock([{ id: 'snapshot-db-1', jobId: 'job-1', snapshotId: 'provider-snap-1', coverageKind }]) as any
       );
       vi.mocked(applyGfsTagsToSnapshot).mockResolvedValue({ daily: true });
       vi.mocked(resolveGfsConfigForJob).mockResolvedValue(null);
       vi.mocked(computeExpiresAt).mockReturnValue(null);
       resolveBackupProtectionForDeviceMock.mockResolvedValue(null);
     }
+
+    it.each(['off', 'on'])('ordinary backup without capability keeps snapshot accounting (flag %s)', async (flag) => {
+      vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', flag);
+      try {
+        arrange(new Date());
+        const outcome = await applyBackupCommandResultToJob({
+          jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'completed', agentStatus: 'partial',
+          result: { snapshotId: 'provider-snap-1', filesBackedUp: 2, bytesBackedUp: 18, errorCount: 1 },
+        });
+        expect(outcome).toStrictEqual({ applied: true, snapshotDbId: 'snapshot-db-1', providerSnapshotId: 'provider-snap-1' });
+        const job = vi.mocked(db.update).mock.results[0]!.value.set.mock.calls[0][0];
+        expect(job).toMatchObject({ status: 'partial', fileCount: 2, totalSize: 18, transferredSize: 18, errorCount: 1 });
+        expect(new PgDialect().sqlToQuery(job.seedResult).sql).toContain("- 'seedPhase'");
+        const snapshot = vi.mocked(db.insert).mock.results[0]!.value.values.mock.calls[0][0];
+        expect(snapshot).not.toHaveProperty('coverageKind');
+        expect(applyGfsTagsToSnapshot).toHaveBeenCalledOnce();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it.each(['completed', 'completed_with_errors', 'partial'])('keeps GFS and expiry for %s', async (agentStatus) => {
+      arrange(new Date());
+      await applyBackupCommandResultToJob({
+        jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'completed', agentStatus,
+        result: { snapshotId: 'provider-snap-1', filesBackedUp: 1 },
+      });
+      expect(applyGfsTagsToSnapshot).toHaveBeenCalledOnce();
+      expect(computeExpiresAt).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ['seed', 'seed_checkpoint', 0],
+      ['reconcile', 'seed_checkpoint', 0],
+      ['reconcile', 'selection_complete', 1],
+      [null, 'seed_checkpoint', 1],
+    ] as const)('applies GFS on first insert according to stamp %s and coverage %s', async (stamp, seedCoverageKind, calls) => {
+      arrange(new Date(), null, stamp);
+      const result = { snapshotId: 'provider-snap-1', filesBackedUp: 1, seedCoverageKind };
+      const outcome = await applyBackupCommandResultToJob({
+        jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'completed', result,
+      });
+      expect(outcome.snapshotDbId).toBe('snapshot-db-1');
+      expect(applyGfsTagsToSnapshot).toHaveBeenCalledTimes(calls);
+      expect(computeExpiresAt).toHaveBeenCalledTimes(calls);
+    });
+
+    it('skips GFS and expiry for the persisted checkpoint', async () => {
+      arrange(new Date(), 'seed_checkpoint');
+      const outcome = await applyBackupCommandResultToJob({
+        jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'completed',
+        result: { snapshotId: 'provider-snap-1', filesBackedUp: 1 },
+      });
+      expect(outcome.snapshotDbId).toBe('snapshot-db-1');
+      expect(applyGfsTagsToSnapshot).not.toHaveBeenCalled();
+      expect(computeExpiresAt).not.toHaveBeenCalled();
+    });
 
     it('clamps a far-future agent-reported timestamp to server receipt time (retention-evasion guard)', async () => {
       arrange(new Date('2026-05-01T00:00:00.000Z'));
@@ -632,6 +810,7 @@ describe('backup result persistence', () => {
 
     await expect(markBackupJobFailedIfInFlight('job-1', 'boom')).resolves.toBe(true);
     await expect(markBackupJobFailedIfInFlight('job-1', 'boom')).resolves.toBe(false);
+    expect(vi.mocked(db.update).mock.results[0]!.value.set.mock.calls[0][0].seedResult).toBeDefined();
   });
 
   it('stamps snapshot protection settings from the winning backup feature link', async () => {
@@ -1131,7 +1310,30 @@ describe('backup result persistence', () => {
     expect(setArg.errorLog).not.toContain('BEGIN RSA PRIVATE KEY');
   });
 
-  it('redacts secrets from the agent-supplied warning persisted to errorLog on success (#2434)', async () => {
+  it('publishes the checkpoint with its warning separate from the error log', async () => {
+    const stamp = { seedSeriesId: '00000000-0000-4000-8000-000000000001', seedOrdinal: 1, seedBaseEpoch: 0 };
+    txSelect.mockReturnValueOnce(chainMock([{ ...stamp, seedSliceKind: 'seed', status: 'running',
+      id: 'job-1', deviceId: 'device-1', orgId: 'org-1', configId: 'config-1' }]));
+    vi.mocked(db.select).mockReturnValue(chainMock([]) as any);
+    const publish = vi.spyOn(await import('./backupSeedPromotion'), 'publishSeedSnapshot').mockResolvedValue(null);
+    try {
+      await applyBackupCommandResultToJob({
+        jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'completed',
+        result: { ...stamp, snapshotId: 'snap', warning: 'Check the file list',
+          seedCoverageKind: 'seed_checkpoint', seedCaptureStartedAt: '2026-12-14T00:00:00Z',
+          seedCaptureEndedAt: '2026-12-14T00:01:00Z', seedFilesCovered: 5, seedBytesCovered: 10,
+          seedFilesInventoried: 9, seedBytesInventoried: 20, seedInventoryComplete: false,
+          seedFilesCarried: 0, seedFilesReplaced: 0, seedFilesDroppedByFilter: 0, seedFilesDroppedDeleted: 0,
+          seedStopReason: 'slice_time', seedUnknownSubtrees: 0, seedOutstandingFiles: 0, seedLiveRoots: 0 },
+      });
+      expect(publish.mock.calls[0]?.[1]).toMatchObject({ seedFilesCovered: 5, warning: 'Check the file list' });
+      expect(publish.mock.calls[0]?.[3].errorLog).toBeNull();
+    } finally {
+      publish.mockRestore();
+    }
+  });
+
+  it('redacts secrets from the agent-supplied warning stored separately on success (#2434)', async () => {
     const pem =
       '-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJBAKe0m0h\n-----END RSA PRIVATE KEY-----';
     const updateChain = chainMock([{ id: 'job-1', orgId: 'org-1', configId: null, backupType: 'file' }]);
@@ -1148,9 +1350,10 @@ describe('backup result persistence', () => {
       },
     });
 
-    const setArg = updateChain.set.mock.calls[0][0] as { errorLog: string };
-    expect(setArg.errorLog).toContain('[PRIVATE_KEY_REDACTED]');
-    expect(setArg.errorLog).not.toContain('BEGIN RSA PRIVATE KEY');
+    const setArg = updateChain.set.mock.calls[0][0] as { errorLog: null; seedResult: { warning: string } };
+    expect(setArg.errorLog).toBeNull();
+    expect(setArg.seedResult.warning).toContain('[PRIVATE_KEY_REDACTED]');
+    expect(setArg.seedResult.warning).not.toContain('BEGIN RSA PRIVATE KEY');
   });
 
   it('persists warning + errorCount for a partially-successful completed run', async () => {
@@ -1222,6 +1425,20 @@ describe('backup result persistence', () => {
     };
     expect(setArg.referencedSize).toBe(50_000);
     expect(setArg.referencedFiles).toBe(17);
+  });
+
+  it.each([0, 18])('uses the run upload count %i even when the snapshot includes resumed files', async uploadedBytes => {
+    const update = chainMock([{ id: 'job-1', orgId: 'org-1', configId: null, backupType: 'file' }]);
+    vi.mocked(db.update).mockReturnValue(update as any);
+    await applyBackupCommandResultToJob({
+      jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'completed',
+      result: backupCommandResultSchema.parse(backupProcessResultSchema.parse({
+        filesBackedUp: 3, bytesBackedUp: 3000, referencedBytes: 1000, uploadedBytes, status: 'completed',
+      })),
+    });
+    const written = update.set.mock.calls[0][0];
+    expect(written).toMatchObject({ totalSize: 3000, referencedSize: 1000, transferredSize: uploadedBytes });
+    expect(new PgDialect().sqlToQuery(written.seedResult).sql).toContain('uploadCountReported');
   });
 
   it('finalizes transferredSize as uploaded bytes (bytesBackedUp minus referencedBytes) on completion (#5410)', async () => {
@@ -1334,6 +1551,18 @@ describe('backup result persistence', () => {
   // destination bucket (`snapshots/<id>/manifest.json` exists), so it may adopt
   // ANY failed job — not just one the stale reaper marked. Asserted on the
   // guard expression itself because the chainable mock ignores the WHERE.
+  it('locks the live base again when adopting an incremental from storage', async () => {
+    const write = chainMock([]);
+    vi.mocked(db.update).mockReturnValue(write as any);
+    await applyBackupCommandResultToJob({
+      jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'completed',
+      result: {snapshot: {id: 'published', baseSnapshotId: 'base'}}, source: 'reconcile',
+    });
+    const guard = new PgDialect().sqlToQuery(write.where.mock.calls[0][0]);
+    expect(guard.sql).toContain('FOR SHARE');
+    expect(guard.params).toContain('base');
+  });
+
   it('drops the reaper-marker requirement for a reconcile-sourced completion', async () => {
     const guardFor = async (source: 'agent' | 'reconcile') => {
       vi.mocked(db.update).mockReturnValue(chainMock([]) as any);
@@ -1424,6 +1653,30 @@ describe('backup result persistence', () => {
     // "[reconciled-from-storage] prior failure: [reconciled-from-storage] …".
     expect(errorLogSql).toContain('[reconciled-from-storage] prior failure: %');
   });
+
+  it.each([{seedOrdinal: 1}, {seedSeriesId: 'series'}, {seedSliceKind: 'seed'}])(
+    'quietly refuses storage reconciliation of a stamped job %o', async stamp => {
+      vi.mocked(db.update).mockReturnValue(chainMock([]) as never);
+      txSelect.mockReturnValueOnce(chainMock([{ deviceId: 'device-1', orgId: 'org-1', status: 'running', ...stamp }]));
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const outcome = await applyBackupCommandResultToJob({
+          jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', source: 'reconcile',
+          resultStatus: 'completed', result: {snapshotId: 'snap', filesBackedUp: 4},
+        });
+        expect(outcome).toEqual({applied: false, snapshotDbId: null, providerSnapshotId: 'snap'});
+        expect(db.insert).not.toHaveBeenCalled();
+        expect(captureExceptionMock).not.toHaveBeenCalled();
+        expect(error).not.toHaveBeenCalled();
+        expect(warn).toHaveBeenCalledExactlyOnceWith('[BackupPersistence] Skipping seed job reconciliation',
+          {jobId: 'job-1', deviceId: 'device-1'});
+      } finally {
+        warn.mockRestore();
+        error.mockRestore();
+      }
+    },
+  );
 
   it('FIX 7 fallback: logs + captureException when a late success cannot be recorded (user-cancelled / already-terminal job) so the snapshot is not silently orphaned', async () => {
     // The guarded UPDATE matches nothing (job is `cancelled` or a non-reaper
@@ -1992,6 +2245,8 @@ describe('backup result persistence', () => {
       vi.mocked(resolveGfsConfigForJob).mockResolvedValue(null);
       vi.mocked(computeExpiresAt).mockReturnValue(null);
 
+      const release = chainMock([]);
+      vi.mocked(db.update).mockReturnValueOnce(release as any);
       const result = await applyBackupCommandResultToJob({
         jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'completed',
         result: {
@@ -2004,6 +2259,8 @@ describe('backup result persistence', () => {
 
       expect(result.applied).toBe(true);
       const insertValues = vi.mocked(db.insert).mock.results[0]?.value?.values;
+      expect(release.set).toHaveBeenCalledWith({publishLeaseExpiresAt: null});
+      expect(release.set.mock.invocationCallOrder[0]).toBeGreaterThan(insertValues.mock.invocationCallOrder[0]);
       expect(insertValues).toHaveBeenCalledWith(expect.objectContaining({
         parentSnapshotId: 'base-db-id',
         isIncremental: true,
@@ -2278,6 +2535,7 @@ describe('partial backup terminal status (#3000)', () => {
     });
 
     expect(setArgs()).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed' }));
+    expect(setArgs().mock.calls[0]![0]).not.toHaveProperty('publishLeaseExpiresAt');
     expect(db.insert).not.toHaveBeenCalled();
   });
 });
@@ -2989,6 +3247,15 @@ describe('snapshot key root at publish (#7081)', () => {
 
   const written = () => (vi.mocked(db.insert).mock.results[0]?.value?.values as any).mock.calls[0][0];
 
+  it.each([4, '4', 5, null])('keeps only numeric v4 in snapshot metadata (%j)', async manifestFormatVersion => {
+    arrange();
+    await publish({ metadata: { manifestFormatVersion, other: 123 } });
+    const { metadata } = written();
+    expect(metadata.other).toBe(123);
+    if (manifestFormatVersion === 4) expect(metadata.manifestFormatVersion).toBe(4);
+    else expect(metadata).not.toHaveProperty('manifestFormatVersion');
+  });
+
   it('copies a prefixed reservation root onto the new row, with the physical location', async () => {
     arrange();
     loadReservationKeyRootMock.mockResolvedValue({ keyLayout: 'prefixed_flat', keyPrefix: PREFIX });
@@ -3014,6 +3281,26 @@ describe('snapshot key root at publish (#7081)', () => {
       snapshot: { id: 'provider-snap-1', metadata: { storagePrefix: 'evil/snapshots/provider-snap-1' } },
     });
     expect(written()).toMatchObject({ keyLayout: 'prefixed_flat', keyPrefix: PREFIX, location: `${PREFIX}/snapshots/provider-snap-1` });
+  });
+
+  it.each([
+    { attestedJobId: 'job-1', recorded: 4, reported: undefined },
+    { attestedJobId: null, recorded: 4, reported: undefined },
+    { attestedJobId: null, recorded: 3, reported: 4 },
+  ])('preserves numeric format on replay (%j)', async ({ attestedJobId, recorded, reported }) => {
+    arrange({
+      id: 'snapshot-db-1', jobId: 'job-1', deviceId: 'device-1', resultProvenance: 'agent_result',
+      metadata: { manifestFormatVersion: recorded },
+    });
+    attestedJobIdForSnapshotMock.mockResolvedValueOnce(attestedJobId);
+    await publish({ metadata: { manifestFormatVersion: reported } });
+    const sets = vi.mocked(db.update).mock.results
+      .flatMap(r => r.value?.set?.mock?.calls.map(([values]: [Record<string, unknown>]) => values) ?? []);
+    const update = sets.find(v => 'snapshotId' in v && 'metadata' in v);
+    expect(sets.find(v => 'legalHold' in v).metadata.manifestFormatVersion).toBe(recorded);
+    const query = new PgDialect().sqlToQuery(update.metadata).sql;
+    expect(query).toContain("->'manifestFormatVersion') = 'number'");
+    expect(query).toContain("jsonb_build_object('manifestFormatVersion',");
   });
 
   it('never writes the root when it updates an existing row', async () => {
@@ -3064,13 +3351,16 @@ describe('recoverable index drops are not job warnings (#11026)', () => {
     resultStatus: 'completed',
     result: { snapshotId: 'provider-snap-1', filesBackedUp: 17950, warning, snapshot: { id: 'provider-snap-1', files: [] } } as any,
   });
-  const jobSet = () => vi.mocked(db.update).mock.results[0]?.value?.set.mock.calls[0][0] as { errorLog: unknown };
+  const jobSet = () => vi.mocked(db.update).mock.results[0]?.value?.set.mock.calls[0][0] as { errorLog: unknown; seedResult: import('drizzle-orm').SQL };
   const snapshotValues = () => vi.mocked(db.insert).mock.results[0]?.value?.values.mock.calls[0][0] as { metadata: Record<string, unknown> };
 
   it('a completed result carrying only the note persists no error log, records the count, and counts once', async () => {
     mockSuccessPath();
     await complete(`bounded: ${NOTE}`);
     expect(jobSet().errorLog).toBeNull();
+    const cleanup = new PgDialect().sqlToQuery(jobSet().seedResult).sql;
+    expect(cleanup).toContain("- 'seedPhase'");
+    expect(cleanup).toContain("- 'agentRestarted'");
     expect(snapshotValues().metadata.fileIndexInlineDroppedEntries).toBe(17950);
     expect(onSnapshotFileIndex).toHaveBeenCalledTimes(1);
     expect(onSnapshotFileIndex).toHaveBeenCalledWith('inline_dropped', 'dropped', 1);
@@ -3079,14 +3369,14 @@ describe('recoverable index drops are not job warnings (#11026)', () => {
   it('a warning with other text keeps that text', async () => {
     mockSuccessPath();
     await complete(`vss warning || bounded: ${NOTE}`);
-    expect(jobSet().errorLog).toBe('vss warning');
+    expect(jobSet()).toMatchObject({ errorLog: null, seedResult: { warning: 'vss warning' } });
     expect(snapshotValues().metadata.fileIndexInlineDroppedEntries).toBe(17950);
   });
 
   it('a result without the note records no count and no metadata key', async () => {
     mockSuccessPath();
     await complete('vss warning');
-    expect(jobSet().errorLog).toBe('vss warning');
+    expect(jobSet()).toMatchObject({ errorLog: null, seedResult: { warning: 'vss warning' } });
     expect(snapshotValues().metadata).not.toHaveProperty('fileIndexInlineDroppedEntries');
     expect(onSnapshotFileIndex).not.toHaveBeenCalled();
   });
@@ -3100,6 +3390,7 @@ describe('recoverable index drops are not job warnings (#11026)', () => {
     });
     const errorLog = (updateChain.set.mock.calls[0][0] as { errorLog: string }).errorLog;
     expect(errorLog).toBe('disk full; vss warning');
+    expect(new PgDialect().sqlToQuery(updateChain.set.mock.calls[0][0].seedResult).sql).toContain("- 'seedPhase'");
     expect(errorLog).not.toContain('snapshot file index');
   });
 

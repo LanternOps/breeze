@@ -38,6 +38,11 @@ export * from './approvalDecideRefusals';
 // Shared AI connection kind lists for registry and gateway dispatch.
 export * from './aiConnectionKinds';
 
+// Why an automation run was recorded as skipped (#9900 A1a): the API run
+// writers and the web run history both import it. Leaf module, no imports.
+export * from './automationRunSkipReasons';
+export * from './automationRunTriggers';
+
 // Backup recovery-readiness score bands shared by the API summary/alerts and
 // the web readiness views. Leaf module, no imports.
 export * from './backupReadiness';
@@ -221,3 +226,16 @@ export * from './drStepTypes';
 // Headers the portal adds to its server-side API calls so the API can charge
 // them to the end client's address. Leaf module, no imports.
 export * from './ssrClientHeaders';
+export * from './deviceListColumns';
+export * from './deviceListSecurityStatus';
+export * from './deviceBulkActions';
+
+// Per-request device cap of the device group membership routes. Leaf module.
+export * from './groupMembership';
+export * from './channelTemplatePlaceholders';
+
+// Software removal from the Software inventory page.
+export * from './softwareRemoval';
+
+// Multi-select bulk action caps (#7947)
+export * from './bulkActionCaps';

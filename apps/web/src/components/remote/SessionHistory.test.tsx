@@ -1,11 +1,13 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SessionHistory, { normalizeRemoteSession } from './SessionHistory';
 import { fetchWithAuth } from '@/stores/auth';
 
-vi.mock('@/stores/auth', () => ({
-  fetchWithAuth: vi.fn()
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
+  fetchWithAuth: vi.fn(),
 }));
+vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
 
@@ -192,6 +194,48 @@ describe('SessionHistory end reason (#10190)', () => {
     const row = screen.getByText('host-peer').closest('tr')!.textContent;
     expect(row).toMatch(/Connection closed/);
     expect(row).not.toMatch(/Device|dropped/i);
+  });
+
+  it('links the device of a session to its record without opening the session details', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(
+      makeJsonResponse({
+        data: [{ ...base, id: 's-link', device: { hostname: 'host-link', osType: 'linux' } }],
+        pagination: { page: 1, limit: 100, total: 1 }
+      })
+    );
+    const onViewDetails = vi.fn();
+    render(<SessionHistory onViewDetails={onViewDetails} />);
+
+    const link = await screen.findByRole('link', { name: 'host-link' });
+    expect(link).toHaveAttribute('href', `/devices/${base.deviceId}`);
+    expect(screen.getByText('linux')).toBeInTheDocument();
+    fireEvent.click(link);
+    expect(onViewDetails).not.toHaveBeenCalled();
+  });
+
+  it('shows the device display name, and the search matches it as well as the hostname (#14589)', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(
+      makeJsonResponse({
+        data: [
+          { ...base, id: 's-named', device: { hostname: 'host-named', displayName: 'Front Desk PC', osType: 'linux' } },
+          { ...base, id: 's-plain', deviceId: 'device-2', device: { hostname: 'host-plain', displayName: null, osType: 'linux' } }
+        ],
+        pagination: { page: 1, limit: 100, total: 2 }
+      })
+    );
+    render(<SessionHistory />);
+
+    expect(await screen.findByRole('link', { name: 'Front Desk PC' })).toHaveAttribute('href', `/devices/${base.deviceId}`);
+    expect(screen.getByRole('link', { name: 'host-plain' })).toBeInTheDocument();
+
+    const search = screen.getByRole('searchbox');
+    fireEvent.change(search, { target: { value: 'front desk' } });
+    expect(screen.getByRole('link', { name: 'Front Desk PC' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'host-plain' })).toBeNull();
+
+    fireEvent.change(search, { target: { value: 'host-named' } });
+    expect(screen.getByRole('link', { name: 'Front Desk PC' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'host-plain' })).toBeNull();
   });
 
   it('normalizeRemoteSession maps errorMessage, defaulting to null', () => {

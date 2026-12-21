@@ -1,6 +1,8 @@
 {
   "patchApprovalModal": {
     "title": "Yamayı İncele",
+    "unapproveTitle": "Yama onayını kaldır",
+    "unapproveSummary": "Bu işlem bu yamanın onayını kaldırır. Yeniden onaylanana kadar dağıtılmaz.",
     "close": "Kapat",
     "cancel": "İptal",
     "deferUntil": "Ertele",
@@ -131,7 +133,9 @@
     },
     "status": {
       "ok": "Tamam",
-      "outstanding": "{{count}} olağanüstü"
+      "outstanding": "{{count}} olağanüstü",
+      "imagesBehind_one": "{{count}} güncel olmayan imaj",
+      "imagesBehind_other": "{{count}} güncel olmayan imaj"
     },
     "reboot": {
       "offlineTitle": "Cihaz çevrimdışı — bu, son check-in sırasındaki işletim sistemi durumunu yansıtır ve eski olabilir.",
@@ -157,15 +161,54 @@
       "title": "Filo işlemini onaylayın",
       "selectedOrganization": "seçilen kuruluş",
       "scanAction": "Yamaları tarayın",
-      "installAction": "Yamaları yükleyin\n__BREEZE_TOKEN_2__ içindeki __BREEZE_TOKEN_1__ cihazında ",
-      "messageOne": "{{action}}?\n{{org}} içindeki {{count}} cihazlarda ",
-      "messageMany": "{{action}}?\n{{org}} kuruluşlardaki {{count}} cihazlarda ",
+      "installAction": "Yamaları yükleyin",
+      "messageOne": "{{action}}: {{org}} içindeki {{count}} cihazda uygulansın mı?",
+      "messageMany": "{{action}}: {{org}} içindeki {{count}} cihazda uygulansın mı?",
       "messageMultiOrg": "{{action}}, {{orgNames}} dahil {{orgCount}} kuruluşta bulunan {{count}} cihazda uygulansın mı?"
     },
     "pager": {
       "range": "{{from}}–{{to}} / {{total}}",
       "previous": "Önceki sayfa",
       "next": "Sonraki sayfa"
+    },
+    "quickFilters": {
+      "needsPatches": "Bekleyen Yamalar",
+      "critical": "Kritik",
+      "failed": "Başarısız Kurulumlar",
+      "reboot": "Yeniden Başlatma Bekleniyor",
+      "thirdParty": "3. Taraf Beklemede",
+      "compliant": "Uyumlu"
+    },
+    "fields": {
+      "compliant": "Yama uyumlu",
+      "pending": "Bekleyen yamalar",
+      "approved": "Onaylanan yamalar",
+      "awaitingApproval": "Onay bekleyen yamalar",
+      "failed": "Başarısız yama kurulumları",
+      "os": "İşletim sistemi yamaları",
+      "thirdParty": "3. taraf yamalar",
+      "critical": "Kritik yamalar",
+      "important": "Önemli yamalar",
+      "staleImages": "Güncel olmayan konteyner imajları",
+      "lastActivity": "Son yama etkinliği",
+      "lastInstalledAt": "Son yama kurulumu",
+      "lastScannedAt": "Son yama taraması"
+    },
+    "install": {
+      "queued_one": "Yama kurulumu {{count}} cihazda sıraya alındı.",
+      "queued_other": "Yama kurulumu {{count}} cihazda sıraya alındı.",
+      "skippedNoApproved": "{{count}} atlandı: kurulacak onaylı yama yok",
+      "skippedUnavailable": "{{count}} atlandı: bulunamadı veya erişim yok",
+      "skippedRemoved": "{{count}} atlandı: Breeze’den kaldırıldı",
+      "ringNote": "Her cihaz, güncelleme halkasının izin verdiğini kurar; bu nedenle iş bazı cihazları yine de atlayabilir. Her cihazı görmek için sonuçları açın.",
+      "viewResults": "Sonuçları görüntüle",
+      "viewResultsFor": "{{org}} için sonuçları görüntüle",
+      "dismiss": "Kapat",
+      "failed": "Yama kurulumu sıraya alınamadı",
+      "noneQueued": "Hiçbir şey sıraya alınmadı: seçilen cihazlarda kurulacak onaylı yama yok",
+      "notStarted": "{{total}} yama işinden {{count}} tanesi oluşturuldu ancak henüz başlatılmadı. Breeze otomatik olarak yeniden dener.",
+      "nothingApproved": "Kurulacak onaylı yama yok",
+      "busy": "Bir yama taraması veya kurulumu hâlâ gönderiliyor. Bitmesini bekleyin."
     }
   },
   "patchInstallHistory": {
@@ -352,13 +395,20 @@
     "title": "Yama Yönetimi",
     "description": "Güncelleme halkalarını, onayları, uyumluluğu ve yama dağıtımlarını yönetin.",
     "ringScopeHint": "Güncelleme halkaları iş ortağı düzeyinde yönetilir",
+    "approvalsPermissionRequired": "Yamaları onaylamak, reddetmek veya ertelemek için devices:execute izni gerekir.",
+    "partnerWideAccess": {
+      "approvals": "Yamaları onaylamak, reddetmek veya ertelemek için tüm kuruluşlara erişim gerekir.",
+      "rings": "Güncelleme halkalarını oluşturmak, düzenlemek veya silmek için tüm kuruluşlara erişim gerekir."
+    },
     "loadingRings": "Güncelleme halkaları yükleniyor...",
     "tabs": {
       "compliance": "Uyumluluk",
       "patches": "Yamalar",
       "vendorUpdates": "Üretici güncellemeleri",
       "jobs": "İşler",
-      "updateRings": "Zilleri Güncelle"
+      "updateRings": "Zilleri Güncelle",
+      "missingApps": "Eksik uygulamalar",
+      "heldVersions": "Bekletilen sürümler"
     },
     "actions": {
       "runScan": "Taramayı Çalıştır",
@@ -494,7 +544,16 @@
       "all_managed_by_vendor_updates": "Atlandı: bu cihazdaki bekleyen tüm güncellemeler Üretici güncellemeleri tarafından yönetiliyor, onay gerekmiyor.",
       "requested_patches_not_eligible": "Atlandı: bu iş için seçilen güncellemelerin hiçbiri, geçerli güncelleme ilkesine göre bu cihaza yüklenemez.",
       "invalid_patch_ids": "Atlandı: bu iş için seçilen güncellemelerin listesi geçerli değildi, bu nedenle hiçbir şey yüklenmedi.",
-      "requested_patches_no_longer_eligible": "Teslimden önce iptal edildi: bu iş için seçilen güncellemelerden en az biri artık bu cihaz için uygun değil. Hâlâ uygun olanları yüklemek için yüklemeyi yeniden çalıştırın."
+      "requested_patches_no_longer_eligible": "Teslimden önce iptal edildi: bu iş için seçilen güncellemelerden en az biri artık bu cihaz için uygun değil. Hâlâ uygun olanları yüklemek için yüklemeyi yeniden çalıştırın.",
+      "held_version": "Atlandı: bu cihaza sunulan sürüm tutuluyor, bu yüzden yüklenmedi.",
+      "agent_too_old_for_held_package": "Atlandı: bu paketin tutulan bir sürümü var ve cihazın aracısı hangi sürümü yükleyeceğini denetleyemeyecek kadar eski. Yüklemek için aracıyı güncelleyin.",
+      "all_patches_held": "Atlandı: bu cihaz için onaylanan tüm güncellemeler tutuluyor veya tutulan sürümleri denetlemek için daha yeni bir aracı gerektiriyor.",
+      "held_versions_changed": "Gönderimden önce iptal edildi: bu yüklemedeki bir paketin sürümü kuyruğa alındıktan sonra tutuldu. Güncel tutulan sürümleri göndermek için yüklemeyi yeniden çalıştırın."
+    },
+    "restartHold": {
+      "bitlocker_agent_too_old": "Yeniden başlatma tutuldu: aracı, BitLocker’ı askıya almak için çok eski. Aracıyı güncelleyin veya cihazı BitLocker’ı askıya almadan yeniden başlatın.",
+      "bitlocker_suspend_failed": "Yeniden başlatma tutuldu: BitLocker askıya alınamadı, bu nedenle cihaz yeniden başlatılmadı.",
+      "unknown": "Yeniden başlatma tutuldu."
     },
     "errors": {
       "load": "Yama işi yüklenemedi"
@@ -612,6 +671,16 @@
       "cancel": "İptal",
       "saving": "Kaydediliyor...",
       "saveRing": "Zil Sesini Kaydet"
+    },
+    "outcomeSwitches": {
+      "holdFailing": {
+        "label": "Başarısız olan sürümleri beklet",
+        "description": "Bir sürüm uygulamayı kaldırdığında ya da birkaç cihazda kurulamadığında Breeze onu her yerde kurmayı bırakır."
+      },
+      "restorePrevious": {
+        "label": "Bir güncelleme uygulamayı kaldırırsa önceki sürümü geri koy",
+        "description": "Güncelleme uygulamayı eksik bırakırsa aracı, cihazın önceden sahip olduğu sürümü yeniden kurar."
+      }
     }
   },
   "updateRingList": {
@@ -688,13 +757,8 @@
   },
   "vendorUpdates": {
     "description": "Her üreticinin kendi güncelleme aracı, bir Yapılandırma Politikası ile zamanlanmış şekilde çalışır durumda tutulur. Böyle bir politikanın ulaşmadığı cihazlar Yönetilmiyor olarak görünür.",
-    "loadError": "Üretici güncellemeleri yüklenemedi.",
     "retry": "Tekrar dene",
-    "pickOrganization": "Üretici güncellemelerini görmek için bir kuruluş seçin.",
-    "loading": "Üretici güncellemeleri yükleniyor",
     "empty": "Bu filtreyle eşleşen cihaz yok.",
-    "vendorFilter": "Üretici",
-    "allVendors": "Tüm üreticiler",
     "state": {
       "upToDate": "Güncel",
       "overdue": "Gecikmiş",
@@ -702,12 +766,10 @@
       "notSupported": "Desteklenmiyor",
       "notManaged": "Yönetilmiyor",
       "waitingForReboot": "Yeniden başlatma bekleniyor",
-      "rebootOverdue": "Yeniden başlatma gecikmiş"
+      "rebootOverdue": "Yeniden başlatma gecikmiş",
+      "pendingRefresh": "Değerlendiriliyor"
     },
     "columns": {
-      "device": "Cihaz",
-      "organization": "Kuruluş",
-      "site": "Konum",
       "vendor": "Üretici",
       "state": "Durum",
       "lastRun": "Son çalıştırma",
@@ -715,8 +777,105 @@
     },
     "never": "Hiçbir zaman",
     "scheduleNotHandedBack": "Breeze üretici aracının zamanlamasını geri veremedi",
-    "range": "{{from}}–{{to}} / {{total}}",
-    "previous": "Önceki",
-    "next": "Sonraki"
+    "pendingRefreshHint": "Breeze bu cihazın üretici güncelleme politikasını henüz belirlemedi. Durumu yenileme bittiğinde görünür.",
+    "pendingNotice_one": "{{count}} cihaz hâlâ değerlendiriliyor ve bitene kadar Değerlendiriliyor olarak görünür. Bittiğinde geri kalanını görmek için Yenile’ye basın.",
+    "pendingNotice_other": "{{count}} cihaz hâlâ değerlendiriliyor ve bitene kadar Değerlendiriliyor olarak görünür. Bittiğinde geri kalanını görmek için Yenile’ye basın.",
+    "refresh": "Yenile",
+    "actions": {
+      "view": "Üretici güncellemelerini görüntüle"
+    },
+    "pickOrganizationToRefresh": "Değerlendiriliyor olarak görünen cihazların üretici güncelleme politikasını belirlemek için bir kuruluş seçin.",
+    "refreshError": "Üretici güncelleme durumları yenilenemedi. Sayılar kullanılamıyor."
+  },
+  "missingApps": {
+    "presetLabel": "Güncellemeden sonra eksik uygulama",
+    "empty": "Güncellemeden sonra uygulaması eksik olan cihaz yok."
+  },
+  "brokenInstall": {
+    "title": "{{name}}, {{failedVersion}} sürümüne güncellemeden sonra eksik (önceki sürüm {{fromVersion}}).",
+    "titleNoPrevious": "{{name}}, {{failedVersion}} sürümüne güncellemeden sonra eksik.",
+    "restoreFailed": "Breeze {{fromVersion}} sürümünü geri yüklemeyi denedi ve başaramadı.",
+    "loadFailed": "Bu cihazda eksik uygulamalar denetlenemedi.",
+    "actions": {
+      "reinstall": "{{fromVersion}} sürümünü yeniden yükle",
+      "latest": "En son sürümü yükle",
+      "recheck": "Yeniden denetle",
+      "dismiss": "Yoksay"
+    },
+    "dismissConfirm": {
+      "title": "Bu uyarı yoksayılsın mı?",
+      "message": "Uygulamanın kaldırılması amaçlanmıştı."
+    },
+    "toasts": {
+      "repairQueued": "Yeniden yükleme sıraya alındı. Cihaz sonucu bildirecek.",
+      "latestQueued": "En son sürüm sıraya alındı. Cihaz sonucu bildirecek.",
+      "recheckQueued": "Yeniden denetleme sıraya alındı. Cihaz sonucu bildirecek.",
+      "dismissed": "Yoksayıldı."
+    },
+    "errors": {
+      "agentTooOld": "Buradan onarmak için bu cihazdaki Breeze aracısını güncelleyin.",
+      "mfaRequired": "Yeniden yükleme veya yeniden denetleme, iki adımlı doğrulamayla açılmış bir oturum gerektirir. İkinci faktörünüzle yeniden oturum açın.",
+      "notOpen": "Bu uyarı zaten kapatıldı.",
+      "previousVersionUnknown": "Cihazın güncellemeden önceki sürümü bilinmiyor. Bunun yerine en son sürümü yükleyin.",
+      "failed": "İşlem başarısız oldu. Yeniden deneyin."
+    },
+    "refreshFailed": "Bu liste yenilenemedi. Gösterilenler güncel olmayabilir."
+  },
+  "heldVersions": {
+    "loading": "Bekletilen sürümler yükleniyor",
+    "loadFailed": "Bekletilen sürümler yüklenemedi.",
+    "refreshFailed": "Liste yenilenemedi. Son sonuç gösteriliyor.",
+    "description": "Breeze'in iş ortağı hesabınızdaki hiçbir cihaza kurmayacağı sürümler.",
+    "holdButton": "Sürüm beklet",
+    "empty": "Bekletilen sürüm yok.",
+    "release": "Serbest bırak",
+    "untilReleased": "Serbest bırakılana kadar",
+    "fixesCves": "{{cves}} açığını giderir",
+    "columns": {
+      "package": "Paket",
+      "version": "Sürüm",
+      "why": "Neden",
+      "until": "Bitiş",
+      "actions": "Eylemler"
+    },
+    "why": {
+      "removesApp_one": "Uygulamayı {{count}} cihazınızda kaldırdı",
+      "removesApp_other": "Uygulamayı {{count}} cihazınızda kaldırdı",
+      "failsToInstall_one": "{{count}} cihazınızda kurulamadı",
+      "failsToInstall_other": "{{count}} cihazınızda kurulamadı",
+      "removesAppNoCount": "Bir güncellemeden sonra uygulamayı kaldırdı",
+      "failsToInstallNoCount": "Kurulamadı",
+      "heldBy": "{{name}} bekletti",
+      "heldManually": "Elle bekletildi",
+      "advisoryRemovesApp": "Breeze bildirimi: uygulamayı kaldırır",
+      "advisoryFailsToInstall": "Breeze bildirimi: yüklenemiyor"
+    },
+    "releaseConfirm": {
+      "title": "Bu sürüm serbest bırakılsın mı?",
+      "message": "{{packageId}} {{version}}, iş ortağı hesabınızdaki tüm cihazlara yeniden kurulabilecek."
+    },
+    "toasts": {
+      "released": "{{packageId}} {{version}} serbest bırakıldı",
+      "held": "{{packageId}} {{version}} bekletiliyor"
+    },
+    "errors": {
+      "mfaRequired": "Bir sürümü bekletmek veya serbest bırakmak, iki adımlı doğrulamayla açılmış bir oturum gerektirir. İkinci faktörünüzle yeniden oturum açın.",
+      "releaseFailed": "Sürüm serbest bırakılamadı",
+      "holdFailed": "Sürüm bekletilemedi"
+    },
+    "dialog": {
+      "title": "Sürüm beklet",
+      "explain": "Bu bekletme, iş ortağı hesabınızdaki her kuruluş için geçerlidir. Breeze, siz serbest bırakana kadar sürümü kurmaz.",
+      "packageLabel": "Paket kimliği",
+      "packagePlaceholder": "örn. Zoom.Zoom",
+      "packageInvalid": "Zoom.Zoom gibi bir winget paket kimliği girin.",
+      "versionLabel": "Sürüm",
+      "versionPlaceholder": "örn. 6.4.1.1234",
+      "versionInvalid": "Boşluksuz tek bir sürüm girin.",
+      "noteLabel": "Not (isteğe bağlı)",
+      "notePlaceholder": "Bu sürümün neden bekletildiği",
+      "submit": "Sürümü beklet"
+    },
+    "releaseRow": "{{packageId}} {{version}} sürümünü serbest bırak"
   }
 }

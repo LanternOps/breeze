@@ -186,6 +186,29 @@ describe('formatActionMessage (restart decisions made at the device, #10190 W05)
     expect(formatActionMessage('device.reboot.user_restart_now', null, 'success'))
       .toBe('Restart now chosen at the device');
   });
+
+  it('labels a restart the agent dropped instead of humanizing the key (#12833)', () => {
+    expect(formatActionMessage('device.reboot.expired', null, 'success'))
+      .toBe('Scheduled restart expired, not performed');
+    expect(formatActionMessage('device.reboot.expired_audit_log_disabled', null, 'success'))
+      .toBe('Scheduled restart expired, not performed: audit log disabled');
+  });
+});
+
+describe('formatActionMessage (BitLocker restart reports from the agent, #12321)', () => {
+  it.each([
+    ['device.reboot.bitlocker_suspended', 'BitLocker suspended for a restart'],
+    ['device.reboot.bitlocker_not_needed', 'BitLocker suspension not needed for a restart'],
+    ['device.reboot.bitlocker_suspend_failed', 'Restart stopped: BitLocker could not be suspended'],
+    ['device.reboot.bitlocker_resumed', 'BitLocker protection back on'],
+    ['device.reboot.bitlocker_released', 'BitLocker left as found'],
+    ['device.reboot.bitlocker_resume_failed', 'BitLocker could not be switched back on'],
+    ['device.reboot.bitlocker_other', 'BitLocker restart report'],
+    ['device.reboot.bitlocker_agent_too_old', 'Restart not sent: the agent is too old for BitLocker suspension'],
+    ['device.reboot.bitlocker_policy_unavailable', 'BitLocker policy could not be read; restarted as usual'],
+  ])('labels %s', (action, label) => {
+    expect(formatActionMessage(action, null, 'success')).toBe(label);
+  });
 });
 
 describe('GET /devices/:id/events validation', () => {

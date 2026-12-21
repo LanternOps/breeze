@@ -179,6 +179,7 @@
   "requests.form.cancel": "İptal",
   "requests.thread.back": "Tüm talepler",
   "requests.thread.sent": "Bu talebi gönderdiniz · {time} · {number}",
+  "requests.thread.startedBy": "{name} bu talebi başlattı · {time} · {number}",
   "requests.thread.staff": "{name} · {partnerName} · {time}",
   "requests.thread.staffGeneric": "{name} · {time}",
   "requests.thread.staffUnnamed": "BT ekibiniz",
@@ -267,5 +268,6 @@
   "requests.shot.error.reconnecting": "Hesabınıza yeniden bağlanılıyor. Birazdan tekrar deneyin.",
   "requests.shot.error.network": "Bağlanılamadı. Bağlantınızı kontrol edip tekrar deneyin.",
   "requests.shot.error.failed": "Ekran görüntüsü gönderilmedi.",
-  "requests.shot.error.capture_failed": "Ekran görüntüsü alınamadı. Bunun yerine bir görüntü yapıştırabilir veya dosya ekleyebilirsiniz."
+  "requests.shot.error.capture_failed": "Ekran görüntüsü alınamadı. Bunun yerine bir görüntü yapıştırabilir veya dosya ekleyebilirsiniz.",
+  "welcome.row.messagesHintNamed": "{partnerName} size bir şey bildirmek istediğinde, örneğin yeniden başlatma, bu mesaj burada o adla görünür."
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { REPORT_TYPES } from '@breeze/shared';
 import { INTERNAL_REPORT_TYPES, PARTNER_ONLY_DELIVERY_REPORT_TYPES } from '../../routes/reports/schemas';
 import { ReportSeriesError } from './errors';
-import { assertSeriesConfigOrgAgnostic, assertSeriesTypeSupported } from './validation';
+import { assertSeriesConfigOrgAgnostic, assertSeriesTypeSupported, seriesConfigGroupIds } from './validation';
 
 function codeOf(fn: () => void): string | null {
   try {
@@ -102,5 +102,59 @@ describe('assertSeriesConfigOrgAgnostic', () => {
 
   it('refuses a non-object config', () => {
     expect(codeOf(() => assertSeriesConfigOrgAgnostic(['x']))).toBe('series_config_org_specific');
+  });
+});
+
+describe('filters.groupIds and partner-wide groups (#13138 ruling R1)', () => {
+  const PARTNER_GROUP = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const PARTNER_GROUP_2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const ORG_GROUP = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const partnerGroupIds = new Set([PARTNER_GROUP, PARTNER_GROUP_2]);
+  const keyOf = (fn: () => void): unknown => {
+    try {
+      fn();
+      return null;
+    } catch (err) {
+      expect((err as ReportSeriesError).code).toBe('series_config_org_specific');
+      return (err as ReportSeriesError).body;
+    }
+  };
+
+  it('filters.groupIds passes when every id is in partnerGroupIds, else series_config_org_specific', () => {
+    expect(keyOf(() => assertSeriesConfigOrgAgnostic({ filters: { groupIds: [PARTNER_GROUP, PARTNER_GROUP_2] } }, { partnerGroupIds }))).toBeNull();
+    // Ids compare case-insensitively.
+    expect(keyOf(() => assertSeriesConfigOrgAgnostic({ filters: { groupIds: [PARTNER_GROUP.toUpperCase()] } }, { partnerGroupIds }))).toBeNull();
+    expect(keyOf(() => assertSeriesConfigOrgAgnostic({ filters: { groupIds: [PARTNER_GROUP, ORG_GROUP] } }, { partnerGroupIds })))
+      .toEqual({ key: 'filters.groupIds' });
+    // No set: every group is refused, as before.
+    expect(keyOf(() => assertSeriesConfigOrgAgnostic({ filters: { groupIds: [PARTNER_GROUP] } }))).toEqual({ key: 'filters.groupIds' });
+    // A malformed value is refused rather than read as an empty list.
+    expect(keyOf(() => assertSeriesConfigOrgAgnostic({ filters: { groupIds: 'x' } }, { partnerGroupIds }))).toEqual({ key: 'filters.groupIds' });
+  });
+
+  it('legacyFilters.groupIds follows the same rule', () => {
+    expect(keyOf(() => assertSeriesConfigOrgAgnostic({ legacyFilters: { groupIds: [PARTNER_GROUP] } }, { partnerGroupIds }))).toBeNull();
+    expect(keyOf(() => assertSeriesConfigOrgAgnostic({ legacyFilters: { groupIds: [ORG_GROUP] } }, { partnerGroupIds })))
+      .toEqual({ key: 'legacyFilters.groupIds' });
+  });
+
+  it('top-level groupIds, deviceGroupIds and a groupId condition stay refused even for a partner group', () => {
+    expect(keyOf(() => assertSeriesConfigOrgAgnostic({ groupIds: [PARTNER_GROUP] }, { partnerGroupIds }))).toEqual({ key: 'groupIds' });
+    expect(keyOf(() => assertSeriesConfigOrgAgnostic({ deviceGroupIds: [PARTNER_GROUP] }, { partnerGroupIds }))).toEqual({ key: 'deviceGroupIds' });
+    expect(keyOf(() => assertSeriesConfigOrgAgnostic({ filters: { deviceGroupIds: [PARTNER_GROUP] } }, { partnerGroupIds })))
+      .toEqual({ key: 'filters.deviceGroupIds' });
+    expect(keyOf(() => assertSeriesConfigOrgAgnostic(
+      { filterConditions: [{ id: 'f1', logic: 'and', field: 'groupId', operator: 'is', value: PARTNER_GROUP }] },
+      { partnerGroupIds },
+    ))).toEqual({ key: 'filterConditions.groupId' });
+  });
+
+  it('seriesConfigGroupIds lists the filters and legacyFilters group ids, lower-cased and distinct', () => {
+    expect(seriesConfigGroupIds({
+      filters: { groupIds: [PARTNER_GROUP.toUpperCase(), ORG_GROUP] },
+      legacyFilters: { groupIds: [PARTNER_GROUP, 7] },
+    }).sort()).toEqual([PARTNER_GROUP, ORG_GROUP].sort());
+    expect(seriesConfigGroupIds(undefined)).toEqual([]);
+    expect(seriesConfigGroupIds({ filters: { groupIds: 'x' } })).toEqual([]);
   });
 });

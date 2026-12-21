@@ -9931,6 +9931,24 @@ describe('org routes', () => {
         return () => captured;
       }
 
+      it.each([true, false])('persists the explicit partner IdP step-up choice (%s) without replacing MFA policy', async allowIdpStepUp => {
+        const getCaptured = mockPartnerUpdateCapture({
+          security: { requireMfa: true, allowedMethods: { sms: false }, allowIdpStepUp: !allowIdpStepUp },
+        });
+        const res = await patchPartner({ settings: { security: { allowIdpStepUp } } });
+        expect(res.status).toBe(200);
+        expect(getCaptured().settings.security).toEqual({
+          requireMfa: true, allowedMethods: { sms: false }, allowIdpStepUp,
+        });
+      });
+
+      it('preserves IdP step-up opt-in on a sibling security edit and rejects non-boolean input', async () => {
+        const getCaptured = mockPartnerUpdateCapture({ security: { allowIdpStepUp: true } });
+        expect((await patchPartner({ settings: { security: { requireMfa: true } } })).status).toBe(200);
+        expect(getCaptured().settings.security).toEqual({ allowIdpStepUp: true, requireMfa: true });
+        expect((await patchPartner({ settings: { security: { allowIdpStepUp: 'true' } } })).status).toBe(400);
+      });
+
       it('deep-merges security: a PATCH omitting ipAllowlist preserves the active allowlist and siblings', async () => {
         const getCaptured = mockPartnerUpdateCapture({
           security: { ipAllowlist: ['203.0.113.0/24'], sessionTimeout: 30 }

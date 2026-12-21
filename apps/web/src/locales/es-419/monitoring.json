@@ -36,6 +36,15 @@
       "toggle": "No se pudo actualizar el monitor"
     },
     "deleteConfirm": "¿Eliminar el monitor {{name}}? También se eliminarán su regla de alerta y la automatización de respuesta.",
+    "bulk": {
+      "codeNotFound": "Ya no existe o está fuera de alcance",
+      "codeOwnershipForbidden": "Su acceso no permite cambiarlo",
+      "codeHasDependents": "Todavía está en uso",
+      "codeValidationFailed": "La configuración guardada ya no es válida",
+      "deleteConfirm": "¿Eliminar {{formatted}} monitores? También se eliminan sus reglas de alerta y automatizaciones de respuesta.",
+      "deleteConfirm_one": "¿Eliminar {{formatted}} monitor? También se eliminan su regla de alerta y su automatización de respuesta.",
+      "deleteConfirm_other": "¿Eliminar {{formatted}} monitores? También se eliminan sus reglas de alerta y automatizaciones de respuesta."
+    },
     "builtIn": "Integrado",
     "builtInHint": "Aprovisionado por Breeze. Edita los umbrales, desactívalo o elimínalo; no volverá a aparecer.",
     "recommended": {
@@ -388,6 +397,7 @@
     "selectMonitor": "Seleccione un monitor",
     "noMonitorsForPartnerGroup": "Ningún monitor puede vigilar este grupo. Un grupo de todo el socio solo acepta monitores de todo el socio, y no hay ninguno.",
     "noMonitorsForOrganizationGroup": "Ningún monitor puede vigilar este grupo. Un grupo de organización solo acepta monitores de esa organización y monitores de todo el socio, y no hay ninguno.",
+    "partnerWideMonitorsHidden": "Los monitores de todo el socio no se muestran: implementarlos requiere acceso completo al socio.",
     "existingPolicy": "Adjuntar a una política de configuración existente",
     "newPolicy": "Crear una política para",
     "levels": {

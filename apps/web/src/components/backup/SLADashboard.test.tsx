@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SLADashboard from './SLADashboard';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
 }));
 
@@ -157,5 +158,66 @@ describe('SLADashboard', () => {
     expect(screen.getByTestId('sla-avg-rpo-value').textContent).toBe('Not measured');
     expect(screen.queryByTestId('sla-unscoped-warning')).toBeNull();
     expect(screen.queryByText(/100/)).toBeNull();
+  });
+});
+
+describe('SLADashboard breach event device cell', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const serve = (event: Record<string, unknown>) =>
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/sla/events') {
+        return makeJsonResponse({ data: [{ id: 'e-1', eventType: 'missed', detectedAt: '2026-04-01T00:00:00Z', resolvedAt: null, ...event }] });
+      }
+      return makeJsonResponse({ data: url.endsWith('dashboard') ? {} : [] });
+    });
+
+  it.each([
+    ['Lab Device', 'Lab Device'],
+    [null, 'abcdef12'],
+  ])('links the device of an event (name %s)', async (deviceName, text) => {
+    serve({ deviceId: 'abcdef1234567890', deviceName });
+    render(<SLADashboard />);
+    expect(await screen.findByRole('link', { name: text })).toHaveAttribute('href', '/devices/abcdef1234567890');
+  });
+
+  it.each([
+    ['rpo_breach', 'RPO Breach'],
+    ['rto_breach', 'RTO Breach'],
+    ['missed_backup', 'Missed Backup'],
+  ])('labels a worker %s event', async (eventType, label) => {
+    serve({ eventType });
+    render(<SLADashboard />);
+    expect(await screen.findByText(label)).toHaveAttribute('data-testid', `sla-event-${eventType}`);
+  });
+
+  it('keeps a held RPO breach active while seeding', async () => {
+    serve({ eventType: 'rpo_breach', notificationHeld: true });
+    render(<SLADashboard />);
+    const badge = await screen.findByTestId('sla-seeding');
+    expect(badge).toHaveTextContent('Seeding (recovery point target not met)');
+    expect(screen.getByTestId('sla-notification-held')).toHaveTextContent('Notification on hold');
+    expect(badge.closest('tr')).toHaveTextContent('Active');
+  });
+
+  it.each([
+    { notificationHeld: false, resolvedAt: null },
+    { notificationHeld: true, resolvedAt: '2026-04-02T00:00:00Z' },
+  ])('does not infer seeding for a released or resolved RPO breach %j', async (event) => {
+    serve({ eventType: 'rpo_breach', ...event });
+    render(<SLADashboard />);
+    expect(await screen.findByText('RPO Breach')).toBeInTheDocument();
+    expect(screen.queryByTestId('sla-seeding')).toBeNull();
+    expect(screen.queryByTestId('sla-notification-held')).toBeNull();
+  });
+
+  it('keeps the placeholder as plain text when the event has no device', async () => {
+    serve({ deviceId: null, deviceName: null });
+    render(<SLADashboard />);
+    expect(await screen.findByText('--', { selector: 'td' })).toBeTruthy();
+    expect(screen.queryByTestId('device-record-link')).toBeNull();
   });
 });

@@ -1,4 +1,30 @@
 {
+  "requesterPicker": {
+    "contacts": "Contatti dell'organizzazione",
+    "saveContact": "Salva il richiedente come contatto dell'organizzazione",
+    "saveContactHint": "Richiede un indirizzo email. Non viene creato un account del portale né inviato un invito. Se collegato a un account del portale esistente, quell'account può vedere questo ticket.",
+    "limitHint": "Sono elencati fino a 100 contatti dell'organizzazione. Per un altro contatto, inserisci manualmente nome ed email.",
+    "notLinked": "Ticket salvato, ma non è stato possibile collegare il richiedente a un unico contatto accessibile. Se necessario, seleziona esplicitamente il contatto."
+  },
+  "ticketReply": {
+    "osAccount": "Account di sistema",
+    "closeLive": "Vuoi uscire dalla diretta e chiudere «Risposta al ticket»?",
+    "live": "In diretta",
+    "notifyHolder": "La persona riceverà una notifica.",
+    "stillLive": "Sei ancora in diretta su <ticket/>.",
+    "otherTicket": "un altro ticket",
+    "leaveThere": "Esci dalla diretta su quel ticket",
+    "newTicket": "il nuovo ticket",
+    "closed": "Questo ticket è chiuso.",
+    "merged": "Questo ticket è stato unito a un altro.",
+    "continued": "La conversazione è proseguita in un altro ticket.",
+    "noPermission": "Non hai più accesso a questo ticket.",
+    "putAway": "Nascondi",
+    "loadFailed": "Impossibile caricare questo ticket.",
+    "viaAssist": "tramite Breeze Assist",
+    "open": "Apri ticket",
+    "attachAgain": "Il caricamento di alcuni file non è stato completato. Allegali di nuovo prima di inviare la risposta."
+  },
   "source": {
     "portal": "Dal portale",
     "email": "Tramite email",
@@ -44,6 +70,12 @@
     "button": "Risposta predefinita"
   },
   "deviceTicketsTab": {
+    "earlierChats": {
+      "title": "Chat precedenti",
+      "empty": "Nessuna chat precedente.",
+      "readOnly": "Le chat precedenti sono di sola lettura. Usa «Avvia chat» per iniziare una nuova conversazione.",
+      "ended": "Terminata"
+    },
     "loading": "Caricamento ticket...",
     "loadFailed": "Impossibile caricare i ticket.",
     "empty": "Nessun ticket per questo dispositivo.",
@@ -63,6 +95,10 @@
     }
   },
   "ticketQueueList": {
+    "unreadReplies_one": "{{count}} risposta non letta",
+    "unreadReplies_other": "{{count}} risposte non lette",
+    "emptyUnreadReplies": "Nessun ticket ha risposte non lette.",
+    "clearUnreadReplies": "Mostra tutti i ticket",
     "empty": "Nessun ticket corrispondente.",
     "clearFilters": "Cancella filtri",
     "ariaLabel": "Coda ticket",
@@ -133,6 +169,13 @@
     }
   },
   "ticketComposer": {
+    "replyVia": {
+      "assist": "Rispondi a {{name}} · tramite Breeze Assist",
+      "email": "Rispondi a {{name}} · via email"
+    },
+    "pendingSend": "Invio in corso…",
+    "failedSend": "Invio non riuscito: {{error}}",
+    "dismissSend": "Chiudi",
     "reply": "Risposta",
     "internalNote": "Nota interna",
     "internalBanner": "Interna: non visibile al richiedente",
@@ -166,11 +209,18 @@
     },
     "modeLabel": "Visibilità del commento",
     "recipient": {
-      "emails": "Inviata via email a {{recipient}}",
       "none": "Nessuna email del richiedente registrata. La risposta viene salvata nel ticket e non parte nessuna email."
     }
   },
   "ticketFeed": {
+    "channel": {
+      "assist": "Breeze Assist",
+      "email": "Email",
+      "portal": "Portale"
+    },
+    "startedRequest": "{{name}} ha aperto questa richiesta",
+    "startedRequestUnnamed": "Un tecnico ha aperto questa richiesta",
+    "showEarlier": "Mostra messaggi precedenti",
     "aiReplyBadge": "Assistente IA",
     "aiReplyApprovedBy": "approvato da {{name}}",
     "empty": "Ancora nessuna attività.",
@@ -351,7 +401,10 @@
     "selectPlaceholder": "Seleziona..."
   },
   "ticketsPage": {
+    "unreadReplies": "Risposte non lette",
+    "waitingForTechnician": "In attesa di un tecnico",
     "title": "Ticket",
+    "siteDevicesTitle": "Ticket sui dispositivi di questa sede",
     "createTicket": "Crea ticket",
     "reviewQueue": "Coda di revisione",
     "archived": "Archiviati",
@@ -718,6 +771,7 @@
     "toast": {
       "statusUpdated": "Stato aggiornato",
       "statusUpdateFailed": "Aggiornamento dello stato non riuscito. Riprova.",
+      "statusChangeNotSaved": "Modifica dello stato non salvata. Aggiungi la nota e risolvi per salvarla.",
       "ticketResolved": "Ticket risolto",
       "resolveFailed": "Risoluzione non riuscita. Riprova.",
       "replyFailed": "Risposta non riuscita. Riprova.",
@@ -747,9 +801,18 @@
       "open": "Apri {{number}}"
     },
     "assistLive": {
+      "keepOpen": "Mantieni aperta la risposta",
+      "held": "{{name}} è in diretta",
+      "takeOver": "Subentra in diretta",
+      "confirmTakeOver": "Vuoi subentrare a {{name}} in diretta?",
+      "elsewhere": "Sei in diretta su {{number}}.",
+      "elsewhereLink": "Sei in diretta su",
+      "elsewhereUnknown": "Sei in diretta su un altro ticket.",
+      "switchHere": "Esci da quel ticket e partecipa qui",
+      "continueHere": "Continua la diretta qui",
       "join": "Partecipa in diretta",
       "joining": "Connessione…",
-      "leave": "Esci",
+      "leave": "Esci dalla diretta",
       "status": "Sei in diretta con {{name}}. Le tue risposte pubbliche compaiono subito in Assist.",
       "statusUnnamed": "Sei in diretta. Le tue risposte pubbliche compaiono subito in Assist.",
       "internalNote": "Le note interne restano interne.",
@@ -770,6 +833,10 @@
         "unavailable": "Non sei più in diretta: la presenza in diretta non è disponibile al momento. Partecipa di nuovo tra un attimo.",
         "connection": "Non sei più in diretta: la connessione a Breeze si è interrotta. Partecipa di nuovo quando torna disponibile.",
         "away": "Non sei più in diretta perché questa scheda è rimasta in background per un po'.",
+        "presence_moved": "Hai continuato la diretta su un altro dispositivo.",
+        "scope_changed": "Non sei più in diretta perché hai cambiato organizzazione.",
+        "ticket_merged": "Non sei più in diretta perché questo ticket è stato unito a un altro.",
+        "ticket_continued": "Non sei più in diretta perché la conversazione è stata spostata in un altro ticket.",
         "presence_taken": "{{name}} partecipa ora in diretta. Non sei più in diretta."
       }
     }

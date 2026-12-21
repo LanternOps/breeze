@@ -35,6 +35,8 @@ export type StatusRow = {
   deviceId: string;
   orgId: string;
   deviceName: string;
+  /** `devices.display_name`; null when none is set. The web cell falls back to `deviceName`. */
+  deviceDisplayName: string | null;
   os: 'windows' | 'macos' | 'linux';
   deviceState: 'online' | 'offline' | 'maintenance' | 'decommissioned' | 'quarantined' | 'updating' | 'pending';
   provider: ProviderKey;
@@ -53,6 +55,9 @@ export type StatusRow = {
   gatekeeperEnabled: boolean | null;
   lastScan: Date | null;
   lastScanType: string | null;
+  // Whether the device has a security_status row at all (#13852). Not part of
+  // any response: summaries use it to leave a device with no report out.
+  hasStatusRow: boolean;
 };
 
 export type ThreatRow = {
@@ -60,6 +65,8 @@ export type ThreatRow = {
   deviceId: string;
   orgId: string;
   deviceName: string;
+  /** `devices.display_name`; null when none is set. The web cell falls back to `deviceName`. */
+  deviceDisplayName: string | null;
   provider: ProviderKey;
   threatName: string;
   threatType: string;

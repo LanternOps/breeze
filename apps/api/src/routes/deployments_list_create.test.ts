@@ -15,6 +15,13 @@ const ORG_ID_2 = '22222222-2222-2222-2222-222222222222';
 const PARTNER_ID = '33333333-3333-3333-3333-333333333333';
 
 vi.mock('../services', () => ({}));
+// The execution-target judge's verdicts are covered by its own suites; here the
+// gate's answer is given (allow everything unless a test says otherwise).
+vi.mock('../services/executionTargetGating', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../services/executionTargetGating')>(),
+  resolveExecutionSafeGroupIds: vi.fn(async (groupIds: string[]) => ({ allowedGroupIds: [...groupIds], refusedGroups: [] })),
+}));
+import { resolveExecutionSafeGroupIds } from '../services/executionTargetGating';
 
 vi.mock('../services/auditEvents', () => ({
   writeRouteAudit: vi.fn()
@@ -83,6 +90,12 @@ vi.mock('../db/schema', () => ({
     orgId: 'devices.orgId',
     hostname: 'hostname',
     displayName: 'displayName'
+  },
+  deviceGroups: {
+    id: 'deviceGroups.id',
+    orgId: 'deviceGroups.orgId',
+    partnerId: 'deviceGroups.partnerId',
+    siteId: 'deviceGroups.siteId'
   }
 }));
 
@@ -315,6 +328,36 @@ describe('deployment routes', () => {
       const body = await res.json();
       expect(body.data.id).toBe(DEPLOYMENT_ID_1);
       expect(body.data.status).toBe('draft');
+    });
+
+    it('answers 400 FILTER_TOO_LARGE for a filter target of 501 conditions, without persisting', async () => {
+      const filter = { operator: 'AND', conditions: Array.from({ length: 501 }, () => ({ field: 'osType', operator: 'equals', value: 'windows' })) };
+
+      const res = await app.request('/deployments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ ...validCreatePayload, targetType: 'filter', targetConfig: { type: 'filter', filter } })
+      });
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('FILTER_TOO_LARGE');
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('refuses a filter target the full check refuses, as sent, before anything is written (#14387)', async () => {
+      const filter = { operator: 'AND', conditions: [{ field: 'lastSeenAt', operator: 'between', value: { from: '2026-02-30', to: '2026-04-01' } }] };
+
+      const res = await app.request('/deployments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ ...validCreatePayload, targetType: 'filter', targetConfig: { type: 'filter', filter } })
+      });
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.error).toBe('Invalid filter conditions');
+      expect(JSON.stringify(body.details)).toContain('2026-02-30');
+      expect(db.insert).not.toHaveBeenCalled();
     });
 
     it('should return 403 when MFA is not satisfied', async () => {
@@ -585,4 +628,68 @@ describe('deployment routes', () => {
     });
   });
 
+
+  describe('POST /deployments with a groups target (the save rule)', () => {
+    const TARGET_GROUP_1 = 'a0000000-0000-4000-8000-000000000001';
+    const TARGET_GROUP_2 = 'a0000000-0000-4000-8000-000000000002';
+    const groupsPayload = () => ({ ...validCreatePayload, targetType: 'groups', targetConfig: { type: 'groups', groupIds: [TARGET_GROUP_1, TARGET_GROUP_2] } });
+    // The disclosure rule's read of the refused groups and their cause groups (groupRefusalDisclosure.ts).
+    const groupRead = (rows: Array<Record<string, unknown>>) => vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(rows) }),
+    } as any);
+    const group2Row = { id: TARGET_GROUP_2, orgId: ORG_ID, partnerId: null, siteId: null };
+
+    it('answers 400 GROUP_TARGET_BROKEN with the reason for a group with a broken definition, writing nothing', async () => {
+      vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValueOnce({
+        allowedGroupIds: [TARGET_GROUP_1],
+        refusedGroups: [{ id: TARGET_GROUP_2, refusedFields: [], reason: 'cycle', causeGroupId: TARGET_GROUP_2 }],
+      });
+      groupRead([group2Row]);
+      const res = await app.request('/deployments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify(groupsPayload()),
+      });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({
+        code: 'GROUP_TARGET_BROKEN',
+        groupIds: [TARGET_GROUP_2],
+        groups: [{ groupId: TARGET_GROUP_2, reason: 'cycle', causeGroupId: TARGET_GROUP_2 }],
+      });
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('saves a group refused only for device-reported fields and answers with the warning', async () => {
+      vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValueOnce({
+        allowedGroupIds: [TARGET_GROUP_1],
+        refusedGroups: [{ id: TARGET_GROUP_2, refusedFields: ['hostname'], reason: 'refused_fields', causeGroupId: TARGET_GROUP_2 }],
+      });
+      groupRead([group2Row]);
+      vi.mocked(db.insert).mockReturnValueOnce({
+        values: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([makeDeployment({ targetType: 'groups' })]) }),
+      } as any);
+      const res = await app.request('/deployments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify(groupsPayload()),
+      });
+      expect(res.status).toBe(201);
+      const body = await res.json();
+      expect(body.data.id).toBe(DEPLOYMENT_ID_1);
+      expect(body.warnings).toEqual([expect.stringContaining('hostname')]);
+    });
+
+    it('carries no warnings key when every group is allowed', async () => {
+      vi.mocked(db.insert).mockReturnValueOnce({
+        values: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([makeDeployment({ targetType: 'groups' })]) }),
+      } as any);
+      const res = await app.request('/deployments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify(groupsPayload()),
+      });
+      expect(res.status).toBe(201);
+      expect((await res.json()).warnings).toBeUndefined();
+    });
+  });
 });

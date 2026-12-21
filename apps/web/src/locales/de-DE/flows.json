@@ -16,6 +16,29 @@
     "trigger": "Auslöser",
     "updated": "Aktualisiert"
   },
+  "bulk": {
+    "tableLabel": "Flow-Liste",
+    "open": "Öffnen",
+    "deleteDraft": "Entwurf löschen",
+    "deleteDraftMessage_one": "{{count}} Entwurf löschen? Das kann nicht rückgängig gemacht werden.",
+    "deleteDraftMessage_other": "{{count}} Entwürfe löschen? Das kann nicht rückgängig gemacht werden.",
+    "alreadyEnabled": "Bereits aktiviert",
+    "notEnabled": "Nicht aktiviert",
+    "notDraft": "Nur ein Entwurf, der nie veröffentlicht wurde, kann gelöscht werden",
+    "failed": "Die Sammelaktion konnte nicht abgeschlossen werden.",
+    "codes": {
+      "NOT_FOUND": "Nicht gefunden",
+      "PARTNER_WIDE_FORBIDDEN": "Partnerweiter Flow, den Sie nicht ändern können",
+      "VERSION_CONFLICT": "Seit dem Laden der Liste geändert",
+      "ALREADY_ENABLED": "Bereits aktiviert",
+      "NOT_ENABLED": "Nicht aktiviert",
+      "FLOW_HAS_HISTORY": "Wurde veröffentlicht oder aus einem Job übernommen",
+      "VALIDATION_FAILED": "Braucht Änderungen, bevor er aktiviert werden kann",
+      "DELEGATION_SCOPE_RESTRICTED": "Ihr Zugriff ist auf einige Standorte beschränkt",
+      "SLUG_UNAVAILABLE": "Ein Flow mit diesem Namen wird bereits verwendet",
+      "CONVERSION_NOT_SWITCHED": "Der ursprüngliche Job ist nicht umgeschaltet"
+    }
+  },
   "status": {
     "draft": "Entwurf",
     "enabled": "Aktiviert",
@@ -40,7 +63,8 @@
     "trigger": "Auslöser",
     "inputs": "Eingaben",
     "steps": "Schritte",
-    "version": "Version {{version}}",
+    "version": "Revision {{version}}",
+    "quietPeriod": "Ruhezeit: {{duration}}",
     "createdInChat": "In Breeze AI erstellt",
     "movedFromJob": "Aus Auftrag verschoben",
     "movedFromJobReverted": "(zurückverschoben)",
@@ -325,7 +349,7 @@
     "alreadyTerminal": "Diese Ausführung ist bereits beendet.",
     "loadFailed": "Diese Ausführung konnte nicht geladen werden.",
     "retry": "Erneut versuchen",
-    "version": "Version {{version}} (Veröffentlichung {{seq}})",
+    "version": "Revision {{version}} (Veröffentlichung {{seq}})",
     "org": "Organisation: {{org}}",
     "waitingUntil": "Wartet bis {{time}}",
     "queuedNote": "In der Warteschlange. Wartet auf einen freien Ausführungsplatz.",
@@ -549,10 +573,6 @@
       "targets_over_cap": {
         "title": "Zu viele Geräte",
         "line": "Dieser Auftrag zielt auf mehr als 400 Geräte; ein Ablaufschritt führt höchstens 500 aus."
-      },
-      "partner_wide_group_target": {
-        "title": "Auftrag für alle Organisationen zielt auf Gruppen",
-        "line": "Organisationsübergreifende Abläufe können noch keine Gerätegruppen als Ziel haben, daher kann dieser Auftrag nicht zu einem Ablauf werden."
       },
       "run_as_elevated": {
         "title": "Läuft mit erhöhten Rechten",
@@ -838,7 +858,6 @@
       "listsFailed": "Ihre Skripte und Benachrichtigungskanäle konnten nicht geladen werden. Laden Sie die Seite neu, um es erneut zu versuchen.",
       "trigger": {
         "title": "Wann er ausgeführt wird",
-        "timezone": "Zeitzone",
         "eventDeviceHelp": "Die Aktionen laufen auf dem Gerät, das das Ereignis ausgelöst hat.",
         "eventNoDeviceNoRun": "Trifft ein Alarm ohne Gerät ein, wird keine Ausführung gestartet.",
         "eventNoDeviceFails": "Trifft ein Ereignis ohne Gerät ein, schlägt die Ausführung fehl.",
@@ -850,8 +869,6 @@
         "resolverHelp": "Ein Ablauf für alle Organisationen ermittelt die Organisation aus dem Anfragetext: Nennen Sie das Feld im Text, das die Kennung der Organisation enthält, und das System, aus dem diese Kennung stammt.",
         "resolverPath": "Feld im Text",
         "resolverSystem": "Quellsystem",
-        "webhookHelp": "Speichern Sie den Ablauf und erstellen Sie dann auf seinem Tab „Webhook“ das Webhook-Geheimnis und aktivieren Sie den Ablauf.",
-        "manualHelp": "Der Ablauf wird nur ausgeführt, wenn jemand ihn startet.",
         "resolverKind": "Kennung stammt aus",
         "resolverKindSystem": "Einem externen System",
         "resolverKindBreezeOrg": "Einer Breeze-Organisations-ID"
@@ -859,9 +876,12 @@
       "target": {
         "title": "Geräte",
         "triggerDevice": "Das Gerät, das das Ereignis ausgelöst hat.",
+        "modeChoose": "Geräte, die Sie auswählen",
+        "unset": "Es sind keine Geräte ausgewählt. Wählen Sie vor dem Speichern aus, wo die Aktionen ausgeführt werden.",
         "choose": "Wählen Sie, auf welchen Geräten die Aktionen laufen. „Alle Geräte“ ist nur der Ausgangspunkt.",
         "keep": "Alle Geräte verwenden",
-        "partnerWide": "Ein Ablauf für alle Organisationen kann alle Geräte oder einen Filter ansprechen, aber keine bestimmten Geräte oder Gruppen."
+        "partnerWide": "Ein Ablauf für alle Organisationen kann alle Geräte, eine Gerätegruppe für alle Organisationen oder einen Filter ansprechen. Bestimmte Geräte oder Gruppen einer einzelnen Organisation kann er nicht ansprechen.",
+        "groupUnavailable": "Eine ausgewählte Gerätegruppe ist für diesen Ablauf nicht verfügbar. Entfernen Sie das Häkchen, um sie zu entfernen."
       },
       "actions": {
         "title": "Aktionen",
@@ -899,10 +919,56 @@
         "notifyHelp": "Für jedes Gerät, an das das Skript nicht gesendet werden konnte, eine Mitteilung an die folgenden Kanäle senden. Pro Ausführung werden höchstens 20 Mitteilungen gesendet.",
         "notifySummaryHelp": "Für jedes Skript, das nicht an alle Geräte gesendet werden konnte, eine Mitteilung an die folgenden Kanäle senden, mit der Anzahl erfolgreicher und fehlgeschlagener Geräte.",
         "noChannels": "Fügen Sie einen Benachrichtigungskanal hinzu, um „Benachrichtigen“ zu verwenden."
+      },
+      "triggers": {
+        "triggers": "Auslöser",
+        "triggersHelp": "Der Ablauf wird ausgeführt, sobald einer seiner Auslöser feuert. Ohne Auslöser läuft er nur, wenn ihn jemand startet.",
+        "addSchedule": "Zeitplan hinzufügen",
+        "addEvent": "Ereignis hinzufügen",
+        "addWebhook": "Webhook hinzufügen",
+        "noTriggers": "Keine Auslöser. Dieser Ablauf läuft nur, wenn ihn jemand startet.",
+        "schedule": "Zeitplan",
+        "event": "Ereignis",
+        "webhook": "Webhook",
+        "removeTrigger": "Auslöser {{number}} entfernen",
+        "cronExpression": "Cron-Ausdruck",
+        "timezone": "Zeitzone",
+        "eventType": "Ereignis",
+        "selectEvent": "Ereignis auswählen",
+        "webhookHelp": "Speichern Sie den Ablauf, erstellen Sie dann auf dem Tab Webhook das Webhook-Geheimnis und aktivieren Sie den Ablauf.",
+        "devicePath": "Geräte im Anfragetext (optional)",
+        "devicePathHelp": "Das Feld im Text, das Geräte benennt, zum Beispiel body.deviceIds. Eine Anfrage, die Geräte benennt, führt jede Aktion nur auf diesen Geräten aus, sofern sie zum Ziel gehören; sie fügt nie ein Gerät hinzu. Leer lassen, um auf dem gesamten Ziel auszuführen.",
+        "rateLimitNote": "Ereignis-Auslöser sind ratenbegrenzt. Ereignisse über dem Limit werden verworfen; ein Zeitplan-Auslöser kann die verpassten Geräte abdecken.",
+        "quietPeriod": "Ruhezeit (Minuten)",
+        "quietPeriodHelp": "Nachdem dieser Ablauf auf einem Gerät gelaufen ist, startet ihn für diese Anzahl Minuten kein Auslöser erneut auf diesem Gerät. 0 führt ihn jedes Mal aus.",
+        "errQuietPeriod": "Geben Sie eine ganze Zahl von {{min}} bis {{max}} Minuten ein.",
+        "removeLastTitle": "Letzten Auslöser entfernen?",
+        "removeLastMessage": "Dieser Ablauf hat dann keine Auslöser und läuft nur, wenn ihn jemand startet.",
+        "removeLastConfirm": "Auslöser entfernen",
+        "errTriggerLimit": "Ein Ablauf kann bis zu {{max}} Auslöser haben.",
+        "errScheduleLimit": "Ein Ablauf kann bis zu {{max}} Zeitplan-Auslöser haben.",
+        "errWebhookLimit": "Ein Ablauf kann einen Webhook-Auslöser haben.",
+        "errCron": "Geben Sie einen Cron-Ausdruck mit fünf Feldern ein, zum Beispiel 0 2 * * *.",
+        "errTimezone": "Wählen Sie eine Zeitzone.",
+        "errEventRequired": "Wählen Sie ein Ereignis.",
+        "errEventDuplicate": "Jedes Ereignis kann nur von einem Auslöser verwendet werden.",
+        "errEventUnsupported": "Dieses Ereignis kann keinen Ablauf starten. Wählen Sie ein anderes Ereignis.",
+        "errFilter": "Der Name eines Ereignisfilter-Felds ist ungültig. Verwenden Sie Buchstaben, Ziffern, Punkte und Unterstriche, beginnend mit einem Buchstaben.",
+        "errResolver": "Die Organisationssuche ist ungültig. Geben Sie das Feld im Text als body.name an und bei einem externen System dessen Namen.",
+        "errDevicePath": "Das Geräte-Feld ist ungültig. Geben Sie es als body.name an, zum Beispiel body.deviceIds.",
+        "errTriggerInvalid": "Dieser Auslöser ist ungültig.",
+        "every5Min": "Alle 5 Min",
+        "everyHour": "Jede Stunde",
+        "every6Hours": "Alle 6 Stunden",
+        "dailyAtMidnight": "Täglich um Mitternacht",
+        "weekdaysAt9am": "Wochentags um 9 Uhr",
+        "weeklySunday": "Wöchentlich (Sonntag)"
       }
     },
     "disableWebhookNote": "Dieser Ablauf hat einen Webhook-Auslöser. Wenn Sie ihn nach der Bearbeitung wieder aktivieren, wird das Webhook-Geheimnis gelöscht, und der Absender braucht das neue Geheimnis.",
     "shadowLine": "Dieser Ablauf läuft im Schattenmodus für einen Auftrag. Live geht er über den Wechsel des Auftrags, nicht von hier aus.",
+    "triggersInvalid": "Korrigieren Sie vor dem Speichern die oben markierten Auslöser.",
+    "targetUnset": "Wählen Sie vor dem Speichern die Geräte im Abschnitt „Geräte“ aus.",
     "validation": {
       "name": "Geben Sie dem Ablauf einen Namen (bis zu 120 Zeichen).",
       "steps": "Ein Ablauf braucht mindestens eine Aktion, aber nicht mehr als das Limit.",
@@ -930,7 +996,10 @@
       "message": "Schreiben Sie eine Nachricht für diese Aktion (bis zu 4000 Zeichen).",
       "parameters": "Ein Skriptparameter ist ungültig. Geben Sie jedem Parameter einen Namen.",
       "target": "Wählen Sie, auf welchen Geräten dieser Flow läuft.",
-      "inputInvalid": "Dieser Wert ist ungültig. Prüfen Sie das Feld am angezeigten Pfad."
+      "inputInvalid": "Dieser Wert ist ungültig. Prüfen Sie das Feld am angezeigten Pfad.",
+      "devicePath": "Das Geräte-Feld ist ungültig. Geben Sie es als body.name an, zum Beispiel body.deviceIds.",
+      "quietPeriod": "Geben Sie eine Ruhezeit von 0 bis 1440 Minuten ein.",
+      "triggers": "Ein Ablauf kann bis zu 5 Auslöser haben: höchstens 3 Zeitpläne, einen Webhook und einen Auslöser pro Ereignis."
     },
     "enableOpenFailed": "Der Entwurf wurde gespeichert, aber der Aktivierungsdialog konnte nicht geöffnet werden. Öffnen Sie den Ablauf, um ihn zu aktivieren."
   }

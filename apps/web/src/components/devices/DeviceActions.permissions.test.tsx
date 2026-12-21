@@ -12,7 +12,7 @@ vi.mock('../../lib/permissions', () => ({
 }));
 
 import DeviceActions from './DeviceActions';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -46,7 +46,7 @@ beforeEach(() => h.granted.clear());
 describe('DeviceActions Wake is permission-gated (#7215)', () => {
   it('hides the header Wake without devices:execute while other actions render', () => {
     render(<DeviceActions device={offlineDevice} />);
-    expect(screen.getByRole('button', { name: /run script/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^connect desktop/i })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^wake$/i })).toBeNull();
   });
 
@@ -57,9 +57,11 @@ describe('DeviceActions Wake is permission-gated (#7215)', () => {
   });
 
   it('hides the compact-menu Wake without devices:execute while the menu opens', async () => {
+    h.granted.add('devices:read');
+    h.granted.add('remote:access');
     render(<DeviceActions device={offlineDevice} compact />);
     await userEvent.click(screen.getByTestId('device-actions-menu'));
-    expect(screen.getByRole('menuitem', { name: /^reboot$/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /clear sessions/i })).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: /^wake$/i })).toBeNull();
   });
 
@@ -80,7 +82,7 @@ describe('DeviceActions Remote Tools is permission-gated (live device inspection
   it('hides the header Remote Tools without devices:execute', () => {
     h.granted.add('devices:read');
     render(<DeviceActions device={onlineDevice} />);
-    expect(screen.getByRole('button', { name: /run script/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^connect desktop/i })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /remote tools/i })).toBeNull();
   });
 
@@ -92,9 +94,10 @@ describe('DeviceActions Remote Tools is permission-gated (live device inspection
 
   it('hides the compact-menu Remote Tools without devices:execute while the menu opens', async () => {
     h.granted.add('devices:read');
+    h.granted.add('remote:access');
     render(<DeviceActions device={onlineDevice} compact />);
     await userEvent.click(screen.getByTestId('device-actions-menu'));
-    expect(screen.getByRole('menuitem', { name: /^reboot$/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /clear sessions/i })).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: /remote tools/i })).toBeNull();
   });
 
@@ -357,9 +360,13 @@ describe('DeviceActions — Force reboot now (#8729)', () => {
   const onlineDevice: Device = { ...offlineDevice, status: 'online', agentVersion: '0.125.0' };
 
   it('is not offered without devices:execute', async () => {
+    // devices:write keeps the maintenance item, but it lives in More actions
+    // (#14316), so there is nothing left for the Power menu to hold.
+    h.granted.add('devices:write');
     render(<DeviceActions device={onlineDevice} />);
-    await userEvent.click(screen.getByTestId('device-power-menu'));
-    expect(screen.getByRole('menuitem', { name: /^reboot$/i })).toBeInTheDocument();
+    expect(screen.queryByTestId('device-power-menu')).toBeNull();
+    await userEvent.click(screen.getByTestId('device-actions-menu'));
+    expect(screen.getByRole('menuitem', { name: /^start maintenance$/i })).toBeInTheDocument();
     expect(screen.queryByTestId('device-power-action-force-reboot')).toBeNull();
   });
 
@@ -390,5 +397,115 @@ describe('DeviceActions — Force reboot now (#8729)', () => {
     render(<DeviceActions device={onlineDevice} compact />);
     await userEvent.click(screen.getByTestId('device-actions-menu'));
     expect(screen.getByTestId('device-power-action-force-reboot')).toBeInTheDocument();
+  });
+});
+
+describe('DeviceActions Refresh, Edit details and Clear Sessions follow their permissions (#14049)', () => {
+  const open = async (compact: boolean) => {
+    render(<DeviceActions device={offlineDevice} compact={compact} />);
+    await userEvent.click(screen.getByTestId('device-actions-menu'));
+  };
+  const items = () => ({
+    refresh: screen.queryByRole('menuitem', { name: /refresh/i }),
+    edit: screen.queryByRole('menuitem', { name: /edit details/i }),
+    clear: screen.queryByRole('menuitem', { name: /clear sessions/i }),
+  });
+
+  it('offers none of the three without their permissions', async () => {
+    await open(true);
+    expect(items()).toEqual({ refresh: null, edit: null, clear: null });
+  });
+
+  it('offers Refresh with devices:execute', async () => {
+    h.granted.add('devices:execute');
+    await open(true);
+    expect(items().refresh).not.toBeNull();
+  });
+
+  it('offers Edit details with devices:write', async () => {
+    h.granted.add('devices:write');
+    await open(false);
+    expect(items().edit).not.toBeNull();
+  });
+});
+
+describe('DeviceActions Clear Sessions and Install Homebrew follow the permissions their routes require (#14309)', () => {
+  const macDevice: Device = { ...offlineDevice, os: 'macos', osVersion: '15' };
+  const originalMatchMedia = window.matchMedia;
+  afterEach(() => { window.matchMedia = originalMatchMedia; });
+
+  const LAYOUTS = ['compact', 'desktop', 'phone'] as const;
+  const open = async (layout: (typeof LAYOUTS)[number]) => {
+    if (layout === 'phone') {
+      window.matchMedia = ((query: string) => ({
+        matches: query.includes('max-width: 767px'),
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })) as unknown as typeof window.matchMedia;
+    }
+    render(<DeviceActions device={macDevice} compact={layout === 'compact'} />);
+    await userEvent.click(
+      screen.getByTestId(layout === 'phone' ? 'device-actions-sheet-trigger' : 'device-actions-menu'),
+    );
+  };
+  const clear = () => screen.queryByRole('menuitem', { name: /clear sessions/i });
+
+  // Every /remote route requires remote:access; DELETE /remote/sessions/stale adds devices:read.
+  it.each(LAYOUTS)('hides Clear Sessions from a role without remote:access (%s)', async (layout) => {
+    h.granted.add('devices:read');
+    h.granted.add('devices:write'); // keeps the desktop menu populated
+    await open(layout);
+    expect(clear()).toBeNull();
+  });
+
+  it.each(LAYOUTS)('offers Clear Sessions with devices:read and remote:access (%s)', async (layout) => {
+    h.granted.add('devices:read');
+    h.granted.add('remote:access');
+    await open(layout);
+    expect(clear()).toBeInTheDocument();
+  });
+
+  // POST /devices/:id/homebrew-bootstrap requires devices:execute.
+  it.each(LAYOUTS)('hides Install Homebrew without devices:execute (%s)', async (layout) => {
+    h.granted.add('devices:read');
+    h.granted.add('devices:write');
+    h.granted.add('remote:access');
+    await open(layout);
+    expect(clear()).toBeInTheDocument();
+    expect(screen.queryByTestId('device-install-homebrew')).toBeNull();
+  });
+
+  it.each(LAYOUTS)('offers Install Homebrew with devices:execute (%s)', async (layout) => {
+    h.granted.add('devices:execute');
+    await open(layout);
+    expect(screen.getByTestId('device-install-homebrew')).toBeInTheDocument();
+  });
+
+  it.each(LAYOUTS)('hides Clear Sessions from remote:access without devices:read (%s)', async (layout) => {
+    h.granted.add('remote:access');
+    h.granted.add('devices:write');
+    await open(layout);
+    expect(clear()).toBeNull();
+  });
+
+  // Each grant that puts one item in the desktop "…" menu still draws it.
+  it.each([
+    ['devices:execute', /refresh/i],
+    ['devices:recover_agent', /restart agent/i],
+    ['devices:write', /edit details/i],
+  ])('draws More actions for %s alone', async (grant, item) => {
+    h.granted.add(grant);
+    // Online, so devices:execute does not also add Reboot to the menu.
+    render(<DeviceActions device={{ ...offlineDevice, status: 'online' }} />);
+    await userEvent.click(screen.getByTestId('device-actions-menu'));
+    expect(screen.getByRole('menuitem', { name: item })).toBeInTheDocument();
+  });
+
+  it('draws no More actions button when the role has nothing to put in it', () => {
+    h.granted.add('devices:read');
+    render(<DeviceActions device={macDevice} />);
+    expect(screen.getByRole('button', { name: /^connect desktop/i })).toBeInTheDocument();
+    expect(screen.queryByTestId('device-actions-menu')).toBeNull();
   });
 });

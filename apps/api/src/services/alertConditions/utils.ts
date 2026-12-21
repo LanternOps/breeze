@@ -5,8 +5,9 @@
  */
 
 import { db } from '../../db';
-import { deviceMetrics, devices } from '../../db/schema';
-import { eq, and, gte, desc } from 'drizzle-orm';
+import { devices } from '../../db/schema';
+import { eq } from 'drizzle-orm';
+import { lookback, recentSamples, type DeviceSample } from '../metricsStore';
 import type { ComparisonOperator, MetricName } from './types';
 
 // Mapping from short metric names (used in UI) to DB column names
@@ -72,31 +73,19 @@ export function getOperatorDisplay(operator: ComparisonOperator): string {
 export async function getRecentMetrics(
   deviceId: string,
   durationMinutes: number
-): Promise<typeof deviceMetrics.$inferSelect[]> {
-  const windowStart = new Date(Date.now() - durationMinutes * 60 * 1000);
-
-  return db
-    .select()
-    .from(deviceMetrics)
-    .where(
-      and(
-        eq(deviceMetrics.deviceId, deviceId),
-        gte(deviceMetrics.timestamp, windowStart)
-      )
-    )
-    .orderBy(desc(deviceMetrics.timestamp));
+): Promise<DeviceSample[]> {
+  return recentSamples({ deviceId, orgId: null }, lookback(durationMinutes * 60 * 1000));
 }
 
+const LATEST_METRIC_MS = 24 * 60 * 60 * 1000;
+
 /**
- * Get the latest metric value for a device
+ * Get the latest metric value for a device, from the last 24 hours. Only the
+ * context of an alert reads it, when its handler reported no value; threshold
+ * evaluation uses getRecentMetrics and the rule's own window.
  */
-export async function getLatestMetric(deviceId: string): Promise<typeof deviceMetrics.$inferSelect | null> {
-  const [latest] = await db
-    .select()
-    .from(deviceMetrics)
-    .where(eq(deviceMetrics.deviceId, deviceId))
-    .orderBy(desc(deviceMetrics.timestamp))
-    .limit(1);
+export async function getLatestMetric(deviceId: string): Promise<DeviceSample | null> {
+  const [latest] = await recentSamples({ deviceId, orgId: null }, lookback(LATEST_METRIC_MS), { limit: 1 });
 
   return latest || null;
 }

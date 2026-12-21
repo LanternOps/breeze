@@ -844,6 +844,17 @@ export default function AiAgentsPage() {
                       {t('aiAgentsPage.inertBadge.label')}
                     </span>
                   )}
+                  {/* #13236 W2: a capability chosen in full has operations
+                      this agent does not hold (counted by the API; null = not
+                      computed). Amber: waiting on a person to review it. */}
+                  {typeof agent.ungrantedOperationCount === 'number' && agent.ungrantedOperationCount > 0 && (
+                    <span
+                      className={badgeClass('warning', { size: 'sm' })}
+                      data-testid={`ai-agent-ungranted-ops-badge-${agent.id}`}
+                    >
+                      {t('aiAgentsPage.ungrantedOperationsBadge', { count: agent.ungrantedOperationCount })}
+                    </span>
+                  )}
                   {lastRunCell(agent)}
                   {nextOccurrenceCell(agent)}
                 </p>

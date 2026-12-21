@@ -4,6 +4,7 @@ import { db, withSystemDbAccessContext } from '../db';
 import { partners } from '../db/schema';
 import { verifyToken } from '../services/jwt';
 import { shouldActivatePendingPartner, activatePartnerRow } from '../services/partnerActivation';
+import { withPoolLane } from './poolLane';
 
 const SIGNED_WEBHOOK_PATHS: ReadonlySet<string> = new Set([
   '/api/v1/webhooks/xero',
@@ -28,6 +29,8 @@ export function isPartnerGuardExemptPath(path: string): boolean {
   if (path === '/api/v1/partner/me' || path.startsWith('/api/v1/partner/me/')) return true;
   if (path.startsWith('/api/v1/agents/')) return true;
   if (path.startsWith('/api/v1/internal/synthetic/')) return true;   // synthetic test router — self-gated (token + canary latch)
+  // Feed publisher export (#14138): bearer-token gated in the router, acts for no partner. Exact path only.
+  if (path === '/api/v1/internal/patch-advisories/export') return true;
   // Signature-authenticated, unauthenticated webhooks (Xero W05 quorum finding
   // 10; QuickBooks #7296). partnerGuard must not verify a bearer token, read
   // `partners` or activate a partner on these paths BEFORE the route has
@@ -86,13 +89,21 @@ export async function partnerGuard(c: Context, next: Next) {
     return next();
   }
 
+  // #8840: this guard runs before authMiddleware, so its own contexts would be
+  // charged background and, with agents holding the shared permits, every
+  // signed-in request would get the 503 below. The token is verified by now, so
+  // they take the interactive lane. Only the guard's own work: the rest of the
+  // chain gets its lane from its auth middleware.
+  const onInteractiveLane = <T>(fn: () => Promise<T>): Promise<T> =>
+    withPoolLane(c, 'interactive', () => withSystemDbAccessContext(fn));
+
   let partner;
   try {
     // Run under the system RLS context. This guard fires before authMiddleware
     // has set a request-scoped context, so a bare `db` read of `partners`
     // (which has partner-axis RLS) would return 0 rows under `breeze_app`
     // and trigger PARTNER_NOT_FOUND for every authenticated request. SR-005.
-    [partner] = await withSystemDbAccessContext(() =>
+    [partner] = await onInteractiveLane(() =>
       db
         .select({
           status: partners.status,
@@ -138,7 +149,7 @@ export async function partnerGuard(c: Context, next: Next) {
     // `pending` (suspended/churned/soft-deleted are never resurrected here).
     if (shouldActivatePendingPartner(partner)) {
       try {
-        await withSystemDbAccessContext(() => activatePartnerRow(db, partnerId!));
+        await onInteractiveLane(() => activatePartnerRow(db, partnerId!));
         console.warn(`[PartnerGuard] reconciled stranded pending partner ${partnerId} → active (#718)`);
         c.set('trustState', partner.trustState);
         return next();

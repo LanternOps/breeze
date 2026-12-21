@@ -208,6 +208,14 @@ func fitBackupResult(result backupipc.BackupCommandResult) (
 func fitBackupResultAgainst(result backupipc.BackupCommandResult, server deliveryLimit) (
 	fitted backupipc.BackupCommandResult, notesText string, limit deliveryLimit,
 ) {
+	return fitResultWithIndex(result, server, nil)
+}
+
+// A non-nil index stands in for an over-budget or spilled file list.
+// Run the same tiers, including tier 1, on its summary.
+func fitResultWithIndex(result backupipc.BackupCommandResult, server deliveryLimit, droppedIndex resultFileIndex) (
+	fitted backupipc.BackupCommandResult, notesText string, limit deliveryLimit,
+) {
 	var notes []string
 	// fits reports whether a result is within every delivery limit on the
 	// path to the server.
@@ -218,7 +226,11 @@ func fitBackupResultAgainst(result backupipc.BackupCommandResult, server deliver
 	// the already-degraded result is how the wrong one gets named. Every tier
 	// below is handed this value so the warning it persists names the same
 	// limit the log line does.
-	limit = exceededLimitAgainst(result, server)
+	if droppedIndex != nil && !droppedIndex.Spilled() {
+		limit = server
+	} else {
+		limit = exceededLimitAgainst(result, server)
+	}
 
 	// Tier 1 — always applied, and cheap (no JSON parse). Bounding the failure
 	// detail BEFORE marshalling is the primary fix; the tiers below are the
@@ -230,7 +242,7 @@ func fitBackupResultAgainst(result backupipc.BackupCommandResult, server deliver
 		result.Stderr = truncated
 		notes = append(notes, fmt.Sprintf("stderr truncated (%d bytes dropped)", dropped))
 	}
-	if fits(result) {
+	if droppedIndex == nil && fits(result) {
 		return finishBounding(result, notes, limit)
 	}
 
@@ -255,7 +267,17 @@ func fitBackupResultAgainst(result backupipc.BackupCommandResult, server deliver
 	if dropped := boundObjectWarning(obj); dropped > 0 {
 		notes = append(notes, fmt.Sprintf("warning truncated (%d bytes dropped)", dropped))
 	}
-	if entries, ok := emptySnapshotFiles(obj, limit); ok {
+	if droppedIndex != nil && droppedIndex.Spilled() {
+		// A spill leaves the server's manifest-backed index alone. Append
+		// after bounding the original warning so its marker stays intact.
+		var snap map[string]json.RawMessage
+		if err := json.Unmarshal(obj["snapshot"], &snap); err == nil && snap != nil {
+			delete(snap, "files")
+			obj["snapshot"] = json.RawMessage(encodeStdoutObject(snap, "{}"))
+		}
+		obj["warning"] = mustRawString(appendResultWarning(obj["warning"], fmt.Sprintf(
+			"snapshot file index not sent with the result (%d entries): the result exceeded the in-memory file list bound; the server reads it from the snapshot manifest", droppedIndex.Len())))
+	} else if entries, ok := emptySnapshotFiles(obj, limit, droppedIndex); ok {
 		notes = append(notes, fmt.Sprintf("snapshot file index dropped (%d entries)", entries))
 	}
 	// Emptying the index is usually enough; only then are other containers
@@ -265,6 +287,11 @@ func fitBackupResultAgainst(result backupipc.BackupCommandResult, server deliver
 	result.Stdout = encodeStdoutObject(obj, result.Stdout)
 	if fits(result) {
 		return finishBounding(result, notes, limit)
+	}
+	// The spill note itself can push an otherwise deliverable summary
+	// across the limit. Attribute subsequent tiers to that crossing.
+	if !limit.fired() {
+		limit = exceededLimitAgainst(result, server)
 	}
 	for _, key := range dropBulkFields(obj, limit, attestationBoundKeys) {
 		notes = append(notes, fmt.Sprintf("%s dropped (bulk field)", key))
@@ -338,8 +365,17 @@ func finishBounding(
 // critical families (verify, test restore, restore, DR, vault) are validated
 // far more tightly than backup_run — see fitBackupResultForCommand.
 func sendBackupResult(conn *ipc.Conn, envelopeID, commandType string, result backupipc.BackupCommandResult) error {
+	return sendBackupResultWithBuild(conn, envelopeID, commandType, result, nil)
+}
+
+func sendBackupResultWithBuild(conn *ipc.Conn, envelopeID, commandType string, result backupipc.BackupCommandResult, built *builtRunResult) error {
 	log := logging.L("backup")
-	fitted, degraded, limit := fitBackupResultForCommand(commandType, result)
+	if built == nil {
+		fitted, notes, limit := fitBackupResultForCommand(commandType, result)
+		built = &builtRunResult{fitted, notes, limit, int64(len(result.Stdout)), len(result.Stderr)}
+	}
+	fitted, degraded, limit := built.result, built.notes, built.limit
+	fitted.DurationMs = result.DurationMs
 	if degraded != "" {
 		// Sizes are reported from the raw fields rather than a full marshal of
 		// the original: re-marshalling tens of megabytes just to populate a log
@@ -357,13 +393,17 @@ func sendBackupResult(conn *ipc.Conn, envelopeID, commandType string, result bac
 			// the server cap, which is false.
 			"budgetBytes", limit.budget,
 			"limitBytes", limit.cap,
-			"originalStdoutBytes", len(result.Stdout),
-			"originalStderrBytes", len(result.Stderr),
+			"originalStdoutBytes", built.stdoutBytes,
+			"originalStderrBytes", built.stderrBytes,
 			"sentBytes", marshalledSize(fitted),
 		)
 	}
 	if err := conn.SendTyped(envelopeID, backupipc.TypeBackupResult, fitted); err != nil {
-		log.Error("failed to send backup result — the job will have no terminal status server-side",
+		message := "The backup helper could not send the result to the agent. Check the command status before retrying."
+		if isBackupWorkload(commandType) || commandType == "backup_restore" || commandType == "backup_verify" || commandType == "backup_test_restore" {
+			message = "The backup helper could not send the result to the agent. The server marks the job failed when the agent restarts and reports it missing, or when the job times out. Check the job status before retrying."
+		}
+		log.Error(message,
 			"commandId", result.CommandID,
 			"envelopeId", envelopeID,
 			"sentBytes", marshalledSize(fitted),
@@ -589,7 +629,7 @@ func withoutSecurityDescriptorTable(job *backup.BackupJob) *backup.BackupJob {
 // the drop in the result's `warning`, so it is visible server-side (the warning
 // is persisted to the job's errorLog) rather than only in an endpoint log line.
 // Reports the number of entries dropped and whether anything was dropped.
-func emptySnapshotFiles(obj map[string]json.RawMessage, limit deliveryLimit) (int, bool) {
+func emptySnapshotFiles(obj map[string]json.RawMessage, limit deliveryLimit, index resultFileIndex) (int, bool) {
 	rawSnap, present := obj["snapshot"]
 	if !present {
 		return 0, false
@@ -602,10 +642,23 @@ func emptySnapshotFiles(obj map[string]json.RawMessage, limit deliveryLimit) (in
 	if !hasFiles {
 		return 0, false
 	}
-	var files []json.RawMessage
-	if err := json.Unmarshal(raw, &files); err != nil || len(files) == 0 {
+	var count int
+	if index != nil {
+		count = index.Len()
+	} else {
+		var files []json.RawMessage
+		if err := json.Unmarshal(raw, &files); err != nil {
+			return 0, false
+		}
+		count = len(files)
+	}
+	if count == 0 {
 		return 0, false
 	}
+	return emptySnapshotFilesCount(obj, snap, limit, count)
+}
+
+func emptySnapshotFilesCount(obj, snap map[string]json.RawMessage, limit deliveryLimit, count int) (int, bool) {
 	snap["files"] = json.RawMessage("[]")
 	rebuilt, err := json.Marshal(snap)
 	if err != nil {
@@ -614,8 +667,8 @@ func emptySnapshotFiles(obj map[string]json.RawMessage, limit deliveryLimit) (in
 	obj["snapshot"] = rebuilt
 	obj["warning"] = mustRawString(appendResultWarning(obj["warning"], fmt.Sprintf(
 		"snapshot file index omitted (%d entries): the result exceeded the %s, so per-file restore browsing is unavailable for this snapshot",
-		len(files), limit.describe())))
-	return len(files), true
+		count, limit.describe())))
+	return count, true
 }
 
 // attestationBoundKeys are the result fields a snapshot attestation is bound
@@ -698,7 +751,9 @@ func reduceToScalars(stdout string, limit deliveryLimit) (string, bool) {
 					identity[key] = v
 				}
 			}
-			identity["files"] = json.RawMessage("[]")
+			if _, present := snap["files"]; present {
+				identity["files"] = json.RawMessage("[]")
+			}
 			if rawIdentity, err := json.Marshal(identity); err == nil {
 				kept["snapshot"] = rawIdentity
 			}
@@ -760,9 +815,37 @@ func oversizeFailureResult(result backupipc.BackupCommandResult, limit deliveryL
 // large run is what reaches this tier at all. The tier may truncate the warning
 // and must append its own note to it; it must never substitute for it.
 func lastResortStdout(stdout string, limit deliveryLimit) string {
-	minimal := map[string]string{}
+	minimal := map[string]any{}
 	var existingWarning json.RawMessage
 	if obj, ok := decodeStdoutObject(stdout); ok {
+		// A checkpoint remains a checkpoint even here. Preserve entry
+		// counts too: the next slice must account for this entire base.
+		// Bound both key count and encoded value length, including for
+		// malformed inputs (a prefix match alone permits unbounded keys).
+		if raw := obj["seedSeriesId"]; len(raw) > 0 && len(raw) <= 38 && (raw[0] == '"' || string(raw) == "null") {
+			minimal["seedSeriesId"] = raw
+		}
+		if string(obj["seedDeclinedReason"]) == `"unsupported_destination"` {
+			minimal["seedDeclinedReason"] = "unsupported_destination"
+		}
+		for _, key := range []string{
+			"seedCoverageKind", "seedOrdinal", "seedBaseEpoch", "seedStopReason",
+			"seedCaptureStartedAt", "seedCaptureEndedAt", "seedCutoffAt",
+			"seedFilesCovered", "seedFilesCoveredOnly", "seedBytesCovered", "seedBytesCoveredCumulative", "seedFilesInventoried", "seedBytesInventoried",
+			"seedFilesCarried", "seedFilesReplaced", "seedFilesDroppedByFilter", "seedFilesDroppedDeleted",
+			"seedBytesRemaining", "seedInventoryComplete", "seedUnknownSubtrees", "seedOutstandingFiles", "seedLiveRoots",
+		} {
+			if raw := obj[key]; len(raw) > 0 && len(raw) <= 64 && !isJSONContainer(raw) {
+				minimal[key] = raw
+			}
+		}
+		if kind := string(obj["seedCoverageKind"]); kind == `"seed_checkpoint"` || kind == `"selection_complete"` {
+			for _, key := range []string{"filesBackedUp", "bytesBackedUp", "uploadedBytes", "errorCount"} {
+				if raw := obj[key]; len(raw) > 0 && len(raw) <= 20 && !isJSONContainer(raw) {
+					minimal[key] = raw
+				}
+			}
+		}
 		for _, key := range []string{"id", "jobId", "status", "snapshotId"} {
 			var s string
 			if raw, exists := obj[key]; exists && json.Unmarshal(raw, &s) == nil {

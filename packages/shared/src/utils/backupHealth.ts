@@ -5,6 +5,30 @@ import {
   type ExternalBackupStatus,
 } from '../types/backupHealth';
 
+// Applies to seed_checkpoint snapshots only. A retained predecessor or an
+// orphan can still serve files without a live series or a current base pointer.
+type CheckpointIndex = {
+  seedPromotedAt: Date | string | null;
+  seedDroppedAt: Date | string | null;
+  fileIndexStatus: string;
+};
+
+// Whole-image callers only need the coverage column. File callers must
+// supply all three readiness fields.
+export function checkpointRestoreRefusal(checkpoint: { coverageKind: string | null }, restoreType: 'full'):
+  { code: 'checkpoint_selective_only'; error: string };
+export function checkpointRestoreRefusal(checkpoint: CheckpointIndex, restoreType: string):
+  { code: 'checkpoint_selective_only' | 'checkpoint_not_ready'; error: string } | null;
+export function checkpointRestoreRefusal(checkpoint: CheckpointIndex | { coverageKind: string | null }, restoreType: string) {
+  if (restoreType !== 'selective' || !('seedPromotedAt' in checkpoint)) {
+    return { code: 'checkpoint_selective_only', error: 'A seed checkpoint can restore listed files only. Select the files to restore.' };
+  }
+  if (!checkpoint.seedPromotedAt || checkpoint.seedDroppedAt || checkpoint.fileIndexStatus !== 'complete') {
+    return { code: 'checkpoint_not_ready', error: 'This checkpoint needs promotion and a complete file index before restore.' };
+  }
+  return null;
+}
+
 /** A success newer than this many hours is `healthy` (given a clean status). */
 export const BACKUP_WARNING_AFTER_HOURS = 24;
 /** A success older than this many hours is `critical` and no longer `covered`. */
@@ -67,6 +91,7 @@ export function worstBackupStatus(
  */
 export function mapBackupJobStatus(
   jobStatus:
+    | 'checkpointed'
     | 'pending'
     | 'running'
     | 'completed'
@@ -85,6 +110,7 @@ export function mapBackupJobStatus(
       return 'completed_with_errors';
     case 'failed':
       return 'failed';
+    case 'checkpointed':
     case 'running':
     case 'pending':
       return 'in_progress';
@@ -277,6 +303,7 @@ export function deriveBackupHealth(input: {
   errorsCount: number;
   /** The `in_progress` run has started and Breeze fails it if it stalls. See above. */
   runIsSupervised?: boolean;
+  seed?: { stalled: boolean; overdue: boolean } | null;
   now?: Date;
 }): { health: BackupHealth; recency: BackupRecency; covered: boolean } {
   const now = input.now ?? new Date();
@@ -284,7 +311,9 @@ export function deriveBackupHealth(input: {
   const covered = input.status !== 'paused' && (recency === 'under_24h' || recency === 'under_48h');
 
   let health: BackupHealth;
-  if (input.status === 'paused') {
+  if (input.seed) {
+    health = input.seed.stalled || input.seed.overdue ? 'critical' : 'warning';
+  } else if (input.status === 'paused') {
     health = 'warning';
   } else if (CRITICAL_STATUSES.has(input.status)) {
     health = 'critical';
@@ -325,8 +354,10 @@ export function isFirstBackupInProgress(row: {
   recency: BackupRecency;
   health: BackupHealth;
   errorsCount: number;
+  seed?: { stalled: boolean; overdue: boolean } | null;
 }): boolean {
-  return row.status === 'in_progress'
+  return !row.seed
+    && row.status === 'in_progress'
     && row.recency === 'never'
     && row.errorsCount === 0
     && row.health === 'warning';

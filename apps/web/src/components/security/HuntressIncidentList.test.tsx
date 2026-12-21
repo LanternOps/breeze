@@ -4,7 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const fetchWithAuth = vi.fn();
 const navigateTo = vi.fn();
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args) }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...args: unknown[]) => navigateTo(...args) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
@@ -19,6 +21,7 @@ type IncidentFixture = {
   orgId?: string;
   deviceId?: string | null;
   deviceHostname?: string | null;
+  deviceDisplayName?: string | null;
   title: string;
   severity?: string | null;
   status: string;
@@ -152,5 +155,46 @@ describe('HuntressIncidentList', () => {
       );
       expect(badges[0].parentElement).toHaveTextContent('Old incident');
     }
+  });
+});
+
+describe('HuntressIncidentList device cell', () => {
+  it('links the device, without the click reaching the row, and keeps plain text with no device id', async () => {
+    routeFetch([
+      { id: 'i1', deviceId: 'dev-3', deviceHostname: 'SRV-2', title: 'Persistence', status: 'open' },
+      { id: 'i2', deviceId: null, deviceHostname: 'UNLINKED-1', title: 'Beacon', status: 'open' },
+    ]);
+
+    render(<HuntressIncidentList />);
+
+    for (const layout of ['responsive-table-desktop', 'responsive-table-cards']) {
+      const view = within(await screen.findByTestId(layout));
+      const link = await view.findByRole('link', { name: 'SRV-2' });
+      expect(link).toHaveAttribute('href', '/devices/dev-3');
+      expect(view.getByText('UNLINKED-1')).toBeInTheDocument();
+      expect(view.queryByRole('link', { name: 'UNLINKED-1' })).toBeNull();
+      navigateTo.mockClear();
+      fireEvent.click(link);
+      expect(navigateTo).toHaveBeenCalledTimes(1);
+      expect(navigateTo).toHaveBeenCalledWith('/devices/dev-3');
+    }
+  });
+});
+
+describe('HuntressIncidentList device display name (#14589)', () => {
+  it('shows the display name, the hostname when none is set, and the snapshot text for an unlinked row', async () => {
+    routeFetch([
+      { id: 'i1', deviceId: 'dev-3', deviceHostname: 'SRV-2', deviceDisplayName: 'Back office', title: 'Persistence', status: 'open' },
+      { id: 'i2', deviceId: 'dev-4', deviceHostname: 'SRV-4', deviceDisplayName: null, title: 'Beacon', status: 'open' },
+      { id: 'i3', deviceId: null, deviceHostname: null, deviceDisplayName: null, title: 'Orphan', status: 'open' },
+    ]);
+
+    render(<HuntressIncidentList />);
+
+    const view = within(await screen.findByTestId('responsive-table-desktop'));
+    expect(await view.findByRole('link', { name: 'Back office' })).toHaveAttribute('href', '/devices/dev-3');
+    expect(view.getByRole('link', { name: 'SRV-4' })).toHaveAttribute('href', '/devices/dev-4');
+    expect(view.queryByRole('link', { name: 'SRV-2' })).toBeNull();
+    expect(view.getAllByText('-').length).toBeGreaterThan(0);
   });
 });

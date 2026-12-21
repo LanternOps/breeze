@@ -61,6 +61,7 @@ export async function confirmTicketDevice(
   const name = device ? (device.displayName ?? device.hostname ?? 'unknown device') : 'unknown device';
 
   await db.insert(ticketComments).values({
+    channel: 'console', authorRole: 'system',
     ticketId,
     ...actorAuthorFields(actor),
     commentType: 'system',

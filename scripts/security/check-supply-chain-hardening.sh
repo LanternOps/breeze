@@ -28,11 +28,11 @@ reject_grep() {
 }
 
 # Credential-boundary executor images normally prohibit build-time package
-# resolution. The sole exception is the owner-approved repair for
-# CVE-2026-14456: upgrade exactly the two already-installed OpenSSL packages,
+# resolution. The sole exception is the repair for CVE-2026-14456 and
+# CVE-2026-124747: upgrade exactly the already-installed OpenSSL and busybox packages,
 # with no apk add, general upgrade, extra package, alternate flags, or
 # continuation-line bypass.
-AUDITED_APK_UPGRADE='^RUN[[:space:]]+apk[[:space:]]+upgrade[[:space:]]+--no-cache[[:space:]]+libcrypto3[[:space:]]+libssl3([[:space:]]*&&[[:space:]]*\\)?[[:space:]]*$'
+AUDITED_APK_UPGRADE='^RUN[[:space:]]+apk[[:space:]]+upgrade[[:space:]]+--no-cache[[:space:]]+libcrypto3[[:space:]]+libssl3[[:space:]]+busybox[[:space:]]+busybox-binsh[[:space:]]+ssl_client([[:space:]]*&&[[:space:]]*\\)?[[:space:]]*$'
 ANY_APK_INVOCATION='(^|[^[:alnum:]_-])apk([^[:alnum:]_-]|$)'
 
 reject_unaudited_apk() {
@@ -67,7 +67,7 @@ require_audited_openssl_upgrade() {
 
   reject_unaudited_apk "$dockerfile"
   require_grep "$AUDITED_APK_UPGRADE" "$dockerfile" \
-    "$dockerfile must contain exactly: apk upgrade --no-cache libcrypto3 libssl3"
+    "$dockerfile must contain exactly: apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client"
 }
 
 if [[ "${1:-}" == "--check-apk" ]]; then
@@ -259,8 +259,27 @@ require_grep 'releaseArtifactManifest' apps/api/src/services/installerBuilder.ts
   "installer fallback fetches must use API-side release artifact manifest verification"
 require_grep 'RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS' apps/api/src/services/releaseArtifactManifest.ts \
   "API release artifact verification must pin an Ed25519 public-key trust root"
-require_grep 'verifySignature' apps/api/src/services/releaseArtifactManifest.ts \
-  "API release artifact verification must verify Ed25519 signatures in Node"
+# The Ed25519 verify itself lives in services/signedFeed/keys.ts (shared with the
+# patch advisory feed, which has its own key list). Prove both halves: each
+# release-manifest verification path calls the shared verifier, and the shared
+# verifier calls Node's crypto verify.
+require_grep "^import \\{[^}]*verifyEd25519Signature[^}]*\\} from './signedFeed/keys';\$|^  verifyEd25519Signature,\$" \
+  apps/api/src/services/releaseArtifactManifest.ts \
+  "API release artifact verification must import verifyEd25519Signature from services/signedFeed/keys.ts"
+require_grep "from './signedFeed/keys';\$" apps/api/src/services/releaseArtifactManifest.ts \
+  "API release artifact verification must take its Ed25519 verifier from services/signedFeed/keys.ts"
+require_grep 'const trusted = verifyEd25519Signature\(manifestBytes, signature, publicKeys\);' \
+  apps/api/src/services/releaseArtifactManifest.ts \
+  "API release artifact verification (schema-v1 manifest path) must verify the Ed25519 signature with verifyEd25519Signature"
+require_grep 'return verifyEd25519Signature\(manifestBytes, signatureBytes, publicKeys\);' \
+  apps/api/src/services/releaseArtifactManifest.ts \
+  "API release artifact verification (official-keys-only legacy path) must verify the Ed25519 signature with verifyEd25519Signature"
+require_grep "^import \\{[^}]*verify as verifySignature[^}]*\\} from 'node:crypto';\$" \
+  apps/api/src/services/signedFeed/keys.ts \
+  "shared Ed25519 verifier (services/signedFeed/keys.ts) must use Node's crypto verify"
+require_grep 'return verifySignature\(null, bytes, publicKey, signature\);' \
+  apps/api/src/services/signedFeed/keys.ts \
+  "shared Ed25519 verifier (services/signedFeed/keys.ts) must verify Ed25519 signatures in Node"
 require_grep 'public key is required for GitHub fallback asset verification in production' apps/api/src/services/releaseArtifactManifest.ts \
   "API release artifact verification must fail closed in production without a public-key trust root"
 require_grep 'RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS must be set in production for both BINARY_SOURCE=github' apps/api/src/config/validate.ts \
@@ -847,12 +866,14 @@ for compose in docker-compose.yml deploy/docker-compose.prod.yml; do
 done
 reject_grep '/var/run/docker\.sock' docker-compose.monitoring.yml \
   "monitoring compose must not mount the raw Docker socket"
-reject_grep 'docker_sd_configs' monitoring/promtail.yml \
-  "Promtail must not use Docker socket service discovery"
+reject_grep 'loki\.source\.docker|discovery\.docker' monitoring/alloy-config.alloy \
+  "Alloy must not use Docker socket discovery or the Docker log API"
 require_grep '/var/lib/docker/containers' docker-compose.monitoring.yml \
-  "monitoring compose must mount Docker JSON log files read-only for Promtail"
-require_grep '/var/lib/docker/containers/\*/\*\.log' monitoring/promtail.yml \
-  "Promtail must scrape Docker JSON log files without the Docker socket"
+  "monitoring compose must mount Docker JSON log files read-only for Alloy"
+require_grep '/var/lib/docker/containers/\*/\*\.log' monitoring/alloy-config.alloy \
+  "Alloy must tail Docker JSON log files without the Docker socket"
+require_grep '--disable-reporting' docker-compose.monitoring.yml \
+  "Alloy must not send usage reports to Grafana"
 require_grep 'COMPOSE_FILE="\$\{REPO_ROOT\}/deploy/docker-compose\.prod\.yml"' scripts/prod/deploy.sh \
   "production deploy script must use the production compose file"
 require_grep 'require_digest_ref BILLING_IMAGE_REF' scripts/prod/deploy.sh \
@@ -912,7 +933,7 @@ require_grep 'environment: METRICS_SCRAPE_TOKEN' docker-compose.monitoring.yml \
   "monitoring compose must source metrics scrape token from the environment"
 
 # Every monitoring image must be digest-pinned (default inside *_IMAGE_REF), #7812.
-for monitoring_ref_var in PROMETHEUS_IMAGE_REF GRAFANA_IMAGE_REF ALERTMANAGER_IMAGE_REF LOKI_IMAGE_REF PROMTAIL_IMAGE_REF REDIS_EXPORTER_IMAGE_REF POSTGRES_EXPORTER_IMAGE_REF; do
+for monitoring_ref_var in PROMETHEUS_IMAGE_REF GRAFANA_IMAGE_REF ALERTMANAGER_IMAGE_REF LOKI_IMAGE_REF ALLOY_IMAGE_REF REDIS_EXPORTER_IMAGE_REF POSTGRES_EXPORTER_IMAGE_REF; do
   require_grep "image: \\$\\{${monitoring_ref_var}:-[^}]*@sha256:[0-9a-f]{64}\\}" docker-compose.monitoring.yml \
     "monitoring compose must digest-pin ${monitoring_ref_var}"
 done

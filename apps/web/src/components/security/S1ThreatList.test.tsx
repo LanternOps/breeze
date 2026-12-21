@@ -4,7 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const fetchWithAuth = vi.fn();
 const navigateTo = vi.fn();
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args) }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...args: unknown[]) => navigateTo(...args) }));
 
@@ -19,6 +21,7 @@ type ThreatFixture = {
   orgId: string;
   deviceId?: string | null;
   deviceName?: string | null;
+  deviceDisplayName?: string | null;
   threatName?: string | null;
   severity?: string | null;
   status: string;
@@ -295,5 +298,46 @@ describe('S1ThreatList', () => {
       expect(view.getByTestId('s1-promote-td')).toBeInTheDocument();
       expect(view.getByTestId('s1-threat-quarantine-tc')).toBeInTheDocument();
     }
+  });
+});
+
+describe('S1ThreatList device cell', () => {
+  it('links the device, without the click reaching the row, and keeps plain text with no device id', async () => {
+    routeFetch([
+      { id: 't1', orgId: 'org-1', deviceId: 'dev-1', deviceName: 'Workstation 1', threatName: 'Emotet', status: 'active' },
+      { id: 't2', orgId: 'org-1', deviceId: null, deviceName: 'UNLINKED-1', threatName: 'Other', status: 'active' },
+    ]);
+
+    render(<S1ThreatList />);
+
+    for (const layout of ['responsive-table-desktop', 'responsive-table-cards']) {
+      const view = within(await screen.findByTestId(layout));
+      const link = await view.findByRole('link', { name: 'Workstation 1' });
+      expect(link).toHaveAttribute('href', '/devices/dev-1');
+      expect(view.getByText('UNLINKED-1')).toBeInTheDocument();
+      expect(view.queryByRole('link', { name: 'UNLINKED-1' })).toBeNull();
+      navigateTo.mockClear();
+      fireEvent.click(link);
+      expect(navigateTo).toHaveBeenCalledTimes(1);
+      expect(navigateTo).toHaveBeenCalledWith('/devices/dev-1');
+    }
+  });
+});
+
+describe('S1ThreatList device display name (#14589)', () => {
+  it('shows the display name, the hostname when none is set, and the snapshot text for a row with no device id', async () => {
+    routeFetch([
+      { id: 't1', orgId: 'org-1', deviceId: 'dev-1', deviceName: 'Workstation 1', deviceDisplayName: 'Front desk', threatName: 'Emotet', status: 'active' },
+      { id: 't2', orgId: 'org-1', deviceId: 'dev-2', deviceName: 'Workstation 2', deviceDisplayName: null, threatName: 'Other', status: 'active' },
+      { id: 't3', orgId: 'org-1', deviceId: null, deviceName: null, deviceDisplayName: null, threatName: 'Gone', status: 'active' },
+    ]);
+
+    render(<S1ThreatList />);
+
+    const view = within(await screen.findByTestId('responsive-table-desktop'));
+    expect(await view.findByRole('link', { name: 'Front desk' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(view.getByRole('link', { name: 'Workstation 2' })).toHaveAttribute('href', '/devices/dev-2');
+    expect(view.queryByRole('link', { name: 'Workstation 1' })).toBeNull();
+    expect(view.getAllByText('-').length).toBeGreaterThan(0);
   });
 });

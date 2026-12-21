@@ -1,11 +1,12 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen as globalScreen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import BackupJobList from './BackupJobList';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
 }));
 
@@ -25,6 +26,53 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
     statusText: ok ? 'OK' : 'ERROR',
     json: vi.fn().mockResolvedValue(payload),
   }) as unknown as Response;
+
+
+// The shared list draws every row twice, as a table and as phone cards. These
+// tests read the table (and the details drawer), so the card copies are left
+// out of every query.
+const outsideCards = (els: HTMLElement[]) =>
+  els.filter((el) => !el.closest('[data-testid="responsive-table-cards"]'));
+const screen = new Proxy(globalScreen, {
+  get(target, prop: string) {
+    const match = /^(get|query|find)(All)?By(.+)$/.exec(prop);
+    if (!match) return (target as never)[prop];
+    const [, kind, all, by] = match;
+    const queryAll = (target as never)[`queryAllBy${by}`] as (...a: unknown[]) => HTMLElement[];
+    const pick = (args: unknown[]) => outsideCards(queryAll(...args));
+    if (kind === 'query') {
+      return (...args: unknown[]) => {
+        const found = pick(args);
+        if (all) return found;
+        if (found.length > 1) throw new Error(`Found multiple elements for ${prop}`);
+        return found[0] ?? null;
+      };
+    }
+    const get = (...args: unknown[]) => {
+      const found = pick(args);
+      if (found.length === 0) return ((target as never)[`getBy${all ?? ''}${by}`] as (...a: unknown[]) => unknown)(...args);
+      if (!all && found.length > 1) throw new Error(`Found multiple elements for ${prop}`);
+      return all ? found : found[0];
+    };
+    if (kind === 'get') return get;
+    return (...args: unknown[]) => waitFor(() => get(...args));
+  },
+}) as typeof globalScreen;
+
+// Opens the details drawer of a job: the inline "View details", or the row menu
+// when the row's inline slot is its Stop.
+const viewDetails = async (device?: string) => {
+  const row = (device ? screen.getByText(device).closest('tr') : screen.getAllByRole('row')[1]) as HTMLElement;
+  const inline = within(row).queryByRole('button', { name: 'View details' });
+  if (inline) {
+    fireEvent.click(inline);
+    return;
+  }
+  fireEvent.click(within(row).getByRole('button', { name: /Actions for/i }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'View details' }));
+};
+const stopButtonFor = (device: string) =>
+  within(screen.getByText(device).closest('tr') as HTMLElement).getByRole('button', { name: 'Stop' });
 
 // A running backup job with the live-progress fields the API now returns.
 const runningJob = (overrides: Record<string, unknown> = {}) => ({
@@ -73,10 +121,75 @@ const flush = async () => {
 describe('BackupJobList', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.location.hash = '';
+    useAuthStore.setState({
+      user: { id: 'u1', email: 'u@example.test', name: 'U', permissions: [{ resource: 'devices', action: 'execute' }] },
+    } as never);
   });
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it.each(['completed', 'checkpointed'])('labels a %s warning without an error', async status => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: [runningJob({ status, warning: 'Check the file list' })] }));
+    render(<BackupJobList />);
+    const row = (await screen.findByText('Beta Server')).closest('tr')!;
+    expect(within(row).getByTestId('backup-job-warning-label')).toBeTruthy();
+    expect(row).toHaveTextContent('Check the file list');
+  });
+
+  it('shows a checkpoint as its own terminal outcome', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: [runningJob({ status: 'checkpointed', errorLog: 'deferred_for_update' })] }));
+    render(<BackupJobList />);
+    const row = (await screen.findByText('Beta Server')).closest('tr')!;
+    expect(within(row).getByText('Seeding was postponed for an update.')).toHaveAttribute('data-severity', 'neutral');
+    expect(within(row).getByText('Checkpoint uploaded')).toBeTruthy();
+    expect(within(row).queryByText('Stop')).toBeNull();
+    expect(screen.getByRole('option', { name: 'Checkpoint uploaded' })).toBeTruthy();
+  });
+
+  it('omits estimates for an identified seed upload', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: [
+      runningJob({ seedSeriesId: 'series', transferredSize: 1000, totalSize: 4000 }),
+    ] }));
+    render(<BackupJobList />);
+    await screen.findByText('Beta Server');
+    expect(screen.getByText('Uploading').closest('tr')).not.toHaveTextContent('%');
+    expect(screen.queryByTestId('backup-job-eta')).toBeNull();
+  });
+
+  it.each([
+    ['seed_snapshot_dropped', 'The checkpoint was discarded.'],
+    ['seed_not_due', 'Seeding is not due to continue yet.'],
+    ['seed_window_closed', 'The backup window has closed.'],
+    ['helper_downgraded', 'The installed backup helper no longer supports seeding.'],
+    ['seed_result_missing', 'The backup helper did not return a complete seeding report.'],
+    ['seed_result_mismatch', 'The seeding report did not match this job.'],
+    ['base_unavailable', 'The previous backup is unavailable.'],
+    ['seed_empty_slice', 'This run made no progress.'],
+    ['deferred_for_update', 'Seeding was postponed for an update.'],
+    ['deferred_for_reboot', 'Seeding was postponed for a restart.'],
+    ['seeding_disabled', 'Seeding is turned off.'],
+    ['seed_checkpoint_mismatch', 'The uploaded checkpoint did not match this backup.'],
+    ['seed_epoch_conflict', 'Seeding progress changed before the checkpoint could be confirmed.'],
+    ['future_code', 'future_code'],
+  ])('explains %s in the summary and details', async (errorLog, reason) => {
+    const failed = runningJob({ status: 'failed', errorLog });
+    fetchMock.mockImplementation(async url => makeJsonResponse(url === '/backup/jobs' ? { data: [failed] } : failed));
+    render(<BackupJobList />);
+    expect((await screen.findByTestId('backup-job-error-summary')).title).toBe(reason);
+    await viewDetails('Beta Server');
+    expect(await screen.findByText(reason, { selector: 'pre' })).toBeTruthy();
+  });
+
+  it('translates complete lines while preserving codes within paths', async () => {
+    const errorLog = 'scan/seed_result_missing\nseed_result_missing\nseed_result_mismatch';
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: [runningJob({ status: 'failed', errorLog })] }));
+    render(<BackupJobList />);
+    expect((await screen.findByTestId('backup-job-error-summary')).title).toBe(
+      'scan/seed_result_missing\nThe backup helper did not return a complete seeding report.\nThe seeding report did not match this job.'
+    );
   });
 
   it('loads inline job details from the backup jobs API', async () => {
@@ -135,7 +248,7 @@ describe('BackupJobList', () => {
     render(<BackupJobList />);
 
     await screen.findByText('Alpha Workstation');
-    fireEvent.click(screen.getByRole('button', { name: /View details for Alpha Workstation backup/i }));
+    await viewDetails('Alpha Workstation');
 
     expect(await screen.findByText('snapshot-1')).toBeTruthy();
     expect(screen.getByText('policy-1')).toBeTruthy();
@@ -180,7 +293,7 @@ describe('BackupJobList', () => {
     render(<BackupJobList />);
 
     await screen.findByText('Alpha Workstation');
-    fireEvent.click(screen.getByRole('button', { name: /View details for Alpha Workstation backup/i }));
+    await viewDetails('Alpha Workstation');
 
     await waitFor(() => expect(screen.getByText('Job details unavailable')).toBeTruthy());
   });
@@ -275,6 +388,37 @@ describe('BackupJobList', () => {
     expect(note.textContent).toContain('Waiting for the interrupted run to be released');
     expect(note.textContent).toContain('starts in about 10m');
     expect(screen.queryByTestId('backup-job-stalled')).toBeNull();
+  });
+
+  it.each([
+    [undefined, null],
+    ['inventorying', 'Counting files'],
+    ['uploading', 'Checking files'],
+    ['scanning', 'Files scanned: 2,000,000'],
+    ['checking', 'Files checked: 2,000,000'],
+  ])('shows activity in the list and expanded details when reported (%s)', async (phase, label) => {
+    const counting = phase === 'scanning' || phase === 'checking';
+    const run = runningJob({
+      phase, phaseFiles: counting ? 2000000 : undefined, totalSize: 3000,
+      seedSeriesId: phase === 'inventorying' ? 's' : null, transferredSize: 0, verifiedSize: 100,
+    });
+    fetchMock.mockImplementation(async input => makeJsonResponse(String(input) === '/backup/jobs' ? { data: [run] } : run));
+    render(<BackupJobList />);
+    await act(async () => { await flush(); });
+    if (counting) expect(screen.queryByText('0%')).toBeNull();
+    if (label) expect(screen.getByText(label)).toBeVisible();
+    expect(screen.queryByText('Uploading')).toBeNull();
+    await viewDetails();
+    await act(async () => { await flush(); });
+    if (label) expect(screen.getAllByText(label)).toHaveLength(2);
+    expect(screen.queryByText('Uploading')).toBeNull();
+  });
+
+  it('shows the reported writer wait without an estimated time', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: [runningJob({writerPhase:'waiting_for_previous_writer', seedSeriesId: 's'})] }));
+    render(<BackupJobList />);
+    await act(async () => { await flush(); });
+    expect(screen.getByText("Waiting for the previous backup run's session to end")).toBeVisible();
   });
 
   it('shows no wait note for a running job that is not waiting', async () => {
@@ -616,7 +760,7 @@ describe('BackupJobList', () => {
 
     // User stops the job — POST resolves, optimistic Cancelled shown.
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Stop backup for Beta Server/i }));
+      fireEvent.click(stopButtonFor('Beta Server'));
       await flush();
     });
     // Scope to the job row — "Cancelled"/"Running" also appear as filter options.
@@ -681,7 +825,7 @@ describe('BackupJobList', () => {
 
     render(<BackupJobList />);
     await screen.findByText('Alpha Workstation');
-    fireEvent.click(screen.getByRole('button', { name: /View details for Alpha Workstation backup/i }));
+    await viewDetails('Alpha Workstation');
 
     const summary = (await screen.findByText('What this run stored')).closest('[data-testid="backup-job-data-summary"]') as HTMLElement;
     expect(summary.textContent).toContain('10.0 MB');
@@ -792,7 +936,7 @@ describe('BackupJobList', () => {
 
     render(<BackupJobList />);
     await screen.findByText('Alpha Workstation');
-    fireEvent.click(screen.getByRole('button', { name: /View details for Alpha Workstation backup/i }));
+    await viewDetails('Alpha Workstation');
 
     // Detail panel opens (snapshot/error sections load) but no data summary.
     await screen.findByText(/No error log recorded/i);
@@ -845,7 +989,7 @@ describe('BackupJobList', () => {
 
     render(<BackupJobList />);
     await screen.findByText('Alpha Workstation');
-    fireEvent.click(screen.getByRole('button', { name: /View details for Alpha Workstation backup/i }));
+    await viewDetails('Alpha Workstation');
 
     const savings = (await screen.findByText('What this run stored')).closest('[data-testid="backup-job-data-summary"]') as HTMLElement;
     // No negative byte value should ever be rendered.
@@ -873,7 +1017,8 @@ describe('BackupJobList', () => {
 
     render(<BackupJobList />);
 
-    const stopButton = await screen.findByRole('button', { name: /Stop backup for Beta Server/i });
+    await screen.findByText('Beta Server');
+    const stopButton = stopButtonFor('Beta Server');
     fireEvent.click(stopButton);
 
     await waitFor(() => expect(showToastMock).toHaveBeenCalled());
@@ -939,7 +1084,7 @@ describe('BackupJobList', () => {
 
     // User stops the job — optimistic Cancelled shown.
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /Stop backup for Beta Server/i }));
+      fireEvent.click(stopButtonFor('Beta Server'));
       await flush();
     });
     const rowAfterCancel = screen.getByText('Beta Server').closest('tr') as HTMLElement;
@@ -1054,7 +1199,7 @@ describe('BackupJobList', () => {
 
     render(<BackupJobList />);
     await screen.findByText('Gamma Laptop');
-    fireEvent.click(screen.getByRole('button', { name: /View details for Gamma Laptop backup/i }));
+    await viewDetails('Gamma Laptop');
 
     const summary = (await screen.findByText('What this run stored')).closest('[data-testid="backup-job-data-summary"]') as HTMLElement;
     expect(summary.textContent).toContain('10.0 MB');
@@ -1113,7 +1258,7 @@ describe('BackupJobList', () => {
 
     render(<BackupJobList />);
     await screen.findByText('Gamma Laptop');
-    fireEvent.click(screen.getByRole('button', { name: /View details for Gamma Laptop backup/i }));
+    await viewDetails('Gamma Laptop');
 
     const summary = (await screen.findByText('What this run stored')).closest('[data-testid="backup-job-data-summary"]') as HTMLElement;
     expect(summary.textContent).toContain('10.0 MB');
@@ -1145,7 +1290,7 @@ describe('BackupJobList', () => {
 
     render(<BackupJobList />);
     await screen.findByText('Gamma Laptop');
-    fireEvent.click(screen.getByRole('button', { name: /View details for Gamma Laptop backup/i }));
+    await viewDetails('Gamma Laptop');
 
     const block = await screen.findByTestId('backup-job-files-not-backed-up');
     expect(block.textContent).toContain('3');
@@ -1175,7 +1320,7 @@ describe('BackupJobList', () => {
 
     render(<BackupJobList />);
     await screen.findByText('Gamma Laptop');
-    fireEvent.click(screen.getByRole('button', { name: /View details for Gamma Laptop backup/i }));
+    await viewDetails('Gamma Laptop');
 
     const block = await screen.findByTestId('backup-job-files-not-backed-up');
     expect(block.textContent).toContain('21');
@@ -1256,6 +1401,18 @@ describe('BackupJobList', () => {
       const row = (await screen.findByText('Gamma Laptop')).closest('tr') as HTMLElement;
       expect(within(row).queryByTestId('backup-failure-category')).toBeNull();
       expect(within(row).getByText('-')).toBeTruthy();
+    });
+
+    it('shows the helper summary with the raw text in expanded details', async () => {
+      mockJobs(partialJob({
+        status: 'failed', errorCount: 0, failureCause: 'helper_stopped',
+        errorLog: 'Session closed while waiting', failureSummary: 'Session ended',
+      }));
+      render(<BackupJobList />);
+      const row = (await screen.findByText('Gamma Laptop')).closest('tr') as HTMLElement;
+      expect(within(row).getByText('Session ended')).toBeTruthy();
+      fireEvent.click(within(row).getByRole('button', { name: /details/i }));
+      expect(await screen.findByText('Session closed while waiting')).toBeTruthy();
     });
 
     it('explains the category with its hint in the expanded details', async () => {
@@ -1457,7 +1614,7 @@ describe('BackupJobList', () => {
       expect(summary.textContent).not.toContain('reparse');
       expect(summary.getAttribute('title')).toBe('backup stopped');
 
-      fireEvent.click(screen.getByRole('button', { name: /View details for Gamma Laptop backup/i }));
+      await viewDetails('Gamma Laptop');
       const notice = await screen.findByTestId('backup-job-reparse-skipped');
       expect(notice.textContent).toContain('159 reparse points skipped');
       // The agent's sampled paths stay reachable behind the disclosure.
@@ -1476,7 +1633,7 @@ describe('BackupJobList', () => {
         expect(within(row).queryByTestId('backup-job-error-summary')).toBeNull();
         expect(row.textContent).not.toContain('snapshot file index');
 
-        fireEvent.click(screen.getByRole('button', { name: /View details for Gamma Laptop backup/i }));
+        await viewDetails('Gamma Laptop');
         await waitFor(() => expect(screen.queryByText('Error Log')).toBeNull());
         expect(document.body.textContent).not.toContain('snapshot file index');
       });
@@ -1489,7 +1646,7 @@ describe('BackupJobList', () => {
         expect(summary.textContent).toContain('disk full');
         expect(summary.textContent).not.toContain('snapshot file index');
 
-        fireEvent.click(screen.getByRole('button', { name: /View details for Gamma Laptop backup/i }));
+        await viewDetails('Gamma Laptop');
         const label = await screen.findByText('Error Log');
         expect((label.nextElementSibling as HTMLElement).textContent).toBe('disk full');
       });
@@ -1502,7 +1659,7 @@ describe('BackupJobList', () => {
       const row = (await screen.findByText('Gamma Laptop')).closest('tr') as HTMLElement;
       expect(within(row).queryByTestId('backup-job-error-summary')).toBeNull();
 
-      fireEvent.click(screen.getByRole('button', { name: /View details for Gamma Laptop backup/i }));
+      await viewDetails('Gamma Laptop');
       expect((await screen.findByTestId('backup-job-reparse-skipped')).textContent).toContain('159');
       expect(screen.getByText('No error log recorded.')).toBeTruthy();
     });
@@ -1527,7 +1684,7 @@ describe('BackupJobList', () => {
       // errorCount still drives the Errors column when the log was only the skip.
       expect(within(row).getByTestId('backup-job-error-summary').textContent).toContain('21 errors');
 
-      fireEvent.click(screen.getByRole('button', { name: /View details for Gamma Laptop backup/i }));
+      await viewDetails('Gamma Laptop');
       const block = await screen.findByTestId('backup-job-files-not-backed-up');
       expect(block.textContent).toContain('21');
       expect(block.textContent).not.toContain('reparse');
@@ -1541,7 +1698,7 @@ describe('BackupJobList', () => {
 
       render(<BackupJobList />);
       await screen.findByText('Gamma Laptop');
-      fireEvent.click(screen.getByRole('button', { name: /View details for Gamma Laptop backup/i }));
+      await viewDetails('Gamma Laptop');
       await screen.findByTestId('backup-job-reparse-skipped');
       expect(screen.queryByTestId('backup-job-files-not-backed-up')).toBeNull();
     });
@@ -1559,7 +1716,42 @@ describe('BackupJobList', () => {
 
     render(<BackupJobList />);
 
-    const stopButton = await screen.findByRole('button', { name: /Stop backup for Beta Server/i });
+    await screen.findByText('Beta Server');
+    const stopButton = stopButtonFor('Beta Server');
     expect(stopButton.textContent).toContain('Stop');
+  });
+});
+
+describe('BackupJobList device cell', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.location.hash = '';
+    useAuthStore.setState({
+      user: { id: 'u1', email: 'u@example.test', name: 'U', permissions: [{ resource: 'devices', action: 'execute' }] },
+    } as never);
+  });
+
+  const serve = (rows: unknown[]) =>
+    fetchMock.mockImplementation(async (input) =>
+      String(input) === '/backup/jobs' ? makeJsonResponse({ data: rows }) : makeJsonResponse({}, false, 404),
+    );
+
+  it('links the device of a job to the device record', async () => {
+    serve([partialJob()]);
+    render(<BackupJobList />);
+    expect(await screen.findByRole('link', { name: 'Gamma Laptop' })).toHaveAttribute('href', '/devices/device-2');
+  });
+
+  it('keeps the shortened id as the link text when the job has no device name', async () => {
+    serve([partialJob({ deviceId: 'abcdef1234567890', deviceName: null })]);
+    render(<BackupJobList />);
+    expect(await screen.findByRole('link', { name: 'abcdef12' })).toHaveAttribute('href', '/devices/abcdef1234567890');
+  });
+
+  it('keeps the placeholder as plain text when the job has no device id', async () => {
+    serve([partialJob({ deviceId: null, deviceName: null, configName: 'Weekly' })]);
+    render(<BackupJobList />);
+    await screen.findByText('--');
+    expect(screen.queryByTestId('device-record-link')).toBeNull();
   });
 });

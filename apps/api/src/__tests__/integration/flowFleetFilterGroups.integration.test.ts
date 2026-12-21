@@ -88,7 +88,7 @@ describe('a group named by a fleetFilter resolves from its definition (#12418 W0
 
   const resolve = (groupId: string) => resolveFleetSelection(
     { scriptId: randomUUID(), whenOffline: 'queue', fleetFilter: { groupId } } as RunScriptOnTargetsInput,
-    { run: { id: randomUUID(), orgId }, auth: { partnerId } } as unknown as BuiltinContext,
+    { run: { id: randomUUID(), orgId }, owner: { orgId, partnerId }, auth: { partnerId } } as unknown as BuiltinContext,
     undefined, { maxTargets: FLEET_MAX_TARGETS },
   );
   const set = (...ids: string[]) => ({ kind: 'set', requested: [...ids].sort(), found: [...ids].sort(), warnings: [] });
@@ -188,7 +188,7 @@ describe('a group named by a fleetFilter resolves from its definition (#12418 W0
     )).filter((i) => i.pointer === '/steps/0/input/conditions/0/value').map((i) => i.code);
     const resolveConditions = (operator: string, value: string) => resolveFleetSelection(
       conditionStep(operator, value).input as unknown as RunScriptOnTargetsInput,
-      { run: { id: randomUUID(), orgId }, auth: { partnerId } } as unknown as BuiltinContext,
+      { run: { id: randomUUID(), orgId }, owner: { orgId, partnerId }, auth: { partnerId } } as unknown as BuiltinContext,
       undefined, { maxTargets: FLEET_MAX_TARGETS },
     );
     const refusedCondition = { kind: 'outcome', outcome: { kind: 'failed', code: 'targets_unresolvable', policy: true, message: expect.stringContaining('refused as an execution target') } };

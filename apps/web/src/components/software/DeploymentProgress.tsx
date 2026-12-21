@@ -20,6 +20,7 @@ import type {
 } from "./DeploymentList";
 import { SOFTWARE_INSTALL_SERVER_TIMEOUT_MS, commandOutputExcerpt } from "@breeze/shared";
 import { describeInFlight, type InFlightStage } from "./deploymentInFlight";
+import { DeviceCell } from "../shared/list";
 import RestorePointBadge, { type RestorePointBadgeOutcome } from "../restorePoints/RestorePointBadge";
 
 export const DEPLOYMENT_POLL_INTERVAL_MS = 5000;
@@ -49,6 +50,8 @@ type DeploymentResultRow = {
   retryCount?: number;
   deviceCommandId?: string | null;
   hostname?: string | null;
+  /** #14316: the device's display name, when set. */
+  deviceDisplayName?: string | null;
   queuedOffline?: boolean;
   /** #3578: when the server handed the command to the agent (null until then). */
   sentAt?: string | null;
@@ -577,7 +580,10 @@ export default function DeploymentProgress({
                     data-testid={`deployment-result-row-${result.id}`}
                   >
                     <td className="px-4 py-3 font-medium text-foreground">
-                      {result.hostname ?? result.deviceId}
+                      <DeviceCell
+                        device={{ id: result.deviceId, name: result.deviceDisplayName || result.hostname || result.deviceId }}
+                        showOrg={false}
+                      />
                     </td>
                     <td className="px-4 py-3">
                       <span

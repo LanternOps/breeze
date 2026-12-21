@@ -49,6 +49,26 @@ export const executionDetailStatusConfig: Record<ExecutionStatus, DetailEntry> =
 const TERMINAL_EXECUTION_STATUSES = new Set<ExecutionStatus>(['completed', 'failed', 'timeout', 'cancelled']);
 
 /**
+ * #14316 — a `queued`/`pending` run carries `deliverBy`. Once that deadline has
+ * passed the stale-command reaper finalises it as `failed` (never delivered),
+ * but it only runs every couple of minutes and the page does not refetch. This
+ * returns the status the row will have after the reaper, so the badge, tone and
+ * description do not change wording when it catches up. With no usable
+ * deadline the status is returned unchanged.
+ */
+export function resolveEffectiveExecutionStatus(
+  status: ExecutionStatus,
+  deliverBy?: string | null,
+  now: number = Date.now(),
+): ExecutionStatus {
+  if (status !== 'queued' && status !== 'pending') return status;
+  if (!deliverBy) return status;
+  const deadline = Date.parse(deliverBy);
+  if (Number.isNaN(deadline) || deadline > now) return status;
+  return 'failed';
+}
+
+/**
  * The status alone is not the whole truth once a cancel was requested. See the
  * OD8-C state table in the plan: (completed, unconfirmed) is "your stop request
  * arrived too late", (cancelled, confirmed) is a proven stop, and a terminal
@@ -62,7 +82,14 @@ export function resolveExecutionStatusLabel(
   status: ExecutionStatus,
   cancelState: CancelState | null | undefined,
   deviceStatus?: string | null,
+  deliverBy?: string | null,
+  now: number = Date.now(),
 ): string {
+  // #14316 — past its delivery deadline the server fails the run on its next
+  // reaper pass; read it as failed now so the label does not change then.
+  if (resolveEffectiveExecutionStatus(status, deliverBy, now) === 'failed' && status !== 'failed') {
+    return executionRowStatusConfig.failed.label;
+  }
   if (status === 'queued' && deviceStatus === 'offline') return 'status.queuedOffline';
   if (!cancelState || cancelState === 'requested' || !TERMINAL_EXECUTION_STATUSES.has(status)) {
     return executionRowStatusConfig[status].label;
@@ -84,7 +111,13 @@ export function resolveExecutionStatusDescription(
   status: ExecutionStatus,
   deviceStatus?: string | null,
   cancelPrevStatus?: ExecutionStatus | string | null,
+  deliverBy?: string | null,
+  now: number = Date.now(),
 ): string {
+  // #14316 — an elapsed delivery deadline reads as the reaped (failed) run.
+  if (resolveEffectiveExecutionStatus(status, deliverBy, now) === 'failed' && status !== 'failed') {
+    return 'statusDescription.failed';
+  }
   // #13159 — stopped while still queued: it never reached the device.
   if (isCancelledBeforeDelivery(status, cancelPrevStatus)) {
     return 'statusDescription.cancelledBeforeDelivery';

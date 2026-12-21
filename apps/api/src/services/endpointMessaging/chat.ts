@@ -13,7 +13,7 @@
  */
 import { createHash } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import { ENDPOINT_CHAT_LIMITS, type EndpointChatMessageInput, type EndpointChatOpenInput } from '@breeze/shared';
+import { ENDPOINT_CHAT_LIMITS, ENDPOINT_CHAT_RETIRED_CODE, agentSupportsEndpointChat, type EndpointChatMessageInput, type EndpointChatOpenInput } from '@breeze/shared';
 import { db, runOutsideDbContext } from '../../db';
 import { devices } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
@@ -21,7 +21,6 @@ import type { UserPermissions } from '../permissions';
 import { queueCommandForExecution, type QueueCommandForExecutionResult } from '../commandQueue';
 import { CommandTypes } from '../commandTypes';
 import { isTenantInactiveRefusal, TENANT_INACTIVE_COMMAND_REFUSAL_CODE } from '../tenantWorkEligibility';
-import { agentSupportsChat } from '../commandMinVersion';
 import { buildHelperConfigUpdate } from '../helperSettings';
 import {
   resolveMessageBranding,
@@ -29,15 +28,12 @@ import {
   type MessageSenderIdentity,
   type ResolvedMessageBranding,
 } from './brandingSnapshot';
-import { checkChatMessageLimit, checkChatOpenLimit, type LimitDecision } from './rateLimits';
+import { checkChatMessageLimit, type LimitDecision } from './rateLimits';
 import {
-  attachOpenCommand,
   closeLiveConversation,
   conversationMessageCounts,
   findTechMessage,
-  insertOpeningConversation,
   insertTechMessage,
-  markOpenFailed,
   setMessageCommand,
   setMessageError,
 } from './chatStore';
@@ -54,6 +50,7 @@ import {
 import type { EndpointConversationCloseReason, EndpointConversationMessageRow } from '../../db/schema/endpointConversations';
 
 export type ChatErrorCode =
+  | typeof ENDPOINT_CHAT_RETIRED_CODE
   | 'device_not_found'
   | 'not_found'
   | 'platform_unsupported'
@@ -96,7 +93,6 @@ export interface ChatDeps {
    * whose name sanitized away comes back as the generic sender.
    */
   branding: (orgId: string) => Promise<ResolvedMessageBranding | null>;
-  openLimit: (actorId: string) => Promise<LimitDecision>;
   messageLimit: (conversationId: string) => Promise<LimitDecision>;
   now: () => Date;
 }
@@ -113,7 +109,6 @@ export const defaultChatDeps: ChatDeps = {
   },
   branding: resolveMessageBranding,
   // Redis round-trips run outside the request's held DB transaction (#1105).
-  openLimit: (actorId) => runOutsideDbContext(() => checkChatOpenLimit(actorId, ENDPOINT_CHAT_LIMITS.opensPerHourPerActor)),
   messageLimit: (id) => runOutsideDbContext(() => checkChatMessageLimit(id, ENDPOINT_CHAT_LIMITS.techMessagesPerHourPerConversation)),
   now: () => new Date(),
 };
@@ -188,7 +183,6 @@ export type OpenChatOutcome =
   | ChatFailure;
 
 export async function openEndpointChat(caller: ChatCaller, input: EndpointChatOpenInput): Promise<OpenChatOutcome> {
-  const deps = { ...defaultChatDeps, ...caller.deps };
   const { auth } = caller;
 
   const [device] = await db
@@ -196,9 +190,6 @@ export async function openEndpointChat(caller: ChatCaller, input: EndpointChatOp
       id: devices.id,
       orgId: devices.orgId,
       siteId: devices.siteId,
-      osType: devices.osType,
-      agentVersion: devices.agentVersion,
-      status: devices.status,
     })
     .from(devices)
     .where(and(eq(devices.id, input.deviceId), auth.orgCondition(devices.orgId)))
@@ -225,96 +216,8 @@ export async function openEndpointChat(caller: ChatCaller, input: EndpointChatOp
     };
   }
 
-  if (device.osType !== 'windows') return fail(409, { error: 'platform_unsupported' });
-  if (!agentSupportsChat(device.agentVersion)) return fail(409, { error: 'agent_unsupported' });
-  if (device.status !== 'online') return fail(409, { error: 'device_offline' });
-
-  let settings: { enabled: boolean; allowUserReply: boolean };
-  try {
-    settings = await deps.chatSettings(device.id, device.orgId);
-  } catch (err) {
-    console.error('[endpoint-chat] helper settings resolution failed', { deviceId: device.id, error: err instanceof Error ? err.message : String(err) });
-    return fail(503, { error: 'unavailable' });
-  }
-  if (!settings.enabled) return fail(403, { error: 'feature_disabled' });
-
-  const limit = await deps.openLimit(auth.user.id);
-  if (!limit.allowed) return fail(429, { error: 'rate_limited', retryAfterSeconds: limit.retryAfterSeconds });
-
-  const brand = await deps.branding(device.orgId);
-  if (!brand) return fail(503, { error: 'unavailable' });
-
-  const inserted = await insertOpeningConversation({
-    id: input.conversationId,
-    orgId: device.orgId,
-    deviceId: device.id,
-    openedBy: auth.user.id,
-    allowUserReply: settings.allowUserReply,
-    body: input.body,
-  });
-  if (inserted.kind === 'active') {
-    return fail(409, { error: 'conversation_active', ...(inserted.conversationId ? { conversationId: inserted.conversationId } : {}) });
-  }
-  if (inserted.kind === 'id_taken') {
-    // A concurrent retry of this same open (double click) won the insert:
-    // replay it. Any other owner of the id is a conflict.
-    const raced = await findConversationForCaller({ auth, permissions: caller.permissions, conversationId: input.conversationId });
-    if (raced && raced.conversation.deviceId === device.id && raced.conversation.openedBy === auth.user.id) {
-      return {
-        ok: true,
-        status: 200,
-        replay: true,
-        conversation: conversationView(raced.conversation, raced.openedByName),
-        messages: await readConversationMessages(raced.conversation.id),
-        deviceOrgId: device.orgId,
-        bodySha256: bodySha256(input.body),
-      };
-    }
-    return fail(409, { error: 'idempotency_conflict' });
-  }
-
-  const { conversation, message } = inserted;
-  const res = await deps.dispatch(
-    device.id,
-    CommandTypes.CHAT_OPEN,
-    chatPayload({
-      conversationId: conversation.id,
-      allowUserReply: conversation.allowUserReply,
-      branding: brand.branding,
-      messageId: message.id,
-      body: input.body,
-      senderName: senderNameOf(auth.user),
-      sentAt: message.createdAt,
-    }),
-    { userId: auth.user.id, expectedOrgId: device.orgId, offlinePolicy: { kind: 'reject' } },
-  );
-  if (res.error || !res.command) {
-    const code = dispatchErrorCode(res);
-    console.warn('[endpoint-chat] chat_open refused', { conversationId: conversation.id, deviceId: device.id, code });
-    await markOpenFailed(conversation.id, message.id, code);
-    return fail(dispatchFailure(code), {
-      error: code,
-      conversation: conversationView({ ...conversation, status: 'failed', errorCode: code }, auth.user.name ?? null),
-      ...tenantInactiveCode(res),
-    });
-  }
-  try {
-    await attachOpenCommand(conversation.id, message.id, res.command.id);
-  } catch (err) {
-    // The command is already on its way. The result handler finds the rows by
-    // the conversation/message ids in the payload, so only bookkeeping is lost.
-    console.error('[endpoint-chat] open command bookkeeping failed', { conversationId: conversation.id, error: err instanceof Error ? err.message : String(err) });
-  }
-  return {
-    ok: true,
-    status: 202,
-    replay: false,
-    conversation: conversationView(conversation, auth.user.name ?? null),
-    messages: [messageView({ ...message, commandId: res.command.id }, auth.user.name ?? null)],
-    deviceOrgId: device.orgId,
-    bodySha256: bodySha256(input.body),
-    senderIdentity: brand.senderIdentity,
-  };
+  // Existing chats remain accessible, but a new conversation requires a ticket.
+  return fail(409, { error: ENDPOINT_CHAT_RETIRED_CODE });
 }
 
 export type SendChatOutcome =
@@ -332,6 +235,23 @@ export async function sendEndpointChatMessage(
   if (!found) return fail(404, { error: 'not_found' });
   const conv = found.conversation;
   if (conv.status !== 'open') return fail(409, { error: 'conversation_not_open', conversation: conversationView(conv, found.openedByName) });
+
+  // The device may have upgraded since the conversation opened.
+  const [device] = await db
+    .select({ agentVersion: devices.agentVersion, siteId: devices.siteId })
+    .from(devices)
+    .where(and(eq(devices.id, conv.deviceId), eq(devices.orgId, conv.orgId), auth.orgCondition(devices.orgId)))
+    .limit(1);
+  if (!device || !chatSiteAllowed(caller.permissions, device.siteId)) {
+    return fail(404, { error: 'device_not_found' });
+  }
+  if (!agentSupportsEndpointChat(device.agentVersion)) {
+    const closed = await closeLiveConversation({ conversationId, reason: 'agent', closedBy: auth.user.id });
+    return fail(409, {
+      error: 'agent_unsupported',
+      ...(closed && { conversation: conversationView(closed, found.openedByName) }),
+    });
+  }
 
   let settings: { enabled: boolean; allowUserReply: boolean };
   try {

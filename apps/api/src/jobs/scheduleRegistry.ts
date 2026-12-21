@@ -319,6 +319,10 @@ export const JOB_SCHEDULES = {
   // least one hour, so this takes :21, free in every hour and outside the
   // ≡0 (mod 5) minutes the fine-grained ticks land on.
   'parked-device-expiry': '21 * * * *',
+  // Patch advisory feed (#14137, spec §10.3): hourly GET of a signed manifest, scheduled only
+  // when a feed URL and key are configured. The ≡2 (mod 5) lane is full; :46 is free in every
+  // hour and outside the ≡0 (mod 5) ticks.
+  'patch-advisory-feed-sync': '46 * * * *',
   // Autopay collection: :26 is free in every hour; the mod-5 sub-daily lane is full.
   'autopay-collection-run': '26 * * * *',
   // Connection health W3 (#8847) — hourly daily-digest pass; each partner is due
@@ -351,7 +355,7 @@ export const JOB_SCHEDULES = {
   // fewest coarse neighbours.
   'device-group-time-relative-sweep': '12,27,42,57 * * * *',
   // Device groups absorb saved filters W2a (#13184 C7): hourly saved filter
-  // conversion run (report by default; SAVED_FILTER_CONVERSION_MODE). :22 is
+  // conversion run (enforce by default; SAVED_FILTER_CONVERSION_MODE). :22 is
   // the free hourly minute in the ≡ 2 (mod 5) lane.
   'saved-filter-conversion': '22 * * * *',
   // Portal registration W5 (#11382) — hourly re-check of verified customer

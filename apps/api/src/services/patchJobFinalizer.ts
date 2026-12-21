@@ -30,15 +30,21 @@
  * `patch_jobs` counter outside this module.
  */
 
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { db } from '../db';
-import { patchJobResults, patchJobs, patches, deviceCommands } from '../db/schema';
-import { evaluateRebootPolicy, executeReboot } from './patchRebootHandler';
+import { patchJobResults, patchJobs, patches, deviceCommands, devices } from '../db/schema';
+import { evaluateRebootPolicy, executeReboot, type RebootResult } from './patchRebootHandler';
+import { recordPatchRestartNotSent } from './patchRestartHold';
 import { checkDeviceMaintenanceWindow } from './featureConfigResolver';
-import { registerTypeHold } from './commandClaimEligibility';
+import { cancelledCommandError } from './commandCancelMessage';
+import { registerTypeHold, type TypeHoldRow } from './commandClaimEligibility';
+import { followUpAfterCommit } from './commandResultFollowUp';
 import { captureException } from './sentry';
 import { emitPatchJobFailureAlert } from './patchAlerts';
-import type { CommandResultHandler } from './commandResultHandlers';
+import type { CommandResultAfterCommit, CommandResultHandler } from './commandResultHandlers';
+import { applyOutcomeToPatchStatus, type PatchRowStatus } from './patchOutcomes/statusRule';
+import { isPatchOutcome } from './patchOutcomes/outcomeVocabulary';
+import type { DispatchDeviceCommandResult } from './dispatchDeviceCommand';
 
 /**
  * Anything that can run the finalizer's statements: the ambient `db`, or a
@@ -136,6 +142,9 @@ export type PatchFinalizeSource =
 
 export const SUPERSEDED_ERROR_MESSAGE = 'superseded_by_next_occurrence';
 
+/** #14129: the error a patch row carries when winget reported success but the app was gone after. */
+export const APP_MISSING_AFTER_UPDATE_MESSAGE = 'The app was missing after the update';
+
 // ---------------------------------------------------------------------------
 // Claim-time hold: never deliver an install inside a suppression window
 // ---------------------------------------------------------------------------
@@ -147,8 +156,8 @@ export const SUPERSEDED_ERROR_MESSAGE = 'superseded_by_next_occurrence';
  * was enqueued. The hold leaves the row `pending` and re-evaluates on the next
  * heartbeat; it never cancels, because the window will close.
  */
-export async function installPatchesClaimHold(deviceId: string): Promise<boolean> {
-  const maintenance = await checkDeviceMaintenanceWindow(deviceId);
+export async function installPatchesClaimHold(row: TypeHoldRow): Promise<boolean> {
+  const maintenance = await checkDeviceMaintenanceWindow(row.deviceId);
   return maintenance.active && maintenance.suppressPatching;
 }
 
@@ -179,6 +188,8 @@ type ParsedAgentSummary = {
     /** 'already_current' | 'already_installed' | 'not_offered' on a 'skipped' entry. */
     skipReason?: string;
     rebootRequired?: boolean;
+    /** #14129: what the machine showed after a verified winget install (spec §6.1). */
+    outcome?: string;
   }>;
   rebootRequired?: boolean;
   installedCount?: number;
@@ -278,9 +289,116 @@ export type FinalizePatchJobDeviceInput = {
   executor?: PatchFinalizerExecutor;
 };
 
+/** Queues the restart a run owes: `executeReboot`, or a wrapper of it that leaves the push to the caller. */
+type QueueReboot = (
+  deviceId: string,
+  reason: string,
+  options: { expectedOrgId: string; windowEndsAt: Date | null; patchJobId: string },
+) => Promise<RebootResult>;
+
 export async function finalizePatchJobDevice(
   input: FinalizePatchJobDeviceInput,
 ): Promise<{ applied: boolean }> {
+  const { applied } = await finalizeWithReboot(input, executeReboot);
+  return { applied };
+}
+
+/**
+ * The synchronous door (the per-device patch task) inside a transaction the CALLER holds (#14423): as
+ * {@link finalizePatchJobDevice}, but the restart a run owes is written with `deferDelivery` through that
+ * transaction, and `afterCommit` pushes it. The caller runs `afterCommit.run()` after its transaction has committed,
+ * with no DB context held, and never after a rollback: pushed from inside it, the restart reached the agent before its
+ * row was visible, or for a recording that then rolled back, and with a second API process the relay refused it.
+ *
+ * The push goes through `followUpAfterCommit`, as a result handler's does: it takes a follow-up turn for the agent, so
+ * a later send to that agent from this process (a newer restart schedule among them) waits for it, and a push that
+ * outlives its turn has expired and gives its row back. A process that dies before the claim leaves the row
+ * `pending` for the heartbeat; one that dies between the claim and the write leaves it `sent`, and the retried task
+ * gives it back (`releaseStrandedPatchRestart`). `run` never rejects.
+ */
+export async function finalizePatchJobDeviceDeliveringAfterCommit(
+  input: FinalizePatchJobDeviceInput,
+): Promise<{ applied: boolean; afterCommit?: CommandResultAfterCommit }> {
+  const { applied, deliver } = await finalizeWithReboot(input, (deviceId, reason, options) =>
+    executeReboot(deviceId, reason, { ...options, deferDelivery: true }));
+  if (!deliver) return { applied };
+  const onDelivered = (pushed: DispatchDeviceCommandResult) => {
+    // The claim's own checks refused the restart: reported as when it was pushed inside executeReboot.
+    if (pushed.ok && pushed.delivery === 'cancelled') {
+      reportRebootDispatchFailure(input.deviceId, cancelledCommandError(pushed.cancelReason));
+    }
+  };
+  // The turn is the agent's: read through the caller's transaction, the row's own device.
+  const [device] = await db.select({ agentId: devices.agentId }).from(devices).where(eq(devices.id, input.deviceId)).limit(1);
+  if (device?.agentId) {
+    return {
+      applied,
+      afterCommit: followUpAfterCommit({ label: 'patchJob.restart.deliver', agentId: device.agentId, deliver, onDelivered }),
+    };
+  }
+  // No agent: no send can reach the device, so there is no order to keep. The push answers `queued_live`.
+  return {
+    applied,
+    afterCommit: {
+      kind: 'afterCommit',
+      label: 'patchJob.restart.deliver',
+      run: async () => {
+        try {
+          onDelivered(await deliver());
+        } catch (err) {
+          captureException(err instanceof Error ? err : new Error(String(err)));
+        }
+      },
+    },
+  };
+}
+
+/**
+ * How long after its claim a restart push has certainly ended (#14423). A push writes within the relay's transport
+ * deadline or not at all (`FOLLOW_UP_TURN_MS`, 7 s, bounds its turn), and an agent answers `schedule_reboot` as soon
+ * as it has scheduled it. A minute leaves room for both.
+ */
+export const STRANDED_RESTART_AFTER_MS = 60_000;
+
+/**
+ * Gives back to the heartbeat the restart this job owes this device when a push claimed it and never wrote it
+ * (#14423): the claim commits `sent` before the socket write, so a process that dies in between leaves a row no
+ * heartbeat claims, and the reaper later fails it. Called by the per-device task when it finds the device already
+ * recorded, which is how a retried task (after such a death) sees it.
+ *
+ * The rule: a `schedule_reboot` row for this device that carries this job's id, still `sent`, never answered
+ * (no `completed_at`), claimed longer ago than {@link STRANDED_RESTART_AFTER_MS}, whose delivery deadline (when it
+ * has one) has not passed, goes back to `pending` with no claim. Same release as a failed push
+ * (`releaseClaimedCommandDelivery`), fenced on the claim it read. The heartbeat then claims it, oldest first, with
+ * every claim-time check. An agent that did receive it and whose answer was lost receives the same schedule again;
+ * it keeps the last schedule it receives, so that only restarts its countdown. Runs inside the caller's context.
+ */
+export async function releaseStrandedPatchRestart(patchJobId: string, deviceId: string): Promise<number> {
+  const released = await db
+    .update(deviceCommands)
+    .set({ status: 'pending', executedAt: null })
+    .where(and(
+      eq(deviceCommands.deviceId, deviceId),
+      eq(deviceCommands.type, 'schedule_reboot'),
+      eq(deviceCommands.status, 'sent'),
+      isNull(deviceCommands.completedAt),
+      sql`${deviceCommands.payload}->>'patchJobId' = ${patchJobId}`,
+      lt(deviceCommands.executedAt, new Date(Date.now() - STRANDED_RESTART_AFTER_MS)),
+      or(isNull(deviceCommands.deliverBy), gt(deviceCommands.deliverBy, sql`now()`)),
+    ))
+    .returning({ id: deviceCommands.id });
+  if (released.length > 0) {
+    console.warn('[PatchJobExecutor] a restart claimed but never written was given back to the heartbeat', {
+      patchJobId, deviceId, commandIds: released.map(({ id }) => id),
+    });
+  }
+  return released.length;
+}
+
+async function finalizeWithReboot(
+  input: FinalizePatchJobDeviceInput,
+  queueReboot: QueueReboot,
+): Promise<{ applied: boolean; deliver?: RebootResult['deliver'] }> {
   const outcome = input.executor
     ? await applyDeviceTransition(input.executor, input)
     : await db.transaction((tx) => applyDeviceTransition(tx as PatchFinalizerExecutor, input));
@@ -289,14 +407,14 @@ export async function finalizePatchJobDevice(
   // A reboot dispatched from inside the transaction would either hold a pooled
   // connection across a device command, or be rolled back after the agent had
   // already been told to restart.
-  if (outcome.reboot) await evaluateRebootForResult(outcome.reboot);
+  const reboot = outcome.reboot ? await evaluateRebootForResult(outcome.reboot, queueReboot) : undefined;
 
   // Same reasoning as the reboot evaluation above: fire the alert only once
   // the write has actually committed. `emitPatchJobFailureAlert` never throws
   // (alerting must not break finalisation), so no try/catch is needed here.
   if (outcome.failureAlert) await emitPatchJobFailureAlert(outcome.failureAlert);
 
-  return { applied: outcome.applied };
+  return { applied: outcome.applied, deliver: reboot?.deliver };
 }
 
 async function applyDeviceTransition(
@@ -558,6 +676,7 @@ function buildRowWrites(
     (parsed?.success ?? true) &&
     (typeof commandResult?.exitCode !== 'number' || commandResult.exitCode === 0);
 
+  let outcomeChangedStatus = false;
   const rows: RowWrite[] = context.approvedPatches.map((patch) => {
     // The agent echoes the id back as `id` (mirroring the `patches.id` this job
     // sent it), not `patchId` — matching on `r.patchId` alone would always be
@@ -578,30 +697,41 @@ function buildRowWrites(
     // upgrade", or a WUA update superseded between scan and install). Not a
     // failure — it never feeds the alert's failedCount — but recorded as a
     // visible `skipped` row carrying the agent's reason, never dropped.
-    if (commandResult && perPatch?.status === 'skipped') {
+    const wingetStatus: PatchRowStatus = !commandResult
+      ? 'failed'
+      : perPatch?.status === 'skipped'
+        ? 'skipped'
+        : patchSuccess
+          ? 'installed'
+          : 'failed';
+    // #14129 (spec §7.3): what the machine shows overrides what winget said,
+    // in one rule. Only an agent that verified reports an outcome.
+    const outcome = commandResult && isPatchOutcome(perPatch?.outcome) ? perPatch.outcome : undefined;
+    const status = applyOutcomeToPatchStatus(wingetStatus, outcome);
+    if (status !== wingetStatus) outcomeChangedStatus = true;
+
+    if (status === 'skipped') {
       return {
         patchId: patch.patchId,
         status: 'skipped' as const,
-        exitCode: commandResult.exitCode ?? null,
-        output: perPatch.message ?? null,
-        errorMessage: perPatch.message ?? `Skipped (${perPatch.skipReason ?? 'nothing to install'})`,
+        exitCode: commandResult?.exitCode ?? null,
+        output: perPatch?.message ?? null,
+        errorMessage: perPatch?.message ?? `Skipped (${perPatch?.skipReason ?? 'nothing to install'})`,
         rebootRequired: false,
       };
     }
 
     return {
       patchId: patch.patchId,
-      status: !commandResult
-        ? ('failed' as const)
-        : patchSuccess
-          ? ('completed' as const)
-          : ('failed' as const),
+      status: status === 'installed' ? ('completed' as const) : ('failed' as const),
       exitCode: commandResult?.exitCode ?? null,
       output: perPatch?.error ?? commandResult?.stdout?.substring(0, 2000) ?? null,
       errorMessage: !commandResult
         ? 'Command timed out'
-        : !patchSuccess
-          ? (perPatch?.error ?? commandResult?.error ?? commandResult?.stderr ?? null)
+        : status === 'failed'
+          ? (outcome === 'missing'
+              ? (perPatch?.error ?? APP_MISSING_AFTER_UPDATE_MESSAGE)
+              : (perPatch?.error ?? commandResult?.error ?? commandResult?.stderr ?? null))
           : null,
       rebootRequired: perPatch?.rebootRequired ?? patch.requiresReboot,
     };
@@ -623,7 +753,13 @@ function buildRowWrites(
     });
   }
 
-  return { rows, countsAsCompleted: overallSuccess, parsed, resultUnparsable };
+  // When an outcome moved a patch across failed / not failed, the device's
+  // count follows its rows (spec §7.3: the counters follow the rule).
+  const countsAsCompleted = outcomeChangedStatus
+    ? commandResult?.status === 'completed' && rows.every((row) => row.status !== 'failed')
+    : overallSuccess;
+
+  return { rows, countsAsCompleted, parsed, resultUnparsable };
 }
 
 /**
@@ -700,7 +836,7 @@ async function evaluateRebootForResult(params: {
   parsed: ParsedAgentSummary | null;
   overallSuccess: boolean;
   resultUnparsable: boolean;
-}): Promise<void> {
+}, queueReboot: QueueReboot): Promise<Pick<RebootResult, 'deliver'> | void> {
   const { patchJobId, deviceId, orgId, rebootPolicy, approvedPatches, parsed, overallSuccess } =
     params;
 
@@ -749,31 +885,59 @@ async function evaluateRebootForResult(params: {
   // No delay passed: executeReboot resolves it from the device's effective patch
   // policy (#3197). It used to default to 5 minutes, which reached none of the
   // agent's warning thresholds, so the user got no notice.
-  const rebootResult = await executeReboot(deviceId, rebootEval.reason, {
+  const rebootResult = await queueReboot(deviceId, rebootEval.reason, {
     expectedOrgId: orgId,
     // #3207: a reboot fired inside a maintenance window may not be postponed
     // past the close of that window. Null for every other policy.
     windowEndsAt: rebootEval.windowEndsAt,
+    // #13202: the agent's BitLocker report on this restart is recorded on the job.
+    patchJobId,
   });
   const partialSuffix = overallSuccess
     ? ''
     : ' (job partially failed; successfully installed patches still require a reboot)';
+  if (!rebootResult.success && rebootResult.refusal === 'bitlocker_agent_too_old') {
+    // #13202: the device's patch policy suspends BitLocker before restarts and
+    // its agent is too old to, so the restart was not sent. An expected
+    // outcome until the agent updates, not a fault: no tracker event. The job
+    // records it (reason + one audit entry, in their own transaction: the
+    // finalizer's has committed before any restart is evaluated). A failure
+    // to record it must not fail the finalize that already committed.
+    console.log(
+      `${rebootLog}: restart not sent — the agent is too old to suspend BitLocker as the patch policy requires`,
+    );
+    try {
+      await recordPatchRestartNotSent({
+        patchJobId,
+        deviceId,
+        orgId,
+        agentVersion: rebootResult.bitlockerAgent?.agentVersion ?? null,
+        minAgentVersion: rebootResult.bitlockerAgent?.minAgentVersion ?? null,
+      });
+    } catch (err) {
+      console.warn(
+        `[PatchJobExecutor] could not record the held restart for job ${patchJobId} device ${deviceId}: ${String(err)}`,
+      );
+      captureException(err instanceof Error ? err : new Error(String(err)));
+    }
+    return;
+  }
   if (!rebootResult.success) {
-    // captureException, not just a console line: a failure here leaves the
-    // device patched but never restarted while the job still records success.
-    console.warn(
-      `[PatchJobExecutor] reboot dispatch failed for device ${deviceId}: ${rebootResult.error}`,
-    );
-    captureException(
-      new Error(
-        `[PatchJobExecutor] reboot dispatch failed for device ${deviceId}: ${rebootResult.error}`,
-      ),
-    );
+    reportRebootDispatchFailure(deviceId, rebootResult.error);
     return;
   }
   console.log(
     `${rebootLog}: scheduled reboot in ${rebootResult.delayMinutes}m — ${rebootEval.reason}${partialSuffix}`,
   );
+  return { deliver: rebootResult.deliver };
+}
+
+function reportRebootDispatchFailure(deviceId: string, error: string | undefined): void {
+  // captureException, not just a console line: a failure here leaves the
+  // device patched but never restarted while the job still records success.
+  const message = `[PatchJobExecutor] reboot dispatch failed for device ${deviceId}: ${error}`;
+  console.warn(message);
+  captureException(new Error(message));
 }
 
 /**
@@ -844,11 +1008,15 @@ export async function finalizePatchDeviceForCommand(params: {
 
   const executor: PatchFinalizerExecutor = params.executor ?? db;
   const [row] = await executor
-    .select({ deviceId: deviceCommands.deviceId })
+    .select({ deviceId: deviceCommands.deviceId, type: deviceCommands.type })
     .from(deviceCommands)
     .where(eq(deviceCommands.id, params.commandId))
     .limit(1);
   if (!row?.deviceId) return { applied: false };
+  // Only an install closes the device out. A patch job's restart
+  // (`schedule_reboot`, #13202) carries the job id too, and its timeout or
+  // cancel must not reach the install's rows.
+  if (row.type !== 'install_patches') return { applied: false };
 
   return finalizePatchJobDevice({
     patchJobId,
@@ -867,6 +1035,7 @@ export async function finalizePatchDeviceForCommand(params: {
  * BullMQ task exited still closes the device out.
  */
 export const handleInstallPatchesResult: CommandResultHandler = async ({
+  agentId,
   command,
   commandId,
   result,
@@ -880,7 +1049,7 @@ export const handleInstallPatchesResult: CommandResultHandler = async ({
     return;
   }
 
-  await finalizePatchJobDevice({
+  const { deliver } = await finalizeWithReboot({
     patchJobId,
     deviceId: resolvedDeviceId,
     commandId,
@@ -896,5 +1065,18 @@ export const handleInstallPatchesResult: CommandResultHandler = async ({
     },
     completedAt: new Date(),
     source: { kind: 'deferred' },
+  }, (deviceId, reason, options) =>
+    // #14401: the transport's transaction is still open here. The row commits with it, and the push follows.
+    executeReboot(deviceId, reason, { ...options, deferDelivery: true }));
+  return followUpAfterCommit({
+    label: 'commandResult.patchReboot.deliver',
+    agentId,
+    deliver,
+    onDelivered: (pushed) => {
+      // The claim's own checks refused the restart: reported as when it was pushed inside executeReboot.
+      if (pushed.ok && pushed.delivery === 'cancelled') {
+        reportRebootDispatchFailure(resolvedDeviceId, cancelledCommandError(pushed.cancelReason));
+      }
+    },
   });
 };

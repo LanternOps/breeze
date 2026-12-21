@@ -1,4 +1,77 @@
 {
+  "seedJobs": {
+    "checkpointed": "Prüfpunkt hochgeladen",
+    "uploading": "Hochladen",
+    "seed_snapshot_dropped": "Der Prüfpunkt wurde verworfen.",
+    "seed_not_due": "Die erste Sicherung kann noch nicht fortgesetzt werden.",
+    "seed_window_closed": "Das Sicherungszeitfenster ist abgelaufen.",
+    "helper_downgraded": "Die installierte Version des Sicherungsprogramms unterstützt keine schrittweise Erstsicherung.",
+    "seed_result_missing": "Das Sicherungsprogramm hat keinen vollständigen Bericht zur Erstsicherung zurückgegeben.",
+    "seed_result_mismatch": "Das Ergebnis der Erstsicherung passt nicht zu diesem Auftrag.",
+    "base_unavailable": "Die vorherige Sicherung ist nicht verfügbar.",
+    "seed_empty_slice": "Bei diesem Durchlauf gab es keinen Fortschritt.",
+    "deferred_for_update": "Die Erstsicherung wurde für ein Update verschoben.",
+    "deferred_for_reboot": "Die Erstsicherung wurde für einen Neustart verschoben.",
+    "otherStarted": "Die anderen Sicherungen wurden gestartet.",
+    "seed_checkpoint_mismatch": "Der hochgeladene Prüfpunkt passt nicht zu dieser Sicherung.",
+    "seed_epoch_conflict": "Der Fortschritt der Erstsicherung hat sich geändert, bevor der Prüfpunkt bestätigt werden konnte.",
+    "seeding_disabled": "Die schrittweise Erstsicherung ist deaktiviert."
+  },
+  "seedRestore": {
+    "completeRequired": "Für die Bare-Metal-Wiederherstellung und die Wiederherstellung virtueller Maschinen ist eine vollständige Sicherung erforderlich.",
+    "partial": "Unvollständige Sicherung",
+    "selective": "Nur die aufgeführten Dateien können wiederhergestellt werden. Wählen Sie die benötigten Dateien aus. Für die Bare-Metal-Wiederherstellung und die Wiederherstellung virtueller Maschinen ist eine vollständige Sicherung erforderlich.",
+    "folders": "Noch nicht gesicherte Ordner",
+    "loading": "Ordner werden geladen…",
+    "error": "Ordner konnten nicht geladen werden.",
+    "empty": "Keine Ordner aufgeführt.",
+    "notReady": "Dieser Prüfpunkt ist noch nicht für die Wiederherstellung bereit. Breeze muss ihn zuerst bestätigen und die Dateiliste fertigstellen."
+  },
+  "seedSeries": {
+    "title": "Erstsicherung",
+    "waiting_for_previous_writer": "Warten auf das Ende der vorherigen Sicherungssitzung",
+    "preparing": "Dateiliste der letzten Sicherung wird heruntergeladen",
+    "checking": "Dateien werden geprüft",
+    "publishing": "Sicherung wird veröffentlicht",
+    "recalculating": "{{size}} gesichert (wird neu berechnet)",
+    "waitRemaining": "noch höchstens {{minutes}} Min.",
+    "inventorying": "Dateibestand wird erfasst",
+    "seeding": "Dateien werden gesichert",
+    "reconciling": "Änderungen werden abgeglichen",
+    "coverage": "{{percent}} % von {{total}} gesichert",
+    "bytes": "{{size}} gesichert",
+    "files": "Gesicherte Dateien: {{files}}",
+    "last": "Letzter Prüfpunkt: {{time}}",
+    "next": "Nächster Lauf frühestens ab {{time}}",
+    "live": "Mindestens ein Ordner wurde direkt vom laufenden System gelesen. Dateien können sich während der Sicherung geändert haben.",
+    "restarted": "Nach einer Richtlinienänderung wurde die Erstsicherung neu gestartet. Zuvor gesichert: {{size}}.",
+    "paused": "Erstsicherung pausiert",
+    "disabled": "Die schrittweise Erstsicherung ist deaktiviert.",
+    "waiting": "Warten auf das nächste Sicherungszeitfenster",
+    "unsupported": "Das Ziel unterstützt keine schrittweise Erstsicherung.",
+    "stalled": "Die Erstsicherung kommt nicht voran.",
+    "no_promotion_72h": "Die Erstsicherung kommt nicht voran. In 72 Stunden verfügbarer Sicherungszeit gab es keinen neuen Prüfpunkt.",
+    "not_converging": "Die Erstsicherung kommt nicht voran. Die verbleibende Datenmenge hat sich in drei Durchläufen nicht verringert.",
+    "pause": "Erstsicherung pausieren",
+    "resume": "Erstsicherung fortsetzen",
+    "resumed": "Erstsicherung fortgesetzt",
+    "warning": "Erstsicherung pausiert. Breeze konnte den aktuellen Lauf nicht stoppen.",
+    "mfa": "Melden Sie sich mit Zwei-Faktor-Authentifizierung erneut an, um die Erstsicherung zu ändern.",
+    "failed": "Die Erstsicherung konnte nicht geändert werden.",
+    "conflict": "Der Status der Erstsicherung hat sich geändert. Aktualisieren Sie die Ansicht und versuchen Sie es erneut.",
+    "outstanding": "Dateien, die nicht gesichert werden konnten",
+    "loading": "Liste der nicht gesicherten Dateien wird geladen…",
+    "empty": "Bei der Sicherung wurden keine Dateien ausgelassen.",
+    "error": "Die Liste der nicht gesicherten Dateien konnte nicht geladen werden.",
+    "limited": "Zu viele Anfragen. Versuchen Sie es in einigen Minuten erneut.",
+    "segmented": "Mehrteilige Dateilisten können noch nicht angezeigt werden.",
+    "truncated": "Die ersten 100 nicht gesicherten Dateien werden angezeigt.",
+    "too_large_for_session": "Zu groß für einen Sicherungslauf",
+    "unreadable": "Nicht lesbar",
+    "set_aside_after_crashes": "Nach wiederholten Abstürzen übersprungen",
+    "incomplete": "Diese Liste ist möglicherweise unvollständig.",
+    "loaded": "Dateiliste geladen."
+  },
   "backupDashboard": {
     "loading": "Laden...",
     "loadingBackupOverview": "Backup-Übersicht wird geladen...",
@@ -36,6 +109,19 @@
     "noBackupJobsMatchYourFilters": "Keine Sicherungsjobs entsprechen Ihren Filtern.",
     "cancel": "Abbrechen",
     "stop": "Stoppen",
+    "failedToCancelJob": "Auftrag konnte nicht abgebrochen werden",
+    "notStoppable": "Nur wartende und laufende Aufträge können gestoppt werden",
+    "viewDetails": "Details anzeigen",
+    "stopManyTitle": "{{count}} Backup-Aufträge stoppen?",
+    "stopManyMessage": "{{count}} wartende oder laufende Backup-Aufträge werden gestoppt. Bereits beendete Aufträge bleiben unverändert.",
+    "jobDetailsTitle": "Backup-Auftrag auf {{device}}",
+    "bulkCode": {
+      "notFound": "Auftrag nicht gefunden",
+      "siteDenied": "Kein Zugriff auf den Standort des Geräts",
+      "notCancelable": "Bereits beendet",
+      "stopSignalNotSent": "Stopp nicht an das Gerät gesendet",
+      "stopSignalNotSentCount": "{{count}} gestoppt, ohne das Gerät zu erreichen; es lädt möglicherweise noch hoch"
+    },
     "stalled": "Blockiert",
     "stalledTooltip": "Seit {{minutes}} Min. keine Daten empfangen",
     "filesProgress": "{{done}} / {{total}} Dateien",
@@ -233,6 +319,8 @@
     "standard": "Standard",
     "restorePointCount_one": "{{count}} Wiederherstellungspunkt",
     "restorePointCount_other": "{{count}} Wiederherstellungspunkte",
+    "filesScanned": "Gescannte Dateien: {{files}}",
+    "filesChecked": "Geprüfte Dateien: {{files}}",
     "activePhase": {
       "waiting_for_device": "An das Gerät gesendet, wartet auf den Start",
       "queued_on_device": "Wartet, bis eine andere Sicherung auf diesem Gerät abgeschlossen ist",
@@ -603,6 +691,10 @@
     "cancelRestoreFailed": "Die Wiederherstellung konnte nicht abgebrochen werden."
   },
   "sLAConfigDialog": {
+    "seedGrace": "Karenzzeit für die Erstsicherung (Tage)",
+    "seedGraceError": "Geben Sie eine ganze Zahl zwischen 1 und 365 ein.",
+    "seedGraceHelp": "Während der Erstsicherung können Benachrichtigungen verzögert werden. Verfehlte Ziele werden weiterhin gezählt.",
+    "saveFailed": "Die SLA-Konfiguration konnte nicht gespeichert werden.",
     "name": "Name",
     "eGCriticalServersSla": "z.B. Kritische Server SLA",
     "rpoTargetMinutes": "RPO Ziel (Minuten)",
@@ -620,6 +712,11 @@
     "scopeRequired": "Wählen Sie mindestens ein Gerät oder eine Gerätegruppe aus."
   },
   "sLADashboard": {
+    "rpoBreach": "RPO-Verstoß",
+    "rtoBreach": "RTO-Verstoß",
+    "missedBackup": "Verpasste Sicherung",
+    "seeding": "Erstsicherung (Ziel für den Wiederherstellungspunkt nicht erreicht)",
+    "held": "Benachrichtigung zurückgestellt",
     "loadingSlaData": "SLA-Daten werden geladen...",
     "compliance": "Compliance",
     "activeBreaches": "Aktive Verstöße",
@@ -1277,6 +1374,10 @@
       "label": "Speicherproblem",
       "hint": "Breeze konnte nicht in das Sicherungsziel schreiben, oder die Upload-Berechtigung ist abgelaufen. Testen Sie die Speicherkonfiguration und prüfen Sie deren Anmeldedaten und freien Speicherplatz."
     },
+    "device_disk_low": {
+      "label": "Zu wenig Speicherplatz auf dem Gerät",
+      "hint": "Auf dem Gerät ist kein Platz mehr für die Arbeitsdateien der Sicherung. Geben Sie Speicherplatz auf dem in der Meldung genannten Laufwerk frei. Beim nächsten Lauf wird die Sicherung fortgesetzt."
+    },
     "staging_volume_low": {
       "label": "Staging-Laufwerk fast voll",
       "hint": "Auf dem Hyper-V-Host war nicht genug Platz für die temporäre Kopie, die er vor dem Hochladen von jeder VM anlegt. Geben Sie auf dem in der Meldung genannten Volume Speicherplatz frei, oder verlegen Sie das Staging auf ein Volume mit mehr Platz (siehe die Dokumentation zur Hyper-V-Sicherung)."
@@ -1327,7 +1428,7 @@
       "hint": "Die Upload-Sitzung wurde vor dem Ende des Laufs beendet. Der nächste Lauf setzt dort fort, wo dieser aufgehört hat."
     },
     "helper_stopped": {
-      "hint": "Der Sicherungsprozess auf dem Gerät wurde mitten im Lauf beendet, häufig weil das Gerät in den Ruhezustand ging, neu gestartet oder heruntergefahren wurde. Lassen Sie es während des Sicherungsfensters eingeschaltet und aktiv."
+      "hint": "Die Sitzung mit dem Sicherungsassistenten endete vorzeitig. Prüfen Sie, ob das Gerät in den Ruhezustand gewechselt ist, neu gestartet oder heruntergefahren wurde. Lassen Sie es während des Sicherungsfensters eingeschaltet und aktiv und führen Sie die Sicherung erneut aus."
     },
     "agent_restarted": {
       "label": "Durch einen Agent-Neustart unterbrochen",

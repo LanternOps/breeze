@@ -81,6 +81,20 @@ A device's own **Peripherals** tab (on its Device Details page) shows the same a
 | `group` | Policy applies to specific device groups (provide `groupIds`) |
 | `device` | Policy applies to individual devices (provide `deviceIds`) |
 
+### Device groups that need review
+
+**v0.133.0+.** A [reviewed device group](/features/device-groups/#reviewed-groups) (its rules match on a field the device reports about itself, such as hostname or tags) applies its peripheral rule in full only to the devices a person admitted to it. This covers a policy with target type `group` and a configuration policy whose Peripheral Control is assigned to the group.
+
+For a member that is waiting for admission (or was dismissed), and for every member of a group that is skipped as an execution target, the group's rule applies one device class at a time, and only where it is at least as strict as the rule the device gets without the group:
+
+- Actions from strictest to least strict: `block`, `read_only`, `alert`, `allow`. No rule counts as `allow`.
+- A group rule with an allow exception that the other rule does not also carry (the same or a broader match, lasting at least as long) counts as less strict, unless the other rule allows the class anyway.
+- Where the group's rule is less strict, or the two cannot be ordered, the device keeps the rule it has without the group for that class.
+
+So a group `block` over an organization `allow` blocks a waiting device, and a group `allow` over a site `block` leaves it blocked until a person admits it. Admitting, dismissing or removing a device, or a group moving into or out of review, re-sends its peripheral rule. `GET /peripherals/devices/:deviceId/effective` returns the rule each class gets.
+
+The device's **Effective Configuration** tab shows the same answer. For a device the group's Peripheral Control only restricts, the card names the configuration policy the device gets without the group, and a note beside it names the group's policy, says it applies in full after admission (for a reviewed group), and lists the device's rule per device class, marking the classes where the group's rule is stricter and applies. On the configuration policy's page, such devices are counted as **Applies as a restriction on N devices**, with how many of them are not admitted yet, not as devices the policy wins.
+
 ---
 
 ## How It Works

@@ -2,6 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, RefreshCw, X } from 'lucide-react';
 import VncViewer, { type VncDisconnectInfo } from './VncViewer';
 import { fetchWithAuth } from '@/stores/auth';
+import { fetchFromAgentOwner, parseSlotUrl } from '@/lib/agentOwnerFetch';
+import { AGENT_MOVED_CLOSE_CODE, runRestartSchedule, statusError, type RestartRun } from '@/lib/agentMoved';
+import { extractApiError } from '@/lib/apiError';
+import { buildRemoteVncPageUrl } from '@/lib/remoteTunnelUrls';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 
@@ -9,11 +13,11 @@ interface Props {
   tunnelId: string;
 }
 
-function buildTunnelWsUrl(tunnelId: string, ticket: string): string {
+function buildTunnelWsUrl(tunnelId: string, ticket: string, slotUrl?: unknown): string {
   const apiUrl = import.meta.env.PUBLIC_API_URL || window.location.origin;
   const wsProtocol = apiUrl.startsWith('https') ? 'wss' : 'ws';
   const wsHost = apiUrl.replace(/^https?:\/\//, '');
-  return `${wsProtocol}://${wsHost}/api/v1/tunnel-ws/${tunnelId}/ws?ticket=${encodeURIComponent(ticket)}`;
+  return `${wsProtocol}://${wsHost}${parseSlotUrl(slotUrl)}/api/v1/tunnel-ws/${tunnelId}/ws?ticket=${encodeURIComponent(ticket)}`;
 }
 
 export default function VncViewerPage({ tunnelId }: Props) {
@@ -28,6 +32,13 @@ export default function VncViewerPage({ tunnelId }: Props) {
   // abandoned noVNC session reporting later must not disturb the live attempt.
   const [attempt, setAttempt] = useState(0);
   const attemptRef = useRef(0);
+  // The device's agent moved and the API ended this tunnel: a new one is being
+  // opened by itself. `moveRunRef` is the schedule, `moveTokenRef` tells an
+  // attempt in flight that it was cancelled.
+  const [moved, setMoved] = useState(false);
+  const moveRunRef = useRef<RestartRun | null>(null);
+  const moveTokenRef = useRef<{ cancelled: boolean } | null>(null);
+  const moveDeviceIdRef = useRef<string | null>(null);
 
   // `t` must NOT be an effect dependency. react-i18next hands back a NEW `t`
   // identity on `languageChanged`, and `scheduleStoredLocaleAfterHydration()`
@@ -56,11 +67,12 @@ export default function VncViewerPage({ tunnelId }: Props) {
         }
         const body = await res.json();
         const ticket = typeof body.ticket === 'string' ? body.ticket : body.ticket?.ticket;
+        const slotUrl = typeof body.ticket === 'string' ? body.slotUrl : body.ticket?.slotUrl;
         if (!ticket) {
           throw new Error(tRef.current('vncViewerPage.errors.invalidTicket'));
         }
         if (!cancelled && attemptRef.current === attempt) {
-          setWsUrl(buildTunnelWsUrl(tunnelId, ticket));
+          setWsUrl(buildTunnelWsUrl(tunnelId, ticket, slotUrl));
         }
       } catch (err) {
         if (!cancelled && attemptRef.current === attempt) {
@@ -79,13 +91,75 @@ export default function VncViewerPage({ tunnelId }: Props) {
   // in addition to the operator's Disconnect click, so both land here.
   const releasedRef = useRef(false);
 
+  const cancelMove = useCallback(() => {
+    moveRunRef.current?.cancel();
+    moveRunRef.current = null;
+    if (moveTokenRef.current) moveTokenRef.current.cancelled = true;
+  }, []);
+
+  // Leaving the page (or Disconnect) ends a move in progress. An attempt whose
+  // create is still in flight closes the tunnel it created when it answers.
+  useEffect(() => cancelMove, [cancelMove]);
+
   const handleDisconnect = useCallback(() => {
+    cancelMove();
     if (releasedRef.current) return;
     releasedRef.current = true;
     fetchWithAuth(`/tunnels/${tunnelId}`, { method: 'DELETE' }).catch((err) => {
       console.error(`[VncViewerPage] Failed to close tunnel ${tunnelId}:`, err);
     });
     window.location.href = '/remote';
+  }, [tunnelId, cancelMove]);
+
+  // The device's agent moved: open a NEW tunnel for the same device on the
+  // schedule of agentMoved.ts and go to its page. The old tunnel is already
+  // ended by the API, so nothing is deleted here.
+  const startMove = useCallback(() => {
+    // After the user's Disconnect a late move event must not start anything.
+    if (moveRunRef.current || releasedRef.current) return;
+    setWsUrl(null);
+    setRejected(false);
+    setMoved(true);
+    const token = { cancelled: false };
+    moveTokenRef.current = token;
+    moveRunRef.current = runRestartSchedule({
+      attempt: async () => {
+        if (!moveDeviceIdRef.current) {
+          const res = await fetchWithAuth(`/tunnels/${tunnelId}`);
+          if (!res.ok) throw statusError(tRef.current('vncViewerPage.errors.connect'), res.status);
+          const body = await res.json().catch(() => ({}));
+          if (typeof body.deviceId !== 'string') throw statusError(tRef.current('vncViewerPage.errors.connect'));
+          moveDeviceIdRef.current = body.deviceId;
+        }
+        // Cancelled while the lookup was in flight: send no create.
+        if (token.cancelled) return;
+        const res = await fetchFromAgentOwner('/tunnels', {
+          method: 'POST',
+          body: JSON.stringify({ deviceId: moveDeviceIdRef.current, type: 'vnc' }),
+        });
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          throw statusError(extractApiError(body, tRef.current('vncViewerPage.errors.connect')), res.status);
+        }
+        const created = await res.json();
+        if (token.cancelled) {
+          // Cancelled while the create was in flight: close what it made.
+          if (typeof created?.id === 'string') {
+            fetchWithAuth(`/tunnels/${created.id}`, { method: 'DELETE' }).catch((err) => {
+              console.error(`[VncViewerPage] Failed to close tunnel ${created.id}:`, err);
+            });
+          }
+          return;
+        }
+        if (typeof created?.id !== 'string') throw statusError(tRef.current('vncViewerPage.errors.connect'));
+        window.location.replace(buildRemoteVncPageUrl(created.id));
+      },
+      onGiveUp: (err) => {
+        moveRunRef.current = null;
+        setMoved(false);
+        setError(err instanceof Error ? err.message : tRef.current('vncViewerPage.errors.connect'));
+      },
+    });
   }, [tunnelId]);
 
   /**
@@ -106,6 +180,10 @@ export default function VncViewerPage({ tunnelId }: Props) {
   const handleSessionDropped = useCallback(
     (forAttempt: number, info: VncDisconnectInfo) => {
       if (attemptRef.current !== forAttempt) return;
+      if (info.closeCode === AGENT_MOVED_CLOSE_CODE) {
+        startMove();
+        return;
+      }
       if (!info.opened && !info.clean) {
         setWsUrl(null);
         setRejected(true);
@@ -113,7 +191,7 @@ export default function VncViewerPage({ tunnelId }: Props) {
       }
       handleDisconnect();
     },
-    [handleDisconnect],
+    [handleDisconnect, startMove],
   );
 
   const retry = useCallback(() => {
@@ -161,6 +239,10 @@ export default function VncViewerPage({ tunnelId }: Props) {
         {error ? (
           <div className="flex h-full items-center justify-center text-sm text-red-300">
             {error}
+          </div>
+        ) : moved ? (
+          <div className="flex h-full items-center justify-center text-sm text-gray-400">
+            {t('vncViewerPage.agentMoved')}
           </div>
         ) : rejected ? (
           <div className="flex h-full flex-col items-center justify-center gap-4">

@@ -1,0 +1,347 @@
+/**
+ * The uninstall verb of the compliance pass (#14640 W1, bug #14672).
+ *
+ * The pass decides whether a device with an armed `unauthorized` violation is
+ * queued for remediation. It no longer stamps the cooldown at enqueue (the
+ * remediation worker stamps it when a command is dispatched), and it stops
+ * after the consecutive-attempt limit with `gave_up`.
+ *
+ * Same harness shape as softwareComplianceWorker.install.test.ts: db.select is
+ * a FIFO (policy reload, device org map, compliance state), every `.set()` of
+ * an UPDATE is captured, and the upsert is captured whole.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const {
+  dbSelectMock,
+  dbUpdateSetMock,
+  auditMock,
+  resolveDeviceIdsMock,
+  upsertMock,
+  inventoryMock,
+  scheduleUninstallMock,
+} = vi.hoisted(() => ({
+  dbSelectMock: vi.fn(() => {
+    const joined: Record<string, unknown> = {
+      where: () => Object.assign(Promise.resolve([]), { limit: () => Promise.resolve([]) }),
+      limit: () => Promise.resolve([]),
+    };
+    joined.innerJoin = () => joined;
+    return { from: () => joined };
+  }),
+  dbUpdateSetMock: vi.fn((_values: Record<string, unknown>) => ({ where: async () => undefined })),
+  resolveDeviceIdsMock: vi.fn(async () => ['device-1']),
+  auditMock: vi.fn(async (_input: Record<string, unknown>) => undefined),
+  upsertMock: vi.fn(async (_inputs: Array<Record<string, unknown>>) => undefined),
+  inventoryMock: vi.fn(async () => new Map<string, unknown[]>()),
+  scheduleUninstallMock: vi.fn(async (_policyId: string, deviceIds: string[]) => deviceIds.length),
+}));
+
+vi.mock('bullmq', () => ({
+  Queue: class { add = vi.fn(); addBulk = vi.fn(); getRepeatableJobs = vi.fn(async () => []); },
+  Worker: class { on = vi.fn(); close = vi.fn(); },
+  Job: class {},
+}));
+vi.mock('../services/redis', () => ({ getBullMQConnection: vi.fn(() => ({})) }));
+vi.mock('../db', () => ({
+  db: { select: dbSelectMock, update: () => ({ set: dbUpdateSetMock }) },
+  runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
+  withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
+  withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+}));
+vi.mock('../services/featureConfigResolver', () => ({
+  resolveDeviceIdsForSoftwarePolicy: resolveDeviceIdsMock,
+}));
+vi.mock('../services/securityAgents/managedPolicyGenerator', () => ({
+  repairManagedSoftwarePolicies: vi.fn(async () => ({ links: 0, changed: 0, failed: 0 })),
+}));
+vi.mock('./softwareRemediationWorker', () => ({
+  scheduleSoftwareRemediation: scheduleUninstallMock,
+  scheduleSoftwareInstallRemediation: vi.fn(async () => []),
+}));
+vi.mock('../services/softwarePolicyInstallRemediation', () => ({
+  readLatestPolicyOwnedInstallByDevice: vi.fn(async () => new Map()),
+}));
+vi.mock('../services/softwarePolicyService', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/softwarePolicyService')>();
+  return {
+    ...actual,
+    upsertSoftwareComplianceStatuses: upsertMock,
+    getSoftwareInventoryByDeviceIds: inventoryMock,
+    recordSoftwarePolicyAudit: auditMock,
+  };
+});
+
+import { processCheckPolicy } from './softwareComplianceWorker';
+
+const POLICY_ID = 'policy-1';
+
+/** Armed for uninstall by the REAL arming helper: blocklist, enforced, autoUninstall. */
+const ARMED_BLOCKLIST = {
+  id: POLICY_ID,
+  orgId: 'org-1',
+  partnerId: null,
+  name: 'No games',
+  isActive: true,
+  approvalGeneration: 1,
+  mode: 'blocklist',
+  enforceMode: true,
+  remediationOptions: { autoUninstall: true, cooldownMinutes: 120 },
+  rules: { software: [{ name: 'Unwanted Game' }] },
+  managedByLinkId: null,
+};
+
+const UNWANTED = { name: 'Unwanted Game', version: '2.0', vendor: 'Acme', catalogId: null };
+
+function primeSelects(rows: unknown[][]) {
+  for (const result of rows) {
+    const terminal = () => Object.assign(Promise.resolve(result), { limit: () => Promise.resolve(result) });
+    dbSelectMock.mockReturnValueOnce({ from: () => ({ where: terminal, limit: () => Promise.resolve(result) }) });
+  }
+}
+
+type ExistingRow = {
+  remediationStatus?: string | null;
+  lastRemediationAttempt?: Date | null;
+  uninstallRemediationAttempts?: number;
+  violations?: unknown;
+};
+
+/** One pass over one device, with `existing` as its stored compliance row (none when omitted). */
+function primePass(opts: { policy?: Record<string, unknown>; existing?: ExistingRow; inventory?: unknown[] } = {}) {
+  primeSelects([
+    [opts.policy ?? ARMED_BLOCKLIST],
+    [{ id: 'device-1', orgId: 'org-1', osType: 'windows', agentVersion: '2.0.0' }],
+    opts.existing
+      ? [{
+          deviceId: 'device-1',
+          status: 'violation',
+          violations: opts.existing.violations ?? null,
+          remediationStatus: opts.existing.remediationStatus ?? 'none',
+          lastRemediationAttempt: opts.existing.lastRemediationAttempt ?? null,
+          installRemediationStatus: 'none',
+          lastInstallRemediationAttempt: null,
+          installRemediationAttempts: 0,
+          uninstallRemediationAttempts: opts.existing.uninstallRemediationAttempts ?? 0,
+        }]
+      : [],
+  ]);
+  inventoryMock.mockResolvedValueOnce(new Map([['device-1', opts.inventory ?? [UNWANTED]]]));
+}
+
+function runPass() {
+  return processCheckPolicy({ type: 'check-policy', policyId: POLICY_ID, generation: 1 });
+}
+
+function upserted(): Record<string, unknown> {
+  const inputs = upsertMock.mock.calls[0]![0];
+  return inputs[0]!;
+}
+
+function setWrites(): Array<Record<string, unknown>> {
+  return dbUpdateSetMock.mock.calls.map((call) => call[0]);
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  resolveDeviceIdsMock.mockResolvedValue(['device-1']);
+  scheduleUninstallMock.mockImplementation(async (_policyId: string, deviceIds: string[]) => deviceIds.length);
+});
+
+describe('processCheckPolicy: the cooldown stamp is written at dispatch, not at enqueue (#14640 W1)', () => {
+  it('enqueuing a remediation job sets remediation_status pending without touching last_remediation_attempt', async () => {
+    primePass();
+
+    const result = await runPass();
+
+    expect(result.remediationQueued).toBe(1);
+    expect(scheduleUninstallMock).toHaveBeenCalledWith(POLICY_ID, ['device-1']);
+    const pendingWrites = setWrites().filter((write) => write.remediationStatus === 'pending');
+    expect(pendingWrites).toHaveLength(1);
+    expect(pendingWrites[0]).not.toHaveProperty('lastRemediationAttempt');
+  });
+});
+
+describe('processCheckPolicy: uninstall attempt limit and gave_up (#14640 W1, OD-7)', () => {
+  const LONG_AGO = new Date(Date.now() - 24 * 60 * 60 * 1000);
+
+  it('queues below the limit', async () => {
+    primePass({ existing: { remediationStatus: 'failed', lastRemediationAttempt: LONG_AGO, uninstallRemediationAttempts: 4 } });
+
+    const result = await runPass();
+
+    expect(result.remediationQueued).toBe(1);
+    expect(upserted().remediationStatus).toBeUndefined();
+  });
+
+  it('at 5 sets remediation_status gave_up and stops queueing', async () => {
+    primePass({ existing: { remediationStatus: 'failed', lastRemediationAttempt: LONG_AGO, uninstallRemediationAttempts: 5 } });
+
+    const result = await runPass();
+
+    expect(result.remediationQueued).toBe(0);
+    expect(scheduleUninstallMock).not.toHaveBeenCalled();
+    expect(upserted().remediationStatus).toBe('gave_up');
+  });
+
+  it('waits for the fifth attempt still in flight before giving up', async () => {
+    primePass({ existing: { remediationStatus: 'pending', lastRemediationAttempt: LONG_AGO, uninstallRemediationAttempts: 5 } });
+
+    await runPass();
+
+    expect(scheduleUninstallMock).not.toHaveBeenCalled();
+    expect(upserted().remediationStatus).toBeUndefined();
+    expect(auditMock.mock.calls.map((call) => call[0].action)).not.toContain('remediation_gave_up');
+  });
+
+  it('writes remediation_gave_up once on the transition', async () => {
+    primePass({ existing: { remediationStatus: 'failed', lastRemediationAttempt: LONG_AGO, uninstallRemediationAttempts: 5 } });
+    await runPass();
+    const gaveUp = auditMock.mock.calls.map((call) => call[0]).filter((input) => input.action === 'remediation_gave_up');
+    expect(gaveUp).toHaveLength(1);
+    expect(gaveUp[0]).toMatchObject({
+      policyId: POLICY_ID,
+      deviceId: 'device-1',
+      actor: 'system',
+      details: expect.objectContaining({ attempts: 5, maxAttempts: 5 }),
+    });
+
+    vi.clearAllMocks();
+    resolveDeviceIdsMock.mockResolvedValue(['device-1']);
+    primePass({ existing: { remediationStatus: 'gave_up', lastRemediationAttempt: LONG_AGO, uninstallRemediationAttempts: 5 } });
+    await runPass();
+    expect(auditMock.mock.calls.map((call) => call[0].action)).not.toContain('remediation_gave_up');
+  });
+
+  it('a gave_up row is not re-queued by the cooldown', async () => {
+    primePass({ existing: { remediationStatus: 'gave_up', lastRemediationAttempt: LONG_AGO, uninstallRemediationAttempts: 5 } });
+
+    const result = await runPass();
+
+    expect(result.remediationQueued).toBe(0);
+    expect(scheduleUninstallMock).not.toHaveBeenCalled();
+    expect(upserted().remediationStatus).toBe('gave_up');
+  });
+
+  it('resets to 0 when no armed unauthorized violation is left', async () => {
+    primePass({
+      existing: { remediationStatus: 'gave_up', lastRemediationAttempt: LONG_AGO, uninstallRemediationAttempts: 5 },
+      inventory: [],
+    });
+
+    await runPass();
+
+    expect(upserted().uninstallRemediationAttempts).toBe(0);
+    // Compliant again: the give-up is over.
+    expect(upserted().remediationStatus).toBe('completed');
+  });
+
+  it('a gave_up device that is compliant again settles to completed with the counter reset', async () => {
+    primePass({
+      existing: { remediationStatus: 'gave_up', lastRemediationAttempt: LONG_AGO, uninstallRemediationAttempts: 5 },
+      inventory: [{ name: 'Some Allowed Tool', version: '1.0', vendor: 'Acme', catalogId: null }],
+    });
+
+    const result = await runPass();
+
+    expect(result.violations).toBe(0);
+    expect(upserted().status).toBe('compliant');
+    expect(upserted().remediationStatus).toBe('completed');
+    expect(upserted().uninstallRemediationAttempts).toBe(0);
+  });
+
+  it('resets to 0 and clears gave_up when the policy is disarmed', async () => {
+    primePass({
+      policy: { ...ARMED_BLOCKLIST, enforceMode: false },
+      existing: { remediationStatus: 'gave_up', lastRemediationAttempt: LONG_AGO, uninstallRemediationAttempts: 5 },
+    });
+
+    await runPass();
+
+    expect(scheduleUninstallMock).not.toHaveBeenCalled();
+    expect(upserted().uninstallRemediationAttempts).toBe(0);
+    expect(upserted().remediationStatus).toBe('none');
+  });
+
+  it('leaves the counter alone while the device is still armed and below the limit', async () => {
+    primePass({ existing: { remediationStatus: 'failed', lastRemediationAttempt: new Date(), uninstallRemediationAttempts: 2 } });
+
+    await runPass();
+
+    expect(upserted().uninstallRemediationAttempts).toBeUndefined();
+  });
+
+  it('reads the limit per pass from SOFTWARE_UNINSTALL_REMEDIATION_MAX_ATTEMPTS', async () => {
+    const previous = process.env.SOFTWARE_UNINSTALL_REMEDIATION_MAX_ATTEMPTS;
+    process.env.SOFTWARE_UNINSTALL_REMEDIATION_MAX_ATTEMPTS = '2';
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      primePass({ existing: { remediationStatus: 'failed', lastRemediationAttempt: LONG_AGO, uninstallRemediationAttempts: 2 } });
+      await runPass();
+      expect(upserted().remediationStatus).toBe('gave_up');
+    } finally {
+      warn.mockRestore();
+      if (previous === undefined) delete process.env.SOFTWARE_UNINSTALL_REMEDIATION_MAX_ATTEMPTS;
+      else process.env.SOFTWARE_UNINSTALL_REMEDIATION_MAX_ATTEMPTS = previous;
+    }
+  });
+});
+
+describe('processCheckPolicy: per-rule arming with autoRemove (#8959 W4a)', () => {
+  const KEEP_REMOVING = {
+    ...ARMED_BLOCKLIST,
+    remediationOptions: { cooldownMinutes: 120 },
+    rules: { software: [{ name: 'Unwanted Game', autoRemove: true }, { name: 'Other Tool' }] },
+  };
+  const OTHER = { name: 'Other Tool', version: '1.0', vendor: 'Acme', catalogId: null };
+
+  it('queues a device when only a flagged rule\'s title is present on a policy with autoUninstall off', async () => {
+    primePass({ policy: KEEP_REMOVING, inventory: [UNWANTED] });
+    const result = await runPass();
+    expect(result.remediationQueued).toBe(1);
+    expect(scheduleUninstallMock).toHaveBeenCalledWith(POLICY_ID, ['device-1']);
+  });
+
+  it('does not queue for an unflagged denied title', async () => {
+    primePass({ policy: KEEP_REMOVING, inventory: [OTHER] });
+    const result = await runPass();
+    expect(result.violations).toBe(1);
+    expect(result.remediationQueued).toBe(0);
+    expect(scheduleUninstallMock).not.toHaveBeenCalled();
+  });
+
+  it('enforceMode off stops flagged titles', async () => {
+    primePass({ policy: { ...KEEP_REMOVING, enforceMode: false }, inventory: [UNWANTED] });
+    const result = await runPass();
+    expect(result.remediationQueued).toBe(0);
+    expect(scheduleUninstallMock).not.toHaveBeenCalled();
+  });
+
+  it('a flagged rule on an audit policy queues nothing', async () => {
+    primePass({ policy: { ...KEEP_REMOVING, mode: 'audit' }, inventory: [UNWANTED] });
+    const result = await runPass();
+    expect(result.remediationQueued).toBe(0);
+  });
+
+  it('a protected title never queues, even with autoUninstall on', async () => {
+    primePass({
+      policy: { ...ARMED_BLOCKLIST, rules: { software: [{ name: 'Breeze*' }] } },
+      inventory: [{ name: 'Breeze Agent', version: '2.0.0', vendor: 'Breeze', catalogId: null }],
+    });
+    const result = await runPass();
+    expect(result.violations).toBe(1);
+    expect(result.remediationQueued).toBe(0);
+    expect(scheduleUninstallMock).not.toHaveBeenCalled();
+  });
+
+  it('a protected title never counts toward the attempt limit or gives up', async () => {
+    primePass({
+      policy: { ...ARMED_BLOCKLIST, rules: { software: [{ name: 'Breeze*' }] } },
+      inventory: [{ name: 'Breeze Agent', version: '2.0.0', vendor: 'Breeze', catalogId: null }],
+      existing: { remediationStatus: 'failed', uninstallRemediationAttempts: 5 },
+    });
+    await runPass();
+    expect(upserted().remediationStatus).not.toBe('gave_up');
+    expect(upserted().uninstallRemediationAttempts).toBe(0);
+  });
+});

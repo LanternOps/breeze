@@ -104,6 +104,13 @@ const ALLOWED_TAG_NAMES = new Set([
   // tenant, device, or host identifier. `org_id` is separately allowlisted
   // above and is what scopes the alert to a tenant.
   'metric_anomaly_stage',
+  // The stage at which the start-up policy pass failed ('connect', 'session',
+  // 'lock', 'affinity', 'routines', 'list', 'call', 'config', 'start' or
+  // 'unknown'). A closed set of string literals written in
+  // db/policyPredicatePass.ts and at its launch in index.ts; carries no
+  // tenant, table or host identifier. Without it the scrubbed event would not
+  // say which step failed.
+  'policy_pass_stage',
   // #3022: a Postgres CONNECT_TIMEOUT is already tagged `pg_code:CONNECT_TIMEOUT`,
   // but that alone says nothing about WHY — the driver reports the identical
   // error whether the handshake failed or this process was simply never
@@ -543,6 +550,7 @@ const ISOLATION_DIAGNOSTIC_REASONS = new Set([
 const ISOLATION_UUID_TAGS = new Set(['deviceId', 'isolationId', 'incidentId', 'incidentActionId', 'commandId', 'agentId']);
 const LOCAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function isDiagnosticTag(key: string, value: unknown, tags: Record<string, unknown> | undefined): boolean {
+  if (key === 'backup_job_id') return typeof value === 'string' && LOCAL_UUID.test(value);
   if (tags?.phase === 'assist_revisions') {
     return key === 'phase' || (key === 'deviceId' && typeof value === 'string' && LOCAL_UUID.test(value));
   }

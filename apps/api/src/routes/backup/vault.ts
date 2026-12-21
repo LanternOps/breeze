@@ -1,9 +1,10 @@
 import { Hono } from 'hono';
 import { optionalJsonValidator, zValidator } from '../../lib/validation';
 import { z } from 'zod';
-import { eq, and, inArray, getTableColumns } from 'drizzle-orm';
+import { eq, and, inArray, getTableColumns, sql } from 'drizzle-orm';
 import { db } from '../../db';
-import { devices, localVaults } from '../../db/schema';
+import { MANIFEST_V4_HELPER_UPDATE_REQUIRED_MESSAGE } from '../../services/backupWriteHelperGate';
+import { backupSnapshots, devices, localVaults } from '../../db/schema';
 import { requireMfa, requirePermission, requireScope } from '../../middleware/auth';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { queueCommandForExecution, CommandTypes } from '../../services/commandQueue';
@@ -335,6 +336,22 @@ vaultRoutes.post(
       return c.json({ error: source.error }, source.status);
     }
     const { snapshotId, destination } = source;
+
+    // Resolve the exact source chosen above, including when Sync Now omitted the id.
+    const [segmented] = await db
+      .select({ version: devices.backupManifestProtocolVersion })
+      .from(backupSnapshots)
+      .leftJoin(devices, and(eq(devices.id, backupSnapshots.deviceId), eq(devices.orgId, orgId)))
+      .where(and(
+        eq(backupSnapshots.orgId, orgId),
+        eq(backupSnapshots.deviceId, vault.deviceId),
+        eq(backupSnapshots.snapshotId, snapshotId),
+        sql`${backupSnapshots.metadata}->'manifestFormatVersion' = '4'::jsonb`,
+      ))
+      .limit(1);
+    if (segmented && segmented.version !== 1) {
+      return c.json({ code: 'manifest_v4_helper_update_required', error: MANIFEST_V4_HELPER_UPDATE_REQUIRED_MESSAGE }, 409);
+    }
 
     // Update sync status to pending. The predicate repeats org_id and the
     // device_id we just authorized: the vault was read in a separate statement

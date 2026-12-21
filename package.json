@@ -16,7 +16,7 @@
     "agents-md": "node scripts/agents/build-agents-md.mjs",
     "test:agents-md": "node --test scripts/agents/build-agents-md.test.mjs",
     "test:docs-automation": "node --test .github/scripts/docs-automation-retirement.test.mjs",
-    "test:workflow-security": "node --test .github/scripts/check-workflow-security.test.mjs scripts/security/pin-github-actions.test.mjs scripts/release/attest-macos-pkg.test.mjs scripts/release/macho-min-os.test.mjs agent/installer/macos/os-floor.test.mjs && node .github/scripts/check-workflow-security.mjs",
+    "test:workflow-security": "node --test .github/scripts/check-workflow-security.test.mjs scripts/security/pin-github-actions.test.mjs scripts/release/attest-macos-pkg.test.mjs scripts/release/macho-min-os.test.mjs agent/installer/macos/os-floor.test.mjs scripts/patch-advisory-feed/publish.test.mjs scripts/patch-advisory-feed/workflow.test.mjs && node .github/scripts/check-workflow-security.mjs",
     "pin:github-actions": "node scripts/security/pin-github-actions.mjs",
     "test:override-floors": "node --test scripts/security/check-override-floors.test.mjs",
     "check:override-floors": "node scripts/security/check-override-floors.mjs",
@@ -102,7 +102,7 @@
       "@xmldom/xmldom@<0.8.13": ">=0.8.13 <0.9.0",
       "postcss@<8.5.23": ">=8.5.23",
       "vite@<6.4.2": ">=6.4.2",
-      "vite@>=8.0.0 <8.3.3": ">=8.3.3",
+      "vite@>=8.0.0 <8.3.7": ">=8.3.7",
       "rollup@>=4.0.0 <4.59.0": ">=4.59.0",
       "esbuild@<0.28.1": ">=0.28.1",
       "sanitize-html@<2.18.0": ">=2.18.0",
@@ -128,7 +128,8 @@
     },
     "patchedDependencies": {
       "postgres@3.4.9": "patches/postgres@3.4.9.patch",
-      "@hono/node-ws@1.3.2": "patches/@hono__node-ws@1.3.2.patch"
+      "@hono/node-ws@1.3.2": "patches/@hono__node-ws@1.3.2.patch",
+      "drizzle-orm@0.45.4": "patches/drizzle-orm@0.45.4.patch"
     },
     "allowUnusedPatches": true
   }

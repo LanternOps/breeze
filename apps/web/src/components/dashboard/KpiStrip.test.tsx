@@ -20,8 +20,9 @@ vi.mock('../../lib/navVisibility', async (orig) => ({
 }));
 
 import KpiStrip from './KpiStrip';
-import { decodeFilterFromHash } from '../devices/filterUrl';
-import { readDeviceClassFromHash } from '../devices/deviceClassFilter';
+import { parseListHash } from '../shared/list/useListHashState';
+const decodeFilterFromHash = (hash: string) => parseListHash(hash).filter;
+const readDeviceClassFromHash = (hash: string) => parseListHash(hash).cls;
 import type { DashboardQueryState } from '../../hooks/useDashboardQuery';
 import type { AlertsSummary, DeviceStats, PatchCompliance, TicketStats } from './types';
 
@@ -183,9 +184,9 @@ describe('KpiStrip devices links (#6721)', () => {
     };
   });
 
-  it('Total devices → /devices#deviceClass=agent', () => {
+  it('Total devices → /devices#class=agent', () => {
     renderStrip();
-    expect(screen.getByTestId('dashboard-total-devices-card').getAttribute('href')).toBe('/devices#deviceClass=agent');
+    expect(screen.getByTestId('dashboard-total-devices-card').getAttribute('href')).toBe('/devices#class=agent');
   });
 
   it('Online tile decodes to status equals online + agent, with no ?status=', () => {

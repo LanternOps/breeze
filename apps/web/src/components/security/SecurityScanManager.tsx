@@ -22,6 +22,8 @@ import ProgressBar, {
   ProgressItemList,
   type ProgressItem,
 } from "../shared/ProgressBar";
+import { DeviceCell } from "../shared/list";
+import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 type DeviceStatus = {
   deviceId: string;
   deviceName: string;
@@ -32,6 +34,7 @@ type ScanRecord = {
   id: string;
   deviceId: string;
   deviceName: string;
+  deviceDisplayName?: string | null;
   scanType: "quick" | "full" | "custom";
   status:
     | "queued"
@@ -133,7 +136,7 @@ export default function SecurityScanManager() {
       const nextDevices: DeviceStatus[] = Array.isArray(statusPayload.data)
         ? statusPayload.data.map((item: any) => ({
             deviceId: item.deviceId,
-            deviceName: item.deviceName,
+            deviceName: deviceDisplayLabel(item.deviceDisplayName, item.deviceName),
             os: item.os,
             status: item.status,
           }))
@@ -591,7 +594,7 @@ export default function SecurityScanManager() {
                   className="rounded-md border bg-muted/30 p-4"
                 >
                   <div className="flex items-center justify-between text-sm font-medium">
-                    <span>{scan.deviceName}</span>
+                    <span>{deviceDisplayLabel(scan.deviceDisplayName, scan.deviceName)}</span>
                     <span className="capitalize">
                       {t("securitySecurityScanManager.scanTypeLabel", {
                         type: scan.scanType,
@@ -659,7 +662,10 @@ export default function SecurityScanManager() {
                   scanHistory.map((scan) => (
                     <tr key={scan.id} className="text-sm">
                       <td className="px-4 py-3 font-medium">
-                        {scan.deviceName}
+                        <DeviceCell
+                          device={{ id: scan.deviceId, name: deviceDisplayLabel(scan.deviceDisplayName, scan.deviceName) }}
+                          showOrg={false}
+                        />
                       </td>
                       <td className="px-4 py-3 capitalize text-muted-foreground">
                         {scan.scanType}

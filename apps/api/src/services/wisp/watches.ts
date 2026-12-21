@@ -116,6 +116,17 @@ type RawWatchRow = {
 };
 
 /**
+ * The columns RawWatchRow reads, spelled out (#13913). Never `RETURNING *`: a
+ * statement the driver has prepared keeps its result shape, so a column a
+ * later migration adds to wisp_watches would fail it on every warm connection
+ * ("cached plan must not change result type").
+ */
+const RAW_WATCH_COLUMNS = sql.raw(
+  'id, partner_id, org_id, grant_id, kind, params, cadence_minutes, status, stopped_reason, '
+    + 'last_ran_at, next_due_at, created_at, hit_hash, hit_count',
+);
+
+/**
  * A claimed watch plus its last recorded hit-set (#11424, see watchHits.ts):
  * the scheduler compares a fresh evaluation with these. Scheduler-only — the
  * shared `Watch` DTO the routes and tools return does not carry them.
@@ -252,7 +263,7 @@ export async function claimDueWatches(now: Date, limit: number): Promise<Claimed
           LIMIT ${take}
           FOR UPDATE SKIP LOCKED
        )
-      RETURNING *`)) as unknown as RawWatchRow[];
+      RETURNING ${RAW_WATCH_COLUMNS}`)) as unknown as RawWatchRow[];
     return [...rows].map(rawToClaimedWatch);
   });
 }

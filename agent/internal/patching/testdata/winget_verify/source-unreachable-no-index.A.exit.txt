@@ -1,0 +1,3 @@
+decimal_int32=-1978335217
+decimal_uint32=2316632079
+hex=0x8A15000F

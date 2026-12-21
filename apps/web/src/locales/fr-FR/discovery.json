@@ -222,6 +222,10 @@
       "friday": "Vendredi",
       "saturday": "Samedi",
       "sunday": "Dimanche"
+    },
+    "siteJumpOffs": {
+      "networkMap": "Carte du réseau",
+      "networkAssets": "Actifs réseau"
     }
   },
   "discoveryProfileForm": {
@@ -633,6 +637,9 @@
       "layoutSaved": "Disposition enregistrée",
       "nodeAdded": "Nœud ajouté",
       "nodeRemoved": "Nœud supprimé"
+    },
+    "status": {
+      "warning": "Avertissement"
     },
     "title": "Topologie du réseau",
     "tryAgain": "Réessayer",

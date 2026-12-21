@@ -18,11 +18,12 @@ vi.mock('../../stores/auth', () => ({
   // Selector hook stub — the composer reads the signed-in agent's name for the
   // {{agent_name}} canned-response variable; usePermissions reads user.permissions;
   // useJwtClaims reads tokens.accessToken (null = unresolved, as on a cold load).
-  useAuthStore: (selector: (s: { user: { name: string; permissions: Perm[] } | null; tokens: { accessToken: string } | null }) => unknown) =>
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: Object.assign((selector: (s: { user: { name: string; permissions: Perm[] } | null; tokens: { accessToken: string } | null }) => unknown) =>
     selector({
       user: { name: 'Test Agent', permissions: authState.permissions },
       tokens: authState.accessToken ? { accessToken: authState.accessToken } : null,
-    })
+    }), { subscribe: vi.fn(), getState: () => ({ sessionGeneration: 1 }) }),
 }));
 
 // Stub only fetchTicketConfig; the real display/grouping helpers run unchanged.
@@ -1538,6 +1539,34 @@ describe('TicketWorkbench pending/on_hold prompt', () => {
     expect(screen.getByTestId('ticket-workbench-status')).toHaveValue('pending');
   });
 
+  it('says the status change was not saved when the resolve form is left by switching tickets', async () => {
+    mockTicketApiWithUsers({ 'tk-1': makeTicket({ status: 'open' }), 'tk-2': makeTicket({ id: 'tk-2', status: 'open' }) });
+    const { rerender } = render(<TicketWorkbench ticketId="tk-1" />);
+
+    await screen.findByTestId('ticket-workbench');
+    fireEvent.change(screen.getByTestId('ticket-workbench-status'), { target: { value: 'resolved' } });
+    expect(screen.getByTestId('ticket-workbench-resolve-form')).toBeInTheDocument();
+    showToast.mockClear();
+
+    rerender(<TicketWorkbench ticketId="tk-2" />);
+
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'warning',
+      message: 'Status change not saved. Add the note and resolve to save it.',
+    }));
+  });
+
+  it('stays quiet when a ticket is left with no form open', async () => {
+    mockTicketApiWithUsers({ 'tk-1': makeTicket({ status: 'open' }), 'tk-2': makeTicket({ id: 'tk-2', status: 'open' }) });
+    const { rerender } = render(<TicketWorkbench ticketId="tk-1" />);
+
+    await screen.findByTestId('ticket-workbench');
+    showToast.mockClear();
+    rerender(<TicketWorkbench ticketId="tk-2" />);
+
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
   it('cancelling the pending form reverts the select back to the ticket\'s real status', async () => {
     mockTicketApiWithUsers({ 'tk-1': makeTicket({ status: 'open' }) });
     render(<TicketWorkbench ticketId="tk-1" />);
@@ -1885,6 +1914,54 @@ const makeConfig = (overrides: Partial<TicketConfig> = {}): TicketConfig => ({
     low: { label: 'Low', responseSlaMinutes: null, resolutionSlaMinutes: null }
   },
   ...overrides
+});
+
+describe('TicketWorkbench status select offers only allowed transitions (#14316)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fetchConfigMock.mockResolvedValue(null);
+  });
+
+  const optionValues = (select: HTMLElement) =>
+    Array.from(select.querySelectorAll('option')).map((o) => (o as HTMLOptionElement).value);
+
+  it('an open ticket does not offer New', async () => {
+    mockTicketApi({ 'tk-1': makeTicket({ status: 'open' }) });
+    render(<TicketWorkbench ticketId="tk-1" />);
+    const select = await screen.findByTestId('ticket-workbench-status');
+    expect(optionValues(select)).toEqual(['open', 'pending', 'on_hold', 'resolved', 'closed']);
+  });
+
+  it('a resolved ticket offers only itself, open and closed', async () => {
+    mockTicketApi({ 'tk-1': makeTicket({ status: 'resolved' }) });
+    render(<TicketWorkbench ticketId="tk-1" />);
+    const select = await screen.findByTestId('ticket-workbench-status');
+    expect(optionValues(select)).toEqual(['open', 'resolved', 'closed']);
+  });
+
+  it('a closed ticket offers itself and open, and its current status is present', async () => {
+    mockTicketApi({ 'tk-1': makeTicket({ status: 'closed' }) });
+    render(<TicketWorkbench ticketId="tk-1" />);
+    const select = await screen.findByTestId('ticket-workbench-status');
+    expect(optionValues(select)).toEqual(['open', 'closed']);
+  });
+
+  it('config path keeps same-core custom statuses and omits unreachable core groups', async () => {
+    fetchConfigMock.mockResolvedValue(makeConfig({
+      statuses: [
+        ...makeConfig().statuses,
+        { id: 'st-triage', name: 'Triage', coreStatus: 'open', color: null, sortOrder: 1, isSystem: false, isActive: true },
+      ],
+    }));
+    mockTicketApi({ 'tk-1': makeTicket({ status: 'open' }) });
+    render(<TicketWorkbench ticketId="tk-1" />);
+    const select = await screen.findByTestId('ticket-workbench-status');
+    await waitFor(() => expect(select.querySelectorAll('optgroup').length).toBeGreaterThan(0));
+    expect(screen.getByRole('option', { name: 'Triage' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Open' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'New' })).toBeNull();
+    expect(screen.getByRole('option', { name: 'Waiting on customer' })).toBeInTheDocument();
+  });
 });
 
 describe('TicketWorkbench custom-status select (config path)', () => {
@@ -2743,13 +2820,25 @@ describe('TicketWorkbench requester editing + device link', () => {
 
   function mockApiWithRequesters(
     ticket: TicketDetail,
-    requesters: Array<{ id: string; name: string | null; email: string }>
+    requesters: Array<{ id: string; name: string | null; email: string }>,
+    options: {
+      contacts?: Array<{ id: string; name: string; email: string }>;
+      saved?: Partial<TicketDetail>;
+      linked?: boolean;
+    } = {},
   ) {
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
+      if (init?.method === 'PATCH' && options.saved) {
+        ticket = { ...ticket, ...options.saved };
+        return makeJsonResponse({ data: ticket, requesterContactLinked: options.linked });
+      }
       if (!init?.method || init.method === 'GET') {
         if (url.startsWith('/tickets/requesters?orgId=')) {
           return makeJsonResponse({ data: requesters });
+        }
+        if (/^\/orgs\/organizations\/[^/]+\/contacts\?/.test(url)) {
+          return makeJsonResponse({ data: options.contacts ?? [], pagination: { total: options.contacts?.length ?? 0 } });
         }
         const m = url.match(/^\/tickets\/([^/?]+)$/);
         if (m && m[1] === ticket.id) return makeJsonResponse({ data: ticket });
@@ -2796,6 +2885,38 @@ describe('TicketWorkbench requester editing + device link', () => {
     });
   });
 
+  it('uses the server contact snapshots after selecting a contact, and preserves the resulting identity on a no-op save', async () => {
+    mockApiWithRequesters(makeTicket(), [], {
+      contacts: [{ id: 'contact-1', name: 'Customer Contact', email: 'contact@example.com' }],
+      saved: { submittedBy: null, requesterContactId: 'contact-1', submitterName: 'Customer Contact', submitterEmail: 'contact@example.com' },
+    });
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    await screen.findByTestId('ticket-workbench');
+    fireEvent.click(screen.getByTestId('ticket-workbench-requester-edit'));
+    await screen.findByRole('option', { name: 'Customer Contact (contact@example.com)' });
+    fireEvent.change(screen.getByTestId('ticket-workbench-requester-select'), { target: { value: 'contact:contact-1' } });
+    fireEvent.click(screen.getByTestId('ticket-workbench-requester-save'));
+    await waitFor(() => expect(screen.getByTestId('ticket-workbench-requester')).toHaveTextContent('Customer Contact'));
+    fireEvent.click(screen.getByTestId('ticket-workbench-requester-edit'));
+    fireEvent.click(screen.getByTestId('ticket-workbench-requester-save'));
+    expect(mutationCalls()).toHaveLength(1);
+  });
+
+  it('warns when the ticket saved without a unique accessible contact', async () => {
+    mockApiWithRequesters(makeTicket(), [], {
+      saved: { requesterContactId: null, submitterEmail: 'shared@example.com' }, linked: false,
+    });
+    render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
+    await screen.findByTestId('ticket-workbench');
+    fireEvent.click(screen.getByTestId('ticket-workbench-requester-edit'));
+    fireEvent.change(screen.getByTestId('ticket-workbench-requester-email'), { target: { value: 'shared@example.com' } });
+    fireEvent.click(screen.getByTestId('ticket-workbench-save-requester-contact'));
+    fireEvent.click(screen.getByTestId('ticket-workbench-requester-save'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({
+      type: 'warning', message: expect.stringContaining('unique accessible contact'),
+    }));
+  });
+
   it('edits the requester to free text (PATCHes submittedBy:null + name)', async () => {
     mockTicketApi({ 'tk-1': makeTicket({ submittedBy: null, submitterName: 'Pat', submitterEmail: null }) });
     render(<TicketWorkbench ticketId="tk-1" assignees={[]} />);
@@ -2809,7 +2930,7 @@ describe('TicketWorkbench requester editing + device link', () => {
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith('/tickets/tk-1', expect.objectContaining({
         method: 'PATCH',
-        body: JSON.stringify({ submittedBy: null, submitterName: 'Walk-in User', submitterEmail: null })
+        body: JSON.stringify({ submittedBy: null, submitterName: 'Walk-in User', submitterEmail: null, requesterContactId: null })
       }));
     });
   });

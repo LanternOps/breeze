@@ -48,6 +48,8 @@ vi.mock('../db', () => ({
   withDbTransactionIfHeld: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   db: { select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: deleteSpy, transaction: vi.fn() },
 }));
+const summarizeMock = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => new Map<string, unknown>()));
+vi.mock('./groupExecutionSummary', () => ({ summarizeGroupExecution: summarizeMock, UNAVAILABLE_EXECUTION: { source: 'refused', reason: 'unavailable', memberCount: 0 } }));
 const resolverMock = vi.hoisted(() => vi.fn());
 vi.mock('./monitors/monitorResolver', () => ({ resolveMonitorsForDevice: resolverMock }));
 // Tool Catalog W06 (#5221): list/get/history carry each automation's conversion summary;
@@ -405,6 +407,35 @@ describe('manage_groups — member lists are narrowed to the allowlist', () => {
     expect(body.showing).toBe(1);
   });
 
+  it('get labels a reviewed group\'s count: stored members, proposals included, and what runs', async () => {
+    mockGroupWith([{ deviceId: 'dev-1', hostname: 'own' }, { deviceId: 'dev-2', hostname: 'sibling' }]);
+    summarizeMock.mockResolvedValueOnce(new Map([['g1', {
+      source: 'admissions', fields: ['hostname'], causeGroupId: 'g1', memberCount: 12, admitted: 3, proposed: 8, removalProposed: 1,
+    }]]));
+    const body = JSON.parse(await handlerFor('manage_groups')({ action: 'get', groupId: 'g1' }, unrestrictedAuth()));
+    expect(body.memberCount).toBe(2);
+    expect(body.execution).toEqual({ source: 'admissions', memberCount: 12, admitted: 3, proposed: 8, removalProposed: 1 });
+    expect(body.countsNote).toBe(
+      'memberCount counts the members listed here; execution.memberCount counts every stored member, proposals included. '
+      + 'Jobs on this group run only on the devices a person admitted (execution.admitted).',
+    );
+  });
+
+  it('get answers an ordinary group\'s execution source with no note', async () => {
+    mockGroupWith([{ deviceId: 'dev-1', hostname: 'own' }]);
+    summarizeMock.mockResolvedValueOnce(new Map([['g1', { source: 'members', memberCount: 1 }]]));
+    const body = JSON.parse(await handlerFor('manage_groups')({ action: 'get', groupId: 'g1' }, unrestrictedAuth()));
+    expect(body.execution).toEqual({ source: 'members', memberCount: 1 });
+    expect(body.countsNote).toBeUndefined();
+  });
+
+  it('get gives a device-bound run the execution source only, no group-wide counts', async () => {
+    mockGroupWith([{ deviceId: 'dev-1', hostname: 'own' }, { deviceId: 'dev-2', hostname: 'sibling' }]);
+    summarizeMock.mockResolvedValueOnce(new Map([['g1', { source: 'admissions', memberCount: 12, admitted: 3, proposed: 8, removalProposed: 1 }]]));
+    const body = JSON.parse(await handlerFor('manage_groups')({ action: 'get', groupId: 'g1' }, deviceBoundAuth()));
+    expect(body.execution).toEqual({ source: 'admissions' });
+  });
+
   it('unrestricted caller sees every member (no regression)', async () => {
     mockGroupWith([
       { deviceId: 'dev-1', hostname: 'own' },
@@ -416,7 +447,7 @@ describe('manage_groups — member lists are narrowed to the allowlist', () => {
 
   it('preview passes the device allowlist to the filter engine', async () => {
     const body = JSON.parse(await handlerFor('manage_groups')(
-      { action: 'preview', filterConditions: { logic: 'and', conditions: [] } },
+      { action: 'preview', filterConditions: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'web' }] } },
       deviceBoundAuth(),
     ));
     expect(body.error).toBeUndefined();
@@ -427,10 +458,35 @@ describe('manage_groups — member lists are narrowed to the allowlist', () => {
   it('preview leaves out decommissioned devices, as group membership does (#9933)', async () => {
     previewMock.mockClear();
     await handlerFor('manage_groups')(
-      { action: 'preview', filterConditions: { logic: 'and', conditions: [] } },
+      { action: 'preview', filterConditions: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'web' }] } },
       deviceBoundAuth(),
     );
     expect((previewMock.mock.calls[0] as any[])[1]).toMatchObject({ excludeDecommissioned: true });
+  });
+
+  // #14387: the rule is checked as sent (the real column kinds) and the
+  // checked form is the one evaluated.
+  it('preview refuses an impossible date and evaluates nothing', async () => {
+    previewMock.mockClear();
+    const body = JSON.parse(await handlerFor('manage_groups')(
+      { action: 'preview', filterConditions: { operator: 'AND', conditions: [{ field: 'lastSeenAt', operator: 'between', value: { from: '2026-02-30', to: '2026-04-01' } }] } },
+      deviceBoundAuth(),
+    ));
+    expect(body.error).toBe('Invalid filter conditions');
+    expect(JSON.stringify(body.details)).toContain('2026-02-30');
+    expect(previewMock).not.toHaveBeenCalled();
+  });
+
+  it('preview evaluates a numeric range sent as text as numbers', async () => {
+    previewMock.mockClear();
+    const body = JSON.parse(await handlerFor('manage_groups')(
+      { action: 'preview', filterConditions: { operator: 'AND', conditions: [{ field: 'uptimeSeconds', operator: 'between', value: { from: '10', to: '90' } }] } },
+      deviceBoundAuth(),
+    ));
+    expect(body.error).toBeUndefined();
+    expect((previewMock.mock.calls[0] as any[])[0]).toEqual({
+      operator: 'AND', conditions: [{ field: 'uptimeSeconds', operator: 'between', value: { from: 10, to: 90 } }],
+    });
   });
 });
 

@@ -25,7 +25,7 @@ import {
 } from './systemCleanup';
 
 import { eq, ne, and, inArray, isNull, sql } from 'drizzle-orm';
-import { db, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../db';
+import { db, getCurrentDbAccessContext, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../db';
 import {
   deviceCommands,
   deviceFilesystemCleanupRuns,
@@ -58,6 +58,8 @@ import { PG_UUID_REGEX, UUID_REGEX } from '../utils/uuid';
 // websocket path accepted roughly 3x the intended budget for CJK-heavy output
 // while the REST path rejected at 1 MB. The byte-accurate one wins.
 import { commandResultSchema } from '../routes/agents/schemas';
+import { followUpAfterCommit } from './commandResultFollowUp';
+import { isTenantInactiveRefusal } from './tenantWorkEligibility';
 import { applyAutomationActionTerminal } from './automationActionResults';
 import { evaluateScriptExitCodeAlert, type ScriptTriggerType } from './scriptExitCodeAlerts';
 import { advanceOutcomesForTerminalExecution } from './fixMemory/scriptTerminalHook';
@@ -72,7 +74,15 @@ import {
 // #5128 W3: patch installs can now be delivered days after the per-device BullMQ
 // task exited, so the agent's result must close the device out here rather than
 // through the executor's poll.
-import { handleInstallPatchesResult } from './patchJobFinalizer';
+// #14129: the same handler also records what each winget install did (outcomes,
+// broken installs); verify_packages and repair_package report outcomes too.
+import {
+  handleInstallPatchesWithOutcomes,
+  handleRepairPackageResult,
+  handleVerifyPackagesResult,
+} from './patchOutcomes/resultHandlers';
+// #8959 W2: registers the software_uninstall claim-time hold at boot (side effect only).
+import './softwareUninstallClaimHold';
 // #6354 W02: caller verification's workstation tier. Both transports reach
 // this one leaf handler; it decides nothing itself (W01 applyDecision does).
 import { handleCallerVerifyResult } from './callerVerification/workstationResult';
@@ -92,7 +102,8 @@ export type CommandResultHandlerOutcome =
   | void;
 
 /**
- * Queue work a handler owes once the transport's transaction has COMMITTED (#12502). The handler's transaction may
+ * Work a handler owes once the transport's transaction has COMMITTED: queue work (#12502), or the delivery of a
+ * follow-up command (#14401, `followUpAfterCommit`). The handler's transaction may
  * hold a lock that must never wait on Redis, so the handler returns the work instead of doing it. The WebSocket
  * transport awaits `run` after its finalize transaction commits and before it acknowledges the agent; the REST
  * transport registers it with `runAfterDbContextCommit` once its savepoint returned 'recorded', so it starts when
@@ -1231,11 +1242,12 @@ async function handleScriptCancelResult({ commandId, result }: Parameters<Comman
  * its job lookup.
  */
 async function handleFilesystemAnalysisResult({
+  agentId,
   command,
   result,
   resolvedDeviceId,
   commandId,
-}: Parameters<CommandResultHandler>[0]): Promise<void> {
+}: Parameters<CommandResultHandler>[0]): Promise<CommandResultHandlerOutcome> {
   const { handleFilesystemAnalysisCommandResult } = await import('../routes/agents/helpers');
   const [device] = await db
     .select({ orgId: devices.orgId })
@@ -1255,8 +1267,57 @@ async function handleFilesystemAnalysisResult({
     });
     return;
   }
-  await handleFilesystemAnalysisCommandResult(command, result, device.orgId);
+  return handleFilesystemAnalysisCommandResult(command, result, device.orgId, agentId);
 }
+
+/**
+ * The agent reports each result on both transports and whichever arrives first
+ * settles the command, so both run this (#14401). It used to be inline in the
+ * REST route: a result the socket delivered first left no policy recorded.
+ */
+const handleCollectAuditPolicyResult: CommandResultHandler = async ({ result, resolvedDeviceId, stdout }) => {
+  if (result.status !== 'completed') return;
+  const { processCollectedAuditPolicyCommandResult } = await import('./auditBaselineService');
+  await processCollectedAuditPolicyCommandResult(resolvedDeviceId, stdout);
+};
+
+/**
+ * An applied baseline is verified by collecting the policy again. The row is
+ * written with the result, so a heartbeat can still claim it if the process
+ * ends before the delivery, and for the organization the agent authenticated
+ * under, so a device that has moved since gets none under its new one.
+ *
+ * Best-effort (#3530 classification): it records nothing about this result, so
+ * a failure is reported and does not fail it. Hence the savepoint.
+ */
+const handleApplyAuditPolicyBaselineResult: CommandResultHandler = async ({ agentId, result, resolvedDeviceId, commandId }) => {
+  if (result.status !== 'completed') return;
+  const { queueCommandForExecution } = await import('./commandQueue');
+  const expectedOrgId = getCurrentDbAccessContext()?.orgId;
+  try {
+    // Both transports run the handler in the agent's own organization context.
+    if (!expectedOrgId) throw new Error('no organization context to queue the collection for');
+    const queued = await withDbTransaction(() =>
+      queueCommandForExecution(resolvedDeviceId, CommandTypes.COLLECT_AUDIT_POLICY, {}, {
+        preferHeartbeat: false, expectedOrgId, deferDelivery: true,
+      }));
+    if (queued.command) {
+      return followUpAfterCommit({
+        label: 'commandResult.auditPolicyCollect.deliver', agentId, deliver: queued.deliver,
+      });
+    }
+    if (isTenantInactiveRefusal(queued)) {
+      // Expected while the device's organization or partner is not active.
+      console.debug(`[commandResultHandlers] post-apply audit policy collection not queued for ${commandId}: tenant not active`);
+      return;
+    }
+    throw new Error(queued.error ?? 'unknown error');
+  } catch (err) {
+    const message = `failed to enqueue post-apply audit policy collection for ${commandId}: ${err instanceof Error ? err.message : String(err)}`;
+    console.error(`[commandResultHandlers] ${message}`);
+    captureException(new Error(message, { cause: err }));
+  }
+};
 
 /** Both transports authorize the command before invoking this registry. */
 async function handleFileDeleteResult({ command, commandId, result }: Parameters<CommandResultHandler>[0]): Promise<void> {
@@ -1517,9 +1578,13 @@ export const commandResultHandlers: Record<string, CommandResultHandler> = {
   peripheral_policy_sync_v2: handlePeripheralPolicyV2Result,
   pam_apply_v2: handlePamActuationV2Result,
   pam_cleanup_v2: handlePamActuationV2Result,
-  install_patches: handleInstallPatchesResult,
+  install_patches: handleInstallPatchesWithOutcomes,
+  verify_packages: handleVerifyPackagesResult,
+  repair_package: handleRepairPackageResult,
   system_cleanup_run: handleSystemCleanupRunResult,
   filesystem_analysis: handleFilesystemAnalysisResult,
+  [CommandTypes.COLLECT_AUDIT_POLICY]: handleCollectAuditPolicyResult,
+  [CommandTypes.APPLY_AUDIT_POLICY_BASELINE]: handleApplyAuditPolicyBaselineResult,
   file_delete: handleFileDeleteResult,
   caller_verify: handleCallerVerifyResult,
   // #8742 W02: endpoint-message deliveries follow their notify_user result.

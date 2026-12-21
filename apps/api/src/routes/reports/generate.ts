@@ -15,6 +15,7 @@ import {
   type ReportScope,
 } from '../../services/reportScope';
 import { reportTypeDef } from '../../services/reportRegistry';
+import { REPORT_GROUP_UNAVAILABLE_MESSAGE, ReportDeviceGroupUnavailableError } from '../../services/reportErrors';
 import {
   missingReportTypePermission,
   reportTypeHiddenFromCaller,
@@ -178,6 +179,11 @@ generateRoutes.post(
       // surfaces as a 409 the first time it is asked for, not a 500.
       if (error instanceof StoredArtifactOnlyReportError) {
         return c.json({ error: 'stored_artifact_only' }, 409);
+      }
+      // #13138: a named device group is deleted, foreign or outside the
+      // caller's sites (the dispatcher checks before any generator runs).
+      if (error instanceof ReportDeviceGroupUnavailableError) {
+        return c.json({ error: error.code, message: REPORT_GROUP_UNAVAILABLE_MESSAGE }, 409);
       }
       // #3198 — the dispatcher's own supportedScopes refusal (a type whose
       // registry entry does not run under the requested owner axis).

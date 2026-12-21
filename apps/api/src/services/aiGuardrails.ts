@@ -450,7 +450,7 @@ export const TIER1_READ_ACTIONS: Record<string, readonly string[]> = {
   // Full-control W12 (#6782): the software reads.
   manage_software_catalog: ['list', 'get'],
   manage_software_deployments: ['list', 'get', 'summary', 'results'],
-  manage_software_inventory: ['list', 'names', 'devices'],
+  manage_software_inventory: ['list', 'names', 'devices', 'remove_preview'],
   // Full-control W13 (#6783): the device-record reads.
   manage_device_function: ['get'],
   manage_device_links: ['list', 'get', 'for_device'],
@@ -481,7 +481,8 @@ export const TIER1_READ_ACTIONS: Record<string, readonly string[]> = {
   list_roles: ['list', 'get', 'users', 'effective_permissions'],
   manage_delivery: ['resolve', 'list_routing', 'list_escalation'],
   manage_deployments: ['list', 'get', 'device_status'],
-  manage_groups: ['list', 'get', 'preview', 'membership_log'],
+  // review_state (#13824 A5): a reviewed group's review list, as GET /groups/:id/admissions reads it.
+  manage_groups: ['list', 'get', 'preview', 'membership_log', 'review_state'],
   manage_maintenance_windows: ['list', 'get', 'active_now'],
   // create/update/delete are retired: they return guidance before any DB
   // access and map to devices:read in TOOL_PERMISSIONS, so they classify as
@@ -500,7 +501,7 @@ export const TIER1_READ_ACTIONS: Record<string, readonly string[]> = {
   manage_update_rings: ['list', 'get'],
   query_agent_versions: ['list_versions', 'check_upgrades'],
   query_analytics: ['sla_compliance', 'capacity_predictions', 'sla_definitions'],
-  query_backups: ['list_configs', 'list_jobs', 'list_policies'],
+  query_backups: ['list_configs', 'list_jobs', 'list_policies', 'list_seed_series', 'list_seed_outstanding'],
   query_custom_fields: ['list_definitions', 'get_device_values'],
   // system_cleanup:list is NOT here: it asks the device live (TIER2_ACTIONS).
   system_cleanup: ['status'],
@@ -680,7 +681,7 @@ export const TIER3_ACTIONS: Record<string, string[]> = {
   ],
   manage_software_deployments: ['create', 'retry'],
   manage_device_software: ['update', 'uninstall'],
-  manage_software_inventory: ['approve', 'deny', 'clear'],
+  manage_software_inventory: ['approve', 'deny', 'clear', 'remove', 'stop_removal'],
   manage_custom_fields: ['delete_definition', 'set_values'],
   // Full-control W13 (#6783): see TIER3_SUPERVISED_ACTIONS.
   manage_device_function: ['set'],
@@ -1079,6 +1080,9 @@ export const TIER3_SUPERVISED_ACTIONS: Record<string, string[]> = {
   // - deployment create/retry dispatch software_install; device-software update/uninstall queue a device command;
   // - inventory approve/deny/clear append to (or remove from) the org's default allow/blocklist, which with an
   //   enforcing policy drives auto-uninstall (plan fact 5);
+  // - inventory remove (#8959 W7, OD-6 ruled A: one approver) queues an uninstall on up to 500 devices; its approval
+  //   pins the organization, title, keepRemoving and the exact device ids (pinnedEffectPolicy.ts). stop_removal
+  //   cancels a title's removal commands no device has claimed yet;
   // - a custom-field definition delete cascades every device's value (irreversible); a value write changes installer
   //   arguments and dynamic-group targeting (quorum QW1; set_values returns the previous values).
   manage_software_catalog: [
@@ -1087,7 +1091,7 @@ export const TIER3_SUPERVISED_ACTIONS: Record<string, string[]> = {
   ],
   manage_software_deployments: ['create', 'retry'],
   manage_device_software: ['update', 'uninstall'],
-  manage_software_inventory: ['approve', 'deny', 'clear'],
+  manage_software_inventory: ['approve', 'deny', 'clear', 'remove', 'stop_removal'],
   manage_custom_fields: ['delete_definition', 'set_values'],
   // Full-control W13 (#6783, plan class review). One approver (the requester):
   // - a device function is an ALLOWED execution-targeting filter (filterEngine.ts field table): setting or clearing it
@@ -1697,9 +1701,11 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
     get: { resource: 'tickets', action: 'read' },
     // #11431: read-only (id + name of active partner work types, Tier-1 read);
     // implemented and in the schema enum but unmapped, so it was refused as an
-    // unknown action. Gated like GET /work-types and the sibling
-    // manage_billing_profiles.list_work_types: billing_profiles:read.
-    list_work_types: { resource: 'billing_profiles', action: 'read' },
+    // unknown action. #13584: it feeds log_time_entry / start_timer, so it needs
+    // what logging time needs, as GET /billing-profiles/work-types does for its
+    // id + name read (this action returns only that projection, so it is not in
+    // the route-binding contract). Full rows stay on manage_billing_profiles.list_work_types.
+    list_work_types: { resource: 'time_entries', action: 'write' },
     create: { resource: 'tickets', action: 'write' },
     comment: { resource: 'tickets', action: 'write' },
     assign: { resource: 'tickets', action: 'write' },
@@ -2154,6 +2160,8 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
     get: { resource: 'devices', action: 'read' },
     preview: { resource: 'devices', action: 'read' },
     membership_log: { resource: 'devices', action: 'read' },
+    // routes/groupsAdmissions.ts GET /:id/admissions: requireDevicesRead.
+    review_state: { resource: 'devices', action: 'read' },
     create: { resource: 'devices', action: 'write' },
     update: { resource: 'devices', action: 'write' },
     delete: { resource: 'devices', action: 'write' },
@@ -2378,6 +2386,8 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
   // list_policies mirrors routes/configurationPolicies/crud.ts's GET / (devices:read).
   // Bound in aiGuardrails.routeBinding.contract.test.ts.
   query_backups: {
+    list_seed_series: { resource: 'backup', action: 'read' },
+    list_seed_outstanding: { resource: 'backup', action: 'read' },
     list_configs: { resource: 'backup', action: 'read' },
     list_jobs: { resource: 'organizations', action: 'read' },
     list_policies: { resource: 'devices', action: 'read' },
@@ -2845,6 +2855,11 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
     approve: { resource: 'devices', action: 'write' },
     deny: { resource: 'devices', action: 'write' },
     clear: { resource: 'devices', action: 'write' },
+    // #8959 W7: POST /software-inventory/remove/preview, /remove and /removals/stop all take devices.execute;
+    // remove with keepRemoving adds devices.write (inputConditionalExtraPermissions).
+    remove_preview: { resource: 'devices', action: 'execute' },
+    remove: { resource: 'devices', action: 'execute' },
+    stop_removal: { resource: 'devices', action: 'execute' },
   },
   manage_fleet_findings: { resource: 'devices', action: 'write' },
   manage_custom_fields: { resource: 'devices', action: 'write' },
@@ -4291,6 +4306,11 @@ function inputConditionalExtraPermissions(
       || (action === 'update_version' && versionUpdateChangesInstaller(input))) {
       return [{ resource: 'devices', action: 'execute' }];
     }
+  }
+  // POST /software-inventory/remove (#8959 W4a): keepRemoving also writes the organization's Default Blocklist, so
+  // the route asks for devices.write on top of devices.execute, the gate of POST /keep-removing.
+  if (toolName === 'manage_software_inventory' && action === 'remove' && input.keepRemoving === true) {
+    return [{ resource: 'devices', action: 'write' }];
   }
   return [];
 }

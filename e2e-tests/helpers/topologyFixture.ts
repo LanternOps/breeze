@@ -467,6 +467,13 @@ export async function seedBaselineTopology(page: Page): Promise<BaselineFixture>
     else if (path === '/users/me') body = user;
     else if (path === '/orgs/organizations') body = { data: [{ id: BASELINE.orgId, name: 'Baseline organization', status: 'active' }] };
     else if (path === '/orgs/sites') body = { data: sites };
+    // `GET /orgs/sites/:id` is the site-key lookup Discovery makes before it reads
+    // anything (#14519). The real route answers the site UNWRAPPED, with its org.
+    else if (/^\/orgs\/sites\/[^/]+$/.test(path)) {
+      const site = sites.find((item) => item.id === path.split('/').pop());
+      if (!site) { await route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'Site not found' }) }); return; }
+      body = site;
+    }
     else if (path === `/discovery/assets/${BASELINE.networkDeviceId}`) body = { data: asset(BASELINE.networkDeviceId, 'baseline-gateway', 'Reported gateway 192.0.2.1', BASELINE.gatewayAddress) };
     // `/devices/:id` is read UNWRAPPED by DeviceDetailPage — no `data` envelope.
     else if (path === `/devices/${BASELINE.deviceId}`) body = { id: BASELINE.deviceId, orgId: BASELINE.orgId, siteId: BASELINE.siteId, siteName: 'Baseline site', hostname: BASELINE.agentId, displayName: BASELINE.agentId, status: 'online', osType: 'linux', osVersion: '24.04', agentVersion: '0.113.0', ipAddress: '192.0.2.10', tags: [], recentMetrics: [], lastSeen: NOW };

@@ -2,7 +2,7 @@ import { assertBoundModel, registerGatewayAdapter, type GatewayAdapter } from '.
 import { joinByoUrl } from '../byoEndpointPolicy';
 import { noteGatewayFailure } from '../failureNotes';
 import { forwardUpstream, readUpstreamErrorText } from '../forward';
-import { GATEWAY_ERROR_TEXT_MAX } from '../limits';
+import { GATEWAY_UPSTREAM_DETAIL_MAX } from '../limits';
 import { scrubSecrets } from '../scrub';
 import { GatewayError, gatewayErrorBody, type AnthropicErrorType, type GatewayGrantRecord, type GatewayResponse } from '../types';
 import {
@@ -16,6 +16,8 @@ import {
   type ReportedContextLimit,
 } from './contextWindow';
 import { clearDisprovenContextWindow, recordObservedContextWindow } from '../../contextWindowObservation';
+import { readTokenLimitField, recordTokenLimitField, type TokenLimitFieldKey } from '../../tokenLimitFieldStore';
+import type { AiTokenLimitField } from '../../../../db/schema';
 import type { OaiUsage } from './types';
 import { genMessageId, translateChatResponse } from './translateResponse';
 import { translateChatStream } from './translateStream';
@@ -88,14 +90,17 @@ const shortDetail = (grant: GatewayGrantRecord, detail: string): string =>
 
 function upstreamError(res: Response, grant: GatewayGrantRecord, call: UpstreamCallContext, fullDetail: string): GatewayResponse {
   const type = upstreamErrorType(res.status);
-  const detail = shortDetail(grant, fullDetail);
+  const detail = shortDetail(grant, fullDetail.replace(RESPONSES_API_REQUIRED_MARKER, '').trim());
   logUpstreamFailure(grant, call, `upstream returned HTTP ${res.status}`, res, detail);
-  const message = type === 'authentication_error'
+  const messageWith = (reason: string): string => type === 'authentication_error'
     ? 'The endpoint rejected the connection\'s key.'
-    : `The endpoint returned HTTP ${res.status}${detail ? `: ${detail}` : ''}`;
+    : `The endpoint returned HTTP ${res.status}${reason ? `: ${reason}` : ''}`;
   // The CLI retries on its own and then reports a generic error; this lets the
   // chat turn name the endpoint's reason instead (scrubbed, no URL or key).
-  noteGatewayFailure(grant.aiSessionId, message);
+  noteGatewayFailure(grant.aiSessionId, messageWith(detail));
+  // The error body the caller reads keeps the longer reason (#14453): a direct
+  // caller such as verification saves it, and its tail is the actionable part.
+  const message = messageWith(scrubSecrets(fullDetail, [grant.credential.secret], GATEWAY_UPSTREAM_DETAIL_MAX));
   const status = res.status >= 400 && res.status < 600 ? res.status : 502;
   return { status, headers: { 'content-type': 'application/json' }, body: Buffer.from(gatewayErrorBody(type, message)) };
 }
@@ -151,6 +156,140 @@ function observeServedPrompt(grant: GatewayGrantRecord, model: string, windowKey
   }
 }
 
+/**
+ * True when the endpoint refused the token-limit field itself, as newer OpenAI
+ * models do with `max_tokens` (#13774).
+ */
+function rejectsLimitField(status: number, text: string, field: AiTokenLimitField): boolean {
+  if (status !== 400) return false;
+  try {
+    const error = (JSON.parse(text) as { error?: { code?: unknown; param?: unknown } } | null)?.error;
+    // `unknown_parameter` counts only for the newer field: it is how a remembered
+    // one is refused by a server that has never heard of it.
+    return error?.param === field && (error.code === 'unsupported_parameter'
+      || (field === 'max_completion_tokens' && error.code === 'unknown_parameter'));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * First-level cache over the offering's persisted field (#13800): the limit
+ * field each connection version and model was found to need.
+ */
+const limitFieldMemo = new Map<string, { field: AiTokenLimitField; unpersisted?: boolean }>();
+const LIMIT_FIELD_MEMO_MAX_ENTRIES = 1_000;
+
+export function __resetLimitFieldMemoForTests(): void {
+  limitFieldMemo.clear();
+}
+
+function rememberLimitField(memoKey: string, field: AiTokenLimitField): void {
+  if (limitFieldMemo.get(memoKey)?.field === field) return;
+  if (!limitFieldMemo.has(memoKey) && limitFieldMemo.size >= LIMIT_FIELD_MEMO_MAX_ENTRIES) {
+    limitFieldMemo.delete(limitFieldMemo.keys().next().value as string);
+  }
+  limitFieldMemo.set(memoKey, { field });
+}
+
+/** Persists a learned field; a failed write is marked so a later successful send writes it again. */
+function persistLimitField(memoKey: string, key: TokenLimitFieldKey, field: AiTokenLimitField): void {
+  const entry = limitFieldMemo.get(memoKey);
+  if (entry) entry.unpersisted = false;
+  recordTokenLimitField(key, field, () => {
+    const current = limitFieldMemo.get(memoKey);
+    if (current?.field === field) current.unpersisted = true;
+  });
+}
+
+/**
+ * Sends with the field this process or the offering row already knows, else
+ * `max_tokens`. When the endpoint refuses that field, sends once more with the
+ * other one, remembers it and persists it, so a wrong value corrects itself.
+ * Endpoints that accept `max_tokens` never see a second request. `detail` is
+ * the error text when the body was already read here (the caller must not read
+ * it again).
+ */
+async function sendWithLimitField(
+  grant: GatewayGrantRecord,
+  call: UpstreamCallContext,
+  key: TokenLimitFieldKey,
+  maxTokens: number,
+  sendWith: (maxTokens: number, field: AiTokenLimitField) => Promise<Response>,
+): Promise<{ res: Response; detail: string | null }> {
+  const memoKey = `${key.connectionId}:${key.configVersion}:${key.model}`;
+  const known = limitFieldMemo.get(memoKey)?.field ?? await readTokenLimitField(key);
+  const field = known ?? 'max_tokens';
+  const first = await sendWith(maxTokens, field);
+  if (first.ok) {
+    rememberLimitField(memoKey, field);
+    if (limitFieldMemo.get(memoKey)?.unpersisted) persistLimitField(memoKey, key, field);
+    return { res: first, detail: null };
+  }
+  const detail = await readUpstreamErrorText(first, grant, GATEWAY_UPSTREAM_DETAIL_MAX);
+  if (!rejectsLimitField(first.status, detail, field)) {
+    if (known) rememberLimitField(memoKey, known);
+    return { res: first, detail };
+  }
+  const other: AiTokenLimitField = field === 'max_tokens' ? 'max_completion_tokens' : 'max_tokens';
+  logUpstreamFailure(grant, call, `upstream rejected ${field} as unsupported; retrying once with ${other}`, first, '');
+  const res = await sendWith(maxTokens, other);
+  const retryDetail = res.ok ? null : await readUpstreamErrorText(res, grant, GATEWAY_UPSTREAM_DETAIL_MAX);
+  if (retryDetail !== null && rejectsLimitField(res.status, retryDetail, other)) {
+    // Both refused: nothing was learned.
+    limitFieldMemo.delete(memoKey);
+  } else {
+    rememberLimitField(memoKey, other);
+    persistLimitField(memoKey, key, other);
+  }
+  return { res, detail: retryDetail };
+}
+
+/**
+ * True when the endpoint refused function tools because of the reasoning effort
+ * (#14453): OpenAI's reasoning models accept Chat Completions function tools
+ * only with `reasoning_effort: "none"`. The structured `param` is matched
+ * first; the wording is a fallback for a refusal that carries no param.
+ */
+function refusesToolsForReasoning(status: number, text: string): boolean {
+  if (status !== 400) return false;
+  // A body cut at the detail cap no longer parses; the param is still readable.
+  if (/"param"\s*:\s*"reasoning_effort"/.test(text)) return true;
+  let message = '';
+  try {
+    const error = (JSON.parse(text) as { error?: { param?: unknown; message?: unknown } } | null)?.error;
+    if (error?.param === 'reasoning_effort') return true;
+    if (typeof error?.message === 'string') message = error.message;
+  } catch {
+    message = text;
+  }
+  return /function tools?/i.test(message) && /reasoning[_ ]effort/i.test(message);
+}
+
+/** The refusal is about function tools themselves, not only the effort value (a refused `none` is another matter). */
+function namesFunctionTools(text: string): boolean {
+  return /function tools?/i.test(text);
+}
+
+/** Prefixed to a refusal that survived the `none` retry; the settings page turns it into a translated hint. */
+export const RESPONSES_API_REQUIRED_MARKER = '[responses_api_required]';
+
+/** Connection version and model that were found to need `reasoning_effort: "none"` for function tools. */
+const reasoningNoneMemo = new Set<string>();
+const REASONING_MEMO_MAX_ENTRIES = 1_000;
+
+export function __resetReasoningMemoForTests(): void {
+  reasoningNoneMemo.clear();
+}
+
+function rememberReasoningNone(memoKey: string): void {
+  if (reasoningNoneMemo.has(memoKey)) return;
+  if (reasoningNoneMemo.size >= REASONING_MEMO_MAX_ENTRIES) {
+    reasoningNoneMemo.delete(reasoningNoneMemo.values().next().value as string);
+  }
+  reasoningNoneMemo.add(memoKey);
+}
+
 async function messages(body: Buffer, grant: GatewayGrantRecord, signal: AbortSignal): Promise<GatewayResponse> {
   const parsed = parseJson(body) as { model?: unknown };
   const model = assertBoundModel(grant, parsed.model);
@@ -170,16 +309,49 @@ async function messages(body: Buffer, grant: GatewayGrantRecord, signal: AbortSi
     observeContextWindow(grant, model, reported.contextWindow);
   };
   if (plan.kind === 'too_large') return contextWindowRefusal(grant, call, plan.contextWindow, plan.promptTokens);
-  const send = (maxTokens: number): Promise<Response> => forwardUpstream(grant, {
-    url: joinByoUrl(grant.config.baseUrl, 'chat/completions'),
-    method: 'POST',
-    headers: { 'content-type': 'application/json', accept: translated.stream ? 'text/event-stream' : 'application/json' },
-    body: JSON.stringify({ ...translated.body, max_tokens: maxTokens }),
-    stream: translated.stream,
-  }, signal);
-  let res = await send(plan.maxTokens);
+  // #14453: only a request that offers tools can be refused for reasoning effort.
+  const hasTools = Array.isArray(translated.body.tools) && translated.body.tools.length > 0;
+  const reasoningKey = `${windowKey.connectionId}:${windowKey.configVersion}:${model}`;
+  let reasoningNone = hasTools && reasoningNoneMemo.has(reasoningKey);
+  const sendWith = (maxTokens: number, field: AiTokenLimitField): Promise<Response> => {
+    const { max_tokens: _legacy, ...rest } = translated.body;
+    return forwardUpstream(grant, {
+      url: joinByoUrl(grant.config.baseUrl, 'chat/completions'),
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: translated.stream ? 'text/event-stream' : 'application/json' },
+      body: JSON.stringify({ ...rest, [field]: maxTokens, ...(reasoningNone ? { reasoning_effort: 'none' } : {}) }),
+      stream: translated.stream,
+    }, signal);
+  };
+  const send = async (maxTokens: number): Promise<{ res: Response; detail: string | null }> => {
+    const sent = await sendWithLimitField(grant, call, windowKey, maxTokens, sendWith);
+    if (sent.res.ok || !hasTools || sent.detail === null || !refusesToolsForReasoning(sent.res.status, sent.detail)) return sent;
+    if (reasoningNone) {
+      // Refused even though `none` was sent (a stale memo, or a model that cannot do tools here).
+      reasoningNoneMemo.delete(reasoningKey);
+      reasoningNone = false;
+      return { res: sent.res, detail: namesFunctionTools(sent.detail) ? `${RESPONSES_API_REQUIRED_MARKER} ${sent.detail}` : sent.detail };
+    }
+    logUpstreamFailure(grant, call, 'upstream refused function tools for its reasoning effort; retrying once with reasoning_effort "none"', sent.res, shortDetail(grant, sent.detail));
+    reasoningNone = true;
+    const retried = await sendWithLimitField(grant, call, windowKey, maxTokens, sendWith);
+    if (retried.res.ok) {
+      console.info(`[modelGateway] function tools sent with reasoning_effort "none" (grant ${grant.id}, connection ${grant.config.connectionId}, model ${JSON.stringify(model)})`);
+      rememberReasoningNone(reasoningKey);
+      return retried;
+    }
+    reasoningNone = false;
+    const retryDetail = retried.detail ?? '';
+    if (refusesToolsForReasoning(retried.res.status, retryDetail) && namesFunctionTools(retryDetail)) {
+      return { res: retried.res, detail: `${RESPONSES_API_REQUIRED_MARKER} ${retryDetail}` };
+    }
+    // The retry failed for another reason: keep the first refusal visible too.
+    return { res: retried.res, detail: `${retryDetail} (first refusal: ${scrubSecrets(sent.detail, [grant.credential.secret], 500)})` };
+  };
+  const firstSent = await send(plan.maxTokens);
+  let res = firstSent.res;
   if (!res.ok) {
-    const detail = await readUpstreamErrorText(res, grant, GATEWAY_ERROR_TEXT_MAX);
+    const detail = firstSent.detail ?? await readUpstreamErrorText(res, grant, GATEWAY_UPSTREAM_DETAIL_MAX);
     const reported = parseContextLimitRejection(res.status, detail, plan.maxTokens);
     if (!reported) return upstreamError(res, grant, call, detail);
     learned(reported);
@@ -188,9 +360,10 @@ async function messages(body: Buffer, grant: GatewayGrantRecord, signal: AbortSi
     if (next.kind === 'surface') return upstreamError(res, grant, call, detail);
     logUpstreamFailure(grant, call, `upstream rejected max_tokens ${plan.maxTokens} for its context window; retrying once with ${next.maxTokens}`,
       res, shortDetail(grant, detail));
-    res = await send(next.maxTokens);
+    const retrySent = await send(next.maxTokens);
+    res = retrySent.res;
     if (!res.ok) {
-      const retryDetail = await readUpstreamErrorText(res, grant, GATEWAY_ERROR_TEXT_MAX);
+      const retryDetail = retrySent.detail ?? await readUpstreamErrorText(res, grant, GATEWAY_UPSTREAM_DETAIL_MAX);
       const again = parseContextLimitRejection(res.status, retryDetail, next.maxTokens);
       if (!again) return upstreamError(res, grant, call, retryDetail);
       learned(again);

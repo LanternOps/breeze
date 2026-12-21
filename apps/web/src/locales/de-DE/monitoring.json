@@ -36,6 +36,15 @@
       "toggle": "Monitor konnte nicht aktualisiert werden"
     },
     "deleteConfirm": "Monitor {{name}} löschen? Die zugehörige Alarmregel und die Reaktionsautomatisierung werden ebenfalls entfernt.",
+    "bulk": {
+      "codeNotFound": "Nicht mehr vorhanden oder nicht zugänglich",
+      "codeOwnershipForbidden": "Mit Ihren Zugriffsrechten nicht erlaubt",
+      "codeHasDependents": "Wird noch verwendet",
+      "codeValidationFailed": "Die gespeicherten Einstellungen sind nicht mehr gültig",
+      "deleteConfirm": "{{formatted}} Monitore löschen? Die zugehörigen Alarmregeln und Reaktionsautomatisierungen werden ebenfalls entfernt.",
+      "deleteConfirm_one": "{{formatted}} Monitor löschen? Die zugehörige Alarmregel und Reaktionsautomatisierung werden ebenfalls entfernt.",
+      "deleteConfirm_other": "{{formatted}} Monitore löschen? Die zugehörigen Alarmregeln und Reaktionsautomatisierungen werden ebenfalls entfernt."
+    },
     "builtIn": "Integriert",
     "builtInHint": "Von Breeze bereitgestellt. Schwellenwerte bearbeiten, deaktivieren oder löschen – er kommt nicht zurück.",
     "recommended": {
@@ -388,6 +397,7 @@
     "selectMonitor": "Wählen Sie einen Monitor aus",
     "noMonitorsForPartnerGroup": "Kein Monitor kann diese Gruppe überwachen. Eine partnerweite Gruppe nimmt nur partnerweite Monitore an, und es gibt keine.",
     "noMonitorsForOrganizationGroup": "Kein Monitor kann diese Gruppe überwachen. Eine Organisationsgruppe nimmt nur Monitore dieser Organisation und partnerweite Monitore an, und es gibt keine.",
+    "partnerWideMonitorsHidden": "Partnerweite Monitore werden nicht aufgeführt: Für ihre Bereitstellung ist vollständiger Partnerzugriff erforderlich.",
     "existingPolicy": "An eine vorhandene Konfigurationsrichtlinie anhängen",
     "newPolicy": "Richtlinie erstellen für",
     "levels": {

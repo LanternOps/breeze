@@ -17,6 +17,8 @@ import { useOrgStore } from '../../stores/orgStore';
 import type { Baseline } from './BaselineFormModal';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
+import { DeviceCell } from '../shared/list';
+import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 
 type ApplyApproval = {
   id: string;
@@ -76,7 +78,7 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
   const [deviceSearch, setDeviceSearch] = useState('');
   const [selectedDeviceIds, setSelectedDeviceIds] = useState<Set<string>>(new Set());
   const [dryRunResult, setDryRunResult] = useState<{
-    skipped: Array<{ deviceId: string; hostname: string; reason: string }>;
+    skipped: Array<{ deviceId: string; hostname: string; displayName?: string | null; reason: string }>;
   } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
@@ -88,6 +90,8 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
     includeIds: Array.from(selectedDeviceIds),
     enabled: step === 'select' && !!baseline,
   });
+
+  const applyUnsupported = !!baseline && baseline.osType !== 'windows';
 
   const fetchApprovals = useCallback(async () => {
     try {
@@ -114,7 +118,7 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
   }, [fetchApprovals]);
 
   const handleDryRun = async () => {
-    if (!baseline || selectedDeviceIds.size === 0 || !deviceOptions.canSubmit) return;
+    if (applyUnsupported || !baseline || selectedDeviceIds.size === 0 || !deviceOptions.canSubmit) return;
     setSubmitting(true);
     setError(undefined);
     try {
@@ -245,6 +249,16 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
         </div>
       )}
 
+      {applyUnsupported && (
+        <div
+          id="baseline-apply-windows-only"
+          className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <p>{t('auditBaselinesBaselineApplyTab.windowsOnlyNotice')}</p>
+        </div>
+      )}
+
       {/* Step indicator */}
       <div className="flex items-center gap-2 text-sm">
         {(['select', 'preview', 'requested'] as const).map((s, i) => (
@@ -296,7 +310,8 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
                 <button
                   type="button"
                   onClick={handleDryRun}
-                  disabled={selectedDeviceIds.size === 0 || submitting || !deviceOptions.canSubmit}
+                  disabled={applyUnsupported || selectedDeviceIds.size === 0 || submitting || !deviceOptions.canSubmit}
+                  aria-describedby={applyUnsupported ? 'baseline-apply-windows-only' : undefined}
                   className={cn(
                     'inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90',
                     'disabled:cursor-not-allowed disabled:opacity-60'
@@ -333,7 +348,11 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
                   {dryRunResult.skipped.map((s) => (
                     <div key={s.deviceId} className="flex items-center gap-2 rounded-md border bg-yellow-500/5 px-3 py-2 text-xs">
                       <AlertTriangle className="h-3.5 w-3.5 text-yellow-600" />
-                      <span className="font-medium">{s.hostname}</span>
+                      <DeviceCell
+                        device={{ id: s.deviceId, name: deviceDisplayLabel(s.displayName, s.hostname, s.deviceId) }}
+                        showOrg={false}
+                        className="[&_span]:text-xs"
+                      />
                       <span className="text-muted-foreground">{s.reason}</span>
                     </div>
                   ))}

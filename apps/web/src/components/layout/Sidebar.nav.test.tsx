@@ -241,6 +241,13 @@ describe('navSections structure (#1321, #1324)', () => {
     expect(allHrefs.filter((h) => h === '/admin/preview-features')).toHaveLength(1);
   });
 
+  it('lists a platform-admin-only Patch Advisories entry in Administration (#14129)', () => {
+    const item = section('administration').items.find((i) => i.href === '/admin/patch-advisories');
+    expect(item, 'Administration section should link to /admin/patch-advisories').toBeDefined();
+    expect(item?.labelKey).toBe('nav.patchAdvisories');
+    expect(item?.platformAdminOnly).toBe(true);
+  });
+
   it('lists Deliverable Templates under the Billing section (M3, #6224)', () => {
     const item = section('billing').items.find((i) => i.href === '/settings/deliverable-templates');
     expect(item, 'Billing section should link to /settings/deliverable-templates').toBeDefined();

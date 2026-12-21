@@ -1531,6 +1531,11 @@ export async function safeFetchFollowingRedirects(
     });
     if (!REDIRECT_STATUSES.has(response.status)) return response;
 
+    // A redirect's own body is never read. Release it before following (or
+    // refusing) the hop: under `streamResponse` it is the live socket, which
+    // would otherwise stay open until a timer fires. A no-op for a buffered body.
+    await response.body?.cancel().catch(() => {});
+
     const location = response.headers.get('location');
     if (!location) {
       throw new SsrfBlockedError(

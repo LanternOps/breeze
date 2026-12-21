@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PROTECTED_SOFTWARE_TITLE_SAMPLES } from '../__tests__/protectedSoftwareTitles.fixture';
+import { PROTECTED_SOFTWARE_TITLE_MESSAGE } from './softwareProtectedTitles';
 
 const ORG = '00000000-0000-4000-8000-0000000000c1';
 const SITE = '00000000-0000-4000-8000-0000000000a1';
@@ -40,6 +42,7 @@ const h = vi.hoisted(() => ({
   ensureOrgAccess: vi.fn(),
   validateMap: vi.fn(),
   persist: vi.fn(),
+  savepoint: vi.fn((fn: () => unknown) => fn()),
 }));
 
 vi.mock('../db', () => ({
@@ -51,6 +54,7 @@ vi.mock('../db', () => ({
   withSystemDbAccessContext: (fn: () => unknown) => fn(),
   withDbAccessContext: (_c: unknown, fn: () => unknown) => fn(),
   hasDbAccessContext: () => true,
+  withDbTransactionIfHeld: h.savepoint,
 }));
 vi.mock('./aiTools', () => ({ verifyDeviceAccess: h.verify }));
 vi.mock('./aiDispatch', () => ({ aiQueueCommand: h.queue }));
@@ -72,6 +76,11 @@ vi.mock('./customFields/definitionAdmin', async (importOriginal) => ({
 }));
 vi.mock('./customFields/validateValueMap', () => ({ validateCustomFieldMap: h.validateMap }));
 vi.mock('./customFields/queries', () => ({ persistDeviceCustomFieldValues: h.persist }));
+const { loadHeldMock } = vi.hoisted(() => ({ loadHeldMock: vi.fn() }));
+vi.mock('./patchHolds/resolver', async () => {
+  const match = await vi.importActual<typeof import('./patchHolds/match')>('./patchHolds/match');
+  return { ...match, loadHeldVersions: (...a: unknown[]) => loadHeldMock(...a) };
+});
 
 import type { AuthContext } from '../middleware/auth';
 import type { AiTool } from './aiTools';
@@ -123,9 +132,62 @@ const device = (over: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  loadHeldMock.mockResolvedValue(new Map());
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   h.queue.mockResolvedValue({ id: 'cmd-1' });
   h.managedOrgRefusal.mockResolvedValue(null);
+});
+
+describe('manage_device_software: version holds (#14133)', () => {
+  const held = (version: string) => new Map([['winget:mozilla.firefox', [{
+    provider: 'winget', packageId: 'Mozilla.Firefox', version, origin: 'partner_auto', reasonCode: 'removes_app', expiresAt: null,
+  }]]]);
+
+  it('a held pinned version is refused and nothing is queued; there is no override', async () => {
+    h.verify.mockResolvedValue(device());
+    loadHeldMock.mockResolvedValue(held('120.0'));
+    const out = await run('manage_device_software', {
+      action: 'update', deviceId: DEV, name: 'Firefox', version: '120.0', packageId: 'Mozilla.Firefox',
+    });
+    expect(out.code).toBe('HELD_VERSION');
+    expect(h.queue).not.toHaveBeenCalled();
+    expect(loadHeldMock).toHaveBeenCalledWith(ORG, [{ provider: 'winget', packageId: 'Mozilla.Firefox' }]);
+  });
+
+  it('an unpinned update of a package with a held version is refused', async () => {
+    h.verify.mockResolvedValue(device());
+    loadHeldMock.mockResolvedValue(held('120.0'));
+    const out = await run('manage_device_software', { action: 'update', deviceId: DEV, name: 'Firefox', packageId: 'Mozilla.Firefox' });
+    expect(out.code).toBe('HELD_VERSION');
+    expect(h.queue).not.toHaveBeenCalled();
+  });
+
+  it('a pin to a version that is not held is refused while another version is held, saying a person must confirm', async () => {
+    h.verify.mockResolvedValue(device());
+    loadHeldMock.mockResolvedValue(held('120.0'));
+    const out = await run('manage_device_software', {
+      action: 'update', deviceId: DEV, name: 'Firefox', version: '121.0', packageId: 'Mozilla.Firefox',
+    });
+    expect(out.code).toBe('HELD_VERSION');
+    expect(String(out.error)).toMatch(/technician/i);
+    expect(h.queue).not.toHaveBeenCalled();
+  });
+
+  it('a package with no held version is queued unchanged', async () => {
+    h.verify.mockResolvedValue(device());
+    const out = await run('manage_device_software', {
+      action: 'update', deviceId: DEV, name: 'Firefox', version: '121.0', packageId: 'Mozilla.Firefox',
+    });
+    expect(out).toMatchObject({ queued: true });
+  });
+
+  it('an uninstall is never checked against holds', async () => {
+    h.verify.mockResolvedValue(device());
+    loadHeldMock.mockResolvedValue(held('120.0'));
+    const out = await run('manage_device_software', { action: 'uninstall', deviceId: DEV, name: 'Firefox', version: '120.0' });
+    expect(out).toMatchObject({ queued: true });
+    expect(loadHeldMock).not.toHaveBeenCalled();
+  });
 });
 
 describe('manage_device_software', () => {
@@ -166,6 +228,15 @@ describe('manage_device_software', () => {
     expect(h.queue).toHaveBeenCalledOnce();
     expect(h.queue.mock.calls[0]![3]).toBe('software_uninstall');
     expect(h.queue.mock.calls[0]![4]).not.toHaveProperty('packageId');
+  });
+
+  it('the AI tool refuses the same protected titles as the route, with the same message and code', async () => {
+    h.verify.mockResolvedValue(device());
+    for (const name of PROTECTED_SOFTWARE_TITLE_SAMPLES) {
+      const out = await run('manage_device_software', { action: 'uninstall', deviceId: DEV, name });
+      expect(out, name).toMatchObject({ code: 'SOFTWARE_REMOVAL_PROTECTED_TITLE', error: PROTECTED_SOFTWARE_TITLE_MESSAGE });
+    }
+    expect(h.queue).not.toHaveBeenCalled();
   });
 
   it('a decommissioned device is refused', async () => {
@@ -247,6 +318,17 @@ describe('manage_software_inventory', () => {
     h.deny.mockResolvedValue({ status: 200, body: { ok: true } });
     await run('manage_software_inventory', { action: 'deny', softwareName: 'Firefox' });
     expect(h.deny).toHaveBeenCalledWith(expect.objectContaining({ actorUserId: null, actor: 'ai', refuseForeignConfigLink: true }));
+  });
+
+  it('each write runs in its own savepoint, so a caught database failure stays a tool answer', async () => {
+    for (const [action, service] of [['approve', h.approve], ['deny', h.deny], ['clear', h.clear]] as const) {
+      h.savepoint.mockClear();
+      h.select.mockImplementationOnce(() => chain([{ id: 'user-1' }]));
+      service.mockRejectedValueOnce(new Error('deadlock detected'));
+      const out = await run('manage_software_inventory', { action, softwareName: 'Firefox' });
+      expect(h.savepoint, action).toHaveBeenCalledTimes(1);
+      expect(out.error, action).toBeDefined();
+    }
   });
 
   it('a service 409 surfaces as CONFLICT', async () => {

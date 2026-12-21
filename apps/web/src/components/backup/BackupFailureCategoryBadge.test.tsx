@@ -21,6 +21,10 @@ const EN_COPY: Record<BackupFailureCategory, { label: string; hint: string }> = 
     label: 'Staging drive low on space',
     hint: 'The Hyper-V host ran out of room for the temporary copy it makes of each VM before uploading. Free up space on the volume named in the message, or move staging to a volume with more room (see the Hyper-V backup docs).',
   },
+  device_disk_low: {
+    label: 'Device low on disk space',
+    hint: "The device ran out of disk space for the backup's working files. Free up space on the drive named in the message. The next backup will resume.",
+  },
   agent: {
     label: 'Agent problem',
     hint: "The backup component on the device stopped unexpectedly. Update the agent and run the backup again. If it keeps happening, check the device's agent logs.",
@@ -51,6 +55,13 @@ describe('BackupFailureCategoryBadge (#11027)', () => {
     expect(badge.getAttribute('data-category')).toBe(category);
     expect(badge.textContent).toBe(EN_COPY[category].label);
     expect(badge.getAttribute('title')).toBe(EN_COPY[category].hint);
+  });
+
+  it.each(['staging_volume_low', 'device_disk_low'] as const)('uses the destructive tone for %s', category => {
+    render(<BackupFailureCategoryBadge category={category} />);
+    expect([...screen.getByTestId('backup-failure-category').classList]).toEqual(
+      expect.arrayContaining(['border-destructive/30', 'bg-destructive/10', 'text-destructive']),
+    );
   });
 
   it('keeps the hint out of the visible text unless showHint is set', () => {
@@ -161,6 +172,8 @@ describe('BackupFailureCategoryBadge agent restart (#13804)', () => {
 
   it('keeps the crash presentation for a helper that stopped on its own', () => {
     render(<BackupFailureCategoryBadge category="agent" cause="helper_stopped" />);
+    expect(screen.getByTestId('backup-failure-category').title)
+      .toBe('The session with the backup helper ended early. Check whether the device went to sleep, restarted or shut down. Keep it awake and on during the backup window and run the backup again.');
 
     expect(screen.getByTestId('backup-failure-category').textContent).toBe(EN_COPY.agent.label);
   });

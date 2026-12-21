@@ -263,7 +263,8 @@
       "running": "Running",
       "success": "Success",
       "failed": "Failed",
-      "partial": "Partial"
+      "partial": "Partial",
+      "skipped": "Skipped"
     }
   },
   "automationRunHistory": {
@@ -291,7 +292,9 @@
       "empty": "No per-device results recorded for this run."
     },
     "errors": {
-      "cancelRun": "Failed to cancel the run."
+      "cancelRun": "Failed to cancel the run.",
+      "load": "Couldn't load run history.",
+      "forbidden": "You don't have permission to view run history."
     },
     "actions": {
       "hideLogs": "Hide Logs",
@@ -303,7 +306,8 @@
       "cancelRunSuccess_one": "Cancelled — {{count}} execution stopped.",
       "cancelRunSuccess_other": "Cancelled — {{count}} executions stopped.",
       "uncancellableActions_one": "{{count}} action could not be stopped and may still be running on its own.",
-      "uncancellableActions_other": "{{count}} actions could not be stopped and may still be running on their own."
+      "uncancellableActions_other": "{{count}} actions could not be stopped and may still be running on their own.",
+      "loadMore": "Load more"
     },
     "timestamps": {
       "started": "Started: {{date}}",
@@ -312,7 +316,10 @@
     "title": "Run History",
     "summary": "{{shown}} of {{total}} runs",
     "filters": {
-      "allStatus": "All Status"
+      "allStatus": "All Status",
+      "allTriggers": "All triggers",
+      "trigger": "Trigger",
+      "triggerLoadedOnly": "The trigger filter covers the runs loaded so far. Load more to search older runs."
     },
     "status": {
       "success": "Success",
@@ -350,7 +357,40 @@
       "hide_other": "Hide command output ({{count}})",
       "label": "Command (action {{index}})",
       "truncated": "Output truncated — the full text is not kept in this view."
-    }
+    },
+    "skipReason": {
+      "no_target_devices": "No devices were targeted.",
+      "no_admitted_members": "The reviewed group has no admitted devices.",
+      "policy_inactive": "The configuration policy is not active.",
+      "all_devices_in_maintenance": "All target devices were in a maintenance window.",
+      "all_devices_covered": "Every target device already ran this automation within its quiet period."
+    },
+    "notAdmitted_one": "{{count}} proposal not admitted",
+    "notAdmitted_other": "{{count}} proposals not admitted",
+    "summaryMore": "Runs shown: {{shown}}. Older runs are available.",
+    "loading": "Loading…",
+    "noMatch": "No loaded runs have this status.",
+    "trigger": {
+      "label": "Trigger",
+      "daily": "daily {{time}}",
+      "schedule": "Schedule, {{when}}",
+      "scheduleBare": "Schedule",
+      "event": "Event",
+      "webhook": "Webhook",
+      "manual": "Manual",
+      "unknown": "Unknown trigger",
+      "eventType": {
+        "cameOnline": "Came online",
+        "wentOffline": "Went offline",
+        "enrolled": "Enrolled",
+        "alertTriggered": "Alert triggered",
+        "alertResolved": "Alert resolved"
+      }
+    },
+    "counters": "Covered {{covered}}, dropped {{dropped}} events in the last 7 days",
+    "countersUnavailable": "Drop counts are not available right now.",
+    "rateLimitWarning": "Events were dropped by the rate limit in the last day",
+    "rateLimitNote": "Event triggers are rate limited. Events over the limit are dropped and counted in the run history."
   },
   "automationsPage": {
     "fallback": {
@@ -740,7 +780,6 @@
       "selectedCount": "{{count}} group(s) selected",
       "dynamic": "Dynamic",
       "deviceCount": "{{count}} device(s)",
-      "refusedReason": "Unavailable as a run target: this group's rules match on fields a device reports about itself ({{fields}}).",
       "loading": "Loading device groups...",
       "loadFailed": "Could not load device groups.",
       "retry": "Retry",
@@ -1001,7 +1040,6 @@
       "macos": "macOS",
       "linux": "Linux"
     },
-    "summary": "{{shown}} of {{total}}",
     "headers": {
       "language": "Language",
       "category": "Category",
@@ -1010,14 +1048,22 @@
     },
     "empty": "No scripts found. Try adjusting your search or filters.",
     "actions": {
-      "runTitle": "Run script",
-      "editTitle": "Edit script",
-      "duplicateTitle": "Duplicate script",
-      "deleteTitle": "Delete script"
+      "duplicateTitle": "Duplicate script"
     },
-    "pagination": {
-      "showing": "Showing {{start}} to {{end}} of {{total}}",
-      "page": "Page {{page}} of {{total}}"
+    "bulk": {
+      "changeCategory": "Change category",
+      "deleteTitle": "Delete scripts",
+      "deleteMessage": "Delete the selected scripts ({{formatted}})? Scripts that cannot be deleted are skipped and named afterwards.",
+      "categoryTitle": "Change category",
+      "categoryMessage": "Set the category of the selected scripts ({{formatted}}).",
+      "categoryPlaceholder": "Choose or type a category",
+      "failed": "Could not change the scripts",
+      "codes": {
+        "NOT_FOUND": "Not found",
+        "SYSTEM_SCRIPT_READ_ONLY": "System scripts are read-only",
+        "PARTNER_WIDE_FORBIDDEN": "Needs permission for partner-wide scripts",
+        "ACTIVE_EXECUTIONS": "Has active executions"
+      }
     },
     "status": {
       "active": "Active",

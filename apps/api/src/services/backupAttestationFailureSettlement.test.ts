@@ -1,3 +1,5 @@
+const releaseProgress = vi.hoisted(() => vi.fn());
+vi.mock('./backupVerificationThrottle', () => ({ releaseVerificationProgress: releaseProgress }));
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
@@ -57,6 +59,7 @@ describe('settleVerificationsForFailedAttestation', () => {
     expect(count).toBe(1);
 
     const verificationUpdate = state.updates.find((u) => u.table === 'backup_verifications');
+    expect(verificationUpdate?.payload.filesVerified).toBe(0);
     expect(verificationUpdate?.payload.status).toBe('failed');
     expect(verificationUpdate?.payload.completedAt).toBeInstanceOf(Date);
     const where = sqlOf(verificationUpdate!.where);
@@ -73,6 +76,7 @@ describe('settleVerificationsForFailedAttestation', () => {
     ];
     await settleVerificationsForFailedAttestation('snap-row-1');
 
+    expect(releaseProgress).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111');
     const commandUpdate = state.updates.find((u) => u.table === 'device_commands');
     expect(commandUpdate?.payload.status).toBe('cancelled');
     const where = sqlOf(commandUpdate!.where);

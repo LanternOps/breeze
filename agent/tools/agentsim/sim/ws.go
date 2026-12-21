@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math/rand/v2"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -92,6 +93,30 @@ func (s *wsSession) setDrain(within time.Duration) {
 		return
 	}
 	s.drainSet, s.drainWith, s.drainEnds = true, within, nowFn().Add(within+drainHintGrace)
+}
+
+// parseDrainFrame mirrors internal/websocket/drain.go parseDrainHint, which is
+// unexported: reconnectWithinMs must be a present, non-negative JSON integer
+// (no null, string, boolean, fraction or exponent); setDrain clamps it.
+func parseDrainFrame(raw []byte) (time.Duration, bool) {
+	var msg struct {
+		ReconnectWithinMs json.RawMessage `json:"reconnectWithinMs"`
+	}
+	if json.Unmarshal(raw, &msg) != nil {
+		return 0, false
+	}
+	v := strings.TrimSpace(string(msg.ReconnectWithinMs))
+	if v == "" || (v[0] != '-' && (v[0] < '0' || v[0] > '9')) {
+		return 0, false
+	}
+	ms, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || ms < 0 {
+		return 0, false
+	}
+	if ms > agentws.MaxDrainWithin.Milliseconds() {
+		return agentws.MaxDrainWithin, true
+	}
+	return time.Duration(ms) * time.Millisecond, true
 }
 
 // takeDrain returns the live hint and clears it; -1 when there is none.
@@ -283,10 +308,22 @@ func (s *wsSession) handle(data []byte) {
 		s.agent.rec.WSFrame("unparseable")
 		return
 	}
+	if (probe.Type == "ack" || probe.Type == "error") && s.handleResultFrame(data) {
+		s.agent.rec.WSFrame(probe.Type)
+		return
+	}
 	switch {
 	case probe.Type == "ping":
 		s.agent.rec.WSFrame("ping")
 		_ = s.writeJSON(map[string]any{"type": "pong", "timestamp": time.Now().UnixMilli()})
+	case probe.Type == "drain":
+		// A draining API process (W5c, #14262) sends this before it closes
+		// the socket. Handled before the command case, as in client.go, so a
+		// drain frame is never run as a command.
+		s.agent.rec.WSFrame("drain")
+		if within, ok := parseDrainFrame(data); ok {
+			s.setDrain(within)
+		}
 	case probe.ID != "":
 		var cmd agentws.Command
 		if json.Unmarshal(data, &cmd) == nil {
@@ -318,5 +355,8 @@ func (s *wsSession) writeJSON(v any) error {
 // SendResult writes a command_result frame (client.go sets Type the same way).
 func (s *wsSession) SendResult(r agentws.CommandResult) error {
 	r.Type = "command_result"
+	// Recorded before the write, as the shipped agent does, so an ack that
+	// beats this goroutine back from the socket still finds its record.
+	s.agent.resends.record(r)
 	return s.writeJSON(r)
 }

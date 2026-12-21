@@ -24,6 +24,7 @@
  * proxy. Nothing here opens a system context.
  */
 
+import { intentionalSeedStop } from './backupSeedOutcome';
 import { and, eq, gt, ilike, inArray, isNotNull, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
 
 import {
@@ -170,7 +171,7 @@ function latestJobSubquery(orgIds: string[]) {
       rn: sql<number>`row_number() over (partition by ${backupJobs.deviceId} order by ${latestBackupRunWindowOrder})`.as('rn'),
     })
     .from(backupJobs)
-    .where(inArray(backupJobs.orgId, orgIds))
+    .where(and(inArray(backupJobs.orgId, orgIds), sql`NOT ${intentionalSeedStop()}`))
     .as('bh_latest_job');
 }
 
@@ -207,6 +208,37 @@ function latestSuccessSubquery(orgIds: string[]) {
       ),
     )
     .as('bh_last_success');
+}
+
+// Device-wide health and RPO use the same open selection. Never let a new
+// selection mask a stalled or older seed, or multiply the device's page rows.
+// Resolve grace only for open seeds, with the worker's org clamps on groups.
+export function openSeedSql(orgId: SQL, deviceId: SQL, now: Date) {
+  return sql<BackupHealthRow['seed']>`(
+    select jsonb_build_object(
+      'phase', s.phase, 'hold', s.hold, 'holdReason', s.hold_reason,
+      'filesInventoried', s.files_inventoried, 'bytesInventoried', s.bytes_inventoried,
+      'inventoryComplete', s.inventory_complete, 'filesCovered', s.files_covered,
+      'bytesCovered', s.bytes_covered, 'outstandingFiles', s.outstanding_files,
+      'unknownSubtrees', s.unknown_subtrees, 'liveRoots', s.live_roots,
+      'lastCheckpointAt', s.last_advance_at, 'stalled', s.hold is not distinct from 'stalled',
+      'overdue', ${now.toISOString()}::timestamptz >= s.opened_at + interval '24 hours' * coalesce((
+        select min(c.seed_overdue_grace_days) from backup_sla_configs c
+        where c.org_id = s.org_id and c.is_active and (
+          c.target_devices @> jsonb_build_array(s.device_id) or exists (
+            select 1 from device_group_memberships m
+            join device_groups g on g.id = m.group_id and g.org_id = s.org_id
+            where m.org_id = s.org_id and m.device_id = s.device_id
+              and c.target_groups @> jsonb_build_array(g.id)
+          )
+        )
+      ), 30)
+    )
+    from backup_seed_series s
+    where s.org_id = ${orgId} and s.device_id = ${deviceId} and s.closed_at is null
+    order by (s.hold is not distinct from 'stalled') desc, s.opened_at, s.id
+    limit 1
+  )`;
 }
 
 function buildBreezeLeg(
@@ -271,6 +303,7 @@ function buildBreezeLeg(
       computerName: devices.hostname,
       deviceRole: devices.deviceRole,
       deviceStatus: devices.status,
+      seed: openSeedSql(sql`${devices.orgId}`, sql`${devices.id}`, opts.now ?? new Date()).as('seed'),
       jobStatus: sql<BackupJobStatus | null>`${latest.status}`.as('jobStatus'),
       lastSessionAt: sql<Date | null>`coalesce(${latest.startedAt}, ${latest.createdAt})`.as('lastSessionAt'),
       // D-06: a restorable run that never stamped completed_at still happened.
@@ -286,6 +319,8 @@ function buildBreezeLeg(
         where bv.org_id = ${devices.orgId}
           and bv.device_id = ${devices.id}
           and bv.verification_type = 'test_restore'
+          and not exists (select 1 from backup_jobs j where j.org_id = bv.org_id
+            and j.id = bv.backup_job_id and j.status = 'checkpointed')
           and coalesce(bv.details->>'simulated', 'false') <> 'true'
       )`.as('lastTestRestoreAt'),
       lastTestRestoreStatus: sql<string | null>`(
@@ -294,6 +329,8 @@ function buildBreezeLeg(
         where bv.org_id = ${devices.orgId}
           and bv.device_id = ${devices.id}
           and bv.verification_type = 'test_restore'
+          and not exists (select 1 from backup_jobs j where j.org_id = bv.org_id
+            and j.id = bv.backup_job_id and j.status = 'checkpointed')
           and coalesce(bv.details->>'simulated', 'false') <> 'true'
         order by coalesce(bv.completed_at, bv.started_at) desc nulls last
         limit 1
@@ -408,6 +445,7 @@ async function attachHistory(rows: BackupHealthRow[], now: Date): Promise<void> 
           .where(
             and(
               inArray(backupJobs.deviceId, deviceIds),
+              sql`NOT ${intentionalSeedStop()}`,
               // ISO string, never a Date object, inside a raw fragment.
               sql`coalesce(${backupJobs.startedAt}, ${backupJobs.createdAt}) >= ${windowStart}::date`,
             ),
@@ -632,8 +670,8 @@ export async function getFirstPartyCoverageForDevices(
   orgId: string,
   deviceIds: string[],
   opts: { now?: Date } = {},
-): Promise<Map<string, { covered: boolean; health: BackupHealth; status: ExternalBackupStatus; lastSuccessAt: string | null }>> {
-  const out = new Map<string, { covered: boolean; health: BackupHealth; status: ExternalBackupStatus; lastSuccessAt: string | null }>();
+): Promise<Map<string, { seeding?: boolean; covered: boolean; health: BackupHealth; status: ExternalBackupStatus; lastSuccessAt: string | null }>> {
+  const out = new Map<string, { seeding?: boolean; covered: boolean; health: BackupHealth; status: ExternalBackupStatus; lastSuccessAt: string | null }>();
   if (deviceIds.length === 0) return out;
 
   const latest = latestJobSubquery([orgId]);
@@ -641,6 +679,7 @@ export async function getFirstPartyCoverageForDevices(
   const rows = await db
     .select({
       deviceId: devices.id,
+      seed: openSeedSql(sql`${devices.orgId}`, sql`${devices.id}`, opts.now ?? new Date()).as('seed'),
       jobStatus: sql<BackupJobStatus | null>`${latest.status}`.as('jobStatus'),
       lastSuccessAt: sql<Date | null>`coalesce(${success.completedAt}, ${success.startedAt})`.as('lastSuccessAt'),
       errorsCount: latest.errorCount,
@@ -663,6 +702,7 @@ export async function getFirstPartyCoverageForDevices(
         computerName: null,
         deviceRole: null,
         deviceStatus: 'offline',
+        seed: row.seed,
         jobStatus: row.jobStatus,
         lastSessionAt: null,
         lastSuccessAt: row.lastSuccessAt,
@@ -675,6 +715,7 @@ export async function getFirstPartyCoverageForDevices(
       { now },
     );
     out.set(row.deviceId, {
+      ...(projected.seed ? { seeding: true } : {}),
       covered: projected.covered,
       health: projected.health,
       status: projected.status,

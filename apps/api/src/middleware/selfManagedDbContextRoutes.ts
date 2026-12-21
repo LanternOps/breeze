@@ -1,3 +1,5 @@
+import { isUploadDirShared } from '../config/sharedStorage';
+
 // #1448 — routes that opt OUT of the auto request-transaction.
 //
 // The auth middlewares (auth.ts, portal/auth.ts) normally wrap the entire
@@ -25,9 +27,25 @@
 interface SelfManagedRoute {
   method: string;
   pattern: RegExp;
+  /** Applies only while this is true; otherwise the route keeps the request transaction. */
+  when?: () => boolean;
 }
 
+const UPLOAD_SESSION = String.raw`^\/api\/v1\/software\/catalog\/[^/]+\/versions\/uploads\/[^/]+`;
+
 const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
+  // Monitor test (#13656 W2b): the probe command goes through agent routing,
+  // which relays to the API process holding the agent's socket and waits up
+  // to its transport deadline for the answer. The relay refuses inside a held
+  // DB context (#1105), so the handler reads in short caller-scoped contexts
+  // and sends outside them.
+  { method: 'POST', pattern: /^\/api\/v1\/monitors\/[0-9a-f-]{36}\/test\/?$/i },
+  // #14253 — with a shared upload directory these take a Redis lock BEFORE any
+  // transaction opens and release it only AFTER the write has committed, so a
+  // second process never reads a stale bytesReceived (routes/softwareUploads.ts).
+  { method: 'PUT', pattern: new RegExp(`${UPLOAD_SESSION}\\/chunks\\/?$`), when: isUploadDirShared },
+  { method: 'POST', pattern: new RegExp(`${UPLOAD_SESSION}\\/complete\\/?$`), when: isUploadDirShared },
+  { method: 'DELETE', pattern: new RegExp(`${UPLOAD_SESSION}\\/?$`), when: isUploadDirShared },
   // Human override of a failed script review (#10954). The proposal claim, the
   // audit row and the execution rows must all COMMIT before any command is sent
   // (#7103: an agent can otherwise answer a row the result path cannot see).
@@ -63,6 +81,12 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   { method: 'POST', pattern: /^\/api\/v1\/google\/connection\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/unifi\/(?:connect|test)\/?$/ },
   { method: 'GET', pattern: /^\/api\/v1\/unifi\/hosts\/?$/ },
+  // UniFi key add and replace validate the key against UniFi first; the key
+  // test reads with it (#11808 W3). Rename, enable and delete need no call
+  // but share the PATCH path, so they open their own short context too.
+  { method: 'POST', pattern: /^\/api\/v1\/unifi\/keys\/?$/ },
+  { method: 'PATCH', pattern: /^\/api\/v1\/unifi\/keys\/[0-9a-f-]{36}\/?$/i },
+  { method: 'POST', pattern: /^\/api\/v1\/unifi\/keys\/[0-9a-f-]{36}\/test\/?$/i },
   { method: 'POST', pattern: /^\/api\/v1\/pax8\/integration\/test\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/integrations\/monitoring\/test\/?$/ },
   // Catalog image import downloads a caller-supplied URL between a short
@@ -114,6 +138,10 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // (and therefore pushes over the socket) and writes only an audit, which
   // manages its own context.
   { method: 'POST', pattern: /^\/api\/v1\/devices\/[^/]+\/filesystem\/system-cleanup\/list\/?$/ },
+  // OIDC device-move step-up owns short authorization reads around Redis work.
+  { method: 'GET', pattern: /^\/api\/v1\/sso\/step-up\/device-move\/options\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/sso\/step-up\/device-move\/start\/?$/ },
+  { method: 'GET', pattern: /^\/api\/v1\/sso\/step-up\/device-move\/result\/[a-f0-9]{64}\/?$/ },
   // Commit source changes and record the audit before enqueueing discovery.
   { method: 'POST', pattern: /^\/api\/v1\/tool-sources\/?$/ },
   { method: 'PATCH', pattern: /^\/api\/v1\/tool-sources\/[^/]+\/?$/ },
@@ -327,12 +355,16 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // of those would take a SECOND pooled connection while the request's sat
   // idle-in-transaction (#1105). The handlers hold no context of their own;
   // the service and the audit writer open and close theirs.
+  // The caller's standing (#8318 §9): one system read of the partner's
+  // technician-triage switch, for the nav.
+  { method: 'GET', pattern: /^\/api\/v1\/pre-assignment\/access\/?$/ },
   { method: 'GET', pattern: /^\/api\/v1\/pre-assignment\/devices\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/devices\/[^/]+\/assign\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/devices\/assign-bulk\/?$/ },
   // Incident actions: the switch write and the per-device expiry
   // transactions each open their own system context.
   { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/switch\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/technician-access\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/deploy-keys\/[^/]+\/expire-devices\/?$/ },
   // Deploy keys (#8318 wave D-1). Mint and rotate create the holding org in
   // its own system context and then run one system transaction (holding-area
@@ -456,6 +488,12 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // call `deliver()` after it commits.
   { method: 'POST', pattern: /^\/api\/v1\/software\/(deployments|deploy)\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/software\/deployments\/[^/]+\/retry\/?$/ },
+  // #13183 — fleet deployment request create. Same reason, once per
+  // organization: each organization's rows are written in their own short
+  // withAuthDbAccessContext block (so one organization's failure rolls back
+  // only its rows) and its pushes go out after that block commits. Preview and
+  // the reads keep the ambient transaction.
+  { method: 'POST', pattern: /^\/api\/v1\/software\/deployment-requests\/?$/ },
   // #6597 — manual backup runs (single device and run-all). Each creates
   // backup_jobs rows and enqueues a dispatch the backup worker picks up on its
   // own connection within milliseconds. Under the ambient request transaction
@@ -467,6 +505,13 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // commits — the same shape as the #6849 patch-job route.
   { method: 'POST', pattern: /^\/api\/v1\/backup\/jobs\/run\/[^/]+\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/backup\/jobs\/run-all\/?$/ },
+  // #7947 W8a bulk cancel — same connection-hold reason as devices/bulk/site.
+  // runBulkItems cancels each job (status-guarded UPDATE, then the queued
+  // dispatch removal and the stop command) in its own short caller-scoped
+  // transaction, up to BACKUP_JOB_BULK_MAX. Under the ambient request
+  // transaction one pooled connection would sit idle-in-transaction for the
+  // whole batch (#1105). The handler reads nothing outside those transactions.
+  { method: 'POST', pattern: /^\/api\/v1\/backup\/jobs\/bulk\/?$/ },
   // On-demand MSSQL / Hyper-V backups. Each creates a backup_jobs row and
   // dispatches a backup write whose storage access is resolved at delivery,
   // on the delivery path's own connection: a helper that reports brokered
@@ -710,6 +755,10 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // writes the job row(s) in a short withAuthDbAccessContext block and
   // enqueues each one strictly after that block commits.
   { method: 'POST', pattern: /^\/api\/v1\/configuration-policies\/[^/]+\/patch-job\/?$/ },
+  // Bulk patch install (#13852 W6a2): the same shape for the patch jobs it
+  // writes, one per organization, each enqueued strictly after the block that
+  // wrote it commits.
+  { method: 'POST', pattern: /^\/api\/v1\/patches\/install\/?$/ },
   // #6593 — Gmail inbound connect. createGmailConnection reads the org + Google
   // Workspace credential in short withSystemDbAccessContext blocks, then makes a
   // domain-wide-delegation probe to Google (Gmail history + OpenID identity, a
@@ -800,6 +849,6 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
 export function isSelfManagedDbContextRoute(method: string, path: string): boolean {
   const upper = method.toUpperCase();
   return SELF_MANAGED_DB_CONTEXT_ROUTES.some(
-    (route) => route.method === upper && route.pattern.test(path)
+    (route) => route.method === upper && route.pattern.test(path) && (route.when?.() ?? true)
   );
 }

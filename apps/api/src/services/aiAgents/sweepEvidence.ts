@@ -63,6 +63,7 @@
  * `assembleSweepEvidence` is the pure core (fixture-testable, no DB) that
  * `loadSweepEvidence` wraps with the actual reads.
  */
+import { intentionalSeedStop } from '../backupSeedOutcome';
 import { sql } from 'drizzle-orm';
 
 import { AI_SWEEP_KINDS, type AiSweepKind } from '@breeze/shared';
@@ -449,7 +450,7 @@ async function loadFailedBackups(orgId: string): Promise<LoadedKind> {
       FROM backup_jobs bj
       JOIN devices d ON d.id = bj.device_id
       JOIN backup_configs bc ON bc.id = bj.config_id
-      WHERE bj.org_id = ${orgId}
+      WHERE bj.org_id = ${orgId} AND NOT ${intentionalSeedStop('bj')}
         AND d.org_id = ${orgId}
         AND bc.org_id = ${orgId}
         AND d.is_ephemeral = false

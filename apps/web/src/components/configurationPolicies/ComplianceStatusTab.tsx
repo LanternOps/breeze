@@ -5,6 +5,8 @@ import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { hasProbeLimitNotCollected } from "@/lib/complianceProbeLimit";
+import { DeviceCell } from "../shared/list";
+import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 type ComplianceRow = {
   id: string;
   configItemName: string | null;
@@ -14,6 +16,7 @@ type ComplianceRow = {
   lastCheckedAt: string | null;
   updatedAt: string | null;
   deviceHostname: string | null;
+  deviceDisplayName?: string | null;
 };
 type ComplianceOverall = {
   total: number;
@@ -248,7 +251,10 @@ export default function ComplianceStatusTab({
                     className="text-sm hover:bg-muted/30"
                   >
                     <td className="px-4 py-3 font-medium">
-                      {row.deviceHostname ?? row.deviceId}
+                      <DeviceCell
+                        device={{ id: row.deviceId, name: deviceDisplayLabel(row.deviceDisplayName, row.deviceHostname, row.deviceId) }}
+                        showOrg={false}
+                      />
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">
                       {row.configItemName ?? "—"}

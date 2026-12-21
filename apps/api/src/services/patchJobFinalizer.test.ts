@@ -9,7 +9,8 @@ vi.mock('../db', () => {
   // The finalizer wraps its own writes in a transaction when the caller did not
   // supply one; run the callback against the same doubles.
   db.transaction = vi.fn((fn: (tx: unknown) => unknown) => fn(db));
-  return { db };
+  // Reached only by a delivery the transport has started after its commit.
+  return { db, runAfterDbContextCommit: (_label: string, work: () => unknown) => { void work(); } };
 });
 
 vi.mock('../db/schema', () => ({
@@ -32,7 +33,7 @@ vi.mock('../db/schema', () => ({
     rebootRequired: 'patchJobResults.rebootRequired',
   },
   patches: { id: 'patches.id', externalId: 'patches.externalId' },
-  deviceCommands: { id: 'deviceCommands.id', deviceId: 'deviceCommands.deviceId' },
+  deviceCommands: { id: 'deviceCommands.id', deviceId: 'deviceCommands.deviceId', type: 'deviceCommands.type' },
 }));
 
 vi.mock('./patchRebootHandler', () => ({
@@ -42,6 +43,10 @@ vi.mock('./patchRebootHandler', () => ({
 
 vi.mock('./featureConfigResolver', () => ({
   checkDeviceMaintenanceWindow: vi.fn(),
+}));
+
+vi.mock('./patchRestartHold', () => ({
+  recordPatchRestartNotSent: vi.fn().mockResolvedValue(true),
 }));
 
 // Accumulates across the whole file: the registration happens ONCE at module
@@ -64,8 +69,10 @@ vi.mock('./patchAlerts', () => ({
 import { db } from '../db';
 import { patchJobResults, patchJobs } from '../db/schema';
 import { evaluateRebootPolicy, executeReboot } from './patchRebootHandler';
+import { captureException } from './sentry';
 import { checkDeviceMaintenanceWindow } from './featureConfigResolver';
 import { emitPatchJobFailureAlert } from './patchAlerts';
+import { recordPatchRestartNotSent } from './patchRestartHold';
 import {
   SUPERSEDED_ERROR_MESSAGE,
   checkAndFinalizeJob,
@@ -242,6 +249,8 @@ afterEach(() => {
 });
 
 describe('installPatchesClaimHold (#5128 §E predicate 3)', () => {
+  const HOLD_ROW = { id: 'cmd-1', deviceId: DEVICE, type: 'install_patches', payload: null, createdBy: null };
+
   it('registers itself as the install_patches claim-time hold at module load', () => {
     // Load-bearing: without this registration a queued install is delivered
     // straight into an active suppression window, and nothing reports it.
@@ -253,7 +262,8 @@ describe('installPatchesClaimHold (#5128 §E predicate 3)', () => {
       active: true,
       suppressPatching: true,
     } as any);
-    await expect(installPatchesClaimHold(DEVICE)).resolves.toBe(true);
+    await expect(installPatchesClaimHold(HOLD_ROW)).resolves.toBe(true);
+    expect(checkDeviceMaintenanceWindow).toHaveBeenLastCalledWith(DEVICE);
   });
 
   it('does not hold when the window is open but does not suppress patching', async () => {
@@ -261,7 +271,7 @@ describe('installPatchesClaimHold (#5128 §E predicate 3)', () => {
       active: true,
       suppressPatching: false,
     } as any);
-    await expect(installPatchesClaimHold(DEVICE)).resolves.toBe(false);
+    await expect(installPatchesClaimHold(HOLD_ROW)).resolves.toBe(false);
   });
 
   it('does not hold outside a maintenance window', async () => {
@@ -269,7 +279,7 @@ describe('installPatchesClaimHold (#5128 §E predicate 3)', () => {
       active: false,
       suppressPatching: true,
     } as any);
-    await expect(installPatchesClaimHold(DEVICE)).resolves.toBe(false);
+    await expect(installPatchesClaimHold(HOLD_ROW)).resolves.toBe(false);
   });
 });
 
@@ -672,6 +682,97 @@ describe('finalizePatchJobDevice — patch job failure alert (#5750 W04)', () =>
     expect(emitPatchJobFailureAlert).not.toHaveBeenCalled();
   });
 
+  // #13202: a restart the BitLocker policy kept from being sent (the agent is
+  // too old to suspend) is an expected outcome, not a fault: no exception, no
+  // tracker event. Any other refusal is still reported.
+  describe('#13202: a restart the BitLocker policy did not send', () => {
+    const rebootNeeded = () => {
+      vi.mocked(db.select)
+        .mockImplementationOnce(() => whereChain([]) as any)
+        .mockImplementationOnce(() => limitChain([]) as any);
+      vi.mocked(evaluateRebootPolicy).mockResolvedValue({
+        shouldReboot: true, reason: 'policy always', deferred: false, windowEndsAt: null,
+      } as any);
+    };
+    const finalize = () => finalizePatchJobDevice({
+      patchJobId: JOB,
+      deviceId: DEVICE,
+      commandId: COMMAND,
+      terminal: successResult(),
+      completedAt: new Date(),
+      source: { kind: 'synchronous', context: CONTEXT },
+    });
+
+    it('bitlocker_agent_too_old: finalises without throwing and reports nothing to the tracker', async () => {
+      rebootNeeded();
+      vi.mocked(executeReboot).mockResolvedValue({
+        success: false, error: 'agent too old', refusal: 'bitlocker_agent_too_old',
+      } as any);
+      await expect(finalize()).resolves.toEqual({ applied: true });
+      expect(executeReboot).toHaveBeenCalled();
+      expect(captureException).not.toHaveBeenCalled();
+    });
+
+    it('names the patch job on the restart it sends', async () => {
+      rebootNeeded();
+      await finalize();
+      expect(executeReboot).toHaveBeenCalledWith(DEVICE, 'policy always', expect.objectContaining({
+        expectedOrgId: 'org-1', patchJobId: JOB,
+      }));
+    });
+
+    // #14401: the worker keeps the immediate push.
+    it('does not ask for a deferred push for the callers outside a result', async () => {
+      rebootNeeded();
+      expect(await finalize()).toEqual({ applied: true });
+      expect(vi.mocked(executeReboot).mock.calls[0]![2]).not.toHaveProperty('deferDelivery');
+    });
+
+    // Task 3b.5: the job records why its restart was not sent.
+    it('bitlocker_agent_too_old: records the hold on the job with the versions', async () => {
+      rebootNeeded();
+      vi.mocked(executeReboot).mockResolvedValue({
+        success: false,
+        error: 'agent too old',
+        refusal: 'bitlocker_agent_too_old',
+        bitlockerAgent: { agentVersion: '0.130.0', minAgentVersion: '0.140.0' },
+      } as any);
+      await finalize();
+      expect(recordPatchRestartNotSent).toHaveBeenCalledTimes(1);
+      expect(recordPatchRestartNotSent).toHaveBeenCalledWith({
+        patchJobId: JOB,
+        deviceId: DEVICE,
+        orgId: 'org-1',
+        agentVersion: '0.130.0',
+        minAgentVersion: '0.140.0',
+      });
+    });
+
+    it('a failure to record the hold does not fail the finalize, and is reported', async () => {
+      rebootNeeded();
+      vi.mocked(executeReboot).mockResolvedValue({
+        success: false, error: 'agent too old', refusal: 'bitlocker_agent_too_old',
+      } as any);
+      vi.mocked(recordPatchRestartNotSent).mockRejectedValueOnce(new Error('deadlock detected'));
+      await expect(finalize()).resolves.toEqual({ applied: true });
+      expect(captureException).toHaveBeenCalledTimes(1);
+    });
+
+    it('any other refusal is still reported', async () => {
+      rebootNeeded();
+      vi.mocked(executeReboot).mockResolvedValue({ success: false, error: 'offline', refusal: 'device_offline' } as any);
+      await expect(finalize()).resolves.toEqual({ applied: true });
+      expect(captureException).toHaveBeenCalledTimes(1);
+      expect(recordPatchRestartNotSent).not.toHaveBeenCalled();
+    });
+
+    it('a restart that went out records no hold', async () => {
+      rebootNeeded();
+      await finalize();
+      expect(recordPatchRestartNotSent).not.toHaveBeenCalled();
+    });
+  });
+
   // #6910: winget "no applicable upgrade" (0x8A15002B) and a WUA update that
   // is no longer offered (superseded Defender definitions, KB2267602) come
   // back from the agent as status 'skipped'. They are not failures — no alert,
@@ -885,7 +986,7 @@ describe('deferred entry points', () => {
   it('finalizePatchDeviceForCommand resolves the device off the command row', async () => {
     vi.mocked(db.select)
       // deviceCommands lookup
-      .mockImplementationOnce(() => limitChain([{ deviceId: DEVICE }]) as any)
+      .mockImplementationOnce(() => limitChain([{ deviceId: DEVICE, type: 'install_patches' }]) as any)
       // existing rows
       .mockImplementationOnce(() => whereChain(queuedRows()) as any)
       .mockImplementationOnce(() => limitChain([{ orgId: 'org-1', targets: {} }]) as any)
@@ -899,6 +1000,24 @@ describe('deferred entry points', () => {
     });
 
     expect(result).toEqual({ applied: true });
+  });
+
+  // #13202: a patch job's restart (schedule_reboot) carries the job id too.
+  // Its timeout or cancel must never close the device's install out.
+  it('finalizePatchDeviceForCommand ignores a command that is not an install', async () => {
+    vi.mocked(db.select)
+      .mockImplementationOnce(() => limitChain([{ deviceId: DEVICE, type: 'schedule_reboot' }]) as any);
+
+    const result = await finalizePatchDeviceForCommand({
+      commandId: COMMAND,
+      payload: { patchJobId: JOB },
+      terminal: { kind: 'timeout', message: 'no response from agent' },
+      completedAt: new Date(),
+    });
+
+    expect(result).toEqual({ applied: false });
+    expect(db.select).toHaveBeenCalledTimes(1);
+    expect(db.update).not.toHaveBeenCalled();
   });
 
   it('finalizePatchDeviceForCommand is a no-op for a payload with no patchJobId', async () => {
@@ -943,6 +1062,53 @@ describe('deferred entry points', () => {
 
     expect(updates).toHaveLength(0);
     expect(inserts).toHaveLength(0);
+  });
+
+  describe('the restart a command result queues (#14401)', () => {
+    const resultThatOwesARestart = () => {
+      vi.mocked(db.select)
+        .mockImplementationOnce(() => whereChain(queuedRows()) as any)
+        .mockImplementationOnce(() => limitChain([{ orgId: 'org-1', targets: {} }]) as any)
+        .mockImplementationOnce(() => whereChain([]) as any)
+        .mockImplementationOnce(() => limitChain([]) as any);
+      vi.mocked(evaluateRebootPolicy).mockResolvedValue({
+        shouldReboot: true, reason: 'policy always', deferred: false, windowEndsAt: null,
+      } as any);
+      return handleInstallPatchesResult({
+        agentId: 'agent-1',
+        command: { id: COMMAND, payload: { patchJobId: JOB } } as any,
+        commandId: COMMAND,
+        result: { status: 'completed', exitCode: 0 } as any,
+        resolvedDeviceId: DEVICE,
+        stdout: JSON.stringify({ success: true, installedCount: 1, failedCount: 0, rebootRequired: true, results: [] }),
+      });
+    };
+    const rebootDelivers = (pushed: unknown) => {
+      const deliver = vi.fn(async () => pushed);
+      vi.mocked(executeReboot).mockResolvedValue({ success: true, delayMinutes: 15, deliver } as any);
+      return deliver;
+    };
+
+    it('is handed to the transport to push, not pushed here', async () => {
+      const deliver = rebootDelivers({ ok: true, delivery: 'delivered' });
+      const outcome = await resultThatOwesARestart();
+      expect(executeReboot).toHaveBeenCalledWith(DEVICE, 'policy always', expect.objectContaining({ deferDelivery: true }));
+      expect(deliver).not.toHaveBeenCalled();
+      if (outcome?.kind !== 'afterCommit') throw new Error('no delivery was returned');
+      await outcome.run();
+      expect(deliver).toHaveBeenCalledTimes(1);
+      expect(captureException).not.toHaveBeenCalled();
+    });
+
+    it('is reported when the claim refuses it at the push, as when it was pushed here', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      rebootDelivers({ ok: true, delivery: 'cancelled', cancelReason: 'requester_inactive' });
+      const outcome = await resultThatOwesARestart();
+      if (outcome?.kind !== 'afterCommit') throw new Error('no delivery was returned');
+      await outcome.run();
+      await vi.waitFor(() => expect(captureException).toHaveBeenCalledTimes(1));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(`reboot dispatch failed for device ${DEVICE}`));
+    });
   });
 
   it('handleInstallPatchesResult finalises the device the transport resolved', async () => {
