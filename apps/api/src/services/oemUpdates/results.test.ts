@@ -831,6 +831,15 @@ describe('applyOemUpdateResult: the device restarted after the run started (#147
     expect(requestOemRebootDecision).toHaveBeenCalledWith({ commandId: COMMAND_ID, deviceId: DEVICE_ID, orgId: ORG_ID });
   });
 
+  it('a Run now result ahead of the socket too: heartbeats have stopped, so the last one cannot say', async () => {
+    whenFinished();
+    heartbeat(new Date('2027-01-20T01:47:00.000Z'), new Date('2026-12-20T00:00:00.000Z'));
+    await applied(needsReboot);
+    expect(executeReboot).not.toHaveBeenCalled();
+    expect(state.updates[0]!.rebootPendingSince).toEqual(STARTED);
+    expect(requestOemRebootDecision).toHaveBeenCalledTimes(1);
+  });
+
   it('the clock is never before the run was queued, whatever the two clocks say', async () => {
     scheduled();
     // The sweep reads whose restart it is from the newest run queued at or before the clock.

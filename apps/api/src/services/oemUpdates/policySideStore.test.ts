@@ -383,6 +383,10 @@ describe('oemPolicySide: notRunReason', () => {
     expect(side(settings, vendor).notRunReason ?? null).toBeNull();
   });
 
+  it('Never restart on HP, when BIOS is all it is asked for: that needs a restart there too', () => {
+    expect(side({ reboot: 'never' }, { categories: { bios: true } }, 'hp')).toMatchObject({ linkEnabled: false, notRunReason: 'restart_never' });
+  });
+
   it('none for HP, which runs under both', () => {
     expect(side({ reboot: 'never', ...hours(1) }, {}, 'hp')).toMatchObject({ linkEnabled: true });
     expect(side({ reboot: 'never', ...hours(1) }, {}, 'hp').notRunReason ?? null).toBeNull();

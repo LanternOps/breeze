@@ -1368,6 +1368,7 @@
         "rebootNeverHelp": "Senza un riavvio gestito da Breeze, gli aggiornamenti di BIOS e firmware vengono saltati.",
         "restartNeverVendorRestartsItself": "Con questa scelta gli aggiornamenti {{vendor}} non vengono eseguiti. Lo strumento {{vendor}} riavvia il dispositivo da solo quando nessuno ha effettuato l'accesso.",
         "restartOvernightVendorRestartsItself": "Gli aggiornamenti {{vendor}} riavviano il dispositivo entro la finestra. Quando nessuno ha effettuato l'accesso, lo strumento {{vendor}} lo riavvia pochi minuti dopo l'installazione, senza il conto alla rovescia.",
+        "windowTooShortForVendor": "Questa finestra è troppo breve per gli aggiornamenti {{vendor}}, quindi non ne verrà eseguito nessuno. Imposta una finestra di almeno {{hours}} ore.",
         "weeks": {
           "first": "Prima",
           "second": "Seconda",

@@ -1368,6 +1368,7 @@
         "rebootNeverHelp": "Sin un reinicio controlado por Breeze, se omiten las actualizaciones de BIOS y firmware.",
         "restartNeverVendorRestartsItself": "Con esta opción no se ejecutan las actualizaciones de {{vendor}}. La herramienta de {{vendor}} reinicia el dispositivo por su cuenta cuando nadie tiene la sesión iniciada.",
         "restartOvernightVendorRestartsItself": "Las actualizaciones de {{vendor}} reinician el dispositivo dentro de la ventana. Cuando nadie tiene la sesión iniciada, la herramienta de {{vendor}} lo reinicia pocos minutos después de la instalación, sin la cuenta regresiva.",
+        "windowTooShortForVendor": "Esta ventana es demasiado corta para las actualizaciones de {{vendor}}, por lo que no se ejecutará ninguna. Configure una ventana de al menos {{hours}} horas.",
         "weeks": {
           "first": "Primera",
           "second": "Segunda",

@@ -13,7 +13,9 @@
  *
  * Uptime is what ends it: a device whose check-ins show a boot after the clock
  * started, on two ticks running, has rebooted, whoever did it. The agent's verification report and a clean
- * result end it too (`results.ts`).
+ * result end it too (`results.ts`). Between a reconnect and the first heartbeat the
+ * uptime is from before the reconnect, and a restart then would be a second one, so the
+ * tick leaves that device alone (#14713).
  *
  * Reboots only a policy's own: the run that started the clock was scheduled, the
  * policy still runs that vendor, and it says `overnight`. A Run Now keeps the tech's
@@ -25,6 +27,7 @@ import { deviceCommands, deviceOemUpdateStatus, devices, organizations, partners
 import { executeReboot, resolveRebootPlan } from '../patchRebootHandler';
 import { captureException } from '../sentry';
 import { notParkedDeviceCondition } from '../unassignedPool/selectorPredicate';
+import { powerReportedAtField, uptimePredatesReconnect, type BootReadingRow } from './bootReading';
 import {
   effectiveTimezoneFrom,
   maintenanceAllowsRun,
@@ -50,15 +53,13 @@ const ASKED_TONIGHT_STATUSES = ['pending', 'sent', 'completed', 'failed', 'timeo
 /** Two readings of the boot time this close agree. */
 const BOOT_AGREEMENT_MS = 5 * 60_000;
 
-type OwedRow = DeviceTimezoneFields & {
+type OwedRow = DeviceTimezoneFields & BootReadingRow & {
   deviceId: string;
   orgId: string;
   partnerId: string;
   lane: OemLane | null;
   deviceStatus: string;
   agentVersion: string | null;
-  lastSeenAt: Date | null;
-  uptimeSeconds: number | null;
   rebootPendingSince: Date | null;
   rebootScheduledAt: Date | null;
 };
@@ -82,6 +83,7 @@ function loadPage(after: string | null): Promise<OwedRow[]> {
       agentVersion: devices.agentVersion,
       lastSeenAt: devices.lastSeenAt,
       uptimeSeconds: devices.uptimeSeconds,
+      powerReportedAt: powerReportedAtField,
       rebootPendingSince: deviceOemUpdateStatus.rebootPendingSince,
       rebootScheduledAt: devices.rebootScheduledAt,
       siteTimezone: sites.timezone,
@@ -261,6 +263,9 @@ export async function runOemRebootSweep(now: Date): Promise<void> {
 
     const stillOwed: OwedRow[] = [];
     for (const row of page) {
+      // Reconnected, with no heartbeat since: it may have restarted, and the uptime
+      // cannot say. Neither cleared nor rebooted until a later tick can tell.
+      if (uptimePredatesReconnect(row)) continue;
       const evidence = bootEvidence(row);
       if (evidence === 'none') {
         stillOwed.push(row);

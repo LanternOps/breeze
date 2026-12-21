@@ -1368,6 +1368,7 @@
         "rebootNeverHelp": "Ohne einen von Breeze gesteuerten Neustart werden BIOS- und Firmware-Updates übersprungen.",
         "restartNeverVendorRestartsItself": "{{vendor}}-Updates werden bei dieser Auswahl nicht ausgeführt. Das {{vendor}}-Tool startet ein Gerät selbst neu, wenn niemand angemeldet ist.",
         "restartOvernightVendorRestartsItself": "{{vendor}}-Updates starten das Gerät innerhalb des Fensters neu. Wenn niemand angemeldet ist, startet das {{vendor}}-Tool es wenige Minuten nach der Installation selbst neu, ohne den Countdown.",
+        "windowTooShortForVendor": "Dieses Fenster ist zu kurz für {{vendor}}-Updates, daher werden keine ausgeführt. Stellen Sie das Fenster auf mindestens {{hours}} Stunden ein.",
         "weeks": {
           "first": "Erste",
           "second": "Zweite",

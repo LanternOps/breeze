@@ -40,7 +40,7 @@ import {
   dispatchOemObserve,
   observeLaneForRunNow,
 } from '../../services/oemUpdates/observe';
-import { oemPolicySide } from '../../services/oemUpdates/policySide';
+import { oemPolicySide, type OemPolicySide } from '../../services/oemUpdates/policySide';
 import { resolveOemUpdatesLinkForDevice } from '../../services/oemUpdates/resolver';
 import { isCategoryOpen, SHIPPED_OEM_LANES, type GateState } from '../../services/oemUpdates/toolManifest';
 import { trustDenyBody } from '../../services/partnerTrust';
@@ -331,7 +331,7 @@ async function offeredLane(device: {
  * few hours around a window, accepted so a page load never takes a second pooled
  * connection for the partner read.
  */
-async function policySide(device: { id: string; enrolledAt: Date | null }, lane: OemLane | null, now: Date) {
+async function policySide(device: { id: string; enrolledAt: Date | null }, lane: OemLane | null, now: Date): Promise<OemPolicySide> {
   const deviceId = device.id;
   const unmanaged = { linkEnabled: false, occurrence: null };
   if (!lane) return unmanaged;
@@ -403,15 +403,20 @@ oemUpdatesRoutes.get(
       : NO_GATES;
 
     const now = new Date();
-    const displayState = deriveOemDisplayState({
-      status: row ?? null,
-      ...(await policySide(device, lane, now)),
-      now,
-    });
+    const side = await policySide(device, lane, now);
+    const displayState = deriveOemDisplayState({ status: row ?? null, ...side, now });
 
     // The occurrence key and the attempt count only feed the state above.
     const { occurrenceKey: _occurrenceKey, attempts: _attempts, ...status } = row ?? { occurrenceKey: null, attempts: 0 };
-    return c.json({ displayState, lane, observe: offered?.observe ?? false, status: row ? status : null, gates });
+    return c.json({
+      displayState,
+      lane,
+      observe: offered?.observe ?? false,
+      status: row ? status : null,
+      gates,
+      // Why an assigned policy runs nothing here, so "not managed" need not read as "no policy".
+      notRunReason: side.notRunReason ?? null,
+    });
   },
 );
 

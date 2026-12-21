@@ -22,6 +22,7 @@ import {
   hasUnsupportedBlockedUpdateIds,
   OEM_CATEGORIES,
   OEM_LANES,
+  oemWindowTooShort,
   resolveEffectiveTimezone,
   type OemCategory,
   type OemLane,
@@ -97,6 +98,8 @@ export type ScheduledRunRefusal =
   | 'vendor_disabled'
   | 'blocked_ids_unsupported'
   | 'no_open_categories'
+  /** No run of this lane fits: the policy's window, or tonight's when a clock change shortens it. */
+  | 'window_too_short'
   | 'not_in_window'
   | 'past_not_after'
   | 'offset_not_reached'
@@ -164,13 +167,17 @@ export function decideScheduledRun(
   const requestedCategories = OEM_CATEGORIES.filter((category) => vendor.categories[category] === true);
   const rebootControlled = settings.reboot === 'overnight';
   if (!hasSendableCategory(settings, lane, deviceId)) return refused('no_open_categories');
+  // By the schedule's hours, whatever tonight's clock does, so that the policy editor and
+  // the device page are right on every night when they say this window runs none.
+  if (oemWindowTooShort(lane, settings.schedule.windowHours)) return refused('window_too_short');
 
   const occurrence = occurrenceOf(link);
   if (!occurrence.inWindow) return refused('not_in_window');
-  const notAfter = notAfterFor(occurrence.windowEnd, occurrence.windowMinutes);
+  const notAfter = notAfterFor(occurrence.windowEnd, occurrence.windowMinutes, lane);
+  if (notAfter.getTime() <= occurrence.windowStart.getTime()) return refused('window_too_short');
   if (now.getTime() >= notAfter.getTime()) return refused('past_not_after');
   const startsAt = occurrence.windowStart.getTime()
-    + stableOffsetMinutes(deviceId, occurrence.windowMinutes) * MINUTE_MS;
+    + stableOffsetMinutes(deviceId, occurrence.windowMinutes, lane) * MINUTE_MS;
   if (now.getTime() < startsAt) return refused('offset_not_reached');
 
   if (status.occurrenceKey === occurrence.occurrenceKey) {

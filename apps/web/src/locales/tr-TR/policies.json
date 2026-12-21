@@ -1368,6 +1368,7 @@
         "rebootNeverHelp": "Breeze'in kontrol ettiği bir yeniden başlatma olmadan BIOS ve bellenim güncellemeleri atlanır.",
         "restartNeverVendorRestartsItself": "Bu seçimle {{vendor}} güncellemeleri çalıştırılmaz. {{vendor}} aracı, oturum açmış kimse yokken cihazı kendiliğinden yeniden başlatır.",
         "restartOvernightVendorRestartsItself": "{{vendor}} güncellemeleri cihazı pencere içinde yeniden başlatır. Oturum açmış kimse yokken {{vendor}} aracı, cihazı kurulumdan birkaç dakika sonra geri sayım olmadan yeniden başlatır.",
+        "windowTooShortForVendor": "Bu pencere {{vendor}} güncellemeleri için çok kısa, bu nedenle hiçbiri çalıştırılmaz. Pencereyi en az {{hours}} saat olarak ayarlayın.",
         "weeks": {
           "first": "Birinci",
           "second": "İkinci",

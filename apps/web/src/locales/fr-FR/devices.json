@@ -5290,6 +5290,8 @@
       "failing": "La dernière exécution ne s’est pas terminée. Voir ci-dessous la marche à suivre.",
       "notSupported": "L’outil du constructeur ne prend pas en charge ce modèle.",
       "notManaged": "Aucune politique ne planifie ici les mises à jour du constructeur. Vous pouvez toujours les exécuter à la demande.",
+      "notManagedRestartNever": "La politique attribuée n’exécute pas les mises à jour {{vendor}}, car elle est réglée sur Ne jamais redémarrer. Vous pouvez toujours les exécuter à la demande.",
+      "notManagedWindowTooShort": "La politique attribuée n’exécute pas les mises à jour {{vendor}}, car sa fenêtre dure moins de {{hours}} heures. Vous pouvez toujours les exécuter à la demande.",
       "notOffered": "Les mises à jour du constructeur ne sont pas disponibles sur cet appareil pour le moment.",
       "waitingForReboot": "Les mises à jour sont installées et prennent effet après le prochain redémarrage.",
       "rebootOverdue": "Un redémarrage est en attente depuis plus de trois jours."

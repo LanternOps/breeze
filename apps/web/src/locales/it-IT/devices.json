@@ -5290,6 +5290,8 @@
       "failing": "L'ultima esecuzione non è terminata. Vedi sotto cosa fare.",
       "notSupported": "Lo strumento del produttore non supporta questo modello.",
       "notManaged": "Nessun criterio pianifica qui gli aggiornamenti del produttore. Puoi comunque eseguirli su richiesta.",
+      "notManagedRestartNever": "Il criterio assegnato non esegue gli aggiornamenti {{vendor}}, perché è impostato su Non riavviare mai. Puoi comunque eseguirli su richiesta.",
+      "notManagedWindowTooShort": "Il criterio assegnato non esegue gli aggiornamenti {{vendor}}, perché la sua finestra dura meno di {{hours}} ore. Puoi comunque eseguirli su richiesta.",
       "notOffered": "Al momento gli aggiornamenti del produttore non sono disponibili su questo dispositivo.",
       "waitingForReboot": "Gli aggiornamenti sono installati e diventano effettivi dopo il prossimo riavvio.",
       "rebootOverdue": "Un riavvio è in attesa da più di tre giorni."

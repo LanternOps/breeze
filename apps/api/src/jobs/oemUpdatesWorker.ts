@@ -22,6 +22,9 @@
  *     again at the seam, so with them closed nothing reaches a device.
  *  5. Overdue alerts (`overdueSweep.ts`), last: a page never holds up a run.
  *
+ * The queue also runs `reboot-decision` jobs (`rebootWhenFinished.ts`): the restart of a
+ * Run now whose result came in ahead of the first heartbeat after a reconnect.
+ *
  * With the flag off, nothing armed and nothing owed, a tick is a few small reads. With
  * the flag on, the policy-side stage also reads every fleet device, 500 a page, and
  * writes only the rows that changed.
@@ -47,6 +50,7 @@ import {
   type OemPolicySideRefreshTarget,
 } from '../services/oemUpdates/policySideRefreshTrigger';
 import { runOemRebootSweep } from '../services/oemUpdates/rebootSweep';
+import { settleRebootWhenFinished, type OemRebootDecision } from '../services/oemUpdates/rebootWhenFinished';
 import { runOemReleaseSweep } from '../services/oemUpdates/releaseSweep';
 import { resolveOemUpdatesLinkForDevice } from '../services/oemUpdates/resolver';
 import { getBullMQConnection } from '../services/redis';
@@ -310,11 +314,18 @@ export async function runOemUpdatesTick(now: Date = new Date()): Promise<void> {
 
 type TickJobData = { type: 'tick' };
 type PolicySideRefreshJobData = { type: 'policy-side-refresh' } & OemPolicySideRefreshTarget;
-type OemUpdatesJobData = TickJobData | PolicySideRefreshJobData;
+type RebootDecisionJobData = { type: 'reboot-decision'; tries: number } & OemRebootDecision;
+type OemUpdatesJobData = TickJobData | PolicySideRefreshJobData | RebootDecisionJobData;
 
 const POLICY_SIDE_JOB = 'policy-side-refresh';
 /** Long enough to fold a burst of policy edits into one refresh, short enough to read as immediate. */
 const POLICY_SIDE_DELAY_MS = 5_000;
+
+const REBOOT_DECISION_JOB = 'reboot-decision';
+/** Two heartbeats. */
+const REBOOT_DECISION_DELAY_MS = 2 * 60_000;
+/** Half an hour in all: a device silent for longer keeps reading as waiting for a restart. */
+const REBOOT_DECISION_MAX_TRIES = 15;
 
 let queue: Queue | null = null;
 let worker: Worker<OemUpdatesJobData> | null = null;
@@ -359,8 +370,40 @@ async function runPolicySideRefreshJob(data: PolicySideRefreshJobData): Promise<
   }
 }
 
+/**
+ * Decides a Run now's restart once a heartbeat has followed its result (#14713). Never
+ * throws: a decision that cannot be queued leaves the device waiting for a restart.
+ */
+export async function requestOemRebootDecision(run: OemRebootDecision, tries = 0): Promise<void> {
+  try {
+    await getQueue().add(REBOOT_DECISION_JOB, { type: REBOOT_DECISION_JOB, ...run, tries }, {
+      delay: REBOOT_DECISION_DELAY_MS,
+      jobId: `oem-reboot-decision-${run.commandId}-${tries}`,
+      attempts: 3,
+      backoff: { type: 'exponential', delay: 5_000 },
+      removeOnComplete: true,
+      removeOnFail: { count: 20 },
+    });
+  } catch (error) {
+    console.error(`[OemUpdates] could not queue the restart decision for device ${run.deviceId}; it keeps waiting for a restart:`, error);
+    captureException(error instanceof Error ? error : new Error(String(error)), undefined, {
+      worker: 'oemUpdatesWorker',
+      stage: 'reboot decision enqueue',
+      org_id: run.orgId,
+    });
+  }
+}
+
+async function runRebootDecisionJob({ commandId, deviceId, orgId, tries }: RebootDecisionJobData): Promise<void> {
+  const run = { commandId, deviceId, orgId };
+  if (await settleRebootWhenFinished(run) === 'settled') return;
+  if (tries + 1 < REBOOT_DECISION_MAX_TRIES) return requestOemRebootDecision(run, tries + 1);
+  console.warn('[OemUpdates] no heartbeat since a run finished, so no restart was queued; the device keeps waiting for one', run);
+}
+
 async function processJob(job: Job<OemUpdatesJobData>): Promise<void> {
   if (job.name === POLICY_SIDE_JOB) return runPolicySideRefreshJob(job.data as PolicySideRefreshJobData);
+  if (job.name === REBOOT_DECISION_JOB) return runRebootDecisionJob(job.data as RebootDecisionJobData);
   return runOemUpdatesTick();
 }
 

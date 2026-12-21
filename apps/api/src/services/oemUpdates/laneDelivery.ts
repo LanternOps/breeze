@@ -38,6 +38,7 @@ import {
   agentSupportsOemUpdates,
   OEM_LANES,
   oemCategoryNeedsRestartControl,
+  oemWindowTooShort,
   type OemCategory,
   type OemLane,
   type OemOutcome,
@@ -134,6 +135,8 @@ function deliveredClasses(row: LaneDeliveryRow, link: ResolvedOemUpdatesLink | u
 
   const vendor = link.settings.vendors[lane];
   if (!vendor?.enabled) return delivered;
+  // No run is sent in a window this short (#14713), whatever an earlier one delivered.
+  if (oemWindowTooShort(lane, link.settings.schedule.windowHours)) return delivered;
   if (laneDisabledByKillSwitch(lane) || !isLaneOpen(lane, { deviceId })) return delivered;
   if (!agentSupportsOemUpdates(row.agentVersion)) return delivered;
 

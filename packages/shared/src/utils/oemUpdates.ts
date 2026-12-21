@@ -111,6 +111,37 @@ export function oemLaneNeedsRestartControlForEveryCategory(lane: OemLane): boole
   return OEM_CATEGORIES.every((category) => oemCategoryNeedsRestartControl(lane, category));
 }
 
+/**
+ * How long before its window closes a scheduled run must have started, on a lane whose
+ * vendor tool restarts the device by itself (Dell; decision 2026-12-21, #14713): the
+ * 110 minutes the agent allows one run (`maxRunDuration`, agent/internal/oemupdates/
+ * runner.go), plus 10 for the tool to restart the device afterwards. A shared test
+ * reads the agent's figure and fails when the two part.
+ */
+export const OEM_VENDOR_RESTART_RESERVE_MINUTES = 120;
+
+/** The shortest maintenance window, in whole hours, that leaves this lane any time to start a run. */
+export function oemMinWindowHours(lane: OemLane): number {
+  return oemLaneNeedsRestartControlForEveryCategory(lane)
+    ? Math.floor(OEM_VENDOR_RESTART_RESERVE_MINUTES / 60) + 1
+    : 1;
+}
+
+/** Whether a policy's window is too short for this lane, so that none of its scheduled runs is sent. */
+export function oemWindowTooShort(lane: OemLane, windowHours: number): boolean {
+  return windowHours < oemMinWindowHours(lane);
+}
+
+/**
+ * Why a policy that turns a lane on sends its devices no run, when no date and no gate
+ * would change that:
+ * - `restart_never`: Restart is "Never restart", and every category it asks for needs a
+ *   restart Breeze controls.
+ * - `window_too_short`: see `oemMinWindowHours`.
+ */
+export const OEM_NOT_RUN_REASONS = ['restart_never', 'window_too_short'] as const;
+export type OemNotRunReason = (typeof OEM_NOT_RUN_REASONS)[number];
+
 export const OEM_OUTCOMES = [
   'success',
   'success_reboot_required',

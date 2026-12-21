@@ -50,6 +50,7 @@ function row(over: Record<string, unknown> = {}) {
     rebootPendingSince: STARTED,
     createdAt: new Date(STARTED.getTime() - 2_000),
     executedAt: STARTED,
+    completedAt: new Date('2027-01-20T01:53:00.000Z'),
     lastSeenAt: BEAT,
     // Restarted at 01:50.
     uptimeSeconds: 5 * 60,
@@ -85,6 +86,13 @@ describe('settleRebootWhenFinished', () => {
     await expect(settleRebootWhenFinished(RUN)).resolves.toBe('no_heartbeat_yet');
     expect(executeReboot).not.toHaveBeenCalled();
     expect(state.updates).toEqual([]);
+  });
+
+  it('a heartbeat from before the result decides nothing either: the restart may have come after it', async () => {
+    const before = new Date('2027-01-20T01:47:00.000Z');
+    state.row = row({ uptimeSeconds: MONTH, lastSeenAt: before, powerReportedAt: new Date(before.getTime() + 40).toISOString() });
+    await expect(settleRebootWhenFinished(RUN)).resolves.toBe('no_heartbeat_yet');
+    expect(executeReboot).not.toHaveBeenCalled();
   });
 
   it.each([

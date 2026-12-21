@@ -928,7 +928,7 @@ describe('decideScheduledRun: a Dell run starts only inside the nightly window',
   it.each([
     ['UTC', '01:00', 4],
     ['America/New_York', '22:00', 3],
-    ['Australia/Sydney', '00:30', 2],
+    ['Australia/Sydney', '00:30', 8],
   ] as const)('in %s, a %s window of %i hours', (timezone, windowStart, windowHours) => {
     const resolved = link(
       { schedule: { weekOfMonth: 'third', dayOfWeek: 'wed', windowStart, windowHours }, catchUpNights: 3 },
@@ -958,6 +958,8 @@ describe('decideScheduledRun: a Dell run starts only inside the nightly window',
       expect(now.getTime()).toBeLessThan(decision.notAfter.getTime());
       expect(decision.notAfter.getTime()).toBeLessThanOrEqual(decision.windowEnd.getTime());
       expect(inWindow(new Date(decision.notAfter.getTime() - 1))).toBe(true);
+      // #14713: every night, retries included, 110 minutes for the run and 10 for Dell's own restart.
+      expect(decision.windowEnd.getTime() - now.getTime()).toBeGreaterThan(120 * 60_000);
       starts.push(now);
       // The run fails: the next night retries (spec 4.2).
       status = {
