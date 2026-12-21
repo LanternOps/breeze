@@ -187,8 +187,16 @@ describe('POST /endpoint-messages/availability (#14587)', () => {
     expect(h.maybeEnabled).not.toHaveBeenCalled();
   });
 
-  it('is gated on the send permission', () => {
-    expect(permissionGateCalls.filter((c) => c[0] === 'endpoint_messages' && c[1] === 'send').length).toBeGreaterThanOrEqual(2);
+  it('asks only about the orgs of devices the caller can reach', async () => {
+    h.groups = [group(ORG_A, [1])];
+    h.denied = [{ deviceId: dev(2), orgId: ORG_B }];
+    await ask();
+    expect(h.resolveTargetsDetailed).toHaveBeenCalledWith(h.auth, { deviceIds: [dev(1), dev(2)] }, expect.anything());
+    expect(h.maybeEnabled).toHaveBeenCalledWith([ORG_A]);
+  });
+
+  it('carries its own send-permission gate beside the send route\'s', () => {
+    expect(permissionGateCalls.filter((c) => c[0] === 'endpoint_messages' && c[1] === 'send')).toHaveLength(2);
   });
 });
 
