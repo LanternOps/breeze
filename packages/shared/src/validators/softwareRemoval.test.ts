@@ -4,7 +4,9 @@ import {
   softwareRemovalRunSchema,
   softwareRemovalStopSchema,
   softwareRemovalListQuerySchema,
+  softwareRemovalSummarySchema,
 } from './softwareRemoval';
+import { softwareRemovalTitleKey } from '../constants/softwareRemoval';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const ids = (n: number) => Array.from({ length: n }, (_, i) => uuid(i + 1));
@@ -63,5 +65,26 @@ describe('softwareRemovalListQuerySchema', () => {
   it('accepts a query string shape', () => {
     expect(softwareRemovalListQuerySchema.safeParse({ name: 'x', vendor: 'v', orgId: uuid(1) }).success).toBe(true);
     expect(softwareRemovalListQuerySchema.safeParse({}).success).toBe(false);
+  });
+});
+
+describe('softwareRemovalSummarySchema (#8959 W3b)', () => {
+  const titles = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `App ${i}` }));
+  it('takes 1 to 200 titles', () => {
+    expect(softwareRemovalSummarySchema.safeParse({ titles: titles(200) }).success).toBe(true);
+    expect(softwareRemovalSummarySchema.safeParse({ titles: titles(201) }).success).toBe(false);
+    expect(softwareRemovalSummarySchema.safeParse({ titles: [] }).success).toBe(false);
+  });
+  it('rejects unknown keys on the request and on a title', () => {
+    expect(softwareRemovalSummarySchema.safeParse({ titles: titles(1), extra: 1 }).success).toBe(false);
+    expect(softwareRemovalSummarySchema.safeParse({ titles: [{ name: 'x', extra: 1 }] }).success).toBe(false);
+  });
+});
+
+describe('softwareRemovalTitleKey', () => {
+  it('lowercases name and vendor, and an absent vendor equals an empty one', () => {
+    expect(softwareRemovalTitleKey('Example App', 'Example')).toBe(softwareRemovalTitleKey('example app', 'EXAMPLE'));
+    expect(softwareRemovalTitleKey('Example App')).toBe(softwareRemovalTitleKey('Example App', ''));
+    expect(softwareRemovalTitleKey('Example App')).not.toBe(softwareRemovalTitleKey('Example App', 'Example'));
   });
 });

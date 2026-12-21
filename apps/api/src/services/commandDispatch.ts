@@ -13,6 +13,7 @@ import {
 } from './commandClaimEligibility';
 import { isTransientLockError, pgErrorCode } from '../utils/pgErrors';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
+import { syncOpenRemovalTargets } from './softwareRemoval/outcomes';
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
 import {
   commandIncarnationAcceptedForCallerCondition,
@@ -244,9 +245,10 @@ async function claimInSavepoint(
         ),
       )
       .returning({ id: deviceCommands.id });
-    return flipped.length > 0
-      ? { status: 'claimed', id: commandId, executedAt, agentId: candidate.deviceAgentId }
-      : { status: 'not_claimable', id: commandId };
+    if (flipped.length === 0) return { status: 'not_claimable', id: commandId };
+    // #8959 W3b: a claimed removal-run uninstall marks its run target running.
+    await syncOpenRemovalTargets(tx, [{ type: candidate.type, deviceId: candidate.deviceId, payload: candidate.payload }]);
+    return { status: 'claimed', id: commandId, executedAt, agentId: candidate.deviceAgentId };
   });
 }
 
@@ -321,8 +323,8 @@ export async function releaseClaimedCommandDelivery(
   /** Why delivery was deferred, kept on the row for the stale reaper to report. */
   deferral?: string,
 ): Promise<void> {
-  await withSystemDbAccessContext(() =>
-    db
+  await withSystemDbAccessContext(async () => {
+    const released = await db
       .update(deviceCommands)
       .set(
         deferral === undefined
@@ -335,8 +337,11 @@ export async function releaseClaimedCommandDelivery(
           eq(deviceCommands.status, 'sent'),
           eq(deviceCommands.executedAt, executedAt),
         ),
-      ),
-  );
+      )
+      .returning({ type: deviceCommands.type, deviceId: deviceCommands.deviceId, payload: deviceCommands.payload });
+    // #8959 W3b: a released removal-run uninstall puts its target back to queued.
+    await syncOpenRemovalTargets(db, released);
+  });
 }
 
 /**
@@ -360,8 +365,8 @@ export async function expireRefusedClaimedCommandDelivery(
   executedAt: Date,
   reason: string,
 ): Promise<void> {
-  await withSystemDbAccessContext(() =>
-    db
+  await withSystemDbAccessContext(async () => {
+    const released = await db
       .update(deviceCommands)
       .set({
         status: 'pending',
@@ -375,8 +380,11 @@ export async function expireRefusedClaimedCommandDelivery(
           eq(deviceCommands.status, 'sent'),
           eq(deviceCommands.executedAt, executedAt),
         ),
-      ),
-  );
+      )
+      .returning({ type: deviceCommands.type, deviceId: deviceCommands.deviceId, payload: deviceCommands.payload });
+    // #8959 W3b: the reaper expires it on its next pass; until then the target is queued.
+    await syncOpenRemovalTargets(db, released);
+  });
 }
 
 /**
@@ -664,6 +672,9 @@ export async function claimPendingCommandsForDevice(
         claimed.push(rows[0]);
       }
     }
+
+    // #8959 W3b: claimed removal-run uninstalls mark their run targets running.
+    if (claimed.length > 0) await syncOpenRemovalTargets(tx, claimed);
 
     return stripPamApplyDecidedByForClaim(claimed, capabilities);
   });

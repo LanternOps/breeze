@@ -94,6 +94,9 @@ vi.mock('./commandClaimEligibility', () => ({
   revalidateCommandForDelivery: revalidateCommandForDeliveryMock,
 }));
 
+const { syncOpenRemovalTargetsMock } = vi.hoisted(() => ({ syncOpenRemovalTargetsMock: vi.fn() }));
+vi.mock('./softwareRemoval/outcomes', () => ({ syncOpenRemovalTargets: syncOpenRemovalTargetsMock }));
+
 import { gt, inArray, isNull, notInArray, or } from 'drizzle-orm';
 
 import { db } from '../db';
@@ -204,6 +207,48 @@ describe('command dispatch helpers', () => {
       executedAt: new Date('2026-03-31T00:00:00Z'),
       agentId: 'agent-1',
     });
+  });
+
+  // #8959 W3b: a claimed removal-run uninstall marks its run target running,
+  // on the claim transaction (the helper contains its own failure).
+  it('the push claim hands a claimed command to the removal target sync', async () => {
+    const payload = { name: 'App', removalRunId: 'run-1' };
+    stubSingleClaimCandidate({ type: 'software_uninstall', payload });
+    vi.mocked(db.update).mockReturnValue({
+      set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'cmd-1' }]) }) }),
+    } as any);
+
+    await claimPendingCommandForDelivery('cmd-1', new Date('2026-03-31T00:00:00Z'));
+
+    expect(syncOpenRemovalTargetsMock).toHaveBeenCalledWith(db, [{ type: 'software_uninstall', deviceId: 'dev-1', payload }]);
+  });
+
+  it('the push claim marks nothing when the flip claimed nothing', async () => {
+    stubSingleClaimCandidate({ type: 'software_uninstall', payload: { removalRunId: 'run-1' } });
+    vi.mocked(db.update).mockReturnValue({
+      set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([]) }) }),
+    } as any);
+
+    await claimPendingCommandForDelivery('cmd-1', new Date('2026-03-31T00:00:00Z'));
+
+    expect(syncOpenRemovalTargetsMock).not.toHaveBeenCalled();
+  });
+
+  it('the batch claim hands the claimed rows to the removal target sync, on its transaction', async () => {
+    const claimedRow = { id: 'cmd-1', deviceId: 'dev-1', type: 'software_uninstall', payload: { removalRunId: 'run-1' }, status: 'sent' };
+    const tx = {
+      select: selectChain([{ id: 'cmd-1', deviceId: 'dev-1', status: 'pending', createdAt: new Date('2026-03-31T00:00:00Z') }]),
+      update: vi.fn().mockReturnValue({
+        set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([claimedRow]) }) }),
+      }),
+    };
+    vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(tx));
+
+    await claimPendingCommandsForDevice(
+      { deviceId: 'dev-1', agentId: 'agent-1', installIncarnation: 1 }, 10, 'agent', undefined, { peripheralPolicyProtocolVersion: 2 },
+    );
+
+    expect(syncOpenRemovalTargetsMock).toHaveBeenCalledWith(tx, [claimedRow]);
   });
 
   // #8318 §6.4: an in-place F3 re-enroll changes the device's agent_id without
@@ -435,7 +480,7 @@ describe('command dispatch helpers', () => {
   });
 
   it('expires a refused claim so no heartbeat claims it again and the reaper reports why', async () => {
-    const where = vi.fn().mockResolvedValue(undefined);
+    const where = vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([]) });
     const set = vi.fn().mockReturnValue({ where });
     vi.mocked(db.update).mockReturnValue({ set } as any);
     const claimedAt = new Date('2026-03-31T00:00:00Z');
@@ -467,7 +512,7 @@ describe('command dispatch helpers', () => {
   });
 
   it('releases a claimed command back to pending state', async () => {
-    const where = vi.fn().mockResolvedValue(undefined);
+    const where = vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([]) });
     vi.mocked(db.update).mockReturnValue({
       set: vi.fn().mockReturnValue({
         where,
@@ -479,8 +524,22 @@ describe('command dispatch helpers', () => {
     expect(where).toHaveBeenCalledTimes(1);
   });
 
+  // #8959 W3b: a released (or refused) claim hands its row back to the removal
+  // target sync, so a target marked running at claim returns to queued.
+  it('a release and a refused-claim expiry hand the released row to the removal target sync', async () => {
+    const released = [{ type: 'software_uninstall', deviceId: 'dev-1', payload: { removalRunId: 'run-1' } }];
+    vi.mocked(db.update).mockReturnValue({
+      set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue(released) }) }),
+    } as any);
+
+    await releaseClaimedCommandDelivery('cmd-1', new Date('2026-03-31T00:00:00Z'));
+    expect(syncOpenRemovalTargetsMock).toHaveBeenLastCalledWith(db, released);
+    await expireRefusedClaimedCommandDelivery('cmd-1', new Date('2026-03-31T00:00:00Z'), 'refused');
+    expect(syncOpenRemovalTargetsMock).toHaveBeenCalledTimes(2);
+  });
+
   it('records why delivery was deferred when a released command carries a reason, and nothing otherwise', async () => {
-    const set = vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) });
+    const set = vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([]) }) });
     vi.mocked(db.update).mockReturnValue({ set } as any);
 
     await releaseClaimedCommandDelivery('cmd-1', new Date('2026-03-31T00:00:00Z'), 'index still being prepared');

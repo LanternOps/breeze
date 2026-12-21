@@ -22,6 +22,7 @@ import { patchProjection } from './patch';
 import { quarantineProjection } from './quarantine';
 import { securityStatusProjection } from './securityStatus';
 import { softwareProjection } from './software';
+import { softwareRemovalProjection } from './softwareRemoval';
 
 export interface DeviceListProjectionFilterField {
   /**
@@ -139,6 +140,7 @@ export interface DeviceListProjection {
 
 export const DEVICE_LIST_PROJECTIONS: Readonly<Record<string, DeviceListProjection>> = Object.freeze({
   software: softwareProjection,
+  softwareRemoval: softwareRemovalProjection,
   patch: patchProjection,
   quarantine: quarantineProjection,
   admission: admissionProjection,

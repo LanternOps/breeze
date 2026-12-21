@@ -15,6 +15,8 @@ const {
   mockScheduleSoftwareComplianceCheck,
   mockRecordSoftwarePolicyAudit,
   mockRecordSoftwareRemediationDecision,
+  mockSettleRemovalTarget,
+  mockCaptureException,
 } = vi.hoisted(() => {
   const mockLimit = vi.fn();
   const mockWhere = vi.fn().mockReturnValue({ limit: mockLimit });
@@ -40,6 +42,8 @@ const {
     mockScheduleSoftwareComplianceCheck: vi.fn().mockResolvedValue('job-123'),
     mockRecordSoftwarePolicyAudit: vi.fn().mockResolvedValue(undefined),
     mockRecordSoftwareRemediationDecision: vi.fn(),
+    mockSettleRemovalTarget: vi.fn().mockResolvedValue(true),
+    mockCaptureException: vi.fn(),
   };
 });
 
@@ -50,7 +54,18 @@ const {
 vi.mock('../../db', () => ({ runOutsideDbContext: vi.fn((fn) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  withDbTransactionIfHeld: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   db: dbMock }));
+
+vi.mock('../../services/softwareRemoval/outcomes', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/softwareRemoval/outcomes')>()),
+  settleRemovalTarget: mockSettleRemovalTarget,
+}));
+
+vi.mock('../../services/sentry', () => ({
+  captureException: mockCaptureException,
+  captureMessage: vi.fn(),
+}));
 
 vi.mock('../../db/schema', () => ({
   softwarePolicies: { id: 'sp.id', orgId: 'sp.orgId', name: 'sp.name' },
@@ -206,6 +221,49 @@ describe('handleSoftwareRemediationCommandResult', () => {
     }
 
     expect(dbMock.select).not.toHaveBeenCalled();
+  });
+
+  // #8959 W3b (C4): a removal-run uninstall settles its run target first.
+  it('a removal-run result settles its target and reads no compliance row', async () => {
+    const RUN_ID = '00000000-0000-4000-8000-0000000000aa';
+    await handleSoftwareRemediationCommandResult(
+      makeCommand({ payload: { name: 'BadApp', version: '1.0.0', source: 'software_inventory', removalRunId: RUN_ID } }),
+      makeResult(),
+    );
+
+    expect(mockSettleRemovalTarget).toHaveBeenCalledWith(dbMock, { runId: RUN_ID, deviceId: DEVICE_ID });
+    expect(dbMock.select).not.toHaveBeenCalled();
+  });
+
+  it('a payload with removalRunId and policyId also updates the compliance row', async () => {
+    const RUN_ID = '00000000-0000-4000-8000-0000000000aa';
+    mockLimit.mockResolvedValueOnce([mockPolicy]).mockResolvedValueOnce([mockCompliance]);
+
+    await handleSoftwareRemediationCommandResult(
+      makeCommand({ payload: { name: 'BadApp', version: '1.0.0', source: 'software_inventory', removalRunId: RUN_ID, policyId: POLICY_ID } }),
+      makeResult(),
+    );
+
+    expect(mockSettleRemovalTarget).toHaveBeenCalledWith(dbMock, { runId: RUN_ID, deviceId: DEVICE_ID });
+    expect(mockSet).toHaveBeenCalledWith(expect.objectContaining({ remediationStatus: 'completed' }));
+  });
+
+  it('a failing target settle is reported and does not stop the compliance update', async () => {
+    const RUN_ID = '00000000-0000-4000-8000-0000000000aa';
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockSettleRemovalTarget.mockRejectedValueOnce(new Error('boom'));
+    mockLimit.mockResolvedValueOnce([mockPolicy]).mockResolvedValueOnce([mockCompliance]);
+    try {
+      await handleSoftwareRemediationCommandResult(
+        makeCommand({ payload: { name: 'BadApp', removalRunId: RUN_ID, policyId: POLICY_ID } }),
+        makeResult(),
+      );
+    } finally {
+      error.mockRestore();
+    }
+
+    expect(mockCaptureException).toHaveBeenCalled();
+    expect(mockSet).toHaveBeenCalledWith(expect.objectContaining({ remediationStatus: 'completed' }));
   });
 
   it('returns early when policyId is not a valid UUID', async () => {

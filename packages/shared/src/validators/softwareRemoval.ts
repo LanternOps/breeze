@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { SOFTWARE_REMOVAL_MAX_DEVICES, SOFTWARE_REMOVAL_STOP_MAX_RUNS } from '../constants/softwareRemoval';
+import { SOFTWARE_REMOVAL_SUMMARY_MAX_TITLES } from '../constants/softwareRemoval';
 
 const titleFields = {
   orgId: z.string().uuid().optional(),
@@ -29,7 +30,19 @@ export const softwareRemovalStopSchema = z
 /** Query-string shape for listing runs of one title. */
 export const softwareRemovalListQuerySchema = z.object(titleFields);
 
+/** One page of inventory titles whose removal progress the row shows. */
+export const softwareRemovalSummarySchema = z
+  .object({
+    orgId: z.string().uuid().optional(),
+    titles: z
+      .array(z.object({ name: titleFields.name, vendor: titleFields.vendor }).strict())
+      .min(1)
+      .max(SOFTWARE_REMOVAL_SUMMARY_MAX_TITLES),
+  })
+  .strict();
+
 export type SoftwareRemovalPreviewInput = z.infer<typeof softwareRemovalPreviewSchema>;
 export type SoftwareRemovalRunInput = z.infer<typeof softwareRemovalRunSchema>;
 export type SoftwareRemovalStopInput = z.infer<typeof softwareRemovalStopSchema>;
 export type SoftwareRemovalListQuery = z.infer<typeof softwareRemovalListQuerySchema>;
+export type SoftwareRemovalSummaryInput = z.infer<typeof softwareRemovalSummarySchema>;

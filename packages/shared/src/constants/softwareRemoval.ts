@@ -12,6 +12,8 @@ export const SOFTWARE_REMOVAL_SAMPLE_SIZE = 10;
 export const KEEP_REMOVING_MAX_TITLES = 100;
 /** Runs one stop request may name. */
 export const SOFTWARE_REMOVAL_STOP_MAX_RUNS = 100;
+/** Titles one removal summary request may name (one page of the inventory list). */
+export const SOFTWARE_REMOVAL_SUMMARY_MAX_TITLES = 200;
 
 /** Why a device with the title is not removed. */
 export const SOFTWARE_REMOVAL_SKIP_REASONS = [
@@ -42,3 +44,12 @@ export type SoftwareRemovalTargetStatus = typeof SOFTWARE_REMOVAL_TARGET_STATUSE
 
 export const SOFTWARE_REMOVAL_RUN_STATUSES = ['running', 'completed', 'stopped'] as const;
 export type SoftwareRemovalRunStatus = typeof SOFTWARE_REMOVAL_RUN_STATUSES[number];
+
+/**
+ * The key of one title in a removal summary: name and vendor, lowercased, as
+ * the inventory groups applications. An absent vendor and an empty one are the
+ * same title.
+ */
+export function softwareRemovalTitleKey(name: string, vendor?: string | null): string {
+  return `${name.trim().toLowerCase()}\u0001${(vendor ?? '').trim().toLowerCase()}`;
+}

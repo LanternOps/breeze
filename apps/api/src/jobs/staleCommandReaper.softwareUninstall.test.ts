@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { updateMock, settleMock, captureExceptionMock, txIfHeldMock } = vi.hoisted(() => ({
+const { updateMock, settleMock, settleRemovalMock, captureExceptionMock, txIfHeldMock } = vi.hoisted(() => ({
   updateMock: vi.fn(),
+  settleRemovalMock: vi.fn(),
   settleMock: vi.fn(),
   captureExceptionMock: vi.fn(),
   txIfHeldMock: vi.fn(),
@@ -30,6 +31,12 @@ vi.mock('../services/sentry', () => ({
 
 vi.mock('../routes/agents/helpers', () => ({
   settleSoftwareUninstallWithoutResult: (...args: unknown[]) => settleMock(...(args as [])),
+}));
+
+vi.mock('../services/softwareRemoval/outcomes', () => ({
+  removalRunIdFromPayload: (payload: Record<string, unknown> | null) =>
+    typeof payload?.removalRunId === 'string' ? payload.removalRunId : null,
+  settleRemovalTarget: (...args: unknown[]) => settleRemovalMock(...(args as [])),
 }));
 
 import { db } from '../db';
@@ -112,5 +119,46 @@ describe('staleCommandReaper software_uninstall outcome (#14640 W1)', () => {
   it('does not touch compliance rows for other command types', async () => {
     await timedOut({ commandType: 'software_install' });
     expect(settleMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('staleCommandReaper removal-run outcome (#8959 W3b)', () => {
+  const RUN_ID = '00000000-0000-4000-8000-0000000000ee';
+  const RUN_PAYLOAD = { name: 'Unwanted App', version: '1.0', source: 'software_inventory', removalRunId: RUN_ID };
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    updateMock.mockReturnValue({ set: () => ({ where: () => Promise.resolve([]) }) });
+    settleMock.mockResolvedValue(true);
+    settleRemovalMock.mockResolvedValue(true);
+    txIfHeldMock.mockImplementation((fn: () => Promise<unknown>) => fn());
+  });
+
+  it('an expired run command settles its target from the reaped row, in a savepoint', async () => {
+    await timedOut({ kind: 'expired', payload: RUN_PAYLOAD });
+    expect(settleRemovalMock).toHaveBeenCalledWith(db, { runId: RUN_ID, deviceId: DEVICE_ID });
+    expect(txIfHeldMock).toHaveBeenCalled();
+    expect(settleMock).not.toHaveBeenCalled();
+  });
+
+  it('a timed-out run command settles its target too', async () => {
+    await timedOut({ payload: RUN_PAYLOAD });
+    expect(settleRemovalMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('a target settle failure is contained and reported', async () => {
+    settleRemovalMock.mockRejectedValueOnce(new Error('db down'));
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await expect(timedOut({ payload: RUN_PAYLOAD })).resolves.toBeUndefined();
+    } finally {
+      err.mockRestore();
+    }
+    expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('a run command with no device id is left alone', async () => {
+    await timedOut({ payload: RUN_PAYLOAD, deviceId: null });
+    expect(settleRemovalMock).not.toHaveBeenCalled();
   });
 });
