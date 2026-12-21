@@ -29,6 +29,16 @@
  * writer that changes counters takes the run lock, so concurrent results for
  * one run serialize and each recount sees the others.
  *
+ * A target belongs to its run's organization; its device may not stay there.
+ * Every hook that finds targets by device touches a target only while the
+ * device is still in the run's organization (the devices row is read under
+ * the caller's context). A device that moved away or is gone closes its open
+ * target as `cancelled` with REMOVAL_TARGET_DEVICE_LEFT_REASON: from the move's
+ * own cancel of its pending commands, from the reaper's timeout, or from the
+ * repair pass below. Nothing the device reports after it left (a result, an
+ * inventory report) judges the old organization's run. An `uninstalled`
+ * target stays `uninstalled`: the uninstall ran while the device was there.
+ *
  * A settle that fails is caught by its caller and logged. The stale command
  * reaper's `removalTargets` pass (repairRemovalTargets) re-derives any open
  * target that no longer matches its commands, so a lost settle is repaired on
@@ -39,6 +49,9 @@ import type { SoftwareRemovalTargetStatus } from '@breeze/shared';
 import { db, withDbTransaction } from '../../db';
 import { redactOptionalSecretText } from '../secretRedaction';
 import { captureException } from '../sentry';
+
+/** The reason on an open target whose device left the run's organization. */
+export const REMOVAL_TARGET_DEVICE_LEFT_REASON = 'The device is no longer in this organization';
 
 /** The stored agent reason is cut to this many characters. */
 export const REMOVAL_RESULT_SUMMARY_MAX = 500;
@@ -172,8 +185,8 @@ export async function settleRemovalTarget(
   executor: Executor,
   input: { runId: string; deviceId: string },
 ): Promise<boolean> {
-  const [run] = rows<{ id: string }>(await executor.execute(sql`
-    SELECT id FROM software_removal_runs WHERE id = ${input.runId}::uuid FOR UPDATE`));
+  const [run] = rows<{ id: string; org_id: string }>(await executor.execute(sql`
+    SELECT id, org_id FROM software_removal_runs WHERE id = ${input.runId}::uuid FOR UPDATE`));
   if (!run) return false;
 
   const [target] = rows<{ status: SoftwareRemovalTargetStatus; versions: string[] | null; result_summary: string | null }>(
@@ -184,6 +197,23 @@ export async function settleRemovalTarget(
       FOR UPDATE`),
   );
   if (!target || !COMMAND_SETTLEABLE_STATUSES.includes(target.status)) return false;
+
+  // A device no longer in the run's organization closes an open target; its
+  // commands' later outcomes are not the old organization's to record.
+  const [owned] = rows<{ ok: number }>(await executor.execute(sql`
+    SELECT 1 AS ok FROM devices WHERE id = ${input.deviceId}::uuid AND org_id = ${run.org_id}::uuid`));
+  if (!owned) {
+    if (target.status !== 'queued' && target.status !== 'running') return false;
+    await executor.execute(sql`
+      UPDATE software_removal_run_targets SET
+        status = 'cancelled',
+        result_summary = ${REMOVAL_TARGET_DEVICE_LEFT_REASON},
+        completed_at = now()
+      WHERE run_id = ${input.runId}::uuid AND target_device_uuid = ${input.deviceId}::uuid
+        AND status IN ('queued', 'running')`);
+    await recountRemovalRun(executor, input.runId);
+    return true;
+  }
 
   const commands = rows<RemovalCommandState>(await executor.execute(sql`
     SELECT status, result
@@ -274,7 +304,8 @@ export async function syncOpenRemovalTargets(
           FROM (VALUES ${values}) AS v(run_id, device_id)
         ) n
         WHERE t.run_id = n.run_id AND t.target_device_uuid = n.device_id
-          AND t.status IN ('queued', 'running') AND t.status IS DISTINCT FROM n.status`);
+          AND t.status IN ('queued', 'running') AND t.status IS DISTINCT FROM n.status
+          AND EXISTS (SELECT 1 FROM devices d WHERE d.id = t.target_device_uuid AND d.org_id = t.org_id)`);
     });
   } catch (err) {
     console.error('[softwareRemoval] could not sync open removal targets with their commands', {
@@ -309,6 +340,9 @@ export async function settleRemovalTargetsFromInventory(
       WHERE target_device_uuid = ${deviceId}::uuid AND status = 'uninstalled'
         AND (completed_at IS NULL OR completed_at <= ${observed}::timestamptz)
     )
+      -- Only the device's current organization's runs: a report sent after a
+      -- move is the new owner's and never judges an earlier organization's run.
+      AND EXISTS (SELECT 1 FROM devices d WHERE d.id = ${deviceId}::uuid AND d.org_id = r.org_id)
     ORDER BY r.id
     FOR UPDATE OF r`)).map((r) => r.run_id);
   if (runIds.length === 0) return 0;
@@ -329,6 +363,7 @@ export async function settleRemovalTargetsFromInventory(
       AND t.status = 'uninstalled'
       AND (t.completed_at IS NULL OR t.completed_at <= ${observed}::timestamptz)
       AND t.run_id IN (${ids})
+      AND EXISTS (SELECT 1 FROM devices d WHERE d.id = t.target_device_uuid AND d.org_id = r.org_id)
     RETURNING t.run_id`));
   for (const runId of new Set(moved.map((m) => m.run_id))) await recountRemovalRun(executor, runId);
   return moved.length;
@@ -365,8 +400,11 @@ export const REMOVAL_TARGET_REPAIR_BATCH = 100;
  * Reaper pass (`removalTargets`): re-derive every open target (`queued` or
  * `running`) that no longer matches its run's commands on its device: none of
  * them can still run, or the running mark disagrees with whether one is
- * claimed. That only happens when a settle or claim sync failed and was
- * logged, so in a healthy system this reads nothing. Each target settles in its
+ * claimed. That happens when a settle or claim sync failed and was logged, or
+ * when the device left the run's organization with a claimed command (a result
+ * it sends afterwards is not the run's to record, so the target is closed with
+ * REMOVAL_TARGET_DEVICE_LEFT_REASON instead). In a healthy system this reads
+ * nothing. Each target settles in its
  * own savepoint with the catch outside, so one failure does not cost the rest.
  * Runs in the reaper's system context. Returns the number of targets changed.
  */
@@ -381,10 +419,16 @@ export async function repairRemovalTargets(limit = REMOVAL_TARGET_REPAIR_BATCH):
     SELECT t.run_id, t.target_device_uuid AS device_id
     FROM software_removal_run_targets t
     WHERE t.status IN ('queued', 'running')
-      AND EXISTS (${uninstall(`'pending', 'sent', 'completed', 'failed', 'cancelled'`)})
       AND (
-        NOT EXISTS (${uninstall(`'pending', 'sent'`)})
-        OR (t.status = 'running') <> EXISTS (${uninstall(`'sent'`)})
+        -- Its device left the run's organization: settle closes it.
+        NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = t.target_device_uuid AND d.org_id = t.org_id)
+        OR (
+          EXISTS (${uninstall(`'pending', 'sent', 'completed', 'failed', 'cancelled'`)})
+          AND (
+            NOT EXISTS (${uninstall(`'pending', 'sent'`)})
+            OR (t.status = 'running') <> EXISTS (${uninstall(`'sent'`)})
+          )
+        )
       )
     ORDER BY t.run_id, t.target_device_uuid
     LIMIT ${limit}`));

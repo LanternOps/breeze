@@ -35,7 +35,8 @@ import { claimPendingCommandForDelivery, releaseClaimedCommandDelivery } from '.
 import { clearPermissionCache } from '../../services/permissions';
 import { ingestSoftwareInventoryReport } from '../../services/softwareInventoryObservations';
 import { repairRemovalTargets, settleRemovalTarget } from '../../services/softwareRemoval/outcomes';
-import { createDevice, createSite, deviceAgentId, setupTestEnvironment, type TestEnvironment } from './db-utils';
+import { moveDeviceOrgInTransaction } from '../../services/deviceOrgMove/moveDeviceOrgInTransaction';
+import { createDevice, createOrganization, createSite, deviceAgentId, setupTestEnvironment, type TestEnvironment } from './db-utils';
 import { getTestDb } from './setup';
 
 const asSystem = <T>(fn: () => Promise<T>) => runOutsideDbContext(() => withSystemDbAccessContext(fn));
@@ -122,15 +123,18 @@ async function markSent(commandIds: string[]) {
 }
 
 /** Drive the real agent-socket handler with one command_result frame. */
-async function sendWsResult(f: Fixture, deviceId: string, commandId: string, body: Record<string, unknown>): Promise<void> {
+async function sendWsResult(
+  f: Fixture, deviceId: string, commandId: string, body: Record<string, unknown>,
+  owner: { orgId: string; siteId: string } = { orgId: f.orgId, siteId: f.env.site.id },
+): Promise<void> {
   const agentId = await deviceAgentId(deviceId);
   const ws = { send: () => {} } as unknown as Parameters<ReturnType<typeof createAgentWsHandlers>['onMessage']>[1];
   const handlers = createAgentWsHandlers(agentId, {
     agentId,
-    siteId: f.env.site.id,
+    siteId: owner.siteId,
     installIncarnation: 1,
     deviceId,
-    orgId: f.orgId,
+    orgId: owner.orgId,
     partnerId: f.env.partner.id,
   });
   await handlers.onOpen({}, ws);
@@ -669,5 +673,58 @@ describe('summary follow-ups', () => {
 
     await getTestDb().update(softwarePolicies).set({ isActive: true }).where(eq(softwarePolicies.orgId, f.orgId));
     expect((await summary([{ name: f.title, vendor: f.vendor }]))[key]!.keepRemoving).toBe(true);
+  });
+});
+
+describe('a device moved to another organization', () => {
+  const MOVED = 'The device is no longer in this organization';
+
+  async function moveAway(deviceId: string): Promise<{ orgId: string; siteId: string }> {
+    const target = await createOrganization({ partnerId: f.env.partner.id, name: `Moved to ${randomUUID().slice(0, 8)}` });
+    const site = await createSite({ orgId: target.id, name: 'Moved site' });
+    await withSystemDbAccessContext(() => db.transaction((tx) => moveDeviceOrgInTransaction(tx, {
+      deviceId, sourceOrgId: f.orgId, targetOrgId: target.id, targetSiteId: site.id,
+      targetOrgName: 'Moved to', deviceLinkGroupId: null, acceptCurrencyMismatch: false,
+      actor: { userId: f.env.user.id, allowedSiteIds: undefined }, stepUp: null, via: 'generic_move',
+    })));
+    return { orgId: target.id, siteId: site.id };
+  }
+
+  it('the new owner\'s complete inventory report does not judge the previous organization\'s run', async () => {
+    const runId = await uninstalledRun([f.one]);
+    const runBefore = await run(runId);
+    const targetBefore = await target(runId, f.one);
+    await moveAway(f.one);
+
+    expect((await ingest(f.one, report([{ name: 'Something Else' }]))).reasonCode).toBe('accepted_complete');
+    expect((await ingest(f.one, report([{ name: f.title, vendor: f.vendor }]))).reasonCode).toBe('accepted_complete');
+
+    expect(await target(runId, f.one)).toEqual(targetBefore);
+    expect(await run(runId)).toEqual(runBefore);
+  });
+
+  it('a queued target is closed by the move, with a plain reason', async () => {
+    const runId = await remove(f, [f.one, f.other]);
+    await moveAway(f.one);
+
+    expect(await target(runId, f.one)).toMatchObject({ status: 'cancelled', resultSummary: MOVED });
+    expect(await target(runId, f.other)).toMatchObject({ status: 'queued' });
+    expect(await run(runId)).toMatchObject({ status: 'running', devicesCancelled: 1, devicesRemoved: 0 });
+  });
+
+  it('a result the moved device sends for a running target never settles it; the reaper closes it with a plain reason', async () => {
+    const runId = await remove(f, [f.one]);
+    const [command] = await commandsOf(runId, f.one);
+    await markSent([command!.id]);
+    const owner = await moveAway(f.one);
+
+    const before = await target(runId, f.one);
+    await sendWsResult(f, f.one, command!.id, completed, owner);
+    expect(await target(runId, f.one)).toEqual(before);
+
+    await asSystem(() => repairRemovalTargets());
+
+    expect(await target(runId, f.one)).toMatchObject({ status: 'cancelled', resultSummary: MOVED });
+    expect(await run(runId)).toMatchObject({ status: 'completed', devicesRemoved: 0, devicesCancelled: 1 });
   });
 });
