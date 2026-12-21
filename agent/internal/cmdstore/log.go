@@ -2,7 +2,6 @@ package cmdstore
 
 import (
 	"bytes"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/breeze-rmm/agent/internal/atomicrename"
+	"github.com/google/uuid"
 )
 
 var castagnoli = crc32.MakeTable(crc32.Castagnoli)
@@ -295,10 +295,14 @@ func writeNewFile(path string, content []byte) error {
 	return errors.Join(err, f.Close())
 }
 
+// newRandomID returns a random (version 4) UUID in the only form the server
+// takes for a session id.
 func newRandomID() (string, error) {
-	var b [16]byte
-	if err := readRandom(b[:]); err != nil {
+	var id uuid.UUID
+	if err := readRandom(id[:]); err != nil {
 		return "", err
 	}
-	return hex.EncodeToString(b[:]), nil
+	id[6] = id[6]&0x0f | 0x40 // version 4
+	id[8] = id[8]&0x3f | 0x80 // RFC 9562 variant
+	return id.String(), nil
 }

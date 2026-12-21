@@ -294,3 +294,26 @@ func TestConcurrentAcceptAndDisownAgreeOnTheIdentity(t *testing.T) {
 		t.Fatal("the store never rotated")
 	}
 }
+
+// The server refuses a hello whose ids are not lower-case UUIDs with dashes:
+// packages/shared/src/validators/commandReconcile.ts.
+func TestIdentityIDsAreCanonicalUUIDs(t *testing.T) {
+	s, _ := smallStore(t, t.TempDir(), newClocks(), 1)
+	check := func(when string) {
+		t.Helper()
+		id := s.Identity()
+		for _, got := range append([]string{id.StoreID, id.SessionID}, id.Lineage...) {
+			if canonical, valid := canonicalID(got); !valid || canonical != got {
+				t.Errorf("%s: %q is not a canonical UUID", when, got)
+			}
+		}
+	}
+	check("new store")
+	old := s.Identity()
+	for range 2 {
+		_, err := s.Accept(newID(), "x")
+		must(t, err)
+	}
+	wantUnrelated(t, s.Identity(), old)
+	check("after a rotation")
+}
