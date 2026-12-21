@@ -15,7 +15,7 @@ func TestDirIs0700Files0600OwnedByProcessUser(t *testing.T) {
 	defer syscall.Umask(old)
 	root, c := t.TempDir(), newClocks()
 	s, _ := mustOpen(t, root, testAgent, c.options())
-	must(t, s.Accept(newID(), "x"))
+	accept(t, s, newID(), "x")
 	check := func() {
 		t.Helper()
 		dir := filepath.Join(root, dirName)
@@ -24,7 +24,7 @@ func TestDirIs0700Files0600OwnedByProcessUser(t *testing.T) {
 		if len(entries) != 3 {
 			t.Fatalf("store holds %v, want header, log and reserve", entries)
 		}
-		paths := map[string]os.FileMode{dir: 0o700}
+		paths := map[string]os.FileMode{dir: 0o700, filepath.Join(root, lockName): 0o600}
 		for _, e := range entries {
 			paths[filepath.Join(dir, e.Name())] = 0o600
 		}
@@ -44,7 +44,7 @@ func TestDirIs0700Files0600OwnedByProcessUser(t *testing.T) {
 	// Loosened from outside between two starts: tightened again at the next.
 	dir := filepath.Join(root, dirName)
 	must(t, os.Chmod(dir, 0o755))
-	for _, path := range []string{filepath.Join(dir, headerName), filepath.Join(dir, reserveName), logPath(t, root)} {
+	for _, path := range []string{filepath.Join(dir, headerName), filepath.Join(dir, reserveName), logPath(t, root), filepath.Join(root, lockName)} {
 		must(t, os.Chmod(path, 0o644))
 	}
 	mustOpen(t, root, testAgent, c.options())
@@ -82,6 +82,16 @@ func TestPermissionCheckFailureMeansNoStore(t *testing.T) {
 		must(t, os.Symlink(target, path))
 		if _, _, err := Open(root, testAgent, c.options()); !errors.Is(err, ErrNoDurableStore) {
 			t.Fatalf("Open = %v, want ErrNoDurableStore", err)
+		}
+	})
+	t.Run("the lock file is a link", func(t *testing.T) {
+		root, target := t.TempDir(), filepath.Join(t.TempDir(), "elsewhere")
+		must(t, os.Symlink(target, filepath.Join(root, lockName)))
+		if _, _, err := Open(root, testAgent, c.options()); !errors.Is(err, ErrNoDurableStore) {
+			t.Fatalf("Open = %v, want ErrNoDurableStore", err)
+		}
+		if _, err := os.Lstat(target); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("Open wrote through the link: %v", err)
 		}
 	})
 	t.Run("a store file belongs to another account", func(t *testing.T) {

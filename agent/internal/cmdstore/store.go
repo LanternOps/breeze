@@ -9,10 +9,15 @@
 //	accept-<n>.log  one checksummed line per state change; the highest n counts
 //	reserve         1 MiB held back for a full disk
 //
-// The store errs in one direction. It may forget that it can prove something,
-// and then it has a new store id and a new lineage; it never lacks an id it
-// accepted while keeping them. No clock decides anything but the expiry of
-// acknowledged lines.
+// Beside it, commands.lock keeps the store to one process at a time.
+//
+// The store errs in one direction. If it may lack a command it accepted, it has
+// a new store id and a new lineage, so that nothing is concluded from the gap.
+// The one exception is an acknowledged command: its line expires after a day or
+// past a count, and the store keeps its identity. The server has the result of
+// such a command and never asks about it again, so all that is lost is the
+// guard against an even later second delivery. Nothing else the store answers
+// depends on the wall clock.
 //
 // Nothing calls this package yet.
 package cmdstore
@@ -26,6 +31,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -51,6 +57,9 @@ var (
 	// one that cannot be made private, or a disk that cannot be written. The
 	// agent then works as it did without a store.
 	ErrNoDurableStore = errors.New("no durable command store")
+	// ErrInUse, always together with ErrNoDurableStore, means another process
+	// has the store open. Nothing on disk was changed.
+	ErrInUse = errors.New("another process uses the command store")
 	// ErrNotDurable means the state change is not on disk. A command whose
 	// Accept returned it must not run.
 	ErrNotDurable = errors.New("command store write is not durable")
@@ -62,6 +71,8 @@ var (
 	ErrInvalidCommand = errors.New("command cannot be recorded")
 
 	errClosed = errors.New("command store is closed")
+	// errFull means there is no room for another line that may not be dropped.
+	errFull = errors.New("command store is full")
 )
 
 // State is where a command is in its life on this agent.
@@ -81,7 +92,8 @@ type Entry struct {
 	// Type is empty for an id recorded without one: disowned, or finished
 	// after a rotation dropped its accepted line.
 	Type string
-	// DisownedFor is the reconcile request a disowned id is bound to.
+	// DisownedFor is the reconcile request a disowned id is bound to, in lower
+	// case.
 	DisownedFor string
 }
 
@@ -129,8 +141,10 @@ func defaultLimits() limits {
 
 // OpenReport names what Open found and did.
 type OpenReport struct {
-	Created           bool // there was no usable store, so a new one was started
-	Imported          int  // commands taken over from Options.Import
+	Created  bool // there was no usable store, so a new one was started
+	Imported int  // commands taken over from Options.Import
+	// TornTailTruncated means the end of the log could not be read. The store
+	// kept the rest, under a new store id and lineage.
 	TornTailTruncated bool
 	DamagedMovedAside bool
 	AgentChanged      bool // the store belonged to another agent id
@@ -186,15 +200,19 @@ func decodeHeader(raw []byte) (header, error) {
 	return h, nil
 }
 
-// Store is safe for concurrent use by one process. Its lock is held across the
-// disk write of a state change, so two deliveries of one id cannot both find
-// it absent.
+// Store is safe for concurrent use, by one process. mu is held across the disk
+// write of a state change, so two deliveries of one id cannot both find it
+// absent. Identity and Degraded do not take it.
 type Store struct {
 	dir     string
 	agentID string
 	now     func() time.Time
 	uptime  func() time.Duration
 	limits  limits
+	lock    *os.File // held while the store is open
+
+	identity atomic.Pointer[Identity]
+	degraded atomic.Bool // the last write failed, or the store is closed
 
 	mu        sync.Mutex
 	storeID   string
@@ -212,21 +230,21 @@ type Store struct {
 	compactAt      int64
 	reserveRetryAt int64
 
-	degraded bool
-	stuck    bool // see errStuck
-	closed   bool
+	stuck  bool // see errStuck
+	closed bool
 }
 
 var processStart = time.Now()
 
 // Open opens the store under root for agentID, or creates one, and appends a
 // new session to its lineage before it returns. A store that is damaged or
-// belongs to another agent id is moved aside. Every error is ErrNoDurableStore.
+// belongs to another agent id is moved aside. The store is locked against other
+// processes until Close. Every error is ErrNoDurableStore.
 func Open(root, agentID string, opts Options) (*Store, OpenReport, error) {
 	s, report, err := open(root, agentID, opts)
 	if err != nil {
-		if s != nil && s.log != nil {
-			_ = s.log.f.Close()
+		if s != nil {
+			_ = s.release()
 		}
 		return nil, report, fmt.Errorf("%w: %w", ErrNoDurableStore, err)
 	}
@@ -263,6 +281,15 @@ func open(root, agentID string, opts Options) (*Store, OpenReport, error) {
 	}
 	s.sessionID = sessionID
 
+	err = s.takeLock(root)
+	if errors.Is(err, os.ErrNotExist) { // no root yet, so nobody holds a lock in it
+		if err = s.secureDir(root); err == nil {
+			err = s.takeLock(root)
+		}
+	}
+	if err != nil {
+		return s, report, err
+	}
 	if err := s.secureDir(root); err != nil {
 		return s, report, err
 	}
@@ -292,12 +319,18 @@ func open(root, agentID string, opts Options) (*Store, OpenReport, error) {
 			return s, report, err
 		}
 	}
-	if err := s.appendSession(); err != nil {
-		return s, report, fmt.Errorf("record the new session: %w", err)
-	}
-	if loaded {
-		if err := s.compact(); err != nil && s.stuck {
-			return s, report, err
+	if report.TornTailTruncated {
+		if err := s.cutTail(); err != nil {
+			return s, report, fmt.Errorf("replace a log with an unreadable end: %w", err)
+		}
+	} else {
+		if err := s.appendSession(); err != nil {
+			return s, report, fmt.Errorf("record the new session: %w", err)
+		}
+		if loaded {
+			if err := s.compact(); err != nil && s.stuck {
+				return s, report, err
+			}
 		}
 	}
 	if report.Rotated, err = s.makeRoom(); err != nil && s.stuck {
@@ -380,9 +413,10 @@ func (s *Store) load(report *OpenReport) (bool, error) {
 		if p.head.StoreID != h.StoreID {
 			continue // left by a rotation that did not complete, or by one that did
 		}
-		if err := s.useLog(n, p, report); err != nil {
+		if err := s.useLog(n, p); err != nil {
 			return false, err
 		}
+		report.TornTailTruncated = p.torn
 		s.storeID, s.agentID, s.createdAt, s.lineage = h.StoreID, h.AgentID, h.CreatedAt, h.Lineage
 		s.upBase = max(h.Up, p.lastUp)
 		s.removeLeftovers(n)
@@ -423,22 +457,13 @@ func readFile(path string) ([]byte, error) {
 	return raw, err
 }
 
-// useLog opens log n and cuts off a torn last line.
-func (s *Store) useLog(n int, p parsedLog, report *OpenReport) error {
+// useLog opens log n. A torn end stays in the file: see cutTail.
+func (s *Store) useLog(n int, p parsedLog) error {
 	l, err := openLog(s.dir, n, p.good)
 	if err != nil {
 		return err
 	}
 	s.log = l
-	if p.torn {
-		if err := l.truncate(); err != nil {
-			return err
-		}
-		if err := syncFile(l.f, l.path); err != nil {
-			return err
-		}
-		report.TornTailTruncated = true
-	}
 	s.seq = p.lastSeq
 	s.records = make(map[string]record, len(p.records))
 	for _, rec := range p.records {
@@ -548,13 +573,12 @@ func (s *Store) create(imports func() []ImportEntry, report *OpenReport) error {
 // importEntry records an older command. A result on disk outweighs a record
 // that the command started.
 func (s *Store) importEntry(entry ImportEntry) {
-	usable := validID(entry.ID) && len(entry.Type) <= maxTypeBytes &&
-		(entry.State == StateAccepted || entry.State == StateFinished)
-	if !usable {
+	id, valid := canonicalID(entry.ID)
+	if !valid || len(entry.Type) > maxTypeBytes || (entry.State != StateAccepted && entry.State != StateFinished) {
 		log.Debug("skipped an older command record", "commandId", entry.ID, "state", string(entry.State))
 		return
 	}
-	rec, known := s.records[entry.ID]
+	rec, known := s.records[id]
 	if known {
 		if rec.State == StateAccepted {
 			rec.State = entry.State
@@ -564,7 +588,7 @@ func (s *Store) importEntry(entry ImportEntry) {
 		}
 	} else {
 		s.seq++
-		rec = record{V: formatVersion, Seq: s.seq, ID: entry.ID, Type: entry.Type, State: entry.State, Up: s.upNow()}
+		rec = record{V: formatVersion, Seq: s.seq, ID: id, Type: entry.Type, State: entry.State, Up: s.upNow()}
 	}
 	s.setRecord(rec)
 }
@@ -595,6 +619,7 @@ func (s *Store) appendSession() error {
 		return err
 	}
 	s.lineage = lineage
+	s.publish()
 	return nil
 }
 
@@ -620,12 +645,14 @@ func (s *Store) upNow() int64 {
 	return s.upBase + max(0, (s.uptime()-s.upStart).Milliseconds())
 }
 
-func validID(id string) bool {
+// canonicalID returns the form in which the store keeps and compares a UUID:
+// lower case, whatever the case it came in.
+func canonicalID(id string) (string, bool) {
 	if len(id) != 36 { // uuid.Parse also takes braces, a urn prefix and no dashes
-		return false
+		return "", false
 	}
-	_, err := uuid.Parse(id)
-	return err == nil
+	parsed, err := uuid.Parse(id)
+	return parsed.String(), err == nil
 }
 
 func (s *Store) setRecord(rec record) {
@@ -640,41 +667,53 @@ func (s *Store) setRecord(rec record) {
 
 func (s *Store) noteStuck(err error) {
 	if errors.Is(err, errStuck) {
-		s.stuck, s.degraded = true, true
+		s.stuck = true
+		s.degraded.Store(true)
 		log.Error("command store stops recording until the agent restarts", "error", err.Error())
 	}
 }
 
-// write appends rec to the log. It returns nil only once rec is on disk.
-func (s *Store) write(rec record) (record, error) {
+// usable reports why nothing can be recorded, if so.
+func (s *Store) usable() error {
 	switch {
 	case s.closed:
-		return rec, errClosed
+		return errClosed
 	case s.stuck:
-		return rec, errStuck
+		return errStuck
 	}
+	return nil
+}
+
+// stamp gives rec the next sequence number and the current time.
+func (s *Store) stamp(rec record) record {
 	s.seq++
-	rec.V, rec.Seq, rec.Up = formatVersion, s.seq, s.upNow()
-	rec.At = 0
+	rec.V, rec.Seq, rec.Up, rec.At = formatVersion, s.seq, s.upNow(), 0
 	if rec.State == StateAcked {
 		rec.At = s.now().UnixMilli()
 	}
+	return rec
+}
+
+// write appends a stamped rec to the log. It returns nil only once rec is on
+// disk.
+func (s *Store) write(rec record) error {
+	if err := s.usable(); err != nil {
+		return err
+	}
 	line, err := encodeLine(rec)
 	if err != nil {
-		return rec, err
+		return err
 	}
 	if err := s.log.append(line); err != nil {
-		if !s.degraded {
+		if !s.degraded.Swap(true) {
 			log.Warn("command store cannot write", "error", err.Error())
 		}
-		s.degraded = true
-		return rec, err
+		return err
 	}
-	if s.degraded {
+	if s.degraded.Swap(false) {
 		log.Info("command store can write again")
 	}
-	s.degraded = false
-	return rec, nil
+	return nil
 }
 
 // tidy runs after a durable append. Nothing in it can undo that append.
@@ -687,44 +726,9 @@ func (s *Store) tidy() {
 	s.restoreReserve()
 }
 
-// SessionID identifies this process's use of the store. It changes only when
-// the store rotates.
-func (s *Store) SessionID() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.sessionID
-}
-
-// StoreID identifies the store. A different id means nothing recorded under
-// the previous one can be concluded from this store.
-func (s *Store) StoreID() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.storeID
-}
-
-// Lineage returns the sessions whose accepted commands are all recorded here,
-// oldest first, ending with the current one.
-func (s *Store) Lineage() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	ids := make([]string, len(s.lineage))
-	for i, session := range s.lineage {
-		ids[i] = session.ID
-	}
-	return ids
-}
-
-// Degraded reports whether the last write failed. Accept keeps trying, so it
-// clears by itself when the disk recovers.
-func (s *Store) Degraded() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.degraded || s.closed
-}
-
 // Lookup returns what is recorded for id.
 func (s *Store) Lookup(id string) (Entry, bool) {
+	id, _ = canonicalID(id)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rec, ok := s.records[id]
@@ -732,20 +736,30 @@ func (s *Store) Lookup(id string) (Entry, bool) {
 }
 
 // Accept records that the agent takes on command id. The command may be queued
-// or run only if it returns nil. On a full disk it gives up the reserved space
-// once, so that a command that frees space can still be accepted.
-func (s *Store) Accept(id, typ string) error {
+// or run only if the error is nil. On a full disk it gives up the reserved
+// space once, so that a command that frees space can still be accepted.
+//
+// It returns the store's identity after the call, also with an error. If its
+// SessionID is not the one the server was told, the store has rotated, and the
+// agent must reconnect to announce the new one.
+func (s *Store) Accept(id, typ string) (Identity, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !validID(id) || len(typ) > maxTypeBytes {
-		return fmt.Errorf("%w: id %q", ErrInvalidCommand, id)
+	err := s.accept(id, typ)
+	return s.Identity(), err
+}
+
+func (s *Store) accept(rawID, typ string) error {
+	id, valid := canonicalID(rawID)
+	if !valid || len(typ) > maxTypeBytes {
+		return fmt.Errorf("%w: id %q", ErrInvalidCommand, rawID)
 	}
 	if prev, ok := s.records[id]; ok {
 		return fmt.Errorf("%w: %s", ErrAlreadyRecorded, prev.State)
 	}
-	err := s.accept(id, typ)
-	if err != nil && !s.closed && !s.stuck && s.releaseReserve() {
-		err = s.accept(id, typ)
+	err := s.addAccepted(id, typ)
+	if err != nil && s.usable() == nil && s.releaseReserve() {
+		err = s.addAccepted(id, typ)
 	}
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrNotDurable, err)
@@ -754,50 +768,60 @@ func (s *Store) Accept(id, typ string) error {
 	return nil
 }
 
-func (s *Store) accept(id, typ string) error {
-	if s.closed {
-		return errClosed
-	}
-	if s.stuck {
-		return errStuck
-	}
+func (s *Store) addAccepted(id, typ string) error {
 	if _, err := s.makeRoom(); err != nil {
-		s.degraded = true
 		return err
 	}
-	rec, err := s.write(record{ID: id, Type: typ, State: StateAccepted})
-	if err != nil {
+	rec := s.stamp(record{ID: id, Type: typ, State: StateAccepted})
+	if err := s.write(rec); err != nil {
 		return err
 	}
 	s.setRecord(rec)
 	return nil
 }
 
-// Finish records that command id ended and its result is stored.
-func (s *Store) Finish(id string) error { return s.advance(id, StateFinished) }
-
-// Acked records that the server has the result of command id.
-func (s *Store) Acked(id string) error { return s.advance(id, StateAcked) }
-
-// advance moves id forward to finished or acked. If the write fails, the
-// process still remembers it and the next compaction writes it: forgetting it
-// could only make a duplicate look like a running command.
-func (s *Store) advance(id string, to State) error {
+// Finish records that command id ended and its result is stored. An id that a
+// rotation dropped is recorded anew, which can rotate the store again, so
+// Finish returns the identity as Accept does.
+func (s *Store) Finish(id string) (Identity, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !validID(id) {
-		return fmt.Errorf("%w: id %q", ErrInvalidCommand, id)
+	err := s.advance(id, StateFinished)
+	return s.Identity(), err
+}
+
+// Acked records that the server has the result of command id. It never changes
+// the store's identity.
+func (s *Store) Acked(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.advance(id, StateAcked)
+}
+
+// advance moves an id forward to finished or acked. If the write fails, the
+// process still remembers it and the next compaction writes it: forgetting it
+// could only make a duplicate look like a running or a new command.
+func (s *Store) advance(rawID string, to State) error {
+	id, valid := canonicalID(rawID)
+	if !valid {
+		return fmt.Errorf("%w: id %q", ErrInvalidCommand, rawID)
 	}
-	prev := s.records[id]
+	prev, known := s.records[id]
 	switch {
 	case prev.State == StateDisowned:
 		return fmt.Errorf("%w: %s", ErrAlreadyRecorded, prev.State)
 	case prev.State == to && !prev.unsaved, prev.State == StateAcked && to == StateFinished:
 		return nil
+	case s.closed:
+		return fmt.Errorf("%w: %w", ErrNotDurable, errClosed)
 	}
-	rec, err := s.write(record{ID: id, Type: prev.Type, State: to})
-	if s.closed {
-		return fmt.Errorf("%w: %w", ErrNotDurable, err)
+	var err error
+	if to == StateFinished && (!known || prev.unsaved) { // may add a line
+		_, err = s.makeRoom()
+	}
+	rec := s.stamp(record{ID: id, Type: prev.Type, State: to})
+	if err == nil {
+		err = s.write(rec)
 	}
 	rec.unsaved = err != nil
 	s.setRecord(rec)
@@ -809,20 +833,40 @@ func (s *Store) advance(id string, to State) error {
 }
 
 // Disown records, for reconcile request requestID, that the agent never
-// accepted id. The agent may say so to the server only if it returns nil.
-func (s *Store) Disown(id, requestID string) error {
+// accepted id. The agent may say so to the server only if the error is nil, and
+// only under the identity returned with it: if the server was told another
+// store id, the answer is "indeterminate".
+//
+// Disown never rotates the store. When the store is full, it is refused.
+func (s *Store) Disown(id, requestID string) (Identity, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !validID(id) || !validID(requestID) {
-		return fmt.Errorf("%w: id %q, request %q", ErrInvalidCommand, id, requestID)
+	if err := s.disown(id, requestID); err != nil {
+		return Identity{}, err
+	}
+	return s.Identity(), nil
+}
+
+func (s *Store) disown(rawID, rawRequest string) error {
+	id, valid := canonicalID(rawID)
+	request, validRequest := canonicalID(rawRequest)
+	if !valid || !validRequest {
+		return fmt.Errorf("%w: id %q, request %q", ErrInvalidCommand, rawID, rawRequest)
+	}
+	if err := s.usable(); err != nil {
+		return fmt.Errorf("%w: %w", ErrNotDurable, err)
 	}
 	if prev, ok := s.records[id]; ok {
-		if prev.State == StateDisowned && prev.DisownedFor == requestID {
+		if prev.State == StateDisowned && prev.DisownedFor == request {
 			return nil
 		}
 		return fmt.Errorf("%w: %s", ErrAlreadyRecorded, prev.State)
 	}
-	rec, err := s.write(record{ID: id, State: StateDisowned, DisownedFor: requestID})
+	err := s.purge()
+	rec := s.stamp(record{ID: id, State: StateDisowned, DisownedFor: request})
+	if err == nil {
+		err = s.write(rec)
+	}
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrNotDurable, err)
 	}
@@ -831,7 +875,8 @@ func (s *Store) Disown(id, requestID string) error {
 	return nil
 }
 
-// Close stops recording. Closing twice is not an error.
+// Close stops recording and lets another process open the store. Closing twice
+// is not an error.
 func (s *Store) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -839,6 +884,7 @@ func (s *Store) Close() error {
 		return nil
 	}
 	s.closed = true
+	s.degraded.Store(true)
 	// Saves only how long the store was open, so failure costs nothing but a
 	// longer retention.
 	if !s.stuck {
@@ -846,5 +892,5 @@ func (s *Store) Close() error {
 			log.Debug("command store uptime was not saved", "error", err.Error())
 		}
 	}
-	return s.log.f.Close()
+	return s.release()
 }

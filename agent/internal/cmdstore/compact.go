@@ -69,18 +69,12 @@ func (s *Store) removeLog(path string) error {
 // survivors returns, in log order, the lines a compaction keeps. Only acked
 // and disowned lines ever expire.
 func (s *Store) survivors() []record {
-	wall, up := s.now().UnixMilli(), s.upNow()
 	var acked, keep []record
 	for _, rec := range s.records {
-		switch rec.State {
-		case StateAcked:
-			if wall-rec.At <= s.limits.ackedAge.Milliseconds() {
-				acked = append(acked, rec)
-			}
-		case StateDisowned:
-			if up-rec.Up <= s.limits.disownedAge.Milliseconds() {
-				keep = append(keep, rec)
-			}
+		switch {
+		case s.expired(rec):
+		case rec.State == StateAcked:
+			acked = append(acked, rec)
 		default:
 			keep = append(keep, rec)
 		}
@@ -92,6 +86,17 @@ func (s *Store) survivors() []record {
 	keep = append(keep, acked...)
 	slices.SortFunc(keep, bySeq)
 	return keep
+}
+
+func (s *Store) expired(rec record) bool {
+	switch rec.State {
+	case StateAcked:
+		return s.now().UnixMilli()-rec.At > s.limits.ackedAge.Milliseconds()
+	case StateDisowned:
+		return s.upNow()-rec.Up > s.limits.disownedAge.Milliseconds()
+	default:
+		return false
+	}
 }
 
 func bySeq(a, b record) int { return cmp.Compare(a.Seq, b.Seq) }
@@ -134,37 +139,87 @@ func (s *Store) compact() error {
 	return nil
 }
 
-// makeRoom keeps the lines that may not be dropped silently under their cap:
-// first by compaction, then by rotation.
-func (s *Store) makeRoom() (rotated bool, err error) {
+// purge makes room for one more line that may not be dropped silently, by
+// compacting away expired ones. If that cannot be enough, it returns errFull
+// and leaves the store as it is.
+func (s *Store) purge() error {
+	if err := s.usable(); err != nil {
+		return err
+	}
 	if s.unacked < s.limits.unacked {
-		return false, nil
+		return nil
+	}
+	lines := s.unacked
+	for _, rec := range s.records {
+		if rec.State != StateAcked && s.expired(rec) {
+			lines--
+		}
+	}
+	if lines >= s.limits.unacked {
+		return errFull
 	}
 	if err := s.compact(); err != nil {
-		return false, err
+		s.degraded.Store(true)
+		return err
 	}
-	if s.unacked < s.limits.unacked {
-		return false, nil
-	}
-	return true, s.rotate()
+	return nil
 }
 
-// rotate replaces the store by one with a new id, session and lineage, so that
-// nothing handed to an earlier session is ever answered from it. That is what
-// makes it safe to drop lines. It keeps half the cap: commands still running
-// first, because a second delivery of those must not run, then disowned ids,
-// then the newest finished ones, whose results are kept outside this store.
+// makeRoom is purge, but rotates a full store.
+func (s *Store) makeRoom() (rotated bool, err error) {
+	if err := s.purge(); !errors.Is(err, errFull) {
+		return false, err
+	}
+	if err := s.rotate(); err != nil {
+		s.degraded.Store(true)
+		return false, err
+	}
+	return true, nil
+}
+
+// rotate makes room by dropping lines, which a new identity makes safe. It
+// keeps half the cap: commands still running first, because a second delivery
+// of those must not run, then disowned ids, then the newest finished ones,
+// whose results are kept outside this store.
 func (s *Store) rotate() error {
 	priority := map[State]int{StateAcked: 0, StateAccepted: 1, StateDisowned: 2, StateFinished: 3}
 	recs := s.survivors()
-	total := len(recs)
+	total, acked := len(recs), 0
+	for _, rec := range recs {
+		if rec.State == StateAcked {
+			acked++
+		}
+	}
 	slices.SortFunc(recs, func(a, b record) int {
 		return cmp.Or(cmp.Compare(priority[a.State], priority[b.State]), cmp.Compare(b.Seq, a.Seq))
 	})
-	acked := total - s.unacked
 	recs = recs[:min(total, acked+s.limits.unacked/2)]
 	slices.SortFunc(recs, bySeq)
+	if err := s.renew(recs); err != nil {
+		return err
+	}
+	log.Warn("command store passed its line cap; started a new store",
+		"dropped", total-len(recs), "kept", len(recs))
+	return nil
+}
 
+// cutTail replaces a log whose end could not be read by what could be read of
+// it. The missing bytes may be a line that never reached the disk whole, but
+// also durable lines, so the rest goes on under a new identity. Until that is
+// on disk, the old log keeps its unreadable end: without it, a crash in between
+// would leave a store that looks whole under the old identity.
+func (s *Store) cutTail() error {
+	err := s.renew(s.survivors())
+	if err != nil && !s.stuck && s.releaseReserve() {
+		err = s.renew(s.survivors())
+	}
+	return err
+}
+
+// renew replaces the store by one with a new id, session and lineage that
+// holds recs, so that nothing handed to an earlier session is ever answered
+// from it. That is what makes it safe to lack lines.
+func (s *Store) renew(recs []record) error {
 	storeID, err := newRandomID()
 	if err != nil {
 		return err
@@ -183,7 +238,7 @@ func (s *Store) rotate() error {
 		CreatedAt: s.now().UTC(), Up: s.upNow(),
 		Lineage: []session{{ID: sessionID, Up: s.upNow()}},
 	}
-	// The header names the store id, so writing it is the moment of rotation:
+	// The header names the store id, so writing it is the moment of change:
 	// until then the new log is ignored, after it the old one is.
 	landed, err := s.writeHeader(h)
 	if err != nil {
@@ -196,9 +251,8 @@ func (s *Store) rotate() error {
 		s.noteStuck(err)
 		return err
 	}
-	log.Warn("command store passed its line cap; started a new store",
-		"dropped", total-len(recs), "kept", len(recs))
 	s.storeID, s.sessionID, s.createdAt, s.lineage = h.StoreID, sessionID, h.CreatedAt, h.Lineage
+	s.publish()
 	s.adopt(l, recs)
 	return nil
 }

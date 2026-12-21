@@ -1,6 +1,7 @@
 package cmdstore
 
 import (
+	"errors"
 	"os"
 	"slices"
 	"testing"
@@ -14,11 +15,11 @@ func TestAckedLinesExpireAfter24hOr20000(t *testing.T) {
 	root, c := t.TempDir(), newClocks()
 	s, _ := mustOpen(t, root, testAgent, c.options())
 	old := newID()
-	must(t, s.Accept(old, "x"))
+	accept(t, s, old, "x")
 	must(t, s.Acked(old))
 	c.pass(2 * time.Hour)
 	young := newID()
-	must(t, s.Accept(young, "x"))
+	accept(t, s, young, "x")
 	must(t, s.Acked(young))
 	c.pass(23 * time.Hour)
 	s, _ = reopen(t, s, root, testAgent, c.options())
@@ -34,7 +35,7 @@ func TestAckedLinesExpireAfter24hOr20000(t *testing.T) {
 	for range 5 {
 		id := newID()
 		ids = append(ids, id)
-		must(t, s.Accept(id, "x"))
+		accept(t, s, id, "x")
 		must(t, s.Acked(id))
 	}
 	s, _ = reopen(t, s, root, testAgent, opts)
@@ -50,9 +51,9 @@ func TestAcceptedAndFinishedNeverExpireByAge(t *testing.T) {
 	root, c := t.TempDir(), newClocks()
 	s, _ := mustOpen(t, root, testAgent, c.options())
 	accepted, finished := newID(), newID()
-	must(t, s.Accept(accepted, "x"))
-	must(t, s.Accept(finished, "x"))
-	must(t, s.Finish(finished))
+	accept(t, s, accepted, "x")
+	accept(t, s, finished, "x")
+	finish(t, s, finished)
 	c.pass(400 * 24 * time.Hour)
 	s, _ = reopen(t, s, root, testAgent, c.options())
 	wantState(t, s, accepted, StateAccepted)
@@ -63,7 +64,7 @@ func TestDisownedLinesKeptSevenDays(t *testing.T) {
 	root, c := t.TempDir(), newClocks()
 	s, _ := mustOpen(t, root, testAgent, c.options())
 	id := newID()
-	must(t, s.Disown(id, newID()))
+	disown(t, s, id, newID())
 	c.pass(7*24*time.Hour - time.Minute)
 	s, _ = reopen(t, s, root, testAgent, c.options())
 	wantState(t, s, id, StateDisowned)
@@ -79,8 +80,8 @@ func TestCompactionAtStartupAndPast1MiB(t *testing.T) {
 	root, c := t.TempDir(), newClocks()
 	s, _ := mustOpen(t, root, testAgent, c.options())
 	id := newID()
-	must(t, s.Accept(id, "x"))
-	must(t, s.Finish(id))
+	accept(t, s, id, "x")
+	finish(t, s, id)
 	must(t, s.Acked(id))
 	before, err := os.Stat(logPath(t, root))
 	must(t, err)
@@ -99,11 +100,11 @@ func TestCompactionAtStartupAndPast1MiB(t *testing.T) {
 	s, _ = mustOpen(t, root, testAgent, opts)
 	first := logPath(t, root)
 	live := newID()
-	must(t, s.Accept(live, "x"))
+	accept(t, s, live, "x")
 	var largest int64
 	for range 60 {
 		id := newID()
-		must(t, s.Accept(id, "x"))
+		accept(t, s, id, "x")
 		must(t, s.Acked(id))
 		info, err := os.Stat(logPath(t, root)) // exactly one log, always
 		must(t, err)
@@ -129,7 +130,7 @@ func TestCompactionBacksOffWhenNothingCanBeDropped(t *testing.T) {
 	s, _ := mustOpen(t, root, testAgent, opts)
 	logs := map[string]bool{}
 	for range 200 {
-		must(t, s.Accept(newID(), "x"))
+		accept(t, s, newID(), "x")
 		logs[logPath(t, root)] = true
 	}
 	if len(logs) > 8 {
@@ -143,25 +144,25 @@ func TestOverLineCapWithUnackedLinesRotates(t *testing.T) {
 	opts.limits = defaultLimits()
 	opts.limits.unacked = 10
 	s, _ := mustOpen(t, root, testAgent, opts)
-	storeID, session := s.StoreID(), s.SessionID()
+	storeID, session := s.Identity().StoreID, s.Identity().SessionID
 	running := newID() // the oldest line, and still running
-	must(t, s.Accept(running, "x"))
+	accept(t, s, running, "x")
 	var finished []string
 	for range 9 {
 		id := newID()
 		finished = append(finished, id)
-		must(t, s.Accept(id, "x"))
-		must(t, s.Finish(id))
+		accept(t, s, id, "x")
+		finish(t, s, id)
 	}
-	if s.StoreID() != storeID {
+	if s.Identity().StoreID != storeID {
 		t.Fatal("rotated below the cap")
 	}
 	trigger := newID()
-	must(t, s.Accept(trigger, "x"))
-	if s.StoreID() == storeID || s.SessionID() == session {
+	accept(t, s, trigger, "x")
+	if s.Identity().StoreID == storeID || s.Identity().SessionID == session {
 		t.Fatal("lines were dropped, or the cap passed, without a new store id and session")
 	}
-	if got := s.Lineage(); !slices.Equal(got, []string{s.SessionID()}) {
+	if got := s.Identity().Lineage; !slices.Equal(got, []string{s.Identity().SessionID}) {
 		t.Fatalf("lineage after rotation = %v, want only the new session", got)
 	}
 	check := func(s *Store) {
@@ -172,9 +173,9 @@ func TestOverLineCapWithUnackedLinesRotates(t *testing.T) {
 		wantAbsent(t, s, finished[0])
 	}
 	check(s)
-	newStore := s.StoreID()
+	newStore := s.Identity().StoreID
 	s, report := reopen(t, s, root, testAgent, opts)
-	if report != (OpenReport{}) || s.StoreID() != newStore {
+	if report != (OpenReport{}) || s.Identity().StoreID != newStore {
 		t.Fatalf("reopen after rotation: %+v", report)
 	}
 	check(s)
@@ -188,18 +189,18 @@ func TestDroppableLinesDoNotForceRotation(t *testing.T) {
 	opts.limits = defaultLimits()
 	opts.limits.unacked = 10
 	s, _ := mustOpen(t, t.TempDir(), testAgent, opts)
-	storeID := s.StoreID()
+	storeID := s.Identity().StoreID
 	for range 30 {
 		id := newID()
-		must(t, s.Accept(id, "x"))
+		accept(t, s, id, "x")
 		must(t, s.Acked(id))
 	}
 	for range 10 {
-		must(t, s.Disown(newID(), newID()))
+		disown(t, s, newID(), newID())
 	}
 	c.pass(8 * 24 * time.Hour)
-	must(t, s.Accept(newID(), "x"))
-	if s.StoreID() != storeID {
+	accept(t, s, newID(), "x")
+	if s.Identity().StoreID != storeID {
 		t.Fatal("rotated although every line over the cap could be dropped safely")
 	}
 }
@@ -208,14 +209,14 @@ func TestOpenRotatesAStoreOverTheCap(t *testing.T) {
 	root, c := t.TempDir(), newClocks()
 	opts := c.options()
 	s, _ := mustOpen(t, root, testAgent, opts)
-	storeID := s.StoreID()
+	storeID := s.Identity().StoreID
 	for range 12 {
-		must(t, s.Accept(newID(), "x"))
+		accept(t, s, newID(), "x")
 	}
 	opts.limits = defaultLimits()
 	opts.limits.unacked = 10
 	s, report := reopen(t, s, root, testAgent, opts)
-	if !report.Rotated || s.StoreID() == storeID {
+	if !report.Rotated || s.Identity().StoreID == storeID {
 		t.Fatalf("report = %+v, want Rotated with a new store id", report)
 	}
 }
@@ -228,26 +229,26 @@ func TestRotationKeepsRunningAndDisownedFirst(t *testing.T) {
 	opts.limits = defaultLimits()
 	opts.limits.unacked = 10
 	s, _ := mustOpen(t, t.TempDir(), testAgent, opts)
-	storeID := s.StoreID()
+	storeID := s.Identity().StoreID
 	running, disowned := []string{newID(), newID()}, []string{newID(), newID()}
 	for _, id := range running {
-		must(t, s.Accept(id, "x"))
+		accept(t, s, id, "x")
 	}
 	for _, id := range disowned {
-		must(t, s.Disown(id, newID()))
+		disown(t, s, id, newID())
 	}
 	for range 12 {
 		id := newID()
-		must(t, s.Accept(id, "x"))
+		accept(t, s, id, "x")
 		must(t, s.Acked(id))
 	}
 	for range 6 {
 		id := newID()
-		must(t, s.Accept(id, "x"))
-		must(t, s.Finish(id))
+		accept(t, s, id, "x")
+		finish(t, s, id)
 	}
-	must(t, s.Accept(newID(), "x"))
-	if s.StoreID() == storeID {
+	accept(t, s, newID(), "x")
+	if s.Identity().StoreID == storeID {
 		t.Fatal("did not rotate")
 	}
 	for _, id := range running {
@@ -256,4 +257,61 @@ func TestRotationKeepsRunningAndDisownedFirst(t *testing.T) {
 	for _, id := range disowned {
 		wantState(t, s, id, StateDisowned)
 	}
+}
+
+// Disown keeps to the line cap too. It does not rotate for room: an answer under
+// a new identity is worth nothing to the server that asked, so it is refused.
+func TestDisownKeepsToTheLineCap(t *testing.T) {
+	root, c := t.TempDir(), newClocks()
+	opts := c.options()
+	opts.limits = defaultLimits()
+	opts.limits.unacked = 10
+	s, _ := mustOpen(t, root, testAgent, opts)
+	storeID := s.Identity().StoreID
+	old := newID()
+	disown(t, s, old, newID())
+	for range 9 {
+		accept(t, s, newID(), "x")
+	}
+	refused := newID()
+	path := logPath(t, root)
+	if _, err := s.Disown(refused, newID()); !errors.Is(err, ErrNotDurable) {
+		t.Errorf("Disown over the line cap = %v, want ErrNotDurable", err)
+	}
+	wantAbsent(t, s, refused)
+	if s.Identity().StoreID != storeID || logPath(t, root) != path || s.Degraded() {
+		t.Error("a refused Disown rewrote the store or marked it degraded")
+	}
+	c.pass(8 * 24 * time.Hour) // the first disowned line expires: there is room
+	disown(t, s, refused, newID())
+	if s.Identity().StoreID != storeID || s.unacked != 10 {
+		t.Errorf("new store = %v, %d lines; want the same store, 10 lines", s.Identity().StoreID != storeID, s.unacked)
+	}
+	wantAbsent(t, s, old)
+}
+
+// Finishing an id the store no longer lists adds a line, so it needs room.
+func TestFinishOfUnlistedIDKeepsToTheLineCap(t *testing.T) {
+	root, c := t.TempDir(), newClocks()
+	opts := c.options()
+	opts.limits = defaultLimits()
+	opts.limits.unacked = 10
+	s, _ := mustOpen(t, root, testAgent, opts)
+	storeID := s.Identity().StoreID
+	listed := newID()
+	accept(t, s, listed, "x")
+	for range 9 {
+		accept(t, s, newID(), "x")
+	}
+	finish(t, s, listed) // moves a line it already has
+	if s.Identity().StoreID != storeID {
+		t.Fatal("finishing a listed command rotated the store")
+	}
+	unlisted := newID()
+	finish(t, s, unlisted)
+	if s.unacked > 10 || s.Identity().StoreID == storeID {
+		t.Fatalf("%d lines, new store = %v; want room made by a rotation", s.unacked, s.Identity().StoreID != storeID)
+	}
+	s, _ = reopen(t, s, root, testAgent, opts)
+	wantState(t, s, unlisted, StateFinished)
 }

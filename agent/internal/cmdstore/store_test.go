@@ -84,6 +84,24 @@ func must(t *testing.T, err error) {
 	}
 }
 
+func accept(t *testing.T, s *Store, id, typ string) {
+	t.Helper()
+	_, err := s.Accept(id, typ)
+	must(t, err)
+}
+
+func finish(t *testing.T, s *Store, id string) {
+	t.Helper()
+	_, err := s.Finish(id)
+	must(t, err)
+}
+
+func disown(t *testing.T, s *Store, id, request string) {
+	t.Helper()
+	_, err := s.Disown(id, request)
+	must(t, err)
+}
+
 func wantState(t *testing.T, s *Store, id string, want State) {
 	t.Helper()
 	e, ok := s.Lookup(id)
@@ -111,22 +129,16 @@ func logPath(t *testing.T, root string) string {
 }
 
 // abandon drops the store as a killed process would: no clean Close.
-func abandon(s *Store) { _ = s.log.f.Close() }
+func abandon(s *Store) { _ = s.release() }
+
+// failure returns the error of a call that also returns the identity.
+func failure(_ Identity, err error) error { return err }
 
 func damagedDirs(t *testing.T, root string) []string {
 	t.Helper()
 	matches, err := filepath.Glob(filepath.Join(root, dirName+".damaged-*"))
 	must(t, err)
 	return matches
-}
-
-func appendRaw(t *testing.T, path string, raw []byte) {
-	t.Helper()
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
-	must(t, err)
-	_, err = f.Write(raw)
-	must(t, err)
-	must(t, f.Close())
 }
 
 func TestTransitionsSurviveReopen(t *testing.T) {
@@ -137,12 +149,12 @@ func TestTransitionsSurviveReopen(t *testing.T) {
 	}
 	accepted, finished, acked, disowned, request := newID(), newID(), newID(), newID(), newID()
 	for _, id := range []string{accepted, finished, acked} {
-		must(t, s.Accept(id, "run_script"))
+		accept(t, s, id, "run_script")
 	}
-	must(t, s.Finish(finished))
-	must(t, s.Finish(acked))
+	finish(t, s, finished)
+	finish(t, s, acked)
 	must(t, s.Acked(acked))
-	must(t, s.Disown(disowned, request))
+	disown(t, s, disowned, request)
 
 	check := func(s *Store) {
 		t.Helper()
@@ -159,12 +171,12 @@ func TestTransitionsSurviveReopen(t *testing.T) {
 		}
 	}
 	check(s)
-	storeID := s.StoreID()
+	storeID := s.Identity().StoreID
 	s, report = reopen(t, s, root, testAgent, c.options())
 	if report != (OpenReport{}) {
 		t.Fatalf("report of an intact store = %+v, want empty", report)
 	}
-	if s.StoreID() != storeID {
+	if s.Identity().StoreID != storeID {
 		t.Fatal("reopening an intact store changed its store id")
 	}
 	check(s)
@@ -176,14 +188,14 @@ func TestKnownIDIsNeverAcceptedAgain(t *testing.T) {
 	s, _ := mustOpen(t, t.TempDir(), testAgent, newClocks().options())
 	accepted, finished, acked, disowned := newID(), newID(), newID(), newID()
 	for _, id := range []string{accepted, finished, acked} {
-		must(t, s.Accept(id, "x"))
+		accept(t, s, id, "x")
 	}
-	must(t, s.Finish(finished))
+	finish(t, s, finished)
 	must(t, s.Acked(acked))
-	must(t, s.Disown(disowned, newID()))
+	disown(t, s, disowned, newID())
 	for _, id := range []string{accepted, finished, acked, disowned} {
 		before, _ := s.Lookup(id)
-		if err := s.Accept(id, "x"); !errors.Is(err, ErrAlreadyRecorded) {
+		if _, err := s.Accept(id, "x"); !errors.Is(err, ErrAlreadyRecorded) {
 			t.Fatalf("Accept of a known id = %v, want ErrAlreadyRecorded", err)
 		}
 		if after, _ := s.Lookup(id); after != before {
@@ -195,21 +207,21 @@ func TestKnownIDIsNeverAcceptedAgain(t *testing.T) {
 func TestStateNeverMovesBackwards(t *testing.T) {
 	s, _ := mustOpen(t, t.TempDir(), testAgent, newClocks().options())
 	id, request := newID(), newID()
-	must(t, s.Accept(id, "x"))
+	accept(t, s, id, "x")
 	must(t, s.Acked(id))
-	must(t, s.Finish(id)) // a late Finish is not an error, and changes nothing
+	finish(t, s, id) // a late Finish is not an error, and changes nothing
 	wantState(t, s, id, StateAcked)
-	if err := s.Disown(id, request); !errors.Is(err, ErrAlreadyRecorded) {
+	if _, err := s.Disown(id, request); !errors.Is(err, ErrAlreadyRecorded) {
 		t.Fatalf("Disown of an accepted command = %v, want ErrAlreadyRecorded", err)
 	}
 
 	disowned := newID()
-	must(t, s.Disown(disowned, request))
-	must(t, s.Disown(disowned, request)) // same request: already durable
-	if err := s.Disown(disowned, newID()); !errors.Is(err, ErrAlreadyRecorded) {
+	disown(t, s, disowned, request)
+	disown(t, s, disowned, request) // same request: already durable
+	if _, err := s.Disown(disowned, newID()); !errors.Is(err, ErrAlreadyRecorded) {
 		t.Fatalf("Disown for a second request = %v, want ErrAlreadyRecorded", err)
 	}
-	for name, err := range map[string]error{"Finish": s.Finish(disowned), "Acked": s.Acked(disowned)} {
+	for name, err := range map[string]error{"Finish": failure(s.Finish(disowned)), "Acked": s.Acked(disowned)} {
 		if !errors.Is(err, ErrAlreadyRecorded) {
 			t.Fatalf("%s of a disowned id = %v, want ErrAlreadyRecorded", name, err)
 		}
@@ -225,7 +237,7 @@ func TestFinishOfUnlistedIDIsRecorded(t *testing.T) {
 	root, c := t.TempDir(), newClocks()
 	s, _ := mustOpen(t, root, testAgent, c.options())
 	id := newID()
-	must(t, s.Finish(id))
+	finish(t, s, id)
 	s, _ = reopen(t, s, root, testAgent, c.options())
 	wantState(t, s, id, StateFinished)
 }
@@ -234,15 +246,15 @@ func TestInvalidIDsAreRefused(t *testing.T) {
 	s, _ := mustOpen(t, t.TempDir(), testAgent, newClocks().options())
 	for _, id := range []string{"", "mon-1", "../../etc/x", "{" + newID() + "}", "urn:uuid:" + newID(), strings.ReplaceAll(newID(), "-", "")} {
 		for name, err := range map[string]error{
-			"Accept": s.Accept(id, "x"), "Finish": s.Finish(id), "Acked": s.Acked(id),
-			"Disown": s.Disown(id, newID()), "Disown request": s.Disown(newID(), id),
+			"Accept": failure(s.Accept(id, "x")), "Finish": failure(s.Finish(id)), "Acked": s.Acked(id),
+			"Disown": failure(s.Disown(id, newID())), "Disown request": failure(s.Disown(newID(), id)),
 		} {
 			if !errors.Is(err, ErrInvalidCommand) {
 				t.Fatalf("%s(%q) = %v, want ErrInvalidCommand", name, id, err)
 			}
 		}
 	}
-	if err := s.Accept(newID(), strings.Repeat("t", maxTypeBytes+1)); !errors.Is(err, ErrInvalidCommand) {
+	if _, err := s.Accept(newID(), strings.Repeat("t", maxTypeBytes+1)); !errors.Is(err, ErrInvalidCommand) {
 		t.Fatalf("over-long type = %v, want ErrInvalidCommand", err)
 	}
 	if s.Degraded() {
@@ -254,10 +266,10 @@ func TestEveryLineCarriesCRC32C(t *testing.T) {
 	root := t.TempDir()
 	s, _ := mustOpen(t, root, testAgent, newClocks().options())
 	id := newID()
-	must(t, s.Accept(id, "run_script"))
-	must(t, s.Finish(id))
+	accept(t, s, id, "run_script")
+	finish(t, s, id)
 	must(t, s.Acked(id))
-	must(t, s.Disown(newID(), newID()))
+	disown(t, s, newID(), newID())
 	must(t, s.Close())
 	raw, err := os.ReadFile(logPath(t, root))
 	must(t, err)
@@ -286,41 +298,6 @@ func TestEveryLineCarriesCRC32C(t *testing.T) {
 	}
 	if want := []string{"accepted", "finished", "acked", "disowned"}; !slices.Equal(states, want) {
 		t.Fatalf("states = %v, want %v", states, want)
-	}
-}
-
-func TestTornTailTruncated(t *testing.T) {
-	line, err := encodeLine(record{V: formatVersion, Seq: 1 << 40, ID: newID(), Type: "x", State: StateAccepted})
-	must(t, err)
-	flipped := slices.Clone(line)
-	flipped[12] ^= 1
-	for name, tail := range map[string][]byte{
-		"half a line":              line[:len(line)/2],
-		"whole line, no newline":   line[:len(line)-1],
-		"whole line, bad checksum": flipped,
-		"zero filled":              make([]byte, 300),
-	} {
-		t.Run(name, func(t *testing.T) {
-			root, c := t.TempDir(), newClocks()
-			s, _ := mustOpen(t, root, testAgent, c.options())
-			kept, storeID := newID(), s.StoreID()
-			must(t, s.Accept(kept, "x"))
-			must(t, s.Close())
-			appendRaw(t, logPath(t, root), tail)
-
-			s, report := mustOpen(t, root, testAgent, c.options())
-			if !report.TornTailTruncated || report.DamagedMovedAside || s.StoreID() != storeID {
-				t.Fatalf("report = %+v, same store = %v", report, s.StoreID() == storeID)
-			}
-			wantState(t, s, kept, StateAccepted)
-			after := newID()
-			must(t, s.Accept(after, "x"))
-			s, report = reopen(t, s, root, testAgent, c.options())
-			if report != (OpenReport{}) {
-				t.Fatalf("second open = %+v, want a clean store", report)
-			}
-			wantState(t, s, after, StateAccepted)
-		})
 	}
 }
 
@@ -354,10 +331,10 @@ func TestDamagedMiddleMovesStoreAside(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			root, c := t.TempDir(), newClocks()
 			s, _ := mustOpen(t, root, testAgent, c.options())
-			storeID, session := s.StoreID(), s.SessionID()
+			storeID, session := s.Identity().StoreID, s.Identity().SessionID
 			ids := []string{newID(), newID(), newID()}
 			for _, id := range ids {
-				must(t, s.Accept(id, "x"))
+				accept(t, s, id, "x")
 			}
 			must(t, s.Close())
 			path := logPath(t, root)
@@ -370,7 +347,7 @@ func TestDamagedMiddleMovesStoreAside(t *testing.T) {
 			if !report.DamagedMovedAside || !report.Created || report.AgentChanged {
 				t.Fatalf("report = %+v", report)
 			}
-			if s.StoreID() == storeID || slices.Contains(s.Lineage(), session) {
+			if s.Identity().StoreID == storeID || slices.Contains(s.Identity().Lineage, session) {
 				t.Fatal("a replacement for a damaged store kept its id or lineage")
 			}
 			for _, id := range ids {
@@ -391,12 +368,12 @@ func TestDamagedMiddleMovesStoreAside(t *testing.T) {
 func TestMissingLogMovesStoreAside(t *testing.T) {
 	root, c := t.TempDir(), newClocks()
 	s, _ := mustOpen(t, root, testAgent, c.options())
-	storeID := s.StoreID()
-	must(t, s.Accept(newID(), "x"))
+	storeID := s.Identity().StoreID
+	accept(t, s, newID(), "x")
 	must(t, s.Close())
 	must(t, os.Remove(logPath(t, root)))
 	s, report := mustOpen(t, root, testAgent, c.options())
-	if !report.DamagedMovedAside || s.StoreID() == storeID {
+	if !report.DamagedMovedAside || s.Identity().StoreID == storeID {
 		t.Fatalf("a store without its log was trusted: %+v", report)
 	}
 }
@@ -424,17 +401,17 @@ func TestUnreadableHeaderMovesStoreAside(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			root, c := t.TempDir(), newClocks()
 			s, _ := mustOpen(t, root, testAgent, c.options())
-			storeID := s.StoreID()
+			storeID := s.Identity().StoreID
 			id := newID()
-			must(t, s.Accept(id, "x"))
+			accept(t, s, id, "x")
 			must(t, s.Close())
 			path := filepath.Join(root, dirName, headerName)
 			raw, err := os.ReadFile(path)
 			must(t, err)
 			damage(t, path, raw)
 			s, report := mustOpen(t, root, testAgent, c.options())
-			if !report.DamagedMovedAside || s.StoreID() == storeID || len(damagedDirs(t, root)) != 1 {
-				t.Fatalf("report = %+v, new store = %v", report, s.StoreID() != storeID)
+			if !report.DamagedMovedAside || s.Identity().StoreID == storeID || len(damagedDirs(t, root)) != 1 {
+				t.Fatalf("report = %+v, new store = %v", report, s.Identity().StoreID != storeID)
 			}
 			wantAbsent(t, s, id)
 		})
@@ -467,13 +444,13 @@ func TestDamagedStoresKeptForDiagnosisAreBounded(t *testing.T) {
 func TestAgentIDChangeStartsNewStore(t *testing.T) {
 	root, c := t.TempDir(), newClocks()
 	s, _ := mustOpen(t, root, testAgent, c.options())
-	id, storeID, session := newID(), s.StoreID(), s.SessionID()
-	must(t, s.Accept(id, "x"))
+	id, storeID, session := newID(), s.Identity().StoreID, s.Identity().SessionID
+	accept(t, s, id, "x")
 	s, report := reopen(t, s, root, "agent-b", c.options())
 	if !report.AgentChanged || !report.Created || report.DamagedMovedAside || report.MovedAsideTo == "" {
 		t.Fatalf("report = %+v", report)
 	}
-	if s.StoreID() == storeID || slices.Contains(s.Lineage(), session) {
+	if s.Identity().StoreID == storeID || slices.Contains(s.Identity().Lineage, session) {
 		t.Fatal("the new identity inherited the old identity's store")
 	}
 	wantAbsent(t, s, id)
@@ -486,10 +463,10 @@ func TestNewStoreHasNewStoreIDAndOnlyCurrentSession(t *testing.T) {
 	if !reportA.Created || !reportB.Created {
 		t.Fatalf("reports = %+v, %+v", reportA, reportB)
 	}
-	if a.StoreID() == "" || a.StoreID() == b.StoreID() || a.SessionID() == b.SessionID() || a.StoreID() == a.SessionID() {
-		t.Fatalf("ids are not distinct: %s %s %s %s", a.StoreID(), b.StoreID(), a.SessionID(), b.SessionID())
+	if a.Identity().StoreID == "" || a.Identity().StoreID == b.Identity().StoreID || a.Identity().SessionID == b.Identity().SessionID || a.Identity().StoreID == a.Identity().SessionID {
+		t.Fatalf("ids are not distinct: %s %s %s %s", a.Identity().StoreID, b.Identity().StoreID, a.Identity().SessionID, b.Identity().SessionID)
 	}
-	if got := a.Lineage(); !slices.Equal(got, []string{a.SessionID()}) {
+	if got := a.Identity().Lineage; !slices.Equal(got, []string{a.Identity().SessionID}) {
 		t.Fatalf("lineage = %v, want only the current session", got)
 	}
 }
@@ -500,9 +477,9 @@ func TestEachOpenAppendsSessionToLineageBeforeReturn(t *testing.T) {
 	for range 4 {
 		s, _, err := Open(root, testAgent, c.options())
 		must(t, err)
-		want = append(want, s.SessionID())
-		if !slices.Equal(s.Lineage(), want) {
-			t.Fatalf("lineage = %v, want %v", s.Lineage(), want)
+		want = append(want, s.Identity().SessionID)
+		if !slices.Equal(s.Identity().Lineage, want) {
+			t.Fatalf("lineage = %v, want %v", s.Identity().Lineage, want)
 		}
 		// Read the file, not the store: the session must already be there,
 		// before any command and without a clean Close.
@@ -510,7 +487,7 @@ func TestEachOpenAppendsSessionToLineageBeforeReturn(t *testing.T) {
 		must(t, err)
 		h, err := decodeHeader(raw)
 		must(t, err)
-		if h.Lineage[len(h.Lineage)-1].ID != s.SessionID() {
+		if h.Lineage[len(h.Lineage)-1].ID != s.Identity().SessionID {
 			t.Fatal("Open returned before the session was in the header on disk")
 		}
 		abandon(s)
@@ -521,22 +498,22 @@ func TestLineageKeepsSevenDaysAtMost256(t *testing.T) {
 	const day = 24 * time.Hour
 	root, c := t.TempDir(), newClocks()
 	a, _ := mustOpen(t, root, testAgent, c.options())
-	sessionA := a.SessionID()
+	sessionA := a.Identity().SessionID
 	c.pass(8 * day) // a long session: its last deliveries are minutes old
 	b, _ := reopen(t, a, root, testAgent, c.options())
-	sessionB := b.SessionID()
-	if !slices.Contains(b.Lineage(), sessionA) {
+	sessionB := b.Identity().SessionID
+	if !slices.Contains(b.Identity().Lineage, sessionA) {
 		t.Fatal("a session that ended at this start was dropped for having started 8 days ago")
 	}
 	c.pass(6 * day)
 	d, _ := reopen(t, b, root, testAgent, c.options())
-	if !slices.Contains(d.Lineage(), sessionA) || !slices.Contains(d.Lineage(), sessionB) {
-		t.Fatalf("a session inside 7 days was dropped: %v", d.Lineage())
+	if !slices.Contains(d.Identity().Lineage, sessionA) || !slices.Contains(d.Identity().Lineage, sessionB) {
+		t.Fatalf("a session inside 7 days was dropped: %v", d.Identity().Lineage)
 	}
 	c.pass(2 * day)
 	e, _ := reopen(t, d, root, testAgent, c.options())
-	if slices.Contains(e.Lineage(), sessionA) || !slices.Contains(e.Lineage(), sessionB) {
-		t.Fatalf("lineage = %v, want %s dropped and %s kept", e.Lineage(), sessionA, sessionB)
+	if slices.Contains(e.Identity().Lineage, sessionA) || !slices.Contains(e.Identity().Lineage, sessionB) {
+		t.Fatalf("lineage = %v, want %s dropped and %s kept", e.Identity().Lineage, sessionA, sessionB)
 	}
 
 	if l := defaultLimits(); l.lineage != 256 || l.lineageAge != 7*day {
@@ -548,8 +525,8 @@ func TestLineageKeepsSevenDaysAtMost256(t *testing.T) {
 	for range 6 {
 		e, _ = reopen(t, e, root, testAgent, opts)
 	}
-	got := e.Lineage()
-	if len(got) != 4 || got[len(got)-1] != e.SessionID() {
+	got := e.Identity().Lineage
+	if len(got) != 4 || got[len(got)-1] != e.Identity().SessionID {
 		t.Fatalf("lineage = %v, want 4 sessions ending with the current one", got)
 	}
 }
@@ -561,14 +538,14 @@ func TestNoClockUsedForCorrectness(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			root, c := t.TempDir(), newClocks()
 			s, _ := mustOpen(t, root, testAgent, c.options())
-			first := s.SessionID()
+			first := s.Identity().SessionID
 			accepted, finished, acked, disowned := newID(), newID(), newID(), newID()
 			for _, id := range []string{accepted, finished, acked} {
-				must(t, s.Accept(id, "x"))
+				accept(t, s, id, "x")
 			}
-			must(t, s.Finish(finished))
+			finish(t, s, finished)
 			must(t, s.Acked(acked))
-			must(t, s.Disown(disowned, newID()))
+			disown(t, s, disowned, newID())
 			c.jump(d)
 			s, report := reopen(t, s, root, testAgent, c.options())
 			if report != (OpenReport{}) {
@@ -577,7 +554,7 @@ func TestNoClockUsedForCorrectness(t *testing.T) {
 			wantState(t, s, accepted, StateAccepted)
 			wantState(t, s, finished, StateFinished)
 			wantState(t, s, disowned, StateDisowned)
-			if !slices.Contains(s.Lineage(), first) {
+			if !slices.Contains(s.Identity().Lineage, first) {
 				t.Fatal("the clock jump dropped a session from the lineage")
 			}
 			if d > 0 {
@@ -638,7 +615,7 @@ func TestConcurrentAcceptOfOneIDSucceedsOnce(t *testing.T) {
 		var wg sync.WaitGroup
 		results := make([]error, 8)
 		for i := range results {
-			wg.Go(func() { results[i] = s.Accept(id, "x") })
+			wg.Go(func() { _, results[i] = s.Accept(id, "x") })
 		}
 		wg.Wait()
 		accepted := 0
@@ -658,13 +635,19 @@ func TestConcurrentAcceptOfOneIDSucceedsOnce(t *testing.T) {
 
 func TestClosedStoreRecordsNothing(t *testing.T) {
 	s, _ := mustOpen(t, t.TempDir(), testAgent, newClocks().options())
+	disowned, request := newID(), newID()
+	disown(t, s, disowned, request)
 	must(t, s.Close())
 	must(t, s.Close())
-	if err := s.Accept(newID(), "x"); !errors.Is(err, ErrNotDurable) {
+	if _, err := s.Accept(newID(), "x"); !errors.Is(err, ErrNotDurable) {
 		t.Fatalf("Accept after Close = %v, want ErrNotDurable", err)
 	}
-	if err := s.Disown(newID(), newID()); !errors.Is(err, ErrNotDurable) {
+	if _, err := s.Disown(newID(), newID()); !errors.Is(err, ErrNotDurable) {
 		t.Fatalf("Disown after Close = %v, want ErrNotDurable", err)
+	}
+	// Another process may have the store by now, and have run the re-send.
+	if _, err := s.Disown(disowned, request); !errors.Is(err, ErrNotDurable) {
+		t.Fatalf("repeated Disown after Close = %v, want ErrNotDurable", err)
 	}
 	if !s.Degraded() {
 		t.Fatal("a closed store reports it can write")
@@ -692,4 +675,45 @@ func TestNoTempDirectoryFallback(t *testing.T) {
 			t.Fatalf("Open without a durable root wrote %v", entries)
 		}
 	}
+}
+
+// A UUID in upper case is the same command as in lower case.
+func TestLetterCaseOfAnIDDoesNotMatter(t *testing.T) {
+	root, c := t.TempDir(), newClocks()
+	opts := c.options()
+	imported := newID()
+	opts.Import = func() []ImportEntry {
+		return []ImportEntry{{ID: strings.ToUpper(imported), State: StateAccepted}, {ID: imported, State: StateFinished}}
+	}
+	s, report := mustOpen(t, root, testAgent, opts)
+	if report.Imported != 1 {
+		t.Errorf("Imported = %d, want one command", report.Imported)
+	}
+	lower, disowned, request := newID(), newID(), newID()
+	upper := strings.ToUpper(newID())
+	accept(t, s, lower, "x")
+	accept(t, s, upper, "x")
+	disown(t, s, strings.ToUpper(disowned), strings.ToUpper(request))
+	disown(t, s, disowned, request) // the same request again
+	check := func(s *Store) {
+		t.Helper()
+		wantState(t, s, strings.ToUpper(imported), StateFinished)
+		for _, id := range []string{lower, strings.ToUpper(lower), upper, strings.ToLower(upper)} {
+			wantState(t, s, id, StateAccepted)
+			if _, err := s.Accept(id, "x"); !errors.Is(err, ErrAlreadyRecorded) {
+				t.Errorf("Accept(%s) = %v, want ErrAlreadyRecorded", id, err)
+			}
+			if _, err := s.Disown(id, request); !errors.Is(err, ErrAlreadyRecorded) {
+				t.Errorf("Disown(%s) = %v, want ErrAlreadyRecorded", id, err)
+			}
+		}
+		if e, _ := s.Lookup(strings.ToUpper(disowned)); e.State != StateDisowned || e.DisownedFor != request {
+			t.Errorf("disowned entry = %+v, want bound to %s", e, request)
+		}
+	}
+	check(s)
+	s, _ = reopen(t, s, root, testAgent, opts)
+	check(s)
+	finish(t, s, strings.ToUpper(lower))
+	wantState(t, s, lower, StateFinished)
 }

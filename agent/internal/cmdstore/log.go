@@ -84,14 +84,14 @@ type parsedLog struct {
 	lastUp  int64
 	// previousSeq is the sequence number of the last line read.
 	previousSeq uint64
-	// good is the length of the log without a torn last line.
+	// good is the length of the log without a torn end.
 	good int64
 	torn bool
 }
 
-// parseLog replays raw. A checksum that fails at the very end is a write that
-// never completed, so its command was never started: good excludes it. Any
-// other fault means durable lines may be missing, and is an error.
+// parseLog replays raw. If only its end cannot be read, torn is set and good
+// excludes it. That is what a crash during a write leaves, but damage to
+// durable lines can look the same: see cutTail. Any other fault is an error.
 func parseLog(raw []byte) (parsedLog, error) {
 	p := parsedLog{records: make(map[string]record)}
 	for offset, first := 0, true; offset < len(raw); first = false {
@@ -142,13 +142,14 @@ func (p *parsedLog) apply(rec record) error {
 	if rec.V != formatVersion {
 		return fmt.Errorf("unknown format %d", rec.V)
 	}
-	if !validID(rec.ID) {
+	var valid bool
+	if rec.ID, valid = canonicalID(rec.ID); !valid {
 		return errors.New("command id is not a UUID")
 	}
 	switch rec.State {
 	case StateAccepted, StateFinished, StateAcked:
 	case StateDisowned:
-		if !validID(rec.DisownedFor) {
+		if rec.DisownedFor, valid = canonicalID(rec.DisownedFor); !valid {
 			return errors.New("disowned line names no request")
 		}
 	default:
@@ -242,11 +243,14 @@ func syncFile(f *os.File, path string) error {
 	if err := fault("file.sync", path); err != nil {
 		return err
 	}
-	if err := f.Sync(); err != nil {
+	if err := fsync(f); err != nil {
 		return err
 	}
 	return fault("file.synced", path)
 }
+
+// fsync is every sync of a file or directory; tests replace it to see them.
+var fsync = (*os.File).Sync
 
 const tmpSuffix = ".tmp"
 

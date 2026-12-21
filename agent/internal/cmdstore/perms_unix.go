@@ -47,7 +47,7 @@ func syncDir(dir string) error {
 	if err != nil {
 		return err
 	}
-	if err := errors.Join(d.Sync(), d.Close()); err != nil {
+	if err := errors.Join(fsync(d), d.Close()); err != nil {
 		return err
 	}
 	return fault("dir.synced", dir)

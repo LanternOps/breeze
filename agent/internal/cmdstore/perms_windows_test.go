@@ -36,7 +36,7 @@ func TestDirAclSystemAndAdministratorsOnly(t *testing.T) {
 	allowed := map[string]bool{"SY": true, "BA": true, "LA": true, user.User.Sid.String(): true}
 	root, c := t.TempDir(), newClocks()
 	s, _ := mustOpen(t, root, testAgent, c.options())
-	must(t, s.Accept(newID(), "x"))
+	accept(t, s, newID(), "x")
 	dir := filepath.Join(root, dirName)
 	check := func() {
 		t.Helper()
