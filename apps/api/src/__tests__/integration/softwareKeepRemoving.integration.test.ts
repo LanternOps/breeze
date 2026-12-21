@@ -76,7 +76,7 @@ function app(): Hono {
   return instance;
 }
 
-function call(env: TestEnvironment, path: string, body: unknown, query = '') {
+async function call(env: TestEnvironment, path: string, body: unknown, query = ''): Promise<Response> {
   return app().request(`/software-inventory${path}${query}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${env.token}`, 'content-type': 'application/json' },
@@ -553,7 +553,7 @@ const someoneWaitsOnARowLock = async () => {
   return (rows[0]?.n ?? 0) > 0;
 };
 
-function patchPolicy(env: TestEnvironment, policyId: string, body: unknown) {
+async function patchPolicy(env: TestEnvironment, policyId: string, body: unknown): Promise<Response> {
   const instance = new Hono();
   instance.route('/software-policies', softwarePoliciesRoutes);
   return instance.request(`/software-policies/${policyId}`, {
