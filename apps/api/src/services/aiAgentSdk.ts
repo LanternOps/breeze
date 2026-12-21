@@ -91,6 +91,7 @@ import {
 import { closeOutUndecidedIntent, type IntentCloseOut } from './actionIntents/intentExpiry';
 import { buildActionLabel, hasDeviceIdStub } from './actionIntents/actionLabel';
 import { argumentTicketId, nameApprovalCardTargets, resolveApprovalTicketContext } from './actionIntents/approvalCardContext';
+import { resolveCallerRemovalDeviceList } from './approvals/removalDeviceList';
 import { argumentDeviceId } from './actionIntents/approvalDeviceName';
 import { publishIntentTerminalOutbox } from './aiOperator/taskOutbox';
 import { revalidateApprovedIntentForRelease } from './actionIntents/revalidateRelease';
@@ -2713,6 +2714,11 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
       const ticketContext = cardTicketId
         ? await resolveApprovalTicketContext(cardTicketId, intentOrgId, callReach(session, wispCall.current))
         : null;
+      // #14795: an assistant removal pins exact devices; the card names them under the call's own reach (the rest
+      // counted). Null for every other call; never fatal (the resolver reports and degrades to no list).
+      const deviceList = await resolveCallerRemovalDeviceList(
+        toolName, input as Record<string, unknown>, intentOrgId, callReach(session, wispCall.current),
+      );
       const namedCardDescription = nameApprovalCardTargets(description, {
         deviceId: deviceId ?? null,
         deviceName: deviceContext?.displayName ?? deviceContext?.hostname ?? null,
@@ -2928,6 +2934,7 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
             description: pinnedCard ? pinnedCard.description : cardDescription,
             deviceContext,
             ...(ticketContext ? { ticketContext } : {}),
+            ...(deviceList ? { deviceList } : {}),
             ...(standingConflict ? { standingInstructionConflict: standingConflict } : {}),
             intentBacked: true,
             // #10416: the requester can decide only an intent that fanned a
@@ -3707,6 +3714,7 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
             description: cardDescription,
             deviceContext,
             ...(ticketContext ? { ticketContext } : {}),
+            ...(deviceList ? { deviceList } : {}),
             scriptRunContext,
             ...(scriptProposal ? { scriptProposal } : {}),
             ...(standingConflict ? { standingInstructionConflict: standingConflict } : {}),
