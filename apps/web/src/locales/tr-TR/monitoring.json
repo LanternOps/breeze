@@ -40,6 +40,7 @@
       "codeNotFound": "Artık mevcut değil veya erişiminiz dışında",
       "codeOwnershipForbidden": "Erişiminiz bunu değiştirmeye izin vermiyor",
       "codeHasDependents": "Hâlâ kullanımda",
+      "codeValidationFailed": "Kayıtlı ayarlar artık geçerli değil",
       "deleteConfirm": "{{formatted}} izleyici silinsin mi? Uyarı kuralları ve yanıt otomasyonları da kaldırılır.",
       "deleteConfirm_one": "{{formatted}} izleyici silinsin mi? Uyarı kuralı ve yanıt otomasyonu da kaldırılır.",
       "deleteConfirm_other": "{{formatted}} izleyici silinsin mi? Uyarı kuralları ve yanıt otomasyonları da kaldırılır."

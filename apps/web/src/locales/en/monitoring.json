@@ -40,6 +40,7 @@
       "codeNotFound": "No longer exists or is out of reach",
       "codeOwnershipForbidden": "Changing it is not allowed with your access",
       "codeHasDependents": "Still in use",
+      "codeValidationFailed": "The saved settings are no longer valid",
       "deleteConfirm": "Delete {{formatted}} monitors? Their alert rules and response automations are removed too.",
       "deleteConfirm_one": "Delete {{formatted}} monitor? Its alert rule and response automation are removed too.",
       "deleteConfirm_other": "Delete {{formatted}} monitors? Their alert rules and response automations are removed too."

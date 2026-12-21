@@ -40,6 +40,7 @@
       "codeNotFound": "Ya no existe o está fuera de alcance",
       "codeOwnershipForbidden": "Su acceso no permite cambiarlo",
       "codeHasDependents": "Todavía está en uso",
+      "codeValidationFailed": "La configuración guardada ya no es válida",
       "deleteConfirm": "¿Eliminar {{formatted}} monitores? También se eliminan sus reglas de alerta y automatizaciones de respuesta.",
       "deleteConfirm_one": "¿Eliminar {{formatted}} monitor? También se eliminan su regla de alerta y su automatización de respuesta.",
       "deleteConfirm_other": "¿Eliminar {{formatted}} monitores? También se eliminan sus reglas de alerta y automatizaciones de respuesta."

@@ -230,6 +230,16 @@ describe('MonitorsListPage (#5289)', () => {
     );
   });
 
+  it('names a skip the route reports as failed validation', async () => {
+    answerBulk({ succeeded: 1, skipped: 1, skippedReasons: { VALIDATION_FAILED: 1 } });
+    render(<MonitorsListPage />);
+    await tick('m-org', 'm-partner');
+    fireEvent.click(screen.getByTestId('monitors-list-bulk-action-enable'));
+    await waitFor(() =>
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ detail: expect.stringMatching(/no longer valid/) })),
+    );
+  });
+
   it('bulk Disable does not confirm, and a failed request reports an error without refetching', async () => {
     fetchMock.mockImplementation(async (input: string) => {
       if (input === '/monitor-definitions/bulk') return json({ error: 'denied' }, false, 403);

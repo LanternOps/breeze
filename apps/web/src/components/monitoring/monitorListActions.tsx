@@ -23,6 +23,9 @@ export type MonitorRow = {
 };
 
 type BulkAction = 'enable' | 'disable' | 'delete';
+// The route (#14662) also answers VALIDATION_FAILED. Widened here so this file
+// compiles with and without that member in the shared union.
+type SkipCode = MonitorBulkCode | 'VALIDATION_FAILED';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 // Every monitor write is gated on this (`routes/monitorDefinitions.ts`).
@@ -52,10 +55,11 @@ export function useMonitorListActions({ rows, refresh }: { rows: MonitorRow[]; r
       errorFallback: fallbackFor(action),
       onUnauthorized: UNAUTHORIZED,
     });
-    showBulkResult<MonitorBulkCode>(result, {
+    showBulkResult<SkipCode>(result, {
       NOT_FOUND: t('monitoring:list.bulk.codeNotFound'),
       OWNERSHIP_FORBIDDEN: t('monitoring:list.bulk.codeOwnershipForbidden'),
       MONITOR_HAS_DEPENDENTS: t('monitoring:list.bulk.codeHasDependents'),
+      VALIDATION_FAILED: t('monitoring:list.bulk.codeValidationFailed'),
     });
     refresh();
   };

@@ -15,6 +15,7 @@ import { runAction, handleActionError } from '../../lib/runAction';
 import { usePermissions } from '../../lib/permissions';
 import { EmptyState } from '../shared/EmptyState';
 import { ObjectList, type ListColumn, type ListSource } from '../shared/list';
+import type { ListLoadError } from '../shared/list/types';
 import { ScopeBadge } from '../shared/ScopeBadge';
 import { BuiltInBadge } from './BuiltInBadge';
 import { Switch } from '../pam/ui';

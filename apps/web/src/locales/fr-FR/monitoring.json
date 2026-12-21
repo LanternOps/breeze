@@ -40,6 +40,7 @@
       "codeNotFound": "N'existe plus ou est hors de portée",
       "codeOwnershipForbidden": "Votre accès ne permet pas de le modifier",
       "codeHasDependents": "Toujours utilisé",
+      "codeValidationFailed": "Les paramètres enregistrés ne sont plus valides",
       "deleteConfirm": "Supprimer {{formatted}} moniteurs ? Leurs règles d'alerte et automatisations de réponse sont également supprimées.",
       "deleteConfirm_one": "Supprimer {{formatted}} moniteur ? Sa règle d'alerte et son automatisation de réponse sont également supprimées.",
       "deleteConfirm_other": "Supprimer {{formatted}} moniteurs ? Leurs règles d'alerte et automatisations de réponse sont également supprimées."
