@@ -52,7 +52,6 @@ import { softwareInventoryRoutes } from '../../routes/softwareInventory';
 import { softwarePoliciesRoutes } from '../../routes/softwarePolicies';
 import { softwareInventoryRemovalRoutes } from '../../routes/softwareInventoryRemoval';
 import { clearPermissionCache } from '../../services/permissions';
-import type { AiTool } from '../../services/aiTools';
 import { registerComplianceTools } from '../../services/aiToolsCompliance';
 import { registerPolicyPrereqTools } from '../../services/aiToolsPolicyPrereqs';
 import type { AuthContext } from '../../middleware/auth';
@@ -615,9 +614,12 @@ describe('two concurrent PATCHes cannot together arm removal without devices.exe
   });
 });
 
+type ToolRegistry = Parameters<typeof registerComplianceTools>[0];
+type RegisteredTool = ToolRegistry extends Map<string, infer T> ? T : never;
+
 describe('two concurrent AI policy writes cannot together arm removal without devices.execute', () => {
-  function tool(name: 'manage_software_policy' | 'manage_software_policies'): AiTool['handler'] {
-    const registry = new Map<string, AiTool>();
+  function tool(name: 'manage_software_policy' | 'manage_software_policies'): RegisteredTool['handler'] {
+    const registry: ToolRegistry = new Map();
     registerComplianceTools(registry);
     registerPolicyPrereqTools(registry);
     return registry.get(name)!.handler;
