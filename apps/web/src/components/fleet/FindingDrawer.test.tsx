@@ -118,7 +118,7 @@ describe('FindingDrawer content', () => {
   it.each([['an empty object', {}], ['an empty array', []]])(
     'shows no Evidence section for %s (never raw braces)',
     async (_label, evidence) => {
-      getFindingMock.mockResolvedValue(detail({ evidence }));
+      getFindingMock.mockResolvedValue(detail({ evidence: evidence as Record<string, unknown> }));
       render(<FindingDrawer findingId={FINDING_ID} onClose={vi.fn()} />);
 
       await waitFor(() => expect(screen.getByTestId('finding-drawer')).toBeTruthy());
