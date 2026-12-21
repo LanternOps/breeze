@@ -431,7 +431,7 @@ describe('POST /software-inventory/remove (real routes)', () => {
     const [run] = await runRows(f.orgId);
     expect(run).toMatchObject({
       id: body.runs[0]!.runId, softwareName: f.title, vendor: 'Example', status: 'running',
-      devicesTargeted: 2, devicesSkipped: 2, requestedByUserId: f.env.user.id, keepRemoving: false,
+      devicesTargeted: 2, devicesSkipped: 2, requestedByUserId: f.env.user.id, keepRemoving: false, policyId: null,
     });
     const targets = new Map((await targetRows(run!.id)).map((t) => [t.targetDeviceUuid, t]));
     expect(targets.size).toBe(4);

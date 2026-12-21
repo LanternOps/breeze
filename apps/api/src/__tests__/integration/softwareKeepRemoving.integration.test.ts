@@ -45,6 +45,7 @@ import {
   softwareInventory,
   softwarePolicies,
   softwarePolicyAudit,
+  softwareRemovalRuns,
 } from '../../db/schema';
 import { processCheckPolicy } from '../../jobs/softwareComplianceWorker';
 import { processRemediateDevice } from '../../jobs/softwareRemediationWorker';
@@ -464,6 +465,24 @@ describe('POST /software-inventory/remove with keepRemoving (real routes)', () =
     expect(commands).toHaveLength(1);
     expect(commands[0]!.payload).toMatchObject({ name: f.title, source: 'software_inventory', policyId: list!.id });
     expect(commands[0]!.createdBy).toBe(f.env.user.id);
+
+    // The run records keep removing and the list it armed (#14781).
+    const runs = await getTestDb().select({ id: softwareRemovalRuns.id, keepRemoving: softwareRemovalRuns.keepRemoving, policyId: softwareRemovalRuns.policyId })
+      .from(softwareRemovalRuns).where(eq(softwareRemovalRuns.orgId, f.orgId));
+    expect(runs).toEqual([{ id: (commands[0]!.payload as { removalRunId: string }).removalRunId, keepRemoving: true, policyId: list!.id }]);
+  });
+
+  it('a refused keep-removing step writes no run and queues nothing', async () => {
+    const f = await seedOrgEnv();
+    expect((await call(f.env, '/approve', { softwareName: f.title, vendor: 'Example' })).status).toBeLessThan(300);
+
+    const res = await call(f.env, '/remove', {
+      orgId: f.orgId, name: f.title, vendor: 'Example', deviceIds: [f.deviceId], keepRemoving: true,
+    });
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('KEEP_REMOVING_APPROVED');
+    expect(await getTestDb().select().from(softwareRemovalRuns).where(eq(softwareRemovalRuns.orgId, f.orgId))).toEqual([]);
+    expect(await getTestDb().select().from(deviceCommands).where(eq(deviceCommands.deviceId, f.deviceId))).toEqual([]);
   });
 
   it('a person\'s removal of a title resets uninstall_remediation_attempts and gave_up on that device\'s rows that name it', async () => {

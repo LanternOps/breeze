@@ -212,6 +212,8 @@ describe('AI software removal: approve, pin, release (real Postgres, real handle
       expect(c.aiSessionId).toBe(f.sessionId);
     }
     expect(run!.requestedByUserId).toBe(f.full.id);
+    // Without keep removing the run names no list (#14781).
+    expect(run).toMatchObject({ keepRemoving: false, policyId: null });
     const targets = await getTestDb().select().from(softwareRemovalRunTargets)
       .where(eq(softwareRemovalRunTargets.runId, run!.id));
     expect(targets.map((t) => t.targetDeviceUuid).sort()).toEqual([f.d1, f.d2].sort());
@@ -243,6 +245,8 @@ describe('AI software removal: approve, pin, release (real Postgres, real handle
     expect(commands.map((c) => c.deviceId).sort()).toEqual([f.d1, f.d2].sort());
     const [run] = await runsFor(f);
     expect(await runsFor(f)).toHaveLength(1);
+    // The run records keep removing and the list it armed (#14781).
+    expect(run).toMatchObject({ keepRemoving: true, policyId: policy.id });
     for (const c of commands) {
       expect(c.type).toBe('software_uninstall');
       const payload = c.payload as Record<string, unknown>;
