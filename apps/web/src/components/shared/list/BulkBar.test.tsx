@@ -214,6 +214,20 @@ describe('BulkBar', () => {
     expect(bar).not.toHaveClass('sm:static');
   });
 
+  // A disabled action's reason makes the bar two lines tall. The reason must be
+  // a full-width line inside the sticky bar, so the bar keeps its own place in
+  // the flow (it pushes the header row down rather than covering it), and the
+  // line moves with the bar when it sticks.
+  it('a disabled reason line is part of the sticky bar, not laid over the rows', () => {
+    renderBar({ gateFor: () => ({ eligible: 0, selected: 3, reason: 'Nothing selected can be peeled.' }) });
+    const bar = screen.getByRole('toolbar', { name: 'Bulk actions' });
+    const [reason] = screen.getAllByTestId('fruit-bulk-disabled-reason');
+    expect(bar).toContainElement(reason);
+    expect(reason).toHaveClass('w-full');
+    expect(reason.className).not.toMatch(/(^|\s)(sm:)?(absolute|fixed|sticky)(\s|$)/);
+    expect(bar).toHaveClass('sm:sticky', 'flex-wrap');
+  });
+
   it('shows the first actions inline and the rest in an ActionMenu overflow', async () => {
     const user = userEvent.setup();
     renderBar();

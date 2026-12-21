@@ -33,7 +33,7 @@ beforeEach(() => {
 });
 
 // #14316: the grid card drew its own menu (no roles, a fixed width that wrapped
-// "Enable maintenance"); it now uses the table row menu's part.
+// "Start maintenance"); it now uses the table row menu's part.
 describe('DeviceCard actions menu (#14316)', () => {
   it('is a menu button whose items are menuitems, like the table row menu', () => {
     render(<DeviceCard device={device} onAction={vi.fn()} />);
@@ -42,7 +42,7 @@ describe('DeviceCard actions menu (#14316)', () => {
     fireEvent.click(trigger);
     const menu = screen.getByRole('menu');
     expect(screen.getAllByRole('menuitem').length).toBeGreaterThan(3);
-    expect(screen.getByRole('menuitem', { name: /enable maintenance/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /start maintenance/i })).toBeInTheDocument();
     expect(menu).toContainElement(document.activeElement as HTMLElement);
   });
 
