@@ -12,13 +12,9 @@ ExecStart=/usr/local/bin/breeze-agent user-helper
 Restart=on-failure
 RestartSec=10
 
-# Sandbox: no network, limited filesystem
-ProtectSystem=strict
-PrivateNetwork=true
+# No filesystem or namespace sandboxing: a user manager applies it in a private
+# user namespace, where root reads as uid 65534 and the helper refuses the broker.
 NoNewPrivileges=true
-ProtectHome=read-only
-ReadOnlyPaths=/
-ReadWritePaths=/var/run/breeze /tmp
 
 [Install]
 WantedBy=graphical-session.target

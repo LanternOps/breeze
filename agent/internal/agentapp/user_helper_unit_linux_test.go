@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/breeze-rmm/agent/service"
@@ -70,5 +71,17 @@ func TestEnsureLinuxUserHelperUnitDefersToXDGAutostart(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, linuxUserUnitDst)); !os.IsNotExist(err) {
 		t.Fatalf("unit written despite XDG autostart: %v", err)
+	}
+}
+
+// Each of these makes a user manager run the helper in its own user namespace,
+// where the root broker reads as uid 65534 and the helper refuses it.
+func TestLinuxUserHelperUnitHasNoNamespaceSandbox(t *testing.T) {
+	for _, line := range strings.Split(string(service.LinuxUserHelperUnit), "\n") {
+		for _, f := range []string{"ProtectSystem=", "ProtectHome=", "Private", "ReadOnlyPaths=", "ReadWritePaths=", "InaccessiblePaths="} {
+			if strings.HasPrefix(strings.TrimSpace(line), f) {
+				t.Errorf("user helper unit sandboxes the helper: %q", line)
+			}
+		}
 	}
 }
