@@ -268,5 +268,6 @@
   "requests.shot.error.reconnecting": "Reconnexion à votre compte en cours. Réessayez dans un instant.",
   "requests.shot.error.network": "Connexion impossible. Vérifiez votre connexion, puis réessayez.",
   "requests.shot.error.failed": "La capture d’écran n’a pas été envoyée.",
-  "requests.shot.error.capture_failed": "La capture d’écran n’a pas pu être prise. Vous pouvez en coller une ou joindre un fichier à la place."
+  "requests.shot.error.capture_failed": "La capture d’écran n’a pas pu être prise. Vous pouvez en coller une ou joindre un fichier à la place.",
+  "welcome.row.messagesHintNamed": "Quand {partnerName} a quelque chose à vous dire, comme un redémarrage, cela s’affiche ici avec son nom."
 }
