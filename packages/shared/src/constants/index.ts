@@ -234,5 +234,8 @@ export * from './deviceBulkActions';
 export * from './groupMembership';
 export * from './channelTemplatePlaceholders';
 
+// Software removal from the Software inventory page.
+export * from './softwareRemoval';
+
 // Multi-select bulk action caps (#7947)
 export * from './bulkActionCaps';

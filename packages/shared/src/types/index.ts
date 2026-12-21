@@ -11,6 +11,7 @@ export * from './deviceOptions';
 export * from './agentHealth';
 export * from './scriptAdmission';
 export * from './softwareInventoryObservation';
+export * from './softwareRemoval';
 export * from './scriptProposals';
 export * from './backupHealth';
 export * from './backupActiveJob';

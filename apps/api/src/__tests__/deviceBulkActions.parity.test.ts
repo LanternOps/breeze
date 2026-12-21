@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { BULK_GROUP_MEMBERSHIP_CAP, DEVICE_BULK_ACTIONS } from '@breeze/shared';
+import { BULK_GROUP_MEMBERSHIP_CAP, DEVICE_BULK_ACTIONS, SOFTWARE_REMOVAL_MAX_DEVICES } from '@breeze/shared';
 import {
   BULK_COMMAND_MAX_DEVICES,
   BULK_LIFECYCLE_MAX_DEVICES,
@@ -12,6 +12,11 @@ import { MIN_LINK_GROUP_SIZE, MAX_LINK_GROUP_SIZE } from '../services/deviceLink
 import { PATCH_INSTALL_MAX_DEVICES, PATCH_SCAN_MAX_DEVICES, bulkInstallSchema, scanSchema } from '../routes/patches/schemas';
 
 describe('DEVICE_BULK_ACTIONS mirrors the API caps', () => {
+  it('software-remove maxTargets equals SOFTWARE_REMOVAL_MAX_DEVICES', () => {
+    expect(SOFTWARE_REMOVAL_MAX_DEVICES).toBe(500);
+    expect(DEVICE_BULK_ACTIONS['software-remove'].maxTargets).toBe(SOFTWARE_REMOVAL_MAX_DEVICES);
+  });
+
   const commands = ['reboot', 'reboot-safe-mode', 'shutdown', 'lock', 'send-message', 'wake'] as const;
   it.each(commands)('%s matches the bulk command cap', (id) => {
     expect(DEVICE_BULK_ACTIONS[id].maxTargets).toBe(BULK_COMMAND_MAX_DEVICES);

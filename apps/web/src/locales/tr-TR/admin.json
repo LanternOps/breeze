@@ -1220,6 +1220,7 @@
       "software_deployment_request": "Yazılım dağıtım isteği",
       "software_install_method": "Yazılım yükleme yöntemi",
       "software_policy": "Yazılım ilkesi",
+      "software_removal_run": "Yazılım kaldırma",
       "software_version": "Yazılım sürümü",
       "sso_provider": "SSO sağlayıcısı",
       "sso_verified_domain": "SSO doğrulanmış alan adı",

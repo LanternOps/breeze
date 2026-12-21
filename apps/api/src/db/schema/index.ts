@@ -53,6 +53,7 @@ export * from './security';
 export * from './yara';
 export * from './software';
 export * from './softwarePolicies';
+export * from './softwareRemoval';
 export * from './deployments';
 export * from './backup';
 export * from './recoveryTokens';

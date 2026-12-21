@@ -1,0 +1,67 @@
+import { describe, it, expect } from 'vitest';
+import {
+  softwareRemovalPreviewSchema,
+  softwareRemovalRunSchema,
+  softwareRemovalStopSchema,
+  softwareRemovalListQuerySchema,
+} from './softwareRemoval';
+
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const ids = (n: number) => Array.from({ length: n }, (_, i) => uuid(i + 1));
+
+describe('softwareRemovalPreviewSchema', () => {
+  it('accepts a title with optional org and vendor', () => {
+    const r = softwareRemovalPreviewSchema.safeParse({ orgId: uuid(1), name: '  Acme Tool ', vendor: 'Acme' });
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.name).toBe('Acme Tool');
+    expect(softwareRemovalPreviewSchema.safeParse({ name: 'x' }).success).toBe(true);
+  });
+  it('rejects unknown keys', () => {
+    expect(softwareRemovalPreviewSchema.safeParse({ name: 'x', extra: 1 }).success).toBe(false);
+  });
+});
+
+describe('softwareRemovalRunSchema', () => {
+  it('accepts a run request', () => {
+    expect(softwareRemovalRunSchema.safeParse({ name: 'x', deviceIds: ids(2) }).success).toBe(true);
+  });
+  it('accepts exactly 500 deviceIds', () => {
+    expect(softwareRemovalRunSchema.safeParse({ name: 'x', deviceIds: ids(500) }).success).toBe(true);
+  });
+  it('rejects 501 deviceIds', () => {
+    expect(softwareRemovalRunSchema.safeParse({ name: 'x', deviceIds: ids(501) }).success).toBe(false);
+  });
+  it('rejects empty deviceIds', () => {
+    expect(softwareRemovalRunSchema.safeParse({ name: 'x', deviceIds: [] }).success).toBe(false);
+  });
+  it('rejects duplicate deviceIds', () => {
+    const r = softwareRemovalRunSchema.safeParse({ name: 'x', deviceIds: [uuid(1), uuid(1)] });
+    expect(r.success).toBe(false);
+    if (!r.success) expect(r.error.issues.map((i) => i.message)).toContain('deviceIds must be unique');
+  });
+  it('rejects unknown keys', () => {
+    expect(softwareRemovalRunSchema.safeParse({ name: 'x', deviceIds: ids(1), extra: 1 }).success).toBe(false);
+  });
+});
+
+describe('softwareRemovalStopSchema', () => {
+  it('accepts run ids', () => {
+    expect(softwareRemovalStopSchema.safeParse({ runIds: ids(100) }).success).toBe(true);
+  });
+  it('rejects 101 runIds', () => {
+    expect(softwareRemovalStopSchema.safeParse({ runIds: ids(101) }).success).toBe(false);
+  });
+  it('rejects duplicate runIds', () => {
+    expect(softwareRemovalStopSchema.safeParse({ runIds: [uuid(1), uuid(1)] }).success).toBe(false);
+  });
+  it('rejects unknown keys', () => {
+    expect(softwareRemovalStopSchema.safeParse({ runIds: ids(1), extra: 1 }).success).toBe(false);
+  });
+});
+
+describe('softwareRemovalListQuerySchema', () => {
+  it('accepts a query string shape', () => {
+    expect(softwareRemovalListQuerySchema.safeParse({ name: 'x', vendor: 'v', orgId: uuid(1) }).success).toBe(true);
+    expect(softwareRemovalListQuerySchema.safeParse({}).success).toBe(false);
+  });
+});

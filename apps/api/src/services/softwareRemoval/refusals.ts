@@ -1,0 +1,188 @@
+/**
+ * The reasons a device with the title is not removed (#8959 W3a). Each
+ * function reads the whole candidate set in a fixed number of batched
+ * queries, never one query per device, and runs in the request's DB context.
+ *
+ *  - managed: a policy generated from a Security Agents link installs the
+ *    title on that device (#6960); removing it would fight the config policy.
+ *  - approved / installed_by_policy: the device's governing software policy
+ *    is an allowlist that lists the title (installed_by_policy when that
+ *    policy also installs it), or the organization's Default Allowlist lists
+ *    it. Install and uninstall must never alternate on one device.
+ *  - already_queued: an uninstall of that name and version is already pending
+ *    or sent to the device, from any source.
+ */
+import { and, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { db } from '../../db';
+import { deviceCommands, organizations, softwarePolicies } from '../../db/schema';
+import type { SoftwarePolicyRuleDefinition } from '../../db/schema';
+import { CommandTypes } from '../commandQueue';
+import {
+  resolveSecurityAgentsLinksForDevices,
+  resolveSoftwarePolicyWinnersForDevices,
+} from '../featureConfigResolver';
+import {
+  matchesSoftwareRule,
+  normalizeSoftwarePolicyRules,
+  readSoftwarePolicyAutoInstall,
+} from '../softwarePolicyService';
+import type { RemovalCandidate } from './scope';
+
+const CHUNK = 500;
+
+function chunks<T>(items: readonly T[]): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += CHUNK) out.push(items.slice(i, i + CHUNK));
+  return out;
+}
+
+type PolicyRow = {
+  id: string;
+  orgId: string | null;
+  partnerId: string | null;
+  name: string;
+  managedByLinkId: string | null;
+  remediationOptions: unknown;
+  rules: SoftwarePolicyRuleDefinition[];
+};
+
+/** The rules of `policy` that match one of the device's rows for the title. */
+function matchingRules(policy: PolicyRow, candidate: RemovalCandidate): SoftwarePolicyRuleDefinition[] {
+  return policy.rules.filter((rule) => candidate.rows.some((row) => matchesSoftwareRule(row, rule)));
+}
+
+/**
+ * Active policies that can reach the candidates' organizations (owned by one
+ * of them, or partner-wide for their partner) and have at least one rule that
+ * matches one candidate. Read under RLS, as the caller sees them.
+ */
+async function loadMatchingPolicies(
+  candidates: readonly RemovalCandidate[],
+  filter: 'allowlist' | 'managed',
+): Promise<PolicyRow[]> {
+  const orgIds = Array.from(new Set(candidates.map((c) => c.orgId)));
+  const orgRows = await db
+    .select({ id: organizations.id, partnerId: organizations.partnerId })
+    .from(organizations)
+    .where(inArray(organizations.id, orgIds));
+  const partnerIds = Array.from(new Set(orgRows.map((r) => r.partnerId).filter((id): id is string => !!id)));
+
+  const ownership = partnerIds.length > 0
+    ? or(inArray(softwarePolicies.orgId, orgIds), and(isNull(softwarePolicies.orgId), inArray(softwarePolicies.partnerId, partnerIds)))
+    : inArray(softwarePolicies.orgId, orgIds);
+
+  const rows = await db
+    .select({
+      id: softwarePolicies.id,
+      orgId: softwarePolicies.orgId,
+      partnerId: softwarePolicies.partnerId,
+      name: softwarePolicies.name,
+      managedByLinkId: softwarePolicies.managedByLinkId,
+      remediationOptions: softwarePolicies.remediationOptions,
+      rules: softwarePolicies.rules,
+    })
+    .from(softwarePolicies)
+    .where(and(
+      eq(softwarePolicies.isActive, true),
+      filter === 'managed' ? isNotNull(softwarePolicies.managedByLinkId) : eq(softwarePolicies.mode, 'allowlist'),
+      ownership,
+    ));
+
+  const policies = rows.map((row) => ({ ...row, rules: normalizeSoftwarePolicyRules(row.rules).software }));
+  return policies.filter((policy) => candidates.some((c) => matchingRules(policy, c).length > 0));
+}
+
+/** Devices where a Security Agents generated policy installs the title. */
+export async function findManagedDevices(candidates: readonly RemovalCandidate[]): Promise<Set<string>> {
+  const managed = new Set<string>();
+  if (candidates.length === 0) return managed;
+  const policies = await loadMatchingPolicies(candidates, 'managed');
+  if (policies.length === 0) return managed;
+
+  const byLink = new Map<string, PolicyRow[]>();
+  for (const policy of policies) {
+    const list = byLink.get(policy.managedByLinkId!) ?? [];
+    list.push(policy);
+    byLink.set(policy.managedByLinkId!, list);
+  }
+  const winners = await resolveSecurityAgentsLinksForDevices(candidates.map((c) => c.deviceId));
+  for (const candidate of candidates) {
+    const linkId = winners.get(candidate.deviceId);
+    if (!linkId) continue;
+    if ((byLink.get(linkId) ?? []).some((policy) => matchingRules(policy, candidate).length > 0)) {
+      managed.add(candidate.deviceId);
+    }
+  }
+  return managed;
+}
+
+export type PolicySkipReason = 'approved' | 'installed_by_policy';
+
+/**
+ * Devices an allowlist keeps the title on: the device's governing software
+ * policy lists it (installed_by_policy when that policy has autoInstall and
+ * the matching rule names a catalog item to install), or the organization's
+ * Default Allowlist lists it.
+ */
+export async function findPolicySkips(candidates: readonly RemovalCandidate[]): Promise<Map<string, PolicySkipReason>> {
+  const skips = new Map<string, PolicySkipReason>();
+  if (candidates.length === 0) return skips;
+  const policies = (await loadMatchingPolicies(candidates, 'allowlist')).filter((p) => p.managedByLinkId === null);
+  if (policies.length === 0) return skips;
+
+  const defaultAllowlistByOrg = new Map<string, PolicyRow>();
+  for (const policy of policies) {
+    if (policy.orgId && policy.name === 'Default Allowlist') defaultAllowlistByOrg.set(policy.orgId, policy);
+  }
+  const byId = new Map(policies.map((p) => [p.id, p]));
+
+  const winners = await resolveSoftwarePolicyWinnersForDevices(candidates.map((c) => c.deviceId));
+  for (const candidate of candidates) {
+    const winnerId = winners.get(candidate.deviceId)?.featurePolicyId ?? null;
+    const governing = winnerId ? byId.get(winnerId) : undefined;
+    const rules = governing ? matchingRules(governing, candidate) : [];
+    if (governing && rules.length > 0) {
+      const installs = readSoftwarePolicyAutoInstall(governing.remediationOptions) && rules.some((rule) => !!rule.catalogId);
+      skips.set(candidate.deviceId, installs ? 'installed_by_policy' : 'approved');
+      continue;
+    }
+    const defaultAllowlist = defaultAllowlistByOrg.get(candidate.orgId);
+    if (defaultAllowlist && matchingRules(defaultAllowlist, candidate).length > 0) {
+      skips.set(candidate.deviceId, 'approved');
+    }
+  }
+  return skips;
+}
+
+/**
+ * Devices with an uninstall of the title already pending or sent, from any
+ * source (a removal run, a policy, the device tab). A queued uninstall pinned
+ * to a version the device no longer reports does not count.
+ */
+export async function findAlreadyQueuedDevices(
+  candidates: readonly RemovalCandidate[],
+  name: string,
+): Promise<Set<string>> {
+  const queued = new Set<string>();
+  const byId = new Map(candidates.map((c) => [c.deviceId, c]));
+  for (const ids of chunks([...byId.keys()])) {
+    const rows = await db
+      .select({ deviceId: deviceCommands.deviceId, payload: deviceCommands.payload })
+      .from(deviceCommands)
+      .where(and(
+        inArray(deviceCommands.deviceId, ids),
+        eq(deviceCommands.type, CommandTypes.SOFTWARE_UNINSTALL),
+        inArray(deviceCommands.status, ['pending', 'sent']),
+        sql`lower(${deviceCommands.payload} ->> 'name') = lower(${name})`,
+      ));
+    for (const row of rows) {
+      const candidate = byId.get(row.deviceId);
+      if (!candidate) continue;
+      const version = (row.payload as Record<string, unknown> | null)?.version;
+      if (typeof version !== 'string' || version === '' || candidate.versions.length === 0 || candidate.versions.includes(version)) {
+        queued.add(row.deviceId);
+      }
+    }
+  }
+  return queued;
+}

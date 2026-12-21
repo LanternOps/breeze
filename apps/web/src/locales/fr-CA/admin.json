@@ -1220,6 +1220,7 @@
       "software_deployment_request": "Demande de déploiement de logiciel",
       "software_install_method": "Méthode d'installation de logiciel",
       "software_policy": "Politique logicielle",
+      "software_removal_run": "Suppression de logiciel",
       "software_version": "Version de logiciel",
       "sso_provider": "Fournisseur SSO",
       "sso_verified_domain": "Domaine vérifié SSO",
