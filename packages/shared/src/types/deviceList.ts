@@ -1,7 +1,7 @@
 import type { FilterConditionGroup } from './filters';
 import type { GroupAdmissionState } from './deviceGroupExecution';
 import type { DeviceListSortKey } from '../constants/deviceListColumns';
-import type { SoftwareRemovalTargetStatus } from '../constants/softwareRemoval';
+import type { SoftwareRemovalAutomaticState, SoftwareRemovalDeviceState } from '../constants/softwareRemoval';
 import type { OemDisplayState, OemLane, OemOutcome } from '../utils/oemUpdates';
 
 export type DeviceListClass = 'agent' | 'network' | 'manual' | 'all';
@@ -45,14 +45,17 @@ export interface DeviceListSoftwareRemovalProjectionArgs {
   vendor?: string;
 }
 
-/** `projections.softwareRemoval` of a row: the latest removal-run target state of the title on the device; all null when no run targeted it. */
+/** `projections.softwareRemoval` of a row: the latest removal-run target state of the title on the device (all null when no run targeted it), and its automatic uninstall. */
 export interface DeviceListSoftwareRemovalProjection {
-  status: SoftwareRemovalTargetStatus | null;
+  /** `found_again`: the latest target is removed, and the device reports the title now. */
+  status: SoftwareRemovalDeviceState | null;
   runId: string | null;
   /** The target's redacted result summary. */
   reason: string | null;
   /** When the target finished (ISO 8601, UTC). */
   completedAt: string | null;
+  /** An uninstall a software policy queued by itself, outside any run; `failed` covers the last 24 hours. */
+  automatic: SoftwareRemovalAutomaticState | null;
 }
 
 /** Args of the `patch` projection. `ringId` absent: every patch the device reports counts; present: only patches with an approved approval for exactly that update ring (container images then count 0). */

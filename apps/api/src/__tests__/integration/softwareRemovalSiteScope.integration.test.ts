@@ -10,7 +10,10 @@ import {
   type SoftwareRemovalPreview,
   type SoftwareRemovalSummary,
 } from '@breeze/shared';
-import { deviceCommands, devices, organizationUsers, softwareInventory, softwareRemovalRuns } from '../../db/schema';
+import {
+  deviceCommands, devices, organizationUsers, softwareComplianceStatus, softwareInventory, softwarePolicies,
+  softwareRemovalRuns, softwareRemovalRunTargets,
+} from '../../db/schema';
 import { softwareInventoryRemovalRoutes } from '../../routes/softwareInventoryRemoval';
 import { clearPermissionCache } from '../../services/permissions';
 import { getTestDb } from './setup';
@@ -224,6 +227,124 @@ describe('the removal routes under a site (#14786)', () => {
     const inBRun = ((await inB.json()) as { runs: Array<{ runId: string }> }).runs[0]!.runId;
     const both = ((await (await call(f.env, '/removals/summary', { siteId: f.siteB, titles: [{ name: second }] })).json()) as { data: SoftwareRemovalSummary }).data;
     expect(both[softwareRemovalTitleKey(second, null)]).toMatchObject({ activeRunIds: [inBRun], counts: { queued: 1 } });
+  });
+});
+
+describe('what the summary says about stopped, returned and automatic removals (#14796)', () => {
+  const read = async (f: Awaited<ReturnType<typeof seed>>, title = f.title, extra: Record<string, unknown> = {}) => {
+    const res = await call(f.env, '/removals/summary', { orgId: f.orgId, titles: [{ name: title, vendor: 'Example' }], ...extra });
+    expect(res.status, await res.clone().text()).toBe(200);
+    return ((await res.json()) as { data: SoftwareRemovalSummary }).data[softwareRemovalTitleKey(title, 'Example')]!;
+  };
+  const run = async (orgId: string, title: string, status: 'running' | 'completed' | 'stopped',
+    targets: Record<string, string>, createdAt = new Date()): Promise<void> => {
+    const [row] = await getTestDb().insert(softwareRemovalRuns).values({
+      orgId, softwareName: title, vendor: 'Example', devicesTargeted: Object.keys(targets).length, status, createdAt,
+    }).returning({ id: softwareRemovalRuns.id });
+    await getTestDb().insert(softwareRemovalRunTargets).values(Object.entries(targets).map(([deviceId, state]) => ({
+      runId: row!.id, orgId, targetDeviceUuid: deviceId, status: state as never,
+      completedAt: ['queued', 'running'].includes(state) ? null : new Date(),
+    })));
+  };
+
+  it('keeps counting a stopped removal\'s unsettled devices until they settle, apart from a running one\'s', async () => {
+    const f = await seed();
+    await run(f.orgId, f.title, 'stopped', { [f.ids.a1]: 'uninstalled', [f.ids.a2]: 'running', [f.ids.b1]: 'cancelled' });
+    expect(await read(f)).toMatchObject({ activeRunIds: [], counts: {}, stoppedCounts: { uninstalled: 1, running: 1 } });
+
+    // Settled: nothing left to say.
+    await getTestDb().update(softwareRemovalRunTargets).set({ status: 'removed' }).where(eq(softwareRemovalRunTargets.targetDeviceUuid, f.ids.a2));
+    expect((await read(f)).stoppedCounts).toEqual({ uninstalled: 1 });
+
+    // A caller limited to site B sees none of site A's.
+    await setSiteCeiling(f.env, [f.siteB]);
+    expect((await read(f)).stoppedCounts).toEqual({});
+    await setSiteCeiling(f.env, null);
+
+    // A later removal of the same device takes it over.
+    await run(f.orgId, f.title, 'running', { [f.ids.a1]: 'queued' }, new Date(Date.now() + 1000));
+    expect(await read(f)).toMatchObject({ counts: { queued: 1 }, stoppedCounts: {} });
+  });
+
+  it('no longer waits for a stopped removal\'s device that was decommissioned', async () => {
+    const f = await seed();
+    await run(f.orgId, f.title, 'stopped', { [f.ids.a1]: 'uninstalled', [f.ids.a2]: 'uninstalled' });
+    await getTestDb().update(devices).set({ status: 'decommissioned' }).where(eq(devices.id, f.ids.a1));
+    expect((await read(f)).stoppedCounts).toEqual({ uninstalled: 1 });
+  });
+
+  it('counts a removed device that reports the title again as found again', async () => {
+    const f = await seed();
+    await run(f.orgId, f.title, 'running', { [f.ids.a1]: 'removed', [f.ids.a2]: 'removed', [f.ids.b1]: 'queued' });
+    await getTestDb().delete(softwareInventory).where(eq(softwareInventory.deviceId, f.ids.a2));
+    expect((await read(f)).counts).toEqual({ found_again: 1, removed: 1, queued: 1 });
+  });
+
+  it('counts the title\'s automatic uninstalls by state, for the current site of each device only', async () => {
+    const f = await seed();
+    const other = `${f.title} other`;
+    const third = await device(f.orgId, f.siteA, `site-a3-${f.sfx}`);
+    const fourth = await device(f.orgId, f.siteA, `site-a4-${f.sfx}`);
+    const old = await device(f.orgId, f.siteA, `site-a5-${f.sfx}`);
+    const person = await device(f.orgId, f.siteA, `site-a6-${f.sfx}`);
+    const vendor2 = await device(f.orgId, f.siteA, `site-a7-${f.sfx}`);
+    await install(f.orgId, [third, fourth, old, person], f.title);
+    await getTestDb().insert(softwareInventory).values({ orgId: f.orgId, deviceId: vendor2, name: f.title, vendor: 'Somebody Else' });
+    await install(f.orgId, [f.ids.a1], other);
+    const [policy] = await getTestDb().insert(softwarePolicies).values({
+      orgId: f.orgId, name: `Blocklist ${f.sfx}`, mode: 'blocklist', rules: { software: [{ name: f.title }] },
+    }).returning({ id: softwarePolicies.id });
+    const command = async (deviceId: string, status: string, name = f.title, extra: Partial<typeof deviceCommands.$inferInsert> = {}) => {
+      const [row] = await getTestDb().insert(deviceCommands).values({
+        deviceId, type: 'software_uninstall', status, submittedOrgId: f.orgId,
+        payload: { name, policyId: policy!.id, source: 'software_policy' }, ...extra,
+      }).returning({ id: deviceCommands.id });
+      return row!.id;
+    };
+    const failure = async (deviceId: string, commandId: string, status: string, failedAt = new Date()) => {
+      await getTestDb().insert(softwareComplianceStatus).values({
+        deviceId, policyId: policy!.id, status: 'violation', lastChecked: new Date(),
+        remediationStatus: status === 'gave_up' ? 'gave_up' : 'failed',
+        remediationErrors: [{ commandId, softwareName: f.title, message: 'no', status: status === 'gave_up' ? 'failed' : status, failedAt: failedAt.toISOString() }] as never,
+      });
+    };
+    await command(f.ids.a1, 'pending');
+    // Two versions of the title on one device are one device.
+    await command(f.ids.a1, 'pending');
+    await command(f.ids.a2, 'sent');
+    await command(f.ids.b1, 'pending');
+    await failure(third, await command(third, 'failed'), 'gave_up');
+    await failure(fourth, await command(fourth, 'cancelled'), 'cancelled');
+    await failure(old, await command(old, 'failed'), 'failed', new Date(Date.now() - 25 * 3600_000));
+    // Not automatic uninstalls of this title: a person's, a removal run's, another title's, another vendor's.
+    await command(person, 'pending', f.title, { createdBy: f.env.user.id });
+    await command(person, 'pending', f.title, { payload: { name: f.title, source: 'software_inventory' } });
+    await command(f.ids.a1, 'pending', other);
+    await command(vendor2, 'pending');
+
+    expect(await read(f)).toMatchObject({ counts: {}, automatic: { queued: 2, running: 1, failed: 1 } });
+    expect((await read(f, other)).automatic).toEqual({ queued: 1 });
+    expect((await read(f, f.title, { siteId: f.siteB })).automatic).toEqual({ queued: 1 });
+
+    await setSiteCeiling(f.env, [f.siteA]);
+    expect((await read(f)).automatic).toEqual({ queued: 1, running: 1, failed: 1 });
+    // The CURRENT site decides: the device moves out of the caller's site.
+    await getTestDb().update(devices).set({ siteId: f.siteB }).where(eq(devices.id, f.ids.a2));
+    expect((await read(f)).automatic).toEqual({ queued: 1, failed: 1 });
+    await setSiteCeiling(f.env, []);
+    expect((await read(f)).automatic).toEqual({});
+  });
+
+  it('says which titles removal refuses', async () => {
+    const f = await seed();
+    const res = await call(f.env, '/removals/summary', {
+      orgId: f.orgId, titles: [{ name: 'Breeze Agent' }, { name: 'Breeze Helper', vendor: 'X' }, { name: 'Tool *' }, { name: f.title }],
+    });
+    const data = ((await res.json()) as { data: SoftwareRemovalSummary }).data;
+    expect(data[softwareRemovalTitleKey('Breeze Agent')]!.refusal).toBe('protected');
+    expect(data[softwareRemovalTitleKey('Breeze Helper', 'X')]!.refusal).toBe('protected');
+    expect(data[softwareRemovalTitleKey('Tool *')]!.refusal).toBe('wildcard');
+    expect(data[softwareRemovalTitleKey(f.title)]!.refusal).toBeNull();
   });
 });
 

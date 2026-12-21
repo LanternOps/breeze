@@ -15,12 +15,14 @@ const titles = Array.from({ length: 200 }, (_, i) => ({ name: `App ${i}`, ...(i 
 describe('summarizeRemovals', () => {
   beforeEach(() => execute.mockReset());
 
-  it('reads 200 titles in one grouped statement plus one rules read, and keys every title', async () => {
-    execute.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+  it('reads 200 titles in one grouped statement, one of automatic uninstalls and one rules read, and keys every title', async () => {
+    execute.mockResolvedValue([]);
     const summary = await summarizeRemovals({ auth, allowedSiteIds: null, titles });
-    expect(execute).toHaveBeenCalledTimes(2);
+    expect(execute).toHaveBeenCalledTimes(3);
     expect(Object.keys(summary)).toHaveLength(200);
-    expect(summary[softwareRemovalTitleKey('App 1', 'Example')]).toEqual({ activeRunIds: [], counts: {}, keepRemoving: false, recentFailures: 0 });
+    expect(summary[softwareRemovalTitleKey('App 1', 'Example')]).toEqual({
+      activeRunIds: [], counts: {}, stoppedCounts: {}, automatic: {}, keepRemoving: false, recentFailures: 0, refusal: null,
+    });
     const { sql: text } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
     expect(text).toMatch(/GROUP BY/);
   });
@@ -32,18 +34,21 @@ describe('summarizeRemovals', () => {
         { idx: 0, run_id: RUN_A, run_status: 'running', target_status: 'failed', in_sites: 1, recent_in_sites: 1, all_in_sites: true },
         { idx: 0, run_id: RUN_B, run_status: 'running', target_status: 'queued', in_sites: 1, recent_in_sites: 0, all_in_sites: false },
         { idx: 1, run_id: RUN_B, run_status: 'completed', target_status: 'still_present', in_sites: 3, recent_in_sites: 2, all_in_sites: true },
+        { idx: 1, run_id: RUN_B, run_status: 'stopped', target_status: 'uninstalled', in_sites: 4, recent_in_sites: 0, waiting_in_sites: 3, all_in_sites: true },
       ])
+      .mockResolvedValueOnce([{ idx: 0, state: 'queued', n: 2 }, { idx: 0, state: 'failed', n: 1 }])
       .mockResolvedValueOnce([{ idx: 1 }]);
     const summary = await summarizeRemovals({ auth, allowedSiteIds: ['site-1'], titles: titles.slice(0, 2) });
     expect(summary[softwareRemovalTitleKey('App 0')]).toEqual({
-      activeRunIds: [RUN_A], counts: { queued: 3, failed: 1 }, keepRemoving: false, recentFailures: 1,
+      activeRunIds: [RUN_A], counts: { queued: 3, failed: 1 }, stoppedCounts: {}, automatic: { queued: 2, failed: 1 },
+      keepRemoving: false, recentFailures: 1, refusal: null,
     });
     expect(summary[softwareRemovalTitleKey('App 1', 'Example')]).toEqual({
-      activeRunIds: [], counts: {}, keepRemoving: true, recentFailures: 2,
+      activeRunIds: [], counts: {}, stoppedCounts: { uninstalled: 3 }, automatic: {}, keepRemoving: true, recentFailures: 2, refusal: null,
     });
   });
 
-  it('an empty site allowlist reads no run and counts nothing', async () => {
+  it('an empty site allowlist reads no run and no automatic uninstall, and counts nothing', async () => {
     execute.mockResolvedValueOnce([]);
     const summary = await summarizeRemovals({ auth, allowedSiteIds: [], titles: titles.slice(0, 1) });
     expect(execute).toHaveBeenCalledTimes(1);

@@ -1,5 +1,9 @@
 import type { SoftwareRemovalRunStatus, SoftwareRemovalSkipReason } from '../constants/softwareRemoval';
-import type { SoftwareRemovalTargetStatus } from '../constants/softwareRemoval';
+import type {
+  SoftwareRemovalAutomaticState,
+  SoftwareRemovalDeviceState,
+  SoftwareRemovalTitleRefusal,
+} from '../constants/softwareRemoval';
 
 export interface SoftwareRemovalPreviewOrg {
   orgId: string;
@@ -87,7 +91,19 @@ export interface SoftwareRemovalTitleSummary {
   /** Runs still in progress (`running`), that the caller may stop. */
   activeRunIds: string[];
   /** Devices of those runs by state, counting only devices in the caller's sites. */
-  counts: Partial<Record<SoftwareRemovalTargetStatus, number>>;
+  counts: Partial<Record<SoftwareRemovalDeviceState, number>>;
+  /**
+   * Devices of stopped runs that have not settled yet (`queued`, `running`,
+   * `uninstalled`), unless a later run took the device over (#14796).
+   */
+  stoppedCounts: Partial<Record<SoftwareRemovalDeviceState, number>>;
+  /**
+   * Devices that report the title and have an automatic uninstall of it queued
+   * or running, or one that failed in the last 24 hours (#14796).
+   */
+  automatic: Partial<Record<SoftwareRemovalAutomaticState, number>>;
+  /** Why the removal routes refuse the title by its name; null when they do not. */
+  refusal: SoftwareRemovalTitleRefusal | null;
   /** The organization's Default Blocklist keeps removing the title (its rule has `autoRemove`). */
   keepRemoving: boolean;
   /** Devices of any run of the title that failed, expired or still had it, in the last 24 hours. */
