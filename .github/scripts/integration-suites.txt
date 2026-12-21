@@ -143,6 +143,7 @@ suite automation sources apps/api/src/services/flows/conversion/service.ts
 suite automation sources apps/api/src/services/flows/conversion/switch.ts
 suite automation sources apps/api/src/services/flows/eventTrigger.ts
 suite automation sources apps/api/src/services/flows/runService.ts
+suite automation sources apps/api/src/services/flows/builtins/fleetTargets.ts
 suite automation sources apps/api/src/services/orgMerge.ts
 suite automation sources apps/api/src/services/scriptDispatch.ts
 suite automation sources apps/api/src/services/scriptRunTargets.ts
