@@ -23,6 +23,7 @@ import {
   softwareRemovalTitleKey,
   type FilterConditionGroup,
   type SoftwareRemovalSummary,
+  type SoftwareRemovalSummaryResponse,
   type SoftwareRemovalTargetStatus,
   type SoftwareRemovalTitleSummary,
 } from '@breeze/shared';
@@ -56,6 +57,11 @@ interface Waiter {
 
 /** The last answer per organization, site and title, for the row actions (`knownTitleRemovalSummary`). */
 const known = new Map<string, SoftwareRemovalTitleSummary>();
+/**
+ * Per `scopeKey`: whether the caller may change keep removing there (the
+ * summary's `keepRemovingAllowed`), for the row actions (`knownKeepRemovingAllowed`).
+ */
+const keepAllowed = new Map<string, boolean>();
 /** The newest request per organization and title: an older answer that lands later never overwrites it. */
 const newest = new Map<string, number>();
 let requestSeq = 0;
@@ -94,8 +100,14 @@ export function knownTitleRemovalSummary(
   return known.get(knownKey(orgId, title, siteId));
 }
 
+/** Whether the caller may change keep removing in that organization and site; undefined until a summary answers. */
+export function knownKeepRemovingAllowed(orgId: string | null, siteId: string | null = null): boolean | undefined {
+  return keepAllowed.get(scopeKey(orgId, siteId));
+}
+
 export function resetTitleRemovalSummaryForTests(): void {
   known.clear();
+  keepAllowed.clear();
   newest.clear();
   queued = new Map();
   flushScheduled = false;
@@ -131,8 +143,14 @@ function flush(): void {
       const chunk = unique.slice(i, i + SOFTWARE_REMOVAL_SUMMARY_MAX_TITLES);
       const keys = new Set(chunk.map((t) => softwareRemovalTitleKey(t.name, t.vendor)));
       const mine = waiters.filter((w) => keys.has(softwareRemovalTitleKey(w.title.name, w.title.vendor)));
-      void readSummaries(orgId, siteId, chunk).then((data) => {
+      void readSummaries(orgId, siteId, chunk).then((answer) => {
+        const data = answer?.data ?? null;
         let changed = false;
+        const allowed = answer?.keepRemovingAllowed;
+        if (allowed !== undefined && keepAllowed.get(scopeKey(orgId, siteId)) !== allowed) {
+          keepAllowed.set(scopeKey(orgId, siteId), allowed);
+          changed = true;
+        }
         for (const w of mine) {
           const answer = data?.[softwareRemovalTitleKey(w.title.name, w.title.vendor)] ?? null;
           const key = knownKey(orgId, w.title, siteId);
@@ -156,7 +174,7 @@ async function readSummaries(
   orgId: string | null,
   siteId: string | null,
   titles: SoftwareTitleKey[],
-): Promise<SoftwareRemovalSummary | null> {
+): Promise<{ data: SoftwareRemovalSummary; keepRemovingAllowed: boolean | undefined } | null> {
   try {
     const res = await fetchWithAuth('/software-inventory/removals/summary', {
       method: 'POST',
@@ -167,12 +185,14 @@ async function readSummaries(
         titles: titles.map((t) => ({ name: t.name, ...(t.vendor ? { vendor: t.vendor } : {}) })),
       }),
     });
-    const body = (await res.json().catch(() => null)) as { data?: SoftwareRemovalSummary } | null;
+    const body = (await res.json().catch(() => null)) as Partial<SoftwareRemovalSummaryResponse> | null;
     if (!res.ok || !body?.data) {
       console.warn('[TitleRemovalStatus] the removal summary failed', res.status);
       return null;
     }
-    return body.data;
+    // An answer without the flag leaves Keep and Stop removing as they were.
+    const allowed = typeof body.keepRemovingAllowed === 'boolean' ? body.keepRemovingAllowed : undefined;
+    return { data: body.data, keepRemovingAllowed: allowed };
   } catch (err) {
     console.warn('[TitleRemovalStatus] the removal summary failed', err);
     return null;

@@ -260,6 +260,41 @@ describe('Software Inventory title removal actions', () => {
     useOrgStore.setState({ currentOrgId: null } as never);
   });
 
+  it('hides Keep removing and Stop removing once the summary says the caller may not change them; shows both before it answers', async () => {
+    resetTitleRemovalSummaryForTests();
+    const { useOrgStore } = await import('../../../stores/orgStore');
+    useOrgStore.setState({ currentOrgId: 'org-1' } as never);
+    fetchMock.mockImplementation(async (_url: string, init: { body: string }) => {
+      const { titles } = JSON.parse(init.body) as { titles: Array<{ name: string; vendor?: string }> };
+      const data = Object.fromEntries(titles.map((t) => [
+        softwareRemovalTitleKey(t.name, t.vendor),
+        { activeRunIds: [], counts: {}, keepRemoving: false, recentFailures: 0 },
+      ]));
+      return json({ data, keepRemovingAllowed: false });
+    });
+    const stable = ctx({ orgId: 'org-1' });
+    const hook = renderHook(() => useTitleRemovalActions(stable));
+    const ids = () => hook.result.current.actions.map((a) => a.id);
+    expect(ids()).toEqual(['software-remove', 'keep-removing', 'stop-removing']);
+    render(<TitleRemovalStatus row={row()} />);
+    await waitFor(() => expect(ids()).toEqual(['software-remove']));
+    useOrgStore.setState({ currentOrgId: null } as never);
+  });
+
+  it('keeps Keep removing and Stop removing when the summary allows them', async () => {
+    resetTitleRemovalSummaryForTests();
+    const { useOrgStore } = await import('../../../stores/orgStore');
+    useOrgStore.setState({ currentOrgId: 'org-1' } as never);
+    fetchMock.mockImplementation(async () => json({ data: {}, keepRemovingAllowed: true }));
+    const stable = ctx({ orgId: 'org-1' });
+    const hook = renderHook(() => useTitleRemovalActions(stable));
+    render(<TitleRemovalStatus row={row()} />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await act(async () => undefined);
+    expect(hook.result.current.actions.map((a) => a.id)).toEqual(['software-remove', 'keep-removing', 'stop-removing']);
+    useOrgStore.setState({ currentOrgId: null } as never);
+  });
+
   it('the status line is registered under the badge', () => {
     expect(SOFTWARE_TITLE_STATUS_LINES).toContain(titleRemovalStatusLine);
   });

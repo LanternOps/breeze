@@ -12,6 +12,9 @@
  *   the organization, and Keep removing's confirm names it.
  * - Under a site (the inventory's site scope chip, #14786) Remove from devices
  *   covers only that site's devices.
+ * - Keep and Stop removing are hidden once the status lines' summary says the
+ *   caller may not change keep removing (limited to some sites or to exact
+ *   devices, `keepRemovingAllowed`); until it answers they show as before.
  * - Gating mirrors the routes (`routes/softwareInventoryRemoval.ts`): Remove
  *   needs devices.execute; Keep and Stop need devices.write and
  *   devices.execute. Every other refusal is the server's, shown by runAction.
@@ -30,7 +33,7 @@ import type { ActionTargets, ObjectAction } from '../../shared/list/types';
 import type { SoftwareTitleActionContext } from '../titles/registry';
 import { titleKeyFromRowId, type SoftwareTitleKey, type SoftwareTitleQuery, type SoftwareTitleRow } from '../titles/types';
 import SoftwareRemovalDialog from './SoftwareRemovalDialog';
-import { knownTitleRemovalSummary, useTitleRemovalSummaryVersion } from './TitleRemovalStatus';
+import { knownKeepRemovingAllowed, knownTitleRemovalSummary, useTitleRemovalSummaryVersion } from './TitleRemovalStatus';
 
 type TitleAction = ObjectAction<SoftwareTitleRow, SoftwareTitleQuery>;
 type KeepWrite = 'keep' | 'stop';
@@ -139,7 +142,7 @@ export function useTitleRemovalActions(ctx: SoftwareTitleActionContext): {
         },
       },
     ];
-    if (!canKeep) return list;
+    if (!canKeep || knownKeepRemovingAllowed(orgId, siteId) === false) return list;
     const keyOf = (row: SoftwareTitleRow) => ({ name: row.name, vendor: row.vendor });
     // The Default Blocklist belongs to one organization; the API refuses a write with none chosen.
     const blockedReason = scope === 'all' ? t('software.softwareInventory.chooseOrganizationToChange') : undefined;
