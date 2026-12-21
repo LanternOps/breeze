@@ -17,6 +17,7 @@ import { deviceScriptsViewHash, scriptsViewFromHash, type ScriptsView } from '@/
 import { groupExecutionsByScript, outputExcerpt } from './scriptLatestResults';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { Dialog } from '../shared/Dialog';
 import { ScopeBadge } from '../shared/ScopeBadge';
 import ScriptExecutionModal from '../scripts/ScriptExecutionModal';
 import {
@@ -603,7 +604,14 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
             // the auto-opened details modal.
             row.id === highlightExecutionId && 'bg-primary/5 ring-1 ring-inset ring-primary/40'
           )}
+          tabIndex={0}
           onClick={() => setSelectedExecution(row.raw)}
+          onKeyDown={(e) => {
+            if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+              e.preventDefault();
+              setSelectedExecution(row.raw);
+            }
+          }}
         >
           <td className="px-4 py-3 font-medium">
             {row.name}
@@ -862,8 +870,14 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
         const showStop = canCancel && !!selectedExecution.id
           && (CANCELLABLE_STATUSES.has(selectedStatus) || selectedStatus === 'cancelling');
         return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-4xl max-h-[90vh] overflow-hidden rounded-lg border bg-card shadow-lg flex flex-col">
+        <Dialog
+          open
+          onClose={closeExecution}
+          title={t('deviceScriptHistory.detailsTitle')}
+          maxWidth="4xl"
+          className="max-h-[90vh] overflow-hidden flex flex-col"
+        >
+          <>
             {/* Header */}
             <div className="flex items-center justify-between border-b px-6 py-4">
               <div>
@@ -1035,8 +1049,8 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
                 {t('common:actions.close')}
               </button>
             </div>
-          </div>
-        </div>
+          </>
+        </Dialog>
         );
       })()}
 
