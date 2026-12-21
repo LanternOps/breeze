@@ -1,0 +1,403 @@
+/**
+ * Keep removing / stop removing a title from the Software inventory (#8959 W4a).
+ *
+ * Keep removing writes the title to the organization's Default Blocklist
+ * exactly as Deny does (writeInventoryDefaultLists: the same lock, placement
+ * check, re-link and refusals; it creates the list when there is none), then
+ * sets `autoRemove` on the title's own rule and turns enforcement on for the
+ * list. `remediationOptions.autoUninstall` is never touched, so the other
+ * titles on the list stay detected and are not removed. The compliance and
+ * remediation workers then remove the flagged title from every device the
+ * list governs (per-rule arming, softwarePolicyService.evaluateRuleArming).
+ *
+ * Stop removing clears the flag, keeps the Deny, and cancels the list's
+ * automatic uninstalls of the title that no agent has claimed yet.
+ *
+ * Both run on the request's DB context, inside its transaction, and hold the
+ * organization's default-list lock (taken first, held until the request
+ * transaction ends), so a concurrent Approve, Deny, Clear or a second keep
+ * removing call waits rather than interleaving with the check and the write.
+ * The caller (the route) has already applied devices.write, devices.execute,
+ * MFA and the organization-wide governance gate.
+ */
+import { and, asc, eq, isNull } from 'drizzle-orm';
+import {
+  ERROR_CODES,
+  type KeepRemovingResult,
+  type SoftwareTitleKey,
+} from '@breeze/shared';
+import { titleKeyIdentity } from '@breeze/shared/validators';
+import { db } from '../db';
+import { softwarePolicies, type SoftwarePolicyRulesDefinition } from '../db/schema';
+import { scheduleSoftwareComplianceCheck } from '../jobs/softwareComplianceWorker';
+import type { AuthContext } from '../middleware/auth';
+import { bumpApprovalGeneration } from './approvalGeneration';
+import type { RouteAuditInput } from './auditEvents';
+import { captureException } from './sentry';
+import {
+  DEFAULT_ALLOWLIST_NAME,
+  DEFAULT_BLOCKLIST_NAME,
+  ruleMatchesTitle,
+  takeDefaultListsLock,
+} from './softwareInventoryDefaultLists';
+import { writeInventoryDefaultLists } from './softwareInventoryPolicy';
+import { readSoftwarePolicyAutoUninstall, recordSoftwarePolicyAudit } from './softwarePolicyService';
+import { cancelAutomaticPolicyUninstalls } from './softwarePolicyUninstallCancel';
+import { isProtectedSoftwareTitle, PROTECTED_SOFTWARE_TITLE_CODE, PROTECTED_SOFTWARE_TITLE_MESSAGE } from './softwareProtectedTitles';
+
+export const KEEP_REMOVING_AUDIT_ACTIONS = {
+  on: 'inventory_keep_removing_on',
+  off: 'inventory_keep_removing_off',
+} as const;
+
+export const STOP_REMOVING_CANCEL_REASON = 'Keep removing was turned off for this application';
+
+export interface KeepRemovingParams {
+  auth: AuthContext;
+  /** Resolved and checked against the Breeze-managed organizations by the route. */
+  orgId: string;
+  titles: SoftwareTitleKey[];
+  actorUserId: string;
+  audit: (event: RouteAuditInput) => void;
+}
+
+export type KeepRemovingOutcome =
+  | { ok: true; result: KeepRemovingResult; extras: Record<string, unknown> }
+  | { ok: false; status: 400 | 403 | 409 | 500 | 503; body: Record<string, unknown> };
+
+type StoredRule = Record<string, unknown>;
+type StoredRules = Record<string, unknown> & { software: StoredRule[] };
+
+/** Folds a blank vendor to null and drops repeats (first one wins). */
+function distinctTitles(titles: SoftwareTitleKey[]): SoftwareTitleKey[] {
+  const seen = new Set<string>();
+  const out: SoftwareTitleKey[] = [];
+  for (const raw of titles) {
+    const vendor = typeof raw.vendor === 'string' && raw.vendor.trim() !== '' ? raw.vendor : null;
+    const identity = titleKeyIdentity({ name: raw.name, vendor });
+    if (seen.has(identity)) continue;
+    seen.add(identity);
+    out.push({ name: raw.name, vendor });
+  }
+  return out;
+}
+
+/**
+ * Titles keep removing refuses before anything is read: the Breeze agent and
+ * Breeze Assist (the command queue refuses their uninstall), and a name with
+ * `*`, which a person reading the list would take for a wildcard.
+ */
+export function keepRemovingTitleRefusal(
+  titles: readonly SoftwareTitleKey[],
+): { status: 400; body: Record<string, unknown> } | null {
+  const protectedTitles = titles.filter((title) => isProtectedSoftwareTitle(title.name));
+  if (protectedTitles.length > 0) {
+    return { status: 400, body: { error: PROTECTED_SOFTWARE_TITLE_MESSAGE, code: PROTECTED_SOFTWARE_TITLE_CODE, titles: protectedTitles } };
+  }
+  const wildcard = titles.filter((title) => title.name.includes('*'));
+  if (wildcard.length > 0) {
+    return {
+      status: 400,
+      body: {
+        error: 'Keep removing cannot be turned on for a name that contains *. Add a rule to a blocklist in the policy editor instead.',
+        code: ERROR_CODES.KEEP_REMOVING_WILDCARD,
+        titles: wildcard,
+      },
+    };
+  }
+  return null;
+}
+
+function readRules(rules: unknown): StoredRules {
+  const raw = (rules && typeof rules === 'object' ? rules : {}) as Record<string, unknown>;
+  const software = Array.isArray(raw.software)
+    ? raw.software.filter((r): r is StoredRule => !!r && typeof r === 'object').map((r) => ({ ...r }))
+    : [];
+  return { ...raw, software };
+}
+
+/**
+ * Sets (`on`) or clears the `autoRemove` flag on each title's own rule: same
+ * name and vendor, literal. A person's wildcard pattern is never flagged.
+ * Returns the new rules and the titles whose rule changed; the input is not
+ * modified.
+ */
+export function planRuleFlags(
+  rules: unknown,
+  titles: readonly SoftwareTitleKey[],
+  on: boolean,
+): { rules: StoredRules; changed: SoftwareTitleKey[] } {
+  const next = readRules(rules);
+  const changed: SoftwareTitleKey[] = [];
+  for (const title of titles) {
+    let touched = false;
+    for (const rule of next.software) {
+      if (!ruleMatchesTitle(rule, title)) continue;
+      if (on && rule.autoRemove !== true) {
+        rule.autoRemove = true;
+        touched = true;
+      } else if (!on && 'autoRemove' in rule) {
+        delete rule.autoRemove;
+        touched = true;
+      }
+    }
+    if (touched) changed.push(title);
+  }
+  return { rules: next, changed };
+}
+
+async function queueComplianceCheck(policyId: string, generation: number): Promise<string | undefined> {
+  try {
+    await scheduleSoftwareComplianceCheck(policyId, undefined, generation);
+    return undefined;
+  } catch (error) {
+    console.error(`[softwareKeepRemoving] Failed to schedule compliance check for policy ${policyId}:`, error);
+    captureException(error);
+    return 'The change is saved; the compliance check could not be queued and runs at the next scheduled pass.';
+  }
+}
+
+function writeAudits(
+  params: KeepRemovingParams,
+  policy: { id: string; name: string },
+  titles: SoftwareTitleKey[],
+  on: boolean,
+  extra: Record<string, unknown>,
+): Promise<unknown> {
+  const writes: Promise<void>[] = [];
+  for (const title of titles) {
+    const details = { softwareName: title.name, vendor: title.vendor, ...extra };
+    writes.push(recordSoftwarePolicyAudit({
+      orgId: params.orgId,
+      policyId: policy.id,
+      action: on ? KEEP_REMOVING_AUDIT_ACTIONS.on : KEEP_REMOVING_AUDIT_ACTIONS.off,
+      actor: 'user',
+      actorId: params.actorUserId,
+      details,
+    }));
+    params.audit({
+      orgId: params.orgId,
+      action: on ? 'software_inventory.keep_removing.on' : 'software_inventory.keep_removing.off',
+      resourceType: 'software_policy',
+      resourceId: policy.id,
+      resourceName: policy.name,
+      details,
+    });
+  }
+  return Promise.all(writes);
+}
+
+/** Titles of `titles` the organization's active Default Allowlist lists. */
+async function titlesOnDefaultAllowlist(orgId: string, titles: SoftwareTitleKey[]): Promise<SoftwareTitleKey[]> {
+  const rows = await db
+    .select({ rules: softwarePolicies.rules })
+    .from(softwarePolicies)
+    .where(and(
+      eq(softwarePolicies.orgId, orgId),
+      eq(softwarePolicies.name, DEFAULT_ALLOWLIST_NAME),
+      eq(softwarePolicies.mode, 'allowlist'),
+      eq(softwarePolicies.isActive, true),
+      isNull(softwarePolicies.managedByLinkId),
+    ));
+  const rules = rows.flatMap((row) => readRules(row.rules).software);
+  return titles.filter((title) => rules.some((rule) => ruleMatchesTitle(rule, title)));
+}
+
+export async function keepRemovingTitles(params: KeepRemovingParams): Promise<KeepRemovingOutcome> {
+  const titles = distinctTitles(params.titles);
+  const refusal = keepRemovingTitleRefusal(titles);
+  if (refusal) return { ok: false, ...refusal };
+
+  // The lock first: the allowlist check below and the write after it judge
+  // the same lists. Re-entrant for writeInventoryDefaultLists, which takes it
+  // again in its own savepoint.
+  const approved = await db.transaction(async (tx) => {
+    await takeDefaultListsLock(tx, params.orgId);
+    return titlesOnDefaultAllowlist(params.orgId, titles);
+  });
+  if (approved.length > 0) {
+    return {
+      ok: false,
+      status: 409,
+      body: {
+        error: 'This application is approved on the Default Allowlist. Clear it first, then turn on keep removing.',
+        code: ERROR_CODES.KEEP_REMOVING_APPROVED,
+        titles: approved,
+      },
+    };
+  }
+
+  const denied = await writeInventoryDefaultLists({
+    auth: params.auth,
+    orgId: params.orgId,
+    action: 'deny',
+    titles,
+    actorUserId: params.actorUserId,
+    actor: 'user',
+    audit: params.audit,
+  });
+  if ('refusal' in denied) {
+    return { ok: false, status: denied.refusal.status as 400 | 403 | 409 | 500 | 503, body: denied.refusal.body };
+  }
+  if (!denied.target) return { ok: false, status: 500, body: { error: 'The Default Blocklist was not written' } };
+  const target = denied.target;
+
+  const armed = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({
+        id: softwarePolicies.id,
+        name: softwarePolicies.name,
+        rules: softwarePolicies.rules,
+        enforceMode: softwarePolicies.enforceMode,
+        isActive: softwarePolicies.isActive,
+        remediationOptions: softwarePolicies.remediationOptions,
+        approvalGeneration: softwarePolicies.approvalGeneration,
+      })
+      .from(softwarePolicies)
+      .where(eq(softwarePolicies.id, target.id))
+      .for('update');
+    if (!row) throw new Error('The Default Blocklist disappeared during the write');
+    const plan = planRuleFlags(row.rules, titles, true);
+    const enforcementTurnedOn = row.enforceMode !== true;
+    let generation = row.approvalGeneration;
+    if (plan.changed.length > 0 || enforcementTurnedOn) {
+      const [updated] = await tx
+        .update(softwarePolicies)
+        .set({
+          rules: plan.rules as unknown as SoftwarePolicyRulesDefinition,
+          enforceMode: true,
+          updatedAt: new Date(),
+          approvalGeneration: bumpApprovalGeneration(softwarePolicies.approvalGeneration),
+        })
+        .where(eq(softwarePolicies.id, row.id))
+        .returning({ approvalGeneration: softwarePolicies.approvalGeneration });
+      generation = updated?.approvalGeneration ?? generation;
+    }
+    return {
+      policy: { id: row.id, name: row.name },
+      changed: plan.changed,
+      enforcementTurnedOn,
+      generation,
+      autoUninstallAlreadyOn: readSoftwarePolicyAutoUninstall(row.remediationOptions),
+      // An inactive list removes nothing; the answer says so rather than
+      // re-activating a list someone switched off.
+      inactive: row.isActive !== true,
+    };
+  });
+
+  await writeAudits(params, armed.policy, armed.changed, true, armed.enforcementTurnedOn ? { enforcementTurnedOn: true } : {});
+  const warning = armed.changed.length > 0 || armed.enforcementTurnedOn
+    ? await queueComplianceCheck(armed.policy.id, armed.generation)
+    : undefined;
+
+  const changedIds = new Set(armed.changed.map((title) => titleKeyIdentity(title)));
+  const extras: Record<string, unknown> = {};
+  if (denied.overrides.length > 0) extras.overrides = denied.overrides;
+  if (denied.link && !denied.link.linked) extras.defaultConfigPolicyLink = denied.link;
+  if (armed.inactive) extras.defaultBlocklistInactive = true;
+  return {
+    ok: true,
+    result: {
+      policyId: armed.policy.id,
+      created: denied.created,
+      titles: titles.map((title) => ({
+        ...title,
+        outcome: changedIds.has(titleKeyIdentity(title)) ? 'changed' as const : 'unchanged' as const,
+      })),
+      enforcementTurnedOn: armed.enforcementTurnedOn,
+      autoUninstallAlreadyOn: armed.autoUninstallAlreadyOn,
+      ...(warning ? { warning } : {}),
+    },
+    extras,
+  };
+}
+
+export async function stopRemovingTitles(params: KeepRemovingParams): Promise<KeepRemovingOutcome> {
+  const titles = distinctTitles(params.titles);
+
+  const cleared = await db.transaction(async (tx) => {
+    await takeDefaultListsLock(tx, params.orgId);
+    const [row] = await tx
+      .select({
+        id: softwarePolicies.id,
+        name: softwarePolicies.name,
+        rules: softwarePolicies.rules,
+        remediationOptions: softwarePolicies.remediationOptions,
+        approvalGeneration: softwarePolicies.approvalGeneration,
+      })
+      .from(softwarePolicies)
+      .where(and(
+        eq(softwarePolicies.orgId, params.orgId),
+        eq(softwarePolicies.name, DEFAULT_BLOCKLIST_NAME),
+        eq(softwarePolicies.mode, 'blocklist'),
+        isNull(softwarePolicies.managedByLinkId),
+      ))
+      .orderBy(asc(softwarePolicies.createdAt), asc(softwarePolicies.id))
+      .limit(1)
+      .for('update');
+    if (!row) return null;
+    const plan = planRuleFlags(row.rules, titles, false);
+    let generation = row.approvalGeneration;
+    if (plan.changed.length > 0) {
+      const [updated] = await tx
+        .update(softwarePolicies)
+        .set({
+          rules: plan.rules as unknown as SoftwarePolicyRulesDefinition,
+          updatedAt: new Date(),
+          approvalGeneration: bumpApprovalGeneration(softwarePolicies.approvalGeneration),
+        })
+        .where(eq(softwarePolicies.id, row.id))
+        .returning({ approvalGeneration: softwarePolicies.approvalGeneration });
+      generation = updated?.approvalGeneration ?? generation;
+    }
+    return {
+      policy: { id: row.id, name: row.name },
+      changed: plan.changed,
+      generation,
+      autoUninstallAlreadyOn: readSoftwarePolicyAutoUninstall(row.remediationOptions),
+    };
+  });
+
+  if (!cleared) {
+    return {
+      ok: true,
+      result: {
+        policyId: null,
+        created: false,
+        titles: titles.map((title) => ({ ...title, outcome: 'unchanged' as const })),
+        autoUninstallAlreadyOn: false,
+        cancelled: 0,
+      },
+      extras: {},
+    };
+  }
+
+  // Every requested title, flagged or not: nothing queued by this list for
+  // them should still run after the person said stop.
+  const cancelled = await cancelAutomaticPolicyUninstalls({
+    orgId: params.orgId,
+    policyId: cleared.policy.id,
+    names: titles.map((title) => title.name),
+    reason: STOP_REMOVING_CANCEL_REASON,
+  });
+
+  await writeAudits(params, cleared.policy, cleared.changed, false, cancelled > 0 ? { cancelled } : {});
+  const warning = cleared.changed.length > 0 ? await queueComplianceCheck(cleared.policy.id, cleared.generation) : undefined;
+
+  const changedIds = new Set(cleared.changed.map((title) => titleKeyIdentity(title)));
+  return {
+    ok: true,
+    result: {
+      policyId: cleared.policy.id,
+      created: false,
+      titles: titles.map((title) => ({
+        ...title,
+        outcome: changedIds.has(titleKeyIdentity(title)) ? 'changed' as const : 'unchanged' as const,
+      })),
+      autoUninstallAlreadyOn: cleared.autoUninstallAlreadyOn,
+      cancelled,
+      ...(warning ? { warning } : {}),
+    },
+    extras: {},
+  };
+}

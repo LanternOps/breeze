@@ -28,6 +28,7 @@ import {
 } from './configPolicyCodeAuthoring';
 import type { RouteAuditInput } from './auditEvents';
 import { recordSoftwarePolicyAudit } from './softwarePolicyService';
+import { cancelAutomaticPolicyUninstalls } from './softwarePolicyUninstallCancel';
 import type { SoftwarePolicyCompetitor } from './softwarePolicyCoverage';
 import {
   applyDefaultListChange,
@@ -480,6 +481,25 @@ export async function writeInventoryDefaultLists(params: DefaultListWriteParams)
 
   if ('refused' in change) return { refusal: change.refused };
   const { target, created, overrides, results, changedRows } = change.applied;
+
+  // #8959 (owner ruling Q2): Clear ends keep removing with the rule, and the
+  // blocklist's automatic uninstalls of the cleared titles that no agent has
+  // claimed yet are cancelled, so nothing runs after the person undid the
+  // decision. Nothing is reinstalled.
+  if (action === 'clear') {
+    for (const row of changedRows) {
+      if (row.mode !== 'blocklist') continue;
+      const names = results
+        .filter((result) => result.outcome === 'succeeded' && (result.changedRows ?? []).includes(row.id))
+        .map((result) => result.title.name);
+      await cancelAutomaticPolicyUninstalls({
+        orgId,
+        policyId: row.id,
+        names,
+        reason: 'The application was cleared from the Default Blocklist',
+      });
+    }
+  }
 
   // Ensure the config policy link exists (auto-link a new list so devices
   // receive it). Once per write, however many titles.

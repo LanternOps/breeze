@@ -13,6 +13,12 @@
  * route takes the exact device ids the preview returned and never widens them.
  */
 import { Hono } from 'hono';
+import type { Context } from 'hono';
+import { keepRemovingSchema, type KeepRemovingInput } from '@breeze/shared';
+import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
+import { keepRemovingTitles, stopRemovingTitles, type KeepRemovingOutcome, type KeepRemovingParams } from '../services/softwareKeepRemoving';
+import { resolveOrgId } from '../services/softwareInventoryPolicy';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 import {
   softwareRemovalListQuerySchema,
   softwareRemovalPreviewSchema,
@@ -184,6 +190,67 @@ softwareInventoryRemovalRoutes.post(
     }
     return c.json({ runs: result.runs.map((r) => ({ runId: r.runId, cancelled: r.cancelled, stopped: r.stopped })) });
   },
+);
+
+// ---------------------------------------------------------------------------
+// Keep removing / stop removing (#8959 W4a)
+//
+//   POST /keep-removing    devices.write + devices.execute + MFA + org-wide governance
+//   POST /stop-removing    devices.write + devices.execute + MFA + org-wide governance
+//
+// Both act on one organization's Default Blocklist, which governs every device
+// it reaches, so a site-restricted caller cannot use them, and a caller who
+// can reach several organizations names one.
+// ---------------------------------------------------------------------------
+
+const requireDevicesWrite = requirePermission(
+  PERMISSIONS.DEVICES_WRITE.resource,
+  PERMISSIONS.DEVICES_WRITE.action,
+);
+
+async function runKeepRemovingWrite(
+  c: Context,
+  input: KeepRemovingInput,
+  write: (params: KeepRemovingParams) => Promise<KeepRemovingOutcome>,
+): Promise<Response> {
+  const auth = c.get('auth');
+  if (!canMutateOrgWideGovernance(auth)) {
+    return c.json({ error: SITE_CEILING_WRITE_DENIED_MESSAGE }, 403);
+  }
+  const org = resolveOrgId(auth, input.orgId);
+  if ('error' in org) return c.json({ error: org.error }, org.status);
+  const managed = await managedOrgRefusal(org.orgId);
+  if (managed) return c.json(managed, 409);
+
+  const outcome = await write({
+    auth,
+    orgId: org.orgId,
+    titles: input.titles,
+    actorUserId: auth.user.id,
+    audit: (event) => writeRouteAudit(c, event),
+  });
+  if (!outcome.ok) return c.json(outcome.body, outcome.status);
+  return c.json({ ...outcome.result, ...outcome.extras });
+}
+
+softwareInventoryRemovalRoutes.post(
+  '/keep-removing',
+  ...base,
+  requireDevicesWrite,
+  requireDevicesExecute,
+  requireMfa(),
+  zValidator('json', keepRemovingSchema),
+  async (c) => runKeepRemovingWrite(c, c.req.valid('json'), keepRemovingTitles),
+);
+
+softwareInventoryRemovalRoutes.post(
+  '/stop-removing',
+  ...base,
+  requireDevicesWrite,
+  requireDevicesExecute,
+  requireMfa(),
+  zValidator('json', keepRemovingSchema),
+  async (c) => runKeepRemovingWrite(c, c.req.valid('json'), stopRemovingTitles),
 );
 
 softwareInventoryRemovalRoutes.get(

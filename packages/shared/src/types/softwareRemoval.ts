@@ -34,6 +34,24 @@ export interface SoftwareRemovalRunResult {
   dropped: number;
 }
 
+/** Keep removing / stop removing answer (#8959 W4a). */
+export interface KeepRemovingResult {
+  /** The organization's Default Blocklist. Null when stop removing found none. */
+  policyId: string | null;
+  /** The Default Blocklist was created by this request. */
+  created: boolean;
+  /** Per title: `changed` when its rule's flag was set (keep) or cleared (stop). */
+  titles: { name: string; vendor: string | null; outcome: 'changed' | 'unchanged' }[];
+  /** Keep removing: enforcement was off on the list and is now on. */
+  enforcementTurnedOn?: boolean;
+  /** The list already removes every title on it (automatic uninstall on), so the flag changes nothing. */
+  autoUninstallAlreadyOn: boolean;
+  /** Stop removing: queued automatic uninstalls of these titles that were cancelled. */
+  cancelled?: number;
+  /** A compliance check could not be queued; the next scheduled pass applies the change. */
+  warning?: string;
+}
+
 export interface SoftwareRemovalRunSummary {
   id: string;
   orgId: string;
