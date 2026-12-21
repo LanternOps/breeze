@@ -5290,8 +5290,8 @@
       "failing": "Der letzte Lauf wurde nicht abgeschlossen. Unten steht, was zu tun ist.",
       "notSupported": "Das Tool des Herstellers unterstützt dieses Modell nicht.",
       "notManaged": "Keine Richtlinie plant hier Herstellerupdates. Sie können sie weiterhin bei Bedarf ausführen.",
-      "notManagedRestartNever": "Die zugewiesene Richtlinie führt keine {{vendor}}-Updates aus, weil sie auf „Nie neu starten“ steht. Sie können sie weiterhin bei Bedarf ausführen.",
-      "notManagedWindowTooShort": "Die zugewiesene Richtlinie führt keine {{vendor}}-Updates aus, weil ihr Fenster kürzer als {{hours}} Stunden ist. Sie können sie weiterhin bei Bedarf ausführen.",
+      "notManagedRestartNever": "Die zugewiesene Richtlinie führt keine {{vendor}}-Updates aus, weil sie auf „Nie neu starten“ steht.",
+      "notManagedWindowTooShort": "Die zugewiesene Richtlinie führt keine {{vendor}}-Updates aus, weil ihr Fenster kürzer als {{hours}} Stunden ist.",
       "notOffered": "Herstellerupdates sind auf diesem Gerät derzeit nicht verfügbar.",
       "waitingForReboot": "Die Updates sind installiert und werden nach dem nächsten Neustart wirksam.",
       "rebootOverdue": "Ein Neustart steht seit mehr als drei Tagen aus."

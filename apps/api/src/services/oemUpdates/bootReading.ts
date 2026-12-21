@@ -3,13 +3,15 @@
  * when it says nothing: an uptime from before the device's last reconnect cannot show
  * a restart that happened in between. Pure, apart from the select field.
  *
- * Two writers move `devices.last_seen_at`: the HTTP heartbeat, together with
- * `uptime_seconds` and the server's own stamp on the power snapshot, taken a moment
- * later; and a socket that opens, alone. So a `last_seen_at` later than that stamp is
- * a reconnect no heartbeat has followed yet. Windows agents send the power snapshot
- * with every heartbeat, desktops included. A row without the stamp is read as it was
- * before there was one, so such a device never waits for a heartbeat that will not
- * settle it.
+ * The HTTP heartbeat, every minute, writes `devices.last_seen_at` together with
+ * `uptime_seconds` and, a moment later on the clock, the server's own stamp on the power
+ * snapshot. The agent's socket writes `last_seen_at` alone: when it opens, when it
+ * repairs a device marked offline, and when the agent says it is updating. So a
+ * `last_seen_at` later than that stamp means the device has come back, or is about to go
+ * away, with no heartbeat since. The next heartbeat settles it. Windows agents send the
+ * power snapshot with every heartbeat, desktops included. A row without the stamp is
+ * read as it was before there was one, so such a device never waits for a heartbeat that
+ * will not settle it.
  */
 import { sql } from 'drizzle-orm';
 import { devices } from '../../db/schema';

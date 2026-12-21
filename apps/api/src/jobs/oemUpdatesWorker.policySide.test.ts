@@ -175,7 +175,13 @@ describe('the restart decision of a Run now', () => {
     expect(h.added).toEqual([{
       name: 'reboot-decision',
       data: { type: 'reboot-decision', ...RUN, tries: 0 },
-      opts: expect.objectContaining({ delay: 120_000, jobId: 'oem-reboot-decision-command-1-0', removeOnComplete: true }),
+      opts: expect.objectContaining({
+        delay: 120_000,
+        jobId: 'oem-reboot-decision-command-1-0',
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 5_000 },
+        removeOnComplete: true,
+      }),
     }]);
     expect(String(h.added[0]!.opts.jobId)).not.toContain(':');
   });
@@ -193,6 +199,12 @@ describe('the restart decision of a Run now', () => {
     expect(settleRebootWhenFinished).toHaveBeenCalledWith(RUN);
     expect(h.added).toEqual([]);
     expect(runOemOverdueSweep).not.toHaveBeenCalled();
+  });
+
+  it('a decision that fails, fails the job, so the queue tries it again', async () => {
+    await initializeOemUpdatesWorker();
+    vi.mocked(settleRebootWhenFinished).mockRejectedValue(new Error('database away'));
+    await expect(h.processor!({ name: 'reboot-decision', data: { type: 'reboot-decision', ...RUN, tries: 0 } })).rejects.toThrow('database away');
   });
 
   it('no heartbeat yet: asks again, and gives up after half an hour with the restart still shown as owed', async () => {

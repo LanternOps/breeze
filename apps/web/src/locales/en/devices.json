@@ -5290,8 +5290,8 @@
       "failing": "The last run did not finish. See below for what to do.",
       "notSupported": "The vendor's tool does not support this model.",
       "notManaged": "No policy schedules vendor updates here. You can still run them on demand.",
-      "notManagedRestartNever": "The assigned policy does not run {{vendor}} updates, because it is set to Never restart. You can still run them on demand.",
-      "notManagedWindowTooShort": "The assigned policy does not run {{vendor}} updates, because its window is shorter than {{hours}} hours. You can still run them on demand.",
+      "notManagedRestartNever": "The assigned policy does not run {{vendor}} updates, because it is set to Never restart.",
+      "notManagedWindowTooShort": "The assigned policy does not run {{vendor}} updates, because its window is shorter than {{hours}} hours.",
       "notOffered": "Vendor updates are not available on this device right now.",
       "waitingForReboot": "Updates are installed and take effect after the next restart.",
       "rebootOverdue": "A restart has been waiting for more than three days."

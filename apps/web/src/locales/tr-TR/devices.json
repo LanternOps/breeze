@@ -5290,8 +5290,8 @@
       "failing": "Son çalıştırma tamamlanmadı. Ne yapılacağı için aşağıya bakın.",
       "notSupported": "Üreticinin aracı bu modeli desteklemiyor.",
       "notManaged": "Hiçbir ilke burada üretici güncellemelerini zamanlamıyor. Yine de isteğe bağlı olarak çalıştırabilirsiniz.",
-      "notManagedRestartNever": "Atanan ilke, Hiçbir zaman yeniden başlatma olarak ayarlandığı için {{vendor}} güncellemelerini çalıştırmaz. Yine de isteğe bağlı olarak çalıştırabilirsiniz.",
-      "notManagedWindowTooShort": "Atanan ilkenin penceresi {{hours}} saatten kısa olduğu için {{vendor}} güncellemeleri çalıştırılmaz. Yine de isteğe bağlı olarak çalıştırabilirsiniz.",
+      "notManagedRestartNever": "Atanan ilke, Hiçbir zaman yeniden başlatma olarak ayarlandığı için {{vendor}} güncellemelerini çalıştırmaz.",
+      "notManagedWindowTooShort": "Atanan ilkenin penceresi {{hours}} saatten kısa olduğu için {{vendor}} güncellemeleri çalıştırılmaz.",
       "notOffered": "Üretici güncellemeleri şu anda bu cihazda kullanılamıyor.",
       "waitingForReboot": "Güncellemeler kuruldu ve bir sonraki yeniden başlatmadan sonra etkinleşir.",
       "rebootOverdue": "Bir yeniden başlatma üç günden uzun süredir bekliyor."

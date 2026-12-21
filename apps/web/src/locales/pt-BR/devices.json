@@ -5290,8 +5290,8 @@
       "failing": "A última execução não foi concluída. Veja abaixo o que fazer.",
       "notSupported": "A ferramenta do fabricante não oferece suporte a este modelo.",
       "notManaged": "Nenhuma política agenda as atualizações do fabricante aqui. Você ainda pode executá-las sob demanda.",
-      "notManagedRestartNever": "A política atribuída não executa as atualizações da {{vendor}}, porque está definida como Nunca reiniciar. Você ainda pode executá-las sob demanda.",
-      "notManagedWindowTooShort": "A política atribuída não executa as atualizações da {{vendor}}, porque sua janela dura menos de {{hours}} horas. Você ainda pode executá-las sob demanda.",
+      "notManagedRestartNever": "A política atribuída não executa as atualizações da {{vendor}}, porque está definida como Nunca reiniciar.",
+      "notManagedWindowTooShort": "A política atribuída não executa as atualizações da {{vendor}}, porque sua janela dura menos de {{hours}} horas.",
       "notOffered": "As atualizações do fabricante não estão disponíveis neste dispositivo no momento.",
       "waitingForReboot": "As atualizações estão instaladas e entram em vigor após a próxima reinicialização.",
       "rebootOverdue": "Uma reinicialização está aguardando há mais de três dias."

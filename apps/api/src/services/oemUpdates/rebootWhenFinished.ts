@@ -99,7 +99,16 @@ export async function settleRebootWhenFinished(run: OemRebootDecision): Promise<
     .innerJoin(deviceCommands, eq(deviceCommands.id, deviceOemUpdateStatus.lastCommandId))
     .where(eq(deviceOemUpdateStatus.deviceId, run.deviceId))
     .limit(1));
-  if (!row || row.lastCommandId !== run.commandId || !row.rebootPendingSince || row.orgId !== run.orgId) return 'settled';
+  if (!row || !row.rebootPendingSince) return 'settled';
+  if (row.lastCommandId !== run.commandId || row.orgId !== run.orgId) {
+    // Still owed, but no longer this run's to ask for. The device keeps reading as waiting.
+    console.warn('[oemUpdates/rebootWhenFinished] no reboot: a newer run is current, or the device moved org', {
+      ...run,
+      lastCommandId: row.lastCommandId,
+      currentOrgId: row.orgId,
+    });
+    return 'settled';
+  }
 
   const startedAt = oemRunStartedAt(row);
   const restarted = startedAt ? restartedSince(row, startedAt, row.completedAt ?? startedAt) : 'no';
