@@ -2,6 +2,7 @@
   "patchApprovalModal": {
     "title": "Revisar patch",
     "unapproveTitle": "Cancelar aprovação do patch",
+    "unapproveSummary": "Isso remove a aprovação deste patch. Ele não será implantado até ser aprovado novamente.",
     "close": "Fechar",
     "cancel": "Cancelar",
     "deferUntil": "Adiar até",

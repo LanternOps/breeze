@@ -2,6 +2,7 @@
   "patchApprovalModal": {
     "title": "Patch prüfen",
     "unapproveTitle": "Patch-Genehmigung zurückziehen",
+    "unapproveSummary": "Dadurch wird die Genehmigung für diesen Patch entfernt. Er wird erst wieder bereitgestellt, wenn er erneut genehmigt wird.",
     "close": "Schließen",
     "cancel": "Abbrechen",
     "deferUntil": "Zurückstellen bis",

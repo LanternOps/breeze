@@ -2,6 +2,7 @@
   "patchApprovalModal": {
     "title": "Examiner le correctif",
     "unapproveTitle": "Retirer l'approbation du correctif",
+    "unapproveSummary": "Cette action retire l'approbation de ce correctif. Il ne sera plus déployé tant qu'il n'est pas de nouveau approuvé.",
     "close": "Fermer",
     "cancel": "Annuler",
     "deferUntil": "Reporter jusqu’au",

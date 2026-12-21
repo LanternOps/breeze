@@ -2,6 +2,7 @@
   "patchApprovalModal": {
     "title": "Rivedi patch",
     "unapproveTitle": "Revoca approvazione patch",
+    "unapproveSummary": "Questa azione rimuove l'approvazione di questa patch. Non verrà distribuita finché non sarà approvata di nuovo.",
     "close": "Chiudi",
     "cancel": "Annulla",
     "deferUntil": "Rimanda fino al",

@@ -2,6 +2,7 @@
   "patchApprovalModal": {
     "title": "Review Patch",
     "unapproveTitle": "Unapprove patch",
+    "unapproveSummary": "This removes the approval for this patch. It will no longer be deployed until it is approved again.",
     "close": "Close",
     "cancel": "Cancel",
     "deferUntil": "Defer Until",
