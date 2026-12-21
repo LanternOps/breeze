@@ -781,8 +781,10 @@ const IMPACT_SUMMARY_BUILDERS: Record<string, ImpactSummaryBuilder> = {
     if (input.action !== 'remove') return null;
     const count = Array.isArray(input.deviceIds) ? new Set(input.deviceIds).size : 0;
     const devices = count > 0 ? `the ${count} listed device${count === 1 ? '' : 's'}` : 'the listed devices';
+    // #14795: Keep removing in the glossary's words (docs/agents/ui-coherence.md section 2).
     const keep = input.keepRemoving === true
-      ? ` Also adds it to the organization's Default Blocklist with automatic removal, so it is removed whenever it is found again.`
+      ? " Also turns on Keep removing: the application is added to the organization's Default Blocklist and is uninstalled"
+        + ' from every device that list governs whenever it is found again, while enforcement is on.'
       : '';
     return `Uninstalls ${name} from ${devices}, and from no other device. An uninstall cannot be undone.${keep}`;
   },
