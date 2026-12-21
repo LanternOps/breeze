@@ -173,3 +173,19 @@ func TestOrdinaryCommandOmitsRedeliveryOf(t *testing.T) {
 		t.Fatalf("frame = %s, want no redeliveryOf", out)
 	}
 }
+
+// The server refuses a missing or null list.
+func TestEmptyListsAreSentAsEmptyArrays(t *testing.T) {
+	for want, frame := range map[string]any{
+		`"answers":[]`: ReconcileAnswer{Answers: []ReconcileAnswerItem{}},
+		`"lineage":[]`: ReconcileHello{Lineage: []string{}},
+	} {
+		out, err := json.Marshal(frame)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(out), want) {
+			t.Errorf("frame = %s, want %s", out, want)
+		}
+	}
+}

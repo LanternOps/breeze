@@ -54,6 +54,10 @@ describe('command reconcile wire shapes (#14621)', () => {
     }
   });
 
+  it.each(FRAMES)('the %s frame refuses another frame type', (name, schema) => {
+    expect(schema.safeParse({ ...fixture(name), type: 'ack' }).success).toBe(false);
+  });
+
   it('the re-send is a command frame that carries the id and the request it answers', () => {
     const frame = fixture('resend');
     expect(Object.keys(frame).sort()).toEqual(['id', 'payload', 'redeliveryOf', 'type']);
@@ -91,7 +95,7 @@ describe('command reconcile wire shapes (#14621)', () => {
 
     it('accepts 128 bits of hex as the store id, with or without dashes, and nothing else', () => {
       expect(ok({ storeId: '5b0f4c1e9d2a4c578e361f7a2b9c0d11' })).toBe(true);
-      for (const storeId of ['', '5b0f', 'x'.repeat(32), `${hello.storeId}\n`, 'a'.repeat(5000)]) {
+      for (const storeId of ['', 'a'.repeat(31), 'a'.repeat(33), 'x'.repeat(32), `${hello.storeId}\n`, 'a'.repeat(5000)]) {
         expect(ok({ storeId }), storeId.slice(0, 40)).toBe(false);
       }
     });
@@ -111,7 +115,21 @@ describe('command reconcile wire shapes (#14621)', () => {
       expect(requestOk([])).toBe(false);
     });
 
-    it('refuses an answer over 100 items', () => {
+    it('refuses a request id that a re-send could not carry, and a malformed store id', () => {
+      expect(reconcileRequestSchema.safeParse({ ...request, requestId: 'r-1' }).success).toBe(false);
+      expect(reconcileAnswerSchema.safeParse({ ...answer, requestId: 'r-1' }).success).toBe(false);
+      expect(reconcileAnswerSchema.safeParse({ ...answer, storeId: 'nope' }).success).toBe(false);
+    });
+
+    it('refuses a request item with a non-UUID id, no type, or anything beyond the two', () => {
+      expect(requestOk([{ id: 'term-1', type: 'run_script' }])).toBe(false);
+      expect(requestOk([{ id: uuid(1), type: '' }])).toBe(false);
+      expect(requestOk([{ id: uuid(1), type: 'run_script', payload: {} }])).toBe(false);
+    });
+
+    it('refuses an answer over 100 items, or null for the list, and accepts an empty one', () => {
+      expect(answerOk([])).toBe(true);
+      expect(answerOk(null)).toBe(false);
       expect(answerOk(answers(100))).toBe(true);
       expect(answerOk(answers(101))).toBe(false);
     });

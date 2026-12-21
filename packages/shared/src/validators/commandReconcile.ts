@@ -46,7 +46,7 @@ export const reconcileHelloSchema = z
     protocol: z.literal(RECONCILE_PROTOCOL),
     storeId: storeIdSchema,
     sessionId: z.string().uuid(),
-    /** Every session that opened this store, newest last, the current one included. */
+    /** The current session plus those that opened this store in the last 7 days, newest last. */
     lineage: z.array(z.string().uuid()).max(RECONCILE_LIMITS.lineageSessions),
     /** True while the store cannot write. */
     degraded: z.boolean(),

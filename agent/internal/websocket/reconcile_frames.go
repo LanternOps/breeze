@@ -44,8 +44,9 @@ type ReconcileHello struct {
 	// StoreID is 128 random bits in hex, with or without UUID dashes.
 	StoreID   string `json:"storeId"`
 	SessionID string `json:"sessionId"`
-	// Lineage is every session that opened this store, newest last. It must
-	// contain SessionID and hold at most ReconcileLineageSessions entries.
+	// Lineage is SessionID plus the sessions that opened this store in the
+	// last 7 days, newest last, at most ReconcileLineageSessions in total: the
+	// server refuses a hello with more, or without SessionID.
 	Lineage []string `json:"lineage"`
 	// Degraded is true while the store cannot write.
 	Degraded bool `json:"degraded"`
