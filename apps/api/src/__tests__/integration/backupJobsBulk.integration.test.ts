@@ -47,6 +47,7 @@ import { auditLogs, backupConfigs, backupJobs, devices, organizationUsers } from
 import { backupRoutes } from '../../routes/backup';
 import type { BackupJobBulkResult } from '../../routes/backup/jobsBulk';
 import { clearPermissionCache } from '../../services/permissions';
+import { failItemAtCommit, holdItemMidway } from './helpers/bulkAuditTiming';
 
 const EXECUTE = [{ resource: 'devices', action: 'read' }, { resource: 'devices', action: 'execute' }];
 
@@ -239,5 +240,48 @@ describe('backup jobs bulk cancel outcomes', () => {
     expect(second).toMatchObject({ succeeded: 0, unchanged: 2, skipped: 1, skippedReasons: { NOT_CANCELABLE: 1 } });
     expect(second.batchId).not.toBe(first.batchId);
     expect(await cancelAudits(ids, 3)).toHaveLength(2);
+  });
+
+  it('#14729: a job whose transaction fails at commit writes no success audit; the next one is audited', async () => {
+    const env = await setupTestEnvironment({ scope: 'organization', rolePermissions: EXECUTE, sessionWithSecondFactor: true });
+    const device = await createDevice({ orgId: env.organization.id, siteId: env.site.id });
+    const failing = await createJob(env.organization.id, device.id, 'pending');
+    const next = await createJob(env.organization.id, device.id, 'pending');
+
+    const body = await failItemAtCommit(
+      { table: 'backup_jobs', event: 'UPDATE', failingId: failing },
+      async () => okBody(await bulkCancel(env.token, [failing, next])),
+    );
+
+    expect(body.results).toEqual([{ id: failing, outcome: 'failed' }, { id: next, outcome: 'succeeded' }]);
+    expect(await statuses([failing, next])).toEqual({ [failing]: 'pending', [next]: 'cancelled' });
+    // The failing job's audit would have been started before the next job's.
+    const audits = await cancelAudits([failing, next], 1);
+    expect(audits.map((row) => row.resourceId)).toEqual([next]);
+  });
+
+  it('#14729: while a later job is still running, the earlier committed job already has its audit row', async () => {
+    const env = await setupTestEnvironment({ scope: 'organization', rolePermissions: EXECUTE, sessionWithSecondFactor: true });
+    const device = await createDevice({ orgId: env.organization.id, siteId: env.site.id });
+    const first = await createJob(env.organization.id, device.id, 'pending');
+    const held = await createJob(env.organization.id, device.id, 'pending');
+
+    let auditedWhileHeld: Array<{ resourceId: string | null }> = [];
+    const body = await holdItemMidway(
+      { table: 'backup_jobs', event: 'UPDATE', blockedId: held },
+      async () => okBody(await bulkCancel(env.token, [first, held])),
+      async () => {
+        // Read once, no polling.
+        auditedWhileHeld = await getTestDb()
+          .select({ resourceId: auditLogs.resourceId })
+          .from(auditLogs)
+          .where(and(eq(auditLogs.action, 'backup.job.cancel'), inArray(auditLogs.resourceId, [first, held])));
+      },
+    );
+
+    expect(auditedWhileHeld).toEqual([{ resourceId: first }]);
+    expect(body.results).toEqual([{ id: first, outcome: 'succeeded' }, { id: held, outcome: 'failed' }]);
+    expect(await statuses([first, held])).toEqual({ [first]: 'cancelled', [held]: 'pending' });
+    expect((await cancelAudits([first, held], 1)).map((row) => row.resourceId)).toEqual([first]);
   });
 });

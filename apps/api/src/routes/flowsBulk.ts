@@ -23,8 +23,13 @@
  * another tenant's. There is no organization pin: a flow carries its own owner,
  * as on the row routes, so the all-organizations view behaves like a row action.
  *
- * Every service keeps writing its own audit row (flow.enable, flow.disable,
- * flow.draft.delete) with the request's `batchId` in `details`.
+ * Audit: each service's own row (flow.enable, flow.disable, flow.draft.delete)
+ * with the request's `batchId` in `details`. The service hands the event back
+ * (`onAudit`) inside the flow's transaction and `runBulkItems`' onItemCommitted
+ * writes it right after that transaction commits, before the next flow starts
+ * (#14729): a request that stops partway leaves an audit row for every flow it
+ * already changed, and a refused or failed flow, including one whose commit
+ * fails, writes none.
  */
 import type { Context, Hono, Next } from 'hono';
 import { z } from 'zod';
@@ -39,6 +44,7 @@ import {
   type AuthContext,
 } from '../middleware/auth';
 import { markPermissionGate } from '../middleware/permissionGate';
+import { requestLikeFromSnapshot, writeAuditEventAsync, type AuditEventInput } from '../services/auditEvents';
 import { deleteDraftFlow, type DeleteDraftFlowResult } from '../services/flows/deleteDraft';
 import { disableFlow, enableFlow, type DisableFlowResult, type EnableFlowResult } from '../services/flows/versions';
 
@@ -152,23 +158,35 @@ export function registerFlowBulkRoutes(routes: Hono): void {
     const request = parsed.data;
     const ctx = dbAccessContextFromAuth(auth);
     const byId = (item: { id: string }) => item.id;
+    // Each flow's audit is built in its transaction and written by
+    // onItemCommitted once that transaction has committed, exactly as the
+    // service would have written it.
+    const pendingAudits = new Map<string, AuditEventInput>();
+    const onAudit = (id: string) => (event: AuditEventInput) => { pendingAudits.set(id, event); };
+    const audited = {
+      onItemCommitted: async (item: { id: string }, itemResult: { outcome: 'succeeded' | 'unchanged' }) => {
+        const event = pendingAudits.get(item.id);
+        pendingAudits.delete(item.id);
+        if (event && itemResult.outcome === 'succeeded') await writeAuditEventAsync(requestLikeFromSnapshot({}), event);
+      },
+    };
 
     let result: BulkItemsResult<{ id: string }, FlowBulkCode>;
     if (request.action === 'enable') {
       result = await runBulkItems<{ id: string; expectedVersion: number }, FlowBulkCode>(ctx, request.items, byId, async (item, batchId) => {
-        const r = await enableFlow(auth, item.id, { expectedVersion: item.expectedVersion, preApprovedStepIds: [] }, { auditDetails: { batchId } });
+        const r = await enableFlow(auth, item.id, { expectedVersion: item.expectedVersion, preApprovedStepIds: [] }, { auditDetails: { batchId }, onAudit: onAudit(item.id) });
         return r.ok ? { outcome: 'succeeded' } : refused(ENABLE_REFUSALS[r.error], r.error);
-      });
+      }, audited);
     } else if (request.action === 'disable') {
       result = await runBulkItems<{ id: string }, FlowBulkCode>(ctx, request.items, byId, async (item, batchId) => {
-        const r = await disableFlow(auth, item.id, { auditDetails: { batchId } });
+        const r = await disableFlow(auth, item.id, { auditDetails: { batchId }, onAudit: onAudit(item.id) });
         return r.ok ? { outcome: 'succeeded' } : refused(DISABLE_REFUSALS[r.error], r.error);
-      });
+      }, audited);
     } else {
       result = await runBulkItems<{ id: string; expectedVersion: number }, FlowBulkCode>(ctx, request.items, byId, async (item, batchId) => {
-        const r = await deleteDraftFlow(auth, item.id, item.expectedVersion, { auditDetails: { batchId } });
+        const r = await deleteDraftFlow(auth, item.id, item.expectedVersion, { auditDetails: { batchId }, onAudit: onAudit(item.id) });
         return r.ok ? { outcome: 'succeeded' } : refused(DELETE_REFUSALS[r.error], r.error);
-      });
+      }, audited);
     }
 
     const response: FlowBulkResult = {

@@ -7,7 +7,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthContext } from '../middleware/auth';
 
-const gate = vi.hoisted(() => ({ mfaCalls: 0, contexts: 0 }));
+const gate = vi.hoisted(() => ({ mfaCalls: 0, contexts: 0, order: [] as string[] }));
+const auditMock = vi.hoisted(() => vi.fn());
 
 vi.mock('../middleware/auth', () => ({
   authMiddleware: vi.fn((c: any, next: any) => next()),
@@ -32,9 +33,11 @@ vi.mock('../middleware/auth', () => ({
 vi.mock('../db', () => ({
   db: {},
   runOutsideDbContext: (fn: () => unknown) => fn(),
-  withDbAccessContext: (_ctx: unknown, fn: () => unknown) => {
+  withDbAccessContext: async (_ctx: unknown, fn: () => unknown) => {
     gate.contexts += 1;
-    return fn();
+    const value = await fn();
+    gate.order.push(`commit:${gate.contexts}`);
+    return value;
   },
   withSystemDbAccessContext: () => { throw new Error('not expected'); },
   getCurrentDbAccessContext: () => ({ scope: 'organization' }),
@@ -42,6 +45,10 @@ vi.mock('../db', () => ({
 vi.mock('../services/flows/service', () => ({ listFlows: vi.fn(), getFlow: vi.fn(), saveDraftFlow: vi.fn() }));
 vi.mock('../services/flows/versions', () => ({ enableFlow: vi.fn(), disableFlow: vi.fn() }));
 vi.mock('../services/flows/deleteDraft', () => ({ deleteDraftFlow: vi.fn() }));
+vi.mock('../services/auditEvents', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/auditEvents')>()),
+  writeAuditEventAsync: auditMock,
+}));
 vi.mock('../services/flows/webhook/secret', () => ({ createOrRotateWebhookSecret: vi.fn() }));
 vi.mock('../services/flows/webhook/deliveries', () => ({ listWebhookDeliveries: vi.fn() }));
 vi.mock('./flowLimits', () => ({ registerFlowLimitsRoutes: vi.fn() }));
@@ -56,7 +63,7 @@ vi.mock('../services/flows/runService', () => ({
 import { FLOW_BULK_MAX } from '@breeze/shared';
 import { authMiddleware } from '../middleware/auth';
 import { deleteDraftFlow } from '../services/flows/deleteDraft';
-import { disableFlow, enableFlow } from '../services/flows/versions';
+import { disableFlow, enableFlow, type DisableFlowOptions } from '../services/flows/versions';
 import { flowsRoutes } from './flows';
 
 const ORG_ID = '33333333-3333-4333-8333-333333333333';
@@ -87,6 +94,12 @@ describe('POST /flows/bulk', () => {
     vi.stubEnv('FLOWS_ENABLED', 'true');
     gate.mfaCalls = 0;
     gate.contexts = 0;
+    gate.order = [];
+    auditMock.mockReset().mockImplementation(async (_c: unknown, event: { resourceId: string }) => {
+      // A slow insert: recorded once it has landed, so a write not awaited shows up out of order.
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      gate.order.push(`audit:${event.resourceId}`);
+    });
     setAuth(interactive);
     vi.mocked(enableFlow).mockReset().mockResolvedValue({ ok: true } as never);
     vi.mocked(disableFlow).mockReset().mockResolvedValue({ ok: true, cancelledRuns: 0 });
@@ -219,14 +232,14 @@ describe('POST /flows/bulk', () => {
         { expectedVersion: 3, preApprovedStepIds: [] },
       ]);
       expect(body.batchId).toMatch(/^[0-9a-f-]{36}$/);
-      for (const c of calls) expect(c[3]).toEqual({ auditDetails: { batchId: body.batchId } });
+      for (const c of calls) expect(c[3]).toEqual({ auditDetails: { batchId: body.batchId }, onAudit: expect.any(Function) });
     });
 
     it('delete_draft passes each listed version and the batchId; disable the batchId', async () => {
       const del = await (await bulk({ action: 'delete_draft', items: items(4) })).json() as { batchId: string };
-      expect(deleteDraftFlow).toHaveBeenCalledWith(expect.anything(), ID(4), 4, { auditDetails: { batchId: del.batchId } });
+      expect(deleteDraftFlow).toHaveBeenCalledWith(expect.anything(), ID(4), 4, { auditDetails: { batchId: del.batchId }, onAudit: expect.any(Function) });
       const dis = await (await bulk({ action: 'disable', items: items(5) })).json() as { batchId: string };
-      expect(disableFlow).toHaveBeenCalledWith(expect.anything(), ID(5), { auditDetails: { batchId: dis.batchId } });
+      expect(disableFlow).toHaveBeenCalledWith(expect.anything(), ID(5), { auditDetails: { batchId: dis.batchId }, onAudit: expect.any(Function) });
     });
 
     it('a flow listed twice for enable runs once, with the first listed version', async () => {
@@ -307,6 +320,58 @@ describe('POST /flows/bulk', () => {
       const body = JSON.parse(text);
       expect(body.results).toEqual([{ id: ID(1), outcome: 'failed' }, { id: ID(2), outcome: 'succeeded' }]);
       expect(body).toMatchObject({ total: 2, succeeded: 1, failed: 1 });
+    });
+  });
+
+  describe('audit as each flow commits (#14729)', () => {
+    /** A service mock that hands its audit event to the route, as the real services do with `onAudit`. */
+    const handsBack = (flowId: string, opts: DisableFlowOptions) => {
+      opts.onAudit?.({ action: 'flow.disable', resourceType: 'flow', resourceId: flowId, orgId: ORG_ID });
+    };
+
+    it('each flow\'s audit is written after its transaction commits and before the next flow starts', async () => {
+      vi.mocked(disableFlow).mockImplementation(async (_auth, flowId, opts) => {
+        gate.order.push(`write:${flowId}`);
+        handsBack(flowId, opts ?? {});
+        return { ok: true, cancelledRuns: 0 };
+      });
+      const body = await (await bulk({ action: 'disable', items: items(1, 2) })).json();
+      expect(body.results).toEqual([{ id: ID(1), outcome: 'succeeded' }, { id: ID(2), outcome: 'succeeded' }]);
+      expect(gate.order).toEqual([`write:${ID(1)}`, 'commit:1', `audit:${ID(1)}`, `write:${ID(2)}`, 'commit:2', `audit:${ID(2)}`]);
+    });
+
+    it('a flow that throws after handing its audit back writes none; a refused flow writes none', async () => {
+      vi.mocked(disableFlow).mockImplementation(async (_auth, flowId, opts) => {
+        handsBack(flowId, opts ?? {});
+        if (flowId === ID(1)) throw new Error('commit failed');
+        if (flowId === ID(2)) return { ok: false, error: 'flow_not_found' };
+        return { ok: true, cancelledRuns: 0 };
+      });
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const body = await (await bulk({ action: 'disable', items: items(1, 2, 3) })).json();
+      errSpy.mockRestore();
+      expect(body.results).toEqual([
+        { id: ID(1), outcome: 'failed' },
+        { id: ID(2), outcome: 'skipped', code: 'NOT_FOUND' },
+        { id: ID(3), outcome: 'succeeded' },
+      ]);
+      expect(auditMock.mock.calls.map((call) => (call[1] as { resourceId: string }).resourceId)).toEqual([ID(3)]);
+    });
+
+    it('an audit write that throws is logged and the flow stays succeeded', async () => {
+      vi.mocked(disableFlow).mockImplementation(async (_auth, flowId, opts) => {
+        handsBack(flowId, opts ?? {});
+        return { ok: true, cancelledRuns: 0 };
+      });
+      auditMock.mockImplementation(async (_c: unknown, event: { resourceId: string }) => {
+        if (event.resourceId === ID(1)) throw new Error('audit insert failed');
+      });
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const body = await (await bulk({ action: 'disable', items: items(1, 2) })).json();
+      expect(errSpy).toHaveBeenCalledWith('[runBulkItems] onItemCommitted failed:', expect.objectContaining({ batchId: body.batchId, item: ID(1) }));
+      errSpy.mockRestore();
+      expect(body).toMatchObject({ succeeded: 2, failed: 0 });
+      expect(auditMock).toHaveBeenCalledTimes(2);
     });
   });
 });
