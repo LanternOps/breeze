@@ -1648,3 +1648,6 @@ export * from './softwareRemoval';
 // Software policy rule schema (#7947, #8959)
 export * from './softwarePolicyRules';
 export * from './softwareInventoryBulk';
+
+// Command reconcile on agent reconnect (#14621)
+export * from './commandReconcile';
