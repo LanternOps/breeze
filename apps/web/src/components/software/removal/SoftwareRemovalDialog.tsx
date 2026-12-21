@@ -302,12 +302,13 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, o
                     {s.hostname}
                   </li>
                 ))}
-                {moreDevices > 0 && (
-                  <li className="text-xs text-muted-foreground">
-                    {t('policies:software.remediateConfirm.moreDevices', { count: moreDevices })}
-                  </li>
-                )}
               </ul>
+              {/* Outside the scrolling list, so a list cut by its height never looks complete. */}
+              {moreDevices > 0 && (
+                <p data-testid="software-removal-more" className="mt-1 text-xs text-muted-foreground">
+                  {t('policies:software.remediateConfirm.moreDevices', { count: moreDevices })}
+                </p>
+              )}
             </div>
           )}
 

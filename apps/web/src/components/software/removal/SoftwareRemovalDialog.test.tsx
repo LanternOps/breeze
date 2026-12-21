@@ -84,13 +84,30 @@ describe('SoftwareRemovalDialog', () => {
     expect(lines[1]!.textContent).toContain('3');
   });
 
+  it('organization lines use real plurals', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 1)), org(ORG_B, 'Globex', range(10, 12))])));
+    renderDialog({ orgId: null });
+    await screen.findByTestId('software-removal-preview');
+    expect(screen.getByTestId(`software-removal-org-${ORG_A}`).textContent).toMatch(/Acme\s*1 device$/);
+    expect(screen.getByTestId(`software-removal-org-${ORG_B}`).textContent).toMatch(/Globex\s*12 devices$/);
+    expect(dialogText()).not.toContain('(s)');
+  });
+
+  it('the "and N more" line stays outside the scrolling sample list', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 12))])));
+    renderDialog();
+    const more = await screen.findByTestId('software-removal-more');
+    expect(more).toHaveTextContent('and 2 more devices');
+    expect(more.closest('ul')).toBeNull();
+  });
+
   it('shows count, ten samples, the offline note', async () => {
     fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 12), { offlineCount: 2 })])));
     renderDialog();
     const body = await screen.findByTestId('software-removal-preview');
     expect(dialogText()).toMatch(/from 12 devices/);
     expect(within(body).getAllByTestId('software-removal-sample')).toHaveLength(10);
-    expect(body.textContent).toContain('and 2 more device(s)');
+    expect(body.textContent).toContain('and 2 more devices');
     expect(screen.getByTestId('software-removal-offline').textContent).toMatch(/2 devices are offline now/);
   });
 
@@ -274,7 +291,7 @@ describe('SoftwareRemovalDialog', () => {
     const body = await screen.findByTestId('software-removal-preview');
     expect(within(body).getAllByTestId('software-removal-sample').map((n) => n.textContent)).toEqual(['picked-1']);
     expect(body.textContent).not.toContain(dev(2));
-    expect(body.textContent).toContain('and 2 more device(s)');
+    expect(body.textContent).toContain('and 2 more devices');
     // Two selected devices were never shown in this list: their status is unknown here.
     expect(screen.queryByTestId('software-removal-offline')).toBeNull();
     expect(screen.getByTestId('software-removal-skipped').textContent).toContain('Skipped across every device with this application');

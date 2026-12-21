@@ -34,7 +34,7 @@ export function TypedCountConfirm({
   if (!needsTypedCount(count)) return null;
   return (
     <label className="block">
-      <span className="text-muted-foreground">{label}</span>
+      <span className="block text-muted-foreground">{label}</span>
       <input
         type="text"
         inputMode="numeric"

@@ -57,4 +57,11 @@ describe('TypedCountConfirm', () => {
     fireEvent.change(input, { target: { value: ' 12 ' } });
     expect(button.disabled).toBe(false);
   });
+
+  it('puts the label on its own line above the input', () => {
+    render(<Harness count={12} />);
+    // The label text is a block, so the input sits under it with its top margin instead of touching it.
+    expect(screen.getByText('Type the count')).toHaveClass('block');
+    expect(screen.getByTestId('typed-count')).toHaveClass('mt-1');
+  });
 });
