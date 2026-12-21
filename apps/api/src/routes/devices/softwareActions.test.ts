@@ -90,6 +90,7 @@ vi.mock('../../services/patchHolds/resolver', async () => {
 });
 
 import { softwareActionsRoutes } from './softwareActions';
+import { PROTECTED_SOFTWARE_TITLE_SAMPLES } from '../../__tests__/protectedSoftwareTitles.fixture';
 import { getDeviceWithOrgCheck } from './helpers';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from '../../services/tenantWorkEligibility';
@@ -630,7 +631,7 @@ describe('device software actions routes', () => {
         id: 'device-1', orgId: 'org-123', siteId: null, hostname: 'host-1', status: 'online',
       });
 
-      for (const name of ['Breeze Agent', 'breeze assist']) {
+      for (const name of PROTECTED_SOFTWARE_TITLE_SAMPLES) {
         const res = await app.request('/devices/device-1/software/uninstall', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },

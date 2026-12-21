@@ -21,6 +21,10 @@ import {
 import { softwareInventoryRoutes } from '../../routes/softwareInventory';
 import { softwareInventoryRemovalRoutes } from '../../routes/softwareInventoryRemoval';
 import { clearPermissionCache } from '../../services/permissions';
+import { queueCommand, queueCommandForExecution } from '../../services/commandQueue';
+import { insertQueuedCommandInTransaction } from '../../services/commandQueueInsert';
+import { PROTECTED_SOFTWARE_TITLE_MESSAGE, ProtectedSoftwareUninstallError } from '../../services/softwareProtectedTitles';
+import { PROTECTED_SOFTWARE_TITLE_SAMPLES } from '../protectedSoftwareTitles.fixture';
 import { getTestDb } from './setup';
 import {
   createOrganization,
@@ -705,5 +709,54 @@ describe('POST /software-inventory/removals/stop and GET /removals (real routes)
       body: JSON.stringify({ name: f.title }),
     });
     expect(preview.status).toBe(200);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Every path that writes a software_uninstall refuses the protected titles.
+// ---------------------------------------------------------------------------
+
+describe('protected titles at the command queue (real Postgres)', () => {
+  async function seedDevice() {
+    const env = await setupTestEnvironment({ scope: 'organization', rolePermissions: execute });
+    return { env, deviceId: await device(env.organization.id, env.site.id, `rm-q-${randomUUID().slice(0, 8)}`) };
+  }
+
+  it('queueCommand (the software policy worker and the AI tool lane) refuses before writing a row', async () => {
+    const { deviceId } = await seedDevice();
+    for (const name of PROTECTED_SOFTWARE_TITLE_SAMPLES) {
+      const error = await withSystemDbAccessContext(() =>
+        queueCommand(deviceId, 'software_uninstall', { name, source: 'software_policy' }))
+        .catch((e: unknown) => e);
+      expect(error, name).toBeInstanceOf(ProtectedSoftwareUninstallError);
+    }
+    expect(await uninstallCommands([deviceId])).toHaveLength(0);
+  });
+
+  it('queueCommandForExecution (routes and removal runs) refuses with its own code', async () => {
+    const { deviceId } = await seedDevice();
+    for (const name of PROTECTED_SOFTWARE_TITLE_SAMPLES) {
+      const result = await withSystemDbAccessContext(() =>
+        queueCommandForExecution(deviceId, 'software_uninstall', { name, source: 'software_inventory' }));
+      expect(result, name).toMatchObject({ refusal: 'protected_software_title', error: PROTECTED_SOFTWARE_TITLE_MESSAGE });
+      expect(result.command).toBeUndefined();
+    }
+    expect(await uninstallCommands([deviceId])).toHaveLength(0);
+  });
+
+  it('insertQueuedCommandInTransaction refuses before writing a row', async () => {
+    const { deviceId } = await seedDevice();
+    const error = await withSystemDbAccessContext(() => db.transaction((tx) => insertQueuedCommandInTransaction(tx as never, {
+      id: randomUUID(), deviceId, type: 'software_uninstall', payload: { name: 'Breeze Agent' }, createdBy: null,
+    }))).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ProtectedSoftwareUninstallError);
+    expect(await uninstallCommands([deviceId])).toHaveLength(0);
+  });
+
+  it('any other title still queues, and an update of a protected title is not affected', async () => {
+    const { deviceId } = await seedDevice();
+    await withSystemDbAccessContext(() => queueCommand(deviceId, 'software_uninstall', { name: 'Breeze Agent Helper Tools' }));
+    expect(await uninstallCommands([deviceId])).toHaveLength(1);
+    await withSystemDbAccessContext(() => queueCommand(deviceId, 'software_update', { name: 'Breeze Agent' }));
   });
 });

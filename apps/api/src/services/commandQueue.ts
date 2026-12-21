@@ -133,6 +133,7 @@ import {
 } from './scriptRequesterAuthority';
 import { RESULT_PROCESSING_FAILED_RESULT_STATUS } from './commandResultAcceptance';
 import { reportDeviceCommand } from './deviceCommandReports';
+import { assertNotProtectedSoftwareUninstall } from './softwareProtectedTitles';
 
 export interface CommandPayload {
   [key: string]: unknown;
@@ -822,6 +823,9 @@ export async function queueCommand(
   // is checked first, with the binary-update refusal below. Checked on the
   // caller's payload whatever the options say.
   assertNoRestartSuspendKey(payload);
+  // #8959: no caller may uninstall the Breeze agent or Breeze Assist. A pure
+  // name check, before any read or write.
+  assertNotProtectedSoftwareUninstall(type, payload);
   const bitlockerSuspend = options.bitlockerSuspend === true;
   if (bitlockerSuspend && !isRestartCommandType(type)) {
     throw new Error(`bitlockerSuspend is only for a restart command, not ${type}`);
@@ -1914,6 +1918,8 @@ async function dispatchPreparedCommand(
   payload: CommandPayload,
   options: ExecuteCommandOptions,
 ): Promise<CommandResult> {
+  // #8959: the executeCommand insert site refuses the protected titles too.
+  assertNotProtectedSoftwareUninstall(type, payload);
   const { timeoutMs = 30000 } = options;
   const dispatchViaWs = dispatchesViaWs(options);
 

@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PROTECTED_SOFTWARE_TITLE_SAMPLES } from '../__tests__/protectedSoftwareTitles.fixture';
+import { PROTECTED_SOFTWARE_TITLE_MESSAGE } from './softwareProtectedTitles';
 
 const ORG = '00000000-0000-4000-8000-0000000000c1';
 const SITE = '00000000-0000-4000-8000-0000000000a1';
@@ -224,6 +226,15 @@ describe('manage_device_software', () => {
     expect(h.queue).toHaveBeenCalledOnce();
     expect(h.queue.mock.calls[0]![3]).toBe('software_uninstall');
     expect(h.queue.mock.calls[0]![4]).not.toHaveProperty('packageId');
+  });
+
+  it('the AI tool refuses the same protected titles as the route, with the same message and code', async () => {
+    h.verify.mockResolvedValue(device());
+    for (const name of PROTECTED_SOFTWARE_TITLE_SAMPLES) {
+      const out = await run('manage_device_software', { action: 'uninstall', deviceId: DEV, name });
+      expect(out, name).toMatchObject({ code: 'SOFTWARE_REMOVAL_PROTECTED_TITLE', error: PROTECTED_SOFTWARE_TITLE_MESSAGE });
+    }
+    expect(h.queue).not.toHaveBeenCalled();
   });
 
   it('a decommissioned device is refused', async () => {
