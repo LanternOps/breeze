@@ -343,6 +343,18 @@ describe('ApiProcessDrain paced on its takers (#14773)', () => {
     expect(drain.status().shed!.remaining).toBeGreaterThan(0);
   });
 
+  it('a shed whose own level cannot be read holds as on a failed read, and nothing is left unhandled', async () => {
+    const f = fleet(); f.addMany(10);
+    const t = takers();
+    const warn = vi.mocked(console.warn);
+    drain = new ApiProcessDrain(deps(f, t, { takers: { read: t.read, ownLevel: () => { throw new Error('admission runtime gone'); } } }));
+    drain.startShed({ count: 5, windowMs: 0 });
+    await ticks(RESUME_DWELL_MS / 1_000 + 5, f);
+    expect(f.sockets).toHaveLength(10);
+    expect(drain.status().hold).toMatchObject({ held: true, reason: 'registry_unreadable' });
+    expect(warn.mock.calls.some((c) => String(c[0]).includes('reading the other processes\' load failed'))).toBe(true);
+  });
+
   describe('shutdown (SIGTERM)', () => {
     it('sizes the redial hint for the weakest taker at its current level', async () => {
       const f = fleet(); const all = f.addMany(100);

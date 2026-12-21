@@ -71,5 +71,5 @@ export function recordDrainHeld(mode: 'drain' | 'shed', seconds: number): void {
 }
 
 export function recordDrainHoldLimit(mode: 'drain' | 'shed'): void {
-  counter(HOLD_LIMIT, 'Drains or sheds this process stopped because their closes were held past the bound (#14773); a stopped drain serves again', ['mode']).inc({ mode });
+  counter(HOLD_LIMIT, 'Drains or sheds this process stopped because their closes were held past the bound (#14773); a stopped drain serves again unless the process is shutting down; a shed stops short', ['mode']).inc({ mode });
 }

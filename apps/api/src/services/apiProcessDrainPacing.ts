@@ -30,7 +30,7 @@ import { ADMISSION_WS_LEVEL_SCALE } from './admission/admissionConfig';
 import { WS_RETRY_AFTER_BOUNDS } from './admission/agentRouteClasses';
 
 /** The redial window a drained agent is given (apiProcessDrain DRAIN_RECONNECT_WITHIN_MS). */
-const REDIAL_WINDOW_MS = 10_000;
+const REDIAL_WINDOW_MS = 10_000; // must equal DRAIN_RECONNECT_WITHIN_MS in apiProcessDrain.ts
 
 /**
  * Clear reads needed before closes go (again): the agents' redial window, so
@@ -48,6 +48,11 @@ export const CONTINUOUS_HOLD_LIMIT_MS = WS_RETRY_AFTER_BOUNDS[1] * 1_000;
 /** Default bound on the held time of one drain or shed, all holds together. */
 export const DEFAULT_MAX_HOLD_MS = 300_000;
 export const MAX_MAX_HOLD_MS = 1_800_000;
+/**
+ * The smallest bound a drain or shed may be given: two dwells. Every drain
+ * holds for its first dwell, so a lower bound would stop it before any close.
+ */
+export const MIN_MAX_HOLD_MS = 2 * RESUME_DWELL_MS;
 /** Share of the takers' upgrade rate a drain may use; the rest is for their own reconnects. */
 export const TAKER_ACCEPT_SHARE = 0.5;
 
@@ -121,7 +126,8 @@ export function takerRate(summary: TakerSummary, wsRatePerSec: number, configure
 /**
  * The rate a shutdown sizes its redial hint for: what round robin can deliver
  * to the weakest taker at its current level (an unknown level counts as 3),
- * times the takers. 0 with no view or no taker: the caller then gives the
+ * times the takers, times {@link TAKER_ACCEPT_SHARE} (half), divided by 1 plus
+ * the processes withdrawn. 0 with no view or no taker: the caller then gives the
  * longest hint the agent honours.
  */
 export function shutdownHintRate(summary: TakerSummary | null, wsRatePerSec: number): number {

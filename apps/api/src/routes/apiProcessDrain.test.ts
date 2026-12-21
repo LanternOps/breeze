@@ -13,7 +13,7 @@ import {
 } from '../services/apiProcessDrain';
 import { hasLoadStateSource, hasServingStateSource, setLoadStateSource, setServingStateSource } from '../services/instanceRegistry';
 import { hasAdmissionLevelListener, setAdmissionLevelListener } from '../services/admission/admissionRuntime';
-import { MAX_MAX_HOLD_MS, type PeerLoad } from '../services/apiProcessDrainPacing';
+import { MAX_MAX_HOLD_MS, MIN_MAX_HOLD_MS, type PeerLoad } from '../services/apiProcessDrainPacing';
 import { createApiProcessDrainRoutes, mountApiProcessDrain } from './apiProcessDrain';
 
 const TOKEN = 'drain-token-0123456789abcdef0123456789abcdef';
@@ -279,12 +279,14 @@ describe('operator drain routes (#14262)', () => {
     warn.mockRestore();
   });
 
-  it('a hold bound must be a whole number of ms within the maximum, for a drain and for a shed', async () => {
+  it('a hold bound must be a whole number of ms within its range, for a drain and for a shed', async () => {
     const { call } = setup();
-    for (const body of [{ maxHoldMs: MAX_MAX_HOLD_MS + 1 }, { maxHoldMs: -1 }, { maxHoldMs: 1.5 }, { ignoreLoad: 'yes' }]) {
+    // Below the floor a drain would stop on its own first dwell.
+    for (const body of [{ maxHoldMs: MAX_MAX_HOLD_MS + 1 }, { maxHoldMs: MIN_MAX_HOLD_MS - 1 }, { maxHoldMs: 0 }, { maxHoldMs: 1.5 }, { ignoreLoad: 'yes' }]) {
       expect((await call('POST', '/drain', { body })).status, JSON.stringify(body)).toBe(400);
     }
     expect((await call('POST', '/shed', { body: { count: 1, maxHoldMs: MAX_MAX_HOLD_MS + 1 } })).status).toBe(400);
+    expect((await call('POST', '/shed', { body: { count: 1, maxHoldMs: 0 } })).status).toBe(400);
   });
 
   it('cancels a drain: the process serves again, the cancel is audited, and a second cancel changes nothing', async () => {

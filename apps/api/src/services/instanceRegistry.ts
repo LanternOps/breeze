@@ -39,7 +39,7 @@
  * expiry of {@link INSTANCE_LOAD_TTL_MS}, on the same refresh and on every
  * level change. A drain reads its takers' levels from it
  * (services/apiProcessDrainPacing.ts); a process that misses a refresh loses
- * its record, and its takers' drains hold.
+ * its record, and the drains of other processes that send agents to it hold.
  *
  * LEAF: imports Redis, env and metrics only (and a type), so agentCommandRelay.ts and the
  * shard module can both import it.
@@ -59,9 +59,9 @@ export const INSTANCE_SERVING_KEY = 'api-instance-serving';
 /** Key prefix of each process's admission level record (#14773): `api-instance-load:<instanceId>`. */
 export const INSTANCE_LOAD_KEY_PREFIX = 'api-instance-load:';
 /**
- * Lifetime of a level record: one refresh (10 s) plus margin. A record is
- * therefore never older than this, and a process that misses one refresh has
- * none: its level is unknown, and a drain sending to it holds.
+ * Lifetime of a level record: one refresh (10 s) plus margin (5 s), so a
+ * refresh more than 5 s late already expires it, and a process that misses one
+ * refresh has none: its level is unknown, and a drain sending to it holds.
  */
 export const INSTANCE_LOAD_TTL_MS = 15_000;
 /** The serving status that counts as taking agents (routes/servingProbe.ts). */

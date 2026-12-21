@@ -54,7 +54,7 @@ import {
   type DrainStatus,
 } from '../services/apiProcessDrain';
 import { recordDrainHeld, recordDrainHold, recordDrainHoldLimit, recordDrainSocketClosed, recordDrainState } from '../services/apiProcessDrainMetrics';
-import { MAX_MAX_HOLD_MS } from '../services/apiProcessDrainPacing';
+import { MAX_MAX_HOLD_MS, MIN_MAX_HOLD_MS } from '../services/apiProcessDrainPacing';
 import { setAdmissionLevelListener } from '../services/admission/admissionRuntime';
 import { safeEqual } from '../services/metricsScrapeAuth';
 import { isLoopbackOperatorRequest, socketPeer } from '../services/loopbackOperator';
@@ -74,7 +74,7 @@ export interface ApiProcessDrainRouteDeps {
   instanceId: string;
 }
 
-const maxHoldMs = z.number().int().min(0).max(MAX_MAX_HOLD_MS).optional();
+const maxHoldMs = z.number().int().min(MIN_MAX_HOLD_MS).max(MAX_MAX_HOLD_MS).optional();
 
 const drainBody = z.object({
   windowMs: z.number().int().min(0).max(MAX_DRAIN_WINDOW_MS).optional(),
@@ -264,7 +264,7 @@ export function mountApiProcessDrain(app: Hono, setup: ApiProcessDrainSetup): Ap
   // A level change reaches the other processes' drains now, not at the next refresh.
   setAdmissionLevelListener(() => {
     void publishLoadState().catch((err: unknown) => {
-      console.warn('[instanceRegistry] publishing the admission level failed; the record expires unless the next refresh publishes it:', err instanceof Error ? err.message : err);
+      console.warn('[instanceRegistry] publishing the admission level failed; the previous record stands until the next refresh replaces it or it expires (at most 15 s):', err instanceof Error ? err.message : err);
     });
   });
   recordDrainState('idle');

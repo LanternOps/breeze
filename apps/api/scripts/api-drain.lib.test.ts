@@ -151,7 +151,7 @@ describe('api-drain CLI (#14262)', () => {
     expect(await runApiDrain({ command: 'drain', wait: true }, {
       env: { BREEZE_API_DRAIN_TOKEN: TOKEN }, fetch: undone.fetchFn, log: (l) => cancelled.push(l), now: () => now, sleep: async (ms) => { now += ms; },
     })).toBe(1);
-    expect(cancelled.join('\n')).toMatch(/the drain was cancelled/);
+    expect(cancelled.join('\n')).toMatch(/the drain is no longer running: it was cancelled/);
   });
 
   describe('pacing on the takers (#14773)', () => {
@@ -217,7 +217,7 @@ describe('api-drain CLI (#14262)', () => {
       expect(text).toMatch(/stopped/);
       expect(text).toMatch(/takers_overloaded/);
       expect(text).toMatch(/serves again/);
-      expect(text).not.toMatch(/the drain was cancelled/);
+      expect(text).not.toMatch(/the drain is no longer running/);
     });
 
     it('a shed that stopped at its hold bound says why', async () => {

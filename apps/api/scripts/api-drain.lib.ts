@@ -15,9 +15,11 @@
  * or publishes no admission level; `--ignore-load` drains anyway (#14773).
  * A drain or shed holds its closes while those processes shed load, for at
  * most `--max-hold-ms` in all (default 5 minutes); at the bound it stops, and
- * a stopped drain serves again: exit 1, with the reason.
+ * a stopped drain serves again (outside a shutdown); with --wait, exit 1 with
+ * the reason.
  * `cancel` undoes a drain, finished or not, or a shed: the process serves again.
- * A drained process stays withdrawn until it is restarted or cancelled.
+ * A drained process stays withdrawn until it is restarted or cancelled, except
+ * that a drain stopped at its hold bound serves again by itself.
  *
  * Exit codes: 0 done (or accepted, without --wait); 1 refused or failed;
  * 2 --wait gave up, one minute after the end the process expected.
@@ -38,7 +40,7 @@ export interface ApiDrainDeps {
 }
 
 const USAGE = 'usage: api-drain status | drain [--window-ms N] [--force] [--ignore-load] [--max-hold-ms N] [--wait] | cancel | shed <count> [--window-ms N] [--max-hold-ms N] [--wait]';
-const UNDRAIN_HINT = 'the process stays withdrawn from the proxy: restart it or run `api-drain cancel` to undrain';
+const UNDRAIN_HINT = 'the process stays withdrawn from the proxy (a drain stopped at its hold bound serves again by itself): restart it or run `api-drain cancel` to undrain';
 const POLL_MS = 2_000;
 const WAIT_SLACK_MS = 60_000;
 
@@ -161,7 +163,7 @@ export async function runApiDrain(args: ApiDrainArgs, deps: ApiDrainDeps): Promi
   const startedAt = body.status.startedAt ?? null;
   const stopOfThis = (b: StatusBody) => {
     const stop = b.status!.lastStop;
-    return stop && (startedAt === null || stop.startedAt === startedAt) ? stop : null;
+    return stop && startedAt !== null && stop.startedAt === startedAt ? stop : null;
   };
   const describeStop = (stop: NonNullable<ReturnType<typeof stopOfThis>>) =>
     `the ${stop.mode} stopped: its closes were held ${Math.round(stop.heldMs / 1000)} s (${stop.limit} limit, ${stop.holdReason}); `
@@ -198,7 +200,7 @@ export async function runApiDrain(args: ApiDrainArgs, deps: ApiDrainDeps): Promi
       if (stop) {
         deps.log(`${describeStop(stop)}. The other processes stayed overloaded or could not be read; this process serves again and nothing more closes. Add capacity, or roll without a drain, before you replace it`);
       } else {
-        deps.log('the drain was cancelled');
+        deps.log('the drain is no longer running: it was cancelled, or it stopped without a report for this drain');
       }
       return 1;
     }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DRAIN_RECONNECT_WITHIN_MS } from './apiProcessDrain';
 import {
   CONTINUOUS_HOLD_LIMIT_MS,
   DEFAULT_MAX_HOLD_MS,
@@ -16,6 +17,12 @@ const peer = (slot: string, status: string | null, level: number | null, instanc
   ({ instanceId, slot, status, level });
 
 const clear = (n = 1): TakerSummary => summarizePeers(Array.from({ length: n }, (_, i) => peer(`api-${i + 2}`, 'ok', 0)));
+
+describe('constants', () => {
+  it('the resume dwell is the redial window the drain frame gives the agents', () => {
+    expect(RESUME_DWELL_MS).toBe(DRAIN_RECONNECT_WITHIN_MS);
+  });
+});
 
 describe('summarizePeers', () => {
   it('counts serving peers by slot, the worst record of a slot winning, and the peers that are withdrawn', () => {
@@ -70,6 +77,17 @@ describe('TakerPacer', () => {
     }
     p.noteRead(RESUME_DWELL_MS, clear());
     expect(p.step(RESUME_DWELL_MS)).toMatchObject({ hold: false, reason: null });
+  });
+
+  it('measures the dwell between clear reads, not by the clock: sparse reads do not shorten it', () => {
+    const p = pacer();
+    p.noteRead(0, clear());
+    p.noteRead(6_000, clear());
+    // The clock is past the dwell and the last read is still current, but the
+    // reads have only spanned 6 s of clear.
+    expect(p.step(RESUME_DWELL_MS + 500)).toMatchObject({ hold: true, reason: 'resume_dwell' });
+    p.noteRead(RESUME_DWELL_MS, clear());
+    expect(p.step(RESUME_DWELL_MS + 500)).toMatchObject({ hold: false, reason: null });
   });
 
   it('holds while any taker is above level 0, and resumes only after a full dwell of clear reads (hysteresis)', () => {

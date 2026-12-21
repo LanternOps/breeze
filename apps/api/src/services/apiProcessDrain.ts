@@ -14,9 +14,10 @@
  *      The agent spreads its redial over that window from the close
  *      (agent/internal/websocket/drain.go); an agent that predates the frame
  *      skips it and is closed in the same batch. Batches spread the sockets
- *      over the drain window and never exceed the safe rate: half of what the
- *      other processes' upgrade token buckets admit together, so their
- *      redials are not refused by those buckets (services/admission).
+ *      over the drain window and never exceed the configured safe rate: half of what the
+ *      other processes' upgrade token buckets admit together at level 0, so
+ *      their redials are not refused by those buckets (services/admission).
+ *      This is the ceiling; the live rate is in "Paced on the takers" below.
  *   3. Agents that hold a remote session on this process go last. Their
  *      sessions then follow the move rules (routes/agentMoveTeardown.ts).
  *   4. The process keeps serving everything it holds, never refuses an
@@ -63,15 +64,18 @@
  * when that cannot be read), before the database closes under its handlers
  * (index.ts shutdownRuntime).
  *
- * Each process drains only its own sockets. Redis is read once per drain
- * request (the pre-flight and the claim above), written once per cancel or
- * stop, and read once per tick while a drain or shed runs (the takers' state);
- * the closes themselves use no Redis, no database and no lock. One timer, only
+ * Each process drains only its own sockets. Redis use: the pre-flight read of
+ * the survivors (skipped by `force` and `ignoreLoad`), the claim script (reads
+ * and writes), one write per cancel or stop, one read of the takers per tick,
+ * only while a drain or shed runs with takers configured, and the level
+ * publishes from the admission listener. The closes themselves use no Redis,
+ * no database and no lock. One timer, only
  * while a drain, a shed or a shutdown runs.
  */
 import {
   DEFAULT_MAX_HOLD_MS,
   MAX_MAX_HOLD_MS,
+  MIN_MAX_HOLD_MS,
   TakerPacer,
   holdReasonOf,
   shutdownHintRate,
@@ -253,7 +257,7 @@ export function clampDrainWindowMs(value: number): number {
 
 export function clampMaxHoldMs(value: number | undefined): number {
   if (value === undefined) return DEFAULT_MAX_HOLD_MS;
-  return Math.min(MAX_MAX_HOLD_MS, Math.max(0, Math.floor(value)));
+  return Math.min(MAX_MAX_HOLD_MS, Math.max(MIN_MAX_HOLD_MS, Math.floor(value)));
 }
 
 /** How long the shutdown waits for a fresh read of the takers before it sizes the redial hint without one. */
@@ -385,6 +389,7 @@ export class ApiProcessDrain {
   private async preflight(): Promise<{ at: number; summary: TakerSummary } | null> {
     if (!this.deps.takers) return null;
     let peers: PeerLoad[];
+    const sentAt = Date.now();
     try {
       peers = await this.deps.takers.read();
     } catch (err) {
@@ -399,7 +404,7 @@ export class ApiProcessDrain {
     if (reason === 'takers_overloaded') {
       throw new DrainRefusedError('survivors_overloaded', `the API processes that would take the agents already shed load (${describeTakers(summary.takers)}); nothing changed. Wait for them to settle, add capacity, or --ignore-load`);
     }
-    return { at: Date.now(), summary };
+    return { at: sentAt, summary };
   }
 
   private refuseDrainLocally(): void {
@@ -498,23 +503,38 @@ export class ApiProcessDrain {
     const op = this.op;
     const shedding = this.state === 'shedding';
     this.readInFlight = op;
+    // A read counts from when it was sent: a slow answer is no fresher than
+    // the moment Redis may have looked, so it ages out of the view sooner.
+    const sentAt = Date.now();
+    const failed = (err: unknown) => {
+      if (op !== this.op || !this.pacer) return;
+      if (!this.readFailing) console.warn('[apiDrain] reading the other processes\' load failed; closes hold until it can be read:', err instanceof Error ? err.message : err);
+      this.readFailing = true;
+      this.pacer.noteRead(sentAt, null);
+    };
     takers.read().then(
       (peers) => {
         if (op !== this.op || !this.pacer) return;
+        // Summarising (and, for a shed, reading this process's own level)
+        // can throw too: that is a failed read, so the closes hold.
+        let summary: TakerSummary;
+        try {
+          const all = shedding
+            ? [...peers, { instanceId: '(this process)', slot: '(this process)', status: 'ok', level: takers.ownLevel() }]
+            : peers;
+          summary = summarizePeers(all);
+        } catch (err) {
+          failed(err);
+          return;
+        }
         if (this.readFailing) console.warn('[apiDrain] the other processes\' load can be read again');
         this.readFailing = false;
-        const all = shedding
-          ? [...peers, { instanceId: '(this process)', slot: '(this process)', status: 'ok', level: takers.ownLevel() }]
-          : peers;
-        this.pacer.noteRead(Date.now(), summarizePeers(all));
+        this.pacer.noteRead(sentAt, summary);
       },
-      (err: unknown) => {
-        if (op !== this.op || !this.pacer) return;
-        if (!this.readFailing) console.warn('[apiDrain] reading the other processes\' load failed; closes hold until it can be read:', err instanceof Error ? err.message : err);
-        this.readFailing = true;
-        this.pacer.noteRead(Date.now(), null);
-      },
-    ).finally(() => {
+      failed,
+    ).catch((err: unknown) => {
+      console.error('[apiDrain] handling the other processes\' load failed:', err instanceof Error ? err.message : err);
+    }).finally(() => {
       if (this.readInFlight === op) this.readInFlight = null;
     });
   }
@@ -595,7 +615,8 @@ export class ApiProcessDrain {
           timer.unref?.();
         }),
       ]);
-      this.shutdownSummary = peers ? summarizePeers(peers) : null;
+      if (peers) this.shutdownSummary = summarizePeers(peers);
+      else console.warn(`[apiDrain] shutdown: the other processes' load was not read within ${timeoutMs} ms; their redial window is the longest`);
     } catch (err) {
       console.warn('[apiDrain] shutdown: the other processes\' load could not be read; their redial window is the longest:', err instanceof Error ? err.message : err);
     } finally {
