@@ -425,8 +425,8 @@ describe('GET /software-policies/violations carries the last recorded remediatio
         remediationStatus: 'gave_up',
         uninstallRemediationAttempts: 5,
         remediationErrors: [
-          { softwareName: TITLE, message: 'Access is denied', status: 'failed' },
-          { softwareName: TITLE, message: 'Example Toolbar has no QuietUninstallString; refusing to guess silent switches', status: 'failed' },
+          { softwareName: TITLE, message: 'Access is denied' },
+          { softwareName: TITLE, message: 'Example Toolbar has no QuietUninstallString; refusing to guess silent switches' },
         ],
       },
       { deviceId: quietDevice, policyId: f.policyId, status: 'violation', lastChecked: new Date(), violations: [], remediationStatus: 'none' },
