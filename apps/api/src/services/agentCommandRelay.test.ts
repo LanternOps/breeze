@@ -68,6 +68,8 @@ import { isAgentConnected, writeCommandToLocalSocket } from '../routes/agentWs';
 import { probeAgentPresence, readAgentPresence } from './agentPresence';
 import { hasDbAccessContext } from '../db';
 import { createInstrumentedQueue } from './bullmqQueue';
+import { AGENT_RELAY_OUTCOMES_METRIC } from './agentRelayMetrics';
+import { metricsRegistry } from './metricsRegistry';
 import { breezeRole } from '../config/env';
 
 // A GET answer that a relay consumer would have stored for whichever relay id the key names.
@@ -516,6 +518,42 @@ describe('dispatchCommandToAgent facade', () => {
   it('local socket + nothing written → offline, no enqueue', async () => {
     vi.mocked(isAgentConnected).mockReturnValue(true);
     vi.mocked(writeCommandToLocalSocket).mockReturnValue('not_connected');
+
+    await expect(dispatchCommandToAgent('agent-1', command)).resolves.toEqual({ status: 'offline' });
+    expect(fakeQueue.add).not.toHaveBeenCalled();
+  });
+
+  // #14621 W2: a write that threw may have left part of the frame on the wire.
+  it('a local write_failed answers indeterminate: no enqueue, and the caller keeps its claim', async () => {
+    vi.mocked(isAgentConnected).mockReturnValue(true);
+    vi.mocked(writeCommandToLocalSocket).mockReturnValue('write_failed');
+
+    const outcome = await dispatchCommandToAgent('agent-1', command);
+
+    expect(outcome).toEqual({ status: 'indeterminate' });
+    expect(dispatchDisposition(outcome)).toBe('uncertain');
+    expect(readAgentPresence).not.toHaveBeenCalled();
+    expect(fakeQueue.add).not.toHaveBeenCalled();
+  });
+
+  it('the outcome counter records local_write_failed', async () => {
+    const count = async () => {
+      const metric = metricsRegistry.getSingleMetric(AGENT_RELAY_OUTCOMES_METRIC);
+      const values = (await metric!.get()).values;
+      return values.find((v) => v.labels.outcome === 'local_write_failed')?.value ?? 0;
+    };
+    const before = await count();
+    vi.mocked(isAgentConnected).mockReturnValue(true);
+    vi.mocked(writeCommandToLocalSocket).mockReturnValue('write_failed');
+
+    await dispatchCommandToAgent('agent-1', command);
+
+    expect(await count()).toBe(before + 1);
+  });
+
+  it('a local refused still answers offline', async () => {
+    vi.mocked(isAgentConnected).mockReturnValue(true);
+    vi.mocked(writeCommandToLocalSocket).mockReturnValue('refused');
 
     await expect(dispatchCommandToAgent('agent-1', command)).resolves.toEqual({ status: 'offline' });
     expect(fakeQueue.add).not.toHaveBeenCalled();

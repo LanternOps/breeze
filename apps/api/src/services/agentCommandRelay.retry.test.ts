@@ -366,11 +366,20 @@ describe('local fast path (#13656 W2b Task 0)', () => {
     expect(enqueued).toHaveLength(0);
   });
 
-  it.each(['not_connected', 'refused', 'write_failed'] as const)('a local write that answers %s is offline, as the direct send was, with no relay', async (written) => {
+  it.each(['not_connected', 'refused'] as const)('a local write that answers %s is offline, as the direct send was, with no relay', async (written) => {
     vi.mocked(isAgentConnected).mockReturnValue(true);
     vi.mocked(writeCommandToLocalSocket).mockReturnValue(written);
 
     await expect(dispatchCommandToAgent('agent-1', COMMAND)).resolves.toEqual({ status: 'offline' });
+    expect(readAgentPresence).not.toHaveBeenCalled();
+    expect(enqueued).toHaveLength(0);
+  });
+
+  it('a local write that answers write_failed is indeterminate, with no relay (#14621 W2)', async () => {
+    vi.mocked(isAgentConnected).mockReturnValue(true);
+    vi.mocked(writeCommandToLocalSocket).mockReturnValue('write_failed');
+
+    await expect(dispatchCommandToAgent('agent-1', COMMAND)).resolves.toEqual({ status: 'indeterminate' });
     expect(readAgentPresence).not.toHaveBeenCalled();
     expect(enqueued).toHaveLength(0);
   });

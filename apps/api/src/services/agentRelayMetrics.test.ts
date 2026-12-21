@@ -21,7 +21,7 @@ async function sample(metric: string, labels: Record<string, string> = {}, suffi
 describe('agent relay metrics', () => {
   it('counts each outcome under its own label', async () => {
     const outcomes: AgentRelayOutcome[] = [
-      'sent', 'offline', 'expired', 'owner_mismatch', 'indeterminate', 'send_failed', 'infrastructure_error',
+      'sent', 'offline', 'expired', 'owner_mismatch', 'indeterminate', 'send_failed', 'local_write_failed', 'infrastructure_error',
     ];
     const before = await Promise.all(outcomes.map((outcome) => sample(AGENT_RELAY_OUTCOMES_METRIC, { outcome })));
     recordAgentRelayOutcome('owner_mismatch');
