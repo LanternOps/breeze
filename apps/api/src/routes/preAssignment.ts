@@ -40,7 +40,6 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { zValidator } from '../lib/validation';
 import { authMiddleware, type AuthContext } from '../middleware/auth';
-import { PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import {
   parkedAssignResourceDigest,
   parkedBulkAssignResourceDigest,
@@ -70,6 +69,7 @@ import {
   preAssignmentTriageGates as triageGates,
   resolvePartner,
   resolveTriagePartner,
+  PARTNER_WIDE_WRITE_DENIED_BODY,
   STEP_UP_REQUIRED_BODY,
 } from './preAssignmentShared';
 import {
@@ -231,7 +231,7 @@ preAssignmentRoutes.post(
     if (!outcome.ok) {
       return outcome.code === 'STEP_UP_REQUIRED'
         ? c.json(STEP_UP_REQUIRED_BODY, 403)
-        : c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
+        : c.json(PARTNER_WIDE_WRITE_DENIED_BODY, 403);
     }
     return c.json({
       results: outcome.results.map((r) => (r.ok ? { deviceId: r.deviceId, ok: true } : { deviceId: r.deviceId, ok: false, code: r.code })),
