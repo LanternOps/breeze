@@ -96,3 +96,14 @@ export interface SoftwareRemovalTitleSummary {
 
 /** Keyed by `softwareRemovalTitleKey(name, vendor)`; every requested title has an entry. */
 export type SoftwareRemovalSummary = Record<string, SoftwareRemovalTitleSummary>;
+
+/** `POST /software-inventory/removals/summary`. */
+export interface SoftwareRemovalSummaryResponse {
+  data: SoftwareRemovalSummary;
+  /**
+   * The caller may change keep removing for the organization (the check
+   * /keep-removing and /stop-removing make): false for a caller limited to
+   * some sites or to exact devices.
+   */
+  keepRemovingAllowed: boolean;
+}

@@ -40,7 +40,7 @@ import { createRemovalRuns } from '../services/softwareRemoval/run';
 import { narrowRemovalScopeToSite, resolveRemovalScope } from '../services/softwareRemoval/scope';
 import { listRemovalRuns, stopRemovalRuns } from '../services/softwareRemoval/stop';
 import { isProtectedSoftwareTitle, PROTECTED_SOFTWARE_TITLE_MESSAGE } from '../services/softwareProtectedTitles';
-import { softwareRemovalSummarySchema } from '@breeze/shared';
+import { softwareRemovalSummarySchema, type SoftwareRemovalSummaryResponse } from '@breeze/shared';
 import { summarizeRemovals } from '../services/softwareRemoval/summary';
 
 export const softwareInventoryRemovalRoutes = new Hono();
@@ -364,6 +364,8 @@ softwareInventoryRemovalRoutes.post(
       ...(orgId ? { orgId } : {}),
       titles: input.titles.map((t) => ({ name: t.name, ...(t.vendor ? { vendor: t.vendor } : {}) })),
     });
-    return c.json({ data });
+    // The check /keep-removing and /stop-removing make, so the row actions can hide what would be refused.
+    const body: SoftwareRemovalSummaryResponse = { data, keepRemovingAllowed: canMutateOrgWideGovernance(auth) };
+    return c.json(body);
   },
 );

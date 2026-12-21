@@ -150,6 +150,17 @@ describe('the removal routes under a site (#14786)', () => {
     expect(data.activeRunIds).toEqual([]);
   });
 
+  it('the summary says whether the caller may change keep removing: not a caller limited to sites', async () => {
+    const f = await seed();
+    const body = { orgId: f.orgId, titles: [{ name: f.title }] };
+    expect(await (await call(f.env, '/removals/summary', body)).json()).toMatchObject({ keepRemovingAllowed: true });
+    await setSiteCeiling(f.env, [f.siteA]);
+    expect(await (await call(f.env, '/removals/summary', body)).json()).toMatchObject({ keepRemovingAllowed: false });
+    // The route it describes refuses the same caller.
+    const refused = await call(f.env, '/keep-removing', { orgId: f.orgId, titles: [{ name: f.title }] });
+    expect(refused.status).toBe(403);
+  });
+
   it('a partner caller naming one organization and a site of another is refused with 404, not read in either', async () => {
     const sfx = randomUUID().slice(0, 8);
     const env = await setupTestEnvironment({ scope: 'partner', rolePermissions: permissions, sessionWithSecondFactor: true });
