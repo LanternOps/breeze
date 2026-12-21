@@ -200,7 +200,7 @@ describe('TitleRemovalStatus', () => {
     fireEvent.click(await screen.findByTestId('software-title-removal-stop'));
     expect(screen.getByTestId('software-title-removal-stop-dialog')).toHaveTextContent('Stop removing "Zoom"?');
 
-    const stop = vi.fn(async () => json({ runs: [{ runId: RUN, cancelled: 2, stopped: true }] }));
+    const stop = vi.fn(async (_url: string, _init: { body: string }) => json({ runs: [{ runId: RUN, cancelled: 2, stopped: true }] }));
     const summaries = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (url: string, init: { body: string }) =>
       url === '/software-inventory/removals/stop' ? stop(url, init) : summaries(url, init),
