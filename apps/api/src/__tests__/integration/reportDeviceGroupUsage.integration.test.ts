@@ -6,13 +6,16 @@
  *  - an organization's group named by two reports: a count of 2 with both
  *    names; an archived report and a report naming another group are not
  *    counted; a group named by none answers 0;
- *  - a person who cannot read reports gets no count and no names;
+ *  - at most 20 names, with the full count;
+ *  - a person who cannot read reports gets no count and no names, and another
+ *    organization's person cannot read the group;
  *  - a site-restricted person counts only the reports it can read;
  *  - a partner-wide group: a series and a report of one organization name it;
  *    a partner user with access to every organization sees the series and the
  *    standalone report (series children belong to their series); a partner
  *    user limited to one organization sees no series, and only the reports of
- *    that organization, children included.
+ *    that organization, children included; another partner's series is
+ *    never counted.
  */
 import './setup';
 
@@ -30,7 +33,7 @@ import {
   grantRolePermissions,
 } from './db-utils';
 import { seedTwoPartners } from './deviceListQuery.fixtures';
-import { deviceGroups, organizationUsers, partnerUsers, reports } from '../../db/schema';
+import { deviceGroups, organizationUsers, partnerUsers, reportSeries, reports } from '../../db/schema';
 import { createAccessToken } from '../../services/jwt';
 import { reportRoutes } from '../../routes/reports';
 import { groupRoutes } from '../../routes/groups';
@@ -127,6 +130,18 @@ describe('reports that name a device group (#14717)', () => {
     }
   });
 
+  runDb('names at most 20 reports; the count covers all of them', async () => {
+    const f = await seedTwoPartners();
+    const kiosks = await group({ orgId: f.p1.orgA, name: 'Kiosks' });
+    const author = await orgCaller(f.p1.id, f.p1.orgA);
+    for (let i = 0; i < 21; i++) await createReport(author, `Kiosk report ${String(i).padStart(2, '0')}`, [kiosks]);
+
+    const data = await usage(author, kiosks);
+    expect(data.reports?.count).toBe(21);
+    expect(data.reports?.items).toHaveLength(20);
+    expect(data.reports?.items[0]?.name).toBe('Kiosk report 00');
+  });
+
   runDb('a person who cannot read reports gets no count and no names', async () => {
     const f = await seedTwoPartners();
     const kiosks = await group({ orgId: f.p1.orgA, name: 'Kiosks' });
@@ -167,6 +182,13 @@ describe('reports that name a device group (#14717)', () => {
     if (created.status !== 201) throw new Error(`series create: ${created.status} ${await created.text()}`);
     const seriesId = (await created.json() as { series: { id: string } }).series.id;
     const standalone = await createReport(await orgCaller(f.p1.id, f.p1.orgB), 'Org B laptops', [wide]);
+
+    // Another partner's series naming the same id (only reachable by a direct
+    // write) is not this caller's to count.
+    await getTestDb().insert(reportSeries).values({
+      partnerId: f.p2.id, name: 'Other partner', type: 'device_inventory', schedule: 'monthly',
+      config: { filters: { groupIds: [wide] } },
+    });
 
     const full = await usage(partner, wide);
     expect(full.reportSeries).toEqual({ count: 1, items: [{ id: seriesId, name: 'Laptops monthly' }] });

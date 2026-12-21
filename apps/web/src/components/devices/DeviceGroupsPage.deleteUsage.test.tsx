@@ -21,6 +21,7 @@ vi.mock('../../hooks/useFilterPreview', () => ({
 
 const mockFetch = vi.mocked(fetchWithAuth);
 const mockToast = vi.mocked(showToast);
+const successToasts = () => mockToast.mock.calls.filter(([toast]) => toast.type === 'success');
 const json = (body: unknown, status = 200) =>
   ({ ok: status >= 200 && status < 300, status, json: async () => body }) as unknown as Response;
 
@@ -129,6 +130,7 @@ describe('DeviceGroupsPage create and delete confirm with a toast (#14316)', () 
       type: 'success',
       message: i18n.t('devices:deviceGroupsPage.groupDeleted', { name: 'Kiosks' }),
     })));
+    expect(successToasts()).toHaveLength(1);
   });
 
   it('a create that succeeds shows a success toast', async () => {
@@ -143,5 +145,6 @@ describe('DeviceGroupsPage create and delete confirm with a toast (#14316)', () 
       type: 'success',
       message: i18n.t('devices:deviceGroupsPage.groupCreated', { name: 'Cluster Hosts' }),
     })));
+    expect(successToasts()).toHaveLength(1);
   });
 });

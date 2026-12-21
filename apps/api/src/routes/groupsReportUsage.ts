@@ -10,8 +10,9 @@
  *  - reports: `GET /reports`'s tenant and definition scope predicates
  *    (`resolveDefinitionListScope`), so organization access, the caller's site
  *    scope against each report's stored scope, report type permissions and
- *    the audience rule all apply; archived reports are left out, as the list
- *    leaves them out by default;
+ *    the audience rule all apply (the three types that accept groups need no
+ *    extra permission and suit any audience today); archived reports are
+ *    left out, as the list leaves them out by default;
  *  - report series: `GET /reports/series`'s gate (a partner session of the
  *    series' partner with access to every organization of it), narrowed
  *    further to the series types the caller may read.
@@ -85,8 +86,10 @@ export async function readGroupReportUsage(
   const seriesReadable = seriesWriteAllowed(auth);
 
   // An organization's group: that organization's reports. A partner-wide
-  // group: every organization the caller can read.
-  const scope = await resolveDefinitionListScope(auth, group.orgId ?? undefined, { includePartnerOwned: false }, permissions);
+  // group: every organization the caller can read. Partner-owned reports are
+  // included exactly as `GET /reports` includes them, although today they
+  // refuse `filters.groupIds` (PARTNER_SCOPE_REFUSED_FILTER_SELECTORS).
+  const scope = await resolveDefinitionListScope(auth, group.orgId ?? undefined, { includePartnerOwned: true }, permissions);
   if (scope.ok) {
     usage.reports = await listOf(reports, and(
       scope.definitionScopePredicate,
