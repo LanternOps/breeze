@@ -598,7 +598,7 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
           key={row.id}
           data-testid={rowTestId}
           className={cn(
-            'text-sm cursor-pointer hover:bg-muted/40 transition',
+            'text-sm cursor-pointer hover:bg-muted/40 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary',
             // #4886 — the row a post-run redirect sent the operator
             // here to watch, so it's findable even after they close
             // the auto-opened details modal.
