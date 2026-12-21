@@ -62,6 +62,12 @@ export interface DeviceListPatchProjection {
   staleImages: number;
   /** No outstanding patches and no stale images (pending 0 and staleImages 0). */
   compliant: boolean;
+  /**
+   * A patch install would take the device: it has a machine-wide pending patch
+   * its partner's latest manual decision approves, in any ring. The rule of
+   * `POST /patches/install`, whatever the ring the counts are for (#14586).
+   */
+  installable: boolean;
   /** Latest patch install (ISO 8601, UTC). */
   lastInstalledAt: string | null;
   /** Latest patch scan (ISO 8601, UTC). */

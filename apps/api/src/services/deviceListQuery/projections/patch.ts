@@ -16,7 +16,9 @@
  * `approved` and `awaitingApproval`; `critical` and `important` by effective
  * severity (`effectivePatchSeverityFor`); `os` and `thirdParty` by source;
  * `staleImages` (distinct container `(repository, tag)` with a replica behind);
- * `compliant` (nothing outstanding, no stale image); `lastInstalledAt`,
+ * `compliant` (nothing outstanding, no stale image); `installable` (a patch
+ * install would take the device: `bulkInstallableDeviceSql`, the rule of
+ * `POST /patches/install`, which ignores the ring); `lastInstalledAt`,
  * `lastScannedAt` and the later of the two, `lastActivity`.
  *
  * Every value comes from rows correlated to the listed device: its
@@ -39,8 +41,9 @@
 import { sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DeviceListPatchProjection, DeviceListPatchProjectionArgs } from '@breeze/shared';
-import { patchPolicies } from '../../../db/schema';
+import { devices, patchPolicies } from '../../../db/schema';
 import { FilterValueError } from '../../filterEngine';
+import { bulkInstallableDeviceSql } from '../../patchBulkInstall';
 import { patchRingNotFound } from '../errors';
 import type { DeviceListArgsCheck, DeviceListProjection, DeviceListProjectionFilterField } from './index';
 import {
@@ -94,6 +97,7 @@ function lateral(args: DeviceListPatchProjectionArgs): SQL {
   return sql`LEFT JOIN LATERAL (
     SELECT c.*,
            (c.pending = 0 AND c.stale_images = 0) AS compliant,
+           ${bulkInstallableDeviceSql({ ...device, status: sql`${devices.status}::text` })} AS installable,
            greatest(c.last_installed_at, c.last_scanned_at) AS last_activity
       FROM (
         SELECT ${count(sql`r.outstanding`)} AS pending,
@@ -344,6 +348,7 @@ export const PATCH_PROJECTION_EMPTY: Readonly<DeviceListPatchProjection> = Objec
   thirdParty: 0,
   staleImages: 0,
   compliant: true,
+  installable: false,
   lastInstalledAt: null,
   lastScannedAt: null,
   lastActivity: null,
@@ -381,6 +386,7 @@ export const patchProjection: DeviceListProjection & {
     thirdParty: column('third_party'),
     staleImages: column('stale_images'),
     compliant: column('compliant'),
+    installable: column('installable'),
     lastInstalledAt: isoText('last_installed_at'),
     lastScannedAt: isoText('last_scanned_at'),
     lastActivity: isoText('last_activity'),

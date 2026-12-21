@@ -39,6 +39,7 @@ const PROJECTION_FIELD_LABEL_KEYS: Readonly<Record<string, string>> = {
 const SKIP_ORDER: readonly MatchingSkipReason[] = [
   'excluded', 'notAgent', 'notManual', 'decommissioned', 'status', 'admissionState',
   'lockMacos', 'lockOsNotSupported', 'lockAgentUpgrade',
+  'noApprovedPatches',
 ];
 
 export interface MatchingConfirmDialogProps {

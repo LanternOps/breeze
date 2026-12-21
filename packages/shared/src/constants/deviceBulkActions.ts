@@ -75,6 +75,12 @@ export interface DeviceBulkActionLimits {
    * matching" counts and caps only devices Lock can run on (#14375).
    */
   lockable?: true;
+  /**
+   * Skips devices with nothing a patch install would take, by the rule of
+   * `POST /patches/install` (`bulkInstallableDeviceSql` in the API), so "all
+   * matching" counts and caps only devices the install then queues (#14586).
+   */
+  patchInstallable?: true;
 }
 
 // Statuses that are not `decommissioned`: restore and permanent delete act only
@@ -124,7 +130,7 @@ export const DEVICE_BULK_ACTIONS: Record<DeviceBulkActionId, DeviceBulkActionLim
   // devices than a scan: a patch job installs a few devices at a time, so a
   // smaller set finishes inside the job's waiting period.
   'patch-scan': command(),
-  'patch-install': command(100),
+  'patch-install': { ...command(100), patchInstallable: true },
   // POST /groups/:id/admissions, for the group the list reviews.
   'group-admit': admission('admit'),
   'group-dismiss': admission('dismiss'),

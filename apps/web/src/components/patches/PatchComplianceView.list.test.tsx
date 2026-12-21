@@ -35,13 +35,13 @@ const JOB_B = 'bbbbbbbb-0000-4000-8000-000000000001';
 
 const patch = (over: Partial<DeviceListPatchProjection> = {}): DeviceListPatchProjection => ({
   pending: 0, approved: 0, awaitingApproval: 0, failed: 0, critical: 0, important: 0, os: 0, thirdParty: 0,
-  staleImages: 0, compliant: true, lastInstalledAt: null, lastScannedAt: null, lastActivity: null, ...over,
+  staleImages: 0, compliant: true, installable: false, lastInstalledAt: null, lastScannedAt: null, lastActivity: null, ...over,
 });
 const device = (n: number, p: Partial<DeviceListPatchProjection>, over: Partial<DeviceSummary> = {}) =>
   summary(n, { orgId: ORG_A, orgName: 'Alpha Org', projections: { patch: patch(p) }, ...over });
 
 const ROWS = () => [
-  device(1, { pending: 5, approved: 2, awaitingApproval: 2, failed: 1, critical: 3, os: 4, thirdParty: 1, compliant: false }),
+  device(1, { pending: 5, approved: 2, awaitingApproval: 2, failed: 1, critical: 3, os: 4, thirdParty: 1, compliant: false, installable: true }),
   device(2, { pending: 1, awaitingApproval: 1, os: 1, compliant: false }, { orgId: ORG_B, orgName: 'Beta Org' }),
   device(3, { lastScannedAt: new Date(Date.now() - 2 * 3_600_000).toISOString() }, { orgId: ORG_B, orgName: 'Beta Org' }),
 ];
@@ -304,6 +304,29 @@ describe('PatchComplianceView: Scan and Install on ticked rows', () => {
     fireEvent.click(screen.getAllByTestId(`${LIST}-menu-agent:${uuid(2)}`)[0]);
     const item = await screen.findByTestId(`${LIST}-action-patch-install-agent:${uuid(2)}`);
     expect(item).toHaveTextContent('No approved patches to install');
+  });
+
+  // #14586: the ring view's counts are not the install's rule, which ignores rings.
+  it('offers Install on the devices the install takes, whatever the counts of the ring shown', async () => {
+    const server = serve({
+      rows: [
+        device(1, { pending: 2, approved: 1, failed: 1, compliant: false, installable: false }),
+        device(2, { pending: 1, awaitingApproval: 1, compliant: false, installable: true }),
+      ],
+      total: 2,
+      other: (url) => (url === '/patches/install' ? json(installAnswer()) : undefined),
+    });
+    render(<PatchComplianceView ringId={null} />);
+    await table();
+    fireEvent.click(screen.getAllByTestId(`${LIST}-menu-agent:${uuid(1)}`)[0]);
+    expect(await screen.findByTestId(`${LIST}-action-patch-install-agent:${uuid(1)}`)).toHaveTextContent('No approved patches to install');
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    tick(1);
+    tick(2);
+    fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-install`));
+    fireEvent.click(await screen.findByTestId('confirm-fleet-action'));
+    await waitFor(() => expect(callsTo(server, '/patches/install')).toHaveLength(1));
+    expect(callsTo(server, '/patches/install')[0].body).toEqual({ deviceIds: [uuid(2)] });
   });
 
   it('scans the ticked devices after a confirmation, and reports how many were queued', async () => {
@@ -650,7 +673,10 @@ describe('PatchComplianceView: changing organization or ring', () => {
   });
 
   it('installs on rows ticked on two pages', async () => {
-    const pages = [[device(1, { approved: 1, pending: 1, compliant: false })], [device(2, { failed: 1, pending: 1, compliant: false })]];
+    const pages = [
+      [device(1, { approved: 1, pending: 1, compliant: false, installable: true })],
+      [device(2, { failed: 1, pending: 1, compliant: false, installable: true })],
+    ];
     const server = serveDeviceList(fetchMock, (q) => ({ rows: pages[q.page - 1] ?? [], total: 100 }), (url) =>
       url === '/patches/install' ? json(installAnswer()) : url.startsWith('/patches/compliance') ? json(COMPLIANCE) : json({ data: [] }));
     render(<PatchComplianceView ringId={null} />);
@@ -661,7 +687,7 @@ describe('PatchComplianceView: changing organization or ring', () => {
     tick(2);
     fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-install`));
     fireEvent.click(await screen.findByTestId('confirm-fleet-action'));
-    // The second has only a failed install: it can be tried again.
+    // The second has only a failed install of a patch still approved: it can be tried again.
     await waitFor(() => expect(callsTo(server, '/patches/install')[0]?.body).toEqual({ deviceIds: [uuid(1), uuid(2)] }));
   });
 });

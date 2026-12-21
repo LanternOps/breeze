@@ -5737,7 +5737,8 @@
         "admissionState": "Lo stato di revisione non consente questa azione: {{formatted}}",
         "lockMacos": "Blocca non è supportato su macOS: {{formatted}}",
         "lockOsNotSupported": "Blocca non è supportato su questo dispositivo: {{formatted}}",
-        "lockAgentUpgrade": "Agente precedente a {{version}}: {{formatted}}"
+        "lockAgentUpgrade": "Agente precedente a {{version}}: {{formatted}}",
+        "noApprovedPatches": "Nessuna patch approvata da installare: {{formatted}}"
       },
       "devices": "Dispositivi a cui si applica questa decisione",
       "deviceReported": "Selezionati in base a {{fields}}, valori che i dispositivi riportano su sé stessi.",

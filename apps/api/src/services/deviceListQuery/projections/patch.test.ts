@@ -69,10 +69,10 @@ describe('patch projection: the lateral', () => {
 
   it('selects exactly the documented fields, and its empty value has every one of them', () => {
     const keys = ['pending', 'approved', 'awaitingApproval', 'failed', 'critical', 'important', 'os', 'thirdParty',
-      'staleImages', 'compliant', 'lastInstalledAt', 'lastScannedAt', 'lastActivity'];
+      'staleImages', 'compliant', 'installable', 'lastInstalledAt', 'lastScannedAt', 'lastActivity'];
     expect(Object.keys(patchProjection.select).sort()).toEqual([...keys].sort());
     expect(Object.keys(PATCH_PROJECTION_EMPTY).sort()).toEqual([...keys].sort());
-    expect(PATCH_PROJECTION_EMPTY).toMatchObject({ pending: 0, failed: 0, staleImages: 0, compliant: true, lastActivity: null });
+    expect(PATCH_PROJECTION_EMPTY).toMatchObject({ pending: 0, failed: 0, staleImages: 0, compliant: true, installable: false, lastActivity: null });
   });
 
   it('declares every patch sort key the shared whitelist lists, each with a SQL type', () => {

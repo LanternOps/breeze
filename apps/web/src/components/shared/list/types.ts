@@ -177,7 +177,9 @@ export interface MatchingCount {
 export type MatchingSkipReason =
   | 'excluded' | 'notAgent' | 'notManual' | 'decommissioned' | 'status' | 'admissionState'
   // #14375: devices Lock cannot run on (@breeze/shared LockSkipReason).
-  | 'lockMacos' | 'lockOsNotSupported' | 'lockAgentUpgrade';
+  | 'lockMacos' | 'lockOsNotSupported' | 'lockAgentUpgrade'
+  // #14586: a patch install would take nothing on the device.
+  | 'noApprovedPatches';
 
 /**
  * The server's answer when an "all matching" selection is confirmed for one
