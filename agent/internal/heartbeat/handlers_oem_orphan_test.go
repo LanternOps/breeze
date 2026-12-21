@@ -108,9 +108,9 @@ func TestJournalWaitsForAnOrphanedToolThenReportsWhatItDid(t *testing.T) {
 	tick := make(chan time.Time)
 	done := make(chan struct{})
 	go func() { watchOrphanedOemRun(stop, tick, j, rig.outbox); close(done) }()
-	tick <- time.Now() // still running
+	sendTick(t, tick, done) // still running, or already reading the finished tool
 	rig.toolFinishes(t)
-	tick <- time.Now()
+	sendTick(t, tick, done) // the watch may have reported on the last read
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
@@ -173,42 +173,72 @@ func TestRecoverOneLeavesALiveCommandAlone(t *testing.T) {
 
 // A marker that cannot be read for a moment does not end the watch.
 func TestTheOrphanWatchSurvivesAnUnreadableMarker(t *testing.T) {
-	rig := newOrphanRig(t)
-	j := newCommandJournal(commandJournalDir(rig.root))
-	j.Recover(rig.outbox)
-	dir, _ := rig.store.Dir("work")
-	marker := filepath.Join(filepath.Dir(dir), "run.json")
-	good, err := os.ReadFile(marker)
-	if err != nil {
-		t.Fatal(err)
-	}
-	stop := make(chan struct{})
-	tick := make(chan time.Time)
-	done := make(chan struct{})
-	go func() { watchOrphanedOemRun(stop, tick, j, rig.outbox); close(done) }()
-	tick <- time.Now()
-	if err := os.WriteFile(marker, []byte("{not json"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	tick <- time.Now()
-	select {
-	case <-done:
-		t.Fatal("the watch ended on an unreadable marker")
-	default:
-	}
-	if err := os.WriteFile(marker, good, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	rig.toolFinishes(t)
-	tick <- time.Now()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		close(stop)
-		t.Fatal("the watch did not report once the marker read again")
-	}
-	if got := rig.reported(t); len(got) != 1 || got[0].Outcome != oemupdates.OutcomeFailed {
-		t.Fatalf("reported = %+v", got)
+	// The watch reads the marker at start (retrying until it reads), then once
+	// after each tick it takes. A tick taken proves the read before it did not
+	// end the watch. Each case makes the marker unreadable for two full reads.
+	for _, c := range []struct {
+		name string
+		// unreadableAtStart: the first read at start fails; otherwise the
+		// reads in the main loop do.
+		unreadableAtStart bool
+	}{{"at start", true}, {"while watching", false}} {
+		t.Run(c.name, func(t *testing.T) {
+			rig := newOrphanRig(t)
+			j := newCommandJournal(commandJournalDir(rig.root))
+			j.Recover(rig.outbox)
+			dir, _ := rig.store.Dir("work")
+			marker := filepath.Join(filepath.Dir(dir), "run.json")
+			good, err := os.ReadFile(marker)
+			if err != nil {
+				t.Fatal(err)
+			}
+			breakMarker := func() {
+				if err := os.WriteFile(marker, []byte("{not json"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			stop := make(chan struct{})
+			defer close(stop)
+			tick := make(chan time.Time)
+			done := make(chan struct{})
+			if c.unreadableAtStart {
+				breakMarker()
+			}
+			go func() { watchOrphanedOemRun(stop, tick, j, rig.outbox); close(done) }()
+			if !c.unreadableAtStart {
+				// Taken: the watch read the good marker and is in its loop.
+				if !sendTick(t, tick, done) {
+					t.Fatal("the watch ended while the tool ran")
+				}
+				breakMarker()
+				// The read after the tick above may still see the good marker.
+				if !sendTick(t, tick, done) {
+					t.Fatal("the watch ended while the tool ran")
+				}
+			}
+			// The read before each of these ticks sees the unreadable marker:
+			// it is restored only after both are taken.
+			for i := 0; i < 2; i++ {
+				if !sendTick(t, tick, done) {
+					t.Fatal("the watch ended on an unreadable marker")
+				}
+			}
+			if err := os.WriteFile(marker, good, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			rig.toolFinishes(t)
+			// The read after the last tick may already see the restored marker
+			// and report; either way the watch must end now.
+			sendTick(t, tick, done)
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the watch did not report once the marker read again")
+			}
+			if got := rig.reported(t); len(got) != 1 || got[0].Outcome != oemupdates.OutcomeFailed {
+				t.Fatalf("reported = %+v", got)
+			}
+		})
 	}
 }
 
@@ -237,5 +267,20 @@ func TestAnOrphanThatExitsDuringStartIsReportedAtThisStart(t *testing.T) {
 	recoverOemRunsAtStart(j, rig.outbox)
 	if again := rig.reported(t); len(again) != 0 {
 		t.Fatalf("reported again: %+v", again)
+	}
+}
+
+// sendTick hands the watch one tick, or reports that it has ended. It never
+// blocks on a watch that is gone.
+func sendTick(t *testing.T, tick chan<- time.Time, done <-chan struct{}) (taken bool) {
+	t.Helper()
+	select {
+	case tick <- time.Now():
+		return true
+	case <-done:
+		return false
+	case <-time.After(5 * time.Second):
+		t.Fatal("the watch neither took a tick nor ended")
+		return false
 	}
 }
