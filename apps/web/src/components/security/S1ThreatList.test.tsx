@@ -21,6 +21,7 @@ type ThreatFixture = {
   orgId: string;
   deviceId?: string | null;
   deviceName?: string | null;
+  deviceDisplayName?: string | null;
   threatName?: string | null;
   severity?: string | null;
   status: string;
@@ -320,5 +321,23 @@ describe('S1ThreatList device cell', () => {
       expect(navigateTo).toHaveBeenCalledTimes(1);
       expect(navigateTo).toHaveBeenCalledWith('/devices/dev-1');
     }
+  });
+});
+
+describe('S1ThreatList device display name (#14589)', () => {
+  it('shows the display name, the hostname when none is set, and the snapshot text for a row with no device id', async () => {
+    routeFetch([
+      { id: 't1', orgId: 'org-1', deviceId: 'dev-1', deviceName: 'Workstation 1', deviceDisplayName: 'Front desk', threatName: 'Emotet', status: 'active' },
+      { id: 't2', orgId: 'org-1', deviceId: 'dev-2', deviceName: 'Workstation 2', deviceDisplayName: null, threatName: 'Other', status: 'active' },
+      { id: 't3', orgId: 'org-1', deviceId: null, deviceName: null, deviceDisplayName: null, threatName: 'Gone', status: 'active' },
+    ]);
+
+    render(<S1ThreatList />);
+
+    const view = within(await screen.findByTestId('responsive-table-desktop'));
+    expect(await view.findByRole('link', { name: 'Front desk' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(view.getByRole('link', { name: 'Workstation 2' })).toHaveAttribute('href', '/devices/dev-2');
+    expect(view.queryByRole('link', { name: 'Workstation 1' })).toBeNull();
+    expect(view.getAllByText('-').length).toBeGreaterThan(0);
   });
 });

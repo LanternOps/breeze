@@ -99,3 +99,23 @@ describe('SecurityScanManager history device cell', () => {
     expect(link).toHaveAttribute('href', '/devices/dev-1');
   });
 });
+
+describe('SecurityScanManager device display name (#14589)', () => {
+  it('names the device by its display name in the pick list and the history', async () => {
+    fetchWithAuth.mockImplementation(async (input: unknown) => {
+      const url = String(input);
+      if (url.startsWith('/security/status')) {
+        return ok({ data: [{ deviceId: 'dev-1', deviceName: 'Workstation 1', deviceDisplayName: 'Front desk', os: 'windows', status: 'protected' }] });
+      }
+      if (url.startsWith('/security/scans/')) {
+        return ok({ data: [{ ...scan('s1', 'completed', 0), deviceDisplayName: 'Front desk' }] });
+      }
+      return ok({ data: [] });
+    });
+    render(<SecurityScanManager />);
+
+    await screen.findByTestId('scan-history-outcome');
+    expect(screen.getAllByText('Front desk').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Workstation 1')).toBeNull();
+  });
+});

@@ -107,3 +107,22 @@ describe('VulnerabilitiesPage device cell', () => {
     for (const link of links) expect(link).toHaveAttribute('href', '/devices/d1');
   });
 });
+
+describe('VulnerabilitiesPage device display name (#14589)', () => {
+  it('shows the display name, or the hostname when none is set', async () => {
+    fetchWithAuth.mockResolvedValue(ok({
+      ...emptyListPayload,
+      data: [
+        { id: 't1', deviceId: 'd1', deviceName: 'HOST-1', deviceDisplayName: 'Front desk', name: 'Evil.Exe', category: 'trojan',
+          severity: 'high', status: 'active', detectedAt: '2026-09-01T00:00:00Z', filePath: 'C:\\evil.exe' },
+        { id: 't2', deviceId: 'd2', deviceName: 'HOST-2', deviceDisplayName: null, name: 'Other.Exe', category: 'trojan',
+          severity: 'high', status: 'active', detectedAt: '2026-09-01T00:00:00Z', filePath: 'C:\\other.exe' },
+      ]
+    }));
+    render(<VulnerabilitiesPage />);
+    await screen.findAllByText('Evil.Exe');
+    expect(screen.getAllByRole('link', { name: 'Front desk' })[0]).toHaveAttribute('href', '/devices/d1');
+    expect(screen.getAllByRole('link', { name: 'HOST-2' })[0]).toHaveAttribute('href', '/devices/d2');
+    expect(screen.queryByRole('link', { name: 'HOST-1' })).toBeNull();
+  });
+});
