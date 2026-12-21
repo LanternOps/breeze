@@ -53,15 +53,33 @@
 #     keep-alive is off for the same reason: on a reused connection Go's
 #     transport re-sends a GET whose upstream closed before answering, that
 #     re-send fails to dial, and Caddy would retry it elsewhere (#14545). With
-#     this, a killed process cost 0 failed requests in the two-process suite,
-#     against 76-110 of about 430 in its first 6 s without (#14260). A hung
-#     process still accepts connections: requests picked for it wait until its
-#     check fails (interval plus timeout). The price of keep-alive off is one
-#     new connection per proxied request (not per WebSocket or stream), each
-#     leaving a TIME_WAIT socket behind (measured: about one per request on
-#     the proxy and on the API processes).
-#     An `api:3001` upstream in any other form refuses to render, so no route
-#     can stay on slot 1 unnoticed.
+#     this, a killed process cost 0 failed requests in the two-process suite
+#     sent one at a time, against 76-110 of about 430 in its first 6 s without
+#     (#14260). A hung process still accepts connections: requests picked for
+#     it wait until its check fails (interval plus timeout). The price of
+#     keep-alive off is one new connection per proxied request (not per
+#     WebSocket or stream), each leaving a TIME_WAIT socket behind (measured:
+#     about one per request on the proxy and on the API processes).
+#   - 24 retries, 10 ms apart, for at most 5 s (#14740). A retry is a fresh
+#     round-robin pick that skips only a process the active check has already
+#     ejected, not the one that just refused it. One request at a time, that
+#     pick is the next process; with requests in parallel, other requests'
+#     picks land in between, so with 2 processes each retry is the dead one
+#     about half the time. In the two-process suite, 2 retries returned 555 of
+#     4432 requests as 502 in the 6 s after a kill at 32 in parallel, every one
+#     a failed dial. If those picks are independent, 24 retries leave about
+#     2^-24 of the requests that picked the dead process with 2 processes, and
+#     fewer with more. The 10 ms interval keeps a request that finds no
+#     process available from running through all its attempts at once (it
+#     waits up to 240 ms). The 5 s limit is for a dial that times out (3 s)
+#     rather than being refused: no request retries for longer than 2
+#     retries could take before.
+#   - no passive health check. Caddy counts every failed round trip against
+#     it, not only failed dials. A client that hangs up in the middle of an
+#     upload counts too (reproduced: such uploads took every healthy process
+#     out of the pool).
+# An `api:3001` upstream in any other form refuses to render, so no route can
+# stay on slot 1 unnoticed.
 #   - stream_close_delay: a `caddy reload` leaves sockets proxied through the
 #     pool (agent sockets, the API route's other sockets) open for up to 5
 #     minutes instead of closing them all at once. The slot routes (`/i/<slot>/`:
@@ -165,7 +183,9 @@ function pool_snippet(   i, to) {
   print "  health_fails 2"
   print "  health_passes 2"
   print "  stream_close_delay 5m"
-  print "  lb_retries 2"
+  print "  lb_retries 24"
+  print "  lb_try_interval 10ms"
+  print "  lb_try_duration 5s"
   print "  lb_retry_match {"
   print "    expression false"
   print "  }"

@@ -54,7 +54,7 @@ interface ProxyHandler {
   handler: string;
   upstreams?: Array<{ dial?: string }>;
   stream_close_delay?: number;
-  load_balancing?: { retries?: number; try_duration?: number; retry_match?: unknown[]; selection_policy?: { policy?: string } };
+  load_balancing?: { retries?: number; try_duration?: number; try_interval?: number; retry_match?: unknown[]; selection_policy?: { policy?: string } };
   transport?: { protocol?: string; keep_alive?: { enabled?: boolean } };
   health_checks?: { active?: Record<string, unknown>; passive?: unknown };
 }
@@ -88,11 +88,15 @@ describe('the shipped multi-API topology (#14260)', () => {
     for (const proxy of pooled) {
       expect(proxy.upstreams!.map((u) => u.dial)).toEqual(SLOTS.map((s) => `${s}:3001`));
       expect(proxy.load_balancing?.selection_policy?.policy).toBe('round_robin');
+      // Enough retries that a fresh round-robin pick finds a live process
+      // with requests in parallel: 10 ms apart, for at most 5 s (#14740).
+      // Caddy's JSON durations are nanoseconds.
+      expect(proxy.load_balancing?.retries).toBe(24);
+      expect(proxy.load_balancing?.try_interval).toBe(10 * 1e6);
+      expect(proxy.load_balancing?.try_duration).toBe(5 * 1e9);
       // Retries only where the connection failed: the match never matches a
       // request that reached a process, and no connection is reused.
-      expect(proxy.load_balancing?.retries).toBe(2);
       expect(proxy.load_balancing?.retry_match).toEqual([{ expression: 'false' }]);
-      expect(proxy.load_balancing?.try_duration ?? 0).toBe(0);
       expect(proxy.transport?.keep_alive?.enabled).toBe(false);
       expect(proxy.health_checks?.active).toMatchObject({ uri: '/health/serving', fails: 2, passes: 2 });
       expect(proxy.health_checks?.passive).toBeUndefined();
