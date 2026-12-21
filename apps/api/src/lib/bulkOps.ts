@@ -119,13 +119,22 @@ export class BulkItemRefusal<Code extends string> extends Error {
  * - A returned `{ outcome, code }` is recorded as-is; `code` is informational
  *   on `succeeded` / `unchanged`.
  * - succeeded + unchanged + skipped + failed === total.
+ * - `options.onItemCommitted`, when given, is awaited for each `succeeded` or
+ *   `unchanged` item right after its transaction commits and before the next
+ *   item starts (the seam for per-item audits, so a request that stops
+ *   partway leaves one for every item already written). Not called for a
+ *   skipped or failed item. A throw from it is logged with the batch id and
+ *   changes neither the item's outcome nor the rest of the loop.
  */
 export async function runBulkItems<Id, Code extends string>(
   ctx: DbAccessContext,
   items: Id[],
   key: (id: Id) => string,
   perItem: (id: Id, batchId: string) => Promise<{ outcome: 'succeeded' | 'unchanged'; code?: Code }>,
-  options?: { batchId?: string },
+  options?: {
+    batchId?: string;
+    onItemCommitted?: (id: Id, itemResult: { outcome: 'succeeded' | 'unchanged'; code?: Code }, batchId: string) => Promise<void> | void;
+  },
 ): Promise<BulkItemsResult<Id, Code>> {
   const batchId = options?.batchId ?? randomUUID();
   const seen = new Set<string>();
@@ -168,6 +177,13 @@ export async function runBulkItems<Id, Code extends string>(
       }
       result[outcome]++;
       result.results.push(code === undefined ? { id, outcome } : { id, outcome, code });
+      if (options?.onItemCommitted && (outcome === 'succeeded' || outcome === 'unchanged')) {
+        try {
+          await options.onItemCommitted(id, code === undefined ? { outcome } : { outcome, code }, batchId);
+        } catch (err) {
+          console.error('[runBulkItems] onItemCommitted failed:', { batchId, item: key(id), error: safeErrorMessage(err) });
+        }
+      }
     }
     return result;
   });

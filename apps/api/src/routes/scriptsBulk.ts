@@ -21,8 +21,11 @@
  * organization, so the all-organizations view needs none.
  *
  * Audit: the row action's own audit (`script.delete`, `script.update`), one
- * per changed script, written after that script's transaction commits, with
- * the request's `details.batchId`.
+ * per changed script, with the request's `details.batchId`. It is written
+ * by `runBulkItems`' onItemCommitted right after that script's transaction
+ * commits and before the next script starts, so a request that stops partway
+ * leaves an audit row for every script it already changed. A refused or
+ * failed script, including one whose commit fails, writes none.
  */
 import { Hono, type Context, type Next } from 'hono';
 import { z } from 'zod';
@@ -85,10 +88,10 @@ scriptsBulkRoutes.post(
     if (!parsed.success) return c.json(formatZodError(parsed.error), 400);
     const body = parsed.data;
 
-    // Audits wait for their script's transaction to commit: written below only
-    // for items the runner reports as succeeded.
-    const pendingAudits = new Map<string, RouteAuditInput>();
     const auditOrgId = (scriptOrgId: string | null) => scriptOrgId ?? auth.orgId ?? null;
+    // Each script's audit is built in its transaction and written by
+    // onItemCommitted once that transaction has committed.
+    const pendingAudits = new Map<string, RouteAuditInput>();
 
     const result: ScriptBulkResult = await runBulkItems<string, ScriptBulkCode>(
       dbAccessContextFromAuth(auth),
@@ -123,13 +126,15 @@ scriptsBulkRoutes.post(
         });
         return { outcome: 'succeeded' };
       },
+      {
+        onItemCommitted: (id, itemResult) => {
+          const audit = pendingAudits.get(id);
+          pendingAudits.delete(id);
+          if (audit && itemResult.outcome === 'succeeded') writeRouteAudit(c, audit);
+        },
+      },
     );
 
-    for (const item of result.results) {
-      if (item.outcome !== 'succeeded') continue;
-      const audit = pendingAudits.get(item.id);
-      if (audit) writeRouteAudit(c, audit);
-    }
     return c.json(result);
   },
 );

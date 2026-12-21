@@ -34,6 +34,8 @@ const h = vi.hoisted(() => ({
   // Soft-deleted by someone else between the guard's read and the UPDATE.
   deleteBeforeUpdate: new Set<string>(),
   activeStatuses: [] as unknown[],
+  // Audits already written when a failing item's write throws.
+  auditsAtFailure: null as string[] | null,
 }));
 
 vi.mock('../middleware/auth', () => ({
@@ -96,7 +98,10 @@ vi.mock('../db', () => {
         where: (c: Cond) => ({
           returning: async () => {
             const id = idOf(c, 'scripts.id');
-            if (h.failUpdateFor.has(id)) throw new Error('simulated database failure');
+            if (h.failUpdateFor.has(id)) {
+              h.auditsAtFailure = auditedIds();
+              throw new Error('simulated database failure');
+            }
             const row = h.scripts.get(id);
             if (row && h.deleteBeforeUpdate.has(id)) row.deletedAt = new Date();
             if (!row || (liveOnly(c) && row.deletedAt)) return [];
@@ -117,6 +122,10 @@ vi.mock('../db', () => {
 });
 
 import { writeRouteAudit } from '../services/auditEvents';
+
+function auditedIds(): string[] {
+  return vi.mocked(writeRouteAudit).mock.calls.map(([, event]) => (event as { resourceId: string }).resourceId);
+}
 import { scriptsBulkRoutes } from './scriptsBulk';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
@@ -199,6 +208,7 @@ beforeEach(() => {
   h.failUpdateFor.clear();
   h.deleteBeforeUpdate.clear();
   h.activeStatuses = [];
+  h.auditsAtFailure = null;
   for (const id of [S1, S2, S3]) seed({ id });
   seed({ id: SYSTEM, orgId: null, partnerId: null, isSystem: true });
   seed({ id: PARTNER_WIDE, orgId: null, partnerId: PARTNER });
@@ -365,6 +375,17 @@ describe('POST /scripts/bulk delete', () => {
     expect(body).toMatchObject({ total: 3, succeeded: 2, failed: 1 });
     expect(body.results[1]).toEqual({ id: S2, outcome: 'failed' });
     expect(audits().map((a) => a.resourceId)).toEqual([S1, S3]);
+  });
+
+  it('writes each script\'s audit as soon as that script is done, before a later item fails', async () => {
+    h.failUpdateFor.add(S2);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const body = await ok({ action: 'delete', ids: [S1, S2, S3] });
+    errors.mockRestore();
+    // When item 2 threw, item 1's audit was already written.
+    expect(h.auditsAtFailure).toEqual([S1]);
+    expect(body.results.map((r) => r.outcome)).toEqual(['succeeded', 'failed', 'succeeded']);
+    expect(auditedIds()).toEqual([S1, S3]);
   });
 
   it('folds duplicate ids, whatever their case', async () => {
