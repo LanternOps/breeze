@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/flashguard"
 	"github.com/breeze-rmm/agent/internal/oemupdates/bitlockerguard"
 )
 
@@ -127,9 +128,14 @@ func recoverLocked(deps Deps, m Marker) error {
 	scanOnly := !finished && m.ScanOnly
 	if scanOnly {
 		// Before the marker closes: once it has, nothing looks at the section
-		// again. Doing it twice is harmless.
+		// again. Doing it twice is harmless. An open marker refuses every new
+		// run, so this is not retried past the section's own end.
 		if err := settleScanOnlyRun(deps, m); err != nil {
-			return err
+			if deps.now().Sub(m.StartedAt) <= flashguard.MaxTTL {
+				return err
+			}
+			log.Warn("closing an interrupted scan's marker without releasing its flash guard section; it is past its TTL",
+				"commandId", m.CommandID, "error", err.Error())
 		}
 	}
 	now := deps.now()
@@ -192,11 +198,12 @@ func settleRecoveredRun(deps Deps, m Marker, now time.Time) {
 // settleScanOnlyRun ends what an interrupted run left behind when it had only
 // scanned (#14818): the flash guard section, which would refuse every run and
 // power action until its TTL, and the verification waiting for a restart that
-// no install asked for.
+// no install asked for. Only the section is worth an error: a verification
+// file that cannot be read costs a needless report after the next restart.
 func settleScanOnlyRun(deps Deps, m Marker) error {
 	if m.FlashStarted {
 		if err := removePendingVerification(deps.Store, m.CommandID); err != nil {
-			return fmt.Errorf("clear an interrupted scan's pending verification: %w", err)
+			log.Warn("could not clear an interrupted scan's pending verification", "commandId", m.CommandID, "error", err.Error())
 		}
 	}
 	if deps.Guard == nil {

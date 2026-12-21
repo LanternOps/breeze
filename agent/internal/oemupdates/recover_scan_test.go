@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/breeze-rmm/agent/internal/flashguard"
 	"github.com/breeze-rmm/agent/internal/procident"
@@ -264,4 +265,36 @@ func TestAScanOnlySectionThatIsNotReleasedKeepsItsMarkerOpen(t *testing.T) {
 	if s, active := n.guard.Active(); active {
 		t.Fatalf("section = %+v", s)
 	}
+}
+
+// What cannot be settled must not refuse every later run: a damaged
+// verification file stays damaged, and past its TTL the section has ended by
+// itself.
+func TestAnInterruptedScanNeverBlocksRunsForGood(t *testing.T) {
+	t.Run("damaged verification file", func(t *testing.T) {
+		n := agentStopsDuring(t, "/scan")
+		n.toolRuns = false
+		if err := n.store.WriteFile(pendingFile, []byte("{not json")); err != nil {
+			t.Fatal(err)
+		}
+		if m := n.recover(t); m.EndedAt == nil {
+			t.Fatalf("marker = %+v; still open", m)
+		}
+		if s, active := n.guard.Active(); active {
+			t.Fatalf("section = %+v", s)
+		}
+	})
+	t.Run("section that never releases, past its TTL", func(t *testing.T) {
+		n := agentStopsDuring(t, "/scan")
+		n.toolRuns = false
+		n.deps.Guard = &recordingGuard{inner: n.guard, releaseErr: errors.New("access denied")}
+		m, err := ReadMarker(n.store)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n.deps.Clock = &fixedClock{t: m.StartedAt.Add(flashguard.MaxTTL + time.Minute)}
+		if m := n.recover(t); m.EndedAt == nil {
+			t.Fatalf("marker = %+v; still open", m)
+		}
+	})
 }
