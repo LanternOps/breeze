@@ -26,6 +26,7 @@
   "SOFTWARE_REMOVAL_RUN_NOT_FOUND": "Remoção não encontrada",
   "KEEP_REMOVING_WILDCARD": "\"Continuar removendo\" não pode ser ativado para um nome que contém *. Adicione uma regra a uma lista de bloqueio no editor de políticas.",
   "KEEP_REMOVING_APPROVED": "Este aplicativo está aprovado na lista de permissão padrão. Remova-o de lá primeiro e depois ative \"Continuar removendo\".",
+  "KEEP_REMOVING_WOULD_ARM_LIST": "A lista de bloqueio padrão está com a desinstalação automática ativada e a aplicação forçada desativada. Ativar \"Continuar removendo\" removeria todos os aplicativos da lista. Edite a lista no editor de políticas.",
   "ARM_REMOVE_EXECUTE_DENIED": "Ativar a remoção automática de um aplicativo exige a permissão para executar comandos nos dispositivos (devices.execute).",
   "SOFTWARE_RULE_KEY_MODE_MISMATCH": "Uma regra usa uma configuração que o modo desta política não oferece suporte. \"Permitido, não obrigatório\" se aplica apenas a listas de permissão. \"Continuar removendo\" se aplica apenas a listas de bloqueio.",
   "TICKET_TRIAGE_DISABLED": "As sugestões de triagem por IA estão desativadas para esta organização",

@@ -128,12 +128,13 @@ export interface CreatedRemovalRun {
 
 /** The keep-removing step a request with `keepRemoving` runs before anything is queued (#8959 W4a). */
 export type KeepRemovingStep = () => Promise<
-  | { ok: true; policyId: string }
+  /** `notes`: what the keep-removing write wants the person to know (a warning, an unlinked or inactive list). */
+  | { ok: true; policyId: string; notes: Record<string, unknown> }
   | { ok: false; status: 400 | 403 | 409 | 500 | 503; body: Record<string, unknown> }
 >;
 
 export type CreateRemovalRunsResult =
-  | { ok: true; runs: CreatedRemovalRun[]; dropped: number }
+  | { ok: true; runs: CreatedRemovalRun[]; dropped: number; keepRemoving?: Record<string, unknown> }
   | { ok: false; reason: 'outside_sites' | 'nothing_to_remove' }
   | { ok: false; reason: 'keep_removing_refused'; refusal: { status: 400 | 403 | 409 | 500 | 503; body: Record<string, unknown> } };
 
@@ -195,10 +196,12 @@ export async function createRemovalRuns(params: {
   // Before the per-title lock below: keep removing takes the organization's
   // default-list lock, and no path takes the two in the other order.
   let policyId: string | undefined;
+  let keepRemovingNotes: Record<string, unknown> | undefined;
   if (params.keepRemoving) {
     const armed = await params.keepRemoving();
     if (!armed.ok) return { ok: false, reason: 'keep_removing_refused', refusal: { status: armed.status, body: armed.body } };
     policyId = armed.policyId;
+    keepRemovingNotes = armed.notes;
   }
 
   // Serialize removals of one title per organization until this request
@@ -310,5 +313,10 @@ export async function createRemovalRuns(params: {
     });
   }
 
-  return { ok: true, runs, dropped: deviceIds.length - candidates.length };
+  return {
+    ok: true,
+    runs,
+    dropped: deviceIds.length - candidates.length,
+    ...(keepRemovingNotes ? { keepRemoving: keepRemovingNotes } : {}),
+  };
 }

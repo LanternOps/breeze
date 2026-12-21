@@ -14,7 +14,7 @@
  */
 import { Hono } from 'hono';
 import type { Context } from 'hono';
-import { keepRemovingSchema, type KeepRemovingInput } from '@breeze/shared';
+import { keepRemovingSchema, type KeepRemovingInput, type KeepRemovingResult } from '@breeze/shared';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
 import { keepRemovingTitles, stopRemovingTitles, type KeepRemovingOutcome, type KeepRemovingParams } from '../services/softwareKeepRemoving';
 import { resolveOrgId } from '../services/softwareInventoryPolicy';
@@ -130,7 +130,7 @@ softwareInventoryRemovalRoutes.post(
         });
         if (!outcome.ok) return outcome;
         if (!outcome.result.policyId) return { ok: false, status: 500, body: { error: 'The Default Blocklist was not written' } };
-        return { ok: true, policyId: outcome.result.policyId };
+        return { ok: true, policyId: outcome.result.policyId, notes: { ...outcome.result, ...outcome.extras } };
       };
     }
 
@@ -190,6 +190,7 @@ softwareInventoryRemovalRoutes.post(
     const body: SoftwareRemovalRunResult = {
       runs: result.runs.map((r) => ({ runId: r.runId, orgId: r.orgId, queued: r.queued, skipped: r.skipped, failed: r.failed })),
       dropped: result.dropped,
+      ...(result.keepRemoving ? { keepRemoving: result.keepRemoving as unknown as KeepRemovingResult } : {}),
     };
     return c.json(body);
   },

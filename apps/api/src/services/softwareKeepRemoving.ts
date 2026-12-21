@@ -187,6 +187,22 @@ function writeAudits(
   return Promise.all(writes);
 }
 
+/** The organization's Default Blocklist, as the default-list writer finds it (oldest first). */
+async function defaultBlocklist(orgId: string) {
+  const [row] = await db
+    .select({ enforceMode: softwarePolicies.enforceMode, remediationOptions: softwarePolicies.remediationOptions })
+    .from(softwarePolicies)
+    .where(and(
+      eq(softwarePolicies.orgId, orgId),
+      eq(softwarePolicies.name, DEFAULT_BLOCKLIST_NAME),
+      eq(softwarePolicies.mode, 'blocklist'),
+      isNull(softwarePolicies.managedByLinkId),
+    ))
+    .orderBy(asc(softwarePolicies.createdAt), asc(softwarePolicies.id))
+    .limit(1);
+  return row ?? null;
+}
+
 /** Titles of `titles` the organization's active Default Allowlist lists. */
 async function titlesOnDefaultAllowlist(orgId: string, titles: SoftwareTitleKey[]): Promise<SoftwareTitleKey[]> {
   const rows = await db
@@ -211,10 +227,28 @@ export async function keepRemovingTitles(params: KeepRemovingParams): Promise<Ke
   // The lock first: the allowlist check below and the write after it judge
   // the same lists. Re-entrant for writeInventoryDefaultLists, which takes it
   // again in its own savepoint.
-  const approved = await db.transaction(async (tx) => {
+  const prechecked = await db.transaction(async (tx) => {
     await takeDefaultListsLock(tx, params.orgId);
-    return titlesOnDefaultAllowlist(params.orgId, titles);
+    const blocklist = await defaultBlocklist(params.orgId);
+    return {
+      approved: await titlesOnDefaultAllowlist(params.orgId, titles),
+      // Turning enforcement on for a list whose automatic uninstall is already
+      // on would arm removal of EVERY title on it, not just these.
+      armsWholeList: !!blocklist && blocklist.enforceMode !== true
+        && readSoftwarePolicyAutoUninstall(blocklist.remediationOptions),
+    };
   });
+  if (prechecked.armsWholeList) {
+    return {
+      ok: false,
+      status: 409,
+      body: {
+        error: 'The Default Blocklist has automatic uninstall on with enforcement off. Turning on keep removing would remove every application on it. Edit the list in the policy editor instead.',
+        code: ERROR_CODES.KEEP_REMOVING_WOULD_ARM_LIST,
+      },
+    };
+  }
+  const approved = prechecked.approved;
   if (approved.length > 0) {
     return {
       ok: false,
@@ -381,7 +415,10 @@ export async function stopRemovingTitles(params: KeepRemovingParams): Promise<Ke
     reason: STOP_REMOVING_CANCEL_REASON,
   });
 
-  await writeAudits(params, cleared.policy, cleared.changed, false, cancelled > 0 ? { cancelled } : {});
+  // Audited per title whose flag was cleared; a stop that only cancelled
+  // queued uninstalls (the flag was already off) is audited for every title.
+  const auditedTitles = cleared.changed.length > 0 || cancelled === 0 ? cleared.changed : titles;
+  await writeAudits(params, cleared.policy, auditedTitles, false, cancelled > 0 ? { cancelled } : {});
   const warning = cleared.changed.length > 0 ? await queueComplianceCheck(cleared.policy.id, cleared.generation) : undefined;
 
   const changedIds = new Set(cleared.changed.map((title) => titleKeyIdentity(title)));

@@ -187,7 +187,7 @@ describe('POST /remove with keepRemoving (#8959 W4a)', () => {
     mocks.createRemovalRuns.mockImplementation(async (params: { keepRemoving?: () => Promise<unknown> }) => {
       const armed = params.keepRemoving ? await params.keepRemoving() : null;
       if (armed && (armed as { ok: boolean }).ok === false) return { ok: false, reason: 'keep_removing_refused', refusal: armed };
-      return created;
+      return armed ? { ...created, keepRemoving: (armed as { notes: unknown }).notes } : created;
     });
   });
 
@@ -200,6 +200,8 @@ describe('POST /remove with keepRemoving (#8959 W4a)', () => {
     expect(mocks.writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       action: 'software_inventory.remove', details: expect.objectContaining({ keepRemoving: true }),
     }));
+    // What the keep-removing write wants the person to know reaches the answer.
+    expect((await res.json()).keepRemoving).toMatchObject({ policyId: POLICY, enforcementTurnedOn: true });
   });
 
   it('needs devices.write as well', async () => {

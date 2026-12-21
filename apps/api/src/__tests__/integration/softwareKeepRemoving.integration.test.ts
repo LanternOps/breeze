@@ -151,12 +151,12 @@ describe('POST /software-inventory/keep-removing (real routes)', () => {
     await call(f.env, '/deny', { softwareName: f.title, vendor: 'Example' });
     const before = await defaultList(f.orgId, 'Default Blocklist');
     await getTestDb().update(softwarePolicies)
-      .set({ remediationOptions: { autoUninstall: true, cooldownMinutes: 60 } })
+      .set({ enforceMode: true, remediationOptions: { autoUninstall: true, cooldownMinutes: 60 } })
       .where(eq(softwarePolicies.id, before!.id));
 
     const res = await call(f.env, '/keep-removing', { orgId: f.orgId, titles: [{ name: f.title, vendor: 'Example' }] });
     expect(res.status, await res.clone().text()).toBe(200);
-    expect(await res.json()).toMatchObject({ created: false, autoUninstallAlreadyOn: true, policyId: before!.id });
+    expect(await res.json()).toMatchObject({ created: false, autoUninstallAlreadyOn: true, enforcementTurnedOn: false, policyId: before!.id });
 
     const after = await defaultList(f.orgId, 'Default Blocklist');
     expect(after!.approvalGeneration).toBeGreaterThan(before!.approvalGeneration);
@@ -197,6 +197,35 @@ describe('POST /software-inventory/keep-removing (real routes)', () => {
     expect(agent.status).toBe(400);
     expect((await agent.json()).code).toBe('SOFTWARE_REMOVAL_PROTECTED_TITLE');
     expect(await defaultList(f.orgId, 'Default Blocklist')).toBeNull();
+  });
+
+  it('refuses when the list has automatic uninstall on and enforcement off (it would remove every title)', async () => {
+    const f = await seedOrgEnv();
+    await call(f.env, '/deny', { softwareName: 'Something Else' });
+    const list = await defaultList(f.orgId, 'Default Blocklist');
+    await getTestDb().update(softwarePolicies)
+      .set({ enforceMode: false, remediationOptions: { autoUninstall: true } })
+      .where(eq(softwarePolicies.id, list!.id));
+
+    const res = await call(f.env, '/keep-removing', { orgId: f.orgId, titles: [{ name: f.title, vendor: 'Example' }] });
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('KEEP_REMOVING_WOULD_ARM_LIST');
+    const after = await defaultList(f.orgId, 'Default Blocklist');
+    expect(after!.enforceMode).toBe(false);
+    expect(rulesOf(after).map((rule) => rule.name)).toEqual(['Something Else']);
+  });
+
+  it('a role without devices.execute is refused (real RBAC)', async () => {
+    const env = await setupTestEnvironment({
+      scope: 'organization',
+      rolePermissions: PERMS.filter((perm) => perm.action !== 'execute'),
+      sessionWithSecondFactor: true,
+    });
+    for (const path of ['/keep-removing', '/stop-removing']) {
+      const res = await call(env, path, { orgId: env.organization.id, titles: [{ name: 'Example Toolbar' }] });
+      expect(res.status, path).toBe(403);
+    }
+    expect(await defaultList(env.organization.id, 'Default Blocklist')).toBeNull();
   });
 
   it('refuses a site-restricted user', async () => {
@@ -250,6 +279,21 @@ describe('stop removing and Clear cancel queued automatic uninstalls (real route
     expect(await commandStatus(f.ids.delivered)).toBe('sent');
     expect(await commandStatus(f.ids.person)).toBe('pending');
     expect(await commandStatus(f.ids.otherTitle)).toBe('pending');
+  });
+
+  it('the cancel matches the name case-insensitively and stays inside the organization', async () => {
+    const f = await keptFixture();
+    const upper = await insertUninstall(f.deviceId, { name: f.title.toUpperCase(), version: '2.0', policyId: f.policyId, source: 'software_policy' });
+    // A device of another organization carrying the same policy id and name.
+    const otherOrg = (await createOrganization({ partnerId: f.env.partner.id }))!.id;
+    const otherSite = (await createSite({ orgId: otherOrg }))!.id;
+    const otherDevice = (await createDevice({ orgId: otherOrg, siteId: otherSite })).id;
+    const foreign = await insertUninstall(otherDevice, { name: f.title, version: '1.0', policyId: f.policyId, source: 'software_policy' });
+
+    const res = await call(f.env, '/stop-removing', { orgId: f.orgId, titles: [{ name: f.title, vendor: 'Example' }] });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await commandStatus(upper)).toBe('cancelled');
+    expect(await commandStatus(foreign)).toBe('pending');
   });
 
   it('stop-removing with no Default Blocklist changes nothing', async () => {
@@ -352,6 +396,28 @@ describe('a partner-wide blocklist with autoRemove (Review Focus 1)', () => {
     expect(commandsB.map((c) => (c.payload as { name: string }).name)).toEqual([denied]);
   });
 
+  it('the list keep-removing creates is removed by the workers: the flagged title only, a vendorless rule too', async () => {
+    const f = await seedOrgEnv();
+    await getTestDb().insert(softwareInventory).values([
+      { deviceId: f.deviceId, orgId: f.orgId, name: 'Second Tool', vendor: 'Anyone', version: '2.0', lastSeen: new Date() },
+      { deviceId: f.deviceId, orgId: f.orgId, name: 'Denied Only', vendor: 'Example', version: '1.0', lastSeen: new Date() },
+    ]);
+    expect((await call(f.env, '/deny', { softwareName: 'Denied Only', vendor: 'Example' })).status).toBeLessThan(300);
+    const kept = await call(f.env, '/keep-removing', {
+      orgId: f.orgId, titles: [{ name: f.title, vendor: 'Example' }, { name: 'Second Tool', vendor: null }],
+    });
+    expect(kept.status, await kept.clone().text()).toBe(200);
+    const policyId = (await kept.json()).policyId as string;
+
+    await checkPolicy(policyId);
+    expect(uninstallTargets).toEqual([{ policyId, deviceId: f.deviceId }]);
+    const job = await asSystem(() => processRemediateDevice({ type: 'remediate-device', policyId, deviceId: f.deviceId, trigger: 'auto' }));
+    expect(job.commandsQueued).toBe(2);
+    const commands = await getTestDb().select({ payload: deviceCommands.payload }).from(deviceCommands)
+      .where(and(eq(deviceCommands.deviceId, f.deviceId), eq(deviceCommands.type, 'software_uninstall')));
+    expect(commands.map((c) => (c.payload as { name: string }).name).sort()).toEqual(['Second Tool', f.title].sort());
+  });
+
   it('a wildcard rule matching the Breeze agent never queues it, and the row does not give up', async () => {
     const env = await setupTestEnvironment({ scope: 'organization', rolePermissions: PERMS });
     const orgId = env.organization.id;
@@ -368,6 +434,12 @@ describe('a partner-wide blocklist with autoRemove (Review Focus 1)', () => {
       SELECT remediation_status, uninstall_remediation_attempts FROM software_compliance_status
        WHERE policy_id = ${policyId}::uuid AND device_id = ${deviceId}::uuid`);
     expect(row).toMatchObject({ uninstall_remediation_attempts: 0 });
+    // It was detected (so the empty queue is the arming, not a missed match).
+    const [detected] = await getTestDb().execute<{ status: string; violations: Array<{ type: string; software?: { name: string } }> }>(sql`
+      SELECT status, violations FROM software_compliance_status
+       WHERE policy_id = ${policyId}::uuid AND device_id = ${deviceId}::uuid`);
+    expect(detected!.status).toBe('violation');
+    expect(detected!.violations.some((v) => v.type === 'unauthorized' && v.software?.name === 'Breeze Agent')).toBe(true);
     expect(row!.remediation_status).not.toBe('gave_up');
   });
 });

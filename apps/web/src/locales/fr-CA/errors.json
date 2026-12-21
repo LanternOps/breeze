@@ -26,6 +26,7 @@
   "SOFTWARE_REMOVAL_RUN_NOT_FOUND": "Retrait introuvable",
   "KEEP_REMOVING_WILDCARD": "« Continuer à retirer » ne peut pas être activé pour un nom contenant *. Ajoutez plutôt une règle à une liste de blocage dans l'éditeur de politique.",
   "KEEP_REMOVING_APPROVED": "Cette application est approuvée dans la liste d'autorisation par défaut. Retirez-la d'abord de cette liste, puis activez « Continuer à retirer ».",
+  "KEEP_REMOVING_WOULD_ARM_LIST": "La liste de blocage par défaut a la désinstallation automatique activée et l'application des règles désactivée. Activer « Continuer à retirer » retirerait toutes les applications de cette liste. Modifiez plutôt la liste dans l'éditeur de politique.",
   "ARM_REMOVE_EXECUTE_DENIED": "L'activation du retrait automatique d'une application exige la permission d'exécuter des commandes sur les appareils (devices.execute).",
   "SOFTWARE_RULE_KEY_MODE_MISMATCH": "Une règle utilise un paramètre que le mode de cette politique ne prend pas en charge. « Autorisé, non requis » s'applique uniquement aux listes d'autorisation. « Continuer à retirer » s'applique uniquement aux listes de blocage.",
   "TICKET_TRIAGE_DISABLED": "Les suggestions de triage par IA sont désactivées pour cette organisation",

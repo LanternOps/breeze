@@ -50,6 +50,9 @@ export const ERROR_CODES = {
   KEEP_REMOVING_WILDCARD: 'KEEP_REMOVING_WILDCARD',
   // The title is on the organization's Default Allowlist; clear it first. 409.
   KEEP_REMOVING_APPROVED: 'KEEP_REMOVING_APPROVED',
+  // The Default Blocklist has automatic uninstall on and enforcement off, so
+  // turning keep removing on would remove every title on it. 409.
+  KEEP_REMOVING_WOULD_ARM_LIST: 'KEEP_REMOVING_WOULD_ARM_LIST',
   // Turning on automatic removal of a title needs the devices.execute permission. 403.
   ARM_REMOVE_EXECUTE_DENIED: 'ARM_REMOVE_EXECUTE_DENIED',
   TICKET_TRIAGE_DISABLED: 'TICKET_TRIAGE_DISABLED',

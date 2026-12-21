@@ -32,6 +32,8 @@ export interface SoftwareRemovalRunResult {
   runs: { runId: string; orgId: string; queued: number; skipped: number; failed: number }[];
   /** Posted device ids that no longer report the title; dropped, never replaced. */
   dropped: number;
+  /** With `keepRemoving` (#8959 W4a): the keep-removing answer for the title. */
+  keepRemoving?: KeepRemovingResult;
 }
 
 /** Keep removing / stop removing answer (#8959 W4a). */

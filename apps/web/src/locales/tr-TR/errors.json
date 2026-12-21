@@ -26,6 +26,7 @@
   "SOFTWARE_REMOVAL_RUN_NOT_FOUND": "Kaldırma işlemi bulunamadı",
   "KEEP_REMOVING_WILDCARD": "\"Kaldırmaya devam et\", * içeren bir ad için açılamaz. Bunun yerine ilke düzenleyicisinde bir engelleme listesine kural ekleyin.",
   "KEEP_REMOVING_APPROVED": "Bu uygulama Varsayılan İzin Listesi'nde onaylı. Önce oradan kaldırın, ardından \"Kaldırmaya devam et\" seçeneğini açın.",
+  "KEEP_REMOVING_WOULD_ARM_LIST": "Varsayılan Engelleme Listesi'nde otomatik kaldırma açık, zorunlu uygulama kapalı. \"Kaldırmaya devam et\" seçeneğini açmak listedeki her uygulamayı kaldırır. Bunun yerine listeyi ilke düzenleyicisinde düzenleyin.",
   "ARM_REMOVE_EXECUTE_DENIED": "Bir uygulamanın otomatik kaldırılmasını açmak için cihazlarda komut çalıştırma izni (devices.execute) gerekir.",
   "SOFTWARE_RULE_KEY_MODE_MISMATCH": "Bir kural, bu ilkenin modunun desteklemediği bir ayar kullanıyor. \"İzinli, zorunlu değil\" yalnızca izin listelerine uygulanır. \"Kaldırmaya devam et\" yalnızca engelleme listeleri için geçerlidir.",
   "TICKET_TRIAGE_DISABLED": "Bu kuruluş için yapay zekâ triyaj önerileri kapalı",
