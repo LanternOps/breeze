@@ -266,12 +266,14 @@ func (a *Agent) firstHeartbeat(ctx context.Context) bool {
 // heartbeat sends one beat and queues any commands in the response.
 func (a *Agent) heartbeat(ctx context.Context) int {
 	payload := a.payloads.Heartbeat(a.identity(), simulatedUptime+time.Since(a.started))
+	sent := time.Now()
 	resp, body, err := a.send(ctx, http.MethodPost, a.agentPath("heartbeat"), payload)
 	if err != nil {
 		return 0
 	}
 	if resp.StatusCode == http.StatusOK {
 		a.rec.HeartbeatOK(a.identity().Index, time.Now())
+		a.rec.Ledger().Heartbeat(a.identity().DeviceID, sent)
 		var hr heartbeat.HeartbeatResponse
 		if json.Unmarshal(body, &hr) == nil {
 			if unifiHint(hr.ConfigUpdate) {

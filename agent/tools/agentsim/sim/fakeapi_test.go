@@ -57,6 +57,7 @@ type fakeAPI struct {
 	// The row a command with no result reads as; "" = sent.
 	unansweredStatus   string
 	unansweredTimedOut bool
+	refuseLogin        bool
 	rowFailures        []int // statuses answered to the next row reads
 	lostAnswers        int   // dispatches committed, never delivered, answered 502
 	created            []string
@@ -132,6 +133,13 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 	case route == RouteEnroll:
 		f.enroll(w, r)
 	case route == "POST /auth/login":
+		f.mu.Lock()
+		refuse := f.refuseLogin
+		f.mu.Unlock()
+		if refuse {
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
 		// The real API answers a login that carries no auth-binding cookie with
 		// 428 auth_binding_rotation_required plus Set-Cookie; the client must
 		// retry with the cookie (found against a live stack, not in the plan).
@@ -538,3 +546,5 @@ func (f *fakeAPI) setUnansweredRow(status string, timedOut bool) {
 
 func (f *fakeAPI) setRowFailures(codes ...int)  { f.mu.Lock(); f.rowFailures = codes; f.mu.Unlock() }
 func (f *fakeAPI) setLostDispatchAnswers(n int) { f.mu.Lock(); f.lostAnswers = n; f.mu.Unlock() }
+
+func (f *fakeAPI) setRefuseLogin(v bool) { f.mu.Lock(); f.refuseLogin = v; f.mu.Unlock() }

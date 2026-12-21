@@ -72,12 +72,14 @@ command row from the admin API after it ends, and classifies it.
 |---|---|
 | `duplicateExecutions` | Ids that ran more than once. Must be 0 |
 | `transportDuplicates` | Ids delivered more often than they ran: the transport repeated, the agent did not |
-| `conclusive` | Every command the run knows of has a final row. Only then is `lostCommands` present |
+| `conclusive` | Something was delivered, the commander ran to the end, and every command has a final row that agrees with what the agent did. Only then is `lostCommands` present |
 | `lostCommands` | `losses.neverAccepted` + `losses.resultLost`: rows the server timed out although the agent never accepted the command, or finished it |
 | `losses.uncertain` | Rows timed out after acceptance with no finished execution. Neither lost nor a pass |
 | `open` | The same split for rows still `sent` or `pending` when last read |
 | `rows.otherTerminal` | Ended without a result and without a server timeout (cancelled, failed for another reason). Look at these |
 | `rows.completedNeverExecuted` | The server holds a result for a command the ledger never saw run |
+| `rows.failedAfterFinish` | The agent finished the command and the row is `failed` without a server timeout: the server did not apply the result. Not conclusive |
+| `commanderError` | The commander stopped queueing early. Not conclusive |
 | `rows.cutOffByRunEnd` | Work the run itself ended. Excluded from losses |
 | `rows.notFound`, `rows.unreadable`, `unknownDispatches`, `joinError` | What could not be joined |
 

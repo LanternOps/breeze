@@ -199,6 +199,12 @@ func printLedger(w io.Writer, l *sim.LedgerReport) {
 	r := l.Rows
 	_, _ = fmt.Fprintf(w, "  rows: other terminal %d, completed but never executed %d, no row %d, cut off by run end %d, unreadable %d, unknown dispatches %d\n",
 		r.OtherTerminal, r.CompletedNeverExecuted, r.NotFound, r.CutOffByRunEnd, r.Unreadable, l.UnknownDispatches)
+	if l.CommanderError != "" {
+		_, _ = fmt.Fprintf(w, "  WARNING: the commander stopped early: %s\n", l.CommanderError)
+	}
+	if r.FailedAfterFinish > 0 {
+		_, _ = fmt.Fprintf(w, "  WARNING: %d finished command(s) have a failed row\n", r.FailedAfterFinish)
+	}
 	if l.JoinError != "" {
 		_, _ = fmt.Fprintf(w, "  WARNING: the ledger join failed: %s\n", l.JoinError)
 	}

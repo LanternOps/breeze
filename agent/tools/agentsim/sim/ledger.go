@@ -24,8 +24,10 @@ import (
 //     no finished execution is uncertain: reported, neither lost nor a pass.
 //   - Cut off: work the run itself ended (the agents stopped holding it, or
 //     before anyone could claim it). Excluded from losses and counted.
-//   - Conclusive: every command the run knows of has a final row. Without that
-//     no loss total is reported, because unknown is not zero.
+//   - Conclusive: the run delivered something, queued commands to the end, and
+//     every command it knows of has a final row that agrees with what the agent
+//     did (no failed row behind a finished command). Without that no loss total
+//     is reported, because unknown is not zero.
 
 // maxReportedIDs bounds the duplicate-execution ids kept in the report.
 const maxReportedIDs = 20
@@ -64,6 +66,8 @@ type Ledger struct {
 	claimGrace        time.Duration
 	unknownDispatches uint64
 	joinError         string
+	commanderError    string
+	beats             map[string]time.Time // deviceId -> last answered heartbeat
 }
 
 func NewLedger() *Ledger { return &Ledger{entries: map[string]*ledgerEntry{}} }
@@ -97,6 +101,26 @@ func (l *Ledger) dispatchedAt(id, deviceID string, at time.Time) {
 func (l *Ledger) SetRunEnd(end time.Time, claimGrace time.Duration) {
 	l.mu.Lock()
 	l.runEnd, l.claimGrace = end, claimGrace
+	l.mu.Unlock()
+}
+
+// Heartbeat notes that deviceID's agent sent a heartbeat at sent and the server
+// answered it.
+func (l *Ledger) Heartbeat(deviceID string, sent time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.beats == nil {
+		l.beats = map[string]time.Time{}
+	}
+	if sent.After(l.beats[deviceID]) {
+		l.beats[deviceID] = sent
+	}
+}
+
+// setCommanderError records that the commander stopped queueing early.
+func (l *Ledger) setCommanderError(msg string) {
+	l.mu.Lock()
+	l.commanderError = msg
 	l.mu.Unlock()
 }
 
@@ -164,14 +188,15 @@ func (l *Ledger) Counts(id string) (deliveries, executions int) {
 	return 0, 0
 }
 
-// SetRow records id's server row. A command no agent ever received, queued so
-// close to the run's end that none could claim it (pending), or whose claim the
-// stopping agent never read (sent, within seconds), is cut off.
+// SetRow records id's server row. A command no agent ever received is cut off
+// when the run's end explains that: still pending, queued within two heartbeats
+// of the end and with no heartbeat from its agent since; or sent within seconds
+// of the end, its claim never read.
 func (l *Ledger) SetRow(id string, row RowState) {
 	l.update(id, func(e *ledgerEntry) {
 		if e.row == nil && e.dispatched && e.deliveries == 0 && !l.runEnd.IsZero() {
 			age := l.runEnd.Sub(e.dispatchedAt)
-			if (row.Status == "pending" && age < l.claimGrace) ||
+			if (row.Status == "pending" && age < l.claimGrace && !l.beats[e.deviceID].After(e.dispatchedAt)) ||
 				(row.Status == "sent" && age < min(l.claimGrace, 5*time.Second)) {
 				e.cut = true
 			}
@@ -243,6 +268,7 @@ type LedgerRows struct {
 	OtherTerminal          uint64 `json:"otherTerminal"`
 	OpenSent               uint64 `json:"openSent"` // still sent or pending
 	CutOffByRunEnd         uint64 `json:"cutOffByRunEnd"`
+	FailedAfterFinish      uint64 `json:"failedAfterFinish"`
 }
 
 type LedgerFaults struct {
@@ -268,6 +294,7 @@ type LedgerReport struct {
 	Open                  *CauseSplit  `json:"open,omitempty"`
 	Faults                LedgerFaults `json:"faults"`
 	JoinError             string       `json:"joinError,omitempty"`
+	CommanderError        string       `json:"commanderError,omitempty"`
 }
 
 // Report classifies every command seen so far.
@@ -275,7 +302,7 @@ func (l *Ledger) Report() *LedgerReport {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	r := &LedgerReport{Faults: LedgerFaults{CommandsDropped: l.commandsDropped, ResultsDropped: l.resultsDropped, Kills: l.kills}}
-	r.UnknownDispatches, r.JoinError = l.unknownDispatches, l.joinError
+	r.UnknownDispatches, r.JoinError, r.CommanderError = l.unknownDispatches, l.joinError, l.commanderError
 	var losses, open CauseSplit
 	unresolved := false
 	for id, e := range l.entries {
@@ -291,9 +318,6 @@ func (l *Ledger) Report() *LedgerReport {
 		}
 		if e.cut {
 			r.Rows.CutOffByRunEnd++
-			if e.row != nil {
-				r.Rows.Read++
-			}
 			continue
 		}
 		switch {
@@ -316,6 +340,8 @@ func (l *Ledger) Report() *LedgerReport {
 			if e.executions == 0 {
 				r.Rows.CompletedNeverExecuted++
 			}
+		case e.row.Status == "failed" && e.finished:
+			r.Rows.FailedAfterFinish++
 		case e.open():
 			r.Rows.OpenSent++
 			open.add(e)
@@ -329,7 +355,8 @@ func (l *Ledger) Report() *LedgerReport {
 	}
 	if r.Rows.Read > 0 {
 		r.Losses, r.Open = &losses, &open
-		r.Conclusive = !unresolved && r.Rows.OpenSent == 0 && r.UnknownDispatches == 0 && r.JoinError == ""
+		r.Conclusive = !unresolved && r.Deliveries > 0 && r.Rows.OpenSent == 0 && r.Rows.FailedAfterFinish == 0 &&
+			r.UnknownDispatches == 0 && r.JoinError == "" && r.CommanderError == ""
 	}
 	if r.Conclusive {
 		lost := losses.NeverAccepted + losses.ResultLost

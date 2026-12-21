@@ -252,3 +252,16 @@ func shortLedgerPoll(t *testing.T) {
 	ledgerPoll = 50 * ms
 	t.Cleanup(func() { ledgerPoll = defaultLedgerPoll })
 }
+
+func TestRunReportsACommanderThatCouldNotLogIn(t *testing.T) {
+	f := newFakeAPI(t)
+	f.setRefuseLogin(true)
+	cfg := runnerConfig(f, t.TempDir())
+	rep, err := Run(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Ledger == nil || rep.Ledger.Conclusive || rep.Ledger.CommanderError == "" {
+		t.Fatalf("ledger %+v", rep.Ledger)
+	}
+}

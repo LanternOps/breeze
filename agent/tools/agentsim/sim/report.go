@@ -280,7 +280,7 @@ func BuildReport(rec *Recorder, cfg Config, ended time.Time, started int, storm 
 		ResultsSent: copyCounts(rec.resVia),
 	}
 	rec.mu.Unlock()
-	if l := rec.Ledger().Report(); l.Commands > 0 {
+	if l := rec.Ledger().Report(); l.Commands > 0 || l.CommanderError != "" {
 		rep.Ledger = l
 	}
 	if cfg.Faults != (Faults{}) {

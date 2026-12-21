@@ -75,13 +75,13 @@ func TestLostCommandIsRowTimedOutWhileLedgerShowsFinishedOrNeverAccepted(t *test
 	l.Delivered("accepted-only", dev)
 	l.Accepted("accepted-only")
 	ran(l, "finished-completed")
-	ran(l, "finished-failed")
+	l.Delivered("refused-failed", dev)
 	l.Dispatched("never-completed", dev) // the server says it got a result
 	for _, id := range []string{"finished-timedout", "never-delivered", "accepted-only"} {
 		l.SetRow(id, timedOutRow())
 	}
 	l.SetRow("finished-completed", RowState{Status: "completed"})
-	l.SetRow("finished-failed", RowState{Status: "failed"})
+	l.SetRow("refused-failed", RowState{Status: "failed"})
 	l.SetRow("never-completed", RowState{Status: "cancelled"})
 	r := l.Report()
 	if r.LostCommands == nil || *r.LostCommands != 2 {
@@ -156,6 +156,7 @@ func TestPendingRowIsExcludedOnlyWhenTheRunEndedOnIt(t *testing.T) {
 	l.Dispatched("late", dev)
 	l.Dispatched("late-ran", dev)
 	ran(l, "late-ran")
+	completedRow(l)
 	l.SetRunEnd(time.Now(), time.Minute)
 	for _, id := range []string{"old", "late", "late-ran"} {
 		l.SetRow(id, RowState{Status: "pending"})
@@ -173,6 +174,7 @@ func TestWorkCutOffByTheRunEndingIsNotALoss(t *testing.T) {
 	ran(l, "c1")
 	l.cutOff("c1")
 	l.SetRow("c1", timedOutRow())
+	completedRow(l)
 	r := l.Report()
 	if *r.LostCommands != 0 || r.Rows.CutOffByRunEnd != 1 {
 		t.Fatalf("lost %v rows %+v", r.LostCommands, r.Rows)
@@ -195,5 +197,56 @@ func TestLossesAreAbsentWhenNoRowWasRead(t *testing.T) {
 	r := l.Report()
 	if r.Conclusive || r.LostCommands != nil || r.Losses != nil || r.Open != nil {
 		t.Fatalf("losses reported without any row status: %+v", r)
+	}
+}
+
+// completedRow gives a ledger one ordinary delivered and completed command.
+func completedRow(l *Ledger) {
+	ran(l, "ok")
+	l.SetRow("ok", RowState{Status: "completed"})
+}
+
+// An agent that beat after the command was queued could have claimed it: a row
+// still pending then is a delivery failure, however late it was queued.
+func TestPendingRowIsNotCutOffWhenItsAgentBeatAfterTheDispatch(t *testing.T) {
+	l := NewLedger()
+	completedRow(l)
+	l.Dispatched("c1", dev)
+	l.Heartbeat(dev, time.Now().Add(time.Millisecond))
+	l.SetRunEnd(time.Now().Add(time.Second), time.Minute)
+	l.SetRow("c1", RowState{Status: "pending"})
+	if r := l.Report(); r.Rows.CutOffByRunEnd != 0 || r.Conclusive || r.Open.NeverAccepted != 1 {
+		t.Fatalf("report %+v rows %+v", r, r.Rows)
+	}
+}
+
+func TestARunThatDeliveredNothingIsNotConclusive(t *testing.T) {
+	l := NewLedger()
+	l.Dispatched("c1", dev)
+	l.SetRunEnd(time.Now(), time.Minute)
+	l.SetRow("c1", RowState{Status: "pending"})
+	if r := l.Report(); r.Conclusive || r.LostCommands != nil {
+		t.Fatalf("report %+v rows %+v", r, r.Rows)
+	}
+}
+
+func TestACommanderThatStoppedEarlyMakesTheResultInconclusive(t *testing.T) {
+	l := NewLedger()
+	completedRow(l)
+	l.setCommanderError("login: HTTP 429")
+	if r := l.Report(); r.Conclusive || r.CommanderError == "" {
+		t.Fatalf("report %+v", r)
+	}
+}
+
+// The simulator only reports success, so a failed row behind a finished command
+// is a result the server did not apply.
+func TestAFinishedCommandWithAFailedRowIsNotAPass(t *testing.T) {
+	l := NewLedger()
+	completedRow(l)
+	ran(l, "c1")
+	l.SetRow("c1", RowState{Status: "failed"})
+	if r := l.Report(); r.Conclusive || r.Rows.FailedAfterFinish != 1 {
+		t.Fatalf("report %+v rows %+v", r, r.Rows)
 	}
 }
