@@ -198,13 +198,16 @@ describe('the proxy file rendered from BREEZE_API_SLOTS', () => {
         // #14260: a request whose connection to a process failed is sent to
         // another one; a request that reached a process is never sent again.
         // #14740: a retry is a fresh round-robin pick that does not skip the
-        // process that just refused it, so under concurrent requests each
-        // retry can land on the dead process again; 2 retries leaked a few
-        // 502s per kill, 16 leave about 2^-16 of the requests that picked it.
-        'lb_retries 16',
-        // Paces those retries, so a request with no process to reach waits
-        // up to 160 ms instead of spinning 17 dials at once.
+        // process that just refused it, so with requests in parallel each
+        // retry can land on the dead process again. 2 retries returned 555 of
+        // 4432 requests as 502 after a kill in the two-process suite.
+        'lb_retries 24',
+        // Paces those retries: a request that finds no process available
+        // waits up to 240 ms instead of running through them all at once.
         'lb_try_interval 10ms',
+        // A dial that times out (3 s) instead of being refused: no request
+        // retries for longer than 2 retries could take before.
+        'lb_try_duration 5s',
         'lb_retry_match {',
         'expression false',
         '}',
@@ -220,12 +223,12 @@ describe('the proxy file rendered from BREEZE_API_SLOTS', () => {
     it('retries only a request that never reached a process, and ejects on nothing but its own check', () => {
       const rendered = render('api-1,api-2');
       // No passive health check (#14740): Caddy counts every failed round trip
-      // against it, a client hanging up mid-upload included, so it could empty
-      // the pool of healthy processes. No try duration: it would retry for a
-      // time rather than a count.
-      expect(rendered).not.toMatch(/lb_try_duration|fail_duration|max_fails|unhealthy_/);
-      expect(rendered.match(/^ *lb_retries /gm)).toHaveLength(1);
-      expect(rendered.match(/^ *lb_try_interval /gm)).toHaveLength(1);
+      // against it, not only failed dials; uploads that a client cut short
+      // took every healthy process out of the pool.
+      expect(rendered).not.toMatch(/fail_duration|max_fails|unhealthy_/);
+      for (const directive of ['lb_retries', 'lb_try_interval', 'lb_try_duration']) {
+        expect(rendered.match(new RegExp(`^ *${directive} `, 'gm')), directive).toHaveLength(1);
+      }
       expect(rendered.match(/^ *keepalive off$/gm)).toHaveLength(1);
     });
 
