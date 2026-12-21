@@ -1,12 +1,10 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
-  ChevronRight,
   Clock,
   Filter,
   Loader2,
-  PauseCircle,
   Save,
   Search,
   XCircle
@@ -14,10 +12,6 @@ import {
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth } from '../../stores/auth';
-import { runAction, handleActionError } from '../../lib/runAction';
-import { showToast } from '../shared/Toast';
-import { navigateTo } from '@/lib/navigation';
-import { loginPathWithNext } from '../../lib/authScope';
 import { formatNumber } from '@/lib/i18n/format';
 import { formatBytes } from './backupDashboardHelpers';
 import BackupJobDataSummary from './BackupJobDataSummary';
@@ -30,9 +24,12 @@ import { formatSkipReason, isSkippedBackupMessage, stripInternalTagPrefix, trunc
 import type { TFunction } from 'i18next';
 import { type JobPhaseFields, phaseWithWait, translateSeedLog, estimateRemainingMs, formatEta, nextSpeedSample, stallState, writerWaitRemainingMs } from './backupJobProgress';
 import { splitReparseSkipNotice, stripInlineIndexDropNote, type BackupFailureCategory, type BackupFailureCause, type BackupJobDataAccounting } from '@breeze/shared';
-import { DeviceCell } from '../shared/list';
-
-const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
+import { DeviceCell, ObjectList, type ListColumn } from '../shared/list';
+import { Drawer } from '../shared/Drawer';
+import { replaceUrl, URL_CHANGE_EVENT } from '../../lib/replaceUrl';
+import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
+import { parseListHash } from '../shared/list/useListHashState';
+import { useBackupJobActions } from './backupJobListActions';
 
 // `partial` is a terminal outcome of its own: a restorable snapshot exists, but
 // a large share of the scanned data never made it. It is neither a success nor
@@ -284,11 +281,6 @@ export default function BackupJobList() {
   const [jobs, setJobs] = useState<BackupJob[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
-  const [query, setQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<JobStatus | 'all'>('all');
-  const [configFilter, setConfigFilter] = useState('all');
-  const [cancellingId, setCancellingId] = useState<string | null>(null);
-  const [expandedJobId, setExpandedJobId] = useState<string | null>(null);
   const [loadingDetailsId, setLoadingDetailsId] = useState<string | null>(null);
   const [jobDetails, setJobDetails] = useState<Record<string, BackupJobDetails>>({});
   // Transfer speed (bytes/sec) per running job, derived from consecutive poll
@@ -384,55 +376,30 @@ export default function BackupJobList() {
     };
   }, [hasRunning, fetchJobs]);
 
-  const handleCancel = useCallback(async (jobId: string) => {
+
+  const onBeginStop = useCallback((jobId: string) => {
     // Mark as recently-cancelled up front so even a poll GET that was already in
-    // flight when this POST resolves gets reconciled to the terminal status.
+    // flight when the stop resolves gets reconciled to the terminal status.
     recentlyCancelledRef.current.set(jobId, Date.now());
-    setCancellingId(jobId);
-    try {
-      // runAction surfaces every failure (including HTTP-200 {success:false})
-      // and returns the parsed success body. The cancel route additionally
-      // returns HTTP 200 with a `warning` field when the job was marked
-      // cancelled but the stop signal could NOT be delivered to the agent — a
-      // partial success runAction treats as success, so we inspect the body and
-      // surface the warning ourselves. Without this the user sees a clean
-      // "Cancelled" row while the device may still be uploading.
-      const result = await runAction<{ warning?: string } | null>({
-        request: () => fetchWithAuth(`/backup/jobs/${jobId}/cancel`, { method: 'POST' }),
-        errorFallback: 'Failed to cancel job',
-        onUnauthorized: UNAUTHORIZED,
-      });
-      setJobs((prev) =>
-        prev.map((job) =>
-          job.id === jobId ? { ...job, status: 'cancelled' as JobStatus } : job
-        )
-      );
-      const warning = result && typeof result === 'object' ? result.warning : undefined;
-      if (typeof warning === 'string' && warning.length > 0) {
-        showToast({ message: warning, type: 'warning' });
-      }
-    } catch (err) {
-      // The cancel failed — stop overriding the server's view of this job.
-      // runAction already toasted non-401 ActionErrors; handleActionError toasts
-      // network failures and lets the auth redirect handle 401s.
-      recentlyCancelledRef.current.delete(jobId);
-      handleActionError(err, 'Failed to cancel job');
-    } finally {
-      setCancellingId(null);
-    }
   }, []);
 
-  const handleToggleDetails = useCallback(async (jobId: string) => {
-    if (expandedJobId === jobId) {
-      setExpandedJobId(null);
-      return;
-    }
+  const onStopped = useCallback((ids: string[]) => {
+    const now = Date.now();
+    for (const id of ids) recentlyCancelledRef.current.set(id, now);
+    const stopped = new Set(ids);
+    setJobs((prev) => prev.map((job) => (stopped.has(job.id) ? { ...job, status: 'cancelled' as JobStatus } : job)));
+  }, []);
 
-    if (jobDetails[jobId]) {
-      setExpandedJobId(jobId);
-      return;
-    }
+  const onStopFailed = useCallback((jobId: string) => {
+    // The stop failed: stop overriding the server's view of this job.
+    recentlyCancelledRef.current.delete(jobId);
+  }, []);
 
+  const view = useJobsHashView();
+
+  const openDetails = useCallback(async (jobId: string) => {
+    writeOwnHashKeys({ job: [jobId] });
+    if (jobDetails[jobId]) return;
     try {
       setLoadingDetailsId(jobId);
       setError(undefined);
@@ -447,58 +414,250 @@ export default function BackupJobList() {
         ...prev,
         [jobId]: payload,
       }));
-      setExpandedJobId(jobId);
     } catch (err) {
+      writeOwnHashKeys({ job: null });
       setError(err instanceof Error ? err.message : 'Failed to fetch backup job details');
     } finally {
-      setLoadingDetailsId(null);
+      setLoadingDetailsId((current) => (current === jobId ? null : current));
     }
-  }, [expandedJobId, jobDetails]);
+  }, [jobDetails]);
+
+  // A job linked from the hash loads its details when the page opens.
+  useEffect(() => {
+    if (view.job && !jobDetails[view.job] && loadingDetailsId !== view.job && jobs.some((j) => j.id === view.job)) {
+      void openDetails(view.job);
+    }
+  }, [view.job, jobs, jobDetails, loadingDetailsId, openDetails]);
+
+  const { actions, element: actionsElement } = useBackupJobActions({
+    rows: jobs,
+    onStopped,
+    onStopFailed,
+    onBeginStop,
+    onViewDetails: (jobId) => void openDetails(jobId),
+  });
 
   const availableConfigs = useMemo(() => {
     const unique = new Set(jobs.map((job) => job.configName).filter((c) => c && c !== '--'));
+    // A linked config with no jobs now still shows as the active choice.
+    if (view.config) unique.add(view.config);
     return Array.from(unique);
-  }, [jobs]);
+  }, [jobs, view.config]);
 
   const filteredJobs = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
+    const normalizedQuery = view.search.trim().toLowerCase();
     return jobs.filter((job) => {
       const matchesQuery = normalizedQuery
         ? job.deviceName.toLowerCase().includes(normalizedQuery) ||
           job.configName.toLowerCase().includes(normalizedQuery)
         : true;
-      const matchesStatus = statusFilter === 'all' ? true : job.status === statusFilter;
-      const matchesConfig = configFilter === 'all' ? true : job.configName === configFilter;
+      const matchesStatus = view.cls ? job.status === view.cls : true;
+      const matchesConfig = view.config ? job.configName === view.config : true;
       return matchesQuery && matchesStatus && matchesConfig;
     });
-  }, [configFilter, jobs, query, statusFilter]);
+  }, [jobs, view.cls, view.config, view.search]);
 
-  // Only take over the whole view on the initial load. Poll-triggered refreshes
-  // set `loading` too, but must not blank an already-rendered table.
-  if (loading && jobs.length === 0) {
-    return (
-      <div className="flex items-center justify-center py-16">
-        <div className="text-center">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          <p className="mt-4 text-sm text-muted-foreground">{t('backupJobList.loadingBackupJobs')}</p>
-        </div>
-      </div>
-    );
-  }
+  // What a row shows live: progress, speed, ETA, stall and writer-wait notes.
+  const liveOf = (job: BackupJob) => {
+    const isRunning = job.status === 'running';
+    // Percent only when totals are known; otherwise indeterminate.
+    const hasTotal = isRunning && job.phaseFiles == null && !job.seeding && (job.totalSizeBytes ?? 0) > 0;
+    const percent = hasTotal
+      ? Math.min(100, ((job.bytesProcessed ?? job.transferredSize ?? 0) / (job.totalSizeBytes as number)) * 100)
+      : null;
+    const speedBps = isRunning ? speeds[job.id] : undefined;
+    const showFiles = isRunning && job.fileCount != null && job.totalFiles != null;
+    const { stalled: isStalled, minutes: stalledMinutes } = stallState(job, Date.now());
+    const etaMs = isRunning && !job.seeding && !isStalled
+      ? estimateRemainingMs({ bytesProcessed: job.bytesProcessed, transferredSize: job.transferredSize, totalSize: job.totalSizeBytes }, speedBps)
+      : null;
+    // Details are cached. Keep the expanded phase in sync with the polled row.
+    const phase = isRunning ? phaseWithWait({ ...job, phase: job.phase ?? job.writerPhase }, t) : null;
+    const writerWaiting = job.phase === 'waiting_for_previous_writer' || !!job.writerPhase;
+    const writerWaitMs = writerWaitRemainingMs(job);
+    const waitLabel = writerWaiting ? phase : writerWaitMs != null
+      ? `${t('backupJobList.writerWaitLabel')} · ${t('backupJobList.writerWaitRemaining', { value: formatEta(writerWaitMs) })}`
+      : null;
+    return { isRunning, percent, speedBps, showFiles, isStalled, stalledMinutes, etaMs, phase, waitLabel };
+  };
 
-  if (error && jobs.length === 0) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={fetchJobs}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {t('backupJobList.tryAgain')} </button>
-      </div>
-    );
-  }
+  const columns: ListColumn<BackupJob>[] = [
+    {
+      id: 'device',
+      label: t('backupJobList.device'),
+      sortKey: 'device',
+      exportValue: (job) => job.deviceName,
+      locked: true,
+      card: 'title',
+      cell: (job) => (job.deviceId
+        ? <DeviceCell device={{ id: job.deviceId, name: job.deviceName }} showOrg={false} />
+        : job.deviceName),
+    },
+    {
+      id: 'config',
+      label: t('backupJobList.config'),
+      sortKey: 'config',
+      exportValue: (job) => job.configName,
+      card: 'subtitle',
+      cell: (job) => <span className="text-muted-foreground">{job.configName}</span>,
+    },
+    {
+      id: 'type',
+      label: t('backupJobList.type'),
+      sortKey: 'type',
+      exportValue: (job) => job.type,
+      card: 'field',
+      cell: (job) => <span className="capitalize text-muted-foreground">{job.type}</span>,
+    },
+    {
+      id: 'status',
+      label: t('backupJobList.status'),
+      sortKey: 'status',
+      exportValue: (job) => job.status,
+      card: 'field',
+      cell: (job) => {
+        const status = statusConfig[job.status] ?? statusConfig.queued;
+        const statusLabel = statusLabels[job.status] ?? statusLabels.queued;
+        const StatusIcon = status.icon;
+        const { isStalled, stalledMinutes, waitLabel } = liveOf(job);
+        return (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span
+              className={cn('inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium', status.className)}
+            >
+              <StatusIcon className={cn('h-3.5 w-3.5', job.status === 'running' && 'animate-spin')} />
+              {job.status === 'checkpointed' ? <span data-testid="backup-job-checkpointed">{statusLabel}</span> : statusLabel}
+            </span>
+            {job.errorCount > 0 && (
+              // Issue #3000: the failed-file count was only visible
+              // after expanding the row, so a run that lost most of
+              // its files read as a clean job in the list.
+              <span
+                data-testid="backup-job-failed-count"
+                title={t('backupJobList.failedFilesTooltip')}
+                className="inline-flex items-center gap-1 rounded-full border border-warning/30 bg-warning/10 px-2 py-1 text-xs font-medium text-warning"
+              >
+                <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                {t('backupJobList.failedCount', { count: job.errorCount })}
+              </span>
+            )}
+            {waitLabel && (
+              <span
+                data-testid="backup-job-writer-wait"
+                title={t('backupJobList.writerWaitExplain')}
+                className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-1 text-xs font-medium text-primary"
+              >
+                <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                {waitLabel}
+              </span>
+            )}
+            {isStalled && (
+              <span
+                data-testid="backup-job-stalled"
+                title={t('backupJobList.stalledTooltip', { minutes: stalledMinutes })}
+                className="inline-flex items-center gap-1 rounded-full border border-warning/30 bg-warning/10 px-2 py-1 text-xs font-medium text-warning"
+              >
+                <AlertTriangle className="h-3.5 w-3.5" />
+                {t('backupJobList.stalled')}
+              </span>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      id: 'started',
+      label: t('backupJobList.started'),
+      sortKey: 'started',
+      exportValue: (job) => job.startedAt,
+      card: 'field',
+      cell: (job) => <span className="text-muted-foreground">{formatTime(job.startedAt)}</span>,
+    },
+    {
+      id: 'duration',
+      label: t('backupJobList.duration'),
+      exportValue: (job) => job.duration,
+      card: 'field',
+      cell: (job) => <span className="text-muted-foreground">{job.duration}</span>,
+    },
+    {
+      id: 'size',
+      label: t('backupJobList.size'),
+      exportValue: (job) => job.size,
+      card: 'field',
+      cell: (job) => {
+        const { isRunning, percent, speedBps, showFiles, etaMs, phase, waitLabel } = liveOf(job);
+        if (isRunning) {
+          return (
+            <div className="min-w-[140px] space-y-1 text-muted-foreground">
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                <div
+                  className={cn('h-full rounded-full bg-primary', percent == null && 'w-1/3 animate-pulse')}
+                  style={percent == null ? undefined : { width: `${percent}%` }}
+                />
+              </div>
+              <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                {phase && !waitLabel && <span>{phase}</span>}
+                {job.seeding && !phase && !waitLabel && (
+                  <span data-testid="backup-job-uploading">{t('seedJobs.uploading')}</span>
+                )}
+                {percent != null && <span>{`${formatNumber(percent, { maximumFractionDigits: 0 })}%`}</span>}
+                {showFiles && (
+                  <span>{t('backupJobList.filesProgress', { done: job.fileCount, total: job.totalFiles })}</span>
+                )}
+                {speedBps != null && <span>{t('backupJobList.speedValue', { value: formatBytes(speedBps) })}</span>}
+                {etaMs != null && (
+                  <span data-testid="backup-job-eta">{t('backupJobList.etaValue', { value: formatEta(etaMs) })}</span>
+                )}
+              </div>
+            </div>
+          );
+        }
+        if (job.dataAccounting && job.status !== 'queued') {
+          return <BackupJobDataSummary accounting={job.dataAccounting} variant="cell" checkpoint={job.status === 'checkpointed'} />;
+        }
+        return <span className="text-muted-foreground">{job.size}</span>;
+      },
+    },
+    {
+      id: 'errors',
+      label: t('backupJobList.errors'),
+      exportValue: (job) => (job.errorSummary === '-' ? null : job.errorSummary),
+      card: 'field',
+      cell: (job) =>
+        job.failureCategory || job.errorSummary !== '-' ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <BackupFailureCategoryBadge category={job.failureCategory} cause={job.failureCause} skipped={job.skipped} />
+            {job.errorSummary !== '-' && (
+              <span
+                data-testid="backup-job-error-summary"
+                data-severity={job.errorSeverity}
+                title={job.errorDetail ?? job.errorSummary}
+                className={cn(
+                  'inline-flex items-center gap-1 text-xs font-medium',
+                  job.errorSeverity === 'error' && 'text-destructive',
+                  job.errorSeverity === 'warning' && 'text-warning',
+                  job.errorSeverity === 'neutral' && 'text-muted-foreground'
+                )}
+              >
+                <AlertTriangle className="h-3.5 w-3.5" />
+                {job.errorSeverity === 'warning' && (
+                  <span data-testid="backup-job-warning-label" className="font-semibold">
+                    {t('backupJobList.warningLabel')}:
+                  </span>
+                )}
+                {job.errorSummary}
+              </span>
+            )}
+          </div>
+        ) : (
+          <span className="text-xs text-muted-foreground">-</span>
+        ),
+    },
+  ];
+
+  const openJob = view.job ? jobs.find((j) => j.id === view.job) ?? null : null;
+  const details = openJob ? jobDetails[openJob.id] : undefined;
 
   return (
     <div className="space-y-5">
@@ -507,390 +666,266 @@ export default function BackupJobList() {
         <p className="text-sm text-muted-foreground">{t('backupJobList.trackJobExecutionStatusAndTroubleshootErrors')}</p>
       </div>
 
-      <div className="grid gap-3 rounded-lg border bg-card p-4 shadow-xs md:grid-cols-3">
-        <div className="flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm">
-          <Search className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-          <label htmlFor="job-search" className="sr-only">{t('backupJobList.searchDevice')}</label>
-          <input
-            id="job-search"
-            className="w-full bg-transparent text-sm outline-hidden"
-            placeholder={t('backupJobList.searchDevice2')}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </div>
-        <div className="flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm">
-          <Filter className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-          <label htmlFor="job-status-filter" className="sr-only">{t('backupJobList.filterByStatus')}</label>
-          <select
-            id="job-status-filter"
-            className="w-full appearance-none bg-transparent text-sm outline-hidden"
-            value={statusFilter}
-            onChange={(event) => setStatusFilter(event.target.value as JobStatus | 'all')}
-          >
-            <option value="all">{t('backupJobList.allStatus')}</option>
-            <option value="running">{t('backupJobList.running')}</option>
-            <option value="failed">{t('backupJobList.failed')}</option>
-            <option value="checkpointed" data-testid="backup-job-filter-checkpointed">{t('seedJobs.checkpointed')}</option>
-            <option value="completed">{t('backupJobList.completed')}</option>
-            <option value="completed_with_errors">{t('backupJobList.completedWithErrors')}</option>
-            <option value="partial">{t('backupJobList.partial')}</option>
-            <option value="queued">{t('backupJobList.queued')}</option>
-            <option value="cancelled">{t('backupJobList.cancelled')}</option>
-          </select>
-        </div>
-        <div className="rounded-md border bg-background px-3 py-2 text-sm">
-          <label htmlFor="job-config-filter" className="sr-only">{t('backupJobList.filterByConfig')}</label>
-          <select
-            id="job-config-filter"
-            className="w-full appearance-none bg-transparent text-sm outline-hidden"
-            value={configFilter}
-            onChange={(event) => setConfigFilter(event.target.value)}
-          >
-            <option value="all">{t('backupJobList.allConfigs')}</option>
-            {availableConfigs.map((config) => (
-              <option key={config} value={config}>
-                {config}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      {error && (
+      {error && jobs.length > 0 && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {error}
         </div>
       )}
 
-      <div className="overflow-x-auto rounded-lg border bg-card shadow-xs">
-        <table className="w-full min-w-[700px]">
-          <thead className="bg-muted/40 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            <tr>
-              <th className="px-4 py-3">{t('backupJobList.device')}</th>
-              <th className="px-4 py-3">{t('backupJobList.config')}</th>
-              <th className="px-4 py-3">{t('backupJobList.type')}</th>
-              <th className="px-4 py-3">{t('backupJobList.status')}</th>
-              <th className="px-4 py-3">{t('backupJobList.started')}</th>
-              <th className="px-4 py-3">{t('backupJobList.duration')}</th>
-              <th className="px-4 py-3">{t('backupJobList.size')}</th>
-              <th className="px-4 py-3">{t('backupJobList.errors')}</th>
-              <th className="px-4 py-3 text-right">{t('backupJobList.actions')}</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {filteredJobs.length === 0 ? (
-              <tr>
-                <td colSpan={9} className="px-4 py-8 text-center text-sm text-muted-foreground">
-                  {t('backupJobList.noBackupJobsMatchYourFilters')} </td>
-              </tr>
-            ) : (
-              filteredJobs.map((job) => {
-                const status = statusConfig[job.status] ?? statusConfig.queued;
-                const statusLabel = statusLabels[job.status] ?? statusLabels.queued;
-                const StatusIcon = status.icon;
-                const isCancellable = job.status === 'running' || job.status === 'queued';
-                const isRunning = job.status === 'running';
-                // Percent only when totals are known; otherwise indeterminate.
-                const hasTotal = isRunning && job.phaseFiles == null && !job.seeding && (job.totalSizeBytes ?? 0) > 0;
-                const percent = hasTotal
-                  ? Math.min(100, ((job.bytesProcessed ?? job.transferredSize ?? 0) / (job.totalSizeBytes as number)) * 100)
-                  : null;
-                const speedBps = isRunning ? speeds[job.id] : undefined;
-                const showFiles = isRunning && job.fileCount != null && job.totalFiles != null;
-                const { stalled: isStalled, minutes: stalledMinutes } = stallState(job, Date.now());
-                const etaMs = isRunning && !job.seeding && !isStalled
-                  ? estimateRemainingMs({ bytesProcessed: job.bytesProcessed, transferredSize: job.transferredSize, totalSize: job.totalSizeBytes }, speedBps)
-                  : null;
-                // Details are cached. Keep the expanded phase in sync with the polled row.
-                const phase = isRunning ? phaseWithWait({ ...job, phase: job.phase ?? job.writerPhase }, t) : null;
-                const writerWaiting = job.phase === 'waiting_for_previous_writer' || !!job.writerPhase;
-                const writerWaitMs = writerWaitRemainingMs(job);
-                const waitLabel = writerWaiting ? phase : writerWaitMs != null
-                  ? `${t('backupJobList.writerWaitLabel')} · ${t('backupJobList.writerWaitRemaining', { value: formatEta(writerWaitMs) })}`
-                  : null;
-                const details = jobDetails[job.id];
-                const detailNotes = splitReparseSkipNotice(translateSeedLog(cleanedJobLog(details?.errorLog ?? details?.warning), t));
-                const detailSkipped = isSkippedBackupMessage(job.status, detailNotes.diagnostic);
-                const detailText = detailSkipped && detailNotes.diagnostic
-                  ? formatSkipReason(detailNotes.diagnostic, formatTime)
-                  : detailNotes.diagnostic;
-                const isExpanded = expandedJobId === job.id;
-                const isLoadingDetails = loadingDetailsId === job.id;
-                return (
-                  <Fragment key={job.id}>
-                    <tr key={job.id} className="text-sm text-foreground">
-                      <td className="px-4 py-3 font-medium">
-                        {job.deviceId ? (
-                          <DeviceCell device={{ id: job.deviceId, name: job.deviceName }} showOrg={false} />
-                        ) : job.deviceName}
-                      </td>
-                      <td className="px-4 py-3 text-muted-foreground">{job.configName}</td>
-                      <td className="px-4 py-3 capitalize text-muted-foreground">{job.type}</td>
-                      <td className="px-4 py-3">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span
-                            className={cn(
-                              'inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium',
-                              status.className
-                            )}
-                          >
-                            <StatusIcon
-                              className={cn('h-3.5 w-3.5', job.status === 'running' && 'animate-spin')}
-                            />
-                            {job.status === 'checkpointed' ? <span data-testid="backup-job-checkpointed">{statusLabel}</span> : statusLabel}
-                          </span>
-                          {job.errorCount > 0 && (
-                            // Issue #3000: the failed-file count was only visible
-                            // after expanding the row, so a run that lost most of
-                            // its files read as a clean job in the list.
-                            <span
-                              data-testid="backup-job-failed-count"
-                              title={t('backupJobList.failedFilesTooltip')}
-                              className="inline-flex items-center gap-1 rounded-full border border-warning/30 bg-warning/10 px-2 py-1 text-xs font-medium text-warning"
-                            >
-                              <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-                              {t('backupJobList.failedCount', { count: job.errorCount })}
-                            </span>
-                          )}
-                          {waitLabel && (
-                            <span
-                              data-testid="backup-job-writer-wait"
-                              title={t('backupJobList.writerWaitExplain')}
-                              className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-1 text-xs font-medium text-primary"
-                            >
-                              <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                              {waitLabel}
-                            </span>
-                          )}
-                          {isStalled && (
-                            <span
-                              data-testid="backup-job-stalled"
-                              title={t('backupJobList.stalledTooltip', { minutes: stalledMinutes })}
-                              className="inline-flex items-center gap-1 rounded-full border border-warning/30 bg-warning/10 px-2 py-1 text-xs font-medium text-warning"
-                            >
-                              <AlertTriangle className="h-3.5 w-3.5" />
-                              {t('backupJobList.stalled')}
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 text-muted-foreground">{formatTime(job.startedAt)}</td>
-                      <td className="px-4 py-3 text-muted-foreground">{job.duration}</td>
-                      <td className="px-4 py-3 text-muted-foreground">
-                        {isRunning ? (
-                          <div className="min-w-[140px] space-y-1">
-                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                              <div
-                                className={cn(
-                                  'h-full rounded-full bg-primary',
-                                  percent == null && 'w-1/3 animate-pulse'
-                                )}
-                                style={percent == null ? undefined : { width: `${percent}%` }}
-                              />
-                            </div>
-                            <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-                              {phase && !waitLabel && <span>{phase}</span>}
-                              {job.seeding && !phase && !waitLabel && (
-                                <span data-testid="backup-job-uploading">{t('seedJobs.uploading')}</span>
-                              )}
-                              {percent != null && (
-                                <span>{`${formatNumber(percent, { maximumFractionDigits: 0 })}%`}</span>
-                              )}
-                              {showFiles && (
-                                <span>
-                                  {t('backupJobList.filesProgress', {
-                                    done: job.fileCount,
-                                    total: job.totalFiles,
-                                  })}
-                                </span>
-                              )}
-                              {speedBps != null && (
-                                <span>{t('backupJobList.speedValue', { value: formatBytes(speedBps) })}</span>
-                              )}
-                              {etaMs != null && (
-                                <span data-testid="backup-job-eta">
-                                  {t('backupJobList.etaValue', { value: formatEta(etaMs) })}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        ) : job.dataAccounting && job.status !== 'queued' ? (
-                          <BackupJobDataSummary accounting={job.dataAccounting} variant="cell" checkpoint={job.status === 'checkpointed'} />
-                        ) : (
-                          job.size
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
-                        {job.failureCategory || job.errorSummary !== '-' ? (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <BackupFailureCategoryBadge category={job.failureCategory} cause={job.failureCause} skipped={job.skipped} />
-                            {job.errorSummary !== '-' && (
-                              <span
-                                data-testid="backup-job-error-summary"
-                                data-severity={job.errorSeverity}
-                                title={job.errorDetail ?? job.errorSummary}
-                                className={cn(
-                                  'inline-flex items-center gap-1 text-xs font-medium',
-                                  job.errorSeverity === 'error' && 'text-destructive',
-                                  job.errorSeverity === 'warning' && 'text-warning',
-                                  job.errorSeverity === 'neutral' && 'text-muted-foreground'
-                                )}
-                              >
-                                <AlertTriangle className="h-3.5 w-3.5" />
-                                {job.errorSeverity === 'warning' && (
-                                  <span data-testid="backup-job-warning-label" className="font-semibold">
-                                    {t('backupJobList.warningLabel')}:
-                                  </span>
-                                )}
-                                {job.errorSummary}
-                              </span>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">-</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center justify-end gap-2">
-                          {isCancellable && (
-                            <button
-                              type="button"
-                              onClick={() => handleCancel(job.id)}
-                              disabled={cancellingId === job.id}
-                              aria-label={`Stop backup for ${job.deviceName}`}
-                              className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-accent disabled:opacity-50"
-                            >
-                              {cancellingId === job.id ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <PauseCircle className="h-3.5 w-3.5" />
-                              )}
-                              {t('backupJobList.stop')} </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => void handleToggleDetails(job.id)}
-                            disabled={isLoadingDetails}
-                            aria-label={`${isExpanded ? 'Hide' : 'View'} details for ${job.deviceName} backup`}
-                            className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium text-primary hover:bg-primary/10 disabled:opacity-50"
-                          >
-                            {isLoadingDetails ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <ChevronRight className={cn('h-3.5 w-3.5 transition-transform', isExpanded && 'rotate-90')} />
-                            )}
-                            {isExpanded ? 'Hide details' : 'View details'}
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                    {isExpanded && details && (
-                      <tr className="bg-muted/20 text-sm">
-                        <td colSpan={9} className="px-4 py-4">
-                          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                            <div>
-                              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.created')}</p>
-                              <p className="mt-1 text-foreground">{formatTime(details.createdAt)}</p>
-                            </div>
-                            <div>
-                              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.updated')}</p>
-                              <p className="mt-1 text-foreground">{formatTime(details.updatedAt)}</p>
-                            </div>
-                            <div>
-                              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.files')}</p>
-                              <p className="mt-1 text-foreground">{details.fileCount ?? 0}</p>
-                            </div>
-                            <div>
-                              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.snapshotId')}</p>
-                              <p className="mt-1 break-all text-foreground">{details.snapshotId ?? '--'}</p>
-                            </div>
-                            <div>
-                              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.policyId')}</p>
-                              <p className="mt-1 break-all text-foreground">{details.policyId ?? '--'}</p>
-                            </div>
-                            <div>
-                              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.featureLinkId')}</p>
-                              <p className="mt-1 break-all text-foreground">{details.featureLinkId ?? '--'}</p>
-                            </div>
-                          </div>
-                          {phase && !waitLabel && <p className="mt-4 text-sm text-muted-foreground">{phase}</p>}
-                          {waitLabel && (
-                            <p data-testid="backup-job-writer-wait-detail" className="mt-4 text-sm text-muted-foreground">
-                              <span className="font-medium text-foreground">
-                                {waitLabel}.
-                              </span>{' '}
-                              {t('backupJobList.writerWaitExplain')}
-                            </p>
-                          )}
-                          {details.dataAccounting && (
-                            <BackupJobDataSummary
-                              accounting={details.dataAccounting}
-                              variant="detail"
-                              resumedAt={details.resumedAt}
-                              inFlight={isRunning || job.status === 'queued' || job.status === 'checkpointed'}
-                            />
-                          )}
-                          {detailNotes.reparseSkipped && (
-                            <ReparseSkipNotice summary={detailNotes.reparseSkipped} className="mt-4" />
-                          )}
-                          {(job.status === 'partial' || job.status === 'completed_with_errors') &&
-                          (job.errorCount > 0 || detailNotes.diagnostic) ? (
-                            // #5396: the failed-file information used to be
-                            // indistinguishable from a generic "Error Log" label,
-                            // which buried the one piece of data that actually
-                            // matters for a restorable-but-degraded run.
-                            <div
-                              data-testid="backup-job-files-not-backed-up"
-                              className="mt-4 rounded-md border border-warning/40 bg-warning/10 p-3"
-                            >
-                              <p className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-warning">
-                                <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-                                {t('backupJobList.filesNotBackedUp', { count: job.errorCount })}
-                              </p>
-                              {job.failureCategory && (
-                                <div className="mt-2">
-                                  <BackupFailureCategoryBadge category={job.failureCategory} cause={job.failureCause} showHint />
-                                </div>
-                              )}
-                              <pre className="mt-2 whitespace-pre-wrap text-xs text-foreground">
-                                {detailNotes.diagnostic ?? 'No error log recorded.'}
-                              </pre>
-                            </div>
-                          ) : (
-                            <div className="mt-4">
-                              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                                {detailSkipped
-                                  ? t('failureCategory.skipped.label')
-                                  : job.errorSeverity === 'warning' && detailText
-                                    ? t('backupJobList.warningLabel')
-                                    : t('backupJobList.errorLog')}
-                              </p>
-                              {job.failureCategory && (
-                                <div className="mt-1">
-                                  <BackupFailureCategoryBadge category={job.failureCategory} cause={job.failureCause} skipped={detailSkipped} showHint />
-                                </div>
-                              )}
-                              <pre
-                                className={cn(
-                                  'mt-1 whitespace-pre-wrap rounded-md border bg-background px-3 py-2 text-xs',
-                                  job.errorSeverity === 'warning' && detailText ? 'border-warning/40 text-warning' : 'text-foreground'
-                                )}
-                              >
-                                {detailText ?? 'No error log recorded.'}
-                              </pre>
-                            </div>
-                          )}
-                        </td>
-                      </tr>
+      <ObjectList<BackupJob, unknown>
+        listId="backup-jobs"
+        label={t('backupJobList.backupJobs')}
+        columns={columns}
+        defaultColumns={['device', 'config', 'type', 'status', 'started', 'duration', 'size', 'errors']}
+        // `GET /backup/jobs` has no paging, so every job is held here and the
+        // list sorts and pages them in the browser. The page filters them.
+        source={{
+          kind: 'static',
+          rows: filteredJobs,
+          // A poll refresh must not blank or dim the rows already drawn.
+          loading: loading && jobs.length === 0,
+          error: error && jobs.length === 0 ? { kind: 'network', message: error } : null,
+          onRetry: () => void fetchJobs(),
+        }}
+        getRowId={(job) => job.id}
+        getRowLabel={(job) => job.deviceName}
+        actions={actions}
+        bulkEmptyHint={t('backupJobList.notStoppable')}
+        narrowKey={JSON.stringify([view.config])}
+        toolbar={(api) => (
+          <div className="grid w-full gap-3 md:grid-cols-3">
+            <div className="flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm">
+              <Search className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+              <label htmlFor="job-search" className="sr-only">{t('backupJobList.searchDevice')}</label>
+              <input
+                id="job-search"
+                data-testid="backup-job-search"
+                className="w-full bg-transparent text-sm outline-hidden"
+                placeholder={t('backupJobList.searchDevice2')}
+                value={api.search}
+                onChange={(event) => api.setSearch(event.target.value)}
+              />
+            </div>
+            <div className="flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm">
+              <Filter className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+              <label htmlFor="job-status-filter" className="sr-only">{t('backupJobList.filterByStatus')}</label>
+              <select
+                id="job-status-filter"
+                data-testid="backup-job-status-filter"
+                className="w-full appearance-none bg-transparent text-sm outline-hidden"
+                value={api.cls ?? 'all'}
+                onChange={(event) => api.setClass(event.target.value === 'all' ? null : event.target.value)}
+              >
+                <option value="all">{t('backupJobList.allStatus')}</option>
+                <option value="running">{t('backupJobList.running')}</option>
+                <option value="failed">{t('backupJobList.failed')}</option>
+                <option value="checkpointed" data-testid="backup-job-filter-checkpointed">{t('seedJobs.checkpointed')}</option>
+                <option value="completed">{t('backupJobList.completed')}</option>
+                <option value="completed_with_errors">{t('backupJobList.completedWithErrors')}</option>
+                <option value="partial">{t('backupJobList.partial')}</option>
+                <option value="queued">{t('backupJobList.queued')}</option>
+                <option value="cancelled">{t('backupJobList.cancelled')}</option>
+              </select>
+            </div>
+            <div className="rounded-md border bg-background px-3 py-2 text-sm">
+              <label htmlFor="job-config-filter" className="sr-only">{t('backupJobList.filterByConfig')}</label>
+              <select
+                id="job-config-filter"
+                data-testid="backup-job-config-filter"
+                className="w-full appearance-none bg-transparent text-sm outline-hidden"
+                value={view.config || 'all'}
+                onChange={(event) => writeOwnHashKeys({ config: event.target.value === 'all' ? null : [event.target.value], page: null })}
+              >
+                <option value="all">{t('backupJobList.allConfigs')}</option>
+                {availableConfigs.map((config) => (
+                  <option key={config} value={config}>
+                    {config}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
+        states={{
+          empty: (
+            <p className="py-8 text-center text-sm text-muted-foreground">{t('backupJobList.noBackupJobsMatchYourFilters')}</p>
+          ),
+        }}
+        testId="backup-jobs"
+      />
+      {actionsElement}
+
+      <Drawer
+        open={!!openJob}
+        onClose={() => writeOwnHashKeys({ job: null })}
+        title={openJob ? t('backupJobList.jobDetailsTitle', { device: openJob.deviceName }) : ''}
+        width="max-w-2xl"
+        dataTestId="backup-job-details"
+      >
+        {openJob && loadingDetailsId === openJob.id && !details && (
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            {t('backupJobList.loadingBackupJobs')}
+          </div>
+        )}
+        {openJob && details && (() => {
+          const job = openJob;
+          const { isRunning, phase, waitLabel } = liveOf(job);
+          const detailNotes = splitReparseSkipNotice(translateSeedLog(cleanedJobLog(details.errorLog ?? details.warning), t));
+          const detailSkipped = isSkippedBackupMessage(job.status, detailNotes.diagnostic);
+          const detailText = detailSkipped && detailNotes.diagnostic
+            ? formatSkipReason(detailNotes.diagnostic, formatTime)
+            : detailNotes.diagnostic;
+          return (
+            <div className="text-sm">
+              <div className="grid gap-3 md:grid-cols-2">
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.created')}</p>
+                  <p className="mt-1 text-foreground">{formatTime(details.createdAt)}</p>
+                </div>
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.updated')}</p>
+                  <p className="mt-1 text-foreground">{formatTime(details.updatedAt)}</p>
+                </div>
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.files')}</p>
+                  <p className="mt-1 text-foreground">{details.fileCount ?? 0}</p>
+                </div>
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.snapshotId')}</p>
+                  <p className="mt-1 break-all text-foreground">{details.snapshotId ?? '--'}</p>
+                </div>
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.policyId')}</p>
+                  <p className="mt-1 break-all text-foreground">{details.policyId ?? '--'}</p>
+                </div>
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('backupJobList.featureLinkId')}</p>
+                  <p className="mt-1 break-all text-foreground">{details.featureLinkId ?? '--'}</p>
+                </div>
+              </div>
+              {phase && !waitLabel && <p className="mt-4 text-sm text-muted-foreground">{phase}</p>}
+              {waitLabel && (
+                <p data-testid="backup-job-writer-wait-detail" className="mt-4 text-sm text-muted-foreground">
+                  <span className="font-medium text-foreground">{waitLabel}.</span>{' '}
+                  {t('backupJobList.writerWaitExplain')}
+                </p>
+              )}
+              {details.dataAccounting && (
+                <BackupJobDataSummary
+                  accounting={details.dataAccounting}
+                  variant="detail"
+                  resumedAt={details.resumedAt}
+                  inFlight={isRunning || job.status === 'queued' || job.status === 'checkpointed'}
+                />
+              )}
+              {detailNotes.reparseSkipped && (
+                <ReparseSkipNotice summary={detailNotes.reparseSkipped} className="mt-4" />
+              )}
+              {(job.status === 'partial' || job.status === 'completed_with_errors') &&
+              (job.errorCount > 0 || detailNotes.diagnostic) ? (
+                // #5396: the failed-file information used to be
+                // indistinguishable from a generic "Error Log" label,
+                // which buried the one piece of data that actually
+                // matters for a restorable-but-degraded run.
+                <div
+                  data-testid="backup-job-files-not-backed-up"
+                  className="mt-4 rounded-md border border-warning/40 bg-warning/10 p-3"
+                >
+                  <p className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-warning">
+                    <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                    {t('backupJobList.filesNotBackedUp', { count: job.errorCount })}
+                  </p>
+                  {job.failureCategory && (
+                    <div className="mt-2">
+                      <BackupFailureCategoryBadge category={job.failureCategory} cause={job.failureCause} showHint />
+                    </div>
+                  )}
+                  <pre className="mt-2 whitespace-pre-wrap text-xs text-foreground">
+                    {detailNotes.diagnostic ?? 'No error log recorded.'}
+                  </pre>
+                </div>
+              ) : (
+                <div className="mt-4">
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    {detailSkipped
+                      ? t('failureCategory.skipped.label')
+                      : job.errorSeverity === 'warning' && detailText
+                        ? t('backupJobList.warningLabel')
+                        : t('backupJobList.errorLog')}
+                  </p>
+                  {job.failureCategory && (
+                    <div className="mt-1">
+                      <BackupFailureCategoryBadge category={job.failureCategory} cause={job.failureCause} skipped={detailSkipped} showHint />
+                    </div>
+                  )}
+                  <pre
+                    className={cn(
+                      'mt-1 whitespace-pre-wrap rounded-md border bg-background px-3 py-2 text-xs',
+                      job.errorSeverity === 'warning' && detailText ? 'border-warning/40 text-warning' : 'text-foreground'
                     )}
-                  </Fragment>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
+                  >
+                    {detailText ?? 'No error log recorded.'}
+                  </pre>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+      </Drawer>
     </div>
   );
+}
+
+interface JobsHashView {
+  search: string;
+  cls: string | null;
+  config: string;
+  job: string | null;
+}
+
+const EMPTY_VIEW: JobsHashView = { search: '', cls: null, config: '', job: null };
+
+function readJobsHashView(): JobsHashView {
+  const hash = window.location.hash;
+  const list = parseListHash(hash);
+  const { params } = parseHashGrammar(hash, []);
+  return {
+    search: list.search,
+    cls: list.cls,
+    config: params['config']?.join(',') ?? '',
+    job: params['job']?.[0] ?? null,
+  };
+}
+
+/**
+ * The page's own reading of the list's URL state (search and status are the
+ * list's keys; `config` and the open `job` are this page's). `replaceUrl`
+ * announces its rewrites with URL_CHANGE_EVENT, not `hashchange`.
+ */
+function useJobsHashView(): JobsHashView {
+  const [view, setView] = useState<JobsHashView>(EMPTY_VIEW);
+  useEffect(() => {
+    const apply = () => {
+      const next = readJobsHashView();
+      setView((prev) =>
+        prev.search === next.search && prev.cls === next.cls && prev.config === next.config && prev.job === next.job
+          ? prev
+          : next,
+      );
+    };
+    apply();
+    window.addEventListener('hashchange', apply);
+    window.addEventListener(URL_CHANGE_EVENT, apply);
+    return () => {
+      window.removeEventListener('hashchange', apply);
+      window.removeEventListener(URL_CHANGE_EVENT, apply);
+    };
+  }, []);
+  return view;
+}
+
+/** Rewrites only this page's own hash keys (null removes one); the list's keys stay. */
+function writeOwnHashKeys(owned: Record<string, string[] | null>): void {
+  replaceUrl(`${window.location.pathname}${window.location.search}${writeHashKeys(window.location.hash, owned, [])}`);
 }
