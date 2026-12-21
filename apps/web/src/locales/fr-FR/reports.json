@@ -485,7 +485,11 @@
         "adminsWithoutMfa": "Administrateurs sans MFA",
         "mfaUnknown": "État MFA inconnu",
         "dormant": "Comptes dormants"
-      }
+      },
+      "deviceGroup": "Groupe d'appareils : {{name}}",
+      "deviceGroupEvaluated": "Membres évalués le {{date}}",
+      "deviceGroupPending": "Évaluation en attente",
+      "deviceGroupStatic": "Groupe statique"
     },
     "reportsList": {
       "actions": {
@@ -717,14 +721,6 @@
               "iso27001": "ISO 27001"
             }
           },
-          "scope": {
-            "label": "Portée de couverture",
-            "options": {
-              "all_devices": "Tous les appareils",
-              "by_group": "Par groupe d’appareils",
-              "by_site": "Par site"
-            }
-          },
           "scoring": {
             "label": "Méthode de notation",
             "options": {
@@ -810,7 +806,6 @@
       "dataSourceSummary": "{{label}} : {{value}}",
       "dayOfMonth": "Jour du mois",
       "dayOfWeek": "Jour de la semaine",
-      "deviceFilterDescription": "Étendez ce rapport aux appareils correspondant au filtre ci-dessous.",
       "emailDistributionList": "Liste de distribution par e-mail",
       "errors": {
         "generatePreview": "Impossible de générer une prévisualisation",
@@ -900,10 +895,6 @@
         "reportName": "Nom du rapport",
         "saveAsTemplate": "Enregistrer comme modèle",
         "templateName": "Nom du modèle"
-      },
-      "filterModes": {
-        "deviceFilter": "Filtre de dispositif",
-        "recordFilters": "Filtres d’enregistrement"
       },
       "filterOperators": {
         "contains": "Contient",
@@ -1061,6 +1052,11 @@
         "logic": "Logique de filtre",
         "field": "Champ de filtre",
         "operator": "Opérateur de filtre"
+      },
+      "deviceScope": {
+        "description": "Limitez ce rapport aux membres d'un ou plusieurs groupes d'appareils. Il se combine avec tout autre filtre de ce rapport.",
+        "seriesDescription": "Groupes d'appareils à l'échelle du partenaire uniquement. Le rapport de chaque organisation couvre les membres du groupe dans cette organisation.",
+        "title": "Groupe d'appareils"
       }
     },
     "reportTemplates": {

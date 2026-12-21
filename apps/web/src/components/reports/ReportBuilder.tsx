@@ -31,11 +31,8 @@ import { useOrgStore } from '../../stores/orgStore';
 import { OrgPickerField, useReportTargetOrg } from './OrgPickerField';
 import { runAction, ActionError } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
-import type { FilterConditionGroup } from '@breeze/shared';
-import { FilterBuilder, DEFAULT_FILTER_FIELDS } from '../filters/FilterBuilder';
 import { FilterSelect } from '../shared/FilterSelect';
-import { FilterPreview } from '../filters/FilterPreview';
-import { useFilterPreview } from '../../hooks/useFilterPreview';
+import { ReportDeviceScopeField, reportTypeHasGroupScope } from './ReportDeviceScopeField';
 import { useTranslation } from 'react-i18next';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { isBusinessReportType } from './businessReportAccess';
@@ -194,6 +191,21 @@ const reportTypeOptions: { value: BuilderReportType; label: string; description:
     icon: Activity
   }
 ];
+
+/** The group ids stored under a report's `filters.groupIds` (#13138). */
+function storedGroupIds(filters: unknown): string[] {
+  if (!filters || typeof filters !== 'object' || Array.isArray(filters)) return [];
+  const raw = (filters as Record<string, unknown>).groupIds;
+  return Array.isArray(raw) ? raw.filter((id): id is string => typeof id === 'string') : [];
+}
+
+/** `filters` with `groupIds` replaced by the report's current scope (omitted when empty). */
+function withGroupScope(filters: unknown, groupIds: readonly string[]): Record<string, unknown> {
+  const rest: Record<string, unknown> =
+    filters && typeof filters === 'object' && !Array.isArray(filters) ? { ...(filters as Record<string, unknown>) } : {};
+  delete rest.groupIds;
+  return groupIds.length > 0 ? { ...rest, groupIds: [...groupIds] } : rest;
+}
 
 const builderToLegacyType: Record<BuilderReportType, LegacyReportType> = {
   devices: 'device_inventory',
@@ -467,16 +479,6 @@ const dataSourceFieldsByType: Record<BuilderReportType, DataSourceField[]> = {
       ]
     },
     {
-      id: 'scope',
-      label: 'Coverage scope',
-      type: 'select',
-      options: [
-        { value: 'all_devices', label: 'All devices' },
-        { value: 'by_site', label: 'By site' },
-        { value: 'by_group', label: 'By device group' }
-      ]
-    },
-    {
       id: 'includeExceptions',
       label: 'Include exceptions',
       type: 'toggle'
@@ -546,7 +548,6 @@ const dataSourceDefaultsByType: Record<BuilderReportType, Record<string, string 
   compliance: {
     policySet: 'cis',
     scoring: 'weighted',
-    scope: 'all_devices',
     includeExceptions: true
   },
   activity: {
@@ -928,15 +929,11 @@ export default function ReportBuilder({
   const [livePreviewSummary, setLivePreviewSummary] = useState<PreviewSummary>(null);
   const [livePreviewLoading, setLivePreviewLoading] = useState(false);
   const [livePreviewError, setLivePreviewError] = useState<string>();
-  const [filterMode, setFilterMode] = useState<'simple' | 'advanced'>('simple');
-  const [deviceFilter, setDeviceFilter] = useState<FilterConditionGroup>({
-    operator: 'AND',
-    conditions: []
-  });
   const previewRequestIdRef = useRef(0);
-  const { preview: deviceFilterPreview, loading: deviceFilterPreviewLoading } = useFilterPreview(deviceFilter, {
-    enabled: filterMode === 'advanced' && deviceFilter.conditions.length > 0
-  });
+  // Device groups the report is scoped to (#13138): config.filters.groupIds.
+  const [groupIds, setGroupIds] = useState<string[]>(() => storedGroupIds(defaultValues?.filters));
+  // Partner-wide ids stored on a series that the picker no longer lists.
+  const [unavailableGroupIds, setUnavailableGroupIds] = useState<string[]>([]);
 
   useEffect(() => {
     if (!defaultValues || defaultsAppliedRef.current) return;
@@ -996,14 +993,20 @@ export default function ReportBuilder({
     });
   }, [contactsOrgId, reportId, schedule, contactRecipientsRefused, stableT]);
 
+  // Group scope applies only to the report types whose generator reads it. A
+  // series drops the ids the partner picker does not list (organization groups).
+  const scopeReportType = ownOptionsFormType && defaultValues?.type ? defaultValues.type : builderToLegacyType[builderType];
+  const groupScopeApplies = reportTypeHasGroupScope(scopeReportType) && !partnerOwned;
+  const effectiveGroupIds = useMemo(
+    () => (!groupScopeApplies ? [] : seriesMode ? groupIds.filter((id) => !unavailableGroupIds.includes(id)) : groupIds),
+    [groupScopeApplies, seriesMode, groupIds, unavailableGroupIds]
+  );
+
   const fieldDefinitions = fieldDefinitionsByType[builderType];
   // Series mode (spec §3.7): nothing that names one org's sites/devices/groups.
   const conditionFieldDefinitions = seriesMode
     ? fieldDefinitions.filter((field) => !ORG_SPECIFIC_CONDITION_FIELDS.has(field.id))
     : fieldDefinitions;
-  useEffect(() => {
-    if (seriesMode) setFilterMode('simple');
-  }, [seriesMode]);
   const dataSourceFields = dataSourceFieldsByType[builderType];
   const numericFields = useMemo(
     () => fieldDefinitions.filter(field => field.dataType === 'number'),
@@ -1097,6 +1100,9 @@ export default function ReportBuilder({
           inheritedFilters[key] = [...currentValues, value];
         };
 
+        delete inheritedFilters.groupIds;
+        if (effectiveGroupIds.length > 0) inheritedFilters.groupIds = [...effectiveGroupIds];
+
         if (builderType === 'devices') {
           const platform = String(dataSource.platform ?? '');
           if (platform === 'windows' || platform === 'macos' || platform === 'linux') {
@@ -1187,53 +1193,17 @@ export default function ReportBuilder({
       mounted = false;
       window.clearTimeout(timer);
     };
-  }, [builderType, targetOrgId, orgMissing, previewOrgPending, dataSource, defaultValues?.dateRange, defaultValues?.filters, exportFormats, filterConditions, mode, ownOptionsFormType, stableT]);
+  }, [builderType, targetOrgId, orgMissing, previewOrgPending, dataSource, defaultValues?.dateRange, defaultValues?.filters, effectiveGroupIds, exportFormats, filterConditions, mode, ownOptionsFormType, stableT]);
 
   const normalizedPreviewRows = useMemo(
     () => livePreviewRows.map(row => normalizePreviewRow(builderType, row)),
     [builderType, livePreviewRows]
   );
 
-  const advancedHostnameFilter = useMemo(() => {
-    if (filterMode !== 'advanced' || deviceFilter.conditions.length === 0 || !deviceFilterPreview) {
-      return null;
-    }
-    return new Set(deviceFilterPreview.devices.map(device => device.hostname.toLowerCase()));
-  }, [deviceFilter.conditions.length, deviceFilterPreview, filterMode]);
-
-  const filteredRows = useMemo(() => {
-    if (normalizedPreviewRows.length === 0) return [];
-
-    const enforceAdvanced =
-      filterMode === 'advanced' && deviceFilter.conditions.length > 0 && !deviceFilterPreviewLoading;
-
-    return normalizedPreviewRows.filter(row => {
-      if (!rowMatchesSimpleFilters(row, filterConditions)) {
-        return false;
-      }
-
-      if (!enforceAdvanced) {
-        return true;
-      }
-
-      if (!advancedHostnameFilter || advancedHostnameFilter.size === 0) {
-        return false;
-      }
-
-      const candidates = [row.hostname, row.device, row.deviceHostname, row.displayName]
-        .filter((value): value is string => typeof value === 'string')
-        .map(value => value.toLowerCase());
-
-      return candidates.some(candidate => advancedHostnameFilter.has(candidate));
-    });
-  }, [
-    advancedHostnameFilter,
-    deviceFilter.conditions.length,
-    deviceFilterPreviewLoading,
-    filterConditions,
-    filterMode,
-    normalizedPreviewRows
-  ]);
+  const filteredRows = useMemo(
+    () => normalizedPreviewRows.filter(row => rowMatchesSimpleFilters(row, filterConditions)),
+    [filterConditions, normalizedPreviewRows]
+  );
 
   const groupedRows = useMemo(() => {
     if (!groupBy) return [];
@@ -1532,7 +1502,7 @@ export default function ReportBuilder({
       emailRecipients,
       saveTemplate,
       templateName: saveTemplate ? templateName : undefined,
-      filters: defaultValues?.filters,
+      filters: groupScopeApplies ? withGroupScope(defaultValues?.filters, effectiveGroupIds) : defaultValues?.filters,
       dateRange: defaultValues?.dateRange
     };
   };
@@ -1574,7 +1544,7 @@ export default function ReportBuilder({
       setError(t('reports.series.schedule.required'));
       return;
     }
-    const config = stripSeriesConfig(payload.config);
+    const config = stripSeriesConfig(payload.config, { partnerGroupIds: new Set(effectiveGroupIds) });
     const targets = { targetMode: covers.targetMode, orgIds: covers.orgIds };
     setSaving(true);
     try {
@@ -1702,7 +1672,8 @@ export default function ReportBuilder({
             emailRecipients,
             saveTemplate,
             templateName: saveTemplate ? templateName : undefined,
-            legacyFilters: defaultValues?.filters,
+            legacyFilters: defaultValues?.filters ? withGroupScope(defaultValues.filters, []) : defaultValues?.filters,
+            ...(groupScopeApplies ? { filters: withGroupScope(defaultValues?.filters, effectiveGroupIds) } : {}),
             dateRange: defaultValues?.dateRange
           }
     };
@@ -2212,6 +2183,19 @@ export default function ReportBuilder({
           </div>
         </div>
 
+        {groupScopeApplies && (
+          <div className="rounded-lg border bg-card p-6 shadow-xs">
+            <ReportDeviceScopeField
+              orgId={targetOrgId}
+              series={seriesMode}
+              value={groupIds}
+              onChange={setGroupIds}
+              reportType={scopeReportType}
+              onUnavailableGroupsChange={setUnavailableGroupIds}
+            />
+          </div>
+        )}
+
         <div className="rounded-lg border bg-card p-6 shadow-xs space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -2221,31 +2205,6 @@ export default function ReportBuilder({
                 <p className="text-xs text-muted-foreground">{t('reports.reportBuilder.sections.filters.description')}</p>
               </div>
             </div>
-            <div className="flex rounded-md border">
-              <button
-                type="button"
-                onClick={() => setFilterMode('simple')}
-                className={cn(
-                  'px-3 py-1.5 text-xs font-medium rounded-l-md transition',
-                  filterMode === 'simple' ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'
-                )}
-              >
-                {t('reports.reportBuilder.filterModes.recordFilters')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setFilterMode('advanced')}
-                data-testid="report-builder-filter-mode-advanced"
-                disabled={seriesMode}
-                className={cn(
-                  'px-3 py-1.5 text-xs font-medium rounded-r-md transition disabled:opacity-50',
-                  filterMode === 'advanced' ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'
-                )}
-              >
-                <Filter className="h-3 w-3 inline mr-1" />
-                {t('reports.reportBuilder.filterModes.deviceFilter')}
-              </button>
-            </div>
           </div>
           {seriesMode && (
             <p data-testid="series-filters-disabled-note" role="status" className="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
@@ -2253,8 +2212,7 @@ export default function ReportBuilder({
             </p>
           )}
 
-          {filterMode === 'simple' ? (
-            <>
+          <>
               {filterConditions.length === 0 ? (
                 <div className="rounded-md border border-dashed p-4 text-xs text-muted-foreground">
                   {t('reports.reportBuilder.noFilters')}
@@ -2328,27 +2286,7 @@ export default function ReportBuilder({
                 <Plus className="h-3 w-3" />
                 {t('reports.reportBuilder.addCondition')}
               </button>
-            </>
-          ) : (
-            <div className="space-y-4">
-              <p className="text-xs text-muted-foreground">
-                {t('reports.reportBuilder.deviceFilterDescription')}
-              </p>
-              <FilterBuilder
-                value={deviceFilter}
-                onChange={setDeviceFilter}
-                filterFields={DEFAULT_FILTER_FIELDS}
-              />
-              {deviceFilter.conditions.length > 0 && (
-                <FilterPreview
-                  preview={deviceFilterPreview}
-                  loading={deviceFilterPreviewLoading}
-                  error={null}
-                  onRefresh={() => setDeviceFilter({ ...deviceFilter })}
-                />
-              )}
-            </div>
-          )}
+          </>
         </div>
 
         <div className="rounded-lg border bg-card p-6 shadow-xs space-y-4">

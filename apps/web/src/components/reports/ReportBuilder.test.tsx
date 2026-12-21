@@ -21,6 +21,17 @@ vi.mock('../../stores/auth', () => ({
   ),
 }));
 
+// The picker has its own tests; here a stub records its props and emits ids.
+vi.mock('./ReportDeviceScopeField', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./ReportDeviceScopeField')>()),
+  ReportDeviceScopeField: (props: { orgId: string | null; series: boolean; value: string[]; onChange: (ids: string[]) => void; onUnavailableGroupsChange?: (ids: string[]) => void }) => (
+    <div data-testid="report-device-scope" data-series={String(props.series)} data-org={props.orgId ?? ''} data-value={props.value.join(',')}>
+      <button type="button" data-testid="stub-pick-groups" onClick={() => props.onChange(['11111111-1111-4111-8111-111111111111'])} />
+      <button type="button" data-testid="stub-mark-unavailable" onClick={() => props.onUnavailableGroupsChange?.(['11111111-1111-4111-8111-111111111111'])} />
+    </div>
+  ),
+}));
+
 vi.mock('../shared/Toast', () => ({
   showToast: vi.fn()
 }));
@@ -968,5 +979,90 @@ describe('ReportBuilder submit config keys (#9265)', () => {
     const config = putConfig();
     expect(config).toMatchObject({ builderType: 'devices' });
     for (const key of ['dataSource', 'columns', 'aggregation']) expect(config).toHaveProperty(key);
+  });
+});
+
+describe('ReportBuilder device group scope (#13138)', () => {
+  const GROUP = '11111111-1111-4111-8111-111111111111';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useOrgStore.setState({ currentOrgId: 'org-1' });
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: { id: 'report-1', rows: [] } }));
+  });
+
+  afterEach(() => {
+    useOrgStore.setState({ currentOrgId: null });
+  });
+
+  const previewBody = () => {
+    const calls = fetchWithAuthMock.mock.calls.filter(([url]) => url === '/reports/generate');
+    return JSON.parse(String((calls[calls.length - 1][1] as RequestInit).body)) as { config: { filters?: Record<string, unknown> } };
+  };
+
+  it('saved config carries filters.groupIds merged with existing filters', async () => {
+    render(
+      <ReportBuilder
+        mode="edit"
+        reportId="report-1"
+        defaultValues={{ name: 'Fleet', type: 'device_inventory', filters: { osTypes: ['windows'] } }}
+      />
+    );
+    fireEvent.click(await screen.findByTestId('stub-pick-groups'));
+    fireEvent.click(await screen.findByTestId('report-builder-submit'));
+    await waitFor(() => {
+      const put = fetchWithAuthMock.mock.calls.find(([url, init]) => url === '/reports/report-1' && (init as RequestInit)?.method === 'PUT');
+      expect(put).toBeDefined();
+      const { config } = JSON.parse(String((put![1] as RequestInit).body)) as { config: Record<string, unknown> };
+      expect(config.filters).toEqual({ osTypes: ['windows'], groupIds: [GROUP] });
+      expect(config.legacyFilters).toEqual({ osTypes: ['windows'] });
+    });
+  });
+
+  it('removing every group drops a stored filters.groupIds', async () => {
+    render(
+      <ReportBuilder
+        mode="edit"
+        reportId="report-1"
+        baseConfig={{ filters: { groupIds: [GROUP], osTypes: ['linux'] } }}
+        defaultValues={{ name: 'Fleet', type: 'device_inventory', filters: { groupIds: [GROUP], osTypes: ['linux'] } }}
+      />
+    );
+    expect((await screen.findByTestId('report-device-scope')).dataset.value).toBe(GROUP);
+    fireEvent.click(await screen.findByTestId('report-builder-submit'));
+    await waitFor(() => {
+      const put = fetchWithAuthMock.mock.calls.find(([url, init]) => url === '/reports/report-1' && (init as RequestInit)?.method === 'PUT');
+      expect(put).toBeDefined();
+    });
+    // The stored group is restored into the picker and saved back unchanged.
+    const put = fetchWithAuthMock.mock.calls.find(([url, init]) => url === '/reports/report-1' && (init as RequestInit)?.method === 'PUT')!;
+    const { config } = JSON.parse(String((put[1] as RequestInit).body)) as { config: { filters: Record<string, unknown> } };
+    expect(config.filters).toEqual({ osTypes: ['linux'], groupIds: [GROUP] });
+  });
+
+  it('live preview request carries filters.groupIds', async () => {
+    render(<ReportBuilder mode="builder" />);
+    fireEvent.click(await screen.findByTestId('stub-pick-groups'));
+    await waitFor(() => {
+      expect(previewBody().config.filters?.groupIds).toEqual([GROUP]);
+    });
+  });
+
+  it('offers no group scope for a type that cannot use it', async () => {
+    render(<ReportBuilder mode="builder" defaultValues={{ type: 'alert_summary' }} />);
+    await screen.findByTestId('report-builder-submit');
+    expect(screen.queryByTestId('report-device-scope')).toBeNull();
+  });
+
+  it('has no Coverage scope select and no Device filter tab', async () => {
+    render(<ReportBuilder mode="builder" defaultValues={{ type: 'compliance' }} />);
+    await screen.findByTestId('report-builder-submit');
+    // Compliance has no scope select at all (a label would render as text or as its key path).
+    expect(screen.getByRole('combobox', { name: /scoring/i })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: /scope/i })).toBeNull();
+    expect(screen.queryByText(/coverage scope/i)).toBeNull();
+    expect(screen.queryByRole('option', { name: 'By device group' })).toBeNull();
+    expect(screen.queryByTestId('report-builder-filter-mode-advanced')).toBeNull();
+    expect(screen.queryByText('Device Filter')).toBeNull();
   });
 });
