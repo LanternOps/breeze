@@ -529,6 +529,10 @@ describe('POST /software-inventory/remove (real routes)', () => {
     const body = await res.json() as { runs: Array<{ orgId: string; queued: number }> };
     expect(new Set(body.runs.map((r) => r.orgId))).toEqual(new Set([env.organization.id, second.id]));
     expect(body.runs.every((r) => r.queued === 1)).toBe(true);
+    // Without keep removing no run names a list (#14781).
+    for (const orgId of [env.organization.id, second.id]) {
+      expect(await runRows(orgId)).toEqual([expect.objectContaining({ keepRemoving: false, policyId: null })]);
+    }
     // No reported version: one command without a version.
     const commands = await uninstallCommands([a, b]);
     expect(commands.every((c) => !('version' in (c.payload as Record<string, unknown>)))).toBe(true);
