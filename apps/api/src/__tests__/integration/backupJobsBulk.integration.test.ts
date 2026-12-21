@@ -282,6 +282,6 @@ describe('backup jobs bulk cancel outcomes', () => {
     expect(auditedWhileHeld).toEqual([{ resourceId: first }]);
     expect(body.results).toEqual([{ id: first, outcome: 'succeeded' }, { id: held, outcome: 'failed' }]);
     expect(await statuses([first, held])).toEqual({ [first]: 'cancelled', [held]: 'pending' });
-    expect((await cancelAudits([first, held], 2)).map((row) => row.resourceId)).toEqual([first]);
+    expect((await cancelAudits([first, held], 1)).map((row) => row.resourceId)).toEqual([first]);
   });
 });

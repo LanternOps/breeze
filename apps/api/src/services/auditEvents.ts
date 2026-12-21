@@ -253,7 +253,7 @@ export function writeRouteAudit(c: AuthContext, event: RouteAuditInput): void {
 
 /**
  * `writeRouteAudit` that resolves once the first insert attempt has settled
- * (never rejects: a failed write goes to the retry queue). For a caller that
+ * (a failed insert does not reject: it goes to the retry queue). For a caller that
  * must not move on before the row is in, such as a bulk route writing each
  * item's audit as that item commits (#14729).
  */

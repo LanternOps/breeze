@@ -501,6 +501,22 @@ describe('POST /backup/jobs/bulk per job', () => {
     }
   });
 
+  it('#14729: waits for each job\'s audit write to finish before the next job starts', async () => {
+    addJob(1, 'pending');
+    addJob(2, 'pending');
+    const order: string[] = [];
+    h.removeQueuedBackupDispatch.mockImplementation(async (jobId: string) => { order.push(`cancel:${jobId}`); return true; });
+    h.writeRouteAudit.mockImplementation(async (_c: unknown, event: { resourceId: string }) => {
+      // A slow insert: the next job must still wait for it.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      order.push(`audited:${event.resourceId}`);
+    });
+
+    await post({ action: 'cancel', ids: [id(1), id(2)] });
+
+    expect(order).toEqual([`cancel:${id(1)}`, `audited:${id(1)}`, `cancel:${id(2)}`, `audited:${id(2)}`]);
+  });
+
   it('#14729: an audit write that throws is logged and the job stays succeeded; the next job is still cancelled and audited', async () => {
     addJob(1, 'pending');
     addJob(2, 'pending');

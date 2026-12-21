@@ -78,20 +78,28 @@ export async function holdItemMidway<T>(
 
   let pending: Promise<T> | undefined;
   try {
-    await lockTaken;
+    // A holder that fails before it takes the lock fails the test with its own error.
+    const holderEndedFirst = holder.then(() => { throw new Error('the lock holder ended before taking the lock'); });
+    holderEndedFirst.catch(() => undefined); // it settles after the release too; only the race reads it
+    await Promise.race([lockTaken, holderEndedFirst]);
     pending = request();
     // A request that settles without ever reaching the held item fails here
     // with its own result rather than as a timeout.
-    await Promise.race([
-      waitForAdvisoryWaiter(lockKey),
-      pending.then((value) => { throw new Error(`the request finished before the held item ran: ${JSON.stringify(value)}`); }),
-    ]);
+    const requestEndedFirst = pending.then((value) => {
+      throw new Error(`the request finished before the held item ran: ${JSON.stringify(value)}`);
+    });
+    requestEndedFirst.catch(() => undefined); // it settles after the release too; only the race reads it
+    await Promise.race([waitForAdvisoryWaiter(lockKey), requestEndedFirst]);
     await whileHeld();
   } finally {
     release();
-    await holder;
-    if (pending) await pending.catch(() => undefined);
-    await dropTrigger(opts.table, name);
+    // The trigger is dropped whatever the holder or the request did.
+    try {
+      await holder.catch((err) => { console.error('[bulkAuditTiming] lock holder failed:', err); });
+      if (pending) await pending.catch(() => undefined);
+    } finally {
+      await dropTrigger(opts.table, name);
+    }
   }
   return pending;
 }
