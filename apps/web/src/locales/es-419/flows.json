@@ -33,7 +33,10 @@
       "ALREADY_ENABLED": "Ya está habilitado",
       "NOT_ENABLED": "No está habilitado",
       "FLOW_HAS_HISTORY": "Se publicó o se movió desde un trabajo",
-      "VALIDATION_FAILED": "Necesita cambios antes de poder habilitarse"
+      "VALIDATION_FAILED": "Necesita cambios antes de poder habilitarse",
+      "DELEGATION_SCOPE_RESTRICTED": "Tu acceso está limitado a algunos sitios",
+      "SLUG_UNAVAILABLE": "Ya se usa un flujo con este nombre",
+      "CONVERSION_NOT_SWITCHED": "El trabajo de origen no está activado"
     }
   },
   "status": {

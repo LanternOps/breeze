@@ -33,7 +33,10 @@
       "ALREADY_ENABLED": "Bereits aktiviert",
       "NOT_ENABLED": "Nicht aktiviert",
       "FLOW_HAS_HISTORY": "Wurde veröffentlicht oder aus einem Job übernommen",
-      "VALIDATION_FAILED": "Braucht Änderungen, bevor er aktiviert werden kann"
+      "VALIDATION_FAILED": "Braucht Änderungen, bevor er aktiviert werden kann",
+      "DELEGATION_SCOPE_RESTRICTED": "Ihr Zugriff ist auf einige Standorte beschränkt",
+      "SLUG_UNAVAILABLE": "Ein Flow mit diesem Namen wird bereits verwendet",
+      "CONVERSION_NOT_SWITCHED": "Der ursprüngliche Job ist nicht umgeschaltet"
     }
   },
   "status": {

@@ -97,6 +97,48 @@ describe('useFlowListActions', () => {
     expect(arg.detail).toMatch(/changed since the list loaded/i);
   });
 
+  it.each([
+    ['DELEGATION_SCOPE_RESTRICTED', /limited to some sites/i],
+    ['SLUG_UNAVAILABLE', /name is already used/i],
+    ['CONVERSION_NOT_SWITCHED', /not switched/i],
+  ])('a %s item is named in the toast', async (code, words) => {
+    fetchWithAuth.mockResolvedValue(
+      bulkAnswer({ total: 2, succeeded: 1, skipped: 1, skippedReasons: { [code]: 1 } }),
+    );
+    const { get } = setup();
+    await act(async () => {
+      await get('enable').run({ mode: 'ids', ids: ['a', 'c'], facts: [] });
+    });
+    const arg = toast.mock.calls[0]![0];
+    expect(arg.type).toBe('warning');
+    expect(arg.detail).toMatch(words);
+  });
+
+  it('an unchanged flow is reported as already in that state, not as a success', async () => {
+    fetchWithAuth.mockResolvedValue(
+      bulkAnswer({ total: 1, succeeded: 0, unchanged: 1, skippedReasons: { ALREADY_ENABLED: 1 } }),
+    );
+    const { get } = setup();
+    await act(async () => {
+      await get('enable').run({ mode: 'ids', ids: ['a'], facts: [] });
+    });
+    expect(toast.mock.calls.some(([a]) => a.type === 'success')).toBe(false);
+  });
+
+  it('the request-level 403 for a non-interactive session toasts a clear error, never a success', async () => {
+    fetchWithAuth.mockResolvedValue(
+      new Response(JSON.stringify({ error: 'interactive_session_required' }), { status: 403 }),
+    );
+    const { get, refresh } = setup();
+    await act(async () => {
+      await get('enable').run({ mode: 'ids', ids: ['a'], facts: [] });
+    });
+    const types = toast.mock.calls.map(([a]) => a.type);
+    expect(types).toEqual(['error']);
+    expect(toast.mock.calls[0]![0].message).toMatch(/signed-in browser session/i);
+    expect(refresh).toHaveBeenCalled();
+  });
+
   it('Open is a row action that goes to the flow page; Enable and Disable are row and bulk', () => {
     const { get } = setup();
     expect(get('open').surfaces).toEqual(['row']);

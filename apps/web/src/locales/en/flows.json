@@ -33,7 +33,10 @@
       "ALREADY_ENABLED": "Already enabled",
       "NOT_ENABLED": "Not enabled",
       "FLOW_HAS_HISTORY": "Was published or moved from a Job",
-      "VALIDATION_FAILED": "Needs changes before it can be enabled"
+      "VALIDATION_FAILED": "Needs changes before it can be enabled",
+      "DELEGATION_SCOPE_RESTRICTED": "Your access is limited to some sites",
+      "SLUG_UNAVAILABLE": "A flow with this name is already used",
+      "CONVERSION_NOT_SWITCHED": "The job it came from is not switched"
     }
   },
   "status": {

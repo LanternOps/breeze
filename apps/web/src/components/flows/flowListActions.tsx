@@ -30,6 +30,9 @@ function codeLabels(t: Translate): Record<FlowBulkCode, string> {
     NOT_ENABLED: t('bulk.codes.NOT_ENABLED'),
     FLOW_HAS_HISTORY: t('bulk.codes.FLOW_HAS_HISTORY'),
     VALIDATION_FAILED: t('bulk.codes.VALIDATION_FAILED'),
+    DELEGATION_SCOPE_RESTRICTED: t('bulk.codes.DELEGATION_SCOPE_RESTRICTED'),
+    SLUG_UNAVAILABLE: t('bulk.codes.SLUG_UNAVAILABLE'),
+    CONVERSION_NOT_SWITCHED: t('bulk.codes.CONVERSION_NOT_SWITCHED'),
   };
 }
 
@@ -73,6 +76,8 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
         const result = await runAction<BulkItemsResult<string, FlowBulkCode>>({
           request: () => fetchWithAuth('/flows/bulk', { method: 'POST', body: JSON.stringify({ action, items }) }),
           errorFallback: t('bulk.failed'),
+          // Enable is refused once for the whole request when the session is not a person's.
+          friendly: (code) => (code === 'interactive_session_required' ? t('enable.interactiveRequired') : undefined),
           parseSuccess: parseResult,
         });
         showBulkResult(result, codeLabels(t));

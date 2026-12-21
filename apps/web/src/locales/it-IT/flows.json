@@ -33,7 +33,10 @@
       "ALREADY_ENABLED": "Già abilitato",
       "NOT_ENABLED": "Non abilitato",
       "FLOW_HAS_HISTORY": "È stato pubblicato o spostato da un job",
-      "VALIDATION_FAILED": "Richiede modifiche prima di poter essere abilitato"
+      "VALIDATION_FAILED": "Richiede modifiche prima di poter essere abilitato",
+      "DELEGATION_SCOPE_RESTRICTED": "Il tuo accesso è limitato ad alcune sedi",
+      "SLUG_UNAVAILABLE": "Esiste già un flusso con questo nome",
+      "CONVERSION_NOT_SWITCHED": "Il job di origine non è stato commutato"
     }
   },
   "status": {

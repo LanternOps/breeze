@@ -33,7 +33,10 @@
       "ALREADY_ENABLED": "Já ativado",
       "NOT_ENABLED": "Não ativado",
       "FLOW_HAS_HISTORY": "Foi publicado ou movido de um job",
-      "VALIDATION_FAILED": "Precisa de ajustes antes de poder ser ativado"
+      "VALIDATION_FAILED": "Precisa de ajustes antes de poder ser ativado",
+      "DELEGATION_SCOPE_RESTRICTED": "Seu acesso é limitado a alguns sites",
+      "SLUG_UNAVAILABLE": "Já existe um fluxo com este nome",
+      "CONVERSION_NOT_SWITCHED": "O job de origem não foi alternado"
     }
   },
   "status": {

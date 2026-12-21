@@ -33,7 +33,10 @@
       "ALREADY_ENABLED": "Zaten etkin",
       "NOT_ENABLED": "Etkin değil",
       "FLOW_HAS_HISTORY": "Yayımlandı veya bir işten taşındı",
-      "VALIDATION_FAILED": "Etkinleştirilmeden önce düzeltme gerekiyor"
+      "VALIDATION_FAILED": "Etkinleştirilmeden önce düzeltme gerekiyor",
+      "DELEGATION_SCOPE_RESTRICTED": "Erişiminiz bazı sitelerle sınırlı",
+      "SLUG_UNAVAILABLE": "Bu adla bir akış zaten kullanılıyor",
+      "CONVERSION_NOT_SWITCHED": "Kaynak iş geçirilmemiş"
     }
   },
   "status": {
