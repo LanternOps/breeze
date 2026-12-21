@@ -1376,6 +1376,11 @@
     "activeFilters": "Aktive Filter:"
   },
   "deviceGroupsPage": {
+    "dashboard": {
+      "show": "Im Dashboard anzeigen",
+      "remove": "Aus dem Dashboard entfernen",
+      "limit": "Ihr Dashboard zeigt bis zu {{count}} Gerätegruppen an. Entfernen Sie zuerst eine."
+    },
     "viewDevices": "Geräte anzeigen",
     "failedToFetchDeviceGroups": "Gerätegruppen konnten nicht abgerufen werden",
     "windows": "Fenster",
@@ -5612,6 +5617,10 @@
     }
   },
   "deviceGroupMenu": {
+    "dashboard": {
+      "show": "Im Dashboard anzeigen",
+      "remove": "Aus dem Dashboard entfernen"
+    },
     "trigger": "Gruppen",
     "title": "Gerätegruppen",
     "showing": "Angezeigt",

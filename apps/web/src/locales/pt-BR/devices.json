@@ -1376,6 +1376,11 @@
     "activeFilters": "Filtros ativos:"
   },
   "deviceGroupsPage": {
+    "dashboard": {
+      "show": "Mostrar no painel",
+      "remove": "Remover do painel",
+      "limit": "Seu painel mostra até {{count}} grupos de dispositivos. Remova um primeiro."
+    },
     "viewDevices": "Ver dispositivos",
     "failedToFetchDeviceGroups": "Falha ao buscar grupos de dispositivos",
     "windows": "windows",
@@ -5612,6 +5617,10 @@
     }
   },
   "deviceGroupMenu": {
+    "dashboard": {
+      "show": "Mostrar no painel",
+      "remove": "Remover do painel"
+    },
     "trigger": "Grupos",
     "title": "Grupos de dispositivos",
     "showing": "Exibindo",

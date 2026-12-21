@@ -354,6 +354,17 @@
         "page": "Página"
       }
     },
+    "groups": {
+      "title": "Grupos de dispositivos",
+      "empty": "Mostre aqui os grupos de dispositivos que você acompanha.",
+      "emptyAction": "Abrir Grupos de dispositivos",
+      "remove": "Remover do painel",
+      "otherOrgs_one": "Mais {{count}} em outras organizações",
+      "otherOrgs_other": "Mais {{count}} em outras organizações",
+      "evaluated": "Avaliado {{time}}",
+      "loadFailed": "Não foi possível carregar a contagem de dispositivos desses grupos.",
+      "saveFailed": "Não foi possível atualizar seu painel."
+    },
     "alerts": {
       "title": "Alertas recentes",
       "viewAll": "Ver todos",

@@ -1376,6 +1376,11 @@
     "activeFilters": "Filtri attivi:"
   },
   "deviceGroupsPage": {
+    "dashboard": {
+      "show": "Mostra nella dashboard",
+      "remove": "Rimuovi dalla dashboard",
+      "limit": "La dashboard mostra fino a {{count}} gruppi di dispositivi. Rimuovine prima uno."
+    },
     "viewDevices": "Visualizza dispositivi",
     "failedToFetchDeviceGroups": "Impossibile recuperare i gruppi di dispositivi",
     "windows": "windows",
@@ -5612,6 +5617,10 @@
     }
   },
   "deviceGroupMenu": {
+    "dashboard": {
+      "show": "Mostra nella dashboard",
+      "remove": "Rimuovi dalla dashboard"
+    },
     "trigger": "Gruppi",
     "title": "Gruppi di dispositivi",
     "showing": "Visualizzazione",

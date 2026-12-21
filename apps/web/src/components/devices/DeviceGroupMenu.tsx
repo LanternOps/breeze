@@ -17,9 +17,10 @@
 // - "Saved filters" lists the saved filters the conversion left unconverted,
 //   and applies their conditions. Nothing here creates or changes them.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ExternalLink, FolderTree, Globe, Loader2, Pencil, Plus, Star } from 'lucide-react';
+import { Check, ExternalLink, FolderTree, Globe, LayoutDashboard, Loader2, Pencil, Plus, Star } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { FilterConditionGroup } from '@breeze/shared';
+import { MAX_DASHBOARD_GROUPS, type FilterConditionGroup } from '@breeze/shared';
+import { useDashboardGroups } from '../../lib/dashboardGroups';
 import '../../lib/i18n';
 import { useClickOutside } from '../../hooks/useClickOutside';
 import { AllOrgsBadge } from './PartnerGroupDetails';
@@ -69,6 +70,32 @@ export interface DeviceGroupMenuProps {
 /** A group whose rule can be copied into the list filter. */
 function hasEditableRule(group: MenuGroup): boolean {
   return !group.redacted && group.type === 'dynamic' && group.filterConditions !== null;
+}
+
+/**
+ * "Show on dashboard" for the chosen group (#13139). Mounted only while the
+ * menu shows a chosen group, so the dashboard groups are read when the menu
+ * opens, not by every list that mounts the menu.
+ */
+function GroupDashboardToggle({ groupId }: { groupId: string }) {
+  const { t } = useTranslation('devices');
+  const dashboard = useDashboardGroups();
+  if (dashboard.unavailable || dashboard.groupIds === null) return null;
+  const shown = dashboard.isShown(groupId);
+  const blocked = !shown && dashboard.atLimit;
+  return (
+    <button
+      type="button"
+      data-testid="group-menu-dashboard-toggle"
+      onClick={() => void dashboard.toggle(groupId)}
+      disabled={blocked || dashboard.pendingId === groupId}
+      title={blocked ? t('deviceGroupsPage.dashboard.limit', { count: MAX_DASHBOARD_GROUPS }) : undefined}
+      className="mt-2 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-primary transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+    >
+      <LayoutDashboard className="h-3 w-3" aria-hidden="true" />
+      {shown ? t('deviceGroupMenu.dashboard.remove') : t('deviceGroupMenu.dashboard.show')}
+    </button>
+  );
 }
 
 export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, ruleBlockedReason, reloadKey = 0 }: DeviceGroupMenuProps) {
@@ -336,6 +363,7 @@ export function DeviceGroupMenu({ value, onApply, onSaveAsGroup, ruleBlockedReas
                   retryAfterSeconds={retryAfterSeconds[activeGroup.id]}
                 />
               )}
+              <GroupDashboardToggle groupId={activeGroup.id} />
               {canMakePartnerWide(activeGroup) && (
                 <button
                   type="button"

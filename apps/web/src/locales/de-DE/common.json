@@ -354,6 +354,17 @@
         "page": "Seite"
       }
     },
+    "groups": {
+      "title": "Gerätegruppen",
+      "empty": "Zeigen Sie hier die Gerätegruppen an, die Sie im Blick behalten.",
+      "emptyAction": "Gerätegruppen öffnen",
+      "remove": "Aus dem Dashboard entfernen",
+      "otherOrgs_one": "{{count}} weitere in anderen Organisationen",
+      "otherOrgs_other": "{{count}} weitere in anderen Organisationen",
+      "evaluated": "Ausgewertet {{time}}",
+      "loadFailed": "Die Geräteanzahl dieser Gruppen konnte nicht geladen werden.",
+      "saveFailed": "Ihr Dashboard konnte nicht aktualisiert werden."
+    },
     "alerts": {
       "title": "Letzte Warnmeldungen",
       "viewAll": "Alle anzeigen",

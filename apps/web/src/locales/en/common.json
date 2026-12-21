@@ -354,6 +354,17 @@
         "page": "Page"
       }
     },
+    "groups": {
+      "title": "Device groups",
+      "empty": "Show the device groups you watch here.",
+      "emptyAction": "Open Device groups",
+      "remove": "Remove from dashboard",
+      "otherOrgs_one": "{{count}} more in other organizations",
+      "otherOrgs_other": "{{count}} more in other organizations",
+      "evaluated": "Evaluated {{time}}",
+      "loadFailed": "The device counts for these groups could not be loaded.",
+      "saveFailed": "Your dashboard could not be updated."
+    },
     "alerts": {
       "title": "Recent Alerts",
       "viewAll": "View all",
