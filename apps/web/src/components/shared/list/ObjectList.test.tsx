@@ -1242,6 +1242,39 @@ describe('ObjectList: arranged rows (#14460)', () => {
     expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('1 selected');
   });
 
+  it('with hiddenSelectionNote, "select page" covers the rows left out, they stay ticked, and the bar names them (#14316)', async () => {
+    const { source, calls } = serverSource();
+    const note = (count: number) => `${count} out of view`;
+    const { rerender, props } = renderList({ source, actions: [action({ id: 'Peel' })], arrangeRows: nest(['f1']), hiddenSelectionNote: note });
+    await settle(calls[0]!, { rows: fruits(4), total: 4 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-page'));
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('4 selected');
+    expect(screen.getByTestId('fruit-list-bulk-note')).toHaveTextContent('1 out of view');
+    // The whole result is on the page and selected: nothing more to offer.
+    expect(screen.queryByTestId('fruit-list-select-all-matching')).toBeNull();
+    // Drawn again, the row is still ticked and the note goes.
+    rerender(<ObjectList {...props} arrangeRows={nest()} />);
+    expect(screen.getByTestId('fruit-list-table-select-f1')).toBeChecked();
+    expect(screen.queryByTestId('fruit-list-bulk-note')).toBeNull();
+    // Unticked while drawn, then left out: no note.
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f1'));
+    rerender(<ObjectList {...props} arrangeRows={nest(['f1'])} />);
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('3 selected');
+    expect(screen.queryByTestId('fruit-list-bulk-note')).toBeNull();
+    expect(screen.getByTestId('fruit-list-table-select-page')).not.toBeChecked();
+  });
+
+  it('with hiddenSelectionNote, "all matching" names the selected rows of the page left out', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source, actions: [action({ id: 'Peel' })], arrangeRows: nest(['f1']), hiddenSelectionNote: (count) => `${count} out of view` });
+    await settle(calls[0]!, { rows: fruits(50), total: 3214 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-page'));
+    expect(screen.getByTestId('fruit-list-page-selected')).toHaveTextContent('All 50 on this page are selected.');
+    fireEvent.click(screen.getByTestId('fruit-list-select-all-matching'));
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('All 3,214 matching selected');
+    expect(screen.getByTestId('fruit-list-bulk-note')).toHaveTextContent('1 out of view');
+  });
+
   it('an "all matching" selection keeps the rows the page stops drawing', async () => {
     const { source, calls } = serverSource();
     const { rerender, props } = renderList({ source, actions: [action({ id: 'Peel' })], arrangeRows: nest() });

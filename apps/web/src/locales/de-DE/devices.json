@@ -5781,6 +5781,8 @@
       "hidden_other": "{{count}} Gast-VMs ausgeblendet – zum Einblenden klicken",
       "guestOf": "Gast-VM von {{host}}"
     },
+    "foldedOutOfView_one": "Enthält {{formatted}} auf dieser Seite eingeklapptes Gerät",
+    "foldedOutOfView_other": "Enthält {{formatted}} auf dieser Seite eingeklappte Geräte",
     "multiboot": {
       "inactive": "· inaktiv",
       "expectedOffline": "Offline erwartet",

@@ -5781,6 +5781,8 @@
       "hidden_other": "{{count}} VMs convidadas ocultas — clique para expandir",
       "guestOf": "VM convidada de {{host}}"
     },
+    "foldedOutOfView_one": "Inclui {{formatted}} dispositivo recolhido nesta página",
+    "foldedOutOfView_other": "Inclui {{formatted}} dispositivos recolhidos nesta página",
     "multiboot": {
       "inactive": "· inativo",
       "expectedOffline": "Deveria estar offline",

@@ -5781,6 +5781,8 @@
       "hidden_other": "{{count}} konuk VM gizlendi — genişletmek için tıklayın",
       "guestOf": "{{host}} konağının konuk VM'si"
     },
+    "foldedOutOfView_one": "Bu sayfada daraltılmış {{formatted}} cihazı içerir",
+    "foldedOutOfView_other": "Bu sayfada daraltılmış {{formatted}} cihazı içerir",
     "multiboot": {
       "inactive": "· etkin değil",
       "expectedOffline": "Çevrimdışı bekleniyor",

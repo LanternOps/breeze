@@ -482,9 +482,11 @@ export function DeviceListView(props: DeviceListViewProps) {
   });
   const reviewRef = useRef(review);
   reviewRef.current = review;
+  // The page as last read, for the link groups it does not settle (#14316).
+  const [loadedRows, setLoadedRows] = useState<DeviceRow[] | null>(null);
   // Link groups drawn together within the page: guest VMs under their VM host
   // (#14460), the boot profiles of a multi-boot machine (#14464).
-  const linkGroups = useLinkGroupLayout({ testId, grid: gridCard !== undefined, multiboot: multibootGroups });
+  const linkGroups = useLinkGroupLayout({ testId, grid: gridCard !== undefined, multiboot: multibootGroups, rows: staticRows ?? loadedRows });
   const attentionShown = useRef(false);
   // The visible columns, for the CSV export.
   const visibleColumns = useRef<string[]>([]);
@@ -529,6 +531,7 @@ export function DeviceListView(props: DeviceListViewProps) {
         // A superseded read is not on screen.
         const current = !signal?.aborted;
         if (current) reviewRef.current.onRows(query, page.rows);
+        if (current) setLoadedRows(page.rows);
         if (current && page.classCounts) {
           setClassCountsFor({ key: listKey, counts: page.classCounts as Record<DeviceRowClass, number> });
         }
@@ -872,6 +875,10 @@ export function DeviceListView(props: DeviceListViewProps) {
     }
   };
 
+  // Rows folded out of view (collapsed guests, folded profiles) are still the page's (#14316).
+  const foldedNote = (count: number): string | undefined =>
+    count > 0 ? t('deviceListV2.foldedOutOfView', { count, formatted: formatNumber(count) }) : undefined;
+
   const exportItems = (api: ListToolbarApi): ActionMenuItem[] => {
     const page = exportablePage(api);
     if (!page) return [];
@@ -917,6 +924,8 @@ export function DeviceListView(props: DeviceListViewProps) {
         id: 'page',
         label: t('deviceListV2.export.page'),
         disabled: page.rowIds.length === 0,
+        // The file holds every row of the page: say so when some are folded out of view (#14316).
+        description: foldedNote(linkGroups.hiddenCount()),
         onSelect: () => void runExport(page, page.rowIds),
         testId: `${testId}-export-page`,
       },
@@ -1055,6 +1064,8 @@ export function DeviceListView(props: DeviceListViewProps) {
       // Enter on a row opens the device, as clicking its name does (#13863).
       openRowOnEnter
       arrangeRows={linkGroups.arrangeRows}
+      // The fold is drawn here, so "all matching" (the server's) includes folded rows: "select page" does too.
+      hiddenSelectionNote={foldedNote}
       renderBody={gridCard ? renderGrid : undefined}
       testId={testId}
     />

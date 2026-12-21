@@ -131,6 +131,16 @@ export interface ObjectListProps<Row, Q = unknown> {
    * "all matching" selection is left as it is. Absent: the page as loaded.
    */
   arrangeRows?(rows: Row[]): ArrangedRow<Row>[];
+  /**
+   * Set when the rows `arrangeRows` leaves out stay part of the page's
+   * selection (#14316): "select page", its count and the "all matching" offer
+   * cover them, and a ticked row left out stays ticked. The bulk bar shows the
+   * text this returns for the number of selected rows of the page that are not
+   * drawn. For a list that folds rows in the browser, which the server's "all
+   * matching" cannot leave out, so both selections follow one rule. Shift
+   * ranges and arrow keys use the drawn rows either way.
+   */
+  hiddenSelectionNote?(count: number): string;
   /** Counts each bulk action's eligible rows for an all-matching selection. */
   onMatchingPreflight?(actions: ObjectAction<Row, Q>[], query: Q, excluded: string[]): Promise<Record<string, MatchingCount>>;
   /**
@@ -190,6 +200,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     openRowOnEnter,
     liveRow,
     arrangeRows,
+    hiddenSelectionNote,
     onForbiddenChange,
     defaultSort,
     sortAllowed,
@@ -315,7 +326,9 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   );
   const selection = useListSelection<Row, Q>({ getRowId, getRowFacts, isSelectable, resetKey, presentIds });
 
-  // A ticked row of the page that is no longer drawn is unticked, before paint.
+  // A ticked row of the page that is no longer drawn is unticked, before paint,
+  // unless rows left out stay part of the selection (`hiddenSelectionNote`).
+  const keepsHidden = hiddenSelectionNote !== undefined;
   const leftOut = useMemo(() => {
     if (!layoutById) return [];
     return pageRows.filter((row) => !layoutById.has(getRowIdRef.current(row)));
@@ -323,9 +336,11 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   const leftOutKey = leftOut.map((row) => getRowIdRef.current(row)).join('\u0000');
   const untickRows = selection.untickRows;
   useIsomorphicLayoutEffect(() => {
-    if (leftOut.length > 0) untickRows(leftOut);
+    if (!keepsHidden && leftOut.length > 0) untickRows(leftOut);
     // `leftOutKey` stands in for the rows: a new array of the same rows changes nothing.
-  }, [leftOutKey, untickRows]);
+  }, [leftOutKey, untickRows, keepsHidden]);
+  // The rows "select page" covers: the drawn rows, and those left out when they stay selectable.
+  const selectionRows = useMemo(() => (keepsHidden ? [...drawnRows, ...leftOut] : drawnRows), [keepsHidden, drawnRows, leftOut]);
 
   const bulkActions = useMemo(
     () => actions.filter((a) => a.surfaces.includes('bulk') && (!a.permission || can(a.permission))),
@@ -488,8 +503,8 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     isSelected: selection.isSelected,
     selectableReason: selection.selectableReason,
     onToggleRow: (row: Row, shiftKey: boolean) => selection.toggleRow(row, { shiftKey, pageRows: drawnRows }),
-    pageState: selection.pageState(drawnRows),
-    onTogglePage: () => selection.togglePage(drawnRows),
+    pageState: selection.pageState(selectionRows),
+    onTogglePage: () => selection.togglePage(selectionRows),
     rowLabel,
   };
   // What the table and cards draw checkboxes from; none when the list takes no selection.
@@ -513,7 +528,9 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
         )
     : undefined;
 
-  const selectableOnPage = drawnRows.filter((row) => selection.selectableReason(row) === null).length;
+  const selectableOnPage = selectionRows.filter((row) => selection.selectableReason(row) === null).length;
+  // Selected rows of the page that are not drawn, which the bulk bar names.
+  const hiddenSelected = keepsHidden ? leftOut.filter((row) => selection.isSelected(getRowId(row))).length : 0;
   const offerMatching =
     rowSelection &&
     source.kind === 'server' &&
@@ -588,6 +605,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           onClear={selection.clear}
           unavailable={data.error ? t('list.bulk.unavailable') : null}
           emptyHint={bulkEmptyHint}
+          note={hiddenSelected > 0 ? hiddenSelectionNote?.(hiddenSelected) : undefined}
           inlineCount={bulkInlineCount}
           testId={`${testId}-bulk`}
         />

@@ -5781,6 +5781,8 @@
       "hidden_other": "{{count}} VM invitées masquées — cliquez pour développer",
       "guestOf": "VM invitée de {{host}}"
     },
+    "foldedOutOfView_one": "Inclut {{formatted}} appareil replié sur cette page",
+    "foldedOutOfView_other": "Inclut {{formatted}} appareils repliés sur cette page",
     "multiboot": {
       "inactive": "· inactif",
       "expectedOffline": "Attendu hors ligne",

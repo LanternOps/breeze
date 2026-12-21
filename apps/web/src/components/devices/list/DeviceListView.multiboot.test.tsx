@@ -17,7 +17,7 @@ import { formatDeviceOsVersion } from '../osDisplay';
 import { ActionMenu } from '../../shared/ActionMenu';
 import { DeviceListView, type DeviceListViewProps } from './DeviceListView';
 import { useCollapseLinkedProfilesItem } from './collapseLinkedProfilesItem';
-import { serveDeviceList, summary, uuid } from './deviceListTestKit';
+import { json, serveDeviceList, summary, uuid } from './deviceListTestKit';
 
 vi.mock('../../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../stores/auth')>()),
@@ -82,8 +82,17 @@ const drawn = () =>
     return cell.textContent!.match(/(?:hv|vm|pc|mb)-\d+/)![0];
   });
 
-async function show(rows: DeviceSummary[], total = rows.length) {
-  serveDeviceList(fetchMock, () => ({ rows, total }));
+/** `GET /devices/link-groups/:groupId` for these groups (#14316): their members' statuses, by device number. */
+const linkGroups = (groups: Record<string, Array<[number, string]>>) => (url: string) => {
+  const id = /^\/devices\/link-groups\/([^/?]+)$/.exec(url)?.[1];
+  const members = id ? groups[decodeURIComponent(id)] : undefined;
+  return members
+    ? json({ id, kind: 'multiboot', members: members.map(([n, status]) => ({ deviceId: uuid(n), hostname: `mb-${n}`, displayName: null, status, role: null })) })
+    : undefined;
+};
+
+async function show(rows: DeviceSummary[], total = rows.length, other?: Parameters<typeof serveDeviceList>[2]) {
+  serveDeviceList(fetchMock, () => ({ rows, total }), other);
   renderView();
   await screen.findByTestId(`${LIST}-table`);
   await within(table()).findAllByRole('row');
@@ -205,7 +214,7 @@ describe('DeviceListView: multi-boot link groups (#14464)', () => {
     expect(drawn()).toEqual(['mb-1', 'pc-4']);
   });
 
-  it('folding unticks the folded profiles, and "select page" and shift ranges skip them', async () => {
+  it('folding keeps a ticked profile selected and the bar says it is out of view; "select page" covers folded profiles, shift ranges skip them (#14316)', async () => {
     await show([profile(3, 'online'), profile(6, 'offline'), plain(4), plain(5)]);
     fireEvent.click(within(lineOf(3)).getByTestId(`${LIST}-multiboot-expand-${uuid(3)}`));
     fireEvent.click(tickOf(6));
@@ -214,27 +223,29 @@ describe('DeviceListView: multi-boot link groups (#14464)', () => {
 
     fireEvent.click(toggleOf(3));
     expect(drawn()).toEqual(['mb-3', 'pc-4', 'pc-5']);
-    expect(bulkCount()).toHaveTextContent('1 selected');
+    expect(bulkCount()).toHaveTextContent('2 selected');
+    expect(screen.getByTestId(`${LIST}-bulk-note`)).toHaveTextContent('Includes 1 device folded out of view on this page');
 
     fireEvent.click(screen.getByTestId(`${LIST}-table-select-page`));
-    expect(bulkCount()).toHaveTextContent('3 selected');
+    expect(bulkCount()).toHaveTextContent('4 selected');
     fireEvent.click(screen.getByTestId(`${LIST}-table-select-page`));
+    expect(screen.queryByTestId(`${LIST}-bulk`)).toBeNull();
     fireEvent.click(tickOf(3));
     fireEvent.click(tickOf(5), { shiftKey: true });
     expect(bulkCount()).toHaveTextContent('3 selected');
+    expect(screen.queryByTestId(`${LIST}-bulk-note`)).toBeNull();
 
     fireEvent.click(toggleOf(3));
     expect(tickOf(6)).not.toBeChecked();
   });
 
-  it('expanded profiles are drawn rows again: "select page" ticks them', async () => {
+  it('"select page" ticks the folded profiles as it ticks them unfolded (#14316)', async () => {
     await show([profile(3, 'online'), profile(6, 'offline'), plain(4)]);
     fireEvent.click(screen.getByTestId(`${LIST}-table-select-page`));
-    expect(bulkCount()).toHaveTextContent('2 selected');
-    fireEvent.click(toggleOf(3));
-    fireEvent.click(screen.getByTestId(`${LIST}-table-select-page`));
     expect(bulkCount()).toHaveTextContent('3 selected');
+    fireEvent.click(toggleOf(3));
     expect(tickOf(6)).toBeChecked();
+    expect(screen.queryByTestId(`${LIST}-bulk-note`)).toBeNull();
   });
 
   it('arrow keys skip the folded profiles', async () => {
@@ -246,8 +257,8 @@ describe('DeviceListView: multi-boot link groups (#14464)', () => {
   });
 
   it('draws an all-offline group together at its first profile, with the group edge and its mark', async () => {
-    await show([plain(1), profile(2, 'offline'), plain(4), profile(6, 'offline'), plain(5)]);
-    expect(drawn()).toEqual(['pc-1', 'mb-2', 'mb-6', 'pc-4', 'pc-5']);
+    await show([plain(1), profile(2, 'offline'), plain(4), profile(6, 'offline'), plain(5)], 5, linkGroups({ [MB]: [[2, 'offline'], [6, 'offline']] }));
+    await waitFor(() => expect(drawn()).toEqual(['pc-1', 'mb-2', 'mb-6', 'pc-4', 'pc-5']));
     for (const n of [2, 6]) {
       expect(rowOf(n).className).toContain(EDGE);
       const mark = within(rowOf(n)).getByTestId(`${LIST}-multiboot-offline-${uuid(n)}`);
@@ -291,8 +302,8 @@ describe('DeviceListView: multi-boot link groups (#14464)', () => {
       profile(7, 'online'),
       summary(8, { hostname: 'mb-8', linkGroupId: MB2, status: 'offline' }),
       summary(9, { hostname: 'mb-9', linkGroupId: MB2, status: 'offline' }),
-    ]);
-    expect(drawn()).toEqual(['hv-3', 'vm-2', 'pc-4', 'mb-7', 'mb-8', 'mb-9']);
+    ], 7, linkGroups({ [MB2]: [[8, 'offline'], [9, 'offline']] }));
+    await waitFor(() => expect(drawn()).toEqual(['hv-3', 'vm-2', 'pc-4', 'mb-7', 'mb-8', 'mb-9']));
     expect(within(table()).getByTestId(`${LIST}-vm-toggle-${uuid(3)}`)).toHaveAttribute('aria-expanded', 'true');
     expect(within(lineOf(7)).getByTestId(`${LIST}-multiboot-folded-${uuid(6)}`)).toBeInTheDocument();
     for (const n of [3, 2, 7, 8, 9]) expect(rowOf(n).className).toContain(EDGE);

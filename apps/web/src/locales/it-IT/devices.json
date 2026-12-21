@@ -5781,6 +5781,8 @@
       "hidden_other": "{{count}} VM guest nascoste: fai clic per espandere",
       "guestOf": "VM guest di {{host}}"
     },
+    "foldedOutOfView_one": "Include {{formatted}} dispositivo compresso in questa pagina",
+    "foldedOutOfView_other": "Include {{formatted}} dispositivi compressi in questa pagina",
     "multiboot": {
       "inactive": "· inattivo",
       "expectedOffline": "Offline previsto",

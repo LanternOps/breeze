@@ -109,7 +109,7 @@ describe('DeviceListView: VM host nesting (#14460)', () => {
     expect(rowOf(2).className).not.toContain('border-l-primary/40');
   });
 
-  it('collapsing a host hides its guests behind one line, unticks them, and "select page" skips them', async () => {
+  it('collapsing a host hides its guests behind one line, keeps them ticked, and "select page" covers them (#14316)', async () => {
     await show([host(3), guest(2), guest(5), summary(4, { hostname: 'pc-4' })]);
     fireEvent.click(tickOf(2));
     fireEvent.click(tickOf(4));
@@ -124,10 +124,13 @@ describe('DeviceListView: VM host nesting (#14460)', () => {
     const expand = within(line).getByRole('button', { name: '2 guest VMs hidden — click to expand' });
     // The line is a control of its own, reachable with Tab.
     expect(expand).not.toHaveAttribute('tabindex', '-1');
-    expect(screen.getByTestId(`${LIST}-bulk-count`)).toHaveTextContent('1 selected');
+    // The ticked guest stays selected, out of view, and the bar says so.
+    expect(screen.getByTestId(`${LIST}-bulk-count`)).toHaveTextContent('2 selected');
+    expect(screen.getByTestId(`${LIST}-bulk-note`)).toHaveTextContent('Includes 1 device folded out of view on this page');
 
     fireEvent.click(screen.getByTestId(`${LIST}-table-select-page`));
-    expect(screen.getByTestId(`${LIST}-bulk-count`)).toHaveTextContent('2 selected');
+    expect(screen.getByTestId(`${LIST}-bulk-count`)).toHaveTextContent('4 selected');
+    expect(screen.getByTestId(`${LIST}-bulk-note`)).toHaveTextContent('Includes 2 devices folded out of view on this page');
     expect(tickOf(3)).toBeChecked();
     expect(tickOf(4)).toBeChecked();
 
@@ -137,10 +140,11 @@ describe('DeviceListView: VM host nesting (#14460)', () => {
     await waitFor(() => expect(within(table()).getByTestId(`${LIST}-vm-toggle-${uuid(3)}`)).toHaveFocus());
     expect(screen.queryByTestId(`${LIST}-table-after-agent:${uuid(3)}`)).toBeNull();
     expect(within(table()).getByTestId(`${LIST}-vm-toggle-${uuid(3)}`)).toHaveAttribute('aria-expanded', 'true');
-    // Expanding shows the guests unticked.
-    expect(tickOf(2)).not.toBeChecked();
-    expect(tickOf(5)).not.toBeChecked();
-    expect(screen.getByTestId(`${LIST}-bulk-count`)).toHaveTextContent('2 selected');
+    // Expanding shows the guests ticked, as "select page" left them.
+    expect(tickOf(2)).toBeChecked();
+    expect(tickOf(5)).toBeChecked();
+    expect(screen.getByTestId(`${LIST}-bulk-count`)).toHaveTextContent('4 selected');
+    expect(screen.queryByTestId(`${LIST}-bulk-note`)).toBeNull();
   });
 
   it('arrow keys move between the names of host and guests, never onto the toggle', async () => {
@@ -172,7 +176,8 @@ describe('DeviceListView: VM host nesting (#14460)', () => {
     fireEvent.click(tickOf(5)); // anchor: vm-5
     fireEvent.click(within(table()).getByTestId(`${LIST}-vm-toggle-${uuid(3)}`));
     fireEvent.click(tickOf(6), { shiftKey: true });
-    expect(screen.getByTestId(`${LIST}-bulk-count`)).toHaveTextContent('1 selected');
+    // vm-5 stays ticked out of view (#14316); the range does not run from it.
+    expect(screen.getByTestId(`${LIST}-bulk-count`)).toHaveTextContent('2 selected');
     expect(tickOf(4)).not.toBeChecked();
   });
 

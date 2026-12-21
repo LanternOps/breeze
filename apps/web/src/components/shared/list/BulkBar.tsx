@@ -103,6 +103,8 @@ export interface BulkBarProps<Row, Q> {
   unavailable?: string | null;
   /** Shown beside the count when `actions` is empty: why the bar offers nothing. */
   emptyHint?: string;
+  /** Shown beside the count: what the selection holds that the list does not draw (#14316). */
+  note?: string;
   /** Actions shown as buttons; the rest go to the overflow menu. */
   inlineCount?: number;
   testId: string;
@@ -118,7 +120,7 @@ const DESTRUCTIVE_BUTTON =
  * actions as buttons and the rest in an `ActionMenu`. Docked to the bottom of
  * the viewport on a phone, in the page flow from `sm` up.
  */
-export function BulkBar<Row, Q>({ selectedLabel, actions, gateFor, onRun, onClear, unavailable, emptyHint, inlineCount = 3, testId }: BulkBarProps<Row, Q>) {
+export function BulkBar<Row, Q>({ selectedLabel, actions, gateFor, onRun, onClear, unavailable, emptyHint, note, inlineCount = 3, testId }: BulkBarProps<Row, Q>) {
   const { t } = useTranslation('common');
   const barRef = useRef<HTMLDivElement>(null);
 
@@ -189,6 +191,11 @@ export function BulkBar<Row, Q>({ selectedLabel, actions, gateFor, onRun, onClea
       <span className="mr-1 text-sm font-medium tabular-nums" data-testid={`${testId}-count`}>
         {selectedLabel}
       </span>
+      {note && (
+        <span className="text-sm text-muted-foreground" data-testid={`${testId}-note`}>
+          {note}
+        </span>
+      )}
       {actions.length === 0 && emptyHint && (
         <span className="text-sm text-muted-foreground" data-testid={`${testId}-empty-hint`}>
           {emptyHint}

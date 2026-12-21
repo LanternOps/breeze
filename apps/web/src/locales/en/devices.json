@@ -5781,6 +5781,8 @@
       "hidden_other": "{{count}} guest VMs hidden — click to expand",
       "guestOf": "Guest VM of {{host}}"
     },
+    "foldedOutOfView_one": "Includes {{formatted}} device folded out of view on this page",
+    "foldedOutOfView_other": "Includes {{formatted}} devices folded out of view on this page",
     "multiboot": {
       "inactive": "· inactive",
       "expectedOffline": "Expected offline",
