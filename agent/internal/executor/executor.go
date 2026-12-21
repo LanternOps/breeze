@@ -130,7 +130,8 @@ type ScriptExecution struct {
 
 	// BeforeLaunch, when set, runs at most once, after the content refusals in
 	// Execute (duplicate id, queued cancel, type, platform, parameter
-	// rendering, security validation, script-file write, bash syntax gate) and
+	// rendering, security validation, script-file write, bash syntax gate, no
+	// usable working directory) and
 	// BEFORE the script's timeout clock starts or any process exists. The
 	// service-side script handler takes its #4609 System Restore checkpoint
 	// here, so a script refused for its content never consumes the day's one
@@ -179,11 +180,16 @@ type ScriptResult struct {
 
 // Executor handles script execution with security controls
 type Executor struct {
-	config    *config.Config
-	workDir   string
-	validator *SecurityValidator
-	running   map[string]*runningExecution
-	mu        sync.Mutex
+	config  *config.Config
+	workDir string
+	// resolveWorkDir, when set, re-resolves workDir before a script starts if
+	// the current one is missing or no longer usable (see workingDir). The
+	// user helper sets it; the agent's own Executor keeps a fixed workDir.
+	resolveWorkDir func() (string, error)
+	workDirMu      sync.Mutex
+	validator      *SecurityValidator
+	running        map[string]*runningExecution
+	mu             sync.Mutex
 }
 
 // runningExecution tracks a running script execution.
@@ -397,16 +403,14 @@ func (r *runningExecution) command() *exec.Cmd {
 	return r.cmd
 }
 
-// New creates a new Executor instance
+// New creates the agent's Executor. Scripts start in <data dir>/scripts when
+// that directory is usable (see agentWorkDir). The user helper uses
+// NewForUserHelper instead.
 func New(cfg *config.Config) *Executor {
-	workDir := os.TempDir()
-	if dir := config.GetDataDir(); dir != "" {
-		scriptDir := dir + "/scripts"
-		if err := os.MkdirAll(scriptDir, 0700); err == nil {
-			workDir = scriptDir
-		}
-	}
+	return newExecutor(cfg, agentWorkDir())
+}
 
+func newExecutor(cfg *config.Config, workDir string) *Executor {
 	return &Executor{
 		config:    cfg,
 		workDir:   workDir,
@@ -531,6 +535,18 @@ func (e *Executor) Execute(script ScriptExecution) (*ScriptResult, error) {
 		}
 	}
 
+	// The user helper's working directory is checked (and re-resolved) here,
+	// before BeforeLaunch, so a script refused for having no usable directory
+	// never takes a restore-point checkpoint.
+	workDir, err := e.workingDir()
+	if err != nil {
+		log.Error("no usable working directory for the script", "executionId", script.ID, "error", err)
+		result.ExitCode = -1
+		result.Error = fmt.Sprintf("no usable working directory: %v", err)
+		result.CompletedAt = time.Now().UTC().Format(time.RFC3339)
+		return result, err
+	}
+
 	// #4609: the last point before the script can change anything, and before
 	// its timeout context exists (see ScriptExecution.BeforeLaunch).
 	if script.BeforeLaunch != nil {
@@ -568,7 +584,7 @@ func (e *Executor) Execute(script ScriptExecution) (*ScriptResult, error) {
 	cmd := procspawn.CommandContext(ctx, launch.Name, launch.Args...)
 
 	// Set working directory
-	cmd.Dir = e.workDir
+	cmd.Dir = workDir
 
 	// Set up output capture with size limits
 	var stdout, stderr bytes.Buffer
