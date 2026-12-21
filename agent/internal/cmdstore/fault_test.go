@@ -708,8 +708,8 @@ func runCrash(t *testing.T, name, point, root string, ids []string) {
 
 func TestKillDuringCompactionLeavesOldOrNewLogNeverMixed(t *testing.T) {
 	for _, point := range []string{
-		"file.write@accept-2", "file.sync@accept-2", "file.synced@accept-2",
-		"file.rename@accept-2", "file.renamed@accept-2", "log.open@accept-2",
+		"file.write:accept-2", "file.sync:accept-2", "file.synced:accept-2",
+		"file.rename:accept-2", "file.renamed:accept-2", "log.open:accept-2",
 	} {
 		t.Run(point, func(t *testing.T) {
 			root, c := t.TempDir(), newClocks()
@@ -750,13 +750,13 @@ func TestKillDuringCompactionLeavesOldOrNewLogNeverMixed(t *testing.T) {
 // the new identity: a log cut clean under the old one would look whole.
 func TestKillWhileReplacingATornLogNeverKeepsTheIdentity(t *testing.T) {
 	for point, replaced := range map[string]bool{
-		"file.write@accept-2":        false,
-		"file.synced@accept-2":       false,
-		"file.renamed@accept-2":      false,
-		"log.open@accept-2":          false,
-		"file.write@" + headerName:   false,
-		"file.rename@" + headerName:  false,
-		"file.renamed@" + headerName: true,
+		"file.write:accept-2":        false,
+		"file.synced:accept-2":       false,
+		"file.renamed:accept-2":      false,
+		"log.open:accept-2":          false,
+		"file.write:" + headerName:   false,
+		"file.rename:" + headerName:  false,
+		"file.renamed:" + headerName: true,
 	} {
 		t.Run(point, func(t *testing.T) {
 			root, c := t.TempDir(), newClocks()
@@ -843,12 +843,12 @@ func TestKillDuringRotationLeavesOldOrNewStore(t *testing.T) {
 	// The child's Open writes the header once for its session, compacts into
 	// log 2, then rotates into log 3.
 	for point, rotated := range map[string]bool{
-		"file.write@accept-3":               false,
-		"file.rename@accept-3":              false,
-		"log.open@accept-3":                 false,
-		"file.write@" + headerName + "#2":   false,
-		"file.rename@" + headerName + "#2":  false,
-		"file.renamed@" + headerName + "#2": true,
+		"file.write:accept-3":               false,
+		"file.rename:accept-3":              false,
+		"log.open:accept-3":                 false,
+		"file.write:" + headerName + "#2":   false,
+		"file.rename:" + headerName + "#2":  false,
+		"file.renamed:" + headerName + "#2": true,
 	} {
 		t.Run(point, func(t *testing.T) {
 			root, c := t.TempDir(), newClocks()
@@ -887,8 +887,8 @@ func crashImport() []ImportEntry {
 
 func TestKillDuringCreationStartsOver(t *testing.T) {
 	for _, point := range []string{
-		"file.renamed@accept-1", "log.open@accept-1",
-		"file.write@" + headerName, "file.rename@" + headerName, "file.renamed@" + headerName,
+		"file.renamed:accept-1", "log.open:accept-1",
+		"file.write:" + headerName, "file.rename:" + headerName, "file.renamed:" + headerName,
 	} {
 		t.Run(point, func(t *testing.T) {
 			root := t.TempDir()
@@ -909,7 +909,7 @@ func TestKillDuringCreationStartsOver(t *testing.T) {
 }
 
 func TestKillDuringAcceptNeverReportsDamage(t *testing.T) {
-	for _, point := range []string{"append.write", "file.sync@accept-1.log#2", "file.synced@accept-1.log#2"} {
+	for _, point := range []string{"append.write", "file.sync:accept-1.log#2", "file.synced:accept-1.log#2"} {
 		t.Run(point, func(t *testing.T) {
 			root := t.TempDir()
 			id := newID()

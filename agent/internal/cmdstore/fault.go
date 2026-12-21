@@ -14,8 +14,8 @@ import (
 // tests use. It gives them a hook at every step that touches the disk, to
 // return a disk error there or to end the process there.
 
-// FaultEnv is "<point>", "<point>@<part of the file name>" or
-// "<point>@<part of the file name>#<n>": the process exits with FaultExitCode
+// FaultEnv is "<point>", "<point>:<part of the file name>" or
+// "<point>:<part of the file name>#<n>": the process exits with FaultExitCode
 // at the first or the nth such step. It reaches a re-executed test binary; tests
 // in one process use SetFault.
 const (
@@ -40,7 +40,7 @@ var exitMatches atomic.Int64
 
 func exitHere(point, path string) bool {
 	spec, count, _ := strings.Cut(os.Getenv(FaultEnv), "#")
-	want, part, _ := strings.Cut(spec, "@")
+	want, part, _ := strings.Cut(spec, ":")
 	if want != point || !strings.Contains(filepath.Base(path), part) {
 		return false
 	}
