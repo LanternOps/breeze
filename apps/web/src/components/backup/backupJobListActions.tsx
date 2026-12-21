@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BACKUP_JOB_BULK_MAX, type BackupJobBulkCode, type BulkItemsResult } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
@@ -48,9 +48,13 @@ export function useBackupJobActions<Row extends BackupJobActionRow>(opts: Backup
   const { rows, onStopped, onStopFailed, onBeginStop, onViewDetails } = opts;
   const [pending, setPending] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
+  // Jobs with a stop in flight: a second click must not send a second request.
+  const stoppingRef = useRef<Set<string>>(new Set());
 
   const stopOne = useCallback(
     async (id: string) => {
+      if (stoppingRef.current.has(id)) return;
+      stoppingRef.current.add(id);
       onBeginStop(id);
       try {
         // The cancel route answers HTTP 200 with a `warning` when the job was
@@ -68,6 +72,8 @@ export function useBackupJobActions<Row extends BackupJobActionRow>(opts: Backup
       } catch (err) {
         onStopFailed(id);
         handleActionError(err, t('backupJobList.failedToCancelJob'));
+      } finally {
+        stoppingRef.current.delete(id);
       }
     },
     [onBeginStop, onStopFailed, onStopped, t],

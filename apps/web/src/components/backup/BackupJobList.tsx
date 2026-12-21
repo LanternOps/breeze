@@ -418,7 +418,7 @@ export default function BackupJobList() {
       writeOwnHashKeys({ job: null });
       setError(err instanceof Error ? err.message : 'Failed to fetch backup job details');
     } finally {
-      setLoadingDetailsId(null);
+      setLoadingDetailsId((current) => (current === jobId ? null : current));
     }
   }, [jobDetails]);
 
@@ -439,8 +439,10 @@ export default function BackupJobList() {
 
   const availableConfigs = useMemo(() => {
     const unique = new Set(jobs.map((job) => job.configName).filter((c) => c && c !== '--'));
+    // A linked config with no jobs now still shows as the active choice.
+    if (view.config) unique.add(view.config);
     return Array.from(unique);
-  }, [jobs]);
+  }, [jobs, view.config]);
 
   const filteredJobs = useMemo(() => {
     const normalizedQuery = view.search.trim().toLowerCase();
