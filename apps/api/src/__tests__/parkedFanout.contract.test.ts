@@ -563,6 +563,7 @@ const EXEMPT: Record<string, string> = {
   'services/softwareProtectedTitles.ts': 'Pure name check; never reads the devices table (its refusal message says "removed from devices", which the raw-SQL pattern matches)',
   'services/softwarePolicyExecutableRulesAuthorization.ts': 'Pure permission/authorization helper; never reads the devices table',
   'services/softwareRemoval/stop.ts': 'request path (#8959 W3a): joins devices only to read the current site of an existing run\'s devices for the caller\'s site check; it selects no device to act on, and stop only cancels that run\'s pending commands',
+  'services/softwareRemoval/summary.ts': 'request path (#8959 W3b): joins devices only to read the current site of an existing run\'s devices, so the row\'s counts cover only the caller\'s sites; it selects no device to act on',
   'services/softwareRemoval/run.ts': 'request path (#8959 W3a): reads devices only to check the posted ids against the caller\'s sites; the removal targets come from services/softwareRemoval/scope.ts, which leaves parked devices out, and command delivery refuses a parked device',
   'services/softwarePolicyRemediationPreview.ts': 'request path: Preview scoped by the caller\'s own orgCondition/site allowlist from the request path',
   'services/systemCleanup.ts': 'request path: Per-device lock scoped by device.id+orgId passed in from route/AI tool call',

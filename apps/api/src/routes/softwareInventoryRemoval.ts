@@ -32,6 +32,8 @@ import { createRemovalRuns } from '../services/softwareRemoval/run';
 import { resolveRemovalScope } from '../services/softwareRemoval/scope';
 import { listRemovalRuns, stopRemovalRuns } from '../services/softwareRemoval/stop';
 import { isProtectedSoftwareTitle, PROTECTED_SOFTWARE_TITLE_MESSAGE } from '../services/softwareProtectedTitles';
+import { softwareRemovalSummarySchema } from '@breeze/shared';
+import { summarizeRemovals } from '../services/softwareRemoval/summary';
 
 export const softwareInventoryRemovalRoutes = new Hono();
 
@@ -201,6 +203,31 @@ softwareInventoryRemovalRoutes.get(
       allowedSiteIds: perms?.allowedSiteIds ?? null,
       ...(query.orgId ? { orgId: query.orgId } : {}),
       title: { name: query.name, ...(query.vendor ? { vendor: query.vendor } : {}) },
+    });
+    return c.json({ data });
+  },
+);
+
+// #8959 W3b: removal progress for one page of inventory titles (the row's
+// status line). Read-only, so devices.read and no MFA; counts cover only the
+// caller's sites (services/softwareRemoval/summary.ts).
+softwareInventoryRemovalRoutes.post(
+  '/removals/summary',
+  ...base,
+  requireDevicesRead,
+  zValidator('json', softwareRemovalSummarySchema),
+  async (c) => {
+    const auth = c.get('auth');
+    const perms = c.get('permissions') as UserPermissions | undefined;
+    const input = c.req.valid('json');
+    if (input.orgId && !auth.canAccessOrg(input.orgId)) {
+      return c.json({ error: 'Access to this organization denied' }, 403);
+    }
+    const data = await summarizeRemovals({
+      auth,
+      allowedSiteIds: perms?.allowedSiteIds ?? null,
+      ...(input.orgId ? { orgId: input.orgId } : {}),
+      titles: input.titles.map((t) => ({ name: t.name, ...(t.vendor ? { vendor: t.vendor } : {}) })),
     });
     return c.json({ data });
   },

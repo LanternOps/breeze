@@ -1,6 +1,7 @@
 import type { FilterConditionGroup } from './filters';
 import type { GroupAdmissionState } from './deviceGroupExecution';
 import type { DeviceListSortKey } from '../constants/deviceListColumns';
+import type { SoftwareRemovalTargetStatus } from '../constants/softwareRemoval';
 import type { OemDisplayState, OemLane, OemOutcome } from '../utils/oemUpdates';
 
 export type DeviceListClass = 'agent' | 'network' | 'manual' | 'all';
@@ -33,6 +34,25 @@ export interface DeviceListSoftwareProjection {
   versions: string[];
   /** The latest inventory report of a matching installation (ISO 8601, UTC). */
   lastSeen: string | null;
+}
+
+/**
+ * Args of the `softwareRemoval` projection. `vendor` absent matches a run of
+ * any vendor; name and vendor compare case-insensitively.
+ */
+export interface DeviceListSoftwareRemovalProjectionArgs {
+  name: string;
+  vendor?: string;
+}
+
+/** `projections.softwareRemoval` of a row: the latest removal-run target state of the title on the device; all null when no run targeted it. */
+export interface DeviceListSoftwareRemovalProjection {
+  status: SoftwareRemovalTargetStatus | null;
+  runId: string | null;
+  /** The target's redacted result summary. */
+  reason: string | null;
+  /** When the target finished (ISO 8601, UTC). */
+  completedAt: string | null;
 }
 
 /** Args of the `patch` projection. `ringId` absent: every patch the device reports counts; present: only patches with an approved approval for exactly that update ring (container images then count 0). */
