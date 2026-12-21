@@ -36,7 +36,7 @@ blocker.
 1. Under `enforce`, agents refuse Tier A actions (commands, update/rollback/upgrade paths, and
    trust-changing heartbeat fields) without a valid operator approval.
 2. One operator approval can cover a bulk action (chunked by device).
-3. Scheduled work (patching, scheduled scripts, software deployment, remediation) keeps running under
+3. Scheduled work (patching, scheduled scripts, software deployment, backups, remediation) keeps running under
    **standing rules** an operator signs once.
 4. Migration without downtime: `off -> audit -> enforce`.
 5. Losing a key cannot brick a fleet: documented local recovery.
@@ -60,7 +60,7 @@ blocker.
 
 | Attacker | Result under `enforce` |
 |---|---|
-| Full API host compromise (DB + process + env + Redis) | Cannot run any Tier A action without an operator tap on an operator phone that shows the real content. **Can still:** deny service; read server-held data; send Tier B commands (outage only); withhold rule revocations (bounded to already-approved content, at most 90 days); **inject input into a remote session an operator opened** (terminal/desktop traffic is relayed by the server, §6; end-to-end session keys are phase 2). |
+| Full API host compromise (DB + process + env + Redis) | Cannot run any Tier A action without an operator tap on an operator phone that shows the real content. **Can still:** deny service; read server-held data; send Tier B commands (availability only, which can switch off security tools for a while, §1); withhold rule revocations (bounded to already-approved content, at most 90 days); **inject input into a remote session an operator opened** (terminal/desktop traffic is relayed by the server, §6; end-to-end session keys are phase 2). |
 | DB-only compromise | Strictly weaker than above. |
 | Stolen operator web login | Cannot approve: approvals need the operator's phone key. |
 | Stolen + unlocked operator phone | Can approve actions within that key's role; cannot change the bundle alone once threshold is 2 or more; revocable by other admins. |
@@ -101,11 +101,18 @@ cloud-synced, and the server can swap the public key at web registration.
 A static table `agent/internal/opsign/tiers.go` maps every `handlerRegistry` key to a tier; a unit
 test fails on any missing key. **Unknown types are Tier A.**
 
+**Tiers are assigned by what a handler does, not by its name.** Each type is placed by the
+strongest primitive its handler can reach with a server-chosen payload: running code, installing
+software, writing, moving or deleting files, changing trust, identity or time, or sending data to a
+destination the payload chooses all make it Tier A, whatever the command is called. The tier table
+records that primitive next to each type, and a type whose handler changes gets re-reviewed.
+
 - **Tier A, operator approval required under `enforce`:**
   - Code and shell: `script`, `run_script`, `task_run`, `computer_action`, `http_request`,
     `terminal_start`, `start_desktop`, `desktop_stream_start`, `tunnel_open`.
   - Software and patches: `software_install|update|uninstall`, `install_patches`,
-    `rollback_patches`, `oem_update_run`, `homebrew_bootstrap`.
+    `download_patches`, `rollback_patches`, `oem_update_run`, `oem_update_release`,
+    `homebrew_bootstrap`.
   - Agent self-change: `dev_update`, `agent_rollback_v1`, `set_auto_update`, `self_uninstall`.
   - Privilege and policy: `actuate_elevation`, `pam_apply_v2`, `pam_cleanup_v2`, `pam_reconcile_v2`,
     `apply_cis_remediation`, `apply_audit_policy_baseline`, `manage_startup_item`,
@@ -115,13 +122,23 @@ test fails on any missing key. **Unknown types are Tier A.**
     `registry_delete`, `registry_key_create`, `registry_key_delete`.
   - Restore, containment, security: `bare_metal_rebuild`, `bmr_recover`, `vm_restore_from_backup`,
     `vm_instant_boot`, `backup_restore`, `mssql_restore`, `hyperv_restore`, `hyperv_checkpoint`,
-    `backup_cleanup`, `execute_containment`, `release_containment`, `security_threat_restore`,
-    `encryption_rotate_key`, `system_cleanup_run`.
-  - Time: `time_apply_policy`, `time_set_timezone` (the clock protects expiry, §3).
-- **Tier B, unsigned in v1 (outage only):** reboot/shutdown/lock family, start/stop/restart
-  service, kill process, task enable/disable, backup create, threat remove/quarantine, cancel
-  commands.
-- **Tier C, unsigned:** reads and telemetry.
+    `backup_test_restore`, `backup_cleanup`, `execute_containment`, `release_containment`,
+    `security_threat_restore`, `security_threat_remove`, `security_threat_quarantine`,
+    `quarantine_file`, `encryption_rotate_key`, `system_cleanup_run`. Threat remove and quarantine
+    delete or move any path the payload names (the deny-list is the only check), so they are file
+    changes like `file_delete`.
+  - Data leaving the device: `backup_run`, `hyperv_backup`, `mssql_backup`. The payload chooses the
+    paths and the storage destination and its credentials, so an unsigned backup could copy chosen
+    files to a server-chosen bucket.
+  - Time: `time_apply_policy`, `time_set_timezone`, `time_resync` (the clock protects expiry, §3).
+- **Tier B, unsigned in v1 (availability only):** reboot/shutdown/lock family (including
+  `reboot_safe_mode`), start/stop/restart service, kill process, task enable/disable, `vault_sync`,
+  `support_end`, cancel commands. Availability here means the device or a service stops, restarts or
+  runs without something; a Tier B handler never alters, moves, destroys or sends data. Stated
+  limit: stopping a service, killing a process, disabling a task or booting to safe mode can switch
+  off security tools for a while; it cannot run code or install anything in their place.
+- **Tier C, unsigned:** reads and telemetry. Reads of secrets (for example
+  `encryption_collect_keys`) stay Tier C in v1, with the other confidentiality reads (Non-goals).
 
 The plan finalizes the list by walking the registry; when unsure, Tier A.
 
@@ -177,8 +194,14 @@ needs an operator approval (Tier A, kind `identity`).
   chain from pinned epoch + 1 to the latest in one response. The agent verifies each link against
   the one before it (signatures, threshold, epoch + 1, `prevBundleHash`) and applies them in order;
   it stops at the first link that fails and keeps the last good one. Because each link names its
-  parent's hash, the server cannot splice in a bundle the admins did not sign or offer two different
-  histories. The agent reports its pinned epoch in every heartbeat. Stated limit: a compromised
+  parent's hash, the server cannot splice in a bundle the admins did not sign. It can still choose
+  between two histories if admins sign two different successors of one epoch: each device then
+  follows whichever one the server sends it first, and later links must chain to that one. To make
+  this hard to do by mistake, the app refuses to sign a successor of an epoch for which it already
+  signed a different one, and a device that is sent a validly signed bundle at an epoch it already
+  holds, with a different hash, keeps its own, refuses that chain and reports `E_OPSIGN_FORK`. The agent reports its pinned
+  epoch and bundle hash in every heartbeat, and `trust show` prints both for comparison with the
+  phone. Stated limit: a compromised
   server can **withhold** the chain, so a key removed from the bundle stays trusted on devices that
   have not received the change. The phone shows the latest epoch it signed, `breeze-agent trust show`
   shows the device's, and `trust reset --expect` (below) re-pins a device locally.
@@ -190,7 +213,11 @@ needs an operator approval (Tier A, kind `identity`).
 - **Fail closed:** a pin that exists but is unreadable or corrupt means refuse Tier A and report
   (under `audit`, report only).
 - **Recovery:** local administrator runs `breeze-agent trust reset --expect <fingerprint>`; the
-  agent re-pins only a bundle matching that fingerprint.
+  agent re-pins only a bundle matching that fingerprint. Mode: a device that was in `enforce` stays
+  in `enforce` if the re-pinned bundle says `enforce`; otherwise the reset follows the first-pin
+  rule and runs as `audit`. A reset changes the trust bundle only: the device identity pin, the
+  replay store and floor, and the high-water mark survive it. `minAgentVersion` comes from the
+  re-pinned bundle, like every other bundle field.
 
 ### 3. Approval envelopes
 
@@ -225,17 +252,26 @@ ruleEpoch        strictly increasing per ruleId; new epoch replaces old
 partnerId
 scope            org:<id> | devices:<sorted deviceId+hostname>
 commandType
-match            payloadHashes (sorted allow-list)  |  patchItems (sorted allow-list, install_patches only)
+match            payloadHashes (sorted allow-list)  |  patchItems (sorted allow-list, patching only)
 once             true | false
 notAfter         at most 90 days
 keyId
 ```
 
-- Rules are allowed only for: scheduled scripts, software deployment, patching, and remediation
-  scripts. **Not** for destructive file/registry types, restores, containment, uninstall, identity
-  or session starts: those are action approvals only.
-- `install_patches`: the agent checks each requested patch item is in the rule's list (one request
-  differs per device; the allow-list does not).
+- Rules are allowed only for: scheduled scripts, software deployment, patching (`install_patches`,
+  `download_patches`), scheduled backups (`backup_run`, `hyperv_backup`, `mssql_backup`, matched by
+  payload hash, so the paths, destination and credentials are bound), and remediation scripts.
+  **Not** for destructive file/registry types, restores, containment, uninstall, identity or
+  session starts: those are action approvals only.
+- **Patching rules bind what installs, not just an id.** Each `patchItems` entry is the
+  resolved install target: `provider` and local package id, plus every payload field that the
+  agent uses to choose the package (today `id`, `source`, `externalId`, `packageId`). The agent
+  resolves each requested item from the payload exactly as the install will (same resolver code,
+  `patchRefsFromPayload` / `resolvePatchInstallID`), and installs only when the resolved provider
+  and local id, and every selector field, equal an entry in the rule. A selector field the rule
+  does not name must be absent. One request differs per device; the allow-list does not. Adding a
+  selector field to the patch payload later means adding it to the entry format; the plan adds a
+  test that fails when the resolver reads a field the entry does not bind.
 - Rules signed by a key later removed from the bundle become invalid; the key-removal flow on the
   phone offers to re-sign them.
 - Revocation = new epoch with an empty list.
@@ -249,37 +285,97 @@ pruning uses the high-water mark. Server-supplied NTP settings and the time comm
 
 One bad value must not move the mark forward for good, so the mark has a bound:
 
-- **Step bound.** A single source (the local clock, or one `issuedAt`) moves the mark forward by at
-  most the time that really passed since the mark last moved, plus 5 minutes. "Really passed" is
-  measured on the OS monotonic clock, which wall-clock changes do not move. After a restart the
-  monotonic clock starts again, so a single source can move the mark by at most 5 minutes until
-  the next rule applies.
+- **Slack budget, spent once.** A single source (the local clock, or one qualifying `issuedAt`)
+  moves the mark forward by at most the time that really passed since the mark last moved, plus
+  whatever is left of a **slack budget** of 5 minutes. "Really passed" is measured on the OS
+  monotonic clock, which wall-clock changes do not move; after a restart it counts from boot only.
+  Any move beyond the time that really passed is taken from the budget. The budget is spent, not
+  reset, by each move: it is persisted with the mark, survives restarts, and is refilled to 5
+  minutes only by an agreement jump or a reset (below). So a clock that stays far ahead moves the
+  mark at most 5 minutes past real time in total, however many evaluations or restarts follow.
+  After a restart the mark does not count the time the device was off; that time is caught up by
+  an agreement jump.
 - **Agreement jump.** The mark may jump further only when two independent sources agree: the local
-  clock and a verified `issuedAt` within 5 minutes of each other. It then moves to the earlier of
-  the two. This is how a device that was off for weeks catches up. The server can produce neither
-  source under `enforce` (it cannot sign `issuedAt` and cannot set the clock).
+  clock and a qualifying `issuedAt` within 5 minutes of each other. It then moves to the earlier of
+  the two and the slack budget is refilled. This is how a device that was off for weeks catches up.
+  The server can produce neither source under `enforce` (it cannot sign `issuedAt` and cannot set
+  the clock).
+- **Which `issuedAt` qualifies.** Only the `issuedAt` of an action or `time-reset` envelope that
+  passed every check for this device (signature, role, partner, own deviceId and hostname, payload
+  hash, expiry, replay) feeds the mark. Rule envelopes carry no `issuedAt` and never feed it. An
+  `issuedAt` at or below the mark is ignored.
+- **When the sources disagree** (more than 5 minutes apart), there is no jump: each source can move
+  the mark only within the remaining slack budget, and the approval is still checked against both
+  the mark and the local clock. The agent reports the mark, the gap between the mark and its local
+  clock, and the remaining budget in its audit report.
 - **What a bad value does now.** A far-future local clock causes refusals only while the clock is
-  wrong (the "or by the local clock" check above), and they stop when the clock is fixed. A
-  far-future `issuedAt` alone moves the mark by at most the step bound. The agent reports the mark
-  and the gap between the mark and its local clock in its audit report.
+  wrong (the "or by the local clock" check above), and they stop when the clock is fixed; it moves
+  the mark by at most the slack budget. A far-future `issuedAt` alone does the same.
 - **Recovery** if the mark is still wrong (for example both sources were wrong together): a local
-  administrator runs `breeze-agent trust reset-time --to <time>`, or admins sign an envelope of kind
-  `time-reset` (threshold signatures, listed deviceIds, a target time) that sets the mark back. The
-  server cannot make either.
+  administrator runs `breeze-agent trust reset-time --to <time>`, or admins sign a `time-reset`
+  envelope (below) that sets the mark back. The server cannot make either. A reset refills the
+  slack budget and follows the replay rules below.
 
-**Replay.** Action `approvalId`s are stored on disk until high-water time passes their expiry.
+**`time-reset` envelope:**
+
+```
+breeze-operator-approval-v1
+kind=time-reset
+resetId          random 128-bit
+partnerId
+deviceIds        sorted: deviceId, hostname
+targetTime
+issuedAt
+expiresAt        at most 24h
+keyIds           sorted; threshold signatures from admin keys
+```
+
+Its expiry is checked against the local clock only, because the mark is the value it repairs. The
+agent accepts each `resetId` once: it goes into the replay store below like an `approvalId`.
+
+**Replay.** Action `approvalId`s and `time-reset` `resetId`s are stored on disk until the
+high-water time is one hour past their expiry, then pruned. Pruning first raises a persisted
+**replay floor** to the pruned envelope's `issuedAt`, and the agent refuses any envelope whose
+`issuedAt` is at or below the floor. So an envelope that was used and then pruned can never verify
+again, even after the mark moves back. Neither reset (`time-reset` or local `reset-time`) lowers
+the floor or removes stored ids; they move the mark only. The one-hour margin keeps the floor below
+real time, so a new approval is not refused because the mark ran ahead within its slack budget.
 Hostname in each entry is checked against the agent's own local hostname, so an approval for one
 device does not run on a device the server renamed or rebound to that ID.
 
 ### 4. Agent update, rollback and upgrade paths
 
-The check sits at the updater's verify step (where the manifest signature is checked), so every
-path that downloads a release asset through the updater inherits it. That includes the companion
-downloads, which are started outside the `updater` package: `prefetchUserHelper`
-(`agent/internal/heartbeat/heartbeat.go`) and `prefetchBackupHelper`
-(`agent/internal/heartbeat/backup_delivery.go`) both download through `updater.DownloadBinary`. A
-unit test fails if either of them, rollback, a helper or watchdog upgrade, or the watchdog's own
-channel can stage an asset without passing that check. Under `enforce`:
+**The list of gated paths is built from the call sites that stage or install a binary**, not from
+one shared step that every path is assumed to pass. The plan enumerates every caller of the
+download and install entry points (`updater.DownloadBinary`, `UpdateTo*`,
+`StageRollbackArtifacts`, `UpdateFromURL`, `DownloadAndVerify`, the Breeze Helper download, the
+watchdog download and the first-install verifier), and a unit test fails when a new caller is not
+in the gated list. Today's call sites, by how the asset is verified:
+
+- **Signed release manifest** (the updater's verify step, where the gate also sits): heartbeat
+  `upgradeTo`, `prefetchUserHelper` (`heartbeat.go`) and `prefetchBackupHelper`
+  (`backup_delivery.go`), `agent_rollback_v1`, heartbeat `watchdogUpgradeTo`, the watchdog
+  process's own update channel, and heartbeat `helperUpgradeTo` (the Breeze Helper offer and its
+  install through `helper.Manager`).
+- **Self-heal tickers** (every 30 minutes, no command): `reconcileUserHelper` and
+  `reconcileBackupHelper` reinstall a helper that is missing, broken or version-skewed. They also go
+  through the verify step, but they run long after any approval has expired. Under `enforce` they
+  may install only an asset whose hash is one the agent recorded at its last approved install (the
+  agent stores the approved asset hashes with the install); any other asset is refused and
+  reported. They never fetch a different version.
+- **First install and bootstrap** (`first_install_release.go`, the watchdog and desktop-helper
+  bootstrap): verified against keys embedded in the agent. Once a bundle is pinned, a bootstrap
+  follows the same rule as the self-heal tickers.
+- **No signed manifest, only a SHA-256 from the command payload:** `dev_update` (`UpdateFromURL`,
+  `DownloadAndVerify`; also off unless the device's local config sets `allow_dev_update`),
+  `software_install`, `homebrew_bootstrap`, `oem_update_run`. These never reach the verify step, so
+  the gate in `dispatchCommand` (§6) is their only check: they are Tier A, and the approval binds
+  the URL and the SHA-256 through the payload hash. `dev_update` also checks `minAgentVersion`
+  before it replaces anything.
+- **Hash compiled into the agent** (the OpenH264 codec download, the winget bootstrap): the server
+  cannot choose the content. Listed so the test knows them; not gated.
+
+Under `enforce`:
 
 - A manifest signed only by a deployment key needs an action approval of kind `agent_update` over
   the hash of the whole signature-verified release payload plus the companion component manifests.
@@ -341,7 +437,7 @@ open session; phase 2 adds an end-to-end session key bound in the envelope.
   from `prepareClaimedCommandsForDelivery` **and** from a wrapper around `sendCommandToAgent` /
   `sendCommandToAgentAwaitResult`, so direct-push paths are covered. The server never signs.
 - **No-human producers** in v1 that get rules: automations/scheduled scripts, patch scheduler,
-  software deployment, remediation scripts. Everything else (DR, offboarding, containment, fleet
+  software deployment, backup scheduler, remediation scripts. Everything else (DR, offboarding, containment, fleet
   findings, AI/Wisp) creates a pending action approval for a human. AI/Wisp never holds a key.
 - **Web UI** (management only, no signing): bundle page (keys, roles, threshold, mode, fingerprint),
   pending approvals (approve on phone), rules with "stopped matching" status, refusals from audit.
@@ -378,7 +474,7 @@ keeps running (Goals 3 and 4).
 
 1. **Audit-only agent core:** canonical format freeze with golden vectors (Go + TS), tier table,
    pin with local fingerprint anchor, bundle chain walk, gate in `audit`, high-water time with its
-   step bound and recovery, identity pin, updater floor and watchdog check in
+   slack budget, replay floor and recovery, identity pin, updater floor and watchdog check in
    report-only form; wired for `script` first. Until wave 8, a bundle whose mode is `enforce` is
    pinned but run as `audit`, and the agent says so in its audit report (§6 step 6). Until wave 3
    stores audit reports on the server, they go to the agent's local log only.
@@ -387,7 +483,7 @@ keeps running (Goals 3 and 4).
 3. **API:** tables, attachment on queue **and** direct-push paths, audit reports stored on the
    server.
 4. Widen the audit gate to all Tier A command types and heartbeat fields.
-5. Standing rules + the four producers.
+5. Standing rules + the five producers.
 6. Web management UI, including audit reports and the block on `enforce` with fewer than two admin
    keys.
 7. Session starts.
