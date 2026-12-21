@@ -140,9 +140,7 @@ func newSentResultTracker() *sentResultTracker {
 // sending, and reports whether it created a new record (false when it
 // refreshed an existing one). Re-recording an id refreshes its result and send
 // time but keeps its resend count and any scheduled resend.
-//
-// stored says the owner keeps the result on disk: then no copy is held here.
-func (t *sentResultTracker) record(result CommandResult, size int, stored bool) (created bool) {
+func (t *sentResultTracker) record(result CommandResult, size int) (created bool) {
 	id := result.CommandID
 	if t == nil || id == "" {
 		return false
@@ -152,19 +150,16 @@ func (t *sentResultTracker) record(result CommandResult, size int, stored bool) 
 
 	now := t.now()
 	t.pruneExpiredLocked(now)
-	if stored {
-		result, size = CommandResult{}, 0
-	}
 
 	if e, ok := t.entries[id]; ok {
 		t.totalBytes += size - e.size
 		e.result = result
 		e.size = size
-		e.stored = stored
+		e.stored = false
 		e.lastSent = now
 		e.queued++
 	} else {
-		t.entries[id] = &sentResult{result: result, size: size, stored: stored, lastSent: now, queued: 1}
+		t.entries[id] = &sentResult{result: result, size: size, lastSent: now, queued: 1}
 		t.totalBytes += size
 		created = true
 	}
@@ -187,6 +182,20 @@ func (t *sentResultTracker) record(result CommandResult, size int, stored bool) 
 		t.removeLocked(oldestID)
 	}
 	return created
+}
+
+// releaseCopy drops the in-memory copy of id's result: its owner has it on
+// disk, and a resend reads it from there.
+func (t *sentResultTracker) releaseCopy(id string) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if e, ok := t.entries[id]; ok {
+		t.totalBytes -= e.size
+		e.result, e.size, e.stored = CommandResult{}, 0, true
+	}
 }
 
 // refused undoes record for a result that could not be queued.

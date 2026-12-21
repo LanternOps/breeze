@@ -234,8 +234,9 @@ type Client struct {
 
 	// HasStoredResult and LoadStoredResult, if set, give access to results the
 	// owner keeps on disk until OnResultAcked. The resend record of such a
-	// result holds no copy of it; a resend reads it back. Set once before
-	// Start().
+	// result holds no copy of it; a resend reads it back. HasStoredResult is
+	// called once for each frame, after the frame is counted as sent and
+	// before it is queued. Set once before Start().
 	HasStoredResult  func(commandID string) bool
 	LoadStoredResult func(commandID string) (CommandResult, bool)
 
@@ -1251,7 +1252,16 @@ func (c *Client) SendResult(result CommandResult) error {
 	if err != nil {
 		return err
 	}
-	stored := c.HasStoredResult != nil && c.HasStoredResult(result.CommandID)
+
+	// Recorded so a RESULT_PROCESSING_FAILED answer can be resent (#7365) —
+	// BEFORE the enqueue, so the server's answer can never outrun the record,
+	// and before the owner learns that its stored copy is on the way, so an
+	// answer to an earlier frame never settles this one. A record this call
+	// created is rolled back if the result is not queued.
+	created := c.resends.record(result, len(data))
+	if c.HasStoredResult != nil && c.HasStoredResult(result.CommandID) {
+		c.resends.releaseCopy(result.CommandID)
+	}
 
 	// Held across the stopped check AND the enqueue so Stop cannot close done
 	// in between and then drain resultChan before this result lands in it
@@ -1265,14 +1275,10 @@ func (c *Client) SendResult(result CommandResult) error {
 	// success, so the caller never falls back to the outbox.
 	select {
 	case <-c.done:
+		c.resends.refused(result.CommandID, created)
 		return fmt.Errorf("client is stopped")
 	default:
 	}
-
-	// Recorded so a RESULT_PROCESSING_FAILED answer can be resent (#7365) —
-	// BEFORE the enqueue, so the server's answer can never outrun the record.
-	// A record this call created is rolled back if the result is not queued.
-	created := c.resends.record(result, len(data), stored)
 
 	select {
 	case c.resultChan <- outboundResult{data: data, result: result}:

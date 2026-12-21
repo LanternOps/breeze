@@ -334,6 +334,12 @@ func mustPut(t *testing.T, o *resultOutbox, r websocket.CommandResult) {
 	}
 }
 
+// ackOnSocket is the server's ack for a frame that carried the stored result.
+func ackOnSocket(o *resultOutbox, id string) {
+	o.offer(id)
+	o.Ack(id)
+}
+
 func replayedIDs(o *resultOutbox) []string {
 	var ids []string
 	o.Replay(func(r websocket.CommandResult) error { ids = append(ids, r.CommandID); return nil }, nil)
@@ -403,7 +409,7 @@ func TestAckDeletesEntry(t *testing.T) {
 	o := newTestResultOutbox(t)
 	mustPut(t, o, testResult(testUUID(1)))
 	mustPut(t, o, testResult(testUUID(2)))
-	o.Ack(testUUID(1))
+	ackOnSocket(o, testUUID(1))
 	o.Ack("never-stored")
 	if got := replayedIDs(o); !reflect.DeepEqual(got, []string{testUUID(2)}) {
 		t.Fatalf("replay sent %v, want only the unacknowledged result", got)
@@ -560,7 +566,7 @@ func TestNoDurableRootKeepsTodaysBehaviour(t *testing.T) {
 	if o.maxPending != 20 || o.maxAge != 48*time.Hour {
 		t.Fatalf("limits = %d / %v, want 20 / 48h", o.maxPending, o.maxAge)
 	}
-	if !o.Enqueue(testResult(testUUID(1))) || o.keeps(testUUID(1)) {
+	if !o.Enqueue(testResult(testUUID(1))) || o.offer(testUUID(1)) {
 		t.Fatal("a failed send must still reach the outbox, and not count as kept until acknowledged")
 	}
 	if got := replayedIDs(o); len(got) != 1 {
@@ -779,8 +785,8 @@ func TestReplayDoesNotHoldTheLock(t *testing.T) {
 	o.Replay(func(r websocket.CommandResult) error {
 		sent = append(sent, r.CommandID)
 		if r.CommandID == testUUID(1) {
-			o.Ack(testUUID(1))
-			o.Ack(testUUID(2)) // answered over REST meanwhile
+			ackOnSocket(o, testUUID(1))
+			ackOnSocket(o, testUUID(2)) // answered over REST meanwhile
 			mustPut(t, o, testResult(testUUID(4)))
 		}
 		return nil
@@ -791,5 +797,91 @@ func TestReplayDoesNotHoldTheLock(t *testing.T) {
 	o.Replay(func(websocket.CommandResult) error { sent = append(sent, "x"); return errReplayStopped }, nil)
 	if len(sent) != 3 {
 		t.Fatalf("a stopped replay kept sending: %v", sent)
+	}
+}
+
+// An ack names only the command id. One that arrives before the stored result
+// was handed to the socket is for an earlier frame (a backup's "started").
+func TestAckBeforeTheResultWasOfferedKeepsIt(t *testing.T) {
+	o := newTestResultOutbox(t)
+	mustPut(t, o, testResult(testUUID(1)))
+	o.Ack(testUUID(1))
+	o.Reject(testUUID(1))
+	if !o.has(testUUID(1)) {
+		t.Fatal("an answer to an earlier frame deleted a result that was never sent")
+	}
+	o.offer(testUUID(1))
+	mustPut(t, o, testResult(testUUID(1))) // new content, not offered yet
+	o.Ack(testUUID(1))
+	if !o.has(testUUID(1)) {
+		t.Fatal("the answer to the previous content deleted the new one")
+	}
+	ackOnSocket(o, testUUID(1))
+	if o.has(testUUID(1)) {
+		t.Fatal("its own ack left it")
+	}
+}
+
+func TestRejectedResultIsMovedAside(t *testing.T) {
+	o := newTestResultOutbox(t)
+	mustPut(t, o, testResult(testUUID(1)))
+	o.offer(testUUID(1))
+	o.nowFn = time.Now
+	o.Reject(testUUID(1))
+	if o.has(testUUID(1)) || o.total != 0 {
+		t.Fatal("a result the server cannot parse would be replayed on every connect")
+	}
+	if _, err := os.Stat(o.entryPath(testUUID(1)) + damagedEntrySuffix); err != nil {
+		t.Fatalf("not kept for diagnosis: %v", err)
+	}
+}
+
+// After a failed Put, an older entry for the id must not pass for the new
+// result: Enqueue would report it safe and a replay would send the old one.
+func TestFailedPutDoesNotLeaveAnOlderEntryInItsPlace(t *testing.T) {
+	o := newTestResultOutbox(t)
+	if _, err := o.put("run_script", websocket.CommandResult{CommandID: testUUID(1), Status: "failed", Error: "refused"}, false); err != nil {
+		t.Fatal(err)
+	}
+	o.faultFn = func(string) error { return errors.New("disk full") }
+	if err := o.Put("run_script", testResult(testUUID(1))); err == nil {
+		t.Fatal("Put succeeded on a full disk")
+	}
+	o.faultFn = nil
+	if !o.Enqueue(testResult(testUUID(1))) {
+		t.Fatal("Enqueue failed")
+	}
+	if got, _ := o.Get(testUUID(1)); got.Status != "completed" {
+		t.Fatalf("stored = %+v, want the real result", got)
+	}
+}
+
+// An entry that cannot be read right now (a lock, a permission problem) is
+// still a stored result: nothing may be written over it, and the next replay
+// tries it again.
+func TestUnreadableEntryIsNotOverwritten(t *testing.T) {
+	o := newTestResultOutbox(t)
+	mustPut(t, o, testResult(testUUID(1)))
+	path := o.entryPath(testUUID(1))
+	saved := path + ".saved"
+	if err := os.Rename(path, saved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil { // reads fail on every platform
+		t.Fatal(err)
+	}
+	reopened := newResultOutbox(o.dir)
+	reopened.nowFn = o.nowFn
+	if !reopened.has(testUUID(1)) || !reopened.enqueue("run_script", websocket.CommandResult{CommandID: testUUID(1), Status: "failed"}) {
+		t.Fatal("an unreadable entry does not count as stored")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(saved, path); err != nil {
+		t.Fatal(err)
+	}
+	if got := replayedIDs(reopened); !reflect.DeepEqual(got, []string{testUUID(1)}) {
+		t.Fatalf("replay once readable sent %v", got)
 	}
 }

@@ -1854,7 +1854,7 @@ func (h *Heartbeat) SetWebSocketClient(ws *websocket.Client) {
 		if h.resultOutbox != nil {
 			ws.OnResultAcked = h.onResultAcked
 			ws.OnResultRejected = h.onResultRejected
-			ws.HasStoredResult = h.resultOutbox.keeps
+			ws.HasStoredResult = h.resultOutbox.offer
 			ws.LoadStoredResult = h.resultOutbox.Get
 		}
 		// Clear a command's in-flight journal entry only once its result is
@@ -2049,6 +2049,11 @@ func (h *Heartbeat) requestRevocationLeaseRenew(sessionID string) {
 // the hand-off that follows does not clear it: the next start then reports
 // the command failed instead of the result vanishing with no trace (#8296).
 func (h *Heartbeat) preserveUndeliveredResult(result websocket.CommandResult) {
+	if isUUID(result.CommandID) && isBackupAdmissionReply(result) {
+		log.Info("not keeping an undelivered backup admission reply; the outcome follows under the same id",
+			"commandId", result.CommandID)
+		return
+	}
 	if h.resultOutbox != nil && h.resultOutbox.Enqueue(result) {
 		return
 	}
@@ -2075,6 +2080,27 @@ type resultReceipt struct {
 	failed bool
 }
 
+// refusalOrStored returns what to answer a delivery that did not run cmd. When
+// an earlier delivery's result is stored, that is the answer: the server takes
+// the first terminal result it gets, so a refusal must not overtake it.
+// Otherwise it is the refusal, stored like any result, unless cmd is still
+// running here: then its journal entry is the better record for a restart
+// (it can hold a vendor tool's outcome), and a stored refusal would hide it.
+// earlier reports which of the two it is.
+func (h *Heartbeat) refusalOrStored(cmd Command, refusal websocket.CommandResult) (answer websocket.CommandResult, receipt resultReceipt, earlier bool) {
+	if h.resultOutbox == nil || !journalable(cmd) {
+		return refusal, resultReceipt{}, false
+	}
+	if stored, ok := h.resultOutbox.Get(cmd.ID); ok {
+		return stored, resultReceipt{}, true
+	}
+	if h.commandJournal.running(cmd.ID) {
+		return refusal, resultReceipt{}, false
+	}
+	receipt = h.storeResult(cmd, refusal, false)
+	return refusal, receipt, false
+}
+
 // storeResult puts the result of a server-tracked command on disk before it is
 // handed to the socket or to REST (#14621). executed is false for a refusal
 // (worker pool full, shutting down) that did not run the command; it never
@@ -2084,7 +2110,8 @@ type resultReceipt struct {
 // journal entry is pinned: unless the server acknowledges the result, the next
 // start reports the command interrupted.
 func (h *Heartbeat) storeResult(cmd Command, result websocket.CommandResult, executed bool) resultReceipt {
-	if h.resultOutbox == nil || !journalable(cmd) || isBackupAdmissionReply(cmd.Type, result) {
+	if h.resultOutbox == nil || !journalable(cmd) ||
+		(backupipc.IsQueuedWorkload(cmd.Type) && isBackupAdmissionReply(result)) {
 		return resultReceipt{}
 	}
 	gen, err := h.resultOutbox.put(cmd.Type, result, executed)
@@ -2106,12 +2133,9 @@ func (h *Heartbeat) storeResult(cmd Command, result websocket.CommandResult, exe
 // queued or started ({"queued":true} / {"started":true}). The outcome arrives
 // later under the same command id (backupipc.TypeBackupResult), so this reply
 // is not stored: nothing about it may stand in for, or settle, the outcome.
-func isBackupAdmissionReply(cmdType string, result websocket.CommandResult) bool {
-	if result.Status != "completed" || !backupipc.IsQueuedWorkload(cmdType) {
-		return false
-	}
+func isBackupAdmissionReply(result websocket.CommandResult) bool {
 	body, ok := result.Result.(map[string]any)
-	return ok && (body["queued"] == true || body["started"] == true)
+	return ok && len(body) == 1 && result.Status == "completed" && (body["queued"] == true || body["started"] == true)
 }
 
 // onResultAcked drops the stored copy of a result the server has answered for.
@@ -2121,14 +2145,11 @@ func (h *Heartbeat) onResultAcked(commandID string) {
 	h.commandJournal.Acked(commandID)
 }
 
-// onResultRejected drops a stored result the server will not accept in any
+// onResultRejected ends a stored result the server will not accept in any
 // later attempt either.
 func (h *Heartbeat) onResultRejected(commandID string) {
-	if h.resultOutbox.has(commandID) {
-		log.Error("the server rejected a command result as invalid; dropping the stored copy",
-			logging.KeyCommandID, commandID)
-	}
-	h.onResultAcked(commandID)
+	h.resultOutbox.Reject(commandID)
+	h.commandJournal.Acked(commandID)
 }
 
 // onResultAcceptedOverREST is onResultAcked for a 2xx answer to a REST submit.
@@ -2138,6 +2159,14 @@ func (h *Heartbeat) onResultAcceptedOverREST(commandID string, receipt resultRec
 	}
 	if receipt.gen > 0 || receipt.failed {
 		h.commandJournal.Acked(commandID)
+	}
+}
+
+// keepBackupOutcome makes sure an unsent backup outcome is on disk.
+func (h *Heartbeat) keepBackupOutcome(result websocket.CommandResult) {
+	if !h.resultOutbox.Enqueue(result) {
+		log.Error("backup outcome could be neither sent nor stored; it is lost and the server will time the job out",
+			"commandId", result.CommandID, "status", result.Status)
 	}
 }
 
@@ -2499,9 +2528,9 @@ func (h *Heartbeat) handleUserHelperMessage(session *sessionbroker.Session, env 
 		// the send entirely and leave redelivery to the next reconnect. (FIX 2)
 		if h.wsClient == nil {
 			if h.resultOutbox != nil {
-				log.Info("no WS client for terminal backup result, keeping it for the next connect",
+				log.Info("no WS client for terminal backup result; it waits for the next connect",
 					"commandId", backupResult.CommandID)
-				h.resultOutbox.Enqueue(result)
+				h.keepBackupOutcome(result)
 			} else {
 				log.Warn("dropping terminal backup result: no WS client and no outbox configured",
 					"commandId", backupResult.CommandID)
@@ -2510,10 +2539,10 @@ func (h *Heartbeat) handleUserHelperMessage(session *sessionbroker.Session, env 
 		}
 
 		if err := h.wsClient.SendResult(result); err != nil {
-			log.Warn("failed to send backup result, keeping it for retry on reconnect",
+			log.Warn("failed to send backup result; it waits for the next connect",
 				"commandId", backupResult.CommandID, "error", err.Error())
 			if h.resultOutbox != nil {
-				h.resultOutbox.Enqueue(result)
+				h.keepBackupOutcome(result)
 			}
 		}
 	case backupipc.TypeBackupProgress:
@@ -8393,8 +8422,8 @@ func (h *Heartbeat) HandleCommand(wsCmd websocket.Command) websocket.CommandResu
 			ExitCode: 1,
 			Error:    "agent is shutting down",
 		}
-		h.storeResult(cmd, refusal, false)
-		return refusal
+		answer, _, _ := h.refusalOrStored(cmd, refusal)
+		return answer
 	}
 	// #8382 — about to restart for a new identity: refuse new work the
 	// restart would cut off, as a shutting-down agent does. Commands that
@@ -8408,8 +8437,8 @@ func (h *Heartbeat) HandleCommand(wsCmd websocket.Command) websocket.CommandResu
 			ExitCode:  1, // synthetic: no process ran
 			Error:     identityRestartRefusal,
 		}
-		h.storeResult(cmd, refusal, false)
-		return refusal
+		answer, _, _ := h.refusalOrStored(cmd, refusal)
+		return answer
 	}
 
 	result, executed := h.executeCommandViaPoolReportingDelivery(cmd)
@@ -8426,8 +8455,17 @@ func (h *Heartbeat) HandleCommand(wsCmd websocket.Command) websocket.CommandResu
 
 	wsResult := toWSCommandResult(cmd.ID, result)
 	var receipt resultReceipt
-	if result.Status != "duplicate" && !handedOff {
-		receipt = h.storeResult(cmd, wsResult, executed)
+	switch {
+	case result.Status == "duplicate" || handedOff:
+	case executed:
+		receipt = h.storeResult(cmd, wsResult, true)
+	default:
+		var earlier bool
+		wsResult, receipt, earlier = h.refusalOrStored(cmd, wsResult)
+		if earlier {
+			// The delivery that produced it submits it over REST.
+			return wsResult
+		}
 	}
 
 	if result.Status != "duplicate" && !handedOff && !isEphemeralCommand(cmd.Type) && !isWSDirectOnlyCommand(cmd.Type) {

@@ -87,7 +87,7 @@ func (rig *orphanRig) reported(t *testing.T) []oemupdates.RunResult {
 			t.Fatalf("stdout = %q: %v", r.Stdout, err)
 		}
 		out = append(out, rr)
-		rig.outbox.Ack(r.CommandID)
+		ackOnSocket(rig.outbox, r.CommandID)
 	}
 	return out
 }

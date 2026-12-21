@@ -246,6 +246,18 @@ func (j *commandJournal) Pin(commandID string) {
 	}
 }
 
+// running reports whether this process is executing commandID, or finished it
+// and has not handed the result off yet.
+func (j *commandJournal) running(commandID string) bool {
+	if j == nil {
+		return false
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	_, ok := j.active[commandID]
+	return ok
+}
+
 // Acked notes that the server has commandID's result. A pin is then no longer
 // needed: the entry goes now, or with the End that is still to come.
 func (j *commandJournal) Acked(commandID string) {

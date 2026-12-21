@@ -1,8 +1,10 @@
 package heartbeat
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -87,7 +89,7 @@ func newFakeAPI(t *testing.T, acks bool, rest http.HandlerFunc) *fakeAPI {
 			}
 		}
 	}))
-	t.Cleanup(f.Server.Close)
+	t.Cleanup(f.Close)
 	return f
 }
 
@@ -261,6 +263,7 @@ func TestRestTwin404KeepsEntryUntilTheWebsocketAck(t *testing.T) {
 	if !h.resultOutbox.has(testUUID(1)) {
 		t.Fatal("a REST 404 deleted a result the websocket had not acknowledged")
 	}
+	h.resultOutbox.offer(testUUID(1))
 	h.onResultAcked(testUUID(1))
 	if h.resultOutbox.has(testUUID(1)) {
 		t.Fatal("the websocket ack did not delete it")
@@ -373,8 +376,10 @@ func TestRefusedSecondDeliveryKeepsTheRealResult(t *testing.T) {
 	h.HandleCommand(websocket.Command{ID: testUUID(1), Type: deliveryTestType})
 	h.accepting.Store(false)
 	refused := h.HandleCommand(websocket.Command{ID: testUUID(1), Type: deliveryTestType})
-	if refused.Status != "failed" {
-		t.Fatalf("second delivery = %+v", refused)
+	// The server takes the first terminal result, so the refusal must not
+	// overtake the real one: the second delivery is answered with that.
+	if refused.Status != "completed" {
+		t.Fatalf("second delivery answered %+v, want the stored result", refused)
 	}
 	if got, _ := h.resultOutbox.Get(testUUID(1)); got.Status != "completed" {
 		t.Fatalf("stored = %+v, want the result of the delivery that ran", got)
@@ -383,6 +388,21 @@ func TestRefusedSecondDeliveryKeepsTheRealResult(t *testing.T) {
 	h.HandleCommand(websocket.Command{ID: testUUID(2), Type: deliveryTestType})
 	if got, _ := h.resultOutbox.Get(testUUID(2)); got.Status != "failed" {
 		t.Fatalf("stored = %+v, want the refusal", got)
+	}
+}
+
+// Shutdown overtakes a command that is still running: its journal entry says
+// more than a refusal (a vendor tool can outlive the agent), and a stored
+// refusal would make the next start drop it.
+func TestRefusalOfARunningCommandIsNotStored(t *testing.T) {
+	h := newDeliveryHeartbeat(t, "http://127.0.0.1:1", filepath.Join(t.TempDir(), "outbox"), completed)
+	h.commandJournal.Begin(Command{ID: testUUID(1), Type: deliveryTestType})
+	h.accepting.Store(false)
+	if got := h.HandleCommand(websocket.Command{ID: testUUID(1), Type: deliveryTestType}); got.Status != "failed" {
+		t.Fatalf("answer = %+v, want the refusal", got)
+	}
+	if h.resultOutbox.has(testUUID(1)) {
+		t.Fatal("the refusal was stored over a command that is still running")
 	}
 }
 
@@ -408,6 +428,10 @@ func TestBackupAdmissionReplyDoesNotStandInForTheOutcome(t *testing.T) {
 				receipt := h.storeResult(cmd, reply, true)
 				if h.resultOutbox.has(cmd.ID) {
 					t.Fatal("an admission reply was stored as a result")
+				}
+				h.preserveUndeliveredResult(reply) // its send failed
+				if h.resultOutbox.has(cmd.ID) {
+					t.Fatal("an unsent admission reply was stored; it would pass for the outcome")
 				}
 
 				payload, _ := json.Marshal(backupipc.BackupCommandResult{CommandID: cmd.ID, Success: true, Stdout: `{"snapshotId":"s1"}`})
@@ -474,7 +498,7 @@ func TestOutboxCrashHelper(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "ready"), nil, 0600); err != nil {
 			t.Fatal(err)
 		}
-		time.Sleep(time.Minute) // killed here
+		time.Sleep(5 * time.Minute) // killed here
 		os.Exit(3)
 	}
 	cmd := websocket.Command{ID: testUUID(1), Type: deliveryTestType}
@@ -495,7 +519,7 @@ func TestOutboxCrashHelper(t *testing.T) {
 		h.HandleCommand(cmd)
 	case "sent-not-acked":
 		connectWS(t, h, url) // the server delivers the command; the parent kills on receipt
-		time.Sleep(time.Minute)
+		time.Sleep(5 * time.Minute)
 	}
 	os.Exit(3)
 }
@@ -505,33 +529,66 @@ type crashSite struct {
 	outbox *resultOutbox
 }
 
+// copyOfThisTestBinary is what the helper runs from. In a run of the whole
+// package on macOS the kernel comes to refuse the original file ("Code
+// Signature Invalid", although codesign accepts it) well before these tests; a
+// copy is not affected.
+func copyOfThisTestBinary(t *testing.T) string {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "outbox-crash-helper.exe")
+	if err := os.WriteFile(path, raw, 0700); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 // crashAt runs the helper to the named point, kills it there without any
 // chance to clean up, and reopens what it left on disk as the next agent
 // process does. ready reports that the point is reached.
 func crashAt(t *testing.T, scenario, url string, ready func(dir string) bool) crashSite {
 	t.Helper()
 	dir := t.TempDir()
-	child := exec.Command(os.Args[0], "-test.run=^TestOutboxCrashHelper$")
+	child := exec.Command(copyOfThisTestBinary(t), "-test.run=^TestOutboxCrashHelper$")
 	child.Env = append(os.Environ(), crashScenarioEnv+"="+scenario, crashRootEnv+"="+dir, crashURLEnv+"="+url)
+	var output bytes.Buffer
+	child.Stdout, child.Stderr = &output, &output
 	if err := child.Start(); err != nil {
 		t.Fatal(err)
 	}
-	killed := false
-	t.Cleanup(func() {
-		if !killed {
-			_ = child.Process.Kill()
-			_ = child.Wait()
+	exited := make(chan struct{})
+	go func() {
+		if err := child.Wait(); err != nil {
+			fmt.Fprintf(&output, "\n%v", err)
 		}
-	})
+		close(exited)
+	}()
+	t.Cleanup(func() { _ = child.Process.Kill(); <-exited })
 	if ready == nil {
 		ready = func(dir string) bool { _, err := os.Stat(filepath.Join(dir, "ready")); return err == nil }
 	}
-	awaitCond(t, "the helper to reach "+scenario, func() bool { return ready(dir) })
+	// A race-instrumented test binary on a loaded host is slow to start.
+	for deadline := time.Now().Add(90 * time.Second); !ready(dir); time.Sleep(5 * time.Millisecond) {
+		select {
+		case <-exited:
+			t.Fatalf("the helper exited before %s:\n%s", scenario, output.String())
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for the helper to reach %s", scenario)
+		}
+	}
 	if err := child.Process.Kill(); err != nil { // SIGKILL; TerminateProcess on Windows
 		t.Fatal(err)
 	}
-	_ = child.Wait()
-	killed = true
+	<-exited
 
 	o := newResultOutbox(filepath.Join(dir, "outbox"))
 	newCommandJournal(commandJournalDir(o.dir)).Recover(o)
@@ -610,7 +667,7 @@ func TestCopiedOutboxOnTwoProcessesReplaysBoth(t *testing.T) {
 	if a, b := replayedIDs(first), replayedIDs(second); !slices.Equal(a, b) || len(a) != 1 {
 		t.Fatalf("replayed %v and %v, want the same result from both", a, b)
 	}
-	first.Ack(testUUID(1))
+	ackOnSocket(first, testUUID(1))
 	if !second.has(testUUID(1)) {
 		t.Fatal("one process's ack reached into the other's outbox")
 	}

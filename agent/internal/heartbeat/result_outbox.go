@@ -78,6 +78,10 @@ type outboxMeta struct {
 	// gen tells two contents stored for one command id apart, so an
 	// acknowledgement for the first cannot delete the second (AckGeneration).
 	gen uint64
+	// offered: this content has been handed to the websocket client since it
+	// was stored or loaded. An acknowledgement on the socket names only the
+	// command id; before this it can only be for an earlier frame.
+	offered bool
 }
 
 // resultOutbox keeps command results on disk until the server acknowledges
@@ -103,9 +107,11 @@ type resultOutbox struct {
 	mu       sync.Mutex
 	prepared bool
 	loaded   bool
-	index    map[string]*outboxMeta
-	total    int64
-	nextGen  uint64
+	// unreadable: the last load skipped an entry it could not read.
+	unreadable bool
+	index      map[string]*outboxMeta
+	total      int64
+	nextGen    uint64
 	// statusOnlyIDs remembers commands of a statusOnlyAtRestTypes type whose
 	// Put failed, so a later Enqueue (which is not told the type) does not
 	// write the body either.
@@ -138,7 +144,7 @@ func newResultOutbox(dir string) *resultOutbox {
 }
 
 // disableDurability turns the outbox into the retry buffer it was before
-// results were kept until acknowledged.
+// results were kept until acknowledged. Call it before the outbox is shared.
 func (o *resultOutbox) disableDurability() {
 	o.durable = false
 	o.maxPending = legacyOutboxMaxPending
@@ -150,6 +156,12 @@ func (o *resultOutbox) disableDurability() {
 func openResultOutbox() *resultOutbox {
 	dir, durable := resultOutboxDir()
 	o := newResultOutbox(dir)
+	defer func() {
+		// Now, not under the first connection's traffic.
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		o.ensureLoadedLocked()
+	}()
 	if !durable {
 		log.Warn("no durable directory for command results; they are sent without being kept until acknowledged", "path", dir)
 		o.disableDurability()
@@ -158,7 +170,9 @@ func openResultOutbox() *resultOutbox {
 	if err := ensurePrivateOutboxDir(dir); err != nil {
 		log.Warn("the command result directory cannot be made private; results are sent without being kept until acknowledged",
 			"path", dir, "error", err.Error())
-		o.disableDurability()
+		// The limits stay: results an earlier run kept here are still owed to
+		// the server.
+		o.durable = false
 	}
 	return o
 }
@@ -253,6 +267,7 @@ func (o *resultOutbox) loadLocked() {
 	o.index = make(map[string]*outboxMeta, len(previous))
 	o.total = 0
 	o.loaded = true
+	o.unreadable = false
 
 	// A crash between an entry's write and its rename leaves a .tmp that
 	// nothing else would ever remove.
@@ -274,6 +289,7 @@ func (o *resultOutbox) loadLocked() {
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			log.Warn("skipping unreadable result outbox entry", "path", path, "error", err.Error())
+			o.unreadable = true
 			continue
 		}
 		commandID := strings.TrimSuffix(filepath.Base(path), ".json")
@@ -287,7 +303,7 @@ func (o *resultOutbox) loadLocked() {
 		}
 		meta := &outboxMeta{enqueuedAt: entry.EnqueuedAt, size: int64(len(raw)), stripped: !hasBodies(entry.Result)}
 		if old, ok := previous[commandID]; ok {
-			meta.gen = old.gen
+			meta.gen, meta.offered = old.gen, old.offered
 		} else {
 			o.nextGen++
 			meta.gen = o.nextGen
@@ -363,11 +379,31 @@ func (o *resultOutbox) put(cmdType string, result websocket.CommandResult, repla
 	defer o.mu.Unlock()
 	if !replace {
 		o.ensureLoadedLocked()
-		if _, ok := o.index[result.CommandID]; ok {
+		if o.existsLocked(result.CommandID) {
 			return 0, nil
 		}
 	}
-	return o.storeLocked(cmdType, result)
+	earlier := o.index[result.CommandID]
+	gen, err := o.storeLocked(cmdType, result)
+	if err != nil && earlier != nil && o.index[result.CommandID] == earlier {
+		// What is stored is not this command's result. Left there, it would
+		// pass for it: in Enqueue, in a resend, and at the next start.
+		o.removeLocked(result.CommandID)
+	}
+	return gen, err
+}
+
+// existsLocked reports whether a result for commandID is on disk, including an
+// entry that could not be read when the directory was loaded.
+func (o *resultOutbox) existsLocked(commandID string) bool {
+	if _, ok := o.index[commandID]; ok {
+		return true
+	}
+	if !safeOutboxFilenameID(commandID) {
+		return false
+	}
+	_, err := os.Lstat(o.entryPath(commandID))
+	return err == nil
 }
 
 // Enqueue persists a result whose delivery failed, so a later Replay retries
@@ -382,7 +418,7 @@ func (o *resultOutbox) enqueue(cmdType string, result websocket.CommandResult) b
 	defer o.mu.Unlock()
 	if o.awaitsAck(result.CommandID) {
 		o.ensureLoadedLocked()
-		if _, ok := o.index[result.CommandID]; ok {
+		if o.existsLocked(result.CommandID) {
 			return true
 		}
 	}
@@ -652,12 +688,12 @@ func (o *resultOutbox) stripLocked(commandID string) error {
 	if err != nil {
 		return err
 	}
-	gen := meta.gen
+	gen, offered := meta.gen, meta.offered
 	if _, err := o.writeEntryLocked(entry.EnqueuedAt, stripBodies(entry.Result)); err != nil {
 		return err
 	}
 	// Still the same result: an acknowledgement on its way settles it.
-	o.index[commandID].gen = gen
+	o.index[commandID].gen, o.index[commandID].offered = gen, offered
 	log.Warn("dropped the output of a stored command result to stay within the outbox size limit; its status is kept",
 		"commandId", commandID)
 	return nil
@@ -667,20 +703,28 @@ func (o *resultOutbox) stripLocked(commandID string) error {
 // uses it at startup: a real result on disk must not be contradicted by a
 // synthetic "interrupted" failure.
 func (o *resultOutbox) has(commandID string) bool {
-	if !safeOutboxFilenameID(commandID) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.ensureLoadedLocked()
+	return o.existsLocked(commandID)
+}
+
+// offer notes that the stored result of commandID is being handed to the
+// websocket client, so that Ack may delete it from now on. It reports whether
+// there is one that stays stored until then. For any other id it takes no
+// lock: the client asks for every terminal, tunnel and monitor result.
+func (o *resultOutbox) offer(commandID string) bool {
+	if !o.awaitsAck(commandID) {
 		return false
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.ensureLoadedLocked()
-	_, ok := o.index[commandID]
+	meta, ok := o.index[commandID]
+	if ok {
+		meta.offered = true
+	}
 	return ok
-}
-
-// keeps reports whether a result for commandID is stored and stays stored
-// until it is acknowledged.
-func (o *resultOutbox) keeps(commandID string) bool {
-	return o.awaitsAck(commandID) && o.has(commandID)
 }
 
 // Get returns the stored result of commandID.
@@ -714,15 +758,47 @@ func (o *resultOutbox) getLocked(commandID string) (websocket.CommandResult, boo
 	return entry.Result, true
 }
 
-// Ack deletes the entry of commandID: the server has recorded the result, or
-// answered that it does not want it. A no-op, with no filesystem access, for
-// an id that is not stored.
+// Ack deletes the entry of commandID: the server has answered on the socket
+// that it recorded the result, or does not want it. An entry not yet offered
+// to the socket stays: the answer is for an earlier frame with the same id.
+//
+// It runs on the websocket read pump for every acknowledged frame, so an id
+// that is never kept costs no lock.
 func (o *resultOutbox) Ack(commandID string) {
-	o.mu.Lock()
+	if meta := o.lockOffered(commandID); meta != nil {
+		o.removeLocked(commandID)
+		o.mu.Unlock()
+	}
+}
+
+// Reject is Ack for a result the server refuses to parse. Sending it again
+// would be refused again, so it is moved aside for diagnosis.
+func (o *resultOutbox) Reject(commandID string) {
+	meta := o.lockOffered(commandID)
+	if meta == nil {
+		return
+	}
 	defer o.mu.Unlock()
+	o.setAsideLocked(o.entryPath(commandID), errors.New("the server rejected the result as invalid"))
+	o.total -= meta.size
+	delete(o.index, commandID)
+	o.pruneDamagedLocked()
+}
+
+// lockOffered returns the entry of commandID with o.mu held, or nil with o.mu
+// not held if there is none that was offered to the socket.
+func (o *resultOutbox) lockOffered(commandID string) *outboxMeta {
+	if !o.awaitsAck(commandID) {
+		return nil
+	}
+	o.mu.Lock()
 	o.ensureLoadedLocked()
 	delete(o.statusOnlyIDs, commandID)
-	o.removeLocked(commandID)
+	if meta, ok := o.index[commandID]; ok && meta.offered {
+		return meta
+	}
+	o.mu.Unlock()
+	return nil
 }
 
 // AckGeneration is Ack for one stored content: it leaves alone an entry
@@ -760,9 +836,19 @@ var errReplayStopped = errors.New("replay stopped")
 // new results are stored, and acknowledgements handled, during a replay.
 func (o *resultOutbox) Replay(send func(websocket.CommandResult) error, p pacer) {
 	o.mu.Lock()
-	o.loadLocked()
+	if o.unreadable {
+		o.loaded = false // try the skipped entries again
+	}
+	o.ensureLoadedLocked()
 	ids := o.oldestFirstLocked()
 	o.mu.Unlock()
+	if len(ids) == 0 {
+		return
+	}
+	sent := 0
+	defer func() {
+		log.Info("replayed stored command results", "sent", sent, "stored", len(ids))
+	}()
 
 	for _, id := range ids {
 		o.mu.Lock()
@@ -804,6 +890,7 @@ func (o *resultOutbox) Replay(send func(websocket.CommandResult) error, p pacer)
 			log.Warn("failed to replay a stored command result", "commandId", id, "error", err.Error())
 			continue
 		}
+		sent++
 		if !o.awaitsAck(id) {
 			o.AckGeneration(id, gen)
 		}
