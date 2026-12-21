@@ -53,7 +53,7 @@ describe('software_uninstall cancel propagation (#14640 W1)', () => {
     settleMock.mockResolvedValue(true);
   });
 
-  it('a cancelled policy uninstall sets its compliance row failed with "Cancelled before the device received it", in the caller\'s transaction', async () => {
+  it('a cancelled policy uninstall settles its compliance row with "Cancelled before the device received it", in the caller\'s transaction', async () => {
     const tx = executor();
     await propagateCancelledDeviceCommand({
       commandId: 'cmd-1', type: 'software_uninstall', payload: POLICY_PAYLOAD, completedAt, executor: tx as never,
