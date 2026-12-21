@@ -87,7 +87,7 @@ function inventoryHolds(titles: Array<{ name: string; vendor: string | null }>) 
 function wrote(results: Array<{ title: { name: string; vendor: string | null }; outcome: 'succeeded' | 'unchanged'; code?: string }>) {
   vi.mocked(writeInventoryDefaultLists).mockResolvedValue({
     action: 'approve', target: { id: 'allow-1', name: 'Default Allowlist' }, created: false, overrides: [],
-    results: results as any, link: { linked: true },
+    results: results as any, link: { linked: true }, uninstallsCancelled: 0,
   });
 }
 
@@ -251,12 +251,30 @@ describe('POST /software-inventory/bulk', () => {
     vi.mocked(writeInventoryDefaultLists).mockResolvedValue({
       action: 'approve', target: { id: 'allow-1', name: 'Default Allowlist' }, created: true, overrides: overrides as any,
       results: [{ title: { name: 'Zoom', vendor: null }, outcome: 'succeeded', code: 'MOVED_FROM_OTHER_LIST' }],
-      link: { linked: false, error: 'not linked', code: 'PAM_MANAGE_POLICY_REQUIRED' },
+      link: { linked: false, error: 'not linked', code: 'PAM_MANAGE_POLICY_REQUIRED' }, uninstallsCancelled: 0,
     });
     const body = await (await post('/bulk', { action: 'approve', titles: [{ name: 'Zoom' }] })).json();
     expect(body.results).toEqual([{ id: { name: 'Zoom', vendor: null }, outcome: 'succeeded', code: 'MOVED_FROM_OTHER_LIST' }]);
     expect(body.overrides).toEqual(overrides);
     expect(body.defaultConfigPolicyLink).toEqual({ linked: false, error: 'not linked', code: 'PAM_MANAGE_POLICY_REQUIRED' });
+  });
+
+  // #14794: the bulk Clear toast says how many automatic uninstalls it cancelled.
+  it('the count of cancelled automatic uninstalls rides on the body when there are any', async () => {
+    inventoryHolds([{ name: 'Zoom', vendor: null }]);
+    vi.mocked(writeInventoryDefaultLists).mockResolvedValue({
+      action: 'clear', target: null, created: false, overrides: [],
+      results: [{ title: { name: 'Zoom', vendor: null }, outcome: 'succeeded' }], link: null, uninstallsCancelled: 4,
+    });
+    const body = await (await post('/bulk', { action: 'clear', titles: [{ name: 'Zoom' }] })).json();
+    expect(body.uninstallsCancelled).toBe(4);
+
+    vi.mocked(writeInventoryDefaultLists).mockResolvedValue({
+      action: 'clear', target: null, created: false, overrides: [],
+      results: [{ title: { name: 'Zoom', vendor: null }, outcome: 'succeeded' }], link: null, uninstallsCancelled: 0,
+    });
+    const quiet = await (await post('/bulk', { action: 'clear', titles: [{ name: 'Zoom' }] })).json();
+    expect(quiet).not.toHaveProperty('uninstallsCancelled');
   });
 
   it('a found title the write did not report is failed, never success', async () => {

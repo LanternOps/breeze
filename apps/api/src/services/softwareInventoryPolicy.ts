@@ -446,6 +446,8 @@ export type DefaultListWriteOutcome =
     results: DefaultListTitleResult[];
     /** Approve / Deny: the re-link of the list (always attempted, once). */
     link: { linked: true } | { linked: false; error: string; code?: string } | null;
+    /** Clear / Approve: the queued automatic uninstalls of the titles it cancelled (#14794). */
+    uninstallsCancelled: number;
   };
 
 /**
@@ -496,6 +498,7 @@ export async function writeInventoryDefaultLists(params: DefaultListWriteParams)
   // decision. Approve takes the title off the Default Blocklist the same way
   // and cancels the same uninstalls: an approved title is never removed by a
   // command queued before the approval. Nothing is reinstalled.
+  let uninstallsCancelled = 0;
   if (action === 'clear' || action === 'approve') {
     for (const row of changedRows) {
       if (row.mode !== 'blocklist') continue;
@@ -510,6 +513,7 @@ export async function writeInventoryDefaultLists(params: DefaultListWriteParams)
           ? 'The application was cleared from the Default Blocklist'
           : 'The application was approved and taken off the Default Blocklist',
       });
+      uninstallsCancelled += cancelled;
       if (cancelled > 0) {
         const details = { softwareNames: titleNames, cancelled, reason: `inventory_${action}`, ...(params.batchId ? { batchId: params.batchId } : {}) };
         await recordSoftwarePolicyAudit({
@@ -576,7 +580,7 @@ export async function writeInventoryDefaultLists(params: DefaultListWriteParams)
     }
   }
 
-  return { action, target, created, overrides, results, link };
+  return { action, target, created, overrides, results, link, uninstallsCancelled };
 }
 
 /** The row action's answer for Approve / Deny, unchanged by the shared write path. */
@@ -611,5 +615,12 @@ export async function clearInventorySoftware(params: InventoryPolicyWriteParams)
     ...params, action: 'clear', titles: [{ name: params.softwareName, vendor: params.vendor || null }],
   });
   if ('refusal' in outcome) return outcome.refusal;
-  return { status: 200, body: { success: true, cleared: outcome.results.some((r) => r.outcome === 'succeeded') } };
+  return {
+    status: 200,
+    body: {
+      success: true,
+      cleared: outcome.results.some((r) => r.outcome === 'succeeded'),
+      uninstallsCancelled: outcome.uninstallsCancelled,
+    },
+  };
 }

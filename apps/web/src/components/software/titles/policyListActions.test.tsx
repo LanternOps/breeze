@@ -22,6 +22,13 @@ vi.mock('../../../lib/runAction', async (importOriginal) => {
 });
 const navigateMock = vi.hoisted(() => vi.fn(async () => 'soft'));
 vi.mock('../../../lib/navigation', () => ({ navigateTo: navigateMock }));
+// #14794: whether a title keeps removing, as the row's status line read it.
+const keepRemovingOn = vi.hoisted(() => ({ names: new Set<string>() }));
+vi.mock('../removal/TitleRemovalStatus', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../removal/TitleRemovalStatus')>()),
+  knownTitleRemovalSummary: (_orgId: string | null, title: { name: string }) =>
+    keepRemovingOn.names.has(title.name) ? { keepRemoving: true } : undefined,
+}));
 
 import { SOFTWARE_TITLE_BULK_MAX } from '@breeze/shared';
 import { useOrgStore } from '../../../stores/orgStore';
@@ -556,5 +563,119 @@ describe('software title bulk actions', () => {
     expect(bulkCalls()[0]![1]).toMatchObject({ orgIdOverride: ORG_A });
     // The resolution read was pinned the same way.
     expect(fetchMock.mock.calls[0]![1]).toMatchObject({ orgIdOverride: ORG_A });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #14794: Clear on a title that keeps removing asks first, and every Clear
+// toast says how many automatic uninstalls it cancelled.
+// ---------------------------------------------------------------------------
+
+describe('Clear on a title with keep removing on', () => {
+  const CANCELLED_DETAIL = 'Automatic uninstalls cancelled before delivery: 2.';
+
+  beforeEach(() => {
+    fetchMock.mockReset();
+    showToastMock.mockReset();
+    runActionSpy.calls = [];
+    keepRemovingOn.names = new Set(['Zoom']);
+    useOrgStore.setState({ organizations: [{ id: ORG_A, name: 'First Org' }] as never });
+  });
+
+  it('a row Clear asks first, says what ends, and writes only on confirm', async () => {
+    const c = ctx({ orgId: ORG_A });
+    const h = mountHarness(c);
+    await act(async () => {
+      await h.action('clear').run({ mode: 'ids', ids: [titleRowId(row({ policyStatus: 'blocked' }))], facts: [] });
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    const dialog = await screen.findByTestId('software-clear-keep-removing-confirm');
+    expect(within(dialog).getByText('Clear the status of "Zoom"?')).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('Keep removing ends');
+    expect(dialog).toHaveTextContent('automatic uninstalls that no device has picked up yet are cancelled');
+
+    fetchMock.mockResolvedValueOnce(json({ success: true, cleared: true, uninstallsCancelled: 2 }));
+    fireEvent.click(screen.getByTestId('software-clear-keep-removing-confirm-submit'));
+    await waitFor(() => expect(c.refresh).toHaveBeenCalledTimes(1));
+    expect(fetchMock).toHaveBeenCalledWith('/software-inventory/clear', {
+      method: 'POST',
+      body: JSON.stringify({ softwareName: 'Zoom', vendor: 'Zoom Video' }),
+    });
+    expect(showToastMock).toHaveBeenCalledWith({
+      type: 'success',
+      message: '"Zoom" policy status cleared',
+      detail: CANCELLED_DETAIL,
+    });
+    expect(screen.queryByTestId('software-clear-keep-removing-confirm')).not.toBeInTheDocument();
+  });
+
+  it('Cancel closes the confirm and writes nothing', async () => {
+    const c = ctx({ orgId: ORG_A });
+    const h = mountHarness(c);
+    await act(async () => {
+      await h.action('clear').run({ mode: 'ids', ids: [titleRowId(row({ policyStatus: 'blocked' }))], facts: [] });
+    });
+    await screen.findByTestId('software-clear-keep-removing-confirm');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('software-clear-keep-removing-confirm')).not.toBeInTheDocument());
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(c.refresh).not.toHaveBeenCalled();
+  });
+
+  it('a title without keep removing clears at once, and the toast still counts what was cancelled', async () => {
+    keepRemovingOn.names = new Set();
+    const c = ctx({ orgId: ORG_A });
+    fetchMock.mockResolvedValueOnce(json({ success: true, cleared: true, uninstallsCancelled: 2 }));
+    await runOn(c, 'clear', row({ policyStatus: 'blocked' }));
+    expect(showToastMock).toHaveBeenCalledWith({
+      type: 'success',
+      message: '"Zoom" policy status cleared',
+      detail: CANCELLED_DETAIL,
+    });
+    expect(c.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('a bulk Clear with any ticked title that keeps removing confirms once for the batch', async () => {
+    const c = ctx({ orgId: ORG_A });
+    const h = mountHarness(c);
+    await act(async () => {
+      await h.action('clear').run({
+        mode: 'ids',
+        ids: [titleRowId(row({ policyStatus: 'blocked' })), titleRowId(row({ name: 'Slack', vendor: null, policyStatus: 'allowed' }))],
+        facts: [],
+      });
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    const dialog = await screen.findByTestId('software-clear-keep-removing-confirm');
+    expect(within(dialog).getByText('Clear the status of 2 applications?')).toBeInTheDocument();
+
+    fetchMock.mockResolvedValueOnce(json(bulkResult({ uninstallsCancelled: 2 })));
+    fireEvent.click(screen.getByTestId('software-clear-keep-removing-confirm-submit'));
+    await waitFor(() => expect(c.refresh).toHaveBeenCalledTimes(1));
+    expect(bulkCalls()).toHaveLength(1);
+    expect(JSON.parse(bulkCalls()[0]![1].body)).toEqual({
+      action: 'clear',
+      titles: [
+        { name: 'Zoom', vendor: 'Zoom Video' },
+        { name: 'Slack', vendor: null },
+      ],
+    });
+    const toast = showToastMock.mock.calls[0]![0] as { detail?: string };
+    expect(toast.detail).toContain(CANCELLED_DETAIL);
+  });
+
+  it('the "all matching" Clear confirm says so when a resolved title keeps removing', async () => {
+    const c = ctx({ orgId: ORG_A });
+    const h = mountHarness(c);
+    fetchMock.mockResolvedValueOnce(json(resolution()));
+    await act(() => h.action('clear').run({ mode: 'matching', query: matchingQuery(), excluded: [] }));
+    expect(await screen.findByTestId('software-titles-bulk-confirm')).toHaveTextContent('Keep removing ends');
+  });
+
+  it('Approve and Deny never ask, keep removing or not', async () => {
+    const c = ctx({ orgId: ORG_A });
+    fetchMock.mockResolvedValue(json({ success: true }));
+    await runOn(c, 'approve', row({ policyStatus: 'blocked' }));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
