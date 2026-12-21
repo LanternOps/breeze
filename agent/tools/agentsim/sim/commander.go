@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"sync"
 	"time"
@@ -60,10 +61,7 @@ func (c *Commander) relogin(ctx context.Context, stale string) (string, error) {
 func (c *Commander) unknown() (map[string]uint64, time.Time, time.Time) {
 	c.unknownMu.Lock()
 	defer c.unknownMu.Unlock()
-	out := make(map[string]uint64, len(c.unknownBy))
-	for k, v := range c.unknownBy {
-		out[k] = v
-	}
+	out := maps.Clone(c.unknownBy)
 	c.authMu.Lock()
 	defer c.authMu.Unlock()
 	return out, c.since, c.started

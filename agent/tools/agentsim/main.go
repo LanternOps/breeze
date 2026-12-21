@@ -184,8 +184,8 @@ func printStorm(w io.Writer, s *sim.StormReport) {
 func printLedger(w io.Writer, l *sim.LedgerReport) {
 	_, _ = fmt.Fprintf(w, "  ledger: %d commands, %d deliveries, %d executions, duplicate executions %d, transport duplicates %d\n",
 		l.Commands, l.Deliveries, l.Executions, l.DuplicateExecutions, l.TransportDuplicates)
-	switch {
-	case l.Losses == nil:
+	switch l.Losses {
+	case nil:
 		_, _ = fmt.Fprintln(w, "  WARNING: losses not measured: no command row was read (needs --admin-email and --admin-password)")
 	default:
 		total := "INCONCLUSIVE, at least:"

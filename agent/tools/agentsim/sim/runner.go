@@ -105,8 +105,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		drain := min(cfg.LedgerDrain, cfg.Duration/10)
 		cmdCtx, cmdCancel := context.WithDeadline(runCtx, start.Add(cfg.Duration-drain))
 		defer cmdCancel()
-		wg.Add(1)
-		go func() { defer wg.Done(); _ = commander.Run(cmdCtx) }()
+		wg.Go(func() { _ = commander.Run(cmdCtx) })
 	}
 	hub := newSocketHub()
 	if cfg.Storm != nil || cfg.Timeline {
