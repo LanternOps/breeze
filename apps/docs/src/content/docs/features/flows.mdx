@@ -309,6 +309,8 @@ Runs one library script on a device set: `{ scriptId, parameters?, runAs?, whenO
 - **Pre-approval with a device cap.** When you enable the flow you can pre-approve this step with a cap of 1 to 500 devices. Schedule, event and UI runs then dispatch without waiting; webhook and tool runs always wait. The approval is bound to the script content, parameters, run context, offline policy and target definition. Any change, or more devices than the cap, pauses the flow with `binding_drift` before anything runs. The cap applies per run in each organization, so for an all-orgs flow the total can be the cap times the number of organizations. A step under a for-each can't be pre-approved.
 - When a run waits for approval, the approval names the exact devices, and only those run when it is approved.
 
+A flow for all organizations can target a device group for all organizations, in `target.groupIds` or `fleetFilter.groupId`. Each organization's run acts only on that organization's members of the group. For a reviewed group, that means the devices a person admitted. A pre-approval of a `target` group is bound to the group's rules, not to its members: devices that join or leave under the same rules need no new approval, and editing the rules pauses the flow with `binding_drift`. An organization's flow cannot name a group for all organizations, and a flow for all organizations cannot name one organization's group or use either kind of group in legacy `conditions`.
+
 ## For-each concurrency
 
 A for-each normally processes items one at a time. Set `forEach.concurrency` above 1 to run items in parallel. This works only for steps of Tier 2 or lower that are not `wait` steps.

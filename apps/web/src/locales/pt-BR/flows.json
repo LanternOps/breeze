@@ -551,10 +551,6 @@
         "title": "Dispositivos demais",
         "line": "Este job tem como destino mais de 400 dispositivos; uma etapa de fluxo executa no máximo 500."
       },
-      "partner_wide_group_target": {
-        "title": "Job de todas as organizações aponta para grupos",
-        "line": "Fluxos de todas as organizações ainda não podem ter grupos de dispositivos como alvo, então este job não pode se tornar um fluxo."
-      },
       "run_as_elevated": {
         "title": "Executa com privilégios elevados",
         "line": "Um script movido nunca executa com privilégios elevados sem alguém acompanhando."
@@ -861,7 +857,8 @@
         "unset": "Nenhum dispositivo foi escolhido. Escolha onde as ações serão executadas antes de salvar.",
         "choose": "Escolha em quais dispositivos as ações são executadas. Todos os dispositivos é apenas o ponto de partida.",
         "keep": "Usar todos os dispositivos",
-        "partnerWide": "Um fluxo para todas as organizações pode ter como alvo todos os dispositivos ou um filtro, não dispositivos ou grupos específicos."
+        "partnerWide": "Um fluxo para todas as organizações pode ter como alvo todos os dispositivos, um grupo de dispositivos para todas as organizações ou um filtro. Não pode ter como alvo dispositivos específicos nem grupos de uma única organização.",
+        "groupUnavailable": "Um grupo de dispositivos escolhido não está disponível para este fluxo. Desmarque-o para removê-lo."
       },
       "actions": {
         "title": "Ações",
