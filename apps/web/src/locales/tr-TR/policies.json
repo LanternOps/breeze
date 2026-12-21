@@ -2061,7 +2061,12 @@
         "not_running": "Çalışmıyor",
         "service_unverified": "Hizmet doğrulanmadı",
         "serviceTitle": "Hizmet: {{name}}"
-      }
+      },
+      "uninstallStatusPending": "Kaldırma kuyrukta",
+      "uninstallStatusInProgress": "Kaldırılıyor…",
+      "uninstallStatusCompleted": "Kaldırıldı",
+      "uninstallStatusFailed": "Kaldırma başarısız",
+      "uninstallStatusGaveUp": "5 denemeden sonra vazgeçildi"
     },
     "deploymentList": {
       "running": "Koşuyor",
@@ -2678,6 +2683,74 @@
         "loadFailed": "Bu filo isteği yüklenemedi.",
         "notFound": "Bu filo isteği bulunamadı."
       }
+    },
+    "removal": {
+      "action": "Cihazlardan kaldır",
+      "dialogTitle": "\"{{name}}\" cihazlardan kaldırılsın mı?",
+      "loading": "Bu uygulamaya sahip cihazlar bulunuyor…",
+      "previewFailed": "Bu kaldırma işleminin etkileyeceği cihazlar yüklenemedi.",
+      "previewFailedWithReason": "Bu kaldırma işleminin etkileyeceği cihazlar yüklenemedi: {{reason}}",
+      "nothingToRemove": "Kapsamınızdaki hiçbir cihazda şu anda bu uygulama yok.",
+      "nothingSelected": "Seçilen cihazların hiçbirinden şu anda kaldırılamıyor.",
+      "message_one": "Bu işlem uygulamayı {{count}} cihazdan kaldırır. Breeze bir kaldırma işlemini geri alamaz.",
+      "message_other": "Bu işlem uygulamayı {{count}} cihazdan kaldırır. Breeze bir kaldırma işlemini geri alamaz.",
+      "organizationsHeading": "Kuruluşlar",
+      "offline_one": "{{count}} cihaz şu anda çevrimdışı. Uygulama, cihaz bir sonraki bağlanışında kaldırılır; komutlar varsayılan olarak en fazla 7 gün bekler.",
+      "offline_other": "{{count}} cihaz şu anda çevrimdışı. Uygulama, cihazlar bir sonraki bağlanışlarında kaldırılır; komutlar varsayılan olarak en fazla 7 gün bekler.",
+      "skippedHeading": "Kaldırılmayanlar",
+      "skipReasons": {
+        "outside_sites": "Sitelerinizin dışında",
+        "protected": "Korumalı uygulama",
+        "managed": "Güvenlik Aracıları ilkesiyle yüklendi",
+        "approved": "Bir yazılım ilkesi tarafından onaylandı",
+        "installed_by_policy": "Bir yazılım ilkesiyle yüklendi",
+        "ambiguous": "Başka bir yayıncıdan aynı ad",
+        "already_queued": "Zaten kaldırılıyor",
+        "decommissioned": "Hizmet dışı bırakıldı"
+      },
+      "notInRun_one": "Seçilen cihazlardan {{count}} tanesinden kaldırılmayacak: atlandı veya artık uygulamaya sahip değil.",
+      "notInRun_other": "Seçilen cihazlardan {{count}} tanesinden kaldırılmayacak: atlandılar veya artık uygulamaya sahip değiller.",
+      "capped": "{{total}} cihazda bu uygulama var. Bir kaldırma işlemi en fazla {{max}} cihaza ulaşır; kalanlara ulaşmak için bundan sonra yeniden çalıştırın.",
+      "confirm_one": "{{count}} cihazdan kaldır",
+      "confirm_other": "{{count}} cihazdan kaldır",
+      "failed": "Kaldırma işlemi başlatılamadı",
+      "queued_one": "Kaldırma {{count}} cihazda kuyruğa alındı.",
+      "queued_other": "Kaldırma {{count}} cihazda kuyruğa alındı.",
+      "queuedWaiting_one": "{{count}} çevrimdışı cihaz bir sonraki bağlanışını bekliyor.",
+      "queuedWaiting_other": "{{count}} çevrimdışı cihaz bir sonraki bağlanışını bekliyor.",
+      "notQueued_one": "Onaylanan cihazlardan {{count}} tanesi kuyruğa alınmadı: atlandı, kuyruğa alınamadı veya artık uygulamaya sahip değil.",
+      "notQueued_other": "Onaylanan cihazlardan {{count}} tanesi kuyruğa alınmadı: atlandılar, kuyruğa alınamadılar veya artık uygulamaya sahip değiller.",
+      "queuedNone": "Hiçbir şey kuyruğa alınmadı: onaylanan cihazlar atlandı, kuyruğa alınamadı veya artık uygulamaya sahip değil.",
+      "showDevices": "Cihazları göster",
+      "column": "Kaldırma",
+      "status": {
+        "queued": "Kuyrukta",
+        "waiting": "Cihaz bekleniyor",
+        "running": "Kaldırılıyor",
+        "uninstalled": "Kaldırıldı, envanter bekleniyor",
+        "removed": "Kaldırıldı",
+        "still_present": "Hâlâ mevcut",
+        "failed": "Başarısız",
+        "expired": "Süresi doldu",
+        "cancelled": "İptal edildi",
+        "skipped": "Atlandı"
+      },
+      "hints": {
+        "noSilentUninstaller": "Sessiz kaldırıcı yok: elle veya bir betikle kaldırın",
+        "accessDenied": "Cihazda erişim reddedildi",
+        "unsupported": "Bu cihazın işletim sistemi uygulamayı bu yolla kaldıramaz",
+        "stillPresent": "Kaldırıcı çalıştı ancak uygulama hâlâ yüklü",
+        "timedOut": "Kaldırıcı zamanında tamamlanmadı",
+        "notFound": "Cihaz uygulamayı bulamadı",
+        "deviceLeft": "Cihaz artık bu kuruluşta değil",
+        "expired": "Cihaz, komutun süresi dolmadan bağlanmadı"
+      },
+      "stop": "Kaldırmayı durdur",
+      "stopTitle": "\"{{name}}\" kaldırma işlemi durdurulsun mu?",
+      "stopMessage": "Henüz hiçbir cihazın almadığı kaldırma işlemleri iptal edilir. Kaldırmayı zaten çalıştıran bir cihaz işlemi tamamlar.",
+      "stopped_one": "Kaldırma durduruldu: {{count}} kaldırma işlemi iptal edildi.",
+      "stopped_other": "Kaldırma durduruldu: {{count}} kaldırma işlemi iptal edildi.",
+      "stopFailed": "Kaldırma işlemi durdurulamadı"
     }
   }
 }

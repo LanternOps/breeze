@@ -2061,7 +2061,12 @@
         "not_running": "Läuft nicht",
         "service_unverified": "Dienst nicht verifiziert",
         "serviceTitle": "Dienst: {{name}}"
-      }
+      },
+      "uninstallStatusPending": "Deinstallation eingereiht",
+      "uninstallStatusInProgress": "Wird deinstalliert…",
+      "uninstallStatusCompleted": "Deinstalliert",
+      "uninstallStatusFailed": "Deinstallation fehlgeschlagen",
+      "uninstallStatusGaveUp": "Nach 5 Versuchen aufgegeben"
     },
     "deploymentList": {
       "running": "Wird ausgeführt",
@@ -2678,6 +2683,74 @@
         "loadFailed": "Diese Flottenanfrage konnte nicht geladen werden.",
         "notFound": "Diese Flottenanfrage wurde nicht gefunden."
       }
+    },
+    "removal": {
+      "action": "Von Geräten entfernen",
+      "dialogTitle": "„{{name}}“ von Geräten entfernen?",
+      "loading": "Geräte mit dieser Anwendung werden gesucht…",
+      "previewFailed": "Die Geräte, die diese Entfernung betreffen würde, konnten nicht geladen werden.",
+      "previewFailedWithReason": "Die Geräte, die diese Entfernung betreffen würde, konnten nicht geladen werden: {{reason}}",
+      "nothingToRemove": "Derzeit hat kein Gerät in Ihrem Bereich diese Anwendung.",
+      "nothingSelected": "Bei keinem der ausgewählten Geräte kann sie derzeit entfernt werden.",
+      "message_one": "Dadurch wird die Anwendung von {{count}} Gerät deinstalliert. Breeze kann eine Deinstallation nicht rückgängig machen.",
+      "message_other": "Dadurch wird die Anwendung von {{count}} Geräten deinstalliert. Breeze kann eine Deinstallation nicht rückgängig machen.",
+      "organizationsHeading": "Organisationen",
+      "offline_one": "{{count}} Gerät ist derzeit offline. Die Anwendung wird entfernt, sobald es sich das nächste Mal meldet; Befehle warten standardmäßig bis zu 7 Tage.",
+      "offline_other": "{{count}} Geräte sind derzeit offline. Die Anwendung wird entfernt, sobald sie sich das nächste Mal melden; Befehle warten standardmäßig bis zu 7 Tage.",
+      "skippedHeading": "Nicht entfernt",
+      "skipReasons": {
+        "outside_sites": "Außerhalb Ihrer Standorte",
+        "protected": "Geschützte Anwendung",
+        "managed": "Durch eine Richtlinie für Sicherheitsagenten installiert",
+        "approved": "Durch eine Softwarerichtlinie genehmigt",
+        "installed_by_policy": "Durch eine Softwarerichtlinie installiert",
+        "ambiguous": "Gleicher Name von einem anderen Hersteller",
+        "already_queued": "Wird bereits entfernt",
+        "decommissioned": "Außer Betrieb genommen"
+      },
+      "notInRun_one": "{{count}} der ausgewählten Geräte wird nicht entfernt: Es wird übersprungen oder hat die Anwendung nicht mehr.",
+      "notInRun_other": "{{count}} der ausgewählten Geräte werden nicht entfernt: Sie werden übersprungen oder haben die Anwendung nicht mehr.",
+      "capped": "{{total}} Geräte haben diese Anwendung. Eine Entfernung umfasst höchstens {{max}}; führen Sie sie nach diesem Lauf erneut aus, um die übrigen zu erreichen.",
+      "confirm_one": "Von {{count}} Gerät entfernen",
+      "confirm_other": "Von {{count}} Geräten entfernen",
+      "failed": "Die Entfernung konnte nicht gestartet werden",
+      "queued_one": "Entfernung für {{count}} Gerät in die Warteschlange gestellt.",
+      "queued_other": "Entfernung für {{count}} Geräte in die Warteschlange gestellt.",
+      "queuedWaiting_one": "{{count}} Offline-Gerät wartet auf die nächste Anmeldung.",
+      "queuedWaiting_other": "{{count}} Offline-Geräte warten auf ihre nächste Anmeldung.",
+      "notQueued_one": "{{count}} der bestätigten Geräte wurde nicht eingereiht: Es wurde übersprungen, konnte nicht eingereiht werden oder hat die Anwendung nicht mehr.",
+      "notQueued_other": "{{count}} der bestätigten Geräte wurden nicht eingereiht: Sie wurden übersprungen, konnten nicht eingereiht werden oder haben die Anwendung nicht mehr.",
+      "queuedNone": "Es wurde nichts eingereiht: Die bestätigten Geräte wurden übersprungen, konnten nicht eingereiht werden oder haben die Anwendung nicht mehr.",
+      "showDevices": "Geräte anzeigen",
+      "column": "Entfernung",
+      "status": {
+        "queued": "In Warteschlange",
+        "waiting": "Wartet auf Gerät",
+        "running": "Wird entfernt",
+        "uninstalled": "Deinstalliert, wartet auf Inventar",
+        "removed": "Entfernt",
+        "still_present": "Weiterhin vorhanden",
+        "failed": "Fehlgeschlagen",
+        "expired": "Abgelaufen",
+        "cancelled": "Abgebrochen",
+        "skipped": "Übersprungen"
+      },
+      "hints": {
+        "noSilentUninstaller": "Kein stiller Deinstaller: manuell oder per Skript entfernen",
+        "accessDenied": "Der Zugriff auf dem Gerät wurde verweigert",
+        "unsupported": "Das Betriebssystem dieses Geräts kann sie so nicht entfernen",
+        "stillPresent": "Der Deinstaller wurde ausgeführt, die Anwendung ist aber weiterhin installiert",
+        "timedOut": "Der Deinstaller wurde nicht rechtzeitig beendet",
+        "notFound": "Das Gerät hat die Anwendung nicht gefunden",
+        "deviceLeft": "Das Gerät gehört nicht mehr zu dieser Organisation",
+        "expired": "Das Gerät hat sich nicht gemeldet, bevor der Befehl ablief"
+      },
+      "stop": "Entfernung stoppen",
+      "stopTitle": "„{{name}}“ nicht mehr entfernen?",
+      "stopMessage": "Deinstallationen, die noch kein Gerät übernommen hat, werden abgebrochen. Ein Gerät, das die Deinstallation bereits ausführt, schließt sie ab.",
+      "stopped_one": "Entfernung gestoppt: {{count}} Deinstallation abgebrochen.",
+      "stopped_other": "Entfernung gestoppt: {{count}} Deinstallationen abgebrochen.",
+      "stopFailed": "Die Entfernung konnte nicht gestoppt werden"
     }
   }
 }

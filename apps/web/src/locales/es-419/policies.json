@@ -2061,7 +2061,12 @@
         "not_running": "No se está ejecutando",
         "service_unverified": "Servicio sin verificar",
         "serviceTitle": "Servicio: {{name}}"
-      }
+      },
+      "uninstallStatusPending": "Desinstalación en cola",
+      "uninstallStatusInProgress": "Desinstalando…",
+      "uninstallStatusCompleted": "Desinstalada",
+      "uninstallStatusFailed": "Falló la desinstalación",
+      "uninstallStatusGaveUp": "Se desistió tras 5 intentos"
     },
     "deploymentList": {
       "running": "En ejecución",
@@ -2678,6 +2683,74 @@
         "loadFailed": "No se pudo cargar esta solicitud de flota.",
         "notFound": "No se encontró esta solicitud de flota."
       }
+    },
+    "removal": {
+      "action": "Quitar de los dispositivos",
+      "dialogTitle": "¿Quitar \"{{name}}\" de los dispositivos?",
+      "loading": "Buscando los dispositivos que tienen esta aplicación…",
+      "previewFailed": "No se pudieron cargar los dispositivos que alcanzaría esta eliminación.",
+      "previewFailedWithReason": "No se pudieron cargar los dispositivos que alcanzaría esta eliminación: {{reason}}",
+      "nothingToRemove": "Ningún dispositivo de su ámbito tiene esta aplicación ahora.",
+      "nothingSelected": "A ninguno de los dispositivos seleccionados se le puede quitar ahora.",
+      "message_one": "Esto desinstala la aplicación de {{count}} dispositivo. Breeze no puede deshacer una desinstalación.",
+      "message_other": "Esto desinstala la aplicación de {{count}} dispositivos. Breeze no puede deshacer una desinstalación.",
+      "organizationsHeading": "Organizaciones",
+      "offline_one": "{{count}} dispositivo está sin conexión ahora. Se quita cuando se conecte de nuevo; los comandos esperan hasta 7 días de forma predeterminada.",
+      "offline_other": "{{count}} dispositivos están sin conexión ahora. Se quitan cuando se conecten de nuevo; los comandos esperan hasta 7 días de forma predeterminada.",
+      "skippedHeading": "No eliminados",
+      "skipReasons": {
+        "outside_sites": "Fuera de sus sitios",
+        "protected": "Aplicación protegida",
+        "managed": "Instalada por una política de Agentes de seguridad",
+        "approved": "Aprobada por una política de software",
+        "installed_by_policy": "Instalada por una política de software",
+        "ambiguous": "Mismo nombre de otro proveedor",
+        "already_queued": "Ya se está eliminando",
+        "decommissioned": "Dado de baja"
+      },
+      "notInRun_one": "{{count}} de los dispositivos seleccionados no se elimina: se omite o ya no tiene la aplicación.",
+      "notInRun_other": "{{count}} de los dispositivos seleccionados no se eliminan: se omiten o ya no tienen la aplicación.",
+      "capped": "{{total}} dispositivos tienen esta aplicación. Una eliminación abarca como máximo {{max}}; vuelva a ejecutarla después de esta para alcanzar el resto.",
+      "confirm_one": "Quitar de {{count}} dispositivo",
+      "confirm_other": "Quitar de {{count}} dispositivos",
+      "failed": "No se pudo iniciar la eliminación",
+      "queued_one": "Eliminación en cola en {{count}} dispositivo.",
+      "queued_other": "Eliminación en cola en {{count}} dispositivos.",
+      "queuedWaiting_one": "{{count}} dispositivo sin conexión espera su próxima conexión.",
+      "queuedWaiting_other": "{{count}} dispositivos sin conexión esperan su próxima conexión.",
+      "notQueued_one": "{{count}} de los dispositivos confirmados no se puso en cola: se omitió, no se pudo poner en cola o ya no tiene la aplicación.",
+      "notQueued_other": "{{count}} de los dispositivos confirmados no se pusieron en cola: se omitieron, no se pudieron poner en cola o ya no tienen la aplicación.",
+      "queuedNone": "No se puso nada en cola: los dispositivos confirmados se omitieron, no se pudieron poner en cola o ya no tienen la aplicación.",
+      "showDevices": "Mostrar dispositivos",
+      "column": "Eliminación",
+      "status": {
+        "queued": "En cola",
+        "waiting": "Esperando al dispositivo",
+        "running": "Eliminando",
+        "uninstalled": "Desinstalada, esperando el inventario",
+        "removed": "Eliminada",
+        "still_present": "Sigue presente",
+        "failed": "Falló",
+        "expired": "Venció",
+        "cancelled": "Cancelada",
+        "skipped": "Omitida"
+      },
+      "hints": {
+        "noSilentUninstaller": "Sin desinstalador silencioso: quítela manualmente o con un script",
+        "accessDenied": "Se denegó el acceso en el dispositivo",
+        "unsupported": "El sistema operativo de este dispositivo no puede quitarla de esta forma",
+        "stillPresent": "El desinstalador se ejecutó, pero la aplicación sigue instalada",
+        "timedOut": "El desinstalador no terminó a tiempo",
+        "notFound": "El dispositivo no encontró la aplicación",
+        "deviceLeft": "El dispositivo ya no pertenece a esta organización",
+        "expired": "El dispositivo no se conectó antes de que venciera el comando"
+      },
+      "stop": "Detener eliminación",
+      "stopTitle": "¿Detener la eliminación de \"{{name}}\"?",
+      "stopMessage": "Se cancelan las desinstalaciones que ningún dispositivo ha tomado aún. Un dispositivo que ya está ejecutando la desinstalación la termina.",
+      "stopped_one": "Eliminación detenida: {{count}} desinstalación cancelada.",
+      "stopped_other": "Eliminación detenida: {{count}} desinstalaciones canceladas.",
+      "stopFailed": "No se pudo detener la eliminación"
     }
   }
 }
