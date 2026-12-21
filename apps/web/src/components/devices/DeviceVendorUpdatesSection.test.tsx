@@ -193,6 +193,48 @@ describe('DeviceVendorUpdatesSection', () => {
     expect(within(await section()).queryByTestId('vendor-updates-outcome-help')).toBeNull();
   });
 
+  // #14541: a BIOS update the restart did not apply reads failed, with the reason.
+  it('a BIOS version unchanged after the restart says why, naming the display where the model needs one', async () => {
+    answer(
+      statusBody({ displayState: 'failing', status: lastRun({ lastOutcome: 'failed', lastErrorCode: 'bios_unchanged_needs_display' }) }),
+      {
+        runs: [run('run-1', {
+          outcome: 'failed',
+          errorCode: 'bios_unchanged_needs_display',
+          items: [{ title: 'BIOS update', category: 'bios', version: '1.32.0', result: 'failed' }],
+        })],
+        total: 1,
+      },
+    );
+    render(<DeviceVendorUpdatesSection deviceId={DEVICE_ID} />);
+    const root = await section();
+    expect(within(root).getByTestId('vendor-updates-outcome-help')).toHaveTextContent(/display is attached/);
+    expect(within(root).getByTestId('vendor-updates-outcome-help')).not.toHaveTextContent(/did not finish/);
+    const row = await within(root).findByTestId('vendor-updates-run-run-1');
+    expect(within(row).getByTestId('vendor-updates-run-reason')).toHaveTextContent(/display is attached/);
+  });
+
+  it('the plain unchanged-BIOS reason names no display', async () => {
+    answer(
+      statusBody({ displayState: 'failing', status: lastRun({ lastOutcome: 'partial', lastErrorCode: 'bios_unchanged_after_restart' }) }),
+      { runs: [run('run-1', { outcome: 'partial', errorCode: 'bios_unchanged_after_restart' })], total: 1 },
+    );
+    render(<DeviceVendorUpdatesSection deviceId={DEVICE_ID} />);
+    const root = await section();
+    const help = within(root).getByTestId('vendor-updates-outcome-help');
+    expect(help).toHaveTextContent(/did not change after the restart/);
+    expect(help).not.toHaveTextContent(/display/);
+    const row = await within(root).findByTestId('vendor-updates-run-run-1');
+    expect(within(row).getByTestId('vendor-updates-run-reason')).toHaveTextContent(/did not change after the restart/);
+  });
+
+  it('a run with another error code shows no reason line', async () => {
+    answer(statusBody(), { runs: [run('run-1', { outcome: 'failed', errorCode: 'updates_failed' })], total: 1 });
+    render(<DeviceVendorUpdatesSection deviceId={DEVICE_ID} />);
+    const row = await within(await section()).findByTestId('vendor-updates-run-run-1');
+    expect(within(row).queryByTestId('vendor-updates-run-reason')).toBeNull();
+  });
+
   it('shows the error code when the run reported one', async () => {
     answer(statusBody({ displayState: 'failing', status: lastRun({ lastOutcome: 'failed', lastErrorCode: 'result_unparseable' }) }));
     render(<DeviceVendorUpdatesSection deviceId={DEVICE_ID} />);

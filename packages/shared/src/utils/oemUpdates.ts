@@ -164,6 +164,20 @@ export function isOemToolConfigErrorCode(code: string | null | undefined): code 
 }
 
 /**
+ * Why a run's BIOS item reads failed after its restart (#14541): the BIOS version the
+ * agent read after the restart is the one from before the run.
+ * - `bios_unchanged_after_restart`: the update staged but did not apply.
+ * - `bios_unchanged_needs_display`: as above, on a model whose firmware skips a staged
+ *   BIOS update when no display is attached (Dell OptiPlex 3060, 5060, 7060).
+ */
+export const OEM_BIOS_UNCHANGED_ERROR_CODES = ['bios_unchanged_after_restart', 'bios_unchanged_needs_display'] as const;
+export type OemBiosUnchangedErrorCode = (typeof OEM_BIOS_UNCHANGED_ERROR_CODES)[number];
+
+export function isOemBiosUnchangedErrorCode(code: string | null | undefined): code is OemBiosUnchangedErrorCode {
+  return typeof code === 'string' && (OEM_BIOS_UNCHANGED_ERROR_CODES as readonly string[]).includes(code);
+}
+
+/**
  * Why the dispatch seam refused a run. Shared so the console's copy for each one is
  * checked against this list. All of them are 409s except `device_not_found` (404) and
  * `trust_denied` (403).

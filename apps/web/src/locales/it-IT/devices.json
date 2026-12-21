@@ -5327,6 +5327,10 @@
       "retryLater": "Lo strumento del produttore ha chiesto di riprovare più tardi. Breeze non ha modificato nulla sul dispositivo.",
       "interrupted": "L'esecuzione si è fermata prima di terminare, di solito perché il dispositivo si è riavviato o l'agente si è fermato. Esegui di nuovo gli aggiornamenti del produttore."
     },
+    "biosUnchanged": {
+      "afterRestart": "La versione del BIOS non è cambiata dopo il riavvio: l'aggiornamento è stato preparato ma non applicato. Esegui di nuovo gli aggiornamenti del produttore e, se continua a non essere applicato, controlla le impostazioni del BIOS del dispositivo.",
+      "needsDisplay": "La versione del BIOS non è cambiata dopo il riavvio. Questo modello applica un aggiornamento del BIOS preparato solo quando è collegato uno schermo. Collega uno schermo, poi esegui di nuovo gli aggiornamenti del produttore."
+    },
     "toolConfigOutcome": {
       "notManual": "Strumento del produttore non in modalità aggiornamenti manuali",
       "policyNotManual": "Pianificazione dello strumento impostata da un criterio",
