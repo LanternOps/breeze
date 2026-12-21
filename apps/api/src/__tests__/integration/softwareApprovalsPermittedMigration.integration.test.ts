@@ -163,7 +163,17 @@ describe('2027-02-25-140000 software approvals permitted migration (#7947 W4)', 
         { name: 'Already', permittedOnly: true },
         { name: 'Required on purpose', permittedOnly: false },
         { name: 'Literal*', literalName: true },
+        // A pattern written before W1 is converted and keeps matching as a
+        // pattern: no literalName is added.
+        { name: 'Adobe *' },
+        // No string name: never Approve's shape.
+        { vendor: 'Only vendor' },
+        { name: 123 },
+        // Elements that are not objects pass through untouched.
         'not-an-object',
+        null,
+        42,
+        [],
       ],
       allowUnknown: false,
       executable: [{ name: 'tool.exe', sha256: 'abc' }],
@@ -200,6 +210,9 @@ describe('2027-02-25-140000 software approvals permitted migration (#7947 W4)', 
     const blocklistMode = await seedPolicy({ orgId: orgA }, 'Default Allowlist', 'blocklist', {
       software: [{ name: 'Zoom' }],
     });
+    const auditMode = await seedPolicy({ orgId: orgA }, 'Default Allowlist', 'audit', {
+      software: [{ name: 'Zoom' }],
+    });
     const blocklist = await seedPolicy({ orgId: orgA }, 'Default Blocklist', 'blocklist', {
       software: [{ name: 'Games' }],
     });
@@ -214,14 +227,14 @@ describe('2027-02-25-140000 software approvals permitted migration (#7947 W4)', 
     const emptySoftware = await seedPolicy({ orgId: orgB }, 'Default Allowlist', 'allowlist', { software: [] });
 
     const untouched = [
-      nothingToDo, generated, otherName, lowerName, blocklistMode, blocklist, partnerWide,
+      nothingToDo, generated, otherName, lowerName, blocklistMode, auditMode, blocklist, partnerWide,
       noSoftware, softwareObject, emptySoftware,
     ];
     const allIds = [mixed, inactive, ...untouched];
     const before = await readPolicies(allIds);
 
     const first = await runFileAsMigrator();
-    expect(first).toEqual({ policies: 2, rules: 3 });
+    expect(first).toEqual({ policies: 2, rules: 4 });
 
     const afterFirst = await readPolicies(allIds);
     expect(afterFirst.get(mixed)!.rules).toEqual({
@@ -235,7 +248,13 @@ describe('2027-02-25-140000 software approvals permitted migration (#7947 W4)', 
         { name: 'Already', permittedOnly: true },
         { name: 'Required on purpose', permittedOnly: false },
         { name: 'Literal*', literalName: true },
+        { name: 'Adobe *', permittedOnly: true },
+        { vendor: 'Only vendor' },
+        { name: 123 },
         'not-an-object',
+        null,
+        42,
+        [],
       ],
       allowUnknown: false,
       executable: [{ name: 'tool.exe', sha256: 'abc' }],

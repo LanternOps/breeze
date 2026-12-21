@@ -28,10 +28,16 @@
 -- are not written. Re-running converts nothing: a converted rule carries
 -- `permittedOnly`, a key outside `name` and `vendor`.
 --
+-- The candidate rows are locked before they are counted, so the reported
+-- rule count is the number converted even if an Approve runs alongside.
+-- Within an organization they are locked in the order Approve locks them
+-- (created_at, id), so the two cannot wait on each other in a cycle.
+--
 -- software_policies carries no partner-export trigger, so no export locks are
--- taken (migrationPartnerExportLocks.test.ts). Its AFTER UPDATE
--- feature-reference trigger compares only id, org_id and partner_id, which
--- this file does not change.
+-- taken (migrationPartnerExportLocks.test.ts). Of its UPDATE triggers,
+-- aaa_feature_reference_gate_update fires only on UPDATE OF id, org_id or
+-- partner_id, and aa_config_policy_feature_ref_software_policies_update acts
+-- only when one of those changes. This file changes none of them.
 
 SELECT set_config('breeze.scope', 'system', true);
 
@@ -41,6 +47,15 @@ DECLARE
   rule_count integer;
 BEGIN
   PERFORM set_config('breeze.scope', 'system', true);
+
+  PERFORM 1
+     FROM public.software_policies sp
+    WHERE sp.name = 'Default Allowlist'
+      AND sp.mode = 'allowlist'
+      AND sp.org_id IS NOT NULL
+      AND sp.managed_by_link_id IS NULL
+    ORDER BY sp.org_id, sp.created_at, sp.id
+      FOR UPDATE;
 
   SELECT count(*)
     INTO rule_count
@@ -53,17 +68,18 @@ BEGIN
      AND sp.mode = 'allowlist'
      AND sp.org_id IS NOT NULL
      AND sp.managed_by_link_id IS NULL
-     AND jsonb_typeof(e.rule) = 'object'
-     AND jsonb_typeof(e.rule -> 'name') = 'string'
-     AND (e.rule - 'name' - 'vendor') = '{}'::jsonb;
+     AND CASE WHEN jsonb_typeof(e.rule) = 'object'
+              THEN jsonb_typeof(e.rule -> 'name') = 'string'
+                   AND (e.rule - 'name' - 'vendor') = '{}'::jsonb
+              ELSE false END;
 
   UPDATE public.software_policies sp
      SET rules = jsonb_set(
            sp.rules,
            '{software}',
            (SELECT jsonb_agg(
-                     CASE WHEN jsonb_typeof(e.rule) = 'object'
-                               AND jsonb_typeof(e.rule -> 'name') = 'string'
+                     CASE WHEN jsonb_typeof(e.rule) <> 'object' THEN e.rule
+                          WHEN jsonb_typeof(e.rule -> 'name') = 'string'
                                AND (e.rule - 'name' - 'vendor') = '{}'::jsonb
                           THEN e.rule || '{"permittedOnly": true}'::jsonb
                           ELSE e.rule END
@@ -83,9 +99,10 @@ BEGIN
                     CASE WHEN jsonb_typeof(sp.rules -> 'software') = 'array'
                          THEN sp.rules -> 'software' ELSE '[]'::jsonb END
                   ) AS e(rule)
-            WHERE jsonb_typeof(e.rule) = 'object'
-              AND jsonb_typeof(e.rule -> 'name') = 'string'
-              AND (e.rule - 'name' - 'vendor') = '{}'::jsonb
+            WHERE CASE WHEN jsonb_typeof(e.rule) = 'object'
+                       THEN jsonb_typeof(e.rule -> 'name') = 'string'
+                            AND (e.rule - 'name' - 'vendor') = '{}'::jsonb
+                       ELSE false END
          );
 
   GET DIAGNOSTICS policy_count = ROW_COUNT;
