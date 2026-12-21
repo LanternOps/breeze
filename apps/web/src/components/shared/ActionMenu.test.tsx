@@ -183,6 +183,45 @@ describe('ActionMenu', () => {
     }
   });
 
+  // #14316: a trigger near the content's left edge (an organization's Devices
+  // tab) opened its right-aligned menu leftward over the sidebar.
+  describe('horizontal placement inside the content area', () => {
+    const rectOf = (left: number, right: number, top = 400, bottom = 430) =>
+      ({ top, bottom, left, right, width: right - left, height: bottom - top, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
+
+    function openIn(triggerLeft: number, triggerRight: number, menuWidth: number) {
+      const innerWidth = window.innerWidth;
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 });
+      const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        if (this.tagName === 'MAIN') return rectOf(256, 1024, 0, 700);
+        if (this.getAttribute('role') === 'menu') return rectOf(0, menuWidth, 0, 40);
+        return rectOf(triggerLeft, triggerRight);
+      });
+      render(
+        <main>
+          <ActionMenu label="More actions" items={[{ id: 'a', label: 'Collapse linked inactive profiles', onSelect: () => undefined }]} />
+        </main>,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+      const menu = screen.getByRole('menu');
+      rect.mockRestore();
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: innerWidth });
+      return menu;
+    }
+
+    it('keeps the menu aligned to the trigger’s right edge when it fits', () => {
+      const menu = openIn(900, 932, 258);
+      expect(menu.style.right).toBe('92px');
+      expect(menu.style.left).toBe('');
+    });
+
+    it('aligns to the trigger’s left edge when the right-aligned menu would cross the content’s left edge', () => {
+      const menu = openIn(410, 442, 258);
+      expect(menu.style.left).toBe('410px');
+      expect(menu.style.right).toBe('');
+    });
+  });
+
   it('puts an item’s dataAttributes on its menuitem', () => {
     render(
       <ActionMenu
