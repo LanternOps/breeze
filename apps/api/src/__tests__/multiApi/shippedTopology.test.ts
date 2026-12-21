@@ -54,7 +54,7 @@ interface ProxyHandler {
   handler: string;
   upstreams?: Array<{ dial?: string }>;
   stream_close_delay?: number;
-  load_balancing?: { retries?: number; try_duration?: number; retry_match?: unknown[]; selection_policy?: { policy?: string } };
+  load_balancing?: { retries?: number; try_duration?: number; try_interval?: number; retry_match?: unknown[]; selection_policy?: { policy?: string } };
   transport?: { protocol?: string; keep_alive?: { enabled?: boolean } };
   health_checks?: { active?: Record<string, unknown>; passive?: unknown };
 }
@@ -90,7 +90,10 @@ describe('the shipped multi-API topology (#14260)', () => {
       expect(proxy.load_balancing?.selection_policy?.policy).toBe('round_robin');
       // Retries only where the connection failed: the match never matches a
       // request that reached a process, and no connection is reused.
-      expect(proxy.load_balancing?.retries).toBe(2);
+      // Enough retries that a fresh round-robin pick finds a live process
+      // under concurrent requests, paced 10 ms apart (#14740).
+      expect(proxy.load_balancing?.retries).toBe(16);
+      expect(proxy.load_balancing?.try_interval).toBe(10 * 1e6);
       expect(proxy.load_balancing?.retry_match).toEqual([{ expression: 'false' }]);
       expect(proxy.load_balancing?.try_duration ?? 0).toBe(0);
       expect(proxy.transport?.keep_alive?.enabled).toBe(false);

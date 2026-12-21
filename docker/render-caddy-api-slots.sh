@@ -60,6 +60,17 @@
 #     new connection per proxied request (not per WebSocket or stream), each
 #     leaving a TIME_WAIT socket behind (measured: about one per request on
 #     the proxy and on the API processes).
+#     16 retries, not 2 (#14740): a retry is a fresh round-robin pick and does
+#     not skip the process that just refused it. One request at a time, that
+#     pick is the next process; with requests in parallel, other picks land in
+#     between, and with 2 processes each retry is the dead one about half the
+#     time. 2 retries returned 555 of 4432 requests as 502 in 6 s after a kill
+#     at 32 in parallel; 16 leave about 2^-16 of the requests that picked the
+#     dead process. The retries are 10 ms apart (`lb_try_interval`), so a
+#     request that finds no process waits up to 160 ms rather than spinning 17
+#     dials or name lookups at once. No passive health check: Caddy counts
+#     every failed round trip against it, including a client that hangs up in
+#     the middle of an upload, so it could take every healthy process out.
 #     An `api:3001` upstream in any other form refuses to render, so no route
 #     can stay on slot 1 unnoticed.
 #   - stream_close_delay: a `caddy reload` leaves sockets proxied through the
@@ -165,7 +176,8 @@ function pool_snippet(   i, to) {
   print "  health_fails 2"
   print "  health_passes 2"
   print "  stream_close_delay 5m"
-  print "  lb_retries 2"
+  print "  lb_retries 16"
+  print "  lb_try_interval 10ms"
   print "  lb_retry_match {"
   print "    expression false"
   print "  }"

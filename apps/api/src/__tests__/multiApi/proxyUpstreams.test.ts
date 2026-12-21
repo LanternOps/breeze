@@ -295,6 +295,27 @@ describe('the proxy in front of two API processes (#14533)', () => {
       }
     }, 300_000);
 
+    it('a refused connection reaches no client under concurrent requests either', async () => {
+      // One request at a time, the case above cannot fail: a retry is the next
+      // round-robin pick, so it is always the other process. With requests in
+      // parallel, other picks land between a request's attempts, and each
+      // retry can be the dead process again; with 2 retries a kill in the lab
+      // returned 1-14 of these 502s (#14740). Started after the kill, so no
+      // request was in flight on the process that died.
+      docker('kill', API_2_CONTAINER);
+      const killedAt = Date.now();
+      try {
+        const statuses: number[] = [];
+        await Promise.all(Array.from({ length: 32 }, async () => {
+          while (Date.now() - killedAt < PROXY_CHECK_MS) statuses.push(await counted(PROXY));
+        }));
+        console.log(`[multi-api] proxy ${COUNTED} after a kill, 32 at a time: first ${PROXY_CHECK_MS} ms ${JSON.stringify(tally(statuses))}`);
+        expect(tally(statuses)).toEqual({ 200: statuses.length });
+      } finally {
+        await restoreApi2();
+      }
+    }, 300_000);
+
     it('never sends a request again once it may have reached a process', async () => {
       // A frozen process still accepts connections, so a request sent to it is
       // written and then never answered: it may have run. The proxy retries

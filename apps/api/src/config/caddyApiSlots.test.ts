@@ -197,7 +197,14 @@ describe('the proxy file rendered from BREEZE_API_SLOTS', () => {
         'stream_close_delay 5m',
         // #14260: a request whose connection to a process failed is sent to
         // another one; a request that reached a process is never sent again.
-        'lb_retries 2',
+        // #14740: a retry is a fresh round-robin pick that does not skip the
+        // process that just refused it, so under concurrent requests each
+        // retry can land on the dead process again; 2 retries leaked a few
+        // 502s per kill, 16 leave about 2^-16 of the requests that picked it.
+        'lb_retries 16',
+        // Paces those retries, so a request with no process to reach waits
+        // up to 160 ms instead of spinning 17 dials at once.
+        'lb_try_interval 10ms',
         'lb_retry_match {',
         'expression false',
         '}',
@@ -212,8 +219,13 @@ describe('the proxy file rendered from BREEZE_API_SLOTS', () => {
 
     it('retries only a request that never reached a process, and ejects on nothing but its own check', () => {
       const rendered = render('api-1,api-2');
-      expect(rendered).not.toMatch(/lb_try_|fail_duration|max_fails|unhealthy_/);
+      // No passive health check (#14740): Caddy counts every failed round trip
+      // against it, a client hanging up mid-upload included, so it could empty
+      // the pool of healthy processes. No try duration: it would retry for a
+      // time rather than a count.
+      expect(rendered).not.toMatch(/lb_try_duration|fail_duration|max_fails|unhealthy_/);
       expect(rendered.match(/^ *lb_retries /gm)).toHaveLength(1);
+      expect(rendered.match(/^ *lb_try_interval /gm)).toHaveLength(1);
       expect(rendered.match(/^ *keepalive off$/gm)).toHaveLength(1);
     });
 

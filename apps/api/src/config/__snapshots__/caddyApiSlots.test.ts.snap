@@ -14,7 +14,8 @@ exports[`the proxy file rendered from BREEZE_API_SLOTS > two slots add one route
   health_fails 2
   health_passes 2
   stream_close_delay 5m
-  lb_retries 2
+  lb_retries 16
+  lb_try_interval 10ms
   lb_retry_match {
     expression false
   }
