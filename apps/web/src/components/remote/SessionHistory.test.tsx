@@ -213,6 +213,31 @@ describe('SessionHistory end reason (#10190)', () => {
     expect(onViewDetails).not.toHaveBeenCalled();
   });
 
+  it('shows the device display name, and the search matches it as well as the hostname (#14589)', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(
+      makeJsonResponse({
+        data: [
+          { ...base, id: 's-named', device: { hostname: 'host-named', displayName: 'Front Desk PC', osType: 'linux' } },
+          { ...base, id: 's-plain', deviceId: 'device-2', device: { hostname: 'host-plain', displayName: null, osType: 'linux' } }
+        ],
+        pagination: { page: 1, limit: 100, total: 2 }
+      })
+    );
+    render(<SessionHistory />);
+
+    expect(await screen.findByRole('link', { name: 'Front Desk PC' })).toHaveAttribute('href', `/devices/${base.deviceId}`);
+    expect(screen.getByRole('link', { name: 'host-plain' })).toBeInTheDocument();
+
+    const search = screen.getByRole('searchbox');
+    fireEvent.change(search, { target: { value: 'front desk' } });
+    expect(screen.getByRole('link', { name: 'Front Desk PC' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'host-plain' })).toBeNull();
+
+    fireEvent.change(search, { target: { value: 'host-named' } });
+    expect(screen.getByRole('link', { name: 'Front Desk PC' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'host-plain' })).toBeNull();
+  });
+
   it('normalizeRemoteSession maps errorMessage, defaulting to null', () => {
     const api = { ...base, id: 'x', type: 'desktop' as const, status: 'disconnected' as const };
     expect(normalizeRemoteSession({ ...api, errorMessage: 'revoked:user_inactive' }).errorMessage).toBe('revoked:user_inactive');
