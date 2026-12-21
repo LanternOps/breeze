@@ -959,6 +959,8 @@ aiRoutes.post(
     let standingState: { block: string; hash: string } | null = null;
     // Held from this import, so nothing after dispatch can fail on loading it.
     let markStandingStateSent: ((sessionId: string, hash: string) => Promise<void>) | null = null;
+    // The user's local date and time: on every turn, not only when the state changed.
+    let userClock: string | null = null;
     const wispGrantRevisionId = wispGrantId ? dbSession.wispGrantRevisionId : null;
     if (wispGrantId && wispGrantRevisionId) {
       try {
@@ -967,6 +969,7 @@ aiRoutes.post(
         standingState = await timePreStreamPhase('wispStandingState', () => standingStateTurn.standingStateForTurn({
           grantId: wispGrantId, revisionId: wispGrantRevisionId, sessionId, auth,
         }));
+        userClock = await standingStateTurn.userClockForTurn({ grantId: wispGrantId, revisionId: wispGrantRevisionId, auth });
       } catch (err) {
         console.warn('[AI] failed to build the Wisp standing state; sending the turn without it', {
           orgId: dbSession.orgId, sessionId, grantId: wispGrantId, error: err instanceof Error ? err.message : String(err),
@@ -1261,7 +1264,7 @@ aiRoutes.post(
         : continuationSummary ? withContinuationContext(continuationSummary, sanitizedContent) : sanitizedContent;
       // W04 (#10995) / #10426: after any analysis results (outermost), the
       // standing state, then fired check-ins; the user's own text stays last.
-      const turnContent = [standingState?.block, checkInBlock, baseTurn].filter(Boolean).join('\n\n');
+      const turnContent = [userClock, standingState?.block, checkInBlock, baseTurn].filter(Boolean).join('\n\n');
       // Subscribe BEFORE the turn is pushed: the session event bus has no
       // replay, and a fast transport can publish the turn's events (even its
       // error and done) before the SSE callback below would run.

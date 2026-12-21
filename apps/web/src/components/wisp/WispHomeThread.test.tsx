@@ -1066,3 +1066,45 @@ describe('WispHomeThread check-ins (W05 #10996)', () => {
     });
   });
 });
+
+describe('live names and next moves (docs/agents/wisp-experience.md)', () => {
+  const FS = { name: 'NW-FS-01', kind: 'device', id: 'd1', href: '/devices/d1', label: 'NW-FS-01', status: 'online' };
+  const DC = { ...FS, name: 'HL-DC-01', id: 'd2', href: '/devices/d2' };
+  const REPLY = 'NW-FS-01 is full and HL-DC-01 missed a backup.\n\nWant me to look at HL-DC-01?';
+  const lookups = () => fetchMock.mock.calls.filter((c) => (c[0] as string).endsWith('/mentions'));
+  const say = (content: string, over: Record<string, unknown> = {}) => [
+    { id: 'u1', role: 'user', content: 'hey', createdAt: new Date() },
+    { id: 'a1', role: 'assistant', content, createdAt: new Date(), ...over },
+  ];
+  const show = (state: Record<string, unknown>) => {
+    fetchMock.mockImplementation(async (url: string) =>
+      (url.endsWith('/mentions') ? json({ data: { mentions: [FS, DC] } }) : route()(url)));
+    reset({ sessionId: 's-live', wisp, ...state });
+    return render(<WispHomeThread {...extra} wisp={wisp} lastSessionId="s-live" />);
+  };
+
+  it('looks up the names in a finished reply and offers what to say next', async () => {
+    show({ messages: say(REPLY) });
+    await waitFor(() => expect(screen.getAllByTestId('wisp-next-move').map((b) => b.textContent)).toEqual(['Yes, go ahead', 'More on NW-FS-01']));
+    expect(JSON.parse(lookups()[0]![1].body as string)).toEqual({ text: REPLY });
+    fireEvent.click(screen.getByText('More on NW-FS-01'));
+    expect(h.state.sendMessage).toHaveBeenCalledWith('Tell me more about NW-FS-01.');
+  });
+
+  it('says yes in words Wisp can act on', async () => {
+    show({ messages: say(REPLY) });
+    fireEvent.click(await screen.findByText('Yes, go ahead'));
+    expect(h.state.sendMessage).toHaveBeenCalledWith('Yes, go ahead.');
+  });
+
+  it.each([
+    ['while the reply streams', { messages: say(REPLY, { isStreaming: true }), isStreaming: true }],
+    ['while an approval card waits: the card is the next move', { messages: say(REPLY), pendingApproval: { executionId: 'e1' } }],
+    ['after the technician has answered', { messages: [...say(REPLY), { id: 'u2', role: 'user', content: 'no', createdAt: new Date() }] }],
+  ])('offers nothing %s', async (_name, state) => {
+    show(state);
+    await screen.findByTestId('ai-chat-input-mock');
+    await act(async () => {});
+    expect(screen.queryByTestId('wisp-next-move')).toBeNull();
+  });
+});

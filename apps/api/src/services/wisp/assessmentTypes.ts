@@ -6,7 +6,7 @@
  * module none of them owns and none of them imports at runtime.
  */
 import type { Concern, Watch, WatchKind, WispCheckInTriggerEvent } from '@breeze/shared';
-import type { CheckInEvidence } from './checkInTriggers';
+import type { CheckInEvidence } from './checkInEvidence';
 
 /**
  * Why an assessment was requested (w00 "Triage engine (W05)" + A33).
@@ -31,13 +31,15 @@ import type { CheckInEvidence } from './checkInTriggers';
  * (wisp/checkInRuns.ts): Wisp scheduled, with no approval card, that it checks
  * on its own when it fires. `instruction` is the check-in's instruction after
  * `sanitizeCheckInInstruction`; `evidence` is what the trigger's state showed
- * when it fired (an event check-in), null for a time check-in. `checkInId`
- * links the run back to its row and is never shown to the model.
+ * when it fired (an event check-in). `checkInId` links the run back to its row
+ * and is never shown to the model.
  * `subject` (#11978) is an event check-in's trigger subject (the device,
  * script execution, command or AI agent run it waits on): its id IS shown, so
- * the run knows what to look at, and a `run_settled` subject widens the run's
- * reads (assessmentProfile.ts CHECK_IN_SUBJECT_READ_TOOLS). Absent for a time
- * check-in and on runs admitted before it existed.
+ * the run knows what to look at, and a script or run subject widens the run's
+ * reads (assessmentProfile.ts CHECK_IN_SUBJECT_READ_TOOLS).
+ * A time check-in has neither (evidence null, no subject), unless its
+ * instruction names a script run: then both are that run's
+ * (wisp/checkInScriptRun.ts). Runs admitted before it existed have no subject.
  */
 export type AssessmentReason =
   | {
@@ -60,7 +62,7 @@ export type AssessmentReason =
     subject?: CheckInSubject;
   };
 
-/** An event check-in's trigger subject (#11978): what kind of thing it waits on, and its id. */
+/** What a check-in is about (#11978): what kind of thing it waits on or names, and its id. */
 export type CheckInSubject = { kind: WispCheckInTriggerEvent; id: string };
 
 /**

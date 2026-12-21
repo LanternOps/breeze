@@ -86,7 +86,8 @@
     "waiting": "Yanıt bekleniyor...",
     "placeholder": "Cihazlarınız hakkında bilgi alın...",
     "stopResponse": "Yanıtı durdur",
-    "send": "Mesajı gönder"
+    "send": "Mesajı gönder",
+    "armed": "Bu yanıt bitince gönderilir. Bekletmek için Esc."
   },
   "aiChatMessages": {
     "title": "Breeze AI",
@@ -1014,7 +1015,8 @@
       },
       "cancel": "Planlı kontrolü iptal et",
       "cancelled": "Planlı kontrol iptal edildi",
-      "cancelFailed": "Planlı kontrol iptal edilemedi."
+      "cancelFailed": "Planlı kontrol iptal edilemedi.",
+      "labelledUntil": "{{label}} · en geç {{time}}"
     },
     "welcome": {
       "title": "{{scope}} kapsamına göz atıyorum.",
@@ -1100,6 +1102,13 @@
         "patch_install": "yama yükleme",
         "any_change": "herhangi bir değişiklik yapma"
       }
+    },
+    "nextMoves": {
+      "label": "Hızlı yanıtlar",
+      "accept": "Evet, yap",
+      "acceptPrompt": "Evet, yap.",
+      "about": "{{name}} hakkında daha fazla",
+      "aboutPrompt": "Bana {{name}} hakkında daha fazla bilgi ver."
     }
   },
   "wispConcerns": {

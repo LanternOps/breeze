@@ -24,6 +24,7 @@ const h = vi.hoisted(() => {
     listConcernsForCeiling: vi.fn(),
     resolveEntityRef: vi.fn(),
     neighbourRefs: vi.fn(),
+    resolveMentions: vi.fn(),
     writeRouteAudit: vi.fn(),
   };
 });
@@ -55,6 +56,7 @@ vi.mock('../services/wisp/entityRefs', () => ({
   isResolveFailure: (result: object) => 'reason' in result,
 }));
 vi.mock('../services/wisp/entityRelations', () => ({ neighbourRefs: h.neighbourRefs }));
+vi.mock('../services/wisp/mentions', () => ({ resolveMentions: h.resolveMentions }));
 vi.mock('../services/auditEvents', () => ({ writeRouteAudit: h.writeRouteAudit }));
 
 const { wispThreadLinkRoutes } = await import('./wispThreadLinks');
@@ -331,5 +333,40 @@ describe('GET /thread/:id/links/neighbours', () => {
     expect((await req('GET', path)).status).toBe(409);
     expect(h.resolveEntityRef).not.toHaveBeenCalled();
     expect(h.neighbourRefs).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /:id/mentions', () => {
+  const path = `/thread/${THREAD}/mentions`;
+  const found = { name: 'NW-FS-01', kind: 'device', id: TICKET, href: `/devices/${TICKET}`, label: 'NW-FS-01', status: 'online' };
+
+  beforeEach(() => {
+    h.loadOwnThread.mockReset().mockResolvedValue(own);
+    h.ceilingOf.mockReset().mockResolvedValue({ ok: true, ceiling });
+    h.resolveMentions.mockReset().mockResolvedValue([found]);
+  });
+
+  it('resolves the names under the caller and the grant ceiling', async () => {
+    const res = await req('POST', path, { text: 'NW-FS-01 is full' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: { mentions: [found] } });
+    expect(h.resolveMentions).toHaveBeenCalledWith({ auth, ceiling }, 'NW-FS-01 is full');
+  });
+
+  it("answers 404 for another person's thread and reads nothing", async () => {
+    h.loadOwnThread.mockResolvedValue(null);
+    expect((await req('POST', path, { text: 'NW-FS-01' })).status).toBe(404);
+    expect(h.resolveMentions).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 when the grant is not active', async () => {
+    h.ceilingOf.mockResolvedValue({ ok: false, reason: 'inactive' });
+    expect((await req('POST', path, { text: 'NW-FS-01' })).status).toBe(409);
+    expect(h.resolveMentions).not.toHaveBeenCalled();
+  });
+
+  it('refuses an empty or oversized text', async () => {
+    expect((await req('POST', path, { text: '' })).status).toBe(400);
+    expect((await req('POST', path, { text: 'x'.repeat(40_001) })).status).toBe(400);
   });
 });

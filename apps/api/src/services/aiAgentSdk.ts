@@ -1207,6 +1207,42 @@ function preFilingToolRefusal(toolName: string, input: Record<string, unknown>, 
   return verdict.ok ? null : verdict.error;
 }
 
+/**
+ * #11287: what `AiTool.precheckBeforeFiling` refuses for this call, or null.
+ *
+ * Its only outputs are a refusal and "no opinion": a pass, a throw and a
+ * malformed answer all return null, and the caller then does exactly what it
+ * does for a tool with no such check. A throw is reported, not turned into a
+ * refusal: the handler repeats the check after approval, so a database hiccup
+ * here must not block a call that may well succeed.
+ *
+ * A Helper call is judged on the input `executeTool` will run (its device
+ * forced to the helper's own), as in `preApprovalInputRefusal`.
+ */
+async function preFilingReadRefusal(
+  session: ActiveSession,
+  toolName: string,
+  input: Record<string, unknown>,
+  auth: () => AuthContext,
+): Promise<string | null> {
+  const precheck = registeredAiTools.get(toolName)?.precheckBeforeFiling;
+  if (!precheck) return null;
+  try {
+    let effectiveInput = input;
+    if (session.auth.helperDeviceId) {
+      const scoped = applyHelperDeviceScope(toolName, input, session.auth.helperDeviceId);
+      if ('error' in scoped) return scoped.error;
+      effectiveInput = scoped.input;
+    }
+    const verdict = await precheck(effectiveInput, auth());
+    return verdict.ok ? null : verdict.error;
+  } catch (err) {
+    console.error(`[AI-SDK] Pre-filing check failed for '${toolName}' (session ${session.breezeSessionId}); asking for approval as before`, err);
+    captureException(err instanceof Error ? err : new Error(String(err)), undefined, { service: 'aiAgentSdk', orgId: session.orgId });
+    return null;
+  }
+}
+
 // ============================================
 // Wisp W04 Task 4 — the delegation ceiling on every chat tool call
 // ============================================
@@ -1961,6 +1997,12 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
     if (!flowTool && !tenant) {
       const filingRefusal = preFilingToolRefusal(toolName, input, () => callReach(session, wispCall.current));
       if (filingRefusal) return { allowed: false, error: filingRefusal };
+      // #11287: the same, for a refusal that needs a read. Tier 2+ only: a
+      // Tier 1 call raises no card, so its handler answers just as soon.
+      if (guardrailCheck.tier >= 2) {
+        const readRefusal = await preFilingReadRefusal(session, toolName, input, () => callReach(session, wispCall.current));
+        if (readRefusal) return { allowed: false, error: readRefusal };
+      }
     }
 
     // #10144: a launch_specialist call the coordinator would refuse

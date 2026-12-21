@@ -19,6 +19,8 @@ interface AiChatInputProps {
   placeholder?: string;
   /** Focus once for a new external draft request, after the input is enabled. */
   focusRequest?: number;
+  /** The conversation the text is for: a message armed in one is never sent in another. */
+  conversationId?: string | null;
   /** Rendered inside the field, left of the text (the Wisp home's Link an item button). */
   leftSlot?: ReactNode;
   /** Rendered inside the field, under the text (the docked pane's model chip row). */
@@ -37,6 +39,7 @@ export default function AiChatInput({
   onValueChange,
   placeholder,
   focusRequest,
+  conversationId = null,
   leftSlot,
   bottomSlot,
 }: AiChatInputProps) {
@@ -53,15 +56,31 @@ export default function AiChatInput({
     focusedRequest.current = focusRequest;
   }, [focusRequest, disabled, isStreaming]);
 
+  // Enter while a reply is on its way arms the message: it goes out when the
+  // reply ends. Editing it, Escape or another conversation disarms it, text kept.
+  const [armedFor, setArmedFor] = useState<{ conversationId: string | null } | null>(null);
+  const armed = armedFor !== null && armedFor.conversationId === conversationId;
+
   const handleSubmit = useCallback(() => {
     const trimmed = value.trim();
-    if (!trimmed || disabled || isStreaming) return;
+    if (!trimmed || disabled) return;
+    if (isStreaming) {
+      setArmedFor({ conversationId });
+      return;
+    }
+    setArmedFor(null);
     onSend(trimmed);
     setValue("");
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
     }
-  }, [value, setValue, disabled, isStreaming, onSend]);
+  }, [value, setValue, disabled, isStreaming, onSend, conversationId]);
+
+  useEffect(() => {
+    if (armedFor === null || isStreaming || disabled) return;
+    if (armed) handleSubmit();
+    else setArmedFor(null);
+  }, [armedFor, armed, isStreaming, disabled, handleSubmit]);
 
   // Wisp companion W01 (spec §4.1): Enter sends, Shift+Enter is a newline,
   // Cmd/Ctrl+Enter still sends. An Enter that confirms an IME candidate
@@ -69,6 +88,12 @@ export default function AiChatInput({
   // Chrome and Firefox, keyCode 229 covers Safari, which reports the
   // confirming keydown with isComposing already false.
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Escape" && armed) {
+      e.preventDefault();
+      e.stopPropagation();
+      setArmedFor(null);
+      return;
+    }
     if (e.key !== "Enter") return;
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.shiftKey && !(e.metaKey || e.ctrlKey)) return;
@@ -95,7 +120,10 @@ export default function AiChatInput({
           <textarea
             ref={textareaRef}
             value={value}
-            onChange={(e) => setValue(e.target.value)}
+            onChange={(e) => {
+              setArmedFor(null);
+              setValue(e.target.value);
+            }}
             onKeyDown={handleKeyDown}
             onInput={handleInput}
             placeholder={
@@ -103,7 +131,9 @@ export default function AiChatInput({
                 ? t("aiChatInput.waiting")
                 : (placeholder ?? t("aiChatInput.placeholder"))
             }
-            disabled={disabled || isStreaming}
+            // Typable while a reply is on its way: a disabled box drops the
+            // focus, and the next message would need a click first.
+            disabled={disabled}
             rows={1}
             data-testid="ai-chat-input"
             className="max-h-[200px] min-h-8 flex-1 resize-none border-0 bg-transparent px-1 py-1.5 text-sm text-foreground placeholder-muted-foreground focus:outline-hidden focus:ring-0 disabled:opacity-50"
@@ -138,6 +168,11 @@ export default function AiChatInput({
             </button>
           )}
         </div>
+        {armed && isStreaming && (
+          <p data-testid="ai-chat-armed" role="status" className="px-1 pt-1 text-xs text-muted-foreground">
+            {t("aiChatInput.armed")}
+          </p>
+        )}
         {bottomSlot}
       </div>
     </div>

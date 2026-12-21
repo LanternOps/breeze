@@ -5,7 +5,7 @@
 // Every read and add is grant-addressed (the thread id), never the org
 // switcher's org: `skipOrgIdInjection` on all three calls, like the thread
 // page (routeScope: partner-settings).
-import type { WispEntityKind, WispThreadLink } from '@breeze/shared';
+import type { WispEntityKind, WispMention, WispThreadLink } from '@breeze/shared';
 import { fetchWithAuth } from '../stores/auth';
 import { runAction } from './runAction';
 import { i18n } from './i18n';
@@ -24,6 +24,25 @@ export async function listWispLinks(threadId: string): Promise<WispThreadLink[]>
   // A malformed body is a contract break, not "no links": surface it.
   if (!Array.isArray(body?.data?.links)) throw new Error('wisp links list: response has no links array');
   return body.data.links as WispThreadLink[];
+}
+
+/**
+ * `POST /wisp/thread/:id/mentions { text }` → the devices, tickets and
+ * customers the text names that the caller can open. A read (POST only because
+ * the text is too long for a URL), so no toast: a failure leaves plain names.
+ */
+export async function findWispMentions(threadId: string, text: string): Promise<WispMention[]> {
+  // runaction-exempt: a read (nothing is changed); POST only because the text is too long for a URL
+  const res = await fetchWithAuth(`/wisp/thread/${encodeURIComponent(threadId)}/mentions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }),
+    skipOrgIdInjection: true,
+  });
+  if (!res.ok) throw new Error(`wisp mentions failed: ${res.status}`);
+  const body = (await res.json()) as { data?: { mentions?: unknown } } | null;
+  if (!Array.isArray(body?.data?.mentions)) throw new Error('wisp mentions: response has no mentions array');
+  return body.data.mentions as WispMention[];
 }
 
 /**

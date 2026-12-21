@@ -1012,6 +1012,119 @@ describe('createSessionPreToolUse — a tool\'s pre-filing check (#11432)', () =
   });
 });
 
+// #11287: a refusal that needs a READ (disk_cleanup execute with no preview run,
+// or paths that run does not list) used to reach a person, who approved with
+// step-up a call its handler could only refuse. `precheckBeforeFiling` runs
+// before any card. It may only refuse; when it cannot answer, the call goes to
+// its normal approval.
+describe('createSessionPreToolUse — a tool\'s pre-filing read check (#11287)', () => {
+  const TOOL = 'manage_configuration_policy';
+  const CALL = { action: 'execute', paths: ['/tmp/a'] };
+  const REFUSAL = 'cleanup_run_required: run preview first';
+  const precheckBeforeFiling = vi.fn();
+  const validateBeforeFiling = vi.fn();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    precheckBeforeFiling.mockReset();
+    validateBeforeFiling.mockReset().mockReturnValue({ ok: true });
+    vi.mocked(checkToolPermission).mockResolvedValue(null);
+    vi.mocked(checkToolRateLimit).mockResolvedValue(null);
+    wisp.enforceWispCeiling.mockResolvedValue({ ok: true, toolAuth: { gate: true }, ceiling: CEILING, permissionKeys: ['devices:execute'] });
+    wisp.narrowAuthToCeiling.mockImplementation(tagNarrowed);
+    allowTier(3);
+    mockCreateActionIntent.mockResolvedValue(makeIntentSnapshot({ id: 'intent-pre', actionName: TOOL }));
+    mockWaitForIntentDecision.mockResolvedValue('rejected');
+    toolRegistry.set(TOOL, { validateBeforeFiling, precheckBeforeFiling } as unknown as AiTool);
+  });
+  afterEach(() => {
+    toolRegistry.delete(TOOL);
+  });
+
+  const cards = (session: { eventBus: { publish: ReturnType<typeof vi.fn> } }) =>
+    session.eventBus.publish.mock.calls.filter((c) => (c[0] as { type: string }).type === 'approval_required');
+
+  it('refuses before any card or intent, under the call\'s narrowed auth, and leaves one refused ledger row', async () => {
+    precheckBeforeFiling.mockResolvedValue({ ok: false, error: REFUSAL });
+    const session = wispSession();
+
+    const result = await createSessionPreToolUse(session)(TOOL, CALL);
+
+    expect(result).toEqual({ allowed: false, error: REFUSAL });
+    expect(precheckBeforeFiling).toHaveBeenCalledWith(CALL, expect.objectContaining({ narrowedFrom: 'unmarked', narrowedFor: 'session-1' }));
+    expect(mockCreateActionIntent).not.toHaveBeenCalled();
+    expect(cards(session)).toEqual([]);
+    expectOnlyTheRefusalRow(REFUSAL);
+  });
+
+  it('runs last of the refusals: permission, rate limit and the tool\'s own input check win, and it is never asked', async () => {
+    precheckBeforeFiling.mockResolvedValue({ ok: false, error: REFUSAL });
+    vi.mocked(checkToolPermission).mockResolvedValueOnce('Permission denied: devices.execute');
+    expect(await createSessionPreToolUse(wispSession())(TOOL, CALL)).toEqual({ allowed: false, error: 'Permission denied: devices.execute' });
+    vi.mocked(checkToolRateLimit).mockResolvedValueOnce('Rate limit exceeded');
+    expect(await createSessionPreToolUse(wispSession())(TOOL, CALL)).toEqual({ allowed: false, error: 'Rate limit exceeded' });
+    validateBeforeFiling.mockReturnValueOnce({ ok: false, error: 'bad input' });
+    expect(await createSessionPreToolUse(wispSession())(TOOL, CALL)).toEqual({ allowed: false, error: 'bad input' });
+    vi.mocked(checkGuardrails).mockReturnValueOnce({ allowed: false, tier: 4, requiresApproval: false, reason: 'Blocked' } as any);
+    expect(await createSessionPreToolUse(wispSession())(TOOL, CALL)).toEqual({ allowed: false, error: 'Blocked' });
+    expect(precheckBeforeFiling).not.toHaveBeenCalled();
+  });
+
+  it('a pass approves nothing: the call still raises its card and waits, and a denial still stops it', async () => {
+    precheckBeforeFiling.mockResolvedValue({ ok: true });
+    const session = wispSession();
+    const result = await createSessionPreToolUse(session)(TOOL, CALL);
+    expect(precheckBeforeFiling).toHaveBeenCalledTimes(1);
+    expect(mockCreateActionIntent).toHaveBeenCalledTimes(1);
+    expect(cards(session)).toHaveLength(1);
+    expect(mockWaitForIntentDecision).toHaveBeenCalledTimes(1);
+    expect(result.allowed).toBe(false);
+  });
+
+  it.each([
+    ['rejects', () => precheckBeforeFiling.mockRejectedValue(new Error('db down'))],
+    ['throws synchronously', () => precheckBeforeFiling.mockImplementation(() => { throw new Error('bug'); })],
+    ['answers nothing', () => precheckBeforeFiling.mockResolvedValue(undefined)],
+  ])('a check that %s is reported and the call goes to its normal approval', async (_name, arrange) => {
+    arrange();
+    const session = wispSession();
+    const result = await createSessionPreToolUse(session)(TOOL, CALL);
+    expect(mockCaptureException).toHaveBeenCalledTimes(1);
+    expect(mockCreateActionIntent).toHaveBeenCalledTimes(1);
+    expect(cards(session)).toHaveLength(1);
+    expect(result.allowed).toBe(false);
+  });
+
+  it('is not asked for a Tier 1 call, which raises no card', async () => {
+    allowTier(1);
+    precheckBeforeFiling.mockResolvedValue({ ok: false, error: REFUSAL });
+    const result = await createSessionPreToolUse(wispSession())(TOOL, { action: 'preview' });
+    expect(result.allowed).toBe(true);
+    expect(precheckBeforeFiling).not.toHaveBeenCalled();
+  });
+
+  it('an ordinary session is judged under its own tool auth', async () => {
+    precheckBeforeFiling.mockResolvedValue({ ok: false, error: REFUSAL });
+    const toolAuth = { ...makeAuth({ scope: 'partner', orgId: null }), marker: 'plain' };
+    expect(await createSessionPreToolUse(makeActiveSession({ toolAuth }))(TOOL, CALL)).toEqual({ allowed: false, error: REFUSAL });
+    expect(precheckBeforeFiling).toHaveBeenCalledWith(CALL, toolAuth);
+  });
+
+  it('a helper session is judged on the device its handler will run on, before any PAM request', async () => {
+    toolRegistry.set('execute_command', { precheckBeforeFiling } as unknown as AiTool);
+    try {
+      precheckBeforeFiling.mockResolvedValue({ ok: false, error: REFUSAL });
+      const auth = makeAuth({ scope: 'organization', helperDeviceId: 'device-own' });
+      const result = await createSessionPreToolUse(makeActiveSession({ auth, toolAuth: auth }))('execute_command', { command: 'whoami', deviceId: 'device-other' });
+      expect(result).toEqual({ allowed: false, error: REFUSAL });
+      expect(precheckBeforeFiling).toHaveBeenCalledWith({ command: 'whoami', deviceId: 'device-own' }, auth);
+      expect(mockDecideHelperToolAction).not.toHaveBeenCalled();
+    } finally {
+      toolRegistry.delete('execute_command');
+    }
+  });
+});
+
 // #10144: a launch_specialist call the coordinator would refuse deterministically
 // never raises an approval card, and an admitted one raises exactly one.
 describe('createSessionPreToolUse — launch_specialist pre-approval gates (#10144)', () => {

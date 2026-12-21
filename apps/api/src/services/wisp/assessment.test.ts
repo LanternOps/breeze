@@ -1633,6 +1633,9 @@ describe('check_in reason (W07)', () => {
     const base = { grantId: GRANT, grantRevisionId: REV, watermark: null };
     expect(parseWispTriggerRef({ wisp: { ...base, reason } })).toEqual({ ...base, reason });
     expect(parseWispTriggerRef({ wisp: { ...base, reason: { ...reason, evidence: null } } })).toEqual({ ...base, reason: { ...reason, evidence: null } });
+    // Both ends of a cut output, stderr and the recorded error reach the run.
+    const cut = { ...evidence, outputTail: 'RESULT: OK', outputOmitted: 41_230, errorOutput: 'a warning', error: 'late' };
+    expect(parseWispTriggerRef({ wisp: { ...base, reason: { ...reason, evidence: cut } } })).toEqual({ ...base, reason: { ...reason, evidence: cut } });
     for (const bad of [{ kind: 'bogus', status: 'x', at: evidence.at }, { ...evidence, at: 'not a date' }, 'text', { ...evidence, status: 7 }]) {
       expect(parseWispTriggerRef({ wisp: { ...base, reason: { ...reason, evidence: bad } } })).toEqual({ ...base, reason: { ...reason, evidence: null } });
     }

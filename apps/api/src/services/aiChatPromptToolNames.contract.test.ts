@@ -18,7 +18,7 @@ import { aiTools, getAllRegisteredToolNamesIncludingHidden } from './aiTools';
 import { listChatSurfaceToolNames } from './aiAgentSdkTools';
 import { AI_SYSTEM_PROMPT_BASE, AI_SYSTEM_PROMPT_TAIL } from './aiAgentSystemPrompt';
 import { AI_SYSTEM_PROMPT_DIAGNOSIS } from './aiAgentDiagnosisPrompt';
-import { WISP_BEHAVIOUR_BLOCK } from './wisp/threads';
+import { WISP_BEHAVIOUR_BLOCK, WISP_VOICE_BLOCK } from './wisp/threads';
 import { renderStandingLoop } from './wisp/standingLoop';
 import {
   composeStaticSystemPrompt,
@@ -91,6 +91,7 @@ function chatPromptTexts(): Array<[string, string]> {
     ['AI_SYSTEM_PROMPT_TAIL', AI_SYSTEM_PROMPT_TAIL],
     ['AI_SYSTEM_PROMPT_DIAGNOSIS', AI_SYSTEM_PROMPT_DIAGNOSIS],
     ['WISP_BEHAVIOUR_BLOCK', WISP_BEHAVIOUR_BLOCK],
+    ['WISP_VOICE_BLOCK', WISP_VOICE_BLOCK],
     // #10391 / #10426: the Wisp chat seed's standing-loop section (static; its numbers ride on the turn).
     ['renderStandingLoop', renderStandingLoop('claude-sonnet-5-5')],
     ['composeStaticSystemPrompt(lazy)', composeStaticSystemPrompt(names, 'lazy')],

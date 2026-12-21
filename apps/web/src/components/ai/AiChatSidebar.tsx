@@ -687,6 +687,7 @@ export default function AiChatSidebar() {
 
           {/* Input: attachments (Wisp) left of the text, the model chip row under it (#critique) */}
           <AiChatInput
+            conversationId={sessionId}
             onSend={sendMessage}
             value={composerDraft}
             focusRequest={composerFocusRequest}

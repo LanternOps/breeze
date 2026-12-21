@@ -36,7 +36,6 @@
 import { createHash } from 'node:crypto';
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, ne, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import {
-  WISP_CHECK_IN_TRIGGER_EVENTS,
   type Concern,
   type ConcernSeverity,
   type ConcernSubject,
@@ -68,7 +67,7 @@ import { sanitizeSweepText } from '../aiAgents/runnerPrompt';
 import { hasEntitlement } from '../entitlements';
 import { captureException } from '../sentry';
 import { chargeableUnderGrant, notifyBudgetExhaustedOnce, utcDayWindow } from './budget';
-import { CHECK_IN_EVIDENCE_OUTPUT_MAX, type CheckInEvidence } from './checkInTriggers';
+import { parseCheckInEvidence } from './checkInEvidence';
 import { ConcernSubjectHeldError, listConcernsForCeiling, resolveConcernBySignature, upsertConcern } from './concerns';
 import { deliverInApp } from './deliver';
 import {
@@ -818,28 +817,6 @@ function parseReason(v: unknown): AssessmentReason | null {
     default:
       return null;
   }
-}
-
-const TRIGGER_EVENTS: ReadonlySet<string> = new Set(WISP_CHECK_IN_TRIGGER_EVENTS);
-const EVIDENCE_STATUS_MAX = 64;
-
-/** A check_in reason's evidence as stored; null when absent or not the shape triggerConditionOf writes. */
-function parseCheckInEvidence(v: unknown): CheckInEvidence | null {
-  if (typeof v !== 'object' || v === null) return null;
-  const e = v as Record<string, unknown>;
-  if (typeof e.kind !== 'string' || !TRIGGER_EVENTS.has(e.kind)) return null;
-  if (!isNonEmptyString(e.status) || e.status.length > EVIDENCE_STATUS_MAX) return null;
-  const at = typeof e.at === 'string' ? toDate(e.at) : null;
-  if (!at) return null;
-  const out: CheckInEvidence = { kind: e.kind as CheckInEvidence['kind'], status: e.status, at: at.toISOString() };
-  if (e.exitCode === null || (typeof e.exitCode === 'number' && Number.isInteger(e.exitCode))) out.exitCode = e.exitCode as number | null;
-  if (typeof e.outputHead === 'string' && e.outputHead !== '') out.outputHead = Array.from(e.outputHead).slice(0, CHECK_IN_EVIDENCE_OUTPUT_MAX).join('');
-  if (e.lastSeenAt === null) out.lastSeenAt = null;
-  else if (typeof e.lastSeenAt === 'string') {
-    const seen = toDate(e.lastSeenAt);
-    if (seen) out.lastSeenAt = seen.toISOString();
-  }
-  return out;
 }
 
 /** `ai_agent_runs.trigger_ref.wisp` → WispAssessmentTriggerRef; null when absent or malformed. */

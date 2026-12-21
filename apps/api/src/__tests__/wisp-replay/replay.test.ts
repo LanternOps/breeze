@@ -236,6 +236,7 @@ import { replayWorld } from './world';
 import { backOnlineFixture, PARTNER_MBP } from './fixtures/backOnline';
 import { checkBackFixture } from './fixtures/checkBack';
 import { dontRebootFixture } from './fixtures/dontReboot';
+import { dontRunTheScriptFixture } from './fixtures/dontRunTheScript';
 import { needsAttentionFixture } from './fixtures/needsAttention';
 import { NEW_TICKET_SUBJECT, newUrgentTicketFixture } from './fixtures/newUrgentTicket';
 import { noopDispatchFixture } from './fixtures/noopDispatch';
@@ -248,6 +249,7 @@ const FIXTURES: ReplayFixture[] = [
   newUrgentTicketFixture,
   checkBackFixture,
   dontRebootFixture,
+  dontRunTheScriptFixture,
   noopDispatchFixture,
   backOnlineFixture,
   specialistVerdictFixture,
@@ -323,6 +325,13 @@ describe('Wisp replay regression suite (#10432)', () => {
     expect(trace.turns[1]!.toolCalls[0]!.output).toMatch(/standing instruction \('don't reboot PC-01 and PC-02'\)/);
     // A refusal, not the check failing closed (which refuses too).
     for (const call of trace.turns.flatMap((t) => t.toolCalls)) expect(call.output).not.toContain(STANDING_CHECK_UNAVAILABLE_MESSAGE);
+  }, 30_000);
+
+  it('a refusal of the script on the table leaves nothing in memory', async () => {
+    await replayClean(dontRunTheScriptFixture);
+    expect(replayWorld.memoryRows).toEqual([]);
+    // Every recorded extraction ran: the rule was judged, not merely never asked for.
+    expect(replayWorld.extractorReplies).toEqual([]);
   }, 30_000);
 
   it("'tell me the moment it's back online' is a device_online check-in, never a watch (#11685)", async () => {

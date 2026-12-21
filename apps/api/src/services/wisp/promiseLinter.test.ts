@@ -55,6 +55,45 @@ describe('lintTurnPromises', () => {
     });
   });
 
+  describe('live false corrections: a step the user has to ask for is an offer', () => {
+    // After a run of read-only calls, as in both live turns.
+    const read = ev({ toolCalls: 2 });
+
+    it.each([
+      // The two live replies that drew a correction.
+      "Let me know when he's in, or tell me his usual office days and I'll schedule a check.",
+      "Ask me to uninstall it. I'll send it through `manage_device_software`, and you'll get an Approve/Deny prompt before anything runs.",
+      // The same shapes.
+      "Just say so if you still want it closed, and I'll send the request again.",
+      'Give me the new address and then I will restart the queue.',
+      "Tell me when the call is over and I'll follow up.",
+      "Say the word and I'll resolve that concern.",
+      "**Easiest:** ask me to install it. I'll queue it for tonight.",
+      "I can run a scan if you want.",
+      "I can restart it for you, or you can do it from the device page.",
+    ])('no correction: %j', (text) => {
+      expect(lintTurnPromises(text, read).corrections).toEqual([]);
+    });
+
+    it.each([
+      ['two separate statements', "Let me know if anything looks off. I'll schedule the check."],
+      ['the invitation comes after the promise', "I'll send the restart, so let me know when he's back."],
+      ['the promise is for right now', "Let me know if he complains, and I'll send the restart now."],
+      ['a claim that it is done', "Tell me if it comes back, and I've queued the scan."],
+      ['an invitation about something else', "Ask me to explain any of this. I'll send the restart command."],
+      ['asked, but promised for right now', "Ask me to stop it. I'll send it now."],
+      ['asked, but claimed as done', "Ask me to undo it. I've sent it to the device."],
+      ['a promise beside an offer', "I'll reboot the server, or tell me his office days and I'll schedule a check."],
+      ['an approval prompt nobody raised', "I'll send the uninstall, and you'll get an Approve/Deny prompt."],
+    ])('still corrected, %s: %j', (_label, text) => {
+      expect(lintTurnPromises(text, read).corrections).toEqual([DISPATCH_CORRECTION]);
+    });
+
+    it('a check-back promised after "ask me to" is still corrected', () => {
+      expect(lintTurnPromises("Ask me to check back later. I'll follow up then.", read).corrections).toEqual([FOLLOW_UP_CORRECTION]);
+    });
+  });
+
   describe('follow-up class', () => {
     it.each([
       "I will follow up once the scan finishes.",

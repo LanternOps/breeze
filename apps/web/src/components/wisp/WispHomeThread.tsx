@@ -8,6 +8,7 @@ import { ActionError } from '@/lib/runAction';
 import { showToast } from '@/components/shared/Toast';
 import { WISP_THREAD_LINK_LIMIT, type WispBriefSchedule, type WispCheckIn, type WispFirstLookProgress, type WispFirstLookState, type WispThreadLink, type WispTimelinePost } from '@breeze/shared';
 import { useAiStore, type WispState } from '@/stores/aiStore';
+import { ChatMentionsProvider } from '../ai/ChatMentions';
 import AiChatMessages from '../ai/AiChatMessages';
 import AiChatInput from '../ai/AiChatInput';
 import AiThinkingIndicator, { approvalWaitFromPending } from '../ai/AiThinkingIndicator';
@@ -18,10 +19,12 @@ import { useWispInstructionCaptureStore } from '@/stores/wispInstructionCaptureS
 import WispCheckInChip from './WispCheckInChip';
 import WispInstructionChip from './WispInstructionChip';
 import WispEntityPicker from './WispEntityPicker';
+import WispNextMoves from './WispNextMoves';
 import WispPost from './WispPost';
 import WispWelcome from './WispWelcome';
 import { linkKey } from './wispEntitySources';
 import { checkInIdFromHash, checkInIdFromLink } from './wispThreadHash';
+import { useWispMentions } from './useWispMentions';
 import { useWispThreadTimeline, type TimelineTarget } from './useWispThreadTimeline';
 
 type Wisp = NonNullable<WispState>;
@@ -255,6 +258,15 @@ export default function WispHomeThread({
   useEffect(() => {
     if (live && storeSessionId) void loadSessionCaptures(storeSessionId);
   }, [live, storeSessionId, loadSessionCaptures]);
+  // Live names: everything Wisp has finished writing here, its own posts included.
+  const wispTexts = useMemo(() => [
+    ...timeline.posts.flatMap((p) => [p.body ?? '', ...(p.sections ?? []).flatMap((section) => section.lines)]),
+    ...threadMessages.filter((m) => m.role === 'assistant' && !m.isStreaming).map((m) => m.content),
+  ], [timeline.posts, threadMessages]);
+  const names = useWispMentions(live ? wisp.threadId : null, wispTexts);
+  // One-tap replies belong to the last thing said, once it is finished and nothing else waits on the person.
+  const last = threadMessages[threadMessages.length - 1];
+  const lastReply = live && !isStreaming && !isLoading && !pendingApproval && !pendingPlan && last?.role === 'assistant' && !last.isStreaming ? last : null;
   const extras = useMemo(
     () => [...timeline.posts.map((post) => {
       const checkInId = post.kind === 'check_in' && live ? checkInIdFromLink(post.link) : null;
@@ -275,8 +287,13 @@ export default function WispHomeThread({
       id: `wisp-instruction-${instruction.instructionId}`,
       at: new Date(instruction.capturedAt),
       render: () => <WispInstructionChip sessionId={storeSessionId as string} instruction={instruction} />,
-    }))],
-    [timeline.posts, live, firedIds, sendMessage, runNowMessage, isStreaming, isLoading, storeSessionId, sessionInstructions],
+    })),
+    ...(lastReply ? [{
+      id: `wisp-next-moves-${lastReply.id}`,
+      at: new Date(new Date(lastReply.createdAt).getTime() + 1),
+      render: () => <WispNextMoves reply={lastReply.content} names={names} onSend={sendMessage} />,
+    }] : [])],
+    [lastReply, names, timeline.posts, live, firedIds, sendMessage, runNowMessage, isStreaming, isLoading, storeSessionId, sessionInstructions],
   );
 
   // The bell's deep link (`#checkin=<id>`): bring its post into view once, the
@@ -371,6 +388,7 @@ export default function WispHomeThread({
   const flagLabel = isFlagged ? t('aiChatSidebar.unflagConversation') : t('aiChatSidebar.flagConversation');
 
   return (
+    <ChatMentionsProvider value={names}>
     <section id="thread" className="flex min-h-0 flex-1 flex-col" data-testid="wisp-home-thread" aria-label={t('wisp.title')}>
       {!active ? (
         (wisp.status === 'paused' ? historyOnly : withoutChat)(
@@ -453,6 +471,7 @@ export default function WispHomeThread({
             <AiModelPicker disabled={isStreaming} />
             <WispCheckInChip checkIns={checkIns} onCancel={(id) => void onCancelCheckIn(id)} />
             <AiChatInput
+              conversationId={storeSessionId}
               onSend={sendMessage}
               value={composerDraft}
               focusRequest={wispPageComposerFocusRequest}
@@ -509,5 +528,6 @@ export default function WispHomeThread({
         </>
       )}
     </section>
+    </ChatMentionsProvider>
   );
 }

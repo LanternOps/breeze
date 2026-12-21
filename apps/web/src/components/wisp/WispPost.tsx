@@ -4,6 +4,7 @@ import { CheckCircle2, Clock } from 'lucide-react';
 import type { WispTimelinePost } from '@breeze/shared';
 import { formatRelativeTime } from '@/lib/utils';
 import RunSummaryMarkdown from '../aiAgents/RunSummaryMarkdown';
+import { MentionText } from '../ai/ChatMentions';
 import WispBriefPost from './WispBriefPost';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { safeActivityHref } from './wispActivity';
@@ -172,7 +173,7 @@ export default function WispPost({
       )}
       {post.body && post.bodyFormat !== 'markdown' && (
         <p data-testid="wisp-post-body" className="whitespace-pre-wrap break-words text-sm text-foreground">
-          {post.body}
+          <MentionText text={post.body} />
         </p>
       )}
       {href && (

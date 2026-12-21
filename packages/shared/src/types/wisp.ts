@@ -83,6 +83,21 @@ export type WispThreadLink = {
   createdAt: string;
 };
 
+/** The kinds `POST /wisp/thread/:id/mentions` finds by name in Wisp's own text. */
+export type WispMentionKind = Extract<WispEntityKind, 'device' | 'ticket' | 'organization'>;
+
+/** One name in Wisp's text and the single visible object it belongs to. */
+export type WispMention = {
+  /** The name exactly as the text writes it. */
+  name: string;
+  kind: WispMentionKind;
+  id: string;
+  /** Same-origin path (`wispEntityHref`). */
+  href: string;
+  label: string;
+  status: string | null;
+};
+
 /**
  * Same-origin page for an entity. Ids are path-encoded so a malformed id can
  * never leave its segment. `orgId` is accepted for kinds whose page needs it.

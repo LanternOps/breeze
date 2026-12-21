@@ -228,6 +228,7 @@ export default function WorkspaceChatPanel({ tab, onContinueInPanel }: Workspace
       {/* Input, in the thread's reading-width column (W01 #10211) */}
       <div className="mx-auto w-full max-w-3xl" data-testid="workspace-composer">
         <AiChatInput
+          conversationId={tab.id}
           onSend={(content) => sendMessage(tab.id, content)}
           value={tab.composerDraft}
           onValueChange={(value) => setComposerDraft(tab.id, value)}

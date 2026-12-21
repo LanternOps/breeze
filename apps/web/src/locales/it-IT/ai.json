@@ -86,7 +86,8 @@
     "waiting": "In attesa della risposta...",
     "placeholder": "Chiedi informazioni sui tuoi dispositivi...",
     "stopResponse": "Interrompi risposta",
-    "send": "Invia messaggio"
+    "send": "Invia messaggio",
+    "armed": "Verrà inviato al termine di questa risposta. Esc per trattenerlo."
   },
   "aiChatMessages": {
     "title": "Breeze AI",
@@ -1014,7 +1015,8 @@
       },
       "cancel": "Annulla controllo programmato",
       "cancelled": "Controllo programmato annullato",
-      "cancelFailed": "Impossibile annullare il controllo programmato."
+      "cancelFailed": "Impossibile annullare il controllo programmato.",
+      "labelledUntil": "{{label}} · fino a {{time}}"
     },
     "welcome": {
       "title": "Sto dando un’occhiata a {{scope}}.",
@@ -1100,6 +1102,13 @@
         "patch_install": "installare patch",
         "any_change": "apportare qualsiasi modifica"
       }
+    },
+    "nextMoves": {
+      "label": "Risposte rapide",
+      "accept": "Sì, procedi",
+      "acceptPrompt": "Sì, procedi.",
+      "about": "Altro su {{name}}",
+      "aboutPrompt": "Dimmi di più su {{name}}."
     }
   },
   "wispConcerns": {
