@@ -12,7 +12,7 @@ import { softwarePolicies } from './softwarePolicies';
 /**
  * Removal runs (#8959 W3a): one row per (organization, title, request). A
  * removal across organizations writes one run per organization. Shape 1
- * tenancy, forced RLS (migrations/2027-02-25-110000-software-removal-runs.sql).
+ * tenancy, forced RLS (migrations/2027-02-25-130000-software-removal-runs.sql).
  */
 export const softwareRemovalRuns = pgTable('software_removal_runs', {
   id: uuid('id').primaryKey().defaultRandom(),
