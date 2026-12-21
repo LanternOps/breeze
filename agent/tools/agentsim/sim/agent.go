@@ -237,6 +237,14 @@ func (a *Agent) Run(ctx context.Context) {
 	}
 	a.tickLoop(ctx)
 	loops.Wait()
+	for queued := true; queued; { // the run ended: what was still queued is cut off
+		select {
+		case cmd := <-a.commands:
+			a.rec.Ledger().cutOff(cmd.ID)
+		default:
+			queued = false
+		}
+	}
 }
 
 // firstHeartbeat validates a stored identity: a 401 means the stack no longer
@@ -507,10 +515,10 @@ func (a *Agent) enqueue(cmd agentws.Command, via string) {
 	if len(a.seen) > 1024 {
 		a.seen = map[string]struct{}{}
 	}
-	a.seen[cmd.ID] = struct{}{}
 	a.rec.CommandReceived(via)
 	select {
 	case a.commands <- cmd:
+		a.seen[cmd.ID] = struct{}{}
 		ledger.Accepted(cmd.ID)
 	default:
 		a.rec.CommandDropped()
@@ -525,6 +533,7 @@ func (a *Agent) commandWorker(ctx context.Context) {
 		case cmd := <-a.commands:
 			a.rec.Ledger().ExecutionStarted(cmd.ID)
 			if !sleepCtx(ctx, a.cfg.CommandDelay) {
+				a.rec.Ledger().cutOff(cmd.ID)
 				return
 			}
 			if a.fault(a.cfg.Faults.Kill) {
@@ -534,6 +543,9 @@ func (a *Agent) commandWorker(ctx context.Context) {
 			}
 			a.rec.Ledger().ExecutionFinished(cmd.ID)
 			a.reply(ctx, cmd)
+			if ctx.Err() != nil { // the reply may have been cut with the run
+				a.rec.Ledger().cutOff(cmd.ID)
+			}
 		}
 	}
 }

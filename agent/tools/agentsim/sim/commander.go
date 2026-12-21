@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sync"
+	"time"
 
 	"golang.org/x/time/rate"
 )
@@ -20,10 +22,55 @@ type Commander struct {
 	Client    *http.Client
 	Rec       *Recorder
 	DeviceIDs func() []string
+
+	authMu sync.Mutex
+	token  string
+	// since is the server's clock at the first login, started ours.
+	since, started time.Time
+
+	unknownMu sync.Mutex
+	unknownBy map[string]uint64 // deviceId -> dispatches whose outcome is unknown
+}
+
+func (c *Commander) currentToken() string {
+	c.authMu.Lock()
+	defer c.authMu.Unlock()
+	return c.token
+}
+
+// relogin replaces the token unless someone already replaced stale: the API
+// allows only a few logins per window.
+func (c *Commander) relogin(ctx context.Context, stale string) (string, error) {
+	c.authMu.Lock()
+	defer c.authMu.Unlock()
+	if c.token != stale {
+		return c.token, nil
+	}
+	token, date, err := c.login(ctx)
+	if err != nil {
+		return "", err
+	}
+	c.token = token
+	if c.since.IsZero() {
+		c.since, c.started = date, time.Now()
+	}
+	return token, nil
+}
+
+func (c *Commander) unknown() (map[string]uint64, time.Time, time.Time) {
+	c.unknownMu.Lock()
+	defer c.unknownMu.Unlock()
+	out := make(map[string]uint64, len(c.unknownBy))
+	for k, v := range c.unknownBy {
+		out[k] = v
+	}
+	c.authMu.Lock()
+	defer c.authMu.Unlock()
+	return out, c.since, c.started
 }
 
 func (c *Commander) Run(ctx context.Context) error {
-	token, err := c.login(ctx)
+	token, err := c.relogin(ctx, "")
 	if err != nil {
 		return err
 	}
@@ -41,14 +88,23 @@ func (c *Commander) Run(ctx context.Context) error {
 		next++
 		status, commandID, err := c.dispatch(ctx, token, deviceID)
 		if err == nil && status == http.StatusUnauthorized { // access token expired
-			if token, err = c.login(ctx); err != nil {
+			if token, err = c.relogin(ctx, token); err != nil {
 				return err
 			}
 			status, commandID, err = c.dispatch(ctx, token, deviceID)
 		}
 		ok := err == nil && status == http.StatusCreated
-		if ok && commandID != "" {
+		switch {
+		case ok && commandID != "":
 			c.Rec.Ledger().Dispatched(commandID, deviceID)
+		case err != nil || status >= http.StatusInternalServerError || ok:
+			// The row may exist: find it after the run.
+			c.unknownMu.Lock()
+			if c.unknownBy == nil {
+				c.unknownBy = map[string]uint64{}
+			}
+			c.unknownBy[deviceID]++
+			c.unknownMu.Unlock()
 		}
 		c.Rec.CommandDispatched(ok)
 	}
@@ -57,7 +113,8 @@ func (c *Commander) Run(ctx context.Context) error {
 // login signs in as the lab admin. A login with no auth-binding cookie is
 // answered 428 auth_binding_rotation_required with a Set-Cookie; the client
 // (which must carry a cookie jar) retries once and the second attempt succeeds.
-func (c *Commander) login(ctx context.Context) (string, error) {
+func (c *Commander) login(ctx context.Context) (string, time.Time, error) {
+	var date time.Time
 	body, _ := json.Marshal(map[string]string{"email": c.Cfg.Email, "password": c.Cfg.Password})
 	var (
 		status int
@@ -66,16 +123,17 @@ func (c *Commander) login(ctx context.Context) (string, error) {
 	for attempt := 0; attempt < 2; attempt++ {
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.ServerURL+"/api/v1/auth/login", bytes.NewReader(body))
 		if err != nil {
-			return "", err
+			return "", date, err
 		}
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := c.Client.Do(req)
 		if err != nil {
-			return "", fmt.Errorf("commander login: %w", err)
+			return "", date, fmt.Errorf("commander login: %w", err)
 		}
 		data, _ = io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		_ = resp.Body.Close()
 		status = resp.StatusCode
+		date, _ = http.ParseTime(resp.Header.Get("Date")) // zero: unknown dispatches stay unknown
 		if status != http.StatusPreconditionRequired {
 			break
 		}
@@ -86,9 +144,9 @@ func (c *Commander) login(ctx context.Context) (string, error) {
 		} `json:"tokens"`
 	}
 	if status != http.StatusOK || json.Unmarshal(data, &out) != nil || out.Tokens == nil || out.Tokens.AccessToken == "" {
-		return "", fmt.Errorf("commander login: HTTP %d with no access token (the lab stack pins MFA_FORCE_FOR_PARTNER_ADMIN=false; check --admin-email/--admin-password)", status)
+		return "", date, fmt.Errorf("commander login: HTTP %d with no access token (the lab stack pins MFA_FORCE_FOR_PARTNER_ADMIN=false; check --admin-email/--admin-password)", status)
 	}
-	return out.Tokens.AccessToken, nil
+	return out.Tokens.AccessToken, date, nil
 }
 
 func (c *Commander) dispatch(ctx context.Context, token, deviceID string) (int, string, error) {

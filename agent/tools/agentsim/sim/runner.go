@@ -193,6 +193,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	<-runCtx.Done()
 	wg.Wait()
 	ended := time.Now()
+	rec.Ledger().SetRunEnd(ended, 2*cfg.Cadence.Heartbeat)
 
 	<-autosaveDone // a late periodic save must not overwrite the final one
 	saveErr := store.Save(cfg.StorePath)
@@ -206,7 +207,6 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 			stormIn.Samples, stormIn.URL, stormIn.Sampled = samp.Samples(), samp.URL, true
 		}
 	}
-	var joinErr error
 	if commander != nil {
 		// ctx, not runCtx, which has expired. After Ctrl-C the rows are still
 		// read once, without waiting.
@@ -217,14 +217,14 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 			defer cancelJoin()
 			wait = 0
 		}
-		if len(rec.Ledger().joinTargets(true)) > 0 {
-			joinErr = commander.joinRows(joinCtx, rec.Ledger(), wait)
+		targets, _ := rec.Ledger().joinTargets()
+		if unknown, _, _ := commander.unknown(); len(targets) > 0 || len(unknown) > 0 {
+			if err := commander.joinRows(joinCtx, rec.Ledger(), wait); err != nil {
+				rec.Ledger().setJoinError(err.Error())
+			}
 		}
 	}
 	report := BuildReport(rec, cfg, ended, int(started.Load()), stormIn)
-	if joinErr != nil && report.Ledger != nil {
-		report.Ledger.JoinError = joinErr.Error()
-	}
 	if err := WriteReport(cfg.ReportPath, report); err != nil {
 		return report, fmt.Errorf("write report: %w", err)
 	}

@@ -2,8 +2,12 @@ package sim
 
 import (
 	"context"
+	"fmt"
+	"net/http"
 	"testing"
 	"time"
+
+	agentws "github.com/breeze-rmm/agent/internal/websocket"
 )
 
 func faultAgent(t *testing.T, f *fakeAPI, mutate func(*Config)) (Identity, *Recorder) {
@@ -123,14 +127,13 @@ func TestRunWaitsForOpenRowsToTimeOut(t *testing.T) {
 	cfg := runnerConfig(f, t.TempDir())
 	cfg.Faults.DropResult = 1
 	cfg.LedgerWait = 10 * time.Second
-	ledgerPoll = 50 * ms
-	t.Cleanup(func() { ledgerPoll = defaultLedgerPoll })
+	shortLedgerPoll(t)
 	go func() { time.Sleep(cfg.Duration + 300*ms); f.setUnansweredRow("failed", true) }()
 	rep, err := Run(context.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep.Ledger.Rows.OpenSent != 0 || rep.Ledger.Losses.ResultLost == 0 {
+	if !rep.Ledger.Conclusive || rep.Ledger.Rows.OpenSent != 0 || rep.Ledger.Losses.ResultLost == 0 {
 		t.Fatalf("rows %+v losses %+v", rep.Ledger.Rows, rep.Ledger.Losses)
 	}
 }
@@ -142,4 +145,110 @@ func TestFaultFractionsAreValidated(t *testing.T) {
 	if err := cfg.Validate(); err == nil {
 		t.Fatal("a fault fraction above 1 must be refused")
 	}
+}
+
+// The API allows only a few logins per window: a long wait must reuse the token.
+func TestRunWaitsWithoutLoggingInAgain(t *testing.T) {
+	f := newFakeAPI(t)
+	f.setUnansweredRow("sent", false)
+	cfg := runnerConfig(f, t.TempDir())
+	cfg.Faults.DropResult = 1
+	cfg.LedgerWait = time.Second
+	shortLedgerPoll(t)
+	rep, err := Run(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Ledger.Conclusive || rep.Ledger.Rows.OpenSent == 0 {
+		t.Fatalf("ledger %+v", rep.Ledger)
+	}
+	if n := f.count("POST /auth/login"); n != 2 { // the 428 and its retry
+		t.Fatalf("logins %d, want one login for the whole run", n)
+	}
+}
+
+func TestRunReadsRowsThroughExpiredTokensRateLimitsAndErrors(t *testing.T) {
+	f := newFakeAPI(t)
+	f.setRowFailures(http.StatusUnauthorized, http.StatusTooManyRequests, http.StatusBadGateway, http.StatusBadGateway)
+	cfg := runnerConfig(f, t.TempDir())
+	shortLedgerPoll(t)
+	rep, err := Run(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rep.Ledger.Conclusive || rep.Ledger.Rows.Unreadable != 0 || rep.Ledger.JoinError != "" {
+		t.Fatalf("ledger %+v", rep.Ledger)
+	}
+}
+
+// The API can commit the row and die before it answers with the id.
+func TestRunFindsCommandsWhoseDispatchAnswerWasLost(t *testing.T) {
+	f := newFakeAPI(t)
+	f.setLostDispatchAnswers(2)
+	cfg := runnerConfig(f, t.TempDir())
+	rep, err := Run(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := rep.Ledger
+	if l.UnknownDispatches != 0 || !l.Conclusive || l.Losses.NeverAccepted != 2 {
+		t.Fatalf("ledger %+v losses %+v", l, l.Losses)
+	}
+}
+
+func TestKillForgetsTheQueueAndQueuedCommandsAreUncertain(t *testing.T) {
+	cfg := DefaultConfig()
+	rec := newTestRecorder()
+	a := NewAgent(&cfg, rec, Identity{DeviceID: dev}, nil)
+	a.enqueue(agentws.Command{ID: "q1"}, "ws")
+	a.restart()
+	if len(a.commands) != 0 {
+		t.Fatal("a killed process kept its queue")
+	}
+	rec.Ledger().SetRow("q1", timedOutRow())
+	if got := rec.Ledger().Report().Losses.Uncertain; got != 1 {
+		t.Fatalf("uncertain %d, want 1", got)
+	}
+}
+
+func TestACommandRefusedByAFullQueueCanBeDeliveredAgain(t *testing.T) {
+	cfg := DefaultConfig()
+	rec := newTestRecorder()
+	a := NewAgent(&cfg, rec, Identity{DeviceID: dev}, nil)
+	for i := range cap(a.commands) {
+		a.enqueue(agentws.Command{ID: fmt.Sprint("fill-", i)}, "ws")
+	}
+	a.enqueue(agentws.Command{ID: "late"}, "ws")
+	<-a.commands
+	a.enqueue(agentws.Command{ID: "late"}, "ws")
+	if len(a.commands) != cap(a.commands) {
+		t.Fatal("the refused command was remembered as seen")
+	}
+}
+
+func TestCommandsHeldWhenTheRunEndsAreCutOff(t *testing.T) {
+	f := newFakeAPI(t)
+	_, id, rec, cancel := runAgent(t, f, func(c *Config) { c.CommandDelay = time.Minute })
+	eventually(t, 2*time.Second, func() bool { return f.socketFor(id.AgentID) }, "no socket")
+	for _, c := range []string{"running", "queued"} {
+		if err := f.pushWS(id.AgentID, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	eventually(t, 2*time.Second, func() bool {
+		a, _ := rec.Ledger().Counts("running")
+		b, _ := rec.Ledger().Counts("queued")
+		return a == 1 && b == 1
+	}, "not delivered")
+	cancel()
+	for _, c := range []string{"running", "queued"} {
+		rec.Ledger().SetRow(c, timedOutRow())
+	}
+	eventually(t, 2*time.Second, func() bool { return rec.Ledger().Report().Rows.CutOffByRunEnd == 2 }, "not marked cut off")
+}
+
+func shortLedgerPoll(t *testing.T) {
+	t.Helper()
+	ledgerPoll = 50 * ms
+	t.Cleanup(func() { ledgerPoll = defaultLedgerPoll })
 }

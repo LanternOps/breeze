@@ -3,6 +3,7 @@ package sim
 import (
 	"slices"
 	"testing"
+	"time"
 )
 
 const dev = "device-1"
@@ -59,6 +60,9 @@ func TestExecutionsGreaterThanOneIsReportedAsDuplicateExecution(t *testing.T) {
 	ran(l, "c2")
 	l.SetRow("c1", RowState{Status: "completed"}) // a completed row does not excuse it
 	r := l.Report()
+	if r.TransportDuplicates != 0 {
+		t.Fatalf("an id that ran as often as it arrived is not a transport duplicate: %d", r.TransportDuplicates)
+	}
 	if r.DuplicateExecutions != 1 || !slices.Equal(r.DuplicateExecutionIDs, []string{"c1"}) {
 		t.Fatalf("got %d %v, want c1 only", r.DuplicateExecutions, r.DuplicateExecutionIDs)
 	}
@@ -109,29 +113,78 @@ func TestReportSplitsLossesByCause(t *testing.T) {
 }
 
 // A short run ends before the server's timeout: rows still sent are split by
-// cause too, so they are not read as "no loss".
-func TestRowsStillOpenAreSplitByCauseAndNotCountedLost(t *testing.T) {
+// cause, and no loss total is claimed while they are open.
+func TestOpenRowsMakeTheResultInconclusive(t *testing.T) {
 	l := NewLedger()
 	ran(l, "c1")
-	l.Dispatched("c2", dev)
+	l.Delivered("c2", dev)
 	l.SetRow("c1", RowState{Status: "sent"})
 	l.SetRow("c2", RowState{Status: "sent"})
 	r := l.Report()
-	if *r.LostCommands != 0 || *r.Open != (CauseSplit{NeverAccepted: 1, ResultLost: 1}) || r.Rows.OpenSent != 2 {
-		t.Fatalf("lost %d open %+v rows %+v", *r.LostCommands, r.Open, r.Rows)
+	if r.Conclusive || r.LostCommands != nil || *r.Open != (CauseSplit{NeverAccepted: 1, ResultLost: 1}) || r.Rows.OpenSent != 2 {
+		t.Fatalf("conclusive %v lost %v open %+v rows %+v", r.Conclusive, r.LostCommands, r.Open, r.Rows)
 	}
 }
 
-// A row nobody claimed when the agents stopped is the run ending, not a loss,
-// even if the server later times it out.
-func TestRowPendingAtRunEndIsNotALoss(t *testing.T) {
+func TestAnUnreadRowOrUnknownDispatchMakesTheResultInconclusive(t *testing.T) {
+	for name, spoil := range map[string]func(*Ledger){
+		"unreadable":         func(l *Ledger) { ran(l, "x"); l.rowMissing("x", false) },
+		"dispatched and 404": func(l *Ledger) { l.Dispatched("x", dev); l.rowMissing("x", true) },
+		"never read":         func(l *Ledger) { l.Dispatched("x", dev) },
+		"unknown dispatch":   func(l *Ledger) { l.setUnknownDispatches(1) },
+		"join error":         func(l *Ledger) { l.setJoinError("boom") },
+	} {
+		l := NewLedger()
+		ran(l, "c1")
+		l.SetRow("c1", RowState{Status: "completed"})
+		if r := l.Report(); !r.Conclusive || r.LostCommands == nil {
+			t.Fatalf("%s: a fully read ledger must be conclusive: %+v", name, r)
+		}
+		spoil(l)
+		if r := l.Report(); r.Conclusive || r.LostCommands != nil {
+			t.Fatalf("%s: still conclusive: %+v", name, r)
+		}
+	}
+}
+
+// Only a command nobody could have claimed before the agents stopped is the run
+// ending; one that reached an agent, or waited longer, is judged like any other.
+func TestPendingRowIsExcludedOnlyWhenTheRunEndedOnIt(t *testing.T) {
 	l := NewLedger()
-	l.Dispatched("c1", dev)
-	l.SetRow("c1", RowState{Status: "pending"})
+	l.Dispatched("old", dev)
+	l.entries["old"].dispatchedAt = time.Now().Add(-time.Hour)
+	l.Dispatched("late", dev)
+	l.Dispatched("late-ran", dev)
+	ran(l, "late-ran")
+	l.SetRunEnd(time.Now(), time.Minute)
+	for _, id := range []string{"old", "late", "late-ran"} {
+		l.SetRow(id, RowState{Status: "pending"})
+		l.SetRow(id, timedOutRow())
+	}
+	r := l.Report()
+	want := CauseSplit{NeverAccepted: 1, ResultLost: 1}
+	if *r.Losses != want || r.Rows.CutOffByRunEnd != 1 {
+		t.Fatalf("losses %+v rows %+v", r.Losses, r.Rows)
+	}
+}
+
+func TestWorkCutOffByTheRunEndingIsNotALoss(t *testing.T) {
+	l := NewLedger()
+	ran(l, "c1")
+	l.cutOff("c1")
 	l.SetRow("c1", timedOutRow())
 	r := l.Report()
-	if *r.LostCommands != 0 || r.Rows.PendingAtRunEnd != 1 || r.Rows.TimedOut != 0 {
-		t.Fatalf("lost %d rows %+v", *r.LostCommands, r.Rows)
+	if *r.LostCommands != 0 || r.Rows.CutOffByRunEnd != 1 {
+		t.Fatalf("lost %v rows %+v", r.LostCommands, r.Rows)
+	}
+}
+
+func TestCompletedRowThatNeverExecutedIsSurfaced(t *testing.T) {
+	l := NewLedger()
+	l.Dispatched("c1", dev)
+	l.SetRow("c1", RowState{Status: "completed"})
+	if r := l.Report(); r.Rows.CompletedNeverExecuted != 1 {
+		t.Fatalf("rows %+v", r.Rows)
 	}
 }
 
@@ -140,7 +193,7 @@ func TestLossesAreAbsentWhenNoRowWasRead(t *testing.T) {
 	l := NewLedger()
 	ran(l, "c1")
 	r := l.Report()
-	if r.LostCommands != nil || r.Losses != nil || r.Open != nil {
+	if r.Conclusive || r.LostCommands != nil || r.Losses != nil || r.Open != nil {
 		t.Fatalf("losses reported without any row status: %+v", r)
 	}
 }

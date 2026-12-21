@@ -324,7 +324,7 @@ func (s *wsSession) handle(data []byte) {
 		if within, ok := parseDrainFrame(data); ok {
 			s.setDrain(within)
 		}
-	case probe.ID != "":
+	case probe.ID != "" && s.connected.Load(): // false once killed
 		var cmd agentws.Command
 		if json.Unmarshal(data, &cmd) == nil {
 			s.agent.enqueue(cmd, "ws")

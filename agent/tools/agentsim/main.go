@@ -184,15 +184,23 @@ func printStorm(w io.Writer, s *sim.StormReport) {
 func printLedger(w io.Writer, l *sim.LedgerReport) {
 	_, _ = fmt.Fprintf(w, "  ledger: %d commands, %d deliveries, %d executions, duplicate executions %d, transport duplicates %d\n",
 		l.Commands, l.Deliveries, l.Executions, l.DuplicateExecutions, l.TransportDuplicates)
-	if l.Losses == nil {
+	switch {
+	case l.Losses == nil:
 		_, _ = fmt.Fprintln(w, "  WARNING: losses not measured: no command row was read (needs --admin-email and --admin-password)")
-	} else {
-		_, _ = fmt.Fprintf(w, "  lost %d (never accepted %d, result lost %d), uncertain %d; still open: never accepted %d, result lost %d, uncertain %d\n",
-			*l.LostCommands, l.Losses.NeverAccepted, l.Losses.ResultLost, l.Losses.Uncertain,
+	default:
+		total := "INCONCLUSIVE, at least:"
+		if l.Conclusive {
+			total = "lost " + fmt.Sprint(*l.LostCommands) + ":"
+		}
+		_, _ = fmt.Fprintf(w, "  %s never accepted %d, result lost %d, uncertain %d; still open: never accepted %d, result lost %d, uncertain %d\n",
+			total, l.Losses.NeverAccepted, l.Losses.ResultLost, l.Losses.Uncertain,
 			l.Open.NeverAccepted, l.Open.ResultLost, l.Open.Uncertain)
 	}
-	if l.Rows.Unreadable > 0 || l.JoinError != "" {
-		_, _ = fmt.Fprintf(w, "  WARNING: the ledger join is incomplete: %d row(s) unreadable %s\n", l.Rows.Unreadable, l.JoinError)
+	r := l.Rows
+	_, _ = fmt.Fprintf(w, "  rows: other terminal %d, completed but never executed %d, no row %d, cut off by run end %d, unreadable %d, unknown dispatches %d\n",
+		r.OtherTerminal, r.CompletedNeverExecuted, r.NotFound, r.CutOffByRunEnd, r.Unreadable, l.UnknownDispatches)
+	if l.JoinError != "" {
+		_, _ = fmt.Fprintf(w, "  WARNING: the ledger join failed: %s\n", l.JoinError)
 	}
 }
 

@@ -72,14 +72,17 @@ command row from the admin API after it ends, and classifies it.
 |---|---|
 | `duplicateExecutions` | Ids that ran more than once. Must be 0 |
 | `transportDuplicates` | Ids delivered more often than they ran: the transport repeated, the agent did not |
-| `losses.neverAccepted`, `losses.resultLost` | Rows the server timed out although the agent never accepted the command, or finished it. Their sum is `lostCommands` |
+| `conclusive` | Every command the run knows of has a final row. Only then is `lostCommands` present |
+| `lostCommands` | `losses.neverAccepted` + `losses.resultLost`: rows the server timed out although the agent never accepted the command, or finished it |
 | `losses.uncertain` | Rows timed out after acceptance with no finished execution. Neither lost nor a pass |
-| `open` | The same split for rows still `sent` when the run read them. Not yet a loss, not a pass either |
-| `rows.pendingAtRunEnd` | Rows nobody had claimed when the agents stopped. Excluded from losses |
-| `rows.notFound`, `rows.unreadable`, `joinError` | What could not be joined. `notFound` includes rowless command types |
+| `open` | The same split for rows still `sent` or `pending` when last read |
+| `rows.otherTerminal` | Ended without a result and without a server timeout (cancelled, failed for another reason). Look at these |
+| `rows.completedNeverExecuted` | The server holds a result for a command the ledger never saw run |
+| `rows.cutOffByRunEnd` | Work the run itself ended. Excluded from losses |
+| `rows.notFound`, `rows.unreadable`, `unknownDispatches`, `joinError` | What could not be joined |
 
-`lostCommands`, `losses` and `open` are absent when no row was read: not
-measured is not zero.
+A gate passes only on `conclusive: true` with `lostCommands: 0` and
+`duplicateExecutions: 0`.
 
 The server times a lost command out long after a short run ends. Pass
 `--ledger-wait 35m` (longer than the command type's timeout) to keep re-reading
@@ -94,9 +97,15 @@ Faults, each a fraction from 0 to 1:
 | `--fault-drop-result` | The agent ran the command; its result never reaches the server |
 | `--fault-kill` | The agent restarts between acceptance and result: queue and dedupe set are forgotten and the socket drops |
 
-The simulated kill is harsher than today's agent in one way: a real agent
-journals the running command and reports it interrupted after the restart, the
-simulator does not. Read `uncertain` from a kill run as an upper bound.
+Where the simulator differs from today's agent, its losses are an upper bound:
+
+- A real agent also posts a WebSocket-delivered result over REST, and keeps an
+  undelivered one in an on-disk outbox. The simulator writes it once, to the
+  socket (or REST with no socket), so `resultLost` overstates.
+- A real agent journals the running command and reports it interrupted after a
+  restart. The simulator does not, so `uncertain` from a kill run overstates.
+- A real agent answers a WebSocket command refused by a full pool with a failure.
+  The simulator drops it silently.
 
 ## Admission-control acceptance (W08)
 

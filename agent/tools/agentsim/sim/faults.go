@@ -27,6 +27,11 @@ func (a *Agent) fault(fraction float64) bool {
 // restart forgets what a killed process held in memory and drops its socket.
 // The heartbeat and inventory loops keep their schedule.
 func (a *Agent) restart() {
+	// The socket goes first, so a frame it had buffered is not taken by the
+	// "new" process.
+	if s, ok := a.ws.(*wsSession); ok {
+		s.kill()
+	}
 	a.seenMu.Lock()
 	a.seen = map[string]struct{}{}
 	for queued := true; queued; {
@@ -38,9 +43,6 @@ func (a *Agent) restart() {
 	}
 	a.seenMu.Unlock()
 	a.resends.stop()
-	if s, ok := a.ws.(*wsSession); ok {
-		s.kill()
-	}
 }
 
 // kill closes the live socket without a close frame.

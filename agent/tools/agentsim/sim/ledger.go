@@ -2,7 +2,9 @@ package sim
 
 import (
 	"slices"
+	"strings"
 	"sync"
+	"time"
 )
 
 // The execution ledger is the oracle for "a command runs at most once and is
@@ -20,9 +22,20 @@ import (
 //   - Lost: the server timed the row out although the agent finished the command
 //     (result lost) or never accepted it. A row timed out after acceptance with
 //     no finished execution is uncertain: reported, neither lost nor a pass.
+//   - Cut off: work the run itself ended (the agents stopped holding it, or
+//     before anyone could claim it). Excluded from losses and counted.
+//   - Conclusive: every command the run knows of has a final row. Without that
+//     no loss total is reported, because unknown is not zero.
 
 // maxReportedIDs bounds the duplicate-execution ids kept in the report.
 const maxReportedIDs = 20
+
+// rowlessPrefixes are command ids the server keeps no row for.
+var rowlessPrefixes = []string{"term-", "tun-", "mon-", "snmp-", "dev-push-"}
+
+func rowless(id string) bool {
+	return slices.ContainsFunc(rowlessPrefixes, func(p string) bool { return strings.HasPrefix(id, p) })
+}
 
 // RowState is one server command row as the run read it.
 type RowState struct {
@@ -31,12 +44,13 @@ type RowState struct {
 }
 
 type ledgerEntry struct {
-	deviceID                     string
-	deliveries, executions       int
-	accepted, finished           bool
-	row                          *RowState
-	pendingAtRunEnd, rowNotFound bool
-	rowUnreadable                bool
+	deviceID                   string
+	deliveries, executions     int
+	accepted, finished         bool
+	row                        *RowState
+	rowNotFound, rowUnreadable bool
+	dispatched, cut            bool
+	dispatchedAt               time.Time
 }
 
 // Ledger is safe for concurrent use.
@@ -45,6 +59,11 @@ type Ledger struct {
 	entries map[string]*ledgerEntry
 
 	commandsDropped, resultsDropped, kills uint64
+
+	runEnd            time.Time
+	claimGrace        time.Duration
+	unknownDispatches uint64
+	joinError         string
 }
 
 func NewLedger() *Ledger { return &Ledger{entries: map[string]*ledgerEntry{}} }
@@ -67,8 +86,40 @@ func (l *Ledger) update(id string, f func(*ledgerEntry)) {
 
 // Dispatched notes a command the run itself queued, so it is joined even if no
 // agent ever sees it.
-func (l *Ledger) Dispatched(id, deviceID string) {
-	l.update(id, func(e *ledgerEntry) { e.deviceID = deviceID })
+func (l *Ledger) Dispatched(id, deviceID string) { l.dispatchedAt(id, deviceID, time.Now()) }
+
+func (l *Ledger) dispatchedAt(id, deviceID string, at time.Time) {
+	l.update(id, func(e *ledgerEntry) { e.deviceID, e.dispatched, e.dispatchedAt = deviceID, true, at })
+}
+
+// SetRunEnd says when the agents stopped. claimGrace is how long a queued
+// command may wait for an agent to claim it (two heartbeats).
+func (l *Ledger) SetRunEnd(end time.Time, claimGrace time.Duration) {
+	l.mu.Lock()
+	l.runEnd, l.claimGrace = end, claimGrace
+	l.mu.Unlock()
+}
+
+// cutOff marks a command an agent still held when the run ended.
+func (l *Ledger) cutOff(id string) { l.update(id, func(e *ledgerEntry) { e.cut = true }) }
+
+func (l *Ledger) setUnknownDispatches(n uint64) {
+	l.mu.Lock()
+	l.unknownDispatches = n
+	l.mu.Unlock()
+}
+
+func (l *Ledger) setJoinError(msg string) {
+	l.mu.Lock()
+	l.joinError = msg
+	l.mu.Unlock()
+}
+
+func (l *Ledger) has(id string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	_, ok := l.entries[id]
+	return ok
 }
 
 func (l *Ledger) Delivered(id, deviceID string) {
@@ -113,39 +164,54 @@ func (l *Ledger) Counts(id string) (deliveries, executions int) {
 	return 0, 0
 }
 
-// SetRow records id's server row. A row first seen pending was never claimed
-// before the agents stopped: it is excluded from losses, whatever it becomes.
+// SetRow records id's server row. A command no agent ever received, queued so
+// close to the run's end that none could claim it (pending), or whose claim the
+// stopping agent never read (sent, within seconds), is cut off.
 func (l *Ledger) SetRow(id string, row RowState) {
 	l.update(id, func(e *ledgerEntry) {
-		if e.row == nil && row.Status == "pending" {
-			e.pendingAtRunEnd = true
+		if e.row == nil && e.dispatched && e.deliveries == 0 && !l.runEnd.IsZero() {
+			age := l.runEnd.Sub(e.dispatchedAt)
+			if (row.Status == "pending" && age < l.claimGrace) ||
+				(row.Status == "sent" && age < min(l.claimGrace, 5*time.Second)) {
+				e.cut = true
+			}
 		}
 		e.row, e.rowNotFound, e.rowUnreadable = &row, false, false
 	})
 }
 
 // rowMissing records a row the server answered 404 for (notFound) or that could
-// not be read. An earlier successful read is kept.
+// not be read. A 404 for a command the run queued is a failed read, not a
+// rowless command. An earlier successful read is kept.
 func (l *Ledger) rowMissing(id string, notFound bool) {
 	l.update(id, func(e *ledgerEntry) {
 		if e.row == nil {
-			e.rowNotFound, e.rowUnreadable = notFound, !notFound
+			e.rowNotFound = notFound && !e.dispatched
+			e.rowUnreadable = !e.rowNotFound
 		}
 	})
 }
 
-// joinTargets lists the commands whose row is still to be read: all with a known
-// device on the first pass, only those still sent after it.
-func (l *Ledger) joinTargets(first bool) map[string]string {
+func (e *ledgerEntry) open() bool {
+	return e.row != nil && (e.row.Status == "sent" || e.row.Status == "pending") && !e.row.TimedOut
+}
+
+// joinTargets lists the commands whose row is still to be read or still open,
+// and reports whether any is only unread (worth retrying without waiting).
+func (l *Ledger) joinTargets() (targets map[string]string, unread bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	out := map[string]string{}
+	targets = map[string]string{}
 	for id, e := range l.entries {
-		if e.deviceID != "" && (first || (e.row != nil && !e.pendingAtRunEnd && e.row.Status == "sent")) {
-			out[id] = e.deviceID
+		if e.deviceID == "" || rowless(id) || e.cut || e.rowNotFound {
+			continue
+		}
+		if e.row == nil || e.open() {
+			targets[id] = e.deviceID
+			unread = unread || e.row == nil
 		}
 	}
-	return out
+	return targets, unread
 }
 
 // CauseSplit splits rows that ended (or are still) without a server result.
@@ -167,14 +233,16 @@ func (c *CauseSplit) add(e *ledgerEntry) {
 }
 
 type LedgerRows struct {
-	Read            uint64 `json:"read"`
-	NotFound        uint64 `json:"notFound"` // no row: rowless command types, or not visible to the admin
-	Unreadable      uint64 `json:"unreadable"`
-	Completed       uint64 `json:"completed"`
-	TimedOut        uint64 `json:"timedOut"`
-	OtherTerminal   uint64 `json:"otherTerminal"`
-	OpenSent        uint64 `json:"openSent"`
-	PendingAtRunEnd uint64 `json:"pendingAtRunEnd"`
+	Read       uint64 `json:"read"`
+	NotFound   uint64 `json:"notFound"` // delivered ids with no row (rowless command types)
+	Unreadable uint64 `json:"unreadable"`
+	Completed  uint64 `json:"completed"`
+	// CompletedNeverExecuted: the server holds a result the ledger never saw run.
+	CompletedNeverExecuted uint64 `json:"completedNeverExecuted"`
+	TimedOut               uint64 `json:"timedOut"`
+	OtherTerminal          uint64 `json:"otherTerminal"`
+	OpenSent               uint64 `json:"openSent"` // still sent or pending
+	CutOffByRunEnd         uint64 `json:"cutOffByRunEnd"`
 }
 
 type LedgerFaults struct {
@@ -183,8 +251,8 @@ type LedgerFaults struct {
 	Kills           uint64 `json:"kills"`
 }
 
-// LedgerReport is the report's ledger section. LostCommands, Losses and Open are
-// absent when no server row was read: unknown is not zero.
+// LedgerReport is the report's ledger section. LostCommands is present only when
+// Conclusive; Losses and Open (lower bounds until then) only when a row was read.
 type LedgerReport struct {
 	Commands              uint64       `json:"commands"`
 	Deliveries            uint64       `json:"deliveries"`
@@ -193,6 +261,8 @@ type LedgerReport struct {
 	DuplicateExecutionIDs []string     `json:"duplicateExecutionIds,omitempty"`
 	TransportDuplicates   uint64       `json:"transportDuplicates"`
 	Rows                  LedgerRows   `json:"rows"`
+	UnknownDispatches     uint64       `json:"unknownDispatches"` // queued or not, id unknown
+	Conclusive            bool         `json:"conclusive"`
 	LostCommands          *uint64      `json:"lostCommands,omitempty"`
 	Losses                *CauseSplit  `json:"losses,omitempty"`
 	Open                  *CauseSplit  `json:"open,omitempty"`
@@ -205,7 +275,9 @@ func (l *Ledger) Report() *LedgerReport {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	r := &LedgerReport{Faults: LedgerFaults{CommandsDropped: l.commandsDropped, ResultsDropped: l.resultsDropped, Kills: l.kills}}
+	r.UnknownDispatches, r.JoinError = l.unknownDispatches, l.joinError
 	var losses, open CauseSplit
+	unresolved := false
 	for id, e := range l.entries {
 		r.Commands++
 		r.Deliveries += uint64(e.deliveries)
@@ -217,6 +289,13 @@ func (l *Ledger) Report() *LedgerReport {
 		if e.deliveries > max(e.executions, 1) {
 			r.TransportDuplicates++
 		}
+		if e.cut {
+			r.Rows.CutOffByRunEnd++
+			if e.row != nil {
+				r.Rows.Read++
+			}
+			continue
+		}
 		switch {
 		case e.rowNotFound:
 			r.Rows.NotFound++
@@ -224,18 +303,20 @@ func (l *Ledger) Report() *LedgerReport {
 			r.Rows.Unreadable++
 		}
 		if e.row == nil {
+			unresolved = unresolved || (!e.rowNotFound && !rowless(id))
 			continue
 		}
 		r.Rows.Read++
 		switch {
-		case e.pendingAtRunEnd:
-			r.Rows.PendingAtRunEnd++
 		case e.row.TimedOut:
 			r.Rows.TimedOut++
 			losses.add(e)
 		case e.row.Status == "completed":
 			r.Rows.Completed++
-		case e.row.Status == "sent" || e.row.Status == "pending":
+			if e.executions == 0 {
+				r.Rows.CompletedNeverExecuted++
+			}
+		case e.open():
 			r.Rows.OpenSent++
 			open.add(e)
 		default:
@@ -247,8 +328,12 @@ func (l *Ledger) Report() *LedgerReport {
 		r.DuplicateExecutionIDs = r.DuplicateExecutionIDs[:maxReportedIDs]
 	}
 	if r.Rows.Read > 0 {
+		r.Losses, r.Open = &losses, &open
+		r.Conclusive = !unresolved && r.Rows.OpenSent == 0 && r.UnknownDispatches == 0 && r.JoinError == ""
+	}
+	if r.Conclusive {
 		lost := losses.NeverAccepted + losses.ResultLost
-		r.LostCommands, r.Losses, r.Open = &lost, &losses, &open
+		r.LostCommands = &lost
 	}
 	return r
 }
