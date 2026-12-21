@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Filter, Loader2, RefreshCw, Search } from "lucide-react";
 import { navigateTo } from "@/lib/navigation";
 import { cn, friendlyFetchError } from "../../lib/utils";
+import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 import { errorKindOf, type LoadErrorKind } from "@/lib/httpError";
 import AccessDenied from "../shared/AccessDenied";
 import { handleActionError } from "../../lib/runAction";
@@ -168,12 +169,12 @@ export default function S1ThreatList() {
   const renderDevice = (threat: S1Threat, className?: string) =>
     threat.deviceId ? (
       <DeviceCell
-        device={{ id: threat.deviceId, name: threat.deviceName ?? threat.deviceId }}
+        device={{ id: threat.deviceId, name: deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName, threat.deviceId) }}
         showOrg={false}
         className={className}
       />
     ) : (
-      threat.deviceName ?? "-"
+      deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName, "-")
     );
   const renderActions = (threat: S1Threat) => {
     return (

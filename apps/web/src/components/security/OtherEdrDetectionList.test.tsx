@@ -193,3 +193,22 @@ describe('OtherEdrDetectionList device cell', () => {
     expect(screen.queryByRole('link', { name: 'UNLINKED-1' })).toBeNull();
   });
 });
+
+describe('OtherEdrDetectionList device display name (#14589)', () => {
+  it('shows the display name, the hostname when none is set, and the snapshot text for a detached row', async () => {
+    route(page([
+      det({ deviceDisplayName: 'Front desk' }),
+      det({ id: 'd2', breezeDeviceId: 'dev-2', deviceName: 'PC-2', deviceDisplayName: null }),
+      det({ id: 'd3', breezeDeviceId: null, deviceName: null, deviceDisplayName: null, detached: true }),
+    ]));
+    render(<OtherEdrDetectionList status={status()} />);
+
+    const first = await screen.findByTestId('other-edr-row-d1');
+    expect(first.querySelector('a[href="/devices/dev-1"]')).toHaveTextContent('Front desk');
+    expect(first).not.toHaveTextContent('PC-1');
+    expect(screen.getByTestId('other-edr-row-d2').querySelector('a[href="/devices/dev-2"]')).toHaveTextContent('PC-2');
+    const gone = screen.getByTestId('other-edr-row-d3');
+    expect(gone.querySelector('a[href^="/devices/"]')).toBeNull();
+    expect(gone).toHaveTextContent('-');
+  });
+});

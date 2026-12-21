@@ -35,6 +35,8 @@ export type StatusRow = {
   deviceId: string;
   orgId: string;
   deviceName: string;
+  /** `devices.display_name`; null when none is set. The web cell falls back to `deviceName`. */
+  deviceDisplayName: string | null;
   os: 'windows' | 'macos' | 'linux';
   deviceState: 'online' | 'offline' | 'maintenance' | 'decommissioned' | 'quarantined' | 'updating' | 'pending';
   provider: ProviderKey;
@@ -63,6 +65,8 @@ export type ThreatRow = {
   deviceId: string;
   orgId: string;
   deviceName: string;
+  /** `devices.display_name`; null when none is set. The web cell falls back to `deviceName`. */
+  deviceDisplayName: string | null;
   provider: ProviderKey;
   threatName: string;
   threatType: string;

@@ -10,6 +10,7 @@ import {
 } from "@breeze/shared";
 import { navigateTo } from "@/lib/navigation";
 import { cn, friendlyFetchError } from "../../lib/utils";
+import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 import { errorKindOf, type LoadErrorKind } from "@/lib/httpError";
 import { ActionError } from "../../lib/runAction";
 import { showToast } from "../shared/Toast";
@@ -431,13 +432,13 @@ export default function OtherEdrDetectionList({
                       {d.breezeDeviceId ? (
                         <div data-testid={`other-edr-device-link-${d.id}`}>
                           <DeviceCell
-                            device={{ id: d.breezeDeviceId, name: d.deviceName ?? d.breezeDeviceId }}
+                            device={{ id: d.breezeDeviceId, name: deviceDisplayLabel(d.deviceDisplayName, d.deviceName, d.breezeDeviceId) }}
                             showOrg={false}
                           />
                         </div>
                       ) : (
                         <span className="inline-flex items-center gap-2">
-                          <span>{d.deviceName ?? "-"}</span>
+                          <span>{deviceDisplayLabel(d.deviceDisplayName, d.deviceName, "-")}</span>
                           {d.detached && (
                             <span
                               data-testid={`other-edr-detached-${d.id}`}

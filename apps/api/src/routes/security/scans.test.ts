@@ -20,6 +20,7 @@ vi.mock('../../db/schema', () => ({
     orgId: 'devices.orgId',
     siteId: 'devices.siteId',
     hostname: 'devices.hostname',
+    displayName: 'devices.displayName',
   },
   securityScans: {
     id: 'securityScans.id',
@@ -188,6 +189,47 @@ describe('GET /scans/:deviceId — requirePermission(devices, read)', () => {
 
     // 200 on success, or 404 if device not matched by RLS — either way not 403
     expect(res.status).not.toBe(403);
+  });
+});
+
+describe('GET /scans/:deviceId — device display name (#14589)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('selects the display name beside the hostname from the device row it already reads', async () => {
+    getUserPermissionsMock.mockResolvedValue({
+      permissions: [{ resource: 'devices', action: 'read' }],
+      allowedSiteIds: undefined,
+    });
+    let projection: Record<string, unknown> | undefined;
+    vi.mocked(db.select).mockImplementationOnce(((p: Record<string, unknown>) => {
+      projection = p;
+      return {
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([{
+              id: DEVICE_ID, hostname: 'test-host', displayName: 'Front desk', orgId: ORG_ID, siteId: null,
+            }]),
+          }),
+        }),
+      };
+    }) as any);
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          orderBy: vi.fn().mockResolvedValue([{ id: 's1', scanType: 'quick', status: 'completed', startedAt: new Date(), threatsFound: 0 }]),
+        }),
+      }),
+    } as any);
+
+    const res = await buildApp().request(`/security/scans/${DEVICE_ID}`, { method: 'GET' });
+
+    expect(res.status).toBe(200);
+    expect(projection?.hostname).toBe('devices.hostname');
+    expect(projection?.displayName).toBe('devices.displayName');
+    const body = await res.json();
+    expect(body.data[0]).toMatchObject({ deviceName: 'test-host', deviceDisplayName: 'Front desk' });
   });
 });
 

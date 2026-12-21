@@ -236,6 +236,13 @@ describe('detection query (DB-less SQL)', () => {
     expect(one.params).toContain('resolved');
   });
 
+  it('selects the device display name beside the hostname from the device row it already joins', () => {
+    const { sql } = sqlOf(unrestricted());
+    expect(sql).toContain('"devices"."hostname"');
+    expect(sql).toContain('"devices"."display_name"');
+    expect(sql.match(/left join "devices"/g)).toHaveLength(1);
+  });
+
   it('never selects vendor jsonb (details / vendor_raw)', () => {
     const { sql } = sqlOf(unrestricted());
     expect(sql).not.toContain('"details"');
