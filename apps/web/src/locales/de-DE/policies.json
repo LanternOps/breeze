@@ -2461,7 +2461,25 @@
       "statusCleared": "Richtlinienstatus von „{{name}}“ zurückgesetzt",
       "chooseOrganizationToChange": "Wählen Sie eine Organisation, um ihre Softwarelisten zu ändern",
       "filterByName": "Diese Liste nach Softwarename filtern...",
-      "tableLabel": "Softwaretitel"
+      "tableLabel": "Softwaretitel",
+      "bulk": {
+        "codeNotFound": "nicht im Inventar dieser Organisation",
+        "codeGovernedByOtherPolicy": "weiterhin durch eine andere Softwarerichtlinie geregelt",
+        "codeMovedFromOtherList": "von der anderen Standardliste entfernt",
+        "governedDetail": "{{formatted}} weiterhin durch eine andere Softwarerichtlinie geregelt",
+        "movedDetail": "{{formatted}} von „{{policy}}“ entfernt",
+        "resolveFailed": "Die passenden Titel konnten nicht gezählt werden. Versuchen Sie es erneut.",
+        "confirmApproveTitle": "Passende Titel genehmigen?",
+        "confirmDenyTitle": "Passende Titel ablehnen?",
+        "confirmClearTitle": "Status der passenden Titel zurücksetzen?",
+        "organization": "Organisation: {{name}}",
+        "toChange": "Zu ändernde Titel: {{formatted}}",
+        "alreadyApplied": "Bereits so eingestellt, übersprungen: {{formatted}}",
+        "excluded": "Abgewählt, übersprungen: {{formatted}}",
+        "noneToChange": "Kein passender Titel würde sich ändern.",
+        "approveMeaning": "Genehmigte Titel sind dort erlaubt, wo sie installiert sind, und nirgends erforderlich.",
+        "nothingToClear": "Nur ein erlaubter oder blockierter Titel hat einen Status, der zurückgesetzt werden kann."
+      }
     },
     "softwareInventoryView": {
       "failedToFetchSoftwareInventory": "Das Abrufen des Softwareinventars ist fehlgeschlagen",

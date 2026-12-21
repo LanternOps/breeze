@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useMemo, useState } from "react";
+import { Fragment, useCallback, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import DeviceDrawer from "./DeviceDrawer";
 import {
@@ -29,6 +29,9 @@ import {
 import { SOFTWARE_TITLE_DEFAULT_COLUMNS, softwareTitleColumns } from "./titles/columns";
 import { createSoftwareTitleSource, DEFAULT_SOFTWARE_TITLE_SORT } from "./titles/source";
 import { titleRowId, type SoftwareTitleQuery, type SoftwareTitleRow } from "./titles/types";
+import { StatusFilter } from "./titles/StatusFilter";
+import { preflightSoftwareTitleTargets } from "./titles/targets";
+import type { ActionTargets, ObjectAction } from "../shared/list/types";
 
 // The site key in `#inventory&site=<id>` (#14521), resolved before any read.
 const SITE_FROM_HASH: SiteFromHashOptions = {
@@ -128,16 +131,49 @@ export default function SoftwareInventory({
   // called in the same order on every render.
   const provided: ReturnType<(typeof SOFTWARE_TITLE_ACTION_PROVIDERS)[number]>[] = [];
   for (const provider of SOFTWARE_TITLE_ACTION_PROVIDERS) provided.push(provider(actionContext));
-  const actions = provided.flatMap((p) => p.actions);
+
+  // The rows the list has drawn, by row id, so a bulk action gets only the
+  // ticked titles it applies to (the bar counts the others as skipped). A
+  // ticked row stays ticked across pages, so rows are kept until the
+  // organization or site changes the source.
+  const seenRows = useRef(new Map<string, SoftwareTitleRow>());
+  const actions: ObjectAction<SoftwareTitleRow, SoftwareTitleQuery>[] = provided
+    .flatMap((p) => p.actions)
+    .map((action) => {
+      if (!action.surfaces.includes("bulk")) return action;
+      const run = (targets: ActionTargets<SoftwareTitleQuery>) => {
+        if (targets.mode !== "ids") return action.run(targets);
+        const ids = targets.ids.filter((id) => {
+          const row = seenRows.current.get(id);
+          return !row || action.appliesTo(row) === true;
+        });
+        return ids.length === 0 ? Promise.resolve() : action.run({ ...targets, ids });
+      };
+      return { ...action, run };
+    });
 
   const columns = useMemo(
     () => softwareTitleColumns({ onOpen: openDrawer, statusLines: SOFTWARE_TITLE_STATUS_LINES }),
     // The labels are read when the columns are built: a language change rebuilds them.
     [openDrawer, i18n.language],
   );
-  const source = useMemo(
-    () => createSoftwareTitleSource({ orgId, siteId: siteId ?? null }),
-    [orgId, siteId],
+  const source = useMemo(() => {
+    const base = createSoftwareTitleSource({ orgId, siteId: siteId ?? null });
+    const seen = new Map<string, SoftwareTitleRow>();
+    seenRows.current = seen;
+    return {
+      ...base,
+      async load(q: SoftwareTitleQuery, signal: AbortSignal) {
+        const page = await base.load(q, signal);
+        for (const row of page.rows) seen.set(titleRowId(row), row);
+        return page;
+      },
+    };
+  }, [orgId, siteId]);
+  const onMatchingPreflight = useCallback(
+    (list: ObjectAction<SoftwareTitleRow, SoftwareTitleQuery>[], query: SoftwareTitleQuery, excluded: string[]) =>
+      preflightSoftwareTitleTargets(query, excluded, list.map((a) => a.id)),
+    [],
   );
 
   const chip = (
@@ -160,11 +196,12 @@ export default function SoftwareInventory({
         source={source}
         getRowId={titleRowId}
         getRowLabel={titleLabel}
-        rowSelection={false}
         actions={actions}
+        onMatchingPreflight={onMatchingPreflight}
         defaultSort={DEFAULT_SOFTWARE_TITLE_SORT}
         sourceKey={JSON.stringify([orgId, siteId ?? null])}
         toolbar={(api) => (
+          <>
           <div className="relative w-full max-w-md">
             <Search
               className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
@@ -180,6 +217,8 @@ export default function SoftwareInventory({
               data-testid="software-titles-search"
             />
           </div>
+          <StatusFilter api={api} />
+          </>
         )}
         states={{
           empty: (

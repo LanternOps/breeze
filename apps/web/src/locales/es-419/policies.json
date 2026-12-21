@@ -2461,7 +2461,25 @@
       "statusCleared": "Se borró el estado de política de \"{{name}}\"",
       "chooseOrganizationToChange": "Elige una organización para cambiar sus listas de software",
       "filterByName": "Filtrar esta lista por nombre de software...",
-      "tableLabel": "Títulos de software"
+      "tableLabel": "Títulos de software",
+      "bulk": {
+        "codeNotFound": "no está en el inventario de esta organización",
+        "codeGovernedByOtherPolicy": "sigue regido por otra política de software",
+        "codeMovedFromOtherList": "quitado de la otra lista predeterminada",
+        "governedDetail": "{{formatted}} siguen regidos por otra política de software",
+        "movedDetail": "{{formatted}} quitados de \"{{policy}}\"",
+        "resolveFailed": "No se pudieron contar los títulos coincidentes. Inténtalo de nuevo.",
+        "confirmApproveTitle": "¿Aprobar los títulos coincidentes?",
+        "confirmDenyTitle": "¿Denegar los títulos coincidentes?",
+        "confirmClearTitle": "¿Borrar el estado de los títulos coincidentes?",
+        "organization": "Organización: {{name}}",
+        "toChange": "Títulos que cambiarán: {{formatted}}",
+        "alreadyApplied": "Ya configurados así, omitidos: {{formatted}}",
+        "excluded": "Desmarcados, omitidos: {{formatted}}",
+        "noneToChange": "Ningún título coincidente cambiaría.",
+        "approveMeaning": "Los títulos aprobados están permitidos donde están instalados y no son obligatorios en ningún lugar.",
+        "nothingToClear": "Solo un título permitido o bloqueado tiene un estado que borrar."
+      }
     },
     "softwareInventoryView": {
       "failedToFetchSoftwareInventory": "No se pudo recuperar el inventario de software",

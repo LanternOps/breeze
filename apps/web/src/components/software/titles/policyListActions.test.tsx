@@ -1,4 +1,4 @@
-import { renderHook } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
@@ -23,6 +23,9 @@ vi.mock('../../../lib/runAction', async (importOriginal) => {
 const navigateMock = vi.hoisted(() => vi.fn(async () => 'soft'));
 vi.mock('../../../lib/navigation', () => ({ navigateTo: navigateMock }));
 
+import { SOFTWARE_TITLE_BULK_MAX } from '@breeze/shared';
+import { useOrgStore } from '../../../stores/orgStore';
+import { gateBulkAction } from '../../shared/list/BulkBar';
 import { usePolicyListTitleActions } from './policyListActions';
 import { useCreatePolicyTitleAction } from './createPolicyAction';
 import { SOFTWARE_TITLE_ACTION_PROVIDERS, type SoftwareTitleActionContext } from './registry';
@@ -82,7 +85,7 @@ describe('software title row actions', () => {
       ['clear', 'Clear Status'],
       ['createPolicy', 'Create Policy'],
     ]);
-    for (const action of actionsFor(c)) expect(action.surfaces).toEqual(['row']);
+    for (const action of actionsFor(c)) expect(action.surfaces).toContain('row');
     expect(SOFTWARE_TITLE_ACTION_PROVIDERS).toEqual([usePolicyListTitleActions, useCreatePolicyTitleAction]);
   });
 
@@ -219,18 +222,263 @@ describe('software title row actions', () => {
     ]);
   });
 
-  it('refuses an "all matching" target, which the list never offers', async () => {
-    await expect(
-      byId(ctx(), 'approve').run({
-        mode: 'matching',
-        query: { orgId: 'org-1', sort: { by: 'name', order: 'asc' }, limit: 50, offset: 0 },
-        excluded: [],
-      }),
-    ).rejects.toThrow('Software title actions take row ids only');
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
   it('no action sets sameOrg', () => {
     for (const action of actionsFor(ctx())) expect(action.sameOrg).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Bulk surface, "all matching" and the organization pin (#7947 W3).
+// ---------------------------------------------------------------------------
+
+const ORG_A = '11111111-1111-4111-8111-111111111111';
+const ORG_B = '22222222-2222-4222-8222-222222222222';
+
+type Actions = ReturnType<typeof usePolicyListTitleActions>['actions'];
+
+function Harness({ c, onActions }: { c: SoftwareTitleActionContext; onActions: (a: Actions) => void }) {
+  const provided = usePolicyListTitleActions(c);
+  onActions(provided.actions);
+  return <>{provided.element}</>;
+}
+
+function mountHarness(c: SoftwareTitleActionContext) {
+  let current: Actions = [];
+  const onActions = (a: Actions) => {
+    current = a;
+  };
+  const view = render(<Harness c={c} onActions={onActions} />);
+  return {
+    action: (id: string) => {
+      const found = current.find((a) => a.id === id);
+      if (!found) throw new Error(`no action ${id}`);
+      return found;
+    },
+    rerender: (next: SoftwareTitleActionContext) => view.rerender(<Harness c={next} onActions={onActions} />),
+  };
+}
+
+function bulkResult(overrides: Record<string, unknown> = {}) {
+  return {
+    batchId: 'b-1',
+    total: 2,
+    succeeded: 2,
+    unchanged: 0,
+    skipped: 0,
+    failed: 0,
+    skippedReasons: {},
+    results: [],
+    ...overrides,
+  };
+}
+
+function matchingQuery(orgId: string = ORG_A) {
+  return { orgId, search: 'zo', policyStatus: ['no_policy' as const], sort: { by: 'name' as const, order: 'asc' as const }, limit: 50, offset: 0 };
+}
+
+function resolution(overrides: Record<string, unknown> = {}) {
+  return {
+    eligibleIds: [
+      { name: 'Zoom', vendor: 'Zoom Video' },
+      { name: 'Slack', vendor: null },
+    ],
+    eligibleCount: 2,
+    maxTargets: SOFTWARE_TITLE_BULK_MAX,
+    overCap: false,
+    blockReason: null,
+    skipped: {},
+    deviceReportedFields: [],
+    ...overrides,
+  };
+}
+
+const bulkCalls = () => fetchMock.mock.calls.filter(([url]) => url === '/software-inventory/bulk');
+
+describe('software title bulk actions', () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    showToastMock.mockReset();
+    runActionSpy.calls = [];
+    useOrgStore.setState({
+      organizations: [
+        { id: ORG_A, name: 'First Org' },
+        { id: ORG_B, name: 'Second Org' },
+      ] as never,
+    });
+  });
+
+  it('with one organization the bar offers Approve, Deny, Clear', () => {
+    const bulk = actionsFor(ctx({ orgId: ORG_A })).filter((a) => a.surfaces.includes('bulk'));
+    expect(bulk.map((a) => a.id)).toEqual(['approve', 'deny', 'clear']);
+    for (const action of bulk) {
+      expect(action.blockedReason).toBeUndefined();
+      const gate = gateBulkAction(action, {
+        mode: 'ids',
+        rows: new Map([[titleRowId(row()), { row: row({ policyStatus: 'allowed' }), facts: null }]]),
+      });
+      expect(gate.reason).toBeNull();
+    }
+    // Create policy opens one title in the editor: never a bulk action.
+    expect(byId(ctx(), 'createPolicy').surfaces).toEqual(['row']);
+  });
+
+  it('maxTargets is SOFTWARE_TITLE_BULK_MAX', () => {
+    for (const id of ['approve', 'deny', 'clear']) expect(byId(ctx(), id).maxTargets).toBe(SOFTWARE_TITLE_BULK_MAX);
+  });
+
+  it('Clear applies only to a title on a list', () => {
+    const clear = byId(ctx(), 'clear');
+    expect(clear.appliesTo(row({ policyStatus: 'allowed' }))).toBe(true);
+    expect(clear.appliesTo(row({ policyStatus: 'blocked' }))).toBe(true);
+    expect(clear.appliesTo(row({ policyStatus: 'no_policy' }))).toEqual({ reason: expect.any(String) });
+    expect(clear.appliesTo(row({ policyStatus: 'audit' }))).toEqual({ reason: expect.any(String) });
+  });
+
+  it('ticked titles go in one bulk request pinned to the organization', async () => {
+    const c = ctx({ orgId: ORG_A });
+    fetchMock.mockResolvedValueOnce(json(bulkResult()));
+    await byId(c, 'approve').run({
+      mode: 'ids',
+      ids: [titleRowId(row()), titleRowId(row({ name: 'Slack', vendor: null }))],
+      facts: [],
+    });
+    expect(bulkCalls()).toHaveLength(1);
+    const [, init] = bulkCalls()[0]!;
+    expect(init).toMatchObject({ method: 'POST', orgIdOverride: ORG_A });
+    expect(JSON.parse(init.body)).toEqual({
+      action: 'approve',
+      titles: [
+        { name: 'Zoom', vendor: 'Zoom Video' },
+        { name: 'Slack', vendor: null },
+      ],
+    });
+    expect(runActionSpy.calls).toHaveLength(1);
+    expect(c.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('the result toast shows succeeded, unchanged, skipped and failed counts', async () => {
+    const c = ctx({ orgId: ORG_A });
+    fetchMock.mockResolvedValueOnce(
+      json(bulkResult({ total: 7, succeeded: 3, unchanged: 2, skipped: 1, failed: 1, skippedReasons: { NOT_FOUND: 1 } })),
+    );
+    await byId(c, 'deny').run({ mode: 'ids', ids: [titleRowId(row()), titleRowId(row({ name: 'Slack' }))], facts: [] });
+    expect(showToastMock).toHaveBeenCalledTimes(1);
+    const toast = showToastMock.mock.calls[0]![0] as { type: string; message: string; detail: string };
+    expect(toast.type).toBe('warning');
+    expect(toast.message).toBe('3 of 7 changed');
+    expect(toast.detail).toContain("1 skipped: not in this organization's inventory");
+    expect(toast.detail).toContain('1 could not be changed');
+    expect(toast.detail).toContain('2 already set that way');
+  });
+
+  it('GOVERNED_BY_OTHER_POLICY is named in the details', async () => {
+    const c = ctx({ orgId: ORG_A });
+    fetchMock.mockResolvedValueOnce(
+      json(
+        bulkResult({
+          results: [
+            { id: { name: 'Zoom', vendor: 'Zoom Video' }, outcome: 'succeeded', code: 'GOVERNED_BY_OTHER_POLICY' },
+            { id: { name: 'Slack', vendor: null }, outcome: 'succeeded' },
+          ],
+        }),
+      ),
+    );
+    await byId(c, 'clear').run({ mode: 'ids', ids: [titleRowId(row()), titleRowId(row({ name: 'Slack', vendor: null }))], facts: [] });
+    const toast = showToastMock.mock.calls[0]![0] as { message: string; detail?: string };
+    expect(toast.message).toBe('2 changed');
+    expect(toast.detail).toContain('1 still governed by another software policy');
+  });
+
+  it('a bulk placement refusal toasts the reason and does not refresh', async () => {
+    const c = ctx({ orgId: ORG_A });
+    fetchMock.mockResolvedValueOnce(
+      json({ error: 'would not apply', code: 'SOFTWARE_POLICY_WOULD_NOT_APPLY', policyName: 'Default Allowlist', sameMode: true, winners: [] }, 409),
+    );
+    await byId(c, 'approve').run({ mode: 'ids', ids: [titleRowId(row()), titleRowId(row({ name: 'Slack' }))], facts: [] });
+    expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+    expect(c.refresh).not.toHaveBeenCalled();
+  });
+
+  it("in all organizations the bar's actions are disabled with the OD-5 reason", () => {
+    const all = ctx({ scope: 'all', orgId: null });
+    for (const id of ['approve', 'deny', 'clear']) {
+      const gate = gateBulkAction(byId(all, id), { mode: 'matching', selected: 40, count: null });
+      expect(gate.reason).toBe(CHOOSE_ORG);
+      const ids = gateBulkAction(byId(all, id), {
+        mode: 'ids',
+        rows: new Map([[titleRowId(row()), { row: row({ policyStatus: 'allowed' }), facts: null }]]),
+      });
+      expect(ids.reason).toBe(CHOOSE_ORG);
+    }
+  });
+
+  it('alreadyApplied is shown in the confirmation', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    fetchMock.mockResolvedValueOnce(json(resolution({ skipped: { alreadyApplied: 5, excluded: 1 } })));
+    await act(() => h.action('approve').run({ mode: 'matching', query: matchingQuery(), excluded: [titleRowId(row({ name: 'Teams' }))] }));
+    const dialog = await screen.findByTestId('software-titles-bulk-confirm');
+    expect(within(dialog).getByText('Approve the matching titles?')).toBeTruthy();
+    expect(within(dialog).getByText('Titles to change: 2')).toBeTruthy();
+    expect(within(dialog).getByText('Already set that way, skipped: 5')).toBeTruthy();
+    expect(within(dialog).getByText('Unticked, skipped: 1')).toBeTruthy();
+    expect(within(dialog).getByText('Organization: First Org')).toBeTruthy();
+    // Nothing is written before the confirm.
+    expect(bulkCalls()).toHaveLength(0);
+  });
+
+  it('the confirm sends the resolved keys, not the filter', async () => {
+    const c = ctx({ orgId: ORG_A });
+    const h = mountHarness(c);
+    fetchMock.mockResolvedValueOnce(json(resolution()));
+    await act(() => h.action('approve').run({ mode: 'matching', query: matchingQuery(), excluded: [] }));
+    fetchMock.mockResolvedValueOnce(json(bulkResult()));
+    fireEvent.click(await screen.findByTestId('software-titles-bulk-confirm-submit'));
+    await waitFor(() => expect(bulkCalls()).toHaveLength(1));
+    const [, init] = bulkCalls()[0]!;
+    expect(JSON.parse(init.body)).toEqual({
+      action: 'approve',
+      titles: [
+        { name: 'Zoom', vendor: 'Zoom Video' },
+        { name: 'Slack', vendor: null },
+      ],
+    });
+    await waitFor(() => expect(c.refresh).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('software-titles-bulk-confirm')).toBeNull();
+  });
+
+  it('over the cap at resolution the confirm says why and cannot be pressed', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    fetchMock.mockResolvedValueOnce(json(resolution({ eligibleIds: [], eligibleCount: 1204, overCap: true })));
+    await act(() => h.action('deny').run({ mode: 'matching', query: matchingQuery(), excluded: [] }));
+    const dialog = await screen.findByTestId('software-titles-bulk-confirm');
+    expect(within(dialog).getByText('Deny takes up to 1,000; 1,204 are eligible. Narrow the filter.')).toBeTruthy();
+    const submit = screen.getByTestId('software-titles-bulk-confirm-submit');
+    expect(submit.hasAttribute('disabled') || submit.getAttribute('aria-disabled') === 'true').toBe(true);
+    fireEvent.click(submit);
+    expect(bulkCalls()).toHaveLength(0);
+  });
+
+  it('a resolution that fails toasts the reason and opens nothing', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    fetchMock.mockResolvedValueOnce(json({ error: 'Organization not found' }, 404));
+    await act(() => h.action('clear').run({ mode: 'matching', query: matchingQuery(), excluded: [] }));
+    expect(showToastMock).toHaveBeenCalledWith({ type: 'error', message: 'Organization not found' });
+    expect(screen.queryByTestId('software-titles-bulk-confirm')).toBeNull();
+  });
+
+  it('switching organization while the confirm is open writes to the confirmed organization', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    fetchMock.mockResolvedValueOnce(json(resolution()));
+    await act(() => h.action('approve').run({ mode: 'matching', query: matchingQuery(ORG_A), excluded: [] }));
+    await screen.findByTestId('software-titles-bulk-confirm');
+    // The switcher moves to another organization with the dialog still open.
+    h.rerender(ctx({ orgId: ORG_B }));
+    expect(within(screen.getByTestId('software-titles-bulk-confirm')).getByText('Organization: First Org')).toBeTruthy();
+    fetchMock.mockResolvedValueOnce(json(bulkResult()));
+    fireEvent.click(screen.getByTestId('software-titles-bulk-confirm-submit'));
+    await waitFor(() => expect(bulkCalls()).toHaveLength(1));
+    expect(bulkCalls()[0]![1]).toMatchObject({ orgIdOverride: ORG_A });
+    // The resolution read was pinned the same way.
+    expect(fetchMock.mock.calls[0]![1]).toMatchObject({ orgIdOverride: ORG_A });
   });
 });

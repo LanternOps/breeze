@@ -2461,7 +2461,25 @@
       "statusCleared": "Status da política de \"{{name}}\" limpo",
       "chooseOrganizationToChange": "Escolha uma organização para alterar suas listas de software",
       "filterByName": "Filtrar esta lista por nome do software...",
-      "tableLabel": "Títulos de software"
+      "tableLabel": "Títulos de software",
+      "bulk": {
+        "codeNotFound": "não está no inventário desta organização",
+        "codeGovernedByOtherPolicy": "ainda regido por outra política de software",
+        "codeMovedFromOtherList": "removido da outra lista padrão",
+        "governedDetail": "{{formatted}} ainda regidos por outra política de software",
+        "movedDetail": "{{formatted}} removidos de \"{{policy}}\"",
+        "resolveFailed": "Não foi possível contar os títulos correspondentes. Tente novamente.",
+        "confirmApproveTitle": "Aprovar os títulos correspondentes?",
+        "confirmDenyTitle": "Negar os títulos correspondentes?",
+        "confirmClearTitle": "Limpar o status dos títulos correspondentes?",
+        "organization": "Organização: {{name}}",
+        "toChange": "Títulos a alterar: {{formatted}}",
+        "alreadyApplied": "Já definidos assim, ignorados: {{formatted}}",
+        "excluded": "Desmarcados, ignorados: {{formatted}}",
+        "noneToChange": "Nenhum título correspondente mudaria.",
+        "approveMeaning": "Títulos aprovados são permitidos onde estão instalados e não são exigidos em lugar nenhum.",
+        "nothingToClear": "Apenas um título permitido ou bloqueado tem um status para limpar."
+      }
     },
     "softwareInventoryView": {
       "failedToFetchSoftwareInventory": "Falha ao buscar o inventário de software",

@@ -2461,7 +2461,25 @@
       "statusCleared": "Statut de stratégie de « {{name}} » effacé",
       "chooseOrganizationToChange": "Choisissez une organisation pour modifier ses listes de logiciels",
       "filterByName": "Filtrer cette liste par nom de logiciel...",
-      "tableLabel": "Titres de logiciels"
+      "tableLabel": "Titres de logiciels",
+      "bulk": {
+        "codeNotFound": "absent de l'inventaire de cette organisation",
+        "codeGovernedByOtherPolicy": "toujours régi par une autre politique logicielle",
+        "codeMovedFromOtherList": "retiré de l'autre liste par défaut",
+        "governedDetail": "{{formatted}} toujours régis par une autre politique logicielle",
+        "movedDetail": "{{formatted}} retirés de « {{policy}} »",
+        "resolveFailed": "Les titres correspondants n'ont pas pu être comptés. Réessayez.",
+        "confirmApproveTitle": "Approuver les titres correspondants ?",
+        "confirmDenyTitle": "Refuser les titres correspondants ?",
+        "confirmClearTitle": "Effacer le statut des titres correspondants ?",
+        "organization": "Organisation : {{name}}",
+        "toChange": "Titres à modifier : {{formatted}}",
+        "alreadyApplied": "Déjà configurés ainsi, ignorés : {{formatted}}",
+        "excluded": "Décochés, ignorés : {{formatted}}",
+        "noneToChange": "Aucun titre correspondant ne changerait.",
+        "approveMeaning": "Les titres approuvés sont autorisés là où ils sont installés et ne sont exigés nulle part.",
+        "nothingToClear": "Seul un titre autorisé ou bloqué a un statut à effacer."
+      }
     },
     "softwareInventoryView": {
       "failedToFetchSoftwareInventory": "Impossible de récupérer l’inventaire logiciel",
