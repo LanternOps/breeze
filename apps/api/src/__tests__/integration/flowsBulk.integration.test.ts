@@ -53,7 +53,7 @@ async function bulk(token: string, body: unknown): Promise<{ status: number; bod
   return { status: res.status, body: (text ? JSON.parse(text) : null) as FlowBulkResult };
 }
 
-async function seedFlow(owner: { orgId?: string; partnerId?: string }, definition: object = VALID): Promise<string> {
+async function seedFlow(owner: { orgId?: string; partnerId?: string }, definition: Record<string, unknown> = VALID): Promise<string> {
   const [row] = await getTestDb().insert(flows).values({
     orgId: owner.orgId ?? null,
     partnerId: owner.orgId ? null : owner.partnerId ?? null,
