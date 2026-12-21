@@ -128,7 +128,8 @@
     "findings": "Erkenntnisse",
     "impact": "Wirkung",
     "aiKnowledgeSources": "Wissensquellen",
-    "wispLockedServer": "Wisp läuft in der Breeze Cloud. Auf diesem Server ist es nicht verfügbar."
+    "wispLockedServer": "Wisp läuft in der Breeze Cloud. Auf diesem Server ist es nicht verfügbar.",
+    "patchAdvisories": "Patch-Hinweise"
   },
   "documentTitles": {
     "dashboard": "Dashboard",
@@ -352,6 +353,17 @@
         "site": "Standort",
         "page": "Seite"
       }
+    },
+    "groups": {
+      "title": "Gerätegruppen",
+      "empty": "Zeigen Sie hier die Gerätegruppen an, die Sie im Blick behalten.",
+      "emptyAction": "Gerätegruppen öffnen",
+      "remove": "Aus dem Dashboard entfernen",
+      "otherOrgs_one": "{{count}} weitere in anderen Organisationen",
+      "otherOrgs_other": "{{count}} weitere in anderen Organisationen",
+      "evaluated": "Ausgewertet {{time}}",
+      "loadFailed": "Die Geräteanzahl dieser Gruppen konnte nicht geladen werden.",
+      "saveFailed": "Ihr Dashboard konnte nicht aktualisiert werden."
     },
     "alerts": {
       "title": "Letzte Warnmeldungen",
@@ -584,6 +596,7 @@
       "enterValue": "Wert eingeben",
       "selectValue": "Wert auswählen",
       "unknownGroup": "Unbekannte Gruppe",
+      "unknownSite": "Unbekannter Standort",
       "units": {
         "minutes": "Minuten",
         "hours": "Stunden",
@@ -3167,6 +3180,25 @@
     "preferences": {
       "saveFailed": "Ihre Listeneinstellungen konnten nicht gespeichert werden. Sie bleiben in diesem Browser erhalten."
     },
-    "actionFailed": "Die Aktion konnte nicht abgeschlossen werden."
+    "actionFailed": "Die Aktion konnte nicht abgeschlossen werden.",
+    "bulkResult": {
+      "succeeded": "{{formatted}} geändert",
+      "succeeded_one": "{{formatted}} geändert",
+      "succeeded_other": "{{formatted}} geändert",
+      "partial": "{{changed}} von {{total}} geändert",
+      "nothingChanged": "Nichts geändert: Alle Elemente waren bereits so eingestellt",
+      "skippedReason": "{{formatted}} übersprungen: {{reason}}",
+      "skippedReason_one": "{{formatted}} übersprungen: {{reason}}",
+      "skippedReason_other": "{{formatted}} übersprungen: {{reason}}",
+      "skipped": "{{formatted}} übersprungen",
+      "skipped_one": "{{formatted}} übersprungen",
+      "skipped_other": "{{formatted}} übersprungen",
+      "failed": "{{formatted}} konnten nicht geändert werden",
+      "failed_one": "{{formatted}} konnte nicht geändert werden",
+      "failed_other": "{{formatted}} konnten nicht geändert werden",
+      "unchanged": "{{formatted}} bereits so eingestellt",
+      "unchanged_one": "{{formatted}} bereits so eingestellt",
+      "unchanged_other": "{{formatted}} bereits so eingestellt"
+    }
   }
 }

@@ -29,6 +29,12 @@
   },
   "seedSeries": {
     "title": "Sauvegarde initiale",
+    "waiting_for_previous_writer": "En attente de la fin de la session de sauvegarde précédente",
+    "preparing": "Téléchargement de la liste des fichiers de la sauvegarde précédente",
+    "checking": "Vérification des fichiers",
+    "publishing": "Publication de la sauvegarde",
+    "recalculating": "{{size}} sauvegardés (nouveau calcul en cours)",
+    "waitRemaining": "encore {{minutes}} min au maximum",
     "inventorying": "Inventaire des fichiers en cours",
     "seeding": "Sauvegarde des fichiers en cours",
     "reconciling": "Vérification des modifications",
@@ -103,6 +109,19 @@
     "noBackupJobsMatchYourFilters": "Aucun job de sauvegarde ne correspond à vos filtres.",
     "cancel": "Annuler",
     "stop": "Arrêter",
+    "failedToCancelJob": "Échec de l'annulation de la tâche",
+    "notStoppable": "Seules les tâches en attente et en cours peuvent être arrêtées",
+    "viewDetails": "Afficher les détails",
+    "stopManyTitle": "Arrêter {{count}} tâches de sauvegarde ?",
+    "stopManyMessage": "{{count}} tâches de sauvegarde en attente ou en cours seront arrêtées. Les tâches déjà terminées restent telles quelles.",
+    "jobDetailsTitle": "Tâche de sauvegarde sur {{device}}",
+    "bulkCode": {
+      "notFound": "Tâche introuvable",
+      "siteDenied": "Aucun accès au site de l'appareil",
+      "notCancelable": "Déjà terminée",
+      "stopSignalNotSent": "L'arrêt n'a pas été envoyé à l'appareil",
+      "stopSignalNotSentCount": "{{count}} arrêtées sans joindre l'appareil, qui peut encore envoyer des données"
+    },
     "stalled": "Bloqué",
     "stalledTooltip": "Aucune donnée reçue depuis {{minutes}} min",
     "filesProgress": "{{done}} / {{total}} fichiers",
@@ -300,6 +319,8 @@
     "standard": "Standard",
     "restorePointCount_one": "{{count}} point de restauration",
     "restorePointCount_other": "{{count}} points de restauration",
+    "filesScanned": "Fichiers analysés: {{files}}",
+    "filesChecked": "Fichiers vérifiés: {{files}}",
     "activePhase": {
       "waiting_for_device": "Envoyée à l'appareil, en attente de démarrage",
       "queued_on_device": "En attente de la fin d'une autre sauvegarde sur cet appareil",
@@ -1407,7 +1428,7 @@
       "hint": "La session de téléversement s’est terminée avant la fin de l’exécution. La prochaine exécution reprend là où celle-ci s’est arrêtée."
     },
     "helper_stopped": {
-      "hint": "Le processus de sauvegarde sur l’appareil a été arrêté en cours d’exécution, généralement parce que l’appareil s’est mis en veille, a redémarré ou s’est éteint. Gardez-le allumé et actif pendant la fenêtre de sauvegarde."
+      "hint": "La session avec l’assistant de sauvegarde a pris fin prématurément. Vérifiez si l’appareil est passé en veille, a redémarré ou s’est éteint. Gardez-le allumé et actif pendant la période de sauvegarde et relancez la sauvegarde."
     },
     "agent_restarted": {
       "label": "Interrompue par un redémarrage de l’agent",

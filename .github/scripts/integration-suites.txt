@@ -143,6 +143,7 @@ suite automation sources apps/api/src/services/flows/conversion/service.ts
 suite automation sources apps/api/src/services/flows/conversion/switch.ts
 suite automation sources apps/api/src/services/flows/eventTrigger.ts
 suite automation sources apps/api/src/services/flows/runService.ts
+suite automation sources apps/api/src/services/flows/builtins/fleetTargets.ts
 suite automation sources apps/api/src/services/orgMerge.ts
 suite automation sources apps/api/src/services/scriptDispatch.ts
 suite automation sources apps/api/src/services/scriptRunTargets.ts
@@ -233,8 +234,11 @@ suite flow sources apps/api/src/services/aiModels/connectionFactory.ts
 suite flow sources apps/api/src/services/aiModels/resolveModel.ts
 suite flow sources apps/api/src/services/aiTools.ts
 suite flow sources apps/api/src/services/automationRuntime.ts
+suite flow sources apps/api/src/services/automationRuntimePartnerGroups.ts
 suite flow sources apps/api/src/services/orgMergeCustomExecutors.ts
 suite flow sources apps/api/src/services/orgMergeExecutors.ts
+suite flow sources apps/api/src/services/partnerGroupTargets.ts
+suite flow sources apps/api/src/services/partnerWideAccess.ts
 
 # ── m365 ──
 suite m365 tests apps/api/src/__tests__/integration/m365[!a-z0-9]*
@@ -424,6 +428,7 @@ suite report sources apps/api/src/services/orgMergeRegistry.ts
 
 # ── script ──
 suite script tests apps/api/src/__tests__/integration/script[!a-z0-9]*
+suite script tests apps/api/src/__tests__/integration/scriptsBulk.integration.test.ts
 suite script tests apps/api/src/jobs/scriptVerifyReconciliation.integration.test.ts
 suite script tests apps/api/src/services/scriptProposals/reviewConcurrency.integration.test.ts
 suite script tests apps/api/src/services/scriptProposals/mcpUnattendedCeilingLock.integration.test.ts
@@ -444,11 +449,14 @@ suite software tests apps/api/src/__tests__/integration/software[!a-z0-9]*
 suite software sources apps/api/src/services/software*
 suite software sources apps/api/src/routes/software*
 suite software sources apps/api/src/jobs/software*
+suite software sources apps/api/src/services/fleetDeployment*
 # import evidence: owned by another suite and imported by a test here
+suite software sources apps/api/src/routes/agentWs.ts
 suite software sources apps/api/src/routes/agents/helpers.ts
 suite software sources apps/api/src/services/deviceDeletion.ts
 suite software sources apps/api/src/services/deviceHierarchy.ts
 suite software sources apps/api/src/services/devicePolicySet.ts
+suite software sources apps/api/src/services/orgMerge.ts
 
 # ── ticket ──
 suite ticket tests apps/api/src/__tests__/integration/ticket[!a-z0-9]*

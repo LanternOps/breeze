@@ -14,6 +14,7 @@ import (
 )
 
 func TestSeedReconcileView(t *testing.T) {
+	testPhaseSpace(t)
 	s := newSeriesServer(t, 3)
 	s.slice(t, 1, "", "")
 	if err := os.Remove(filepath.Join(s.root, "f002")); err != nil {
@@ -32,6 +33,9 @@ func TestSeedReconcileView(t *testing.T) {
 	job, err := s.run(t, 10, "")
 	if err != nil || job.Snapshot == nil || job.Snapshot.CoverageKind != "selection_complete" || job.ReferencedFiles != 1 || job.SeedResult.LiveRoots != 1 {
 		t.Fatalf("reconcile %+v %v", job, err)
+	}
+	if o := job.SeedResult.Outcomes; o.Carried != 1 || o.Replaced != 1 {
+		t.Fatalf("changed timestamp: %+v", o)
 	}
 	dir, ok := resolveJournalDir(s.stage)
 	if !ok {
@@ -117,6 +121,7 @@ func TestSeedFreshShadow(t *testing.T) {
 }
 
 func TestSeedReconcileImplicitDirectory(t *testing.T) {
+	testPhaseSpace(t)
 	s := newSeriesServer(t, 2)
 	s.slice(t, 10, "", "")
 	s.next.SliceKind = "reconcile"
@@ -129,7 +134,7 @@ func TestSeedReconcileImplicitDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	job, err := s.run(t, 10, "")
-	if err != nil || job.SeedResult.Outcomes.Replaced != 2 || job.SeedResult.Outcomes.DroppedDeleted != 0 {
+	if err != nil || job.SeedResult.Outcomes.Replaced != 1 || job.SeedResult.Outcomes.Carried != 1 || job.SeedResult.Outcomes.DroppedDeleted != 0 {
 		t.Fatalf("kind change %+v %v", job.SeedResult, err)
 	}
 }
@@ -218,7 +223,7 @@ func TestSeedReconcileOutstandingAdoption(t *testing.T) {
 		t.Fatal(err)
 	}
 	snap := s.promote(t, job)
-	if snap == nil || job.Status != jobStatusPartial || job.ErrorCount != 1 || job.SeedResult.OutstandingFiles != 1 || job.SeedResult.Outcomes.Carried != 1 || snap.IncompleteFiles != 1 || len(snap.IncompleteFilePaths) != 1 || snap.IncompleteFilePaths[0] != name {
+	if snap == nil || job.Status != jobStatusPartial || job.ErrorCount != 1 || job.SeedResult.OutstandingFiles != 1 || job.SeedResult.Outcomes.Carried != 2 || snap.IncompleteFiles != 1 || len(snap.IncompleteFilePaths) != 1 || snap.IncompleteFilePaths[0] != name {
 		t.Fatalf("adopted %+v snapshot %+v", job, snap)
 	}
 }
@@ -256,5 +261,79 @@ func TestSeedVanishedAfterOutstanding(t *testing.T) {
 	s.next.SliceKind = "reconcile"
 	if last := s.slice(t, 10, "", ""); last.CoverageKind != "selection_complete" || len(last.Coverage.Outstanding) != 0 {
 		t.Fatalf("close %+v", last.Coverage)
+	}
+}
+
+func TestSeedReconcileCounts(t *testing.T) {
+	testPhaseSpace(t)
+	s := newSeriesServer(t, 2)
+	if err := os.Mkdir(filepath.Join(s.root, "empty"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	s.slice(t, 10, "", "")
+	s.next.SliceKind = "reconcile"
+	job, err := s.run(t, 10, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := job.SeedResult
+	if r.FilesInventoried != 2 || r.FilesCovered != 3 || r.Outcomes.Carried != 3 || r.Outcomes.Replaced != 0 {
+		t.Fatalf("unchanged files and directory: %+v", r)
+	}
+}
+
+func TestSeedReconcileEntryThreshold(t *testing.T) {
+	testPhaseSpace(t)
+	s := newSeriesServer(t, 80)
+	for i := range 20 {
+		if err := os.Mkdir(filepath.Join(s.root, fmt.Sprintf("dir%d", i)), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.slice(t, 200, "", "")
+	s.next.SliceKind = "reconcile"
+	dir, _ := resolveJournalDir(s.stage)
+	state, err := openSeedState(seedStateDir(dir, "cfg"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer state.close()
+	c := &seedCheckpoint{state: state.config}
+	if err := c.startReconcile(testSpool(t), 1024, s.next.LayoutFingerprint); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 9 {
+		name := fmt.Sprintf("f%03d", i)
+		settledFile(t, s.root, name, "changed file")
+		if err := c.crashes.record(filepath.Join(s.root, name), "set_aside_after_crashes"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(c.closeCrashes(), c.reconcile.evidence.Close(), c.reconcile.emission.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.run(t, 200, "manifest"); err == nil {
+		t.Fatal("missing lost ack")
+	}
+	job, err := s.run(t, 200, "adopt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job.Status != jobStatusCompleted || job.ErrorCount != 9 || job.SeedResult.FilesInventoried != 80 || job.SeedResult.FilesCovered != 100 ||
+		job.SeedResult.FilesCoveredOnly == nil || *job.SeedResult.FilesCoveredOnly != 80 {
+		t.Fatalf("status %s errors %d result %+v", job.Status, job.ErrorCount, job.SeedResult)
+	}
+}
+
+func TestSeedReconcileAbortedInventory(t *testing.T) {
+	testPhaseSpace(t)
+	s := newSeriesServer(t, 2)
+	s.slice(t, 10, "", "")
+	s.next.SliceKind = "reconcile"
+	// Stop between draining the walk and committing the inventory totals.
+	s.limits.capBytes = 1
+	job, err := s.run(t, 10, "")
+	if !errors.Is(err, errManifestOverCap) || job.SeedResult.FilesInventoried != 0 || job.SeedResult.BytesInventoried != 0 {
+		t.Fatalf("inventory on aborted scan %+v, error %v", job.SeedResult, err)
 	}
 }

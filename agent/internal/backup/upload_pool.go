@@ -56,7 +56,8 @@ type fileUploadTask struct {
 // attempt's SHA-256 through retries, writer fencing and live-file re-uploads.
 type fileUploadDigest struct {
 	providers.UploadDigest
-	receipt *uploadEvidence
+	receipt     *uploadEvidence
+	recoveredBy string
 }
 
 func (d fileUploadDigest) record(j *snapshotJournal, entry SnapshotFile) error {
@@ -116,11 +117,12 @@ type uploadSlot struct {
 	entry SnapshotFile // slotResumed, slotReference
 
 	// slotUpload only.
-	backupPath string
-	charged    int64 // bytes counted against uploadStagedBytesBudget
-	progress   inFlightSlot
-	done       bool
-	outcome    fileUploadOutcome
+	hadJournalRecord bool
+	backupPath       string
+	charged          int64 // bytes counted against uploadStagedBytesBudget
+	progress         inFlightSlot
+	done             bool
+	outcome          fileUploadOutcome
 }
 
 type uploadDone struct {
@@ -143,6 +145,29 @@ func endsRun(err error) bool {
 		errors.Is(err, providers.ErrStorageSessionUnavailable) ||
 		errors.Is(err, providers.ErrSeedCallsLimit) ||
 		errors.Is(err, providers.ErrSeedObjectsLimit)
+}
+
+func runEndMessage(err error, seed, journal bool) string {
+	var reason string
+	switch {
+	case errors.Is(err, providers.ErrStorageSessionUnavailable):
+		reason = "The write session with the Breeze server ended or could not be renewed."
+	case errors.Is(err, providers.ErrSeedCallsLimit):
+		reason = "This seed slice reached its request limit."
+	case errors.Is(err, providers.ErrSeedObjectsLimit):
+		reason = "This seed slice reached its object limit."
+	case errors.Is(err, providers.ErrDestinationRefused):
+		reason = "The backup destination refused repeated requests."
+	default:
+		reason = "Breeze could not finish checking earlier uploads."
+	}
+	if seed {
+		return reason + " The next slice will check which uploads it can reuse."
+	}
+	if journal {
+		return reason + " The next run will resume by checking the saved progress."
+	}
+	return reason + " Breeze stopped this backup. Retry the backup."
 }
 
 // fileUploader uploads one file on a worker goroutine: measure, upload, at

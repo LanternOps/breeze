@@ -1,9 +1,24 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@/lib/i18n';
 
 const fetchWithAuth = vi.fn();
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args) }));
+// Creating a group in place (#14668): the dialog is a stand-in that records its
+// props (DeviceGroupFormDialog.test.tsx covers the dialog itself).
+const dialogProps = vi.hoisted(() => ({ current: null as null | Record<string, unknown> }));
+vi.mock('../../devices/DeviceGroupFormDialog', () => ({
+  DeviceGroupFormDialog: (props: Record<string, unknown>) => {
+    dialogProps.current = props;
+    return props.open ? <div data-testid="device-group-form-dialog-stub" /> : null;
+  },
+}));
+vi.mock('../../devices/partnerGroups', () => ({
+  usePartnerGroupCapabilities: () => ({ canCreatePartnerGroup: true, canWritePartnerGroups: true }),
+}));
+vi.mock('@/lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: (r: string, a: string) => r === 'devices' && a === 'write' }),
+}));
 
 import TargetPicker from './TargetPicker';
 
@@ -143,5 +158,66 @@ describe('TargetPicker', () => {
     render(<TargetPicker owner={{ kind: 'org', orgId: ORG, orgName: 'Acme' }} onPick={vi.fn()} disabled />);
     fireEvent.click(screen.getByTestId('target-picker-level-site'));
     expect(await screen.findByTestId(`target-picker-option-${SITE}`)).toBeDisabled();
+  });
+
+  it('the device group level shows the ranking line and the site, organization and device levels do not', async () => {
+    render(<TargetPicker owner={{ kind: 'org', orgId: ORG, orgName: 'Acme' }} onPick={vi.fn()} />);
+    for (const level of ['organization', 'site', 'device'] as const) {
+      fireEvent.click(screen.getByTestId(`target-picker-level-${level}`));
+      expect(screen.queryByTestId('target-picker-group-precedence')).toBeNull();
+    }
+    fireEvent.click(screen.getByTestId('target-picker-level-device_group'));
+    expect(screen.getByTestId('target-picker-group-precedence')).toHaveTextContent(
+      'A device group assignment outranks site and organization assignments',
+    );
+    await screen.findByTestId(`target-picker-option-${GROUP}`);
+  });
+
+  it('the create button shows on the device group level while choosing an organization and inside one, and on no other level', async () => {
+    render(<TargetPicker owner={{ kind: 'msp' }} onPick={vi.fn()} />);
+    // Organization level: no create.
+    fireEvent.click(screen.getByTestId('target-picker-level-organization'));
+    await screen.findByTestId(`target-picker-option-${ORG}`);
+    expect(screen.queryByTestId('target-picker-create-group')).toBeNull();
+
+    // Device group level, no organization chosen yet: a partner-wide group.
+    fireEvent.click(screen.getByTestId('target-picker-level-device_group'));
+    await screen.findByTestId(`target-picker-org-${ORG2}`);
+    expect(screen.getByTestId('target-picker-create-group')).toHaveTextContent('New partner-wide group');
+
+    // Inside the chosen organization: a group in it, owned by the picker's choice.
+    fireEvent.click(screen.getByTestId(`target-picker-org-${ORG2}`));
+    await screen.findByTestId(`target-picker-option-${GROUP}`);
+    expect(screen.getByTestId('target-picker-create-group')).toHaveTextContent('New group in Birch');
+    fireEvent.click(screen.getByTestId('target-picker-create-group'));
+    expect(dialogProps.current).toEqual(expect.objectContaining({ organizationOnly: true, ownerOrgId: ORG2 }));
+    act(() => (dialogProps.current!.onClose as () => void)());
+
+    for (const level of ['site', 'device'] as const) {
+      fireEvent.click(screen.getByTestId(`target-picker-level-${level}`));
+      expect(screen.queryByTestId('target-picker-create-group')).toBeNull();
+    }
+  });
+
+  it('a created group is picked: onPick receives level device_group, its id and name', async () => {
+    const onPick = vi.fn();
+    render(<TargetPicker owner={{ kind: 'org', orgId: ORG, orgName: 'Acme' }} onPick={onPick} />);
+    fireEvent.click(screen.getByTestId('target-picker-level-device_group'));
+    await screen.findByTestId(`target-picker-option-${GROUP}`);
+    fireEvent.click(screen.getByTestId('target-picker-create-group'));
+    const NEW_GROUP = '22222222-2222-4222-8222-222222222222';
+    act(() => (dialogProps.current!.onSaved as (g: Record<string, unknown>) => void)({
+      id: NEW_GROUP, name: 'Front desk', type: 'dynamic', ownerScope: 'organization',
+    }));
+    expect(onPick).toHaveBeenCalledTimes(1);
+    expect(onPick).toHaveBeenLastCalledWith({ level: 'device_group', targetId: NEW_GROUP, name: 'Front desk' });
+    expect(screen.queryByTestId('device-group-form-dialog-stub')).toBeNull();
+  });
+
+  it('the create button is disabled while the picker is disabled', async () => {
+    render(<TargetPicker owner={{ kind: 'org', orgId: ORG, orgName: 'Acme' }} onPick={vi.fn()} disabled />);
+    fireEvent.click(screen.getByTestId('target-picker-level-device_group'));
+    await screen.findByTestId(`target-picker-option-${GROUP}`);
+    expect(screen.getByTestId('target-picker-create-group')).toBeDisabled();
   });
 });

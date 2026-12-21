@@ -60,6 +60,8 @@ type Policy = {
       maxVersion?: string;
       reason?: string;
       catalogId?: string;
+      permittedOnly?: boolean;
+      literalName?: boolean;
     }>;
     allowUnknown?: boolean;
   };
@@ -483,6 +485,10 @@ export default function ComplianceDashboard({
           maxVersion: s.maxVersion || undefined,
           reason: s.reason || undefined,
           catalogId: s.catalogId || undefined,
+          // Only meaningful (and only accepted) on an allowlist policy.
+          permittedOnly:
+            values.mode === "allowlist" && s.permittedOnly ? true : undefined,
+          literalName: s.literalName ? true : undefined,
         })),
         allowUnknown:
           values.mode === "allowlist" ? values.allowUnknown : undefined,
@@ -631,6 +637,8 @@ export default function ComplianceDashboard({
       maxVersion: s.maxVersion ?? "",
       reason: s.reason ?? "",
       catalogId: s.catalogId ?? "",
+      ...(s.permittedOnly ? { permittedOnly: true } : {}),
+      ...(s.literalName ? { literalName: true } : {}),
     })) ?? [
       {
         name: "",

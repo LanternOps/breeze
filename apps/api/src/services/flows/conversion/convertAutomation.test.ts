@@ -132,8 +132,24 @@ describe('convertAutomation — triggers and targets', () => {
     expect(big.findings.find((f) => f.code === 'partner_wide_org_set_differs')?.severity).toBe('blocker');
     const small = convertAutomation(pw, ctx({ owner: { orgId: null, partnerId: PARTNER }, partnerOrgs: { live: 20, total: 21 } }));
     expect(small.findings.find((f) => f.code === 'partner_wide_org_set_differs')?.severity).toBe('review');
-    expect(has(convertAutomation({ ...pw, conditions: { type: 'groups', groupIds: [GROUP] } }, ctx({ owner: { orgId: null, partnerId: PARTNER }, partnerOrgs: { live: 2, total: 2 } })), 'partner_wide_group_target')).toBe(true);
     expect(has(convertAutomation({ ...pw, trigger: { type: 'webhook', secret: 's' } }, ctx({ owner: { orgId: null, partnerId: PARTNER }, partnerOrgs: { live: 2, total: 2 } })), 'partner_wide_webhook')).toBe(true);
+  });
+
+  it('a partner-wide Job on a device group converts to a groups target (#14683)', () => {
+    // Which groups the partner owns is the flow validator's question (save and run), not the converter's.
+    const pw = row({ orgId: null, partnerId: PARTNER, conditions: { type: 'groups', groupIds: [GROUP] } });
+    const r = convertAutomation(pw, ctx({ owner: { orgId: null, partnerId: PARTNER }, partnerOrgs: { live: 2, total: 2 } }));
+    expect(codes(r)).not.toContain('partner_wide_group_target');
+    expect(r.findings.filter((f) => f.severity === 'blocker'), JSON.stringify(r.findings)).toEqual([]);
+    expect(r.fidelity).toBe('needs_review');
+    expect(stepsOf(r)).toEqual([{
+      id: 'a0_run_script', tool: 'run_script_on_targets', approval: 'default', onFailure: 'continue', timeoutSec: 3600,
+      input: { scriptId: SCRIPT, whenOffline: 'queue', target: { type: 'groups', groupIds: [GROUP] } },
+    }]);
+    // The organization count still decides the org-set finding.
+    expect(r.findings.find((f) => f.code === 'partner_wide_org_set_differs')?.severity).toBe('review');
+    const big = convertAutomation(pw, ctx({ owner: { orgId: null, partnerId: PARTNER }, partnerOrgs: { live: 600, total: 600 } }));
+    expect(big.findings.find((f) => f.code === 'partner_wide_org_set_differs')?.severity).toBe('blocker');
   });
 
   it('creator site ceiling adds site_ceiling_removed', () => {

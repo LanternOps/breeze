@@ -1164,6 +1164,7 @@
       "patch_job": "Processo patch",
       "patch_compliance_report": "Report di conformità delle patch",
       "patch_version_hold": "Versione patch trattenuta",
+      "patch_advisory": "Avviso patch",
       "pax8_company_mapping": "Mappatura azienda Pax8",
       "pax8_integration": "Integrazione Pax8",
       "pax8_order": "Ordine Pax8",
@@ -1217,8 +1218,10 @@
       "software_catalog": "Catalogo software",
       "software_catalog_item": "Voce del catalogo software",
       "software_deployment": "Distribuzione software",
+      "software_deployment_request": "Richiesta di distribuzione software",
       "software_install_method": "Metodo di installazione software",
       "software_policy": "Criterio software",
+      "software_removal_run": "Rimozione software",
       "software_version": "Versione software",
       "sso_provider": "Provider SSO",
       "sso_verified_domain": "Dominio verificato SSO",
@@ -1545,6 +1548,74 @@
         "name": "Selettore schermo (viewer)",
         "description": "Scegli quale schermo visualizzare nel viewer del desktop remoto."
       }
+    }
+  },
+  "patchAdvisories": {
+    "title": "Avvisi sulle patch",
+    "description": "Versioni che falliscono sui dispositivi di più partner. I candidati compaiono qui per la revisione.",
+    "note": "I candidati sono calcolati per la revisione e non vengono applicati finché non sono attivati. Un avviso attivo viene mostrato a ogni partner che ha il pacchetto nel proprio parco fino alla scadenza o al ritiro.",
+    "loading": "Caricamento degli avvisi sulle patch",
+    "loadFailed": "Impossibile caricare gli avvisi sulle patch.",
+    "refreshFailed": "Impossibile aggiornare l'elenco. Viene mostrato l'ultimo risultato.",
+    "unauthorized": "Gli avvisi sulle patch sono disponibili solo agli amministratori della piattaforma.",
+    "empty": "Nessun avviso per ora.",
+    "columns": {
+      "package": "Pacchetto",
+      "version": "Versione",
+      "severity": "Gravità",
+      "state": "Stato",
+      "partners": "Partner",
+      "devices": "Dispositivi",
+      "expires": "Scade",
+      "actions": "Azioni"
+    },
+    "severity": {
+      "removes_app": "Rimuove l'app",
+      "fails_to_install": "Installazione non riuscita"
+    },
+    "state": {
+      "candidate": "Candidato",
+      "active": "Attivo",
+      "withdrawn": "Ritirato",
+      "expired": "Scaduto"
+    },
+    "activate": "Attiva",
+    "withdraw": "Ritira",
+    "activateRow": "Attiva {{packageId}} {{version}}",
+    "withdrawRow": "Ritira {{packageId}} {{version}}",
+    "activateConfirm": {
+      "title": "Attivare questo avviso?",
+      "message": "{{packageId}} {{version}} verrà mostrato come avviso di Breeze a ogni partner che ha questo pacchetto nel proprio parco."
+    },
+    "withdrawDialog": {
+      "title": "Ritira questo avviso",
+      "explain": "{{packageId}} {{version}} non viene più mostrato ai partner. Indica il motivo per il registro di controllo.",
+      "reasonLabel": "Motivo",
+      "reasonPlaceholder": "Perché questo avviso viene ritirato",
+      "reasonHint": "Almeno {{min}} caratteri.",
+      "submit": "Ritira avviso"
+    },
+    "toasts": {
+      "activated": "Avviso attivato per {{packageId}} {{version}}",
+      "withdrawn": "Avviso ritirato per {{packageId}} {{version}}",
+      "published": "Avviso approvato per la pubblicazione: {{packageId}} {{version}}",
+      "unpublished": "Approvazione di pubblicazione revocata per {{packageId}} {{version}}"
+    },
+    "errors": {
+      "mfaRequired": "Attivare o ritirare un avviso richiede una sessione con autenticazione a due fattori. Accedi di nuovo con il secondo fattore.",
+      "activateFailed": "Impossibile attivare l'avviso",
+      "withdrawFailed": "Impossibile ritirare l'avviso",
+      "publishFailed": "Impossibile approvare l'avviso per la pubblicazione",
+      "unpublishFailed": "Impossibile revocare l'approvazione di pubblicazione"
+    },
+    "publish": "Approva per la pubblicazione",
+    "unpublish": "Revoca approvazione",
+    "publishRow": "Approva {{packageId}} {{version}} per la pubblicazione",
+    "unpublishRow": "Revoca l'approvazione di pubblicazione di {{packageId}} {{version}}",
+    "publishedLabel": "Approvato per la pubblicazione",
+    "publishConfirm": {
+      "title": "Approvare questo avviso per la pubblicazione?",
+      "message": "{{packageId}} {{version}} sarà incluso alla prossima pubblicazione del feed di avvisi firmato. Ogni installazione di Breeze che scarica il feed metterà in attesa questa versione. La pubblicazione richiede comunque l'esecuzione del workflow del feed."
     }
   }
 }

@@ -111,6 +111,7 @@ import { oauthInteractionRoutes } from './routes/oauthInteraction';
 import { connectedAppsRoutes } from './routes/connectedApps';
 import { userRoutes } from './routes/users';
 import { userListPreferenceRoutes } from './routes/userListPreferences';
+import { userDashboardGroupRoutes } from './routes/userDashboardGroups';
 import { roleRoutes } from './routes/roles';
 import { permissionsCatalogRoutes } from './routes/permissionsCatalog';
 import { auditLogRoutes } from './routes/auditLogs';
@@ -180,6 +181,7 @@ import { monitoringRoutes } from './routes/monitoring';
 import { auditBaselineRoutes } from './routes/auditBaselines';
 import { softwareRoutes } from './routes/software';
 import { softwareBuiltinPackagesRoutes } from './routes/softwareBuiltinPackages';
+import { softwareDeploymentRequestRoutes } from './routes/softwareDeploymentRequests';
 import { softwarePoliciesRoutes } from './routes/softwarePolicies';
 import { vulnerabilityRoutes, vulnerabilitySyncRoutes } from './routes/vulnerabilities';
 import { systemRoutes } from './routes/system';
@@ -252,6 +254,7 @@ import { changesRoutes } from './routes/changes';
 import { dnsSecurityRoutes } from './routes/dnsSecurity';
 import { sentinelOneRoutes } from './routes/sentinelOne';
 import { softwareInventoryRoutes } from './routes/softwareInventory';
+import { softwareInventoryRemovalRoutes } from './routes/softwareInventoryRemoval';
 import { huntressRoutes } from './routes/huntress';
 import { pax8Routes } from './routes/pax8';
 import { pax8OrderRoutes } from './routes/pax8Orders';
@@ -272,6 +275,7 @@ import { adminRoutes } from './routes/admin';
 import { extensionsAdminRoutes } from './routes/extensionsAdmin';
 import { extensionsWebRoutes } from './routes/extensionsWeb';
 import { internalSyntheticRoutes } from './routes/internal/synthetic';
+import { internalPatchAdvisoryExportRoutes } from './routes/internal/patchAdvisoryExport';
 import { toolSourcesRoutes } from './routes/toolSources';
 import { flowsRoutes } from './routes/flows';
 import { bootstrapPlatformAdmins } from './services/platformAdminBootstrap';
@@ -1057,6 +1061,7 @@ api.route('/orgs', trustPageAccessRoutes); // /orgs/:orgId/trust-page/access/* (
 api.route('/trust-page-template', trustPageTemplateRoutes); // partner-wide template (Trust Center W2, W02g)
 api.route('/orgs', orgKeyDateRoutes);         // /orgs/:orgId/key-dates/* (#5573 W01)
 api.route('/users', userListPreferenceRoutes); // /users/me/preferences/lists/:listId; before userRoutes
+api.route('/users', userDashboardGroupRoutes); // /users/me/preferences/dashboard-groups (#13139); before userRoutes
 api.route('/users', userRoutes);
 api.route('/roles', roleRoutes);
 api.route('/permissions', permissionsCatalogRoutes);
@@ -1229,6 +1234,8 @@ api.route('/monitoring', monitoringPrintersRoutes);
 api.route('/audit-baselines', auditBaselineRoutes);
 // #6958 D2: deeper mount first so `/software` never shadows it.
 api.route('/software/builtin-packages', softwareBuiltinPackagesRoutes);
+// #13183: fleet deployment requests, also mounted before `/software`.
+api.route('/software/deployment-requests', softwareDeploymentRequestRoutes);
 api.route('/software', softwareRoutes);
 api.route('/software-policies', softwarePoliciesRoutes);
 // Deeper mount first: isolates the platform-admin sync router from the main
@@ -1253,6 +1260,8 @@ api.route('/partner/sending-domains', partnerSendingDomainsRoutes);
 api.route('/partner/device-capacity', partnerDeviceCapacityRoutes);
 api.route('/partner', partnerRoutes);
 api.route('/internal/synthetic', internalSyntheticRoutes);
+// #14138: token-gated export of approved patch advisories for the feed publisher workflow.
+api.route('/internal/patch-advisories', internalPatchAdvisoryExportRoutes);
 api.route('/partner/known-guests', networkKnownGuestsRoutes);
 api.route('/tags', tagRoutes);
 // Mounted BEFORE customFieldRoutes so `/custom-fields/import*` is matched by
@@ -1326,6 +1335,9 @@ api.route('/pax8', pax8Routes);
 api.route('/pax8', pax8OrderRoutes);
 api.route('/unifi', unifiRoutes);
 api.route('/accounting', accountingRoutes);
+// Removal routes first: softwareInventoryRoutes has `/:name/...` routes and
+// wildcard middleware that would otherwise run on these paths (#8959).
+api.route('/software-inventory', softwareInventoryRemovalRoutes);
 api.route('/software-inventory', softwareInventoryRoutes);
 api.route('/sensitive-data', sensitiveDataRoutes);
 api.route('/peripherals', peripheralControlRoutes);

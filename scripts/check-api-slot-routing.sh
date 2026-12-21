@@ -127,6 +127,16 @@ seen=""
 for _ in 1 2 3 4; do seen="${seen} $(probe "${APP}" /api/v1/users/me | cut -d'|' -f1)"; done
 case "${seen}" in *"200 api-1"*"200 api-2"*|*"200 api-2"*"200 api-1"*) echo "ok   pool: both processes serve the API route" ;; *) echo "FAIL pool: the API route went to${seen}"; fail=1 ;; esac
 expect "pool: a WebSocket upgrade takes the API route's handler" "200 pool|/api/v1/users/me||false|||" "${APP}" /api/v1/users/me -H "Upgrade: websocket" -H "Connection: Upgrade"
+# The upgrade route is a rotation of its own, so interleaved plain requests do not
+# move it. With the route removed both kinds share one rotation, and strict
+# alternation sends every upgrade to the same process: the answer above is the
+# same either way, this one is not.
+upgrades=""
+for _ in 1 2 3 4; do
+  probe "${APP}" /api/v1/users/me >/dev/null
+  upgrades="${upgrades} $(probe "${APP}" /api/v1/users/me -H "Upgrade: websocket" -H "Connection: Upgrade" | cut -d'|' -f1)"
+done
+case "${upgrades}" in *"200 api-1"*"200 api-2"*|*"200 api-2"*"200 api-1"*) echo "ok   pool: WebSocket upgrades rotate apart from plain requests" ;; *) echo "FAIL pool: upgrades interleaved with plain requests went to${upgrades}"; fail=1 ;; esac
 
 expect "unknown slot"                              "${NOT_FOUND}" "${APP}" /i/api-9/api/v1/tunnels
 expect "a slot that is another host and port"      "${NOT_FOUND}" "${APP}" /i/web:4321/api/v1/tunnels

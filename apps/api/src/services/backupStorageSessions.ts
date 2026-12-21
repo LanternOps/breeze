@@ -991,6 +991,7 @@ async function mint(
   const token = deps.randomToken();
   if (!TOKEN_PATTERN.test(token)) throw new Error('storage session token generator produced an invalid token');
   if (hasSegmentedManifest(snapshot)) authorizedKeyCount += MANIFEST_SEGMENT_LIMIT;
+  // Restore progress adds refresh rounds only as the deadline advances.
   const budgets = storageSessionBudgets(authorizedKeyCount, (deadline.getTime() - now.getTime()) / 1000);
   const row: StorageSessionRow = {
     id: randomUUID(),
@@ -1032,6 +1033,9 @@ async function mint(
     expiresIn: urlExpiresIn(expiresAt, now),
     deadline: rfc3339(deadline),
     deadlineIn: urlExpiresIn(deadline, now),
+    // File restore progress advances the server deadline. The lease still
+    // requires renewal and every read still checks the live command.
+    ...(ctx.type === CommandTypes.BACKUP_RESTORE ? { rollingDeadline: true } : {}),
     capabilities: [...STORAGE_SESSION_CAPABILITIES],
     maxBatch: STORAGE_SESSION_MAX_BATCH,
     controlRate: storageSessionControlRate(),

@@ -1376,6 +1376,11 @@
     "activeFilters": "Aktive Filter:"
   },
   "deviceGroupsPage": {
+    "dashboard": {
+      "show": "Im Dashboard anzeigen",
+      "remove": "Aus dem Dashboard entfernen",
+      "limit": "Ihr Dashboard zeigt bis zu {{count}} Gerätegruppen an. Entfernen Sie zuerst eine."
+    },
     "viewDevices": "Geräte anzeigen",
     "failedToFetchDeviceGroups": "Gerätegruppen konnten nicht abgerufen werden",
     "windows": "Fenster",
@@ -4351,13 +4356,15 @@
     },
     "selectionCap": "Pro Stapel können höchstens {{max}} Geräte zugewiesen werden.",
     "partnerRequired": "Der Wartebereich gehört zu einem Partner. Wählen Sie eine Organisation dieses Partners, um seine wartenden Geräte und Bereitstellungsschlüssel zu sehen.",
+    "technicianRoleNeeded": "Der Wartebereich erfordert eine Rolle mit devices:write, um wartende Geräte aufzulisten und zuzuweisen, und zusätzlich devices:delete, um sie neu zuzuordnen. Bitten Sie einen vollständigen Partner-Administrator darum.",
     "mfaRequired": {
       "title": "Anmeldung mit Multi-Faktor-Authentifizierung erforderlich",
       "setUp": "Der Wartebereich erfordert eine Sitzung, die mit Multi-Faktor-Authentifizierung angemeldet ist. <link>Richten Sie MFA in Ihrem Profil ein</link> und melden Sie sich dann erneut an.",
       "signInAgain": "Der Wartebereich erfordert eine Sitzung, die mit Multi-Faktor-Authentifizierung angemeldet ist. Melden Sie sich ab und mit Ihrem zweiten Faktor erneut an.",
       "sso": "Der Wartebereich erfordert eine Sitzung, die mit Multi-Faktor-Authentifizierung angemeldet ist. Ihre Organisation meldet Sie über einen Identitätsanbieter an – bitten Sie Ihren Administrator, MFA-Vertrauen dafür zu aktivieren, oder registrieren Sie einen Faktor in Ihren Profileinstellungen.",
       "action": "Diese Aktion erfordert eine Sitzung, die mit Multi-Faktor-Authentifizierung angemeldet ist. Melden Sie sich mit Ihrem zweiten Faktor erneut an und versuchen Sie es dann noch einmal."
-    }
+    },
+    "descriptionTechnician": "Dies ist der Wartebereich Ihres Partners. Mit einem Bereitstellungsschlüssel registrierte Geräte warten hier; Sie können sie den Organisationen zuweisen, die Sie verwalten."
   },
   "deployKeys": {
     "title": "Bereitstellungsschlüssel",
@@ -4470,6 +4477,21 @@
       "retry": "Die Prüfung ist abgelaufen. Prüfen Sie erneut.",
       "unavailable": "Die Prüfung konnte nicht gestartet werden. Versuchen Sie es erneut.",
       "twoFactorUnavailable": "Die Zwei-Faktor-Authentifizierung ist auf diesem Server ausgeschaltet, daher kann diese Aktion nicht geprüft werden."
+    },
+    "technicianTriage": {
+      "title": "Techniker-Triage",
+      "on": "Eingeschaltet",
+      "off": "Ausgeschaltet",
+      "turnOn": "Einschalten",
+      "turnOff": "Ausschalten",
+      "turnedOn": "Die Techniker-Triage ist eingeschaltet.",
+      "turnedOff": "Die Techniker-Triage ist ausgeschaltet. Nur vollständige Partneradministratoren können wartende Geräte zuweisen.",
+      "failed": "Die Techniker-Triage konnte nicht geändert werden.",
+      "loadFailed": "Die Einstellung der Techniker-Triage konnte nicht geladen werden.",
+      "description": "Solange dies eingeschaltet ist, können Techniker mit Zugriff auf ausgewählte Organisationen diesen Wartebereich öffnen und wartende Geräte den Organisationen zuweisen oder neu verknüpfen, die sie verwalten. Bereitstellungsschlüssel, Ablauf und beide Schalter bleiben bei vollständigen Partneradministratoren. Das Einschalten erfordert einen zweiten Faktor; das Ausschalten wirkt sofort.",
+      "exposure": "Jeder dieser Techniker sieht alle wartenden Geräte des Partners, einschließlich Hostname und Seriennummer von Geräten, die Kunden gehören können, die er nicht verwaltet.",
+      "stepUpIntro": "Damit sehen Techniker, die auf ausgewählte Organisationen beschränkt sind, alle wartenden Geräte des Partners. Daher ist Ihr zweiter Faktor erforderlich.",
+      "roleNeeded": "Techniker brauchen außerdem eine Rolle mit devices:write, um wartende Geräte aufzulisten und zuzuweisen, und zusätzlich devices:delete, um sie neu zuzuordnen. Die integrierte Rolle Partner Technician hat keines von beiden."
     }
   },
   "assignParkedDialog": {
@@ -4517,13 +4539,19 @@
       "DEVICE_IDENTITY_COLLISION": "Rechnername existiert am Standort bereits",
       "PARTNER_DEVICE_LIMIT_REACHED": "Gerätelimit erreicht",
       "STEP_UP_REQUIRED": "Bestätigung erforderlich",
-      "ASSIGNMENT_FAILED": "Fehlgeschlagen"
+      "ASSIGNMENT_FAILED": "Fehlgeschlagen",
+      "TARGET_ORG_ACCESS_DENIED": "Keine Ihrer Organisationen",
+      "PARTNER_WIDE_WRITE_DENIED": "Techniker-Triage ist ausgeschaltet"
     },
     "modeLegend": "Was mit diesem Gerät geschehen soll",
     "modeAssign": "Als neues Gerät zuweisen",
     "modeReattach": "Mit {{hostname}} neu verknüpfen (Neuinstallation eines vorhandenen Eintrags)",
     "reattachPending": "Eine Neuverknüpfung dieses Geräts steht aus: Die neue Installation schließt sie ab, sobald sich ihr Agent meldet. Die Anfrage läuft am {{expiresAt}} ab.",
-    "cancelReattachConfirm": "Wenn dieses Gerät als neues Gerät zugewiesen wird, wird seine ausstehende Neuverknüpfung abgebrochen. Ich habe verstanden."
+    "cancelReattachConfirm": "Wenn dieses Gerät als neues Gerät zugewiesen wird, wird seine ausstehende Neuverknüpfung abgebrochen. Ich habe verstanden.",
+    "refusals": {
+      "TARGET_ORG_ACCESS_DENIED": "Sie können Geräte nur Organisationen zuweisen, die Sie verwalten.",
+      "PARTNER_WIDE_WRITE_DENIED": "Die Techniker-Triage wurde für Ihren Partner ausgeschaltet. Bitten Sie einen vollständigen Partneradministrator, dieses Gerät zuzuweisen."
+    }
   },
   "timeFleet": {
     "title": "Zeitsynchronisierung",
@@ -5212,6 +5240,8 @@
     "whenFinishedDescription": "Breeze startet das Gerät nach dem Lauf neu, mit der Warnung, die seine Patch-Richtlinie festlegt. BIOS- und Firmware-Updates sind eingeschlossen.",
     "leaveToMeLabel": "Neustart mir überlassen",
     "leaveToMeDescription": "Breeze startet das Gerät nicht neu. Jemand startet es später neu, um die Updates abzuschließen.",
+    "leaveToMeUnavailable": "{{vendor}}-Updates werden bei dieser Auswahl nicht ausgeführt. Das {{vendor}}-Tool startet ein Gerät selbst neu, wenn niemand angemeldet ist.",
+    "vendorRestartsItselfNote": "Wenn niemand angemeldet ist, startet das {{vendor}}-Tool das Gerät wenige Minuten nach der Installation selbst neu, ohne den Countdown.",
     "skippedNote": "BIOS- und Firmware-Updates werden bei dieser Auswahl übersprungen, weil sie einen Neustart benötigen, den Breeze steuert. Treiber und Anwendungen werden weiterhin ausgeführt.",
     "confirm": "Updates ausführen",
     "submitting": "Wird gestartet...",
@@ -5296,6 +5326,10 @@
       "blockedNoRecoveryKey": "BIOS und Firmware bleiben blockiert, bis Breeze den aktuellen BitLocker-Wiederherstellungsschlüssel dieses Geräts besitzt. Sichern Sie den Schlüssel in Breeze und führen Sie die Herstellerupdates dann erneut aus.",
       "retryLater": "Das Tool des Herstellers hat darum gebeten, es später erneut zu versuchen. Breeze hat nichts auf dem Gerät geändert.",
       "interrupted": "Der Lauf wurde vor dem Abschluss gestoppt, meist weil das Gerät neu gestartet wurde oder der Agent angehalten wurde. Führen Sie die Herstellerupdates erneut aus."
+    },
+    "biosUnchanged": {
+      "afterRestart": "Die BIOS-Version hat sich nach dem Neustart nicht geändert: Das Update wurde bereitgestellt, aber nicht angewendet. Führen Sie die Herstellerupdates erneut aus. Wird es weiterhin nicht angewendet, prüfen Sie die BIOS-Einstellungen des Geräts.",
+      "needsDisplay": "Die BIOS-Version hat sich nach dem Neustart nicht geändert. Dieses Modell wendet ein bereitgestelltes BIOS-Update nur an, wenn ein Bildschirm angeschlossen ist. Schließen Sie einen Bildschirm an und führen Sie die Herstellerupdates erneut aus."
     },
     "toolConfigOutcome": {
       "notManual": "Hersteller-Tool nicht im Modus für manuelle Updates",
@@ -5402,7 +5436,7 @@
       "user_inactive": "Ihr Konto ist nicht aktiv.",
       "permission_denied": "Sie benötigen die Berechtigung, Geräte in den Organisationen beider Geräte zu bearbeiten und zu entfernen.",
       "org_access_denied": "Sie haben keinen Zugriff auf die Organisationen beider Geräte.",
-      "full_admin_required": "Die Neuverknüpfung eines Geräts aus dem Wartebereich anhand gemeldeter Kennungen erfordert einen vollständigen Partneradministrator.",
+      "full_admin_required": "Die Neuverknüpfung dieses Geräts anhand gemeldeter Kennungen erfordert einen vollständigen Partneradministrator: Es befindet sich im Wartebereich, oder ein Bereitstellungsschlüssel hat es dort abgestellt, bevor es zugewiesen wurde.",
       "partner_mismatch": "Die Geräte gehören nicht mehr zu Ihrem Partner.",
       "MFA_REQUIRED": "Für eine Neuverknüpfung ist eine mit Zwei-Faktor-Authentifizierung angemeldete Sitzung nötig. Melden Sie sich erneut mit Ihrem zweiten Faktor an.",
       "target_alive": "{{hostname}} wird noch verwendet: Die Installation hat sich kürzlich authentifiziert. Eine Neuverknüpfung setzt voraus, dass die alte Installation inaktiv ist.",
@@ -5433,7 +5467,8 @@
       "targetKeyChanged": "Der TPM-Schlüssel zählt nicht: Für den alten Eintrag wartet ein Schlüsselwechsel auf Prüfung.",
       "keysDiffer": "Die beiden Einträge haben unterschiedliche TPM-Schlüssel.",
       "keyShared": "Der TPM-Schlüssel zählt nicht: Ein anderes Gerät Ihres Partners hat denselben Schlüssel (zum Beispiel eine geklonte virtuelle Maschine)."
-    }
+    },
+    "technicianHintBlocked": "Dieses Gerät wurde mit einem Bereitstellungsschlüssel registriert, und diese Übereinstimmung beruht nur auf Kennungen, die das Gerät meldet. Eine solche Neuverknüpfung erfordert einen vollständigen Partneradministrator: Bitten Sie einen darum, oder weisen Sie das Gerät als neu zu."
   },
   "deviceHeaderFacts": {
     "ariaLabel": "Gerätedaten",
@@ -5586,6 +5621,10 @@
     }
   },
   "deviceGroupMenu": {
+    "dashboard": {
+      "show": "Im Dashboard anzeigen",
+      "remove": "Aus dem Dashboard entfernen"
+    },
     "trigger": "Gruppen",
     "title": "Gerätegruppen",
     "showing": "Angezeigt",

@@ -1376,6 +1376,11 @@
     "activeFilters": "Active filters:"
   },
   "deviceGroupsPage": {
+    "dashboard": {
+      "show": "Show on dashboard",
+      "remove": "Remove from dashboard",
+      "limit": "Your dashboard shows up to {{count}} device groups. Remove one first."
+    },
     "viewDevices": "View devices",
     "failedToFetchDeviceGroups": "Failed to fetch device groups",
     "windows": "windows",
@@ -4351,13 +4356,15 @@
     },
     "selectionCap": "At most {{max}} devices can be assigned in one batch.",
     "partnerRequired": "The holding area belongs to one partner. Choose an organization of that partner to see its waiting devices and deploy keys.",
+    "technicianRoleNeeded": "The holding area needs a role with devices:write to list and assign waiting devices, and devices:delete as well to reattach them. Ask a full partner administrator for one.",
     "mfaRequired": {
       "title": "Multi-factor sign-in required",
       "setUp": "The holding area needs a session signed in with multi-factor authentication. <link>Set up MFA in your profile</link>, then sign in again.",
       "signInAgain": "The holding area needs a session signed in with multi-factor authentication. Sign out and sign in again with your second factor.",
       "sso": "The holding area needs a session signed in with multi-factor authentication. Your organization signs you in through an identity provider — ask your administrator to enable MFA trust for it, or enroll a factor in your profile settings.",
       "action": "This action needs a session signed in with multi-factor authentication. Sign in again with your second factor, then try again."
-    }
+    },
+    "descriptionTechnician": "This is your partner's holding area. Devices enrolled with a deploy key wait here; you can assign them to the organizations you manage."
   },
   "deployKeys": {
     "title": "Deploy keys",
@@ -4470,6 +4477,21 @@
       "retry": "The verification expired. Verify again.",
       "unavailable": "Could not start verification. Try again.",
       "twoFactorUnavailable": "Two-factor authentication is off on this server, so this action cannot be verified."
+    },
+    "technicianTriage": {
+      "title": "Technician triage",
+      "on": "On",
+      "off": "Off",
+      "turnOn": "Turn on",
+      "turnOff": "Turn off",
+      "turnedOn": "Technician triage is on.",
+      "turnedOff": "Technician triage is off. Only full partner administrators can assign waiting devices.",
+      "failed": "Could not change technician triage.",
+      "loadFailed": "Could not load the technician triage setting.",
+      "description": "While this is on, technicians limited to selected organizations can open this holding area and assign or reattach waiting devices into the organizations they manage. Deploy keys, expiry and both switches stay with full partner administrators. Turning it on needs a second factor; turning it off takes effect at once.",
+      "exposure": "Every such technician sees all waiting devices of the partner, including the hostname and serial number of devices that may belong to customers they do not manage.",
+      "stepUpIntro": "This lets technicians limited to selected organizations see every waiting device of the partner, so it needs your second factor.",
+      "roleNeeded": "Technicians also need a role with devices:write to list and assign waiting devices, and devices:delete as well to reattach them. The built-in Partner Technician role has neither."
     }
   },
   "assignParkedDialog": {
@@ -4517,13 +4539,19 @@
       "DEVICE_IDENTITY_COLLISION": "Hostname already exists at the site",
       "PARTNER_DEVICE_LIMIT_REACHED": "Device limit reached",
       "STEP_UP_REQUIRED": "Confirmation required",
-      "ASSIGNMENT_FAILED": "Failed"
+      "ASSIGNMENT_FAILED": "Failed",
+      "TARGET_ORG_ACCESS_DENIED": "Not one of your organizations",
+      "PARTNER_WIDE_WRITE_DENIED": "Technician triage is off"
     },
     "modeLegend": "What to do with this device",
     "modeAssign": "Assign as a new device",
     "modeReattach": "Reattach to {{hostname}} (a reinstall of an existing record)",
     "reattachPending": "A reattach of this device is pending: its new install completes it when its agent checks in. The request expires {{expiresAt}}.",
-    "cancelReattachConfirm": "Assigning this device as new cancels its pending reattach. I understand."
+    "cancelReattachConfirm": "Assigning this device as new cancels its pending reattach. I understand.",
+    "refusals": {
+      "TARGET_ORG_ACCESS_DENIED": "You can assign devices only to organizations you manage.",
+      "PARTNER_WIDE_WRITE_DENIED": "Technician triage was turned off for your partner. Ask a full partner administrator to assign this device."
+    }
   },
   "timeFleet": {
     "title": "Time synchronization",
@@ -5212,6 +5240,8 @@
     "whenFinishedDescription": "Breeze restarts the device after the run, with the warning its patch policy sets. BIOS and firmware updates are included.",
     "leaveToMeLabel": "Leave reboot to me",
     "leaveToMeDescription": "Breeze does not restart the device. Someone restarts it later to finish the updates.",
+    "leaveToMeUnavailable": "{{vendor}} updates are not run with this choice. The {{vendor}} tool restarts a device by itself when nobody is signed in.",
+    "vendorRestartsItselfNote": "When nobody is signed in, the {{vendor}} tool restarts the device within a few minutes of the install, without the countdown.",
     "skippedNote": "BIOS and firmware updates are skipped with this choice, because they need a restart Breeze controls. Drivers and applications still run.",
     "confirm": "Run updates",
     "submitting": "Starting...",
@@ -5296,6 +5326,10 @@
       "blockedNoRecoveryKey": "BIOS and firmware stay blocked until Breeze holds this device's current BitLocker recovery key. Back up the key to Breeze, then run vendor updates again.",
       "retryLater": "The vendor's tool asked to try again later. Breeze did not change anything on the device.",
       "interrupted": "The run stopped before it finished, usually because the device restarted or the agent stopped. Run vendor updates again."
+    },
+    "biosUnchanged": {
+      "afterRestart": "The BIOS version did not change after the restart: the update was staged but not applied. Run vendor updates again, and if it still does not apply, check the device's BIOS settings.",
+      "needsDisplay": "The BIOS version did not change after the restart. This model applies a staged BIOS update only when a display is attached. Attach a display, then run vendor updates again."
     },
     "toolConfigOutcome": {
       "notManual": "Vendor tool not in manual-updates mode",
@@ -5402,7 +5436,7 @@
       "user_inactive": "Your account is not active.",
       "permission_denied": "You need permission to edit and remove devices in the organizations of both devices.",
       "org_access_denied": "You do not have access to the organizations of both devices.",
-      "full_admin_required": "Reattaching a device from the holding area on reported identifiers needs a full partner administrator.",
+      "full_admin_required": "Reattaching this device on reported identifiers needs a full partner administrator: it is in the holding area, or a deploy key parked it there before it was assigned.",
       "partner_mismatch": "The devices are no longer in your partner.",
       "MFA_REQUIRED": "Reattaching needs a session signed in with two-factor authentication. Sign in again with your second factor.",
       "target_alive": "{{hostname}} is still in use: its install authenticated recently. A reattach needs the old install to be silent.",
@@ -5433,7 +5467,8 @@
       "targetKeyChanged": "The TPM key does not count: the old record holds a key change waiting for review.",
       "keysDiffer": "The two records have different TPM keys.",
       "keyShared": "The TPM key does not count: another device of your partner has the same key (a cloned virtual machine, for example)."
-    }
+    },
+    "technicianHintBlocked": "This device was enrolled with a deploy key, and this match rests only on identifiers the device reports. A reattach like this needs a full partner administrator: ask one, or assign the device as new."
   },
   "deviceHeaderFacts": {
     "ariaLabel": "Device facts",
@@ -5586,6 +5621,10 @@
     }
   },
   "deviceGroupMenu": {
+    "dashboard": {
+      "show": "Show on dashboard",
+      "remove": "Remove from dashboard"
+    },
     "trigger": "Groups",
     "title": "Device groups",
     "showing": "Showing",

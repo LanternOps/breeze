@@ -35,6 +35,7 @@ describe('SoftwareInventory drawer on one site (#14521)', () => {
       organizationsLoaded: true,
       error: null,
     });
+    window.localStorage.clear();
     window.history.replaceState(null, '', `/software-inventory#inventory&site=${SITE}&app=SiteApp&vendor=Vendor`);
   });
 

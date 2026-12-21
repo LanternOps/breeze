@@ -46,6 +46,25 @@ import {
 } from './aiToolsSiteScope';
 import type { ToolExecutionContext } from './toolExecutionContext';
 import { resolveWritableToolOrgId } from './aiToolWriteOrg';
+import { ERROR_CODES, ruleKeyModeIssues, type SoftwarePolicyRuleMode } from '@breeze/shared';
+
+/**
+ * #7947: a rule key only one mode reads (allowlist `permittedOnly`) is refused
+ * under any other mode. Same message and code as routes/softwarePolicies.ts.
+ */
+function softwareRuleKeyModeRefusal(
+  mode: SoftwarePolicyRuleMode,
+  software: ReadonlyArray<Record<string, unknown>>,
+): { error: string; code: string; issues: Array<{ index: number; key: string }> } | null {
+  const issues = ruleKeyModeIssues(mode, software);
+  if (issues.length === 0) return null;
+  const keys = Array.from(new Set(issues.map((issue) => issue.key))).join(', ');
+  return {
+    error: `Rule option ${keys} is not valid for a ${mode} policy`,
+    code: ERROR_CODES.SOFTWARE_RULE_KEY_MODE_MISMATCH,
+    issues,
+  };
+}
 
 type AiToolTier = 1 | 2 | 3 | 4;
 
@@ -210,6 +229,8 @@ registerTool({
               maxVersion: { type: 'string' },
               catalogId: { type: 'string' },
               reason: { type: 'string' },
+              literalName: { type: 'boolean', description: 'Match the name exactly as written: * is a character, not a wildcard' },
+              permittedOnly: { type: 'boolean', description: 'Allowlist only: the title is permitted where installed but not required (never missing, never installed)' },
             },
           },
           description: 'Software rule definitions',
@@ -299,6 +320,9 @@ registerTool({
         return JSON.stringify({ error: 'At least one software rule is required' });
       }
 
+      const createKeyModeRefusal = softwareRuleKeyModeRefusal(input.mode as SoftwarePolicyRuleMode, rules.software);
+      if (createKeyModeRefusal) return JSON.stringify(createKeyModeRefusal);
+
       // Contract-A D4: AI callers may never arm software installation.
       if (remediationOptionsArmsAutoInstall(input.remediationOptions)) {
         return JSON.stringify({ error: AI_AUTO_INSTALL_REFUSAL_MESSAGE });
@@ -387,6 +411,19 @@ registerTool({
       // #6960: a generated (security_agents) policy is owned by its config policy.
       const managed = await managedSoftwarePolicyRefusal(existing);
       if (managed) return JSON.stringify(managed);
+
+      // #7947: judged over the resulting (mode, software[]) pair, only when this
+      // update changes either, so a rename or deactivation is never refused
+      // for what is stored. Same rule as routes/softwarePolicies.ts PATCH.
+      if (typeof input.mode === 'string' || Array.isArray(input.software)) {
+        const updateKeyModeRefusal = softwareRuleKeyModeRefusal(
+          (typeof input.mode === 'string' ? input.mode : existing.mode) as SoftwarePolicyRuleMode,
+          normalizeSoftwarePolicyRules(
+            Array.isArray(input.software) ? { software: input.software } : existing.rules,
+          ).software,
+        );
+        if (updateKeyModeRefusal) return JSON.stringify(updateKeyModeRefusal);
+      }
 
       // #5480: this tool has no field to set rules.executable[] directly, but
       // it CAN switch `mode` on an existing policy that already carries

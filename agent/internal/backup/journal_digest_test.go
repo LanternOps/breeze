@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup/providers"
@@ -97,6 +99,10 @@ type headTransport func(*http.Request) (*http.Response, error)
 func (f headTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func digestResumeWriter(t *testing.T, id string, client *http.Client) *storagesession.WriteProvider {
+	return testDigestSession(t, id, client, false)
+}
+
+func testDigestSession(t *testing.T, id string, client *http.Client, lapsed bool) *storagesession.WriteProvider {
 	t.Helper()
 	const origin = "https://broker.example"
 	d := &storagesession.Descriptor{
@@ -112,6 +118,10 @@ func digestResumeWriter(t *testing.T, id string, client *http.Client) *storagese
 		PartSizeBytes:     64 << 20,
 		ConditionalWrites: true,
 		Capabilities:      []string{"resolve_batch", "put", "multipart", "list", "delete", "resume", "digest_put", "head"},
+	}
+	if lapsed {
+		d.ExpiresAt = time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
+		d.Capabilities = append(d.Capabilities, "renew")
 	}
 	creds := storagesession.Credentials{AgentID: "agent", AgentToken: "test", ControlPlaneOrigins: []string{origin}}
 	p, err := storagesession.NewWriteProvider(t.Context(), d, creds, storagesession.Options{ControlClient: client, StorageClient: client})
@@ -146,6 +156,7 @@ func TestDigestResumeWriteProvider(t *testing.T) {
 			j := digestJournal(t)
 			files := digestResumeFiles(t, j)
 			keys := []string{j.entries["a"].BackupPath, j.entries["b"].BackupPath}
+			partial := mode == "forbidden" || mode == "missing" || mode == "malformed"
 			var calls atomic.Int32
 			var published atomic.Bool
 			client := &http.Client{Transport: headTransport(func(r *http.Request) (*http.Response, error) {
@@ -177,10 +188,13 @@ func TestDigestResumeWriteProvider(t *testing.T) {
 				}
 				defer func() { _ = r.Body.Close() }()
 				var req struct{ Keys []string }
-				if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Keys) != 2 || req.Keys[0] != keys[0] || req.Keys[1] != keys[1] {
+				want := keys
+				if calls.Add(1) > 1 && partial {
+					want = keys[:1]
+				}
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !slices.Equal(req.Keys, want) {
 					t.Errorf("unexpected HEAD keys %v err %v", req.Keys, err)
 				}
-				calls.Add(1)
 				status := http.StatusOK
 				object := func(k string) string {
 					return fmt.Sprintf(`{"key":%q,"size":3,"etag":"900150983cd24fb0d6963f7d28e17f72"}`, k)
@@ -224,11 +238,15 @@ func TestDigestResumeWriteProvider(t *testing.T) {
 				}
 				want := mode == "match" || (i == 1 && mode != "502")
 				// Item e: a failed seed HEAD batch counts as no checked progress.
-				if err != nil || checked != (mode != "502") || reuse != want || (j.verifications[f.sourcePath].Upload != nil) != want {
+				if err != nil || checked != (mode != "502" && (!partial || i == 1)) || reuse != want || (j.verifications[f.sourcePath].Upload != nil) != want {
 					t.Fatalf("file %d reuse %v checked %v err %v", i, reuse, checked, err)
 				}
 			}
-			if n := calls.Load(); n != 1 && (mode != "502" || n != 2) {
+			wantCalls := int32(1)
+			if partial || mode == "502" {
+				wantCalls = 2
+			}
+			if n := calls.Load(); n != wantCalls {
 				t.Fatalf("HEAD calls %d", n)
 			}
 			if mode == "match" {
@@ -273,5 +291,109 @@ func TestDigestResumeTransientError(t *testing.T) {
 	}
 	if p.heads != 1 {
 		t.Fatalf("retried failed window %d times", p.heads)
+	}
+}
+
+type overlapChecker struct {
+	*digestIssuer
+	started chan int
+}
+
+func (p *overlapChecker) CheckSeedDigests(ctx context.Context, keys []string, expected func(string) (int64, string, string)) (map[string]bool, error) {
+	p.started <- len(keys)
+	return p.CheckDigests(ctx, keys, expected)
+}
+
+func TestSeedReplayOverlapsNextWindow(t *testing.T) {
+	j := &snapshotJournal{snapshotID: "seed", appendOnly: true}
+	p := &overlapChecker{&digestIssuer{t: t, match: true}, make(chan int, 4)}
+	v := &resumeVerifier{journal: j, checker: p, seed: true, snapshotID: j.snapshotID}
+	var lines []journalEntryLine
+	for i := range 401 {
+		lines = append(lines, journalEntryLine{SnapshotFile: digestEntry(j, fmt.Sprint(i)), Verification: &journalVerification{Upload: &uploadEvidence{"B", abcMD5}}})
+	}
+	replay := func(visit func(journalEntryLine) error) error {
+		for _, line := range lines {
+			if err := visit(line); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	first := true
+	err := v.visitReplay(t.Context(), p, replay, func(line journalEntryLine) error {
+		match, err := v.metadataMatch(t.Context(), journalEntryKey(line.SnapshotFile), line.SnapshotFile)
+		if err != nil || !match {
+			return fmt.Errorf("match=%v err=%v", match, err)
+		}
+		if first {
+			first = false
+			for _, want := range []int{400, 1} {
+				select {
+				case n := <-p.started:
+					if n != want {
+						return fmt.Errorf("batch=%d want %d", n, want)
+					}
+				case <-time.After(time.Second):
+					return errors.New("next window did not start during first visit")
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil || p.heads != 2 {
+		t.Fatalf("calls=%d err=%v", p.heads, err)
+	}
+}
+
+// Exercise the actual renew retry loop under virtual time. Pass its error
+// unchanged to the out-of-order upload worker.
+func lapsedRenewError(t *testing.T) error {
+	var result error
+	synctest.Test(t, func(t *testing.T) {
+		attempts := 0
+		p := testDigestSession(t, brokeredJournalID, &http.Client{Transport: headTransport(func(r *http.Request) (*http.Response, error) {
+			defer func() { _ = r.Body.Close() }()
+			if !strings.HasSuffix(r.URL.Path, "/renew") {
+				t.Errorf("unexpected operation %s", r.URL.Path)
+			}
+			attempts++
+			return nil, io.ErrUnexpectedEOF
+		})}, true)
+		result = p.AwaitWriteAccess(t.Context())
+		if attempts < 2 || result == nil {
+			t.Fatalf("attempts=%d err=%v", attempts, result)
+		}
+	})
+	return result
+}
+
+type proofChecker struct{ *digestIssuer }
+
+func (p proofChecker) CheckDigests(_ context.Context, keys []string, expected func(string) (int64, string, string)) (map[string]bool, error) {
+	p.heads++
+	_, _, digest := expected(keys[0])
+	return map[string]bool{keys[0]: digest == abcMD5}, nil
+}
+
+func TestSeedReplayChangedProof(t *testing.T) {
+	j := &snapshotJournal{snapshotID: "seed", appendOnly: true}
+	line := journalEntryLine{SnapshotFile: digestEntry(j, "file"), Verification: &journalVerification{Upload: &uploadEvidence{"B", abcMD5}}}
+	p := proofChecker{&digestIssuer{t: t}}
+	v := &resumeVerifier{journal: j, checker: p, seed: true, snapshotID: j.snapshotID}
+	available := true
+	v.nextReplay = func() (journalEntryLine, bool) {
+		more := available
+		available = false
+		return line, more
+	}
+	if err := v.startNextWindow(t.Context()); err != nil || v.prefetch == nil {
+		t.Fatalf("prefetch: %v", err)
+	}
+	<-v.prefetch.done
+	j.current = &line
+	line.Verification.Upload.Digest = base64.StdEncoding.EncodeToString(make([]byte, md5.Size))
+	if match, err := v.metadataMatch(t.Context(), line.SourcePath, line.SnapshotFile); err != nil || match || p.heads != 2 {
+		t.Fatalf("changed proof: match=%v err=%v calls=%d", match, err, p.heads)
 	}
 }

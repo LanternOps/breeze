@@ -278,6 +278,11 @@ describe('isSelfManagedDbContextRoute', () => {
     ['POST', '/api/v1/backup/jobs/run-all'],
     ['POST', '/api/v1/backup/jobs/run-all/'],
     ['post', '/api/v1/backup/jobs/run-all'], // method is case-insensitive
+    // #7947 W8a — bulk cancel: one short transaction per job (runBulkItems),
+    // each of which may send a stop command; the batch must not pin a pooled
+    // connection idle-in-transaction for up to 200 jobs.
+    ['POST', '/api/v1/backup/jobs/bulk'],
+    ['POST', '/api/v1/backup/jobs/bulk/'],
     // On-demand MSSQL / Hyper-V backups create a backup_jobs row and dispatch
     // a backup write whose write session is minted at delivery, on another
     // connection, only for a job that connection can see — so the row must
@@ -309,6 +314,8 @@ describe('isSelfManagedDbContextRoute', () => {
     ['POST', '/api/v1/devices/device-1/patches/install', 'the device install keeps the ambient tx'],
     ['GET', '/api/v1/backup/jobs/run-all/preview', 'read-only preview keeps the ambient tx'],
     ['POST', '/api/v1/backup/jobs/job-1/cancel', 'cancel enqueues nothing'],
+    ['GET', '/api/v1/backup/jobs/bulk', 'only the POST is the bulk cancel'],
+    ['POST', '/api/v1/backup/jobs/bulk/extra', 'deeper path is not the bulk route'],
     ['POST', '/api/v1/backup/jobs/run/device-1/extra', 'deeper path is not the run route'],
     ['POST', '/api/v1/backup/mssql/restore', 'restore sibling keeps the ambient tx'],
     ['POST', '/api/v1/backup/hyperv/restore', 'restore sibling keeps the ambient tx'],
@@ -769,6 +776,23 @@ it('#7347 self-manages the manual automation trigger and software deploy/retry P
     ['POST', '/api/v1/software/deployments/dep-1/cancel'],
     ['GET', '/api/v1/software/deployments/dep-1/results'],
     ['POST', '/api/v1/software/deployments/dep-1/retry/extra'],
+  ]) {
+    expect(isSelfManagedDbContextRoute(method, path), `${method} ${path}`).toBe(false);
+  }
+});
+
+// #13183: the fleet request create writes each organization's deployment in
+// its own short transaction and pushes after each commits; preview and the
+// reads keep the request context.
+it('self-manages POST /software/deployment-requests and no sibling route', () => {
+  for (const path of ['/api/v1/software/deployment-requests', '/api/v1/software/deployment-requests/']) {
+    expect(isSelfManagedDbContextRoute('POST', path), path).toBe(true);
+  }
+  for (const [method, path] of <Array<[string, string]>>[
+    ['POST', '/api/v1/software/deployment-requests/preview'],
+    ['GET', '/api/v1/software/deployment-requests'],
+    ['GET', '/api/v1/software/deployment-requests/66666666-6666-4666-8666-666666666666'],
+    ['POST', '/api/v1/software/deployment-requests/66666666-6666-4666-8666-666666666666'],
   ]) {
     expect(isSelfManagedDbContextRoute(method, path), `${method} ${path}`).toBe(false);
   }

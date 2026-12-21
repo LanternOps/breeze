@@ -3,6 +3,7 @@
  * (BackupJobList) and the device Backup tab (DeviceBackupActiveJobs) so the two
  * compute speed, ETA and stall state the same way (#11027).
  */
+import { formatNumber } from '@/lib/i18n/format';
 import type { TFunction } from 'i18next';
 import type { ActiveBackupJob } from '@breeze/shared';
 
@@ -27,21 +28,24 @@ export type ProgressSample = { bytes: number; at: number };
  */
 export function nextSpeedSample(
   prev: ProgressSample | undefined,
-  job: { transferredSize: number | null; startedAt: string | null },
+  job: { transferredSize: number | null; bytesProcessed?: number | null; startedAt: string | null },
   now: number,
 ): { bps: number | undefined; sample: ProgressSample | undefined } {
-  if (job.transferredSize == null) return { bps: undefined, sample: undefined };
+  // The estimate divides remaining processed bytes by this speed, so measure
+  // the same thing: bytes worked through, not only bytes uploaded.
+  const done = job.bytesProcessed ?? job.transferredSize;
+  if (done == null) return { bps: undefined, sample: undefined };
   let bps: number | undefined;
   if (prev) {
-    if (now > prev.at && job.transferredSize > prev.bytes) {
-      bps = (job.transferredSize - prev.bytes) / ((now - prev.at) / 1000);
+    if (now > prev.at && done > prev.bytes) {
+      bps = (done - prev.bytes) / ((now - prev.at) / 1000);
     }
   } else if (job.startedAt) {
     const elapsedSec = (now - new Date(job.startedAt).getTime()) / 1000;
-    if (elapsedSec > 0) bps = job.transferredSize / elapsedSec;
+    if (elapsedSec > 0) bps = done / elapsedSec;
   }
   if (bps == null || !Number.isFinite(bps) || bps <= 0) bps = undefined;
-  return { bps, sample: { bytes: job.transferredSize, at: now } };
+  return { bps, sample: { bytes: done, at: now } };
 }
 
 export function stallState(
@@ -61,11 +65,11 @@ export function stallState(
 
 /** Null unless there is a positive total, a positive speed and bytes still to go. */
 export function estimateRemainingMs(
-  job: { transferredSize: number | null; totalSize: number | null },
+  job: { transferredSize: number | null; bytesProcessed?: number | null; totalSize: number | null },
   bps: number | undefined,
 ): number | null {
   const total = job.totalSize ?? 0;
-  const done = job.transferredSize ?? 0;
+  const done = job.bytesProcessed ?? job.transferredSize ?? 0;
   if (total <= 0 || bps == null || !(bps > 0) || done >= total) return null;
   return ((total - done) / bps) * 1000;
 }
@@ -78,7 +82,7 @@ export function estimateRemainingMs(
  */
 export function writerWaitRemainingMs(
   job: { status: string; writerWaitUntil?: string | null },
-  now: number,
+  now = Date.now(),
 ): number | null {
   if (job.status !== 'running' || !job.writerWaitUntil) return null;
   const until = Date.parse(job.writerWaitUntil);
@@ -86,9 +90,67 @@ export function writerWaitRemainingMs(
   return until - now;
 }
 
+type CheckPassFields = {
+  bytesProcessed?: number | null;
+  status?: string;
+  transferredSize?: number | null;
+  verifiedSize?: number | null;
+};
+
+export type JobPhaseFields = CheckPassFields & {
+  phase?: string | null;
+  phaseFiles?: number | null;
+  writerWaitUntil?: string | null;
+};
+
+// Only a generic upload report can overlap a check pass. Without a report,
+// keep the legacy phase inference and labels on each surface.
+export function reportedPhase(job: JobPhaseFields) {
+  if (job.phase === 'uploading' && checkPassBytes(job) != null) {
+    return 'checking';
+  }
+  return job.phase;
+}
+
+export function reportedPhaseLabel(phase: string | null | undefined, t: TFunction<'backup'>): string | null {
+  switch (phase) {
+    case 'waiting_for_previous_writer': return t('backup:seedSeries.waiting_for_previous_writer');
+    case 'preparing': return t('backup:seedSeries.preparing');
+    case 'inventorying': return t('backup:seedSeries.inventorying');
+    case 'scanning': return t('backup:deviceBackupTab.activePhase.scanning');
+    case 'checking': return t('backup:seedSeries.checking');
+    case 'recovering': return t('backup:deviceBackupTab.activePhase.checking');
+    case 'uploading': return t('backup:seedJobs.uploading');
+    case 'publishing': return t('backup:seedSeries.publishing');
+    default: return null;
+  }
+}
+
+export function writerWaitLabel(ms: number, t: TFunction<'backup'>): string {
+  return t('backup:seedSeries.waitRemaining', { minutes: Math.ceil(ms / MINUTE_MS) });
+}
+
+export function phaseFileLabel(job: JobPhaseFields, t: TFunction<'backup'>): string | null {
+  if (job.phaseFiles == null) return null;
+  const files = formatNumber(job.phaseFiles);
+  if (job.phase === 'scanning') return t('backup:deviceBackupTab.filesScanned', { files });
+  if (job.phase === 'checking') return t('backup:deviceBackupTab.filesChecked', { files });
+  return null;
+}
+
+export function phaseWithWait(job: JobPhaseFields, t: TFunction<'backup'>): string | null {
+  const label = reportedPhaseLabel(reportedPhase(job), t);
+  const count = phaseFileLabel(job, t);
+  if (count) return count;
+  if (job.phase !== 'waiting_for_previous_writer') return label;
+  const wait = writerWaitRemainingMs({ status: 'running', writerWaitUntil: job.writerWaitUntil });
+  return wait == null ? label : `${label} · ${writerWaitLabel(wait, t)}`;
+}
+
 export type ActivePhase =
   | 'waiting_for_device'
   | 'queued_on_device'
+  | 'waiting_for_previous_writer'
   | 'waiting_for_previous_run'
   | 'checking'
   | 'resuming'
@@ -97,7 +159,7 @@ export type ActivePhase =
 
 /**
  * The phase worth showing, derived from columns that already exist (plan
- * Design 4): the agent's own phase is not persisted.
+ * Design 4): the writer wait is reported directly when available.
  */
 /**
  * Bytes a running job has checked of the data it already uploaded, while it
@@ -106,12 +168,8 @@ export type ActivePhase =
  * uploaded file before its first upload; transferredSize stays 0 for those
  * hours, so a "0 B processed" reading would say the run is doing nothing.
  */
-export function checkPassBytes(job: {
-  status: string;
-  transferredSize?: number | null;
-  verifiedSize?: number | null;
-}): number | null {
-  if (job.status !== 'running' || job.transferredSize) return null;
+export function checkPassBytes(job: CheckPassFields): number | null {
+  if (job.status !== 'running' || job.transferredSize || job.bytesProcessed) return null;
   const checked = job.verifiedSize ?? 0;
   return checked > 0 ? checked : null;
 }
@@ -119,7 +177,7 @@ export function checkPassBytes(job: {
 export function deriveActivePhase(
   job: Pick<
     ActiveBackupJob,
-    'status' | 'lastKeepaliveAt' | 'resumedAt' | 'transferredSize' | 'totalSize' | 'writerWaitUntil' | 'verifiedSize'
+    'status' | 'lastKeepaliveAt' | 'resumedAt' | 'transferredSize' | 'totalSize' | 'writerWaitUntil' | 'writerPhase' | 'verifiedSize' | 'bytesProcessed'
   >,
   now: number = Date.now(),
 ): ActivePhase {
@@ -128,9 +186,10 @@ export function deriveActivePhase(
     // another backup first (one mode at a time per device, #11012).
     return job.lastKeepaliveAt ? 'queued_on_device' : 'waiting_for_device';
   }
+  if (job.writerPhase === 'waiting_for_previous_writer') return job.writerPhase;
   if (writerWaitRemainingMs(job, now) != null) return 'waiting_for_previous_run';
   if (checkPassBytes(job) != null) return 'checking';
-  if (job.resumedAt && !job.transferredSize) return 'resuming';
+  if (job.resumedAt && !(job.bytesProcessed ?? job.transferredSize)) return 'resuming';
   if (!((job.totalSize ?? 0) > 0)) return 'scanning';
   return 'backing_up';
 }

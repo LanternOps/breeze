@@ -551,10 +551,6 @@
         "title": "Zu viele Geräte",
         "line": "Dieser Auftrag zielt auf mehr als 400 Geräte; ein Ablaufschritt führt höchstens 500 aus."
       },
-      "partner_wide_group_target": {
-        "title": "Auftrag für alle Organisationen zielt auf Gruppen",
-        "line": "Organisationsübergreifende Abläufe können noch keine Gerätegruppen als Ziel haben, daher kann dieser Auftrag nicht zu einem Ablauf werden."
-      },
       "run_as_elevated": {
         "title": "Läuft mit erhöhten Rechten",
         "line": "Ein verschobenes Skript läuft nie mit erhöhten Rechten, ohne dass jemand zusieht."
@@ -861,7 +857,8 @@
         "unset": "Es sind keine Geräte ausgewählt. Wählen Sie vor dem Speichern aus, wo die Aktionen ausgeführt werden.",
         "choose": "Wählen Sie, auf welchen Geräten die Aktionen laufen. „Alle Geräte“ ist nur der Ausgangspunkt.",
         "keep": "Alle Geräte verwenden",
-        "partnerWide": "Ein Ablauf für alle Organisationen kann alle Geräte oder einen Filter ansprechen, aber keine bestimmten Geräte oder Gruppen."
+        "partnerWide": "Ein Ablauf für alle Organisationen kann alle Geräte, eine Gerätegruppe für alle Organisationen oder einen Filter ansprechen. Bestimmte Geräte oder Gruppen einer einzelnen Organisation kann er nicht ansprechen.",
+        "groupUnavailable": "Eine ausgewählte Gerätegruppe ist für diesen Ablauf nicht verfügbar. Entfernen Sie das Häkchen, um sie zu entfernen."
       },
       "actions": {
         "title": "Aktionen",

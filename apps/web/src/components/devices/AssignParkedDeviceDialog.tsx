@@ -58,6 +58,12 @@ export interface AssignParkedDeviceDialogProps {
    * (#8318 §8): reads the device's reattach candidates when the dialog opens.
    */
   offerReattach?: boolean;
+  /**
+   * False for a technician (#8318 §9): a hint-only reattach of a device a
+   * deploy key parked needs a full partner admin (§9.3), so the reattach form
+   * says so instead of offering a request the server refuses.
+   */
+  fullAdmin?: boolean;
 }
 
 type Phase = 'form' | 'stepUp' | 'done';
@@ -83,6 +89,7 @@ export default function AssignParkedDeviceDialog({
   onClose,
   onCompleted,
   offerReattach = false,
+  fullAdmin = true,
 }: AssignParkedDeviceDialogProps) {
   const { t } = useTranslation('devices');
   const stableT = useStableT(t);
@@ -125,6 +132,17 @@ export default function AssignParkedDeviceDialog({
   const reattach = useReinstallCandidates(open && offerReattach && !bulk && single ? single.id : null);
 
   const { tier, ensureTier, resetTier } = useReauthTier(passkeyCount, mfaMethod, totpEnrolled);
+
+  // Our words for the refusals a person can act on. A technician's
+  // destination outside their orgs, and technician triage turned off while
+  // the dialog was open (#8318 §9), come from the same routes.
+  const assignRefusal = (refusalCode: string | undefined): string | undefined => {
+    if (refusalCode === 'STEP_UP_REQUIRED') return t('assignParkedDialog.stepUpIntro');
+    if (refusalCode === 'TARGET_ORG_ACCESS_DENIED' || refusalCode === 'PARTNER_WIDE_WRITE_DENIED') {
+      return t(/* i18n-dynamic */ `assignParkedDialog.refusals.${refusalCode}`);
+    }
+    return undefined;
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -210,7 +228,7 @@ export default function AssignParkedDeviceDialog({
             body: JSON.stringify(parkedBulkAssignRequestBody(resources, stepUpGrant)),
           }),
           errorFallback: t('assignParkedDialog.genericError'),
-          friendly: (c) => (c === 'STEP_UP_REQUIRED' ? t('assignParkedDialog.stepUpIntro') : undefined),
+          friendly: assignRefusal,
           successMessage: (d) => t('assignParkedDialog.bulkSummary', {
             ok: d.results.filter((r) => r.ok).length,
             total: d.results.length,
@@ -227,7 +245,7 @@ export default function AssignParkedDeviceDialog({
           body: JSON.stringify(parkedAssignRequestBody(resources[0]!, { stepUpGrant, acceptIdentityCollision: acceptCollision })),
         }),
         errorFallback: t('assignParkedDialog.genericError'),
-        friendly: (c) => (c === 'STEP_UP_REQUIRED' ? t('assignParkedDialog.stepUpIntro') : undefined),
+        friendly: assignRefusal,
         successMessage: t('assignParkedDialog.successSingle', { hostname: single?.hostname ?? '', orgName }),
       });
       onCompleted();
@@ -375,6 +393,12 @@ export default function AssignParkedDeviceDialog({
           // re-enrolled target arrives with a new version and restarts it).
           onConflict={() => { void reattach.reload(); }}
           onBusyChange={setReattachBusy}
+          // A parked source counts as key-parked here: a deploy key is the only
+          // way into the holding area, and §9.3 also counts a parked device with
+          // no `enrolled` ledger row. The server reads the ledger and decides; if
+          // the two ever differ, this only hides a submit the server would allow,
+          // never the reverse.
+          fullAdminRequiredForHint={!fullAdmin}
         />
       ) : (
       <>

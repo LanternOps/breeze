@@ -30,6 +30,13 @@ describe('isBackupFullRunReason', () => {
 });
 
 describe('deriveBackupJobDataAccounting', () => {
+  it('uses the reported transfer for a resumed run and keeps logical progress separate', () => {
+    expect(deriveBackupJobDataAccounting(row({ transferredSize: 0, uploadCountReported: true })))
+      .toMatchObject({ uploadedBytes: 0, protectedBytes: 1000, reusedBytes: 900 });
+    expect(deriveBackupJobDataAccounting(row({ status: 'running', transferredSize: 18, bytesProcessed: 950 })))
+      .toMatchObject({ processedBytes: 950 });
+  });
+
   it('completed incremental', () => {
     expect(deriveBackupJobDataAccounting(row())).toEqual({
       protectedBytes: 1000,

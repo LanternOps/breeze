@@ -206,6 +206,7 @@ const ALLOWED_WITHOUT_CAPABILITY_CHECK: Record<string, string> = {
   // MFA + a resource-bound ai_script_lane_grant step-up.
   'routes/ai/scriptPolicy.ts': 'org GRANT writes only (org_id always set); partner ceiling gated at routes/partnerAiScriptPolicy.ts — canManagePartnerWidePolicies on the PUT',
   'routes/ai/dataPolicy.ts': 'org override writes only (org_id always set); partner default gated at routes/partnerAiDataPolicy.ts — canManagePartnerWidePolicies on the PUT',
+  'services/softwareInventoryDefaultLists.ts': 'the Default Allowlist / Default Blocklist write (#7947): rows are selected and created with orgId = the one organization the caller resolved (resolveOrgId), never org_id NULL, so it can never create or modify a partner-wide row',
   'services/softwareInventoryPolicy.ts': 'software_policies/configurationPolicies writes here (lifted from routes/softwareInventory.ts) are always org-scoped — resolveOrgId always resolves a concrete org id, so these writes can never create or modify a partner-wide (org_id NULL) row; the site-restricted-user gap is closed separately by canMutateOrgWideGovernance in the route (an AI caller must apply the same gate)',
 
   // ==========================================================================
@@ -250,6 +251,8 @@ const ALLOWED_WITHOUT_CAPABILITY_CHECK: Record<string, string> = {
   'services/pendingEmail.ts': 'pending-email state and auth epochs for the acting user only',
   'services/recoveryCodeAuth.ts': 'atomically consumes one recovery code belonging to the authenticating user',
 
+  'routes/userDashboardGroups.ts':
+    "writes only the caller's OWN users row (id = auth.user.id in every UPDATE), one dashboard-preference key; never partner-wide config",
   'routes/userListPreferences.ts':
     "writes only the caller's OWN users row (id = auth.user.id in both UPDATEs), one display-preference key; never partner-wide config",
   // --- cross-user credential / account-lifecycle writes on `users` ----------

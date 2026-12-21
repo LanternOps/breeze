@@ -1366,6 +1366,8 @@
         "rebootNever": "Never restart",
         "scheduleHelp": "A run starts only inside its window. A device that misses its night tries again on each catch-up night.",
         "rebootNeverHelp": "Without a restart Breeze controls, BIOS and firmware updates are skipped.",
+        "restartNeverVendorRestartsItself": "{{vendor}} updates are not run with this choice. The {{vendor}} tool restarts a device by itself when nobody is signed in.",
+        "restartOvernightVendorRestartsItself": "{{vendor}} updates restart the device inside the window. When nobody is signed in, the {{vendor}} tool restarts it within a few minutes of the install, without the countdown.",
         "weeks": {
           "first": "First",
           "second": "Second",
@@ -1606,6 +1608,22 @@
       "brokenGroup": {
         "intro": "The group \"{{group}}\" selects no devices to run on until it is fixed.",
         "otherFeatures": "The policy's other features still apply through this group."
+      },
+      "roleOsOnGroupHint": "Add role or OS to the group's rule instead.",
+      "preview": {
+        "devices_one": "{{count}} device you can see",
+        "devices_other": "{{count}} devices you can see",
+        "inOrganization": "in {{organization}}",
+        "unavailable": "Count unavailable",
+        "evaluating": "Evaluating",
+        "admitted_one": "Features that run on the device apply to the {{count}} admitted device",
+        "admitted_other": "Features that run on the device apply to the {{count}} admitted devices",
+        "admittedInGroup_one": "Features that run on the device apply to the {{count}} admitted device in this group",
+        "admittedInGroup_other": "Features that run on the device apply to the {{count}} admitted devices in this group",
+        "admittedUnknown": "Features that run on the device apply only to admitted devices",
+        "removalProposed_one": "{{count}} device proposed for removal still applies",
+        "removalProposed_other": "{{count}} devices proposed for removal still apply",
+        "differsFromReach": "Counts the devices the Devices list shows. Policy reach also counts decommissioned devices and admitted devices the rule no longer matches, and detect-only monitors use stored members."
       }
     },
     "targetPicker": {
@@ -1618,7 +1636,11 @@
       "changeOrganization": "Change organization",
       "chooseOrganizationFirst": "Choose the organization first.",
       "lockedOrganizationHint": "An org-managed policy applies only within its own organization.",
-      "mspGroupsHeading": "Device groups across organizations"
+      "mspGroupsHeading": "Device groups across organizations",
+      "createPartnerGroup": "New partner-wide group",
+      "createGroupInOrganization": "New group in {{organization}}",
+      "createGroupSavedNote": "The group is saved under Devices > Groups, even if you do not apply it here.",
+      "groupPrecedence": "A device group assignment outranks site and organization assignments, including other policies' assignments, for the features this policy sets. Between two groups, the lower priority number wins."
     },
     "reachCount": {
       "devices_one": "{{count}} device",
@@ -2283,6 +2305,9 @@
       "dryRunUnassigned": "0 devices — usually because this policy is not assigned to any device yet, but a fully compliant fleet or an empty site allowlist also reads as 0",
       "manageAssignments": "Manage configuration policy assignments",
       "gracePeriodHelp": "Applied on the next compliance pass",
+      "permittedOnly": "Permitted, not required",
+      "permittedOnlyHelp": "Allowed where installed, never reported missing or installed.",
+      "permittedOnlyCleared": "Permitted, not required applies only to allowlist rules, so it was cleared.",
       "scope": "Scope",
       "allOrganizations": "All organizations",
       "partnerWideTemplate": "(partner-wide template)",
@@ -2395,6 +2420,7 @@
     },
     "softwareInventory": {
       "allowed": "Allowed",
+      "allowedRequired": "Allowed, required",
       "blocked": "Blocked",
       "audit": "Audit",
       "noPolicy": "No Policy",
@@ -2408,6 +2434,7 @@
       "devices": "Devices",
       "versions": "Versions",
       "policyStatus": "Policy Status",
+      "firstSeen": "First Seen",
       "loadingSoftwareInventory": "Loading software inventory...",
       "noSoftwareDataCollectedYet": "No software data collected yet",
       "softwareInventoryIsCollectedAutomaticallyFromEnrolled": "Software inventory is collected automatically from enrolled devices every 15 minutes.",
@@ -2428,7 +2455,32 @@
       "policyWouldNotApplySameMode": "\"{{policy}}\" would apply to no devices in this organization, so nothing was changed. Each device follows one software policy, and {{winners}} wins on every device. Add the title to {{winner}} in Software Policies instead.",
       "theWinningConfigPolicy": "the winning configuration policy",
       "nowOverridesPolicies": "\"{{policy}}\" now takes precedence over {{names}} on this organization's devices.",
-      "defaultListNotLinked": "\"{{policy}}\" was saved, but it was not linked to this organization's default configuration policy: {{reason}}"
+      "defaultListNotLinked": "\"{{policy}}\" was saved, but it was not linked to this organization's default configuration policy: {{reason}}",
+      "addedToAllowlist": "\"{{name}}\" added to allowlist",
+      "addedToBlocklist": "\"{{name}}\" added to blocklist",
+      "statusCleared": "\"{{name}}\" policy status cleared",
+      "chooseOrganizationToChange": "Choose an organization to change its software lists",
+      "filterByName": "Filter this list by software name...",
+      "tableLabel": "Software titles",
+      "bulk": {
+        "codeNotFound": "not in this organization's inventory",
+        "codeGovernedByOtherPolicy": "still governed by another software policy",
+        "codeMovedFromOtherList": "taken off the other default list",
+        "governedDetail": "{{formatted}} still governed by another software policy",
+        "movedDetail": "{{formatted}} taken off \"{{policy}}\"",
+        "resolveFailed": "The matching titles could not be counted. Try again.",
+        "confirmApproveTitle": "Approve the matching titles?",
+        "confirmDenyTitle": "Deny the matching titles?",
+        "confirmClearTitle": "Clear the status of the matching titles?",
+        "organization": "Organization: {{name}}",
+        "toChange": "Titles to change: {{formatted}}",
+        "alreadyApplied": "Already set that way, skipped: {{formatted}}",
+        "excluded": "Unticked, skipped: {{formatted}}",
+        "noneToChange": "No matching title would change.",
+        "approveMeaning": "Approved titles are permitted where they are installed and required nowhere.",
+        "nothingToClear": "Only an allowed or blocked title has a status to clear.",
+        "savedNoSummary": "Saved. The summary of the changes could not be shown."
+      }
     },
     "softwareInventoryView": {
       "failedToFetchSoftwareInventory": "Failed to fetch software inventory",
@@ -2609,6 +2661,52 @@
       "anotherPolicy": "another software policy",
       "partnerWide": "partner-wide {{name}}",
       "unavailable": "Coverage unavailable"
+    },
+    "fleetDeployment": {
+      "context": "Deploying to partner-wide groups across all organizations",
+      "packageNote": "A fleet deployment installs a package that belongs to your partner account. Packages that belong to one organization are not listed here.",
+      "targetsNote": "Choose partner-wide device groups. Each organization with devices in them gets its own deployment. One request reaches at most {{max}} devices.",
+      "policyHint": {
+        "text": "Need the software to stay installed, including on devices that join later? Use a software policy instead.",
+        "link": "Open software policies"
+      },
+      "organizationCount_one": "{{count}} organization",
+      "organizationCount_other": "{{count}} organizations",
+      "review": {
+        "title": "Reach",
+        "loading": "Checking what this request would reach…",
+        "failed": "Could not check what this request would reach. Go back and try again."
+      },
+      "outcome": {
+        "title": "Fleet deployment request",
+        "titleNone": "No organization got a deployment",
+        "created": "Created",
+        "existing": "Already created",
+        "failed": "Created, push failed",
+        "notCreated": "Not created",
+        "retry": "Retry organizations not created",
+        "viewRequest": "View request",
+        "startNew": "Start new deployment"
+      },
+      "submit": {
+        "started_one": "Fleet deployment started in {{count}} organization",
+        "started_other": "Fleet deployment started in {{count}} organizations",
+        "unavailable": "Fleet deployments are unavailable right now. Nothing was sent twice; try again in a moment."
+      },
+      "list": {
+        "requestsFound": "fleet requests found",
+        "organizations": "Organizations",
+        "devices": "Devices",
+        "noRequests": "No fleet requests yet",
+        "chip": "Fleet request",
+        "chipTooltip": "Part of a fleet request. Open it to see every organization."
+      },
+      "request": {
+        "title": "Fleet request",
+        "loading": "Loading fleet request…",
+        "loadFailed": "Could not load this fleet request.",
+        "notFound": "This fleet request was not found."
+      }
     }
   }
 }

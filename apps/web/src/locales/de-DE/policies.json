@@ -1366,6 +1366,8 @@
         "rebootNever": "Nie neu starten",
         "scheduleHelp": "Ein Lauf beginnt nur innerhalb seines Fensters. Ein Gerät, das seine Nacht verpasst, versucht es in jeder Nachholnacht erneut.",
         "rebootNeverHelp": "Ohne einen von Breeze gesteuerten Neustart werden BIOS- und Firmware-Updates übersprungen.",
+        "restartNeverVendorRestartsItself": "{{vendor}}-Updates werden bei dieser Auswahl nicht ausgeführt. Das {{vendor}}-Tool startet ein Gerät selbst neu, wenn niemand angemeldet ist.",
+        "restartOvernightVendorRestartsItself": "{{vendor}}-Updates starten das Gerät innerhalb des Fensters neu. Wenn niemand angemeldet ist, startet das {{vendor}}-Tool es wenige Minuten nach der Installation selbst neu, ohne den Countdown.",
         "weeks": {
           "first": "Erste",
           "second": "Zweite",
@@ -1606,6 +1608,22 @@
       "brokenGroup": {
         "intro": "Die Gruppe \"{{group}}\" wählt keine Geräte zur Ausführung aus, bis sie korrigiert ist.",
         "otherFeatures": "Die übrigen Funktionen der Richtlinie gelten über diese Gruppe weiterhin."
+      },
+      "roleOsOnGroupHint": "Fügen Sie stattdessen Rolle oder Betriebssystem zur Regel der Gruppe hinzu.",
+      "preview": {
+        "devices_one": "{{count}} Gerät, das Sie sehen können",
+        "devices_other": "{{count}} Geräte, die Sie sehen können",
+        "inOrganization": "in {{organization}}",
+        "unavailable": "Anzahl nicht verfügbar",
+        "evaluating": "Wird ausgewertet",
+        "admitted_one": "Funktionen, die auf dem Gerät ausgeführt werden, gelten für das {{count}} zugelassene Gerät",
+        "admitted_other": "Funktionen, die auf dem Gerät ausgeführt werden, gelten für die {{count}} zugelassenen Geräte",
+        "admittedInGroup_one": "Funktionen, die auf dem Gerät ausgeführt werden, gelten für das {{count}} zugelassene Gerät in dieser Gruppe",
+        "admittedInGroup_other": "Funktionen, die auf dem Gerät ausgeführt werden, gelten für die {{count}} zugelassenen Geräte in dieser Gruppe",
+        "admittedUnknown": "Funktionen, die auf dem Gerät ausgeführt werden, gelten nur für zugelassene Geräte",
+        "removalProposed_one": "{{count}} zur Entfernung vorgeschlagenes Gerät gilt weiterhin",
+        "removalProposed_other": "{{count}} zur Entfernung vorgeschlagene Geräte gelten weiterhin",
+        "differsFromReach": "Zählt die Geräte, die die Geräteliste anzeigt. Die Reichweite der Richtlinie zählt außerdem außer Betrieb genommene Geräte und zugelassene Geräte, auf die die Regel nicht mehr zutrifft, und Überwachungen, die nur erkennen, verwenden gespeicherte Mitglieder."
       }
     },
     "targetPicker": {
@@ -1618,7 +1636,11 @@
       "changeOrganization": "Organisation ändern",
       "chooseOrganizationFirst": "Wählen Sie zuerst die Organisation aus.",
       "lockedOrganizationHint": "Eine von der Organisation verwaltete Richtlinie gilt nur innerhalb ihrer eigenen Organisation.",
-      "mspGroupsHeading": "Gerätegruppen organisationsübergreifend"
+      "mspGroupsHeading": "Gerätegruppen organisationsübergreifend",
+      "createPartnerGroup": "Neue partnerweite Gruppe",
+      "createGroupInOrganization": "Neue Gruppe in {{organization}}",
+      "createGroupSavedNote": "Die Gruppe wird unter Geräte > Gruppen gespeichert, auch wenn Sie sie hier nicht anwenden.",
+      "groupPrecedence": "Eine Gerätegruppen-Zuweisung hat Vorrang vor Standort- und Organisationszuweisungen, auch vor Zuweisungen anderer Richtlinien, für die Funktionen, die diese Richtlinie festlegt. Zwischen zwei Gruppen gewinnt die niedrigere Prioritätsnummer."
     },
     "reachCount": {
       "devices_one": "{{count}} Gerät",
@@ -2283,6 +2305,9 @@
       "dryRunUnassigned": "0 Geräte — meist, weil diese Richtlinie noch keinem Gerät zugewiesen ist; eine vollständig konforme Flotte oder eine leere Standort-Freigabeliste ergibt ebenfalls 0",
       "manageAssignments": "Zuweisungen von Konfigurationsrichtlinien verwalten",
       "gracePeriodHelp": "Wird beim nächsten Konformitätsprüflauf angewendet",
+      "permittedOnly": "Erlaubt, nicht erforderlich",
+      "permittedOnlyHelp": "Erlaubt, wo installiert, wird nie als fehlend gemeldet oder installiert.",
+      "permittedOnlyCleared": "„Erlaubt, nicht erforderlich“ gilt nur für Allowlist-Regeln und wurde daher zurückgesetzt.",
       "scope": "Umfang",
       "allOrganizations": "Alle Organisationen",
       "partnerWideTemplate": "(partnerweite Vorlage)",
@@ -2395,6 +2420,7 @@
     },
     "softwareInventory": {
       "allowed": "Erlaubt",
+      "allowedRequired": "Erlaubt, erforderlich",
       "blocked": "Blockiert",
       "audit": "Prüfung",
       "noPolicy": "Keine Richtlinie",
@@ -2408,6 +2434,7 @@
       "devices": "Geräte",
       "versions": "Versionen",
       "policyStatus": "Richtlinienstatus",
+      "firstSeen": "Erstmals gesehen",
       "loadingSoftwareInventory": "Softwareinventar wird geladen...",
       "noSoftwareDataCollectedYet": "Es wurden noch keine Softwaredaten erfasst",
       "softwareInventoryIsCollectedAutomaticallyFromEnrolled": "Der Softwarebestand wird automatisch alle 15 Minuten von den registrierten Geräten erfasst.",
@@ -2428,7 +2455,32 @@
       "policyWouldNotApplySameMode": "„{{policy}}“ würde für kein Gerät in dieser Organisation gelten, daher wurde nichts geändert. Jedes Gerät folgt genau einer Softwarerichtlinie, und auf allen Geräten gilt {{winners}}. Fügen Sie den Titel stattdessen unter „Softwarerichtlinien“ zu {{winner}} hinzu.",
       "theWinningConfigPolicy": "die geltende Konfigurationsrichtlinie",
       "nowOverridesPolicies": "„{{policy}}“ hat auf den Geräten dieser Organisation jetzt Vorrang vor {{names}}.",
-      "defaultListNotLinked": "„{{policy}}“ wurde gespeichert, aber nicht mit der Standard-Konfigurationsrichtlinie dieser Organisation verknüpft: {{reason}}"
+      "defaultListNotLinked": "„{{policy}}“ wurde gespeichert, aber nicht mit der Standard-Konfigurationsrichtlinie dieser Organisation verknüpft: {{reason}}",
+      "addedToAllowlist": "„{{name}}“ zur Positivliste hinzugefügt",
+      "addedToBlocklist": "„{{name}}“ zur Sperrliste hinzugefügt",
+      "statusCleared": "Richtlinienstatus von „{{name}}“ zurückgesetzt",
+      "chooseOrganizationToChange": "Wählen Sie eine Organisation, um ihre Softwarelisten zu ändern",
+      "filterByName": "Diese Liste nach Softwarename filtern...",
+      "tableLabel": "Softwaretitel",
+      "bulk": {
+        "codeNotFound": "nicht im Inventar dieser Organisation",
+        "codeGovernedByOtherPolicy": "weiterhin durch eine andere Softwarerichtlinie geregelt",
+        "codeMovedFromOtherList": "von der anderen Standardliste entfernt",
+        "governedDetail": "{{formatted}} weiterhin durch eine andere Softwarerichtlinie geregelt",
+        "movedDetail": "{{formatted}} von „{{policy}}“ entfernt",
+        "resolveFailed": "Die passenden Titel konnten nicht gezählt werden. Versuchen Sie es erneut.",
+        "confirmApproveTitle": "Passende Titel genehmigen?",
+        "confirmDenyTitle": "Passende Titel ablehnen?",
+        "confirmClearTitle": "Status der passenden Titel zurücksetzen?",
+        "organization": "Organisation: {{name}}",
+        "toChange": "Zu ändernde Titel: {{formatted}}",
+        "alreadyApplied": "Bereits so eingestellt, übersprungen: {{formatted}}",
+        "excluded": "Abgewählt, übersprungen: {{formatted}}",
+        "noneToChange": "Kein passender Titel würde sich ändern.",
+        "approveMeaning": "Genehmigte Titel sind dort erlaubt, wo sie installiert sind, und nirgends erforderlich.",
+        "nothingToClear": "Nur ein erlaubter oder blockierter Titel hat einen Status, der zurückgesetzt werden kann.",
+        "savedNoSummary": "Gespeichert. Die Zusammenfassung der Änderungen konnte nicht angezeigt werden."
+      }
     },
     "softwareInventoryView": {
       "failedToFetchSoftwareInventory": "Das Abrufen des Softwareinventars ist fehlgeschlagen",
@@ -2609,6 +2661,52 @@
       "anotherPolicy": "eine andere Softwarerichtlinie",
       "partnerWide": "partnerweite Richtlinie {{name}}",
       "unavailable": "Abdeckung nicht verfügbar"
+    },
+    "fleetDeployment": {
+      "context": "Bereitstellung an partnerweite Gruppen in allen Organisationen",
+      "packageNote": "Eine Flottenbereitstellung installiert ein Paket, das zu Ihrem Partnerkonto gehört. Pakete einzelner Organisationen werden hier nicht angezeigt.",
+      "targetsNote": "Wählen Sie partnerweite Gerätegruppen. Jede Organisation mit Geräten in diesen Gruppen erhält eine eigene Bereitstellung. Eine Anfrage erreicht höchstens {{max}} Geräte.",
+      "policyHint": {
+        "text": "Soll die Software dauerhaft installiert bleiben, auch auf später hinzukommenden Geräten? Verwenden Sie stattdessen eine Software-Richtlinie.",
+        "link": "Software-Richtlinien öffnen"
+      },
+      "organizationCount_one": "{{count}} Organisation",
+      "organizationCount_other": "{{count}} Organisationen",
+      "review": {
+        "title": "Reichweite",
+        "loading": "Prüfe, was diese Anfrage erreichen würde…",
+        "failed": "Die Reichweite dieser Anfrage konnte nicht geprüft werden. Gehen Sie zurück und versuchen Sie es erneut."
+      },
+      "outcome": {
+        "title": "Flottenbereitstellungsanfrage",
+        "titleNone": "Keine Organisation hat eine Bereitstellung erhalten",
+        "created": "Erstellt",
+        "existing": "Bereits erstellt",
+        "failed": "Erstellt, Auslösung fehlgeschlagen",
+        "notCreated": "Nicht erstellt",
+        "retry": "Nicht erstellte Organisationen erneut versuchen",
+        "viewRequest": "Anfrage anzeigen",
+        "startNew": "Neue Bereitstellung starten"
+      },
+      "submit": {
+        "started_one": "Flottenbereitstellung in {{count}} Organisation gestartet",
+        "started_other": "Flottenbereitstellung in {{count}} Organisationen gestartet",
+        "unavailable": "Flottenbereitstellungen sind derzeit nicht verfügbar. Nichts wurde doppelt gesendet; versuchen Sie es gleich erneut."
+      },
+      "list": {
+        "requestsFound": "Flottenanfragen gefunden",
+        "organizations": "Organisationen",
+        "devices": "Geräte",
+        "noRequests": "Noch keine Flottenanfragen",
+        "chip": "Flottenanfrage",
+        "chipTooltip": "Teil einer Flottenanfrage. Öffnen Sie sie, um alle Organisationen zu sehen."
+      },
+      "request": {
+        "title": "Flottenanfrage",
+        "loading": "Flottenanfrage wird geladen…",
+        "loadFailed": "Diese Flottenanfrage konnte nicht geladen werden.",
+        "notFound": "Diese Flottenanfrage wurde nicht gefunden."
+      }
     }
   }
 }

@@ -241,11 +241,11 @@ describe('resolveFleetSelection', () => {
 
   it('a fleetFilter selector resolves in the run org at the cap, and no other resolver is consulted', async () => {
     await select(SELECTORS.fleetFilter!(3), { maxTargets: 10 });
-    expect(m.filterOnce).toHaveBeenCalledExactlyOnceWith({ orgId: ORG, partnerId: PARTNER }, FILTER, 10);
+    expect(m.filterOnce).toHaveBeenCalledExactlyOnceWith({ orgId: ORG, partnerId: PARTNER }, FILTER, 10, { orgId: ORG, partnerId: PARTNER });
     expect(m.resolve).not.toHaveBeenCalled();
     expect(m.inRunOrg).not.toHaveBeenCalled();
     await select(SELECTORS.fleetFilter!(3));
-    expect(m.filterOnce).toHaveBeenLastCalledWith(expect.anything(), FILTER, FLEET_MAX_TARGETS);
+    expect(m.filterOnce).toHaveBeenLastCalledWith(expect.anything(), FILTER, FLEET_MAX_TARGETS, expect.anything());
   });
 
   it('requested equals found for a fleetFilter set, sorted', async () => {

@@ -29,6 +29,12 @@
   },
   "seedSeries": {
     "title": "İlk yedekleme",
+    "waiting_for_previous_writer": "Önceki yedekleme oturumunun sona ermesi bekleniyor",
+    "preparing": "Önceki yedeklemenin dosya listesi indiriliyor",
+    "checking": "Dosyalar denetleniyor",
+    "publishing": "Yedek yayımlanıyor",
+    "recalculating": "{{size}} yedeklendi (yeniden hesaplanıyor)",
+    "waitRemaining": "en fazla {{minutes}} dk. kaldı",
     "inventorying": "Dosya envanteri çıkarılıyor",
     "seeding": "Dosyalar yedekleniyor",
     "reconciling": "Değişiklikler denetleniyor",
@@ -103,6 +109,19 @@
     "noBackupJobsMatchYourFilters": "Filtrelerinizle eşleşen yedekleme işi yok.",
     "cancel": "İptal",
     "stop": "Durdur",
+    "failedToCancelJob": "İş iptal edilemedi",
+    "notStoppable": "Yalnızca sıradaki ve çalışan işler durdurulabilir",
+    "viewDetails": "Ayrıntıları göster",
+    "stopManyTitle": "{{count}} yedekleme işi durdurulsun mu?",
+    "stopManyMessage": "Sıradaki veya çalışan {{count}} yedekleme işi durdurulacak. Zaten bitmiş işler olduğu gibi kalır.",
+    "jobDetailsTitle": "{{device}} üzerindeki yedekleme işi",
+    "bulkCode": {
+      "notFound": "İş bulunamadı",
+      "siteDenied": "Cihazın sitesine erişim yok",
+      "notCancelable": "Zaten bitti",
+      "stopSignalNotSent": "Durdurma cihaza gönderilmedi",
+      "stopSignalNotSentCount": "{{count}} iş cihaza ulaşmadan durduruldu; cihaz hâlâ yükleme yapıyor olabilir"
+    },
     "stalled": "Durdu",
     "stalledTooltip": "{{minutes}} dakika boyunca veri alınmadı",
     "filesProgress": "{{done}} / {{total}} dosyalar",
@@ -300,6 +319,8 @@
     "standard": "Standart",
     "restorePointCount_one": "{{count}} geri yükleme noktası",
     "restorePointCount_other": "{{count}} geri yükleme noktaları",
+    "filesScanned": "Taranan dosyalar: {{files}}",
+    "filesChecked": "Kontrol edilen dosyalar: {{files}}",
     "activePhase": {
       "waiting_for_device": "Cihaza gönderildi, başlaması bekleniyor",
       "queued_on_device": "Bu cihazdaki başka bir yedeklemenin bitmesi bekleniyor",
@@ -1407,7 +1428,7 @@
       "hint": "Yükleme oturumu çalıştırma bitmeden sona erdi. Sonraki çalıştırma, bunun kaldığı yerden devam eder."
     },
     "helper_stopped": {
-      "hint": "Cihazdaki yedekleme işlemi çalıştırmanın ortasında durduruldu; bu genellikle cihazın uyku moduna geçmesi, yeniden başlaması veya kapanması nedeniyle olur. Yedekleme penceresi boyunca cihazı uyanık ve açık tutun."
+      "hint": "Yedekleme yardımcısıyla oturum erken sona erdi. Cihazın uyku moduna geçip geçmediğini, yeniden başlatılıp başlatılmadığını veya kapanıp kapanmadığını kontrol edin. Yedekleme süresince cihazı açık ve uyanık tutun ve yedeklemeyi yeniden çalıştırın."
     },
     "agent_restarted": {
       "label": "Aracının yeniden başlatılmasıyla kesildi",

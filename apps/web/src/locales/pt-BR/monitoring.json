@@ -36,6 +36,15 @@
       "toggle": "Falha ao atualizar o monitor"
     },
     "deleteConfirm": "Excluir o monitor {{name}}? A regra de alerta e a automação de resposta dele também serão removidas.",
+    "bulk": {
+      "codeNotFound": "Não existe mais ou está fora de alcance",
+      "codeOwnershipForbidden": "Seu acesso não permite alterá-lo",
+      "codeHasDependents": "Ainda está em uso",
+      "codeValidationFailed": "As configurações salvas não são mais válidas",
+      "deleteConfirm": "Excluir {{formatted}} monitores? As regras de alerta e automações de resposta deles também são removidas.",
+      "deleteConfirm_one": "Excluir {{formatted}} monitor? A regra de alerta e a automação de resposta dele também são removidas.",
+      "deleteConfirm_other": "Excluir {{formatted}} monitores? As regras de alerta e automações de resposta deles também são removidas."
+    },
     "builtIn": "Integrado",
     "builtInHint": "Provisionado pelo Breeze. Edite os limites, desative ou exclua — ele não voltará.",
     "recommended": {

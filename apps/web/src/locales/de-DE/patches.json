@@ -844,7 +844,9 @@
       "removesAppNoCount": "Hat die App nach einem Update entfernt",
       "failsToInstallNoCount": "Installation fehlgeschlagen",
       "heldBy": "Gesperrt von {{name}}",
-      "heldManually": "Manuell gesperrt"
+      "heldManually": "Manuell gesperrt",
+      "advisoryRemovesApp": "Breeze-Hinweis: entfernt die App",
+      "advisoryFailsToInstall": "Breeze-Hinweis: Installation schlägt fehl"
     },
     "releaseConfirm": {
       "title": "Diese Version freigeben?",

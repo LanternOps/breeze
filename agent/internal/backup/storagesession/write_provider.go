@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup/bmr"
@@ -87,6 +88,9 @@ func (e *urlExpiredError) Error() string {
 // holds a storage credential. Safe for concurrent use.
 type WriteProvider struct {
 	*sessionControl
+	headTimeouts  atomic.Int64
+	recoveryOrder []string
+	recovery      map[string]recoveryHead // guarded by mu
 
 	storage     *http.Client
 	idleTimeout time.Duration
@@ -106,6 +110,7 @@ type WriteProvider struct {
 
 	mu                        sync.Mutex
 	batch                     batchState
+	writerWaitProgress        func(time.Time)
 	snapshotID                string
 	readOnly                  bool
 	resumeCalled              bool
@@ -256,16 +261,80 @@ type exhaustedControlRetries struct{ error }
 
 func (e *exhaustedControlRetries) Unwrap() error { return e.error }
 
+// SetWriterWaitProgress registers a callback for the start of a wait and
+// each reminder. An empty message clears the status when the wait ends.
+// Like the provider, the callback must support concurrent calls.
+func (p *WriteProvider) SetWriterWaitProgress(fn func(string)) {
+	if fn == nil {
+		p.SetWriterWaitDeadline(nil)
+		return
+	}
+	p.SetWriterWaitDeadline(func(until time.Time) {
+		if until.IsZero() {
+			fn("")
+		} else {
+			fn(writerWaitMessage)
+		}
+	})
+}
+
+// SetWriterWaitDeadline reports the retry limit. Access can arrive earlier.
+// A zero deadline clears the wait.
+func (p *WriteProvider) SetWriterWaitDeadline(fn func(time.Time)) {
+	p.mu.Lock()
+	p.writerWaitProgress = fn
+	p.mu.Unlock()
+}
+
+type writerWait struct {
+	until    time.Time
+	progress func(time.Time)
+}
+
+const writerWaitMessage = "waiting for the previous backup run's session to end"
+
+func (w *writerWait) report() {
+	slog.Info(writerWaitMessage+". Breeze will retry automatically.", "until", w.until)
+	if w.progress != nil {
+		w.progress(w.until)
+	}
+}
+
+// Reminders observe the wait without changing its context or retry schedule.
+func (w *writerWait) reminders() func() {
+	w.report()
+	done, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		timer := time.NewTimer(time.Minute)
+		defer timer.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-timer.C:
+				w.report()
+				timer.Reset(time.Minute)
+			}
+		}
+	}()
+	return func() { close(done); <-stopped }
+}
+
 // callWithHeader is call that also returns the 200 answer's headers in hdr.
-func (p *WriteProvider) callWithHeader(ctx context.Context, op string, body any, out any, hdr *http.Header) error {
+func (p *WriteProvider) callWithHeader(ctx context.Context, op string, body any, out any, hdr *http.Header) (errResult error) {
 	if err := p.ensureLease(ctx); err != nil {
 		return err
 	}
 	delay := retryInitialDelay
-	var rateWaited, writerWaited time.Duration
+	var rateWaited, writerWaited, headBackoff time.Duration
+	var writer writerWait
 	transient := 0
 	throttled := 0
 	for {
+		if err := p.sessionLost(); err != nil {
+			return err
+		}
 		if err := p.checkDeadline(); err != nil {
 			return err
 		}
@@ -280,7 +349,7 @@ func (p *WriteProvider) callWithHeader(ctx context.Context, op string, body any,
 			}
 			transient++
 			if transient >= transientMaxAttempts {
-				return &exhaustedControlRetries{fmt.Errorf("storage session: %s failed after %d attempts: %w", op, transient, err)}
+				return &exhaustedControlRetries{p.lostIfExpired(fmt.Errorf("storage session: %s failed after %d attempts: %w", op, transient, err))}
 			}
 			wait = delay
 		} else {
@@ -306,7 +375,17 @@ func (p *WriteProvider) callWithHeader(ctx context.Context, op string, body any,
 					return sessionErr("%s still rate limited after %s", op, rateWaited.Round(time.Second))
 				}
 				var throttleErr error
-				if wait, throttleErr = p.throttleWait(retryAfter, throttled); throttleErr != nil {
+				if precise := headRetryAfter(resp.Header); op == "objects:head" && (precise > 0 || retryAfter > 0) {
+					if precise > 0 {
+						retryAfter = precise
+					}
+					// Honor the first delay, then grow even if the broker repeats it.
+					wait, throttleErr = p.chargeThrottle(max(retryAfter, headBackoff))
+					headBackoff = min(wait, throttleMaxBackoff/2) * 2
+				} else {
+					wait, throttleErr = p.throttleWait(retryAfter, throttled)
+				}
+				if throttleErr != nil {
 					return throttleErr
 				}
 				throttled++
@@ -328,16 +407,36 @@ func (p *WriteProvider) callWithHeader(ctx context.Context, op string, body any,
 				if writerWaited+wait > previousWriterMaxWait {
 					return fmt.Errorf("%w (%s: waited %s)", providers.ErrPreviousWriterActive, op, writerWaited.Round(time.Second))
 				}
+				if writer.until.IsZero() {
+					now := time.Now()
+					writer.until = now.Add(min(previousWriterMaxWait, p.TimeUntilDeadline()))
+					if end, ok := ctx.Deadline(); ok && end.Before(writer.until) {
+						writer.until = end
+					}
+					p.mu.Lock()
+					writer.progress = p.writerWaitProgress
+					p.mu.Unlock()
+					stopReminders := writer.reminders()
+					defer func() {
+						stopReminders()
+						if errResult == nil {
+							slog.Info("Backup session access granted. Breeze will continue the backup.")
+						}
+						if writer.progress != nil {
+							writer.progress(time.Time{})
+						}
+					}()
+				}
 				writerWaited += wait
 			case op == "objects:head" && status == http.StatusBadGateway:
-				// HEAD is charged even when storage fails. Re-upload instead.
+				// HEAD is charged even when storage fails. Let headBatch bound the retry.
 				drain(resp)
 				return &controlError{op: op, status: status}
 			case isRetryableStatus(status):
 				drain(resp)
 				transient++
 				if transient >= transientMaxAttempts {
-					return &exhaustedControlRetries{sessionErr("%s failed with status %d after %d attempts", op, status, transient)}
+					return &exhaustedControlRetries{p.lostIfExpired(sessionErr("%s failed with status %d after %d attempts", op, status, transient))}
 				}
 				wait = httputil.ParseRetryAfter(resp.Header, time.Now())
 				if wait <= 0 {
@@ -614,6 +713,14 @@ func (p *WriteProvider) idleContext(parent context.Context, urlExpiresAt time.Ti
 	}
 }
 
+type putActivityKey struct{}
+
+// WithPutActivity reports the start and end of each storage PUT to the
+// backup forecast. Concurrent uploads can call observe concurrently.
+func (p *WriteProvider) WithPutActivity(ctx context.Context, observe func(bool)) context.Context {
+	return context.WithValue(ctx, putActivityKey{}, observe)
+}
+
 // sendPut PUTs size bytes from body to a resolved URL with exactly its signed
 // headers plus Content-Length — never a credential — and follows no
 // redirect. It returns the response's ETag.
@@ -634,6 +741,10 @@ func (p *WriteProvider) sendPut(ctx context.Context, obj *resolvedWrite, key str
 		for _, v := range values {
 			req.Header.Add(name, v)
 		}
+	}
+	if observe, _ := ctx.Value(putActivityKey{}).(func(bool)); observe != nil {
+		observe(true)
+		defer observe(false)
 	}
 	resp, err := p.storage.Do(req)
 	if err != nil {
@@ -744,21 +855,46 @@ func (p *WriteProvider) UploadWithDigest(ctx context.Context, localPath, remoteP
 	ctx, stop := p.merge(ctx)
 	defer stop()
 	ctx = withoutWriterWait(ctx)
+	p.mu.Lock()
+	single, multi := p.singleTier, p.multipartTier
+	head, found := p.recovery[remotePath]
+	delete(p.recovery, remotePath)
+	if idx, planned := p.batch.uploadIdx[remotePath]; found && planned {
+		// This worker now owns the source, including any necessary PUT.
+		p.batch.uploads[idx].LocalPath = ""
+	}
+	p.mu.Unlock()
 	info, err := os.Stat(localPath)
 	if err != nil {
 		return providers.UploadDigest{}, fmt.Errorf("failed to open source file: %w", err)
 	}
-	p.mu.Lock()
-	single, multi := p.singleTier, p.multipartTier
-	p.mu.Unlock()
 	// Proof changes the signing of each kind, never the upload threshold.
 	if info.Size() > p.singlePutMax {
 		return p.multipartUpload(ctx, localPath, remotePath, 0, multi != "")
 	}
-	return p.putUpload(ctx, localPath, remotePath, single, multi != "")
+	seedReadBackFailed := false
+	if found && info.Size() == head.size {
+		d, match, err := p.recoverUpload(ctx, localPath, remotePath, single, head)
+		if err != nil {
+			return providers.UploadDigest{}, err
+		}
+		if match {
+			method := "SHA-256 read-back"
+			if head.usable(single) {
+				method = proofMethod(single)
+			}
+			reportRecovery(ctx, method)
+			return d, nil
+		}
+		// An inconclusive seed HEAD already went through the full read-back
+		// retry policy. Keep the conditional PUT and any fresh positive HEAD,
+		// but do not repeat that read if the conflict is still inconclusive.
+		seedReadBackFailed = single != "" && !head.usable(single)
+	}
+	return p.putUpload(ctx, localPath, remotePath, single, multi != "", seedReadBackFailed)
 }
 
-func (p *WriteProvider) putUpload(ctx context.Context, localPath, key, tier string, multipartProved bool) (providers.UploadDigest, error) {
+func (p *WriteProvider) putUpload(ctx context.Context, localPath, key, tier string, multipartProved, seedReadBackFailed bool) (providers.UploadDigest, error) {
 	var retry retryState
 	existingChecked := false
 	for {
@@ -767,7 +903,8 @@ func (p *WriteProvider) putUpload(ctx context.Context, localPath, key, tier stri
 			return d, nil
 		}
 		var statusErr *storageStatusError
-		if errors.As(err, &statusErr) && statusErr.status == http.StatusPreconditionFailed {
+		readBack := errors.Is(err, errNeedsReadBack)
+		if readBack || errors.As(err, &statusErr) && statusErr.status == http.StatusPreconditionFailed {
 			// A create-only PUT found the key taken. Under this session's
 			// own unpublished snapshot that is an earlier attempt's object:
 			// keep it when it already holds these bytes, otherwise remove it
@@ -777,12 +914,13 @@ func (p *WriteProvider) putUpload(ctx context.Context, localPath, key, tier stri
 			}
 			existingChecked = true
 			// A bound PUT already checked the key by HEAD inside putAttempt.
-			if tier == "" {
-				stored, same, checkErr := p.existingMatchesSource(ctx, localPath, key)
+			if tier == "" || (readBack && !seedReadBackFailed) {
+				stored, same, checkErr := p.existingMatchesSource(ctx, localPath, key, readBack)
 				if checkErr != nil {
 					return providers.UploadDigest{}, checkErr
 				}
 				if same {
+					reportRecovery(ctx, "SHA-256 read-back")
 					return stored, nil
 				}
 			}
@@ -851,9 +989,14 @@ func (p *WriteProvider) putAttempt(ctx context.Context, localPath, key, tier str
 // existingMatchesSource compares the stored object with the source file as
 // it is now. When they are the same bytes the stored object's digest is
 // returned with true.
-func (p *WriteProvider) existingMatchesSource(ctx context.Context, localPath, key string) (providers.UploadDigest, bool, error) {
+func (p *WriteProvider) existingMatchesSource(ctx context.Context, localPath, key string, replaceUnreadable bool) (providers.UploadDigest, bool, error) {
 	stored, err := p.StoredObjectDigest(ctx, key)
 	if err != nil {
+		// Only a seed taking over an unreadable object can fall back to
+		// replacement. Preserve cancellation, session limits and source errors.
+		if replaceUnreadable && canReplaceUnreadable(ctx, err) {
+			return providers.UploadDigest{}, false, nil
+		}
 		if errors.Is(err, providers.ErrObjectNotFound) {
 			return providers.UploadDigest{}, false, nil
 		}
@@ -1067,10 +1210,12 @@ func (p *WriteProvider) uploadParts(ctx context.Context, file io.ReaderAt, key s
 	}
 	if err := p.completeMultipart(ctx, key, uploadID, parts, digest, composite); err != nil {
 		abort()
+		if errors.Is(err, errReusedMultipart) {
+			// Read-back proved the bytes, not this upload's composite checksum.
+			reportRecovery(ctx, "SHA-256 read-back")
+			return digest, nil
+		}
 		return providers.UploadDigest{}, err
-	}
-	if signing.bound {
-		reportEvidence(ctx, "A", composite)
 	}
 	return digest, nil
 }
@@ -1196,6 +1341,9 @@ func (p *WriteProvider) completeMultipart(ctx context.Context, key, uploadID str
 	for {
 		err := p.call(ctx, "multipart:complete", body, nil)
 		if err == nil {
+			if composite != "" {
+				reportEvidence(ctx, "A", composite)
+			}
 			return nil
 		}
 		existing := isControlError(err, http.StatusPreconditionFailed, "")
@@ -1204,17 +1352,31 @@ func (p *WriteProvider) completeMultipart(ctx context.Context, key, uploadID str
 		if !existing && !ambiguous && !isControlError(err, http.StatusForbidden, "unknown_upload") {
 			return err
 		}
-		if composite != "" {
-			same, headErr := p.matchesDigest(ctx, key, digest.Size, "A", composite)
-			if headErr != nil {
+		readBack := composite == ""
+		if !readBack {
+			same, headErr := p.matchesDigest(ctx, key, digest.Size, "A", composite, true)
+			readBack = errors.Is(headErr, errNeedsReadBack)
+			if headErr != nil && !readBack {
 				return headErr
 			}
 			if same {
+				reportEvidence(ctx, "A", composite)
+				if existing {
+					reportRecovery(ctx, "SHA-256 checksum")
+				}
 				return nil
 			}
-		} else {
+		}
+		if readBack {
 			stored, storedErr := p.StoredObjectDigest(ctx, key)
+			if storedErr != nil && !errors.Is(storedErr, providers.ErrObjectNotFound) &&
+				(!existing || composite == "" || !canReplaceUnreadable(ctx, storedErr)) {
+				return storedErr
+			}
 			if storedErr == nil && stored == digest {
+				if existing {
+					return errReusedMultipart
+				}
 				return nil
 			}
 		}
@@ -1540,15 +1702,17 @@ func (p *WriteProvider) boundPut(ctx context.Context, file io.ReaderAt, key stri
 		var transport *storageTransportError
 		// A proxy may return a 5xx after the store committed the PUT.
 		// Check before retrying, including on non-conditional stores.
+		existing := false
 		ambiguous := errors.As(err, &transport)
 		if status, ok := errors.AsType[*storageStatusError](err); ok {
-			ambiguous = status.status == http.StatusPreconditionFailed ||
+			existing = status.status == http.StatusPreconditionFailed
+			ambiguous = existing ||
 				(status.status >= 500 && isRetryableStatus(status.status))
 		}
 		if wrong || ctx.Err() != nil || !ambiguous {
 			return providers.UploadDigest{}, err
 		}
-		same, headErr := p.matchesDigest(ctx, key, size, tier, sum)
+		same, headErr := p.matchesDigest(ctx, key, size, tier, sum, existing)
 		if headErr != nil {
 			return providers.UploadDigest{}, headErr
 		}
@@ -1566,6 +1730,9 @@ func (p *WriteProvider) boundPut(ctx context.Context, file io.ReaderAt, key stri
 		if actual != d {
 			return providers.UploadDigest{}, sessionErr("source changed during digest-bound upload")
 		}
+		if existing {
+			reportRecovery(ctx, proofMethod(tier))
+		}
 	} else {
 		p.recordThroughput(size, time.Since(started))
 		if body.digest() != d {
@@ -1576,8 +1743,18 @@ func (p *WriteProvider) boundPut(ctx context.Context, file io.ReaderAt, key stri
 	return d, nil
 }
 
-func (p *WriteProvider) matchesDigest(ctx context.Context, key string, size int64, tier, digest string) (bool, error) {
-	matches, err := p.CheckDigests(ctx, []string{key}, func(string) (int64, string, string) { return size, tier, digest })
+func (p *WriteProvider) matchesDigest(ctx context.Context, key string, size int64, tier, digest string, requireAnswer bool) (bool, error) {
+	var matches map[string]bool
+	var err error
+	if requireAnswer {
+		matches, err = p.checkConflict(ctx, key, conflictProof{size, tier, digest})
+	} else {
+		matches, err = p.checkDigests(ctx, []string{key}, func(string) (int64, string, string) { return size, tier, digest }, false, false)
+	}
+	if _, ok := matches[key]; requireAnswer && !ok && err == nil {
+		return false, sessionErr("Breeze could not verify the existing object after retrying. It was left unchanged. Retry the backup.")
+	}
+
 	return matches[key], err
 }
 
@@ -1585,16 +1762,20 @@ func (p *WriteProvider) matchesDigest(ctx context.Context, key string, size int6
 // the current reservation. Only a positive match permits reuse. A failed
 // batch leaves its entries false unless the session or caller stopped.
 func (p *WriteProvider) CheckDigests(ctx context.Context, keys []string, expected func(string) (int64, string, string)) (map[string]bool, error) {
-	return p.checkDigests(ctx, keys, expected, false)
+	return p.checkDigests(ctx, keys, expected, false, false)
 }
 
 // CheckSeedDigests omits keys in failed HEAD batches so streaming seed
 // resume can distinguish an incomplete check from a completed mismatch.
 func (p *WriteProvider) CheckSeedDigests(ctx context.Context, keys []string, expected func(string) (int64, string, string)) (map[string]bool, error) {
-	return p.checkDigests(ctx, keys, expected, true)
+	return p.checkDigests(ctx, keys, expected, true, true)
 }
 
-func (p *WriteProvider) checkDigests(ctx context.Context, keys []string, expected func(string) (int64, string, string), seedLookahead bool) (map[string]bool, error) {
+func (p *WriteProvider) checkDigests(ctx context.Context, keys []string, expected func(string) (int64, string, string), seedLookahead, omitIncomplete bool) (map[string]bool, error) {
+	return p.checkHeads(ctx, keys, expected, seedLookahead, omitIncomplete, nil)
+}
+
+func (p *WriteProvider) checkHeads(ctx context.Context, keys []string, expected func(string) (int64, string, string), seedLookahead, omitIncomplete bool, capture map[string]recoveryHead) (map[string]bool, error) {
 	ctx, stop := p.merge(ctx)
 	defer stop()
 	results := make(map[string]bool, len(keys))
@@ -1615,16 +1796,27 @@ func (p *WriteProvider) checkDigests(ctx context.Context, keys []string, expecte
 			batch := keys[:n]
 			keys = keys[n:]
 			wg.Go(func() {
-				matches, err := p.headBatch(ctx, headBody{Keys: batch, seedLookahead: seedLookahead}, expected)
+				body := headBody{Keys: batch, seedLookahead: seedLookahead}
+				if capture != nil {
+					body.capture = make(map[string]recoveryHead, len(batch))
+				}
+				matches, err := p.headBatch(ctx, body, expected)
 				mu.Lock()
 				defer mu.Unlock()
 				if first == nil && (seedLimit(err) || errors.Is(err, ErrSessionUnavailable) || errors.Is(err, providers.ErrDestinationRefused)) {
 					first = err
 					stop()
 				}
-				if err != nil && seedLookahead {
+				if omitIncomplete {
 					for _, k := range batch {
 						delete(results, k)
+					}
+				}
+				if capture != nil {
+					for k := range matches {
+						if h, ok := body.capture[k]; ok {
+							capture[k] = h
+						}
 					}
 				}
 				maps.Copy(results, matches)
@@ -1642,6 +1834,37 @@ func (p *WriteProvider) checkDigests(ctx context.Context, keys []string, expecte
 }
 
 func (p *WriteProvider) headBatch(ctx context.Context, body headBody, expected func(string) (int64, string, string)) (map[string]bool, error) {
+	// Retry only unanswered keys once. Transport and 5xx retries (except
+	// 502) are already handled by callWithHeader.
+	matches, err := p.headAttempt(ctx, body, expected)
+	if err != nil && !isControlError(err, http.StatusBadGateway, "") {
+		return nil, err
+	}
+	if len(matches) == len(body.Keys) {
+		return matches, nil
+	}
+	var pending []string
+	for _, k := range body.Keys {
+		if _, ok := matches[k]; !ok {
+			pending = append(pending, k)
+		}
+	}
+	if err := retrySleep(ctx, retryInitialDelay); err != nil {
+		return matches, err
+	}
+	body.Keys = pending
+	retried, err := p.headAttempt(ctx, body, expected)
+	if matches == nil {
+		return retried, err
+	}
+	maps.Copy(matches, retried)
+	return matches, err
+}
+
+// HeadTimeouts counts individual timed-out object checks, including retries.
+func (p *WriteProvider) HeadTimeouts() int64 { return p.headTimeouts.Load() }
+
+func (p *WriteProvider) headAttempt(ctx context.Context, body headBody, expected func(string) (int64, string, string)) (map[string]bool, error) {
 	var wire struct {
 		Objects, Denied []json.RawMessage
 	}
@@ -1650,16 +1873,25 @@ func (p *WriteProvider) headBatch(ctx context.Context, body headBody, expected f
 	}
 	keys := body.Keys
 	matches := make(map[string]bool, len(keys))
+	wanted := make(map[string]bool, len(keys))
 	for _, key := range keys {
-		matches[key] = false
+		wanted[key] = true
 	}
 	// Decode each entry separately so malformed evidence cannot invalidate
 	// another key. Any denial (including forbidden and not_found), duplicate
 	// or missing response leaves the corresponding key unproved.
 	seen := make(map[string]bool, len(keys))
 	for _, raw := range wire.Denied {
-		var denied struct{ Key string }
-		if json.Unmarshal(raw, &denied) == nil {
+		var denied struct{ Key, Code string }
+		if json.Unmarshal(raw, &denied) == nil && wanted[denied.Key] {
+			if denied.Code == "timeout" {
+				p.headTimeouts.Add(1)
+			}
+			if denied.Code == "not_found" && !seen[denied.Key] {
+				matches[denied.Key] = false
+			} else {
+				delete(matches, denied.Key)
+			}
 			seen[denied.Key] = true
 		}
 	}
@@ -1670,37 +1902,61 @@ func (p *WriteProvider) headBatch(ctx context.Context, body headBody, expected f
 			SHA256, ETag string
 		}
 		err := json.Unmarshal(raw, &obj)
-		if _, wanted := matches[obj.Key]; !wanted {
+		if !wanted[obj.Key] {
 			continue
 		}
 		if seen[obj.Key] {
-			matches[obj.Key] = false
+			delete(body.capture, obj.Key)
+			delete(matches, obj.Key)
 			continue
 		}
 		seen[obj.Key] = true
 		if err != nil || obj.Size == nil || *obj.Size < 0 {
 			continue
 		}
-		size, tier, digest := expected(obj.Key)
-		if size != *obj.Size || digest == "" || strings.ContainsAny(digest, "\r\n") {
+		h := recoveryHead{*obj.Size, obj.SHA256, obj.ETag}
+		if body.capture != nil && expected == nil {
+			body.capture[obj.Key] = h
+			matches[obj.Key] = true
 			continue
 		}
-		switch tier {
-		case "A":
-			base, count, multi := strings.Cut(digest, "-")
-			raw, err := base64.StdEncoding.Strict().DecodeString(base)
-			n, _ := strconv.Atoi(count)
-			matches[obj.Key] = err == nil && len(raw) == sha256.Size && (!multi || n >= 1 && n <= maxMultipartParts && strconv.Itoa(n) == count) && obj.SHA256 == digest
-		case "B":
-			raw, err := base64.StdEncoding.Strict().DecodeString(digest)
-			etag := obj.ETag
-			if len(etag) >= 2 && etag[0] == '"' && etag[len(etag)-1] == '"' {
-				etag = etag[1 : len(etag)-1]
-			}
-			matches[obj.Key] = err == nil && len(raw) == md5.Size && strings.EqualFold(etag, hex.EncodeToString(raw))
+		size, tier, digest := expected(obj.Key)
+		if body.capture != nil && size == h.size && !h.usableForConflict(tier, digest) {
+			// The object exists, but only read-back can resolve this conflict.
+			body.capture[obj.Key] = h
+			matches[obj.Key] = false
+			continue
 		}
+		// A probe asks whether the store exposes the digest at all.
+		// For an existing proof a missing digest leaves the check incomplete.
+		if !body.probe && size == *obj.Size && ((tier == "A" && obj.SHA256 == "") || (tier == "B" && obj.ETag == "")) {
+			continue
+		}
+		matches[obj.Key] = h.matches(size, tier, digest)
 	}
 	return matches, nil
+}
+
+// Both journal checks and fresh source measurements use the same proof.
+func (h recoveryHead) matches(size int64, tier, digest string) bool {
+	if size != h.size || digest == "" || strings.ContainsAny(digest, "\r\n") {
+		return false
+	}
+	switch tier {
+	case "A":
+		base, count, multi := strings.Cut(digest, "-")
+		raw, err := base64.StdEncoding.Strict().DecodeString(base)
+		n, _ := strconv.Atoi(count)
+		return err == nil && len(raw) == sha256.Size && (!multi || n >= 1 && n <= maxMultipartParts && strconv.Itoa(n) == count) && h.checksum == digest
+	case "B":
+		raw, err := base64.StdEncoding.Strict().DecodeString(digest)
+		etag := h.etag
+		if len(etag) >= 2 && etag[0] == '"' && etag[len(etag)-1] == '"' {
+			etag = etag[1 : len(etag)-1]
+		}
+		return err == nil && len(raw) == md5.Size && strings.EqualFold(etag, hex.EncodeToString(raw))
+	}
+	return false
 }
 
 // ProbeDigests proves the positive and negative cases independently for
@@ -1773,10 +2029,13 @@ func (p *WriteProvider) probeTier(ctx context.Context, tier string, multi bool) 
 			return false, nil
 		}
 		// A transient HEAD failure must not be cached as lack of support.
-		matches, err := p.headBatch(ctx, headBody{Keys: []string{key}}, func(string) (int64, string, string) {
+		matches, err := p.headBatch(ctx, headBody{Keys: []string{key}, probe: true}, func(string) (int64, string, string) {
 			return int64(len(data)), tier, sum
 		})
 		_ = p.deleteContext(ctx, key)
+		if _, ok := matches[key]; err == nil && !ok {
+			return false, sessionErr("Breeze could not finish checking backup verification support. Retry the backup.")
+		}
 		if err != nil || !matches[key] {
 			return false, err
 		}

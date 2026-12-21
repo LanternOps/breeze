@@ -5,7 +5,7 @@ import {
   useCallback,
   type DragEvent,
 } from "react";
-import { Plus, Pencil, Trash2, Shield, Play, ListFilter } from "lucide-react";
+import { Plus, Pencil, Trash2, Shield, Play, ListFilter, LayoutDashboard } from "lucide-react";
 import { fetchWithAuth } from "@/stores/auth";
 import { fetchAllSites } from "@/lib/fetchAllSites";
 import { AllOrgsBadge, PartnerGroupMembers } from "./PartnerGroupDetails";
@@ -24,7 +24,7 @@ import { applyAssignments, parseApplyFailure } from "../configurationPolicies/ap
 import { showToast } from "../shared/Toast";
 import type { ScriptAdmissionResult } from "@breeze/shared";
 import type { FilterConditionGroup } from "@breeze/shared";
-import { devicesListHref } from "./list/devicesHref";
+import { deviceGroupDevicesHref } from "./list/devicesHref";
 import { useDeviceFilterFields } from "../filters/useDeviceFilterFields";
 import { describeFilterConditions } from "./filterMigration";
 import {
@@ -33,6 +33,8 @@ import {
   type DeviceGroupRule,
 } from "./deviceGroupMatching";
 import { useTranslation } from "react-i18next";
+import { MAX_DASHBOARD_GROUPS } from "@breeze/shared";
+import { useDashboardGroups, type DashboardGroupsState } from "../../lib/dashboardGroups";
 import { admissionReasonsSummary } from "../scripts/admissionReason";
 import "../../lib/i18n";
 import { useHashState } from "../../lib/useHashState";
@@ -198,8 +200,30 @@ const parseDragPayload = (event: DragEvent): DragPayload | null => {
   return null;
 };
 
+/** "Show on dashboard" on a group row (#13139); hidden when the dashboard groups cannot be read. */
+function GroupDashboardToggle({ dashboard, groupId }: { dashboard: DashboardGroupsState; groupId: string }) {
+  const { t } = useTranslation("devices");
+  if (dashboard.unavailable || dashboard.groupIds === null) return null;
+  const shown = dashboard.isShown(groupId);
+  const blocked = !shown && dashboard.atLimit;
+  return (
+    <button
+      type="button"
+      data-testid={`group-dashboard-toggle-${groupId}`}
+      onClick={() => void dashboard.toggle(groupId)}
+      disabled={blocked || dashboard.pendingId === groupId}
+      title={blocked ? t("deviceGroupsPage.dashboard.limit", { count: MAX_DASHBOARD_GROUPS }) : undefined}
+      className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+    >
+      <LayoutDashboard className="h-4 w-4" />
+      {shown ? t("deviceGroupsPage.dashboard.remove") : t("deviceGroupsPage.dashboard.show")}
+    </button>
+  );
+}
+
 export default function DeviceGroupsPage() {
   const { t } = useTranslation("devices");
+  const dashboard = useDashboardGroups();
   // Static catalog + org/partner custom fields (#8843): the rule builder's
   // field picker and the card's condition chips both draw from it.
   const filterFields = useDeviceFilterFields();
@@ -1028,18 +1052,14 @@ export default function DeviceGroupsPage() {
                       {/* One-click jump into the device list with this group
                           applied as a chip (the list resolves the id server-side). */}
                       <a
-                        href={devicesListHref({
-                          filter: {
-                            operator: "AND",
-                            conditions: [{ field: "groupId", operator: "in", value: [group.id] }],
-                          },
-                        })}
+                        href={deviceGroupDevicesHref(group.id)}
                         data-testid={`group-view-devices-${group.id}`}
                         className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium transition hover:bg-muted"
                       >
                         <ListFilter className="h-4 w-4" />
                         {t("deviceGroupsPage.viewDevices")}
                       </a>
+                      <GroupDashboardToggle dashboard={dashboard} groupId={group.id} />
                       {(!isPartner || canWritePartnerGroups) && <>
                       <button
                         type="button"

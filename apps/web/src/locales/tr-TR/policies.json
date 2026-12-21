@@ -1366,6 +1366,8 @@
         "rebootNever": "Hiçbir zaman yeniden başlatma",
         "scheduleHelp": "Bir çalıştırma yalnızca kendi penceresi içinde başlar. Gecesini kaçıran bir cihaz her telafi gecesinde yeniden dener.",
         "rebootNeverHelp": "Breeze'in kontrol ettiği bir yeniden başlatma olmadan BIOS ve bellenim güncellemeleri atlanır.",
+        "restartNeverVendorRestartsItself": "Bu seçimle {{vendor}} güncellemeleri çalıştırılmaz. {{vendor}} aracı, oturum açmış kimse yokken cihazı kendiliğinden yeniden başlatır.",
+        "restartOvernightVendorRestartsItself": "{{vendor}} güncellemeleri cihazı pencere içinde yeniden başlatır. Oturum açmış kimse yokken {{vendor}} aracı, cihazı kurulumdan birkaç dakika sonra geri sayım olmadan yeniden başlatır.",
         "weeks": {
           "first": "Birinci",
           "second": "İkinci",
@@ -1606,6 +1608,22 @@
       "brokenGroup": {
         "intro": "\"{{group}}\" grubu düzeltilene kadar çalıştırılacak hiçbir cihaz seçmez.",
         "otherFeatures": "İlkenin diğer özellikleri bu grup üzerinden uygulanmaya devam eder."
+      },
+      "roleOsOnGroupHint": "Bunun yerine rolü veya işletim sistemini grubun kuralına ekleyin.",
+      "preview": {
+        "devices_one": "Görebildiğiniz {{count}} cihaz",
+        "devices_other": "Görebildiğiniz {{count}} cihaz",
+        "inOrganization": "{{organization}} içinde",
+        "unavailable": "Sayı kullanılamıyor",
+        "evaluating": "Değerlendiriliyor",
+        "admitted_one": "Cihaz üzerinde çalışan özellikler, kabul edilen {{count}} cihaza uygulanır",
+        "admitted_other": "Cihaz üzerinde çalışan özellikler, kabul edilen {{count}} cihaza uygulanır",
+        "admittedInGroup_one": "Cihaz üzerinde çalışan özellikler, bu gruptaki kabul edilen {{count}} cihaza uygulanır",
+        "admittedInGroup_other": "Cihaz üzerinde çalışan özellikler, bu gruptaki kabul edilen {{count}} cihaza uygulanır",
+        "admittedUnknown": "Cihaz üzerinde çalışan özellikler yalnızca kabul edilen cihazlara uygulanır",
+        "removalProposed_one": "Kaldırılması önerilen {{count}} cihaz hâlâ uygulanıyor",
+        "removalProposed_other": "Kaldırılması önerilen {{count}} cihaz hâlâ uygulanıyor",
+        "differsFromReach": "Cihaz listesinin gösterdiği cihazları sayar. İlke kapsamı ayrıca hizmet dışı bırakılmış cihazları ve kuralın artık eşleşmediği kabul edilmiş cihazları da sayar, yalnızca algılayan monitörler ise kayıtlı üyeleri kullanır."
       }
     },
     "targetPicker": {
@@ -1618,7 +1636,11 @@
       "changeOrganization": "Kuruluşu değiştir",
       "chooseOrganizationFirst": "Önce kuruluşu seçin.",
       "lockedOrganizationHint": "Kuruluş tarafından yönetilen bir politika yalnızca kendi kuruluşu içinde uygulanır.",
-      "mspGroupsHeading": "Kuruluşlar genelindeki cihaz grupları"
+      "mspGroupsHeading": "Kuruluşlar genelindeki cihaz grupları",
+      "createPartnerGroup": "Yeni iş ortağı çapında grup",
+      "createGroupInOrganization": "{{organization}} içinde yeni grup",
+      "createGroupSavedNote": "Grup, burada uygulamasanız bile Cihazlar > Gruplar altına kaydedilir.",
+      "groupPrecedence": "Bir cihaz grubu ataması, bu politikanın ayarladığı özellikler için site ve kuruluş atamalarından, diğer politikaların atamaları dahil, daha yüksek önceliklidir. İki grup arasında daha düşük öncelik numarası kazanır."
     },
     "reachCount": {
       "devices_one": "{{count}} cihaz",
@@ -2283,6 +2305,9 @@
       "dryRunUnassigned": "0 cihaz — genellikle bu ilke henüz hiçbir cihaza atanmadığı için; tamamen uyumlu bir filo veya boş bir site izin listesi de 0 verir",
       "manageAssignments": "Yapılandırma ilkesi atamalarını yönet",
       "gracePeriodHelp": "Bir sonraki uyumluluk denetiminde uygulanır",
+      "permittedOnly": "İzinli, zorunlu değil",
+      "permittedOnlyHelp": "Kurulu olduğu yerde izinlidir; hiçbir zaman eksik olarak raporlanmaz veya kurulmaz.",
+      "permittedOnlyCleared": "\"İzinli, zorunlu değil\" yalnızca izin listesi kurallarına uygulanır, bu yüzden işaret kaldırıldı.",
       "scope": "Kapsam",
       "allOrganizations": "Tüm kuruluşlar",
       "partnerWideTemplate": "(iş ortağı çapında şablon)",
@@ -2395,6 +2420,7 @@
     },
     "softwareInventory": {
       "allowed": "İzin veriliyor",
+      "allowedRequired": "İzin veriliyor, zorunlu",
       "blocked": "Engellendi",
       "audit": "Denetim",
       "noPolicy": "Politika Yok",
@@ -2408,6 +2434,7 @@
       "devices": "Cihazlar",
       "versions": "Versiyonlar",
       "policyStatus": "Politika Durumu",
+      "firstSeen": "İlk Görülme",
       "loadingSoftwareInventory": "Yazılım envanteri yükleniyor...",
       "noSoftwareDataCollectedYet": "Henüz yazılım verisi toplanmadı",
       "softwareInventoryIsCollectedAutomaticallyFromEnrolled": "Yazılım envanteri, kayıtlı cihazlardan her 15 dakikada bir otomatik olarak toplanır.",
@@ -2428,7 +2455,32 @@
       "policyWouldNotApplySameMode": "\"{{policy}}\" bu kuruluştaki hiçbir cihaza uygulanmayacağı için hiçbir şey değiştirilmedi. Her cihaz tek bir yazılım ilkesini izler ve tüm cihazlarda {{winners}} geçerlidir. Bunun yerine başlığı Yazılım İlkeleri bölümünde {{winner}} ilkesine ekleyin.",
       "theWinningConfigPolicy": "geçerli yapılandırma ilkesi",
       "nowOverridesPolicies": "\"{{policy}}\" artık bu kuruluşun cihazlarında {{names}} yerine geçerlidir.",
-      "defaultListNotLinked": "\"{{policy}}\" kaydedildi, ancak bu kuruluşun varsayılan yapılandırma ilkesine bağlanmadı: {{reason}}"
+      "defaultListNotLinked": "\"{{policy}}\" kaydedildi, ancak bu kuruluşun varsayılan yapılandırma ilkesine bağlanmadı: {{reason}}",
+      "addedToAllowlist": "\"{{name}}\" izin listesine eklendi",
+      "addedToBlocklist": "\"{{name}}\" engelleme listesine eklendi",
+      "statusCleared": "\"{{name}}\" ilke durumu temizlendi",
+      "chooseOrganizationToChange": "Yazılım listelerini değiştirmek için bir kuruluş seçin",
+      "filterByName": "Bu listeyi yazılım adına göre filtrele...",
+      "tableLabel": "Yazılım başlıkları",
+      "bulk": {
+        "codeNotFound": "bu kuruluşun envanterinde yok",
+        "codeGovernedByOtherPolicy": "hâlâ başka bir yazılım ilkesine tabi",
+        "codeMovedFromOtherList": "diğer varsayılan listeden çıkarıldı",
+        "governedDetail": "{{formatted}} hâlâ başka bir yazılım ilkesine tabi",
+        "movedDetail": "{{formatted}} \"{{policy}}\" listesinden çıkarıldı",
+        "resolveFailed": "Eşleşen başlıklar sayılamadı. Yeniden deneyin.",
+        "confirmApproveTitle": "Eşleşen başlıklar onaylansın mı?",
+        "confirmDenyTitle": "Eşleşen başlıklar reddedilsin mi?",
+        "confirmClearTitle": "Eşleşen başlıkların durumu temizlensin mi?",
+        "organization": "Kuruluş: {{name}}",
+        "toChange": "Değişecek başlıklar: {{formatted}}",
+        "alreadyApplied": "Zaten böyle ayarlı, atlandı: {{formatted}}",
+        "excluded": "İşareti kaldırılan, atlandı: {{formatted}}",
+        "noneToChange": "Eşleşen hiçbir başlık değişmez.",
+        "approveMeaning": "Onaylanan başlıklar yüklü oldukları yerde izinlidir ve hiçbir yerde zorunlu değildir.",
+        "nothingToClear": "Yalnızca izin verilen veya engellenen bir başlığın temizlenecek durumu vardır.",
+        "savedNoSummary": "Kaydedildi. Değişikliklerin özeti gösterilemedi."
+      }
     },
     "softwareInventoryView": {
       "failedToFetchSoftwareInventory": "Yazılım envanteri getirilemedi",
@@ -2609,6 +2661,52 @@
       "anotherPolicy": "başka bir yazılım ilkesi",
       "partnerWide": "{{name}} (iş ortağı genelinde)",
       "unavailable": "Kapsam kullanılamıyor"
+    },
+    "fleetDeployment": {
+      "context": "Tüm kuruluşlarda iş ortağı genelindeki gruplara dağıtım",
+      "packageNote": "Filo dağıtımı, iş ortağı hesabınıza ait bir paketi kurar. Yalnızca tek bir kuruluşa ait paketler burada listelenmez.",
+      "targetsNote": "İş ortağı genelindeki cihaz gruplarını seçin. Bu gruplarda cihazı olan her kuruluş kendi dağıtımını alır. Bir istek en fazla {{max}} cihaza ulaşır.",
+      "policyHint": {
+        "text": "Yazılımın sonradan eklenen cihazlarda da kurulu kalması mı gerekiyor? Bunun yerine bir yazılım ilkesi kullanın.",
+        "link": "Yazılım ilkelerini aç"
+      },
+      "organizationCount_one": "{{count}} kuruluş",
+      "organizationCount_other": "{{count}} kuruluş",
+      "review": {
+        "title": "Kapsam",
+        "loading": "Bu isteğin neye ulaşacağı denetleniyor…",
+        "failed": "Bu isteğin kapsamı denetlenemedi. Geri dönüp yeniden deneyin."
+      },
+      "outcome": {
+        "title": "Filo dağıtım isteği",
+        "titleNone": "Hiçbir kuruluşa dağıtım oluşturulmadı",
+        "created": "Oluşturuldu",
+        "existing": "Zaten oluşturulmuş",
+        "failed": "Oluşturuldu, gönderim başarısız",
+        "notCreated": "Oluşturulmadı",
+        "retry": "Oluşturulmayan kuruluşları yeniden dene",
+        "viewRequest": "İsteği görüntüle",
+        "startNew": "Yeni dağıtım başlat"
+      },
+      "submit": {
+        "started_one": "{{count}} kuruluşta filo dağıtımı başlatıldı",
+        "started_other": "{{count}} kuruluşta filo dağıtımı başlatıldı",
+        "unavailable": "Filo dağıtımları şu anda kullanılamıyor. Hiçbir şey iki kez gönderilmedi; birazdan yeniden deneyin."
+      },
+      "list": {
+        "requestsFound": "filo isteği bulundu",
+        "organizations": "Kuruluşlar",
+        "devices": "Cihazlar",
+        "noRequests": "Henüz filo isteği yok",
+        "chip": "Filo isteği",
+        "chipTooltip": "Bir filo isteğinin parçası. Tüm kuruluşları görmek için açın."
+      },
+      "request": {
+        "title": "Filo isteği",
+        "loading": "Filo isteği yükleniyor…",
+        "loadFailed": "Bu filo isteği yüklenemedi.",
+        "notFound": "Bu filo isteği bulunamadı."
+      }
     }
   }
 }

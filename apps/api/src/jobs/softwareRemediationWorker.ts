@@ -6,6 +6,8 @@ import { recordSoftwareRemediationDecision } from '../routes/metrics';
 import { getBullMQConnection } from '../services/redis';
 import { isReusableState } from '../services/bullmqUtils';
 import { CommandTypes, queueCommand } from '../services/commandQueue';
+import { defaultOfflinePolicy, deliverByFor, deliveryTtlMs } from '../services/commandOfflinePolicy';
+import { getCommandTimeoutMs } from '../services/commandTimeouts';
 import {
   evaluateSoftwarePolicyArming,
   normalizeSoftwarePolicyRules,
@@ -53,7 +55,17 @@ const SOFTWARE_REMEDIATION_QUEUE = 'software-remediation';
 // an unconsumed authorization cannot linger indefinitely.
 const MANUAL_REQUEST_TTL_MS = 60 * 60 * 1000;
 const DEFAULT_REMEDIATION_COOLDOWN_MINUTES = 120;
-const IN_FLIGHT_LOOKBACK_MINUTES = 24 * 60;
+
+/**
+ * How far back an unfinished `software_uninstall` can still be in flight
+ * (#14640 W1): the standard delivery window plus the uninstall's execution
+ * timeout. A fixed 24 hours let a command still waiting for an offline device
+ * (it waits up to the delivery window) be queued a second time. Read per call,
+ * so the delivery-window environment override applies.
+ */
+function inFlightUninstallLookbackMs(): number {
+  return deliveryTtlMs('standard') + getCommandTimeoutMs(CommandTypes.SOFTWARE_UNINSTALL);
+}
 
 /**
  * How a remediation job was produced (#3543).
@@ -223,15 +235,26 @@ function readCooldownMinutes(raw: unknown): number {
   return Math.max(1, Math.min(24 * 90 * 60, Math.floor(options.cooldownMinutes)));
 }
 
+/** One more consecutive uninstall attempt, added in SQL (#14640 W1). */
+function uninstallAttemptIncrement() {
+  return sql`${softwareComplianceStatus.uninstallRemediationAttempts} + 1`;
+}
+
 function normalizeSoftwareKey(name: string, version: string | null | undefined): string {
   return `${name.trim().toLowerCase()}::${(version ?? '').trim().toLowerCase()}`;
 }
 
+/**
+ * The (name, version) keys of every unfinished `software_uninstall` on the
+ * device, from any source (#14640 W1): this policy, another policy, the device
+ * page or a removal run. The same uninstall is never sent twice. Each key says
+ * whether the command is this policy's own, whose result settles this row.
+ */
 async function readInFlightUninstallKeys(
   deviceId: string,
   policyId: string
-): Promise<Set<string>> {
-  const cutoff = new Date(Date.now() - IN_FLIGHT_LOOKBACK_MINUTES * 60 * 1000);
+): Promise<Map<string, { ownedByPolicy: boolean }>> {
+  const cutoff = new Date(Date.now() - inFlightUninstallLookbackMs());
   const rows = await db
     .select({ payload: deviceCommands.payload })
     .from(deviceCommands)
@@ -240,17 +263,18 @@ async function readInFlightUninstallKeys(
       eq(deviceCommands.type, CommandTypes.SOFTWARE_UNINSTALL),
       gte(deviceCommands.createdAt, cutoff),
       sql`${deviceCommands.status} IN ('pending', 'sent')`,
-      sql`(${deviceCommands.payload} ->> 'policyId') = ${policyId}`,
     ));
 
-  const keys = new Set<string>();
+  const keys = new Map<string, { ownedByPolicy: boolean }>();
   for (const row of rows) {
     if (!row.payload || typeof row.payload !== 'object') continue;
     const payload = row.payload as Record<string, unknown>;
     const name = typeof payload.name === 'string' ? payload.name.trim() : '';
     if (!name) continue;
     const version = typeof payload.version === 'string' ? payload.version : undefined;
-    keys.add(normalizeSoftwareKey(name, version));
+    const key = normalizeSoftwareKey(name, version);
+    const ownedByPolicy = payload.policyId === policyId || keys.get(key)?.ownedByPolicy === true;
+    keys.set(key, { ownedByPolicy });
   }
 
   return keys;
@@ -515,10 +539,13 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
     const nextEligibleAt = new Date(compliance.lastRemediationAttempt.getTime() + (cooldownMinutes * 60 * 1000));
     if (nextEligibleAt.getTime() > now.getTime()) {
       const deferredMessage = `Remediation cooldown active until ${nextEligibleAt.toISOString()}`;
+      // #14640 W1: not `pending`. Nothing was queued, and the compliance pass
+      // reads `pending` as in progress, so a `pending` here was never queued
+      // again (bug #14672). `none` lets the next pass decide after the cooldown.
       await db
         .update(softwareComplianceStatus)
         .set({
-          remediationStatus: 'pending',
+          remediationStatus: 'none',
           remediationErrors: [{ message: deferredMessage }],
         })
         .where(eq(softwareComplianceStatus.id, compliance.id));
@@ -547,11 +574,12 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
     }
   }
 
+  // #14640 W1: no cooldown stamp yet; it is written below, once a command has
+  // actually been dispatched (or its dispatch refused).
   await db
     .update(softwareComplianceStatus)
     .set({
       remediationStatus: 'in_progress',
-      lastRemediationAttempt: now,
       remediationErrors: null,
     })
     .where(eq(softwareComplianceStatus.id, compliance.id));
@@ -585,7 +613,6 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
         .update(softwareComplianceStatus)
         .set({
           remediationStatus: 'completed',
-          lastRemediationAttempt: now,
         })
         .where(eq(softwareComplianceStatus.id, compliance.id));
       recordSoftwareRemediationDecision('no_violations');
@@ -601,8 +628,20 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
     const remediationErrors: RemediationError[] = [];
     const inFlightKeys = await readInFlightUninstallKeys(data.deviceId, policy.id);
     let skippedInFlight = 0;
+    // Deduped against another source's command: its result never settles this
+    // row, so the row must not wait on it as `pending`.
+    let skippedForeign = 0;
+    const foreignNotes: RemediationError[] = [];
     let commandsQueued = 0;
     let tenantInactive = false;
+    // #14640 W1: the standard offline delivery window, the one a device-tab
+    // uninstall gets. Without an explicit deadline the row fell back to the
+    // legacy execution clock (about 30 minutes for an uninstall), so a laptop
+    // that was off for the afternoon never received it.
+    const deliverBy = deliverByFor(defaultOfflinePolicy(CommandTypes.SOFTWARE_UNINSTALL), now);
+    // The cooldown stamp is written when a dispatch was attempted, or when the
+    // row waits on another source's uninstall (see the final write below).
+    let dispatchAttempted = false;
 
     for (const violation of unauthorizedViolations) {
       const softwareName = violation.software?.name?.trim();
@@ -613,12 +652,21 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
 
       const softwareVersion = violation.software?.version ?? undefined;
       const key = normalizeSoftwareKey(softwareName, softwareVersion);
-      if (inFlightKeys.has(key)) {
+      const inFlight = inFlightKeys.get(key);
+      if (inFlight) {
         skippedInFlight += 1;
+        if (!inFlight.ownedByPolicy) {
+          skippedForeign += 1;
+          foreignNotes.push({
+            softwareName,
+            message: 'An uninstall of this title is already queued from another source; waiting for it to finish.',
+          });
+        }
         recordSoftwareRemediationDecision('command_deduped');
         continue;
       }
 
+      dispatchAttempted = true;
       try {
         await queueCommand(
           data.deviceId,
@@ -635,10 +683,10 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
           // job data) so the claim checks they are still active. An automatic
           // uninstall has no requester.
           trigger === 'manual' ? manualAuth.requestedByUserId ?? undefined : undefined,
-          { submittedOrgId: deviceRow.orgId },
+          { submittedOrgId: deviceRow.orgId, deliverBy },
         );
         commandsQueued += 1;
-        inFlightKeys.add(key);
+        inFlightKeys.set(key, { ownedByPolicy: true });
         recordSoftwareRemediationDecision('command_queued');
       } catch (error) {
         // The organization or partner is not active: every other uninstall for
@@ -660,8 +708,8 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
       console.debug(`[SoftwareRemediationWorker] skipped device ${data.deviceId}: organization or partner not active`);
       recordSoftwareRemediationDecision('tenant_inactive');
     }
-    // An uninstall still in flight keeps the row pending (below), as without
-    // the refusal; the refusal itself is never recorded as an error.
+    // A policy-owned uninstall still in flight keeps the row pending (below),
+    // as without the refusal; the refusal itself is never recorded as an error.
     if (tenantInactive && commandsQueued === 0 && skippedInFlight === 0 && remediationErrors.length === 0) {
       // Not left at 'in_progress', and not 'completed': nothing ran.
       await db
@@ -680,18 +728,35 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
       };
     }
 
+    // `pending` only while this row waits on a command of its own (queued now,
+    // or this policy's earlier one still in flight): only those results and
+    // their cancel or expiry settle the row (#14640 W1).
+    const waitingOnOwnCommand = commandsQueued > 0 || skippedInFlight > skippedForeign;
     const remediationStatus = (() => {
-      if (commandsQueued > 0 || skippedInFlight > 0) return 'pending';
+      if (waitingOnOwnCommand) return 'pending';
       if (remediationErrors.length > 0) return 'failed';
+      if (skippedForeign > 0) return 'none';
       return 'completed';
     })();
+    const notes = [...remediationErrors, ...(waitingOnOwnCommand ? [] : foreignNotes)];
 
     await db
       .update(softwareComplianceStatus)
       .set({
         remediationStatus,
-        lastRemediationAttempt: now,
-        remediationErrors: remediationErrors.length > 0 ? remediationErrors : null,
+        // The cooldown runs from a dispatch, or from a wait on another source's
+        // uninstall (so the pass does not re-queue this device every 15 minutes
+        // while that command waits for an offline device).
+        ...(dispatchAttempted || skippedForeign > 0 ? { lastRemediationAttempt: now } : {}),
+        remediationErrors: notes.length > 0 ? notes : null,
+        // #14640 W1 (spec OD-7, 5 attempts then gave_up): an automatic dispatch,
+        // queued or failed to queue, is one consecutive attempt, counted in SQL
+        // so a concurrent pass cannot lose it; a verified manual retry that
+        // queued starts the budget again. A job that dispatched nothing (all
+        // deduped) is not an attempt.
+        ...(trigger === 'manual'
+          ? (commandsQueued > 0 ? { uninstallRemediationAttempts: 0 } : {})
+          : (dispatchAttempted ? { uninstallRemediationAttempts: uninstallAttemptIncrement() } : {})),
       })
       .where(eq(softwareComplianceStatus.id, compliance.id));
 
@@ -727,6 +792,10 @@ export async function processRemediateDevice(data: RemediateDeviceJobData): Prom
       .set({
         remediationStatus: 'failed',
         remediationErrors: [{ message: error instanceof Error ? error.message : 'Internal remediation error' }],
+        // #14640 W1: the stamp keeps the cooldown as a rate limit on a job that
+        // keeps throwing, and an automatic one counts toward the limit.
+        lastRemediationAttempt: now,
+        ...(trigger === 'auto' ? { uninstallRemediationAttempts: uninstallAttemptIncrement() } : {}),
       })
       .where(eq(softwareComplianceStatus.id, compliance.id))
       .catch((resetErr: unknown) => {

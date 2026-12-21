@@ -551,10 +551,6 @@
         "title": "Demasiados dispositivos",
         "line": "Este trabajo apunta a más de 400 dispositivos; un paso de flujo ejecuta como máximo 500."
       },
-      "partner_wide_group_target": {
-        "title": "El trabajo de todas las organizaciones apunta a grupos",
-        "line": "Los flujos de todas las organizaciones aún no pueden apuntar a grupos de dispositivos, por lo que este trabajo no puede convertirse en un flujo."
-      },
       "run_as_elevated": {
         "title": "Se ejecuta con privilegios elevados",
         "line": "Un script movido nunca se ejecuta con privilegios elevados sin que alguien lo supervise."
@@ -861,7 +857,8 @@
         "unset": "No hay dispositivos elegidos. Elige dónde se ejecutan las acciones antes de guardar.",
         "choose": "Elige en qué dispositivos se ejecutan las acciones. Todos los dispositivos es solo el punto de partida.",
         "keep": "Usar todos los dispositivos",
-        "partnerWide": "Un flujo para todas las organizaciones puede apuntar a todos los dispositivos o a un filtro, no a dispositivos o grupos específicos."
+        "partnerWide": "Un flujo para todas las organizaciones puede apuntar a todos los dispositivos, a un grupo de dispositivos para todas las organizaciones o a un filtro. No puede apuntar a dispositivos específicos ni a grupos de una sola organización.",
+        "groupUnavailable": "Un grupo de dispositivos elegido no está disponible para este flujo. Desmárquelo para quitarlo."
       },
       "actions": {
         "title": "Acciones",

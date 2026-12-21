@@ -1,7 +1,11 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../stores/auth", () => ({ fetchWithAuth: vi.fn() }));
+vi.mock("../../stores/auth", () => ({
+  fetchWithAuth: vi.fn(),
+  // The inventory's shared list reads the user's permissions for its row menu.
+  useAuthStore: (sel?: (s: { user: null }) => unknown) => (sel ? sel({ user: null }) : { user: null }),
+}));
 const showToast = vi.fn();
 vi.mock("../shared/Toast", () => ({ showToast: (a: unknown) => showToast(a) }));
 
@@ -122,8 +126,9 @@ describe("ComplianceDashboard — autoInstall arming (#5509)", () => {
     window.history.replaceState(null, "", "/software-inventory");
     try {
       render(<SoftwarePage />);
-      fireEvent.click(await screen.findByRole("button", { name: "Actions" }));
-      fireEvent.click(screen.getByRole("button", { name: "Create Policy" }));
+      const table = await screen.findByTestId("software-titles-table");
+      fireEvent.click(await within(table).findByRole("button", { name: "Actions for Zoom" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Create Policy" }));
 
       expect(await screen.findByPlaceholderText("Software name *")).toHaveValue("Zoom");
       expect(screen.getByPlaceholderText("Vendor")).toHaveValue("Zoom Communications");

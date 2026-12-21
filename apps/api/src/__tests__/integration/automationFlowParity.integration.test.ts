@@ -44,7 +44,7 @@
 import './setup';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { Job } from 'bullmq';
 import type { ConversionSwitchRequest } from '@breeze/shared';
@@ -154,6 +154,7 @@ import {
   devices,
   flowAutomationConversions,
   flowRuns,
+  flows,
   flowRunSteps,
   notificationChannelConfigs,
   notificationChannels,
@@ -173,11 +174,13 @@ import {
   formatScheduleTriggerKey,
   replaceAutomationResourceBindings,
   resolveAutomationReferencesForOwner,
+  resolveAutomationTargetsDetailed,
 } from '../../services/automationRuntime';
 import type { BreezeEvent } from '../../services/eventBus';
 import { automationSourceDigest } from '../../services/flows/conversion/convertAutomation';
 import { createConversion } from '../../services/flows/conversion/service';
 import { switchConversion } from '../../services/flows/conversion/switch';
+import { resolveTargetsOnce } from '../../services/flows/builtins/fleetTargets';
 import { handleFlowEventTrigger } from '../../services/flows/eventTrigger';
 import { startManualRun } from '../../services/flows/runService';
 import { createAccessToken } from '../../services/jwt';
@@ -192,7 +195,8 @@ import {
   createUser,
   grantRolePermissions,
 } from './db-utils';
-import { interactiveOrgAuth, orgContext } from './helpers/flowRls';
+import { interactiveOrgAuth, interactivePartnerAuth, orgContext, partnerContext } from './helpers/flowRls';
+import { getTestDb } from './setup';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
@@ -685,4 +689,144 @@ describe('legacy ↔ converted flow effect parity (real Postgres, #5221 B7)', ()
       expectParity(legacy, flow);
     }, 120_000);
   }
+});
+
+// ── #14683: a partner-wide Job on a partner-wide group ─────────────────────
+
+/** A partner group (no organization) with stored members, as the partner-group helper reads them. */
+async function partnerGroupWith(partnerId: string, members: Array<{ deviceId: string; orgId: string }>): Promise<string> {
+  const [group] = await getTestDb().execute<{ id: string }>(sql`
+    INSERT INTO device_groups (org_id, partner_id, name, type, site_id, parent_id,
+      filter_conditions, filter_fields_used, filter_revision, evaluated_revision)
+    VALUES (NULL, ${partnerId}, ${`parity-pg-${randomUUID().slice(0, 8)}`}, 'dynamic', NULL, NULL,
+      ${JSON.stringify({ operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] })}::jsonb,
+      '{osType}'::text[], 1, 1)
+    RETURNING id
+  `);
+  for (const m of members) {
+    await getTestDb().execute(sql`
+      INSERT INTO device_group_memberships (device_id, group_id, org_id, added_by)
+      VALUES (${m.deviceId}, ${group!.id}, ${m.orgId}, 'dynamic_rule')
+    `);
+  }
+  return group!.id;
+}
+
+async function partnerTenant() {
+  const p = await createPartner();
+  const q = await createPartner();
+  const orgA = await createOrganization({ partnerId: p.id });
+  const orgB = await createOrganization({ partnerId: p.id });
+  const orgC = await createOrganization({ partnerId: q.id });
+  const siteA = await createSite({ orgId: orgA.id });
+  const siteB = await createSite({ orgId: orgB.id });
+  const siteC = await createSite({ orgId: orgC.id });
+  const dev = async (orgId: string, siteId: string, h: string) => (await createDevice({ orgId, siteId, hostname: `${h}-${randomUUID().slice(0, 6)}` })).id;
+  const a1 = await dev(orgA.id, siteA!.id, 'pw-a1');
+  const a2 = await dev(orgA.id, siteA!.id, 'pw-a2');
+  const a3 = await dev(orgA.id, siteA!.id, 'pw-a3');
+  const b1 = await dev(orgB.id, siteB!.id, 'pw-b1');
+  const b2 = await dev(orgB.id, siteB!.id, 'pw-b2');
+  const c1 = await dev(orgC.id, siteC!.id, 'pw-c1');
+  const group = await partnerGroupWith(p.id, [
+    { deviceId: a1, orgId: orgA.id }, { deviceId: a2, orgId: orgA.id }, { deviceId: b1, orgId: orgB.id },
+  ]);
+  const otherPartnerGroup = await partnerGroupWith(q.id, [{ deviceId: c1, orgId: orgC.id }]);
+  const [orgGroup] = await system(() => db.insert(deviceGroups).values({ orgId: orgA.id, name: `parity-og-${randomUUID().slice(0, 6)}`, type: 'static' })
+    .returning({ id: deviceGroups.id }));
+  await system(() => db.insert(deviceGroupMemberships).values({ deviceId: a3, groupId: orgGroup!.id, orgId: orgA.id }));
+  const user = await createUser({ partnerId: p.id, email: `parity-pw-${randomUUID()}@parity.test`, withMembership: true });
+  const [script] = await system(() => db.insert(scripts).values({
+    orgId: null, partnerId: p.id, name: `parity-pw-${randomUUID().slice(0, 6)}`, language: 'powershell',
+    content: 'Write-Output "partner parity script"', osTypes: ['windows'], runAs: 'system', timeoutSeconds: 60,
+  }).returning({ id: scripts.id }));
+  const orgIds = [orgA.id, orgB.id];
+  return {
+    partnerId: p.id, orgA: orgA.id, orgB: orgB.id, a1, a2, a3, b1, b2, group, otherPartnerGroup, orgGroup: orgGroup!.id,
+    scriptId: script!.id,
+    auth: () => interactivePartnerAuth(p.id, orgIds, { id: user.id, email: user.email }),
+    asPartner: <T>(fn: () => Promise<T>) => withDbAccessContext(partnerContext(p.id, orgIds, user.id), fn),
+  };
+}
+type PartnerTenant = Awaited<ReturnType<typeof partnerTenant>>;
+
+async function partnerJob(t: PartnerTenant, groupId: string) {
+  const [row] = await system(() => db.insert(automations).values({
+    orgId: null,
+    partnerId: t.partnerId,
+    name: `Parity partner ${randomUUID().slice(0, 6)}`,
+    trigger: { type: 'manual' },
+    conditions: { type: 'groups', groupIds: [groupId] },
+    actions: [{ type: 'run_script', scriptId: t.scriptId, whenOffline: 'queue' }],
+    onFailure: 'stop',
+  } as typeof automations.$inferInsert).returning());
+  const axes = { orgId: null, partnerId: t.partnerId };
+  await system(() => db.transaction(async (tx) => {
+    const resolved = await resolveAutomationReferencesForOwner(tx, axes, row!.actions as AutomationAction[], row!.notificationTargets ?? undefined);
+    await replaceAutomationResourceBindings(tx, row!.id, axes, resolved);
+  }));
+  return row!;
+}
+
+const sortedIds = (ids: readonly string[]) => [...ids].sort();
+
+describe('a partner-wide Job on a partner-wide group converts with the same devices (#14683, real Postgres)', () => {
+  runDb('the converted flow resolves, in each organization, the devices the Job resolves there', async () => {
+    const t = await partnerTenant();
+    const row = await partnerJob(t, t.group);
+    const created = await t.asPartner(() => createConversion(t.auth(), row.id, { expectedSourceDigest: automationSourceDigest(row) }));
+    if (!created.ok) throw new Error(`createConversion refused: ${JSON.stringify(created)}`);
+    expect(created.conversion.fidelity).toBe('needs_review');
+    expect(created.conversion.findings.map((f) => f.code)).not.toContain('partner_wide_group_target');
+
+    const [flow] = await system(() => db.select().from(flows).where(eq(flows.id, created.conversion.flowId)));
+    expect(flow).toMatchObject({ orgId: null, partnerId: t.partnerId, status: 'draft' });
+    const step = (flow!.definition as { steps: Array<{ tool: string; input: Record<string, unknown> }> }).steps[0]!;
+    expect(step.tool).toBe('run_script_on_targets');
+    expect(step.input.target).toEqual({ type: 'groups', groupIds: [t.group] });
+
+    // Legacy: one partner-wide resolution across the partner's organizations.
+    const legacy = await system(() => resolveAutomationTargetsDetailed(row));
+    expect(legacy.problems).toEqual([]);
+    const owner = { orgId: null, partnerId: t.partnerId };
+    const orgOf = new Map([[t.a1, t.orgA], [t.a2, t.orgA], [t.a3, t.orgA], [t.b1, t.orgB], [t.b2, t.orgB]]);
+    const perOrg: Array<[string, string[]]> = [[t.orgA, [t.a1, t.a2]], [t.orgB, [t.b1]]];
+    for (const [orgId, expected] of perOrg) {
+      // The flow runs once per organization, in that organization's context.
+      const flowSet = await resolveTargetsOnce({ orgId, partnerId: t.partnerId }, { target: step.input.target as never }, owner);
+      expect(flowSet.problems, orgId).toEqual([]);
+      const legacyInOrg = legacy.deviceIds.filter((id) => orgOf.get(id) === orgId);
+      expect(sortedIds(flowSet.deviceIds), orgId).toEqual(sortedIds(legacyInOrg));
+      expect(sortedIds(flowSet.deviceIds), orgId).toEqual(sortedIds(expected));
+    }
+    // Together the per-organization runs reach exactly the Job's devices.
+    expect(sortedIds(legacy.deviceIds)).toEqual(sortedIds([t.a1, t.a2, t.b1]));
+  }, 120_000);
+
+  runDb('another partner\'s group, or an organization\'s group, produces no flow', async () => {
+    const t = await partnerTenant();
+    for (const [groupId, code] of [[t.otherPartnerGroup, 'reference_not_owned'], [t.orgGroup, 'group_in_partner_flow']] as const) {
+      const row = await partnerJob(t, groupId);
+      const r = await t.asPartner(() => createConversion(t.auth(), row.id, { expectedSourceDigest: automationSourceDigest(row) }));
+      expect(r.ok, groupId).toBe(false);
+      if (r.ok) continue;
+      expect(r.error, groupId).toBe('draft_rejected');
+      const issues = r.error === 'draft_rejected' ? r.validation?.issues ?? [] : [];
+      expect(issues.filter((i) => i.severity === 'error').map((i) => [i.code, i.pointer]), groupId)
+        .toEqual([[code, '/steps/0/input/target/groupIds/0']]);
+      expect(await system(() => db.select({ id: flowAutomationConversions.id }).from(flowAutomationConversions)
+        .where(eq(flowAutomationConversions.automationId, row.id))), groupId).toEqual([]);
+    }
+    // Were such a step to reach a run, the resolver refuses another partner's group in every organization,
+    // and organization A's group in organization B. (In A itself the run-org resolver answers, as it does
+    // for a templated id that renders to a run-org group; the literal never saves, as shown above.)
+    const refusedRuns: Array<[string, string]> = [[t.otherPartnerGroup, t.orgA], [t.otherPartnerGroup, t.orgB], [t.orgGroup, t.orgB]];
+    for (const [groupId, orgId] of refusedRuns) {
+      const resolved = await resolveTargetsOnce(
+        { orgId, partnerId: t.partnerId }, { target: { type: 'groups', groupIds: [groupId] } }, { orgId: null, partnerId: t.partnerId },
+      );
+      expect(resolved.deviceIds, `${groupId} in ${orgId}`).toEqual([]);
+      expect(resolved.problems.length, `${groupId} in ${orgId}`).toBeGreaterThan(0);
+    }
+  }, 120_000);
 });

@@ -128,7 +128,8 @@
     "findings": "Hallazgos",
     "impact": "Impacto",
     "aiKnowledgeSources": "Fuentes de conocimiento",
-    "wispLockedServer": "Wisp se ejecuta en Breeze Cloud. No está disponible en este servidor."
+    "wispLockedServer": "Wisp se ejecuta en Breeze Cloud. No está disponible en este servidor.",
+    "patchAdvisories": "Avisos de parches"
   },
   "documentTitles": {
     "dashboard": "Panel",
@@ -352,6 +353,17 @@
         "site": "Sitio",
         "page": "Página"
       }
+    },
+    "groups": {
+      "title": "Grupos de dispositivos",
+      "empty": "Muestra aquí los grupos de dispositivos que sigues.",
+      "emptyAction": "Abrir Grupos de dispositivos",
+      "remove": "Quitar del panel",
+      "otherOrgs_one": "{{count}} más en otras organizaciones",
+      "otherOrgs_other": "{{count}} más en otras organizaciones",
+      "evaluated": "Evaluado {{time}}",
+      "loadFailed": "No se pudo cargar el número de dispositivos de estos grupos.",
+      "saveFailed": "No se pudo actualizar tu panel."
     },
     "alerts": {
       "title": "Alertas recientes",
@@ -584,6 +596,7 @@
       "enterValue": "Introducir valor",
       "selectValue": "Seleccionar un valor",
       "unknownGroup": "Grupo desconocido",
+      "unknownSite": "Sitio desconocido",
       "units": {
         "minutes": "minutos",
         "hours": "horas",
@@ -3167,6 +3180,25 @@
     "preferences": {
       "saveFailed": "No se pudieron guardar los ajustes de tu lista. Se conservan en este navegador."
     },
-    "actionFailed": "No se pudo completar la acción."
+    "actionFailed": "No se pudo completar la acción.",
+    "bulkResult": {
+      "succeeded": "{{formatted}} cambiados",
+      "succeeded_one": "{{formatted}} cambiado",
+      "succeeded_other": "{{formatted}} cambiados",
+      "partial": "{{changed}} de {{total}} cambiados",
+      "nothingChanged": "No se cambió nada: todos los elementos ya tenían esa configuración",
+      "skippedReason": "{{formatted}} omitidos: {{reason}}",
+      "skippedReason_one": "{{formatted}} omitido: {{reason}}",
+      "skippedReason_other": "{{formatted}} omitidos: {{reason}}",
+      "skipped": "{{formatted}} omitidos",
+      "skipped_one": "{{formatted}} omitido",
+      "skipped_other": "{{formatted}} omitidos",
+      "failed": "No se pudieron cambiar {{formatted}}",
+      "failed_one": "No se pudo cambiar {{formatted}}",
+      "failed_other": "No se pudieron cambiar {{formatted}}",
+      "unchanged": "{{formatted}} ya tenían esa configuración",
+      "unchanged_one": "{{formatted}} ya tenía esa configuración",
+      "unchanged_other": "{{formatted}} ya tenían esa configuración"
+    }
   }
 }

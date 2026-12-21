@@ -179,14 +179,18 @@ export type MatchingSkipReason =
   // #14375: devices Lock cannot run on (@breeze/shared LockSkipReason).
   | 'lockMacos' | 'lockOsNotSupported' | 'lockAgentUpgrade';
 
-/** The server's answer when an "all matching" selection is confirmed for one action. */
-export interface MatchingResolution<Id = string> {
+/**
+ * The server's answer when an "all matching" selection is confirmed for one
+ * action. `Skip` is the list's own skip reasons; a device list keeps the
+ * default (C5 of the non-device lists plan).
+ */
+export interface MatchingResolution<Id = string, Skip extends string = MatchingSkipReason> {
   eligibleIds: Id[]; // empty when overCap or blocked
   eligibleCount: number;
   maxTargets: number;
   overCap: boolean;
   blockReason: BlockReason | null;
-  skipped: Partial<Record<MatchingSkipReason, number>>;
+  skipped: Partial<Record<Skip, number>>;
   moveFacts?: Array<{ id: Id; siteId: string }>; // site move: each row's current site
   deviceReportedFields: string[];
   /** A device group decision: the group revision the set was resolved at. */

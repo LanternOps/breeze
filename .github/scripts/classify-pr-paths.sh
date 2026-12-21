@@ -323,10 +323,16 @@ while IFS= read -r path; do
   esac
   # Topology production-browser gate (#6117): the topology UI, the web
   # build/CSP config that governs the layout module worker, the shared topology
-  # contracts, the Chromium specs/fixtures and this workflow. Reached only on a
+  # contracts, the Discovery page and the site-key gate the Discovery entry point
+  # mounts behind (#14634), the Chromium specs/fixtures and this workflow. Reached only on a
   # non-docs path (the docs branch above `continue`s), so it implies code=true.
   case "${path}" in
     apps/web/src/components/topology/*|\
+    apps/web/src/components/discovery/DiscoveryPage.tsx|\
+    apps/web/src/components/discovery/discoveryHash.ts|\
+    apps/web/src/hooks/useSiteFromHash.ts|\
+    apps/web/src/components/shared/SiteScopeChip.tsx|\
+    apps/web/src/pages/discovery/*|\
     apps/web/src/middleware.*|\
     apps/web/astro.config.*|\
     apps/web/vite.config.*|\

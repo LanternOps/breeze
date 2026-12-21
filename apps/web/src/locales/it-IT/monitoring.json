@@ -36,6 +36,15 @@
       "toggle": "Impossibile aggiornare il monitor"
     },
     "deleteConfirm": "Eliminare il monitor {{name}}? Verranno rimosse anche la relativa regola di avviso e l'automazione di risposta.",
+    "bulk": {
+      "codeNotFound": "Non esiste più o non è accessibile",
+      "codeOwnershipForbidden": "Il tuo accesso non consente di modificarlo",
+      "codeHasDependents": "Ancora in uso",
+      "codeValidationFailed": "Le impostazioni salvate non sono più valide",
+      "deleteConfirm": "Eliminare {{formatted}} monitor? Vengono rimosse anche le regole di avviso e le automazioni di risposta.",
+      "deleteConfirm_one": "Eliminare {{formatted}} monitor? Vengono rimosse anche la regola di avviso e l'automazione di risposta.",
+      "deleteConfirm_other": "Eliminare {{formatted}} monitor? Vengono rimosse anche le regole di avviso e le automazioni di risposta."
+    },
     "builtIn": "Integrato",
     "builtInHint": "Fornito da Breeze. Modifica le soglie, disattivalo o eliminalo: non tornerà.",
     "recommended": {

@@ -413,6 +413,16 @@ vi.mock('../services/softwareDeploymentResult', async (importOriginal) => {
   };
 });
 
+// #14640 W1: software_uninstall results reach the compliance row over the
+// socket too. Only the result handler is replaced; the rest of the module is real.
+vi.mock('./agents/helpers', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./agents/helpers')>();
+  return {
+    ...actual,
+    handleSoftwareRemediationCommandResult: vi.fn(),
+  };
+});
+
 vi.mock('../services/auditService', () => ({
   createAuditLogAsync: vi.fn().mockResolvedValue(undefined),
   createAuditLog: vi.fn().mockResolvedValue(undefined),
@@ -559,6 +569,7 @@ import {
   applySoftwareInstallResult,
   reconcileSoftwareInstallResult,
 } from '../services/softwareDeploymentResult';
+import { handleSoftwareRemediationCommandResult } from './agents/helpers';
 import { getRedis, isRedisAvailable } from '../services/redis';
 import { orphanedResultExpectationKey } from '../services/orphanedResultExpectations';
 import { openServerSealedGrant } from '../services/serverSealedGrant';
@@ -1217,6 +1228,37 @@ describe('validateAgentToken — tenant-status gate', () => {
     const result = await validateAgentToken('agent-1', TOKEN);
 
     expect(result.ok).toBe(true);
+  });
+
+  it.each([
+    { report: undefined, watchdog: false },
+    { report: '[invalid', watchdog: false },
+    { report: '[]', watchdog: true },
+    { report: '[]', watchdog: false },
+  ])('backup startup with report $report and watchdog $watchdog', async ({ report, watchdog }) => {
+    const startup = await import('../services/backupStartup');
+    const reconcile = startup.reconcileBackupStartup;
+    const update = vi.fn(() => { throw new Error('database error'); });
+    const check = vi.spyOn(startup, 'reconcileBackupStartup').mockImplementation((_db, agent, value, received) =>
+      reconcile({ update }, agent, value, received));
+    try {
+      const headers = new Headers();
+      if (report) headers.set('X-Breeze-Backup-In-Flight', report);
+      headers.set('Authorization', `Bearer ${TOKEN}`);
+      queueDeviceSelect(watchdog
+        ? { ...deviceRow, watchdogTokenHash: deviceRow.agentTokenHash, agentTokenHash: null }
+        : deviceRow);
+      vi.mocked(rateLimiter).mockResolvedValue({ allowed: true, remaining: 5, resetAt: new Date() });
+      const upgrade = vi.fn(async () => new Response('ws'));
+      const app = createAgentWsRoutes((() => upgrade) as any);
+      const response = await app.request('/agent-1/ws', { headers });
+      expect(response.status).toBe(watchdog ? 401 : 200);
+      expect(upgrade).toHaveBeenCalledTimes(watchdog ? 0 : 1);
+      expect(check).toHaveBeenCalledTimes(report && !watchdog ? 1 : 0);
+      expect(update).toHaveBeenCalledTimes(report === '[]' && !watchdog ? 1 : 0);
+    } finally {
+      check.mockRestore();
+    }
   });
 
   it('never runs the upgrade handler for a parked device', async () => {
@@ -2513,6 +2555,84 @@ describe('agent websocket command results', () => {
     expect(passedResult).toMatchObject({ status: 'completed' });
     expect(captureException).not.toHaveBeenCalled();
     expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"ack"'));
+  });
+
+  // ── #14640 W1: software_uninstall results over the socket ────
+  //
+  // Only the HTTP route used to call the compliance-row handler, so a policy
+  // uninstall answered over the socket left its row `pending` forever.
+  it('a software_uninstall result over the socket calls handleSoftwareRemediationCommandResult once with the finalized command', async () => {
+    const preValidatedAgent = { deviceId: 'device-123', agentId: 'agent-test', siteId: 'site-test', installIncarnation: 1, orgId: 'org-123', partnerId: 'partner-123' };
+    const { handlers, ws } = await connectedAgent('agent-123', preValidatedAgent);
+    const commandId = '35353535-3535-4353-8353-353535353535';
+    const command = {
+      id: commandId,
+      type: 'software_uninstall',
+      payload: { name: 'Unwanted App', version: '1.0', policyId: 'pol-1', complianceStatusId: 'cs-1', source: 'software_policy' },
+      deviceId: 'device-123',
+    };
+
+    vi.mocked(db.select).mockReturnValueOnce(selectOwnedCommandResult([command]) as any);
+    vi.mocked(db.update).mockReturnValue(updateResult([{ id: commandId }]) as any);
+
+    await handlers.onMessage({ data: JSON.stringify({
+      type: 'command_result', commandId, status: 'failed', exitCode: 1603, error: 'uninstaller exited with 1603',
+    }) } as any, ws as any);
+
+    expect(handleSoftwareRemediationCommandResult).toHaveBeenCalledTimes(1);
+    const [passedCommand, passedResult] = vi.mocked(handleSoftwareRemediationCommandResult).mock.calls[0]!;
+    expect(passedCommand).toMatchObject({ id: commandId, type: 'software_uninstall', deviceId: 'device-123' });
+    expect(passedResult).toMatchObject({ status: 'failed', exitCode: 1603, error: 'uninstaller exited with 1603' });
+    expect(reconcileSoftwareInstallResult).not.toHaveBeenCalled();
+    expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"ack"'));
+  });
+
+  it('a software_uninstall handler failure rolls the result back and is nacked, never acked', async () => {
+    const preValidatedAgent = { deviceId: 'device-123', agentId: 'agent-test', siteId: 'site-test', installIncarnation: 1, orgId: 'org-123', partnerId: 'partner-123' };
+    const { handlers, ws } = await connectedAgent('agent-123', preValidatedAgent);
+    const commandId = '37373737-3737-4373-8373-373737373737';
+
+    vi.mocked(db.select).mockReturnValueOnce(selectOwnedCommandResult([{
+      id: commandId,
+      type: 'software_uninstall',
+      payload: { name: 'Unwanted App', policyId: 'pol-1' },
+      deviceId: 'device-123',
+    }]) as any);
+    vi.mocked(db.update).mockReturnValue(updateResult([{ id: commandId }]) as any);
+    vi.mocked(handleSoftwareRemediationCommandResult).mockRejectedValueOnce(new Error('compliance write failed'));
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      await expect(handlers.onMessage({ data: JSON.stringify({
+        type: 'command_result', commandId, status: 'failed', exitCode: 1,
+      }) } as any, ws as any)).resolves.toBeUndefined();
+    } finally {
+      errorSpy.mockRestore();
+    }
+
+    expect(ws.send).not.toHaveBeenCalledWith(expect.stringContaining('"ack"'));
+    expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"RESULT_PROCESSING_FAILED"'));
+  });
+
+  it('a replayed software_uninstall result is a no-op: the terminal CAS finds no row and the handler is not called', async () => {
+    const preValidatedAgent = { deviceId: 'device-123', agentId: 'agent-test', siteId: 'site-test', installIncarnation: 1, orgId: 'org-123', partnerId: 'partner-123' };
+    const { handlers, ws } = await connectedAgent('agent-123', preValidatedAgent);
+    const commandId = '36363636-3636-4363-8363-363636363636';
+
+    vi.mocked(db.select).mockReturnValueOnce(selectOwnedCommandResult([{
+      id: commandId,
+      type: 'software_uninstall',
+      payload: { name: 'Unwanted App', policyId: 'pol-1' },
+      deviceId: 'device-123',
+    }]) as any);
+    // The row is already terminal: the CAS updates nothing.
+    vi.mocked(db.update).mockReturnValue(updateResult([]) as any);
+
+    await handlers.onMessage({ data: JSON.stringify({
+      type: 'command_result', commandId, status: 'completed', exitCode: 0,
+    }) } as any, ws as any);
+
+    expect(handleSoftwareRemediationCommandResult).not.toHaveBeenCalled();
   });
 
   it('a reconcile failure is reported and nacked, never rethrown into the socket handler (#3530)', async () => {
@@ -4567,7 +4687,7 @@ describe('backup command_result non-terminal guards (guard ordering integration)
     const seed = {
       seedCoverageKind: 'seed_checkpoint', seedSeriesId: jobId, seedOrdinal: 2, seedBaseEpoch: 1,
       seedCaptureStartedAt: '2026-12-08T10:00:00Z', seedCaptureEndedAt: '2026-12-08T11:00:00Z',
-      seedCutoffAt: '2026-12-08T10:00:00Z', seedFilesCovered: 5, seedBytesCovered: 100,
+      seedCutoffAt: '2026-12-08T10:00:00Z', seedFilesCovered: 5, seedFilesCoveredOnly: 3, seedBytesCovered: 100, seedBytesCoveredCumulative: true,
       seedFilesInventoried: 6, seedBytesInventoried: 120, seedFilesCarried: 4, seedFilesReplaced: 1,
       seedFilesDroppedByFilter: 1, seedFilesDroppedDeleted: 0, seedBytesRemaining: 20,
       seedInventoryComplete: true, seedStopReason: 'slice_time', seedUnknownSubtrees: 0,

@@ -75,6 +75,8 @@ import {
   updateReportSchema,
 } from './schemas';
 import { reportTypeDef } from '../../services/reportRegistry';
+import { assertReportGroupsReadableByCaller, reportGroupIds } from '../../services/reportDeviceGroups';
+import { REPORT_GROUP_UNAVAILABLE_MESSAGE, ReportDeviceGroupUnavailableError } from '../../services/reportErrors';
 import { formatZodError, type ValidationErrorBody } from '../../lib/validation';
 
 export const coreRoutes = new Hono();
@@ -120,6 +122,36 @@ const PARTNER_WIDE_DENIED = 'partner_wide_denied' as const;
 const AUDIENCE_DENIED = 'audience_denied' as const;
 /** #3198 W01 — PUT's refusal to re-home a partner-owned definition. */
 const OWNERSHIP_IMMUTABLE = 'ownership_immutable' as const;
+/** #13138 — a device group in `filters.groupIds` the caller may not use on
+ *  this report (deleted, another tenant's, or outside their sites). */
+const GROUP_UNAVAILABLE = 'group_unavailable' as const;
+const REPORT_GROUP_UNAVAILABLE = {
+  error: 'report_group_unavailable',
+  message: REPORT_GROUP_UNAVAILABLE_MESSAGE,
+} as const;
+
+/**
+ * #13138: the caller may use every device group the config names on a report
+ * of `orgId` (`assertReportGroupsReadableByCaller`). False on the one refusal;
+ * any other error is rethrown.
+ */
+async function reportGroupsUsableByCaller(
+  orgId: string,
+  config: Record<string, unknown>,
+  auth: AuthContext,
+  permissions: UserPermissions | undefined,
+  executor?: Pick<typeof db, 'select'>,
+): Promise<boolean> {
+  const groupIds = reportGroupIds(config);
+  if (groupIds.length === 0) return true;
+  try {
+    await assertReportGroupsReadableByCaller(orgId, groupIds, auth, permissions, executor);
+    return true;
+  } catch (error) {
+    if (error instanceof ReportDeviceGroupUnavailableError) return false;
+    throw error;
+  }
+}
 
 function recipientExportGateFails(
   config: unknown,
@@ -723,6 +755,9 @@ coreRoutes.post(
     if (!currentScope) {
       return c.json({ error: 'Report scope is not authorized' }, 403);
     }
+    if (!(await reportGroupsUsableByCaller(orgId!, data.config, auth, permissions))) {
+      return c.json(REPORT_GROUP_UNAVAILABLE, 400);
+    }
 
     const scopeValues = persistedSiteScopeValues(authorityResult.authority);
     const [report] = await db
@@ -828,6 +863,15 @@ coreRoutes.put(
             }),
           };
         }
+        // #13138: the caller's own read of every named device group, on the
+        // locked row's organization. A partner-owned row never reaches a
+        // generator with groups (the preflight refuses them).
+        if (
+          locked.owner.orgId !== undefined
+          && !(await reportGroupsUsableByCaller(locked.owner.orgId, typed.data, auth, permissions, tx))
+        ) {
+          return GROUP_UNAVAILABLE;
+        }
         updates.config = typed.data;
         // A change to who receives the report makes the caller its execution
         // user (recipientRestamp.ts); the row is already locked above.
@@ -887,6 +931,9 @@ coreRoutes.put(
     }
     if (mutation === PORTAL_SELF_SERVICE) {
       return c.json(PORTAL_SELF_SERVICE_REPORT, 409);
+    }
+    if (mutation === GROUP_UNAVAILABLE) {
+      return c.json(REPORT_GROUP_UNAVAILABLE, 400);
     }
     if (!mutation) {
       return c.json(REPORT_NOT_FOUND, 404);

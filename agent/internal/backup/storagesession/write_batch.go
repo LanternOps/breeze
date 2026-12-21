@@ -49,6 +49,8 @@ func cacheKeyOf(r writeRequest) urlCacheKey {
 
 // batchState is guarded by WriteProvider.mu.
 type batchState struct {
+	conflicts  *conflictBatch
+	ready      map[string]*writeRequest
 	beforeHash func(string) // test hook, set before workers start
 	cache      map[urlCacheKey]*resolvedWrite
 	bindings   map[urlCacheKey]plannedBinding
@@ -71,10 +73,11 @@ type batchState struct {
 func (p *WriteProvider) PrepareUploads(entries []providers.PlannedUpload) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.batch.ready = nil
 	p.batch.bindings = nil
 	p.batch.uploads = append([]providers.PlannedUpload(nil), entries...)
 	p.batch.uploadIdx = make(map[string]int, len(entries))
-	for i, e := range entries {
+	for i, e := range p.batch.uploads {
 		if _, seen := p.batch.uploadIdx[e.Key]; !seen {
 			p.batch.uploadIdx[e.Key] = i
 		}
@@ -269,7 +272,14 @@ func (p *WriteProvider) plannedUploadsAfter(ctx context.Context, key, tier strin
 			start = idx - idx%p.desc.MaxBatch
 		}
 		end := min(len(p.batch.uploads), start+p.desc.MaxBatch)
-		next = append(next, p.batch.uploads[start:end]...)
+		for _, e := range p.batch.uploads[start:end] {
+			// Keep the entry indexed so a mismatch can resolve with peers.
+			// Defer speculative signing while the worker can use a HEAD proof.
+			if h, ok := p.recovery[e.Key]; ok && (tier == "" || h.usable(tier)) {
+				continue
+			}
+			next = append(next, e)
+		}
 	}
 	p.mu.Unlock()
 	if len(next) == 0 {
@@ -336,6 +346,21 @@ func (p *WriteProvider) plannedUploadsAfter(ctx context.Context, key, tier strin
 		}
 		planned += size
 		out = append(out, r)
+	}
+	// A sibling may have retired its path to hash independently. Include
+	// its signed request once ready, without waiting on a slow source.
+	if tier != "" {
+		p.mu.Lock()
+		for _, e := range next {
+			ready := p.batch.ready[e.Key]
+			if ready == nil || e.Key == key || len(out) >= p.desc.MaxBatch-1 || *ready.Size > budget-planned {
+				continue
+			}
+			out = append(out, *ready)
+			planned += *ready.Size
+			delete(p.batch.ready, e.Key)
+		}
+		p.mu.Unlock()
 	}
 	return out
 }
@@ -514,12 +539,30 @@ func (p *WriteProvider) resolveBound(ctx context.Context, r *writeRequest, file 
 			return nil, d, err
 		}
 	}
+	if hashOwn && !wrong {
+		p.mu.Lock()
+		if p.batch.ready == nil {
+			p.batch.ready = make(map[string]*writeRequest)
+		}
+		p.batch.ready[r.Key] = r
+		p.mu.Unlock()
+	}
 	if gate != nil {
 		select {
 		case gate <- struct{}{}:
 			defer func() { <-gate }()
 		case <-ctx.Done():
-			return nil, d, ctx.Err()
+			err = ctx.Err()
+		}
+		if hashOwn && !wrong {
+			p.mu.Lock()
+			if p.batch.ready[r.Key] == r {
+				delete(p.batch.ready, r.Key)
+			}
+			p.mu.Unlock()
+		}
+		if err != nil {
+			return nil, d, err
 		}
 	}
 	if !hashOwn {

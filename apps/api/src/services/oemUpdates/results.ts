@@ -14,7 +14,7 @@
  * in the device's org, read fresh: a device moved mid-run reports against its
  * current org.
  */
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import {
   oemUpdateReleaseResultSchema,
   oemUpdateRunResultSchema,
@@ -31,7 +31,9 @@ import {
   resolveProtectionRestoredAlerts,
   resolveReturnedDeviceAlerts,
 } from './alerts';
+import { biosUnchanged, biosUnchangedErrorCode, failBiosItems } from './biosUnchanged';
 import { consumesAttempt } from './occurrence';
+import { parseStoredOemResult } from './storedResult';
 import { getLaneManifest } from './toolManifest';
 
 export const RESULT_UNPARSEABLE = 'result_unparseable';
@@ -69,6 +71,7 @@ async function loadStatus(deviceId: string) {
       returnDeadlineAt: deviceOemUpdateStatus.returnDeadlineAt,
       occurrenceKey: deviceOemUpdateStatus.occurrenceKey,
       lastOutcome: deviceOemUpdateStatus.lastOutcome,
+      biosVersionBefore: deviceOemUpdateStatus.biosVersionBefore,
     })
     .from(deviceOemUpdateStatus)
     .where(eq(deviceOemUpdateStatus.deviceId, deviceId))
@@ -388,9 +391,100 @@ export async function applyOemUpdateRelease(input: {
 }
 
 /**
+ * The run a non-current report may still be for (#14541): this device's vendor run
+ * that asked for BIOS or firmware, with no newer such run since. That run armed the
+ * not-returned monitor and recorded the BIOS version before; a later driver-only
+ * run, or one refused before the restart, did neither. Null otherwise.
+ */
+async function loadStagingRun(deviceId: string, commandId: string) {
+  const command = await loadRunCommand(commandId);
+  if (!command || command.deviceId !== deviceId || command.type !== CommandTypes.OEM_UPDATE_RUN) return null;
+  if (!askedForFlash(command.payload)) return null;
+  const [newer] = await db
+    .select({ newerFlashRunId: deviceCommands.id })
+    .from(deviceCommands)
+    .where(and(
+      eq(deviceCommands.deviceId, deviceId),
+      eq(deviceCommands.type, CommandTypes.OEM_UPDATE_RUN),
+      ne(deviceCommands.id, command.id),
+      // Compared in SQL: created_at keeps microseconds a JavaScript Date drops, so
+      // the run itself would read as newer than its own millisecond copy.
+      sql`${deviceCommands.createdAt} > (SELECT dc.created_at FROM device_commands dc WHERE dc.id = ${command.id})`,
+      sql`jsonb_exists_any(${deviceCommands.payload}->'categories', array['bios','firmware'])`,
+    ))
+    .limit(1);
+  return newer ? null : command;
+}
+
+async function loadRunCommand(commandId: string) {
+  const [command] = await db
+    .select({
+      id: deviceCommands.id,
+      deviceId: deviceCommands.deviceId,
+      type: deviceCommands.type,
+      payload: deviceCommands.payload,
+      result: deviceCommands.result,
+    })
+    .from(deviceCommands)
+    .where(eq(deviceCommands.id, commandId))
+    .limit(1);
+  return command;
+}
+
+/**
+ * The BIOS version the agent read after the restart is the one from before the run
+ * (#14541): the run's installed BIOS items become failed, with a reason that names
+ * the display on the models that need one. Written to the run's stored result, which
+ * the history reads, and to the status row when the run is still the current one.
+ * Only the agent's own reading counts: the inventory version may predate the restart.
+ */
+async function failUnchangedBios(input: {
+  commandId: string;
+  current: boolean;
+  deviceId: string;
+  lane: string | null;
+  model: string | null;
+  storedResult: unknown;
+}): Promise<void> {
+  const parsed = parseStoredOemResult(input.storedResult);
+  if (!parsed) {
+    // The run's result is not stored, or not readable: the report stands, the
+    // unchanged BIOS is not recorded on the run.
+    console.warn('[oemUpdates/results] BIOS unchanged after the restart, but the run result is unreadable', {
+      commandId: input.commandId,
+      deviceId: input.deviceId,
+    });
+    return;
+  }
+  const next = failBiosItems(parsed, biosUnchangedErrorCode(input.lane ?? parsed.lane, input.model));
+  if (!next) return;
+  const stored = (input.storedResult ?? {}) as Record<string, unknown>;
+  await db
+    .update(deviceCommands)
+    .set({ result: { ...stored, stdout: JSON.stringify(next) } })
+    .where(eq(deviceCommands.id, input.commandId));
+  if (!input.current) return;
+  await db
+    .update(deviceOemUpdateStatus)
+    .set({
+      lastOutcome: next.outcome,
+      lastErrorCode: next.errorCode,
+      installedCount: next.items.filter((item) => item.result === 'installed').length,
+      failedCount: next.items.filter((item) => item.result === 'failed').length,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(deviceOemUpdateStatus.deviceId, input.deviceId), eq(deviceOemUpdateStatus.lastCommandId, input.commandId)));
+}
+
+/**
  * The agent's post-reboot report. Records BitLocker's state and the BIOS version
  * next to the one from before the run. No write of protection state: Decision 8
- * is report and alert in v1. False when the report is not for the current run.
+ * is report and alert in v1. False when the report is for no run it can speak for.
+ *
+ * The report for the run that staged a BIOS or firmware update is kept even when a
+ * later run has become current (#14541): it gets version-after, BitLocker-after and
+ * the return deadline cleared, and the later run keeps its own outcome and reboot
+ * clock.
  *
  * An alert failure throws. The write is idempotent and createAlert dedupes, so the
  * route's 5xx makes the agent resend, and that is the only retry a report gets.
@@ -402,34 +496,43 @@ export async function applyOemUpdateVerification(input: {
   const { deviceId, verification } = input;
   const orgId = await withSystemDbAccessContext(async () => {
     const status = await loadStatus(deviceId);
-    if (!status || status.lastCommandId !== verification.commandId) {
-      console.warn('[oemUpdates/results] ignoring a verification for a run that is not current', {
-        commandId: verification.commandId,
-        deviceId,
-      });
-      return null;
-    }
+    if (!status) return ignoreVerification(verification.commandId, deviceId);
+    const current = status.lastCommandId === verification.commandId;
+    const stagingRun = current ? null : await loadStagingRun(deviceId, verification.commandId);
+    if (!current && !stagingRun) return ignoreVerification(verification.commandId, deviceId);
     const device = await loadDevice(deviceId);
     if (!device) return null;
 
     const now = new Date();
+    const verified = {
+      bitlockerAfter: verification.bitlockerAfter,
+      biosVersionAfter: verification.biosVersionAfter ?? device.hardwareBiosVersion ?? null,
+      verifiedAt: now,
+      // The device rebooted and checked in: the monitor is done.
+      returnDeadlineAt: null,
+      notReturnedAlertedAt: null,
+      updatedAt: now,
+    };
     await db
       .update(deviceOemUpdateStatus)
-      .set({
-        bitlockerAfter: verification.bitlockerAfter,
-        biosVersionAfter: verification.biosVersionAfter ?? device.hardwareBiosVersion ?? null,
-        verifiedAt: now,
-        // The device rebooted and checked in: the monitor and the reboot clock are done.
-        returnDeadlineAt: null,
-        notReturnedAlertedAt: null,
-        rebootRequired: false,
-        rebootPendingSince: null,
-        updatedAt: now,
-      })
+      // The current run's reboot clock is done too. A later run's is its own.
+      .set(current ? { ...verified, rebootRequired: false, rebootPendingSince: null } : verified)
       .where(and(
         eq(deviceOemUpdateStatus.deviceId, deviceId),
-        eq(deviceOemUpdateStatus.lastCommandId, verification.commandId),
+        // Unchanged since the read: a run dispatched meanwhile is not overwritten.
+        eq(deviceOemUpdateStatus.lastCommandId, status.lastCommandId ?? verification.commandId),
       ));
+
+    if (biosUnchanged(status.biosVersionBefore, verification.biosVersionAfter)) {
+      await failUnchangedBios({
+        commandId: verification.commandId,
+        current,
+        deviceId,
+        lane: status.lane,
+        model: device.hardwareModel ?? null,
+        storedResult: (stagingRun ?? (await loadRunCommand(verification.commandId)))?.result ?? null,
+      });
+    }
     return device.orgId;
   });
   if (!orgId) return false;
@@ -441,4 +544,9 @@ export async function applyOemUpdateVerification(input: {
     await resolveProtectionRestoredAlerts(deviceId);
   }
   return true;
+}
+
+function ignoreVerification(commandId: string, deviceId: string): null {
+  console.warn('[oemUpdates/results] ignoring a verification for a run that is not current', { commandId, deviceId });
+  return null;
 }

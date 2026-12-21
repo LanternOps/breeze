@@ -1,0 +1,47 @@
+// Multi-select bulk actions (#7947): shared result shape and per-resource codes.
+
+export type BulkItemOutcome = 'succeeded' | 'unchanged' | 'skipped' | 'failed';
+
+/**
+ * The answer of every `POST /<resource>/bulk` route (#7947). Named apart from
+ * the vulnerabilities `BulkActionResult` in ./vulnerability, a different shape.
+ */
+export interface BulkItemsResult<Id, Code extends string> {
+  batchId: string;
+  total: number;
+  succeeded: number;
+  unchanged: number;
+  skipped: number;
+  failed: number;
+  skippedReasons: Partial<Record<Code, number>>;
+  /**
+   * One entry per target. `code` on a `succeeded` or `unchanged` item is
+   * informational: GOVERNED_BY_OTHER_POLICY on a Clear, MOVED_FROM_OTHER_LIST on
+   * an Approve or Deny that took the title off the other default list,
+   * STOP_SIGNAL_NOT_SENT on a cancel.
+   */
+  results: Array<{ id: Id; outcome: BulkItemOutcome; code?: Code }>;
+}
+
+/** A software inventory title is identified by name plus vendor (null when none). */
+export interface SoftwareTitleKey {
+  name: string;
+  vendor: string | null;
+}
+
+export type SoftwareTitleBulkAction = 'approve' | 'deny' | 'clear';
+export type SoftwareTitleBulkCode = 'NOT_FOUND' | 'GOVERNED_BY_OTHER_POLICY' | 'MOVED_FROM_OTHER_LIST';
+export type ScriptBulkCode = 'NOT_FOUND' | 'SYSTEM_SCRIPT_READ_ONLY' | 'PARTNER_WIDE_FORBIDDEN' | 'ACTIVE_EXECUTIONS';
+export type FlowBulkCode =
+  | 'NOT_FOUND'
+  | 'PARTNER_WIDE_FORBIDDEN'
+  | 'VERSION_CONFLICT'
+  | 'ALREADY_ENABLED'
+  | 'NOT_ENABLED'
+  | 'FLOW_HAS_HISTORY'
+  | 'VALIDATION_FAILED';
+// VALIDATION_FAILED (W7a): the definition as stored no longer passes the PATCH
+// route's checks, which the row route answers 400 INVALID_MONITOR.
+export type MonitorBulkCode = 'NOT_FOUND' | 'OWNERSHIP_FORBIDDEN' | 'MONITOR_HAS_DEPENDENTS' | 'VALIDATION_FAILED';
+export type BackupJobBulkCode = 'NOT_FOUND' | 'SITE_DENIED' | 'NOT_CANCELABLE' | 'STOP_SIGNAL_NOT_SENT';
+export type SoftwareTitleSkipReason = 'excluded' | 'alreadyApplied';

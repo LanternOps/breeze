@@ -11,6 +11,7 @@ import (
 )
 
 func TestSeedGap(t *testing.T) {
+	testPhaseSpace(t)
 	for _, tc := range []string{"empty", "two", "only-filtered-child", "link", "file", "fresh-file", "case", "case-denied", "placeholder", "vanished", "filter", "retry", "volume"} {
 		t.Run(tc, func(t *testing.T) {
 			s := newSeriesServer(t, 1)
@@ -130,12 +131,8 @@ func TestSeedGap(t *testing.T) {
 			j, err := s.run(t, 20, "")
 			must(err)
 			wire := s.promote(t, j)
-			carried := int64(1)
-			if tc == "volume" {
-				carried = 0
-			}
 			extra := 0
-			outcomes := seedOutcomes{Carried: carried, Replaced: int64(len(base.Files)) - carried}
+			outcomes := seedOutcomes{Carried: int64(len(base.Files))}
 			windowsCase := tc == "case" && runtime.GOOS == "windows"
 			if tc == "case" || tc == "case-denied" {
 				extra = 1 // chmod requires a directory entry for mode or ReadOnly
@@ -143,7 +140,7 @@ func TestSeedGap(t *testing.T) {
 					// ReadOnly still permits listing. The old spelling disappears
 					// and the new spelling is inventoried alongside f000.
 					status, wantErrors, unknown = jobStatusCompleted, 0, 0
-					outcomes = seedOutcomes{Replaced: 1, DroppedDeleted: 1}
+					outcomes = seedOutcomes{Carried: 1, DroppedDeleted: 1}
 				}
 			}
 			if wire == nil || wire.CoverageKind != selectionComplete || j.Status != status || j.ErrorCount != wantErrors || j.SeedResult.UnknownSubtrees != unknown || j.SeedResult.OutstandingFiles != outstanding || j.SeedResult.Outcomes != outcomes ||

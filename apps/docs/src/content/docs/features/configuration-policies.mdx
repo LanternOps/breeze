@@ -453,6 +453,34 @@ To apply one policy to several device groups at once, select the groups on **Dev
   A closer policy that carries the **Automations** or **Compliance** feature with an empty list wins that feature, like any other feature. The broader policy's automations or compliance rules do not run on the devices it covers, and their open compliance alerts close. Before v0.131.0 an empty list was skipped and the next policy up applied. To let the broader list apply, remove the feature from the closer policy instead of leaving it empty. An Automations list whose items have all been retired is still skipped.
 </Aside>
 
+### Assigning a policy to a dynamic device group
+
+To apply a policy to "the Windows workstations that are not in the warehouse" or "every device with this tag", assign it to a [dynamic device group](/features/device-groups/#dynamic-groups). The group holds the rule, the policy holds the assignment, and a device picks the policy up or drops it as its attributes change and the group is re-evaluated.
+
+<Steps>
+
+1. Open the policy, click **Edit** (or **Assign**), and choose **Device group** as the target level.
+
+2. Pick an existing group, or create one without leaving the editor: **New group in &lt;organization&gt;** (inside a chosen organization, or on an organization-managed policy) or **New partner-wide group** (on an MSP-managed policy with no organization chosen). Either opens the group form with an empty rule. Build the rule and save. The new group is added to the staged targets as if you had picked it from the list.
+
+3. Click **Apply**. A group you created stays saved under **Devices → Groups** even if you never apply it here.
+
+</Steps>
+
+A new partner-wide group starts with 0 devices and its row shows **Evaluating** until the first result. The create buttons need the same permissions as the **Device Groups** page: `devices:write` and MFA, plus access to all organizations for a partner-wide group. A user limited to some sites gets the same refusal there as on that page.
+
+The Device group level carries the ranking line: **A device group assignment outranks site and organization assignments, including other policies' assignments, for the features this policy sets. Between two groups, the lower priority number wins.**
+
+#### The count on each row
+
+Each Organization, Site, Device group and partner row shows how many devices it reaches, for example **42 devices you can see**, as a link that opens the Devices list on the same set. The number is the Devices list's own count, so it covers only the devices you are allowed to see, and a site-limited user's counts cover their sites only. It can differ from the policy's real reach: the list leaves out decommissioned devices, while the policy still reaches them; devices admitted to a reviewed group that no longer match its rule still apply; and detect-only monitors use the group's stored members. The row's tooltip says the same. A row whose count cannot be read shows **Count unavailable**, not 0. On a partner-wide policy the organization switcher decides which organization a partner row or partner-wide group counts, and the row names it.
+
+On a [reviewed group](/features/device-groups/#reviewed-groups), when the policy has features that run on the device, the row adds **Features that run on the device apply to the N admitted devices**, and, when there are any, **N devices proposed for removal still apply**. Each is a link to the group's review list on that state. If you may not read the group's review list, the line appears without a number.
+
+#### Role and OS on group rows
+
+A new device group row has no **Role Filter** or **OS Filter**. Put the role or OS in the group's rule instead (the row says **Add role or OS to the group's rule instead**). A stored group row that already has role or OS values keeps showing them, editable and removable, and they keep narrowing the group's members. Organization, site and partner rows keep both filters.
+
 ### Where another policy wins a feature
 
 A policy can reach a device and still not decide a feature there: a policy assigned closer to the device, or at the same level with a lower priority number (or, on an exact tie, assigned earlier), wins that feature instead. The policy page says where this happens, feature by feature:

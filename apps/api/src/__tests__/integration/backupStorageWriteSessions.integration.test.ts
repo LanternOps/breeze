@@ -681,7 +681,7 @@ describe('write sessions resolve physical keys from the reservation key root', (
     });
   }
 
-  runDb('heads only reserved physical keys and charges hits and misses before calling storage', async () => {
+  runDb('heads only reserved physical keys without spending the URL ceiling', async () => {
     const t = await seedWriteTenant();
     const { minted, session } = await mintWith(t, recordingDeps([]));
     const key = `snapshots/${minted.snapshotId}/files/a`;
@@ -690,16 +690,21 @@ describe('write sessions resolve physical keys from the reservation key root', (
     const metadata = { size: 4, sha256: null, etag: '"e"' };
     const head = vi.fn(async (k: string) => k.endsWith('/a') ? metadata : null);
     const result = await headWriteSessionObjects(session, reservation, [key, other, key + 'b'], runFor(t), () => head);
-    expect(head.mock.calls).toEqual([[`${PREFIX}/${key}`], [`${PREFIX}/${key}b`]]);
+    expect(head.mock.calls.map(([k]) => k)).toEqual([`${PREFIX}/${key}`, `${PREFIX}/${key}b`]);
     expect(result).toEqual({ status: 200, body: {
       objects: [{ key, ...metadata }],
       denied: [{ key: other, code: 'outside_reservation' }, { key: key + 'b', code: 'not_found' }],
     } });
-    expect(await sessionRow(session.id)).toMatchObject({ call_count: 1, resolved_object_count: 2 });
+    expect(await sessionRow(session.id)).toMatchObject({ call_count: 1, resolved_object_count: 0 });
     await getTestDb().execute(sql`UPDATE backup_storage_sessions SET resolved_object_count = max_resolved_objects WHERE id = ${session.id}`);
     expect(await headWriteSessionObjects(session, reservation, [key], runFor(t), () => head))
-      .toEqual({ status: 410, code: 'budget_exhausted' });
-    expect(head).toHaveBeenCalledTimes(2);
+      .toMatchObject({ status: 200, body: { objects: [{ key, ...metadata }] } });
+    expect(head).toHaveBeenCalledTimes(3);
+    await getTestDb().execute(sql`UPDATE backup_storage_sessions SET call_count = max_calls WHERE id = ${session.id}`);
+    expect(await headWriteSessionObjects(session, reservation, [key], runFor(t), () => head))
+      .toMatchObject({ status: 410, code: 'budget_exhausted' });
+    expect(head).toHaveBeenCalledTimes(3);
+    expect(await sessionRow(session.id)).toMatchObject({ revoked_reason: 'budget_exhausted' });
   });
 
   runDb('passes digests through reservation checks for PUT and open multipart uploads', async () => {

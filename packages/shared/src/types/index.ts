@@ -11,6 +11,7 @@ export * from './deviceOptions';
 export * from './agentHealth';
 export * from './scriptAdmission';
 export * from './softwareInventoryObservation';
+export * from './softwareRemoval';
 export * from './scriptProposals';
 export * from './backupHealth';
 export * from './backupActiveJob';
@@ -1107,8 +1108,25 @@ export * from './deviceList';
 export * from './deviceListManagementPosture';
 export * from './deviceListSecurityStatus';
 
+// Device groups on the dashboard (#13139 W1)
+export * from './dashboardGroups';
+
 // Site record Overview counts (#14514 W08)
 export * from './siteSummary';
 
 // Third-party patch outcomes (#14129)
 export * from './patchOutcome';
+
+// Multi-select bulk actions (#7947)
+export type {
+  BulkItemOutcome,
+  BulkItemsResult,
+  SoftwareTitleKey,
+  SoftwareTitleBulkAction,
+  SoftwareTitleBulkCode,
+  ScriptBulkCode,
+  FlowBulkCode,
+  MonitorBulkCode,
+  BackupJobBulkCode,
+  SoftwareTitleSkipReason,
+} from './bulkActions';

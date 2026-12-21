@@ -37,6 +37,15 @@ export const ERROR_CODES = {
   RACE_LOST: 'RACE_LOST',
   RE_ENROLLMENT_REQUIRED: 'RE_ENROLLMENT_REQUIRED',
   SOFTWARE_INVENTORY_LOCK_TIMEOUT: 'SOFTWARE_INVENTORY_LOCK_TIMEOUT',
+  // Software removal from the inventory (#8959).
+  // The Breeze agent or Breeze Assist cannot be removed from a device. 400.
+  SOFTWARE_REMOVAL_PROTECTED_TITLE: 'SOFTWARE_REMOVAL_PROTECTED_TITLE',
+  // A named device is outside the sites the caller can manage. 403.
+  SOFTWARE_REMOVAL_OUTSIDE_SITES: 'SOFTWARE_REMOVAL_OUTSIDE_SITES',
+  // None of the confirmed devices still has the title. 409.
+  SOFTWARE_REMOVAL_NOTHING_TO_REMOVE: 'SOFTWARE_REMOVAL_NOTHING_TO_REMOVE',
+  // The removal run does not exist, or is not visible to the caller. 404.
+  SOFTWARE_REMOVAL_RUN_NOT_FOUND: 'SOFTWARE_REMOVAL_RUN_NOT_FOUND',
   TICKET_TRIAGE_DISABLED: 'TICKET_TRIAGE_DISABLED',
   TICKET_TRIAGE_UNAVAILABLE: 'TICKET_TRIAGE_UNAVAILABLE',
   TICKET_TRIAGE_PRIORITY_MISMATCH: 'TICKET_TRIAGE_PRIORITY_MISMATCH',
@@ -82,6 +91,9 @@ export const ERROR_CODES = {
   // A preferences write would leave the user's stored preferences over 64 KB;
   // nothing was saved.
   PREFERENCES_TOO_LARGE: 'PREFERENCES_TOO_LARGE',
+  // The user's dashboard already shows MAX_DASHBOARD_GROUPS device groups;
+  // nothing was saved.
+  DASHBOARD_GROUPS_LIMIT: 'DASHBOARD_GROUPS_LIMIT',
   // The device list query (POST /devices/query) failed validation; the answer
   // names the offending path.
   INVALID_LIST_QUERY: 'INVALID_LIST_QUERY',
@@ -146,6 +158,32 @@ export const ERROR_CODES = {
   // The route (the mobile quick action) does not take a BitLocker choice;
   // restart through POST /devices/:id/commands instead. 400.
   BITLOCKER_CHOICE_NOT_ACCEPTED: 'BITLOCKER_CHOICE_NOT_ACCEPTED',
+  // Fleet software deployments (#13183, POST /software/deployment-requests):
+  // one partner-owned package to partner-wide device groups, one deployment
+  // per organization, joined by a request id.
+  // A target resolved to no device (every group refused, or no members); 400.
+  NO_TARGETS: 'NO_TARGETS',
+  // Only a partner user with access to every organization may send one; 403.
+  FLEET_DEPLOYMENT_FULL_ACCESS_REQUIRED: 'FLEET_DEPLOYMENT_FULL_ACCESS_REQUIRED',
+  // A user restricted to selected sites may not send one; 403.
+  FLEET_DEPLOYMENT_SITE_RESTRICTED: 'FLEET_DEPLOYMENT_SITE_RESTRICTED',
+  // The groups resolve to more distinct devices than one request may reach;
+  // the answer is 400 and names the count. Nothing is truncated.
+  FLEET_DEPLOYMENT_TOO_MANY_DEVICES: 'FLEET_DEPLOYMENT_TOO_MANY_DEVICES',
+  // The package belongs to one organization; only partner-owned packages; 400.
+  FLEET_DEPLOYMENT_PACKAGE_NOT_PARTNER_OWNED: 'FLEET_DEPLOYMENT_PACKAGE_NOT_PARTNER_OWNED',
+  // A maintenance-window schedule; immediate or scheduled only; 400.
+  FLEET_DEPLOYMENT_SCHEDULE_UNSUPPORTED: 'FLEET_DEPLOYMENT_SCHEDULE_UNSUPPORTED',
+  // The request id was already used with another package, type or sender; 409.
+  DEPLOYMENT_REQUEST_ID_REUSED: 'DEPLOYMENT_REQUEST_ID_REUSED',
+  // Another call with this request id is still running; send it again later; 409.
+  DEPLOYMENT_REQUEST_IN_PROGRESS: 'DEPLOYMENT_REQUEST_IN_PROGRESS',
+  // No organization got a deployment; the 200 body (success false) carries
+  // each organization's outcome, and the same request id may be sent again.
+  FLEET_DEPLOYMENT_NOT_CREATED: 'FLEET_DEPLOYMENT_NOT_CREATED',
+  // A software policy rule carries a key that only another mode reads (permittedOnly
+  // outside an allowlist); the answer is 400 and nothing was saved.
+  SOFTWARE_RULE_KEY_MODE_MISMATCH: 'SOFTWARE_RULE_KEY_MODE_MISMATCH',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

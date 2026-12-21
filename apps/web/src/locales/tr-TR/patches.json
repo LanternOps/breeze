@@ -844,7 +844,9 @@
       "removesAppNoCount": "Bir güncellemeden sonra uygulamayı kaldırdı",
       "failsToInstallNoCount": "Kurulamadı",
       "heldBy": "{{name}} bekletti",
-      "heldManually": "Elle bekletildi"
+      "heldManually": "Elle bekletildi",
+      "advisoryRemovesApp": "Breeze bildirimi: uygulamayı kaldırır",
+      "advisoryFailsToInstall": "Breeze bildirimi: yüklenemiyor"
     },
     "releaseConfirm": {
       "title": "Bu sürüm serbest bırakılsın mı?",

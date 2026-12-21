@@ -844,7 +844,9 @@
       "removesAppNoCount": "Removed the app after an update",
       "failsToInstallNoCount": "Failed to install",
       "heldBy": "Held by {{name}}",
-      "heldManually": "Held manually"
+      "heldManually": "Held manually",
+      "advisoryRemovesApp": "Breeze advisory: removes the app",
+      "advisoryFailsToInstall": "Breeze advisory: fails to install"
     },
     "releaseConfirm": {
       "title": "Release this version?",

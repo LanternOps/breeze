@@ -29,6 +29,12 @@
   },
   "seedSeries": {
     "title": "Backup inicial",
+    "waiting_for_previous_writer": "Aguardando o fim da sessão de backup anterior",
+    "preparing": "Baixando a lista de arquivos do backup anterior",
+    "checking": "Verificando arquivos",
+    "publishing": "Publicando o backup",
+    "recalculating": "{{size}} em backup (recalculando)",
+    "waitRemaining": "faltam no máximo {{minutes}} min",
     "inventorying": "Inventariando arquivos",
     "seeding": "Fazendo backup dos arquivos",
     "reconciling": "Verificando alterações",
@@ -103,6 +109,19 @@
     "noBackupJobsMatchYourFilters": "Nenhum job de backup corresponde aos seus filtros.",
     "cancel": "Cancelar",
     "stop": "Parar",
+    "failedToCancelJob": "Falha ao cancelar o trabalho",
+    "notStoppable": "Somente trabalhos na fila e em execução podem ser interrompidos",
+    "viewDetails": "Ver detalhes",
+    "stopManyTitle": "Interromper {{count}} trabalhos de backup?",
+    "stopManyMessage": "{{count}} trabalhos de backup na fila ou em execução serão interrompidos. Os trabalhos já concluídos permanecem como estão.",
+    "jobDetailsTitle": "Trabalho de backup em {{device}}",
+    "bulkCode": {
+      "notFound": "Trabalho não encontrado",
+      "siteDenied": "Sem acesso ao site do dispositivo",
+      "notCancelable": "Já concluído",
+      "stopSignalNotSent": "A interrupção não foi enviada ao dispositivo",
+      "stopSignalNotSentCount": "{{count}} interrompidos sem alcançar o dispositivo, que ainda pode estar enviando dados"
+    },
     "stalled": "Travado",
     "stalledTooltip": "Nenhum dado recebido há {{minutes}} min",
     "filesProgress": "{{done}} / {{total}} arquivos",
@@ -300,6 +319,8 @@
     "standard": "Padrão",
     "restorePointCount_one": "{{count}} ponto de restauração",
     "restorePointCount_other": "{{count}} pontos de restauração",
+    "filesScanned": "Arquivos examinados: {{files}}",
+    "filesChecked": "Arquivos verificados: {{files}}",
     "activePhase": {
       "waiting_for_device": "Enviado ao dispositivo, aguardando o início",
       "queued_on_device": "Aguardando outro backup neste dispositivo terminar",
@@ -1407,7 +1428,7 @@
       "hint": "A sessão de envio terminou antes de a execução ser concluída. A próxima execução continua de onde esta parou."
     },
     "helper_stopped": {
-      "hint": "O processo de backup no dispositivo foi interrompido durante a execução, geralmente porque o dispositivo entrou em suspensão, reiniciou ou foi desligado. Mantenha-o ativo e ligado durante a janela de backup."
+      "hint": "A sessão com o assistente de backup terminou antes do esperado. Verifique se o dispositivo entrou em suspensão, reiniciou ou foi desligado. Mantenha-o ativo e ligado durante a janela de backup e execute o backup novamente."
     },
     "agent_restarted": {
       "label": "Interrompido por uma reinicialização do agente",

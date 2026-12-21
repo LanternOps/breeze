@@ -493,6 +493,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   // PATH
   PATH: 'OS env passed to the Agent SDK CLI by a dev spike script',
   // PATCH_*
+  PATCH_ADVISORY_EXPORT_TOKEN: 'inbound bearer for the feed publisher export (names only)',
   PATCH_CATALOG_NEW_ROWS_PER_DEVICE_DAY: 'agent ingest quota knob',
   PATCH_CATALOG_NEW_ROWS_PER_REQUEST: 'agent ingest quota knob',
   PATCH_REPORT_ORPHAN_MIN_AGE_MS: 'timing knob',
@@ -587,6 +588,9 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   CIS_BASELINE_RESULT_RETENTION_ENFORCE: 'retention enforcement switch',
   PATCH_INSTALL_OUTCOME_RETENTION_DAYS: 'data retention window',
   PATCH_INSTALL_OUTCOME_RETENTION_ENFORCE: 'retention enforcement switch',
+  PATCH_ADVISORY_AGGREGATION_ENABLED: 'job kill switch',
+  PATCH_ADVISORY_AUTO_ACTIVATE: 'rollout flag',
+  PATCH_ADVISORY_THRESHOLDS: 'advisory threshold overrides',
   AUTOMATION_RUN_RETENTION_DAYS: 'data retention window',
   AUTOMATION_RUN_RETENTION_ENFORCE: 'retention enforcement switch',
   REPORT_RUN_RETENTION_DAYS: 'data retention window',
@@ -710,6 +714,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   SOFTWARE_UPLOAD_DIR_SHARED: 'multi-process test topology: upload directory is mounted by every API process',
   SOFTWARE_INSTALL_REMEDIATION_MAX_ATTEMPTS: 'remediation retry limit',
   SOFTWARE_INSTALL_REMEDIATION_MAX_PER_PASS: 'worker throughput knob',
+  SOFTWARE_UNINSTALL_REMEDIATION_MAX_ATTEMPTS: 'remediation retry limit (uninstall)',
   SOFTWARE_INVENTORY_OBSERVATION_RETENTION_BATCH_SIZE: 'retention sweep batch knob',
   SOFTWARE_INVENTORY_OBSERVATION_RETENTION_DAYS: 'data retention window',
   SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE: 'retention enforcement switch',

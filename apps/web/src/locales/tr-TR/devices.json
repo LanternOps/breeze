@@ -1376,6 +1376,11 @@
     "activeFilters": "Aktif filtreler:"
   },
   "deviceGroupsPage": {
+    "dashboard": {
+      "show": "Kontrol panelinde göster",
+      "remove": "Kontrol panelinden kaldır",
+      "limit": "Kontrol paneliniz en fazla {{count}} cihaz grubu gösterir. Önce birini kaldırın."
+    },
     "viewDevices": "Cihazları görüntüle",
     "failedToFetchDeviceGroups": "Cihaz grupları getirilemedi",
     "windows": "pencereler",
@@ -4351,13 +4356,15 @@
     },
     "selectionCap": "Bir toplu işlemde en fazla {{max}} cihaz atanabilir.",
     "partnerRequired": "Bekleme alanı tek bir iş ortağına aittir. Bekleyen cihazlarını ve dağıtım anahtarlarını görmek için o iş ortağının bir kuruluşunu seçin.",
+    "technicianRoleNeeded": "Bekleme alanı, bekleyen cihazları listelemek ve atamak için devices:write, yeniden bağlamak için de devices:delete izni olan bir rol gerektirir. Tam yetkili bir iş ortağı yöneticisinden isteyin.",
     "mfaRequired": {
       "title": "Çok faktörlü oturum açma gerekli",
       "setUp": "Bekleme alanı, çok faktörlü kimlik doğrulamayla açılmış bir oturum gerektirir. <link>Profilinizde MFA'yı ayarlayın</link>, ardından yeniden oturum açın.",
       "signInAgain": "Bekleme alanı, çok faktörlü kimlik doğrulamayla açılmış bir oturum gerektirir. Oturumu kapatın ve ikinci faktörünüzle yeniden oturum açın.",
       "sso": "Bekleme alanı, çok faktörlü kimlik doğrulamayla açılmış bir oturum gerektirir. Kuruluşunuz oturumunuzu bir kimlik sağlayıcı üzerinden açıyor — yöneticinizden bu sağlayıcı için MFA güvenini etkinleştirmesini isteyin veya profil ayarlarınızda bir faktör kaydedin.",
       "action": "Bu işlem, çok faktörlü kimlik doğrulamayla açılmış bir oturum gerektirir. İkinci faktörünüzle yeniden oturum açın, ardından tekrar deneyin."
-    }
+    },
+    "descriptionTechnician": "Burası iş ortağınızın bekleme alanı. Dağıtım anahtarıyla kaydedilen cihazlar burada bekler; onları yönettiğiniz kuruluşlara atayabilirsiniz."
   },
   "deployKeys": {
     "title": "Dağıtım anahtarları",
@@ -4470,6 +4477,21 @@
       "retry": "Doğrulamanın süresi doldu. Yeniden doğrulayın.",
       "unavailable": "Doğrulama başlatılamadı. Yeniden deneyin.",
       "twoFactorUnavailable": "Bu sunucuda iki faktörlü kimlik doğrulama kapalı, bu yüzden bu işlem doğrulanamaz."
+    },
+    "technicianTriage": {
+      "title": "Teknisyen ayıklaması",
+      "on": "Açık",
+      "off": "Kapalı",
+      "turnOn": "Aç",
+      "turnOff": "Kapat",
+      "turnedOn": "Teknisyen ayıklaması açık.",
+      "turnedOff": "Teknisyen ayıklaması kapalı. Bekleyen cihazları yalnızca tam yetkili iş ortağı yöneticileri atayabilir.",
+      "failed": "Teknisyen ayıklaması değiştirilemedi.",
+      "loadFailed": "Teknisyen ayıklaması ayarı yüklenemedi.",
+      "description": "Bu açıkken, seçili kuruluşlarla sınırlı teknisyenler bu bekleme alanını açabilir ve bekleyen cihazları yönettikleri kuruluşlara atayabilir veya yeniden bağlayabilir. Dağıtım anahtarları, süre sonu ve iki anahtar da tam yetkili iş ortağı yöneticilerinde kalır. Açmak ikinci bir doğrulama gerektirir; kapatmak hemen geçerli olur.",
+      "exposure": "Bu teknisyenlerin her biri iş ortağının bekleyen tüm cihazlarını görür; buna yönetmediği müşterilere ait olabilecek cihazların ana bilgisayar adı ve seri numarası da dahildir.",
+      "stepUpIntro": "Bu, seçili kuruluşlarla sınırlı teknisyenlerin iş ortağının bekleyen tüm cihazlarını görmesini sağlar; bu nedenle ikinci faktörünüz gerekir.",
+      "roleNeeded": "Teknisyenlerin ayrıca bekleyen cihazları listelemek ve atamak için devices:write, yeniden bağlamak için de devices:delete izni olan bir role ihtiyacı vardır. Yerleşik Partner Technician rolünde ikisi de yoktur."
     }
   },
   "assignParkedDialog": {
@@ -4517,13 +4539,19 @@
       "DEVICE_IDENTITY_COLLISION": "Ana bilgisayar adı konumda zaten var",
       "PARTNER_DEVICE_LIMIT_REACHED": "Cihaz sınırına ulaşıldı",
       "STEP_UP_REQUIRED": "Doğrulama gerekli",
-      "ASSIGNMENT_FAILED": "Başarısız"
+      "ASSIGNMENT_FAILED": "Başarısız",
+      "TARGET_ORG_ACCESS_DENIED": "Kuruluşlarınızdan biri değil",
+      "PARTNER_WIDE_WRITE_DENIED": "Teknisyen ayıklaması kapalı"
     },
     "modeLegend": "Bu cihazla ne yapılacak",
     "modeAssign": "Yeni cihaz olarak ata",
     "modeReattach": "{{hostname}} kaydına yeniden bağla (mevcut bir kaydın yeniden kurulumu)",
     "reattachPending": "Bu cihaz için bekleyen bir yeniden bağlama var: yeni kurulum, ajanı bağlandığında işlemi tamamlar. İstek {{expiresAt}} tarihinde sona erer.",
-    "cancelReattachConfirm": "Bu cihazı yeni olarak atamak bekleyen yeniden bağlamayı iptal eder. Anladım."
+    "cancelReattachConfirm": "Bu cihazı yeni olarak atamak bekleyen yeniden bağlamayı iptal eder. Anladım.",
+    "refusals": {
+      "TARGET_ORG_ACCESS_DENIED": "Cihazları yalnızca yönettiğiniz kuruluşlara atayabilirsiniz.",
+      "PARTNER_WIDE_WRITE_DENIED": "İş ortağınız için teknisyen ayıklaması kapatıldı. Bu cihazı atamasını tam yetkili bir iş ortağı yöneticisinden isteyin."
+    }
   },
   "timeFleet": {
     "title": "Saat eşitleme",
@@ -5212,6 +5240,8 @@
     "whenFinishedDescription": "Breeze, çalıştırmadan sonra cihazı yama ilkesinin belirlediği uyarıyla yeniden başlatır. BIOS ve donanım yazılımı güncellemeleri de dahildir.",
     "leaveToMeLabel": "Yeniden başlatmayı bana bırak",
     "leaveToMeDescription": "Breeze cihazı yeniden başlatmaz. Güncellemeleri tamamlamak için biri onu daha sonra yeniden başlatır.",
+    "leaveToMeUnavailable": "Bu seçimle {{vendor}} güncellemeleri çalıştırılmaz. {{vendor}} aracı, oturum açmış kimse yokken cihazı kendiliğinden yeniden başlatır.",
+    "vendorRestartsItselfNote": "Oturum açmış kimse yokken {{vendor}} aracı, cihazı kurulumdan birkaç dakika sonra geri sayım olmadan yeniden başlatır.",
     "skippedNote": "Bu seçimle BIOS ve donanım yazılımı güncellemeleri atlanır, çünkü Breeze'in denetlediği bir yeniden başlatma gerektirirler. Sürücüler ve uygulamalar yine de çalışır.",
     "confirm": "Güncellemeleri çalıştır",
     "submitting": "Başlatılıyor...",
@@ -5296,6 +5326,10 @@
       "blockedNoRecoveryKey": "Breeze bu cihazın güncel BitLocker kurtarma anahtarına sahip olana kadar BIOS ve donanım yazılımı engelli kalır. Anahtarı Breeze'e yedekleyin, ardından üretici güncellemelerini yeniden çalıştırın.",
       "retryLater": "Üreticinin aracı daha sonra yeniden denemeyi istedi. Breeze cihazda hiçbir şeyi değiştirmedi.",
       "interrupted": "Çalıştırma bitmeden durdu; genellikle cihaz yeniden başladığı veya ajan durduğu için. Üretici güncellemelerini yeniden çalıştırın."
+    },
+    "biosUnchanged": {
+      "afterRestart": "BIOS sürümü yeniden başlatmadan sonra değişmedi: güncelleme hazırlandı ancak uygulanmadı. Üretici güncellemelerini yeniden çalıştırın; yine uygulanmazsa cihazın BIOS ayarlarını kontrol edin.",
+      "needsDisplay": "BIOS sürümü yeniden başlatmadan sonra değişmedi. Bu model, hazırlanan bir BIOS güncellemesini yalnızca bir ekran bağlıyken uygular. Bir ekran bağlayın, ardından üretici güncellemelerini yeniden çalıştırın."
     },
     "toolConfigOutcome": {
       "notManual": "Üretici aracı manuel güncelleme modunda değil",
@@ -5402,7 +5436,7 @@
       "user_inactive": "Hesabınız etkin değil.",
       "permission_denied": "Her iki cihazın kuruluşlarında cihazları düzenleme ve kaldırma izniniz olmalıdır.",
       "org_access_denied": "Her iki cihazın kuruluşlarına erişiminiz yok.",
-      "full_admin_required": "Bekleme alanındaki bir cihazı bildirilen tanımlayıcılara göre yeniden bağlamak için tam yetkili bir iş ortağı yöneticisi gerekir.",
+      "full_admin_required": "Bu cihazı bildirilen tanımlayıcılara göre yeniden bağlamak için tam yetkili bir iş ortağı yöneticisi gerekir: cihaz bekleme alanında ya da atanmadan önce bir dağıtım anahtarıyla oraya bırakıldı.",
       "partner_mismatch": "Cihazlar artık iş ortağınızda değil.",
       "MFA_REQUIRED": "Yeniden bağlama, iki faktörlü kimlik doğrulamayla açılmış bir oturum gerektirir. İkinci faktörünüzle yeniden oturum açın.",
       "target_alive": "{{hostname}} hâlâ kullanımda: kurulumu yakın zamanda kimlik doğruladı. Yeniden bağlama için eski kurulumun sessiz olması gerekir.",
@@ -5433,7 +5467,8 @@
       "targetKeyChanged": "TPM anahtarı sayılmaz: eski kayıtta incelemeyi bekleyen bir anahtar değişikliği var.",
       "keysDiffer": "İki kaydın TPM anahtarları farklı.",
       "keyShared": "TPM anahtarı sayılmaz: iş ortağınızın başka bir cihazında aynı anahtar var (örneğin klonlanmış bir sanal makine)."
-    }
+    },
+    "technicianHintBlocked": "Bu cihaz bir dağıtım anahtarıyla kaydedildi ve bu eşleşme yalnızca cihazın bildirdiği tanımlayıcılara dayanıyor. Böyle bir yeniden bağlama tam yetkili bir iş ortağı yöneticisi gerektirir: birinden isteyin veya cihazı yeni olarak atayın."
   },
   "deviceHeaderFacts": {
     "ariaLabel": "Cihaz bilgileri",
@@ -5586,6 +5621,10 @@
     }
   },
   "deviceGroupMenu": {
+    "dashboard": {
+      "show": "Kontrol panelinde göster",
+      "remove": "Kontrol panelinden kaldır"
+    },
     "trigger": "Gruplar",
     "title": "Cihaz grupları",
     "showing": "Gösteriliyor",

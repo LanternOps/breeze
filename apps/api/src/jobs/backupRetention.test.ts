@@ -2206,9 +2206,33 @@ describe('sweepUnreferencedBackupObjects', () => {
       expect(captureExceptionMock).toHaveBeenCalledWith(expect.objectContaining({ name: 'BackupGcGroupRelistError' }));
     });
 
+    it.each([
+      { cap: 1, pending: 1 },
+      { cap: 2, pending: 0 },
+    ])('reports only cleanup left after a cap of $cap', async ({ cap, pending }) => {
+      process.env.BACKUP_GC_MAX_DELETES_PER_RUN = String(cap);
+      pushRunLevel([destination]);
+      pushIdentity({ retirements: [{ id: 'retirement-cap', snapshotId: 'CAP' }] });
+      rootListingMock.mockResolvedValueOnce(['file', 'manifest.json'].map(name => ({
+        key: 'snapshots/CAP/' + name, lastModified: new Date(Date.UTC(2026, 0, 1)),
+      })));
+      deleteBackupObjectKeysMock.mockImplementation(async ({ keys }: { keys: string[] }) => ({ deletedKeys: keys, failedKeys: [] }));
+      const log = vi.spyOn(console, 'log');
+      try {
+        expect((await sweepUnreferencedBackupObjects()).deleted).toBe(cap);
+        const summary = log.mock.calls.find(([line]) => String(line).includes('Run complete'))?.[0];
+        expect(summary).toContain('Deletion cap reached');
+        if (pending) expect(summary).toMatch(/1 object remains.*next run/);
+        else expect(summary).not.toContain('next run');
+      } finally {
+        log.mockRestore();
+      }
+    });
+
     it('selects exactly the oldest `cap` candidates (ties in listing order) when a group has far more than 2x cap', async () => {
       process.env.BACKUP_GC_MAX_DELETES_PER_RUN = '3';
       pushRunLevel([destination]);
+      const log = vi.spyOn(console, 'log');
       pushIdentity({ retirements: [{ id: 'retirement-big', snapshotId: 'BIG' }] });
       const ageDays = [12, 40, 25, 40, 33, 18, 40, 29, 21, 15, 38, 40, 11, 27];
       const items = ageDays.map((d, i) => ({
@@ -2225,6 +2249,8 @@ describe('sweepUnreferencedBackupObjects', () => {
       expect(deleteBackupObjectKeysMock).toHaveBeenCalledTimes(1);
       expect((deleteBackupObjectKeysMock.mock.calls[0]![0] as { keys: string[] }).keys)
         .toEqual(['snapshots/BIG/files/f01', 'snapshots/BIG/files/f03', 'snapshots/BIG/files/f06']);
+      expect(log).toHaveBeenCalledWith(expect.stringMatching(/Run complete.*cap reached.*12 objects remain.*next run.*BACKUP_GC_MAX_DELETES_PER_RUN.*BACKUP_SNAPSHOT_CLEANUP_CRON/));
+      log.mockRestore();
       expect(result.deleted).toBe(3); // manifest NOT deleted — 11 non-manifest keys remain
     });
 

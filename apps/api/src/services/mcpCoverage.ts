@@ -55,6 +55,15 @@ export type McpExemptReason =
    */
   | 'human_only_provisioning'
   /**
+   * Fleet software deployments (#13183, `softwareDeploymentRequests.ts`): one
+   * request installs a package on partner-wide device groups in every
+   * organization of a partner at once. The spec keeps the AI tool on
+   * per-organization device lists (`manage_software_deployments`); one call
+   * reaching every organization's devices is a full-access partner user's
+   * interactive decision, behind `devices.execute` and MFA.
+   */
+  | 'human_only_fleet_execution'
+  /**
    * Partner-level administration of an EXTERNAL VENDOR CONSOLE connection and
    * the tenant bookkeeping it requires: storing/rotating the vendor login,
    * mapping a discovered vendor customer onto a Breeze organization, and
@@ -281,6 +290,9 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'admin/desktopFinalization.ts': { exempt: 'platform_admin' },
   'admin/entitlements.ts': { exempt: 'platform_admin' },
   'admin/partners.ts': { exempt: 'platform_admin' },
+  // #14135: platform review of instance patch advisories (activate / withdraw with MFA); a human
+  // platform decision by design, no tenant or agent equivalent.
+  'admin/patchAdvisories.ts': { exempt: 'platform_admin' },
   'admin/previewFeatures.ts': { exempt: 'platform_admin' },
   'admin/exchangeRates.ts': { exempt: 'platform_admin' },
   'admin/llmProviderCatalog.ts': { exempt: 'platform_admin' },
@@ -412,6 +424,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'backup/health.ts': { tools: ['get_backup_health'] },
   'backup/hyperv.ts': { tools: ['query_hyperv_vms', 'get_hyperv_vm_details', 'manage_hyperv_vm', 'trigger_hyperv_backup', 'restore_hyperv_vm', 'manage_hyperv_checkpoints'] },
   'backup/jobs.ts': { tools: ['query_backups', 'trigger_backup'] },
+  'backup/jobsBulk.ts': { exempt: 'human_only_bulk_destructive', note: 'Bulk cancel of queued and running backup jobs (#7947 W8a); the single-job cancel (backup/jobs.ts) has no tool either.' },
   'backup/mssql.ts': { tools: ['query_mssql_instances', 'get_mssql_backup_status', 'trigger_mssql_backup', 'restore_mssql_database', 'verify_mssql_backup'] },
   'backup/profiles.ts': { tools: ['manage_backup_profiles'] },
   // #6008 W01 — the external backup-provider (Cove) admin surface; see
@@ -629,6 +642,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'incidents.ts': { tools: ['list_incidents', 'create_incident', 'execute_containment', 'collect_evidence', 'get_incident_timeline', 'generate_incident_report'] },
   'installer.ts': { exempt: 'internal_plumbing' },
   'integrations.ts': { exempt: 'vendor_console_admin' },
+  'internal/patchAdvisoryExport.ts': { exempt: 'internal_plumbing', note: 'Token-gated export read only by the patch advisory feed publisher workflow (#14138); no user, no tenant.' },
   'internal/synthetic.ts': { exempt: 'internal_plumbing', note: 'Internal synthetic monitoring and canary cleanup endpoints.' },
   'invoices/assembly.ts': { tools: ['manage_invoices'] },
   'invoices/autopay.ts': { exempt: 'human_only_autopay', note: 'Invoice collection controls are human-only under autopay v1 (§3).' },
@@ -653,6 +667,8 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'mobile.ts': { exempt: 'mobile_surface', note: 'The mobile app\'s aggregate API, analogous to addin_surface. Its actions duplicate manage_alerts and device tools.' },
   'monitorDefinitions.conversion.ts': { exempt: 'human_only_migration', note: 'Legacy-to-monitor conversion (#6370): preview/convert/revert/retire are MFA- and governance-gated one-time migration actions a technician runs from the UI; the spec assigns them no AI tool.' },
   'monitorDefinitions.ts': { tools: ['list_monitors', 'get_monitor', 'get_monitor_activity', 'reset_monitor_escalation', 'manage_monitor_definitions'] },
+  // #7947: POST /bulk is many monitors of the same enable/disable/delete the tool does per monitor.
+  'monitorDefinitionsBulk.ts': { tools: ['manage_monitor_definitions'] },
   'monitoring.ts': { tools: ['query_monitors', 'get_service_monitoring_status'] },
   'monitoringAssetMetrics.ts': { tools: ['get_snmp_metrics'] }, // W09 (#6779): bucketed history (action history)
   'monitoringPrinters.ts': { exempt: 'tool_in_later_wave', note: 'Printer supplies fleet and usage reads (#13018); no AI tool in this step (spec §3).' },
@@ -807,6 +823,8 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'scriptBundle.ts': { exempt: 'ui_file_transfer', note: "Bundle export/import; import is bulk content ingestion, low frequency. From #6806." },
   'scriptLibrary.ts': { tools: ['search_script_library'] },
   'scripts.ts': { tools: ['list_scripts', 'get_script_details', 'run_script', 'cancel_script_execution', 'get_script_execution_history', 'get_script_execution', 'list_script_templates'] },
+  // #7947: POST /bulk deletes or re-categorizes many scripts at once from the list's multi-select bar.
+  'scriptsBulk.ts': { exempt: 'human_only_bulk_destructive', note: 'Bulk delete / change category of scripts (#7947), the list multi-select bar. Script edits and deletes stay human one at a time too: no AI tool writes them (propose_script only drafts a new script for review).' },
   'search.ts': { exempt: 'internal_plumbing' },
   'security/compliance.ts': { tools: ['get_security_compliance'] }, // W11 (#6781): trends, firewall, encryption, password policy, admin audit
   'security/dashboard.ts': { tools: ['get_security_compliance'] }, // W11 (#6781): dashboard and score breakdown
@@ -835,8 +853,13 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   // read (a presigned bearer URL), the deprecated POST /deploy, and the download-policy egress allowlist (human-only).
   'software.ts': { tools: ['manage_software_catalog', 'manage_software_deployments', 'get_device_software'] },
   'softwareBuiltinPackages.ts': { exempt: 'human_only_provisioning', note: 'Provisions Breeze-pinned DNS client packages (scripts run as SYSTEM/root); MFA + devices.execute + partner-wide-manage (#6958 D2).' },
+  'softwareDeploymentRequests.ts': { exempt: 'human_only_fleet_execution', note: 'Fleet deployment to partner-wide groups across every organization (#13183); per-organization deployments stay on manage_software_deployments.' },
   'softwareInstallMethods.ts': { tools: ['manage_software_catalog'] }, // W12 (#6782): install methods + import-package
   'softwareInventory.ts': { tools: ['manage_software_inventory'] }, // W12 (#6782)
+  // #7947: POST /bulk is many titles of the same approve/deny/clear the tool mirrors per title; /query/targets resolves a
+  // browser "select all N matching" selection.
+  'softwareInventoryBulk.ts': { tools: ['manage_software_inventory'] },
+  'softwareInventoryRemoval.ts': { exempt: 'tool_in_later_wave', note: 'Removal preview, remove, stop and list (#8959 W3a); manage_software_inventory gains remove and stop_removing in W7.' },
   'softwarePolicies.ts': { tools: ['get_software_compliance', 'manage_software_policy', 'manage_software_policies', 'remediate_software_violation'] },
   'softwareUploads.ts': { exempt: 'ui_file_transfer', note: 'Chunked binary upload -- a browser file flow.' },
   'sso.ts': { exempt: 'identity' },
@@ -957,6 +980,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'unifi/index.ts': { gap: '#6779' },
   'unifi/keys.ts': { exempt: 'vendor_console_admin', note: 'adds, replaces, renames and removes the UniFi Site Manager API keys (#12278); stores and rotates vendor API keys, like edr/connections.ts' },
   'updateRings.ts': { tools: ['manage_update_rings'] },
+  'userDashboardGroups.ts': { exempt: 'identity', note: "The device groups the signed-in user shows on their own dashboard." },
   'userListPreferences.ts': { exempt: 'identity', note: "The signed-in user's own list column, page-size and sort preferences." },
   'userRisk.ts': { tools: ['get_fleet_health', 'get_user_risk_scores', 'get_user_risk_detail', 'assign_security_training'] },
   'users.ts': { tools: ['list_users', 'get_user'] }, // W18 (#6789): every user write stays identity (W18-1); /me/* self-service has no tool

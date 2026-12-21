@@ -6,20 +6,22 @@ import PendingPoliciesList from './conversion/PendingPoliciesList';
 import LegacyRulesTable from './LegacyRulesTable';
 import BuiltInAlertRules from './BuiltInAlertRules';
 import LifecycleDefaultsCard from './LifecycleDefaultsCard';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
-import { runAction, handleActionError, ActionError } from '../../lib/runAction';
-import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
+import { runAction, handleActionError } from '../../lib/runAction';
+import { usePermissions } from '../../lib/permissions';
+import { EmptyState } from '../shared/EmptyState';
+import { ObjectList, type ListColumn, type ListSource } from '../shared/list';
+import type { ListLoadError } from '../shared/list/types';
 import { ScopeBadge } from '../shared/ScopeBadge';
 import { BuiltInBadge } from './BuiltInBadge';
-import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Switch } from '../pam/ui';
 import AlertsTabStrip from '../alerts/AlertsTabStrip';
 import RecommendedMonitors from './RecommendedMonitors';
-import type { MonitorKind } from '@breeze/shared';
+import { useMonitorListActions, type MonitorRow } from './monitorListActions';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
@@ -28,44 +30,45 @@ import { useStableT } from '@/lib/i18n/useStableT';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
-type MonitorRow = {
-  id: string;
-  name: string;
-  kind: MonitorKind;
-  severity: string;
-  enabled: boolean;
-  orgId: string | null;
-  partnerId: string | null;
-  builtinKey?: string | null;
-  attachmentCount?: number;
-};
+// Ascending is least severe first.
+const SEVERITY_RANK = ['info', 'low', 'medium', 'high', 'critical'];
+const DEFAULT_COLUMNS = ['name', 'kind', 'severity', 'deployedTo', 'owner', 'enabled'];
+const rowId = (row: MonitorRow) => row.id;
+const rowName = (row: MonitorRow) => row.name;
 
 type ListView = 'all' | 'needs-conversion';
 
 export default function MonitorsListPage() {
-  const { t } = useTranslation(['monitoring', 'common']);
+  const { t, i18n } = useTranslation(['monitoring', 'common']);
+  const { can } = usePermissions();
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const [view] = useHashState<ListView>('all', (hash) => (hash === 'needs-conversion' ? 'needs-conversion' : undefined));
+  const [view] = useHashState<ListView>('all', (hash) =>
+    // The list writes its own `&key=value` pairs after the view name.
+    (hash.split('&')[0] === 'needs-conversion' ? 'needs-conversion' : undefined));
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const showView = (next: ListView) => { window.location.hash = next === 'all' ? '' : next; };
   const [ledgerRevision, setLedgerRevision] = useState(0);
   const [rows, setRows] = useState<MonitorRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const [pendingDelete, setPendingDelete] = useState<MonitorRow | null>(null);
-  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<ListLoadError | null>(null);
 
   const fetchMonitors = useCallback(async () => {
     try {
       setLoading(true);
-      setError(undefined);
+      setError(null);
       const response = await fetchWithAuth('/monitor-definitions');
-      if (!response.ok) throw new Error(stableT('monitoring:list.errors.fetch'));
+      if (!response.ok) {
+        setError({
+          kind: response.status === 403 ? 'forbidden' : 'network',
+          message: stableT('monitoring:list.errors.fetch'),
+        });
+        return;
+      }
       const data = await response.json();
       setRows(Array.isArray(data?.data) ? data.data : []);
       setLedgerRevision((n) => n + 1);
     } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('monitoring:list.errors.fetch'));
+      setError({ kind: 'network', message: err instanceof Error ? err.message : stableT('monitoring:list.errors.fetch') });
     } finally {
       setLoading(false);
     }
@@ -88,27 +91,7 @@ export default function MonitorsListPage() {
       });
       void fetchMonitors();
     } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return;
       handleActionError(err, t('monitoring:list.errors.toggle'));
-    }
-  };
-
-  const confirmDelete = async () => {
-    if (!pendingDelete) return;
-    setDeleting(true);
-    try {
-      await runAction({
-        request: () => fetchWithAuth(`/monitor-definitions/${pendingDelete.id}`, { method: 'DELETE' }),
-        errorFallback: t('monitoring:list.errors.delete'),
-        onUnauthorized: UNAUTHORIZED,
-      });
-      setPendingDelete(null);
-      void fetchMonitors();
-    } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return;
-      handleActionError(err, t('monitoring:list.errors.delete'));
-    } finally {
-      setDeleting(false);
     }
   };
 
@@ -128,18 +111,6 @@ export default function MonitorsListPage() {
     </button>
   );
 
-  const renderActions = (row: MonitorRow) => (
-    <button
-      type="button"
-      data-testid={`monitors-list-delete-${row.id}`}
-      onClick={() => setPendingDelete(row)}
-      className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-destructive"
-      aria-label={t('monitoring:editor.actions.delete')}
-    >
-      <Trash2 className="h-4 w-4" />
-    </button>
-  );
-
   const renderEnabledToggle = (row: MonitorRow) => (
     <Switch
       checked={row.enabled}
@@ -147,6 +118,62 @@ export default function MonitorsListPage() {
       testId={`monitors-list-enabled-${row.id}`}
       ariaLabel={t('monitoring:list.toggleEnabled', { name: row.name })}
     />
+  );
+
+  const refresh = useCallback(() => void fetchMonitors(), [fetchMonitors]);
+  const { actions, element } = useMonitorListActions({ rows, refresh });
+
+  const columns = useMemo<ListColumn<MonitorRow>[]>(
+    () => [
+      {
+        id: 'name',
+        label: t('monitoring:list.columns.name'),
+        cell: renderName,
+        sortKey: 'name',
+        exportValue: rowName,
+        locked: true,
+        card: 'title',
+      },
+      {
+        id: 'kind',
+        label: t('monitoring:list.columns.kind'),
+        cell: (row) => t(/* i18n-dynamic */ `monitoring:kinds.${row.kind}`),
+        sortKey: 'kind',
+        exportValue: (row) => t(/* i18n-dynamic */ `monitoring:kinds.${row.kind}`),
+      },
+      {
+        id: 'severity',
+        label: t('monitoring:list.columns.severity'),
+        cell: (row) => t(/* i18n-dynamic */ `monitoring:severities.${row.severity}`),
+        sortKey: 'severity',
+        exportValue: (row) => SEVERITY_RANK.indexOf(row.severity),
+      },
+      {
+        id: 'deployedTo',
+        label: t('monitoring:list.columns.deployedTo'),
+        cell: deployedToLabel,
+        sortKey: 'deployedTo',
+        exportValue: (row) => row.attachmentCount ?? 0,
+      },
+      {
+        id: 'owner',
+        label: t('monitoring:list.columns.owner'),
+        cell: (row) => (
+          <span className="inline-flex items-center gap-1.5">
+            <ScopeBadge orgId={row.orgId} partnerId={row.partnerId} isSystem={false} />
+            {row.builtinKey && <BuiltInBadge label={t('monitoring:list.builtIn')} hint={t('monitoring:list.builtInHint')} />}
+          </span>
+        ),
+        card: 'subtitle',
+      },
+      { id: 'enabled', label: t('monitoring:list.columns.enabled'), cell: renderEnabledToggle },
+    ],
+    // The cells close over `fetchMonitors` (stable) and the translator.
+    [t, i18n.language],
+  );
+  const source = useMemo<ListSource<MonitorRow, never>>(
+    () => ({ kind: 'static', rows, loading, error, onRetry: refresh }),
+    [rows, loading, error, refresh],
   );
 
   return (
@@ -204,83 +231,19 @@ export default function MonitorsListPage() {
           {/* Only after a successful load: a failed read must never read as "nothing deployed". */}
           {!loading && !error && <RecommendedMonitors rows={rows} onAttached={() => void fetchMonitors()} />}
 
-          {error && (
-            <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-              {error}
-            </div>
-          )}
-
-          {!loading && rows.length === 0 && !error && (
-            <div className="rounded-md border border-dashed p-6 text-center">
-              <p className="text-sm text-muted-foreground">{t('monitoring:list.empty')}</p>
-            </div>
-          )}
-
-          {rows.length > 0 && (
-            <ResponsiveTable
-              table={
-                <table className="w-full text-sm">
-                  <thead className="border-b bg-muted/40 text-left text-xs font-medium uppercase text-muted-foreground">
-                    <tr>
-                      <th className="px-4 py-3">{t('monitoring:list.columns.name')}</th>
-                      <th className="px-4 py-3">{t('monitoring:list.columns.kind')}</th>
-                      <th className="px-4 py-3">{t('monitoring:list.columns.severity')}</th>
-                      <th className="px-4 py-3">{t('monitoring:list.columns.deployedTo')}</th>
-                      <th className="px-4 py-3">{t('monitoring:list.columns.owner')}</th>
-                      <th className="px-4 py-3">{t('monitoring:list.columns.enabled')}</th>
-                      <th className="px-4 py-3" />
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y">
-                    {rows.map((row) => (
-                      <tr key={row.id} data-testid={`monitors-list-row-${row.id}`}>
-                        <td className="px-4 py-3">{renderName(row)}</td>
-                        <td className="px-4 py-3">{t(/* i18n-dynamic */ `monitoring:kinds.${row.kind}`)}</td>
-                        <td className="px-4 py-3">{t(/* i18n-dynamic */ `monitoring:severities.${row.severity}`)}</td>
-                        <td className="px-4 py-3">{deployedToLabel(row)}</td>
-                        <td className="px-4 py-3">
-                          <span className="inline-flex items-center gap-1.5">
-                            <ScopeBadge orgId={row.orgId} partnerId={row.partnerId} isSystem={false} />
-                            {row.builtinKey && <BuiltInBadge label={t('monitoring:list.builtIn')} hint={t('monitoring:list.builtInHint')} />}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3">{renderEnabledToggle(row)}</td>
-                        <td className="px-4 py-3 text-right">{renderActions(row)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              }
-              cards={
-                <>
-                  {rows.map((row) => (
-                    <DataCard key={row.id}>
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          {renderName(row)}
-                          <span className="inline-flex items-center gap-1.5">
-                            <ScopeBadge orgId={row.orgId} partnerId={row.partnerId} isSystem={false} />
-                            {row.builtinKey && <BuiltInBadge label={t('monitoring:list.builtIn')} hint={t('monitoring:list.builtInHint')} />}
-                          </span>
-                        </div>
-                        <CardField label={t('monitoring:list.columns.kind')}>
-                          {t(/* i18n-dynamic */ `monitoring:kinds.${row.kind}`)}
-                        </CardField>
-                        <CardField label={t('monitoring:list.columns.severity')}>
-                          {t(/* i18n-dynamic */ `monitoring:severities.${row.severity}`)}
-                        </CardField>
-                        <CardField label={t('monitoring:list.columns.deployedTo')}>{deployedToLabel(row)}</CardField>
-                        <CardActions>
-                          {renderEnabledToggle(row)}
-                          {renderActions(row)}
-                        </CardActions>
-                      </div>
-                    </DataCard>
-                  ))}
-                </>
-              }
-            />
-          )}
+          <ObjectList<MonitorRow, never>
+            listId="monitors"
+            label={t('monitoring:list.title')}
+            columns={columns}
+            defaultColumns={DEFAULT_COLUMNS}
+            source={source}
+            getRowId={rowId}
+            getRowLabel={rowName}
+            actions={actions}
+            rowSelection={can('alerts', 'write')}
+            states={{ empty: <EmptyState title={t('monitoring:list.empty')} testId="monitors-list-empty" /> }}
+            testId="monitors-list"
+          />
 
           {/* #7626: Breeze-raised alerts (patch failures, reboot pending, policy violations) — on/off only. */}
           <BuiltInAlertRules orgId={currentOrgId} />
@@ -289,16 +252,7 @@ export default function MonitorsListPage() {
 
       <ConversionLedger orgId={currentOrgId ?? undefined} revision={ledgerRevision} onChanged={() => void fetchMonitors()} />
 
-      <ConfirmDialog
-        open={!!pendingDelete}
-        onClose={() => setPendingDelete(null)}
-        onConfirm={() => void confirmDelete()}
-        title={t('monitoring:list.columns.name')}
-        message={t('monitoring:list.deleteConfirm', { name: pendingDelete?.name ?? '' })}
-        confirmLabel={t('monitoring:editor.actions.delete')}
-        isLoading={deleting}
-        confirmTestId="monitors-list-delete-confirm"
-      />
+      {element}
     </div>
   );
 }

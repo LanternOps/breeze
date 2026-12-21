@@ -4,7 +4,11 @@ import '@/lib/i18n';
 
 const h = vi.hoisted(() => ({ canManagePartnerWide: undefined as boolean | undefined }));
 const api = vi.hoisted(() => ({ list: vi.fn(), set: vi.fn() }));
-vi.mock('@/lib/api/heldVersions', () => ({ listHeldVersions: api.list, setVersionHold: api.set }));
+vi.mock('@/lib/api/heldVersions', async (orig) => ({
+  ...(await orig<typeof import('@/lib/api/heldVersions')>()),
+  listHeldVersions: api.list,
+  setVersionHold: api.set,
+}));
 const toast = vi.hoisted(() => vi.fn());
 vi.mock('../shared/Toast', () => ({ showToast: toast }));
 vi.mock('../../stores/auth', () => ({
@@ -66,6 +70,59 @@ describe('HeldVersionsTab', () => {
     api.list.mockResolvedValue([row(over)]);
     render(<HeldVersionsTab />);
     expect((await screen.findByTestId('held-version-why-h1')).textContent).toContain(text);
+  });
+
+  describe('a Breeze advisory row (origin advisory)', () => {
+    const advisory = (over: Record<string, unknown> = {}) => ({
+      provider: 'winget',
+      packageId: 'Foo.Bar',
+      name: 'Foo Bar',
+      version: '2.0',
+      origin: 'advisory',
+      severity: 'removes_app',
+      expiresAt: null,
+      ...over,
+    });
+    const key = 'advisory:winget:Foo.Bar:2.0';
+
+    it.each([
+      ['removes_app', 'Breeze advisory: removes the app'],
+      ['fails_to_install', 'Breeze advisory: fails to install'],
+    ])('reads %s as "%s", with no count, no holder and no failure class', async (severity, text) => {
+      api.list.mockResolvedValue([advisory({ severity })]);
+      render(<HeldVersionsTab />);
+      const why = await screen.findByTestId(`held-version-why-${key}`);
+      expect(why.textContent).toBe(text);
+      const rowText = screen.getByTestId(`held-version-row-${key}`).textContent ?? '';
+      expect(rowText).not.toMatch(/\d+ of your devices|held by|held manually|partner/i);
+      expect(rowText).not.toMatch(/undefined|null/);
+    });
+
+    it('keeps an ordinary hold in the same list unchanged', async () => {
+      api.list.mockResolvedValue([row(), advisory()]);
+      render(<HeldVersionsTab />);
+      expect((await screen.findByTestId('held-version-why-h1')).textContent).toContain('Removed the app on 3 of your devices');
+      expect(screen.getByTestId(`held-version-why-${key}`).textContent).toBe('Breeze advisory: removes the app');
+    });
+
+    it('Release posts released for the advisory by provider, package and version', async () => {
+      api.list.mockResolvedValue([advisory()]);
+      api.set.mockResolvedValue(ok());
+      render(<HeldVersionsTab />);
+      fireEvent.click(await screen.findByTestId(`held-version-release-${key}`));
+      fireEvent.click(screen.getByTestId('held-version-release-confirm'));
+      await waitFor(() =>
+        expect(api.set).toHaveBeenCalledWith({ provider: 'winget', packageId: 'Foo.Bar', version: '2.0' }, 'released'),
+      );
+    });
+
+    it('shows no Release for a user who cannot manage partner-wide state', async () => {
+      h.canManagePartnerWide = false;
+      api.list.mockResolvedValue([advisory()]);
+      render(<HeldVersionsTab />);
+      await screen.findByTestId(`held-version-row-${key}`);
+      expect(screen.queryByTestId(`held-version-release-${key}`)).toBeNull();
+    });
   });
 
   it('shows a manual hold\'s note', async () => {

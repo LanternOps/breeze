@@ -4,7 +4,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { GroupExecutionVerdict } from '@breeze/shared';
 
-import { GroupExecutionNotice } from './GroupExecutionNotice';
+import { GroupExecutionNotice, admissionChangesPolicy } from './GroupExecutionNotice';
 import { parseListHash } from '../shared/list/useListHashState';
 const decodeFilterFromHash = (hash: string) => parseListHash(hash).filter;
 import { referencedGroupId } from '../devices/deviceGroupMenuData';
@@ -192,5 +192,21 @@ describe('GroupExecutionNotice', () => {
       <GroupExecutionNotice verdict={{ groupId: 'g-1', execution: { source: 'members', memberCount: 3 } }} />,
     );
     expect(container.firstChild).toBeNull();
+  });
+});
+
+describe('admissionChangesPolicy', () => {
+  const reviewed = (applies?: string[]): GroupExecutionVerdict => ({
+    groupId: 'g-1',
+    execution: { source: 'admissions', memberCount: 3, admitted: 2, proposed: 1, removalProposed: 0 },
+    ...(applies ? { policyEffect: { skips: [], applies } } : {}),
+  });
+
+  it('admissionChangesPolicy is false for a protective-only policy and true when a feature runs on the device', () => {
+    expect(admissionChangesPolicy(reviewed(['security', 'warranty']))).toBe(false);
+    expect(admissionChangesPolicy(reviewed())).toBe(false);
+    expect(admissionChangesPolicy({ groupId: 'g-1', execution: { source: 'members', memberCount: 3 }, policyEffect: { skips: [], applies: ['software_policy'] } })).toBe(false);
+    expect(admissionChangesPolicy(reviewed(['software_policy']))).toBe(true);
+    expect(admissionChangesPolicy(reviewed(['peripheral_control']))).toBe(true);
   });
 });

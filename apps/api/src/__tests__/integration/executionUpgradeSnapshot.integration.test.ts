@@ -683,7 +683,7 @@ async function answerEverything(f: Seeded): Promise<Record<string, unknown>> {
   out['G5.save'] = Object.fromEntries(Object.entries(f.everyGroup)
     .map(([symbol, groupId]) => [symbol, verdicts.get(groupId.toLowerCase())?.verdict ?? 'none']));
   for (const [symbol, groupId] of Object.entries(f.everyGroup)) {
-    const r = await runOutsideDbContext(() => resolveFleetFilterOnce({ orgId: f.orgA, partnerId: f.partner }, { groupId } as never, 500));
+    const r = await runOutsideDbContext(() => resolveFleetFilterOnce({ orgId: f.orgA, partnerId: f.partner }, { groupId } as never, 500, { orgId: f.orgA, partnerId: f.partner }));
     out[`G5.run:${symbol}`] = { count: r.count, deviceIds: set(r.deviceIds), problems: sortedStrings(r.problems) };
   }
 

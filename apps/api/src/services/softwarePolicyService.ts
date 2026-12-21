@@ -27,12 +27,16 @@ export type SoftwareInventoryRow = {
 };
 
 export type SoftwarePolicyComplianceStatus = 'compliant' | 'violation' | 'unknown';
-export type SoftwarePolicyRemediationStatus = 'none' | 'pending' | 'in_progress' | 'completed' | 'failed';
+/**
+ * The uninstall verb's status. 'gave_up' (#14640 W1): the consecutive-attempt
+ * limit was reached with nothing in flight, and the automatic path stopped.
+ */
+export type SoftwarePolicyRemediationStatus = 'none' | 'pending' | 'in_progress' | 'completed' | 'failed' | 'gave_up';
 
 /**
  * Feature #5505 (contract D1): the install verb's own status axis. It is a
- * SUPERSET of SoftwarePolicyRemediationStatus, adding two install-specific
- * terminal states:
+ * SUPERSET of SoftwarePolicyRemediationStatus, adding 'skipped'. ('gave_up',
+ * first added here for installs, is now on both axes since #14640 W1.)
  *  - 'gave_up'  — the consecutive-attempt counter hit
  *                 SOFTWARE_INSTALL_REMEDIATION_MAX_ATTEMPTS. This is the
  *                 install-loop terminator (spec Risks §1); a policy whose rule
@@ -68,6 +72,8 @@ export type SoftwareComplianceUpsertInput = {
   remediationStatus?: SoftwarePolicyRemediationStatus;
   installRemediationStatus?: SoftwarePolicyInstallRemediationStatus;
   installRemediationAttempts?: number;
+  /** #14640 W1: the uninstall verb's consecutive counter; 0 is the reset and is written. */
+  uninstallRemediationAttempts?: number;
   /**
    * #6958 PR E: the derived `service_running` watch names. The compliance pass
    * always passes it (an array, or null when the policy derives no names for
@@ -284,9 +290,9 @@ export function evaluateSoftwarePolicyArming(
  * imports it; no install emit site writes a string literal.
  *
  * Install actions never reuse an uninstall action value: an audit reader must
- * never have to infer which verb an event describes. The existing uninstall
- * action strings are deliberately NOT refactored into a matching object here —
- * that is a separate, unrelated change.
+ * never have to infer which verb an event describes. The older uninstall
+ * action strings stay literals; only the uninstall give-up is named, in
+ * SOFTWARE_POLICY_UNINSTALL_AUDIT_ACTIONS below.
  */
 export const SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS = {
   /** An install was queued for a (policy, device). */
@@ -311,6 +317,15 @@ export const SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS = {
    * details.skipped.
    */
   skipped: 'install_skipped',
+} as const;
+
+/**
+ * Audit actions of the uninstall verb that have a named constant (#14640 W1).
+ * The older uninstall actions are written as literals at their call sites.
+ */
+export const SOFTWARE_POLICY_UNINSTALL_AUDIT_ACTIONS = {
+  /** Consecutive uninstall attempts exhausted; the automatic path stopped. */
+  gaveUp: 'remediation_gave_up',
 } as const;
 
 export type SoftwarePolicyInstallAuditAction =
@@ -344,6 +359,10 @@ export function normalizeSoftwarePolicyRules(rules: unknown): SoftwarePolicyRule
       if (maxVersion) rule.maxVersion = maxVersion;
       if (catalogId) rule.catalogId = catalogId;
       if (reason) rule.reason = reason;
+      if (entry.literalName === true) rule.literalName = true;
+      // Allowlist-only keys (#7947)
+      if (entry.permittedOnly === true) rule.permittedOnly = true;
+      // Blocklist-only keys (#8959)
 
       return rule;
     })
@@ -393,7 +412,8 @@ export function matchesSoftwareRule(
 
   // Bounded wildcard match: rule names are tenant-written with any number
   // of `*`, and this runs for every installed row in a shared worker.
-  if (!matchesRuleName(rule.name, installed.name)) {
+  // A literalName rule (a name taken from inventory) treats `*` as a character.
+  if (!matchesRuleName(rule.name, installed.name, { literal: rule.literalName === true })) {
     return false;
   }
 
@@ -458,7 +478,9 @@ export function evaluateSoftwareInventoryDetailed(
     for (const rule of softwareRules) {
       const found = inventory.some((installed) => matchesSoftwareRule(installed, rule));
       if (found) matchedRuleNames.add(rule.name);
-      if (!found) {
+      // #7947: a permitted title is authorized where installed (the loop
+      // above) and asked for nowhere, so its absence is not a violation.
+      if (!found && rule.permittedOnly !== true) {
         violations.push({
           type: 'missing',
           rule: {
@@ -590,12 +612,13 @@ export async function evaluateSoftwarePolicyForDevice(
  * SQL objects, so each generated statement gets its own fragment.
  */
 type ComplianceUpsertOptionalKey = keyof SoftwareComplianceUpsertInput
-  & ('remediationStatus' | 'installRemediationStatus' | 'installRemediationAttempts' | 'serviceWatches');
+  & ('remediationStatus' | 'installRemediationStatus' | 'installRemediationAttempts' | 'uninstallRemediationAttempts' | 'serviceWatches');
 
 const COMPLIANCE_UPSERT_OPTIONAL_COLUMNS: Record<ComplianceUpsertOptionalKey, () => SQL> = {
   remediationStatus: () => sql`excluded.remediation_status`,
   installRemediationStatus: () => sql`excluded.install_remediation_status`,
   installRemediationAttempts: () => sql`excluded.install_remediation_attempts`,
+  uninstallRemediationAttempts: () => sql`excluded.uninstall_remediation_attempts`,
   serviceWatches: () => sql`excluded.service_watches`,
 };
 

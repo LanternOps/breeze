@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/flashguard"
+	"github.com/breeze-rmm/agent/internal/procident"
 )
 
 // --- trust path ---
@@ -140,6 +141,12 @@ type errGuard struct{ err error }
 
 func (g errGuard) Enter(string, string, time.Duration) (func() error, error) { return nil, g.err }
 func (g errGuard) Active() (flashguard.Section, bool)                        { return flashguard.Section{}, false }
+func (g errGuard) BeginSpawn(string) error                                   { return g.err }
+func (g errGuard) AddOwner(string, procident.Ref) error                      { return g.err }
+func (g errGuard) EndSpawn(string) error                                     { return g.err }
+func (g errGuard) HoldForRestart(string) error                               { return g.err }
+func (g errGuard) SetDetached(string) error                                  { return g.err }
+func (g errGuard) ReleaseFinished(string) (bool, error)                      { return false, g.err }
 
 func TestGuardRefusalCodes(t *testing.T) {
 	for _, c := range []struct {

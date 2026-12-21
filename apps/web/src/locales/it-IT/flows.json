@@ -551,10 +551,6 @@
         "title": "Troppi dispositivi",
         "line": "Questa attività ha come destinazione più di 400 dispositivi; un passaggio di flusso ne esegue al massimo 500."
       },
-      "partner_wide_group_target": {
-        "title": "Un'attività per tutte le organizzazioni punta a gruppi",
-        "line": "I flussi per tutte le organizzazioni non possono ancora avere come destinazione gruppi di dispositivi, quindi questa attività non può diventare un flusso."
-      },
       "run_as_elevated": {
         "title": "Viene eseguita con privilegi elevati",
         "line": "Uno script spostato non viene mai eseguito con privilegi elevati senza che qualcuno controlli."
@@ -861,7 +857,8 @@
         "unset": "Nessun dispositivo scelto. Scegli dove vengono eseguite le azioni prima di salvare.",
         "choose": "Scegli su quali dispositivi vengono eseguite le azioni. Tutti i dispositivi è solo il punto di partenza.",
         "keep": "Usa tutti i dispositivi",
-        "partnerWide": "Un flusso per tutte le organizzazioni può avere come destinazione tutti i dispositivi o un filtro, non dispositivi o gruppi specifici."
+        "partnerWide": "Un flusso per tutte le organizzazioni può avere come destinazione tutti i dispositivi, un gruppo di dispositivi per tutte le organizzazioni o un filtro. Non può avere come destinazione dispositivi specifici o i gruppi di una singola organizzazione.",
+        "groupUnavailable": "Un gruppo di dispositivi scelto non è disponibile per questo flusso. Deselezionalo per rimuoverlo."
       },
       "actions": {
         "title": "Azioni",

@@ -1164,6 +1164,7 @@
       "patch_job": "Patch job",
       "patch_compliance_report": "Patch compliance report",
       "patch_version_hold": "Patch version hold",
+      "patch_advisory": "Patch advisory",
       "pax8_company_mapping": "Pax8 company mapping",
       "pax8_integration": "Pax8 integration",
       "pax8_order": "Pax8 order",
@@ -1217,8 +1218,10 @@
       "software_catalog": "Software catalog",
       "software_catalog_item": "Software catalog item",
       "software_deployment": "Software deployment",
+      "software_deployment_request": "Software deployment request",
       "software_install_method": "Software install method",
       "software_policy": "Software policy",
+      "software_removal_run": "Software removal",
       "software_version": "Software version",
       "sso_provider": "SSO provider",
       "sso_verified_domain": "SSO verified domain",
@@ -1545,6 +1548,74 @@
         "name": "Display picker (viewer)",
         "description": "Choose which display to view in the remote desktop viewer."
       }
+    }
+  },
+  "patchAdvisories": {
+    "title": "Patch advisories",
+    "description": "Versions that fail on devices across several partners. Candidates appear here for review.",
+    "note": "Candidates are computed for review and are not enforced until activated. An active advisory shows to every partner that has the package in its fleet until it expires or is withdrawn.",
+    "loading": "Loading patch advisories",
+    "loadFailed": "Patch advisories could not be loaded.",
+    "refreshFailed": "The list could not be refreshed. Showing the last result.",
+    "unauthorized": "Patch advisories are available to platform admins only.",
+    "empty": "No advisories yet.",
+    "columns": {
+      "package": "Package",
+      "version": "Version",
+      "severity": "Severity",
+      "state": "State",
+      "partners": "Partners",
+      "devices": "Devices",
+      "expires": "Expires",
+      "actions": "Actions"
+    },
+    "severity": {
+      "removes_app": "Removes the app",
+      "fails_to_install": "Fails to install"
+    },
+    "state": {
+      "candidate": "Candidate",
+      "active": "Active",
+      "withdrawn": "Withdrawn",
+      "expired": "Expired"
+    },
+    "activate": "Activate",
+    "withdraw": "Withdraw",
+    "activateRow": "Activate {{packageId}} {{version}}",
+    "withdrawRow": "Withdraw {{packageId}} {{version}}",
+    "activateConfirm": {
+      "title": "Activate this advisory?",
+      "message": "{{packageId}} {{version}} will show as a Breeze advisory to every partner that has this package in its fleet."
+    },
+    "withdrawDialog": {
+      "title": "Withdraw this advisory",
+      "explain": "{{packageId}} {{version}} stops showing to partners. Say why, for the audit log.",
+      "reasonLabel": "Reason",
+      "reasonPlaceholder": "Why this advisory is withdrawn",
+      "reasonHint": "At least {{min}} characters.",
+      "submit": "Withdraw advisory"
+    },
+    "toasts": {
+      "activated": "Activated advisory for {{packageId}} {{version}}",
+      "withdrawn": "Withdrew advisory for {{packageId}} {{version}}",
+      "published": "Approved advisory for publication: {{packageId}} {{version}}",
+      "unpublished": "Revoked publication approval for {{packageId}} {{version}}"
+    },
+    "errors": {
+      "mfaRequired": "Activating or withdrawing an advisory requires a session signed in with two-factor authentication. Sign in again with your second factor.",
+      "activateFailed": "Could not activate the advisory",
+      "withdrawFailed": "Could not withdraw the advisory",
+      "publishFailed": "Could not approve the advisory for publication",
+      "unpublishFailed": "Could not revoke the publication approval"
+    },
+    "publish": "Approve for publication",
+    "unpublish": "Revoke approval",
+    "publishRow": "Approve {{packageId}} {{version}} for publication",
+    "unpublishRow": "Revoke publication approval for {{packageId}} {{version}}",
+    "publishedLabel": "Approved for publication",
+    "publishConfirm": {
+      "title": "Approve this advisory for publication?",
+      "message": "{{packageId}} {{version}} will be included the next time the signed advisory feed is published. Every Breeze install that pulls the feed will then hold this version. Publication still needs the feed workflow to be run."
     }
   }
 }

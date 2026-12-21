@@ -24,6 +24,19 @@ type GroupExecutionNoticeProps = {
   className?: string;
 };
 
+/**
+ * Whether admission changes what a policy does on a reviewed group: the group
+ * is reviewed and the policy has a feature that runs on the device
+ * (execution-gated) or applies in full only once a device is admitted
+ * (Peripheral Control). A policy of protective features only, or a verdict
+ * without the policy's feature list, is unchanged by admission.
+ */
+export function admissionChangesPolicy(verdict: GroupExecutionVerdict): boolean {
+  if (verdict.execution.source !== 'admissions') return false;
+  const applies = (verdict.policyEffect?.applies ?? []) as ConfigFeatureType[];
+  return applies.some((type) => isExecutionGatedFeatureType(type) || isRestrictOnlyFromNonExecutionGroup(type));
+}
+
 const fieldLabel = (key: string) => FILTER_FIELDS.find((field) => field.key === key)?.label ?? key;
 
 /** What a feature will do with a chosen group, before it is saved. Nothing when the group's members run. */
@@ -40,10 +53,10 @@ export function GroupExecutionNotice({ verdict, context = 'execution', groupName
       // say nothing here. A policy with neither, or a verdict without the
       // feature list, says nothing: admission changes nothing it does, so the
       // proposal count and Review link are left out too.
+      if (!admissionChangesPolicy(verdict)) return null;
       const applies = (verdict.policyEffect?.applies ?? []) as ConfigFeatureType[];
       const runsScripts = applies.some((type) => isExecutionGatedFeatureType(type));
       const hasPeripheral = applies.some((type) => isRestrictOnlyFromNonExecutionGroup(type));
-      if (!runsScripts && !hasPeripheral) return null;
       runsOn = [
         runsScripts
           ? (admitted > 0

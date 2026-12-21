@@ -172,7 +172,9 @@ func dibSectionLayout(width, height int) (stride, size int, err error) {
 // supply a fake.
 type gdiFrameOps interface {
 	// BitBlt reports whether the blit succeeded.
-	BitBlt(dstDC uintptr, width, height int, srcDC uintptr, rop uint32) (ok bool, errno error)
+	// srcX, srcY are the source origin in the display DC (virtual-screen
+	// coordinates; 0,0 is the primary screen's top-left).
+	BitBlt(dstDC uintptr, width, height int, srcDC uintptr, srcX, srcY int, rop uint32) (ok bool, errno error)
 	// GdiFlush flushes the calling thread's GDI batch and reports whether
 	// every batched call succeeded.
 	GdiFlush() (ok bool, errno error)
@@ -185,6 +187,9 @@ type gdiFrameHandles struct {
 	memDC    uintptr
 	width    int
 	height   int
+	// srcX, srcY: where in the display DC the frame starts (0,0 = primary).
+	srcX int
+	srcY int
 }
 
 // captureGDIFrame performs one GDI screen grab: it blits the display into the
@@ -216,10 +221,10 @@ func captureGDIFrame(ops gdiFrameOps, h gdiFrameHandles, section, dst []byte) er
 	// The errno of the CAPTUREBLT attempt is deliberately dropped: a driver
 	// that refuses CAPTUREBLT is an expected secure-desktop condition, and the
 	// errno that matters is the one from the plain-SRCCOPY retry below.
-	ok, _ := ops.BitBlt(h.memDC, h.width, h.height, h.screenDC, srcCopy|captureBlt)
+	ok, _ := ops.BitBlt(h.memDC, h.width, h.height, h.screenDC, h.srcX, h.srcY, srcCopy|captureBlt)
 	if !ok {
 		var errno error
-		ok, errno = ops.BitBlt(h.memDC, h.width, h.height, h.screenDC, srcCopy)
+		ok, errno = ops.BitBlt(h.memDC, h.width, h.height, h.screenDC, h.srcX, h.srcY, srcCopy)
 		if !ok {
 			return gdiCallError("BitBlt", errno)
 		}

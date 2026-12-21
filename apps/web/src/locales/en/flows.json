@@ -551,10 +551,6 @@
         "title": "Too many devices",
         "line": "This job targets more than 400 devices; a flow step runs at most 500."
       },
-      "partner_wide_group_target": {
-        "title": "All-orgs job targets groups",
-        "line": "All-orgs flows can't target device groups yet, so this job can't become a flow."
-      },
       "run_as_elevated": {
         "title": "Runs elevated",
         "line": "A moved script never runs elevated without someone watching."
@@ -861,7 +857,8 @@
         "unset": "No devices are chosen. Choose where the actions run before saving.",
         "choose": "Choose which devices the actions run on. All devices is only the starting point.",
         "keep": "Use all devices",
-        "partnerWide": "A flow for all organizations can target all devices or a filter, not specific devices or groups."
+        "partnerWide": "A flow for all organizations can target all devices, a device group for all organizations, or a filter. It cannot target specific devices or one organization's groups.",
+        "groupUnavailable": "A chosen device group is not available to this flow. Untick it to remove it."
       },
       "actions": {
         "title": "Actions",

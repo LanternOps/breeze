@@ -320,7 +320,7 @@ func (v *VaultManager) scanVaultManifest(key, id string, visit func(string, obje
 }
 
 func (v *VaultManager) downloadVaultManifest(key, id string) (string, func(), error) {
-	source, err := manifestsource.OpenManifest(v.vault, id, manifestsource.Options{Key: key})
+	source, err := manifestsource.OpenManifest(v.vault, id, runManifestOptions(v.scratch, key, nil))
 	if err != nil {
 		return "", nil, err
 	}

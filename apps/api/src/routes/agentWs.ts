@@ -2348,6 +2348,7 @@ export async function processOrphanedCommandResult(
             snapshotId: backupData?.snapshotId,
             filesBackedUp: backupData?.filesBackedUp,
             bytesBackedUp: backupData?.bytesBackedUp,
+            uploadedBytes: backupData?.uploadedBytes,
             warning: backupData?.warning,
             errorCount: backupData?.errorCount,
             referencedFiles: backupData?.referencedFiles,
@@ -2369,7 +2370,9 @@ export async function processOrphanedCommandResult(
               seedCaptureEndedAt: backupData.seedCaptureEndedAt,
               seedCutoffAt: backupData.seedCutoffAt,
               seedFilesCovered: backupData.seedFilesCovered,
+              seedFilesCoveredOnly: backupData.seedFilesCoveredOnly,
               seedBytesCovered: backupData.seedBytesCovered,
+              seedBytesCoveredCumulative: backupData.seedBytesCoveredCumulative,
               seedFilesInventoried: backupData.seedFilesInventoried,
               seedBytesInventoried: backupData.seedBytesInventoried,
               seedFilesCarried: backupData.seedFilesCarried,
@@ -3103,6 +3106,16 @@ async function processCommandResult(
         // rolled-back attempt — is applied once.
         if (finalizedCommand.type === 'software_install') {
           await reconcileSoftwareInstallResult(finalizedCommand, resolvedDeviceId!, normalizedResult);
+        }
+
+        // #14640 W1: a policy uninstall's result settles its compliance row on
+        // this transport too, in this transaction; before, only the HTTP route
+        // called it and a socket result left the row `pending`. The CAS above
+        // already made a replay a no-op. Dynamic import, as the registry's
+        // helpers.ts handlers do.
+        if (finalizedCommand.type === 'software_uninstall') {
+          const { handleSoftwareRemediationCommandResult } = await import('./agents/helpers');
+          await handleSoftwareRemediationCommandResult(finalizedCommand, normalizedResult);
         }
 
         const handler = commandResultHandlers[finalizedCommand.type];
@@ -5843,6 +5856,7 @@ export function __installAgentSocketForTest(agentId: string, ws: { readyState: n
 
 const AGENT_WS_SOCKET_KEY = 'agentWsAcceptedSocket';
 interface AcceptedAgentSocket {
+  received: Date;
   socket: AgentPresenceIdentity;
   epochFixed: Promise<void>;
 }
@@ -5886,7 +5900,7 @@ export function createAgentWsRoutes(upgradeWebSocket: Function): Hono {
       // for before anything is awaited, so a request that stalls below keeps
       // the rank of its arrival. Waited for just before the upgrade.
       const socket = acceptAgentSocket();
-      c.set(AGENT_WS_SOCKET_KEY as never, { socket, epochFixed: fixAgentPresenceEpoch(socket) } as never);
+      c.set(AGENT_WS_SOCKET_KEY as never, { socket, received: new Date(), epochFixed: fixAgentPresenceEpoch(socket) } as never);
       const result = await validateAgentToken(agentId, token, certAssertion);
       if (!result.ok) {
         if (result.reason === 're_enrollment_required') {
@@ -5923,7 +5937,19 @@ export function createAgentWsRoutes(upgradeWebSocket: Function): Hono {
         c.set('agentWsRateLimitDegraded' as never, true as never);
       }
       // Runs since accept, alongside the checks above, and gives up 250 ms after it.
-      await (c.get(AGENT_WS_SOCKET_KEY as never) as AcceptedAgentSocket).epochFixed;
+      const accepted = c.get(AGENT_WS_SOCKET_KEY as never) as AcceptedAgentSocket;
+      await accepted.epochFixed;
+      const inventory = c.req.header('X-Breeze-Backup-In-Flight');
+      if (inventory) {
+        const agent = c.get('agentDb');
+        try {
+          const { reconcileBackupStartup } = await import('../services/backupStartup');
+          await runWithAgentOrgDbAccess('agentWs.backupStartup', agent.orgId, agent.partnerId,
+            () => reconcileBackupStartup(db, agent, inventory, accepted.received));
+        } catch (error) {
+          console.warn('[AgentWs] Could not check interrupted backups. The normal timeout checks will continue.', error);
+        }
+      }
       return next();
     },
     upgradeWebSocket((c: { req: { param: (key: string) => string }; get: (key: string) => unknown }) => {

@@ -107,7 +107,7 @@ vi.mock('../../services/cloudflareMtls', () => ({
 // ---------------------------------------------------------------------------
 // Import under test (after mocks are in place)
 // ---------------------------------------------------------------------------
-import { handleSoftwareRemediationCommandResult } from './helpers';
+import { handleSoftwareRemediationCommandResult, settleSoftwareUninstallWithoutResult } from './helpers';
 
 // ---------------------------------------------------------------------------
 // Test data factories
@@ -193,11 +193,17 @@ describe('handleSoftwareRemediationCommandResult', () => {
     expect(mockScheduleSoftwareComplianceCheck).not.toHaveBeenCalled();
   });
 
-  it('returns early when policyId is missing from payload', async () => {
-    await handleSoftwareRemediationCommandResult(
-      makeCommand({ payload: { name: 'SomeApp' } }),
-      makeResult(),
-    );
+  it('returns early, without a warning, when policyId is missing from payload (a device-tab or removal-run uninstall)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await handleSoftwareRemediationCommandResult(
+        makeCommand({ payload: { name: 'SomeApp', source: 'device_software_tab' } }),
+        makeResult(),
+      );
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
 
     expect(dbMock.select).not.toHaveBeenCalled();
   });
@@ -362,6 +368,23 @@ describe('handleSoftwareRemediationCommandResult', () => {
     });
   });
 
+  // #14640 W1: a late failed result (of a command the reaper had timed out)
+  // must not undo a give-up; the error is still recorded.
+  it('keeps a gave_up row gave_up on a late failed result, appending the error', async () => {
+    mockLimit
+      .mockResolvedValueOnce([mockPolicy])
+      .mockResolvedValueOnce([{ ...mockCompliance, remediationStatus: 'gave_up' }]);
+
+    await handleSoftwareRemediationCommandResult(
+      makeCommand(),
+      makeResult({ status: 'failed', error: 'late failure' }),
+    );
+
+    const written = mockSet.mock.calls[0]![0];
+    expect(written.remediationStatus).toBe('gave_up');
+    expect(written.remediationErrors).toEqual([expect.objectContaining({ message: 'late failure' })]);
+  });
+
   it('does NOT schedule a compliance check on failure', async () => {
     mockLimit
       .mockResolvedValueOnce([mockPolicy])
@@ -520,5 +543,137 @@ describe('handleSoftwareRemediationCommandResult', () => {
         }),
       }),
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #14640 W1: a policy uninstall that ends without a result (cancelled before
+// delivery, expired undelivered, or timed out) settles its compliance row.
+// ---------------------------------------------------------------------------
+
+describe('settleSoftwareUninstallWithoutResult', () => {
+  const POLICY_PAYLOAD = {
+    name: 'BadApp',
+    version: '1.0.0',
+    policyId: POLICY_ID,
+    complianceStatusId: COMPLIANCE_ID,
+    source: 'software_policy',
+  };
+
+  /** An executor (the caller's transaction) whose row read and update are observable. */
+  function txWith(row: Record<string, unknown> | undefined, updated: unknown[] = [{ id: COMPLIANCE_ID }]) {
+    const set = vi.fn(() => ({ where: vi.fn(() => ({ returning: vi.fn(async () => updated) })) }));
+    const readChain: any = {
+      from: () => readChain,
+      where: () => readChain,
+      limit: () => readChain,
+      for: () => Promise.resolve(row ? [row] : []),
+    };
+    return {
+      tx: { select: vi.fn(() => readChain), update: vi.fn(() => ({ set })) },
+      set,
+    };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetDbMocks();
+  });
+
+  it.each(['pending', 'in_progress', 'failed'])('sets a %s row failed and appends the reason to remediation_errors', async (status) => {
+    const earlier = { message: 'earlier failure' };
+    const { tx, set } = txWith({ id: COMPLIANCE_ID, remediationStatus: status, remediationErrors: [earlier] });
+
+    const settled = await settleSoftwareUninstallWithoutResult(tx as never, {
+      commandId: COMMAND_ID,
+      payload: POLICY_PAYLOAD,
+      status: 'expired',
+      message: 'Expired before the device checked in',
+    });
+
+    expect(settled).toBe(true);
+    expect(set).toHaveBeenCalledTimes(1);
+    const written = (set.mock.calls[0] as unknown as [Record<string, any>])[0];
+    expect(written.remediationStatus).toBe('failed');
+    expect(written.remediationErrors).toEqual([
+      earlier,
+      expect.objectContaining({
+        commandId: COMMAND_ID,
+        softwareName: 'BadApp',
+        softwareVersion: '1.0.0',
+        message: 'Expired before the device checked in',
+        status: 'expired',
+      }),
+    ]);
+    // The cooldown runs from the dispatch: the attempt stamp is not rewritten.
+    expect(written).not.toHaveProperty('lastRemediationAttempt');
+    // Never the ambient db: the caller's transaction carries the write.
+    expect(dbMock.update).not.toHaveBeenCalled();
+    expect(mockRecordSoftwareRemediationDecision).toHaveBeenCalledWith('command_settled_without_result');
+  });
+
+  it('keeps the last 25 errors, as the result handler does', async () => {
+    const existing = Array.from({ length: 25 }, (_, index) => ({ message: `e${index}` }));
+    const { tx, set } = txWith({ id: COMPLIANCE_ID, remediationStatus: 'pending', remediationErrors: existing });
+
+    await settleSoftwareUninstallWithoutResult(tx as never, {
+      commandId: COMMAND_ID, payload: POLICY_PAYLOAD, status: 'cancelled', message: 'Cancelled before the device received it',
+    });
+
+    const written = (set.mock.calls[0] as unknown as [Record<string, any>])[0];
+    expect(written.remediationErrors).toHaveLength(25);
+    expect(written.remediationErrors[0]).toEqual({ message: 'e1' });
+    expect(written.remediationErrors[24].message).toBe('Cancelled before the device received it');
+  });
+
+  it.each(['completed', 'none', 'gave_up'])('leaves a %s row alone', async (status) => {
+    const { tx, set } = txWith({ id: COMPLIANCE_ID, remediationStatus: status, remediationErrors: null });
+
+    const settled = await settleSoftwareUninstallWithoutResult(tx as never, {
+      commandId: COMMAND_ID, payload: POLICY_PAYLOAD, status: 'timeout', message: 'Timed out',
+    });
+
+    expect(settled).toBe(false);
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['no policyId (a removal run or the device tab)', { name: 'BadApp', source: 'device_software_tab' }],
+    ['no complianceStatusId', { name: 'BadApp', policyId: POLICY_ID }],
+    ['a policyId that is not a uuid', { ...POLICY_PAYLOAD, policyId: 'not-a-uuid' }],
+    ['no payload', null],
+  ])('ignores a command with %s', async (_label, payload) => {
+    const { tx } = txWith({ id: COMPLIANCE_ID, remediationStatus: 'pending', remediationErrors: null });
+
+    const settled = await settleSoftwareUninstallWithoutResult(tx as never, {
+      commandId: COMMAND_ID, payload: payload as never, status: 'cancelled', message: 'Cancelled',
+    });
+
+    expect(settled).toBe(false);
+    expect(tx.select).not.toHaveBeenCalled();
+    expect(tx.update).not.toHaveBeenCalled();
+  });
+
+  it('warns when a policy uninstall names no compliance row', async () => {
+    const { tx } = txWith({ id: COMPLIANCE_ID, remediationStatus: 'pending', remediationErrors: null });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const settled = await settleSoftwareUninstallWithoutResult(tx as never, {
+        commandId: COMMAND_ID, payload: { name: 'BadApp', policyId: POLICY_ID }, status: 'expired', message: 'Expired',
+      });
+      expect(settled).toBe(false);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('no valid complianceStatusId'));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('returns false when the row is gone', async () => {
+    const { tx, set } = txWith(undefined);
+    const settled = await settleSoftwareUninstallWithoutResult(tx as never, {
+      commandId: COMMAND_ID, payload: POLICY_PAYLOAD, status: 'cancelled', message: 'Cancelled',
+    });
+    expect(settled).toBe(false);
+    expect(set).not.toHaveBeenCalled();
   });
 });

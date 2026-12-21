@@ -179,6 +179,31 @@ describe('deploy/docker-compose.multi-api.yml (#14260)', () => {
     for (const [key, value] of Object.entries(shipped)) expect(env1[key], key).toBe(value);
   });
 
+  // #13656 W5b. The trusted-proxy list is not written in the override: it is the
+  // shipped one, derived from the address the shipped file pins for the proxy, so
+  // it follows BREEZE_CADDY_IP (unless .env sets a list of its own, which the boot check then judges). The API processes
+  // check it at boot (config/proxyTrustBootCheck.ts) and refuse to start when it
+  // is wrong.
+  it('every API process trusts exactly the proxy address the shipped file pins, and follows a change of it', () => {
+    const pinned = (p: RenderedProject) => p.services.caddy!.networks!.breeze!.ipv4_address!;
+    expect(pinned(project)).toBe(pinned(base));
+    for (const name of apiProcesses(project)) {
+      expect(project.services[name]!.environment, name).toMatchObject({
+        TRUST_PROXY_HEADERS: base.services.api!.environment!.TRUST_PROXY_HEADERS,
+        TRUSTED_PROXY_CIDRS: `${pinned(project)}/32`,
+      });
+    }
+    // .env.example sets TRUSTED_PROXY_CIDRS itself (an operator's own list wins); unset, it follows the pin.
+    const moved = render(['docker-compose.yml', OVERRIDE], { BREEZE_CADDY_IP: '172.31.0.77', TRUSTED_PROXY_CIDRS: '' });
+    expect(pinned(moved)).toBe('172.31.0.77');
+    for (const name of apiProcesses(moved)) expect(moved.services[name]!.environment!.TRUSTED_PROXY_CIDRS, name).toBe('172.31.0.77/32');
+  });
+
+  it('a one-process install gets the same list from the same pin and no slot to refuse on', () => {
+    expect(base.services.api!.environment!.TRUSTED_PROXY_CIDRS).toBe(`${base.services.caddy!.networks!.breeze!.ipv4_address}/32`);
+    expect(base.services.api!.environment).not.toHaveProperty('BREEZE_API_SLOTS');
+  });
+
   it('each slot name resolves to its process; the proxy gets the same slots and AI slot', () => {
     const reachable = (name: string) => [name, ...(project.services[name]!.networks?.breeze?.aliases ?? [])];
     expect(reachable('api')).toContain('api-1');

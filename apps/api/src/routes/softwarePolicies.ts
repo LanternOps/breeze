@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
 import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
+import { ERROR_CODES, ruleKeyModeIssues, softwarePolicyRuleSchema, type SoftwarePolicyRuleMode } from '@breeze/shared';
 import { db } from '../db';
 import {
   devices,
@@ -54,16 +55,7 @@ const policyIdParamSchema = z.object({
   id: z.string().guid(),
 });
 
-const softwareRuleSchema = z.object({
-  name: z.string().min(1).max(500),
-  vendor: z.string().min(1).max(200).optional(),
-  minVersion: z.string().min(1).max(100).optional(),
-  maxVersion: z.string().min(1).max(100).optional(),
-  catalogId: z.string().guid().optional(),
-  reason: z.string().min(1).max(1000).optional(),
-});
-
-// PAM executable rule (parallel to softwareRuleSchema, consumed by the
+// PAM executable rule (parallel to softwarePolicyRuleSchema, consumed by the
 // PAM bridge — not the inventory matcher). sha256 regex is case-insensitive
 // for input; the DB CHECK constraint stores lowercase hex.
 export const executableRuleSchema = z.object({
@@ -79,7 +71,7 @@ export const executableRuleSchema = z.object({
 // (executable[] populated, software[] empty/absent) is valid; an inventory-
 // only policy (software[] populated, executable[] absent) is valid.
 export const softwareRulesSchema = z.object({
-  software: z.array(softwareRuleSchema).optional(),
+  software: z.array(softwarePolicyRuleSchema).optional(),
   executable: z.array(executableRuleSchema).optional(),
   allowUnknown: z.boolean().optional(),
 }).refine(
@@ -151,6 +143,25 @@ const violationsQuerySchema = z.object({
 const optionalDeviceIdsSchema = z.object({
   deviceIds: z.array(z.string().guid()).min(1).max(MAX_REMEDIATION_DEVICES).optional(),
 });
+
+/**
+ * #7947: a rule key that only one mode reads (e.g. allowlist `permittedOnly`)
+ * is refused under any other mode, judged over the post-write state: the
+ * resulting mode and the resulting rules. Returns the 400 body, or null.
+ */
+function ruleKeyModeRefusal(
+  mode: SoftwarePolicyRuleMode,
+  software: ReadonlyArray<Record<string, unknown>>,
+): { error: string; code: string; issues: Array<{ index: number; key: string }> } | null {
+  const issues = ruleKeyModeIssues(mode, software);
+  if (issues.length === 0) return null;
+  const keys = Array.from(new Set(issues.map((issue) => issue.key))).join(', ');
+  return {
+    error: `Rule option ${keys} is not valid for a ${mode} policy`,
+    code: ERROR_CODES.SOFTWARE_RULE_KEY_MODE_MISMATCH,
+    issues,
+  };
+}
 
 export function resolveOrgIdForWrite(
   auth: AuthContext,
@@ -336,6 +347,9 @@ softwarePoliciesRoutes.post(
     if (rules.software.length === 0 && (rules.executable?.length ?? 0) === 0) {
       return c.json({ error: 'At least one software or executable rule is required' }, 400);
     }
+
+    const keyModeRefusal = ruleKeyModeRefusal(payload.mode, rules.software);
+    if (keyModeRefusal) return c.json(keyModeRefusal, 400);
 
     // PAM authority (#5480): setting rules.executable[] on an
     // allowlist/blocklist policy feeds the PAM auto-approve/auto-deny bridge,
@@ -678,6 +692,17 @@ softwarePoliciesRoutes.patch(
       if (normalizedRules.software.length === 0 && (normalizedRules.executable?.length ?? 0) === 0) {
         return c.json({ error: 'At least one software or executable rule is required' }, 400);
       }
+    }
+
+    // #7947: judged only when this update changes the mode or the rules, over
+    // the resulting pair (body value, else the stored one). An edit that
+    // touches neither (rename, deactivate) is not refused for what is stored.
+    if (payload.mode !== undefined || normalizedRules !== undefined) {
+      const keyModeRefusal = ruleKeyModeRefusal(
+        payload.mode ?? policy.mode,
+        (normalizedRules ?? normalizeSoftwarePolicyRules(policy.rules)).software,
+      );
+      if (keyModeRefusal) return c.json(keyModeRefusal, 400);
     }
 
     // PAM authority (#5480): setting/changing rules.executable[], switching

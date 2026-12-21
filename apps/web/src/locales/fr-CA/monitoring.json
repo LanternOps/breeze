@@ -36,6 +36,15 @@
       "toggle": "Impossible de mettre à jour le moniteur"
     },
     "deleteConfirm": "Supprimer le moniteur {{name}}? Sa règle d’alerte et son automatisation de réponse seront également supprimées.",
+    "bulk": {
+      "codeNotFound": "N'existe plus ou est hors de portée",
+      "codeOwnershipForbidden": "Votre accès ne permet pas de le modifier",
+      "codeHasDependents": "Toujours utilisé",
+      "codeValidationFailed": "Les paramètres enregistrés ne sont plus valides",
+      "deleteConfirm": "Supprimer {{formatted}} moniteurs? Leurs règles d'alerte et automatisations de réponse sont aussi supprimées.",
+      "deleteConfirm_one": "Supprimer {{formatted}} moniteur? Sa règle d'alerte et son automatisation de réponse sont aussi supprimées.",
+      "deleteConfirm_other": "Supprimer {{formatted}} moniteurs? Leurs règles d'alerte et automatisations de réponse sont aussi supprimées."
+    },
     "builtIn": "Intégré",
     "builtInHint": "Fourni par Breeze. Modifiez les seuils, désactivez-le ou supprimez-le – il ne reviendra pas.",
     "recommended": {

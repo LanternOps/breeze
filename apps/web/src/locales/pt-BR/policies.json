@@ -1366,6 +1366,8 @@
         "rebootNever": "Nunca reiniciar",
         "scheduleHelp": "Uma execução só começa dentro da sua janela. Um dispositivo que perde a sua noite tenta de novo em cada noite de recuperação.",
         "rebootNeverHelp": "Sem uma reinicialização controlada pelo Breeze, as atualizações de BIOS e firmware são ignoradas.",
+        "restartNeverVendorRestartsItself": "Com esta escolha, as atualizações da {{vendor}} não são executadas. A ferramenta da {{vendor}} reinicia o dispositivo por conta própria quando ninguém está conectado.",
+        "restartOvernightVendorRestartsItself": "As atualizações da {{vendor}} reiniciam o dispositivo dentro da janela. Quando ninguém está conectado, a ferramenta da {{vendor}} o reinicia poucos minutos após a instalação, sem a contagem regressiva.",
         "weeks": {
           "first": "Primeira",
           "second": "Segunda",
@@ -1606,6 +1608,22 @@
       "brokenGroup": {
         "intro": "O grupo \"{{group}}\" não seleciona nenhum dispositivo para execução até ser corrigido.",
         "otherFeatures": "Os demais recursos da política continuam valendo por meio deste grupo."
+      },
+      "roleOsOnGroupHint": "Em vez disso, adicione a função ou o sistema operacional à regra do grupo.",
+      "preview": {
+        "devices_one": "{{count}} dispositivo que você pode ver",
+        "devices_other": "{{count}} dispositivos que você pode ver",
+        "inOrganization": "em {{organization}}",
+        "unavailable": "Contagem indisponível",
+        "evaluating": "Avaliando",
+        "admitted_one": "Os recursos executados no dispositivo se aplicam ao {{count}} dispositivo admitido",
+        "admitted_other": "Os recursos executados no dispositivo se aplicam aos {{count}} dispositivos admitidos",
+        "admittedInGroup_one": "Os recursos executados no dispositivo se aplicam ao {{count}} dispositivo admitido neste grupo",
+        "admittedInGroup_other": "Os recursos executados no dispositivo se aplicam aos {{count}} dispositivos admitidos neste grupo",
+        "admittedUnknown": "Os recursos executados no dispositivo se aplicam somente a dispositivos admitidos",
+        "removalProposed_one": "{{count}} dispositivo proposto para remoção ainda se aplica",
+        "removalProposed_other": "{{count}} dispositivos propostos para remoção ainda se aplicam",
+        "differsFromReach": "Conta os dispositivos que a lista de dispositivos mostra. O alcance da política também conta dispositivos desativados e dispositivos admitidos com os quais a regra não corresponde mais, e os monitores somente de detecção usam os membros armazenados."
       }
     },
     "targetPicker": {
@@ -1618,7 +1636,11 @@
       "changeOrganization": "Alterar organização",
       "chooseOrganizationFirst": "Escolha primeiro a organização.",
       "lockedOrganizationHint": "Uma política gerenciada pela organização se aplica somente dentro da própria organização.",
-      "mspGroupsHeading": "Grupos de dispositivos de todas as organizações"
+      "mspGroupsHeading": "Grupos de dispositivos de todas as organizações",
+      "createPartnerGroup": "Novo grupo em todo o parceiro",
+      "createGroupInOrganization": "Novo grupo em {{organization}}",
+      "createGroupSavedNote": "O grupo é salvo em Dispositivos > Grupos, mesmo que você não o aplique aqui.",
+      "groupPrecedence": "Uma atribuição de grupo de dispositivos tem precedência sobre as atribuições de site e de organização, incluindo as atribuições de outras políticas, para os recursos que esta política define. Entre dois grupos, vence o menor número de prioridade."
     },
     "reachCount": {
       "devices_one": "{{count}} dispositivo",
@@ -2283,6 +2305,9 @@
       "dryRunUnassigned": "0 dispositivos — geralmente porque esta política ainda não foi atribuída a nenhum dispositivo, mas uma frota totalmente conforme ou uma lista de sites vazia também resulta em 0",
       "manageAssignments": "Gerenciar atribuições de políticas de configuração",
       "gracePeriodHelp": "Aplicado na próxima verificação de conformidade",
+      "permittedOnly": "Permitido, não obrigatório",
+      "permittedOnlyHelp": "Permitido onde estiver instalado; nunca é reportado como ausente nem instalado.",
+      "permittedOnlyCleared": "\"Permitido, não obrigatório\" vale apenas para regras de lista de permissões, por isso foi desmarcado.",
       "scope": "Escopo",
       "allOrganizations": "Todas as organizações",
       "partnerWideTemplate": "(modelo para todo o parceiro)",
@@ -2395,6 +2420,7 @@
     },
     "softwareInventory": {
       "allowed": "Permitido",
+      "allowedRequired": "Permitido, obrigatório",
       "blocked": "Bloqueado",
       "audit": "Auditoria",
       "noPolicy": "Nenhuma política",
@@ -2408,6 +2434,7 @@
       "devices": "Dispositivos",
       "versions": "Versões",
       "policyStatus": "Status da política",
+      "firstSeen": "Visto pela primeira vez",
       "loadingSoftwareInventory": "Carregando inventário de software...",
       "noSoftwareDataCollectedYet": "Nenhum dado de software coletado ainda",
       "softwareInventoryIsCollectedAutomaticallyFromEnrolled": "O inventário de software é coletado automaticamente dos dispositivos cadastrados a cada 15 minutos.",
@@ -2428,7 +2455,32 @@
       "policyWouldNotApplySameMode": "\"{{policy}}\" não se aplicaria a nenhum dispositivo desta organização, então nada foi alterado. Cada dispositivo segue uma única política de software, e {{winners}} prevalece em todos os dispositivos. Em vez disso, adicione o título a {{winner}} em Políticas de software.",
       "theWinningConfigPolicy": "a política de configuração que prevalece",
       "nowOverridesPolicies": "\"{{policy}}\" agora prevalece sobre {{names}} nos dispositivos desta organização.",
-      "defaultListNotLinked": "\"{{policy}}\" foi salva, mas não foi vinculada à política de configuração padrão desta organização: {{reason}}"
+      "defaultListNotLinked": "\"{{policy}}\" foi salva, mas não foi vinculada à política de configuração padrão desta organização: {{reason}}",
+      "addedToAllowlist": "\"{{name}}\" adicionado à lista de permissões",
+      "addedToBlocklist": "\"{{name}}\" adicionado à lista de bloqueio",
+      "statusCleared": "Status da política de \"{{name}}\" limpo",
+      "chooseOrganizationToChange": "Escolha uma organização para alterar suas listas de software",
+      "filterByName": "Filtrar esta lista por nome do software...",
+      "tableLabel": "Títulos de software",
+      "bulk": {
+        "codeNotFound": "não está no inventário desta organização",
+        "codeGovernedByOtherPolicy": "ainda regido por outra política de software",
+        "codeMovedFromOtherList": "removido da outra lista padrão",
+        "governedDetail": "{{formatted}} ainda regidos por outra política de software",
+        "movedDetail": "{{formatted}} removidos de \"{{policy}}\"",
+        "resolveFailed": "Não foi possível contar os títulos correspondentes. Tente novamente.",
+        "confirmApproveTitle": "Aprovar os títulos correspondentes?",
+        "confirmDenyTitle": "Negar os títulos correspondentes?",
+        "confirmClearTitle": "Limpar o status dos títulos correspondentes?",
+        "organization": "Organização: {{name}}",
+        "toChange": "Títulos a alterar: {{formatted}}",
+        "alreadyApplied": "Já definidos assim, ignorados: {{formatted}}",
+        "excluded": "Desmarcados, ignorados: {{formatted}}",
+        "noneToChange": "Nenhum título correspondente mudaria.",
+        "approveMeaning": "Títulos aprovados são permitidos onde estão instalados e não são exigidos em lugar nenhum.",
+        "nothingToClear": "Apenas um título permitido ou bloqueado tem um status para limpar.",
+        "savedNoSummary": "Salvo. Não foi possível mostrar o resumo das alterações."
+      }
     },
     "softwareInventoryView": {
       "failedToFetchSoftwareInventory": "Falha ao buscar o inventário de software",
@@ -2609,6 +2661,52 @@
       "anotherPolicy": "outra política de software",
       "partnerWide": "{{name}} (de todo o parceiro)",
       "unavailable": "Cobertura indisponível"
+    },
+    "fleetDeployment": {
+      "context": "Implantação em grupos de todo o parceiro, em todas as organizações",
+      "packageNote": "Uma implantação de frota instala um pacote que pertence à sua conta de parceiro. Pacotes de uma única organização não aparecem aqui.",
+      "targetsNote": "Escolha grupos de dispositivos de todo o parceiro. Cada organização com dispositivos neles recebe a própria implantação. Uma solicitação alcança no máximo {{max}} dispositivos.",
+      "policyHint": {
+        "text": "Precisa que o software continue instalado, inclusive em dispositivos adicionados depois? Use uma política de software.",
+        "link": "Abrir políticas de software"
+      },
+      "organizationCount_one": "{{count}} organização",
+      "organizationCount_other": "{{count}} organizações",
+      "review": {
+        "title": "Alcance",
+        "loading": "Verificando o que esta solicitação alcançaria…",
+        "failed": "Não foi possível verificar o alcance desta solicitação. Volte e tente novamente."
+      },
+      "outcome": {
+        "title": "Solicitação de implantação de frota",
+        "titleNone": "Nenhuma organização recebeu uma implantação",
+        "created": "Criada",
+        "existing": "Já criada",
+        "failed": "Criada, falha no envio",
+        "notCreated": "Não criada",
+        "retry": "Tentar novamente as organizações não criadas",
+        "viewRequest": "Ver solicitação",
+        "startNew": "Iniciar nova implantação"
+      },
+      "submit": {
+        "started_one": "Implantação de frota iniciada em {{count}} organização",
+        "started_other": "Implantação de frota iniciada em {{count}} organizações",
+        "unavailable": "As implantações de frota estão indisponíveis agora. Nada foi enviado duas vezes; tente novamente em instantes."
+      },
+      "list": {
+        "requestsFound": "solicitações de frota encontradas",
+        "organizations": "Organizações",
+        "devices": "Dispositivos",
+        "noRequests": "Ainda não há solicitações de frota",
+        "chip": "Solicitação de frota",
+        "chipTooltip": "Parte de uma solicitação de frota. Abra para ver todas as organizações."
+      },
+      "request": {
+        "title": "Solicitação de frota",
+        "loading": "Carregando a solicitação de frota…",
+        "loadFailed": "Não foi possível carregar esta solicitação de frota.",
+        "notFound": "Esta solicitação de frota não foi encontrada."
+      }
     }
   }
 }

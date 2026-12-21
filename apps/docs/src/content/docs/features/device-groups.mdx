@@ -446,7 +446,7 @@ Fields are organized by category. Each field supports a specific set of operator
 | Field | Label | Type | Example operators |
 |---|---|---|---|
 | `orgId` | Organization | string | `equals`, `in` |
-| `siteId` | Site | string | `equals`, `in` |
+| `siteId` | Site | string | `equals`, `notEquals`, `in`, `notIn` |
 | `groupId` | Device Group | string | `equals`, `notEquals`, `in`, `notIn` |
 | `custom.*` | Custom Fields | string | `equals`, `contains`, `startsWith` |
 
@@ -477,6 +477,8 @@ The rule builder lists your organization's and partner's custom fields under **C
 | `before` / `after` | date, datetime | Date comparison |
 | `between` | number, date | Range check (value: `{ "from": ..., "to": ... }`) |
 | `withinLast` / `notWithinLast` | date, datetime | Relative time (value: `{ "amount": 7, "unit": "days" }`) |
+
+**Site exclusion.** **Site** accepts `notEquals` and `notIn` as well as `equals` and `in`. In the rule editor the operators read **is**, **is not**, **is any of** and **is none of** (the Devices list filter offers include and exclude, as it does for Device Group). A `notIn` rule with no site is refused with `400` and the message **Choose at least one site to exclude**, because an empty exclusion would match every device. The same check applies when you save a group, preview a rule and filter the Devices list. In the group form of an organization group, a Site condition lists the organization's sites by name; in a partner-wide group form and in the Devices list filter you still enter site ids.
 
 **Software versions** take a value such as `{ "name": "Example App", "version": "10.0.5" }`. The name matches exactly, ignoring case. Versions compare numeric segments, so `10.0.10` is newer than `10.0.5`, and `1.2` equals `1.2.0`. Surrounding whitespace and an optional leading `v` are removed; suffixes after the leading numeric version are ignored (`1.2.3-beta`, `1.2.3 (x64)` and `1.2.3+meta` all equal `1.2.3`). Missing versions and strings with no numeric prefix never match. Any matching install is enough, even if another install on the same device has a different version; devices missing the software never match `below`. Both `name` and `version` must be non-empty after trimming (maximum 500 and 100 characters respectively).
 
@@ -676,6 +678,16 @@ curl -X POST /api/v1/configuration-policies/:policyId/assignments \
 ```
 
 All devices in the group inherit the policy settings. More specific assignments (at the individual device level) override group-level settings.
+
+You can also pick or create the group from the policy's **Applies to** editor. See [Assigning a policy to a dynamic device group](/features/configuration-policies/#assigning-a-policy-to-a-dynamic-device-group).
+
+### Using a group to target part of an organization
+
+A dynamic group is the way to aim a policy at a slice of one organization, such as "Windows workstations in every site except the warehouse". Write the slice as a rule, save it as an organization group, and assign the policy to that group. Each slice is its own group and its own assignment, so one policy can reach several slices of the same organization.
+
+### Using a partner-wide group to target by tag
+
+A partner-wide group can filter on **Tags**, which an organization-owned policy cannot do on its own. To apply a partner-owned policy to every device with a tag across all of your organizations, create a partner-wide group with a tags rule and assign the policy to it. The group follows the tag as devices gain or lose it. A partner-wide group's rule cannot name an organization or another group, so an exclusion by group works only in an organization group.
 
 ## Bulk operations on groups
 

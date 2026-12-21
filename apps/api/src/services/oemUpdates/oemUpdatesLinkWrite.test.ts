@@ -295,3 +295,49 @@ describe('service backstop (#11070)', () => {
     expect(tx.update).toHaveBeenCalled();
   });
 });
+
+// #14541 item 8. The lab could not set up a scheduled Dell run: saving a policy
+// with a closed category was refused although the device was on the lab-device
+// override. The override is inert in production (`isLabDevice` returns false
+// under NODE_ENV=production, and config/validate.ts refuses to boot with it set
+// there), and dispatch and the policy side still open a closed category only
+// for the listed devices. So on a non-production server with the override set,
+// the policy write follows the same check and accepts the category.
+describe('policy write under the lab-device override (#14541)', () => {
+  const BIOS = settings({}, { categories: { bios: true } });
+  const write = () => checkOemUpdatesLinkWrite({ featurePolicyId: undefined, previous: null, next: BIOS, armAuthorized: true });
+  const withEnv = (env: Record<string, string | undefined>, fn: () => void) => {
+    const before = { NODE_ENV: process.env.NODE_ENV, LAB: process.env.BREEZE_OEM_UPDATES_LAB_DEVICE_IDS };
+    process.env.NODE_ENV = env.NODE_ENV;
+    if (env.LAB === undefined) delete process.env.BREEZE_OEM_UPDATES_LAB_DEVICE_IDS;
+    else process.env.BREEZE_OEM_UPDATES_LAB_DEVICE_IDS = env.LAB;
+    try {
+      fn();
+    } finally {
+      process.env.NODE_ENV = before.NODE_ENV;
+      if (before.LAB === undefined) delete process.env.BREEZE_OEM_UPDATES_LAB_DEVICE_IDS;
+      else process.env.BREEZE_OEM_UPDATES_LAB_DEVICE_IDS = before.LAB;
+    }
+  };
+
+  it('accepts a closed category on a non-production server with the override set', () => {
+    withEnv({ NODE_ENV: 'development', LAB: '2306351e-0000-4000-8000-000000000000' }, () => {
+      expect(write().ok).toBe(true);
+    });
+  });
+
+  it('still refuses it in production, even with the override set', () => {
+    withEnv({ NODE_ENV: 'production', LAB: '2306351e-0000-4000-8000-000000000000' }, () => {
+      const result = write();
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.refusal.body.code).toBe('oem_updates_category_gate_closed');
+    });
+  });
+
+  it('still refuses it with no override', () => {
+    withEnv({ NODE_ENV: 'development', LAB: ' , ' }, () => {
+      const result = write();
+      expect(result.ok).toBe(false);
+    });
+  });
+});

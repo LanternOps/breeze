@@ -121,6 +121,17 @@ describe('DeviceBackupTab accuracy (#13805)', () => {
     vi.useRealTimers();
   });
 
+  it.each([
+    ['scanning', 'Scanning files'],
+    ['waiting_for_previous_writer', 'up to 5 min left'],
+  ])('shows %s in the status header even when history is unavailable', async (phase, label) => {
+    const lastJob = { ...checkPassJob, phase, writerWaitUntil: '2026-12-11T12:05:00.000Z' };
+    mockTab({ status: { lastJob }, jobs: [] });
+    render(<DeviceBackupTab deviceId="device-1" />);
+    await flush();
+    expect(screen.getByText(label, { exact: false })).toBeVisible();
+  });
+
   describe('1. offline message', () => {
     it('does not call an updating device offline', async () => {
       mockTab({ status: { lastJob: null, activeJobs: [] }, jobs: [] });
@@ -196,6 +207,15 @@ describe('DeviceBackupTab accuracy (#13805)', () => {
   });
 
   describe('4. failure reason', () => {
+    it('shows the helper detail on the failed job and its latest-run banner', async () => {
+      const job = { ...failedJob, errorLog: 'Session ended', failureSummary: 'Session ended', errorDetail: 'Job detail' };
+      mockTab({ status: { lastJob: job }, jobs: [job] });
+      render(<DeviceBackupTab deviceId="device-1" />);
+      await flush();
+      expect(within(rowFor('job-failed')).getByTestId('backup-job-error-details').textContent).toContain('Job detail');
+      expect(screen.getByTestId('backup-last-job-diagnostic').textContent).toContain('Job detail');
+    });
+
     it('shows the failure summary after the category chip and keeps scan warnings behind details', async () => {
       mockTab({ status: { lastJob: failedJob, lastFinishedJob: failedJob }, jobs: [failedJob] });
       render(<DeviceBackupTab deviceId="device-1" />);

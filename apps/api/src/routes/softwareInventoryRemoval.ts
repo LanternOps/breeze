@@ -1,0 +1,207 @@
+/**
+ * Remove a discovered application from devices (#8959 W3a), mounted at
+ * `/software-inventory` BEFORE `softwareInventoryRoutes` (index.ts), so that
+ * router's `/:name/...` routes and wildcard middleware never see these paths.
+ *
+ *   POST /remove/preview   devices.execute, no MFA (read-only)
+ *   POST /remove           devices.execute + MFA
+ *   POST /removals/stop    devices.execute + MFA
+ *   GET  /removals         devices.read
+ *
+ * One title per request; at most SOFTWARE_REMOVAL_MAX_DEVICES devices per
+ * request across all organizations; one run per organization. The remove
+ * route takes the exact device ids the preview returned and never widens them.
+ */
+import { Hono } from 'hono';
+import {
+  softwareRemovalListQuerySchema,
+  softwareRemovalPreviewSchema,
+  softwareRemovalRunSchema,
+  softwareRemovalStopSchema,
+  type SoftwareRemovalRunResult,
+} from '@breeze/shared';
+import { jsonError } from '../lib/jsonError';
+import { zValidator } from '../lib/validation';
+import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
+import { writeRouteAudit } from '../services/auditEvents';
+import { commandAuditDetails } from '../services/commandAudit';
+import { CommandTypes } from '../services/commandQueue';
+import { PERMISSIONS, type UserPermissions } from '../services/permissions';
+import { buildRemovalPreview } from '../services/softwareRemoval/preview';
+import { createRemovalRuns } from '../services/softwareRemoval/run';
+import { resolveRemovalScope } from '../services/softwareRemoval/scope';
+import { listRemovalRuns, stopRemovalRuns } from '../services/softwareRemoval/stop';
+import { isProtectedSoftwareTitle, PROTECTED_SOFTWARE_TITLE_MESSAGE } from '../services/softwareProtectedTitles';
+
+export const softwareInventoryRemovalRoutes = new Hono();
+
+const requireDevicesExecute = requirePermission(
+  PERMISSIONS.DEVICES_EXECUTE.resource,
+  PERMISSIONS.DEVICES_EXECUTE.action,
+);
+const requireDevicesRead = requirePermission(
+  PERMISSIONS.DEVICES_READ.resource,
+  PERMISSIONS.DEVICES_READ.action,
+);
+
+const OUTSIDE_SITES_MESSAGE = 'One or more devices are outside the sites you can manage';
+
+// Middleware is attached per route, never with `use('*')`: this router shares
+// the `/software-inventory` prefix with softwareInventoryRoutes, and Hono
+// flattens mounts, so a wildcard here would also run on that router's paths.
+const base = [authMiddleware, requireScope('organization', 'partner', 'system')] as const;
+
+// Read-only and arms nothing, like /software-policies/:id/remediate/preview,
+// so no MFA. It takes devices.execute rather than read so a user who cannot
+// run the removal is not shown its target list.
+softwareInventoryRemovalRoutes.post(
+  '/remove/preview',
+  ...base,
+  requireDevicesExecute,
+  zValidator('json', softwareRemovalPreviewSchema),
+  async (c) => {
+    const auth = c.get('auth');
+    const perms = c.get('permissions') as UserPermissions | undefined;
+    const input = c.req.valid('json');
+
+    const scope = resolveRemovalScope(auth, perms, input.orgId);
+    if ('error' in scope) return c.json({ error: scope.error }, scope.status);
+
+    const preview = await buildRemovalPreview({
+      scope,
+      title: { name: input.name, ...(input.vendor ? { vendor: input.vendor } : {}) },
+      ...(input.orgId ? { orgId: input.orgId } : {}),
+    });
+    return c.json(preview);
+  },
+);
+
+softwareInventoryRemovalRoutes.post(
+  '/remove',
+  ...base,
+  requireDevicesExecute,
+  requireMfa(),
+  zValidator('json', softwareRemovalRunSchema),
+  async (c) => {
+    const auth = c.get('auth');
+    const perms = c.get('permissions') as UserPermissions | undefined;
+    const input = c.req.valid('json');
+
+    // The agent that would carry out the removal, and Breeze Assist, are
+    // never removed. Refused before any read or write.
+    if (isProtectedSoftwareTitle(input.name)) {
+      return jsonError(c, 400, 'SOFTWARE_REMOVAL_PROTECTED_TITLE', PROTECTED_SOFTWARE_TITLE_MESSAGE);
+    }
+
+    const scope = resolveRemovalScope(auth, perms, input.orgId);
+    if ('error' in scope) return c.json({ error: scope.error }, scope.status);
+
+    const title = { name: input.name, ...(input.vendor ? { vendor: input.vendor } : {}) };
+    const result = await createRemovalRuns({ scope, title, deviceIds: input.deviceIds, userId: auth.user.id });
+    if (!result.ok) {
+      return result.reason === 'outside_sites'
+        ? jsonError(c, 403, 'SOFTWARE_REMOVAL_OUTSIDE_SITES', OUTSIDE_SITES_MESSAGE)
+        : jsonError(c, 409, 'SOFTWARE_REMOVAL_NOTHING_TO_REMOVE', 'None of the selected devices still has this application');
+    }
+
+    for (const run of result.runs) {
+      writeRouteAudit(c, {
+        orgId: run.orgId,
+        action: 'software_inventory.remove',
+        resourceType: 'software_removal_run',
+        resourceId: run.runId,
+        resourceName: input.name,
+        details: {
+          softwareName: input.name,
+          vendor: input.vendor ?? null,
+          requested: run.requested,
+          queued: run.queued,
+          skipped: run.skippedByReason,
+          failed: run.failed,
+          keepRemoving: false,
+          runId: run.runId,
+        },
+      });
+      for (const command of run.commands) {
+        writeRouteAudit(c, {
+          orgId: run.orgId,
+          action: 'device.software.uninstall.queue',
+          resourceType: 'device',
+          resourceId: command.deviceId,
+          resourceName: command.hostname,
+          details: {
+            ...commandAuditDetails(command.commandId, CommandTypes.SOFTWARE_UNINSTALL, command.payload),
+            softwareName: input.name,
+            softwareVersion: command.version,
+            removalRunId: run.runId,
+          },
+        });
+      }
+    }
+
+    const body: SoftwareRemovalRunResult = {
+      runs: result.runs.map((r) => ({ runId: r.runId, orgId: r.orgId, queued: r.queued, skipped: r.skipped, failed: r.failed })),
+      dropped: result.dropped,
+    };
+    return c.json(body);
+  },
+);
+
+softwareInventoryRemovalRoutes.post(
+  '/removals/stop',
+  ...base,
+  requireDevicesExecute,
+  requireMfa(),
+  zValidator('json', softwareRemovalStopSchema),
+  async (c) => {
+    const auth = c.get('auth');
+    const perms = c.get('permissions') as UserPermissions | undefined;
+    const { runIds } = c.req.valid('json');
+
+    const result = await stopRemovalRuns({
+      auth,
+      allowedSiteIds: perms?.allowedSiteIds ?? null,
+      runIds,
+      userId: auth.user.id,
+    });
+    if (!result.ok) {
+      return result.reason === 'not_found'
+        ? jsonError(c, 404, 'SOFTWARE_REMOVAL_RUN_NOT_FOUND', 'Removal not found')
+        : jsonError(c, 403, 'SOFTWARE_REMOVAL_OUTSIDE_SITES', OUTSIDE_SITES_MESSAGE);
+    }
+
+    for (const run of result.runs) {
+      writeRouteAudit(c, {
+        orgId: run.orgId,
+        action: 'software_inventory.remove.stop',
+        resourceType: 'software_removal_run',
+        resourceId: run.runId,
+        resourceName: run.softwareName,
+        details: { runId: run.runId, softwareName: run.softwareName, cancelled: run.cancelled, stopped: run.stopped },
+      });
+    }
+    return c.json({ runs: result.runs.map((r) => ({ runId: r.runId, cancelled: r.cancelled, stopped: r.stopped })) });
+  },
+);
+
+softwareInventoryRemovalRoutes.get(
+  '/removals',
+  ...base,
+  requireDevicesRead,
+  zValidator('query', softwareRemovalListQuerySchema),
+  async (c) => {
+    const auth = c.get('auth');
+    const perms = c.get('permissions') as UserPermissions | undefined;
+    const query = c.req.valid('query');
+    if (query.orgId && !auth.canAccessOrg(query.orgId)) {
+      return c.json({ error: 'Access to this organization denied' }, 403);
+    }
+    const data = await listRemovalRuns({
+      auth,
+      allowedSiteIds: perms?.allowedSiteIds ?? null,
+      ...(query.orgId ? { orgId: query.orgId } : {}),
+      title: { name: query.name, ...(query.vendor ? { vendor: query.vendor } : {}) },
+    });
+    return c.json({ data });
+  },
+);

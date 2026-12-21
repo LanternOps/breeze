@@ -20,8 +20,9 @@ import { captureException } from './sentry';
 import { renderLayout, renderButton, renderParagraph, escapeHtml } from './emailLayout';
 import { rowsToCsv } from '@breeze/shared';
 import type { PostureSummary, ExecutiveSummary } from '@breeze/shared';
-import { buildReportPdf, type ReportBranding } from '@breeze/shared/reportPdf';
+import { buildReportPdf, reportDeviceGroupLine, resolveReportLocale, type ReportBranding } from '@breeze/shared/reportPdf';
 import type { ReportResult } from './reportGenerationService';
+import type { ReportDeviceGroupRef } from './reportDeviceGroups';
 
 import type { ReportDeliveryStatus } from '../db/schema/reports';
 import { imageBytesFromDataUrl, withPngDecodeSlot } from './pngDecodeLimits';
@@ -119,6 +120,8 @@ export async function emailReportRun(opts: {
   summary?: Record<string, unknown>;
   previous?: ReportResult['previous'];
   trendLine?: string | null;
+  /** Device groups the report is scoped to (#13138): named in the PDF and the body. */
+  deviceGroups?: ReportDeviceGroupRef[];
   timezone: string;
   branding: ReportBranding;
   /**
@@ -160,6 +163,7 @@ export async function emailReportRun(opts: {
           summary: opts.summary as PostureSummary | ExecutiveSummary | undefined,
           previous: opts.previous,
           branding: opts.branding,
+          deviceGroups: opts.deviceGroups,
           // A designed type degrading to the generic table loses its body and
           // notes; the recipient still gets a PDF, so this is the only signal.
           onRendererFallback: ({ reportType, reason }) => {
@@ -205,6 +209,8 @@ export async function emailReportRun(opts: {
         : 'The data is attached as CSV; open Breeze for the fully formatted report.';
 
   const trendLine = opts.trendLine;
+  const locale = resolveReportLocale(opts.branding, opts.timezone);
+  const groupLines = (opts.deviceGroups ?? []).map((g) => reportDeviceGroupLine(g, locale));
 
   await email.sendEmail({
     to: opts.recipients,
@@ -225,12 +231,13 @@ export async function emailReportRun(opts: {
       heading: 'Scheduled report ready',
       body: [
         renderParagraph(escapeHtml(bodyText)),
+        ...groupLines.map((line) => renderParagraph(escapeHtml(line))),
         ...(trendLine ? [renderParagraph(escapeHtml(trendLine))] : []),
         renderParagraph(escapeHtml(attachmentNote), { muted: true }),
         renderButton('View in Breeze', link),
       ].join(''),
     }),
-    text: `${bodyText}${trendLine ? `\n${trendLine}` : ''}\n${attachmentNote}\n${link}`,
+    text: `${bodyText}${groupLines.map((line) => `\n${line}`).join('')}${trendLine ? `\n${trendLine}` : ''}\n${attachmentNote}\n${link}`,
     attachments,
   });
   return true;

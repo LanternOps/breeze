@@ -48,6 +48,9 @@ const needsReboot = {
   takeover: 'not_attempted',
 };
 
+const DELL = { manufacturer: 'Dell Inc.', model: 'Latitude 7420' };
+const HP = { manufacturer: 'HP', model: 'HP EliteBook 840 G8' };
+
 describe('#11065 POST /devices/:id/oem-updates/run', () => {
   let app: Hono;
   let env: TestEnvironment;
@@ -57,6 +60,7 @@ describe('#11065 POST /devices/:id/oem-updates/run', () => {
     orgId: string,
     siteId: string,
     over: Partial<typeof devices.$inferInsert> = {},
+    hardware: { manufacturer: string; model: string } = DELL,
   ): Promise<string> {
     const [row] = await getTestDb().insert(devices).values({
       orgId,
@@ -73,15 +77,17 @@ describe('#11065 POST /devices/:id/oem-updates/run', () => {
     await getTestDb().insert(deviceHardware).values({
       deviceId: row!.id,
       orgId,
-      manufacturer: 'Dell Inc.',
-      model: 'Latitude 7420',
+      ...hardware,
       biosVersion: '1.20.0',
     });
     return row!.id;
   }
 
-  const labDevice = async (over: Partial<typeof devices.$inferInsert> = {}) => {
-    const deviceId = await seedDevice(env.organization.id, env.site.id, over);
+  const labDevice = async (
+    over: Partial<typeof devices.$inferInsert> = {},
+    hardware: { manufacturer: string; model: string } = DELL,
+  ) => {
+    const deviceId = await seedDevice(env.organization.id, env.site.id, over, hardware);
     vi.stubEnv('BREEZE_OEM_UPDATES_LAB_DEVICE_IDS', deviceId);
     return deviceId;
   };
@@ -196,8 +202,21 @@ describe('#11065 POST /devices/:id/oem-updates/run', () => {
     expect(audit!.details).toMatchObject({ commandId: body.commandId, reboot: 'when_finished' });
   });
 
-  it('leave_to_me sends no BIOS or firmware and says it skipped them', async () => {
+  // #14673: the Dell tool restarts the device by itself when nobody is signed in, so
+  // every Dell category needs a restart Breeze controls and Leave reboot to me runs nothing.
+  it('leave_to_me on a Dell is refused: 409 no_open_categories, nothing queued, the attempt audited', async () => {
     const deviceId = await labDevice();
+    const res = await post(deviceId, { reboot: 'leave_to_me' });
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('no_open_categories');
+    expect(await rows(deviceId, 'oem_update_run')).toEqual([]);
+    const audit = await auditFor(deviceId);
+    expect(audit!.result).toBe('denied');
+    expect(audit!.details).toMatchObject({ refusal: 'no_open_categories', reboot: 'leave_to_me' });
+  });
+
+  it('leave_to_me on an HP sends no BIOS or firmware and says it skipped them', async () => {
+    const deviceId = await labDevice({}, HP);
     const res = await post(deviceId, { reboot: 'leave_to_me' });
     expect(res.status).toBe(202);
     expect(await res.json()).toMatchObject({
@@ -205,7 +224,7 @@ describe('#11065 POST /devices/:id/oem-updates/run', () => {
       skippedCategories: ['bios', 'firmware'],
     });
     const [row] = await rows(deviceId, 'oem_update_run');
-    expect(row!.payload).toMatchObject({ rebootControlled: false, categories: ['driver', 'application'] });
+    expect(row!.payload).toMatchObject({ lane: 'hp', rebootControlled: false, categories: ['driver', 'application'] });
   });
 
   it('a closed gate is the real answer today: 409 lane_closed, nothing queued, the attempt audited', async () => {
@@ -306,11 +325,11 @@ describe('#11065 POST /devices/:id/oem-updates/run', () => {
       expect(history.runs[0]).toMatchObject({ commandId, outcome: 'success_reboot_required', rebootRequired: true });
     });
 
-    it('leave_to_me queues no reboot, and the device shows it is waiting for one', async () => {
-      const deviceId = await labDevice();
+    it('leave_to_me queues no reboot, and the device shows it is waiting for one (HP)', async () => {
+      const deviceId = await labDevice({}, HP);
       const { commandId } = await (await post(deviceId, { reboot: 'leave_to_me' })).json();
 
-      await deliverResult(deviceId, commandId, needsReboot);
+      await deliverResult(deviceId, commandId, { ...needsReboot, lane: 'hp' });
       await new Promise((r) => setTimeout(r, 200));
 
       expect(await rows(deviceId, 'schedule_reboot')).toEqual([]);

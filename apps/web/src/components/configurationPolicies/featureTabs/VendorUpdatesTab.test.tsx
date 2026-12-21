@@ -192,6 +192,53 @@ describe('VendorUpdatesTab', () => {
     });
   });
 
+  // #14673: the Dell tool restarts a device by itself when nobody is signed in, so every
+  // Dell run needs a restart Breeze controls. The Restart choice says what it means for Dell.
+  describe('the Restart choice with Dell switched on', () => {
+    const dellAndHp = (dellEnabled: boolean, reboot: string) => stored({ driver: true }, {
+      reboot,
+      vendors: {
+        dell: { enabled: dellEnabled, categories: { driver: true }, blockedUpdateIds: [] },
+        hp: { enabled: true, categories: { driver: true }, blockedUpdateIds: [] },
+      },
+    });
+
+    it('Overnight: Dell updates restart inside the window, and the Dell tool may restart it first without the countdown', async () => {
+      serveGates(gates({ driver: true }));
+      render(<VendorUpdatesTab {...props} existingLink={link(dellAndHp(true, 'overnight'))} />);
+      const note = await screen.findByTestId('vendor-updates-dell-restart-note');
+      expect(note.textContent).toMatch(/Dell updates restart the device inside the window/);
+      expect(note.textContent).toMatch(/nobody is signed in/);
+      expect(note.textContent).toMatch(/within a few minutes of the install, without the countdown/);
+      expect(note.textContent).not.toMatch(/DCU/);
+    });
+
+    it('Never restart: Dell updates are not run, and why', async () => {
+      serveGates(gates({ driver: true }));
+      render(<VendorUpdatesTab {...props} existingLink={link(dellAndHp(true, 'overnight'))} />);
+      await waitFor(() => expect(box('vendor-updates-enabled').checked).toBe(true));
+      fireEvent.change(screen.getByTestId('vendor-updates-reboot'), { target: { value: 'never' } });
+      const note = screen.getByTestId('vendor-updates-dell-restart-note');
+      expect(note.textContent).toBe('Dell updates are not run with this choice. The Dell tool restarts a device by itself when nobody is signed in.');
+    });
+
+    it.each(['overnight', 'never'])('%s with Dell off says nothing about Dell', async (reboot) => {
+      serveGates(gates({ driver: true }));
+      render(<VendorUpdatesTab {...props} existingLink={link(dellAndHp(false, reboot))} />);
+      await waitFor(() => expect(box('vendor-updates-enabled').checked).toBe(true));
+      expect(screen.queryByTestId('vendor-updates-dell-restart-note')).toBeNull();
+      expect(screen.queryByTestId('vendor-updates-hp-restart-note')).toBeNull();
+    });
+
+    it('switching Dell off removes the note', async () => {
+      serveGates(gates({ driver: true }));
+      render(<VendorUpdatesTab {...props} existingLink={link(dellAndHp(true, 'never'))} />);
+      await screen.findByTestId('vendor-updates-dell-restart-note');
+      fireEvent.click(screen.getByTestId('vendor-updates-dell-enabled'));
+      expect(screen.queryByTestId('vendor-updates-dell-restart-note')).toBeNull();
+    });
+  });
+
   // #12265: Dell cannot honour a blocklist, so the tab does not offer one.
   it('Dell offers no blocked-updates field, with a short reason; other vendors keep it', async () => {
     serveGates(gates({ driver: true }));

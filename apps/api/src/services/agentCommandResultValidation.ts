@@ -144,6 +144,10 @@ export function boundCriticalResultLists(
     const trimmed = boundQuarantinedPaths(list) ?? [];
     if (trimmed.length !== list.length || trimmed.some((entry, i) => entry !== list[i])) {
       out.securityDescriptorQuarantinedPaths = trimmed;
+      if (list.length > trimmed.length) {
+        out.securityDescriptorQuarantinedPathsOmitted =
+          omittedCount(input.securityDescriptorQuarantinedPathsOmitted) + list.length - trimmed.length;
+      }
       changed = true;
     }
   }

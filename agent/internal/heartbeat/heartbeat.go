@@ -533,6 +533,9 @@ func (h *Heartbeat) lifecycleMode() string {
 }
 
 type Heartbeat struct {
+	backupStartupOnce sync.Once
+	backupStartupGate chan struct{}
+	backupStartupSent bool
 	// rebind is the reattach rebind flow's state (#8318, rebind_flow.go).
 	rebind      rebindState
 	containment *containmentRuntime
@@ -1535,7 +1538,7 @@ func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureStri
 	h.commandJournal.Recover(h.backupOutbox)
 	// After Recover has read the vendor update run marker for its synthetic
 	// result, and before any command can start a new run (#11065).
-	recoverOemRuns()
+	recoverOemRunsAtStart(h.commandJournal, h.backupOutbox)
 	h.hwContext, h.hwCancel = context.WithCancel(context.Background())
 	h.initTimeSync()
 	h.initWorkloads()
@@ -1754,6 +1757,9 @@ func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureStri
 	// but gets a new agent id, and must not inherit the old one's restart.
 	h.rebootMgr.SetEnrollment(func() string { return h.config.AgentID })
 	flashguard.Default().SetCountdownProbe(h.rebootMgr.OSCountdownArmed)
+	// A countdown noted, or a firmware restart hold set, before the machine last
+	// restarted is over (#14541). Every reader applies that rule; this tidies.
+	flashguard.Default().ClearAfterRestart()
 	// A restart the agent starts waits for, then stops, a running backup
 	// (#13812).
 	h.wireRebootBackupGate()
@@ -1831,6 +1837,7 @@ func (h *Heartbeat) SetWebSocketClient(ws *websocket.Client) {
 	// set here, before Start() is ever called on ws, so there's no race with
 	// the read pump goroutine that invokes it (terminal-result outbox).
 	if ws != nil {
+		ws.BeginBackupStartup = h.beginBackupStartup
 		ws.OnConnected = h.flushBackupResultOutbox
 		// Re-persist any command result that writePump popped but failed to
 		// deliver (conn torn down mid-write, or a WriteMessage error) so it
@@ -2656,6 +2663,7 @@ func (h *Heartbeat) Start() {
 	// #11065 — after a firmware update's reboot, report BitLocker and the BIOS
 	// version once. A no-op when nothing is pending.
 	go h.verifyOemUpdates()
+	go h.watchOrphanedOemRuns()
 
 	// #12321 — switch BitLocker back on after a restart this agent suspended
 	// it for (the guard itself is wired at the top of Start).
@@ -6201,6 +6209,28 @@ func (h *Heartbeat) postHeartbeat(baseURL string, payload *HeartbeatPayload) boo
 	return true
 }
 
+// HTTP and the socket can both deliver commands. Serialize only their first
+// contact so the empty inventory is true when the server applies it. A new
+// process cannot reattach to the previous helper. After either succeeds,
+// omit the header even on reconnect: async work can outlive a socket.
+func (h *Heartbeat) beginBackupStartup(ctx context.Context, headers http.Header) func(bool) {
+	h.backupStartupOnce.Do(func() { h.backupStartupGate = make(chan struct{}, 1) })
+	select {
+	case h.backupStartupGate <- struct{}{}:
+	case <-ctx.Done():
+		return nil
+	}
+	if h.backupStartupSent || h.supportMode {
+		<-h.backupStartupGate
+		return func(bool) {}
+	}
+	headers.Set("X-Breeze-Backup-In-Flight", "[]")
+	return func(connected bool) {
+		h.backupStartupSent = connected
+		<-h.backupStartupGate
+	}
+}
+
 // doHeartbeatPost sends the heartbeat and validates the response up to and
 // including the JSON decode — the authenticated-2xx gate — WITHOUT executing
 // any of the response's directives. Side effects (commands, upgrades, token
@@ -6233,6 +6263,9 @@ func (h *Heartbeat) doHeartbeatPost(baseURL string, payload *HeartbeatPayload) (
 		"Authorization": {h.authHeader()},
 	}
 
+	finishStartup := h.beginBackupStartup(context.Background(), headers)
+	connected := false
+	defer func() { finishStartup(connected) }()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
@@ -6338,6 +6371,7 @@ func (h *Heartbeat) doHeartbeatPost(baseURL string, payload *HeartbeatPayload) (
 		log.Error("failed to decode heartbeat response", "error", err.Error())
 		return nil, false
 	}
+	connected = true
 	return &response, true
 }
 

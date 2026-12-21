@@ -434,6 +434,14 @@ describe('write-scoped storage session endpoints', () => {
     expect(objectsMetric.mock.calls).toEqual([['snapshot_write', 'HEAD', 1]]);
   });
 
+  it('includes both retry intervals on a HEAD bucket refusal', async () => {
+    write.head.mockResolvedValue({ status: 429, code: 'throttled', retryAfterSeconds: 1, retryAfterMs: 80 });
+    const res = await post(base + '/objects:head', { keys: ['k'] });
+    expect(res.headers.get('Retry-After')).toBe('1');
+    expect(res.headers.get('X-Retry-After-Ms')).toBe('80');
+    expect(res.headers.get('X-Breeze-Head-Objects-Per-Second')).toBe('1000');
+  });
+
   it('forwards a bounded head batch only after the live check', async () => {
     const path = base + '/objects:head';
     const body = { objects: [{ key: 'k', size: 5, sha256, etag: '"e"' }], denied: [] };
@@ -442,7 +450,8 @@ describe('write-scoped storage session endpoints', () => {
     expect(write.head).not.toHaveBeenCalled();
     const res = await post(path, { keys: ['k'] });
     expect(await res.json()).toEqual(body);
-    expect(write.head).toHaveBeenCalledWith(WRITE_ROW, RESERVATION, ['k'], expect.any(Function));
+    expect(res.headers.get('X-Breeze-Head-Objects-Per-Second')).toBe('1000');
+    expect(write.head).toHaveBeenCalledWith(WRITE_ROW, RESERVATION, ['k'], expect.any(Function), undefined, expect.any(AbortSignal));
     write.live.mockResolvedValue({ ok: false, status: 410, error: 'expired' });
     expect((await post(path, { keys: ['k'] })).status).toBe(410);
     expect(write.head).toHaveBeenCalledTimes(1);
