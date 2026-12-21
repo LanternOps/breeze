@@ -248,6 +248,12 @@ export interface DeviceListViewProps {
   /** Draws each row of the page as a card instead of the table (the grid view). */
   gridCard?: (row: DeviceRow) => ReactNode;
   /**
+   * Opens a manual row from its name, by click or by Enter (#14531): the
+   * Devices page opens its edit dialog. Without it a manual row's name is
+   * plain text. Network rows always link to their network page.
+   */
+  onOpenManualRow?: (row: DeviceRow) => void;
+  /**
    * Draws the boot profiles of a multi-boot machine together, as the
    * "Collapse linked inactive profiles" setting says (#14464): offline
    * profiles may be folded out of sight. Default false, so a list about
@@ -396,6 +402,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     onRowsLoaded,
     onMatchingTargets,
     gridCard,
+    onOpenManualRow,
     multibootGroups = false,
     liveEvents,
     defaultColumns = DEVICE_LIST_DEFAULT_COLUMNS,
@@ -564,7 +571,15 @@ export function DeviceListView(props: DeviceListViewProps) {
   const switcherOrgId = useOrgStore((s) => s.currentOrgId);
   const optionsOrgId = listOptionsOrgId(context, switcherOrgId);
   const customFields = useCustomFieldDefinitionsFor(optionsOrgId);
-  const deviceColumns = useDeviceColumns({ attention, customFields, effectiveAgentVersionByOrgId });
+  // Columns are built again only when a manual opener appears or goes, not on each new callback.
+  const onOpenManualRowRef = useRef(onOpenManualRow);
+  onOpenManualRowRef.current = onOpenManualRow;
+  const opensManualRows = onOpenManualRow !== undefined;
+  const openManualRow = useMemo(
+    () => (opensManualRows ? (row: DeviceRow) => onOpenManualRowRef.current?.(row) : undefined),
+    [opensManualRows],
+  );
+  const deviceColumns = useDeviceColumns({ attention, customFields, effectiveAgentVersionByOrgId, onOpenManualRow: openManualRow });
   const sortNotForClass = t('deviceListV2.classes.sortNotForClass');
   // A sort the class shown cannot take leaves the URL too, not only the query
   // (`withClassSort`); a saved one stays saved for the classes that take it.
@@ -1052,7 +1067,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       onMatchingPreflight={onMatchingPreflight}
       onForbiddenChange={onAccessDenied}
       liveRow={liveRow}
-      // Enter on a row opens the device, as clicking its name does (#13863).
+      // Enter on a row opens the device, as clicking its name does (#13863), on every class (#14531).
       openRowOnEnter
       arrangeRows={linkGroups.arrangeRows}
       renderBody={gridCard ? renderGrid : undefined}

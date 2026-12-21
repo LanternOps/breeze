@@ -2,12 +2,14 @@ import type { JSX, MouseEvent } from 'react';
 import { cn } from '@/lib/utils';
 import { navigateTo } from '@/lib/navigation';
 
-export type EntityKind = 'org' | 'site' | 'device' | 'ticket' | 'alert' | 'policy';
+export type EntityKind = 'org' | 'site' | 'device' | 'networkDevice' | 'ticket' | 'alert' | 'policy';
 
 const ENTITY_PATHS: Record<EntityKind, string> = {
   org: '/organizations',
   site: '/settings/sites',
   device: '/devices',
+  // A network-discovered asset's read-only page (#14531).
+  networkDevice: '/devices/network',
   ticket: '/tickets',
   alert: '/alerts',
   policy: '/configuration-policies',
@@ -40,7 +42,7 @@ const TONE_CLASS: Record<EntityLinkTone, string> = {
 // overflowing inline-flex box would otherwise be swallowed whole by the
 // parent's ellipsis). min-w-0 lets the anchor shrink when it is itself a flex
 // item (a metadata row), so the inner span can ellipsize there too.
-const LINK_CLASS =
+export const ENTITY_LINK_CLASS =
   'inline-flex min-w-0 max-w-full min-h-[24px] items-center rounded-sm underline underline-offset-4 decoration-border ' +
   'hover:decoration-current focus-visible:decoration-current focus-visible:outline-none ' +
   'focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2';
@@ -90,7 +92,7 @@ export function EntityLink({ kind, id, name, hash, tone = 'primary', tabIndex, c
       href={href}
       data-testid={`${kind}-record-link`}
       tabIndex={tabIndex}
-      className={cn(LINK_CLASS, TONE_CLASS[tone], className)}
+      className={cn(ENTITY_LINK_CLASS, TONE_CLASS[tone], className)}
       onClick={handleClick}
     >
       <span className="min-w-0 truncate">{name}</span>

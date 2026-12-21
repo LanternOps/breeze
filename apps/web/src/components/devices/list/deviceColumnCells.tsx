@@ -14,7 +14,7 @@ import type {
   VpnPresence,
 } from '@breeze/shared';
 
-import { EntityLink } from '@/components/shared/EntityLink';
+import { ENTITY_LINK_CLASS, EntityLink } from '@/components/shared/EntityLink';
 import { formatLastSeen } from '@/lib/formatTime';
 import { formatDate } from '@/lib/dateTimeFormat';
 import { formatDateOnly } from '@/lib/dateOnly';
@@ -50,6 +50,8 @@ export interface CellEnv {
   diskUsageScope: DiskUsageScope;
   attention: AttentionLookup | null;
   effectiveAgentVersionByOrgId: Record<string, string | null> | undefined;
+  /** Opens a manual row (its edit dialog on the Devices page); without it the name is plain text. */
+  onOpenManualRow?: (row: DeviceRow) => void;
 }
 
 const TAG_CHIP_CAP = 3;
@@ -97,22 +99,49 @@ const KNOWN_STATUSES = new Set([
   'online', 'offline', 'maintenance', 'decommissioned', 'quarantined', 'updating', 'pending', 'unknown',
 ]);
 
-export function hostnameCell(_env: CellEnv, row: DeviceRow): ReactNode {
-  return deviceNameCell(row);
+export function hostnameCell(env: CellEnv, row: DeviceRow): ReactNode {
+  return deviceNameCell(row, undefined, env.onOpenManualRow);
+}
+
+/**
+ * What the name opens (#14531): an agent row its device page, a network row
+ * its network page, a manual row whatever `onOpenManualRow` opens. The
+ * targets take no tab stop: the row's Enter opens them (`useRovingRows`).
+ */
+function nameOpener(row: DeviceRow, primary: string, hash?: string, onOpenManualRow?: (row: DeviceRow) => void): ReactNode {
+  if (isAgent(row)) return <EntityLink kind="device" id={row.id} name={primary} hash={hash} tabIndex={-1} />;
+  if (row.class === 'network') return <EntityLink kind="networkDevice" id={row.id} name={primary} tabIndex={-1} />;
+  if (row.class === 'manual' && onOpenManualRow) {
+    return (
+      <button
+        type="button"
+        data-row-open=""
+        data-testid={`device-${row.id}-open-manual`}
+        tabIndex={-1}
+        className={`${ENTITY_LINK_CLASS} text-left text-foreground`}
+        onClick={(event) => {
+          event.stopPropagation();
+          onOpenManualRow(row);
+        }}
+      >
+        <span className="min-w-0 truncate">{primary}</span>
+      </button>
+    );
+  }
+  return primary;
 }
 
 /**
  * The device column's cell. `hash` opens a tab of the device's page (the
  * OneDrive page's list opens `#onedrive`).
  */
-export function deviceNameCell(row: DeviceRow, hash?: string): ReactNode {
+export function deviceNameCell(row: DeviceRow, hash?: string, onOpenManualRow?: (row: DeviceRow) => void): ReactNode {
   const hasDisplayName = !!row.displayName && row.displayName !== row.hostname;
   const primary = row.displayName || row.hostname;
   return (
     <div className="min-w-0">
       <span className="block truncate font-medium" title={primary}>
-        {/* Network and manual rows have no device page (the network one is /devices/network/:id). */}
-        {isAgent(row) ? <EntityLink kind="device" id={row.id} name={primary} hash={hash} tabIndex={-1} /> : primary}
+        {nameOpener(row, primary, hash, onOpenManualRow)}
       </span>
       {hasDisplayName && (
         <span className="block truncate text-xs text-muted-foreground" title={row.hostname}>

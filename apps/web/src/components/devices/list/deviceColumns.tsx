@@ -82,6 +82,8 @@ export interface DeviceColumnOptions {
   diskUsageScope?: DiskUsageScope;
   /** Org id to its effective agent version, for the Agent Version tint. */
   effectiveAgentVersionByOrgId?: Record<string, string | null>;
+  /** Opens a manual row from its name (#14531). */
+  onOpenManualRow?: (row: DeviceRow) => void;
 }
 
 type ColumnSpec = Pick<ListColumn<DeviceRow>, 'cell' | 'card' | 'align' | 'exportValue'> & {
@@ -274,6 +276,7 @@ export function buildDeviceColumns(opts: DeviceColumnOptions): ListColumn<Device
     diskUsageScope: opts.diskUsageScope ?? 'all',
     attention: opts.attention ?? null,
     effectiveAgentVersionByOrgId: opts.effectiveAgentVersionByOrgId,
+    onOpenManualRow: opts.onOpenManualRow,
   };
   const table = specs(env);
   const defaultVisible = new Set<string>(DEVICE_LIST_DEFAULT_COLUMNS);
@@ -304,9 +307,9 @@ export function buildDeviceColumns(opts: DeviceColumnOptions): ListColumn<Device
 /** `buildDeviceColumns` with the translator from the `devices` namespace. */
 export function useDeviceColumns(opts: Omit<DeviceColumnOptions, 't'> = {}): ListColumn<DeviceRow>[] {
   const { t } = useTranslation('devices');
-  const { timezone, attention, customFields, diskUsageScope, effectiveAgentVersionByOrgId } = opts;
+  const { timezone, attention, customFields, diskUsageScope, effectiveAgentVersionByOrgId, onOpenManualRow } = opts;
   return useMemo(
-    () => buildDeviceColumns({ t, timezone, attention, customFields, diskUsageScope, effectiveAgentVersionByOrgId }),
-    [t, timezone, attention, customFields, diskUsageScope, effectiveAgentVersionByOrgId],
+    () => buildDeviceColumns({ t, timezone, attention, customFields, diskUsageScope, effectiveAgentVersionByOrgId, onOpenManualRow }),
+    [t, timezone, attention, customFields, diskUsageScope, effectiveAgentVersionByOrgId, onOpenManualRow],
   );
 }
