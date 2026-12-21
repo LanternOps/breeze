@@ -102,8 +102,7 @@ func TestNoReconcileFrameHasAnIDField(t *testing.T) {
 		"hello": ReconcileHello{}, "request": ReconcileRequest{}, "answer": ReconcileAnswer{},
 	} {
 		typ := reflect.TypeOf(frame)
-		for i := range typ.NumField() {
-			field := typ.Field(i)
+		for field := range typ.Fields() {
 			tag, _, _ := strings.Cut(field.Tag.Get("json"), ",")
 			if strings.EqualFold(field.Name, "id") || strings.EqualFold(tag, "id") {
 				t.Errorf("%s has field %s (json %q)", typ.Name(), field.Name, tag)
@@ -122,7 +121,7 @@ func TestNoReconcileFrameHasAnIDField(t *testing.T) {
 func TestReadLoopRunsOnlyTheResendAsACommand(t *testing.T) {
 	received := make(chan Command, 4)
 	srv := newTestServer(t, func(conn *websocket.Conn) {
-		defer conn.Close()
+		defer func() { _ = conn.Close() }()
 		for _, name := range []string{"request", "resend"} {
 			if err := conn.WriteMessage(websocket.TextMessage, reconcileFixture(t, name)); err != nil {
 				t.Errorf("write %s: %v", name, err)
