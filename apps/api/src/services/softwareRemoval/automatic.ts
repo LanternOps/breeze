@@ -32,7 +32,7 @@ const isAutomatic = (c: SQL): SQL =>
   sql`${c}.type = 'software_uninstall' AND ${c}.created_by IS NULL AND ${c}.payload ->> 'source' = 'software_policy'`;
 
 /** The open automatic uninstall commands: alias `c`, joined to nothing. */
-export const openAutomaticUninstalls: SQL = sql`${deviceCommands} c`;
+export const openAutomaticUninstalls = (): SQL => sql`${deviceCommands} c`;
 /** Conditions on `c`; `deviceOrgId` is the device's current organization. */
 export const isOpenAutomaticUninstall = (deviceOrgId: SQL): SQL =>
   sql`c.status IN ('pending', 'sent') AND ${isAutomatic(sql`c`)}
@@ -40,7 +40,7 @@ export const isOpenAutomaticUninstall = (deviceOrgId: SQL): SQL =>
 export const openAutomaticName: SQL = sql`lower(btrim(c.payload ->> 'name'))`;
 
 /** Compliance rows (`s`) with their recorded uninstall errors (`e`) and the command of each (`f`). */
-export const failedAutomaticUninstalls: SQL = sql`${softwareComplianceStatus} s
+export const failedAutomaticUninstalls = (): SQL => sql`${softwareComplianceStatus} s
       CROSS JOIN LATERAL jsonb_array_elements(
         CASE WHEN jsonb_typeof(s.remediation_errors) = 'array' THEN s.remediation_errors ELSE '[]'::jsonb END
       ) AS e
@@ -61,10 +61,10 @@ export function automaticUninstallState(deviceId: SQL, deviceOrgId: SQL, name: s
   const title = sql`lower(btrim(${name}::text))`;
   return sql`coalesce(
       (SELECT CASE WHEN bool_or(c.status = 'sent') THEN 'running' WHEN count(*) > 0 THEN 'queued' END
-         FROM ${openAutomaticUninstalls}
+         FROM ${openAutomaticUninstalls()}
         WHERE c.device_id = ${deviceId} AND ${isOpenAutomaticUninstall(deviceOrgId)} AND ${openAutomaticName} = ${title}),
       (SELECT 'failed'
-         FROM ${failedAutomaticUninstalls}
+         FROM ${failedAutomaticUninstalls()}
         WHERE s.device_id = ${deviceId} AND ${isFailedAutomaticUninstall(deviceOrgId)} AND ${failedAutomaticName} = ${title}
         LIMIT 1))`;
 }

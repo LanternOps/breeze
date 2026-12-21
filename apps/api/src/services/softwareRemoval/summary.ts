@@ -61,7 +61,7 @@ const rows = <T>(result: unknown): T[] =>
   (Array.isArray(result) ? result : ((result as { rows?: T[] } | null)?.rows ?? [])) as T[];
 
 /** A later run of the title in the same organization names the target's device, so the drawer shows that one. */
-const superseded = sql`EXISTS (
+const superseded = (): SQL => sql`EXISTS (
                    SELECT 1 FROM runs newer
                    JOIN ${softwareRemovalRunTargets} nt ON nt.run_id = newer.id
                    WHERE newer.idx = runs.idx AND newer.org_id = runs.org_id
@@ -140,11 +140,11 @@ export async function summarizeRemovals(params: {
         SELECT runs.idx, runs.id AS run_id, runs.status AS run_status, t.completed_at, d.site_id,
                CASE WHEN runs.status = 'running' AND t.status = 'removed' AND d.org_id = runs.org_id
                          AND ${reportsTitle(sql`d.id`, sql`runs.lname`, sql`runs.lvendor`)}
-                    THEN CASE WHEN ${superseded} THEN NULL ELSE 'found_again' END
+                    THEN CASE WHEN ${superseded()} THEN NULL ELSE 'found_again' END
                     ELSE t.status END AS target_status,
                (runs.status = 'stopped' AND t.status IN ${UNSETTLED}
                  AND d.org_id = runs.org_id AND d.status <> 'decommissioned'
-                 AND NOT ${superseded}) IS TRUE AS waiting
+                 AND NOT ${superseded()}) IS TRUE AS waiting
         FROM runs
         JOIN ${softwareRemovalRunTargets} t ON t.run_id = runs.id
         LEFT JOIN ${devices} d ON d.id = t.target_device_uuid
@@ -191,11 +191,11 @@ export async function summarizeRemovals(params: {
       WITH titles(idx, lname, lvendor) AS (VALUES ${titleValues(titles)}),
       uninstalls AS (
         SELECT c.device_id, ${openAutomaticName} AS lname, CASE c.status WHEN 'sent' THEN 3 ELSE 2 END AS rank
-        FROM ${openAutomaticUninstalls} JOIN ${devices} ON ${devices.id} = c.device_id
+        FROM ${openAutomaticUninstalls()} JOIN ${devices} ON ${devices.id} = c.device_id
         WHERE ${isOpenAutomaticUninstall(sql`${devices.orgId}`)} AND ${inScope}
         UNION ALL
         SELECT s.device_id, ${failedAutomaticName}, 1
-        FROM ${failedAutomaticUninstalls} JOIN ${devices} ON ${devices.id} = s.device_id
+        FROM ${failedAutomaticUninstalls()} JOIN ${devices} ON ${devices.id} = s.device_id
         WHERE ${isFailedAutomaticUninstall(sql`${devices.orgId}`)} AND ${inScope}
       ),
       latest AS (
