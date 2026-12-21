@@ -817,5 +817,16 @@ describe('a partner-wide Job on a partner-wide group converts with the same devi
       expect(await system(() => db.select({ id: flowAutomationConversions.id }).from(flowAutomationConversions)
         .where(eq(flowAutomationConversions.automationId, row.id))), groupId).toEqual([]);
     }
+    // Were such a step to reach a run, the resolver refuses another partner's group in every organization,
+    // and organization A's group in organization B. (In A itself the run-org resolver answers, as it does
+    // for a templated id that renders to a run-org group; the literal never saves, as shown above.)
+    const refusedRuns: Array<[string, string]> = [[t.otherPartnerGroup, t.orgA], [t.otherPartnerGroup, t.orgB], [t.orgGroup, t.orgB]];
+    for (const [groupId, orgId] of refusedRuns) {
+      const resolved = await resolveTargetsOnce(
+        { orgId, partnerId: t.partnerId }, { target: { type: 'groups', groupIds: [groupId] } }, { orgId: null, partnerId: t.partnerId },
+      );
+      expect(resolved.deviceIds, `${groupId} in ${orgId}`).toEqual([]);
+      expect(resolved.problems.length, `${groupId} in ${orgId}`).toBeGreaterThan(0);
+    }
   }, 120_000);
 });

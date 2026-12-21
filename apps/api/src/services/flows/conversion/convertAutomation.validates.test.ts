@@ -111,6 +111,18 @@ describe('a partner-wide Job on a device group (#14683)', () => {
       .toEqual([['reference_not_owned', '/steps/0/input/target/groupIds/0']]);
   });
 
+  it('the partner\'s own group beside another partner\'s group: only the foreign id is refused', async () => {
+    const r = convertAutomation(
+      row({ orgId: null, partnerId: PARTNER, conditions: { type: 'groups', groupIds: [PARTNER_GROUP, OTHER_PARTNER_GROUP] } }),
+      ctx({ owner: PARTNER_OWNER, partnerOrgs: { live: 2, total: 2 } }),
+    );
+    expect(r.document!.steps[0]!.input.target).toEqual({ type: 'groups', groupIds: [PARTNER_GROUP, OTHER_PARTNER_GROUP] });
+    const v = await validateFlowDocument(r.document, { owner: PARTNER_OWNER });
+    expect(v.valid).toBe(false);
+    expect(v.issues.filter((i) => i.severity === 'error').map((i) => [i.code, i.pointer]))
+      .toEqual([['reference_not_owned', '/steps/0/input/target/groupIds/1']]);
+  });
+
   it('one organization\'s group does not validate: group_in_partner_flow', async () => {
     for (const groupId of [ORG_GROUP_OF_PARTNER, GROUP]) {
       const r = convert(groupId);
