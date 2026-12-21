@@ -2305,6 +2305,9 @@
       "dryRunUnassigned": "0 dispositivi — di solito perché questa policy non è ancora assegnata ad alcun dispositivo, ma anche una flotta interamente conforme o un elenco di siti vuoto dà 0",
       "manageAssignments": "Gestisci le assegnazioni delle policy di configurazione",
       "gracePeriodHelp": "Applicato alla prossima verifica di conformità",
+      "permittedOnly": "Consentito, non richiesto",
+      "permittedOnlyHelp": "Consentito dove è installato, mai segnalato come mancante né installato.",
+      "permittedOnlyCleared": "«Consentito, non richiesto» vale solo per le regole della lista consentita, quindi è stato deselezionato.",
       "scope": "Ambito",
       "allOrganizations": "Tutte le organizzazioni",
       "partnerWideTemplate": "(template a livello di partner)",
@@ -2417,6 +2420,7 @@
     },
     "softwareInventory": {
       "allowed": "Consentito",
+      "allowedRequired": "Consentito, obbligatorio",
       "blocked": "Bloccato",
       "audit": "Audit",
       "noPolicy": "Nessun criterio",
@@ -2457,7 +2461,26 @@
       "statusCleared": "Stato del criterio di \"{{name}}\" cancellato",
       "chooseOrganizationToChange": "Scegli un’organizzazione per modificarne gli elenchi software",
       "filterByName": "Filtra questo elenco per nome del software...",
-      "tableLabel": "Titoli software"
+      "tableLabel": "Titoli software",
+      "bulk": {
+        "codeNotFound": "non presente nell'inventario di questa organizzazione",
+        "codeGovernedByOtherPolicy": "ancora regolato da un'altra policy software",
+        "codeMovedFromOtherList": "rimosso dall'altro elenco predefinito",
+        "governedDetail": "{{formatted}} ancora regolati da un'altra policy software",
+        "movedDetail": "{{formatted}} rimossi da \"{{policy}}\"",
+        "resolveFailed": "Impossibile contare i titoli corrispondenti. Riprova.",
+        "confirmApproveTitle": "Approvare i titoli corrispondenti?",
+        "confirmDenyTitle": "Negare i titoli corrispondenti?",
+        "confirmClearTitle": "Cancellare lo stato dei titoli corrispondenti?",
+        "organization": "Organizzazione: {{name}}",
+        "toChange": "Titoli da modificare: {{formatted}}",
+        "alreadyApplied": "Già impostati così, saltati: {{formatted}}",
+        "excluded": "Deselezionati, saltati: {{formatted}}",
+        "noneToChange": "Nessun titolo corrispondente cambierebbe.",
+        "approveMeaning": "I titoli approvati sono consentiti dove sono installati e non sono richiesti da nessuna parte.",
+        "nothingToClear": "Solo un titolo consentito o bloccato ha uno stato da cancellare.",
+        "savedNoSummary": "Salvato. Non è stato possibile mostrare il riepilogo delle modifiche."
+      }
     },
     "softwareInventoryView": {
       "failedToFetchSoftwareInventory": "Impossibile recuperare l'inventario software",

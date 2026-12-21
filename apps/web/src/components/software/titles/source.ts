@@ -1,6 +1,7 @@
 import { fetchWithAuth } from '../../../stores/auth';
 import { i18n } from '../../../lib/i18n';
 import type { ListLoadError, ListQueryState, ListSource, Page } from '../../shared/list/types';
+import { policyStatusesFromFilter } from './StatusFilter';
 import {
   SOFTWARE_TITLE_SORT_KEYS,
   type SoftwareTitleQuery,
@@ -33,10 +34,12 @@ export function createSoftwareTitleSource(opts: SoftwareTitleSourceOptions): Sof
         state.sort && isSortKey(state.sort.key)
           ? { by: state.sort.key, order: state.sort.dir }
           : { by: DEFAULT_SOFTWARE_TITLE_SORT.key, order: DEFAULT_SOFTWARE_TITLE_SORT.dir };
+      const policyStatus = policyStatusesFromFilter(state.filter);
       return {
         orgId: opts.orgId,
         ...(opts.siteId ? { siteId: opts.siteId } : {}),
         ...(state.search !== '' ? { search: state.search } : {}),
+        ...(policyStatus.length > 0 ? { policyStatus } : {}),
         sort,
         limit: state.pageSize,
         offset: (state.page - 1) * state.pageSize,
@@ -52,6 +55,7 @@ export function createSoftwareTitleSource(opts: SoftwareTitleSourceOptions): Sof
       if (q.search) params.set('search', q.search);
       if (q.siteId) params.set('siteId', q.siteId);
       if (q.orgId) params.set('orgId', q.orgId);
+      for (const status of q.policyStatus ?? []) params.append('policyStatus', status);
 
       let res: Response;
       try {

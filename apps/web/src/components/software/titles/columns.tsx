@@ -21,9 +21,10 @@ const BADGE_CLASS: Record<PolicyStatus, string> = {
   no_policy: 'bg-muted text-muted-foreground border-muted',
 };
 
-function statusLabel(status: PolicyStatus): string {
+function statusLabel(status: PolicyStatus, allowedRequired = false): string {
   switch (status) {
     case 'allowed':
+      if (allowedRequired) return i18n.t('policies:software.softwareInventory.allowedRequired');
       return i18n.t('policies:software.softwareInventory.allowed');
     case 'blocked':
       return i18n.t('policies:software.softwareInventory.blocked');
@@ -139,7 +140,7 @@ export function softwareTitleColumns(opts: SoftwareTitleColumnOptions): ListColu
             <span
               className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${BADGE_CLASS[status]}`}
             >
-              {statusLabel(status)}
+              {statusLabel(status, row.allowedRequired === true)}
             </span>
             {statusLines.map((line, i) => {
               const node = line(row);

@@ -2305,6 +2305,9 @@
       "dryRunUnassigned": "0 cihaz — genellikle bu ilke henüz hiçbir cihaza atanmadığı için; tamamen uyumlu bir filo veya boş bir site izin listesi de 0 verir",
       "manageAssignments": "Yapılandırma ilkesi atamalarını yönet",
       "gracePeriodHelp": "Bir sonraki uyumluluk denetiminde uygulanır",
+      "permittedOnly": "İzinli, zorunlu değil",
+      "permittedOnlyHelp": "Kurulu olduğu yerde izinlidir; hiçbir zaman eksik olarak raporlanmaz veya kurulmaz.",
+      "permittedOnlyCleared": "\"İzinli, zorunlu değil\" yalnızca izin listesi kurallarına uygulanır, bu yüzden işaret kaldırıldı.",
       "scope": "Kapsam",
       "allOrganizations": "Tüm kuruluşlar",
       "partnerWideTemplate": "(iş ortağı çapında şablon)",
@@ -2417,6 +2420,7 @@
     },
     "softwareInventory": {
       "allowed": "İzin veriliyor",
+      "allowedRequired": "İzin veriliyor, zorunlu",
       "blocked": "Engellendi",
       "audit": "Denetim",
       "noPolicy": "Politika Yok",
@@ -2457,7 +2461,26 @@
       "statusCleared": "\"{{name}}\" ilke durumu temizlendi",
       "chooseOrganizationToChange": "Yazılım listelerini değiştirmek için bir kuruluş seçin",
       "filterByName": "Bu listeyi yazılım adına göre filtrele...",
-      "tableLabel": "Yazılım başlıkları"
+      "tableLabel": "Yazılım başlıkları",
+      "bulk": {
+        "codeNotFound": "bu kuruluşun envanterinde yok",
+        "codeGovernedByOtherPolicy": "hâlâ başka bir yazılım ilkesine tabi",
+        "codeMovedFromOtherList": "diğer varsayılan listeden çıkarıldı",
+        "governedDetail": "{{formatted}} hâlâ başka bir yazılım ilkesine tabi",
+        "movedDetail": "{{formatted}} \"{{policy}}\" listesinden çıkarıldı",
+        "resolveFailed": "Eşleşen başlıklar sayılamadı. Yeniden deneyin.",
+        "confirmApproveTitle": "Eşleşen başlıklar onaylansın mı?",
+        "confirmDenyTitle": "Eşleşen başlıklar reddedilsin mi?",
+        "confirmClearTitle": "Eşleşen başlıkların durumu temizlensin mi?",
+        "organization": "Kuruluş: {{name}}",
+        "toChange": "Değişecek başlıklar: {{formatted}}",
+        "alreadyApplied": "Zaten böyle ayarlı, atlandı: {{formatted}}",
+        "excluded": "İşareti kaldırılan, atlandı: {{formatted}}",
+        "noneToChange": "Eşleşen hiçbir başlık değişmez.",
+        "approveMeaning": "Onaylanan başlıklar yüklü oldukları yerde izinlidir ve hiçbir yerde zorunlu değildir.",
+        "nothingToClear": "Yalnızca izin verilen veya engellenen bir başlığın temizlenecek durumu vardır.",
+        "savedNoSummary": "Kaydedildi. Değişikliklerin özeti gösterilemedi."
+      }
     },
     "softwareInventoryView": {
       "failedToFetchSoftwareInventory": "Yazılım envanteri getirilemedi",

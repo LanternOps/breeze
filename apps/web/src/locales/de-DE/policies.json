@@ -2305,6 +2305,9 @@
       "dryRunUnassigned": "0 Geräte — meist, weil diese Richtlinie noch keinem Gerät zugewiesen ist; eine vollständig konforme Flotte oder eine leere Standort-Freigabeliste ergibt ebenfalls 0",
       "manageAssignments": "Zuweisungen von Konfigurationsrichtlinien verwalten",
       "gracePeriodHelp": "Wird beim nächsten Konformitätsprüflauf angewendet",
+      "permittedOnly": "Erlaubt, nicht erforderlich",
+      "permittedOnlyHelp": "Erlaubt, wo installiert, wird nie als fehlend gemeldet oder installiert.",
+      "permittedOnlyCleared": "„Erlaubt, nicht erforderlich“ gilt nur für Allowlist-Regeln und wurde daher zurückgesetzt.",
       "scope": "Umfang",
       "allOrganizations": "Alle Organisationen",
       "partnerWideTemplate": "(partnerweite Vorlage)",
@@ -2417,6 +2420,7 @@
     },
     "softwareInventory": {
       "allowed": "Erlaubt",
+      "allowedRequired": "Erlaubt, erforderlich",
       "blocked": "Blockiert",
       "audit": "Prüfung",
       "noPolicy": "Keine Richtlinie",
@@ -2457,7 +2461,26 @@
       "statusCleared": "Richtlinienstatus von „{{name}}“ zurückgesetzt",
       "chooseOrganizationToChange": "Wählen Sie eine Organisation, um ihre Softwarelisten zu ändern",
       "filterByName": "Diese Liste nach Softwarename filtern...",
-      "tableLabel": "Softwaretitel"
+      "tableLabel": "Softwaretitel",
+      "bulk": {
+        "codeNotFound": "nicht im Inventar dieser Organisation",
+        "codeGovernedByOtherPolicy": "weiterhin durch eine andere Softwarerichtlinie geregelt",
+        "codeMovedFromOtherList": "von der anderen Standardliste entfernt",
+        "governedDetail": "{{formatted}} weiterhin durch eine andere Softwarerichtlinie geregelt",
+        "movedDetail": "{{formatted}} von „{{policy}}“ entfernt",
+        "resolveFailed": "Die passenden Titel konnten nicht gezählt werden. Versuchen Sie es erneut.",
+        "confirmApproveTitle": "Passende Titel genehmigen?",
+        "confirmDenyTitle": "Passende Titel ablehnen?",
+        "confirmClearTitle": "Status der passenden Titel zurücksetzen?",
+        "organization": "Organisation: {{name}}",
+        "toChange": "Zu ändernde Titel: {{formatted}}",
+        "alreadyApplied": "Bereits so eingestellt, übersprungen: {{formatted}}",
+        "excluded": "Abgewählt, übersprungen: {{formatted}}",
+        "noneToChange": "Kein passender Titel würde sich ändern.",
+        "approveMeaning": "Genehmigte Titel sind dort erlaubt, wo sie installiert sind, und nirgends erforderlich.",
+        "nothingToClear": "Nur ein erlaubter oder blockierter Titel hat einen Status, der zurückgesetzt werden kann.",
+        "savedNoSummary": "Gespeichert. Die Zusammenfassung der Änderungen konnte nicht angezeigt werden."
+      }
     },
     "softwareInventoryView": {
       "failedToFetchSoftwareInventory": "Das Abrufen des Softwareinventars ist fehlgeschlagen",

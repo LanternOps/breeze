@@ -16,6 +16,11 @@ const softwareRuleSchema = z.object({
   // policy has something concrete to install (#5509). Empty string = no
   // link, matching the other optional string fields' convention above.
   catalogId: z.string().optional().or(z.literal("")),
+  // Allowlist only: permit the title where installed, require it nowhere.
+  permittedOnly: z.boolean().optional(),
+  // Hidden pass-through (no UI): a name taken from inventory is matched
+  // literally. Kept in the schema so a load and save does not strip it.
+  literalName: z.boolean().optional(),
 });
 const policyFormSchema = z.object({
   name: z.string().min(1, "Policy name is required").max(200),
@@ -83,6 +88,8 @@ export default function PolicyForm({
     handleSubmit,
     control,
     watch,
+    getValues,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<PolicyFormValues>({
     resolver: zodResolver(policyFormSchema) as never,
@@ -112,6 +119,7 @@ export default function PolicyForm({
     control,
     name: "software",
   });
+  const [permittedCleared, setPermittedCleared] = useState(false);
   const watchMode = watch("mode");
   const watchEnforceMode = watch("enforceMode");
   const watchAutoInstall = watch("autoInstall");
@@ -238,7 +246,24 @@ export default function PolicyForm({
           <select
             id="policy-mode"
             className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-            {...register("mode")}
+            {...register("mode", {
+              onChange: (event: { target: { value: string } }) => {
+                if (event.target.value === "allowlist") {
+                  setPermittedCleared(false);
+                  return;
+                }
+                // "Permitted, not required" only exists on allowlist rules.
+                const rules = getValues("software") ?? [];
+                let cleared = false;
+                rules.forEach((rule, i) => {
+                  if (rule?.permittedOnly) {
+                    cleared = true;
+                    setValue(`software.${i}.permittedOnly`, false);
+                  }
+                });
+                setPermittedCleared(cleared);
+              },
+            })}
           >
             <option value="blocklist">
               {i18n.t("policies:software.policyForm.blocklist")}
@@ -357,6 +382,24 @@ export default function PolicyForm({
                       </option>
                     ))}
                   </select>
+                  {watchMode === "allowlist" && (
+                    <label className="flex items-center gap-2 text-xs sm:col-span-2 md:col-span-6">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 rounded border-border"
+                        data-testid={`policy-rule-permitted-${index}`}
+                        {...register(`software.${index}.permittedOnly`)}
+                      />
+                      <span>
+                        {i18n.t("policies:software.policyForm.permittedOnly")}
+                        <span className="ml-1 text-muted-foreground">
+                          {i18n.t(
+                            "policies:software.policyForm.permittedOnlyHelp",
+                          )}
+                        </span>
+                      </span>
+                    </label>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -387,6 +430,15 @@ export default function PolicyForm({
               )}
             </p>
           </div>
+        )}
+
+        {permittedCleared && watchMode !== "allowlist" && (
+          <p
+            className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700"
+            data-testid="policy-permitted-cleared-note"
+          >
+            {i18n.t("policies:software.policyForm.permittedOnlyCleared")}
+          </p>
         )}
 
         {catalogUnavailable && (
