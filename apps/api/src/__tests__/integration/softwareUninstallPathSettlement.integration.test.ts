@@ -11,8 +11,9 @@
  *    enqueued it (the stamp is written when a command is dispatched);
  *  - a result that arrives over the agent WebSocket updates the row, as the
  *    HTTP result route already did;
- *  - a command cancelled before delivery leaves the row `failed` with the
- *    reason, so the next pass can queue it again after the cooldown.
+ *  - a command cancelled before delivery takes the row out of `pending` to
+ *    `none` with its attempt given back (#14794), so a pass after the cooldown
+ *    can queue it again.
  *
  * Only the BullMQ enqueue of the remediation job is replaced (it records the
  * targets); the compliance pass, the remediation worker, `queueCommand`, the
@@ -128,6 +129,7 @@ async function complianceRow(f: Fixture) {
     remediationStatus: softwareComplianceStatus.remediationStatus,
     remediationErrors: softwareComplianceStatus.remediationErrors,
     lastRemediationAttempt: softwareComplianceStatus.lastRemediationAttempt,
+    uninstallRemediationAttempts: softwareComplianceStatus.uninstallRemediationAttempts,
   }).from(softwareComplianceStatus).where(and(
     eq(softwareComplianceStatus.policyId, f.policyId),
     eq(softwareComplianceStatus.deviceId, f.deviceId),
@@ -211,21 +213,33 @@ describe('the automatic uninstall path settles its compliance row (#14672)', () 
     ]));
   });
 
-  it('a cancelled undelivered policy uninstall leaves the row failed and the next pass re-queues it after the cooldown', async () => {
+  it('a cancelled undelivered policy uninstall settles the row to none with its attempt given back, and is queued again only after the cooldown (#14794)', async () => {
     await checkPolicy(f.policyId);
     await jobRunsBeforeThePassStamp(f);
     await runAutoJob(f);
     const [command] = await uninstallCommands(f);
     expect(command!.status).toBe('pending');
+    const dispatched = await complianceRow(f);
+    expect(['pending', 'in_progress']).toContain(dispatched.remediationStatus);
+    expect(dispatched.uninstallRemediationAttempts).toBe(1);
+    expect(dispatched.lastRemediationAttempt).toBeInstanceOf(Date);
 
     await asSystem(() => cancelDeviceCommands({
       where: and(eq(deviceCommands.id, command!.id), eq(deviceCommands.status, 'pending'))!,
       result: { status: 'cancelled', error: 'cancelled by test' },
     }));
 
-    const settled = await complianceRow(f);
-    expect(settled.remediationStatus).toBe('failed');
-    expect(JSON.stringify(settled.remediationErrors)).toContain('Cancelled before the device received it');
+    // Nothing was tried on the device: no failure, no attempt, no new reason.
+    // The dispatch stamp stays, because the cooldown is measured from it.
+    expect(await complianceRow(f)).toEqual({
+      ...dispatched, remediationStatus: 'none', uninstallRemediationAttempts: 0,
+    });
+
+    // Inside the cooldown the policy still calls for it, and the pass waits.
+    uninstallTargets.length = 0;
+    await checkPolicy(f.policyId);
+    expect(uninstallTargets).toEqual([]);
+    expect((await complianceRow(f)).remediationStatus).toBe('none');
 
     // The cooldown runs from the dispatch; move it into the past.
     await getTestDb().execute(sql`
@@ -233,9 +247,15 @@ describe('the automatic uninstall path settles its compliance row (#14672)', () 
          SET last_remediation_attempt = now() - interval '3 hours'
        WHERE policy_id = ${f.policyId}::uuid AND device_id = ${f.deviceId}::uuid
     `);
-    uninstallTargets.length = 0;
     await checkPolicy(f.policyId);
     expect(uninstallTargets).toEqual([f.deviceId]);
+
+    // And the job it enqueues really sends the uninstall again.
+    expect((await runAutoJob(f)).commandsQueued).toBe(1);
+    const commands = await uninstallCommands(f);
+    expect(commands.map((row) => row.status).sort()).toEqual(['cancelled', 'pending']);
+    expect(commands.find((row) => row.status === 'pending')!.payload).toMatchObject({ name: TITLE, policyId: f.policyId });
+    expect((await complianceRow(f)).uninstallRemediationAttempts).toBe(1);
   });
 
   it('a timed-out uninstall settles the row failed, and its late real result still completes it', async () => {
