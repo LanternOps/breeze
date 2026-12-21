@@ -11,6 +11,7 @@
  *      reports the title but was not in the approved set is never touched; the
  *      commands carry the removal run id, the software_inventory source and the
  *      AI origin columns; one run records the requester;
+ *   1b. keepRemoving arms the org's Default Blocklist for the title and every command carries its policy id;
  *   2. an intent whose stored device set differs from the set its pinned effect
  *      digest was computed for fails closed at release: no command, no run;
  *   3. a caller without devices.execute is refused before an intent exists;
@@ -53,6 +54,8 @@ const VENDOR = 'Zoom Video Communications';
 
 interface Actor { id: string; email: string; roleId: string }
 interface Fixture {
+  /** The AI session every intent in this fixture is minted under; commands must carry it. */
+  sessionId: string;
   partnerId: string; orgId: string; d1: string; d2: string; d3: string;
   full: Actor; noExecute: Actor; noWrite: Actor;
 }
@@ -68,7 +71,7 @@ function authFor(f: Fixture, a: Actor): AuthContext {
     },
     partnerId: f.partnerId, orgId: f.orgId, scope: 'organization',
     accessibleOrgIds: [f.orgId], orgCondition, canAccessOrg,
-    aiOrigin: { kind: 'ai_assistant', sessionId: randomUUID() },
+    aiOrigin: { kind: 'ai_assistant', sessionId: f.sessionId },
   } as unknown as AuthContext;
 }
 
@@ -110,6 +113,7 @@ async function seedFixture(): Promise<Fixture> {
   }
   const read = PERMISSIONS.DEVICES_READ, write = PERMISSIONS.DEVICES_WRITE, exec = PERMISSIONS.DEVICES_EXECUTE;
   return {
+    sessionId: randomUUID(),
     partnerId: partner.id, orgId: org.id, d1: d1!, d2: d2!, d3: d3!,
     full: await seedActor(partner.id, org.id, [read, write, exec]),
     noExecute: await seedActor(partner.id, org.id, [read, write]),
@@ -204,13 +208,49 @@ describe('AI software removal: approve, pin, release (real Postgres, real handle
       const payload = c.payload as Record<string, unknown>;
       expect(payload.source).toBe('software_inventory');
       expect(payload.removalRunId).toBe(run!.id);
-      expect(c.aiInitiatorKind).not.toBeNull();
-      expect(c.aiSessionId).not.toBeNull();
+      expect(c.aiInitiatorKind).toBe('ai_assistant');
+      expect(c.aiSessionId).toBe(f.sessionId);
     }
     expect(run!.requestedByUserId).toBe(f.full.id);
     const targets = await getTestDb().select().from(softwareRemovalRunTargets)
       .where(eq(softwareRemovalRunTargets.runId, run!.id));
     expect(targets.map((t) => t.targetDeviceUuid).sort()).toEqual([f.d1, f.d2].sort());
+  });
+
+  runDb('keepRemoving success: the Default Blocklist is armed for the title and the commands carry its policy id', async () => {
+    const snapshot = await createIntent(f, f.full, [f.d1, f.d2], { keepRemoving: true });
+    expect((await readIntent(snapshot.id)).effectDigest).toMatch(/^[0-9a-f]{64}$/);
+    expect(await getTestDb().select().from(softwarePolicies).where(eq(softwarePolicies.orgId, f.orgId))).toHaveLength(0);
+    expect((await approve(f, f.full, snapshot.requesterApprovalRequestId!)).status).toBe(200);
+    expect(await getTestDb().select().from(softwarePolicies).where(eq(softwarePolicies.orgId, f.orgId))).toHaveLength(0);
+
+    await releaseApprovedIntent(snapshot.id);
+    const released = await readIntent(snapshot.id);
+    expect(released.errorCode).toBeNull();
+    expect(released.status).toBe('completed');
+
+    const policies = await getTestDb().select().from(softwarePolicies).where(eq(softwarePolicies.orgId, f.orgId));
+    expect(policies).toHaveLength(1);
+    const policy = policies[0]!;
+    expect(policy.name).toBe('Default Blocklist');
+    expect(policy.mode).toBe('blocklist');
+    expect(policy.enforceMode).toBe(true);
+    const rules = (policy.rules as { software: Array<Record<string, unknown>> }).software;
+    const rule = rules.find((r) => r.name === TITLE);
+    expect(rule, JSON.stringify(policy.rules)).toMatchObject({ name: TITLE, vendor: VENDOR, autoRemove: true });
+
+    const commands = await commandsFor(f);
+    expect(commands.map((c) => c.deviceId).sort()).toEqual([f.d1, f.d2].sort());
+    const [run] = await runsFor(f);
+    expect(await runsFor(f)).toHaveLength(1);
+    for (const c of commands) {
+      expect(c.type).toBe('software_uninstall');
+      const payload = c.payload as Record<string, unknown>;
+      expect(payload.policyId).toBe(policy.id);
+      expect(payload.removalRunId).toBe(run!.id);
+      expect(c.aiInitiatorKind).toBe('ai_assistant');
+      expect(c.aiSessionId).toBe(f.sessionId);
+    }
   });
 
   runDb('a device set that differs from the pinned digest fails closed: no command, no run', async () => {

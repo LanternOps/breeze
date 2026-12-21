@@ -162,6 +162,26 @@ describe('manage_software_inventory remove (#8959 W7)', () => {
     expect(h.createRuns).not.toHaveBeenCalled();
   });
 
+  it('refuses a protected title with keepRemoving before arming anything', async () => {
+    expect((await run(removeInput({ softwareName: 'Breeze Agent', keepRemoving: true }))).code).toBe('SOFTWARE_REMOVAL_PROTECTED_TITLE');
+    expect(h.keep).not.toHaveBeenCalled();
+    expect(h.managedOrgRefusal).not.toHaveBeenCalled();
+    expect(h.createRuns).not.toHaveBeenCalled();
+  });
+
+  it('a failure part-way through is thrown, not turned into an answer, so the call\'s transaction rolls back', async () => {
+    h.createRuns.mockRejectedValueOnce(new Error('queue exploded'));
+    await expect(tools.get('manage_software_inventory')!.handler(removeInput(), makeAuth())).rejects.toThrow('queue exploded');
+  });
+
+  it('says so when no uninstall could be queued on any device', async () => {
+    h.createRuns.mockResolvedValueOnce({ ok: true, runs: [{ ...createdRun, queued: 0, failed: 2, commands: [] }], dropped: 0 });
+    const out = await run(removeInput());
+    expect(out.code).toBe('FAILED');
+    expect(out.error).toEqual(expect.stringContaining('No uninstall could be queued'));
+    expect(out.runs).toEqual([{ runId: RUN, orgId: ORG, queued: 0, skipped: 0, failed: 2 }]);
+  });
+
   it('needs the organization, the title and at least one device id', async () => {
     for (const over of [{ orgId: undefined }, { softwareName: undefined }, { deviceIds: undefined }, { deviceIds: [] }]) {
       expect((await run(removeInput(over))).code, JSON.stringify(over)).toBe('VALIDATION_ERROR');
@@ -249,7 +269,7 @@ describe('manage_software_inventory stop_removing (#8959 W7)', () => {
     h.listRuns.mockResolvedValue([runSummary(RUN, 'running'), runSummary(RUN_2, 'completed')]);
     h.stopRuns.mockResolvedValue({ ok: true, runs: [{ runId: RUN, orgId: ORG, softwareName: 'Zoom', cancelled: 3, stopped: true }] });
     const out = await run({ action: 'stop_removing', orgId: ORG, softwareName: 'Zoom' }, siteRestricted());
-    expect(h.listRuns).toHaveBeenCalledWith(expect.objectContaining({ orgId: ORG, title: { name: 'Zoom' }, allowedSiteIds: [SITE] }));
+    expect(h.listRuns).toHaveBeenCalledWith(expect.objectContaining({ orgId: ORG, title: { name: 'Zoom' }, allowedSiteIds: [SITE], status: 'running' }));
     expect(h.stopRuns).toHaveBeenCalledWith(expect.objectContaining({ runIds: [RUN], allowedSiteIds: [SITE], userId: 'user-1' }));
     expect(out).toEqual({ runs: [{ runId: RUN, cancelled: 3, stopped: true }] });
     expect(h.audit).toHaveBeenCalledWith(expect.objectContaining({ action: 'software_inventory.remove.stop', resourceId: RUN }));
@@ -262,8 +282,16 @@ describe('manage_software_inventory stop_removing (#8959 W7)', () => {
     expect(out).toMatchObject({ runs: [] });
   });
 
+  it('a failure part-way through a stop is thrown, so nothing half-stopped commits', async () => {
+    h.listRuns.mockResolvedValue([runSummary(RUN, 'running')]);
+    h.stopRuns.mockRejectedValueOnce(new Error('lock timeout'));
+    await expect(tools.get('manage_software_inventory')!.handler({ action: 'stop_removing', orgId: ORG, softwareName: 'Zoom' }, makeAuth())).rejects.toThrow('lock timeout');
+  });
+
   it('surfaces the service refusals with their codes', async () => {
     h.listRuns.mockResolvedValue([runSummary(RUN, 'running')]);
+    h.stopRuns.mockResolvedValueOnce({ ok: false, reason: 'not_found' });
+    expect((await run({ action: 'stop_removing', orgId: ORG, softwareName: 'Zoom' })).code).toBe('SOFTWARE_REMOVAL_RUN_NOT_FOUND');
     h.stopRuns.mockResolvedValueOnce({ ok: false, reason: 'outside_sites' });
     expect((await run({ action: 'stop_removing', orgId: ORG, softwareName: 'Zoom' })).code).toBe('SOFTWARE_REMOVAL_OUTSIDE_SITES');
   });

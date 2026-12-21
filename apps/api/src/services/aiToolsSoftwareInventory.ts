@@ -111,7 +111,7 @@ async function handleRemoval(action: 'remove_preview' | 'remove' | 'stop_removin
   });
 
   if (action === 'stop_removing') {
-    const runIds = (await listRemovalRuns({ auth, allowedSiteIds, orgId, title }))
+    const runIds = (await listRemovalRuns({ auth, allowedSiteIds, orgId, title, status: 'running' }))
       .filter((r) => r.status === 'running')
       .map((r) => r.id);
     if (runIds.length === 0) return bounded({ runs: [], message: `No removal of ${softwareName} is running in this organization` });
@@ -193,8 +193,18 @@ async function handleRemoval(action: 'remove_preview' | 'remove' | 'stop_removin
       });
     }
   }
+  const runs = result.runs.map((r) => ({ runId: r.runId, orgId: r.orgId, queued: r.queued, skipped: r.skipped, failed: r.failed }));
+  const failed = runs.reduce((n, r) => n + r.failed, 0);
+  if (failed > 0 && runs.every((r) => r.queued === 0)) {
+    // Every uninstall was refused (the AI remote-tools policy, the command queue): the run records each reason.
+    return bounded({
+      error: `No uninstall could be queued on any of the ${failed} device(s); each device's reason is on the removal run`,
+      code: 'FAILED',
+      runs,
+    });
+  }
   return bounded({
-    runs: result.runs.map((r) => ({ runId: r.runId, orgId: r.orgId, queued: r.queued, skipped: r.skipped, failed: r.failed })),
+    runs,
     dropped: result.dropped,
     ...(result.keepRemoving ? { keepRemoving: result.keepRemoving } : {}),
   });
@@ -236,10 +246,12 @@ export function registerSoftwareInventoryTools(aiTools: Map<string, AiTool>): vo
       const mfa = mfaGatedToolError(TOOL, action, auth);
       if (mfa) return mfa;
 
+      // Outside the try: a removal that fails part-way must throw, so the call's transaction rolls back its run,
+      // targets and queued commands (the route's 500), rather than commit them behind an error answer.
+      if (action === 'remove_preview' || action === 'remove' || action === 'stop_removing') {
+        return handleRemoval(action, input, auth);
+      }
       try {
-        if (action === 'remove_preview' || action === 'remove' || action === 'stop_removing') {
-          return await handleRemoval(action, input, auth);
-        }
         if (action === 'list' || action === 'names' || action === 'devices') {
           // The readers apply the site axis only; a session bound to exact devices gets no fleet-wide inventory.
           const deviceBound = deviceBoundDenied(auth, 'The fleet software inventory');
