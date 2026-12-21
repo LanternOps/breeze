@@ -36,7 +36,7 @@ type Props = {
 // registry; the handler only has to exist.
 const HANDLERS: Record<string, DeviceRowsHandler> = { 'deploy-software': () => undefined };
 
-/** How often the drawer re-reads the removal progress while a removal of the title runs. */
+/** How often the drawer re-reads the removal progress while a removal or an automatic uninstall of the title is under way. */
 const SUMMARY_POLL_MS = 15_000;
 
 /**
@@ -90,7 +90,11 @@ function useRemovalSummary(name: string, vendor: string | null, orgId: string | 
     };
   }, [name, vendor, orgId, siteId, scopeKey, reloadKey, poll]);
 
-  const active = (summary?.activeRunIds.length ?? 0) > 0 || failed;
+  const moving = summary
+    ? Object.values(summary.stoppedCounts ?? {}).some((n) => n > 0)
+      || (summary.automatic?.queued ?? 0) + (summary.automatic?.running ?? 0) > 0
+    : false;
+  const active = (summary?.activeRunIds.length ?? 0) > 0 || moving || failed;
   useEffect(() => {
     if (!active) return;
     const timer = setInterval(() => setPoll((n) => n + 1), SUMMARY_POLL_MS);

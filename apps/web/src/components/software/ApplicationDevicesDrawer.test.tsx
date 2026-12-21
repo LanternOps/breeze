@@ -441,6 +441,57 @@ describe('ApplicationDevicesDrawer', () => {
       expect(screen.queryByTestId('software-removal-refresh')).toBeNull();
     });
 
+    it.each([
+      ['a stopped removal\'s devices settle', { stoppedCounts: { uninstalled: 2 } }, { stoppedCounts: { uninstalled: 1 } }],
+      ['an automatic uninstall moves', { automatic: { queued: 1 } }, { automatic: { failed: 1 } }],
+    ])('offers Refresh when %s, with no removal running (#14796)', async (_what, before, after) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        let answer: Record<string, unknown> = before;
+        serveDeviceList(
+          listFetch,
+          () => ({ rows: [withRemoval(1, null)], total: 1 }),
+          (url) => (url === '/software-inventory/removals/summary'
+            ? json({ data: { 'chrome\u0001google llc': { activeRunIds: [], counts: {}, stoppedCounts: {}, automatic: {}, keepRemoving: false, recentFailures: 0, refusal: null, ...answer } } })
+            : undefined),
+        );
+        render(<ApplicationDevicesDrawer softwareName="Chrome" vendor="Google LLC" onClose={() => {}} />);
+        await screen.findAllByText('host-1');
+        await vi.advanceTimersByTimeAsync(100);
+        expect(screen.queryByTestId('software-removal-refresh')).toBeNull();
+        answer = after;
+        await vi.advanceTimersByTimeAsync(15_000);
+        expect(await screen.findByTestId('software-removal-refresh')).toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('tells the removal dialog that keep removing is already on (#14796)', async () => {
+      const orgId = uuid(77);
+      useOrgStore.setState({ currentOrgId: orgId } as never);
+      const preview = removalPreview([uuid(1)]);
+      const withCoverage = { ...preview, orgs: [{ ...preview.orgs[0]!, orgId, keepRemovingCoverage: { governedByDefaultBlocklist: 1, otherPolicies: [], autoUninstallAlreadyOn: false } }] };
+      serveDeviceList(
+        listFetch,
+        () => ({ rows: [withRemoval(1, null)], total: 1 }),
+        (url) => {
+          if (url === '/software-inventory/remove/preview') return json(withCoverage);
+          if (url !== '/software-inventory/removals/summary') return undefined;
+          return json({ data: { 'chrome\u0001google llc': { activeRunIds: [], counts: {}, stoppedCounts: {}, automatic: {}, keepRemoving: true, recentFailures: 0, refusal: null } } });
+        },
+      );
+      try {
+        render(<ApplicationDevicesDrawer softwareName="Chrome" vendor="Google LLC" onClose={() => {}} />);
+        await screen.findAllByText('host-1');
+        tick(1);
+        fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-software-remove`));
+        expect(await screen.findByTestId('software-removal-keep-on')).toHaveTextContent('Keep removing: on');
+      } finally {
+        useOrgStore.setState({ currentOrgId: null } as never);
+      }
+    });
+
     it('the row action removes from that device only', async () => {
       const server = serveDeviceList(
         listFetch,

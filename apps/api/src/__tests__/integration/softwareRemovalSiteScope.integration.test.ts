@@ -261,12 +261,22 @@ describe('what the summary says about stopped, returned and automatic removals (
     expect((await read(f)).stoppedCounts).toEqual({});
     await setSiteCeiling(f.env, null);
 
-    // A later removal of the same device takes it over.
+    // An earlier removal of the same device does not take it over, a later one does.
+    await run(f.orgId, f.title, 'completed', { [f.ids.a1]: 'failed' }, new Date(Date.now() - 3600_000));
+    expect((await read(f)).stoppedCounts).toEqual({ uninstalled: 1 });
     await run(f.orgId, f.title, 'running', { [f.ids.a1]: 'queued' }, new Date(Date.now() + 1000));
     expect(await read(f)).toMatchObject({ counts: { queued: 1 }, stoppedCounts: {} });
   });
 
-  it('no longer waits for a stopped removal\'s device that was decommissioned', async () => {
+  it('no longer waits for a stopped removal\'s device that was decommissioned or left the organization', async () => {
+    const partner = await setupTestEnvironment({ scope: 'partner', rolePermissions: permissions, sessionWithSecondFactor: true });
+    const second = (await createOrganization({ partnerId: partner.partner.id }))!;
+    const moved = await device(second.id, (await createSite({ orgId: second.id })).id, `moved-${randomUUID().slice(0, 8)}`);
+    const movedTitle = `Moved App ${randomUUID().slice(0, 8)}`;
+    await run(partner.organization.id, movedTitle, 'stopped', { [moved]: 'uninstalled' });
+    const res = await call(partner, '/removals/summary', { titles: [{ name: movedTitle, vendor: 'Example' }] });
+    expect(((await res.json()) as { data: SoftwareRemovalSummary }).data[softwareRemovalTitleKey(movedTitle, 'Example')]!.stoppedCounts).toEqual({});
+
     const f = await seed();
     await run(f.orgId, f.title, 'stopped', { [f.ids.a1]: 'uninstalled', [f.ids.a2]: 'uninstalled' });
     await getTestDb().update(devices).set({ status: 'decommissioned' }).where(eq(devices.id, f.ids.a1));
@@ -278,6 +288,9 @@ describe('what the summary says about stopped, returned and automatic removals (
     await run(f.orgId, f.title, 'running', { [f.ids.a1]: 'removed', [f.ids.a2]: 'removed', [f.ids.b1]: 'queued' });
     await getTestDb().delete(softwareInventory).where(eq(softwareInventory.deviceId, f.ids.a2));
     expect((await read(f)).counts).toEqual({ found_again: 1, removed: 1, queued: 1 });
+    // Removed again by a later run: the device is that run's, as in the drawer.
+    await run(f.orgId, f.title, 'running', { [f.ids.a1]: 'queued' }, new Date(Date.now() + 1000));
+    expect((await read(f)).counts).toEqual({ removed: 1, queued: 2 });
   });
 
   it('counts the title\'s automatic uninstalls by state, for the current site of each device only', async () => {
@@ -333,6 +346,62 @@ describe('what the summary says about stopped, returned and automatic removals (
     expect((await read(f)).automatic).toEqual({ queued: 1, failed: 1 });
     await setSiteCeiling(f.env, []);
     expect((await read(f)).automatic).toEqual({});
+    await setSiteCeiling(f.env, null);
+    // The drawer lists no decommissioned device.
+    await getTestDb().update(devices).set({ status: 'decommissioned' }).where(inArray(devices.id, [f.ids.b1, third]));
+    expect((await read(f)).automatic).toEqual({ queued: 1, running: 1 });
+  });
+
+  it('counts automatic uninstalls of the organization asked for only, never one queued in another organization', async () => {
+    const sfx = randomUUID().slice(0, 8);
+    const env = await setupTestEnvironment({ scope: 'partner', rolePermissions: permissions, sessionWithSecondFactor: true });
+    const orgA = env.organization.id;
+    const orgB = (await createOrganization({ partnerId: env.partner.id, name: `Second ${sfx}` }))!.id;
+    const siteB = (await createSite({ orgId: orgB })).id;
+    const title = `Auto App ${sfx}`;
+    const queuedA = await device(orgA, env.site.id, `auto-a-${sfx}`);
+    const queuedB = await device(orgB, siteB, `auto-b-${sfx}`);
+    // Now in A; their uninstalls date from their time in B.
+    const movedOpen = await device(orgA, env.site.id, `auto-c-${sfx}`);
+    const movedFailed = await device(orgA, env.site.id, `auto-d-${sfx}`);
+    // A verified manual remediation that failed, and an old error on a row that is settled.
+    const personFailed = await device(orgA, env.site.id, `auto-e-${sfx}`);
+    const settled = await device(orgA, env.site.id, `auto-f-${sfx}`);
+    await install(orgA, [queuedA, movedOpen, movedFailed, personFailed, settled], title);
+    await install(orgB, [queuedB], title);
+    const [policy] = await getTestDb().insert(softwarePolicies).values({
+      orgId: orgA, name: `Blocklist ${sfx}`, mode: 'blocklist', rules: { software: [{ name: title }] },
+    }).returning({ id: softwarePolicies.id });
+    const command = async (deviceId: string, status: string, submittedOrgId: string, createdBy: string | null = null) => {
+      const [row] = await getTestDb().insert(deviceCommands).values({
+        deviceId, type: 'software_uninstall', status, submittedOrgId, createdBy,
+        payload: { name: title, policyId: policy!.id, source: 'software_policy' },
+      }).returning({ id: deviceCommands.id });
+      return row!.id;
+    };
+    const failure = async (deviceId: string, commandId: string, remediationStatus = 'failed') => {
+      await getTestDb().insert(softwareComplianceStatus).values({
+        deviceId, policyId: policy!.id, status: 'violation', lastChecked: new Date(), remediationStatus,
+        remediationErrors: [{ commandId, softwareName: title, message: 'no', status: 'failed', failedAt: new Date().toISOString() }] as never,
+      });
+    };
+    await command(queuedA, 'pending', orgA);
+    // Running wins over queued on one device (two versions).
+    await command(queuedA, 'sent', orgA);
+    await command(queuedB, 'pending', orgB);
+    await command(movedOpen, 'pending', orgB);
+    await failure(movedFailed, await command(movedFailed, 'failed', orgB));
+    await failure(personFailed, await command(personFailed, 'failed', orgA, env.user.id));
+    await failure(settled, await command(settled, 'failed', orgA), 'none');
+
+    const automatic = async (orgId?: string) => {
+      const res = await call(env, '/removals/summary', { ...(orgId ? { orgId } : {}), titles: [{ name: title, vendor: 'Example' }] });
+      expect(res.status, await res.clone().text()).toBe(200);
+      return ((await res.json()) as { data: SoftwareRemovalSummary }).data[softwareRemovalTitleKey(title, 'Example')]!.automatic;
+    };
+    expect(await automatic(orgA)).toEqual({ running: 1 });
+    expect(await automatic(orgB)).toEqual({ queued: 1 });
+    expect(await automatic()).toEqual({ queued: 1, running: 1 });
   });
 
   it('says which titles removal refuses', async () => {

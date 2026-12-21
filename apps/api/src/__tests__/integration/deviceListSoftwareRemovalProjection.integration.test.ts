@@ -127,20 +127,22 @@ describe('POST /devices/query: softwareRemoval projection', () => {
     const title = `Example App ${sfx}`;
     const make = async (n: string) => (await createDevice({ orgId, siteId: env.site.id, hostname: `auto-${n}-${sfx}` })).id;
     const [queued, running, failed, cancelled, person] = [await make('a'), await make('b'), await make('c'), await make('d'), await make('e')];
+    const [other, movedOpen, movedFailed, personFailed, settled] = [await make('f'), await make('g'), await make('h'), await make('i'), await make('j')];
+    const otherOrg = (await createOrganization({ partnerId: env.partner.id, name: `Earlier org ${sfx}` }))!.id;
     const [policy] = await getTestDb().insert(softwarePolicies).values({
       orgId, name: `Blocklist ${sfx}`, mode: 'blocklist', rules: { software: [{ name: title }] },
     }).returning({ id: softwarePolicies.id });
-    const command = async (deviceId: string, status: string, createdBy: string | null = null) => {
+    const command = async (deviceId: string, status: string, extra: Partial<typeof deviceCommands.$inferInsert> = {}) => {
       const [row] = await getTestDb().insert(deviceCommands).values({
-        deviceId, type: 'software_uninstall', status, createdBy, submittedOrgId: orgId,
-        payload: { name: title.toLowerCase(), policyId: policy!.id, source: 'software_policy' },
+        deviceId, type: 'software_uninstall', status, submittedOrgId: orgId,
+        payload: { name: title.toLowerCase(), policyId: policy!.id, source: 'software_policy' }, ...extra,
       }).returning({ id: deviceCommands.id });
       return row!.id;
     };
-    const compliance = async (deviceId: string, commandId: string, errorStatus: string) => {
+    const compliance = async (deviceId: string, commandId: string, errorStatus: string, softwareName = title, remediationStatus = 'failed') => {
       await getTestDb().insert(softwareComplianceStatus).values({
-        deviceId, policyId: policy!.id, status: 'violation', lastChecked: new Date(), remediationStatus: 'failed',
-        remediationErrors: [{ commandId, softwareName: title, message: 'no', status: errorStatus, failedAt: new Date().toISOString() }] as never,
+        deviceId, policyId: policy!.id, status: 'violation', lastChecked: new Date(), remediationStatus,
+        remediationErrors: [{ commandId, softwareName, message: 'no', status: errorStatus, failedAt: new Date().toISOString() }] as never,
       });
     };
     await command(queued, 'pending');
@@ -148,7 +150,17 @@ describe('POST /devices/query: softwareRemoval projection', () => {
     await command(running, 'sent');
     await compliance(failed, await command(failed, 'failed'), 'failed');
     await compliance(cancelled, await command(cancelled, 'cancelled'), 'cancelled');
-    await command(person, 'pending', env.user.id);
+    await command(person, 'pending', { createdBy: env.user.id });
+    // Another application's, queued while the device was in another organization, a person's, or on a settled row.
+    const otherTitle = { payload: { name: `Other ${sfx}`, policyId: policy!.id, source: 'software_policy' } };
+    await command(other, 'pending', otherTitle);
+    await compliance(other, await command(other, 'failed', otherTitle), 'failed', `Other ${sfx}`);
+    await command(movedOpen, 'pending', { submittedOrgId: otherOrg });
+    await compliance(movedFailed, await command(movedFailed, 'failed', { submittedOrgId: otherOrg }), 'failed');
+    await compliance(personFailed, await command(personFailed, 'failed', { createdBy: env.user.id }), 'failed');
+    await compliance(settled, await command(settled, 'failed'), 'failed', title, 'none');
+    // An open uninstall wins over an earlier failure.
+    await compliance(queued, await command(queued, 'failed'), 'failed');
 
     const include = [{ name: 'softwareRemoval', args: { name: title, vendor: 'Example' } }];
     const all = new Map((await query(env.token, { include })).map((r) => [r.id, r.projections?.softwareRemoval]));
@@ -156,7 +168,9 @@ describe('POST /devices/query: softwareRemoval projection', () => {
     expect(all.get(running)).toMatchObject({ status: null, automatic: 'running' });
     expect(all.get(failed)).toMatchObject({ status: null, automatic: 'failed' });
     expect(all.get(cancelled)).toMatchObject({ status: null, automatic: null });
-    expect(all.get(person)).toMatchObject({ status: null, automatic: null });
+    for (const none of [person, other, movedOpen, movedFailed, personFailed, settled]) {
+      expect(all.get(none)).toMatchObject({ status: null, automatic: null });
+    }
 
     const filtered = await query(env.token, {
       include,

@@ -13,7 +13,10 @@
  *   error for the title from such a command in the last
  *   SOFTWARE_REMOVAL_RECENT_FAILURE_HOURS. A cancelled one is not a failure.
  *   The row is read rather than the finished commands because
- *   `device_commands` has no index that finds those by device.
+ *   `device_commands` has no index that finds those by device. The row is one
+ *   per device and policy, and a later success of another of the policy's
+ *   titles clears its errors, so such a failure stops showing until the next
+ *   compliance pass queues the title again.
  *
  * `device_commands` has no RLS and the command carries no vendor, so both
  * readers join the device under the caller's own scope. A command queued while

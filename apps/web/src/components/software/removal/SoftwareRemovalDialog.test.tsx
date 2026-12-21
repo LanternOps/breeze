@@ -501,9 +501,12 @@ describe('keep removing (#14640 W4b)', () => {
     activeRunIds: [], counts: {}, stoppedCounts: {}, automatic: {}, keepRemoving: false, recentFailures: 0, refusal: null, ...over,
   }) as SoftwareRemovalDialogProps['summary'];
 
-  it('says keep removing is on instead of offering it again (#14796)', async () => {
+  it('says keep removing is on instead of offering it again, and does not post a tick made before it was known (#14796)', async () => {
     fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage() })])));
-    renderDialog({ summary: known({ keepRemoving: true }) });
+    const props = { open: true, title: { name: 'Zoom', vendor: 'Zoom Video' }, orgId: ORG_A, onClose: vi.fn() };
+    const view = render(<SoftwareRemovalDialog {...props} summary={null} />);
+    fireEvent.click(await screen.findByTestId('software-removal-keep-removing'));
+    view.rerender(<SoftwareRemovalDialog {...props} summary={known({ keepRemoving: true })} />);
     expect(await screen.findByTestId('software-removal-keep-on')).toHaveTextContent('Keep removing: on');
     expect(screen.queryByTestId('software-removal-keep-removing')).toBeNull();
     fetchMock.mockResolvedValueOnce(json(queued));

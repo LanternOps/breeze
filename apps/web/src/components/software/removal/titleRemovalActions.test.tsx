@@ -300,18 +300,18 @@ describe('Software Inventory title removal actions', () => {
     resetTitleRemovalSummaryForTests();
     const { useOrgStore } = await import('../../../stores/orgStore');
     useOrgStore.setState({ currentOrgId: 'org-1' } as never);
-    const refusals: Record<string, string> = { Guarded: 'protected', 'Star *': 'wildcard' };
+    const refusals: Record<string, string> = { Guarded: 'protected', 'Guarded on': 'protected', 'Star *': 'wildcard' };
     fetchMock.mockImplementation(async (_url: string, init: { body: string }) => {
       const { titles } = JSON.parse(init.body) as { titles: Array<{ name: string; vendor?: string }> };
       return json({ data: Object.fromEntries(titles.map((t) => [softwareRemovalTitleKey(t.name, t.vendor), {
-        activeRunIds: [], counts: {}, stoppedCounts: {}, automatic: {}, keepRemoving: t.name === 'Zoom', recentFailures: 0, refusal: refusals[t.name] ?? null,
+        activeRunIds: [], counts: {}, stoppedCounts: {}, automatic: {}, keepRemoving: t.name === 'Zoom' || t.name === 'Guarded on', recentFailures: 0, refusal: refusals[t.name] ?? null,
       }])) });
     });
     const stable = ctx({ orgId: 'org-1' });
     const hook = renderHook(() => useTitleRemovalActions(stable));
     const before = hook.result.current.actions;
-    const [guarded, star, zoom] = [row({ name: 'Guarded' }), row({ name: 'Star *' }), row()];
-    render(<>{[guarded, star, zoom].map((r) => <TitleRemovalStatus key={r.name} row={r} />)}</>);
+    const [guarded, guardedOn, star, zoom] = [row({ name: 'Guarded' }), row({ name: 'Guarded on' }), row({ name: 'Star *' }), row()];
+    render(<>{[guarded, guardedOn, star, zoom].map((r) => <TitleRemovalStatus key={r.name} row={r} />)}</>);
     await waitFor(() => expect(hook.result.current.actions).not.toBe(before));
     const byId = (id: string) => hook.result.current.actions.find((a) => a.id === id)!;
     const gate = (id: string, ...rows: SoftwareTitleRow[]) => gateBulkAction(byId(id), {
@@ -323,6 +323,8 @@ describe('Software Inventory title removal actions', () => {
       expect(gate(id, guarded), id).toEqual({ eligible: 0, selected: 1, reason: PROTECTED });
       expect(byId(id).appliesTo(zoom), id).toBe(true);
     }
+    // A list that does have a protected title on can still be turned off.
+    expect(byId('stop-removing').appliesTo(guardedOn)).toBe(true);
     expect(byId('software-remove').appliesTo(star)).toBe(true);
     expect(byId('keep-removing').appliesTo(star)).toEqual({ reason: expect.stringContaining('contains *') });
     expect(byId('stop-removing').appliesTo(star)).toBe(true);

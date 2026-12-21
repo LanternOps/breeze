@@ -20,10 +20,12 @@
  * that also reaches another site is not offered to stop from it.
  *
  * #14796, so the line matches what is on the devices:
- * - a removed target whose device reports the title now counts as `found_again`;
+ * - a removed target whose device reports the title now counts as `found_again`,
+ *   and not at all once a later run names the device;
  * - a stopped run's unsettled targets stay counted (`stoppedCounts`) until they
  *   settle. One that cannot settle any more (its device left the organization
- *   or was decommissioned) or that a later run took over is not;
+ *   or was decommissioned) is not, nor one whose device a later run names (the
+ *   drawer shows each device's newest target, a skipped one included);
  * - automatic uninstalls count only on devices that report the title (name and
  *   vendor: the command itself names no vendor), the devices the drawer lists.
  */
@@ -57,6 +59,14 @@ const FAILURE_STATUSES: readonly SoftwareRemovalDeviceState[] = ['failed', 'expi
 
 const rows = <T>(result: unknown): T[] =>
   (Array.isArray(result) ? result : ((result as { rows?: T[] } | null)?.rows ?? [])) as T[];
+
+/** A later run of the title in the same organization names the target's device, so the drawer shows that one. */
+const superseded = sql`EXISTS (
+                   SELECT 1 FROM runs newer
+                   JOIN ${softwareRemovalRunTargets} nt ON nt.run_id = newer.id
+                   WHERE newer.idx = runs.idx AND newer.org_id = runs.org_id
+                     AND (newer.created_at, newer.id) > (runs.created_at, runs.id)
+                     AND nt.target_device_uuid = t.target_device_uuid)`;
 
 /** Whether the device reports the title now, compared as the drawer's `software` projection compares it. */
 const reportsTitle = (deviceId: SQL, lname: SQL, lvendor: SQL): SQL => sql`EXISTS (
@@ -107,7 +117,8 @@ export async function summarizeRemovals(params: {
       idx: number;
       run_id: string;
       run_status: string;
-      target_status: SoftwareRemovalDeviceState;
+      /** Null: removed, reported again, and named by a later run. */
+      target_status: SoftwareRemovalDeviceState | null;
       in_sites: number;
       recent_in_sites: number;
       waiting_in_sites: number;
@@ -129,16 +140,11 @@ export async function summarizeRemovals(params: {
         SELECT runs.idx, runs.id AS run_id, runs.status AS run_status, t.completed_at, d.site_id,
                CASE WHEN runs.status = 'running' AND t.status = 'removed' AND d.org_id = runs.org_id
                          AND ${reportsTitle(sql`d.id`, sql`runs.lname`, sql`runs.lvendor`)}
-                    THEN 'found_again' ELSE t.status END AS target_status,
+                    THEN CASE WHEN ${superseded} THEN NULL ELSE 'found_again' END
+                    ELSE t.status END AS target_status,
                (runs.status = 'stopped' AND t.status IN ${UNSETTLED}
                  AND d.org_id = runs.org_id AND d.status <> 'decommissioned'
-                 AND NOT EXISTS (
-                   SELECT 1 FROM runs newer
-                   JOIN ${softwareRemovalRunTargets} nt ON nt.run_id = newer.id
-                   WHERE newer.idx = runs.idx AND newer.org_id = runs.org_id
-                     AND (newer.created_at, newer.id) > (runs.created_at, runs.id)
-                     AND nt.target_device_uuid = t.target_device_uuid AND nt.status <> 'skipped'
-                 )) IS TRUE AS waiting
+                 AND NOT ${superseded}) IS TRUE AS waiting
         FROM runs
         JOIN ${softwareRemovalRunTargets} t ON t.run_id = runs.id
         LEFT JOIN ${devices} d ON d.id = t.target_device_uuid
@@ -162,6 +168,7 @@ export async function summarizeRemovals(params: {
       runInSites.set(row.run_id, (runInSites.get(row.run_id) ?? true) && row.all_in_sites);
     }
     for (const row of grouped) {
+      if (row.target_status === null) continue;
       const entry = summary[keyOf(row.idx)]!;
       if (row.run_status === 'running' && row.in_sites > 0) {
         entry.counts[row.target_status] = (entry.counts[row.target_status] ?? 0) + row.in_sites;
@@ -179,7 +186,7 @@ export async function summarizeRemovals(params: {
 
     // One state per device and title: running over queued over failed.
     const deviceOrg = params.orgId ? eq(devices.orgId, params.orgId) : auth.orgCondition(devices.orgId);
-    const inScope = sql`${siteIn(sql`${devices.siteId}`)}${deviceOrg ? sql` AND ${deviceOrg}` : sql``}`;
+    const inScope = sql`${devices.status} <> 'decommissioned' AND ${siteIn(sql`${devices.siteId}`)}${deviceOrg ? sql` AND ${deviceOrg}` : sql``}`;
     const automatic = rows<{ idx: number; state: SoftwareRemovalAutomaticState; n: number }>(await db.execute(sql`
       WITH titles(idx, lname, lvendor) AS (VALUES ${titleValues(titles)}),
       uninstalls AS (
