@@ -1,18 +1,28 @@
-import { useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { softwareRemovalTitleKey, type SoftwareRemovalSummary, type SoftwareRemovalTitleSummary } from '@breeze/shared';
 import { ENABLE_ENDPOINT_MESSAGING } from '@/lib/featureFlags';
+import { usePermissions } from '@/lib/permissions';
+import { ActionError, runAction } from '@/lib/runAction';
+import { fetchWithAuth } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import type { DeviceListContext } from '@/lib/deviceList/deviceListClient';
+import type { DeviceRow } from '@/lib/deviceList/types';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Drawer } from '../shared/Drawer';
-import { DeviceListView, type DeviceRowsHandler } from '../devices/list/DeviceListView';
+import { showToast } from '../shared/Toast';
+import { DeviceListView, type DeviceMatchingHandler, type DeviceRowsHandler } from '../devices/list/DeviceListView';
 import {
   SOFTWARE_APP_DEVICES_DEFAULT_COLUMNS,
+  SOFTWARE_APP_DEVICES_HASH_PREFIX,
   SOFTWARE_APP_DEVICES_LIST_ID,
-  SOFTWARE_APP_DEVICES_PAGE_ACTIONS,
+  softwareAppDevicesPageActions,
   softwareInclude,
   softwareInstalledPreset,
   softwareVersionColumn,
 } from './softwareDeviceList';
+import { softwareRemovalColumn, softwareRemovalFilterFields, softwareRemovalInclude } from './removal/removalColumn';
+import SoftwareRemovalDialog, { type SoftwareRemovalDialogProps } from './removal/SoftwareRemovalDialog';
 
 type Props = {
   softwareName: string;
@@ -26,6 +36,61 @@ type Props = {
 // registry; the handler only has to exist.
 const HANDLERS: Record<string, DeviceRowsHandler> = { 'deploy-software': () => undefined };
 
+/** How often the drawer re-reads the removal progress while a removal of the title runs. */
+const SUMMARY_POLL_MS = 15_000;
+
+/**
+ * The removal progress of the drawer's title (`POST /removals/summary`): the
+ * server's counts for the caller's sites, re-read while a removal runs. A
+ * failed read keeps the last answer, is logged, sets `failed` (the drawer says
+ * so, since Stop depends on this read) and is tried again on the poll.
+ * `reads` counts successful reads, so a caller can tell a fresh answer that
+ * happens to equal the last one.
+ */
+function useRemovalSummary(name: string, vendor: string | null, orgId: string | null, reloadKey: number) {
+  const [summary, setSummary] = useState<SoftwareRemovalTitleSummary | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [reads, setReads] = useState(0);
+  const [poll, setPoll] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetchWithAuth('/software-inventory/removals/summary', {
+          method: 'POST',
+          orgIdOverride: orgId,
+          body: JSON.stringify({ ...(orgId ? { orgId } : {}), titles: [{ name, ...(vendor ? { vendor } : {}) }] }),
+        });
+        const body = (await res.json().catch(() => null)) as { data?: SoftwareRemovalSummary } | null;
+        if (cancelled) return;
+        if (!res.ok || !body?.data) {
+          console.warn('[ApplicationDevicesDrawer] the removal summary failed', res.status);
+          setFailed(true);
+          return;
+        }
+        setSummary(body.data[softwareRemovalTitleKey(name, vendor)] ?? null);
+        setFailed(false);
+        setReads((n) => n + 1);
+      } catch (err) {
+        if (cancelled) return;
+        console.warn('[ApplicationDevicesDrawer] the removal summary failed', err);
+        setFailed(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [name, vendor, orgId, reloadKey, poll]);
+
+  const active = (summary?.activeRunIds.length ?? 0) > 0 || failed;
+  useEffect(() => {
+    if (!active) return;
+    const timer = setInterval(() => setPoll((n) => n + 1), SUMMARY_POLL_MS);
+    return () => clearInterval(timer);
+  }, [active]);
+  return { summary, failed, reads };
+}
+
 /**
  * The Software Inventory application drawer on the shared device list (#13115):
  * the devices that have the application, with the list's selection, bulk bar,
@@ -33,15 +98,29 @@ const HANDLERS: Record<string, DeviceRowsHandler> = { 'deploy-software': () => u
  * its query to the deploy wizard, which confirms it (and says the software
  * filter is what devices report about themselves). The list's keys use the
  * `devices.` hash prefix, so they do not collide with the inventory's.
+ *
+ * Removal (#14640 W5): Remove from devices on the row menu and the bulk bar
+ * (ticked rows or a confirmed "all matching") opens the removal dialog; the
+ * Removal column and its filter show each device's latest removal of the
+ * title; Stop removal cancels what no device has picked up yet. While a
+ * removal runs the drawer re-reads its progress and offers Refresh when it
+ * moved, rather than reloading the list under the pointer.
  */
 export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId, onClose }: Props) {
   const { t } = useTranslation('policies');
-  const include = useMemo(() => softwareInclude(softwareName, vendor), [softwareName, vendor]);
+  const { can } = usePermissions();
+  const canExecute = can('devices', 'execute');
+  const vendorOrNull = vendor ?? null;
+  const include = useMemo(
+    () => [...softwareInclude(softwareName, vendor), softwareRemovalInclude(softwareName, vendor)],
+    [softwareName, vendor],
+  );
   const preset = useMemo(
     () => softwareInstalledPreset(softwareName, vendor, siteId),
     [softwareName, vendor, siteId],
   );
-  const extraColumns = useMemo(() => [softwareVersionColumn()], []);
+  const extraColumns = useMemo(() => [softwareVersionColumn(), softwareRemovalColumn()], []);
+  const filterFields = useMemo(() => softwareRemovalFilterFields(t), [t]);
   // The inventory row counts the header's organization; the drawer lists the same
   // organization's devices, so the number clicked is the number shown (#14312).
   const currentOrgId = useOrgStore((state) => state.currentOrgId);
@@ -49,6 +128,92 @@ export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId,
     () => (currentOrgId ? { scope: 'org', orgId: currentOrgId } : { scope: 'all' }),
     [currentOrgId],
   );
+
+  const [listKey, setListKey] = useState(0);
+  const [summaryKey, setSummaryKey] = useState(0);
+  const { summary, failed: summaryFailed, reads: summaryReads } = useRemovalSummary(softwareName, vendorOrNull, currentOrgId, summaryKey);
+
+  // The progress the list was last read at: a different answer offers Refresh.
+  // After a reload the next successful read sets it, even when it equals the last.
+  const seenProgress = useRef<string | null>(null);
+  const progress = summary ? JSON.stringify(summary.counts) : null;
+  const [progressMoved, setProgressMoved] = useState(false);
+  useEffect(() => {
+    if (progress === null) return;
+    if (seenProgress.current === null) seenProgress.current = progress;
+    else if (seenProgress.current !== progress) setProgressMoved(true);
+  }, [progress, summaryReads]);
+  const reload = useCallback(() => {
+    seenProgress.current = null;
+    setProgressMoved(false);
+    setListKey((n) => n + 1);
+    setSummaryKey((n) => n + 1);
+  }, []);
+
+  // Every row the list has shown, by row id: a ticked row's page may be gone.
+  const seenRows = useRef(new Map<string, DeviceRow>());
+  const handleRowsLoaded = useCallback((rows: DeviceRow[]) => {
+    for (const row of rows) seenRows.current.set(row.rowId, row);
+  }, []);
+
+  // The removal the user is confirming, pinned to the organization they saw.
+  const [removal, setRemoval] = useState<{ orgId: string | null; selection: NonNullable<SoftwareRemovalDialogProps['selection']> } | null>(null);
+  const openRemoval = useCallback((rows: DeviceRow[], deviceIds?: string[]) => {
+    setRemoval({
+      orgId: currentOrgId,
+      selection: {
+        deviceIds: deviceIds ?? rows.map((row) => row.id),
+        rows: rows.map((row) => ({ id: row.id, hostname: row.displayName || row.hostname, status: row.status })),
+      },
+    });
+  }, [currentOrgId]);
+  const pageActions = useMemo(
+    () => softwareAppDevicesPageActions((rowIds) => {
+      const rows = rowIds.map((id) => seenRows.current.get(id)).filter((row): row is DeviceRow => row !== undefined);
+      if (rows.length !== rowIds.length) {
+        // Every ticked row was read by this list, so this is a fault: say so rather than doing nothing.
+        console.error('[ApplicationDevicesDrawer] could not resolve the ticked rows', { ticked: rowIds.length, resolved: rows.length });
+        showToast({ type: 'error', message: t('common:list.actionFailed') });
+        return;
+      }
+      openRemoval(rows);
+    }),
+    [openRemoval, t],
+  );
+  const handleMatching = useCallback<DeviceMatchingHandler>((id, targets) => {
+    if (id === 'software-remove') openRemoval(targets.knownRows, targets.deviceIds);
+  }, [openRemoval]);
+
+  const [stopping, setStopping] = useState(false);
+  const [stopOpen, setStopOpen] = useState(false);
+  const activeRunIds = summary?.activeRunIds ?? [];
+  const canStop = canExecute && activeRunIds.length > 0 && (summary?.counts.queued ?? 0) > 0;
+  const handleStop = async () => {
+    setStopping(true);
+    try {
+      const result = await runAction<{ runs?: Array<{ cancelled?: number }> }>({
+        request: () =>
+          fetchWithAuth('/software-inventory/removals/stop', {
+            method: 'POST',
+            orgIdOverride: currentOrgId,
+            body: JSON.stringify({ runIds: activeRunIds }),
+          }),
+        errorFallback: t('software.removal.stopFailed'),
+      });
+      const cancelled = (result?.runs ?? []).reduce((n, r) => n + (r.cancelled ?? 0), 0);
+      showToast({ type: 'success', message: t('software.removal.stopped', { count: cancelled }) });
+      setStopOpen(false);
+      reload();
+    } catch (err) {
+      if (err instanceof ActionError && err.status === 401) return;
+      if (!(err instanceof ActionError)) {
+        console.error('[ApplicationDevicesDrawer] stopping the removal failed', err);
+        showToast({ type: 'error', message: t('software.removal.stopFailed') });
+      }
+    } finally {
+      setStopping(false);
+    }
+  };
 
   return (
     <Drawer
@@ -67,16 +232,57 @@ export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId,
         </span>
       }
     >
+      {(canStop || progressMoved || summaryFailed) && (
+        <div className="mb-3 flex flex-wrap items-center justify-end gap-2" data-testid="software-removal-bar">
+          {summaryFailed && (
+            <span data-testid="software-removal-summary-failed" className="mr-auto flex items-center gap-2 text-sm text-warning">
+              {t('software.removal.summaryFailed')}
+              <button
+                type="button"
+                onClick={() => setSummaryKey((n) => n + 1)}
+                data-testid="software-removal-summary-retry"
+                className="rounded-md border px-3 py-1.5 text-sm text-foreground hover:bg-muted"
+              >
+                {t('common:actions.retry')}
+              </button>
+            </span>
+          )}
+          {progressMoved && (
+            <button
+              type="button"
+              onClick={reload}
+              data-testid="software-removal-refresh"
+              className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted"
+            >
+              {t('common:actions.refresh')}
+            </button>
+          )}
+          {canStop && (
+            <button
+              type="button"
+              onClick={() => setStopOpen(true)}
+              data-testid="software-removal-stop"
+              className="rounded-md border border-destructive/40 px-3 py-1.5 text-sm text-destructive hover:bg-destructive/10"
+            >
+              {t('software.removal.stop')}
+            </button>
+          )}
+        </div>
+      )}
       <DeviceListView
+        key={listKey}
         listId={SOFTWARE_APP_DEVICES_LIST_ID}
-        hashPrefix="devices"
+        hashPrefix={SOFTWARE_APP_DEVICES_HASH_PREFIX}
         context={context}
         preset={preset}
         include={include}
         extraColumns={extraColumns}
+        filterFields={filterFields}
         defaultColumns={SOFTWARE_APP_DEVICES_DEFAULT_COLUMNS}
         handlers={HANDLERS}
-        pageActions={SOFTWARE_APP_DEVICES_PAGE_ACTIONS}
+        pageActions={pageActions}
+        onMatchingTargets={handleMatching}
+        onRowsLoaded={handleRowsLoaded}
         messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
         emptyState={
           <p className="px-6 py-8 text-center text-sm text-muted-foreground">
@@ -84,6 +290,26 @@ export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId,
           </p>
         }
         testId="software-app-devices-list"
+      />
+      <SoftwareRemovalDialog
+        open={removal !== null}
+        title={{ name: softwareName, vendor: vendorOrNull }}
+        orgId={removal?.orgId ?? null}
+        selection={removal?.selection ?? null}
+        onClose={() => setRemoval(null)}
+        onQueued={reload}
+      />
+      <ConfirmDialog
+        open={stopOpen}
+        onClose={() => setStopOpen(false)}
+        onConfirm={() => void handleStop()}
+        title={t('software.removal.stopTitle', { name: softwareName })}
+        message={t('software.removal.stopMessage')}
+        confirmLabel={t('software.removal.stop')}
+        variant="warning"
+        isLoading={stopping}
+        confirmTestId="software-removal-stop-confirm"
+        dialogTestId="software-removal-stop-dialog"
       />
     </Drawer>
   );

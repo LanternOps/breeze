@@ -1,0 +1,381 @@
+/**
+ * Remove one Software Inventory title from devices (feature #14640 W5, spec
+ * §4.2 "The removal dialog"). One dialog for every place that removes a
+ * title: it asks the server which devices the removal would reach
+ * (`useSoftwareRemovalPreview`), states the organizations, the count, ten
+ * sample devices, how many are offline and what is skipped and why, and
+ * confirms by posting exactly the device ids the preview returned (after any
+ * selection filter), so what runs is what was previewed. At ten devices or
+ * more the count must be typed.
+ *
+ * - Without `selection` the removal covers every device in scope that has the
+ *   title (the preview's ids, at most the cap).
+ * - With `selection` (the drawer's ticked rows or a confirmed "all matching")
+ *   it covers the selected devices the preview can remove, and says how many
+ *   selected devices it leaves out (or, above the cap, that they may be past
+ *   the devices one removal covers). Hostnames and the offline count come from
+ *   the rows the list has shown; the skip reasons are for the whole title.
+ * - A protected title (the Breeze agent, Breeze Assist) is skipped by the
+ *   server for every device; the dialog shows the protected-title message (the
+ *   code the remove route refuses with) and never offers the removal.
+ * - The organization the user saw is pinned for the preview and the remove.
+ */
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import {
+  SOFTWARE_REMOVAL_MAX_DEVICES,
+  SOFTWARE_REMOVAL_SKIP_REASONS,
+  type SoftwareRemovalPreview,
+  type SoftwareRemovalRunResult,
+  type SoftwareRemovalSkipReason,
+} from '@breeze/shared';
+import { ActionError, runAction } from '@/lib/runAction';
+import { replaceUrl } from '@/lib/replaceUrl';
+import { formatNumber } from '@/lib/i18n/format';
+import { fetchWithAuth } from '../../../stores/auth';
+import { ConfirmDialog } from '../../shared/ConfirmDialog';
+import { showToast } from '../../shared/Toast';
+import { TypedCountConfirm, typedCountMatches } from '../../shared/TypedCountConfirm';
+import { removalProgressHash } from '../softwareDeviceList';
+import { useSoftwareRemovalPreview } from './useSoftwareRemovalPreview';
+
+/** What the dialog needs of a selected device row. */
+export interface RemovalRowFacts {
+  id: string;
+  hostname: string;
+  status: string;
+}
+
+export interface SoftwareRemovalDialogProps {
+  open: boolean;
+  title: { name: string; vendor: string | null } | null;
+  /** The organization the user saw when opening; null = all organizations. */
+  orgId: string | null;
+  /** The devices the user picked; absent = every device in scope that has the title. */
+  selection?: { deviceIds: string[]; rows: RemovalRowFacts[] } | null;
+  onClose: () => void;
+  /** Called after the server accepted the removal. */
+  onQueued?: (result: SoftwareRemovalRunResult) => void;
+}
+
+const SAMPLE_SIZE = 10;
+
+interface OrgLine {
+  orgId: string;
+  orgName: string;
+  deviceIds: string[];
+}
+
+interface RemovalPlan {
+  orgs: OrgLine[];
+  deviceIds: string[];
+  samples: Array<{ deviceId: string; hostname: string }>;
+  /** Null when some selected device was never shown in the list, so its status is unknown here. */
+  offline: number | null;
+  skipped: Array<[SoftwareRemovalSkipReason, number]>;
+  protectedTitle: boolean;
+  notInRun: number;
+  /** Selected devices left out while the preview stopped at the cap: they may simply be past it. */
+  beyondCap: boolean;
+}
+
+/** What the dialog shows and posts, from the server's preview and the user's selection. Pure. */
+export function planRemoval(
+  preview: SoftwareRemovalPreview,
+  selection: SoftwareRemovalDialogProps['selection'],
+): RemovalPlan {
+  const picked = selection ? new Set(selection.deviceIds) : null;
+  const orgs: OrgLine[] = preview.orgs
+    .map((o) => ({ orgId: o.orgId, orgName: o.orgName, deviceIds: picked ? o.deviceIds.filter((id) => picked.has(id)) : o.deviceIds }))
+    .filter((o) => o.deviceIds.length > 0);
+  const deviceIds = orgs.flatMap((o) => o.deviceIds);
+
+  const skippedTotals = new Map<SoftwareRemovalSkipReason, number>();
+  for (const o of preview.orgs) {
+    for (const reason of SOFTWARE_REMOVAL_SKIP_REASONS) {
+      const n = o.skipped[reason] ?? 0;
+      if (n > 0) skippedTotals.set(reason, (skippedTotals.get(reason) ?? 0) + n);
+    }
+  }
+  const skipped = SOFTWARE_REMOVAL_SKIP_REASONS
+    .filter((reason) => skippedTotals.has(reason))
+    .map((reason): [SoftwareRemovalSkipReason, number] => [reason, skippedTotals.get(reason)!]);
+
+  let samples: RemovalPlan['samples'];
+  let offline: number | null;
+  if (selection) {
+    const rows = new Map(selection.rows.map((r) => [r.id, r]));
+    const hostnames = new Map(preview.orgs.flatMap((o) => o.samples.map((s) => [s.deviceId, s.hostname] as const)));
+    // Only names this list or the preview has; the rest count under "and N more".
+    samples = deviceIds
+      .map((id) => ({ deviceId: id, hostname: rows.get(id)?.hostname ?? hostnames.get(id) }))
+      .filter((s): s is { deviceId: string; hostname: string } => !!s.hostname)
+      .slice(0, SAMPLE_SIZE);
+    offline = deviceIds.every((id) => rows.has(id))
+      ? deviceIds.filter((id) => rows.get(id)?.status === 'offline').length
+      : null;
+  } else {
+    samples = orgs.length === 1
+      ? preview.orgs.find((o) => o.orgId === orgs[0]!.orgId)!.samples.slice(0, SAMPLE_SIZE)
+      : preview.orgs.flatMap((o) => o.samples).slice(0, SAMPLE_SIZE);
+    offline = preview.orgs.reduce((n, o) => n + o.offlineCount, 0);
+  }
+
+  const notInRun = selection ? selection.deviceIds.length - deviceIds.length : 0;
+  return {
+    orgs,
+    deviceIds,
+    samples,
+    offline,
+    skipped,
+    protectedTitle: skippedTotals.has('protected'),
+    notInRun,
+    beyondCap: notInRun > 0 && preview.capped,
+  };
+}
+
+export default function SoftwareRemovalDialog({ open, title, orgId, selection, onClose, onQueued }: SoftwareRemovalDialogProps) {
+  const { t } = useTranslation(['policies', 'common', 'errors']);
+  const name = title?.name ?? '';
+  const vendor = title?.vendor ?? null;
+  const { state, retry } = useSoftwareRemovalPreview({ open: open && !!title, name, vendor, orgId });
+  const [typedCount, setTypedCount] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  // A count typed for one preview never arms the button for another.
+  const selectionKey = selection ? selection.deviceIds.join(',') : '';
+  useEffect(() => {
+    setTypedCount('');
+  }, [open, name, vendor, orgId, selectionKey]);
+
+  const preview = state.status === 'ready' ? state.preview : null;
+  const plan = useMemo(() => (preview ? planRemoval(preview, selection) : null), [preview, selection]);
+
+  if (!title) return null;
+
+  const count = plan?.deviceIds.length ?? 0;
+  const removable = !!plan && !plan.protectedTitle && count > 0;
+
+  const handleConfirm = async () => {
+    if (!plan || !removable) return;
+    const deviceIds = plan.deviceIds;
+    const offline = plan.offline ?? 0;
+    setSubmitting(true);
+    try {
+      const result = await runAction<SoftwareRemovalRunResult>({
+        request: () =>
+          fetchWithAuth('/software-inventory/remove', {
+            method: 'POST',
+            orgIdOverride: orgId,
+            body: JSON.stringify({ name, ...(vendor ? { vendor } : {}), ...(orgId ? { orgId } : {}), deviceIds }),
+          }),
+        errorFallback: t('policies:software.removal.failed'),
+      });
+      const runs = Array.isArray(result?.runs) ? result.runs : [];
+      const queued = runs.reduce((n, r) => n + (r.queued ?? 0), 0);
+      const notQueued = deviceIds.length - queued;
+      const showDevices = {
+        label: t('policies:software.removal.showDevices'),
+        onClick: () => {
+          const hash = removalProgressHash(window.location.hash, { name, vendor });
+          replaceUrl(window.location.pathname + window.location.search + hash);
+        },
+      };
+      if (queued === 0) {
+        showToast({ type: 'warning', message: t('policies:software.removal.queuedNone'), action: showDevices });
+      } else {
+        const waiting = Math.min(offline, queued);
+        const parts = [
+          t('policies:software.removal.queued', { count: queued, formatted: formatNumber(queued) }),
+          waiting > 0 ? t('policies:software.removal.queuedWaiting', { count: waiting }) : null,
+          notQueued > 0 ? t('policies:software.removal.notQueued', { count: notQueued }) : null,
+        ].filter(Boolean);
+        showToast({ type: notQueued > 0 ? 'warning' : 'success', message: parts.join(' '), action: showDevices });
+      }
+      onQueued?.(result);
+      onClose();
+    } catch (err) {
+      if (err instanceof ActionError && err.status === 401) return;
+      if (!(err instanceof ActionError)) {
+        console.error('[SoftwareRemovalDialog] the removal failed', err);
+        showToast({ type: 'error', message: t('policies:software.removal.failed') });
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // One line says where the dialog stands; the states that end here carry their testid on it.
+  let message: ReactNode;
+  if (state.status === 'loading') message = t('policies:software.removal.loading');
+  else if (state.status === 'error') {
+    message = (
+      <span data-testid="software-removal-error-message" className="text-destructive">
+        {state.reason
+          ? t('policies:software.removal.previewFailedWithReason', { reason: state.reason })
+          : t('policies:software.removal.previewFailed')}
+      </span>
+    );
+  } else if (plan?.protectedTitle) {
+    message = (
+      <span data-testid="software-removal-protected" className="text-destructive">
+        {t('errors:SOFTWARE_REMOVAL_PROTECTED_TITLE')}
+      </span>
+    );
+  } else if (count === 0) {
+    message = (
+      <span data-testid="software-removal-empty">
+        {selection ? t('policies:software.removal.nothingSelected') : t('policies:software.removal.nothingToRemove')}
+      </span>
+    );
+  } else message = t('policies:software.removal.message', { count });
+
+  const moreDevices = count - (plan?.samples.length ?? 0);
+
+  return (
+    <ConfirmDialog
+      open={open}
+      onClose={onClose}
+      onConfirm={() => void handleConfirm()}
+      title={t('policies:software.removal.dialogTitle', { name })}
+      message={message}
+      confirmLabel={removable ? t('policies:software.removal.confirm', { count }) : t('policies:software.removal.action')}
+      variant="destructive"
+      isLoading={submitting}
+      confirmDisabled={!removable || !typedCountMatches(count, typedCount)}
+      confirmTestId="software-removal-confirm"
+      dialogTestId="software-removal-dialog"
+    >
+      {state.status === 'error' && (
+        <div data-testid="software-removal-error" className="text-sm">
+          <button
+            type="button"
+            onClick={retry}
+            data-testid="software-removal-retry"
+            className="rounded-md border px-3 py-1 text-sm hover:bg-muted"
+          >
+            {t('common:actions.retry')}
+          </button>
+        </div>
+      )}
+      {plan && !plan.protectedTitle && (
+        <div data-testid="software-removal-preview" className="space-y-3 text-sm">
+          {vendor && (
+            <p className="text-muted-foreground">{t('policies:software.deviceDrawer.by', { vendor })}</p>
+          )}
+
+          {plan.orgs.length > 0 && (
+            <div>
+              <p className="text-xs font-medium uppercase text-muted-foreground">
+                {t('policies:software.removal.organizationsHeading')}
+              </p>
+              <ul className="mt-1 max-h-32 space-y-0.5 overflow-y-auto">
+                {plan.orgs.map((o) => (
+                  <li key={o.orgId} data-testid={`software-removal-org-${o.orgId}`} className="flex justify-between gap-2">
+                    <span className="truncate">{o.orgName}</span>
+                    <span className="shrink-0 text-muted-foreground">
+                      {t('policies:software.remediateConfirm.onDevices', { count: o.deviceIds.length })}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {preview?.capped && !selection && (
+            <p data-testid="software-removal-capped" className="text-warning">
+              {t('policies:software.removal.capped', {
+                total: formatNumber(preview.totalDevices),
+                max: formatNumber(count),
+              })}
+            </p>
+          )}
+
+          {plan.samples.length > 0 && (
+            <div>
+              <p className="text-xs font-medium uppercase text-muted-foreground">
+                {t('policies:software.remediateConfirm.devicesHeading')}
+              </p>
+              <ul className="mt-1 max-h-32 space-y-0.5 overflow-y-auto">
+                {plan.samples.map((s) => (
+                  <li key={s.deviceId} data-testid="software-removal-sample" className="truncate font-mono text-xs">
+                    {s.hostname}
+                  </li>
+                ))}
+              </ul>
+              {/* Outside the scrolling list, so a list cut by its height never looks complete. */}
+              {moreDevices > 0 && (
+                <p data-testid="software-removal-more" className="mt-1 text-xs text-muted-foreground">
+                  {t('policies:software.remediateConfirm.moreDevices', { count: moreDevices })}
+                </p>
+              )}
+            </div>
+          )}
+
+          {count > 0 && plan.offline !== null && plan.offline > 0 && (
+            <p data-testid="software-removal-offline" className="text-muted-foreground">
+              {t('policies:software.removal.offline', { count: plan.offline })}
+            </p>
+          )}
+
+          {plan.beyondCap && (
+            <p data-testid="software-removal-beyond-cap" className="text-warning">
+              {t('policies:software.removal.beyondCap', { count: plan.notInRun, max: formatNumber(SOFTWARE_REMOVAL_MAX_DEVICES) })}
+            </p>
+          )}
+
+          {count > 0 && plan.notInRun > 0 && !plan.beyondCap && (
+            <p data-testid="software-removal-not-in-run" className="text-muted-foreground">
+              {t('policies:software.removal.notInRun', { count: plan.notInRun })}
+            </p>
+          )}
+
+          {plan.skipped.length > 0 && (
+            <div data-testid="software-removal-skipped">
+              <p className="text-xs font-medium uppercase text-muted-foreground">
+                {selection
+                  ? t('policies:software.removal.skippedHeadingTitleWide')
+                  : t('policies:software.removal.skippedHeading')}
+              </p>
+              <ul className="mt-1 space-y-0.5">
+                {plan.skipped.map(([reason, n]) => (
+                  <li key={reason} data-testid={`software-removal-skip-${reason}`} className="flex justify-between gap-2">
+                    <span>{skipReasonLabel(t, reason)}</span>
+                    <span className="shrink-0 text-muted-foreground">
+                      {t('policies:software.remediateConfirm.onDevices', { count: n })}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {removable && (
+            <TypedCountConfirm
+              count={count}
+              value={typedCount}
+              onChange={setTypedCount}
+              label={t('policies:software.remediateConfirm.typeCount', { count })}
+              testId="software-removal-count"
+            />
+          )}
+        </div>
+      )}
+    </ConfirmDialog>
+  );
+}
+
+type T = ReturnType<typeof useTranslation<['policies', 'common', 'errors']>>['t'];
+
+function skipReasonLabel(t: T, reason: SoftwareRemovalSkipReason): string {
+  switch (reason) {
+    case 'outside_sites': return t('policies:software.removal.skipReasons.outside_sites');
+    case 'protected': return t('policies:software.removal.skipReasons.protected');
+    case 'managed': return t('policies:software.removal.skipReasons.managed');
+    case 'approved': return t('policies:software.removal.skipReasons.approved');
+    case 'installed_by_policy': return t('policies:software.removal.skipReasons.installed_by_policy');
+    case 'ambiguous': return t('policies:software.removal.skipReasons.ambiguous');
+    case 'already_queued': return t('policies:software.removal.skipReasons.already_queued');
+    case 'decommissioned': return t('policies:software.removal.skipReasons.decommissioned');
+  }
+}
