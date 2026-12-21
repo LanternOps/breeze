@@ -970,7 +970,13 @@ export const deviceCommands = pgTable('device_commands', {
   // mobile quick action; a row carrying the key without it is cancelled at
   // claim (services/restartSuspendFence.ts). See
   // 2027-02-19-180000-device-commands-bitlocker-suspend.sql.
-  bitlockerSuspend: boolean('bitlocker_suspend').notNull().default(false)
+  bitlockerSuspend: boolean('bitlocker_suspend').notNull().default(false),
+  // #14621 -- when the server delivered this row a second time, after the agent
+  // proved it never accepted the first delivery. NULL = delivered at most once.
+  // The reconcile re-send's compare-and-set sets it, so a row is re-sent once
+  // at most; unread until that exchange exists. See
+  // 2027-02-26-100000-device-commands-redelivered-at.sql.
+  redeliveredAt: timestamp('redelivered_at', { withTimezone: true })
 }, (table) => ({
   // #4342 W1 retention (2027-01-23-101000, built CONCURRENTLY). The job's
   // terminal-age scan, and its keep-newest-per-reader probe
