@@ -51,7 +51,7 @@ vi.mock('../db', () => ({
   runOutsideDbContext: (fn: () => unknown) => fn(),
 }));
 
-vi.mock('../services/auditEvents', () => ({ writeRouteAudit: auditMock }));
+vi.mock('../services/auditEvents', () => ({ writeRouteAuditAsync: auditMock }));
 
 const { MonitorNotFoundError, MonitorOwnershipError, MonitorValidationError, MonitorHasDependentsError } = vi.hoisted(() => ({
   MonitorNotFoundError: class MonitorNotFoundError extends Error {},
@@ -279,6 +279,41 @@ describe('enable and disable', () => {
       expect(auditMock, action).toHaveBeenCalledTimes(1);
       expect(auditMock.mock.calls[0]![1], action).toMatchObject({ resourceId: M2 });
     }
+    spy.mockRestore();
+  });
+
+  it('#14729: each monitor\'s audit is written, and awaited, before the next monitor starts', async () => {
+    const order: string[] = [];
+    auditMock.mockImplementation(async (_c: unknown, event: { resourceId: string }) => {
+      order.push(`audit:${event.resourceId}`);
+      // A slow insert: the next monitor must still wait for it.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      order.push(`audited:${event.resourceId}`);
+    });
+    setEnabledMock.mockImplementation(async (id: string, enabled: boolean) => {
+      order.push(`write:${id}`);
+      if (id === M2) throw new Error('connection reset');
+      return { monitor: monitor(id, { enabled }), changed: true };
+    });
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const body = await okBody(await post({ action: 'disable', ids: [M1, M2] }));
+    expect(body.results).toEqual([{ id: M1, outcome: 'succeeded' }, { id: M2, outcome: 'failed' }]);
+    expect(order).toEqual([`write:${M1}`, `audit:${M1}`, `audited:${M1}`, `write:${M2}`]);
+    spy.mockRestore();
+  });
+
+  it('#14729: an audit write that throws is logged and the monitor stays succeeded; the next one still runs and is audited', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    auditMock.mockImplementation(async (_c: unknown, event: { resourceId: string }) => {
+      if (event.resourceId === M1) throw new Error('audit insert failed');
+    });
+
+    const body = await okBody(await post({ action: 'disable', ids: [M1, M2] }));
+    expect(body).toMatchObject({ succeeded: 2, failed: 0 });
+    expect(body.results).toEqual([{ id: M1, outcome: 'succeeded' }, { id: M2, outcome: 'succeeded' }]);
+    expect(auditMock.mock.calls.map((call) => (call[1] as { resourceId: string }).resourceId)).toEqual([M1, M2]);
+    expect(spy).toHaveBeenCalledWith('[runBulkItems] onItemCommitted failed:', expect.objectContaining({ batchId: body.batchId, item: M1 }));
     spy.mockRestore();
   });
 
