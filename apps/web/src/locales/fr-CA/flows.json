@@ -551,10 +551,6 @@
         "title": "Trop d'appareils",
         "line": "Cette tâche cible plus de 400 appareils; une étape de flux en exécute au plus 500."
       },
-      "partner_wide_group_target": {
-        "title": "Une tâche toutes organisations cible des groupes",
-        "line": "Les flux pour toutes les organisations ne peuvent pas encore cibler des groupes d'appareils, donc cette tâche ne peut pas devenir un flux."
-      },
       "run_as_elevated": {
         "title": "S'exécute avec élévation",
         "line": "Un script déplacé ne s'exécute jamais avec élévation sans que quelqu'un le surveille."
@@ -861,7 +857,8 @@
         "unset": "Aucun appareil n’est choisi. Choisissez où les actions s’exécutent avant d’enregistrer.",
         "choose": "Choisissez les appareils sur lesquels les actions s'exécutent. Tous les appareils n'est que le point de départ.",
         "keep": "Utiliser tous les appareils",
-        "partnerWide": "Un flux pour toutes les organisations peut cibler tous les appareils ou un filtre, mais pas des appareils ou groupes précis."
+        "partnerWide": "Un flux pour toutes les organisations peut cibler tous les appareils, un groupe d'appareils pour toutes les organisations ou un filtre. Il ne peut pas cibler des appareils précis ni les groupes d'une seule organisation.",
+        "groupUnavailable": "Un groupe d'appareils choisi n'est pas disponible pour ce flux. Décochez-le pour le retirer."
       },
       "actions": {
         "title": "Actions à exécuter",

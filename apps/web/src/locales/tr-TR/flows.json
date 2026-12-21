@@ -551,10 +551,6 @@
         "title": "Çok fazla cihaz",
         "line": "Bu iş 400'den fazla cihazı hedefliyor; bir akış adımı en fazla 500 cihazda çalışır."
       },
-      "partner_wide_group_target": {
-        "title": "Tüm kuruluşlar işi gruplara hedefliyor",
-        "line": "Tüm kuruluşlar için akışlar henüz cihaz gruplarını hedefleyemez, bu nedenle bu iş bir akışa dönüştürülemez."
-      },
       "run_as_elevated": {
         "title": "Yükseltilmiş olarak çalışıyor",
         "line": "Taşınan bir betik, biri izlemeden asla yükseltilmiş olarak çalışmaz."
@@ -861,7 +857,8 @@
         "unset": "Hiçbir cihaz seçilmedi. Kaydetmeden önce eylemlerin nerede çalışacağını seçin.",
         "choose": "Eylemlerin hangi cihazlarda çalışacağını seçin. Tüm cihazlar yalnızca başlangıç noktasıdır.",
         "keep": "Tüm cihazları kullan",
-        "partnerWide": "Tüm kuruluşlar için bir akış, tüm cihazları veya bir filtreyi hedefleyebilir; belirli cihazları veya grupları hedefleyemez."
+        "partnerWide": "Tüm kuruluşlar için bir akış; tüm cihazları, tüm kuruluşlar için bir cihaz grubunu veya bir filtreyi hedefleyebilir. Belirli cihazları veya tek bir kuruluşun gruplarını hedefleyemez.",
+        "groupUnavailable": "Seçilen bir cihaz grubu bu akışta kullanılamaz. Kaldırmak için işaretini kaldırın."
       },
       "actions": {
         "title": "Eylemler",

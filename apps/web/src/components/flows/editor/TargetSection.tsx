@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { triggersAllowTriggerDevice, type DeploymentTargetConfig, type FilterConditionGroup, type FlowFormTarget, type FlowFormTrigger } from '@breeze/shared';
@@ -18,9 +19,10 @@ const START_TARGET: Record<PickMode, DeploymentTargetConfig> = {
  * Where the script and alert actions run. When every trigger is an event the
  * person chooses between the device that raised the event (as converted Jobs
  * do) and devices they pick; any schedule or webhook in the list needs a real
- * target. A partner-wide flow is offered only "all" and "filter": the
- * validator refuses a literal device or an organization's group in a
- * partner-wide flow.
+ * target. A partner-wide flow is offered "all", "groups" (partner-wide groups
+ * only) and "filter": the validator refuses a literal device or an
+ * organization's group in a partner-wide flow. A stored group the partner list
+ * does not hold stays selected and is reported here.
  *
  * An unset target (#14538 review) shows the kinds of target with none
  * selected and a message that Save waits for a choice. "Devices you choose"
@@ -48,7 +50,8 @@ export function TargetSection({
 }) {
   const { t } = useTranslation('flows');
   const { t: tc } = useTranslation('common');
-  const modes: PickMode[] = partnerWide ? ['all', 'filter'] : ['all', 'manual', 'groups', 'filter'];
+  const modes: PickMode[] = partnerWide ? ['all', 'groups', 'filter'] : ['all', 'manual', 'groups', 'filter'];
+  const [unavailableGroupIds, setUnavailableGroupIds] = useState<string[]>([]);
 
   // Every trigger an event: the device that raised it, or devices the person chooses.
   const eventOnly = triggersAllowTriggerDevice(triggers);
@@ -141,10 +144,17 @@ export function TargetSection({
         <DeviceTargetSelector
           value={value}
           onChange={(next) => onChange({ kind: 'target', target: next })}
-          modes={partnerWide ? ['all', 'filter'] : ['all', 'manual', 'groups', 'filter']}
+          modes={modes}
           orgId={partnerWide ? undefined : orgId}
+          groupOwnerScope={partnerWide ? 'partner' : 'organization'}
+          onUnavailableGroupsChange={setUnavailableGroupIds}
           executionTarget
         />
+      )}
+      {unavailableGroupIds.length > 0 && (
+        <p role="alert" className="rounded border border-destructive/40 bg-destructive/10 p-2 text-sm text-destructive" data-testid="flow-form-target-group-unavailable">
+          {t('flowEditor.form.target.groupUnavailable')}
+        </p>
       )}
     </section>
   );
