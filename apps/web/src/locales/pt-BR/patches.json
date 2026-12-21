@@ -808,6 +808,7 @@
     },
     "toasts": {
       "repairQueued": "Reinstalação na fila. O dispositivo informará o resultado.",
+      "latestQueued": "Versão mais recente na fila. O dispositivo informará o resultado.",
       "recheckQueued": "Nova verificação na fila. O dispositivo informará o resultado.",
       "dismissed": "Dispensado."
     },

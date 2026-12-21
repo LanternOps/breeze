@@ -808,6 +808,7 @@
     },
     "toasts": {
       "repairQueued": "Neuinstallation in die Warteschlange gestellt. Das Gerät meldet das Ergebnis.",
+      "latestQueued": "Neueste Version in die Warteschlange gestellt. Das Gerät meldet das Ergebnis.",
       "recheckQueued": "Erneute Prüfung in die Warteschlange gestellt. Das Gerät meldet das Ergebnis.",
       "dismissed": "Verworfen."
     },
