@@ -35,7 +35,7 @@ import { sqlTimestamptz } from '../../db/sqlValues';
 import { actionIntents, flowRuns, flows, flowVersions, users, type FlowRow, type FlowVersionRow } from '../../db/schema';
 import { isInteractiveUserSession, type AuthContext } from '../../middleware/auth';
 import { publishIntentTerminalOutbox } from '../aiOperator/taskOutbox';
-import { requestLikeFromSnapshot, writeAuditEvent } from '../auditEvents';
+import { requestLikeFromSnapshot, writeAuditEvent, type AuditEventInput } from '../auditEvents';
 import {
   FlowStepPinError,
   isFlowEventDeliveryDurable,
@@ -103,12 +103,20 @@ export interface EnableFlowOptions {
   switchingConversionId?: string;
   /** Extra `flow.enable` audit details (the bulk route's `batchId`, #7947). The service's own keys win. */
   auditDetails?: Record<string, unknown>;
+  /**
+   * When set, the `flow.enable` audit event is handed here instead of written,
+   * for a caller that writes it once its own transaction has committed (the
+   * bulk route, #14729). The row route leaves it unset.
+   */
+  onAudit?: (event: AuditEventInput) => void;
 }
 
 /** Options of `disableFlow`. */
 export interface DisableFlowOptions {
   /** Extra `flow.disable` audit details (the bulk route's `batchId`, #7947). The service's own keys win. */
   auditDetails?: Record<string, unknown>;
+  /** As `EnableFlowOptions.onAudit`, for the `flow.disable` event. */
+  onAudit?: (event: AuditEventInput) => void;
 }
 
 export type DisableFlowResult =
@@ -179,9 +187,10 @@ function audit(
   row: Pick<FlowRow, 'id' | 'name' | 'orgId' | 'partnerId'>,
   actor: { id: string; email: string } | null,
   details: Record<string, unknown>,
+  onAudit?: (event: AuditEventInput) => void,
 ): void {
   try {
-    writeAuditEvent(requestLikeFromSnapshot({}), {
+    const event: AuditEventInput = {
       orgId: row.orgId,
       ...(row.orgId ? {} : { partnerId: row.partnerId }),
       ...(actor ? { actorId: actor.id, actorEmail: actor.email } : { actorType: 'system' as const }),
@@ -191,7 +200,9 @@ function audit(
       resourceName: row.name,
       result: 'success',
       details,
-    });
+    };
+    if (onAudit) onAudit(event);
+    else writeAuditEvent(requestLikeFromSnapshot({}), event);
   } catch (err) {
     console.error('[flows] audit write failed', err);
     captureException(err, undefined,
@@ -474,7 +485,7 @@ export async function enableFlow(
     ...opts.auditDetails,
     publicationSeq, definitionVersion: row.definitionVersion, preApprovedStepIds: requested, effectiveTier,
     ...(invalidateWebhookSecret ? { webhookSecretInvalidated: true, invalidatedSecretFingerprint: row.webhookSecretFingerprint } : {}),
-  });
+  }, opts.onAudit);
 
   return {
     ok: true,
@@ -550,7 +561,7 @@ export async function disableFlow(auth: AuthContext, flowId: string, opts: Disab
     cancelledRuns: cancelled.length,
     cancelRequestedRuns: parked.length + running.length,
     cancelledIntents,
-  });
+  }, opts.onAudit);
   return { ok: true, cancelledRuns: cancelled.length };
 }
 

@@ -24,7 +24,7 @@ import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { db } from '../../db';
 import { flowAutomationConversions, flowRuns, flows, flowVersions, type FlowRow } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
-import { requestLikeFromSnapshot, writeAuditEvent } from '../auditEvents';
+import { requestLikeFromSnapshot, writeAuditEvent, type AuditEventInput } from '../auditEvents';
 import { canManagePartnerWidePolicies } from '../partnerWideAccess';
 import { captureException } from '../sentry';
 import { partnerWideReach } from './versions';
@@ -38,6 +38,12 @@ export type DeleteDraftFlowResult =
 export interface DeleteDraftFlowOptions {
   /** Extra `flow.draft.delete` audit details (the bulk route's `batchId`, #7947). The service's own keys win. */
   auditDetails?: Record<string, unknown>;
+  /**
+   * When set, the `flow.draft.delete` audit event is handed here instead of
+   * written, for a caller that writes it once its own transaction has
+   * committed (the bulk route, #14729). The row route leaves it unset.
+   */
+  onAudit?: (event: AuditEventInput) => void;
 }
 
 export async function deleteDraftFlow(
@@ -86,13 +92,18 @@ export async function deleteDraftFlow(
   // Unreachable while the lock is held; never report a delete that did not happen.
   if (deleted.length !== 1) return { ok: false, error: 'flow_not_found' };
 
-  auditDraftDelete(auth, row, opts.auditDetails);
+  auditDraftDelete(auth, row, opts.auditDetails, opts.onAudit);
   return { ok: true };
 }
 
-function auditDraftDelete(auth: AuthContext, row: FlowRow, extra: Record<string, unknown> | undefined): void {
+function auditDraftDelete(
+  auth: AuthContext,
+  row: FlowRow,
+  extra: Record<string, unknown> | undefined,
+  onAudit: ((event: AuditEventInput) => void) | undefined,
+): void {
   try {
-    writeAuditEvent(requestLikeFromSnapshot({}), {
+    const event: AuditEventInput = {
       orgId: row.orgId,
       ...(row.orgId ? {} : { partnerId: row.partnerId }),
       actorId: auth.user.id,
@@ -108,7 +119,9 @@ function auditDraftDelete(auth: AuthContext, row: FlowRow, extra: Record<string,
         definitionVersion: row.definitionVersion,
         ownerScope: row.orgId ? 'organization' : 'partner',
       },
-    });
+    };
+    if (onAudit) onAudit(event);
+    else writeAuditEvent(requestLikeFromSnapshot({}), event);
   } catch (err) {
     console.error('[flows] audit write failed', err);
     captureException(

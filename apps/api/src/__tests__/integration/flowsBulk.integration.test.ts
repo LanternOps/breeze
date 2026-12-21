@@ -27,6 +27,7 @@ import { flowsRoutes } from '../../routes/flows';
 import type { FlowBulkResult } from '../../routes/flowsBulk';
 import { clearPermissionCache } from '../../services/permissions';
 import { SYSTEM_CTX } from './helpers/flowRls';
+import { failItemAtCommit, holdItemMidway } from './helpers/bulkAuditTiming';
 
 const AUTOMATIONS = [
   { resource: 'automations', action: 'read' },
@@ -189,6 +190,59 @@ describe('POST /flows/bulk on real Postgres (#7947 W6a)', () => {
       return found.length === 2 ? found : null;
     });
     expect(rows.map((r) => (r.details as { batchId?: string }).batchId)).toEqual([dis.body.batchId, dis.body.batchId]);
+  });
+
+  it('#14729: a flow whose transaction fails at commit writes no success audit, for enable, disable and delete_draft; the next flow is audited', async () => {
+    const env = await orgEnv();
+    const audited = async (ids: string[], action: string) => (await getTestDb()
+      .select({ resourceId: auditLogs.resourceId }).from(auditLogs)
+      .where(and(eq(auditLogs.action, action), inArray(auditLogs.resourceId, ids)))).map((r) => r.resourceId);
+    const cases = [
+      { action: 'enable', event: 'UPDATE', audit: 'flow.enable', after: ['draft', 'enabled'] },
+      { action: 'disable', event: 'UPDATE', audit: 'flow.disable', after: ['enabled', 'disabled'] },
+      { action: 'delete_draft', event: 'DELETE', audit: 'flow.draft.delete', after: ['draft', undefined] },
+    ] as const;
+    for (const c of cases) {
+      const failing = await seedFlow({ orgId: env.organization.id });
+      const next = await seedFlow({ orgId: env.organization.id });
+      if (c.action === 'disable') {
+        await bulk(env.token, { action: 'enable', items: [failing, next].map((id) => ({ id, expectedVersion: 1 })) });
+      }
+
+      const res = await failItemAtCommit(
+        { table: 'flows', event: c.event, failingId: failing },
+        () => bulk(env.token, { action: c.action, items: [failing, next].map((id) => ({ id, expectedVersion: 1 })) }),
+      );
+
+      expect(res.status, c.action).toBe(200);
+      expect(outcomes(res.body), c.action).toEqual({ [failing]: 'failed', [next]: 'succeeded' });
+      expect(await flowState([failing, next]), c.action).toEqual({ [failing]: c.after[0], [next]: c.after[1] });
+      // The failing flow's audit would have been started before the next flow's.
+      await waitFor(async () => ((await audited([next], c.audit)).length === 1 ? true : null));
+      expect(await audited([failing, next], c.audit), c.action).toEqual([next]);
+    }
+  });
+
+  it('#14729: while a later flow is still running, the earlier committed flow already has its audit row', async () => {
+    const env = await orgEnv();
+    const first = await seedFlow({ orgId: env.organization.id });
+    const held = await seedFlow({ orgId: env.organization.id });
+    await bulk(env.token, { action: 'enable', items: [first, held].map((id) => ({ id, expectedVersion: 1 })) });
+
+    let auditedWhileHeld: Array<{ resourceId: string | null }> = [];
+    const res = await holdItemMidway(
+      { table: 'flows', event: 'UPDATE', blockedId: held },
+      () => bulk(env.token, { action: 'disable', items: [{ id: first }, { id: held }] }),
+      async () => {
+        // Read once, no polling.
+        auditedWhileHeld = await getTestDb().select({ resourceId: auditLogs.resourceId }).from(auditLogs)
+          .where(and(eq(auditLogs.action, 'flow.disable'), inArray(auditLogs.resourceId, [first, held])));
+      },
+    );
+
+    expect(auditedWhileHeld).toEqual([{ resourceId: first }]);
+    expect(outcomes(res.body)).toEqual({ [first]: 'succeeded', [held]: 'failed' });
+    expect(await flowState([first, held])).toEqual({ [first]: 'disabled', [held]: 'enabled' });
   });
 });
 
