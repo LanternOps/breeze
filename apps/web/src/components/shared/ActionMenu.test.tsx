@@ -189,7 +189,7 @@ describe('ActionMenu', () => {
     const rectOf = (left: number, right: number, top = 400, bottom = 430) =>
       ({ top, bottom, left, right, width: right - left, height: bottom - top, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
 
-    function openIn(triggerLeft: number, triggerRight: number, menuWidth: number) {
+    function openIn(triggerLeft: number, triggerRight: number, menuWidth: number, inMain = true) {
       const innerWidth = window.innerWidth;
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 });
       const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
@@ -197,16 +197,13 @@ describe('ActionMenu', () => {
         if (this.getAttribute('role') === 'menu') return rectOf(0, menuWidth, 0, 40);
         return rectOf(triggerLeft, triggerRight);
       });
-      render(
-        <main>
-          <ActionMenu label="More actions" items={[{ id: 'a', label: 'Collapse linked inactive profiles', onSelect: () => undefined }]} />
-        </main>,
-      );
+      const menu = <ActionMenu label="More actions" items={[{ id: 'a', label: 'Collapse linked inactive profiles', onSelect: () => undefined }]} />;
+      render(inMain ? <main>{menu}</main> : menu);
       fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
-      const menu = screen.getByRole('menu');
+      const popup = screen.getByRole('menu');
       rect.mockRestore();
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: innerWidth });
-      return menu;
+      return popup;
     }
 
     it('keeps the menu aligned to the trigger’s right edge when it fits', () => {
@@ -219,6 +216,19 @@ describe('ActionMenu', () => {
       const menu = openIn(410, 442, 258);
       expect(menu.style.left).toBe('410px');
       expect(menu.style.right).toBe('');
+    });
+
+    it('opened rightward, a menu wider than the room to the window edge is pulled back inside it', () => {
+      const menu = openIn(300, 332, 800);
+      expect(menu.style.left).toBe('224px');
+    });
+
+    it('outside <main> (a dialog), a menu that fits the window stays right-aligned', () => {
+      expect(openIn(300, 332, 258, false).style.right).toBe('692px');
+    });
+
+    it('outside <main>, only the window edge turns it rightward', () => {
+      expect(openIn(10, 42, 258, false).style.left).toBe('10px');
     });
   });
 
