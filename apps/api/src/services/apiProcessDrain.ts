@@ -53,15 +53,20 @@
  * while a survivor already reports a level above 0 or has no level record
  * (`survivors_overloaded`, `survivor_load_unknown`): the withdrawal moves this
  * process's plain HTTP to them at once, before any hold can act. `ignoreLoad`
- * overrides only that refusal; `force` (a deliberate full stop) overrides it
- * and the holds, and paces at the configured rate as before.
+ * overrides that refusal, and a taker with no level record (an older build,
+ * or a record that lapsed) is then paced at the configured rate instead of
+ * held on; a level known to be above 0 still holds. `force` (a deliberate
+ * full stop) overrides the refusals and the holds, and paces at the
+ * configured rate as before. Only a process in admission `enforce` mode
+ * publishes a level above 0: in `observe` and `off` it refuses nothing, so
+ * it publishes 0 (admissionRuntime.ts refusingLevel).
  *
  * Shutdown. With slots, SIGTERM freezes the drain (no cancel, no new drain or
  * shed, and the bound no longer returns the process to serving), lets a
  * running drain go on, paced, for up to the shutdown wait, then closes every
  * socket that is left at once, with a redial window sized for what the
- * weakest taker admits at its current level (the longest the agent honours
- * when that cannot be read), before the database closes under its handlers
+ * weakest taker admits at its current level; with no view of the takers, or
+ * none serving, the window of the configured slots, as before #14773), before the database closes under its handlers
  * (index.ts shutdownRuntime).
  *
  * Each process drains only its own sockets. Redis use: the pre-flight read of
@@ -376,7 +381,7 @@ export class ApiProcessDrain {
       }
       // A shutdown may have begun while the registry answered.
       this.refuseDrainLocally();
-      this.beginDrain(opts.windowMs, { paced: !force, maxHoldMs: opts.maxHoldMs, preflight });
+      this.beginDrain(opts.windowMs, { paced: !force, ignoreUnknownLoad: opts.ignoreLoad === true, maxHoldMs: opts.maxHoldMs, preflight });
       return { started: true, status: this.status(), servingPeers };
     });
   }
@@ -442,7 +447,7 @@ export class ApiProcessDrain {
     });
   }
 
-  private beginDrain(windowMs: number, opts: { paced: boolean; maxHoldMs?: number; preflight: { at: number; summary: TakerSummary } | null }): void {
+  private beginDrain(windowMs: number, opts: { paced: boolean; ignoreUnknownLoad: boolean; maxHoldMs?: number; preflight: { at: number; summary: TakerSummary } | null }): void {
     const now = Date.now();
     this.shedKeys = null;
     this.shed = null;
@@ -455,7 +460,7 @@ export class ApiProcessDrain {
     this.lastTickAt = this.closingStartsAt;
     this.resetCounts();
     this.reachedDrained = false;
-    this.beginPacing(opts.paced, opts.maxHoldMs, this.closingStartsAt);
+    this.beginPacing(opts.paced, opts.maxHoldMs, this.closingStartsAt, opts.ignoreUnknownLoad);
     if (opts.preflight) this.pacer?.noteRead(opts.preflight.at, opts.preflight.summary);
     this.setState('withdrawing');
     this.ensureTimer(DRAIN_TICK_MS);
@@ -463,13 +468,13 @@ export class ApiProcessDrain {
   }
 
   /** A new operation: a fresh pacer (or none), and no report of an earlier stop. */
-  private beginPacing(paced: boolean, maxHoldMs: number | undefined, from: number): void {
+  private beginPacing(paced: boolean, maxHoldMs: number | undefined, from: number, ignoreUnknownLoad = false): void {
     this.op += 1;
     this.lastStop = null;
     this.closingStopped = false;
     this.readFailing = false;
     this.maxHoldMs = clampMaxHoldMs(maxHoldMs);
-    this.pacer = paced && this.deps.takers ? new TakerPacer({ maxHoldMs: this.maxHoldMs }, from) : null;
+    this.pacer = paced && this.deps.takers ? new TakerPacer({ maxHoldMs: this.maxHoldMs, ignoreUnknownLoad }, from) : null;
     this.lastVerdict = null;
     this.noteHoldReason(null, null, true);
   }
@@ -576,9 +581,12 @@ export class ApiProcessDrain {
     this.endPacing();
     this.setState('shutdown');
     const sockets = this.deps.sockets();
-    // With the takers known (refreshTakersForShutdown), what the weakest of
-    // them admits now; without them, as before (unit tests of the mechanics).
-    const rate = this.deps.takers ? Math.min(this.drainRate(), shutdownHintRate(this.shutdownSummary, this.deps.wsRatePerSec)) : this.drainRate();
+    // With serving takers read (refreshTakersForShutdown), what the weakest of
+    // them admits now. With no view, no serving taker, or no takers dependency,
+    // the configured slots' rate, as before #14773: the longest window is only
+    // for takers known to be loaded.
+    const hintRate = this.deps.takers ? shutdownHintRate(this.shutdownSummary, this.deps.wsRatePerSec) : null;
+    const rate = hintRate === null ? this.drainRate() : Math.min(this.drainRate(), hintRate);
     const spreadMs = rate > 0 ? Math.ceil((sockets.length / rate) * 1000) : DRAIN_MAX_RECONNECT_WITHIN_MS;
     const within = Math.min(DRAIN_MAX_RECONNECT_WITHIN_MS, Math.max(DRAIN_RECONNECT_WITHIN_MS, spreadMs));
     if (sockets.length > 0 && spreadMs > DRAIN_MAX_RECONNECT_WITHIN_MS) {
@@ -600,7 +608,7 @@ export class ApiProcessDrain {
   /**
    * SIGTERM, before the shutdown close: read the takers once, bounded by
    * {@link SHUTDOWN_TAKERS_READ_TIMEOUT_MS}. A failed or late read leaves no
-   * view, and the close then gives the longest redial window.
+   * view, and the close then gives the configured slots' redial window.
    */
   async refreshTakersForShutdown(timeoutMs = SHUTDOWN_TAKERS_READ_TIMEOUT_MS): Promise<void> {
     this.shutdownSummary = null;
@@ -616,9 +624,9 @@ export class ApiProcessDrain {
         }),
       ]);
       if (peers) this.shutdownSummary = summarizePeers(peers);
-      else console.warn(`[apiDrain] shutdown: the other processes' load was not read within ${timeoutMs} ms; their redial window is the longest`);
+      else console.warn(`[apiDrain] shutdown: the other processes' load was not read within ${timeoutMs} ms; the redial window is the configured slots'`);
     } catch (err) {
-      console.warn('[apiDrain] shutdown: the other processes\' load could not be read; their redial window is the longest:', err instanceof Error ? err.message : err);
+      console.warn('[apiDrain] shutdown: the other processes\' load could not be read; the redial window is the configured slots\':', err instanceof Error ? err.message : err);
     } finally {
       if (timer) clearTimeout(timer);
     }

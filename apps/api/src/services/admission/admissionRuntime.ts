@@ -98,6 +98,15 @@ export class AdmissionRuntime implements AdmissionGate {
     return this.controller.level;
   }
 
+  /**
+   * The level this process refuses work at: its level in `enforce` mode, and 0
+   * in `observe` and `off`, where every request is admitted whatever the level
+   * (#14773). It is what the drains of the other processes pace on.
+   */
+  get refusingLevel(): AdmissionLevel {
+    return this.mode === 'enforce' ? this.controller.level : 0;
+  }
+
   start(tickMs: number = ADMISSION_TICK_MS): void {
     if (this.timer) return;
     const timer = setInterval(() => {
@@ -304,6 +313,14 @@ let runtime: AdmissionRuntime | null = null;
 
 export function getAdmissionRuntime(): AdmissionRuntime | null {
   return runtime;
+}
+
+/**
+ * This process's {@link AdmissionRuntime.refusingLevel}; `null` before
+ * admission control starts. Published to the live-instance registry (#14773).
+ */
+export function currentRefusingLevel(): AdmissionLevel | null {
+  return runtime?.refusingLevel ?? null;
 }
 
 export function startAdmissionControl(env: NodeJS.ProcessEnv = process.env): AdmissionRuntime {

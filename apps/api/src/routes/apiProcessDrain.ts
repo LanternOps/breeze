@@ -230,7 +230,10 @@ export interface ApiProcessDrainSetup {
   token(): string | undefined;
   /** What `/health/serving` answers now (routes/servingProbe.ts), published to the live-instance registry. */
   servingStatus(): ServingStatus;
-  /** This process's admission level now; `null` before admission control starts (services/admission/admissionRuntime.ts). */
+  /**
+   * The admission level this process refuses work at now (0 outside `enforce`
+   * mode); `null` before admission control starts (services/admission/admissionRuntime.ts currentRefusingLevel).
+   */
   admissionLevel(): number | null;
 }
 

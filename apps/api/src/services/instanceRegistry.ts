@@ -35,7 +35,8 @@
  * With one process nothing installs a source and nothing is written.
  *
  * Admission level (#14773), only with API slots configured: each process also
- * writes its admission level to its own key {@link instanceLoadKey}, with an
+ * writes its admission level (the level it refuses at: 0 outside `enforce`
+ * mode) to its own key {@link instanceLoadKey}, with an
  * expiry of {@link INSTANCE_LOAD_TTL_MS}, on the same refresh and on every
  * level change. A drain reads its takers' levels from it
  * (services/apiProcessDrainPacing.ts); a process that misses a refresh loses

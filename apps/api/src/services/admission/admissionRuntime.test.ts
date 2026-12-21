@@ -7,6 +7,7 @@ import {
   AdmissionRuntime,
   __setAdmissionRuntimeForTests,
   beginOfflineTransition,
+  currentRefusingLevel,
   setAdmissionLevelListener,
   startAdmissionControl,
   stopAdmissionControl,
@@ -454,5 +455,34 @@ describe('admission level listener (#14773: a drain reads the levels of its take
     startAdmissionControl({});
     expect(heard).toEqual([0]);
     log.mockRestore();
+  });
+});
+
+describe('refusing level (#14773 review: only enforce mode refuses, so only it holds or refuses a drain)', () => {
+  afterEach(() => { __setAdmissionRuntimeForTests(null); });
+
+  it('is the level in enforce mode, and 0 in observe and off, where nothing is refused', () => {
+    const enforce = make({ mode: 'enforce' });
+    enforce.raiseTo(2);
+    expect(enforce.rt.refusingLevel).toBe(2);
+    for (const mode of ['observe', 'off'] as const) {
+      const other = make({ mode });
+      other.raiseTo(2);
+      expect(other.rt.level).toBe(2);
+      expect(other.rt.refusingLevel).toBe(0);
+    }
+  });
+
+  it('the process value is null before admission control starts, then the running one\'s', () => {
+    __setAdmissionRuntimeForTests(null);
+    expect(currentRefusingLevel()).toBeNull();
+    const { rt, raiseTo } = make({ mode: 'observe' });
+    raiseTo(3);
+    __setAdmissionRuntimeForTests(rt);
+    expect(currentRefusingLevel()).toBe(0);
+    const enforce = make({ mode: 'enforce' });
+    enforce.raiseTo(3);
+    __setAdmissionRuntimeForTests(enforce.rt);
+    expect(currentRefusingLevel()).toBe(3);
   });
 });

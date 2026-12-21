@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ApiProcessDrain,
   DRAIN_MAX_RECONNECT_WITHIN_MS,
+  DRAIN_RECONNECT_WITHIN_MS,
   DrainRefusedError,
   PROXY_CONVERGENCE_MS,
   __resetApiProcessDrainForTests,
@@ -14,6 +15,8 @@ import {
   type ApiProcessDrainDeps,
   type DrainableSocket,
 } from './apiProcessDrain';
+import { AdmissionRuntime } from './admission/admissionRuntime';
+import { ADMISSION_DEFAULTS } from './admission/admissionConfig';
 import { CONTINUOUS_HOLD_LIMIT_MS, RESUME_DWELL_MS, type PeerLoad } from './apiProcessDrainPacing';
 
 interface FakeSocket extends DrainableSocket { closedAt: number | null; hint: number | null }
@@ -130,6 +133,44 @@ describe('ApiProcessDrain paced on its takers (#14773)', () => {
       expect(drain.isDraining()).toBe(false);
     });
 
+    it('a survivor at level 2 in observe mode neither refuses nor holds; in enforce mode it does (#14773 review)', async () => {
+      const make = (mode: 'observe' | 'enforce') => {
+        const rt = new AdmissionRuntime({ ...ADMISSION_DEFAULTS, mode }, {
+          sampler: {
+            sample: () => ({
+              lagMs: 300, lagFresh: true, peakLagMs: 300, dbWaitMs: 2, oldestDbWaitMs: 0, msSinceLastDbTimeout: null, eluRatio: 0.3,
+              pool: { available: true, inUse: 1, waiting: 0, effectivePermits: 30, oldestWaitMs: 0, grantWaitP95Ms: 2, dbTimeoutsTotal: 0 },
+            }),
+          },
+          now: () => Date.now(),
+          log: () => {},
+        });
+        for (let i = 0; i < rt.config.riseTicks; i += 1) { vi.advanceTimersByTime(1_000); rt.tick(); }
+        expect(rt.level).toBe(2);
+        return rt;
+      };
+      // What each would publish (index.ts publishes currentRefusingLevel()).
+      const observe = make('observe');
+      const f = fleet(); f.addMany(50);
+      drain = new ApiProcessDrain(deps(f, takers([peer('api-1', observe.refusingLevel)])));
+      expect((await drain.startDrain({ windowMs: 0 })).started).toBe(true);
+      await ticks(RESUME_DWELL_MS / 1_000 + 3, f);
+      expect(f.sockets.length).toBeLessThan(50);
+      drain.stop();
+      const enforce = make('enforce');
+      const g = fleet(); g.addMany(50);
+      const t = takers([peer('api-1', 0)]);
+      drain = new ApiProcessDrain(deps(g, takers([peer('api-1', enforce.refusingLevel)])));
+      expect(await refusal(drain.startDrain({ windowMs: 0 }))).toBe('survivors_overloaded');
+      drain.stop();
+      drain = new ApiProcessDrain(deps(g, t));
+      await drain.startDrain({ windowMs: 0 });
+      t.set([peer('api-1', enforce.refusingLevel)]);
+      await ticks(RESUME_DWELL_MS / 1_000 + 3, g);
+      expect(g.sockets).toHaveLength(50);
+      expect(drain.status().hold).toMatchObject({ held: true, reason: 'takers_overloaded' });
+    });
+
     it('ignoreLoad overrides only the load refusals: the last-serving guard still refuses', async () => {
       const f = fleet();
       const t = takers([peer('api-1', 2)]);
@@ -221,17 +262,37 @@ describe('ApiProcessDrain paced on its takers (#14773)', () => {
     expect(f.sockets.length).toBeLessThan(atHold);
   });
 
-  it('a survivor with no record holds; once it leaves the listing, the remaining clear survivor takes them', async () => {
+  it('a survivor whose record lapses mid-drain holds; once it leaves the listing, the remaining clear survivor takes them', async () => {
     const f = fleet(); f.addMany(200);
-    const t = takers([peer('api-1', 0), peer('api-3', null)]);
+    const t = takers([peer('api-1', 0), peer('api-3', 0)]);
     drain = new ApiProcessDrain(deps(f, t, { survivors: 2 }));
-    await drain.startDrain({ windowMs: 0, ignoreLoad: true });
+    await drain.startDrain({ windowMs: 0 });
+    t.set([peer('api-1', 0), peer('api-3', null)]); // its level record expired after the pre-flight
     await ticks(15, f);
     expect(f.sockets).toHaveLength(200);
     expect(drain.status().hold).toMatchObject({ held: true, reason: 'taker_load_unknown' });
     t.set([peer('api-1', 0)]); // its owner key expired
     await ticks(RESUME_DWELL_MS / 1_000 + 3, f);
     expect(f.sockets.length).toBeLessThan(200);
+  });
+
+  it('ignoreLoad paces a survivor with no level record at the configured rate instead of holding on it', async () => {
+    const f = fleet(); f.addMany(200);
+    // Two survivors configured at 10/s each: 0.5 × 2 × 10 = 10 a second.
+    const t = takers([peer('api-1', 0), peer('api-3', null)]);
+    drain = new ApiProcessDrain(deps(f, t, { survivors: 2 }));
+    await drain.startDrain({ windowMs: 0, ignoreLoad: true });
+    const perTick = await ticks(RESUME_DWELL_MS / 1_000 + 4, f);
+    expect(f.sockets.length).toBeLessThan(200);
+    expect(Math.max(...perTick)).toBe(10);
+    expect(drain.status().hold).toMatchObject({ held: false, reason: null });
+    // A level known to be above 0 still holds under ignoreLoad.
+    t.set([peer('api-1', 2), peer('api-3', null)]);
+    await ticks(2, f);
+    const atHold = f.sockets.length;
+    await ticks(3, f);
+    expect(f.sockets).toHaveLength(atHold);
+    expect(drain.status().hold).toMatchObject({ held: true, reason: 'takers_overloaded' });
   });
 
   it('closes at the rate of the takers that are live, not of the configured slots', async () => {
@@ -364,17 +425,31 @@ describe('ApiProcessDrain paced on its takers (#14773)', () => {
       expect(new Set(all.map((s) => s.hint))).toEqual(new Set([50_000]));
     });
 
-    it('with the registry unreadable, or no taker, gives the longest hint the agent honours', async () => {
+    it('with the registry unreadable, or no taker known, gives the hint of the configured slots, as before (#14773 review)', async () => {
+      // 0.5 × 1 survivor × 10/s = 5 a second: 10 sockets fit the 10 s floor, 200 take 40 s.
       const f = fleet(); const all = f.addMany(10);
       const t = takers(); t.fail(true);
       installApiProcessDrain(deps(f, t));
       await closeAgentSocketsForShutdown(1_000);
-      expect(new Set(all.map((s) => s.hint))).toEqual(new Set([DRAIN_MAX_RECONNECT_WITHIN_MS]));
+      expect(new Set(all.map((s) => s.hint))).toEqual(new Set([DRAIN_RECONNECT_WITHIN_MS]));
       __resetApiProcessDrainForTests();
-      const g = fleet(); const others = g.addMany(10);
+      const g = fleet(); const others = g.addMany(200);
       installApiProcessDrain(deps(g, takers([])));
       await closeAgentSocketsForShutdown(1_000);
-      expect(new Set(others.map((s) => s.hint))).toEqual(new Set([DRAIN_MAX_RECONNECT_WITHIN_MS]));
+      expect(new Set(others.map((s) => s.hint))).toEqual(new Set([40_000]));
+      __resetApiProcessDrainForTests();
+      const h = fleet(); const rest = h.addMany(10);
+      installApiProcessDrain(deps(h, takers([peer('api-1', 0, 'draining')])));
+      await closeAgentSocketsForShutdown(1_000);
+      expect(new Set(rest.map((s) => s.hint))).toEqual(new Set([DRAIN_RECONNECT_WITHIN_MS]));
+    });
+
+    it('keeps the longest hint only when the takers are known and loaded', async () => {
+      const f = fleet(); const all = f.addMany(200);
+      // One taker at level 3 (scale 0.05): 0.5 × 1 × 10 × 0.05 = 0.25/s → 800 s, capped at the agent's maximum.
+      installApiProcessDrain(deps(f, takers([peer('api-1', 3)])));
+      await closeAgentSocketsForShutdown(1_000);
+      expect(new Set(all.map((s) => s.hint))).toEqual(new Set([DRAIN_MAX_RECONNECT_WITHIN_MS]));
     });
 
     it('lets a held drain wait for its takers inside the shutdown wait, refuses cancel meanwhile, and never returns to serving', async () => {

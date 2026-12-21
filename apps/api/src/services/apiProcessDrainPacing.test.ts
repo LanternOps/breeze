@@ -39,6 +39,12 @@ describe('summarizePeers', () => {
     expect(summary.withdrawn).toBe(1);
   });
 
+  it('counts a peer that is shutting down as withdrawn: it closes its sockets onto the same takers', () => {
+    const summary = summarizePeers([peer('api-2', 'ok', 0), peer('api-3', 'shutting-down', 0), peer('api-4', 'draining', 0)]);
+    expect(summary.withdrawn).toBe(2);
+    expect(takerRate(summary, 10, 20)).toBeCloseTo(5 / 3);
+  });
+
   it('an unknown level in a slot wins over any known one', () => {
     expect(summarizePeers([peer('api-2', 'ok', 3, 'a'), peer('api-2', 'ok', null, 'b')]).takers).toEqual([{ slot: 'api-2', level: null }]);
   });
@@ -54,12 +60,13 @@ describe('takerRate', () => {
 });
 
 describe('shutdownHintRate', () => {
-  it('sizes for the weakest taker; an unknown level counts as level 3; no view or no taker is 0 (the longest hint)', () => {
+  it('sizes for the weakest taker; an unknown level counts as level 3; no view or no taker is null (the caller keeps the configured hint)', () => {
     expect(shutdownHintRate(clear(2), 10)).toBe(10);
     expect(shutdownHintRate(summarizePeers([peer('api-2', 'ok', 0), peer('api-3', 'ok', 1)]), 10)).toBe(5);
     expect(shutdownHintRate(summarizePeers([peer('api-2', 'ok', 0), peer('api-3', 'ok', null)]), 10)).toBeCloseTo(0.5);
-    expect(shutdownHintRate(summarizePeers([]), 10)).toBe(0);
-    expect(shutdownHintRate(null, 10)).toBe(0);
+    expect(shutdownHintRate(summarizePeers([]), 10)).toBeNull();
+    expect(shutdownHintRate(summarizePeers([peer('api-2', 'draining', 0)]), 10)).toBeNull();
+    expect(shutdownHintRate(null, 10)).toBeNull();
   });
 });
 
@@ -118,6 +125,17 @@ describe('TakerPacer', () => {
     expect(p.step(0)).toMatchObject({ hold: true, reason: 'taker_load_unknown' });
     p.noteRead(1_000, summarizePeers([peer('api-2', 'draining', 0)]));
     expect(p.step(1_000)).toMatchObject({ hold: true, reason: 'no_taker' });
+  });
+
+  it('with ignoreUnknownLoad, a taker with no load record does not hold; a known level above 0 and no taker still do', () => {
+    const p = new TakerPacer({ maxHoldMs: DEFAULT_MAX_HOLD_MS, ignoreUnknownLoad: true }, 0);
+    const unknown = summarizePeers([peer('api-2', 'ok', 0), peer('api-3', 'ok', null)]);
+    for (let t = 0; t <= RESUME_DWELL_MS; t += 1_000) p.noteRead(t, unknown);
+    expect(p.step(RESUME_DWELL_MS)).toMatchObject({ hold: false, reason: null });
+    p.noteRead(RESUME_DWELL_MS + 1_000, summarizePeers([peer('api-2', 'ok', 1), peer('api-3', 'ok', null)]));
+    expect(p.step(RESUME_DWELL_MS + 1_000)).toMatchObject({ hold: true, reason: 'takers_overloaded' });
+    p.noteRead(RESUME_DWELL_MS + 2_000, summarizePeers([]));
+    expect(p.step(RESUME_DWELL_MS + 2_000)).toMatchObject({ hold: true, reason: 'no_taker' });
   });
 
   it('a crashed peer stops blocking once it leaves the live listing: the remaining clear takers resume after the dwell', () => {

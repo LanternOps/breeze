@@ -142,7 +142,7 @@ export async function runApiDrain(args: ApiDrainArgs, deps: ApiDrainDeps): Promi
       deps.log('nothing was drained: no other API process is known to serve. Check every other slot\'s /health/serving; for a deliberate full stop, drain with --force');
     }
     if (args.command === 'drain' && (code === 'survivors_overloaded' || code === 'survivor_load_unknown')) {
-      deps.log('nothing was drained: the processes that would take the agents already shed load, or publish no admission level. Wait for them to settle (breeze_admission_level 0) or add capacity; --ignore-load drains anyway, and the drain then holds its closes while they shed');
+      deps.log('nothing was drained: the processes that would take the agents already shed load, or publish no admission level. Wait for them to settle (breeze_admission_level 0) or add capacity; --ignore-load drains anyway: the drain then holds its closes while one of them sheds, and a process that publishes no admission level is paced at the configured rate');
     }
     return 1;
   }

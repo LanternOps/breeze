@@ -171,6 +171,8 @@ describe('api-drain CLI (#14262)', () => {
       expect(await runApiDrain({ command: 'drain', wait: true }, { env: { BREEZE_API_DRAIN_TOKEN: TOKEN }, fetch: refused.fetchFn, log: (l) => out.push(l) })).toBe(1);
       expect(out.join('\n')).toMatch(/nothing was drained/);
       expect(out.join('\n')).toMatch(/--ignore-load/);
+      // Under --ignore-load a process with no level is paced, not held on (#14773 review).
+      expect(out.join('\n')).toMatch(/no admission level is paced at the configured rate/);
     });
 
     it('waits longer by the time the server reports held, and no longer', async () => {

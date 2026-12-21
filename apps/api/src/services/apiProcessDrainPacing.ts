@@ -14,7 +14,8 @@
  *
  * The rule.
  *   - Hold while any taker reports level >= 1, while a taker has no load
- *     record (expired: it missed its refresh), while no taker serves, and
+ *     record (expired: it missed its refresh; not under `--ignore-load`,
+ *     which paces such a taker at the configured rate), while no taker serves, and
  *     while the last read failed or is older than {@link TAKER_VIEW_MAX_AGE_MS}.
  *     Every doubt holds: the drain slows or stops, it never speeds up.
  *   - Resume only when reads have shown every taker at level 0 continuously
@@ -76,7 +77,10 @@ export interface Taker {
 export interface TakerSummary {
   /** The serving processes, one per slot (the worst record of a slot wins). */
   takers: Taker[];
-  /** Other slots that are withdrawn (`draining`): their drains send to the same takers. */
+  /**
+   * Other slots that are withdrawn (`draining`, or `shutting-down`): their
+   * drains and shutdown closes send agents to the same takers.
+   */
   withdrawn: number;
 }
 
@@ -96,7 +100,7 @@ export function summarizePeers(peers: PeerLoad[]): TakerSummary {
   for (const peer of peers) {
     const slot = peer.slot ?? peer.instanceId;
     if (peer.status === 'ok') serving.set(slot, serving.has(slot) ? worse(serving.get(slot)!, peer.level) : peer.level);
-    else if (peer.status === 'draining') withdrawn.add(slot);
+    else if (peer.status === 'draining' || peer.status === 'shutting-down') withdrawn.add(slot);
   }
   for (const slot of serving.keys()) withdrawn.delete(slot);
   return {
@@ -105,10 +109,15 @@ export function summarizePeers(peers: PeerLoad[]): TakerSummary {
   };
 }
 
-/** Why `summary` says hold, or null when every taker is at level 0. */
-export function holdReasonOf(summary: TakerSummary): Exclude<HoldReason, 'registry_unreadable' | 'resume_dwell'> | null {
+/**
+ * Why `summary` says hold, or null when every taker is at level 0.
+ * `ignoreUnknownLoad` (the operator's `--ignore-load`): a taker with no level
+ * record (an older build, or a record that lapsed) does not hold; a level
+ * known to be above 0, and no taker at all, still do.
+ */
+export function holdReasonOf(summary: TakerSummary, opts: { ignoreUnknownLoad?: boolean } = {}): Exclude<HoldReason, 'registry_unreadable' | 'resume_dwell'> | null {
   if (summary.takers.length === 0) return 'no_taker';
-  if (summary.takers.some((t) => t.level === null)) return 'taker_load_unknown';
+  if (!opts.ignoreUnknownLoad && summary.takers.some((t) => t.level === null)) return 'taker_load_unknown';
   if (summary.takers.some((t) => (t.level ?? 0) >= 1)) return 'takers_overloaded';
   return null;
 }
@@ -127,11 +136,14 @@ export function takerRate(summary: TakerSummary, wsRatePerSec: number, configure
  * The rate a shutdown sizes its redial hint for: what round robin can deliver
  * to the weakest taker at its current level (an unknown level counts as 3),
  * times the takers, times {@link TAKER_ACCEPT_SHARE} (half), divided by 1 plus
- * the processes withdrawn. 0 with no view or no taker: the caller then gives the
- * longest hint the agent honours.
+ * the processes withdrawn. `null` with no view or no serving taker: nothing is
+ * known about the takers, and the caller keeps the hint of the configured
+ * slots (as before #14773). The long window is only for takers known to be
+ * loaded: a registry blip at stop, a host reboot or every slot restarting
+ * together must not send even a handful of agents away for ten minutes.
  */
-export function shutdownHintRate(summary: TakerSummary | null, wsRatePerSec: number): number {
-  if (!summary || summary.takers.length === 0) return 0;
+export function shutdownHintRate(summary: TakerSummary | null, wsRatePerSec: number): number | null {
+  if (!summary || summary.takers.length === 0) return null;
   const scale = Math.min(...summary.takers.map((t) => ADMISSION_WS_LEVEL_SCALE[t.level === null ? 3 : Math.min(3, Math.max(0, t.level)) as 0 | 1 | 2 | 3]));
   return (TAKER_ACCEPT_SHARE * summary.takers.length * wsRatePerSec * scale) / (1 + summary.withdrawn);
 }
@@ -156,9 +168,12 @@ export class TakerPacer {
   private holdSince: number | null = null;
   private lastStepAt: number;
   private readonly maxHoldMs: number;
+  private readonly ignoreUnknownLoad: boolean;
 
-  constructor(opts: { maxHoldMs: number }, startedAt: number) {
+  /** `ignoreUnknownLoad`: see {@link holdReasonOf}. */
+  constructor(opts: { maxHoldMs: number; ignoreUnknownLoad?: boolean }, startedAt: number) {
     this.maxHoldMs = Math.max(0, opts.maxHoldMs);
+    this.ignoreUnknownLoad = opts.ignoreUnknownLoad === true;
     this.lastStepAt = startedAt;
   }
 
@@ -166,7 +181,7 @@ export class TakerPacer {
   noteRead(at: number, summary: TakerSummary | null): void {
     if (this.lastRead && at < this.lastRead.at) return;
     this.lastRead = { at, summary };
-    if (summary && holdReasonOf(summary) === null) this.clearSince ??= at;
+    if (summary && holdReasonOf(summary, { ignoreUnknownLoad: this.ignoreUnknownLoad }) === null) this.clearSince ??= at;
     else this.clearSince = null;
   }
 
@@ -179,7 +194,7 @@ export class TakerPacer {
   private reason(now: number): HoldReason | null {
     const summary = this.currentSummary(now);
     if (!summary) return 'registry_unreadable';
-    const reason = holdReasonOf(summary);
+    const reason = holdReasonOf(summary, { ignoreUnknownLoad: this.ignoreUnknownLoad });
     if (reason) return reason;
     if (this.clearSince === null || this.lastRead!.at - this.clearSince < RESUME_DWELL_MS) return 'resume_dwell';
     return null;
