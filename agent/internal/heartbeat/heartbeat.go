@@ -1538,7 +1538,7 @@ func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureStri
 	h.commandJournal.Recover(h.backupOutbox)
 	// After Recover has read the vendor update run marker for its synthetic
 	// result, and before any command can start a new run (#11065).
-	recoverOemRuns()
+	recoverOemRunsAtStart(h.commandJournal, h.backupOutbox)
 	h.hwContext, h.hwCancel = context.WithCancel(context.Background())
 	h.initTimeSync()
 	h.initWorkloads()

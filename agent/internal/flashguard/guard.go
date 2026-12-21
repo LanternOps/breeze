@@ -606,6 +606,11 @@ func (g *Guard) HoldForRestart(commandID string) error {
 // CancelRestartHold ends a restart hold because the restart it waited for was
 // called off. A section that is not a restart hold is left alone.
 func (g *Guard) CancelRestartHold() (ended bool, err error) {
+	// The common case, a cancelled restart with no hold: no lock, no wait,
+	// nothing created.
+	if !g.stateExists(sectionFile) {
+		return false, nil
+	}
 	lock, err := g.acquire(lockExclusive, g.lockWait)
 	if err != nil {
 		return false, fmt.Errorf("flashguard: take lock to end a restart hold: %w", err)
@@ -626,6 +631,11 @@ func (g *Guard) CancelRestartHold() (ended bool, err error) {
 // has restarted past. The agent calls it at start; every reader applies the
 // same rule, so this only tidies the files.
 func (g *Guard) ClearAfterRestart() {
+	// A machine that never ran a firmware update has neither file: nothing is
+	// created at every agent start.
+	if !g.stateExists(sectionFile) && !g.stateExists(countdownFile) {
+		return
+	}
 	lock, err := g.acquire(lockExclusive, 0)
 	if err != nil {
 		return
@@ -663,6 +673,13 @@ func (g *Guard) updateSection(commandID, what string, change func(*Section)) err
 		return fmt.Errorf("flashguard: %s: %w", what, err)
 	}
 	return nil
+}
+
+// stateExists reports whether a state file is there. Anything but a clear
+// "does not exist" counts as there, so the callers go on to the locked path.
+func (g *Guard) stateExists(name string) bool {
+	_, err := os.Lstat(filepath.Join(g.dir, name))
+	return !errors.Is(err, fs.ErrNotExist)
 }
 
 func (g *Guard) readUptime() time.Duration {

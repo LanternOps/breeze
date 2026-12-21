@@ -484,3 +484,21 @@ func TestALowerUptimeIsARestartWhateverTheBootID(t *testing.T) {
 		t.Fatal("uptime went down: the machine restarted")
 	}
 }
+
+// #14541 follow-up 2: on a machine that never ran a vendor update, the agent's
+// start and a cancelled restart touch nothing on disk.
+func TestNoStateMeansNothingIsCreated(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "flashguard")
+	g := New(dir, WithLockWait(time.Hour))
+	g.ClearAfterRestart()
+	start := time.Now()
+	if ended, err := g.CancelRestartHold(); err != nil || ended {
+		t.Fatalf("cancel with nothing on disk = %v, %v", ended, err)
+	}
+	if time.Since(start) > time.Second {
+		t.Fatal("a cancel with no hold waited for the lock")
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("guard directory created: %v", err)
+	}
+}

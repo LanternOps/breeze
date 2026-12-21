@@ -211,3 +211,31 @@ func TestTheOrphanWatchSurvivesAnUnreadableMarker(t *testing.T) {
 		t.Fatalf("reported = %+v", got)
 	}
 }
+
+// #14541 follow-up 2: the tool exits between the journal's deferral and the
+// marker's recovery at start. The marker closes with the finished result, and
+// the deferred entry must still be reported at this start, not the next.
+func TestAnOrphanThatExitsDuringStartIsReportedAtThisStart(t *testing.T) {
+	rig := newOrphanRig(t)
+	j := newCommandJournal(commandJournalDir(rig.root))
+	if n := j.Recover(rig.outbox); n != 0 {
+		t.Fatalf("reported %d while the tool ran", n)
+	}
+	rig.toolFinishes(t) // exits here, before the marker is recovered
+	recoverOemRunsAtStart(j, rig.outbox)
+	if _, open := oemupdates.ReadInterruptedMarker(rig.store); open {
+		t.Fatal("marker still open")
+	}
+	got := rig.reported(t)
+	if len(got) != 1 || got[0].Outcome != oemupdates.OutcomeFailed || got[0].RebootRequired {
+		t.Fatalf("reported = %+v; want the finished run's outcome", got)
+	}
+	if left := jsonFilesIn(t, commandJournalDir(rig.root)); len(left) != 0 {
+		t.Fatalf("journal = %v", left)
+	}
+	// With the entry gone, a second pass reports nothing.
+	recoverOemRunsAtStart(j, rig.outbox)
+	if again := rig.reported(t); len(again) != 0 {
+		t.Fatalf("reported again: %+v", again)
+	}
+}

@@ -284,7 +284,12 @@ func watchOrphanedOemRun(stop <-chan struct{}, tick <-chan time.Time, j *command
 		case <-tick:
 		}
 	}
-	if first.EndedAt != nil || first.ToolProcess == nil || first.FromThisProcess() {
+	if first.EndedAt != nil {
+		// Closed before the watch began: report it if the journal still holds it.
+		reportClosedOrphan(j, outbox)
+		return
+	}
+	if first.ToolProcess == nil || first.FromThisProcess() {
 		return
 	}
 	target := first.CommandID
@@ -421,4 +426,22 @@ func (h *Heartbeat) putOemVerification(v oemupdates.Verification) error {
 	default:
 		return fmt.Errorf("verification: http %d", resp.StatusCode)
 	}
+}
+
+// recoverOemRunsAtStart closes the previous process's run marker, then reports
+// a run whose result the journal deferred but whose marker is now closed: its
+// vendor tool exited between the journal's pass and this one (#14541). The
+// recorded outcome is reported now, not at the next start. RecoverOne is a
+// no-op when the entry is gone.
+func recoverOemRunsAtStart(j *commandJournal, outbox *backupResultOutbox) {
+	recoverOemRuns()
+	reportClosedOrphan(j, outbox)
+}
+
+func reportClosedOrphan(j *commandJournal, outbox *backupResultOutbox) {
+	m, err := oemupdates.ReadMarker(oemStore())
+	if err != nil || m.EndedAt == nil || m.ToolProcess == nil || m.FromThisProcess() {
+		return
+	}
+	j.RecoverOne(m.CommandID, outbox)
 }

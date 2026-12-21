@@ -346,12 +346,17 @@ func dellResult(res RunResult, table map[int64]Outcome, out ExecResult, types ma
 		// A cut report may have lost the very line that decides exit 1.
 		rep = dellApplyReport{installed: -1, failed: -1, total: -1, conflict: true}
 	}
-	if out.ExitCode == 1 && rep.countsKnown() {
+	// Exit 0 or 1 with something failed is never success (#14541).
+	if out.ExitCode == 0 || out.ExitCode == 1 {
 		switch {
-		case rep.total > 0 && rep.failed == rep.total:
+		case rep.countsKnown() && rep.total > 0 && rep.failed == rep.total:
 			outcome, res.RebootRequired = OutcomeFailed, false
 			res.ErrorCode = new("updates_failed")
-		case rep.failed > 0:
+		case rep.countsKnown() && rep.failed > 0:
+			outcome = OutcomePartial
+		case !rep.countsKnown() && rep.reportsAFailure():
+			// The count lines contradict each other but one says something
+			// failed: partial, and an exit 1 keeps its restart.
 			outcome = OutcomePartial
 		}
 	}
@@ -412,6 +417,11 @@ func (r dellApplyReport) countsKnown() bool {
 	return !r.conflict && r.total >= 0 && r.installed >= 0 && r.failed >= 0 && r.installed+r.failed == r.total
 }
 
+// reportsAFailure reports a count line that says an update failed.
+func (r dellApplyReport) reportsAFailure() bool {
+	return r.failed > 0 || (r.installed >= 0 && r.total >= 0 && r.installed < r.total)
+}
+
 func readDellApply(out []byte) dellApplyReport {
 	rep := dellApplyReport{installed: -1, failed: -1, total: -1, failedIDs: map[string]bool{}}
 	setTotal := func(m int) {
@@ -449,8 +459,9 @@ func readDellApply(out []byte) dellApplyReport {
 	case rep.total < 0:
 	case rep.installed < 0 && rep.failed >= 0:
 		rep.installed = rep.total - rep.failed
-	case rep.failed < 0 && rep.installed >= 0 && rep.installed == rep.total:
-		rep.failed = 0
+	case rep.failed < 0 && rep.installed >= 0 && rep.installed <= rep.total:
+		// "k of m successfully installed" alone: the rest failed.
+		rep.failed = rep.total - rep.installed
 	}
 	if rep.installed > rep.total || rep.failed > rep.total {
 		rep.conflict = true
