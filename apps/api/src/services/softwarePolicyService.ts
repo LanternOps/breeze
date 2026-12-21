@@ -2,6 +2,7 @@ import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { captureException } from './sentry';
 import { matchesRuleName } from './softwareRuleNameMatch';
+import { isProtectedSoftwareTitle } from './softwareProtectedTitles';
 import { PamActuationNotFoundError, requestPamCleanup } from './pamActuationLifecycle';
 import {
   devices,
@@ -279,6 +280,82 @@ export function evaluateSoftwarePolicyArming(
     };
   }
   return { armed: true };
+}
+
+/**
+ * Per-rule uninstall arming (#8959 W4a). `evaluateSoftwarePolicyArming` keeps
+ * its policy-level answer; this answers for one rule. A rule is armed when the
+ * policy is active, not audit, enforced, and either the policy's automatic
+ * uninstall is on or the rule is a blocklist rule with `autoRemove` ("keep
+ * removing"). `enforceMode` stays the policy's off switch for every rule. A
+ * rule naming the Breeze agent or Breeze Assist is never armed: the command
+ * queue refuses those uninstalls.
+ */
+export type SoftwareRuleUnarmedReason = SoftwarePolicyUnarmedReason | 'policy_inactive' | 'protected_title';
+
+export type SoftwareRuleArmingInput = SoftwarePolicyArmingInput & { isActive?: boolean | null };
+
+export function evaluateRuleArming(
+  policy: SoftwareRuleArmingInput,
+  rule: Pick<SoftwarePolicyRuleDefinition, 'name' | 'autoRemove'>,
+): { armed: true } | { armed: false; reason: SoftwareRuleUnarmedReason } {
+  if (policy.isActive === false) return { armed: false, reason: 'policy_inactive' };
+  if (isProtectedSoftwareTitle(rule.name)) return { armed: false, reason: 'protected_title' };
+  const policyArming = evaluateSoftwarePolicyArming(policy, 'uninstall');
+  if (policyArming.armed) return { armed: true };
+  if (policyArming.reason !== 'auto_uninstall_off') return { armed: false, reason: policyArming.reason };
+  if (policy.mode === 'blocklist' && rule.autoRemove === true) return { armed: true };
+  return { armed: false, reason: 'auto_uninstall_off' };
+}
+
+/**
+ * True when automatic uninstall is off on the policy but at least one of its
+ * rules is armed by `autoRemove`: the policy then removes those titles only.
+ */
+export function hasArmedRemovalRule(
+  policy: SoftwareRuleArmingInput,
+  rules: Pick<SoftwarePolicyRulesDefinition, 'software'>,
+): boolean {
+  return (rules.software ?? []).some((rule) => rule.autoRemove === true && evaluateRuleArming(policy, rule).armed);
+}
+
+type UninstallViolationLike = {
+  type?: string;
+  software?: { name?: string; version?: string | null; vendor?: string | null };
+};
+
+/**
+ * The `unauthorized` violations an automatic uninstall may act on, re-matched
+ * against the LIVE rules rather than the rule copy stored on the violation
+ * (rule names are not unique, and a rule may have been edited since the check):
+ * every one when the policy itself is armed, else those that some armed
+ * `autoRemove` rule matches. A violation whose software is a protected title is
+ * never returned, whatever matched it (a wildcard rule can match the agent).
+ */
+export function matchArmedUninstallViolations<V extends UninstallViolationLike>(
+  policy: SoftwareRuleArmingInput,
+  rules: Pick<SoftwarePolicyRulesDefinition, 'software'>,
+  violations: readonly V[],
+): V[] {
+  if (policy.isActive === false) return [];
+  const policyArmed = evaluateSoftwarePolicyArming(policy, 'uninstall').armed;
+  const armedRules = policyArmed
+    ? []
+    : (rules.software ?? []).filter((rule) => rule.autoRemove === true && evaluateRuleArming(policy, rule).armed);
+  if (!policyArmed && armedRules.length === 0) return [];
+  return violations.filter((violation) => {
+    if (violation.type !== 'unauthorized') return false;
+    const name = violation.software?.name?.trim();
+    if (!name || isProtectedSoftwareTitle(name)) return false;
+    if (policyArmed) return true;
+    const installed: SoftwareInventoryRow = {
+      name,
+      version: violation.software?.version ?? null,
+      vendor: violation.software?.vendor ?? null,
+      catalogId: null,
+    };
+    return armedRules.some((rule) => matchesSoftwareRule(installed, rule));
+  });
 }
 
 /**

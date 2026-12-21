@@ -21,6 +21,7 @@ import { getBullMQConnection } from '../services/redis';
 import {
   evaluateSoftwareInventoryDetailed,
   evaluateSoftwarePolicyArming,
+  matchArmedUninstallViolations,
   getSoftwareInventoryByDeviceIds,
   normalizeSoftwarePolicyRules,
   recordSoftwarePolicyAudit,
@@ -921,8 +922,8 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
   // Contract D11: ONE arming truth, shared with softwareRemediationWorker.ts and
   // the AI compliance tool. Evaluated once per pass — the policy row cannot
   // change mid-loop, and the generation gate above already refused a job whose
-  // policy was edited after enqueue.
-  const uninstallArming = evaluateSoftwarePolicyArming(policy, 'uninstall');
+  // policy was edited after enqueue. The uninstall verb is armed per rule
+  // (matchArmedUninstallViolations, in the device loop, #8959 W4a).
   const installArming = evaluateSoftwarePolicyArming(policy, 'install');
   const existingByDevice = await readComplianceStateByDevice(policy.id, deviceIds);
 
@@ -1214,8 +1215,12 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
       // #14640 W1 (spec OD-7: 5 attempts, then gave_up): a consecutive-attempt limit, as the install verb has.
       // The counter is added to by the remediation worker on each automatic
       // dispatch; this pass resets it and decides the give-up.
-      const uninstallAxisArmed = uninstallArming.armed
-        && violationsWithStableTimestamps.some((violation) => violation.type === 'unauthorized');
+      // #8959 W4a: armed per rule. With automatic uninstall off on the policy,
+      // only the titles of its armed `autoRemove` rules count; a protected
+      // title (the Breeze agent, Breeze Assist) never does, so it is never
+      // queued and never uses up the attempt budget.
+      const armedUnauthorized = matchArmedUninstallViolations(policy, normalizedRules, violationsWithStableTimestamps);
+      const uninstallAxisArmed = armedUnauthorized.length > 0;
       let uninstallRemediationAttempts: number | undefined;
       if (!uninstallAxisArmed) {
         // Nothing armed to remove any more (removed, or the policy disarmed):
@@ -1254,7 +1259,8 @@ export async function processCheckPolicy(data: CheckPolicyJobData): Promise<{
           }
         } else {
           const remediationDecision = shouldQueueAutoRemediation({
-            violations: violationsWithStableTimestamps,
+            // Grace runs from the earliest ARMED violation's detection.
+            violations: armedUnauthorized,
             violationType: 'unauthorized',
             previousRemediationStatus: previous,
             lastRemediationAttempt: existing?.lastRemediationAttempt ?? null,
