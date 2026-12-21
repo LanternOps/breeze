@@ -283,6 +283,7 @@
     "messagePattern": "Nachricht entspricht",
     "eventIds": "Windows-Ereignis-IDs",
     "eventIdsHint": "Optional. Durch Kommas getrennt, zum Beispiel 4625, 4740. Es werden nur Windows-Ereignisse mit diesen IDs gezählt; leer lassen, um jedes Ereignis zu zählen.",
+    "eventIdsInvalid": "Geben Sie ganze Zahlen von 0 bis 65535 ein, durch Kommas getrennt.",
     "countThreshold": "Vorkommen",
     "windowMinutes": "Innerhalb (Minuten)",
     "serviceName": "Dienstname",

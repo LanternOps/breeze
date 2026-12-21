@@ -312,6 +312,11 @@ function ScalarConditionFields({ kind, name, testIdFor }: MonitorConditionFields
                 testId={fieldTestId(field.key)}
                 describedBy={hintId}
                 value={rawValue}
+                invalidMessage={
+                  typeof rawValue === 'string' || (Array.isArray(rawValue) && rawValue.some((n) => n < 0 || n > 65535))
+                    ? t('fields.eventIdsInvalid')
+                    : undefined
+                }
                 onChange={(next) => setValue(path, next, { shouldDirty: true, shouldValidate: true })}
               />
               {hint}
@@ -391,6 +396,7 @@ function IntListInput(props: {
   testId: string;
   describedBy?: string;
   value: unknown;
+  invalidMessage?: string;
   onChange: (next: number[] | string | undefined) => void;
 }) {
   const { value, onChange } = props;
@@ -401,6 +407,7 @@ function IntListInput(props: {
     // Only an outside change of the form value should re-derive the text.
   }, [value]);
   return (
+    <>
     <input
       id={props.id}
       data-testid={props.testId}
@@ -408,11 +415,16 @@ function IntListInput(props: {
       inputMode="numeric"
       value={text}
       aria-describedby={props.describedBy}
+      aria-invalid={props.invalidMessage ? true : undefined}
       className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
       onChange={(e) => {
         setText(e.target.value);
         onChange(parseIntList(e.target.value));
       }}
     />
+    {props.invalidMessage && (
+      <p data-testid={`${props.testId}-error`} className="text-xs text-destructive">{props.invalidMessage}</p>
+    )}
+    </>
   );
 }

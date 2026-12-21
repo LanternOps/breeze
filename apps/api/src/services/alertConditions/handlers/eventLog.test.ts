@@ -224,10 +224,9 @@ describe('eventLogHandler.evaluate eventIds (#14799)', () => {
     expect(q.sql).not.toContain('4625');
   });
 
-  it('only matches rows whose details.eventId is a JSON number (macOS/Linux rows never are)', async () => {
+  it('does not consult the event_id column (macOS/Linux ids look like "source:pid")', async () => {
     const queries = queueReads([{ count: 0 }]);
     await eventLogHandler.evaluate({ ...condition, eventIds: [1] }, 'device-1');
-    // The `event_id` column ("source:pid", "crash:name") is not consulted.
     expect(compiled(queries[0]!).sql).not.toContain('"event_id"');
   });
 

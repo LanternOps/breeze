@@ -117,3 +117,17 @@ describe('MonitorConditionFields event_log Event IDs reload (#14799)', () => {
     expect(input.value).toBe('4625,');
   });
 });
+
+describe('MonitorConditionFields event_log Event IDs validation message (#14799)', () => {
+  it.each(['abc', '4625 4740', '-1', '70000'])('explains why %s is rejected', (text) => {
+    render(<Host />);
+    fireEvent.change(screen.getByTestId('condition-field-eventIds'), { target: { value: text } });
+    expect(screen.getByTestId('condition-field-eventIds-error').textContent).toContain('65535');
+  });
+
+  it('shows no message for a valid list', () => {
+    render(<Host />);
+    fireEvent.change(screen.getByTestId('condition-field-eventIds'), { target: { value: '4625, 4740' } });
+    expect(screen.queryByTestId('condition-field-eventIds-error')).toBeNull();
+  });
+});

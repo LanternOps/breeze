@@ -283,6 +283,7 @@
     "messagePattern": "El mensaje coincide con",
     "eventIds": "ID de evento de Windows",
     "eventIdsHint": "Opcional. Separados por comas, por ejemplo 4625, 4740. Solo se cuentan los eventos de Windows con estos ID; déjelo vacío para contar todos los eventos.",
+    "eventIdsInvalid": "Ingrese números enteros del 0 al 65535, separados por comas.",
     "countThreshold": "Ocurrencias",
     "windowMinutes": "Dentro de (minutos)",
     "serviceName": "Nombre del servicio",

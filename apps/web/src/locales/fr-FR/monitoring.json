@@ -283,6 +283,7 @@
     "messagePattern": "Le message correspond à",
     "eventIds": "ID d'événement Windows",
     "eventIdsHint": "Facultatif. Séparés par des virgules, par exemple 4625, 4740. Seuls les événements Windows ayant ces ID sont comptés ; laissez vide pour compter tous les événements.",
+    "eventIdsInvalid": "Saisissez des nombres entiers de 0 à 65535, séparés par des virgules.",
     "countThreshold": "Occurrences",
     "windowMinutes": "Dans un délai de (minutes)",
     "serviceName": "Nom du service",

@@ -283,6 +283,7 @@
     "messagePattern": "Mesaj eşleşmesi",
     "eventIds": "Windows olay kimlikleri",
     "eventIdsHint": "İsteğe bağlı. Virgülle ayrılmış, örneğin 4625, 4740. Yalnızca bu kimliklere sahip Windows olayları sayılır; tüm olayları saymak için boş bırakın.",
+    "eventIdsInvalid": "0 ile 65535 arasında, virgülle ayrılmış tam sayılar girin.",
     "countThreshold": "Olaylar",
     "windowMinutes": "Şu süre içinde (dakika)",
     "serviceName": "Servis adı",
