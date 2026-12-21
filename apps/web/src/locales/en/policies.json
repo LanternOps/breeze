@@ -2061,7 +2061,12 @@
         "not_running": "Not running",
         "service_unverified": "Service unverified",
         "serviceTitle": "Service: {{name}}"
-      }
+      },
+      "uninstallStatusPending": "Uninstall queued",
+      "uninstallStatusInProgress": "Uninstalling…",
+      "uninstallStatusCompleted": "Uninstalled",
+      "uninstallStatusFailed": "Uninstall failed",
+      "uninstallStatusGaveUp": "Gave up after 5 attempts"
     },
     "deploymentList": {
       "running": "Running",
@@ -2716,7 +2721,36 @@
       "notQueued_one": "{{count}} of the confirmed devices was not queued: it was skipped, could not be queued, or no longer has the application.",
       "notQueued_other": "{{count}} of the confirmed devices were not queued: they were skipped, could not be queued, or no longer have the application.",
       "queuedNone": "Nothing was queued: the confirmed devices were skipped, could not be queued, or no longer have the application.",
-      "showDevices": "Show devices"
+      "showDevices": "Show devices",
+      "column": "Removal",
+      "status": {
+        "queued": "Queued",
+        "waiting": "Waiting for device",
+        "running": "Removing",
+        "uninstalled": "Uninstalled, waiting for inventory",
+        "removed": "Removed",
+        "still_present": "Still present",
+        "failed": "Failed",
+        "expired": "Expired",
+        "cancelled": "Cancelled",
+        "skipped": "Skipped"
+      },
+      "hints": {
+        "noSilentUninstaller": "No silent uninstaller: remove it by hand or with a script",
+        "accessDenied": "Access was denied on the device",
+        "unsupported": "This device's operating system cannot remove it this way",
+        "stillPresent": "The uninstaller ran but the application is still installed",
+        "timedOut": "The uninstaller did not finish in time",
+        "notFound": "The device did not find the application",
+        "deviceLeft": "The device is no longer in this organization",
+        "expired": "The device did not check in before the command expired"
+      },
+      "stop": "Stop removal",
+      "stopTitle": "Stop removing \"{{name}}\"?",
+      "stopMessage": "Uninstalls no device has picked up yet are cancelled. A device that is already running the uninstall finishes it.",
+      "stopped_one": "Removal stopped: {{count}} uninstall cancelled.",
+      "stopped_other": "Removal stopped: {{count}} uninstalls cancelled.",
+      "stopFailed": "Could not stop the removal"
     }
   }
 }

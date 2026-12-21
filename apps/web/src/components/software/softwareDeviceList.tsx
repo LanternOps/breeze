@@ -11,6 +11,7 @@ import { parseListHash, writeListHash } from '../shared/list/useListHashState';
 import type { ListColumn } from '../shared/list/types';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import type { DeviceAction } from '../devices/list/deviceActions';
+import { SOFTWARE_REMOVAL_COLUMN_ID } from './removal/removalColumn';
 
 /** Preference key of the drawer's list. */
 export const SOFTWARE_APP_DEVICES_LIST_ID = 'software.app-devices';
@@ -23,11 +24,30 @@ export const SOFTWARE_APP_DEVICES_DEFAULT_COLUMNS: readonly string[] = [
   'organization',
   'status',
   SOFTWARE_VERSION_COLUMN_ID,
+  SOFTWARE_REMOVAL_COLUMN_ID,
   'lastSeen',
 ];
 
-/** Page actions the drawer adds to the standard set. Mass uninstall (#8959) fills this slot. */
-export const SOFTWARE_APP_DEVICES_PAGE_ACTIONS: DeviceAction[] = [];
+/**
+ * Page actions the drawer adds to the standard set: Remove from devices
+ * (`software-remove`, #8959) on the row menu and the bulk bar. The list gives a
+ * page-only bulk action id its permission (`devices.execute`), limits and the
+ * "all matching" resolution; `onRemove` gets the ticked row ids.
+ */
+export function softwareAppDevicesPageActions(onRemove: (rowIds: string[]) => void): DeviceAction[] {
+  const agentOnly = () => ({ reason: i18n.t('devices:deviceList.agentOnlyBulkAction') });
+  return [{
+    id: 'software-remove',
+    label: i18n.t('policies:software.removal.action'),
+    appliesTo: (row) => (row.class === 'agent' ? true : agentOnly()),
+    appliesToFacts: (facts) => (facts.class === 'agent' ? true : agentOnly()),
+    visibleFor: (row) => row.class === 'agent',
+    surfaces: ['row', 'bulk'],
+    run: async (targets) => {
+      if (targets.mode === 'ids' && targets.ids.length > 0) onRemove(targets.ids);
+    },
+  }];
+}
 
 /** The projection request for one application; an absent vendor matches only installations that report none. */
 export function softwareInclude(name: string, vendor: string | null | undefined) {

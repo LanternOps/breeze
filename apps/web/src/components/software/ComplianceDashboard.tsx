@@ -119,6 +119,28 @@ const installStatusLabelKeys: Record<string, string> = {
   skipped: "policies:software.complianceDashboard.installStatusSkipped",
 };
 
+// #14640: the automatic uninstall's status (`remediation_status`), which
+// ends at 'gave_up' after 5 consecutive attempts. An unknown value shows as stored.
+function uninstallStatusLabel(status: string | undefined): string {
+  switch (status) {
+    case undefined:
+    case "none":
+      return i18n.t("policies:software.complianceDashboard.none");
+    case "pending":
+      return i18n.t("policies:software.complianceDashboard.uninstallStatusPending");
+    case "in_progress":
+      return i18n.t("policies:software.complianceDashboard.uninstallStatusInProgress");
+    case "completed":
+      return i18n.t("policies:software.complianceDashboard.uninstallStatusCompleted");
+    case "failed":
+      return i18n.t("policies:software.complianceDashboard.uninstallStatusFailed");
+    case "gave_up":
+      return i18n.t("policies:software.complianceDashboard.uninstallStatusGaveUp");
+    default:
+      return status;
+  }
+}
+
 const installStatusBadgeStyles: Record<string, string> = {
   pending: "bg-blue-100 text-blue-700",
   in_progress: "bg-blue-100 text-blue-700",
@@ -1039,9 +1061,7 @@ export default function ComplianceDashboard({
               </div>
               <div className="text-xs text-muted-foreground">
                 {i18n.t("policies:software.complianceDashboard.remediation", {
-                  value:
-                    row.compliance.remediationStatus ??
-                    i18n.t("policies:software.complianceDashboard.none"),
+                  value: uninstallStatusLabel(row.compliance.remediationStatus),
                 })}
               </div>
               {row.compliance.installRemediationStatus &&
