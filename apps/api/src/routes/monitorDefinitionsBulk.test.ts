@@ -13,8 +13,10 @@ import { MONITOR_BULK_MAX } from '@breeze/shared';
  * real, over a passthrough DB context.
  */
 
-const { gate, setEnabledMock, deleteMock, getMock, auditMock } = vi.hoisted(() => ({
-  gate: { permitted: true, mfa: true, auth: {} as Record<string, unknown> },
+const { gate, setEnabledMock, deleteMock, getMock, auditMock, dbContext } = vi.hoisted(() => ({
+  gate: { permitted: true, mfa: true, auth: {} as Record<string, unknown>, permissionRuns: 0, mfaRuns: 0 },
+  // Each item's transaction; a test makes it fail after the callback resolved (a commit failure).
+  dbContext: { failCommitFor: null as ((call: number) => boolean) | null, calls: 0 },
   setEnabledMock: vi.fn(),
   deleteMock: vi.fn(),
   getMock: vi.fn(),
@@ -26,19 +28,26 @@ vi.mock('../middleware/auth', () => ({
     c.set('auth', gate.auth);
     return next();
   }),
-  requirePermission: vi.fn((resource: string, action: string) => async (c: any, next: any) => (
-    gate.permitted && resource === 'alerts' && action === 'write'
+  requirePermission: vi.fn((resource: string, action: string) => async (c: any, next: any) => {
+    gate.permissionRuns += 1;
+    return gate.permitted && resource === 'alerts' && action === 'write'
       ? next()
-      : c.json({ error: 'Permission denied' }, 403)
-  )),
-  requireMfa: vi.fn(() => async (c: any, next: any) => (
-    gate.mfa ? next() : c.json({ error: 'MFA required' }, 403)
-  )),
+      : c.json({ error: 'Permission denied' }, 403);
+  }),
+  requireMfa: vi.fn(() => async (c: any, next: any) => {
+    gate.mfaRuns += 1;
+    return gate.mfa ? next() : c.json({ error: 'MFA required' }, 403);
+  }),
   dbAccessContextFromAuth: vi.fn(() => ({ scope: 'organization' })),
 }));
 
 vi.mock('../db', () => ({
-  withDbAccessContext: (_ctx: unknown, fn: () => unknown) => fn(),
+  withDbAccessContext: async (_ctx: unknown, fn: () => unknown) => {
+    const call = ++dbContext.calls;
+    const value = await fn();
+    if (dbContext.failCommitFor?.(call)) throw new Error('could not serialize access');
+    return value;
+  },
   runOutsideDbContext: (fn: () => unknown) => fn(),
 }));
 
@@ -97,6 +106,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   gate.permitted = true;
   gate.mfa = true;
+  gate.permissionRuns = 0;
+  gate.mfaRuns = 0;
+  dbContext.failCommitFor = null;
+  dbContext.calls = 0;
   gate.auth = { scope: 'organization', orgId: ORG, user: { id: 'user-1' } };
   setEnabledMock.mockImplementation(async (id: string, enabled: boolean) => ({
     monitor: monitor(id, { enabled }),
@@ -148,10 +161,13 @@ describe('request-level gates, in the row routes\' order, answered once', () => 
     expect(setEnabledMock).not.toHaveBeenCalled();
   });
 
-  it('the permission and the gates run once for a batch of three', async () => {
+  it('the permission and MFA gates run once for a batch of three, each monitor once', async () => {
     const body = await okBody(await post({ action: 'disable', ids: [M1, M2, M3] }));
     expect(body.total).toBe(3);
     expect(vi.mocked(requirePermission).mock.calls).toEqual([['alerts', 'write']]);
+    expect(gate.permissionRuns).toBe(1);
+    expect(gate.mfaRuns).toBe(1);
+    expect(setEnabledMock).toHaveBeenCalledTimes(3);
   });
 
   it('a body that fails the schema is 400 and nothing is written', async () => {
@@ -245,7 +261,32 @@ describe('enable and disable', () => {
       results: [{ id: M1, outcome: 'failed' }, { id: M2, outcome: 'succeeded' }],
     });
     expect(body.results[0]).not.toHaveProperty('code');
+    expect(auditMock).toHaveBeenCalledTimes(1);
+    expect(auditMock.mock.calls[0]![1]).toMatchObject({ resourceId: M2 });
     spy.mockRestore();
+  });
+
+  it('a monitor whose transaction fails to commit is failed and not audited; the next one is', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    for (const action of ['enable', 'delete'] as const) {
+      auditMock.mockClear();
+      dbContext.calls = 0;
+      dbContext.failCommitFor = (call) => call === 1;
+      setEnabledMock.mockImplementation(async (id: string, enabled: boolean) => ({ monitor: monitor(id, { enabled }), changed: true }));
+
+      const body = await okBody(await post({ action, ids: [M1, M2] }));
+      expect(body.results, action).toEqual([{ id: M1, outcome: 'failed' }, { id: M2, outcome: 'succeeded' }]);
+      expect(auditMock, action).toHaveBeenCalledTimes(1);
+      expect(auditMock.mock.calls[0]![1], action).toMatchObject({ resourceId: M2 });
+    }
+    spy.mockRestore();
+  });
+
+  it('one monitor written in two letter cases is one monitor, answered in lower case', async () => {
+    const body = await okBody(await post({ action: 'enable', ids: [M1, M1.toUpperCase()] }));
+    expect(body.total).toBe(1);
+    expect(body.results).toEqual([{ id: M1, outcome: 'succeeded' }]);
+    expect(setEnabledMock).toHaveBeenCalledTimes(1);
   });
 
   it('a duplicated id is one monitor', async () => {

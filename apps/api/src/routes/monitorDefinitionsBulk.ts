@@ -53,7 +53,8 @@ export type MonitorBulkResult = BulkItemsResult<string, MonitorBulkCode>;
 
 export const monitorDefinitionBulkSchema = z.object({
   action: z.enum(['enable', 'disable', 'delete']),
-  ids: z.array(z.string().uuid()).min(1).max(MONITOR_BULK_MAX),
+  // Lower-cased so one monitor written in two letter cases is folded to one item.
+  ids: z.array(z.string().uuid().transform((id) => id.toLowerCase())).min(1).max(MONITOR_BULK_MAX),
 }).strict();
 
 async function readJsonBody(c: Context): Promise<unknown> {

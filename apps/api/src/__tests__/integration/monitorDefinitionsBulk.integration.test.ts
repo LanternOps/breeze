@@ -29,7 +29,7 @@ import {
   grantRolePermissions,
   setupTestEnvironment,
 } from './db-utils';
-import { monitorDefinitions, organizationUsers, partnerUsers } from '../../db/schema';
+import { auditLogs, monitorDefinitions, organizationUsers, partnerUsers } from '../../db/schema';
 import { monitorDefinitionRoutes } from '../../routes/monitorDefinitions';
 import type { MonitorBulkResult } from '../../routes/monitorDefinitionsBulk';
 import { createAccessToken } from '../../services/jwt';
@@ -82,6 +82,20 @@ async function stored(ids: string[]): Promise<Map<string, boolean>> {
     .from(monitorDefinitions)
     .where(inArray(monitorDefinitions.id, ids));
   return new Map(rows.map((r) => [r.id, r.enabled]));
+}
+
+/** Audit rows for these monitors; the audit write is fire-and-forget, so poll briefly. */
+async function auditRowsFor(ids: string[], expected: number) {
+  const read = () => getTestDb()
+    .select({ action: auditLogs.action, resourceId: auditLogs.resourceId, orgId: auditLogs.orgId, details: auditLogs.details })
+    .from(auditLogs)
+    .where(inArray(auditLogs.resourceId, ids));
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const rows = await read();
+    if (rows.length >= expected) return rows;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return read();
 }
 
 /** An organization-scope user in an existing organization, with alerts read + write and an MFA session. */
@@ -252,5 +266,59 @@ describe('POST /monitor-definitions/bulk on real Postgres', () => {
 
     const again = await bulk(f.p1.token, { action: 'disable', ids: [a, b] });
     expect(again).toMatchObject({ succeeded: 0, unchanged: 2, skipped: 0, failed: 0 });
+  });
+
+  it('enable writes and recompiles org-owned and partner-wide monitors; a re-run is unchanged; an org token is refused on a disabled partner-wide one', async () => {
+    const f = await seedTenancy();
+    const offOrg = await seedMonitor({ orgId: f.orgA }, { enabled: false });
+    const offWide = await seedMonitor({ partnerId: f.partner1 }, { enabled: false });
+    const orgUser = await orgUserToken(f.partner1, f.orgA);
+
+    const refused = await bulk(orgUser.token, { action: 'enable', ids: [offWide] });
+    expect(refused.results).toEqual([{ id: offWide, outcome: 'skipped', code: 'OWNERSHIP_FORBIDDEN' }]);
+    expect((await stored([offWide])).get(offWide)).toBe(false);
+
+    const first = await bulk(f.p1.token, { action: 'enable', ids: [offOrg, offWide] });
+    expect(first.results).toEqual([{ id: offOrg, outcome: 'succeeded' }, { id: offWide, outcome: 'succeeded' }]);
+    const rows = await getTestDb()
+      .select({ id: monitorDefinitions.id, enabled: monitorDefinitions.enabled, rule: monitorDefinitions.compiledAlertRuleId })
+      .from(monitorDefinitions)
+      .where(inArray(monitorDefinitions.id, [offOrg, offWide]));
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row.enabled).toBe(true);
+      expect(row.rule, 'compiled on the PATCH write path').not.toBeNull();
+    }
+
+    const again = await bulk(f.p1.token, { action: 'enable', ids: [offOrg, offWide] });
+    expect(again).toMatchObject({ succeeded: 0, unchanged: 2, skipped: 0, failed: 0 });
+  });
+
+  it('a partner-wide and an org monitor deleted together: both gone, one monitor.delete audit each with the response batchId', async () => {
+    const f = await seedTenancy();
+    const { a, p1Wide } = f.monitors;
+
+    const body = await bulk(f.p1.token, { action: 'delete', ids: [p1Wide, a] });
+    expect(body.results).toEqual([{ id: p1Wide, outcome: 'succeeded' }, { id: a, outcome: 'succeeded' }]);
+    expect((await stored([a, p1Wide])).size).toBe(0);
+
+    const audits = await auditRowsFor([a, p1Wide], 2);
+    expect(audits.map((row) => ({ ...row, details: { batchId: (row.details as { batchId?: string }).batchId } }))
+      .sort((x, y) => String(x.resourceId).localeCompare(String(y.resourceId))))
+      .toEqual([
+        { action: 'monitor.delete', resourceId: a, orgId: f.orgA, details: { batchId: body.batchId } },
+        { action: 'monitor.delete', resourceId: p1Wide, orgId: null, details: { batchId: body.batchId } },
+      ].sort((x, y) => x.resourceId.localeCompare(y.resourceId)));
+  });
+
+  it('without alerts.write, or without an MFA session, the real middleware refuses and nothing changes', async () => {
+    const readOnly = await setupTestEnvironment({ scope: 'partner', rolePermissions: [{ resource: 'alerts', action: 'read' }], sessionWithSecondFactor: true });
+    const noMfa = await setupTestEnvironment({ scope: 'partner', rolePermissions: ALERTS_READ_WRITE, sessionWithSecondFactor: false });
+    const ro = await seedMonitor({ orgId: readOnly.organization.id as string });
+    const nm = await seedMonitor({ orgId: noMfa.organization.id as string });
+
+    expect((await bulkResponse(readOnly.token, { action: 'disable', ids: [ro] })).status).toBe(403);
+    expect((await bulkResponse(noMfa.token, { action: 'disable', ids: [nm] })).status).toBe(403);
+    expect(Object.fromEntries(await stored([ro, nm]))).toEqual({ [ro]: true, [nm]: true });
   });
 });
