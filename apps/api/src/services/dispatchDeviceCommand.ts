@@ -50,7 +50,7 @@ import { deviceTenantAcceptsCommand, TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } f
 import { decryptCommandForDelivery, toAgentCommandFrame } from './sensitiveCommandPayload';
 
 import { isOperatorRestartType, type AiOriginRef, type RestartBitLockerChoice } from '@breeze/shared';
-import { isProtectedSoftwareUninstall, PROTECTED_SOFTWARE_TITLE_MESSAGE } from './softwareProtectedTitles';
+import { assertNotProtectedSoftwareUninstall } from './softwareProtectedTitles';
 
 export type DispatchDeviceCommandInput = {
   deviceId: string;
@@ -132,8 +132,6 @@ export type DispatchDeviceCommandResult =
         | 'device_pending_assignment'
         /** The device's organization or partner is not active: removal and teardown only. */
         | 'tenant_inactive'
-        /** #8959: an uninstall of the Breeze agent or Breeze Assist. */
-        | 'protected_software_title'
         | 'trust_denied'
         | 'backup_helper_update_required'
         /** #12321: the payload carries the server-only BitLocker-suspend key. */
@@ -268,11 +266,10 @@ async function prepareDeviceCommand(
   if (input.bitLockerChoice !== undefined && (input.aiOrigin || !isOperatorRestartType(input.type))) {
     return { ok: false, code: 'bitlocker_choice_not_applicable', error: BITLOCKER_CHOICE_NOT_APPLICABLE_MESSAGE };
   }
-  // #8959: no caller may uninstall the Breeze agent or Breeze Assist. Refused
-  // before the device read, as the answer does not depend on the device.
-  if (isProtectedSoftwareUninstall(input.type, input.payload)) {
-    return { ok: false, code: 'protected_software_title', error: PROTECTED_SOFTWARE_TITLE_MESSAGE };
-  }
+  // #8959: no caller may uninstall the Breeze agent or Breeze Assist. Thrown
+  // before the device read; queueCommandForExecution answers it as an error
+  // first, and queueCommand below refuses it again.
+  assertNotProtectedSoftwareUninstall(input.type, input.payload);
   const [device] = await db.select().from(devices).where(eq(devices.id, input.deviceId)).limit(1);
   if (!device) return { ok: false, code: 'device_not_found', error: 'Device not found' };
 

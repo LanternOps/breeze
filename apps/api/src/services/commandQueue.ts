@@ -133,7 +133,11 @@ import {
 } from './scriptRequesterAuthority';
 import { RESULT_PROCESSING_FAILED_RESULT_STATUS } from './commandResultAcceptance';
 import { reportDeviceCommand } from './deviceCommandReports';
-import { assertNotProtectedSoftwareUninstall } from './softwareProtectedTitles';
+import {
+  assertNotProtectedSoftwareUninstall,
+  isProtectedSoftwareUninstall,
+  PROTECTED_SOFTWARE_TITLE_MESSAGE,
+} from './softwareProtectedTitles';
 
 export interface CommandPayload {
   [key: string]: unknown;
@@ -1257,6 +1261,8 @@ export async function queueCommandForExecution(
     deferDelivery?: boolean;
   } = {}
 ): Promise<QueueCommandForExecutionResult> {
+  // #8959: answered as an error, like the refusals made outside the seam.
+  if (isProtectedSoftwareUninstall(type, payload)) return { error: PROTECTED_SOFTWARE_TITLE_MESSAGE };
   const res = await dispatchDeviceCommand({
     deviceId,
     type,
@@ -1280,6 +1286,7 @@ export async function queueCommandForExecutionWithSystemPrecheck(
   payload: CommandPayload = {},
   options: NonNullable<Parameters<typeof queueCommandForExecution>[3]> & { expectedOrgId: string },
 ): Promise<QueueCommandForExecutionResult> {
+  if (isProtectedSoftwareUninstall(type, payload)) return { error: PROTECTED_SOFTWARE_TITLE_MESSAGE };
   const res = await dispatchDeviceCommandWithSystemPrecheck({ deviceId, type, payload, ...options });
   return toQueueCommandForExecutionResult(res);
 }

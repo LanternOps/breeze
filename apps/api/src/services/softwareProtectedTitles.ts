@@ -2,9 +2,9 @@
  * Software titles no uninstall may target (#8959): the Breeze agent, which
  * would carry out the removal, and Breeze Assist. Refused for every caller at
  * every place a `software_uninstall` row is written (queueCommand,
- * executeCommand, insertQueuedCommandInTransaction, and the dispatch seam's
- * prepareDeviceCommand, which answers with the `protected_software_title`
- * refusal), so the one-device route, the removal run, the
+ * executeCommand, insertQueuedCommandInTransaction and the dispatch seam
+ * throw ProtectedSoftwareUninstallError; queueCommandForExecution answers
+ * `{ error }` first), so the one-device route, the removal run, the
  * manage_device_software AI tool, the software policy worker and any later
  * caller inherit it. The routes and the AI tool also check up front, to answer
  * with SOFTWARE_REMOVAL_PROTECTED_TITLE before any read.

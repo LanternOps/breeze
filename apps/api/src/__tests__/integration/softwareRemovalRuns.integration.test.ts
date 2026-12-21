@@ -21,7 +21,8 @@ import {
 import { softwareInventoryRoutes } from '../../routes/softwareInventory';
 import { softwareInventoryRemovalRoutes } from '../../routes/softwareInventoryRemoval';
 import { clearPermissionCache } from '../../services/permissions';
-import { queueCommand, queueCommandForExecution } from '../../services/commandQueue';
+import { executeCommand, queueCommand, queueCommandForExecution } from '../../services/commandQueue';
+import { dispatchDeviceCommand } from '../../services/dispatchDeviceCommand';
 import { insertQueuedCommandInTransaction } from '../../services/commandQueueInsert';
 import { PROTECTED_SOFTWARE_TITLE_MESSAGE, ProtectedSoftwareUninstallError } from '../../services/softwareProtectedTitles';
 import { PROTECTED_SOFTWARE_TITLE_SAMPLES } from '../protectedSoftwareTitles.fixture';
@@ -733,14 +734,32 @@ describe('protected titles at the command queue (real Postgres)', () => {
     expect(await uninstallCommands([deviceId])).toHaveLength(0);
   });
 
-  it('queueCommandForExecution (routes and removal runs) refuses with its own code', async () => {
+  it('queueCommandForExecution (routes and removal runs) answers with the same message and writes no row', async () => {
     const { deviceId } = await seedDevice();
     for (const name of PROTECTED_SOFTWARE_TITLE_SAMPLES) {
       const result = await withSystemDbAccessContext(() =>
         queueCommandForExecution(deviceId, 'software_uninstall', { name, source: 'software_inventory' }));
-      expect(result, name).toMatchObject({ refusal: 'protected_software_title', error: PROTECTED_SOFTWARE_TITLE_MESSAGE });
+      expect(result, name).toEqual({ error: PROTECTED_SOFTWARE_TITLE_MESSAGE });
       expect(result.command).toBeUndefined();
     }
+    expect(await uninstallCommands([deviceId])).toHaveLength(0);
+  });
+
+  it('dispatchDeviceCommand (the seam under queueCommandForExecution) refuses before writing a row', async () => {
+    const { deviceId } = await seedDevice();
+    const error = await withSystemDbAccessContext(() =>
+      dispatchDeviceCommand({ deviceId, type: 'software_uninstall', payload: { name: 'Breeze Assist' } }))
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ProtectedSoftwareUninstallError);
+    expect(await uninstallCommands([deviceId])).toHaveLength(0);
+  });
+
+  it('executeCommand refuses before writing a row', async () => {
+    const { deviceId } = await seedDevice();
+    const error = await withSystemDbAccessContext(() =>
+      executeCommand(deviceId, 'software_uninstall', { name: 'Breeze Agent' }))
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ProtectedSoftwareUninstallError);
     expect(await uninstallCommands([deviceId])).toHaveLength(0);
   });
 
