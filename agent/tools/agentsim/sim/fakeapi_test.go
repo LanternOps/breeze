@@ -54,6 +54,9 @@ type fakeAPI struct {
 	nextCommand  int
 	// holdHeartbeat, when set, blocks every heartbeat until it is closed.
 	holdHeartbeat chan struct{}
+	// The row a command with no result reads as; "" = sent.
+	unansweredStatus   string
+	unansweredTimedOut bool
 	// /metrics/scrape: 401 unless "Bearer scrapeToken", else scrapeBody.
 	scrapeToken, scrapeBody string
 }
@@ -134,6 +137,8 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"tokens": map[string]string{"accessToken": "admin-jwt"}})
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/v1/devices/"):
+		f.commandRow(w, r)
 	case strings.HasPrefix(route, "POST /devices/"):
 		f.dispatch(w, r)
 	case route == RouteCrawlConfig:
@@ -467,3 +472,30 @@ func (f *fakeAPI) failCodeOrDefault() string {
 }
 
 func (f *fakeAPI) setFailCode(code string) { f.mu.Lock(); f.failCode = code; f.mu.Unlock() }
+
+// commandRow is GET /devices/:id/commands/:commandId.
+func (f *fakeAPI) commandRow(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Authorization") != "Bearer admin-jwt" {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	status, result := "completed", map[string]any{"status": "completed"}
+	if f.results[pathSegment(r.URL.Path, 5)] == "" {
+		status, result = f.unansweredStatus, nil
+		if status == "" {
+			status = "sent"
+		}
+		if f.unansweredTimedOut {
+			result = map[string]any{"status": "timeout", "timedOutBy": "server"}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"status": status, "result": result}})
+}
+
+func (f *fakeAPI) setUnansweredRow(status string, timedOut bool) {
+	f.mu.Lock()
+	f.unansweredStatus, f.unansweredTimedOut = status, timedOut
+	f.mu.Unlock()
+}

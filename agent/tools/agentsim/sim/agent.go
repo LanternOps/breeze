@@ -491,9 +491,16 @@ func (a *Agent) crawlConfigLoop(ctx context.Context) {
 
 // enqueue de-duplicates by command id (a command can arrive over both paths).
 func (a *Agent) enqueue(cmd agentws.Command, via string) {
+	ledger, deviceID := a.rec.Ledger(), a.identity().DeviceID
+	if a.fault(a.cfg.Faults.DropCommand) {
+		ledger.commandDropped(cmd.ID, deviceID)
+		return
+	}
+	ledger.Delivered(cmd.ID, deviceID)
+	// seenMu also covers the queue send, so a restart cannot fall between them.
 	a.seenMu.Lock()
+	defer a.seenMu.Unlock()
 	if _, dup := a.seen[cmd.ID]; dup {
-		a.seenMu.Unlock()
 		a.rec.CommandDuplicate()
 		return
 	}
@@ -501,10 +508,10 @@ func (a *Agent) enqueue(cmd agentws.Command, via string) {
 		a.seen = map[string]struct{}{}
 	}
 	a.seen[cmd.ID] = struct{}{}
-	a.seenMu.Unlock()
 	a.rec.CommandReceived(via)
 	select {
 	case a.commands <- cmd:
+		ledger.Accepted(cmd.ID)
 	default:
 		a.rec.CommandDropped()
 	}
@@ -516,9 +523,16 @@ func (a *Agent) commandWorker(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case cmd := <-a.commands:
+			a.rec.Ledger().ExecutionStarted(cmd.ID)
 			if !sleepCtx(ctx, a.cfg.CommandDelay) {
 				return
 			}
+			if a.fault(a.cfg.Faults.Kill) {
+				a.rec.Ledger().killed()
+				a.restart()
+				continue
+			}
+			a.rec.Ledger().ExecutionFinished(cmd.ID)
 			a.reply(ctx, cmd)
 		}
 	}
@@ -527,6 +541,10 @@ func (a *Agent) commandWorker(ctx context.Context) {
 // reply answers over the socket when connected, else over HTTP — the
 // fallback heartbeat.go processCommand uses without a socket.
 func (a *Agent) reply(ctx context.Context, cmd agentws.Command) {
+	if a.fault(a.cfg.Faults.DropResult) {
+		a.rec.Ledger().resultDropped()
+		return
+	}
 	if a.ws != nil && a.ws.Connected() {
 		err := a.ws.SendResult(agentws.CommandResult{CommandID: cmd.ID, Status: "completed", ExitCode: 0, Stdout: "agentsim"})
 		if err == nil {

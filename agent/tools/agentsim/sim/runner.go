@@ -95,12 +95,18 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		devices deviceList
 	)
 	sem := make(chan struct{}, cfg.EnrollConcurrency)
-	if cfg.Commander.PerMinute > 0 {
+	var commander *Commander
+	if cfg.Commander.Email != "" && cfg.Commander.Password != "" {
 		jar, _ := cookiejar.New(nil) // the login's auth-binding handshake needs the cookie back
-		cmd := &Commander{ServerURL: cfg.ServerURL, Cfg: cfg.Commander, Client: &http.Client{Timeout: cfg.RequestTimeout, Jar: jar},
+		commander = &Commander{ServerURL: cfg.ServerURL, Cfg: cfg.Commander, Client: &http.Client{Timeout: cfg.RequestTimeout, Jar: jar},
 			Rec: rec, DeviceIDs: devices.snapshot}
+	}
+	if commander != nil && cfg.Commander.PerMinute > 0 {
+		drain := min(cfg.LedgerDrain, cfg.Duration/10)
+		cmdCtx, cmdCancel := context.WithDeadline(runCtx, start.Add(cfg.Duration-drain))
+		defer cmdCancel()
 		wg.Add(1)
-		go func() { defer wg.Done(); _ = cmd.Run(runCtx) }()
+		go func() { defer wg.Done(); _ = commander.Run(cmdCtx) }()
 	}
 	hub := newSocketHub()
 	if cfg.Storm != nil || cfg.Timeline {
@@ -200,7 +206,25 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 			stormIn.Samples, stormIn.URL, stormIn.Sampled = samp.Samples(), samp.URL, true
 		}
 	}
+	var joinErr error
+	if commander != nil {
+		// ctx, not runCtx, which has expired. After Ctrl-C the rows are still
+		// read once, without waiting.
+		joinCtx, wait := ctx, cfg.LedgerWait
+		if ctx.Err() != nil {
+			var cancelJoin context.CancelFunc
+			joinCtx, cancelJoin = context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+			defer cancelJoin()
+			wait = 0
+		}
+		if len(rec.Ledger().joinTargets(true)) > 0 {
+			joinErr = commander.joinRows(joinCtx, rec.Ledger(), wait)
+		}
+	}
 	report := BuildReport(rec, cfg, ended, int(started.Load()), stormIn)
+	if joinErr != nil && report.Ledger != nil {
+		report.Ledger.JoinError = joinErr.Error()
+	}
 	if err := WriteReport(cfg.ReportPath, report); err != nil {
 		return report, fmt.Errorf("write report: %w", err)
 	}

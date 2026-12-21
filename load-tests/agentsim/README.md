@@ -61,6 +61,43 @@ Re-runs reuse `$AGENTSIM_STORE`; only missing indices enroll. After
 `pnpm wt-stack down && up` the stored tokens are stale: each agent gets one 401,
 re-enrolls under a fresh hostname, and carries on (`agents.reenrolled`).
 
+## Execution ledger and command faults
+
+Every run that sees a command adds a `ledger` section to the report: per command
+id, how often it reached an agent (`deliveries`) and how often it ran
+(`executions`). With `--admin-email`/`--admin-password` the run also reads each
+command row from the admin API after it ends, and classifies it.
+
+| Field | Meaning |
+|---|---|
+| `duplicateExecutions` | Ids that ran more than once. Must be 0 |
+| `transportDuplicates` | Ids delivered more often than they ran: the transport repeated, the agent did not |
+| `losses.neverAccepted`, `losses.resultLost` | Rows the server timed out although the agent never accepted the command, or finished it. Their sum is `lostCommands` |
+| `losses.uncertain` | Rows timed out after acceptance with no finished execution. Neither lost nor a pass |
+| `open` | The same split for rows still `sent` when the run read them. Not yet a loss, not a pass either |
+| `rows.pendingAtRunEnd` | Rows nobody had claimed when the agents stopped. Excluded from losses |
+| `rows.notFound`, `rows.unreadable`, `joinError` | What could not be joined. `notFound` includes rowless command types |
+
+`lostCommands`, `losses` and `open` are absent when no row was read: not
+measured is not zero.
+
+The server times a lost command out long after a short run ends. Pass
+`--ledger-wait 35m` (longer than the command type's timeout) to keep re-reading
+the rows that are still `sent`. The commander stops queueing `--ledger-drain`
+(30 s, at most a tenth of the run) before the end so the last commands finish.
+
+Faults, each a fraction from 0 to 1:
+
+| Flag | Effect |
+|---|---|
+| `--fault-drop-command` | The server wrote the command; the agent never receives it |
+| `--fault-drop-result` | The agent ran the command; its result never reaches the server |
+| `--fault-kill` | The agent restarts between acceptance and result: queue and dedupe set are forgotten and the socket drops |
+
+The simulated kill is harsher than today's agent in one way: a real agent
+journals the running command and reports it interrupted after the restart, the
+simulator does not. Read `uncertain` from a kill run as an upper bound.
+
 ## Admission-control acceptance (W08)
 
 Spec W1c: under a storm, p95 heartbeat ≤ 1 s and the pool never below 80 % of

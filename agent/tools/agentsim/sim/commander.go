@@ -39,14 +39,18 @@ func (c *Commander) Run(ctx context.Context) error {
 		}
 		deviceID := ids[next%len(ids)]
 		next++
-		status, err := c.dispatch(ctx, token, deviceID)
+		status, commandID, err := c.dispatch(ctx, token, deviceID)
 		if err == nil && status == http.StatusUnauthorized { // access token expired
 			if token, err = c.login(ctx); err != nil {
 				return err
 			}
-			status, err = c.dispatch(ctx, token, deviceID)
+			status, commandID, err = c.dispatch(ctx, token, deviceID)
 		}
-		c.Rec.CommandDispatched(err == nil && status == http.StatusCreated)
+		ok := err == nil && status == http.StatusCreated
+		if ok && commandID != "" {
+			c.Rec.Ledger().Dispatched(commandID, deviceID)
+		}
+		c.Rec.CommandDispatched(ok)
 	}
 }
 
@@ -87,19 +91,23 @@ func (c *Commander) login(ctx context.Context) (string, error) {
 	return out.Tokens.AccessToken, nil
 }
 
-func (c *Commander) dispatch(ctx context.Context, token, deviceID string) (int, error) {
+func (c *Commander) dispatch(ctx context.Context, token, deviceID string) (int, string, error) {
 	body, _ := json.Marshal(map[string]string{"type": c.Cfg.CommandType})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.ServerURL+"/api/v1/devices/"+deviceID+"/commands", bytes.NewReader(body))
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := c.Client.Do(req)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
+	var out struct {
+		ID string `json:"id"`
+	}
+	_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out) // no id: joined only if delivered
 	_, _ = io.Copy(io.Discard, resp.Body)
 	_ = resp.Body.Close()
-	return resp.StatusCode, nil
+	return resp.StatusCode, out.ID, nil
 }
