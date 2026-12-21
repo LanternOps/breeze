@@ -238,6 +238,15 @@ type Config struct {
 	// Retry-After honoured. Agents older than #9145 are not modelled.
 	PreW09Fraction float64
 
+	// Faults are injected command, result and process faults (faults.go).
+	Faults Faults
+	// LedgerDrain: the commander stops this long before the run ends (capped at
+	// a tenth of the run), so the last commands can finish.
+	LedgerDrain time.Duration
+	// LedgerWait: after the run, keep re-reading rows still sent for up to this
+	// long, so the server's timeouts can end them.
+	LedgerWait time.Duration
+
 	wsPaceScale float64 // tests only: scales every reconnect wait; 0 = 1
 
 	executor Executor // tests only; nil = osExecutor
@@ -276,6 +285,7 @@ func DefaultConfig() Config {
 		StormPreWindow:    preWindow,
 		TimelineStep:      time.Second,
 		ScrapeInterval:    5 * time.Second,
+		LedgerDrain:       30 * time.Second,
 	}
 }
 
@@ -363,6 +373,14 @@ func (c Config) Validate() error {
 				errs = append(errs, fmt.Errorf("--scrape-url must be an http(s) URL, got %q", c.ScrapeURL))
 			}
 		}
+	}
+	for name, f := range map[string]float64{"--fault-drop-command": c.Faults.DropCommand, "--fault-drop-result": c.Faults.DropResult, "--fault-kill": c.Faults.Kill} {
+		if f < 0 || f > 1 {
+			errs = append(errs, fmt.Errorf("%s must be in [0,1], got %v", name, f))
+		}
+	}
+	if c.LedgerDrain < 0 || c.LedgerWait < 0 {
+		errs = append(errs, errors.New("--ledger-drain and --ledger-wait cannot be negative"))
 	}
 	g := c.Gates
 	if g.HeartbeatP95 < 0 || g.PoolRecovery < 0 || g.MaxGap < 0 || g.PoolMinRatio < 0 || g.PoolMinRatio > 1 || g.LostPct < 0 || g.LostPct > 100 {

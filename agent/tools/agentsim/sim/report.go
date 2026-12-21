@@ -27,6 +27,8 @@ type Report struct {
 	Routes    []RouteReport `json:"routes"`
 	WS        WSReport      `json:"ws"`
 	Commands  CommandReport `json:"commands"`
+	// Ledger is omitted when the run saw no command.
+	Ledger *LedgerReport `json:"ledger,omitempty"`
 
 	// Storm sections (W06): additive, omitted in plain runs.
 	Timeline *TimelineReport `json:"timeline,omitempty"`
@@ -58,6 +60,7 @@ type ReportConfig struct {
 	LegacyRetryFraction float64            `json:"legacyRetryFraction,omitempty"`
 	PreW09Fraction      float64            `json:"preW09Fraction,omitempty"`
 	Gates               map[string]float64 `json:"gates,omitempty"`
+	Faults              *Faults            `json:"faults,omitempty"`
 }
 
 type AgentReport struct {
@@ -277,6 +280,12 @@ func BuildReport(rec *Recorder, cfg Config, ended time.Time, started int, storm 
 		ResultsSent: copyCounts(rec.resVia),
 	}
 	rec.mu.Unlock()
+	if l := rec.Ledger().Report(); l.Commands > 0 || l.CommanderError != "" {
+		rep.Ledger = l
+	}
+	if cfg.Faults != (Faults{}) {
+		rep.Config.Faults = &cfg.Faults
+	}
 
 	if t := rec.Timeline(); t != nil {
 		runEndS := ended.Sub(rec.Start).Seconds()

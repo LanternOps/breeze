@@ -95,12 +95,21 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		devices deviceList
 	)
 	sem := make(chan struct{}, cfg.EnrollConcurrency)
-	if cfg.Commander.PerMinute > 0 {
+	var commander *Commander
+	if cfg.Commander.Email != "" && cfg.Commander.Password != "" {
 		jar, _ := cookiejar.New(nil) // the login's auth-binding handshake needs the cookie back
-		cmd := &Commander{ServerURL: cfg.ServerURL, Cfg: cfg.Commander, Client: &http.Client{Timeout: cfg.RequestTimeout, Jar: jar},
+		commander = &Commander{ServerURL: cfg.ServerURL, Cfg: cfg.Commander, Client: &http.Client{Timeout: cfg.RequestTimeout, Jar: jar},
 			Rec: rec, DeviceIDs: devices.snapshot}
-		wg.Add(1)
-		go func() { defer wg.Done(); _ = cmd.Run(runCtx) }()
+	}
+	if commander != nil && cfg.Commander.PerMinute > 0 {
+		drain := min(cfg.LedgerDrain, cfg.Duration/10)
+		cmdCtx, cmdCancel := context.WithDeadline(runCtx, start.Add(cfg.Duration-drain))
+		defer cmdCancel()
+		wg.Go(func() {
+			if err := commander.Run(cmdCtx); err != nil && cmdCtx.Err() == nil {
+				rec.Ledger().setCommanderError(err.Error())
+			}
+		})
 	}
 	hub := newSocketHub()
 	if cfg.Storm != nil || cfg.Timeline {
@@ -187,6 +196,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	<-runCtx.Done()
 	wg.Wait()
 	ended := time.Now()
+	rec.Ledger().SetRunEnd(ended, 2*cfg.Cadence.Heartbeat)
 
 	<-autosaveDone // a late periodic save must not overwrite the final one
 	saveErr := store.Save(cfg.StorePath)
@@ -198,6 +208,23 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		}
 		if samp != nil {
 			stormIn.Samples, stormIn.URL, stormIn.Sampled = samp.Samples(), samp.URL, true
+		}
+	}
+	if commander != nil {
+		// ctx, not runCtx, which has expired. After Ctrl-C the rows are still
+		// read once, without waiting.
+		joinCtx, wait := ctx, cfg.LedgerWait
+		if ctx.Err() != nil {
+			var cancelJoin context.CancelFunc
+			joinCtx, cancelJoin = context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+			defer cancelJoin()
+			wait = 0
+		}
+		targets, _ := rec.Ledger().joinTargets()
+		if unknown, _, _ := commander.unknown(); len(targets) > 0 || len(unknown) > 0 {
+			if err := commander.joinRows(joinCtx, rec.Ledger(), wait); err != nil {
+				rec.Ledger().setJoinError(err.Error())
+			}
 		}
 	}
 	report := BuildReport(rec, cfg, ended, int(started.Load()), stormIn)
