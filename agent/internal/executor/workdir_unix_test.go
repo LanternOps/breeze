@@ -298,10 +298,53 @@ func TestPrivateCacheWorkDirCacheDirGroupWrite(t *testing.T) {
 	}
 }
 
-func TestUserPrivateGroupWriteAllowedRefusesAnotherGroup(t *testing.T) {
-	if userPrivateGroupWriteAllowed(uint32(os.Getegid()) + 1) {
-		t.Fatal("accepted a group other than the user's primary group")
+func TestIsUserPrivateGroup(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		gid, egid           uint32
+		username, userGid   string
+		groupName, groupGid string
+		want                bool
+	}{
+		{"private group", 1000, 1000, "alice", "1000", "alice", "1000", true},
+		{"shared primary group", 100, 100, "alice", "100", "users", "100", false},
+		{"not the process group", 1000, 1001, "alice", "1000", "alice", "1000", false},
+		{"named after the user but not the primary group", 1000, 1000, "alice", "1001", "alice", "1000", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isUserPrivateGroup(tc.gid, tc.egid, tc.username, tc.userGid, tc.groupName, tc.groupGid); got != tc.want {
+				t.Fatalf("isUserPrivateGroup = %v, want %v", got, tc.want)
+			}
+		})
 	}
+}
+
+// Image-based distributions link /home to /var/home; securefs refuses any
+// link along the path on Linux, so the cache dir is resolved first.
+func TestPrivateCacheWorkDirFollowsALinkedHome(t *testing.T) {
+	isolateUserDirs(t)
+	real := t.TempDir()
+	if err := os.Chmod(real, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(t.TempDir(), "home")
+	if err := os.Symlink(real, home); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	dir, err := privateCacheWorkDir()
+	if err != nil {
+		t.Fatalf("privateCacheWorkDir with a linked home: %v", err)
+	}
+	resolvedReal, err := filepath.EvalSymlinks(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(dir, resolvedReal+string(filepath.Separator)) {
+		t.Fatalf("dir = %q, want it under the resolved home %q", dir, resolvedReal)
+	}
+	requirePrivateOwnedDir(t, dir)
 }
 
 // The helper is a long-lived per-session process: a working directory that is
@@ -349,6 +392,23 @@ func TestUserHelperRefusesScriptsWithoutAPrivateWorkDir(t *testing.T) {
 	}
 	if _, statErr := os.Stat(marker); statErr == nil {
 		t.Fatal("the script ran although no working directory was usable")
+	}
+
+	// Control: the same script does create the marker once a directory is
+	// usable, so its absence above means the script never ran.
+	good := t.TempDir()
+	e.resolveWorkDir = func() (string, error) { return good, nil }
+	result, err = e.Execute(ScriptExecution{
+		ID:         "workdir-control",
+		ScriptType: ScriptTypeBash,
+		Script:     "touch " + marker,
+		Timeout:    30,
+	})
+	if err != nil || result.ExitCode != 0 {
+		t.Fatalf("control run: exit %d, error %q, err %v", result.ExitCode, result.Error, err)
+	}
+	if _, statErr := os.Stat(marker); statErr != nil {
+		t.Fatalf("control run did not create the marker: %v", statErr)
 	}
 }
 

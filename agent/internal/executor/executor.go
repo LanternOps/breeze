@@ -130,7 +130,8 @@ type ScriptExecution struct {
 
 	// BeforeLaunch, when set, runs at most once, after the content refusals in
 	// Execute (duplicate id, queued cancel, type, platform, parameter
-	// rendering, security validation, script-file write, bash syntax gate) and
+	// rendering, security validation, script-file write, bash syntax gate, no
+	// usable working directory) and
 	// BEFORE the script's timeout clock starts or any process exists. The
 	// service-side script handler takes its #4609 System Restore checkpoint
 	// here, so a script refused for its content never consumes the day's one
@@ -534,6 +535,18 @@ func (e *Executor) Execute(script ScriptExecution) (*ScriptResult, error) {
 		}
 	}
 
+	// The user helper's working directory is checked (and re-resolved) here,
+	// before BeforeLaunch, so a script refused for having no usable directory
+	// never takes a restore-point checkpoint.
+	workDir, err := e.workingDir()
+	if err != nil {
+		log.Error("no usable working directory for the script", "executionId", script.ID, "error", err)
+		result.ExitCode = -1
+		result.Error = fmt.Sprintf("no usable working directory: %v", err)
+		result.CompletedAt = time.Now().UTC().Format(time.RFC3339)
+		return result, err
+	}
+
 	// #4609: the last point before the script can change anything, and before
 	// its timeout context exists (see ScriptExecution.BeforeLaunch).
 	if script.BeforeLaunch != nil {
@@ -567,14 +580,6 @@ func (e *Executor) Execute(script ScriptExecution) (*ScriptResult, error) {
 	launch := procoutput.ScriptCommand{Name: shellCmd, Args: append(shellArgs, scriptPath)}
 	if runtime.GOOS == "windows" {
 		launch = procoutput.WindowsScriptCommand(shellCmd, shellArgs, scriptPath)
-	}
-	workDir, err := e.workingDir()
-	if err != nil {
-		log.Error("no usable working directory for the script", "executionId", script.ID, "error", err)
-		result.ExitCode = -1
-		result.Error = fmt.Sprintf("no usable working directory: %v", err)
-		result.CompletedAt = time.Now().UTC().Format(time.RFC3339)
-		return result, err
 	}
 	cmd := procspawn.CommandContext(ctx, launch.Name, launch.Args...)
 

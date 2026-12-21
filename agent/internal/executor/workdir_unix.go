@@ -26,15 +26,16 @@ import (
 // variable that is missing outside a logind session nor on a size-limited
 // tmpfs.
 //
-// The cache dir itself, and a pre-existing breeze or breeze/scripts
-// directory, is refused when it is a symlink, is not a directory, belongs to
-// another account, or is group or world writable (the cache dir alone may be
-// group writable for the user's private group, see
-// userPrivateGroupWriteAllowed): another account must not be able to plant
-// or swap files in the directory scripts start in. The final directory is
-// then created or opened without following any link
-// (securefs.EnsurePrivateDir), set to 0700, verified owner-only with no
-// extended ACL (securefs.CheckPrivateDir) and probed for use.
+// The cache dir is resolved through links once; the resolved directory must
+// belong to this user and must not be world writable, nor group writable
+// unless the group is the user's private group (userPrivateGroupWriteAllowed).
+// A pre-existing breeze or breeze/scripts directory is refused when it is a
+// symlink, is not a directory, belongs to another account, or is group or
+// world writable: another account must not be able to plant or swap files in
+// the directory scripts start in. The final directory is then created or
+// opened without following any link (securefs.EnsurePrivateDir), set to 0700,
+// verified owner-only with no extended ACL (securefs.CheckPrivateDir) and
+// probed for use.
 func privateCacheWorkDir() (string, error) {
 	base, err := os.UserCacheDir()
 	if err != nil {
@@ -118,12 +119,15 @@ func refuseUnsafeExistingDir(path string, allowGroupWrite func(gid uint32) bool)
 // when its group is this user's private group: the user's primary group,
 // named after the user. Distributions that give each user such a group
 // (Ubuntu, Debian, Fedora) default to umask 002, so ~/.cache is often 0775
-// there, and that group has no other member by convention. A shared primary
-// group (for example "users") is not accepted. A lookup that fails refuses.
+// there. A shared primary group (for example "users") is not accepted. A
+// lookup that fails refuses.
+//
+// The rule relies on the convention that a private group has no other
+// member; it does not enumerate members (os/user cannot, and NSS sources
+// vary). An administrator who adds another account to a user's private group
+// has already given that account write access to the user's group-writable
+// files.
 func userPrivateGroupWriteAllowed(gid uint32) bool {
-	if int(gid) != os.Getegid() {
-		return false
-	}
 	u, err := user.Current()
 	if err != nil {
 		return false
@@ -132,5 +136,11 @@ func userPrivateGroupWriteAllowed(gid uint32) bool {
 	if err != nil {
 		return false
 	}
-	return g.Name == u.Username && u.Gid == g.Gid
+	return isUserPrivateGroup(gid, uint32(os.Getegid()), u.Username, u.Gid, g.Name, g.Gid)
+}
+
+// isUserPrivateGroup is the decision behind userPrivateGroupWriteAllowed,
+// separated from the account lookups so each clause can be tested.
+func isUserPrivateGroup(gid, egid uint32, username, userGid, groupName, groupGid string) bool {
+	return gid == egid && groupName == username && userGid == groupGid
 }

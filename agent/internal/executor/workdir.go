@@ -1,7 +1,9 @@
 package executor
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -121,7 +123,9 @@ func probeWorkDir(dir string) error {
 	if closeErr != nil {
 		return fmt.Errorf("probe working directory %s: %w", dir, closeErr)
 	}
-	if removeErr != nil {
+	// A concurrent script in the same directory may already have deleted the
+	// probe file; the directory was still usable.
+	if removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
 		return fmt.Errorf("probe working directory %s: %w", dir, removeErr)
 	}
 	return nil
