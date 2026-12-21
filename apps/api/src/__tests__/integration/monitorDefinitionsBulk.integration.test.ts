@@ -50,7 +50,7 @@ async function bulk(token: string, body: unknown): Promise<MonitorBulkResult> {
   return (await res.json()) as MonitorBulkResult;
 }
 
-function bulkResponse(token: string, body: unknown): Promise<Response> {
+async function bulkResponse(token: string, body: unknown): Promise<Response> {
   return app().request('/monitor-definitions/bulk', {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
