@@ -62,6 +62,27 @@ describe('BaselineApplyTab device options', () => {
     expect(await screen.findByRole('link', { name: 'zzz-baseline-device' })).toHaveAttribute('href', '/devices/device-1');
   });
 
+  it('names a skipped device by its display name, else its hostname (#14589)', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) =>
+      String(input) === '/audit-baselines/apply'
+        ? response({ skipped: [
+          { deviceId: 'device-1', hostname: 'zzz-baseline-device', displayName: 'Front desk', reason: 'OS mismatch (linux)' },
+          { deviceId: 'device-2', hostname: 'other-host', displayName: null, reason: 'OS mismatch (linux)' },
+        ] })
+        : base(input, init));
+    render(<BaselineApplyTab baseline={{
+      id: 'baseline-1', orgId: 'org-1', name: 'Windows baseline', osType: 'windows',
+      profile: 'cis_l1', settings: {}, isActive: true, createdBy: null,
+      createdAt: '2026-08-24T00:00:00.000Z', updatedAt: '2026-08-24T00:00:00.000Z',
+    }} />);
+    fireEvent.click(await screen.findByRole('checkbox', { name: /zzz-baseline-device/ }));
+    fireEvent.click(screen.getByRole('button', { name: /preview changes/i }));
+
+    expect(await screen.findByRole('link', { name: 'Front desk' })).toHaveAttribute('href', '/devices/device-1');
+    expect(screen.getByRole('link', { name: 'other-host' })).toHaveAttribute('href', '/devices/device-2');
+  });
+
   it('says apply is Windows only on a non-Windows baseline, disables Preview and sends nothing', async () => {
     render(<BaselineApplyTab baseline={{
       id: 'baseline-1', orgId: 'org-1', name: 'Linux baseline', osType: 'linux',
