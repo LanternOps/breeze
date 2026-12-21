@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import '@/lib/i18n';
+import { i18n } from '@/lib/i18n';
 import { SOFTWARE_REMOVAL_TARGET_STATUSES, type DeviceListSoftwareRemovalProjection } from '@breeze/shared';
 import { summary } from '../../devices/list/deviceListTestKit';
 import type { DeviceRow } from '../../../lib/deviceList/types';
@@ -74,7 +74,7 @@ describe('the Removal column', () => {
   });
 
   it('offers a filter on the removal state with a label for every state', () => {
-    const [field] = softwareRemovalFilterFields();
+    const [field] = softwareRemovalFilterFields(i18n.t.bind(i18n) as never);
     expect(field).toMatchObject({ key: 'softwareRemoval.status', type: 'enum', label: 'Removal' });
     expect(field!.enumValues).toEqual([...SOFTWARE_REMOVAL_TARGET_STATUSES]);
     for (const status of SOFTWARE_REMOVAL_TARGET_STATUSES) {

@@ -13,6 +13,7 @@ import {
   type FilterOperator,
   type SoftwareRemovalTargetStatus,
 } from '@breeze/shared';
+import type { TFunction } from 'i18next';
 import { i18n } from '@/lib/i18n';
 import type { ListColumn } from '../../shared/list/types';
 import type { DeviceRow } from '../../../lib/deviceList/types';
@@ -76,17 +77,18 @@ function hintLabel(hint: RemovalHint): string {
   }
 }
 
-export function removalStatusLabel(status: SoftwareRemovalTargetStatus): string {
+/** The column passes the app's `i18n.t`; the filter factory passes the page's own `t`. */
+export function removalStatusLabel(status: SoftwareRemovalTargetStatus, t: TFunction): string {
   switch (status) {
-    case 'queued': return i18n.t('policies:software.removal.status.queued');
-    case 'running': return i18n.t('policies:software.removal.status.running');
-    case 'uninstalled': return i18n.t('policies:software.removal.status.uninstalled');
-    case 'removed': return i18n.t('policies:software.removal.status.removed');
-    case 'still_present': return i18n.t('policies:software.removal.status.still_present');
-    case 'failed': return i18n.t('policies:software.removal.status.failed');
-    case 'expired': return i18n.t('policies:software.removal.status.expired');
-    case 'cancelled': return i18n.t('policies:software.removal.status.cancelled');
-    case 'skipped': return i18n.t('policies:software.removal.status.skipped');
+    case 'queued': return t('policies:software.removal.status.queued');
+    case 'running': return t('policies:software.removal.status.running');
+    case 'uninstalled': return t('policies:software.removal.status.uninstalled');
+    case 'removed': return t('policies:software.removal.status.removed');
+    case 'still_present': return t('policies:software.removal.status.still_present');
+    case 'failed': return t('policies:software.removal.status.failed');
+    case 'expired': return t('policies:software.removal.status.expired');
+    case 'cancelled': return t('policies:software.removal.status.cancelled');
+    case 'skipped': return t('policies:software.removal.status.skipped');
   }
 }
 
@@ -113,7 +115,7 @@ export function softwareRemovalColumn(): ListColumn<DeviceRow> {
       // A queued uninstall on an offline device waits for its next check-in.
       const label = status === 'queued' && row.status === 'offline'
         ? i18n.t('policies:software.removal.status.waiting')
-        : removalStatusLabel(status);
+        : removalStatusLabel(status, i18n.t);
       const hint = removalHint(status, removal.reason);
       return (
         <span data-testid="software-removal-state" title={removal.reason ?? undefined} className="block min-w-0">
@@ -129,15 +131,15 @@ export function softwareRemovalColumn(): ListColumn<DeviceRow> {
 
 const STATUS_OPERATORS: FilterOperator[] = ['in', 'notIn', 'equals', 'notEquals', 'isNull', 'isNotNull'];
 
-/** The projection's filter field (`deviceListQuery/projections/softwareRemoval.ts` in the API). */
-export function softwareRemovalFilterFields(): FilterFieldDefinition[] {
+/** The projection's filter field (`deviceListQuery/projections/softwareRemoval.ts` in the API), labelled with the page's `t`. */
+export function softwareRemovalFilterFields(t: TFunction<'policies'>): FilterFieldDefinition[] {
   return [{
     key: 'softwareRemoval.status',
-    label: i18n.t('policies:software.removal.column'),
+    label: t('policies:software.removal.column'),
     category: 'software',
     type: 'enum',
     operators: STATUS_OPERATORS,
     enumValues: [...SOFTWARE_REMOVAL_TARGET_STATUSES],
-    enumLabels: Object.fromEntries(SOFTWARE_REMOVAL_TARGET_STATUSES.map((s) => [s, removalStatusLabel(s)])),
+    enumLabels: Object.fromEntries(SOFTWARE_REMOVAL_TARGET_STATUSES.map((s) => [s, removalStatusLabel(s, t)])),
   }];
 }
