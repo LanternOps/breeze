@@ -93,5 +93,14 @@
   "DEPLOYMENT_REQUEST_IN_PROGRESS": "This request is still running. Wait a moment and send it again.",
   "FLEET_DEPLOYMENT_NOT_CREATED": "No organization got a deployment. Send the request again to retry.",
   "PARTNER_MEMBER_USE_MOVE": "This person is already on your team. Use Move to organization.",
-  "MEMBER_OF_ANOTHER_ORG": "This person is already a member of another organization of yours."
+  "MEMBER_OF_ANOTHER_ORG": "This person is already a member of another organization of yours.",
+  "USER_MOVE_SELF": "You cannot move yourself into an organization.",
+  "USER_MOVE_PLATFORM_ADMIN": "A platform administrator cannot be moved into an organization.",
+  "USER_MOVE_OTHER_PARTNER": "This person also belongs to another partner and cannot be moved.",
+  "USER_MOVE_PARTNER_MISMATCH": "This account is homed under another partner and cannot be moved.",
+  "USER_MOVE_HAS_ORG_MEMBERSHIP": "This person is already a member of an organization and cannot be moved.",
+  "USER_MOVE_OWNS_SERVICE_PRINCIPALS": "This person owns active service principals. Disable them before moving this person.",
+  "USER_MOVE_NOT_ACTIVE": "Only an active account can be moved.",
+  "USER_MOVE_NO_SIGN_IN": "This person has no password and the organization has no active SSO provider, so they could not sign in after the move.",
+  "USER_MOVE_OUTRANKED": "You cannot move someone whose role is above yours."
 }

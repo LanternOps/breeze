@@ -93,5 +93,14 @@
   "DEPLOYMENT_REQUEST_IN_PROGRESS": "Questa richiesta è ancora in corso. Attendi un momento e riinviala.",
   "FLEET_DEPLOYMENT_NOT_CREATED": "Nessuna organizzazione ha ricevuto una distribuzione. Invia di nuovo la richiesta per riprovare.",
   "PARTNER_MEMBER_USE_MOVE": "Questa persona fa già parte del tuo team. Usa Sposta nell’organizzazione.",
-  "MEMBER_OF_ANOTHER_ORG": "Questa persona è già membro di un’altra delle tue organizzazioni."
+  "MEMBER_OF_ANOTHER_ORG": "Questa persona è già membro di un’altra delle tue organizzazioni.",
+  "USER_MOVE_SELF": "Non puoi spostare te stesso in un’organizzazione.",
+  "USER_MOVE_PLATFORM_ADMIN": "Un amministratore della piattaforma non può essere spostato in un’organizzazione.",
+  "USER_MOVE_OTHER_PARTNER": "Questa persona appartiene anche a un altro partner e non può essere spostata.",
+  "USER_MOVE_PARTNER_MISMATCH": "Questo account appartiene a un altro partner e non può essere spostato.",
+  "USER_MOVE_HAS_ORG_MEMBERSHIP": "Questa persona è già membro di un’organizzazione e non può essere spostata.",
+  "USER_MOVE_OWNS_SERVICE_PRINCIPALS": "Questa persona possiede service principal attivi. Disattivali prima di spostarla.",
+  "USER_MOVE_NOT_ACTIVE": "Solo un account attivo può essere spostato.",
+  "USER_MOVE_NO_SIGN_IN": "Questa persona non ha una password e l’organizzazione non ha un provider SSO attivo, quindi non potrebbe accedere dopo lo spostamento.",
+  "USER_MOVE_OUTRANKED": "Non puoi spostare qualcuno con un ruolo superiore al tuo."
 }
