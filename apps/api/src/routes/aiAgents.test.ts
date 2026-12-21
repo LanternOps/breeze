@@ -1332,6 +1332,7 @@ const runDetailResponseSchema = z.object({
         severity: z.string(),
         deviceId: z.string().nullable(),
         deviceHostname: z.string().nullable(),
+        deviceDisplayName: z.string().nullable(),
         title: z.string(),
         detail: z.string(),
         evidence: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])),
@@ -2064,7 +2065,7 @@ describe('GET /ai-agents/runs/:runId (execution-trace detail, #3828)', () => {
       // The ONE batched hostname read (no session, so this is the only other
       // query the route makes).
       .mockReturnValueOnce(selectChain(
-        [{ id: DEVICE_ID, hostname: 'WKS-042' }],
+        [{ id: DEVICE_ID, hostname: 'WKS-042', displayName: 'Front desk' }],
         (predicate) => { hostnameWhere = predicate; },
       ));
 
@@ -2097,7 +2098,7 @@ describe('GET /ai-agents/runs/:runId (execution-trace detail, #3828)', () => {
       findings: [
         {
           kind: 'service_down', severity: 'critical', deviceId: DEVICE_ID,
-          deviceHostname: 'WKS-042', title: 'Spooler is stopped', detail: 'Stopped for 3 days.',
+          deviceHostname: 'WKS-042', deviceDisplayName: 'Front desk', title: 'Spooler is stopped', detail: 'Stopped for 3 days.',
           evidence: { state: 'stopped' },
           proposal: {
             tool: 'manage_services', action: 'restart', disposition: 'intent_created',
@@ -2111,7 +2112,7 @@ describe('GET /ai-agents/runs/:runId (execution-trace detail, #3828)', () => {
           kind: 'service_down', severity: 'high', deviceId: OTHER_DEVICE_ID,
           // Not in the batched read's result (deleted, or RLS-invisible) —
           // the finding still projects, with a null hostname.
-          deviceHostname: null, title: 'W32Time is stopped', detail: 'Stopped for 1 day.',
+          deviceHostname: null, deviceDisplayName: null, title: 'W32Time is stopped', detail: 'Stopped for 1 day.',
           evidence: { state: 'stopped' }, proposal: null,
         },
       ],

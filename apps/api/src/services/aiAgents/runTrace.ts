@@ -693,6 +693,10 @@ export function buildRunTrace(
   // read by the route for an `analysis` run only. Defaults null so every
   // existing caller is unchanged.
   analysisInput: RunTraceAnalysisInput | null = null,
+  // #14589 — deviceId -> display name, from the SAME batched read as
+  // `deviceHostnames`; a device with no display name is absent, and the sweep
+  // finding projects `null` (the cell falls back to the hostname).
+  deviceDisplayNames: ReadonlyMap<string, string> = new Map(),
   // `progress` is intentionally NOT a parameter here: it is read from the
   // live Redis ring (`readRunProgress`, W03) by the route, not assembled
   // from persisted run state like everything else this function builds.
@@ -770,6 +774,7 @@ export function buildRunTrace(
       // `requesting_agent_run_id`, not the pending-only `run.intentIds`), so
       // an auto-executed or expired proposal still reports its outcome.
       new Map(intents.map((row) => [row.id, sweepProposalOutcome(row)])),
+      deviceDisplayNames,
     ),
     // Phase 2 wave P2-3 (weekly org narrative), Task A7: null for every
     // non-narrative run and for a narrative run that produced nothing — see
