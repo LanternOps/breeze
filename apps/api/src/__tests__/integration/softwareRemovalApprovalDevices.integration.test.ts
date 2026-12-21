@@ -10,6 +10,7 @@
  *   2. the same approver, once limited to one site, reads only that site's devices by name; a device on another
  *      site is counted as one they cannot view and its name appears nowhere in the list;
  *   3. a device moved to a site the approver can read is named again (current site, not a stored copy);
+ *   3b. an approver without `devices.read` reads counts only;
  *   4. `GET /approvals/:id` and the mobile mount (`/mobile/approvals`, the same router) return the same list;
  *   5. the chat card's list (`resolveCallerRemovalDeviceList`) follows the chat caller's reach the same way:
  *      their site allowlist and exact-device ceiling, on the device's current site.
@@ -17,10 +18,10 @@
 import './setup';
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { Hono } from 'hono';
 
-import { devices, organizationUsers } from '../../db/schema';
+import { devices, organizationUsers, permissions, rolePermissions } from '../../db/schema';
 import { getTestDb } from './setup';
 import { createActionIntent } from '../../services/actionIntents/intentService';
 import { clearPermissionCache, PERMISSIONS } from '../../services/permissions';
@@ -155,6 +156,17 @@ describe('removal approval device list (#14795, real Postgres)', () => {
     const moved = (await pendingRow(f, approvalId)).targetDeviceList as Record<string, unknown>;
     expect(moved).toMatchObject({ total: 4, notViewable: 0, notFound: 1 });
     expect((moved.devices as Array<{ id: string }>).map((d) => d.id)).toContain(f.b1);
+  });
+
+  runDb('an approver without devices.read gets counts only', async () => {
+    await getTestDb().delete(rolePermissions).where(and(
+      eq(rolePermissions.roleId, f.user.roleId),
+      inArray(rolePermissions.permissionId, getTestDb().select({ id: permissions.id }).from(permissions)
+        .where(and(eq(permissions.resource, PERMISSIONS.DEVICES_READ.resource), eq(permissions.action, PERMISSIONS.DEVICES_READ.action)))),
+    ));
+    await clearPermissionCache(f.user.id);
+    const list = (await pendingRow(f, approvalId)).targetDeviceList;
+    expect(list).toMatchObject({ devices: [], total: 4, notViewable: 3, notFound: 1 });
   });
 
   runDb('GET /approvals/:id and the mobile mount return the same list', async () => {

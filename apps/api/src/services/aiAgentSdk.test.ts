@@ -2300,6 +2300,8 @@ describe('createSessionPreToolUse', () => {
         'manage_software_inventory', input, session.orgId, session.toolAuth ?? session.auth,
       );
       expect(publishedApprovalRequired(session).deviceList).toEqual(deviceList);
+      // The impact line rides on the card too, so the count survives a list that could not be loaded.
+      expect(publishedApprovalRequired(session).description).toContain('from the 2 listed devices');
     });
 
     it('names the device by its display name on the approval card', async () => {

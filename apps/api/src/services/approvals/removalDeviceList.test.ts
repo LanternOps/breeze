@@ -1,5 +1,17 @@
-import { describe, expect, it } from 'vitest';
-import { buildApprovalDeviceList, removalPinnedDeviceIds, type PinnedDeviceRow } from './removalDeviceList';
+import { describe, expect, it, vi } from 'vitest';
+
+const { captureException } = vi.hoisted(() => ({ captureException: vi.fn() }));
+vi.mock('../sentry', () => ({ captureException }));
+// The read fails before any query: the chat card degrades to no list and the failure is reported.
+vi.mock('../../db', () => ({
+  db: {},
+  runOutsideDbContext: () => { throw new Error('connection refused'); },
+  withSystemDbAccessContext: vi.fn(),
+}));
+
+import {
+  buildApprovalDeviceList, removalPinnedDeviceIds, resolveCallerRemovalDeviceList, type PinnedDeviceRow,
+} from './removalDeviceList';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
 const OTHER_ORG = '22222222-2222-4222-8222-222222222222';
@@ -44,5 +56,17 @@ describe('buildApprovalDeviceList (#14795)', () => {
       notFound: 2,
     });
     expect(JSON.stringify(list)).not.toContain('Secret lab');
+  });
+});
+
+describe('resolveCallerRemovalDeviceList (#14795)', () => {
+  it('reports a failed read and returns no list, so the chat card still renders (the approval is unaffected)', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const list = await resolveCallerRemovalDeviceList(
+      'manage_software_inventory', { action: 'remove', deviceIds: [id(1)] }, ORG, { canAccessOrg: () => true },
+    );
+    expect(list).toBeNull();
+    expect(captureException).toHaveBeenCalledWith(expect.objectContaining({ message: 'connection refused' }));
+    errors.mockRestore();
   });
 });
