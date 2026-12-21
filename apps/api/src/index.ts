@@ -22,7 +22,7 @@ import { requestPathLogger } from './middleware/requestPathLogger';
 import { notFoundResponse } from './middleware/notFoundResponse';
 import { agentAdmission } from './middleware/agentAdmission';
 import { publicAuthPoolLane } from './middleware/poolLane';
-import { startAdmissionControl, stopAdmissionControl } from './services/admission/admissionRuntime';
+import { currentRefusingLevel, startAdmissionControl, stopAdmissionControl } from './services/admission/admissionRuntime';
 import { publishServingState, startInstanceRegistry, stopInstanceRegistry } from './services/instanceRegistry';
 import { createGlobalBodyLimitMiddleware } from './middleware/bodyLimitGate';
 import { globalRateLimit, registerGlobalRateLimitSkipPrefix } from './middleware/globalRateLimit';
@@ -716,6 +716,9 @@ mountApiProcessDrain(app, {
   token: () => process.env.BREEZE_API_DRAIN_TOKEN,
   // Published to the live-instance registry, so a drain can see who else serves.
   servingStatus: () => servingStatus(currentServingState()),
+  // Published with an expiry, so the other processes' drains hold while this one sheds (#14773).
+  // The level it refuses at: 0 in observe and off modes, which refuse nothing.
+  admissionLevel: currentRefusingLevel,
 });
 
 /**

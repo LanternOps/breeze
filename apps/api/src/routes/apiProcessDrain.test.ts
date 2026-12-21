@@ -11,15 +11,18 @@ import {
   DEFAULT_DRAIN_WINDOW_MS,
   getApiProcessDrain,
 } from '../services/apiProcessDrain';
-import { hasServingStateSource, setServingStateSource } from '../services/instanceRegistry';
+import { hasLoadStateSource, hasServingStateSource, setLoadStateSource, setServingStateSource } from '../services/instanceRegistry';
+import { hasAdmissionLevelListener, setAdmissionLevelListener } from '../services/admission/admissionRuntime';
+import { MAX_MAX_HOLD_MS, MIN_MAX_HOLD_MS, type PeerLoad } from '../services/apiProcessDrainPacing';
 import { createApiProcessDrainRoutes, mountApiProcessDrain } from './apiProcessDrain';
 
 const TOKEN = 'drain-token-0123456789abcdef0123456789abcdef';
 const LOOPBACK = { incoming: { socket: { remoteAddress: '127.0.0.1' } } };
 
-function setup(opts: { token?: string | undefined; survivors?: number; servingPeers?: string[] | Error } = {}) {
+function setup(opts: { token?: string | undefined; survivors?: number; servingPeers?: string[] | Error; takers?: PeerLoad[] } = {}) {
   const peers = opts.servingPeers ?? ['api-1'];
   const drain = new ApiProcessDrain({
+    ...(opts.takers ? { takers: { read: async () => opts.takers!, ownLevel: () => 0 } } : {}),
     sockets: () => [],
     survivors: opts.survivors ?? 1,
     wsRatePerSec: 10,
@@ -256,6 +259,36 @@ describe('operator drain routes (#14262)', () => {
     drain.stop();
   });
 
+  it('refuses a drain onto survivors that already shed (409 survivors_overloaded, audited); ignoreLoad overrides it and is audited', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { drain, call } = setup({ takers: [{ instanceId: 'i-1', slot: 'api-1', status: 'ok', level: 2 }] });
+    const res = await call('POST', '/drain', { body: {} });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'survivors_overloaded', message: expect.stringContaining('api-1 level 2') });
+    expect(drain.isDraining()).toBe(false);
+    expect(createAuditLogAsync).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'api_process.drain', result: 'failure', details: expect.objectContaining({ reason: 'survivors_overloaded', ignoreLoad: false }),
+    }));
+    const forced = await call('POST', '/drain', { body: { ignoreLoad: true, maxHoldMs: 60_000 } });
+    expect(forced.status).toBe(202);
+    expect(await forced.json()).toMatchObject({ started: true, force: false, ignoreLoad: true, status: { hold: { maxHoldMs: 60_000 } } });
+    expect(createAuditLogAsync).toHaveBeenLastCalledWith(expect.objectContaining({
+      action: 'api_process.drain', result: 'success', details: expect.objectContaining({ ignoreLoad: true, maxHoldMs: 60_000 }),
+    }));
+    drain.stop();
+    warn.mockRestore();
+  });
+
+  it('a hold bound must be a whole number of ms within its range, for a drain and for a shed', async () => {
+    const { call } = setup();
+    // Below the floor a drain would stop on its own first dwell.
+    for (const body of [{ maxHoldMs: MAX_MAX_HOLD_MS + 1 }, { maxHoldMs: MIN_MAX_HOLD_MS - 1 }, { maxHoldMs: 0 }, { maxHoldMs: 1.5 }, { ignoreLoad: 'yes' }]) {
+      expect((await call('POST', '/drain', { body })).status, JSON.stringify(body)).toBe(400);
+    }
+    expect((await call('POST', '/shed', { body: { count: 1, maxHoldMs: MAX_MAX_HOLD_MS + 1 } })).status).toBe(400);
+    expect((await call('POST', '/shed', { body: { count: 1, maxHoldMs: 0 } })).status).toBe(400);
+  });
+
   it('cancels a drain: the process serves again, the cancel is audited, and a second cancel changes nothing', async () => {
     const { drain, call } = setup();
     await call('POST', '/drain', { body: {} });
@@ -316,9 +349,9 @@ describe('operator drain routes (#14262)', () => {
 describe('mountApiProcessDrain: one process is main (#14262)', () => {
   const setupFor = (slots: string[]) => ({
     slots, slot: slots[0] ?? null, instanceId: 'i-1', sockets: () => [], holdsRemoteSessions: () => false,
-    wsRatePerSec: 10, pendingTeardown: () => 0, token: () => TOKEN, servingStatus: () => 'ok' as const,
+    wsRatePerSec: 10, pendingTeardown: () => 0, token: () => TOKEN, servingStatus: () => 'ok' as const, admissionLevel: () => 0,
   });
-  afterEach(() => { __resetApiProcessDrainForTests(); setServingStateSource(null); });
+  afterEach(() => { __resetApiProcessDrainForTests(); setServingStateSource(null); setLoadStateSource(null); setAdmissionLevelListener(null); });
 
   it('installs nothing and mounts nothing with no API slots configured', async () => {
     const app = new Hono();
@@ -330,8 +363,10 @@ describe('mountApiProcessDrain: one process is main (#14262)', () => {
       expect(res.status).toBe(404);
       expect(await res.text()).toBe('main 404');
     }
-    // No serving state is published to the live-instance registry.
+    // No serving state or admission level is published to the live-instance registry.
     expect(hasServingStateSource()).toBe(false);
+    expect(hasLoadStateSource()).toBe(false);
+    expect(hasAdmissionLevelListener()).toBe(false);
     expect(await closeAgentSocketsForShutdown(1_000)).toBeNull();
   });
 
@@ -344,6 +379,9 @@ describe('mountApiProcessDrain: one process is main (#14262)', () => {
     expect(vi.getTimerCount()).toBe(0);
     expect((await app.request('/ops/api-process/drain', { headers: { authorization: `Bearer ${TOKEN}` } }, LOOPBACK)).status).toBe(200);
     expect(hasServingStateSource()).toBe(true);
+    // Each process publishes its admission level, on the refresh and on every change (#14773).
+    expect(hasLoadStateSource()).toBe(true);
+    expect(hasAdmissionLevelListener()).toBe(true);
     vi.useRealTimers();
   });
 

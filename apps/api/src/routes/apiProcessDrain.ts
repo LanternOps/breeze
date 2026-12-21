@@ -2,15 +2,21 @@
  * The operator drain of one API process (#13656 W5c, #14262):
  *
  *   GET  /ops/api-process/drain   this process's drain status
- *   POST /ops/api-process/drain   {windowMs?, force?}  withdraw /health/serving,
- *                                 then close this process's agent sockets,
- *                                 paced. 409 `last_serving_process` while no
- *                                 other live process serves, and
+ *   POST /ops/api-process/drain   {windowMs?, force?, ignoreLoad?, maxHoldMs?}
+ *                                 withdraw /health/serving, then close this
+ *                                 process's agent sockets, paced, and held
+ *                                 while the processes taking them shed load
+ *                                 (#14773). 409 `last_serving_process` while
+ *                                 no other live process serves,
  *                                 `serving_state_unknown` when Redis cannot
- *                                 say; `force` overrides both (a full stop).
+ *                                 say, `survivors_overloaded` /
+ *                                 `survivor_load_unknown` while a survivor
+ *                                 sheds or publishes no level; `ignoreLoad`
+ *                                 overrides only the last two, `force` all
+ *                                 of them (a full stop).
  *   POST /ops/api-process/cancel  stop a drain (finished or not) or a shed;
  *                                 the process serves again. Idempotent.
- *   POST /ops/api-process/shed    {count, windowMs?}  close `count` of them,
+ *   POST /ops/api-process/shed    {count, windowMs?, maxHoldMs?}  close `count` of them,
  *                                 paced, and keep serving (a rebalance)
  *
  * A body that is not a JSON object is a 400, never a default drain. No body
@@ -28,7 +34,7 @@
  * tenant-scoped caller can drain. Anything else that is not loopback, and every
  * request while no token is set, gets the 404 of a route that is not there.
  * Every POST that reaches the token check writes an audit row (system actor,
- * org NULL): `api_process.drain` (with `force` and the serving peers),
+ * org NULL): `api_process.drain` (with `force`, `ignoreLoad`, `maxHoldMs` and the serving peers),
  * `api_process.drain_cancel` and `api_process.shed`, refused ones included.
  * The token is never logged or audited.
  */
@@ -38,6 +44,7 @@ import { createAuditLogAsync } from '../services/auditService';
 import {
   DEFAULT_DRAIN_WINDOW_MS,
   DrainRefusedError,
+  clampMaxHoldMs,
   getApiProcessDrain,
   installApiProcessDrain,
   MAX_DRAIN_WINDOW_MS,
@@ -46,10 +53,14 @@ import {
   type DrainableSocket,
   type DrainStatus,
 } from '../services/apiProcessDrain';
-import { recordDrainSocketClosed, recordDrainState } from '../services/apiProcessDrainMetrics';
+import { recordDrainHeld, recordDrainHold, recordDrainHoldLimit, recordDrainSocketClosed, recordDrainState } from '../services/apiProcessDrainMetrics';
+import { MAX_MAX_HOLD_MS, MIN_MAX_HOLD_MS } from '../services/apiProcessDrainPacing';
+import { setAdmissionLevelListener } from '../services/admission/admissionRuntime';
 import { safeEqual } from '../services/metricsScrapeAuth';
 import { isLoopbackOperatorRequest, socketPeer } from '../services/loopbackOperator';
-import { claimDrainWhileOthersServe, publishServingState, setServingStateSource } from '../services/instanceRegistry';
+import {
+  claimDrainWhileOthersServe, publishLoadState, publishServingState, readPeerLoads, setLoadStateSource, setServingStateSource,
+} from '../services/instanceRegistry';
 import type { ServingStatus } from './servingProbe';
 
 export const MIN_DRAIN_TOKEN_LENGTH = 32;
@@ -63,9 +74,13 @@ export interface ApiProcessDrainRouteDeps {
   instanceId: string;
 }
 
+const maxHoldMs = z.number().int().min(MIN_MAX_HOLD_MS).max(MAX_MAX_HOLD_MS).optional();
+
 const drainBody = z.object({
   windowMs: z.number().int().min(0).max(MAX_DRAIN_WINDOW_MS).optional(),
   force: z.boolean().optional(),
+  ignoreLoad: z.boolean().optional(),
+  maxHoldMs,
 }).strict();
 
 const cancelBody = z.object({}).strict();
@@ -86,6 +101,7 @@ async function readJsonBody(c: Context): Promise<unknown> {
 const shedBody = z.object({
   count: z.number().int().min(0).max(1_000_000),
   windowMs: z.number().int().min(0).max(MAX_DRAIN_WINDOW_MS).optional(),
+  maxHoldMs,
 }).strict();
 
 function configuredToken(deps: ApiProcessDrainRouteDeps): string | null {
@@ -152,19 +168,21 @@ export function createApiProcessDrainRoutes(deps: ApiProcessDrainRouteDeps): Hon
     if (!parsed.success) return invalid(c, 'api_process.drain', parsed.error.issues);
     const windowMs = parsed.data.windowMs ?? DEFAULT_DRAIN_WINDOW_MS;
     const force = parsed.data.force === true;
+    const ignoreLoad = parsed.data.ignoreLoad === true;
+    const holdMs = clampMaxHoldMs(parsed.data.maxHoldMs);
     try {
-      const { started, status, servingPeers } = await deps.drain()!.startDrain({ windowMs, force });
+      const { started, status, servingPeers } = await deps.drain()!.startDrain({ windowMs, force, ignoreLoad, maxHoldMs: holdMs });
       audit(c, 'api_process.drain', 'success', {
-        windowMs, force, started, sockets: status.sockets,
+        windowMs, force, ignoreLoad, maxHoldMs: holdMs, started, sockets: status.sockets,
         ...(servingPeers === undefined ? {} : { servingPeers }),
       });
       return c.json({
-        slot: deps.slot, instanceId: deps.instanceId, started, force,
+        slot: deps.slot, instanceId: deps.instanceId, started, force, ignoreLoad,
         ...(servingPeers === undefined ? {} : { servingPeers }),
         status,
       }, started ? 202 : 200);
     } catch (err) {
-      return refused(c, 'api_process.drain', err, { windowMs, force });
+      return refused(c, 'api_process.drain', err, { windowMs, force, ignoreLoad, maxHoldMs: holdMs });
     }
   });
 
@@ -185,12 +203,13 @@ export function createApiProcessDrainRoutes(deps: ApiProcessDrainRouteDeps): Hon
     if (!parsed.success) return invalid(c, 'api_process.shed', parsed.error.issues);
     const { count } = parsed.data;
     const windowMs = parsed.data.windowMs ?? DEFAULT_DRAIN_WINDOW_MS;
+    const holdMs = clampMaxHoldMs(parsed.data.maxHoldMs);
     try {
-      const { started, status } = deps.drain()!.startShed({ count, windowMs });
-      audit(c, 'api_process.shed', 'success', { count, windowMs, started, sockets: status.sockets });
+      const { started, status } = deps.drain()!.startShed({ count, windowMs, maxHoldMs: holdMs });
+      audit(c, 'api_process.shed', 'success', { count, windowMs, maxHoldMs: holdMs, started, sockets: status.sockets });
       return respond(c, started, status);
     } catch (err) {
-      return refused(c, 'api_process.shed', err, { count, windowMs });
+      return refused(c, 'api_process.shed', err, { count, windowMs, maxHoldMs: holdMs });
     }
   });
 
@@ -211,15 +230,22 @@ export interface ApiProcessDrainSetup {
   token(): string | undefined;
   /** What `/health/serving` answers now (routes/servingProbe.ts), published to the live-instance registry. */
   servingStatus(): ServingStatus;
+  /**
+   * The admission level this process refuses work at now (0 outside `enforce`
+   * mode); `null` before admission control starts (services/admission/admissionRuntime.ts currentRefusingLevel).
+   */
+  admissionLevel(): number | null;
 }
 
 /**
  * index.ts: the operator drain of this process, only with API slots configured.
  * With one process there is nowhere to send its agents, so this returns null,
- * installs nothing, mounts nothing and publishes no serving state:
- * `/health/serving`, the routes, the registry and shutdown are main's. Inert
- * until asked: no timer and no database; its only Redis use is the serving
- * status the registry refresh already carries.
+ * installs nothing, mounts nothing and publishes no serving state or level:
+ * `/health/serving`, the routes, the registry, admission and shutdown are
+ * main's. Inert until asked: no timer and no database; its only Redis use is
+ * the serving status the registry refresh already carries and this process's
+ * admission level (its own expiring key, on the refresh and on every level
+ * change, #14773), which the drains of the other processes pace on.
  */
 export function mountApiProcessDrain(app: Hono, setup: ApiProcessDrainSetup): ApiProcessDrain | null {
   if (setup.slots.length === 0) return null;
@@ -229,10 +255,21 @@ export function mountApiProcessDrain(app: Hono, setup: ApiProcessDrainSetup): Ap
     wsRatePerSec: setup.wsRatePerSec,
     pendingTeardown: setup.pendingTeardown,
     servingRegistry: { claimDrain: claimDrainWhileOthersServe, publish: publishServingState },
+    takers: { read: readPeerLoads, ownLevel: setup.admissionLevel },
     onClosed: recordDrainSocketClosed,
     onStateChange: recordDrainState,
+    onHold: recordDrainHold,
+    onHeld: recordDrainHeld,
+    onHoldLimit: recordDrainHoldLimit,
   });
   setServingStateSource(() => ({ generation: drain.servingGeneration(), status: setup.servingStatus() }));
+  setLoadStateSource(setup.admissionLevel);
+  // A level change reaches the other processes' drains now, not at the next refresh.
+  setAdmissionLevelListener(() => {
+    void publishLoadState().catch((err: unknown) => {
+      console.warn('[instanceRegistry] publishing the admission level failed; the previous record stands until the next refresh replaces it or it expires (at most 15 s):', err instanceof Error ? err.message : err);
+    });
+  });
   recordDrainState('idle');
   app.route('/ops/api-process', createApiProcessDrainRoutes({
     drain: getApiProcessDrain,
