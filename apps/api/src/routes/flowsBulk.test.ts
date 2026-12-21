@@ -63,7 +63,7 @@ vi.mock('../services/flows/runService', () => ({
 import { FLOW_BULK_MAX } from '@breeze/shared';
 import { authMiddleware } from '../middleware/auth';
 import { deleteDraftFlow } from '../services/flows/deleteDraft';
-import { disableFlow, enableFlow } from '../services/flows/versions';
+import { disableFlow, enableFlow, type DisableFlowOptions } from '../services/flows/versions';
 import { flowsRoutes } from './flows';
 
 const ORG_ID = '33333333-3333-4333-8333-333333333333';
@@ -325,7 +325,7 @@ describe('POST /flows/bulk', () => {
 
   describe('audit as each flow commits (#14729)', () => {
     /** A service mock that hands its audit event to the route, as the real services do with `onAudit`. */
-    const handsBack = (flowId: string, opts: { onAudit?: (event: unknown) => void }) => {
+    const handsBack = (flowId: string, opts: DisableFlowOptions) => {
       opts.onAudit?.({ action: 'flow.disable', resourceType: 'flow', resourceId: flowId, orgId: ORG_ID });
     };
 
