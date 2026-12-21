@@ -16,6 +16,7 @@ import { chunkRows } from '../utils/chunkRows';
 import { captureMessage } from './sentry';
 import { throttledReporter } from './sentryThrottle';
 import { SOFTWARE_GROUP_FILTER_FIELDS, type SoftwareGroupFilterField } from './softwareGroupFilterFields';
+import { settleRemovalTargetsAfterInventoryReport } from './softwareRemoval/outcomes';
 
 export { SOFTWARE_GROUP_FILTER_FIELDS } from './softwareGroupFilterFields';
 
@@ -552,6 +553,14 @@ async function ingestSoftwareInventoryReportInner(input: {
             WHERE device_id = ${input.device.id}::uuid
           `);
         }
+      }
+
+      // #8959 W3b: a complete report says whether each title a removal run
+      // uninstalled from this device is gone (removed) or still listed
+      // (still_present). After the projection replace above, in a savepoint
+      // that cannot fail this report.
+      if (decision.reasonCode === 'accepted_complete') {
+        await settleRemovalTargetsAfterInventoryReport(tx, input.device.id);
       }
 
       // Software-keyed dynamic groups (#10497) depend on this request. The queue has no

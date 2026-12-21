@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { randomBytes } from 'crypto';
-import { db, withSystemDbAccessContext, getCurrentDbAccessContext, withDbTransaction } from '../../db';
+import { db, withSystemDbAccessContext, getCurrentDbAccessContext, withDbTransaction, withDbTransactionIfHeld } from '../../db';
 import type { AgentAuthContext } from '../../middleware/agentAuth';
 import {
   devices,
@@ -95,6 +95,7 @@ import { getBinaryEdition } from '../../services/binaryEdition';
 import { isUpgradeTargetServable } from '../../services/localBinaryBuild';
 import { evaluateOsFloor, noteOsFloorHold, type DeviceOsFacts, type OsFloorHoldReason } from '../../services/agentOsFloor';
 import { redactSecretsDeep, redactOptionalSecretText } from '../../services/secretRedaction';
+import { removalRunIdFromPayload, settleRemovalTarget } from '../../services/softwareRemoval/outcomes';
 import { CloudflareMtlsService, parseIssuedLeafCertificate } from '../../services/cloudflareMtls';
 import { recordIssuedCertificateForDevice, revokeInlineAfterContextExit } from '../../services/deviceMtlsCertificateIssuance';
 import { resolveMonitorsForDevice } from '../../services/monitors/monitorResolver';
@@ -1142,6 +1143,12 @@ export async function handleSoftwareRemediationCommandResult(
   }
 
   const payload = isObject(command.payload) ? command.payload : {};
+  // #8959 W3b (C4): a removal-run uninstall settles its run target first;
+  // one that also names a policy (keep removing) then falls through to its
+  // compliance row.
+  const removalRunId = removalRunIdFromPayload(payload);
+  if (removalRunId) await settleRemovalRunTargetFromResult(command, removalRunId);
+
   const policyId = readTrimmedString(payload.policyId);
   // A device-tab or removal-run uninstall carries no policyId and has no
   // compliance row to update; since both transports call this (#14640 W1),
@@ -1276,6 +1283,29 @@ export async function handleSoftwareRemediationCommandResult(
     console.error('[agents/helpers] Audit write failed for software_uninstalled:', err);
   });
   recordSoftwareRemediationDecision('command_result_completed');
+}
+
+/**
+ * #8959 W3b: re-derive the removal target from the run's commands and recount
+ * the run. Both transports call this inside their result transaction; the
+ * write runs in a savepoint and its failure is reported, not thrown, so a
+ * broken target write never loses the command result or the compliance
+ * update. Re-deriving is idempotent: a repeated or late result is a no-op or a
+ * repair, never a double count.
+ */
+async function settleRemovalRunTargetFromResult(
+  command: typeof deviceCommands.$inferSelect,
+  runId: string,
+): Promise<void> {
+  try {
+    await withDbTransactionIfHeld(() => settleRemovalTarget(db, { runId, deviceId: command.deviceId }));
+  } catch (err) {
+    console.error(
+      `[agents/helpers] could not settle removal run ${runId} for device ${command.deviceId} from command ${command.id}:`,
+      err,
+    );
+    captureException(err instanceof Error ? err : new Error(String(err)));
+  }
 }
 
 /** How a policy uninstall ended without an agent result. */

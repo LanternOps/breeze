@@ -1,0 +1,318 @@
+/**
+ * Removal outcomes (#8959 W3b): each run target moves to its true state from
+ * the uninstall commands it sent, and the run's counters and status follow its
+ * targets.
+ *
+ * A target's state is DERIVED from every `software_uninstall` command of its
+ * run on its device (matched by `payload.removalRunId` and the device, never by
+ * `device_command_id` alone: a device with several versions has one command per
+ * version). Re-deriving on every event, and recounting the run from its
+ * targets rather than adding to its counters, makes a repeated or late result
+ * a no-op and lets a late real result repair a server timeout.
+ *
+ *   commands -> target  (results, cancel, expiry, timeout: settleRemovalTarget)
+ *   claim    -> running (markRemovalTargetsRunning; counters unchanged)
+ *   complete inventory report -> uninstalled becomes removed or still_present
+ *
+ * Counters, recounted from the targets: removed = uninstalled + removed;
+ * failed = failed + expired + still_present; cancelled = cancelled. Targeted
+ * and skipped are set when the run is created and never change. A run is
+ * finished when no target is queued or running: a `running` run becomes
+ * `completed`; a `stopped` run keeps its status and still settles its targets
+ * (an agent may have claimed a command before the stop). `uninstalled` counts
+ * as finished: the uninstall ran, and the next complete inventory report says
+ * whether the title is gone.
+ *
+ * Lock order: the run row, then the target row (the caller may already hold
+ * the command row). Every writer that changes counters takes the run lock first,
+ * so concurrent results for one run serialize and each recount sees the others.
+ */
+import { sql } from 'drizzle-orm';
+import type { SoftwareRemovalTargetStatus } from '@breeze/shared';
+import { db } from '../../db';
+import { redactOptionalSecretText } from '../secretRedaction';
+import { captureException } from '../sentry';
+
+/** The stored agent reason is cut to this many characters. */
+export const REMOVAL_RESULT_SUMMARY_MAX = 500;
+
+/** Target states a command event may re-derive. `uninstalled` and later move only on an inventory report. */
+const COMMAND_SETTLEABLE_STATUSES: readonly SoftwareRemovalTargetStatus[] = [
+  'queued', 'running', 'failed', 'expired', 'cancelled',
+];
+
+type Executor = Pick<typeof db, 'execute'>;
+type SavepointExecutor = Executor & Pick<typeof db, 'transaction'>;
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const rows = <T>(result: unknown): T[] =>
+  (Array.isArray(result) ? result : ((result as { rows?: T[] } | null)?.rows ?? [])) as T[];
+
+/** The removal run a `software_uninstall` command belongs to, or null for any other uninstall. */
+export function removalRunIdFromPayload(payload: unknown): string | null {
+  if (!isObject(payload)) return null;
+  const value = payload.removalRunId;
+  return typeof value === 'string' && UUID_RE.test(value.trim()) ? value.trim() : null;
+}
+
+export interface RemovalCommandState {
+  status: string;
+  result: unknown;
+}
+
+export interface DerivedRemovalTargetState {
+  status: Extract<SoftwareRemovalTargetStatus, 'queued' | 'running' | 'uninstalled' | 'failed' | 'expired' | 'cancelled'>;
+  /** The reason shown for a failed, expired or cancelled target; redacted and truncated. */
+  reason: string | null;
+  /** No command can still run. */
+  terminal: boolean;
+}
+
+function commandReason(result: unknown): string | null {
+  if (!isObject(result)) return null;
+  const pick = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
+  return redactOptionalSecretText(pick(result.error) ?? pick(result.stderr));
+}
+
+function joinReasons(reasons: Array<string | null>): string | null {
+  const distinct = Array.from(new Set(reasons.filter((r): r is string => !!r)));
+  if (distinct.length === 0) return null;
+  const joined = distinct.join('; ');
+  return joined.length > REMOVAL_RESULT_SUMMARY_MAX ? `${joined.slice(0, REMOVAL_RESULT_SUMMARY_MAX - 1)}…` : joined;
+}
+
+type CommandOutcome = 'queued' | 'running' | 'completed' | 'failed' | 'expired' | 'cancelled';
+
+function commandOutcome(command: RemovalCommandState): CommandOutcome {
+  const result = isObject(command.result) ? command.result : null;
+  switch (command.status) {
+    case 'pending': return 'queued';
+    case 'sent': return 'running';
+    // The device tab reads a completed row whose result says failed as a failure.
+    case 'completed': return result?.status === 'failed' ? 'failed' : 'completed';
+    case 'cancelled': return 'cancelled';
+    // The reaper keeps status 'timeout' on both clocks; the delivery clock
+    // (never claimed) is an expiry, the execution clock a failure.
+    case 'failed': return result?.status === 'timeout' && result.clock === 'delivery' ? 'expired' : 'failed';
+    default: return 'failed';
+  }
+}
+
+/**
+ * The target's state from its commands. `expectedCommands` is one per installed
+ * version (one when none is reported): a version whose uninstall was never
+ * queued keeps the device from counting as removed, with `queueError` (the
+ * reason recorded when the run was created) as its reason. Null when the target
+ * has no command at all, which leaves it as it is.
+ */
+export function deriveRemovalTargetState(
+  commands: readonly RemovalCommandState[],
+  opts: { expectedCommands: number; queueError?: string | null },
+): DerivedRemovalTargetState | null {
+  if (commands.length === 0) return null;
+  const outcomes = commands.map((c) => ({ outcome: commandOutcome(c), reason: commandReason(c.result) }));
+  const has = (o: CommandOutcome) => outcomes.some((x) => x.outcome === o);
+  const reasonsOf = (o: CommandOutcome) => joinReasons(outcomes.filter((x) => x.outcome === o).map((x) => x.reason));
+
+  if (has('running')) return { status: 'running', reason: null, terminal: false };
+  if (has('queued')) return { status: 'queued', reason: null, terminal: false };
+  if (has('failed')) return { status: 'failed', reason: reasonsOf('failed'), terminal: true };
+  if (commands.length < opts.expectedCommands) {
+    return { status: 'failed', reason: joinReasons([opts.queueError ?? 'An uninstall could not be queued']), terminal: true };
+  }
+  if (has('expired')) return { status: 'expired', reason: reasonsOf('expired'), terminal: true };
+  if (has('cancelled')) return { status: 'cancelled', reason: reasonsOf('cancelled'), terminal: true };
+  return { status: 'uninstalled', reason: null, terminal: true };
+}
+
+/**
+ * Recount one run from its targets and close it when no target is queued or
+ * running. The caller holds the run row lock (or this statement takes it).
+ */
+export async function recountRemovalRun(executor: Executor, runId: string): Promise<void> {
+  await executor.execute(sql`
+    WITH counts AS (
+      SELECT
+        count(*) FILTER (WHERE status IN ('uninstalled', 'removed'))::int AS removed,
+        count(*) FILTER (WHERE status IN ('failed', 'expired', 'still_present'))::int AS failed,
+        count(*) FILTER (WHERE status = 'cancelled')::int AS cancelled,
+        count(*) FILTER (WHERE status IN ('queued', 'running'))::int AS active
+      FROM software_removal_run_targets
+      WHERE run_id = ${runId}::uuid
+    )
+    UPDATE software_removal_runs r SET
+      devices_removed = counts.removed,
+      devices_failed = counts.failed,
+      devices_cancelled = counts.cancelled,
+      status = CASE WHEN r.status = 'running' AND counts.active = 0 THEN 'completed' ELSE r.status END,
+      completed_at = CASE WHEN counts.active = 0 THEN coalesce(r.completed_at, now()) ELSE r.completed_at END
+    FROM counts
+    WHERE r.id = ${runId}::uuid`);
+}
+
+/**
+ * Re-derive one target from its run's commands on its device and recount the
+ * run. Idempotent. Returns whether the target changed.
+ *
+ * Runs in the caller's context and transaction (`executor`): a run or target it
+ * cannot see (another organization's, or deleted) is left alone.
+ */
+export async function settleRemovalTarget(
+  executor: Executor,
+  input: { runId: string; deviceId: string },
+): Promise<boolean> {
+  const [run] = rows<{ id: string }>(await executor.execute(sql`
+    SELECT id FROM software_removal_runs WHERE id = ${input.runId}::uuid FOR UPDATE`));
+  if (!run) return false;
+
+  const [target] = rows<{ status: SoftwareRemovalTargetStatus; versions: string[] | null; result_summary: string | null }>(
+    await executor.execute(sql`
+      SELECT status, versions, result_summary
+      FROM software_removal_run_targets
+      WHERE run_id = ${input.runId}::uuid AND target_device_uuid = ${input.deviceId}::uuid
+      FOR UPDATE`),
+  );
+  if (!target || !COMMAND_SETTLEABLE_STATUSES.includes(target.status)) return false;
+
+  const commands = rows<RemovalCommandState>(await executor.execute(sql`
+    SELECT status, result
+    FROM device_commands
+    WHERE device_id = ${input.deviceId}::uuid
+      AND type = 'software_uninstall'
+      AND payload ->> 'removalRunId' = ${input.runId}`));
+  const derived = deriveRemovalTargetState(commands, {
+    expectedCommands: Math.max(1, target.versions?.length ?? 0),
+    queueError: target.result_summary,
+  });
+  if (!derived) return false;
+
+  const settleable = sql.join(COMMAND_SETTLEABLE_STATUSES.map((s) => sql`${s}`), sql`, `);
+  const changed = rows<{ run_id: string }>(await executor.execute(sql`
+    UPDATE software_removal_run_targets SET
+      status = ${derived.status},
+      result_summary = CASE WHEN ${derived.reason}::text IS NOT NULL THEN ${derived.reason}::text ELSE result_summary END,
+      completed_at = CASE WHEN ${derived.terminal} THEN coalesce(completed_at, now()) ELSE NULL END
+    WHERE run_id = ${input.runId}::uuid
+      AND target_device_uuid = ${input.deviceId}::uuid
+      AND status IN (${settleable})
+      AND (status IS DISTINCT FROM ${derived.status}
+           OR (${derived.reason}::text IS NOT NULL AND result_summary IS DISTINCT FROM ${derived.reason}::text))
+    RETURNING run_id`));
+  if (changed.length === 0) return false;
+
+  await recountRemovalRun(executor, input.runId);
+  return true;
+}
+
+/**
+ * `settleRemovalTarget` for a hook that has the command but not its device
+ * (cancel propagation). Reads the device from the command row.
+ */
+export async function settleRemovalTargetForCommand(
+  executor: Executor,
+  input: { commandId: string; payload: unknown },
+): Promise<boolean> {
+  const runId = removalRunIdFromPayload(input.payload);
+  if (!runId) return false;
+  const [command] = rows<{ device_id: string }>(await executor.execute(sql`
+    SELECT device_id FROM device_commands WHERE id = ${input.commandId}::uuid`));
+  if (!command) return false;
+  return settleRemovalTarget(executor, { runId, deviceId: command.device_id });
+}
+
+/**
+ * Claimed removal commands mark their targets `running` (counters unchanged).
+ * Called from the claim transaction with its handle; runs in a savepoint and
+ * never throws, so a failure here can only lose the `running` mark, never the
+ * delivery. The next result re-derives the target anyway.
+ */
+export async function markRemovalTargetsRunning(
+  tx: SavepointExecutor,
+  claimed: ReadonlyArray<{ type: string; deviceId: string; payload: unknown }>,
+): Promise<void> {
+  const pairs = new Map<string, { runId: string; deviceId: string }>();
+  for (const row of claimed) {
+    if (row.type !== 'software_uninstall') continue;
+    const runId = removalRunIdFromPayload(row.payload);
+    if (runId) pairs.set(`${runId}:${row.deviceId}`, { runId, deviceId: row.deviceId });
+  }
+  if (pairs.size === 0) return;
+  const values = sql.join([...pairs.values()].map((p) => sql`(${p.runId}::uuid, ${p.deviceId}::uuid)`), sql`, `);
+  try {
+    await tx.transaction(async (sp) => {
+      await sp.execute(sql`
+        UPDATE software_removal_run_targets t SET status = 'running'
+        FROM (VALUES ${values}) AS v(run_id, device_id)
+        WHERE t.run_id = v.run_id AND t.target_device_uuid = v.device_id AND t.status = 'queued'`);
+    });
+  } catch (err) {
+    console.error('[softwareRemoval] could not mark claimed removal targets running', {
+      targets: pairs.size,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    captureException(err instanceof Error ? err : new Error(String(err)));
+  }
+}
+
+/**
+ * After an accepted complete (absence-eligible) inventory report, in the ingest
+ * transaction after the projection was replaced: every `uninstalled` target of
+ * the device becomes `removed`, or `still_present` when the report still lists
+ * the title (name, and vendor when the run named one, compared lowercased).
+ * Returns the number of targets moved.
+ */
+export async function settleRemovalTargetsFromInventory(executor: Executor, deviceId: string): Promise<number> {
+  const runIds = rows<{ run_id: string }>(await executor.execute(sql`
+    SELECT r.id AS run_id
+    FROM software_removal_runs r
+    WHERE r.id IN (
+      SELECT run_id FROM software_removal_run_targets
+      WHERE target_device_uuid = ${deviceId}::uuid AND status = 'uninstalled'
+    )
+    ORDER BY r.id
+    FOR UPDATE OF r`)).map((r) => r.run_id);
+  if (runIds.length === 0) return 0;
+
+  const ids = sql.join(runIds.map((id) => sql`${id}::uuid`), sql`, `);
+  const moved = rows<{ run_id: string }>(await executor.execute(sql`
+    UPDATE software_removal_run_targets t SET
+      status = CASE WHEN EXISTS (
+        SELECT 1 FROM software_inventory si
+        WHERE si.device_id = t.target_device_uuid
+          AND lower(si.name) = lower(r.software_name)
+          AND (r.vendor IS NULL OR lower(coalesce(si.vendor, '')) = lower(r.vendor))
+      ) THEN 'still_present' ELSE 'removed' END,
+      completed_at = coalesce(t.completed_at, now())
+    FROM software_removal_runs r
+    WHERE r.id = t.run_id
+      AND t.target_device_uuid = ${deviceId}::uuid
+      AND t.status = 'uninstalled'
+      AND t.run_id IN (${ids})
+    RETURNING t.run_id`));
+  for (const runId of new Set(moved.map((m) => m.run_id))) await recountRemovalRun(executor, runId);
+  return moved.length;
+}
+
+/**
+ * `settleRemovalTargetsFromInventory` for the ingest transaction: runs in a
+ * savepoint of `tx` and never throws, so a failure (a lock timeout included)
+ * leaves the targets `uninstalled` for the next complete report and never
+ * costs the inventory report itself.
+ */
+export async function settleRemovalTargetsAfterInventoryReport(tx: SavepointExecutor, deviceId: string): Promise<void> {
+  try {
+    await tx.transaction(async (sp) => {
+      await settleRemovalTargetsFromInventory(sp, deviceId);
+    });
+  } catch (err) {
+    console.error('[softwareRemoval] could not settle removal targets from an inventory report', {
+      deviceId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    captureException(err instanceof Error ? err : new Error(String(err)));
+  }
+}

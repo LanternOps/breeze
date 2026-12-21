@@ -402,6 +402,27 @@ export async function propagateTimedOutDeviceCommand(params: {
     }
   }
 
+  // #8959 W3b: a removal-run uninstall that expired undelivered or timed out
+  // settles its run target from the run's commands (this row now reads as
+  // expired or failed) and recounts the run. Contained like the blocks above,
+  // in a savepoint for the manual mark-timed-out route's request transaction.
+  // A late real result re-derives the target again.
+  if (
+    params.commandType === CommandTypes.SOFTWARE_UNINSTALL
+    && typeof payload?.removalRunId === 'string' && payload.removalRunId.length > 0
+    && params.deviceId
+  ) {
+    const deviceId = params.deviceId;
+    try {
+      const { removalRunIdFromPayload, settleRemovalTarget } = await import('../services/softwareRemoval/outcomes');
+      const runId = removalRunIdFromPayload(payload);
+      if (runId) await withDbTransactionIfHeld(() => settleRemovalTarget(db, { runId, deviceId }));
+    } catch (err) {
+      console.error(`[StaleCommandReaper] Failed to settle the removal target for timed-out uninstall ${commandId}:`, err);
+      captureException(err instanceof Error ? err : new Error(String(err)));
+    }
+  }
+
   // #9662 — an execute_containment command the server stopped waiting for
   // leaves its incident action `in_progress` forever otherwise; nothing else
   // ever revisits it. Recorded as a server timeout, which a late real agent

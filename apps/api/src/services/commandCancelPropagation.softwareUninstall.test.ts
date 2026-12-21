@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { settleMock } = vi.hoisted(() => ({ settleMock: vi.fn() }));
+const { settleMock, settleRemovalMock } = vi.hoisted(() => ({ settleMock: vi.fn(), settleRemovalMock: vi.fn() }));
 
 vi.mock('../db', () => ({
   db: { update: vi.fn(() => ({ set: () => ({ where: () => Promise.resolve([]) }) })), select: vi.fn(), insert: vi.fn() },
@@ -15,6 +15,12 @@ vi.mock('./scriptExecutionTerminal', () => ({
 }));
 vi.mock('../routes/agents/helpers', () => ({
   settleSoftwareUninstallWithoutResult: (...args: unknown[]) => settleMock(...(args as [])),
+}));
+
+vi.mock('./softwareRemoval/outcomes', () => ({
+  removalRunIdFromPayload: (payload: Record<string, unknown> | null) =>
+    typeof payload?.removalRunId === 'string' ? payload.removalRunId : null,
+  settleRemovalTargetForCommand: (...args: unknown[]) => settleRemovalMock(...(args as [])),
 }));
 
 import { propagateCancelledDeviceCommand } from './commandCancelPropagation';
@@ -93,5 +99,49 @@ describe('software_uninstall cancel propagation (#14640 W1)', () => {
       commandId: 'cmd-1', type: 'software_install', payload: POLICY_PAYLOAD, completedAt, executor: executor() as never,
     });
     expect(settleMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('software_uninstall cancel propagation for removal runs (#8959 W3b)', () => {
+  const RUN_PAYLOAD = {
+    name: 'Unwanted App', version: '1.0', source: 'software_inventory', removalRunId: '00000000-0000-4000-8000-0000000000cc',
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    settleMock.mockResolvedValue(true);
+    settleRemovalMock.mockResolvedValue(true);
+  });
+
+  it('a cancelled run command settles its target (cancelled), in the caller\'s transaction', async () => {
+    const tx = executor();
+    await propagateCancelledDeviceCommand({
+      commandId: 'cmd-1', type: 'software_uninstall', payload: RUN_PAYLOAD, completedAt, executor: tx as never,
+    });
+    expect(settleRemovalMock).toHaveBeenCalledWith(tx, { commandId: 'cmd-1', payload: RUN_PAYLOAD });
+    expect(settleMock).not.toHaveBeenCalled();
+  });
+
+  it('a run command that also names a policy settles both', async () => {
+    const payload = { ...RUN_PAYLOAD, policyId: POLICY_PAYLOAD.policyId, complianceStatusId: POLICY_PAYLOAD.complianceStatusId };
+    await propagateCancelledDeviceCommand({
+      commandId: 'cmd-1', type: 'software_uninstall', payload, completedAt, executor: executor() as never,
+    });
+    expect(settleRemovalMock).toHaveBeenCalledTimes(1);
+    expect(settleMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('a policy uninstall without removalRunId settles no run target', async () => {
+    await propagateCancelledDeviceCommand({
+      commandId: 'cmd-1', type: 'software_uninstall', payload: POLICY_PAYLOAD, completedAt, executor: executor() as never,
+    });
+    expect(settleRemovalMock).not.toHaveBeenCalled();
+  });
+
+  it('propagates a target settle failure, like every branch', async () => {
+    settleRemovalMock.mockRejectedValueOnce(new Error('db down'));
+    await expect(propagateCancelledDeviceCommand({
+      commandId: 'cmd-1', type: 'software_uninstall', payload: RUN_PAYLOAD, completedAt, executor: executor() as never,
+    })).rejects.toThrow('db down');
   });
 });

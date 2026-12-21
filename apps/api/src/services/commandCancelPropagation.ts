@@ -31,7 +31,7 @@ import { batchIdFromPayload, finalizeScriptExecutionTerminal } from './scriptExe
  * Anything that can run the propagation UPDATEs: the ambient `db`, or a caller's
  * open transaction handle.
  */
-type DbExecutor = Pick<typeof db, 'update' | 'select' | 'insert' | 'transaction'>;
+type DbExecutor = Pick<typeof db, 'update' | 'select' | 'insert' | 'transaction' | 'execute'>;
 
 export type DeviceCommandCancelSubject = {
   id: string;
@@ -395,6 +395,16 @@ export async function propagateCancelledDeviceCommand(params: {
       status: 'cancelled',
       message: errorMessage,
     });
+  }
+
+  // #8959 W3b: a cancelled removal-run uninstall (a stop, a claim-time
+  // cancel, a decommission) settles its run target from the run's commands
+  // and recounts the run; a target whose other version is still running stays
+  // open. DYNAMIC import to keep this module a leaf; in the caller's
+  // transaction and not try/caught, like every branch above.
+  if (type === 'software_uninstall' && typeof payload?.removalRunId === 'string' && payload.removalRunId.length > 0) {
+    const { settleRemovalTargetForCommand } = await import('./softwareRemoval/outcomes');
+    await settleRemovalTargetForCommand(executor, { commandId, payload });
   }
 
   await executor
