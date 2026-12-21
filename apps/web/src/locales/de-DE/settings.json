@@ -4949,7 +4949,7 @@
           "names": "Softwarenamen suchen",
           "remove": "Software von Geräten entfernen",
           "remove_preview": "Vorschau einer Software-Entfernung",
-          "stop_removing": "Software-Entfernung stoppen"
+          "stop_removal": "Entfernung stoppen"
         },
         "manage_software_policies": {
           "create": "Eine Softwarerichtlinie erstellen",

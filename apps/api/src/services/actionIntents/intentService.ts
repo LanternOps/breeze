@@ -775,7 +775,7 @@ const IMPACT_SUMMARY_BUILDERS: Record<string, ImpactSummaryBuilder> = {
   // generic line (frozen IMPACT_SUMMARY_BASELINE).
   manage_software_inventory: (input) => {
     const name = typeof input.softwareName === 'string' && input.softwareName.trim() ? `"${input.softwareName.trim()}"` : 'this application';
-    if (input.action === 'stop_removing') {
+    if (input.action === 'stop_removal') {
       return `Stops the running removals of ${name} in this organization: uninstalls no device has started are cancelled. Nothing is reinstalled, and keep removing stays as it is.`;
     }
     if (input.action !== 'remove') return null;

@@ -4949,7 +4949,7 @@
           "names": "Yazılım adlarında ara",
           "remove": "Yazılımı cihazlardan kaldır",
           "remove_preview": "Yazılım kaldırma önizlemesi",
-          "stop_removing": "Yazılım kaldırmayı durdur"
+          "stop_removal": "Kaldırmayı durdur"
         },
         "manage_software_policies": {
           "create": "Bir yazılım politikası oluştur",

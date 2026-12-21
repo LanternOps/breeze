@@ -681,7 +681,7 @@ export const TIER3_ACTIONS: Record<string, string[]> = {
   ],
   manage_software_deployments: ['create', 'retry'],
   manage_device_software: ['update', 'uninstall'],
-  manage_software_inventory: ['approve', 'deny', 'clear', 'remove', 'stop_removing'],
+  manage_software_inventory: ['approve', 'deny', 'clear', 'remove', 'stop_removal'],
   manage_custom_fields: ['delete_definition', 'set_values'],
   // Full-control W13 (#6783): see TIER3_SUPERVISED_ACTIONS.
   manage_device_function: ['set'],
@@ -1081,7 +1081,7 @@ export const TIER3_SUPERVISED_ACTIONS: Record<string, string[]> = {
   // - inventory approve/deny/clear append to (or remove from) the org's default allow/blocklist, which with an
   //   enforcing policy drives auto-uninstall (plan fact 5);
   // - inventory remove (#8959 W7, OD-6 ruled A: one approver) queues an uninstall on up to 500 devices; its approval
-  //   pins the organization, title, keepRemoving and the exact device ids (pinnedEffectPolicy.ts). stop_removing
+  //   pins the organization, title, keepRemoving and the exact device ids (pinnedEffectPolicy.ts). stop_removal
   //   cancels a title's removal commands no device has claimed yet;
   // - a custom-field definition delete cascades every device's value (irreversible); a value write changes installer
   //   arguments and dynamic-group targeting (quorum QW1; set_values returns the previous values).
@@ -1091,7 +1091,7 @@ export const TIER3_SUPERVISED_ACTIONS: Record<string, string[]> = {
   ],
   manage_software_deployments: ['create', 'retry'],
   manage_device_software: ['update', 'uninstall'],
-  manage_software_inventory: ['approve', 'deny', 'clear', 'remove', 'stop_removing'],
+  manage_software_inventory: ['approve', 'deny', 'clear', 'remove', 'stop_removal'],
   manage_custom_fields: ['delete_definition', 'set_values'],
   // Full-control W13 (#6783, plan class review). One approver (the requester):
   // - a device function is an ALLOWED execution-targeting filter (filterEngine.ts field table): setting or clearing it
@@ -2859,7 +2859,7 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
     // remove with keepRemoving adds devices.write (inputConditionalExtraPermissions).
     remove_preview: { resource: 'devices', action: 'execute' },
     remove: { resource: 'devices', action: 'execute' },
-    stop_removing: { resource: 'devices', action: 'execute' },
+    stop_removal: { resource: 'devices', action: 'execute' },
   },
   manage_fleet_findings: { resource: 'devices', action: 'write' },
   manage_custom_fields: { resource: 'devices', action: 'write' },
