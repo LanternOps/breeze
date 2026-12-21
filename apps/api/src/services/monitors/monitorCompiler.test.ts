@@ -214,3 +214,23 @@ describe('monitor compiler recovery condition (alert re-arm W3)', () => {
     expect(buildCompiledTemplate(eventLogDef).autoResolveConditions).toBeNull();
   });
 });
+
+describe('event_log eventIds mapping (#14799)', () => {
+  const eventLogDef = {
+    ...def,
+    kind: 'event_log',
+    condition: { category: 'security', level: 'warning', eventIds: [4740, 4625, 4625], countThreshold: 3, windowMinutes: 10 },
+  } as MonitorDefinitionRow;
+
+  it('carries eventIds (deduplicated) into the alert condition', () => {
+    const t = buildCompiledTemplate(eventLogDef);
+    expect(t.conditions).toMatchObject({ eventIds: [4740, 4625] });
+  });
+
+  it('omits eventIds when empty or absent', () => {
+    for (const eventIds of [[], undefined]) {
+      const t = buildCompiledTemplate({ ...eventLogDef, condition: { ...(eventLogDef.condition as object), eventIds } } as MonitorDefinitionRow);
+      expect(t.conditions).not.toHaveProperty('eventIds');
+    }
+  });
+});

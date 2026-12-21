@@ -593,3 +593,26 @@ describe('monitor recovery condition (alert re-arm W3, #10765, #10935)', () => {
     expect(RECOVERY_CONDITION_KINDS).toEqual(['event_log']);
   });
 });
+
+describe('event_log eventIds (#14799)', () => {
+  const base = { category: 'security', level: 'warning', countThreshold: 1, windowMinutes: 60 };
+  const parse = (eventIds: unknown) => monitorConditionSchemas.event_log.safeParse({ ...base, eventIds });
+
+  it('accepts an optional list of event IDs and keeps it absent when not given', () => {
+    expect(parse([4625, 4740]).success).toBe(true);
+    expect(parse([]).success).toBe(true);
+    expect(monitorConditionSchemas.event_log.parse(base)).not.toHaveProperty('eventIds');
+  });
+
+  it('accepts the 0 and 65535 bounds and exactly 50 entries', () => {
+    expect(parse([0, 65535]).success).toBe(true);
+    expect(parse(Array.from({ length: 50 }, (_, i) => i)).success).toBe(true);
+  });
+
+  it.each([[[-1]], [[65536]], [[1.5]], [['4625']], [[Number.NaN]], ['4625'], [Array.from({ length: 51 }, (_, i) => i)]])(
+    'rejects %j',
+    (value) => {
+      expect(parse(value).success).toBe(false);
+    },
+  );
+});

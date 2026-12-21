@@ -281,6 +281,8 @@
     "level": "Level",
     "sourcePattern": "Source matches",
     "messagePattern": "Message matches",
+    "eventIds": "Windows event IDs",
+    "eventIdsHint": "Optional. Comma-separated, for example 4625, 4740. Only Windows events with these IDs are counted; leave empty to count every event.",
     "countThreshold": "Occurrences",
     "windowMinutes": "Within (minutes)",
     "serviceName": "Service name",

@@ -3,7 +3,7 @@ import { MONITOR_KINDS, monitorConditionSchemas, type MonitorKind } from '@breez
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MONITOR_KIND_FIELDS, defaultConditionFor } from './monitorKindFields';
+import { MONITOR_KIND_FIELDS, defaultConditionFor, parseIntList, formatIntList } from './monitorKindFields';
 import { SELECT_OPTION_NAMESPACE } from './MonitorConditionFields';
 
 /**
@@ -183,5 +183,31 @@ describe('monitorKindFields locale coverage (sweep pass-3 G1-2)', () => {
       }
     }
     expect(missing).toEqual([]);
+  });
+});
+
+describe('event IDs list field (#14799)', () => {
+  it('event_log has an optional intList eventIds field', () => {
+    const field = MONITOR_KIND_FIELDS.event_log.find((f) => f.key === 'eventIds');
+    expect(field).toMatchObject({ kind: 'intList', optional: true });
+  });
+
+  it('parses a comma-separated list, trimming blanks and removing duplicates', () => {
+    expect(parseIntList('4625, 4740 ,4625')).toEqual([4625, 4740]);
+    expect(parseIntList('4625;4740')).toBe('4625;4740'); // not a list: left for the schema to reject
+    expect(parseIntList('')).toBeUndefined();
+    expect(parseIntList('  ')).toBeUndefined();
+    expect(parseIntList(undefined)).toBeUndefined();
+    expect(parseIntList([4625, 4740])).toEqual([4625, 4740]);
+    expect(parseIntList('4625,abc')).toBe('4625,abc');
+    expect(parseIntList('1.5')).toBe('1.5');
+    expect(parseIntList('-1')).toBe('-1');
+    expect(parseIntList('4625,,4740')).toEqual([4625, 4740]);
+  });
+
+  it('formats a stored list for display', () => {
+    expect(formatIntList([4625, 4740])).toBe('4625, 4740');
+    expect(formatIntList(undefined)).toBe('');
+    expect(formatIntList('4625,abc')).toBe('4625,abc');
   });
 });

@@ -59,6 +59,18 @@ export const eventLogHandler: ConditionHandler = {
       conditions.push(ilike(deviceEventLogs.message, `%${escapeLikePattern(cond.messagePattern)}%`));
     }
 
+    // #14799 — match the numeric Windows event ID. `details.eventId` is a JSON
+    // number written only by the Windows collectors (winEventRecordFor); the
+    // `event_id` column is not used because macOS/Linux fill it with
+    // "source:pid" / "crash:name" style strings. Text comparison avoids a cast
+    // that could fail on a non-numeric value; IDs are bound parameters.
+    const eventIds = cond.eventIds?.length ? [...new Set(cond.eventIds)] : [];
+    if (eventIds.length > 0) {
+      conditions.push(
+        sql`jsonb_typeof(${deviceEventLogs.details}->'eventId') = 'number' AND ${deviceEventLogs.details}->>'eventId' = ANY(ARRAY[${sql.join(eventIds.map(id => sql`${String(id)}`), sql`, `)}]::text[])`
+      );
+    }
+
     const countResult = await db
       .select({ count: sql<number>`count(*)` })
       .from(deviceEventLogs)
@@ -115,7 +127,7 @@ export const eventLogHandler: ConditionHandler = {
       await readNewest();
     }
     const passed = thresholdMet && someRowAfter;
-    const description = `${cond.category}/${cond.level} events >= ${cond.countThreshold} in ${cond.windowMinutes}min (found ${matchCount})${thresholdMet && !someRowAfter ? ' (no new evidence since last episode)' : ''}`;
+    const description = `${cond.category}/${cond.level} events >= ${cond.countThreshold} in ${cond.windowMinutes}min${eventIds.length > 0 ? ` (event IDs ${eventIds.join(', ')})` : ''} (found ${matchCount})${thresholdMet && !someRowAfter ? ' (no new evidence since last episode)' : ''}`;
 
     return {
       passed,
@@ -143,6 +155,16 @@ export const eventLogHandler: ConditionHandler = {
     }
     if (!['info', 'warning', 'error', 'critical'].includes(c.level as string)) {
       errors.push(`${path}.level: Invalid level`);
+    }
+    if (c.eventIds !== undefined) {
+      const ids = c.eventIds;
+      if (
+        !Array.isArray(ids) ||
+        ids.length > 50 ||
+        !ids.every(id => typeof id === 'number' && Number.isInteger(id) && id >= 0 && id <= 65535)
+      ) {
+        errors.push(`${path}.eventIds: Must be at most 50 integers between 0 and 65535`);
+      }
     }
     if (typeof c.countThreshold !== 'number' || c.countThreshold < 1) {
       errors.push(`${path}.countThreshold: Must be a positive number`);

@@ -209,6 +209,19 @@ example _Re-arms on new evidence · cooldown 5 min (partner default)_. The brack
 name where the cooldown came from. Alerts opened before this line existed do not
 show it.
 
+### Match event-log monitors by Windows event ID
+
+An event-log monitor can count only events with certain Windows event IDs. Enter
+them in **Windows event IDs** as a comma-separated list, for example `4625, 4740`.
+The list takes up to 50 IDs, each from 0 to 65535. Leave it empty to count every
+event that matches the other fields. The ID is combined with category, level,
+source and message: an event must match all of them.
+
+Only Windows events carry an event ID. macOS and Linux events never match a
+monitor that lists IDs. The agent still collects only the events its collection
+policy allows (for example, the Security log keeps a fixed set of audit IDs), so an
+ID that is not collected cannot raise an alert.
+
 ### Clears when
 
 By default an alert clears when its trigger stops matching. For an event-log

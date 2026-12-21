@@ -195,3 +195,57 @@ describe('eventLogHandler.evaluate', () => {
     expect(db.select).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('eventLogHandler.evaluate eventIds (#14799)', () => {
+  beforeEach(() => {
+    vi.mocked(db.select).mockReset();
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('adds no event ID filter when the list is absent or empty', async () => {
+    for (const extra of [{}, { eventIds: [] }]) {
+      const queries = queueReads([{ count: 0 }]);
+      await eventLogHandler.evaluate({ ...condition, ...extra }, 'device-1');
+      expect(compiled(queries[0]!).sql).not.toContain('eventId');
+    }
+  });
+
+  it('filters on the numeric details.eventId, with the IDs bound as parameters', async () => {
+    const queries = queueReads([{ count: 0 }]);
+    await eventLogHandler.evaluate({ ...condition, eventIds: [4625, 4740] }, 'device-1');
+    const q = compiled(queries[0]!);
+    expect(q.sql).toContain(`jsonb_typeof("device_event_logs"."details"->'eventId') = 'number'`);
+    expect(q.sql).toContain(`"device_event_logs"."details"->>'eventId' = ANY(`);
+    expect(q.params).toContain('4625');
+    expect(q.params).toContain('4740');
+    // never inlined into the SQL text
+    expect(q.sql).not.toContain('4625');
+  });
+
+  it('only matches rows whose details.eventId is a JSON number (macOS/Linux rows never are)', async () => {
+    const queries = queueReads([{ count: 0 }]);
+    await eventLogHandler.evaluate({ ...condition, eventIds: [1] }, 'device-1');
+    // The `event_id` column ("source:pid", "crash:name") is not consulted.
+    expect(compiled(queries[0]!).sql).not.toContain('"event_id"');
+  });
+
+  it('names the IDs in the description only when set', async () => {
+    queueReads([{ count: 0 }]);
+    const withIds = await eventLogHandler.evaluate({ ...condition, eventIds: [4625, 4740] }, 'device-1');
+    expect(withIds.description).toContain('event IDs 4625, 4740');
+    queueReads([{ count: 0 }]);
+    const without = await eventLogHandler.evaluate(condition, 'device-1');
+    expect(without.description).not.toContain('event ID');
+  });
+
+  it('validate rejects malformed eventIds', () => {
+    const base = { category: 'application', level: 'error', countThreshold: 1, windowMinutes: 60 };
+    expect(eventLogHandler.validate!({ ...base, eventIds: [4625] }, 'c')).toEqual([]);
+    expect(eventLogHandler.validate!({ ...base, eventIds: [] }, 'c')).toEqual([]);
+    expect(eventLogHandler.validate!({ ...base, eventIds: [70000] }, 'c')).toEqual([expect.stringContaining('c.eventIds')]);
+    expect(eventLogHandler.validate!({ ...base, eventIds: '4625' }, 'c')).toEqual([expect.stringContaining('c.eventIds')]);
+    expect(eventLogHandler.validate!({ ...base, eventIds: Array.from({ length: 51 }, (_, i) => i) }, 'c')).toEqual([expect.stringContaining('c.eventIds')]);
+  });
+});

@@ -281,6 +281,8 @@
     "level": "Niveau",
     "sourcePattern": "La source correspond à",
     "messagePattern": "Le message correspond à",
+    "eventIds": "ID d'événement Windows",
+    "eventIdsHint": "Facultatif. Séparés par des virgules, par exemple 4625, 4740. Seuls les événements Windows ayant ces ID sont comptés ; laissez vide pour compter tous les événements.",
     "countThreshold": "Occurrences",
     "windowMinutes": "Dans un délai de (minutes)",
     "serviceName": "Nom du service",
