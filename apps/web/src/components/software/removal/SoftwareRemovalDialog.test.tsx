@@ -2,7 +2,13 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+const authState = vi.hoisted(() => ({
+  user: { permissions: [] as Array<{ resource: string; action: string }> },
+}));
+vi.mock('../../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (selector: (s: typeof authState) => unknown) => selector(authState),
+}));
 const showToast = vi.hoisted(() => vi.fn());
 vi.mock('../../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
 
@@ -67,6 +73,7 @@ const dialogText = () => screen.getByTestId('software-removal-dialog').textConte
 describe('SoftwareRemovalDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    authState.user.permissions = [{ resource: 'devices', action: 'write' }, { resource: 'devices', action: 'execute' }];
     window.history.replaceState(null, '', '/software#inventory&app=Zoom&vendor=Zoom%20Video');
   });
 
@@ -330,5 +337,242 @@ describe('SoftwareRemovalDialog', () => {
     expect((showToast.mock.calls.at(-1)![0] as { type: string }).type).toBe('error');
     expect(onQueued).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('keep removing (#14640 W4b)', () => {
+  const coverage = (over: Record<string, unknown> = {}) => ({
+    governedByDefaultBlocklist: 2,
+    otherPolicies: [],
+    autoUninstallAlreadyOn: false,
+    ...over,
+  });
+  const keepBox = () => screen.getByTestId('software-removal-keep-removing') as HTMLInputElement;
+  const queued = { runs: [{ runId: 'r1', orgId: ORG_A, queued: 2, skipped: 0, failed: 0 }], dropped: 0 };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authState.user.permissions = [{ resource: 'devices', action: 'write' }, { resource: 'devices', action: 'execute' }];
+    window.history.replaceState(null, '', '/software#inventory&app=Zoom&vendor=Zoom%20Video');
+  });
+
+  it('shown only with one organization and when the Default Blocklist governs at least one device', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage() })])));
+    const first = render(
+      <SoftwareRemovalDialog open title={{ name: 'Zoom', vendor: 'Zoom Video' }} orgId={null} onClose={vi.fn()} />,
+    );
+    await screen.findByTestId('software-removal-preview');
+    // The checkbox needs a pinned organization, even when the preview carries one line.
+    expect(screen.queryByTestId('software-removal-keep-removing')).toBeNull();
+    first.unmount();
+
+    fetchMock.mockResolvedValueOnce(json(preview([
+      org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage() }),
+      org(ORG_B, 'Globex', range(10, 2), { keepRemovingCoverage: coverage() }),
+    ])));
+    const second = render(
+      <SoftwareRemovalDialog open title={{ name: 'Zoom', vendor: 'Zoom Video' }} orgId={ORG_A} onClose={vi.fn()} />,
+    );
+    await screen.findByTestId('software-removal-preview');
+    expect(screen.queryByTestId('software-removal-keep-removing')).toBeNull();
+    second.unmount();
+
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2))])));
+    const third = render(<SoftwareRemovalDialog open title={{ name: 'Zoom', vendor: 'Zoom Video' }} orgId={ORG_A} onClose={vi.fn()} />);
+    await screen.findByTestId('software-removal-preview');
+    expect(screen.queryByTestId('software-removal-keep-removing')).toBeNull();
+    third.unmount();
+
+    fetchMock.mockResolvedValueOnce(json(preview([
+      org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage({ governedByDefaultBlocklist: 0 }) }),
+    ])));
+    const fourth = render(<SoftwareRemovalDialog open title={{ name: 'Zoom', vendor: 'Zoom Video' }} orgId={ORG_A} onClose={vi.fn()} />);
+    await screen.findByTestId('software-removal-preview');
+    expect(screen.queryByTestId('software-removal-keep-removing')).toBeNull();
+    fourth.unmount();
+
+    fetchMock.mockResolvedValueOnce(json(preview([
+      org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage({ governedByDefaultBlocklist: 1 }) }),
+    ])));
+    render(<SoftwareRemovalDialog open title={{ name: 'Zoom', vendor: 'Zoom Video' }} orgId={ORG_A} onClose={vi.fn()} />);
+    expect(await screen.findByTestId('software-removal-keep-removing')).toBeInTheDocument();
+    expect(keepBox().checked).toBe(false);
+    expect(keepBox().type).toBe('checkbox');
+    expect(dialogText()).toContain('Keep removing it when it is found again');
+  });
+
+  it('names the policy that governs the rest', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview([
+      org(ORG_A, 'Acme', range(1, 5), {
+        keepRemovingCoverage: coverage({ governedByDefaultBlocklist: 3, otherPolicies: [{ id: 'p1', name: 'Kiosk rules', devices: 2 }] }),
+      }),
+    ])));
+    renderDialog();
+    const partial = await screen.findByTestId('software-removal-keep-partial');
+    expect(partial.textContent).toContain('3 of the 5 devices');
+    expect(dialogText()).toContain('Kiosk rules');
+  });
+
+  it('does not say partial coverage when the list governs every device', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage() })])));
+    renderDialog();
+    await screen.findByTestId('software-removal-keep-removing');
+    expect(screen.queryByTestId('software-removal-keep-partial')).toBeNull();
+    expect(screen.queryByTestId('software-removal-keep-already-on')).toBeNull();
+  });
+
+  it('says autoUninstall is already on when it is', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview([
+      org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage({ autoUninstallAlreadyOn: true }) }),
+    ])));
+    renderDialog();
+    const note = await screen.findByTestId('software-removal-keep-already-on');
+    expect(note.textContent).toContain('Automatic uninstall is already on');
+  });
+
+  it('hidden without devices.write', async () => {
+    authState.user.permissions = [{ resource: 'devices', action: 'execute' }];
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage() })])));
+    renderDialog();
+    await screen.findByTestId('software-removal-preview');
+    expect(screen.queryByTestId('software-removal-keep-removing')).toBeNull();
+  });
+
+  it('hidden without devices.execute', async () => {
+    authState.user.permissions = [{ resource: 'devices', action: 'write' }];
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage() })])));
+    renderDialog();
+    await screen.findByTestId('software-removal-preview');
+    expect(screen.queryByTestId('software-removal-keep-removing')).toBeNull();
+  });
+
+  it('posts keepRemoving true', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage() })])));
+    renderDialog();
+    fireEvent.click(await screen.findByTestId('software-removal-keep-removing'));
+    fetchMock.mockResolvedValueOnce(json(queued));
+    fireEvent.click(confirm());
+    await waitFor(() => expect(removeCalls()).toHaveLength(1));
+    expect(JSON.parse(String((removeCalls()[0]![1] as RequestInit).body))).toEqual({
+      name: 'Zoom', vendor: 'Zoom Video', orgId: ORG_A, deviceIds: range(1, 2), keepRemoving: true,
+    });
+  });
+
+  it('unticked posts no keepRemoving key', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage() })])));
+    renderDialog();
+    await screen.findByTestId('software-removal-keep-removing');
+    fetchMock.mockResolvedValueOnce(json(queued));
+    fireEvent.click(confirm());
+    await waitFor(() => expect(removeCalls()).toHaveLength(1));
+    expect(JSON.parse(String((removeCalls()[0]![1] as RequestInit).body))).not.toHaveProperty('keepRemoving');
+  });
+
+  it('adds the keep-removing text to the cap note', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview(
+      [org(ORG_A, 'Acme', range(1, 500), { totalDevices: 640, capped: true, keepRemovingCoverage: coverage() })],
+      { totalDevices: 640, capped: true },
+    )));
+    renderDialog();
+    const capped = await screen.findByTestId('software-removal-capped');
+    expect(capped.textContent).toContain('Keep removing');
+  });
+
+  it('a refused keep removing shows the server\'s message, keeps the dialog open and posts once', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage() })])));
+    const { onClose, onQueued } = renderDialog();
+    fireEvent.click(await screen.findByTestId('software-removal-keep-removing'));
+    fetchMock.mockResolvedValueOnce(json({ error: 'x', code: 'KEEP_REMOVING_WOULD_ARM_LIST' }, 409));
+    fireEvent.click(confirm());
+    await screen.findByTestId('software-removal-keep-refused');
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'error',
+      message: expect.stringContaining('Turning on keep removing would remove every application on it'),
+    }));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onQueued).not.toHaveBeenCalled();
+    expect(removeCalls()).toHaveLength(1);
+    fireEvent.click(keepBox());
+    expect(screen.queryByTestId('software-removal-keep-refused')).toBeNull();
+  });
+
+  it('a removal refusal of its own does not suggest unticking keep removing', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage() })])));
+    renderDialog();
+    fireEvent.click(await screen.findByTestId('software-removal-keep-removing'));
+    fetchMock.mockResolvedValueOnce(json({ error: 'x', code: 'SOFTWARE_REMOVAL_NOTHING_TO_REMOVE' }, 409));
+    fireEvent.click(confirm());
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    expect(screen.queryByTestId('software-removal-keep-refused')).toBeNull();
+    expect(removeCalls()).toHaveLength(1);
+  });
+
+  it.each([
+    ['an uncoded 403 (devices.write, site ceiling, organization access)', 403, { error: 'Access to this organization denied' }],
+    ['MFA_REQUIRED', 403, { error: 'MFA required', code: 'MFA_REQUIRED' }],
+    ['a validation 400', 400, { error: 'Invalid input' }],
+    ['a 500', 500, { error: 'The Default Blocklist was not written' }],
+    ['SOFTWARE_POLICY_CHANGED (retry, not untick)', 409, { error: 'raw', code: 'SOFTWARE_POLICY_CHANGED' }],
+  ])('%s does not suggest unticking keep removing', async (_label, status, body) => {
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage() })])));
+    const { onClose } = renderDialog();
+    fireEvent.click(await screen.findByTestId('software-removal-keep-removing'));
+    fetchMock.mockResolvedValueOnce(json(body, status));
+    fireEvent.click(confirm());
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    expect(screen.queryByTestId('software-removal-keep-refused')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(removeCalls()).toHaveLength(1);
+  });
+
+  it('KEEP_REMOVING_APPROVED shows a friendly message and the untick hint', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage() })])));
+    renderDialog();
+    fireEvent.click(await screen.findByTestId('software-removal-keep-removing'));
+    fetchMock.mockResolvedValueOnce(json({ error: 'raw', code: 'KEEP_REMOVING_APPROVED' }, 409));
+    fireEvent.click(confirm());
+    await screen.findByTestId('software-removal-keep-refused');
+    const message = String((showToast.mock.calls.at(-1)?.[0] as { message?: string })?.message);
+    expect(message).toContain('approved on the Default Allowlist');
+    expect(message).not.toContain('KEEP_REMOVING_APPROVED');
+  });
+
+  it('after a refusal, untick and confirm posts the removal without keepRemoving', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage() })])));
+    const { onClose } = renderDialog();
+    fireEvent.click(await screen.findByTestId('software-removal-keep-removing'));
+    fetchMock.mockResolvedValueOnce(json({ error: 'raw', code: 'KEEP_REMOVING_WOULD_ARM_LIST' }, 409));
+    fireEvent.click(confirm());
+    await screen.findByTestId('software-removal-keep-refused');
+    fireEvent.click(keepBox());
+    fetchMock.mockResolvedValueOnce(json(queued));
+    fireEvent.click(confirm());
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(removeCalls()).toHaveLength(2);
+    expect(JSON.parse(String((removeCalls()[1]![1] as RequestInit).body))).not.toHaveProperty('keepRemoving');
+  });
+
+  it('SOFTWARE_POLICY_CHANGED shows a friendly message, not the code', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage() })])));
+    renderDialog();
+    fireEvent.click(await screen.findByTestId('software-removal-keep-removing'));
+    fetchMock.mockResolvedValueOnce(json({ error: 'raw', code: 'SOFTWARE_POLICY_CHANGED' }, 409));
+    fireEvent.click(confirm());
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    const message = String((showToast.mock.calls.at(-1)?.[0] as { message?: string })?.message);
+    expect(message).toContain('The Default Blocklist changed while this removal was being saved');
+    expect(message).not.toContain('SOFTWARE_POLICY_CHANGED');
+  });
+
+  it('ARM_REMOVE_EXECUTE_DENIED shows a friendly message, not the code', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage() })])));
+    renderDialog();
+    fireEvent.click(await screen.findByTestId('software-removal-keep-removing'));
+    fetchMock.mockResolvedValueOnce(json({ error: 'raw', code: 'ARM_REMOVE_EXECUTE_DENIED' }, 403));
+    fireEvent.click(confirm());
+    await screen.findByTestId('software-removal-keep-refused');
+    const message = String((showToast.mock.calls.at(-1)?.[0] as { message?: string })?.message);
+    expect(message).toContain('devices.execute');
+    expect(message).not.toContain('ARM_REMOVE_EXECUTE_DENIED');
   });
 });

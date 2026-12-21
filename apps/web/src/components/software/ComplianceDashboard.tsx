@@ -20,6 +20,7 @@ import PolicyForm, {
 import { useHashState } from "@/lib/useHashState";
 import { asList } from "@/lib/asList";
 import { runAction, ActionError } from "@/lib/runAction";
+import { usePermissions } from "@/lib/permissions";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
@@ -63,6 +64,7 @@ type Policy = {
       catalogId?: string;
       permittedOnly?: boolean;
       literalName?: boolean;
+      autoRemove?: boolean;
     }>;
     allowUnknown?: boolean;
   };
@@ -306,6 +308,7 @@ export default function ComplianceDashboard({
   // creators may own a policy partner-wide.
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const { isPartnerScope, defaultOwnerScope } = useDefaultOwnerScope();
+  const { can } = usePermissions();
   // Security agent coverage (read-only). Own fetch: a failure only omits the strip.
   const [coverageSummary, setCoverageSummary] = useState<
     CoverageVendorSummary[]
@@ -474,9 +477,11 @@ export default function ComplianceDashboard({
     }
     setModalMode("edit");
   };
-  // Both arming refusals are coded 403s: MFA_REQUIRED from requireMfa(), and
+  // Arming refusals are coded 403s: MFA_REQUIRED from requireMfa(), and
   // DEVICES_EXECUTE_REQUIRED from the server's assertMayArmInstall permission
-  // check. Neither may be swallowed (CLAUDE.md runAction contract, #5509).
+  // check, plus ARM_REMOVE_EXECUTE_DENIED (Uninstall when found needs
+  // devices.execute) and the 409 SOFTWARE_POLICY_CHANGED (raced edit). None may
+  // be swallowed (CLAUDE.md runAction contract, #5509).
   const armInstallFriendly = (code: string) => {
     if (code === "MFA_REQUIRED") {
       return i18n.t(
@@ -487,6 +492,12 @@ export default function ComplianceDashboard({
       return i18n.t(
         "policies:software.complianceDashboard.armInstallRequiresPermission",
       );
+    }
+    if (code === "ARM_REMOVE_EXECUTE_DENIED") {
+      return i18n.t("errors:ARM_REMOVE_EXECUTE_DENIED");
+    }
+    if (code === "SOFTWARE_POLICY_CHANGED") {
+      return i18n.t("errors:SOFTWARE_POLICY_CHANGED");
     }
     return undefined;
   };
@@ -513,6 +524,9 @@ export default function ComplianceDashboard({
           permittedOnly:
             values.mode === "allowlist" && s.permittedOnly ? true : undefined,
           literalName: s.literalName ? true : undefined,
+          // Blocklist only; the server refuses it on allowlist and audit.
+          autoRemove:
+            values.mode === "blocklist" && s.autoRemove ? true : undefined,
         })),
         allowUnknown:
           values.mode === "allowlist" ? values.allowUnknown : undefined,
@@ -663,6 +677,7 @@ export default function ComplianceDashboard({
       catalogId: s.catalogId ?? "",
       ...(s.permittedOnly ? { permittedOnly: true } : {}),
       ...(s.literalName ? { literalName: true } : {}),
+      ...(s.autoRemove ? { autoRemove: true } : {}),
     })) ?? [
       {
         name: "",
@@ -1150,6 +1165,7 @@ export default function ComplianceDashboard({
             </div>
             <div className="overflow-y-auto px-6 py-4">
               <PolicyForm
+                canArmRemoval={can("devices", "execute")}
                 key={
                   modalMode === "create"
                     ? `create-${prefillNonce}`
