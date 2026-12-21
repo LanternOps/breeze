@@ -192,7 +192,7 @@ test.describe('AI script proposals', () => {
     await expect(authedPage.getByRole('columnheader', { name: 'Origin' })).toBeVisible();
     await authedPage.getByTestId('script-origin-filter').selectOption('ai_proposal');
     await expect(authedPage.getByTestId(`script-table-row-${promotedScriptId}`)).toBeVisible();
-    await expect(authedPage.getByTestId(`script-badge-reviewed-${promotedScriptId}`)).toBeVisible();
+    await expect(authedPage.getByTestId('script-table').getByTestId(`script-badge-reviewed-${promotedScriptId}`)).toBeVisible();
 
     await page.gotoScript(promotedScriptId);
     await expect(authedPage.getByTestId('script-provenance-origin')).toBeVisible();
