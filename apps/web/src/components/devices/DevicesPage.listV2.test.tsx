@@ -190,7 +190,8 @@ vi.mock('./RmmCustomFieldImport', () => ({
   default: () => <div data-testid="rmm-import-stub" />,
 }));
 vi.mock('./ManualAssetModal', () => ({
-  default: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <div data-testid="manual-asset-modal-stub" /> : null),
+  default: ({ isOpen, existing }: { isOpen: boolean; existing?: { notes?: string | null } | null }) =>
+    isOpen ? <div data-testid="manual-asset-modal-stub" data-notes={existing?.notes ?? ''} /> : null,
 }));
 vi.mock('../filters/DeviceFilterBar', () => ({ DeviceFilterBar: () => null }));
 vi.mock('./DeviceFilterToolbar', () => ({
@@ -406,6 +407,48 @@ describe('DevicesPage — device_list_v2 on', () => {
     expect(screen.getByTestId('device-list-v2-stub')).toBeInTheDocument();
     act(() => listView.props!.onAccessDenied!(false));
     expect(screen.getByTestId('devices-page-import-rmm')).toBeInTheDocument();
+  });
+
+  // #14531: a manual row's name opens its edit dialog, as the earlier list's row did,
+  // on the asset's full record: the list row has no notes, purchase date or contact.
+  describe('opening a manual row (#14531)', () => {
+    const MANUAL = '33333333-3333-4333-8333-333333333333';
+    const manualRow = (): DeviceSummary => ({ ...summary(MANUAL, 'UPS closet'), rowId: `manual:${MANUAL}`, class: 'manual', agentId: null });
+
+    it('reads the full record, then opens the edit dialog on it', async () => {
+      setPreview('on');
+      vi.mocked(fetchWithAuth).mockImplementation(async (url: string) => {
+        if (url === '/orgs') return jsonResponse({ data: [{ id: 'org-1', name: 'Org One' }] });
+        if (url.startsWith('/devices/manual?')) return jsonResponse({ data: [{ id: MANUAL, notes: 'battery swapped' }] });
+        return jsonResponse({ data: [] });
+      });
+      render(<DevicesPage />);
+      await screen.findByTestId('device-list-v2-stub');
+      expect(listView.props!.onOpenManualRow).toBeTypeOf('function');
+      act(() => listView.props!.onOpenManualRow!(manualRow()));
+      const modal = await screen.findByTestId('manual-asset-modal-stub');
+      expect(modal).toHaveAttribute('data-notes', 'battery swapped');
+      const read = urlsFetched().find((url) => url.startsWith('/devices/manual?'))!;
+      const params = new URL(read, 'http://x').searchParams;
+      expect(params.get('orgId')).toBe('org-1');
+      expect(params.get('search')).toBe('UPS closet');
+    });
+
+    it('when the record cannot be read, says so and opens nothing', async () => {
+      setPreview('on');
+      vi.mocked(fetchWithAuth).mockImplementation(async (url: string) => {
+        if (url === '/orgs') return jsonResponse({ data: [{ id: 'org-1', name: 'Org One' }] });
+        if (url.startsWith('/devices/manual?')) return jsonResponse({ error: 'boom' }, 500);
+        return jsonResponse({ data: [] });
+      });
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      render(<DevicesPage />);
+      await screen.findByTestId('device-list-v2-stub');
+      act(() => listView.props!.onOpenManualRow!(manualRow()));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Failed to load device details' })));
+      expect(screen.queryByTestId('manual-asset-modal-stub')).toBeNull();
+      consoleError.mockRestore();
+    });
   });
 
   // #14316: at 1024 px the full import label squeezed the title to four lines.
