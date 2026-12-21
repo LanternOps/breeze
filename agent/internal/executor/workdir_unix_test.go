@@ -246,22 +246,61 @@ func TestRefuseUnsafeExistingDirRefusesAnotherOwner(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root owns /")
 	}
-	if err := refuseUnsafeExistingDir("/"); err == nil {
+	if err := refuseUnsafeExistingDir("/", nil); err == nil {
 		t.Fatal("refuseUnsafeExistingDir accepted a directory owned by root")
 	}
 }
 
 func TestRefuseUnsafeExistingDirRefusesASymlinkToAnOwnedDirectory(t *testing.T) {
 	target := t.TempDir()
+	if err := os.Chmod(target, 0o700); err != nil { // independent of the umask
+		t.Fatal(err)
+	}
 	link := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	if err := refuseUnsafeExistingDir(target); err != nil {
+	if err := refuseUnsafeExistingDir(target, nil); err != nil {
 		t.Fatalf("refused the owned target itself: %v", err)
 	}
-	if err := refuseUnsafeExistingDir(link); err == nil {
+	if err := refuseUnsafeExistingDir(link, nil); err == nil {
 		t.Fatal("refuseUnsafeExistingDir accepted a symlink")
+	}
+}
+
+// Under umask 002 (the default on distributions with a private group per
+// user) ~/.cache is 0775. That is accepted only when its group is the user's
+// private group; a world-writable cache dir is always refused.
+func TestPrivateCacheWorkDirCacheDirGroupWrite(t *testing.T) {
+	base := isolateUserDirs(t)
+	if err := os.Chmod(base, 0o775); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	privateGroup := userPrivateGroupWriteAllowed(st.Sys().(*syscall.Stat_t).Gid)
+	dir, err := privateCacheWorkDir()
+	if privateGroup && err != nil {
+		t.Fatalf("refused a cache dir writable only by the user's private group: %v", err)
+	}
+	if !privateGroup && err == nil {
+		t.Fatalf("accepted a cache dir writable by a shared group: %q", dir)
+	}
+	t.Logf("group is the user's private group: %v", privateGroup)
+
+	if err := os.Chmod(base, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if dir, err := privateCacheWorkDir(); err == nil {
+		t.Fatalf("accepted a world-writable cache dir: %q", dir)
+	}
+}
+
+func TestUserPrivateGroupWriteAllowedRefusesAnotherGroup(t *testing.T) {
+	if userPrivateGroupWriteAllowed(uint32(os.Getegid()) + 1) {
+		t.Fatal("accepted a group other than the user's primary group")
 	}
 }
 

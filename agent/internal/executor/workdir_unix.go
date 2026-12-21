@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"syscall"
 
 	"github.com/breeze-rmm/agent/internal/securefs"
@@ -25,12 +27,14 @@ import (
 // tmpfs.
 //
 // The cache dir itself, and a pre-existing breeze or breeze/scripts
-// directory, is refused when it is a symlink, is not a directory, belongs to another account, or is group or
-// world writable: another account must not be able to plant or swap files in
-// the directory scripts start in. The final directory is then created or
-// opened without following any link (securefs.EnsurePrivateDir), set to 0700,
-// verified owner-only with no extended ACL (securefs.CheckPrivateDir) and
-// probed for use.
+// directory, is refused when it is a symlink, is not a directory, belongs to
+// another account, or is group or world writable (the cache dir alone may be
+// group writable for the user's private group, see
+// userPrivateGroupWriteAllowed): another account must not be able to plant
+// or swap files in the directory scripts start in. The final directory is
+// then created or opened without following any link
+// (securefs.EnsurePrivateDir), set to 0700, verified owner-only with no
+// extended ACL (securefs.CheckPrivateDir) and probed for use.
 func privateCacheWorkDir() (string, error) {
 	base, err := os.UserCacheDir()
 	if err != nil {
@@ -53,8 +57,11 @@ func privateCacheWorkDir() (string, error) {
 	}
 	breezeDir := filepath.Join(base, "breeze")
 	dir := filepath.Join(breezeDir, "scripts")
-	for _, d := range []string{base, breezeDir, dir} {
-		if err := refuseUnsafeExistingDir(d); err != nil {
+	if err := refuseUnsafeExistingDir(base, userPrivateGroupWriteAllowed); err != nil {
+		return "", err
+	}
+	for _, d := range []string{breezeDir, dir} {
+		if err := refuseUnsafeExistingDir(d, nil); err != nil {
 			return "", err
 		}
 	}
@@ -72,9 +79,11 @@ func privateCacheWorkDir() (string, error) {
 
 // refuseUnsafeExistingDir accepts a missing path (it is created later, 0700,
 // by this user) or a real directory this user owns that no other account can
-// write to. It does not repair anything: EnsurePrivateDir tightens an owned,
-// otherwise safe directory to 0700 afterwards.
-func refuseUnsafeExistingDir(path string) error {
+// write to. allowGroupWrite, when set, may accept a group-writable directory
+// for its group id; world-writable is always refused. It does not repair
+// anything: EnsurePrivateDir tightens an owned, otherwise safe directory to
+// 0700 afterwards.
+func refuseUnsafeExistingDir(path string, allowGroupWrite func(gid uint32) bool) error {
 	info, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -95,8 +104,33 @@ func refuseUnsafeExistingDir(path string) error {
 	if int(st.Uid) != os.Geteuid() {
 		return fmt.Errorf("refusing %s: it is owned by uid %d, not uid %d", path, st.Uid, os.Geteuid())
 	}
-	if perm := info.Mode().Perm(); perm&0o022 != 0 {
-		return fmt.Errorf("refusing %s: it is group or world writable (mode %04o)", path, perm)
+	perm := info.Mode().Perm()
+	if perm&0o002 != 0 {
+		return fmt.Errorf("refusing %s: it is world writable (mode %04o)", path, perm)
+	}
+	if perm&0o020 != 0 && (allowGroupWrite == nil || !allowGroupWrite(st.Gid)) {
+		return fmt.Errorf("refusing %s: it is group writable (mode %04o, gid %d)", path, perm, st.Gid)
 	}
 	return nil
+}
+
+// userPrivateGroupWriteAllowed accepts group write on the user cache dir only
+// when its group is this user's private group: the user's primary group,
+// named after the user. Distributions that give each user such a group
+// (Ubuntu, Debian, Fedora) default to umask 002, so ~/.cache is often 0775
+// there, and that group has no other member by convention. A shared primary
+// group (for example "users") is not accepted. A lookup that fails refuses.
+func userPrivateGroupWriteAllowed(gid uint32) bool {
+	if int(gid) != os.Getegid() {
+		return false
+	}
+	u, err := user.Current()
+	if err != nil {
+		return false
+	}
+	g, err := user.LookupGroupId(strconv.FormatUint(uint64(gid), 10))
+	if err != nil {
+		return false
+	}
+	return g.Name == u.Username && u.Gid == g.Gid
 }
