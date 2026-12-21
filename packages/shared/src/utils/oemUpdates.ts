@@ -115,8 +115,10 @@ export function oemLaneNeedsRestartControlForEveryCategory(lane: OemLane): boole
  * How long before its window closes a scheduled run must have started, on a lane whose
  * vendor tool restarts the device by itself (Dell; decision 2026-12-21, #14713): the
  * 110 minutes the agent allows one run (`maxRunDuration`, agent/internal/oemupdates/
- * runner.go), plus 10 for the tool to restart the device afterwards. A shared test
- * reads the agent's figure and fails when the two part.
+ * runner.go), plus 10 for the tool to restart the device afterwards. Not a hard stop:
+ * the agent lets an install that may be writing firmware finish, on Dell every install,
+ * up to 3 hours (`flashguard.MaxTTL`). A shared test reads the agent's figure and fails
+ * when the two part.
  */
 export const OEM_VENDOR_RESTART_RESERVE_MINUTES = 120;
 

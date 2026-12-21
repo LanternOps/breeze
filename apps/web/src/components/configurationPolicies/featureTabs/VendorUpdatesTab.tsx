@@ -390,8 +390,8 @@ export default function VendorUpdatesTab({
             // #14713: no run of this vendor fits. A warning only: other vendors in the policy still run.
             if (form.reboot !== 'never' && oemWindowTooShort(lane, toNumber(form.windowHours))) {
               return (
-                <div key={lane} role="alert" data-testid={`vendor-updates-${lane}-window-too-short`} className="mt-2 flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-300">
-                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <div key={lane} role="alert" data-testid={`vendor-updates-${lane}-window-too-short`} className="mt-2 flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 p-2 text-xs text-warning-ink">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <p>{t('configurationPolicies.featureTabs.vendorUpdatesTab.windowTooShortForVendor', { vendor, hours: oemMinWindowHours(lane) })}</p>
                 </div>
               );

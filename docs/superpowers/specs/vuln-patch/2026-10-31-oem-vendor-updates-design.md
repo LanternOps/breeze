@@ -113,7 +113,7 @@ A repeatable BullMQ worker ticks about every 10 minutes, on the `maintenanceRebo
 - without a finished run for this month's occurrence, and without a run in flight
 - under the attempt limit
 
-It re-resolves the winning link immediately before dispatch, and honours maintenance-mode and claim holds as patch jobs do. A stable per-device offset within the first hour of the window spreads downloads.
+It re-resolves the winning link immediately before dispatch, and honours maintenance-mode and claim holds as patch jobs do. A stable per-device offset within the first hour of the window spreads downloads. On Dell the latest start is 120 minutes before the window closes (Decision 2026-12-21 in §4.5).
 
 **Dispatch safety:**
 - Every background dispatch passes `expectedOrgId`, the org the decision was made under (`commandQueue.ts`, #5264), so a device moved mid-flight can't receive the old org's firmware command.
@@ -222,7 +222,17 @@ The result carries the lane, tool version, raw exit code, an error code, and an 
 > 2. A policy with Restart = "Never restart" sends no Dell run (`no_open_categories` when Dell is the only thing selected). Other vendors still run drivers and applications under "Never restart". A Dell lane also stops claiming drivers or firmware from Windows Update under "Never restart".
 > 3. Run now on a Dell device: "Leave reboot to me" is disabled with the reason beside it, and the API refuses it with 409 `no_open_categories`. "Reboot when finished" says the Dell tool restarts the device within a few minutes of the install when nobody is signed in, without the countdown.
 > 4. Agent: with `rebootControlled: false` the Dell lane skips every category (`no_reboot_control`) and the run ends `failed` / `all_categories_skipped`. `-reboot=disable` stays; Breeze never passes `-reboot=enable`.
-> 5. Scheduled Dell runs start only inside the nightly window (regular night, catch-up nights, retries), and the overnight restart Breeze queues stays inside it. If the Dell tool already restarted the device, Breeze clears reboot-pending once two check-ins agree on the new boot and queues no second restart, and the agent drops a restart Breeze scheduled before that boot. Not covered: a run result that reaches the server only after the device restarted, and a sweep tick between reconnect and the first heartbeat; both are named on the #14673 PR as open.
+> 5. Scheduled Dell runs start only inside the nightly window (regular night, catch-up nights, retries), and the overnight restart Breeze queues stays inside it. If the Dell tool already restarted the device, Breeze clears reboot-pending once two check-ins agree on the new boot and queues no second restart, and the agent drops a restart Breeze scheduled before that boot. Not covered: a run result that reaches the server only after the device restarted, and a sweep tick between reconnect and the first heartbeat; both are named on the #14673 PR as open (closed since, see Decision 2026-12-21).
+>
+> All Dell gates stay closed.
+
+> **Decision 2026-12-21 (#14713):** a scheduled Dell run gets an earlier cut-off, and the two cases left open in point 5 above are closed on the server.
+> 1. On a lane where every category needs a restart Breeze controls (Dell today), a scheduled run starts no later than **120 minutes before the window ends**: the 110 minutes the agent allows one run (`maxRunDuration`, `agent/internal/oemupdates/runner.go`) plus 10 minutes for the Dell tool's own restart. One shared constant, `OEM_VENDOR_RESTART_RESERVE_MINUTES`; a test reads the agent's figure and fails when the two part. The start spread fits before the cut-off and still ends two ticks before it. Other lanes keep the first hour (or half) of the window. Run now is unchanged.
+> 2. The figure is not a hard limit. The agent treats every Dell run as one that may write firmware (`FlashesOutsideFilter`), so it does not stop a Dell install at 110 minutes but lets it finish, up to the flash guard's 3-hour maximum: stopping a flash is worse than overrunning a window. A slow Dell run can therefore still end, and restart the device, after the window closes.
+> 3. A window under 3 hours holds no Dell run. The scheduler refuses with its own reason (`window_too_short`), the policy side reads as not managed rather than overdue, the Dell lane stops claiming drivers and firmware from Windows Update, the policy editor warns and names the minimum, and the policy can still be saved because other vendors in it run. A night that a clock change shortens to 2 hours is refused the same way.
+> 4. The device page's status response carries `notRunReason` (`restart_never` or `window_too_short`) beside the display state. A reason rather than a new state, so the fleet list, its filters and its SQL mirror stay as they are.
+> 5. Late result: when the device's last heartbeat shows a start later than the run's own start, the result queues no restart and leaves none owed. When no heartbeat has followed the reconnect yet, the clock starts with the run instead of the result, so the sweep recognises the restart; a Run now with "reboot when finished" is decided from the next heartbeat.
+> 6. Sweep between reconnect and first heartbeat: the sweep leaves a device alone while its uptime is older than its last reconnect.
 >
 > All Dell gates stay closed.
 
