@@ -449,6 +449,8 @@ suite script sources apps/api/src/services/orgMerge.ts
 # ── software ──
 suite software tests apps/api/src/__tests__/integration/software[!a-z0-9]*
 suite software sources apps/api/src/services/software*
+# softwareRemovalAiIntent.integration.test.ts imports it directly (the tool's permission check)
+suite software sources apps/api/src/services/aiGuardrails.ts
 suite software sources apps/api/src/routes/software*
 suite software sources apps/api/src/jobs/software*
 suite software sources apps/api/src/services/fleetDeployment*
