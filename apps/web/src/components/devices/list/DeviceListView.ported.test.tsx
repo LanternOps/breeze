@@ -735,7 +735,7 @@ describe('ported: row-menu action gating (#2426)', () => {
 });
 
 describe('ported: row-menu maintenance mode (#4936)', () => {
-  it('offers Enter Maintenance on an online device and dispatches for that one device', async () => {
+  it('offers Start maintenance on an online device and dispatches for that one device', async () => {
     const on = vi.fn();
     const off = vi.fn();
     serve([summary(1)]);

@@ -75,7 +75,7 @@ it('words ending maintenance the same in the menu item, the dialog title and the
   const onAction = vi.fn();
   render(<DeviceActions device={{ ...onlineDevice, maintenanceUntil: new Date(Date.now() + 3600000).toISOString() }} onAction={onAction} />);
   await userEvent.click(screen.getByTestId('device-actions-menu'));
-  expect(screen.queryByRole('menuitem', { name: /^enable maintenance$/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole('menuitem', { name: /^start maintenance$/i })).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('menuitem', { name: 'End maintenance' }));
   expect(onAction).not.toHaveBeenCalled();
   expect(screen.getByRole('heading', { name: 'End maintenance' })).toBeInTheDocument();
