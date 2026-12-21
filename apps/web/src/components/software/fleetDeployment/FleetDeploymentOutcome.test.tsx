@@ -55,6 +55,15 @@ describe('FleetDeploymentOutcome', () => {
     );
     expect(screen.getByTestId('deployment-fleet-retry')).toBeDisabled();
     expect(screen.queryByTestId('deployment-fleet-view-request')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading')).toHaveTextContent('No organization got a deployment');
+  });
+
+  it('reports a request with at least one deployment as a request, with a view link', () => {
+    const onViewRequest = vi.fn();
+    render(<FleetDeploymentOutcome organizations={[org('a', 'created'), org('d', 'not_created')]} onRetry={noop} onViewRequest={onViewRequest} onStartNew={noop} />);
+    expect(screen.getByRole('heading')).toHaveTextContent('Fleet deployment request');
+    fireEvent.click(screen.getByTestId('deployment-fleet-view-request'));
+    expect(onViewRequest).toHaveBeenCalledTimes(1);
   });
 
   it('links the software policy hint to software policies', () => {
