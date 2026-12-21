@@ -78,12 +78,12 @@ async function queueUninstall(
   deviceId: string,
   policyId: string,
   name = TITLE,
-  over: { createdBy?: string | null; version?: string } = {},
+  over: { createdBy?: string | null; version?: string; status?: 'pending' | 'sent' } = {},
 ): Promise<string> {
   const [row] = await getTestDb().insert(deviceCommands).values({
     deviceId,
     type: 'software_uninstall',
-    status: 'pending',
+    status: over.status ?? 'pending',
     payload: { name, version: over.version ?? '1.0', policyId, source: 'software_policy' },
     createdBy: over.createdBy ?? null,
   }).returning({ id: deviceCommands.id });
@@ -137,13 +137,16 @@ async function seedOrg(opts: { rules: Rule[]; remediationOptions?: Record<string
     person: await queueUninstall(deviceId, policyId, TITLE, { createdBy: env.user.id }),
     otherOrg: await queueUninstall(otherDeviceId, policyId),
   };
-  return { env, orgId, deviceId, policyId, target, survivors };
+  // An agent already claimed this one: it is not cancelled.
+  const claimed = await queueUninstall(deviceId, policyId, TITLE, { status: 'sent' });
+  return { env, orgId, deviceId, policyId, target, survivors, claimed };
 }
 
-async function expectSurvivors(survivors: Record<string, string>) {
+async function expectSurvivors(survivors: Record<string, string>, claimed?: string) {
   for (const [label, id] of Object.entries(survivors)) {
     expect(await statusOf(id), `${label} must stay queued`).toBe('pending');
   }
+  if (claimed) expect(await statusOf(claimed), 'a claimed command is not cancelled').toBe('sent');
 }
 
 beforeEach(() => {
@@ -158,7 +161,7 @@ describe('PATCH /software-policies/:id cancels the queued automatic uninstalls o
     expect(res.status, await res.clone().text()).toBe(200);
 
     expect(await statusOf(f.target)).toBe('cancelled');
-    await expectSurvivors(f.survivors);
+    await expectSurvivors(f.survivors, f.claimed);
     const audits = await cancelAudits(f.policyId);
     expect(audits).toHaveLength(1);
     expect(audits[0]).toMatchObject({ actor: 'user', actorId: f.env.user.id, orgId: f.orgId });
@@ -208,6 +211,16 @@ describe('PATCH /software-policies/:id cancels the queued automatic uninstalls o
     expect(await statusOf(f.target)).toBe('cancelled');
     expect(await statusOf(kept), 'a title its own rule still arms stays queued').toBe('pending');
     await expectSurvivors(f.survivors);
+  });
+
+  it('the list switched from blocklist to allowlist', async () => {
+    const f = await seedOrg({ rules: [{ name: TITLE, autoRemove: true }] });
+
+    const res = await request(f.env, 'PATCH', f.policyId, { mode: 'allowlist', rules: { software: [{ name: TITLE }] } });
+    expect(res.status, await res.clone().text()).toBe(200);
+
+    expect(await statusOf(f.target)).toBe('cancelled');
+    await expectSurvivors(f.survivors, f.claimed);
   });
 
   it('a wildcard rule disarmed cancels the titles it matched', async () => {

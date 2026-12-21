@@ -55,6 +55,14 @@ describe('disarmedUninstallNames (#14736)', () => {
     )).toEqual(['Example Toolbar']);
   });
 
+  it('a flagged rule renamed disarms the old name and keeps the new one', () => {
+    expect(disarmedUninstallNames(
+      armed([{ name: 'Old Name', autoRemove: true }]),
+      armed([{ name: 'New Name', autoRemove: true }]),
+      [queued('Old Name'), queued('New Name')],
+    )).toEqual(['Old Name']);
+  });
+
   it('a queued name no armed rule matched before is left alone', () => {
     expect(disarmedUninstallNames(
       armed([{ name: 'A', autoRemove: true }]),
