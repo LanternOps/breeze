@@ -24,8 +24,8 @@ import (
 // variable that is missing outside a logind session nor on a size-limited
 // tmpfs.
 //
-// A pre-existing breeze or breeze/scripts directory is refused when it is a
-// symlink, is not a directory, belongs to another account, or is group or
+// The cache dir itself, and a pre-existing breeze or breeze/scripts
+// directory, is refused when it is a symlink, is not a directory, belongs to another account, or is group or
 // world writable: another account must not be able to plant or swap files in
 // the directory scripts start in. The final directory is then created or
 // opened without following any link (securefs.EnsurePrivateDir), set to 0700,
@@ -39,9 +39,21 @@ func privateCacheWorkDir() (string, error) {
 	if !filepath.IsAbs(base) {
 		return "", fmt.Errorf("user cache directory %q is not absolute", base)
 	}
+	if err := os.MkdirAll(base, 0o700); err != nil {
+		return "", fmt.Errorf("create user cache directory: %w", err)
+	}
+	// Resolve links in the home prefix once (for example /home -> /var/home
+	// on image-based distributions): securefs refuses any link along the
+	// path on Linux. The resolved cache dir itself must then belong to this
+	// user and be writable by nobody else, and breeze and breeze/scripts
+	// below it are opened without following links.
+	base, err = filepath.EvalSymlinks(base)
+	if err != nil {
+		return "", fmt.Errorf("resolve user cache directory: %w", err)
+	}
 	breezeDir := filepath.Join(base, "breeze")
 	dir := filepath.Join(breezeDir, "scripts")
-	for _, d := range []string{breezeDir, dir} {
+	for _, d := range []string{base, breezeDir, dir} {
 		if err := refuseUnsafeExistingDir(d); err != nil {
 			return "", err
 		}

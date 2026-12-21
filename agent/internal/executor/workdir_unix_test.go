@@ -3,6 +3,7 @@
 package executor
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -95,7 +96,16 @@ func isolateUserDirs(t *testing.T) (cacheBase string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return base
+	if err := os.MkdirAll(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// privateCacheWorkDir resolves links in the prefix (/var -> /private/var
+	// on macOS); compare against the same resolved path.
+	resolved, err := filepath.EvalSymlinks(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resolved
 }
 
 func requirePrivateOwnedDir(t *testing.T, dir string) {
@@ -217,7 +227,10 @@ func TestPrivateCacheWorkDirRefusesUnsafeExistingDirectories(t *testing.T) {
 			}
 			// The helper then works in a fresh private temp directory, never
 			// in the planted one.
-			dir := userHelperWorkDirFrom(privateCacheWorkDir)
+			dir, err := resolveUserHelperWorkDir(privateCacheWorkDir)
+			if err != nil {
+				t.Fatalf("resolveUserHelperWorkDir: %v", err)
+			}
 			if dir == scriptsDir || filepath.Dir(dir) != filepath.Clean(os.TempDir()) {
 				t.Fatalf("fallback dir = %q, want a fresh directory under %q", dir, os.TempDir())
 			}
@@ -236,6 +249,103 @@ func TestRefuseUnsafeExistingDirRefusesAnotherOwner(t *testing.T) {
 	if err := refuseUnsafeExistingDir("/"); err == nil {
 		t.Fatal("refuseUnsafeExistingDir accepted a directory owned by root")
 	}
+}
+
+func TestRefuseUnsafeExistingDirRefusesASymlinkToAnOwnedDirectory(t *testing.T) {
+	target := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := refuseUnsafeExistingDir(target); err != nil {
+		t.Fatalf("refused the owned target itself: %v", err)
+	}
+	if err := refuseUnsafeExistingDir(link); err == nil {
+		t.Fatal("refuseUnsafeExistingDir accepted a symlink")
+	}
+}
+
+// The helper is a long-lived per-session process: a working directory that is
+// deleted under it (a cache cleaner, tmpfiles) is recreated before the next
+// script instead of failing every script with a chdir error.
+func TestUserHelperRecreatesAWorkDirDeletedAfterStart(t *testing.T) {
+	base := isolateUserDirs(t)
+	// The Linux resolver, driven directly so this also runs on macOS (where
+	// the helper's directory is $TMPDIR itself).
+	e := newUserHelperExecutor(func() (string, error) { return resolveUserHelperWorkDir(privateCacheWorkDir) })
+	first := e.workDir
+	if want := filepath.Join(base, "breeze", "scripts"); first != want {
+		t.Fatalf("workDir = %q, want %q", first, want)
+	}
+	if err := os.RemoveAll(first); err != nil {
+		t.Fatal(err)
+	}
+	result := runPwd(t, e)
+	if result.ExitCode != 0 {
+		t.Fatalf("exit %d, error %q", result.ExitCode, result.Error)
+	}
+	if e.workDir != first {
+		t.Fatalf("workDir = %q after re-resolving, want the recreated %q", e.workDir, first)
+	}
+	requirePrivateOwnedDir(t, first)
+	if got := strings.TrimSpace(result.Stdout); got != first {
+		t.Fatalf("script ran in %q, want %q", got, first)
+	}
+}
+
+// With no usable private directory the script is refused with the reason. It
+// never starts in a shared directory such as /tmp.
+func TestUserHelperRefusesScriptsWithoutAPrivateWorkDir(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	e := newUserHelperExecutor(func() (string, error) { return "", errors.New("no private directory") })
+	marker := filepath.Join(t.TempDir(), "ran")
+	result, err := e.Execute(ScriptExecution{
+		ID:         "workdir-refused",
+		ScriptType: ScriptTypeBash,
+		Script:     "touch " + marker,
+		Timeout:    30,
+	})
+	if err == nil || result.ExitCode != -1 || !strings.Contains(result.Error, "no usable working directory") {
+		t.Fatalf("Execute = exit %d, error %q, err %v; want a refusal", result.ExitCode, result.Error, err)
+	}
+	if _, statErr := os.Stat(marker); statErr == nil {
+		t.Fatal("the script ran although no working directory was usable")
+	}
+}
+
+// A failure at helper start (for example a full disk) is not fixed for the
+// life of the process: the first script resolves the directory again.
+func TestUserHelperRetriesAWorkDirThatFailedAtStart(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	good := t.TempDir()
+	calls := 0
+	e := newUserHelperExecutor(func() (string, error) {
+		calls++
+		if calls == 1 {
+			return "", errors.New("transient")
+		}
+		return good, nil
+	})
+	if e.workDir != "" {
+		t.Fatalf("workDir = %q after a failed first resolve, want empty", e.workDir)
+	}
+	result := runPwd(t, e)
+	if result.ExitCode != 0 {
+		t.Fatalf("exit %d, error %q", result.ExitCode, result.Error)
+	}
+	want, _ := filepath.EvalSymlinks(good)
+	if got := strings.TrimSpace(result.Stdout); got != want {
+		t.Fatalf("script ran in %q, want %q", got, want)
+	}
+}
+
+func runPwd(t *testing.T, e *Executor) *ScriptResult {
+	t.Helper()
+	result, err := e.Execute(ScriptExecution{ID: "workdir-pwd", ScriptType: ScriptTypeBash, Script: "pwd -P", Timeout: 30})
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	return result
 }
 
 func mustMkdir(t *testing.T, dir string, mode os.FileMode) {

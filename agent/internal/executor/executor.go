@@ -179,11 +179,16 @@ type ScriptResult struct {
 
 // Executor handles script execution with security controls
 type Executor struct {
-	config    *config.Config
-	workDir   string
-	validator *SecurityValidator
-	running   map[string]*runningExecution
-	mu        sync.Mutex
+	config  *config.Config
+	workDir string
+	// resolveWorkDir, when set, re-resolves workDir before a script starts if
+	// the current one is missing or no longer usable (see workingDir). The
+	// user helper sets it; the agent's own Executor keeps a fixed workDir.
+	resolveWorkDir func() (string, error)
+	workDirMu      sync.Mutex
+	validator      *SecurityValidator
+	running        map[string]*runningExecution
+	mu             sync.Mutex
 }
 
 // runningExecution tracks a running script execution.
@@ -563,10 +568,18 @@ func (e *Executor) Execute(script ScriptExecution) (*ScriptResult, error) {
 	if runtime.GOOS == "windows" {
 		launch = procoutput.WindowsScriptCommand(shellCmd, shellArgs, scriptPath)
 	}
+	workDir, err := e.workingDir()
+	if err != nil {
+		log.Error("no usable working directory for the script", "executionId", script.ID, "error", err)
+		result.ExitCode = -1
+		result.Error = fmt.Sprintf("no usable working directory: %v", err)
+		result.CompletedAt = time.Now().UTC().Format(time.RFC3339)
+		return result, err
+	}
 	cmd := procspawn.CommandContext(ctx, launch.Name, launch.Args...)
 
 	// Set working directory
-	cmd.Dir = e.workDir
+	cmd.Dir = workDir
 
 	// Set up output capture with size limits
 	var stdout, stderr bytes.Buffer
