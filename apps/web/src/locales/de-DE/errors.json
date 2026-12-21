@@ -70,5 +70,14 @@
   "BITLOCKER_SUSPEND_NOT_ALLOWED": "Ein Befehl kann das Gerät nicht anweisen, BitLocker auszusetzen. Das können nur die Neustartregeln von Breeze.",
   "BITLOCKER_CHOICE_NOT_APPLICABLE": "Die BitLocker-Auswahl gilt nur für Neustarts.",
   "BITLOCKER_CHOICE_MISPLACED": "Die BitLocker-Auswahl steht an der falschen Stelle. Senden Sie bitLockerChoice auf der obersten Ebene der Anfrage, mit dem Wert policy oder none.",
-  "BITLOCKER_CHOICE_NOT_ACCEPTED": "Diese Aktion nimmt keine BitLocker-Auswahl an. Senden Sie den Neustart stattdessen als Gerätebefehl."
+  "BITLOCKER_CHOICE_NOT_ACCEPTED": "Diese Aktion nimmt keine BitLocker-Auswahl an. Senden Sie den Neustart stattdessen als Gerätebefehl.",
+  "NO_TARGETS": "Die Gruppen enthalten keine Geräte, die diese Anfrage erreichen kann, oder jede Gruppe wurde als Ziel abgelehnt. Es wurde nichts bereitgestellt.",
+  "FLEET_DEPLOYMENT_FULL_ACCESS_REQUIRED": "Eine Flottenbereitstellung erfordert einen Partnerbenutzer mit Zugriff auf alle Organisationen.",
+  "FLEET_DEPLOYMENT_SITE_RESTRICTED": "Eine Flottenbereitstellung steht Benutzern, die auf ausgewählte Standorte beschränkt sind, nicht zur Verfügung.",
+  "FLEET_DEPLOYMENT_TOO_MANY_DEVICES": "Die Gruppen umfassen {{count}} Geräte; eine Flottenbereitstellung darf höchstens {{max}} erreichen. Es wurde nichts bereitgestellt.",
+  "FLEET_DEPLOYMENT_PACKAGE_NOT_PARTNER_OWNED": "Eine Flottenbereitstellung nimmt ein Paket Ihres Partnerkontos, nicht das einer einzelnen Organisation.",
+  "FLEET_DEPLOYMENT_SCHEDULE_UNSUPPORTED": "Eine Flottenbereitstellung läuft sofort oder zu einer festen Zeit. Ein Wartungsfenster ist dafür nicht verfügbar.",
+  "DEPLOYMENT_REQUEST_ID_REUSED": "Diese Anfrage wurde bereits für ein anderes Paket oder einen anderen Absender verwendet. Starten Sie eine neue Bereitstellung.",
+  "DEPLOYMENT_REQUEST_IN_PROGRESS": "Diese Anfrage läuft noch. Warten Sie einen Moment und senden Sie sie erneut.",
+  "FLEET_DEPLOYMENT_NOT_CREATED": "Keine Organisation hat eine Bereitstellung erhalten. Senden Sie die Anfrage erneut, um es zu wiederholen."
 }

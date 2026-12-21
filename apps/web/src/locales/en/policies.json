@@ -2638,6 +2638,52 @@
       "anotherPolicy": "another software policy",
       "partnerWide": "partner-wide {{name}}",
       "unavailable": "Coverage unavailable"
+    },
+    "fleetDeployment": {
+      "context": "Deploying to partner-wide groups across all organizations",
+      "packageNote": "A fleet deployment installs a package that belongs to your partner account. Packages that belong to one organization are not listed here.",
+      "targetsNote": "Choose partner-wide device groups. Each organization with devices in them gets its own deployment. One request reaches at most {{max}} devices.",
+      "policyHint": {
+        "text": "Need the software to stay installed, including on devices that join later? Use a software policy instead.",
+        "link": "Open software policies"
+      },
+      "organizationCount_one": "{{count}} organization",
+      "organizationCount_other": "{{count}} organizations",
+      "review": {
+        "title": "Reach",
+        "loading": "Checking what this request would reach…",
+        "failed": "Could not check what this request would reach. Go back and try again."
+      },
+      "outcome": {
+        "title": "Fleet deployment request",
+        "titleNone": "No organization got a deployment",
+        "created": "Created",
+        "existing": "Already created",
+        "failed": "Created, push failed",
+        "notCreated": "Not created",
+        "retry": "Retry organizations not created",
+        "viewRequest": "View request",
+        "startNew": "Start new deployment"
+      },
+      "submit": {
+        "started_one": "Fleet deployment started in {{count}} organization",
+        "started_other": "Fleet deployment started in {{count}} organizations",
+        "unavailable": "Fleet deployments are unavailable right now. Nothing was sent twice; try again in a moment."
+      },
+      "list": {
+        "requestsFound": "fleet requests found",
+        "organizations": "Organizations",
+        "devices": "Devices",
+        "noRequests": "No fleet requests yet",
+        "chip": "Fleet request",
+        "chipTooltip": "Part of a fleet request. Open it to see every organization."
+      },
+      "request": {
+        "title": "Fleet request",
+        "loading": "Loading fleet request…",
+        "loadFailed": "Could not load this fleet request.",
+        "notFound": "This fleet request was not found."
+      }
     }
   }
 }

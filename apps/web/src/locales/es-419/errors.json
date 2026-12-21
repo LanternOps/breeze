@@ -70,5 +70,14 @@
   "BITLOCKER_SUSPEND_NOT_ALLOWED": "Un comando no puede pedirle al dispositivo que suspenda BitLocker. Solo las reglas de reinicio de Breeze pueden hacerlo.",
   "BITLOCKER_CHOICE_NOT_APPLICABLE": "La opción de BitLocker solo se aplica a los reinicios.",
   "BITLOCKER_CHOICE_MISPLACED": "La opción de BitLocker está en el lugar equivocado. Envíe bitLockerChoice en el nivel superior de la solicitud, con el valor policy o none.",
-  "BITLOCKER_CHOICE_NOT_ACCEPTED": "Esta acción no acepta una opción de BitLocker. Envíe el reinicio como un comando de dispositivo."
+  "BITLOCKER_CHOICE_NOT_ACCEPTED": "Esta acción no acepta una opción de BitLocker. Envíe el reinicio como un comando de dispositivo.",
+  "NO_TARGETS": "Los grupos no tienen dispositivos que esta solicitud pueda alcanzar, o todos los grupos fueron rechazados como destino. No se implementó nada.",
+  "FLEET_DEPLOYMENT_FULL_ACCESS_REQUIRED": "Una implementación de flota requiere un usuario socio con acceso a todas las organizaciones.",
+  "FLEET_DEPLOYMENT_SITE_RESTRICTED": "Una implementación de flota no está disponible para un usuario limitado a sitios seleccionados.",
+  "FLEET_DEPLOYMENT_TOO_MANY_DEVICES": "Los grupos suman {{count}} dispositivos; una implementación de flota puede alcanzar como máximo {{max}}. No se implementó nada.",
+  "FLEET_DEPLOYMENT_PACKAGE_NOT_PARTNER_OWNED": "Una implementación de flota toma un paquete de su cuenta de socio, no uno de una sola organización.",
+  "FLEET_DEPLOYMENT_SCHEDULE_UNSUPPORTED": "Una implementación de flota se ejecuta de inmediato o a una hora fija. No admite una ventana de mantenimiento.",
+  "DEPLOYMENT_REQUEST_ID_REUSED": "Esta solicitud ya se usó con otro paquete u otro remitente. Inicie una nueva implementación.",
+  "DEPLOYMENT_REQUEST_IN_PROGRESS": "Esta solicitud sigue en curso. Espere un momento y vuelva a enviarla.",
+  "FLEET_DEPLOYMENT_NOT_CREATED": "Ninguna organización recibió una implementación. Envíe la solicitud de nuevo para reintentar."
 }

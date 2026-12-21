@@ -2638,6 +2638,52 @@
       "anotherPolicy": "başka bir yazılım ilkesi",
       "partnerWide": "{{name}} (iş ortağı genelinde)",
       "unavailable": "Kapsam kullanılamıyor"
+    },
+    "fleetDeployment": {
+      "context": "Tüm kuruluşlarda iş ortağı genelindeki gruplara dağıtım",
+      "packageNote": "Filo dağıtımı, iş ortağı hesabınıza ait bir paketi kurar. Yalnızca tek bir kuruluşa ait paketler burada listelenmez.",
+      "targetsNote": "İş ortağı genelindeki cihaz gruplarını seçin. Bu gruplarda cihazı olan her kuruluş kendi dağıtımını alır. Bir istek en fazla {{max}} cihaza ulaşır.",
+      "policyHint": {
+        "text": "Yazılımın sonradan eklenen cihazlarda da kurulu kalması mı gerekiyor? Bunun yerine bir yazılım ilkesi kullanın.",
+        "link": "Yazılım ilkelerini aç"
+      },
+      "organizationCount_one": "{{count}} kuruluş",
+      "organizationCount_other": "{{count}} kuruluş",
+      "review": {
+        "title": "Kapsam",
+        "loading": "Bu isteğin neye ulaşacağı denetleniyor…",
+        "failed": "Bu isteğin kapsamı denetlenemedi. Geri dönüp yeniden deneyin."
+      },
+      "outcome": {
+        "title": "Filo dağıtım isteği",
+        "titleNone": "Hiçbir kuruluşa dağıtım oluşturulmadı",
+        "created": "Oluşturuldu",
+        "existing": "Zaten oluşturulmuş",
+        "failed": "Oluşturuldu, gönderim başarısız",
+        "notCreated": "Oluşturulmadı",
+        "retry": "Oluşturulmayan kuruluşları yeniden dene",
+        "viewRequest": "İsteği görüntüle",
+        "startNew": "Yeni dağıtım başlat"
+      },
+      "submit": {
+        "started_one": "{{count}} kuruluşta filo dağıtımı başlatıldı",
+        "started_other": "{{count}} kuruluşta filo dağıtımı başlatıldı",
+        "unavailable": "Filo dağıtımları şu anda kullanılamıyor. Hiçbir şey iki kez gönderilmedi; birazdan yeniden deneyin."
+      },
+      "list": {
+        "requestsFound": "filo isteği bulundu",
+        "organizations": "Kuruluşlar",
+        "devices": "Cihazlar",
+        "noRequests": "Henüz filo isteği yok",
+        "chip": "Filo isteği",
+        "chipTooltip": "Bir filo isteğinin parçası. Tüm kuruluşları görmek için açın."
+      },
+      "request": {
+        "title": "Filo isteği",
+        "loading": "Filo isteği yükleniyor…",
+        "loadFailed": "Bu filo isteği yüklenemedi.",
+        "notFound": "Bu filo isteği bulunamadı."
+      }
     }
   }
 }

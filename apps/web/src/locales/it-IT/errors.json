@@ -70,5 +70,14 @@
   "BITLOCKER_SUSPEND_NOT_ALLOWED": "Un comando non può chiedere al dispositivo di sospendere BitLocker. Solo le regole di riavvio di Breeze possono farlo.",
   "BITLOCKER_CHOICE_NOT_APPLICABLE": "La scelta BitLocker si applica solo ai riavvii.",
   "BITLOCKER_CHOICE_MISPLACED": "La scelta BitLocker è nel posto sbagliato. Invia bitLockerChoice al livello superiore della richiesta, con il valore policy o none.",
-  "BITLOCKER_CHOICE_NOT_ACCEPTED": "Questa azione non accetta una scelta BitLocker. Invia invece il riavvio come comando del dispositivo."
+  "BITLOCKER_CHOICE_NOT_ACCEPTED": "Questa azione non accetta una scelta BitLocker. Invia invece il riavvio come comando del dispositivo.",
+  "NO_TARGETS": "I gruppi non hanno dispositivi che questa richiesta possa raggiungere, oppure ogni gruppo è stato rifiutato come destinazione. Non è stato distribuito nulla.",
+  "FLEET_DEPLOYMENT_FULL_ACCESS_REQUIRED": "Una distribuzione di flotta richiede un utente partner con accesso a tutte le organizzazioni.",
+  "FLEET_DEPLOYMENT_SITE_RESTRICTED": "Una distribuzione di flotta non è disponibile per un utente limitato ad alcune sedi.",
+  "FLEET_DEPLOYMENT_TOO_MANY_DEVICES": "I gruppi comprendono {{count}} dispositivi; una distribuzione di flotta può raggiungerne al massimo {{max}}. Non è stato distribuito nulla.",
+  "FLEET_DEPLOYMENT_PACKAGE_NOT_PARTNER_OWNED": "Una distribuzione di flotta usa un pacchetto del tuo account partner, non uno di una singola organizzazione.",
+  "FLEET_DEPLOYMENT_SCHEDULE_UNSUPPORTED": "Una distribuzione di flotta parte subito o a un orario stabilito. Non è disponibile una finestra di manutenzione.",
+  "DEPLOYMENT_REQUEST_ID_REUSED": "Questa richiesta è già stata usata per un altro pacchetto o mittente. Avvia una nuova distribuzione.",
+  "DEPLOYMENT_REQUEST_IN_PROGRESS": "Questa richiesta è ancora in corso. Attendi un momento e riinviala.",
+  "FLEET_DEPLOYMENT_NOT_CREATED": "Nessuna organizzazione ha ricevuto una distribuzione. Invia di nuovo la richiesta per riprovare."
 }
