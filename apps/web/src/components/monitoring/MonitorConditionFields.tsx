@@ -399,7 +399,6 @@ function IntListInput(props: {
     const current = parseIntList(text);
     if (JSON.stringify(current) !== JSON.stringify(value ?? undefined)) setText(formatIntList(value));
     // Only an outside change of the form value should re-derive the text.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
   return (
     <input
