@@ -7,11 +7,15 @@
  *
  * One request per page: each row asks for its title and the requests made
  * in the same turn go out as one `POST /software-inventory/removals/summary`
- * per organization (chunks of SOFTWARE_REMOVAL_SUMMARY_MAX_TITLES). While the
- * answer loads, and when it fails, the line is absent: a missing answer is
- * never drawn as zero counts, and the list works without it.
+ * per organization and site (chunks of SOFTWARE_REMOVAL_SUMMARY_MAX_TITLES).
+ * While the answer loads, and when it fails, the line is absent: a missing
+ * answer is never drawn as zero counts, and the list works without it.
+ *
+ * Under a site (the inventory's site scope chip, `TitleRemovalSiteContext`,
+ * #14786) the counts cover only that site's devices, and Stop is offered only
+ * for a removal wholly inside it (`services/softwareRemoval/summary.ts`).
  */
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   SOFTWARE_REMOVAL_STOP_MAX_RUNS,
@@ -19,6 +23,7 @@ import {
   softwareRemovalTitleKey,
   type FilterConditionGroup,
   type SoftwareRemovalSummary,
+  type SoftwareRemovalSummaryResponse,
   type SoftwareRemovalTargetStatus,
   type SoftwareRemovalTitleSummary,
 } from '@breeze/shared';
@@ -39,14 +44,24 @@ import { titleRowId, type SoftwareTitleKey, type SoftwareTitleRow } from '../tit
 
 type Answer = SoftwareRemovalTitleSummary | null;
 
+/** The site the titles list is scoped to (`SoftwareInventory.tsx` provides it); null = no site. */
+export const TitleRemovalSiteContext = createContext<string | null>(null);
+
 interface Waiter {
+  orgId: string | null;
+  siteId: string | null;
   title: SoftwareTitleKey;
   seq: number;
   resolve(answer: Answer): void;
 }
 
-/** The last answer per organization and title, for the row actions (`knownTitleRemovalSummary`). */
+/** The last answer per organization, site and title, for the row actions (`knownTitleRemovalSummary`). */
 const known = new Map<string, SoftwareRemovalTitleSummary>();
+/**
+ * Per `scopeKey`: whether the caller may change keep removing there (the
+ * summary's `keepRemovingAllowed`), for the row actions (`knownKeepRemovingAllowed`).
+ */
+const keepAllowed = new Map<string, boolean>();
 /** The newest request per organization and title: an older answer that lands later never overwrites it. */
 const newest = new Map<string, number>();
 let requestSeq = 0;
@@ -63,34 +78,50 @@ function subscribe(listener: () => void): () => void {
 export function useTitleRemovalSummaryVersion(): number {
   return useSyncExternalStore(subscribe, () => version, () => version);
 }
-/** Requests made this turn, by organization ('' = all organizations). */
+/** Requests made this turn, by `scopeKey(organization, site)`. */
 let queued = new Map<string, Waiter[]>();
 let flushScheduled = false;
 
-const knownKey = (orgId: string | null, title: SoftwareTitleKey) =>
-  `${orgId ?? ''}\u0002${softwareRemovalTitleKey(title.name, title.vendor)}`;
+/** One batch per organization ('' = all organizations) and site ('' = none). */
+const scopeKey = (orgId: string | null, siteId: string | null) => `${orgId ?? ''}\u0003${siteId ?? ''}`;
 
-/** The last summary read for the title in that organization (null = all), or undefined when none is known. */
-export function knownTitleRemovalSummary(orgId: string | null, title: SoftwareTitleKey): SoftwareRemovalTitleSummary | undefined {
-  return known.get(knownKey(orgId, title));
+const knownKey = (orgId: string | null, title: SoftwareTitleKey, siteId: string | null = null) =>
+  `${scopeKey(orgId, siteId)}\u0002${softwareRemovalTitleKey(title.name, title.vendor)}`;
+
+/**
+ * The last summary read for the title in that organization (null = all) and
+ * site (null = none), or undefined when none is known.
+ */
+export function knownTitleRemovalSummary(
+  orgId: string | null,
+  title: SoftwareTitleKey,
+  siteId: string | null = null,
+): SoftwareRemovalTitleSummary | undefined {
+  return known.get(knownKey(orgId, title, siteId));
+}
+
+/** Whether the caller may change keep removing in that organization and site; undefined until a summary answers. */
+export function knownKeepRemovingAllowed(orgId: string | null, siteId: string | null = null): boolean | undefined {
+  return keepAllowed.get(scopeKey(orgId, siteId));
 }
 
 export function resetTitleRemovalSummaryForTests(): void {
   known.clear();
+  keepAllowed.clear();
   newest.clear();
   queued = new Map();
   flushScheduled = false;
 }
 
 /** The title's removal summary, batched with every other title asked for in the same turn; null when it could not be read. */
-function requestTitleRemovalSummary(orgId: string | null, title: SoftwareTitleKey): Promise<Answer> {
+function requestTitleRemovalSummary(orgId: string | null, siteId: string | null, title: SoftwareTitleKey): Promise<Answer> {
   return new Promise((resolve) => {
-    const org = orgId ?? '';
+    const batch = scopeKey(orgId, siteId);
     const seq = ++requestSeq;
-    newest.set(knownKey(orgId, title), seq);
-    const list = queued.get(org) ?? [];
-    list.push({ title, seq, resolve });
-    queued.set(org, list);
+    newest.set(knownKey(orgId, title, siteId), seq);
+    const list = queued.get(batch) ?? [];
+    list.push({ orgId, siteId, title, seq, resolve });
+    queued.set(batch, list);
     if (!flushScheduled) {
       flushScheduled = true;
       setTimeout(flush, 0);
@@ -102,7 +133,9 @@ function flush(): void {
   const batches = queued;
   queued = new Map();
   flushScheduled = false;
-  for (const [org, waiters] of batches) {
+  for (const waiters of batches.values()) {
+    // Every waiter of a batch asked for the same organization and site.
+    const { orgId, siteId } = waiters[0]!;
     const titles = new Map<string, SoftwareTitleKey>();
     for (const w of waiters) titles.set(softwareRemovalTitleKey(w.title.name, w.title.vendor), w.title);
     const unique = [...titles.values()];
@@ -110,11 +143,17 @@ function flush(): void {
       const chunk = unique.slice(i, i + SOFTWARE_REMOVAL_SUMMARY_MAX_TITLES);
       const keys = new Set(chunk.map((t) => softwareRemovalTitleKey(t.name, t.vendor)));
       const mine = waiters.filter((w) => keys.has(softwareRemovalTitleKey(w.title.name, w.title.vendor)));
-      void readSummaries(org || null, chunk).then((data) => {
+      void readSummaries(orgId, siteId, chunk).then((answer) => {
+        const data = answer?.data ?? null;
         let changed = false;
+        const allowed = answer?.keepRemovingAllowed;
+        if (allowed !== undefined && keepAllowed.get(scopeKey(orgId, siteId)) !== allowed) {
+          keepAllowed.set(scopeKey(orgId, siteId), allowed);
+          changed = true;
+        }
         for (const w of mine) {
           const answer = data?.[softwareRemovalTitleKey(w.title.name, w.title.vendor)] ?? null;
-          const key = knownKey(org || null, w.title);
+          const key = knownKey(orgId, w.title, siteId);
           if (newest.get(key) === w.seq) {
             if (answer) known.set(key, answer);
             else known.delete(key);
@@ -131,22 +170,29 @@ function flush(): void {
   }
 }
 
-async function readSummaries(orgId: string | null, titles: SoftwareTitleKey[]): Promise<SoftwareRemovalSummary | null> {
+async function readSummaries(
+  orgId: string | null,
+  siteId: string | null,
+  titles: SoftwareTitleKey[],
+): Promise<{ data: SoftwareRemovalSummary; keepRemovingAllowed: boolean | undefined } | null> {
   try {
     const res = await fetchWithAuth('/software-inventory/removals/summary', {
       method: 'POST',
       orgIdOverride: orgId,
       body: JSON.stringify({
         ...(orgId ? { orgId } : {}),
+        ...(siteId ? { siteId } : {}),
         titles: titles.map((t) => ({ name: t.name, ...(t.vendor ? { vendor: t.vendor } : {}) })),
       }),
     });
-    const body = (await res.json().catch(() => null)) as { data?: SoftwareRemovalSummary } | null;
+    const body = (await res.json().catch(() => null)) as Partial<SoftwareRemovalSummaryResponse> | null;
     if (!res.ok || !body?.data) {
       console.warn('[TitleRemovalStatus] the removal summary failed', res.status);
       return null;
     }
-    return body.data;
+    // An answer without the flag leaves Keep and Stop removing as they were.
+    const allowed = typeof body.keepRemovingAllowed === 'boolean' ? body.keepRemovingAllowed : undefined;
+    return { data: body.data, keepRemovingAllowed: allowed };
   } catch (err) {
     console.warn('[TitleRemovalStatus] the removal summary failed', err);
     return null;
@@ -205,6 +251,7 @@ export function TitleRemovalStatus({ row }: { row: SoftwareTitleRow }) {
   const { t } = useTranslation('policies');
   const orgScope = useOrgScope();
   const orgId = orgScope.scope === 'org' ? orgScope.orgId : null;
+  const siteId = useContext(TitleRemovalSiteContext);
   const { can } = usePermissions();
   const [summary, setSummary] = useState<Answer>(null);
   const [reads, setReads] = useState(0);
@@ -215,20 +262,23 @@ export function TitleRemovalStatus({ row }: { row: SoftwareTitleRow }) {
   useEffect(() => {
     let live = true;
     setSummary(null);
-    void requestTitleRemovalSummary(orgId, { name, vendor }).then((answer) => {
+    void requestTitleRemovalSummary(orgId, siteId, { name, vendor }).then((answer) => {
       if (live) setSummary(answer);
     });
     return () => {
       live = false;
     };
-  }, [orgId, name, vendor, reads]);
+  }, [orgId, siteId, name, vendor, reads]);
 
   if (!summary) return null;
   const title = { name, vendor };
   const runIds = summary.activeRunIds;
   const active = runIds.length > 0;
-  const counts = active ? COUNTED.filter((s) => (summary.counts[s] ?? 0) > 0) : [];
-  const showFailures = !active && summary.recentFailures > 0;
+  // `counts` covers every running removal that reaches the caller's devices (and the site in
+  // view); `activeRunIds` only those wholly inside them, the ones Stop may stop. So a removal
+  // that also reaches other sites still shows its counts here, without Stop.
+  const counts = COUNTED.filter((s) => (summary.counts[s] ?? 0) > 0);
+  const showFailures = counts.length === 0 && summary.recentFailures > 0;
   // As the drawer: only what no device has picked up yet can be stopped.
   const canStop = can('devices', 'execute') && active && (summary.counts.queued ?? 0) > 0;
   if (counts.length === 0 && !summary.keepRemoving && !showFailures && !canStop) return null;

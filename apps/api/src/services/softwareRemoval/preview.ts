@@ -23,7 +23,7 @@ import {
   findPolicySkips,
   type PolicySkipReason,
 } from './refusals';
-import { loadRemovalCandidates, type RemovalCandidate, type RemovalScope, type RemovalTitle } from './scope';
+import { loadRemovalCandidates, removalIdsInSites, type RemovalCandidate, type RemovalScope, type RemovalTitle } from './scope';
 
 export interface RefusalSets {
   managed: Set<string>;
@@ -177,26 +177,58 @@ async function keepRemovingCoverage(
   };
 }
 
+/**
+ * The posted ids no organization line lists: outside the caller's sites (the
+ * remove route refuses those) or in reach without the title (it drops those).
+ */
+async function describeUnlisted(
+  scope: RemovalScope,
+  deviceIds: readonly string[],
+  candidates: readonly RemovalCandidate[],
+): Promise<NonNullable<SoftwareRemovalPreview['selection']>> {
+  const listed = new Set(candidates.map((c) => c.deviceId));
+  const unlisted = deviceIds.filter((id) => !listed.has(id));
+  const inSites = unlisted.length > 0 ? await removalIdsInSites(scope, unlisted) : null;
+  const outside = inSites ? unlisted.filter((id) => !inSites.has(id)).length : 0;
+  return {
+    skipped: outside > 0 ? { outside_sites: outside } : {},
+    dropped: unlisted.length - outside,
+  };
+}
+
 export async function buildRemovalPreview(params: {
   scope: RemovalScope;
   title: RemovalTitle;
   /**
    * Set when the caller asked for one organization; only then is keep-removing
-   * coverage computed, and never for a caller limited to some sites, whom
-   * /keep-removing and remove-with-keepRemoving refuse.
+   * coverage computed, and never for a caller limited to some sites or to exact
+   * devices (`scope.orgWideGovernance`), whom /keep-removing and
+   * remove-with-keepRemoving refuse, nor under one site (#14786): keep
+   * removing is an organization-level setting.
    */
   orgId?: string;
+  /**
+   * The devices the person ticked (#14757): the preview answers for exactly
+   * these, and says how many of them it lists nowhere (`selection`).
+   */
+  deviceIds?: readonly string[];
 }): Promise<SoftwareRemovalPreview> {
-  const { scope, title } = params;
+  const { scope, title, deviceIds } = params;
   if (scope.allowedSiteIds && scope.allowedSiteIds.length === 0) {
-    return { orgs: [], totalDevices: 0, capped: false };
+    return {
+      orgs: [],
+      totalDevices: 0,
+      capped: false,
+      ...(deviceIds ? { selection: { skipped: { outside_sites: deviceIds.length }, dropped: 0 } } : {}),
+    };
   }
-  const candidates = await loadRemovalCandidates(scope, title);
+  const candidates = await loadRemovalCandidates(scope, title, deviceIds ? { deviceIds } : {});
   const skips = await resolveSkips(candidates, title, scope.allowedSiteIds);
   const orgNames = await loadOrgNames(Array.from(new Set(candidates.map((c) => c.orgId))));
   const preview = assemblePreview(candidates, skips, orgNames);
+  if (deviceIds) preview.selection = await describeUnlisted(scope, deviceIds, candidates);
 
-  if (params.orgId && scope.allowedSiteIds === null) {
+  if (params.orgId && scope.allowedSiteIds === null && scope.orgWideGovernance) {
     const org = preview.orgs.find((o) => o.orgId === params.orgId);
     if (org) {
       const removable = candidates.filter((c) => c.orgId === params.orgId && !skips.has(c.deviceId)).map((c) => c.deviceId);

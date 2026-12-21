@@ -2732,7 +2732,6 @@
       "offline_one": "{{count}} appareil est actuellement hors ligne. L'application est supprimée à sa prochaine connexion ; les commandes attendent jusqu'à 7 jours par défaut.",
       "offline_other": "{{count}} appareils sont actuellement hors ligne. L'application est supprimée à leur prochaine connexion ; les commandes attendent jusqu'à 7 jours par défaut.",
       "skippedHeading": "Non supprimés",
-      "skippedHeadingTitleWide": "Ignorés sur tous les appareils ayant cette application",
       "skipReasons": {
         "outside_sites": "Hors de vos sites",
         "protected": "Application protégée",
@@ -2745,8 +2744,6 @@
       },
       "notInRun_one": "{{count}} des appareils sélectionnés n'est pas concerné : il est ignoré ou n'a plus l'application.",
       "notInRun_other": "{{count}} des appareils sélectionnés ne sont pas concernés : ils sont ignorés ou n'ont plus l'application.",
-      "beyondCap_one": "{{count}} appareil sélectionné se trouve peut-être après les {{max}} premiers appareils couverts par une suppression. Supprimez ceux-ci, puis recommencez pour le reste.",
-      "beyondCap_other": "{{count}} appareils sélectionnés se trouvent peut-être après les {{max}} premiers appareils couverts par une suppression. Supprimez ceux-ci, puis recommencez pour le reste.",
       "keepRemoving": "Continuer à la supprimer lorsqu'elle est de nouveau détectée",
       "keepRemovingHelp": "Active Désinstaller si détectée pour cette application dans la liste de blocage par défaut de l'organisation : elle est supprimée de chaque appareil régi par cette liste dès qu'elle y est détectée.",
       "keepRemovingPartial_one": "La liste de blocage par défaut régit {{governed}} des {{count}} appareil ayant cette application.",

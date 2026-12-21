@@ -23,6 +23,7 @@ import { titleRowId, type SoftwareTitleRow } from '../titles/types';
 import {
   knownTitleRemovalSummary,
   resetTitleRemovalSummaryForTests,
+  TitleRemovalSiteContext,
   TitleRemovalStatus,
 } from './TitleRemovalStatus';
 
@@ -83,6 +84,25 @@ describe('TitleRemovalStatus', () => {
     useOrgStore.setState({ currentOrgId: null } as never);
   });
 
+  it('under a site, asks for that site\'s counts and keeps them apart from the organization\'s (#14786)', async () => {
+    const SITE = '00000000-0000-4000-8000-000000000051';
+    serveSummaries({ Zoom: summary({ counts: { queued: 1 } }) });
+    render(
+      <>
+        <TitleRemovalSiteContext.Provider value={SITE}>
+          <TitleRemovalStatus row={row()} />
+        </TitleRemovalSiteContext.Provider>
+        <TitleRemovalStatus row={row()} />
+      </>,
+    );
+    await waitFor(() => expect(summaryCalls()).toHaveLength(2));
+    const bodies = summaryCalls().map(([, init]) => JSON.parse(init.body));
+    expect(bodies).toContainEqual({ orgId: ORG, siteId: SITE, titles: [{ name: 'Zoom', vendor: 'Zoom Video' }] });
+    expect(bodies).toContainEqual({ orgId: ORG, titles: [{ name: 'Zoom', vendor: 'Zoom Video' }] });
+    await waitFor(() => expect(knownTitleRemovalSummary(ORG, row(), SITE)).toBeDefined());
+    expect(knownTitleRemovalSummary(ORG, row())).toBeDefined();
+  });
+
   it('asks for a whole page of titles in one summary request', async () => {
     serveSummaries({});
     const rows = [row({ name: 'A' }), row({ name: 'B', vendor: null }), row({ name: 'C' })];
@@ -104,6 +124,16 @@ describe('TitleRemovalStatus', () => {
     const line = await screen.findByTestId(`software-title-removal-${titleRowId(row())}`);
     expect(line).toHaveTextContent('Removing:12 queued·3 running·40 removed·2 failed');
     expect(within(line).getByTestId('software-title-removal-keep')).toHaveTextContent('Keep removing: on');
+  });
+
+  it('shows the counts of a running removal it may not stop (one that also reaches devices outside the site in view), without Stop', async () => {
+    serveSummaries({ Zoom: summary({ activeRunIds: [], counts: { queued: 1 }, recentFailures: 4 }) });
+    render(<TitleRemovalStatus row={row()} />);
+    const line = await screen.findByTestId(`software-title-removal-${titleRowId(row())}`);
+    expect(line).toHaveTextContent('Removing:1 queued');
+    expect(screen.queryByTestId('software-title-removal-stop')).toBeNull();
+    // Failures of the last day are the line for a title with nothing running.
+    expect(screen.queryByTestId('software-title-removal-failures')).toBeNull();
   });
 
   it('draws nothing while the summary loads, when it fails, or when there is nothing to say', async () => {

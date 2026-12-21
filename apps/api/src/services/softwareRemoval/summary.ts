@@ -13,7 +13,10 @@
  * Site is an app-layer axis: for a caller with a site ceiling, counts and
  * failures cover only devices whose CURRENT site is one of theirs (a device
  * that is gone or has no site is outside), and a run is listed as active only
- * when every device it targets is in their sites, as stop requires.
+ * when every device it targets is in their sites, as stop requires. Under a
+ * site (`siteId`, #14786) the route passes that one site as `allowedSiteIds`,
+ * so the counts cover only devices whose current site is that one, and a run
+ * that also reaches another site is not offered to stop from it.
  */
 import { and, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import {

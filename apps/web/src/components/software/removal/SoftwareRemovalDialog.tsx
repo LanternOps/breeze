@@ -10,11 +10,13 @@
  *
  * - Without `selection` the removal covers every device in scope that has the
  *   title (the preview's ids, at most the cap).
- * - With `selection` (the drawer's ticked rows or a confirmed "all matching")
- *   it covers the selected devices the preview can remove, and says how many
- *   selected devices it leaves out (or, above the cap, that they may be past
- *   the devices one removal covers). Hostnames and the offline count come from
- *   the rows the list has shown; the skip reasons are for the whole title.
+ * - With `selection` (the drawer's ticked rows or a confirmed "all matching",
+ *   at most the removal cap) the preview answers for exactly the selected
+ *   devices (#14757), and the dialog says how many it leaves out and why.
+ *   Hostnames and the offline count come from the rows the list has shown.
+ * - Under a site (`siteId`, the inventory's site scope chip, #14786) the
+ *   preview and the removal cover only that site's devices, and keep removing
+ *   (an organization setting) is not offered.
  * - A protected title (the Breeze agent, Breeze Assist) is skipped by the
  *   server for every device; the dialog shows the protected-title message (the
  *   code the remove route refuses with) and never offers the removal.
@@ -23,7 +25,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  SOFTWARE_REMOVAL_MAX_DEVICES,
   SOFTWARE_REMOVAL_SKIP_REASONS,
   type SoftwareRemovalPreview,
   type SoftwareRemovalRunResult,
@@ -54,6 +55,8 @@ export interface SoftwareRemovalDialogProps {
   orgId: string | null;
   /** The devices the user picked; absent = every device in scope that has the title. */
   selection?: { deviceIds: string[]; rows: RemovalRowFacts[] } | null;
+  /** The site in view (the inventory's site scope chip); absent or null = no site. */
+  siteId?: string | null;
   onClose: () => void;
   /** Called after the server accepted the removal. */
   onQueued?: (result: SoftwareRemovalRunResult) => void;
@@ -76,8 +79,6 @@ interface RemovalPlan {
   skipped: Array<[SoftwareRemovalSkipReason, number]>;
   protectedTitle: boolean;
   notInRun: number;
-  /** Selected devices left out while the preview stopped at the cap: they may simply be past it. */
-  beyondCap: boolean;
 }
 
 /** What the dialog shows and posts, from the server's preview and the user's selection. Pure. */
@@ -92,9 +93,10 @@ export function planRemoval(
   const deviceIds = orgs.flatMap((o) => o.deviceIds);
 
   const skippedTotals = new Map<SoftwareRemovalSkipReason, number>();
-  for (const o of preview.orgs) {
+  // With a selection, the posted ids no organization lists are skipped too (outside the caller's sites).
+  for (const skipped of [...preview.orgs.map((o) => o.skipped), ...(preview.selection ? [preview.selection.skipped] : [])]) {
     for (const reason of SOFTWARE_REMOVAL_SKIP_REASONS) {
-      const n = o.skipped[reason] ?? 0;
+      const n = skipped[reason] ?? 0;
       if (n > 0) skippedTotals.set(reason, (skippedTotals.get(reason) ?? 0) + n);
     }
   }
@@ -131,15 +133,21 @@ export function planRemoval(
     skipped,
     protectedTitle: skippedTotals.has('protected'),
     notInRun,
-    beyondCap: notInRun > 0 && preview.capped,
   };
 }
 
-export default function SoftwareRemovalDialog({ open, title, orgId, selection, onClose, onQueued }: SoftwareRemovalDialogProps) {
+export default function SoftwareRemovalDialog({ open, title, orgId, selection, siteId = null, onClose, onQueued }: SoftwareRemovalDialogProps) {
   const { t } = useTranslation(['policies', 'common', 'errors']);
   const name = title?.name ?? '';
   const vendor = title?.vendor ?? null;
-  const { state, retry } = useSoftwareRemovalPreview({ open: open && !!title, name, vendor, orgId });
+  const { state, retry } = useSoftwareRemovalPreview({
+    open: open && !!title,
+    name,
+    vendor,
+    orgId,
+    siteId,
+    deviceIds: selection?.deviceIds ?? null,
+  });
   const [typedCount, setTypedCount] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [keepRemoving, setKeepRemoving] = useState(false);
@@ -152,7 +160,7 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, o
     setTypedCount('');
     setKeepRemoving(false);
     setKeepRefused(false);
-  }, [open, name, vendor, orgId, selectionKey]);
+  }, [open, name, vendor, orgId, siteId, selectionKey]);
 
   const preview = state.status === 'ready' ? state.preview : null;
   const plan = useMemo(() => (preview ? planRemoval(preview, selection) : null), [preview, selection]);
@@ -161,8 +169,9 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, o
 
   const count = plan?.deviceIds.length ?? 0;
   const removable = !!plan && !plan.protectedTitle && count > 0;
-  // Keep removing arms the Default Blocklist rule for one pinned organization, so it needs exactly that.
-  const keepOrg = orgId && plan?.orgs.length === 1 ? preview?.orgs.find((o) => o.orgId === plan.orgs[0]!.orgId) : undefined;
+  // Keep removing arms the Default Blocklist rule for one pinned organization, so it needs exactly
+  // that, and no site: it is an organization setting (the server sends no coverage under a site).
+  const keepOrg = orgId && !siteId && plan?.orgs.length === 1 ? preview?.orgs.find((o) => o.orgId === plan.orgs[0]!.orgId) : undefined;
   const keepCoverage = keepOrg?.keepRemovingCoverage;
   const keepOffered =
     removable && !!keepOrg && !!keepCoverage && keepCoverage.governedByDefaultBlocklist > 0 &&
@@ -181,7 +190,14 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, o
           fetchWithAuth('/software-inventory/remove', {
             method: 'POST',
             orgIdOverride: orgId,
-            body: JSON.stringify({ name, ...(vendor ? { vendor } : {}), ...(orgId ? { orgId } : {}), deviceIds, ...(keepPosted ? { keepRemoving: true } : {}) }),
+            body: JSON.stringify({
+              name,
+              ...(vendor ? { vendor } : {}),
+              ...(orgId ? { orgId } : {}),
+              ...(siteId ? { siteId } : {}),
+              deviceIds,
+              ...(keepPosted ? { keepRemoving: true } : {}),
+            }),
           }),
         errorFallback: t('policies:software.removal.failed'),
         friendly: (code) => {
@@ -345,13 +361,7 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, o
             </p>
           )}
 
-          {plan.beyondCap && (
-            <p data-testid="software-removal-beyond-cap" className="text-warning">
-              {t('policies:software.removal.beyondCap', { count: plan.notInRun, max: formatNumber(SOFTWARE_REMOVAL_MAX_DEVICES) })}
-            </p>
-          )}
-
-          {count > 0 && plan.notInRun > 0 && !plan.beyondCap && (
+          {count > 0 && plan.notInRun > 0 && (
             <p data-testid="software-removal-not-in-run" className="text-muted-foreground">
               {t('policies:software.removal.notInRun', { count: plan.notInRun })}
             </p>
@@ -360,9 +370,7 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, o
           {plan.skipped.length > 0 && (
             <div data-testid="software-removal-skipped">
               <p className="text-xs font-medium uppercase text-muted-foreground">
-                {selection
-                  ? t('policies:software.removal.skippedHeadingTitleWide')
-                  : t('policies:software.removal.skippedHeading')}
+                {t('policies:software.removal.skippedHeading')}
               </p>
               <ul className="mt-1 space-y-0.5">
                 {plan.skipped.map(([reason, n]) => (

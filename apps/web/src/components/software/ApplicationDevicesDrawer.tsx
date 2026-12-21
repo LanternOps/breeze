@@ -47,8 +47,12 @@ const SUMMARY_POLL_MS = 15_000;
  * `reads` counts successful reads, so a caller can tell a fresh answer that
  * happens to equal the last one.
  */
-function useRemovalSummary(name: string, vendor: string | null, orgId: string | null, reloadKey: number) {
-  const [summary, setSummary] = useState<SoftwareRemovalTitleSummary | null>(null);
+function useRemovalSummary(name: string, vendor: string | null, orgId: string | null, siteId: string | null, reloadKey: number) {
+  // Each answer names the title, organization and site it was read for, so another site's
+  // (or a refused read's) counts and runs are never shown for the one now in view.
+  const scopeKey = JSON.stringify([name, vendor, orgId, siteId]);
+  const [answer, setAnswer] = useState<{ key: string; summary: SoftwareRemovalTitleSummary | null } | null>(null);
+  const summary = answer?.key === scopeKey ? answer.summary : null;
   const [failed, setFailed] = useState(false);
   const [reads, setReads] = useState(0);
   const [poll, setPoll] = useState(0);
@@ -59,7 +63,11 @@ function useRemovalSummary(name: string, vendor: string | null, orgId: string | 
         const res = await fetchWithAuth('/software-inventory/removals/summary', {
           method: 'POST',
           orgIdOverride: orgId,
-          body: JSON.stringify({ ...(orgId ? { orgId } : {}), titles: [{ name, ...(vendor ? { vendor } : {}) }] }),
+          body: JSON.stringify({
+            ...(orgId ? { orgId } : {}),
+            ...(siteId ? { siteId } : {}),
+            titles: [{ name, ...(vendor ? { vendor } : {}) }],
+          }),
         });
         const body = (await res.json().catch(() => null)) as { data?: SoftwareRemovalSummary } | null;
         if (cancelled) return;
@@ -68,7 +76,7 @@ function useRemovalSummary(name: string, vendor: string | null, orgId: string | 
           setFailed(true);
           return;
         }
-        setSummary(body.data[softwareRemovalTitleKey(name, vendor)] ?? null);
+        setAnswer({ key: scopeKey, summary: body.data[softwareRemovalTitleKey(name, vendor)] ?? null });
         setFailed(false);
         setReads((n) => n + 1);
       } catch (err) {
@@ -80,7 +88,7 @@ function useRemovalSummary(name: string, vendor: string | null, orgId: string | 
     return () => {
       cancelled = true;
     };
-  }, [name, vendor, orgId, reloadKey, poll]);
+  }, [name, vendor, orgId, siteId, scopeKey, reloadKey, poll]);
 
   const active = (summary?.activeRunIds.length ?? 0) > 0 || failed;
   useEffect(() => {
@@ -104,7 +112,8 @@ function useRemovalSummary(name: string, vendor: string | null, orgId: string | 
  * Removal column and its filter show each device's latest removal of the
  * title; Stop removal cancels what no device has picked up yet. While a
  * removal runs the drawer re-reads its progress and offers Refresh when it
- * moved, rather than reloading the list under the pointer.
+ * moved, rather than reloading the list under the pointer. On one site the
+ * progress, the preview and the removal cover that site only (#14786).
  */
 export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId, onClose }: Props) {
   const { t } = useTranslation('policies');
@@ -131,7 +140,13 @@ export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId,
 
   const [listKey, setListKey] = useState(0);
   const [summaryKey, setSummaryKey] = useState(0);
-  const { summary, failed: summaryFailed, reads: summaryReads } = useRemovalSummary(softwareName, vendorOrNull, currentOrgId, summaryKey);
+  const { summary, failed: summaryFailed, reads: summaryReads } = useRemovalSummary(
+    softwareName,
+    vendorOrNull,
+    currentOrgId,
+    siteId ?? null,
+    summaryKey,
+  );
 
   // The progress the list was last read at: a different answer offers Refresh.
   // After a reload the next successful read sets it, even when it equals the last.
@@ -143,6 +158,11 @@ export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId,
     if (seenProgress.current === null) seenProgress.current = progress;
     else if (seenProgress.current !== progress) setProgressMoved(true);
   }, [progress, summaryReads]);
+  // Another organization or site starts the progress over: its first answer is not a move.
+  useEffect(() => {
+    seenProgress.current = null;
+    setProgressMoved(false);
+  }, [currentOrgId, siteId]);
   const reload = useCallback(() => {
     seenProgress.current = null;
     setProgressMoved(false);
@@ -296,6 +316,7 @@ export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId,
         title={{ name: softwareName, vendor: vendorOrNull }}
         orgId={removal?.orgId ?? null}
         selection={removal?.selection ?? null}
+        siteId={siteId ?? null}
         onClose={() => setRemoval(null)}
         onQueued={reload}
       />

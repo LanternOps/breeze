@@ -2732,7 +2732,6 @@
       "offline_one": "{{count}} cihaz şu anda çevrimdışı. Uygulama, cihaz bir sonraki bağlanışında kaldırılır; komutlar varsayılan olarak en fazla 7 gün bekler.",
       "offline_other": "{{count}} cihaz şu anda çevrimdışı. Uygulama, cihazlar bir sonraki bağlanışlarında kaldırılır; komutlar varsayılan olarak en fazla 7 gün bekler.",
       "skippedHeading": "Kaldırılmayanlar",
-      "skippedHeadingTitleWide": "Bu uygulamaya sahip tüm cihazlarda atlananlar",
       "skipReasons": {
         "outside_sites": "Sitelerinizin dışında",
         "protected": "Korumalı uygulama",
@@ -2745,8 +2744,6 @@
       },
       "notInRun_one": "Seçilen cihazlardan {{count}} tanesinden kaldırılmayacak: atlandı veya artık uygulamaya sahip değil.",
       "notInRun_other": "Seçilen cihazlardan {{count}} tanesinden kaldırılmayacak: atlandılar veya artık uygulamaya sahip değiller.",
-      "beyondCap_one": "Seçilen {{count}} cihaz, bir kaldırma işleminin kapsadığı ilk {{max}} cihazın dışında kalmış olabilir. Önce bunları kaldırın, ardından kalanlar için tekrarlayın.",
-      "beyondCap_other": "Seçilen {{count}} cihaz, bir kaldırma işleminin kapsadığı ilk {{max}} cihazın dışında kalmış olabilir. Önce bunları kaldırın, ardından kalanlar için tekrarlayın.",
       "keepRemoving": "Yeniden bulunduğunda kaldırmaya devam et",
       "keepRemovingHelp": "Kuruluşun Varsayılan Engelleme Listesinde bu uygulama için Bulunduğunda kaldır seçeneğini açar; böylece listenin yönettiği her cihazdan, her bulunduğunda kaldırılır.",
       "keepRemovingPartial_one": "Varsayılan Engelleme Listesi, bu uygulamanın bulunduğu {{count}} cihazdan {{governed}} tanesini yönetir.",
