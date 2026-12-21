@@ -24,16 +24,19 @@ import (
 	"github.com/breeze-rmm/agent/internal/remote/tools"
 	"github.com/breeze-rmm/agent/internal/secmem"
 	"github.com/breeze-rmm/agent/internal/websocket"
+	"github.com/breeze-rmm/agent/internal/workerpool"
 )
 
 // fakeAPI is both result transports of the server. acks controls whether a
 // WebSocket result is answered; rest writes the answer to a REST submit.
 type fakeAPI struct {
 	*httptest.Server
-	acks bool
 	rest http.HandlerFunc
 
-	mu       sync.Mutex
+	mu   sync.Mutex
+	acks bool
+	// reject answers every WebSocket result with INVALID_MESSAGE.
+	reject   bool
 	wsFrames []websocket.CommandResult
 	wsAt     []time.Time
 	restIDs  []string
@@ -83,9 +86,14 @@ func newFakeAPI(t *testing.T, acks bool, rest http.HandlerFunc) *fakeAPI {
 			f.mu.Lock()
 			f.wsFrames = append(f.wsFrames, res)
 			f.wsAt = append(f.wsAt, time.Now())
+			acks, reject := f.acks, f.reject
 			f.mu.Unlock()
-			if f.acks {
+			if acks {
 				_ = conn.WriteJSON(map[string]any{"type": "ack", "commandId": res.CommandID})
+			}
+			if reject {
+				_ = conn.WriteJSON(map[string]any{"type": "error", "code": "INVALID_MESSAGE",
+					"messageType": "command_result", "commandId": res.CommandID})
 			}
 		}
 	}))
@@ -115,6 +123,19 @@ func (f *fakeAPI) restCount(id string) int {
 		}
 	}
 	return n
+}
+
+// dropConnection closes the newest socket from the server's side.
+func (f *fakeAPI) dropConnection() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_ = f.conns[len(f.conns)-1].Close()
+}
+
+func (f *fakeAPI) connections() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.conns)
 }
 
 func restStatus(code int, body string) http.HandlerFunc {
@@ -188,6 +209,90 @@ func TestResultIsStoredBeforeAnyHandOff(t *testing.T) {
 	if !<-stored {
 		t.Fatal("the REST submit went out before the result was stored")
 	}
+
+	// The same for a command from a heartbeat response.
+	h.resultOutbox.offer(testUUID(1))
+	h.resultOutbox.Ack(testUUID(1))
+	delete(h.seenCommands, testUUID(1))
+	h.processCommand(Command{ID: testUUID(1), Type: deliveryTestType})
+	if !<-stored {
+		t.Fatal("a polled command's REST submit went out before the result was stored")
+	}
+}
+
+// A frame lost with its connection is never answered. The answer to its replay
+// must still settle the result, or it would be replayed on every reconnect.
+func TestAckOfAReplaySettlesAResultLostWithItsConnection(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "outbox")
+	mustPut(t, newResultOutbox(root), testResult(testUUID(1)))
+	api := newFakeAPI(t, false, restStatus(200, `{}`))
+	h := newDeliveryHeartbeat(t, api.URL, root, nil)
+	connectWS(t, h, api.URL)
+	awaitCond(t, "the first, unanswered frame", func() bool { return len(api.framesFor(testUUID(1))) == 1 })
+	if !h.resultOutbox.has(testUUID(1)) {
+		t.Fatal("deleted without an answer")
+	}
+	api.mu.Lock()
+	api.acks = true
+	api.mu.Unlock()
+	api.dropConnection()
+	waitForEmptyOutbox(t, h.resultOutbox)
+}
+
+func TestInvalidMessageAnswerEndsTheStoredResult(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "outbox")
+	mustPut(t, newResultOutbox(root), testResult(testUUID(1)))
+	api := newFakeAPI(t, false, restStatus(200, `{}`))
+	api.reject = true
+	h := newDeliveryHeartbeat(t, api.URL, root, nil)
+	ws := connectWS(t, h, api.URL)
+	waitForEmptyOutbox(t, h.resultOutbox)
+	if _, err := os.Stat(h.resultOutbox.entryPath(testUUID(1)) + damagedEntrySuffix); err != nil {
+		t.Fatalf("not kept for diagnosis: %v", err)
+	}
+	mustPut(t, h.resultOutbox, testResult(testUUID(2)))
+	if r, ok := ws.LoadStoredResult(testUUID(2)); !ok || r.CommandID != testUUID(2) {
+		t.Fatalf("a resend would not find the stored result: %+v (%v)", r, ok)
+	}
+}
+
+// A new connection's replay replaces the one still running, so together they
+// keep to one pace.
+func TestANewReplayStopsThePreviousOne(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "outbox")
+	o := newResultOutbox(root)
+	for i := 1; i <= 5; i++ {
+		mustPut(t, o, testResult(testUUID(i)))
+	}
+	api := newFakeAPI(t, false, restStatus(200, `{}`))
+	h := newDeliveryHeartbeat(t, api.URL, root, nil)
+	connectWS(t, h, api.URL)
+	awaitCond(t, "the connect's replay", func() bool { return len(api.framesFor(testUUID(1))) == 1 })
+	h.replayUnacknowledgedResults()
+	h.replayUnacknowledgedResults()
+	awaitCond(t, "the last replay", func() bool { return len(api.framesFor(testUUID(5))) >= 1 })
+	time.Sleep(5 * replayInterval)
+	if n := len(api.framesFor(testUUID(5))); n != 1 {
+		t.Fatalf("the last result was replayed %d times, want 1", n)
+	}
+}
+
+// The pool refuses the second delivery of a command that already has a result.
+func TestPoolRefusalKeepsTheRealResult(t *testing.T) {
+	h := newDeliveryHeartbeat(t, "http://127.0.0.1:1", filepath.Join(t.TempDir(), "outbox"), completed)
+	h.pool = workerpool.New(1, 1)
+	h.pool.StopAccepting()
+	first := h.HandleCommand(websocket.Command{ID: testUUID(1), Type: deliveryTestType})
+	if got, _ := h.resultOutbox.Get(testUUID(1)); got.Error != first.Error || got.Status != "failed" {
+		t.Fatalf("stored = %+v, want the refusal of a first delivery", got)
+	}
+	mustPut(t, h.resultOutbox, testResult(testUUID(1)))
+	if second := h.HandleCommand(websocket.Command{ID: testUUID(1), Type: deliveryTestType}); second.Status != "completed" {
+		t.Fatalf("second delivery answered %+v, want the stored result", second)
+	}
+	if got, _ := h.resultOutbox.Get(testUUID(1)); got.Status != "completed" {
+		t.Fatalf("stored = %+v; the refusal replaced the real result", got)
+	}
 }
 
 // A server that never sends `ack` on the socket: the REST twin settles it.
@@ -197,7 +302,8 @@ func TestOldServerWithoutAckFrameIsAcknowledgedByRest(t *testing.T) {
 	h := newDeliveryHeartbeat(t, api.URL, filepath.Join(t.TempDir(), "outbox"), completed)
 	connectWS(t, h, api.URL)
 	awaitCond(t, "the result on both transports", func() bool {
-		return len(api.framesFor(testUUID(1))) == 1 && api.restCount(testUUID(1)) == 1
+		// At least one: the replay of this connect may pick the result up too.
+		return len(api.framesFor(testUUID(1))) >= 1 && api.restCount(testUUID(1)) == 1
 	})
 	waitForEmptyOutbox(t, h.resultOutbox)
 }
@@ -216,17 +322,6 @@ func TestRest404DeletesAndCounts(t *testing.T) {
 	}
 	if left := jsonFilesIn(t, commandJournalDir(h.resultOutbox.dir)); len(left) != 0 {
 		t.Fatalf("journal = %v", left)
-	}
-}
-
-// The agent recognises that answer by its text; pin it against the API source.
-func TestCommandNotFoundAnswerPinnedToTheAPI(t *testing.T) {
-	src, err := os.ReadFile("../../../apps/api/src/routes/agents/commands.ts")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(src), "return c.json({ error: '"+commandNotFoundError+"' }, 404);") {
-		t.Fatalf("the API no longer answers %q with 404; update commandNotFoundError", commandNotFoundError)
 	}
 }
 
@@ -302,26 +397,23 @@ func TestReplayAfterReconnectIsPaced(t *testing.T) {
 
 	// Drop the connection before the first replay is done.
 	awaitCond(t, "part of the replay", func() bool { return len(api.framesFor(testUUID(2))) == 1 })
-	api.mu.Lock()
-	_ = api.conns[0].Close()
-	api.mu.Unlock()
-	awaitCond(t, "a full replay on the new connection", func() bool { return len(api.framesFor(testUUID(n))) >= 1 })
+	api.dropConnection()
+	awaitCond(t, "the second connection", func() bool { return api.connections() == 2 })
+	second := -1
+	awaitCond(t, "a full replay on the new connection", func() bool {
+		// Frames of the second connection start with the oldest entry again.
+		api.mu.Lock()
+		defer api.mu.Unlock()
+		for i, r := range api.wsFrames {
+			if r.CommandID == testUUID(1) && i > 0 {
+				second = i
+			}
+		}
+		return second > 0 && len(api.wsFrames)-second >= n
+	})
 
 	api.mu.Lock()
 	defer api.mu.Unlock()
-	if len(api.conns) != 2 {
-		t.Fatalf("%d connections, want 2", len(api.conns))
-	}
-	// Frames of the second connection start with the oldest entry again.
-	second := -1
-	for i, r := range api.wsFrames {
-		if r.CommandID == testUUID(1) && i > 0 {
-			second = i
-		}
-	}
-	if second < 0 || len(api.wsFrames)-second < n {
-		t.Fatalf("the reconnect replayed only part: %d frames, second replay at %d", len(api.wsFrames), second)
-	}
 	elapsed := api.wsAt[second+n-1].Sub(api.wsAt[second])
 	if minimum := (n - 1) * replayInterval * 8 / 10; elapsed < minimum {
 		t.Fatalf("%d results replayed in %v, want at least about %v (10/s)", n, elapsed, (n-1)*replayInterval)
@@ -640,7 +732,7 @@ func TestKillBetweenExecuteAndResultWrite_JournalReportsInterrupted(t *testing.T
 func TestKillAfterSocketWriteBeforeAck_ReplayedAndAcked(t *testing.T) {
 	silent := newFakeAPI(t, false, restStatus(403, `{}`))
 	silent.send = []any{map[string]any{"id": testUUID(1), "type": deliveryTestType}}
-	site := crashAt(t, "sent-not-acked", silent.URL, func(string) bool { return len(silent.framesFor(testUUID(1))) == 1 })
+	site := crashAt(t, "sent-not-acked", silent.URL, func(string) bool { return len(silent.framesFor(testUUID(1))) >= 1 })
 
 	api := newFakeAPI(t, true, restStatus(200, `{}`))
 	h := newDeliveryHeartbeat(t, api.URL, site.outbox.dir, nil)

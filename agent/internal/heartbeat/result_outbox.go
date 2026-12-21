@@ -124,6 +124,8 @@ type resultOutbox struct {
 	// it, or stop the process there.
 	nowFn            func() time.Time
 	faultFn          func(step string) error
+	syncFile         func(*os.File) error
+	syncDir          func(dir string) error
 	statusOnlyAtRest map[string]bool
 }
 
@@ -139,6 +141,8 @@ func newResultOutbox(dir string) *resultOutbox {
 		index:            make(map[string]*outboxMeta),
 		statusOnlyIDs:    make(map[string]struct{}),
 		nowFn:            time.Now,
+		syncFile:         (*os.File).Sync,
+		syncDir:          syncOutboxDir,
 		statusOnlyAtRest: statusOnlyAtRestTypes,
 	}
 }
@@ -522,7 +526,7 @@ func (o *resultOutbox) writeEntryLocked(enqueuedAt time.Time, result websocket.C
 	if err := o.fault("fsync-dir"); err != nil {
 		return 0, err
 	}
-	if err := syncOutboxDir(o.dir); err != nil {
+	if err := o.syncDir(o.dir); err != nil {
 		return 0, fmt.Errorf("flush result outbox directory: %w", err)
 	}
 	return meta.gen, nil
@@ -542,7 +546,7 @@ func (o *resultOutbox) writeTempLocked(tmp string, payload []byte) error {
 	if err := o.fault("fsync-file"); err != nil {
 		return errors.Join(err, f.Close())
 	}
-	if err := f.Sync(); err != nil {
+	if err := o.syncFile(f); err != nil {
 		return errors.Join(err, f.Close())
 	}
 	return f.Close()

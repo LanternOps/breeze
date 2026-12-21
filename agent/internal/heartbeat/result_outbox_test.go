@@ -373,8 +373,16 @@ func TestPutFsyncsFileAndDirectoryBeforeReturning(t *testing.T) {
 		}
 		return nil
 	}
+	o.syncFile = func(f *os.File) error {
+		steps = append(steps, "synced "+filepath.Base(f.Name()))
+		return f.Sync()
+	}
+	o.syncDir = func(dir string) error {
+		steps = append(steps, "synced "+filepath.Base(dir))
+		return syncOutboxDir(dir)
+	}
 	mustPut(t, o, testResult(id))
-	if want := []string{"write", "fsync-file", "rename", "fsync-dir"}; !reflect.DeepEqual(steps, want) {
+	if want := []string{"write", "fsync-file", "synced " + id + ".json.tmp", "rename", "fsync-dir", "synced outbox"}; !reflect.DeepEqual(steps, want) {
 		t.Fatalf("steps = %v, want %v", steps, want)
 	}
 

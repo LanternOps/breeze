@@ -8313,7 +8313,7 @@ type resultSubmitError struct {
 }
 
 // commandNotFoundError is the body of the API's 404 for a command id it has no
-// row for (apps/api/src/routes/agents/commands.ts).
+// row for. The API side pins it in commandResultReplay.integration.test.ts.
 const commandNotFoundError = "Command not found"
 
 func (e *resultSubmitError) Error() string {

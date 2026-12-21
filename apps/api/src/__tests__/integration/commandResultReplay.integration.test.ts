@@ -308,6 +308,8 @@ describe('a command result the agent replays (#14621 W1)', () => {
 
   runDb('a REST result for an unknown id answers 404', async () => {
     const fx = await makeFixture();
+    // The agent drops the stored result on this exact text (commandNotFoundError
+    // in agent/internal/heartbeat/heartbeat.go); a bare proxy 404 does not count.
     expect(await postRest(fx, randomUUID(), RESTART_RESULT)).toEqual([404, { error: 'Command not found' }]);
     expect(await rowsOfDevice(fx)).toEqual([]);
   });
