@@ -21,7 +21,7 @@ const {
   getOrgRoleForPartnerCallerMock,
   handlers,
 } = vi.hoisted(() => {
-  const ok = (name: string) => vi.fn(async (c: any) => c.json({ handled: name }));
+  const ok = (name: string) => vi.fn(async (c: any, ..._rest: any[]) => c.json({ handled: name }));
   return {
     authState: { current: null as any },
     permissionsState: { current: null as any },
