@@ -357,7 +357,10 @@ function listWriteSuccess(created: boolean, policyId: string, overrides: Softwar
  * Re-links the org's default list (ensureDefaultConfigPolicyLink). A failure
  * never undoes the saved entry; the answer says the link was not written, and
  * why when the person lacks the authority for PAM settings the default config
- * policy carries.
+ * policy carries. The link runs in its own savepoint with the catch outside
+ * it, so a failed statement rolls back only the link (#14718): caught inside
+ * the request transaction, it would fail the whole request at commit
+ * (docs/agents/tenancy-rls.md).
  */
 async function relinkDefaultList(
   params: Pick<InventoryPolicyWriteParams, 'auth' | 'orgId' | 'actorUserId' | 'actor'>,
@@ -365,10 +368,10 @@ async function relinkDefaultList(
   configPolicyName: string,
 ): Promise<{ linked: true } | { linked: false; error: string; code?: string }> {
   try {
-    await ensureDefaultConfigPolicyLink(
+    await withDbTransaction(() => ensureDefaultConfigPolicyLink(
       params.orgId, softwarePolicyId, configPolicyName, params.actorUserId,
       { auth: params.auth, viaAssistant: (params.actor ?? 'user') === 'ai' },
-    );
+    ));
     return { linked: true };
   } catch (err) {
     console.warn(`[softwareInventory] Failed to auto-link config policy ${configPolicyName}:`, err);
