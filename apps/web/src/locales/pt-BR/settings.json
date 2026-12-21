@@ -4946,7 +4946,10 @@
           "deny": "Bloquear um software",
           "devices": "Dispositivos com o software",
           "list": "Listar o inventário de software",
-          "names": "Pesquisar nomes de software"
+          "names": "Pesquisar nomes de software",
+          "remove": "Remover software dos dispositivos",
+          "remove_preview": "Prévia da remoção de software",
+          "stop_removing": "Interromper a remoção de software"
         },
         "manage_software_policies": {
           "create": "Criar uma política de software",

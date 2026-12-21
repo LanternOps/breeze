@@ -4946,7 +4946,10 @@
           "deny": "Yazılımı engelle",
           "devices": "Yazılım bulunan cihazlar",
           "list": "Yazılım envanterini listele",
-          "names": "Yazılım adlarında ara"
+          "names": "Yazılım adlarında ara",
+          "remove": "Yazılımı cihazlardan kaldır",
+          "remove_preview": "Yazılım kaldırma önizlemesi",
+          "stop_removing": "Yazılım kaldırmayı durdur"
         },
         "manage_software_policies": {
           "create": "Bir yazılım politikası oluştur",

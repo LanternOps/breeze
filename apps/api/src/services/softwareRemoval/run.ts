@@ -55,7 +55,8 @@ export interface RemovalQueueOutcome extends RemovalCommandPlan {
   error?: string;
 }
 
-type QueueFn = typeof queueCommandForExecution;
+/** The queueing seam: the request path's `queueCommandForExecution`, or the AI lane (`aiQueueCommandForExecution`). */
+export type QueueFn = typeof queueCommandForExecution;
 
 export async function queueRemovalCommands(
   plans: readonly RemovalCommandPlan[],
@@ -185,6 +186,8 @@ export async function createRemovalRuns(params: {
   userId: string;
   /** Keep removing (#8959 W4a): sets the flag on the Default Blocklist first; its id is stamped on each command. */
   keepRemoving?: KeepRemovingStep;
+  /** #8959 W7: an AI removal queues through the AI lane, which stamps the AI origin on every command. */
+  queue?: QueueFn;
 }): Promise<CreateRemovalRunsResult> {
   const { scope, title, deviceIds, userId } = params;
 
@@ -263,6 +266,7 @@ export async function createRemovalRuns(params: {
     const outcomes = await queueRemovalCommands(
       toQueue.map((c) => ({ runId, orgId, deviceId: c.deviceId, hostname: c.hostname, versions: c.versions })),
       { name: title.name, userId, ...(policyId ? { policyId } : {}) },
+      params.queue,
     );
 
     let failed = 0;

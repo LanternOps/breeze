@@ -4946,7 +4946,10 @@
           "deny": "Block software",
           "devices": "Devices with software",
           "list": "List software inventory",
-          "names": "Search software names"
+          "names": "Search software names",
+          "remove": "Remove software from devices",
+          "remove_preview": "Preview a software removal",
+          "stop_removing": "Stop a software removal"
         },
         "manage_software_policies": {
           "create": "Create a software policy",

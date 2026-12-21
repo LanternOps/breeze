@@ -93,7 +93,7 @@ export const INTENT_ORG_ARGUMENT: Readonly<Record<string, ArgumentTarget>> = {
     actions: ['archive', 'add_version', 'update_version', 'promote_version', 'add_install_method', 'update_install_method', 'delete_install_method'],
   },
   manage_software_deployments: { arg: 'orgId', actions: ['create', 'retry'] },
-  manage_software_inventory: { arg: 'orgId', actions: ['approve', 'deny', 'clear'] },
+  manage_software_inventory: { arg: 'orgId', actions: ['approve', 'deny', 'clear', 'remove', 'stop_removing'] },
   manage_software_policies: { arg: 'orgId', actions: ['create'], when: notPartnerOwned },
   manage_software_policy: { arg: 'orgId', actions: ['create'] },
   manage_tenant_variables: { arg: 'orgId', actions: ['create'], when: notPartnerOwned },

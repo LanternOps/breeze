@@ -4946,7 +4946,10 @@
           "deny": "Software blockieren",
           "devices": "Geräte mit Software",
           "list": "Softwareinventar auflisten",
-          "names": "Softwarenamen suchen"
+          "names": "Softwarenamen suchen",
+          "remove": "Software von Geräten entfernen",
+          "remove_preview": "Vorschau einer Software-Entfernung",
+          "stop_removing": "Software-Entfernung stoppen"
         },
         "manage_software_policies": {
           "create": "Eine Softwarerichtlinie erstellen",
