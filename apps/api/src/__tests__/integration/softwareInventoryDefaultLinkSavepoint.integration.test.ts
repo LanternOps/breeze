@@ -126,6 +126,23 @@ describe('a failed default list link keeps the saved entry (#14718)', () => {
     expect(await configPolicyCount(orgId)).toBe(0);
   });
 
+  it('a failed link write inside the link\'s own savepoint keeps the entry and the existing config policy', async () => {
+    const { env, orgId, title } = await seed();
+    await getTestDb().insert(configurationPolicies).values({ orgId, name: 'Default Allowlist Config', status: 'active' });
+    await failWritesOn('config_policy_feature_links', { ops: 'INSERT' });
+
+    const res = await post(env, '/approve', { softwareName: title, vendor: 'Example' });
+
+    expect.soft(res.status).toBe(201);
+    const body = await jsonOf(res);
+    expect.soft(body).toMatchObject({ success: true, defaultConfigPolicyLink: { linked: false, error: LINK_FAILED } });
+    const list = await storedList(orgId, 'Default Allowlist');
+    expect(list?.id).toBeDefined();
+    expect(list?.id).toBe(body.policyId);
+    expect(rulesOf(list).map((rule) => rule.name)).toEqual([title]);
+    expect(await configPolicyCount(orgId)).toBe(1);
+  });
+
   it.each([
     ['approve', 'Default Allowlist'],
     ['deny', 'Default Blocklist'],

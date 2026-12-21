@@ -27,6 +27,7 @@ import {
   type ConfigPolicyCodeAuthority,
 } from './configPolicyCodeAuthoring';
 import type { RouteAuditInput } from './auditEvents';
+import { captureException } from './sentry';
 import { recordSoftwarePolicyAudit } from './softwarePolicyService';
 import { cancelAutomaticPolicyUninstalls } from './softwarePolicyUninstallCancel';
 import type { SoftwarePolicyCompetitor } from './softwarePolicyCoverage';
@@ -150,7 +151,9 @@ export async function ensureDefaultConfigPolicyLink(
   const configPolicyId = policy.id;
 
   // The link and the assignment are written, then judged on what the write
-  // did, inside one savepoint so a refusal rolls both back. The unique
+  // did, inside one savepoint so a refusal rolls both back. (relinkDefaultList
+  // runs this whole function in an outer savepoint, so a config policy created
+  // above is rolled back with them.) The unique
   // conflicts make "was missing" atomic, so an unassign or unlink that lands
   // after the caller's pre-write check (inventoryRelinkRefusal) is still
   // caught here.
@@ -382,6 +385,8 @@ async function relinkDefaultList(
     ) {
       return { linked: false, ...err.body };
     }
+    // Not a refusal: a fault the saved entry now survives, so report it.
+    captureException(err);
     return { linked: false, error: DEFAULT_LINK_FAILED_MESSAGE };
   }
 }

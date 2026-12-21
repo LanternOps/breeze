@@ -65,6 +65,7 @@ vi.mock('./softwarePolicyService', () => ({
 // #9635 placement guard: real resolver behaviour is pinned on Postgres by
 // softwarePolicyTie.integration.test.ts; here only its contract with the writes.
 vi.mock('./softwarePolicyUninstallCancel', () => ({ cancelAutomaticPolicyUninstalls: vi.fn(async () => 0) }));
+vi.mock('./sentry', () => ({ captureException: vi.fn() }));
 vi.mock('./softwarePolicyCoverage', () => ({
   checkDefaultListPlacement: vi.fn(async () => ({ ok: true, overrides: [] })),
 }));
@@ -115,6 +116,7 @@ vi.mock('./configPolicyCodeAuthoring', async (importOriginal) => ({
 import * as dbModule from '../db';
 import { db } from '../db';
 import { checkDefaultListPlacement } from './softwarePolicyCoverage';
+import { captureException } from './sentry';
 import { recordSoftwarePolicyAudit } from './softwarePolicyService';
 import { cancelAutomaticPolicyUninstalls } from './softwarePolicyUninstallCancel';
 import {
@@ -654,6 +656,7 @@ describe('the re-link judges what it wrote', () => {
       });
       expect(savepoint.rolledBack).toBe(1);
       expect(execRules.inForce).toHaveBeenCalledWith('p1');
+      expect(captureException).not.toHaveBeenCalled();
     } finally {
       warn.mockRestore();
     }
@@ -704,6 +707,7 @@ describe('the re-link judges what it wrote', () => {
         defaultConfigPolicyLink: { linked: false, error: expect.stringContaining('could not be linked') },
       });
       expect(savepoint.rolledBack).toBe(1);
+      expect(captureException).toHaveBeenCalledTimes(1);
     } finally {
       warn.mockRestore();
     }
