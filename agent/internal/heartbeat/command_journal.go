@@ -28,6 +28,17 @@ const commandJournalDirName = "inflight"
 // synthetic interrupted result. Registered in init() only; read-only after.
 var interruptedResultBodies = map[string]func(commandID string) (string, bool){}
 
+// deferredResults lets a command type keep its journal entry unreported at
+// start because its work is still going on outside the agent (oem_update_run:
+// a vendor tool that outlived the agent, #14541). The owner reports it later
+// with RecoverOne. Registered in init() only; read-only after.
+var deferredResults = map[string]func(commandID string) bool{}
+
+func resultDeferred(entry commandJournalEntry) bool {
+	fn, ok := deferredResults[entry.Type]
+	return ok && fn(entry.CommandID)
+}
+
 func interruptedResultBody(entry commandJournalEntry) (string, bool) {
 	fn, ok := interruptedResultBodies[entry.Type]
 	if !ok {
@@ -261,53 +272,85 @@ func (j *commandJournal) Recover(outbox *backupResultOutbox) int {
 
 	reported := 0
 	for _, path := range matches {
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			log.Warn("skipping unreadable command journal entry", "path", path, "error", err.Error())
-			continue
+		if j.recoverEntryLocked(path, outbox, true) {
+			reported++
 		}
-		var entry commandJournalEntry
-		if err := json.Unmarshal(raw, &entry); err != nil || !journalable(Command{ID: entry.CommandID, Type: entry.Type}) ||
-			filepath.Base(path) != entry.CommandID+".json" {
-			log.Warn("dropping corrupt command journal entry", "path", path)
-			_ = os.Remove(path)
-			continue
-		}
-
-		if outbox.has(entry.CommandID) {
-			_ = os.Remove(path)
-			continue
-		}
-		synthetic := websocket.CommandResult{
-			Type:      "command_result",
-			CommandID: entry.CommandID,
-			Status:    "failed",
-			// Synthetic: no exit was observed. ExitCode is not omitempty, so
-			// zero would persist a false "exited 0".
-			ExitCode: 1,
-			Error:    interruptedCommandError,
-		}
-		switch entry.Type {
-		case tools.CmdBackupRun:
-			synthetic.Error = "Backup stopped because the agent was updated or restarted. The next run can resume from the last available checkpoint."
-		case tools.CmdBackupRestore:
-			synthetic.Error = "The agent restarted during this restore. Check the restored files before starting another restore."
-		case tools.CmdBackupVerify, tools.CmdBackupTestRestore:
-			synthetic.Error = "The agent restarted during verification. Run verification again."
-		}
-		// A command type that keeps its own durable record can say more than
-		// "interrupted" (oem_update_run: lane, tool and stage).
-		if body, ok := interruptedResultBody(entry); ok {
-			synthetic.Stdout = body
-		}
-		if !outbox.Enqueue(synthetic) {
-			continue
-		}
-		_ = os.Remove(path)
-		reported++
-		log.Warn("reporting command interrupted by agent restart as failed",
-			"commandId", entry.CommandID, "commandType", entry.Type,
-			"startedAt", entry.StartedAt.Format(time.RFC3339))
 	}
 	return reported
+}
+
+// RecoverOne reports the entry of commandID, left by Recover because its
+// result was deferred, now that its owner says it is ready. A no-op when there
+// is no such entry. Returns whether it queued a result.
+func (j *commandJournal) RecoverOne(commandID string, outbox *backupResultOutbox) bool {
+	if j == nil || outbox == nil || !safeOutboxFilenameID(commandID) {
+		return false
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if _, live := j.active[commandID]; live {
+		return false // this process is running it; its own result will come
+	}
+	path := j.entryPath(commandID)
+	if _, err := os.Stat(path); err != nil {
+		return false
+	}
+	return j.recoverEntryLocked(path, outbox, false)
+}
+
+// recoverEntryLocked reports one entry left by a previous process. With
+// honorDefer, an entry whose type defers its result is left in place.
+func (j *commandJournal) recoverEntryLocked(path string, outbox *backupResultOutbox, honorDefer bool) bool {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		log.Warn("skipping unreadable command journal entry", "path", path, "error", err.Error())
+		return false
+	}
+	var entry commandJournalEntry
+	if err := json.Unmarshal(raw, &entry); err != nil || !journalable(Command{ID: entry.CommandID, Type: entry.Type}) ||
+		filepath.Base(path) != entry.CommandID+".json" {
+		log.Warn("dropping corrupt command journal entry", "path", path)
+		_ = os.Remove(path)
+		return false
+	}
+
+	if outbox.has(entry.CommandID) {
+		_ = os.Remove(path)
+		return false
+	}
+	if honorDefer && resultDeferred(entry) {
+		log.Info("command result deferred: its work continues outside the agent",
+			"commandId", entry.CommandID, "commandType", entry.Type)
+		return false
+	}
+	synthetic := websocket.CommandResult{
+		Type:      "command_result",
+		CommandID: entry.CommandID,
+		Status:    "failed",
+		// Synthetic: no exit was observed. ExitCode is not omitempty, so
+		// zero would persist a false "exited 0".
+		ExitCode: 1,
+		Error:    interruptedCommandError,
+	}
+	switch entry.Type {
+	case tools.CmdBackupRun:
+		synthetic.Error = "Backup stopped because the agent was updated or restarted. The next run can resume from the last available checkpoint."
+	case tools.CmdBackupRestore:
+		synthetic.Error = "The agent restarted during this restore. Check the restored files before starting another restore."
+	case tools.CmdBackupVerify, tools.CmdBackupTestRestore:
+		synthetic.Error = "The agent restarted during verification. Run verification again."
+	}
+	// A command type that keeps its own durable record can say more than
+	// "interrupted" (oem_update_run: lane, tool and stage).
+	if body, ok := interruptedResultBody(entry); ok {
+		synthetic.Stdout = body
+	}
+	if !outbox.Enqueue(synthetic) {
+		return false
+	}
+	_ = os.Remove(path)
+	log.Warn("reporting command interrupted by agent restart as failed",
+		"commandId", entry.CommandID, "commandType", entry.Type,
+		"startedAt", entry.StartedAt.Format(time.RFC3339))
+	return true
 }

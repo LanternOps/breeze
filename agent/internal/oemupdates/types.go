@@ -14,6 +14,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/breeze-rmm/agent/internal/procident"
 )
 
 // The wire types here mirror packages/shared/src/validators/oemUpdates.ts. The
@@ -637,6 +639,14 @@ type ExecSpec struct {
 	// Path is the absolute executable path, already verified by the caller.
 	Path string
 	Args []string
+	// StdoutFile, when set, is an absolute path in an agent-owned directory
+	// that receives the process's stdout directly, instead of a pipe. A process
+	// that outlives the agent keeps writing it, so the next agent start can read
+	// what the run printed (#14541). The file is truncated first.
+	StdoutFile string
+	// OnStart, when set, is called once the process exists, before it is
+	// waited on, with its identity.
+	OnStart func(procident.Ref)
 }
 
 // ExecResult is how a process ended.
@@ -723,6 +733,22 @@ type HardwareCheckedLane interface {
 type ToolConfigCheckedLane interface {
 	Lane
 	CheckToolConfig() (Outcome, error)
+}
+
+// detachedInstaller is a lane whose installs run outside the processes it
+// starts (Dell: under Dell's own service, captured 2026-12-19). Its flash
+// guard section does not end merely because those processes exited; the agent
+// ends it when it reads the finished run (#14541).
+type detachedInstaller interface {
+	installsOutsideTool() bool
+}
+
+// FinishedRunReader is a lane whose vendor tool can outlive the agent, and
+// whose finished run can be read afterwards from what the tool left (#14541).
+// It must not spawn a process.
+type FinishedRunReader interface {
+	Lane
+	ReadFinishedRun(store Store, m Marker) (RunResult, bool)
 }
 
 // Lane is one vendor's update path.

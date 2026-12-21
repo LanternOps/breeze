@@ -5,10 +5,12 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Dell Command Update lane (spec §5). The flags, output formats and installer
@@ -24,6 +26,22 @@ import (
 // mode is only read, from the registry (dell_schedule.go).
 
 const dotnetDesktopRuntime = "dotnet_desktop_runtime"
+
+// The tool's stdout goes to these files in the run's work directory, handed to
+// dcu-cli directly, so a run that outlives the agent still leaves its report
+// for the next start (#14541). DCU only refuses paths passed to its own
+// -outputLog and -report options; it never sees these.
+const (
+	dellScanOut  = "dell-scan.out"
+	dellApplyOut = "dell-apply.out"
+)
+
+// dellReturnCodeLine is dcu-cli's last stdout line (captured, W10 and
+// 2026-12-19): "The program exited with return code: <n>". A finished run's
+// exit code is read from it when the process was not the agent's to wait on.
+var dellReturnCodeLine = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`^The program exited with return code: (-?\d{1,10})\s*$`)
+})
 
 // dellRange is the compiled supported range: the DSA-2026-309 floor, and the
 // 5.x major the exit table below is written for. A payload can only narrow it.
@@ -83,6 +101,13 @@ var dellSummaryLine = sync.OnceValue(func() *regexp.Regexp {
 	return regexp.MustCompile(`^(\d+) of (\d+) update\(s\) successfully installed\.?\s*$`)
 })
 
+// dellFailedLine is /applyUpdates' failure summary (captured 2026-12-19, exit
+// 1, a BIOS package skipped for a BIOS password): "<n> of <m> update(s) failed
+// to install.", followed by the failed updates as selection lines.
+var dellFailedLine = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`^(\d+) of (\d+) update\(s\) failed to install\.?\s*$`)
+})
+
 // dellHost is how the lane looks at the machine. Every reader is a stat or a
 // file read: the availability gate must not spawn a process.
 type dellHost struct {
@@ -92,12 +117,18 @@ type dellHost struct {
 	dotnetDesktopVersions func() []string
 	// registry reads the tool's schedule mode (dell_schedule.go). Nil refuses.
 	registry regReader
+	// installers finds and ends Dell's update package processes for the hang
+	// watch (dell_installers.go). Nil watches nothing.
+	installers installerProbe
 }
 
 type dellLane struct {
 	host  dellHost
 	gate  *ToolGate
 	allow LaneAllowlist
+	// hangTicks drives the hang watch; nil is a ticker every
+	// installerHangPoll. Each tick carries the time of the look.
+	hangTicks func() (<-chan time.Time, func())
 }
 
 func newDellLane(host dellHost) *dellLane {
@@ -127,6 +158,11 @@ func (l *dellLane) ToolVersion(path string) (string, error) { return l.host.file
 // FlashesOutsideFilter is true: Dell documents that dock firmware ignores
 // -updateType, so even a driver-only run may write firmware.
 func (l *dellLane) FlashesOutsideFilter() bool { return true }
+
+// installsOutsideTool is true: dcu-cli hands each package to Dell's service,
+// which runs it (process tree, lab 2026-12-19). dcu-cli exiting, or being
+// killed, does not prove no package is still writing.
+func (l *dellLane) installsOutsideTool() bool { return true }
 
 // toolPath finds dcu-cli.exe under both Program Files directories, 64-bit
 // first, by file stat alone: it never opens or starts the tool.
@@ -222,35 +258,127 @@ func (l *dellLane) Apply(ctx context.Context, tool ToolState, plan FilterPlan, e
 	}
 	// The scan only labels items. Its failure costs the item list, never the run.
 	var types map[string]string
-	if scan, err := ex.Run(ctx, ExecSpec{Path: tool.Path, Args: l.scanArgv(plan)}); err != nil {
+	if scan, err := ex.Run(ctx, ExecSpec{Path: tool.Path, Args: l.scanArgv(plan), StdoutFile: dellOutFile(plan, dellScanOut)}); err != nil {
 		if ctx.Err() != nil {
 			return res, err
 		}
 	} else if scan.ExitCode == 0 && !scan.StdoutTruncated {
 		types = parseDellScan(scan.Stdout)
 	}
-	out, err := ex.Run(ctx, ExecSpec{Path: tool.Path, Args: l.argv(plan)})
+	outPath := dellOutFile(plan, dellApplyOut)
+	stopWatch := l.watchInstallers(ctx, outPath, types)
+	out, err := ex.Run(ctx, ExecSpec{Path: tool.Path, Args: l.argv(plan), StdoutFile: outPath})
+	hung := stopWatch()
 	if err != nil {
 		return res, err
 	}
+	return applyHung(dellResult(res, table, out, types), hung), nil
+}
+
+func dellOutFile(plan FilterPlan, name string) string {
+	if plan.WorkDir == "" {
+		return ""
+	}
+	return filepath.Join(plan.WorkDir, name)
+}
+
+// ReadFinishedRun reads the result of an /applyUpdates run that outlived the
+// agent and has since exited, from the stdout file it left (#14541). The path
+// is rebuilt from the store, never taken from the marker. The exit code comes
+// from the tool's own last line; output without it was cut short and is not
+// read.
+func (l *dellLane) ReadFinishedRun(store Store, m Marker) (RunResult, bool) {
+	dir, err := store.Dir(workDir)
+	if err != nil {
+		return RunResult{}, false
+	}
+	applyPath := filepath.Join(dir, dellApplyOut)
+	if filepath.Clean(m.ToolOutput) != applyPath {
+		return RunResult{}, false
+	}
+	major, err := versionMajor(m.ToolVersion)
+	table, known := dellExitCodes[major]
+	if err != nil || !known {
+		return RunResult{}, false
+	}
+	out, truncated, err := readBounded(applyPath, defaultStdoutLimit)
+	if err != nil {
+		return RunResult{}, false
+	}
+	code, ok := dellReturnCode(out)
+	if !ok {
+		return RunResult{}, false
+	}
+	var types map[string]string
+	if scan, scanCut, err := readBounded(filepath.Join(dir, dellScanOut), defaultStdoutLimit); err == nil && !scanCut {
+		if scanCode, ok := dellReturnCode(scan); ok && scanCode == 0 {
+			types = parseDellScan(scan)
+		}
+	}
+	res := RunResult{Lane: LaneDell, Takeover: TakeoverNotAttempted}
+	return dellResult(res, table, ExecResult{ExitCode: code, Stdout: out, StdoutTruncated: truncated}, types), true
+}
+
+// dellReturnCode reads the last "return code" line.
+func dellReturnCode(out []byte) (int64, bool) {
+	var code int64
+	found := false
+	for _, line := range dellLines(out) {
+		if m := dellReturnCodeLine().FindStringSubmatch(line); m != nil {
+			if n, err := strconv.ParseInt(m[1], 10, 64); err == nil {
+				code, found = n, true
+			}
+		}
+	}
+	return code, found
+}
+
+// dellResult maps one /applyUpdates run to a result. Exit 1 is read from the
+// summary lines first (#14541): DCU returns 1 both for "installed, a restart is
+// needed" and for "1 of 1 update(s) failed to install.". Every update failed is
+// failed with no restart, some failed is partial, none failed is
+// success_reboot_required. An exit 1 whose summary cannot be read keeps the
+// restart: DCU suspends BitLocker for a BIOS package and only a restart resumes
+// it, so losing a restart that is owed is the worse error.
+func dellResult(res RunResult, table map[int64]Outcome, out ExecResult, types map[string]string) RunResult {
 	res.RawExitCode = int64Ptr(out.ExitCode)
 	outcome, mapped := table[out.ExitCode]
 	if !mapped {
 		outcome = OutcomeFailed
 		res.ErrorCode = strPtr("unmapped_exit_code")
 	}
-	res.Outcome = outcome
 	res.RebootRequired = out.ExitCode == 1 || out.ExitCode == 5
 
-	items, ok := parseDellApply(out.Stdout, types)
-	if out.StdoutTruncated || !ok {
+	rep := readDellApply(out.Stdout)
+	if out.StdoutTruncated {
+		// A cut report may have lost the very line that decides exit 1.
+		rep = dellApplyReport{installed: -1, failed: -1, total: -1, conflict: true}
+	}
+	// Exit 0 or 1 with something failed is never success (#14541).
+	if out.ExitCode == 0 || out.ExitCode == 1 {
+		switch {
+		case rep.countsKnown() && rep.total > 0 && rep.failed == rep.total:
+			outcome, res.RebootRequired = OutcomeFailed, false
+			res.ErrorCode = new("updates_failed")
+		case rep.countsKnown() && rep.failed > 0:
+			outcome = OutcomePartial
+		case !rep.countsKnown() && rep.reportsAFailure():
+			// The count lines contradict each other but one says something
+			// failed: partial, and an exit 1 keeps its restart.
+			outcome = OutcomePartial
+		}
+	}
+	res.Outcome = outcome
+
+	items, ok := rep.items(types)
+	if !ok || (out.ExitCode == 1 && !rep.countsKnown()) {
 		if res.ErrorCode == nil && outcome != OutcomeNoUpdates {
 			res.ErrorCode = strPtr("report_unavailable")
 		}
 		items = nil
 	}
 	res.Items = items
-	return res, nil
+	return res
 }
 
 // dellLines splits bounded tool output into trimmed lines.
@@ -276,43 +404,116 @@ func parseDellScan(out []byte) map[string]string {
 	return types
 }
 
-// parseDellApply reads /applyUpdates output. Items are claimed only when the
-// whole run is accounted for: every selected update has a type from the scan,
-// and the summary says all of them installed. Otherwise ok is false and the
-// caller reports report_unavailable. Output with no selection (no updates) is
-// ok with no items. Every byte is untrusted.
-func parseDellApply(out []byte, types map[string]string) (items []Item, ok bool) {
-	type selected struct{ id, title, version string }
-	var sel []selected
-	installed, total := -1, -1
+// dellApplyReport is what /applyUpdates' stdout says. Every byte is untrusted;
+// a count it does not state is -1.
+type dellApplyReport struct {
+	selected []dellSelected
+	// installed and total come from the success line, failed and total from the
+	// failure line; total must agree when both are present.
+	installed, failed, total int
+	// failedIDs are the updates listed after the failure line.
+	failedIDs map[string]bool
+	// conflict is set when the lines contradict each other.
+	conflict bool
+}
+
+type dellSelected struct{ id, title, version string }
+
+// countsKnown reports whether the run's installed and failed counts are both
+// stated or implied by a summary line.
+func (r dellApplyReport) countsKnown() bool {
+	return !r.conflict && r.total >= 0 && r.installed >= 0 && r.failed >= 0 && r.installed+r.failed == r.total
+}
+
+// reportsAFailure reports a count line that says an update failed.
+func (r dellApplyReport) reportsAFailure() bool {
+	return r.failed > 0 || (r.installed >= 0 && r.total >= 0 && r.installed < r.total)
+}
+
+func readDellApply(out []byte) dellApplyReport {
+	rep := dellApplyReport{installed: -1, failed: -1, total: -1, failedIDs: map[string]bool{}}
+	setTotal := func(m int) {
+		if rep.total >= 0 && rep.total != m {
+			rep.conflict = true
+		}
+		rep.total = m
+	}
+	inFailedList := false
 	for _, line := range dellLines(out) {
 		if m := dellSelectedLine().FindStringSubmatch(line); m != nil {
-			sel = append(sel, selected{strings.ToUpper(m[1]), m[2], m[3]})
+			if inFailedList {
+				rep.failedIDs[strings.ToUpper(m[1])] = true
+			} else {
+				rep.selected = append(rep.selected, dellSelected{strings.ToUpper(m[1]), m[2], m[3]})
+			}
 			continue
 		}
+		inFailedList = false
 		if m := dellSummaryLine().FindStringSubmatch(line); m != nil {
-			installed, _ = strconv.Atoi(m[1])
-			total, _ = strconv.Atoi(m[2])
+			rep.installed, _ = strconv.Atoi(m[1])
+			n, _ := strconv.Atoi(m[2])
+			setTotal(n)
+			continue
+		}
+		if m := dellFailedLine().FindStringSubmatch(line); m != nil {
+			rep.failed, _ = strconv.Atoi(m[1])
+			n, _ := strconv.Atoi(m[2])
+			setTotal(n)
+			inFailedList = true
 		}
 	}
-	if len(sel) == 0 {
-		return nil, total <= 0
+	// One line implies the other count.
+	switch {
+	case rep.total < 0:
+	case rep.installed < 0 && rep.failed >= 0:
+		rep.installed = rep.total - rep.failed
+	case rep.failed < 0 && rep.installed >= 0 && rep.installed <= rep.total:
+		// "k of m successfully installed" alone: the rest failed.
+		rep.failed = rep.total - rep.installed
 	}
-	if total != len(sel) || installed != total {
+	if rep.installed > rep.total || rep.failed > rep.total {
+		rep.conflict = true
+	}
+	return rep
+}
+
+// items claims the per-update results only when the whole run is accounted
+// for: every selected update has a type from the scan, the counts add up to the
+// selection, and each failed update is named and was selected. Otherwise ok is
+// false and the caller reports report_unavailable. Output with no selection (no
+// updates) is ok with no items.
+func (r dellApplyReport) items(types map[string]string) (items []Item, ok bool) {
+	if len(r.selected) == 0 {
+		return nil, r.total <= 0 && !r.conflict
+	}
+	if !r.countsKnown() || r.total != len(r.selected) || len(r.failedIDs) != r.failed {
 		return nil, false
 	}
-	items = make([]Item, 0, min(len(sel), maxItems))
-	for _, s := range sel {
+	selected := map[string]bool{}
+	for _, s := range r.selected {
+		selected[s.id] = true
+	}
+	for id := range r.failedIDs {
+		if !selected[id] {
+			return nil, false
+		}
+	}
+	items = make([]Item, 0, min(len(r.selected), maxItems))
+	for _, s := range r.selected {
 		category, known := types[s.id]
 		if !known {
 			return nil, false
 		}
 		if len(items) < maxItems {
+			result := ItemInstalled
+			if r.failedIDs[s.id] {
+				result = ItemFailed
+			}
 			items = append(items, Item{
 				Title:    sanitizeToolText(s.title, maxItemTitle),
 				Category: category,
 				Version:  sanitizeToolText(s.version, maxVersionLen),
-				Result:   ItemInstalled,
+				Result:   result,
 			})
 		}
 	}

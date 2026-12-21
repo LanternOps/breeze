@@ -1538,7 +1538,7 @@ func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureStri
 	h.commandJournal.Recover(h.backupOutbox)
 	// After Recover has read the vendor update run marker for its synthetic
 	// result, and before any command can start a new run (#11065).
-	recoverOemRuns()
+	recoverOemRunsAtStart(h.commandJournal, h.backupOutbox)
 	h.hwContext, h.hwCancel = context.WithCancel(context.Background())
 	h.initTimeSync()
 	h.initWorkloads()
@@ -1757,6 +1757,9 @@ func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureStri
 	// but gets a new agent id, and must not inherit the old one's restart.
 	h.rebootMgr.SetEnrollment(func() string { return h.config.AgentID })
 	flashguard.Default().SetCountdownProbe(h.rebootMgr.OSCountdownArmed)
+	// A countdown noted, or a firmware restart hold set, before the machine last
+	// restarted is over (#14541). Every reader applies that rule; this tidies.
+	flashguard.Default().ClearAfterRestart()
 	// A restart the agent starts waits for, then stops, a running backup
 	// (#13812).
 	h.wireRebootBackupGate()
@@ -2660,6 +2663,7 @@ func (h *Heartbeat) Start() {
 	// #11065 — after a firmware update's reboot, report BitLocker and the BIOS
 	// version once. A no-op when nothing is pending.
 	go h.verifyOemUpdates()
+	go h.watchOrphanedOemRuns()
 
 	// #12321 — switch BitLocker back on after a restart this agent suspended
 	// it for (the guard itself is wired at the top of Start).
