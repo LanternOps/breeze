@@ -163,12 +163,6 @@ interface PendingMatching {
   resolution: SoftwareTitleResolution;
 }
 
-const CONFIRM_TITLE_KEYS: Record<ListWrite, string> = {
-  approve: 'software.softwareInventory.bulk.confirmApproveTitle',
-  deny: 'software.softwareInventory.bulk.confirmDenyTitle',
-  clear: 'software.softwareInventory.bulk.confirmClearTitle',
-};
-
 /**
  * Approve, Deny and Clear Status: the title's place on the organization's
  * default lists, for one row, ticked rows (one bulk request) or "all
@@ -303,7 +297,13 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
         open
         onClose={close}
         onConfirm={() => void confirm()}
-        title={t(CONFIRM_TITLE_KEYS[pending.action])}
+        title={
+          pending.action === 'approve'
+            ? t('software.softwareInventory.bulk.confirmApproveTitle')
+            : pending.action === 'deny'
+              ? t('software.softwareInventory.bulk.confirmDenyTitle')
+              : t('software.softwareInventory.bulk.confirmClearTitle')
+        }
         variant="warning"
         confirmLabel={pending.label}
         confirmDisabled={blocked}

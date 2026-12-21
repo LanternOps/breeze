@@ -51,11 +51,12 @@ describe('SoftwareInventory drawer state in the hash', () => {
     expect(screen.getByTestId('drawer')).toHaveTextContent('Chrome|Google LLC');
   });
 
-  it('draws the titles on the shared list with no row selection', async () => {
+  it('draws the titles on the shared list with row selection', async () => {
     render(<SoftwareInventory />);
     const table = await screen.findByTestId('software-titles-table');
     expect(within(table).getByRole('button', { name: 'Chrome' })).toBeInTheDocument();
-    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    // #7947 W3: titles take bulk actions, so the rows can be ticked; the bar shows once one is.
+    expect(within(table).getByTestId('software-titles-table-select-page')).toBeInTheDocument();
     expect(screen.queryByTestId('software-titles-bulk')).not.toBeInTheDocument();
     expect(screen.getByTestId('software-titles-search')).toHaveAttribute('placeholder', 'Filter this list by software name...');
   });
