@@ -28,6 +28,8 @@ export interface LinkGroupMember {
 export type LinkGroupMembers = ReadonlyMap<string, readonly LinkGroupMember[]>;
 
 const NO_MEMBERS: LinkGroupMembers = new Map();
+/** Group reads in flight at once. */
+const READS_AT_ONCE = 4;
 
 /**
  * The link groups of `rows` whose members the page does not settle: a VM
@@ -92,24 +94,32 @@ export function useLinkGroupMembers(groupIds: readonly string[], rows: readonly 
       return undefined;
     }
     const controller = new AbortController();
-    void Promise.all(
-      ids.map(async (groupId): Promise<[string, LinkGroupMember[]] | null> => {
-        try {
-          const res = await fetchWithAuth(`/devices/link-groups/${encodeURIComponent(groupId)}`, { signal: controller.signal });
-          if (!res.ok) {
-            console.warn(`[devices] link group ${groupId} could not be read (HTTP ${res.status}); its rows claim nothing about it`);
-            return null;
-          }
-          const list = asMembers(await res.json());
-          return list ? [groupId, list] : null;
-        } catch (err) {
-          if (!controller.signal.aborted) console.warn(`[devices] link group ${groupId} could not be read`, err);
+    const readGroup = async (groupId: string): Promise<[string, LinkGroupMember[]] | null> => {
+      try {
+        const res = await fetchWithAuth(`/devices/link-groups/${encodeURIComponent(groupId)}`, { signal: controller.signal });
+        if (!res.ok) {
+          console.warn(`[devices] link group ${groupId} could not be read (HTTP ${res.status}); its rows claim nothing about it`);
           return null;
         }
-      }),
-    ).then((results) => {
+        const list = asMembers(await res.json());
+        return list ? [groupId, list] : null;
+      } catch (err) {
+        if (!controller.signal.aborted) console.warn(`[devices] link group ${groupId} could not be read`, err);
+        return null;
+      }
+    };
+    // A few reads at a time, so a page with many such groups does not send them all at once.
+    const results: Array<[string, LinkGroupMember[]] | null> = [];
+    let next = 0;
+    const worker = async () => {
+      while (next < ids.length && !controller.signal.aborted) {
+        const index = next++;
+        results[index] = await readGroup(ids[index]!);
+      }
+    };
+    void Promise.all(Array.from({ length: Math.min(READS_AT_ONCE, ids.length) }, worker)).then(() => {
       if (controller.signal.aborted) return;
-      setMembers(new Map(results.filter((r): r is [string, LinkGroupMember[]] => r !== null)));
+      setMembers(new Map(results.filter((r): r is [string, LinkGroupMember[]] => r != null)));
     });
     return () => controller.abort();
   }, [ids, rows]);
