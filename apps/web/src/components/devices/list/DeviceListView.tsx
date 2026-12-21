@@ -876,8 +876,7 @@ export function DeviceListView(props: DeviceListViewProps) {
   };
 
   // Rows folded out of view (collapsed guests, folded profiles) are still the page's (#14316).
-  const foldedNote = (count: number): string | undefined =>
-    count > 0 ? t('deviceListV2.foldedOutOfView', { count, formatted: formatNumber(count) }) : undefined;
+  const foldedNote = (count: number): string => t('deviceListV2.foldedOutOfView', { count, formatted: formatNumber(count) });
 
   const exportItems = (api: ListToolbarApi): ActionMenuItem[] => {
     const page = exportablePage(api);
@@ -925,7 +924,7 @@ export function DeviceListView(props: DeviceListViewProps) {
         label: t('deviceListV2.export.page'),
         disabled: page.rowIds.length === 0,
         // The file holds every row of the page: say so when some are folded out of view (#14316).
-        description: foldedNote(linkGroups.hiddenCount()),
+        description: linkGroups.hiddenCount() > 0 ? foldedNote(linkGroups.hiddenCount()) : undefined,
         onSelect: () => void runExport(page, page.rowIds),
         testId: `${testId}-export-page`,
       },
