@@ -29,6 +29,7 @@
   "KEEP_REMOVING_WOULD_ARM_LIST": "The Default Blocklist has automatic uninstall on with enforcement off. Turning on keep removing would remove every application on it. Edit the list in the policy editor instead.",
   "ARM_REMOVE_EXECUTE_DENIED": "Turning on automatic removal of an application needs the permission to run commands on devices (devices.execute).",
   "SOFTWARE_RULE_KEY_MODE_MISMATCH": "A rule uses a setting this policy's mode does not support. \"Permitted, not required\" applies to allowlists only. \"Keep removing\" applies to blocklists only.",
+  "SOFTWARE_POLICY_CHANGED": "This policy changed while you were editing it. Reload and try again.",
   "TICKET_TRIAGE_DISABLED": "AI triage suggestions are turned off for this organization",
   "TICKET_TRIAGE_UNAVAILABLE": "No AI triage suggestion is available for this ticket right now",
   "TICKET_TRIAGE_PRIORITY_MISMATCH": "The suggested priority has changed — review it again before applying",

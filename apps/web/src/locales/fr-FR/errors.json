@@ -29,6 +29,7 @@
   "KEEP_REMOVING_WOULD_ARM_LIST": "La liste de blocage par défaut a la désinstallation automatique activée et l'application des règles désactivée. Activer « Continuer à supprimer » supprimerait toutes les applications de cette liste. Modifiez plutôt la liste dans l'éditeur de politique.",
   "ARM_REMOVE_EXECUTE_DENIED": "L'activation de la suppression automatique d'une application nécessite l'autorisation d'exécuter des commandes sur les appareils (devices.execute).",
   "SOFTWARE_RULE_KEY_MODE_MISMATCH": "Une règle utilise un paramètre que le mode de cette politique ne prend pas en charge. « Autorisé, non requis » s'applique uniquement aux listes d'autorisation. « Continuer à supprimer » s'applique uniquement aux listes de blocage.",
+  "SOFTWARE_POLICY_CHANGED": "Cette politique a changé pendant que vous la modifiiez. Rechargez et réessayez.",
   "TICKET_TRIAGE_DISABLED": "Les suggestions de triage par IA sont désactivées pour cette organisation",
   "TICKET_TRIAGE_UNAVAILABLE": "Aucune suggestion de triage par IA n'est disponible pour ce ticket pour le moment",
   "TICKET_TRIAGE_PRIORITY_MISMATCH": "La priorité suggérée a changé : vérifiez-la à nouveau avant de l'appliquer",

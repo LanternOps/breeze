@@ -40,6 +40,7 @@ vi.mock('./permissions', async (orig) => {
 
 import { db } from '../db';
 import { hasPermission } from './permissions';
+import { scheduleSoftwareComplianceCheck } from '../jobs/softwareComplianceWorker';
 import { registerComplianceTools } from './aiToolsCompliance';
 import { validateToolInput } from './aiToolSchemas';
 import type { AuthContext } from '../middleware/auth';
@@ -264,5 +265,18 @@ describe('#8959 autoRemove through manage_software_policy', () => {
     }, makeAuth()));
     expect(result.code).toBe('SOFTWARE_REMOVAL_PROTECTED_TITLE');
     expect(mockDb.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('manage_software_policy update writes only the row its gates judged', () => {
+  it('when the row changed since it was judged: SOFTWARE_POLICY_CHANGED and nothing after the write', async () => {
+    const existing = policyRow({ name: 'Blocked', mode: 'blocklist', approvalGeneration: 41 });
+    mockDb.select.mockImplementation(() => chain([existing]));
+    mockDb.update.mockImplementation(() => ({ set: () => chain([]) }));
+
+    const result = JSON.parse(await handler()({ action: 'update', policyId: POLICY_ID, name: 'Renamed' }, makeAuth()));
+    expect(result.code).toBe('SOFTWARE_POLICY_CHANGED');
+    expect(result.success).toBeUndefined();
+    expect(scheduleSoftwareComplianceCheck).not.toHaveBeenCalled();
   });
 });

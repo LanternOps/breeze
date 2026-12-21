@@ -54,7 +54,7 @@ import {
 import { resolveWritableToolOrgId } from './aiToolWriteOrg';
 import { managedOrgRefusal } from './unassignedPool/protectedOrg';
 import { ERROR_CODES, ruleKeyModeIssues, type SoftwarePolicyRuleMode } from '@breeze/shared';
-import { protectedAutoRemoveRefusal, willBeArmedForRemoval, type SoftwarePolicyRemovalArmingPatch, type SoftwarePolicyRemovalArmingState } from './softwarePolicyRemovalArming';
+import { protectedAutoRemoveRefusal, SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE, willBeArmedForRemoval, type SoftwarePolicyRemovalArmingPatch, type SoftwarePolicyRemovalArmingState } from './softwarePolicyRemovalArming';
 import type { ToolExecutionContext } from './toolExecutionContext';
 
 /**
@@ -726,7 +726,17 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
         if (input.remediationOptions) updates.remediationOptions = input.remediationOptions;
         if (typeof input.isActive === 'boolean') updates.isActive = input.isActive;
 
-        await db.update(softwarePolicies).set(updates).where(eq(softwarePolicies.id, existing.id));
+        // Compare-and-set on the generation of the row the gates above judged
+        // (#8959 W4a), as the REST PATCH does.
+        const written = await db.update(softwarePolicies).set(updates)
+          .where(and(
+            eq(softwarePolicies.id, existing.id),
+            eq(softwarePolicies.approvalGeneration, existing.approvalGeneration),
+          ))
+          .returning({ id: softwarePolicies.id });
+        if (written.length === 0) {
+          return JSON.stringify({ error: SOFTWARE_POLICY_CHANGED_MESSAGE, code: SOFTWARE_POLICY_CHANGED_CODE });
+        }
 
         auditSoftwarePolicyToolEvent(auth, 'manage_software_policies', {
           orgId: existing.orgId,

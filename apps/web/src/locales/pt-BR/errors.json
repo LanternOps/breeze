@@ -29,6 +29,7 @@
   "KEEP_REMOVING_WOULD_ARM_LIST": "A lista de bloqueio padrão está com a desinstalação automática ativada e a aplicação forçada desativada. Ativar \"Continuar removendo\" removeria todos os aplicativos da lista. Edite a lista no editor de políticas.",
   "ARM_REMOVE_EXECUTE_DENIED": "Ativar a remoção automática de um aplicativo exige a permissão para executar comandos nos dispositivos (devices.execute).",
   "SOFTWARE_RULE_KEY_MODE_MISMATCH": "Uma regra usa uma configuração que o modo desta política não oferece suporte. \"Permitido, não obrigatório\" se aplica apenas a listas de permissão. \"Continuar removendo\" se aplica apenas a listas de bloqueio.",
+  "SOFTWARE_POLICY_CHANGED": "Esta política mudou enquanto você a editava. Recarregue e tente novamente.",
   "TICKET_TRIAGE_DISABLED": "As sugestões de triagem por IA estão desativadas para esta organização",
   "TICKET_TRIAGE_UNAVAILABLE": "Nenhuma sugestão de triagem por IA está disponível para este chamado agora",
   "TICKET_TRIAGE_PRIORITY_MISMATCH": "A prioridade sugerida mudou — revise antes de aplicar",

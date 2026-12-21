@@ -27,7 +27,7 @@ import {
   type SoftwareTitleKey,
 } from '@breeze/shared';
 import { titleKeyIdentity } from '@breeze/shared/validators';
-import { db } from '../db';
+import { db, withDbTransaction } from '../db';
 import { softwarePolicies, type SoftwarePolicyRulesDefinition } from '../db/schema';
 import { scheduleSoftwareComplianceCheck } from '../jobs/softwareComplianceWorker';
 import type { AuthContext } from '../middleware/auth';
@@ -44,6 +44,7 @@ import {
 import { writeInventoryDefaultLists } from './softwareInventoryPolicy';
 import { readSoftwarePolicyAutoUninstall, recordSoftwarePolicyAudit } from './softwarePolicyService';
 import { cancelAutomaticPolicyUninstalls } from './softwarePolicyUninstallCancel';
+import { SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE } from './softwarePolicyRemovalArming';
 import { isProtectedSoftwareTitle, PROTECTED_SOFTWARE_TITLE_CODE, PROTECTED_SOFTWARE_TITLE_MESSAGE } from './softwareProtectedTitles';
 
 export const KEEP_REMOVING_AUDIT_ACTIONS = {
@@ -225,6 +226,91 @@ async function titlesOnDefaultAllowlist(orgId: string, titles: SoftwareTitleKey[
   return titles.filter((title) => rules.some((rule) => ruleMatchesTitle(rule, title)));
 }
 
+/** Thrown inside the keep-removing savepoint when the list changed under the flag write. */
+class PolicyChangedDuringWriteError extends Error {
+  constructor() {
+    super(SOFTWARE_POLICY_CHANGED_MESSAGE);
+    this.name = 'PolicyChangedDuringWriteError';
+  }
+}
+
+type DeniedOutcome = Extract<Awaited<ReturnType<typeof writeInventoryDefaultLists>>, { target: unknown }>;
+interface ArmedOutcome {
+  policy: { id: string; name: string };
+  changed: SoftwareTitleKey[];
+  enforcementTurnedOn: boolean;
+  generation: number;
+  autoUninstallAlreadyOn: boolean;
+  inactive: boolean;
+}
+
+/** The Deny write, then the flag on each title's rule. Runs inside the caller's savepoint. */
+async function denyAndArm(
+  params: KeepRemovingParams,
+  titles: SoftwareTitleKey[],
+): Promise<{ refusal: KeepRemovingOutcome } | { denied: DeniedOutcome; armed: ArmedOutcome }> {
+  const denied = await writeInventoryDefaultLists({
+    auth: params.auth,
+    orgId: params.orgId,
+    action: 'deny',
+    titles,
+    actorUserId: params.actorUserId,
+    actor: 'user',
+    audit: params.audit,
+  });
+  if ('refusal' in denied) {
+    return { refusal: { ok: false, status: denied.refusal.status as 400 | 403 | 409 | 500 | 503, body: denied.refusal.body } };
+  }
+  if (!denied.target) return { refusal: { ok: false, status: 500, body: { error: 'The Default Blocklist was not written' } } };
+  const target = denied.target;
+
+  const armed: ArmedOutcome = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({
+        id: softwarePolicies.id,
+        name: softwarePolicies.name,
+        rules: softwarePolicies.rules,
+        enforceMode: softwarePolicies.enforceMode,
+        isActive: softwarePolicies.isActive,
+        remediationOptions: softwarePolicies.remediationOptions,
+        approvalGeneration: softwarePolicies.approvalGeneration,
+      })
+      .from(softwarePolicies)
+      .where(eq(softwarePolicies.id, target.id))
+      .for('update');
+    if (!row) throw new Error('The Default Blocklist disappeared during the write');
+    const plan = planRuleFlags(row.rules, titles, true);
+    const enforcementTurnedOn = row.enforceMode !== true;
+    let generation = row.approvalGeneration;
+    if (plan.changed.length > 0 || enforcementTurnedOn) {
+      const [updated] = await tx
+        .update(softwarePolicies)
+        .set({
+          rules: plan.rules as unknown as SoftwarePolicyRulesDefinition,
+          enforceMode: true,
+          updatedAt: new Date(),
+          approvalGeneration: bumpApprovalGeneration(softwarePolicies.approvalGeneration),
+        })
+        // Compare-and-set on the generation of the row just judged (#8959 W4a).
+        .where(and(eq(softwarePolicies.id, row.id), eq(softwarePolicies.approvalGeneration, row.approvalGeneration)))
+        .returning({ approvalGeneration: softwarePolicies.approvalGeneration });
+      if (!updated) throw new PolicyChangedDuringWriteError();
+      generation = updated.approvalGeneration;
+    }
+    return {
+      policy: { id: row.id, name: row.name },
+      changed: plan.changed,
+      enforcementTurnedOn,
+      generation,
+      autoUninstallAlreadyOn: readSoftwarePolicyAutoUninstall(row.remediationOptions),
+      // An inactive list removes nothing; the answer says so rather than
+      // re-activating a list someone switched off.
+      inactive: row.isActive !== true,
+    };
+  });
+  return { denied, armed };
+}
+
 export async function keepRemovingTitles(params: KeepRemovingParams): Promise<KeepRemovingOutcome> {
   const titles = distinctTitles(params.titles);
   const refusal = keepRemovingTitleRefusal(titles);
@@ -269,63 +355,20 @@ export async function keepRemovingTitles(params: KeepRemovingParams): Promise<Ke
     };
   }
 
-  const denied = await writeInventoryDefaultLists({
-    auth: params.auth,
-    orgId: params.orgId,
-    action: 'deny',
-    titles,
-    actorUserId: params.actorUserId,
-    actor: 'user',
-    audit: params.audit,
-  });
-  if ('refusal' in denied) {
-    return { ok: false, status: denied.refusal.status as 400 | 403 | 409 | 500 | 503, body: denied.refusal.body };
-  }
-  if (!denied.target) return { ok: false, status: 500, body: { error: 'The Default Blocklist was not written' } };
-  const target = denied.target;
-
-  const armed = await db.transaction(async (tx) => {
-    const [row] = await tx
-      .select({
-        id: softwarePolicies.id,
-        name: softwarePolicies.name,
-        rules: softwarePolicies.rules,
-        enforceMode: softwarePolicies.enforceMode,
-        isActive: softwarePolicies.isActive,
-        remediationOptions: softwarePolicies.remediationOptions,
-        approvalGeneration: softwarePolicies.approvalGeneration,
-      })
-      .from(softwarePolicies)
-      .where(eq(softwarePolicies.id, target.id))
-      .for('update');
-    if (!row) throw new Error('The Default Blocklist disappeared during the write');
-    const plan = planRuleFlags(row.rules, titles, true);
-    const enforcementTurnedOn = row.enforceMode !== true;
-    let generation = row.approvalGeneration;
-    if (plan.changed.length > 0 || enforcementTurnedOn) {
-      const [updated] = await tx
-        .update(softwarePolicies)
-        .set({
-          rules: plan.rules as unknown as SoftwarePolicyRulesDefinition,
-          enforceMode: true,
-          updatedAt: new Date(),
-          approvalGeneration: bumpApprovalGeneration(softwarePolicies.approvalGeneration),
-        })
-        .where(eq(softwarePolicies.id, row.id))
-        .returning({ approvalGeneration: softwarePolicies.approvalGeneration });
-      generation = updated?.approvalGeneration ?? generation;
+  // The Deny write and the flag write commit together or not at all: both run
+  // in one savepoint, and a flag write that finds the list changed under it
+  // throws inside it, so the catch below (outside the savepoint) undoes both.
+  let step: { refusal: KeepRemovingOutcome } | { denied: DeniedOutcome; armed: ArmedOutcome };
+  try {
+    step = await withDbTransaction(() => denyAndArm(params, titles));
+  } catch (error) {
+    if (error instanceof PolicyChangedDuringWriteError) {
+      return { ok: false, status: 409, body: { error: SOFTWARE_POLICY_CHANGED_MESSAGE, code: SOFTWARE_POLICY_CHANGED_CODE } };
     }
-    return {
-      policy: { id: row.id, name: row.name },
-      changed: plan.changed,
-      enforcementTurnedOn,
-      generation,
-      autoUninstallAlreadyOn: readSoftwarePolicyAutoUninstall(row.remediationOptions),
-      // An inactive list removes nothing; the answer says so rather than
-      // re-activating a list someone switched off.
-      inactive: row.isActive !== true,
-    };
-  });
+    throw error;
+  }
+  if ('refusal' in step) return step.refusal;
+  const { denied, armed } = step;
 
   await writeAudits(params, armed.policy, armed.changed, true, armed.enforcementTurnedOn ? { enforcementTurnedOn: true } : {});
   const warning = armed.changed.length > 0 || armed.enforcementTurnedOn

@@ -7,6 +7,13 @@
  */
 import { isProtectedSoftwareTitle, PROTECTED_SOFTWARE_TITLE_CODE, PROTECTED_SOFTWARE_TITLE_MESSAGE } from './softwareProtectedTitles';
 
+/**
+ * A policy write is conditional on the approval generation of the row its
+ * gates judged; when that row has changed since, nothing is saved.
+ */
+export const SOFTWARE_POLICY_CHANGED_MESSAGE = 'This policy changed while you were editing it. Reload and try again.';
+export const SOFTWARE_POLICY_CHANGED_CODE = 'SOFTWARE_POLICY_CHANGED' as const;
+
 export const ARM_REMOVE_EXECUTE_DENIED_MESSAGE =
   'Turning on automatic removal of a title (autoRemove on a blocklist rule) uninstalls it from managed devices, '
   + 'so it requires the devices.execute permission, the same permission as removing software from devices.';

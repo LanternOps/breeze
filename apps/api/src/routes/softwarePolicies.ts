@@ -30,6 +30,7 @@ import {
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
 import { assertMayArmInstall, assertMayArmRemoval, protectedAutoRemoveRefusal } from '../services/softwarePolicyAuthorization';
+import { SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE } from '../services/softwarePolicyRemovalArming';
 import { assertMayManageExecutableRules } from '../services/softwarePolicyExecutableRulesAuthorization';
 import { captureException } from '../services/sentry';
 import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/permissions';
@@ -770,11 +771,19 @@ softwarePoliciesRoutes.patch(
     let updated: typeof policy | undefined;
     try {
       updated = await db.transaction(async (tx) => {
+        // Compare-and-set on the generation of the row every gate above judged
+        // (#8959 W4a). The row lock taken at the read already serializes
+        // concurrent edits; this keeps the write conditional on that same row
+        // even if the read ever loses its lock.
         const [next] = await tx
           .update(softwarePolicies)
           .set(updates)
-          .where(eq(softwarePolicies.id, policy.id))
+          .where(and(
+            eq(softwarePolicies.id, policy.id),
+            eq(softwarePolicies.approvalGeneration, policy.approvalGeneration),
+          ))
           .returning();
+        if (!next) return undefined;
         if (policy.isActive && payload.isActive === false) {
           await cleanupSoftwarePolicyElevations(tx, policy.id);
         }
@@ -784,6 +793,9 @@ softwarePoliciesRoutes.patch(
       console.error(`[softwarePolicies] Failed to update policy ${id}:`, error);
       captureException(error);
       return c.json({ error: 'Failed to update policy' }, 500);
+    }
+    if (!updated) {
+      return c.json({ error: SOFTWARE_POLICY_CHANGED_MESSAGE, code: SOFTWARE_POLICY_CHANGED_CODE }, 409);
     }
 
     let scheduleWarning: string | undefined;

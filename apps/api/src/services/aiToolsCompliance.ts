@@ -28,6 +28,7 @@ import { scheduleSoftwareRemediation } from '../jobs/softwareRemediationWorker';
 import { MAX_REMEDIATION_DEVICES } from './softwarePolicyRemediationPreview';
 import { cleanupSoftwarePolicyElevations, evaluateSoftwarePolicyArming, normalizeSoftwarePolicyRules } from './softwarePolicyService';
 import { aiCallerArmRemovalRefusal, protectedAutoRemoveRefusal, willBeArmedForInstall } from './softwarePolicyAuthorization';
+import { SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE } from './softwarePolicyRemovalArming';
 import {
   auditSoftwarePolicyToolEvent,
   summarizeEnforcementChange,
@@ -543,17 +544,26 @@ registerTool({
 
       // Same transaction shape as REST PATCH: the write and the PAM elevation
       // cleanup (W04-D15) commit or roll back together.
+      // Compare-and-set on the generation of the row the gates above judged
+      // (#8959 W4a), as the REST PATCH does.
       const [updated] = await db.transaction(async (tx) => {
         const rows = await tx
           .update(softwarePolicies)
           .set(updates)
-          .where(eq(softwarePolicies.id, existing.id))
+          .where(and(
+            eq(softwarePolicies.id, existing.id),
+            eq(softwarePolicies.approvalGeneration, existing.approvalGeneration),
+          ))
           .returning();
+        if (rows.length === 0) return rows;
         if (existing.isActive && input.isActive === false) {
           await cleanupSoftwarePolicyElevations(tx, existing.id);
         }
         return rows;
       });
+      if (!updated) {
+        return JSON.stringify({ error: SOFTWARE_POLICY_CHANGED_MESSAGE, code: SOFTWARE_POLICY_CHANGED_CODE });
+      }
 
       let scheduleWarning: string | undefined;
       try {

@@ -5,18 +5,29 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
+const mocks = vi.hoisted(() => ({
+  db: { select: vi.fn(), transaction: vi.fn() },
+  writeInventoryDefaultLists: vi.fn(),
+  schedule: vi.fn(),
+  audit: vi.fn(),
+}));
 vi.mock('../db', () => ({
-  db: {},
-  withDbTransaction: vi.fn(),
+  db: mocks.db,
+  withDbTransaction: vi.fn((fn: () => Promise<unknown>) => fn()),
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withDbAccessContext: vi.fn(async (_c: unknown, fn: () => Promise<unknown>) => fn()),
 }));
-vi.mock('../jobs/softwareComplianceWorker', () => ({ scheduleSoftwareComplianceCheck: vi.fn() }));
-vi.mock('./softwareInventoryPolicy', () => ({ writeInventoryDefaultLists: vi.fn() }));
+vi.mock('../jobs/softwareComplianceWorker', () => ({ scheduleSoftwareComplianceCheck: mocks.schedule }));
+vi.mock('./softwareInventoryPolicy', () => ({ writeInventoryDefaultLists: mocks.writeInventoryDefaultLists }));
 vi.mock('./commandCancelPropagation', () => ({ cancelDeviceCommands: vi.fn() }));
+vi.mock('./softwarePolicyService', async (orig) => ({
+  ...(await orig<typeof import('./softwarePolicyService')>()),
+  recordSoftwarePolicyAudit: mocks.audit,
+}));
 
-import { keepRemovingTitleRefusal, planRuleFlags } from './softwareKeepRemoving';
+import { keepRemovingTitleRefusal, keepRemovingTitles, planRuleFlags } from './softwareKeepRemoving';
+import type { AuthContext } from '../middleware/auth';
 
 describe('keepRemovingTitleRefusal', () => {
   it('refuses a wildcard name KEEP_REMOVING_WILDCARD', () => {
@@ -66,5 +77,40 @@ describe('planRuleFlags', () => {
   it('does not mutate its input', () => {
     planRuleFlags(rules, [{ name: 'Example Toolbar', vendor: 'Example' }], true);
     expect(rules.software[0]).toEqual({ name: 'Example Toolbar', vendor: 'Example' });
+  });
+});
+
+describe('keepRemovingTitles writes only the row it judged (compare-and-set on approvalGeneration)', () => {
+  function chain(result: unknown): any {
+    const p: any = Promise.resolve(result);
+    for (const m of ['from', 'where', 'orderBy', 'limit', 'for', 'set', 'returning']) p[m] = () => p;
+    return p;
+  }
+
+  it('when the Default Blocklist changed under the arm write: 409 SOFTWARE_POLICY_CHANGED, no audit, no check queued', async () => {
+    const lockedRows = [
+      [{ enforceMode: true, remediationOptions: null }],
+      [{ id: 'p1', name: 'Default Blocklist', rules: { software: [{ name: 'Example Toolbar' }] }, enforceMode: true, isActive: true, remediationOptions: null, approvalGeneration: 5 }],
+    ];
+    const tx = {
+      execute: vi.fn(async () => []),
+      select: vi.fn(() => chain(lockedRows.shift() ?? [])),
+      update: vi.fn(() => chain([])), // the conditional UPDATE matched no row
+    };
+    mocks.db.transaction.mockImplementation(async (fn: (t: unknown) => unknown) => fn(tx));
+    mocks.db.select.mockImplementation(() => chain([])); // nothing on the Default Allowlist
+    mocks.writeInventoryDefaultLists.mockResolvedValue({
+      action: 'deny', target: { id: 'p1', name: 'Default Blocklist' }, created: false, overrides: [], results: [], link: null,
+    });
+    const audit = vi.fn();
+
+    const outcome = await keepRemovingTitles({
+      auth: {} as AuthContext, orgId: 'org-1', titles: [{ name: 'Example Toolbar', vendor: null }], actorUserId: 'user-1', audit,
+    });
+
+    expect(outcome).toMatchObject({ ok: false, status: 409, body: { code: 'SOFTWARE_POLICY_CHANGED' } });
+    expect(mocks.audit).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
+    expect(mocks.schedule).not.toHaveBeenCalled();
   });
 });

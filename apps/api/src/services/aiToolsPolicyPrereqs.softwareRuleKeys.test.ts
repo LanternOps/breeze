@@ -77,7 +77,8 @@ function mockInsertReturns(row: unknown) {
 }
 
 function mockUpdate() {
-  const where = vi.fn(async () => undefined);
+  // The update is conditional and returns the row it wrote (#8959 W4a).
+  const where = vi.fn(() => Object.assign(Promise.resolve(undefined), { returning: async () => [{ id: 'written' }] }));
   const set = vi.fn((_payload: Record<string, unknown>) => ({ where }));
   updateMock.mockReturnValue({ set });
   return { set, where };
@@ -170,5 +171,20 @@ describe('manage_software_policies autoRemove (#8959)', () => {
     }, makeOrgAuth()));
     expect(out.code).toBe('SOFTWARE_REMOVAL_PROTECTED_TITLE');
     expect(insertMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('manage_software_policies update writes only the row its gates judged', () => {
+  it('when the row changed since it was judged: SOFTWARE_POLICY_CHANGED and no audit of a change', async () => {
+    recordPolicyAuditMock.mockClear();
+    writeAuditEventMock.mockClear();
+    mockSelectReturns([{ id: POLICY_ID, name: 'Old', orgId: ORG_ID, partnerId: null, mode: 'blocklist', approvalGeneration: 41, rules: { software: [] } }]);
+    const returning = vi.fn(async () => []);
+    updateMock.mockReturnValue({ set: () => ({ where: () => Object.assign(Promise.resolve(undefined), { returning }) }) });
+    const out = JSON.parse(await tool().handler({ action: 'update', policyId: POLICY_ID, name: 'New' }, makeOrgAuth()));
+    expect(out.code).toBe('SOFTWARE_POLICY_CHANGED');
+    expect(returning).toHaveBeenCalled();
+    expect(recordPolicyAuditMock).not.toHaveBeenCalled();
+    expect(writeAuditEventMock).not.toHaveBeenCalled();
   });
 });

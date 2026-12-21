@@ -77,6 +77,9 @@ import { softwarePoliciesRoutes } from './softwarePolicies';
 import { ARM_REMOVE_EXECUTE_DENIED_MESSAGE } from '../services/softwarePolicyAuthorization';
 import { PROTECTED_SOFTWARE_TITLE_MESSAGE } from '../services/softwareProtectedTitles';
 import { db } from '../db';
+import { scheduleSoftwareComplianceCheck } from '../jobs/softwareComplianceWorker';
+import { recordSoftwarePolicyAudit } from '../services/softwarePolicyService';
+import { writeRouteAudit } from '../services/auditEvents';
 
 // A policy lookup result that can be awaited directly or through the PATCH
 // handler's `.for('update')` row lock.
@@ -298,5 +301,48 @@ describe('#8959 arming autoRemove requires devices.execute and MFA', () => {
     mockUpdateTransaction();
     const res = await patch({ rules: { software: [{ name: 'Example Toolbar', vendor: 'Example' }] } });
     expect(res.status).toBe(200);
+  });
+});
+
+describe('PATCH writes only the row its gates judged (compare-and-set on approvalGeneration)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authRef.current = orgAuth() as unknown as Record<string, unknown>;
+    mfaRef.current = true;
+    executeRef.current = true;
+  });
+
+  it('the UPDATE is conditional on the generation of the row the gates judged', async () => {
+    mockStoredPolicy({ mode: 'blocklist', enforceMode: true, remediationOptions: null, rules: { software: [{ name: 'A' }] }, approvalGeneration: 41 });
+    let whereArg: unknown;
+    (db.transaction as any).mockImplementation(async (fn: (tx: unknown) => unknown) => fn({
+      update: () => ({
+        set: () => ({
+          where: (w: unknown) => { whereArg = w; return { returning: () => Promise.resolve([{ id: POLICY_ID, orgId: ORG_ID, name: 'x', approvalGeneration: 42 }]) }; },
+        }),
+      }),
+    }));
+    const res = await patch({ name: 'Renamed' });
+    expect(res.status).toBe(200);
+    const seen = new WeakSet<object>();
+    const flat = JSON.stringify(whereArg, (_k, v) => {
+      if (v && typeof v === 'object') { if (seen.has(v)) return undefined; seen.add(v); }
+      return v;
+    });
+    expect(flat).toContain('approvalGeneration');
+    expect(flat).toContain('41');
+  });
+
+  it('when the row changed since the gates judged it: 409 SOFTWARE_POLICY_CHANGED and nothing after the write', async () => {
+    mockStoredPolicy({ mode: 'blocklist', enforceMode: true, remediationOptions: null, rules: { software: [{ name: 'A' }] }, approvalGeneration: 41 });
+    (db.transaction as any).mockImplementation(async (fn: (tx: unknown) => unknown) => fn({
+      update: () => ({ set: () => ({ where: () => ({ returning: () => Promise.resolve([]) }) }) }),
+    }));
+    const res = await patch({ name: 'Renamed' });
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('SOFTWARE_POLICY_CHANGED');
+    expect(scheduleSoftwareComplianceCheck).not.toHaveBeenCalled();
+    expect(recordSoftwarePolicyAudit).not.toHaveBeenCalled();
+    expect(writeRouteAudit).not.toHaveBeenCalled();
   });
 });

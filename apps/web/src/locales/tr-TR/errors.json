@@ -29,6 +29,7 @@
   "KEEP_REMOVING_WOULD_ARM_LIST": "Varsayılan Engelleme Listesi'nde otomatik kaldırma açık, zorunlu uygulama kapalı. \"Kaldırmaya devam et\" seçeneğini açmak listedeki her uygulamayı kaldırır. Bunun yerine listeyi ilke düzenleyicisinde düzenleyin.",
   "ARM_REMOVE_EXECUTE_DENIED": "Bir uygulamanın otomatik kaldırılmasını açmak için cihazlarda komut çalıştırma izni (devices.execute) gerekir.",
   "SOFTWARE_RULE_KEY_MODE_MISMATCH": "Bir kural, bu ilkenin modunun desteklemediği bir ayar kullanıyor. \"İzinli, zorunlu değil\" yalnızca izin listelerine uygulanır. \"Kaldırmaya devam et\" yalnızca engelleme listeleri için geçerlidir.",
+  "SOFTWARE_POLICY_CHANGED": "Bu ilke siz düzenlerken değişti. Yeniden yükleyin ve tekrar deneyin.",
   "TICKET_TRIAGE_DISABLED": "Bu kuruluş için yapay zekâ triyaj önerileri kapalı",
   "TICKET_TRIAGE_UNAVAILABLE": "Bu bilet için şu anda kullanılabilir bir yapay zekâ triyaj önerisi yok",
   "TICKET_TRIAGE_PRIORITY_MISMATCH": "Önerilen öncelik değişti, uygulamadan önce yeniden inceleyin",

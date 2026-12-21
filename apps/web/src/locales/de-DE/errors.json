@@ -29,6 +29,7 @@
   "KEEP_REMOVING_WOULD_ARM_LIST": "Die Standard-Sperrliste hat die automatische Deinstallation aktiviert, die Durchsetzung ist aber deaktiviert. Würde „Weiter entfernen“ aktiviert, würde jede Anwendung darauf entfernt. Bearbeiten Sie stattdessen die Liste im Richtlinien-Editor.",
   "ARM_REMOVE_EXECUTE_DENIED": "Zum Aktivieren der automatischen Entfernung einer Anwendung ist die Berechtigung zum Ausführen von Befehlen auf Geräten erforderlich (devices.execute).",
   "SOFTWARE_RULE_KEY_MODE_MISMATCH": "Eine Regel verwendet eine Einstellung, die der Modus dieser Richtlinie nicht unterstützt. „Erlaubt, nicht erforderlich“ gilt nur für Zulassungslisten. „Weiter entfernen“ gilt nur für Sperrlisten.",
+  "SOFTWARE_POLICY_CHANGED": "Diese Richtlinie wurde geändert, während Sie sie bearbeitet haben. Laden Sie neu und versuchen Sie es erneut.",
   "TICKET_TRIAGE_DISABLED": "KI-Triage-Vorschläge sind für diese Organisation deaktiviert",
   "TICKET_TRIAGE_UNAVAILABLE": "Für dieses Ticket ist derzeit kein KI-Triage-Vorschlag verfügbar",
   "TICKET_TRIAGE_PRIORITY_MISMATCH": "Die vorgeschlagene Priorität hat sich geändert – prüfen Sie sie vor dem Anwenden erneut",

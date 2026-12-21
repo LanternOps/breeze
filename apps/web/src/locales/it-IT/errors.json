@@ -29,6 +29,7 @@
   "KEEP_REMOVING_WOULD_ARM_LIST": "La blocklist predefinita ha la disinstallazione automatica attiva e l'applicazione forzata disattivata. Attivare \"Continua a rimuovere\" rimuoverebbe ogni applicazione presente nella lista. Modifica invece la lista nell'editor delle policy.",
   "ARM_REMOVE_EXECUTE_DENIED": "Attivare la rimozione automatica di un'applicazione richiede l'autorizzazione a eseguire comandi sui dispositivi (devices.execute).",
   "SOFTWARE_RULE_KEY_MODE_MISMATCH": "Una regola usa un'impostazione che la modalità di questa policy non supporta. \"Consentito, non richiesto\" si applica solo alle allowlist. \"Continua a rimuovere\" si applica solo alle blocklist.",
+  "SOFTWARE_POLICY_CHANGED": "Questo criterio è cambiato mentre lo stavi modificando. Ricarica e riprova.",
   "TICKET_TRIAGE_DISABLED": "I suggerimenti di triage con IA sono disattivati per questa organizzazione",
   "TICKET_TRIAGE_UNAVAILABLE": "Al momento non è disponibile alcun suggerimento di triage con IA per questo ticket",
   "TICKET_TRIAGE_PRIORITY_MISMATCH": "La priorità suggerita è cambiata: controllala di nuovo prima di applicarla",
