@@ -397,16 +397,14 @@ func (r *runningExecution) command() *exec.Cmd {
 	return r.cmd
 }
 
-// New creates a new Executor instance
+// New creates the agent's Executor. Scripts start in <data dir>/scripts when
+// that directory is usable (see agentWorkDir). The user helper uses
+// NewForUserHelper instead.
 func New(cfg *config.Config) *Executor {
-	workDir := os.TempDir()
-	if dir := config.GetDataDir(); dir != "" {
-		scriptDir := dir + "/scripts"
-		if err := os.MkdirAll(scriptDir, 0700); err == nil {
-			workDir = scriptDir
-		}
-	}
+	return newExecutor(cfg, agentWorkDir())
+}
 
+func newExecutor(cfg *config.Config, workDir string) *Executor {
 	return &Executor{
 		config:    cfg,
 		workDir:   workDir,

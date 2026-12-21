@@ -1,0 +1,282 @@
+//go:build !windows
+
+package executor
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+
+	"github.com/breeze-rmm/agent/internal/config"
+)
+
+// requireUsableWorkDir fails unless the current user can enter dir and create
+// a file in it: what a script started with cmd.Dir = dir needs.
+func requireUsableWorkDir(t *testing.T, dir string) {
+	t.Helper()
+	f, err := os.CreateTemp(dir, "usable-*")
+	if err != nil {
+		t.Fatalf("work dir %q is not usable by uid %d: %v", dir, os.Geteuid(), err)
+	}
+	_ = f.Close()
+	_ = os.Remove(f.Name())
+}
+
+// #14737: on Linux the root agent creates <data dir>/scripts as root:root 0700.
+// The user helper then runs New, MkdirAll on the existing directory returns
+// nil, the directory was chosen, and every script failed at exec time with
+// chdir EACCES. The same shape is reproduced here without root: the data dir's
+// scripts folder exists and belongs to the test user, but its mode keeps that
+// user out.
+func TestNewSkipsADataDirScriptsFolderItCannotUse(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root bypasses directory permission bits")
+	}
+	for _, tc := range []struct {
+		name string
+		mode os.FileMode
+	}{
+		{name: "cannot enter", mode: 0o000},
+		{name: "can enter but not write", mode: 0o500},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("TMPDIR", t.TempDir())
+			root := t.TempDir()
+			if err := config.SecureUserWorkspace(root); err != nil {
+				t.Fatalf("register workspace: %v", err)
+			}
+			t.Cleanup(config.ResetUserWorkspaceForTest)
+
+			scripts := filepath.Join(config.GetDataDir(), "scripts")
+			if err := os.MkdirAll(scripts, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(scripts, tc.mode); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(scripts, 0o700) })
+
+			e := New(nil)
+			if e.workDir == scripts {
+				t.Fatalf("New chose %q (mode %04o), which this user cannot use as a working directory", scripts, tc.mode)
+			}
+			requireUsableWorkDir(t, e.workDir)
+		})
+	}
+}
+
+// The usable case keeps today's behaviour: the agent works in <data dir>/scripts.
+func TestNewKeepsAUsableDataDirScriptsFolder(t *testing.T) {
+	root := t.TempDir()
+	if err := config.SecureUserWorkspace(root); err != nil {
+		t.Fatalf("register workspace: %v", err)
+	}
+	t.Cleanup(config.ResetUserWorkspaceForTest)
+
+	e := New(nil)
+	want := filepath.Join(config.GetDataDir(), "scripts")
+	if e.workDir != want {
+		t.Fatalf("workDir = %q, want %q", e.workDir, want)
+	}
+	requireUsableWorkDir(t, e.workDir)
+}
+
+// isolateUserDirs points the user cache dir and the temp dir at fresh test
+// directories and returns the cache dir os.UserCacheDir now resolves.
+func isolateUserDirs(t *testing.T) (cacheBase string) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	t.Setenv("TMPDIR", t.TempDir())
+	base, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return base
+}
+
+func requirePrivateOwnedDir(t *testing.T, dir string) {
+	t.Helper()
+	info, err := os.Lstat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		t.Fatalf("%q is not a real directory (mode %v)", dir, info.Mode())
+	}
+	if perm := info.Mode().Perm(); perm != 0o700 {
+		t.Fatalf("%q has mode %04o, want 0700", dir, perm)
+	}
+	if st := info.Sys().(*syscall.Stat_t); int(st.Uid) != os.Geteuid() {
+		t.Fatalf("%q is owned by uid %d, want %d", dir, st.Uid, os.Geteuid())
+	}
+}
+
+func TestPrivateCacheWorkDirCreatesAnOwnerOnlyDirectory(t *testing.T) {
+	base := isolateUserDirs(t)
+	dir, err := privateCacheWorkDir()
+	if err != nil {
+		t.Fatalf("privateCacheWorkDir: %v", err)
+	}
+	if want := filepath.Join(base, "breeze", "scripts"); dir != want {
+		t.Fatalf("dir = %q, want %q", dir, want)
+	}
+	requirePrivateOwnedDir(t, dir)
+	requireUsableWorkDir(t, dir)
+
+	// A second start reuses it.
+	again, err := privateCacheWorkDir()
+	if err != nil || again != dir {
+		t.Fatalf("second call = %q, %v; want %q", again, err, dir)
+	}
+}
+
+func TestPrivateCacheWorkDirTightensAnOwnedReadableDirectory(t *testing.T) {
+	base := isolateUserDirs(t)
+	dir := filepath.Join(base, "breeze", "scripts")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got, err := privateCacheWorkDir()
+	if err != nil || got != dir {
+		t.Fatalf("privateCacheWorkDir = %q, %v; want %q", got, err, dir)
+	}
+	requirePrivateOwnedDir(t, dir)
+}
+
+func TestPrivateCacheWorkDirRefusesUnsafeExistingDirectories(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		plant func(t *testing.T, breezeDir, scriptsDir string)
+	}{
+		{
+			name: "scripts is a symlink",
+			plant: func(t *testing.T, breezeDir, scriptsDir string) {
+				mustMkdir(t, breezeDir, 0o700)
+				if err := os.Symlink(t.TempDir(), scriptsDir); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		{
+			name: "breeze is a symlink",
+			plant: func(t *testing.T, breezeDir, scriptsDir string) {
+				mustMkdir(t, filepath.Dir(breezeDir), 0o700)
+				target := t.TempDir()
+				mustMkdir(t, filepath.Join(target, "scripts"), 0o700)
+				if err := os.Symlink(target, breezeDir); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		{
+			name: "scripts is world writable",
+			plant: func(t *testing.T, breezeDir, scriptsDir string) {
+				mustMkdir(t, scriptsDir, 0o777)
+			},
+		},
+		{
+			name: "scripts is group writable",
+			plant: func(t *testing.T, breezeDir, scriptsDir string) {
+				mustMkdir(t, scriptsDir, 0o770)
+			},
+		},
+		{
+			name: "breeze is world writable",
+			plant: func(t *testing.T, breezeDir, scriptsDir string) {
+				mustMkdir(t, scriptsDir, 0o700)
+				if err := os.Chmod(breezeDir, 0o777); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		{
+			name: "scripts is a file",
+			plant: func(t *testing.T, breezeDir, scriptsDir string) {
+				mustMkdir(t, breezeDir, 0o700)
+				if err := os.WriteFile(scriptsDir, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base := isolateUserDirs(t)
+			breezeDir := filepath.Join(base, "breeze")
+			scriptsDir := filepath.Join(breezeDir, "scripts")
+			tc.plant(t, breezeDir, scriptsDir)
+
+			if dir, err := privateCacheWorkDir(); err == nil {
+				t.Fatalf("privateCacheWorkDir accepted %q", dir)
+			}
+			// The helper then works in a fresh private temp directory, never
+			// in the planted one.
+			dir := userHelperWorkDirFrom(privateCacheWorkDir)
+			if dir == scriptsDir || filepath.Dir(dir) != filepath.Clean(os.TempDir()) {
+				t.Fatalf("fallback dir = %q, want a fresh directory under %q", dir, os.TempDir())
+			}
+			requirePrivateOwnedDir(t, dir)
+			requireUsableWorkDir(t, dir)
+		})
+	}
+}
+
+// A directory owned by another account is refused. "/" is owned by root, so
+// this runs as any non-root user without needing a second account.
+func TestRefuseUnsafeExistingDirRefusesAnotherOwner(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root owns /")
+	}
+	if err := refuseUnsafeExistingDir("/"); err == nil {
+		t.Fatal("refuseUnsafeExistingDir accepted a directory owned by root")
+	}
+}
+
+func mustMkdir(t *testing.T, dir string, mode os.FileMode) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// End to end: a script run by the helper's Executor starts in the directory
+// NewForUserHelper chose (on Linux <cache>/breeze/scripts, elsewhere the
+// per-user temp dir). Before #14737 the Linux helper chose the root agent's
+// /var/lib/breeze/scripts and the script never started.
+func TestNewForUserHelperRunsScriptsInItsOwnDirectory(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("a privileged helper keeps the agent's directory")
+	}
+	isolateUserDirs(t)
+	e := NewForUserHelper()
+	requireUsableWorkDir(t, e.workDir)
+
+	result, err := e.Execute(ScriptExecution{
+		ID:         "workdir-14737",
+		ScriptType: ScriptTypeBash,
+		Script:     "pwd -P",
+		Timeout:    30,
+	})
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if result.ExitCode != 0 {
+		t.Fatalf("exit %d, stderr %q, error %q", result.ExitCode, result.Stderr, result.Error)
+	}
+	want, err := filepath.EvalSymlinks(e.workDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(result.Stdout); got != want {
+		t.Fatalf("script ran in %q, want %q", got, want)
+	}
+}
