@@ -45,26 +45,47 @@ function readSoftwareRules(rules: unknown): Array<Record<string, unknown>> {
 const lowerText = (value: unknown) => (typeof value === 'string' ? value.trim().toLowerCase() : '');
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
 
-/**
- * Every armed `autoRemove` rule of a policy state, keyed by everything that
- * decides what the rule matches. Nothing is armed unless the policy is an
- * active blocklist with enforcement on.
- */
+/** Nothing is armed unless the policy is an active blocklist with enforcement on. */
+function blocklistMayArm(state: SoftwarePolicyRemovalArmingState): boolean {
+  return state.mode === 'blocklist' && state.enforceMode === true && state.isActive !== false;
+}
+
+/** A rule keyed by everything that decides what it matches. */
+export function removalRuleKey(rule: Record<string, unknown>): string {
+  return JSON.stringify([
+    lowerText(rule.name),
+    lowerText(rule.vendor),
+    text(rule.minVersion),
+    text(rule.maxVersion),
+    text(rule.catalogId),
+    rule.literalName === true,
+  ]);
+}
+
+/** Every armed `autoRemove` rule of a policy state, by its match key. */
 function armedRemovalRuleKeys(state: SoftwarePolicyRemovalArmingState): Set<string> {
   const keys = new Set<string>();
-  if (state.mode !== 'blocklist' || state.enforceMode !== true || state.isActive === false) return keys;
+  if (!blocklistMayArm(state)) return keys;
   for (const rule of readSoftwareRules(state.rules)) {
-    if (rule.autoRemove !== true) continue;
-    keys.add(JSON.stringify([
-      lowerText(rule.name),
-      lowerText(rule.vendor),
-      text(rule.minVersion),
-      text(rule.maxVersion),
-      text(rule.catalogId),
-      rule.literalName === true,
-    ]));
+    if (rule.autoRemove === true) keys.add(removalRuleKey(rule));
   }
   return keys;
+}
+
+/** A policy's state as far as removal of its titles reads it: arming plus the list-wide automatic uninstall option. */
+export type SoftwarePolicyRemovalState = SoftwarePolicyRemovalArmingState & { remediationOptions: unknown };
+
+/**
+ * The rules whose titles a policy state removes (#14736): on an active,
+ * enforced blocklist, each `autoRemove` rule, and every rule while the
+ * list-wide automatic uninstall option is on (the blocklist answer of
+ * softwarePolicyService.evaluateRuleArming). None for any other state.
+ */
+export function rulesArmedForRemoval(state: SoftwarePolicyRemovalState): Array<Record<string, unknown>> {
+  if (!blocklistMayArm(state)) return [];
+  const options = state.remediationOptions;
+  const listWide = !!options && typeof options === 'object' && (options as Record<string, unknown>).autoUninstall === true;
+  return readSoftwareRules(state.rules).filter((rule) => listWide || rule.autoRemove === true);
 }
 
 /**

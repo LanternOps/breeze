@@ -403,6 +403,12 @@ export const SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS = {
 export const SOFTWARE_POLICY_UNINSTALL_AUDIT_ACTIONS = {
   /** Consecutive uninstall attempts exhausted; the automatic path stopped. */
   gaveUp: 'remediation_gave_up',
+  /**
+   * Queued automatic uninstalls were cancelled because a person ended the
+   * decision to remove (Clear, Approve, a policy save that disarms, #14736).
+   * The `audit_logs` action is `software_policy.` + this value.
+   */
+  uninstallsCancelled: 'inventory_uninstalls_cancelled',
 } as const;
 
 export type SoftwarePolicyInstallAuditAction =
