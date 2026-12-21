@@ -27,6 +27,7 @@ import type { ActionTargets, ObjectAction } from '../../shared/list/types';
 import type { SoftwareTitleActionContext } from '../titles/registry';
 import { titleKeyFromRowId, type SoftwareTitleKey, type SoftwareTitleQuery, type SoftwareTitleRow } from '../titles/types';
 import SoftwareRemovalDialog from './SoftwareRemovalDialog';
+import { knownTitleRemovalSummary } from './TitleRemovalStatus';
 
 type TitleAction = ObjectAction<SoftwareTitleRow, SoftwareTitleQuery>;
 type KeepWrite = 'keep' | 'stop';
@@ -134,6 +135,7 @@ export function useTitleRemovalActions(ctx: SoftwareTitleActionContext): {
       },
     ];
     if (!canKeep) return list;
+    const keyOf = (row: SoftwareTitleRow) => ({ name: row.name, vendor: row.vendor });
     // The Default Blocklist belongs to one organization; the API refuses a write with none chosen.
     const blockedReason = scope === 'all' ? t('software.softwareInventory.chooseOrganizationToChange') : undefined;
     list.push(
@@ -142,6 +144,8 @@ export function useTitleRemovalActions(ctx: SoftwareTitleActionContext): {
         label: t('software.titleRemoval.keepRemoving'),
         permission: 'devices:execute',
         appliesTo: () => true,
+        // The row's status line read whether the title already keeps removing; while unknown both show.
+        visibleFor: (row) => knownTitleRemovalSummary(orgId, keyOf(row))?.keepRemoving !== true,
         blockedReason,
         maxTargets: KEEP_REMOVING_MAX_TITLES,
         matching: false,
@@ -157,6 +161,7 @@ export function useTitleRemovalActions(ctx: SoftwareTitleActionContext): {
         label: t('software.titleRemoval.stopRemoving'),
         permission: 'devices:execute',
         appliesTo: () => true,
+        visibleFor: (row) => knownTitleRemovalSummary(orgId, keyOf(row))?.keepRemoving !== false,
         blockedReason,
         maxTargets: KEEP_REMOVING_MAX_TITLES,
         matching: false,

@@ -35,6 +35,9 @@ import type { TickedRow } from '../../shared/list/useListSelection';
 import type { SoftwareTitleActionContext } from '../titles/registry';
 import { titleRowId, type SoftwareTitleRow } from '../titles/types';
 import { useTitleRemovalActions } from './titleRemovalActions';
+import { resetTitleRemovalSummaryForTests, TitleRemovalStatus, titleRemovalStatusLine } from './TitleRemovalStatus';
+import { SOFTWARE_TITLE_STATUS_LINES } from '../titles/registry';
+import { softwareRemovalTitleKey } from '@breeze/shared';
 
 const CHOOSE_ORG = 'Choose an organization to change its software lists';
 
@@ -209,5 +212,40 @@ describe('Software Inventory title removal actions', () => {
     expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
     expect(JSON.stringify(showToastMock.mock.calls)).not.toContain('Keep removing is off');
     expect(c.refresh).not.toHaveBeenCalled();
+  });
+
+  it('the row menu shows Keep removing or Stop removing by what the status line read, both while unknown', async () => {
+    resetTitleRemovalSummaryForTests();
+    const { byId } = mount(ctx({ orgId: 'org-1' }));
+    const on = row({ name: 'On' });
+    const off = row({ name: 'Off' });
+    const unknown = row({ name: 'Unknown' });
+    expect(byId('keep-removing').visibleFor?.(unknown)).toBe(true);
+    expect(byId('stop-removing').visibleFor?.(unknown)).toBe(true);
+
+    const { useOrgStore } = await import('../../../stores/orgStore');
+    useOrgStore.setState({ currentOrgId: 'org-1' } as never);
+    fetchMock.mockImplementation(async (_url: string, init: { body: string }) => {
+      const { titles } = JSON.parse(init.body) as { titles: Array<{ name: string; vendor?: string }> };
+      const data = Object.fromEntries(
+        titles.map((t) => [
+          softwareRemovalTitleKey(t.name, t.vendor),
+          { activeRunIds: [], counts: {}, keepRemoving: t.name === 'On', recentFailures: 0 },
+        ]),
+      );
+      return json({ data });
+    });
+    render(<>{[on, off].map((r) => <TitleRemovalStatus key={r.name} row={r} />)}</>);
+    await screen.findByTestId('software-title-removal-keep');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(byId('keep-removing').visibleFor?.(on)).toBe(false);
+    expect(byId('stop-removing').visibleFor?.(on)).toBe(true);
+    expect(byId('keep-removing').visibleFor?.(off)).toBe(true);
+    expect(byId('stop-removing').visibleFor?.(off)).toBe(false);
+    useOrgStore.setState({ currentOrgId: null } as never);
+  });
+
+  it('the status line is registered under the badge', () => {
+    expect(SOFTWARE_TITLE_STATUS_LINES).toContain(titleRemovalStatusLine);
   });
 });

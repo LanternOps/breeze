@@ -10,6 +10,7 @@ import type { ObjectAction } from '../../shared/list/types';
 import { useCreatePolicyTitleAction } from './createPolicyAction';
 import { usePolicyListTitleActions } from './policyListActions';
 import { useTitleRemovalActions } from '../removal/titleRemovalActions';
+import { titleRemovalStatusLine } from '../removal/TitleRemovalStatus';
 import type { SoftwareTitleQuery, SoftwareTitleRow } from './types';
 
 export interface SoftwareTitleActionContext {
@@ -39,4 +40,6 @@ export const SOFTWARE_TITLE_ACTION_PROVIDERS: readonly SoftwareTitleActionProvid
 ];
 
 /** Lines drawn under a title's policy badge; one that returns null draws nothing. */
-export const SOFTWARE_TITLE_STATUS_LINES: ReadonlyArray<(row: SoftwareTitleRow) => ReactNode | null> = [];
+export const SOFTWARE_TITLE_STATUS_LINES: ReadonlyArray<(row: SoftwareTitleRow) => ReactNode | null> = [
+  titleRemovalStatusLine,
+];

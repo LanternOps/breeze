@@ -2577,6 +2577,36 @@
       "versionRequired": "Version ist erforderlich",
       "downloadUrlInvalid": "Geben Sie eine gültige http(s)-URL ein, z. B. https://example.com/package.msi"
     },
+    "titleRemoval": {
+      "keepRemoving": "Weiter entfernen",
+      "stopRemoving": "Entfernen beenden",
+      "oneAtATime": "Eine Anwendung nach der anderen entfernen",
+      "keepConfirmTitleOne": "„{{name}}“ weiter entfernen?",
+      "keepConfirmTitleMany": "{{formatted}} Anwendungen weiter entfernen?",
+      "keepConfirmMessage": "Sie werden zur Standard-Sperrliste der Organisation hinzugefügt und von den Geräten, die diese Liste steuert, deinstalliert, sobald sie gefunden werden, jetzt und nach späteren Inventurprüfungen. Breeze kann eine Deinstallation nicht rückgängig machen.",
+      "keepOnOne": "„Weiter entfernen“ ist für „{{name}}“ aktiviert.",
+      "keepOnMany": "„Weiter entfernen“ ist für {{formatted}} Anwendungen aktiviert.",
+      "keepOffOne": "„Weiter entfernen“ ist für „{{name}}“ deaktiviert. Die Anwendung bleibt gesperrt.",
+      "keepOffMany": "„Weiter entfernen“ ist für {{formatted}} Anwendungen deaktiviert. Sie bleiben gesperrt.",
+      "enforcementTurnedOn": "Die Durchsetzung war für die Standard-Sperrliste deaktiviert und ist jetzt aktiviert.",
+      "autoUninstallAlreadyOn": "Die Standard-Sperrliste deinstalliert bereits jede darauf enthaltene Anwendung.",
+      "cancelled": "Automatische Deinstallationen vor der Zustellung abgebrochen: {{formatted}}.",
+      "keepFailed": "„Weiter entfernen“ konnte nicht aktiviert werden",
+      "stopFailed": "„Weiter entfernen“ konnte nicht deaktiviert werden",
+      "removing": "Wird entfernt:",
+      "keepRemovingOn": "Weiter entfernen: an",
+      "recentFailures": "{{formatted}} in den letzten 24 Stunden fehlgeschlagen",
+      "counts": {
+        "queued": "{{formatted}} in Warteschlange",
+        "running": "{{formatted}} laufen",
+        "uninstalled": "{{formatted}} deinstalliert, warten auf Inventar",
+        "removed": "{{formatted}} entfernt",
+        "still_present": "{{formatted}} weiterhin vorhanden",
+        "failed": "{{formatted}} fehlgeschlagen",
+        "expired": "{{formatted}} abgelaufen",
+        "cancelled": "{{formatted}} abgebrochen"
+      }
+    },
     "variableInput": {
       "insertADeployTimeVariable": "Fügen Sie eine Bereitstellungszeitvariable ein",
       "insertVariable": "Variable einfügen",

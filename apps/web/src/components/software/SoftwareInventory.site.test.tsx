@@ -69,11 +69,14 @@ function deferred<T>() {
 }
 
 const urls = () => fetchMock.mock.calls.map(([url]) => String(url));
-const inventoryUrls = () => urls().filter((u) => u.startsWith('/software-inventory'));
+// The list reads only: each row's removal status line asks for its own summary (#14651).
+const isRemovalSummary = (url: string) => url === '/software-inventory/removals/summary';
+const inventoryUrls = () => urls().filter((u) => u.startsWith('/software-inventory') && !isRemovalSummary(u));
 
 function route(handlers: { site?: () => Promise<Response>; list?: (url: string) => Promise<Response> }) {
   fetchMock.mockImplementation((url: string) => {
     if (url.startsWith('/orgs/sites/')) return handlers.site ? handlers.site() : Promise.resolve(jsonResponse(siteBody));
+    if (isRemovalSummary(url)) return Promise.resolve(jsonResponse({ data: {} }));
     if (url.startsWith('/software-inventory')) return handlers.list ? handlers.list(url) : Promise.resolve(listOf('SiteApp'));
     return Promise.resolve(jsonResponse({}));
   });

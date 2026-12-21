@@ -2577,6 +2577,36 @@
       "versionRequired": "La versión es obligatoria",
       "downloadUrlInvalid": "Ingresa una URL http(s) válida, por ejemplo https://example.com/package.msi"
     },
+    "titleRemoval": {
+      "keepRemoving": "Seguir eliminando",
+      "stopRemoving": "Dejar de eliminar",
+      "oneAtATime": "Quitar una aplicación a la vez",
+      "keepConfirmTitleOne": "¿Seguir eliminando \"{{name}}\"?",
+      "keepConfirmTitleMany": "¿Seguir eliminando {{formatted}} aplicaciones?",
+      "keepConfirmMessage": "Se agregan a la lista de bloqueados predeterminada de la organización y se desinstalan de los dispositivos que esa lista controla cada vez que se encuentran, ahora y después de futuras revisiones de inventario. Breeze no puede deshacer una desinstalación.",
+      "keepOnOne": "\"Seguir eliminando\" está activado para \"{{name}}\".",
+      "keepOnMany": "\"Seguir eliminando\" está activado para {{formatted}} aplicaciones.",
+      "keepOffOne": "\"Seguir eliminando\" está desactivado para \"{{name}}\". Sigue denegada.",
+      "keepOffMany": "\"Seguir eliminando\" está desactivado para {{formatted}} aplicaciones. Siguen denegadas.",
+      "enforcementTurnedOn": "La aplicación forzada estaba desactivada en la lista de bloqueados predeterminada y ahora está activada.",
+      "autoUninstallAlreadyOn": "La lista de bloqueados predeterminada ya desinstala todas las aplicaciones que contiene.",
+      "cancelled": "Desinstalaciones automáticas canceladas antes de su entrega: {{formatted}}.",
+      "keepFailed": "No se pudo activar \"Seguir eliminando\"",
+      "stopFailed": "No se pudo desactivar \"Seguir eliminando\"",
+      "removing": "Eliminando:",
+      "keepRemovingOn": "Seguir eliminando: activado",
+      "recentFailures": "{{formatted}} fallaron en las últimas 24 horas",
+      "counts": {
+        "queued": "{{formatted}} en cola",
+        "running": "{{formatted}} en ejecución",
+        "uninstalled": "{{formatted}} desinstaladas, esperando el inventario",
+        "removed": "{{formatted}} eliminadas",
+        "still_present": "{{formatted}} siguen presentes",
+        "failed": "{{formatted}} fallaron",
+        "expired": "{{formatted}} vencidas",
+        "cancelled": "{{formatted}} canceladas"
+      }
+    },
     "variableInput": {
       "insertADeployTimeVariable": "Insertar una variable de tiempo de implementación",
       "insertVariable": "Insertar variable",

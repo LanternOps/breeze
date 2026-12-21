@@ -2577,6 +2577,36 @@
       "versionRequired": "Sürüm gereklidir",
       "downloadUrlInvalid": "Geçerli bir http(s) URL'si girin, örneğin https://example.com/package.msi"
     },
+    "titleRemoval": {
+      "keepRemoving": "Kaldırmaya devam et",
+      "stopRemoving": "Kaldırmayı durdur",
+      "oneAtATime": "Uygulamaları tek tek kaldır",
+      "keepConfirmTitleOne": "\"{{name}}\" kaldırılmaya devam edilsin mi?",
+      "keepConfirmTitleMany": "{{formatted}} uygulama kaldırılmaya devam edilsin mi?",
+      "keepConfirmMessage": "Bunlar kuruluşun Varsayılan Engelleme Listesi'ne eklenir ve bulundukları her an, şimdi ve sonraki envanter kontrollerinden sonra, bu listenin yönettiği cihazlardan kaldırılır. Breeze bir kaldırma işlemini geri alamaz.",
+      "keepOnOne": "\"{{name}}\" için \"Kaldırmaya devam et\" açık.",
+      "keepOnMany": "{{formatted}} uygulama için \"Kaldırmaya devam et\" açık.",
+      "keepOffOne": "\"{{name}}\" için \"Kaldırmaya devam et\" kapalı. Engelli kalır.",
+      "keepOffMany": "{{formatted}} uygulama için \"Kaldırmaya devam et\" kapalı. Engelli kalırlar.",
+      "enforcementTurnedOn": "Varsayılan Engelleme Listesi'nde zorunlu uygulama kapalıydı, şimdi açık.",
+      "autoUninstallAlreadyOn": "Varsayılan Engelleme Listesi, üzerindeki her uygulamayı zaten kaldırıyor.",
+      "cancelled": "Teslimattan önce iptal edilen otomatik kaldırmalar: {{formatted}}.",
+      "keepFailed": "\"Kaldırmaya devam et\" açılamadı",
+      "stopFailed": "\"Kaldırmaya devam et\" kapatılamadı",
+      "removing": "Kaldırılıyor:",
+      "keepRemovingOn": "Kaldırmaya devam et: açık",
+      "recentFailures": "Son 24 saatte {{formatted}} başarısız oldu",
+      "counts": {
+        "queued": "{{formatted}} kuyrukta",
+        "running": "{{formatted}} çalışıyor",
+        "uninstalled": "{{formatted}} kaldırıldı, envanter bekleniyor",
+        "removed": "{{formatted}} kaldırıldı",
+        "still_present": "{{formatted}} hâlâ mevcut",
+        "failed": "{{formatted}} başarısız",
+        "expired": "{{formatted}} süresi doldu",
+        "cancelled": "{{formatted}} iptal edildi"
+      }
+    },
     "variableInput": {
       "insertADeployTimeVariable": "Dağıtım zamanı değişkeni ekleyin",
       "insertVariable": "Değişken ekle",
