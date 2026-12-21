@@ -144,6 +144,54 @@ async function post(body: unknown) {
   return { res, json };
 }
 
+describe('POST /endpoint-messages/availability (#14587)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    h.auth = { user: { id: USER, email: 'tech@example.com' }, scope: 'partner', partnerId: PARTNER, orgId: null, accessibleOrgIds: [ORG_A, ORG_B] };
+    h.groups = [group(ORG_A, [1]), group(ORG_B, [2])];
+    h.denied = [];
+    h.refused = [];
+    h.resolveTargetsDetailed.mockImplementation(async () => ({ groups: h.groups, denied: h.denied, refusedGroups: h.refused }));
+    h.maybeEnabled.mockResolvedValue(true);
+  });
+
+  const ask = async (targets: unknown = { deviceIds: [dev(1), dev(2)] }) => {
+    const res = await buildApp().request('/endpoint-messages/availability', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ targets }),
+    });
+    return { res, json: (await res.json()) as any };
+  };
+
+  it('says messaging is unavailable when no helper policy of the resolved orgs can enable it', async () => {
+    h.maybeEnabled.mockResolvedValue(false);
+    const { res, json } = await ask();
+    expect(res.status).toBe(200);
+    expect(json).toEqual({ available: false });
+    expect(h.maybeEnabled).toHaveBeenCalledWith([ORG_A, ORG_B]);
+  });
+
+  it('says available (a superset answer) when a policy may enable it, and sends nothing', async () => {
+    const { res, json } = await ask();
+    expect(res.status).toBe(200);
+    expect(json).toEqual({ available: true });
+    expect(h.queue).not.toHaveBeenCalled();
+    expect(h.claimIdem).not.toHaveBeenCalled();
+  });
+
+  it('does not claim "off" when no device resolves; the send path owns that error', async () => {
+    h.groups = [];
+    const { json } = await ask();
+    expect(json).toEqual({ available: true });
+    expect(h.maybeEnabled).not.toHaveBeenCalled();
+  });
+
+  it('is gated on the send permission', () => {
+    expect(permissionGateCalls.filter((c) => c[0] === 'endpoint_messages' && c[1] === 'send').length).toBeGreaterThanOrEqual(2);
+  });
+});
+
 describe('POST /endpoint-messages (#8741)', () => {
   it('refuses partner group endpoint message targets before persistence or idempotency', async () => {
     const groupId = '77777777-7777-4777-8777-777777777777';

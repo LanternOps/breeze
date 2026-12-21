@@ -1,7 +1,8 @@
 import { findPartnerOwnedGroupIds, partnerGroupTargetRefusal } from '../../services/deviceGroupOwnership';
 import { createHash, randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
-import { ENDPOINT_MESSAGE_LIMITS, endpointMessageSendSchema, type EndpointMessageSendInput } from '@breeze/shared';
+import { z } from 'zod';
+import { ENDPOINT_MESSAGE_LIMITS, endpointMessageSendSchema, endpointMessageTargetsSchema, type EndpointMessageSendInput } from '@breeze/shared';
 import { runOutsideDbContext } from '../../db';
 import { zValidator } from '../../lib/validation';
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../../middleware/auth';
@@ -459,6 +460,30 @@ sendRoutes.post(
       ipAddress: getTrustedClientIpOrUndefined(c),
     }, input);
     return c.json(outcome.body, outcome.status);
+  },
+);
+
+// Pre-flight for the compose dialog (#14587): whether any helper policy of the
+// target organizations can turn endpoint messaging on. A superset answer, like
+// the send path's own early refusal: true can still end in a per-device refusal.
+// Targets resolve exactly as a send resolves them, so a caller limited to some
+// sites only learns about organizations of devices it can reach.
+sendRoutes.post(
+  '/availability',
+  authMiddleware,
+  requireScope('organization', 'partner', 'system'),
+  requirePermission(PERMISSIONS.ENDPOINT_MESSAGES_SEND.resource, PERMISSIONS.ENDPOINT_MESSAGES_SEND.action),
+  zValidator('json', z.object({ targets: endpointMessageTargetsSchema })),
+  async (c) => {
+    const { targets } = c.req.valid('json');
+    const { groups } = await resolveTargetsDetailed(
+      c.get('auth') as AuthContext,
+      targets,
+      { permissions: c.get('permissions') as UserPermissions | undefined },
+    );
+    // Nothing resolved: the send answers no_devices_resolved itself.
+    const available = groups.length === 0 || (await endpointMessagingMayBeEnabled(groups.map((g) => g.orgId)));
+    return c.json({ available });
   },
 );
 

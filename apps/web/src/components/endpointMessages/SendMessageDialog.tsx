@@ -13,6 +13,7 @@ import { ActionError } from '@/lib/runAction';
 import {
   deviceMessagingCapability,
   endpointMessageIssueKey,
+  fetchEndpointMessagingAvailable,
   sendEndpointMessage,
   type EndpointMessageRequest,
   type EndpointMessageSendResponse,
@@ -82,12 +83,17 @@ export default function SendMessageDialog({ open, onClose, targets, devices }: S
   const [submitting, setSubmitting] = useState(false);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [response, setResponse] = useState<EndpointMessageSendResponse | null>(null);
+  // Pre-flight (#14587): only a definite "off" blocks; unknown or failed reads leave the form open.
+  const [messagingOff, setMessagingOff] = useState(false);
 
   // One id per compose. A retry of the same content reuses it so the API
   // replays the first response instead of queuing a second card; editing any
   // field starts a new compose (a replay would otherwise show stale content).
   const messageIdRef = useRef<string | null>(null);
   const restoreHashRef = useRef('');
+  // Callers pass a fresh targets object per render; the open edge is the trigger, so read the latest.
+  const targetsRef = useRef(targets);
+  targetsRef.current = targets;
 
   const setStep = useCallback((next: Step) => {
     setStepState(next);
@@ -112,6 +118,16 @@ export default function SendMessageDialog({ open, onClose, targets, devices }: S
     return () => writeStepHash(null, restoreHashRef.current);
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return;
+    setMessagingOff(false);
+    const controller = new AbortController();
+    void fetchEndpointMessagingAvailable(targetsRef.current, controller.signal).then((available) => {
+      if (!controller.signal.aborted) setMessagingOff(!available);
+    });
+    return () => controller.abort();
+  }, [open]);
+
   const edit = <T,>(setter: (v: T) => void) => (v: T) => {
     messageIdRef.current = null;
     setErrorCode(null);
@@ -121,7 +137,7 @@ export default function SendMessageDialog({ open, onClose, targets, devices }: S
   const issues = useMemo(() => endpointMessageContentIssues(title, body), [title, body]);
   const trimmedTitle = title.trim();
   const trimmedBody = body.trim();
-  const canSubmit = trimmedTitle.length > 0 && trimmedBody.length > 0 && issues.length === 0 && !submitting;
+  const canSubmit = trimmedTitle.length > 0 && trimmedBody.length > 0 && issues.length === 0 && !submitting && !messagingOff;
 
   const errorLabel = useCallback(
     (code: string): string =>
@@ -195,6 +211,16 @@ export default function SendMessageDialog({ open, onClose, targets, devices }: S
     <Dialog open={open} onClose={onClose} title={t('endpointMessages.dialogTitle')} maxWidth="4xl" className="flex max-h-[90vh] flex-col p-6">
       <div data-testid="send-message-dialog" data-step={step} className="flex min-h-0 flex-col gap-4 overflow-y-auto">
         <h2 className="text-lg font-semibold">{t('endpointMessages.dialogTitle')}</h2>
+
+        {step === 'compose' && messagingOff && (
+          <div
+            data-testid="send-message-unavailable"
+            role="alert"
+            className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+          >
+            {t('endpointMessages.errors.feature_disabled')}
+          </div>
+        )}
 
         {step === 'compose' && (
           <div className="grid gap-6 md:grid-cols-2">
