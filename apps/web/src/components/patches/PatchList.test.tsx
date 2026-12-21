@@ -90,6 +90,24 @@ describe('PatchList CVE chips', () => {
   });
 });
 
+describe('PatchList name column keeps a readable width (#14316)', () => {
+  it('gives the name column a minimum width and hides secondary columns on narrow screens', () => {
+    render(<PatchList patches={[makePatch()]} />);
+    const desktop = within(screen.getByTestId('responsive-table-desktop'));
+    const headers = desktop.getAllByRole('columnheader');
+    const byLabel = (re: RegExp) => headers.find((h) => re.test(h.textContent ?? ''))!;
+
+    expect(byLabel(/patch/i).className).toMatch(/min-w-\[/);
+    for (const re of [/source/i, /^os/i, /release/i]) {
+      expect(byLabel(re).className).toMatch(/\bhidden\b/);
+    }
+    const cells = within(bodyRows()[0]).getAllByRole('cell');
+    expect(cells[1].className).toMatch(/min-w-\[/);
+    // source, os, release cells follow checkbox, title, severity
+    for (const i of [3, 4, 5]) expect(cells[i].className).toMatch(/\bhidden\b/);
+  });
+});
+
 describe('PatchList filter selects accessible name (#7156)', () => {
   it('gives the severity and status filter selects a real accessible name', () => {
     render(<PatchList patches={[]} />);

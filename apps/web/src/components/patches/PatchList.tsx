@@ -120,6 +120,16 @@ const approvalConfig: Record<PatchApprovalStatus, { labelKey: string; color: str
 const formatDate = formatDateOnly;
 
 type SortKey = 'title' | 'severity' | 'source' | 'os' | 'releaseDate' | 'approvalStatus';
+
+// The name column takes the flexible width; secondary columns drop out below
+// the breakpoint where they would squeeze it to a few characters (#14316).
+const COLUMN_CLASS: Partial<Record<SortKey, string>> = {
+  title: 'min-w-[16rem] w-full',
+  severity: 'hidden xl:table-cell',
+  source: 'hidden 2xl:table-cell',
+  os: 'hidden 2xl:table-cell',
+  releaseDate: 'hidden 2xl:table-cell',
+};
 type SortDir = 'asc' | 'desc';
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200] as const;
@@ -811,7 +821,7 @@ export default function PatchList({
                       : ChevronDown
                     : ChevronsUpDown;
                   return (
-                    <th key={key} className="px-4 py-3" aria-sort={active ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                    <th key={key} className={cn('px-4 py-3', COLUMN_CLASS[key])} aria-sort={active ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}>
                       <button
                         type="button"
                         onClick={() => handleSort(key)}
@@ -828,7 +838,7 @@ export default function PatchList({
                     </th>
                   );
                 })}
-                {loadPatchDevices && <th className="px-4 py-3">{t('patchList.table.devices')}</th>}
+                {loadPatchDevices && <th className="hidden px-4 py-3 2xl:table-cell">{t('patchList.table.devices')}</th>}
                 <th className="px-4 py-3 text-right">{t('patchList.table.actions')}</th>
               </tr>
             </thead>
@@ -863,13 +873,24 @@ export default function PatchList({
                           )}
                         </button>
                       </td>
-                      <td className="px-4 py-3">{renderTitleCell(patch)}</td>
-                      <td className="px-4 py-3">{renderSeverityBadge(patch)}</td>
-                      <td className="px-4 py-3 text-muted-foreground">{patch.source}</td>
-                      <td className="px-4 py-3 text-muted-foreground">{patch.os}</td>
-                      <td className="px-4 py-3 text-muted-foreground">{renderReleaseDate(patch)}</td>
+                      <td className={cn('px-4 py-3', COLUMN_CLASS.title)}>
+                        {renderTitleCell(patch)}
+                        {/* The Severity column is hidden below xl; keep the rating visible under the name. */}
+                        <span
+                          className={cn(
+                            'mt-1 inline-flex w-fit items-center rounded-full border px-2 py-0.5 text-[10px] font-medium xl:hidden',
+                            severityConfig[patch.severity].color
+                          )}
+                        >
+                          {t(/* i18n-dynamic */ severityConfig[patch.severity].labelKey)}
+                        </span>
+                      </td>
+                      <td className={cn('px-4 py-3', COLUMN_CLASS.severity)}>{renderSeverityBadge(patch)}</td>
+                      <td className={cn('px-4 py-3 text-muted-foreground', COLUMN_CLASS.source)}>{patch.source}</td>
+                      <td className={cn('px-4 py-3 text-muted-foreground', COLUMN_CLASS.os)}>{patch.os}</td>
+                      <td className={cn('px-4 py-3 text-muted-foreground', COLUMN_CLASS.releaseDate)}>{renderReleaseDate(patch)}</td>
                       <td className="px-4 py-3">{renderApprovalBadge(patch)}</td>
-                      {loadPatchDevices && <td className="px-4 py-3">{renderDevicesCell(patch)}</td>}
+                      {loadPatchDevices && <td className="hidden px-4 py-3 2xl:table-cell">{renderDevicesCell(patch)}</td>}
                       <td className="px-4 py-3">{renderRowActions(patch)}</td>
                     </tr>
                   );
