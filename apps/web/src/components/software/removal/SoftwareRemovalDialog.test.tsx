@@ -123,8 +123,10 @@ describe('SoftwareRemovalDialog', () => {
     expect(isBlocked()).toBe(true);
 
     answer(json({ error: 'Access to this organization denied' }, 403));
-    const error = await screen.findByTestId('software-removal-error');
-    expect(error.textContent).toContain('Access to this organization denied');
+    await screen.findByTestId('software-removal-error');
+    expect(screen.getByTestId('software-removal-error-message').textContent).toContain('Access to this organization denied');
+    // Said once, not repeated under the message.
+    expect(dialogText().split('Access to this organization denied')).toHaveLength(2);
     expect(isBlocked()).toBe(true);
 
     fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', [])])));
@@ -194,8 +196,27 @@ describe('SoftwareRemovalDialog', () => {
     renderDialog({ title: { name: 'Breeze Agent', vendor: null } });
     const refused = await screen.findByTestId('software-removal-protected');
     expect(refused.textContent).toContain('The Breeze agent and Breeze Assist cannot be removed from devices');
+    expect(dialogText().split('cannot be removed from devices')).toHaveLength(2);
     expect(isBlocked()).toBe(true);
+    expect(confirm()).toHaveTextContent('Remove from devices');
     expect(screen.queryByTestId('software-removal-empty')).toBeNull();
+  });
+
+  it('a protected title selected in the drawer says only the refusal', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', [], { skipped: { protected: 2 } })])));
+    renderDialog({ title: { name: 'Breeze Agent', vendor: null }, selection: { deviceIds: [dev(1), dev(2)], rows: [] } });
+    await screen.findByTestId('software-removal-protected');
+    expect(screen.queryByTestId('software-removal-not-in-run')).toBeNull();
+    expect(screen.queryByTestId('software-removal-preview')).toBeNull();
+  });
+
+  it('nothing to remove still says why devices were skipped', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', [], { skipped: { approved: 4 } })])));
+    renderDialog();
+    expect(await screen.findByTestId('software-removal-empty')).toBeInTheDocument();
+    expect(screen.getByTestId('software-removal-skip-approved').textContent).toMatch(/4/);
+    expect(screen.queryByTestId('software-removal-count')).toBeNull();
+    expect(isBlocked()).toBe(true);
   });
 
   it('asks for the typed count at 10 devices', async () => {

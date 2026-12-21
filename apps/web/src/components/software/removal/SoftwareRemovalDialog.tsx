@@ -17,7 +17,7 @@
  *   offers the removal.
  * - The organization the user saw is pinned for the preview and the remove.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   SOFTWARE_REMOVAL_SKIP_REASONS,
@@ -190,15 +190,29 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, o
     }
   };
 
-  let message: string;
+  // One line says where the dialog stands; the states that end here carry their testid on it.
+  let message: ReactNode;
   if (state.status === 'loading') message = t('policies:software.removal.loading');
   else if (state.status === 'error') {
-    message = state.reason
-      ? t('policies:software.removal.previewFailedWithReason', { reason: state.reason })
-      : t('policies:software.removal.previewFailed');
-  } else if (plan?.protectedTitle) message = t('errors:SOFTWARE_REMOVAL_PROTECTED_TITLE');
-  else if (count === 0) {
-    message = selection ? t('policies:software.removal.nothingSelected') : t('policies:software.removal.nothingToRemove');
+    message = (
+      <span data-testid="software-removal-error-message" className="text-destructive">
+        {state.reason
+          ? t('policies:software.removal.previewFailedWithReason', { reason: state.reason })
+          : t('policies:software.removal.previewFailed')}
+      </span>
+    );
+  } else if (plan?.protectedTitle) {
+    message = (
+      <span data-testid="software-removal-protected" className="text-destructive">
+        {t('errors:SOFTWARE_REMOVAL_PROTECTED_TITLE')}
+      </span>
+    );
+  } else if (count === 0) {
+    message = (
+      <span data-testid="software-removal-empty">
+        {selection ? t('policies:software.removal.nothingSelected') : t('policies:software.removal.nothingToRemove')}
+      </span>
+    );
   } else message = t('policies:software.removal.message', { count });
 
   const moreDevices = count - (plan?.samples.length ?? 0);
@@ -210,7 +224,7 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, o
       onConfirm={() => void handleConfirm()}
       title={t('policies:software.removal.dialogTitle', { name })}
       message={message}
-      confirmLabel={t('policies:software.removal.confirm', { count })}
+      confirmLabel={removable ? t('policies:software.removal.confirm', { count }) : t('policies:software.removal.action')}
       variant="destructive"
       isLoading={submitting}
       confirmDisabled={!removable || !typedCountMatches(count, typedCount)}
@@ -218,8 +232,7 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, o
       dialogTestId="software-removal-dialog"
     >
       {state.status === 'error' && (
-        <div data-testid="software-removal-error" className="space-y-2 text-sm">
-          <p className="text-destructive">{message}</p>
+        <div data-testid="software-removal-error" className="text-sm">
           <button
             type="button"
             onClick={retry}
@@ -230,15 +243,7 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, o
           </button>
         </div>
       )}
-      {plan?.protectedTitle && (
-        <p data-testid="software-removal-protected" className="text-sm text-destructive">
-          {t('errors:SOFTWARE_REMOVAL_PROTECTED_TITLE')}
-        </p>
-      )}
-      {plan && !plan.protectedTitle && count === 0 && (
-        <p data-testid="software-removal-empty" className="text-sm text-muted-foreground">{message}</p>
-      )}
-      {plan && (
+      {plan && !plan.protectedTitle && (
         <div data-testid="software-removal-preview" className="space-y-3 text-sm">
           {vendor && (
             <p className="text-muted-foreground">{t('policies:software.deviceDrawer.by', { vendor })}</p>
@@ -297,13 +302,13 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, o
             </p>
           )}
 
-          {plan.notInRun > 0 && (
+          {count > 0 && plan.notInRun > 0 && (
             <p data-testid="software-removal-not-in-run" className="text-muted-foreground">
               {t('policies:software.removal.notInRun', { count: plan.notInRun })}
             </p>
           )}
 
-          {plan.skipped.length > 0 && !plan.protectedTitle && (
+          {plan.skipped.length > 0 && (
             <div data-testid="software-removal-skipped">
               <p className="text-xs font-medium uppercase text-muted-foreground">
                 {t('policies:software.removal.skippedHeading')}
