@@ -64,7 +64,7 @@ export function removalHint(status: SoftwareRemovalTargetStatus | null, reason: 
   return HINT_PATTERNS.find(([, pattern]) => pattern.test(reason))?.[0] ?? null;
 }
 
-function hintLabel(hint: RemovalHint): string {
+export function hintLabel(hint: RemovalHint): string {
   switch (hint) {
     case 'noSilentUninstaller': return i18n.t('policies:software.removal.hints.noSilentUninstaller');
     case 'accessDenied': return i18n.t('policies:software.removal.hints.accessDenied');

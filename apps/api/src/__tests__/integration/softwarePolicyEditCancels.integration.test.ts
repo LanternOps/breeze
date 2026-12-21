@@ -375,6 +375,48 @@ describe('a cancelled automatic uninstall leaves its compliance row as no attemp
   });
 });
 
+/**
+ * #14794: the Software Policies violations list shows the last recorded reason
+ * beside a failed or given-up automatic uninstall, from the list answer itself
+ * (no request per row).
+ */
+describe('GET /software-policies/violations carries the last recorded remediation reason', () => {
+  it('the newest entry of remediation_errors, and null when there is none', async () => {
+    const f = await seedOrg({ rules: [{ name: TITLE, autoRemove: true }] });
+    const quietDevice = (await createDevice({ orgId: f.orgId, siteId: f.env.site.id })).id;
+    await getTestDb().insert(softwareComplianceStatus).values([
+      {
+        deviceId: f.deviceId,
+        policyId: f.policyId,
+        status: 'violation',
+        lastChecked: new Date(),
+        violations: [],
+        remediationStatus: 'gave_up',
+        uninstallRemediationAttempts: 5,
+        remediationErrors: [
+          { softwareName: TITLE, message: 'Access is denied', status: 'failed' },
+          { softwareName: TITLE, message: 'Example Toolbar has no QuietUninstallString; refusing to guess silent switches', status: 'failed' },
+        ],
+      },
+      { deviceId: quietDevice, policyId: f.policyId, status: 'violation', lastChecked: new Date(), violations: [], remediationStatus: 'none' },
+    ]);
+
+    const instance = new Hono();
+    instance.route('/software-policies', softwarePoliciesRoutes);
+    const res = await instance.request(`/software-policies/violations?policyId=${f.policyId}`, {
+      headers: { Authorization: `Bearer ${f.env.token}` },
+    });
+    expect(res.status, await res.clone().text()).toBe(200);
+    const body = await res.json() as { data: Array<{ device: { id: string }; compliance: Record<string, unknown> }> };
+    const byDevice = new Map(body.data.map((row) => [row.device.id, row.compliance]));
+    expect(byDevice.get(f.deviceId)?.lastRemediationError)
+      .toBe('Example Toolbar has no QuietUninstallString; refusing to guess silent switches');
+    expect(byDevice.get(quietDevice)?.lastRemediationError).toBeNull();
+    // The list answer does not carry the whole error history.
+    expect(byDevice.get(f.deviceId)).not.toHaveProperty('remediationErrors');
+  });
+});
+
 describe('the cancel runs in the save\'s transaction', () => {
   it('a cancel that fails rolls the save back with it: the rule keeps its flag and the uninstall stays queued', async () => {
     const f = await seedOrg({ rules: [{ name: TITLE, autoRemove: true }] });

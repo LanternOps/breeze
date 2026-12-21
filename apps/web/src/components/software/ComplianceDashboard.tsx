@@ -42,6 +42,7 @@ import {
 } from "../../lib/securityAgentCoverage";
 import { DeviceCell } from "../shared/list";
 import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
+import { hintLabel, removalHint } from "./removal/removalColumn";
 type Policy = {
   id: string;
   name: string;
@@ -105,6 +106,8 @@ type ViolationRow = {
       };
     }>;
     remediationStatus?: string;
+    // #14794: the newest stored reason (redacted agent message), projected by GET /violations.
+    lastRemediationError?: string | null;
     // Desired-state install remediation, projected by GET /violations (#5509).
     // Absent on a policy that was never armed.
     installRemediationStatus?: string;
@@ -143,6 +146,40 @@ function uninstallStatusLabel(status: string | undefined): string {
     default:
       return status;
   }
+}
+
+// #14794: the reason beside a failed or given-up automatic uninstall. A reason
+// the drawer's Removal column recognizes gets its translated hint (the same
+// mapping and keys); any other shows as stored. The full message is the title.
+function uninstallReason(
+  status: string | undefined,
+  message: string | null | undefined,
+): { text: string; full: string } | null {
+  if (status !== "failed" && status !== "gave_up") return null;
+  const full = message?.trim();
+  if (!full) return null;
+  const hint = removalHint("failed", full);
+  return { text: hint ? hintLabel(hint) : full, full };
+}
+
+/** One line, truncated; the full message on hover, and on keyboard focus the line unwraps. */
+function UninstallReason(props: {
+  deviceId: string;
+  status: string | undefined;
+  message: string | null | undefined;
+}) {
+  const reason = uninstallReason(props.status, props.message);
+  if (!reason) return null;
+  return (
+    <span
+      data-testid={`remediation-reason-${props.deviceId}`}
+      title={reason.full}
+      tabIndex={0}
+      className="block truncate rounded-sm focus-visible:whitespace-normal focus-visible:break-words focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {reason.text}
+    </span>
+  );
 }
 
 const installStatusBadgeStyles: Record<string, string> = {
@@ -1076,10 +1113,15 @@ export default function ComplianceDashboard({
                   </div>
                 )}
               </div>
-              <div className="text-xs text-muted-foreground">
+              <div className="min-w-0 max-w-full text-xs text-muted-foreground sm:max-w-xs">
                 {i18n.t("policies:software.complianceDashboard.remediation", {
                   value: uninstallStatusLabel(row.compliance.remediationStatus),
                 })}
+                <UninstallReason
+                  deviceId={row.device.id}
+                  status={row.compliance.remediationStatus}
+                  message={row.compliance.lastRemediationError}
+                />
               </div>
               {row.compliance.installRemediationStatus &&
                 row.compliance.installRemediationStatus !== "none" && (

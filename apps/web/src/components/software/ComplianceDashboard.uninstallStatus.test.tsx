@@ -65,3 +65,49 @@ describe('ComplianceDashboard: uninstall remediation status', () => {
     expect(screen.getByText('Remediation: something_new')).toBeInTheDocument();
   });
 });
+
+// #14794: the last recorded reason beside a failed or given-up automatic
+// uninstall, worded as the drawer's Removal column words it when it can be.
+describe('ComplianceDashboard: the reason beside a failed or given-up uninstall', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const NO_SILENT = 'Example App has no QuietUninstallString; refusing to guess silent switches';
+
+  it('gives a recognized reason its translated hint, with the stored message on hover', async () => {
+    serveViolations([{ type: 'unauthorized' }], { remediationStatus: 'gave_up', lastRemediationError: NO_SILENT });
+    render(<ComplianceDashboard />);
+    await waitFor(() => expect(screen.getByText('host-1')).toBeInTheDocument());
+
+    expect(screen.getByText('Remediation: Gave up after 5 attempts')).toBeInTheDocument();
+    const reason = screen.getByTestId('remediation-reason-d1');
+    expect(reason).toHaveTextContent('No silent uninstaller: remove it by hand or with a script');
+    expect(reason).toHaveAttribute('title', NO_SILENT);
+  });
+
+  it('shows an unrecognized reason as stored, truncated, the full text on hover and reachable by focus', async () => {
+    const message = 'MsiExec returned 1603: a fatal error occurred during the removal of the product';
+    serveViolations([{ type: 'unauthorized' }], { remediationStatus: 'failed', lastRemediationError: message });
+    render(<ComplianceDashboard />);
+    await waitFor(() => expect(screen.getByText('host-1')).toBeInTheDocument());
+
+    const reason = screen.getByTestId('remediation-reason-d1');
+    expect(reason).toHaveTextContent(message);
+    expect(reason).toHaveAttribute('title', message);
+    expect(reason).toHaveAttribute('tabindex', '0');
+    expect(reason.className).toContain('truncate');
+  });
+
+  it.each(['none', 'pending', 'completed'])('shows no reason beside %s', async (status) => {
+    serveViolations([{ type: 'unauthorized' }], { remediationStatus: status, lastRemediationError: NO_SILENT });
+    render(<ComplianceDashboard />);
+    await waitFor(() => expect(screen.getByText('host-1')).toBeInTheDocument());
+    expect(screen.queryByTestId('remediation-reason-d1')).not.toBeInTheDocument();
+  });
+
+  it('shows no reason when none was recorded', async () => {
+    serveViolations([{ type: 'unauthorized' }], { remediationStatus: 'gave_up', lastRemediationError: null });
+    render(<ComplianceDashboard />);
+    await waitFor(() => expect(screen.getByText('host-1')).toBeInTheDocument());
+    expect(screen.queryByTestId('remediation-reason-d1')).not.toBeInTheDocument();
+  });
+});
