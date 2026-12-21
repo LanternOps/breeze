@@ -1438,7 +1438,7 @@
     "devicesMatchingTheseConditionsWillAutomatically": "Geräte, die diese Bedingungen erfüllen, werden automatisch der Gruppe beitreten.",
     "manualDeviceAssignment": "Manuelle Gerätezuweisung",
     "selectDevicesThatShouldBelongTo": "Wählen Sie Geräte aus, die zu dieser Gruppe gehören sollen.",
-    "searchDevicesByHostnameOrTag": "Geräte nach Hostname oder Tag suchen",
+    "searchDevicesByHostnameOrTag": "Geräte nach Name, Hostname oder Tag suchen",
     "noDevicesMatchYourSearch": "Keine Geräte entsprechen Ihrer Suche.",
     "cancel": "Abbrechen",
     "creating": "Erstellen...",

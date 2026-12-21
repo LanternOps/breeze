@@ -1438,7 +1438,7 @@
     "devicesMatchingTheseConditionsWillAutomatically": "Bu koşullara uyan cihazlar otomatik olarak gruba katılacaktır.",
     "manualDeviceAssignment": "Manuel Cihaz Ataması",
     "selectDevicesThatShouldBelongTo": "Bu gruba ait olması gereken cihazları seçin.",
-    "searchDevicesByHostnameOrTag": "Cihazları ana bilgisayar adına veya etikete göre arayın",
+    "searchDevicesByHostnameOrTag": "Cihazları ad, ana bilgisayar adı veya etikete göre arayın",
     "noDevicesMatchYourSearch": "Aramanızla eşleşen cihaz yok.",
     "cancel": "İptal",
     "creating": "Oluşturuluyor...",
