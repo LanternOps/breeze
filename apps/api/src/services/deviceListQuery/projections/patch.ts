@@ -41,9 +41,10 @@
 import { sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DeviceListPatchProjection, DeviceListPatchProjectionArgs } from '@breeze/shared';
-import { devices, patchPolicies } from '../../../db/schema';
+import { devicePatches, devices, patches, patchPolicies } from '../../../db/schema';
 import { FilterValueError } from '../../filterEngine';
 import { bulkInstallableDeviceSql } from '../../patchBulkInstall';
+import { failedInstallAttemptPatchesSql } from '../../patchInstallAttemptSql';
 import { patchRingNotFound } from '../errors';
 import type { DeviceListArgsCheck, DeviceListProjection, DeviceListProjectionFilterField } from './index';
 import {
@@ -55,6 +56,7 @@ import {
   outstanding,
   patchRows,
   rowBucket,
+  rowScope,
   severity,
   staleImageRows,
   thirdPartySource,
@@ -81,18 +83,27 @@ const staleImageCount = (): SQL =>
 function lateral(args: DeviceListPatchProjectionArgs): SQL {
   const device = listedDevice();
   const count = (predicate: SQL) => sql`count(*) FILTER (WHERE ${predicate})::int`;
-  // Per row, each flag once: the attempt is read for outstanding rows only,
-  // and the approval only for outstanding rows whose attempt did not fail.
+  // The patches whose latest install attempt on this device failed, in one
+  // pass over the device's attempts (the rule the `failed` filter uses,
+  // `failedInstallAttemptPatchesSql`), joined to its rows: not one attempt
+  // lookup per outstanding row (#14489). Only outstanding rows count it. The approval is read only
+  // for outstanding rows whose attempt did not fail. OFFSET 0 keeps the
+  // planner from copying each flag into every expression that reads it.
   const flagged = sql`SELECT dp.patch_id, dp.status, dp.installed_at, dp.last_checked_at,
          ${outstanding()} AS outstanding,
          (CASE WHEN ${outstanding()} THEN ${severity()}::text END) AS severity,
          (CASE WHEN ${outstanding()} THEN ${osSource()} ELSE false END) AS os,
          (CASE WHEN ${outstanding()} THEN ${thirdPartySource()} ELSE false END) AS third_party,
-         (CASE WHEN ${outstanding()} THEN ${attemptFailed(device)} ELSE false END) AS failed
-    ${patchRows(args, device, true)}`;
+         (${outstanding()} AND failed_attempt.patch_id IS NOT NULL) AS failed
+    FROM ${devicePatches} dp
+    JOIN ${patches} p ON p.id = dp.patch_id
+    LEFT JOIN ${failedInstallAttemptPatchesSql(device.id, device.orgId, () => sql`true`)} failed_attempt ON failed_attempt.patch_id = dp.patch_id
+   WHERE ${rowScope(args, device)}
+  OFFSET 0`;
   const rows = sql`SELECT f.*,
          (CASE WHEN f.outstanding AND NOT f.failed THEN ${approved(args, device, sql`f.patch_id`)} ELSE false END) AS approved
-    FROM (${flagged}) f`;
+    FROM (${flagged}) f
+  OFFSET 0`;
   const staleImages = args.ringId ? sql`0` : staleImageCount();
   return sql`LEFT JOIN LATERAL (
     SELECT c.*,
