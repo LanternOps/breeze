@@ -1147,6 +1147,7 @@ huntressRoutes.get(
             // org: a link stored before the device left that org reads as none.
             deviceId: devices.id,
             deviceHostname: devices.hostname,
+            deviceDisplayName: devices.displayName,
             huntressIncidentId: huntressIncidents.huntressIncidentId,
             severity: huntressIncidents.severity,
             category: huntressIncidents.category,
