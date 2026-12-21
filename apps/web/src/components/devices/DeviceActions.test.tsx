@@ -413,16 +413,16 @@ describe('DeviceActions — maintenance is listed once, in More actions (#14316)
 
     await user.click(screen.getByTestId('device-actions-menu'));
     expect(await screen.findAllByRole('menuitem', { name: /maintenance/i })).toHaveLength(1);
-    expect(screen.getByRole('menuitem', { name: 'Enable maintenance' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Start maintenance' })).toBeInTheDocument();
   });
 
-  it('dispatches Enable maintenance from More actions to the reason/duration dialog', async () => {
+  it('dispatches Start maintenance from More actions to the reason/duration dialog', async () => {
     const user = userEvent.setup();
     const onAction = vi.fn();
     render(<DeviceActions device={onlineDevice} onAction={onAction} />);
 
     await user.click(screen.getByTestId('device-actions-menu'));
-    await user.click(await screen.findByRole('menuitem', { name: 'Enable maintenance' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Start maintenance' }));
 
     expect(onAction).toHaveBeenCalledWith(
       'maintenance',

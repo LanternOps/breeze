@@ -2837,7 +2837,7 @@
       "deviceOnline": "{{hostname}} is now online.",
       "inventoryRefreshRequested": "Inventory refresh requested for {{hostname}}. Fresh data in 1–2 minutes.",
       "maintenanceOff": "Maintenance Off",
-      "maintenanceOn": "Maintenance On",
+      "maintenanceOn": "Maintenance started",
       "multibootLinked": "Linked {{count}} devices as multi-boot profiles.",
       "networkSkipped_one": "1 network device skipped — this action applies to agent devices only.",
       "networkSkipped_other": "{{count}} network devices skipped — this action applies to agent devices only.",
@@ -3296,8 +3296,8 @@
     "title": "macOS Permissions"
   },
   "maintenanceModeDialog": {
-    "title": "Enter maintenance mode",
-    "titleMany": "Enter maintenance mode on {{deviceCount}} devices",
+    "title": "Start maintenance",
+    "titleMany": "Start maintenance on {{deviceCount}} devices",
     "description": "Records a maintenance window on {{hostname}} and notes who started it. Alerts, monitoring, patching, scripts and reboots continue as usual.",
     "descriptionMany": "Records a maintenance window on the selected devices and notes who started it. Alerts, monitoring, patching, scripts and reboots continue as usual.",
     "reasonLabel": "Reason",
@@ -5688,7 +5688,7 @@
       "sendMessage": "Send message",
       "runScript": "Run script",
       "deploySoftware": "Deploy software",
-      "maintenanceOn": "Enable maintenance",
+      "maintenanceOn": "Start maintenance",
       "maintenanceOff": "End maintenance",
       "moveSite": "Move to site",
       "addToGroup": "Add to group",

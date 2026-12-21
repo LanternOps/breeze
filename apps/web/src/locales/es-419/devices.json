@@ -2831,7 +2831,7 @@
       "deviceOnline": "{{hostname}} ya está en línea.",
       "inventoryRefreshRequested": "Se solicitó la actualización del inventario de {{hostname}}. Datos actualizados en 1–2 minutos.",
       "maintenanceOff": "Mantenimiento desactivado",
-      "maintenanceOn": "Mantenimiento activado",
+      "maintenanceOn": "Mantenimiento iniciado",
       "multibootLinked": "Se vincularon {{count}} dispositivos como perfiles de arranque múltiple.",
       "networkSkipped_one": "1 dispositivo de red omitido — esta acción solo aplica a dispositivos con agente.",
       "networkSkipped_other": "{{count}} dispositivos de red omitidos — esta acción solo aplica a dispositivos con agente.",
@@ -3296,8 +3296,8 @@
     "title": "Permisos macOS"
   },
   "maintenanceModeDialog": {
-    "title": "Activar el modo de mantenimiento",
-    "titleMany": "Activar el modo de mantenimiento en {{deviceCount}} dispositivos",
+    "title": "Iniciar mantenimiento",
+    "titleMany": "Iniciar mantenimiento en {{deviceCount}} dispositivos",
     "description": "Registra una ventana de mantenimiento en {{hostname}} y deja constancia de quién la inició. Las alertas, el monitoreo, los parches, los scripts y los reinicios continúan con normalidad.",
     "descriptionMany": "Registra una ventana de mantenimiento en los dispositivos seleccionados y deja constancia de quién la inició. Las alertas, el monitoreo, los parches, los scripts y los reinicios continúan con normalidad.",
     "reasonLabel": "Motivo",
@@ -5688,7 +5688,7 @@
       "sendMessage": "Enviar mensaje",
       "runScript": "Ejecutar script",
       "deploySoftware": "Implementar software",
-      "maintenanceOn": "Activar mantenimiento",
+      "maintenanceOn": "Iniciar mantenimiento",
       "maintenanceOff": "Finalizar mantenimiento",
       "moveSite": "Mover a sitio",
       "addToGroup": "Agregar al grupo",

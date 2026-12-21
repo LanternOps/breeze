@@ -2831,7 +2831,7 @@
       "deviceOnline": "{{hostname}} est maintenant en ligne.",
       "inventoryRefreshRequested": "Actualisation de l'inventaire demandée pour {{hostname}}. Données à jour dans 1–2 minutes.",
       "maintenanceOff": "Maintenance désactivée",
-      "maintenanceOn": "Maintenance en marche",
+      "maintenanceOn": "Maintenance démarrée",
       "multibootLinked": "{{count}} appareils liés comme profils à démarrage multiple.",
       "networkSkipped_one": "1 appareil réseau ignoré — cette action s’applique uniquement aux appareils avec agent.",
       "networkSkipped_other": "{{count}} appareils réseau ignorés — cette action s’applique uniquement aux appareils avec agent.",
@@ -3296,8 +3296,8 @@
     "title": "macOS Autorisations"
   },
   "maintenanceModeDialog": {
-    "title": "Activer le mode maintenance",
-    "titleMany": "Activer le mode maintenance sur {{deviceCount}} appareils",
+    "title": "Démarrer la maintenance",
+    "titleMany": "Démarrer la maintenance sur {{deviceCount}} appareils",
     "description": "Enregistre une fenêtre de maintenance sur {{hostname}} et indique qui l'a démarrée. Les alertes, la surveillance, les correctifs, les scripts et les redémarrages se poursuivent normalement.",
     "descriptionMany": "Enregistre une fenêtre de maintenance sur les appareils sélectionnés et indique qui l'a démarrée. Les alertes, la surveillance, les correctifs, les scripts et les redémarrages se poursuivent normalement.",
     "reasonLabel": "Motif",
@@ -5688,7 +5688,7 @@
       "sendMessage": "Envoyer un message",
       "runScript": "Exécuter un script",
       "deploySoftware": "Déployer un logiciel",
-      "maintenanceOn": "Activer la maintenance",
+      "maintenanceOn": "Démarrer la maintenance",
       "maintenanceOff": "Terminer la maintenance",
       "moveSite": "Déplacer vers un site",
       "addToGroup": "Ajouter au groupe",
