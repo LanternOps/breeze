@@ -32,6 +32,7 @@ import {
 import { ActionError, runAction } from '@/lib/runAction';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { formatNumber } from '@/lib/i18n/format';
+import { usePermissions } from '@/lib/permissions';
 import { fetchWithAuth } from '../../../stores/auth';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { showToast } from '../../shared/Toast';
@@ -141,11 +142,16 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, o
   const { state, retry } = useSoftwareRemovalPreview({ open: open && !!title, name, vendor, orgId });
   const [typedCount, setTypedCount] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [keepRemoving, setKeepRemoving] = useState(false);
+  const [keepRefused, setKeepRefused] = useState(false);
+  const { can } = usePermissions();
 
   // A count typed for one preview never arms the button for another.
   const selectionKey = selection ? selection.deviceIds.join(',') : '';
   useEffect(() => {
     setTypedCount('');
+    setKeepRemoving(false);
+    setKeepRefused(false);
   }, [open, name, vendor, orgId, selectionKey]);
 
   const preview = state.status === 'ready' ? state.preview : null;
@@ -155,21 +161,38 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, o
 
   const count = plan?.deviceIds.length ?? 0;
   const removable = !!plan && !plan.protectedTitle && count > 0;
+  // Keep removing arms the Default Blocklist rule for one pinned organization, so it needs exactly that.
+  const keepOrg = orgId && plan?.orgs.length === 1 ? preview?.orgs.find((o) => o.orgId === plan.orgs[0]!.orgId) : undefined;
+  const keepCoverage = keepOrg?.keepRemovingCoverage;
+  const keepOffered =
+    removable && !!keepOrg && !!keepCoverage && keepCoverage.governedByDefaultBlocklist > 0 &&
+    can('devices', 'write') && can('devices', 'execute');
+  const keepPosted = keepOffered && keepRemoving;
 
   const handleConfirm = async () => {
     if (!plan || !removable) return;
     const deviceIds = plan.deviceIds;
     const offline = plan.offline ?? 0;
     setSubmitting(true);
+    setKeepRefused(false);
     try {
       const result = await runAction<SoftwareRemovalRunResult>({
         request: () =>
           fetchWithAuth('/software-inventory/remove', {
             method: 'POST',
             orgIdOverride: orgId,
-            body: JSON.stringify({ name, ...(vendor ? { vendor } : {}), ...(orgId ? { orgId } : {}), deviceIds }),
+            body: JSON.stringify({ name, ...(vendor ? { vendor } : {}), ...(orgId ? { orgId } : {}), deviceIds, ...(keepPosted ? { keepRemoving: true } : {}) }),
           }),
         errorFallback: t('policies:software.removal.failed'),
+        friendly: (code) => {
+          switch (code) {
+            case 'ARM_REMOVE_EXECUTE_DENIED': return t('errors:ARM_REMOVE_EXECUTE_DENIED');
+            case 'KEEP_REMOVING_WOULD_ARM_LIST': return t('errors:KEEP_REMOVING_WOULD_ARM_LIST');
+            case 'KEEP_REMOVING_APPROVED': return t('errors:KEEP_REMOVING_APPROVED');
+            case 'SOFTWARE_POLICY_CHANGED': return t('policies:software.removal.keepRemovingListChanged');
+            default: return undefined;
+          }
+        },
       });
       const runs = Array.isArray(result?.runs) ? result.runs : [];
       const queued = runs.reduce((n, r) => n + (r.queued ?? 0), 0);
@@ -196,6 +219,10 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, o
       onClose();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
+      // The server arms the rule before queueing, so a refusal of keep removing
+      // means nothing was removed. The removal's own refusals (and MFA) are
+      // not about keep removing, so they do not suggest unticking it.
+      if (err instanceof ActionError && keepPosted && isKeepRemovingRefusal(err)) setKeepRefused(true);
       if (!(err instanceof ActionError)) {
         console.error('[SoftwareRemovalDialog] the removal failed', err);
         showToast({ type: 'error', message: t('policies:software.removal.failed') });
@@ -288,6 +315,7 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, o
                 total: formatNumber(preview.totalDevices),
                 max: formatNumber(count),
               })}
+              {keepOffered && ` ${t('policies:software.removal.cappedKeepRemoving')}`}
             </p>
           )}
 
@@ -350,6 +378,54 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, o
             </div>
           )}
 
+          {keepOffered && keepOrg && keepCoverage && (
+            <div className="space-y-1">
+              <label className="flex items-start gap-2">
+                <input
+                  type="checkbox"
+                  checked={keepRemoving}
+                  onChange={(e) => {
+                    setKeepRemoving(e.target.checked);
+                    setKeepRefused(false);
+                  }}
+                  disabled={submitting}
+                  data-testid="software-removal-keep-removing"
+                  className="mt-0.5 h-4 w-4"
+                />
+                <span>
+                  <span className="font-medium">{t('policies:software.removal.keepRemoving')}</span>
+                  <span className="block text-xs text-muted-foreground">{t('policies:software.removal.keepRemovingHelp')}</span>
+                </span>
+              </label>
+              {keepCoverage.governedByDefaultBlocklist < keepOrg.totalDevices && (
+                <p data-testid="software-removal-keep-partial" className="text-xs text-muted-foreground">
+                  {t('policies:software.removal.keepRemovingPartial', {
+                    count: keepOrg.totalDevices,
+                    governed: formatNumber(keepCoverage.governedByDefaultBlocklist),
+                  })}
+                  {keepCoverage.otherPolicies.length > 0 && (
+                    <span data-testid="software-removal-keep-other">
+                      {' '}
+                      {t('policies:software.removal.keepRemovingOtherPolicies', {
+                        policies: keepCoverage.otherPolicies.map((p) => p.name).join(', '),
+                      })}
+                    </span>
+                  )}
+                </p>
+              )}
+              {keepCoverage.autoUninstallAlreadyOn && (
+                <p data-testid="software-removal-keep-already-on" className="text-xs text-muted-foreground">
+                  {t('policies:software.removal.keepRemovingAlreadyOn')}
+                </p>
+              )}
+              {keepRefused && (
+                <p data-testid="software-removal-keep-refused" className="text-xs text-destructive">
+                  {t('policies:software.removal.keepRemovingRefused')}
+                </p>
+              )}
+            </div>
+          )}
+
           {removable && (
             <TypedCountConfirm
               count={count}
@@ -363,6 +439,16 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, o
       )}
     </ConfirmDialog>
   );
+}
+
+/**
+ * A 400/403/409 from the remove route that is not the removal's own refusal
+ * (its SOFTWARE_REMOVAL_* codes, or MFA): the keep-removing step refused, coded
+ * or as prose (devices.write missing, a site-restricted user).
+ */
+function isKeepRemovingRefusal(err: ActionError): boolean {
+  if (![400, 403, 409].includes(err.status)) return false;
+  return !(err.code?.startsWith('SOFTWARE_REMOVAL_') || err.code === 'MFA_REQUIRED');
 }
 
 type T = ReturnType<typeof useTranslation<['policies', 'common', 'errors']>>['t'];

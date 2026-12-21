@@ -9,6 +9,8 @@ import { fetchWithAuth } from "../../stores/auth";
 const softwareRuleSchema = z.object({
   name: z.string().min(1, "Software name is required").max(500),
   vendor: z.string().max(200).optional().or(z.literal("")),
+  // Blocklist only: uninstall the title wherever this list finds it (keep removing).
+  autoRemove: z.boolean().optional(),
   minVersion: z.string().max(100).optional().or(z.literal("")),
   maxVersion: z.string().max(100).optional().or(z.literal("")),
   reason: z.string().max(1000).optional().or(z.literal("")),
@@ -70,6 +72,9 @@ type PolicyFormProps = {
    *  not load it", not "this org has no catalog items" — the two must not look
    *  alike, or the authoring warning blames the operator for a broken feed. */
   catalogUnavailable?: boolean;
+  /** True when the person holds devices.execute, which turning on "Uninstall
+   *  when found" needs. UX only: the server re-checks. */
+  canArmRemoval?: boolean;
 };
 export default function PolicyForm({
   onSubmit,
@@ -81,6 +86,7 @@ export default function PolicyForm({
   policyId,
   catalogItems = [],
   catalogUnavailable = false,
+  canArmRemoval = false,
 }: PolicyFormProps) {
   useTranslation("policies");
   const {
@@ -382,6 +388,43 @@ export default function PolicyForm({
                       </option>
                     ))}
                   </select>
+                  {watchMode === "blocklist" && (
+                    <div className="sm:col-span-2 md:col-span-6">
+                      <label className="flex items-center gap-2 text-xs">
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 rounded border-border"
+                          data-testid={`policy-rule-auto-remove-${index}`}
+                          disabled={
+                            !canArmRemoval && !watchSoftware[index]?.autoRemove
+                          }
+                          aria-describedby={
+                            !canArmRemoval && !watchSoftware[index]?.autoRemove
+                              ? `policy-rule-auto-remove-reason-${index}`
+                              : undefined
+                          }
+                          {...register(`software.${index}.autoRemove`)}
+                        />
+                        <span>
+                          {i18n.t("policies:software.policyForm.autoRemove")}
+                          <span className="ml-1 text-muted-foreground">
+                            {i18n.t(
+                              "policies:software.policyForm.autoRemoveHelp",
+                            )}
+                          </span>
+                        </span>
+                      </label>
+                      {!canArmRemoval && !watchSoftware[index]?.autoRemove && (
+                        <p
+                          id={`policy-rule-auto-remove-reason-${index}`}
+                          data-testid={`policy-rule-auto-remove-reason-${index}`}
+                          className="text-xs text-muted-foreground"
+                        >
+                          {i18n.t("errors:ARM_REMOVE_EXECUTE_DENIED")}
+                        </p>
+                      )}
+                    </div>
+                  )}
                   {watchMode === "allowlist" && (
                     <label className="flex items-center gap-2 text-xs sm:col-span-2 md:col-span-6">
                       <input
