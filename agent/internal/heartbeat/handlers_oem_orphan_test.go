@@ -218,7 +218,7 @@ func TestTheOrphanWatchSurvivesAnUnreadableMarker(t *testing.T) {
 			}
 			// The read before each of these ticks sees the unreadable marker:
 			// it is restored only after both are taken.
-			for i := 0; i < 2; i++ {
+			for range 2 {
 				if !sendTick(t, tick, done) {
 					t.Fatal("the watch ended on an unreadable marker")
 				}
