@@ -808,6 +808,7 @@
     },
     "toasts": {
       "repairQueued": "Reinstall queued. The device will report the result.",
+      "latestQueued": "Latest version queued. The device will report the result.",
       "recheckQueued": "Re-check queued. The device will report the result.",
       "dismissed": "Dismissed."
     },

@@ -808,6 +808,7 @@
     },
     "toasts": {
       "repairQueued": "Réinstallation mise en file d'attente. L'appareil signalera le résultat.",
+      "latestQueued": "Dernière version mise en file d'attente. L'appareil signalera le résultat.",
       "recheckQueued": "Revérification mise en file d'attente. L'appareil signalera le résultat.",
       "dismissed": "Ignorée."
     },

@@ -89,6 +89,30 @@ describe('BrokenInstallBanner', () => {
     await waitFor(() => expect(api.repair).toHaveBeenCalledWith('d1', 'r1', 'latest'));
   });
 
+  // #14618: Install latest showed the Reinstall toast.
+  it('Install latest confirms the latest version was queued, not a reinstall', async () => {
+    api.repair.mockResolvedValue(ok());
+    render(<BrokenInstallBanner deviceId="d1" />);
+    fireEvent.click(await screen.findByTestId('broken-install-latest-r1'));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'success', message: 'Latest version queued. The device will report the result.' }),
+      ),
+    );
+    expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('Reinstall') }));
+  });
+
+  it('Reinstall confirms the reinstall was queued', async () => {
+    api.repair.mockResolvedValue(ok());
+    render(<BrokenInstallBanner deviceId="d1" />);
+    fireEvent.click(await screen.findByTestId('broken-install-reinstall-r1'));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'success', message: 'Reinstall queued. The device will report the result.' }),
+      ),
+    );
+  });
+
   it('hides Reinstall when the previous version is not known', async () => {
     api.list.mockResolvedValue([record({ fromVersion: null })]);
     render(<BrokenInstallBanner deviceId="d1" />);

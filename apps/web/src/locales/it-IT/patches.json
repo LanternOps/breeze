@@ -808,6 +808,7 @@
     },
     "toasts": {
       "repairQueued": "Reinstallazione in coda. Il dispositivo segnalerà il risultato.",
+      "latestQueued": "Ultima versione in coda. Il dispositivo segnalerà il risultato.",
       "recheckQueued": "Ricontrollo in coda. Il dispositivo segnalerà il risultato.",
       "dismissed": "Ignorato."
     },
