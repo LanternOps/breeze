@@ -10,11 +10,11 @@
 export function describeSoftwareRemovalImpact(input: Record<string, unknown>): string {
   const name = typeof input.softwareName === 'string' && input.softwareName.trim() ? `"${input.softwareName.trim()}"` : 'this application';
   const count = Array.isArray(input.deviceIds) ? new Set(input.deviceIds).size : 0;
-  const devices = count > 0 ? `the ${count} listed device${count === 1 ? '' : 's'}` : 'the listed devices';
+  const listed = count > 0 ? `the ${count} listed device${count === 1 ? '' : 's'}` : 'the listed devices';
   // Keep removing in the glossary's words (docs/agents/ui-coherence.md section 2).
   const keep = input.keepRemoving === true
     ? " Also turns on Keep removing: the application is added to the organization's Default Blocklist and is uninstalled"
       + ' from every device that list governs whenever it is found again, while enforcement is on.'
     : '';
-  return `Uninstalls ${name} from ${devices}, and from no other device. An uninstall cannot be undone.${keep}`;
+  return `Uninstalls ${name} from ${listed}, and from no other device. An uninstall cannot be undone.${keep}`;
 }

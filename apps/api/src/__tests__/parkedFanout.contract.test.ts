@@ -449,6 +449,7 @@ const EXEMPT: Record<string, string> = {
   'services/alertConditions/utils.ts': 'derived: per-device lookups keyed on a device handed in by a guarded sweep',
   'services/alertService.ts': 'derived: alert creation keyed on a device from guarded worker fan-out; auto-resolve only closes existing rows',
   'services/approvals/decideApprovalRequest.ts': 'request path: human approve/deny handler; device resolved from the approval\'s own intent/org scope',
+  'services/approvals/removalDeviceList.ts': 'derived: names the device ids an approval already pins, by id and pinned to the approval\'s org, for display; selects no targets',
   'services/automationActionResults.ts': 'derived: ledger keyed on devices seeded by the guarded automation dispatch',
   'services/backupCommandCredentials.ts': 'agent self-service: delivery-time refresh for a command the device fetches from its own queue; backup commands are never queued for a parked device',
   'services/backupJobCreation.ts': 'derived: job creation keyed on devices from the guarded backup scheduler',
