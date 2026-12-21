@@ -170,8 +170,9 @@ export default function DeploymentList({
       setDeployments(Array.isArray(payload?.data) ? payload.data : []);
       setTotal(Number(payload?.pagination?.total ?? 0));
     } catch (err) {
+      if (fleetView) console.error("[DeploymentList] fleet requests failed to load", err);
       setError(
-        err instanceof Error
+        !fleetView && err instanceof Error
           ? err.message
           : i18n.t("policies:software.deploymentList.failedToLoadDeployments"),
       );

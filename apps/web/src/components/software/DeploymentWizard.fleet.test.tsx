@@ -230,4 +230,50 @@ describe('DeploymentWizard fleet mode', () => {
     await waitFor(() => expect(screen.getByTestId('pick-groups')).toBeInTheDocument());
     expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
   });
+  it('sends a scheduled request with an ISO time', async () => {
+    h.create.mockResolvedValue(res({ requestId: REQUEST_ID, warnings: [], organizations: [{ orgId: 'o1', orgName: 'Acme', outcome: 'created', deploymentIds: ['d1'], deviceCount: 2 }] }, 201));
+    render(<DeploymentWizard />);
+    await toTargets();
+    fireEvent.click(screen.getByTestId('pick-groups'));
+    next();
+    fireEvent.click(screen.getByLabelText(/Schedule for Later/i));
+    fireEvent.change(document.querySelector('input[type="datetime-local"]') as HTMLInputElement, { target: { value: '2027-01-05T10:30' } });
+    next();
+    await screen.findByTestId('deployment-fleet-preview-org-o1');
+    fireEvent.click(screen.getByTestId('deployment-create-button'));
+    await screen.findByTestId('deployment-fleet-outcome');
+    const sent = h.create.mock.calls[0][1];
+    expect(sent.scheduleType).toBe('scheduled');
+    expect(sent.scheduledAt).toBe(new Date('2027-01-05T10:30').toISOString());
+  });
+
+  it('mints a new request id when the request changed after a failed attempt', async () => {
+    h.uuid.mockReturnValueOnce('id-one').mockReturnValueOnce('id-two');
+    h.create
+      .mockResolvedValueOnce(res({ error: 'Fleet deployments are unavailable right now.' }, 503))
+      .mockResolvedValueOnce(res({ requestId: 'id-two', warnings: [], organizations: [{ orgId: 'o1', orgName: 'Acme', outcome: 'created', deploymentIds: ['d1'], deviceCount: 2 }] }, 201));
+    render(<DeploymentWizard />);
+    await toReview();
+    await screen.findByTestId('deployment-fleet-preview-org-o1');
+    fireEvent.click(screen.getByTestId('deployment-create-button'));
+    await screen.findByText(/unavailable right now/i);
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.click(screen.getByTestId('force-reinstall-toggle').querySelector('input') as HTMLInputElement);
+    next();
+    await screen.findByTestId('deployment-fleet-preview-org-o1');
+    fireEvent.click(screen.getByTestId('deployment-create-button'));
+    await screen.findByTestId('deployment-fleet-outcome');
+    expect(h.create.mock.calls.map((c) => c[0])).toEqual(['id-one', 'id-two']);
+    expect(h.create.mock.calls[1][1].options).toEqual({ forceReinstall: true });
+  });
+
+  it('names the device count when the create itself is refused for size', async () => {
+    h.create.mockResolvedValue(res({ code: 'FLEET_DEPLOYMENT_TOO_MANY_DEVICES', error: 'too many', count: 900 }, 400));
+    render(<DeploymentWizard />);
+    await toReview();
+    await screen.findByTestId('deployment-fleet-preview-org-o1');
+    fireEvent.click(screen.getByTestId('deployment-create-button'));
+    expect(await screen.findByText(/900 devices/)).toBeInTheDocument();
+    expect(screen.queryByTestId('deployment-fleet-outcome')).not.toBeInTheDocument();
+  });
 });

@@ -94,13 +94,20 @@ export class FleetRequestError extends Error {
   code?: string;
   warnings: string[];
   count?: number;
-  constructor(message: string, status: number, extra: { code?: string; warnings?: string[]; count?: number } = {}) {
+  /** True when `message` is the API's own text; false for a developer string built here (a proxy error page, a bad shape). */
+  fromServer: boolean;
+  constructor(
+    message: string,
+    status: number,
+    extra: { code?: string; warnings?: string[]; count?: number; fromServer?: boolean } = {},
+  ) {
     super(message);
     this.name = 'FleetRequestError';
     this.status = status;
     this.code = extra.code;
     this.warnings = extra.warnings ?? [];
     this.count = extra.count;
+    this.fromServer = extra.fromServer ?? false;
   }
 }
 
@@ -130,6 +137,7 @@ export async function previewFleetRequest(body: FleetRequestBody): Promise<Fleet
       code: typeof data.code === 'string' ? data.code : undefined,
       warnings: stringList(data.warnings),
       count: typeof data.count === 'number' ? data.count : undefined,
+      fromServer: typeof data.error === 'string',
     });
   }
   if (!Array.isArray(data.organizations)) throw new FleetRequestError('fleet preview: malformed response', res.status);

@@ -28,7 +28,8 @@ export default function FleetRequestView({ requestId, onBack, onSelectDeployment
     try {
       const detail = await getFleetRequest(requestId);
       setState(detail ? { status: 'ready', detail } : { status: 'missing' });
-    } catch {
+    } catch (err) {
+      console.error('[FleetRequestView] fleet request failed to load', err);
       setState({ status: 'error' });
     }
   }, [requestId]);

@@ -789,9 +789,10 @@ export default function DeploymentWizard({
         const refused = err instanceof FleetRequestError ? err : null;
         setFleetPreview({
           status: "error",
-          message: refused
-            ? fleetErrorMessage(refused.code, { error: refused.message, count: refused.count }, refused.message)
-            : i18n.t("policies:software.fleetDeployment.review.failed"),
+          message:
+            refused && (refused.code || refused.fromServer)
+              ? fleetErrorMessage(refused.code, { error: refused.message, count: refused.count }, refused.message)
+              : i18n.t("policies:software.fleetDeployment.review.failed"),
           warnings: refused?.warnings ?? [],
         });
       },
@@ -853,7 +854,10 @@ export default function DeploymentWizard({
             ? err.message
             : i18n.t("policies:software.deploymentWizard.deploymentFailed");
       setError(message);
-      if (!(err instanceof ActionError) || err.status === 503) showToast({ message, type: "error" });
+      // runAction toasted every other failure; it was told to stay quiet for these.
+      if (!(err instanceof ActionError) || err.status === 503 || err.code === "FLEET_DEPLOYMENT_NOT_CREATED") {
+        showToast({ message, type: "error" });
+      }
     } finally {
       setDeploying(false);
     }

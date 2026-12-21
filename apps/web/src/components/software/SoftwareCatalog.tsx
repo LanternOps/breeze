@@ -158,7 +158,12 @@ function parseCatalogView(hash: string): CatalogView | undefined {
     if (id) return { tab: "deployments", deploymentId: id };
   }
   if (hash.startsWith("fleet-request=")) {
-    const id = decodeURIComponent(hash.slice("fleet-request=".length));
+    let id = "";
+    try {
+      id = decodeURIComponent(hash.slice("fleet-request=".length));
+    } catch {
+      // A pasted link with a stray "%": fall back to the default view.
+    }
     if (id) return { tab: "deployments", fleetRequestId: id };
   }
   return undefined;
