@@ -877,6 +877,8 @@ export default function PatchList({
                         {renderTitleCell(patch)}
                         {/* The Severity column is hidden below xl; keep the rating visible under the name. */}
                         <span
+                          title={patch.severitySource === 'derived' ? t('patchList.severity.derivedTooltip') : undefined}
+                          data-testid={`patch-row-${patch.id}-severity-chip`}
                           className={cn(
                             'mt-1 inline-flex w-fit items-center rounded-full border px-2 py-0.5 text-[10px] font-medium xl:hidden',
                             severityConfig[patch.severity].color

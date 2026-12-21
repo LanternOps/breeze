@@ -98,13 +98,17 @@ describe('PatchList name column keeps a readable width (#14316)', () => {
     const byLabel = (re: RegExp) => headers.find((h) => re.test(h.textContent ?? ''))!;
 
     expect(byLabel(/patch/i).className).toMatch(/min-w-\[/);
-    for (const re of [/source/i, /^os/i, /release/i]) {
+    for (const re of [/severity/i, /source/i, /^os/i, /release/i]) {
       expect(byLabel(re).className).toMatch(/\bhidden\b/);
     }
     const cells = within(bodyRows()[0]).getAllByRole('cell');
     expect(cells[1].className).toMatch(/min-w-\[/);
-    // source, os, release cells follow checkbox, title, severity
-    for (const i of [3, 4, 5]) expect(cells[i].className).toMatch(/\bhidden\b/);
+    // severity, source, os, release cells follow checkbox and title
+    for (const i of [2, 3, 4, 5]) expect(cells[i].className).toMatch(/\bhidden\b/);
+    // the rating stays visible under the name when the column is hidden
+    const chip = screen.getAllByTestId('patch-row-11111111-1111-1111-1111-111111111111-severity-chip')[0];
+    expect(chip.className).toMatch(/xl:hidden/);
+    expect(chip).toHaveTextContent(/important/i);
   });
 });
 
