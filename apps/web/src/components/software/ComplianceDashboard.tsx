@@ -1113,7 +1113,7 @@ export default function ComplianceDashboard({
                   </div>
                 )}
               </div>
-              <div className="min-w-0 max-w-full text-xs text-muted-foreground sm:max-w-xs">
+              <div className="min-w-0 max-w-full text-xs text-muted-foreground sm:max-w-[16rem] xl:max-w-xs">
                 {i18n.t("policies:software.complianceDashboard.remediation", {
                   value: uninstallStatusLabel(row.compliance.remediationStatus),
                 })}
