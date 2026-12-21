@@ -91,24 +91,32 @@ describe('PatchList CVE chips', () => {
 });
 
 describe('PatchList name column keeps a readable width (#14316)', () => {
-  it('gives the name column a minimum width and hides secondary columns on narrow screens', () => {
-    render(<PatchList patches={[makePatch()]} />);
+  it('keeps severity, release and devices as columns at laptop width and hides only source and OS', () => {
+    render(<PatchList patches={[makePatch({ outstandingDeviceCount: 3 })]} loadPatchDevices={async () => ({ devices: [], total: 0 })} />);
     const desktop = within(screen.getByTestId('responsive-table-desktop'));
     const headers = desktop.getAllByRole('columnheader');
     const byLabel = (re: RegExp) => headers.find((h) => re.test(h.textContent ?? ''))!;
 
     expect(byLabel(/patch/i).className).toMatch(/min-w-\[/);
-    for (const re of [/severity/i, /source/i, /^os/i, /release/i]) {
-      expect(byLabel(re).className).toMatch(/\bhidden\b/);
+    // hidden only below 2xl (1536px)
+    for (const re of [/source/i, /^os/i]) {
+      expect(byLabel(re).className).toMatch(/\bhidden\b.*2xl:table-cell/);
     }
-    const cells = within(bodyRows()[0]).getAllByRole('cell');
-    expect(cells[1].className).toMatch(/min-w-\[/);
-    // severity, source, os, release cells follow checkbox and title
-    for (const i of [2, 3, 4, 5]) expect(cells[i].className).toMatch(/\bhidden\b/);
-    // the rating stays visible under the name when the column is hidden
-    const chip = screen.getAllByTestId('patch-row-11111111-1111-1111-1111-111111111111-severity-chip')[0];
-    expect(chip.className).toMatch(/xl:hidden/);
-    expect(chip).toHaveTextContent(/important/i);
+    // visible as columns at 1440: either never hidden, or hidden only below a breakpoint at or under 1440px
+    for (const re of [/severity/i, /release/i, /devices/i]) {
+      expect(byLabel(re).className).toMatch(/min-\[1400px\]:table-cell/);
+      expect(byLabel(re).className).not.toMatch(/2xl:table-cell|xl:table-cell/);
+    }
+  });
+
+  it('keeps the hidden fields reachable under the name', () => {
+    const id = '11111111-1111-1111-1111-111111111111';
+    render(<PatchList patches={[makePatch({ id, outstandingDeviceCount: 3 })]} loadPatchDevices={async () => ({ devices: [], total: 0 })} />);
+    const meta = screen.getAllByTestId(`patch-row-${id}-meta`)[0];
+    expect(meta).toHaveTextContent(/third_party/i);
+    expect(meta).toHaveTextContent(/windows/i);
+    expect(meta).toHaveTextContent(/3 devices/i);
+    expect(screen.getAllByTestId(`patch-row-${id}-severity-chip`)[0].className).toMatch(/min-\[1400px\]:hidden/);
   });
 });
 
