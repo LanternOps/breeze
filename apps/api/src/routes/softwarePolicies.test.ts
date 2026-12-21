@@ -21,6 +21,7 @@ vi.mock('../db/schema', () => ({
     orgId: 'devices.orgId',
     siteId: 'devices.siteId',
     hostname: 'devices.hostname',
+    displayName: 'devices.displayName',
     status: 'devices.status',
     osType: 'devices.osType',
   },
@@ -808,6 +809,22 @@ describe('GET /violations — site scope', () => {
     expect(rendered).toContain('devices.siteId');
     expect(rendered).toContain(SITE_ALLOWED);
     expect(rendered).not.toContain(SITE_DENIED);
+  });
+
+  it('selects the device display name next to the hostname from the joined devices row (#14589)', async () => {
+    mockViolationsSelect([
+      { device: { id: DEVICE_ALLOWED, hostname: 'allowed-device', displayName: 'Front desk' }, compliance: { id: 'compliance-1' } },
+    ], []);
+
+    const res = await app.request('/software-policies/violations', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token' },
+    });
+
+    expect(res.status).toBe(200);
+    const fields = vi.mocked(db.select).mock.calls.at(-1)![0] as { device: Record<string, unknown> };
+    expect(fields.device.hostname).toBe('devices.hostname');
+    expect(fields.device.displayName).toBe('devices.displayName');
   });
 
   it('keeps unrestricted violation reads unchanged with no site predicate', async () => {

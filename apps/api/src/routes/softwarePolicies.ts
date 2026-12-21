@@ -503,6 +503,7 @@ softwarePoliciesRoutes.get(
         device: {
           id: devices.id,
           hostname: devices.hostname,
+          displayName: devices.displayName,
           status: devices.status,
           osType: devices.osType,
         },
