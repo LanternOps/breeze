@@ -1,4 +1,3 @@
-import { clearBackupWriterPhase } from '../../services/backupWriterPhase';
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { eq, and, gte, lte, sql, inArray } from 'drizzle-orm';
@@ -7,10 +6,9 @@ import { backupJobs, backupConfigs, devices } from '../../db/schema';
 import { requireMfa, requirePermission, requireScope, withAuthDbAccessContext } from '../../middleware/auth';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { createManualBackupJobIfIdle, deviceHelperQueues } from '../../services/backupJobCreation';
-import { removeQueuedBackupDispatch } from '../../jobs/backupEnqueue';
 import { recordBackupDispatchFailure } from '../../services/backupMetrics';
 import { resolveBackupConfigForDevice, resolveAllBackupAssignedDevices } from '../../services/featureConfigResolver';
-import { queueBackupStopCommand } from '../../services/commandQueue';
+import { BACKUP_JOB_STOP_NOT_SENT_WARNING, cancelBackupJob } from '../../services/backupJobCancel';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import { backupJobColumns, backupJobWarning, loadJobResumedAt, loadJobWriterWaits, resolveScopedOrgId } from './helpers';
 import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
@@ -32,16 +30,6 @@ export const jobsRoutes = new Hono();
 function canAccessDeviceSite(device: { siteId?: string | null }, permissions: UserPermissions | undefined): boolean {
   if (!permissions?.allowedSiteIds) return true;
   return typeof device.siteId === 'string' && canAccessSite(permissions, device.siteId);
-}
-
-async function canAccessDeviceIdSite(orgId: string, deviceId: string, permissions: UserPermissions | undefined): Promise<boolean> {
-  if (!permissions?.allowedSiteIds) return true;
-  const [device] = await db
-    .select({ siteId: devices.siteId })
-    .from(devices)
-    .where(and(eq(devices.id, deviceId), eq(devices.orgId, orgId)))
-    .limit(1);
-  return Boolean(device && canAccessDeviceSite(device, permissions));
 }
 
 async function resolveSiteAllowedDeviceIds(orgId: string, perms: UserPermissions | undefined): Promise<string[] | null> {
@@ -695,86 +683,23 @@ jobsRoutes.post(
   }
 
   const jobId = c.req.valid('param').id;
-  const [current] = await db
-    .select()
-    .from(backupJobs)
-    .where(and(eq(backupJobs.id, jobId), eq(backupJobs.orgId, orgId)))
-    .limit(1);
-
-  if (!current) {
-    return c.json({ error: 'Job not found' }, 404);
-  }
-  if (!(await canAccessDeviceIdSite(orgId, current.deviceId, c.get('permissions') as UserPermissions | undefined))) {
-    return c.json({ error: 'Access to this site denied' }, 403);
-  }
-
-  if (current.status !== 'running' && current.status !== 'pending') {
-    return c.json({ error: 'Job is not cancelable' }, 409);
-  }
-
-  const now = new Date();
-  const [row] = await db
-    .update(backupJobs)
-    .set({
-      status: 'cancelled',
-      completedAt: now,
-      updatedAt: now,
-      errorLog: 'Cancelled by user',
-      seedResult: clearBackupWriterPhase(),
-    })
-    .where(and(
-      eq(backupJobs.id, jobId),
-      inArray(backupJobs.status, ['pending', 'running'])
-    ))
-    .returning();
-
-  if (!row) {
-    return c.json({ error: 'Job is not cancelable' }, 409);
-  }
-
-  let dispatchRemoved = false;
-  try {
-    dispatchRemoved = await removeQueuedBackupDispatch(row.id);
-  } catch (err) {
-    console.warn(`[BackupJobs] Failed to remove queued dispatch for job ${row.id}:`, err);
-  }
-
-  // A job still waiting for its device was never sent (#11013): there is nothing
-  // to stop, and a pre-queue helper would apply the stop to the whole device.
-  // Read off the row the cancel itself settled, not `current`: a catch-up claim
-  // between that read and the cancel clears the window and sends the backup.
-  const neverSent = current.status === 'pending' && row.catchUpUntil != null;
-  let stopQueued = false;
-  if (current.status === 'running' || (current.status === 'pending' && !dispatchRemoved && !neverSent)) {
-    try {
-      const { error } = await queueBackupStopCommand(row.deviceId, {
-        userId: auth?.user?.id ?? undefined,
-        jobId: row.id,
-      });
-      stopQueued = !error;
-      if (error) {
-        console.warn(`[BackupJobs] Failed to queue backup_stop for job ${row.id}: ${error}`);
-      }
-    } catch (err) {
-      console.warn(`[BackupJobs] Failed to queue backup_stop for job ${row.id}:`, err);
-    }
-  }
-
-  writeRouteAudit(c, {
+  const outcome = await cancelBackupJob({
     orgId,
-    action: 'backup.job.cancel',
-    resourceType: 'backup_job',
-    resourceId: row.id,
-    details: {
-      deviceId: row.deviceId,
-      dispatchRemoved,
-      stopQueued,
-    },
+    jobId,
+    permissions: c.get('permissions') as UserPermissions | undefined,
+    userId: auth?.user?.id,
+    audit: (event) => writeRouteAudit(c, event),
   });
 
-  const response = toJobResponse(row);
-  if (current.status === 'running' && !stopQueued) {
-    return c.json({ ...response, warning: 'Job marked as cancelled but the stop signal could not be delivered to the agent. The backup may still be running on the device.' });
+  if (!outcome.ok) {
+    if (outcome.reason === 'not_found') return c.json({ error: 'Job not found' }, 404);
+    if (outcome.reason === 'site_denied') return c.json({ error: 'Access to this site denied' }, 403);
+    return c.json({ error: 'Job is not cancelable' }, 409);
+  }
+
+  const response = toJobResponse(outcome.row);
+  if (!outcome.alreadyCancelled && outcome.stopSignalNotSent) {
+    return c.json({ ...response, warning: BACKUP_JOB_STOP_NOT_SENT_WARNING });
   }
   return c.json(response);
 });

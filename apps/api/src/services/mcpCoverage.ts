@@ -423,6 +423,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'backup/health.ts': { tools: ['get_backup_health'] },
   'backup/hyperv.ts': { tools: ['query_hyperv_vms', 'get_hyperv_vm_details', 'manage_hyperv_vm', 'trigger_hyperv_backup', 'restore_hyperv_vm', 'manage_hyperv_checkpoints'] },
   'backup/jobs.ts': { tools: ['query_backups', 'trigger_backup'] },
+  'backup/jobsBulk.ts': { exempt: 'human_only_bulk_destructive', note: 'Bulk cancel of queued and running backup jobs (#7947 W8a); the single-job cancel (backup/jobs.ts) has no tool either.' },
   'backup/mssql.ts': { tools: ['query_mssql_instances', 'get_mssql_backup_status', 'trigger_mssql_backup', 'restore_mssql_database', 'verify_mssql_backup'] },
   'backup/profiles.ts': { tools: ['manage_backup_profiles'] },
   // #6008 W01 — the external backup-provider (Cove) admin surface; see

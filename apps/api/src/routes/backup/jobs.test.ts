@@ -154,6 +154,7 @@ vi.mock('../../services/backupMetrics', () => ({
 import { createManualBackupJobIfIdle } from '../../services/backupJobCreation';
 import { resolveAllBackupAssignedDevices, resolveBackupConfigForDevice } from '../../services/featureConfigResolver';
 import { jobsRoutes } from './jobs';
+import { writeRouteAudit } from '../../services/auditEvents';
 import { tenantReads, tenantStateByDevice } from '../../__tests__/tenantWorkFixture';
 
 const JOB_ID = '33333333-3333-4333-8333-333333333333';
@@ -208,6 +209,93 @@ describe('backup jobs routes', () => {
       await next();
     });
     app.route('/', jobsRoutes);
+  });
+
+  // #7947 W8a moved the cancel body into services/backupJobCancel.ts; the row
+  // route keeps its responses.
+  describe('POST /jobs/:id/cancel responses', () => {
+    const job = (status: string) => ({
+      id: JOB_ID,
+      orgId: 'org-a',
+      deviceId: 'device-1',
+      status,
+      catchUpUntil: null,
+      createdAt: new Date('2026-11-04T05:00:00Z'),
+      updatedAt: new Date('2026-11-04T05:00:00Z'),
+    });
+    const wireUpdate = (rows: unknown[]) => {
+      updateMock.mockReturnValue({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue(rows) }),
+        }),
+      } as any);
+    };
+
+    it('404 for a job not in the organization', async () => {
+      selectMock.mockReturnValueOnce(makeSelectChain([]));
+      const res = await app.request(`/jobs/${JOB_ID}/cancel`, { method: 'POST' });
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ error: 'Job not found' });
+      expect(updateMock).not.toHaveBeenCalled();
+    });
+
+    it('403 when the device is in a site the user cannot reach', async () => {
+      permissionsState = { allowedSiteIds: [SITE_A] };
+      selectMock
+        .mockReturnValueOnce(makeSelectChain([job('running')]))
+        .mockReturnValueOnce(makeSelectChain([{ siteId: SITE_B }]));
+      const res = await app.request(`/jobs/${JOB_ID}/cancel`, { method: 'POST' });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: 'Access to this site denied' });
+      expect(updateMock).not.toHaveBeenCalled();
+    });
+
+    it.each(['completed', 'cancelled'])('409 for a %s job', async (status) => {
+      selectMock.mockReturnValueOnce(makeSelectChain([job(status)]));
+      const res = await app.request(`/jobs/${JOB_ID}/cancel`, { method: 'POST' });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: 'Job is not cancelable' });
+      expect(updateMock).not.toHaveBeenCalled();
+    });
+
+    it('409 when the job finished between the read and the update', async () => {
+      selectMock.mockReturnValueOnce(makeSelectChain([job('running')]));
+      wireUpdate([]);
+      const res = await app.request(`/jobs/${JOB_ID}/cancel`, { method: 'POST' });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: 'Job is not cancelable' });
+    });
+
+    it('200 with the warning when a running job\'s stop signal was not delivered, and audits the cancel', async () => {
+      selectMock.mockReturnValueOnce(makeSelectChain([job('running')]));
+      wireUpdate([{ ...job('cancelled') }]);
+      removeQueuedBackupDispatchMock.mockResolvedValue(false);
+      queueBackupStopCommandMock.mockResolvedValue({ error: 'Backup stop could not be dispatched immediately' });
+      const res = await app.request(`/jobs/${JOB_ID}/cancel`, { method: 'POST' });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({
+        id: JOB_ID,
+        status: 'cancelled',
+        warning: 'Job marked as cancelled but the stop signal could not be delivered to the agent. The backup may still be running on the device.',
+      });
+      expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), {
+        orgId: 'org-a',
+        action: 'backup.job.cancel',
+        resourceType: 'backup_job',
+        resourceId: JOB_ID,
+        details: { deviceId: 'device-1', dispatchRemoved: false, stopQueued: false },
+      });
+    });
+
+    it('200 with no warning when the stop signal was delivered', async () => {
+      selectMock.mockReturnValueOnce(makeSelectChain([job('running')]));
+      wireUpdate([{ ...job('cancelled') }]);
+      removeQueuedBackupDispatchMock.mockResolvedValue(false);
+      queueBackupStopCommandMock.mockResolvedValue({});
+      const res = await app.request(`/jobs/${JOB_ID}/cancel`, { method: 'POST' });
+      expect(res.status).toBe(200);
+      expect(await res.json()).not.toHaveProperty('warning');
+    });
   });
 
   describe('POST /jobs/:id/cancel of a job waiting for its device (#11013)', () => {

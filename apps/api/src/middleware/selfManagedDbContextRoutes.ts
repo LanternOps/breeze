@@ -505,6 +505,13 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // commits — the same shape as the #6849 patch-job route.
   { method: 'POST', pattern: /^\/api\/v1\/backup\/jobs\/run\/[^/]+\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/backup\/jobs\/run-all\/?$/ },
+  // #7947 W8a bulk cancel — same connection-hold reason as devices/bulk/site.
+  // runBulkItems cancels each job (status-guarded UPDATE, then the queued
+  // dispatch removal and the stop command) in its own short caller-scoped
+  // transaction, up to BACKUP_JOB_BULK_MAX. Under the ambient request
+  // transaction one pooled connection would sit idle-in-transaction for the
+  // whole batch (#1105). The handler reads nothing outside those transactions.
+  { method: 'POST', pattern: /^\/api\/v1\/backup\/jobs\/bulk\/?$/ },
   // On-demand MSSQL / Hyper-V backups. Each creates a backup_jobs row and
   // dispatches a backup write whose storage access is resolved at delivery,
   // on the delivery path's own connection: a helper that reports brokered

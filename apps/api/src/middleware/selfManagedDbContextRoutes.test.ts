@@ -278,6 +278,11 @@ describe('isSelfManagedDbContextRoute', () => {
     ['POST', '/api/v1/backup/jobs/run-all'],
     ['POST', '/api/v1/backup/jobs/run-all/'],
     ['post', '/api/v1/backup/jobs/run-all'], // method is case-insensitive
+    // #7947 W8a — bulk cancel: one short transaction per job (runBulkItems),
+    // each of which may send a stop command; the batch must not pin a pooled
+    // connection idle-in-transaction for up to 200 jobs.
+    ['POST', '/api/v1/backup/jobs/bulk'],
+    ['POST', '/api/v1/backup/jobs/bulk/'],
     // On-demand MSSQL / Hyper-V backups create a backup_jobs row and dispatch
     // a backup write whose write session is minted at delivery, on another
     // connection, only for a job that connection can see — so the row must
@@ -309,6 +314,8 @@ describe('isSelfManagedDbContextRoute', () => {
     ['POST', '/api/v1/devices/device-1/patches/install', 'the device install keeps the ambient tx'],
     ['GET', '/api/v1/backup/jobs/run-all/preview', 'read-only preview keeps the ambient tx'],
     ['POST', '/api/v1/backup/jobs/job-1/cancel', 'cancel enqueues nothing'],
+    ['GET', '/api/v1/backup/jobs/bulk', 'only the POST is the bulk cancel'],
+    ['POST', '/api/v1/backup/jobs/bulk/extra', 'deeper path is not the bulk route'],
     ['POST', '/api/v1/backup/jobs/run/device-1/extra', 'deeper path is not the run route'],
     ['POST', '/api/v1/backup/mssql/restore', 'restore sibling keeps the ambient tx'],
     ['POST', '/api/v1/backup/hyperv/restore', 'restore sibling keeps the ambient tx'],
