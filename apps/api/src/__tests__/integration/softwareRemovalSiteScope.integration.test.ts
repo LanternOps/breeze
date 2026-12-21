@@ -135,10 +135,43 @@ describe('the removal routes under a site (#14786)', () => {
     expect(own.status).toBe(200);
     expect(new Set(((await own.json()) as SoftwareRemovalPreview).orgs[0]!.deviceIds)).toEqual(new Set([f.ids.a1, f.ids.a2]));
 
-    // A site of another organization in the request's organization is refused, not read as the other organization.
-    const mismatched = await call(f.env, '/remove/preview', { orgId: f.orgId, name: f.title, siteId: f.foreignSite });
-    expect([403, 404]).toContain(mismatched.status);
     expect(await runCount(f.orgId)).toBe(0);
+  });
+
+  it('a caller limited to site A gets site A\'s summary under site A', async () => {
+    const f = await seed();
+    const started = await call(f.env, '/remove', { orgId: f.orgId, name: f.title, deviceIds: [f.ids.a1, f.ids.b1] });
+    expect(started.status, await started.clone().text()).toBe(200);
+    await setSiteCeiling(f.env, [f.siteA]);
+    const res = await call(f.env, '/removals/summary', { siteId: f.siteA, titles: [{ name: f.title }] });
+    expect(res.status, await res.clone().text()).toBe(200);
+    const data = ((await res.json()) as { data: SoftwareRemovalSummary }).data[softwareRemovalTitleKey(f.title, null)]!;
+    expect(data.counts).toEqual({ queued: 1 });
+    expect(data.activeRunIds).toEqual([]);
+  });
+
+  it('a partner caller naming one organization and a site of another is refused with 404, not read in either', async () => {
+    const sfx = randomUUID().slice(0, 8);
+    const env = await setupTestEnvironment({ scope: 'partner', rolePermissions: permissions, sessionWithSecondFactor: true });
+    const second = (await createOrganization({ partnerId: env.partner.id, name: `Second ${sfx}` }))!;
+    const secondSite = (await createSite({ orgId: second.id })).id;
+    const title = `Partner App ${sfx}`;
+    const d = await device(second.id, secondSite, `partner-${sfx}`);
+    await install(second.id, [d], title);
+
+    for (const [path, extra] of [
+      ['/remove/preview', { name: title }],
+      ['/remove', { name: title, deviceIds: [d] }],
+      ['/removals/summary', { titles: [{ name: title }] }],
+    ] as const) {
+      const res = await call(env, path, { ...extra, orgId: env.organization.id, siteId: secondSite });
+      expect(res.status, path).toBe(404);
+      expect(await res.json(), path).toMatchObject({ code: 'SOFTWARE_REMOVAL_SITE_NOT_FOUND' });
+    }
+    // Without the organization the site picks its own.
+    const own = await (await call(env, '/remove/preview', { name: title, siteId: secondSite })).json() as SoftwareRemovalPreview;
+    expect(own.orgs.map((o) => [o.orgId, o.deviceIds])).toEqual([[second.id, [d]]]);
+    expect(await runCount(second.id)).toBe(0);
   });
 
   it('remove under a site refuses a posted device of another site and writes nothing; one of the site runs', async () => {

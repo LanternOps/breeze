@@ -168,6 +168,17 @@ describe('buildRemovalPreview keep-removing coverage', () => {
     });
   });
 
+  it('an empty site list previews no device and counts every posted id as outside the caller\'s sites', async () => {
+    const preview = await buildRemovalPreview({
+      scope: { orgCondition: undefined, allowedSiteIds: [], orgWideGovernance: false },
+      title,
+      orgId: ORG_A,
+      deviceIds: ['a', 'b', 'c'],
+    });
+    expect(preview).toEqual({ orgs: [], totalDevices: 0, capped: false, selection: { skipped: { outside_sites: 3 }, dropped: 0 } });
+    expect(mocks.loadRemovalCandidates).not.toHaveBeenCalled();
+  });
+
   it('a caller limited to exact devices gets no keepRemovingCoverage: /keep-removing refuses that caller too', async () => {
     mocks.dbRows = [[{ id: ORG_A, name: 'Org A' }], [{ id: 'policy-1', remediationOptions: {} }]];
     const preview = await buildRemovalPreview({

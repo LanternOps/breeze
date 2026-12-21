@@ -48,7 +48,11 @@ const SUMMARY_POLL_MS = 15_000;
  * happens to equal the last one.
  */
 function useRemovalSummary(name: string, vendor: string | null, orgId: string | null, siteId: string | null, reloadKey: number) {
-  const [summary, setSummary] = useState<SoftwareRemovalTitleSummary | null>(null);
+  // Each answer names the title, organization and site it was read for, so another site's
+  // (or a refused read's) counts and runs are never shown for the one now in view.
+  const scopeKey = JSON.stringify([name, vendor, orgId, siteId]);
+  const [answer, setAnswer] = useState<{ key: string; summary: SoftwareRemovalTitleSummary | null } | null>(null);
+  const summary = answer?.key === scopeKey ? answer.summary : null;
   const [failed, setFailed] = useState(false);
   const [reads, setReads] = useState(0);
   const [poll, setPoll] = useState(0);
@@ -72,7 +76,7 @@ function useRemovalSummary(name: string, vendor: string | null, orgId: string | 
           setFailed(true);
           return;
         }
-        setSummary(body.data[softwareRemovalTitleKey(name, vendor)] ?? null);
+        setAnswer({ key: scopeKey, summary: body.data[softwareRemovalTitleKey(name, vendor)] ?? null });
         setFailed(false);
         setReads((n) => n + 1);
       } catch (err) {
@@ -84,7 +88,7 @@ function useRemovalSummary(name: string, vendor: string | null, orgId: string | 
     return () => {
       cancelled = true;
     };
-  }, [name, vendor, orgId, siteId, reloadKey, poll]);
+  }, [name, vendor, orgId, siteId, scopeKey, reloadKey, poll]);
 
   const active = (summary?.activeRunIds.length ?? 0) > 0 || failed;
   useEffect(() => {
@@ -154,6 +158,11 @@ export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId,
     if (seenProgress.current === null) seenProgress.current = progress;
     else if (seenProgress.current !== progress) setProgressMoved(true);
   }, [progress, summaryReads]);
+  // Another organization or site starts the progress over: its first answer is not a move.
+  useEffect(() => {
+    seenProgress.current = null;
+    setProgressMoved(false);
+  }, [currentOrgId, siteId]);
   const reload = useCallback(() => {
     seenProgress.current = null;
     setProgressMoved(false);

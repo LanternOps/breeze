@@ -397,6 +397,27 @@ describe('ApplicationDevicesDrawer', () => {
         .toEqual({ name: 'Chrome', vendor: 'Google LLC', siteId: site, deviceIds: [uuid(1), uuid(2)] });
     });
 
+    it('a refused read for another site never shows the last site\'s progress or Stop (#14786)', async () => {
+      const siteA = '33333333-3333-4333-8333-333333333333';
+      const siteB = '44444444-4444-4444-8444-444444444444';
+      const key = 'chrome\u0001google llc';
+      serveDeviceList(
+        listFetch,
+        () => ({ rows: [withRemoval(1, 'queued')], total: 1 }),
+        (url, body) => {
+          if (url !== '/software-inventory/removals/summary') return undefined;
+          if ((body as { siteId?: string }).siteId === siteB) return json({ error: 'Access to this site denied', code: 'SOFTWARE_REMOVAL_SITE_DENIED' }, 403);
+          return json({ data: { [key]: { activeRunIds: ['run-1'], counts: { queued: 2 }, keepRemoving: false, recentFailures: 0 } } });
+        },
+      );
+      const { rerender } = render(<ApplicationDevicesDrawer softwareName="Chrome" vendor="Google LLC" siteId={siteA} onClose={() => {}} />);
+      await screen.findByTestId('software-removal-stop');
+      rerender(<ApplicationDevicesDrawer softwareName="Chrome" vendor="Google LLC" siteId={siteB} onClose={() => {}} />);
+      await screen.findByTestId('software-removal-summary-failed');
+      expect(screen.queryByTestId('software-removal-stop')).toBeNull();
+      expect(screen.queryByTestId('software-removal-refresh')).toBeNull();
+    });
+
     it('the row action removes from that device only', async () => {
       const server = serveDeviceList(
         listFetch,
