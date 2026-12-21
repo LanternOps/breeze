@@ -723,6 +723,15 @@ describe('enableFlow — conversion switch options (#5221 B3)', () => {
     expect(vi.mocked(assessPreApprovals).mock.calls[0]![4]).not.toHaveProperty('scriptReadExecutor');
   });
 
+  it('auditDetails (a bulk batchId, #7947) join the flow.enable audit details; the service keys win', async () => {
+    queueEnable();
+    const r = await enableFlow(auth(), FLOW_ID, { expectedVersion: 3, preApprovedStepIds: [] }, { auditDetails: { batchId: 'b-1', publicationSeq: 99 } });
+    expect(r.ok).toBe(true);
+    const ev = vi.mocked(writeAuditEvent).mock.calls[0]![1] as { action: string; details: Record<string, unknown> };
+    expect(ev.action).toBe('flow.enable');
+    expect(ev.details).toMatchObject({ batchId: 'b-1', publicationSeq: 1, definitionVersion: 3 });
+  });
+
   it('a scriptReadExecutor reaches validation and the pre-approval assessment, nothing else', async () => {
     queueEnable();
     const executor = { marker: 'switch-tx' } as never;
@@ -768,6 +777,16 @@ describe('disableFlow', () => {
     const ev = vi.mocked(writeAuditEvent).mock.calls[0]![1] as { action: string; details: Record<string, unknown> };
     expect(ev.action).toBe('flow.disable');
     expect(ev.details).toMatchObject({ cancelledRuns: 2, cancelRequestedRuns: 2, cancelledIntents: 1 });
+  });
+
+  it('auditDetails (a bulk batchId, #7947) join the flow.disable audit details; the service keys win', async () => {
+    queues.select.push([row({ status: 'enabled', enabledPublicationSeq: 1 })]);
+    queues.update.push([{ id: FLOW_ID }], [], [], []);
+    const r = await disableFlow(auth(), FLOW_ID, { auditDetails: { batchId: 'b-1', cancelledRuns: 99 } });
+    expect(r).toEqual({ ok: true, cancelledRuns: 0 });
+    const ev = vi.mocked(writeAuditEvent).mock.calls[0]![1] as { action: string; details: Record<string, unknown> };
+    expect(ev.action).toBe('flow.disable');
+    expect(ev.details).toMatchObject({ batchId: 'b-1', cancelledRuns: 0, previousStatus: 'enabled' });
   });
 
   it('no parked runs ⇒ no intent update', async () => {
