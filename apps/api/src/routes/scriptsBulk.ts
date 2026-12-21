@@ -23,9 +23,10 @@
  * Audit: the row action's own audit (`script.delete`, `script.update`), one
  * per changed script, with the request's `details.batchId`. It is written
  * by `runBulkItems`' onItemCommitted right after that script's transaction
- * commits and before the next script starts, so a request that stops partway
- * leaves an audit row for every script it already changed. A refused or
- * failed script, including one whose commit fails, writes none.
+ * commits, and awaited before the next script starts (#14729), so a request
+ * that stops partway leaves an audit row for every script it already
+ * changed. A refused or failed script, including one whose commit fails,
+ * writes none.
  */
 import { Hono, type Context, type Next } from 'hono';
 import { z } from 'zod';
@@ -40,7 +41,7 @@ import {
   type AuthContext,
 } from '../middleware/auth';
 import { markPermissionGate } from '../middleware/permissionGate';
-import { writeRouteAudit, type RouteAuditInput } from '../services/auditEvents';
+import { writeRouteAuditAsync, type RouteAuditInput } from '../services/auditEvents';
 import { PERMISSIONS } from '../services/permissions';
 import { deleteScript, setScriptCategory } from '../services/scriptWrite';
 
@@ -127,10 +128,10 @@ scriptsBulkRoutes.post(
         return { outcome: 'succeeded' };
       },
       {
-        onItemCommitted: (id, itemResult) => {
+        onItemCommitted: async (id, itemResult) => {
           const audit = pendingAudits.get(id);
           pendingAudits.delete(id);
-          if (audit && itemResult.outcome === 'succeeded') writeRouteAudit(c, audit);
+          if (audit && itemResult.outcome === 'succeeded') await writeRouteAuditAsync(c, audit);
         },
       },
     );

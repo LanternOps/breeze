@@ -96,6 +96,8 @@ describe('POST /flows/bulk', () => {
     gate.contexts = 0;
     gate.order = [];
     auditMock.mockReset().mockImplementation(async (_c: unknown, event: { resourceId: string }) => {
+      // A slow insert: recorded once it has landed, so a write not awaited shows up out of order.
+      await new Promise((resolve) => setTimeout(resolve, 5));
       gate.order.push(`audit:${event.resourceId}`);
     });
     setAuth(interactive);

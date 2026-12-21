@@ -51,7 +51,7 @@ vi.mock('../middleware/auth', () => ({
   dbAccessContextFromAuth: vi.fn(() => ({ scope: 'organization' })),
 }));
 
-vi.mock('../services/auditEvents', () => ({ writeRouteAudit: vi.fn() }));
+vi.mock('../services/auditEvents', () => ({ writeRouteAuditAsync: vi.fn() }));
 vi.mock('../services/scriptVersions', () => ({ cutScriptVersion: vi.fn() }));
 
 vi.mock('../db/schema', () => ({
@@ -121,10 +121,10 @@ vi.mock('../db', () => {
   };
 });
 
-import { writeRouteAudit } from '../services/auditEvents';
+import { writeRouteAuditAsync } from '../services/auditEvents';
 
 function auditedIds(): string[] {
-  return vi.mocked(writeRouteAudit).mock.calls.map(([, event]) => (event as { resourceId: string }).resourceId);
+  return vi.mocked(writeRouteAuditAsync).mock.calls.map(([, event]) => (event as { resourceId: string }).resourceId);
 }
 import { scriptsBulkRoutes } from './scriptsBulk';
 
@@ -193,7 +193,7 @@ async function ok(body: unknown) {
   }>;
 }
 
-const audits = () => vi.mocked(writeRouteAudit).mock.calls.map(([, event]) => event as { action: string; resourceId: string; details?: Record<string, unknown> });
+const audits = () => vi.mocked(writeRouteAuditAsync).mock.calls.map(([, event]) => event as { action: string; resourceId: string; details?: Record<string, unknown> });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -354,7 +354,7 @@ describe('POST /scripts/bulk delete', () => {
 
   it('a re-run is unchanged for already-deleted scripts and writes no audit', async () => {
     await ok({ action: 'delete', ids: [S1, S2] });
-    vi.mocked(writeRouteAudit).mockClear();
+    vi.mocked(writeRouteAuditAsync).mockClear();
     const again = await ok({ action: 'delete', ids: [S1, S2] });
     expect(again).toMatchObject({ total: 2, succeeded: 0, unchanged: 2, skipped: 0, failed: 0 });
     expect(again.results).toEqual([{ id: S1, outcome: 'unchanged' }, { id: S2, outcome: 'unchanged' }]);
@@ -386,6 +386,33 @@ describe('POST /scripts/bulk delete', () => {
     expect(h.auditsAtFailure).toEqual([S1]);
     expect(body.results.map((r) => r.outcome)).toEqual(['succeeded', 'failed', 'succeeded']);
     expect(auditedIds()).toEqual([S1, S3]);
+  });
+
+  it('#14729: waits for each script\'s audit write to finish before the next script starts', async () => {
+    const landed: string[] = [];
+    vi.mocked(writeRouteAuditAsync).mockImplementation(async (_c, event) => {
+      // A slow insert: the next script must still wait for it.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      landed.push(event.resourceId as string);
+    });
+    h.failUpdateFor.add(S2);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await ok({ action: 'delete', ids: [S1, S2] });
+    errors.mockRestore();
+    expect(h.auditsAtFailure).toEqual([S1]);
+    expect(landed).toEqual([S1]);
+  });
+
+  it('#14729: an audit write that throws is logged and the script stays succeeded; the next one is still deleted and audited', async () => {
+    vi.mocked(writeRouteAuditAsync).mockImplementation(async (_c, event) => {
+      if (event.resourceId === S1) throw new Error('audit insert failed');
+    });
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const body = await ok({ action: 'delete', ids: [S1, S2] });
+    expect(errors).toHaveBeenCalledWith('[runBulkItems] onItemCommitted failed:', expect.objectContaining({ batchId: body.batchId, item: S1 }));
+    errors.mockRestore();
+    expect(body).toMatchObject({ succeeded: 2, failed: 0 });
+    expect(auditedIds()).toEqual([S1, S2]);
   });
 
   it('folds duplicate ids, whatever their case', async () => {
