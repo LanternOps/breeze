@@ -157,6 +157,22 @@ describe('POST /flows/bulk', () => {
       expect(res.status).toBe(403);
     });
 
+    it('the order is permission, MFA, interactive session, then the body', async () => {
+      // Permission before MFA.
+      setAuth({ ...interactive, deny: ['automations:write'], mfaUnsatisfied: true });
+      let res = await bulk({ action: 'enable', items: items(1) });
+      expect([res.status, await res.json()]).toEqual([403, { error: 'Forbidden' }]);
+      // MFA before the interactive session and before the body.
+      setAuth({ scope: 'organization', orgId: ORG_ID, principal: { kind: 'api_key' }, mfaUnsatisfied: true } as TestAuth);
+      res = await bulk({ action: 'enable', items: [] });
+      expect([res.status, await res.json()]).toEqual([403, { error: 'MFA required', code: 'MFA_REQUIRED' }]);
+      // The interactive session before the body.
+      setAuth({ scope: 'organization', orgId: ORG_ID, principal: { kind: 'api_key' } } as TestAuth);
+      res = await bulk({ action: 'enable', items: [] });
+      expect([res.status, await res.json()]).toEqual([403, { error: 'interactive_session_required' }]);
+      expect(enableFlow).not.toHaveBeenCalled();
+    });
+
     it.each([
       ['no items', { action: 'disable', items: [] }],
       ['an unknown action', { action: 'pause', items: items(1) }],
@@ -194,6 +210,8 @@ describe('POST /flows/bulk', () => {
       const body = await res.json() as { batchId: string };
       expect(gate.contexts).toBe(3);
       const calls = vi.mocked(enableFlow).mock.calls;
+      // The request's own auth reaches the service (its delegation ceiling and reach rule read it).
+      for (const c of calls) expect(c[0]).toBe(interactive);
       expect(calls.map((c) => c[1])).toEqual([ID(1), ID(2), ID(3)]);
       expect(calls.map((c) => c[2])).toEqual([
         { expectedVersion: 1, preApprovedStepIds: [] },
@@ -209,6 +227,12 @@ describe('POST /flows/bulk', () => {
       expect(deleteDraftFlow).toHaveBeenCalledWith(expect.anything(), ID(4), 4, { auditDetails: { batchId: del.batchId } });
       const dis = await (await bulk({ action: 'disable', items: items(5) })).json() as { batchId: string };
       expect(disableFlow).toHaveBeenCalledWith(expect.anything(), ID(5), { auditDetails: { batchId: dis.batchId } });
+    });
+
+    it('a flow listed twice for enable runs once, with the first listed version', async () => {
+      const res = await bulk({ action: 'enable', items: [{ id: ID(1), expectedVersion: 3 }, { id: ID(1), expectedVersion: 9 }] });
+      expect(await res.json()).toMatchObject({ total: 1, succeeded: 1 });
+      expect(vi.mocked(enableFlow).mock.calls.map((c) => c[2])).toEqual([{ expectedVersion: 3, preApprovedStepIds: [] }]);
     });
 
     it('a flow listed twice runs once', async () => {
@@ -273,10 +297,14 @@ describe('POST /flows/bulk', () => {
     });
 
     it('a thrown item is failed and the next one still runs', async () => {
-      vi.mocked(disableFlow).mockRejectedValueOnce(new Error('boom'));
+      vi.mocked(disableFlow).mockRejectedValueOnce(new Error('boom-secret-detail'));
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const body = await (await bulk({ action: 'disable', items: items(1, 2) })).json();
+      const res = await bulk({ action: 'disable', items: items(1, 2) });
+      const text = await res.text();
+      expect(errSpy).toHaveBeenCalledWith('[runBulkItems] item failed:', expect.objectContaining({ item: ID(1) }));
       errSpy.mockRestore();
+      expect(text).not.toContain('boom-secret-detail');
+      const body = JSON.parse(text);
       expect(body.results).toEqual([{ id: ID(1), outcome: 'failed' }, { id: ID(2), outcome: 'succeeded' }]);
       expect(body).toMatchObject({ total: 2, succeeded: 1, failed: 1 });
     });
