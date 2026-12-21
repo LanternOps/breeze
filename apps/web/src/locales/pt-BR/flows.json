@@ -16,6 +16,26 @@
     "trigger": "Gatilho",
     "updated": "Atualizado"
   },
+  "bulk": {
+    "tableLabel": "Fluxos",
+    "open": "Abrir",
+    "deleteDraft": "Excluir rascunho",
+    "deleteDraftMessage_one": "Excluir {{count}} rascunho? Esta ação não pode ser desfeita.",
+    "deleteDraftMessage_other": "Excluir {{count}} rascunhos? Esta ação não pode ser desfeita.",
+    "alreadyEnabled": "Já ativado",
+    "notEnabled": "Não ativado",
+    "notDraft": "Só é possível excluir um rascunho que nunca foi publicado",
+    "failed": "Não foi possível concluir a ação em massa.",
+    "codes": {
+      "NOT_FOUND": "Não encontrado",
+      "PARTNER_WIDE_FORBIDDEN": "Fluxo de todo o parceiro que você não pode alterar",
+      "VERSION_CONFLICT": "Alterado desde que a lista foi carregada",
+      "ALREADY_ENABLED": "Já ativado",
+      "NOT_ENABLED": "Não ativado",
+      "FLOW_HAS_HISTORY": "Foi publicado ou movido de um job",
+      "VALIDATION_FAILED": "Precisa de ajustes antes de poder ser ativado"
+    }
+  },
   "status": {
     "draft": "Rascunho",
     "enabled": "Ativado",

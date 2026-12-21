@@ -16,6 +16,26 @@
     "trigger": "Disparador",
     "updated": "Actualizado"
   },
+  "bulk": {
+    "tableLabel": "Flujos",
+    "open": "Abrir",
+    "deleteDraft": "Eliminar borrador",
+    "deleteDraftMessage_one": "¿Eliminar {{count}} borrador? Esta acción no se puede deshacer.",
+    "deleteDraftMessage_other": "¿Eliminar {{count}} borradores? Esta acción no se puede deshacer.",
+    "alreadyEnabled": "Ya está habilitado",
+    "notEnabled": "No está habilitado",
+    "notDraft": "Solo se puede eliminar un borrador que nunca se publicó",
+    "failed": "No se pudo completar la acción masiva.",
+    "codes": {
+      "NOT_FOUND": "No encontrado",
+      "PARTNER_WIDE_FORBIDDEN": "Flujo de todo el socio que no puede cambiar",
+      "VERSION_CONFLICT": "Cambió desde que se cargó la lista",
+      "ALREADY_ENABLED": "Ya está habilitado",
+      "NOT_ENABLED": "No está habilitado",
+      "FLOW_HAS_HISTORY": "Se publicó o se movió desde un trabajo",
+      "VALIDATION_FAILED": "Necesita cambios antes de poder habilitarse"
+    }
+  },
   "status": {
     "draft": "Borrador",
     "enabled": "Habilitado",

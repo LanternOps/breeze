@@ -16,6 +16,26 @@
     "trigger": "Trigger",
     "updated": "Updated"
   },
+  "bulk": {
+    "tableLabel": "Flows",
+    "open": "Open",
+    "deleteDraft": "Delete draft",
+    "deleteDraftMessage_one": "Delete {{count}} draft? This cannot be undone.",
+    "deleteDraftMessage_other": "Delete {{count}} drafts? This cannot be undone.",
+    "alreadyEnabled": "Already enabled",
+    "notEnabled": "Not enabled",
+    "notDraft": "Only a draft that was never published can be deleted",
+    "failed": "The bulk action could not be completed.",
+    "codes": {
+      "NOT_FOUND": "Not found",
+      "PARTNER_WIDE_FORBIDDEN": "Partner-wide flow you cannot change",
+      "VERSION_CONFLICT": "Changed since the list loaded",
+      "ALREADY_ENABLED": "Already enabled",
+      "NOT_ENABLED": "Not enabled",
+      "FLOW_HAS_HISTORY": "Was published or moved from a Job",
+      "VALIDATION_FAILED": "Needs changes before it can be enabled"
+    }
+  },
   "status": {
     "draft": "Draft",
     "enabled": "Enabled",

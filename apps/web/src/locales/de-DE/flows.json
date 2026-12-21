@@ -16,6 +16,26 @@
     "trigger": "Auslöser",
     "updated": "Aktualisiert"
   },
+  "bulk": {
+    "tableLabel": "Flow-Liste",
+    "open": "Öffnen",
+    "deleteDraft": "Entwurf löschen",
+    "deleteDraftMessage_one": "{{count}} Entwurf löschen? Das kann nicht rückgängig gemacht werden.",
+    "deleteDraftMessage_other": "{{count}} Entwürfe löschen? Das kann nicht rückgängig gemacht werden.",
+    "alreadyEnabled": "Bereits aktiviert",
+    "notEnabled": "Nicht aktiviert",
+    "notDraft": "Nur ein Entwurf, der nie veröffentlicht wurde, kann gelöscht werden",
+    "failed": "Die Sammelaktion konnte nicht abgeschlossen werden.",
+    "codes": {
+      "NOT_FOUND": "Nicht gefunden",
+      "PARTNER_WIDE_FORBIDDEN": "Partnerweiter Flow, den Sie nicht ändern können",
+      "VERSION_CONFLICT": "Seit dem Laden der Liste geändert",
+      "ALREADY_ENABLED": "Bereits aktiviert",
+      "NOT_ENABLED": "Nicht aktiviert",
+      "FLOW_HAS_HISTORY": "Wurde veröffentlicht oder aus einem Job übernommen",
+      "VALIDATION_FAILED": "Braucht Änderungen, bevor er aktiviert werden kann"
+    }
+  },
   "status": {
     "draft": "Entwurf",
     "enabled": "Aktiviert",

@@ -16,6 +16,26 @@
     "trigger": "Tetikleyici",
     "updated": "Güncellenme"
   },
+  "bulk": {
+    "tableLabel": "Akışlar",
+    "open": "Aç",
+    "deleteDraft": "Taslağı sil",
+    "deleteDraftMessage_one": "{{count}} taslak silinsin mi? Bu işlem geri alınamaz.",
+    "deleteDraftMessage_other": "{{count}} taslak silinsin mi? Bu işlem geri alınamaz.",
+    "alreadyEnabled": "Zaten etkin",
+    "notEnabled": "Etkin değil",
+    "notDraft": "Yalnızca hiç yayımlanmamış bir taslak silinebilir",
+    "failed": "Toplu işlem tamamlanamadı.",
+    "codes": {
+      "NOT_FOUND": "Bulunamadı",
+      "PARTNER_WIDE_FORBIDDEN": "Değiştiremeyeceğiniz iş ortağı genelinde akış",
+      "VERSION_CONFLICT": "Liste yüklendiğinden beri değişti",
+      "ALREADY_ENABLED": "Zaten etkin",
+      "NOT_ENABLED": "Etkin değil",
+      "FLOW_HAS_HISTORY": "Yayımlandı veya bir işten taşındı",
+      "VALIDATION_FAILED": "Etkinleştirilmeden önce düzeltme gerekiyor"
+    }
+  },
   "status": {
     "draft": "Taslak",
     "enabled": "Etkin",
