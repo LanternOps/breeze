@@ -533,10 +533,6 @@
     "sendAWakeOnLanPacket": "Invia un pacchetto Wake-on-LAN tramite un agente peer online sulla LAN del dispositivo",
     "power": "Alimentazione",
     "editDetails": "Modifica dettagli",
-    "gateHint": {
-      "liveSessionOnly": "{{reason}} — il Terminale remoto richiede un agente connesso. I comandi in coda verranno comunque eseguiti alla riconnessione.",
-      "allCommands": "{{reason}} — non ha un agente per eseguire comandi."
-    },
     "installHomebrew": "Installa Homebrew",
     "restartAgent": "Riavvia agente",
     "runVendorUpdates": "Esegui aggiornamenti del produttore",

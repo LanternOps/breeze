@@ -426,10 +426,6 @@
       "notOnline": "Cihaz çevrimiçi değil",
       "unknown": "Cihaz henüz test edilmedi"
     },
-    "gateHint": {
-      "liveSessionOnly": "{{reason}} — Uzak Terminalin bağlı bir aracıya ihtiyacı var. Sıraya alınan komutlar yeniden bağlanıldığında çalışmaya devam eder.",
-      "allCommands": "{{reason}} — komutları çalıştıracak aracısı yok."
-    },
     "confirm": {
       "reboot": {
         "title": "Cihazı Yeniden Başlat",

@@ -26,6 +26,9 @@ export interface ActionMenuItem {
   /** Shown and announced (`aria-disabled`), still reachable by the arrow keys,
    *  but a click, Enter or Space does nothing — `description` can say why. */
   disabled?: boolean;
+  /** Extra `data-*` attributes on the item, e.g. the device registry's
+   *  `data-device-action` id that menu parity tests read. */
+  dataAttributes?: Record<`data-${string}`, string>;
 }
 
 export interface ActionMenuProps {
@@ -202,11 +205,12 @@ export function ActionMenu({ label, items, testId, triggerClassName, triggerTabI
               <Fragment key={item.id}>
                 {item.separatorBefore && <div role="separator" className="my-1 border-t" />}
                 {item.href ? (
-                  <a role="menuitem" tabIndex={-1} href={item.href} data-testid={item.testId} aria-disabled={item.disabled ? 'true' : undefined} onClick={(e) => activate(item, e)} className={itemClass(item)}>
+                  <a {...item.dataAttributes} role="menuitem" tabIndex={-1} href={item.href} data-testid={item.testId} aria-disabled={item.disabled ? 'true' : undefined} onClick={(e) => activate(item, e)} className={itemClass(item)}>
                     {body}
                   </a>
                 ) : (
                   <button
+                    {...item.dataAttributes}
                     type="button"
                     role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
                     aria-checked={item.checked === undefined ? undefined : item.checked}

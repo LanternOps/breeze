@@ -183,6 +183,17 @@ describe('ActionMenu', () => {
     }
   });
 
+  it('puts an item’s dataAttributes on its menuitem', () => {
+    render(
+      <ActionMenu
+        label="Row actions"
+        items={[{ id: 'reboot', label: 'Reboot', onSelect: () => undefined, dataAttributes: { 'data-device-action': 'reboot' } }]}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Row actions' }));
+    expect(screen.getByRole('menuitem', { name: 'Reboot' })).toHaveAttribute('data-device-action', 'reboot');
+  });
+
   it('a mousedown inside the portalled menu is not an outside click', () => {
     const { onArchive } = renderMenu();
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));

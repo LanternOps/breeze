@@ -1,9 +1,8 @@
 import { useStartChat } from "./startChat/useStartChat";
 import { DeviceActionMenuItems } from "./DeviceActionMenuItems";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Monitor,
-  MoreVertical,
   Network,
   Package,
   Trash2,
@@ -216,8 +215,6 @@ export default function DeviceCard({
   onAction,
 }: DeviceCardProps) {
   const { t } = useTranslation("devices");
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const [historyState, setHistoryState] = useState<
     "loading" | "ready" | "empty" | "error"
   >("loading");
@@ -427,32 +424,7 @@ export default function DeviceCard({
             {t("deviceList.view")}
           </button>
         ) : (
-          <div className="relative">
-            <button
-              type="button"
-              ref={menuTriggerRef}
-              data-testid={`device-${device.id}-actions-menu`}
-              onClick={(e) => {
-                e.stopPropagation();
-                setMenuOpen(!menuOpen);
-              }}
-              aria-label={`Actions for ${device.hostname}`}
-              className="flex h-8 w-8 items-center justify-center rounded-md opacity-40 transition hover:bg-muted hover:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <MoreVertical className="h-4 w-4" />
-            </button>
-            {menuOpen && (
-              <div className="absolute right-0 top-full z-10 mt-1 w-48 rounded-md border bg-card shadow-lg">
-                <DeviceActionMenuItems
-                  device={device}
-                  onAction={onAction}
-                  startChat={startChat}
-                  triggerRef={menuTriggerRef}
-                  onClose={() => setMenuOpen(false)}
-                />
-              </div>
-            )}
-          </div>
+          <DeviceActionMenuItems device={device} onAction={onAction} startChat={startChat} />
         )}
       </div>
 
