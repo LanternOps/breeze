@@ -175,7 +175,9 @@ that answers for a command id.
   this store, newest last.
 - `accept-<n>.log`: one line per state change, `{"v":1,"seq":…,"id":…,"type":…,"state":…}` followed by
   a CRC-32C of the line. States: `accepted`, `finished`, `acked`, `disowned` (§4.3).
-- `results/<id>.json`: the full result envelope, as the outbox writes it today.
+- Result files are not in this directory. They stay in today's `outbox/<id>.json`, with today's envelope,
+  so an agent downgraded below this feature still finds and delivers them (Gate B decision 1 (b)).
+  `results/<id>.json` elsewhere in this spec means that file.
 - `reserve`: a pre-allocated file of 1 MiB, released when the disk is full (§4.4).
 
 **D2. Store directory.** (a) The data directory only. (b) The same root as today's outbox and journal
