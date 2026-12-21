@@ -584,7 +584,8 @@ describe('POST /software-inventory/removals/stop and GET /removals (real routes)
     expect(await (await call(f.env, 'POST', '/removals/stop', { runIds: [runId] })).json())
       .toEqual({ runs: [{ runId, cancelled: 2, stopped: true }] });
     const targets = new Map((await targetRows(runId)).map((t) => [t.targetDeviceUuid, t.status]));
-    expect(targets.get(f.ids.twoVersions)).toBe('queued');
+    // #8959 W3b: the target follows its commands; the claimed 1.0 uninstall keeps it running.
+    expect(targets.get(f.ids.twoVersions)).toBe('running');
     expect(targets.get(f.ids.plain)).toBe('cancelled');
     expect((await runRows(f.orgId))[0]!.devicesCancelled).toBe(1);
   });

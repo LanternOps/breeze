@@ -11,7 +11,7 @@
  * a no-op and lets a late real result repair a server timeout.
  *
  *   commands -> target  (results, cancel, expiry, timeout: settleRemovalTarget)
- *   claim    -> running (markRemovalTargetsRunning; counters unchanged)
+ *   claim, release -> running or queued (syncOpenRemovalTargets; counters unchanged)
  *   complete inventory report -> uninstalled becomes removed or still_present
  *
  * Counters, recounted from the targets: removed = uninstalled + removed;
@@ -225,17 +225,21 @@ export async function settleRemovalTargetForCommand(
 }
 
 /**
- * Claimed removal commands mark their targets `running` (counters unchanged).
- * Called from the claim transaction with its handle; runs in a savepoint and
- * never throws, so a failure here can only lose the `running` mark, never the
- * delivery. The next result re-derives the target anyway.
+ * Claim and release keep an open target (`queued` or `running`) in step with
+ * its run's commands on its device: `running` while one of them is claimed
+ * (`sent`), `queued` otherwise. Called with the claimed or released rows from
+ * the claim transaction (after the flip to `sent`) and from both release paths
+ * (a push whose socket write failed or was refused puts the row back to
+ * `pending`). Counters do not change. Runs in a savepoint and never throws, so a
+ * failure here can only leave the mark stale, never cost the delivery; the
+ * next result re-derives the target anyway.
  */
-export async function markRemovalTargetsRunning(
+export async function syncOpenRemovalTargets(
   tx: SavepointExecutor,
-  claimed: ReadonlyArray<{ type: string; deviceId: string; payload: unknown }>,
+  commands: ReadonlyArray<{ type: string; deviceId: string; payload: unknown }>,
 ): Promise<void> {
   const pairs = new Map<string, { runId: string; deviceId: string }>();
-  for (const row of claimed) {
+  for (const row of commands) {
     if (row.type !== 'software_uninstall') continue;
     const runId = removalRunIdFromPayload(row.payload);
     if (runId) pairs.set(`${runId}:${row.deviceId}`, { runId, deviceId: row.deviceId });
@@ -245,12 +249,18 @@ export async function markRemovalTargetsRunning(
   try {
     await tx.transaction(async (sp) => {
       await sp.execute(sql`
-        UPDATE software_removal_run_targets t SET status = 'running'
+        UPDATE software_removal_run_targets t SET status = CASE WHEN EXISTS (
+            SELECT 1 FROM device_commands c
+            WHERE c.device_id = v.device_id
+              AND c.type = 'software_uninstall'
+              AND c.status = 'sent'
+              AND c.payload ->> 'removalRunId' = v.run_id::text
+          ) THEN 'running' ELSE 'queued' END
         FROM (VALUES ${values}) AS v(run_id, device_id)
-        WHERE t.run_id = v.run_id AND t.target_device_uuid = v.device_id AND t.status = 'queued'`);
+        WHERE t.run_id = v.run_id AND t.target_device_uuid = v.device_id AND t.status IN ('queued', 'running')`);
     });
   } catch (err) {
-    console.error('[softwareRemoval] could not mark claimed removal targets running', {
+    console.error('[softwareRemoval] could not sync open removal targets with their commands', {
       targets: pairs.size,
       error: err instanceof Error ? err.message : String(err),
     });

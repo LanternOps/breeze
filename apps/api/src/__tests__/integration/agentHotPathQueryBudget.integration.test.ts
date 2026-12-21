@@ -593,7 +593,10 @@ const HOT_ROUTE_BUDGETS: Record<string, Budget> = {
   'POST /agents/:id/process-sample': { transactions: 2, statements: 8 },
   'PUT /agents/:id/security/status': { transactions: 2, statements: 10 },
   'PUT /agents/:id/sessions': { transactions: 2, statements: 11 },
-  'PUT /agents/:id/software': { transactions: 3, statements: 23 },
+  // #8959 W3b: 23 -> 25. An accepted complete report adds the savepoint and
+  // one indexed read of the device's uninstalled removal targets (none in a
+  // steady state), and writes nothing.
+  'PUT /agents/:id/software': { transactions: 3, statements: 25 },
   // #13090 W01b: 12 -> 14 for per-volume disk history. A steady-state report
   // (its UTC day already recorded) adds the recording savepoint and one
   // indexed catalog read, and writes nothing.
