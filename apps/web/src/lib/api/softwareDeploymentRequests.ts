@@ -1,3 +1,4 @@
+import type { ERROR_CODES } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 
 /**
@@ -43,7 +44,7 @@ export interface FleetCreateResult {
 /** The 200 body of a create that made no deployment anywhere (`success: false`). */
 export interface FleetNotCreatedBody extends FleetCreateResult {
   success: false;
-  code: 'FLEET_DEPLOYMENT_NOT_CREATED';
+  code: typeof ERROR_CODES.FLEET_DEPLOYMENT_NOT_CREATED;
   error?: string;
 }
 

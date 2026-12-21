@@ -1,3 +1,4 @@
+import { ERROR_CODES } from '@breeze/shared';
 import { i18n } from '@/lib/i18n';
 
 /**
@@ -8,7 +9,7 @@ import { i18n } from '@/lib/i18n';
  */
 export function fleetErrorMessage(code: string | undefined, body: unknown, fallback: string): string {
   const record = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
-  if (code === 'FLEET_DEPLOYMENT_TOO_MANY_DEVICES' && typeof record.count === 'number') {
+  if (code === ERROR_CODES.FLEET_DEPLOYMENT_TOO_MANY_DEVICES && typeof record.count === 'number') {
     return i18n.t('errors:FLEET_DEPLOYMENT_TOO_MANY_DEVICES', { count: record.count, max: MAX_FLEET_DEPLOYMENT_DEVICES });
   }
   if (code && i18n.exists(`errors:${code}`)) return i18n.t(/* i18n-dynamic */ `errors:${code}`);

@@ -14,7 +14,7 @@ import { fetchWithAuth } from "../../stores/auth";
 import { runAction, ActionError } from "../../lib/runAction";
 import { showToast } from "../shared/Toast";
 import ProgressBar from "../shared/ProgressBar";
-import type { DeploymentTargetConfig } from "@breeze/shared";
+import { ERROR_CODES, type DeploymentTargetConfig } from "@breeze/shared";
 import { DeviceTargetSelector } from "../filters/DeviceTargetSelector";
 import { targetFilterError } from "../filters/targetFilterCompleteness";
 import { DeviceOptionPicker } from "../filters/DeviceOptionPicker";
@@ -815,9 +815,9 @@ export default function DeploymentWizard({
         request: () => createFleetRequest(requestId, fleetBody),
         errorFallback: i18n.t("policies:software.deploymentWizard.deploymentFailed"),
         // The outcome screen explains an all-not-created answer; a 503 gets its own retry line below.
-        suppressErrorToast: (status, code) => status === 503 || code === "FLEET_DEPLOYMENT_NOT_CREATED",
+        suppressErrorToast: (status, code) => status === 503 || code === ERROR_CODES.FLEET_DEPLOYMENT_NOT_CREATED,
         friendly: (code, _message, body) =>
-          code === "FLEET_DEPLOYMENT_TOO_MANY_DEVICES" ? fleetErrorMessage(code, body, "") || undefined : undefined,
+          code === ERROR_CODES.FLEET_DEPLOYMENT_TOO_MANY_DEVICES ? fleetErrorMessage(code, body, "") || undefined : undefined,
         parseSuccess: parseFleetResult,
         successMessage: (created) =>
           i18n.t("policies:software.fleetDeployment.submit.started", {
@@ -834,7 +834,7 @@ export default function DeploymentWizard({
       }
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
-      if (err instanceof ActionError && err.code === "FLEET_DEPLOYMENT_NOT_CREATED") {
+      if (err instanceof ActionError && err.code === ERROR_CODES.FLEET_DEPLOYMENT_NOT_CREATED) {
         // Every organization failed: show each outcome and keep the request id for a retry.
         const body = err.body as Partial<FleetNotCreatedBody> | undefined;
         if (Array.isArray(body?.organizations)) {
@@ -855,7 +855,7 @@ export default function DeploymentWizard({
             : i18n.t("policies:software.deploymentWizard.deploymentFailed");
       setError(message);
       // runAction toasted every other failure; it was told to stay quiet for these.
-      if (!(err instanceof ActionError) || err.status === 503 || err.code === "FLEET_DEPLOYMENT_NOT_CREATED") {
+      if (!(err instanceof ActionError) || err.status === 503 || err.code === ERROR_CODES.FLEET_DEPLOYMENT_NOT_CREATED) {
         showToast({ message, type: "error" });
       }
     } finally {
