@@ -1,6 +1,6 @@
 ---
 tracking_issue: LanternOps/breeze#14621
-status: draft, awaiting the owner's Gate B decisions (end of this document)
+status: approved at Gate B, 2026-12-21 (decisions at the end of this document)
 date: 2026-12-19
 ---
 
@@ -56,7 +56,7 @@ migration: `apps/api/migrations/README.md`.
   `AGENT_PRESENCE_EPOCH_KEY` at `:37`, verified) and the relay outcomes of its W2b.
 - **#14534** (design note) and **#7365** (in-memory result tracker): W1 points the #7365 tracker at
   the on-disk entries. No other plan defines waves for this work.
-- No feature or wave issue exists yet. The orchestrator registers #14621 and the waves after Gate B.
+- The feature is #14621; its waves are its sub-issues (GitHub is the source of truth for their state).
   Branches: `feature/14621-command-reconcile/wave-<sub-issue#>`; PR body `Closes #<sub-issue#>`.
 
 ## Global Constraints
@@ -181,7 +181,7 @@ Inputs a happy-path test does not reach. Each has a test in the wave named.
 |---|---|---|
 | R1 | W1 (agent), W2 (API) | W1 reaches machines at that release's fleet promote, after the own-tenant agent canary; the pin is cleared at the promote. W2 is live on deploy. |
 | R2 | W3a, W3b, W3c (agent); W5a, W5b, W5c (API, switch `off`) | Agents get durable dedupe and pool-reject results at fleet promote; the answerer stays inert because no server advertises the capability. Servers record nothing (switch `off`). **Minimum agent version for reconcile = the R2 agent release**, recorded in the release notes and the lab report; nothing checks it (the hello decides per connection). |
-| R3 | none new: LR1 passed on release builds, LR2 passed (owner gate) | `COMMAND_RECONCILE=canary` with `COMMAND_RECONCILE_ORG_IDS` = the canary organizations (Gate B 3), in one region, soak 7 days. Pass: zero duplicate executions in the audit of re-sends, no `acceptance_not_recorded` spike, answer distribution as in LR1. |
+| R3 | none new: LR1 passed on release builds, LR2 passed (owner gate) | `COMMAND_RECONCILE=canary` with `COMMAND_RECONCILE_ORG_IDS` = the canary organizations (Gate B 3), in one region: our own tenant for 7 days, then one consenting customer organization added for 7 more. Pass: zero duplicate executions in the audit of re-sends, no `acceptance_not_recorded` spike, answer distribution as in LR1. |
 | R4 | none new | `COMMAND_RECONCILE=on` per region **and** `COMMAND_RECONCILE_ORG_IDS` cleared in the same change. |
 | R5 | the default flip in `config/validate.ts` | Self-hosted installs get `on` by default in a later release; the release notes name the minimum agent version. |
 
@@ -972,6 +972,11 @@ the agent's unit tests is not checked; LR2 covers macOS permissions either way.
 - Lines marked spec-verified, before editing.
 
 ## Gate B: decisions for the owner
+
+**Decided 2026-12-21, all three as recommended: 1 (b), 2 (a), 3 (b).** Result files stay in today's
+`outbox/` directory with today's envelope; the starting re-send classifications stand as listed in
+W5b Task 2; the server canary is our own tenant for 7 days, then one consenting customer organization
+for 7 more, then `on`. The options are kept below for the record.
 
 1. **Where result files live across an agent downgrade.** The spec's layout puts them in
    `commands/results/`; an agent downgraded below W1 would not look there, and any result not yet
