@@ -201,8 +201,10 @@ export async function buildRemovalPreview(params: {
   title: RemovalTitle;
   /**
    * Set when the caller asked for one organization; only then is keep-removing
-   * coverage computed, and never for a caller limited to some sites, whom
-   * /keep-removing and remove-with-keepRemoving refuse.
+   * coverage computed, and never for a caller limited to some sites or to exact
+   * devices (`scope.orgWideGovernance`), whom /keep-removing and
+   * remove-with-keepRemoving refuse, nor under one site (#14786): keep
+   * removing is an organization-level setting.
    */
   orgId?: string;
   /**
@@ -226,7 +228,7 @@ export async function buildRemovalPreview(params: {
   const preview = assemblePreview(candidates, skips, orgNames);
   if (deviceIds) preview.selection = await describeUnlisted(scope, deviceIds, candidates);
 
-  if (params.orgId && scope.allowedSiteIds === null) {
+  if (params.orgId && scope.allowedSiteIds === null && scope.orgWideGovernance) {
     const org = preview.orgs.find((o) => o.orgId === params.orgId);
     if (org) {
       const removable = candidates.filter((c) => c.orgId === params.orgId && !skips.has(c.deviceId)).map((c) => c.deviceId);

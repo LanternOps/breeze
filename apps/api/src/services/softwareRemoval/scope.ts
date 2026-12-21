@@ -17,6 +17,7 @@ import { db } from '../../db';
 import { devices, sites, softwareInventory } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
 import { canAccessSite, type UserPermissions } from '../permissions';
+import { canMutateOrgWideGovernance } from '../siteCeilingAccess';
 import type { SoftwareInventoryRow } from '../softwarePolicyService';
 import { notParkedDeviceCondition } from '../unassignedPool/selectorPredicate';
 
@@ -30,6 +31,12 @@ export interface RemovalScope {
   orgCondition: SQL | undefined;
   /** The caller's site ceiling; null when the caller has none. An empty list reaches no device. */
   allowedSiteIds: string[] | null;
+  /**
+   * The caller may change organization-wide settings (`canMutateOrgWideGovernance`):
+   * no site ceiling and no exact-device ceiling. Keep removing needs it, so the
+   * preview offers its coverage only when it is true.
+   */
+  orgWideGovernance: boolean;
 }
 
 export type RemovalScopeResult = RemovalScope | { error: string; status: 403 };
@@ -45,6 +52,7 @@ export function resolveRemovalScope(
   return {
     orgCondition: requestedOrgId ? eq(devices.orgId, requestedOrgId) : auth.orgCondition(devices.orgId),
     allowedSiteIds: perms?.allowedSiteIds ?? null,
+    orgWideGovernance: canMutateOrgWideGovernance(auth),
   };
 }
 
