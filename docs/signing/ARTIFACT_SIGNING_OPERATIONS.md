@@ -194,7 +194,7 @@ the path for full rebrands.
 To avoid publisher confusion and reputation coupling, change branding identifiers before release:
 - Windows installer manufacturer and product naming:
   - `agent/installer/breeze.wxs`
-  - The `go-winres simply` invocations in `agent/Makefile` (`build-winres` target) and `.github/workflows/release.yml` — update `--product-name`, `--file-description`, `--copyright`, and the `--admin`/`--manifest gui` choices to match your fork's identity
+  - The `go-winres simply` invocations in `agent/scripts/build-winres.sh` (the one copy; `make build-winres` and `.github/workflows/release.yml` both call it) — update `--product-name`, `--file-description`, `--copyright`, and the `--admin`/`--manifest gui` choices to match your fork's identity
 - macOS package identifier and signing subject:
   - `docs/signing/MACOS_LINUX_INSTALLER_SIGNING.md` build examples (`com.breeze.agent` and Developer ID subject).
 - Release naming/docs:
