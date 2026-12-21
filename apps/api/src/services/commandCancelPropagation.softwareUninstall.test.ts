@@ -9,6 +9,7 @@ vi.mock('../db', () => ({
 }));
 vi.mock('./automationActionResults', () => ({ applyAutomationActionTerminal: vi.fn() }));
 vi.mock('./sentry', () => ({ captureException: vi.fn() }));
+import { captureException } from './sentry';
 vi.mock('./scriptExecutionTerminal', () => ({
   batchIdFromPayload: () => null,
   finalizeScriptExecutionTerminal: vi.fn(),
@@ -35,7 +36,15 @@ const POLICY_PAYLOAD = {
 };
 
 function executor() {
-  return { update: vi.fn(() => ({ set: () => ({ where: () => Promise.resolve([]) }) })), select: vi.fn(), insert: vi.fn() };
+  const self = {
+    update: vi.fn(() => ({ set: () => ({ where: () => Promise.resolve([]) }) })),
+    select: vi.fn(),
+    insert: vi.fn(),
+    // A savepoint: the callback runs with a handle of its own.
+    savepoint: { savepoint: true },
+    transaction: vi.fn(async (fn: (sp: unknown) => Promise<unknown>) => fn(self.savepoint)),
+  };
+  return self;
 }
 
 describe('software_uninstall cancel propagation (#14640 W1)', () => {
@@ -113,12 +122,13 @@ describe('software_uninstall cancel propagation for removal runs (#8959 W3b)', (
     settleRemovalMock.mockResolvedValue(true);
   });
 
-  it('a cancelled run command settles its target (cancelled), in the caller\'s transaction', async () => {
+  it('a cancelled run command settles its target (cancelled), in a savepoint of the caller\'s transaction', async () => {
     const tx = executor();
     await propagateCancelledDeviceCommand({
       commandId: 'cmd-1', type: 'software_uninstall', payload: RUN_PAYLOAD, completedAt, executor: tx as never,
     });
-    expect(settleRemovalMock).toHaveBeenCalledWith(tx, { commandId: 'cmd-1', payload: RUN_PAYLOAD });
+    expect(tx.transaction).toHaveBeenCalledTimes(1);
+    expect(settleRemovalMock).toHaveBeenCalledWith(tx.savepoint, { commandId: 'cmd-1', payload: RUN_PAYLOAD });
     expect(settleMock).not.toHaveBeenCalled();
   });
 
@@ -138,10 +148,16 @@ describe('software_uninstall cancel propagation for removal runs (#8959 W3b)', (
     expect(settleRemovalMock).not.toHaveBeenCalled();
   });
 
-  it('propagates a target settle failure, like every branch', async () => {
-    settleRemovalMock.mockRejectedValueOnce(new Error('db down'));
+  it('a target settle failure is caught and reported; the cancel and the later branches still run', async () => {
+    settleRemovalMock.mockRejectedValueOnce(new Error('lock timeout'));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const tx = executor();
     await expect(propagateCancelledDeviceCommand({
-      commandId: 'cmd-1', type: 'software_uninstall', payload: RUN_PAYLOAD, completedAt, executor: executor() as never,
-    })).rejects.toThrow('db down');
+      commandId: 'cmd-1', type: 'software_uninstall', payload: RUN_PAYLOAD, completedAt, executor: tx as never,
+    })).resolves.toBeUndefined();
+    expect(vi.mocked(captureException)).toHaveBeenCalledTimes(1);
+    // The deploymentResults update after the branch still ran.
+    expect(tx.update).toHaveBeenCalled();
+    error.mockRestore();
   });
 });

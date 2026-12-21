@@ -12,6 +12,7 @@ import './setup';
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
+import postgres from 'postgres';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { softwareRemovalTitleKey, type SoftwareRemovalSummary, type SoftwareInventoryObservationV2 } from '@breeze/shared';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
@@ -33,7 +34,7 @@ import { cancelDeviceCommands } from '../../services/commandCancelPropagation';
 import { claimPendingCommandForDelivery, releaseClaimedCommandDelivery } from '../../services/commandDispatch';
 import { clearPermissionCache } from '../../services/permissions';
 import { ingestSoftwareInventoryReport } from '../../services/softwareInventoryObservations';
-import { settleRemovalTarget } from '../../services/softwareRemoval/outcomes';
+import { repairRemovalTargets, settleRemovalTarget } from '../../services/softwareRemoval/outcomes';
 import { createDevice, createSite, deviceAgentId, setupTestEnvironment, type TestEnvironment } from './db-utils';
 import { getTestDb } from './setup';
 
@@ -87,8 +88,8 @@ function call(env: TestEnvironment, method: 'GET' | 'POST', path: string, body?:
   });
 }
 
-async function remove(f: Fixture, deviceIds: string[]): Promise<string> {
-  const res = await call(f.env, 'POST', '/software-inventory/remove', { orgId: f.orgId, name: f.title, vendor: f.vendor, deviceIds });
+async function remove(f: Fixture, deviceIds: string[], title: { name: string; vendor?: string } = { name: f.title, vendor: f.vendor }): Promise<string> {
+  const res = await call(f.env, 'POST', '/software-inventory/remove', { orgId: f.orgId, ...title, deviceIds });
   expect(res.status, await res.clone().text()).toBe(200);
   const body = await res.json() as { runs: Array<{ runId: string }> };
   return body.runs[0]!.runId;
@@ -501,5 +502,189 @@ describe('projection and summary (Task 4)', () => {
     const body = await res.json() as { data: Array<{ id: string; projections?: { softwareRemoval?: { status: string; runId: string } } }> };
     expect(body.data.map((row) => row.id)).toEqual([f.one]);
     expect(body.data[0]!.projections?.softwareRemoval).toMatchObject({ status: 'queued', runId: second });
+  });
+});
+
+describe('review follow-ups', () => {
+  it('a run with mixed outcomes recounts each counter exactly and closes when nothing can still run', async () => {
+    const runId = await remove(f, [f.one, f.two, f.other]);
+    const [oneCmd] = await commandsOf(runId, f.one);
+    const twoCmds = await commandsOf(runId, f.two);
+    const [otherCmd] = await commandsOf(runId, f.other);
+    await markSent([oneCmd!.id, ...twoCmds.map((c) => c.id)]);
+
+    await sendWsResult(f, f.one, oneCmd!.id, completed);
+    await sendWsResult(f, f.two, twoCmds[0]!.id, { status: 'failed', exitCode: 1603, error: 'exit 1603' });
+    expect((await run(runId)).status).toBe('running');
+    await sendWsResult(f, f.two, twoCmds[1]!.id, completed);
+    await asSystem(() => cancelDeviceCommands({
+      where: and(eq(deviceCommands.id, otherCmd!.id), eq(deviceCommands.status, 'pending'))!,
+      result: { status: 'cancelled', error: 'cancelled by test' },
+    }));
+
+    expect((await target(runId, f.two)).status).toBe('failed');
+    expect(await run(runId)).toMatchObject({ status: 'completed', devicesRemoved: 1, devicesFailed: 1, devicesCancelled: 1 });
+  });
+
+  it('cancelling one version of a device while the other is claimed keeps the target running', async () => {
+    const runId = await remove(f, [f.two]);
+    const [claimed, pending] = await commandsOf(runId, f.two);
+    await markSent([claimed!.id]);
+    await asSystem(() => cancelDeviceCommands({
+      where: and(eq(deviceCommands.id, pending!.id), eq(deviceCommands.status, 'pending'))!,
+      result: { status: 'cancelled', error: 'cancelled by test' },
+    }));
+    expect((await target(runId, f.two)).status).toBe('running');
+    expect((await run(runId)).status).toBe('running');
+  });
+
+  it('a lost settle is repaired by the reaper pass; a healthy open target is left alone', async () => {
+    const runId = await remove(f, [f.one, f.other]);
+    const [command] = await commandsOf(runId, f.one);
+    await markSent([command!.id]);
+    const restore = await breakTargetWrites(runId);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await sendWsResult(f, f.one, command!.id, completed);
+    } finally {
+      error.mockRestore();
+      await restore();
+    }
+    expect((await target(runId, f.one)).status).toBe('queued');
+
+    expect(await asSystem(() => repairRemovalTargets())).toBe(1);
+
+    expect((await target(runId, f.one)).status).toBe('uninstalled');
+    expect((await target(runId, f.other)).status).toBe('queued');
+    expect(await run(runId)).toMatchObject({ status: 'running', devicesRemoved: 1 });
+    expect(await asSystem(() => repairRemovalTargets())).toBe(0);
+  });
+
+  it('a timeout repaired by a late real result clears the timeout reason', async () => {
+    const runId = await remove(f, [f.one]);
+    const [command] = await commandsOf(runId, f.one);
+    await markSent([command!.id]);
+    await sendWsResult(f, f.one, command!.id, { status: 'failed', exitCode: 1, error: 'first failure' });
+    expect((await target(runId, f.one)).resultSummary).toBe('first failure');
+    await getTestDb().update(deviceCommands).set({ status: 'sent', completedAt: null, result: null }).where(eq(deviceCommands.id, command!.id));
+
+    await sendWsResult(f, f.one, command!.id, completed);
+
+    expect(await target(runId, f.one)).toMatchObject({ status: 'uninstalled', resultSummary: null });
+  });
+
+  it('stop locks its commands before its run: a holder of a command row that then takes the run lock does not deadlock with it', async () => {
+    const runId = await remove(f, [f.one, f.other]);
+    const [held] = await commandsOf(runId, f.one);
+    const client = postgres(process.env.DATABASE_URL!, { max: 1, onnotice: () => {} });
+    let stop: Promise<Response> | undefined;
+    try {
+      await client.begin(async (tx) => {
+        // What an expiry or a claim-time cancel does: hold the command row ...
+        await tx`UPDATE device_commands SET status = 'failed', completed_at = now(),
+          result = '{"status":"timeout","clock":"delivery"}'::jsonb WHERE id = ${held!.id}`;
+        stop = call(f.env, 'POST', '/software-inventory/removals/stop', { runIds: [runId] });
+        // ... wait until stop is blocked on it ...
+        for (let i = 0; i < 100; i++) {
+          const [w] = await getTestDb().execute<{ n: number }>(sql`
+            SELECT count(*)::int AS n FROM pg_stat_activity
+            WHERE wait_event_type = 'Lock' AND query ILIKE '%device_commands%'`);
+          if ((w?.n ?? 0) > 0) break;
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        // ... then take the run lock, as settling the target does.
+        await tx`SELECT id FROM software_removal_runs WHERE id = ${runId} FOR UPDATE`;
+      });
+      const res = await stop!;
+      expect(res.status, await res.clone().text()).toBe(200);
+      expect(await res.json()).toEqual({ runs: [expect.objectContaining({ runId, cancelled: 1, stopped: true })] });
+    } finally {
+      await client.end();
+    }
+  });
+});
+
+describe('inventory judgement follow-ups', () => {
+  it('a complete report collected before the uninstall finished leaves the target uninstalled; a newer one judges it', async () => {
+    const runId = await uninstalledRun([f.one]);
+    const before = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+
+    expect((await ingest(f.one, report([{ name: f.title, vendor: f.vendor }], { observedAt: before }))).reasonCode).toBe('accepted_complete');
+    expect((await target(runId, f.one)).status).toBe('uninstalled');
+
+    await ingest(f.one, report([{ name: 'Something Else' }]));
+    expect((await target(runId, f.one)).status).toBe('removed');
+  });
+
+  it('the same name from another vendor does not keep a vendor-named run present', async () => {
+    const runId = await uninstalledRun([f.one]);
+    await ingest(f.one, report([{ name: f.title, vendor: 'Other Vendor' }]));
+    expect((await target(runId, f.one)).status).toBe('removed');
+  });
+
+  it('two runs for different titles on one device are judged each on its own title and recounted each', async () => {
+    const other = `Second App ${randomUUID().slice(0, 8)}`;
+    await installs(f.orgId, [{ deviceId: f.one, name: other, version: '3.0' }]);
+    const first = await uninstalledRun([f.one]);
+    const second = await remove(f, [f.one], { name: other });
+    const [cmd] = await commandsOf(second, f.one);
+    await markSent([cmd!.id]);
+    await sendWsResult(f, f.one, cmd!.id, completed);
+
+    await ingest(f.one, report([{ name: f.title, vendor: f.vendor }]));
+
+    expect((await target(first, f.one)).status).toBe('still_present');
+    expect((await target(second, f.one)).status).toBe('removed');
+    expect(await run(first)).toMatchObject({ devicesRemoved: 0, devicesFailed: 1 });
+    expect(await run(second)).toMatchObject({ devicesRemoved: 1, devicesFailed: 0 });
+  });
+});
+
+describe('summary follow-ups', () => {
+  it('recent failures of a finished run count for 24 hours and no longer', async () => {
+    const runId = await remove(f, [f.one]);
+    const [cmd] = await commandsOf(runId, f.one);
+    await markSent([cmd!.id]);
+    await sendWsResult(f, f.one, cmd!.id, { status: 'failed', exitCode: 1, error: 'exit 1' });
+    const key = softwareRemovalTitleKey(f.title, f.vendor);
+
+    expect((await summary([{ name: f.title, vendor: f.vendor }]))[key]).toEqual({
+      activeRunIds: [], counts: {}, keepRemoving: false, recentFailures: 1,
+    });
+
+    const old = new Date(Date.now() - 25 * 60 * 60 * 1000);
+    await getTestDb().update(softwareRemovalRunTargets).set({ completedAt: old }).where(eq(softwareRemovalRunTargets.runId, runId));
+    await getTestDb().update(softwareRemovalRuns).set({ completedAt: old }).where(eq(softwareRemovalRuns.id, runId));
+    expect((await summary([{ name: f.title, vendor: f.vendor }]))[key]!.recentFailures).toBe(0);
+  });
+
+  it('titles that differ only in case or spacing are one title, counted once', async () => {
+    await remove(f, [f.one, f.two, f.other]);
+    const data = await summary([{ name: f.title, vendor: f.vendor }, { name: ` ${f.title.toUpperCase()} `, vendor: 'EXAMPLE' }]);
+    expect(Object.keys(data)).toHaveLength(1);
+    expect(data[softwareRemovalTitleKey(f.title, f.vendor)]!.counts).toEqual({ queued: 3 });
+  });
+
+  it('a run is matched by name and vendor: another vendor or no vendor is another title', async () => {
+    await remove(f, [f.one]);
+    const data = await summary([{ name: f.title, vendor: 'Other Vendor' }, { name: f.title }]);
+    expect(data[softwareRemovalTitleKey(f.title, 'Other Vendor')]!.counts).toEqual({});
+    expect(data[softwareRemovalTitleKey(f.title)]!.counts).toEqual({});
+  });
+
+  it('keep removing needs an active, armed blocklist rule of the organization', async () => {
+    const key = softwareRemovalTitleKey(f.title, f.vendor);
+    const rule = (autoRemove: unknown) => ({ software: [{ name: f.title, vendor: f.vendor, autoRemove }] });
+    await getTestDb().insert(softwarePolicies).values([
+      { orgId: f.orgId, name: 'Default Blocklist', mode: 'blocklist', rules: rule(false) },
+    ]);
+    expect((await summary([{ name: f.title, vendor: f.vendor }]))[key]!.keepRemoving).toBe(false);
+
+    await getTestDb().update(softwarePolicies).set({ rules: rule(true), isActive: false })
+      .where(eq(softwarePolicies.orgId, f.orgId));
+    expect((await summary([{ name: f.title, vendor: f.vendor }]))[key]!.keepRemoving).toBe(false);
+
+    await getTestDb().update(softwarePolicies).set({ isActive: true }).where(eq(softwarePolicies.orgId, f.orgId));
+    expect((await summary([{ name: f.title, vendor: f.vendor }]))[key]!.keepRemoving).toBe(true);
   });
 });

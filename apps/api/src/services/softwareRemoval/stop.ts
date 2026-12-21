@@ -43,6 +43,19 @@ export async function stopRemovalRuns(params: {
   const orgCondition = auth.orgCondition(softwareRemovalRuns.orgId);
   if (orgCondition) conditions.push(orgCondition);
 
+  // Lock order (outcomes.ts): command rows before the run row. A result, a
+  // cancel or the reaper holds its command row when it settles the run, so
+  // stop takes the runs' pending uninstall commands first; taking the run
+  // first could deadlock with them.
+  const runIdList = sql.join([...new Set(runIds)].map((id) => sql`${id}`), sql`, `);
+  await db.execute(sql`
+    SELECT id FROM device_commands
+    WHERE type = ${CommandTypes.SOFTWARE_UNINSTALL}
+      AND status = 'pending'
+      AND payload ->> 'removalRunId' IN (${runIdList})
+    ORDER BY id
+    FOR UPDATE`);
+
   const runs = await db
     .select({
       id: softwareRemovalRuns.id,

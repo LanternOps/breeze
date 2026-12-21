@@ -48,10 +48,16 @@ export async function summarizeRemovals(params: {
   orgId?: string;
   titles: readonly RemovalTitle[];
 }): Promise<SoftwareRemovalSummary> {
-  const { auth, allowedSiteIds, titles } = params;
+  const { auth, allowedSiteIds } = params;
   const summary: SoftwareRemovalSummary = {};
-  for (const t of titles) {
-    summary[softwareRemovalTitleKey(t.name, t.vendor)] = { activeRunIds: [], counts: {}, keepRemoving: false, recentFailures: 0 };
+  // One entry per key: titles that differ only in case or spacing are one
+  // title, and reading them twice would count their runs twice.
+  const titles: RemovalTitle[] = [];
+  for (const t of params.titles) {
+    const key = softwareRemovalTitleKey(t.name, t.vendor);
+    if (summary[key]) continue;
+    summary[key] = { activeRunIds: [], counts: {}, keepRemoving: false, recentFailures: 0 };
+    titles.push(t);
   }
   if (titles.length === 0) return summary;
   const keyOf = (idx: number) => softwareRemovalTitleKey(titles[idx]!.name, titles[idx]!.vendor);

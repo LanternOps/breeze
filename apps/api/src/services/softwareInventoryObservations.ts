@@ -560,7 +560,7 @@ async function ingestSoftwareInventoryReportInner(input: {
       // (still_present). After the projection replace above, in a savepoint
       // that cannot fail this report.
       if (decision.reasonCode === 'accepted_complete') {
-        await settleRemovalTargetsAfterInventoryReport(tx, input.device.id);
+        await settleRemovalTargetsAfterInventoryReport(tx, input.device.id, observedAt);
       }
 
       // Software-keyed dynamic groups (#10497) depend on this request. The queue has no

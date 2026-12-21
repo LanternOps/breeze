@@ -23,13 +23,20 @@
  * as finished: the uninstall ran, and the next complete inventory report says
  * whether the title is gone.
  *
- * Lock order: the run row, then the target row (the caller may already hold
- * the command row). Every writer that changes counters takes the run lock first,
- * so concurrent results for one run serialize and each recount sees the others.
+ * Lock order: command rows, then the run row, then the target row. A result,
+ * cancel or expiry already holds its command row when it settles; stop locks
+ * the run's pending commands before the run row for the same reason. Every
+ * writer that changes counters takes the run lock, so concurrent results for
+ * one run serialize and each recount sees the others.
+ *
+ * A settle that fails is caught by its caller and logged. The stale command
+ * reaper's `removalTargets` pass (repairRemovalTargets) re-derives any open
+ * target that no longer matches its commands, so a lost settle is repaired on
+ * the next reaper cycle rather than left open.
  */
 import { sql } from 'drizzle-orm';
 import type { SoftwareRemovalTargetStatus } from '@breeze/shared';
-import { db } from '../../db';
+import { db, withDbTransaction } from '../../db';
 import { redactOptionalSecretText } from '../secretRedaction';
 import { captureException } from '../sentry';
 
@@ -194,8 +201,14 @@ export async function settleRemovalTarget(
   const changed = rows<{ run_id: string }>(await executor.execute(sql`
     UPDATE software_removal_run_targets SET
       status = ${derived.status},
-      result_summary = CASE WHEN ${derived.reason}::text IS NOT NULL THEN ${derived.reason}::text ELSE result_summary END,
-      completed_at = CASE WHEN ${derived.terminal} THEN coalesce(completed_at, now()) ELSE NULL END
+      result_summary = CASE
+        WHEN ${derived.reason}::text IS NOT NULL THEN ${derived.reason}::text
+        WHEN ${derived.status} = 'uninstalled' THEN NULL
+        ELSE result_summary END,
+      completed_at = CASE
+        WHEN NOT ${derived.terminal} THEN NULL
+        WHEN status IS DISTINCT FROM ${derived.status} THEN now()
+        ELSE coalesce(completed_at, now()) END
     WHERE run_id = ${input.runId}::uuid
       AND target_device_uuid = ${input.deviceId}::uuid
       AND status IN (${settleable})
@@ -249,22 +262,26 @@ export async function syncOpenRemovalTargets(
   try {
     await tx.transaction(async (sp) => {
       await sp.execute(sql`
-        UPDATE software_removal_run_targets t SET status = CASE WHEN EXISTS (
-            SELECT 1 FROM device_commands c
-            WHERE c.device_id = v.device_id
-              AND c.type = 'software_uninstall'
-              AND c.status = 'sent'
-              AND c.payload ->> 'removalRunId' = v.run_id::text
-          ) THEN 'running' ELSE 'queued' END
-        FROM (VALUES ${values}) AS v(run_id, device_id)
-        WHERE t.run_id = v.run_id AND t.target_device_uuid = v.device_id AND t.status IN ('queued', 'running')`);
+        UPDATE software_removal_run_targets t SET status = n.status
+        FROM (
+          SELECT v.run_id, v.device_id, CASE WHEN EXISTS (
+              SELECT 1 FROM device_commands c
+              WHERE c.device_id = v.device_id
+                AND c.type = 'software_uninstall'
+                AND c.status = 'sent'
+                AND c.payload ->> 'removalRunId' = v.run_id::text
+            ) THEN 'running' ELSE 'queued' END AS status
+          FROM (VALUES ${values}) AS v(run_id, device_id)
+        ) n
+        WHERE t.run_id = n.run_id AND t.target_device_uuid = n.device_id
+          AND t.status IN ('queued', 'running') AND t.status IS DISTINCT FROM n.status`);
     });
   } catch (err) {
     console.error('[softwareRemoval] could not sync open removal targets with their commands', {
-      targets: pairs.size,
+      targets: [...pairs.values()].slice(0, 10),
       error: err instanceof Error ? err.message : String(err),
     });
-    captureException(err instanceof Error ? err : new Error(String(err)));
+    captureException(err instanceof Error ? err : new Error(String(err)), undefined, { area: 'softwareRemoval.claimSync' });
   }
 }
 
@@ -273,15 +290,24 @@ export async function syncOpenRemovalTargets(
  * transaction after the projection was replaced: every `uninstalled` target of
  * the device becomes `removed`, or `still_present` when the report still lists
  * the title (name, and vendor when the run named one, compared lowercased).
- * Returns the number of targets moved.
+ * Only a report collected at or after the target became `uninstalled` judges
+ * it: an older report that arrives late still lists the title and would read as
+ * a failed removal. An agent clock behind the server only delays the judgement
+ * to a later report. Returns the number of targets moved.
  */
-export async function settleRemovalTargetsFromInventory(executor: Executor, deviceId: string): Promise<number> {
+export async function settleRemovalTargetsFromInventory(
+  executor: Executor,
+  deviceId: string,
+  observedAt: Date,
+): Promise<number> {
+  const observed = observedAt.toISOString();
   const runIds = rows<{ run_id: string }>(await executor.execute(sql`
     SELECT r.id AS run_id
     FROM software_removal_runs r
     WHERE r.id IN (
       SELECT run_id FROM software_removal_run_targets
       WHERE target_device_uuid = ${deviceId}::uuid AND status = 'uninstalled'
+        AND (completed_at IS NULL OR completed_at <= ${observed}::timestamptz)
     )
     ORDER BY r.id
     FOR UPDATE OF r`)).map((r) => r.run_id);
@@ -301,6 +327,7 @@ export async function settleRemovalTargetsFromInventory(executor: Executor, devi
     WHERE r.id = t.run_id
       AND t.target_device_uuid = ${deviceId}::uuid
       AND t.status = 'uninstalled'
+      AND (t.completed_at IS NULL OR t.completed_at <= ${observed}::timestamptz)
       AND t.run_id IN (${ids})
     RETURNING t.run_id`));
   for (const runId of new Set(moved.map((m) => m.run_id))) await recountRemovalRun(executor, runId);
@@ -313,16 +340,66 @@ export async function settleRemovalTargetsFromInventory(executor: Executor, devi
  * leaves the targets `uninstalled` for the next complete report and never
  * costs the inventory report itself.
  */
-export async function settleRemovalTargetsAfterInventoryReport(tx: SavepointExecutor, deviceId: string): Promise<void> {
+export async function settleRemovalTargetsAfterInventoryReport(
+  tx: SavepointExecutor,
+  deviceId: string,
+  observedAt: Date,
+): Promise<void> {
   try {
     await tx.transaction(async (sp) => {
-      await settleRemovalTargetsFromInventory(sp, deviceId);
+      await settleRemovalTargetsFromInventory(sp, deviceId, observedAt);
     });
   } catch (err) {
     console.error('[softwareRemoval] could not settle removal targets from an inventory report', {
       deviceId,
       error: err instanceof Error ? err.message : String(err),
     });
-    captureException(err instanceof Error ? err : new Error(String(err)));
+    captureException(err instanceof Error ? err : new Error(String(err)), undefined, { area: 'softwareRemoval.inventorySettle' });
   }
+}
+
+/** Open targets one reaper pass re-derives at most. */
+export const REMOVAL_TARGET_REPAIR_BATCH = 100;
+
+/**
+ * Reaper pass (`removalTargets`): re-derive every open target (`queued` or
+ * `running`) that no longer matches its run's commands on its device: none of
+ * them can still run, or the running mark disagrees with whether one is
+ * claimed. That only happens when a settle or claim sync failed and was
+ * logged, so in a healthy system this reads nothing. Each target settles in its
+ * own savepoint with the catch outside, so one failure does not cost the rest.
+ * Runs in the reaper's system context. Returns the number of targets changed.
+ */
+export async function repairRemovalTargets(limit = REMOVAL_TARGET_REPAIR_BATCH): Promise<number> {
+  const uninstall = (statuses: string) => sql.raw(`
+    SELECT 1 FROM device_commands c
+    WHERE c.device_id = t.target_device_uuid
+      AND c.type = 'software_uninstall'
+      AND c.status IN (${statuses})
+      AND c.payload ->> 'removalRunId' = t.run_id::text`);
+  const stale = rows<{ run_id: string; device_id: string }>(await db.execute(sql`
+    SELECT t.run_id, t.target_device_uuid AS device_id
+    FROM software_removal_run_targets t
+    WHERE t.status IN ('queued', 'running')
+      AND EXISTS (${uninstall(`'pending', 'sent', 'completed', 'failed', 'cancelled'`)})
+      AND (
+        NOT EXISTS (${uninstall(`'pending', 'sent'`)})
+        OR (t.status = 'running') <> EXISTS (${uninstall(`'sent'`)})
+      )
+    ORDER BY t.run_id, t.target_device_uuid
+    LIMIT ${limit}`));
+  let changed = 0;
+  for (const row of stale) {
+    try {
+      if (await withDbTransaction(() => settleRemovalTarget(db, { runId: row.run_id, deviceId: row.device_id }))) changed++;
+    } catch (err) {
+      console.error('[softwareRemoval] could not repair a removal target', {
+        runId: row.run_id,
+        deviceId: row.device_id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      captureException(err instanceof Error ? err : new Error(String(err)), undefined, { area: 'softwareRemoval.repair' });
+    }
+  }
+  return changed;
 }

@@ -400,11 +400,22 @@ export async function propagateCancelledDeviceCommand(params: {
   // #8959 W3b: a cancelled removal-run uninstall (a stop, a claim-time
   // cancel, a decommission) settles its run target from the run's commands
   // and recounts the run; a target whose other version is still running stays
-  // open. DYNAMIC import to keep this module a leaf; in the caller's
-  // transaction and not try/caught, like every branch above.
+  // open. DYNAMIC import to keep this module a leaf. Unlike the branches above
+  // it is caught, in a savepoint of the caller's transaction: it takes the
+  // run's lock, shared by every device of a large run, and a lock failure must
+  // not cost a heartbeat claim or a stop. The reaper's removalTargets pass
+  // repairs a target this leaves open.
   if (type === 'software_uninstall' && typeof payload?.removalRunId === 'string' && payload.removalRunId.length > 0) {
     const { settleRemovalTargetForCommand } = await import('./softwareRemoval/outcomes');
-    await settleRemovalTargetForCommand(executor, { commandId, payload });
+    try {
+      await executor.transaction((sp) => settleRemovalTargetForCommand(sp, { commandId, payload }));
+    } catch (err) {
+      console.error('[commandCancelPropagation] could not settle a removal run target', {
+        commandId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      captureException(err instanceof Error ? err : new Error(String(err)), undefined, { area: 'softwareRemoval.cancelSettle' });
+    }
   }
 
   await executor

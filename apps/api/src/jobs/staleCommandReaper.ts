@@ -2069,6 +2069,11 @@ export async function reapCommandlessPendingRestores(): Promise<number> {
  * reverts lands back in the `pending|queued|running` predicate, and the next
  * cycle (not this one) is where the script reaper should judge its deadline.
  */
+async function reapRemovalTargets(): Promise<number> {
+  const { repairRemovalTargets } = await import('../services/softwareRemoval/outcomes');
+  return repairRemovalTargets();
+}
+
 export const REAPER_DOMAINS = [
   ['deviceCommands', reapStaleDeviceCommands],
   ['scriptExecutions', reapStaleScriptExecutions],
@@ -2076,6 +2081,8 @@ export const REAPER_DOMAINS = [
   ['patchJobResults', reapStalePatchJobResults],
   ['deploymentDevices', reapStaleDeploymentDevices],
   ['softwareDeploymentResults', reapStaleSoftwareDeploymentResults],
+  // #8959 W3b: open removal-run targets whose settle was lost.
+  ['removalTargets', reapRemovalTargets],
   ['remoteSessions', reapStaleRemoteSessions],
   ['backupJobs', reapStaleBackupJobs],
   ['commandlessRestores', reapCommandlessPendingRestores],

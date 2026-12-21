@@ -573,7 +573,7 @@ describe('ingestSoftwareInventoryReport group re-evaluation (#10497)', () => {
     settleRemovalAfterReportMock.mockClear();
     const tx = ingestTx(['A', 'B']);
     expect((await ingest()).reasonCode).toBe('accepted_complete');
-    expect(settleRemovalAfterReportMock).toHaveBeenCalledExactlyOnceWith(tx, inventoryDevice.id);
+    expect(settleRemovalAfterReportMock).toHaveBeenCalledExactlyOnceWith(tx, inventoryDevice.id, expect.any(Date));
   });
 
   it('a rejected or legacy report settles no removal target', async () => {
