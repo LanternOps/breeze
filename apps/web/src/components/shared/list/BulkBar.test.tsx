@@ -204,6 +204,16 @@ describe('BulkBar', () => {
     expect(bar).toHaveTextContent('3 selected');
   });
 
+  // #14316: from `sm` up the bar sat in the page flow, so ticking a row below the
+  // fold left the count off screen. It sticks to the top of the scroller with an
+  // opaque background (jsdom has no layout; the browser check measured it).
+  it('from sm up, sticks to the top of the scrolling page above the rows', () => {
+    renderBar();
+    const bar = screen.getByRole('toolbar', { name: 'Bulk actions' });
+    expect(bar).toHaveClass('sm:sticky', 'sm:top-0', 'sm:z-20', 'bg-card');
+    expect(bar).not.toHaveClass('sm:static');
+  });
+
   it('shows the first actions inline and the rest in an ActionMenu overflow', async () => {
     const user = userEvent.setup();
     renderBar();
@@ -303,12 +313,11 @@ describe('BulkBar', () => {
     expect(peel).toHaveFocus();
   });
 
-  it('docks to the bottom of the viewport on a phone and sits in the flow above sm', () => {
+  it('docks to the bottom of the viewport on a phone', () => {
     renderBar();
     const bar = screen.getByRole('toolbar');
     expect(bar.className).toMatch(/(^|\s)fixed(\s|$)/);
     expect(bar.className).toMatch(/bottom-0/);
-    expect(bar.className).toMatch(/sm:static/);
   });
 });
 
