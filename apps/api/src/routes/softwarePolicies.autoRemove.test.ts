@@ -18,6 +18,7 @@ vi.mock('../db', () => ({
     transaction: vi.fn(),
   },
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  runOnDbTransaction: vi.fn(async (_tx: unknown, fn: () => Promise<unknown>) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
@@ -60,6 +61,10 @@ vi.mock('../services/softwarePolicyService', () => ({
     !!raw && typeof raw === 'object' && (raw as Record<string, unknown>).autoInstall === true,
 }));
 vi.mock('../services/auditEvents', () => ({ writeRouteAudit: vi.fn() }));
+// #14736: the cancel of a disarming save reads commands; its own tests run on real Postgres.
+vi.mock('../services/softwarePolicyUninstallCancel', () => ({
+  cancelDisarmedPolicyUninstalls: vi.fn(async () => ({ names: [], cancelled: 0 })),
+}));
 vi.mock('../services/pamActuationLifecycle', () => ({ requestPamCleanup: vi.fn() }));
 vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
 vi.mock('../services/permissions', () => ({
@@ -78,6 +83,7 @@ import { ARM_REMOVE_EXECUTE_DENIED_MESSAGE } from '../services/softwarePolicyAut
 import { PROTECTED_SOFTWARE_TITLE_MESSAGE } from '../services/softwareProtectedTitles';
 import { db } from '../db';
 import { scheduleSoftwareComplianceCheck } from '../jobs/softwareComplianceWorker';
+import { cancelDisarmedPolicyUninstalls } from '../services/softwarePolicyUninstallCancel';
 import { recordSoftwarePolicyAudit } from '../services/softwarePolicyService';
 import { writeRouteAudit } from '../services/auditEvents';
 
@@ -301,6 +307,8 @@ describe('#8959 arming autoRemove requires devices.execute and MFA', () => {
     mockUpdateTransaction();
     const res = await patch({ rules: { software: [{ name: 'Example Toolbar', vendor: 'Example' }] } });
     expect(res.status).toBe(200);
+    // #14736: and the save cancels the title's queued automatic uninstalls.
+    expect(cancelDisarmedPolicyUninstalls).toHaveBeenCalledWith(expect.objectContaining({ reason: 'policy_update' }));
   });
 });
 

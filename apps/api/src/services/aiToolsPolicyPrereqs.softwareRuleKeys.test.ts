@@ -44,6 +44,10 @@ vi.mock('./auditEvents', () => ({
 const { armRemovalRefusalMock } = vi.hoisted(() => ({ armRemovalRefusalMock: vi.fn() }));
 // The person-behind-the-session lookup is covered in softwarePolicyAuthorization.test.ts.
 vi.mock('./softwarePolicyAuthorization', () => ({ aiCallerArmRemovalRefusal: armRemovalRefusalMock }));
+// #14736: the cancel of a disarming save reads commands; its own tests run on real Postgres.
+vi.mock('./softwarePolicyUninstallCancel', () => ({
+  cancelDisarmedPolicyUninstalls: vi.fn(async () => ({ names: [], cancelled: 0 })),
+}));
 
 import { registerPolicyPrereqTools } from './aiToolsPolicyPrereqs';
 

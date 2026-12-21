@@ -51,7 +51,7 @@ function blocklistMayArm(state: SoftwarePolicyRemovalArmingState): boolean {
 }
 
 /** A rule keyed by everything that decides what it matches. */
-export function removalRuleKey(rule: Record<string, unknown>): string {
+function removalRuleKey(rule: Record<string, unknown>): string {
   return JSON.stringify([
     lowerText(rule.name),
     lowerText(rule.vendor),
@@ -86,6 +86,18 @@ export function rulesArmedForRemoval(state: SoftwarePolicyRemovalState): Array<R
   const options = state.remediationOptions;
   const listWide = !!options && typeof options === 'object' && (options as Record<string, unknown>).autoUninstall === true;
   return readSoftwareRules(state.rules).filter((rule) => listWide || rule.autoRemove === true);
+}
+
+/**
+ * True when a save stops removing some rule's titles (#14736): a rule the
+ * stored state armed for removal is not armed, with the same match, in the
+ * saved state. Decides whether the save has queued uninstalls to cancel.
+ */
+export function disarmsRemoval(before: SoftwarePolicyRemovalState, after: SoftwarePolicyRemovalState): boolean {
+  const armedBefore = rulesArmedForRemoval(before);
+  if (armedBefore.length === 0) return false;
+  const armedAfter = new Set(rulesArmedForRemoval(after).map(removalRuleKey));
+  return armedBefore.some((rule) => !armedAfter.has(removalRuleKey(rule)));
 }
 
 /**

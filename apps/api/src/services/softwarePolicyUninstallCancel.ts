@@ -18,7 +18,7 @@ import { deviceCommands, devices, organizations, type SoftwarePolicyRuleDefiniti
 import { cancelDeviceCommands } from './commandCancelPropagation';
 import { CommandTypes } from './commandQueue';
 import { matchesSoftwareRule } from './softwarePolicyService';
-import { removalRuleKey, rulesArmedForRemoval, type SoftwarePolicyRemovalState } from './softwarePolicyRemovalArming';
+import { disarmsRemoval, rulesArmedForRemoval, type SoftwarePolicyRemovalState } from './softwarePolicyRemovalArming';
 
 /**
  * Where the policy's commands may be: its organization's devices, or for a
@@ -108,7 +108,8 @@ export function disarmedUninstallNames(
  * of the titles the save stopped removing, judged from the stored row the save
  * locked (`before`) and the row it wrote (`after`). Run it inside the save's
  * transaction, after its write: a save that did not land cancels nothing. A
- * save that disarms no rule reads no command.
+ * save that disarms no rule reads no command; callers that must not load this
+ * module for every save check `disarmsRemoval` first.
  */
 export async function cancelDisarmedPolicyUninstalls(params: {
   policy: { id: string; orgId: string | null; partnerId: string | null };
@@ -117,10 +118,7 @@ export async function cancelDisarmedPolicyUninstalls(params: {
   reason: PolicySaveCancelReason;
 }): Promise<{ names: string[]; cancelled: number }> {
   const none = { names: [], cancelled: 0 };
-  const armedBefore = rulesArmedForRemoval(params.before);
-  if (armedBefore.length === 0) return none;
-  const armedAfter = new Set(rulesArmedForRemoval(params.after).map(removalRuleKey));
-  if (armedBefore.every((rule) => armedAfter.has(removalRuleKey(rule)))) return none;
+  if (!disarmsRemoval(params.before, params.after)) return none;
 
   const scope: UninstallScope | null = params.policy.orgId
     ? { orgId: params.policy.orgId }

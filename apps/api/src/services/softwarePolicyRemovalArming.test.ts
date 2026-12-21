@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { protectedAutoRemoveRefusal, rulesArmedForRemoval, willBeArmedForRemoval } from './softwarePolicyRemovalArming';
+import { disarmsRemoval, protectedAutoRemoveRefusal, rulesArmedForRemoval, willBeArmedForRemoval } from './softwarePolicyRemovalArming';
 
 const flagged = { software: [{ name: 'Example Toolbar', vendor: 'Example', autoRemove: true }] };
 const stored = { mode: 'blocklist', enforceMode: true, isActive: true, rules: flagged };
@@ -48,6 +48,26 @@ describe('rulesArmedForRemoval (#14736)', () => {
     expect(names({ ...listWide, enforceMode: false })).toEqual([]);
     expect(names({ ...listWide, mode: 'allowlist' })).toEqual([]);
     expect(names({ ...listWide, mode: 'audit' })).toEqual([]);
+  });
+});
+
+describe('disarmsRemoval (#14736)', () => {
+  const before = { mode: 'blocklist', enforceMode: true, isActive: true, remediationOptions: null, rules: flagged };
+  it('clearing the flag, deleting the rule, deactivating or unenforcing the list disarms', () => {
+    expect(disarmsRemoval(before, { ...before, rules: { software: [{ name: 'Example Toolbar', vendor: 'Example' }] } })).toBe(true);
+    expect(disarmsRemoval(before, { ...before, rules: { software: [] } })).toBe(true);
+    expect(disarmsRemoval(before, { ...before, isActive: false })).toBe(true);
+    expect(disarmsRemoval(before, { ...before, enforceMode: false })).toBe(true);
+  });
+  it('the list-wide option turned off disarms the rules only it armed', () => {
+    const listWide = { ...before, remediationOptions: { autoUninstall: true }, rules: { software: [{ name: 'Plain' }] } };
+    expect(disarmsRemoval(listWide, { ...listWide, remediationOptions: { autoUninstall: false } })).toBe(true);
+    expect(disarmsRemoval({ ...before, remediationOptions: { autoUninstall: true } }, before)).toBe(false);
+  });
+  it('a rename, a case-only change or a list that was never armed disarms nothing', () => {
+    expect(disarmsRemoval(before, { ...before })).toBe(false);
+    expect(disarmsRemoval(before, { ...before, rules: { software: [{ name: 'EXAMPLE TOOLBAR', vendor: 'example', autoRemove: true }] } })).toBe(false);
+    expect(disarmsRemoval({ ...before, enforceMode: false }, { ...before, isActive: false })).toBe(false);
   });
 });
 

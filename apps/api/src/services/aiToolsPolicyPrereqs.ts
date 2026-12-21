@@ -55,7 +55,7 @@ import {
 import { resolveWritableToolOrgId } from './aiToolWriteOrg';
 import { managedOrgRefusal } from './unassignedPool/protectedOrg';
 import { ERROR_CODES, ruleKeyModeIssues, type SoftwarePolicyRuleMode } from '@breeze/shared';
-import { protectedAutoRemoveRefusal, SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE, willBeArmedForRemoval, type SoftwarePolicyRemovalArmingPatch, type SoftwarePolicyRemovalArmingState } from './softwarePolicyRemovalArming';
+import { disarmsRemoval, protectedAutoRemoveRefusal, SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE, willBeArmedForRemoval, type SoftwarePolicyRemovalArmingPatch, type SoftwarePolicyRemovalArmingState } from './softwarePolicyRemovalArming';
 import type { ToolExecutionContext } from './toolExecutionContext';
 
 /**
@@ -747,10 +747,13 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
         // #14736: as the REST PATCH, the titles this save stopped removing lose
         // their queued automatic uninstalls, in the tool call's transaction
         // (safeHandler's savepoint). Loaded on use: it pulls the schema barrel.
-        const { cancelDisarmedPolicyUninstalls } = await import('./softwarePolicyUninstallCancel');
-        const disarmCancel = await cancelDisarmedPolicyUninstalls({
-          policy: existing, before: existing, after: written[0]!, reason: 'policy_update',
-        });
+        let disarmCancel = { names: [] as string[], cancelled: 0 };
+        if (disarmsRemoval(existing, written[0]!)) {
+          const { cancelDisarmedPolicyUninstalls } = await import('./softwarePolicyUninstallCancel');
+          disarmCancel = await cancelDisarmedPolicyUninstalls({
+            policy: existing, before: existing, after: written[0]!, reason: 'policy_update',
+          });
+        }
 
         auditSoftwarePolicyToolEvent(auth, 'manage_software_policies', {
           orgId: existing.orgId,
@@ -768,7 +771,7 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
             ...summarizeEnforcementChange(input),
           },
         });
-        auditToolDisarmCancel(
+        if (disarmCancel.cancelled > 0) auditToolDisarmCancel(
           auth,
           'manage_software_policies',
           { ...existing, name: (updates.name as string | undefined) ?? existing.name },

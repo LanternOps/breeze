@@ -31,7 +31,7 @@ import {
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
 import { assertMayArmInstall, assertMayArmRemoval, protectedAutoRemoveRefusal } from '../services/softwarePolicyAuthorization';
-import { SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE } from '../services/softwarePolicyRemovalArming';
+import { disarmsRemoval, SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE } from '../services/softwarePolicyRemovalArming';
 import { assertMayManageExecutableRules } from '../services/softwarePolicyExecutableRulesAuthorization';
 import { cancelDisarmedPolicyUninstalls, type PolicySaveCancelReason } from '../services/softwarePolicyUninstallCancel';
 import { captureException } from '../services/sentry';
@@ -829,9 +829,11 @@ softwarePoliciesRoutes.patch(
         // #14736: the titles this save stopped removing lose their queued
         // automatic uninstalls, in the same transaction as the write.
         // Disarming needs no devices.execute: cancelling is the safe direction.
-        disarmCancel = await runOnDbTransaction(tx, () => cancelDisarmedPolicyUninstalls({
-          policy, before: policy, after: next, reason: 'policy_update',
-        }));
+        if (disarmsRemoval(policy, next)) {
+          disarmCancel = await runOnDbTransaction(tx, () => cancelDisarmedPolicyUninstalls({
+            policy, before: policy, after: next, reason: 'policy_update',
+          }));
+        }
         return next;
       });
     } catch (error) {
@@ -922,9 +924,12 @@ softwarePoliciesRoutes.delete(
         await cleanupSoftwarePolicyElevations(tx, id);
         // #14736: a deleted list removes nothing, so its queued automatic
         // uninstalls are cancelled with the delete.
-        disarmCancel = await runOnDbTransaction(tx, () => cancelDisarmedPolicyUninstalls({
-          policy, before: policy, after: { ...policy, isActive: false }, reason: 'policy_delete',
-        }));
+        const deleted = { ...policy, isActive: false };
+        if (disarmsRemoval(policy, deleted)) {
+          disarmCancel = await runOnDbTransaction(tx, () => cancelDisarmedPolicyUninstalls({
+            policy, before: policy, after: deleted, reason: 'policy_delete',
+          }));
+        }
         await tx
           .delete(softwareComplianceStatus)
           .where(eq(softwareComplianceStatus.policyId, id));

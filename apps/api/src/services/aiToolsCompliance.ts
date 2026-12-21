@@ -28,7 +28,7 @@ import { scheduleSoftwareRemediation } from '../jobs/softwareRemediationWorker';
 import { MAX_REMEDIATION_DEVICES } from './softwarePolicyRemediationPreview';
 import { cleanupSoftwarePolicyElevations, evaluateSoftwarePolicyArming, normalizeSoftwarePolicyRules } from './softwarePolicyService';
 import { aiCallerArmRemovalRefusal, protectedAutoRemoveRefusal, willBeArmedForInstall } from './softwarePolicyAuthorization';
-import { SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE } from './softwarePolicyRemovalArming';
+import { disarmsRemoval, SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE } from './softwarePolicyRemovalArming';
 import { cancelDisarmedPolicyUninstalls } from './softwarePolicyUninstallCancel';
 import {
   auditSoftwarePolicyToolEvent,
@@ -564,9 +564,11 @@ registerTool({
         }
         // #14736: as the REST PATCH, the titles this save stopped removing
         // lose their queued automatic uninstalls in the same transaction.
-        disarmCancel = await runOnDbTransaction(tx, () => cancelDisarmedPolicyUninstalls({
-          policy: existing, before: existing, after: rows[0]!, reason: 'policy_update',
-        }));
+        if (disarmsRemoval(existing, rows[0]!)) {
+          disarmCancel = await runOnDbTransaction(tx, () => cancelDisarmedPolicyUninstalls({
+            policy: existing, before: existing, after: rows[0]!, reason: 'policy_update',
+          }));
+        }
         return rows;
       });
       if (!updated) {
@@ -600,7 +602,7 @@ registerTool({
           ...summarizeEnforcementChange(input),
         },
       });
-      auditToolDisarmCancel(auth, 'manage_software_policy', updated, 'policy_update', disarmCancel);
+      if (disarmCancel.cancelled > 0) auditToolDisarmCancel(auth, 'manage_software_policy', updated, 'policy_update', disarmCancel);
 
       return JSON.stringify({ success: true, policyId: existing.id, name: updated?.name ?? existing.name, ...(scheduleWarning ? { warning: scheduleWarning } : {}) });
     }
@@ -650,9 +652,12 @@ registerTool({
         await cleanupSoftwarePolicyElevations(tx, existing.id);
 
         // #14736: a deleted list removes nothing, as REST DELETE.
-        disarmCancel = await runOnDbTransaction(tx, () => cancelDisarmedPolicyUninstalls({
-          policy: existing, before: existing, after: { ...existing, isActive: false }, reason: 'policy_delete',
-        }));
+        const deleted = { ...existing, isActive: false };
+        if (disarmsRemoval(existing, deleted)) {
+          disarmCancel = await runOnDbTransaction(tx, () => cancelDisarmedPolicyUninstalls({
+            policy: existing, before: existing, after: deleted, reason: 'policy_delete',
+          }));
+        }
 
         await tx
           .delete(softwareComplianceStatus)
@@ -668,7 +673,7 @@ registerTool({
         auditLogAction: 'software_policy.delete',
         details: { name: existing.name },
       });
-      auditToolDisarmCancel(auth, 'manage_software_policy', existing, 'policy_delete', disarmCancel);
+      if (disarmCancel.cancelled > 0) auditToolDisarmCancel(auth, 'manage_software_policy', existing, 'policy_delete', disarmCancel);
 
       return JSON.stringify({ success: true, message: `Policy "${existing.name}" disabled` });
     }
