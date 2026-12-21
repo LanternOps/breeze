@@ -27,7 +27,7 @@ import type { ActionTargets, ObjectAction } from '../../shared/list/types';
 import type { SoftwareTitleActionContext } from '../titles/registry';
 import { titleKeyFromRowId, type SoftwareTitleKey, type SoftwareTitleQuery, type SoftwareTitleRow } from '../titles/types';
 import SoftwareRemovalDialog from './SoftwareRemovalDialog';
-import { knownTitleRemovalSummary } from './TitleRemovalStatus';
+import { knownTitleRemovalSummary, useTitleRemovalSummaryVersion } from './TitleRemovalStatus';
 
 type TitleAction = ObjectAction<SoftwareTitleRow, SoftwareTitleQuery>;
 type KeepWrite = 'keep' | 'stop';
@@ -93,6 +93,8 @@ export function useTitleRemovalActions(ctx: SoftwareTitleActionContext): {
   const { can } = usePermissions();
   const canExecute = can('devices', 'execute');
   const canKeep = canExecute && can('devices', 'write');
+  // `visibleFor` reads the status lines' answers: a new answer rebuilds the actions so the row menus follow.
+  const summaryVersion = useTitleRemovalSummaryVersion();
 
   // The title being removed, with the organization the user saw (null = all).
   const [removal, setRemoval] = useState<{ title: SoftwareTitleKey; orgId: string | null } | null>(null);
@@ -174,7 +176,7 @@ export function useTitleRemovalActions(ctx: SoftwareTitleActionContext): {
       },
     );
     return list;
-  }, [t, scope, orgId, canExecute, canKeep, stopRemoving]);
+  }, [t, scope, orgId, canExecute, canKeep, stopRemoving, summaryVersion]);
 
   const pendingOrgName = useOrgStore((s) =>
     pendingKeep ? (s.organizations.find((o) => o.id === pendingKeep.orgId)?.name ?? null) : null,

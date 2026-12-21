@@ -235,8 +235,13 @@ describe('Software Inventory title removal actions', () => {
       );
       return json({ data });
     });
+    const stable = ctx({ orgId: 'org-1' });
+    const hook = renderHook(() => useTitleRemovalActions(stable));
+    const before = hook.result.current.actions;
     render(<>{[on, off].map((r) => <TitleRemovalStatus key={r.name} row={r} />)}</>);
     await screen.findByTestId('software-title-removal-keep');
+    // The answer re-renders the provider, so the row menus are drawn again with it.
+    await waitFor(() => expect(hook.result.current.actions).not.toBe(before));
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(byId('keep-removing').visibleFor?.(on)).toBe(false);
     expect(byId('stop-removing').visibleFor?.(on)).toBe(true);

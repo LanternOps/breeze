@@ -11,7 +11,7 @@
  * answer loads, and when it fails, the line is absent: a missing answer is
  * never drawn as zero counts, and the list works without it.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   SOFTWARE_REMOVAL_STOP_MAX_RUNS,
@@ -41,11 +41,28 @@ type Answer = SoftwareRemovalTitleSummary | null;
 
 interface Waiter {
   title: SoftwareTitleKey;
+  seq: number;
   resolve(answer: Answer): void;
 }
 
 /** The last answer per organization and title, for the row actions (`knownTitleRemovalSummary`). */
 const known = new Map<string, SoftwareRemovalTitleSummary>();
+/** The newest request per organization and title: an older answer that lands later never overwrites it. */
+const newest = new Map<string, number>();
+let requestSeq = 0;
+/** Bumped whenever `known` changes, so the row actions re-render (`useTitleRemovalSummaryVersion`). */
+let version = 0;
+const listeners = new Set<() => void>();
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** Changes whenever a summary answer lands; a hook that reads `knownTitleRemovalSummary` in render depends on it. */
+export function useTitleRemovalSummaryVersion(): number {
+  return useSyncExternalStore(subscribe, () => version, () => version);
+}
 /** Requests made this turn, by organization ('' = all organizations). */
 let queued = new Map<string, Waiter[]>();
 let flushScheduled = false;
@@ -60,6 +77,7 @@ export function knownTitleRemovalSummary(orgId: string | null, title: SoftwareTi
 
 export function resetTitleRemovalSummaryForTests(): void {
   known.clear();
+  newest.clear();
   queued = new Map();
   flushScheduled = false;
 }
@@ -68,8 +86,10 @@ export function resetTitleRemovalSummaryForTests(): void {
 function requestTitleRemovalSummary(orgId: string | null, title: SoftwareTitleKey): Promise<Answer> {
   return new Promise((resolve) => {
     const org = orgId ?? '';
+    const seq = ++requestSeq;
+    newest.set(knownKey(orgId, title), seq);
     const list = queued.get(org) ?? [];
-    list.push({ title, resolve });
+    list.push({ title, seq, resolve });
     queued.set(org, list);
     if (!flushScheduled) {
       flushScheduled = true;
@@ -91,11 +111,20 @@ function flush(): void {
       const keys = new Set(chunk.map((t) => softwareRemovalTitleKey(t.name, t.vendor)));
       const mine = waiters.filter((w) => keys.has(softwareRemovalTitleKey(w.title.name, w.title.vendor)));
       void readSummaries(org || null, chunk).then((data) => {
+        let changed = false;
         for (const w of mine) {
           const answer = data?.[softwareRemovalTitleKey(w.title.name, w.title.vendor)] ?? null;
-          if (answer) known.set(knownKey(org || null, w.title), answer);
-          else known.delete(knownKey(org || null, w.title));
+          const key = knownKey(org || null, w.title);
+          if (newest.get(key) === w.seq) {
+            if (answer) known.set(key, answer);
+            else known.delete(key);
+            changed = true;
+          }
           w.resolve(answer);
+        }
+        if (changed) {
+          version += 1;
+          for (const listener of listeners) listener();
         }
       });
     }
@@ -223,7 +252,6 @@ export function TitleRemovalStatus({ row }: { row: SoftwareTitleRow }) {
       }
       showToast({ type: 'success', message: t('software.removal.stopped', { count: cancelled }) });
       setStopOpen(false);
-      setReads((n) => n + 1);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) {
@@ -233,6 +261,8 @@ export function TitleRemovalStatus({ row }: { row: SoftwareTitleRow }) {
     } finally {
       setStopping(false);
     }
+    // Read the line again either way: a refused request after an earlier chunk was stopped still changed it.
+    setReads((n) => n + 1);
   };
 
   return (

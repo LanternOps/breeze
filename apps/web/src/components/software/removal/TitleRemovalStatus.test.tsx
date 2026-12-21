@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
@@ -10,7 +10,11 @@ vi.mock('../../../stores/auth', async (importOriginal) => ({
 const showToastMock = vi.hoisted(() => vi.fn());
 vi.mock('../../shared/Toast', () => ({ showToast: showToastMock }));
 
-import { softwareRemovalTitleKey, type SoftwareRemovalTitleSummary } from '@breeze/shared';
+import {
+  SOFTWARE_REMOVAL_SUMMARY_MAX_TITLES,
+  softwareRemovalTitleKey,
+  type SoftwareRemovalTitleSummary,
+} from '@breeze/shared';
 import { useAuthStore } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
 import { parseListHash } from '../../shared/list/useListHashState';
@@ -103,28 +107,68 @@ describe('TitleRemovalStatus', () => {
   });
 
   it('draws nothing while the summary loads, when it fails, or when there is nothing to say', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     let answer!: (r: Response) => void;
     fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { answer = resolve; }));
     const { container, unmount } = render(<TitleRemovalStatus row={row()} />);
     await waitFor(() => expect(summaryCalls()).toHaveLength(1));
     expect(container).toBeEmptyDOMElement();
     answer(json({ error: 'boom' }, 500));
-    await waitFor(() => expect(knownTitleRemovalSummary(ORG, row())).toBeUndefined());
+    await waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
+    await act(async () => {});
     expect(container).toBeEmptyDOMElement();
-    expect(container.textContent).not.toContain('0');
     unmount();
 
-    resetTitleRemovalSummaryForTests();
     fetchMock.mockRejectedValueOnce(new Error('offline'));
     const failed = render(<TitleRemovalStatus row={row()} />);
-    await waitFor(() => expect(summaryCalls()).toHaveLength(2));
+    await waitFor(() => expect(warn).toHaveBeenCalledTimes(2));
+    await act(async () => {});
     expect(failed.container).toBeEmptyDOMElement();
     failed.unmount();
 
     serveSummaries({ Zoom: summary() });
     const quiet = render(<TitleRemovalStatus row={row()} />);
     await waitFor(() => expect(knownTitleRemovalSummary(ORG, row())).toBeDefined());
+    await act(async () => {});
     expect(quiet.container).toBeEmptyDOMElement();
+    warn.mockRestore();
+  });
+
+  it('splits a page above the summary cap and gives each row its own answer', async () => {
+    const count = SOFTWARE_REMOVAL_SUMMARY_MAX_TITLES + 2;
+    const names = Array.from({ length: count }, (_, i) => `App ${i}`);
+    // The last title's chunk fails; every other row still gets its own counts.
+    fetchMock.mockImplementation(async (_url: string, init: { body: string }) => {
+      const { titles } = JSON.parse(init.body) as { titles: Array<{ name: string; vendor?: string }> };
+      if (titles.some((t) => t.name === names[count - 1])) return json({ error: 'boom' }, 500);
+      const data = Object.fromEntries(
+        titles.map((t) => [softwareRemovalTitleKey(t.name, t.vendor), summary({ activeRunIds: [RUN], counts: { queued: Number(t.name.slice(4)) + 1 } })]),
+      );
+      return json({ data });
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    render(<>{names.map((name) => <TitleRemovalStatus key={name} row={row({ name })} />)}</>);
+    await waitFor(() => expect(summaryCalls()).toHaveLength(2));
+    const sizes = summaryCalls().map(([, init]) => (JSON.parse(init.body) as { titles: unknown[] }).titles.length);
+    expect(sizes).toEqual([SOFTWARE_REMOVAL_SUMMARY_MAX_TITLES, 2]);
+    const first = await screen.findByTestId(`software-title-removal-${titleRowId(row({ name: 'App 0' }))}`);
+    expect(first).toHaveTextContent('1 queued');
+    expect(await screen.findByTestId(`software-title-removal-${titleRowId(row({ name: 'App 150' }))}`)).toHaveTextContent('151 queued');
+    await waitFor(() => expect(warn).toHaveBeenCalled());
+    expect(screen.queryByTestId(`software-title-removal-${titleRowId(row({ name: names[count - 1] }))}`)).not.toBeInTheDocument();
+    warn.mockRestore();
+  });
+
+  it('with all organizations selected asks without an organization', async () => {
+    useOrgStore.setState({ currentOrgId: null, allOrgs: true } as never);
+    serveSummaries({ Zoom: summary({ keepRemoving: true }) });
+    render(<TitleRemovalStatus row={row()} />);
+    await screen.findByTestId('software-title-removal-keep');
+    const [, init] = summaryCalls()[0]!;
+    expect(init.orgIdOverride).toBeNull();
+    expect(JSON.parse(init.body)).toEqual({ titles: [{ name: 'Zoom', vendor: 'Zoom Video' }] });
+    expect(knownTitleRemovalSummary(null, row())?.keepRemoving).toBe(true);
+    useOrgStore.setState({ allOrgs: false } as never);
   });
 
   it('a count opens the drawer filtered to that state', async () => {
@@ -169,6 +213,19 @@ describe('TitleRemovalStatus', () => {
       body: JSON.stringify({ runIds: [RUN] }),
     });
     await waitFor(() => expect(showToastMock).toHaveBeenCalledWith({ type: 'success', message: 'Removal stopped: 2 uninstalls cancelled.' }));
+    await waitFor(() => expect(summaryCalls()).toHaveLength(2));
+  });
+
+  it('a refused Stop removal shows the server message and reads the line again', async () => {
+    serveSummaries({ Zoom: summary({ activeRunIds: [RUN], counts: { queued: 2 } }) });
+    render(<TitleRemovalStatus row={row()} />);
+    fireEvent.click(await screen.findByTestId('software-title-removal-stop'));
+    const summaries = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init: { body: string }) =>
+      url === '/software-inventory/removals/stop' ? json({ error: 'Removal not found' }, 404) : summaries(url, init),
+    );
+    fireEvent.click(screen.getByTestId('software-title-removal-stop-confirm'));
+    await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     await waitFor(() => expect(summaryCalls()).toHaveLength(2));
   });
 
