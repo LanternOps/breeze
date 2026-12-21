@@ -4,8 +4,9 @@ import { RATE_LIMIT_CONFIGS, RBAC_MAPPINGS, TIER_DEFINITIONS } from './tierConfi
 /**
  * #14780: the three removal actions of manage_software_inventory (remove_preview,
  * remove, stop_removing) must show under the tier and permission
- * aiGuardrails.ts enforces. The cross-package parity test proves tiers of rows
- * that exist; this suite is the presence half for the per-action entries.
+ * aiGuardrails.ts enforces (tier lists and the permission map at the time of
+ * writing). The cross-package parity test proves tiers of rows that exist; this
+ * suite pins the per-action entries and permissions as literals.
  */
 function toolEntries(tier: number): string[] {
   return TIER_DEFINITIONS.find((t) => t.tier === tier)!.tools.map((entry) => entry.name);
