@@ -2301,7 +2301,9 @@ describe('createSessionPreToolUse', () => {
       );
       expect(publishedApprovalRequired(session).deviceList).toEqual(deviceList);
       // The impact line rides on the card too, so the count survives a list that could not be loaded.
-      expect(publishedApprovalRequired(session).description).toContain('from the 2 listed devices');
+      // As its own sentence after the headline (the headline has no closing punctuation).
+      expect(publishedApprovalRequired(session).description)
+        .toBe('Manage software inventory: remove. Uninstalls "Zoom" from the 2 listed devices, and from no other device. An uninstall cannot be undone.');
     });
 
     it('names the device by its display name on the approval card', async () => {

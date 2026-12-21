@@ -2729,7 +2729,10 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
       // rule) carries that text on the card too, in full. Card only: the
       // description stays the short headline the stored label is cut from.
       const cardDetail = buildApprovalCardDetail(toolName, (input as Record<string, unknown>).action as string | undefined, input as Record<string, unknown>);
-      const cardDescription = cardDetail ? `${namedCardDescription} ${cardDetail}` : namedCardDescription;
+      // #14795: a headline with no closing punctuation ("Manage software inventory: remove") ends its sentence first.
+      const cardDescription = cardDetail
+        ? `${namedCardDescription}${/[.!?:]$/.test(namedCardDescription.trim()) ? '' : '.'} ${cardDetail}`
+        : namedCardDescription;
 
       if (guardrailCheck.tier >= 3) {
         // Hoisted above the try below (unlike `intent`, which stays
