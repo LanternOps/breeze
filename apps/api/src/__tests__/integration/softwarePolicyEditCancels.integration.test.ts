@@ -102,7 +102,7 @@ async function cancelAudits(policyId: string) {
   return rows.filter((row) => row.action === 'inventory_uninstalls_cancelled');
 }
 
-function request(env: TestEnvironment, method: 'PATCH' | 'DELETE', policyId: string, body?: unknown): Promise<Response> {
+async function request(env: TestEnvironment, method: 'PATCH' | 'DELETE', policyId: string, body?: unknown): Promise<Response> {
   const instance = new Hono();
   instance.route('/software-policies', softwarePoliciesRoutes);
   return instance.request(`/software-policies/${policyId}`, {
