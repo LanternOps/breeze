@@ -4,8 +4,9 @@
  * A removal run is created through the real `POST /software-inventory/remove`
  * route; its targets then move through the real seams: the agent-socket result
  * handler, the push claim, the cancel propagation, the stale reaper's
- * propagation and the inventory ingest. The row summary and the drawer
- * projection are read through their real routes.
+ * propagation and the inventory ingest. The row summary is read through its
+ * real route; the drawer projection has its own device-suite file
+ * (deviceListSoftwareRemovalProjection.integration.test.ts).
  */
 import './setup';
 
@@ -28,7 +29,6 @@ import {
 } from '../../db/schema';
 import { propagateTimedOutDeviceCommand } from '../../jobs/staleCommandReaper';
 import { createAgentWsHandlers } from '../../routes/agentWs';
-import { deviceRoutes } from '../../routes/devices';
 import { softwareInventoryRemovalRoutes } from '../../routes/softwareInventoryRemoval';
 import { cancelDeviceCommands } from '../../services/commandCancelPropagation';
 import { claimPendingCommandForDelivery, releaseClaimedCommandDelivery } from '../../services/commandDispatch';
@@ -80,7 +80,7 @@ async function seed(): Promise<Fixture> {
 }
 
 function call(env: TestEnvironment, method: 'GET' | 'POST', path: string, body?: unknown) {
-  const app = new Hono().route('/software-inventory', softwareInventoryRemovalRoutes).route('/devices', deviceRoutes);
+  const app = new Hono().route('/software-inventory', softwareInventoryRemovalRoutes);
   return app.request(path, {
     method,
     headers: { Authorization: `Bearer ${env.token}`, 'content-type': 'application/json' },
@@ -434,7 +434,7 @@ async function summary(titles: Array<{ name: string; vendor?: string }>): Promis
   return (await res.json() as { data: SoftwareRemovalSummary }).data;
 }
 
-describe('projection and summary (Task 4)', () => {
+describe('summary (Task 4)', () => {
   it('POST /removals/summary returns active run counts by state, keep removing and recent failures', async () => {
     const runId = await remove(f, [f.one, f.two, f.other]);
     const [oneCommand] = await commandsOf(runId, f.one);
@@ -442,7 +442,8 @@ describe('projection and summary (Task 4)', () => {
     await sendWsResult(f, f.one, oneCommand!.id, { status: 'failed', exitCode: 1, error: 'exit code 1618' });
     await getTestDb().insert(softwarePolicies).values({
       orgId: f.orgId, name: 'Default Blocklist', mode: 'blocklist',
-      rules: { software: [{ name: f.title.toLowerCase(), vendor: f.vendor, autoRemove: true }] },
+      // `autoRemove` is the keep-removing flag the blocklist rule type gains in a later wave.
+      rules: { software: [{ name: f.title.toLowerCase(), vendor: f.vendor, autoRemove: true }] } as never,
     });
 
     const key = softwareRemovalTitleKey(f.title, f.vendor);
@@ -484,24 +485,6 @@ describe('projection and summary (Task 4)', () => {
     expect((await summary([{ name: f.title, vendor: f.vendor }]))[softwareRemovalTitleKey(f.title, f.vendor)]).toMatchObject({
       activeRunIds: [], counts: { queued: 1 },
     });
-  });
-
-  it('the softwareRemoval projection returns the latest target state of the title per device', async () => {
-    const first = await remove(f, [f.one]);
-    const [command] = await commandsOf(first, f.one);
-    await markSent([command!.id]);
-    await sendWsResult(f, f.one, command!.id, { status: 'failed', exitCode: 1, error: 'exit code 1602' });
-    const second = await remove(f, [f.one]);
-
-    const res = await call(f.env, 'POST', '/devices/query', {
-      scope: {}, class: 'agent', page: 1, pageSize: 200,
-      include: [{ name: 'softwareRemoval', args: { name: f.title, vendor: f.vendor } }],
-      filter: { operator: 'AND', conditions: [{ field: 'softwareRemoval.status', operator: 'isNotNull' }] },
-    });
-    expect(res.status, await res.clone().text()).toBe(200);
-    const body = await res.json() as { data: Array<{ id: string; projections?: { softwareRemoval?: { status: string; runId: string } } }> };
-    expect(body.data.map((row) => row.id)).toEqual([f.one]);
-    expect(body.data[0]!.projections?.softwareRemoval).toMatchObject({ status: 'queued', runId: second });
   });
 });
 
@@ -577,7 +560,7 @@ describe('review follow-ups', () => {
     const runId = await remove(f, [f.one, f.other]);
     const [held] = await commandsOf(runId, f.one);
     const client = postgres(process.env.DATABASE_URL!, { max: 1, onnotice: () => {} });
-    let stop: Promise<Response> | undefined;
+    let stop: Promise<Response> | Response | undefined;
     try {
       await client.begin(async (tx) => {
         // What an expiry or a claim-time cancel does: hold the command row ...
@@ -674,7 +657,7 @@ describe('summary follow-ups', () => {
 
   it('keep removing needs an active, armed blocklist rule of the organization', async () => {
     const key = softwareRemovalTitleKey(f.title, f.vendor);
-    const rule = (autoRemove: unknown) => ({ software: [{ name: f.title, vendor: f.vendor, autoRemove }] });
+    const rule = (autoRemove: unknown) => ({ software: [{ name: f.title, vendor: f.vendor, autoRemove }] }) as never;
     await getTestDb().insert(softwarePolicies).values([
       { orgId: f.orgId, name: 'Default Blocklist', mode: 'blocklist', rules: rule(false) },
     ]);
