@@ -426,10 +426,6 @@
       "notOnline": "O dispositivo não está online",
       "unknown": "O dispositivo ainda não foi verificado"
     },
-    "gateHint": {
-      "liveSessionOnly": "{{reason}} — o Terminal remoto precisa de um agente conectado. Comandos na fila são executados na reconexão.",
-      "allCommands": "{{reason}} — não há agente para executar comandos."
-    },
     "confirm": {
       "reboot": {
         "title": "Reiniciar dispositivo",

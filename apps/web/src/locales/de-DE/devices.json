@@ -426,10 +426,6 @@
       "notOnline": "Gerät ist nicht online",
       "unknown": "Gerät wurde noch nicht geprüft"
     },
-    "gateHint": {
-      "liveSessionOnly": "{{reason}} — Remote-Terminal benötigt einen verbundenen Agenten. Eingereihte Befehle werden bei erneuter Verbindung ausgeführt.",
-      "allCommands": "{{reason}} — es hat keinen Agenten, der Befehle ausführen kann."
-    },
     "confirm": {
       "reboot": {
         "title": "Gerät neu starten",

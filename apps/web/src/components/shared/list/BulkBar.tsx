@@ -116,7 +116,9 @@ const DESTRUCTIVE_BUTTON =
 /**
  * The list's bulk bar: a labelled toolbar with the selected count, the first
  * actions as buttons and the rest in an `ActionMenu`. Docked to the bottom of
- * the viewport on a phone, in the page flow from `sm` up.
+ * the viewport on a phone; from `sm` up it sits above the rows and sticks to
+ * the top of the scrolling page, so the count stays in view while rows below
+ * the fold are ticked (#14316).
  */
 export function BulkBar<Row, Q>({ selectedLabel, actions, gateFor, onRun, onClear, unavailable, emptyHint, inlineCount = 3, testId }: BulkBarProps<Row, Q>) {
   const { t } = useTranslation('common');
@@ -195,7 +197,7 @@ export function BulkBar<Row, Q>({ selectedLabel, actions, gateFor, onRun, onClea
       aria-label={t('list.bulk.toolbarLabel')}
       onKeyDown={onKeyDown}
       data-testid={testId}
-      className="fixed inset-x-0 bottom-0 z-30 flex flex-wrap items-center gap-2 border-t bg-card px-4 py-3 shadow-lg sm:static sm:z-auto sm:rounded-md sm:border sm:px-3 sm:py-2 sm:shadow-xs"
+      className="fixed inset-x-0 bottom-0 z-30 flex flex-wrap items-center gap-2 border-t bg-card px-4 py-3 shadow-lg sm:sticky sm:top-0 sm:z-20 sm:rounded-md sm:border sm:px-3 sm:py-2 sm:shadow-xs"
     >
       <span className="mr-1 text-sm font-medium tabular-nums" data-testid={`${testId}-count`}>
         {selectedLabel}

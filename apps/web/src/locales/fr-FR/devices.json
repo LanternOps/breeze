@@ -426,10 +426,6 @@
       "notOnline": "L’appareil n’est pas en ligne",
       "unknown": "L'appareil n'a pas encore été sondé"
     },
-    "gateHint": {
-      "liveSessionOnly": "{{reason}} — le Terminal distant nécessite un agent connecté. Les commandes en file d'attente s'exécutent à la reconnexion.",
-      "allCommands": "{{reason}} — il n'a aucun agent pour exécuter des commandes."
-    },
     "confirm": {
       "reboot": {
         "title": "Redémarrer l’appareil",

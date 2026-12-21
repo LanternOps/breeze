@@ -533,10 +533,6 @@
     "sendAWakeOnLanPacket": "Envoyez un paquet Wake-on-LAN via un agent pair en ligne sur le LAN de l’appareil",
     "power": "Puissance",
     "editDetails": "Modifier les détails",
-    "gateHint": {
-      "liveSessionOnly": "{{reason}} — le terminal distant nécessite un agent connecté. Les commandes en file d'attente s'exécutent tout de même à la reconnexion.",
-      "allCommands": "{{reason}} — aucun agent n'est disponible pour exécuter des commandes."
-    },
     "installHomebrew": "Installer Homebrew",
     "restartAgent": "Redémarrer l’agent",
     "runVendorUpdates": "Exécuter les mises à jour du constructeur",

@@ -73,7 +73,13 @@ function actionIds(root: ParentNode): string[] {
 
 function cardActions(device: Device): string[] {
   render(<DeviceCard device={device} onAction={vi.fn()} />);
-  fireEvent.click(screen.getByTestId(`device-${device.id}-actions-menu`));
+  // Like a table row, a card with no action left draws no menu button.
+  const trigger = screen.queryByTestId(`device-${device.id}-actions-menu`);
+  if (!trigger) {
+    cleanup();
+    return [];
+  }
+  fireEvent.click(trigger);
   const ids = actionIds(document.body);
   cleanup();
   return ids;
