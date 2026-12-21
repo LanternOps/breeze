@@ -101,6 +101,14 @@ export interface EnableFlowOptions {
   scriptReadExecutor?: ScriptReadExecutor;
   /** The shadow conversion this enable switches; any other enable of a shadow conversion's draft is refused. */
   switchingConversionId?: string;
+  /** Extra `flow.enable` audit details (the bulk route's `batchId`, #7947). The service's own keys win. */
+  auditDetails?: Record<string, unknown>;
+}
+
+/** Options of `disableFlow`. */
+export interface DisableFlowOptions {
+  /** Extra `flow.disable` audit details (the bulk route's `batchId`, #7947). The service's own keys win. */
+  auditDetails?: Record<string, unknown>;
 }
 
 export type DisableFlowResult =
@@ -463,6 +471,7 @@ export async function enableFlow(
   if (opts.onPublished) await opts.onPublished(db, { publication, flow: updated });
 
   audit('flow.enable', updated, auth.user, {
+    ...opts.auditDetails,
     publicationSeq, definitionVersion: row.definitionVersion, preApprovedStepIds: requested, effectiveTier,
     ...(invalidateWebhookSecret ? { webhookSecretInvalidated: true, invalidatedSecretFingerprint: row.webhookSecretFingerprint } : {}),
   });
@@ -486,7 +495,7 @@ export async function enableFlow(
  * get `cancel_requested_at` and stop at their next checkpoint. One
  * transaction, the caller's.
  */
-export async function disableFlow(auth: AuthContext, flowId: string): Promise<DisableFlowResult> {
+export async function disableFlow(auth: AuthContext, flowId: string, opts: DisableFlowOptions = {}): Promise<DisableFlowResult> {
   const [row] = await db.select().from(flows).where(eq(flows.id, flowId)).limit(1);
   if (!row) return { ok: false, error: 'flow_not_found' };
   const reach = partnerWideReach(row, auth);
@@ -535,6 +544,7 @@ export async function disableFlow(auth: AuthContext, flowId: string): Promise<Di
     .returning({ id: flowRuns.id });
 
   audit('flow.disable', row, auth.user, {
+    ...opts.auditDetails,
     previousStatus: row.status,
     publicationSeq: row.enabledPublicationSeq,
     cancelledRuns: cancelled.length,

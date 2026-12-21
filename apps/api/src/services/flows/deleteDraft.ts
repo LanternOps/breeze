@@ -34,7 +34,18 @@ export type DeleteDraftFlowResult =
   | { ok: false; error: 'flow_not_found' | 'partner_wide_forbidden' | 'version_conflict' }
   | { ok: false; error: 'flow_has_history'; conversionId?: string; automationId?: string };
 
-export async function deleteDraftFlow(auth: AuthContext, flowId: string, expectedVersion: number): Promise<DeleteDraftFlowResult> {
+/** Options of `deleteDraftFlow`. */
+export interface DeleteDraftFlowOptions {
+  /** Extra `flow.draft.delete` audit details (the bulk route's `batchId`, #7947). The service's own keys win. */
+  auditDetails?: Record<string, unknown>;
+}
+
+export async function deleteDraftFlow(
+  auth: AuthContext,
+  flowId: string,
+  expectedVersion: number,
+  opts: DeleteDraftFlowOptions = {},
+): Promise<DeleteDraftFlowResult> {
   const [row] = await db.select().from(flows).where(eq(flows.id, flowId)).for('update').limit(1);
   if (!row) return { ok: false, error: 'flow_not_found' };
   if (partnerWideReach(row, auth) === 'not_found') return { ok: false, error: 'flow_not_found' };
@@ -75,11 +86,11 @@ export async function deleteDraftFlow(auth: AuthContext, flowId: string, expecte
   // Unreachable while the lock is held; never report a delete that did not happen.
   if (deleted.length !== 1) return { ok: false, error: 'flow_not_found' };
 
-  auditDraftDelete(auth, row);
+  auditDraftDelete(auth, row, opts.auditDetails);
   return { ok: true };
 }
 
-function auditDraftDelete(auth: AuthContext, row: FlowRow): void {
+function auditDraftDelete(auth: AuthContext, row: FlowRow, extra: Record<string, unknown> | undefined): void {
   try {
     writeAuditEvent(requestLikeFromSnapshot({}), {
       orgId: row.orgId,
@@ -93,6 +104,7 @@ function auditDraftDelete(auth: AuthContext, row: FlowRow): void {
       result: 'success',
       // Never the definition: it can carry ids and free text.
       details: {
+        ...extra,
         definitionVersion: row.definitionVersion,
         ownerScope: row.orgId ? 'organization' : 'partner',
       },
