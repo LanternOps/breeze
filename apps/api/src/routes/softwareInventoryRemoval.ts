@@ -37,7 +37,7 @@ import { CommandTypes } from '../services/commandQueue';
 import { PERMISSIONS, type UserPermissions } from '../services/permissions';
 import { buildRemovalPreview } from '../services/softwareRemoval/preview';
 import { createRemovalRuns } from '../services/softwareRemoval/run';
-import { resolveRemovalScope } from '../services/softwareRemoval/scope';
+import { narrowRemovalScopeToSite, resolveRemovalScope } from '../services/softwareRemoval/scope';
 import { listRemovalRuns, stopRemovalRuns } from '../services/softwareRemoval/stop';
 import { isProtectedSoftwareTitle, PROTECTED_SOFTWARE_TITLE_MESSAGE } from '../services/softwareProtectedTitles';
 import { softwareRemovalSummarySchema } from '@breeze/shared';
@@ -74,13 +74,21 @@ softwareInventoryRemovalRoutes.post(
     const perms = c.get('permissions') as UserPermissions | undefined;
     const input = c.req.valid('json');
 
-    const scope = resolveRemovalScope(auth, perms, input.orgId);
-    if ('error' in scope) return c.json({ error: scope.error }, scope.status);
+    const resolved = resolveRemovalScope(auth, perms, input.orgId);
+    if ('error' in resolved) return c.json({ error: resolved.error }, resolved.status);
+    let scope = resolved;
+    let orgId = input.orgId;
+    if (input.siteId) {
+      const site = await narrowRemovalScopeToSite(resolved, auth, input.siteId, input.orgId);
+      if ('error' in site) return jsonError(c, site.status, site.code, site.error);
+      scope = site.scope;
+      orgId = site.orgId;
+    }
 
     const preview = await buildRemovalPreview({
       scope,
       title: { name: input.name, ...(input.vendor ? { vendor: input.vendor } : {}) },
-      ...(input.orgId ? { orgId: input.orgId } : {}),
+      ...(orgId ? { orgId } : {}),
     });
     return c.json(preview);
   },
@@ -134,8 +142,15 @@ softwareInventoryRemovalRoutes.post(
       };
     }
 
-    const scope = resolveRemovalScope(auth, perms, requestedOrgId);
-    if ('error' in scope) return c.json({ error: scope.error }, scope.status);
+    const resolved = resolveRemovalScope(auth, perms, requestedOrgId);
+    if ('error' in resolved) return c.json({ error: resolved.error }, resolved.status);
+    let scope = resolved;
+    if (input.siteId) {
+      // A posted device whose current site is another one is then outside the scope and refused.
+      const site = await narrowRemovalScopeToSite(resolved, auth, input.siteId, requestedOrgId);
+      if ('error' in site) return jsonError(c, site.status, site.code, site.error);
+      scope = site.scope;
+    }
 
     const title = { name: input.name, ...(input.vendor ? { vendor: input.vendor } : {}) };
     const result = await createRemovalRuns({
@@ -331,10 +346,21 @@ softwareInventoryRemovalRoutes.post(
     if (input.orgId && !auth.canAccessOrg(input.orgId)) {
       return c.json({ error: 'Access to this organization denied' }, 403);
     }
+    // Under a site, counts cover only devices whose current site is that one.
+    let allowedSiteIds = perms?.allowedSiteIds ?? null;
+    let orgId = input.orgId;
+    if (input.siteId) {
+      const resolved = resolveRemovalScope(auth, perms, input.orgId);
+      if ('error' in resolved) return c.json({ error: resolved.error }, resolved.status);
+      const site = await narrowRemovalScopeToSite(resolved, auth, input.siteId, input.orgId);
+      if ('error' in site) return jsonError(c, site.status, site.code, site.error);
+      allowedSiteIds = site.scope.allowedSiteIds;
+      orgId = site.orgId;
+    }
     const data = await summarizeRemovals({
       auth,
-      allowedSiteIds: perms?.allowedSiteIds ?? null,
-      ...(input.orgId ? { orgId: input.orgId } : {}),
+      allowedSiteIds,
+      ...(orgId ? { orgId } : {}),
       titles: input.titles.map((t) => ({ name: t.name, ...(t.vendor ? { vendor: t.vendor } : {}) })),
     });
     return c.json({ data });

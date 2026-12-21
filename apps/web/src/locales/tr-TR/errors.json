@@ -22,6 +22,8 @@
   "SOFTWARE_INVENTORY_LOCK_TIMEOUT": "Yazılım envanteri güncellemesi şu anda meşgul, kısa süre sonra tekrar deneyin",
   "SOFTWARE_REMOVAL_PROTECTED_TITLE": "Breeze aracısı ve Breeze Assist cihazlardan kaldırılamaz",
   "SOFTWARE_REMOVAL_OUTSIDE_SITES": "Bir veya daha fazla cihaz, yönetebileceğiniz sitelerin dışında",
+  "SOFTWARE_REMOVAL_SITE_DENIED": "Bu sitedeki cihazları yönetemezsiniz",
+  "SOFTWARE_REMOVAL_SITE_NOT_FOUND": "Site bulunamadı",
   "SOFTWARE_REMOVAL_NOTHING_TO_REMOVE": "Seçilen cihazların hiçbirinde bu uygulama artık yok",
   "SOFTWARE_REMOVAL_RUN_NOT_FOUND": "Kaldırma işlemi bulunamadı",
   "KEEP_REMOVING_WILDCARD": "\"Kaldırmaya devam et\", * içeren bir ad için açılamaz. Bunun yerine ilke düzenleyicisinde bir engelleme listesine kural ekleyin.",

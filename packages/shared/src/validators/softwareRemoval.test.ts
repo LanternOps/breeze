@@ -23,6 +23,10 @@ describe('softwareRemovalPreviewSchema', () => {
   it('rejects unknown keys', () => {
     expect(softwareRemovalPreviewSchema.safeParse({ name: 'x', extra: 1 }).success).toBe(false);
   });
+  it('takes an optional site (#14786), a uuid', () => {
+    expect(softwareRemovalPreviewSchema.safeParse({ name: 'x', siteId: uuid(2) }).success).toBe(true);
+    expect(softwareRemovalPreviewSchema.safeParse({ name: 'x', siteId: 'site-1' }).success).toBe(false);
+  });
 });
 
 describe('softwareRemovalRunSchema', () => {
@@ -45,6 +49,10 @@ describe('softwareRemovalRunSchema', () => {
   });
   it('rejects unknown keys', () => {
     expect(softwareRemovalRunSchema.safeParse({ name: 'x', deviceIds: ids(1), extra: 1 }).success).toBe(false);
+  });
+  it('takes an optional site (#14786)', () => {
+    expect(softwareRemovalRunSchema.safeParse({ name: 'x', siteId: uuid(9), deviceIds: ids(1) }).success).toBe(true);
+    expect(softwareRemovalRunSchema.safeParse({ name: 'x', siteId: 'nope', deviceIds: ids(1) }).success).toBe(false);
   });
 });
 
@@ -76,6 +84,10 @@ describe('softwareRemovalSummarySchema (#8959 W3b)', () => {
     expect(softwareRemovalSummarySchema.safeParse({ titles: titles(200) }).success).toBe(true);
     expect(softwareRemovalSummarySchema.safeParse({ titles: titles(201) }).success).toBe(false);
     expect(softwareRemovalSummarySchema.safeParse({ titles: [] }).success).toBe(false);
+  });
+  it('takes an optional site (#14786)', () => {
+    expect(softwareRemovalSummarySchema.safeParse({ siteId: uuid(3), titles: titles(1) }).success).toBe(true);
+    expect(softwareRemovalSummarySchema.safeParse({ siteId: '', titles: titles(1) }).success).toBe(false);
   });
   it('rejects unknown keys on the request and on a title', () => {
     expect(softwareRemovalSummarySchema.safeParse({ titles: titles(1), extra: 1 }).success).toBe(false);
