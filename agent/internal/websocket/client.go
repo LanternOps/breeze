@@ -83,6 +83,9 @@ type Command struct {
 	ID      string         `json:"id"`
 	Type    string         `json:"type"`
 	Payload map[string]any `json:"payload"`
+	// RedeliveryOf is set only on a reconcile re-send (#14621): the requestId
+	// of the request in which this agent answered that it never accepted ID.
+	RedeliveryOf string `json:"redeliveryOf,omitempty"`
 }
 
 // CommandResult is the WS wire form of a command execution result.
