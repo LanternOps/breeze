@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest';
+import { protectedAutoRemoveRefusal, willBeArmedForRemoval } from './softwarePolicyRemovalArming';
+
+const flagged = { software: [{ name: 'Example Toolbar', vendor: 'Example', autoRemove: true }] };
+const stored = { mode: 'blocklist', enforceMode: true, isActive: true, rules: flagged };
+
+describe('willBeArmedForRemoval (#8959)', () => {
+  it('a create of an enforced blocklist with a flagged rule arms', () => {
+    expect(willBeArmedForRemoval(null, { mode: 'blocklist', enforceMode: true, rules: flagged })).toBe(true);
+  });
+  it('nothing is armed on an inactive list, without enforcement, or outside a blocklist', () => {
+    expect(willBeArmedForRemoval(null, { mode: 'blocklist', enforceMode: true, isActive: false, rules: flagged })).toBe(false);
+    expect(willBeArmedForRemoval(null, { mode: 'blocklist', enforceMode: false, rules: flagged })).toBe(false);
+    expect(willBeArmedForRemoval(null, { mode: 'audit', enforceMode: true, rules: flagged })).toBe(false);
+  });
+  it('setting a flagged list active again arms', () => {
+    expect(willBeArmedForRemoval({ ...stored, isActive: false }, { isActive: true })).toBe(true);
+  });
+  it('switching a flagged list to blocklist arms', () => {
+    expect(willBeArmedForRemoval({ ...stored, mode: 'audit' }, { mode: 'blocklist' })).toBe(true);
+  });
+  it('a version bound change on an armed rule arms the changed rule', () => {
+    expect(willBeArmedForRemoval(stored, {
+      rules: { software: [{ name: 'Example Toolbar', vendor: 'Example', maxVersion: '9', autoRemove: true }] },
+    })).toBe(true);
+  });
+  it('case-only changes, disarming and unrelated edits do not arm', () => {
+    expect(willBeArmedForRemoval(stored, { rules: { software: [{ name: 'EXAMPLE TOOLBAR', vendor: 'example', autoRemove: true }] } })).toBe(false);
+    expect(willBeArmedForRemoval(stored, { enforceMode: false })).toBe(false);
+    expect(willBeArmedForRemoval(stored, {})).toBe(false);
+  });
+});
+
+describe('protectedAutoRemoveRefusal (#8959)', () => {
+  it('refuses autoRemove on a protected title only', () => {
+    expect(protectedAutoRemoveRefusal({ software: [{ name: 'Breeze Agent', autoRemove: true }] })?.code)
+      .toBe('SOFTWARE_REMOVAL_PROTECTED_TITLE');
+    expect(protectedAutoRemoveRefusal({ software: [{ name: 'Breeze Agent' }] })).toBeNull();
+    expect(protectedAutoRemoveRefusal(flagged)).toBeNull();
+    expect(protectedAutoRemoveRefusal(null)).toBeNull();
+  });
+});

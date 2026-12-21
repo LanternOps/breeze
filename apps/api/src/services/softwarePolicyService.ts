@@ -363,6 +363,7 @@ export function normalizeSoftwarePolicyRules(rules: unknown): SoftwarePolicyRule
       // Allowlist-only keys (#7947)
       if (entry.permittedOnly === true) rule.permittedOnly = true;
       // Blocklist-only keys (#8959)
+      if (entry.autoRemove === true) rule.autoRemove = true;
 
       return rule;
     })

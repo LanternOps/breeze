@@ -27,7 +27,7 @@ import { scheduleSoftwareComplianceCheck } from '../jobs/softwareComplianceWorke
 import { scheduleSoftwareRemediation } from '../jobs/softwareRemediationWorker';
 import { MAX_REMEDIATION_DEVICES } from './softwarePolicyRemediationPreview';
 import { cleanupSoftwarePolicyElevations, evaluateSoftwarePolicyArming, normalizeSoftwarePolicyRules } from './softwarePolicyService';
-import { willBeArmedForInstall } from './softwarePolicyAuthorization';
+import { aiCallerArmRemovalRefusal, protectedAutoRemoveRefusal, willBeArmedForInstall } from './softwarePolicyAuthorization';
 import {
   auditSoftwarePolicyToolEvent,
   summarizeEnforcementChange,
@@ -231,6 +231,7 @@ registerTool({
               reason: { type: 'string' },
               literalName: { type: 'boolean', description: 'Match the name exactly as written: * is a character, not a wildcard' },
               permittedOnly: { type: 'boolean', description: 'Allowlist only: the title is permitted where installed but not required (never missing, never installed)' },
+              autoRemove: { type: 'boolean', description: 'Blocklist only: keep removing this title from every device the policy governs while enforcement is on, even with autoUninstall off. Turning it on needs a person with devices.execute and MFA.' },
             },
           },
           description: 'Software rule definitions',
@@ -322,6 +323,18 @@ registerTool({
 
       const createKeyModeRefusal = softwareRuleKeyModeRefusal(input.mode as SoftwarePolicyRuleMode, rules.software);
       if (createKeyModeRefusal) return JSON.stringify(createKeyModeRefusal);
+
+      // #8959: never autoRemove the Breeze agent or Breeze Assist, and arming
+      // autoRemove needs devices.execute + MFA from the person, as the route does.
+      const createProtectedRefusal = protectedAutoRemoveRefusal(rules);
+      if (createProtectedRefusal) return JSON.stringify(createProtectedRefusal);
+      const createArmRemovalRefusal = await aiCallerArmRemovalRefusal(auth, null, {
+        mode: input.mode as string,
+        enforceMode: input.enforceMode === true,
+        isActive: true,
+        rules,
+      });
+      if (createArmRemovalRefusal) return JSON.stringify(createArmRemovalRefusal);
 
       // Contract-A D4: AI callers may never arm software installation.
       if (remediationOptionsArmsAutoInstall(input.remediationOptions)) {
@@ -424,6 +437,28 @@ registerTool({
         );
         if (updateKeyModeRefusal) return JSON.stringify(updateKeyModeRefusal);
       }
+
+      // #8959: the same protected-title and removal-arming gates as the route
+      // PATCH, over the post-write state (a software[] replacement, else the
+      // stored rules).
+      const nextSoftwareRules = Array.isArray(input.software)
+        ? normalizeSoftwarePolicyRules({ software: input.software })
+        : undefined;
+      if (nextSoftwareRules) {
+        const updateProtectedRefusal = protectedAutoRemoveRefusal(nextSoftwareRules);
+        if (updateProtectedRefusal) return JSON.stringify(updateProtectedRefusal);
+      }
+      const updateArmRemovalRefusal = await aiCallerArmRemovalRefusal(
+        auth,
+        { mode: existing.mode, enforceMode: existing.enforceMode, isActive: existing.isActive, rules: existing.rules },
+        {
+          mode: typeof input.mode === 'string' ? input.mode : undefined,
+          enforceMode: typeof input.enforceMode === 'boolean' ? input.enforceMode : undefined,
+          isActive: typeof input.isActive === 'boolean' ? input.isActive : undefined,
+          rules: nextSoftwareRules,
+        },
+      );
+      if (updateArmRemovalRefusal) return JSON.stringify(updateArmRemovalRefusal);
 
       // #5480: this tool has no field to set rules.executable[] directly, but
       // it CAN switch `mode` on an existing policy that already carries

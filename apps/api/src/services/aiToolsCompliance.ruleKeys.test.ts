@@ -39,6 +39,7 @@ vi.mock('./permissions', async (orig) => {
 });
 
 import { db } from '../db';
+import { hasPermission } from './permissions';
 import { registerComplianceTools } from './aiToolsCompliance';
 import { validateToolInput } from './aiToolSchemas';
 import type { AuthContext } from '../middleware/auth';
@@ -203,6 +204,65 @@ describe('manage_software_policy refuses permittedOnly outside allowlist', () =>
     }, makeAuth()));
 
     expect(result.code).toBe('SOFTWARE_RULE_KEY_MODE_MISMATCH');
+    expect(mockDb.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('#8959 autoRemove through manage_software_policy', () => {
+  const flagged = [{ name: 'Example Toolbar', vendor: 'Example', autoRemove: true }];
+  const noExecute = () => vi.mocked(hasPermission).mockImplementation(
+    (_perms: unknown, resource: string, action: string) => !(resource === 'devices' && action === 'execute'),
+  );
+  beforeEach(() => {
+    vi.mocked(hasPermission).mockImplementation(() => true);
+  });
+
+  it('accepts autoRemove on a rule', () => {
+    expect(validateToolInput('manage_software_policy', {
+      action: 'update', policyId: POLICY_ID, software: flagged,
+    })).toEqual({ success: true });
+  });
+
+  it('the AI policy write refuses arming autoRemove without devices.execute', async () => {
+    noExecute();
+    const existing = policyRow({ name: 'Blocked', mode: 'blocklist', enforceMode: true, rules: { software: [{ name: 'Example Toolbar', vendor: 'Example' }] } });
+    mockDb.select.mockImplementation(() => chain([existing]));
+    captureUpdate(existing);
+
+    const result = JSON.parse(await handler()({ action: 'update', policyId: POLICY_ID, software: flagged }, makeAuth()));
+    expect(result.code).toBe('ARM_REMOVE_EXECUTE_DENIED');
+    expect(mockDb.update).not.toHaveBeenCalled();
+  });
+
+  it('a create that arms autoRemove is refused without devices.execute', async () => {
+    noExecute();
+    const result = JSON.parse(await handler()({
+      action: 'create', name: 'Blocked', mode: 'blocklist', enforceMode: true, software: flagged,
+    }, makeAuth()));
+    expect(result.code).toBe('ARM_REMOVE_EXECUTE_DENIED');
+    expect(mockDb.insert).not.toHaveBeenCalled();
+  });
+
+  it('with devices.execute the update keeps autoRemove', async () => {
+    const existing = policyRow({ name: 'Blocked', mode: 'blocklist', enforceMode: true, rules: { software: [{ name: 'Example Toolbar', vendor: 'Example' }] } });
+    mockDb.select.mockImplementation(() => chain([existing]));
+    const written = captureUpdate(existing);
+
+    const auth = { ...makeAuth(), token: { mfa: true } } as unknown as AuthContext;
+    const result = JSON.parse(await handler()({ action: 'update', policyId: POLICY_ID, software: flagged }, auth));
+    expect(result.success, JSON.stringify(result)).toBe(true);
+    expect((written.value?.rules as { software: unknown[] }).software).toEqual(flagged);
+  });
+
+  it('autoRemove on a protected title is refused', async () => {
+    const existing = policyRow({ name: 'Blocked', mode: 'blocklist', enforceMode: true, rules: { software: [{ name: 'Other' }] } });
+    mockDb.select.mockImplementation(() => chain([existing]));
+    captureUpdate(existing);
+
+    const result = JSON.parse(await handler()({
+      action: 'update', policyId: POLICY_ID, software: [{ name: 'Breeze Assist', autoRemove: true }],
+    }, makeAuth()));
+    expect(result.code).toBe('SOFTWARE_REMOVAL_PROTECTED_TITLE');
     expect(mockDb.update).not.toHaveBeenCalled();
   });
 });

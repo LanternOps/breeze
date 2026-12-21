@@ -29,7 +29,7 @@ import {
 } from '../services/softwarePolicyRemediationPreview';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
-import { assertMayArmInstall } from '../services/softwarePolicyAuthorization';
+import { assertMayArmInstall, assertMayArmRemoval, protectedAutoRemoveRefusal } from '../services/softwarePolicyAuthorization';
 import { assertMayManageExecutableRules } from '../services/softwarePolicyExecutableRulesAuthorization';
 import { captureException } from '../services/sentry';
 import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/permissions';
@@ -350,6 +350,19 @@ softwarePoliciesRoutes.post(
 
     const keyModeRefusal = ruleKeyModeRefusal(payload.mode, rules.software);
     if (keyModeRefusal) return c.json(keyModeRefusal, 400);
+
+    // #8959: the Breeze agent and Breeze Assist are never removed.
+    const protectedRefusal = protectedAutoRemoveRefusal(rules);
+    if (protectedRefusal) return c.json(protectedRefusal, 400);
+
+    // #8959: arming autoRemove on a rule needs devices.execute + MFA.
+    const armRemoveDenied = await assertMayArmRemoval(c, null, {
+      mode: payload.mode,
+      enforceMode: payload.enforceMode ?? false,
+      isActive: true,
+      rules,
+    });
+    if (armRemoveDenied) return armRemoveDenied;
 
     // PAM authority (#5480): setting rules.executable[] on an
     // allowlist/blocklist policy feeds the PAM auto-approve/auto-deny bridge,
@@ -704,6 +717,23 @@ softwarePoliciesRoutes.patch(
       );
       if (keyModeRefusal) return c.json(keyModeRefusal, 400);
     }
+
+    // #8959: the Breeze agent and Breeze Assist are never removed. Judged on
+    // the rules this update writes, so a stored rule never blocks a rename.
+    if (normalizedRules !== undefined) {
+      const protectedRefusal = protectedAutoRemoveRefusal(normalizedRules);
+      if (protectedRefusal) return c.json(protectedRefusal, 400);
+    }
+
+    // #8959: an update that arms an autoRemove rule (a new flag, a widened
+    // flagged rule, or enforcement turned on for a flagged list) needs
+    // devices.execute + MFA; an armed rule left unchanged does not.
+    const armRemoveDenied = await assertMayArmRemoval(
+      c,
+      { mode: policy.mode, enforceMode: policy.enforceMode, isActive: policy.isActive, rules: policy.rules },
+      { mode: payload.mode, enforceMode: payload.enforceMode, isActive: payload.isActive, rules: normalizedRules },
+    );
+    if (armRemoveDenied) return armRemoveDenied;
 
     // PAM authority (#5480): setting/changing rules.executable[], switching
     // mode on a policy that carries executable[], or setting such a policy

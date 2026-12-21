@@ -54,6 +54,7 @@ import {
 import { resolveWritableToolOrgId } from './aiToolWriteOrg';
 import { managedOrgRefusal } from './unassignedPool/protectedOrg';
 import { ERROR_CODES, ruleKeyModeIssues, type SoftwarePolicyRuleMode } from '@breeze/shared';
+import { protectedAutoRemoveRefusal, willBeArmedForRemoval, type SoftwarePolicyRemovalArmingPatch, type SoftwarePolicyRemovalArmingState } from './softwarePolicyRemovalArming';
 import type { ToolExecutionContext } from './toolExecutionContext';
 
 /**
@@ -70,6 +71,27 @@ function softwareRuleKeyModeRefusal(mode: unknown, rules: unknown): string | nul
   if (issues.length === 0) return null;
   const keys = Array.from(new Set(issues.map((issue) => issue.key))).join(', ');
   return JSON.stringify({ error: `Rule option ${keys} is not valid for a ${mode} policy`, code: ERROR_CODES.SOFTWARE_RULE_KEY_MODE_MISMATCH, issues });
+}
+
+/**
+ * #8959: the protected-title and removal-arming gates of
+ * routes/softwarePolicies.ts, for this tool's direct writes. Returns the JSON
+ * refusal, or null. The person-behind-the-session lookup is loaded only when
+ * the write arms a rule (it pulls the schema barrel).
+ */
+async function softwareAutoRemoveRefusal(
+  auth: AuthContext,
+  stored: SoftwarePolicyRemovalArmingState | null,
+  patch: SoftwarePolicyRemovalArmingPatch,
+): Promise<string | null> {
+  if (patch.rules !== undefined) {
+    const protectedRefusal = protectedAutoRemoveRefusal(patch.rules);
+    if (protectedRefusal) return JSON.stringify(protectedRefusal);
+  }
+  if (!willBeArmedForRemoval(stored, patch)) return null;
+  const { aiCallerArmRemovalRefusal } = await import('./softwarePolicyAuthorization');
+  const refusal = await aiCallerArmRemovalRefusal(auth, stored, patch);
+  return refusal ? JSON.stringify(refusal) : null;
 }
 
 /**
@@ -485,7 +507,7 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
           name: { type: 'string', description: 'Policy name (required for create)' },
           description: { type: 'string', description: 'Policy description' },
           mode: { type: 'string', enum: ['allowlist', 'blocklist', 'audit'], description: 'Policy mode (required for create)' },
-          rules: { type: 'object', description: 'Rules definition: { software: [{ name, vendor?, minVersion?, maxVersion?, catalogId?, reason?, permittedOnly? }], allowUnknown?: false }' },
+          rules: { type: 'object', description: 'Rules definition: { software: [{ name, vendor?, minVersion?, maxVersion?, catalogId?, reason?, permittedOnly?, autoRemove? }], allowUnknown?: false }. permittedOnly is allowlist only; autoRemove is blocklist only and turning it on needs a person with devices.execute and MFA.' },
           enforceMode: { type: 'boolean', description: 'Whether to enforce (block/uninstall) or just alert (default: false)' },
           remediationOptions: { type: 'object', description: "Options: autoUninstall, notifyUser, gracePeriod, cooldownMinutes, maintenanceWindowOnly. autoInstall is forbidden here; arming installs needs a human with MFA." },
           isActive: { type: 'boolean', description: 'Active state (for update)' },
@@ -567,6 +589,13 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
         if (!input.mode) return JSON.stringify({ error: 'mode is required (allowlist, blocklist, or audit)' });
         const createKeyModeRefusal = softwareRuleKeyModeRefusal(input.mode, input.rules);
         if (createKeyModeRefusal) return createKeyModeRefusal;
+        const createAutoRemoveRefusal = await softwareAutoRemoveRefusal(auth, null, {
+          mode: input.mode as string,
+          enforceMode: input.enforceMode === true,
+          isActive: input.isActive !== false,
+          rules: input.rules ?? { software: [] },
+        });
+        if (createAutoRemoveRefusal) return createAutoRemoveRefusal;
 
         // Contract-A D4: AI callers may never arm software installation.
         if (remediationOptionsArmsAutoInstall(input.remediationOptions)) {
@@ -642,6 +671,17 @@ export function registerPolicyPrereqTools(aiTools: Map<string, AiTool>): void {
           );
           if (updateKeyModeRefusal) return updateKeyModeRefusal;
         }
+        const updateAutoRemoveRefusal = await softwareAutoRemoveRefusal(
+          auth,
+          { mode: existing.mode, enforceMode: existing.enforceMode, isActive: existing.isActive, rules: existing.rules },
+          {
+            mode: typeof input.mode === 'string' ? input.mode : undefined,
+            enforceMode: typeof input.enforceMode === 'boolean' ? input.enforceMode : undefined,
+            isActive: typeof input.isActive === 'boolean' ? input.isActive : undefined,
+            rules: input.rules ? input.rules : undefined,
+          },
+        );
+        if (updateAutoRemoveRefusal) return updateAutoRemoveRefusal;
 
         // Contract-A D4: AI callers may never arm software installation.
         if (remediationOptionsArmsAutoInstall(input.remediationOptions)) {
