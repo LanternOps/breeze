@@ -112,7 +112,7 @@ async function savedRules(): Promise<Rule[]> {
   return JSON.parse((call[1] as RequestInit).body as string).rules.software;
 }
 
-describe("ComplianceDashboard — permitted-only rule flags", () => {
+describe("ComplianceDashboard: permitted-only rule flags", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockEndpoints();
