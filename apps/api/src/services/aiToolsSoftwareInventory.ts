@@ -31,6 +31,7 @@
  * exclusive. No partner-wide row is ever written
  * (W12-D9): partner-wide allowlists stay with `manage_software_policy`.
  */
+import { withDbTransactionIfHeld } from '../db';
 import type { AuthContext } from '../middleware/auth';
 import type { RouteAuditInput } from './auditEvents';
 import type { AiTool } from './aiTools';
@@ -303,11 +304,13 @@ export function registerSoftwareInventoryTools(aiTools: Map<string, AiTool>): vo
           ...(event.details ? { details: event.details } : {}),
         });
         const params = { auth, orgId, softwareName, vendor, actorUserId, audit, actor: 'ai' as const, refuseForeignConfigLink: true };
-        const result = action === 'approve'
-          ? await approveInventorySoftware(params)
+        // Its own savepoint (the catch below is outside it): a database failure inside the tool call's transaction
+        // would otherwise abort it, and the caught answer would fail when that transaction ends.
+        const result = await withDbTransactionIfHeld(() => (action === 'approve'
+          ? approveInventorySoftware(params)
           : action === 'deny'
-            ? await denyInventorySoftware(params)
-            : await clearInventorySoftware(params);
+            ? denyInventorySoftware(params)
+            : clearInventorySoftware(params)));
         // #9635: keep the refusal's structure (which policy wins, same mode or
         // not) so the model can explain it instead of a bare CONFLICT.
         const body = result.body as { code?: unknown } | null;
