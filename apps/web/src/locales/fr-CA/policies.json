@@ -2723,7 +2723,7 @@
       "keepRemovingPartial_other": "La liste de blocage par défaut régit {{governed}} des {{count}} appareils ayant cette application.",
       "keepRemovingOtherPolicies": "D'autres politiques logicielles régissent le reste : {{policies}}.",
       "keepRemovingAlreadyOn": "La désinstallation automatique est déjà activée pour la liste de blocage par défaut; elle supprime donc déjà chaque application qui y figure.",
-      "keepRemovingRefused": "Rien n'a été supprimé. Décochez Continuer à retirer pour la supprimer de ces appareils maintenant.",
+      "keepRemovingRefused": "Rien n'a été retiré. Décochez Continuer à retirer pour la retirer de ces appareils maintenant.",
       "keepRemovingListChanged": "La liste de blocage par défaut a changé pendant l'enregistrement de cette suppression. Réessayez.",
       "capped": "{{total}} appareils ont cette application. Une suppression en concerne {{max}} au maximum ; relancez-la après celle-ci pour atteindre les autres.",
       "cappedKeepRemoving": "Avec Continuer à retirer activé, la liste de blocage par défaut la supprime aussi du reste des appareils qu'elle régit.",

@@ -507,16 +507,49 @@ describe('keep removing (#14640 W4b)', () => {
     expect(removeCalls()).toHaveLength(1);
   });
 
-  it('a prose 403 from the keep-removing step (no devices.write on the server) shows the refused note', async () => {
+  it.each([
+    ['an uncoded 403 (devices.write, site ceiling, organization access)', 403, { error: 'Access to this organization denied' }],
+    ['MFA_REQUIRED', 403, { error: 'MFA required', code: 'MFA_REQUIRED' }],
+    ['a validation 400', 400, { error: 'Invalid input' }],
+    ['a 500', 500, { error: 'The Default Blocklist was not written' }],
+    ['SOFTWARE_POLICY_CHANGED (retry, not untick)', 409, { error: 'raw', code: 'SOFTWARE_POLICY_CHANGED' }],
+  ])('%s does not suggest unticking keep removing', async (_label, status, body) => {
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage() })])));
+    const { onClose } = renderDialog();
+    fireEvent.click(await screen.findByTestId('software-removal-keep-removing'));
+    fetchMock.mockResolvedValueOnce(json(body, status));
+    fireEvent.click(confirm());
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    expect(screen.queryByTestId('software-removal-keep-refused')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(removeCalls()).toHaveLength(1);
+  });
+
+  it('KEEP_REMOVING_APPROVED shows a friendly message and the untick hint', async () => {
     fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage() })])));
     renderDialog();
     fireEvent.click(await screen.findByTestId('software-removal-keep-removing'));
-    fetchMock.mockResolvedValueOnce(json({ error: 'Keep removing also needs the devices.write permission' }, 403));
+    fetchMock.mockResolvedValueOnce(json({ error: 'raw', code: 'KEEP_REMOVING_APPROVED' }, 409));
     fireEvent.click(confirm());
     await screen.findByTestId('software-removal-keep-refused');
-    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
-      message: expect.stringContaining('Keep removing also needs the devices.write permission'),
-    }));
+    const message = String((showToast.mock.calls.at(-1)?.[0] as { message?: string })?.message);
+    expect(message).toContain('approved on the Default Allowlist');
+    expect(message).not.toContain('KEEP_REMOVING_APPROVED');
+  });
+
+  it('after a refusal, untick and confirm posts the removal without keepRemoving', async () => {
+    fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', range(1, 2), { keepRemovingCoverage: coverage() })])));
+    const { onClose } = renderDialog();
+    fireEvent.click(await screen.findByTestId('software-removal-keep-removing'));
+    fetchMock.mockResolvedValueOnce(json({ error: 'raw', code: 'KEEP_REMOVING_WOULD_ARM_LIST' }, 409));
+    fireEvent.click(confirm());
+    await screen.findByTestId('software-removal-keep-refused');
+    fireEvent.click(keepBox());
+    fetchMock.mockResolvedValueOnce(json(queued));
+    fireEvent.click(confirm());
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(removeCalls()).toHaveLength(2);
+    expect(JSON.parse(String((removeCalls()[1]![1] as RequestInit).body))).not.toHaveProperty('keepRemoving');
   });
 
   it('SOFTWARE_POLICY_CHANGED shows a friendly message, not the code', async () => {
@@ -525,7 +558,7 @@ describe('keep removing (#14640 W4b)', () => {
     fireEvent.click(await screen.findByTestId('software-removal-keep-removing'));
     fetchMock.mockResolvedValueOnce(json({ error: 'raw', code: 'SOFTWARE_POLICY_CHANGED' }, 409));
     fireEvent.click(confirm());
-    await screen.findByTestId('software-removal-keep-refused');
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
     const message = String((showToast.mock.calls.at(-1)?.[0] as { message?: string })?.message);
     expect(message).toContain('The Default Blocklist changed while this removal was being saved');
     expect(message).not.toContain('SOFTWARE_POLICY_CHANGED');

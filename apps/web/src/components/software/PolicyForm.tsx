@@ -399,7 +399,7 @@ export default function PolicyForm({
                             !canArmRemoval && !watchSoftware[index]?.autoRemove
                           }
                           aria-describedby={
-                            !canArmRemoval && !watchSoftware[index]?.autoRemove
+                            !canArmRemoval
                               ? `policy-rule-auto-remove-reason-${index}`
                               : undefined
                           }
@@ -414,7 +414,9 @@ export default function PolicyForm({
                           </span>
                         </span>
                       </label>
-                      {!canArmRemoval && !watchSoftware[index]?.autoRemove && (
+                      {/* Shown on an armed rule too: editing its name, vendor
+                          or versions re-arms it, which also needs execute. */}
+                      {!canArmRemoval && (
                         <p
                           id={`policy-rule-auto-remove-reason-${index}`}
                           data-testid={`policy-rule-auto-remove-reason-${index}`}

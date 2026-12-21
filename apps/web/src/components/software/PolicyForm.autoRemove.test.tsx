@@ -108,6 +108,11 @@ describe("PolicyForm Uninstall when found (autoRemove)", () => {
       />,
     );
     expect(screen.getByTestId("policy-rule-auto-remove-0")).toBeEnabled();
+    // Editing an armed rule's match fields re-arms it on the server, so the
+    // reason shows here too.
+    expect(
+      screen.getByTestId("policy-rule-auto-remove-reason-0"),
+    ).toHaveTextContent("devices.execute");
   });
 
   it("enabled with devices.execute", () => {

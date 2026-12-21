@@ -220,8 +220,7 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, o
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       // The server arms the rule before queueing, so a refusal of keep removing
-      // means nothing was removed. The removal's own refusals (and MFA) are
-      // not about keep removing, so they do not suggest unticking it.
+      // means nothing was removed; say that unticking it lets the removal run.
       if (err instanceof ActionError && keepPosted && isKeepRemovingRefusal(err)) setKeepRefused(true);
       if (!(err instanceof ActionError)) {
         console.error('[SoftwareRemovalDialog] the removal failed', err);
@@ -442,13 +441,20 @@ export default function SoftwareRemovalDialog({ open, title, orgId, selection, o
 }
 
 /**
- * A 400/403/409 from the remove route that is not the removal's own refusal
- * (its SOFTWARE_REMOVAL_* codes, or MFA): the keep-removing step refused, coded
- * or as prose (devices.write missing, a site-restricted user).
+ * Refusals of the keep-removing step that unticking the box gets past: the
+ * removal alone would still run. Anything else (the removal's own refusals,
+ * MFA, a raced list edit that a retry fixes, uncoded refusals that the
+ * removal shares) shows only the server's message.
  */
+const KEEP_REMOVING_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  'ARM_REMOVE_EXECUTE_DENIED',
+  'KEEP_REMOVING_WOULD_ARM_LIST',
+  'KEEP_REMOVING_APPROVED',
+  'KEEP_REMOVING_WILDCARD',
+]);
+
 function isKeepRemovingRefusal(err: ActionError): boolean {
-  if (![400, 403, 409].includes(err.status)) return false;
-  return !(err.code?.startsWith('SOFTWARE_REMOVAL_') || err.code === 'MFA_REQUIRED');
+  return !!err.code && KEEP_REMOVING_REFUSAL_CODES.has(err.code);
 }
 
 type T = ReturnType<typeof useTranslation<['policies', 'common', 'errors']>>['t'];
