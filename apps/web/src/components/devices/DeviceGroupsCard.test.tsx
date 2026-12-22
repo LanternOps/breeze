@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceGroupStanding, GroupAdmissionState } from '@breeze/shared';
 
 const { fetchWithAuth } = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth, registerOrgIdProvider: vi.fn() }));
 
 import DeviceGroupsCard from './DeviceGroupsCard';
 import { readAdmissionStateFromHash } from './admissions/admissionHash';
