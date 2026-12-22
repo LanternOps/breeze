@@ -49,7 +49,7 @@ func TestRestoreLinks_ContentBehindLinksOnWindows(t *testing.T) {
 	if res.Status != "completed" || res.FilesFailed != 0 {
 		t.Fatalf("result = %+v", res)
 	}
-	wantLinkNote(t, res, 2, "Current", "File Link.txt")
+	wantLinkNotes(t, res, []string{"File Link.txt"}, []string{"Current"})
 	under := func(p string) string { return filepath.Join(target, stripVolumeAndLeadingSeparators(p)) }
 	if info, err := os.Lstat(under(fileLink)); err != nil || !info.Mode().IsRegular() {
 		t.Fatalf("file behind the link = %v %v, want a regular file", info, err)

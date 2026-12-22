@@ -121,6 +121,13 @@ type RestoreConfig struct {
 	// resolve on the machine the rebuilt volume becomes. Never set from a
 	// command payload — see junctionRestoreTarget.
 	JunctionTargetsAsCaptured bool
+
+	// EveryLinkRequired reports a link or junction as failed when content at
+	// or below its path takes its place (restore_links.go), where a file
+	// restore only notes it. Only for a whole-machine rebuild: without the
+	// link (`/lib`, say) the machine may not boot. Never set from a command
+	// payload.
+	EveryLinkRequired bool
 }
 
 // RestoreResult tracks the outcome of a restore.
@@ -642,15 +649,28 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 	}
 	defer replacedLinks.close()
 	if replacedLinks != nil {
-		total -= replacedLinks.certain
-		replacedLinks.same = func(link, content string, folder bool) bool {
+		if !cfg.EveryLinkRequired {
+			total -= replacedLinks.Certain
+		}
+		replacedLinks.Same = func(_, link, content string, below bool) bool {
 			// Nothing is created beneath a directory that could not be restricted.
-			if blockedBeneath(content) != "" || !samePlace(targetBase, link, content, folder) {
+			if blockedBeneath(content) != "" || !samePlace(targetBase, link, content, below) {
 				return false
 			}
-			total--
+			if !cfg.EveryLinkRequired {
+				total--
+			}
 			return true
 		}
+	}
+	linkLeftOut := func(recorded string) (bool, error) {
+		left, err := replacedLinks.leftOut(recorded)
+		if left && cfg.EveryLinkRequired {
+			result.FilesFailed++
+			result.FailedFiles = append(result.FailedFiles, recorded)
+			result.Warnings = append(result.Warnings, fmt.Sprintf("could not recreate the link %s: the backup also holds content at or below its path, and that content is there now", recorded))
+		}
+		return left, err
 	}
 
 	// 3. Create or reuse a deterministic staging directory so partial restores
@@ -753,7 +773,7 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 				}
 				displayPath := restoreSourcePath(entry)
 				if entry.Kind == KindSymlink {
-					left, err := replacedLinks.leftOut(displayPath)
+					left, err := linkLeftOut(displayPath)
 					if err != nil {
 						return err
 					}
@@ -878,7 +898,7 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 	trimDetails()
 	kept := make([]SnapshotJunction, 0, len(junctions))
 	for _, j := range junctions {
-		left, err := replacedLinks.leftOut(j.restorePath())
+		left, err := linkLeftOut(j.restorePath())
 		if err != nil {
 			return result, err
 		}
@@ -899,9 +919,10 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 		result.Warnings[0] = summary
 		warnings.protected++
 	}
-	if note := replacedLinks.note(); note != "" {
-		result.Warnings = append([]string{note}, result.Warnings...)
-		warnings.protected++
+	if replacedLinks != nil && !cfg.EveryLinkRequired {
+		notes := replacedLinks.Notes()
+		result.Warnings = append(notes, result.Warnings...)
+		warnings.protected += len(notes)
 	}
 	trimDetails()
 

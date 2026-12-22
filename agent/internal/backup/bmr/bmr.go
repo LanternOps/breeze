@@ -209,6 +209,13 @@ func RunRecoveryContext(ctx context.Context, cfg RecoveryConfig, provider provid
 	// goes, what it points at, and which are skipped or refused. They are
 	// created after the files (step 3b).
 	junctions := planJunctions(manifest.Junctions, targetPlan, recoverHostGOOS)
+	// A link whose content is recovered too gives way to it (links.go).
+	links, linksErr := planLinks(manifest, targetPlan, junctions)
+	if linksErr != nil {
+		result.Error = linksErr.Error()
+		return result, linksErr
+	}
+	junctions.links = links
 	// A run that stops before the junction pass (cancellation) still says
 	// how many recorded junctions it never recreated.
 	junctionPassRan := false
@@ -261,7 +268,7 @@ func RunRecoveryContext(ctx context.Context, cfg RecoveryConfig, provider provid
 	if checkCancelled() {
 		return result, ctx.Err()
 	}
-	filesRestored, bytesRestored, fileWarnings, failedFiles, filesErr := restoreFiles(ctx, manifest, targetPlan, cfg, provider)
+	filesRestored, bytesRestored, fileWarnings, failedFiles, filesErr := restoreFiles(ctx, manifest, targetPlan, links, cfg, provider)
 	result.FilesRestored = filesRestored
 	result.BytesRestored = bytesRestored
 	result.FailedFiles = failedFiles
@@ -281,6 +288,7 @@ func RunRecoveryContext(ctx context.Context, cfg RecoveryConfig, provider provid
 	result.FilesRestored += junctionResult.restored
 	result.FailedFiles += junctionResult.failed
 	result.Warnings = append(result.Warnings, junctionResult.warnings...)
+	result.Warnings = append(result.Warnings, links.notes()...)
 	junctionErr := junctionResult.err(len(manifest.Junctions))
 	if junctionErr != nil {
 		appendRecoveryError(result, junctionErr.Error())
@@ -1146,6 +1154,7 @@ func restoreFiles(
 	ctx context.Context,
 	manifest *snapshotManifest,
 	plan *targetPathPlan,
+	links *recoveryLinks,
 	cfg RecoveryConfig,
 	provider providers.BackupProvider,
 ) (filesRestored int, bytesRestored int64, warnings []string, failedFiles int, err error) {
@@ -1191,7 +1200,7 @@ func restoreFiles(
 
 	breakerTripped := false
 	var sessionLostErr error
-	for _, file := range manifest.Files {
+	for file := range links.entries(manifest.Files) {
 		if ctx != nil && ctx.Err() != nil {
 			if filesRestored > 0 {
 				return filesRestored, bytesRestored, warnings, failedFiles, nil
@@ -1304,6 +1313,15 @@ func restoreFiles(
 			}
 		}
 
+		if link, wrong := links.wrongLink(targetPath, file.Kind, overridden); wrong {
+			addFailure("refusing to write %s: %s is a link that leads to another place than the backed-up one", targetPath, link)
+			if consecutiveFailures >= maxConsecutiveDownloadFailures {
+				breakerTripped = true
+				break
+			}
+			continue
+		}
+
 		// W02: a content-less entry (symlink/directory) is recreated
 		// directly — never downloaded, since its BackupPath is empty (see
 		// manifestFile.HasContent's doc comment and restoreContentlessEntry
@@ -1372,7 +1390,7 @@ func restoreFiles(
 			continue
 		}
 
-		dlErr := provider.Download(file.BackupPath, targetPath)
+		dlErr := downloadReplacingLink(provider, file.BackupPath, targetPath)
 		if dlErr != nil && !errors.Is(dlErr, ErrRecoverySessionLost) {
 			// D19b: a destination that already exists with the owner-write
 			// bit cleared (the Windows ReadOnly attribute, or a backup
@@ -1416,8 +1434,9 @@ func restoreFiles(
 		bytesRestored += file.Size
 	}
 
+	expected := links.expected(len(manifest.Files))
 	if sessionLostErr != nil {
-		skipped := len(manifest.Files) - filesRestored - failedFiles
+		skipped := expected - filesRestored - failedFiles
 		if len(warnings) < maxRecoveryWarnings {
 			warnings = append(warnings, fmt.Sprintf(
 				"aborting: recovery download session lost; %d files not attempted; %s", skipped, recoverySessionLostResumeHint))
@@ -1425,7 +1444,7 @@ func restoreFiles(
 	}
 
 	if breakerTripped {
-		skipped := len(manifest.Files) - filesRestored - failedFiles
+		skipped := expected - filesRestored - failedFiles
 		if len(warnings) < maxRecoveryWarnings {
 			warnings = append(warnings, fmt.Sprintf(
 				"aborting after %d consecutive file failures; %d files not attempted",
@@ -1445,20 +1464,20 @@ func restoreFiles(
 	if sessionLostErr != nil {
 		return filesRestored, bytesRestored, warnings, failedFiles,
 			fmt.Errorf("bmr: aborted file restore (%d of %d files restored; %s): %w",
-				filesRestored, len(manifest.Files), recoverySessionLostResumeHint, sessionLostErr)
+				filesRestored, expected, recoverySessionLostResumeHint, sessionLostErr)
 	}
 	if breakerTripped {
 		return filesRestored, bytesRestored, warnings, failedFiles,
 			fmt.Errorf("bmr: aborted after %d consecutive file failures (%d of %d files restored)",
-				maxConsecutiveDownloadFailures, filesRestored, len(manifest.Files))
+				maxConsecutiveDownloadFailures, filesRestored, expected)
 	}
 
-	if filesRestored == 0 && len(manifest.Files) > 0 {
-		return 0, 0, warnings, failedFiles, fmt.Errorf("bmr: all %d files failed to restore", len(manifest.Files))
+	if filesRestored == 0 && expected > 0 {
+		return 0, 0, warnings, failedFiles, fmt.Errorf("bmr: all %d files failed to restore", expected)
 	}
-	if filesRestored < len(manifest.Files) {
+	if filesRestored < expected {
 		return filesRestored, bytesRestored, warnings, failedFiles,
-			fmt.Errorf("bmr: %d of %d files failed to restore", len(manifest.Files)-filesRestored, len(manifest.Files))
+			fmt.Errorf("bmr: %d of %d files failed to restore", expected-filesRestored, expected)
 	}
 	return filesRestored, bytesRestored, warnings, failedFiles, nil
 }

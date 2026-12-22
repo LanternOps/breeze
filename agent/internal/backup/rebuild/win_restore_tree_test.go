@@ -405,6 +405,27 @@ func TestWinRestoreTree_KeepsJunctionTargetsAsCaptured(t *testing.T) {
 	}
 }
 
+// A link that gives way to its content must stop a rebuild
+// (TestRun_StopsWhenALinkGivesWayToItsContent), on Windows as well.
+func TestWinRestoreTree_RequiresEveryLink(t *testing.T) {
+	withHostPlatformWindows(t)
+	dir := t.TempDir()
+	opts, _ := winFakeOptions(t, dir)
+	var required, called bool
+	orig := restoreSnapshotFiles
+	restoreSnapshotFiles = func(ctx context.Context, p providers.BackupProvider, cfg backup.RestoreConfig, fn backup.ProgressFunc) (*backup.RestoreResult, error) {
+		called, required = true, cfg.EveryLinkRequired
+		return orig(ctx, p, cfg, fn)
+	}
+	t.Cleanup(func() { restoreSnapshotFiles = orig })
+	if _, err := Run(context.Background(), opts); err != nil && !called {
+		t.Fatal(err)
+	}
+	if !called || !required {
+		t.Fatalf("called=%v required=%v, want the Windows rebuild to require every link", called, required)
+	}
+}
+
 // A rebuild restores onto the volume it is rebuilding, which the recovery
 // environment may even mount as C:: that is the point of the rebuild, so it
 // must never be refused as an overwrite of the originals (#12638).

@@ -94,7 +94,7 @@ func TestRestoreLinks_BackupOfSelectedLinksRestoresCompletely(t *testing.T) {
 	wantRegularFile(t, filepath.Join(target, fileLink), "real")
 	wantRegularFile(t, filepath.Join(target, dirLink, "conf", "app.conf"), "conf")
 	wantLink(t, filepath.Join(target, root, "other"), "real.txt")
-	wantLinkNote(t, res, 2, fileLink, dirLink)
+	wantLinkNotes(t, res, []string{fileLink}, []string{dirLink})
 
 	v, err := VerifyIntegrity(provider, job.Snapshot.ID)
 	if err != nil || v.Status != "passed" || v.FilesFailed != 0 {
@@ -136,7 +136,7 @@ func TestRestoreLinks_OrderOfEntriesDoesNotMatter(t *testing.T) {
 		}
 		wantRegularFile(t, filepath.Join(target, "data/link.txt"), "one")
 		wantRegularFile(t, filepath.Join(target, "data/cur/sub/a.txt"), "two")
-		wantLinkNote(t, res, 3, "/data/link.txt", "/data/cur", "/data/cur/sub")
+		wantLinkNotes(t, res, []string{"/data/link.txt"}, []string{"/data/cur", "/data/cur/sub"})
 	}
 	permute(entries, nil)
 }
@@ -173,7 +173,7 @@ func TestRestoreLinks_SelectionDecides(t *testing.T) {
 		t.Fatalf("both: %+v", res)
 	}
 	wantRegularFile(t, filepath.Join(target, "data/link.txt"), "one")
-	wantLinkNote(t, res, 1, "/data/link.txt")
+	wantLinkNotes(t, res, []string{"/data/link.txt"}, nil)
 }
 
 // A name that merely starts like the link's is not below it, and a link with
@@ -205,7 +205,7 @@ func TestRestoreLinks_LinkBelowALink(t *testing.T) {
 			t.Fatalf("result = %+v", res)
 		}
 		wantLink(t, filepath.Join(target, "data/cur/inner"), "x")
-		wantLinkNote(t, res, 1, "/data/cur")
+		wantLinkNotes(t, res, nil, []string{"/data/cur"})
 		slices.Reverse(entries)
 	}
 }
@@ -225,7 +225,7 @@ func TestRestoreLinks_EmptyFolderBelowALink(t *testing.T) {
 	if info, err := os.Lstat(filepath.Join(target, "data/cur/empty")); err != nil || !info.IsDir() {
 		t.Fatalf("empty folder = %v %v", info, err)
 	}
-	wantLinkNote(t, res, 1, "/data/cur")
+	wantLinkNotes(t, res, nil, []string{"/data/cur"})
 }
 
 // Content that cannot be downloaded is the one failure. The link must not
@@ -297,7 +297,7 @@ func TestRestoreLinks_ResumeAfterInterruption(t *testing.T) {
 		}
 		wantRegularFile(t, filepath.Join(target, "data/cur/a.txt"), "a")
 		wantRegularFile(t, filepath.Join(target, "data/link.txt"), "one")
-		wantLinkNote(t, res, 2, "/data/cur", "/data/link.txt")
+		wantLinkNotes(t, res, []string{"/data/link.txt"}, []string{"/data/cur"})
 	}
 }
 
@@ -378,7 +378,7 @@ func TestRestoreLinks_CaseFollowsTheTargetVolume(t *testing.T) {
 	wantRegularFile(t, filepath.Join(target, "DATA/link.txt"), "one")
 	wantRegularFile(t, filepath.Join(target, "data/cur/a.txt"), "a")
 	if folds {
-		wantLinkNote(t, res, 3, "/data/Link.txt", "/data/Cur", "/data/Empty")
+		wantLinkNotes(t, res, []string{"/data/Link.txt"}, []string{"/data/Cur", "/data/Empty"})
 		return
 	}
 	wantLink(t, filepath.Join(target, "data/Link.txt"), "real.txt")
@@ -416,16 +416,43 @@ func TestRestoreLinks_FailedContentInOtherCaseThenRetry(t *testing.T) {
 	wantRegularFile(t, filepath.Join(target, "data/link.txt"), "one")
 }
 
+// A whole-machine rebuild needs every link: the content is restored, and the
+// link that gave way to it is a named failure.
+func TestRestoreLinks_RebuildFailsOnALinkLeftOut(t *testing.T) {
+	for _, entries := range [][]linkEntry{
+		{{path: "/lib", link: "usr/lib"}, {path: "/lib/modules/a.ko", content: "a"}},
+		{{path: "/lib", link: "usr/lib"}, {path: "/lib/empty"}},
+		{{path: "/lib", content: "a"}, {path: "/lib", link: "usr/lib"}},
+	} {
+		target := t.TempDir()
+		res := restoreLinkSnapshot(t, writeLinkSnapshot(t, entries, nil), RestoreConfig{TargetPath: target, EveryLinkRequired: true})
+		if res.Status != "partial" || res.FilesRestored != 1 || !slices.Equal(res.FailedFiles, []string{"/lib"}) {
+			t.Fatalf("%+v: result = %+v", entries, res)
+		}
+		if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "could not recreate the link /lib:") {
+			t.Fatalf("warnings = %q", res.Warnings)
+		}
+		if info, err := os.Lstat(filepath.Join(target, "lib")); err != nil || info.Mode()&os.ModeSymlink != 0 {
+			t.Fatalf("content = %v %v, want it to stay", info, err)
+		}
+	}
+}
+
 // Many links share one note.
 func TestRestoreLinks_OneNoteForManyLinks(t *testing.T) {
 	var entries []linkEntry
+	var names []string
 	for i := range 40 {
 		name := fmt.Sprintf("/data/link-%02d", i)
+		names = append(names, name)
 		entries = append(entries, linkEntry{path: name, content: "x"}, linkEntry{path: name, link: "real"})
 	}
 	res := restoreLinkSnapshot(t, writeLinkSnapshot(t, entries, nil), RestoreConfig{TargetPath: t.TempDir(), SampleFailedFiles: true})
 	if res.Status != "completed" || res.FilesRestored != 40 || len(res.Warnings) != 1 {
 		t.Fatalf("result = %+v", res)
 	}
-	wantLinkNote(t, res, 40, "/data/link-00", "(+35 more)")
+	wantLinkNotes(t, res, names, nil)
+	if !strings.Contains(res.Warnings[0], "(+35 more)") {
+		t.Fatalf("note = %q", res.Warnings[0])
+	}
 }

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/breeze-rmm/agent/internal/backup"
 )
 
 // Real-junction tests for #13338: they run only on Windows (CI's Windows
@@ -78,5 +80,33 @@ func TestJunctionPassSkipsTargetThroughJunctionOnWindows(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(dst, "link")); !os.IsNotExist(err) {
 		t.Fatalf("lstat link err = %v, want no junction created", err)
+	}
+}
+
+// Content that was backed up through a junction comes back as a folder where
+// the junction was recorded. A junction that already stands there and leads
+// outside is never written through.
+func TestRecoveryLinks_ContentBehindAJunctionOnWindows(t *testing.T) {
+	junctions := []backup.SnapshotJunction{{SourcePath: `C:\Src\Cur`, Target: `C:\Src\v1`}, {SourcePath: `C:\Src\plain`, Target: `C:\Src\v1`}}
+	content := []linkFile{{path: `C:\Src\v1\b.txt`, content: "b"}, {path: `c:\src\cur\a.txt`, content: "a"}}
+
+	dst := t.TempDir()
+	res := recoverLinks(t, false, map[string]string{`C:\Src`: dst}, junctions, content...)
+	if res.Status != "completed" || res.FilesRestored != 3 || res.FailedFiles != 0 || !strings.Contains(linkNotes(res), `C:\Src\Cur`) {
+		t.Fatalf("result = %+v", res)
+	}
+	wantFile(t, filepath.Join(dst, "cur", "a.txt"), "a")
+	if got, err := os.ReadFile(filepath.Join(dst, "plain", "b.txt")); err != nil || string(got) != "b" {
+		t.Fatalf("read through the other junction = %q %v", got, err)
+	}
+
+	dst, outside := t.TempDir(), t.TempDir()
+	plantJunction(t, dst, "cur", outside)
+	res = recoverLinks(t, false, map[string]string{`C:\Src`: dst}, junctions, content...)
+	if res.Status != "partial" || res.FailedFiles == 0 {
+		t.Fatalf("result = %+v, want the content refused", res)
+	}
+	if left, err := os.ReadDir(outside); err != nil || len(left) != 0 {
+		t.Fatalf("something was written through the junction: %v %v", left, err)
 	}
 }

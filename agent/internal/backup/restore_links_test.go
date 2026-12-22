@@ -59,24 +59,32 @@ func writeLinkSnapshot(t *testing.T, entries []linkEntry, junctions []SnapshotJu
 	return provider
 }
 
-// wantLinkNote checks the one note about links left out: its count, and
-// every given text.
-func wantLinkNote(t *testing.T, res *RestoreResult, count int, texts ...string) {
+// wantLinkNotes checks the notes about links left out: how many links gave
+// way to a file and how many became folders, and that each path is named in
+// its own note.
+func wantLinkNotes(t *testing.T, res *RestoreResult, beside, below []string) {
 	t.Helper()
-	var notes []string
-	for _, w := range res.Warnings {
-		if strings.Contains(w, "link(s) not recreated: the backup also holds") {
-			notes = append(notes, w)
+	check := func(paths []string, text string) {
+		var notes []string
+		for _, w := range res.Warnings {
+			if strings.Contains(w, "link(s) not recreated: "+text) {
+				notes = append(notes, w)
+			}
+		}
+		if len(paths) == 0 && len(notes) == 0 {
+			return
+		}
+		if len(notes) != 1 || !strings.HasPrefix(notes[0], fmt.Sprintf("%d link(s)", len(paths))) {
+			t.Fatalf("notes = %q, want one about %q", notes, paths)
+		}
+		for _, p := range paths[:min(len(paths), 5)] {
+			if !strings.Contains(notes[0], p) {
+				t.Fatalf("note %q does not name %s", notes[0], p)
+			}
 		}
 	}
-	if len(notes) != 1 || !strings.HasPrefix(notes[0], fmt.Sprintf("%d link(s)", count)) {
-		t.Fatalf("notes = %q, want one about %d link(s)", notes, count)
-	}
-	for _, text := range texts {
-		if !strings.Contains(notes[0], text) {
-			t.Fatalf("note %q does not contain %s", notes[0], text)
-		}
-	}
+	check(beside, "the backup also holds the file behind each link")
+	check(below, "the backup holds selected files or folders below each link")
 }
 
 // Junctions live in their own manifest array and follow the same rule.
@@ -101,7 +109,7 @@ func TestRestoreLinks_JunctionWithContentIsLeftOut(t *testing.T) {
 	if len(*calls) != 1 || (*calls)[0].relative != filepath.Join("data", "plain") {
 		t.Fatalf("junctions installed = %+v", *calls)
 	}
-	wantLinkNote(t, res, 2, "/data/cur", "/data/empty")
+	wantLinkNotes(t, res, nil, []string{"/data/cur", "/data/empty"})
 }
 
 // A junction the restore will refuse is no content for the link above it:
@@ -133,7 +141,7 @@ func TestRestoreLinks_RefusedJunctionIsNoContent(t *testing.T) {
 	if len(*calls) != 1 || (*calls)[0].relative != filepath.Join("data", "cur", "j") {
 		t.Fatalf("junctions installed = %+v", *calls)
 	}
-	wantLinkNote(t, res, 1, "C:/data/cur")
+	wantLinkNotes(t, res, nil, []string{"C:/data/cur"})
 }
 
 // Names equal only by case are put to the target volume, with the spelling
@@ -154,7 +162,7 @@ func TestRestoreLinks_FoldedNamesAskTheTarget(t *testing.T) {
 	defer found.close()
 	for _, answer := range []bool{true, false} {
 		var asked []string
-		found.same = func(link, content string, folder bool) bool {
+		found.Same = func(_, link, content string, folder bool) bool {
 			asked = append(asked, fmt.Sprintf("%s=%s folder:%v", filepath.ToSlash(link), filepath.ToSlash(content), folder))
 			return answer
 		}
@@ -167,8 +175,8 @@ func TestRestoreLinks_FoldedNamesAskTheTarget(t *testing.T) {
 			t.Fatalf("asked %s", got)
 		}
 	}
-	if found.certain != 0 || found.count != 2 {
-		t.Fatalf("certain = %d, count = %d", found.certain, found.count)
+	if found.Certain != 0 {
+		t.Fatalf("certain = %d", found.Certain)
 	}
 }
 
