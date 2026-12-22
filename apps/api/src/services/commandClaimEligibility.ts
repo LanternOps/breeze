@@ -27,6 +27,7 @@ import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
 import { commandStampIsCurrent, SUPERSEDED_BY_REATTACH_REASON } from './commandIncarnation';
 import { payloadCarriesRestartSuspendKey, restartSuspendClaimRefusal } from './restartSuspendFence';
+import type { UserPermissions } from './permissions';
 import { lockDeliveryCancel, LOCK_NO_LONGER_SUPPORTED_CANCEL_REASON } from './deviceLock';
 import {
   AUTHORIZATION_REVOKED_REASON,
@@ -344,7 +345,15 @@ export type CommandRevalidationRow = {
   /** Optional so revalidations that don't need requester identity (e.g. the
    * existing network_diagnostic one) aren't forced to plumb it through. */
   createdBy?: string | null;
+  /**
+   * What each requester holds on the device, by user id, shared by the rows of
+   * one claim batch so a requester is read once (scriptCommandRevalidation.ts).
+   * Never outlives the batch. Absent: the row reads for itself.
+   */
+  requestersOnDevice?: Map<string, Promise<RequesterOnDevice | null>>;
 };
+/** `permissions` null: no membership to judge the requester on. */
+export type RequesterOnDevice = { orgId: string; siteId: string; permissions: UserPermissions | null };
 
 /**
  * The holds a revalidation may answer with. Deliberately narrower than
@@ -839,6 +848,7 @@ export async function partitionClaimable(
       return reading.kind === 'subject' ? [reading.subject.userId] : [];
     }),
   ));
+  const requestersOnDevice: NonNullable<CommandRevalidationRow['requestersOnDevice']> = new Map();
   // One trust read per batch, on this transaction, and only if some row is
   // actually gated — never a nested connection per row.
   const assertTrusted = createDeviceExecuteBatchGate(device.id, () => readOrgTrustSnapshot(tx, device.orgId));
@@ -1031,6 +1041,7 @@ export async function partitionClaimable(
       deviceId: device.id,
       payload: row.payload,
       createdBy: row.createdBy,
+      requestersOnDevice,
     };
     let revalidation: CommandRevalidationResult;
     try {
