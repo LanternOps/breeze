@@ -18,6 +18,8 @@ export interface SoftwareRemovalPreviewOrg {
   offlineCount: number;
   samples: { deviceId: string; hostname: string }[];
   skipped: Partial<Record<SoftwareRemovalSkipReason, number>>;
+  /** Of `deviceIds`: devices whose automatic uninstall waits for a maintenance window to end; the removal replaces it (#14841). */
+  replacesWaiting: number;
   keepRemovingCoverage?: {
     governedByDefaultBlocklist: number;
     otherPolicies: { id: string; name: string; devices: number }[];
@@ -43,8 +45,12 @@ export interface SoftwareRemovalPreview {
 }
 
 export interface SoftwareRemovalRunResult {
-  /** Per organization: devices with an uninstall queued, skipped with a reason, and refused by the command queue. */
-  runs: { runId: string; orgId: string; queued: number; skipped: number; failed: number }[];
+  /**
+   * Per organization: devices with an uninstall queued, skipped with a reason,
+   * and refused by the command queue; `replaced` of the queued ones had an
+   * automatic uninstall waiting for a maintenance window (#14841).
+   */
+  runs: { runId: string; orgId: string; queued: number; skipped: number; failed: number; replaced: number }[];
   /** Posted device ids that no longer report the title; dropped, never replaced. */
   dropped: number;
   /** With `keepRemoving` (#8959 W4a): the keep-removing answer for the title. */
@@ -107,6 +113,8 @@ export interface SoftwareRemovalTitleSummary {
    * or running, or one that failed in the last 24 hours (#14796).
    */
   automatic: Partial<Record<SoftwareRemovalAutomaticState, number>>;
+  /** With `automatic.waiting`: when the maintenance window ends (ISO 8601); null when the devices' windows end at different times. */
+  automaticWaitingUntil?: string | null;
   /** Why the removal routes refuse the title by its name; null when they do not. */
   refusal: SoftwareRemovalTitleRefusal | null;
   /** The organization's Default Blocklist keeps removing the title (its rule has `autoRemove`). */

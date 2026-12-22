@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 
 const fetchMock = vi.hoisted(() => vi.fn());
 vi.mock('../../../stores/auth', async (importOriginal) => ({
@@ -270,6 +271,22 @@ describe('TitleRemovalStatus', () => {
     expect(automatic).toHaveTextContent('Automatic:2 queued·1 running·3 failed in the last 24 hours');
     fireEvent.click(within(automatic).getByTestId('software-title-removal-automatic-queued'));
     expect(drawerFilter()).toEqual({ operator: 'AND', conditions: [{ field: 'softwareRemoval.automatic', operator: 'in', value: ['queued'] }] });
+  });
+
+  it('says an automatic uninstall waits for a maintenance window, and until when (#14841)', async () => {
+    const until = '2026-12-22T14:00:00.000Z';
+    serveSummaries({ Zoom: summary({ automatic: { queued: 1, waiting: 2 }, automaticWaitingUntil: until }) });
+    render(<TitleRemovalStatus row={row()} />);
+    const waiting = await screen.findByTestId('software-title-removal-automatic-waiting');
+    expect(waiting).toHaveTextContent(`2 waiting for a maintenance window (ends ${formatDateTime(until)})`);
+    fireEvent.click(waiting);
+    expect(drawerFilter()).toEqual({ operator: 'AND', conditions: [{ field: 'softwareRemoval.automatic', operator: 'in', value: ['waiting'] }] });
+  });
+
+  it('names no end when the devices wait for different windows (#14841)', async () => {
+    serveSummaries({ Zoom: summary({ automatic: { waiting: 2 }, automaticWaitingUntil: null }) });
+    render(<TitleRemovalStatus row={row()} />);
+    expect(await screen.findByTestId('software-title-removal-automatic')).toHaveTextContent(/^Automatic:2 waiting for a maintenance window$/);
   });
 
   it('draws the line for automatic uninstalls alone', async () => {

@@ -7,7 +7,8 @@
  * offered for reasons softwareRemovalReasonHint recognizes; the server cuts a
  * long reason so that it still gets its hint (#14839). An uninstall a software policy
  * queued by itself (keep removing) belongs to no removal and is said on its
- * own line of the cell (#14796).
+ * own line of the cell (#14796); one that a maintenance window holds says so,
+ * with the time the window ends (#14841).
  */
 import {
   SOFTWARE_REMOVAL_AUTOMATIC_STATES,
@@ -22,6 +23,7 @@ import {
 } from '@breeze/shared';
 import type { TFunction } from 'i18next';
 import { i18n } from '@/lib/i18n';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import type { ListColumn } from '../../shared/list/types';
 import type { DeviceRow } from '../../../lib/deviceList/types';
 
@@ -86,6 +88,7 @@ export function removalStatusLabel(status: SoftwareRemovalDeviceState, t: TFunct
 function automaticLabel(state: SoftwareRemovalAutomaticState): string {
   switch (state) {
     case 'queued': return i18n.t('policies:software.removal.automatic.queued');
+    case 'waiting': return i18n.t('policies:software.removal.automatic.waiting');
     case 'running': return i18n.t('policies:software.removal.automatic.running');
     case 'failed': return i18n.t('policies:software.removal.automatic.failed');
   }
@@ -124,6 +127,11 @@ export function softwareRemovalColumn(): ListColumn<DeviceRow> {
           {automatic && (
             <span className={`block ${automatic === 'failed' ? 'text-destructive' : ''}`}>{automaticLabel(automatic)}</span>
           )}
+          {automatic === 'waiting' && removal.automaticUntil && (
+            <span className="block text-xs text-muted-foreground">
+              {i18n.t('policies:software.removal.automatic.windowEnds', { time: formatDateTime(removal.automaticUntil) })}
+            </span>
+          )}
         </span>
       );
     },
@@ -155,6 +163,8 @@ export function softwareRemovalFilterFields(t: TFunction<'policies'>): FilterFie
     type: 'enum',
     operators: STATUS_OPERATORS,
     enumValues: [...SOFTWARE_REMOVAL_AUTOMATIC_STATES],
-    enumLabels: Object.fromEntries(SOFTWARE_REMOVAL_AUTOMATIC_STATES.map((s) => [s, removalStatusLabel(s, t)])),
+    enumLabels: Object.fromEntries(SOFTWARE_REMOVAL_AUTOMATIC_STATES.map((s) => [
+      s, s === 'waiting' ? t('policies:software.removal.status.waitingForWindow') : removalStatusLabel(s, t),
+    ])),
   }];
 }

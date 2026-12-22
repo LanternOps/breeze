@@ -4,13 +4,14 @@ const mocks = vi.hoisted(() => ({
   loadRemovalCandidates: vi.fn(),
   getSoftwarePolicyCoverage: vi.fn(),
   dbRows: [] as unknown[][],
+  findOpenUninstalls: vi.fn(async () => ({ alreadyQueued: new Set<string>(), held: new Map<string, string[]>() })),
 }));
 
 vi.mock('./scope', () => ({ loadRemovalCandidates: mocks.loadRemovalCandidates }));
 vi.mock('./refusals', () => ({
   findManagedDevices: vi.fn(async () => new Set()),
   findPolicySkips: vi.fn(async () => new Map()),
-  findAlreadyQueuedDevices: vi.fn(async () => new Set()),
+  findOpenUninstalls: mocks.findOpenUninstalls,
 }));
 vi.mock('../softwarePolicyCoverage', () => ({ getSoftwarePolicyCoverage: mocks.getSoftwarePolicyCoverage }));
 vi.mock('../../db', () => {
@@ -139,6 +140,37 @@ describe('assemblePreview', () => {
     const preview = assemblePreview(c, new Map([[c[0]!.deviceId, 'protected' as const]]), names);
     expect(preview.orgs).toEqual([expect.objectContaining({ orgId: ORG_B, deviceIds: [], totalDevices: 0, skipped: { protected: 1 } })]);
     expect(preview.totalDevices).toBe(0);
+  });
+});
+
+describe('held automatic uninstalls (#14841)', () => {
+  const names = new Map([[ORG_A, 'Alpha'], [ORG_B, 'Beta']]);
+
+  it('counts per organization the devices whose held automatic uninstall the removal replaces', () => {
+    const c = [candidate(1), candidate(2), candidate(3), candidate(4, { orgId: ORG_B })];
+    const held = new Map([[c[0]!.deviceId, ['cmd-1', 'cmd-2']], [c[2]!.deviceId, ['cmd-3']]]);
+    // A skipped device keeps its automatic uninstall, so it is not counted.
+    const preview = assemblePreview(c, new Map([[c[2]!.deviceId, 'managed' as const]]), names, held);
+    expect(preview.orgs.map((o) => o.replacesWaiting)).toEqual([1, 0]);
+  });
+
+  it('counts only devices the capped list would remove', () => {
+    const c = Array.from({ length: 510 }, (_, i) => candidate(i));
+    const held = new Map(c.map((d) => [d.deviceId, ['cmd']]));
+    expect(assemblePreview(c, new Map(), names, held).orgs[0]!.replacesWaiting).toBe(500);
+  });
+
+  it('the preview reads them without locking', async () => {
+    mocks.loadRemovalCandidates.mockResolvedValue([candidate(1), candidate(2)]);
+    mocks.dbRows = [[{ id: ORG_A, name: 'Org A' }]];
+    mocks.findOpenUninstalls.mockResolvedValueOnce({
+      alreadyQueued: new Set([candidate(2).deviceId]), held: new Map([[candidate(1).deviceId, ['cmd-1']]]),
+    });
+    const preview = await buildRemovalPreview({
+      scope: { orgCondition: undefined, allowedSiteIds: null, orgWideGovernance: false }, title: { name: 'Example App' },
+    });
+    expect(preview.orgs[0]).toMatchObject({ deviceIds: [candidate(1).deviceId], replacesWaiting: 1, skipped: { already_queued: 1 } });
+    expect(mocks.findOpenUninstalls).toHaveBeenLastCalledWith(expect.any(Array), 'Example App', { lock: false });
   });
 });
 
