@@ -503,7 +503,8 @@
     "discoveryNothingFound": "La detección terminó y no encontró instancias de SQL Server en este dispositivo.",
     "discoveryFound": "Detección terminada: se encontraron {{count}} instancias de SQL Server.",
     "discoveryFound_one": "Detección terminada: se encontró {{count}} instancia de SQL Server.",
-    "discoveryFound_other": "Detección terminada: se encontraron {{count}} instancias de SQL Server."
+    "discoveryFound_other": "Detección terminada: se encontraron {{count}} instancias de SQL Server.",
+    "discoveryNoAnswer": "El dispositivo no respondió a tiempo. La lista no se actualizó."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Cargando herramientas de arranque de recuperación...",

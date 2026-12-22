@@ -469,6 +469,16 @@ describe('mssql routes', () => {
   });
 
   describe('says what became of the discovery result (F8)', () => {
+    it('answers 504, not an unreadable result, when the device does not answer in time', async () => {
+      executeCommandMock.mockResolvedValueOnce({ status: 'timeout', error: 'timed out' });
+      const res = await app.request(`/backup/mssql/discover/${DEVICE_ID}`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token' },
+      });
+      expect(res.status).toBe(504);
+      expect(await res.json()).toMatchObject({ code: 'command_timeout' });
+    });
+
     const discover = async (stdout: string | undefined) => {
       executeCommandMock.mockResolvedValueOnce({ status: 'completed', stdout });
       const res = await app.request(`/backup/mssql/discover/${DEVICE_ID}`, {

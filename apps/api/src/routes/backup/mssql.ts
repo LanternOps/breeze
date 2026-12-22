@@ -230,6 +230,9 @@ mssqlRoutes.post(
         500
       );
     }
+    if (result.status === 'timeout') {
+      return c.json({ error: 'The device did not answer in time', code: 'command_timeout' }, 504);
+    }
 
     // Parse discovery result and upsert instances. D20-A/F: parseAgentJsonStdout
     // tolerates a double-encoded stdout from any agent still on a pre-D20-B

@@ -3,10 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import MssqlDashboard from './MssqlDashboard';
 import { fetchWithAuth } from '../../stores/auth';
+import { showToast } from '../shared/Toast';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
 }));
+
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -99,6 +102,18 @@ describe('MssqlDashboard', () => {
         }
         return makeJsonResponse({ data: [] });
       });
+
+    it('says that the device did not answer in time', async () => {
+      serve({});
+      const served = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => (String(input).includes('/backup/mssql/discover/')
+        ? makeJsonResponse({ error: 'timed out', code: 'command_timeout' }, false, 504)
+        : served(input, init)));
+      render(<MssqlDashboard />);
+      fireEvent.click(await screen.findByRole('button', { name: /Run discovery/i }));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'The device did not answer in time. The list was not updated.' })));
+      expect(screen.queryByTestId('mssql-discovery-result')).toBeNull();
+    });
 
     it.each([
       [{ data: null, discovery: { outcome: 'unreadable' } }, 'could not read the result', 'error'],

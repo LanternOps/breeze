@@ -174,6 +174,7 @@ export default function MssqlDashboard() {
       const { data, discovery } = await runAction<DiscoveryResponse>({
         request: () => fetchWithAuth(`/backup/mssql/discover/${deviceId}`, { method: 'POST' }),
         errorFallback: t('mssqlDashboard.discoveryFailed'),
+        friendly: (code) => (code === 'command_timeout' ? t('mssqlDashboard.discoveryNoAnswer') : undefined),
         parseSuccess: (body) => (body ?? {}) as DiscoveryResponse,
       });
       const outcome = discovery?.outcome ?? (Array.isArray(data) ? 'stored' : 'unreadable');

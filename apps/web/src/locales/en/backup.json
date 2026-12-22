@@ -503,7 +503,8 @@
     "discoveryNothingFound": "Discovery finished and found no SQL Server instances on this device.",
     "discoveryFound": "Discovery finished: {{count}} SQL Server instances found.",
     "discoveryFound_one": "Discovery finished: {{count}} SQL Server instance found.",
-    "discoveryFound_other": "Discovery finished: {{count}} SQL Server instances found."
+    "discoveryFound_other": "Discovery finished: {{count}} SQL Server instances found.",
+    "discoveryNoAnswer": "The device did not answer in time. The list was not updated."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Loading recovery bootstrap tools...",

@@ -503,7 +503,8 @@
     "discoveryNothingFound": "La détection est terminée et n'a trouvé aucune instance SQL Server sur cet appareil.",
     "discoveryFound": "Détection terminée : {{count}} instances SQL Server trouvées.",
     "discoveryFound_one": "Détection terminée : {{count}} instance SQL Server trouvée.",
-    "discoveryFound_other": "Détection terminée : {{count}} instances SQL Server trouvées."
+    "discoveryFound_other": "Détection terminée : {{count}} instances SQL Server trouvées.",
+    "discoveryNoAnswer": "L’appareil n’a pas répondu à temps. La liste n’a pas été mise à jour."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Chargement des outils de récupération pour le bootstrap...",

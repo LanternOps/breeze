@@ -503,7 +503,8 @@
     "discoveryNothingFound": "Keşif tamamlandı ve bu cihazda SQL Server örneği bulunamadı.",
     "discoveryFound": "Keşif tamamlandı: {{count}} SQL Server örneği bulundu.",
     "discoveryFound_one": "Keşif tamamlandı: {{count}} SQL Server örneği bulundu.",
-    "discoveryFound_other": "Keşif tamamlandı: {{count}} SQL Server örneği bulundu."
+    "discoveryFound_other": "Keşif tamamlandı: {{count}} SQL Server örneği bulundu.",
+    "discoveryNoAnswer": "Cihaz zamanında yanıt vermedi. Liste güncellenmedi."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Kurtarma önyükleme araçları yükleniyor...",

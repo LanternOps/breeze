@@ -503,7 +503,8 @@
     "discoveryNothingFound": "Die Erkennung ist abgeschlossen und hat auf diesem Gerät keine SQL Server-Instanzen gefunden.",
     "discoveryFound": "Erkennung abgeschlossen: {{count}} SQL Server-Instanzen gefunden.",
     "discoveryFound_one": "Erkennung abgeschlossen: {{count}} SQL Server-Instanz gefunden.",
-    "discoveryFound_other": "Erkennung abgeschlossen: {{count}} SQL Server-Instanzen gefunden."
+    "discoveryFound_other": "Erkennung abgeschlossen: {{count}} SQL Server-Instanzen gefunden.",
+    "discoveryNoAnswer": "Das Gerät hat nicht rechtzeitig geantwortet. Die Liste wurde nicht aktualisiert."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Wiederherstellungs-Bootstrap-Tools werden geladen...",

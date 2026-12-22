@@ -503,7 +503,8 @@
     "discoveryNothingFound": "Il rilevamento è terminato e non ha trovato istanze di SQL Server su questo dispositivo.",
     "discoveryFound": "Rilevamento terminato: {{count}} istanze di SQL Server trovate.",
     "discoveryFound_one": "Rilevamento terminato: {{count}} istanza di SQL Server trovata.",
-    "discoveryFound_other": "Rilevamento terminato: {{count}} istanze di SQL Server trovate."
+    "discoveryFound_other": "Rilevamento terminato: {{count}} istanze di SQL Server trovate.",
+    "discoveryNoAnswer": "Il dispositivo non ha risposto in tempo. L’elenco non è stato aggiornato."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Caricamento strumenti di bootstrap ripristino...",

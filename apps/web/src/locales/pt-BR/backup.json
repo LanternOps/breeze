@@ -503,7 +503,8 @@
     "discoveryNothingFound": "A descoberta terminou e não encontrou instâncias do SQL Server neste dispositivo.",
     "discoveryFound": "Descoberta concluída: {{count}} instâncias do SQL Server encontradas.",
     "discoveryFound_one": "Descoberta concluída: {{count}} instância do SQL Server encontrada.",
-    "discoveryFound_other": "Descoberta concluída: {{count}} instâncias do SQL Server encontradas."
+    "discoveryFound_other": "Descoberta concluída: {{count}} instâncias do SQL Server encontradas.",
+    "discoveryNoAnswer": "O dispositivo não respondeu a tempo. A lista não foi atualizada."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Carregando ferramentas de bootstrap de recuperação...",
