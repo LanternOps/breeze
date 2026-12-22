@@ -1,10 +1,11 @@
 import { eq } from 'drizzle-orm';
 import { XMLParser } from 'fast-xml-parser';
 import { db, withDbAccessContext, type DbAccessContext } from '../db';
-import { partners, tdSynnexEcExpressIntegrations } from '../db/schema';
+import { tdSynnexEcExpressIntegrations } from '../db/schema';
 import { encryptSecret, decryptForColumn } from './secretCrypto';
 import { safeFetch } from './urlSafety';
 import { createCatalogItem, type CatalogActor } from './catalogService';
+import { partnerTaxesHardware } from './partnerHardwareTax';
 import { importedCost } from './catalogPricing';
 import { enrichDistributorListing } from './catalogEnrichmentService';
 import type { CreateCatalogItemInput, EnrichmentProvenance } from '@breeze/shared';
@@ -614,19 +615,9 @@ export async function importEcExpressCatalogItem(input: EcImportInput, actor: Ca
       },
     },
   };
-  return withDbAccessContext(dbCtx, async () => createCatalogItem(
-    { ...basePayload, taxable: item.taxable ?? await partnerTaxesHardware(actor) },
-    actor,
-  ));
-}
-
-/** "Auto-tax hardware items" (Billing defaults): is newly imported hardware taxable? */
-async function partnerTaxesHardware(actor: CatalogActor): Promise<boolean> {
-  const [row] = await db
-    .select({ autoTaxHardware: partners.autoTaxHardware })
-    .from(partners)
-    .where(eq(partners.id, requirePartner(actor)))
-    .limit(1);
-  if (!row) throw new TdSynnexEcExpressError('The billing defaults could not be read', 'EC_PROVIDER_ERROR');
-  return row.autoTaxHardware;
+  return withDbAccessContext(dbCtx, async () => {
+    const taxable = item.taxable ?? await partnerTaxesHardware(requirePartner(actor));
+    if (taxable === null) throw new TdSynnexEcExpressError('The billing defaults could not be read', 'EC_PROVIDER_ERROR');
+    return createCatalogItem({ ...basePayload, taxable }, actor);
+  });
 }
