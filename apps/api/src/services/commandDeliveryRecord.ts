@@ -320,7 +320,7 @@ const recordsTotal: Counter<'result'> =
   (metricsRegistry.getSingleMetric(COMMAND_DELIVERY_RECORDS_METRIC) as Counter<'result'> | undefined)
   ?? new Counter({
     name: COMMAND_DELIVERY_RECORDS_METRIC,
-    help: 'Command hand-offs recorded for command reconcile (#14621). failed: not handed over on that path. withheld: not handed over either, to keep its place behind one that failed',
+    help: 'Command hand-offs recorded for command reconcile (#14621). failed: not handed over on that path. withheld: not handed over either, to keep its place behind one that was given back (its record failed, or its deadline passed)',
     labelNames: ['result'],
     registers: [metricsRegistry],
   });
