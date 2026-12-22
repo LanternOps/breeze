@@ -581,6 +581,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'devices/queryCounts.ts': { tools: ['query_devices'] }, // #13852: counts over the device list's matching set for a page's tiles; the same filtered listing and its total is query_devices
   'devices/options.ts': { exempt: 'internal_plumbing' },
   'devices/circuits.ts': { exempt: 'internal_plumbing', note: 'Read-only WAN circuits/interfaces of a device for the placement card (W1-D2, #8134): the spec defines no AI/MCP tool for circuits.' },
+  'devices/deviceGroupStanding.ts': { exempt: 'internal_plumbing', note: 'Read-only list behind the device record\'s Device groups card (#14588); no AI tool in this change. Groups and their review lists reach the model through manage_groups.' },
   'devices/placement.ts': { tools: ['get_device_details'] },
   'devices/patches.ts': { tools: ['manage_patches'] },
   'devices/posture.ts': { tools: ['get_management_posture'] }, // W13 (#6783)

@@ -1335,7 +1335,8 @@
         "today": "Heute",
         "last7Days": "Letzte 7 Tage",
         "last30Days": "Letzte 30 Tage",
-        "custom": "Benutzerdefiniert"
+        "custom": "Benutzerdefiniert",
+        "any": "Beliebiger Zeitraum"
       },
       "actions": {
         "login": "Anmeldung",
@@ -1372,13 +1373,13 @@
         "details": "Einzelheiten:",
         "ip": "IP:",
         "userAgent": "User-Agent:",
-        "session": "Sitzung:"
+        "session": "Sitzung:",
+        "result": "Ergebnis:"
       }
     },
     "auditLogViewer": {
       "title": "Auditprotokoll",
       "description": "Benutzeraktionen, sensible Vorgänge und Systemänderungen nachverfolgen.",
-      "retry": "Erneut versuchen",
       "filters": "Filter",
       "clear": "Löschen",
       "exportLogs": "Protokolle exportieren",
@@ -1386,8 +1387,7 @@
       "viewDetails": "Details anzeigen",
       "errors": {
         "export": "Audit-Protokolle konnten nicht exportiert werden",
-        "fetch": "Auditprotokolle konnten nicht abgerufen werden",
-        "load": "Auditprotokolle konnten nicht geladen werden"
+        "fetch": "Auditprotokolle konnten nicht abgerufen werden"
       },
       "columns": {
         "timestamp": "Zeitstempel",
@@ -1395,7 +1395,8 @@
         "action": "Aktion",
         "resource": "Ressource",
         "details": "Details",
-        "ipAddress": "IP"
+        "ipAddress": "IP",
+        "result": "Ergebnis"
       },
       "expanded": {
         "fullDetails": "Vollständige Details",
@@ -1412,6 +1413,19 @@
         "previous": "Zurück",
         "page": "Seite {{page}}",
         "next": "Weiter"
+      },
+      "results": {
+        "success": "Erfolgreich",
+        "failure": "Fehlgeschlagen",
+        "denied": "Verweigert"
+      },
+      "object": "Auditprotokolle",
+      "exportCut": "{{total}} Zeilen entsprechen der Auswahl. Der Export schreibt nur die neuesten {{limit}} und vermerkt das in der Datei. Filtern Sie nach einem kürzeren Zeitraum, um den Rest zu erhalten.",
+      "exportLimit": "Ein Export schreibt höchstens die neuesten {{limit}} Zeilen. Gibt es mehr Treffer, steht das in der Datei.",
+      "timeout": {
+        "addDates": "Mit einem Zeitraum geht die Suche schneller.",
+        "lastSevenDays": "Die letzten 7 Tage anzeigen",
+        "shortenDates": "Wählen Sie einen kürzeren Zeitraum, damit die Suche schneller geht."
       }
     },
     "userActivityReport": {

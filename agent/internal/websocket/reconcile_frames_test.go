@@ -149,6 +149,7 @@ func TestReadLoopRunsOnlyTheResendAsACommand(t *testing.T) {
 	}
 	select {
 	case got := <-received:
+		got.Reconcile = nil // of the connection, not of the frame
 		if !reflect.DeepEqual(got, want) || got.RedeliveryOf == "" {
 			t.Fatalf("command = %+v, want the re-send %+v", got, want)
 		}

@@ -2601,7 +2601,20 @@
         "empty": "Aucun journal ne correspondait aux filtres actuels.",
         "pageCount": "Page {{page}} de {{totalPages}}",
         "currentPage": "Page n° {{page}}",
-        "previous": "Précédent"
+        "previous": "Précédent",
+        "timeRange": "Période",
+        "endIsNow": "Maintenant, tant que vous ne définissez pas de fin",
+        "ranges": {
+          "lastHour": "Dernière heure",
+          "last24Hours": "24 dernières heures",
+          "last7Days": "7 derniers jours",
+          "last30Days": "30 derniers jours",
+          "custom": "Personnalisée"
+        },
+        "resultsCountEstimate": "{{shown}} affichés sur environ {{total}} (estimation)",
+        "pageCountEstimate": "Page {{page}} sur environ {{totalPages}}",
+        "exportShown_one": "Exporter la {{formattedCount}} ligne affichée (CSV)",
+        "exportShown_other": "Exporter les {{formattedCount}} lignes affichées (CSV)"
       }
     },
     "oauth": {

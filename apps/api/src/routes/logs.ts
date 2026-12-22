@@ -18,6 +18,7 @@ import {
   getSavedLogSearchQuery,
   listSavedLogSearchQueries,
   mergeSavedLogSearchFilters,
+  resolveSavedTimeRange,
   resolveSingleOrgId,
   runCorrelationRules,
   searchFleetLogs,
@@ -44,7 +45,7 @@ const timeRangeSchema = z.object({
   end: z.string().min(1),
 });
 
-const logSearchSchema = z.object({
+const logSearchFieldsSchema = z.object({
   query: z.string().min(1).max(500).optional(),
   timeRange: timeRangeSchema.optional(),
   level: z.array(levelSchema).max(4).optional(),
@@ -60,6 +61,22 @@ const logSearchSchema = z.object({
   sortOrder: z.enum(['asc', 'desc']).optional(),
   savedQueryId: z.string().guid().optional(),
 });
+
+/** "The last N hours", up to a year. */
+const lastHoursSchema = z.number().int().min(1).max(8_760);
+const oneTimeChoice = (filters: { lastHours?: unknown; timeRange?: unknown }) =>
+  filters.lastHours === undefined || filters.timeRange === undefined;
+const ONE_TIME_CHOICE_ERROR = { message: 'Use either lastHours or timeRange', path: ['lastHours'] };
+
+const logSearchSchema = logSearchFieldsSchema.extend({
+  lastHours: lastHoursSchema.optional(),
+  // A saved search holds its fields under `filters`. Here they stand at the top
+  // level, and a range left in there must not be dropped in silence.
+  filters: z.unknown().refine(
+    (value) => typeof value !== 'object' || value === null || !('lastHours' in value),
+    { message: 'Send lastHours at the top level, not inside filters' },
+  ).optional(),
+}).refine(oneTimeChoice, ONE_TIME_CHOICE_ERROR);
 
 const aggregationQuerySchema = z.object({
   start: z.string().optional(),
@@ -106,7 +123,11 @@ const savedSearchCreateSchema = z.object({
   name: z.string().min(1).max(200),
   description: z.string().max(2000).optional(),
   isShared: z.boolean().optional(),
-  filters: logSearchSchema.omit({ savedQueryId: true, cursor: true }),
+  filters: logSearchFieldsSchema.omit({ savedQueryId: true, cursor: true }).extend({
+    // Without an end the search runs up to the moment it is used.
+    timeRange: timeRangeSchema.partial({ end: true }).optional(),
+    lastHours: lastHoursSchema.optional(),
+  }).refine(oneTimeChoice, ONE_TIME_CHOICE_ERROR),
 });
 
 const ALLOWED_LEVELS = new Set(levelSchema.options);
@@ -204,7 +225,10 @@ logsRoutes.post(
   async (c) => {
     const auth = c.get('auth');
     const payload = c.req.valid('json');
-    const { savedQueryId, ...inlineFilters } = payload;
+    const { savedQueryId, lastHours, filters: _savedShape, ...fields } = payload;
+    const inlineFilters: LogSearchInput = lastHours === undefined
+      ? fields
+      : { ...fields, timeRange: resolveSavedTimeRange({ lastHours }, new Date()) };
     let filters: LogSearchInput = inlineFilters;
 
     try {
@@ -230,7 +254,9 @@ logsRoutes.post(
         await updateSavedSearchRunStats(savedQueryId);
       }
 
-      return c.json(result);
+      // The caller sends the range back for the next page, so that the pages of a
+      // search that moves with the clock all cover the same time.
+      return c.json(savedQueryId || lastHours !== undefined ? { ...result, timeRange: filters.timeRange } : result);
     } catch (error) {
       if (error instanceof SensitiveEventLogAccessError) {
         return c.json({ error: error.message }, 403);

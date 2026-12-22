@@ -2601,7 +2601,20 @@
         "empty": "Nenhum log correspondeu aos filtros atuais.",
         "pageCount": "Página {{page}} de {{totalPages}}",
         "currentPage": "Página {{page}}",
-        "previous": "Anterior"
+        "previous": "Anterior",
+        "timeRange": "Período",
+        "endIsNow": "Agora, até você definir um fim",
+        "ranges": {
+          "lastHour": "Última hora",
+          "last24Hours": "Últimas 24 horas",
+          "last7Days": "Últimos 7 dias",
+          "last30Days": "Últimos 30 dias",
+          "custom": "Personalizado"
+        },
+        "resultsCountEstimate": "{{shown}} exibidos de cerca de {{total}} (estimativa)",
+        "pageCountEstimate": "Página {{page}} de cerca de {{totalPages}}",
+        "exportShown_one": "Exportar a {{formattedCount}} linha exibida (CSV)",
+        "exportShown_other": "Exportar as {{formattedCount}} linhas exibidas (CSV)"
       }
     },
     "oauth": {

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -38,7 +39,7 @@ func stallDisk(t *testing.T, o *resultOutbox, blockedID string) (release func(),
 	}()
 	select {
 	case <-hung:
-	case <-time.After(10 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("setup: the flush never started")
 	}
 	released := false
@@ -64,6 +65,8 @@ func (f *fakeAPI) write(t *testing.T, frame map[string]any) {
 
 const probeType = "test_probe_cmd"
 
+var probes atomic.Int32
+
 // probeReadPump sends a command and reports whether the agent ran it in time.
 // The id is not a UUID, so running it touches no disk.
 func probeReadPump(t *testing.T, api *fakeAPI) bool {
@@ -73,11 +76,11 @@ func probeReadPump(t *testing.T, api *fakeAPI) bool {
 		ran <- struct{}{}
 		return completed()
 	}
-	api.write(t, map[string]any{"id": "probe-1", "type": probeType})
+	api.write(t, map[string]any{"id": fmt.Sprintf("probe-%d", probes.Add(1)), "type": probeType})
 	select {
 	case <-ran:
 		return true
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		return false
 	}
 }

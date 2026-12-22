@@ -13,7 +13,7 @@
  * caused by the committed result has at least its device read and its insert to do before it is sent.
  * A turn ends with the delivery, or after the relay's own transport deadline, so a stuck one holds nobody longer.
  * Its delivery has then expired: it never writes to the agent any more, and its claim is released, so the row is
- * `pending` for the heartbeat. A newer restart schedule is not pushed past one still owed (`dispatchDeviceCommand`):
+ * `pending` for the heartbeat. A newer restart schedule or setting is not pushed past one still owed (`dispatchDeviceCommand`):
  * it stays `pending` behind it, and the heartbeat claims both in the order they were created.
  * Two turns keep the order in which they were opened: that of the COMMIT replies as this process reads them. It is
  * the order of the commits when the second was sent after the first was answered; two results recorded at the same
