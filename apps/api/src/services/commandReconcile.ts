@@ -11,6 +11,7 @@ import { and, asc, eq, inArray, isNull, lt, ne, or, sql, type SQL } from 'drizzl
 import { alias } from 'drizzle-orm/pg-core';
 import { RECONCILE_LIMITS, type ReconcileHello } from '@breeze/shared';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { neverAutoPrepare } from '../db/autoPrepare';
 import { deviceCommands, devices, organizations } from '../db/schema';
 import { verifyOneShotLease } from './agentCommandOneShotGuard';
 import { dispatchCommandToAgent, type DispatchOutcome } from './agentCommandRelay';
@@ -206,23 +207,21 @@ const sameDelivery = (row: ReconcileRow, connection: ReconcileConnection): SQL =
 
 /**
  * No newer command of these types exists that the agent has, or will get. An
- * older one arriving after it would undo it. Two probes, each on a partial
- * index: the device's open rows, and the rows that ended since this one was
- * created (with room for clocks that differ).
+ * older one arriving after it would undo it. One probe of a partial index that
+ * leads with device and type: idx_device_commands_latest_wins, or for
+ * set_log_level idx_device_commands_keep_newest. A type that joins these needs
+ * one too (commandReconcilePlans.integration.test.ts).
  */
 function notSuperseded(types: readonly string[]): SQL {
   const newer = alias(deviceCommands, 'newer');
-  const isNewer = and(
+  return sql`NOT EXISTS (SELECT 1 FROM ${deviceCommands} AS "newer" WHERE ${and(
     eq(newer.deviceId, deviceCommands.deviceId),
     inArray(newer.type, [...types]),
-    ne(newer.id, deviceCommands.id),
     sql`${newer.createdAt} >= ${deviceCommands.createdAt}`,
-  );
-  return sql`NOT EXISTS (SELECT 1 FROM ${deviceCommands} AS "newer" WHERE ${newer.status} IN ('pending', 'sent') AND ${isNewer})
-    AND NOT EXISTS (SELECT 1 FROM ${deviceCommands} AS "newer"
-      WHERE ${newer.status} IN ('completed', 'failed', 'timeout', 'cancelled') AND ${newer.executedAt} IS NOT NULL
-        AND COALESCE(${newer.completedAt}, ${newer.createdAt}) >= ${deviceCommands.createdAt} - interval '5 minutes'
-        AND ${isNewer})`;
+    ne(newer.id, deviceCommands.id),
+    // One that ended without ever being claimed never went out.
+    sql`(${newer.status} IN ('pending', 'sent') OR ${newer.executedAt} IS NOT NULL)`,
+  )})`;
 }
 
 /**
@@ -233,11 +232,13 @@ function notSuperseded(types: readonly string[]): SQL {
 async function takeRedelivery(row: ReconcileRow, connection: ReconcileConnection, payload: unknown): Promise<boolean> {
   if (!commandReconcileEnabledForOrg(connection.orgId) || !hasTimeForResend(row, payload)) return false;
   const superseding = typesSupersedingRedelivery(row.type);
-  const taken = await runOutsideDbContext(() => withSystemDbAccessContext(() => db
+  // #13913: never automatically prepared. The types are bound, and only a custom
+  // plan can prove the partial index of `notSuperseded` usable for them.
+  const taken = await runOutsideDbContext(() => withSystemDbAccessContext(() => neverAutoPrepare(db
     .update(deviceCommands)
     .set({ redeliveredAt: sql`now()` })
     .where(and(sameDelivery(row, connection), superseding.length > 0 ? notSuperseded(superseding) : undefined))
-    .returning({ id: deviceCommands.id }), 'commandReconcile.takeRedelivery'));
+    .returning({ id: deviceCommands.id })), 'commandReconcile.takeRedelivery'));
   return taken.length === 1;
 }
 
