@@ -15,20 +15,20 @@ vi.mock('../db', () => ({
 vi.mock('./configurationPolicy', async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
   getConfigPolicy: vi.fn(async () => ({ id: 'pol-1', name: 'Policy', orgId: 'org-1' })),
-  listFeatureLinks: vi.fn(async () => [{ id: 'link-1' }]),
   createConfigPolicy: vi.fn(async () => ({ id: 'pol-new', name: 'New' })),
   addFeatureLink: vi.fn(async () => ({ id: 'link-new' })),
 }));
 vi.mock('../routes/policyManagement/helpers', async (orig) => ({
-  // The real site predicate, so the status read's WHERE carries it.
-  complianceSiteCondition: (await orig<Record<string, unknown>>()).complianceSiteCondition,
-  getConfigPolicyComplianceRuleInfo: vi.fn(async () => ({})),
-  getConfigPolicyComplianceStats: vi.fn(async () => ({ byFeatureLink: new Map() })),
-  buildComplianceSummary: vi.fn(() => ({})),
+  // The real predicates, so the status read's WHERE carries them.
+  ...(await orig<Record<string, unknown>>()),
+  getConfigPolicyComplianceByPolicy: vi.fn(async () => new Map()),
 }));
 
+import { PgDialect } from 'drizzle-orm/pg-core';
+import type { SQL } from 'drizzle-orm';
 import { db } from '../db';
-import { getConfigPolicyComplianceStats } from '../routes/policyManagement/helpers';
+import { configPolicyEffectiveFeatureLinks } from '../db/schema';
+import { getConfigPolicyComplianceByPolicy } from '../routes/policyManagement/helpers';
 import { addFeatureLink } from './configurationPolicy';
 import { registerConfigPolicyTools } from './aiToolsConfigPolicy';
 import type { AiTool } from './aiTools';
@@ -75,20 +75,28 @@ const ROWS = [
   { configPolicyId: 'link-1', configItemName: 'x', deviceId: 'dev-2', status: 'non_compliant', details: { secret: 'SIBLING-DETAIL' }, lastCheckedAt: null, remediationAttempts: 0 },
 ];
 
+type Link = { id: string };
+
+/** The policy's effective links first, then `rows` for the results read. */
+function mockSelect(rows: (where: unknown) => unknown[], links: Link[] = [{ id: 'link-1' }]) {
+  mockDb.select.mockImplementation(() => ({
+    from: (table: unknown) => ({
+      where: (where: unknown) => table === configPolicyEffectiveFeatureLinks
+        ? Promise.resolve(links)
+        : { limit: () => Promise.resolve(rows(where)) },
+    }),
+  }));
+}
+
 /**
  * The mock DB does not evaluate WHERE, so it APPLIES whatever device narrowing
  * the handler built — an un-narrowed query names no device and gets everything.
  */
 function mockReads() {
-  mockDb.select.mockImplementation(() => ({
-    from: () => ({
-      where: (where: unknown) => {
-        const named = new Set(sqlValues(where).filter((v) => typeof v === 'string' && String(v).startsWith('dev-')));
-        const rows = named.size === 0 ? ROWS : ROWS.filter((r) => named.has(r.deviceId));
-        return { limit: () => Promise.resolve(rows) };
-      },
-    }),
-  }));
+  mockSelect((where) => {
+    const named = new Set(sqlValues(where).filter((v) => typeof v === 'string' && String(v).startsWith('dev-')));
+    return named.size === 0 ? ROWS : ROWS.filter((r) => named.has(r.deviceId));
+  });
 }
 
 describe('configuration_policy_compliance status — exact-device scope', () => {
@@ -107,9 +115,7 @@ describe('configuration_policy_compliance status — exact-device scope', () => 
 
   it("narrows a site-restricted caller to its sites' devices (Strix round two, PR #12552)", async () => {
     let captured: unknown;
-    mockDb.select.mockImplementation(() => ({
-      from: () => ({ where: (where: unknown) => { captured = where; return { limit: () => Promise.resolve([]) }; } }),
-    }));
+    mockSelect((where) => { captured = where; return []; });
     await handlerFor('configuration_policy_compliance')({ action: 'status', policyId: 'pol-1' }, auth(undefined, ['site-1']));
     // RLS stops at the organization; the site allowlist must be in the read.
     expect(sqlValues(captured)).toContain('site-1');
@@ -121,14 +127,36 @@ describe('configuration_policy_compliance status — exact-device scope', () => 
   });
 });
 
+describe('configuration_policy_compliance status — which results', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  it('reads current rules, own and inherited, on the devices of the policy organization', async () => {
+    let captured: unknown;
+    mockSelect((where) => { captured = where; return []; }, [
+      { id: 'own-link' },
+      { id: 'parent-link' },
+    ]);
+    const out = JSON.parse(await handlerFor('configuration_policy_compliance')({ action: 'status', policyId: 'pol-1' }, auth()));
+
+    const { sql, params } = new PgDialect().sqlToQuery(captured as SQL);
+    expect(sql).toContain('"config_policy_compliance_rules"."name" = "automation_policy_compliance"."config_item_name"');
+    expect(params).toEqual(['own-link', 'parent-link', 'org-1']);
+    // The answer says what it covers.
+    expect(out.coverage).toMatch(/current rules/);
+  });
+
+  it('says so when the policy has no links of its own or its parent', async () => {
+    mockSelect(() => { throw new Error('no results read expected'); }, []);
+    const out = JSON.parse(await handlerFor('configuration_policy_compliance')({ action: 'status', policyId: 'pol-1' }, auth()));
+    expect(out).toMatchObject({ devices: [], message: 'No feature links configured' });
+  });
+});
+
 describe('configuration_policy_compliance status — stored registry details (#11976)', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
   it('never returns an observed registry value', async () => {
-    mockDb.select.mockImplementation(() => ({
-      from: () => ({
-        where: () => ({
-          limit: () => Promise.resolve([{
+    mockSelect(() => [{
             configPolicyId: 'link-1', configItemName: 'x', deviceId: 'dev-1', status: 'non_compliant', lastCheckedAt: null, remediationAttempts: 0,
             details: {
             passed: false,
@@ -136,10 +164,7 @@ describe('configuration_policy_compliance status — stored registry details (#1
               { ruleType: 'registry_check', passed: false, message: 'Registry value mismatch.', data: { expectedValue: '1', actualValue: 'observed-0xBEEF', valueType: 'REG_SZ' } },
             ],
           },
-          }]),
-        }),
-      }),
-    }));
+          }]);
     const out = await handlerFor('configuration_policy_compliance')({ action: 'status', policyId: 'pol-1' }, auth(undefined, undefined));
     expect(out).not.toContain('observed-0xBEEF');
     expect(out).not.toContain('REG_SZ');
@@ -186,7 +211,7 @@ describe('configuration-policy writes — exact-device ceiling', () => {
 
 /**
  * #6096 residual 2 — `configuration_policy_compliance` action `summary` called
- * getConfigPolicyComplianceStats with NO caller scope, so a device-bound run
+ * the shared stats read with NO caller scope, so a device-bound run
  * got fleet-wide compliance counts.
  */
 describe('configuration_policy_compliance summary — exact-device scope', () => {
@@ -200,15 +225,15 @@ describe('configuration_policy_compliance summary — exact-device scope', () =>
 
   it('passes the caller device allowlist into the stats query', async () => {
     await handlerFor('configuration_policy_compliance')({ action: 'summary' }, auth(['dev-1'], undefined));
-    expect(getConfigPolicyComplianceStats).toHaveBeenCalledTimes(1);
-    const args = vi.mocked(getConfigPolicyComplianceStats).mock.calls[0]!;
-    expect(args[0]).toEqual(['link-1']);
+    expect(getConfigPolicyComplianceByPolicy).toHaveBeenCalledTimes(1);
+    const args = vi.mocked(getConfigPolicyComplianceByPolicy).mock.calls[0]!;
+    expect(args[0]).toEqual(['pol-1']);
     expect(args[2]).toEqual(['dev-1']);
   });
 
   it('passes no device allowlist for an unrestricted caller', async () => {
     await handlerFor('configuration_policy_compliance')({ action: 'summary' }, auth(undefined, undefined));
-    const args = vi.mocked(getConfigPolicyComplianceStats).mock.calls[0]!;
+    const args = vi.mocked(getConfigPolicyComplianceByPolicy).mock.calls[0]!;
     expect(args[2]).toBeUndefined();
   });
 });

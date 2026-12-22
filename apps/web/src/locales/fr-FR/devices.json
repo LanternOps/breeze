@@ -5496,7 +5496,26 @@
   },
   "deviceAssetRecord": {
     "title": "Fiche de l’actif",
-    "description": "Qui contacter, où il se trouve et qui le paie."
+    "description": "Qui contacter, à quels groupes d’appareils il appartient, où il se trouve et qui le paie."
+  },
+  "deviceGroupsCard": {
+    "title": "Groupes d’appareils",
+    "empty": "Aucun groupe d’appareils à afficher",
+    "openPage": "Ouvrir les groupes d’appareils",
+    "showAll": "Afficher les {{count}}",
+    "siteLimited": "Seuls les groupes de vos sites sont affichés.",
+    "loadError": "Impossible de charger les groupes d’appareils",
+    "selectAllOrgs": "Ouvrez le groupe, puis sélectionnez Toutes les organisations pour l’examiner",
+    "line": {
+      "run": "Les tâches de ce groupe s’exécutent sur cet appareil.",
+      "proposed": "En attente d’examen par une personne. Les tâches de ce groupe ne s’exécutent pas sur cet appareil.",
+      "removalProposed": "La règle ne correspond plus. Les tâches de ce groupe s’exécutent encore sur cet appareil jusqu’à ce qu’une personne le retire.",
+      "dismissed": "Une personne l’a écarté. Les tâches de ce groupe ne s’exécutent pas sur cet appareil.",
+      "pinnedUnmatched": "Épinglé au groupe, mais la règle ne correspond pas. Les tâches de ce groupe ne s’exécutent pas sur cet appareil tant qu’une personne ne l’a pas admis.",
+      "notAdmitted": "Les tâches de ce groupe ne s’exécutent pas sur cet appareil.",
+      "refused": "Aucune tâche ne s’exécute sur ce groupe en raison de sa configuration.",
+      "managedByPartner": "Géré par votre prestataire de services, qui décide si ses tâches s’exécutent sur cet appareil."
+    }
   },
   "tpmKeyPanel": {
     "title": "Clé TPM",

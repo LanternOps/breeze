@@ -581,6 +581,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'devices/queryCounts.ts': { tools: ['query_devices'] }, // #13852: counts over the device list's matching set for a page's tiles; the same filtered listing and its total is query_devices
   'devices/options.ts': { exempt: 'internal_plumbing' },
   'devices/circuits.ts': { exempt: 'internal_plumbing', note: 'Read-only WAN circuits/interfaces of a device for the placement card (W1-D2, #8134): the spec defines no AI/MCP tool for circuits.' },
+  'devices/deviceGroupStanding.ts': { exempt: 'internal_plumbing', note: 'Read-only list behind the device record\'s Device groups card (#14588); no AI tool in this change. Groups and their review lists reach the model through manage_groups.' },
   'devices/placement.ts': { tools: ['get_device_details'] },
   'devices/patches.ts': { tools: ['manage_patches'] },
   'devices/posture.ts': { tools: ['get_management_posture'] }, // W13 (#6783)
@@ -727,6 +728,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'partnerApi/ticketWrites.ts': { exempt: 'partner_api_surface', note: 'Machine-to-machine Partner API ticket writes for service principals; in-product ticket writes already have tools (manage_tickets).' },
   'partnerApi/audit.ts': { exempt: 'internal_plumbing', note: 'Authorization/helper or router composition module; the textual scanner matches context access, not a standalone endpoint.' },
   'partnerApi/configuration.ts': { exempt: 'partner_api_surface', note: 'Machine-to-machine Partner API for service principals (#3243); duplicates in-product reads that already have tools.' },
+  'partnerApi/configurationFlows.ts': { exempt: 'partner_api_surface', note: 'Machine-to-machine Partner API flows export for service principals (#12444), read-only; in-product flow reads already have tools.' },
   'partnerApi/contracts.ts': { exempt: 'partner_api_surface', note: 'Machine-to-machine Partner API for service principals (#3243); duplicates in-product reads that already have tools.' },
   'partnerApi/deviceStatus.ts': { exempt: 'partner_api_surface', note: 'Machine-to-machine Partner API for service principals (#3243); duplicates in-product reads that already have tools.' },
   'partnerApi/devices.ts': { exempt: 'partner_api_surface', note: 'Machine-to-machine Partner API for service principals (#3243); duplicates in-product reads that already have tools.' },

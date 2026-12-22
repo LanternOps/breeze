@@ -21,6 +21,7 @@ import {
   alerts,
   devices,
   enrollmentKeys,
+  flows,
   partnerExportConfigurationOrgState,
   partnerExportDeviceMaterialState,
   partnerExportSiteMaterialState,
@@ -41,6 +42,7 @@ import {
   partnerTicketFeedEnvelopeSchema,
 } from '../../routes/partnerApi/schemas';
 import { partnerConfigurationRoutes } from '../../routes/partnerApi/configuration';
+import { partnerConfigurationFlowRoutes } from '../../routes/partnerApi/configurationFlows';
 import {
   decodePartnerExportCursor,
   encodePartnerExportCursor,
@@ -106,6 +108,7 @@ const EXPECTED_COUNTS: Record<PartnerExportResource, number> = {
   'configuration-assignments': 2,
   scripts: 2,
   automations: 2,
+  flows: 2,
   'backup-configurations': 2,
   'custom-fields': 4,
   'custom-field-values': 4,
@@ -1272,6 +1275,16 @@ async function seedPartnerOrg(seed: SeededPartner, label: 'A' | 'B', index: numb
   await admin.insert(automations).values({
     orgId: org.id, name: `${label}-Automation-${index}`, trigger: { type: 'manual' }, actions: [],
   });
+  await admin.insert(flows).values({
+    orgId: org.id,
+    slug: `${label.toLowerCase()}_flow_${index}`,
+    name: `${label}-Flow-${index}`,
+    definition: {
+      version: 1, name: `${label}-Flow-${index}`, trigger: { type: 'manual' }, inputs: [],
+      steps: [{ id: 'wait', tool: 'wait', input: { minutes: 1 } }],
+    },
+    effectiveTier: 1,
+  });
   await admin.insert(backupConfigs).values({
     orgId: org.id,
     name: `${label}-Backup-${index}`,
@@ -1334,6 +1347,7 @@ function actualPartnerApiApp(observedRoles: Array<{ who: string; bypass: boolean
   app.route('/', partnerInventoryRoutes);
   app.route('/', partnerRelationshipRoutes);
   app.route('/', partnerConfigurationRoutes);
+  app.route('/', partnerConfigurationFlowRoutes);
   app.route('/', partnerProvisioningRoutes);
   app.route('/', partnerAlertRoutes);
   app.route('/', partnerTicketRoutes);

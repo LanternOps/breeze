@@ -816,6 +816,10 @@
       "convertAll": "Schattenlauf für alle umwandelbaren starten",
       "converting": "Wird gestartet …",
       "bulkSummary": "{{created}} gestartet, {{skipped}} übersprungen.",
+      "bulkFailedJobs_one": "{{count}} Auftrag ist fehlgeschlagen. Versuchen Sie es erneut.",
+      "bulkFailedJobs_other": "{{count}} Aufträge sind fehlgeschlagen. Versuchen Sie es erneut.",
+      "bulkNotAttempted_one": "{{count}} Auftrag wurde nicht versucht, weil die Daten gerade verwendet werden. Versuchen Sie es später erneut.",
+      "bulkNotAttempted_other": "{{count}} Aufträge wurden nicht versucht, weil die Daten gerade verwendet werden. Versuchen Sie es später erneut.",
       "newJobOpensFlows": "Neuer Ablauf"
     }
   },

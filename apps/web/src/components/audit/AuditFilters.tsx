@@ -43,8 +43,9 @@ const resourceOptions = [
 
 export default function AuditFilters({ initialFilters, onApply, onClear }: AuditFiltersProps) {
   const { t } = useTranslation('admin');
-  const [datePreset, setDatePreset] = useState<DatePreset>(initialFilters?.datePreset ?? '7d');
+  const [datePreset, setDatePreset] = useState<DatePreset>(initialFilters?.datePreset ?? 'any');
   const presetLabels: Record<DatePreset, string> = {
+    any: t('audit.auditFilters.presets.any'),
     today: t('audit.auditFilters.presets.today'),
     '7d': t('audit.auditFilters.presets.last7Days'),
     '30d': t('audit.auditFilters.presets.last30Days'),
@@ -122,7 +123,7 @@ export default function AuditFilters({ initialFilters, onApply, onClear }: Audit
   };
 
   const handleClear = () => {
-    setDatePreset('7d');
+    setDatePreset('any');
     setCustomStart('');
     setCustomEnd('');
     setUserSearch('');

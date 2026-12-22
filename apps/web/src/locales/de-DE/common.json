@@ -1014,7 +1014,10 @@
         },
         "noResults": "Keine passenden Katalogartikel.",
         "placeholder": "Katalog nach Name oder SKU durchsuchen",
-        "noPriceInCurrency": "Kein Preis in {{currency}}"
+        "noPriceInCurrency": "Kein Preis in {{currency}}",
+        "searching": "Katalog wird durchsucht…",
+        "searchFailed": "Der Katalog konnte nicht durchsucht werden.",
+        "more": "Die ersten {{count}} Treffer werden angezeigt – geben Sie mehr ein, um die Suche einzugrenzen."
       },
       "PolishButton": {
         "actions": {
@@ -2593,7 +2596,20 @@
         "empty": "Keine Protokolle stimmten mit den aktuellen Filtern überein.",
         "pageCount": "Seite {{page}} von {{totalPages}}",
         "currentPage": "Seite {{page}}",
-        "previous": "Zurück"
+        "previous": "Zurück",
+        "timeRange": "Zeitraum",
+        "endIsNow": "Jetzt, bis Sie ein Ende festlegen",
+        "ranges": {
+          "lastHour": "Letzte Stunde",
+          "last24Hours": "Letzte 24 Stunden",
+          "last7Days": "Letzte 7 Tage",
+          "last30Days": "Letzte 30 Tage",
+          "custom": "Benutzerdefiniert"
+        },
+        "resultsCountEstimate": "{{shown}} von etwa {{total}} angezeigt (Schätzung)",
+        "pageCountEstimate": "Seite {{page}} von etwa {{totalPages}}",
+        "exportShown_one": "{{formattedCount}} angezeigte Zeile exportieren (CSV)",
+        "exportShown_other": "{{formattedCount}} angezeigte Zeilen exportieren (CSV)"
       }
     },
     "oauth": {

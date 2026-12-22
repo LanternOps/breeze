@@ -5496,7 +5496,26 @@
   },
   "deviceAssetRecord": {
     "title": "Asset-Datensatz",
-    "description": "Ansprechpartner, Standort und wer dafür bezahlt."
+    "description": "Ansprechpartner, Gerätegruppen, Standort und wer dafür bezahlt."
+  },
+  "deviceGroupsCard": {
+    "title": "Gerätegruppen",
+    "empty": "Keine Gerätegruppen zum Anzeigen",
+    "openPage": "Gerätegruppen öffnen",
+    "showAll": "Alle {{count}} anzeigen",
+    "siteLimited": "Es werden nur Gruppen Ihrer Standorte angezeigt.",
+    "loadError": "Die Gerätegruppen konnten nicht geladen werden",
+    "selectAllOrgs": "Öffnen Sie die Gruppe und wählen Sie dann „Alle Organisationen“ aus, um sie zu prüfen",
+    "line": {
+      "run": "Jobs dieser Gruppe werden auf diesem Gerät ausgeführt.",
+      "proposed": "Wartet auf die Prüfung durch eine Person. Jobs dieser Gruppe werden auf diesem Gerät nicht ausgeführt.",
+      "removalProposed": "Die Regel trifft nicht mehr zu. Jobs dieser Gruppe werden weiterhin auf diesem Gerät ausgeführt, bis eine Person es entfernt.",
+      "dismissed": "Eine Person hat es abgelehnt. Jobs dieser Gruppe werden auf diesem Gerät nicht ausgeführt.",
+      "pinnedUnmatched": "An die Gruppe angeheftet, aber die Regel trifft nicht zu. Jobs dieser Gruppe werden auf diesem Gerät erst ausgeführt, wenn eine Person es aufnimmt.",
+      "notAdmitted": "Jobs dieser Gruppe werden auf diesem Gerät nicht ausgeführt.",
+      "refused": "Für diese Gruppe werden wegen ihrer Einrichtung keine Jobs ausgeführt.",
+      "managedByPartner": "Von Ihrem Dienstleister verwaltet, der entscheidet, ob die Jobs der Gruppe auf diesem Gerät ausgeführt werden."
+    }
   },
   "tpmKeyPanel": {
     "title": "TPM-Schlüssel",

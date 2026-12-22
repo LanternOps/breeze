@@ -44,6 +44,7 @@ const store = {
   saveTicketFromChat: vi.fn(),
   setComposerDraft: vi.fn(),
   retryLastTurn: vi.fn(),
+  retryRestoreTab: vi.fn(),
 };
 
 vi.mock('@/stores/workspaceStore', () => ({ useWorkspaceStore: () => store }));
@@ -351,5 +352,39 @@ describe('WorkspaceChatPanel - one voice under a Wisp grant (#10195)', () => {
     expect(messagesHarness.props?.assistantLabel).toBeUndefined();
     expect(messagesHarness.props?.emptyState).toBeUndefined();
     expect(inputHarness.props?.placeholder).toBeUndefined();
+  });
+});
+
+describe('a restored tab whose conversation was not read', () => {
+  beforeEach(() => {
+    messagesHarness.props = null;
+    store.retryRestoreTab.mockClear();
+  });
+
+  it('shows an error with Retry instead of a new chat, and takes no message', () => {
+    render(<WorkspaceChatPanel tab={baseTab({ restoreState: 'failed' }) as any} />);
+    expect(messagesHarness.props).toBeNull();
+    expect(inputHarness.props!.disabled).toBe(true);
+    fireEvent.click(screen.getByTestId('workspace-restore-error-retry'));
+    expect(store.retryRestoreTab).toHaveBeenCalledWith('t');
+  });
+
+  it('draws no new chat while the conversation is read', () => {
+    render(<WorkspaceChatPanel tab={baseTab({ restoreState: 'loading' }) as any} />);
+    expect(messagesHarness.props).toBeNull();
+    expect(screen.queryByTestId('workspace-restore-error')).toBeNull();
+  });
+
+  it('keeps the messages it still holds under the error', () => {
+    render(<WorkspaceChatPanel tab={baseTab({ restoreState: 'failed', messages: [{ id: 'm', role: 'user', content: 'q' }] }) as any} />);
+    expect(screen.getByTestId('workspace-restore-error')).toBeInTheDocument();
+    expect(messagesHarness.props!.messages).toHaveLength(1);
+    expect(inputHarness.props!.disabled).toBe(false);
+  });
+
+  it('takes no message while Retry reads, also with messages on screen', () => {
+    render(<WorkspaceChatPanel tab={baseTab({ restoreState: 'loading', messages: [{ id: 'm', role: 'user', content: 'q' }] }) as any} />);
+    expect(messagesHarness.props!.messages).toHaveLength(1);
+    expect(inputHarness.props!.disabled).toBe(true);
   });
 });

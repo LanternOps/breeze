@@ -5496,7 +5496,26 @@
   },
   "deviceAssetRecord": {
     "title": "Asset record",
-    "description": "Who to contact, where it sits, and who pays for it."
+    "description": "Who to contact, which device groups it is in, where it sits, and who pays for it."
+  },
+  "deviceGroupsCard": {
+    "title": "Device groups",
+    "empty": "No device groups to show",
+    "openPage": "Open Device groups",
+    "showAll": "Show all {{count}}",
+    "siteLimited": "Only groups for your sites are shown.",
+    "loadError": "The device groups could not be loaded",
+    "selectAllOrgs": "Open the group, then select All organizations to review it",
+    "line": {
+      "run": "Jobs on this group run on this device.",
+      "proposed": "Waiting for a person to review. Jobs on this group do not run on this device.",
+      "removalProposed": "The rule no longer matches. Jobs on this group still run on this device until a person removes it.",
+      "dismissed": "A person dismissed it. Jobs on this group do not run on this device.",
+      "pinnedUnmatched": "Pinned to the group, but the rule does not match. Jobs on this group do not run on this device until a person admits it.",
+      "notAdmitted": "Jobs on this group do not run on this device.",
+      "refused": "Jobs do not run on this group because of how it is set up.",
+      "managedByPartner": "Managed by your service provider, who decides whether its jobs run on this device."
+    }
   },
   "tpmKeyPanel": {
     "title": "TPM key",
@@ -5856,7 +5875,7 @@
       "all": "All members",
       "state": {
         "admitted": "Admitted",
-        "proposed": "Proposed",
+        "proposed": "Proposal",
         "removalProposed": "Proposed for removal",
         "dismissed": "Dismissed",
         "pinnedUnmatched": "Pinned, not matched"

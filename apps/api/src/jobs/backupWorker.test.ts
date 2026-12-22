@@ -1171,6 +1171,8 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
         rows = updateLog.some(u => u.payload.closeReason === 'base_lost') ? ordinaryRows : attestedRows;
       } else if (keys.includes('ordinal') && keys.includes('base')) {
         rows = seedSeriesRows;
+      } else if (keys.length === 1 && keys[0] === 'id' && seedVersion === 2) {
+        rows = []; // no retirement
       } else if (keys.length === 1 && keys[0] === 'id' && updateLog.some(u => u.payload.closeReason === 'base_lost')) {
         // The following run sees the ordinary full backup from the preceding dispatch.
         rows = ordinaryRows.length ? [] : [{id: 'prior-complete'}];
@@ -1790,6 +1792,30 @@ describe('processDispatchBackup (wave 3.5b #4084 — dispatch via facade)', () =
         else expect(agentRelayMock.dispatchCommandToAgent).toHaveBeenCalledWith('agent-1', expect.objectContaining({
           payload: expect.objectContaining({ seed: block }),
         }));
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it('accepts capability two but keeps new trials off until retention is ready and handles an in-flight downgrade', async () => {
+      vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+      try {
+        configRow = S3_CONFIG_ROW;
+        helperProtocols = CAPABLE_HELPER;
+        seedVersion = 2;
+        ordinaryRows = [{id: 'base', snapshotId: 'prior', manifestSha256: 'a'.repeat(64), manifestKey: 'key', manifestSize: 1}];
+        attestedRows = ordinaryRows;
+        seedDispatch.prepareSeedDispatch.mockResolvedValueOnce({seriesId: null, featureLinkId: null, backupMode: 'file'});
+        seedDispatch.stampSeedDispatch.mockResolvedValueOnce({autoSlice: true, seriesId: null, ordinal: 1});
+        seedDispatch.checkSeedDelivery.mockResolvedValueOnce('ordinary');
+        writeDeliveryMock.broker.mockImplementationOnce((async ({payload}: {payload: Record<string, unknown>}) => ({
+          mode: 'brokered', reason: 'ok', payload: {...payload, storageSession: {version: 1}},
+        })) as never);
+        expect(await __testOnly.processDispatchBackup(DATA as never)).toEqual({dispatched: true});
+        expect(seedDispatch.prepareSeedDispatch).toHaveBeenCalledWith(mockDb, expect.objectContaining({autoSlice: false}));
+        const [, command] = agentRelayMock.dispatchCommandToAgent.mock.calls.at(-1) as unknown as [string, {payload: unknown}];
+        expect(command.payload).toMatchObject({baseSnapshotId: 'prior'});
+        expect(command.payload).not.toHaveProperty('seed');
       } finally {
         vi.unstubAllEnvs();
       }

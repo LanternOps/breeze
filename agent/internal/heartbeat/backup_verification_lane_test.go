@@ -21,8 +21,6 @@ import (
 
 var backupVerificationCommandTypes = []string{tools.CmdBackupVerify, tools.CmdBackupTestRestore}
 
-const poolFullError = "command rejected, worker pool full"
-
 // saturateOnePool fills every worker and queue slot of a workerpool.New(1, 1)
 // pool and returns the func that releases it.
 func saturateOnePool(t *testing.T, p *workerpool.Pool) func() {
@@ -108,11 +106,11 @@ func TestVerificationRunsWhileSharedPoolIsSaturated_WS(t *testing.T) {
 			h := newLaneTestHeartbeat(t)
 			saturateOnePool(t, h.pool)
 
-			result, executed := h.executeCommandViaPoolReportingDelivery(Command{ID: "ws-" + cmdType, Type: cmdType})
+			result, fate := h.executeCommandViaPoolReportingDelivery(Command{ID: "ws-" + cmdType, Type: cmdType})
 			if result.Error == poolFullError {
 				t.Fatalf("%s rejected because the shared pool is full; it must run on its own lane", cmdType)
 			}
-			if !executed {
+			if fate != fateRan {
 				t.Fatalf("%s was not executed: %+v", cmdType, result)
 			}
 			// No session broker in this harness, so the forwarder fails fast.
@@ -130,14 +128,14 @@ func TestOrdinaryCommandsRunWhileVerificationLaneIsSaturated_WS(t *testing.T) {
 	h := newLaneTestHeartbeat(t)
 	saturateOnePool(t, h.verificationPool)
 
-	result, executed := h.executeCommandViaPoolReportingDelivery(Command{ID: "ws-ordinary", Type: "test_unknown_type"})
-	if result.Error == poolFullError || !executed {
-		t.Fatalf("ordinary command blocked by a saturated verification lane: executed=%v result=%+v", executed, result)
+	result, fate := h.executeCommandViaPoolReportingDelivery(Command{ID: "ws-ordinary", Type: "test_unknown_type"})
+	if result.Error == poolFullError || fate != fateRan {
+		t.Fatalf("ordinary command blocked by a saturated verification lane: fate=%v result=%+v", fate, result)
 	}
 
-	overflow, executed := h.executeCommandViaPoolReportingDelivery(Command{ID: "ws-overflow-verify", Type: tools.CmdBackupVerify})
-	if executed || overflow.Error != poolFullError {
-		t.Fatalf("verification past the lane's capacity: executed=%v result=%+v, want rejected as pool full", executed, overflow)
+	overflow, fate := h.executeCommandViaPoolReportingDelivery(Command{ID: "ws-overflow-verify", Type: tools.CmdBackupVerify})
+	if fate != fateNeverRan || overflow.Error != poolFullError {
+		t.Fatalf("verification past the lane's capacity: fate=%v result=%+v, want rejected as pool full", fate, overflow)
 	}
 }
 
@@ -241,13 +239,13 @@ func TestWSWaitObservesVerificationLaneShutdown(t *testing.T) {
 
 	h := newLaneTestHeartbeat(t)
 	type outcome struct {
-		result   tools.CommandResult
-		executed bool
+		result tools.CommandResult
+		fate   commandFate
 	}
 	done := make(chan outcome, 1)
 	go func() {
-		r, executed := h.executeCommandViaPoolReportingDelivery(Command{ID: "ws-lane-shutdown", Type: tools.CmdBackupVerify})
-		done <- outcome{r, executed}
+		r, fate := h.executeCommandViaPoolReportingDelivery(Command{ID: "ws-lane-shutdown", Type: tools.CmdBackupVerify})
+		done <- outcome{r, fate}
 	}()
 	select {
 	case <-running:
@@ -263,8 +261,8 @@ func TestWSWaitObservesVerificationLaneShutdown(t *testing.T) {
 
 	select {
 	case got := <-done:
-		if got.executed || got.result.Error != "command execution interrupted during shutdown" {
-			t.Fatalf("wait returned executed=%v result=%+v, want the shutdown interruption", got.executed, got.result)
+		if got.fate != fateUnfinished || got.result.Error != "command execution interrupted during shutdown" {
+			t.Fatalf("wait returned fate=%v result=%+v, want the shutdown interruption", got.fate, got.result)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("WebSocket wait did not observe the verification lane's shutdown")

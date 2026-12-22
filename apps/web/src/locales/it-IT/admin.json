@@ -1335,7 +1335,8 @@
         "today": "Oggi",
         "last7Days": "Ultimi 7 giorni",
         "last30Days": "Ultimi 30 giorni",
-        "custom": "Personalizzato"
+        "custom": "Personalizzato",
+        "any": "Qualsiasi data"
       },
       "actions": {
         "login": "accesso",
@@ -1372,13 +1373,13 @@
         "details": "Dettagli:",
         "ip": "IP:",
         "userAgent": "User Agent:",
-        "session": "Sessione:"
+        "session": "Sessione:",
+        "result": "Risultato:"
       }
     },
     "auditLogViewer": {
       "title": "Audit trail",
       "description": "Monitora azioni degli utenti, operazioni sensibili e modifiche di sistema.",
-      "retry": "Riprova",
       "filters": "Filtri",
       "clear": "Cancella",
       "exportLogs": "Esporta log",
@@ -1386,8 +1387,7 @@
       "viewDetails": "Visualizza dettagli",
       "errors": {
         "export": "Impossibile esportare i log di audit",
-        "fetch": "Impossibile recuperare i log di audit",
-        "load": "Impossibile caricare i log di audit"
+        "fetch": "Impossibile recuperare i log di audit"
       },
       "columns": {
         "timestamp": "Timestamp",
@@ -1395,7 +1395,8 @@
         "action": "Azione",
         "resource": "Risorsa",
         "details": "Dettagli",
-        "ipAddress": "IP"
+        "ipAddress": "IP",
+        "result": "Esito"
       },
       "expanded": {
         "fullDetails": "Dettagli completi",
@@ -1412,6 +1413,19 @@
         "previous": "Precedente",
         "page": "Pagina {{page}}",
         "next": "Avanti"
+      },
+      "results": {
+        "success": "Riuscita",
+        "failure": "Non riuscita",
+        "denied": "Negata"
+      },
+      "object": "log di audit",
+      "exportCut": "Corrispondono {{total}} righe. L'esportazione scrive solo le {{limit}} più recenti e lo indica nel file. Filtra per un periodo più breve per ottenere le altre.",
+      "exportLimit": "Un'esportazione scrive al massimo le {{limit}} righe più recenti. Se ne corrispondono di più, il file lo indica.",
+      "timeout": {
+        "addDates": "Con un intervallo di date la ricerca è più veloce.",
+        "lastSevenDays": "Mostra gli ultimi 7 giorni",
+        "shortenDates": "Scegli un intervallo di date più breve per velocizzare la ricerca."
       }
     },
     "userActivityReport": {

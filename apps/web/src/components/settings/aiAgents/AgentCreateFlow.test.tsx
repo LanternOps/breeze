@@ -186,6 +186,16 @@ describe('AgentCreateFlow — header, footer and cancel', () => {
     fireEvent.click(screen.getByTestId('agent-create-flow-cancel'));
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
+
+  it('Cancel asks before it discards what was entered', async () => {
+    mockEndpoints();
+    const { onCancel } = renderFlow();
+    fireEvent.change(screen.getByTestId('ai-agent-name'), { target: { value: 'Night watch' } });
+    fireEvent.click(screen.getByTestId('agent-create-flow-cancel'));
+    expect(onCancel).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByTestId('agent-create-flow-discard-confirm'));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('AgentCreateFlow — flows as agent tools (#5220)', () => {
