@@ -30,18 +30,16 @@ export default function PolicyLinkSelector({
   const { markDirty } = useFeatureDirty();
   const [options, setOptions] = useState<PolicyOption[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let cancelled = false;
     async function load() {
       setLoading(true);
+      setFailed(false);
       try {
         const response = await fetchWithAuth(fetchUrl);
-        if (!response.ok)
-          throw new Error(
-            i18n.t(
-              "policies:configurationPolicies.featureTabs.policyLinkSelector.failedToFetchPolicies",
-            ),
-          );
+        if (!response.ok) throw new Error(`${fetchUrl} answered ${response.status}`);
         const json = await response.json();
         const list = Array.isArray(json.data)
           ? json.data
@@ -57,8 +55,12 @@ export default function PolicyLinkSelector({
           setOptions(
             excludeId ? mapped.filter((o) => o.id !== excludeId) : mapped,
           );
-      } catch {
-        if (!cancelled) setOptions([]);
+      } catch (err) {
+        console.error("[PolicyLinkSelector] policies could not be read:", err);
+        if (!cancelled) {
+          setOptions([]);
+          setFailed(true);
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -67,7 +69,7 @@ export default function PolicyLinkSelector({
     return () => {
       cancelled = true;
     };
-  }, [fetchUrl]);
+  }, [fetchUrl, attempt]);
   useEffect(() => {
     if (selectedId && onPolicyNameResolved && options.length > 0) {
       const match = options.find((o) => o.id === selectedId);
@@ -81,6 +83,38 @@ export default function PolicyLinkSelector({
         {i18n.t(
           "policies:configurationPolicies.featureTabs.policyLinkSelector.loadingPolicies",
         )}
+      </div>
+    );
+  }
+  if (failed) {
+    return (
+      <div
+        role="alert"
+        data-testid="policy-link-selector-error"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+      >
+        <div>
+          <p>
+            {i18n.t(
+              "policies:configurationPolicies.featureTabs.policyLinkSelector.failedToFetchPolicies",
+            )}
+          </p>
+          {selectedId && (
+            <p>
+              {i18n.t(
+                "policies:configurationPolicies.featureTabs.policyLinkSelector.currentChoiceKept",
+              )}
+            </p>
+          )}
+        </div>
+        <button
+          type="button"
+          data-feature-dirty-ignore
+          onClick={() => setAttempt((n) => n + 1)}
+          className="rounded-md border border-destructive/40 bg-background px-2 py-1 font-medium"
+        >
+          {i18n.t("common:actions.retry")}
+        </button>
       </div>
     );
   }
