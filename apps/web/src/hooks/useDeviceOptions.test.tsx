@@ -317,4 +317,115 @@ describe('useDeviceOptions', () => {
     await act(async () => vi.advanceTimersByTimeAsync(300));
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  it('resolves several hundred selected devices in requests of a bounded length', async () => {
+    const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+    const ids = Array.from({ length: 620 }, (_, n) => id(n));
+    const urls: string[] = [];
+    fetchMock.mockImplementation(async (url) => {
+      urls.push(String(url));
+      const params = new URL(String(url), 'http://x').searchParams;
+      const included = (params.get('includeIds') ?? '').split(',').filter(Boolean);
+      const listed = params.get('search') ? ['match'] : ['other'];
+      return response(page([...listed, ...included].map((value) => option(value)), { total: 7 }));
+    });
+
+    render(<Probe input={{ search: 'match', siteId: 'site-a', orgId: 'org-a', includeIds: ids }} />);
+    await waitFor(() => expect(latest?.state).toBe('ready'));
+
+    // The rows are the search's own and the selected ones: nothing else, nothing twice.
+    expect(latest?.options.map((item) => item.id).sort()).toEqual([...ids, 'match'].sort());
+    expect(latest?.page?.total).toBe(7);
+    expect(latest?.canSubmit).toBe(true);
+    // Node's default limit for the request line and the headers together is 16 KB.
+    expect(Math.max(...urls.map((url) => url.length))).toBeLessThan(6_000);
+    expect(urls.every((url) => url.includes('siteId=site-a') && url.includes('orgId=org-a'))).toBe(true);
+  });
+
+  it('resolves a large selection once per organization and site, not again for every search', async () => {
+    const ids = Array.from({ length: 350 }, (_, n) => `device-${n}`);
+    const included = (url: unknown) => (new URL(String(url), 'http://x').searchParams.get('includeIds') ?? '').split(',').filter(Boolean);
+    fetchMock.mockImplementation(async (url) => response(page(included(url).map((value) => option(value)))));
+    const { rerender } = render(<Probe input={{ siteId: 'site-a', includeIds: ids }} />);
+    await waitFor(() => expect(latest?.state).toBe('ready'));
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+
+    rerender(<Probe input={{ siteId: 'site-a', status: 'online', includeIds: ids }} />);
+    await waitFor(() => expect(latest?.state).toBe('ready'));
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(latest?.options).toHaveLength(350);
+
+    // Another site bounds the selection anew.
+    rerender(<Probe input={{ siteId: 'site-b', status: 'online', includeIds: ids }} />);
+    await waitFor(() => expect(latest?.state).toBe('ready'));
+    expect(fetchMock).toHaveBeenCalledTimes(9);
+    act(() => latest?.retry());
+    await waitFor(() => expect(latest?.state).toBe('ready'));
+    expect(fetchMock).toHaveBeenCalledTimes(13);
+  });
+
+  it('is an error, not a shorter list, when one of those requests fails', async () => {
+    const ids = Array.from({ length: 250 }, (_, n) => `device-${n}`);
+    let down = true;
+    fetchMock.mockImplementation(async (url) => {
+      const included = (new URL(String(url), 'http://x').searchParams.get('includeIds') ?? '').split(',').filter(Boolean);
+      if (down && included.includes('device-99')) return response({ error: 'chunk failed' }, 503);
+      return response(page(included.map((value) => option(value))));
+    });
+    render(<Probe input={{ includeIds: ids }} />);
+    await waitFor(() => expect(latest?.state).toBe('error'));
+    expect(latest?.error?.message).toBe('chunk failed');
+    expect(latest?.canSubmit).toBe(false);
+    down = false;
+    act(() => latest?.retry());
+    await waitFor(() => expect(latest?.state).toBe('ready'));
+    expect(latest?.options).toHaveLength(250);
+  });
+
+  it('counts rows of an older search as stale when they arrive while the new search is typed', async () => {
+    vi.useFakeTimers();
+    const older = deferred<Response>();
+    fetchMock.mockResolvedValueOnce(response(page([option('first')])));
+    const { rerender } = render(<Probe input={{ search: 'old', status: 'online' }} />);
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(latest?.state).toBe('ready');
+
+    // The new search waits for its debounce; the status change reads at once, with the old search.
+    fetchMock.mockReturnValueOnce(older.promise);
+    rerender(<Probe input={{ search: 'new', status: 'offline' }} />);
+    expect(String(fetchMock.mock.calls.at(-1)?.[0])).toContain('search=old');
+    await act(async () => older.resolve(response(page([option('old-row')]))));
+    expect(latest?.options.map((item) => item.id)).toEqual(['old-row']);
+    expect(latest?.state).toBe('stale');
+    expect(latest?.canSubmit).toBe(false);
+
+    fetchMock.mockResolvedValueOnce(response(page([option('new-row')])));
+    await act(async () => vi.advanceTimersByTimeAsync(300));
+    expect(String(fetchMock.mock.calls.at(-1)?.[0])).toContain('search=new');
+    expect(latest?.options.map((item) => item.id)).toEqual(['new-row']);
+    expect(latest?.state).toBe('ready');
+  });
+
+  it('ignores the answer of an aborted read', async () => {
+    const aborted = deferred<Response>();
+    const signals: AbortSignal[] = [];
+    fetchMock.mockImplementation(async (_url, init) => {
+      signals.push(init?.signal as AbortSignal);
+      return signals.length === 1 ? response(page([option('listed')])) : aborted.promise;
+    });
+    const { rerender } = render(<Probe input={{}} />);
+    await waitFor(() => expect(latest?.state).toBe('ready'));
+
+    // Resolving a selected device starts a read; unselecting it aborts the read and needs no other.
+    rerender(<Probe input={{ includeIds: ['selected'] }} />);
+    await waitFor(() => expect(signals).toHaveLength(2));
+    rerender(<Probe input={{ includeIds: [] }} />);
+    expect(signals[1]?.aborted).toBe(true);
+    expect(latest?.state).toBe('ready');
+
+    await act(async () => aborted.resolve(response(page([option('late')]))));
+    expect(latest?.options.map((item) => item.id)).toEqual(['listed']);
+    expect(latest?.state).toBe('ready');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });
