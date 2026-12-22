@@ -491,7 +491,14 @@
     "deleteConfirm": "Elimina checkpoint",
     "actionDone": "L'azione su {{vm}} è stata eseguita.",
     "actionFailed": "L'azione su {{vm}} non è riuscita. Riprova.",
-    "actionNoAnswer": "L’host non ha risposto in tempo. L’azione su {{vm}} potrebbe essere ancora in corso o già terminata."
+    "actionNoAnswer": "Non è arrivata alcuna risposta, quindi non si sa se l’azione su {{vm}} sia stata eseguita. Potrebbe essere ancora in corso o già conclusa.",
+    "outcomeUnknown": "Non è arrivata risposta per \"{{action}}\" su {{vm}}, quindi non si sa se sia stata eseguita. Resta disattivata finché un nuovo rilevamento non mostra lo stato della macchina virtuale.",
+    "askHostAgain": "Esegui rilevamento",
+    "waitingFor": "In attesa di \"{{action}}\"...",
+    "runAgain": "Esegui di nuovo \"{{action}}\"",
+    "runAgainTitle": "Eseguire di nuovo \"{{action}}\" su {{vm}}?",
+    "runAgainMessage": "L’ultima volta non è arrivata alcuna risposta. L’azione potrebbe essere ancora in corso o già conclusa, e verrebbe quindi eseguita una seconda volta.",
+    "createConfirm": "Crea checkpoint"
   },
   "instantBootStatus": {
     "loadingInstantBootStatus": "Caricamento stato avvio istantaneo...",

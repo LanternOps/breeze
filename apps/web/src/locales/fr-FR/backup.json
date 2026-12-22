@@ -491,7 +491,14 @@
     "deleteConfirm": "Supprimer le point de contrôle",
     "actionDone": "L’action sur {{vm}} a été effectuée.",
     "actionFailed": "L’action sur {{vm}} a échoué. Veuillez réessayer.",
-    "actionNoAnswer": "L’hôte n’a pas répondu à temps. L’action sur {{vm}} est peut-être encore en cours ou déjà terminée."
+    "actionNoAnswer": "Aucune réponse n’est arrivée : on ne sait pas si l’action sur {{vm}} a été exécutée. Elle est peut-être encore en cours ou déjà terminée.",
+    "outcomeUnknown": "Aucune réponse n’est arrivée pour « {{action}} » sur {{vm}} : on ne sait pas si l’action a été exécutée. Elle reste désactivée jusqu’à ce qu’une nouvelle découverte montre l’état de la machine virtuelle.",
+    "askHostAgain": "Lancer la découverte",
+    "waitingFor": "En attente de « {{action}} »...",
+    "runAgain": "Relancer « {{action}} »",
+    "runAgainTitle": "Relancer « {{action}} » sur {{vm}} ?",
+    "runAgainMessage": "Aucune réponse n’est arrivée la dernière fois. L’action est peut-être encore en cours ou déjà terminée, et serait alors exécutée une seconde fois.",
+    "createConfirm": "Créer un point de contrôle"
   },
   "instantBootStatus": {
     "loadingInstantBootStatus": "Chargement de l’état de démarrage instantané...",

@@ -81,7 +81,9 @@ export const hypervRoutes = new Hono();
 
 /** No answer in time says nothing about the outcome: the host may still finish the command. */
 function hostDidNotAnswer(c: Context) {
-  return c.json({ error: 'The host did not answer in time', code: 'command_timeout' }, 504);
+  // Never 502 or 504: the proxy in front replaces such answers with its own page,
+  // and the code is lost (routes/systemTools/fileBrowserHelpers.ts).
+  return c.json({ error: 'The host did not answer in time', code: 'command_timeout' }, 503);
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────

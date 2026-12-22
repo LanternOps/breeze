@@ -491,7 +491,14 @@
     "deleteConfirm": "Delete checkpoint",
     "actionDone": "The action on {{vm}} was carried out.",
     "actionFailed": "The action on {{vm}} failed. Please try again.",
-    "actionNoAnswer": "The host did not answer in time. The action on {{vm}} may still be running or already be done."
+    "actionNoAnswer": "No answer came back, so it is not known whether the action on {{vm}} ran. It may still be running or already be done.",
+    "outcomeUnknown": "No answer came back for \"{{action}}\" on {{vm}}, so it is not known whether it ran. It stays off until a new discovery shows the state of the virtual machine.",
+    "askHostAgain": "Run discovery",
+    "waitingFor": "Waiting for \"{{action}}\"...",
+    "runAgain": "Run \"{{action}}\" again",
+    "runAgainTitle": "Run \"{{action}}\" on {{vm}} again?",
+    "runAgainMessage": "No answer came back the last time. The action may still be running or already be done, and would then run a second time.",
+    "createConfirm": "Create checkpoint"
   },
   "instantBootStatus": {
     "loadingInstantBootStatus": "Loading instant boot status...",

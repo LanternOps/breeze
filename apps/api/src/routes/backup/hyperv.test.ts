@@ -357,7 +357,7 @@ describe('hyperv routes', () => {
     ['discovery', `/backup/hyperv/discover/${DEVICE_ID}`, undefined],
     ['checkpoint action', `/backup/hyperv/checkpoints/${DEVICE_ID}/${VM_ID}`, { action: 'apply', checkpointName: 'Base' }],
     ['power action', `/backup/hyperv/vm-state/${DEVICE_ID}/${VM_ID}`, { state: 'stop' }],
-  ])('answers 504, not success, when the host does not answer a %s in time', async (_name, path, body) => {
+  ])('answers 503, not success, when the host does not answer a %s in time', async (_name, path, body) => {
     selectMock.mockReturnValueOnce(chainMock([{ id: VM_ID, orgId: ORG_ID, deviceId: DEVICE_ID, vmId: 'vm-guid-1', vmName: 'App VM' }]));
     executeCommandMock.mockResolvedValueOnce({ status: 'timeout', error: 'timed out' });
     const res = await app.request(path, {
@@ -366,7 +366,7 @@ describe('hyperv routes', () => {
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
     expect(executeCommandMock).toHaveBeenCalledTimes(1);
-    expect(res.status).toBe(504);
+    expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject({ code: 'command_timeout' });
   });
 

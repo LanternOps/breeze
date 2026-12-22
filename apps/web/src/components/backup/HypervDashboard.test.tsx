@@ -10,7 +10,11 @@ vi.mock('../../stores/auth', () => ({
 }));
 
 vi.mock('./HypervVMActions', () => ({
-  default: ({ onStateChange }: { onStateChange?: () => void }) => <button type="button" onClick={onStateChange}>Hyper-V VM Actions</button>,
+  default: ({ vmId, deviceId, onAction }: { vmId: string; deviceId: string; onAction: (request: object) => Promise<void> }) => (
+    <button type="button" onClick={() => void onAction({ vmId, deviceId, vmName: 'VM', key: 'start' })}>Hyper-V VM Actions</button>
+  ),
+  readCheckpointTime: () => null,
+  useVmActionLabel: () => (key: string) => key,
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -155,6 +159,7 @@ describe('HypervDashboard', () => {
           return makeJsonResponse({ vms: [{ ...mockVms[0], state, lastDiscoveredAt: state === 'Off' ? '2026-04-02T10:00:00Z' : '2026-04-01T10:00:00Z' }] });
         }
         if (String(input) === '/backup/hyperv/discover/host-1') return discovery();
+        if (String(input).includes('/vm-state/')) return makeJsonResponse({ data: null });
         return base(input, init);
       });
     });

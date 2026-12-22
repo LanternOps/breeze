@@ -491,7 +491,14 @@
     "deleteConfirm": "Excluir checkpoint",
     "actionDone": "A ação em {{vm}} foi realizada.",
     "actionFailed": "A ação em {{vm}} falhou. Tente novamente.",
-    "actionNoAnswer": "O host não respondeu a tempo. A ação em {{vm}} pode ainda estar em andamento ou já ter terminado."
+    "actionNoAnswer": "Nenhuma resposta chegou, portanto não se sabe se a ação em {{vm}} foi executada. Ela pode ainda estar em andamento ou já ter terminado.",
+    "outcomeUnknown": "Nenhuma resposta chegou para \"{{action}}\" em {{vm}}, portanto não se sabe se a ação foi executada. Ela fica desativada até que uma nova descoberta mostre o estado da máquina virtual.",
+    "askHostAgain": "Executar descoberta",
+    "waitingFor": "Aguardando \"{{action}}\"...",
+    "runAgain": "Executar \"{{action}}\" novamente",
+    "runAgainTitle": "Executar \"{{action}}\" em {{vm}} novamente?",
+    "runAgainMessage": "Na última vez, nenhuma resposta chegou. A ação pode ainda estar em andamento ou já ter terminado e, nesse caso, seria executada uma segunda vez.",
+    "createConfirm": "Criar checkpoint"
   },
   "instantBootStatus": {
     "loadingInstantBootStatus": "Carregando status de instant boot...",

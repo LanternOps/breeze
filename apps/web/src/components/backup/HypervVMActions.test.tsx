@@ -1,9 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import HypervVMActions from './HypervVMActions';
+import { useHypervHosts } from './useHypervHosts';
 import { fetchWithAuth } from '../../stores/auth';
-import { showToast } from '../shared/Toast';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -21,6 +22,13 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
     json: vi.fn().mockResolvedValue(payload),
   }) as unknown as Response;
 
+/** The panel with the page's own way to send an action. */
+function Panel(props: Pick<ComponentProps<typeof HypervVMActions>, 'vmName' | 'vmId' | 'deviceId' | 'currentState' | 'checkpoints'>) {
+  const { sendAction, pending, unknown } = useHypervHosts(loaded);
+  return <HypervVMActions {...props} pendingAction={pending[props.vmId] ?? null} unknownActions={unknown} onAction={sendAction} />;
+}
+const loaded = async () => true;
+
 describe('HypervVMActions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -35,7 +43,7 @@ describe('HypervVMActions', () => {
 
   it('posts the state payload expected by the Hyper-V power API', async () => {
     render(
-      <HypervVMActions
+      <Panel
         vmName="Recovered VM"
         vmId="vm-row-1"
         deviceId="device-1"
@@ -58,7 +66,7 @@ describe('HypervVMActions', () => {
 
   it('posts checkpointName for checkpoint actions', async () => {
     render(
-      <HypervVMActions
+      <Panel
         vmName="Recovered VM"
         vmId="vm-row-1"
         deviceId="device-1"
@@ -81,7 +89,7 @@ describe('HypervVMActions', () => {
   describe('applying a checkpoint asks first (F7)', () => {
     const at = (name: string, createdAt: string, children: never[] | object[] = []) => ({ id: `${name}-${createdAt}`, name, createdAt, children } as never);
     const open = (checkpoints: never[]) => {
-      render(<HypervVMActions vmName="Accounting" vmId="vm-1" deviceId="device-1" currentState="Running" checkpoints={checkpoints} />);
+      render(<Panel vmName="Accounting" vmId="vm-1" deviceId="device-1" currentState="Running" checkpoints={checkpoints} />);
       fireEvent.change(screen.getByLabelText(/Checkpoint name/i), { target: { value: 'PrePatch' } });
       fireEvent.click(screen.getByRole('button', { name: /^Apply$/i }));
       return screen.getByTestId('hyperv-action-dialog');
@@ -120,25 +128,16 @@ describe('HypervVMActions', () => {
     });
   });
 
-  it('does not report success, and still asks for the state, when the host did not answer in time', async () => {
-    fetchMock.mockResolvedValueOnce(makeJsonResponse({ error: 'timed out', code: 'command_timeout' }, false, 504));
-    const onStateChange = vi.fn();
-    render(<HypervVMActions vmName="Accounting" vmId="vm-1" deviceId="device-1" currentState="Off" onStateChange={onStateChange} />);
-    fireEvent.click(screen.getByRole('button', { name: /Start/i }));
-    await waitFor(() => expect(onStateChange).toHaveBeenCalled());
-    expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringContaining('may still be running') }));
-  });
-
   it('keeps the actions disabled until the state was read again (F6)', async () => {
-    let done!: () => void;
-    render(
-      <HypervVMActions vmName="A" vmId="vm-1" deviceId="device-1" currentState="Off" onStateChange={() => new Promise<void>((resolve) => { done = resolve; })} />
-    );
+    let done!: (r: Response) => void;
+    fetchMock.mockImplementation(async (input) => (String(input).includes('/discover/')
+      ? new Promise<Response>((resolve) => { done = resolve; })
+      : makeJsonResponse({ data: null })));
+    render(<Panel vmName="A" vmId="vm-1" deviceId="device-1" currentState="Off" />);
     fireEvent.click(screen.getByRole('button', { name: /Start/i }));
     await waitFor(() => expect(done).toBeTypeOf('function'));
     expect(screen.getByRole('button', { name: /Start/i })).toBeDisabled();
-    done();
+    done(makeJsonResponse({ vms: [] }));
     await waitFor(() => expect(screen.getByRole('button', { name: /Start/i })).toBeEnabled());
   });
 });

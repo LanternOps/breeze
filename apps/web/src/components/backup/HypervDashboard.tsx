@@ -17,13 +17,15 @@ import {
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatTime } from './backupDashboardHelpers';
-import HypervVMActions, { readCheckpointTime } from './HypervVMActions';
+import HypervVMActions, { readCheckpointTime, useVmActionLabel } from './HypervVMActions';
+import { type UnknownOutcome, useHypervHosts, type VmActionKey, type VmActionRequest } from './useHypervHosts';
 import MaturityBadge from '../shared/MaturityBadge';
 import { useFeatureAvailable } from '../../lib/featureMaturity';
 import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
 import { formatDateTime } from '@/lib/dateTimeFormat';
-import { ActionError, handleActionError, runAction } from '@/lib/runAction';
+import { ActionError } from '@/lib/runAction';
+import { showToast } from '../shared/Toast';
 import '../../lib/i18n';
 
 // ── Types ──────────────────────────────────────────────────────────
@@ -95,9 +97,6 @@ export default function HypervDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [message, setMessage] = useState<string>();
-  // By host: an action on one says nothing about the state of another.
-  const [refreshingHosts, setRefreshingHosts] = useState<string[]>([]);
-  const [staleHosts, setStaleHosts] = useState<string[]>([]);
   const lastLoad = useRef(0);
   const [expandedVmId, setExpandedVmId] = useState<string | null>(null);
   const [discoveringDeviceId, setDiscoveringDeviceId] = useState<string | null>(null);
@@ -107,7 +106,8 @@ export default function HypervDashboard() {
   const [hostFilter, setHostFilter] = useState('all');
 
   // `silent` keeps the table and the open row on screen while it is read again.
-  const loadData = useCallback(async (silent: boolean) => {
+  // False when the VMs could not be read: the table then shows the old ones.
+  const loadData = useCallback(async (silent: boolean): Promise<boolean> => {
     const load = ++lastLoad.current;
     try {
       if (!silent) setLoading(true);
@@ -127,7 +127,7 @@ export default function HypervDashboard() {
         : Array.isArray(vmPayload?.vms)
           ? vmPayload.vms
           : [];
-      if (load !== lastLoad.current) return; // a later read has the newer state
+      if (load !== lastLoad.current) return true; // a later read has the newer state
       setVms(vmData);
 
       if (deviceResponse.ok) {
@@ -145,9 +145,11 @@ export default function HypervDashboard() {
         console.warn('[HypervDashboard] Failed to load discovery targets:', deviceResponse.status);
         setError('Loaded VMs but could not load Hyper-V discovery targets.');
       }
+      return true;
     } catch (err) {
       console.error('[HypervDashboard] fetchData:', err);
       setError(err instanceof Error ? err.message : 'An error occurred');
+      return false;
     } finally {
       setLoading(false);
     }
@@ -158,53 +160,33 @@ export default function HypervDashboard() {
     fetchData();
   }, [fetchData]);
 
-  /** Asks the host for its VMs. False when the answer could not be read: the table is then unchanged. */
-  const discover = useCallback(async (deviceId: string, quiet: boolean): Promise<boolean> => {
-    const result = await runAction<{ vms?: unknown; discovery?: { outcome?: string } } | null>({
-      request: () => fetchWithAuth(`/backup/hyperv/discover/${deviceId}`, { method: 'POST' }),
-      errorFallback: t('hypervDashboard.discoveryFailed'),
-      suppressErrorToast: () => quiet,
-      friendly: (code) => (code === 'command_timeout' ? t('hypervDashboard.discoveryNoAnswer') : undefined),
-    });
-    return Array.isArray(result?.vms) && result?.discovery?.outcome !== 'unreadable';
-  }, [t]);
+  const reloadSilently = useCallback(() => loadData(true), [loadData]);
+  const {
+    discover, refreshHost, sendAction, refreshingHosts, staleHosts, pending, unknown,
+  } = useHypervHosts(reloadSilently);
+  const startAction = useCallback((request: VmActionRequest, onDone?: () => void) => {
+    setMessage(undefined);
+    return sendAction(request, onDone);
+  }, [sendAction]);
 
   const handleDiscover = useCallback(async (deviceId: string) => {
     try {
       setDiscoveringDeviceId(deviceId);
       setError(undefined);
       setMessage(undefined);
-      const read = await discover(deviceId, false);
+      const read = await discover(deviceId);
       if (!read) {
         setError(t('hypervDashboard.discoveryUnreadable'));
         return;
       }
-      setStaleHosts((hosts) => hosts.filter((id) => id !== deviceId));
-      await loadData(true);
       setMessage('Hyper-V discovery completed.');
     } catch (err) {
-      handleActionError(err, t('hypervDashboard.discoveryFailed'));
+      if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
+      showToast({ type: 'error', message: err instanceof ActionError ? err.message : t('hypervDashboard.discoveryFailed') });
     } finally {
       setDiscoveringDeviceId(null);
     }
-  }, [discover, loadData, t]);
-
-  // Only a discovery writes the stored state, so an action is followed by one.
-  const refreshHost = useCallback(async (deviceId: string) => {
-    setMessage(undefined);
-    setRefreshingHosts((hosts) => [...hosts, deviceId]);
-    let read = false;
-    try {
-      read = await discover(deviceId, true);
-    } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
-      console.warn('[HypervDashboard] state not refreshed after an action:', err);
-    } finally {
-      setRefreshingHosts((hosts) => hosts.filter((_, index) => index !== hosts.indexOf(deviceId)));
-    }
-    setStaleHosts((hosts) => [...hosts.filter((id) => id !== deviceId), ...(read ? [] : [deviceId])]);
-    await loadData(true);
-  }, [discover, loadData]);
+  }, [discover, t]);
 
   const hostDeviceIds = useMemo(() => {
     const unique = new Set(vms.map((vm) => vm.deviceId));
@@ -503,7 +485,10 @@ export default function HypervDashboard() {
                     isExpanded={isExpanded}
                     onToggle={() => toggleExpand(vm.id)}
                     refreshing={refreshingHosts.includes(vm.deviceId)}
+                    pendingAction={pending[vm.id] ?? null}
+                    unknownActions={unknown.filter((action) => action.vmId === vm.id)}
                     onRefresh={() => refreshHost(vm.deviceId)}
+                    onAction={startAction}
                   />
                 );
               })
@@ -524,11 +509,17 @@ type VmRowProps = {
   isExpanded: boolean;
   refreshing: boolean;
   onToggle: () => void;
+  pendingAction: VmActionKey | null;
+  unknownActions: UnknownOutcome[];
   onRefresh: () => Promise<void>;
+  onAction: (request: VmActionRequest, onDone?: () => void) => Promise<void>;
 };
 
-function VmRow({ vm, vmState, stateCfg, isExpanded, refreshing, onToggle, onRefresh }: VmRowProps) {
+function VmRow({
+  vm, vmState, stateCfg, isExpanded, refreshing, pendingAction, unknownActions, onToggle, onRefresh, onAction,
+}: VmRowProps) {
   const { t } = useTranslation('backup');
+  const actionLabel = useVmActionLabel();
   const displayName = vm.vmName ?? vm.name ?? 'Unnamed VM';
   const cpuCount = vm.processorCount ?? vm.cpuCount ?? null;
   const vhdCount = Array.isArray(vm.vhdPaths) ? vm.vhdPaths.length : (vm.vhdCount ?? null);
@@ -573,6 +564,12 @@ function VmRow({ vm, vmState, stateCfg, isExpanded, refreshing, onToggle, onRefr
                 ? t('hypervDashboard.stateFrom', { time: formatDateTime(vm.lastDiscoveredAt) })
                 : t('hypervDashboard.stateTimeUnknown')}
           </p>
+          {pendingAction && (
+            <p data-testid="hyperv-action-running" className="mt-1 flex items-center gap-1 text-xs text-primary">
+              <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+              {t('hypervVMActions.waitingFor', { action: actionLabel(pendingAction) })}
+            </p>
+          )}
         </td>
         <td className="px-4 py-3 text-muted-foreground">{vm.generation ?? '--'}</td>
         <td className="px-4 py-3 text-muted-foreground">
@@ -610,6 +607,31 @@ function VmRow({ vm, vmState, stateCfg, isExpanded, refreshing, onToggle, onRefr
           </div>
         </td>
       </tr>
+      {unknownActions.length > 0 && (
+        <tr>
+          <td colSpan={10} className="px-4 pb-3">
+            <div
+              role="alert"
+              data-testid="hyperv-outcome-unknown"
+              className="flex flex-wrap items-center gap-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground"
+            >
+              <div className="min-w-0 flex-1">
+                {unknownActions.map(({ key }) => (
+                  <p key={key}>{t('hypervVMActions.outcomeUnknown', { action: actionLabel(key), vm: displayName })}</p>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => void onRefresh()}
+                disabled={refreshing}
+                className="rounded-md border border-warning/40 px-2.5 py-1 text-xs font-medium hover:bg-warning/10 disabled:opacity-50"
+              >
+                {t('hypervVMActions.askHostAgain')}
+              </button>
+            </div>
+          </td>
+        </tr>
+      )}
       {isExpanded && (
         <tr>
           <td colSpan={10} className="bg-muted/20 px-8 py-4">
@@ -621,7 +643,9 @@ function VmRow({ vm, vmState, stateCfg, isExpanded, refreshing, onToggle, onRefr
                 deviceId={vm.deviceId}
                 currentState={vmState}
                 checkpoints={vm.checkpoints}
-                onStateChange={onRefresh}
+                pendingAction={pendingAction}
+                unknownActions={unknownActions}
+                onAction={onAction}
               />
 
               {/* Checkpoints */}

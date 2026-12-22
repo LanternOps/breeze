@@ -491,7 +491,14 @@
     "deleteConfirm": "Denetim noktasını sil",
     "actionDone": "{{vm}} üzerindeki işlem gerçekleştirildi.",
     "actionFailed": "{{vm}} üzerindeki işlem başarısız oldu. Lütfen yeniden deneyin.",
-    "actionNoAnswer": "Ana bilgisayar zamanında yanıt vermedi. {{vm}} üzerindeki işlem hâlâ sürüyor veya tamamlanmış olabilir."
+    "actionNoAnswer": "Yanıt gelmedi; bu nedenle {{vm}} üzerindeki işlemin çalışıp çalışmadığı bilinmiyor. İşlem hâlâ sürüyor veya çoktan bitmiş olabilir.",
+    "outcomeUnknown": "{{vm}} üzerindeki \"{{action}}\" için yanıt gelmedi; çalışıp çalışmadığı bilinmiyor. Yeni bir keşif sanal makinenin durumunu gösterene kadar kapalı kalır.",
+    "askHostAgain": "Keşfi çalıştır",
+    "waitingFor": "\"{{action}}\" bekleniyor...",
+    "runAgain": "\"{{action}}\" işlemini yeniden çalıştır",
+    "runAgainTitle": "{{vm}} üzerinde \"{{action}}\" yeniden çalıştırılsın mı?",
+    "runAgainMessage": "Son seferinde yanıt gelmedi. İşlem hâlâ sürüyor veya çoktan bitmiş olabilir; bu durumda ikinci kez çalışır.",
+    "createConfirm": "Denetim noktası oluştur"
   },
   "instantBootStatus": {
     "loadingInstantBootStatus": "Anında önyükleme durumu yükleniyor...",

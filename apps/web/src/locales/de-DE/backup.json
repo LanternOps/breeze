@@ -491,7 +491,14 @@
     "deleteConfirm": "Prüfpunkt löschen",
     "actionDone": "Die Aktion auf {{vm}} wurde ausgeführt.",
     "actionFailed": "Die Aktion auf {{vm}} ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
-    "actionNoAnswer": "Der Host hat nicht rechtzeitig geantwortet. Die Aktion auf {{vm}} läuft möglicherweise noch oder ist bereits erledigt."
+    "actionNoAnswer": "Es kam keine Antwort. Ob die Aktion auf {{vm}} ausgeführt wurde, ist nicht bekannt. Sie läuft vielleicht noch oder ist schon abgeschlossen.",
+    "outcomeUnknown": "Für „{{action}}“ auf {{vm}} kam keine Antwort. Ob die Aktion ausgeführt wurde, ist nicht bekannt. Sie bleibt gesperrt, bis eine neue Erkennung den Zustand der virtuellen Maschine zeigt.",
+    "askHostAgain": "Erkennung starten",
+    "waitingFor": "Warten auf „{{action}}“...",
+    "runAgain": "„{{action}}“ erneut ausführen",
+    "runAgainTitle": "„{{action}}“ auf {{vm}} erneut ausführen?",
+    "runAgainMessage": "Beim letzten Mal kam keine Antwort. Die Aktion läuft vielleicht noch oder ist schon abgeschlossen und würde dann ein zweites Mal ausgeführt.",
+    "createConfirm": "Prüfpunkt erstellen"
   },
   "instantBootStatus": {
     "loadingInstantBootStatus": "Instant-Boot-Status wird geladen...",
