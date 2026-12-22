@@ -13,8 +13,8 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { and, eq } from 'drizzle-orm';
-import './setup';
+import { and, eq, sql, type SQL } from 'drizzle-orm';
+import { getTestDb } from './setup';
 import { createOrganization, createSite, createUser, setupTestEnvironment } from './db-utils';
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import { contacts } from '../../db/schema/contacts';
@@ -36,6 +36,8 @@ import { setAgentPresence } from '../../services/agentPresence';
 import { acquireRelayShard } from '../../services/agentCommandRelayShard';
 import { callerVerificationPorts } from '../../services/callerVerification/ports';
 import { claimPendingCommandForDelivery, claimPendingCommandsForDevice, releaseClaimedCommandDelivery } from '../../services/commandDispatch';
+import { runInstallIncarnationBoundary } from '../../services/deviceInstallBoundary';
+import { cascadeDeleteOrg } from '../../services/tenantCascade';
 import { INSTANCE_ID } from '../../services/instanceIdentity';
 import { getRedis } from '../../services/redis';
 import type { CallerVerificationActor } from '../../services/callerVerification/types';
@@ -661,4 +663,75 @@ describe('a caller verification command is no longer delivered once its verifica
     expect(await claim(f, t.command!.id)).toEqual([t.command!.id]);
     expect((await loaded(t.id))).toMatchObject({ row: { status: 'pending' }, command: { status: 'sent' } });
   });
+});
+
+describe('consistent lock order of a caller verification and its command', () => {
+  const cancel = (f: Fixture, id: string) => withDbAccessContext(f.context, () => service.cancel(f.actor, f.org.id, id));
+
+  /** Sessions of this database that wait for a lock. */
+  const waiting = async () => {
+    const [row] = await getTestDb().execute(sql`SELECT count(*)::int AS n FROM pg_stat_activity
+      WHERE datname = current_database() AND wait_event_type = 'Lock'`) as unknown as Array<{ n: number }>;
+    return row!.n;
+  };
+  /**
+   * Runs `first` until it waits for `held`, then `second` until it waits for `first`, then lets go. Postgres ends
+   * the one of two crossed waits that began last: `second`, or `first` when `second` has waited over a second.
+   */
+  async function crossed(held: SQL, first: () => Promise<unknown>, second: () => Promise<unknown>, holdMs = 0) {
+    const running: Array<Promise<unknown>> = [];
+    await getTestDb().transaction(async (tx) => {
+      await tx.execute(held);
+      for (const [i, run] of [first, second].entries()) {
+        running.push(run());
+        running[i]!.catch(() => {});
+        await vi.waitFor(async () => expect(await waiting()).toBe(i + 1), { timeout: 10_000, interval: 20 });
+      }
+      await sleep(holdMs);
+    });
+    return Promise.allSettled(running);
+  }
+  const reattach = (f: Fixture) => sys(() => runInstallIncarnationBoundary({
+    deviceId: f.device.id, expectedIncarnation: f.device.installIncarnation, actorUserId: f.user.id,
+  }));
+  // Taken by the boundary after it has ended the commands of the old install.
+  const HELD_BY_GRANTS = sql`LOCK TABLE diagnostic_access_grants IN ACCESS EXCLUSIVE MODE`;
+
+  it.each([0, 1_300])('a reattach and a cancel at the same time both succeed (held %i ms)', async (holdMs) => {
+    const f = await fixture();
+    const t = await begin(f);
+    const settled = await crossed(HELD_BY_GRANTS, () => reattach(f), () => cancel(f, t.id), holdMs);
+    expect(settled.map((outcome) => (outcome.status === 'rejected' ? String(outcome.reason?.cause ?? outcome.reason) : 'ok'))).toEqual(['ok', 'ok']);
+    expect(await loaded(t.id)).toMatchObject({
+      row: { status: 'expired' }, command: { status: 'cancelled', result: { reason: 'superseded_by_reattach' } },
+    });
+  }, 30_000);
+
+  it.each([0, 1_300])('so do a reattach and a delivery that gives its command back (held %i ms)', async (holdMs) => {
+    const f = await fixture();
+    const t = await begin(f);
+    let giveBack!: () => void;
+    dispatch.mockImplementation(async () => { await new Promise<void>((resolve) => { giveBack = resolve; }); return { status: 'offline' }; });
+    const delivered = deliverWorkstation(t.id);
+    await vi.waitFor(() => expect(giveBack).toBeTypeOf('function'));
+    const settled = await crossed(HELD_BY_GRANTS, () => reattach(f), () => { giveBack(); return delivered; }, holdMs);
+    expect(settled.map((outcome) => (outcome.status === 'rejected' ? String(outcome.reason?.cause ?? outcome.reason) : 'ok'))).toEqual(['ok', 'ok']);
+    expect(await loaded(t.id)).toMatchObject({
+      row: { status: 'expired' }, command: { status: 'cancelled', result: { reason: 'superseded_by_reattach' } },
+    });
+  }, 30_000);
+
+  it('an erasure of the organization that loses to a cancel is tried again', async () => {
+    const f = await fixture();
+    const t = await begin(f);
+    const last = await sys(() => db.insert(deviceCommands).values({ deviceId: f.device.id, type: 'refresh_inventory', payload: {}, status: 'pending' }).returning());
+    const settled = await crossed(
+      sql`SELECT id FROM device_commands WHERE id = ${last[0]!.id}::uuid FOR UPDATE`,
+      () => cascadeDeleteOrg(f.org.id, f.user.id, 'erasure@example.com'),
+      () => cancel(f, t.id),
+      1_300,
+    );
+    expect(settled.map((outcome) => (outcome.status === 'rejected' ? String(outcome.reason?.cause ?? outcome.reason) : 'ok'))).toEqual(['ok', 'ok']);
+    expect(await sys(() => db.select().from(v).where(eq(v.id, t.id)))).toEqual([]);
+  }, 60_000);
 });

@@ -12,7 +12,7 @@ import { callerVerifications as v } from '../../db/schema/callerVerification';
  * Which of these commands belong to a verification that is still `pending`. One
  * read of cv_command_uq, in a savepoint so that a failure leaves the claim's
  * transaction usable. It takes no lock: the claim holds the command rows, and
- * everything else locks the verification first, then its command.
+ * whoever withdraws one locks the verification first, then its command.
  */
 export async function commandsWithLiveVerification(
   tx: Pick<typeof db, 'transaction'>,
