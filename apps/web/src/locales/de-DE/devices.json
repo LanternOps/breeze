@@ -4065,7 +4065,8 @@
       "type-conflict": "Typkonflikt",
       "key-shadowed": "Schlüssel bereits im anderen Bereich verwendet",
       "org-not-found": "Organisation nicht gefunden",
-      "partner-wide-denied": "Sie dürfen keine organisationsübergreifenden Felder erstellen"
+      "partner-wide-denied": "Sie dürfen keine organisationsübergreifenden Felder erstellen",
+      "invalid-options": "Optionen können nicht gespeichert werden"
     },
     "summary": "{{created}} erstellt, {{skipped}} übersprungen, {{failed}} fehlgeschlagen"
   },

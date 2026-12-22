@@ -4085,7 +4085,8 @@
       "type-conflict": "Type conflict",
       "key-shadowed": "Key already used on the other scope",
       "org-not-found": "Organization not found",
-      "partner-wide-denied": "You can't create all-organizations fields"
+      "partner-wide-denied": "You can't create all-organizations fields",
+      "invalid-options": "Options cannot be saved"
     },
     "summary": "Created {{created}}, skipped {{skipped}}, failed {{failed}}"
   },

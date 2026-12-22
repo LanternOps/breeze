@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isPatternTooLarge, isUsablePattern, matchesPattern } from './patternEngine';
+import { checkPattern, isPatternTooLarge, matchesPattern } from './patternEngine';
 
 // Compiles only with most of the library's heap free, and leaves its part
 // behind when it does not.
@@ -24,17 +24,17 @@ describe('custom field pattern engine', () => {
     expect(matchesPattern('^(?<year>\\d{4})$', '2026')).toBe(true);
     for (const pattern of ['(?=x)y', '(a)\\1', '(', 'a{1001}']) {
       expect(matchesPattern(pattern, 'a')).toBeNull();
-      expect(isUsablePattern(pattern)).toBe(false);
+      expect(checkPattern(pattern)).toBe('invalid');
     }
-    expect(isUsablePattern('^a$')).toBe(true);
+    expect(checkPattern('^a$')).toBe('usable');
   });
 
   it('still refuses a wrong value after 5,000 different patterns were checked and used', () => {
     const wrong: string[] = [];
     for (let i = 0; i < 5_000; i += 1) {
       const pattern = `^(?<tag>T${i}-[a-z]{1,20})$`;
-      if (!isUsablePattern(pattern) || matchesPattern(pattern, `T${i}-ab`) !== true || matchesPattern(pattern, 'T-1') !== false) wrong.push(pattern);
-      if (i % 5 === 0 && isUsablePattern(`(?=x)${i}`)) wrong.push(`(?=x)${i}`);
+      if (checkPattern(pattern) !== 'usable' || matchesPattern(pattern, `T${i}-ab`) !== true || matchesPattern(pattern, 'T-1') !== false) wrong.push(pattern);
+      if (i % 5 === 0 && checkPattern(`(?=x)${i}`) !== 'invalid') wrong.push(`(?=x)${i}`);
     }
     expect(wrong).toEqual([]);
     expect(matchesPattern('^[A-Z]{2}-', 'abc')).toBe(false);
@@ -44,7 +44,7 @@ describe('custom field pattern engine', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     expect(matchesPattern('^x$', 'y')).toBe(false);
-    for (let i = 0; i < 9; i += 1) expect(isUsablePattern(`${HEAP_FILLER}${i}`)).toBe(false);
+    for (let i = 0; i < 9; i += 1) expect(checkPattern(`${HEAP_FILLER}${i}`)).toBe('too_costly');
     expect(matchesPattern(HEAP_FILLER, 'a')).toBeNull();
     // Remembered: the second answer starts nothing.
     vi.mocked(console.error).mockClear();

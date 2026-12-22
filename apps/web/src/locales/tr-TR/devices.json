@@ -4065,7 +4065,8 @@
       "type-conflict": "Tür çakışması",
       "key-shadowed": "Anahtar diğer kapsamda zaten kullanılıyor",
       "org-not-found": "Kuruluş bulunamadı",
-      "partner-wide-denied": "Tüm kuruluşlar için alan oluşturamazsınız"
+      "partner-wide-denied": "Tüm kuruluşlar için alan oluşturamazsınız",
+      "invalid-options": "Seçenekler kaydedilemiyor"
     },
     "summary": "{{created}} oluşturuldu, {{skipped}} atlandı, {{failed}} başarısız"
   },

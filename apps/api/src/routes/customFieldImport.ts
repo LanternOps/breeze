@@ -1,9 +1,3 @@
-import {
-  contradictoryLimits,
-  CONTRADICTORY_LIMITS_MESSAGE,
-  uncheckablePattern,
-  UNCHECKABLE_PATTERN_MESSAGE,
-} from '../services/customFields/validateValue';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { zValidator } from '../lib/validation';
@@ -59,7 +53,9 @@ const requireCustomFieldWrite = requirePermission(
 // Mirrors `routes/customFields.ts` — the same enum, the same key regex and the
 // same options contract, restated locally for the same reason that file states
 // them locally rather than importing them across a rootDir boundary. A row this
-// importer accepts must be one the single-create route would also accept.
+// importer accepts must be one the single-create route would also accept. What
+// one row's options say (a pattern that cannot be checked, contradictory limits)
+// is an answer about that row, so the service gives it (`invalid-options`).
 const customFieldTypeSchema = z.enum(['text', 'number', 'boolean', 'dropdown', 'date']);
 
 const customFieldChoiceSchema = z.union([
@@ -73,13 +69,9 @@ const customFieldOptionsSchema = z.object({
   max: z.number().optional(),
   minLength: z.number().int().nonnegative().optional(),
   maxLength: z.number().int().positive().optional(),
-  pattern: z
-    .string()
-    .max(512)
-    .refine((pattern) => uncheckablePattern({ pattern }) === null, UNCHECKABLE_PATTERN_MESSAGE)
-    .optional(),
+  pattern: z.string().max(512).optional(),
   placeholder: z.string().max(255).optional(),
-}).refine((options) => contradictoryLimits(options) === null, CONTRADICTORY_LIMITS_MESSAGE);
+});
 
 const ORG_SCOPE_NEEDS_ORG_ID = 'organizationId is required when ownerScope is "organization"';
 const ALREADY_EXISTS_NEEDS_PIN =
@@ -102,7 +94,7 @@ const definitionImportCommonFields = {
 
 const commitAcknowledgementFields = {
   expectedAnnotation: z
-    .enum(['create', 'already-exists', 'type-conflict', 'key-shadowed', 'org-not-found', 'partner-wide-denied'])
+    .enum(['create', 'already-exists', 'type-conflict', 'key-shadowed', 'org-not-found', 'partner-wide-denied', 'invalid-options'])
     .optional(),
   expectedDefinitionId: z.string().guid().optional(),
 };

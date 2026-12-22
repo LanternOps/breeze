@@ -245,6 +245,9 @@ export type CustomFieldDefinitionImportRow = DefinitionOwner & {
  *   `canManagePartnerWidePolicies`. Its OWN annotation, never `org-not-found`:
  *   telling a tech "that organization does not exist" when the truth is "you
  *   may not create all-organizations fields" sends them to fix the wrong thing.
+ * - `invalid-options` — a row that would be created, but whose options the
+ *   single-create route refuses too: a pattern that cannot be checked, or a
+ *   minimum above the maximum. `conflictReason` names it.
  */
 export type DefinitionAnnotation =
   | 'create'
@@ -252,7 +255,8 @@ export type DefinitionAnnotation =
   | 'type-conflict'
   | 'key-shadowed'
   | 'org-not-found'
-  | 'partner-wide-denied';
+  | 'partner-wide-denied'
+  | 'invalid-options';
 
 /**
  * Deliberately NOT discriminated on `annotation`, unlike `DeviceResolution`.
@@ -292,6 +296,7 @@ export type DefinitionImportErrorCode =
   | 'annotation-changed'
   | 'match-changed'
   | 'partner-wide-denied'
+  | 'invalid-options'
   | 'write-failed';
 
 export interface DefinitionImportCreatedEntry {

@@ -4065,7 +4065,8 @@
       "type-conflict": "Conflicto de tipo",
       "key-shadowed": "Clave ya utilizada en el otro ámbito",
       "org-not-found": "Organización no encontrada",
-      "partner-wide-denied": "No puede crear campos para todas las organizaciones"
+      "partner-wide-denied": "No puede crear campos para todas las organizaciones",
+      "invalid-options": "Las opciones no se pueden guardar"
     },
     "summary": "{{created}} creados, {{skipped}} omitidos, {{failed}} fallidos"
   },

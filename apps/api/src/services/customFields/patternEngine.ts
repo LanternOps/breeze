@@ -144,13 +144,17 @@ export function matchesPattern(pattern: string, value: string): boolean | null {
   return matched;
 }
 
-/** Whether the pattern compiles. Keeps nothing of it. */
-export function isUsablePattern(pattern: string): boolean {
-  return withLibrary((compile) => {
+/**
+ * Whether the pattern compiles. Keeps nothing of it. `too_costly` is one that
+ * used up the memory of the library; finding that out holds up the process.
+ */
+export function checkPattern(pattern: string): 'usable' | 'invalid' | 'too_costly' {
+  const valid = withLibrary((compile) => {
     const compiled = compile(pattern);
     compiled?.free();
     return compiled !== null;
-  }) === true;
+  });
+  return valid === null ? 'too_costly' : valid ? 'usable' : 'invalid';
 }
 
 /** Whether a pattern is longer, or repeats more often, than a new rule may. */

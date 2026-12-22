@@ -11,7 +11,7 @@
  * form).
  */
 
-import { isPatternTooLarge, isUsablePattern, matchesPattern, MAX_PATTERN_LENGTH, MAX_PATTERN_REPEAT } from './patternEngine';
+import { checkPattern, isPatternTooLarge, matchesPattern, MAX_PATTERN_LENGTH, MAX_PATTERN_REPEAT } from './patternEngine';
 
 export type CustomFieldValueRejection =
   | 'invalid_type'
@@ -72,11 +72,19 @@ export const UNCHECKABLE_PATTERN_MESSAGE =
   'The pattern cannot be checked: it must be a valid RE2 regular expression, without lookaround or backreferences, '
   + `of at most ${MAX_PATTERN_LENGTH} characters and with repeat counts of at most ${MAX_PATTERN_REPEAT}`;
 
+/** How many patterns that use up the library's memory one request may still try. */
+export interface PatternBudget {
+  costly: number;
+}
+
 /** The pattern a definition carries, when a new rule may not have it. */
-export function uncheckablePattern(options: unknown): string | null {
+export function uncheckablePattern(options: unknown, budget?: PatternBudget): string | null {
   const { pattern } = readOptions(options);
   if (typeof pattern !== 'string' || pattern === '') return null;
-  return isPatternTooLarge(pattern) || !isUsablePattern(pattern) ? pattern : null;
+  if (isPatternTooLarge(pattern) || (budget && budget.costly <= 0)) return pattern;
+  const checked = checkPattern(pattern);
+  if (budget && checked === 'too_costly') budget.costly -= 1;
+  return checked === 'usable' ? null : pattern;
 }
 
 /** Definitions whose pattern could not be checked, so each is logged once. */
@@ -108,8 +116,8 @@ export function contradictoryLimits(options: unknown): string | null {
  * Why a definition's options cannot be saved, or null. `stored` are the options
  * the definition has now: a problem saved earlier may stay, a new one may not.
  */
-export function refusedOptions(options: unknown, stored?: unknown): string | null {
-  const pattern = uncheckablePattern(options);
+export function refusedOptions(options: unknown, stored?: unknown, budget?: PatternBudget): string | null {
+  const pattern = uncheckablePattern(options, budget);
   if (pattern !== null && pattern !== readOptions(stored).pattern) return UNCHECKABLE_PATTERN_MESSAGE;
   const limits = contradictoryLimits(options);
   if (limits !== null && limits !== contradictoryLimits(stored)) return CONTRADICTORY_LIMITS_MESSAGE;
