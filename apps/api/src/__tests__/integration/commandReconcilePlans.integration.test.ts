@@ -77,7 +77,11 @@ async function sentBy(start: string, act: () => Promise<unknown>): Promise<Sent>
 }
 
 /** Whether the statement is prepared on the server when it is sent again. It may then get a plan that no partial index fits. */
-const isPrepared = ({ query, params }: Sent) => getProcessAutoPrepareAdmission()!.admit(query, params);
+const isPrepared = ({ query, params }: Sent) => {
+  const admission = getProcessAutoPrepareAdmission()!;
+  expect(admission.snapshot()).toMatchObject({ counting: true, statementCapReached: false }); // else nothing new is
+  return admission.admit(query, params);
+};
 
 /** The index each read of `device_commands` uses, which its name says; "Seq Scan" when none. */
 async function readsOf({ query, params }: Sent): Promise<string[]> {

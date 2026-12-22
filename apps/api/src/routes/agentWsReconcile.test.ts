@@ -81,6 +81,16 @@ describe('the commands a connection was asked about', () => {
     expect(db.limits[0]).toBeLessThanOrEqual(RECONCILE_LIMITS.commandsPerRequest + 1);
   });
 
+  it('are forgotten also when there are more open ones than one read takes', async () => {
+    const first = Array.from({ length: 100 }, (_, i) => open(i));
+    await connection.pass();
+    close(...first);
+    for (let i = 100; i < 400; i += 1) open(i);
+    await connection.pass(); // takes 200 of the 300, and settles 100 of them
+    await connection.pass();
+    expect(db.limits).toEqual([100, 200, 200]);
+  });
+
   it('are not asked about again after a read that found nothing because the device was not this connection\'s for a moment', async () => {
     const id = open(0, true);
     await connection.pass();
