@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
-import { parseHashGrammar } from '@/lib/hashParams';
 import { hasPermission } from '@/lib/permissions';
 import { replaceUrl, seedRouterHistoryState } from '@/lib/replaceUrl';
 import { useHashState } from '@/lib/useHashState';
@@ -19,15 +18,24 @@ export function permittedTabs<Tab extends Pick<RecordTab<never>, 'permission'>>(
 
 const bare = (hash: string): string => hash.replace(/^#/, '');
 
-/** The leading segment that names a tab, right or wrong; null when the hash starts with a key. */
-function leadingSegment(hash: string): string | null {
-  const first = bare(hash).split('&')[0] ?? '';
-  return first === '' || first.includes('=') ? null : first;
+/**
+ * The tab a hash names, right or wrong: what stands before the first "/" or "&".
+ * Null when that is a key. Behind the "/" a selection may hold a "=" (`#scripts/view=all`).
+ */
+function namedTab(hash: string): string | null {
+  const name = /^[^/&]*/.exec(bare(hash))![0];
+  if (name.includes('=') || /^(&|$)/.test(bare(hash))) return null;
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
 }
 
 /** The tab of `ids` a hash selects. A list's `&key=value` and a nested `/selection` stay with their tab. */
 export function recordTabInHash<Id extends string>(hash: string, ids: readonly Id[]): Id | undefined {
-  return (parseHashGrammar(hash, ids).tab as Id | null) ?? undefined;
+  const name = namedTab(hash);
+  return ids.find((id) => id === name);
 }
 
 /**
@@ -37,7 +45,7 @@ export function recordTabInHash<Id extends string>(hash: string, ids: readonly I
  */
 export function withRecordTab(hash: string, tab: string, ownKeys: readonly string[] = []): string {
   const parts = bare(hash).split('&').filter(Boolean);
-  const keys = (leadingSegment(hash) === null ? parts : parts.slice(1)).filter((part) => !ownKeys.includes(part.split('=')[0]!));
+  const keys = (namedTab(hash) === null ? parts : parts.slice(1)).filter((part) => !ownKeys.includes(part.split('=')[0]!));
   return `#${[tab, ...keys].join('&')}`;
 }
 
@@ -56,7 +64,7 @@ function resolve(
   const named = recordTabInHash(hash, visibleIds);
   if (named) return { tab: named, valid: true };
   const fallback = visibleIds[0];
-  if (leadingSegment(hash) === null) return { tab: fallback, valid: true };
+  if (namedTab(hash) === null) return { tab: fallback, valid: true };
   // A tab the viewer has no grant for is nobody's to claim.
   if (!recordTabInHash(hash, allIds)) {
     const claimed = resolveTab?.(bare(hash));
