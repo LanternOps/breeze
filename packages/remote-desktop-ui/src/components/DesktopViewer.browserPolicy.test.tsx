@@ -1,9 +1,9 @@
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { StrictMode, act as reactAct } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  authorized, connected, deepLink, fakeHost, fakeLifecycle, inputTypes, nextSessionId, press, renderViewer, stubWebRTC,
+  FakeChannel, authorized, connected, deepLink, fakeHost, fakeLifecycle, inputTypes, nextSessionId, press, renderViewer, stubWebRTC,
   type Log,
 } from '../__tests__/viewerHarness';
 
@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   connectWebRTC: vi.fn(),
   connectWebSocket: vi.fn(),
   connectVnc: vi.fn(),
+  captureFramePng: vi.fn(),
 }));
 vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api')>()),
@@ -26,6 +27,10 @@ vi.mock('../transports/webrtc', async (importOriginal) => ({
 vi.mock('../transports/websocket', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../transports/websocket')>()),
   connectWebSocket: mocks.connectWebSocket,
+}));
+vi.mock('../screenshot', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../screenshot')>()),
+  captureFramePng: mocks.captureFramePng,
 }));
 vi.mock('../transports/vnc', () => ({ connectVnc: mocks.connectVnc }));
 
@@ -354,6 +359,101 @@ describe('lifecycle teardown (#12358)', () => {
     expect(inputTypes(s.peers[1])).toEqual(['key_down']);
     await s.emit({ kind: 'replaced' });
     expect(mocks.endDesktopSession).toHaveBeenCalledTimes(2);
+  });
+
+  it('a parent re-render with new callbacks neither revives an ended session nor drops a live one', async () => {
+    const peers = stubWebRTC(mocks.connectWebRTC, log);
+    const { lifecycle, emit } = fakeLifecycle();
+    const { host } = fakeHost({ lifecycle });
+    const connection = authorized();
+    const errors: string[] = [];
+    // An inline callback per render, as a page may well pass.
+    const element = (n: number) => (
+      <DesktopViewer connection={connection} host={host} onDisconnect={() => {}} onError={() => { errors.push(`render ${n}`); }} />
+    );
+    const view = render(element(1));
+    await act(async () => {});
+    await connected(peers[0]);
+    await act(async () => { view.rerender(element(2)); });
+    expect(peers).toHaveLength(1);
+    expect(peers[0].close).not.toHaveBeenCalled();
+    // The newest callback is the one called.
+    await act(async () => { peers[0].control.receive({ type: 'session_ending', reason: 'idle_timeout' }); });
+    expect(errors).toEqual(['render 2']);
+
+    await emit({ kind: 'signed-out' });
+    await act(async () => { view.rerender(element(3)); });
+    expect(peers).toHaveLength(1);
+    expect(screen.getByText('You signed out, so the session ended.')).toBeTruthy();
+  });
+
+  it('a clipboard channel or audio track that arrives while End is in flight is closed, not used', async () => {
+    const s = await live();
+    mocks.endDesktopSession.mockReturnValue(new Promise(() => {}));
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    press(s.video(), 'a');
+    await s.emit({ kind: 'signed-out' });
+    const late = new FakeChannel('clipboard', log);
+    const stop = vi.fn();
+    const audio = { pause: vi.fn(), srcObject: { getTracks: () => [{ stop }] } };
+    await act(async () => {
+      s.peer.callbacks.onClipboardChannel(late as unknown as RTCDataChannel);
+      s.peer.callbacks.onAudioTrack(audio as unknown as HTMLAudioElement);
+      late.receive({ type: 'text', text: 'baseline' });
+      late.receive({ type: 'text', text: 'remote secret' });
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(late.readyState).toBe('closed');
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(audio.srcObject).toBeNull();
+    expect(s.host.clipboard.writeText).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Copy screenshot', 'writeImage'],
+    ['Save screenshot', 'saveScreenshot'],
+  ] as const)('%s still capturing at the teardown writes nothing', async (label, sink) => {
+    const s = await live();
+    let captured!: (b: Blob) => void;
+    mocks.captureFramePng.mockReturnValue(new Promise((r) => { captured = r; }));
+    await act(async () => { fireEvent.click(screen.getByTitle('More options')); });
+    await act(async () => { fireEvent.click(screen.getByText(new RegExp(label, 'i'))); });
+    expect(mocks.captureFramePng).toHaveBeenCalledTimes(1);
+    await s.emit({ kind: 'signed-out' });
+    await act(async () => {
+      captured({ arrayBuffer: async () => new ArrayBuffer(1) } as Blob);
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(sink === 'writeImage' ? s.host.clipboard.writeImage : s.host.saveScreenshot).not.toHaveBeenCalled();
+  });
+
+  it('a VNC switch still being granted at the teardown closes the tunnel it was given', async () => {
+    mocks.exchangeDesktop.mockResolvedValue({ accessToken: 'tok', hostname: 'MAC-1', osType: 'macos' });
+    const peers = stubWebRTC(mocks.connectWebRTC, log);
+    const { lifecycle, emit } = fakeLifecycle();
+    const track = vi.fn();
+    const { host } = fakeHost({ lifecycle, transports: { websocketFallback: false, vncSwitch: true } });
+    host.sessionEnd.track = (auth) => { track(auth); return auth; };
+    const view = await renderViewer(DesktopViewer, { connection: deepLink(), host });
+    await connected(peers[0]);
+    let grant!: (r: unknown) => void;
+    vi.mocked(fetch).mockImplementation((url) => (
+      String(url).includes('downgrade-to-vnc') ? new Promise((r) => { grant = r as typeof grant; }) : new Promise(() => {})
+    ));
+    await act(async () => { peers[0].control.receive({ type: 'desktop_state', state: 'loginwindow' }); });
+    await emit({ kind: 'signed-out' });
+    track.mockClear();
+    await act(async () => {
+      grant({ ok: true, status: 200, headers: new Headers(), json: async () => ({ tunnelId: 't1', wsUrl: 'wss://x', accessToken: 'vnc-token' }) });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(track).not.toHaveBeenCalled();
+    expect(mocks.connectVnc).not.toHaveBeenCalled();
+    const closes = vi.mocked(fetch).mock.calls.filter(([url, init]) => String(url).includes('t1') && init?.method === 'DELETE');
+    expect(closes).toHaveLength(1);
+    expect(JSON.stringify(closes[0][1])).toContain('vnc-token');
+    expect(view.onError).not.toHaveBeenCalled();
+    expect(screen.getByText('You signed out, so the session ended.')).toBeTruthy();
   });
 
   it("StrictMode's extra mount does not end the session it is about to use", async () => {

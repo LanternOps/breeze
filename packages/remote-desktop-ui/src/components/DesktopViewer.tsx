@@ -218,7 +218,12 @@ function exchangeDesktopConnectCodeOnce(
   return promise;
 }
 
-export default function DesktopViewer({ connection, host, onDisconnect, onError, onEnded }: Props) {
+export default function DesktopViewer({ connection, host, onDisconnect, onError: onErrorProp, onEnded }: Props) {
+  // Effects depend on it: a new callback must not reconnect, least of all a
+  // session that has ended.
+  const onErrorRef = useRef(onErrorProp);
+  onErrorRef.current = onErrorProp;
+  const onError = useCallback((msg: string) => onErrorRef.current(msg), []);
   // The same object for as long as `connection` names the same session, so an
   // object built during render re-runs no effect.
   const paramsRef = useRef<SessionTarget | null>(null);
@@ -319,6 +324,8 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
   });
   const mediaGate = mediaGateRef.current;
   const dropPendingInputRef = useRef<() => void>(() => {});
+  // Counts how often input closed; a paste begun before that is not finished after it.
+  const inputClosuresRef = useRef(0);
   const getInputSenderRef = useRef<() => unknown>(() => null);
   const endForRef = useRef<(reason: EndedReason) => void>(() => {});
   /** Whether input must stay local: always false on the native viewer. */
@@ -804,9 +811,17 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
           // endpoint instead of reusing a stale (or worse, tunnel-shaped)
           // id. The tunnel id is tracked in activeVncTunnelIdRef below.
           tunnelAuth = { ...auth, sessionId: '', accessToken: body.accessToken };
+          if (tornDownRef.current) {
+            void closeTunnel(tunnel.tunnelId, tunnelAuth);
+            return;
+          }
           authRef.current = host.sessionEnd.track(tunnelAuth);
         } else {
           tunnel = await createVncTunnel(auth.deviceId, { apiUrl: auth.apiUrl, accessToken: auth.accessToken });
+          if (tornDownRef.current) {
+            void closeTunnel(tunnel.tunnelId, auth);
+            return;
+          }
         }
         activeVncTunnelIdRef.current = tunnel.tunnelId;
         const ok = await connectVncTransport(tunnel);
@@ -829,6 +844,11 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
           }
           const { sessionId, accessToken } = await res.json() as { sessionId: string; accessToken: string };
           webrtcAuth = { ...auth, sessionId, accessToken };
+          if (tornDownRef.current) {
+            // Granted after the teardown: nothing else would end it.
+            void hangUpRef.current(webrtcAuth);
+            return;
+          }
           authRef.current = host.sessionEnd.track(webrtcAuth);
         }
         const ok = await connectWebRTCRef.current(webrtcAuth);
@@ -918,10 +938,19 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
           if (!attempt.isStale()) mediaGate.attach(media, peer, videoEl);
         }),
         onAudioTrack: (audioEl) => {
+          // The peer stays open while End is sent.
+          if (tornDownRef.current) {
+            stopMedia(audioEl);
+            return;
+          }
           audioElRef.current = audioEl;
           setHasAudioTrack(true);
         },
         onClipboardChannel: (channel) => {
+          if (tornDownRef.current) {
+            channel.close();
+            return;
+          }
           // A new channel is a new session as far as the clipboard is concerned:
           // anything the old one was doing (a paste waiting on its ack) must
           // never complete into this one.
@@ -1397,6 +1426,10 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
       if (params.mode === 'vnc') {
         const exchange = await exchangeVncConnectCode(params.apiUrl, params.code);
         if (cancelled) return;
+        if (tornDownRef.current) {
+          if (exchange) void closeTunnel(exchange.tunnelId, { apiUrl: params.apiUrl, accessToken: exchange.accessToken });
+          return;
+        }
         if (!exchange) {
           setStatus('error');
           onError('Invalid or expired VNC connect code');
@@ -1415,7 +1448,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
           wsUrl: exchange.wsUrl,
           clipboard: parseClipboardPolicy(exchange),
         });
-        if (cancelled) return;
+        if (cancelled || tornDownRef.current) return;
         if (!ok) {
           // Viewer stays mounted on error; close the tunnel we own so it doesn't
           // linger on the server until idle-reaper TTL.
@@ -2154,6 +2187,7 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
     composition.reset();
     webrtcMouseMovePendingRef.current = null;
     pasteCancelRef.current = true;
+    inputClosuresRef.current += 1;
   };
 
   // "Release stuck keys" (toolbar and shortcut). releaseAllKeys only covers
@@ -2657,7 +2691,9 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
           m === 'ctrl' ? 'meta' : m === 'meta' ? 'ctrl' : m
         );
       }
+      const closures = inputClosuresRef.current;
       const dispatchPaste = () => {
+        if (closures !== inputClosuresRef.current) return;
         // capsLock is captured from the original event: this dispatches after
         // an await, by which point the live modifier state may have moved on.
         if (!pasteKey) return;
@@ -3000,12 +3036,15 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
 
   const handleCopyScreenshot = useCallback(async () => {
     const blob = await captureScreenshot();
+    if (tornDownRef.current) return;
     if (!blob) {
       setPasteNotice(screenshotFailureMessage('no-frame'));
       return;
     }
     try {
-      await host.clipboard.writeImage(new Uint8Array(await blob.arrayBuffer()), 'png');
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      if (tornDownRef.current) return;
+      await host.clipboard.writeImage(bytes, 'png');
       setStatusNotice('Screenshot copied to the clipboard.');
     } catch (err) {
       console.warn('Screenshot copy failed:', err);
@@ -3017,12 +3056,14 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError,
   // name) and says where that was. Nothing leaves this machine.
   const handleSaveScreenshot = useCallback(async () => {
     const blob = await captureScreenshot();
+    if (tornDownRef.current) return;
     if (!blob) {
       setPasteNotice(screenshotFailureMessage('no-frame'));
       return;
     }
     try {
       const bytes = new Uint8Array(await blob.arrayBuffer());
+      if (tornDownRef.current) return;
       const path = await host.saveScreenshot(bytes, 'breeze-screenshot.png');
       setStatusNotice(`Screenshot saved to ${path}`);
     } catch (err) {

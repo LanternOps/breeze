@@ -176,6 +176,28 @@ describe('first-frame input gate (#12358)', () => {
     expect(sentInput()).toEqual([]);
   });
 
+  it.each([
+    ['is sent on the same track', false, ['key_press']],
+    ['is not sent once the track was replaced', true, []],
+  ])('a Ctrl+V still waiting on the clipboard %s', async (_what, replaced, sent) => {
+    let read!: (text: string | null) => void;
+    const readText = vi.fn(() => new Promise<string | null>((r) => { read = r; }));
+    const { host } = fakeHost();
+    const s = await live({ clipboard: { ...host.clipboard, readText } });
+    await s.firstFrame();
+    fireEvent.keyDown(s.video(), { key: 'v', code: 'KeyV', ctrlKey: true });
+    await settle();
+    expect(readText).toHaveBeenCalled();
+    if (replaced) {
+      await act(async () => { s.peer.videoTrack(); });
+      await s.firstFrame();
+    }
+    await act(async () => { read('copied here'); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 400)); });
+    expect(s.peer.clipboard.sent).toHaveLength(1);
+    expect(inputTypes(s.peer)).toEqual(sent);
+  });
+
   it('composed text stays closed, also when only its commit comes after the first frame', async () => {
     const prefs = { get: vi.fn(async () => ({ keyboardMode: 'text' })), set: vi.fn(async () => {}) };
     const s = await live({ prefs });
@@ -206,13 +228,31 @@ describe('first-frame input gate (#12358)', () => {
     await sendKeys('Win+L');
     await sendKeys('Alt+Tab');
     expect(screen.getByText(WAITING)).toBeTruthy();
+    peers[0].control.receive({ type: 'input_capabilities', releaseHeldOnRequest: true });
+    const releaseStuckKeys = async () => {
+      await click(screen.getByTitle('More options'));
+      await click(screen.getByText('Release stuck keys'));
+    };
+    const sendClipboard = async () => {
+      await click(screen.getByTestId('clipboard-chip'));
+      await click(screen.getByTestId('clipboard-send-remote'));
+      await settle();
+    };
+    await releaseStuckKeys();
+    await sendClipboard();
+    expect(host.clipboard.readText).not.toHaveBeenCalled();
     expect(sentInput()).toEqual([]);
 
     await act(async () => { attached[0].ctx.markFirstFrame(); });
     await sendKeys('Ctrl+Alt+Del');
     await sendKeys('Win+L');
     await sendKeys('Alt+Tab');
-    expect(sentInput()).toEqual(['control:send_sas', 'control:lock_workstation', 'input:key_press']);
+    await releaseStuckKeys();
+    await sendClipboard();
+    expect(host.clipboard.readText).toHaveBeenCalled();
+    expect(sentInput()).toEqual([
+      'control:send_sas', 'control:lock_workstation', 'input:key_press', 'control:release_held_input',
+    ]);
   });
 
   it('a replaced track closes input until the next markFirstFrame', async () => {
@@ -265,6 +305,19 @@ describe('first-frame input gate (#12358)', () => {
     expect(inputTypes(s.peers[1])).toEqual([]);
     await s.firstFrame();
     expect(inputTypes(s.peers[1])).toEqual(['key_up']);
+  });
+
+  it.each([
+    ['the peer closing', (p: FakePeer) => p.callbacks.onClosed()],
+    ['the agent ending the session', (p: FakePeer) => p.control.receive({ type: 'session_ending', reason: 'idle_timeout' })],
+  ])('%s detaches the media hook and closes input', async (_what, end) => {
+    const s = await live();
+    await s.firstFrame();
+    await act(async () => { end(s.peer); });
+    expect(s.attached[0].detach).toHaveBeenCalledTimes(1);
+    log.length = 0;
+    press(s.video(), 'a');
+    expect(sentInput()).toEqual([]);
   });
 
   it('a failed connect detaches the media hook', async () => {
