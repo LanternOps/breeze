@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
 import { backupConfigs, discoveryProfiles, sites, snmpDevices } from '../../db/schema';
 import { reencryptRegisteredSecrets, encryptedColumnRegistry } from '../../services/encryptedColumnRegistry';
+import { verifyRegisteredSecrets } from '../../services/secretRotationVerify';
 import { decryptSecret, getEncryptedSecretKeyId } from '../../services/secretCrypto';
 import { getTestDb } from './setup';
 import { createOrganization, createPartner } from './db-utils';
@@ -98,5 +99,45 @@ describe('reencryptRegisteredSecrets (real Postgres)', () => {
     const [row] = await getTestDb().select({ c: snmpDevices.community }).from(snmpDevices).where(eq(snmpDevices.id, rows[0]!.id));
     expect(getEncryptedSecretKeyId(row!.c!)).toBe('rotation-test');
     expect(decryptSecret(row!.c!)).toBe('plain-community');
+  });
+
+  // The rollback target of a release that drops a column still lists it. Real
+  // DDL in a transaction that is always rolled back, with the whole registry.
+  it.each([
+    ['huntress_integrations', 'account_key_encrypted'],
+    ['snmp_devices', 'community'],
+  ])('rotation and verify skip %s.%s when the column does not exist', async (table, column) => {
+    const partner = await createPartner();
+    await createOrganization({ partnerId: partner.id });
+    class Rollback extends Error {}
+    await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`ALTER TABLE ${sql.identifier(table)} DROP COLUMN ${sql.identifier(column)} CASCADE`);
+      const [integration] = await tx.execute(sql`
+        INSERT INTO unifi_integrations (partner_id, connection_type) VALUES (${partner.id}::uuid, 'cloud') RETURNING id::text AS id
+      `) as unknown as Array<{ id: string }>;
+      const [key] = await tx.execute(sql`
+        INSERT INTO unifi_integration_keys (integration_id, partner_id, label, api_key_encrypted)
+        VALUES (${integration!.id}::uuid, ${partner.id}::uuid, 'Global', 'plain-unifi-key') RETURNING id::text AS id
+      `) as unknown as Array<{ id: string }>;
+      const lines: string[] = [];
+      const logger = { log: (m: string) => { lines.push(m); }, warn: (m: string) => { lines.push(m); }, error: (m: string) => { lines.push(m); } };
+      const mentions = () => lines.splice(0).filter((l) => l.includes(`${table}.${column}`));
+
+      const stats = await reencryptRegisteredSecrets({ dryRun: false, executor: tx as any, logger, allowUnprovenActiveKey: true });
+      expect(stats.errors).toEqual([]);
+      expect(stats.skippedMissingColumns).toEqual([`${table}.${column}`]);
+      expect(mentions()).toEqual([`[secret-rotation] Skipping missing column ${table}.${column}`]);
+      // The other locations were still rotated.
+      const [row] = await tx.execute(sql`SELECT api_key_encrypted AS v FROM unifi_integration_keys WHERE id = ${key!.id}::uuid`) as unknown as Array<{ v: string }>;
+      expect(getEncryptedSecretKeyId(row!.v)).toBe('rotation-test');
+
+      const verify = await verifyRegisteredSecrets({ executor: tx as any, logger });
+      expect(verify.errors).toEqual([]);
+      expect(verify.skippedMissingColumns).toEqual([`${table}.${column}`]);
+      expect(mentions()).toEqual([`[secret-rotation] Skipping missing column ${table}.${column}`]);
+      expect(verify.table).toContainEqual({ location: 'unifi_integration_keys.api_key_encrypted', keyId: 'rotation-test', rows: 1 });
+      expect(verify.ok).toBe(true);
+      throw new Rollback();
+    }).catch((err: unknown) => { if (!(err instanceof Rollback)) throw err; });
   });
 });

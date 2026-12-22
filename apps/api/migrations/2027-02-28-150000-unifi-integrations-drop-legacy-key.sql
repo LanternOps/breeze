@@ -6,9 +6,10 @@
 -- unifi_integrations.api_key_encrypted. unifi_integration_keys holds every key
 -- since 2027-01-29-140000; its own api_key_encrypted column stays.
 --
--- Step 1 (2027-02-28-140000) stopped every read and write of the column and copied
--- the keys that existed only there; this file repeats that copy, for a connection
--- that a pre-v0.131.0 instance made after step 1 ran.
+-- Step 1 (2027-02-28-140000) stopped every read and write of the column, copied
+-- the keys that existed only there, and cleared every value a key row also held.
+-- This file repeats the copy, for a connection that a pre-v0.131.0 instance made
+-- after step 1 ran.
 --
 -- The column holds a customer credential and the drop cannot be undone, so a key
 -- that exists ONLY here is copied first. That happens when a pre-v0.131.0 API
@@ -21,10 +22,10 @@
 --
 -- NOT copied:
 --  * a connection that already has a key row. The key row has been the only key
---    in use since v0.133.0. A legacy value that differs from it is either the
---    value from before a key change (step 1 no longer updates it), the same key
---    re-sealed by a secret rotation, or a reconnect made on a pre-v0.131.0
---    instance. SQL cannot decrypt, so it cannot tell which, and overwriting a
+--    in use since v0.133.0. A legacy value that differs from it, and so was
+--    not cleared by step 1, is either the same key re-sealed by a secret rotation,
+--    an earlier key that a v0.133.0 instance wrote after step 1 ran, or a
+--    reconnect made on a pre-v0.131.0 instance. SQL cannot decrypt, so it cannot tell which, and overwriting a
 --    working key would be worse. Those connections are named in a WARNING, so
 --    nothing goes silently.
 --  * a self-hosted connection: it uses no Site Manager key, and its key rows were
