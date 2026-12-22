@@ -152,7 +152,7 @@ describe('backup verification current-site visibility', () => {
     await db.execute(sql`INSERT INTO config_policy_feature_links (id, config_policy_id, feature_type) VALUES
       (${link}, ${policy}, 'backup'), (${otherLink}, ${policy2}, 'backup')`);
 
-    type Job = { mode?: string | null; type?: string; targets?: object | null; feature?: string | null; doneDaysAgo?: number | null };
+    type Job = { mode?: string | null; type?: string | null; targets?: object | null; feature?: string | null; doneDaysAgo?: number | null };
     const files = { paths: ['C:\\Data'], excludes: [] };
     const addJob = async ({ mode = 'file', type = 'file', targets = files, feature = link, doneDaysAgo = 20 }: Job = {}) => {
       const id = randomUUID();
@@ -178,11 +178,21 @@ describe('backup verification current-site visibility', () => {
       return isCurrent(a);
     };
 
-    // A newer job of the same thing replaces, also one that finished at the same time, whatever the key order.
+    // A newer job of the same thing replaces, whatever the key order, also when a finished job keeps no type.
     expect(await survives({}, { doneDaysAgo: 8 })).toBe(false);
+    const untyped = { type: null, targets: { paths: ['L:\\'] } };
+    expect(await survives(untyped, { ...untyped, doneDaysAgo: 8 })).toBe(false);
     expect(await survives({ targets: { a: 1, b: 2 } }, { targets: { b: 2, a: 1 }, doneDaysAgo: 8 })).toBe(false);
     const imaged = { mode: 'system_image', type: 'system_image', targets: { wholeMachine: true }, feature: null };
     expect(await survives(imaged, { ...imaged, doneDaysAgo: 1 })).toBe(false);
+
+    // So does one that finished at the same time.
+    const twin = { targets: { paths: ['M:\\'] } };
+    const [first, second] = [await addJob(twin), await addJob(twin)];
+    await db.execute(sql`UPDATE backup_jobs SET completed_at = (SELECT completed_at FROM backup_jobs WHERE id = ${first}) WHERE id = ${second}`);
+    await check(second, 'failed', 10);
+    await check(first, 'passed', 5);
+    expect(await isCurrent(second)).toBe(false);
 
     // Two kinds on one device, other files, another policy.
     const fresh = { paths: ['E:\\'] };
