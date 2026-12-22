@@ -8,6 +8,7 @@ import { createDevice, createOrganization, createPartner, createSite } from './d
 import { encryptCredentials } from '../../services/psa/credentials';
 import { psaInstanceKey } from '../../services/psaAlertTicketing/config';
 import { activeTargets, dueMappings, insertAdmission, loadAdmission } from '../../services/psaAlertTicketing/storage';
+import { psaTicketingSource } from '../../services/connectionHealth/sources/psaTicketing';
 import { loadTicketingContext } from '../../services/psaAlertTicketing/workerStorage';
 
 const system = <T>(fn: () => Promise<T>) => withDbAccessContext({ scope: 'system', orgId: null, accessibleOrgIds: null, accessiblePartnerIds: null, userId: null }, fn);
@@ -67,7 +68,7 @@ describe('W08 ticketing database recovery predicates', () => {
       const f = await fixture();
       const id = await waiting(f);
       await setStatus(f.connection.id, 'paused');
-      await dueMappings(new Date());
+      expect(await dueMappings(new Date())).not.toContain(id);
       // The pause outlasts the deadline.
       await system(() => db.update(psaTicketMappings).set({ deadlineAt: new Date(Date.now() - 48 * hour),
         nextAttemptAt: new Date(Date.now() + hour) }).where(eq(psaTicketMappings.id, id)));
@@ -88,6 +89,17 @@ describe('W08 ticketing database recovery predicates', () => {
       const before = await read(id);
       expect(await dueMappings(new Date())).toContain(id);
       expect((await read(id))).toMatchObject({ deadlineAt: before.deadlineAt, lastError: 'redis_unavailable' });
+    });
+
+    it('is no delivery fault in Connection health while its rows wait', async () => {
+      const f = await fixture();
+      await waiting(f);
+      const broken = async () => (await system(() => db.execute<{ id: string }>(psaTicketingSource.brokenQuery(new Date()))))
+        .map((row) => row.id);
+      expect(await broken()).toContain(f.connection.id);
+      await setStatus(f.connection.id, 'paused');
+      await dueMappings(new Date());
+      expect(await broken()).not.toContain(f.connection.id);
     });
   });
 

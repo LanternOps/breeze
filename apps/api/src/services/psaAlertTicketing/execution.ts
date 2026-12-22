@@ -94,6 +94,8 @@ export async function executeTicketing(
     );
     return;
   }
+  // Somebody chose to pause: nothing failed, and the row is picked up after Resume.
+  if (op === 'create' && !ctx.canCreate && ctx.inactiveReason === 'connection_paused') return;
   if (op === 'create' && !ctx.canCreate) {
     const reason = `connection_inactive:${ctx.inactiveReason ?? 'create_disabled'}`;
     const token = randomUUID();

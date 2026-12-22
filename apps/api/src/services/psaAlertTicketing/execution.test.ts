@@ -311,6 +311,17 @@ it('the new retry window starts once: a failed try keeps the deadline it got', a
   expect(f.ctx.mapping.deadlineAt).toEqual(new Date(start.getTime() + 86400000));
   expect(f.ctx.mapping.lastError).not.toBe(WAITS_FOR_RESUME);
 });
+it('leaves a row alone while somebody has paused the connection', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const f = harness();
+  f.ctx.canCreate = false;
+  f.ctx.inactiveReason = 'connection_paused';
+  await f.run();
+  expect(f.deps.claim).not.toHaveBeenCalled();
+  expect(f.deps.wake).not.toHaveBeenCalled();
+  expect(warn).not.toHaveBeenCalled();
+  warn.mockRestore();
+});
 it('a failed acknowledgement note uses the close/note error id', async () => {
   const f = harness();
   await f.run();

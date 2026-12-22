@@ -224,6 +224,7 @@ export async function dueMappings(now: Date): Promise<string[]> {
       AND c.alert_ticketing_paused_reason IS NULL
       AND (m.create_state IN ('create_in_flight','create_outcome_unknown')
         OR (m.create_state='never_attempted' AND a.status IN ('active','acknowledged','resolved') AND o.type <> 'unassigned_pool'
+          AND (c.settings->>'status' IS DISTINCT FROM 'paused' OR a.status='resolved')
           AND c.alert_ticketing->>'enabled'='true' AND p.service_management_mode='external' AND p.service_management_psa_connection_id=c.id)
         OR (m.create_state='created' AND (
           (a.status='resolved' AND m.close_state IN ('none','pending','in_flight','outcome_unknown'))
