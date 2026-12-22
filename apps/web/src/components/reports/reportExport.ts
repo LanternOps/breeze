@@ -11,7 +11,7 @@ import type { PostureSummary, ExecutiveSummary, OrgNarrativeReportSummary, Fleet
   ClientProfitabilitySummary,
   TicketSlaPerformanceSummary,
 } from '@breeze/shared';
-import { isTicketSlaPerformanceSummary, rowsToXlsx, sheetsToXlsx, ticketSlaPerformanceSheets, XLSX_MIME_TYPE } from '@breeze/shared';
+import { isTicketSlaPerformanceSummary, reportTooLargeForPdf, rowsToXlsx, sheetsToXlsx, ticketSlaPerformanceSheets, XLSX_MIME_TYPE } from '@breeze/shared';
 import { escapeCsvCell, escapeTsvCell, neutralizeSpreadsheetFormula, rowsToCsv } from '@/lib/csvExport';
 import { downloadBlob } from '@/lib/downloadBlob';
 import { sanitizeImageSrc } from '@/lib/safeImageSrc';
@@ -40,6 +40,9 @@ export function getBrowserTimezone(): string {
  * before the per-device table; for ai_org_narrative it renders the stored
  * narrative instead of a table. PDFs are branded with the partner's uploaded
  * logo when available (fetched here unless `branding` is supplied by the caller).
+ *
+ * Resolves to the format it saved: a PDF of a software report above the row
+ * limit is saved as CSV instead, and the caller tells the user.
  */
 export async function exportReport(
   rows: unknown[],
@@ -74,8 +77,9 @@ export async function exportReport(
      *  partner branding cannot be loaded here (org-scoped users). */
     serverBranding?: ReportBranding;
   }
-): Promise<void> {
-  const { format, reportType, timezone, summary, previous } = opts;
+): Promise<'csv' | 'pdf' | 'excel'> {
+  const { reportType, timezone, summary, previous } = opts;
+  const format = opts.format === 'pdf' && reportTooLargeForPdf(reportType, rows.length) ? 'csv' : opts.format;
   const dateStr = new Date().toISOString().split('T')[0];
   const baseFilename = `${reportType}-report-${dateStr}`;
 
@@ -83,7 +87,7 @@ export async function exportReport(
     if (rows.length === 0) throw new Error('No data to export');
     const csvContent = rowsToCsv(rows);
     downloadBlob(new Blob([csvContent], { type: 'text/csv;charset=utf-8;' }), `${baseFilename}.csv`);
-    return;
+    return format;
   }
 
   if (format === 'excel') {
@@ -102,7 +106,7 @@ export async function exportReport(
       workbook = rowsToXlsx(rows);
     }
     downloadBlob(new Blob([workbook], { type: XLSX_MIME_TYPE }), `${baseFilename}.xlsx`);
-    return;
+    return format;
   }
 
   if (format !== 'pdf') {
@@ -124,6 +128,7 @@ export async function exportReport(
   }
   const doc = buildReportPdf(rows, { reportType, generatedAt, timezone, summary, previous, branding });
   downloadBlob(doc.output('blob'), `${baseFilename}.pdf`);
+  return format;
 }
 
 /**

@@ -56,6 +56,8 @@ export interface DeviceListSoftwareRemovalProjection {
   completedAt: string | null;
   /** An uninstall a software policy queued by itself, outside any run; `failed` covers the last 24 hours. */
   automatic: SoftwareRemovalAutomaticState | null;
+  /** With `automatic: 'waiting'`: when the maintenance window that holds it ends (ISO 8601, UTC). */
+  automaticUntil: string | null;
 }
 
 /** Args of the `patch` projection. `ringId` absent: every patch the device reports counts; present: only patches with an approved approval for exactly that update ring (container images then count 0). */
@@ -305,6 +307,12 @@ export interface DeviceSummary {
   hardwareHealth: string | null;
   linkGroupId: string | null;
   linkGroupRole: string | null;
+  /**
+   * Agent rows only. For a VM host (`linkGroupRole` 'host'): how many of its
+   * guest VMs the caller may read, on this page or not and whatever the
+   * request filters; 0 when none. Null for any other agent row.
+   */
+  vmGuestTotal?: number | null;
   /** Only with `fields: ['disks']`. */
   disks?: Array<{
     id: string;

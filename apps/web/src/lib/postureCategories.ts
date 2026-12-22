@@ -37,6 +37,24 @@ export const CATEGORY_LABELS: Record<CategoryKey, string> = {
   patchManagement: "Patch Management",
 };
 
+/**
+ * The categories in which Breeze does the same job, so that a product found
+ * there competes with it and a device can be in the middle of a move. In every
+ * other category a product is only "detected" or "none detected".
+ */
+const BREEZE_DOES_THIS_JOB: ReadonlySet<CategoryKey> = new Set(["rmm", "remoteAccess", "patchManagement"]);
+
+export function competesWithBreeze(category: CategoryKey): boolean {
+  return BREEZE_DOES_THIS_JOB.has(category);
+}
+
+/** The categories in which a device without any product is a risk, not a clean result. */
+const PROTECTION_CATEGORIES: ReadonlySet<CategoryKey> = new Set(["endpointSecurity", "backup"]);
+
+export function noneDetectedIsRisk(category: CategoryKey): boolean {
+  return PROTECTION_CATEGORIES.has(category);
+}
+
 export const STATUS_BADGE: Record<DetectionStatus, string> = {
   active: "bg-emerald-500/20 text-emerald-700 border-emerald-500/40",
   installed: "bg-blue-500/20 text-blue-700 border-blue-500/40",

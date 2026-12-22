@@ -290,7 +290,9 @@
       "deleteFailed": "Failed to delete part",
       "deleted": "Part deleted",
       "deleteFailedSentence": "Failed to delete part."
-    }
+    },
+    "linkedUnnamed": "linked item",
+    "catalogUnread": "The catalog could not be read. You can still enter the part by hand."
   },
   "ticketTimeBilling": {
     "title": "Time & Billing",

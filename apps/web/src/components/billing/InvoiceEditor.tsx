@@ -316,6 +316,8 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
   const [manualTaxable, setManualTaxable] = useState(false);
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
   const [catalogFailed, setCatalogFailed] = useState(false);
+  // An empty list is an answer only once the catalog was read.
+  const [catalogRead, setCatalogRead] = useState(false);
   const [picked, setPicked] = useState<CatalogItem | null>(null);
   const [pickQty, setPickQty] = useState('1');
 
@@ -336,6 +338,7 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
       if (!body || !Array.isArray(body.data)) throw new Error('malformed catalog response');
       setCatalog(body.data);
       setCatalogFailed(false);
+      setCatalogRead(true);
     } catch (err) {
       handleActionError(err, stableT('invoiceEditor.errors.loadCatalog'));
       setCatalogFailed(true);
@@ -877,7 +880,7 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
                   {t('invoiceEditor.addLine.retry')}
                 </button>
               </p>
-            ) : catalog.length === 0 ? (
+            ) : catalogRead && catalog.length === 0 ? (
               <p className="text-sm text-muted-foreground" data-testid="invoice-catalog-empty">
                 {t('invoiceEditor.addLine.noCatalogItems')}{' '}
                 <a href="/settings/catalog" className="underline hover:text-foreground">{t('invoiceEditor.addLine.addInCatalog')}</a>.

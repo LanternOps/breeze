@@ -24,6 +24,7 @@ import {
   claimPendingCommandForDelivery,
   releaseClaimedCommandDelivery,
 } from './commandDispatch';
+import { mustWaitBehindOlder } from './commandOrderCheck';
 import { refreshClaimedPayloadForPush } from './commandDelivery';
 import { cancelledCommandError } from './commandCancelMessage';
 import { BACKUP_WRITE_CREDENTIAL_COMMAND_TYPES } from './backupCommandCredentials';
@@ -1960,7 +1961,9 @@ async function dispatchPreparedCommand(
     // chance to recover before we fall through to the multi-second timeout.
     // Watchdog-targeted commands skip this entirely — the watchdog has no WS
     // and is picked up by the heartbeat claim query in heartbeat.ts.
-    if (device.agentId && dispatchViaWs) {
+    // Behind an older one of its type (a log level: #14978) the command waits
+    // for the heartbeat, and its answer is polled for like any other.
+    if (device.agentId && dispatchViaWs && !(await mustWaitBehindOlder({ id: command.id, type, agentId: device.agentId }))) {
       const claimed = await claimPendingCommandForDelivery(command.id);
       if (claimed.status === 'cancelled') {
         // Claim-time eligibility refused and terminalised the row: it will

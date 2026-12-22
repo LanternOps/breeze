@@ -26,6 +26,7 @@
       "loadingComplianceStatus": "Konformitätsstatus wird geladen...",
       "complianceStatus": "Compliance-Status",
       "perDeviceEvaluationOfThisPolicyS": "Auswertung der Compliance-Regeln dieser Richtlinie pro Gerät (wird automatisch neu ausgewertet).",
+      "coverageNote": "Die Zahlen sind die letzten Ergebnisse der aktuellen Regeln der Richtlinie. Ein Gerät, für das die Richtlinie nicht mehr gilt, behält hier sein letztes Ergebnis.",
       "total": "Insgesamt",
       "compliant": "Konform",
       "nonCompliant": "Nicht konform",
@@ -2431,7 +2432,10 @@
       "theWinningConfigPolicy": "die geltende Konfigurationsrichtlinie",
       "nowOverridesPolicies": "„{{policy}}“ hat auf den Geräten dieser Organisation jetzt Vorrang vor {{names}}.",
       "defaultListNotLinked": "„{{policy}}“ wurde gespeichert, aber nicht mit der Standard-Konfigurationsrichtlinie dieser Organisation verknüpft: {{reason}}",
-      "addedToAllowlist": "„{{name}}“ zur Positivliste hinzugefügt",
+      "addedToAllowlist": "„{{name}}“ genehmigt und erlaubt",
+      "takenOffBlocklist": "„{{name}}“ von der Sperrliste entfernt. Der Titel wurde nicht zur Positivliste hinzugefügt, weil für die Geräte dieser Organisation eine andere Softwarerichtlinie gilt.",
+      "stillCovered": "„{{name}}“ wird weiterhin von einer anderen Regel der Standard-Sperrliste erfasst: {{rules}}. Der Titel kann weiterhin entfernt werden.",
+      "stillBlocked": "„{{name}}“ wird weiterhin von einer anderen Regel der Standard-Sperrliste gesperrt: {{rules}}.",
       "addedToBlocklist": "„{{name}}“ zur Sperrliste hinzugefügt",
       "statusCleared": "Richtlinienstatus von „{{name}}“ zurückgesetzt",
       "clearKeepRemovingTitleOne": "Status von „{{name}}“ zurücksetzen?",
@@ -2444,8 +2448,14 @@
         "codeNotFound": "nicht im Inventar dieser Organisation",
         "codeGovernedByOtherPolicy": "weiterhin durch eine andere Softwarerichtlinie geregelt",
         "codeMovedFromOtherList": "von der anderen Standardliste entfernt",
+        "codeTakenOffBlocklist": "nur von der Standard-Sperrliste entfernt",
+        "codeAllowlistWouldNotApply": "die Standard-Positivliste würde für keine Geräte gelten",
         "governedDetail": "{{formatted}} weiterhin durch eine andere Softwarerichtlinie geregelt",
         "movedDetail": "{{formatted}} von „{{policy}}“ entfernt",
+        "allowedDetail": "{{formatted}} genehmigt und erlaubt",
+        "takenOffBlocklistDetail": "{{formatted}} von der Standard-Sperrliste entfernt, nicht zur Standard-Positivliste hinzugefügt",
+        "stillCovered": "Genehmigte Titel, die weiterhin von einer anderen Regel der Standard-Sperrliste erfasst werden: {{formatted}}. Regeln: {{rules}}. Diese Titel können weiterhin entfernt werden.",
+        "stillBlocked": "Genehmigte Titel, die weiterhin von einer anderen Regel der Standard-Sperrliste gesperrt werden: {{formatted}}. Regeln: {{rules}}.",
         "resolveFailed": "Die passenden Titel konnten nicht gezählt werden. Versuchen Sie es erneut.",
         "confirmApproveTitle": "Passende Titel genehmigen?",
         "confirmDenyTitle": "Passende Titel ablehnen?",
@@ -2580,7 +2590,9 @@
         "failed": "{{formatted}} fehlgeschlagen",
         "expired": "{{formatted}} abgelaufen",
         "cancelled": "{{formatted}} abgebrochen"
-      }
+      },
+      "waitingForWindow": "{{formatted}} warten auf ein Wartungsfenster",
+      "waitingForWindowUntil": "{{formatted}} warten auf ein Wartungsfenster (endet {{time}})"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Fügen Sie eine Bereitstellungszeitvariable ein",
@@ -2752,13 +2764,16 @@
         "failed": "Fehlgeschlagen",
         "expired": "Abgelaufen",
         "cancelled": "Abgebrochen",
-        "skipped": "Übersprungen"
+        "skipped": "Übersprungen",
+        "waitingForWindow": "Wartet auf ein Wartungsfenster"
       },
       "automatic": {
         "label": "Automatische Deinstallation",
         "queued": "Automatische Deinstallation in Warteschlange",
         "running": "Automatische Deinstallation läuft",
-        "failed": "Automatische Deinstallation fehlgeschlagen"
+        "failed": "Automatische Deinstallation fehlgeschlagen",
+        "waiting": "Automatische Deinstallation wartet auf ein Wartungsfenster",
+        "windowEnds": "Fenster endet {{time}}"
       },
       "hints": {
         "noSilentUninstaller": "Kein stiller Deinstaller: manuell oder per Skript entfernen",
@@ -2776,7 +2791,9 @@
       "stopped_one": "Entfernung gestoppt: {{count}} Deinstallation abgebrochen.",
       "stopped_other": "Entfernung gestoppt: {{count}} Deinstallationen abgebrochen.",
       "stopFailed": "Die Entfernung konnte nicht gestoppt werden",
-      "summaryFailed": "Der Fortschritt der Entfernung konnte nicht gelesen werden."
+      "summaryFailed": "Der Fortschritt der Entfernung konnte nicht gelesen werden.",
+      "replacesWaiting_one": "Auf {{count}} Gerät wartet eine automatische Deinstallation auf das Ende eines Wartungsfensters. Diese Entfernung ersetzt sie und wartet nicht.",
+      "replacesWaiting_other": "Auf {{count}} Geräten wartet eine automatische Deinstallation auf das Ende eines Wartungsfensters. Diese Entfernung ersetzt sie und wartet nicht."
     }
   }
 }

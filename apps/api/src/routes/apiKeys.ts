@@ -2,9 +2,10 @@ import { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
 import { z } from 'zod';
 import { mcpDomainsInputSchema, mcpToolListModeInputSchema, normalizeMcpDomainsInput, type McpToolListMode } from '@breeze/shared';
-import { and, eq, sql, desc, inArray } from 'drizzle-orm';
+import { and, eq, gte, ilike, isNull, lt, or, sql, desc, inArray, type SQL } from 'drizzle-orm';
 import { db } from '../db';
-import { apiKeys, users } from '../db/schema';
+import { apiKeys, organizations, users } from '../db/schema';
+import { escapeLike } from '../utils/sql';
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { createHash, randomBytes } from 'crypto';
 import { createAuditLogAsync } from '../services/auditService';
@@ -269,6 +270,20 @@ function withEffectiveToolListMode<T extends { mcpToolListMode?: McpToolListMode
   return { ...key, mcpToolListMode: stored, mcpToolListModeEffective: effectiveMcpToolListMode(stored) };
 }
 
+/**
+ * The status an answer names. The stored one turns to 'expired' only when
+ * somebody tries the key; until then the expiry date decides, as it does when
+ * the key is used (middleware/apiKeyAuth.ts) and in the list's status filter.
+ */
+function shownKeyStatus<S extends string>(key: { status: S; expiresAt: Date | null }, now: Date): S | 'expired' {
+  return key.status === 'active' && key.expiresAt && new Date(key.expiresAt) < now ? 'expired' : key.status;
+}
+
+/** A key as every read and change answers it. */
+function presentApiKey<T extends { status: string; expiresAt: Date | null; mcpToolListMode?: McpToolListMode | null }>(key: T, now = new Date()) {
+  return { ...withEffectiveToolListMode(key), status: shownKeyStatus(key, now) };
+}
+
 // ============================================
 // Validation Schemas
 // ============================================
@@ -277,7 +292,9 @@ const listApiKeysSchema = z.object({
   page: z.string().optional(),
   limit: z.string().optional(),
   orgId: z.string().guid().optional(),
-  status: z.enum(['active', 'revoked', 'expired']).optional()
+  status: z.enum(['active', 'revoked', 'expired']).optional(),
+  // Part of the name or of the key's visible prefix, over every page.
+  search: z.string().trim().max(255).optional()
 });
 
 const createApiKeySchema = z.object({
@@ -325,7 +342,7 @@ apiKeyRoutes.get(
     const { page, limit, offset } = getPagination(query);
 
     // Build conditions array
-    const conditions: ReturnType<typeof eq>[] = [];
+    const conditions: SQL[] = [];
 
     // Filter by org access based on scope
     if (auth.scope === 'organization') {
@@ -349,7 +366,7 @@ apiKeyRoutes.get(
             mcpToolListDefault: mcpToolListDefault()
           });
         }
-        conditions.push(inArray(apiKeys.orgId, orgIds) as ReturnType<typeof eq>);
+        conditions.push(inArray(apiKeys.orgId, orgIds));
       }
     } else if (auth.scope === 'system') {
       if (query.orgId) {
@@ -358,8 +375,22 @@ apiKeyRoutes.get(
     }
 
     // Filter by status
+    // The same rule as `shownKeyStatus`, over every page.
+    const now = new Date();
     if (query.status) {
-      conditions.push(eq(apiKeys.status, query.status));
+      const past = and(eq(apiKeys.status, 'active'), lt(apiKeys.expiresAt, now));
+      const matches = query.status === 'expired'
+        ? or(eq(apiKeys.status, 'expired'), past)
+        : query.status === 'active'
+          ? and(eq(apiKeys.status, 'active'), or(isNull(apiKeys.expiresAt), gte(apiKeys.expiresAt, now)))
+          : eq(apiKeys.status, query.status);
+      if (matches) conditions.push(matches);
+    }
+
+    if (query.search) {
+      const pattern = `%${escapeLike(query.search)}%`;
+      const matches = or(ilike(apiKeys.name, pattern), ilike(apiKeys.keyPrefix, pattern));
+      if (matches) conditions.push(matches);
     }
 
     const whereCondition = conditions.length > 0 ? and(...conditions) : undefined;
@@ -376,6 +407,7 @@ apiKeyRoutes.get(
       .select({
         id: apiKeys.id,
         orgId: apiKeys.orgId,
+        orgName: organizations.name,
         name: apiKeys.name,
         keyPrefix: apiKeys.keyPrefix,
         scopes: apiKeys.scopes,
@@ -392,13 +424,14 @@ apiKeyRoutes.get(
         mcpToolListMode: apiKeys.mcpToolListMode
       })
       .from(apiKeys)
+      .leftJoin(organizations, eq(apiKeys.orgId, organizations.id))
       .where(whereCondition)
       .orderBy(desc(apiKeys.createdAt), desc(apiKeys.id))
       .limit(limit)
       .offset(offset);
 
     return c.json({
-      data: keyList.map(withEffectiveToolListMode),
+      data: keyList.map((key) => presentApiKey(key, now)),
       pagination: { page, limit, total },
       // What a key with no mode of its own is shown (#12429); the create form
       // needs it before any key exists.
@@ -594,7 +627,7 @@ apiKeyRoutes.get(
       return c.json({ error: 'Access denied' }, 403);
     }
 
-    return c.json({ ...withEffectiveToolListMode(apiKey), mcpToolListDefault: mcpToolListDefault() });
+    return c.json({ ...presentApiKey(apiKey), mcpToolListDefault: mcpToolListDefault() });
   }
 );
 
@@ -722,7 +755,7 @@ apiKeyRoutes.patch(
       });
     }
 
-    return c.json(updated && withEffectiveToolListMode(updated));
+    return c.json(updated && presentApiKey(updated));
   }
 );
 
@@ -916,7 +949,7 @@ apiKeyRoutes.post(
 
     // Return the new full key ONCE
     return c.json({
-      ...(rotated && withEffectiveToolListMode(rotated)),
+      ...(rotated && presentApiKey(rotated)),
       key: fullKey, // New full key returned only on rotation
       warning: 'Store this new API key securely. The old key has been invalidated and this new key will not be shown again.'
     });

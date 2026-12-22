@@ -312,14 +312,15 @@
     "refresh": "Tableau de bord de rafraîchissement",
     "stats": {
       "totalDevices": "Nombre total d’appareils",
-      "warnings": "Avertissements",
       "critical": "Critique",
       "openTickets": "Tickets ouverts",
       "unassignedCount": "{{count}} non assignés",
       "unassignedCount_one": "{{count}} non assigné",
       "unassignedCount_other": "{{count}} non assignés",
       "patchCompliance": "Conformité des correctifs",
-      "loadFailed": "Chargement impossible"
+      "loadFailed": "Chargement impossible",
+      "high": "Élevée",
+      "medium": "Moyenne"
     },
     "emptyDevices": {
       "title": "Aucun appareil enregistré pour l’instant",
@@ -374,7 +375,8 @@
       "noDevicesTitle": "Aucun appareil ne remonte encore de données",
       "noDevicesHint": "Les alertes apparaîtront une fois qu'un appareil aura été inscrit.",
       "noActiveAlerts": "Aucune alerte active",
-      "deviceStatusUnavailable": "État des appareils indisponible : la couverture du parc ne peut pas être confirmée."
+      "deviceStatusUnavailable": "État des appareils indisponible : la couverture du parc ne peut pas être confirmée.",
+      "shownOfTotal": "{{shown}} sur {{total}}"
     },
     "customizer": {
       "title": "Customizer de tableau de bord",
@@ -1012,7 +1014,10 @@
         },
         "noResults": "Aucun article de catalogue assorti.",
         "placeholder": "Rechercher dans le catalogue par nom ou SKU",
-        "noPriceInCurrency": "Aucun prix en {{currency}}"
+        "noPriceInCurrency": "Aucun prix en {{currency}}",
+        "searching": "Recherche dans le catalogue…",
+        "searchFailed": "La recherche dans le catalogue a échoué.",
+        "more": "Affichage des {{count}} premiers résultats : continuez à taper pour affiner la recherche."
       },
       "PolishButton": {
         "actions": {
@@ -1393,7 +1398,8 @@
           "saveConnection": "Impossible d’enregistrer la connexion",
           "startSync": "Impossible de démarrer la synchronisation",
           "testFailed": "Test échoué",
-          "updateStatus": "Impossible de mettre à jour le statut de la connexion"
+          "updateStatus": "Impossible de mettre à jour le statut de la connexion",
+          "loadDetails": "Impossible de charger les détails de {{name}}, la modification n’est donc pas possible"
         },
         "loading": "Chargement des connexions PSA...",
         "modal": {
@@ -2590,7 +2596,20 @@
         "empty": "Aucun journal ne correspondait aux filtres actuels.",
         "pageCount": "Page {{page}} de {{totalPages}}",
         "currentPage": "Page n° {{page}}",
-        "previous": "Précédent"
+        "previous": "Précédent",
+        "timeRange": "Période",
+        "endIsNow": "Maintenant, tant que vous ne définissez pas de fin",
+        "ranges": {
+          "lastHour": "Dernière heure",
+          "last24Hours": "24 dernières heures",
+          "last7Days": "7 derniers jours",
+          "last30Days": "30 derniers jours",
+          "custom": "Personnalisée"
+        },
+        "resultsCountEstimate": "{{shown}} affichés sur environ {{total}} (estimation)",
+        "pageCountEstimate": "Page {{page}} sur environ {{totalPages}}",
+        "exportShown_one": "Exporter la {{formattedCount}} ligne affichée (CSV)",
+        "exportShown_other": "Exporter les {{formattedCount}} lignes affichées (CSV)"
       }
     },
     "oauth": {
@@ -3231,5 +3250,50 @@
       "unknown": "Inconnu",
       "none": "Aucun"
     }
+  },
+  "filterBar": {
+    "addFilter": "Ajouter un filtre",
+    "advanced": "Avancé",
+    "clear": "Effacer les filtres",
+    "filters": "Filtres",
+    "filtersActive_one": "Filtres ({{formatted}} actif)",
+    "filtersActive_other": "Filtres ({{formatted}} actifs)",
+    "quickFilters": "Filtres rapides",
+    "scrollLeft": "Faire défiler les filtres vers la gauche",
+    "scrollRight": "Faire défiler les filtres vers la droite",
+    "remove": "Retirer le filtre : {{filter}}",
+    "operator": "Mode de comparaison de {{field}}",
+    "or": "ou",
+    "values_one": "{{formatted}} valeur",
+    "values_other": "{{formatted}} valeurs",
+    "nested_one": "Groupe de {{formatted}} condition",
+    "nested_other": "Groupe de {{formatted}} conditions",
+    "openInAdvanced": "Ouvrir dans Avancé",
+    "notApplied": "{{field}} : aucune valeur pour le moment",
+    "unknownField": "Champ inconnu : {{field}}",
+    "refused": "Non disponible ici :",
+    "announce": {
+      "added": "Filtre ajouté : {{filter}}",
+      "removed": "Filtre retiré",
+      "cleared": "Filtres effacés"
+    },
+    "unreadable": {
+      "title": "Le filtre de ce lien ne peut pas être appliqué ici",
+      "description": "Rien n'a été chargé, afin de ne pas afficher des lignes que le filtre exclut. Effacez-le pour charger la liste, ou définissez un nouveau filtre.",
+      "chip": "Filtre illisible"
+    }
+  },
+  "recordPage": {
+    "moreActions": "Autres actions",
+    "tabsLabel": "Sections de cette fiche",
+    "scopeLine": "L'en-tête affiche {{currentOrg}} ; cette page affiche {{orgName}}",
+    "scopeLineAll": "L'en-tête affiche toutes les organisations ; cette page affiche {{orgName}}",
+    "refreshFailed": "Impossible d'actualiser cette page. Elle affiche les données chargées précédemment.",
+    "confirm": {
+      "message": "{{name}} : cette action est irréversible.",
+      "gone": "{{action}} n'est plus disponible pour {{name}}.",
+      "blocked": "{{action}} n'a pas été exécuté : {{reason}}"
+    },
+    "siteObject": "site"
   }
 }

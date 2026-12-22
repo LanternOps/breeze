@@ -431,13 +431,24 @@ describe('W11 review follow-ups', () => {
 
   describe('manage_audit_baselines create drift evaluation', () => {
     const created = (isActive: boolean) => ({ id: POLICY, orgId: ORG, name: 'B', osType: 'windows', profile: 'custom', isActive });
-    const create = (isActive?: boolean) => {
+    const lock = vi.fn(async () => []);
+    const create = (isActive?: boolean, replaced: unknown[] = []) => {
       h.transaction.mockImplementation(async (fn: (tx: unknown) => unknown) =>
-        fn({ update: () => chain([]), insert: () => chain([created(isActive !== false)]) }));
+        fn({ execute: lock, update: () => chain(replaced), insert: () => chain([created(isActive !== false)]) }));
       return run('manage_audit_baselines', {
         action: 'create', name: 'B', osType: 'windows', profile: 'custom', settings: { a: 1 }, ...(isActive === undefined ? {} : { isActive }),
       });
     };
+
+    it('takes the lock, and the audit entry names the baseline that was switched off', async () => {
+      lock.mockClear();
+      const replaced = [{ id: 'old-1', name: 'Previous' }];
+      await create(true, replaced);
+      expect(lock).toHaveBeenCalledTimes(1);
+      expect(h.audit).toHaveBeenLastCalledWith(expect.objectContaining({
+        action: 'audit.baseline.create', details: expect.objectContaining({ switchedOff: replaced }),
+      }));
+    });
 
     it('an inactive baseline enqueues nothing', async () => {
       const out = await create(false);

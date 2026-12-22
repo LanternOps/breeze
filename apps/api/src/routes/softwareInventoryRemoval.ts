@@ -182,6 +182,7 @@ softwareInventoryRemovalRoutes.post(
           queued: run.queued,
           skipped: run.skippedByReason,
           failed: run.failed,
+          replacedWaiting: run.replaced,
           keepRemoving: input.keepRemoving === true,
           runId: run.runId,
         },
@@ -204,7 +205,7 @@ softwareInventoryRemovalRoutes.post(
     }
 
     const body: SoftwareRemovalRunResult = {
-      runs: result.runs.map((r) => ({ runId: r.runId, orgId: r.orgId, queued: r.queued, skipped: r.skipped, failed: r.failed })),
+      runs: result.runs.map((r) => ({ runId: r.runId, orgId: r.orgId, queued: r.queued, skipped: r.skipped, failed: r.failed, replaced: r.replaced })),
       dropped: result.dropped,
       ...(result.keepRemoving ? { keepRemoving: result.keepRemoving as unknown as KeepRemovingResult } : {}),
     };

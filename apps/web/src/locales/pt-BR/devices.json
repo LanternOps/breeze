@@ -3968,8 +3968,8 @@
     "neverScannedHint": "Postura desconhecida — confirme a inscrição antes de desinstalar qualquer coisa.",
     "freshOf": "{{fresh}} recentes de {{total}}",
     "zeroCaveat": "Zero detecções, mas {{unknown}} dispositivo(s) sem verificação recente — confirme antes de considerar a migração concluída.",
-    "securityTitle": "Agentes de acesso remoto órfãos",
-    "securityBody": "Essas ferramentas de acesso remoto são instaladas separadamente do RMM e sobrevivem à sua desinstalação. Um agente de acesso remoto sem supervisão é uma exposição permanente — revise cada um antes de encerrar uma migração.",
+    "securityTitle": "Agentes de acesso remoto encontrados",
+    "securityBody": "Essas ferramentas de acesso remoto são instaladas separadamente do RMM e podem permanecer depois que ele é removido. Este relatório não verifica se o RMM que as instalou ainda está presente: revise cada uma antes de encerrar uma migração.",
     "deviceCount_one": "{{count}} dispositivo",
     "deviceCount_other": "{{count}} dispositivos",
     "progressEnrolled_one": "{{count}} inscrito no Breeze",
@@ -3993,7 +3993,19 @@
     "drilldownEmpty": "Nenhum dispositivo desta organização informa este produto com este status no momento.",
     "statusActive": "Ativo",
     "statusInstalled": "Instalado",
-    "statusUnknown": "Desconhecido"
+    "statusUnknown": "Desconhecido",
+    "subtitleDetected": "Quais produtos a última verificação encontrou nos seus dispositivos e quais dispositivos não foram verificados recentemente.",
+    "productDetected": "Produto detectado",
+    "noneDetectedHint": "A verificação não encontrou nenhum produto desta categoria. Confirme se estes dispositivos estão cobertos.",
+    "unknownCaveat": "Nada foi detectado, mas isso não diz nada sobre os dispositivos sem verificação recente: {{unknown}}.",
+    "progressDetected_one": "{{count}} com um produto detectado",
+    "progressDetected_other": "{{count}} com um produto detectado",
+    "progressNoneDetected_one": "{{count}} sem produto detectado",
+    "progressNoneDetected_other": "{{count}} sem produto detectado",
+    "scanListEmpty": "Nenhum dispositivo pertence a este conjunto no momento.",
+    "presetStale_one": "Última verificação há mais de {{count}} dia",
+    "presetStale_other": "Última verificação há mais de {{count}} dias",
+    "neverScannedNeutralHint": "O Breeze ainda não sabe o que esses dispositivos executam. Verifique se estão inscritos e online."
   },
   "uninstallState": {
     "pending": "Desinstalação do agente na fila — expira {{when}}",
@@ -5476,7 +5488,26 @@
   },
   "deviceAssetRecord": {
     "title": "Registro do ativo",
-    "description": "Quem contatar, onde fica e quem paga por ele."
+    "description": "Quem contatar, em quais grupos de dispositivos está, onde fica e quem paga por ele."
+  },
+  "deviceGroupsCard": {
+    "title": "Grupos de dispositivos",
+    "empty": "Nenhum grupo de dispositivos para mostrar",
+    "openPage": "Abrir Grupos de dispositivos",
+    "showAll": "Mostrar todos os {{count}}",
+    "siteLimited": "Somente os grupos dos seus sites são mostrados.",
+    "loadError": "Não foi possível carregar os grupos de dispositivos",
+    "selectAllOrgs": "Abra o grupo e depois selecione Todas as organizações para revisá-lo",
+    "line": {
+      "run": "Os trabalhos deste grupo são executados neste dispositivo.",
+      "proposed": "Aguardando a revisão de uma pessoa. Os trabalhos deste grupo não são executados neste dispositivo.",
+      "removalProposed": "A regra não corresponde mais. Os trabalhos deste grupo ainda são executados neste dispositivo até que uma pessoa o remova.",
+      "dismissed": "Uma pessoa o dispensou. Os trabalhos deste grupo não são executados neste dispositivo.",
+      "pinnedUnmatched": "Fixado no grupo, mas a regra não corresponde. Os trabalhos deste grupo não são executados neste dispositivo até que uma pessoa o admita.",
+      "notAdmitted": "Os trabalhos deste grupo não são executados neste dispositivo.",
+      "refused": "Nenhum trabalho é executado neste grupo por causa da forma como ele está configurado.",
+      "managedByPartner": "Gerenciado pelo seu provedor de serviços, que decide se os trabalhos dele são executados neste dispositivo."
+    }
   },
   "tpmKeyPanel": {
     "title": "Chave do TPM",
@@ -5766,7 +5797,11 @@
       "hostTitle_other": "Host da VM: {{count}} VMs convidadas nesta página",
       "hidden_one": "{{count}} VM convidada oculta — clique para expandir",
       "hidden_other": "{{count}} VMs convidadas ocultas — clique para expandir",
-      "guestOf": "VM convidada de {{host}}"
+      "guestOf": "VM convidada de {{host}}",
+      "missing_one": "+{{count}} fora desta página",
+      "missing_other": "+{{count}} fora desta página",
+      "fullList_one": "Host da VM {{host}}: {{count}} VM convidada. Abrir a lista completa.",
+      "fullList_other": "Host da VM {{host}}: {{count}} VMs convidadas. Abrir a lista completa."
     },
     "foldedOutOfView_one": "Inclui {{formatted}} dispositivo recolhido nesta página",
     "foldedOutOfView_other": "Inclui {{formatted}} dispositivos recolhidos nesta página",

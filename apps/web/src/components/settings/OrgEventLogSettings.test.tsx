@@ -80,6 +80,20 @@ describe('OrgEventLogSettings: saved credentials', () => {
     await waitFor(() => expect(patchBody().elasticsearchApiKey).toBe('new-typed-key'));
   });
 
+  it('keeps a key typed while the save runs', async () => {
+    loadWith({ enabled: true, elasticsearchUrl: 'https://es.test:9200', elasticsearchApiKey: '********', indexPrefix: 'breeze-logs' });
+    const onSaving = vi.fn();
+    const onSaved = vi.fn();
+    render(<OrgEventLogSettings orgId={PAGE_ORG} onSaving={onSaving} onSaved={onSaved} />);
+    const input = await screen.findByPlaceholderText(SAVED_PLACEHOLDER());
+    fireEvent.change(input, { target: { value: 'first' } });
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+    expect(onSaving).toHaveBeenCalledTimes(1);
+    fireEvent.change(input, { target: { value: 'second' } });
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(input).toHaveValue('second');
+  });
+
   it('keeps a saved basic-auth password when left untouched', async () => {
     loadWith({
       enabled: true,
@@ -155,5 +169,36 @@ describe('OrgEventLogSettings: org scoping', () => {
     fireEvent.click(screen.getByRole('button', { name: /save/i }));
     await screen.findByText('nope');
     expect(onFailedSave).not.toHaveBeenCalled();
+  });
+});
+
+describe('OrgEventLogSettings: settings that were not read', () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+  });
+
+  it('shows the error with Retry and no form, and Retry brings the stored values', async () => {
+    let failing = true;
+    fetchMock.mockImplementation(async () =>
+      failing
+        ? ({ ok: false, status: 500, json: vi.fn().mockResolvedValue({ error: 'Boom' }) } as unknown as Response)
+        : jsonResponse({ settings: { logForwarding: { enabled: true, elasticsearchUrl: 'https://es.test:9200', indexPrefix: 'acme' } } }));
+    render(<OrgEventLogSettings orgId={PAGE_ORG} />);
+
+    expect(await screen.findByTestId('org-log-forwarding-load-error')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /save/i })).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+
+    failing = false;
+    fireEvent.click(screen.getByTestId('org-log-forwarding-load-error-retry'));
+    expect(await screen.findByDisplayValue('https://es.test:9200')).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
+  });
+
+  it('counts an answer without the settings as not read', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({}));
+    render(<OrgEventLogSettings orgId={PAGE_ORG} />);
+    expect(await screen.findByTestId('org-log-forwarding-load-error')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /save/i })).toBeNull();
   });
 });

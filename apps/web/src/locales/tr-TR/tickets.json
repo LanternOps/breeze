@@ -290,7 +290,9 @@
       "deleteFailed": "Parça silinemedi",
       "deleted": "Bölüm silindi",
       "deleteFailedSentence": "Parça silinemedi."
-    }
+    },
+    "linkedUnnamed": "bağlı öğe",
+    "catalogUnread": "Katalog okunamadı. Parçayı yine de elle girebilirsiniz."
   },
   "ticketTimeBilling": {
     "title": "Zaman ve Faturalandırma",

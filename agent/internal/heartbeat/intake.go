@@ -1,0 +1,545 @@
+package heartbeat
+
+import (
+	"errors"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/breeze-rmm/agent/internal/cmdstore"
+	"github.com/breeze-rmm/agent/internal/logging"
+	"github.com/breeze-rmm/agent/internal/observability"
+	"github.com/breeze-rmm/agent/internal/remote/tools"
+	"github.com/breeze-rmm/agent/internal/websocket"
+)
+
+// Command intake (#14621). A command reaches the agent on three paths: over the
+// websocket, in a heartbeat response, and there either through a worker pool or,
+// for a lifecycle command, past it. The same id can come on several of them, and
+// again after a restart. Every delivery of a server-tracked command goes through
+// admit, and at most one of them runs it.
+
+// admission says what becomes of one delivery.
+type admission int
+
+const (
+	// admitted: this delivery runs the command.
+	admitted admission = iota + 1
+	// duplicate: another delivery runs it, ran it or refused it. The answer is
+	// that delivery's result, if it is stored, or none.
+	duplicate
+	// ignored: nothing may be sent for this delivery.
+	ignored
+	// notRecorded: the server may ask about this delivery later (mustBeRecorded),
+	// and the store could not record it. It must not run: the store would deny it,
+	// and the server would send the command again.
+	notRecorded
+)
+
+// acceptanceNotRecordedError answers a notRecorded delivery. The first word is
+// what the server and an operator can look for.
+const acceptanceNotRecordedError = "acceptance_not_recorded: the command was not run, because the agent could not record it on this device's disk; the disk may be full or failing"
+
+// maxHandled bounds the commands kept in memory. It is the store's own bound for
+// acknowledged ones.
+const maxHandled = 20_000
+
+// handledCommands is what this process did with each command it took on or
+// refused, up to the last maxHandled: one delivery of an id is let through, ever.
+// Ids are compared in lower case, as in the store. The zero value is ready.
+type handledCommands struct {
+	mu    sync.Mutex
+	byID  map[string]handledCommand
+	order []string // oldest first
+}
+
+type handledCommand struct {
+	// over: it ended, or was refused. Until then it is queued or runs.
+	over bool
+	// refusal is why it was refused, if that is not in the outbox to be read.
+	refusal string
+}
+
+// add reports whether this is the first delivery of id, which then goes on.
+func (c *handledCommands) add(id string) bool { return c.addAs(id, handledCommand{}) }
+
+// refuse is add for a delivery that is refused for this reason. In one step:
+// between an add and an end the command would pass for one that runs, and adopt
+// would leave the record of another delivery open for it.
+func (c *handledCommands) refuse(id, reason string) bool {
+	return c.addAs(id, handledCommand{over: true, refusal: reason})
+}
+
+func (c *handledCommands) addAs(id string, as handledCommand) bool {
+	id = strings.ToLower(id)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.byID[id]; ok {
+		return false
+	}
+	if c.byID == nil {
+		c.byID = make(map[string]handledCommand)
+	}
+	for range c.order {
+		if len(c.order) < maxHandled {
+			break
+		}
+		oldest := c.order[0]
+		c.order = c.order[1:]
+		if c.byID[oldest].over {
+			delete(c.byID, oldest)
+		} else {
+			c.order = append(c.order, oldest) // still going on
+		}
+	}
+	c.byID[id] = as
+	c.order = append(c.order, id)
+	return true
+}
+
+// end marks id as over. refusal is empty unless it was refused.
+func (c *handledCommands) end(id, refusal string) {
+	id = strings.ToLower(id)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.byID[id]; ok {
+		c.byID[id] = handledCommand{over: true, refusal: refusal}
+	}
+}
+
+func (c *handledCommands) get(id string) (cmd handledCommand, ok bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	cmd, ok = c.byID[strings.ToLower(id)]
+	return cmd, ok
+}
+
+// lifecycleRecordWait is how long a lifecycle command waits to be recorded: it
+// stops other work, or someone looks at its answer.
+const lifecycleRecordWait = time.Second
+
+// mustBeRecorded reports whether cmd must not run without a record. The server
+// can come to ask what became of a delivery if it named a session and the server
+// offered reconcile: on the connection that brought it or, for a heartbeat, in
+// the last welcome of this process. A server that offered nothing keeps no record
+// of its deliveries, and never believes that one was not accepted. A re-send is
+// sent only by a server that asks, and would stay bound, for a second copy to run
+// after a restart. The lifecycle commands are never sent again.
+//
+// The welcome can come after the command. While it is not known what it says,
+// undecided is a channel that closes when it is.
+func (h *Heartbeat) mustBeRecorded(cmd Command) (must bool, undecided <-chan struct{}) {
+	switch {
+	case isLifecycleCommand(cmd.Type):
+		return false, nil
+	case cmd.RedeliveryOf != "":
+		return true, nil
+	case cmd.session == "":
+		return false, nil
+	}
+	offer := cmd.reconcile
+	if offer == nil {
+		if !cmd.polled {
+			return false, nil
+		}
+		if offer = h.lastReconcileOffer(); offer == nil {
+			return false, neverDecided
+		}
+	}
+	select {
+	case <-offer.Known():
+		return offer.Offered(), nil
+	default:
+		return false, offer.Known()
+	}
+}
+
+// neverDecided stands for the welcome of a websocket client that does not exist.
+var neverDecided = make(chan struct{})
+
+func (h *Heartbeat) lastReconcileOffer() *websocket.ReconcileOffer {
+	h.mu.Lock()
+	ws := h.wsClient
+	h.mu.Unlock()
+	if ws == nil {
+		return nil
+	}
+	return ws.LastReconcileOffer()
+}
+
+// refusable is mustBeRecorded for a command that is not recorded. It waits for a
+// welcome that is not read yet until the deadline: a server that has sent none by
+// then is taken to be one that does not offer reconcile.
+func (h *Heartbeat) refusable(cmd Command, deadline time.Time) bool {
+	for {
+		must, undecided := h.mustBeRecorded(cmd)
+		if undecided == nil {
+			return must
+		}
+		timer := time.NewTimer(time.Until(deadline))
+		select {
+		case <-undecided:
+			timer.Stop()
+		case <-timer.C:
+			return false
+		}
+	}
+}
+
+// admit decides what to do with one delivery of cmd, and records the command
+// when it is to run. It waits for the disk, but not for ever: storeRecordWait for
+// a command that must be recorded, storeCallWait for another, and that one not at
+// all while the store does not answer anybody, unless the welcome that decides
+// which of them it is has yet to come.
+//
+// The store decides what an earlier process has to say about the id, and
+// h.handled what this one has: also about an id the store dropped in a rotation
+// or could not record. A command with a stored result never runs.
+func (h *Heartbeat) admit(cmd *Command) admission {
+	if !journalable(*cmd) {
+		if cmd.RedeliveryOf != "" {
+			return h.ignore(*cmd, "the server sends such a command only once")
+		}
+		return admitted // executeCommand sorts out duplicates of those that have any
+	}
+
+	id, delivery := cmd.ID, *cmd
+	// A record that lands late waits until it is known what became of the
+	// delivery.
+	decided := make(chan struct{})
+	defer close(decided)
+	start, unrecorded := time.Now(), false
+	guard := h.commandJournal.guard()
+	decision, err := h.commandJournal.Intake(delivery, func() time.Duration {
+		must, undecided := h.mustBeRecorded(delivery)
+		switch {
+		case must:
+			return guard.recordWait
+		case undecided != nil:
+			return guard.wait
+		case guard.isStalled():
+			return 0
+		case isLifecycleCommand(delivery.Type):
+			return min(lifecycleRecordWait, guard.wait)
+		}
+		return guard.wait
+	}, func(decision cmdstore.IntakeDecision) {
+		<-decided
+		switch decision {
+		case cmdstore.Run, cmdstore.RunRedelivery:
+			h.adopt(delivery)
+		case cmdstore.NotDurable, cmdstore.IgnoreDisowned:
+			if unrecorded {
+				guard.cannotVouchFor(delivery.session)
+			}
+		}
+	})
+	switch decision {
+	case cmdstore.DuplicateRunning, cmdstore.ReplayResult:
+		log.Debug("skipping duplicate command", logging.KeyCommandID, id)
+		return duplicate
+	case cmdstore.DuplicateDone:
+		log.Debug("skipping duplicate command", logging.KeyCommandID, id)
+		return ignored
+	case cmdstore.IgnoreDisowned:
+		return h.ignore(*cmd, "")
+	}
+	recorded := decision != cmdstore.NotDurable
+	refused := !recorded && guard != nil && h.refusable(delivery, start.Add(guard.wait))
+	// Whether this delivery runs the command or another one did.
+	unrecorded = !recorded && !refused
+	if unrecorded && errors.Is(err, cmdstore.ErrNotDurable) {
+		guard.cannotVouchFor(cmd.session)
+	}
+	first := func() bool {
+		if refused {
+			return h.handled.refuse(id, acceptanceNotRecordedError)
+		}
+		return h.handled.add(id)
+	}
+	if h.hasStoredResult(id) || !first() {
+		if recorded {
+			h.adopt(delivery)
+		}
+		log.Debug("skipping duplicate command", logging.KeyCommandID, id)
+		return duplicate
+	}
+	if refused {
+		log.Error("refusing a command that cannot be recorded", logging.KeyCommandID, id, "type", cmd.Type, "error", err.Error())
+		return notRecorded
+	}
+	cmd.admitted = true
+	return admitted
+}
+
+// adopt deals with a record the store made for a delivery that does not run the
+// command. While another one still does, or waits to, the record is that one's:
+// it ends with it, and a crash before that has it reported.
+func (h *Heartbeat) adopt(cmd Command) {
+	handled, known := h.handled.get(cmd.ID)
+	switch {
+	case known && !handled.over:
+	case handled.refusal != "":
+		// With the record there nobody will ask about the command again, and the
+		// refusal may have been lost on its way. Now it can perhaps be stored; if
+		// not, the record stays open. Not here: the intake queue may wait for this.
+		h.commandJournal.guard().lates.Go(func() {
+			h.storeResult(cmd, wsResultOf(cmd, notRun(handled.refusal)), false)
+		})
+	default:
+		h.commandJournal.Close(cmd.ID)
+	}
+}
+
+// commandEnded marks a command as over once its result is stored or was handed
+// off, and its record closed.
+func (h *Heartbeat) commandEnded(id string) { h.handled.end(id, "") }
+
+// commandRefused is commandEnded for a command that did not run. A refusal that
+// is not in the outbox is remembered, for the next delivery that asks.
+func (h *Heartbeat) commandRefused(id, reason string) {
+	if h.hasStoredResult(id) {
+		reason = ""
+	}
+	h.handled.end(id, reason)
+}
+
+// ignore notes a delivery that is neither run nor answered. Without a reason it
+// is what cmdstore.IgnoreDisowned stands for.
+func (h *Heartbeat) ignore(cmd Command, reason string) admission {
+	total := h.ignoredCommands.Add(1)
+	switch {
+	case reason != "":
+	case h.commandJournal.guard() == nil:
+		reason = "a re-send, and without a command store nothing says what it is bound to"
+	default:
+		reason = "a late original of a command the agent said it never accepted, or a re-send that answer was not about"
+	}
+	log.Warn("ignoring a delivery of a command", logging.KeyCommandID, cmd.ID, "type", cmd.Type,
+		"resend", cmd.RedeliveryOf != "", "reason", reason, "command_ignored_total", total)
+	return ignored
+}
+
+// hasStoredResult never waits for the disk.
+func (h *Heartbeat) hasStoredResult(commandID string) bool {
+	if h.resultOutbox == nil {
+		return false
+	}
+	_, ok := h.resultOutbox.lookup(commandID)
+	return ok
+}
+
+// duplicateAnswer answers a second delivery over the websocket: with the result,
+// if it is stored, with the refusal, if there was one, and else with nothing. The
+// delivery that produced the result submits it over REST.
+func (h *Heartbeat) duplicateAnswer(cmd Command) websocket.CommandResult {
+	if h.resultOutbox != nil {
+		if stored, ok := h.resultOutbox.Get(cmd.ID); ok {
+			return stored
+		}
+	}
+	if handled, _ := h.handled.get(cmd.ID); handled.refusal != "" {
+		return wsResultOf(cmd, notRun(handled.refusal))
+	}
+	return duplicateResult(cmd)
+}
+
+// duplicateResult is the marker for "nothing to send": the client drops it.
+func duplicateResult(cmd Command) websocket.CommandResult {
+	return websocket.CommandResult{CommandID: cmd.ID, Status: "duplicate"}
+}
+
+const (
+	poolFullError     = "command rejected, worker pool full"
+	shuttingDownError = "agent is shutting down"
+)
+
+// notRun is the result of a command that was refused. The exit code is
+// synthetic: no process ran (see tools.CommandResult.ExitCode).
+func notRun(reason string) tools.CommandResult {
+	return tools.CommandResult{Status: "failed", ExitCode: 1, Error: reason}
+}
+
+// polledIntakeWait bounds how long a heartbeat waits until the commands of its
+// response are recorded and queued. Normally that is a matter of milliseconds,
+// and what follows in the beat then finds them in the pool, as it always has. If
+// the disk takes longer the beat goes on without them.
+const polledIntakeWait = 5 * time.Second
+
+// takePolled hands the commands of a heartbeat response to their pools, in
+// order. Recording them waits for the disk, so it does not happen here: this
+// runs on the heartbeat. Each command waits for its own record from now on, all
+// of them at once, so none is held back by those before it for longer than
+// storeRecordWait.
+func (h *Heartbeat) takePolled(cmds []Command) {
+	if len(cmds) == 0 {
+		return
+	}
+	for _, cmd := range cmds {
+		cmd.polled = true
+		decided := make(chan admission, 1)
+		go func() {
+			defer close(decided)
+			defer observability.Recoverer("heartbeat.takePolled")
+			decided <- h.admitPolled(&cmd)
+		}()
+		// #3525: the same bypass executeCommandViaPool applies on the WebSocket
+		// side. Without it a cancel delivered by the heartbeat poll would queue
+		// behind the script it is meant to stop.
+		if isLifecycleCommand(cmd.Type) {
+			go func() {
+				verdict := <-decided // before cmd is read: admit writes to it
+				h.routePolled(cmd, verdict)
+			}()
+			continue
+		}
+		h.polled.Add(func() {
+			verdict := <-decided
+			h.routePolled(cmd, verdict)
+		})
+	}
+	timer := time.NewTimer(polledIntakeWait)
+	defer timer.Stop()
+	select {
+	case <-h.polled.Flushed():
+	case <-timer.C:
+		log.Warn("commands of this heartbeat still wait to be recorded; going on without them", "waiting", h.polled.Len())
+	case <-h.stopChan:
+	}
+}
+
+func (h *Heartbeat) admitPolled(cmd *Command) admission {
+	if !h.accepting.Load() {
+		// Not recorded either: the agent has not taken it on.
+		log.Warn("rejecting command, agent shutting down", logging.KeyCommandID, cmd.ID)
+		return ignored
+	}
+	return h.admit(cmd)
+}
+
+// routePolled runs on the intake queue, which nothing here may hold up.
+func (h *Heartbeat) routePolled(cmd Command, a admission) {
+	switch a {
+	case admitted:
+		if isLifecycleCommand(cmd.Type) {
+			h.processCommand(cmd) // on a goroutine of its own
+			return
+		}
+		if !h.dispatchPolledCommand(cmd) && cmd.admitted {
+			reason := poolFullError
+			if !h.accepting.Load() {
+				reason = shuttingDownError
+			}
+			h.answers.Go(func() { h.refusePolled(cmd, notRun(reason), true) })
+		}
+	case duplicate:
+		h.answers.Go(func() { h.answerPolledDuplicate(cmd) })
+	case notRecorded:
+		// Not stored first: the disk has just failed, or does not answer.
+		h.answers.Go(func() { h.refusePolled(cmd, notRun(acceptanceNotRecordedError), false) })
+	}
+}
+
+// refusePolled reports a polled command that did not run.
+func (h *Heartbeat) refusePolled(cmd Command, refusal tools.CommandResult, store bool) {
+	result := wsResultOf(cmd, refusal)
+	var receipt resultReceipt
+	if store {
+		receipt = h.storeResult(cmd, result, false)
+		h.commandRefused(cmd.ID, refusal.Error)
+	}
+	h.deliverPolled(cmd, refusal, result, receipt)
+}
+
+// answerPolledDuplicate sends the stored result of a command that arrived again
+// in a heartbeat response: the server asks for it on the one route such an agent
+// is sure to have. If that fails it stays stored, for the next connect.
+func (h *Heartbeat) answerPolledDuplicate(cmd Command) {
+	if h.resultOutbox == nil {
+		return
+	}
+	stored, gen, ok := h.resultOutbox.fetch(cmd.ID)
+	if !ok {
+		if handled, _ := h.handled.get(cmd.ID); handled.refusal != "" {
+			h.refusePolled(cmd, notRun(handled.refusal), false)
+			return
+		}
+		log.Debug("skipping duplicate command", logging.KeyCommandID, cmd.ID)
+		return
+	}
+	if err := h.submitCommandResult(cmd.ID, restResultOf(stored)); err != nil {
+		log.Warn("could not send a stored command result again", logging.KeyCommandID, cmd.ID, "error", err.Error())
+		return
+	}
+	h.onResultAcceptedOverREST(cmd.ID, resultReceipt{gen: gen})
+}
+
+// restResultOf is a stored result as the REST route takes it.
+func restResultOf(r websocket.CommandResult) tools.CommandResult {
+	return tools.CommandResult{
+		Status: r.Status, ExitCode: r.ExitCode, Stdout: r.Stdout, Stderr: r.Stderr,
+		Error: r.Error, ErrorCode: r.ErrorCode, Result: r.Result,
+		Cancelled: r.Cancelled, CancelledByCommandID: r.CancelledByCommandID, RestorePoint: r.RestorePoint,
+	}
+}
+
+// recoverCommands deals with what earlier processes left: their unfinished
+// commands are reported, and the ones that cannot be yet are kept from running
+// again. Call it once, before any command is taken.
+func (h *Heartbeat) recoverCommands() {
+	if h.commandJournal != nil && h.commandJournal.store != nil {
+		h.commandJournal.store.onSession = h.announceSession
+	}
+	h.commandJournal.Recover(h.resultOutbox)
+	for _, id := range h.commandJournal.Unresolved() {
+		h.handled.add(id)
+	}
+	if h.commandJournal != nil && h.commandJournal.inUse.Load() {
+		ticker := time.NewTicker(predecessorTick)
+		go func() {
+			defer ticker.Stop()
+			h.awaitPredecessor(ticker.C)
+		}()
+	}
+}
+
+// predecessorTick is how often an agent whose store another process has looks
+// whether that process is gone. A variable for the tests only.
+var predecessorTick = 10 * time.Second
+
+// awaitPredecessor reports what another agent process was running once it is
+// gone. This process does not take over the store: it has none until its next
+// start.
+func (h *Heartbeat) awaitPredecessor(tick <-chan time.Time) {
+	for {
+		select {
+		case <-h.stopChan:
+			return
+		case <-tick:
+		}
+		if h.commandJournal.RecoverFromPredecessor(h.resultOutbox) {
+			for _, id := range h.commandJournal.Unresolved() {
+				h.handled.add(id)
+			}
+			h.flushOutboxIfConnected()
+			return
+		}
+	}
+}
+
+// sessionAnnounceDelay lets an answer that is on its way through the websocket
+// client go out before the connection is dropped.
+const sessionAnnounceDelay = time.Second
+
+// announceSession makes the websocket reconnect if the server was told another
+// session than the current one. Heartbeats name the current one anyway.
+func (h *Heartbeat) announceSession() {
+	time.AfterFunc(sessionAnnounceDelay, func() {
+		h.mu.Lock()
+		ws := h.wsClient
+		h.mu.Unlock()
+		if ws != nil {
+			ws.ReconnectIfSessionChanged()
+		}
+	})
+}

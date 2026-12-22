@@ -13,7 +13,7 @@ import FleetStatusCard from './FleetStatusCard';
 import VulnerabilitiesCard from './VulnerabilitiesCard';
 import { fleetPresence } from './fleetPresence';
 import type { DashboardQueryState } from '../../hooks/useDashboardQuery';
-import type { AlertRow, AlertsSummary, DeviceStats, OfflineDevice, VulnerabilityStats } from './types';
+import type { AlertRow, AlertsFeedData, AlertsSummary, DeviceStats, OfflineDevice, VulnerabilityStats } from './types';
 
 function loaded<T>(data: T): DashboardQueryState<T> {
   return { data, error: null, isLoading: false, isFetching: false, unavailable: false, staleScope: false };
@@ -34,6 +34,7 @@ function stats(total: number): DeviceStats {
 
 const alertsSummary: AlertsSummary = {
   bySeverity: { critical: 0, high: 0, medium: 0, low: 0, info: 0 },
+  openBySeverity: { critical: 0, high: 0, medium: 0, low: 0, info: 0 },
   byStatus: { active: 0, acknowledged: 0, resolved: 0, suppressed: 0, dismissed: 0 },
   total: 0,
 };
@@ -101,7 +102,7 @@ describe('fleetPresence', () => {
 function renderFeed(devices: DashboardQueryState<DeviceStats>) {
   return render(
     <AlertsFeed
-      alerts={loaded<AlertRow[]>([])}
+      alerts={loaded<AlertsFeedData>({ rows: [], total: 0 })}
       summary={loaded(alertsSummary)}
       devices={devices}
       showOrg={false}
@@ -144,7 +145,7 @@ describe('AlertsFeed empty state (#3613)', () => {
   it('renders alert rows regardless of the device count', () => {
     render(
       <AlertsFeed
-        alerts={loaded<AlertRow[]>([
+        alerts={loaded<AlertsFeedData>({ total: 1, rows: [
           {
             id: 'a1',
             title: 'Disk almost full',
@@ -154,7 +155,7 @@ describe('AlertsFeed empty state (#3613)', () => {
             deviceHostname: 'host-1',
             createdAt: '2026-08-17T00:00:00.000Z',
           },
-        ])}
+        ] })}
         summary={loaded(alertsSummary)}
         devices={failed<DeviceStats>()}
         showOrg={false}
@@ -212,7 +213,7 @@ describe('VulnerabilitiesCard zero-findings state (#3613)', () => {
 
 describe('FleetStatusCard failure visibility', () => {
   function renderFleet(devices: DashboardQueryState<DeviceStats>) {
-    return render(<FleetStatusCard devices={devices} offline={loaded<OfflineDevice[]>([])} />);
+    return render(<FleetStatusCard devices={devices} offline={loaded<OfflineDevice[]>([])} alerts={loaded(alertsSummary)} />);
   }
 
   it('stays visible with an explicit failure note when the device query fails', () => {

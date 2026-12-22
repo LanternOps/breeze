@@ -5,7 +5,8 @@
  * under one partner of 300 organizations, plus the patch fixture (#13852 W6a): a
  * 2,000-row patch catalog, 800,000 device_patches rows (80 per device),
  * approvals and one ring, install attempts (jobs and commands) and container
- * workloads, and one security report per device (W6b). Requires an isolated, production-class
+ * workloads, one security report per device (W6b), and VM host link groups in
+ * the ten large organizations (#14585). Requires an isolated, production-class
  * Postgres; never point it at a customer fleet. The operator runs it (O1).
  *
  * Acceptance is fixed BEFORE the run in ./device-list-query-benchmark.lib.ts.
@@ -27,7 +28,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { sql, type SQL } from 'drizzle-orm';
-import { DEVICE_LIST_SORT_KEYS, type DeviceListQueryInput } from '@breeze/shared';
+import { DEVICE_LIST_CLASS_SORT_KEYS, type DeviceListQueryInput } from '@breeze/shared';
 import { closeDb, db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../src/db';
 import { buildOrgAccessClosures, type AuthContext } from '../src/middleware/auth';
 import { cascadeDeletePartner } from '../src/services/tenantCascade';
@@ -48,6 +49,7 @@ const SOFTWARE_PER_DEVICE = 40;
 const SITES_PER_ORG = 3;
 const PATCH_CATALOG_SIZE = 2_000;
 const PATCHES_PER_DEVICE = 80;
+const GUESTS_PER_VM_HOST = 4;
 
 type Fleet = {
   partnerId: string;
@@ -329,6 +331,38 @@ export async function seedSecurityFixtures(fleet: Fleet): Promise<void> {
   await query(sql`ANALYZE device_recovery_keys`);
 }
 
+/**
+ * VM host link groups (#14585): every device of the ten large organizations is
+ * a host or one of its four guests. The hosts are the first by name, the
+ * list's default order, so its first page of 200 holds nothing but hosts.
+ */
+export async function seedLinkGroupFixtures(fleet: Fleet): Promise<void> {
+  for (const orgId of fleet.largeOrgIds) {
+    await withSystemDbAccessContext(async () => {
+      await db.execute(sql`
+        INSERT INTO device_link_groups (org_id, kind, name)
+        SELECT ${orgId}::uuid, 'vm_host', ${TAG} || '-' || g
+        FROM generate_series(0, (SELECT count(*) / ${GUESTS_PER_VM_HOST + 1} FROM devices WHERE org_id = ${orgId}) - 1) g
+      `);
+      await db.execute(sql`
+        WITH ranked AS (
+          SELECT id, row_number() OVER (ORDER BY hostname COLLATE public.natural_sort, id) - 1 AS n,
+            count(*) OVER () / ${GUESTS_PER_VM_HOST + 1} AS hosts
+          FROM devices WHERE org_id = ${orgId}
+        ), placed AS (
+          SELECT id, CASE WHEN n < hosts THEN 'host' ELSE 'guest' END AS role,
+            CASE WHEN n < hosts THEN n ELSE (n - hosts) / ${GUESTS_PER_VM_HOST} END AS g
+          FROM ranked
+        )
+        UPDATE devices d SET link_group_id = lg.id, link_group_role = placed.role
+        FROM placed JOIN device_link_groups lg ON lg.org_id = ${orgId} AND lg.name = ${TAG} || '-' || placed.g
+        WHERE d.id = placed.id
+      `);
+    }, `${TAG}.seedLinkGroups`);
+  }
+  await query(sql`ANALYZE devices`);
+}
+
 function partnerActor(fleet: Fleet): Actor {
   const { orgCondition, canAccessOrg } = buildOrgAccessClosures(fleet.orgIds);
   return {
@@ -465,6 +499,12 @@ async function runCases(fleet: Fleet): Promise<{ rows: DeviceListCaseRow[]; resu
   rows.push(row('all orgs, page 1, size 50', firstPage, `p95 <= ${T.latencyP95MsMax.allOrgsFirstPage} ms`));
   const last = await measure(() => run(partner, base({ page: lastPage })));
   rows.push(row('all orgs, last page', last, `p95 <= ${T.latencyP95MsMax.allOrgsLastPage} ms`));
+  const hostPage = base({ pageSize: 200 });
+  const hosts = (await run(partner, hostPage) as { data: Array<{ vmGuestTotal?: number | null }> }).data
+    .filter((r) => r.vmGuestTotal === GUESTS_PER_VM_HOST).length;
+  if (hosts !== 200) throw new Error(`the page of 200 should hold 200 VM hosts with their guests counted, got ${hosts}`);
+  const vmHosts = await measure(() => run(partner, hostPage));
+  rows.push(row('all orgs, page 1, size 200, all VM hosts', vmHosts, `p95 <= ${T.latencyP95MsMax.vmHostsFirstPage200} ms`));
   const software = await measure(() => run(partner, base({ filter: SOFTWARE_FILTER })));
   rows.push(row('three-condition filter (software.*)', software, `p95 <= ${T.latencyP95MsMax.filterSoftware} ms`));
   const restricted = await measure(() => run(siteUser, base({ filter: SOFTWARE_FILTER })));
@@ -522,7 +562,7 @@ async function runCases(fleet: Fleet): Promise<{ rows: DeviceListCaseRow[]; resu
     statements: allOrgs, bytes: 0, target: `equal (1 org = ${oneOrg ?? 'n/a'})` });
 
   const sortP95Ms: Record<string, number | null> = {};
-  for (const key of DEVICE_LIST_SORT_KEYS) {
+  for (const key of DEVICE_LIST_CLASS_SORT_KEYS.agent) {
     const m = await measure(() => run(partner, base({ sort: { key, dir: 'asc' } })));
     sortP95Ms[key] = p95(m);
     rows.push(row(`sort ${key} asc`, m, `p95 <= ${T.sortP95MsMax} ms`));
@@ -531,7 +571,7 @@ async function runCases(fleet: Fleet): Promise<{ rows: DeviceListCaseRow[]; resu
     rows,
     results: {
       latencyP95Ms: {
-        allOrgsFirstPage: p95(firstPage), allOrgsLastPage: p95(last), filterSoftware: p95(software),
+        allOrgsFirstPage: p95(firstPage), allOrgsLastPage: p95(last), vmHostsFirstPage200: p95(vmHosts), filterSoftware: p95(software),
         filterSiteRestricted: p95(restricted), filterCustom: p95(custom), countOnly: p95(countOnly),
         search: p95(search), concurrentFilter: p95(concurrent), softwareProjection: p95(projection),
         patchProjectionSorted: patchSorted, patchFailedFilterWithCount: patchFailed, patchRingSiteRestricted: patchRing,
@@ -557,6 +597,7 @@ async function main(): Promise<void> {
   try {
     console.log(`[${TAG}] seeding 300 orgs, 10000 devices, ${10_000 * SOFTWARE_PER_DEVICE} inventory rows, ${10_000 * PATCHES_PER_DEVICE} device_patches rows`);
     const fleet = await seedDeviceListFixture(runPartnerId);
+    await seedLinkGroupFixtures(fleet);
     fleet.ringId = await seedPatchFixtures(fleet);
     await seedSecurityFixtures(fleet);
     if (options.classes) await seedClassFixtures(fleet);

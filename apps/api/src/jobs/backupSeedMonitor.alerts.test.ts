@@ -127,3 +127,13 @@ it('does not rewind the last counted time when an older pass gets the lock last'
   await checkSeedAlerts({...series, updatedAt: now, windowSecondsSinceAdvance: 300}, new Date(+now - 10_000), true);
   expect(mocks.set).not.toHaveBeenCalled();
 });
+
+it('explains that ordinary backups continue when a later series stalls', async () => {
+  mocks.markers.clear();
+  mocks.publish.mockClear();
+  mocks.grace.mockResolvedValue(30);
+  await checkSeedAlerts({...series, laterSeries: true}, now, true);
+  expect(mocks.publish).toHaveBeenCalledWith('backup.seed_stalled', series.orgId,
+    expect.objectContaining({message: expect.stringMatching(/ordinary backups continue/i)}),
+    'backup-seed-monitor', expect.anything());
+});

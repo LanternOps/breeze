@@ -18,7 +18,6 @@ components/reports/ReportsList.tsx
 components/scripts/ScriptForm.tsx
 components/settings/AccessReviewPage.tsx
 components/settings/ContactsCard.tsx
-components/settings/InboundEmailCard.tsx
 components/settings/OrgSettingsPage.tsx
 components/settings/partnerSettings/usePartnersMeUnit.ts
 components/settings/partnerSettings/useUnsavedGuard.ts

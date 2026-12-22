@@ -335,7 +335,11 @@
       "ruleNameRequired": "Chaque règle DLP personnalisée a besoin d’un nom",
       "invalidPattern": "La règle DLP « {{ruleName}} » a un motif invalide — corrigez-le avant d’enregistrer",
       "save": "Impossible d’enregistrer la stratégie",
-      "load": "Impossible de charger la politique de l’organisation."
+      "load": "Impossible de charger la politique de l’organisation.",
+      "loadUsers": "Impossible de charger les utilisateurs de cette organisation.",
+      "limitRange": "Saisissez un nombre entier compris entre {{min}} et {{max}}.",
+      "wholeOrBlank": "Saisissez un nombre entier compris entre {{min}} et {{max}}, ou laissez le champ vide.",
+      "amountOrBlank": "Saisissez un montant compris entre {{min}} et {{max}} avec deux décimales au plus, ou laissez le champ vide pour ne fixer aucune limite."
     },
     "messages": {
       "saved": "Stratégie enregistrée"
@@ -408,7 +412,12 @@
     "matchCount_other": "{{count}} correspondance dans l’échantillon",
     "patternCompiles": "Le motif est valide — ajoutez un échantillon de test ci-dessus pour afficher les correspondances",
     "patternError": "Erreur de motif : {{error}}",
-    "savePolicy": "Enregistrer la stratégie"
+    "savePolicy": "Enregistrer la stratégie",
+    "titleFor": "Stratégie pour {{organization}}",
+    "unsavedConfirm": "Cette stratégie contient des modifications non enregistrées. Quitter et les abandonner ?",
+    "discardTitle": "Abandonner les modifications de cette stratégie ?",
+    "discardMessage": "Vos modifications n’ont pas été enregistrées. Quitter la stratégie les abandonne.",
+    "discardConfirm": "Abandonner les modifications"
   },
   "sessionsTab": {
     "toolStatus": {
@@ -537,10 +546,13 @@
   "workspaceChatPanel": {
     "errors": {
       "autoDraft": "Je ne pouvais pas faire de draft automatique à partir de cette conversation — vous pouvez remplir le ticket manuellement.",
-      "createTicket": "Impossible de créer le ticket."
+      "createTicket": "Impossible de créer le ticket.",
+      "restore": "Impossible de charger cette conversation.",
+      "restoreHint": "Ses messages sont toujours enregistrés. Réessayez pour les lire."
     },
     "createTicket": "Créer un ticket",
-    "dismiss": "Fermer"
+    "dismiss": "Fermer",
+    "conversation": "Conversation"
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",

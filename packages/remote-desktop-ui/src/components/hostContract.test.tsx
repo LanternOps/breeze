@@ -88,7 +88,7 @@ async function connect(host: RemoteDesktopHost) {
   const onError = vi.fn();
   const onDisconnect = vi.fn();
   await act(async () => {
-    render(<DesktopViewer params={params} host={host} onDisconnect={onDisconnect} onError={onError} />);
+    render(<DesktopViewer connection={{ kind: 'deepLink', params }} host={host} onDisconnect={onDisconnect} onError={onError} />);
   });
   await act(async () => {
     callbacks.onConnected();

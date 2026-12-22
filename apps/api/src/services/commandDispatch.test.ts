@@ -30,6 +30,7 @@ vi.mock('../db/schema', () => ({
     result: 'deviceCommands.result',
     deviceIncarnation: 'deviceCommands.deviceIncarnation',
     bitlockerSuspend: 'deviceCommands.bitlockerSuspend',
+    authorizationSubject: 'deviceCommands.authorizationSubject',
   },
   peripheralPolicyDeviceStates: {
     deviceId: 'peripheralPolicyDeviceStates.deviceId',
@@ -909,6 +910,23 @@ describe('command dispatch helpers', () => {
       const [, device, rows] = partitionClaimableMock.mock.calls[0]!;
       expect(device).toMatchObject({ osType: 'windows', agentVersion: '0.140.0' });
       expect(rows).toEqual([expect.objectContaining({ id: 'cmd-1', bitlockerSuspend: true })]);
+    });
+
+    it('#5137: the push claim selects the captured requester and hands it on', async () => {
+      const authorizationSubject = { v: 1, kind: 'user', userId: 'user-1', permission: { resource: 'devices', action: 'execute' } };
+      stubSingleClaimCandidate({ authorizationSubject });
+      vi.mocked(db.update).mockReturnValue({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'cmd-1' }]) }),
+        }),
+      } as any);
+
+      await claimPendingCommandForDelivery('cmd-1', new Date('2026-03-31T00:00:00Z'));
+
+      expect(selectedShapes(vi.mocked(db.select) as any)[0]).toMatchObject({
+        authorizationSubject: 'deviceCommands.authorizationSubject',
+      });
+      expect(partitionClaimableMock.mock.calls[0]![2]).toEqual([expect.objectContaining({ id: 'cmd-1', authorizationSubject })]);
     });
 
     it('the heartbeat batch claim reads os type and agent version on its device read', async () => {
