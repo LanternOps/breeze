@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   Folder,
   FolderPlus,
@@ -217,6 +217,11 @@ export default function FileManager({
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; entry: FileEntry } | null>(null);
   const [drives, setDrives] = useState<DriveInfo[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Where a Shift-click starts its range: the item clicked before in this folder.
+  const selectionAnchor = useRef<string | null>(null);
+  // What the open dialog names, and so what is sent. Taken when it opens: the
+  // list behind it can be read again while the question is being answered.
+  const [dialogItems, setDialogItems] = useState<FileEntry[]>([]);
   const directoryRequestId = useRef(0);
   const displayedDirectory = useRef({ path: initialPath, navigating: false });
 
@@ -228,6 +233,21 @@ export default function FileManager({
   // the same controller but is NOT a user cancel).
   const cancelledTransfersRef = useRef<Set<string>>(new Set());
 
+  const clearSelection = useCallback(() => {
+    selectionAnchor.current = null;
+    setSelectedItems(new Set());
+    setContextMenu(null);
+  }, []);
+
+  const toggleSelected = useCallback((path: string) => {
+    selectionAnchor.current = path;
+    setSelectedItems(prev => {
+      const next = new Set(prev);
+      if (!next.delete(path)) next.add(path);
+      return next;
+    });
+  }, []);
+
   // Fetch directory contents
   const fetchDirectory = useCallback(async (path: string, mode: 'navigate' | 'refresh' = 'navigate') => {
     const directory = displayedDirectory.current;
@@ -236,7 +256,7 @@ export default function FileManager({
     const requestId = ++directoryRequestId.current;
     directory.navigating = mode === 'navigate';
     setDirectoryLoad(mode);
-    setSelectedItems(new Set());
+    clearSelection();
 
     try {
       const params = new URLSearchParams({ path });
@@ -261,6 +281,7 @@ export default function FileManager({
       if (requestId !== directoryRequestId.current) return;
       const entriesData = Array.isArray(json.data) ? json.data : [];
       setEntries(entriesData);
+      clearSelection();
       // Prefer the path the agent actually listed: navigating into a macOS
       // Finder alias lands on the alias's target, and uploads/breadcrumbs must
       // follow it there rather than stay on the alias file.
@@ -276,13 +297,14 @@ export default function FileManager({
       onError?.(message);
       setError({ message, path });
       setEntries([]);
+      clearSelection();
     } finally {
       if (requestId === directoryRequestId.current) {
         directory.navigating = false;
         setDirectoryLoad(null);
       }
     }
-  }, [deviceId, onError]);
+  }, [deviceId, onError, clearSelection]);
 
   // Navigate to directory
   const navigateTo = useCallback((path: string) => {
@@ -304,6 +326,36 @@ export default function FileManager({
     navigateTo(initialPath);
   }, [initialPath, navigateTo]);
 
+  // The entries of the open folder, in the order shown.
+  const shownEntries = useMemo(() => [...entries].sort((a, b) => {
+    // Directories first
+    if (a.type !== b.type) {
+      return a.type === 'directory' ? -1 : 1;
+    }
+
+    let comparison = 0;
+    switch (sortBy) {
+      case 'name':
+        comparison = a.name.localeCompare(b.name);
+        break;
+      case 'size':
+        comparison = (a.size || 0) - (b.size || 0);
+        break;
+      case 'modified':
+        comparison = new Date(a.modified || 0).getTime() - new Date(b.modified || 0).getTime();
+        break;
+    }
+
+    return sortOrder === 'asc' ? comparison : -comparison;
+  }), [entries, sortBy, sortOrder]);
+
+  // What an action acts on: entries that are shown as selected, nothing else.
+  // Never read `selectedItems` for that, it can hold paths that are not shown.
+  const selectedEntries = useMemo(
+    () => (loading ? [] : shownEntries.filter(e => selectedItems.has(e.path))),
+    [loading, shownEntries, selectedItems],
+  );
+
   // Handle item click
   const handleItemClick = useCallback((entry: FileEntry, event: React.MouseEvent) => {
     if (entry.type === 'directory') {
@@ -311,39 +363,23 @@ export default function FileManager({
     } else {
       // Toggle selection
       if (event.ctrlKey || event.metaKey) {
-        setSelectedItems(prev => {
-          const newSet = new Set(prev);
-          if (newSet.has(entry.path)) {
-            newSet.delete(entry.path);
-          } else {
-            newSet.add(entry.path);
-          }
-          return newSet;
-        });
+        toggleSelected(entry.path);
       } else if (event.shiftKey) {
-        // Range selection
-        const sortedEntries = getSortedEntries();
-        const fileEntries = sortedEntries.filter(e => e.type === 'file');
+        // Range selection, from the item clicked before in this folder
+        const fileEntries = shownEntries.filter(e => e.type === 'file');
         const currentIndex = fileEntries.findIndex(e => e.path === entry.path);
-        const lastSelected = Array.from(selectedItems).pop();
-        const lastIndex = lastSelected ? fileEntries.findIndex(e => e.path === lastSelected) : 0;
-
-        const start = Math.min(currentIndex, lastIndex);
-        const end = Math.max(currentIndex, lastIndex);
-
-        const newSelection = new Set<string>();
-        for (let i = start; i <= end; i++) {
-          const entry = fileEntries[i];
-          if (entry) {
-            newSelection.add(entry.path);
-          }
-        }
-        setSelectedItems(newSelection);
+        const anchorIndex = fileEntries.findIndex(e => e.path === selectionAnchor.current);
+        const from = anchorIndex === -1 ? currentIndex : anchorIndex;
+        setSelectedItems(new Set(
+          fileEntries.slice(Math.min(currentIndex, from), Math.max(currentIndex, from) + 1).map(e => e.path),
+        ));
+        if (anchorIndex === -1) selectionAnchor.current = entry.path;
       } else {
+        selectionAnchor.current = entry.path;
         setSelectedItems(new Set([entry.path]));
       }
     }
-  }, [navigateTo, selectedItems]);
+  }, [navigateTo, shownEntries, toggleSelected]);
 
   // Initiate file download
   const initiateDownload = useCallback(async (entry: FileEntry) => {
@@ -605,33 +641,6 @@ export default function FileManager({
     setTransfers(prev => prev.filter(t => t.id !== transferId));
   }, []);
 
-  // Sort entries
-  const getSortedEntries = useCallback(() => {
-    const sorted = [...entries].sort((a, b) => {
-      // Directories first
-      if (a.type !== b.type) {
-        return a.type === 'directory' ? -1 : 1;
-      }
-
-      let comparison = 0;
-      switch (sortBy) {
-        case 'name':
-          comparison = a.name.localeCompare(b.name);
-          break;
-        case 'size':
-          comparison = (a.size || 0) - (b.size || 0);
-          break;
-        case 'modified':
-          comparison = new Date(a.modified || 0).getTime() - new Date(b.modified || 0).getTime();
-          break;
-      }
-
-      return sortOrder === 'asc' ? comparison : -comparison;
-    });
-
-    return sorted;
-  }, [entries, sortBy, sortOrder]);
-
   // Toggle sort
   const toggleSort = useCallback((column: 'name' | 'size' | 'modified') => {
     if (sortBy === column) {
@@ -644,11 +653,10 @@ export default function FileManager({
 
   // Download selected files
   const downloadSelected = useCallback(() => {
-    const selectedEntries = entries.filter(e => selectedItems.has(e.path) && e.type === 'file');
     for (const entry of selectedEntries) {
-      initiateDownload(entry);
+      if (entry.type === 'file') initiateDownload(entry);
     }
-  }, [entries, selectedItems, initiateDownload]);
+  }, [selectedEntries, initiateDownload]);
 
   // Add activity log entry
   const addActivity = useCallback((action: FileActivity['action'], paths: string[], result: FileActivity['result'], error?: string) => {
@@ -666,7 +674,7 @@ export default function FileManager({
   const handleCopyTo = useCallback(async (destPath: string) => {
     setShowFolderPicker(false);
     setOperationLoading(true);
-    const selectedPaths = Array.from(selectedItems);
+    const selectedPaths = dialogItems.map(item => item.path);
     try {
       const items = selectedPaths.map(sourcePath => ({
         sourcePath,
@@ -676,19 +684,18 @@ export default function FileManager({
       const { result, summary } = summarizeBulkResults(response.results);
       addActivity('copy', selectedPaths, result, summary);
       refreshDirectory(currentPath);
-      setSelectedItems(new Set());
     } catch (err) {
       addActivity('copy', selectedPaths, 'failure', err instanceof Error ? err.message : t('fileManager.errors.copy'));
     } finally {
       setOperationLoading(false);
     }
-  }, [deviceId, selectedItems, currentPath, refreshDirectory, addActivity]);
+  }, [deviceId, dialogItems, currentPath, refreshDirectory, addActivity]);
 
   // Handle move to destination
   const handleMoveTo = useCallback(async (destPath: string) => {
     setShowFolderPicker(false);
     setOperationLoading(true);
-    const selectedPaths = Array.from(selectedItems);
+    const selectedPaths = dialogItems.map(item => item.path);
     try {
       const items = selectedPaths.map(sourcePath => ({
         sourcePath,
@@ -698,31 +705,29 @@ export default function FileManager({
       const { result, summary } = summarizeBulkResults(response.results);
       addActivity('move', selectedPaths, result, summary);
       refreshDirectory(currentPath);
-      setSelectedItems(new Set());
     } catch (err) {
       addActivity('move', selectedPaths, 'failure', err instanceof Error ? err.message : t('fileManager.errors.move'));
     } finally {
       setOperationLoading(false);
     }
-  }, [deviceId, selectedItems, currentPath, refreshDirectory, addActivity]);
+  }, [deviceId, dialogItems, currentPath, refreshDirectory, addActivity]);
 
   // Handle delete confirmation
   const handleDelete = useCallback(async (permanent: boolean) => {
     setShowDeleteConfirm(false);
     setOperationLoading(true);
-    const selectedPaths = Array.from(selectedItems);
+    const selectedPaths = dialogItems.map(item => item.path);
     try {
       const response = await deleteFiles(deviceId, selectedPaths, permanent);
       const { result, summary } = summarizeBulkResults(response.results);
       addActivity('delete', selectedPaths, result, summary);
       refreshDirectory(currentPath);
-      setSelectedItems(new Set());
     } catch (err) {
       addActivity('delete', selectedPaths, 'failure', err instanceof Error ? err.message : t('fileManager.errors.delete'));
     } finally {
       setOperationLoading(false);
     }
-  }, [deviceId, selectedItems, currentPath, refreshDirectory, addActivity]);
+  }, [deviceId, dialogItems, currentPath, refreshDirectory, addActivity]);
 
   // Create a folder in the current directory
   const handleCreateFolder = useCallback(async (name: string) => {
@@ -773,32 +778,41 @@ export default function FileManager({
     return () => document.removeEventListener('click', handleClick);
   }, []);
 
+  const openFolderPicker = useCallback((mode: 'copy' | 'move', items: FileEntry[]) => {
+    setDialogItems(items);
+    setFolderPickerMode(mode);
+    setShowFolderPicker(true);
+  }, []);
+
+  const openDeleteConfirm = useCallback((items: FileEntry[]) => {
+    setDialogItems(items);
+    setShowDeleteConfirm(true);
+  }, []);
+
   // Context menu actions
   const contextCopyTo = useCallback(() => {
     if (contextMenu) {
       setSelectedItems(new Set([contextMenu.entry.path]));
-      setFolderPickerMode('copy');
-      setShowFolderPicker(true);
+      openFolderPicker('copy', [contextMenu.entry]);
       setContextMenu(null);
     }
-  }, [contextMenu]);
+  }, [contextMenu, openFolderPicker]);
 
   const contextMoveTo = useCallback(() => {
     if (contextMenu) {
       setSelectedItems(new Set([contextMenu.entry.path]));
-      setFolderPickerMode('move');
-      setShowFolderPicker(true);
+      openFolderPicker('move', [contextMenu.entry]);
       setContextMenu(null);
     }
-  }, [contextMenu]);
+  }, [contextMenu, openFolderPicker]);
 
   const contextDelete = useCallback(() => {
     if (contextMenu) {
       setSelectedItems(new Set([contextMenu.entry.path]));
-      setShowDeleteConfirm(true);
+      openDeleteConfirm([contextMenu.entry]);
       setContextMenu(null);
     }
-  }, [contextMenu]);
+  }, [contextMenu, openDeleteConfirm]);
 
   // Initial load
   useEffect(() => {
@@ -847,12 +861,12 @@ export default function FileManager({
             onChange={(e) => e.target.files && handleUpload(e.target.files)}
           />
 
-          {selectedItems.size > 0 && (
+          {selectedEntries.length > 0 && (
             <>
-              <span className="text-xs text-muted-foreground">{t('fileManager.selectedCount', { count: selectedItems.size })}</span>
+              <span className="text-xs text-muted-foreground">{t('fileManager.selectedCount', { count: selectedEntries.length })}</span>
               <button
                 type="button"
-                onClick={() => { setFolderPickerMode('copy'); setShowFolderPicker(true); }}
+                onClick={() => openFolderPicker('copy', selectedEntries)}
                 disabled={operationLoading}
                 className="flex h-8 items-center gap-1.5 rounded-md border px-3 text-sm font-medium hover:bg-muted disabled:opacity-50"
               >
@@ -861,7 +875,7 @@ export default function FileManager({
               </button>
               <button
                 type="button"
-                onClick={() => { setFolderPickerMode('move'); setShowFolderPicker(true); }}
+                onClick={() => openFolderPicker('move', selectedEntries)}
                 disabled={operationLoading}
                 className="flex h-8 items-center gap-1.5 rounded-md border px-3 text-sm font-medium hover:bg-muted disabled:opacity-50"
               >
@@ -870,7 +884,7 @@ export default function FileManager({
               </button>
               <button
                 type="button"
-                onClick={() => setShowDeleteConfirm(true)}
+                onClick={() => openDeleteConfirm(selectedEntries)}
                 disabled={operationLoading}
                 className="flex h-8 items-center gap-1.5 rounded-md border border-red-600/30 px-3 text-sm font-medium text-red-400 hover:bg-red-600/10 disabled:opacity-50"
               >
@@ -1104,20 +1118,16 @@ export default function FileManager({
             <thead className="bg-muted/40 sticky top-0">
               <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 <th className="px-4 py-3 w-8">
-                  {entries.length > 0 && (
+                  {!loading && entries.length > 0 && (
                     <div
                       className="cursor-pointer"
                       onClick={() => {
-                        const allPaths = getSortedEntries().map(e => e.path);
-                        setSelectedItems(prev => {
-                          if (prev.size === allPaths.length) {
-                            return new Set();
-                          }
-                          return new Set(allPaths);
-                        });
+                        const allSelected = selectedEntries.length === shownEntries.length;
+                        selectionAnchor.current = null;
+                        setSelectedItems(new Set(allSelected ? [] : shownEntries.map(e => e.path)));
                       }}
                     >
-                      {selectedItems.size > 0 && selectedItems.size === entries.length ? (
+                      {selectedEntries.length === shownEntries.length ? (
                         <CheckSquare className="w-4 h-4 text-blue-400" />
                       ) : (
                         <Square className="w-4 h-4 text-gray-500" />
@@ -1178,14 +1188,14 @@ export default function FileManager({
                     </div>
                   </td>
                 </tr>
-              ) : getSortedEntries().length === 0 ? (
+              ) : shownEntries.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="px-4 py-8 text-center text-sm text-muted-foreground">
                     {t('fileManager.emptyDirectory')}
                   </td>
                 </tr>
               ) : (
-                getSortedEntries().map((entry) => {
+                shownEntries.map((entry) => {
                   const FileIcon = entry.type === 'directory' ? Folder : getFileIcon(entry.name);
                   const isSelected = selectedItems.has(entry.path);
 
@@ -1206,15 +1216,7 @@ export default function FileManager({
                             className="cursor-pointer"
                             onClick={(e) => {
                               e.stopPropagation();
-                              setSelectedItems(prev => {
-                                const newSet = new Set(prev);
-                                if (newSet.has(entry.path)) {
-                                  newSet.delete(entry.path);
-                                } else {
-                                  newSet.add(entry.path);
-                                }
-                                return newSet;
-                              });
+                              toggleSelected(entry.path);
                             }}
                           >
                             {isSelected ? (
@@ -1411,12 +1413,13 @@ export default function FileManager({
         title={folderPickerMode === 'copy' ? t('fileManager.copyTo') : t('fileManager.moveTo')}
         deviceId={deviceId}
         initialPath={currentPath}
+        itemNames={dialogItems.map(item => item.name)}
         onSelect={folderPickerMode === 'copy' ? handleCopyTo : handleMoveTo}
         onClose={() => setShowFolderPicker(false)}
       />
       <DeleteConfirmDialog
         open={showDeleteConfirm}
-        items={entries.filter(e => selectedItems.has(e.path)).map(e => ({ name: e.name, path: e.path, size: e.size, type: e.type }))}
+        items={dialogItems.map(e => ({ name: e.name, path: e.path, size: e.size, type: e.type }))}
         onConfirm={handleDelete}
         onClose={() => setShowDeleteConfirm(false)}
       />

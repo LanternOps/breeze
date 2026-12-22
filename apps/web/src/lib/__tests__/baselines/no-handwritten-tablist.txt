@@ -6,7 +6,6 @@ components/analytics/AnalyticsPage.tsx
 components/auth/AuthPage.tsx
 components/billing/shared/DocumentWorkspace.tsx
 components/devices/networkIsolation/BreakGlassCodePopover.tsx
-components/flows/FlowDetailPage.tsx
 components/flows/editor/FlowEditorPage.tsx
 components/integrations/AccountingMappingWorkbench.tsx
 components/monitoring/MonitorEditor.tsx
