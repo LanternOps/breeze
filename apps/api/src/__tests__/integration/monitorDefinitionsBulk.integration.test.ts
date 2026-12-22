@@ -35,6 +35,7 @@ import type { MonitorBulkResult } from '../../routes/monitorDefinitionsBulk';
 import { createAccessToken } from '../../services/jwt';
 import { clearPermissionCache } from '../../services/permissions';
 import { SITE_CEILING_WRITE_DENIED_MESSAGE } from '../../services/siteCeilingAccess';
+import { failItemAtCommit, holdItemMidway } from './helpers/bulkAuditTiming';
 
 const ALERTS_READ_WRITE = [{ resource: 'alerts', action: 'read' }, { resource: 'alerts', action: 'write' }];
 
@@ -309,6 +310,51 @@ describe('POST /monitor-definitions/bulk on real Postgres', () => {
         { action: 'monitor.delete', resourceId: a, orgId: f.orgA, details: { batchId: body.batchId } },
         { action: 'monitor.delete', resourceId: p1Wide, orgId: null, details: { batchId: body.batchId } },
       ].sort((x, y) => x.resourceId.localeCompare(y.resourceId)));
+  });
+
+  it('#14729: while a later monitor is still running, the earlier committed monitor already has its audit row; the refused and the failed one get none', async () => {
+    const f = await seedTenancy();
+    const { a, b, c } = f.monitors;
+
+    let auditedWhileHeld: unknown[] = [];
+    const body = await holdItemMidway(
+      { table: 'monitor_definitions', event: 'UPDATE', blockedId: b },
+      () => bulk(f.p1.token, { action: 'disable', ids: [a, c, b] }),
+      async () => {
+        // Read once, no polling: the audit is written before the next monitor starts.
+        auditedWhileHeld = (await getTestDb()
+          .select({ action: auditLogs.action, resourceId: auditLogs.resourceId })
+          .from(auditLogs)
+          .where(inArray(auditLogs.resourceId, [a, b, c])));
+      },
+    );
+
+    expect(auditedWhileHeld).toEqual([{ action: 'monitor.update', resourceId: a }]);
+    expect(body.results).toEqual([
+      { id: a, outcome: 'succeeded' },
+      { id: c, outcome: 'skipped', code: 'NOT_FOUND' },
+      { id: b, outcome: 'failed' },
+    ]);
+    expect(Object.fromEntries(await stored([a, b]))).toEqual({ [a]: false, [b]: true });
+    const after = await auditRowsFor([a, b, c], 1);
+    expect(after.map((row) => [row.action, row.resourceId, (row.details as { batchId?: string }).batchId]))
+      .toEqual([['monitor.update', a, body.batchId]]);
+  });
+
+  it('#14729: a monitor whose transaction fails at commit writes no success audit', async () => {
+    const f = await seedTenancy();
+    const { a, b } = f.monitors;
+
+    const body = await failItemAtCommit(
+      { table: 'monitor_definitions', event: 'UPDATE', failingId: a },
+      () => bulk(f.p1.token, { action: 'disable', ids: [a, b] }),
+    );
+
+    expect(body.results).toEqual([{ id: a, outcome: 'failed' }, { id: b, outcome: 'succeeded' }]);
+    expect(Object.fromEntries(await stored([a, b]))).toEqual({ [a]: true, [b]: false });
+    // b's audit was written after a's would have been; once it is there, none for a.
+    const rows = await auditRowsFor([a, b], 1);
+    expect(rows.map((row) => row.resourceId)).toEqual([b]);
   });
 
   it('without alerts.write, or without an MFA session, the real middleware refuses and nothing changes', async () => {

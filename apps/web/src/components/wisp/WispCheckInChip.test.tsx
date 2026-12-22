@@ -73,7 +73,26 @@ describe('WispCheckInChip', () => {
     for (const r of rows) expect(r.textContent).not.toContain('check back at');
   });
 
-  it('#11675: the tooltip is the label written for the technician, never the instruction Wisp wrote for itself', () => {
+  it('says what it is about when Wisp gave it a label, and until when', () => {
+    const due = at(23, 30);
+    render(
+      <WispCheckInChip
+        checkIns={[
+          { ...checkIn('c1', 'scheduled', due), label: 'Reboot the x-ray workstation' },
+          { ...checkIn('c2', 'scheduled', due), label: 'HL-PARTNER-MBP back online', trigger: { kind: 'device_online', subjectId: '00000000-0000-4000-8000-000000000b01' } },
+        ]}
+        onCancel={vi.fn()}
+      />,
+    );
+    expect(screen.getAllByTestId('wisp-check-in-chip').map((r) => r.textContent)).toEqual([
+      `Reboot the x-ray workstation · ${localTime(due)}`,
+      `HL-PARTNER-MBP back online · gives up ${localTime(due)}`,
+    ]);
+    // Two chips, two different buttons to a screen reader.
+    expect(screen.getByRole('button', { name: 'Cancel check-in: HL-PARTNER-MBP back online' })).toBeInTheDocument();
+  });
+
+  it('#11675: the tooltip explains the timer in words, and the instruction Wisp wrote for itself never shows', () => {
     const due = at(23, 30);
     render(
       <WispCheckInChip
@@ -82,8 +101,9 @@ describe('WispCheckInChip', () => {
       />,
     );
     const [labelled, bare] = screen.getAllByTestId('wisp-check-in-chip');
-    expect(labelled.getAttribute('title')).toBe('Re-check FS01 disk space');
-    expect(bare.getAttribute('title')).toBeNull();
+    expect(labelled.getAttribute('title')).toBe(`Wisp will check back at ${localTime(due)}`);
+    expect(bare.getAttribute('title')).toBe(`Wisp will check back at ${localTime(due)}`);
+    expect(document.body.innerHTML).not.toContain(checkIn('c1', 'scheduled', due).instruction);
   });
 
   it('renders nothing for none', () => {

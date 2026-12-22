@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   stopRemovalRuns: vi.fn(),
   listRemovalRuns: vi.fn(),
   writeRouteAudit: vi.fn(),
+  summarizeRemovals: vi.fn(),
 }));
 
 vi.mock('../db', () => ({
@@ -36,6 +37,8 @@ vi.mock('../middleware/auth', () => ({
       canAccessOrg: (orgId: string) => orgId === ORG,
       orgCondition: () => undefined,
       token: { mfa: true },
+      ...(c.req.header('x-auth-sites') !== undefined ? { allowedSiteIds: c.req.header('x-auth-sites')!.split(',') } : {}),
+      ...(c.req.header('x-auth-devices') !== undefined ? { allowedDeviceIds: c.req.header('x-auth-devices')!.split(',') } : {}),
     });
     return next();
   }),
@@ -65,6 +68,8 @@ vi.mock('../services/softwareRemoval/stop', () => ({
   stopRemovalRuns: mocks.stopRemovalRuns,
   listRemovalRuns: mocks.listRemovalRuns,
 }));
+
+vi.mock('../services/softwareRemoval/summary', () => ({ summarizeRemovals: mocks.summarizeRemovals }));
 
 import { softwareInventoryRemovalRoutes } from './softwareInventoryRemoval';
 
@@ -118,8 +123,15 @@ describe('software inventory removal routes', () => {
     });
 
     it('rejects unknown keys', async () => {
-      const res = await post(app, '/remove/preview', { name: 'Example App', deviceIds: [DEVICE_1] });
+      const res = await post(app, '/remove/preview', { name: 'Example App', extra: 1 });
       expect(res.status).toBe(400);
+    });
+
+    it('hands a device selection to the preview (#14757)', async () => {
+      mocks.buildRemovalPreview.mockResolvedValue({ orgs: [], totalDevices: 0, capped: false, selection: { skipped: {}, dropped: 1 } });
+      const res = await post(app, '/remove/preview', { name: 'Example App', deviceIds: [DEVICE_1] });
+      expect(res.status).toBe(200);
+      expect(mocks.buildRemovalPreview).toHaveBeenCalledWith(expect.objectContaining({ deviceIds: [DEVICE_1] }));
     });
   });
 
@@ -257,6 +269,55 @@ describe('software inventory removal routes', () => {
       const denied = await app.request(`/software-inventory/removals?name=x`, { headers: { 'x-deny': 'devices.read' } });
       expect(denied.status).toBe(403);
     });
+  });
+});
+
+describe('POST /removals/summary (#8959 W3b)', () => {
+  let app: Hono;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    app = new Hono();
+    app.route('/software-inventory', softwareInventoryRemovalRoutes);
+  });
+
+  it('takes devices.read, no MFA, and returns the summary per title for the caller\'s sites', async () => {
+    const summary = { key: { activeRunIds: [RUN_1], counts: { queued: 2 }, keepRemoving: false, recentFailures: 0 } };
+    mocks.summarizeRemovals.mockResolvedValue(summary);
+    const titles = [{ name: 'Example App', vendor: 'Example' }, { name: 'Other App' }];
+    const res = await post(app, '/removals/summary', { orgId: ORG, titles }, { 'x-no-mfa': 'true', 'x-sites': 'site-1' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: summary, keepRemovingAllowed: true });
+    expect(mocks.summarizeRemovals).toHaveBeenCalledWith(expect.objectContaining({
+      orgId: ORG, titles, allowedSiteIds: ['site-1'],
+    }));
+    const denied = await post(app, '/removals/summary', { titles }, { 'x-deny': 'devices.read' });
+    expect(denied.status).toBe(403);
+  });
+
+  it('says whether the caller may change keep removing: not when limited to sites or to exact devices', async () => {
+    mocks.summarizeRemovals.mockResolvedValue({});
+    const titles = [{ name: 'Example App' }];
+    const open = await post(app, '/removals/summary', { orgId: ORG, titles });
+    expect(await open.json()).toMatchObject({ keepRemovingAllowed: true });
+    const sites = await post(app, '/removals/summary', { orgId: ORG, titles }, { 'x-auth-sites': 'site-1', 'x-sites': 'site-1' });
+    expect(await sites.json()).toMatchObject({ keepRemovingAllowed: false });
+    const devices = await post(app, '/removals/summary', { orgId: ORG, titles }, { 'x-auth-devices': DEVICE_1 });
+    expect(await devices.json()).toMatchObject({ keepRemovingAllowed: false });
+  });
+
+  it('an organization the caller cannot reach is 403', async () => {
+    const res = await post(app, '/removals/summary', { orgId: OTHER_ORG, titles: [{ name: 'Example App' }] });
+    expect(res.status).toBe(403);
+    expect(mocks.summarizeRemovals).not.toHaveBeenCalled();
+  });
+
+  it('takes 1 to 200 titles', async () => {
+    mocks.summarizeRemovals.mockResolvedValue({});
+    const many = Array.from({ length: 201 }, (_, i) => ({ name: `App ${i}` }));
+    expect((await post(app, '/removals/summary', { titles: many })).status).toBe(400);
+    expect((await post(app, '/removals/summary', { titles: [] })).status).toBe(400);
+    expect((await post(app, '/removals/summary', { titles: many.slice(0, 200) })).status).toBe(200);
   });
 });
 

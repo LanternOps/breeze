@@ -41,6 +41,7 @@ import { useFilterPreview } from "../../hooks/useFilterPreview";
 import { GroupOwnerScopeField } from "./GroupOwnerScopeField";
 import { membershipBatches } from "./bulkGroupMembership";
 import { legacyRulesToFilterConditions } from "./filterMigration";
+import { deviceLabel } from "./linkGroupSelection";
 import { deviceOsType, type DeviceGroupRule } from "./deviceGroupMatching";
 import {
   usePartnerGroupCapabilities,
@@ -82,6 +83,7 @@ export interface DeviceGroupFormGroup {
 export interface DeviceGroupFormDevice {
   id: string;
   hostname?: string;
+  displayName?: string | null;
   osType?: string;
   os?: string;
   siteId?: string;
@@ -426,6 +428,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
     if (!query) return devices;
     return devices.filter((device) =>
       String(device.hostname ?? "").toLowerCase().includes(query) ||
+      String(device.displayName ?? "").toLowerCase().includes(query) ||
       Boolean(device.tags?.some((tag) => String(tag ?? "").toLowerCase().includes(query))));
   }, [assignmentQuery, devices]);
 
@@ -588,6 +591,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
       }
       if (confirmReviewChange) payload.confirmReviewChange = confirmReviewChange;
 
+      const createdMessage = t("deviceGroupsPage.groupCreated", { name: trimmedName });
       const saved = await runAction<{ data?: DeviceGroupFormGroup }>({
         request: () => fetchWithAuth(isEdit ? `/device-groups/${group!.id}` : "/device-groups", {
           // The update route is PATCH /:id (#3554); create is POST.
@@ -595,6 +599,9 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
           body: JSON.stringify(payload),
         }),
         errorFallback,
+        // A create that carries every device confirms here; one with later
+        // batches confirms after them, so a partial create gets one message.
+        ...(!isEdit && laterDeviceIds.length === 0 ? { successMessage: createdMessage } : {}),
         // The review-change dialog explains this answer.
         suppressErrorToast: (status, code, body) =>
           status === 409 && code === REVIEW_CHANGE_CONFIRMATION_REQUIRED && readReviewChanges(body) !== null,
@@ -613,6 +620,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
         try {
           if (!createdId) throw new Error("The created group came back without an id");
           await addMembers(createdId, laterDeviceIds, { quiet: true, onBatchAdded: (count) => { added += count; } });
+          showToast({ type: "success", message: createdMessage });
         } catch (batchErr) {
           onChanged?.();
           if (batchErr instanceof ActionError && batchErr.status === 401) return;
@@ -865,8 +873,9 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
                         className="h-4 w-4 rounded border-muted text-primary focus:ring-primary"
                       />
                       <div className="flex-1">
-                        <p className="text-sm font-medium text-foreground">{device.hostname}</p>
+                        <p className="text-sm font-medium text-foreground">{deviceLabel({ hostname: device.hostname ?? "", displayName: device.displayName })}</p>
                         <p className="text-xs text-muted-foreground">
+                          {device.displayName && device.hostname && device.displayName !== device.hostname ? `${device.hostname} · ` : ""}
                           {osLabel(device)} ·{" "}
                           {device.siteName ?? (device.siteId ? (siteNameById.get(device.siteId) ?? "") : "")}
                         </p>

@@ -228,7 +228,8 @@ describe('POST /devices/query: the work of a patch sort and a patch filter', () 
     for (const key of ['patch.attention', 'patch.pending', 'patch.critical', 'patch.os', 'patch.thirdParty', 'patch.staleImages',
       'patch.lastScannedAt', 'patch.lastInstalledAt', 'patch.lastActivity']) {
       const { page } = await listPlans(f, { sort: { key, dir: 'desc' } });
-      misses.push(...over(`${key} patch rows`, rowsRead(page, 'device_patches'), (DEVICES + 3) * ROWS_PER_DEVICE + PAGE_ROWS));
+      // The page's `installable` (#14586) reads its devices' pending rows once more.
+      misses.push(...over(`${key} patch rows`, rowsRead(page, 'device_patches'), (DEVICES + 3) * ROWS_PER_DEVICE + PAGE_ROWS + PAGE_PENDING));
       misses.push(...over(`${key} aggregates`, aggregateRuns(page), DEVICES / 2));
     }
     expect(misses).toEqual([]);

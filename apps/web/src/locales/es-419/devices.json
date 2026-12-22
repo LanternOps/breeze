@@ -426,10 +426,6 @@
       "notOnline": "El dispositivo no está en línea",
       "unknown": "El dispositivo aún no ha sido probado"
     },
-    "gateHint": {
-      "liveSessionOnly": "{{reason}} — la Terminal remota necesita un agente conectado. Los comandos en cola se ejecutan al reconectar.",
-      "allCommands": "{{reason}} — no tiene un agente que ejecute comandos."
-    },
     "confirm": {
       "reboot": {
         "title": "Reiniciar dispositivo",
@@ -1387,11 +1383,18 @@
     "put": "PUT",
     "post": "POST",
     "failedToSaveDeviceGroup": "No se pudo guardar el grupo de dispositivos",
+    "groupCreated": "Grupo \"{{name}}\" creado",
     "failedToDeleteGroup": "No se pudo eliminar el grupo",
+    "groupDeleted": "Grupo \"{{name}}\" eliminado",
     "billedByContracts": "Este grupo se factura mediante {{count}} contrato(s): {{names}}. Primero elimina esas líneas de contrato.",
     "billedByContractsCount": "Este grupo se factura mediante {{count}} contrato(s). Primero elimina esas líneas de contrato.",
     "quotedByQuotes": "Este grupo tiene precio en {{count}} cotización(es) abierta(s): {{names}}. Elimina primero esas líneas de cotización.",
     "quotedByQuotesCount": "Este grupo tiene precio en {{count}} cotización(es) abierta(s). Elimina primero esas líneas de cotización.",
+    "reportsUsingGroup": "{{count}} informe(s) usan este grupo:",
+    "reportSeriesUsingGroup": "{{count}} serie(s) de informes usan este grupo:",
+    "reportUsageMore": "y {{count}} más",
+    "reportUsageNextRun": "Aún puede eliminarlo. Cada uno fallará en su próxima ejecución hasta que se elija otro grupo.",
+    "reportUsageUnavailable": "No se pudo comprobar qué informes usan este grupo.",
     "failedToRunScriptOnGroups": "No se pudo ejecutar el script en grupos",
     "bulkScriptMembershipFailed": "No se pudieron cargar los dispositivos del grupo {{group}}",
     "bulkScriptNoDevices": "Los grupos seleccionados no tienen dispositivos en los que pueda ejecutar un script.",
@@ -1438,7 +1441,7 @@
     "devicesMatchingTheseConditionsWillAutomatically": "Los dispositivos que cumplan estas condiciones se unirán automáticamente al grupo.",
     "manualDeviceAssignment": "Asignación manual de dispositivos",
     "selectDevicesThatShouldBelongTo": "Seleccione los dispositivos que deberían pertenecer a este grupo.",
-    "searchDevicesByHostnameOrTag": "Buscar dispositivos por nombre de host o etiqueta",
+    "searchDevicesByHostnameOrTag": "Buscar dispositivos por nombre, nombre de host o etiqueta",
     "noDevicesMatchYourSearch": "Ningún dispositivo coincide con su búsqueda.",
     "cancel": "Cancelar",
     "creating": "Creando...",
@@ -2831,7 +2834,7 @@
       "deviceOnline": "{{hostname}} ya está en línea.",
       "inventoryRefreshRequested": "Se solicitó la actualización del inventario de {{hostname}}. Datos actualizados en 1–2 minutos.",
       "maintenanceOff": "Mantenimiento desactivado",
-      "maintenanceOn": "Mantenimiento activado",
+      "maintenanceOn": "Mantenimiento iniciado",
       "multibootLinked": "Se vincularon {{count}} dispositivos como perfiles de arranque múltiple.",
       "networkSkipped_one": "1 dispositivo de red omitido — esta acción solo aplica a dispositivos con agente.",
       "networkSkipped_other": "{{count}} dispositivos de red omitidos — esta acción solo aplica a dispositivos con agente.",
@@ -3296,8 +3299,8 @@
     "title": "Permisos macOS"
   },
   "maintenanceModeDialog": {
-    "title": "Activar el modo de mantenimiento",
-    "titleMany": "Activar el modo de mantenimiento en {{deviceCount}} dispositivos",
+    "title": "Iniciar mantenimiento",
+    "titleMany": "Iniciar mantenimiento en {{deviceCount}} dispositivos",
     "description": "Registra una ventana de mantenimiento en {{hostname}} y deja constancia de quién la inició. Las alertas, el monitoreo, los parches, los scripts y los reinicios continúan con normalidad.",
     "descriptionMany": "Registra una ventana de mantenimiento en los dispositivos seleccionados y deja constancia de quién la inició. Las alertas, el monitoreo, los parches, los scripts y los reinicios continúan con normalidad.",
     "reasonLabel": "Motivo",
@@ -5287,6 +5290,8 @@
       "failing": "La última ejecución no finalizó. Vea abajo qué hacer.",
       "notSupported": "La herramienta del fabricante no admite este modelo.",
       "notManaged": "Ninguna política programa aquí las actualizaciones del fabricante. Aun así, puede ejecutarlas a demanda.",
+      "notManagedRestartNever": "La política asignada no ejecuta las actualizaciones de {{vendor}} porque está configurada en No reiniciar nunca.",
+      "notManagedWindowTooShort": "La política asignada no ejecuta las actualizaciones de {{vendor}} porque su ventana dura menos de {{hours}} horas.",
       "notOffered": "Las actualizaciones del fabricante no están disponibles en este dispositivo por ahora.",
       "waitingForReboot": "Las actualizaciones están instaladas y surten efecto después del próximo reinicio.",
       "rebootOverdue": "Un reinicio lleva esperando más de tres días."
@@ -5688,7 +5693,7 @@
       "sendMessage": "Enviar mensaje",
       "runScript": "Ejecutar script",
       "deploySoftware": "Implementar software",
-      "maintenanceOn": "Activar mantenimiento",
+      "maintenanceOn": "Iniciar mantenimiento",
       "maintenanceOff": "Finalizar mantenimiento",
       "moveSite": "Mover a sitio",
       "addToGroup": "Agregar al grupo",
@@ -5737,7 +5742,8 @@
         "admissionState": "El estado de revisión no permite esta acción: {{formatted}}",
         "lockMacos": "Bloquear no es compatible con macOS: {{formatted}}",
         "lockOsNotSupported": "Bloquear no es compatible con este dispositivo: {{formatted}}",
-        "lockAgentUpgrade": "Agente anterior a {{version}}: {{formatted}}"
+        "lockAgentUpgrade": "Agente anterior a {{version}}: {{formatted}}",
+        "noApprovedPatches": "No hay parches aprobados para instalar: {{formatted}}"
       },
       "devices": "Dispositivos que abarca esta decisión",
       "deviceReported": "Seleccionados por {{fields}}, valores que los dispositivos informan sobre sí mismos.",

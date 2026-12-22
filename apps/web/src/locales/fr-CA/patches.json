@@ -2,6 +2,7 @@
   "patchApprovalModal": {
     "title": "Examiner le correctif",
     "unapproveTitle": "Retirer l'approbation du correctif",
+    "unapproveSummary": "Cette action retire l'approbation de ce correctif. Il ne sera plus déployé tant qu'il n'est pas approuvé de nouveau.",
     "close": "Fermer",
     "cancel": "Annuler",
     "deferUntil": "Reporter jusqu’au",
@@ -807,6 +808,7 @@
     },
     "toasts": {
       "repairQueued": "Réinstallation mise en file d'attente. L'appareil signalera le résultat.",
+      "latestQueued": "Dernière version mise en file d'attente. L'appareil signalera le résultat.",
       "recheckQueued": "Revérification mise en file d'attente. L'appareil signalera le résultat.",
       "dismissed": "Ignorée."
     },

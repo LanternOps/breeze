@@ -68,6 +68,8 @@ import { isAgentConnected, writeCommandToLocalSocket } from '../routes/agentWs';
 import { probeAgentPresence, readAgentPresence } from './agentPresence';
 import { hasDbAccessContext } from '../db';
 import { createInstrumentedQueue } from './bullmqQueue';
+import { AGENT_RELAY_OUTCOMES_METRIC } from './agentRelayMetrics';
+import { metricsRegistry } from './metricsRegistry';
 import { breezeRole } from '../config/env';
 
 // A GET answer that a relay consumer would have stored for whichever relay id the key names.
@@ -497,7 +499,27 @@ describe('dispatchCommandToAgent facade', () => {
       expect(fakeQueue.add).toHaveBeenCalledTimes(1);
     });
 
-    // Passes on main's source too: with no turn open, a send is the two calls it was there.
+    it('a follow-up whose turn runs out during the wait for its delivery record is not written either (#14621)', async () => {
+      let recorded!: () => void;
+      const wrote: string[] = [];
+      vi.mocked(writeCommandToLocalSocket).mockImplementationOnce(async (_agentId, command, stillWanted) => {
+        await new Promise<void>((resolve) => { recorded = resolve; });
+        if (!stillWanted!()) return 'withdrawn';
+        wrote.push(command.id);
+        return 'written';
+      });
+      const turn = openTurn();
+      await vi.advanceTimersByTimeAsync(FOLLOW_UP_TURN_MS - 100);
+      turn.release();
+      await settle();
+      await vi.advanceTimersByTimeAsync(200);
+      recorded();
+      await settle();
+      expect(turn.answer()).toEqual({ status: 'expired' });
+      expect(wrote).toEqual([]);
+    });
+
+    // With no turn open, a send is these two calls and nothing else.
     it('with no turn open a local send is the same two calls as before: no timer, no Redis, no lease read', async () => {
       const timers = vi.spyOn(globalThis, 'setTimeout');
       const answer = dispatchCommandToAgent('agent-1', LATER);
@@ -505,7 +527,7 @@ describe('dispatchCommandToAgent facade', () => {
       expect(breezeRole).toHaveBeenCalledTimes(1);
       await expect(answer).resolves.toEqual({ status: 'sent', via: 'local' });
       expect(vi.mocked(isAgentConnected).mock.calls).toEqual([['agent-1']]);
-      expect(vi.mocked(writeCommandToLocalSocket).mock.calls).toEqual([['agent-1', LATER]]);
+      expect(vi.mocked(writeCommandToLocalSocket).mock.calls).toEqual([['agent-1', LATER, expect.any(Function)]]);
       expect(timers).not.toHaveBeenCalled();
       expect(readAgentPresence).not.toHaveBeenCalled();
       for (const command of Object.values(redisMock)) expect(command).not.toHaveBeenCalled();
@@ -513,9 +535,55 @@ describe('dispatchCommandToAgent facade', () => {
     });
   });
 
+  it('local socket + no delivery record → nothing was sent, so the caller releases its claim (#14621)', async () => {
+    vi.mocked(isAgentConnected).mockReturnValue(true);
+    vi.mocked(writeCommandToLocalSocket).mockResolvedValue('not_recorded');
+
+    const outcome = await dispatchCommandToAgent('agent-1', command);
+    expect(outcome).toMatchObject({ status: 'infrastructure_error' });
+    expect(dispatchDisposition(outcome)).toBe('not_delivered');
+    expect(fakeQueue.add).not.toHaveBeenCalled();
+  });
+
   it('local socket + nothing written → offline, no enqueue', async () => {
     vi.mocked(isAgentConnected).mockReturnValue(true);
     vi.mocked(writeCommandToLocalSocket).mockReturnValue('not_connected');
+
+    await expect(dispatchCommandToAgent('agent-1', command)).resolves.toEqual({ status: 'offline' });
+    expect(fakeQueue.add).not.toHaveBeenCalled();
+  });
+
+  // #14621 W2: a write that threw may have left part of the frame on the wire.
+  it('a local write_failed answers indeterminate: no enqueue, and the caller keeps its claim', async () => {
+    vi.mocked(isAgentConnected).mockReturnValue(true);
+    vi.mocked(writeCommandToLocalSocket).mockReturnValue('write_failed');
+
+    const outcome = await dispatchCommandToAgent('agent-1', command);
+
+    expect(outcome).toEqual({ status: 'indeterminate' });
+    expect(dispatchDisposition(outcome)).toBe('uncertain');
+    expect(readAgentPresence).not.toHaveBeenCalled();
+    expect(fakeQueue.add).not.toHaveBeenCalled();
+  });
+
+  it('the outcome counter records local_write_failed', async () => {
+    const count = async () => {
+      const metric = metricsRegistry.getSingleMetric(AGENT_RELAY_OUTCOMES_METRIC);
+      const values = (await metric!.get()).values;
+      return values.find((v) => v.labels.outcome === 'local_write_failed')?.value ?? 0;
+    };
+    const before = await count();
+    vi.mocked(isAgentConnected).mockReturnValue(true);
+    vi.mocked(writeCommandToLocalSocket).mockReturnValue('write_failed');
+
+    await dispatchCommandToAgent('agent-1', command);
+
+    expect(await count()).toBe(before + 1);
+  });
+
+  it('a local refused still answers offline', async () => {
+    vi.mocked(isAgentConnected).mockReturnValue(true);
+    vi.mocked(writeCommandToLocalSocket).mockReturnValue('refused');
 
     await expect(dispatchCommandToAgent('agent-1', command)).resolves.toEqual({ status: 'offline' });
     expect(fakeQueue.add).not.toHaveBeenCalled();

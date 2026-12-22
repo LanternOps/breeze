@@ -343,6 +343,8 @@ export const WORKER_READINESS_MANIFEST: readonly WorkerInitializerClassification
   // Wisp W06a (#9912): 15-minute nudge digest + morning brief — same shape
   // (one Worker constructed and attached unconditionally; flag read per run).
   consumers('wispNudgeDigest'),
+  // #11990: AI action review trial — same shape (partner list read per run).
+  consumers('aiActionReviewShadow'),
   // #5290 (W03) — daily monitor breach-episode retention prune, same shape as
   // mlOutputRetention/metricAnomalyIncidentRetention/agentLogRetention: one
   // Worker, no flag gate, constructs and attaches unconditionally under its

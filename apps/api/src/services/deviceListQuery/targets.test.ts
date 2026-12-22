@@ -73,6 +73,24 @@ describe('lock skip rule (#14375)', () => {
   });
 });
 
+describe('patch install skip rule (#14586)', () => {
+  const compiled = () => compileDeviceListQuery(auth, undefined, query('agent'));
+
+  it('patch install alone skips a device with nothing its install takes, read from its pending rows and approvals', () => {
+    const { sql: install } = render(resolutionStatement(compiled(), DEVICE_BULK_ACTIONS['patch-install'], []));
+    expect(install).toContain("'noApprovedPatches'");
+    expect(install).toContain('"device_patches"');
+    expect(install).toContain('"patch_approvals"');
+    const { sql: scan } = render(resolutionStatement(compiled(), DEVICE_BULK_ACTIONS['patch-scan'], []));
+    expect(scan).not.toContain('noApprovedPatches');
+  });
+
+  it('the preflight count applies the same rule', () => {
+    const { sql } = render(preflightStatement(compiled(), [{ limits: DEVICE_BULK_ACTIONS['patch-install'] }], []));
+    expect(sql).toContain("'noApprovedPatches'");
+  });
+});
+
 describe('preflightStatement', () => {
   it('counts every requested action in one read', () => {
     const actions = (['reboot', 'move-site', 'delete-manual'] as const).map((id) => ({ limits: DEVICE_BULK_ACTIONS[id] }));

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { randomBytes } from 'crypto';
-import { db, withSystemDbAccessContext, getCurrentDbAccessContext, withDbTransaction } from '../../db';
+import { db, withSystemDbAccessContext, getCurrentDbAccessContext, withDbTransaction, withDbTransactionIfHeld } from '../../db';
 import type { AgentAuthContext } from '../../middleware/agentAuth';
 import {
   devices,
@@ -95,6 +95,7 @@ import { getBinaryEdition } from '../../services/binaryEdition';
 import { isUpgradeTargetServable } from '../../services/localBinaryBuild';
 import { evaluateOsFloor, noteOsFloorHold, type DeviceOsFacts, type OsFloorHoldReason } from '../../services/agentOsFloor';
 import { redactSecretsDeep, redactOptionalSecretText } from '../../services/secretRedaction';
+import { removalRunIdFromPayload, settleRemovalTarget } from '../../services/softwareRemoval/outcomes';
 import { CloudflareMtlsService, parseIssuedLeafCertificate } from '../../services/cloudflareMtls';
 import { recordIssuedCertificateForDevice, revokeInlineAfterContextExit } from '../../services/deviceMtlsCertificateIssuance';
 import { resolveMonitorsForDevice } from '../../services/monitors/monitorResolver';
@@ -1142,6 +1143,12 @@ export async function handleSoftwareRemediationCommandResult(
   }
 
   const payload = isObject(command.payload) ? command.payload : {};
+  // #8959 W3b (C4): a removal-run uninstall settles its run target first;
+  // one that also names a policy (keep removing) then falls through to its
+  // compliance row.
+  const removalRunId = removalRunIdFromPayload(payload);
+  if (removalRunId) await settleRemovalRunTargetFromResult(command, removalRunId);
+
   const policyId = readTrimmedString(payload.policyId);
   // A device-tab or removal-run uninstall carries no policyId and has no
   // compliance row to update; since both transports call this (#14640 W1),
@@ -1278,6 +1285,29 @@ export async function handleSoftwareRemediationCommandResult(
   recordSoftwareRemediationDecision('command_result_completed');
 }
 
+/**
+ * #8959 W3b: re-derive the removal target from the run's commands and recount
+ * the run. Both transports call this inside their result transaction; the
+ * write runs in a savepoint and its failure is reported, not thrown, so a
+ * broken target write never loses the command result or the compliance
+ * update. Re-deriving is idempotent: a repeated or late result is a no-op or a
+ * repair, never a double count.
+ */
+async function settleRemovalRunTargetFromResult(
+  command: typeof deviceCommands.$inferSelect,
+  runId: string,
+): Promise<void> {
+  try {
+    await withDbTransactionIfHeld(() => settleRemovalTarget(db, { runId, deviceId: command.deviceId }));
+  } catch (err) {
+    console.error(
+      `[agents/helpers] could not settle removal run ${runId} for device ${command.deviceId} from command ${command.id}:`,
+      err,
+    );
+    captureException(err instanceof Error ? err : new Error(String(err)));
+  }
+}
+
 /** How a policy uninstall ended without an agent result. */
 export type SoftwareUninstallEndedWithoutResult = 'cancelled' | 'expired' | 'timeout';
 
@@ -1285,9 +1315,10 @@ export type SoftwareUninstallEndedWithoutResult = 'cancelled' | 'expired' | 'tim
 const SETTLEABLE_UNINSTALL_STATUSES = ['pending', 'in_progress', 'failed'] as const;
 
 /**
- * #14640 W1: a policy uninstall whose command ended without a result (cancelled
- * before delivery, expired undelivered, or timed out) settles its compliance
- * row to `failed` with the reason. Otherwise nothing ever moves the row off
+ * #14640 W1: a policy uninstall whose command ended without a result (expired
+ * undelivered, or timed out) settles its compliance row to `failed` with the
+ * reason; a cancelled one goes back to `none` instead (#14794, see
+ * settleCancelledSoftwareUninstall). Otherwise nothing ever moves the row off
  * `pending`, and the compliance pass reads `pending` as in progress, so the
  * title is never queued again.
  *
@@ -1326,6 +1357,7 @@ export async function settleSoftwareUninstallWithoutResult(
   const [row] = await executor
     .select({
       id: softwareComplianceStatus.id,
+      deviceId: softwareComplianceStatus.deviceId,
       remediationStatus: softwareComplianceStatus.remediationStatus,
       remediationErrors: softwareComplianceStatus.remediationErrors,
     })
@@ -1339,6 +1371,8 @@ export async function settleSoftwareUninstallWithoutResult(
   if (!row || !(SETTLEABLE_UNINSTALL_STATUSES as readonly string[]).includes(row.remediationStatus ?? '')) {
     return false;
   }
+
+  if (input.status === 'cancelled') return settleCancelledSoftwareUninstall(executor, row, input.commandId);
 
   const existingErrors = Array.isArray(row.remediationErrors) ? row.remediationErrors : [];
   const entry = {
@@ -1363,6 +1397,59 @@ export async function settleSoftwareUninstallWithoutResult(
   if (updated.length === 0) return false;
 
   recordSoftwareRemediationDecision('command_settled_without_result');
+  return true;
+}
+
+/** The row statuses a cancel moves back to `none` (#14794). */
+const CANCEL_SETTLEABLE_UNINSTALL_STATUSES = ['pending', 'in_progress'] as const;
+
+/**
+ * #14794: a cancel is not a failure. The command never reached the device (a
+ * policy save that stops removing, Clear, Approve, Stop removing, or a
+ * claim-time re-check), so the row goes back to `none` and the attempt the
+ * remediation worker counted when it queued the command is given back: a
+ * cancel never brings the device closer to "Gave up". Nothing is appended to
+ * `remediation_errors`; the command keeps its own cancel reason.
+ *
+ * Settled once, by the last of the row's commands: while another of its
+ * uninstalls is still queued or on the device, the row keeps waiting on that
+ * one (the remediation worker counts one attempt per job, however many titles
+ * it queued). A row a result already settled `failed` keeps its failure and
+ * its attempt. The attempt stamp is left alone, so the cooldown runs from the
+ * dispatch.
+ */
+async function settleCancelledSoftwareUninstall(
+  executor: Pick<typeof db, 'select' | 'update'>,
+  row: { id: string; deviceId: string },
+  commandId: string,
+): Promise<boolean> {
+  const [stillInFlight] = await executor
+    .select({ id: deviceCommands.id })
+    .from(deviceCommands)
+    .where(and(
+      eq(deviceCommands.deviceId, row.deviceId),
+      eq(deviceCommands.type, softwareUninstallCommandType),
+      inArray(deviceCommands.status, ['pending', 'sent']),
+      sql`${deviceCommands.payload} ->> 'complianceStatusId' = ${row.id}`,
+      sql`${deviceCommands.id} <> ${commandId}`,
+    ))
+    .limit(1);
+  if (stillInFlight) return false;
+
+  const updated = await executor
+    .update(softwareComplianceStatus)
+    .set({
+      remediationStatus: 'none',
+      uninstallRemediationAttempts: sql`GREATEST(${softwareComplianceStatus.uninstallRemediationAttempts} - 1, 0)`,
+    })
+    .where(and(
+      eq(softwareComplianceStatus.id, row.id),
+      inArray(softwareComplianceStatus.remediationStatus, [...CANCEL_SETTLEABLE_UNINSTALL_STATUSES]),
+    ))
+    .returning({ id: softwareComplianceStatus.id });
+  if (updated.length === 0) return false;
+
+  recordSoftwareRemediationDecision('command_cancelled');
   return true;
 }
 

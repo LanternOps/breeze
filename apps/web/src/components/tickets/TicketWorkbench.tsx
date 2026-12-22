@@ -334,7 +334,14 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   // Dropping the ticket also brings back the first-load skeleton for the new
   // ticket, unmounting the composer so its mode can't leak across tickets
   // (its unsent text is kept per ticket, see TicketComposer draftKey).
+  // The status select shows the picked status while the form is open, so
+  // leaving the form unsaved says so instead of silently reverting.
+  const formOpenWhenLeavingRef = useRef(false);
+  formOpenWhenLeavingRef.current = resolveOpen || pendingOpen !== null;
   useEffect(() => {
+    if (formOpenWhenLeavingRef.current) {
+      showToast({ type: 'warning', message: t('ticketWorkbench.toast.statusChangeNotSaved') });
+    }
     setTicket(null);
     setResolveOpen(false);
     setResolutionNote('');

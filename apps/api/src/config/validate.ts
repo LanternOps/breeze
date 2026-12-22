@@ -1011,6 +1011,7 @@ const envObjectSchema = z
     // and wispActOrgIds() in env.ts. Boolean / UUID-list format checked below.
     BREEZE_WISP_ASSESSMENT_ACT_ENABLED: z.string().optional(),
     BREEZE_WISP_ACT_ORG_IDS: z.string().optional(),
+    BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS: z.string().refine(value => !value.trim() || value.split(',').every(id => z.string().uuid().safeParse(id.trim()).success), 'Expected comma-separated partner UUIDs').optional(),
     // Vendor updates (#11065): all dark by default. Read at runtime by
     // services/oemUpdates/flags.ts; checked in the superRefine below.
     BREEZE_OEM_UPDATES_ENABLED: z.string().optional(),
@@ -1110,6 +1111,9 @@ const envObjectSchema = z
     BREEZE_API_SLOTS: z.string().optional(),
     // The slot that serves AI sessions (#13656 W4d). Read by breezeAiSlot() in env.ts.
     BREEZE_AI_SLOT: z.string().optional(),
+    // The deployment secret of the operator drain routes (#14262,
+    // routes/apiProcessDrain.ts). Unset: those routes are not there.
+    BREEZE_API_DRAIN_TOKEN: z.string().optional(),
 
     // M365 Tier-3 write-action AI tools (the ten M365_HEADLESS_ACTIONS tools, e.g. m365_disable_user)
     // and the action-intents release worker's headless dispatch. Dark by
@@ -1402,6 +1406,13 @@ const envObjectSchema = z
       z.enum(['off', 'canary', 'on']).default('off'),
     ),
     ASSIST_REQUESTS_PARTNER_IDS: z.string().refine(value => !value.trim() || value.split(',').every(id => z.string().uuid().safeParse(id.trim()).success), 'Expected comma-separated partner UUIDs').optional(),
+    // #14621 — command reconcile rollout (services/commandReconcileRollout.ts).
+    // Off by default. Blank reads as off (compose passes ''); a typo boot-refuses.
+    COMMAND_RECONCILE: z.preprocess(
+      (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+      z.enum(['off', 'canary', 'on']).default('off'),
+    ),
+    COMMAND_RECONCILE_ORG_IDS: z.string().refine(value => !value.trim() || value.split(',').every(id => z.string().uuid().safeParse(id.trim()).success), 'Expected comma-separated organization UUIDs').optional(),
     NETWORK_ISOLATION_ENABLED: z.enum(['true', 'false']).default('false'),
     NETWORK_ISOLATION_ENABLED_PARTNER_IDS: z.string().refine(value => !value.trim() || value.split(',').every(id => z.string().uuid().safeParse(id.trim()).success), 'Expected comma-separated partner UUIDs').optional(),
     // Signed offline release token key (#10102): base64 of a 32-byte Ed25519 seed, used for nothing
@@ -3076,6 +3087,16 @@ const envSchema = envObjectSchema
         message:
           'BREEZE_REMOTE_TICKET_V3 must be a boolean (true/false, 1/0, yes/no, on/off) when set. ' +
           'Defaults to false (viewer tickets are minted in the V2 format).',
+      });
+    }
+    // #14262: a token a deploy tool could guess is refused, not silently ignored.
+    // Read only with API slots configured (one process has no drain), so only checked then.
+    const drainToken = (data.BREEZE_API_DRAIN_TOKEN ?? '').trim();
+    if (drainToken && splitApiSlots(data.BREEZE_API_SLOTS).length > 0 && (drainToken.length < 32 || /\s/.test(drainToken))) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['BREEZE_API_DRAIN_TOKEN'],
+        message: 'BREEZE_API_DRAIN_TOKEN must be at least 32 characters with no whitespace when set (for example `openssl rand -hex 32`).',
       });
     }
     // #13656 W3a2. Slot URLs are followed by browsers and viewers, so a list

@@ -44,8 +44,12 @@ vi.mock('../services/softwarePolicyService', async (orig) => {
   // action constants are likewise the REAL ones (#5505 W01's D6 set), so a
   // renamed member fails here rather than silently asserting a stale literal.
   const actual = await orig<typeof import('../services/softwarePolicyService')>();
+  // #8959 W4a: the per-rule arming and the rule normalizer are REAL too.
   return {
     evaluateSoftwarePolicyArming: actual.evaluateSoftwarePolicyArming,
+    hasArmedRemovalRule: actual.hasArmedRemovalRule,
+    matchArmedUninstallViolations: actual.matchArmedUninstallViolations,
+    normalizeSoftwarePolicyRules: actual.normalizeSoftwarePolicyRules,
     SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS: actual.SOFTWARE_POLICY_INSTALL_AUDIT_ACTIONS,
     recordSoftwarePolicyAudit: recordPolicyAuditMock,
   };
@@ -1425,5 +1429,80 @@ describe('processRemediateDeviceInstall — #5505 W03', () => {
     });
     expect(uninstallResult).toHaveProperty('commandsQueued');
     expect(uninstallResult).not.toHaveProperty('deploymentsCreated');
+  });
+});
+
+describe('processRemediateDevice: per-rule arming with autoRemove (#8959 W4a)', () => {
+  const KEEP_REMOVING = {
+    enforceMode: true,
+    remediationOptions: null,
+    rules: { software: [{ name: 'Unwanted App', autoRemove: true }, { name: 'Other App' }] },
+  };
+  const TWO_VIOLATIONS = {
+    ...COMPLIANCE_ROW,
+    violations: [
+      { type: 'unauthorized', software: { name: 'Unwanted App', version: '1.0' } },
+      { type: 'unauthorized', software: { name: 'Other App', version: '2.0' } },
+    ],
+  };
+  const queuedNames = () => queueCommandMock.mock.calls.map((c: any[]) => c[2].name);
+
+  it('an auto job uninstalls only violations whose live matching rule is armed', async () => {
+    primeDb(policyRow(KEEP_REMOVING), { compliance: TWO_VIOLATIONS });
+    const result = await processRemediateDevice({ type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID, trigger: 'auto' });
+    expect(result.commandsQueued).toBe(1);
+    expect(queuedNames()).toEqual(['Unwanted App']);
+  });
+
+  it('re-matches live rules after the flag is removed', async () => {
+    primeDb(policyRow({
+      ...KEEP_REMOVING,
+      rules: { software: [{ name: 'Unwanted App' }, { name: 'Other App' }, { name: 'Third App', autoRemove: true }] },
+    }), { compliance: TWO_VIOLATIONS });
+    const result = await processRemediateDevice({ type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID, trigger: 'auto' });
+    expect(result.commandsQueued).toBe(0);
+    expect(queueCommandMock).not.toHaveBeenCalled();
+    // Nothing armed on this device: not a failure and not an attempt.
+    const last = setSpy.mock.calls.at(-1)![0];
+    expect(last.remediationStatus).toBe('none');
+    expect(last).not.toHaveProperty('uninstallRemediationAttempts');
+  });
+
+  it('two rules with one name, one flagged: armed', async () => {
+    primeDb(policyRow({
+      ...KEEP_REMOVING,
+      rules: { software: [{ name: 'Unwanted App', reason: 'old' }, { name: 'Unwanted App', autoRemove: true }] },
+    }));
+    const result = await processRemediateDevice({ type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID, trigger: 'auto' });
+    expect(result.commandsQueued).toBe(1);
+  });
+
+  it('a verified manual job keeps today\'s meaning except protected titles', async () => {
+    primeDb(policyRow({ enforceMode: false, rules: { software: [{ name: 'Unwanted App' }, { name: 'Breeze*' }] } }), {
+      compliance: {
+        ...TWO_VIOLATIONS,
+        violations: [...TWO_VIOLATIONS.violations, { type: 'unauthorized', software: { name: 'Breeze Agent', version: '2.0.0' } }],
+      },
+      consumeResult: [{ requestedByUserId: 'admin-9' }],
+    });
+    const result = await processRemediateDevice({
+      type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID,
+      trigger: 'manual', requestedByUserId: 'admin-9', manualRequestId: 'req-1',
+    });
+    expect(result.commandsQueued).toBe(2);
+    expect(queuedNames()).toEqual(['Unwanted App', 'Other App']);
+  });
+
+  it('an armed policy whose only violation is a protected title queues nothing, records why, and counts no attempt', async () => {
+    primeDb(policyRow({ ...ARMED, rules: { software: [{ name: 'Breeze*' }] } }), {
+      compliance: { ...COMPLIANCE_ROW, violations: [{ type: 'unauthorized', software: { name: 'Breeze Agent', version: '2.0.0' } }] },
+    });
+    const result = await processRemediateDevice({ type: 'remediate-device', policyId: POLICY_ID, deviceId: DEVICE_ID, trigger: 'auto' });
+    expect(result.commandsQueued).toBe(0);
+    expect(queueCommandMock).not.toHaveBeenCalled();
+    const last = setSpy.mock.calls.at(-1)![0];
+    expect(last.remediationStatus).toBe('none');
+    expect(last).not.toHaveProperty('uninstallRemediationAttempts');
+    expect(JSON.stringify(last.remediationErrors)).toContain('cannot be removed');
   });
 });

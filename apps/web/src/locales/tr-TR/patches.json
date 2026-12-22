@@ -2,6 +2,7 @@
   "patchApprovalModal": {
     "title": "Yamayı İncele",
     "unapproveTitle": "Yama onayını kaldır",
+    "unapproveSummary": "Bu işlem bu yamanın onayını kaldırır. Yeniden onaylanana kadar dağıtılmaz.",
     "close": "Kapat",
     "cancel": "İptal",
     "deferUntil": "Ertele",
@@ -807,6 +808,7 @@
     },
     "toasts": {
       "repairQueued": "Yeniden yükleme sıraya alındı. Cihaz sonucu bildirecek.",
+      "latestQueued": "En son sürüm sıraya alındı. Cihaz sonucu bildirecek.",
       "recheckQueued": "Yeniden denetleme sıraya alındı. Cihaz sonucu bildirecek.",
       "dismissed": "Yoksayıldı."
     },

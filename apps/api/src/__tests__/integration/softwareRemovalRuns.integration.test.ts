@@ -431,7 +431,7 @@ describe('POST /software-inventory/remove (real routes)', () => {
     const [run] = await runRows(f.orgId);
     expect(run).toMatchObject({
       id: body.runs[0]!.runId, softwareName: f.title, vendor: 'Example', status: 'running',
-      devicesTargeted: 2, devicesSkipped: 2, requestedByUserId: f.env.user.id, keepRemoving: false,
+      devicesTargeted: 2, devicesSkipped: 2, requestedByUserId: f.env.user.id, keepRemoving: false, policyId: null,
     });
     const targets = new Map((await targetRows(run!.id)).map((t) => [t.targetDeviceUuid, t]));
     expect(targets.size).toBe(4);
@@ -529,6 +529,10 @@ describe('POST /software-inventory/remove (real routes)', () => {
     const body = await res.json() as { runs: Array<{ orgId: string; queued: number }> };
     expect(new Set(body.runs.map((r) => r.orgId))).toEqual(new Set([env.organization.id, second.id]));
     expect(body.runs.every((r) => r.queued === 1)).toBe(true);
+    // Without keep removing no run names a list (#14781).
+    for (const orgId of [env.organization.id, second.id]) {
+      expect(await runRows(orgId)).toEqual([expect.objectContaining({ keepRemoving: false, policyId: null })]);
+    }
     // No reported version: one command without a version.
     const commands = await uninstallCommands([a, b]);
     expect(commands.every((c) => !('version' in (c.payload as Record<string, unknown>)))).toBe(true);
@@ -584,7 +588,8 @@ describe('POST /software-inventory/removals/stop and GET /removals (real routes)
     expect(await (await call(f.env, 'POST', '/removals/stop', { runIds: [runId] })).json())
       .toEqual({ runs: [{ runId, cancelled: 2, stopped: true }] });
     const targets = new Map((await targetRows(runId)).map((t) => [t.targetDeviceUuid, t.status]));
-    expect(targets.get(f.ids.twoVersions)).toBe('queued');
+    // #8959 W3b: the target follows its commands; the claimed 1.0 uninstall keeps it running.
+    expect(targets.get(f.ids.twoVersions)).toBe('running');
     expect(targets.get(f.ids.plain)).toBe('cancelled');
     expect((await runRows(f.orgId))[0]!.devicesCancelled).toBe(1);
   });

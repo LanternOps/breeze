@@ -105,6 +105,9 @@ const ALLOWED_WITHOUT_CEILING_CHECK: Record<string, string> = {
   // AI tool (services/aiToolsSoftwareInventory.ts) calls orgWideWriteDenied.
   'services/softwareInventoryDefaultLists.ts':
     'reached only through writeInventoryDefaultLists, whose callers (routes/softwareInventory.ts, routes/softwareInventoryBulk.ts, services/aiToolsSoftwareInventory.ts) run canMutateOrgWideGovernance / orgWideWriteDenied first — verify every caller still gates when editing this file',
+  // #8959 W4a: keep removing / stop removing write the Default Blocklist.
+  'services/softwareKeepRemoving.ts':
+    'reached only through routes/softwareInventoryRemoval.ts (POST /keep-removing, /stop-removing, and /remove with keepRemoving), which calls canMutateOrgWideGovernance first — verify every caller still gates when editing this file',
   // Portal Entra tenant proof writes to the AI for Office tenant mapping table.
   // recordEntraTenantProof, removePortalEntraTenant and
   // proveEntraTenantFromM365Connection are reached only through

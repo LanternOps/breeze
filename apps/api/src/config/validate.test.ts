@@ -238,6 +238,33 @@ describe('validateConfig', () => {
     });
   });
 
+  describe('command reconcile rollout (#14621)', () => {
+    it('boots with COMMAND_RECONCILE unset or blank', () => {
+      withEnv({ ...validEnv, COMMAND_RECONCILE: '', COMMAND_RECONCILE_ORG_IDS: '' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+      });
+    });
+    it('accepts canary with an organization list', () => {
+      withEnv({
+        ...validEnv,
+        COMMAND_RECONCILE: 'canary',
+        COMMAND_RECONCILE_ORG_IDS: '11111111-1111-4111-8111-111111111111',
+      }, () => {
+        expect(() => validateConfig()).not.toThrow();
+      });
+    });
+    it('a COMMAND_RECONCILE typo refuses the boot', () => {
+      withEnv({ ...validEnv, COMMAND_RECONCILE: 'maybe' }, () => {
+        expect(() => validateConfig()).toThrow(/COMMAND_RECONCILE/);
+      });
+    });
+    it('rejects a non-UUID entry in COMMAND_RECONCILE_ORG_IDS', () => {
+      withEnv({ ...validEnv, COMMAND_RECONCILE_ORG_IDS: 'not-a-uuid' }, () => {
+        expect(() => validateConfig()).toThrow(/COMMAND_RECONCILE_ORG_IDS/);
+      });
+    });
+  });
+
   describe('BREEZE_AI_ARTIFACT_CAPTURE_ENABLED (#6732)', () => {
     const blob = { ARTIFACT_S3_ACCESS_KEY: 'k', ARTIFACT_S3_SECRET_KEY: 's', S3_BUCKET: 'b' };
     it('is off/valid when unset', () => {
@@ -3574,6 +3601,16 @@ describe('validateConfig', () => {
   });
 
   // Vendor canary (#11065 observe-first): who may run best-guess vendor code.
+  describe('BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS (#11990)', () => {
+    const key = 'BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS';
+    it.each(['', '11111111-1111-4111-8111-111111111111, 22222222-2222-4222-8222-222222222222'])('accepts %s', (value) => {
+      withEnv({ ...validEnv, [key]: value }, () => { expect(() => validateConfig()).not.toThrow(); });
+    });
+    it('rejects a non-UUID entry', () => {
+      withEnv({ ...validEnv, [key]: 'all' }, () => { expect(() => validateConfig()).toThrow(new RegExp(key)); });
+    });
+  });
+
   describe('BREEZE_VENDOR_CANARY_PARTNER_IDS', () => {
     const a = 'aaaaaaaa-0000-4000-8000-000000000001';
     const b = 'bbbbbbbb-0000-4000-8000-000000000002';
@@ -4048,6 +4085,34 @@ describe('BREEZE_API_SLOTS (#13656 W3a2)', () => {
     { BREEZE_API_SLOTS: '' }, { ...slot1, BREEZE_API_SLOTS: 'api-1, api-2' },
     // The worker holds no agent socket, so it needs neither a slot nor tickets.
     { BREEZE_ROLE: 'worker', BREEZE_API_SLOTS: 'api-1,api-2' },
+  ])('accepts %j', (env) => {
+    withEnv({ ...validEnv, ...env }, () => {
+      expect(() => validateConfig()).not.toThrow();
+    });
+  });
+});
+
+describe('BREEZE_API_DRAIN_TOKEN (#14262)', () => {
+  // Proxy headers off: the trusted-proxy list rule for slots is tested on its own below.
+  const slots = {
+    BREEZE_INSTANCE_SLOT: 'api-1', BREEZE_REMOTE_TICKET_V3: 'true', BREEZE_API_SLOTS: 'api-1,api-2',
+    TRUST_PROXY_HEADERS: 'false',
+  };
+
+  it.each<[string, string]>([
+    ['too short to be a secret', 'short-drain-token'],
+    ['31 characters', 'a'.repeat(31)],
+    ['whitespace inside', `${'a'.repeat(20)} ${'b'.repeat(20)}`],
+  ])('refuses boot with a token %s', (_name, token) => {
+    withEnv({ ...validEnv, ...slots, BREEZE_API_DRAIN_TOKEN: token }, () => {
+      expect(() => validateConfig()).toThrow(/BREEZE_API_DRAIN_TOKEN must be at least 32 characters/);
+    });
+  });
+
+  it.each<Record<string, string>>([
+    { ...slots }, { ...slots, BREEZE_API_DRAIN_TOKEN: '' }, { ...slots, BREEZE_API_DRAIN_TOKEN: 'x'.repeat(32) },
+    // One process: the token is never read, and a set one changes nothing (main).
+    { BREEZE_API_DRAIN_TOKEN: 'x'.repeat(48) }, { BREEZE_API_DRAIN_TOKEN: 'short' },
   ])('accepts %j', (env) => {
     withEnv({ ...validEnv, ...env }, () => {
       expect(() => validateConfig()).not.toThrow();

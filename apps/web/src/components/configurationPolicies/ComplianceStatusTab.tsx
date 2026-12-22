@@ -6,6 +6,7 @@ import { i18n } from "@/lib/i18n";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { hasProbeLimitNotCollected } from "@/lib/complianceProbeLimit";
 import { DeviceCell } from "../shared/list";
+import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 type ComplianceRow = {
   id: string;
   configItemName: string | null;
@@ -15,6 +16,7 @@ type ComplianceRow = {
   lastCheckedAt: string | null;
   updatedAt: string | null;
   deviceHostname: string | null;
+  deviceDisplayName?: string | null;
 };
 type ComplianceOverall = {
   total: number;
@@ -250,7 +252,7 @@ export default function ComplianceStatusTab({
                   >
                     <td className="px-4 py-3 font-medium">
                       <DeviceCell
-                        device={{ id: row.deviceId, name: row.deviceHostname ?? row.deviceId }}
+                        device={{ id: row.deviceId, name: deviceDisplayLabel(row.deviceDisplayName, row.deviceHostname, row.deviceId) }}
                         showOrg={false}
                       />
                     </td>

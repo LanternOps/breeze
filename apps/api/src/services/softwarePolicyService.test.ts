@@ -248,6 +248,19 @@ describe('softwarePolicyService', () => {
     expect(rules.software[0]?.name).toBe('Google Chrome');
   });
 
+  it('normalizeSoftwarePolicyRules keeps autoRemove true and drops anything else (#8959)', () => {
+    const rules = normalizeSoftwarePolicyRules({
+      software: [
+        { name: 'A', autoRemove: true },
+        { name: 'B', autoRemove: false },
+        { name: 'C', autoRemove: 'true' },
+        { name: 'D' },
+      ],
+    });
+    expect(rules.software.map((r) => r.autoRemove)).toEqual([true, undefined, undefined, undefined]);
+    expect(Object.keys(rules.software[1]!)).not.toContain('autoRemove');
+  });
+
   it('treats allowUnknown: false as default when not provided', () => {
     const rules = normalizeSoftwarePolicyRules({ software: [{ name: 'Chrome' }] });
     expect(rules.allowUnknown).toBe(false);

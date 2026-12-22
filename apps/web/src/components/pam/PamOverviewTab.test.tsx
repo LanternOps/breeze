@@ -217,3 +217,26 @@ describe('PamOverviewTab device cell', () => {
     expect(screen.getByRole('link', { name: 'dev-2' })).toHaveAttribute('href', '/devices/dev-2');
   });
 });
+
+describe('PamOverviewTab display name (#14589)', () => {
+  it('names the device by its display name, keeping the hostname when there is none', async () => {
+    fetchWithAuthMock.mockImplementation(async (url: string) =>
+      makeJsonResponse({
+        success: true,
+        active: url === '/pam/active'
+          ? [
+              { ...activeElevation, deviceDisplayName: 'Front Desk PC' },
+              { ...activeElevation, id: 'act-2', deviceId: 'dev-2', deviceHostname: 'SNAPSHOT-HOST', deviceDisplayName: null },
+            ]
+          : [],
+        requests: [],
+        pagination: { page: 1, limit: 10, total: 0 },
+      }),
+    );
+    render(<PamOverviewTab liveTick={0} />);
+
+    expect(await screen.findByRole('link', { name: 'Front Desk PC' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(screen.getByRole('link', { name: 'SNAPSHOT-HOST' })).toHaveAttribute('href', '/devices/dev-2');
+    expect(screen.queryByRole('link', { name: 'SRV-BRAVO' })).toBeNull();
+  });
+});

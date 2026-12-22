@@ -32,6 +32,7 @@ import { auditLogs, organizationUsers, partnerUsers, scriptExecutions, scripts }
 import { scriptRoutes } from '../../routes/scripts';
 import type { ScriptBulkResult } from '../../routes/scriptsBulk';
 import { clearPermissionCache } from '../../services/permissions';
+import { failItemAtCommit, holdItemMidway } from './helpers/bulkAuditTiming';
 
 const SCRIPT_PERMISSIONS = [
   { resource: 'scripts', action: 'read' },
@@ -232,6 +233,42 @@ describe('scripts bulk isolation and outcomes', () => {
 
     await expect.poll(async () => (await auditFor([first, failing, last], 'script.delete')).map((r) => r.resourceId).sort())
       .toEqual([first, last].sort());
+  });
+
+  it('#14729: while a later script is still running, the earlier committed script already has its audit row', async () => {
+    const f = await seedTenancy();
+    const first = await seedScript({ orgId: f.orgA, partnerId: f.partner1 });
+    const held = await seedScript({ orgId: f.orgA, partnerId: f.partner1 });
+
+    let auditedWhileHeld: Array<{ resourceId: string | null }> = [];
+    const body = await holdItemMidway(
+      { table: 'scripts', event: 'UPDATE', blockedId: held },
+      () => bulk(f.p1.token, { action: 'delete', ids: [first, held] }),
+      async () => {
+        // Read once, no polling.
+        auditedWhileHeld = (await auditFor([first, held], 'script.delete')).map((r) => ({ resourceId: r.resourceId }));
+      },
+    );
+
+    expect(auditedWhileHeld).toEqual([{ resourceId: first }]);
+    expect(body.results).toEqual([{ id: first, outcome: 'succeeded' }, { id: held, outcome: 'failed' }]);
+    expect((await scriptRow(held)).deletedAt).toBeNull();
+  });
+
+  it('#14729: a script whose transaction fails at commit writes no success audit; the next one is audited', async () => {
+    const f = await seedTenancy();
+    const failing = await seedScript({ orgId: f.orgA, partnerId: f.partner1 });
+    const next = await seedScript({ orgId: f.orgA, partnerId: f.partner1 });
+
+    const body = await failItemAtCommit(
+      { table: 'scripts', event: 'UPDATE', failingId: failing },
+      () => bulk(f.p1.token, { action: 'delete', ids: [failing, next] }),
+    );
+
+    expect(body.results).toEqual([{ id: failing, outcome: 'failed' }, { id: next, outcome: 'succeeded' }]);
+    expect((await scriptRow(failing)).deletedAt).toBeNull();
+    await expect.poll(async () => (await auditFor([next], 'script.delete')).length).toBe(1);
+    expect((await auditFor([failing, next], 'script.delete')).map((r) => r.resourceId)).toEqual([next]);
   });
 
   it('refusals, a re-run and one batchId on every script.delete audit', async () => {

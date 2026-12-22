@@ -2,6 +2,7 @@
   "patchApprovalModal": {
     "title": "Review Patch",
     "unapproveTitle": "Unapprove patch",
+    "unapproveSummary": "This removes the approval for this patch. It will no longer be deployed until it is approved again.",
     "close": "Close",
     "cancel": "Cancel",
     "deferUntil": "Defer Until",
@@ -807,6 +808,7 @@
     },
     "toasts": {
       "repairQueued": "Reinstall queued. The device will report the result.",
+      "latestQueued": "Latest version queued. The device will report the result.",
       "recheckQueued": "Re-check queued. The device will report the result.",
       "dismissed": "Dismissed."
     },

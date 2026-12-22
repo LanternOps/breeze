@@ -1,17 +1,16 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
+import {
+  TypedCountConfirm,
+  typedCountMatches,
+} from "../shared/TypedCountConfirm";
 import { showToast } from "../shared/Toast";
 import { fetchWithAuth } from "../../stores/auth";
 import { runAction, ActionError } from "@/lib/runAction";
 import { extractApiError } from "@/lib/apiError";
 
-/**
- * At or above this many target devices the operator must type the count, the
- * same gate BulkPurgeDialog uses for bulk permanent delete. Below it a click is
- * enough — the count, policy and software are still stated in the dialog.
- */
-export const TYPED_CONFIRM_THRESHOLD = 10;
+export { TYPED_CONFIRM_THRESHOLD } from "../shared/TypedCountConfirm";
 
 type PolicyRef = {
   id: string;
@@ -137,8 +136,7 @@ export default function RemediateConfirmDialog({
       : state;
   const preview = current.status === "ready" ? current.preview : null;
   const count = preview?.deviceCount ?? 0;
-  const needsTypedCount = count >= TYPED_CONFIRM_THRESHOLD;
-  const typedOk = !needsTypedCount || typedCount.trim() === String(count);
+  const typedOk = typedCountMatches(count, typedCount);
   const modeLabel =
     policy.mode === "allowlist"
       ? t("software.remediateConfirm.modeAllowlist")
@@ -298,23 +296,13 @@ export default function RemediateConfirmDialog({
             </ul>
           </div>
 
-          {needsTypedCount && (
-            <label className="block">
-              <span className="text-muted-foreground">
-                {t("software.remediateConfirm.typeCount", { count })}
-              </span>
-              <input
-                type="text"
-                inputMode="numeric"
-                autoComplete="off"
-                value={typedCount}
-                onChange={(e) => setTypedCount(e.target.value)}
-                data-testid="software-remediate-count"
-                aria-label={t("software.remediateConfirm.typeCount", { count })}
-                className="mt-1 w-24 rounded-md border bg-background px-2 py-1 text-sm"
-              />
-            </label>
-          )}
+          <TypedCountConfirm
+            count={count}
+            value={typedCount}
+            onChange={setTypedCount}
+            label={t("software.remediateConfirm.typeCount", { count })}
+            testId="software-remediate-count"
+          />
         </div>
       )}
     </ConfirmDialog>

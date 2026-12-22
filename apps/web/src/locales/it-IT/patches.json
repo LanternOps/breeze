@@ -2,6 +2,7 @@
   "patchApprovalModal": {
     "title": "Rivedi patch",
     "unapproveTitle": "Revoca approvazione patch",
+    "unapproveSummary": "Questa azione rimuove l'approvazione di questa patch. Non verrà distribuita finché non sarà approvata di nuovo.",
     "close": "Chiudi",
     "cancel": "Annulla",
     "deferUntil": "Rimanda fino al",
@@ -807,6 +808,7 @@
     },
     "toasts": {
       "repairQueued": "Reinstallazione in coda. Il dispositivo segnalerà il risultato.",
+      "latestQueued": "Ultima versione in coda. Il dispositivo segnalerà il risultato.",
       "recheckQueued": "Ricontrollo in coda. Il dispositivo segnalerà il risultato.",
       "dismissed": "Ignorato."
     },

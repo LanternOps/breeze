@@ -771,6 +771,7 @@
     "toast": {
       "statusUpdated": "Status updated",
       "statusUpdateFailed": "Status update failed. Retry.",
+      "statusChangeNotSaved": "Status change not saved. Add the note and resolve to save it.",
       "ticketResolved": "Ticket resolved",
       "resolveFailed": "Resolve failed. Retry.",
       "replyFailed": "Reply failed. Retry.",

@@ -235,7 +235,9 @@ async function sendRelayed(d: RelayJobData): Promise<void> {
     await releaseRelaySendClaim(d.agentId, d.commandId);
     return ack({ status: 'owner_mismatch' });
   }
-  const written = writeCommandToLocalSocket(d.agentId, command);
+  // A command that needs a delivery record (#14621) waits for it here, and the
+  // write is then made only on this same connection, before the deadline.
+  const written = await writeCommandToLocalSocket(d.agentId, command, () => Date.now() < d.expiresAt);
   switch (written) {
     case 'written':
       await markRelaySendComplete(d.agentId, d.commandId);
@@ -248,10 +250,14 @@ async function sendRelayed(d: RelayJobData): Promise<void> {
     case 'not_connected':
     case 'superseded':
     case 'refused':
+    case 'not_recorded':
       // Nothing was written: give the claim back so a later delivery of this
       // command (the heartbeat) can take it.
       await releaseRelaySendClaim(d.agentId, d.commandId);
       return ack({ status: 'offline' });
+    case 'withdrawn':
+      await releaseRelaySendClaim(d.agentId, d.commandId);
+      return ack({ status: 'expired' });
     default:
       written satisfies never;
       return ack({ status: 'send_failed' });
@@ -342,7 +348,7 @@ async function processRelaySendOnceJob(raw: unknown): Promise<void> {
   const lease = await verifyOneShotLease(binding);
   if (lease !== 'holds') return ack({ status: 'not_sent', reason: lease });
 
-  const written = sendCommandToAgentOnce(binding, command, clock);
+  const written = await sendCommandToAgentOnce(binding, command, clock);
   switch (written.outcome) {
     case 'written':
       try {

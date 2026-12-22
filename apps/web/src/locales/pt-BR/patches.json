@@ -2,6 +2,7 @@
   "patchApprovalModal": {
     "title": "Revisar patch",
     "unapproveTitle": "Cancelar aprovação do patch",
+    "unapproveSummary": "Isso remove a aprovação deste patch. Ele não será implantado até ser aprovado novamente.",
     "close": "Fechar",
     "cancel": "Cancelar",
     "deferUntil": "Adiar até",
@@ -807,6 +808,7 @@
     },
     "toasts": {
       "repairQueued": "Reinstalação na fila. O dispositivo informará o resultado.",
+      "latestQueued": "Versão mais recente na fila. O dispositivo informará o resultado.",
       "recheckQueued": "Nova verificação na fila. O dispositivo informará o resultado.",
       "dismissed": "Dispensado."
     },

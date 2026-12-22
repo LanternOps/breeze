@@ -33,7 +33,7 @@ import { getRedis } from '../redis';
 import { registerClusterInvalidator } from '../clusterInvalidator';
 import { captureException } from '../sentry';
 import { GrantInactiveError, resolveGrantCeiling } from './grantAuthority';
-import { loadStandingStateFacts, renderPausedStandingStateBlock, renderStandingStateBlock, type StandingStateFacts } from './standingLoop';
+import { loadStandingStateFacts, renderPausedStandingStateBlock, renderStandingStateBlock, renderUserClock, type StandingStateFacts } from './standingLoop';
 
 export const STANDING_FACTS_TTL_MS = 60_000;
 export const STANDING_HASH_KEY_PREFIX = 'wisp:standing-hash:';
@@ -225,6 +225,31 @@ export async function standingStateForTurn(input: {
   const hash = facts === 'paused' ? PAUSED_FINGERPRINT : factsFingerprint(facts);
   if ((await lastSentHash(input.sessionId)) === hash) return null;
   return { block: facts === 'paused' ? renderPausedStandingStateBlock(now) : renderStandingStateBlock(facts, now), hash };
+}
+
+/**
+ * One line with the user's local weekday, date and time, for EVERY turn: a
+ * session can last for days and the standing-state block rides only on a change,
+ * so without it Wisp counts days wrong ("Monday is 5 days away", on a Monday)
+ * and quotes UTC. The zone is the one the brief resolves; the read is the facts
+ * cache `standingStateForTurn` just filled. Null, never a throw, without facts.
+ */
+export async function userClockForTurn(input: {
+  grantId: string;
+  revisionId: string;
+  auth: AuthContext;
+  now?: Date;
+}): Promise<string | null> {
+  if (!wispEnabled()) return null;
+  const now = input.now ?? new Date();
+  try {
+    const facts = await cachedFacts(input, now);
+    return facts === null || facts === 'paused' ? null : renderUserClock(now, facts.brief.timezone);
+  } catch (err) {
+    // `standingStateForTurn` reports the same failed read for this turn.
+    console.warn('[wisp] user clock: the fact read failed; sending the turn without it', { grantId: input.grantId, error: errText(err) });
+    return null;
+  }
 }
 
 /**

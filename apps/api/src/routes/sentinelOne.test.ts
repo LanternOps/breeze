@@ -31,7 +31,7 @@ vi.mock('../db', () => ({
 }));
 
 vi.mock('../db/schema', () => ({
-  devices: { id: 'id', orgId: 'orgId', hostname: 'hostname', siteId: 'siteId' },
+  devices: { id: 'id', orgId: 'orgId', hostname: 'hostname', displayName: 'displayName', siteId: 'siteId' },
   organizations: { id: 'id', name: 'name', partnerId: 'partnerId' },
   s1Actions: {
     id: 'id',
@@ -1946,6 +1946,42 @@ describe('sentinel one routes', () => {
       const body = await res.json();
       expect(body.data).toHaveLength(1);
       expect(body.data[0].deviceId).toBe(DEVICE_ALLOWED);
+    });
+
+    it('selects the device display name beside the hostname; a threat with no readable device keeps both null', async () => {
+      setAuth();
+      const captured: { projection?: Record<string, unknown> } = {};
+      vi.mocked(db.select)
+        .mockImplementationOnce(((projection: Record<string, unknown>) => {
+          captured.projection = projection;
+          return {
+            from: vi.fn().mockReturnValue({
+              leftJoin: vi.fn().mockReturnValue({
+                where: vi.fn().mockReturnValue({
+                  orderBy: vi.fn().mockReturnValue({
+                    limit: vi.fn().mockReturnValue({
+                      offset: vi.fn().mockResolvedValue([
+                        { id: 't1', deviceId: DEVICE_ALLOWED, deviceName: 'PC-01', deviceDisplayName: 'Front desk' },
+                        { id: 't2', deviceId: null, deviceName: null, deviceDisplayName: null },
+                      ]),
+                    }),
+                  }),
+                }),
+              }),
+            }),
+          };
+        }) as any)
+        .mockReturnValueOnce({
+          from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ count: 2 }]) }),
+        } as any);
+
+      const res = await app.request('/s1/threats');
+      expect(res.status).toBe(200);
+      expect(captured.projection?.deviceName).toBe('hostname');
+      expect(captured.projection?.deviceDisplayName).toBe('displayName');
+      const body = await res.json();
+      expect(body.data[0]).toMatchObject({ deviceName: 'PC-01', deviceDisplayName: 'Front desk' });
+      expect(body.data[1]).toMatchObject({ deviceName: null, deviceDisplayName: null });
     });
 
     it('allows an explicit in-scope deviceId for a restricted caller', async () => {

@@ -5,6 +5,7 @@ import { ScrollText, RefreshCw } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
 import { DeviceCell } from '../shared/list';
 
 type Action = 'allowed' | 'blocked' | 'redirected';
@@ -21,6 +22,7 @@ interface DnsEvent {
   sourceHostname: string | null;
   deviceId: string | null;
   deviceHostname: string | null;
+  deviceDisplayName?: string | null;
   integrationId: string | null;
 }
 
@@ -237,7 +239,7 @@ export default function DnsSecurityEventsTab() {
             </thead>
             <tbody>
               {events.map((e) => {
-                const sourceName = e.deviceHostname ?? e.sourceHostname ?? e.sourceIp;
+                const sourceName = deviceDisplayLabel(e.deviceDisplayName, e.deviceHostname) || (e.sourceHostname ?? e.sourceIp);
                 return (
                   <tr key={e.id} className="border-b last:border-b-0 hover:bg-muted/20">
                     <td className="px-3 py-1.5 whitespace-nowrap text-xs text-muted-foreground">

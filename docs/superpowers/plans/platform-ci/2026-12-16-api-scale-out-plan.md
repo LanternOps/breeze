@@ -1139,6 +1139,55 @@ verified; the production file sets its own, reported `deploy/docker-compose.prod
 tooling starts the drain through the API before stopping the container, and the stop grace is raised in
 the multi-API override only. **Opus.** Lab: L2d.
 
+**As built (#14262).**
+
+- **Trigger.** `POST /ops/api-process/drain {windowMs?, force?}` (default 300 s), `POST
+  /ops/api-process/cancel`, `POST /ops/api-process/shed {count}`, `GET /ops/api-process/drain`, mounted
+  only with `BREEZE_API_SLOTS` set
+  (`routes/apiProcessDrain.ts`). Deploy tooling runs `node dist/scripts/api-drain.cjs drain --wait` inside
+  the container it drains (`docker compose exec`). Authentication: the deployment secret
+  `BREEZE_API_DRAIN_TOKEN` (32+ characters, refused at boot otherwise) as a bearer, compared in constant
+  time, only on a request whose TCP peer is the container's loopback and that carries no forwarding
+  header. No user, API-key or tenant credential is read; anything else gets a 404, and with no token set
+  the routes answer 404. Every POST that reaches the token check writes an audit row (system actor, org
+  NULL, `api_process.drain` / `api_process.drain_cancel` / `api_process.shed`). FORCE_HTTPS lets exactly
+  these loopback calls through. A body that is not JSON is a 400.
+- **Guard and undo** (fix round after review). Each process publishes its `/health/serving` status in the
+  live-instance registry (hash `api-instance-serving`, generation-ordered) on the existing refresh. A
+  drain is refused (409 `last_serving_process`) unless another live process in another slot serves, read
+  and claimed in one Redis script; a Redis error refuses it (`serving_state_unknown`); `force` overrides
+  and is audited. `cancel` stops a drain, finished or not, or a shed; the process serves again.
+- **Sequence** (`services/apiProcessDrain.ts`): `/health/serving` answers 503 `draining` at once
+  (`/ready` is unchanged); nothing closes for 6 s (two failed checks at 2 s plus one in flight); then each
+  second a batch gets `{"type":"drain","reconnectWithinMs":10000,"reason":"api-drain"}` (counted only
+  when the socket was OPEN and the write did not throw) and a 1001 close. Batches spread the sockets over
+  the window and never exceed half of the other slots' agent upgrade rate at level 0
+  (`0.5 × (slots − 1) × BREEZE_ADMISSION_WS_RATE_PER_SEC`); when that binds, the drain overruns the
+  window. Agents with a remote session here go last; their sessions follow the W3b move rules unchanged.
+  Late arrivals are admitted, never refused, and drained on the next tick. Old agents get the same close.
+- **#9520.** A drained socket's close leaves the offline flip to the offline detector (the admission
+  deferral path; the lease is still released at once), so a drain writes no device offline and has no
+  DB burst of its own that could raise admission. Without this every device of a rolling deploy flapped
+  offline and fired its `device.offline` effects; a restart on main does not.
+- **SIGTERM with slots** (`index.ts`): a running drain finishes first (up to 300 s, while the process
+  still holds its relay shard and registry entry), then every socket left is closed at once with a
+  window the others can absorb (`remaining / safe rate`, 10–600 s), before the HTTP drain and the
+  database close: no WS handler starts against a closed pool. The multi-API override's stop grace is
+  7 minutes. With no slots, shutdown is main's.
+- **Rebalance onto a returned process: `shed`.** One bounded pass: the process stays in rotation and
+  closes `count` of the sockets it held when asked, once each, paced the same way (all slots take them).
+  The runbook reads each slot's count and sheds `count − min` from each, one at a time; round robin
+  spreads them. Rejected: least-connections for upgrades (concentrates a kill storm on one survivor,
+  L2's finding), continuous shedding toward a target (re-closes returners), automatic balancing (a
+  timer and cross-process counts).
+- **#14378 items 1–2 not fixed here:** both need a migration (out of this wave). The runbook boots one
+  process at a time and waits for it to serve, so two versions never boot together through it; a plain
+  `up -d` of every slot still can, and the runbook says so.
+- **N = 1 differences:** none. No slots: nothing installed or mounted, `/health/serving`, FORCE_HTTPS,
+  the close path and shutdown are main's (`routes/apiProcessDrain.test.ts`, `middleware/security.test.ts`).
+- **Simulator:** honours a real `drain` frame (`ws.go`); `storms/rolling-deploy-drain.json` is L2d's
+  storm (#8641).
+
 ## W5e — Connection pooler
 
 At the approved timing (A D6). Transaction mode; `max_prepared_statements` above 0 because agent auth

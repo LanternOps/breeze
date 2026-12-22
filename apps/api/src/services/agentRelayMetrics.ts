@@ -15,6 +15,8 @@ import { metricsRegistry } from './metricsRegistry';
 /**
  * `send_failed`: the owner's socket write threw (the frame may be partly
  * written; never retried). `indeterminate`: no readable ack in time.
+ * `local_write_failed`: the same throw on this process's own socket, with no
+ * relay involved (#14621 W2).
  */
 export type AgentRelayOutcome =
   | 'sent'
@@ -23,6 +25,7 @@ export type AgentRelayOutcome =
   | 'owner_mismatch'
   | 'indeterminate'
   | 'send_failed'
+  | 'local_write_failed'
   | 'infrastructure_error';
 
 export const AGENT_RELAY_OUTCOMES_METRIC = 'breeze_agent_relay_outcomes_total';
@@ -36,7 +39,7 @@ const outcomesTotal: Counter<'outcome'> =
   existing<Counter<'outcome'>>(AGENT_RELAY_OUTCOMES_METRIC)
   ?? new Counter({
     name: AGENT_RELAY_OUTCOMES_METRIC,
-    help: 'Agent command relay attempts by outcome, as the producing process saw them; send_failed = the owner socket write threw (never retried), indeterminate = no readable ack in time (#13656 W2b, #4136)',
+    help: 'Agent command relay attempts by outcome, as the producing process saw them; send_failed = the owner socket write threw (never retried), local_write_failed = this process socket write threw (no relay; never retried), indeterminate = no readable ack in time (#13656 W2b, #4136)',
     labelNames: ['outcome'],
     registers: [metricsRegistry],
   });

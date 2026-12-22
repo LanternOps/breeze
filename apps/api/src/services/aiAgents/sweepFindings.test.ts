@@ -911,6 +911,7 @@ describe('projectSweep', () => {
           severity: 'critical',
           deviceId: DEVICE_A,
           deviceHostname: 'WS-ACCT-04',
+          deviceDisplayName: null,
           title: 'Spooler is stopped',
           detail: 'Spooler has been stopped for 3 days.',
           evidence: { state: 'stopped' },
@@ -933,6 +934,7 @@ describe('projectSweep', () => {
           severity: 'high',
           deviceId: null,
           deviceHostname: null,
+          deviceDisplayName: null,
           title: 'Fleet disk pressure',
           detail: 'Three machines are over 90%.',
           evidence: { affected: 3 },
@@ -949,6 +951,23 @@ describe('projectSweep', () => {
     // never carried onto the wire — only the disposition of the attempt.
     expect(serialized).not.toContain('proposedAction');
     expect(serialized).not.toContain('serviceName');
+  });
+
+  // #14589: the table names a device by display name, else hostname. A device
+  // missing from the maps (deleted, or not visible to the caller) projects null
+  // for both, exactly as the hostname did before.
+  it('projects the device display name next to the hostname, null when the device is not in the maps', () => {
+    const dto = projectSweep(
+      traceRun,
+      projectedOutcome,
+      new Map([[DEVICE_A, 'WS-ACCT-04']]),
+      new Map(),
+      new Map([[DEVICE_A, 'Front desk']]),
+    );
+
+    expect(dto!.findings[0]).toMatchObject({ deviceId: DEVICE_A, deviceHostname: 'WS-ACCT-04', deviceDisplayName: 'Front desk' });
+    const missing = projectSweep(traceRun, projectedOutcome, new Map(), new Map(), new Map());
+    expect(missing!.findings[0]).toMatchObject({ deviceId: DEVICE_A, deviceHostname: null, deviceDisplayName: null });
   });
 
   it('carries a refusal reason and a null intentId for a proposal that was never created', () => {

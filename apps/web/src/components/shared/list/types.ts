@@ -145,6 +145,10 @@ export interface ObjectAction<Row, Q> {
   appliesToFacts?: (facts: RowFacts) => true | { reason: string };
   minTargets?: number; // absent = no minimum
   maxTargets?: number; // absent = no cap
+  /** Shown on the bulk bar in place of the generic cap message when more than `maxTargets` rows are eligible. */
+  overCapReason?: string;
+  /** With no eligible row selected, the bulk bar shows the rows' own reason when they all give the same one. */
+  explainIneligible?: boolean;
   /** Every eligible target must belong to one organization (blocked as `mixedOrg` otherwise). */
   sameOrg?: boolean;
   /** Whether "all matching" may target this action; `false` = ticked rows only. Absent = true. */
@@ -177,7 +181,9 @@ export interface MatchingCount {
 export type MatchingSkipReason =
   | 'excluded' | 'notAgent' | 'notManual' | 'decommissioned' | 'status' | 'admissionState'
   // #14375: devices Lock cannot run on (@breeze/shared LockSkipReason).
-  | 'lockMacos' | 'lockOsNotSupported' | 'lockAgentUpgrade';
+  | 'lockMacos' | 'lockOsNotSupported' | 'lockAgentUpgrade'
+  // #14586: a patch install would take nothing on the device.
+  | 'noApprovedPatches';
 
 /**
  * The server's answer when an "all matching" selection is confirmed for one

@@ -6,6 +6,8 @@ import {
   isOemBiosUnchangedErrorCode,
   isOemToolConfigErrorCode,
   OEM_CATEGORIES,
+  oemLaneNeedsRestartControlForEveryCategory,
+  oemMinWindowHours,
   type OemBiosUnchangedErrorCode,
   type OemCategory,
   type OemLane,
@@ -78,6 +80,24 @@ function stateDescription(state: OemDisplayState, t: DevicesT): string {
       return t('vendorUpdates.stateDescription.waitingForReboot');
     case 'reboot_overdue':
       return t('vendorUpdates.stateDescription.rebootOverdue');
+  }
+}
+
+/**
+ * Not managed, in the words that fit: no lane can run here, a policy is assigned but its
+ * own settings run nothing for this vendor (#14713), or no policy schedules it.
+ */
+function notManagedDescription(view: OemStatusView, t: DevicesT): string {
+  const { lane, notRunReason } = view;
+  if (!lane) return t('vendorUpdates.stateDescription.notOffered');
+  const vendor = OEM_VENDOR_NAMES[lane];
+  switch (notRunReason) {
+    case 'restart_never':
+      return t('vendorUpdates.stateDescription.notManagedRestartNever', { vendor });
+    case 'window_too_short':
+      return t('vendorUpdates.stateDescription.notManagedWindowTooShort', { vendor, hours: oemMinWindowHours(lane) });
+    default:
+      return stateDescription('not_managed', t);
   }
 }
 
@@ -428,10 +448,13 @@ export default function DeviceVendorUpdatesSection({ deviceId }: { deviceId: str
             <span className={`mr-2 inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${STATE_BADGE[displayState]}`}>
               {stateLabel(displayState, t)}
             </span>
-            {displayState === 'not_managed' && !lane
-              ? t('vendorUpdates.stateDescription.notOffered')
-              : stateDescription(displayState, t)}
+            {displayState === 'not_managed' ? notManagedDescription(view, t) : stateDescription(displayState, t)}
           </div>
+          {lane && oemLaneNeedsRestartControlForEveryCategory(lane) && (
+            <p data-testid="vendor-updates-restart-note" className="mt-1 text-sm text-muted-foreground">
+              {t('runVendorUpdatesDialog.vendorRestartsItselfNote', { vendor })}
+            </p>
+          )}
         </div>
         <button
           type="button"

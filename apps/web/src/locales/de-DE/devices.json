@@ -426,10 +426,6 @@
       "notOnline": "Gerät ist nicht online",
       "unknown": "Gerät wurde noch nicht geprüft"
     },
-    "gateHint": {
-      "liveSessionOnly": "{{reason}} — Remote-Terminal benötigt einen verbundenen Agenten. Eingereihte Befehle werden bei erneuter Verbindung ausgeführt.",
-      "allCommands": "{{reason}} — es hat keinen Agenten, der Befehle ausführen kann."
-    },
     "confirm": {
       "reboot": {
         "title": "Gerät neu starten",
@@ -1387,11 +1383,18 @@
     "put": "PUT",
     "post": "POST",
     "failedToSaveDeviceGroup": "Die Gerätegruppe konnte nicht gespeichert werden",
+    "groupCreated": "Gruppe „{{name}}“ erstellt",
     "failedToDeleteGroup": "Die Gruppe konnte nicht gelöscht werden",
+    "groupDeleted": "Gruppe „{{name}}“ gelöscht",
     "billedByContracts": "Diese Gruppe wird über {{count}} Vertrag/Verträge abgerechnet: {{names}}. Entfernen Sie zuerst die entsprechenden Vertragspositionen.",
     "billedByContractsCount": "Diese Gruppe wird über {{count}} Vertrag/Verträge abgerechnet. Entfernen Sie zuerst die entsprechenden Vertragspositionen.",
     "quotedByQuotes": "Diese Gruppe wird von {{count}} offenen Angebot(en) bepreist: {{names}}. Entfernen Sie zuerst diese Angebotspositionen.",
     "quotedByQuotesCount": "Diese Gruppe wird von {{count}} offenen Angebot(en) bepreist. Entfernen Sie zuerst diese Angebotspositionen.",
+    "reportsUsingGroup": "{{count}} Bericht(e) verwenden diese Gruppe:",
+    "reportSeriesUsingGroup": "{{count}} Berichtsserie(n) verwenden diese Gruppe:",
+    "reportUsageMore": "und {{count}} weitere",
+    "reportUsageNextRun": "Sie können sie trotzdem löschen. Jeder dieser Berichte schlägt bei seiner nächsten Ausführung fehl, bis eine andere Gruppe gewählt wird.",
+    "reportUsageUnavailable": "Es konnte nicht geprüft werden, welche Berichte diese Gruppe verwenden.",
     "failedToRunScriptOnGroups": "Das Skript konnte nicht für Gruppen ausgeführt werden",
     "bulkScriptMembershipFailed": "Die Geräte der Gruppe {{group}} konnten nicht geladen werden",
     "bulkScriptNoDevices": "Die ausgewählten Gruppen enthalten keine Geräte, auf denen Sie ein Skript ausführen können.",
@@ -1438,7 +1441,7 @@
     "devicesMatchingTheseConditionsWillAutomatically": "Geräte, die diese Bedingungen erfüllen, werden automatisch der Gruppe beitreten.",
     "manualDeviceAssignment": "Manuelle Gerätezuweisung",
     "selectDevicesThatShouldBelongTo": "Wählen Sie Geräte aus, die zu dieser Gruppe gehören sollen.",
-    "searchDevicesByHostnameOrTag": "Geräte nach Hostname oder Tag suchen",
+    "searchDevicesByHostnameOrTag": "Geräte nach Name, Hostname oder Tag suchen",
     "noDevicesMatchYourSearch": "Keine Geräte entsprechen Ihrer Suche.",
     "cancel": "Abbrechen",
     "creating": "Erstellen...",
@@ -2832,7 +2835,7 @@
       "deviceOnline": "{{hostname}} ist jetzt online.",
       "inventoryRefreshRequested": "Inventaraktualisierung für {{hostname}} angefordert. Aktuelle Daten in 1–2 Minuten.",
       "maintenanceOff": "Wartung aus",
-      "maintenanceOn": "Wartung eingeschaltet",
+      "maintenanceOn": "Wartung gestartet",
       "multibootLinked": "{{count}} Geräte als Multi-Boot-Profile verknüpft.",
       "networkSkipped_one": "1 Netzwerkgerät übersprungen — diese Aktion gilt nur für Agent-Geräte.",
       "networkSkipped_other": "{{count}} Netzwerkgeräte übersprungen — diese Aktion gilt nur für Agent-Geräte.",
@@ -3296,8 +3299,8 @@
     "title": "macOS-Berechtigungen"
   },
   "maintenanceModeDialog": {
-    "title": "Wartungsmodus aktivieren",
-    "titleMany": "Wartungsmodus für {{deviceCount}} Geräte aktivieren",
+    "title": "Wartung starten",
+    "titleMany": "Wartung für {{deviceCount}} Geräte starten",
     "description": "Erfasst ein Wartungsfenster für {{hostname}} und hält fest, wer es gestartet hat. Warnungen, Überwachung, Patches, Skripte und Neustarts laufen unverändert weiter.",
     "descriptionMany": "Erfasst ein Wartungsfenster für die ausgewählten Geräte und hält fest, wer es gestartet hat. Warnungen, Überwachung, Patches, Skripte und Neustarts laufen unverändert weiter.",
     "reasonLabel": "Grund",
@@ -5287,6 +5290,8 @@
       "failing": "Der letzte Lauf wurde nicht abgeschlossen. Unten steht, was zu tun ist.",
       "notSupported": "Das Tool des Herstellers unterstützt dieses Modell nicht.",
       "notManaged": "Keine Richtlinie plant hier Herstellerupdates. Sie können sie weiterhin bei Bedarf ausführen.",
+      "notManagedRestartNever": "Die zugewiesene Richtlinie führt keine {{vendor}}-Updates aus, weil sie auf „Nie neu starten“ steht.",
+      "notManagedWindowTooShort": "Die zugewiesene Richtlinie führt keine {{vendor}}-Updates aus, weil ihr Fenster kürzer als {{hours}} Stunden ist.",
       "notOffered": "Herstellerupdates sind auf diesem Gerät derzeit nicht verfügbar.",
       "waitingForReboot": "Die Updates sind installiert und werden nach dem nächsten Neustart wirksam.",
       "rebootOverdue": "Ein Neustart steht seit mehr als drei Tagen aus."
@@ -5688,7 +5693,7 @@
       "sendMessage": "Nachricht senden",
       "runScript": "Skript ausführen",
       "deploySoftware": "Software bereitstellen",
-      "maintenanceOn": "Wartung aktivieren",
+      "maintenanceOn": "Wartung starten",
       "maintenanceOff": "Wartung beenden",
       "moveSite": "An Standort verschieben",
       "addToGroup": "Zur Gruppe hinzufügen",
@@ -5737,7 +5742,8 @@
         "admissionState": "Prüfstatus lässt diese Aktion nicht zu: {{formatted}}",
         "lockMacos": "Sperren wird unter macOS nicht unterstützt: {{formatted}}",
         "lockOsNotSupported": "Sperren wird auf diesem Gerät nicht unterstützt: {{formatted}}",
-        "lockAgentUpgrade": "Agent älter als {{version}}: {{formatted}}"
+        "lockAgentUpgrade": "Agent älter als {{version}}: {{formatted}}",
+        "noApprovedPatches": "Keine freigegebenen Patches zu installieren: {{formatted}}"
       },
       "devices": "Geräte, für die diese Entscheidung gilt",
       "deviceReported": "Ausgewählt nach {{fields}}, Werten, die Geräte selbst melden.",

@@ -1808,7 +1808,10 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     // #9853: delete only — bypass the agent trash. The handler refuses it on
     // any other action and on agents below the cleanupGuard version gate.
     permanent: z.boolean().optional(),
-  }),
+  }).refine(
+    (data) => data.action !== 'rename' || data.newPath !== undefined,
+    { message: 'newPath (the full new path) is required for rename', path: ['newPath'] }
+  ),
 
   analyze_disk_usage: z.object({
     deviceId: uuid,
@@ -2071,7 +2074,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
       notifyUser: z.boolean().optional(),
       gracePeriod: z.number().int().min(0).max(24 * 90).optional(), // hours; max 90 days
       cooldownMinutes: z.number().int().min(1).max(24 * 90 * 60).optional(),
-      maintenanceWindowOnly: z.boolean().optional(),
+      maintenanceWindowOnly: z.boolean().optional(), // accepted for compatibility; does nothing and is not offered (#8959 OD-4)
     }).optional(),
     limit: z.number().int().min(1).max(200).optional(),
   }).refine(
@@ -2794,7 +2797,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
       notifyUser: z.boolean().optional(),
       gracePeriod: z.number().int().min(0).max(2160).optional(),
       cooldownMinutes: z.number().int().min(1).max(129600).optional(),
-      maintenanceWindowOnly: z.boolean().optional(),
+      maintenanceWindowOnly: z.boolean().optional(), // accepted for compatibility; does nothing and is not offered (#8959 OD-4)
     }).optional(),
     isActive: z.boolean().optional(),
     limit: z.number().int().min(1).max(100).optional(),

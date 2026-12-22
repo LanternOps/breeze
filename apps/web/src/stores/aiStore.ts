@@ -37,6 +37,7 @@ import {
   type ChatRunState,
 } from './processStreamEvent';
 import { randomUuid } from '@/lib/randomUuid';
+import { restoredDraft } from './restoredDraft';
 import { decideChatPlan, decideChatToolExecution } from '@/lib/chatToolApproval';
 
 interface M365Connection {
@@ -84,6 +85,11 @@ export type WispState = {
   chatCents?: number;
   /** #10973: the grant's unattended-reads switch is effective (the server's pinned AND live answer). */
   unattendedReads?: boolean;
+  /**
+   * The second consent on that switch, the named event logs. `undefined` = the
+   * server does not say (an older one), which is not the same as unconfirmed.
+   */
+  unattendedEventLogs?: boolean;
   /** #10390: a closed session's summary is also written by the model, charged to the daily budget. */
   summaryRefine?: boolean;
   /**
@@ -922,7 +928,7 @@ function attachAfterTurnInProgress(
   set((s) => ({
     messages: refused.dropMessageId ? s.messages.filter((m) => m.id !== refused.dropMessageId) : s.messages,
     isStreaming: false,
-    ...(refused.restoreDraft !== undefined ? { composerDraft: refused.restoreDraft } : {}),
+    ...(refused.restoreDraft !== undefined ? { composerDraft: restoredDraft(refused.restoreDraft, s.composerDraft) } : {}),
   }));
   void get().attachCurrent({ afterClosedOr409: true });
 }
@@ -1259,6 +1265,7 @@ export const useAiStore = create<AiState>()(
         sessionWispGrantId: grantIdOf(data.session),
         messages,
         isLoading: false,
+        isPaused: !!data.session.pausedAt,
         isFlagged: !!data.session.flaggedAt,
         flagReason: data.session.flagReason ?? null,
         transcriptPurgedAt: data.session.transcriptPurgedAt ?? null,
@@ -1484,9 +1491,10 @@ export const useAiStore = create<AiState>()(
             return;
           }
           // The failed create already said why (keep it); otherwise the 410's own text.
+          const composerDraft = restoredDraft(trimmedContent, get().composerDraft);
           set(get().error
-            ? { composerDraft: trimmedContent }
-            : { composerDraft: trimmedContent, error: extractApiError(data, 'Failed to send message'), errorCode: code });
+            ? { composerDraft }
+            : { composerDraft, error: extractApiError(data, 'Failed to send message'), errorCode: code });
           return;
         }
 
@@ -1498,7 +1506,7 @@ export const useAiStore = create<AiState>()(
           if (!ownsStream()) return;
           set((s) => ({
             messages: s.messages.filter((m) => m.id !== userMsgId),
-            composerDraft: trimmedContent,
+            composerDraft: restoredDraft(trimmedContent, s.composerDraft),
             error: i18n.t('ai:sessionClosed.message'),
             errorCode: code,
             isStreaming: false,
@@ -1530,7 +1538,7 @@ export const useAiStore = create<AiState>()(
         const failureCode = code ?? classifyHttpFailure(res.status);
         set((s) => ({
           messages: retry ? s.messages : s.messages.filter((m) => m.id !== userMsgId),
-          ...(retry ? {} : { composerDraft: trimmedContent }),
+          ...(retry ? {} : { composerDraft: restoredDraft(trimmedContent, s.composerDraft) }),
           error: extractApiError(data, 'Failed to send message'),
           errorCode: failureCode,
           isStreaming: false,
@@ -1859,6 +1867,7 @@ export const useAiStore = create<AiState>()(
         sessionWispGrantId: grantIdOf(data.session),
         messages,
         isLoading: false,
+        isPaused: !!data.session?.pausedAt,
         isFlagged: !!data.session?.flaggedAt,
         flagReason: data.session?.flagReason ?? null,
         transcriptPurgedAt: data.session?.transcriptPurgedAt ?? null,
@@ -1965,7 +1974,7 @@ export const useAiStore = create<AiState>()(
     const stale = () => !!signal?.aborted || !ownsSession();
     let data: {
       session?: Record<string, unknown> & {
-        orgId?: string | null; flaggedAt?: unknown; flagReason?: string | null;
+        orgId?: string | null; pausedAt?: unknown; flaggedAt?: unknown; flagReason?: string | null;
         delegantM365ConnectionId?: string | null; lastTurnModel?: unknown;
       };
       messages?: Record<string, unknown>[];
@@ -2000,6 +2009,7 @@ export const useAiStore = create<AiState>()(
       error: null,
       errorCode: null,
       showHistory: false,
+      isPaused: !!data.session.pausedAt,
       isFlagged: !!data.session.flaggedAt,
       flagReason: data.session.flagReason ?? null,
       transcriptPurgedAt: null, // adopt refuses a non-active session, and a purged one is never active

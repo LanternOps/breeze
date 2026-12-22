@@ -558,6 +558,7 @@ import {
   MISSING_BEARER_WARN_MAX_TRACKED,
   __missingBearerWarnStateSizeForTests,
   __resetMissingBearerWarnStateForTests,
+  listDrainableAgentSockets,
 } from './agentWs';
 import { metricsRegistry } from '../services/metricsRegistry';
 import { sendCommandToAgentAwaitResult } from '../services/agentCommandAwait';
@@ -2006,6 +2007,94 @@ describe('WS lifecycle status writes — terminal-status guard (#2230)', () => {
 
     expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-123', ['online'], expect.any(Object));
     expect(vi.mocked(publishEvent).mock.calls.filter(([type]) => type === 'device.offline')).toEqual([]);
+  });
+
+  describe('operator drain (#14262)', () => {
+    const preValidatedAgent = { deviceId: 'device-123', agentId: 'agent-test', siteId: 'site-test', installIncarnation: 1, orgId: 'org-123', partnerId: 'partner-123' };
+
+    async function openSocket(readyState = 1) {
+      const handlers = createAgentWsHandlers('agent-123', preValidatedAgent);
+      const ws = wsMock(readyState);
+      vi.mocked(db.update).mockReturnValue({ set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }) } as any);
+      vi.mocked(db.select).mockReturnValue(selectAgentDevice([]) as any);
+      await handlers.onOpen({}, ws as any);
+      vi.clearAllMocks();
+      transitionDeviceOfflineMock.mockClear();
+      transitionDeviceOfflineMock.mockResolvedValue({ transitioned: true });
+      vi.mocked(db.select).mockReturnValue(selectAgentDevice([
+        { id: 'device-123', siteId: 'site-1', status: 'online', hostname: 'host-1' },
+      ]) as any);
+      return { handlers, ws };
+    }
+
+    it('sends the drain frame before closing with 1001, and that close leaves the offline flip to the offline detector', async () => {
+      const { handlers, ws } = await openSocket();
+      const socket = listDrainableAgentSockets().find((s) => s.agentId === 'agent-123');
+      expect(socket).toBeDefined();
+      expect(socket!.drain(10_000)).toEqual({ hinted: true, closed: true });
+      expect(ws.send).toHaveBeenCalledWith(JSON.stringify({ type: 'drain', reconnectWithinMs: 10_000, reason: 'api-drain' }));
+      expect(ws.close).toHaveBeenCalledWith(1001, 'api-drain');
+      expect(ws.send.mock.invocationCallOrder[0]).toBeLessThan(ws.close.mock.invocationCallOrder[0]!);
+
+      await handlers.onClose({}, ws as any);
+      expect(transitionDeviceOfflineMock).not.toHaveBeenCalled();
+      expect(beginOfflineTransitionMock).not.toHaveBeenCalled();
+      expect(isAgentConnected('agent-123')).toBe(false);
+    });
+
+    it('an ordinary socket (not drained) that errors does write offline', async () => {
+      const { handlers, ws } = await openSocket();
+      handlers.onError({}, ws as any);
+      await vi.waitFor(() => expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-123', ['online'], expect.any(Object)));
+    });
+
+    it('a drained socket that errors instead of closing writes no offline either', async () => {
+      const { handlers, ws } = await openSocket();
+      listDrainableAgentSockets().find((s) => s.agentId === 'agent-123')!.drain(10_000);
+      handlers.onError({}, ws as any);
+      await new Promise((r) => setImmediate(r));
+      expect(transitionDeviceOfflineMock).not.toHaveBeenCalled();
+    });
+
+    it('a socket that is not OPEN, or whose write throws, is closed without counting a hint', async () => {
+      const { ws } = await openSocket(2);
+      expect(listDrainableAgentSockets().find((s) => s.agentId === 'agent-123')!.drain(10_000)).toEqual({ hinted: false, closed: true });
+      expect(ws.send).not.toHaveBeenCalled();
+      expect(ws.close).toHaveBeenCalledWith(1001, 'api-drain');
+
+      const second = await openSocket();
+      second.ws.send.mockImplementation(() => { throw new Error('write after end'); });
+      expect(listDrainableAgentSockets().find((s) => s.agentId === 'agent-123')!.drain(10_000)).toEqual({ hinted: false, closed: true });
+      expect(second.ws.close).toHaveBeenCalledWith(1001, 'api-drain');
+    });
+
+    it('lists neither a superseded nor a revoked socket: they are closing themselves', () => {
+      const trust = { partnerId: 'p', trustState: 'trusted' as const };
+      registerConnection('agent-live', { readyState: 1, send: vi.fn(), close: vi.fn() } as any, { ...trust, connectionToken: 'tok-live' });
+      registerConnection('agent-superseded', { readyState: 1, send: vi.fn(), close: vi.fn() } as any, { ...trust, connectionToken: 'tok-sup', superseded: true });
+      registerConnection('agent-revoked', { readyState: 1, send: vi.fn(), close: vi.fn() } as any, { ...trust, connectionToken: 'tok-rev', credentialTokenHash: 'hash-rev' });
+      const listed = () => listDrainableAgentSockets().map((s) => s.agentId).filter((id) => ['agent-live', 'agent-superseded', 'agent-revoked'].includes(id));
+      expect(listed().sort()).toEqual(['agent-live', 'agent-revoked']);
+      expect(disconnectAgentCredentialGeneration('agent-revoked', ['hash-rev'], 'revoked')).toBe('closed');
+      expect(listed()).toEqual(['agent-live']);
+      for (const id of ['agent-live', 'agent-superseded', 'agent-revoked']) disconnectAgent(id);
+    });
+
+    it('a close that throws reports the socket not closed and unmarks it, so its later close writes offline as usual', async () => {
+      const { handlers, ws } = await openSocket();
+      ws.close.mockImplementationOnce(() => { throw new Error('socket in a bad state'); });
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      expect(listDrainableAgentSockets().find((s) => s.agentId === 'agent-123')!.drain(10_000)).toEqual({ hinted: true, closed: false });
+      errorSpy.mockRestore();
+      await handlers.onClose({}, ws as any);
+      expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-123', ['online'], expect.any(Object));
+    });
+
+    it('an ordinary close still writes the device offline', async () => {
+      const { handlers, ws } = await openSocket();
+      await handlers.onClose({}, ws as any);
+      expect(transitionDeviceOfflineMock).toHaveBeenCalledWith('agent-123', ['online'], expect.any(Object));
+    });
   });
 
   it('never calls transitionDeviceOffline on disconnect while the device is updating (#6503)', async () => {

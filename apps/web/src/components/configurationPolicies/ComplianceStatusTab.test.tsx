@@ -157,6 +157,31 @@ describe('ComplianceStatusTab', () => {
     expect(screen.getByRole('link', { name: 'dev-2' })).toHaveAttribute('href', '/devices/dev-2');
   });
 
+  it('names a device by its display name, keeping the hostname fallback and the id for a gone device (#14589)', async () => {
+    const base = {
+      configItemName: 'OS Version',
+      status: 'compliant',
+      lastCheckedAt: null,
+      updatedAt: '2026-06-24T10:00:00.000Z',
+    };
+    fetchWithAuthMock.mockResolvedValue(
+      makeJsonResponse({
+        data: [
+          { ...base, id: 'c1', deviceId: 'dev-1', deviceHostname: 'DESKTOP-1', deviceDisplayName: 'Front desk' },
+          { ...base, id: 'c2', deviceId: 'dev-2', deviceHostname: 'DESKTOP-2', deviceDisplayName: null },
+          { ...base, id: 'c3', deviceId: 'dev-3', deviceHostname: null, deviceDisplayName: null },
+        ],
+      })
+    );
+
+    render(<ComplianceStatusTab policyId="pol-1" />);
+
+    expect(await screen.findByRole('link', { name: 'Front desk' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(screen.queryByRole('link', { name: 'DESKTOP-1' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'DESKTOP-2' })).toHaveAttribute('href', '/devices/dev-2');
+    expect(screen.getByRole('link', { name: 'dev-3' })).toHaveAttribute('href', '/devices/dev-3');
+  });
+
   it('renders an empty state when there are no compliance results', async () => {
     fetchWithAuthMock.mockResolvedValue(
       makeJsonResponse({ data: [], overall: { total: 0, compliant: 0, nonCompliant: 0, unknown: 0 } })

@@ -286,3 +286,62 @@ describe('processCheckPolicy: uninstall attempt limit and gave_up (#14640 W1, OD
     }
   });
 });
+
+describe('processCheckPolicy: per-rule arming with autoRemove (#8959 W4a)', () => {
+  const KEEP_REMOVING = {
+    ...ARMED_BLOCKLIST,
+    remediationOptions: { cooldownMinutes: 120 },
+    rules: { software: [{ name: 'Unwanted Game', autoRemove: true }, { name: 'Other Tool' }] },
+  };
+  const OTHER = { name: 'Other Tool', version: '1.0', vendor: 'Acme', catalogId: null };
+
+  it('queues a device when only a flagged rule\'s title is present on a policy with autoUninstall off', async () => {
+    primePass({ policy: KEEP_REMOVING, inventory: [UNWANTED] });
+    const result = await runPass();
+    expect(result.remediationQueued).toBe(1);
+    expect(scheduleUninstallMock).toHaveBeenCalledWith(POLICY_ID, ['device-1']);
+  });
+
+  it('does not queue for an unflagged denied title', async () => {
+    primePass({ policy: KEEP_REMOVING, inventory: [OTHER] });
+    const result = await runPass();
+    expect(result.violations).toBe(1);
+    expect(result.remediationQueued).toBe(0);
+    expect(scheduleUninstallMock).not.toHaveBeenCalled();
+  });
+
+  it('enforceMode off stops flagged titles', async () => {
+    primePass({ policy: { ...KEEP_REMOVING, enforceMode: false }, inventory: [UNWANTED] });
+    const result = await runPass();
+    expect(result.remediationQueued).toBe(0);
+    expect(scheduleUninstallMock).not.toHaveBeenCalled();
+  });
+
+  it('a flagged rule on an audit policy queues nothing', async () => {
+    primePass({ policy: { ...KEEP_REMOVING, mode: 'audit' }, inventory: [UNWANTED] });
+    const result = await runPass();
+    expect(result.remediationQueued).toBe(0);
+  });
+
+  it('a protected title never queues, even with autoUninstall on', async () => {
+    primePass({
+      policy: { ...ARMED_BLOCKLIST, rules: { software: [{ name: 'Breeze*' }] } },
+      inventory: [{ name: 'Breeze Agent', version: '2.0.0', vendor: 'Breeze', catalogId: null }],
+    });
+    const result = await runPass();
+    expect(result.violations).toBe(1);
+    expect(result.remediationQueued).toBe(0);
+    expect(scheduleUninstallMock).not.toHaveBeenCalled();
+  });
+
+  it('a protected title never counts toward the attempt limit or gives up', async () => {
+    primePass({
+      policy: { ...ARMED_BLOCKLIST, rules: { software: [{ name: 'Breeze*' }] } },
+      inventory: [{ name: 'Breeze Agent', version: '2.0.0', vendor: 'Breeze', catalogId: null }],
+      existing: { remediationStatus: 'failed', uninstallRemediationAttempts: 5 },
+    });
+    await runPass();
+    expect(upserted().remediationStatus).not.toBe('gave_up');
+    expect(upserted().uninstallRemediationAttempts).toBe(0);
+  });
+});

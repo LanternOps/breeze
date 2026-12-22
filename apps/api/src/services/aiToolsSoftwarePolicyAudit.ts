@@ -19,7 +19,8 @@
 
 import type { AuthContext } from '../middleware/auth';
 import { requestLikeFromSnapshot, writeAuditEvent } from './auditEvents';
-import { recordSoftwarePolicyAudit } from './softwarePolicyService';
+import { recordSoftwarePolicyAudit, SOFTWARE_POLICY_UNINSTALL_AUDIT_ACTIONS } from './softwarePolicyService';
+import type { PolicySaveCancelReason } from './softwarePolicyUninstallCancel';
 
 /**
  * Contract-A D4 (#5505 W05): the AI agent may never arm
@@ -95,6 +96,31 @@ export function auditSoftwarePolicyToolEvent(
   } catch (err) {
     console.error(`[aiTools] Audit log write failed for ${entry.auditLogAction}:`, err);
   }
+}
+
+/**
+ * #14736: an AI policy save that disarmed titles and cancelled their queued
+ * automatic uninstalls writes the cancel entry Clear and Approve write, with
+ * the count. Nothing when nothing was cancelled.
+ */
+export function auditToolDisarmCancel(
+  auth: AuthContext,
+  toolName: string,
+  policy: { id: string; name: string; orgId: string | null; partnerId: string | null },
+  reason: PolicySaveCancelReason,
+  outcome: { names: string[]; cancelled: number },
+): void {
+  if (outcome.cancelled === 0) return;
+  const action = SOFTWARE_POLICY_UNINSTALL_AUDIT_ACTIONS.uninstallsCancelled;
+  auditSoftwarePolicyToolEvent(auth, toolName, {
+    orgId: policy.orgId,
+    partnerId: policy.partnerId,
+    policyId: policy.id,
+    policyName: policy.name,
+    policyAuditAction: action,
+    auditLogAction: `software_policy.${action}`,
+    details: { softwareNames: outcome.names, cancelled: outcome.cancelled, reason },
+  });
 }
 
 /**

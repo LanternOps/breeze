@@ -687,6 +687,7 @@ export default function AiChatSidebar() {
 
           {/* Input: attachments (Wisp) left of the text, the model chip row under it (#critique) */}
           <AiChatInput
+            conversationId={sessionId}
             onSend={sendMessage}
             value={composerDraft}
             focusRequest={composerFocusRequest}
@@ -695,6 +696,7 @@ export default function AiChatSidebar() {
             disabled={isLoading}
             isStreaming={isStreaming}
             isInterrupting={isInterrupting}
+            turnFailed={error !== null}
             placeholder={wisp ? t("wisp.composer.placeholder") : undefined}
             leftSlot={wisp ? <WispAttachmentsButton key={wisp.threadId} wisp={wisp} /> : undefined}
             bottomSlot={<AiModelPicker variant="inline" disabled={isStreaming} />}

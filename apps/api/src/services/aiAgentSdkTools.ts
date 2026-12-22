@@ -3562,6 +3562,9 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
         path: z.string().max(4096),
         content: z.string().max(1_000_000).optional(),
         newPath: z.string().max(4096).optional(),
+        // #9853: delete only, Tier 3 like every delete. The approval says it
+        // cannot be restored.
+        permanent: z.boolean().optional(),
       },
       makeHandler('file_operations')
     ),

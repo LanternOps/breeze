@@ -26,6 +26,7 @@ import {
 } from './ui';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { DeviceCell } from '../shared/list';
+import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 
 interface OverviewData {
   active: ElevationRequest[];
@@ -213,7 +214,7 @@ export default function PamOverviewTab({ liveTick }: { liveTick: number }) {
                 {data.active.map((r) => (
                   <tr key={r.id} className={rowClass} data-testid={`pam-active-row-${r.id}`}>
                     <td className={`${tdClass} font-medium`}>
-                    <DeviceCell device={{ id: r.deviceId, name: r.deviceHostname ?? r.deviceId }} showOrg={false} />
+                    <DeviceCell device={{ id: r.deviceId, name: deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId) }} showOrg={false} />
                   </td>
                     <td className={tdClass}>{r.subjectUsername}</td>
                     <td className={`${tdClass} max-w-[280px] truncate`} title={requestTarget(r)}>
@@ -253,7 +254,7 @@ export default function PamOverviewTab({ liveTick }: { liveTick: number }) {
                   className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm transition-colors hover:bg-muted/40"
                 >
                   <span className="min-w-0 flex-1 truncate" title={requestTarget(r)}>
-                    <span className="font-medium">{r.deviceHostname ?? r.deviceId}</span>
+                    <span className="font-medium">{deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId)}</span>
                     <span className="text-muted-foreground"> · {r.subjectUsername} · </span>
                     <span className="text-muted-foreground">{requestTarget(r)}</span>
                   </span>

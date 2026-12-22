@@ -10,7 +10,9 @@ Breeze exposes process liveness separately from admission readiness:
   (`{"status":"ok"}`) once boot has finished starting its workers
   (`initializeWorkers()`), whether or not the agent command relay consumer
   started there. Otherwise 503: `starting` before that (the server listens
-  first), `shutting-down` from the moment shutdown begins. Nothing else: it
+  first), `draining` from an operator drain until the process restarts or the drain is
+  cancelled (only with `BREEZE_API_SLOTS` set, #14262: the proxy ejects it
+  before its agent sockets close), `shutting-down` from the moment shutdown begins. Nothing else: it
   checks nothing outside the process, and not the relay consumer. An earlier
   version also answered `unavailable` while the consumer was down with
   `BREEZE_API_SLOTS` set; after a Redis outage every process shared at boot

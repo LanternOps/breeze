@@ -546,14 +546,14 @@ describe('Wisp grant controls — unattended reads switch (#10973)', () => {
     return screen.getByTestId('wisp-settings-unattended-reads');
   };
 
-  it('sits in its own section, outside the budget/tick form, off by default, and names the four reads', () => {
+  it('sits in its own section, outside the budget/tick form, off by default, and names every read it covers', () => {
     const section = open();
     const toggle = screen.getByTestId('wisp-unattended-reads-switch');
     expect(toggle).toHaveAttribute('role', 'switch');
     expect(toggle).toHaveAttribute('aria-checked', 'false');
     expect(section).not.toContainElement(screen.getByTestId('wisp-settings-save'));
     expect(section).not.toContainElement(screen.getByTestId('wisp-settings-budget'));
-    for (const text of ['Read a registry key', 'Read a registry value', 'Search the Security event log', 'Save a note about a device']) {
+    for (const text of ['Read a registry key', 'Read a registry value', 'Search the Security event log', 'Save a note about a device', 'Application', 'Windows Hello', 'Hyper-V', 'PowerShell logs always ask']) {
       expect(section).toHaveTextContent(text);
     }
     expect(section).toHaveTextContent('Applies to new conversations and new background runs.');
@@ -563,7 +563,7 @@ describe('Wisp grant controls — unattended reads switch (#10973)', () => {
     open(wisp({ scopeOrgId: 'org-a' }));
     fireEvent.click(screen.getByTestId('wisp-unattended-reads-switch'));
     expect(screen.getByTestId('wisp-refresh-modal-mock')).toBeInTheDocument();
-    expect(h.modalProps?.refresh).toEqual({ grantId: 'g-1', orgId: 'org-a', unattendedReads: true });
+    expect(h.modalProps?.refresh).toEqual({ grantId: 'g-1', orgId: 'org-a', unattendedReads: true, unattendedEventLogs: true });
     expect(h.runAction).not.toHaveBeenCalled();
   });
 
@@ -580,6 +580,46 @@ describe('Wisp grant controls — unattended reads switch (#10973)', () => {
     fireEvent.click(screen.getByTestId('wisp-unattended-reads-switch'));
     await act(async () => { (h.modalProps!.onRefreshed as (g: unknown) => void)({ unattendedReads: true }); });
     expect(h.updateWisp).toHaveBeenCalledWith({ unattendedReads: true });
+    await act(async () => { (h.modalProps!.onRefreshed as (g: unknown) => void)({ unattendedReads: true, unattendedEventLogs: true }); });
+    expect(h.updateWisp).toHaveBeenLastCalledWith({ unattendedReads: true, unattendedEventLogs: true });
+  });
+
+  describe('a switch turned on before the event logs were part of it', () => {
+    it('says they still ask, and leaves them off the list of what runs', () => {
+      const section = open(wisp({ unattendedReads: true, unattendedEventLogs: false }));
+      expect(screen.getByTestId('wisp-unattended-event-logs-new')).toHaveTextContent('Wisp still asks before reading them');
+      expect(section.querySelector('ul')).not.toHaveTextContent('Windows Hello');
+    });
+
+    it('confirming opens the step-up for the event logs alone, and PATCHes nothing', () => {
+      open(wisp({ unattendedReads: true, unattendedEventLogs: false }));
+      fireEvent.click(screen.getByTestId('wisp-unattended-event-logs-confirm'));
+      expect(h.modalProps?.refresh).toEqual({ grantId: 'g-1', orgId: null, unattendedEventLogs: true });
+      expect(h.runAction).not.toHaveBeenCalled();
+    });
+
+    it('a cancelled confirmation leaves no flag behind for the next plain refresh', () => {
+      open(wisp({ unattendedReads: true, unattendedEventLogs: false }));
+      fireEvent.click(screen.getByTestId('wisp-unattended-event-logs-confirm'));
+      act(() => { (h.modalProps!.onClose as () => void)(); });
+      fireEvent.click(screen.getByTestId('wisp-refresh-grant'));
+      expect(h.modalProps?.refresh).toEqual({ grantId: 'g-1', orgId: null });
+    });
+
+    it.each([
+      ['confirmed', { unattendedReads: true, unattendedEventLogs: true }],
+      ['the switch off', { unattendedReads: false, unattendedEventLogs: false }],
+      ['a server that does not report it', { unattendedReads: true, unattendedEventLogs: undefined }],
+    ])('no notice with %s', (_label, grant) => {
+      open(wisp(grant));
+      expect(screen.queryByTestId('wisp-unattended-event-logs-new')).toBeNull();
+    });
+
+    it('a server that does not report them: the panel does not claim they are covered', () => {
+      const section = open(wisp({ unattendedReads: true, unattendedEventLogs: undefined }));
+      expect(section).not.toHaveTextContent('Windows Hello');
+      expect(section).toHaveTextContent('Search the Security event log');
+    });
   });
 
   it('a cancelled turn-on leaves no flag behind for the next plain refresh', () => {
@@ -605,7 +645,7 @@ describe('Wisp grant controls — unattended reads switch (#10973)', () => {
     const action = h.runAction.mock.calls[0]![0] as { successMessage?: string; errorFallback?: string };
     expect(action.successMessage).toBe('Unattended reads turned off');
     expect(action.errorFallback).toBe("Couldn't turn off unattended reads");
-    expect(h.updateWisp).toHaveBeenCalledWith({ unattendedReads: false });
+    expect(h.updateWisp).toHaveBeenCalledWith({ unattendedReads: false, unattendedEventLogs: false });
     expect(screen.queryByTestId('wisp-refresh-modal-mock')).toBeNull();
   });
 

@@ -171,12 +171,14 @@ func (s *wsSession) handleResultFrame(data []byte) bool {
 	switch {
 	case f.Type == "ack":
 		s.agent.resends.ack(f.CommandID)
+		s.agent.acknowledged(s.link.session, f.CommandID)
 	case f.Type == "error" && f.MessageType == "command_result":
 		switch f.Code {
 		case resultProcessingFailedCode:
 			s.agent.resends.onProcessingFailed(f.CommandID, s.resubmit)
 		case invalidMessageCode:
 			s.agent.resends.ack(f.CommandID)
+			s.agent.store.reject(s.link.session, f.CommandID)
 		}
 	default:
 		return false
@@ -184,14 +186,21 @@ func (s *wsSession) handleResultFrame(data []byte) bool {
 	return true
 }
 
-// resubmit writes a scheduled resend. When the socket is down the shipped agent
-// parks the result in its outbox for the next reconnect; the simulator has no
-// outbox, so it spends another of the same bounded attempts instead of letting
-// the record sit until the TTL with nothing left to retry it.
+// resubmit writes a scheduled resend. A stored result that is gone (acknowledged
+// over REST, or lost with its store) is not sent again, and one that cannot be
+// sent waits in the store for the next connect. For any other the simulator
+// spends another of the same bounded attempts, so nothing is left to the TTL.
 func (s *wsSession) resubmit(res agentws.CommandResult) {
+	stored := isUUID(res.CommandID)
+	if stored && s.agent.store.result(res.CommandID) == nil {
+		s.agent.resends.ack(res.CommandID)
+		return
+	}
 	if s.SendResult(res) == nil {
 		s.agent.rec.CommandResultSent("ws")
 		return
 	}
-	s.agent.resends.onProcessingFailed(res.CommandID, s.resubmit)
+	if !stored {
+		s.agent.resends.onProcessingFailed(res.CommandID, s.resubmit)
+	}
 }

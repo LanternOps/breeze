@@ -75,7 +75,7 @@ it('words ending maintenance the same in the menu item, the dialog title and the
   const onAction = vi.fn();
   render(<DeviceActions device={{ ...onlineDevice, maintenanceUntil: new Date(Date.now() + 3600000).toISOString() }} onAction={onAction} />);
   await userEvent.click(screen.getByTestId('device-actions-menu'));
-  expect(screen.queryByRole('menuitem', { name: /^enable maintenance$/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole('menuitem', { name: /^start maintenance$/i })).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('menuitem', { name: 'End maintenance' }));
   expect(onAction).not.toHaveBeenCalled();
   expect(screen.getByRole('heading', { name: 'End maintenance' })).toBeInTheDocument();
@@ -413,16 +413,16 @@ describe('DeviceActions — maintenance is listed once, in More actions (#14316)
 
     await user.click(screen.getByTestId('device-actions-menu'));
     expect(await screen.findAllByRole('menuitem', { name: /maintenance/i })).toHaveLength(1);
-    expect(screen.getByRole('menuitem', { name: 'Enable maintenance' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Start maintenance' })).toBeInTheDocument();
   });
 
-  it('dispatches Enable maintenance from More actions to the reason/duration dialog', async () => {
+  it('dispatches Start maintenance from More actions to the reason/duration dialog', async () => {
     const user = userEvent.setup();
     const onAction = vi.fn();
     render(<DeviceActions device={onlineDevice} onAction={onAction} />);
 
     await user.click(screen.getByTestId('device-actions-menu'));
-    await user.click(await screen.findByRole('menuitem', { name: 'Enable maintenance' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Start maintenance' }));
 
     expect(onAction).toHaveBeenCalledWith(
       'maintenance',

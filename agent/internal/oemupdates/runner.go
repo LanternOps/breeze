@@ -127,6 +127,8 @@ type run struct {
 	start   time.Time
 	marker  Marker
 	pending PendingVerification
+	// mayHaveInstalled is set once a process that is not read-only is started.
+	mayHaveInstalled bool
 	// gateNote names a firmware gate whose reading failed, so an all-skipped
 	// outcome says the reading failed rather than only "no key" or "battery".
 	gateNote map[string]string
@@ -304,6 +306,10 @@ func (e trackedExec) Run(ctx context.Context, spec ExecSpec) (ExecResult, error)
 	// may exist: a restart would read that one's finished output as this
 	// run's. Cleared first; a marker that cannot be written starts nothing.
 	r.marker.ToolProcess, r.marker.ToolOutput = nil, ""
+	// The same write settles, before the process exists, whether the run may
+	// have installed something from here on.
+	r.mayHaveInstalled = r.mayHaveInstalled || !spec.ReadOnly
+	r.marker.ScanOnly = !r.mayHaveInstalled
 	if err := WriteMarker(r.deps.Store, r.marker); err != nil {
 		return ExecResult{}, runErr("marker_unwritable", fmt.Errorf("clear the run marker before a vendor process start: %w", err))
 	}

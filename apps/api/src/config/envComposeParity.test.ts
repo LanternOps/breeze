@@ -474,6 +474,19 @@ describe('network isolation start gates env plumbing (#10090)', () => {
   });
 });
 
+describe('AI action review trial env plumbing (#11990)', () => {
+  const NAME = 'BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS';
+  it('is validated, documented and passed to both deployments, empty by default', () => {
+    expect(ENV_SCHEMA_KEYS).toContain(NAME);
+    for (const file of ['.env.example', 'deploy/.env.example']) expect(documentedEnvExampleVars(file)).toContain(NAME);
+    for (const file of ['docker-compose.yml', 'deploy/docker-compose.prod.yml']) {
+      const text = readFileSync(path.join(REPO_ROOT, file), 'utf8');
+      expect(isReferencedInCompose(NAME, text)).toBe(true);
+      expect(text).toContain(`\${${NAME}:-}`);
+    }
+  });
+});
+
 /**
  * IOC sweep limits (#6263 W05, #10050). Read per call by
  * services/securityScanSweepConfig.ts and jobs/securityScanJobs.ts, but they

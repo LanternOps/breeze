@@ -39,7 +39,11 @@ export type FlowBulkCode =
   | 'ALREADY_ENABLED'
   | 'NOT_ENABLED'
   | 'FLOW_HAS_HISTORY'
-  | 'VALIDATION_FAILED';
+  | 'VALIDATION_FAILED'
+  // Added by W6a (#14660): enable refusals with no 422 behind them.
+  | 'DELEGATION_SCOPE_RESTRICTED'
+  | 'SLUG_UNAVAILABLE'
+  | 'CONVERSION_NOT_SWITCHED';
 // VALIDATION_FAILED (W7a): the definition as stored no longer passes the PATCH
 // route's checks, which the row route answers 400 INVALID_MONITOR.
 export type MonitorBulkCode = 'NOT_FOUND' | 'OWNERSHIP_FORBIDDEN' | 'MONITOR_HAS_DEPENDENTS' | 'VALIDATION_FAILED';

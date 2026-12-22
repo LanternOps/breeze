@@ -771,6 +771,7 @@
     "toast": {
       "statusUpdated": "Status aktualisiert",
       "statusUpdateFailed": "Die Statusaktualisierung ist fehlgeschlagen. Wiederholen.",
+      "statusChangeNotSaved": "Statusänderung nicht gespeichert. Notiz hinzufügen und lösen, um sie zu speichern.",
       "ticketResolved": "Ticket gelöst",
       "resolveFailed": "Lösung fehlgeschlagen. Wiederholen.",
       "replyFailed": "Antwort fehlgeschlagen. Wiederholen.",

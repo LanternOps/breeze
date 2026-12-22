@@ -426,10 +426,6 @@
       "notOnline": "Device is not online",
       "unknown": "Device has not been probed yet"
     },
-    "gateHint": {
-      "liveSessionOnly": "{{reason}} — Remote Terminal needs a connected agent. Queued commands still run on reconnect.",
-      "allCommands": "{{reason}} — it has no agent to run commands."
-    },
     "confirm": {
       "reboot": {
         "title": "Reboot Device",
@@ -1387,11 +1383,18 @@
     "put": "PUT",
     "post": "POST",
     "failedToSaveDeviceGroup": "Failed to save device group",
+    "groupCreated": "Group \"{{name}}\" created",
     "failedToDeleteGroup": "Failed to delete group",
+    "groupDeleted": "Group \"{{name}}\" deleted",
     "billedByContracts": "This group is billed by {{count}} contract(s): {{names}}. Remove those contract lines first.",
     "billedByContractsCount": "This group is billed by {{count}} contract(s). Remove those contract lines first.",
     "quotedByQuotes": "This group is priced by {{count}} open quote(s): {{names}}. Remove those quote lines first.",
     "quotedByQuotesCount": "This group is priced by {{count}} open quote(s). Remove those quote lines first.",
+    "reportsUsingGroup": "{{count}} report(s) use this group:",
+    "reportSeriesUsingGroup": "{{count}} report series use this group:",
+    "reportUsageMore": "and {{count}} more",
+    "reportUsageNextRun": "You can still delete it. Each of these fails its next run until another group is chosen.",
+    "reportUsageUnavailable": "Could not check which reports use this group.",
     "failedToRunScriptOnGroups": "Failed to run script on groups",
     "bulkScriptMembershipFailed": "Could not load the devices in group {{group}}",
     "bulkScriptNoDevices": "The selected groups have no devices you can run a script on.",
@@ -1438,7 +1441,7 @@
     "devicesMatchingTheseConditionsWillAutomatically": "Devices matching these conditions will automatically join the group.",
     "manualDeviceAssignment": "Manual Device Assignment",
     "selectDevicesThatShouldBelongTo": "Select devices that should belong to this group.",
-    "searchDevicesByHostnameOrTag": "Search devices by hostname or tag",
+    "searchDevicesByHostnameOrTag": "Search devices by name, hostname or tag",
     "noDevicesMatchYourSearch": "No devices match your search.",
     "cancel": "Cancel",
     "creating": "Creating...",
@@ -2837,7 +2840,7 @@
       "deviceOnline": "{{hostname}} is now online.",
       "inventoryRefreshRequested": "Inventory refresh requested for {{hostname}}. Fresh data in 1–2 minutes.",
       "maintenanceOff": "Maintenance Off",
-      "maintenanceOn": "Maintenance On",
+      "maintenanceOn": "Maintenance started",
       "multibootLinked": "Linked {{count}} devices as multi-boot profiles.",
       "networkSkipped_one": "1 network device skipped — this action applies to agent devices only.",
       "networkSkipped_other": "{{count}} network devices skipped — this action applies to agent devices only.",
@@ -3296,8 +3299,8 @@
     "title": "macOS Permissions"
   },
   "maintenanceModeDialog": {
-    "title": "Enter maintenance mode",
-    "titleMany": "Enter maintenance mode on {{deviceCount}} devices",
+    "title": "Start maintenance",
+    "titleMany": "Start maintenance on {{deviceCount}} devices",
     "description": "Records a maintenance window on {{hostname}} and notes who started it. Alerts, monitoring, patching, scripts and reboots continue as usual.",
     "descriptionMany": "Records a maintenance window on the selected devices and notes who started it. Alerts, monitoring, patching, scripts and reboots continue as usual.",
     "reasonLabel": "Reason",
@@ -5287,6 +5290,8 @@
       "failing": "The last run did not finish. See below for what to do.",
       "notSupported": "The vendor's tool does not support this model.",
       "notManaged": "No policy schedules vendor updates here. You can still run them on demand.",
+      "notManagedRestartNever": "The assigned policy does not run {{vendor}} updates, because it is set to Never restart.",
+      "notManagedWindowTooShort": "The assigned policy does not run {{vendor}} updates, because its window is shorter than {{hours}} hours.",
       "notOffered": "Vendor updates are not available on this device right now.",
       "waitingForReboot": "Updates are installed and take effect after the next restart.",
       "rebootOverdue": "A restart has been waiting for more than three days."
@@ -5688,7 +5693,7 @@
       "sendMessage": "Send message",
       "runScript": "Run script",
       "deploySoftware": "Deploy software",
-      "maintenanceOn": "Enable maintenance",
+      "maintenanceOn": "Start maintenance",
       "maintenanceOff": "End maintenance",
       "moveSite": "Move to site",
       "addToGroup": "Add to group",
@@ -5737,7 +5742,8 @@
         "admissionState": "Review state does not allow this action: {{formatted}}",
         "lockMacos": "Lock is not supported on macOS: {{formatted}}",
         "lockOsNotSupported": "Lock is not supported on this device: {{formatted}}",
-        "lockAgentUpgrade": "Agent older than {{version}}: {{formatted}}"
+        "lockAgentUpgrade": "Agent older than {{version}}: {{formatted}}",
+        "noApprovedPatches": "No approved patches to install: {{formatted}}"
       },
       "devices": "Devices this decision covers",
       "deviceReported": "Selected by {{fields}}, which devices report about themselves.",

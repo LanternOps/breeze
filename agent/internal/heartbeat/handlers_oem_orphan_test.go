@@ -2,6 +2,7 @@ package heartbeat
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -32,7 +33,7 @@ type orphanRig struct {
 	root   string
 	store  oemupdates.Store
 	alive  atomic.Bool
-	outbox *backupResultOutbox
+	outbox *resultOutbox
 }
 
 func newOrphanRig(t *testing.T) *orphanRig {
@@ -40,7 +41,7 @@ func newOrphanRig(t *testing.T) *orphanRig {
 	base, _ := filepath.EvalSymlinks(t.TempDir())
 	rig := &orphanRig{root: t.TempDir(), store: oemupdates.NewDirStore(filepath.Join(base, "oem"))}
 	rig.alive.Store(true)
-	rig.outbox = newBackupResultOutbox(rig.root)
+	rig.outbox = newResultOutbox(rig.root)
 	prevStore, prevAlive, prevGuard, prevGOOS := oemStore, oemProcessAlive, oemRecoveryGuard, oemGOOS
 	oemGOOS = "windows"
 	oemStore = func() oemupdates.Store { return rig.store }
@@ -77,6 +78,7 @@ func (rig *orphanRig) toolFinishes(t *testing.T) {
 	rig.alive.Store(false)
 }
 
+// reported returns the results waiting in the outbox, and acknowledges them.
 func (rig *orphanRig) reported(t *testing.T) []oemupdates.RunResult {
 	t.Helper()
 	var out []oemupdates.RunResult
@@ -86,6 +88,7 @@ func (rig *orphanRig) reported(t *testing.T) []oemupdates.RunResult {
 			t.Fatalf("stdout = %q: %v", r.Stdout, err)
 		}
 		out = append(out, rr)
+		ackOnSocket(rig.outbox, r.CommandID)
 	}
 	return out
 }
@@ -107,7 +110,7 @@ func TestJournalWaitsForAnOrphanedToolThenReportsWhatItDid(t *testing.T) {
 	stop := make(chan struct{})
 	tick := make(chan time.Time)
 	done := make(chan struct{})
-	go func() { watchOrphanedOemRun(stop, tick, j, rig.outbox); close(done) }()
+	go func() { watchOrphanedOemRun(stop, tick, j, rig.outbox, func() {}); close(done) }()
 	sendTick(t, tick, done) // still running, or already reading the finished tool
 	rig.toolFinishes(t)
 	sendTick(t, tick, done) // the watch may have reported on the last read
@@ -146,7 +149,7 @@ func TestTheOrphanWatchStopsWithTheAgent(t *testing.T) {
 	stop := make(chan struct{})
 	done := make(chan struct{})
 	go func() {
-		watchOrphanedOemRun(stop, make(chan time.Time), newCommandJournal(commandJournalDir(rig.root)), rig.outbox)
+		watchOrphanedOemRun(stop, make(chan time.Time), newCommandJournal(commandJournalDir(rig.root)), rig.outbox, func() {})
 		close(done)
 	}()
 	close(stop)
@@ -163,7 +166,7 @@ func TestRecoverOneLeavesALiveCommandAlone(t *testing.T) {
 	root := t.TempDir()
 	j := newCommandJournal(commandJournalDir(root))
 	j.Begin(Command{ID: journalTestCmdID, Type: tools.CmdOemUpdateRun})
-	if j.RecoverOne(journalTestCmdID, newBackupResultOutbox(root)) {
+	if j.RecoverOne(journalTestCmdID, newResultOutbox(root)) {
 		t.Fatal("reported a command this process is running")
 	}
 	if left := jsonFilesIn(t, commandJournalDir(root)); len(left) != 1 {
@@ -204,7 +207,7 @@ func TestTheOrphanWatchSurvivesAnUnreadableMarker(t *testing.T) {
 			if c.unreadableAtStart {
 				breakMarker()
 			}
-			go func() { watchOrphanedOemRun(stop, tick, j, rig.outbox); close(done) }()
+			go func() { watchOrphanedOemRun(stop, tick, j, rig.outbox, func() {}); close(done) }()
 			if !c.unreadableAtStart {
 				// Taken: the watch read the good marker and is in its loop.
 				if !sendTick(t, tick, done) {
@@ -282,5 +285,88 @@ func sendTick(t *testing.T, tick chan<- time.Time, done <-chan struct{}) (taken 
 	case <-time.After(5 * time.Second):
 		t.Fatal("the watch neither took a tick nor ended")
 		return false
+	}
+}
+
+// unreadableStore cannot read the run marker for now, as while a scanner holds
+// the file.
+type unreadableStore struct {
+	oemupdates.Store
+	failing *atomic.Bool
+}
+
+func (s unreadableStore) ReadFile(name string) ([]byte, error) {
+	if s.failing.Load() {
+		return nil, errors.New("the process cannot access the file")
+	}
+	return s.Store.ReadFile(name)
+}
+
+// A marker the agent cannot read at start may belong to a tool that still runs:
+// the run is not reported failed on that ground, and its own result follows
+// (#14818).
+func TestAMarkerUnreadableAtStartDoesNotCostTheRunItsResult(t *testing.T) {
+	rig := newOrphanRig(t)
+	var failing atomic.Bool
+	failing.Store(true)
+	oemStore = func() oemupdates.Store { return unreadableStore{rig.store, &failing} }
+	j := newCommandJournal(commandJournalDir(rig.root))
+	if n := j.Recover(rig.outbox); n != 0 {
+		t.Fatalf("reported %+v without knowing whether the tool still runs", rig.reported(t))
+	}
+	recoverOemRunsAtStart(j, rig.outbox)
+
+	stop, tick, done := make(chan struct{}), make(chan time.Time), make(chan struct{})
+	defer close(stop)
+	go func() { watchOrphanedOemRun(stop, tick, j, rig.outbox, func() {}); close(done) }()
+	sendTick(t, tick, done)
+	failing.Store(false)
+	rig.toolFinishes(t)
+	sendTick(t, tick, done)
+	waitClosed(t, done, "the watch")
+	if got := rig.reported(t); len(got) != 1 || errorCodeString(got[0]) != "updates_failed" {
+		t.Fatalf("reported = %+v; want the tool's own result", got)
+	}
+}
+
+// A run that never started a tool, behind a marker unreadable at start, is
+// reported once the marker reads.
+func TestAMarkerUnreadableAtStartStillReportsARunWithoutATool(t *testing.T) {
+	rig := newOrphanRig(t)
+	if err := oemupdates.WriteMarker(rig.store, oemupdates.Marker{
+		CommandID: journalTestCmdID, Lane: "dell", Trigger: "on_demand", StartedAt: time.Now(), Stage: oemupdates.StageVerifying,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var failing atomic.Bool
+	failing.Store(true)
+	oemStore = func() oemupdates.Store { return unreadableStore{rig.store, &failing} }
+	j := newCommandJournal(commandJournalDir(rig.root))
+	j.Recover(rig.outbox)
+	recoverOemRunsAtStart(j, rig.outbox)
+	failing.Store(false)
+
+	done := make(chan struct{})
+	go func() {
+		watchOrphanedOemRun(make(chan struct{}), make(chan time.Time), j, rig.outbox, func() {})
+		close(done)
+	}()
+	waitClosed(t, done, "the watch")
+	if got := rig.reported(t); len(got) != 1 || errorCodeString(got[0]) != "agent_restarted_during_verifying" {
+		t.Fatalf("reported = %+v", got)
+	}
+	if _, open := oemupdates.ReadInterruptedMarker(rig.store); open {
+		t.Fatal("marker still open")
+	}
+}
+
+// A corrupt marker never reads: the run is reported at once, as before.
+func TestACorruptMarkerAtStartIsReportedAtOnce(t *testing.T) {
+	rig := newOrphanRig(t)
+	if err := rig.store.WriteFile("run.json", []byte("{not json")); err != nil {
+		t.Fatal(err)
+	}
+	if n := newCommandJournal(commandJournalDir(rig.root)).Recover(rig.outbox); n != 1 {
+		t.Fatalf("reported %d", n)
 	}
 }

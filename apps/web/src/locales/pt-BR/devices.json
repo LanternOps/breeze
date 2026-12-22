@@ -426,10 +426,6 @@
       "notOnline": "O dispositivo não está online",
       "unknown": "O dispositivo ainda não foi verificado"
     },
-    "gateHint": {
-      "liveSessionOnly": "{{reason}} — o Terminal remoto precisa de um agente conectado. Comandos na fila são executados na reconexão.",
-      "allCommands": "{{reason}} — não há agente para executar comandos."
-    },
     "confirm": {
       "reboot": {
         "title": "Reiniciar dispositivo",
@@ -1387,11 +1383,18 @@
     "put": "PUT",
     "post": "POST",
     "failedToSaveDeviceGroup": "Falha ao salvar o grupo de dispositivos",
+    "groupCreated": "Grupo \"{{name}}\" criado",
     "failedToDeleteGroup": "Falha ao excluir o grupo",
+    "groupDeleted": "Grupo \"{{name}}\" excluído",
     "billedByContracts": "Este grupo é faturado por {{count}} contrato(s): {{names}}. Remova primeiro essas linhas de contrato.",
     "billedByContractsCount": "Este grupo é faturado por {{count}} contrato(s). Remova primeiro essas linhas de contrato.",
     "quotedByQuotes": "Este grupo é precificado por {{count}} orçamento(s) aberto(s): {{names}}. Remova primeiro essas linhas de orçamento.",
     "quotedByQuotesCount": "Este grupo é precificado por {{count}} orçamento(s) aberto(s). Remova primeiro essas linhas de orçamento.",
+    "reportsUsingGroup": "{{count}} relatório(s) usam este grupo:",
+    "reportSeriesUsingGroup": "{{count}} série(s) de relatórios usam este grupo:",
+    "reportUsageMore": "e mais {{count}}",
+    "reportUsageNextRun": "Você ainda pode excluí-lo. Cada um falhará na próxima execução até que outro grupo seja escolhido.",
+    "reportUsageUnavailable": "Não foi possível verificar quais relatórios usam este grupo.",
     "failedToRunScriptOnGroups": "Falha ao executar o script nos grupos",
     "bulkScriptMembershipFailed": "Não foi possível carregar os dispositivos do grupo {{group}}",
     "bulkScriptNoDevices": "Os grupos selecionados não têm dispositivos nos quais você possa executar um script.",
@@ -1438,7 +1441,7 @@
     "devicesMatchingTheseConditionsWillAutomatically": "Os dispositivos que atenderem a estas condições entrarão automaticamente no grupo.",
     "manualDeviceAssignment": "Atribuição manual de dispositivos",
     "selectDevicesThatShouldBelongTo": "Selecione os dispositivos que devem pertencer a este grupo.",
-    "searchDevicesByHostnameOrTag": "Pesquisar dispositivos por hostname ou tag",
+    "searchDevicesByHostnameOrTag": "Pesquisar dispositivos por nome, hostname ou tag",
     "noDevicesMatchYourSearch": "Nenhum dispositivo corresponde à sua pesquisa.",
     "cancel": "Cancelar",
     "creating": "Criando...",
@@ -2836,7 +2839,7 @@
       "deviceOnline": "{{hostname}} agora está online.",
       "inventoryRefreshRequested": "Atualização do inventário solicitada para {{hostname}}. Dados atualizados em 1–2 minutos.",
       "maintenanceOff": "Manutenção desativada",
-      "maintenanceOn": "Manutenção ativada",
+      "maintenanceOn": "Manutenção iniciada",
       "multibootLinked": "{{count}} dispositivos vinculados como perfis de multi-boot.",
       "networkSkipped_one": "1 dispositivo de rede ignorado — esta ação se aplica apenas a dispositivos com agente.",
       "networkSkipped_other": "{{count}} dispositivos de rede ignorados — esta ação se aplica apenas a dispositivos com agente.",
@@ -3296,8 +3299,8 @@
     "title": "Permissões do macOS"
   },
   "maintenanceModeDialog": {
-    "title": "Ativar o modo de manutenção",
-    "titleMany": "Ativar o modo de manutenção em {{deviceCount}} dispositivos",
+    "title": "Iniciar manutenção",
+    "titleMany": "Iniciar manutenção em {{deviceCount}} dispositivos",
     "description": "Registra uma janela de manutenção em {{hostname}} e indica quem a iniciou. Alertas, monitoramento, patches, scripts e reinicializações continuam normalmente.",
     "descriptionMany": "Registra uma janela de manutenção nos dispositivos selecionados e indica quem a iniciou. Alertas, monitoramento, patches, scripts e reinicializações continuam normalmente.",
     "reasonLabel": "Motivo",
@@ -5287,6 +5290,8 @@
       "failing": "A última execução não foi concluída. Veja abaixo o que fazer.",
       "notSupported": "A ferramenta do fabricante não oferece suporte a este modelo.",
       "notManaged": "Nenhuma política agenda as atualizações do fabricante aqui. Você ainda pode executá-las sob demanda.",
+      "notManagedRestartNever": "A política atribuída não executa as atualizações da {{vendor}}, porque está definida como Nunca reiniciar.",
+      "notManagedWindowTooShort": "A política atribuída não executa as atualizações da {{vendor}}, porque sua janela dura menos de {{hours}} horas.",
       "notOffered": "As atualizações do fabricante não estão disponíveis neste dispositivo no momento.",
       "waitingForReboot": "As atualizações estão instaladas e entram em vigor após a próxima reinicialização.",
       "rebootOverdue": "Uma reinicialização está aguardando há mais de três dias."
@@ -5688,7 +5693,7 @@
       "sendMessage": "Enviar mensagem",
       "runScript": "Executar script",
       "deploySoftware": "Implantar software",
-      "maintenanceOn": "Ativar manutenção",
+      "maintenanceOn": "Iniciar manutenção",
       "maintenanceOff": "Encerrar manutenção",
       "moveSite": "Mover para site",
       "addToGroup": "Adicionar ao grupo",
@@ -5737,7 +5742,8 @@
         "admissionState": "O estado de revisão não permite esta ação: {{formatted}}",
         "lockMacos": "Bloquear não é compatível com macOS: {{formatted}}",
         "lockOsNotSupported": "Bloquear não é compatível com este dispositivo: {{formatted}}",
-        "lockAgentUpgrade": "Agente anterior a {{version}}: {{formatted}}"
+        "lockAgentUpgrade": "Agente anterior a {{version}}: {{formatted}}",
+        "noApprovedPatches": "Nenhum patch aprovado para instalar: {{formatted}}"
       },
       "devices": "Dispositivos abrangidos por esta decisão",
       "deviceReported": "Selecionados por {{fields}}, valores que os dispositivos informam sobre si mesmos.",

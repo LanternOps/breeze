@@ -1969,6 +1969,29 @@ describe('RunDetailPage evidence absent-string leak and device fallback', () => 
     expect(evidence).toHaveTextContent('CVE count');
   });
 
+  it('names the finding\'s device by its display name, else the hostname (#14589)', async () => {
+    mockEndpoints({
+      detail: {
+        ...RUN_DETAIL,
+        sweep: {
+          ...SWEEP,
+          findings: [
+            { ...SWEEP.findings[0], deviceId: 'd1', deviceHostname: 'WKS-01', deviceDisplayName: 'Front desk' },
+            { ...SWEEP.findings[1], deviceId: 'd2', deviceHostname: 'WKS-02', deviceDisplayName: null },
+          ],
+        },
+      },
+    });
+    render(<RunDetailPage runId="run-1" />);
+
+    await waitFor(() => expect(screen.getByTestId('ai-agent-run-sweep-finding-0-device')).toBeInTheDocument());
+    const first = screen.getByTestId('ai-agent-run-sweep-finding-0-device');
+    expect(first).toHaveTextContent('Front desk');
+    expect(first).not.toHaveTextContent('WKS-01');
+    expect(first.querySelector('a')).toHaveAttribute('href', '/devices/d1');
+    expect(screen.getByTestId('ai-agent-run-sweep-finding-1-device')).toHaveTextContent('WKS-02');
+  });
+
   it('falls back to the evidence deviceName when deviceHostname is null', async () => {
     mockEndpoints({
       detail: {

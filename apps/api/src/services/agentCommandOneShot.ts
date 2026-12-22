@@ -69,7 +69,9 @@ export type OneShotNotSentReason =
   | 'token_mismatch'
   | 'parked'
   | 'untrusted'
-  | 'deadline_passed';
+  | 'deadline_passed'
+  /** The delivery record (#14621) could not be written, so the frame was not. */
+  | 'not_recorded';
 
 /**
  * Why the socket-owning instance refused before its guarded write, from the
@@ -86,7 +88,7 @@ export type OneShotGuardRefusal = 'lease_changed' | 'lease_unavailable' | 'clock
 /** The answer of `sendCommandToAgentOnce`. */
 export type OneShotWriteOutcome =
   | { outcome: 'written' }
-  | { outcome: 'not_sent'; reason: OneShotNotSentReason }
+  | { outcome: 'not_sent'; reason: OneShotNotSentReason | OneShotGuardRefusal }
   /** `ws.send` threw: a partial write may have happened. Never "not sent". */
   | { outcome: 'could_not_confirm'; reason: 'write_threw' };
 

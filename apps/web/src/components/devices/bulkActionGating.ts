@@ -335,38 +335,6 @@ export function notQueueableTitle(
 }
 
 /**
- * The one-line reason shown BELOW an open action menu when any item in it is
- * gated (#2630).
- *
- * Why a visible line and not just the `title`: a `title` never renders on touch,
- * and a `disabled` button is removed from the tab order, so a keyboard or
- * screen-reader user cannot focus it to hear the reason. The disabled item is
- * wired to this text via `aria-describedby`. Same pattern as the billing
- * actions (QuoteActions/InvoiceActions), which are test-pinned under #1975.
- *
- * One line is always enough: `notOnlineTitle` is defined for EVERY non-online
- * status, and the only status that also blocks queued commands
- * (`decommissioned`) maps to the same string — so the set of distinct reasons in
- * a menu never exceeds one. The suffix names what is actually unavailable, so an
- * offline device doesn't read as though everything is blocked when only the live
- * session is.
- */
-export function actionGateHint(
-  status: DeviceStatus,
-  t: DeviceTranslation,
-): string | undefined {
-  const reason = notOnlineTitle(status, t);
-  if (!reason) return undefined;
-  // Namespace-qualified: this module has no useTranslation() of its own, so the
-  // i18n key-usage guard (src/lib/i18n/keyUsage.test.ts) would otherwise resolve
-  // these against `common` and fail. The `t` handed in is already bound to
-  // `devices`; the explicit prefix is redundant at runtime and required statically.
-  return isCommandQueueable(status)
-    ? t('devices:deviceActions.gateHint.liveSessionOnly', { reason })
-    : t('devices:deviceActions.gateHint.allCommands', { reason });
-}
-
-/**
  * Bulk actions that fire immediately against the selected agents and therefore
  * need an explicit confirm (#9032): one misclick on select-all would otherwise
  * reboot, lock or wake a customer's whole fleet with only a post-hoc toast.

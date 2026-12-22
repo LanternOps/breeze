@@ -231,10 +231,10 @@ describe('PatchesPage', () => {
 
     fireEvent.click(desktop().getByTestId('patch-row-patch-1-unapprove'));
 
-    // Opens straight into the decline tab, not the default approve tab.
-    const declineTab = await screen.findByTestId('patch-approval-action-decline');
-    expect(declineTab).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('patch-approval-action-approve')).toHaveAttribute('aria-pressed', 'false');
+    // Opens as an unapprove-only dialog: no decision cards.
+    await screen.findByTestId('patch-unapprove-summary');
+    expect(screen.queryByTestId('patch-approval-action-approve')).toBeNull();
+    expect(screen.queryByTestId('patch-approval-action-decline')).toBeNull();
 
     // Row Unapprove names its action; the submit is the same decline flow.
     expect(screen.getByTestId('patch-approval-submit')).toHaveTextContent('Unapprove');

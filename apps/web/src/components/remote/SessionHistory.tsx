@@ -17,6 +17,7 @@ import {
 import { cn } from '@/lib/utils';
 import { FilterSelect } from '../shared/FilterSelect';
 import { DeviceCell } from '../shared/list';
+import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 import { fetchWithAuth } from '@/stores/auth';
 import { formatDateTime as formatUserDateTime, formatTime as formatUserTime } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
@@ -42,6 +43,8 @@ export type RemoteSession = {
   id: string;
   deviceId: string;
   deviceHostname: string;
+  /** The device's display name; null when it has none (the cell then shows the hostname). */
+  deviceDisplayName: string | null;
   deviceOsType: string;
   userId: string;
   userName: string;
@@ -67,15 +70,16 @@ export type RemoteSession = {
 
 export type RemoteSessionApi = Omit<
   RemoteSession,
-  'deviceHostname' | 'deviceOsType' | 'userName' | 'userEmail' | 'bytesTransferred'
+  'deviceHostname' | 'deviceDisplayName' | 'deviceOsType' | 'userName' | 'userEmail' | 'bytesTransferred'
 > & {
   deviceHostname?: string;
+  deviceDisplayName?: string | null;
   deviceOsType?: string;
   userName?: string;
   userEmail?: string;
   bytesTransferred?: number | null;
   terminationPhase?: SessionTerminationPhase | null;
-  device?: { hostname?: string; osType?: string };
+  device?: { hostname?: string; displayName?: string | null; osType?: string };
   user?: { name?: string; email?: string };
 };
 
@@ -188,6 +192,7 @@ export function normalizeRemoteSession(session: RemoteSessionApi): RemoteSession
     id: session.id,
     deviceId: session.deviceId,
     deviceHostname: session.deviceHostname ?? session.device?.hostname ?? FALLBACK_LABEL,
+    deviceDisplayName: session.deviceDisplayName ?? session.device?.displayName ?? null,
     deviceOsType: session.deviceOsType ?? session.device?.osType ?? FALLBACK_LABEL,
     userId: session.userId,
     userName: session.userName ?? session.user?.name ?? FALLBACK_LABEL,
@@ -244,6 +249,7 @@ export default function SessionHistory({
       const matchesQuery = normalizedQuery.length === 0
         ? true
         : session.deviceHostname.toLowerCase().includes(normalizedQuery) ||
+          (session.deviceDisplayName ?? '').toLowerCase().includes(normalizedQuery) ||
           session.userName.toLowerCase().includes(normalizedQuery) ||
           session.userEmail.toLowerCase().includes(normalizedQuery);
 
@@ -509,7 +515,7 @@ export default function SessionHistory({
                     </td>
                     <td className="px-4 py-3">
                       <div>
-                        <DeviceCell device={{ id: session.deviceId, name: session.deviceHostname }} showOrg={false} />
+                        <DeviceCell device={{ id: session.deviceId, name: deviceDisplayLabel(session.deviceDisplayName, session.deviceHostname, session.deviceId) }} showOrg={false} />
                         <p className="text-xs text-muted-foreground capitalize">{session.deviceOsType}</p>
                       </div>
                     </td>

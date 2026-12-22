@@ -3,7 +3,7 @@ import { zValidator } from '../lib/validation';
 import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { ERROR_CODES, ruleKeyModeIssues, softwarePolicyRuleSchema, type SoftwarePolicyRuleMode } from '@breeze/shared';
-import { db } from '../db';
+import { db, runOnDbTransaction } from '../db';
 import {
   devices,
   softwareComplianceStatus,
@@ -18,6 +18,7 @@ import {
   cleanupSoftwarePolicyElevations,
   normalizeSoftwarePolicyRules,
   recordSoftwarePolicyAudit,
+  SOFTWARE_POLICY_UNINSTALL_AUDIT_ACTIONS,
 } from '../services/softwarePolicyService';
 import { computeInstallPreviewEligibleDeviceCount } from '../services/softwarePolicyInstallPreview';
 import { getSoftwarePolicyCoverage } from '../services/softwarePolicyCoverage';
@@ -29,8 +30,10 @@ import {
 } from '../services/softwarePolicyRemediationPreview';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
-import { assertMayArmInstall } from '../services/softwarePolicyAuthorization';
+import { assertMayArmInstall, assertMayArmRemoval, protectedAutoRemoveRefusal } from '../services/softwarePolicyAuthorization';
+import { disarmsRemoval, SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE } from '../services/softwarePolicyRemovalArming';
 import { assertMayManageExecutableRules } from '../services/softwarePolicyExecutableRulesAuthorization';
+import { cancelDisarmedPolicyUninstalls, type PolicySaveCancelReason } from '../services/softwarePolicyUninstallCancel';
 import { captureException } from '../services/sentry';
 import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/permissions';
 
@@ -229,6 +232,41 @@ async function getPolicyWithAccess(policyId: string, auth: AuthContext, options?
   return policy ?? null;
 }
 
+/**
+ * The audit a save's cancel of queued automatic uninstalls writes (#14736):
+ * the entry Clear and Approve write, with the count, tied to the save.
+ */
+function auditDisarmCancel(
+  c: Parameters<typeof writeRouteAudit>[0],
+  auth: AuthContext,
+  policy: { id: string; name: string; orgId: string | null; partnerId: string | null },
+  reason: PolicySaveCancelReason,
+  outcome: { names: string[]; cancelled: number },
+): void {
+  if (outcome.cancelled === 0) return;
+  const details = { softwareNames: outcome.names, cancelled: outcome.cancelled, reason };
+  const action = SOFTWARE_POLICY_UNINSTALL_AUDIT_ACTIONS.uninstallsCancelled;
+  recordSoftwarePolicyAudit({
+    orgId: policy.orgId,
+    partnerId: policy.partnerId,
+    policyId: policy.id,
+    action,
+    actor: 'user',
+    actorId: auth.user.id,
+    details,
+  }).catch((err) => {
+    console.error(`[softwarePolicies] Audit write failed for ${action}:`, err);
+  });
+  writeRouteAudit(c, {
+    orgId: policy.orgId,
+    action: `software_policy.${action}`,
+    resourceType: 'software_policy',
+    resourceId: policy.id,
+    resourceName: policy.name,
+    details,
+  });
+}
+
 // Resolve the device IDs a site-restricted caller may act on within their org,
 // narrowed by `permissions.allowedSiteIds`. Returns null when the caller has no
 // site restriction (no narrowing needed). Site is an app-layer-only authz axis
@@ -350,6 +388,19 @@ softwarePoliciesRoutes.post(
 
     const keyModeRefusal = ruleKeyModeRefusal(payload.mode, rules.software);
     if (keyModeRefusal) return c.json(keyModeRefusal, 400);
+
+    // #8959: the Breeze agent and Breeze Assist are never removed.
+    const protectedRefusal = protectedAutoRemoveRefusal(rules);
+    if (protectedRefusal) return c.json(protectedRefusal, 400);
+
+    // #8959: arming autoRemove on a rule needs devices.execute + MFA.
+    const armRemoveDenied = await assertMayArmRemoval(c, null, {
+      mode: payload.mode,
+      enforceMode: payload.enforceMode ?? false,
+      isActive: true,
+      rules,
+    });
+    if (armRemoveDenied) return armRemoveDenied;
 
     // PAM authority (#5480): setting rules.executable[] on an
     // allowlist/blocklist policy feeds the PAM auto-approve/auto-deny bridge,
@@ -503,6 +554,7 @@ softwarePoliciesRoutes.get(
         device: {
           id: devices.id,
           hostname: devices.hostname,
+          displayName: devices.displayName,
           status: devices.status,
           osType: devices.osType,
         },
@@ -513,6 +565,10 @@ softwarePoliciesRoutes.get(
           violations: softwareComplianceStatus.violations,
           lastChecked: softwareComplianceStatus.lastChecked,
           remediationStatus: softwareComplianceStatus.remediationStatus,
+          // #14794: the newest stored reason (the agent's redacted message),
+          // shown beside a failed or given-up automatic uninstall. Only the
+          // last message, not the error history.
+          lastRemediationError: sql<string | null>`${softwareComplianceStatus.remediationErrors} -> -1 ->> 'message'`,
           installRemediationStatus: softwareComplianceStatus.installRemediationStatus,
           lastInstallRemediationAttempt: softwareComplianceStatus.lastInstallRemediationAttempt,
           installRemediationAttempts: softwareComplianceStatus.installRemediationAttempts,
@@ -705,6 +761,23 @@ softwarePoliciesRoutes.patch(
       if (keyModeRefusal) return c.json(keyModeRefusal, 400);
     }
 
+    // #8959: the Breeze agent and Breeze Assist are never removed. Judged on
+    // the rules this update writes, so a stored rule never blocks a rename.
+    if (normalizedRules !== undefined) {
+      const protectedRefusal = protectedAutoRemoveRefusal(normalizedRules);
+      if (protectedRefusal) return c.json(protectedRefusal, 400);
+    }
+
+    // #8959: an update that arms an autoRemove rule (a new flag, a widened
+    // flagged rule, or enforcement turned on for a flagged list) needs
+    // devices.execute + MFA; an armed rule left unchanged does not.
+    const armRemoveDenied = await assertMayArmRemoval(
+      c,
+      { mode: policy.mode, enforceMode: policy.enforceMode, isActive: policy.isActive, rules: policy.rules },
+      { mode: payload.mode, enforceMode: payload.enforceMode, isActive: payload.isActive, rules: normalizedRules },
+    );
+    if (armRemoveDenied) return armRemoveDenied;
+
     // PAM authority (#5480): setting/changing rules.executable[], switching
     // mode on a policy that carries executable[], or setting such a policy
     // active again (an inactive or deleted one) feeds the PAM
@@ -738,15 +811,32 @@ softwarePoliciesRoutes.patch(
     }
 
     let updated: typeof policy | undefined;
+    let disarmCancel = { names: [] as string[], cancelled: 0 };
     try {
       updated = await db.transaction(async (tx) => {
+        // Compare-and-set on the generation of the row every gate above judged
+        // (#8959 W4a). The row lock taken at the read already serializes
+        // concurrent edits; this keeps the write conditional on that same row
+        // even if the read ever loses its lock.
         const [next] = await tx
           .update(softwarePolicies)
           .set(updates)
-          .where(eq(softwarePolicies.id, policy.id))
+          .where(and(
+            eq(softwarePolicies.id, policy.id),
+            eq(softwarePolicies.approvalGeneration, policy.approvalGeneration),
+          ))
           .returning();
+        if (!next) return undefined;
         if (policy.isActive && payload.isActive === false) {
           await cleanupSoftwarePolicyElevations(tx, policy.id);
+        }
+        // #14736: the titles this save stopped removing lose their queued
+        // automatic uninstalls, in the same transaction as the write.
+        // Disarming needs no devices.execute: cancelling is the safe direction.
+        if (disarmsRemoval(policy, next)) {
+          disarmCancel = await runOnDbTransaction(tx, () => cancelDisarmedPolicyUninstalls({
+            policy, before: policy, after: next, reason: 'policy_update',
+          }));
         }
         return next;
       });
@@ -754,6 +844,9 @@ softwarePoliciesRoutes.patch(
       console.error(`[softwarePolicies] Failed to update policy ${id}:`, error);
       captureException(error);
       return c.json({ error: 'Failed to update policy' }, 500);
+    }
+    if (!updated) {
+      return c.json({ error: SOFTWARE_POLICY_CHANGED_MESSAGE, code: SOFTWARE_POLICY_CHANGED_CODE }, 409);
     }
 
     let scheduleWarning: string | undefined;
@@ -791,6 +884,7 @@ softwarePoliciesRoutes.patch(
         scheduleWarning,
       },
     });
+    auditDisarmCancel(c, auth, updated, 'policy_update', disarmCancel);
 
     return c.json({ data: updated ?? policy, warning: scheduleWarning });
   }
@@ -808,7 +902,8 @@ softwarePoliciesRoutes.delete(
     }
     const { id } = c.req.valid('param');
 
-    const policy = await getPolicyWithAccess(id, auth);
+    // Locked: the uninstalls cancelled below are judged on this row.
+    const policy = await getPolicyWithAccess(id, auth, { forUpdate: true });
     if (!policy) {
       return c.json({ error: 'Policy not found' }, 404);
     }
@@ -823,6 +918,7 @@ softwarePoliciesRoutes.delete(
     const managed = await managedSoftwarePolicyRefusal(policy);
     if (managed) return c.json(managed, 409);
 
+    let disarmCancel = { names: [] as string[], cancelled: 0 };
     try {
       await db.transaction(async (tx) => {
         await tx
@@ -830,6 +926,14 @@ softwarePoliciesRoutes.delete(
           .set({ isActive: false, updatedAt: new Date() })
           .where(eq(softwarePolicies.id, id));
         await cleanupSoftwarePolicyElevations(tx, id);
+        // #14736: a deleted list removes nothing, so its queued automatic
+        // uninstalls are cancelled with the delete.
+        const deleted = { ...policy, isActive: false };
+        if (disarmsRemoval(policy, deleted)) {
+          disarmCancel = await runOnDbTransaction(tx, () => cancelDisarmedPolicyUninstalls({
+            policy, before: policy, after: deleted, reason: 'policy_delete',
+          }));
+        }
         await tx
           .delete(softwareComplianceStatus)
           .where(eq(softwareComplianceStatus.policyId, id));
@@ -859,6 +963,7 @@ softwarePoliciesRoutes.delete(
       resourceId: policy.id,
       resourceName: policy.name,
     });
+    auditDisarmCancel(c, auth, policy, 'policy_delete', disarmCancel);
 
     return c.json({ success: true, id: policy.id });
   }
@@ -933,7 +1038,7 @@ softwarePoliciesRoutes.post(
 
     let jobId: string;
     try {
-      jobId = await scheduleSoftwareComplianceCheck(policy.id, targetDeviceIds);
+      jobId = await scheduleSoftwareComplianceCheck(policy.id, targetDeviceIds, undefined, { waitForQueue: true });
     } catch (error) {
       console.error(`[softwarePolicies] Failed to schedule on-demand compliance check for policy ${id}:`, error);
       captureException(error);

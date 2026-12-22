@@ -73,6 +73,8 @@ import {
   abortMultipartUpload,
   completeMultipartUpload,
   createHeadReader,
+  createPresignBatch,
+  type PresignBatch,
   isHeadForbidden,
   createMultipartUpload,
   deleteKeys,
@@ -386,7 +388,7 @@ function sseFromPlan(plan: unknown): WriteSse {
 export interface WriteStorage {
   presignPut: typeof presignPutObject;
   presignPart: typeof presignUploadPart;
-  presignGet(cfg: StorageProviderConfig, key: string, expiresInSeconds: number): Promise<string>;
+  presignGet(cfg: StorageProviderConfig, key: string, expiresInSeconds: number, batch?: PresignBatch): Promise<string>;
   createMultipart: typeof createMultipartUpload;
   completeMultipart: typeof completeMultipartUpload;
   abortMultipart(cfg: StorageProviderConfig, key: string, uploadId: string): Promise<void>;
@@ -429,9 +431,9 @@ export function resolveMintKeyRoot(provider: string, providerConfig: Record<stri
 export const defaultWriteStorage: WriteStorage = {
   presignPut: (...a) => presignPutObject(...a),
   presignPart: (...a) => presignUploadPart(...a),
-  presignGet: async (cfg, key, expiresInSeconds) => {
+  presignGet: async (cfg, key, expiresInSeconds, batch) => {
     const { presignSnapshotObjectGet } = await import('./recoveryDownloadService');
-    return presignSnapshotObjectGet({ providerConfig: cfg, key, expiresInSeconds });
+    return presignSnapshotObjectGet({ providerConfig: cfg, key, expiresInSeconds, batch });
   },
   createMultipart: (...a) => createMultipartUpload(...a),
   completeMultipart: (...a) => completeMultipartUpload(...a),
@@ -977,7 +979,8 @@ export async function resolveWriteSessionObjects(
   );
   if (baseRootFailure) return baseRootFailure;
   const now = deps.now();
-  if (granted.some((d) => d.request.method !== 'GET')) {
+  const uploads = granted.some((d) => d.request.method !== 'GET');
+  if (uploads) {
     const horizon = await otherWriterHorizon(session, reservedId, now);
     if (horizon) return previousWriterActive(horizon, now);
   }
@@ -990,43 +993,48 @@ export async function resolveWriteSessionObjects(
   const expiries: Date[] = [];
   const denied: WriteDenied[] = [];
   let horizon: Date | null = null;
-  for (const { request, code } of decisions) {
-    if (code !== null) {
-      denied.push({
+  const batch = createPresignBatch(destination.providerConfig, uploads);
+  try {
+    for (const { request, code } of decisions) {
+      if (code !== null) {
+        denied.push({
+          key: request.key,
+          method: request.method,
+          ...(request.method === 'UPLOAD_PART' ? { partNumber: request.partNumber } : {}),
+          code,
+        });
+        continue;
+      }
+      const physicalKey = physicalKeyFor(root, request.key);
+      if (request.method === 'GET') {
+        const url = await deps.storage.presignGet(destination.providerConfig, physicalKey, ttl, batch);
+        const getExpiry = new Date(now.getTime() + ttl * 1000);
+        expiries.push(getExpiry);
+        objects.push({ key: request.key, method: 'GET', url, headers: {}, expiresAt: rfc3339(getExpiry), expiresIn: 0 });
+        continue;
+      }
+      const signed = request.method === 'PUT'
+        ? await deps.storage.presignPut(destination.providerConfig, physicalKey, request.size, destination.sse, {
+          expiresInSeconds: ttl,
+          ...(request.sha256 ? { sha256: request.sha256 } : request.md5 ? { md5: request.md5 } : {}),
+          ifNoneMatch: session.conditionalWrites === true,
+        }, batch)
+        : await deps.storage.presignPart(destination.providerConfig, physicalKey, request.uploadId, request.partNumber, request.size, ttl, request.sha256, batch);
+      const expiry = new Date(now.getTime() + ttl * 1000);
+      if (!horizon || expiry > horizon) horizon = expiry;
+      expiries.push(expiry);
+      objects.push({
         key: request.key,
         method: request.method,
-        ...(request.method === 'UPLOAD_PART' ? { partNumber: request.partNumber } : {}),
-        code,
+        url: signed.url,
+        headers: signed.headers,
+        expiresAt: rfc3339(expiry),
+        expiresIn: 0,
+        ...(request.method === 'UPLOAD_PART' ? { uploadId: request.uploadId, partNumber: request.partNumber } : {}),
       });
-      continue;
     }
-    const physicalKey = physicalKeyFor(root, request.key);
-    if (request.method === 'GET') {
-      const url = await deps.storage.presignGet(destination.providerConfig, physicalKey, ttl);
-      const getExpiry = new Date(now.getTime() + ttl * 1000);
-      expiries.push(getExpiry);
-      objects.push({ key: request.key, method: 'GET', url, headers: {}, expiresAt: rfc3339(getExpiry), expiresIn: 0 });
-      continue;
-    }
-    const signed = request.method === 'PUT'
-      ? await deps.storage.presignPut(destination.providerConfig, physicalKey, request.size, destination.sse, {
-        expiresInSeconds: ttl,
-        ...(request.sha256 ? { sha256: request.sha256 } : request.md5 ? { md5: request.md5 } : {}),
-        ifNoneMatch: session.conditionalWrites === true,
-      })
-      : await deps.storage.presignPart(destination.providerConfig, physicalKey, request.uploadId, request.partNumber, request.size, ttl, request.sha256);
-    const expiry = new Date(now.getTime() + ttl * 1000);
-    if (!horizon || expiry > horizon) horizon = expiry;
-    expiries.push(expiry);
-    objects.push({
-      key: request.key,
-      method: request.method,
-      url: signed.url,
-      headers: signed.headers,
-      expiresAt: rfc3339(expiry),
-      expiresIn: 0,
-      ...(request.method === 'UPLOAD_PART' ? { uploadId: request.uploadId, partNumber: request.partNumber } : {}),
-    });
+  } finally {
+    batch.destroy();
   }
   // Recorded before the URLs leave the server: publication and resume use
   // it to know when every issued upload URL has expired.

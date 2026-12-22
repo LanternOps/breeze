@@ -11,6 +11,7 @@ export interface S1Threat {
   integrationId: string;
   deviceId: string | null;
   deviceName: string | null;
+  deviceDisplayName?: string | null;
   threatName: string | null;
   classification: string | null;
   severity: string | null;
@@ -32,6 +33,7 @@ export interface HuntressIncident {
   integrationId: string;
   deviceId: string | null;
   deviceHostname: string | null;
+  deviceDisplayName?: string | null;
   huntressIncidentId: string;
   severity: string | null;
   category: string | null;

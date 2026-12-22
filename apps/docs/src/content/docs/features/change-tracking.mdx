@@ -232,6 +232,8 @@ A read-only tool the AI assistant uses to search device configuration changes --
 
 The AI uses this tool to answer questions like "What changed on this device in the last 24 hours?" or "Was any software installed on the finance team's laptops this week?" without you having to open the Change History tab yourself.
 
+Scheduled task and startup item changes show the AI the program that runs, or `[not shown]` when the program is not certain. `commandShortened` marks a command with a part left out, and `commandChanged` a change in the part that is not shown. A Windows startup item whose command changes is recorded as one removed and one added item with the same time. The Change History tab shows the full command.
+
 ---
 
 ## API Reference

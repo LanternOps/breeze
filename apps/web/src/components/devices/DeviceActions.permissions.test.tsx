@@ -366,7 +366,7 @@ describe('DeviceActions — Force reboot now (#8729)', () => {
     render(<DeviceActions device={onlineDevice} />);
     expect(screen.queryByTestId('device-power-menu')).toBeNull();
     await userEvent.click(screen.getByTestId('device-actions-menu'));
-    expect(screen.getByRole('menuitem', { name: /^enable maintenance$/i })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /^start maintenance$/i })).toBeInTheDocument();
     expect(screen.queryByTestId('device-power-action-force-reboot')).toBeNull();
   });
 

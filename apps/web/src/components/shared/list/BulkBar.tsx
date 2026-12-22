@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
+import { useId, useRef, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
 import { i18n } from '../../../lib/i18n';
@@ -27,6 +27,7 @@ export type BulkGateInput<Row> =
 
 function capReason<Row, Q>(action: ObjectAction<Row, Q>, eligible: number): string | null {
   if (action.maxTargets !== undefined && eligible > action.maxTargets) {
+    if (action.overCapReason) return action.overCapReason;
     return i18n.t('common:list.bulk.overCap', { action: action.label, max: formatNumber(action.maxTargets), eligible: formatNumber(eligible) });
   }
   if (action.minTargets !== undefined && eligible < action.minTargets) {
@@ -51,9 +52,13 @@ export function gateBulkAction<Row, Q>(action: ObjectAction<Row, Q>, input: Bulk
     let eligible = 0;
     const orgs = new Set<string | null>();
     let withoutFacts = 0;
+    const refusals = new Set<string>();
     for (const { row, facts } of input.rows.values()) {
       const verdict = action.appliesToFacts && facts ? action.appliesToFacts(facts) : action.appliesTo(row);
-      if (verdict !== true) continue;
+      if (verdict !== true) {
+        refusals.add(verdict.reason);
+        continue;
+      }
       eligible += 1;
       if (!action.sameOrg) continue;
       if (facts) orgs.add(facts.orgId);
@@ -61,6 +66,7 @@ export function gateBulkAction<Row, Q>(action: ObjectAction<Row, Q>, input: Bulk
     }
     const selected = input.rows.size;
     if (action.blockedReason) return { eligible, selected, reason: action.blockedReason };
+    if (eligible === 0 && action.explainIneligible && refusals.size === 1) return { eligible, selected, reason: [...refusals][0]! };
     if (eligible === 0) return { eligible, selected, reason: i18n.t('common:list.bulk.noneEligible', { action: action.label }) };
     if (withoutFacts > 0 && import.meta.env.DEV && !warnedSameOrgWithoutFacts.has(action.id)) {
       warnedSameOrgWithoutFacts.add(action.id);
@@ -85,7 +91,7 @@ export function gateBulkAction<Row, Q>(action: ObjectAction<Row, Q>, input: Bulk
     return {
       eligible,
       selected,
-      reason: i18n.t('common:list.bulk.overCap', { action: action.label, max: formatNumber(action.maxTargets ?? eligible), eligible: formatNumber(eligible) }),
+      reason: action.overCapReason ?? i18n.t('common:list.bulk.overCap', { action: action.label, max: formatNumber(action.maxTargets ?? eligible), eligible: formatNumber(eligible) }),
     };
   }
   return { eligible, selected, reason: capReason(action, eligible) };
@@ -118,11 +124,14 @@ const DESTRUCTIVE_BUTTON =
 /**
  * The list's bulk bar: a labelled toolbar with the selected count, the first
  * actions as buttons and the rest in an `ActionMenu`. Docked to the bottom of
- * the viewport on a phone, in the page flow from `sm` up.
+ * the viewport on a phone; from `sm` up it sits above the rows and sticks to
+ * the top of the scrolling page, so the count stays in view while rows below
+ * the fold are ticked (#14316).
  */
 export function BulkBar<Row, Q>({ selectedLabel, actions, gateFor, onRun, onClear, unavailable, emptyHint, note, inlineCount = 3, testId }: BulkBarProps<Row, Q>) {
   const { t } = useTranslation('common');
   const barRef = useRef<HTMLDivElement>(null);
+  const reasonIdBase = useId();
 
   const stateOf = (action: ObjectAction<Row, Q>) => {
     if (unavailable) return { disabled: true, hint: unavailable };
@@ -165,6 +174,16 @@ export function BulkBar<Row, Q>({ selectedLabel, actions, gateFor, onRun, onClea
     };
   });
 
+  // A disabled button's reason is shown as text and wired with aria-describedby,
+  // so a keyboard or screen-reader user gets it without hovering (#14316).
+  // Identical reasons share one line.
+  const disabledReasons: string[] = [];
+  for (const action of inline) {
+    const { disabled, hint } = stateOf(action);
+    if (disabled && hint && !disabledReasons.includes(hint)) disabledReasons.push(hint);
+  }
+  const reasonIdFor = (hint: string) => `${reasonIdBase}-reason-${disabledReasons.indexOf(hint)}`;
+
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     const controls = Array.from(barRef.current?.querySelectorAll<HTMLElement>('button') ?? []);
@@ -186,7 +205,7 @@ export function BulkBar<Row, Q>({ selectedLabel, actions, gateFor, onRun, onClea
       aria-label={t('list.bulk.toolbarLabel')}
       onKeyDown={onKeyDown}
       data-testid={testId}
-      className="fixed inset-x-0 bottom-0 z-30 flex flex-wrap items-center gap-2 border-t bg-card px-4 py-3 shadow-lg sm:static sm:z-auto sm:rounded-md sm:border sm:px-3 sm:py-2 sm:shadow-xs"
+      className="fixed inset-x-0 bottom-0 z-30 flex flex-wrap items-center gap-2 border-t bg-card px-4 py-3 shadow-lg sm:sticky sm:top-0 sm:z-20 sm:rounded-md sm:border sm:px-3 sm:py-2 sm:shadow-xs"
     >
       <span className="mr-1 text-sm font-medium tabular-nums" data-testid={`${testId}-count`}>
         {selectedLabel}
@@ -210,6 +229,7 @@ export function BulkBar<Row, Q>({ selectedLabel, actions, gateFor, onRun, onClea
             className={action.confirm === 'destructive' ? DESTRUCTIVE_BUTTON : ACTION_BUTTON}
             aria-disabled={disabled ? 'true' : undefined}
             title={hint ?? undefined}
+            aria-describedby={disabled && hint ? reasonIdFor(hint) : undefined}
             data-testid={`${testId}-action-${action.id}`}
             onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {
               if (disabled) return;
@@ -231,6 +251,16 @@ export function BulkBar<Row, Q>({ selectedLabel, actions, gateFor, onRun, onClea
         <X className="h-4 w-4" aria-hidden="true" />
         {t('list.selection.clear')}
       </button>
+      {disabledReasons.map((reason) => (
+        <span
+          key={reason}
+          id={reasonIdFor(reason)}
+          className="w-full text-xs text-muted-foreground"
+          data-testid={`${testId}-disabled-reason`}
+        >
+          {reason}
+        </span>
+      ))}
     </div>
   );
 }

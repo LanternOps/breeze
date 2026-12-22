@@ -578,4 +578,17 @@ describe('PamRequestsTab device cell', () => {
     expect(await screen.findByRole('link', { name: 'WS-ALPHA' })).toHaveAttribute('href', '/devices/dev-1');
     expect(screen.getByRole('link', { name: 'dev-2' })).toHaveAttribute('href', '/devices/dev-2');
   });
+
+  it('names the device by its display name, keeping the hostname when there is none (#14589)', async () => {
+    fetchWithAuthMock.mockResolvedValue(
+      listResponse([
+        { ...pendingRequest, deviceDisplayName: 'Front Desk PC' },
+        { ...pendingRequest, id: 'req-2', deviceId: 'dev-2', deviceHostname: 'SNAPSHOT-HOST', deviceDisplayName: null },
+      ]),
+    );
+    render(<PamRequestsTab liveTick={0} />);
+
+    expect(await screen.findByRole('link', { name: 'Front Desk PC' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(screen.getByRole('link', { name: 'SNAPSHOT-HOST' })).toHaveAttribute('href', '/devices/dev-2');
+  });
 });

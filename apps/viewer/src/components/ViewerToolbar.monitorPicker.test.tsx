@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import ViewerToolbar from './ViewerToolbar';
-import { capabilitiesFor } from '../lib/transports/types';
+import { capabilitiesFor } from '@breeze/remote-desktop-ui';
 // The viewer has no harness for DesktopViewer; its wiring is pinned from source (same approach as
 // DesktopViewer.convenience.test.ts).
 import viewerSource from './DesktopViewer.tsx?raw';

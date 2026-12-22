@@ -16,6 +16,29 @@
     "trigger": "Trigger",
     "updated": "Aggiornato"
   },
+  "bulk": {
+    "tableLabel": "Flussi",
+    "open": "Apri",
+    "deleteDraft": "Elimina bozza",
+    "deleteDraftMessage_one": "Eliminare {{count}} bozza? L'operazione non può essere annullata.",
+    "deleteDraftMessage_other": "Eliminare {{count}} bozze? L'operazione non può essere annullata.",
+    "alreadyEnabled": "Già abilitato",
+    "notEnabled": "Non abilitato",
+    "notDraft": "Si può eliminare solo una bozza mai pubblicata",
+    "failed": "Non è stato possibile completare l'azione di gruppo.",
+    "codes": {
+      "NOT_FOUND": "Non trovato",
+      "PARTNER_WIDE_FORBIDDEN": "Flusso a livello di partner che non puoi modificare",
+      "VERSION_CONFLICT": "Modificato dopo il caricamento dell'elenco",
+      "ALREADY_ENABLED": "Già abilitato",
+      "NOT_ENABLED": "Non abilitato",
+      "FLOW_HAS_HISTORY": "È stato pubblicato o spostato da un job",
+      "VALIDATION_FAILED": "Richiede modifiche prima di poter essere abilitato",
+      "DELEGATION_SCOPE_RESTRICTED": "Il tuo accesso è limitato ad alcune sedi",
+      "SLUG_UNAVAILABLE": "Esiste già un flusso con questo nome",
+      "CONVERSION_NOT_SWITCHED": "Il job di origine non è stato commutato"
+    }
+  },
   "status": {
     "draft": "Bozza",
     "enabled": "Attivato",

@@ -17,6 +17,13 @@
  * (middleware/selfManagedDbContextRoutes.ts): every job's transaction commits
  * on its own, and a batch of 200 never holds one pooled connection open while
  * stop commands are sent.
+ *
+ * Audit: the row route's `backup.job.cancel`, one per cancelled job, with the
+ * request's `details.batchId`. The cancel hands it back inside the job's
+ * transaction and `runBulkItems`' onItemCommitted writes it right after that
+ * transaction commits, before the next job starts (#14729): a request that
+ * stops partway leaves an audit row for every job it already cancelled, and a
+ * refused or failed job, including one whose commit fails, writes none.
  */
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -31,7 +38,7 @@ import {
   requireScope,
   type AuthContext,
 } from '../../middleware/auth';
-import { writeRouteAudit } from '../../services/auditEvents';
+import { writeRouteAuditAsync, type RouteAuditInput } from '../../services/auditEvents';
 import { cancelBackupJob, type BackupJobCancelRefusal } from '../../services/backupJobCancel';
 import { PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import { resolveScopedOrgId } from './helpers';
@@ -78,6 +85,7 @@ jobsBulkRoutes.post(
     if (!parsed.success) return c.json(formatZodError(parsed.error), 400);
 
     const permissions = c.get('permissions') as UserPermissions | undefined;
+    const pendingAudits = new Map<string, RouteAuditInput>();
     const result: BackupJobBulkResult = await runBulkItems<string, BackupJobBulkCode>(
       dbAccessContextFromAuth(auth),
       parsed.data.ids,
@@ -88,7 +96,7 @@ jobsBulkRoutes.post(
           jobId,
           permissions,
           userId: auth.user?.id,
-          audit: (event) => writeRouteAudit(c, event),
+          audit: (event) => { pendingAudits.set(jobId, event); },
           cancelledIsUnchanged: true,
           auditDetails: { batchId },
         });
@@ -97,6 +105,13 @@ jobsBulkRoutes.post(
         return outcome.stopSignalNotSent
           ? { outcome: 'succeeded', code: 'STOP_SIGNAL_NOT_SENT' }
           : { outcome: 'succeeded' };
+      },
+      {
+        onItemCommitted: async (jobId, itemResult) => {
+          const audit = pendingAudits.get(jobId);
+          pendingAudits.delete(jobId);
+          if (audit && itemResult.outcome === 'succeeded') await writeRouteAuditAsync(c, audit);
+        },
       },
     );
     return c.json(result);

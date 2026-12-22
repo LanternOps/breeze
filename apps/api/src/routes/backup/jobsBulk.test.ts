@@ -122,7 +122,7 @@ vi.mock('../../middleware/auth', () => ({
   dbAccessContextFromAuth: vi.fn((auth: { orgId: string | null }) => ({ fromAuth: true, orgId: auth.orgId })),
 }));
 
-vi.mock('../../services/auditEvents', () => ({ writeRouteAudit: h.writeRouteAudit }));
+vi.mock('../../services/auditEvents', () => ({ writeRouteAuditAsync: h.writeRouteAudit }));
 vi.mock('../../jobs/backupEnqueue', () => ({ removeQueuedBackupDispatch: h.removeQueuedBackupDispatch }));
 vi.mock('../../services/commandQueue', () => ({ queueBackupStopCommand: h.queueBackupStopCommand }));
 
@@ -499,6 +499,38 @@ describe('POST /backup/jobs/bulk per job', () => {
       expect(row.action).toBe('backup.job.cancel');
       expect(row.details).toMatchObject({ batchId: body.batchId });
     }
+  });
+
+  it('#14729: waits for each job\'s audit write to finish before the next job starts', async () => {
+    addJob(1, 'pending');
+    addJob(2, 'pending');
+    const order: string[] = [];
+    h.removeQueuedBackupDispatch.mockImplementation(async (jobId: string) => { order.push(`cancel:${jobId}`); return true; });
+    h.writeRouteAudit.mockImplementation(async (_c: unknown, event: { resourceId: string }) => {
+      // A slow insert: the next job must still wait for it.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      order.push(`audited:${event.resourceId}`);
+    });
+
+    await post({ action: 'cancel', ids: [id(1), id(2)] });
+
+    expect(order).toEqual([`cancel:${id(1)}`, `audited:${id(1)}`, `cancel:${id(2)}`, `audited:${id(2)}`]);
+  });
+
+  it('#14729: an audit write that throws is logged and the job stays succeeded; the next job is still cancelled and audited', async () => {
+    addJob(1, 'pending');
+    addJob(2, 'pending');
+    h.writeRouteAudit.mockImplementation(async (_c: unknown, event: { resourceId: string }) => {
+      if (event.resourceId === id(1)) throw new Error('audit insert failed');
+    });
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const body = await (await post({ action: 'cancel', ids: [id(1), id(2)] })).json();
+
+    expect(body).toMatchObject({ succeeded: 2, failed: 0, results: [{ id: id(1), outcome: 'succeeded' }, { id: id(2), outcome: 'succeeded' }] });
+    expect(audits().map((r) => r.resourceId)).toEqual([id(1), id(2)]);
+    expect(errorSpy).toHaveBeenCalledWith('[runBulkItems] onItemCommitted failed:', expect.objectContaining({ batchId: body.batchId, item: id(1) }));
+    errorSpy.mockRestore();
   });
 
   it('counts add up to the total', async () => {

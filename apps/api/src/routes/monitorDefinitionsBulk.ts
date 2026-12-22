@@ -20,8 +20,11 @@
  * the row routes, so the all-organizations view works per monitor.
  *
  * Audit: the row routes' `monitor.update` / `monitor.delete`, one per changed
- * monitor, written after its transaction committed, with the request's
- * `details.batchId`.
+ * monitor, with the request's `details.batchId`. It is written by
+ * `runBulkItems`' onItemCommitted right after that monitor's transaction
+ * commits and before the next monitor starts (#14729), so a request that
+ * stops partway leaves an audit row for every monitor it already changed. A
+ * refused or failed monitor, including one whose commit fails, writes none.
  */
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
@@ -36,7 +39,7 @@ import {
   requireScope,
   type AuthContext,
 } from '../middleware/auth';
-import { writeRouteAudit, type RouteAuditInput } from '../services/auditEvents';
+import { writeRouteAuditAsync, type RouteAuditInput } from '../services/auditEvents';
 import {
   deleteMonitorDefinition,
   getMonitorDefinition,
@@ -90,8 +93,9 @@ export function registerMonitorDefinitionBulkRoutes(routes: Hono): void {
       if (!parsed.success) return c.json(formatZodError(parsed.error), 400);
       const { action, ids } = parsed.data;
 
-      // Written only for monitors whose transaction committed (below).
-      const audits = new Map<string, RouteAuditInput>();
+      // Each monitor's audit is built in its transaction and written by
+      // onItemCommitted once that transaction has committed.
+      const pendingAudits = new Map<string, RouteAuditInput>();
       const result = await runBulkItems<string, MonitorBulkCode>(
         dbAccessContextFromAuth(auth),
         ids,
@@ -101,7 +105,7 @@ export function registerMonitorDefinitionBulkRoutes(routes: Hono): void {
             if (action === 'delete') {
               const existing = await getMonitorDefinition(id, auth);
               await deleteMonitorDefinition(id, auth);
-              audits.set(id, {
+              pendingAudits.set(id, {
                 orgId: existing?.orgId ?? undefined,
                 action: 'monitor.delete',
                 resourceType: 'monitor_definition',
@@ -114,7 +118,7 @@ export function registerMonitorDefinitionBulkRoutes(routes: Hono): void {
             const enabled = action === 'enable';
             const { monitor, changed } = await setMonitorDefinitionEnabled(id, enabled, auth);
             if (!changed) return { outcome: 'unchanged' };
-            audits.set(id, {
+            pendingAudits.set(id, {
               orgId: monitor.orgId ?? undefined,
               action: 'monitor.update',
               resourceType: 'monitor_definition',
@@ -127,12 +131,15 @@ export function registerMonitorDefinitionBulkRoutes(routes: Hono): void {
             throw refusalFor(error) ?? error;
           }
         },
+        {
+          onItemCommitted: async (id, itemResult) => {
+            const audit = pendingAudits.get(id);
+            pendingAudits.delete(id);
+            if (audit && itemResult.outcome === 'succeeded') await writeRouteAuditAsync(c, audit);
+          },
+        },
       );
 
-      for (const item of result.results) {
-        const audit = item.outcome === 'succeeded' ? audits.get(item.id) : undefined;
-        if (audit) writeRouteAudit(c, audit);
-      }
       return c.json(result);
     },
   );

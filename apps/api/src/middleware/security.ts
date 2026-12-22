@@ -6,6 +6,8 @@ import {
   isInternalServiceRequest,
   parseInternalServiceConfig,
 } from '../services/requestTransport';
+import { getApiProcessDrain } from '../services/apiProcessDrain';
+import { isLoopbackOperatorRequest, OPERATOR_PATH_PREFIX } from '../services/loopbackOperator';
 import {
   getImmediatePeerIpOrUndefined,
   hasTrustGatedForwardedHeaders,
@@ -120,6 +122,16 @@ function warnForceHttpsRedirect(c: Context, canonicalHost: boolean, trusted: boo
 // omitted here is actively rejected under FORCE_HTTPS — not merely un-redirected
 // as under the prior raw-header check.
 const HEALTH_CHECK_PATHS = new Set(['/health', '/health/live', '/health/ready', '/health/serving', '/ready']);
+
+/**
+ * #14262: deploy tooling calls the operator drain routes over plain HTTP on
+ * this container's loopback (routes/apiProcessDrain.ts). Exempt only while
+ * those routes exist (API slots configured, so a drain runtime is installed),
+ * only from a loopback peer with no forwarding header, and only on their path.
+ */
+function isOperatorDrainCall(c: Context, path: string): boolean {
+  return path.startsWith(OPERATOR_PATH_PREFIX) && getApiProcessDrain() !== null && isLoopbackOperatorRequest(c);
+}
 
 interface SecurityMiddlewareOptions {
   /** Override NODE_ENV for testing. Defaults to process.env.NODE_ENV */
@@ -265,7 +277,7 @@ export function securityMiddleware(options?: SecurityMiddlewareOptions): Middlew
     const path = c.req.path;
 
     // --- HTTP -> HTTPS redirect ---
-    if (isForceHttps && publicApiUrl && !HEALTH_CHECK_PATHS.has(path)) {
+    if (isForceHttps && publicApiUrl && !HEALTH_CHECK_PATHS.has(path) && !isOperatorDrainCall(c, path)) {
       if (effectiveRequestScheme(c) === 'http' && !isInternalServiceRequest(c, internalService)) {
         const canonicalHost = isCanonicalRequestHost(c, publicApiUrl);
         // Warn before returning either way: the 400 branch is the same

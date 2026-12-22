@@ -1039,6 +1039,28 @@ groupRoutes.delete(
   }
 );
 
+// GET /:id/report-usage - the reports and report series that name the group,
+// counted among the ones the caller can read, for the delete confirmation
+// (#14717). Deleting the group stays allowed.
+groupRoutes.get(
+  '/:id/report-usage',
+  requireScope('organization', 'partner', 'system'),
+  requireGroupRead,
+  zValidator('param', groupIdParamSchema),
+  requireReadableGroup,
+  async (c) => {
+    const group = c.get('resolvedGroup');
+    const perms = c.get('permissions') as UserPermissions | undefined;
+    if (!groupSiteAllowed(group, perms)) {
+      return c.json({ error: 'Access to this site denied' }, 403);
+    }
+    // Loaded on use: the report list predicates bring in the reports routes'
+    // module graph, which the rest of this router does not need.
+    const { readGroupReportUsage } = await import('./groupsReportUsage');
+    return c.json({ data: await readGroupReportUsage(group, c.get('auth'), perms) });
+  }
+);
+
 // GET /:id/devices - List devices in a group
 groupRoutes.get(
   '/:id/devices',

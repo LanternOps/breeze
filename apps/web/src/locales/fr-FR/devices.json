@@ -426,10 +426,6 @@
       "notOnline": "L’appareil n’est pas en ligne",
       "unknown": "L'appareil n'a pas encore été sondé"
     },
-    "gateHint": {
-      "liveSessionOnly": "{{reason}} — le Terminal distant nécessite un agent connecté. Les commandes en file d'attente s'exécutent à la reconnexion.",
-      "allCommands": "{{reason}} — il n'a aucun agent pour exécuter des commandes."
-    },
     "confirm": {
       "reboot": {
         "title": "Redémarrer l’appareil",
@@ -1387,11 +1383,18 @@
     "put": "PUT",
     "post": "POST",
     "failedToSaveDeviceGroup": "Impossible d’enregistrer le groupe de périphériques",
+    "groupCreated": "Groupe « {{name}} » créé",
     "failedToDeleteGroup": "Impossible de supprimer le groupe",
+    "groupDeleted": "Groupe « {{name}} » supprimé",
     "billedByContracts": "Ce groupe est facturé par {{count}} contrat(s) : {{names}}. Supprimez d’abord ces lignes de contrat.",
     "billedByContractsCount": "Ce groupe est facturé par {{count}} contrat(s). Supprimez d’abord ces lignes de contrat.",
     "quotedByQuotes": "Ce groupe est tarifé par {{count}} devis ouvert(s) : {{names}}. Supprimez d'abord ces lignes de devis.",
     "quotedByQuotesCount": "Ce groupe est tarifé par {{count}} devis ouvert(s). Supprimez d'abord ces lignes de devis.",
+    "reportsUsingGroup": "{{count}} rapport(s) utilisent ce groupe :",
+    "reportSeriesUsingGroup": "{{count}} série(s) de rapports utilisent ce groupe :",
+    "reportUsageMore": "et {{count}} de plus",
+    "reportUsageNextRun": "Vous pouvez quand même le supprimer. Chacun échouera à sa prochaine exécution jusqu’à ce qu’un autre groupe soit choisi.",
+    "reportUsageUnavailable": "Impossible de vérifier quels rapports utilisent ce groupe.",
     "failedToRunScriptOnGroups": "Impossible d’exécuter un script sur les groupes",
     "bulkScriptMembershipFailed": "Impossible de charger les appareils du groupe {{group}}",
     "bulkScriptNoDevices": "Les groupes sélectionnés ne contiennent aucun appareil sur lequel vous pouvez exécuter un script.",
@@ -1438,7 +1441,7 @@
     "devicesMatchingTheseConditionsWillAutomatically": "Les appareils correspondant à ces conditions rejoindront automatiquement le groupe.",
     "manualDeviceAssignment": "Attribution manuelle des dispositifs",
     "selectDevicesThatShouldBelongTo": "Sélectionnez les appareils qui doivent appartenir à ce groupe.",
-    "searchDevicesByHostnameOrTag": "Rechercher les appareils par nom d’hôte ou tag",
+    "searchDevicesByHostnameOrTag": "Rechercher des appareils par nom, nom d’hôte ou tag",
     "noDevicesMatchYourSearch": "Aucun appareil ne correspond à votre recherche.",
     "cancel": "Annuler",
     "creating": "Création…",
@@ -2831,7 +2834,7 @@
       "deviceOnline": "{{hostname}} est maintenant en ligne.",
       "inventoryRefreshRequested": "Actualisation de l'inventaire demandée pour {{hostname}}. Données à jour dans 1–2 minutes.",
       "maintenanceOff": "Maintenance désactivée",
-      "maintenanceOn": "Maintenance en marche",
+      "maintenanceOn": "Maintenance démarrée",
       "multibootLinked": "{{count}} appareils liés comme profils à démarrage multiple.",
       "networkSkipped_one": "1 appareil réseau ignoré — cette action s’applique uniquement aux appareils avec agent.",
       "networkSkipped_other": "{{count}} appareils réseau ignorés — cette action s’applique uniquement aux appareils avec agent.",
@@ -3296,8 +3299,8 @@
     "title": "macOS Autorisations"
   },
   "maintenanceModeDialog": {
-    "title": "Activer le mode maintenance",
-    "titleMany": "Activer le mode maintenance sur {{deviceCount}} appareils",
+    "title": "Démarrer la maintenance",
+    "titleMany": "Démarrer la maintenance sur {{deviceCount}} appareils",
     "description": "Enregistre une fenêtre de maintenance sur {{hostname}} et indique qui l'a démarrée. Les alertes, la surveillance, les correctifs, les scripts et les redémarrages se poursuivent normalement.",
     "descriptionMany": "Enregistre une fenêtre de maintenance sur les appareils sélectionnés et indique qui l'a démarrée. Les alertes, la surveillance, les correctifs, les scripts et les redémarrages se poursuivent normalement.",
     "reasonLabel": "Motif",
@@ -5287,6 +5290,8 @@
       "failing": "La dernière exécution ne s’est pas terminée. Voir ci-dessous la marche à suivre.",
       "notSupported": "L’outil du constructeur ne prend pas en charge ce modèle.",
       "notManaged": "Aucune politique ne planifie ici les mises à jour du constructeur. Vous pouvez toujours les exécuter à la demande.",
+      "notManagedRestartNever": "La politique attribuée n’exécute pas les mises à jour {{vendor}}, car elle est réglée sur Ne jamais redémarrer.",
+      "notManagedWindowTooShort": "La politique attribuée n’exécute pas les mises à jour {{vendor}}, car sa fenêtre dure moins de {{hours}} heures.",
       "notOffered": "Les mises à jour du constructeur ne sont pas disponibles sur cet appareil pour le moment.",
       "waitingForReboot": "Les mises à jour sont installées et prennent effet après le prochain redémarrage.",
       "rebootOverdue": "Un redémarrage est en attente depuis plus de trois jours."
@@ -5688,7 +5693,7 @@
       "sendMessage": "Envoyer un message",
       "runScript": "Exécuter un script",
       "deploySoftware": "Déployer un logiciel",
-      "maintenanceOn": "Activer la maintenance",
+      "maintenanceOn": "Démarrer la maintenance",
       "maintenanceOff": "Terminer la maintenance",
       "moveSite": "Déplacer vers un site",
       "addToGroup": "Ajouter au groupe",
@@ -5737,7 +5742,8 @@
         "admissionState": "L’état de révision ne permet pas cette action : {{formatted}}",
         "lockMacos": "Verrouiller n’est pas pris en charge sur macOS : {{formatted}}",
         "lockOsNotSupported": "Verrouiller n’est pas pris en charge sur cet appareil : {{formatted}}",
-        "lockAgentUpgrade": "Agent antérieur à {{version}} : {{formatted}}"
+        "lockAgentUpgrade": "Agent antérieur à {{version}} : {{formatted}}",
+        "noApprovedPatches": "Aucun correctif approuvé à installer : {{formatted}}"
       },
       "devices": "Appareils concernés par cette décision",
       "deviceReported": "Sélectionnés par {{fields}}, des valeurs que les appareils déclarent eux-mêmes.",

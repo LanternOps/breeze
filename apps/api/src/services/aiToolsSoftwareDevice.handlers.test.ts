@@ -42,6 +42,7 @@ const h = vi.hoisted(() => ({
   ensureOrgAccess: vi.fn(),
   validateMap: vi.fn(),
   persist: vi.fn(),
+  savepoint: vi.fn((fn: () => unknown) => fn()),
 }));
 
 vi.mock('../db', () => ({
@@ -53,6 +54,7 @@ vi.mock('../db', () => ({
   withSystemDbAccessContext: (fn: () => unknown) => fn(),
   withDbAccessContext: (_c: unknown, fn: () => unknown) => fn(),
   hasDbAccessContext: () => true,
+  withDbTransactionIfHeld: h.savepoint,
 }));
 vi.mock('./aiTools', () => ({ verifyDeviceAccess: h.verify }));
 vi.mock('./aiDispatch', () => ({ aiQueueCommand: h.queue }));
@@ -316,6 +318,17 @@ describe('manage_software_inventory', () => {
     h.deny.mockResolvedValue({ status: 200, body: { ok: true } });
     await run('manage_software_inventory', { action: 'deny', softwareName: 'Firefox' });
     expect(h.deny).toHaveBeenCalledWith(expect.objectContaining({ actorUserId: null, actor: 'ai', refuseForeignConfigLink: true }));
+  });
+
+  it('each write runs in its own savepoint, so a caught database failure stays a tool answer', async () => {
+    for (const [action, service] of [['approve', h.approve], ['deny', h.deny], ['clear', h.clear]] as const) {
+      h.savepoint.mockClear();
+      h.select.mockImplementationOnce(() => chain([{ id: 'user-1' }]));
+      service.mockRejectedValueOnce(new Error('deadlock detected'));
+      const out = await run('manage_software_inventory', { action, softwareName: 'Firefox' });
+      expect(h.savepoint, action).toHaveBeenCalledTimes(1);
+      expect(out.error, action).toBeDefined();
+    }
   });
 
   it('a service 409 surfaces as CONFLICT', async () => {

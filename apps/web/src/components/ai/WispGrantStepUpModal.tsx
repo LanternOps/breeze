@@ -21,16 +21,18 @@ export type WispGrantStepUpModalProps = {
    * merges the switch here, so a failed thread read cannot leave it showing off
    * for a grant that is on, with no way to turn it off (#10973).
    */
-  onRefreshed?(grant: { unattendedReads?: boolean; assessmentAutonomy?: string }): void;
+  onRefreshed?(grant: { unattendedReads?: boolean; unattendedEventLogs?: boolean; assessmentAutonomy?: string }): void;
   /**
    * Refresh an existing grant (same handshake, its own scope) instead of
    * creating one. `unattendedReads` turns that switch on in the same refresh
    * (#10973); without it the server keeps the switch as the grant has it.
+   * `unattendedEventLogs` adds the named event logs to it: with the switch when
+   * it is being turned on, alone when it is already on.
    */
-  refresh?: { grantId: string; orgId: string | null; unattendedReads?: true; assessmentAutonomy?: 'act_within_policy' };
+  refresh?: { grantId: string; orgId: string | null; unattendedReads?: true; unattendedEventLogs?: true; assessmentAutonomy?: 'act_within_policy' };
 };
 
-type GrantDto = { id: string; orgId: string | null; unattendedReads?: boolean; assessmentAutonomy?: string };
+type GrantDto = { id: string; orgId: string | null; unattendedReads?: boolean; unattendedEventLogs?: boolean; assessmentAutonomy?: string };
 
 const isStepUpRequired = (err: unknown): boolean =>
   err instanceof ActionError && err.status === 403 && err.code === 'STEP_UP_REQUIRED';
@@ -88,11 +90,14 @@ export default function WispGrantStepUpModal({ open, defaultOrgId, onClose, onGr
 
   const orgId = refresh ? refresh.orgId : scope === 'org' ? defaultOrgId : null;
   const enablingUnattendedReads = refresh?.unattendedReads === true;
+  const addingEventLogs = refresh?.unattendedEventLogs === true;
   const raisingLevel = refresh?.assessmentAutonomy === 'act_within_policy';
   const title = raisingLevel
     ? t('wisp.modal.actingTitle')
     : enablingUnattendedReads
     ? t('wisp.modal.unattendedReadsTitle')
+    : addingEventLogs
+    ? t('wisp.modal.eventLogsTitle')
     : refresh ? t('wisp.modal.refreshTitle') : t('wisp.modal.title');
   const missingOrg = !refresh && scope === 'org' && !defaultOrgId;
   const scopeKey = orgId ?? '*';
@@ -195,11 +200,15 @@ export default function WispGrantStepUpModal({ open, defaultOrgId, onClose, onGr
       ? t('wisp.toast.actingOnFailed')
       : enablingUnattendedReads
       ? t('wisp.toast.unattendedReadsOnFailed')
+      : addingEventLogs
+      ? t('wisp.toast.eventLogsOnFailed')
       : refresh ? t('wisp.toast.refreshFailed') : t('wisp.toast.onFailed');
     const successMessage = raisingLevel
       ? t('wisp.toast.actingOn')
       : enablingUnattendedReads
       ? t('wisp.toast.unattendedReadsOn')
+      : addingEventLogs
+      ? t('wisp.toast.eventLogsOn')
       : refresh ? t('wisp.toast.refreshed') : t('wisp.toast.on');
     const attempt = async (): Promise<GrantDto> => {
       const stepUpGrantId = await mintWispGrantStepUp({
@@ -208,6 +217,7 @@ export default function WispGrantStepUpModal({ open, defaultOrgId, onClose, onGr
         reauth,
         ...(refresh ? { refreshGrantId: refresh.grantId } : {}),
         ...(enablingUnattendedReads ? { unattendedReads: true } : {}),
+        ...(addingEventLogs ? { unattendedEventLogs: true } : {}),
         ...(raisingLevel ? { assessmentAutonomy: 'act_within_policy' as const } : {}),
       });
       const browserTimezone = detectBrowserTimezone();
@@ -219,6 +229,7 @@ export default function WispGrantStepUpModal({ open, defaultOrgId, onClose, onGr
               body: JSON.stringify({
                 stepUpGrantId,
                 ...(enablingUnattendedReads ? { unattendedReads: true } : {}),
+                ...(addingEventLogs ? { unattendedEventLogs: true } : {}),
                 ...(raisingLevel ? { assessmentAutonomy: 'act_within_policy' } : {}),
               }),
             })
@@ -304,7 +315,23 @@ export default function WispGrantStepUpModal({ open, defaultOrgId, onClose, onGr
         <h2 className="text-base font-semibold">{title}</h2>
         {!reenter && <p className="text-sm text-muted-foreground">{t('wisp.modal.explain')}</p>}
         {raisingLevel && <p className="text-sm text-muted-foreground" data-testid="wisp-grant-acting-explain">{t('wisp.modal.actingExplain')}</p>}
-        {enablingUnattendedReads && (
+        {addingEventLogs && (
+          <div className="space-y-1 text-sm text-muted-foreground" data-testid="wisp-grant-event-logs">
+            <ul className="list-disc space-y-0.5 pl-5">
+              {enablingUnattendedReads && (
+                <>
+                  <li>{t('wisp.settings.unattendedReads.registryKey')}</li>
+                  <li>{t('wisp.settings.unattendedReads.registryValue')}</li>
+                  <li>{t('wisp.settings.unattendedReads.securityLog')}</li>
+                </>
+              )}
+              <li>{t('wisp.settings.unattendedReads.eventLogs')}</li>
+              {enablingUnattendedReads && <li>{t('wisp.settings.unattendedReads.deviceNote')}</li>}
+            </ul>
+            <p>{t('wisp.settings.unattendedReads.eventLogsNote')}</p>
+          </div>
+        )}
+        {(enablingUnattendedReads || addingEventLogs) && (
           <p className="text-sm text-muted-foreground">{t('wisp.settings.unattendedReads.applies')}</p>
         )}
 

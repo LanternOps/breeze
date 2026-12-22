@@ -16,6 +16,7 @@ describe('entityHref', () => {
     ['org', '/organizations/x-1'],
     ['site', '/settings/sites/x-1'],
     ['device', '/devices/x-1'],
+    ['networkDevice', '/devices/network/x-1'],
     ['ticket', '/tickets/x-1'],
     ['alert', '/alerts/x-1'],
     ['policy', '/configuration-policies/x-1'],

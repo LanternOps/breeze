@@ -175,7 +175,9 @@ function liveScopeOf(
   return result.authority.scope;
 }
 
-async function resolveDefinitionListScope(
+// Also read by routes/groupsReportUsage.ts (#14717), so a group's report count
+// covers exactly the definitions this list shows the caller.
+export async function resolveDefinitionListScope(
   auth: AuthContext,
   explicitOrgId: string | undefined,
   // #3198 W01: /templates passes false. The web merges templates into its
