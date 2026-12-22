@@ -11,25 +11,39 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/ipc"
 	"github.com/breeze-rmm/agent/internal/logging"
+	"github.com/breeze-rmm/agent/internal/remote/desktop"
 	"github.com/breeze-rmm/agent/internal/remote/rtcguard"
 )
 
 const helperPanicChildEnv = "BREEZE_TEST_HELPER_PANIC_CHILD"
 
 // TestHelperPanicChild is the process TestWebRTCCallbackPanicExitCode starts.
-// It panics in a guarded callback on a goroutine of its own, as pion does.
+// It panics on a goroutine of a session: in a guarded callback, as pion runs
+// them, or on the input worker. "flush" makes the last log flush panic too.
 func TestHelperPanicChild(t *testing.T) {
 	mode := os.Getenv(helperPanicChildEnv)
 	if mode == "" {
 		t.Skip("only runs as a child of TestWebRTCCallbackPanicExitCode")
 	}
 	logging.Init("text", "info", os.Stdout)
-	if mode == "helper" {
+	process, what, _ := strings.Cut(mode, " ")
+	if process == "helper" {
 		installHelperPanicExit("desktop helper", ipc.HelperRoleSystem)
+	}
+	switch what {
+	case "input worker":
+		_ = desktop.NewSafeInput(panickingInput{}, "test").SendKeyDown("a")
+		select {}
+	case "flush":
+		stopShipper = func() { panic("flush failed") }
 	}
 	go rtcguard.Func1("control channel message", panickingCallback)([]byte("x"))
 	select {} // the panic ends the process
 }
+
+type panickingInput struct{ desktop.InputHandler }
+
+func (panickingInput) HandleEvent(desktop.InputEvent) error { panic("injection failed") }
 
 func panickingCallback(data []byte) { _ = data[len(data)] }
 
@@ -55,12 +69,41 @@ func TestWebRTCCallbackPanicExitCode(t *testing.T) {
 		if code != 3 {
 			t.Fatalf("exit code = %d, want 3\n%s", code, stderr)
 		}
-		for _, want := range []string{"helper panic caught in a WebRTC callback", "control channel message", "index out of range", "panickingCallback"} {
+		for _, want := range []string{"helper panic caught in a session goroutine", "control channel message", "index out of range", "panickingCallback"} {
 			if !strings.Contains(stdout, want) {
 				t.Errorf("log lacks %q:\n%s", want, stdout)
 			}
 		}
 		for _, want := range []string{"helper panic: ", "index out of range", "panickingCallback"} {
+			if !strings.Contains(stderr, want) {
+				t.Errorf("stderr lacks %q:\n%s", want, stderr)
+			}
+		}
+	})
+
+	t.Run("input worker of a helper process", func(t *testing.T) {
+		code, stdout, stderr := run(t, "helper input worker")
+		if code != 3 {
+			t.Fatalf("exit code = %d, want 3\n%s", code, stderr)
+		}
+		if !strings.Contains(stdout, "input worker") || !strings.Contains(stdout, "injection failed") {
+			t.Errorf("log does not name the goroutine and the panic:\n%s", stdout)
+		}
+	})
+
+	t.Run("input worker of the agent process", func(t *testing.T) {
+		code, stdout, stderr := run(t, "agent input worker")
+		if code != 2 || strings.Contains(stdout, "helper panic") {
+			t.Fatalf("exit code = %d, want Go's own 2 and no helper report\n%s\n%s", code, stdout, stderr)
+		}
+	})
+
+	t.Run("last log flush of a helper process", func(t *testing.T) {
+		code, _, stderr := run(t, "helper flush")
+		if code != 3 {
+			t.Fatalf("exit code = %d, want 3\n%s", code, stderr)
+		}
+		for _, want := range []string{"index out of range", "flush failed"} {
 			if !strings.Contains(stderr, want) {
 				t.Errorf("stderr lacks %q:\n%s", want, stderr)
 			}

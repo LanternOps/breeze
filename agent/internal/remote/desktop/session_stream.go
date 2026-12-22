@@ -13,6 +13,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/logging"
 	"github.com/breeze-rmm/agent/internal/observability"
+	"github.com/breeze-rmm/agent/internal/remote/rtcguard"
 )
 
 func (s *Session) startStreaming() {
@@ -120,10 +121,10 @@ func (s *Session) startStreaming() {
 		// data channel may not be open yet at startStreaming time.
 		if !s.inputHandler.InputAvailable() {
 			s.wg.Add(1)
-			go func() {
+			go rtcguard.Func("input status notice", func() {
 				defer s.wg.Done()
 				s.sendInputStatus()
-			}()
+			})()
 		}
 	})
 }

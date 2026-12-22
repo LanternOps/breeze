@@ -6,6 +6,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/remote/rtcguard"
 )
 
 var (
@@ -105,7 +107,7 @@ func NewSafeInput(inner InputHandler, label string) *SafeInput {
 	}
 	s.pubResetEpoch.Store(s.order.resetEpoch)
 	s.pubGeoEpoch.Store(s.order.geoEpoch)
-	go s.loop()
+	go rtcguard.Func("input worker", s.loop)()
 	return s
 }
 

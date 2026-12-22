@@ -1,16 +1,18 @@
-// Package rtcguard wraps the callbacks this agent hands to pion.
+// Package rtcguard wraps the callbacks this agent hands to pion, and the
+// goroutines a desktop session starts itself.
 //
-// pion calls them on goroutines of its own, where no recover() of ours can
-// see a panic: the whole process dies with Go's exit code 2. In a helper
-// process that is also the code for "permanently rejected", which keeps the
-// agent from starting the helper again for minutes. Every callback registered
-// on a pion object therefore goes through Func or Func1, and a helper process
+// pion calls its callbacks on goroutines of its own. A panic on any goroutine
+// that does not recover it kills the whole process with Go's exit code 2. In a
+// helper process that is also the code for "permanently rejected", which keeps
+// the agent from starting the helper again for minutes. Every callback
+// registered on a pion object and every session goroutine without a recover of
+// its own therefore goes through Func, Func1 or Func2, and a helper process
 // the agent's lifecycle manager watches installs a handler that ends it as a
 // crash instead (SetPanicHandler). The standalone macOS desktop helper installs
 // none: launchd starts it again whatever its exit code is.
 //
-// TestEveryPionCallbackIsGuarded fails for a callback that is registered
-// without the wrapper.
+// TestEveryPionCallbackIsGuarded and TestEverySessionGoroutineIsGuarded fail
+// for a callback or a goroutine without the wrapper.
 package rtcguard
 
 import (
@@ -19,7 +21,7 @@ import (
 	"sync/atomic"
 )
 
-// PanicHandler is told about a panic in the callback named where. stack
+// PanicHandler is told about a panic in the callback or goroutine named where. stack
 // starts at the code that panicked. It is expected to end the process; if it
 // returns, the panic goes on.
 type PanicHandler func(where string, recovered any, stack []byte)
@@ -50,6 +52,14 @@ func Func1[T any](where string, fn func(T)) func(T) {
 	return func(v T) {
 		defer report(where)
 		fn(v)
+	}
+}
+
+// Func2 guards a function with two arguments.
+func Func2[T, U any](where string, fn func(T, U)) func(T, U) {
+	return func(v T, w U) {
+		defer report(where)
+		fn(v, w)
 	}
 }
 
