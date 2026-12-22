@@ -72,6 +72,8 @@ describe('device group target judging', () => {
       // Whole groups, read once per scan of many devices or assignments.
       'apps/api/src/jobs/automationWorker.ts': ['group+scan'],
       'apps/api/src/services/policyEvaluationService.ts': ['group', 'group', 'group+scan'],
+      // The device record's groups (#14588): one device, judged as a job aimed at each group is.
+      'apps/api/src/services/deviceGroupStanding.ts': ['group'],
       // Capability ('exclude') and protective ('resolve') expansion of one assignment.
       'apps/api/src/services/configPolicyAssignmentDevices.ts': ['group+scan', 'group+scan'],
       // Whole groups, for an action on all their members; then (#14069) the reached devices'

@@ -189,3 +189,26 @@ export interface GroupReviewChangeConfirmation {
   direction: 'enter' | 'exit';
   revision: number;
 }
+
+/**
+ * One device group a device is in, as `GET /devices/:id/groups` returns it to
+ * one viewer: whether jobs aimed at the group run on the device, and, for a
+ * reviewed group, where the device stands in its review list.
+ */
+export interface DeviceGroupStanding {
+  id: string;
+  name: string;
+  type: 'static' | 'dynamic';
+  ownerScope: 'organization' | 'partner';
+  /** Whether jobs aimed at the group run on this device. Null: not told to this viewer. */
+  jobs: 'run' | 'not_admitted' | 'refused' | null;
+  /** Null: the group is not reviewed, or not told to this viewer. */
+  admissionState: GroupAdmissionState | null;
+}
+
+/** The body of `GET /devices/:id/groups`. */
+export interface DeviceGroupStandings {
+  data: DeviceGroupStanding[];
+  /** The viewer is limited to some sites, so only groups of those sites are listed. It says nothing about the groups. */
+  siteLimited: boolean;
+}
