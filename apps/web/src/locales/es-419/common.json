@@ -3166,17 +3166,11 @@
       "pageSize": "Filas por página"
     },
     "states": {
-      "loading": "Cargando…",
       "emptyTitle": "Aún no hay nada aquí",
-      "noMatchTitle": "Ningún resultado coincide",
-      "noMatchDescription": "Prueba con otro filtro o búsqueda.",
       "clearFilters": "Borrar filtros",
       "errorTitle": "No se pudo cargar la lista",
-      "retry": "Reintentar",
       "timeoutTitle": "La lista tardó demasiado en cargar",
-      "timeoutDescription": "Acota el filtro o vuelve a intentarlo.",
-      "orgRequiredTitle": "Elige una organización",
-      "orgRequiredDescription": "Esta lista muestra una organización a la vez. Elige una con el selector de organización en la parte superior de la página."
+      "timeoutDescription": "Acota el filtro o vuelve a intentarlo."
     },
     "sort": {
       "label": "Ordenar por",
@@ -3210,6 +3204,32 @@
       "unchanged": "{{formatted}} ya tenían esa configuración",
       "unchanged_one": "{{formatted}} ya tenía esa configuración",
       "unchanged_other": "{{formatted}} ya tenían esa configuración"
+    }
+  },
+  "stateParts": {
+    "loading": "Cargando…",
+    "error": {
+      "title": "No se pudo cargar este contenido",
+      "timeoutTitle": "La carga tardó demasiado",
+      "timeoutHint": "Vuelva a intentarlo en un momento.",
+      "retry": "Reintentar"
+    },
+    "noMatch": {
+      "title": "Ningún resultado coincide",
+      "titleFor": "Sin coincidencias: {{object}}",
+      "description": "Pruebe quitar un filtro o cambiar la búsqueda.",
+      "clearFilters": "Borrar filtros"
+    },
+    "notFound": {
+      "title": "No se encontró: {{object}}",
+      "description": "Es posible que se haya eliminado o que el enlace ya no sea válido.",
+      "home": "Ir a la lista"
+    },
+    "missing": {
+      "notReported": "No reportado",
+      "notApplicable": "No aplica",
+      "unknown": "Desconocido",
+      "none": "Ninguno"
     }
   }
 }
