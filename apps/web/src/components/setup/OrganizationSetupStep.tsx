@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Building2, MapPin, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, type FetchWithAuthOptions } from '../../stores/auth';
 import { fetchAllSites } from '@/lib/fetchAllSites';
 import { fetchAllOrganizationsFrom } from '@/lib/fetchAllOrganizations';
 import { extractApiError } from '@/lib/apiError';
@@ -22,6 +22,9 @@ class UnconfirmedCreateError extends Error {}
 
 /** The server refused the request: nothing was written. */
 class RefusedError extends Error {}
+
+/** This step names its organization itself: the one selected in the header is not added to any request. */
+const OWN_SCOPE: FetchWithAuthOptions = { skipOrgIdInjection: true };
 
 interface OrganizationSetupStepProps {
   onNext: (orgId: string, siteId: string, orgName: string, siteName: string) => void;
@@ -59,7 +62,7 @@ export default function OrganizationSetupStep({ onNext }: OrganizationSetupStepP
     // The partner only gives a default name, so the step works without it.
     let partner: OrgData['partner'];
     try {
-      const partnerRes = await fetchWithAuth('/partner/me');
+      const partnerRes = await fetchWithAuth('/partner/me', OWN_SCOPE);
       if (!partnerRes.ok) throw new Error(`partner/me answered ${partnerRes.status}`);
       partner = await partnerRes.json();
     } catch (err) {
@@ -72,10 +75,12 @@ export default function OrganizationSetupStep({ onNext }: OrganizationSetupStepP
     // Save creates what is not in these lists, so without both there is no form.
     // `strictShape`: an answer that is not a list is a failure, not "none yet".
     try {
-      const organizations = await fetchAllOrganizationsFrom<{ id: string; name: string }>('/orgs/organizations', undefined, { strictShape: true });
-      const sites = await fetchAllSites<{ id: string; name: string; orgId: string }>('/orgs/sites', undefined, { strictShape: true });
+      const organizations = await fetchAllOrganizationsFrom<{ id: string; name: string }>('/orgs/organizations', OWN_SCOPE, { strictShape: true });
       const organization = organizations[0];
-      const site = organization && sites.find((candidate) => candidate.orgId === organization.id);
+      const sites = organization
+        ? await fetchAllSites<{ id: string; name: string }>(`/orgs/sites?organizationId=${encodeURIComponent(organization.id)}`, OWN_SCOPE, { strictShape: true })
+        : [];
+      const site = sites[0];
       setOrgData({ partner, organization, site });
       if (!options?.keepNames) {
         setOrgName(organization?.name ?? partner?.name ?? '');
@@ -95,12 +100,12 @@ export default function OrganizationSetupStep({ onNext }: OrganizationSetupStepP
   }, [loadOrgData]);
 
   const renameRecord = async (path: string, name: string, fallback: string) => {
-    const res = await fetchWithAuth(path, { method: 'PATCH', body: JSON.stringify({ name }) });
+    const res = await fetchWithAuth(path, { ...OWN_SCOPE, method: 'PATCH', body: JSON.stringify({ name }) });
     if (!res.ok) throw new RefusedError(extractApiError(await res.json().catch(() => null), fallback));
   };
 
   const createRecord = async (path: string, body: Record<string, string>, fallback: string): Promise<string> => {
-    const res = await fetchWithAuth(path, { method: 'POST', body: JSON.stringify(body) }).catch((err: unknown) => {
+    const res = await fetchWithAuth(path, { ...OWN_SCOPE, method: 'POST', body: JSON.stringify(body) }).catch((err: unknown) => {
       console.error('[OrganizationSetupStep] no answer to a create', err);
       throw new UnconfirmedCreateError();
     });

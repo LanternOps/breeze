@@ -2,8 +2,13 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const authMocks = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: authMocks.fetchWithAuth, registerOrgIdProvider: vi.fn() }));
+// The real `applyOrgId` stays: which organization a request names is what these tests are about.
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: authMocks.fetchWithAuth,
+}));
 
+import { applyOrgId, type FetchWithAuthOptions } from '../../stores/auth';
 import OrganizationSetupStep from './OrganizationSetupStep';
 
 type Reply = { status?: number; body?: unknown; unreadable?: boolean; throws?: boolean };
@@ -19,6 +24,7 @@ const writes = () =>
 
 function respond(path: string, init?: { method?: string }) {
   const key = `${init?.method ?? 'GET'} ${path.split('?')[0]}`;
+  if (key === 'GET /orgs/sites' && !path.includes('organizationId=org-1')) throw new Error(`a sites read without its organization: ${path}`);
   const queue = replies[key];
   if (!queue) throw new Error(`unexpected request ${key}`);
   const reply = queue.length > 1 ? queue.shift()! : queue[0]!;
@@ -59,6 +65,7 @@ describe('OrganizationSetupStep', () => {
     ['the sites answer 500', 'GET /orgs/sites', { status: 500 }],
     ['the sites request fails', 'GET /orgs/sites', { throws: true }],
   ] as [string, string, Reply][])('offers no Save when %s, and Retry reads again', async (_name, key, failure) => {
+    if (key === 'GET /orgs/sites') replies['GET /orgs/organizations'] = [{ body: { data: [ORG] } }];
     const good = replies[key]!;
     replies[key] = [failure];
     render(<OrganizationSetupStep onNext={vi.fn()} />);
@@ -125,15 +132,6 @@ describe('OrganizationSetupStep', () => {
     expect(writes().filter((w) => w === 'POST /orgs/organizations')).toHaveLength(1);
   });
 
-  it('updates the site of the organization it updates', async () => {
-    replies['GET /orgs/organizations'] = [{ body: { data: [ORG] } }];
-    replies['GET /orgs/sites'] = [{ body: { data: [{ id: 'site-x', name: 'Annex', orgId: 'org-9' }, SITE] } }];
-    render(<OrganizationSetupStep onNext={vi.fn()} />);
-    fireEvent.change(await screen.findByLabelText(/site name/i), { target: { value: 'HQ' } });
-    await submit();
-    await waitFor(() => expect(writes()).toEqual(['PATCH /orgs/sites/site-1']));
-  });
-
   it('goes on without "saved" when nothing was changed', async () => {
     replies['GET /orgs/organizations'] = [{ body: { data: [ORG] } }];
     replies['GET /orgs/sites'] = [{ body: { data: [SITE] } }];
@@ -143,5 +141,79 @@ describe('OrganizationSetupStep', () => {
     await waitFor(() => expect(onNext).toHaveBeenCalledWith('org-1', 'site-1', 'Contoso', 'Main Office'));
     expect(screen.queryByText('Organization details saved')).toBeNull();
     expect(writes()).toEqual([]);
+  });
+});
+
+/** A server that keeps what was written, behind the real scoping rule, with `selected` as the organization of the header. */
+function serveRecords(selected: string | null) {
+  const db = {
+    orgs: [{ id: 'org-a', name: 'Alpha' }, { id: 'org-b', name: 'Beta' }],
+    sites: [{ id: 'site-b', name: 'Beta HQ', orgId: 'org-b' }] as Array<{ id: string; name: string; orgId: string }>,
+    /** Set to lose the answer to the next site create: `true` after it was written, `'dropped'` before. */
+    loseSiteAnswer: false as boolean | 'dropped',
+  };
+  const urls: string[] = [];
+  const answer = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body });
+  authMocks.fetchWithAuth.mockImplementation(async (raw: string, options: FetchWithAuthOptions = {}) => {
+    const { method = 'GET', body, ...scope } = options;
+    const url = applyOrgId(raw, { ...scope, ambient: selected });
+    urls.push(`${method} ${url}`);
+    const [path, query] = url.split('?');
+    const params = new URLSearchParams(query);
+    const sent = typeof body === 'string' ? JSON.parse(body) : null;
+    if (path === '/users/me') return answer({ requiresSetup: true });
+    if (path === '/partner/me') return answer({ id: 'p-1', name: 'My MSP', slug: 'my-msp' });
+    if (path === '/orgs/organizations') return answer({ data: db.orgs.map((org) => ({ ...org })) });
+    if (path === '/orgs/sites' && method === 'GET') {
+      const orgId = params.get('organizationId') ?? params.get('orgId');
+      if (orgId && !db.orgs.some((org) => org.id === orgId)) return answer({ error: 'Access to this organization denied' }, 403);
+      return answer({ data: db.sites.filter((site) => !orgId || site.orgId === orgId) });
+    }
+    if (path === '/orgs/sites') {
+      const lost = db.loseSiteAnswer;
+      db.loseSiteAnswer = false;
+      const site = { id: `site-${db.sites.length + 1}`, name: sent.name, orgId: sent.orgId };
+      if (lost !== 'dropped') db.sites.push(site);
+      if (lost) throw new TypeError('Failed to fetch');
+      return answer(site, 201);
+    }
+    const [, , kind, id] = path!.split('/');
+    const record = (kind === 'sites' ? db.sites : db.orgs).find((candidate) => candidate.id === id);
+    if (method === 'PATCH' && record) return answer(Object.assign(record, sent));
+    return answer({}, 200);
+  });
+  return { db, urls, siteReads: () => urls.filter((url) => url.startsWith('GET /orgs/sites')) };
+}
+
+const namesOf = (records: Array<{ id: string; name: string }>) => Object.fromEntries(records.map(({ id, name }) => [id, name]));
+const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+describe('OrganizationSetupStep: which organization it reads and writes', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  it.each([
+    ['nothing', null],
+    ['another organization', 'org-b'],
+    ['an organization that is out of reach', 'org-gone'],
+  ])('reads the sites of the organization it edits, with %s selected in the header', async (_name, selected) => {
+    const server = serveRecords(selected);
+    server.db.sites.push({ id: 'site-a', name: 'Alpha HQ', orgId: 'org-a' });
+    render(<OrganizationSetupStep onNext={vi.fn()} />);
+
+    expect(await screen.findByLabelText(/site name/i)).toHaveValue('Alpha HQ');
+    expect(server.siteReads()).not.toEqual([]);
+    for (const url of server.siteReads()) {
+      const params = new URLSearchParams(url.split('?')[1]);
+      expect(params.get('organizationId')).toBe('org-a');
+      expect(params.get('orgId')).toBeNull();
+    }
+    expect(server.urls.filter((url) => url.includes('orgId='))).toEqual([]);
+
+    type(/site name/i, 'Alpha Main');
+    await submit();
+    await waitFor(() => expect(namesOf(server.db.sites)).toEqual({ 'site-a': 'Alpha Main', 'site-b': 'Beta HQ' }));
   });
 });
