@@ -22,7 +22,7 @@ func decB64(s string) string {
 
 func parseTSVTasks(output string) []ScheduledTask {
 	var tasks []ScheduledTask
-	for _, line := range strings.Split(output, "\n") {
+	for line := range strings.SplitSeq(output, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
@@ -40,7 +40,7 @@ func parseTSVTasks(output string) []ScheduledTask {
 
 		var triggers []string
 		if len(fields) > 9 && fields[9] != "" {
-			for _, tb := range strings.Split(fields[9], "|") {
+			for tb := range strings.SplitSeq(fields[9], "|") {
 				if t := decB64(tb); t != "" {
 					triggers = append(triggers, t)
 				}
