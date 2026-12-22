@@ -5,7 +5,9 @@
 // process that is also the code for "permanently rejected", which keeps the
 // agent from starting the helper again for minutes. Every callback registered
 // on a pion object therefore goes through Func or Func1, and a helper process
-// installs a handler that ends it as a crash instead (SetPanicHandler).
+// the agent's lifecycle manager watches installs a handler that ends it as a
+// crash instead (SetPanicHandler). The standalone macOS desktop helper installs
+// none: launchd starts it again whatever its exit code is.
 //
 // TestEveryPionCallbackIsGuarded fails for a callback that is registered
 // without the wrapper.

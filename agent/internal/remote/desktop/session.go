@@ -137,6 +137,11 @@ type Session struct {
 	// it looks at this one, so a block engaged while the session ends is
 	// always seen by at least one of the two, and released by exactly one.
 	inputBlockEnded atomic.Bool
+	// inputBlockMu serialises handleBlockLocalInput. Messages of one channel
+	// already come one by one, but a control channel can be replaced while a
+	// message of the old one is handled. doCleanup does not take it: the end
+	// of a session must not wait for the operating system to engage a block.
+	inputBlockMu sync.Mutex
 
 	// capturerSwapped is set by switch_monitor. The capture loop checks and
 	// clears it to re-read s.capturer and reinitialize GPU pipeline state.
@@ -716,16 +721,16 @@ func (s *Session) doCleanup() {
 		}
 		// A monitor switch may still be opening its capturer. Do not wait for
 		// it: on some platforms it opens only once this one is closed.
+		// From here on it closes its own and leaves s.capturer alone.
 		s.mu.Lock()
 		s.capturersReleased = true
-		capturers := s.oldCapturers
+		s.mu.Unlock()
+		for _, oc := range s.oldCapturers {
+			oc.Close()
+		}
 		s.oldCapturers = nil
 		if s.capturer != nil {
-			capturers = append(capturers, s.capturer)
-		}
-		s.mu.Unlock()
-		for _, c := range capturers {
-			c.Close()
+			s.capturer.Close()
 		}
 		// The backend session owns the capturer and the input sink; it is
 		// released after both are done with.

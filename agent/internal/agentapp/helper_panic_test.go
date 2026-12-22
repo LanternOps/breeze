@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/breeze-rmm/agent/internal/ipc"
 	"github.com/breeze-rmm/agent/internal/logging"
@@ -78,6 +79,28 @@ func TestWebRTCCallbackPanicExitCode(t *testing.T) {
 			t.Errorf("the agent's own process took the helper's exit:\n%s", stdout)
 		}
 	})
+}
+
+// A server that does not answer must not keep a crashed helper alive.
+func TestRunAtMost(t *testing.T) {
+	ran := false
+	runAtMost(time.Minute, func() { ran = true })
+	if !ran {
+		t.Error("runAtMost returned before fn was done")
+	}
+
+	release := make(chan struct{})
+	defer close(release)
+	returned := make(chan struct{})
+	go func() {
+		defer close(returned)
+		runAtMost(time.Millisecond, func() { <-release })
+	}()
+	select {
+	case <-returned:
+	case <-time.After(10 * time.Second):
+		t.Fatal("runAtMost waited past its limit")
+	}
 }
 
 // Only runHelperProcessWith may install the exit, and it must do so before a

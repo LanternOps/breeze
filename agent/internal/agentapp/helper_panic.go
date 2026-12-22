@@ -16,9 +16,15 @@ import (
 // Code 2 would tell it the helper was permanently rejected.
 const helperPanicExitCode = 3
 
-// helperPanicLogFlush bounds the wait for the agent to take the panic record
-// over IPC, on a helper that has no log shipper of its own.
-const helperPanicLogFlush = 2 * time.Second
+const (
+	// helperPanicShipLimit bounds the last upload of a helper's own log
+	// shipper. The shipper retries, and a server that does not answer must
+	// not keep a crashed helper around.
+	helperPanicShipLimit = 10 * time.Second
+	// helperPanicRelayLimit bounds the wait for the agent to take the panic
+	// record over IPC, on a helper without a shipper.
+	helperPanicRelayLimit = 2 * time.Second
+)
 
 var helperPanicOnce sync.Once
 
@@ -37,6 +43,8 @@ func installHelperPanicExit(name string, role ipc.HelperRole) {
 // first one's exit, so that it cannot cut its report short.
 func exitOnHelperPanic(name string, role ipc.HelperRole, callback string, recovered any, stack []byte) {
 	helperPanicOnce.Do(func() {
+		// Deferred, so that a panic in the reporting cannot change the code.
+		defer os.Exit(helperPanicExitCode)
 		msg := "helper panic caught at top level"
 		attrs := []any{
 			"name", name,
@@ -52,8 +60,20 @@ func exitOnHelperPanic(name string, role ipc.HelperRole, callback string, recove
 		// Also write directly to stderr so the panic is in the on-disk panic
 		// file regardless of the shipper state.
 		fmt.Fprintf(os.Stderr, "helper panic: %v\n%s\n", recovered, stack)
-		logging.StopShipper() // synchronous flush
-		userhelper.FlushLogForwarding(helperPanicLogFlush)
-		os.Exit(helperPanicExitCode)
+		runAtMost(helperPanicShipLimit, logging.StopShipper) // flushes
+		userhelper.FlushLogForwarding(helperPanicRelayLimit)
 	})
+}
+
+// runAtMost runs fn and returns when it is done or limit has passed.
+func runAtMost(limit time.Duration, fn func()) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		fn()
+	}()
+	select {
+	case <-done:
+	case <-time.After(limit):
+	}
 }

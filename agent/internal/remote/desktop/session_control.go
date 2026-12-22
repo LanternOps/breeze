@@ -381,6 +381,9 @@ func (s *Session) handleTypeText(data []byte) {
 // doCleanup), guarded by s.localInputBlocked. Toggling on when already on, or
 // off when already off, is a no-op that still re-reports current status.
 func (s *Session) handleBlockLocalInput(block bool) {
+	s.inputBlockMu.Lock()
+	defer s.inputBlockMu.Unlock()
+
 	var (
 		supported = true
 		ok        = true

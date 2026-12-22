@@ -188,6 +188,29 @@ func TestSessionEndDuringBlockLocalInputReleases(t *testing.T) {
 	}
 }
 
+// Two control channels of one session can deliver the message at the same time
+// while one replaces the other. The session must still take one reference, the
+// one it gives back.
+func TestOverlappingBlockLocalInputTakesOneReference(t *testing.T) {
+	stub := installStubInputBlockManager(t, true)
+	gate := &gatedBlockBackend{stub, make(chan struct{}), make(chan struct{})}
+	GetInputBlockManager().backend = gate
+	s, _ := liveSession(t, "two-channels")
+
+	var wg sync.WaitGroup
+	wg.Go(func() { s.handleBlockLocalInput(true) })
+	waitClosed(t, "the block to engage", gate.blocking)
+	wg.Go(func() { s.handleBlockLocalInput(true) })
+	// Give the second message time to get as far as it can.
+	time.Sleep(50 * time.Millisecond)
+	close(gate.proceed)
+	wg.Wait()
+
+	wantInputBlock(t, true, 1)
+	s.Stop()
+	wantInputBlock(t, false, 0)
+}
+
 // The block is counted. An ended session gives back what it took and leaves
 // the block of another live session alone.
 func TestLateBlockLocalInputKeepsAnotherSessionsBlock(t *testing.T) {

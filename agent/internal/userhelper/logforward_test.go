@@ -246,6 +246,14 @@ func (s slowLogSender) SendTyped(id, msgType string, payload any) error {
 	return s.fakeLogSender.SendTyped(id, msgType, payload)
 }
 
+// stuckLogSender does not finish a send until released.
+type stuckLogSender struct{ release chan struct{} }
+
+func (s stuckLogSender) SendTyped(string, string, any) error {
+	<-s.release
+	return nil
+}
+
 // A helper that is about to exit waits until what it logged is on the
 // connection, the record being sent included.
 func TestLogForwarderFlushWaitsForTheQueue(t *testing.T) {
@@ -288,15 +296,19 @@ func TestLogForwarderFlushIsBounded(t *testing.T) {
 	})
 	t.Run("agent not reading", func(t *testing.T) {
 		f := NewLogForwarder(8)
-		sender := slowLogSender{newFakeLogSender(), 500 * time.Millisecond}
+		sender := stuckLogSender{make(chan struct{})}
+		defer close(sender.release)
 		done := make(chan struct{})
 		defer close(done)
 		go f.Pump(sender, done)
 		waitForPump(t, f)
 		f.Offer(entry("error", "helper panic"))
-		f.Flush(20 * time.Millisecond)
-		if got := len(sender.records()); got != 0 {
-			t.Fatalf("Flush waited past its limit (records sent = %d)", got)
+		returned := make(chan struct{})
+		go func() { defer close(returned); f.Flush(20 * time.Millisecond) }()
+		select {
+		case <-returned:
+		case <-time.After(10 * time.Second):
+			t.Fatal("Flush waited past its limit")
 		}
 	})
 	t.Run("failed send", func(t *testing.T) {
