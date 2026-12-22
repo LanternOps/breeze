@@ -101,13 +101,20 @@ vi.mock('../../services/bullmqUtils', async (importOriginal) => {
 });
 // A seam the hint cases use to land a push in the middle of a run's vendor fetch.
 const midFetch = vi.hoisted(() => ({ hook: null as null | (() => Promise<void>) }));
+// A fake vendor at the fetch layer (#8169): set by the Sophos cases, which run the real client.
+const vendorHttp = vi.hoisted(() => ({ fetch: null as null | ((...a: any[]) => Promise<any>), heldCalls: 0 }));
 // No Redis: a no-op limiter, and a live fetch is a test failure.
 vi.mock('../../services/edrProviders/context', () => ({
   buildEdrAdapterContext: (_adapter: unknown, o: { creds: unknown; baseUrl: string | null; region: string | null }) => ({
     creds: o.creds,
     baseUrl: o.baseUrl,
     region: o.region,
-    fetch: async () => { throw new Error('live vendor HTTP is forbidden in tests'); },
+    fetch: async (...a: unknown[]) => {
+      if (!vendorHttp.fetch) throw new Error('live vendor HTTP is forbidden in tests');
+      const dbMod = await import('../../db');
+      if (dbMod.hasDbAccessContext()) vendorHttp.heldCalls += 1;
+      return vendorHttp.fetch(...a);
+    },
     limiter: { acquire: async () => {} },
     runCache: new Map(),
   }),
@@ -131,6 +138,7 @@ import { applyDetectionStatusUpdates, loadOpenDetectionRefs, persistDetections, 
 import { evaluateEdrAlerts, evaluateEdrEndpointHealth } from '../../services/edrProviders/alerts';
 import type { VendorEdrDetection } from '../../services/edrProviders/types';
 import { __testOnly as gzAdapterTestOnly, bitdefenderAdapter } from '../../services/edrProviders/bitdefender/adapter';
+import { FAKE_CREDS, GLOBAL, HOST_A, HOST_B, PARTNER_ID, fakeSophos, fixture as sophosFixture, page as sophosPage } from '../../services/edrProviders/sophos/__fixtures__/fakeSophos';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
@@ -1546,5 +1554,142 @@ describe('edr sync — Emsisoft-shaped framework behaviour on real rows (W04 PR-
     // Run 3: the detail says the device left its domain (explicit null) but has no OS key -> fqdn clears, osName stays.
     await run({ endpoints: [listItem('PC01-renamed', 'Servers')], details: [{ vendorEndpointId: 'em-d1', fqdn: null }] }, '2026-12-16T12:00:00Z');
     expect(await row()).toMatchObject({ fqdn: null, os_name: 'Windows 11 Pro', online: true });
+  });
+});
+
+describe('edr sync — Sophos Central through the real jobs on real rows (W05.2, #8169)', () => {
+  beforeEach(() => {
+    vendorHttp.fetch = null; vendorHttp.heldCalls = 0; published.length = 0;
+    return () => { vendorHttp.fetch = null; };
+  });
+
+  /** One partner connection, tenant A mapped to org A and tenant B to org B, each in its own region. */
+  async function seedSophos() {
+    const fx = await seedJob();
+    await withSystemDbAccessContext(() => db.update(edrConnections).set({
+      provider: 'sophos', baseUrl: null, vendorRootId: PARTNER_ID, vendorRootType: 'partner',
+      credentialsEncrypted: encryptEdrSecret('connection_credentials', fx.connectionId, FAKE_CREDS),
+    }).where(sql`${edrConnections.id} = ${fx.connectionId}::uuid`));
+    const [ta, tb] = [randomUUID(), randomUUID()];
+    const tenantA = await fx.addTenant(ta, fx.orgA.id, { apiHost: HOST_A, vendorTenantType: 'tenant' });
+    const tenantB = await fx.addTenant(tb, fx.orgB.id, { apiHost: HOST_B, vendorTenantType: 'tenant' });
+    const vendor = fakeSophos({
+      [`GET ${GLOBAL}/whoami/v1`]: { body: sophosFixture('whoami-partner.json') },
+      [`GET ${GLOBAL}/partner/v1/tenants`]: { body: { items: [
+        { id: ta, name: 'Example Customer A', apiHost: HOST_A }, { id: tb, name: 'Example Customer B', apiHost: HOST_B },
+      ], pages: { total: 1 } } },
+    });
+    vendorHttp.fetch = vendor.fetch;
+    const eps = (host: string) => `GET ${host}/endpoint/v1/endpoints`;
+    const alerts = (host: string) => `GET ${host}/common/v1/alerts`;
+    const endpoint = (id: string, tenant: string, hostname: string) =>
+      ({ ...sophosFixture('endpoints-page.json').items[0], id, tenant: { id: tenant }, hostname, macAddresses: [] });
+    const alert = (id: string, tenant: string, o: Record<string, unknown> = {}) =>
+      ({ ...sophosFixture('alerts-page.json').items[0], id, tenant: { id: tenant }, managedAgent: null, raisedAt: new Date().toISOString(), ...o });
+    vendor.routes[eps(HOST_A)] = sophosPage([]); vendor.routes[eps(HOST_B)] = sophosPage([]);
+    vendor.routes[alerts(HOST_A)] = sophosPage([]); vendor.routes[alerts(HOST_B)] = sophosPage([]);
+    const rows = () => adminRows<Row>(sql`
+      SELECT vendor_detection_id, org_id, tenant_id, status, vendor_status, severity, vendor_severity, notified_severity, breeze_device_id, resolved_at, details
+      FROM edr_detections WHERE connection_id = ${fx.connectionId}::uuid ORDER BY created_at, vendor_detection_id`);
+    return { ...fx, ta, tb, tenantA, tenantB, vendor, eps, alerts, endpoint, alert, rows };
+  }
+
+  runDb('each tenant lands in its own org, at its own host; an item of the other tenant fails its tenant and stores nothing', async () => {
+    const fx = await seedSophos();
+    const [e1, e2, foreign, d1] = Array.from({ length: 4 }, () => randomUUID());
+    fx.vendor.routes[fx.eps(HOST_A)] = sophosPage([fx.endpoint(e1!, fx.ta, `a-${sfx()}`)]);
+    fx.vendor.routes[fx.eps(HOST_B)] = sophosPage([fx.endpoint(e2!, fx.tb, `b-${sfx()}`)]);
+    await syncEdrInventory(fx.connectionId);
+    const stored = await endpointsOf(fx.connectionId);
+    expect(new Map(stored.map((r) => [r.vendor_endpoint_id, r.org_id]))).toEqual(new Map([[e1, fx.orgA.id], [e2, fx.orgB.id]]));
+    expect(JSON.stringify(stored)).not.toContain('PERSON-NOT-STORED');
+    expect((await tenantRow(fx.connectionId, fx.tb)).api_host).toBe(HOST_B);
+
+    // Host A now answers with one good item and one that belongs to tenant B.
+    fx.vendor.routes[fx.eps(HOST_A)] = sophosPage([fx.endpoint(e1!, fx.ta, 'renamed'), fx.endpoint(foreign!, fx.tb, 'foreign')]);
+    fx.vendor.routes[fx.alerts(HOST_A)] = sophosPage([fx.alert(d1!, fx.ta), fx.alert(randomUUID(), fx.tb)]);
+    await syncEdrInventory(fx.connectionId);
+    await syncEdrDetections(fx.connectionId);
+    const after = await endpointsOf(fx.connectionId);
+    expect(after.map((r) => r.vendor_endpoint_id).sort()).toEqual([e1, e2].sort());
+    expect(after.find((r) => r.vendor_endpoint_id === e1)!.hostname).not.toBe('renamed');
+    expect(await fx.rows()).toEqual([]);
+    const a = await tenantRow(fx.connectionId, fx.ta);
+    expect(a.detection_cursor).toBeNull();
+    expect((await connRow(fx.connectionId)).status).toBe('connected');
+    expect(vendorHttp.heldCalls).toBe(0);
+  });
+
+  runDb('back-fill is silent, a new alert pages once, and acknowledging it in Sophos resolves the detection and its Breeze alert', async () => {
+    const fx = await seedSophos();
+    const host = `ws-${sfx()}`;
+    const { id: deviceId } = await fx.mkDevice(fx.orgA.id, fx.siteA.id, host);
+    const [ep, old, fresh] = Array.from({ length: 3 }, () => randomUUID());
+    fx.vendor.routes[fx.eps(HOST_A)] = sophosPage([fx.endpoint(ep!, fx.ta, host)]);
+    await syncEdrInventory(fx.connectionId);
+
+    const oldAlert = fx.alert(old!, fx.ta, { managedAgent: { id: ep, type: 'computer' } });
+    fx.vendor.routes[fx.alerts(HOST_A)] = sophosPage([oldAlert]);
+    await syncEdrDetections(fx.connectionId);
+    expect(await fx.rows()).toEqual([expect.objectContaining({ vendor_detection_id: old, org_id: fx.orgA.id, status: 'open', severity: 'high', notified_severity: 'high', breeze_device_id: deviceId })]);
+    expect(published.filter((e) => e.type.startsWith('edr.detection_'))).toHaveLength(0);
+
+    const freshAlert = fx.alert(fresh!, fx.ta, { managedAgent: { id: ep, type: 'computer' } });
+    fx.vendor.routes[fx.alerts(HOST_A)] = sophosPage([oldAlert, freshAlert]);
+    await syncEdrDetections(fx.connectionId);
+    const breezeAlerts = async () => (await adminRows<{ status: string }>(sql`
+      SELECT a.status FROM alerts a JOIN edr_detections d ON a.context->>'detectionId' = d.id::text
+      WHERE d.connection_id = ${fx.connectionId}::uuid AND d.vendor_detection_id = ${fresh}`)).map((r) => r.status);
+    expect(await breezeAlerts()).toEqual(['active']);
+    expect(published.filter((e) => e.type.startsWith('edr.detection_'))).toHaveLength(1);
+
+    // Acknowledged: absent from the list, 404 by id. The older one is still listed.
+    fx.vendor.routes[fx.alerts(HOST_A)] = sophosPage([oldAlert]);
+    fx.vendor.routes[`${fx.alerts(HOST_A)}/${fresh}`] = { status: 404 };
+    await syncEdrInventory(fx.connectionId);
+    const byId = new Map((await fx.rows()).map((r) => [r.vendor_detection_id, r]));
+    expect(byId.get(fresh)).toMatchObject({ status: 'resolved', vendor_status: 'no_longer_listed', severity: 'high', vendor_severity: 'high', notified_severity: 'high' });
+    expect(byId.get(fresh)!.resolved_at).not.toBeNull();
+    expect(byId.get(old)).toMatchObject({ status: 'open' });
+    await syncEdrDetections(fx.connectionId);
+    expect(await breezeAlerts()).toEqual(['resolved']);
+  });
+
+  runDb('an empty alert list alone closes nothing: an alert still readable by id stays open', async () => {
+    const fx = await seedSophos();
+    const id = randomUUID();
+    fx.vendor.routes[fx.alerts(HOST_A)] = sophosPage([fx.alert(id, fx.ta)]);
+    await syncEdrDetections(fx.connectionId);
+    fx.vendor.routes[fx.alerts(HOST_A)] = sophosPage([]);
+    fx.vendor.routes[`${fx.alerts(HOST_A)}/${id}`] = { body: fx.alert(id, fx.ta) };
+    await syncEdrInventory(fx.connectionId);
+    expect((await fx.rows()).map((r) => r.status)).toEqual(['open']);
+  });
+
+  runDb('a rejected host is stored as null, and the next detection run sends nothing for that tenant', async () => {
+    const fx = await seedSophos();
+    const listed = sophosFixture('tenants-page.json').items[0];
+    fx.vendor.routes[`GET ${GLOBAL}/partner/v1/tenants`] = { body: { items: [
+      { ...listed, id: fx.ta, apiHost: `${HOST_A}.evil.test` }, { ...listed, id: fx.tb, apiHost: HOST_B },
+    ], pages: { total: 1 } } };
+    await syncEdrInventory(fx.connectionId);
+    await syncEdrDetections(fx.connectionId);
+    expect((await tenantRow(fx.connectionId, fx.ta)).api_host).toBeNull();
+    expect(fx.vendor.calls.some((c) => c.url.origin === HOST_A || c.url.hostname.endsWith('evil.test'))).toBe(false);
+    expect(fx.vendor.to(fx.alerts(HOST_B))).toHaveLength(1);
+  });
+
+  runDb('a remap leaves the old rows with the old org, and the next sync writes fresh ones for the new org', async () => {
+    const fx = await seedSophos();
+    const id = randomUUID();
+    fx.vendor.routes[fx.alerts(HOST_A)] = sophosPage([fx.alert(id, fx.ta)]);
+    await syncEdrDetections(fx.connectionId);
+    await withSystemDbAccessContext(() => remapEdrTenant(
+      db as never, { partnerId: fx.partner.id, userId: fx.user.id }, fx.tenantA, fx.orgB.id));
+    await syncEdrDetections(fx.connectionId);
+    const rows = await adminRows<Row>(sql`
+      SELECT org_id, detached_at IS NOT NULL AS detached FROM edr_detections
+      WHERE connection_id = ${fx.connectionId}::uuid AND vendor_detection_id = ${id}`);
+    expect(new Map(rows.map((r) => [r.org_id, r.detached]))).toEqual(new Map([[fx.orgA.id, true], [fx.orgB.id, false]]));
   });
 });

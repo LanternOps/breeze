@@ -173,6 +173,7 @@ describe('installer tenant selection', () => {
 
     await expect(insert('bitdefender')).resolves.toHaveLength(1);
     await expect(insert('emsisoft')).resolves.toHaveLength(1);
+    await expect(insert('sophos')).resolves.toHaveLength(1);
     const error = await insert('not-a-provider').then(() => null, (e: unknown) => e) as { code?: string; cause?: { code?: string } } | null;
     expect(error?.cause?.code ?? error?.code).toBe('23514');
   });

@@ -269,6 +269,10 @@ import { nudgeConnectionHealth } from '../services/connectionHealth/nudge';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { emsisoftAdapter } from '../services/edrProviders/emsisoft/adapter';
+import { sophosAdapter } from '../services/edrProviders/sophos/adapter';
+import {
+  FAKE_CREDS, FAKE_TOKEN, GLOBAL, HOST_A, HOST_B, PARTNER_ID, TENANT_A, TENANT_B, TOKEN_ROUTE, fakeSophos, fixture, page, uid,
+} from '../services/edrProviders/sophos/__fixtures__/fakeSophos';
 
 describe('isFinalSyncAttempt', () => {
   // BullMQ 5 bumps attemptsMade only when an attempt finishes or is retried, so inside the
@@ -1278,5 +1282,157 @@ describe('Emsisoft through the real sync job (A9)', () => {
     await expect(syncEdrInventory(CONNECTION_ID)).rejects.toThrow(/tenant fetch/);
     expect(updatePayloads.some((u) => u.payload.status === 'reauth_required')).toBe(false);
     expect(m.applyDetectionStatusUpdates).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Sophos Central through the REAL sync job (W05.2, #8169): the real adapter + client + normalizer
+// behind a fake vendor at the fetch layer; persistence is the mocked boundary (real rows:
+// edrProviderSync.integration).
+// ---------------------------------------------------------------------------
+describe('Sophos Central through the real sync job (#8169)', () => {
+  const TA = { id: 't-a', vendorTenantId: TENANT_A, orgId: 'org-1', apiHost: HOST_A, detectionCursor: null as string | null };
+  const TB = { id: 't-b', vendorTenantId: TENANT_B, orgId: 'org-2', apiHost: HOST_B, detectionCursor: null as string | null };
+  const WHOAMI = `GET ${GLOBAL}/whoami/v1`;
+  const TENANTS = `GET ${GLOBAL}/partner/v1/tenants`;
+  const eps = (host: string) => `GET ${host}/endpoint/v1/endpoints`;
+  const alerts = (host: string) => `GET ${host}/common/v1/alerts`;
+  const ep = (n: number, tenant: string) => ({ ...fixture('endpoints-page.json').items[0], id: uid(n), tenant: { id: tenant } });
+  const alertOf = (n: number, tenant: string, o: Record<string, unknown> = {}) => ({ ...fixture('alerts-page.json').items[0], id: uid(n), tenant: { id: tenant }, ...o });
+  const SECRETS = new RegExp(`${FAKE_CREDS.clientSecret}|${FAKE_TOKEN}`);
+  type Result = { vendorTenantId: string; ok: boolean; error?: string; value: Record<string, any> };
+  const inventory = () => new Map((m.persistInventory.mock.calls[0]![2] as Result[]).map((r) => [r.vendorTenantId, r]));
+  const detections = () => new Map((m.persistDetections.mock.calls[0]![2] as Result[]).map((r) => [r.vendorTenantId, r]));
+  let vendor: ReturnType<typeof fakeSophos>;
+  const depths: number[] = [];
+
+  beforeEach(() => {
+    vi.spyOn(Math, 'random').mockReturnValue(0); // full jitter 0: retries do not wait
+    depths.length = 0;
+    vendor = fakeSophos({
+      [WHOAMI]: { body: fixture('whoami-partner.json') },
+      [TENANTS]: { body: fixture('tenants-page.json') },
+      [eps(HOST_A)]: page([ep(11, TENANT_A)]),
+      [eps(HOST_B)]: page([ep(21, TENANT_B)]),
+      [alerts(HOST_A)]: page([]),
+      [alerts(HOST_B)]: page([]),
+    });
+    m.real = sophosAdapter;
+    connectionRow = { ...BASE_ROW, provider: 'sophos', vendorRootId: PARTNER_ID };
+    tenantRows = [TA, TB];
+    m.buildEdrAdapterContext.mockImplementation(() => ({
+      creds: FAKE_CREDS, baseUrl: null, region: null, runCache: new Map(), limiter: { acquire: async () => {} },
+      fetch: (...a: Parameters<typeof vendor.fetch>) => { depths.push(contextDepth); return vendor.fetch(...a); },
+    }));
+    return () => vi.restoreAllMocks();
+  });
+
+  it('two tenants in two regions: each is read at its own host, with its own header, outside any DB context', async () => {
+    await syncEdrInventory(CONNECTION_ID);
+    expect(inventory().get(TENANT_A)!.value.endpoints.map((e: { vendorEndpointId: string }) => e.vendorEndpointId)).toEqual([uid(11)]);
+    expect(inventory().get(TENANT_B)!.value.endpoints.map((e: { vendorEndpointId: string }) => e.vendorEndpointId)).toEqual([uid(21)]);
+    expect(vendor.to(eps(HOST_A)).map((c) => c.headers['X-Tenant-ID'])).toEqual([TENANT_A]);
+    expect(vendor.to(eps(HOST_B)).map((c) => c.headers['X-Tenant-ID'])).toEqual([TENANT_B]);
+    expect(m.upsertTenants.mock.calls[0]![2]).toEqual([
+      expect.objectContaining({ vendorTenantId: TENANT_A, apiHost: HOST_A }), expect.objectContaining({ vendorTenantId: TENANT_B, apiHost: HOST_B }),
+    ]);
+    expect(depths.length).toBeGreaterThan(0);
+    expect(depths.every((d) => d === 0)).toBe(true);
+    expect(lastConnectionUpdate()!.payload).toMatchObject({ status: 'connected', lastInventorySyncStatus: 'success' });
+  });
+
+  it('access lost to one tenant (403) fails that tenant only', async () => {
+    vendor.routes[eps(HOST_A)] = { status: 403, body: fixture('error-echo.json') };
+    m.persistInventory.mockResolvedValue({ endpoints: 1, failedTenants: 1 });
+    await syncEdrInventory(CONNECTION_ID);
+    expect(inventory().get(TENANT_A)).toMatchObject({ ok: false, error: 'Sophos GET /endpoint/v1/endpoints: HTTP 403' });
+    expect(inventory().get(TENANT_B)).toMatchObject({ ok: true });
+    expect(updatePayloads.some((u) => u.payload.status === 'reauth_required')).toBe(false);
+    expect(lastConnectionUpdate()!.payload).toMatchObject({ status: 'connected', lastInventorySyncStatus: 'partial', lastSyncFailedTenants: 1 });
+  });
+
+  it('a hostile listed host: stored as null, that tenant fails, no request to it or to the old host', async () => {
+    const [a, b] = fixture('tenants-page.json').items;
+    vendor.routes[TENANTS] = { body: { items: [{ ...a, apiHost: `${HOST_A}.evil.test` }, b], pages: { total: 1 } } };
+    await syncEdrInventory(CONNECTION_ID);
+    expect(m.upsertTenants.mock.calls[0]![2][0]).toMatchObject({ vendorTenantId: TENANT_A, apiHost: null });
+    expect(inventory().get(TENANT_A)).toMatchObject({ ok: false, error: expect.stringContaining('no valid data-region host') });
+    expect(inventory().get(TENANT_B)).toMatchObject({ ok: true });
+    expect(vendor.calls.some((c) => c.url.hostname.endsWith('evil.test') || c.url.origin === HOST_A)).toBe(false);
+  });
+
+  it('the detection run after a rejected host (stored null) makes no request for that tenant', async () => {
+    tenantRows = [{ ...TA, apiHost: null }, TB];
+    await syncEdrDetections(CONNECTION_ID);
+    expect(detections().get(TENANT_A)).toMatchObject({ ok: false });
+    expect(detections().get(TENANT_B)).toMatchObject({ ok: true });
+    expect(vendor.calls.some((c) => c.url.origin === HOST_A)).toBe(false);
+  });
+
+  it('one foreign item fails the whole tenant, in both streams, and nothing of it is handed on', async () => {
+    vendor.routes[eps(HOST_A)] = page([ep(11, TENANT_A), ep(12, TENANT_B)]);
+    vendor.routes[alerts(HOST_A)] = page([alertOf(51, TENANT_A), alertOf(52, TENANT_B)]);
+    await syncEdrInventory(CONNECTION_ID);
+    await syncEdrDetections(CONNECTION_ID);
+    for (const r of [inventory().get(TENANT_A)!, detections().get(TENANT_A)!]) {
+      expect(r).toMatchObject({ ok: false, error: expect.stringContaining('does not belong to the requested tenant') });
+      expect(r).not.toHaveProperty('value');
+      expect(JSON.stringify(r)).not.toContain(uid(11));
+      expect(JSON.stringify(r)).not.toContain(uid(51));
+    }
+  });
+
+  it('an alert acknowledged in Sophos reaches the writer as closed, with no severity', async () => {
+    m.loadOpenDetectionRefs.mockResolvedValue(new Map([['t-a', [{ vendorDetectionId: uid(51), vendorKind: 'alert', vendorRef: null, groupKey: null }]]]));
+    vendor.routes[`${alerts(HOST_A)}/${uid(51)}`] = { status: 404 };
+    await syncEdrInventory(CONNECTION_ID);
+    expect(m.loadOpenDetectionRefs.mock.calls[0]![3]).toBe(50);
+    const [, written] = m.applyDetectionStatusUpdates.mock.calls[0]!;
+    expect(written).toMatchObject({ tenantId: 't-a', orgId: 'org-1' });
+    expect(written.updates).toEqual([{
+      kind: 'closed', vendorDetectionId: uid(51), vendorKind: 'alert', status: 'resolved', vendorStatus: 'no_longer_listed', resolvedAt: expect.any(Date),
+    }]);
+  });
+
+  it('a tenant credential syncs its single tenant at the host whoami reports', async () => {
+    connectionRow = { ...connectionRow, vendorRootId: TENANT_A, vendorRootType: 'tenant' };
+    tenantRows = [TA];
+    vendor.routes[WHOAMI] = { body: fixture('whoami-tenant.json') };
+    await syncEdrInventory(CONNECTION_ID);
+    expect([...inventory().keys()]).toEqual([TENANT_A]);
+    expect(vendor.to(TENANTS)).toHaveLength(0);
+  });
+
+  it('a credential that now answers for another account -> reauth_required, nothing written', async () => {
+    connectionRow = { ...connectionRow, vendorRootId: uid(9) };
+    await expect(syncEdrInventory(CONNECTION_ID, { isFinalAttempt: false })).rejects.toBeInstanceOf(UnrecoverableError);
+    expect(updatePayloads.some((u) => u.payload.status === 'reauth_required')).toBe(true);
+    expect(m.upsertTenants).not.toHaveBeenCalled();
+  });
+
+  it('a 429 fails the run for a later retry and never asks for new credentials', async () => {
+    vendor.routes[eps(HOST_A)] = { status: 429 };
+    await expect(syncEdrInventory(CONNECTION_ID)).rejects.toMatchObject({ code: 'rate_limited' });
+    expect(updatePayloads.some((u) => u.payload.status === 'reauth_required')).toBe(false);
+    expect(m.persistInventory).not.toHaveBeenCalled();
+  });
+
+  it('neither the secret nor the token reaches a log line or a stored error when Sophos echoes them', async () => {
+    const logged: string[] = [];
+    for (const k of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+      vi.spyOn(console, k).mockImplementation((...a: unknown[]) => { logged.push(a.map((x) => (x instanceof Error ? `${x.stack} ${JSON.stringify(x)}` : JSON.stringify(x))).join(' ')); });
+    }
+    const echo = fixture('error-echo.json');
+    for (const status of [400, 401, 403, 500]) {
+      vendor.routes[TOKEN_ROUTE] = { status, body: echo };
+      const e = await syncEdrInventory(CONNECTION_ID).then(() => null, (x) => x as Error);
+      expect(`${e!.message} ${e!.stack}`).not.toMatch(SECRETS);
+    }
+    vendor.routes[TOKEN_ROUTE] = { body: fixture('token.json') };
+    vendor.routes[eps(HOST_A)] = vendor.routes[eps(HOST_B)] = { status: 500, body: echo };
+    await expect(syncEdrInventory(CONNECTION_ID)).rejects.toThrow(/tenant fetch/);
+    expect(updatePayloads.some((u) => typeof u.payload.lastInventorySyncError === 'string')).toBe(true);
+    expect(JSON.stringify(updatePayloads)).not.toMatch(SECRETS);
+    expect(logged.join('\n')).not.toMatch(SECRETS);
   });
 });
