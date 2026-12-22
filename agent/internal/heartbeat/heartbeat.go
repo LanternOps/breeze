@@ -48,6 +48,7 @@ import (
 	"github.com/breeze-rmm/agent/internal/mgmtdetect"
 	"github.com/breeze-rmm/agent/internal/monitoring"
 	"github.com/breeze-rmm/agent/internal/mtls"
+	"github.com/breeze-rmm/agent/internal/netattach"
 	"github.com/breeze-rmm/agent/internal/networkdiagnostic"
 	"github.com/breeze-rmm/agent/internal/observability"
 	"github.com/breeze-rmm/agent/internal/offload"
@@ -100,9 +101,15 @@ const pendingActivationClockSkew = 10 * time.Minute
 const selfInitiatedRenewalLeadTime = 24 * time.Hour
 
 type HeartbeatPayload struct {
-	Containment         *ContainmentReport         `json:"containment,omitempty"`
-	NetworkContextV1    *networkcontext.Report     `json:"networkContextV1,omitempty"`
-	NetworkContextReset *NetworkContextReset       `json:"networkContextReset,omitempty"`
+	Containment         *ContainmentReport     `json:"containment,omitempty"`
+	NetworkContextV1    *networkcontext.Report `json:"networkContextV1,omitempty"`
+	NetworkContextReset *NetworkContextReset   `json:"networkContextReset,omitempty"`
+
+	// NetworkAttachmentsV1 is absent on any beat without a fresh, unsent
+	// report (see netAttachReporter); the server reads absence as "no change"
+	// (#12369).
+	NetworkAttachmentsV1 *netattach.Report `json:"networkAttachmentsV1,omitempty"`
+
 	Metrics             *collectors.SystemMetrics  `json:"metrics,omitempty"`
 	MetricsAvailable    *bool                      `json:"metricsAvailable,omitempty"`
 	Status              string                     `json:"status"`
@@ -558,6 +565,7 @@ type Heartbeat struct {
 	networkContextMu          sync.Mutex
 	adjacencyStatePath        string // test override; default is the data dir
 	networkContext            *networkContextManager
+	netAttach                 *netAttachReporter // nil: no networkAttachmentsV1 (tests)
 	config                    *config.Config
 	secureToken               *secmem.SecureString
 	client                    *http.Client
@@ -1512,6 +1520,7 @@ func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureStri
 		connectionsCol:                 collectors.NewConnectionsCollector(),
 		eventLogCol:                    collectors.NewPersistentEventLogCollector(filepath.Join(config.GetDataDir(), "eventlog_bookmarks.json")),
 		blocks:                         newBlockTracker(filepath.Join(config.GetDataDir(), controlPlaneBlockFile), time.Now),
+		netAttach:                      newNetAttachReporter(filepath.Join(config.GetDataDir(), "network-attachment-state.json")),
 		bootCol:                        collectors.NewBootPerformanceCollector(),
 		reliabilityCol:                 collectors.NewReliabilityCollector(),
 		agentVersion:                   version,
@@ -1633,7 +1642,7 @@ func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureStri
 		)
 	} else {
 		// NOTE: h.sessionBroker is not constructed until later in this constructor
-		// (the needsBroker block below), so a broker-backed headless spawn arm here
+		// (the userHelperBrokerReason block below), so a broker-backed headless spawn arm here
 		// would always be dead code; the user-role IPC spawn path is wired via the
 		// session broker after it exists.
 		h.helperMgr = helper.New(helperCtx, h.ServerURL, secToken, cfg.AgentID,
@@ -1679,16 +1688,15 @@ func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureStri
 	}
 
 	// Initialize session broker for user helpers (IPC).
-	// Enable IPC session broker when running as a service, headless, or when
-	// explicitly configured. macOS daemons handle desktop capture directly
+	// Enable IPC session broker when running as a service, headless, as a root
+	// Linux daemon, or when explicitly configured (userHelperBrokerReason). macOS daemons handle desktop capture directly
 	// but still need the broker for user-context operations (run_as_user
 	// scripts and Breeze Helper launch).
 	// The MSP identity cache (#10190 W03) exists with or without the broker:
 	// it is what the device was last told, kept offline.
 	h.initPromptIdentity(config.GetDataDir())
 
-	needsBroker := cfg.UserHelperEnabled || cfg.IsService || cfg.IsHeadless
-	if needsBroker {
+	if reason := userHelperBrokerReason(runtime.GOOS, cfg, os.Geteuid()); reason != "" {
 		socketPath := cfg.IPCSocketPath
 		if socketPath == "" {
 			socketPath = ipc.DefaultSocketPath()
@@ -1710,12 +1718,6 @@ func NewWithVersion(cfg *config.Config, version string, token *secmem.SecureStri
 		// Retain the helper-scoped token so connect-time pushes have it even after
 		// the config copy is cleared post-persist during rotation.
 		h.setHelperToken(h.config.HelperAuthToken)
-		reason := "config"
-		if cfg.IsService {
-			reason = "system-service"
-		} else if cfg.IsHeadless {
-			reason = "headless-daemon"
-		}
 		log.Info("user helper IPC enabled", "socket", socketPath, "reason", reason)
 
 		// Pre-create the SCM session event channel so it's available before
@@ -2801,9 +2803,9 @@ func (h *Heartbeat) startSessionServices() {
 		h.startLinuxDesktopHelperManager()
 	}
 	// Linux only: breeze group membership from logind's graphical sessions.
-	// It runs with or without a broker: a Linux agent started while a
-	// display socket exists has no broker in this run, and the group must
-	// still be right for the helpers of later runs. Before sessionCol.Start,
+	// It runs with or without a broker: a non-root or support-mode Linux
+	// agent has none, and the group must still be right for the helpers of
+	// later runs. Before sessionCol.Start,
 	// which feeds it session events.
 	h.startLinuxIPCGroupReconciler()
 }
@@ -6345,6 +6347,7 @@ func (h *Heartbeat) sendHeartbeat() {
 
 	// Log-shipping health plus the legacy top-level droppedLogs (#8610).
 	attachLogShipping(&payload)
+	h.attachNetworkAttachments(&payload)
 
 	h.attachNetworkContext(&payload)
 

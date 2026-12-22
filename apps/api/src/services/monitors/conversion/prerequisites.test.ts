@@ -21,7 +21,7 @@ describe('conversion prerequisites (spec §Risks: converter refuses until #6342/
     const src = readFileSync(resolve(SRC, 'services/offlineAlertEffects.ts'), 'utf8');
     expect(src).toContain('await getApplicableRules(device.id)');
     const service = readFileSync(resolve(SRC, 'services/alertService.ts'), 'utf8');
-    expect(service).toContain('await resolveMonitorsForDevice(deviceId)');
+    expect(service).toContain('await resolveMonitorsForDevice(deviceId, db, policies)');
     expect(src).toContain('export const OFFLINE_EFFECTS_RESOLVE_MONITORS = true');
   });
 
