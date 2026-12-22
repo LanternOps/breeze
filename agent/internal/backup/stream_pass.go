@@ -529,7 +529,15 @@ type streamRun struct {
 	spilled      bool
 	oldLimit     int64
 
-	retryOrdinary bool // discard this trial before delivering any result
+	takenOverID   string     // reservation continued from a different job in this run
+	priorAttempt  *BackupJob // only the job identity, start and transfer total carry over
+	retryOrdinary bool       // discard this trial before delivering any result
+}
+
+// Tests exercise the rollout behavior on continuations too, where the
+// dispatch block no longer carries AutoSlice.
+func (r *streamRun) autoSliceEnabled() bool {
+	return SeedAutoSliceEnabled || r.resumePlain
 }
 
 func (r *streamRun) spill() {
@@ -571,7 +579,7 @@ func (r *streamRun) close() (err error) {
 }
 
 var errAutoCheckpointBase = errors.New("base_unavailable: the previous backup is still in progress. Retry after it completes")
-var errTrialUnavailable = errors.New("could not prepare a checkpoint. Breeze will continue with an ordinary backup")
+var errTrialUnavailable = errors.New("could not prepare the backup manifest. The backup was not published. Check free space and permissions in the local work folder, then retry")
 
 func (r *streamRun) prepare(ctx context.Context, m *BackupManager, root *os.Root) error {
 	var size, count uint64

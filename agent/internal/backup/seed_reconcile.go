@@ -20,6 +20,7 @@ const selectionComplete = "selection_complete"
 // Keep the evidence for absence separate from the committed entries. A
 // positive walk match protects even an upload that never got admitted.
 type seedReconcile struct {
+	emptyRoot                  string
 	volumes                    seedinventory.VolumeLog
 	evidence, emission, folded *extsort.Sorter
 	remaining                  int64

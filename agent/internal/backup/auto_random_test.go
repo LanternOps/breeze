@@ -19,21 +19,33 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/backup/providers"
+	"github.com/breeze-rmm/agent/internal/backup/vss"
 )
 
 type fuzzProvider struct {
 	*fakeIssuer
-	mu        sync.Mutex
-	until     time.Time
-	quota     int            // file uploads left before the local objects limit; <0 unlimited
-	fail      map[string]int // base name -> number of failures (99 = always)
-	crashAt   int            // op number at which the process dies; 0 never
-	stopAt    int            // op number at which a stop is requested
-	request   func()
-	crash     func()
-	dead      bool
-	ops       int
-	published bool
+	mu              sync.Mutex
+	until           time.Time
+	quota           int            // file uploads left before the local objects limit; <0 unlimited
+	fail            map[string]int // base name -> number of failures (99 = always)
+	crashAt         int            // op number at which the process dies; 0 never
+	stopAt          int            // op number at which a stop is requested
+	request         func()
+	crash           func()
+	dead            bool
+	ops             int
+	published       bool
+	lostAck         bool
+	puts            map[string]int
+	disabled        bool
+	shadows         *trialShadows
+	uploaded        int64
+	deliveries      int
+	deliveredStatus string
+	memoryPass      bool
+	deliveredBytes  int64
+	progressBytes   int64
+	retryProgress   *int64
 }
 
 func (p *fuzzProvider) DigestStorageIdentity() string                        { return "fuzz" }
@@ -44,6 +56,13 @@ func (p *fuzzProvider) DigestsEnabled() bool                                 { r
 func (p *fuzzProvider) TimeUntilDeadline() time.Duration                     { return time.Until(p.until) }
 func (p *fuzzProvider) CheckDigests(context.Context, []string, func(string) (int64, string, string)) (map[string]bool, error) {
 	return nil, errors.New("unexpected head")
+}
+
+func (p *fuzzProvider) EnableSeedBudget(float64) error { return nil }
+func (p *fuzzProvider) DisableSeedBudget() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.disabled, p.quota = true, -1
 }
 
 func (p *fuzzProvider) op() error {
@@ -110,8 +129,22 @@ func (p *fuzzProvider) UploadWithDigest(ctx context.Context, local, key string) 
 		return providers.UploadDigest{}, err
 	}
 	d, err := p.fakeIssuer.UploadWithDigest(ctx, local, key)
-	if err == nil && isManifestPath(key) {
-		p.published = true
+	if err == nil && (file || isManifestPath(key)) {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		if p.puts != nil {
+			p.puts[key]++
+		}
+		if file {
+			p.uploaded += d.Size
+		} else {
+			p.published = true
+			if p.lostAck {
+				p.dead = true
+				p.crash()
+				return providers.UploadDigest{}, errTestSessionGone
+			}
+		}
 	}
 	return d, err
 }
@@ -208,7 +241,24 @@ type fuzzWorld struct {
 	att   *BaseAttestation
 }
 
+type trialShadows struct {
+	fakeVSSProvider
+	onRelease func()
+}
+
+func (v *trialShadows) ReleaseShadowCopy(session *vss.VSSSession) error {
+	err := v.fakeVSSProvider.ReleaseShadowCopy(session)
+	if v.onRelease != nil {
+		v.onRelease()
+	}
+	return err
+}
+
 type fuzzOpts struct {
+	lostAck         bool
+	block           *SeedBlock
+	fault           *trialFault
+	observe         bool
 	auto            bool
 	quota           int
 	fail            map[string]int
@@ -226,7 +276,7 @@ func (w *fuzzWorld) run(o fuzzOpts) (*BackupJob, *Snapshot, *fuzzProvider, error
 	id := fmt.Sprintf("snapshot-20261128T101500Z-%024x", w.n)
 	is := newFakeIssuer(id)
 	is.backing = w.store
-	p := &fuzzProvider{fakeIssuer: is, until: time.Now().Add(24 * time.Hour), quota: o.quota, fail: o.fail, crashAt: o.crashAt, stopAt: o.stopAt}
+	p := &fuzzProvider{fakeIssuer: is, puts: map[string]int{}, lostAck: o.lostAck, until: time.Now().Add(24 * time.Hour), quota: o.quota, fail: o.fail, crashAt: o.crashAt, stopAt: o.stopAt}
 	p.resume = func(string) (providers.ResumeMode, error) {
 		if o.takeover {
 			return providers.ResumeTakeover, nil
@@ -258,13 +308,42 @@ func (w *fuzzWorld) run(o fuzzOpts) (*BackupJob, *Snapshot, *fuzzProvider, error
 	base := w.base
 	m.config.BaseSnapshotID, m.config.BaseAttestation = &base, w.att
 	m.config.Seed = &SeedConfig{ConfigID: "cfg"}
-	if o.auto {
+	if o.block != nil {
+		m.config.Seed.Block = o.block
+	} else if o.auto {
 		m.config.Seed.Block = &SeedBlock{ProtocolVersion: 1, AutoSlice: true, Ordinal: 1, SliceKind: "reconcile", LayoutFingerprint: "layout", FilterFingerprint: "filter",
 			SliceMaxSeconds: 28800, StopPublishSeconds: 900, LowWaterFraction: 0.1, ReserveSeconds: 7200, BaseSnapshotID: &base, BaseManifestSHA256: &w.att.ManifestSHA256}
 	}
 	defer setUploadConcurrencyForTest(o.workers)()
 	ctx := WithSeedStop(t.Context(), func(f func()) func() { p.mu.Lock(); p.request = f; p.mu.Unlock(); return func() {} })
-	job, err := m.runWithPass(ctx, nil, &streamRun{budget: o.budget, resumePlain: true})
+	run := &streamRun{budget: o.budget, resumePlain: true}
+	if o.observe || o.fault != nil {
+		p.shadows = &trialShadows{fakeVSSProvider: fakeVSSProvider{session: &vss.VSSSession{ID: "shadow", ShadowPaths: map[string]string{}}}}
+		m.config.VSSEnabled, m.config.VSSProvider = true, p.shadows
+		run.consume = func(j *BackupJob, _ error, index ResultFileIndex) {
+			p.memoryPass = index == nil
+			p.deliveries++
+			p.deliveredStatus, p.deliveredBytes = j.Status, *j.UploadedBytes
+		}
+		m.SetProgressFn(func(progress RunProgress) {
+			if p.disabled && progress.Phase == "preparing" {
+				p.retryProgress = progress.UploadedBytes
+			}
+			if progress.UploadedBytes != nil {
+				p.progressBytes = *progress.UploadedBytes
+			}
+		})
+		if o.fault != nil {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithCancel(ctx)
+			defer cancel()
+			defer o.fault.install(run, p, cancel)()
+		}
+	}
+	job, err := m.runWithPass(ctx, nil, run)
+	if v := p.shadows; v != nil && (v.createCalls != v.releaseCalls || p.deliveries != 1 || len(executionGuard) != 0) {
+		t.Errorf("shadows %d/%d, deliveries %d, locks %d", v.createCalls, v.releaseCalls, p.deliveries, len(executionGuard))
+	}
 	if image != "" {
 		w.stage = image
 	}
@@ -311,23 +390,10 @@ func fuzzIteration(t *testing.T, seed int64) {
 		createTempFileIn(t, filepath.Join(root, "a"), "keep", "keep")
 		roots = append(roots, filepath.Join(root, "a"))
 	}
-	w := &fuzzWorld{t: t, roots: roots, stage: privateStreamStage(t, t.TempDir()), store: newMockProvider()}
+	w := newTrialWorld(t, roots...)
 	budget := []int{256, 4096, 1 << 20}[r.Intn(3)]
 	workers := []int{1, 2, 8}[r.Intn(3)]
 	planner := r.Intn(2) == 0
-	// no base for the first
-	{
-		is := newFakeIssuer("snapshot-20261128T101500Z-ffffffffffffffffffffffff")
-		is.backing = w.store
-		m := seedFixtureManager(&fuzzProvider{fakeIssuer: is, quota: -1, until: time.Now().Add(24 * time.Hour)}, root, w.stage, "job-base")
-		m.config.Paths = roots
-		j, err := m.RunBackupContext(t.Context(), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		w.base = j.Snapshot.ID
-		w.att = attestationOfStored(t, w.store, w.base)
-	}
 	var base Snapshot
 	if err := json.Unmarshal(w.store.files[path.Join(snapshotRootDir, w.base, snapshotManifestKey)], &base); err != nil {
 		t.Fatal(err)
@@ -535,8 +601,12 @@ func fuzzIteration(t *testing.T, seed int64) {
 
 // Set BREEZE_AUTO_SLICE_TRIALS to exercise a longer deterministic sequence.
 func TestAutoSliceRandomComparison(t *testing.T) {
-	n := 6
-	if v := os.Getenv("BREEZE_AUTO_SLICE_TRIALS"); v != "" {
+	// Keep the fixed seed order. Leave room for the last pair on a busy
+	// machine. An explicit count always replays exactly that many pairs.
+	start := time.Now()
+	n := 128
+	v := os.Getenv("BREEZE_AUTO_SLICE_TRIALS")
+	if v != "" {
 		var err error
 		n, err = strconv.Atoi(v)
 		if err != nil || n <= 0 {
@@ -545,5 +615,10 @@ func TestAutoSliceRandomComparison(t *testing.T) {
 	}
 	for i := int64(1); i <= int64(n); i++ {
 		t.Run(fmt.Sprint(i), func(t *testing.T) { fuzzIteration(t, i) })
+		t.Run(fmt.Sprintf("series-%d", i), func(t *testing.T) { fuzzSeriesIteration(t, i) })
+		if v == "" && time.Since(start) >= 18*time.Second {
+			t.Logf("compared %d pairs of ordinary and series trials", i)
+			break
+		}
 	}
 }

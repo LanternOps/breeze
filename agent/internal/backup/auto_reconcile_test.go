@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -231,5 +232,99 @@ func TestAutoSliceInvalidName(t *testing.T) {
 		if string(s.store.files["snapshots/"+issuer.id+"/files/path_0/odd\xff.gz"]) != "abc" {
 			t.Errorf("raw key missing, writes %q", p.uploadedKeys())
 		}
+	}
+}
+
+func TestAutoSliceVanishedFolder(t *testing.T) {
+	for _, limit := range []int32{100, 1} {
+		t.Run(fmt.Sprint(limit), func(t *testing.T) {
+			s := newSeriesServer(t, 1)
+			dir := filepath.Join(s.root, "temporary")
+			child := createTempFileIn(t, dir, "old", "previous")
+			autoTrial(t, s)
+			settledFile(t, s.root, "new1", "one")
+			settledFile(t, s.root, "new2", "two")
+			removed := false
+			s.mountStat = func(name string) (os.FileInfo, error) {
+				if name == dir {
+					if err := os.RemoveAll(name); err != nil {
+						t.Fatal(err)
+					}
+					removed = true
+				}
+				return os.Lstat(name)
+			}
+			j, err := s.run(t, limit, "")
+			m := autoManifest(t, s, j, err)
+			checkpoint := limit == 1
+			if !removed || j.SeedDecline != nil || j.SeedResult.Fit == checkpoint || j.ErrorCount != 1 || !strings.Contains(j.Warning, dir) || slices.Contains(autoNames(m), ":"+child) != checkpoint {
+				t.Fatalf("removed=%t decline=%v errors=%d warning=%q files=%v", removed, j.SeedDecline, j.ErrorCount, j.Warning, autoNames(m))
+			}
+		})
+	}
+}
+
+func TestAutoSliceEmptySelectedRootSeries(t *testing.T) {
+	defer SetUploadRetryDelaysForTest(0)()
+	for _, mode := range []string{"off", "on", "adopt", "full error sample"} {
+		t.Run(mode, func(t *testing.T) {
+			s := newSeriesServer(t, 20)
+			series := s.next.SeriesID
+			root := t.TempDir()
+			s.extraRoots = []string{root}
+			if mode == "full error sample" {
+				for range maxUploadFailureDetails {
+					s.extraRoots = append(s.extraRoots, t.TempDir())
+				}
+			}
+			child := settledFile(t, root, "old", "previous")
+			autoTrial(t, s)
+			if err := os.Remove(child); err != nil {
+				t.Fatal(err)
+			}
+			settledFile(t, s.root, "new1", "one")
+			settledFile(t, s.root, "new2", "two")
+			j, err := s.run(t, 1, "")
+			cp := autoManifest(t, s, j, err)
+			if cp.CoverageKind != checkpointKind || !slices.Contains(autoNames(cp), ":"+child) || s.promote(t, j) == nil {
+				t.Fatal("missing previous file in checkpoint")
+			}
+			s.next.AutoSlice, s.next.SeriesID = false, series
+			s.autoEnabled = mode != "off"
+			for _, other := range s.extraRoots[1:] {
+				if err := os.Remove(other); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == "adopt" {
+				if _, err := s.run(t, 100, "manifest"); err == nil {
+					t.Fatal("expected lost acknowledgement")
+				}
+			}
+			j, err = s.run(t, 100, mode)
+			closed := autoManifest(t, s, j, err)
+			if closed.CoverageKind != selectionComplete || !slices.Contains(autoNames(closed), ":"+child) || j.ErrorCount != len(s.extraRoots) {
+				t.Fatalf("closing snapshot %v, errors %d", autoNames(closed), j.ErrorCount)
+			}
+			if !SeedAutoSliceEnabled && !s.autoEnabled {
+				if j.Status != jobStatusCompleted || !strings.Contains(j.Warning, "empty listing for previously populated backup root") {
+					t.Fatalf("disabled behavior changed: %+v", j)
+				}
+				return
+			}
+			if j.Status != jobStatusPartial || !strings.Contains(j.Warning, "was empty") || !strings.Contains(j.Warning, "kept") || !strings.Contains(j.Warning, "previous backup") || !strings.Contains(j.Warning, root) {
+				t.Errorf("status %s warning %q", j.Status, j.Warning)
+			}
+			if mode == "full error sample" {
+				return
+			}
+			if s.promote(t, j) == nil {
+				t.Fatal("could not promote closing snapshot")
+			}
+			j, err = s.run(t, 100, "ordinary")
+			if slices.Contains(autoNames(autoManifest(t, s, j, err)), ":"+child) || j.ErrorCount != 0 {
+				t.Fatal("ordinary backup retained removed file")
+			}
+		})
 	}
 }

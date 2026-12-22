@@ -69,6 +69,10 @@ func (r *streamRun) visitBaseRoots(ctx context.Context, visit func(int, string, 
 	})
 }
 
+func emptyRootWarning(root string) string {
+	return fmt.Sprintf("The selected folder %s was empty. Breeze kept its files from the previous backup. Check that the folder is available before the next backup.", root)
+}
+
 // Retain the gap for a possible checkpoint. A successful empty listing
 // carries no warning on an ordinary incremental, including a fitting trial.
 // An empty selection can be an unmounted share. Ignore intentional
@@ -80,13 +84,26 @@ func (r *streamRun) checkEmptyRoots(ctx context.Context, empty map[int]bool) err
 		if r.seed.autoSlice() && rel == "." {
 			return nil
 		}
-		if !empty[i] || r.seed.excluded(journalEntryKey(f), f.SeedRoot) {
+		alreadyReported, candidate := empty[i]
+		if !candidate || r.seed.excluded(journalEntryKey(f), f.SeedRoot) {
 			return nil
 		}
 		delete(empty, i)
 		root := cleanBackupRoot(r.seed.roots[i])
 		if !r.seed.autoSlice() {
-			r.recordScan(fmt.Errorf("empty listing for previously populated backup root %s", root))
+			if r.autoSliceEnabled() {
+				// Keep one example for a lost result, independent of the
+				// proportion of other files backed up successfully.
+				if r.seed.reconcile.emptyRoot == "" {
+					r.seed.reconcile.emptyRoot = root
+				}
+				if alreadyReported {
+					return nil
+				}
+				r.recordScan(errors.New(emptyRootWarning(root)))
+			} else {
+				r.recordScan(fmt.Errorf("empty listing for previously populated backup root %s", root))
+			}
 		}
 		return r.seed.unknownPath(root)
 	})

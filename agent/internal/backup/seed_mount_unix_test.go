@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -237,5 +238,32 @@ func TestAutoSliceVolumeBoundary(t *testing.T) {
 	got := autoManifest(t, s, j, err)
 	if j.SeedResult.UnknownSubtrees != 1 || entryFor(t, got, old).Size != 3 {
 		t.Fatalf("missing volume: %+v", j.SeedResult)
+	}
+}
+
+func TestAutoSliceEmptyRootChangedVolume(t *testing.T) {
+	s := newSeriesServer(t, 24)
+	s.autoEnabled = true
+	series := s.next.SeriesID
+	root := t.TempDir()
+	s.extraRoots = []string{root}
+	child := settledFile(t, root, "old", "previous")
+	autoTrial(t, s)
+	settledFile(t, s.root, "new1", "x")
+	settledFile(t, s.root, "new2", "y")
+	j, err := s.run(t, 1, "")
+	if err != nil || s.promote(t, j) == nil {
+		t.Fatal(err)
+	}
+	s.next.AutoSlice, s.next.SeriesID = false, series
+	if err := os.Remove(child); err != nil {
+		t.Fatal(err)
+	}
+	// Both selected volumes change. Only the second is empty.
+	changeRecordedVolume(t, s.stage, "")
+	j, err = s.run(t, 100, "")
+	closed := autoManifest(t, s, j, err)
+	if closed.CoverageKind != selectionComplete || entryFor(t, closed, child).Size != 8 || j.SeedResult.UnknownSubtrees != 2 || j.ErrorCount != 2 || j.Status != jobStatusPartial || !strings.Contains(j.Warning, root+" was empty") {
+		t.Fatalf("status %s, errors %d, gaps %d, warning %q", j.Status, j.ErrorCount, j.SeedResult.UnknownSubtrees, j.Warning)
 	}
 }
