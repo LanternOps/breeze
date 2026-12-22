@@ -102,7 +102,7 @@ jobs:
       selection_mode: ${{ steps.queue_thin.outputs.selection_mode || (github.event_name == 'pull_request' && 'pr' || 'full') }}
       selection_reason: ${{ steps.queue_thin.outputs.selection_reason || (steps.queue_thin.outcome == 'failure' && 'thin_step_failed') || '' }}
       # W05 (#10749): the jobs the pinned CI Gate's selection lets this queue entry
-      # skip, as ",a,b,", or '' (skip nothing). Only the 28 thinnable jobs read it, each
+      # skip, as ",a,b,", or '' (skip nothing). Only the 29 thinnable jobs read it, each
       # for its own id, and CI Success counts a listed job that was skipped as
       # satisfied. Empty on every PR, on a failed or skipped step, when the
       # CI_THIN_QUEUE repository variable is unset or `off`, and whenever the gate's
@@ -1760,6 +1760,43 @@ jobs:
       - name: Typecheck Document UI
         run: pnpm --filter=@breeze/document-ui typecheck
 
+  # @breeze/remote-desktop-ui (#9557): the viewer's Tauri-free streaming and input
+  # libraries, consumed by apps/viewer (and later the web app). App-gated like
+  # test-document-ui, not area-gated: any packages/** diff classifies as code+app,
+  # and the viewer's own job (test-viewer) runs in the same gate.
+  test-remote-desktop-ui:
+    name: Test Remote Desktop UI
+    runs-on: ubuntu-latest
+    needs: [changes]
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-remote-desktop-ui,')
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .node-version
+
+      - name: Restore pnpm cache
+        uses: ./.github/actions/restore-pnpm-cache
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run Remote Desktop UI tests
+        run: pnpm --filter @breeze/remote-desktop-ui exec vitest run
+
+      - name: Typecheck Remote Desktop UI
+        run: pnpm --filter=@breeze/remote-desktop-ui typecheck
+
   test-excel-addin:
     name: Test Excel Add-in
     runs-on: ubuntu-latest
@@ -2610,6 +2647,16 @@ jobs:
       - name: Run Go tests
         run: CGO_ENABLED=0 node .github/scripts/retry-shard.mjs --runner go --go-dir agent --label agent --budget-minutes 25 -- go test -v -coverprofile=coverage.out ./...
 
+      # The command store's crash and disk-full tests need its fault points,
+      # which exist only under this build tag, so the step above skips them.
+      # The grep fails the step if the tag ever stops selecting them.
+      - name: Run command store fault-point tests (must not skip)
+        working-directory: agent
+        run: |
+          set -o pipefail
+          go test -race -tags cmdstore_faults -count=1 -v ./internal/cmdstore 2>&1 | tee "$RUNNER_TEMP/cmdstore-faults.log"
+          grep -q '^--- PASS: TestKillDuringCompactionLeavesOldOrNewLogNeverMixed' "$RUNNER_TEMP/cmdstore-faults.log"
+
       # Retry wrapper report (W1, #10744): written only when attempt 1 failed.
       - name: Upload flake report
         if: always()
@@ -2890,11 +2937,29 @@ jobs:
       # and disk-full classification under the streaming file pass. Its Windows
       # half (locking, GetDiskFreeSpaceEx, ERROR_DISK_FULL / quota codes) ran on no
       # Windows runner before the pass became the default.
+      # ./internal/cmdstore (#14621) is the agent's durable command log. Its
+      # Windows half is the directory access list, truncating and replacing files
+      # that were just open, and moving a damaged store directory aside. Its
+      # dependencies are securefs, atomicrename and logging: no remote/desktop, no
+      # cgo.
       - name: Run Windows Go tests
         working-directory: agent
         env:
           CGO_ENABLED: "0"
-        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/hpwarrantyobserve ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/volinfo ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/backup/extsort ./internal/collectors/timesync ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./internal/wingetenv ./internal/agentfile ./internal/bitlockerwmi ./internal/restartsuspend ./cmd/breeze-watchdog
+        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/hpwarrantyobserve ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/volinfo ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/backup/extsort ./internal/collectors/timesync ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./internal/wingetenv ./internal/agentfile ./internal/bitlockerwmi ./internal/restartsuspend ./internal/cmdstore ./cmd/breeze-watchdog
+
+      # See the same step in test-agent: these tests exist only under the tag.
+      - name: Run Windows command store fault-point tests (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          $out = go test -tags cmdstore_faults -count=1 -v ./internal/cmdstore 2>&1
+          $exit = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
+          if (-not ($out | Select-String -Pattern '^--- PASS: TestKillDuringCompactionLeavesOldOrNewLogNeverMixed')) { throw "the fault-point tests did not run" }
 
       # The step above runs without -v, so a t.Skip is indistinguishable from a
       # pass in its output. That matters here more than usual: elevaccount's two
@@ -3145,6 +3210,29 @@ jobs:
           if ($exit -ne 0) { throw "go test failed (exit $exit)" }
           $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
           if ($passes -ne 1) { throw "expected exactly 1 top-level PASS line, got $passes - the test was renamed or removed" }
+
+      # #14621: command results stay on disk until the server acknowledges
+      # them. ./internal/heartbeat is not in the package list above, so this step
+      # names the tests whose Windows half runs nowhere else: the private DACL on
+      # the outbox directory (new, and left open by an older release), the
+      # publish-by-rename of an entry, the removal of an answered one while its id
+      # is written again, and what a process ended with TerminateProcess at each
+      # point leaves for the next one. The count keeps a renamed test from
+      # silently dropping out of the filter.
+      - name: Run Windows command result outbox tests (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          $out = go test ./internal/heartbeat -run '^Test(OutboxDirAclSystemAndAdministratorsOnly|ExistingOutboxDirPermissionsTightenedOnStart|PutFsyncsFileAndDirectoryBeforeReturning|FlushNoLongerDeletesOnSend|AckDeletesEntry|AckDuringAWriteOfTheSameID|BoundsStripBodiesPastTotalBytes|DamagedEntryMovedAsideOthersReplayed|EnvelopeReadableByPreviousReleaseDecoder|KillAfterResultFsyncBeforeQueue_ResultReplayedOnce|KillBetweenExecuteAndResultWrite_JournalReportsInterrupted|KillAfterSocketWriteBeforeAck_ReplayedAndAcked|DiskFullOnResultWrite_DeliveredDirectly_JournalKept)$' -count=1 -v 2>&1
+          $exit = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
+          $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
+          $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test').Count
+          if ($skips -ne 0) { throw "$skips of the command result outbox tests SKIPPED" }
+          if ($passes -ne 13) { throw "expected exactly 13 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
 
       # #7765: the heartbeat DHCP check reads adapter flags in-process
       # (GetAdaptersAddresses) instead of spawning powershell Get-NetIPInterface
@@ -3408,6 +3496,29 @@ jobs:
           if ($skips -ne 0) { throw "$skips of the security-descriptor / hive-privilege tests SKIPPED - the HiveNightmare-class fix or the hive privilege scope has no live coverage here" }
           $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
           if ($passes -ne 44) { throw "expected exactly 44 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
+
+      # Restore folders and inherited permissions (#14549). On a real NTFS
+      # volume these prove that a restore given no work folder makes a private
+      # one, that a folder the restore did not create is not reported as having
+      # inherited permissions, that the inherited and protected flags of a
+      # captured descriptor come back unchanged, and that temporary folders left
+      # by older agents are removed only when the agent owns them. internal/backup
+      # is excluded from the bare package list above (#2523), so name the tests
+      # and assert they PASSED.
+      - name: Run Windows restore folder and inherited permission tests (must not skip)
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        shell: pwsh
+        run: |
+          $out = go test ./internal/backup -run '^Test(RestoreWithoutWorkRoot|ExistingPlaceholderDidNotInheritPermissions|RestoreInheritanceRoundTrip|RestoreInheritanceControl|VerifyScratchLegacy|VerifyScratchLegacyLinkedRoot|VerifyScratchLegacyOtherOwner)$' -v 2>&1
+          $exit = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($exit -ne 0) { throw "go test failed (exit $exit)" }
+          $skips = @($out | Select-String -Pattern '^\s*--- SKIP: Test').Count
+          if ($skips -ne 0) { throw "$skips of the restore folder / inherited permission tests SKIPPED - they have no live Windows coverage here" }
+          $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
+          if ($passes -ne 7) { throw "expected exactly 7 top-level PASS lines, got $passes - a test in the -run filter was renamed, removed, or added without updating this count" }
 
       # Whole-machine Windows capture path. internal/backup and
       # internal/backup/systemstate are both excluded from the bare package
@@ -5700,7 +5811,7 @@ jobs:
   ci-success:
     name: CI Success
     runs-on: ubuntu-latest
-    needs: [path-read-contracts, changes, workspace-runtime, docs-check, lint, release-ledger, typecheck, check-migrations, test-api, test-m365-graph-read-executor, test-m365-graph-actions-executor, test-m365-communications-executor, test-web, test-mobile, mobile-native-changes, build-mobile-ios, test-portal, test-viewer, test-helper, test-shared, test-document-ui, test-office-addin-core, test-excel-addin, test-word-addin, test-powerpoint-addin, test-outlook-addin, security-audit, build-api, build-m365-graph-read-executor, build-m365-graph-actions-executor, build-m365-communications-executor, build-web, build-portal, build-agent, lint-agent, test-agent, agent-windows-manifest-guard, test-agent-windows, recovery-media-e2e, windows-runtime-smoke, integration-test, check-migrations-nonsuperuser, rust-check, build-smoke-images, smoke-test, guided-setup-smoke, auth-browser-transition-browser-contract, topology-browser-gate]
+    needs: [path-read-contracts, changes, workspace-runtime, docs-check, lint, release-ledger, typecheck, check-migrations, test-api, test-m365-graph-read-executor, test-m365-graph-actions-executor, test-m365-communications-executor, test-web, test-mobile, mobile-native-changes, build-mobile-ios, test-portal, test-viewer, test-helper, test-shared, test-document-ui, test-remote-desktop-ui, test-office-addin-core, test-excel-addin, test-word-addin, test-powerpoint-addin, test-outlook-addin, security-audit, build-api, build-m365-graph-read-executor, build-m365-graph-actions-executor, build-m365-communications-executor, build-web, build-portal, build-agent, lint-agent, test-agent, agent-windows-manifest-guard, test-agent-windows, recovery-media-e2e, windows-runtime-smoke, integration-test, check-migrations-nonsuperuser, rust-check, build-smoke-images, smoke-test, guided-setup-smoke, auth-browser-transition-browser-contract, topology-browser-gate]
     if: ${{ !cancelled() }}
     steps:
       # W02 (#10746): what this job saw as needs.<job>.result, for the gate's
@@ -5758,6 +5869,7 @@ jobs:
           TEST_HELPER_RESULT: ${{ needs.test-helper.result }}
           TEST_SHARED_RESULT: ${{ needs.test-shared.result }}
           TEST_DOCUMENT_UI_RESULT: ${{ needs.test-document-ui.result }}
+          TEST_REMOTE_DESKTOP_UI_RESULT: ${{ needs.test-remote-desktop-ui.result }}
           TEST_OFFICE_ADDIN_CORE_RESULT: ${{ needs.test-office-addin-core.result }}
           TEST_EXCEL_ADDIN_RESULT: ${{ needs.test-excel-addin.result }}
           TEST_WORD_ADDIN_RESULT: ${{ needs.test-word-addin.result }}
@@ -5835,6 +5947,7 @@ jobs:
               test-helper) [[ "${TEST_HELPER_RESULT}" != "skipped" ]] || TEST_HELPER_RESULT=success ;;
               test-shared) [[ "${TEST_SHARED_RESULT}" != "skipped" ]] || TEST_SHARED_RESULT=success ;;
               test-document-ui) [[ "${TEST_DOCUMENT_UI_RESULT}" != "skipped" ]] || TEST_DOCUMENT_UI_RESULT=success ;;
+              test-remote-desktop-ui) [[ "${TEST_REMOTE_DESKTOP_UI_RESULT}" != "skipped" ]] || TEST_REMOTE_DESKTOP_UI_RESULT=success ;;
               test-office-addin-core) [[ "${TEST_OFFICE_ADDIN_CORE_RESULT}" != "skipped" ]] || TEST_OFFICE_ADDIN_CORE_RESULT=success ;;
               test-excel-addin) [[ "${TEST_EXCEL_ADDIN_RESULT}" != "skipped" ]] || TEST_EXCEL_ADDIN_RESULT=success ;;
               test-word-addin) [[ "${TEST_WORD_ADDIN_RESULT}" != "skipped" ]] || TEST_WORD_ADDIN_RESULT=success ;;
@@ -5887,6 +6000,7 @@ jobs:
              [[ "${TEST_HELPER_RESULT}" != "success" ]] || \
              [[ "${TEST_SHARED_RESULT}" != "success" ]] || \
              [[ "${TEST_DOCUMENT_UI_RESULT}" != "success" ]] || \
+             [[ "${TEST_REMOTE_DESKTOP_UI_RESULT}" != "success" ]] || \
              { [[ "${ADDINS_CHANGED}" == "true" ]] && [[ "${TEST_OFFICE_ADDIN_CORE_RESULT}" != "success" ]]; } || \
              { [[ "${ADDINS_CHANGED}" != "true" ]] && [[ "${ADDINS_CHANGED}" != "false" ]]; } || \
              { [[ "${ADDINS_CHANGED}" == "false" ]] && [[ "${TEST_OFFICE_ADDIN_CORE_RESULT}" != "skipped" ]]; } || \
@@ -5975,6 +6089,7 @@ jobs:
              [[ "${TEST_HELPER_RESULT}" != "skipped" ]] || \
              [[ "${TEST_SHARED_RESULT}" != "skipped" ]] || \
              [[ "${TEST_DOCUMENT_UI_RESULT}" != "skipped" ]] || \
+             [[ "${TEST_REMOTE_DESKTOP_UI_RESULT}" != "skipped" ]] || \
              [[ "${TEST_OFFICE_ADDIN_CORE_RESULT}" != "skipped" ]] || \
              [[ "${TEST_EXCEL_ADDIN_RESULT}" != "skipped" ]] || \
              [[ "${TEST_WORD_ADDIN_RESULT}" != "skipped" ]] || \

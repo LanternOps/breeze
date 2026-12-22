@@ -499,7 +499,27 @@ describe('dispatchCommandToAgent facade', () => {
       expect(fakeQueue.add).toHaveBeenCalledTimes(1);
     });
 
-    // Passes on main's source too: with no turn open, a send is the two calls it was there.
+    it('a follow-up whose turn runs out during the wait for its delivery record is not written either (#14621)', async () => {
+      let recorded!: () => void;
+      const wrote: string[] = [];
+      vi.mocked(writeCommandToLocalSocket).mockImplementationOnce(async (_agentId, command, stillWanted) => {
+        await new Promise<void>((resolve) => { recorded = resolve; });
+        if (!stillWanted!()) return 'withdrawn';
+        wrote.push(command.id);
+        return 'written';
+      });
+      const turn = openTurn();
+      await vi.advanceTimersByTimeAsync(FOLLOW_UP_TURN_MS - 100);
+      turn.release();
+      await settle();
+      await vi.advanceTimersByTimeAsync(200);
+      recorded();
+      await settle();
+      expect(turn.answer()).toEqual({ status: 'expired' });
+      expect(wrote).toEqual([]);
+    });
+
+    // With no turn open, a send is these two calls and nothing else.
     it('with no turn open a local send is the same two calls as before: no timer, no Redis, no lease read', async () => {
       const timers = vi.spyOn(globalThis, 'setTimeout');
       const answer = dispatchCommandToAgent('agent-1', LATER);
@@ -507,12 +527,22 @@ describe('dispatchCommandToAgent facade', () => {
       expect(breezeRole).toHaveBeenCalledTimes(1);
       await expect(answer).resolves.toEqual({ status: 'sent', via: 'local' });
       expect(vi.mocked(isAgentConnected).mock.calls).toEqual([['agent-1']]);
-      expect(vi.mocked(writeCommandToLocalSocket).mock.calls).toEqual([['agent-1', LATER]]);
+      expect(vi.mocked(writeCommandToLocalSocket).mock.calls).toEqual([['agent-1', LATER, expect.any(Function)]]);
       expect(timers).not.toHaveBeenCalled();
       expect(readAgentPresence).not.toHaveBeenCalled();
       for (const command of Object.values(redisMock)) expect(command).not.toHaveBeenCalled();
       timers.mockRestore();
     });
+  });
+
+  it('local socket + no delivery record → nothing was sent, so the caller releases its claim (#14621)', async () => {
+    vi.mocked(isAgentConnected).mockReturnValue(true);
+    vi.mocked(writeCommandToLocalSocket).mockResolvedValue('not_recorded');
+
+    const outcome = await dispatchCommandToAgent('agent-1', command);
+    expect(outcome).toMatchObject({ status: 'infrastructure_error' });
+    expect(dispatchDisposition(outcome)).toBe('not_delivered');
+    expect(fakeQueue.add).not.toHaveBeenCalled();
   });
 
   it('local socket + nothing written → offline, no enqueue', async () => {

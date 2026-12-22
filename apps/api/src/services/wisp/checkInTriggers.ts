@@ -25,6 +25,7 @@
  * (checkInEvidence.ts).
  */
 import { eq, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
+import { LIST_SERVICES_COMMAND } from '../aiServiceList';
 import {
   WISP_CHECK_IN_PENDING_STATE_LINES,
   type WispCheckInTriggerEvent,
@@ -234,7 +235,9 @@ export async function loadTriggerSubject(kind: WispCheckInTriggerEvent, subjectI
         // Only a command an AI ran: its target passed the AI's own path and
         // registry rules at dispatch, and one a person ran did not. For any
         // other, the length says there was output.
-        const ranByAi = sql`${deviceCommands.aiInitiatorKind} IN ('ai_assistant', 'ai_agent')`;
+        // A service list is not shown: a cut of it cannot be reduced to the
+        // fields the assistant gets (aiServiceList.ts).
+        const ranByAi = sql`(${deviceCommands.aiInitiatorKind} IN ('ai_assistant', 'ai_agent') AND ${deviceCommands.type} <> ${LIST_SERVICES_COMMAND})`;
         const [c] = await db
           .select({
             orgId: devices.orgId,

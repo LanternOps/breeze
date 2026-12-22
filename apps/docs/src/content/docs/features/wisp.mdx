@@ -159,14 +159,17 @@ A grant can be **paused** rather than ended. You can pause and resume it yoursel
 
 ### Unattended reads
 
-Unattended reads is a switch on your grant, off by default, under **Budget and check-in settings** in the Wisp header. When it is on, Wisp and its device troubleshooting runs do these four things without a card:
+Unattended reads is a switch on your grant, off by default, under **Budget and check-in settings** in the Wisp header. When it is on, Wisp and its device troubleshooting runs do these things without a card:
 
 - read a registry key (`registry_operations` `read_key`);
 - read a registry value (`registry_operations` `get_value`);
 - query the Windows Security event log, with an optional filter by event ID, level, provider or age (`event_logs_query`);
+- read these other event logs, with the same optional filter (`event_logs_query`, and in a chat `browse_device_event_log`): Application, WMI activity, Windows Hello (biometrics, Hello for Business and device registration), Microsoft Entra sign-in, Hyper-V management and worker, print service, and Task Scheduler; and search System and Setup with a filter;
 - save a note about a device (`set_device_context`). This is a write, included on purpose: it changes Wisp's notes, not the device. In a chat, saving a note does not depend on this switch: it runs without a card, within limits (10 per conversation; none while the device has 8 active notes or 5 saved in the last 24 hours; details up to 200 characters; expires within 30 days), unless the conversation is paused or a plan is running. Past a limit it asks on a card, with this switch on or off. The switch still decides it for device troubleshooting runs. A note saved on that path has the same limits as one written over MCP: `details` at most 200 characters as JSON, an expiry of at most 30 days (30 when none is set), and none while the device has 8 active notes.
 
-Anything else still asks first. That includes every other event log channel, a Security query with a filter outside those four, and every registry write.
+Anything else still asks first. That includes the PowerShell logs and every other event log channel, a query with any other kind of filter, reading a file, taking a screenshot, and every registry write.
+
+Programs write their own text to event logs, so a log can hold personal data or a password. If you turned the switch on before the other event logs were part of it, Wisp keeps asking for them until you choose **Review and confirm** in the same settings and verify again.
 
 Only the person who owns the grant can change the switch. Turning it on asks you to verify again, and it applies to new conversations and new background runs. Turning it off needs no verification and applies to the next call, including in a conversation or run already under way. A partner administrator cannot change the switch, but can pause or revoke the grant, which stops everything.
 

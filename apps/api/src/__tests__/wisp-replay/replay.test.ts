@@ -45,6 +45,9 @@ vi.mock('../../db', async () => {
         return [{ settings: {} }];
       case 'ai_budgets':
         return [];
+      // #11990: the stored pause, read when a session is built. Nobody paused these chats.
+      case 'ai_sessions':
+        return [{ pausedAt: null }];
       // #11671: the specialist-results read (runs, then their files and pending steps).
       case 'ai_agent_runs':
         return replayWorld.agentRuns;
@@ -93,6 +96,7 @@ vi.mock('../../db', async () => {
     },
     withDbAccessContext: (_ctx: unknown, fn: () => unknown) => fn(),
     withSystemDbAccessContext: (fn: () => unknown) => fn(),
+    withSystemDbAccessContextIsolated: (fn: () => unknown) => fn(),
     runOutsideDbContext: (fn: () => unknown) => fn(),
     getCurrentDbAccessContext: () => undefined,
   };

@@ -195,7 +195,7 @@ describe('processAgentCommandRelayJob', () => {
       targetInstanceId: 'inst-1',
       expiresAt: BASE_DATA.expiresAt,
     });
-    expect(writeCommandToLocalSocket).toHaveBeenCalledWith('agent-1', COMMAND);
+    expect(writeCommandToLocalSocket).toHaveBeenCalledWith('agent-1', COMMAND, expect.any(Function));
     expect(markRelaySendComplete).toHaveBeenCalledWith('agent-1', 'cmd-1');
     expect(writeRelayAckPayload).toHaveBeenCalledWith('relay-1', { status: 'sent', via: 'relay' });
   });
@@ -232,13 +232,30 @@ describe('processAgentCommandRelayJob', () => {
     expect(markRelaySendComplete).not.toHaveBeenCalled();
   });
 
-  it.each(['superseded', 'refused'] as const)('a write that wrote nothing (%s) acks offline after the claim, unmarked, and releases it', async (written) => {
+  it.each(['superseded', 'refused', 'not_recorded'] as const)('a write that wrote nothing (%s) acks offline after the claim, unmarked, and releases it', async (written) => {
     vi.mocked(writeCommandToLocalSocket).mockReturnValue(written);
 
     await processAgentCommandRelayJob(fakeJob());
 
     expect(writeRelayAckPayload).toHaveBeenCalledWith('relay-1', { status: 'offline' });
     expect(releaseRelaySendClaim).toHaveBeenCalledWith('agent-1', 'cmd-1');
+  });
+
+  it('a command that is recorded first is not written after the deadline: expired, claim released (#14621)', async () => {
+    const expiresAt = Date.now() + 5_000;
+    vi.mocked(writeCommandToLocalSocket).mockImplementation(async (_agentId, _command, stillWanted) => {
+      expect(stillWanted!()).toBe(true);
+      vi.spyOn(Date, 'now').mockReturnValue(expiresAt);
+      return stillWanted!() ? 'written' : 'withdrawn';
+    });
+    try {
+      await processAgentCommandRelayJob(fakeJob({ expiresAt }));
+    } finally {
+      vi.mocked(Date.now).mockRestore();
+    }
+    expect(writeRelayAckPayload).toHaveBeenCalledWith('relay-1', { status: 'expired' });
+    expect(releaseRelaySendClaim).toHaveBeenCalledWith('agent-1', 'cmd-1');
+    expect(markRelaySendComplete).not.toHaveBeenCalled();
   });
 
   // #4142 W1.T2: the claim await is a Redis round trip; a job that expires
@@ -293,7 +310,7 @@ describe('processAgentCommandRelayJob: a wait for a follow-up holds no slot', ()
       expect(writeRelayAckPayload).toHaveBeenCalledWith('relay-1', { status: 'sent', via: 'relay' });
     });
     expect(readAgentPresence).toHaveBeenCalledWith('agent-1');
-    expect(writeCommandToLocalSocket).toHaveBeenCalledWith('agent-1', COMMAND);
+    expect(writeCommandToLocalSocket).toHaveBeenCalledWith('agent-1', COMMAND, expect.any(Function));
   });
 
   it('an eviction for an agent with a follow-up under way never waits for it', async () => {

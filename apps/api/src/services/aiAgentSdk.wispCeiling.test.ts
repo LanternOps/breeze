@@ -225,6 +225,8 @@ vi.mock('./aiAgentSdkTools', () => ({
     // tests below stub via checkGuardrails, not this map.
     file_operations: 1,
     get_device_details: 1,
+    // Base tier 1; query / get_event reach tier 3 by action, stubbed below.
+    browse_device_event_log: 1,
     // #4883: the handler behind script builder's `execute_script_on_device`.
     run_script: 3,
     // Wisp W07 (#10144 block below).
@@ -2007,8 +2009,8 @@ describe('createSessionPreToolUse — grant-level unattended reads (#10973)', ()
     ['set_device_context', NOTE, 'device_context'],
   ];
 
-  function onCeiling(unattendedReads: boolean) {
-    return { ok: true, toolAuth: {}, ceiling: { ...CEILING, unattendedReads }, permissionKeys: ['devices:execute'] };
+  function onCeiling(unattendedReads: boolean, unattendedEventLogs = false) {
+    return { ok: true, toolAuth: {}, ceiling: { ...CEILING, unattendedReads, unattendedEventLogs }, permissionKeys: ['devices:execute'] };
   }
   function humanSession(overrides: Record<string, unknown> = {}) {
     const auth = makeAuth({ scope: 'partner', orgId: null, accessibleOrgIds: ['org-1'], principal: { kind: 'user_session' } });
@@ -2030,9 +2032,9 @@ describe('createSessionPreToolUse — grant-level unattended reads (#10973)', ()
     mockWaitForIntentDecision.mockResolvedValue('rejected');
     // The real tier rule is pinned in aiGuardrails.wispUnattendedReads.test.ts;
     // this stand-in keeps its shape: only the flag lowers a Security query.
-    vi.mocked(checkGuardrails).mockImplementation(((tool: string, input: Record<string, unknown>, ctx?: { wispUnattendedReads?: true }) => {
-      if (tool !== 'execute_command') return { allowed: true, tier: 2, requiresApproval: false, description: 'x' };
-      const read = ctx?.wispUnattendedReads ? classifyWispUnattendedRead(tool, input) : null;
+    vi.mocked(checkGuardrails).mockImplementation(((tool: string, input: Record<string, unknown>, ctx?: { wispUnattendedReads?: true; wispUnattendedEventLogs?: true }) => {
+      if (tool !== 'execute_command' && tool !== 'browse_device_event_log') return { allowed: true, tier: 2, requiresApproval: false, description: 'x' };
+      const read = ctx?.wispUnattendedReads ? classifyWispUnattendedRead(tool, input, { eventLogs: ctx.wispUnattendedEventLogs === true }) : null;
       return read
         ? { allowed: true, tier: 2, requiresApproval: false, wispUnattendedRead: read, description: 'x' }
         : { allowed: true, tier: 3, requiresApproval: true, approvalScope: 'supervised', description: 'x' };
@@ -2098,6 +2100,59 @@ describe('createSessionPreToolUse — grant-level unattended reads (#10973)', ()
     await createSessionPostToolUse(session)('execute_command', SECURITY, '{"ok":true}', false, 3);
     const auditCall = mockWriteAuditEvent.mock.calls.find((c) => (c[1] as any)?.action === 'ai.tool.execute_command');
     expect((auditCall![1] as any).details).toMatchObject({ approvalMethod: 'wisp_unattended_read' });
+  });
+
+  describe('the named event logs, a second consent', () => {
+    const APPLICATION = { deviceId: DEVICE, commandType: 'event_logs_query', payload: { logName: 'Application', level: 'error' } };
+    const HELLO = { action: 'query', deviceId: DEVICE, logName: 'Microsoft-Windows-HelloForBusiness/Operational' };
+    const LOGS: Array<[string, Record<string, unknown>]> = [['execute_command', APPLICATION], ['browse_device_event_log', HELLO]];
+
+    it.each(LOGS)('%s runs with no card once confirmed, under the same audit method', async (tool, input) => {
+      wisp.enforceWispCeiling.mockResolvedValue(onCeiling(true, true));
+      mockInsertValues();
+      const session = humanSession();
+      const result = await createSessionPreToolUse(session)(tool, input);
+      expect(result).toMatchObject({ allowed: true, context: { pinnedWispUnattendedRead: { kind: 'event_log_query', tool, pinned: input } } });
+      expect(approvalCards(session)).toHaveLength(0);
+      expect(mockCreateActionIntent).not.toHaveBeenCalled();
+
+      await createSessionPostToolUse(session)(tool, input, '{"ok":true}', false, 3);
+      const auditCall = mockWriteAuditEvent.mock.calls.find((c) => (c[1] as any)?.action === `ai.tool.${tool}`);
+      expect((auditCall![1] as any).details).toMatchObject({ approved: false, approvalMethod: 'wisp_unattended_read', tier: 2 });
+    });
+
+    it.each(LOGS)('%s still asks a person who has only the first consent', async (tool, input) => {
+      mockInsertReturning({ id: `exec-${tool}` });
+      const session = humanSession();
+      expect(await createSessionPreToolUse(session)(tool, input)).toMatchObject({ allowed: false });
+      expect(lastGuardrailContext()).not.toHaveProperty('wispUnattendedEventLogs');
+      expect(mockCreateActionIntent).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(LOGS)('%s is refused when the second consent goes away between the gate and the run', async (tool, input) => {
+      wisp.enforceWispCeiling.mockResolvedValueOnce(onCeiling(true, true)).mockResolvedValue(onCeiling(true, false));
+      const values = mockInsertValues();
+      expect(await createSessionPreToolUse(humanSession())(tool, input))
+        .toEqual({ allowed: false, error: 'Authorization changed before execution; the action was not executed.' });
+      expect(values).not.toHaveBeenCalledWith(expect.objectContaining({ status: 'executing' }));
+    });
+
+    it('a System read that is already read-only keeps that path: one pin, and not recorded as the switch', async () => {
+      wisp.enforceWispCeiling.mockResolvedValue(onCeiling(true, true));
+      const payload = { logName: 'System', level: 'error' };
+      vi.mocked(checkGuardrails).mockReturnValue({ allowed: true, tier: 2, requiresApproval: false, readOnly: true, pinnedEventLogsQuery: { payload }, description: 'x' } as any);
+      mockInsertValues();
+      const result = await createSessionPreToolUse(humanSession())('execute_command', { deviceId: DEVICE, commandType: 'event_logs_query', payload });
+      expect(result).toMatchObject({ allowed: true, context: { pinnedEventLogsQuery: { payload } } });
+      expect((result as { context?: Record<string, unknown> }).context).not.toHaveProperty('pinnedWispUnattendedRead');
+    });
+
+    it.each(LOGS)('%s asks in a paused chat', async (tool, input) => {
+      wisp.enforceWispCeiling.mockResolvedValue(onCeiling(true, true));
+      mockInsertReturning({ id: `exec-${tool}` });
+      expect(await createSessionPreToolUse(humanSession({ isPaused: true }))(tool, input)).toMatchObject({ allowed: false });
+      expect(mockCreateActionIntent).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('the switch off', () => {

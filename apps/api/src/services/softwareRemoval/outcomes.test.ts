@@ -11,6 +11,12 @@ import {
 
 const RUN = '11111111-1111-4111-8111-111111111111';
 
+/** What a real Windows agent answered for an application without a silent uninstaller (#14839). */
+const PACKAGE_MANAGER = (args: string) => String.raw`C:\Program Files\WindowsApps\Microsoft.DesktopAppInstaller_1.29.380.0_x64__8wekyb3d8bbwe\winget.exe [uninstall --name Lab Stuck Tool ${args} --accept-source-agreements --disable-interactivity]: exit status 0x8a150030 (Found Lab Stuck Tool [ARP\Machine\X64\LabStuckTool]`
+  + '\r\nStarting package uninstall...\r\nUninstall failed with exit code: 1)';
+const NO_SILENT_UNINSTALLER = `failed to uninstall "Lab Stuck Tool" after 2 attempt(s): ${PACKAGE_MANAGER('--version 1.0.0 --silent')}; ${PACKAGE_MANAGER('--silent')}; `
+  + String.raw`registry fallback: HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\LabStuckTool is not a Windows Installer entry and declares no QuietUninstallString; refusing to guess silent switches`;
+
 describe('removalRunIdFromPayload', () => {
   it('reads a uuid removalRunId and ignores anything else', () => {
     expect(removalRunIdFromPayload({ removalRunId: RUN })).toBe(RUN);
@@ -103,5 +109,19 @@ describe('deriveRemovalTargetState', () => {
       { expectedCommands: 1 },
     );
     expect(derived?.reason?.length).toBeLessThanOrEqual(REMOVAL_RESULT_SUMMARY_MAX);
+  });
+
+  it('a long reason keeps the agent\'s conclusion, which follows the package manager\'s output', () => {
+    expect(NO_SILENT_UNINSTALLER.length).toBeGreaterThan(REMOVAL_RESULT_SUMMARY_MAX);
+    expect(NO_SILENT_UNINSTALLER.slice(0, REMOVAL_RESULT_SUMMARY_MAX)).not.toMatch(/registry fallback/);
+
+    const reason = deriveRemovalTargetState(
+      [{ status: 'failed', result: { status: 'failed', exitCode: 1, error: NO_SILENT_UNINSTALLER } }],
+      { expectedCommands: 1 },
+    )?.reason;
+
+    expect(reason!.length).toBeLessThanOrEqual(REMOVAL_RESULT_SUMMARY_MAX);
+    expect(reason).toMatch(/^failed to uninstall "Lab Stuck Tool" after 2 attempt\(s\)/);
+    expect(reason).toMatch(/declares no QuietUninstallString; refusing to guess silent switches$/);
   });
 });

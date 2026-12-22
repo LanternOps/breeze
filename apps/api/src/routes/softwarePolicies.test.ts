@@ -564,7 +564,7 @@ describe('POST /:id/check — authorization scope', () => {
     });
 
     expect(res.status).toBe(200);
-    expect(scheduleSoftwareComplianceCheck).toHaveBeenCalledWith(POLICY_ID, [DEVICE_ALLOWED]);
+    expect(scheduleSoftwareComplianceCheck).toHaveBeenCalledWith(POLICY_ID, [DEVICE_ALLOWED], undefined, { waitForQueue: true });
   });
 
   it('denies an explicit device batch containing a denied site before queueing', async () => {
@@ -641,7 +641,7 @@ describe('POST /:id/check — authorization scope', () => {
     });
 
     expect(res.status).toBe(200);
-    expect(scheduleSoftwareComplianceCheck).toHaveBeenCalledWith(POLICY_ID, undefined);
+    expect(scheduleSoftwareComplianceCheck).toHaveBeenCalledWith(POLICY_ID, undefined, undefined, { waitForQueue: true });
   });
 });
 

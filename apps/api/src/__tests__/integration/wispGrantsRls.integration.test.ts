@@ -970,4 +970,52 @@ describe('unattended reads switch (#10973; 2027-01-21-180000)', () => {
     expect((await resolveGrantCeiling(grant.id, kept.currentRevisionId!)).unattendedReads).toBe(false);
   });
 
+  it('the named event logs need their own step-up, survive a plain refresh, and go off with the switch', async () => {
+    const t = await seedTenant();
+    const sid = randomUUID();
+    const auth = grantorAuth(t, sid);
+    const { grantId } = await seedSwitchedOn(t);
+    const refresh = async (asks: { unattendedReads?: true; unattendedEventLogs?: true }) => {
+      const preview = await asGrantor(t, () => previewGrantCeiling({ auth, scope: { partnerId: t.partner.id }, refreshGrantId: grantId, ...asks }));
+      return asGrantor(t, async () => refreshGrant({ auth, grantId, stepUpGrantId: await mintWispStepUp(t, sid, null, preview.ceilingHash), ...asks }));
+    };
+    const covers = async (revisionId: string) => {
+      const ceiling = await resolveGrantCeiling(grantId, revisionId);
+      return [ceiling.unattendedReads, ceiling.unattendedEventLogs];
+    };
+
+    // A grant switched on before this existed keeps the first consent alone, also through a plain refresh.
+    const before = await refresh({});
+    expect(before).toMatchObject({ unattendedReads: true, unattendedEventLogs: false });
+    expect(await covers(before.currentRevisionId!)).toEqual([true, false]);
+
+    // A proof for that ceiling does not confirm the logs.
+    const plain = await asGrantor(t, () => previewGrantCeiling({ auth, scope: { partnerId: t.partner.id }, refreshGrantId: grantId }));
+    const wrong = await mintWispStepUp(t, sid, null, plain.ceilingHash);
+    await expect(asGrantor(t, () => refreshGrant({ auth, grantId, stepUpGrantId: wrong, unattendedEventLogs: true })))
+      .rejects.toMatchObject({ code: 'step_up_required' });
+
+    const confirmed = await refresh({ unattendedEventLogs: true });
+    expect(confirmed).toMatchObject({ unattendedReads: true, unattendedEventLogs: true });
+    expect(await covers(confirmed.currentRevisionId!)).toEqual([true, true]);
+    expect(await covers(before.currentRevisionId!), 'a session on the older revision gains nothing').toEqual([true, false]);
+
+    const kept = await refresh({});
+    expect(kept.unattendedEventLogs).toBe(true);
+
+    const [thread] = await withDbAccessContext(SYSTEM_CTX, () =>
+      db.insert(wispThreads).values({ grantId, partnerId: t.partner.id }).returning({ id: wispThreads.id }));
+    const context = { req: { param: () => thread!.id }, get: () => auth } as unknown as Context;
+    expect((await asGrantor(t, () => loadOwnThread(context)))?.grant).toMatchObject({ unattendedReads: true, unattendedEventLogs: true });
+
+    // The one switch turns both off, and turning it back on does not bring the logs back.
+    await asGrantor(t, () => updateGrantSettings({ auth, grantId, patch: { unattendedReads: false } }));
+    expect(await covers(kept.currentRevisionId!)).toEqual([false, false]);
+    expect((await asGrantor(t, () => loadOwnThread(context)))?.grant).toMatchObject({ unattendedReads: false, unattendedEventLogs: false });
+    const again = await refresh({ unattendedReads: true });
+    expect(again).toMatchObject({ unattendedReads: true, unattendedEventLogs: false });
+    expect(await covers(again.currentRevisionId!)).toEqual([true, false]);
+    expect(await covers(kept.currentRevisionId!), 'nor to a conversation still on the older, confirmed revision').toEqual([true, false]);
+  });
+
 });

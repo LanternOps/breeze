@@ -255,6 +255,9 @@ x-api-env: &api-env
   # Progressive backup seeding: off (default) | canary | on (api + worker).
   BACKUP_PROGRESSIVE_SEEDING: ${BACKUP_PROGRESSIVE_SEEDING:-off}
   BACKUP_PROGRESSIVE_SEEDING_ORG_IDS: ${BACKUP_PROGRESSIVE_SEEDING_ORG_IDS:-}
+  # Command reconcile: off (default) | canary | on (api + worker). When not off, commands need Redis to be reachable.
+  COMMAND_RECONCILE: ${COMMAND_RECONCILE:-off}
+  COMMAND_RECONCILE_ORG_IDS: ${COMMAND_RECONCILE_ORG_IDS:-}
   BACKUP_MANIFEST_SEGMENTS: ${BACKUP_MANIFEST_SEGMENTS:-off}
   BACKUP_MANIFEST_SEGMENTS_ORG_IDS: ${BACKUP_MANIFEST_SEGMENTS_ORG_IDS:-}
   BACKUP_FILE_INDEX_SPOOL_MAX_BYTES: ${BACKUP_FILE_INDEX_SPOOL_MAX_BYTES:-2147483648}
@@ -480,6 +483,10 @@ x-api-env: &api-env
   # BREEZE_AI_AGENTS_POLICY_DECIDE_ENABLED also on. Default false, empty list.
   BREEZE_WISP_ASSESSMENT_ACT_ENABLED: ${BREEZE_WISP_ASSESSMENT_ACT_ENABLED:-false}
   BREEZE_WISP_ACT_ORG_IDS: ${BREEZE_WISP_ACT_ORG_IDS:-}
+  # AI approval quality check (#11990, aiActionReviewShadowPartnerIds() in
+  # config/env.ts): partners whose already decided AI approvals are scored in the
+  # background. Records results only; changes no approval. Default empty = off.
+  BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS: ${BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS:-}
   # Vendor updates (#11065). Dark by default; the manifest gates in code stay
   # closed until a lab wave opens them. DISABLED_LANES stops new runs with no deploy.
   BREEZE_OEM_UPDATES_ENABLED: ${BREEZE_OEM_UPDATES_ENABLED:-false}

@@ -8495,7 +8495,7 @@ describe('POST /agents/:id/heartbeat — undecryptable claimed commands are rele
 
     const resp = await buildApp().request('/agents/device-1/heartbeat', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-breeze-agent-session': 'AAAAAAAA-1111-4111-8111-AAAAAAAAAAAA' },
       body: JSON.stringify({
         ...minimalHeartbeatBody,
         securityCapabilities: { peripheralPolicyProtocolVersion: 2, rollbackProtocolVersion: 1, pamLifetimeProtocolVersion: 2, pamReconciliationResetProtocolVersion: 1, pamUserNotifyProtocolVersion: 1 },
@@ -8509,7 +8509,7 @@ describe('POST /agents/:id/heartbeat — undecryptable claimed commands are rele
     ]);
     expect(releaseClaimedCommandDeliveryMock).not.toHaveBeenCalled();
     expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith(
-      { deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1 }, 10, 'agent', undefined,
+      { deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1, agentSessionId: 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa' }, 10, 'agent', undefined,
       { peripheralPolicyProtocolVersion: 2, rollbackProtocolVersion: 1, pamLifetimeProtocolVersion: 2, pamReconciliationResetProtocolVersion: 1, pamUserNotifyProtocolVersion: 1 },
     );
   });
@@ -8545,7 +8545,7 @@ describe('POST /agents/:id/heartbeat — undecryptable claimed commands are rele
 
     expect(resp.status).toBe(200);
     expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith(
-      { deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1 },
+      { deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1, agentSessionId: null },
       10,
       'agent',
       ['self_uninstall'],
@@ -9403,7 +9403,7 @@ describe('POST /agents/:id/heartbeat — device-remove uninstall drain (#3986)',
   async function drainBeat(body: unknown = richHeartbeatBody) {
     return buildDeviceDrainApp().request('/agents/device-1/heartbeat', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-breeze-agent-session': 'AAAAAAAA-1111-4111-8111-AAAAAAAAAAAA' },
       body: JSON.stringify(body),
     });
   }
@@ -9432,7 +9432,7 @@ describe('POST /agents/:id/heartbeat — device-remove uninstall drain (#3986)',
     await drainBeat();
 
     expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledTimes(1);
-    expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith({ deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1 }, 10, 'agent', [
+    expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith({ deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1, agentSessionId: 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa' }, 10, 'agent', [
       'self_uninstall',
     ]);
   });
@@ -10565,7 +10565,7 @@ describe('POST /agents/:id/heartbeat — parked (pre-assignment) heartbeat', () 
   async function parkedBeat(role: 'agent' | 'watchdog' = 'agent', body: unknown = richHeartbeatBody) {
     return buildParkedApp(role).request('/agents/device-1/heartbeat', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-breeze-agent-session': 'AAAAAAAA-1111-4111-8111-AAAAAAAAAAAA' },
       body: JSON.stringify(role === 'watchdog' ? { ...(body as object), role: 'watchdog' } : body),
     });
   }
@@ -10600,7 +10600,7 @@ describe('POST /agents/:id/heartbeat — parked (pre-assignment) heartbeat', () 
       await parkedBeat(role);
 
       expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledTimes(1);
-      expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith({ deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1 }, 10, role, ['self_uninstall']);
+      expect(claimPendingCommandsForDeviceMock).toHaveBeenCalledWith({ deviceId: 'device-1', agentId: 'agent-1', installIncarnation: 1, agentSessionId: 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa' }, 10, role, ['self_uninstall']);
     });
 
     it(`${role}: runs no ingest, config, upgrade, policy or trust resolution`, async () => {

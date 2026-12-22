@@ -133,6 +133,7 @@ function sessionFieldsOf(view: AiSessionView): Partial<TabState> {
     deviceId: view.deviceId,
     deviceLabel: view.pageContext?.type === 'device' ? view.pageContext.hostname : null,
     m365ConnectionId: view.m365ConnectionId,
+    isPaused: view.isPaused,
     isFlagged: view.isFlagged,
     wisp: view.wispGrantId ? { kind: 'wisp', grantId: view.wispGrantId, orgId: view.orgId || null } : { kind: 'plain' },
   };

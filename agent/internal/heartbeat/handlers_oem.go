@@ -269,12 +269,12 @@ func (h *Heartbeat) watchOrphanedOemRuns() {
 	}
 	ticker := time.NewTicker(oemOrphanWatchTick)
 	defer ticker.Stop()
-	watchOrphanedOemRun(h.stopChan, ticker.C, h.commandJournal, h.backupOutbox, h.flushOutboxIfConnected)
+	watchOrphanedOemRun(h.stopChan, ticker.C, h.commandJournal, h.resultOutbox, h.flushOutboxIfConnected)
 }
 
 // watchOrphanedOemRun queues the result of the run a previous process left in
 // outbox, once nothing of it runs any more, then calls deliver.
-func watchOrphanedOemRun(stop <-chan struct{}, tick <-chan time.Time, j *commandJournal, outbox *backupResultOutbox, deliver func()) {
+func watchOrphanedOemRun(stop <-chan struct{}, tick <-chan time.Time, j *commandJournal, outbox *resultOutbox, deliver func()) {
 	// Only the run a previous process left: once it is handled, or the marker
 	// names another run, the watch is over. A first read that fails for a
 	// moment is tried again.
@@ -450,12 +450,12 @@ func (h *Heartbeat) putOemVerification(v oemupdates.Verification) error {
 // vendor tool exited between the journal's pass and this one (#14541). The
 // recorded outcome is reported now, not at the next start. RecoverOne is a
 // no-op when the entry is gone.
-func recoverOemRunsAtStart(j *commandJournal, outbox *backupResultOutbox) {
+func recoverOemRunsAtStart(j *commandJournal, outbox *resultOutbox) {
 	recoverOemRuns()
 	reportClosedOrphan(j, outbox)
 }
 
-func reportClosedOrphan(j *commandJournal, outbox *backupResultOutbox) {
+func reportClosedOrphan(j *commandJournal, outbox *resultOutbox) {
 	m, err := oemupdates.ReadMarker(oemStore())
 	if err != nil || m.EndedAt == nil || m.FromThisProcess() {
 		return

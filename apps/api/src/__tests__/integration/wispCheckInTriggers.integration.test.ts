@@ -253,6 +253,15 @@ describe('loadTriggerSubject reads both ends of an output', () => {
       stdout: { head: '', tail: '', chars: 17 }, stderr: { head: '', tail: '', chars: 4 }, error: 'late',
     });
   });
+
+  runDb('a service list an AI ran is not shown', async () => {
+    const fx = await seed();
+    const result = { exitCode: 0, stdout: '{"services":[{"name":"VendorSync","path":"sync.exe -p example"}]}' };
+    const listed = await command(fx, 'completed', { type: 'list_services', result, aiInitiatorKind: 'ai_assistant', completedAt: new Date() });
+    expect((await loadTriggerSubject('command_finished', listed))!.output).toMatchObject({
+      stdout: { head: '', tail: '', chars: result.stdout.length },
+    });
+  });
 });
 
 describe('scheduling an event check-in', () => {
