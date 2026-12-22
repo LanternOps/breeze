@@ -1,4 +1,4 @@
-import { privateSeriesQuery } from './backupSeedProtection';
+import { isCompleteBackup, privateSeriesQuery } from './backupSeedProtection';
 import { seedResultSchema, type SeedResult } from './backupSeedResultSchema';
 import { and, eq, isNotNull, isNull, lt, notInArray, sql, type SQL } from 'drizzle-orm';
 import { db, runAfterDbContextCommit, withDbTransaction, withSystemDbAccessContextIsolated } from '../db';
@@ -390,11 +390,19 @@ export async function settlePendingSeedSnapshot(seriesId: string, expectedId?: s
       : isNull(backupSeedSeries.pendingSnapshotDbId);
     const unchanged = and(eq(backupSeedSeries.id, seriesId), eq(backupSeedSeries.epoch, series.epoch),
       pending, isNull(backupSeedSeries.closedAt));
+    // As in closeSeriesForOrdinaryBackup: an ordinary run that ended `partial`
+    // cannot be the next base, so it does not end the series. It stays a normal
+    // restore point. Count it as a run without progress: after three the series
+    // stalls and the schedule goes on with ordinary backups from the same base.
+    const incomplete = ordinary && !isCompleteBackup({jobStatus: job.status});
     // Losing the job binding is not a verification verdict on an ordinary snapshot.
-    if (undecided || orphan?.coverageKind === null) {
+    if (undecided || orphan?.coverageKind === null || (incomplete && promote)) {
+      // Already counted when it lost its place as the pending snapshot.
+      if (late) return;
       const nextEligibleAt = await nextSkippedRetry(series, now);
-      await db.update(backupSeedSeries).set({pendingSnapshotDbId: null, pendingSince: null, nextEligibleAt, updatedAt: now})
-        .where(unchanged);
+      await db.update(backupSeedSeries).set({pendingSnapshotDbId: null, pendingSince: null, nextEligibleAt, updatedAt: now,
+        ...(incomplete ? {reconcileAttempts: series.reconcileAttempts + 1} : {}),
+      }).where(unchanged);
       return;
     }
     // A late mismatch belongs to this snapshot alone. A newer pending

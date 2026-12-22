@@ -8,7 +8,7 @@ export const PRIVATE_CHECKPOINT = {
 
 type Snapshot = { coverageKind?: string | null; metadata?: unknown };
 
-const COMPLETE_JOB_STATUSES: readonly string[] = ['completed', 'completed_with_errors'];
+export const COMPLETE_JOB_STATUSES = ['completed', 'completed_with_errors'] as const;
 
 type Complete = {
   jobStatus: string | null; coverageKind?: string | null; seedPromotedAt?: Date | null; seedDroppedAt?: Date | null;
@@ -28,7 +28,7 @@ type Complete = {
  */
 export function isCompleteBackup({jobStatus, coverageKind, seedPromotedAt, seedDroppedAt}: Complete): boolean {
   if (seedDroppedAt || !jobStatus) return false;
-  if (!coverageKind) return COMPLETE_JOB_STATUSES.includes(jobStatus);
+  if (!coverageKind) return (COMPLETE_JOB_STATUSES as readonly string[]).includes(jobStatus);
   return coverageKind === 'selection_complete' && !!seedPromotedAt &&
     (RESTORABLE_BACKUP_JOB_STATUSES as readonly string[]).includes(jobStatus);
 }
