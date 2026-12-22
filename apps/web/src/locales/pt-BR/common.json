@@ -1110,7 +1110,7 @@
         },
         "emptySite": {
           "filteredTitle": "Nenhuma verificação de rede deste local corresponde aos outros filtros",
-          "hint": "As verificações executadas para todas as organizações não têm local, por isso não aparecem aqui.",
+          "hint": "As verificações executadas para todas as organizações e as que não têm local nem ativo não aparecem aqui.",
           "title": "Nenhuma verificação de rede para mostrar neste local"
         },
         "errors": {

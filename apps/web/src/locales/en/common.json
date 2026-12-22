@@ -1110,7 +1110,7 @@
         },
         "emptySite": {
           "filteredTitle": "No network checks at this site match the other filters",
-          "hint": "Checks that run for all organizations have no site, so they are not listed here.",
+          "hint": "Checks that run for all organizations, and checks with neither a site nor an asset, are not listed here.",
           "title": "No network checks to show at this site"
         },
         "errors": {

@@ -17,7 +17,7 @@ Network checks are authored as monitors of kind **Network check** under **Alerts
 
 Results lists checks with their last status and response time, and links managed checks to the monitor that owns them. Unconverted checks show a conversion note. **New check** opens the monitor editor with the kind pre-selected; opening it from an asset or network device page also pre-binds the asset. The old `/monitoring#checks` link lands on Results. Results and detail views retain history and operational checks; edit conditions in Monitors.
 
-**One site.** A site's **Overview** has a **Network monitoring** link that opens this page on that site (`/monitoring#assets&site=<site-uuid>`; Results is `#results&site=<site-uuid>`). **Assets** then lists the assets currently at the site, and **Results** the checks that belong to it: a check's own site, or the site of the asset it is bound to. Checks that run for all organizations have no site and are left out. The site stays while you change tabs; remove it with the **×** on the **Site** label. SNMP templates are not tied to a site.
+**One site.** A site's **Overview** has a **Network** link that opens this page on that site (`/monitoring#assets&site=<site-uuid>`; Results is `#results&site=<site-uuid>`). **Assets** then lists the assets currently at the site, and **Results** the checks that belong to it: a check's own site, or the site of the asset it is bound to. Checks that run for all organizations, and an organization's checks that have neither a site nor an asset, are left out. The conversion banner on Results covers the whole organization, so it shows only without a site. The site stays while you change tabs; remove it with the **×** on the **Site** label. **Add network asset** starts on that site. **SNMP Templates** lists the templates of the site's organization; they are not tied to a site.
 
 ## Network check fields
 
@@ -208,7 +208,7 @@ Managed `alert.triggered` events carry the definition's `monitorId` and `kind: n
 
 ## Converting existing checks
 
-Open the conversion banner on **Network → Results**, preview the proposed monitors and confirm conversion. Existing unmanaged checks keep polling and alerting until you convert or explicitly retire them. Startup conversion and retirement never process network sources.
+Open the conversion banner on **Network → Results** (shown without a site or asset filter), preview the proposed monitors and confirm conversion. Existing unmanaged checks keep polling and alerting until you convert or explicitly retire them. Startup conversion and retirement never process network sources.
 
 A check with exactly one active, unretired rule can map as follows:
 

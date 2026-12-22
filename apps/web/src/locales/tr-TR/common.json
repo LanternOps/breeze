@@ -1110,7 +1110,7 @@
         },
         "emptySite": {
           "filteredTitle": "Bu sitedeki hiçbir ağ denetimi diğer filtrelerle eşleşmiyor",
-          "hint": "Tüm organizasyonlar için çalışan denetimlerin sitesi yoktur, bu nedenle burada listelenmez.",
+          "hint": "Tüm organizasyonlar için çalışan denetimler ile sitesi ve varlığı olmayan denetimler burada listelenmez.",
           "title": "Bu site için gösterilecek ağ denetimi yok"
         },
         "errors": {

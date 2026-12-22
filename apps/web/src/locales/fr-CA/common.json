@@ -1110,7 +1110,7 @@
         },
         "emptySite": {
           "filteredTitle": "Aucune vérification réseau à cet emplacement ne correspond aux autres filtres",
-          "hint": "Les vérifications exécutées pour toutes les organisations n’ont pas d’emplacement; elles ne figurent donc pas ici.",
+          "hint": "Les vérifications exécutées pour toutes les organisations et celles qui n’ont ni emplacement ni actif ne figurent pas ici.",
           "title": "Aucune vérification réseau à afficher pour cet emplacement"
         },
         "errors": {

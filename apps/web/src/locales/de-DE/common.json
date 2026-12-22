@@ -1110,7 +1110,7 @@
         },
         "emptySite": {
           "filteredTitle": "Keine Netzwerkprüfungen an diesem Standort entsprechen den übrigen Filtern",
-          "hint": "Prüfungen, die für alle Organisationen laufen, haben keinen Standort und sind daher hier nicht aufgeführt.",
+          "hint": "Prüfungen, die für alle Organisationen laufen, sowie Prüfungen ohne Standort und ohne Asset sind hier nicht aufgeführt.",
           "title": "Keine Netzwerkprüfungen für diesen Standort anzuzeigen"
         },
         "errors": {

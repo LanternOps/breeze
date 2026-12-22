@@ -52,20 +52,29 @@ describe('NetworkMonitorList read-only results', () => {
     }
     expect(vi.mocked(fetchWithAuth).mock.calls.map(([url]) => url)).toEqual(['/monitors?orgId=org-1']);
   });
-  it('a conversion started under the site and finished after it was removed refreshes the full list (#14512)', async () => {
+  it('offers no conversion under a site filter: it covers the whole organization (#14512)', async () => {
     vi.mocked(fetchWithAuth).mockImplementation(async () => json({ data: [row()] }));
     const { rerender } = render(<NetworkMonitorList siteId="site-1" />);
     await screen.findByText('Gateway');
-    const startedUnderSite = banner.onConverted;
+    expect(screen.queryByTestId('conversion-banner')).toBeNull();
     await act(async () => { rerender(<NetworkMonitorList />); });
+    expect(screen.getByTestId('conversion-banner')).toBeInTheDocument();
+  });
+  it('a conversion that finishes after a site filter was set refreshes the list of that site (#14512)', async () => {
+    vi.mocked(fetchWithAuth).mockImplementation(async () => json({ data: [row()] }));
+    const { rerender } = render(<NetworkMonitorList />);
+    await screen.findByText('Gateway');
+    const startedWithoutSite = banner.onConverted;
+    await act(async () => { rerender(<NetworkMonitorList siteId="site-1" />); });
     vi.mocked(fetchWithAuth).mockClear();
-    await act(async () => startedUnderSite());
-    expect(vi.mocked(fetchWithAuth).mock.calls.map(([url]) => url)).toEqual(['/monitors?orgId=org-1']);
+    await act(async () => startedWithoutSite());
+    expect(vi.mocked(fetchWithAuth).mock.calls.map(([url]) => url)).toEqual(['/monitors?orgId=org-1&siteId=site-1']);
   });
   it('under a site, blames the other filters when one is set (#14512)', async () => {
     vi.mocked(fetchWithAuth).mockImplementation(async () => json({ data: [] }));
     render(<NetworkMonitorList siteId="site-1" />);
     expect(await screen.findByTestId('network-monitors-site-empty')).toHaveTextContent('No network checks to show at this site');
+    expect(screen.getByTestId('network-monitors-site-empty')).toHaveTextContent(/all organizations.*neither a site nor an asset/);
     fireEvent.change(screen.getAllByRole('combobox')[1]!, { target: { value: 'offline' } });
     expect(await screen.findByText('No network checks at this site match the other filters')).toBeInTheDocument();
   });

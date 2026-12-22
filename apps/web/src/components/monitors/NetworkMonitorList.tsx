@@ -181,7 +181,8 @@ export default function NetworkMonitorList({ assetId, siteId, onClearSite }: Net
 
   return (
     <div className="space-y-4">
-      {currentOrgId && !filterAssetId && (
+      {/* Counts and converts the whole organization, so not beside a list narrowed to one asset or site. */}
+      {currentOrgId && !filterAssetId && !siteId && (
         <NetworkCheckConversionBanner key={currentOrgId} orgId={currentOrgId} onConverted={refreshAfterAction} />
       )}
       {error && (

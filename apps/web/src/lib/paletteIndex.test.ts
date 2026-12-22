@@ -94,6 +94,7 @@ describe('searchNavPages (#12210)', () => {
     ['automation', '/flows'],
     ['logs', '/logs'],
     ['snmp', '/monitoring'],
+    ['network monitoring', '/monitoring'],
   ])('synonym "%s" finds %s', (q, href) => {
     expect(hrefs(q)).toContain(href);
   });

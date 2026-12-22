@@ -1110,7 +1110,7 @@
         },
         "emptySite": {
           "filteredTitle": "Nessun controllo di rete di questa sede corrisponde agli altri filtri",
-          "hint": "I controlli eseguiti per tutte le organizzazioni non hanno una sede, quindi non sono elencati qui.",
+          "hint": "I controlli eseguiti per tutte le organizzazioni e quelli senza sede né risorsa non sono elencati qui.",
           "title": "Nessun controllo di rete da mostrare per questa sede"
         },
         "errors": {

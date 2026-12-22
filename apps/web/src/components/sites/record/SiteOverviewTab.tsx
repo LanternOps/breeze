@@ -175,7 +175,7 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
       {
         // The Network page. No count: the summary read has none for it.
         id: 'networkMonitoring',
-        label: t('devices:networkDeviceDetailPage.fields.networkMonitoring'),
+        label: t('common:nav.networkMonitor'),
         href: siteNetworkMonitoring(site.id),
         icon: <Activity className="h-4 w-4" aria-hidden="true" />,
         permission: { resource: 'devices', action: 'read' },

@@ -4,6 +4,7 @@ import { Plus } from 'lucide-react';
 import { useHashState } from '@/lib/useHashState';
 import { navigateTo } from '@/lib/navigation';
 import { useSiteFromHash, type SiteFromHashOptions } from '@/hooks/useSiteFromHash';
+import { useOrgStore } from '@/stores/orgStore';
 import SiteScopeChip from '../shared/SiteScopeChip';
 import {
   MONITORING_TABS,
@@ -43,6 +44,7 @@ export default function MonitoringPage() {
   const { t } = useTranslation('common');
   // SSR-safe hash tab (#2421): starts at the default, adopts the hash post-mount.
   const [activeTab, setActiveTab] = useHashState<MonitoringTab>('assets', parseTab);
+  const currentOrgId = useOrgStore((state) => state.currentOrgId);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | undefined>(undefined);
   const [templateRefreshToken, setTemplateRefreshToken] = useState(0);
   const [initialAssetId, setInitialAssetId] = useState<string | null>(null);
@@ -54,8 +56,10 @@ export default function MonitoringPage() {
   // on the Devices page. Own hash entry, same modal.
   const [showAddNetworkAsset, setShowAddNetworkAsset] = useHashState<boolean>(false, (h) => parseMonitoringHash(h).addingAsset);
   // Only `none` and `resolved` let the Assets and Results tabs mount and read.
-  // SNMP templates are not tied to a site: that tab ignores the scope.
   const { scope: siteScope, canRead, siteId, remove: removeSite, retry: retrySite } = useSiteFromHash(SITE_FROM_HASH);
+  // SNMP templates and the add dialog are not filtered by site, but they belong
+  // to the header's organization: they wait until the site has settled which one.
+  const orgSettled = siteScope.status !== 'reading' && siteScope.status !== 'pending';
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -138,7 +142,10 @@ export default function MonitoringPage() {
         ))}
       </div>
 
-      {activeTab !== 'templates' && <SiteScopeChip scope={siteScope} onRemove={removeSite} onRetry={retrySite} />}
+      {/* Templates are never filtered by site: there the chip shows only while the site is unsettled. */}
+      {(activeTab !== 'templates' || !canRead) && (
+        <SiteScopeChip scope={siteScope} onRemove={removeSite} onRetry={retrySite} holdsRows={activeTab !== 'templates'} />
+      )}
 
       {activeTab === 'assets' && canRead && (
         <MonitoringAssetsDashboard
@@ -155,8 +162,9 @@ export default function MonitoringPage() {
         <NetworkMonitorList assetId={initialAssetId} siteId={siteId} onClearSite={removeSite} />
       )}
 
-      {activeTab === 'templates' && (
-        <div className="grid gap-6 xl:grid-cols-[2fr_1fr]">
+      {activeTab === 'templates' && orgSettled && (
+        // Keyed: both read on mount, and the editor's form belongs to one organization.
+        <div key={currentOrgId ?? 'none'} className="grid gap-6 xl:grid-cols-[2fr_1fr]">
           <SNMPTemplateList
             selectedTemplateId={selectedTemplateId}
             refreshToken={templateRefreshToken}
@@ -175,7 +183,10 @@ export default function MonitoringPage() {
       )}
 
       <AddNetworkAssetModal
-        isOpen={showAddNetworkAsset}
+        // Keyed: a site chosen under one organization or filter never carries over to another.
+        key={`${currentOrgId ?? ''}:${siteId ?? ''}`}
+        isOpen={showAddNetworkAsset && orgSettled}
+        defaultSiteId={siteId}
         onCreated={setCreatedAssetId}
         onClose={() => {
           openView('assets');

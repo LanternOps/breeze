@@ -249,8 +249,8 @@ this table decides the English noun it translates.
 | **Preview feature** | a feature that is not finished and is hidden until a platform administrator switches it on for one partner (Administration → Preview features) or the server lists it in `BREEZE_PREVIEW_FEATURES` | beta feature, experimental, early access, hidden feature in UI copy | **Beta** is a different state: a finished feature that may still change. Previews are unsupported. |
 
 **Words people bring from other tools.** The palette finds the page on the left
-when the user types a word on the right. The palette has no synonym support
-today; this list is what it needs to cover.
+when the user types a word on the right. The words the palette knows are
+`NAV_KEYWORDS` in `apps/web/src/lib/paletteIndex.ts`; this list is what they need to cover.
 
 | Page | Also found by |
 |---|---|
@@ -263,6 +263,7 @@ today; this list is what it needs to cover.
 | AI governance | AI risk, governance, shadow AI |
 | Security Response | incident response, security incidents |
 | Action approvals | approvals |
+| Network | network monitoring, SNMP |
 
 Add a row whenever a second name for the same thing shows up in feedback.
 
