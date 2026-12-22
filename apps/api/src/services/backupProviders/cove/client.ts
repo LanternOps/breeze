@@ -213,8 +213,8 @@ export class CoveJsonRpcClient {
 
   /** Every customer under `rootId`, flattened, excluding the root itself. */
   async enumeratePartners(rootId: string): Promise<VendorCustomer[]> {
-    // Always send `fields`: the vendor does not document what a record carries
-    // when it is left out.
+    // Always send `fields`: N-able's page for this method does not say what a
+    // record carries when it is left out.
     const payload = await this.call<unknown>('EnumeratePartners', {
       parentPartnerId: Number(rootId),
       fetchRecursively: true,
@@ -229,10 +229,18 @@ export class CoveJsonRpcClient {
     const out: VendorCustomer[] = [];
     let unnamed = 0;
     for (const raw of payload) {
-      if (!raw || typeof raw !== 'object') continue;
-      const record = raw as Record<string, unknown>;
+      const record = (raw ?? {}) as Record<string, unknown>;
       const vendorCustomerId = asText(record.Id);
-      if (!vendorCustomerId || vendorCustomerId === String(rootId)) continue;
+      if (!vendorCustomerId) {
+        // ALL-OR-NOTHING, like the device enumeration below: the sync deletes
+        // customers missing from this list, mappings included, so a record we
+        // cannot identify must abort it rather than be skipped.
+        throw new ProviderRequestError('Cove EnumeratePartners returned a record without an Id', {
+          code: 'malformed_response',
+          reauth: false,
+        });
+      }
+      if (vendorCustomerId === String(rootId)) continue;
       const name = asText(record.Name);
       if (name === null) unnamed += 1;
       out.push({

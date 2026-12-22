@@ -368,6 +368,22 @@ describe('CoveJsonRpcClient.enumeratePartners', () => {
     ]);
   });
 
+  // A short list reads as "these customers are gone" to the sync, which then
+  // deletes them with their mappings. So one unusable record fails the call.
+  it.each([
+    ['every record lacks its Id', [{ Name: 'Acme Corp' }, { Name: 'Beta Industries' }]],
+    ['one record lacks its Id', [{ Id: 2001, Name: 'Acme Corp' }, { Name: 'Beta Industries' }]],
+    ['one record is not an object', [{ Id: 2001, Name: 'Acme Corp' }, null]],
+  ])('raises malformed_response rather than return a short list when %s', async (_case, records) => {
+    const { client } = makeClient([loginSuccess, { visa: 'v', result: { result: records } }]);
+    await client.login(CREDS);
+    await expect(client.enumeratePartners('1000')).rejects.toMatchObject({
+      code: 'malformed_response',
+      reauth: false,
+      message: 'Cove EnumeratePartners returned a record without an Id',
+    });
+  });
+
   it('raises malformed_response when the payload is not an array', async () => {
     const { client } = makeClient([loginSuccess, { visa: 'v', result: { result: { Id: 1 } } }]);
     await client.login(CREDS);
