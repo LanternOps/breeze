@@ -285,7 +285,7 @@ describe('security agent coverage — live Postgres (#6960 W03)', () => {
       expect.objectContaining({ vendor: 'huntress', total: 2, counts: expect.objectContaining({ gap: 1, vendor_only: 1 }) }),
     ]);
     expect(result.rows.map((r) => r.state)).toEqual(['gap', 'vendor_only']);
-    expect(result.rows[0]).toMatchObject({ deviceId: f.dev.a, deviceName: f.host.a, orgId: f.orgs.a.id });
+    expect(result.rows[0]).toMatchObject({ deviceId: f.dev.a, deviceName: f.host.a, deviceHostname: f.host.a, orgId: f.orgs.a.id });
     expect(result.rows.every((r) => r.orgId === f.orgs.a.id)).toBe(true);
 
     const filtered = await withDbAccessContext(orgContext(f.orgs.a.id, f.p.id), () =>

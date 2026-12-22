@@ -169,7 +169,7 @@ export default function S1ThreatList() {
   const renderDevice = (threat: S1Threat, className?: string) =>
     threat.deviceId ? (
       <DeviceCell
-        device={{ id: threat.deviceId, name: deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName, threat.deviceId) }}
+        device={{ id: threat.deviceId, name: deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName, threat.deviceId), hostname: threat.deviceName }}
         showOrg={false}
         className={className}
       />

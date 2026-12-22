@@ -15,6 +15,7 @@ import { formatDateTime } from "@/lib/dateTimeFormat";
 import { friendlyFetchError } from "@/lib/utils";
 import { errorKindOf, throwIfNotOk, type LoadErrorKind } from "@/lib/httpError";
 import AccessDenied from "../shared/AccessDenied";
+import { deviceLabelWithHostname } from "../../lib/deviceDisplayLabel";
 // Provider 'unknown' = collection failed (#8538): render the localized
 // unknown-provider copy instead of the server's English fallback name.
 function knownProvider<T extends { id?: string }>(p: T | null): T | null {
@@ -23,6 +24,7 @@ function knownProvider<T extends { id?: string }>(p: T | null): T | null {
 type DeviceSecurity = {
   deviceId: string;
   deviceName: string;
+  deviceDisplayName?: string | null;
   provider: {
     id?: string;
     name: string;
@@ -209,7 +211,7 @@ export default function DeviceSecurityStatus({
             <h2 className="text-lg font-semibold">
               {t("securityDeviceSecurityStatus.deviceSecurityStatus")}
             </h2>
-            <p className="text-sm text-muted-foreground">{data.deviceName}</p>
+            <p className="text-sm text-muted-foreground">{deviceLabelWithHostname(data.deviceDisplayName, data.deviceName)}</p>
           </div>
         </div>
 
@@ -283,7 +285,7 @@ export default function DeviceSecurityStatus({
               {t("securityDeviceSecurityStatus.deviceSecurityStatus")}
             </h2>
             <p className="text-sm text-muted-foreground">
-              {data.deviceName} -{" "}
+              {deviceLabelWithHostname(data.deviceDisplayName, data.deviceName)} -{" "}
               {knownProvider(data.provider)?.name ??
                 t("securityDeviceSecurityStatus.unknownProvider")}
             </p>

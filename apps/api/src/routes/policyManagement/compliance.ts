@@ -338,7 +338,9 @@ complianceRoutes.get(
     const policyIdSet = new Set(policyIds);
     let nonCompliantDevices: Array<{
       deviceId: string;
+      /** The hostname; consumers may match on it. `displayName` is the name to show. */
       deviceName: string;
+      displayName: string | null;
       siteName?: string;
       status: 'non_compliant';
       violationCount: number;
@@ -360,6 +362,7 @@ complianceRoutes.get(
           lastCheckedAt: automationPolicyCompliance.lastCheckedAt,
           deviceId: devices.id,
           hostname: devices.hostname,
+          displayName: devices.displayName,
         })
         .from(automationPolicyCompliance)
         .innerJoin(devices, eq(automationPolicyCompliance.deviceId, devices.id))
@@ -375,6 +378,7 @@ complianceRoutes.get(
       const deviceMap = new Map<string, {
         deviceId: string;
         deviceName: string;
+        displayName: string | null;
         status: 'non_compliant';
         violations: Array<{
           policyId: string;
@@ -393,6 +397,7 @@ complianceRoutes.get(
         const existing = deviceMap.get(row.deviceId) ?? {
           deviceId: row.deviceId,
           deviceName: row.hostname,
+          displayName: row.displayName,
           status: 'non_compliant' as const,
           violations: [],
           lastCheckedAt: row.lastCheckedAt?.toISOString() ?? new Date().toISOString(),
@@ -729,6 +734,7 @@ complianceRoutes.get(
           return {
             deviceId: row.deviceId,
             deviceName: row.deviceHostname,
+            displayName: row.deviceDisplayName,
             status: 'non_compliant' as const,
             violationCount: violations.length,
             violations,
@@ -956,6 +962,7 @@ complianceRoutes.get(
         return {
           deviceId: row.deviceId,
           deviceName: row.deviceHostname,
+          displayName: row.deviceDisplayName,
           status: 'non_compliant' as const,
           violationCount: violations.length,
           violations,

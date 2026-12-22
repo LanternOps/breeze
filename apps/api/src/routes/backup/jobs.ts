@@ -151,6 +151,7 @@ jobsRoutes.get('/jobs', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zValida
     data: rows.map((r) => ({
       ...toJobResponse(r.job),
       deviceName: r.deviceName ?? r.deviceHostname ?? null,
+      deviceHostname: r.deviceHostname ?? null,
       configName: r.configName ?? null,
       writerWaitUntil: r.job.writerWaitUntil ?? writerWaits.get(r.job.id)?.toISOString() ?? null,
     })),
@@ -190,6 +191,7 @@ jobsRoutes.get('/jobs/:id', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), zVa
   return c.json({
     ...toJobResponse(row.job),
     deviceName: row.deviceName ?? row.deviceHostname ?? null,
+    deviceHostname: row.deviceHostname ?? null,
     configName: row.configName ?? null,
     resumedAt: resumedAt.get(row.job.id)?.toISOString() ?? null,
     writerWaitUntil: row.job.writerWaitUntil ?? writerWaits.get(row.job.id)?.toISOString() ?? null,

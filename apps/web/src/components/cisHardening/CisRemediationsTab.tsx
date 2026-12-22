@@ -298,7 +298,7 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
                     <code className="font-mono text-xs">{rem.checkId}</code>
                   </td>
                   <td className="px-4 py-3 font-medium" title={rem.deviceHostname}>
-                    <DeviceCell device={{ id: rem.deviceId, name: deviceLabel(rem) }} showOrg={false} />
+                    <DeviceCell device={{ id: rem.deviceId, name: deviceLabel(rem), hostname: rem.deviceHostname }} showOrg={false} />
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">{rem.baselineName ?? '-'}</td>
                   <td className="px-4 py-3 capitalize text-muted-foreground">

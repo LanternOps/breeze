@@ -658,3 +658,25 @@ export async function refreshPayloadForDelivery(
   );
   return outcome.ok ? outcome.payload : null;
 }
+
+/**
+ * The payload for a command's one re-send (#14621), prepared as for any delivery,
+ * or null when that fails. Unlike the forms above it never touches the claim: a
+ * row put back to `pending` here would go out with the next heartbeat as well.
+ */
+export async function preparePayloadForRedelivery(
+  type: string,
+  payload: Record<string, unknown>,
+  ctx: DeliveryRefreshContext,
+): Promise<Record<string, unknown> | null> {
+  const refresher = refresherForClaimedPayload(type, payload);
+  if (!refresher) return payload;
+  try {
+    return await runRefresher(refresher, payload, ctx);
+  } catch (err) {
+    console.warn('[commandDelivery] a command could not be prepared for its re-send; it ends at its deadline', {
+      commandId: ctx.commandId, type, error: err instanceof Error ? err.message : String(err),
+    });
+    return null;
+  }
+}
