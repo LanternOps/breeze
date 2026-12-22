@@ -3239,7 +3239,9 @@
     "scopeLineAll": "The header shows all organizations; this page shows {{orgName}}",
     "refreshFailed": "This page could not be refreshed. It shows what was loaded before.",
     "confirm": {
-      "message": "{{name}}: this cannot be undone."
+      "message": "{{name}}: this cannot be undone.",
+      "gone": "{{action}} is no longer available for {{name}}.",
+      "blocked": "{{action}} did not run: {{reason}}"
     },
     "siteObject": "site"
   }

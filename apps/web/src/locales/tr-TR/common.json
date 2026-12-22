@@ -3239,7 +3239,9 @@
     "scopeLineAll": "Üst bilgi tüm kuruluşları gösteriyor; bu sayfa {{orgName}} kuruluşunu gösteriyor",
     "refreshFailed": "Bu sayfa yenilenemedi. Daha önce yüklenen bilgileri gösteriyor.",
     "confirm": {
-      "message": "{{name}}: Bu işlem geri alınamaz."
+      "message": "{{name}}: Bu işlem geri alınamaz.",
+      "gone": "{{action}} artık {{name}} için kullanılamıyor.",
+      "blocked": "{{action}} çalıştırılmadı: {{reason}}"
     },
     "siteObject": "site"
   }

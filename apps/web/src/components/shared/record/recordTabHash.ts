@@ -30,10 +30,15 @@ export function recordTabInHash<Id extends string>(hash: string, ids: readonly I
   return (parseHashGrammar(hash, ids).tab as Id | null) ?? undefined;
 }
 
-/** `hash` on another tab: only the leading segment changes, with the selection inside it. Every key stays. */
-export function withRecordTab(hash: string, tab: string): string {
+/**
+ * `hash` on another tab: the leading segment changes, with the selection inside
+ * it, and `ownKeys` of the tab it leaves go. Every other key stays: a hosted
+ * list's prefixed ones, and those this page does not know.
+ */
+export function withRecordTab(hash: string, tab: string, ownKeys: readonly string[] = []): string {
   const parts = bare(hash).split('&').filter(Boolean);
-  return `#${[tab, ...(leadingSegment(hash) === null ? parts : parts.slice(1))].join('&')}`;
+  const keys = (leadingSegment(hash) === null ? parts : parts.slice(1)).filter((part) => !ownKeys.includes(part.split('=')[0]!));
+  return `#${[tab, ...keys].join('&')}`;
 }
 
 interface Resolved {
@@ -72,14 +77,18 @@ export interface RecordTabHashOptions {
   /** Every tab of the record, the ones without a grant included. */
   allIds: readonly string[];
   resolveTab?: (hash: string) => string | undefined;
+  ownKeys?: OwnKeys;
 }
+
+/** The keys (`RecordTab.hashKeys`) that go with the tab a hash has open when `next` opens. */
+export type OwnKeys = (hash: string, next: string) => readonly string[];
 
 export interface RecordHash {
   /** The hash as it was last read, without `#`. */
   hash: string;
   setHash(hash: string): void;
   /** The change to another tab: a history entry. */
-  openTab(id: string): void;
+  openTab(id: string, ownKeys?: OwnKeys): void;
   /** The last hash that lost its tab, and what it became. */
   rewritten: MutableRefObject<{ from: string; to: string } | null>;
 }
@@ -88,11 +97,11 @@ export function useRecordHash(): RecordHash {
   const [hash, setHash] = useHashState<string>('', (raw) => raw);
   const rewritten: RecordHash['rewritten'] = useRef(null);
   const openTab = useCallback(
-    (id: string) => {
+    (id: string, ownKeys?: OwnKeys) => {
       rewritten.current = null; // the viewer chose: nothing to put back
       // The live hash, not the state: a hosted list rewrites its keys in place, without an event.
       const live = window.location.hash;
-      const next = recordTabInHash(live, [id]) ? live : withRecordTab(live, id);
+      const next = recordTabInHash(live, [id]) ? live : withRecordTab(live, id, ownKeys?.(live, id));
       if (next !== live) {
         window.location.hash = next;
         seedRouterHistoryState();
@@ -111,9 +120,11 @@ export function useRecordHash(): RecordHash {
  */
 export function useActiveRecordTab(
   { hash, setHash, rewritten }: RecordHash,
-  { enabled, settled, visibleIds, allIds, resolveTab }: RecordTabHashOptions,
+  { enabled, settled, visibleIds, allIds, resolveTab, ownKeys }: RecordTabHashOptions,
 ): string | undefined {
   const { tab, valid } = resolve(hash, visibleIds, allIds, resolveTab);
+  const ownKeysRef = useRef(ownKeys);
+  ownKeysRef.current = ownKeys;
   const rewrite = enabled && settled && !valid && tab !== undefined;
   const lost = rewritten.current;
   const restore =
@@ -129,7 +140,7 @@ export function useActiveRecordTab(
     const live = window.location.hash;
     // The hash moved on since this render: its own event brings it here.
     if (bare(live) !== hash) return;
-    const next = withRecordTab(live, tab);
+    const next = withRecordTab(live, tab, ownKeysRef.current?.(live, tab));
     replaceUrl(`${window.location.pathname}${window.location.search}${next}`);
     rewritten.current = { from: hash, to: bare(next) };
     setHash(bare(next));

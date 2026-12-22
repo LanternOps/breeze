@@ -214,6 +214,60 @@ describe('record tabs', () => {
   });
 });
 
+describe("a tab's own keys", () => {
+  const EVENTLOG = { ...tab('eventlog'), hashKeys: ['from', 'to', 'source'] };
+  const HASH = '#eventlog/disk&from=1&to=2&source=ntfs&devices.page=2&lang=de';
+
+  it('go with it; the prefixed keys of a list and the keys nobody declared stay', () => {
+    at(HASH);
+    render(page(undefined, [...TABS, EVENTLOG]));
+    act(() => ctx.openTab('details'));
+    expect(window.location.hash).toBe('#details&devices.page=2&lang=de');
+    // Coming back is the plain tab, not a window of time without its source.
+    act(() => ctx.openTab('eventlog'));
+    expect(window.location.hash).toBe('#eventlog&devices.page=2&lang=de');
+  });
+
+  it('stay while the tab does', () => {
+    at(HASH);
+    render(page(undefined, [...TABS, EVENTLOG]));
+    act(() => ctx.openTab('eventlog'));
+    expect(window.location.hash).toBe(HASH);
+  });
+
+  it('go with a tab a claimed hash, or no segment, had open', () => {
+    at('#step-3&from=1&x=1');
+    render(page((hash) => (hash.startsWith('step-') ? 'eventlog' : undefined), [{ ...tab('overview'), hashKeys: ['x'] }, EVENTLOG]));
+    act(() => ctx.openTab('overview'));
+    expect(window.location.hash).toBe('#overview&x=1');
+    act(() => ctx.openTab('eventlog'));
+    expect(window.location.hash).toBe('#eventlog');
+  });
+
+  it('stay when an unknown tab, or none, becomes the tab they belong to', () => {
+    const own = [{ ...tab('overview'), hashKeys: ['x'] }, EVENTLOG];
+    at('#nope&x=1');
+    const view = render(page(undefined, own));
+    expect(window.location.hash).toBe('#overview&x=1');
+    view.unmount();
+    at('#x=1');
+    render(page(undefined, own));
+    act(() => ctx.openTab('overview'));
+    expect(window.location.hash).toBe('#overview&x=1');
+  });
+
+  it('go when the tab is refused, and come back with it', () => {
+    perms.current = [];
+    const refused = { ...EVENTLOG, permission: [{ resource: 'devices', action: 'read' }] as const };
+    at(HASH);
+    const view = render(page(undefined, [...TABS, refused]));
+    expect(window.location.hash).toBe('#overview&devices.page=2&lang=de');
+    perms.current = [{ resource: 'devices', action: 'read' }];
+    view.rerender(page(undefined, [...TABS, refused]));
+    expect(window.location.hash).toBe(HASH);
+  });
+});
+
 describe('the hash of a record tab', () => {
   it('reads encoded and extension tab ids', () => {
     expect(recordTabInHash('#ext:probe:main&x=1', ['overview', 'ext:probe:main'])).toBe('ext:probe:main');

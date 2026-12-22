@@ -3239,7 +3239,9 @@
     "scopeLineAll": "El encabezado muestra todas las organizaciones; esta página muestra {{orgName}}",
     "refreshFailed": "No se pudo actualizar esta página. Muestra lo que se cargó antes.",
     "confirm": {
-      "message": "{{name}}: esta acción no se puede deshacer."
+      "message": "{{name}}: esta acción no se puede deshacer.",
+      "gone": "{{action}} ya no está disponible para {{name}}.",
+      "blocked": "{{action}} no se ejecutó: {{reason}}"
     },
     "siteObject": "sitio"
   }

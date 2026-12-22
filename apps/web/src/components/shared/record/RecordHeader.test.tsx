@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import { useOrgStore } from '@/stores/orgStore';
 import { RecordHeader } from './RecordHeader';
-import type { RecordAction, RecordHeaderSpec } from './types';
+import type { RecordAction, RecordActionConfirm, RecordHeaderSpec } from './types';
 
 const claims = vi.hoisted(() => ({ current: {} as unknown }));
 const showToast = vi.hoisted(() => vi.fn());
@@ -16,14 +16,15 @@ const ORG = 'org-1';
 const granted = new Set<string>();
 const scoped = (scope: string) => ({ status: 'resolved', claims: { scope, orgId: null, partnerId: null } });
 
-const action = (id: string, extra: Partial<RecordAction<object>> = {}): RecordAction<object> => ({
+type Extra = Partial<Omit<RecordAction<object>, 'confirm' | 'confirmation' | 'tone'>> & (RecordActionConfirm | object);
+const action = (id: string, extra: Extra = {}) => ({
   id,
   label: id,
   appliesTo: () => true,
   run: vi.fn(async () => undefined),
   surfaces: ['record'],
   ...extra,
-});
+}) as RecordAction<object>;
 
 const draw = (spec: Partial<RecordHeaderSpec<object>>, kind: 'site' | 'org' = 'site', id = 'rec-1') =>
   render(
@@ -69,7 +70,7 @@ describe('RecordHeader: actions', () => {
   });
 
   it('destructive last, after a separator, confirmed', async () => {
-    const remove = action('Delete', { confirm: 'destructive', primary: true });
+    const remove = action('Delete', { confirm: 'destructive', confirmation: {}, primary: true });
     draw({ actions: [remove, action('Copy')] });
     // Asking to be the primary does not put a destructive action in front.
     expect(screen.queryByTestId('rec-action-Delete')).toBeNull();
@@ -86,9 +87,9 @@ describe('RecordHeader: actions', () => {
     await waitFor(() => expect(screen.queryByTestId('rec-confirm')).toBeNull());
   });
 
-  it("an action that confirms in its own dialog runs at once, and tone 'default' is not destructive", () => {
-    const merge = action('Merge', { tone: 'destructive', confirmation: 'own' });
-    const archive = action('Archive', { confirm: 'destructive', tone: 'default' });
+  it("an action that confirms in its own dialog runs at once, and tone 'default' is not drawn as destructive", () => {
+    const merge = action('Merge', { confirm: 'destructive', confirmation: 'own' });
+    const archive = action('Archive', { confirm: 'destructive', confirmation: 'own', tone: 'default' });
     draw({ actions: [merge, archive] });
     fireEvent.click(within(openMore()).getByTestId('rec-action-Merge'));
     expect(merge.run).toHaveBeenCalledTimes(1);
@@ -132,7 +133,7 @@ describe('RecordHeader: actions', () => {
   });
 
   it('a destructive link navigates only once confirmed', async () => {
-    draw({ actions: [action('Leave', { tone: 'destructive', href: '/leave', run: undefined })] });
+    draw({ actions: [action('Leave', { confirm: 'destructive', confirmation: {}, href: '/leave', run: undefined })] });
     const item = within(openMore()).getByTestId('rec-action-Leave');
     expect(item).not.toHaveAttribute('href');
     fireEvent.click(item);

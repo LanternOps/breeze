@@ -3,7 +3,7 @@ vi.mock('@/stores/aiStore', () => ({ useAiStore: (select: (s: unknown) => unknow
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RecordPage } from './RecordPage';
-import type { RecordContext, RecordPageBase, RecordPageProps } from './types';
+import type { RecordContext, RecordPageBase, RecordSource, RecordTabsContent } from './types';
 
 const perms = vi.hoisted(() => ({ current: [] as Array<{ resource: string; action: string }> | undefined }));
 vi.mock('@/lib/permissions', async (orig) => {
@@ -25,7 +25,8 @@ interface Thing {
 const thing = (id: string, name = `Thing ${id}`): Thing => ({ id, name });
 let ctx: RecordContext<Thing>;
 
-const base = (id = 'a'): RecordPageBase<Thing> => ({
+type Page = RecordPageBase<Thing> & RecordTabsContent<Thing>;
+const base = (id = 'a'): Page => ({
   kind: 'site',
   id,
   object: 'thing',
@@ -43,7 +44,7 @@ const base = (id = 'a'): RecordPageBase<Thing> => ({
 });
 
 type Load = (id: string, signal: AbortSignal) => Promise<Thing>;
-const page = (load: Load, extra: Partial<RecordPageBase<Thing>> = {}, id = 'a') => (
+const page = (load: Load, extra: Partial<Page> = {}, id = 'a') => (
   <RecordPage<Thing> {...base(id)} {...extra} load={load} />
 );
 const title = () => screen.queryByRole('heading', { level: 1 })?.textContent ?? null;
@@ -257,7 +258,7 @@ describe('RecordPage: reload and setRecord', () => {
 });
 
 describe('RecordPage: controlled', () => {
-  const controlled = (props: Partial<Extract<RecordPageProps<Thing>, { status: unknown }>>) => (
+  const controlled = (props: Partial<Page & RecordSource<Thing> & { activeTab: string; onTabChange(id: string): void }>) => (
     <RecordPage<Thing> {...base()} record={null} status="loading" {...props} />
   );
 
@@ -292,7 +293,7 @@ describe('RecordPage: controlled', () => {
         header={(r) => ({
           title: r.name,
           scope: { orgId: null },
-          actions: [{ id: 'delete', label: 'Delete', confirm: 'destructive', appliesTo: () => true, surfaces: ['record'], run }],
+          actions: [{ id: 'delete', label: 'Delete', confirm: 'destructive', confirmation: {}, appliesTo: () => true, surfaces: ['record'], run }],
         })}
         record={thing(id)}
         status="ready"

@@ -10,18 +10,26 @@ import { describe, expect, it } from 'vitest';
 import { NOT_RECORDS, RECORD_ROOTS } from '../../components/shared/record/recordRoots';
 import { WEB_SRC, compareToBaseline, listSourceFiles, readBaseline, stripComments, type GuardSpec } from './uiCoherenceGuard';
 
-const PART = /\b(?:RecordPage|RecordHeader|RecordTabs|RecordFacts)\b/;
 const IMPORT = /\bimport\s+(?!type\b)([^'";]*?)\s+from\s*['"][^'"]*\/shared\/record(?:\/[^'"]*)?['"]/g;
 
-const usesLayout = (src: string): boolean => [...src.matchAll(IMPORT)].some(([, names]) => PART.test(names!));
+/**
+ * A record draws `RecordPage`. A variant keeps its own body, so the shell's header
+ * is what it has to draw: `RecordHeader`, or `RecordPage` with a `body`.
+ */
+const usesLayout = (src: string, variant: boolean): boolean =>
+  (variant ? ['RecordPage', 'RecordHeader'] : ['RecordPage']).some(
+    (part) =>
+      [...src.matchAll(IMPORT)].some(([, names]) => new RegExp(String.raw`\b${part}\b`).test(names!)) &&
+      new RegExp(String.raw`<${part}\b`).test(src),
+  );
 
-const ROOTS = new Set(RECORD_ROOTS.map((r) => r.root));
+const ROOTS = new Map(RECORD_ROOTS.map((r) => [r.root, r.variant !== undefined]));
 const spec: GuardSpec = {
   name: 'record-pages-use-record-layout',
   rule: 'rule 13',
   problem: 'record page with a layout of its own',
-  useInstead: 'RecordPage or its parts from components/shared/record',
-  offends: (src, rel) => ROOTS.has(rel) && !usesLayout(src),
+  useInstead: 'RecordPage (a variant: at least RecordHeader) from components/shared/record',
+  offends: (src, rel) => ROOTS.has(rel) && !usesLayout(src, ROOTS.get(rel)!),
 };
 
 const read = (rel: string): string => stripComments(readFileSync(join(WEB_SRC, rel), 'utf8'));
@@ -44,9 +52,9 @@ const imports = (from: string, rel: string): boolean =>
   new RegExp(String.raw`from\s*['"][^'"]*/${basename(rel, '.tsx')}['"]`).test(from);
 
 describe('record-pages-use-record-layout', () => {
-  it('every root imports the shell or its parts, or is in the baseline', () => {
+  it('every root draws the shell, a variant at least its header, or is in the baseline', () => {
     const baseline = readBaseline(spec.name);
-    const offenders = [...ROOTS].filter((rel) => spec.offends(read(rel), rel)).sort();
+    const offenders = [...ROOTS.keys()].filter((rel) => spec.offends(read(rel), rel)).sort();
     expect(compareToBaseline(spec, offenders, baseline).join('\n\n')).toBe('');
     expect(baseline).toEqual([...new Set(baseline)].sort());
   });
@@ -71,11 +79,22 @@ describe('record-pages-use-record-layout', () => {
   });
 
   it.each([
-    ["import { RecordPage } from '@/components/shared/record';"],
-    ["import { useRecordSource, RecordPage, type RecordTab } from '../../shared/record';"],
-    ["import {\n  RecordHeader,\n} from '../shared/record/RecordHeader';"],
-  ])('sees the layout in %s', (src) => {
-    expect(usesLayout(src)).toBe(true);
+    [false, "import { RecordPage } from '@/components/shared/record';\n<RecordPage<Site> />"],
+    [false, "import { useRecordSource, RecordPage, type RecordTab } from '../../shared/record';\n<RecordPage {...p} />"],
+    [true, "import {\n  RecordHeader,\n} from '../shared/record/RecordHeader';\n<RecordHeader />"],
+    // A variant with a body: the page draws the shell's header.
+    [true, "import { RecordPage } from '../shared/record';\n<RecordPage body={b} />"],
+  ])('sees the layout (variant: %s) in %s', (variant, src) => {
+    expect(usesLayout(src, variant)).toBe(true);
+  });
+
+  it.each([
+    ['only the facts list, for a record', false, "import { RecordFacts } from '../shared/record';\n<RecordFacts />"],
+    ['only the facts list, for a variant', true, "import { RecordFacts } from '../shared/record';\n<RecordFacts />"],
+    ['only the header, for a record that is no variant', false, "import { RecordHeader } from '../shared/record';\n<RecordHeader />"],
+    ['an import that is not drawn', false, "import { RecordPage } from '../shared/record';\nexport const x = RecordPage;"],
+  ])('is not satisfied by %s', (_name, variant, src) => {
+    expect(usesLayout(src, variant)).toBe(false);
   });
 
   it.each([
@@ -85,7 +104,7 @@ describe('record-pages-use-record-layout', () => {
     ["import { RecordPage } from './RecordPage';"],
     ["import { a } from 'x';\nconst RecordPage = 1; import { b } from '@/components/shared/record';"],
   ])('does not see it in %s', (src) => {
-    expect(usesLayout(src)).toBe(false);
+    expect(usesLayout(`${src}\n<RecordPage /><RecordHeader />`, true)).toBe(false);
   });
 
   it('reports a new route, a stale entry and a route on both sides (self-check)', () => {
