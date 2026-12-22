@@ -72,6 +72,7 @@ vi.mock('../services/softwarePolicyService', async (importOriginal) => {
   };
 });
 
+import { SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS } from '@breeze/shared';
 import { processCheckPolicy } from './softwareComplianceWorker';
 
 const POLICY_ID = 'policy-1';
@@ -159,6 +160,26 @@ describe('processCheckPolicy: the cooldown stamp is written at dispatch, not at 
     const pendingWrites = setWrites().filter((write) => write.remediationStatus === 'pending');
     expect(pendingWrites).toHaveLength(1);
     expect(pendingWrites[0]).not.toHaveProperty('lastRemediationAttempt');
+  });
+});
+
+// The policy editor shows this wait, read from the same constant (#14840).
+describe('processCheckPolicy: the grace period of an automatic uninstall (#14840)', () => {
+  const FLAGGED_RULES = { software: [{ name: 'Unwanted Game', autoRemove: true }] };
+
+  it.each([
+    ['no remediation options, as Deny creates the Default Blocklist', null],
+    ['options without a grace period', { cooldownMinutes: 120 }],
+  ])('waits the shared default on a new detection for a policy with %s', async (_what, remediationOptions) => {
+    expect(SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS).toBe(0);
+    primePass({ policy: { ...ARMED_BLOCKLIST, remediationOptions, rules: FLAGGED_RULES } });
+    expect((await runPass()).remediationQueued).toBe(1);
+  });
+
+  it('a stored grace period holds a new detection back', async () => {
+    primePass({ policy: { ...ARMED_BLOCKLIST, remediationOptions: { gracePeriod: 24 }, rules: FLAGGED_RULES } });
+    expect((await runPass()).remediationQueued).toBe(0);
+    expect(scheduleUninstallMock).not.toHaveBeenCalled();
   });
 });
 
