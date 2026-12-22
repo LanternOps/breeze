@@ -263,6 +263,8 @@ export interface DeviceListViewProps {
    * particular devices (patch compliance, quarantine, findings, security
    * pages) never hides one; only the Devices page and an organization's
    * Devices list turn it on, as the earlier list drew groups only there.
+   * On those lists a VM host also says how many of its guests are not on the
+   * page (#14585); elsewhere a fixed filter leaves most guests out.
    */
   multibootGroups?: boolean;
   /** Each page of rows as it arrives, so the page's handlers know the rows they act on. */
