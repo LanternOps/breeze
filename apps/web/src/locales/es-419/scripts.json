@@ -717,7 +717,10 @@
       "selectedOutside_one": "{{count}} dispositivo seleccionado está fuera de los filtros. Sigue seleccionado y el script se ejecutará en él.",
       "selectedOutside_other": "{{count}} dispositivos seleccionados están fuera de los filtros. Siguen seleccionados y el script se ejecutará en ellos.",
       "listChanged": "Los dispositivos que coinciden cambiaron mientras se cargaban. Inténtalo de nuevo.",
-      "tooLarge": "Este filtro tiene demasiadas condiciones o grupos anidados para aplicarse aquí. Quita algunos."
+      "tooLarge": "Este filtro tiene demasiadas condiciones o grupos anidados para aplicarse aquí. Quita algunos.",
+      "removedOutside_one": "Se quitó de la selección {{count}} dispositivo que estaba fuera de los filtros.",
+      "removedOutside_other": "Se quitaron de la selección {{count}} dispositivos que estaban fuera de los filtros.",
+      "tooManyConditions": "Filtros avanzados admite aquí un máximo de {{left}} condiciones. Un filtro tiene como máximo {{max}}, y la búsqueda, el estado y el sistema operativo usan las demás. Quita algunas condiciones."
     },
     "matchCount": "coincidencia {{count}}",
     "empty": {
@@ -820,7 +823,8 @@
         "partnerGroupNeedsAllOrgs": "Para ejecutar un script en un grupo de dispositivos de todo el socio necesita acceso a todas las organizaciones del socio.",
         "partnerGroupNotForThisRun": "Los grupos de dispositivos de todo el socio no se pueden usar en esta ejecución."
       }
-    }
+    },
+    "overDeviceCap": "Hay {{count}} dispositivos seleccionados, por encima del límite de {{max}} por ejecución. Quita algunos dispositivos o divide la ejecución."
   },
   "secretParameters": {
     "requiresSystemContext": "Este script usa variables secretas, que solo se entregan en ejecuciones con contexto de sistema y sin sesión de destino. Con \"Usuario registrado\", o al elegir una sesión específica, los dispositivos fallarán con \"no ejecutado\"."

@@ -717,7 +717,10 @@
       "selectedOutside_one": "{{count}} seçili cihaz filtrelerin dışında. Seçili kalır ve komut dosyası bu cihazda çalıştırılır.",
       "selectedOutside_other": "{{count}} seçili cihaz filtrelerin dışında. Seçili kalırlar ve komut dosyası bu cihazlarda çalıştırılır.",
       "listChanged": "Eşleşen cihazlar yüklenirken değişti. Yeniden deneyin.",
-      "tooLarge": "Bu filtrede burada uygulanamayacak kadar çok koşul veya iç içe grup var. Bazılarını kaldırın."
+      "tooLarge": "Bu filtrede burada uygulanamayacak kadar çok koşul veya iç içe grup var. Bazılarını kaldırın.",
+      "removedOutside_one": "Filtrelerin dışındaki {{count}} seçili cihaz seçimden kaldırıldı.",
+      "removedOutside_other": "Filtrelerin dışındaki {{count}} seçili cihaz seçimden kaldırıldı.",
+      "tooManyConditions": "Gelişmiş Filtreler burada en fazla {{left}} koşul içerebilir. Bir filtrede en fazla {{max}} koşul olur; kalanını arama, durum ve işletim sistemi kullanır. Bazı koşulları kaldırın."
     },
     "matchCount": "{{count}} eşleşmesi",
     "empty": {
@@ -820,7 +823,8 @@
         "partnerGroupNeedsAllOrgs": "İş ortağı çapındaki bir cihaz grubunda komut dosyası çalıştırmak için iş ortağının tüm kuruluşlarına erişiminiz olmalıdır.",
         "partnerGroupNotForThisRun": "İş ortağı çapındaki cihaz grupları bu çalıştırmada kullanılamaz."
       }
-    }
+    },
+    "overDeviceCap": "{{count}} cihaz seçildi; bu, çalıştırma başına {{max}} sınırını aşıyor. Bazı cihazların seçimini kaldırın veya çalıştırmayı bölün."
   },
   "secretParameters": {
     "requiresSystemContext": "Bu komut dosyası gizli değişkenler kullanır; bunlar yalnızca hedef oturum seçilmeyen, sistem bağlamındaki çalıştırmalara iletilir. \"Oturum açmış kullanıcı\" seçiliyken veya belirli bir oturum hedeflendiğinde cihazlar \"çalıştırılmadı\" hatasıyla başarısız olur."
