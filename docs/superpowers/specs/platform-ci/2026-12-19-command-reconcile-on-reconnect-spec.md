@@ -188,7 +188,8 @@ the agent does not advertise the capability and behaves as today.
 
 ### 4.2 When the record is written
 
-The order for every journalable command (the `journalable` rule of §2.2, unchanged). Every intake
+The order for every journalable command (the `journalable` rule of §2.2, narrowed to the 36-character
+form of a UUID, the only one the server sends and the store takes). Every intake
 path goes through one store lock: the WebSocket path in `HandleCommand`, the heartbeat path before
 `dispatchPolledCommand`, and the lifecycle commands that bypass the pool on both paths
 (`heartbeat.go:6671-6677`, verified). The lookup and the append in steps 1 and 2 happen under that
@@ -212,7 +213,19 @@ lock, so two deliveries of one id on two transports cannot both find it absent.
 6. **The server acknowledges** (`ack` frame, or HTTP 200 on the REST submit): append `acked`, delete
    the result file.
 
-The in-memory dedupe map stays as a fast path. For journalable types the store is authoritative.
+For journalable types the store is authoritative. The in-memory dedupe stays for what the store cannot
+know: an id it dropped in a rotation, and a command it could not record (§4.4). In one process an id is let
+through once, or refused, and never both; that holds for a re-send too. A command whose result is still
+stored never runs either, and is listed as `finished` at the next start if the store does not have it.
+
+The in-flight journal file (§2.2) is still written while a command runs, beside the `accepted` line. A
+start that cannot open the store reports interrupted commands from it, and so does an older release after
+a downgrade.
+
+No step waits for the disk without a bound: a store that has not answered within 10 seconds counts as one
+that cannot write, and is not asked again until it has answered. In steps 5 and 6 the agent then goes on,
+because the stored result alone decides after a restart.
+
 Ephemeral types and the three desktop types that bypass dedupe (§2.1) never touch the store.
 
 **Cost.** One `fsync` at acceptance and two at completion per server-tracked command. Commands are
@@ -228,7 +241,8 @@ those gaps, and none of them uses a clock.
 **Sessions and lineage.** Each time a process opens a store, at startup or after a rotation, it
 creates a random **session id** and appends it to the store's lineage (`fsync`) before it connects.
 The agent sends its session id as a request header on the WebSocket upgrade and on every heartbeat
-request, so the server knows it from the first frame of a connection. Old servers ignore the header.
+request, so the server knows it from the first frame of a connection. Old servers ignore the header. An
+agent that cannot record what arrives (no store, a store in use by another process, or §4.4) sends none.
 
 **Delivery records on the server.** Every time the server hands a command to an agent, it records the
 receiving session id under the command: on the socket owner when the frame is written (beside the
@@ -273,8 +287,8 @@ meet. Such rows end as today (decision 12).
 |---|---|
 | Missing store (first start, or deleted) | Create a new one with a new `storeId` and a lineage holding only the new session. Import any old outbox and journal entries. Commands handed to earlier sessions fail rule 2 of §4.3. |
 | Unreadable end of the newest log (a torn last line) | Keep the lines that can be read, for local dedupe, but give the store a new `storeId` and a lineage holding only the new session. Everything handed to earlier sessions fails rule 2. Reason: a torn write is not distinguishable from damage to durable lines (a zero-filled tail, a flipped newline, a flipped bit in the last line), and that damage can take several accepted commands with it. The unreadable end stays in the old log until the new identity is on disk. |
-| Checksum fails elsewhere, unreadable header, or `agentId` differs | Move the directory aside as `commands.damaged-<time>` for diagnosis, salvage the valid result files for replay, start a new store. Everything outstanding fails rule 2. |
-| Cannot write or `fsync` the acceptance (disk full, I/O error) | Delete the `reserve` file and retry once, so that cleanup commands can still be accepted on a full disk. If that fails too, do not run the command: answer it failed with `acceptance_not_recorded`. Running it without a durable record could let a later crash restore a store that does not list it, and the agent would then answer `never_accepted` for a command it ran. The reserve file is recreated when space allows. |
+| Checksum fails elsewhere, unreadable header, or `agentId` differs | Move the directory aside as `commands.damaged-<time>` for diagnosis, salvage the valid result files for replay, start a new store. Everything outstanding fails rule 2. Results of another `agentId` are not replayed: each result file names its agent, and those of an earlier enrolment are set aside. |
+| Cannot write or `fsync` the acceptance (disk full, I/O error) | Delete the `reserve` file and retry once, so that cleanup commands can still be accepted on a full disk. If that fails too, do not run the command: answer it failed with `acceptance_not_recorded`. Running it without a durable record could let a later crash restore a store that does not list it, and the agent would then answer `never_accepted` for a command it ran. The reserve file is recreated when space allows. From then on the agent names no session (§4.3) and reconnects, so that what arrives next is an unknown delivery, which rule 1 never believes. Such a command needs no record: it runs, once per process, as on an agent without a store. The session is named again once the store has recorded a command at least a minute after its last failure. |
 | Cannot write a result file | Deliver the result directly. If that also fails, keep the `accepted` line, so the next start reports the command interrupted (today's journal rule, §2.2). |
 | Cannot append `disowned` | Answer `indeterminate` for that id. |
 | A rotation while the process runs (a line cap, §4.5) | The new store gets a new session id; the agent reconnects so the server sees it. Commands handed to the old session fail rule 2. |

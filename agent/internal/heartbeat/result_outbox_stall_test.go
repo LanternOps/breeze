@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -64,6 +65,8 @@ func (f *fakeAPI) write(t *testing.T, frame map[string]any) {
 
 const probeType = "test_probe_cmd"
 
+var probes atomic.Int32
+
 // probeReadPump sends a command and reports whether the agent ran it in time.
 // The id is not a UUID, so running it touches no disk.
 func probeReadPump(t *testing.T, api *fakeAPI) bool {
@@ -73,7 +76,7 @@ func probeReadPump(t *testing.T, api *fakeAPI) bool {
 		ran <- struct{}{}
 		return completed()
 	}
-	api.write(t, map[string]any{"id": "probe-1", "type": probeType})
+	api.write(t, map[string]any{"id": fmt.Sprintf("probe-%d", probes.Add(1)), "type": probeType})
 	select {
 	case <-ran:
 		return true

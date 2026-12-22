@@ -220,7 +220,6 @@ func TestResultIsStoredBeforeAnyHandOff(t *testing.T) {
 
 	// The same for a command from a heartbeat response.
 	ackOnSocket(h.resultOutbox, testUUID(1))
-	delete(h.seenCommands, testUUID(1))
 	h.processCommand(Command{ID: testUUID(1), Type: deliveryTestType})
 	if !<-stored {
 		t.Fatal("a polled command's REST submit went out before the result was stored")
@@ -649,13 +648,24 @@ func copyOfThisTestBinary(t *testing.T) string {
 	return path
 }
 
-// crashAt runs the helper to the named point, kills it there without any
-// chance to clean up, and reopens what it left on disk as the next agent
-// process does. ready reports that the point is reached.
+// crashAt runs the helper to the named point, kills it there and reopens what it
+// left on disk as the next agent process does.
 func crashAt(t *testing.T, scenario, url string, ready func(dir string) bool) crashSite {
 	t.Helper()
+	dir := killHelperAt(t, "TestOutboxCrashHelper", scenario, url, ready)
+	o := newResultOutbox(filepath.Join(dir, "outbox"))
+	newCommandJournal(commandJournalDir(o.dir)).Recover(o)
+	return crashSite{dir: dir, outbox: o}
+}
+
+// killHelperAt runs the test named helper in a process of its own to the point
+// scenario names, and kills it there without any chance to clean up. ready
+// reports that the point is reached; nil waits for a file "ready". It returns the
+// directory the helper worked in.
+func killHelperAt(t *testing.T, helper, scenario, url string, ready func(dir string) bool) string {
+	t.Helper()
 	dir := t.TempDir()
-	child := exec.Command(copyOfThisTestBinary(t), "-test.run=^TestOutboxCrashHelper$")
+	child := exec.Command(copyOfThisTestBinary(t), "-test.run=^"+helper+"$")
 	child.Env = append(os.Environ(), crashScenarioEnv+"="+scenario, crashRootEnv+"="+dir, crashURLEnv+"="+url)
 	var output bytes.Buffer
 	child.Stdout, child.Stderr = &output, &output
@@ -688,10 +698,7 @@ func crashAt(t *testing.T, scenario, url string, ready func(dir string) bool) cr
 		t.Fatal(err)
 	}
 	<-exited
-
-	o := newResultOutbox(filepath.Join(dir, "outbox"))
-	newCommandJournal(commandJournalDir(o.dir)).Recover(o)
-	return crashSite{dir: dir, outbox: o}
+	return dir
 }
 
 func (c crashSite) executions(t *testing.T) int {

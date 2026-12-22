@@ -186,7 +186,7 @@ func TestSetWebSocketClient_HandOffClearsOnlyTheExecutingDelivery(t *testing.T) 
 	// An execution still running (journaled, past dedupe, not yet returned).
 	const runningID = "0c6e9a3e-6a3f-4d7e-9a43-1b2f3c4d5e71"
 	running := Command{ID: runningID, Type: tools.CmdInstallPatches}
-	h.markCommandSeen(runningID)
+	h.handled.add(runningID)
 	h.commandJournal.Begin(running)
 
 	dup := h.HandleCommand(websocket.Command{ID: runningID, Type: tools.CmdInstallPatches})

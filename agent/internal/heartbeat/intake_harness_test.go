@@ -1,0 +1,263 @@
+package heartbeat
+
+import (
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/breeze-rmm/agent/internal/cmdstore"
+	"github.com/breeze-rmm/agent/internal/remote/tools"
+	"github.com/breeze-rmm/agent/internal/websocket"
+	"github.com/breeze-rmm/agent/internal/workerpool"
+)
+
+const intakeAgent = "agent-1"
+
+// hookedStore is a real command store whose calls a test can delay, fail, or
+// stop the process at.
+type hookedStore struct {
+	*cmdstore.Store
+
+	mu sync.Mutex
+	// before runs before a call reaches the store. An error takes its place.
+	before func(call, id string) error
+	// after runs when the store has returned, before the caller hears of it.
+	after func(call, id string)
+}
+
+func (s *hookedStore) hook(before func(call, id string) error, after func(call, id string)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.before, s.after = before, after
+}
+
+func (s *hookedStore) around(call, id string, run func()) error {
+	s.mu.Lock()
+	before, after := s.before, s.after
+	s.mu.Unlock()
+	if before != nil {
+		if err := before(call, id); err != nil {
+			return err
+		}
+	}
+	run()
+	if after != nil {
+		after(call, id)
+	}
+	return nil
+}
+
+func (s *hookedStore) Intake(id, typ, redeliveryOf string) (d cmdstore.IntakeDecision, identity cmdstore.Identity, err error) {
+	if hooked := s.around("Intake", id, func() { d, identity, err = s.Store.Intake(id, typ, redeliveryOf) }); hooked != nil {
+		return cmdstore.NotDurable, s.Identity(), hooked
+	}
+	return d, identity, err
+}
+
+func (s *hookedStore) Finish(id string) (identity cmdstore.Identity, err error) {
+	if hooked := s.around("Finish", id, func() { identity, err = s.Store.Finish(id) }); hooked != nil {
+		return s.Identity(), hooked
+	}
+	return identity, err
+}
+
+func (s *hookedStore) Acked(id string) (err error) {
+	if hooked := s.around("Acked", id, func() { err = s.Store.Acked(id) }); hooked != nil {
+		return hooked
+	}
+	return err
+}
+
+// executions counts how often each command ran.
+type executions struct {
+	mu   sync.Mutex
+	runs map[string]int
+}
+
+func (e *executions) of(id string) int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.runs[id]
+}
+
+func (e *executions) add(id string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.runs == nil {
+		e.runs = map[string]int{}
+	}
+	e.runs[id]++
+}
+
+// countRuns has commands of deliveryTestType counted in runs, and run by run if
+// there is one.
+func countRuns(t *testing.T, runs *executions, run ...func(cmd Command) tools.CommandResult) {
+	handlerRegistry[deliveryTestType] = func(_ *Heartbeat, cmd Command) tools.CommandResult {
+		runs.add(cmd.ID)
+		if len(run) > 0 && run[0] != nil {
+			return run[0](cmd)
+		}
+		return completed()
+	}
+	t.Cleanup(func() { delete(handlerRegistry, deliveryTestType) })
+}
+
+// intakeAgentProcess is one agent process with a command store under root.
+type intakeAgentProcess struct {
+	*Heartbeat
+	store *hookedStore
+	runs  *executions
+	root  string
+}
+
+// startIntakeProcess starts the agent on root as the constructor does: outbox,
+// store, import and recovery. Commands of deliveryTestType run run, which may
+// be nil.
+func startIntakeProcess(t *testing.T, url, root string, run func(cmd Command) tools.CommandResult) *intakeAgentProcess {
+	t.Helper()
+	runs := &executions{}
+	countRuns(t, runs, run)
+
+	h := newDeliveryHeartbeat(t, url, filepath.Join(root, resultOutboxDirName), nil)
+	h.resultOutbox = outboxOf(h.resultOutbox.dir, intakeAgent)
+	settleDisk(h.resultOutbox)
+	h.commandJournal = openCommandJournal(h.resultOutbox)
+	if h.commandJournal.store == nil {
+		t.Fatal("no command store")
+	}
+	store := &hookedStore{Store: h.commandJournal.store.store.(*cmdstore.Store)}
+	h.commandJournal.store.store = store
+	h.pool = workerpool.New(1, 64)
+	h.recoverCommands()
+	t.Cleanup(h.commandJournal.CloseStore)
+	return &intakeAgentProcess{Heartbeat: h, store: store, runs: runs, root: root}
+}
+
+// restart is the next process on the same disk.
+func (p *intakeAgentProcess) restart(t *testing.T, url string, run func(cmd Command) tools.CommandResult) *intakeAgentProcess {
+	t.Helper()
+	<-p.commandJournal.cleaner.Flushed()
+	<-p.resultOutbox.cleaner.Flushed()
+	p.commandJournal.CloseStore()
+	return startIntakeProcess(t, url, p.root, run)
+}
+
+func (p *intakeAgentProcess) wantState(t *testing.T, id string, want cmdstore.State) {
+	t.Helper()
+	if e, ok := p.store.Lookup(id); !ok || e.State != want {
+		t.Fatalf("the store has %+v (%v) for %s, want %s", e, ok, id, want)
+	}
+}
+
+func (p *intakeAgentProcess) wantUnlisted(t *testing.T, id string) {
+	t.Helper()
+	if e, ok := p.store.Lookup(id); ok {
+		t.Fatalf("the store lists %s as %+v", id, e)
+	}
+}
+
+func (p *intakeAgentProcess) wantRuns(t *testing.T, id string, want int) {
+	t.Helper()
+	if got := p.runs.of(id); got != want {
+		t.Fatalf("%s ran %d times, want %d", id, got, want)
+	}
+}
+
+// restAPI records what is submitted over REST and answers it with status.
+type restAPI struct {
+	*fakeAPI
+	mu     sync.Mutex
+	bodies map[string][]tools.CommandResult
+}
+
+func newRestAPI(t *testing.T, status int) *restAPI {
+	t.Helper()
+	api := &restAPI{bodies: map[string][]tools.CommandResult{}}
+	api.fakeAPI = newFakeAPI(t, false, func(w http.ResponseWriter, r *http.Request) {
+		var body tools.CommandResult
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		parts := strings.Split(r.URL.Path, "/")
+		api.mu.Lock()
+		id := parts[len(parts)-2]
+		api.bodies[id] = append(api.bodies[id], body)
+		api.mu.Unlock()
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(`{}`))
+	})
+	return api
+}
+
+func (a *restAPI) submitted(id string) []tools.CommandResult {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]tools.CommandResult(nil), a.bodies[id]...)
+}
+
+// path is one of the ways a command reaches the agent.
+type path struct {
+	name string
+	// deliver hands cmd to the agent and returns what the agent sends for it, or
+	// nil if it sends nothing.
+	deliver func(t *testing.T, p *intakeAgentProcess, api *restAPI, cmd Command) *websocket.CommandResult
+}
+
+var intakePaths = []path{
+	{"websocket", func(t *testing.T, p *intakeAgentProcess, _ *restAPI, cmd Command) *websocket.CommandResult {
+		res := p.HandleCommand(websocket.Command{ID: cmd.ID, Type: cmd.Type, Payload: cmd.Payload,
+			RedeliveryOf: cmd.RedeliveryOf, AgentSession: cmd.session})
+		if res.Status == "duplicate" || res.Status == tools.StatusResultHandedOff {
+			return nil // the client drops both
+		}
+		p.onWSResultHandedOff(res)
+		return &res
+	}},
+	{"heartbeat", func(t *testing.T, p *intakeAgentProcess, api *restAPI, cmd Command) *websocket.CommandResult {
+		t.Helper()
+		before := len(api.submitted(cmd.ID))
+		p.takePolled([]Command{cmd})
+		p.drainPool(t)
+		p.answers.Wait()
+		sent := api.submitted(cmd.ID)[before:]
+		switch len(sent) {
+		case 0:
+			return nil
+		case 1:
+			res := toWSCommandResult(cmd.ID, sent[0])
+			return &res
+		}
+		t.Fatalf("%d results for one delivery: %+v", len(sent), sent)
+		return nil
+	}},
+}
+
+// drainPool returns once the pool has run what was submitted so far.
+func (p *intakeAgentProcess) drainPool(t *testing.T) {
+	t.Helper()
+	idle := make(chan struct{})
+	if !p.pool.Submit(func() { close(idle) }) {
+		t.Fatal("the pool is full")
+	}
+	<-idle
+}
+
+// acceptedOnDisk reports whether the store's log on disk lists id as accepted.
+func acceptedOnDisk(t *testing.T, root, id string) bool {
+	t.Helper()
+	logs, _ := filepath.Glob(filepath.Join(root, "commands", "accept-*.log"))
+	for _, path := range logs {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Error(err)
+		}
+		for line := range strings.Lines(string(raw)) {
+			if strings.Contains(line, id) && strings.Contains(line, `"accepted"`) {
+				return true
+			}
+		}
+	}
+	return false
+}

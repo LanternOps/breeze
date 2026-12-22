@@ -31,5 +31,23 @@ func TestMain(m *testing.M) {
 	// the machine's UI language; tests never read the CI host's. Tests that
 	// care set their own (setOSUILocaleForTest).
 	osUILocale = func() string { return "en-US" }
-	os.Exit(m.Run())
+	os.Exit(runWithOwnHome(m))
+}
+
+// runWithOwnHome keeps what a full Heartbeat writes under ~/.breeze (results,
+// the command store) out of the home directory of whoever runs the tests: an
+// agent may live there, and a store that belongs to another agent id is moved
+// aside (#14621).
+func runWithOwnHome(m *testing.M) int {
+	home, err := os.MkdirTemp("", "breeze-heartbeat-test-home-")
+	if err != nil {
+		panic(err)
+	}
+	defer func() { _ = os.RemoveAll(home) }()
+	for _, name := range []string{"HOME", "USERPROFILE"} {
+		if err := os.Setenv(name, home); err != nil {
+			panic(err)
+		}
+	}
+	return m.Run()
 }

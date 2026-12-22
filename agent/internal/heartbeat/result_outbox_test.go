@@ -735,7 +735,7 @@ type previousReleaseOutboxEntry struct {
 
 func TestEnvelopeReadableByPreviousReleaseDecoder(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "outbox")
-	o := newResultOutbox(root)
+	o := outboxOf(root, "agent-1")
 	r := websocket.CommandResult{CommandID: testUUID(1), Status: "failed", ExitCode: 4, Stdout: "out", Stderr: "err",
 		Error: "boom", Result: map[string]any{"a": "b"}}
 	mustPut(t, o, r)
