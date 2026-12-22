@@ -1068,3 +1068,33 @@ describe('SsoProvidersPage per-provider redirect URI', () => {
     expect(await screen.findByTestId('sso-callback-test-result')).toHaveTextContent(/failed/i);
   });
 });
+
+describe('SsoProvidersPage: a provider whose settings were not read', () => {
+  it('opens no form, says so with Retry, and Retry opens the stored values', async () => {
+    fetchWithAuth.mockReset();
+    orgScopeRef.current = ORG_SCOPE;
+    authUserRef.current = {};
+    getJwtClaims.mockReturnValue({ scope: 'partner', partnerId: 'p-1', orgId: null });
+    let failing = true;
+    fetchWithAuth.mockImplementation((url: string) => {
+      if (url === '/sso/providers') return Promise.resolve(jsonRes({ data: [PARTNER_PROVIDER] }));
+      if (url === '/sso/providers/pp-1') {
+        return Promise.resolve(failing
+          ? jsonRes({ error: 'Boom' }, false, 500)
+          : jsonRes({ data: { name: 'Team Login', issuer: 'https://idp.example.com', clientId: 'client-1', hasClientSecret: true } }));
+      }
+      return Promise.resolve(jsonRes({ data: [] }));
+    });
+    render(<SsoProvidersPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    const error = await screen.findByTestId('sso-details-load-error');
+    expect(error).toHaveTextContent('Team Login');
+    expect(error).toHaveTextContent('Boom');
+    expect(screen.queryByRole('button', { name: /save changes/i })).toBeNull();
+
+    failing = false;
+    fireEvent.click(screen.getByTestId('sso-details-load-error-retry'));
+    expect(await screen.findByDisplayValue('client-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('sso-details-load-error')).toBeNull();
+  });
+});
