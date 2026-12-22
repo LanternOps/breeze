@@ -1109,8 +1109,9 @@
           "prefix": "Noch keine Netzwerkprüfungen."
         },
         "emptySite": {
+          "filteredTitle": "Keine Netzwerkprüfungen an diesem Standort entsprechen den übrigen Filtern",
           "hint": "Prüfungen, die für alle Organisationen laufen, haben keinen Standort und sind daher hier nicht aufgeführt.",
-          "title": "Keine Netzwerkprüfungen für diesen Standort"
+          "title": "Keine Netzwerkprüfungen für diesen Standort anzuzeigen"
         },
         "errors": {
           "fetchMonitors": "Monitore konnten nicht abgerufen werden",

@@ -1109,6 +1109,7 @@
           "prefix": "No network checks yet."
         },
         "emptySite": {
+          "filteredTitle": "No network checks at this site match the other filters",
           "hint": "Checks that run for all organizations have no site, so they are not listed here.",
           "title": "No network checks to show at this site"
         },

@@ -1109,6 +1109,7 @@
           "prefix": "Aucune vérification réseau."
         },
         "emptySite": {
+          "filteredTitle": "Aucune vérification réseau de cet emplacement ne correspond aux autres filtres",
           "hint": "Les vérifications exécutées pour toutes les organisations n’ont pas d’emplacement et ne figurent donc pas ici.",
           "title": "Aucune vérification réseau à afficher pour cet emplacement"
         },

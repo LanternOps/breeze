@@ -1109,6 +1109,7 @@
           "prefix": "Nessun controllo di rete."
         },
         "emptySite": {
+          "filteredTitle": "Nessun controllo di rete di questa sede corrisponde agli altri filtri",
           "hint": "I controlli eseguiti per tutte le organizzazioni non hanno una sede, quindi non sono elencati qui.",
           "title": "Nessun controllo di rete da mostrare per questa sede"
         },

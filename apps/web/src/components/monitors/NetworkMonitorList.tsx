@@ -148,9 +148,10 @@ export default function NetworkMonitorList({ assetId, siteId, onClearSite }: Net
       if (seq === readSeq.current) setLoading(false);
     }
   }, [filterAssetId, currentOrgId, siteId, filterType, filterStatus, stableT]);
-  // The delayed refresh after Run check reads the list as it is by then.
+  // A refresh after an action reads the list as it is by then, not as it was when the action started.
   const refetchMonitors = useRef(fetchMonitors);
   refetchMonitors.current = fetchMonitors;
+  const refreshAfterAction = useCallback(() => void refetchMonitors.current(), []);
 
   useEffect(() => {
     fetchMonitors();
@@ -164,7 +165,7 @@ export default function NetworkMonitorList({ assetId, siteId, onClearSite }: Net
         successMessage: t('longTail.monitors.NetworkMonitorList.messages.checkQueued'),
         errorFallback: t('longTail.monitors.NetworkMonitorList.errors.triggerCheck')
       });
-      setTimeout(() => refetchMonitors.current(), 3000);
+      setTimeout(refreshAfterAction, 3000);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('longTail.monitors.NetworkMonitorList.errors.triggerCheck') });
@@ -173,12 +174,15 @@ export default function NetworkMonitorList({ assetId, siteId, onClearSite }: Net
     }
   };
 
+  // With another filter set, the site alone is not why the list is empty.
+  const otherFilters = Boolean(filterType || filterStatus || filterAssetId);
+
   const newCheck = () => void navigateTo(`/alerts/monitors/new#kind=network_check${filterAssetId ? `&assetId=${encodeURIComponent(filterAssetId)}` : ''}`);
 
   return (
     <div className="space-y-4">
       {currentOrgId && !filterAssetId && (
-        <NetworkCheckConversionBanner key={currentOrgId} orgId={currentOrgId} onConverted={fetchMonitors} />
+        <NetworkCheckConversionBanner key={currentOrgId} orgId={currentOrgId} onConverted={refreshAfterAction} />
       )}
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
@@ -273,8 +277,10 @@ export default function NetworkMonitorList({ assetId, siteId, onClearSite }: Net
                       size="sm"
                       variant="plain"
                       testId="network-monitors-site-empty"
-                      title={t('longTail.monitors.NetworkMonitorList.emptySite.title')}
-                      description={t('longTail.monitors.NetworkMonitorList.emptySite.hint')}
+                      title={otherFilters
+                        ? t('longTail.monitors.NetworkMonitorList.emptySite.filteredTitle')
+                        : t('longTail.monitors.NetworkMonitorList.emptySite.title')}
+                      description={otherFilters ? undefined : t('longTail.monitors.NetworkMonitorList.emptySite.hint')}
                       action={onClearSite && (
                         <button type="button" onClick={onClearSite} className="rounded-md border px-3 text-sm font-medium hover:bg-muted">
                           {t('shared.siteScope.remove')}
@@ -380,7 +386,7 @@ export default function NetworkMonitorList({ assetId, siteId, onClearSite }: Net
         <MonitorDetailModal
           monitorId={detailMonitorId}
           onClose={() => setDetailMonitorId(null)}
-          onUpdated={fetchMonitors}
+          onUpdated={refreshAfterAction}
         />
       )}
     </div>

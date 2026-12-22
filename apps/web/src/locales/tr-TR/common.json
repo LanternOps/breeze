@@ -1109,6 +1109,7 @@
           "prefix": "Henüz ağ denetimi yok."
         },
         "emptySite": {
+          "filteredTitle": "Bu sitedeki hiçbir ağ denetimi diğer filtrelerle eşleşmiyor",
           "hint": "Tüm organizasyonlar için çalışan denetimlerin sitesi yoktur, bu nedenle burada listelenmez.",
           "title": "Bu site için gösterilecek ağ denetimi yok"
         },

@@ -129,6 +129,29 @@ describe.each([
     expect(screen.getAllByText(other).length).toBeGreaterThan(0);
   });
 
+  it('a failed read after the chip is removed leaves no rows of the site behind', async () => {
+    open(`${hash}&site=${SITE}`);
+    await screen.findAllByText(mine);
+    wire({ list: () => Promise.resolve(res({}, 500)) });
+    fireEvent.click(screen.getByTestId('site-scope-chip-remove'));
+    expect(await screen.findByText(/Failed to fetch/)).toBeInTheDocument();
+    expect(screen.queryByText(mine)).toBeNull();
+  });
+
+  it('a late failure for the site shows no error over the full list', async () => {
+    open(`${hash}&site=${SITE}`);
+    await screen.findAllByText(mine);
+    let late!: (r: Response) => void;
+    wire({ list: () => new Promise((resolve) => { late = resolve; }) });
+    tab('Refresh');
+    wire();
+    fireEvent.click(screen.getByTestId('site-scope-chip-remove'));
+    await screen.findAllByText(other);
+    await act(async () => late(res({}, 500)));
+    expect(screen.queryByText(/Failed to fetch/)).toBeNull();
+    expect(screen.getAllByText(other).length).toBeGreaterThan(0);
+  });
+
   it('an empty site says so, and offers the way out', async () => {
     wire({ list: () => Promise.resolve(res({ data: [] })) });
     open(`${hash}&site=${SITE}`);

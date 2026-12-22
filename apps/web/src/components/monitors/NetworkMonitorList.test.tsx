@@ -5,7 +5,13 @@ import { fetchWithAuth } from '../../stores/auth';
 import NetworkMonitorList from './NetworkMonitorList';
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('../../stores/orgStore', () => ({ useOrgStore: () => ({ currentOrgId: 'org-1' }) }));
-vi.mock('./NetworkCheckConversionBanner', () => ({ default: () => <div data-testid="conversion-banner" /> }));
+const banner = vi.hoisted(() => ({ onConverted: () => {} }));
+vi.mock('./NetworkCheckConversionBanner', () => ({
+  default: ({ onConverted }: { onConverted: () => void }) => {
+    banner.onConverted = onConverted;
+    return <div data-testid="conversion-banner" />;
+  },
+}));
 const json = (data: unknown) => new Response(JSON.stringify(data));
 const row = (over = {}) => ({ id: 'nm-1', orgId: 'org-1', assetId: null, name: 'Gateway', monitorType: 'icmp_ping', target: '10.0.0.1', config: {}, pollingInterval: 60, timeout: 5, isActive: true, lastChecked: null, lastStatus: 'unknown', lastResponseMs: null, lastError: null, consecutiveFailures: 0, managedByMonitorId: null, retiredAt: null, createdAt: '', updatedAt: '', ...over });
 
@@ -45,5 +51,22 @@ describe('NetworkMonitorList read-only results', () => {
       vi.useRealTimers();
     }
     expect(vi.mocked(fetchWithAuth).mock.calls.map(([url]) => url)).toEqual(['/monitors?orgId=org-1']);
+  });
+  it('a conversion started under the site and finished after it was removed refreshes the full list (#14512)', async () => {
+    vi.mocked(fetchWithAuth).mockImplementation(async () => json({ data: [row()] }));
+    const { rerender } = render(<NetworkMonitorList siteId="site-1" />);
+    await screen.findByText('Gateway');
+    const startedUnderSite = banner.onConverted;
+    await act(async () => { rerender(<NetworkMonitorList />); });
+    vi.mocked(fetchWithAuth).mockClear();
+    await act(async () => startedUnderSite());
+    expect(vi.mocked(fetchWithAuth).mock.calls.map(([url]) => url)).toEqual(['/monitors?orgId=org-1']);
+  });
+  it('under a site, blames the other filters when one is set (#14512)', async () => {
+    vi.mocked(fetchWithAuth).mockImplementation(async () => json({ data: [] }));
+    render(<NetworkMonitorList siteId="site-1" />);
+    expect(await screen.findByTestId('network-monitors-site-empty')).toHaveTextContent('No network checks to show at this site');
+    fireEvent.change(screen.getAllByRole('combobox')[1]!, { target: { value: 'offline' } });
+    expect(await screen.findByText('No network checks at this site match the other filters')).toBeInTheDocument();
   });
 });

@@ -79,7 +79,7 @@ export async function resolveSiteListFilter(
   }
   if (requestedOrgId) {
     const orgResult = resolveOrgIdForAuth(auth, requestedOrgId);
-    if ('error' in orgResult) return orgResult;
+    if ('error' in orgResult) return { error: orgResult.error, status: orgResult.status } as const;
   }
   const [site] = await db
     .select({ id: sites.id, orgId: sites.orgId })
