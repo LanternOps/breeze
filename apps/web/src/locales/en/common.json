@@ -2062,7 +2062,8 @@
         "errors": {
           "loadTemplates": "Failed to load SNMP templates",
           "deleteTemplate": "Failed to delete template",
-          "loadUsage": "The usage of the templates could not be read"
+          "loadUsage": "The usage of the templates could not be read",
+          "templateInUse": "\"{{name}}\" was not deleted: SNMP devices still use it. Choose another template for them first."
         },
         "toasts": {
           "templateDeleted": "Template \"{{name}}\" deleted"

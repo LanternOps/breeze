@@ -2062,7 +2062,8 @@
         "errors": {
           "loadTemplates": "Impossibile caricare i modelli SNMP.",
           "deleteTemplate": "Impossibile eliminare il modello",
-          "loadUsage": "Non è stato possibile leggere l'utilizzo dei modelli"
+          "loadUsage": "Non è stato possibile leggere l'utilizzo dei modelli",
+          "templateInUse": "\"{{name}}\" non è stato eliminato: alcuni dispositivi SNMP lo usano ancora. Scegli prima un altro modello per questi dispositivi."
         },
         "toasts": {
           "templateDeleted": "Modello \"{{name}}\" eliminato"

@@ -2062,7 +2062,8 @@
         "errors": {
           "loadTemplates": "SNMP şablonları yüklenemedi",
           "deleteTemplate": "Şablon silinemedi",
-          "loadUsage": "Şablonların kullanımı okunamadı"
+          "loadUsage": "Şablonların kullanımı okunamadı",
+          "templateInUse": "\"{{name}}\" silinmedi: SNMP cihazları hâlâ bunu kullanıyor. Önce onlar için başka bir şablon seçin."
         },
         "toasts": {
           "templateDeleted": "\"{{name}}\" şablonu silindi"

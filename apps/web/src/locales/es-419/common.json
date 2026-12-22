@@ -2062,7 +2062,8 @@
         "errors": {
           "loadTemplates": "No se pudieron cargar las plantillas SNMP",
           "deleteTemplate": "No se pudo eliminar la plantilla",
-          "loadUsage": "No se pudo leer el uso de las plantillas"
+          "loadUsage": "No se pudo leer el uso de las plantillas",
+          "templateInUse": "«{{name}}» no se eliminó: todavía la usan dispositivos SNMP. Elija antes otra plantilla para ellos."
         },
         "toasts": {
           "templateDeleted": "Plantilla \"{{name}}\" eliminada"

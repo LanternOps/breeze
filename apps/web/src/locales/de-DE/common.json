@@ -2062,7 +2062,8 @@
         "errors": {
           "loadTemplates": "Das Laden von SNMP Vorlagen ist fehlgeschlagen",
           "deleteTemplate": "Vorlage konnte nicht gelöscht werden",
-          "loadUsage": "Die Verwendung der Vorlagen konnte nicht gelesen werden"
+          "loadUsage": "Die Verwendung der Vorlagen konnte nicht gelesen werden",
+          "templateInUse": "„{{name}}“ wurde nicht gelöscht: SNMP-Geräte verwenden die Vorlage noch. Wählen Sie zuerst eine andere Vorlage für diese Geräte."
         },
         "toasts": {
           "templateDeleted": "Vorlage „{{name}}“ gelöscht"

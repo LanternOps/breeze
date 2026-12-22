@@ -173,6 +173,12 @@ export default function SNMPTemplateList({
       const response = await fetchWithAuth(`/snmp/templates/${deleteTarget.id}`, { method: 'DELETE' });
       if (!response.ok) {
         const payload = await response.json().catch(() => ({}));
+        if (asRecord(payload)?.code === 'TEMPLATE_IN_USE') {
+          // The usage in the list was old, or a device was added since.
+          await fetchTemplates();
+          setError(t('longTail.snmp.SNMPTemplateList.errors.templateInUse', { name: deleteTarget.name }));
+          return;
+        }
         const apiError = asRecord(payload)?.error;
         throw new Error(typeof apiError === 'string' ? apiError : t('longTail.snmp.SNMPTemplateList.errors.deleteTemplate'));
       }

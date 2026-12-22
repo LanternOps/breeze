@@ -2062,7 +2062,8 @@
         "errors": {
           "loadTemplates": "Falha ao carregar modelos SNMP",
           "deleteTemplate": "Falha ao excluir modelo",
-          "loadUsage": "Não foi possível ler o uso dos modelos"
+          "loadUsage": "Não foi possível ler o uso dos modelos",
+          "templateInUse": "\"{{name}}\" não foi excluído: dispositivos SNMP ainda o usam. Escolha primeiro outro modelo para eles."
         },
         "toasts": {
           "templateDeleted": "Modelo \"{{name}}\" excluído"

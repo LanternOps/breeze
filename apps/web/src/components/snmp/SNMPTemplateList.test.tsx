@@ -162,6 +162,26 @@ describe('SNMPTemplateList — reads that failed', () => {
     expect(customRow().getByRole('button', { name: 'Edit' })).toBeEnabled();
   });
 
+  it('a delete refused because the template is in use says so, and reads the usage again', async () => {
+    let refused = false;
+    const usage = (deviceCount: number) => ({ data: { templateUsage: [{ templateId: 'tpl-2', deviceCount }] } });
+    fetchWithAuthMock.mockImplementation(async (input, init) => {
+      if (init?.method === 'DELETE') {
+        refused = true;
+        return makeJsonResponse({ error: 'raw text', code: 'TEMPLATE_IN_USE' }, false, 409);
+      }
+      return makeJsonResponse(String(input).startsWith('/snmp/dashboard') ? usage(refused ? 3 : 0) : TEMPLATES);
+    });
+    render(<SNMPTemplateList />);
+    await screen.findAllByText('Edge Custom');
+    expect(customRow().getByText('0')).toBeInTheDocument();
+    fireEvent.click(customRow().getByRole('button', { name: 'Delete' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete Template' }));
+    expect(await screen.findByText(/"Edge Custom" was not deleted: SNMP devices still use it/)).toBeInTheDocument();
+    expect(screen.queryByText('raw text')).toBeNull();
+    expect(customRow().getByText('3')).toBeInTheDocument();
+  });
+
   it('Retry reads the usage again, and gives the number and the delete back', async () => {
     wire(ok(TEMPLATES), fails());
     render(<SNMPTemplateList />);
