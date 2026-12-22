@@ -83,6 +83,10 @@
     "deleteHasHistory": "Este fluxo foi ativado ou movido de um job, então não pode mais ser excluído. Desative-o em vez disso.",
     "deleteHasHistoryLink": "Abrir o job"
   },
+  "flowRecord": {
+    "object": "fluxo",
+    "slug": "Identificador"
+  },
   "step": {
     "tool": "Ferramenta",
     "tier": "Nível {{tier}}",

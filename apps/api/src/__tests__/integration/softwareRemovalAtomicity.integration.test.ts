@@ -2,7 +2,7 @@ import './setup';
 
 import { randomUUID } from 'node:crypto';
 import { eq, inArray, sql } from 'drizzle-orm';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
   pushes: [] as Array<{ agentId: string; commandId: string; committed: boolean }>,
@@ -25,6 +25,8 @@ vi.mock('postgres', async (importOriginal) => {
   Object.assign(wrapped, original);
   return { ...actual, default: wrapped };
 });
+vi.mock('../../db', async (importOriginal) =>
+  (await import('./softwareRemovalPushes.fixtures')).trackPushes(await importOriginal()));
 vi.mock('../../services/agentCommandRelay', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../services/agentCommandRelay')>()),
   dispatchCommandToAgent: async (agentId: string, frame: { id: string }) => {
@@ -61,6 +63,7 @@ import { createRemovalRuns, type QueueFn } from '../../services/softwareRemoval/
 import { createOrganization, createSite } from './db-utils';
 import { getTestDb } from './setup';
 import { call, commandsOf, compliance, names, ok, openWindow, seed, sources, type Seed } from './softwareRemovalHeld.fixtures';
+import { forgetPushes, pushesSettled } from './softwareRemovalPushes.fixtures';
 
 /** What a removal does to other transactions, to the agent and to later passes (#14841, second review). */
 
@@ -72,6 +75,13 @@ beforeEach(() => {
   h.uninstallTargets.length = 0;
   h.committed = async (id) => (await getTestDb().select({ id: deviceCommands.id }).from(deviceCommands).where(eq(deviceCommands.id, id))).length === 1;
 });
+
+// A removal answers before its push. Wait for it, so it does not arrive in the
+// next test, whose reset has already deleted the rows it is about.
+afterEach(pushesSettled);
+
+/** The pushes to these devices: one that another test caused is not this test's to judge. */
+const pushesTo = (...targets: Array<{ agentId: string }>) => h.pushes.filter((p) => targets.some((d) => d.agentId === p.agentId));
 
 /** The service call behind the route, for `title`, in the caller's context. */
 const createRuns = (f: Seed, deviceIds: string[], over: { title?: string; queue?: QueueFn } = {}) => createRemovalRuns({
@@ -104,9 +114,9 @@ describe('a removal pushes only what it committed', () => {
     await openWindow(f.orgId, 'organization', f.orgId);
     const result = await ok<SoftwareRemovalRunResult>(await call(f.env, '/remove', { ...names(f), deviceIds: [held.id, plain.id] }));
     expect(result.runs[0]).toMatchObject({ queued: 2, replaced: 1 });
-    await expect.poll(() => h.pushes.length, { timeout: 5000 }).toBe(2);
-    expect(h.pushes.map((p) => p.agentId).sort()).toEqual([held.agentId, plain.agentId].sort());
-    expect(h.pushes.map((p) => p.committed)).toEqual([true, true]);
+    await expect.poll(() => pushesTo(held, plain).length, { timeout: 5000 }).toBe(2);
+    expect(pushesTo(held, plain).map((p) => p.agentId).sort()).toEqual([held.agentId, plain.agentId].sort());
+    expect(pushesTo(held, plain).map((p) => p.committed)).toEqual([true, true]);
   });
 
   it('a rollback leaves nothing pushed, nothing queued and the held uninstall in place', async () => {
@@ -118,8 +128,9 @@ describe('a removal pushes only what it committed', () => {
       expect(await createRuns(f, [held.id, plain.id])).toMatchObject({ ok: true, runs: [{ queued: 2, replaced: 1 }] });
       throw new Error('rolled back');
     })).rejects.toThrow('rolled back');
+    forgetPushes();
     await wait(500);
-    expect(h.pushes).toEqual([]);
+    expect(pushesTo(held, plain)).toEqual([]);
     expect(await commandsOf(plain.id)).toEqual([]);
     expect((await commandsOf(held.id)).map((c) => [c.id, c.status])).toEqual([[automatic.commandId, 'pending']]);
   });
@@ -244,7 +255,8 @@ describe('a push that is refused after the commit', () => {
     const target = async () => (await getTestDb().select().from(softwareRemovalRunTargets).where(eq(softwareRemovalRunTargets.runId, runId)))[0]!;
     await expect.poll(async () => (await target()).status, { timeout: 5000 }).toBe('cancelled');
     expect((await getTestDb().select().from(softwareRemovalRuns).where(eq(softwareRemovalRuns.id, runId)))[0]).toMatchObject({ status: 'completed', devicesCancelled: 1 });
-    expect(h.pushes).toEqual([]);
+    await pushesSettled();
+    expect(pushesTo(d)).toEqual([]);
     expect((await commandsOf(d.id)).map((c) => c.status)).toEqual(['cancelled', 'cancelled']);
     expect(await compliance(held.complianceId)).toMatchObject({ remediationStatus: 'none', uninstallRemediationAttempts: 0 });
   });

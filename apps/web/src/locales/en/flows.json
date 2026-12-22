@@ -83,6 +83,10 @@
     "deleteHasHistory": "This flow has been enabled or moved from a job, so it can no longer be deleted. Disable it instead.",
     "deleteHasHistoryLink": "Open the job"
   },
+  "flowRecord": {
+    "object": "flow",
+    "slug": "Slug"
+  },
   "step": {
     "tool": "Tool",
     "tier": "Tier {{tier}}",
