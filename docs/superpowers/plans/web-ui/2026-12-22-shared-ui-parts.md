@@ -1,3 +1,7 @@
+---
+tracking_issue: LanternOps/breeze#14884
+---
+
 # Shared State Parts, Filter Bar and Record Layout — Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: use superpowers:subagent-driven-development (recommended) or
@@ -69,8 +73,6 @@ interface FilterBarState {
   setFilter(next: FilterConditionGroup | null): void;
   search: string;
   setSearch(next: string): void;
-  groupIds: string[];                              // OD-P1
-  setGroupIds(next: string[]): void;               // OD-P1
   clearFilters(): void;
   unreadable: boolean;                             // K1: the hash holds a filter that cannot be decoded
 }
@@ -281,13 +283,12 @@ tests. Change `components/shared/list/ListStates.tsx`, `devices/list/deviceColum
 2. **Loading.** Red, `LoadingState.test.tsx`: `draws nothing for the first 300 ms`; `draws rows in the given
    columns`; `draws the record, cards and block shapes`; `has role status and a label`. Move `useDelayedFlag`
    (`ListStates.tsx:30-41`) and `ListSkeleton` (`:43-68`) here. Lists draw the skeleton at once today, so these tests
-   change on purpose to wait for it: `ListStates.test.tsx:25-29` and the first-load cases in `ObjectList.test.tsx`. `InlineSpinner.test.tsx`: `keeps the label for
-   screen readers`.
+   change on purpose to wait for it: `ListStates.test.tsx:25-29` and the first-load cases in `ObjectList.test.tsx`.
 3. **Error, not found, no match.** Red, one test file each: `offers Retry only when onRetry is given`; `uses the
    timeout copy for kind timeout`; `has role alert`; `names the object and links to its home list`; `offers Clear
    filters and never the create action`.
-4. **Partial failure and feature off.** Red: `names each failed section in one status notice`; `retries`; `links to
-   where the feature is switched on`; `shows the upgrade link for a plan`. See OD-P2.
+4. **Not in this wave (OD-P2):** `FeatureOffState`, `PartialFailureNotice` and `InlineSpinner`. The first page that
+   needs one builds it in `shared/states/`, with its tests.
 5. **Missing value.** Red, `MissingValue.test.tsx`: `draws one em dash with "Not reported" for screen readers`;
    `writes the words in a filterable column`; `writes Unknown and None as words`. Replace `dash(t)`
    (`deviceColumnCells.tsx:63-72`) at all of its call sites; they are all in that file. The device list tests stay
@@ -373,7 +374,7 @@ group, preview footer). Change `devices/list/DeviceListView.tsx`, `devices/Filte
    by product code (`DeviceFilterToolbar.tsx:25`). Move both; delete the component and its `/` and Ctrl+S shortcuts.
    Repoint the tests that import them: `filters/softwareVersion`, `devices/filterDefaultValue`,
    `devices/pageFilterFieldLabels`, `devices/FilterChipBar` and `devices/FilterChipBar.notApplied`.
-6. **Advanced** stays the inline panel on device lists until OD-P3 is ruled.
+6. **Advanced** stays the inline panel on device lists from `sm` up and opens in the drawer below it (OD-P3).
 
 **Run.** `npx vitest run src/components/devices/DeviceFilter src/components/devices/Filter src/components/devices/filterDefault src/components/devices/pageFilter src/components/filters src/components/devices/list src/components/devices/DevicesPage src/components/patches src/components/security src/components/onedrive src/components/remote/RemoteDeviceLauncher`
 
@@ -470,7 +471,8 @@ Conditions: `type`, `priority`, `category`, `assignee`, `imported`, `wantsPerson
 `waitingForTechnician`, each sent as today's parameter (`routes/tickets/tickets.ts:381-394`,
 `packages/shared/src/validators/tickets.ts:297-329`). `sort`, `site`, `comment` and `merged` stay keys of their
 own: `merged` *adds* rows, so it is a toggle in the bar's `end` slot. No device fields and no Groups, because the
-endpoint has no device filter (§6). The queue tab stays as it is (OD-P4).
+endpoint has no device filter (§6). The queue tab goes into the hash as `queue=<tab>`
+(OD-P4): a hash without it behaves as today, and a reload or a shared link shows the same tab.
 
 1. **Query translation.** Red, `ticketFilterQuery.test.ts`: `sends each field as its parameter`; `refuses a second
    value where the endpoint takes one`; `on Mine and Unassigned an assignee condition is not offered, and a link
@@ -481,8 +483,8 @@ endpoint has no device filter (§6). The queue tab stays as it is (OD-P4).
 3. **Old links.** One test per row below.
 4. **Sidebar highlight.** Red, `Sidebar.tickettypes.test.tsx`: `lights Incidents for #type=incident and for the
    filter it becomes`; `lights Tickets when the filter names no single type`. `ticketTypeFromHash`
-   (`ticketType.ts:38`) reads both. The four nav hrefs move to the new key through one `ticketTypeHref(type)` (A2); see
-   OD-P9.
+   (`ticketType.ts:38`) reads both. The four nav hrefs stay as they are (OD-P9); the page translates
+   the short form.
 5. **Mount the bar.** Red, `TicketsPage.test.tsx`: `priority, category, assignee and search survive a reload`;
    `assignee is absent when the user list is refused`; `a filter change clears the bulk selection` (`:537-541`);
    `Clear keeps the site, the sort and the open ticket`. Not drawn on the review tab.
@@ -767,7 +769,8 @@ and S7 in a browser and update the "today" column. The release notes are the lin
 
 ## Open decisions
 
-Until each is ruled, the wave builds what "Now" says.
+**Ruled on 2026-12-22, as recommended:** P1 A, P2 A, P3 A, P4 B, P5 A, P6 A, P7 A, P8 A, P9 B. Where a "Now" line below
+differs, the ruling holds. The text is kept as the record of the options.
 
 **OD-P1. `groupIds` in the bar's state.** The interface has `groupIds` and `setGroupIds`. On device lists a group is
 already a `groupId` condition in the filter, and Alerts will do the same, so no wave would read them.

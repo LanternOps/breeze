@@ -1,3 +1,7 @@
+---
+tracking_issue: LanternOps/breeze#14905
+---
+
 # UI Coherence Review of Existing Pages — Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: use superpowers:subagent-driven-development (recommended) or
@@ -218,7 +222,7 @@ from the tables below at `todo`.
    It prints nothing when every page is listed exactly once. It printed nothing when this was written. Give a new page
    to one area, by its place in the sidebar.
 2. Write the files. Confirm each page's **type**; the types below are inferred from the component's name and use.
-3. Open one checklist issue per area, empty, and put its number in the area's README.
+3. Leave the checklist issue number empty in each area's README (OD-R4). The orchestrator opens the issues.
 
 **Done when** the command is silent against the new inventories. **Size** S, sonnet. **Person:** registers the
 feature with one wave per area (D8), and approves the issues before they are opened.
@@ -586,6 +590,11 @@ area's fix PR, its scenarios are run again.
   route list.
 
 ## Open decisions
+
+**Ruled on 2026-12-22:** R1 A, R2 B, R3 A, R5 A as recommended. **R4 is B for cloud reviewers:** they may not read or
+write issues, so they list the findings in the pull request, grouped by where each belongs, and the orchestrator files
+them after the merge and puts the numbers in. For the same reason R0 opens no issues. The text below is kept as the
+record of the options.
 
 **OD-R1. One file per page, or per component?** Several routes mount one component: a new and an edit form, two tabs
 of one page.
