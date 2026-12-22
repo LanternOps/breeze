@@ -57,11 +57,16 @@ export const canvasImageCodec: ImageCodec = {
   async decodeToRgba(bytes, format) {
     const blob = new Blob([bytes as BlobPart], { type: `image/${format}` });
     const bitmap = await loadBitmap(blob);
-    const ctx = canvas2d(bitmap.width, bitmap.height);
-    ctx.drawImage(bitmap, 0, 0);
-    if ('close' in bitmap && typeof bitmap.close === 'function') bitmap.close();
-    const data = ctx.getImageData(0, 0, bitmap.width, bitmap.height);
-    return { rgba: new Uint8Array(data.data.buffer), width: data.width, height: data.height };
+    try {
+      // Read before close(): a closed ImageBitmap reports 0x0 (#14988).
+      const { width, height } = bitmap;
+      const ctx = canvas2d(width, height);
+      ctx.drawImage(bitmap, 0, 0);
+      const data = ctx.getImageData(0, 0, width, height);
+      return { rgba: new Uint8Array(data.data.buffer), width: data.width, height: data.height };
+    } finally {
+      if ('close' in bitmap && typeof bitmap.close === 'function') bitmap.close();
+    }
   },
 };
 
