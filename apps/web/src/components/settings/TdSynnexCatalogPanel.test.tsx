@@ -187,6 +187,9 @@ describe('TdSynnexCatalogPanel', () => {
   it.each([
     ['a cost of 0 gets no markup', { cost: '0.00' }, 'USD', '0.00'],
     ['the start price has the minor unit of the currency', { cost: '1333.00', currency: 'JPY' }, 'JPY', '1666.00'],
+    ['a cost in another currency fills in no price', { currency: 'CAD' }, 'USD', ''],
+    ['a cost whose currency cannot be compared fills in no price', { currency: 'USD' }, undefined, ''],
+    ['a feed without a currency counts as the currency of the partner', { currency: null }, 'USD', '125.00'],
   ])('%s', async (_name, over, currencyCode, expected) => {
     searchResponse = jsonResponse({ data: [{ ...product, ...over }] });
     meResponse = jsonResponse({ defaultMarkupPercent: 25, autoTaxHardware: true, currencyCode });
@@ -196,6 +199,7 @@ describe('TdSynnexCatalogPanel', () => {
     fireEvent.click(screen.getByTestId('td-synnex-search'));
     fireEvent.click(await screen.findByTestId('td-synnex-import-open-td-1'));
     expect((screen.getByTestId('td-synnex-import-price') as HTMLInputElement).value).toBe(expected);
+    if (expected === '') expect((screen.getByTestId('td-synnex-import-markup') as HTMLInputElement).value).toBe('');
   });
 
   it('pre-fills the sell price from the partner default markup and shows the margin calc', async () => {

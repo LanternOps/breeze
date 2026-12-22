@@ -246,7 +246,11 @@ function TdSynnexEcExpressPanel() {
       }
       const results = body?.data ?? [];
       setProducts(results);
-      setSellPrices(Object.fromEntries(results.map((p) => [p.synnexSku, sellPriceDefault(p, defaultMarkupPct, partnerCurrency ?? '')])));
+      // A price in another currency than the partner's is not a start price.
+      const currency = partnerCurrency ?? '';
+      setSellPrices(Object.fromEntries(results.map((p) => [
+        p.synnexSku, marginGuard(p.currency, currency) ? sellPriceDefault(p, defaultMarkupPct, currency) : '',
+      ])));
     } catch (err) {
       showToast({ message: err instanceof Error ? err.message : t('tdSynnexEcExpressPanel.tDSYNNEXPricingLookupFailed'), type: 'error' });
     } finally {
@@ -505,8 +509,8 @@ function TdSynnexEcExpressPanel() {
                   </button>
                 </div>
                 {(() => {
-                  const breakdown = computeMarginBreakdown(product.cost, toMoney(sellPrices[product.synnexSku] ?? ''));
-                  if (!breakdown || partnerCurrency === null) return null;
+                  if (partnerCurrency === null || product.cost === null) return null;
+                  // Also while the price is blank: it says why nothing was filled in.
                   if (!marginGuard(product.currency, partnerCurrency)) {
                     return (
                       <p className="text-xs font-medium text-muted-foreground" data-testid={`td-synnex-ec-margin-unavailable-${product.synnexSku}`}>
@@ -514,6 +518,8 @@ function TdSynnexEcExpressPanel() {
                       </p>
                     );
                   }
+                  const breakdown = computeMarginBreakdown(product.cost, toMoney(sellPrices[product.synnexSku] ?? ''));
+                  if (!breakdown) return null;
                   const negative = breakdown.profit < 0;
                   return (
                     <p

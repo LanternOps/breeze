@@ -113,14 +113,16 @@ function productImportDefaults(
   currency: string,
 ): ImportForm {
   const cost = product.cost ?? '';
+  // A cost in another currency than the partner's gives no start price.
+  const comparable = marginGuard(product.currency, currency);
   return {
     name: product.name,
     sku: product.sku ?? product.manufacturerPartNumber ?? '',
     description: product.description ?? '',
     // This feed has no list price: without a markup the cost is the start price.
-    unitPrice: startPrice(cost, null, defaultMarkupPct, currency),
+    unitPrice: comparable ? startPrice(cost, null, defaultMarkupPct, currency) : '',
     costBasis: cost,
-    markupPercent: markupApplies(cost, defaultMarkupPct) ? String(defaultMarkupPct) : '',
+    markupPercent: comparable && markupApplies(cost, defaultMarkupPct) ? String(defaultMarkupPct) : '',
     // Distributor imports are hardware; default taxable to the partner policy.
     taxable: autoTaxHardware,
   };
@@ -586,8 +588,8 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
               </label>
             </div>
             {(() => {
-              const breakdown = computeMarginBreakdown(toMoney(importForm.costBasis), toMoney(importForm.unitPrice));
-              if (!breakdown || partnerCurrency === null) return null;
+              if (partnerCurrency === null || toMoney(importForm.costBasis) === null) return null;
+              // Also while the price is blank: it says why nothing was filled in.
               if (!marginGuard(draftProduct.currency, partnerCurrency)) {
                 return (
                   <p className="text-xs font-medium text-muted-foreground" data-testid="td-synnex-import-margin-unavailable">
@@ -595,6 +597,8 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
                   </p>
                 );
               }
+              const breakdown = computeMarginBreakdown(toMoney(importForm.costBasis), toMoney(importForm.unitPrice));
+              if (!breakdown) return null;
               const negative = breakdown.profit < 0;
               return (
                 <p

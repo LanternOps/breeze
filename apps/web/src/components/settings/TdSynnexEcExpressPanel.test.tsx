@@ -200,6 +200,9 @@ describe('TdSynnexEcExpressPanel', () => {
   it.each([
     ['a cost of 0 starts from the list price', { cost: 0 }, 'USD', '150.00'],
     ['the start price has the minor unit of the currency', { cost: 1333, currency: 'JPY' }, 'JPY', '1666.00'],
+    ['a list price in another currency fills in no price', { currency: 'CAD' }, 'USD', ''],
+    ['a price whose currency cannot be compared is not filled in', { currency: 'USD' }, undefined, ''],
+    ['a feed without a currency counts as the currency of the partner', { currency: null }, 'USD', '125.00'],
   ])('%s', async (_name, over, currencyCode, expected) => {
     lookupResponse = jsonResponse({ data: [{ ...product, ...over }] });
     meResponse = jsonResponse({ defaultMarkupPercent: 25, autoTaxHardware: true, currencyCode });
@@ -284,6 +287,7 @@ describe('TdSynnexEcExpressPanel', () => {
 
     it('posts the feed currency uppercased, never coerced to USD', async () => {
       const card = await lookupAndImport({ ...product, currency: 'cad' });
+      fireEvent.change(within(card).getByTestId('td-synnex-ec-sell-price'), { target: { value: '125.00' } });
       fireEvent.click(within(card).getByTestId('td-synnex-ec-import'));
       await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/catalog/distributors/td-synnex-ec/import', expect.objectContaining({ method: 'POST' })));
       expect(importBody().product.currency).toBe('CAD');
