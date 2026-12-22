@@ -251,6 +251,12 @@
       "notFound": "Ce moniteur est introuvable. Il a peut-être été supprimé.",
       "noAccess": "Vous n’avez pas accès à ce moniteur.",
       "reloadFailed": "Impossible de recharger le moniteur. Vos modifications sont toujours dans le formulaire."
+    },
+    "pickers": {
+      "scriptsFailed": "Impossible de charger les scripts.",
+      "softwareFailed": "Impossible de charger les titres logiciels.",
+      "aiAgentsFailed": "Impossible de charger les agents IA.",
+      "truncated": "Seules les {{shown}} premières entrées sont affichées."
     }
   },
   "kinds": {

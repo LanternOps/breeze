@@ -51,6 +51,10 @@ import MonitorDevicesTable from './MonitorDevicesTable';
 import MonitorActivityTab from './MonitorActivityTab';
 import MonitorLifecycleFields from './MonitorLifecycleFields';
 import { defaultConditionFor, NEW_MONITOR_AUTO_RESOLVE } from './monitorKindFields';
+import { useListLoad, type ListLoadResult } from './useListLoad';
+import ListLoadNotice from './ListLoadNotice';
+import { fetchAllScripts } from '@/lib/scriptsFetch';
+import { fetchAllSoftware } from '@/lib/softwareFetch';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import Breadcrumbs from '../layout/Breadcrumbs';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
@@ -218,6 +222,21 @@ const DEFAULT_VALUES: MonitorFormValues = {
   aiAgentId: null,
 };
 
+async function loadScripts(): Promise<ListLoadResult<Script>> {
+  let truncated = false;
+  const { data } = await fetchAllScripts<Script>({ onTruncated: () => { truncated = true; } });
+  return { data, truncated };
+}
+const loadSoftware = () => fetchAllSoftware<SoftwareCatalogItem>();
+/** `GET /ai/agents` is not paged: one answer holds every agent. */
+async function loadAiAgents(): Promise<ListLoadResult<AiAgent>> {
+  const response = await fetchWithAuth('/ai/agents');
+  if (!response.ok) throw new Error(`AI agents read failed (status ${response.status})`);
+  const body = await response.json();
+  if (!Array.isArray(body?.data)) throw new Error('AI agents response has no list');
+  return { data: body.data, truncated: false };
+}
+
 export interface MonitorEditorProps {
   monitorId?: string;
 }
@@ -302,9 +321,9 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
   >(null);
 
   const [kindsMeta, setKindsMeta] = useState<KindMeta[]>([]);
-  const [scripts, setScripts] = useState<Script[]>([]);
-  const [softwareCatalog, setSoftwareCatalog] = useState<SoftwareCatalogItem[]>([]);
-  const [aiAgents, setAiAgents] = useState<AiAgent[]>([]);
+  const scripts = useListLoad(loadScripts);
+  const softwareCatalog = useListLoad(loadSoftware);
+  const aiAgents = useListLoad(loadAiAgents);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [builtinKey, setBuiltinKey] = useState<string | null>(null);
   const [loadedName, setLoadedName] = useState<string | undefined>();
@@ -449,42 +468,6 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
     }
   }, []);
 
-  const fetchScripts = useCallback(async () => {
-    try {
-      const response = await fetchWithAuth('/scripts');
-      if (response.ok) {
-        const data = await response.json();
-        setScripts(data.data ?? data.scripts ?? []);
-      }
-    } catch {
-      // Silently fail
-    }
-  }, []);
-
-  const fetchSoftwareCatalog = useCallback(async () => {
-    try {
-      const response = await fetchWithAuth('/software/catalog');
-      if (response.ok) {
-        const data = await response.json();
-        setSoftwareCatalog(data.data ?? data.catalog ?? []);
-      }
-    } catch {
-      // Silently fail
-    }
-  }, []);
-
-  const fetchAiAgents = useCallback(async () => {
-    try {
-      const response = await fetchWithAuth('/ai/agents');
-      if (response.ok) {
-        const data = await response.json();
-        setAiAgents(Array.isArray(data?.data) ? data.data : []);
-      }
-    } catch {
-      // Silently fail
-    }
-  }, []);
-
   // `keepEdits` leaves the form fields alone: Retry after a failed reload must
   // not replace what was typed since.
   const fetchMonitor = useCallback(async ({ keepEdits = false }: { keepEdits?: boolean } = {}) => {
@@ -550,11 +533,8 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
 
   useEffect(() => {
     void fetchKinds();
-    void fetchScripts();
-    void fetchSoftwareCatalog();
-    void fetchAiAgents();
     void fetchMonitor();
-  }, [fetchKinds, fetchScripts, fetchSoftwareCatalog, fetchAiAgents, fetchMonitor]);
+  }, [fetchKinds, fetchMonitor]);
 
   const handleKindChange = (kind: MonitorKind) => {
     setValue('kind', kind, { shouldDirty: true });
@@ -824,6 +804,13 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
   };
 
   usePageItemName(loadedName);
+
+  const scriptsNotice = (
+    <ListLoadNotice list={scripts} failedText={t('monitoring:editor.pickers.scriptsFailed')} testId="monitor-editor-scripts" />
+  );
+  const softwareNotice = (
+    <ListLoadNotice list={softwareCatalog} failedText={t('monitoring:editor.pickers.softwareFailed')} testId="monitor-editor-software" />
+  );
 
   if (loading) {
     return (
@@ -1142,23 +1129,34 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
                 data-testid="monitor-editor-ai-agent"
                 className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 {...register('aiAgentId')}
+                value={watchAiAgentId ?? ''}
               >
                 <option value="">—</option>
-                {aiAgents.map((agent) => (
+                {watchAiAgentId && !aiAgents.data.some((agent) => agent.id === watchAiAgentId) && (
+                  <option value={watchAiAgentId}>{watchAiAgentId}</option>
+                )}
+                {aiAgents.data.map((agent) => (
                   <option key={agent.id} value={agent.id}>
                     {agent.name}
                   </option>
                 ))}
               </select>
+              <ListLoadNotice
+                list={aiAgents}
+                failedText={t('monitoring:editor.pickers.aiAgentsFailed')}
+                testId="monitor-editor-ai-agents"
+              />
             </div>
             <p className="text-xs text-muted-foreground">{t('monitoring:editor.responsesHint')}</p>
             <ActionsEditor
               name="responses"
               compact
               allowAiTriage={!!watchAiAgentId}
-              scripts={scripts}
+              scripts={scripts.data}
               notificationChannels={notificationChannels}
-              softwareCatalog={softwareCatalog}
+              softwareCatalog={softwareCatalog.data}
+              scriptsNotice={scriptsNotice}
+              softwareNotice={softwareNotice}
             />
             <RestartResponseFields />
             {errors.responses && (
@@ -1330,9 +1328,11 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
               name="recurrenceActions"
               compact
               allowAiTriage={!!watchAiAgentId}
-              scripts={scripts}
+              scripts={scripts.data}
               notificationChannels={notificationChannels}
-              softwareCatalog={softwareCatalog}
+              softwareCatalog={softwareCatalog.data}
+              scriptsNotice={scriptsNotice}
+              softwareNotice={softwareNotice}
             />
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" data-testid="monitor-editor-pause-responses" {...register('pauseResponsesOnEscalation')} />

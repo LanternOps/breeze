@@ -251,6 +251,12 @@
       "notFound": "This monitor was not found. It may have been deleted.",
       "noAccess": "You do not have access to this monitor.",
       "reloadFailed": "The monitor could not be loaded again. Your changes are still in the form."
+    },
+    "pickers": {
+      "scriptsFailed": "The scripts could not be loaded.",
+      "softwareFailed": "The software titles could not be loaded.",
+      "aiAgentsFailed": "The AI agents could not be loaded.",
+      "truncated": "Only the first {{shown}} entries are listed."
     }
   },
   "kinds": {

@@ -251,6 +251,12 @@
       "notFound": "Bu monitör bulunamadı. Silinmiş olabilir.",
       "noAccess": "Bu monitöre erişiminiz yok.",
       "reloadFailed": "Monitör yeniden yüklenemedi. Değişiklikleriniz hâlâ formda."
+    },
+    "pickers": {
+      "scriptsFailed": "Komut dosyaları yüklenemedi.",
+      "softwareFailed": "Yazılım başlıkları yüklenemedi.",
+      "aiAgentsFailed": "Yapay zeka aracıları yüklenemedi.",
+      "truncated": "Yalnızca ilk {{shown}} kayıt listeleniyor."
     }
   },
   "kinds": {

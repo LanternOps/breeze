@@ -251,6 +251,12 @@
       "notFound": "Dieser Monitor wurde nicht gefunden. Möglicherweise wurde er gelöscht.",
       "noAccess": "Sie haben keinen Zugriff auf diesen Monitor.",
       "reloadFailed": "Der Monitor konnte nicht erneut geladen werden. Ihre Änderungen sind weiterhin im Formular."
+    },
+    "pickers": {
+      "scriptsFailed": "Die Skripte konnten nicht geladen werden.",
+      "softwareFailed": "Die Softwaretitel konnten nicht geladen werden.",
+      "aiAgentsFailed": "Die KI-Agenten konnten nicht geladen werden.",
+      "truncated": "Nur die ersten {{shown}} Einträge werden aufgeführt."
     }
   },
   "kinds": {

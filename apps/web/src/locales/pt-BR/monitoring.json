@@ -251,6 +251,12 @@
       "notFound": "Este monitor não foi encontrado. Ele pode ter sido excluído.",
       "noAccess": "Você não tem acesso a este monitor.",
       "reloadFailed": "Não foi possível recarregar o monitor. Suas alterações continuam no formulário."
+    },
+    "pickers": {
+      "scriptsFailed": "Não foi possível carregar os scripts.",
+      "softwareFailed": "Não foi possível carregar os títulos de software.",
+      "aiAgentsFailed": "Não foi possível carregar os agentes de IA.",
+      "truncated": "Somente as primeiras {{shown}} entradas são listadas."
     }
   },
   "kinds": {

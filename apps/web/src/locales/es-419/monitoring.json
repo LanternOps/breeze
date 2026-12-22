@@ -251,6 +251,12 @@
       "notFound": "No se encontró este monitor. Es posible que se haya eliminado.",
       "noAccess": "Usted no tiene acceso a este monitor.",
       "reloadFailed": "No se pudo volver a cargar el monitor. Sus cambios siguen en el formulario."
+    },
+    "pickers": {
+      "scriptsFailed": "No se pudieron cargar los scripts.",
+      "softwareFailed": "No se pudieron cargar los títulos de software.",
+      "aiAgentsFailed": "No se pudieron cargar los agentes de IA.",
+      "truncated": "Solo se muestran las primeras {{shown}} entradas."
     }
   },
   "kinds": {
