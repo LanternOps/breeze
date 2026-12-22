@@ -551,6 +551,7 @@ const EXEMPT: Record<string, string> = {
   'services/resilienceSiteAuthorization.ts': 'request path: resolveLineage checks one resource id + caller-given orgId; authorization only, no enumeration',
   'services/restoreResultPersistence.ts': 'agent self-service: restore progress updates only a sent command for the reporting agent and its active restore job',
   'services/scriptCancellation.ts': 'derived: deviceId/executionIds derived from scriptExecutions rows created by the guarded scriptDispatch path',
+  'services/commandAuthorizationSubject.ts': 'derived: reads the org and site of the one device that is claiming its own queued rows, after partitionClaimable has already cancelled everything for a parked device; selects no targets',
   'services/scriptCommandRevalidation.ts': 'derived: row.deviceId is from a queued device_commands row already created by guarded scriptDispatch',
   'services/scriptExecution.ts': 'request path: Route callers only; device gated by auth.canAccessOrg',
   'services/remediationApprovalBinding.ts': 'request path: reads the one device a remediation suggestion targets, by id and pinned to the suggestion org, to resolve the parameter values an approval covers; selects no targets and runs nothing (dispatch refuses a parked device)',

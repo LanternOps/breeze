@@ -976,7 +976,14 @@ export const deviceCommands = pgTable('device_commands', {
   // The reconcile re-send's compare-and-set sets it, so a row is re-sent once
   // at most; unread until that exchange exists. See
   // 2027-02-26-100000-device-commands-redelivered-at.sql.
-  redeliveredAt: timestamp('redelivered_at', { withTimezone: true })
+  redeliveredAt: timestamp('redelivered_at', { withTimezone: true }),
+  // #5137 -- who queued this row in their own session and the permission it
+  // needs, re-checked when the device claims it. One user id, a permission name
+  // and the session scope, nothing else; NULL = none recorded.
+  // Written by queueCommand, read by partitionClaimable. See
+  // services/commandAuthorizationSubject.ts and
+  // 2027-02-28-150000-device-commands-authorization-subject.sql.
+  authorizationSubject: jsonb('authorization_subject')
 }, (table) => ({
   // #4342 W1 retention (2027-01-23-101000, built CONCURRENTLY). The job's
   // terminal-age scan, and its keep-newest-per-reader probe
