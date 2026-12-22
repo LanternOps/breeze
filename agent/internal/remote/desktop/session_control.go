@@ -486,7 +486,7 @@ func (s *Session) handleControlMessage(data []byte) {
 			} else {
 				if enc := s.encoder.Load(); enc != nil {
 					if err := enc.SetBitrate(bitrate); err != nil {
-						slog.Warn("Failed to set bitrate", "session", s.id, "bitrate", bitrate, "error", err.Error())
+						logEncoderError("Failed to set bitrate", err, "session", s.id, "bitrate", bitrate)
 					}
 				}
 			}
@@ -503,7 +503,7 @@ func (s *Session) handleControlMessage(data []byte) {
 			s.mu.Unlock()
 			if enc := s.encoder.Load(); enc != nil {
 				if err := enc.SetFPS(msg.Value); err != nil {
-					slog.Warn("Failed to set fps", "session", s.id, "fps", msg.Value, "error", err.Error())
+					logEncoderError("Failed to set fps", err, "session", s.id, "fps", msg.Value)
 				}
 			}
 		}
