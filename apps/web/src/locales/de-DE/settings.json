@@ -7403,6 +7403,7 @@
       "generic": "Es ist ein Fehler aufgetreten",
       "notFound": "Standort nicht gefunden oder konnte nicht geladen werden.",
       "loadAssignments": "Richtlinienzuweisungen konnten nicht geladen werden",
+      "loadAppliedPolicies": "Die Richtlinien, die hier ebenfalls gelten, konnten nicht geladen werden",
       "saveSite": "Standort konnte nicht gespeichert werden",
       "assignPolicy": "Richtlinie konnte nicht zugewiesen werden",
       "removeAssignment": "Die Richtlinienzuweisung konnte nicht entfernt werden"
@@ -7438,7 +7439,19 @@
       "assign": "Richtlinie zuweisen",
       "remove": "Richtlinienzuweisung entfernen",
       "allOrgPolicies": "Alle Richtlinien für {{organization}}",
-      "removeConfirmMessage": "„{{policy}}“ gilt nicht mehr für die Geräte dieses Standorts, sofern es nicht auch auf einer anderen Ebene zugewiesen ist."
+      "removeConfirmMessage": "„{{policy}}“ gilt nicht mehr für die Geräte dieses Standorts, sofern es nicht auch auf einer anderen Ebene zugewiesen ist.",
+      "appliedTitle": "Gilt hier ebenfalls",
+      "appliedHelp": "Bei den meisten Funktionen gilt die nächstgelegene Ebene. Öffnen Sie ein Gerät, um zu sehen, was darauf wirksam ist, einschließlich der Richtlinien, die nur diesem Gerät zugewiesen sind.",
+      "appliedEmpty": "Hier gelten keine weiteren Konfigurationsrichtlinien.",
+      "configurationPolicy": "Konfigurationsrichtlinie",
+      "level": "Ebene",
+      "devicesHere": "Geräte hier",
+      "features": "Funktionen",
+      "allDevices_one": "{{total}} von {{total}}",
+      "allDevices_other": "Alle {{total}}",
+      "someDevices": "{{matching}} von {{total}}",
+      "noDevices": "Keine Geräte",
+      "filterOnly": "Nur {{names}}"
     },
     "devices": {
       "title": "Geräte",

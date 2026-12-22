@@ -7,7 +7,9 @@ import { parseListHash as parsePolicyListHash } from '@/components/configuration
 import { SITE_RECORD_TABS, tabFromHash } from '@/components/sites/record/siteRecordTabs';
 import { tabFromHash as orgTabFromHash } from '@/components/organizations/record/orgRecordTabs';
 import { dialogInHash, dialogSiteInHash } from '@/components/devices/devicesDialogHash';
-import { orgPolicies, orgTickets, siteAddDevice, siteDevicesTab, siteOverviewTab, sitePoliciesTab, siteRecordHref } from './siteLinks';
+import { toDeviceListQuery } from '@/lib/deviceList/deviceListClient';
+import linkContract from '../../../../packages/shared/src/fixtures/site-applied-policy-links.json';
+import { orgPolicies, orgTickets, siteAddDevice, siteDevicesMatching, siteDevicesTab, siteOverviewTab, sitePoliciesTab, siteRecordHref } from './siteLinks';
 
 const ORG = '11111111-2222-4333-8444-555566667777';
 const SITE = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
@@ -22,6 +24,37 @@ describe('siteLinks', () => {
     expect(tabFromHash(hash)).toBe('devices');
     const state = parseListHash(hash, { hashPrefix: 'devices', knownTabs: SITE_RECORD_TABS });
     expect(state.filter?.conditions).toEqual([{ field: 'siteId', operator: 'equals', value: SITE }]);
+  });
+
+  // The other half is `siteAppliedPolicies.integration.test.ts` in the API: it
+  // sends this same query and gets a total equal to the row's count (#14513).
+  it.each(linkContract.cases)('siteDevicesMatching opens the devices a policy row counts: $name', ({ row, conditions }) => {
+    const { orgId, siteId, groupId } = linkContract;
+    const href = siteDevicesMatching({ id: siteId, orgId }, {
+      level: row.level as 'partner', group: row.inGroup ? { id: groupId, name: 'Servers' } : null, roleFilter: row.roleFilter, osFilter: row.osFilter,
+    });
+    expect(href?.startsWith(`/settings/sites/${siteId}#`)).toBe(true);
+    const hash = hashOf(href);
+    expect(tabFromHash(hash)).toBe('devices');
+    const query = toDeviceListQuery(parseListHash(hash, { hashPrefix: 'devices', knownTabs: SITE_RECORD_TABS }), { scope: 'org', orgId });
+    expect(query).toMatchObject({
+      scope: { orgIds: [orgId] },
+      class: 'agent',
+      filter: { operator: 'AND', conditions: [{ field: 'siteId', operator: 'equals', value: siteId }, ...conditions] },
+    });
+    expect(query.filter?.conditions).toHaveLength(1 + conditions.length);
+    expect(query.search).toBeUndefined();
+  });
+
+  it('siteDevicesMatching has no link when no list shows the counted devices', () => {
+    const site = { id: SITE, orgId: ORG };
+    const row = { level: 'device_group', group: null, roleFilter: null, osFilter: null } as const;
+    expect(siteDevicesMatching(site, row)).toBeNull(); // the group is withheld
+    expect(siteDevicesMatching(site, { ...row, level: 'partner', osFilter: [] })).toBeNull();
+    expect(siteDevicesMatching(site, { ...row, level: 'partner', roleFilter: [] })).toBeNull();
+    expect(siteDevicesMatching({ id: 'not-a-uuid', orgId: ORG }, { ...row, level: 'partner' })).toBeNull();
+    expect(siteDevicesMatching({ id: SITE, orgId: 'not-a-uuid' }, { ...row, level: 'partner' })).toBeNull();
+    expect(siteDevicesMatching(site, { ...row, group: { id: 'not-a-uuid', name: 'x' } })).toBeNull();
   });
 
   it('siteAddDevice opens the Devices page dialog on that site', () => {
