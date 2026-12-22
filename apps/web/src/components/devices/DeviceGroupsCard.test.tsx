@@ -149,7 +149,7 @@ describe('DeviceGroupsCard states', () => {
     let settle!: (res: Response) => void;
     fetchWithAuth.mockReturnValue(new Promise<Response>((resolve) => { settle = resolve; }));
     show();
-    expect(screen.getByTestId('device-groups-loading')).toHaveAttribute('role', 'status');
+    expect(await screen.findByTestId('device-groups-loading')).toHaveAttribute('role', 'status');
     expect(screen.queryByTestId('device-groups-empty')).toBeNull();
     await act(async () => settle(ok([])));
     expect(screen.queryByTestId('device-groups-loading')).toBeNull();
