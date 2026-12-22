@@ -45,6 +45,7 @@ function req(filters: Record<string, unknown> = {}, over: Partial<DatasetRequest
     runTargets: [D1],
     siteId: null,
     pageSize: 500,
+    maxRows: 200_000,
     notes: [],
     exportGrants: { datasets: [...EXPORT_DATASETS], sensitiveGates: [] },
     ...over,
@@ -84,7 +85,7 @@ afterEach(() => vi.useRealTimers());
 describe('custom_fields', () => {
   it('one keyset query over devices: org, device set as one uuid[] param, id ascending, limit = per-definition page + 1', async () => {
     readCustomFieldDefinitions.mockResolvedValue([def('a'), def('b'), def('c'), def('d')]);
-    const { sql, params } = await firstQuery(customFieldsAdapter, req({}, { pageSize: 100 }));
+    const { sql, params } = await firstQuery(customFieldsAdapter, req({}, { pageSize: 100, maxRows: 200_000 }));
     expect(sql).toContain('from "devices"');
     expect(sql).toMatch(/"devices"\."org_id" = \$\d+/);
     expect(params).toContain('org-1');
@@ -98,7 +99,7 @@ describe('custom_fields', () => {
 
   it('a definition count above pageSize still pages one device at a time (limit 2)', async () => {
     readCustomFieldDefinitions.mockResolvedValue([def('a'), def('b'), def('c')]);
-    const { params } = await firstQuery(customFieldsAdapter, req({}, { pageSize: 2 }));
+    const { params } = await firstQuery(customFieldsAdapter, req({}, { pageSize: 2, maxRows: 200_000 }));
     expect(params).toContain(2);
   });
 
@@ -113,7 +114,7 @@ describe('custom_fields', () => {
     runExportQuery
       .mockResolvedValueOnce([{ id: D1, customFields: {} }, { id: D2, customFields: {} }])
       .mockResolvedValueOnce([]);
-    const pager = await customFieldsAdapter.createPager(req({}, { pageSize: 1 }));
+    const pager = await customFieldsAdapter.createPager(req({}, { pageSize: 1, maxRows: 200_000 }));
     const first = await pager(null);
     expect(first.rows).toHaveLength(1);
     expect(first.nextCursor).not.toBeNull();
