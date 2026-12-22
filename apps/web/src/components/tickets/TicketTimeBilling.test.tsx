@@ -965,7 +965,7 @@ describe('TicketTimeBilling failed reads', () => {
     expect(await screen.findByTestId('ticket-billing-time-total')).toHaveTextContent('1h 30m');
     expect(screen.getByTestId('ticket-billing-entries')).toBeInTheDocument();
     expect(screen.queryByTestId('ticket-billing-error')).toBeNull();
-    expect(onRead).toHaveBeenLastCalledWith('tk-1');
+    await waitFor(() => expect(onRead).toHaveBeenLastCalledWith('tk-1'));
   });
 
   it('a refusal keeps its note and is no error, also when the other read fails', async () => {
@@ -984,7 +984,7 @@ describe('TicketTimeBilling failed reads', () => {
     render(<TicketTimeBilling ticketId="tk-1" onBillingReadChange={onRead} />);
     expect(await screen.findByTestId('ticket-billing-error')).toHaveTextContent('incomplete or out of date');
     expect(screen.getByTestId(shown)).toBeInTheDocument();
-    expect(onRead).toHaveBeenLastCalledWith(read);
+    await waitFor(() => expect(onRead).toHaveBeenLastCalledWith(read));
   });
 
   it('switching to a ticket whose read fails leaves no totals, entries or logged time of the earlier one', async () => {
@@ -994,13 +994,13 @@ describe('TicketTimeBilling failed reads', () => {
     const props = { onTotalMinutesChange: onTotal, onBillingReadChange: onRead };
     const { rerender } = render(<TicketTimeBilling ticketId="tk-1" {...props} />);
     await screen.findByTestId('ticket-billing-time-total');
-    expect(onTotal).toHaveBeenLastCalledWith(90);
+    await waitFor(() => expect(onTotal).toHaveBeenLastCalledWith(90));
     rerender(<TicketTimeBilling ticketId="tk-2" {...props} />);
     expect(screen.queryByTestId('ticket-billing-time-total')).toBeNull();
     expect(screen.queryByTestId('ticket-billing-entries')).toBeNull();
     expect(await screen.findByTestId('ticket-billing-error')).toBeInTheDocument();
-    expect(onTotal).toHaveBeenLastCalledWith(null);
-    expect(onRead).toHaveBeenLastCalledWith(null);
+    await waitFor(() => expect(onTotal).toHaveBeenLastCalledWith(null));
+    await waitFor(() => expect(onRead).toHaveBeenLastCalledWith(null));
   });
 
   it('a failed refresh keeps what was read, says so, and withdraws the go-ahead for the invoice', async () => {
@@ -1011,7 +1011,7 @@ describe('TicketTimeBilling failed reads', () => {
     await act(async () => { window.dispatchEvent(new CustomEvent(BILLING_CHANGED_EVENT)); });
     expect(await screen.findByTestId('ticket-billing-error')).toHaveTextContent('incomplete or out of date');
     expect(screen.getByTestId('ticket-billing-time-total')).toHaveTextContent('1h 30m');
-    expect(onRead).toHaveBeenLastCalledWith(null);
+    await waitFor(() => expect(onRead).toHaveBeenLastCalledWith(null));
   });
 
   it('an older failure that lands after a newer success changes nothing', async () => {

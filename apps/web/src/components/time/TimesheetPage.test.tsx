@@ -742,6 +742,31 @@ describe('TimesheetPage failed reads', () => {
     expect(screen.getByTestId('timesheet-bulk-bar')).toBeInTheDocument();
   });
 
+  it('a late answer for an earlier technician changes nothing', async () => {
+    const late = deferred();
+    answers['2026-06-08:u-2'] = () => late.promise;
+    await openAndTick();
+    fireEvent.change(screen.getByTestId('timesheet-tech-select'), { target: { value: 'u-2' } });
+    fireEvent.change(screen.getByTestId('timesheet-tech-select'), { target: { value: '' } });
+    await screen.findByTestId('timesheet-entry-te-1');
+    await late.resolve(jsonRes(sheetFor('2026-06-08', [other])));
+    expect(screen.queryByTestId('timesheet-entry-te-other')).toBeNull();
+    expect(screen.getByTestId('timesheet-entry-te-1')).toBeInTheDocument();
+  });
+
+  it('an older read of the same week that fails after a newer one succeeded changes nothing', async () => {
+    const late = deferred();
+    await openAndTick();
+    answers['2026-06-08'] = () => late.promise;
+    await refresh();
+    answers['2026-06-08'] = () => jsonRes(sheetFor('2026-06-08', [other]));
+    await refresh();
+    await screen.findByTestId('timesheet-entry-te-other');
+    await late.resolve(failed());
+    expect(screen.queryByTestId('timesheet-refresh-error')).toBeNull();
+    expect(screen.getByTestId('timesheet-entry-te-other')).toBeInTheDocument();
+  });
+
   it('an approval that settles after a week change neither unticks nor replaces the new week', async () => {
     const late = deferred();
     onMutation = () => late.promise;

@@ -372,7 +372,7 @@ describe('TicketPartsCard failed reads', () => {
     fireEvent.click(screen.getByTestId('ticket-parts-retry'));
     expect(await screen.findByTestId('ticket-parts-empty')).toBeInTheDocument();
     expect(screen.queryByTestId('ticket-parts-error')).toBeNull();
-    expect(onCountChange).toHaveBeenLastCalledWith(0);
+    await waitFor(() => expect(onCountChange).toHaveBeenLastCalledWith(0));
   });
 
   it('does not say "No parts." while the first read is still running', async () => {
@@ -388,11 +388,11 @@ describe('TicketPartsCard failed reads', () => {
     const onCountChange = vi.fn();
     const { rerender } = render(<TicketPartsCard ticketId="tk-1" onCountChange={onCountChange} />);
     await screen.findByTestId('ticket-part-p-1');
-    expect(onCountChange).toHaveBeenLastCalledWith(1);
+    await waitFor(() => expect(onCountChange).toHaveBeenLastCalledWith(1));
     rerender(<TicketPartsCard ticketId="tk-2" onCountChange={onCountChange} />);
     expect(screen.queryByTestId('ticket-part-p-1')).toBeNull();
     expect(await screen.findByTestId('ticket-parts-error')).toBeInTheDocument();
-    expect(onCountChange).toHaveBeenLastCalledWith(null);
+    await waitFor(() => expect(onCountChange).toHaveBeenLastCalledWith(null));
   });
 
   it('a late answer for the earlier ticket changes nothing', async () => {
@@ -404,6 +404,38 @@ describe('TicketPartsCard failed reads', () => {
     await act(async () => { resolveOld(jsonRes(parts)); });
     expect(screen.queryByTestId('ticket-part-p-1')).toBeNull();
     expect(screen.getByTestId('ticket-parts-empty')).toBeInTheDocument();
+  });
+
+  it('an older read that fails after a newer one succeeded changes nothing', async () => {
+    let failOld: (r: Response) => void = () => {};
+    partsRoute(() => failed(500));
+    render(<TicketPartsCard ticketId="tk-1" />);
+    const retry = await screen.findByTestId('ticket-parts-retry');
+    partsRoute(() => new Promise<Response>((r) => { failOld = r; }));
+    fireEvent.click(retry);
+    partsRoute(() => jsonRes(parts));
+    fireEvent.click(retry);
+    await screen.findByTestId('ticket-part-p-1');
+    await act(async () => { failOld(failed(500)); });
+    expect(screen.queryByTestId('ticket-parts-error')).toBeNull();
+  });
+
+  it('a delete that settles after a ticket switch does not discard the read of the new ticket', async () => {
+    let finishDelete: (r: Response) => void = () => {};
+    let answerNew: (r: Response) => void = () => {};
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'DELETE') return new Promise<Response>((r) => { finishDelete = r; });
+      if (url === '/tickets/tk-1/parts') return jsonRes(parts);
+      if (url === '/tickets/tk-2/parts') return new Promise<Response>((r) => { answerNew = r; });
+      return jsonRes({});
+    });
+    const { rerender } = render(<TicketPartsCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-part-delete-p-1'));
+    fireEvent.click(screen.getByTestId('ticket-part-delete-confirm-yes-p-1'));
+    rerender(<TicketPartsCard ticketId="tk-2" />);
+    await act(async () => { finishDelete(jsonRes({})); });
+    await act(async () => { answerNew(jsonRes([{ ...parts[0], id: 'p-new' }])); });
+    expect(await screen.findByTestId('ticket-part-p-new')).toBeInTheDocument();
   });
 
   it('a failed refresh after a change keeps the list and says it is not current', async () => {
