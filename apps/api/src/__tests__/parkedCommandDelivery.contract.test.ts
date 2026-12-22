@@ -581,6 +581,15 @@ const TENANT_GATED_SEAMS = [
   'services/scriptDispatch.ts',
 ];
 
+describe('a command frame reaches an agent socket in two places only', () => {
+  it('both behind the shared send refusal, so no caller can write around it', () => {
+    const code = SOURCE.find((s) => s.file === 'routes/agentWs.ts')!.code;
+    const callers = [...code.matchAll(/(?<!function )\bwriteCommandFrame\(/g)]
+      .map(({ index }) => [...code.slice(0, index).matchAll(/^(?:export )?(?:async )?function (\w+)\(/gm)].at(-1)![1]);
+    expect(callers).toEqual(['writeAdmittedCommand', 'writeOnceIfBound']);
+  });
+});
+
 describe('device_commands insert sites refuse a tenant that is not active', () => {
   it.each(TENANT_GATED_SEAMS)('%s calls the tenant check', (file) => {
     const source = byFile.get(file);

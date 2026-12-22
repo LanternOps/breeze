@@ -56,6 +56,13 @@ import { readOneShotDatabaseClock, verifyOneShotLease } from './agentCommandOneS
 import type { AgentEvictCloseCode, RelayEvictJobData } from './agentCommandRelayEvict';
 import { earlierFollowUps, ownFollowUpTurn } from './commandResultFollowUp';
 
+interface SocketLocal {
+  isAgentConnected: (agentId: string) => boolean;
+  writeCommandToLocalSocket: (agentId: string, command: AgentCommand, stillWanted?: () => boolean) => LocalCommandWrite | Promise<LocalCommandWrite>;
+  sendCommandToAgentOnce: (binding: OneShotBinding, command: AgentCommand, clock: DatabaseClockReading) => OneShotWriteOutcome | Promise<OneShotWriteOutcome>;
+  disconnectAgent: (agentId: string, code?: number, reason?: string) => AgentWsDisconnectResult;
+}
+
 // Socket-local dispatch, loaded LAZILY (#4141). The static value-import of
 // routes/agentWs.ts was the single edge pinning every facade caller
 // (monitor/snmp/backup/discovery/networkBaseline workers) to socket-owner
@@ -64,12 +71,7 @@ import { earlierFollowUps, ownFollowUpTurn } from './commandResultFollowUp';
 // 'worker' guards, so a worker-role process never touches the socket map).
 // The dynamic import is module-cached by Node after the first call; the
 // extra await on the local-first hot path is a cache hit thereafter.
-async function socketLocal(): Promise<{
-  isAgentConnected: (agentId: string) => boolean;
-  writeCommandToLocalSocket: (agentId: string, command: AgentCommand, stillWanted?: () => boolean) => LocalCommandWrite | Promise<LocalCommandWrite>;
-  sendCommandToAgentOnce: (binding: OneShotBinding, command: AgentCommand, clock: DatabaseClockReading) => OneShotWriteOutcome | Promise<OneShotWriteOutcome>;
-  disconnectAgent: (agentId: string, code?: number, reason?: string) => AgentWsDisconnectResult;
-}> {
+async function socketLocal(): Promise<SocketLocal> {
   return import('../routes/agentWs');
 }
 

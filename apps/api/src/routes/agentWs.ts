@@ -6103,10 +6103,11 @@ function needsDeliveryRecord(conn: ActiveAgentConnection, command: AgentCommand)
 
 /** False when Redis did not take the record in time (counted and logged there): then nothing may be sent. */
 async function recordSocketDelivery(agentId: string, conn: ActiveAgentConnection, command: AgentCommand): Promise<boolean> {
+  const deliveries = [{ id: command.id, ttlMs: commandDeliveryRecordTtlMs(command.type, command.payload) }];
   try {
     await recordCommandDeliveries(
       agentId,
-      [{ id: command.id, ttlMs: commandDeliveryRecordTtlMs(command.type, command.payload) }],
+      deliveries,
       { sessionId: conn.agentSessionId, epoch: conn.presence?.identity.epoch ?? null, transport: 'ws' },
     );
     return true;

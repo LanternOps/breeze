@@ -703,14 +703,15 @@ async function recordClaimedDeliveries(
   deviceOrgId: string | undefined,
 ): Promise<DeviceCommandRow[]> {
   if (claimed.length === 0 || targetRole !== 'agent' || !commandReconcileEnabledForOrg(deviceOrgId)) return claimed;
+  const deliveries = claimed.map(({ id, type, payload }) => ({ id, ttlMs: commandDeliveryRecordTtlMs(type, payload) }));
   try {
     await recordCommandDeliveries(
       caller.agentId,
-      claimed.map(({ id, type, payload }) => ({ id, ttlMs: commandDeliveryRecordTtlMs(type, payload) })),
+      deliveries,
       { sessionId: caller.agentSessionId ?? null, epoch: null, transport: 'heartbeat' },
     );
     return claimed;
-  } catch {
+  } catch { // counted and logged there
     for (const { id, executedAt } of claimed) await releaseClaimedCommandDelivery(id, executedAt!);
     return [];
   }

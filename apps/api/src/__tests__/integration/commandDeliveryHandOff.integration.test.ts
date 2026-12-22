@@ -109,6 +109,24 @@ function breakRecords(how: 'fail' | 'hang'): void {
   }) as never);
 }
 
+/** Every record waits for `release`, and is then written. `waiting` resolves when the first one does. */
+function holdRecords(): { release: () => void; waiting: Promise<void> } {
+  const client = getRedis()!;
+  const original = client.eval.bind(client);
+  let release!: () => void;
+  let started!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const waiting = new Promise<void>((resolve) => { started = resolve; });
+  vi.spyOn(client, 'eval').mockImplementation((async (...args: unknown[]) => {
+    if (args.some((arg) => typeof arg === 'string' && arg.startsWith('cmd-reconcile:delivery:'))) {
+      started();
+      await held;
+    }
+    return (original as (...a: unknown[]) => unknown)(...args);
+  }) as never);
+  return { release, waiting };
+}
+
 beforeEach(() => {
   agentId = `agent-handoff-${randomUUID().slice(0, 8)}`;
   frames = [];
@@ -305,9 +323,24 @@ describe('the paths to the socket write', () => {
       .resolves.toEqual({ kind: 'not_sent', reason: 'not_recorded' });
     expect(frames).toHaveLength(1);
   });
+
+  it('a one-shot whose agent moved to another process while the record was written is not sent', async () => {
+    openSocket();
+    await setAgentPresence(agentId, { instanceId: INSTANCE_ID, connectionToken: 'token-1' } as never);
+    const { release, waiting } = holdRecords();
+    const pending = dispatchClaimedCommandOnce(
+      { agentId, instanceId: INSTANCE_ID, connectionToken: 'token-1', deadlineAt: Date.now() + 60_000 },
+      command({ type: 'restart_service', payload: { name: 'x' } }),
+    );
+    await waiting;
+    await setAgentPresence(agentId, { instanceId: 'another-process', connectionToken: 'token-2' } as never);
+    release();
+    await expect(pending).resolves.toEqual({ kind: 'not_sent', reason: 'lease_changed' });
+    expect(frames).toEqual([]);
+  });
 });
 
-async function seed(types: string[] = ['time_resync']) {
+async function seed(types: string[] = ['time_resync'], targetRole: 'agent' | 'watchdog' = 'agent') {
   const partner = await createPartner({});
   const org = await createOrganization({ partnerId: partner.id });
   const site = await createSite({ orgId: org.id });
@@ -316,7 +349,7 @@ async function seed(types: string[] = ['time_resync']) {
   const ids: string[] = [];
   for (const type of types) {
     const [inserted] = await getTestDb().insert(deviceCommands)
-      .values({ deviceId: device.id, type, payload: {}, status: 'pending', deviceIncarnation: row!.installIncarnation })
+      .values({ deviceId: device.id, type, payload: {}, status: 'pending', targetRole, deviceIncarnation: row!.installIncarnation })
       .returning({ id: deviceCommands.id });
     ids.push(inserted!.id);
   }
@@ -363,9 +396,16 @@ describe('the HTTP claims', () => {
 
   it('a beat with nothing to deliver makes no record call', async () => {
     const t = await seed([]);
-    breakRecords('hang');
-    const { result } = await redisCommandsOf(() => t.claim());
+    const { result, commands } = await redisCommandsOf(() => t.claim());
     expect(result).toEqual([]);
+    expect(commands).toEqual([]);
+  });
+
+  it('the watchdog\'s commands are not recorded, so a Redis outage never holds them back', async () => {
+    const t = await seed(['restart_agent'], 'watchdog');
+    breakRecords('fail');
+    expect((await t.claim(SESSION, 'watchdog')).map((c) => c.id)).toEqual(t.ids);
+    expect(await readCommandDeliveries(t.ids[0]!)).toBeNull();
   });
 
   it('with the switch off, or another organization listed, nothing is recorded and a Redis outage changes no delivery', async () => {
@@ -420,7 +460,12 @@ describe('a real connection', () => {
     const raw = { readyState: 1, send: (data: string) => { frames.push(data); }, close: () => { raw.readyState = 3; } };
     const ws = raw as never;
     const statements = await statementsOf(() => handlers.onOpen({}, ws));
-    return { statements, close: async () => { raw.readyState = 3; await handlers.onClose({}, ws); } };
+    return {
+      statements,
+      pong: () => handlers.onMessage({ data: JSON.stringify({ type: 'pong', timestamp: Date.now() }) } as MessageEvent, ws),
+      error: () => { raw.readyState = 3; handlers.onError({}, ws); },
+      close: async () => { raw.readyState = 3; await handlers.onClose({}, ws); },
+    };
   }
 
   async function statementsOf(act: () => unknown): Promise<string[]> {
@@ -450,6 +495,33 @@ describe('a real connection', () => {
     await socket.close();
     await vi.waitFor(async () => expect(await markers(t.agentId, SESSION)).toEqual([`closed:${epoch}`, `open:${epoch}`]));
     await expect(agentSessionEndedBefore(t.agentId, SESSION, epoch! + 1)).resolves.toBe(true);
+  });
+
+  it('a connection that ends in an error is marked closed too', async () => {
+    const t = await seed([]);
+    const socket = await connect(t, SESSION);
+    const epoch = agentWs.getAgentPresenceEpoch(t.agentId);
+    socket.error();
+    await vi.waitFor(async () => expect(await markers(t.agentId, SESSION)).toEqual([`closed:${epoch}`, `open:${epoch}`]));
+  });
+
+  it('a Redis that never answers a marker holds up neither the connect nor the close', async () => {
+    const t = await seed([]);
+    const client = getRedis()!;
+    const original = client.eval.bind(client);
+    const unanswered: string[] = [];
+    vi.spyOn(client, 'eval').mockImplementation(((...args: unknown[]) => {
+      const marker = args.find((arg) => typeof arg === 'string' && /^(open|closed):/.test(arg));
+      if (marker === undefined) return (original as (...a: unknown[]) => unknown)(...args);
+      unanswered.push(String(marker).split(':')[0]!);
+      return new Promise(() => {});
+    }) as never);
+    const status = async () => (await getTestDb().select({ status: devices.status }).from(devices).where(eq(devices.id, t.deviceId)))[0]!.status;
+    const socket = await connect(t, SESSION);
+    await vi.waitFor(async () => expect(await status()).toBe('online'));
+    await socket.close();
+    await vi.waitFor(async () => expect(await status()).toBe('offline'));
+    await vi.waitFor(() => expect(unanswered).toEqual(expect.arrayContaining(['open', 'closed'])));
   });
 
   it.each([undefined, '', 'not-a-uuid', `${SESSION}, ${SESSION}`])('a header of %j is an unknown session', async (header) => {
@@ -513,6 +585,17 @@ describe('a real connection', () => {
     const there = await connect(t, SESSION, other);
     const [older, newer] = [agentWs.getAgentPresenceEpoch(t.agentId)!, other.getAgentPresenceEpoch(t.agentId)!];
     expect(newer).toBeGreaterThan(older);
+
+    // The older socket learns of the newer one while a record is written: still open, but not written to.
+    frames = [];
+    const { release } = holdRecords();
+    const cmd = command();
+    const pending = agentWs.writeCommandToLocalSocket(t.agentId, cmd);
+    await here.pong();
+    await vi.waitFor(() => expect(agentWs.writeCommandToLocalSocket(t.agentId, command())).toBe('superseded'));
+    release();
+    expect(await pending).toBe('superseded');
+    expect(frames.filter((frame) => frame.includes(cmd.id))).toEqual([]);
 
     await here.close(); // the older socket's close arrives after the newer one's open
     await vi.waitFor(async () => expect(await markers(t.agentId, SESSION)).toEqual([`closed:${older}`, `open:${newer}`, `open:${older}`].sort()));
