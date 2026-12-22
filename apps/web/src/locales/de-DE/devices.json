@@ -4934,7 +4934,9 @@
         "retractPartial": "Nachricht zurückgezogen, aber {{count}} Geräte konnten nicht aktualisiert werden.",
         "retractFailed": "Die Nachricht konnte nicht zurückgezogen werden.",
         "resendSuccess": "Nachricht erneut gesendet. Geräte: {{count}}.",
-        "resendFailed": "Die Nachricht konnte nicht erneut gesendet werden."
+        "resendFailed": "Die Nachricht konnte nicht erneut gesendet werden.",
+        "retractWaiting": "Zurückziehen gesendet. Geräte ohne Antwort: {{waiting}}.",
+        "retractWaitingPartial": "Zurückziehen gesendet. Geräte ohne Antwort: {{waiting}}. Geräte, die nicht aktualisiert werden konnten: {{failed}}."
       },
       "resendErrors": {
         "retracted": "Diese Nachricht wurde zurückgezogen und kann nicht erneut gesendet werden.",
@@ -4942,6 +4944,14 @@
         "in_progress": "Ein Versand für diese Nachricht läuft bereits.",
         "idempotency_conflict": "Dieser erneute Versand wurde bereits mit anderen Angaben übermittelt.",
         "nothing_to_resend": "Keine fehlgeschlagenen oder abgelaufenen Geräte zum erneuten Senden."
+      },
+      "badgeRetractRequested": "Zurückziehen angefordert",
+      "retractStates": {
+        "open": "Zurückziehen nicht bestätigt",
+        "waiting": "Zurückziehen gesendet, noch keine Antwort",
+        "failed": "Zurückziehen fehlgeschlagen",
+        "unknown": "Zurückziehen gesendet, Antwort unbekannt",
+        "failedHint": "Das Gerät hat die Nachricht nicht entfernt. Sie ist möglicherweise noch auf dem Bildschirm."
       }
     }
   },

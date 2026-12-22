@@ -4934,7 +4934,9 @@
         "retractPartial": "Mesaj geri çekildi, ancak {{count}} cihaz güncellenemedi.",
         "retractFailed": "Mesaj geri çekilemedi.",
         "resendSuccess": "Mesaj yeniden gönderildi. Cihazlar: {{count}}.",
-        "resendFailed": "Mesaj yeniden gönderilemedi."
+        "resendFailed": "Mesaj yeniden gönderilemedi.",
+        "retractWaiting": "Geri çekme gönderildi. Henüz yanıt vermeyen cihazlar: {{waiting}}.",
+        "retractWaitingPartial": "Geri çekme gönderildi. Henüz yanıt vermeyen cihazlar: {{waiting}}. Güncellenemeyen cihazlar: {{failed}}."
       },
       "resendErrors": {
         "retracted": "Bu mesaj geri çekildi ve yeniden gönderilemez.",
@@ -4942,6 +4944,14 @@
         "in_progress": "Bu mesaj için bir gönderim zaten sürüyor.",
         "idempotency_conflict": "Bu yeniden gönderim zaten farklı ayrıntılarla iletildi.",
         "nothing_to_resend": "Yeniden gönderilecek başarısız veya süresi dolmuş cihaz yok."
+      },
+      "badgeRetractRequested": "Geri çekme istendi",
+      "retractStates": {
+        "open": "Geri çekme onaylanmadı",
+        "waiting": "Geri çekme gönderildi, henüz yanıt yok",
+        "failed": "Geri çekilemedi",
+        "unknown": "Geri çekme gönderildi, yanıt bilinmiyor",
+        "failedHint": "Cihaz mesajı kaldırmadı. Mesaj hâlâ ekranda olabilir."
       }
     }
   },
