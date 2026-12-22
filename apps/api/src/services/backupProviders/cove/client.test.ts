@@ -44,7 +44,8 @@ function makeClient(bodies: Parameters<typeof stubFetch>[0]) {
   const { impl, calls } = stubFetch(bodies);
   // delayMs: 0 — the real 200ms inter-call spacing would make this suite
   // minutes long; the spacing itself is asserted separately below.
-  return { client: new CoveJsonRpcClient({ baseUrl: BASE_URL, fetchImpl: impl, delayMs: 0 }), calls, impl };
+  const logger = { warn: vi.fn(), error: vi.fn() };
+  return { client: new CoveJsonRpcClient({ baseUrl: BASE_URL, fetchImpl: impl, delayMs: 0, logger }), calls, impl, logger };
 }
 
 /** A page of exactly COVE_PAGE_SIZE synthetic rows, to drive pagination. */
@@ -313,11 +314,57 @@ describe('CoveJsonRpcClient.enumeratePartners', () => {
     const customers = await client.enumeratePartners('1000');
 
     expect(calls[1]!.body.method).toBe('EnumeratePartners');
-    expect(calls[1]!.body.params).toMatchObject({ parentPartnerId: 1000, fetchRecursively: true });
     expect(customers).toEqual([
       { vendorCustomerId: '2001', name: 'Acme Corp', parentId: '1000', level: 'EndCustomer', externalCode: '3f1d9b2a-0c44-4a1e-9d31-2b6a5f0c7e88' },
       { vendorCustomerId: '2002', name: 'Beta Industries', parentId: '1000', level: 'EndCustomer', externalCode: null },
       { vendorCustomerId: '2003', name: 'Gamma Holdings', parentId: '1000', level: 'Reseller', externalCode: 'GAMMA-01' },
+    ]);
+  });
+
+  it('asks for the name, level and external code by field number', async () => {
+    const { client, calls } = makeClient([loginSuccess, enumeratePartners]);
+    await client.login(CREDS);
+    await client.enumeratePartners('1000');
+
+    // toEqual, not toMatchObject: a dropped or extra field code must fail here.
+    expect(calls[1]!.body.params).toEqual({
+      parentPartnerId: 1000,
+      fetchRecursively: true,
+      fields: [0, 1, 18],
+    });
+  });
+
+  it('does not warn when every customer has a name', async () => {
+    const { client, logger } = makeClient([loginSuccess, enumeratePartners]);
+    await client.login(CREDS);
+    await client.enumeratePartners('1000');
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  it('keeps every customer when names are missing, and warns once with counts only', async () => {
+    const { client, logger } = makeClient([loginSuccess, {
+      visa: 'visa-secret',
+      result: {
+        result: [
+          // The root is not a customer: its missing name must not be counted.
+          { Id: 1000, Level: 'Distributor', ParentId: 0 },
+          { Id: 2001, Level: 'EndCustomer', ParentId: 1000 },
+          { Id: 2002, Name: '  ', Level: 'EndCustomer', ParentId: 1000 },
+          { Id: 2003, Name: 'Gamma Holdings', Level: 'Reseller', ParentId: 1000 },
+        ],
+      },
+    }]);
+    await client.login(CREDS);
+    const customers = await client.enumeratePartners('1000');
+
+    expect(customers.map((c) => [c.vendorCustomerId, c.name])).toEqual([
+      ['2001', '2001'],
+      ['2002', '2002'],
+      ['2003', 'Gamma Holdings'],
+    ]);
+    // The exact text: counts and the method, so no name, id, visa or credential.
+    expect(logger.warn.mock.calls).toEqual([
+      ['[cove] EnumeratePartners returned 2 of 3 customer records without a name; using the vendor ID instead'],
     ]);
   });
 

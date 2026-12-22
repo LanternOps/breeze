@@ -20,6 +20,12 @@ export const COVE_MAX_PAGES = 200;
  * is bounded rather than trusting the peer to stop.
  */
 export const COVE_MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
+/**
+ * What `EnumeratePartners` is asked to return, by N-able's numeric field codes:
+ * 0 = Name, 1 = Level, 18 = ExternalCode (and MailFrom). `Id` and `ParentId`
+ * have no code; the vendor's sample response carries them regardless.
+ */
+export const COVE_PARTNER_FIELDS = [0, 1, 18] as const;
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_DELAY_MS = 200;
@@ -207,12 +213,12 @@ export class CoveJsonRpcClient {
 
   /** Every customer under `rootId`, flattened, excluding the root itself. */
   async enumeratePartners(rootId: string): Promise<VendorCustomer[]> {
-    // `fields` is deliberately omitted: the API takes numeric field ids we have
-    // not verified, and the default record already carries
-    // Id/Name/Level/ParentId/ExternalCode.
+    // Always send `fields`: the vendor does not document what a record carries
+    // when it is left out.
     const payload = await this.call<unknown>('EnumeratePartners', {
       parentPartnerId: Number(rootId),
       fetchRecursively: true,
+      fields: [...COVE_PARTNER_FIELDS],
     });
     if (!Array.isArray(payload)) {
       throw new ProviderRequestError('Cove EnumeratePartners did not return a list', {
@@ -221,18 +227,28 @@ export class CoveJsonRpcClient {
       });
     }
     const out: VendorCustomer[] = [];
+    let unnamed = 0;
     for (const raw of payload) {
       if (!raw || typeof raw !== 'object') continue;
       const record = raw as Record<string, unknown>;
       const vendorCustomerId = asText(record.Id);
       if (!vendorCustomerId || vendorCustomerId === String(rootId)) continue;
+      const name = asText(record.Name);
+      if (name === null) unnamed += 1;
       out.push({
         vendorCustomerId,
-        name: asText(record.Name) ?? vendorCustomerId,
+        // A missing name must not fail the sync; it is reported below.
+        name: name ?? vendorCustomerId,
         parentId: asText(record.ParentId),
         level: asText(record.Level),
         externalCode: asText(record.ExternalCode),
       });
+    }
+    if (unnamed > 0) {
+      // Counts only: names and ids identify the MSP's customers.
+      this.logger.warn(
+        `[cove] EnumeratePartners returned ${unnamed} of ${out.length} customer records without a name; using the vendor ID instead`,
+      );
     }
     return out;
   }
