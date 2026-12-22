@@ -284,8 +284,8 @@
   },
   "connectionHealthPanel": {
     "title": "Verbindungsstatus",
-    "allHealthy": "Alle Verbindungen sind in Ordnung",
-    "allHealthyDetail": "Verbundene Integrationen werden automatisch geprüft. Probleme erscheinen hier und neben der Integration in der Liste.",
+    "allHealthy": "Keine Probleme bei den Verbindungen, die Sie sehen können",
+    "allHealthyDetail": "Das umfasst verbundene Integrationen, die Breeze automatisch prüft und auf die Sie Zugriff haben. Probleme erscheinen hier und neben der Integration in der Liste.",
     "loadError": "Der Verbindungsstatus konnte nicht geladen werden.",
     "retry": "Erneut versuchen",
     "since": "seit {{time}}",

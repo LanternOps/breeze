@@ -284,8 +284,8 @@
   },
   "connectionHealthPanel": {
     "title": "Connection health",
-    "allHealthy": "All connections are healthy",
-    "allHealthyDetail": "Connected integrations are checked automatically. Problems show here and beside the integration in the list.",
+    "allHealthy": "No problems in the connections you can see",
+    "allHealthyDetail": "This covers connected integrations that Breeze checks automatically and that your access includes. Problems show here and beside the integration in the list.",
     "loadError": "Could not load connection health.",
     "retry": "Retry",
     "since": "since {{time}}",

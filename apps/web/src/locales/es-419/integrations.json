@@ -284,8 +284,8 @@
   },
   "connectionHealthPanel": {
     "title": "Estado de las conexiones",
-    "allHealthy": "Todas las conexiones funcionan correctamente",
-    "allHealthyDetail": "Las integraciones conectadas se verifican automáticamente. Los problemas aparecen aquí y junto a la integración en la lista.",
+    "allHealthy": "No hay problemas en las conexiones que puedes ver",
+    "allHealthyDetail": "Esto abarca las integraciones conectadas que Breeze comprueba automáticamente y a las que tienes acceso. Los problemas aparecen aquí y junto a la integración en la lista.",
     "loadError": "No se pudo cargar el estado de las conexiones.",
     "retry": "Reintentar",
     "since": "desde {{time}}",

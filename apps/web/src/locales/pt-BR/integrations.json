@@ -284,8 +284,8 @@
   },
   "connectionHealthPanel": {
     "title": "Integridade das conexões",
-    "allHealthy": "Todas as conexões estão saudáveis",
-    "allHealthyDetail": "As integrações conectadas são verificadas automaticamente. Os problemas aparecem aqui e ao lado da integração na lista.",
+    "allHealthy": "Nenhum problema nas conexões que você pode ver",
+    "allHealthyDetail": "Isso abrange as integrações conectadas que o Breeze verifica automaticamente e às quais você tem acesso. Os problemas aparecem aqui e ao lado da integração na lista.",
     "loadError": "Não foi possível carregar a integridade das conexões.",
     "retry": "Tentar novamente",
     "since": "desde {{time}}",

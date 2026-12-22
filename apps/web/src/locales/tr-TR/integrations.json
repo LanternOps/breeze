@@ -284,8 +284,8 @@
   },
   "connectionHealthPanel": {
     "title": "Bağlantı durumu",
-    "allHealthy": "Tüm bağlantılar sağlıklı",
-    "allHealthyDetail": "Bağlı entegrasyonlar otomatik olarak denetlenir. Sorunlar burada ve listede entegrasyonun yanında görünür.",
+    "allHealthy": "Görebildiğiniz bağlantılarda sorun yok",
+    "allHealthyDetail": "Bu, Breeze'in otomatik denetlediği ve erişiminiz olan bağlı entegrasyonları kapsar. Sorunlar burada ve listede entegrasyonun yanında gösterilir.",
     "loadError": "Bağlantı durumu yüklenemedi.",
     "retry": "Yeniden dene",
     "since": "{{time}} beri",
