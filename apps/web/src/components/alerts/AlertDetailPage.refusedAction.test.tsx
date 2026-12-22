@@ -61,6 +61,14 @@ describe('AlertDetailPage: a refused action keeps the alert (#14905)', () => {
     expect(screen.queryByText('Refused by the server')).toBeNull();
   });
 
+  it('reads the alert again after a 409 on Acknowledge, so the status shown is the current one', async () => {
+    install([() => json(ALERT), () => json({ ...ALERT, status: 'acknowledged' })], () => json({ error: 'Changed' }, 409));
+    render(<AlertDetailPage alertId="a-1" />);
+    await click('Acknowledge');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Acknowledge' })).toBeNull());
+    expect(record()).toBeInTheDocument();
+  });
+
   it('keeps the record when the request never reached the server', async () => {
     install([() => json(ALERT)], () => { throw new TypeError('offline'); });
     render(<AlertDetailPage alertId="a-1" />);

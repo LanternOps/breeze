@@ -1031,7 +1031,9 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
           </div>
         )}
 
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-6 rounded-lg border bg-card p-6 shadow-xs">
+        <form onSubmit={handleSubmit(onSubmit)} className="rounded-lg border bg-card p-6 shadow-xs">
+          {/* No input while a save runs: the reload that follows would overwrite it. */}
+          <fieldset disabled={saving} className="min-w-0 space-y-6">
           {isNew && hydrated && isPartnerScope && (
             <fieldset className="space-y-2 rounded-md border p-4" data-testid="monitor-editor-owner-scope">
               <legend className="px-1 text-xs font-medium uppercase text-muted-foreground">
@@ -1437,6 +1439,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
               {isLoading ? t('monitoring:editor.actions.saving') : t('monitoring:editor.actions.save')}
             </button>
           </div>
+          </fieldset>
         </form>
         </>
         )}

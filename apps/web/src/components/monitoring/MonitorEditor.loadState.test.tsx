@@ -104,6 +104,23 @@ describe('MonitorEditor: a failed reload keeps the form (#14908)', () => {
     expect(await nameField()).toHaveValue('Typed after');
   });
 
+  it('takes no input while a save runs, so nothing typed then can be lost', async () => {
+    let finish!: (response: Response) => void;
+    install([ok()]);
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => (init?.method === 'PATCH'
+      ? new Promise<Response>((resolve) => { finish = resolve; })
+      : answer(input, init)));
+    render(<MonitorEditor monitorId="m1" />);
+    fireEvent.change(await nameField(), { target: { value: 'Renamed' } });
+    fireEvent.click(screen.getByTestId('monitor-editor-save'));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(screen.getByTestId('monitor-editor-description')).toBeDisabled();
+    finish(json({ error: 'refused' }, 400));
+    await waitFor(() => expect(screen.getByTestId('monitor-editor-description')).toBeEnabled());
+    expect(screen.getByTestId('monitor-editor-name')).toHaveValue('Renamed');
+  });
+
   it('Retry shows the stored monitor when nothing was typed since the save', async () => {
     install([ok(), () => json({}, 500), ok({ name: 'Name on the server' })]);
     render(<MonitorEditor monitorId="m1" />);
