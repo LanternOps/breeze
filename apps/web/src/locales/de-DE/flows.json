@@ -300,7 +300,7 @@
       "tool_blocked": "Ein von diesem Ablauf verwendetes Werkzeug ist gesperrt.",
       "too_many_items": "Ein Schritt hätte mehr Elemente wiederholt als erlaubt.",
       "render_failed": "Die Eingabe eines Schritts konnte nicht aus früheren Ergebnissen erstellt werden.",
-      "no_eligible_approvers": "Niemand kann einen Schritt freigeben, der eine Genehmigung benötigt.",
+      "no_eligible_approvers": "Niemand kann einen Schritt freigeben, der eine Freigabe braucht.",
       "worker_lost": "Die Ausführung wurde unterbrochen und konnte nicht fortgesetzt werden.",
       "cancelled": "Die Ausführung wurde abgebrochen.",
       "run_timeout": "Die Ausführung hat das Limit von einer Stunde überschritten und wurde gestoppt.",

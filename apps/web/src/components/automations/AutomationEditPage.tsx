@@ -55,8 +55,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
   const [webhookUrl, setWebhookUrl] = useState<string>();
   // The zone the stored schedule runs in. Undefined when there is no stored schedule.
   const [storedTimezone, setStoredTimezone] = useState<string>();
-  // Sent back with a save: the form shows only the first failure channel, and
-  // the address of a webhook only to read.
+  // Sent back with a save: it can hold more than the channels the form lists.
   const [storedFailureTargets, setStoredFailureTargets] = useState<Record<string, unknown>>();
   // #3824: a seeded, agent-owned automation is read-only — render a notice
   // instead of the editor. The API 409s on save anyway.
@@ -130,7 +129,8 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         ? automation.notificationTargets
         : undefined;
 
-      const notifyOnFailureChannelId = failureChannelIds(notificationTargets)[0]
+      const [firstFailureChannelId, ...otherFailureChannelIds] = failureChannelIds(notificationTargets);
+      const notifyOnFailureChannelId = firstFailureChannelId
         ?? asString(automation.notifyOnFailureChannelId);
 
       const targetConfig = isPlainRecord(automation.conditions)
@@ -158,7 +158,8 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         targetConfig,
         actions: formActions,
         onFailure: (asString(automation.onFailure) ?? 'stop') as AutomationFormValues['onFailure'],
-        notifyOnFailureChannelId
+        notifyOnFailureChannelId,
+        otherFailureChannelIds
       });
 
       setWebhookUrl(asString(trigger.webhookUrl));
@@ -280,7 +281,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         actions: values.actions.map(buildActionPayload),
         onFailure: values.onFailure,
         notificationTargets: values.onFailure === 'notify'
-          ? buildFailureTargets(storedFailureTargets, values.notifyOnFailureChannelId)
+          ? buildFailureTargets(storedFailureTargets, values.notifyOnFailureChannelId, values.otherFailureChannelIds ?? [])
           : undefined
       };
 
@@ -463,7 +464,6 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
           defaultValues={isNew ? { ownerScope: mounted ? defaultOwnerScope : 'organization', ...defaultValues } : defaultValues}
           webhookUrl={webhookUrl}
           scheduleTimezone={scheduleTimezone}
-          otherFailureChannels={Math.max(0, failureChannelIds(storedFailureTargets).length - 1)}
           showOwnerScope={isNew && isPartnerScope && mounted}
           ownerOrgId={isNew ? currentOrgId ?? undefined : storedOwnerOrgId}
           submitLabel={isNew ? t('automationEditPage.actions.create') : t('automationEditPage.actions.saveChanges')}

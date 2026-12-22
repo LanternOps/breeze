@@ -188,14 +188,16 @@ export function failureChannelIds(targets: Record<string, unknown> | undefined):
 }
 
 /**
- * Who is told when a run fails: the first channel as the form has it, then
- * everyone else who was stored (the form does not list them).
+ * Who is told when a run fails: the channel chosen in the form, the stored
+ * channels after the first that the form still lists, and everything else that
+ * was stored with them.
  */
 export function buildFailureTargets(
   stored: Record<string, unknown> | undefined,
   firstChannelId: string | undefined,
+  otherChannelIds: readonly string[],
 ): Record<string, unknown> | undefined {
-  const others = failureChannelIds(stored).slice(1).filter((id) => id !== firstChannelId);
+  const others = otherChannelIds.filter((id) => id !== firstChannelId);
   const channelIds = firstChannelId ? [firstChannelId, ...others] : others;
   const { channelIds: _replaced, ...rest } = stored ?? {};
   const targets = { ...(channelIds.length > 0 ? { channelIds } : {}), ...rest };

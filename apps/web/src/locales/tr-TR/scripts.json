@@ -137,8 +137,9 @@
       "notify": {
         "label": "Bildir ve Devam Et",
         "description": "Bildirim gönder ve devam et",
-        "otherChannels_one": "Bu işin {{count}} kanalına daha bildirim gönderilir. Kaydetme bunu korur.",
-        "otherChannels_other": "Bu işin {{count}} kanalına daha bildirim gönderilir. Kaydetme bunları korur."
+        "alsoNotified": "Ayrıca bildirim gönderilenler:",
+        "unknownChannel": "Bilinmeyen kanal ({{id}})",
+        "removeChannel": "{{name}} kanalına bildirimi durdur"
       }
     },
     "actions": {

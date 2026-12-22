@@ -393,6 +393,31 @@ describe('ScriptExecutionsPage — the output in the details window', () => {
     expect(screen.queryByText('OF THE FIRST RUN')).toBeNull();
   });
 
+  it('a late answer for a closed run leaves the output of the open run on screen', async () => {
+    const other = { ...listRow, id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', deviceHostname: 'bravo-02' };
+    const answers: Record<string, (response: Response) => void> = {};
+    fetchWithAuthMock.mockImplementation(async (url: string) => {
+      if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
+      if (url === `/scripts/${SCRIPT_ID}/executions`) return jsonResponse({ executions: [listRow, other] });
+      if (url === '/orgs/sites') return jsonResponse({ sites: [] });
+      if (url.startsWith('/scripts/executions/')) return new Promise<Response>((resolve) => { answers[url] = resolve; });
+      return jsonResponse({}, 404);
+    });
+    const otherUrl = `/scripts/executions/${other.id}`;
+    render(<ScriptExecutionsPage scriptId={SCRIPT_ID} />);
+    fireEvent.click((await screen.findAllByTitle('View details'))[0]!);
+    await waitFor(() => expect(answers[DETAIL_URL]).toBeDefined());
+    fireEvent.click(screen.getByText('Close'));
+    fireEvent.click(screen.getAllByTitle('View details')[1]!);
+    await waitFor(() => expect(answers[otherUrl]).toBeDefined());
+    await act(async () => answers[otherUrl]!(jsonResponse({ ...other, stdout: null })));
+    expect(screen.getByText('No output')).toBeInTheDocument();
+
+    await act(async () => answers[DETAIL_URL]!(jsonResponse({ ...listRow, stdout: 'OF THE FIRST RUN' })));
+    expect(screen.getByText('No output')).toBeInTheDocument();
+    expect(screen.queryByTestId('execution-output-loading')).toBeNull();
+  });
+
   describe('a run that is still going when the window opens', () => {
     beforeEach(() => { vi.useFakeTimers({ shouldAdvanceTime: true }); });
     afterEach(() => { vi.useRealTimers(); });
@@ -420,6 +445,49 @@ describe('ScriptExecutionsPage — the output in the details window', () => {
       // Finished and read: nothing asks again.
       await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
       expect(detailCalls()).toBe(2);
+    });
+
+    const running = { ...listRow, status: 'running', duration: undefined, exitCode: undefined };
+
+    it('the first read, answered after the second, does not take the output away', async () => {
+      let ended = false;
+      const answers: Array<(response: Response) => void> = [];
+      fetchWithAuthMock.mockImplementation(async (url: string) => {
+        if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
+        if (url === `/scripts/${SCRIPT_ID}/executions`) return jsonResponse({ executions: [ended ? listRow : running] });
+        if (url === '/orgs/sites') return jsonResponse({ sites: [] });
+        if (url === DETAIL_URL) return new Promise<Response>((resolve) => { answers.push(resolve); });
+        return jsonResponse({}, 404);
+      });
+      await openDetails();
+      await waitFor(() => expect(answers).toHaveLength(1));
+      ended = true;
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      expect(answers).toHaveLength(2);
+      await act(async () => answers[1]!(jsonResponse({ ...listRow, stdout: 'WRITTEN AT THE END' })));
+      await act(async () => answers[0]!(jsonResponse({ ...running, stdout: null })));
+      expect(screen.getByText('WRITTEN AT THE END')).toBeInTheDocument();
+      expect(screen.queryByTestId('execution-output-waiting')).toBeNull();
+    });
+
+    it('a run that newer ones pushed off the list is still followed to its end', async () => {
+      let ended = false;
+      let listed = true;
+      fetchWithAuthMock.mockImplementation(async (url: string) => {
+        if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
+        if (url === `/scripts/${SCRIPT_ID}/executions`) return jsonResponse({ executions: listed ? [running] : [] });
+        if (url === '/orgs/sites') return jsonResponse({ sites: [] });
+        if (url === DETAIL_URL) return jsonResponse(ended ? { ...listRow, stdout: 'WRITTEN AT THE END' } : { ...running, stdout: null });
+        return jsonResponse({}, 404);
+      });
+      await openDetails();
+      await screen.findByTestId('execution-output-waiting');
+      listed = false;
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      expect(screen.getByTestId('execution-output-waiting')).toBeInTheDocument();
+      ended = true;
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      expect(await screen.findByText('WRITTEN AT THE END')).toBeInTheDocument();
     });
   });
 });

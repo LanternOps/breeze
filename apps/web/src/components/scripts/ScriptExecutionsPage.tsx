@@ -166,10 +166,11 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
   }, [t, fetchExecutions]);
 
   // The list omits stdout/stderr to keep its payload small, so the details
-  // window reads the full record itself.
-  const readDetails = useCallback(async (id: string) => {
+  // window reads the full record itself. A background read leaves what the
+  // window shows alone until it has an answer.
+  const readDetails = useCallback(async (id: string, background = false) => {
     const mine = ++detailReadSeq.current;
-    setDetailRead({ id, state: 'loading', ended: false });
+    if (!background) setDetailRead({ id, state: 'loading', ended: false });
     try {
       const response = await fetchWithAuth(`/scripts/executions/${id}`);
       if (response.status === 401) {
@@ -184,7 +185,7 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
     } catch (err) {
       if (mine !== detailReadSeq.current) return;
       console.warn('[ScriptExecutionsPage] could not read the details of a run', err);
-      setDetailRead({ id, state: 'error', ended: false });
+      if (!background) setDetailRead({ id, state: 'error', ended: false });
     }
   }, []);
 
@@ -198,6 +199,13 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
     if (selectedFinished && completeRecordIdRef.current === selectedId) return;
     void readDetails(selectedId);
   }, [selectedId, selectedFinished, readDetails]);
+
+  // The list holds the newest runs only. Once newer ones have pushed the open
+  // run off it, its own record is the one place that says that it ended.
+  useEffect(() => {
+    if (!selectedId || !selectedUnfinished || executions.some((execution) => execution.id === selectedId)) return;
+    void readDetails(selectedId, true);
+  }, [executions, selectedId, selectedUnfinished, readDetails]);
 
   // Between the end of a run and its second read the output is not known yet.
   const outputState: ExecutionOutputState =

@@ -137,8 +137,9 @@
       "notify": {
         "label": "Notify & Continue",
         "description": "Send notification and continue",
-        "otherChannels_one": "{{count}} more channel stored with this job is also notified. Saving keeps it.",
-        "otherChannels_other": "{{count}} more channels stored with this job are also notified. Saving keeps them."
+        "alsoNotified": "Also notified:",
+        "unknownChannel": "Unknown channel ({{id}})",
+        "removeChannel": "Stop notifying {{name}}"
       }
     },
     "actions": {

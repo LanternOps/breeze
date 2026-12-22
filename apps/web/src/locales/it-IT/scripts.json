@@ -137,8 +137,9 @@
       "notify": {
         "label": "Notifica e continua",
         "description": "Invia una notifica e continua",
-        "otherChannels_one": "Viene notificato anche {{count}} altro canale di questa attività. Il salvataggio lo mantiene.",
-        "otherChannels_other": "Vengono notificati anche altri {{count}} canali di questa attività. Il salvataggio li mantiene."
+        "alsoNotified": "Notificati anche:",
+        "unknownChannel": "Canale sconosciuto ({{id}})",
+        "removeChannel": "Non notificare più {{name}}"
       }
     },
     "actions": {

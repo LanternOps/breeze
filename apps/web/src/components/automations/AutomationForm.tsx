@@ -131,7 +131,9 @@ const createAutomationSchema = (t: ScriptsT) => {
     targetConfig: z.custom<DeploymentTargetConfig>().optional(),
     actions: z.array(actionSchema).min(1, t('automationForm.validation.actionRequired')),
     onFailure: z.enum(['stop', 'continue', 'notify']),
-    notifyOnFailureChannelId: z.string().optional()
+    notifyOnFailureChannelId: z.string().optional(),
+    // The stored failure channels after the first, listed below the choice.
+    otherFailureChannelIds: z.array(z.string()).optional()
   });
 };
 
@@ -149,8 +151,6 @@ type AutomationFormProps = {
   webhookUrl?: string;
   /** The time zone the schedule runs in, shown beside it. */
   scheduleTimezone?: string;
-  /** How many stored failure channels there are beside the one the form shows. */
-  otherFailureChannels?: number;
   submitLabel?: string;
   loading?: boolean;
   sites?: Site[];
@@ -225,7 +225,6 @@ export default function AutomationForm({
   defaultValues,
   webhookUrl,
   scheduleTimezone,
-  otherFailureChannels = 0,
   submitLabel,
   loading,
   sites = [],
@@ -334,6 +333,17 @@ export default function AutomationForm({
   const watchEventType = watch('eventType');
   const watchCronExpression = watch('cronExpression');
   const watchOnFailure = watch('onFailure');
+  const watchFailureChannelId = watch('notifyOnFailureChannelId');
+  const watchOtherChannelIds = watch('otherFailureChannelIds');
+  // A channel that was deleted keeps the server from saving the job, so one
+  // without a name is listed too and can be taken off.
+  const otherFailureChannels = (watchOtherChannelIds ?? [])
+    .filter((id) => id !== watchFailureChannelId)
+    .map((id) => ({
+      id,
+      name: notificationChannels.find((channel) => channel.id === id)?.name
+        ?? t('automationForm.failure.notify.unknownChannel', { id }),
+    }));
 
   const isLoading = useMemo(() => loading ?? isSubmitting, [loading, isSubmitting]);
   // The server refuses a groups target with no group (either owner); say so
@@ -856,10 +866,27 @@ export default function AutomationForm({
                 </option>
               ))}
             </select>
-            {otherFailureChannels > 0 && (
-              <p className="text-xs text-muted-foreground" data-testid="automation-other-failure-channels">
-                {t('automationForm.failure.notify.otherChannels', { count: otherFailureChannels })}
-              </p>
+            {otherFailureChannels.length > 0 && (
+              <div className="space-y-1 text-sm" data-testid="automation-other-failure-channels">
+                <p className="text-xs text-muted-foreground">{t('automationForm.failure.notify.alsoNotified')}</p>
+                <ul className="space-y-1">
+                  {otherFailureChannels.map(({ id, name }) => (
+                    <li key={id} className="flex items-center gap-2">
+                      <span>{name}</span>
+                      <button
+                        type="button"
+                        aria-label={t('automationForm.failure.notify.removeChannel', { name })}
+                        onClick={() =>
+                          setValue('otherFailureChannelIds', (watchOtherChannelIds ?? []).filter((other) => other !== id), { shouldDirty: true })
+                        }
+                        className="flex h-7 w-7 items-center justify-center rounded-md text-destructive hover:bg-muted"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
           </div>
         )}

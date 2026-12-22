@@ -470,18 +470,45 @@ describe('AutomationEditPage — what the form does not show survives a save', (
     expect(actionsSent()[0]).toMatchObject({ parameters: runScript.parameters });
   });
 
-  it('another first failure channel replaces only that one, and the form says the others are notified too', async () => {
-    fetchMock.mockImplementation((url: string) => {
-      if (url === '/automations/automation-1') return Promise.resolve(json({ automation: fullJob }));
-      if (url === '/alerts/channels') {
-        return Promise.resolve(json({ data: ['c1', 'c2', 'c3', 'c9'].map((id) => ({ id, name: `Channel ${id}`, type: 'email' })) }));
-      }
-      return Promise.resolve(json({ data: [] }));
+  describe('failure channels after the first', () => {
+    function mockJobAndChannels(channelIds: string[]) {
+      fetchMock.mockImplementation((url: string) => {
+        if (url === '/automations/automation-1') return Promise.resolve(json({ automation: fullJob }));
+        if (url === '/alerts/channels') {
+          return Promise.resolve(json({ data: channelIds.map((id) => ({ id, name: `Channel ${id}`, type: 'email' })) }));
+        }
+        return Promise.resolve(json({ data: [] }));
+      });
+    }
+    const listed = () => screen.getByTestId('automation-other-failure-channels');
+
+    it('are listed, and another first channel replaces only the first', async () => {
+      mockJobAndChannels(['c1', 'c2', 'c3', 'c9']);
+      render(<AutomationEditPage automationId="automation-1" />);
+      expect(await screen.findByText('Channel c2')).toBeInTheDocument();
+      expect(listed()).toHaveTextContent('Channel c3');
+      fireEvent.change(screen.getByTestId('automation-failure-channel'), { target: { value: 'c9' } });
+      await renameAndSave('Renamed');
+      expect(sentBody('PUT').notificationTargets).toEqual({ channelIds: ['c9', 'c2', 'c3'], emails: ['oncall@example.com'] });
     });
-    render(<AutomationEditPage automationId="automation-1" />);
-    expect(await screen.findByTestId('automation-other-failure-channels')).toHaveTextContent('2');
-    fireEvent.change(screen.getByTestId('automation-failure-channel'), { target: { value: 'c9' } });
-    await renameAndSave('Renamed');
-    expect(sentBody('PUT').notificationTargets).toEqual({ channelIds: ['c9', 'c2', 'c3'], emails: ['oncall@example.com'] });
+
+    it('one of them chosen as the first is no longer listed below it', async () => {
+      mockJobAndChannels(['c1', 'c2', 'c3']);
+      render(<AutomationEditPage automationId="automation-1" />);
+      await screen.findByText('Channel c2');
+      fireEvent.change(screen.getByTestId('automation-failure-channel'), { target: { value: 'c2' } });
+      expect(listed()).not.toHaveTextContent('Channel c2');
+      expect(listed()).toHaveTextContent('Channel c3');
+    });
+
+    // The server refuses a job that names a deleted channel, so it must be possible to take one off.
+    it('a channel that no longer exists is listed and can be taken off', async () => {
+      mockJobAndChannels(['c1', 'c3']);
+      render(<AutomationEditPage automationId="automation-1" />);
+      expect(await screen.findByText('Channel c3')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Stop notifying Unknown channel (c2)' }));
+      await renameAndSave('Renamed');
+      expect(sentBody('PUT').notificationTargets).toEqual({ channelIds: ['c1', 'c3'], emails: ['oncall@example.com'] });
+    });
   });
 });

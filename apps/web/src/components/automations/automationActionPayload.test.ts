@@ -35,22 +35,22 @@ describe('buildActionPayload', () => {
 });
 
 describe('buildFailureTargets', () => {
-  it('returns the stored targets while the first channel is unchanged', () => {
+  it('keeps whatever else was stored with the channels', () => {
     const stored = { channelIds: ['a', 'b'], emails: ['x@example.com'] };
-    expect(buildFailureTargets(stored, 'a')).toEqual(stored);
+    expect(buildFailureTargets(stored, 'a', ['b'])).toEqual(stored);
   });
 
-  it('does not list a channel twice when an other one becomes the first', () => {
-    expect(buildFailureTargets({ channelIds: ['a', 'b', 'c'] }, 'b')).toEqual({ channelIds: ['b', 'c'] });
+  it('does not list a channel twice when another one becomes the first', () => {
+    expect(buildFailureTargets({ channelIds: ['a', 'b', 'c'] }, 'b', ['b', 'c'])).toEqual({ channelIds: ['b', 'c'] });
   });
 
   it('clearing the first channel keeps the others', () => {
-    expect(buildFailureTargets({ channelIds: ['a', 'b'] }, '')).toEqual({ channelIds: ['b'] });
+    expect(buildFailureTargets({ channelIds: ['a', 'b'] }, '', ['b'])).toEqual({ channelIds: ['b'] });
   });
 
   it('is undefined with nobody to notify, and holds the one chosen channel for a new job', () => {
-    expect(buildFailureTargets(undefined, undefined)).toBeUndefined();
-    expect(buildFailureTargets({ channelIds: ['a'] }, '')).toBeUndefined();
-    expect(buildFailureTargets(undefined, 'a')).toEqual({ channelIds: ['a'] });
+    expect(buildFailureTargets(undefined, undefined, [])).toBeUndefined();
+    expect(buildFailureTargets({ channelIds: ['a'] }, '', [])).toBeUndefined();
+    expect(buildFailureTargets(undefined, 'a', [])).toEqual({ channelIds: ['a'] });
   });
 });
