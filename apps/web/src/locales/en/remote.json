@@ -291,6 +291,7 @@
       "sameFolder": "The chosen items are already in this folder.",
       "targetTooLarge": "The target folder holds more items than the device can list, so it is not known which names exist there. Nothing was copied, moved or uploaded.",
       "upload": "Failed to upload",
+      "uploadNotNow": "This folder is not ready. Nothing was uploaded. Try again when its contents are shown.",
       "uploadTimeout": "Upload timed out after 2 minutes. The file may still be written on the device — refresh to verify.",
       "uploadUnknown": "It is not known whether the file was written, and it may still be. Check the folder before you try again."
     },

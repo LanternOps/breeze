@@ -291,6 +291,7 @@
       "sameFolder": "Gli elementi scelti sono già in questa cartella.",
       "targetTooLarge": "La cartella di destinazione contiene più elementi di quanti il dispositivo possa elencare, quindi non si sa quali nomi esistano già. Non è stato copiato, spostato né caricato nulla.",
       "upload": "Impossibile caricare",
+      "uploadNotNow": "Questa cartella non è pronta. Non è stato caricato nulla. Riprova quando ne viene mostrato il contenuto.",
       "uploadTimeout": "Il caricamento è scaduto dopo 2 minuti. Il file potrebbe essere stato comunque scritto sul dispositivo: aggiorna la pagina per verificare.",
       "uploadUnknown": "Non si sa se il file sia stato scritto, e potrebbe ancora esserlo. Controlla la cartella prima di riprovare."
     },

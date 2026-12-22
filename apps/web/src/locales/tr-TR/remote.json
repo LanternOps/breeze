@@ -291,6 +291,7 @@
       "sameFolder": "Seçilen öğeler zaten bu klasörde.",
       "targetTooLarge": "Hedef klasör, cihazın listeleyebileceğinden fazla öğe içeriyor; bu nedenle orada hangi adların bulunduğu bilinmiyor. Hiçbir şey kopyalanmadı, taşınmadı veya yüklenmedi.",
       "upload": "Yükleme başarısız oldu",
+      "uploadNotNow": "Bu klasör hazır değil. Hiçbir şey yüklenmedi. İçeriği gösterildiğinde yeniden deneyin.",
       "uploadTimeout": "Yükleme 2 dakika sonra zaman aşımına uğradı. Dosya hâlâ cihazda yazılı olabilir; doğrulamak için yenileyin.",
       "uploadUnknown": "Dosyanın yazılıp yazılmadığı bilinmiyor; dosya hâlâ yazılabilir. Yeniden denemeden önce klasörü kontrol edin."
     },

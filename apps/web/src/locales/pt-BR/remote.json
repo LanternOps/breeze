@@ -291,6 +291,7 @@
       "sameFolder": "Os itens escolhidos já estão nesta pasta.",
       "targetTooLarge": "A pasta de destino contém mais itens do que o dispositivo consegue listar, por isso não se sabe quais nomes já existem nela. Nada foi copiado, movido nem enviado.",
       "upload": "Falha ao enviar",
+      "uploadNotNow": "Esta pasta não está pronta. Nada foi enviado. Tente novamente quando o conteúdo dela for exibido.",
       "uploadTimeout": "O envio expirou após 2 minutos. O arquivo ainda pode ser gravado no dispositivo — atualize para verificar.",
       "uploadUnknown": "Não se sabe se o arquivo foi gravado, e ele ainda pode ser gravado. Verifique a pasta antes de tentar novamente."
     },

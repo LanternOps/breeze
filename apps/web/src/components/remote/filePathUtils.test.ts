@@ -135,6 +135,14 @@ describe('joinRemotePath', () => {
     expect(() => joinRemotePath('C:\\Users', 'sub\\dir')).toThrow('Invalid path segment');
   });
 
+  it('knows that Windows drops dots and spaces at the end of a name', () => {
+    const windows = nameComparer('C:\\Work');
+    for (const name of ['report.txt.', 'report.txt ', 'Report.txt. .']) expect(windows(name)).toBe(windows('report.txt'));
+    expect(windows('report')).not.toBe(windows('report.txt'));
+    expect(nameComparer('/srv', 'linux')('a.')).not.toBe('a');
+    expect(nameComparer('/srv', 'macos')('a.')).not.toBe('a');
+  });
+
   it('takes a backslash in a POSIX name as a character like the rest', () => {
     expect(joinRemotePath('/srv', 'logs\\old.txt')).toBe('/srv/logs\\old.txt');
     expect(() => joinRemotePath('/srv', 'logs\\../old.txt')).toThrow('Invalid path segment');

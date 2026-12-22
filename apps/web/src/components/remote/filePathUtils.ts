@@ -228,8 +228,9 @@ export function getInitialFilePath(os: DeviceOs): string {
 
 /** The form in which two names, or two paths, are equal when the device may find one item under both. */
 export function nameComparer(path: string, osType?: string): (value: string) => string {
-  const foldsNames = osType === 'macos' || osType === 'darwin' || isWindowsPath(path);
-  return foldsNames ? foldDeviceFileName : (value) => value;
+  // Windows drops dots and spaces at the end of a name when it opens the file.
+  if (isWindowsPath(path)) return (value) => foldDeviceFileName(value.replace(/[. ]+$/, ''));
+  return osType === 'macos' || osType === 'darwin' ? foldDeviceFileName : (value) => value;
 }
 
 /** A path in the form of `nameComparer`, without a separator at its end but for a POSIX root. */

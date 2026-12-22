@@ -291,6 +291,7 @@
       "sameFolder": "Les éléments choisis sont déjà dans ce dossier.",
       "targetTooLarge": "Le dossier de destination contient plus d'éléments que l'appareil ne peut en lister; on ne sait donc pas quels noms y existent déjà. Rien n'a été copié, déplacé ni téléversé.",
       "upload": "Impossible de téléverser",
+      "uploadNotNow": "Ce dossier n'est pas prêt. Rien n'a été téléversé. Réessayez lorsque son contenu est affiché.",
       "uploadTimeout": "Le téléversement a expiré après 2 minutes. Le fichier pourrait tout de même avoir été enregistré sur l’appareil — actualisez pour le vérifier.",
       "uploadUnknown": "On ne sait pas si le fichier a été écrit, et il peut encore l'être. Vérifiez le dossier avant de réessayer."
     },

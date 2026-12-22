@@ -505,10 +505,14 @@ export default function FileManager({
     }
   }, [initiateDownload]);
 
+  // Files on their way, or waiting for it: the device does not list them yet.
+  const pendingUploads = useRef(new Map<string, { folder: string; name: string }>());
+
   // Writes files to the device. What exists under their names is replaced, so `sendTo` asks first.
   const uploadFiles = useCallback(async (files: File[], folder: string) => {
-    for (const file of files) {
-      const transferId = randomUuid();
+    const queue = files.map((file) => ({ file, transferId: randomUuid() }));
+    for (const { file, transferId } of queue) pendingUploads.current.set(transferId, { folder, name: file.name });
+    for (const { file, transferId } of queue) {
       const controller = new AbortController();
       transferControllersRef.current.set(transferId, controller);
 
@@ -603,6 +607,7 @@ export default function FileManager({
           t.id === transferId ? { ...t, status, error: message } : t
         ));
       } finally {
+        pendingUploads.current.delete(transferId);
         transferControllersRef.current.delete(transferId);
         cancelledTransfersRef.current.delete(transferId);
       }
@@ -822,7 +827,10 @@ export default function FileManager({
       return;
     }
     const comparable = nameComparer(folder, osType);
-    const names = new Set(present.map(comparable));
+    const onTheirWay = [...pendingUploads.current.values()]
+      .filter((upload) => isSameRemoteFolder(upload.folder, folder, osType))
+      .map((upload) => upload.name);
+    const names = new Set([...present, ...onTheirWay].map(comparable));
     const free: T[] = [];
     const taken: T[] = [];
     for (const item of items) {
@@ -858,7 +866,11 @@ export default function FileManager({
   };
 
   const handleUpload = (files: File[]) => {
-    if (!canUpload || files.length === 0) return;
+    if (files.length === 0) return;
+    if (!canUpload) {
+      showToast({ type: 'error', message: t('fileManager.errors.uploadNotNow') });
+      return;
+    }
     void sendTo('upload', currentPath, files, {
       nameOf: (file) => file.name,
       send: (wanted, folder) => void uploadFiles(wanted, folder),

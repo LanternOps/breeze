@@ -291,6 +291,7 @@
       "sameFolder": "Los elementos elegidos ya están en esta carpeta.",
       "targetTooLarge": "La carpeta de destino contiene más elementos de los que el dispositivo puede enumerar, así que no se sabe qué nombres ya existen allí. No se copió, movió ni cargó nada.",
       "upload": "No se pudo cargar",
+      "uploadNotNow": "Esta carpeta no está lista. No se cargó nada. Vuelva a intentarlo cuando se muestre su contenido.",
       "uploadTimeout": "La carga expiró después de 2 minutos. Es posible que el archivo aún esté escrito en el dispositivo; actualice para verificarlo.",
       "uploadUnknown": "No se sabe si el archivo se escribió, y todavía puede escribirse. Revise la carpeta antes de volver a intentarlo."
     },

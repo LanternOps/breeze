@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import FileManager from './FileManager';
 
@@ -399,6 +399,40 @@ describe('FileManager checks the open folder before an upload', () => {
     await waitFor(() => expect(errorToasts()).toHaveLength(1));
     expect(errorToasts()[0].message).toContain(said);
     expect(posts()).toHaveLength(0);
+  });
+});
+
+describe('FileManager and an upload that still runs', () => {
+  const chosen = (...names: string[]) => fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: names.map((name) => new File(['x'], name)) } });
+
+  it('asks about a name that an earlier upload is still writing', async () => {
+    let finish: (response: Response) => void = () => {};
+    open('/srv', { path: '/srv', data: [file('/srv/a.txt')] }, () => new Promise<Response>((resolve) => { finish = resolve; }) as unknown as Response);
+    await screen.findByText('a.txt');
+    chosen('first.bin', 'report.txt');
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    // `report.txt` waits behind `first.bin`: the device does not list it yet.
+    chosen('report.txt');
+    expect(await screen.findByTestId('replace-names-list')).toHaveTextContent(/^report\.txt$/);
+    expect(posts()).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('replace-names-skip'));
+    finish(answer({ success: true, data: {} }));
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    finish(answer({ success: true, data: {} }));
+    // Written: from here on only the listing of the device counts.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    chosen('first.bin');
+    await waitFor(() => expect(posts()).toHaveLength(3));
+  });
+
+  it('says so when files were chosen while the folder is being read', async () => {
+    open('/srv', { path: '/srv', data: [file('/srv/a.txt')] });
+    await screen.findByText('a.txt');
+    mockFetchWithAuth.mockImplementation(() => new Promise(() => {}));
+    chosen('b.txt');
+    chosen('c.txt');
+    await waitFor(() => expect(errorToasts()).toHaveLength(1));
+    expect(errorToasts()[0].message).toMatch(/Nothing was uploaded/);
   });
 });
 
