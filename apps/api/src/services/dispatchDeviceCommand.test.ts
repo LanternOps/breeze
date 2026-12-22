@@ -201,6 +201,47 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
     expect(outsideAuthorityMock).not.toHaveBeenCalled();
   });
 
+  describe('#5137: the requester captured for the claim-time check', () => {
+    const optsOf = () => queueCommandMock.mock.calls[0]![4] as Record<string, unknown>;
+    beforeEach(() => selectReturning(deviceRow('offline')));
+
+    it('a person\'s own queued command names the permission it needs', async () => {
+      await dispatchDeviceCommand({ deviceId: DEVICE, type: 'rollback_patches', payload: {}, userId: 'user-1' });
+      expect(optsOf().requester).toEqual({ permission: { resource: 'devices', action: 'execute' } });
+    });
+
+    it('and the scope of a partner session, read from the context the request holds', async () => {
+      vi.mocked(getCurrentDbAccessContext).mockReturnValue({ scope: 'partner' } as never);
+      await dispatchDeviceCommand({ deviceId: DEVICE, type: 'rollback_patches', payload: {}, userId: 'user-1' });
+      expect(optsOf().requester).toMatchObject({ scope: 'partner' });
+    });
+
+    it('a caller outside the request\'s context can say the scope itself', async () => {
+      vi.mocked(getCurrentDbAccessContext).mockReturnValue({ scope: 'system' } as never);
+      await dispatchDeviceCommand({ deviceId: DEVICE, type: 'system_cleanup_run', payload: {}, userId: 'user-1', requesterScope: 'partner' });
+      expect(optsOf().requester).toMatchObject({ scope: 'partner' });
+      expect(optsOf()).not.toHaveProperty('requesterScope');
+    });
+
+    it.each([
+      ['no requester', { type: 'rollback_patches' }],
+      ['an AI origin', { type: 'rollback_patches', userId: 'user-1', aiOrigin: { kind: 'ai_assistant' as const } }],
+      ['a requester who is not acting in a session', { type: 'rollback_patches', userId: 'user-1', requesterSession: false }],
+      ['a type with its own requester check', { type: 'reboot', userId: 'user-1' }],
+    ])('%s: nothing is captured, the row keeps the checks it had', async (_label, input) => {
+      await dispatchDeviceCommand({ deviceId: DEVICE, payload: {}, ...input });
+      expect(optsOf()).not.toHaveProperty('requester');
+      // The flag is consumed here; it never reaches the queue.
+      expect(optsOf()).not.toHaveProperty('requesterSession');
+    });
+
+    it('a command that may not wait for an offline device captures nothing', async () => {
+      selectReturning(deviceRow('online'));
+      await dispatchDeviceCommand({ deviceId: DEVICE, type: 'kill_process', payload: {}, userId: 'user-1', deferDelivery: true });
+      expect(optsOf()).not.toHaveProperty('requester');
+    });
+  });
+
   describe('#13202: the BitLocker restart decision', () => {
     const WINDOWS = { ...deviceRow('online'), osType: 'windows', agentVersion: '0.140.0', hostname: 'pc-1' };
     beforeEach(() => {

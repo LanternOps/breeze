@@ -1042,6 +1042,9 @@ export function registerFilesystemTools(aiTools: Map<string, AiTool>): void {
       const [userRow] = await inToolDbPhase(auth, () =>
         db.select({ id: users.id }).from(users).where(eq(users.id, auth.user.id)).limit(1));
       const requestedBy = userRow ? auth.user.id : null;
+      // #5137: in their own chat, that person is re-checked when the device claims it.
+      const requesterSession = auth.principal?.kind === 'user_session';
+      const requesterScope = auth.scope === 'partner' ? 'partner' as const : undefined;
       // Tool catalog W04 (#5219), Decision 16: a flow is system automation
       // carrying its run — never 'ai_agent' (the fallback below for a
       // non-users actor) and never its synthetic attribution id.
@@ -1126,7 +1129,7 @@ export function registerFilesystemTools(aiTools: Map<string, AiTool>): void {
         const priorCommandId = typeof input.commandId === 'string' && input.commandId ? input.commandId : null;
         let commandId = priorCommandId;
         if (!commandId) {
-          const queued = await queueSystemCleanupList({ device, requestedBy, aiOrigin });
+          const queued = await queueSystemCleanupList({ device, requestedBy, aiOrigin, requesterSession, requesterScope });
           if (!queued.ok) {
             return JSON.stringify(queued.error === 'agent_update_required' ? systemCleanupAgentUpdateRequired() : { error: queued.error });
           }
@@ -1165,7 +1168,7 @@ export function registerFilesystemTools(aiTools: Map<string, AiTool>): void {
       }
       const params = (input.params ?? undefined) as { journalVacuumBytes?: number } | undefined;
 
-      const started = await startSystemCleanupRun({ device, requestedBy, actionIds, params, aiOrigin });
+      const started = await startSystemCleanupRun({ device, requestedBy, actionIds, params, aiOrigin, requesterSession, requesterScope });
       if (!started.ok) {
         if (started.error === 'agent_update_required') return JSON.stringify(systemCleanupAgentUpdateRequired());
         if (started.status === 409 && started.error === 'run_in_progress') {

@@ -85,6 +85,8 @@ export function buildAuditCsv(rows: ElevationRequest[]): string {
     // positions are unchanged for consumers of earlier exports).
     'withdrawnAt',
     'withdrawnReason',
+    // #14760: the name the console shows ('device' stays the hostname).
+    'deviceName',
   ];
   const lines = [csvRow(header)];
   for (const r of rows) {
@@ -117,6 +119,7 @@ export function buildAuditCsv(rows: ElevationRequest[]): string {
         r.pamRuleName ?? '',
         r.withdrawnAt ?? '',
         r.withdrawnReason ?? '',
+        deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId),
       ]),
     );
   }
@@ -368,7 +371,7 @@ export default function PamAuditTab({ liveTick }: { liveTick: number }) {
                     {formatDateTime(r.requestedAt)}
                   </td>
                   <td className={`${tdClass} font-medium`}>
-                    <DeviceCell device={{ id: r.deviceId, name: deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId) }} showOrg={false} />
+                    <DeviceCell device={{ id: r.deviceId, name: deviceDisplayLabel(r.deviceDisplayName, r.deviceHostname, r.deviceId), hostname: r.deviceHostname }} showOrg={false} />
                   </td>
                   <td className={tdClass}>{r.subjectUsername}</td>
                   <td className={`${tdClass} max-w-[280px]`}>

@@ -237,6 +237,8 @@ describe('PamOverviewTab display name (#14589)', () => {
 
     expect(await screen.findByRole('link', { name: 'Front Desk PC' })).toHaveAttribute('href', '/devices/dev-1');
     expect(screen.getByRole('link', { name: 'SNAPSHOT-HOST' })).toHaveAttribute('href', '/devices/dev-2');
+    expect(screen.getByText('SRV-BRAVO')).toHaveAttribute('title', 'SRV-BRAVO');
+    expect(screen.getAllByText('SNAPSHOT-HOST')).toHaveLength(1);
     expect(screen.queryByRole('link', { name: 'SRV-BRAVO' })).toBeNull();
   });
 });

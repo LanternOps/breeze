@@ -143,7 +143,7 @@ export default function HuntressIncidentList() {
   const renderDevice = (incident: HuntressIncident, className?: string) =>
     incident.deviceId ? (
       <DeviceCell
-        device={{ id: incident.deviceId, name: deviceLabel(incident) }}
+        device={{ id: incident.deviceId, name: deviceLabel(incident), hostname: incident.deviceHostname }}
         showOrg={false}
         className={className}
       />

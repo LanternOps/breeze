@@ -33,6 +33,7 @@ import {
   agentBinaryUpdateDispatchRefusal,
 } from './agentEditionCompat';
 import { agentOsFloorRefusal } from './agentOsFloorCommands';
+import { authorizationSubjectFor, type RequesterToRecheck } from './commandAuthorizationSubject';
 import { assertDeviceExecuteAllowed, TrustDeniedError } from './partnerTrust.commands';
 import {
   assertNoRestartSuspendKey,
@@ -105,9 +106,10 @@ export const SEND_RETRY_DELAY_MS = 500;
 async function dispatchToAgent(
   agentId: string,
   frame: AgentCommand,
+  recordUnder: Date | undefined,
 ): Promise<{ outcome: DispatchOutcome | null; disposition: DispatchDisposition }> {
   try {
-    const outcome = await dispatchCommandToAgent(agentId, frame);
+    const outcome = await dispatchCommandToAgent(agentId, frame, { recordUnder });
     return { outcome, disposition: dispatchDisposition(outcome) };
   } catch (err) {
     captureException(err instanceof Error ? err : new Error(String(err)));
@@ -467,7 +469,7 @@ export async function rearmIdempotentCommandForDelivery(input: {
     id: input.commandId,
     type: input.type,
     payload: input.payload,
-  });
+  }, claimed.recordUnder);
   if (disposition === 'delivered') return { delivered: true };
   if (disposition === 'uncertain') {
     // It may have reached the agent: keep the claim, never re-push it.
@@ -821,6 +823,13 @@ export async function queueCommand(
      * onto it (contract: __tests__/restartSuspendKey.contract.test.ts).
      */
     bitlockerSuspend?: boolean;
+    /**
+     * #5137 — what `userId` is re-checked on when the device claims this row.
+     * Set by `prepareDeviceCommand` for a person acting in their own session
+     * (services/commandAuthorizationCapture.ts). Stored with the resolved user
+     * id; ignored when the id is not a `users` row.
+     */
+    requester?: RequesterToRecheck;
   } = {}
 ): Promise<QueuedCommand> {
   // #12321: the BitLocker-suspend key is server-only. A pure key lookup, so it
@@ -896,6 +905,9 @@ export async function queueCommand(
         ...(options.submittedOrgId ? { submittedOrgId: options.submittedOrgId } : {}),
         ...aiOriginColumns(options.aiOrigin),
         ...(bitlockerSuspend ? { bitlockerSuspend: true } : {}),
+        ...(options.requester && safeUserId
+          ? { authorizationSubject: authorizationSubjectFor(safeUserId, options.requester) }
+          : {}),
       })
       .returning();
   });
@@ -1259,6 +1271,9 @@ export async function queueCommandForExecution(
      * the result carries `deliver` for the caller to run after commit.
      */
     deferDelivery?: boolean;
+    /** #5137 — see `DispatchDeviceCommandInput`. */
+    requesterSession?: boolean;
+    requesterScope?: 'partner';
   } = {}
 ): Promise<QueueCommandForExecutionResult> {
   // #8959: answered as an error, like the refusals made outside the seam.
@@ -1274,6 +1289,8 @@ export async function queueCommandForExecution(
     ...(options.expectedOrgId !== undefined ? { expectedOrgId: options.expectedOrgId } : {}),
     ...(options.offlinePolicy !== undefined ? { offlinePolicy: options.offlinePolicy } : {}),
     ...(options.deferDelivery ? { deferDelivery: true } : {}),
+    ...(options.requesterSession !== undefined ? { requesterSession: options.requesterSession } : {}),
+    ...(options.requesterScope !== undefined ? { requesterScope: options.requesterScope } : {}),
   });
 
   return toQueueCommandForExecutionResult(res);
@@ -1994,7 +2011,7 @@ async function dispatchPreparedCommand(
         let disposition: DispatchDisposition = 'not_delivered';
         let lastStatus: DispatchOutcome['status'] | 'rejected' | 'undeliverable' = 'undeliverable';
         for (let attempt = 0; delivered && attempt < SEND_RETRY_ATTEMPTS; attempt++) {
-          const sent = await dispatchToAgent(claimedAgentId, toAgentCommandFrame(delivered));
+          const sent = await dispatchToAgent(claimedAgentId, toAgentCommandFrame(delivered), claimed.recordUnder);
           disposition = sent.disposition;
           lastStatus = sent.outcome?.status ?? 'rejected';
           if (disposition !== 'not_delivered') {

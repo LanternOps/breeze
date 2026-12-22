@@ -305,6 +305,7 @@ describe('ThreatList device display name (#14589)', () => {
     const desktop = within(await screen.findByTestId('responsive-table-desktop'));
     expect(await desktop.findByRole('link', { name: 'Front desk' })).toHaveAttribute('href', '/devices/dev-1');
     expect(desktop.getByRole('link', { name: 'pc-02' })).toHaveAttribute('href', '/devices/dev-2');
+    expect(desktop.getByText('Workstation 1')).toHaveAttribute('title', 'Workstation 1');
   });
 
   it('keys the device filter on the device id, so two devices with one display name stay separate', async () => {

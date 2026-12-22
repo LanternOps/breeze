@@ -1,8 +1,7 @@
 /**
  * What the server may do with a `sent` command that the agent proves it never
  * accepted (#14621, spec §6.3). Fail-closed: every command type is listed, and
- * a type is `leave` until a review moves it. Unread until the reconcile
- * exchange is built (plan wave W5c).
+ * a type is `leave` until a review moves it. Read by services/commandReconcile.ts.
  *
  * - `resend`: deliver it once more within its original deadline.
  * - `resend_unless_superseded`: the same, unless a newer command of the type
@@ -27,24 +26,22 @@ const RESEND: readonly string[] = [
   'list_services',
 ];
 
-/**
- * Settings and policy syncs where the newest command wins. The two
- * `peripheral_policy_sync` versions drive the same enforcement on the agent, so
- * the supersede check must treat a newer command of either version as newer.
- */
+/** Both versions drive the same enforcement on the agent, so a newer command of either replaces an older one of the other. */
+const PERIPHERAL_POLICY_SYNCS: readonly string[] = ['peripheral_policy_sync', 'peripheral_policy_sync_v2'];
+
+/** Settings and policy syncs where the newest command wins. */
 const RESEND_UNLESS_SUPERSEDED: readonly string[] = [
   'set_log_level',
   'set_auto_update',
   'apply_browser_policy',
-  'peripheral_policy_sync',
-  'peripheral_policy_sync_v2',
+  ...PERIPHERAL_POLICY_SYNCS,
 ];
 
 /**
- * Power-state changes. A `schedule_reboot` that carries a `patchJobId` can also
- * be given back to the heartbeat by `releaseStrandedPatchRestart`
- * (services/patchJobFinalizer.ts) while it is still `sent`; failing it first
- * would end that recovery.
+ * Power-state changes. A `schedule_reboot` that carries a `patchJobId` is left
+ * alone: `releaseStrandedPatchRestart` (services/patchJobFinalizer.ts) gives it
+ * back to the heartbeat while it is still `sent`, and failing it first would end
+ * that recovery.
  */
 const FAIL_FAST: readonly string[] = [
   'reboot',
@@ -201,6 +198,12 @@ for (const type of FAIL_FAST) registry[type] = 'fail_fast';
 
 export const COMMAND_RECONCILE_POLICY_REGISTRY: Readonly<Record<string, ReconcilePolicy>> =
   Object.freeze(registry);
+
+/** The types whose newer command makes a re-send of this one wrong; none unless the newest command wins. */
+export function typesSupersedingRedelivery(type: string): readonly string[] {
+  if (COMMAND_RECONCILE_POLICY_REGISTRY[type] !== 'resend_unless_superseded') return [];
+  return PERIPHERAL_POLICY_SYNCS.includes(type) ? PERIPHERAL_POLICY_SYNCS : [type];
+}
 
 const loggedUnknownTypes = new Set<string>();
 

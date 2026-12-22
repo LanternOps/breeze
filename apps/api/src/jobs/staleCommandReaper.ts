@@ -37,6 +37,7 @@ import { DEFAULT_OFFLINE_THRESHOLD_MINUTES } from '../services/deviceLiveness';
 import { UNINSTALL_REASON_DEVICE_REMOVE } from '../services/deviceUninstallDrain';
 import { captureException } from '../services/sentry';
 import { releaseFilesystemScanGenerationForCommand } from '../services/filesystemScanGenerationRelease';
+import { failSensitiveDataScanWithoutResult } from '../services/sensitiveDataScanClose';
 import { failVaultSyncWithoutResult } from '../services/vaultSyncPersistence';
 import { finalizeContainmentAction } from '../services/incidentContainmentResults';
 import { recordBackupCommandTimeout, recordRestoreTimeout } from '../services/backupMetrics';
@@ -354,6 +355,20 @@ export async function propagateTimedOutDeviceCommand(params: {
       );
     } catch (err) {
       console.error(`[StaleCommandReaper] Failed to release filesystem scan generation for timed-out command ${commandId}:`, err);
+      captureException(err instanceof Error ? err : new Error(String(err)));
+    }
+  }
+
+  // #5137 — a sensitive_data_scan that expired undelivered or never answered
+  // leaves its scan row `running` otherwise, holding a scan slot. Contained
+  // like the blocks above, in a savepoint for the manual mark-timed-out route's
+  // request transaction.
+  if (params.commandType === CommandTypes.SENSITIVE_DATA_SCAN) {
+    try {
+      await withDbTransactionIfHeld(() =>
+        failSensitiveDataScanWithoutResult(db, { payload, error: errorMsg, completedAt }));
+    } catch (err) {
+      console.error(`[StaleCommandReaper] Failed to close the sensitive-data scan for timed-out command ${commandId}:`, err);
       captureException(err instanceof Error ? err : new Error(String(err)));
     }
   }
