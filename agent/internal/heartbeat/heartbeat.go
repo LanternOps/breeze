@@ -517,8 +517,8 @@ type Command struct {
 	// request that brought this delivery, "" for none.
 	session string
 	// reconcile is what the server offered on the connection that brought this
-	// delivery (websocket.Command.Reconcile). For one from a heartbeat response,
-	// polled, the last welcome counts.
+	// delivery (websocket.Command.Reconcile). One from a heartbeat response,
+	// polled, has none: see mustBeRecorded.
 	reconcile *websocket.ReconcileOffer
 	polled    bool
 	// admitted: intake (admit) has established that this delivery runs the
@@ -6503,7 +6503,7 @@ func (h *Heartbeat) doHeartbeatPost(baseURL string, payload *HeartbeatPayload) (
 		"Content-Type":  {"application/json"},
 		"Authorization": {h.authHeader()},
 	}
-	session := h.commandJournal.Session()
+	session := h.heartbeatSession()
 	if session != "" {
 		headers.Set(websocket.AgentSessionHeader, session)
 	}

@@ -171,11 +171,9 @@ type Client struct {
 	// Reset to nil on every (re)connect until the next handshake lands, so a
 	// dropped connection never leaves a stale capability latched on.
 	serverCapabilities map[string]bool
-	// lastOffer: see LastReconcileOffer.
-	lastOffer  atomic.Pointer[ReconcileOffer]
-	cmdHandler CommandHandler
-	done       chan struct{}
-	sendChan   chan []byte
+	cmdHandler         CommandHandler
+	done               chan struct{}
+	sendChan           chan []byte
 	// resultChan carries command results on a dedicated path (separate from the
 	// generic sendChan) so writePump can distinguish a terminal command result
 	// from an ephemeral status/progress frame. A result popped from this
@@ -463,7 +461,7 @@ func New(cfg *Config, handler CommandHandler) *Client {
 	if cfg.StartDialWindow != nil {
 		startWindow = min(max(*cfg.StartDialWindow, 0), defaultStartDialWindow)
 	}
-	c := &Client{
+	return &Client{
 		firstWindow:     firstWindow,
 		startWindow:     startWindow,
 		config:          cfg,
@@ -475,8 +473,6 @@ func New(cfg *Config, handler CommandHandler) *Client {
 		orderedCmdChan:  make(chan Command, 512),
 		resends:         newSentResultTracker(),
 	}
-	c.lastOffer.Store(newReconcileOffer())
-	return c
 }
 
 // SetServerURL updates the control-plane base URL used by future WebSocket
@@ -740,10 +736,6 @@ func (c *Client) ReconnectIfSessionChanged() bool {
 	}
 	return changed
 }
-
-// LastReconcileOffer is what the last welcome of this process says about command
-// reconcile, also after that connection has ended. It is open until the first.
-func (c *Client) LastReconcileOffer() *ReconcileOffer { return c.lastOffer.Load() }
 
 func (c *Client) buildWSURL() (string, error) {
 	serverURL, err := url.Parse(c.serverURL())
@@ -1116,9 +1108,7 @@ func (c *Client) handleConnectedMessage(raw []byte, offer *ReconcileOffer) {
 	}
 	c.setTerminalOutputBase64(enabled)
 	c.setServerCapabilities(caps)
-	// Whoever waits for the first welcome holds the first pointer.
 	offer.settle(caps[CommandReconcileCapability])
-	c.lastOffer.Swap(offer).settle(caps[CommandReconcileCapability])
 
 	// The session can have changed since the dial named one, when nobody could
 	// know yet whether this server cares.

@@ -82,46 +82,34 @@ func TestCommandBeforeTheWelcomeWaitsForIt(t *testing.T) {
 		"the server offers none":  {func(t *testing.T, api *slowWelcome) { api.welcome(t) }, time.Minute, 1},
 		"the server says nothing": {func(*testing.T, *slowWelcome) {}, 500 * time.Millisecond, 1},
 	} {
-		for _, path := range []string{"websocket", "heartbeat"} {
-			for _, fault := range []string{"full", "hanging"} {
-				t.Run(name+", "+path+", "+fault, func(t *testing.T) {
-					api := newSlowWelcome(t)
-					p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
-					p.commandJournal.store.wait = tc.waits
-					session := p.commandJournal.Session()
-					if fault == "full" {
-						p.store.hook(storeFull, nil)
-					} else {
-						// Only a welcome that offers reconcile has to come in time.
-						p.commandJournal.store.setWait(500 * time.Millisecond)
-						if tc.runs == 0 {
-							p.commandJournal.store.setWait(4 * time.Second)
-						}
-						p.stall(t)
+		for _, fault := range []string{"full", "hanging"} {
+			t.Run(name+", "+fault, func(t *testing.T) {
+				api := newSlowWelcome(t)
+				p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
+				p.commandJournal.store.wait = tc.waits
+				if fault == "full" {
+					p.store.hook(storeFull, nil)
+				} else {
+					// Only a welcome that offers reconcile has to come in time.
+					p.commandJournal.store.setWait(500 * time.Millisecond)
+					if tc.runs == 0 {
+						p.commandJournal.store.setWait(4 * time.Second)
 					}
-					wait := p.commandJournal.store.wait
-					connectWS(t, p.Heartbeat, api.URL)
-					awaitCond(t, "the upgrade", func() bool { return api.upgrades() == 1 })
-					id, start := uuid.NewString(), time.Now()
-					if path == "websocket" {
-						api.write(t, map[string]any{"id": id, "type": deliveryTestType})
-					} else {
-						taken := make(chan struct{})
-						go func() {
-							defer close(taken)
-							p.takePolled([]Command{{ID: id, Type: deliveryTestType, session: session}})
-						}()
-						defer func() { <-taken }()
-					}
-					time.Sleep(200 * time.Millisecond)
-					if _, decided := p.handled.get(id); decided && time.Since(start) < wait {
-						t.Fatal("decided before the welcome")
-					}
-					tc.then(t, api)
-					p.awaitOver(t, id)
-					p.wantRuns(t, id, tc.runs)
-				})
-			}
+					p.stall(t)
+				}
+				wait := p.commandJournal.store.wait
+				connectWS(t, p.Heartbeat, api.URL)
+				awaitCond(t, "the upgrade", func() bool { return api.upgrades() == 1 })
+				id, start := uuid.NewString(), time.Now()
+				api.write(t, map[string]any{"id": id, "type": deliveryTestType})
+				time.Sleep(200 * time.Millisecond)
+				if _, decided := p.handled.get(id); decided && time.Since(start) < wait {
+					t.Fatal("decided before the welcome")
+				}
+				tc.then(t, api)
+				p.awaitOver(t, id)
+				p.wantRuns(t, id, tc.runs)
+			})
 		}
 	}
 }
@@ -178,7 +166,6 @@ func TestCommandOfAConnectionThatNeverSaidWelcome(t *testing.T) {
 func TestWelcomeDuringTheWriteThatFails(t *testing.T) {
 	api := newSlowWelcome(t)
 	p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
-	session := p.commandJournal.Session()
 	entered, fail := make(chan struct{}), make(chan struct{})
 	p.store.hook(func(call, _ string) error {
 		if call != "Intake" {
@@ -191,16 +178,11 @@ func TestWelcomeDuringTheWriteThatFails(t *testing.T) {
 	ws := connectWS(t, p.Heartbeat, api.URL)
 	awaitCond(t, "the upgrade", func() bool { return api.upgrades() == 1 })
 	id := uuid.NewString()
-	taken := make(chan struct{})
-	go func() {
-		defer close(taken)
-		p.takePolled([]Command{{ID: id, Type: deliveryTestType, session: session}})
-	}()
+	api.write(t, map[string]any{"id": id, "type": deliveryTestType})
 	<-entered
 	api.welcome(t, websocket.CommandReconcileCapability)
-	awaitCond(t, "the welcome", func() bool { return ws.LastReconcileOffer().Offered() })
+	awaitCond(t, "the welcome", func() bool { return ws.HasServerCapability(websocket.CommandReconcileCapability) })
 	close(fail)
-	<-taken
 	p.awaitOver(t, id)
 	p.wantRuns(t, id, 0)
 }
@@ -215,6 +197,13 @@ func (p *intakeAgentProcess) recovers(t *testing.T) {
 	})
 }
 
+// handOverWithoutOffer is a delivery over a connection that named session to a
+// server that offers no reconcile.
+func (p *intakeAgentProcess) handOverWithoutOffer(id, session string) {
+	p.onWSResultHandedOff(p.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType, AgentSession: session,
+		Reconcile: websocket.KnownReconcileOffer(false)}))
+}
+
 // Whatever comes after it, and on whatever path it came, an unrecorded run under
 // the store's session has the store take a new identity.
 func TestUnrecordedRunIsNotForgotten(t *testing.T) {
@@ -224,10 +213,10 @@ func TestUnrecordedRunIsNotForgotten(t *testing.T) {
 		guard.resumeAfter, guard.resumeMax = 50*time.Millisecond, 50*time.Millisecond
 		return p, api
 	}
-	poll := func(t *testing.T, p *intakeAgentProcess, session string) {
+	run := func(t *testing.T, p *intakeAgentProcess, session string) {
 		t.Helper()
 		id := uuid.NewString()
-		p.takePolled([]Command{{ID: id, Type: deliveryTestType, session: session}})
+		p.handOverWithoutOffer(id, session)
 		p.awaitOver(t, id)
 		p.wantRuns(t, id, 1)
 	}
@@ -241,14 +230,14 @@ func TestUnrecordedRunIsNotForgotten(t *testing.T) {
 		p, api := start(t)
 		first := p.commandJournal.Session()
 		p.store.hook(storeFull, nil)
-		poll(t, p, first)
+		run(t, p, first)
 		p.recovers(t)
 		second := p.commandJournal.Session()
 		if second == first {
 			t.Fatal("setup: no new identity")
 		}
 		p.store.hook(storeFull, nil)
-		poll(t, p, second)
+		run(t, p, second)
 		old := uuid.NewString()
 		api.write(t, map[string]any{"id": old, "type": deliveryTestType}) // still under the first
 		p.awaitOver(t, old)
@@ -261,9 +250,7 @@ func TestUnrecordedRunIsNotForgotten(t *testing.T) {
 		p.store.hook(func(string, string) error { return storeFull("Intake", "") }, nil)
 		id := uuid.NewString()
 		p.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType})
-		p.takePolled([]Command{{ID: id, Type: deliveryTestType, session: session}})
-		<-p.polled.Flushed()
-		p.answers.Wait()
+		p.handOverWithoutOffer(id, session)
 		p.recovers(t)
 		p.wantRuns(t, id, 1)
 		gone(t, p, session)

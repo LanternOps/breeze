@@ -120,11 +120,15 @@ const lifecycleRecordWait = time.Second
 
 // mustBeRecorded reports whether cmd must not run without a record. The server
 // can come to ask what became of a delivery if it named a session and the server
-// offered reconcile: on the connection that brought it or, for a heartbeat, in
-// the last welcome of this process. A server that offered nothing keeps no record
-// of its deliveries, and never believes that one was not accepted. A re-send is
-// sent only by a server that asks, and would stay bound, for a second copy to run
-// after a restart. The lifecycle commands are never sent again.
+// offered reconcile on the connection that brought it. A heartbeat names a
+// session only where that is so (heartbeatSession), so there the session says it
+// all. A re-send is sent only by a server that asks, and would stay bound, for a
+// second copy to run after a restart. The lifecycle commands are never sent again.
+//
+// A websocket delivery under a session on a connection that offered nothing may
+// run without a record, or no command would run on a full disk. The process that
+// handed it over can still have noted it, by a switch of its own; that it counts
+// such a delivery as one to an unknown session is the server's part (#14985).
 //
 // The welcome can come after the command. While it is not known what it says,
 // undecided is a channel that closes when it is.
@@ -136,35 +140,32 @@ func (h *Heartbeat) mustBeRecorded(cmd Command) (must bool, undecided <-chan str
 		return true, nil
 	case cmd.session == "":
 		return false, nil
-	}
-	offer := cmd.reconcile
-	if offer == nil {
-		if !cmd.polled {
-			return false, nil
-		}
-		if offer = h.lastReconcileOffer(); offer == nil {
-			return false, neverDecided
-		}
+	case cmd.polled:
+		return true, nil
+	case cmd.reconcile == nil:
+		return false, nil
 	}
 	select {
-	case <-offer.Known():
-		return offer.Offered(), nil
+	case <-cmd.reconcile.Known():
+		return cmd.reconcile.Offered(), nil
 	default:
-		return false, offer.Known()
+		return false, cmd.reconcile.Known()
 	}
 }
 
-// neverDecided stands for the welcome of a websocket client that does not exist.
-var neverDecided = make(chan struct{})
-
-func (h *Heartbeat) lastReconcileOffer() *websocket.ReconcileOffer {
+// heartbeatSession is the session to name on a heartbeat, "" for none. The
+// process that answers a heartbeat notes what it hands over by its own switch,
+// and may ask later. So a session is named only while the welcome of the
+// connection the agent has now offered reconcile: only then is a command of the
+// answer refused where it cannot be recorded. It never waits for the disk.
+func (h *Heartbeat) heartbeatSession() string {
 	h.mu.Lock()
 	ws := h.wsClient
 	h.mu.Unlock()
-	if ws == nil {
-		return nil
+	if ws == nil || !ws.HasServerCapability(websocket.CommandReconcileCapability) {
+		return ""
 	}
-	return ws.LastReconcileOffer()
+	return h.commandJournal.Session()
 }
 
 // refusable is mustBeRecorded for a command that is not recorded. It waits for a

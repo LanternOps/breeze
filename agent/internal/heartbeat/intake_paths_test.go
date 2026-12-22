@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -282,43 +283,83 @@ func TestPolledCommandOfAStoppingAgentIsNotRecorded(t *testing.T) {
 
 // --- the session, on both transports ---
 
-func TestHeartbeatRequestCarriesSessionHeader(t *testing.T) {
-	headers := make(chan []string, 4)
-	api := newRestAPI(t, 200)
-	beat := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// beats is a server that takes heartbeats, and what the last one named.
+func beats(t *testing.T) (url string, named func(h *Heartbeat) (header, answer string)) {
+	t.Helper()
+	headers := make(chan []string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		headers <- r.Header.Values(websocket.AgentSessionHeader)
 		_, _ = w.Write([]byte(`{"commands":[{"id":"` + testUUID(1) + `","type":"x","session":"forged","agentSession":"forged"}]}`))
 	}))
-	defer beat.Close()
-
-	p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
-	session := p.store.Identity().SessionID
-	response, ok := p.doHeartbeatPost(beat.URL, &HeartbeatPayload{})
-	if got := <-headers; !ok || !slices.Equal(got, []string{session}) {
-		t.Fatalf("%s = %v (%v), want %s", websocket.AgentSessionHeader, got, ok, session)
+	t.Cleanup(srv.Close)
+	return srv.URL, func(h *Heartbeat) (string, string) {
+		t.Helper()
+		response, ok := h.doHeartbeatPost(srv.URL, &HeartbeatPayload{})
+		got := <-headers
+		if !ok || len(got) > 1 || len(got) == 1 && got[0] == "" {
+			t.Fatalf("%s = %q (%v)", websocket.AgentSessionHeader, got, ok)
+		}
+		if response.Commands[0].session != "" {
+			t.Fatal("the server set the session of a command")
+		}
+		return strings.Join(got, ""), response.agentSession
 	}
-	if response.agentSession != session || response.Commands[0].session != "" {
-		t.Fatalf("response session %q, command session %q", response.agentSession, response.Commands[0].session)
+}
+
+func TestHeartbeatRequestCarriesSessionHeader(t *testing.T) {
+	url, beat := beats(t)
+	p, _ := startConnected(t, websocket.CommandReconcileCapability)
+	session := p.store.Identity().SessionID
+	if header, answer := beat(p.Heartbeat); header != session || answer != session {
+		t.Fatalf("header %q, response session %q, want %s", header, answer, session)
 	}
 
 	// A store that cannot record has no session to name, and what this beat
 	// brings is not taken for something the server can ask about.
 	failWrites(p)
-	refused := uuid.NewString()
-	p.takePolled([]Command{{ID: refused, Type: deliveryTestType, session: session, reconcile: websocket.KnownReconcileOffer(true)}})
-	response, ok = p.doHeartbeatPost(beat.URL, &HeartbeatPayload{})
-	if got := <-headers; !ok || len(got) != 0 || response.agentSession != "" {
-		t.Fatalf("%s = %v (%v) while nothing can be recorded", websocket.AgentSessionHeader, got, ok)
+	p.takePolled([]Command{{ID: uuid.NewString(), Type: deliveryTestType, session: session}})
+	if header, answer := beat(p.Heartbeat); header != "" || answer != "" {
+		t.Fatalf("header %q, response session %q while nothing can be recorded", header, answer)
 	}
 
 	// Nor has an agent without a store.
-	h := newDeliveryHeartbeat(t, beat.URL, filepath.Join(t.TempDir(), "outbox"), nil)
-	if _, ok := h.doHeartbeatPost(beat.URL, &HeartbeatPayload{}); !ok {
-		t.Fatal("no beat")
+	h := newDeliveryHeartbeat(t, url, filepath.Join(t.TempDir(), "outbox"), nil)
+	h.SetWebSocketClient(p.wsClient)
+	if header, _ := beat(h); header != "" {
+		t.Fatalf("header %q without a store", header)
 	}
-	if got := <-headers; len(got) != 0 {
-		t.Fatalf("%s = %v without a store", websocket.AgentSessionHeader, got)
+}
+
+// A heartbeat names a session only while the server offers reconcile on the
+// connection the agent has now. The process that answers a heartbeat goes by its
+// own switch: named without an offer, a command that ran without a record could
+// be taken for one the agent never accepted (#14985).
+func TestHeartbeatNamesASessionOnlyWhileReconcileIsOffered(t *testing.T) {
+	_, beat := beats(t)
+	api := newSlowWelcome(t)
+	p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
+	session := p.commandJournal.Session()
+	want := func(when, want string) {
+		t.Helper()
+		if header, answer := beat(p.Heartbeat); header != want || answer != want {
+			t.Fatalf("%s: header %q, response session %q, want %q", when, header, answer, want)
+		}
 	}
+	want("before there is a client", "")
+	ws := connectWS(t, p.Heartbeat, api.URL)
+	awaitCond(t, "the upgrade", func() bool { return api.upgrades() == 1 })
+	want("before the welcome", "")
+	offered := func() bool { return ws.HasServerCapability(websocket.CommandReconcileCapability) }
+	api.welcome(t, websocket.CommandReconcileCapability)
+	awaitCond(t, "the offer", offered)
+	want("offered", session)
+	ws.ForceReconnect()
+	want("the connection that offered it is over", "")
+	awaitCond(t, "the next upgrade", func() bool { return api.upgrades() == 2 })
+	want("before the next welcome", "")
+	api.welcome(t, websocket.CommandProgressCapability)
+	awaitCond(t, "the welcome", func() bool { return ws.HasServerCapability(websocket.CommandProgressCapability) })
+	want("the server offers none", "")
 }
 
 // The commands of a beat are bound to the session that beat named, not to the
@@ -330,7 +371,7 @@ func TestCommandsOfABeatCarryItsSession(t *testing.T) {
 	failWrites(p)
 	announced, unannounced := uuid.NewString(), uuid.NewString()
 	p.processHeartbeatResponse(&HeartbeatResponse{agentSession: p.commandJournal.Session(),
-		Commands: []Command{{ID: announced, Type: deliveryTestType, reconcile: websocket.KnownReconcileOffer(true)}}})
+		Commands: []Command{{ID: announced, Type: deliveryTestType}}})
 	p.processHeartbeatResponse(&HeartbeatResponse{Commands: []Command{{ID: unannounced, Type: deliveryTestType}}})
 	awaitCond(t, "both answers", func() bool {
 		return len(api.submitted(announced)) == 1 && len(api.submitted(unannounced)) == 1

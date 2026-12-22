@@ -149,8 +149,7 @@ func TestSessionThatChangesDuringADialIsAnnounced(t *testing.T) {
 	srv.wantHeader(t, "session-2")
 }
 
-// Each command says whether the connection that brought it offered reconcile,
-// and the client whether the last one did.
+// Each command says whether the connection that brought it offered reconcile.
 func TestReconcileOfferIsNotedPerDelivery(t *testing.T) {
 	srv := newSessionServer(t)
 	c, commands := startSessionClient(t, srv.URL, func() string { return "session-1" })
@@ -158,8 +157,8 @@ func TestReconcileOfferIsNotedPerDelivery(t *testing.T) {
 		t.Helper()
 		select {
 		case cmd := <-commands:
-			if got, last := cmd.Reconcile.Offered(), c.LastReconcileOffer().Offered(); got != offered || last != offered {
-				t.Fatalf("command: %v, last welcome: %v; want %v", got, last, offered)
+			if got := cmd.Reconcile.Offered(); got != offered {
+				t.Fatalf("offered: %v, want %v", got, offered)
 			}
 		case <-time.After(10 * time.Second):
 			t.Fatal("no command")
@@ -168,9 +167,6 @@ func TestReconcileOfferIsNotedPerDelivery(t *testing.T) {
 	want(true)
 	srv.silent.Store(true)
 	c.ForceReconnect()
-	if !c.LastReconcileOffer().Offered() {
-		t.Fatal("the last welcome is forgotten with its connection")
-	}
 	want(false)
 }
 

@@ -50,7 +50,7 @@ var serverSends = map[string]func(t *testing.T, p *intakeAgentProcess, api *rest
 		}
 	},
 	"heartbeat": func(_ *testing.T, p *intakeAgentProcess, _ *restAPI, ids ...string) {
-		session := p.commandJournal.Session()
+		session := p.heartbeatSession()
 		cmds := make([]Command, len(ids))
 		for i, id := range ids {
 			cmds[i] = Command{ID: id, Type: deliveryTestType, session: session}
@@ -203,8 +203,9 @@ func TestLifecycleCommandsNeitherWaitForTheDiskNorAreRefused(t *testing.T) {
 	}
 }
 
-// For a heartbeat the last welcome counts, also when its connection is gone.
-func TestHeartbeatGoesByTheLastWelcome(t *testing.T) {
+// What a heartbeat brings under the session it named needs its record, whatever
+// has become of the connection that offered reconcile meanwhile.
+func TestCommandOfABeatThatNamedASessionNeedsItsRecord(t *testing.T) {
 	p, api := startConnected(t, websocket.CommandReconcileCapability)
 	p.store.hook(storeFull, nil)
 	session := p.commandJournal.Session()
@@ -282,9 +283,10 @@ func TestBatchIsHeldBackForOneWaitOnly(t *testing.T) {
 }
 
 // A command that ran under a session without a record makes the store unfit to
-// answer for that session. A heartbeat can come from an API process that asks
-// while the last welcome came from one that does not. So when the store is
-// trusted again it goes by a new session, and its lineage has forgotten the old.
+// answer for that session: the delivery can have been handed over by an API
+// process that asks although the welcome came from one that does not. So when the
+// store is trusted again it goes by a new session, and its lineage has forgotten
+// the old.
 func TestSessionWithAnUnrecordedRunIsNeverNamedAgain(t *testing.T) {
 	for name, breakStore := range map[string]func(p *intakeAgentProcess){
 		"the write fails": func(p *intakeAgentProcess) { p.store.hook(storeFull, nil) },
@@ -305,7 +307,7 @@ func TestSessionWithAnUnrecordedRunIsNeverNamedAgain(t *testing.T) {
 			before := p.store.Identity()
 			breakStore(p)
 			ran := uuid.NewString()
-			p.takePolled([]Command{{ID: ran, Type: deliveryTestType, session: before.SessionID}})
+			p.handOverWithoutOffer(ran, before.SessionID)
 			p.awaitOver(t, ran)
 			p.wantRuns(t, ran, 1)
 			guard.lates.Wait()
