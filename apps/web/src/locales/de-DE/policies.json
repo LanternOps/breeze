@@ -940,7 +940,8 @@
         "rebootPreviewRestartNow": "Jetzt neu starten",
         "rebootPreviewPostponeUntil": "Verschieben bis {{time}}",
         "rebootPreviewDeadline": "Durch Verschieben wird der Neustart nie später als {{time}} durchgeführt.",
-        "rebootPreviewOk": "OK"
+        "rebootPreviewOk": "OK",
+        "linkedRingKept": "Der mit dieser Richtlinie verknüpfte Ring bleibt erhalten."
       },
       "peripheralControlTab": {
         "linkPeripheralPolicy": "Link-Peripherierichtlinie",
@@ -954,7 +955,8 @@
         "noExistingPoliciesFound": "Keine vorhandenen Richtlinien gefunden.",
         "selectAPolicy": "Wählen Sie eine Richtlinie aus...",
         "clearSelection": "Auswahl aufheben",
-        "allOrgs": "Alle Orgs"
+        "allOrgs": "Alle Orgs",
+        "currentChoiceKept": "Die aktuelle Auswahl bleibt erhalten."
       },
       "remediationScriptPicker": {
         "powerShell": "PowerShell",

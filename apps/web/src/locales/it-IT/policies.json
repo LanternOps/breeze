@@ -940,7 +940,8 @@
         "rebootPreviewRestartNow": "Riavvia ora",
         "rebootPreviewPostponeUntil": "Rinvia alle {{time}}",
         "rebootPreviewDeadline": "Posticipare non sposta mai il riavvio oltre le {{time}}.",
-        "rebootPreviewOk": "OK"
+        "rebootPreviewOk": "OK",
+        "linkedRingKept": "L'anello collegato a questo criterio viene mantenuto."
       },
       "peripheralControlTab": {
         "linkPeripheralPolicy": "Collega criterio periferiche",
@@ -954,7 +955,8 @@
         "noExistingPoliciesFound": "Nessun criterio esistente trovato.",
         "selectAPolicy": "Seleziona un criterio...",
         "clearSelection": "Cancella selezione",
-        "allOrgs": "Tutte le org"
+        "allOrgs": "Tutte le org",
+        "currentChoiceKept": "La scelta attuale viene mantenuta."
       },
       "remediationScriptPicker": {
         "powerShell": "PowerShell",

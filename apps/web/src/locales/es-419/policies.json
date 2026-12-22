@@ -940,7 +940,8 @@
         "rebootPreviewRestartNow": "Reiniciar ahora",
         "rebootPreviewPostponeUntil": "Aplazar hasta las {{time}}",
         "rebootPreviewDeadline": "Posponer nunca retrasa el reinicio más allá de las {{time}}.",
-        "rebootPreviewOk": "Aceptar"
+        "rebootPreviewOk": "Aceptar",
+        "linkedRingKept": "Se conserva el anillo vinculado a esta política."
       },
       "peripheralControlTab": {
         "linkPeripheralPolicy": "Política de enlace periférico",
@@ -954,7 +955,8 @@
         "noExistingPoliciesFound": "No se encontraron políticas existentes.",
         "selectAPolicy": "Seleccione una política...",
         "clearSelection": "Borrar selección",
-        "allOrgs": "Todas las orgs"
+        "allOrgs": "Todas las orgs",
+        "currentChoiceKept": "Se conserva la selección actual."
       },
       "remediationScriptPicker": {
         "powerShell": "PowerShell",

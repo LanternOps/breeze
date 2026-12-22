@@ -940,7 +940,8 @@
         "rebootPreviewRestartNow": "Reiniciar agora",
         "rebootPreviewPostponeUntil": "Adiar até as {{time}}",
         "rebootPreviewDeadline": "Adiar nunca leva a reinicialização para depois das {{time}}.",
-        "rebootPreviewOk": "OK"
+        "rebootPreviewOk": "OK",
+        "linkedRingKept": "O anel vinculado a esta política é mantido."
       },
       "peripheralControlTab": {
         "linkPeripheralPolicy": "Vincular política de periféricos",
@@ -954,7 +955,8 @@
         "noExistingPoliciesFound": "Nenhuma política existente encontrada.",
         "selectAPolicy": "Selecionar a política...",
         "clearSelection": "Limpar seleção",
-        "allOrgs": "Todas as orgs"
+        "allOrgs": "Todas as orgs",
+        "currentChoiceKept": "A escolha atual é mantida."
       },
       "remediationScriptPicker": {
         "powerShell": "PowerShell",

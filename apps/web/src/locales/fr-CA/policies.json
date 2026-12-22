@@ -940,7 +940,8 @@
         "rebootPreviewRestartNow": "Redémarrer maintenant",
         "rebootPreviewPostponeUntil": "Reporter à {{time}}",
         "rebootPreviewDeadline": "Reporter ne repousse jamais le redémarrage après {{time}}.",
-        "rebootPreviewOk": "OK"
+        "rebootPreviewOk": "OK",
+        "linkedRingKept": "L'anneau lié à cette stratégie est conservé."
       },
       "peripheralControlTab": {
         "linkPeripheralPolicy": "Politique de périphériques de lien",
@@ -954,7 +955,8 @@
         "noExistingPoliciesFound": "Aucune stratégie existante n’a été trouvée.",
         "selectAPolicy": "Choisissez une stratégie...",
         "clearSelection": "Effacer la sélection",
-        "allOrgs": "Toutes les orgs"
+        "allOrgs": "Toutes les orgs",
+        "currentChoiceKept": "Le choix actuel est conservé."
       },
       "remediationScriptPicker": {
         "powerShell": "PowerShell",

@@ -940,7 +940,8 @@
         "rebootPreviewRestartNow": "Şimdi yeniden başlat",
         "rebootPreviewPostponeUntil": "{{time}} saatine ertele",
         "rebootPreviewDeadline": "Erteleme, yeniden başlatmayı hiçbir zaman {{time}} saatinden sonraya taşımaz.",
-        "rebootPreviewOk": "Tamam"
+        "rebootPreviewOk": "Tamam",
+        "linkedRingKept": "Bu politikaya bağlı halka korunur."
       },
       "peripheralControlTab": {
         "linkPeripheralPolicy": "Bağlantı Çevre Birimi Politikası",
@@ -954,7 +955,8 @@
         "noExistingPoliciesFound": "Mevcut politika bulunamadı.",
         "selectAPolicy": "Bir politika seçin...",
         "clearSelection": "Seçimi temizle",
-        "allOrgs": "Tüm kuruluşlar"
+        "allOrgs": "Tüm kuruluşlar",
+        "currentChoiceKept": "Mevcut seçim korunur."
       },
       "remediationScriptPicker": {
         "powerShell": "PowerShell",
