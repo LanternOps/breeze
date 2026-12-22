@@ -70,16 +70,21 @@ const textList = (value: unknown): string[] => (Array.isArray(value) ? (value as
 // ---------------------------------------------------------------------------
 // Agent rows
 
-/** `devices` under a second name: the guest VMs counted for a VM host's row. */
-export const vmGuest = alias(devices, 'vm_guest');
+/**
+ * `devices` under a second name: the guest VMs counted for a VM host's row.
+ * Built per call, as the sort expressions are (`sort.ts`), for modules that
+ * import the device routes with a partial schema.
+ */
+export const vmGuestTable = () => alias(devices, 'vm_guest');
 
 /**
  * How many guest VMs a VM host has (#14585); null for any other row. Read for
  * the rows of the page only, in their own statement. `readable` is the list's
- * rule for what the caller may read, on `vmGuest` (`compileDeviceListQuery`):
+ * rule for what the caller may read, on `vmGuestTable` (`compileDeviceListQuery`):
  * row security does not know about site limits, so the condition carries them.
  */
 function vmGuestTotalColumn(readable: SQL): SQL {
+  const vmGuest = vmGuestTable();
   return sql`CASE WHEN ${devices.linkGroupRole} = 'host' THEN (SELECT count(*)::int FROM ${devices} AS ${vmGuest}
              WHERE ${vmGuest.linkGroupId} = ${devices.linkGroupId} AND ${vmGuest.linkGroupRole} = 'guest' AND ${readable}) END AS vm_guest_total`;
 }

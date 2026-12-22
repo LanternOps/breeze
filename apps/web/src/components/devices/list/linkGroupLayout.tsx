@@ -261,7 +261,8 @@ export function useLinkGroupLayout({
             href={`/devices/${row.id}#linked-profiles`}
             title={label}
             aria-label={label}
-            className="whitespace-nowrap rounded px-1 text-xs font-normal text-muted-foreground hover:text-foreground hover:underline"
+            // On a phone card a long translation is cut, not the host's name.
+            className="inline-block max-w-[7.5rem] truncate rounded px-1 text-xs font-normal text-muted-foreground hover:text-foreground hover:underline sm:max-w-none"
             data-testid={`${testId}-vm-missing-${row.id}`}
           >
             {t('deviceListV2.vmHost.missing', { count: missing })}

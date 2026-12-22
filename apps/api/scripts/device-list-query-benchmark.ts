@@ -28,7 +28,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { sql, type SQL } from 'drizzle-orm';
-import { DEVICE_LIST_SORT_KEYS, type DeviceListQueryInput } from '@breeze/shared';
+import { DEVICE_LIST_CLASS_SORT_KEYS, type DeviceListQueryInput } from '@breeze/shared';
 import { closeDb, db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../src/db';
 import { buildOrgAccessClosures, type AuthContext } from '../src/middleware/auth';
 import { cascadeDeletePartner } from '../src/services/tenantCascade';
@@ -562,7 +562,7 @@ async function runCases(fleet: Fleet): Promise<{ rows: DeviceListCaseRow[]; resu
     statements: allOrgs, bytes: 0, target: `equal (1 org = ${oneOrg ?? 'n/a'})` });
 
   const sortP95Ms: Record<string, number | null> = {};
-  for (const key of DEVICE_LIST_SORT_KEYS) {
+  for (const key of DEVICE_LIST_CLASS_SORT_KEYS.agent) {
     const m = await measure(() => run(partner, base({ sort: { key, dir: 'asc' } })));
     sortP95Ms[key] = p95(m);
     rows.push(row(`sort ${key} asc`, m, `p95 <= ${T.sortP95MsMax} ms`));

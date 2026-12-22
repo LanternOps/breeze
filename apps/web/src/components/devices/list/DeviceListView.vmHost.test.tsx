@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceSummary, FilterConditionGroup } from '@breeze/shared';
 
 import '../../../lib/i18n';
+import { navigateTo } from '@/lib/navigation';
 import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
 import { DeviceListView, type DeviceListViewProps, type DeviceLiveEvent } from './DeviceListView';
@@ -353,6 +354,18 @@ describe("DeviceListView: a VM host's guests that are not on the page (#14585)",
     await waitFor(() => expect(toggleIn(table(), 3)).toHaveAttribute('aria-expanded', 'false'));
     expect(drawn()).toEqual(['hv-3']);
     expect(screen.queryByTestId(/-vm-missing-/)).toBeNull();
+  });
+
+  it('Enter on the row opens the host, not the full list, with a toggle or without one', async () => {
+    await showPage([host(3, { vmGuestTotal: 5 }), guest(2), host(7, { linkGroupId: 'vm-group-2', vmGuestTotal: 2 })]);
+    for (const n of [3, 7]) {
+      vi.mocked(navigateTo).mockClear();
+      const missing = vi.fn((event: Event) => event.preventDefault());
+      linkIn(table(), n)!.addEventListener('click', missing);
+      fireEvent.keyDown(tickOf(n), { key: 'Enter' });
+      expect(missing).not.toHaveBeenCalled();
+      expect(navigateTo).toHaveBeenCalledWith(`/devices/${uuid(n)}`);
+    }
   });
 
   it('takes no table row number, and "select page" ticks the rows drawn', async () => {

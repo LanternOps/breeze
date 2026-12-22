@@ -71,7 +71,7 @@ import {
   toAgentSummary,
   toManualSummary,
   toNetworkSummary,
-  vmGuest,
+  vmGuestTable,
   type DeviceListField,
 } from './rows';
 import { deviceListScopeConditions, type DeviceListAuth, type DeviceListPermissions } from './scope';
@@ -106,7 +106,7 @@ export interface CompiledDeviceListQuery {
   groupIds: string[];
   projections: CompiledDeviceListProjections;
   /**
-   * The guest VMs (`vmGuest`) a VM host's `vmGuestTotal` counts: those the
+   * The guest VMs (`vmGuestTable`) a VM host's `vmGuestTotal` counts: those the
    * caller may read, whatever the request filters, searches or chooses.
    * Absent, the total is not read ({@link withoutVmGuestTotal}).
    */
@@ -148,7 +148,7 @@ export function compileDeviceListQuery(
     groupIds: requestedGroupIds(query.scope.groupIds, query.filter),
     projections,
     vmGuestReadable: and(...deviceListScopeConditions(
-      auth, permissions, { scope: {}, includeDecommissioned: query.includeDecommissioned }, vmGuest,
+      auth, permissions, { scope: {}, includeDecommissioned: query.includeDecommissioned }, vmGuestTable(),
     )),
   };
 }

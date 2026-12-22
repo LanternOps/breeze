@@ -13,7 +13,7 @@ import type { DeviceListQueryInput } from '@breeze/shared';
 import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import { customFieldDefinitions, deviceCustomFieldValues, deviceLinkGroups, devices } from '../../db/schema';
 import { runDeviceListQuery } from '../../services/deviceListQuery/run';
-import { vmGuest } from '../../services/deviceListQuery/rows';
+import { vmGuestTable } from '../../services/deviceListQuery/rows';
 import { deviceListScopeConditions, type DeviceListAuth } from '../../services/deviceListQuery/scope';
 import {
   idsOf, insertDevices, insertManualAssets, insertNetworkAssets, listQuery, orgCaller, partnerCaller, rowsOf, seedTwoPartners,
@@ -615,9 +615,11 @@ describe("POST /devices/query: a VM host's guest total (#14585)", () => {
       expect(first[0]!.vmGuestTotal, cls).toBe(4);
     }
     // A sort read over the matching devices at once (the candidate path).
-    const candidates = await rows(await partner.post(listQuery({ include: [{ name: 'securityStatus' }], sort: { key: 'securityStatus.status', dir: 'desc' } })));
-    expect(candidates).toHaveLength(14);
-    expect(totals(candidates)['aa-host']).toBe(4);
+    for (const cls of ['agent', 'all']) {
+      const candidates = await rows(await partner.post(listQuery({ class: cls, include: [{ name: 'securityStatus' }], sort: { key: 'securityStatus.status', dir: 'desc' } })));
+      expect(candidates, cls).toHaveLength(14);
+      expect(totals(candidates)['aa-host'], cls).toBe(4);
+    }
   });
 
   runDb('counts only guests in the sites the caller may use, 0 when there are none', async () => {
@@ -670,6 +672,7 @@ describe("POST /devices/query: a VM host's guest total (#14585)", () => {
         status: 'online', osType: 'linux', osVersion: 'test', architecture: 'amd64', agentVersion: '1.0.0' });
     });
     const auth = { scope: 'system', orgId: null, partnerId: null, canAccessOrg: () => true, orgCondition: () => undefined } as unknown as DeviceListAuth;
+    const vmGuest = vmGuestTable();
     const found = await runOutsideDbContext(() => withSystemDbAccessContext(() => db.select({ id: vmGuest.id }).from(vmGuest)
       .where(and(...deviceListScopeConditions(auth, undefined, { scope: {} }, vmGuest), inArray(vmGuest.id, [managed!, parked])))));
     expect(found).toEqual([{ id: managed }]);
