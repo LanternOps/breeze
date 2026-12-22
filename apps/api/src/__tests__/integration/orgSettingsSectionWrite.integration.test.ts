@@ -8,11 +8,11 @@ import './setup';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { orgRoutes } from '../../routes/orgs';
-import { organizations, partners } from '../../db/schema';
+import { auditLogs, organizations, partners, users } from '../../db/schema';
 import { createAccessToken } from '../../services/jwt';
-import { createOrganization, createPartner, setupTestEnvironment } from './db-utils';
+import { createOrganization, createPartner, createUser, setupTestEnvironment } from './db-utils';
 import { getTestDb } from './setup';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -33,7 +33,7 @@ async function seed(settings: Settings, { mfa = true }: { mfa?: boolean } = {}) 
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  return { orgId, partnerId: env.partner.id, patch };
+  return { orgId, partnerId: env.partner.id, userId: env.user.id, patch };
 }
 
 async function storedSettings(orgId: string): Promise<Settings> {
@@ -129,5 +129,50 @@ describe('organization settings: one section, merged on the server', () => {
 
     const noMfa = await seed({}, { mfa: false });
     expect((await noMfa.patch('security', { minLength: 20 })).status).toBe(403);
+  });
+
+  runDb('409 when a sign-in rule would leave an enrolled user without a method, and stores nothing', async () => {
+    const { orgId, partnerId, patch } = await seed({ security: { minLength: 12 } });
+    const member = await createUser({ partnerId, orgId, withMembership: true, mfaEnabled: true, email: `${randomUUID()}@example.com` });
+    await getTestDb().update(users).set({ mfaSecret: 'fixture-secret', mfaMethod: 'totp' }).where(eq(users.id, member.id));
+
+    const refused = await patch('security', { allowedMethods: { totp: false } });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ code: 'mfa_policy_would_lock_out_users', count: 1 });
+    expect(await storedSettings(orgId)).toEqual({ security: { minLength: 12 } });
+
+    // The method nobody uses can be switched off.
+    expect((await patch('security', { allowedMethods: { sms: false } })).status).toBe(200);
+    expect(await storedSettings(orgId)).toEqual({ security: { minLength: 12, allowedMethods: { sms: false } } });
+  });
+
+  runDb('409 for an organization that is managed by Breeze, and stores nothing', async () => {
+    const { partnerId, patch } = await seed({});
+    const managed = (await createOrganization({ partnerId, type: 'quick_support', name: 'Quick Support' }))!;
+    const before = await storedSettings(managed.id);
+
+    const refused = await patch('security', { minLength: 20 }, managed.id);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ code: 'ORG_PROTECTED' });
+    expect(await storedSettings(managed.id)).toEqual(before);
+  });
+
+  runDb('a save writes one audit entry that names the section and its fields, never a value', async () => {
+    const { orgId, userId, patch } = await seed({});
+    const entries = () => getTestDb().select().from(auditLogs)
+      .where(and(eq(auditLogs.orgId, orgId), eq(auditLogs.action, 'organization.update')));
+    expect((await patch('notifications', { slackWebhookUrl: 'https://hooks.example.com/secret-path', slackChannel: '#ops' })).status).toBe(200);
+
+    // The entry is written beside the answer, not before it.
+    await expect.poll(async () => (await entries()).length, { timeout: 5000 }).toBe(1);
+    const [entry] = await entries();
+    expect(entry).toMatchObject({
+      actorId: userId,
+      resourceType: 'organization',
+      resourceId: orgId,
+      result: 'success',
+      details: { changedFields: ['settings'], settingsSection: 'notifications', settingsFields: ['slackWebhookUrl', 'slackChannel'] },
+    });
+    expect(JSON.stringify(entry)).not.toContain('secret-path');
   });
 });
