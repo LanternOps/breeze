@@ -15,19 +15,21 @@ import './setup';
 
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import {
   backupConfigs,
   backupJobs,
   configPolicyFeatureLinks,
+  backupSeedSeries,
   configurationPolicies,
   devices,
 } from '../../db/schema';
 import {
   createManualBackupJobIfIdle,
   createScheduledBackupJobIfAbsent,
+  loadActiveBackupSelections,
 } from '../../services/backupJobCreation';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
@@ -285,5 +287,47 @@ describe('scheduled backup while the same selection is still active (#13538)', (
     expect([a?.created, b?.created].sort()).toEqual([false, true]);
     expect(a?.job.id).toBe(b?.job.id);
     expect((await jobsOf(t))).toHaveLength(1);
+  });
+});
+
+describe('the preview of a manual run decides as the run does', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  /** What the preview says, and whether the run then finds the selection active. */
+  const compare = async (t: Seeded, helperQueues: boolean) => {
+    const selection = { deviceId: t.deviceId, configId: t.configId, featureLinkId: t.featureLinkId, backupMode: 'file' as const };
+    const previewed = await inSystemContext(async () => (await loadActiveBackupSelections(t.orgId))(selection, helperQueues));
+    const run = await inSystemContext(() => createManualBackupJobIfIdle({ ...selection, orgId: t.orgId, modeTargets: {}, helperQueues }));
+    expect(previewed).toBe(run?.created === false);
+    return previewed ? 'active' : 'starts';
+  };
+
+  it('for another kind, a job that waits for its device, and a first backup in parts', async () => {
+    const running = await seedSelection();
+    await seedJob(running);
+    expect(await compare(running, true)).toBe('active');
+
+    const otherKind = await seedSelection();
+    await seedJob(otherKind, { backupMode: 'mssql' });
+    expect(await compare(otherKind, true)).toBe('starts');
+
+    const waiting = { status: 'pending', type: 'scheduled', startedAt: null, catchUpUntil: new Date(Date.now() + HOUR) } as const;
+    const oldHelper = await seedSelection();
+    await seedJob(oldHelper, waiting);
+    expect(await compare(oldHelper, false)).toBe('active');
+    const newHelper = await seedSelection();
+    await seedJob(newHelper, waiting);
+    expect(await compare(newHelper, true)).toBe('starts');
+
+    vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+    const inParts = await seedSelection();
+    await seedJob(inParts, waiting);
+    const db = getTestDb();
+    await db.update(devices).set({ backupSeedProtocolVersion: 1 }).where(eq(devices.id, inParts.deviceId));
+    await db.insert(backupSeedSeries).values({
+      orgId: inParts.orgId, deviceId: inParts.deviceId, configId: inParts.configId, featureLinkId: inParts.featureLinkId,
+      backupMode: 'file', storageIdentity: 's', layoutFingerprint: 'l', filterFingerprint: 'f', phase: 'inventorying',
+    });
+    expect(await compare(inParts, true)).toBe('active');
   });
 });
