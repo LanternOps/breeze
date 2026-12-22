@@ -722,7 +722,9 @@
     "cancelRestore": "Wiederherstellung abbrechen",
     "cancellingRestore": "Wird abgebrochen...",
     "restoreCancelled": "Wiederherstellung abgebrochen.",
-    "cancelRestoreFailed": "Die Wiederherstellung konnte nicht abgebrochen werden."
+    "cancelRestoreFailed": "Die Wiederherstellung konnte nicht abgebrochen werden.",
+    "historyLoadFailed": "Der Wiederherstellungsverlauf konnte nicht gelesen werden. Breeze kann daher nicht sagen, welche Wiederherstellungen gelaufen sind.",
+    "filesLoadFailed": "Die Dateien in diesem Ordner konnten nicht gelesen werden."
   },
   "sLAConfigDialog": {
     "seedGrace": "Karenzzeit für die Erstsicherung (Tage)",
@@ -844,7 +846,8 @@
     "name": "Name",
     "size2": "Größe",
     "modified": "Geändert",
-    "noSnapshotsYetFilesAppearHere": "Noch keine Snapshots vorhanden. Dateien erscheinen hier, sobald die erste Sicherung abgeschlossen ist."
+    "noSnapshotsYetFilesAppearHere": "Noch keine Snapshots vorhanden. Dateien erscheinen hier, sobald die erste Sicherung abgeschlossen ist.",
+    "filesLoadFailed": "Die Dateien in diesem Ordner konnten nicht gelesen werden."
   },
   "vMRestoreConfirmStep": {
     "reviewConfirm": "Überprüfen und bestätigen",
@@ -868,7 +871,10 @@
     "configureResourcesForTheVirtualMachinePreFilled": "Konfigurieren Sie Ressourcen für die virtuelle Maschine. Vorab aus dem Backup-Hardwareprofil ausgefüllt.",
     "memoryMb": "Arbeitsspeicher (MB)",
     "cpuCount": "CPU-Anzahl",
-    "diskGb": "Festplatte (GB)"
+    "diskGb": "Festplatte (GB)",
+    "configureResourcesForTheVirtualMachine": "Konfigurieren Sie die Ressourcen der virtuellen Maschine.",
+    "readingHardware": "Die Hardware des gesicherten Computers wird gelesen …",
+    "suggestedNotMeasured": "Breeze kennt die Hardware des gesicherten Computers nicht. Arbeitsspeicher, CPU und Datenträger sind nur ein Vorschlag, keine gemessenen Werte. Prüfen Sie sie vor dem Start."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "VM-Wiederherstellungsoptionen werden geladen...",
@@ -925,7 +931,8 @@
     "rebuildErrorHostNotFound": "Der ausgewählte Rebuild-Host existiert nicht mehr. Wählen Sie einen anderen Host.",
     "enterAVmNameToContinue": "Geben Sie einen VM-Namen ein, um fortzufahren.",
     "enterAVmNameOnTheVmNameStep": "Geben Sie im Schritt „VM-Name“ einen VM-Namen ein, um die Wiederherstellung zu starten.",
-    "noRestoreModeAvailable": "Dieser Snapshot kann nicht als VM wiederhergestellt werden. Verfügbar ist nur die Rebuild-Engine, und sie benötigt einen Snapshot des gesamten Computers, der als Bare-Metal-wiederherstellbar markiert ist. Wählen Sie einen solchen Snapshot."
+    "noRestoreModeAvailable": "Dieser Snapshot kann nicht als VM wiederhergestellt werden. Verfügbar ist nur die Rebuild-Engine, und sie benötigt einen Snapshot des gesamten Computers, der als Bare-Metal-wiederherstellbar markiert ist. Wählen Sie einen solchen Snapshot.",
+    "snapshotsLoadFailed": "Die Snapshots konnten nicht geladen werden."
   },
   "vaultConfigDialog": {
     "device": "Gerät",
@@ -1236,7 +1243,9 @@
       "rebooted": "Neu gestartet",
       "checked_in": "Angemeldet",
       "completed": "Abgeschlossen"
-    }
+    },
+    "fileIndexFailed": "Der Dateiindex für diesen Snapshot konnte nicht erstellt werden. Dateien, die in früheren Sicherungen liegen, können ohne ihn nicht wiederhergestellt werden.",
+    "fileIndexNotMade": "Für diesen Snapshot wurde noch kein geprüfter Dateiindex erstellt. Breeze fordert ihn an, wenn der Computer vom Wiederherstellungsmedium startet."
   },
   "backupHealth": {
     "title": "Backup-Zustand",

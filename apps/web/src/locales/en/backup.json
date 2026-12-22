@@ -722,7 +722,9 @@
     "cancelRestore": "Cancel restore",
     "cancellingRestore": "Cancelling...",
     "restoreCancelled": "Restore cancelled.",
-    "cancelRestoreFailed": "Failed to cancel the restore."
+    "cancelRestoreFailed": "Failed to cancel the restore.",
+    "historyLoadFailed": "The restore history could not be read, so Breeze cannot say which restores ran.",
+    "filesLoadFailed": "The files in this folder could not be read."
   },
   "sLAConfigDialog": {
     "seedGrace": "Seeding grace period (days)",
@@ -844,7 +846,8 @@
     "name": "Name",
     "size2": "Size",
     "modified": "Modified",
-    "noSnapshotsYetFilesAppearHere": "No snapshots yet. Files appear here after the first backup completes."
+    "noSnapshotsYetFilesAppearHere": "No snapshots yet. Files appear here after the first backup completes.",
+    "filesLoadFailed": "The files in this folder could not be read."
   },
   "vMRestoreConfirmStep": {
     "reviewConfirm": "Review & confirm",
@@ -868,7 +871,10 @@
     "configureResourcesForTheVirtualMachinePreFilled": "Configure resources for the virtual machine. Pre-filled from the backup hardware profile.",
     "memoryMb": "Memory (MB)",
     "cpuCount": "CPU Count",
-    "diskGb": "Disk (GB)"
+    "diskGb": "Disk (GB)",
+    "configureResourcesForTheVirtualMachine": "Configure resources for the virtual machine.",
+    "readingHardware": "Reading the hardware of the backed-up machine…",
+    "suggestedNotMeasured": "Breeze does not know the hardware of the backed-up machine. Memory, CPU and disk are only a suggestion, not measured values. Check them before you start."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "Loading VM restore options...",
@@ -925,7 +931,8 @@
     "rebuildErrorHostNotFound": "The selected rebuild host no longer exists. Pick another host.",
     "enterAVmNameToContinue": "Enter a VM name to continue.",
     "enterAVmNameOnTheVmNameStep": "Enter a VM name on the VM Name step to start the restore.",
-    "noRestoreModeAvailable": "This snapshot can't be restored as a VM. Only the rebuild engine is available, and it needs a whole-machine snapshot marked Bare-metal restorable. Pick one of those."
+    "noRestoreModeAvailable": "This snapshot can't be restored as a VM. Only the rebuild engine is available, and it needs a whole-machine snapshot marked Bare-metal restorable. Pick one of those.",
+    "snapshotsLoadFailed": "The snapshots could not be loaded."
   },
   "vaultConfigDialog": {
     "device": "Device",
@@ -1236,7 +1243,9 @@
       "rebooted": "Rebooted",
       "checked_in": "Checked in",
       "completed": "Completed"
-    }
+    },
+    "fileIndexFailed": "The file index for this snapshot could not be made. Files kept in earlier backups cannot be restored without it.",
+    "fileIndexNotMade": "No verified file index has been made for this snapshot yet. Breeze asks for it when the machine starts from the recovery media."
   },
   "backupHealth": {
     "title": "Backup health",

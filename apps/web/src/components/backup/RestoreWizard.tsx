@@ -21,6 +21,7 @@ import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
 import { formatBytes } from './backupDashboardHelpers';
+import BackupLoadError from './BackupLoadError';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import AlphaBadge from '../shared/AlphaBadge';
@@ -127,6 +128,34 @@ function isCancellableFileRestore(job: RestoreJob): boolean {
   return !job.restoreMode && isActiveRestoreStatus(job.status);
 }
 
+type RestoreTone = 'success' | 'warning' | 'destructive' | 'neutral' | 'running';
+
+// Only a completed restore is a success. A status this build does not know is
+// no success either.
+function restoreTone(status: string): RestoreTone {
+  switch (status.toLowerCase()) {
+    case 'completed':
+      return 'success';
+    case 'pending':
+    case 'running':
+      return 'running';
+    case 'failed':
+      return 'destructive';
+    case 'cancelled':
+      return 'neutral';
+    default:
+      return 'warning';
+  }
+}
+
+const RESTORE_TONES: Record<RestoreTone, { className: string; Icon: typeof CheckCircle2 }> = {
+  success: { className: 'bg-success/10 text-success', Icon: CheckCircle2 },
+  running: { className: 'bg-primary/10 text-primary', Icon: Clock3 },
+  destructive: { className: 'bg-destructive/10 text-destructive', Icon: XCircle },
+  neutral: { className: 'bg-muted text-muted-foreground', Icon: XCircle },
+  warning: { className: 'bg-warning/10 text-warning', Icon: AlertTriangle },
+};
+
 function formatTimestamp(value?: string | null): string {
   return formatDateTime(value, { fallback: '--' });
 }
@@ -192,11 +221,14 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
   const [filesLoading, setFilesLoading] = useState(false);
   const [dirs, setDirs] = useState<Record<string, DirPage>>({});
   const [browseDir, setBrowseDir] = useState(ROOT_DIR);
+  // Folders whose last read failed, with the page that was asked for.
+  const [failedDirs, setFailedDirs] = useState<Record<string, { cursor?: string | null }>>({});
   // Bumped per snapshot so a slow page for the previous snapshot is dropped.
   const browseEpoch = useRef(0);
   const [restoreJob, setRestoreJob] = useState<RestoreJob | null>(null);
   const [restoreHistory, setRestoreHistory] = useState<RestoreJob[]>([]);
   const [restoreHistoryLoading, setRestoreHistoryLoading] = useState(false);
+  const [restoreHistoryFailed, setRestoreHistoryFailed] = useState(false);
   const [cancellingRestoreId, setCancellingRestoreId] = useState<string | null>(null);
   // The success banner's "View progress" scrolls here. A plain anchor would
   // rewrite the URL hash, which carries the backup dashboard's tab state.
@@ -234,8 +266,10 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
       const payload = await response.json();
       const data = asList(payload);
       setRestoreHistory(Array.isArray(data) ? data as RestoreJob[] : []);
+      setRestoreHistoryFailed(false);
     } catch (err) {
-      setRestoreError((prev) => prev ?? (err instanceof Error ? err.message : 'Failed to fetch restore history'));
+      console.error('Failed to fetch restore history', err);
+      setRestoreHistoryFailed(true);
     } finally {
       setRestoreHistoryLoading(false);
     }
@@ -299,6 +333,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
     onReady: () => {
       browseEpoch.current += 1;
       setDirs({});
+      setFailedDirs({});
       setBrowseDir(ROOT_DIR);
       void loadDir(ROOT_DIR);
     },
@@ -333,10 +368,12 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
           nextCursor: typeof payload?.nextCursor === 'string' ? payload.nextCursor : null,
         },
       }));
+      setFailedDirs(({ [dir]: _read, ...rest }) => rest);
       if (dir === ROOT_DIR && !cursor) reportIndexView(parseSnapshotIndexView(payload));
     } catch (err) {
       if (epoch === browseEpoch.current) {
-        setError(err instanceof Error ? err.message : 'Failed to load snapshot contents');
+        console.error('Failed to browse snapshot contents', err);
+        setFailedDirs((prev) => ({ ...prev, [dir]: { cursor } }));
       }
     } finally {
       if (epoch === browseEpoch.current) setFilesLoading(false);
@@ -346,6 +383,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
   useEffect(() => {
     browseEpoch.current += 1;
     setDirs({});
+    setFailedDirs({});
     setBrowseDir(ROOT_DIR);
     void loadDir(ROOT_DIR);
   }, [loadDir]);
@@ -427,6 +465,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
 
   const currentPage = dirs[browseDir];
   const currentItems = currentPage?.items ?? [];
+  const currentFailure = failedDirs[browseDir];
   const parentDir = browseDir === ROOT_DIR
     ? null
     : `/${browseDir.split('/').filter(Boolean).slice(0, -1).join('/')}`.replace(/^\/$/, ROOT_DIR);
@@ -724,7 +763,14 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
                     )}
                     <span data-testid="restore-wizard-current-dir">{browseDir}</span>
                   </div>
-                  {currentItems.length === 0 ? (
+                  {currentFailure && !filesLoading && (
+                    <BackupLoadError
+                      testId="restore-files-error"
+                      message={t('restoreWizard.filesLoadFailed')}
+                      onRetry={() => void loadDir(browseDir, currentFailure.cursor)}
+                    />
+                  )}
+                  {currentItems.length === 0 ? (currentFailure && !filesLoading ? null : (
                     <div className="rounded-md border border-dashed bg-muted/30 p-4 text-sm text-muted-foreground">
                       {filesLoading
                         ? 'Loading snapshot contents...'
@@ -732,7 +778,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
                           ? <SnapshotIndexNotice view={indexView} retrying={retryingIndex} onRetry={() => void retryIndex()} />
                           : 'No files available for this snapshot.'}
                     </div>
-                  ) : (
+                  )) : (
                     currentItems.map((item) => (
                       item.type === 'directory' ? (
                         <div
@@ -1003,7 +1049,14 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
         </div>
       </div>
 
-      {(latestKnownRestore || restoreHistoryLoading || restoreHistory.length > 0) ? (
+      {restoreHistoryFailed && (
+        <BackupLoadError
+          testId="restore-history-error"
+          message={t('restoreWizard.historyLoadFailed')}
+          onRetry={() => void fetchRestoreHistory()}
+        />
+      )}
+      {(latestKnownRestore || (restoreHistoryLoading && !restoreHistoryFailed)) ? (
         <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
           <div ref={latestRestoreRef} data-testid="restore-latest-job" className="scroll-mt-4 rounded-lg border bg-card p-5 shadow-xs">
             <div className="flex items-center justify-between gap-3">
@@ -1119,8 +1172,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
                 </div>
               </div>
             ) : (
-              <div className="mt-4 rounded-md border border-dashed p-4 text-sm text-muted-foreground">
-                {t('restoreWizard.noRestoreHistoryYetStartARestoreTo')} </div>
+              <Loader2 className="mt-4 h-4 w-4 animate-spin text-muted-foreground" aria-hidden="true" />
             )}
           </div>
 
@@ -1135,13 +1187,13 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
             </div>
 
             <div className="mt-4 space-y-3">
-              {restoreHistory.length === 0 ? (
+              {restoreHistory.length === 0 ? (restoreHistoryLoading || restoreHistoryFailed ? null : (
                 <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
                   {t('restoreWizard.noRestoreHistoryYet')} </div>
-              ) : (
+              )) : (
                 restoreHistory.map((job) => {
-                  const isFailed = `${job.status}`.toLowerCase().includes('fail');
-                  const isRunning = ['pending', 'running'].includes(`${job.status}`.toLowerCase());
+                  const tone = restoreTone(`${job.status}`);
+                  const { className: toneClass, Icon: ToneIcon } = RESTORE_TONES[tone];
                   return (
                     <div key={job.id} className="rounded-md border px-4 py-3">
                       <div className="flex items-center justify-between gap-3">
@@ -1153,14 +1205,13 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
                             {restoreKindLabel(job)} · {formatTimestamp(job.createdAt)}
                           </p>
                         </div>
-                        <span className={cn(
-                          'inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium capitalize',
-                          isFailed && 'bg-destructive/10 text-destructive',
-                          isRunning && 'bg-primary/10 text-primary',
-                          !isFailed && !isRunning && 'bg-success/10 text-success'
-                        )}>
-                          {isFailed ? <XCircle className="h-3.5 w-3.5" /> : isRunning ? <Clock3 className="h-3.5 w-3.5" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
-                          {job.status}
+                        <span
+                          data-testid={`restore-history-status-${job.id}`}
+                          data-tone={tone}
+                          className={cn('inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium capitalize', toneClass)}
+                        >
+                          <ToneIcon className="h-3.5 w-3.5" />
+                          {`${job.status}`.replaceAll('_', ' ')}
                         </span>
                       </div>
                       <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">

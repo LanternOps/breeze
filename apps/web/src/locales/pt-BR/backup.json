@@ -722,7 +722,9 @@
     "cancelRestore": "Cancelar restauração",
     "cancellingRestore": "Cancelando...",
     "restoreCancelled": "Restauração cancelada.",
-    "cancelRestoreFailed": "Não foi possível cancelar a restauração."
+    "cancelRestoreFailed": "Não foi possível cancelar a restauração.",
+    "historyLoadFailed": "Não foi possível ler o histórico de restaurações, então o Breeze não sabe dizer quais foram executadas.",
+    "filesLoadFailed": "Não foi possível ler os arquivos desta pasta."
   },
   "sLAConfigDialog": {
     "seedGrace": "Período de carência do backup inicial (dias)",
@@ -844,7 +846,8 @@
     "name": "Nome",
     "size2": "Tamanho",
     "modified": "Modificado",
-    "noSnapshotsYetFilesAppearHere": "Ainda não há snapshots. Os arquivos aparecem aqui depois que o primeiro backup for concluído."
+    "noSnapshotsYetFilesAppearHere": "Ainda não há snapshots. Os arquivos aparecem aqui depois que o primeiro backup for concluído.",
+    "filesLoadFailed": "Não foi possível ler os arquivos desta pasta."
   },
   "vMRestoreConfirmStep": {
     "reviewConfirm": "Revisar e confirmar",
@@ -868,7 +871,10 @@
     "configureResourcesForTheVirtualMachinePreFilled": "Configure recursos para a máquina virtual. Pré-preenchido a partir do perfil de hardware do backup.",
     "memoryMb": "Memória (MB)",
     "cpuCount": "Contagem de CPU",
-    "diskGb": "Disco (GB)"
+    "diskGb": "Disco (GB)",
+    "configureResourcesForTheVirtualMachine": "Configure os recursos da máquina virtual.",
+    "readingHardware": "Lendo o hardware da máquina do backup…",
+    "suggestedNotMeasured": "O Breeze não conhece o hardware da máquina do backup. Memória, CPU e disco são apenas uma sugestão, não valores medidos. Confira-os antes de iniciar."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "Carregando opções de restauração de VM...",
@@ -925,7 +931,8 @@
     "rebuildErrorHostNotFound": "O host de reconstrução selecionado não existe mais. Escolha outro host.",
     "enterAVmNameToContinue": "Insira um nome de VM para continuar.",
     "enterAVmNameOnTheVmNameStep": "Insira um nome de VM na etapa «Nome da VM» para iniciar a restauração.",
-    "noRestoreModeAvailable": "Este snapshot não pode ser restaurado como VM. Só o mecanismo de reconstrução está disponível, e ele exige um snapshot da máquina inteira marcado como restaurável em bare metal. Escolha um desses snapshots."
+    "noRestoreModeAvailable": "Este snapshot não pode ser restaurado como VM. Só o mecanismo de reconstrução está disponível, e ele exige um snapshot da máquina inteira marcado como restaurável em bare metal. Escolha um desses snapshots.",
+    "snapshotsLoadFailed": "Não foi possível carregar os snapshots."
   },
   "vaultConfigDialog": {
     "device": "Dispositivo",
@@ -1236,7 +1243,9 @@
       "rebooted": "Reiniciada",
       "checked_in": "Confirmada",
       "completed": "Concluído"
-    }
+    },
+    "fileIndexFailed": "Não foi possível criar o índice de arquivos deste snapshot. Sem ele, os arquivos guardados em backups anteriores não podem ser restaurados.",
+    "fileIndexNotMade": "Ainda não foi criado um índice de arquivos verificado para este snapshot. O Breeze o solicita quando a máquina inicia pela mídia de recuperação."
   },
   "backupHealth": {
     "title": "Integridade dos backups",

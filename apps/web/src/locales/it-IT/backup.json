@@ -722,7 +722,9 @@
     "cancelRestore": "Annulla ripristino",
     "cancellingRestore": "Annullamento...",
     "restoreCancelled": "Ripristino annullato.",
-    "cancelRestoreFailed": "Impossibile annullare il ripristino."
+    "cancelRestoreFailed": "Impossibile annullare il ripristino.",
+    "historyLoadFailed": "Impossibile leggere la cronologia dei ripristini, quindi Breeze non può dire quali sono stati eseguiti.",
+    "filesLoadFailed": "Impossibile leggere i file di questa cartella."
   },
   "sLAConfigDialog": {
     "seedGrace": "Periodo di tolleranza per il backup iniziale (giorni)",
@@ -844,7 +846,8 @@
     "name": "Nome",
     "size2": "Dimensione",
     "modified": "Modificato",
-    "noSnapshotsYetFilesAppearHere": "Ancora nessuno snapshot. I file compariranno qui dopo il completamento del primo backup."
+    "noSnapshotsYetFilesAppearHere": "Ancora nessuno snapshot. I file compariranno qui dopo il completamento del primo backup.",
+    "filesLoadFailed": "Impossibile leggere i file di questa cartella."
   },
   "vMRestoreConfirmStep": {
     "reviewConfirm": "Rivedi e conferma",
@@ -868,7 +871,10 @@
     "configureResourcesForTheVirtualMachinePreFilled": "Configura le risorse per la macchina virtuale. Precompilate dal profilo hardware del backup.",
     "memoryMb": "Memoria (MB)",
     "cpuCount": "Numero CPU",
-    "diskGb": "Disco (GB)"
+    "diskGb": "Disco (GB)",
+    "configureResourcesForTheVirtualMachine": "Configura le risorse della macchina virtuale.",
+    "readingHardware": "Lettura dell'hardware del computer sottoposto a backup…",
+    "suggestedNotMeasured": "Breeze non conosce l'hardware del computer sottoposto a backup. Memoria, CPU e disco sono solo un suggerimento, non valori misurati. Controllali prima di iniziare."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "Caricamento opzioni di ripristino VM...",
@@ -925,7 +931,8 @@
     "rebuildErrorHostNotFound": "L’host di ricostruzione selezionato non esiste più. Scegli un altro host.",
     "enterAVmNameToContinue": "Inserisci un nome per la VM per continuare.",
     "enterAVmNameOnTheVmNameStep": "Inserisci un nome per la VM nel passaggio «Nome VM» per avviare il ripristino.",
-    "noRestoreModeAvailable": "Questo snapshot non può essere ripristinato come VM. È disponibile solo il motore di ricostruzione, che richiede uno snapshot della macchina completa contrassegnato come ripristinabile bare metal. Scegli uno di questi snapshot."
+    "noRestoreModeAvailable": "Questo snapshot non può essere ripristinato come VM. È disponibile solo il motore di ricostruzione, che richiede uno snapshot della macchina completa contrassegnato come ripristinabile bare metal. Scegli uno di questi snapshot.",
+    "snapshotsLoadFailed": "Impossibile caricare gli snapshot."
   },
   "vaultConfigDialog": {
     "device": "Dispositivo",
@@ -1236,7 +1243,9 @@
       "rebooted": "Riavviato",
       "checked_in": "Check-in effettuato",
       "completed": "Completato"
-    }
+    },
+    "fileIndexFailed": "Impossibile creare l'indice dei file di questo snapshot. Senza di esso non è possibile ripristinare i file conservati nei backup precedenti.",
+    "fileIndexNotMade": "Per questo snapshot non è ancora stato creato un indice dei file verificato. Breeze lo richiede quando il computer si avvia dal supporto di ripristino."
   },
   "backupHealth": {
     "title": "Stato dei backup",

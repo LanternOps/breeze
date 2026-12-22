@@ -722,7 +722,9 @@
     "cancelRestore": "Geri yüklemeyi iptal et",
     "cancellingRestore": "İptal ediliyor...",
     "restoreCancelled": "Geri yükleme iptal edildi.",
-    "cancelRestoreFailed": "Geri yükleme iptal edilemedi."
+    "cancelRestoreFailed": "Geri yükleme iptal edilemedi.",
+    "historyLoadFailed": "Geri yükleme geçmişi okunamadı; bu nedenle Breeze hangi geri yüklemelerin çalıştığını söyleyemiyor.",
+    "filesLoadFailed": "Bu klasördeki dosyalar okunamadı."
   },
   "sLAConfigDialog": {
     "seedGrace": "İlk yedekleme için ek süre (gün)",
@@ -844,7 +846,8 @@
     "name": "Ad",
     "size2": "Boyut",
     "modified": "Değiştirildi",
-    "noSnapshotsYetFilesAppearHere": "Henüz anlık görüntü yok. Dosyalar, ilk yedekleme tamamlandıktan sonra burada görünür."
+    "noSnapshotsYetFilesAppearHere": "Henüz anlık görüntü yok. Dosyalar, ilk yedekleme tamamlandıktan sonra burada görünür.",
+    "filesLoadFailed": "Bu klasördeki dosyalar okunamadı."
   },
   "vMRestoreConfirmStep": {
     "reviewConfirm": "İncele ve onayla",
@@ -868,7 +871,10 @@
     "configureResourcesForTheVirtualMachinePreFilled": "Sanal makine için kaynakları yapılandırın. Yedek donanım profilinden önceden doldurulmuştur.",
     "memoryMb": "Bellek (MB)",
     "cpuCount": "CPU Sayısı",
-    "diskGb": "Disk (GB)"
+    "diskGb": "Disk (GB)",
+    "configureResourcesForTheVirtualMachine": "Sanal makinenin kaynaklarını yapılandırın.",
+    "readingHardware": "Yedeklenen makinenin donanımı okunuyor…",
+    "suggestedNotMeasured": "Breeze, yedeklenen makinenin donanımını bilmiyor. Bellek, CPU ve disk yalnızca öneridir, ölçülmüş değerler değildir. Başlamadan önce bunları kontrol edin."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "VM geri yükleme seçenekleri yükleniyor...",
@@ -925,7 +931,8 @@
     "rebuildErrorHostNotFound": "Seçilen yeniden oluşturma ana bilgisayarı artık mevcut değil. Başka bir ana bilgisayar seçin.",
     "enterAVmNameToContinue": "Devam etmek için bir VM adı girin.",
     "enterAVmNameOnTheVmNameStep": "Geri yüklemeyi başlatmak için “VM Adı” adımında bir VM adı girin.",
-    "noRestoreModeAvailable": "Bu anlık görüntü VM olarak geri yüklenemez. Yalnızca yeniden oluşturma motoru kullanılabilir ve bu motor bare-metal geri yüklenebilir olarak işaretlenmiş bir tam makine anlık görüntüsü gerektirir. Bu türden bir anlık görüntü seçin."
+    "noRestoreModeAvailable": "Bu anlık görüntü VM olarak geri yüklenemez. Yalnızca yeniden oluşturma motoru kullanılabilir ve bu motor bare-metal geri yüklenebilir olarak işaretlenmiş bir tam makine anlık görüntüsü gerektirir. Bu türden bir anlık görüntü seçin.",
+    "snapshotsLoadFailed": "Anlık görüntüler yüklenemedi."
   },
   "vaultConfigDialog": {
     "device": "Cihaz",
@@ -1236,7 +1243,9 @@
       "rebooted": "Yeniden başlatıldı",
       "checked_in": "Giriş yapıldı",
       "completed": "Tamamlandı"
-    }
+    },
+    "fileIndexFailed": "Bu anlık görüntünün dosya dizini oluşturulamadı. Dizin olmadan önceki yedeklerde tutulan dosyalar geri yüklenemez.",
+    "fileIndexNotMade": "Bu anlık görüntü için henüz doğrulanmış bir dosya dizini oluşturulmadı. Breeze, makine kurtarma ortamından başlatıldığında dizini ister."
   },
   "backupHealth": {
     "title": "Yedekleme durumu",
