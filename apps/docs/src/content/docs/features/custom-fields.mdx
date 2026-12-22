@@ -45,12 +45,14 @@ When creating a field definition you can supply an `options` object to constrain
 | `max` | `number` | Maximum numeric value |
 | `minLength` | `text` | Minimum number of characters |
 | `maxLength` | `text` | Maximum number of characters |
-| `pattern` | `text` | Regular expression that text values must match. It matches anywhere in the value: use `^` and `$` for the whole value. Lookaround and backreferences are not supported. |
+| `pattern` | `text` | Regular expression that text values must match. It matches anywhere in the value: use `^` and `$` for the whole value. Lookaround and backreferences are not supported. A new pattern has at most 500 characters and repeat counts of at most 255. |
 | `placeholder` | `text`, `number`, `date` | Placeholder hint displayed in the UI |
 
 You can also set a `defaultValue` on the definition. If a device does not have an explicit value for the field, the default is used. Setting `required: true` means that a value cannot be cleared; a device that has no value yet is not blocked.
 
-The options and `required` are checked each time a value is written: on the device page, through the API, by an import, and by a script. A value stored before the rule existed stays valid until it is changed.
+The options and `required` are checked each time a value is written: on the device page, through the API, by an import, and by a script. A value stored before the rule existed stays valid until it is changed. A stored pattern that cannot be checked refuses nothing.
+
+An import of definitions answers a row whose options cannot be saved (such a pattern, or a minimum above the maximum) at that row, as `invalid-options` with the reason, and goes on with the other rows.
 
 <Aside>
   Every value is validated against the field's declared `type` and `options` on every write path -- `PATCH /api/v1/devices/:id`, `PATCH /api/v1/devices/:id/custom-fields`, and script write-back. See [Accepted value types](#accepted-value-types) for the rejection codes.
