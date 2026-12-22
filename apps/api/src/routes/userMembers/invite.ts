@@ -5,6 +5,7 @@
  * spec D4, D5). Moved out of `routes/users.ts`; the behaviour of the `/users`
  * routes is unchanged.
  */
+import { randomUUID } from 'node:crypto';
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { and, eq, inArray, ne } from 'drizzle-orm';
@@ -274,7 +275,7 @@ export async function deliverInvite(
   invitee: { email: string; name: string },
   inviter: { name?: string; email?: string },
   inviteToken: string | null
-): Promise<{ inviteEmailSent: boolean; inviteUrl?: string; warning?: string }> {
+): Promise<InviteDelivery> {
   if (!inviteToken) {
     return {
       inviteEmailSent: false,
@@ -287,6 +288,41 @@ export async function deliverInvite(
   return {
     inviteEmailSent,
     inviteUrl: inviteEmailSent ? undefined : buildInviteUrl(inviteToken),
+  };
+}
+
+type InviteDelivery = { inviteEmailSent: boolean; inviteUrl?: string; warning?: string };
+
+/**
+ * The delivery fields a real invite would report in this deployment, for an
+ * invite that sends nothing (an address another tenant holds). Same branches
+ * as `deliverInvite`: no Redis gives the token warning, no email service gives
+ * a link (built from a token of the real shape that nothing stores), and
+ * otherwise the email counts as sent.
+ */
+function deliveryWithoutSending(): InviteDelivery {
+  if (!getRedis()) {
+    return { inviteEmailSent: false, warning: 'Invite token could not be generated. Please resend the invite later.' };
+  }
+  if (!getEmailService()) return { inviteEmailSent: false, inviteUrl: buildInviteUrl(nanoid(48)) };
+  return { inviteEmailSent: true };
+}
+
+/** The 201 body of an invite. Every success answer, real or not, is built here. */
+function inviteCreatedBody(
+  invitee: { id: string; email: string; name: string; status: string },
+  roleId: string,
+  delivery: InviteDelivery,
+) {
+  return {
+    id: invitee.id,
+    email: invitee.email,
+    name: invitee.name,
+    status: invitee.status,
+    roleId,
+    inviteEmailSent: delivery.inviteEmailSent,
+    inviteUrl: delivery.inviteUrl,
+    warning: delivery.warning,
   };
 }
 
@@ -465,16 +501,15 @@ export async function handleInvite(
   // cross-tenant "invited" row is created), and answer with the exact same
   // 201 success envelope a new invite returns, so the caller sees two
   // outcomes: 201 unused-or-foreign / 409 in-tenant (which the caller can
-  // already see via their own tenant).
+  // already see via their own tenant). The body comes from the same builder
+  // as a real invite's, with a UUID id and the delivery fields this
+  // deployment would report; no email is sent.
   const heldElsewhereResponse = () => c.json(
-    {
-      id: nanoid(24),
-      email: normalizedEmail,
-      name: data.name,
-      status: 'invited',
-      roleId: data.roleId,
-      inviteEmailSent: false,
-    },
+    inviteCreatedBody(
+      { id: randomUUID(), email: normalizedEmail, name: data.name, status: 'invited' },
+      data.roleId,
+      deliveryWithoutSending(),
+    ),
     201
   );
   const emailClaimedElsewhere = !tombstone && await runOutsideDbContext(() =>
@@ -763,19 +798,7 @@ export async function handleInvite(
     }
   });
 
-  return c.json(
-    {
-      id: result.user.id,
-      email: result.user.email,
-      name: result.user.name,
-      status: result.user.status,
-      roleId: data.roleId,
-      inviteEmailSent: invite.inviteEmailSent,
-      inviteUrl: invite.inviteUrl,
-      warning: invite.warning,
-    },
-    201
-  );
+  return c.json(inviteCreatedBody(result.user, data.roleId, invite), 201);
 }
 
 export async function handleResendInvite(

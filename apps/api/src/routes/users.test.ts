@@ -1186,6 +1186,30 @@ describe('user routes', () => {
     // tenant (invisible to the caller's own ambient RLS context) must be
     // indistinguishable from a genuine new invite — no insert, no distinct
     // status code, no distinct body shape.
+    it('reports the delivery fields a real invite would, without an email service, for an email another tenant holds', async () => {
+      const ROLE_ID = '22222222-2222-2222-2222-222222222222';
+      vi.mocked(db.select)
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: ROLE_ID, scope: 'partner', name: 'Admin', description: null, isSystem: true, partnerId: null, orgId: null }]) }) }) } as any)
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ parentRoleId: null }]) }) }) } as any)
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ innerJoin: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }) }) } as any)
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }) }) } as any)
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: 'foreign-user' }]) }) }) } as any);
+      getEmailServiceMock.mockReturnValue(null);
+
+      const res = await app.request('/users/invite', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'foreign-tenant-user@example.com', name: 'Foreign Tenant User', roleId: ROLE_ID, orgAccess: 'none' }),
+      });
+
+      expect(res.status).toBe(201);
+      const body = await res.json();
+      expect(body.inviteEmailSent).toBe(false);
+      expect(body.inviteUrl).toMatch(/\/accept-invite\?token=[A-Za-z0-9_-]{48}$/);
+      expect(sendInviteMock).not.toHaveBeenCalled();
+      expect(vi.mocked(db.transaction)).not.toHaveBeenCalled();
+    });
+
     it('answers with the same 201 success shape when the email is claimed by a different tenant, without writing anything', async () => {
       const ROLE_ID = '22222222-2222-2222-2222-222222222222';
       vi.mocked(db.select)
@@ -1212,7 +1236,9 @@ describe('user routes', () => {
       const body = await res.json();
       expect(body.email).toBe('foreign-tenant-user@example.com');
       expect(body.status).toBe('invited');
-      expect(body.inviteEmailSent).toBe(false);
+      // What a real invite reports here (an email service is configured), with a UUID id.
+      expect(body.inviteEmailSent).toBe(true);
+      expect(body.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
       expect(vi.mocked(db.transaction)).not.toHaveBeenCalled();
     });
 
@@ -1244,7 +1270,7 @@ describe('user routes', () => {
 
       expect(res.status).toBe(201);
       const body = await res.json();
-      expect(body.inviteEmailSent).toBe(false);
+      expect(body.inviteEmailSent).toBe(true);
     });
 
     it('rejects a selected-org invite naming an organization outside the caller partner before any write', async () => {
@@ -1492,9 +1518,12 @@ describe('user routes', () => {
         expect(body.error).toMatch(error);
       } else {
         // The answer for an email another tenant holds.
+        // Built like a real invite's body: a UUID id and the delivery fields
+        // this deployment reports (an email service is configured here).
         expect(body).toEqual({
-          id: expect.any(String), email: 'sso@example.com', name: 'SSO', status: 'invited',
-          roleId: '22222222-2222-2222-2222-222222222222', inviteEmailSent: false,
+          id: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/),
+          email: 'sso@example.com', name: 'SSO', status: 'invited',
+          roleId: '22222222-2222-2222-2222-222222222222', inviteEmailSent: true,
         });
         expect(body.id).not.toBe(DISABLED);
       }

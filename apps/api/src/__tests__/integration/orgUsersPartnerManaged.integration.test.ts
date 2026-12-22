@@ -227,10 +227,19 @@ describe('invite answers (#14847 at the partner side)', () => {
     const unused = await fx.invite(fx.orgA.id, { email: `unused-${fx.suffix}@example.test` });
     expect(held.status).toBe(201);
     expect(unused.status).toBe(201);
-    const heldBody = await held.json();
-    expect(Object.keys(heldBody).sort()).toEqual(['email', 'id', 'inviteEmailSent', 'name', 'roleId', 'status']);
-    expect(heldBody).toMatchObject({ email: outsider.email, status: 'invited', inviteEmailSent: false });
+    const heldBody = await held.json() as Record<string, unknown>;
+    const unusedBody = await unused.json() as Record<string, unknown>;
+    // Same keys, and the same value on every field the request does not set.
+    expect(Object.keys(heldBody).sort()).toEqual(Object.keys(unusedBody).sort());
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+    expect(heldBody.id).toMatch(uuid);
+    expect(unusedBody.id).toMatch(uuid);
     expect(heldBody.id).not.toBe(outsider.id);
+    const { id: _heldId, email: heldEmail, ...heldRest } = heldBody;
+    const { id: _unusedId, email: unusedEmail, ...unusedRest } = unusedBody;
+    expect([heldEmail, unusedEmail]).toEqual([outsider.email, `unused-${fx.suffix}@example.test`]);
+    expect(heldRest).toEqual(unusedRest);
+    expect(heldRest).toMatchObject({ status: 'invited', inviteEmailSent: true });
     expect(await userByEmail(outsider.email)).toEqual(before);
     expect((await memberships(outsider.id)).map((m) => m.orgId)).toEqual([fx.foreignOrg.id]);
     expect(mail.sendInvite).toHaveBeenCalledTimes(1);
