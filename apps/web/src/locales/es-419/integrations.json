@@ -878,7 +878,9 @@
     "observingQuantity": "observando cantidad",
     "observationPaused": "observación en pausa",
     "pauseObservations": "Pausar observaciones",
-    "resumeObservations": "Reanudar observaciones"
+    "resumeObservations": "Reanudar observaciones",
+    "searchSubscriptions": "Buscar por producto, proveedor o empresa",
+    "subscriptionsLoadFailed": "No se pudieron cargar las suscripciones"
   },
   "accountingProviders": {
     "connected": "Conectado",

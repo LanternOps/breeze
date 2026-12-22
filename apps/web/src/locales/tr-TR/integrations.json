@@ -878,7 +878,9 @@
     "observingQuantity": "miktarı gözlemleyerek",
     "observationPaused": "gözlem duraklatıldı",
     "pauseObservations": "Gözlemleri duraklat",
-    "resumeObservations": "Gözlemlere devam edin"
+    "resumeObservations": "Gözlemlere devam edin",
+    "searchSubscriptions": "Ürün, satıcı veya şirkete göre ara",
+    "subscriptionsLoadFailed": "Abonelikler yüklenemedi"
   },
   "accountingProviders": {
     "connected": "Bağlı",
