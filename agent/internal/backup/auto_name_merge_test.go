@@ -293,18 +293,18 @@ func TestAutoNameUnansweredGap(t *testing.T) {
 // The window can close during a later scan. Everything unseen stays, but
 // what this slice already holds under the selected spelling is not kept twice.
 func TestAutoNameUnansweredInterruptedScan(t *testing.T) {
-	roots := []string{"C:/DATA"}
+	roots := []string{"C:/DATA", "D:/Other"}
 	a := windowsSelection(t, roots...)
 	a.rel = windowsRel
 	lookupResult(t, a, func(string) bool { return true }, false)
 	link := func(p, target string) SnapshotJunction {
 		return SnapshotJunction{SourcePath: filepath.FromSlash(p), Target: target}
 	}
-	m := newNameMerge(t, a, roots, &Snapshot{ID: "base", Junctions: []SnapshotJunction{link("C:/Data/link", "old"), link("C:/Data/unseen", "old")}}, "C:/Data/a", "C:/Data/b")
+	m := newNameMerge(t, a, roots, &Snapshot{ID: "base", Junctions: []SnapshotJunction{link("C:/Data/link", "old"), link("C:/Data/unseen", "old")}}, "C:/Data/a", "C:/Data/b", "D:/Other/unseen")
 	m.uploaded(t, "C:/DATA/a")
 	m.c.coverage.InventoryComplete, m.c.stop = false, errSliceEnd
 	s, got := m.run(t, link("C:/DATA/link", "new"))
-	if !slices.Equal(got, []string{"new:C:/DATA/a", "old:C:/Data/b"}) {
+	if !slices.Equal(got, []string{"new:C:/DATA/a", "old:C:/Data/b", "old:D:/Other/unseen"}) {
 		t.Errorf("files %q", got)
 	}
 	if want := []SnapshotJunction{link("C:/DATA/link", "new"), link("C:/Data/unseen", "old")}; !slices.Equal(s.Junctions, want) {
@@ -319,9 +319,14 @@ func TestAutoNameUnansweredChangedKind(t *testing.T) {
 	a := windowsSelection(t, roots...)
 	a.rel = windowsRel
 	lookupResult(t, a, func(string) bool { return true }, false)
-	m := newNameMerge(t, a, roots, &Snapshot{ID: "base"}, "C:/Data/a/old", "C:/Data/a b", "C:/Data/link/old")
+	earlier := SnapshotJunction{SourcePath: filepath.FromSlash("C:/Data/earlier"), Target: "old"}
+	m := newNameMerge(t, a, roots, &Snapshot{ID: "base", Junctions: []SnapshotJunction{earlier}}, "C:/Data/a/old", "C:/Data/a b", "C:/Data/link/old")
 	m.uploaded(t, "C:/DATA/a")
-	_, got := m.run(t, SnapshotJunction{SourcePath: filepath.FromSlash("C:/DATA/link"), Target: "new"})
+	link := SnapshotJunction{SourcePath: filepath.FromSlash("C:/DATA/link"), Target: "new"}
+	s, got := m.run(t, link)
+	if !slices.Equal(s.Junctions, []SnapshotJunction{link, earlier}) {
+		t.Errorf("junctions %+v", s.Junctions)
+	}
 	if !slices.Equal(got, []string{"new:C:/DATA/a", "old:C:/Data/a b"}) {
 		t.Errorf("files %q", got)
 	}

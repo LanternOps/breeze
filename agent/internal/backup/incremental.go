@@ -302,11 +302,20 @@ func (m *BackupManager) autoSelection(ctx context.Context) *autoSelection {
 // that permit a change of folders.
 func (m *BackupManager) selectionNames(ctx context.Context) *autoSelection {
 	a := &autoSelection{ctx: ctx}
-	if runtime.GOOS == "windows" {
-		a.setWindowsRoots(m.config.Paths, filepath.VolumeName)
+	if selectionVolume != nil {
+		a.setWindowsRoots(m.config.Paths, selectionVolume)
 	}
 	return a
 }
+
+// Folder names are compared by these rules on Windows only. Tests supply
+// them elsewhere, so that whole runs are covered on every platform.
+var selectionVolume = func() func(string) string {
+	if runtime.GOOS == "windows" {
+		return filepath.VolumeName
+	}
+	return nil
+}()
 
 func (a *autoSelection) setWindowsRoots(paths []string, volumeName func(string) string) {
 	a.volumeName = volumeName
