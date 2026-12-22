@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"image"
 	"log/slog"
 	"sync"
 	"time"
@@ -50,6 +51,8 @@ type WsStreamSession struct {
 	leaseState *revocationLeaseState
 	// skipWallpaper leaves the host wallpaper alone (test streams only).
 	skipWallpaper bool
+	// inputOrigin is the input offset last applied. Capture goroutine only.
+	inputOrigin image.Point
 }
 
 // newWsStreamSession creates a new streaming session (called by WsSessionManager)
@@ -142,6 +145,14 @@ func (s *WsStreamSession) captureAndSend() {
 		bgraToRGBAInPlace(img.Pix)
 	}
 
+	// On the GDI fallback the picture starts at the captured display's origin;
+	// input follows it, also when the pixels did not change (#15082).
+	origin, _ := gdiFallbackOrigin(s.capturer)
+	if s.inputHandler != nil && origin != s.inputOrigin {
+		s.inputHandler.SetDisplayOffset(origin.X, origin.Y)
+		s.inputOrigin = origin
+	}
+
 	// 2. Frame differencing — skip encode+send if pixels unchanged
 	if !s.differ.HasChanged(img.Pix) {
 		captureImagePool.Put(img)
@@ -150,7 +161,7 @@ func (s *WsStreamSession) captureAndSend() {
 	}
 
 	// 3. Cursor compositing (drawn at full resolution, scales naturally)
-	s.cursor.CompositeCursor(img)
+	s.cursor.CompositeCursor(img, origin)
 
 	// 4. Fast scale using direct Pix manipulation
 	var scaled = img

@@ -206,6 +206,7 @@ type dxgiCapturer struct {
 	gdiFollowsSince   time.Time // when that attach failed; see gdiAlreadyFollowsInputDesktop
 	gdiNoFrameCount   int
 	lastGDIRepair     time.Time
+	lastRegionLog     time.Time // rate limit for newGDIFallbackLocked's warning
 
 	// Diagnostic counters for debugging capture failures
 	diagTimeouts      int
@@ -275,8 +276,10 @@ func newDXGICapturer(config CaptureConfig, calls desktopCalls, initDXGI func(*dx
 		// desktop transitions (e.g. login after lock screen) and reinit DXGI
 		// when the desktop becomes available. A standalone gdiCapturer has no
 		// desktop switch detection and would be stuck forever.
-		c.setGDIFallbackLocked(&gdiCapturer{config: config})
+		// The flag first: it holds the fallback at the origin until the first
+		// checkDesktopSwitch has read which desktop this is.
 		c.secureDesktopFlag.Store(true)
+		c.setGDIFallbackLocked(c.newGDIFallbackLocked())
 		return c
 	}
 	slog.Info("DXGI Desktop Duplication initialized",

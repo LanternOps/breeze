@@ -4,6 +4,7 @@ package desktop
 
 import (
 	"fmt"
+	"image"
 	"log/slog"
 	"runtime"
 	"strings"
@@ -276,16 +277,24 @@ func (c *dxgiCapturer) checkDesktopSwitch() bool {
 				}
 				slog.Warn("SetThreadDesktop failed during secure-desktop startup", attrs...)
 			}
-			c.setGDIFallbackLocked(&gdiCapturer{config: c.config})
+			c.setGDIFallbackLocked(c.newGDIFallbackLocked())
 			c.desktopSwitchFlag.Store(true)
 			slog.Info("Secure desktop active without transition event, using GDI capture",
 				"desktop", inputName)
+		} else if onSecure && !c.gdiFallback.region.Empty() {
+			// The fallback was built for the normal desktop. A secure desktop
+			// is captured from the origin.
+			c.closeGDIFallbackLocked()
+			c.setGDIFallbackLocked(c.newGDIFallbackLocked())
 		} else if !onSecure && c.gdiFallback != nil {
 			// Recover DXGI if we're back on Default but still in fallback mode.
 			c.closeGDIFallbackLocked()
 			if err := c.initDXGI(); err != nil {
 				slog.Warn("DXGI reinit failed while leaving fallback mode", "error", err.Error())
 				c.switchToGDI()
+			} else {
+				// The fallback may have held input on the main display.
+				c.desktopSwitchFlag.Store(true)
 			}
 		}
 		if onSecure != wasSecure {
@@ -330,7 +339,7 @@ func (c *dxgiCapturer) checkDesktopSwitch() bool {
 		c.desktopSwitchFlag.Store(true)
 		c.secureDesktopFlag.Store(isSecureDesktop(inputName))
 		c.gdiNoFrameCount = 0
-		c.setGDIFallbackLocked(&gdiCapturer{config: c.config})
+		c.setGDIFallbackLocked(c.newGDIFallbackLocked())
 		c.gdiFollowsDesktop = inputName
 		c.gdiFollowsSince = time.Now()
 
@@ -366,7 +375,7 @@ func (c *dxgiCapturer) checkDesktopSwitch() bool {
 		c.secureDesktopFlag.Store(true)
 		slog.Info("Switched to Secure Desktop, using GDI capture",
 			"desktop", inputName)
-		c.setGDIFallbackLocked(&gdiCapturer{config: c.config})
+		c.setGDIFallbackLocked(c.newGDIFallbackLocked())
 		c.gdiNoFrameCount = 0
 	}
 	return true
@@ -375,7 +384,7 @@ func (c *dxgiCapturer) checkDesktopSwitch() bool {
 func (c *dxgiCapturer) switchToGDI() {
 	c.releaseDXGI()
 	c.closeGDIFallbackLocked()
-	c.setGDIFallbackLocked(&gdiCapturer{config: c.config})
+	c.setGDIFallbackLocked(c.newGDIFallbackLocked())
 	c.gdiNoFrameCount = 0
 	slog.Info("Switched to GDI screen capture fallback")
 }
@@ -461,7 +470,7 @@ func (c *dxgiCapturer) ForceReattach() {
 	c.desktopSwitchFlag.Store(true)
 
 	if onSecure {
-		c.setGDIFallbackLocked(&gdiCapturer{config: c.config})
+		c.setGDIFallbackLocked(c.newGDIFallbackLocked())
 		slog.Warn("ForceReattach: on secure desktop, using GDI",
 			"desktop", currentName)
 		return
@@ -475,6 +484,34 @@ func (c *dxgiCapturer) ForceReattach() {
 	}
 	slog.Info("ForceReattach: re-initialized DXGI", "desktop", currentName)
 }
+
+// newGDIFallbackLocked builds the GDI fallback for the desktop and display
+// capture is on now; gdiFallbackRegion decides what it captures. Set
+// secureDesktopFlag before calling it. While DXGI keeps failing on the normal
+// desktop, checkDesktopSwitch rebuilds the fallback on every retry, which is
+// how it follows a display that moves, changes size or is unplugged.
+// Caller holds c.mu (or is the constructor).
+func (c *dxgiCapturer) newGDIFallbackLocked() *gdiCapturer {
+	region, err := gdiFallbackRegion(c.secureDesktopFlag.Load(), c.config.DisplayIndex, ListMonitors)
+	if err != nil && time.Since(c.lastRegionLog) >= 30*time.Second {
+		c.lastRegionLog = time.Now()
+		slog.Warn("GDI fallback cannot find the selected display; capturing the main display",
+			"display", c.config.DisplayIndex, "error", err.Error())
+	}
+	return &gdiCapturer{config: c.config, region: region}
+}
+
+// GDIFallbackOrigin implements gdiFallbackOriginReporter.
+func (c *dxgiCapturer) GDIFallbackOrigin() (origin image.Point, active bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.gdiFallback == nil {
+		return image.Point{}, false
+	}
+	return c.gdiFallback.region.Min, true
+}
+
+var _ gdiFallbackOriginReporter = (*dxgiCapturer)(nil)
 
 // setGDIFallbackLocked is the one way gdiFallback is assigned: it also
 // publishes the capturer for CaptureWarning's lock-free read. Caller holds

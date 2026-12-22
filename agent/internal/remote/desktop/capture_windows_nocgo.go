@@ -77,8 +77,9 @@ type gdiCapturer struct {
 
 	// region, when not empty, is the part of the virtual screen to capture
 	// (one monitor's rectangle, virtual-screen coordinates). Empty means the
-	// primary screen, sized by GetSystemMetrics, which is what every streaming
-	// owner uses. Fixed at construction; only the one-shot fallback sets it.
+	// primary screen, sized by GetSystemMetrics. Fixed at construction: by
+	// gdiFallbackRegion for the streaming fallback, by the one-shot fallback
+	// for its own.
 	region image.Rectangle
 
 	// thread runs all GDI work; state is touched only inside thread.Do.
@@ -118,7 +119,7 @@ func (c *gdiCapturer) retireThreadLocked() {
 	c.state = nil
 }
 
-// Capture captures the primary screen on the capturer's own thread.
+// Capture captures region, or the primary screen, on the capturer's own thread.
 func (c *gdiCapturer) Capture() (*image.RGBA, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -198,8 +199,11 @@ func (c *gdiCapturer) CaptureRegion(x, y, width, height int) (*image.RGBA, error
 	return cropped, nil
 }
 
-// GetScreenBounds returns the primary screen dimensions.
+// GetScreenBounds returns the dimensions of region, or of the primary screen.
 func (c *gdiCapturer) GetScreenBounds() (width, height int, err error) {
+	if !c.region.Empty() {
+		return c.region.Dx(), c.region.Dy(), nil
+	}
 	w, _, _ := procGetSystemMetrics.Call(smCxScreen)
 	h, _, _ := procGetSystemMetrics.Call(smCyScreen)
 	if w == 0 || h == 0 {

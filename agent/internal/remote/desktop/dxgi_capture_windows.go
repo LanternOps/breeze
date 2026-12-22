@@ -71,7 +71,7 @@ func (c *dxgiCapturer) captureFromGDIFallbackLocked() (*image.RGBA, error) {
 		// backoff and the Warn throttle on every repair.
 		follows, followsSince := c.gdiFollowsDesktop, c.gdiFollowsSince
 		c.closeGDIFallbackLocked()
-		replacement := &gdiCapturer{config: c.config}
+		replacement := c.newGDIFallbackLocked()
 		replacement.book.adoptRepairCarry(carry)
 		c.setGDIFallbackLocked(replacement)
 		c.gdiFollowsDesktop, c.gdiFollowsSince = follows, followsSince
@@ -190,7 +190,7 @@ func (c *dxgiCapturer) Capture() (*image.RGBA, error) {
 			// the full composed output including dialog content.
 			slog.Info("On Secure Desktop after DXGI error, using GDI capture",
 				"desktop", dname)
-			c.setGDIFallbackLocked(&gdiCapturer{config: c.config})
+			c.setGDIFallbackLocked(c.newGDIFallbackLocked())
 			c.gdiNoFrameCount = 0
 			return c.captureFromGDIFallbackLocked()
 		}
@@ -493,7 +493,7 @@ func (c *dxgiCapturer) CaptureTexture() (uintptr, error) {
 			c.secureDesktopFlag.Store(true)
 			slog.Info("On Secure Desktop after DXGI error (GPU), using GDI capture",
 				"desktop", dname)
-			c.setGDIFallbackLocked(&gdiCapturer{config: c.config})
+			c.setGDIFallbackLocked(c.newGDIFallbackLocked())
 			return 0, nil // Caller falls through to CPU Capture() path
 		}
 
