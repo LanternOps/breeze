@@ -599,6 +599,7 @@ export default function AiChatMessages({
           input={pendingApproval.input}
           deviceContext={pendingApproval.deviceContext}
           ticketContext={pendingApproval.ticketContext}
+          deviceList={pendingApproval.deviceList}
           onApprove={() => onApprove(pendingApproval.executionId)}
           onReject={() => onReject(pendingApproval.executionId)}
           intentBacked={pendingApproval.intentBacked}

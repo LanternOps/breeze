@@ -100,7 +100,7 @@ describe('keepRemovingTitles writes only the row it judged (compare-and-set on a
     mocks.db.transaction.mockImplementation(async (fn: (t: unknown) => unknown) => fn(tx));
     mocks.db.select.mockImplementation(() => chain([])); // nothing on the Default Allowlist
     mocks.writeInventoryDefaultLists.mockResolvedValue({
-      action: 'deny', target: { id: 'p1', name: 'Default Blocklist' }, created: false, overrides: [], results: [], link: null,
+      action: 'deny', target: { id: 'p1', name: 'Default Blocklist' }, created: false, overrides: [], results: [], link: null, uninstallsCancelled: 0,
     });
     const audit = vi.fn();
 

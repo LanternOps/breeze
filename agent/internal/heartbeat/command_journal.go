@@ -31,7 +31,9 @@ var interruptedResultBodies = map[string]func(commandID string) (string, bool){}
 // deferredResults lets a command type keep its journal entry unreported at
 // start because its work is still going on outside the agent (oem_update_run:
 // a vendor tool that outlived the agent, #14541). The owner reports it later
-// with RecoverOne. Registered in init() only; read-only after.
+// with RecoverOne. An agent stop sends nothing for a started command of these
+// types either (keepResultAtStop, #14818). Registered in init() only;
+// read-only after.
 var deferredResults = map[string]func(commandID string) bool{}
 
 func resultDeferred(entry commandJournalEntry) bool {
@@ -160,6 +162,18 @@ func (j *commandJournal) Begin(cmd Command) {
 		return
 	}
 	j.active[cmd.ID] = struct{}{}
+}
+
+// Running reports whether this process journaled commandID and its result has
+// not been handed off yet.
+func (j *commandJournal) Running(commandID string) bool {
+	if j == nil {
+		return false
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	_, ok := j.active[commandID]
+	return ok
 }
 
 // End clears the record for commandID once its result has been handed off.

@@ -1,0 +1,11 @@
+{
+  "type": "reconcile_answer",
+  "requestId": "7d3e2f1a-0b9c-4d8e-a7f6-5e4d3c2b1a44",
+  "storeId": "5b0f4c1e-9d2a-4c57-8e36-1f7a2b9c0d11",
+  "answers": [
+    { "id": "11111111-aaaa-4aaa-8aaa-111111111111", "state": "running" },
+    { "id": "22222222-bbbb-4bbb-8bbb-222222222222", "state": "finished" },
+    { "id": "33333333-cccc-4ccc-8ccc-333333333333", "state": "never_accepted" },
+    { "id": "44444444-dddd-4ddd-8ddd-444444444444", "state": "indeterminate" }
+  ]
+}

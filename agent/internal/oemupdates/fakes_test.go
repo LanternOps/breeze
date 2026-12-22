@@ -312,10 +312,11 @@ func readDirNames(t interface{ Helper() }, dir string) []string {
 	return names
 }
 
-// recordingGuard wraps a real guard and can fail its spawn record.
+// recordingGuard wraps a real guard and can fail its spawn record or release.
 type recordingGuard struct {
 	inner         FlashGuard
 	beginSpawnErr error
+	releaseErr    error
 }
 
 func (g *recordingGuard) Enter(kind, commandID string, ttl time.Duration) (func() error, error) {
@@ -337,5 +338,8 @@ func (g *recordingGuard) HoldForRestart(commandID string) error {
 }
 func (g *recordingGuard) SetDetached(commandID string) error { return g.inner.SetDetached(commandID) }
 func (g *recordingGuard) ReleaseFinished(commandID string) (bool, error) {
+	if g.releaseErr != nil {
+		return false, g.releaseErr
+	}
 	return g.inner.ReleaseFinished(commandID)
 }

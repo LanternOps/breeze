@@ -675,13 +675,52 @@ describe('settleSoftwareUninstallWithoutResult', () => {
     const { tx, set } = txWith({ id: COMPLIANCE_ID, remediationStatus: 'pending', remediationErrors: existing });
 
     await settleSoftwareUninstallWithoutResult(tx as never, {
-      commandId: COMMAND_ID, payload: POLICY_PAYLOAD, status: 'cancelled', message: 'Cancelled before the device received it',
+      commandId: COMMAND_ID, payload: POLICY_PAYLOAD, status: 'expired', message: 'Expired before the device checked in',
     });
 
     const written = (set.mock.calls[0] as unknown as [Record<string, any>])[0];
     expect(written.remediationErrors).toHaveLength(25);
     expect(written.remediationErrors[0]).toEqual({ message: 'e1' });
-    expect(written.remediationErrors[24].message).toBe('Cancelled before the device received it');
+    expect(written.remediationErrors[24].message).toBe('Expired before the device checked in');
+  });
+
+  // #14794: a cancel is not a failure (the row read, then the in-flight read).
+  describe('a cancelled command', () => {
+    function cancelTx(row: Record<string, unknown>, inFlight: unknown[] = []) {
+      const set = vi.fn(() => ({ where: vi.fn(() => ({ returning: vi.fn(async () => [{ id: COMPLIANCE_ID }]) })) }));
+      const rowChain: any = { from: () => rowChain, where: () => rowChain, limit: () => rowChain, for: async () => [row] };
+      const flightChain: any = { from: () => flightChain, where: () => flightChain, limit: async () => inFlight };
+      const select = vi.fn().mockReturnValueOnce(rowChain).mockReturnValueOnce(flightChain);
+      return { tx: { select, update: vi.fn(() => ({ set })) }, set };
+    }
+    const ROW = { id: COMPLIANCE_ID, deviceId: DEVICE_ID, remediationErrors: null };
+
+    it.each(['pending', 'in_progress'])('moves a %s row back to none and gives the attempt back', async (status) => {
+      const { tx, set } = cancelTx({ ...ROW, remediationStatus: status });
+
+      const settled = await settleSoftwareUninstallWithoutResult(tx as never, {
+        commandId: COMMAND_ID, payload: POLICY_PAYLOAD, status: 'cancelled', message: 'Cancelled before the device received it',
+      });
+
+      expect(settled).toBe(true);
+      const written = (set.mock.calls[0] as unknown as [Record<string, any>])[0];
+      expect(written.remediationStatus).toBe('none');
+      expect(written).toHaveProperty('uninstallRemediationAttempts');
+      expect(written).not.toHaveProperty('remediationErrors');
+      expect(written).not.toHaveProperty('lastRemediationAttempt');
+      expect(mockRecordSoftwareRemediationDecision).toHaveBeenCalledWith('command_cancelled');
+    });
+
+    it('leaves the row waiting while another of its uninstalls is still in flight', async () => {
+      const { tx, set } = cancelTx({ ...ROW, remediationStatus: 'pending' }, [{ id: 'other-command' }]);
+
+      const settled = await settleSoftwareUninstallWithoutResult(tx as never, {
+        commandId: COMMAND_ID, payload: POLICY_PAYLOAD, status: 'cancelled', message: 'Cancelled',
+      });
+
+      expect(settled).toBe(false);
+      expect(set).not.toHaveBeenCalled();
+    });
   });
 
   it.each(['completed', 'none', 'gave_up'])('leaves a %s row alone', async (status) => {

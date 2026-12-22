@@ -11,6 +11,22 @@
   "requestedBy": "Demandé par {{client}}",
   "proposedByAgent": "Proposé par {{agent}} (agent d’IA)",
   "targetDevice": "Appareil ciblé : {{hostname}}",
+  "removalDevices": {
+    "heading_one": "{{count}} appareil dans {{org}} :",
+    "heading_other": "{{count}} appareils dans {{org}} :",
+    "headingNoOrg_one": "{{count}} appareil :",
+    "headingNoOrg_other": "{{count}} appareils :",
+    "more_one": "et {{count}} de plus",
+    "more_other": "et {{count}} de plus",
+    "showAll": "Tout afficher",
+    "showFewer": "Afficher moins",
+    "notViewable_one": "et {{count}} appareil que vous ne pouvez pas voir",
+    "notViewable_other": "et {{count}} appareils que vous ne pouvez pas voir",
+    "notViewableNone_one": "{{count}} appareil que vous ne pouvez pas voir",
+    "notViewableNone_other": "{{count}} appareils que vous ne pouvez pas voir",
+    "notFound_one": "{{count}} appareil n’est plus dans cette organisation",
+    "notFound_other": "{{count}} appareils ne sont plus dans cette organisation"
+  },
   "batch": {
     "approveAll": "Tout approuver ({{count}})",
     "declineAll": "Tout refuser ({{count}})",

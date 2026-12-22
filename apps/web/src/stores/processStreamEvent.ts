@@ -1,4 +1,4 @@
-import type { AiStreamEvent, AiApprovalMode, AiApprovalScope, ActionPlanStep, AiScriptRunContext, AiRunResultArtifactRef, AiTopologyProgressPhase, TopologyAiExplanation, AiTurnModel, AiAttachState, AiPendingCardEvent, AiApprovalOutcome, AiApprovalWaitingOn, AiStandingInstructionConflict, AiApprovalTicketContext } from '@breeze/shared';
+import type { AiStreamEvent, AiApprovalMode, AiApprovalScope, ActionPlanStep, AiScriptRunContext, AiRunResultArtifactRef, AiTopologyProgressPhase, TopologyAiExplanation, AiTurnModel, AiAttachState, AiPendingCardEvent, AiApprovalOutcome, AiApprovalWaitingOn, AiStandingInstructionConflict, AiApprovalTicketContext, AiApprovalDeviceList } from '@breeze/shared';
 // Subpath, not the barrel: this module loads on the topology island, whose CSP
 // forbids the barrel's JIT-compiled schemas (see topologyImports.test.ts).
 import { topologyAiExplanationSchema } from '@breeze/shared/validators/topologyAi';
@@ -90,6 +90,8 @@ export interface PendingApproval {
   standingInstructionConflict?: AiStandingInstructionConflict;
   /** #11674: the ticket a manage_tickets call acts on (number, subject, requester), for the card body. */
   ticketContext?: AiApprovalTicketContext;
+  /** #14795: the devices an assistant removal is for, named under the viewer's access, for the card body. */
+  deviceList?: AiApprovalDeviceList;
   /** Set when the viewer (requester) holds the fanned-out approval row — enables inline L3 self-approve. */
   selfApprovalRequestId?: string;
   /**
@@ -267,6 +269,7 @@ function pendingApprovalFromCard(card: Extract<AiPendingCardEvent, { type: 'appr
     scriptRunContext: card.scriptRunContext ?? null,
     standingInstructionConflict: card.standingInstructionConflict,
     ticketContext: card.ticketContext,
+    deviceList: card.deviceList,
   };
 }
 
