@@ -270,6 +270,20 @@ function withEffectiveToolListMode<T extends { mcpToolListMode?: McpToolListMode
   return { ...key, mcpToolListMode: stored, mcpToolListModeEffective: effectiveMcpToolListMode(stored) };
 }
 
+/**
+ * The status an answer names. The stored one turns to 'expired' only when
+ * somebody tries the key; until then the expiry date decides, as it does when
+ * the key is used (middleware/apiKeyAuth.ts) and in the list's status filter.
+ */
+function shownKeyStatus<S extends string>(key: { status: S; expiresAt: Date | null }, now: Date): S | 'expired' {
+  return key.status === 'active' && key.expiresAt && new Date(key.expiresAt) < now ? 'expired' : key.status;
+}
+
+/** A key as every read and change answers it. */
+function presentApiKey<T extends { status: string; expiresAt: Date | null; mcpToolListMode?: McpToolListMode | null }>(key: T, now = new Date()) {
+  return { ...withEffectiveToolListMode(key), status: shownKeyStatus(key, now) };
+}
+
 // ============================================
 // Validation Schemas
 // ============================================
@@ -361,8 +375,7 @@ apiKeyRoutes.get(
     }
 
     // Filter by status
-    // The stored status turns to 'expired' only when somebody tries the key, so
-    // the expiry date decides here as it does when the key is used.
+    // The same rule as `shownKeyStatus`, over every page.
     const now = new Date();
     if (query.status) {
       const past = and(eq(apiKeys.status, 'active'), lt(apiKeys.expiresAt, now));
@@ -418,10 +431,7 @@ apiKeyRoutes.get(
       .offset(offset);
 
     return c.json({
-      data: keyList.map((key) => withEffectiveToolListMode({
-        ...key,
-        status: key.status === 'active' && key.expiresAt && new Date(key.expiresAt) < now ? 'expired' as const : key.status
-      })),
+      data: keyList.map((key) => presentApiKey(key, now)),
       pagination: { page, limit, total },
       // What a key with no mode of its own is shown (#12429); the create form
       // needs it before any key exists.
@@ -617,7 +627,7 @@ apiKeyRoutes.get(
       return c.json({ error: 'Access denied' }, 403);
     }
 
-    return c.json({ ...withEffectiveToolListMode(apiKey), mcpToolListDefault: mcpToolListDefault() });
+    return c.json({ ...presentApiKey(apiKey), mcpToolListDefault: mcpToolListDefault() });
   }
 );
 
@@ -745,7 +755,7 @@ apiKeyRoutes.patch(
       });
     }
 
-    return c.json(updated && withEffectiveToolListMode(updated));
+    return c.json(updated && presentApiKey(updated));
   }
 );
 
@@ -939,7 +949,7 @@ apiKeyRoutes.post(
 
     // Return the new full key ONCE
     return c.json({
-      ...(rotated && withEffectiveToolListMode(rotated)),
+      ...(rotated && presentApiKey(rotated)),
       key: fullKey, // New full key returned only on rotation
       warning: 'Store this new API key securely. The old key has been invalidated and this new key will not be shown again.'
     });

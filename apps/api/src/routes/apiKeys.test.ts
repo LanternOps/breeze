@@ -243,6 +243,23 @@ describe('api keys routes', () => {
     expect((await ask('active')).sql).toMatch(/is null or\s+>= \$\d+/);
   });
 
+  it('says the same about a key past its date in its details and after a change', async () => {
+    const past = { id: KEY_ID, orgId: ORG_ID, name: 'Old', keyPrefix: 'brz_abc12345', scopes: [], status: 'active', expiresAt: new Date('2020-01-01T00:00:00Z') };
+    const one = (row: unknown) => ({ from: () => ({ where: () => ({ limit: async () => [row] }) }) }) as any;
+    const headers = { Authorization: 'Bearer token', 'Content-Type': 'application/json' };
+
+    for (const [stored, shown] of [['active', 'expired'], ['revoked', 'revoked']] as const) {
+      vi.mocked(db.select).mockReturnValueOnce(one({ ...past, status: stored }));
+      expect(await (await app.request(`/api-keys/${KEY_ID}`, { headers })).json()).toMatchObject({ status: shown });
+    }
+
+    vi.mocked(db.select).mockReturnValueOnce(one(past));
+    vi.mocked(db.update).mockReturnValueOnce({ set: () => ({ where: () => ({ returning: async () => [past] }) }) } as any);
+    const patched = await app.request(`/api-keys/${KEY_ID}`, { method: 'PATCH', headers, body: JSON.stringify({ name: 'Old' }) });
+    expect(patched.status).toBe(200);
+    expect(await patched.json()).toMatchObject({ status: 'expired' });
+  });
+
   describe('the partner\'s Quick Support org', () => {
     function asPartnerMember() {
       vi.mocked(authMiddleware).mockImplementationOnce((c: any, next: any) => {
