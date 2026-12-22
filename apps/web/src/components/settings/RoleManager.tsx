@@ -867,12 +867,17 @@ export function RoleFormModal({
     onSubmit({ name, description, permissions, parentRoleId, forceMfa, ownerScope, orgId: fleet.bodyOrgId });
   };
 
-  // Filter out the current role from available parent roles (cannot be own
-  // parent). On create with an explicit owner axis, offer only roles on that
-  // axis: the API rejects a parent from the other one.
+  // Offer only parents the API accepts: a role never inherits from itself or
+  // from the other axis. The list itself holds only the built-in roles and those
+  // of the partner or organization in view, so the owner is right as well.
+  const roleScope = showOwnerScope ? ownerScope : role?.scope;
   const filteredParentRoles = availableParentRoles.filter(
-    (r) => r.id !== role?.id && (!showOwnerScope || r.scope === ownerScope)
+    (r) => r.id !== role?.id && (!roleScope || r.scope === roleScope)
   );
+  // The parent a role has now is named even when it is not one to pick: the
+  // field must not read "no parent" for it.
+  const currentParentId = role?.parentRoleId;
+  const unofferedParentId = currentParentId && !filteredParentRoles.some((r) => r.id === currentParentId) ? currentParentId : null;
 
   const handleOwnerScopeChange = (next: OwnerScope) => {
     setOwnerScope(next);
@@ -959,6 +964,7 @@ export function RoleFormModal({
               className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
             >
               <option value="">{i18n.t('settings:roleManager.noParentBaseRole')}</option>
+              {unofferedParentId && <option value={unofferedParentId}>{role?.parentRoleName ?? unofferedParentId}</option>}
               {filteredParentRoles.map((parentRole) => (
                 <option key={parentRole.id} value={parentRole.id}>
                   {parentRole.name}

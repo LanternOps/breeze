@@ -294,77 +294,80 @@ export default function RolesPage() {
 
     setSubmitting(true);
     try {
-      // Step 1: clone with the new name. Server returns the new role row.
+      // Step 1: the copy, with its parent. An untouched parent is left out: the
+      // server then keeps it, or makes the copy without it and says what is lost.
+      const parentRoleChanged = (data.parentRoleId ?? null) !== (selectedRole.parentRoleId ?? null);
       const clonedRole = await runAction<Role & {
         parentRoleOmitted?: boolean;
         missingPermissions?: Array<{ resource: string; action: string }>;
       }>({
         request: () => fetchWithAuth(`/roles/${selectedRole.id}/clone`, {
           method: 'POST',
-          body: JSON.stringify({ name: data.name, description: data.description })
+          body: JSON.stringify({
+            name: data.name,
+            description: data.description,
+            ...(parentRoleChanged ? { parentRoleId: data.parentRoleId ?? null } : {})
+          })
         }),
         errorFallback: t('rolesPage.failedToCloneRole'),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
 
       // Check if permissions were modified from original
-      const originalPermSet = new Set(
-        selectedRole.permissions?.map((p) => `${p.resource}:${p.action}`) || []
-      );
-      const newPermSet = new Set(data.permissions.map((p) => `${p.resource}:${p.action}`));
+      const keyOf = (p: { resource: string; action: string }) => `${p.resource}:${p.action}`;
+      const originalPermSet = new Set((selectedRole.permissions ?? []).map(keyOf));
+      const newPermSet = new Set(data.permissions.map(keyOf));
 
       const permissionsChanged =
         originalPermSet.size !== newPermSet.size ||
         [...originalPermSet].some((p) => !newPermSet.has(p));
 
-      // The server copies the parent too, so it is only sent when it was changed.
-      const parentRoleChanged = (data.parentRoleId ?? null) !== (selectedRole.parentRoleId ?? null);
       // The server copies force_mfa from the source role, so only a changed
       // toggle needs the follow-up PATCH (#5317).
       const forceMfaChanged = data.forceMfa !== (selectedRole.forceMfa === true);
 
-      // Step 2 (#822 issue #1): if the user edited permissions / description /
-      // parent, PATCH the new role with the changes. PREVIOUSLY this PATCH's
-      // response was unchecked — if the clone succeeded but the PATCH failed,
-      // the code reported success and the user thought they had a clone with
-      // their edited permissions but silently got the original ones. Now the
-      // PATCH goes through runAction so any failure surfaces as a clear toast
-      // and the modal does NOT close on partial-success.
-      if (
-        permissionsChanged ||
-        parentRoleChanged ||
-        forceMfaChanged
-      ) {
-        await runAction({
-          request: () => fetchWithAuth(`/roles/${clonedRole.id}`, {
-            method: 'PATCH',
-            body: JSON.stringify({
-              description: data.description,
-              permissions: data.permissions,
-              ...(parentRoleChanged ? { parentRoleId: data.parentRoleId } : {}),
-              forceMfa: data.forceMfa
-            })
-          }),
-          errorFallback: t('rolesPage.roleClonedButApplyingTheEditedPermissionsFailedEditTheNe'),
-          onUnauthorized: () => void navigateTo('/login', { replace: true })
-        });
+      // Step 2 (#822 issue #1): edited permissions or a changed toggle go to the
+      // copy in a second request. When that one fails the copy is there all the
+      // same: the list shows it and the page says what it lacks. The window
+      // closes, since submitting it again would make another copy.
+      let editsFailed = false;
+      if (permissionsChanged || forceMfaChanged) {
+        try {
+          await runAction({
+            request: () => fetchWithAuth(`/roles/${clonedRole.id}`, {
+              method: 'PATCH',
+              body: JSON.stringify({
+                description: data.description,
+                permissions: data.permissions,
+                forceMfa: data.forceMfa
+              })
+            }),
+            errorFallback: t('rolesPage.roleClonedButApplyingTheEditedPermissionsFailedEditTheNe'),
+            onUnauthorized: () => void navigateTo('/login', { replace: true })
+          });
+        } catch (err) {
+          // runAction has said why; anything else is not about this request.
+          if (!(err instanceof ActionError) || err.status === 401) throw err;
+          editsFailed = true;
+        }
       }
 
-      if (clonedRole.parentRoleOmitted && !parentRoleChanged) {
-        const kept = new Set(data.permissions.map((p) => `${p.resource}:${p.action}`));
+      if (clonedRole.parentRoleOmitted) {
+        const kept = editsFailed ? originalPermSet : newPermSet;
         // What the original has and the copy lacks: its parent's permissions
         // and any of its own that were unticked here.
         const missing = [...new Set([
           ...originalPermSet,
-          ...(clonedRole.missingPermissions ?? []).map((p) => `${p.resource}:${p.action}`)
+          ...(clonedRole.missingPermissions ?? []).map(keyOf)
         ])].filter((key) => !kept.has(key));
         setCloneNotice(missing.length > 0
           ? t('rolesPage.roleClonedWithoutParent', { name: data.name, permissions: missing.join(', ') })
           : t('rolesPage.roleClonedWithoutParentNothingMissing', { name: data.name }));
-      } else {
+      } else if (!editsFailed) {
         showToast({ message: t('rolesPage.roleCloned', { name: data.name }), type: 'success' });
       }
       await fetchRoles();
+      if (editsFailed) setError(t('rolesPage.roleClonedButApplyingTheEditedPermissionsFailedEditTheNe'));
       handleCloseModal();
     } catch (err) {
       if (err instanceof ActionError) {

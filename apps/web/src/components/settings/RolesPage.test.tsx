@@ -414,6 +414,74 @@ describe('RolesPage — a clone and its parent', () => {
   });
 });
 
+describe('RolesPage — a clone with changes', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const base = { description: null, isSystem: false, userCount: 0, createdAt: '2026-01-01', updatedAt: '2026-01-01' };
+  const PARENT = { ...base, id: 'parent', name: 'Base', scope: 'organization', parentRoleId: null };
+  const OTHER = { ...base, id: 'other', name: 'Other', scope: 'organization', parentRoleId: null };
+  const PARTNER = { ...base, id: 'partner', name: 'Partner Tech', scope: 'partner', parentRoleId: null };
+  const CHILD = { ...base, id: 'child', name: 'Child', scope: 'organization', parentRoleId: 'parent' };
+
+  async function openClone(followUp: () => Response = () => json({})) {
+    let copied = false;
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      if (input === '/roles/child/clone') {
+        copied = true;
+        return json({ ...CHILD, id: 'copy', name: 'Dup', permissions: [], parentRoleOmitted: false, missingPermissions: [] }, true, 201);
+      }
+      if (init?.method === 'PATCH') return followUp();
+      if (input === '/roles') return json({ data: [CHILD, PARENT, OTHER, PARTNER, ...(copied ? [{ ...CHILD, id: 'copy', name: 'Dup' }] : [])] });
+      if (input === '/permissions/catalog') {
+        return json({ permissions: [{ resource: 'devices', action: 'read' }], resourceLabels: { devices: 'Devices' }, actionLabels: { read: 'Read' } });
+      }
+      if (input.endsWith('/effective-permissions')) return json({ permissions: [] });
+      if (input === '/roles/child') return json({ ...CHILD, permissions: [] });
+      return json({}, false, 404);
+    });
+    render(<RolesPage />);
+    await screen.findByText('Child');
+    fireEvent.click(screen.getAllByRole('button', { name: /clone/i })[0]!);
+    fireEvent.change(await screen.findByPlaceholderText('e.g., Technician'), { target: { value: 'Dup' } });
+  }
+
+  const parentSelect = () => screen.getByLabelText('Inherit From (Parent Role)') as HTMLSelectElement;
+  async function submit() {
+    const button = screen.getByRole('button', { name: 'Clone Role' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+  }
+  const bodies = (method: string) => fetchMock.mock.calls
+    .filter(([, init]) => (init as RequestInit | undefined)?.method === method)
+    .map(([, init]) => JSON.parse((init as RequestInit).body as string));
+
+  it.each([['other', 'other'], ['', null]])('sends the chosen parent "%s" with the clone, in one request', async (value, sent) => {
+    await openClone();
+    fireEvent.change(parentSelect(), { target: { value } });
+    await submit();
+    await waitFor(() => expect(screen.queryByPlaceholderText('e.g., Technician')).toBeNull());
+    expect(bodies('POST')).toEqual([expect.objectContaining({ name: 'Dup', parentRoleId: sent })]);
+    expect(bodies('PATCH')).toEqual([]);
+  });
+
+  it('offers only parents on the axis of the role', async () => {
+    await openClone();
+    expect(Array.from(parentSelect().options).map((o) => o.value)).toEqual(['', 'parent', 'other']);
+  });
+
+  it('a failed second request leaves the copy in the list, closes the window and says what is missing', async () => {
+    await openClone(() => json({ error: 'nope' }, false, 500));
+    await waitFor(() => expect(document.querySelector('table input[type="checkbox"]')).not.toBeNull());
+    fireEvent.click(document.querySelector('table input[type="checkbox"]')!);
+    await submit();
+    expect(await screen.findByText('Dup')).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('e.g., Technician')).toBeNull();
+    expect(screen.getByText(/Role cloned, but applying the edited permissions failed/)).toBeInTheDocument();
+    expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    expect(bodies('PATCH')[0]).not.toHaveProperty('parentRoleId');
+  });
+});
+
 describe('RolesPage — the inherited permissions could not be read', () => {
   beforeEach(() => vi.clearAllMocks());
 

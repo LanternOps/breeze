@@ -74,12 +74,13 @@ describe('POST /roles/:id/clone and the parent role', () => {
     vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn({ insert: () => ({ values }) }));
   });
 
-  const clone = async () => {
-    const res = await app.request('/roles/role-1/clone', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: 'Copy' }),
-    });
+  const request = (body: Record<string, unknown> = {}) => app.request('/roles/role-1/clone', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'Copy', ...body }),
+  });
+  const clone = async (body?: Record<string, unknown>) => {
+    const res = await request(body);
     expect(res.status).toBe(201);
     return res.json();
   };
@@ -115,5 +116,48 @@ describe('POST /roles/:id/clone and the parent role', () => {
     directory.getEffectivePermissions.mockResolvedValue([{ resource: 'alerts', action: 'read' }]);
     inheritance.resolveRoleLineage.mockResolvedValue(Array.from({ length: 6 }, () => PARENT));
     expect(await clone()).toMatchObject({ parentRoleId: null, missingPermissions: [{ resource: 'alerts', action: 'read' }] });
+  });
+
+  describe('with a parent named in the request', () => {
+    const CHOSEN = '11111111-1111-4111-8111-111111111111';
+
+    it('gives the clone that parent, not the one of the source', async () => {
+      directory.getEffectivePermissions.mockResolvedValue([{ resource: 'alerts', action: 'read' }]);
+      const body = await clone({ parentRoleId: CHOSEN });
+      expect(values).toHaveBeenCalledWith(expect.objectContaining({ parentRoleId: CHOSEN }));
+      expect(directory.getEffectivePermissions).toHaveBeenCalledWith(CHOSEN);
+      expect(body).toMatchObject({ parentRoleId: CHOSEN, parentRoleOmitted: false, missingPermissions: [] });
+    });
+
+    it('makes a clone without a parent for null, and reports nothing as left out', async () => {
+      vi.mocked(db.select).mockReset()
+        .mockReturnValueOnce(limited([SOURCE]))
+        .mockReturnValueOnce(joined(OWN))
+        .mockReturnValueOnce(joined(OWN));
+      const body = await clone({ parentRoleId: null });
+      expect(values).toHaveBeenCalledWith(expect.objectContaining({ parentRoleId: null }));
+      expect(body).toMatchObject({ parentRoleId: null, parentRoleOmitted: false, missingPermissions: [] });
+    });
+
+    // Refused as on create, and nothing is written.
+    it.each([
+      ['that the caller may not assign', 403, /users:write/, () => {
+        directory.getEffectivePermissions.mockResolvedValue([{ resource: 'users', action: 'write' }]);
+      }],
+      ['the role may not inherit from', 400, /not accessible/, () => {
+        directory.getEffectivePermissions.mockResolvedValue([]);
+        inheritance.isPermittedParentRole.mockReturnValue(false);
+      }],
+      ['that is too deep', 400, /levels deep/, () => {
+        directory.getEffectivePermissions.mockResolvedValue([]);
+        inheritance.resolveRoleLineage.mockResolvedValue(Array.from({ length: 6 }, () => PARENT));
+      }],
+    ] as const)('refuses a parent %s', async (_name, status, message, arrange) => {
+      arrange();
+      const res = await request({ parentRoleId: CHOSEN });
+      expect(res.status).toBe(status);
+      expect((await res.json()).error).toMatch(message);
+      expect(db.transaction).not.toHaveBeenCalled();
+    });
   });
 });

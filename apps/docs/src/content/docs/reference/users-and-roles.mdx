@@ -671,7 +671,7 @@ Use `POST /roles/:id/clone` to duplicate an existing role (including system role
 }
 ```
 
-The cloned role copies all permissions and the `forceMfa` setting from the source. It also keeps the source's parent role when you may assign it; otherwise the clone is created without a parent, the response says `parentRoleOmitted: true`, and `missingPermissions` lists what the source inherited and the clone lacks. The clone is created as a non-system role owned by your partner or organisation. Because the clone is a custom role, its MFA requirement can then be changed with `PATCH /roles/:id`.
+The cloned role copies all permissions and the `forceMfa` setting from the source. It also keeps the source's parent role when you may assign it; otherwise the clone is created without a parent, the response says `parentRoleOmitted: true`, and `missingPermissions` lists what the source inherited and the clone lacks. To decide the parent yourself, send `parentRoleId`: a role ID, or `null` for no parent. It is checked as on `POST /roles`, and a parent you may not use is refused with `400` or `403` and nothing is created. The clone is created as a non-system role owned by your partner or organisation. Because the clone is a custom role, its MFA requirement can then be changed with `PATCH /roles/:id`.
 
 ### Deleting Roles
 
