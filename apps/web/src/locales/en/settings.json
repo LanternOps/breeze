@@ -247,7 +247,18 @@
       "ai_write": "MCP tools that change data.",
       "ai_execute": "MCP tools that run actions on devices.",
       "ai_execute_admin": "MCP tools that run administrative actions. Grant only to a client you fully trust."
-    }
+    },
+    "enable": "Enable",
+    "enabled": "Service principal enabled",
+    "enableFailed": "Failed to enable service principal",
+    "ownerOnlyEnableTooltip": "Only {{owner}} can enable it again",
+    "disableTitle": "Disable service principal?",
+    "disableConfirm": "Everything that uses \"{{name}}\" loses access until its owner enables it again. Keys that stop working: {{keys}}.",
+    "disableConfirmNoKeys": "\"{{name}}\" has no active keys. No key can be issued for it until its owner enables it again.",
+    "rotateTitle": "Rotate key?",
+    "rotateConfirm": "The key \"{{name}}\" of {{principal}} stops working at once. Whatever uses it needs the new key, which is shown once.",
+    "revokeTitle": "Revoke key?",
+    "revokeConfirm": "The key \"{{name}}\" of {{principal}} stops working at once, and whatever uses it loses access. This cannot be undone."
   },
   "language": {
     "title": "Language",

@@ -247,7 +247,18 @@
       "ai_write": "Herramientas de MCP que modifican datos.",
       "ai_execute": "Herramientas de MCP que ejecutan acciones en los dispositivos.",
       "ai_execute_admin": "Herramientas de MCP que ejecutan acciones administrativas. Otorgue solo a un cliente en el que confíe plenamente."
-    }
+    },
+    "enable": "Habilitar",
+    "enabled": "Principal de servicio habilitado",
+    "enableFailed": "No se pudo habilitar el principal de servicio",
+    "ownerOnlyEnableTooltip": "Solo {{owner}} puede volver a habilitarlo",
+    "disableTitle": "¿Deshabilitar el principal de servicio?",
+    "disableConfirm": "Todo lo que usa \"{{name}}\" pierde el acceso hasta que su propietario lo vuelva a habilitar. Claves que dejan de funcionar: {{keys}}.",
+    "disableConfirmNoKeys": "\"{{name}}\" no tiene claves activas. No se podrán emitir claves hasta que su propietario lo vuelva a habilitar.",
+    "rotateTitle": "¿Rotar la clave?",
+    "rotateConfirm": "La clave \"{{name}}\" de {{principal}} deja de funcionar de inmediato. Todo lo que la use necesita la clave nueva, que se muestra una sola vez.",
+    "revokeTitle": "¿Revocar la clave?",
+    "revokeConfirm": "La clave \"{{name}}\" de {{principal}} deja de funcionar de inmediato y todo lo que la use pierde el acceso. Esto no se puede deshacer."
   },
   "language": {
     "title": "Idioma",

@@ -247,7 +247,18 @@
       "ai_write": "MCP-Tools, die Daten ändern.",
       "ai_execute": "MCP-Tools, die Aktionen auf Geräten ausführen.",
       "ai_execute_admin": "MCP-Tools, die administrative Aktionen ausführen. Nur an einen Client vergeben, dem Sie voll vertrauen."
-    }
+    },
+    "enable": "Aktivieren",
+    "enabled": "Dienstprinzipal aktiviert",
+    "enableFailed": "Dienstprinzipal konnte nicht aktiviert werden",
+    "ownerOnlyEnableTooltip": "Nur {{owner}} kann ihn wieder aktivieren",
+    "disableTitle": "Dienstprinzipal deaktivieren?",
+    "disableConfirm": "Alles, was „{{name}}“ verwendet, verliert den Zugriff, bis der Besitzer ihn wieder aktiviert. Schlüssel, die nicht mehr funktionieren: {{keys}}.",
+    "disableConfirmNoKeys": "„{{name}}“ hat keine aktiven Schlüssel. Bis der Besitzer ihn wieder aktiviert, kann kein Schlüssel ausgestellt werden.",
+    "rotateTitle": "Schlüssel rotieren?",
+    "rotateConfirm": "Der Schlüssel „{{name}}“ von {{principal}} funktioniert sofort nicht mehr. Alles, was ihn verwendet, braucht den neuen Schlüssel, der nur einmal angezeigt wird.",
+    "revokeTitle": "Schlüssel widerrufen?",
+    "revokeConfirm": "Der Schlüssel „{{name}}“ von {{principal}} funktioniert sofort nicht mehr, und alles, was ihn verwendet, verliert den Zugriff. Dies kann nicht rückgängig gemacht werden."
   },
   "language": {
     "title": "Sprache",

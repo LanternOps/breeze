@@ -247,7 +247,18 @@
       "ai_write": "Strumenti MCP che modificano i dati.",
       "ai_execute": "Strumenti MCP che eseguono azioni sui dispositivi.",
       "ai_execute_admin": "Strumenti MCP che eseguono azioni amministrative. Concedi solo a un client di cui ti fidi completamente."
-    }
+    },
+    "enable": "Abilita",
+    "enabled": "Entità servizio abilitata",
+    "enableFailed": "Impossibile abilitare l’entità servizio",
+    "ownerOnlyEnableTooltip": "Solo {{owner}} può riabilitarla",
+    "disableTitle": "Disabilitare l’entità servizio?",
+    "disableConfirm": "Tutto ciò che usa \"{{name}}\" perde l’accesso finché il proprietario non la riabilita. Chiavi che smettono di funzionare: {{keys}}.",
+    "disableConfirmNoKeys": "\"{{name}}\" non ha chiavi attive. Non è possibile emettere chiavi finché il proprietario non la riabilita.",
+    "rotateTitle": "Ruotare la chiave?",
+    "rotateConfirm": "La chiave \"{{name}}\" di {{principal}} smette subito di funzionare. Tutto ciò che la usa ha bisogno della nuova chiave, mostrata una sola volta.",
+    "revokeTitle": "Revocare la chiave?",
+    "revokeConfirm": "La chiave \"{{name}}\" di {{principal}} smette subito di funzionare e tutto ciò che la usa perde l’accesso. L’operazione non può essere annullata."
   },
   "language": {
     "title": "Lingua",

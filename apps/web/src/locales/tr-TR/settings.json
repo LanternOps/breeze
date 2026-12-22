@@ -247,7 +247,18 @@
       "ai_write": "Verileri değiştiren MCP araçları.",
       "ai_execute": "Cihazlarda eylem çalıştıran MCP araçları.",
       "ai_execute_admin": "Yönetim eylemleri çalıştıran MCP araçları. Yalnızca tamamen güvendiğiniz bir istemciye verin."
-    }
+    },
+    "enable": "Etkinleştir",
+    "enabled": "Hizmet sorumlusu etkinleştirildi",
+    "enableFailed": "Hizmet sorumlusu etkinleştirilemedi",
+    "ownerOnlyEnableTooltip": "Yalnızca {{owner}} yeniden etkinleştirebilir",
+    "disableTitle": "Hizmet sorumlusu devre dışı bırakılsın mı?",
+    "disableConfirm": "\"{{name}}\" kullanan her şey, sahibi yeniden etkinleştirene kadar erişimini kaybeder. Çalışmaz hâle gelecek anahtarlar: {{keys}}.",
+    "disableConfirmNoKeys": "\"{{name}}\" için etkin anahtar yok. Sahibi yeniden etkinleştirene kadar anahtar verilemez.",
+    "rotateTitle": "Anahtar döndürülsün mü?",
+    "rotateConfirm": "{{principal}} sorumlusunun \"{{name}}\" anahtarı hemen çalışmaz hâle gelir. Onu kullanan her şeyin, yalnızca bir kez gösterilen yeni anahtara ihtiyacı vardır.",
+    "revokeTitle": "Anahtar iptal edilsin mi?",
+    "revokeConfirm": "{{principal}} sorumlusunun \"{{name}}\" anahtarı hemen çalışmaz hâle gelir ve onu kullanan her şey erişimini kaybeder. Bu işlem geri alınamaz."
   },
   "language": {
     "title": "Dil",

@@ -247,7 +247,18 @@
       "ai_write": "Ferramentas MCP que alteram dados.",
       "ai_execute": "Ferramentas MCP que executam ações nos dispositivos.",
       "ai_execute_admin": "Ferramentas MCP que executam ações administrativas. Conceda somente a um cliente em quem você confie totalmente."
-    }
+    },
+    "enable": "Habilitar",
+    "enabled": "Entidade de serviço habilitada",
+    "enableFailed": "Falha ao habilitar a entidade de serviço",
+    "ownerOnlyEnableTooltip": "Somente {{owner}} pode habilitá-la novamente",
+    "disableTitle": "Desabilitar a entidade de serviço?",
+    "disableConfirm": "Tudo o que usa \"{{name}}\" perde o acesso até que o proprietário a habilite novamente. Chaves que deixam de funcionar: {{keys}}.",
+    "disableConfirmNoKeys": "\"{{name}}\" não tem chaves ativas. Nenhuma chave poderá ser emitida até que o proprietário a habilite novamente.",
+    "rotateTitle": "Rotacionar a chave?",
+    "rotateConfirm": "A chave \"{{name}}\" de {{principal}} deixa de funcionar imediatamente. Tudo o que a usa precisa da nova chave, mostrada uma única vez.",
+    "revokeTitle": "Revogar a chave?",
+    "revokeConfirm": "A chave \"{{name}}\" de {{principal}} deixa de funcionar imediatamente, e tudo o que a usa perde o acesso. Esta ação não pode ser desfeita."
   },
   "language": {
     "title": "Idioma",

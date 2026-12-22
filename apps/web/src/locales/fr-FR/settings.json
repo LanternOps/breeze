@@ -247,7 +247,18 @@
       "ai_write": "Outils MCP qui modifient des données.",
       "ai_execute": "Outils MCP qui exécutent des actions sur les appareils.",
       "ai_execute_admin": "Outils MCP qui exécutent des actions d'administration. À accorder uniquement à un client en qui vous avez entièrement confiance."
-    }
+    },
+    "enable": "Activer",
+    "enabled": "Principal de service activé",
+    "enableFailed": "Impossible d’activer le principal de service",
+    "ownerOnlyEnableTooltip": "Seul {{owner}} peut le réactiver",
+    "disableTitle": "Désactiver le principal de service ?",
+    "disableConfirm": "Tout ce qui utilise « {{name}} » perd l’accès jusqu’à ce que son propriétaire le réactive. Clés qui cessent de fonctionner : {{keys}}.",
+    "disableConfirmNoKeys": "« {{name}} » n’a aucune clé active. Aucune clé ne pourra être émise tant que son propriétaire ne l’aura pas réactivé.",
+    "rotateTitle": "Renouveler la clé ?",
+    "rotateConfirm": "La clé « {{name}} » de {{principal}} cesse immédiatement de fonctionner. Tout ce qui l’utilise a besoin de la nouvelle clé, affichée une seule fois.",
+    "revokeTitle": "Révoquer la clé ?",
+    "revokeConfirm": "La clé « {{name}} » de {{principal}} cesse immédiatement de fonctionner et tout ce qui l’utilise perd l’accès. Cette action est irréversible."
   },
   "language": {
     "title": "Langue",
