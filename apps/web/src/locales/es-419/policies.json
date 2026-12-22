@@ -2599,6 +2599,7 @@
       "stopFailed": "No se pudo desactivar \"Seguir eliminando\"",
       "removing": "Eliminando:",
       "stopped": "Eliminación detenida:",
+      "finished": "Eliminación finalizada:",
       "automatic": "Automáticas:",
       "keepRemovingOn": "Seguir eliminando: activado",
       "recentFailures": "{{formatted}} fallaron en las últimas 24 horas",

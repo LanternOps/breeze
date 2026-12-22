@@ -498,7 +498,7 @@ describe('keep removing (#14640 W4b)', () => {
   });
 
   const known = (over: Record<string, unknown>) => ({
-    activeRunIds: [], counts: {}, stoppedCounts: {}, automatic: {}, keepRemoving: false, recentFailures: 0, refusal: null, ...over,
+    activeRunIds: [], counts: {}, stoppedCounts: {}, finishedCounts: {}, automatic: {}, keepRemoving: false, recentFailures: 0, refusal: null, ...over,
   }) as SoftwareRemovalDialogProps['summary'];
 
   it('says keep removing is on instead of offering it again, and does not post a tick made before it was known (#14796)', async () => {

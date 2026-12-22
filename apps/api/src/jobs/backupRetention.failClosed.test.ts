@@ -23,7 +23,7 @@ function select() {
 }
 
 vi.mock('../db', () => ({
-  db: { update: () => ({ set: select }), select, selectDistinct: select, delete: () => ({ where: () => ({ returning: async () => [] }) }) },
+  db: { update: () => ({ set: select }), select, selectDistinct: select, execute: async () => [], delete: () => ({ where: () => ({ returning: async () => [] }) }) },
   withSystemDbAccessContext: (fn: () => unknown) => fn(),
   assertOutsideHeldDbContext: () => {},
 }));

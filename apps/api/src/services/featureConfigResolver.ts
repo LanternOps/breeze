@@ -76,6 +76,7 @@ import {
   storedGroupIdsForDevice,
   storedGroupIdsForDevices,
 } from './executionGroupMembers';
+import { executionCandidatesWithLink } from './executionGatedAssignments';
 import { applyContainmentRestriction } from './containmentRestriction';
 import { notHoldingOrgCondition, notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 import { hypervMethodFromTargets } from './hypervBackupMethod';
@@ -1239,6 +1240,11 @@ async function keepExecutionGroupRows<T extends { assignmentLevel: string; assig
   return rows.filter((row) => row.assignmentLevel !== 'device_group' || runs.has(row.assignmentTargetId.toLowerCase()));
 }
 
+/** maintenance's own rules on a loaded set: `buildTargetConditions`, `policyOwnershipCondition` and the role / OS filter. */
+const MAINTENANCE_APPLICABILITY: ApplicabilityRule = {
+  ownership: 'orgOrPartnerUnlessUnassignedPool', partnerTarget: 'partnerUnlessUnassignedPool', roleOs: 'sql',
+};
+
 /**
  * Resolves maintenance settings for a device via the hierarchy.
  * Returns the single maintenance settings row from the WINNING assignment, or null.
@@ -1251,10 +1257,28 @@ async function keepExecutionGroupRows<T extends { assignmentLevel: string; assig
  * rows like a standalone window): its stored members for an ordinary group,
  * the devices a person admitted for a reviewed group, nobody for a refused
  * group. A group set aside this way lets the next-ranked assignment win.
+ *
+ * With `opts.policySet` (the alert evaluation's, #14571) the winner is ranked
+ * from the set; the only read left is the judgement of a group candidate. The
+ * set must have been read for `maintenance`, or this throws: the heartbeat's
+ * is not.
  */
 export async function resolveMaintenanceConfigForDevice(
-  deviceId: string
+  deviceId: string,
+  opts?: DevicePolicySetOpts,
 ): Promise<typeof configPolicyMaintenanceSettings.$inferSelect | null> {
+  const set = policySetFor(deviceId, opts);
+  if (set) {
+    const linked = await executionCandidatesWithLink(set, 'maintenance', MAINTENANCE_APPLICABILITY);
+    const ranked = sortByHierarchy(linked.flatMap(({ candidate, link }) => (link.maintenance
+      ? [{
+        assignmentLevel: candidate.level, assignmentPriority: candidate.priority,
+        assignmentCreatedAt: candidate.assignmentCreatedAt, maintenanceSettings: link.maintenance,
+      }]
+      : [])));
+    return ranked[0]?.maintenanceSettings ?? null;
+  }
+
   const loaded = await loadDeviceHierarchy(deviceId);
   if (!loaded) return null;
   const hierarchy = await executionGatedHierarchy(loaded, undefined);
@@ -1300,7 +1324,9 @@ export async function resolveMaintenanceConfigForDevice(
     .orderBy(
       configPolicyAssignments.level,
       configPolicyAssignments.priority,
-      configPolicyAssignments.createdAt
+      configPolicyAssignments.createdAt,
+      // A full tie goes to the lowest id, as in the loaded set.
+      configPolicyAssignments.id
     );
 
   // Per device, as `maintenanceService.ts` judges a standalone window's groups.

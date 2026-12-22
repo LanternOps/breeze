@@ -393,10 +393,13 @@ function projectionCell(value: unknown): Cell {
 
 function projectionValue(row: DeviceSummary, column: ExportProjectionColumn): Cell {
   const values = record(record(row.projections)?.[column.projection]);
-  const cell = projectionCell(values?.[column.field]);
-  if (cell !== null || !values) return cell;
-  const exportEmpty = own(DEVICE_LIST_PROJECTIONS, column.projection)?.exportEmpty;
-  return (exportEmpty && own(exportEmpty, column.field)?.(values)) ?? null;
+  if (!values) return null;
+  const projection = own(DEVICE_LIST_PROJECTIONS, column.projection);
+  const composed = projection?.exportCell && own(projection.exportCell, column.field);
+  if (composed) return composed(values);
+  const cell = projectionCell(values[column.field]);
+  if (cell !== null) return cell;
+  return (projection?.exportEmpty && own(projection.exportEmpty, column.field)?.(values)) ?? null;
 }
 
 /** Read at call time, not import time, so a module that mocks the schema can still import this one. */

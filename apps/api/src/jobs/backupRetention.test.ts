@@ -364,7 +364,7 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
       },
     ]); // expired query (enumeration pass)
     selectQueue.push(groupWith({ id: 'snap-expired-1', deviceId: 'device-1', configId: 'config-1' })); // retention groups
-    selectQueue.push([{ id: 'snap-expired-1', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock
+    selectQueue.push([{ id: 'snap-expired-1', orgId: 'org-1', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock
     selectQueue.push(RESTORABLE_READ); // the group's newest restorable snapshot, re-read under the lock
     selectQueue.push([]); // backup pin -- none
     selectQueue.push([]); // restore pin -- none
@@ -389,7 +389,7 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
       { id: 'snap-pinned', snapshotId: 'snap-pinned-provider', deviceId: 'device-1', configId: 'config-1', storageIdentity: 's3::e::b', keyLayout: 'legacy_flat', backupType: 'file' },
     ]); // expired query
     selectQueue.push(groupWith({ id: 'snap-pinned', deviceId: 'device-1', configId: 'config-1' })); // retention groups
-    selectQueue.push([{ id: 'snap-pinned', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock
+    selectQueue.push([{ id: 'snap-pinned', orgId: 'org-1', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock
     selectQueue.push(RESTORABLE_READ); // newest restorable snapshot
     selectQueue.push([{ id: 'job-1' }]); // backup pin -- found, short-circuits
     selectQueue.push([]); // versionBoundSnapshots query
@@ -410,7 +410,7 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
       { id: 'snap-chain-base', snapshotId: 'snap-chain-base-provider', deviceId: 'device-1', configId: 'config-1', storageIdentity: 's3::e::b', keyLayout: 'legacy_flat', backupType: 'application' },
     ]); // expired query
     selectQueue.push(groupWith({ id: 'snap-chain-base', deviceId: 'device-1', configId: 'config-1' })); // retention groups
-    selectQueue.push([{ id: 'snap-chain-base', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock
+    selectQueue.push([{ id: 'snap-chain-base', orgId: 'org-1', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock
     selectQueue.push(RESTORABLE_READ); // newest restorable snapshot
     selectQueue.push([]); // backup pin -- none
     selectQueue.push([]); // restore pin -- none
@@ -432,7 +432,7 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
       { id: 'snap-dead-chain', snapshotId: 'snap-dead-chain-provider', deviceId: 'device-1', configId: 'config-1', storageIdentity: 's3::e::b', keyLayout: 'legacy_flat', backupType: 'application' },
     ]); // expired query
     selectQueue.push(groupWith({ id: 'snap-dead-chain', deviceId: 'device-1', configId: 'config-1' })); // retention groups
-    selectQueue.push([{ id: 'snap-dead-chain', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock
+    selectQueue.push([{ id: 'snap-dead-chain', orgId: 'org-1', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock
     selectQueue.push(RESTORABLE_READ); // newest restorable snapshot
     selectQueue.push([]); // backup pin -- none
     selectQueue.push([]); // restore pin -- none
@@ -454,7 +454,7 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
       { id: 'snap-hold', snapshotId: 'snap-hold-provider', deviceId: 'device-1', configId: 'config-1', storageIdentity: 's3::e::b', keyLayout: 'legacy_flat', backupType: 'file' },
     ]); // expired query
     selectQueue.push(groupWith({ id: 'snap-hold', deviceId: 'device-1', configId: 'config-1' })); // retention groups
-    selectQueue.push([{ id: 'snap-hold', legalHold: true, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock -- held
+    selectQueue.push([{ id: 'snap-hold', orgId: 'org-1', legalHold: true, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock -- held
     selectQueue.push([]); // versionBoundSnapshots query
 
     const result = await cleanupExpiredSnapshots('org-1');
@@ -469,7 +469,7 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
       { id: 'snap-unresolved', snapshotId: 'snap-unresolved-provider', deviceId: 'device-1', configId: null, storageIdentity: null, keyLayout: 'legacy_flat', backupType: 'file' },
     ]); // expired query
     selectQueue.push(groupWith({ id: 'snap-unresolved', deviceId: 'device-1', configId: null })); // retention groups
-    selectQueue.push([{ id: 'snap-unresolved', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock
+    selectQueue.push([{ id: 'snap-unresolved', orgId: 'org-1', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock
     selectQueue.push(RESTORABLE_READ); // newest restorable snapshot
     selectQueue.push([]); // versionBoundSnapshots query
 
@@ -504,9 +504,9 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
     ]); // versionBoundSnapshots query
 
     // Per-candidate FOR UPDATE locks + pin checks, in slice order [s3, s4, s5]:
-    selectQueue.push([{ id: 's3', legalHold: true, isImmutable: false, immutableUntil: null }]); // s3 lock -- held
-    selectQueue.push([{ id: 's4', legalHold: false, isImmutable: true, immutableUntil: future }]); // s4 lock -- immutable
-    selectQueue.push([{ id: 's5', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]); // s5 lock -- clean
+    selectQueue.push([{ id: 's3', orgId: 'org-1', legalHold: true, isImmutable: false, immutableUntil: null }]); // s3 lock -- held
+    selectQueue.push([{ id: 's4', orgId: 'org-1', legalHold: false, isImmutable: true, immutableUntil: future }]); // s4 lock -- immutable
+    selectQueue.push([{ id: 's5', orgId: 'org-1', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]); // s5 lock -- clean
     selectQueue.push(RESTORABLE_READ); // s5: the group's newest restorable snapshot (s1) still restorable
     selectQueue.push([]); // s5 backup pin -- none
     selectQueue.push([]); // s5 restore pin -- none
@@ -540,7 +540,7 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
       { ...base, id: 'mv1', snapshotId: 'snap-mv-1', timestamp: new Date('2026-05-05') }, // kept (within cap)
       { ...base, id: 'mv2', snapshotId: 'snap-mv-2', timestamp: new Date('2026-05-04') }, // over cap, chain base
     ]); // versionBoundSnapshots query
-    selectQueue.push([{ id: 'mv2', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]); // mv2 lock
+    selectQueue.push([{ id: 'mv2', orgId: 'org-1', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]); // mv2 lock
     selectQueue.push(RESTORABLE_READ); // mv2: newest restorable snapshot (mv1)
     selectQueue.push([]); // mv2 backup pin -- none
     selectQueue.push([]); // mv2 restore pin -- none
@@ -575,7 +575,7 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
     )); // retention groups
     // Row 1 (snap-fk-blocked): lock + newest restorable re-read + 4 pin
     // checks, all clear, then the delete itself throws.
-    selectQueue.push([{ id: 'snap-fk-blocked', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]);
+    selectQueue.push([{ id: 'snap-fk-blocked', orgId: 'org-1', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]);
     selectQueue.push(RESTORABLE_READ); // newest restorable snapshot
     selectQueue.push([]); // backup pin
     selectQueue.push([]); // restore pin
@@ -583,7 +583,7 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
     selectQueue.push([]); // active chain base pin (#5421)
     // Row 2 (snap-ok): lock + newest restorable re-read + 4 pin checks, all
     // clear, delete succeeds.
-    selectQueue.push([{ id: 'snap-ok', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]);
+    selectQueue.push([{ id: 'snap-ok', orgId: 'org-1', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]);
     selectQueue.push(RESTORABLE_READ); // newest restorable snapshot
     selectQueue.push([]); // backup pin
     selectQueue.push([]); // restore pin
@@ -658,7 +658,7 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
       },
     ]); // expired query
     selectQueue.push(groupWith({ id: 'snap-prefixed', deviceId: 'device-1', configId: 'config-1' })); // retention groups
-    selectQueue.push([{ id: 'snap-prefixed', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock
+    selectQueue.push([{ id: 'snap-prefixed', orgId: 'org-1', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]); // FOR UPDATE lock
     selectQueue.push(RESTORABLE_READ); // newest restorable snapshot
     selectQueue.push([]); // backup pin
     selectQueue.push([]); // restore pin
@@ -682,7 +682,7 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
       { id: 'snap-l', snapshotId: 'snap-l-provider', deviceId: 'device-1', configId: 'config-1', storageIdentity: 's3::e::b', keyLayout: 'legacy_flat', keyPrefix: null, backupType: 'file' },
     ]);
     selectQueue.push(groupWith({ id: 'snap-l', deviceId: 'device-1', configId: 'config-1' })); // retention groups
-    selectQueue.push([{ id: 'snap-l', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]);
+    selectQueue.push([{ id: 'snap-l', orgId: 'org-1', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]);
     selectQueue.push(RESTORABLE_READ); // newest restorable snapshot
     selectQueue.push([], [], [], [], []); // pins, then the version-pass retention groups
 
@@ -736,7 +736,7 @@ describe('cleanupExpiredSnapshots -- newest restorable snapshot and the hold in 
     id, snapshotId: `${id}-provider`, deviceId: 'device-1', configId: 'config-1',
     storageIdentity: 's3::e::b', keyLayout: 'legacy_flat', backupType: 'file' as const, ...extra,
   });
-  const unlocked = (id: string) => [{ id, expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }];
+  const unlocked = (id: string) => [{ id, orgId: 'org-1', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }];
   const readAs = (integrityStatus: string) => [{ ...RESTORABLE_READ[0], integrityStatus }];
 
   beforeEach(() => {
