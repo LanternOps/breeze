@@ -295,12 +295,18 @@ vi.mock('../services/roleAssignment', async (importOriginal) => {
 
 // Account-wide authority gate. Passes by default; tests reject it to exercise
 // the refusal mapping and assert nothing after it was written.
-const { assertNoMembershipOutsideScopeMock } = vi.hoisted(() => ({
+const { assertNoMembershipOutsideScopeMock, listAccountMembershipsMock } = vi.hoisted(() => ({
   assertNoMembershipOutsideScopeMock: vi.fn().mockResolvedValue(undefined),
+  // No membership anywhere by default: a disabled, passwordless account is a removed one.
+  listAccountMembershipsMock: vi.fn(async () => ({ orgIds: [] as string[], partnerIds: [] as string[] })),
 }));
 vi.mock('../services/membershipOutsideScope', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/membershipOutsideScope')>();
-  return { ...actual, assertNoMembershipOutsideScope: assertNoMembershipOutsideScopeMock };
+  return {
+    ...actual,
+    assertNoMembershipOutsideScope: assertNoMembershipOutsideScopeMock,
+    listAccountMemberships: listAccountMembershipsMock,
+  };
 });
 
 vi.mock('../services/pendingEmail', () => ({
@@ -1437,23 +1443,24 @@ describe('user routes', () => {
       expect(reset).toMatchObject({ isPlatformAdmin: false, emailVerifiedAt: null });
     });
 
-    it('U-7d: a partner invite refuses a disabled, passwordless account that still belongs to a customer organization', async () => {
+    it.each([
+      ['U-7d: a member of a customer organization', { orgIds: ['33333333-3333-3333-3333-333333333333'], partnerIds: [] }, 409, /customer organization/],
+      ['U-7e: a member of the partner itself', { orgIds: [], partnerIds: ['partner-123'] }, 409, /already exists in this scope/],
+      ['U-7f: a member only of another partner', { orgIds: [], partnerIds: ['partner-456'] }, 201, undefined],
+    ])('a partner invite leaves a disabled, passwordless account unchanged - %s', async (_label, memberships, status, error) => {
       const DISABLED = '47474747-4747-4747-4747-474747474747';
-      const membershipRead = (rows: unknown[]) => ({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(rows) }) }) }) as any;
       vi.mocked(db.select)
         .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: '22222222-2222-2222-2222-222222222222', scope: 'partner', name: 'Admin', description: null, isSystem: true, partnerId: null, orgId: null }]) }) }) } as any)
         .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ parentRoleId: null }]) }) }) } as any)
         .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ innerJoin: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }) }) } as any)
-        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: DISABLED, status: 'disabled', passwordHash: null }]) }) }) } as any)
-        // Organization membership reads, under a system context: before the
-        // factor sweep, and again under the account lock in the transaction.
-        .mockReturnValueOnce(membershipRead([{ id: 'org-link' }]))
-        .mockReturnValueOnce(membershipRead([{ id: 'org-link' }]));
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: DISABLED, status: 'disabled', passwordHash: null }]) }) }) } as any);
+      // Read before the factor sweep, and again under the account lock in the
+      // transaction.
+      listAccountMembershipsMock.mockResolvedValueOnce(memberships).mockResolvedValueOnce(memberships);
 
       const accountLock = vi.fn().mockResolvedValue([{ id: DISABLED }]);
       const txSelect = vi.fn()
-        // An SSO account an organization admin disabled: no password, its
-        // organization membership kept.
+        // A disabled SSO account: no password, its membership kept.
         .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: DISABLED, email: 'sso@example.com', status: 'disabled', passwordHash: null, orgId: '33333333-3333-3333-3333-333333333333', partnerId: 'partner-123' }]) }) }) })
         .mockReturnValue({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn(() => Object.assign(Promise.resolve([]), { for: accountLock })) }) }) });
       const txUpdate = vi.fn(() => ({ set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: DISABLED, email: 'sso@example.com', name: 'SSO', status: 'invited', orgId: null }]) }) }) }));
@@ -1477,8 +1484,18 @@ describe('user routes', () => {
         resetAllFactorsAndInvalidateMock.mockImplementation(realReset);
       }
 
-      expect(res.status).toBe(409);
-      expect((await res.json()).error).toMatch(/customer organization/);
+      expect(res.status).toBe(status);
+      const body = await res.json();
+      if (error) {
+        expect(body.error).toMatch(error);
+      } else {
+        // The answer for an email another tenant holds.
+        expect(body).toEqual({
+          id: expect.any(String), email: 'sso@example.com', name: 'SSO', status: 'invited',
+          roleId: '22222222-2222-2222-2222-222222222222', inviteEmailSent: false,
+        });
+        expect(body.id).not.toBe(DISABLED);
+      }
       expect(resetAllFactorsAndInvalidateMock).not.toHaveBeenCalled();
       expect(accountLock).toHaveBeenCalledWith('update');
       expect(txUpdate).not.toHaveBeenCalled();

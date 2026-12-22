@@ -53,7 +53,7 @@ import { terminateUserRemoteSessions, TEARDOWN_FAILED } from '../services/remote
 import { advanceUserEpochs, revokeAllRefreshFamilies, runPostCommitCleanup } from '../services/authLifecycle';
 import { resetAllFactorsAndInvalidate, sweepPendingFactorArtifacts } from '../services/mfaFactorReset';
 import { neutralizeUserIfOrphaned } from '../services/userNeutralization';
-import { assertNoMembershipOutsideScope, MembershipOutsideScopeError } from '../services/membershipOutsideScope';
+import { assertNoMembershipOutsideScope, listAccountMemberships, MembershipOutsideScopeError } from '../services/membershipOutsideScope';
 import { getEffectiveMfaPolicy } from '../services/mfaPolicy';
 import { getScopedUser, hasFullPartnerMembership, listScopedUsers } from '../services/userDirectory';
 import { requestPendingEmailChange } from '../services/pendingEmail';
@@ -274,6 +274,10 @@ class InviteeIsOrganizationMemberError extends Error {
     super('This email belongs to a member of a customer organization and cannot also join the partner team. Invite a different address.');
   }
 }
+
+/** Thrown inside the invite transaction when the account is a member only of
+ * tenants the caller cannot see. Answered like an email another tenant holds. */
+class InviteeHeldElsewhereError extends Error {}
 
 /** Thrown inside the MFA-reset or resend-invite transaction when the target's
  * membership no longer matches the row the rank + scope check was made against. */
@@ -1492,25 +1496,17 @@ userRoutes.post(
       .from(users)
       .where(eq(users.email, normalizedEmail))
       .limit(1);
-    // A disabled, passwordless account is not necessarily a removed one: an
-    // organization admin can disable an SSO member and keep the membership.
-    // Read under a system context, so a membership the caller cannot see
-    // still counts.
-    const hasOrganizationMembership = (userId: string) => runOutsideDbContext(() =>
-      withSystemDbAccessContext(async () => {
-        const [row] = await db
-          .select({ id: organizationUsers.id })
-          .from(organizationUsers)
-          .where(eq(organizationUsers.userId, userId))
-          .limit(1);
-        return Boolean(row);
-      })
+    // A disabled, passwordless account is a removed one only when it holds no
+    // membership anywhere: a disabled SSO member looks the same and must stay
+    // as it is. Read under a system context, so a membership the caller cannot
+    // see still counts.
+    const membershipsOf = (userId: string) => runOutsideDbContext(() =>
+      withSystemDbAccessContext(() => listAccountMemberships(db, userId))
     );
-    if (
-      tombstone && tombstone.status === 'disabled' && tombstone.passwordHash === null
-      // A partner invite refuses such an account below; its factors stay.
-      && !(scopeContext.scope === 'partner' && await hasOrganizationMembership(tombstone.id))
-    ) {
+    const tombstoneMemberships = tombstone && tombstone.status === 'disabled' && tombstone.passwordHash === null
+      ? await membershipsOf(tombstone.id)
+      : null;
+    if (tombstone && tombstoneMemberships?.orgIds.length === 0 && tombstoneMemberships.partnerIds.length === 0) {
       await resetAllFactorsAndInvalidate(tombstone.id, 'invite-resurrect', { onlyIfTombstone: true });
     }
 
@@ -1527,6 +1523,17 @@ userRoutes.post(
     // 201 success envelope a new invite returns, so the caller sees two
     // outcomes: 201 unused-or-foreign / 409 in-tenant (which the caller can
     // already see via their own tenant).
+    const heldElsewhereResponse = () => c.json(
+      {
+        id: nanoid(24),
+        email: normalizedEmail,
+        name: data.name,
+        status: 'invited',
+        roleId: data.roleId,
+        inviteEmailSent: false,
+      },
+      201
+    );
     const emailClaimedElsewhere = !tombstone && await runOutsideDbContext(() =>
       withSystemDbAccessContext(async () => {
         const [row] = await db
@@ -1539,17 +1546,7 @@ userRoutes.post(
     );
 
     if (emailClaimedElsewhere) {
-      return c.json(
-        {
-          id: nanoid(24),
-          email: normalizedEmail,
-          name: data.name,
-          status: 'invited',
-          roleId: data.roleId,
-          inviteEmailSent: false,
-        },
-        201
-      );
+      return heldElsewhereResponse();
     }
 
     const runInviteTransaction = () => db.transaction(async (tx) => {
@@ -1613,20 +1610,25 @@ userRoutes.post(
         // membership-less row. Reset it to a clean invited state so the new
         // invitee can set a password via the magic link (accept-invite requires
         // status='invited'), and re-home it under the inviting scope. We touch
-        // ONLY tombstones (disabled + no password) — an active multi-membership
-        // user being added to another scope keeps their credentials untouched.
+        // ONLY tombstones (disabled + no password + no membership) — an active
+        // multi-membership user being added to another scope keeps their
+        // credentials untouched, and an existing member is left as it is.
         // Factor rows (incl. passkeys) were already swept by the pre-flight
         // above (RMM-QA-166).
-        if (scopeContext.scope === 'partner') {
-          // The reset re-homes the account at the partner, so it must not
-          // still belong to a customer organization (the check below covers
-          // only accounts that are not reset). Lock the account row first: an
-          // organization membership insert takes FOR KEY SHARE on it, so none
-          // can commit between this check and the partner membership insert.
-          await tx.select({ id: users.id }).from(users).where(eq(users.id, user.id)).limit(1).for('update');
-          if (await hasOrganizationMembership(user.id)) {
-            throw new InviteeIsOrganizationMemberError();
-          }
+        // Lock the account row first: a membership insert takes FOR KEY SHARE
+        // on it, so none can commit between this check and the reset.
+        await tx.select({ id: users.id }).from(users).where(eq(users.id, user.id)).limit(1).for('update');
+        const { orgIds, partnerIds } = await membershipsOf(user.id);
+        if (scopeContext.scope === 'partner' && orgIds.length > 0) {
+          throw new InviteeIsOrganizationMemberError();
+        }
+        if (scopeContext.scope === 'partner'
+          ? partnerIds.includes(scopeContext.partnerId)
+          : orgIds.includes(scopeContext.orgId)) {
+          return { user, linkCreated: false, delegatedSiteIds };
+        }
+        if (orgIds.length > 0 || partnerIds.length > 0) {
+          throw new InviteeHeldElsewhereError();
         }
         const tenancy = await resolveInviteTenancy();
         const [reset] = await tx
@@ -1739,22 +1741,13 @@ userRoutes.post(
       if (err instanceof InviteeIsOrganizationMemberError) {
         return jsonError(c, 409, ERROR_CODES.CONFLICT, err.message);
       }
+      if (err instanceof InviteeHeldElsewhereError) return heldElsewhereResponse();
       // Belt to the pre-check above: a concurrent invite from a foreign
       // tenant for the SAME email can still win the race between the probe
       // and this INSERT. Map that 23505 to the identical no-signal 201
       // envelope instead of letting it fall through to a distinguishing 500.
       if (isPgUniqueViolation(err, 'users_email_unique')) {
-        return c.json(
-          {
-            id: nanoid(24),
-            email: normalizedEmail,
-            name: data.name,
-            status: 'invited',
-            roleId: data.roleId,
-            inviteEmailSent: false,
-          },
-          201
-        );
+        return heldElsewhereResponse();
       }
       throw err;
     }
