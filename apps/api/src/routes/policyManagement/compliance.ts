@@ -31,6 +31,7 @@ import {
   getConfigPolicyComplianceStats,
   getConfigPolicyNonCompliantDevices,
   getConfigPolicyComplianceForDevice,
+  configComplianceResultNotStale,
 } from './helpers';
 
 export const complianceRoutes = new Hono();
@@ -802,6 +803,11 @@ complianceRoutes.get(
     const configConditions: SQL[] = [
       isNull(automationPolicyCompliance.policyId),
       isNotNull(automationPolicyCompliance.configPolicyId),
+      // An inherited link is shared with the sibling policies of its parent, so
+      // the link alone does not say whose devices the results belong to.
+      eq(devices.orgId, configPolicy.orgId),
+      // Results of a removed or renamed rule stay in the table (#12187).
+      configComplianceResultNotStale(),
     ];
 
     if (featureLinkIds.length > 0) {
@@ -879,7 +885,7 @@ complianceRoutes.get(
 
     const configWhereCondition = and(...configConditions);
 
-    const configCompliance = await countResultsByStatus(configWhereCondition, Boolean(perms?.allowedSiteIds));
+    const configCompliance = await countResultsByStatus(configWhereCondition, true);
     const configTotal = configCompliance.total;
 
     const configRows = await db

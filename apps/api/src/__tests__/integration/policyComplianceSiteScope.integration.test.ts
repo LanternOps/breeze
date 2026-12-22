@@ -5,11 +5,19 @@ import { Hono } from 'hono';
 import { and, eq } from 'drizzle-orm';
 
 import { db, withSystemDbAccessContext } from '../../db';
-import { automationPolicies, automationPolicyCompliance, devices, organizationUsers } from '../../db/schema';
+import {
+  automationPolicies,
+  automationPolicyCompliance,
+  configPolicyComplianceRules,
+  configPolicyFeatureLinks,
+  configurationPolicies,
+  devices,
+  organizationUsers,
+} from '../../db/schema';
 import { policyRoutes } from '../../routes/policyManagement';
 import { clearPermissionCache } from '../../services/permissions';
 import { getTestDb } from './setup';
-import { createSite, setupTestEnvironment, type TestEnvironment } from './db-utils';
+import { createDevice, createOrganization, createSite, setupTestEnvironment, type TestEnvironment } from './db-utils';
 
 // Real-Postgres proof for #4880: the site axis is app-layer only (RLS does not
 // defend it), so a site-restricted caller must not see compliance rows or
@@ -145,6 +153,40 @@ describe('policy compliance site isolation (#4880)', () => {
     const restricted = await get(f.env, path);
     expect(restricted.body.overall).toEqual({ total: 1, compliant: 0, nonCompliant: 1, unknown: 0 });
     expect(restricted.body.data.map((r: any) => r.deviceId)).toEqual([f.inDeviceId]);
+  });
+
+  runDb('GET /policies/:id/compliance counts live rules on the devices of the policy organization', async () => {
+    const env = await setupTestEnvironment({ scope: 'partner' });
+    const otherOrg = await createOrganization({ partnerId: env.partner.id });
+    const otherSite = await createSite({ orgId: otherOrg.id });
+    const device = await createDevice({ orgId: env.organization.id, siteId: env.site.id });
+    const otherDevice = await createDevice({ orgId: otherOrg.id, siteId: otherSite.id });
+    const testDb = getTestDb();
+
+    const [parent] = await testDb.insert(configurationPolicies)
+      .values({ orgId: null, partnerId: env.partner.id, name: 'Parent' }).returning();
+    const [child] = await testDb.insert(configurationPolicies)
+      .values({ orgId: env.organization.id, partnerId: null, name: 'Child', parentPolicyId: parent!.id }).returning();
+    const [link] = await testDb.insert(configPolicyFeatureLinks)
+      .values({ configPolicyId: parent!.id, featureType: 'compliance', inlineSettings: {} }).returning();
+    await testDb.insert(configPolicyComplianceRules)
+      .values({ featureLinkId: link!.id, name: 'New name', rules: [] });
+    const result = (deviceId: string, configItemName: string) => ({
+      configPolicyId: link!.id, configItemName, deviceId,
+      status: 'non_compliant' as const, details: {}, lastCheckedAt: new Date(),
+    });
+    await testDb.insert(automationPolicyCompliance).values([
+      result(device.id, 'New name'),
+      result(device.id, 'Name before the rename'),
+      result(otherDevice.id, 'New name'),
+    ]);
+
+    const { status, body } = await get(env, `/api/v1/policies/${child!.id}/compliance`);
+
+    expect(status).toBe(200);
+    expect(body.data.map((r: any) => [r.deviceId, r.configItemName])).toEqual([[device.id, 'New name']]);
+    expect(body.pagination.total).toBe(1);
+    expect(body.overall).toEqual({ total: 1, compliant: 0, nonCompliant: 1, unknown: 0 });
   });
 
   runDb('GET /policies/compliance/stats narrows the compliance overview', async () => {

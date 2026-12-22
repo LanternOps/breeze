@@ -35,7 +35,7 @@
       "summary": "La liste affiche les {{shown}} premiers résultats sur {{total}}. Les chiffres portent sur tous les résultats.",
       "notCollectedProbeLimit": "Non collecté (limite de sondes)",
       "notCollectedProbeLimitHint": "La liste des sondes de conformité de cette organisation est pleine : au moins une vérification ici n'est pas collectée. Elle n'est ni évaluée, ni signalée, ni corrigée tant que la liste n'a pas de place.",
-      "notAvailableForMspManagedPolicy": "Le statut de conformité n'est pas disponible ici pour une stratégie gérée par le MSP. Pour voir les résultats d'un appareil pour cette stratégie, ouvrez l'onglet Conformité de l'appareil."
+      "notAvailableForMspManagedPolicy": "Le statut de conformité n'est pas disponible ici pour une politique gérée par le MSP. Pour voir les résultats d'un appareil pour cette politique, ouvrez l'onglet Conformité de l'appareil."
     },
     "configPolicyDetailPage": {
       "archived": "Archivé",
@@ -941,7 +941,7 @@
         "rebootPreviewPostponeUntil": "Reporter à {{time}}",
         "rebootPreviewDeadline": "Reporter ne repousse jamais le redémarrage après {{time}}.",
         "rebootPreviewOk": "OK",
-        "linkedRingKept": "L'anneau lié à cette stratégie est conservé."
+        "linkedRingKept": "L'anneau lié à cette politique est conservé."
       },
       "peripheralControlTab": {
         "linkPeripheralPolicy": "Politique de périphériques de lien",

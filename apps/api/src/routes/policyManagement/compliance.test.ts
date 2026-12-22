@@ -341,6 +341,9 @@ describe('GET /policies/:id/compliance counts every result, not the page', () =>
     // The counts are narrowed exactly as the rows are.
     expect(conditions.get('totals')).toEqual(conditions.get('page'));
     expect(conditions.get('totals')!.params).toContain(SITE);
+    // Only live rules, only devices of the policy's organization.
+    expect(conditions.get('totals')!.params).toContain(ORG);
+    expect(conditions.get('totals')!.sql).toContain('"config_policy_compliance_rules"."name"');
   });
 
   it('for a compliance policy', async () => {
