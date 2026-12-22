@@ -34,7 +34,7 @@ blocker.
 ## Goals
 
 1. Under `enforce`, agents refuse Tier A actions (commands, update/rollback/upgrade paths, and
-   trust-changing heartbeat fields) without a valid operator approval.
+   Tier A heartbeat settings and fields) without a valid operator approval.
 2. One operator approval can cover a bulk action (chunked by device).
 3. Scheduled work (patching, scheduled scripts, software deployment, backups, remediation) keeps running under
    **standing rules** an operator signs once.
@@ -122,7 +122,8 @@ records that primitive next to each type, and a type whose handler changes gets 
     `registry_delete`, `registry_key_create`, `registry_key_delete`.
   - Restore, containment, security: `bare_metal_rebuild`, `bmr_recover`, `vm_restore_from_backup`,
     `vm_instant_boot`, `backup_restore`, `mssql_restore`, `hyperv_restore`, `hyperv_checkpoint`,
-    `backup_test_restore`, `backup_cleanup`, `execute_containment`, `release_containment`,
+    `backup_test_restore`, `backup_cleanup`, `vault_sync`, `execute_containment`,
+    `release_containment`,
     `security_threat_restore`, `security_threat_remove`, `security_threat_quarantine`,
     `quarantine_file`, `encryption_rotate_key`, `system_cleanup_run`. Threat remove and quarantine
     delete or move any path the payload names (the deny-list is the only check), so they are file
@@ -130,9 +131,14 @@ records that primitive next to each type, and a type whose handler changes gets 
   - Data leaving the device: `backup_run`, `hyperv_backup`, `mssql_backup`. The payload chooses the
     paths and the storage destination and its credentials, so an unsigned backup could copy chosen
     files to a server-chosen bucket.
+  - `vault_sync` is Tier A because it copies a payload-named snapshot into the vault and then runs
+    vault retention, which deletes older snapshots. Only the manual sync is a command. The automatic
+    sync after a backup starts on the device (`autoSyncToVault`), inside an approved `backup_run` and
+    with the vault path and retention count set by `vault_configure` (also Tier A), so scheduled
+    backups need no extra approval.
   - Time: `time_apply_policy`, `time_set_timezone`, `time_resync` (the clock protects expiry, §3).
 - **Tier B, unsigned in v1 (availability only):** reboot/shutdown/lock family (including
-  `reboot_safe_mode`), start/stop/restart service, kill process, task enable/disable, `vault_sync`,
+  `reboot_safe_mode`), start/stop/restart service, kill process, task enable/disable,
   `support_end`, cancel commands. Availability here means the device or a service stops, restarts or
   runs without something; a Tier B handler never alters, moves, destroys or sends data. Stated
   limit: stopping a service, killing a process, disabling a task or booting to safe mode can switch
@@ -141,6 +147,25 @@ records that primitive next to each type, and a type whose handler changes gets 
   `encryption_collect_keys`) stay Tier C in v1, with the other confidentiality reads (Non-goals).
 
 The plan finalizes the list by walking the registry; when unsure, Tier A.
+
+**Settings that arrive with the heartbeat** have no command type, so they get their own table in
+`tiers.go`: one row for every `configUpdate` key that `applyConfigUpdate` reads and for every other
+field of `HeartbeatResponse`, with a tier or the reason it has none. A unit test fails on a key or
+field without a row, and an unknown key is Tier A. Placement by the same rule as commands:
+
+| Key or field | Placement |
+|---|---|
+| `patch_source_settings`, `feature_update_settings` | Tier A: write Windows Update policy |
+| `onedrive_helper_settings` | Tier A: writes OneDrive policy to the registry |
+| `time_sync_settings` | Tier A: time (§3) |
+| `require_manifest_signing_key_id`, `manifestTrustKeys`, `manifestKeyDelegations` | Tier A: update trust |
+| `backup_server_url` | Tier A: a destination the server chooses |
+| `uacInterceptionEnabled`, `manageRemoteManagement`, `helperEnabled`, `helperSettings` | Tier A until the plan has reviewed each applier |
+| `rebind`, `containment`, `upgradeTo`, `helperUpgradeTo`, `watchdogUpgradeTo` | Tier A: identity, containment (§6) and binaries (§4) |
+| `monitoring_settings` | Tier B: its strongest action is the restart of a stopped service |
+| `hardware_monitoring_settings`, `event_log_settings`, `warranty_settings`, `workload_inventory_settings`, `policy_registry_state_probes`, `policy_config_state_probes` | None: choose what the agent collects |
+
+The plan places the remaining keys and fields the same way; until a row exists, the test fails.
 
 ### 2. Trust root on the agent
 
@@ -224,8 +249,16 @@ needs an operator approval (Tier A, kind `identity`).
 One canonical format, line-based like `diagaccess_grant.go` (UTF-8, LF, no trailing newline, control
 characters rejected, sorted lists). Payload hashing: **the whole command payload**, canonical JSON
 (RFC 8785), minus a reviewed per-type exclusion list of fields that are set at delivery and cannot
-change what runs (for example a presigned download URL; the required SHA-256 is bound instead). New
-payload fields are therefore covered by default.
+change what runs. New payload fields are therefore covered by default.
+
+**A field that selects what runs may be excluded only when the agent verifies a bound value in its
+place.** `software_install` is the case today: `downloadUrl` is excluded because it is presigned
+again at delivery, and the bound value is `checksum`. The agent checks `checksum` only when the
+payload has one (`agent/internal/remote/tools/software_install.go`), so under `enforce` a
+`software_install` payload that has a `downloadUrl` and no valid SHA-256 `checksum` is refused before
+the download, and under `audit` it is reported. The app refuses to sign such a payload, and the
+server marks the software version as needing a checksum. Installs through a package manager have no
+`downloadUrl`; their whole payload is hashed and they need no checksum.
 
 **Action approval** (one tap; per-device entries because some values, like sourced script
 parameters, are resolved per device):
@@ -261,9 +294,17 @@ keyId
 
 - Rules are allowed only for: scheduled scripts, software deployment, patching (`install_patches`,
   `download_patches`), scheduled backups (`backup_run`, `hyperv_backup`, `mssql_backup`, matched by
-  payload hash, so the paths, destination and credentials are bound), and remediation scripts.
+  payload hash, so the paths, destination and credentials are bound), remediation scripts, and
+  Tier A heartbeat settings (next bullet).
   **Not** for destructive file/registry types, restores, containment, uninstall, identity or
   session starts: those are action approvals only.
+- **Heartbeat settings are approved by rule.** The server sends the same block on every beat and to
+  devices enrolled later, so a 24-hour action approval does not fit. The rule's `commandType` is
+  `config:<key>` and `payloadHashes` lists the approved blocks. The agent checks the rule when a
+  block differs from the one it last applied; an unchanged block needs no new check, so an expired
+  rule stops changes and does not undo what is in force. A refused block leaves the current settings
+  in place. This covers settings only: `rebind`, `containment` and the binary fields keep the
+  approvals in §4 and §6.
 - **Patching rules bind what installs, not just an id.** Each `patchItems` entry is the
   resolved install target: `provider` and local package id, plus every payload field that the
   agent uses to choose the package (today `id`, `source`, `externalId`, `packageId`). The agent
@@ -316,6 +357,20 @@ One bad value must not move the mark forward for good, so the mark has a bound:
   administrator runs `breeze-agent trust reset-time --to <time>`, or admins sign a `time-reset`
   envelope (below) that sets the mark back. The server cannot make either. A reset refills the
   slack budget and raises the device's reset counter (Replay, below).
+
+- **Expiry too far ahead.** A phone clock that is far ahead signs an `expiresAt` that is far ahead
+  too. The agent therefore refuses an action envelope whose `expiresAt` is later than **device
+  time** plus the allowed lifetime (24 hours, or 2 minutes for session starts) plus 5 minutes, and a
+  rule whose `notAfter` is later than device time plus 90 days plus 5 minutes. Device time here is
+  the later of the local clock and the mark.
+  - **Device clock behind:** if the mark is current, approvals still work. If both are behind (for
+    example a dead clock battery after a long time off), the agent refuses the approval, reports
+    "device time is behind" with the gap, and a reset to the real time (`time-reset` or local
+    `reset-time`) moves the mark forward and restores approvals. `time-reset` is exempt from this
+    check, because it is the repair; it still needs threshold signatures and works once.
+  - **Limit:** a server that holds such an envelope back can deliver it later, when its `expiresAt`
+    has come within the allowed lifetime. It is still single use, and a reset of the device cancels
+    an action envelope through the reset counter.
 
 **`time-reset` envelope:**
 
@@ -427,15 +482,16 @@ The app never signs bytes it did not parse and render.
 ### 6. Agent gate
 
 New package `agent/internal/opsign`, `Check(cmd, now) Decision`, called once in `dispatchCommand`
-before the handler, and by the updater/watchdog and the heartbeat-field appliers for trust-changing
-fields (rebind/identity, time sync, containment state). Steps:
+before the handler, and by the updater/watchdog and the appliers of every Tier A heartbeat key and
+field (§1), before they change anything. Steps:
 
 1. Tier lookup. Not Tier A: allow.
 2. No pin: allow (mode `off`). Pin unreadable: refuse (under `audit`, report and allow).
 3. Find the `operatorApproval` field (action envelope, or rule envelope attached at delivery).
 4. Verify signature against a pinned key of a role allowed for this kind; check partner, own
    deviceId + hostname, reset counter (action), command type, payload hash recomputed from **this**
-   payload, expiry against the high-water time and the local clock (§3).
+   payload, expiry against the high-water time and the local clock, and expiry not too far ahead
+   (§3).
 5. Action: record `approvalId`; refuse reuse. Rule: refuse older `ruleEpoch`; honor `once`.
 6. `audit`: log + report, allow. `enforce`: refuse with `E_OPSIGN_*`.
 
@@ -459,6 +515,7 @@ open session; phase 2 adds an end-to-end session key bound in the envelope.
 - **No-human producers** in v1 that get rules: automations/scheduled scripts, patch scheduler,
   software deployment, backup scheduler, remediation scripts. Everything else (DR, offboarding, containment, fleet
   findings, AI/Wisp) creates a pending action approval for a human. AI/Wisp never holds a key.
+  A changed Tier A settings block (§1) creates a pending rule for an operator to sign.
 - **Web UI** (management only, no signing): bundle page (keys, roles, threshold, mode, fingerprint),
   pending approvals (approve on phone), rules with "stopped matching" status, refusals from audit.
 
@@ -504,12 +561,20 @@ keeps running (Goals 3 and 4).
    - A 24-hour approval issued at 09:00 and delivered at 12:00 verifies after a 2-minute session
      approval issued at 10:00 was used and pruned.
    - A used `once` rule and an older `ruleEpoch` stay refused after a reset.
+   - An approval from a phone a year ahead is refused on a device with the right time. A device whose
+     clock is behind accepts a normal approval while its mark is current; with both behind it refuses,
+     then accepts after a `time-reset`.
+   - Every heartbeat key and field has a row in the settings table.
 2. **Mobile app:** separate signing key, render-then-sign, QR key-add, fingerprint view
    (critical path: app-store review).
 3. **API:** tables, attachment on queue **and** direct-push paths, audit reports stored on the
    server.
-4. Widen the audit gate to all Tier A command types and heartbeat fields.
-5. Standing rules + the five producers.
+4. Widen the audit gate to all Tier A command types and heartbeat fields. Tests include:
+   - `software_install` with a `downloadUrl` and no `checksum` is reported (refused from wave 8); a
+     package-manager install without either is not.
+   - A changed `feature_update_settings` or `patch_source_settings` block without a matching rule is
+     reported (refused, with the old policy left in place, from wave 8); an unchanged block is not.
+5. Standing rules + the five producers and the Tier A heartbeat settings.
 6. Web management UI, including audit reports and the block on `enforce` with fewer than two admin
    keys.
 7. Session starts.
