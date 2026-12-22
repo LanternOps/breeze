@@ -22,8 +22,8 @@ import {
 } from './bootPerformance';
 import {
   normalizeStartupItems,
-  resolveStartupItem,
 } from './startupItems';
+import { resolveStartupItemForAi, startupItemErrorForAi, startupItemForAi } from './startupItemsForAi';
 import { aiExecuteCommand } from './aiDispatch';
 import { requestsLiveDeviceRead } from './aiLiveDeviceReads';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
@@ -784,7 +784,7 @@ export function registerPerformanceTools(aiTools: Map<string, AiTool>): void {
           deviceId: { type: 'string', description: 'The device UUID' },
           bootsBack: { type: 'number', description: 'Number of recent boots to analyze (default: 10, max: 30)' },
           triggerCollection: { type: 'boolean', description: 'If true and device is online, trigger fresh collection before analysis (default: false)' },
-          includePaths: { type: 'boolean', description: 'Include each top startup item\'s command path (default: false; itemId is enough for manage_startup_items)' },
+          includePaths: { type: 'boolean', description: 'Include each top startup item\'s program path, without arguments (default: false; manage_startup_items needs it when two items share a name)' },
         },
         required: ['deviceId']
       }
@@ -901,16 +901,16 @@ export function registerPerformanceTools(aiTools: Map<string, AiTool>): void {
           startupItemsNotShown: Math.max(0, allStartupItems.length - topImpactItems.length),
           // #6745: command paths are the bulk of each row and manage_startup_items
           // resolves by itemId, so they are opt-in.
-          topImpactItems: topImpactItems.map(item => ({
-            itemId: item.itemId,
-            name: item.name,
-            type: item.type,
-            ...(includePaths ? { path: item.path } : {}),
-            enabled: item.enabled,
-            impactScore: Number(item.impactScore.toFixed(1)),
-            cpuTimeMs: item.cpuTimeMs,
-            diskIoMB: Number((item.diskIoBytes / 1048576).toFixed(2)),
-          })),
+          topImpactItems: topImpactItems.map(item => {
+            const { path, ...shown } = startupItemForAi(device.orgId, item);
+            return {
+              ...shown,
+              ...(includePaths ? { path } : {}),
+              impactScore: Number(item.impactScore.toFixed(1)),
+              cpuTimeMs: item.cpuTimeMs,
+              diskIoMB: Number((item.diskIoBytes / 1048576).toFixed(2)),
+            };
+          }),
         },
         recommendations,
         ...(collectionFailed ? { collectionWarning: 'Fresh data collection was requested but failed. The data shown may be stale.' } : {}),
@@ -935,9 +935,9 @@ export function registerPerformanceTools(aiTools: Map<string, AiTool>): void {
         properties: {
           deviceId: { type: 'string', description: 'The device UUID' },
           itemName: { type: 'string', description: 'The exact name of the startup item to manage' },
-          itemId: { type: 'string', description: 'Stable startup item identifier. Preferred when item names are duplicated.' },
-          itemType: { type: 'string', description: 'Optional startup item type to disambiguate name collisions.' },
-          itemPath: { type: 'string', description: 'Optional startup item path to disambiguate name collisions.' },
+          itemId: { type: 'string', description: 'The item\'s itemId from analyze_boot_performance. Checked against itemName, itemType and itemPath.' },
+          itemType: { type: 'string', description: 'Startup item type. Needed when two items share a name.' },
+          itemPath: { type: 'string', description: 'Program path as shown. Needed when two items share a name and type; empty, with the itemId, for one shown without a path.' },
           action: { type: 'string', enum: ['disable', 'enable'], description: 'Action to perform' },
           reason: { type: 'string', description: 'Justification for this change' }
         },
@@ -970,32 +970,21 @@ export function registerPerformanceTools(aiTools: Map<string, AiTool>): void {
       }
 
       const allItems = normalizeStartupItems(Array.isArray(latestBoot.startupItems) ? latestBoot.startupItems : []);
-      const match = resolveStartupItem(allItems, { itemId, itemName, itemType, itemPath });
+      const match = resolveStartupItemForAi(device.orgId, allItems, { itemId, itemName, itemType, itemPath });
       if (!match.item) {
         if (match.candidates && match.candidates.length > 1) {
           return JSON.stringify({
-            error: `Startup item selector for "${itemName}" is ambiguous. Provide itemId or itemType+itemPath.`,
-            candidates: match.candidates.slice(0, 20).map(i => ({
-              itemId: i.itemId,
-              name: i.name,
-              type: i.type,
-              path: i.path,
-              enabled: i.enabled,
-            })),
+            error: `"${itemName}": ${match.error}`,
+            candidates: match.candidates.slice(0, 20).map(i => startupItemForAi(device.orgId, i)),
           });
         }
         return JSON.stringify({
-          error: `Startup item "${itemName}" not found.`,
-          availableItems: allItems.slice(0, 20).map(i => ({
-            itemId: i.itemId,
-            name: i.name,
-            type: i.type,
-            path: i.path,
-            enabled: i.enabled,
-          })),
+          error: match.error === 'Startup item not found.' ? `Startup item "${itemName}" not found.` : match.error,
+          availableItems: allItems.slice(0, 20).map(i => startupItemForAi(device.orgId, i)),
         });
       }
       const item = match.item;
+      const shown = startupItemForAi(device.orgId, item);
 
       if (action === 'disable' && !item.enabled) {
         return JSON.stringify({ error: `Startup item "${itemName}" is already disabled.` });
@@ -1019,8 +1008,11 @@ export function registerPerformanceTools(aiTools: Map<string, AiTool>): void {
       );
 
       if (result.status !== 'completed') {
+        const reported = startupItemErrorForAi(item, result.error || 'unknown error');
         return JSON.stringify({
-          error: `Failed to ${action} startup item "${itemName}": ${result.error || 'unknown error'}`,
+          error: reported === null
+            ? `Failed to ${action} startup item "${itemName}". The device's message repeats the item's command, so it is left out.`
+            : `Failed to ${action} startup item "${itemName}": ${reported}`,
           device: { hostname: device.hostname, osType: device.osType },
         });
       }
@@ -1030,10 +1022,10 @@ export function registerPerformanceTools(aiTools: Map<string, AiTool>): void {
         message: `Startup item "${itemName}" ${action}d successfully.`,
         device: { hostname: device.hostname, osType: device.osType },
         item: {
-          itemId: item.itemId,
-          name: item.name,
-          type: item.type,
-          path: item.path,
+          itemId: shown.itemId,
+          name: shown.name,
+          type: shown.type,
+          path: shown.path,
           previouslyEnabled: item.enabled,
           newState: action === 'enable',
         },

@@ -5029,6 +5029,11 @@ export function buildApprovalDescription(
 
     case 'manage_startup_items':
       parts.push(`${action?.toUpperCase()} startup item "${input.itemName}"`);
+      {
+        const program = input.itemPath === '' ? 'program not shown' : (input.itemPath as string | undefined)?.slice(0, 200);
+        const about = [input.itemType, program].filter(Boolean).join(', ');
+        if (about) parts.push(`(${about})`);
+      }
       if (input.deviceId) parts.push(`on device ${(input.deviceId as string).slice(0, 8)}...`);
       if (input.reason) parts.push(`(${(input.reason as string).slice(0, 50)})`);
       break;
