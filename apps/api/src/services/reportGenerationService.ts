@@ -570,7 +570,7 @@ export async function readSoftwareInventoryRows(orgId: string, conditions: SQL[]
     .innerJoin(devices, eq(softwareInventory.deviceId, devices.id))
     .where(and(...managedDeviceConditions(orgId), ...conditions))
     .groupBy(...installedTitleGroup())
-    .orderBy(title.name, devices.hostname, softwareInventory.version, devices.id);
+    .orderBy(title.name, devices.hostname, softwareInventory.version, devices.id, title.publisher);
 }
 
 export async function generateSoftwareInventoryReport(

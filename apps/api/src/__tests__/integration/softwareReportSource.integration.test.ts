@@ -243,29 +243,33 @@ describe('software report source (#14914)', () => {
       { name: 'Chat', version: '6', vendor: 'Acme' },
       { name: 'No version' },
       { name: 'No version' },
+      // One name from two vendors is two titles, as in the Titles list.
+      { name: 'Viewer', version: '1', vendor: 'Acme' },
+      { name: 'Viewer', version: '1', vendor: 'Other' },
     ]);
     await agentReports(f.orgA, f.a2, [{ name: 'Chat', version: '5', vendor: 'Acme' }]);
     const caller = await orgCaller(f.partnerId, f.orgA);
 
     const key = (r: { version: string | null; deviceHostname: string }, name: string) => `${name.toLowerCase()}|${r.version}|${r.deviceHostname}`;
-    const expected = ['chat|5|a1', 'chat|5|a2', 'chat|6|a1', 'no version|null|a1'];
+    const expected = ['chat|5|a1', 'chat|5|a2', 'chat|6|a1', 'no version|null|a1', 'viewer|1|a1', 'viewer|1|a1'];
     const rows = await caller.report();
     expect(rows.map((r) => key(r, r.softwareName)).sort()).toEqual(expected);
+    expect(rows.filter((r) => r.softwareName === 'Viewer').map((r) => r.publisher)).toEqual(['Acme', 'Other']);
     // The earliest known install date of the repeated rows.
     expect(rows.find((r) => r.version === '5' && r.deviceHostname === 'a1')?.installDate).toBe('2026-01-01');
 
     const body = await caller.data();
     expect(body.data.map((r) => key(r, r.name)).sort()).toEqual(expected);
-    expect(body.total).toBe(4);
+    expect(body.total).toBe(6);
     expect(body.summary.map((s) => [s.name.toLowerCase(), s.version, Number(s.deviceCount)])).toEqual([
-      ['chat', '5', 2], ['chat', '6', 1], ['no version', null, 1],
+      ['chat', '5', 2], ['chat', '6', 1], ['no version', null, 1], ['viewer', '1', 1],
     ]);
 
     // Pages neither repeat nor skip a row.
     const paged: string[] = [];
-    for (let offset = 0; offset < 4; offset += 1) {
+    for (let offset = 0; offset < 6; offset += 1) {
       const page = await caller.data(`?limit=1&offset=${offset}`);
-      expect(page.total).toBe(4);
+      expect(page.total).toBe(6);
       expect(page.data).toHaveLength(1);
       paged.push(key(page.data[0]!, page.data[0]!.name));
     }

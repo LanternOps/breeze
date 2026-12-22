@@ -341,7 +341,8 @@ dataRoutes.get(
       .select({ count: sql<number>`count(*)` })
       .from(installedTitles);
 
-    // Get aggregated software summary
+    // Devices per name and version. Without a vendor in the answer, one name
+    // from two vendors is one entry here and two rows above.
     const deviceCount = sql<number>`count(distinct ${softwareInventory.deviceId})`;
     const softwareSummary = await db
       .select({
