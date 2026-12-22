@@ -842,9 +842,9 @@ async function dispatchUnguarded(
 }
 
 async function writeOnOneConnection(agentId: string, command: AgentCommand, opts: DispatchOptions): Promise<DispatchOutcome> {
-  if (breezeRole() === 'worker') return { status: 'offline' };
-  const local = await socketLocal();
-  const written = await local.writeCommandToLocalSocket(agentId, command, { recordUnder: opts.recordUnder, only: opts.only });
+  const written = breezeRole() !== 'worker'
+    ? await (await socketLocal()).writeCommandToLocalSocket(agentId, command, { recordUnder: opts.recordUnder, only: opts.only })
+    : 'not_connected';
   switch (written) {
     case 'written': return { status: 'sent', via: 'local' };
     case 'write_failed': return { status: 'indeterminate' };
