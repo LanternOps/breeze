@@ -110,12 +110,11 @@ func (s *Store) adopt(l *logFile, recs []record) {
 		_ = os.Remove(s.log.path)
 	}
 	s.log = l
-	s.records = make(map[string]record, len(recs))
-	s.unacked = 0
-	for _, rec := range recs {
-		rec.unsaved = false
-		s.setRecord(rec)
+	saved := slices.Clone(recs)
+	for i := range saved {
+		saved[i].unsaved = false
 	}
+	s.replaceRecords(saved)
 	s.scheduleCompaction()
 }
 
