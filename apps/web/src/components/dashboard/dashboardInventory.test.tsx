@@ -81,7 +81,8 @@ const devices: DeviceStats = {
   logShippingFailingCount: 0,
 };
 const alertsSummary: AlertsSummary = {
-  bySeverity: { critical: 1, high: 2, medium: 4, low: 0, info: 0 },
+  bySeverity: { critical: 0, high: 0, medium: 0, low: 0, info: 0 },
+  openBySeverity: { critical: 1, high: 2, medium: 4, low: 0, info: 0 },
   byStatus: { active: 7, acknowledged: 0, resolved: 0, suppressed: 0, dismissed: 0 },
   total: 7,
 };
@@ -175,7 +176,7 @@ const cards: Array<[string, () => ReactElement]> = [
       />
     ),
   ],
-  ['FleetStatusCard', () => <FleetStatusCard devices={loaded(devices)} offline={loaded(offlineRows)} />],
+  ['FleetStatusCard', () => <FleetStatusCard devices={loaded(devices)} offline={loaded(offlineRows)} alerts={loaded(alertsSummary)} />],
   ['SecurityPostureCard', () => <SecurityPostureCard security={loaded(security)} />],
   ['PatchComplianceCard', () => <PatchComplianceCard patch={loaded(patch)} />],
   ['VulnerabilitiesCard', () => <VulnerabilitiesCard vulns={loaded(vulns)} devices={loaded(devices)} />],
@@ -207,7 +208,7 @@ const cards: Array<[string, () => ReactElement]> = [
     'AlertsFeed',
     () => (
       <AlertsFeed
-        alerts={loaded(alertRows)}
+        alerts={loaded({ rows: alertRows, total: 41 })}
         summary={loaded(alertsSummary)}
         devices={loaded(devices)}
         showOrg

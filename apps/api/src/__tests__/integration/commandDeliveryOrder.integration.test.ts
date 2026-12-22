@@ -14,11 +14,12 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { withSystemDbAccessContext } from '../../db';
-import { devices } from '../../db/schema';
+import { deviceCommands, devices } from '../../db/schema';
 import * as agentWs from '../../routes/agentWs';
 import { COMMAND_DELIVERY_RECORD_WAIT_MS } from '../../services/commandDeliveryRecord';
 import { claimPendingCommandForDelivery, claimPendingCommandsForDevice, releaseClaimedCommandDelivery } from '../../services/commandDispatch';
 import { dispatchDeviceCommand } from '../../services/dispatchDeviceCommand';
+import { executeCommand } from '../../services/commandQueue';
 import { getRedis } from '../../services/redis';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb, getTestRedis } from './setup';
@@ -29,6 +30,8 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 let agentId: string;
 let deviceId: string;
 let installIncarnation: number;
+/** Opens the agent's socket; one that is open already is replaced, as by a reconnect. */
+let connect: (connectionToken: string) => { readyState: number };
 /** What reached the agent, in order: over the socket, then by heartbeat. */
 let received: string[];
 
@@ -42,14 +45,19 @@ beforeEach(async () => {
   agentId = row!.agentId!;
   installIncarnation = row!.installIncarnation;
   received = [];
-  agentWs.registerConnection(agentId, {
-    readyState: 1,
-    send: (frame: string) => { received.push(JSON.parse(frame).payload.n); },
-    close: vi.fn(),
-  } as never, {
-    partnerId: partner.id, trustState: 'trusted', connectionToken: 'token-1', presenceEpoch: 5,
-    identity: { deviceId, orgId: org.id, siteId: site.id, partnerId: partner.id } as never,
-  });
+  connect = (connectionToken) => {
+    const socket = {
+      readyState: 1,
+      send: (frame: string) => { received.push(JSON.parse(frame).payload.n); },
+      close: vi.fn(),
+    };
+    agentWs.registerConnection(agentId, socket as never, {
+      partnerId: partner.id, trustState: 'trusted', connectionToken, presenceEpoch: 5,
+      identity: { deviceId, orgId: org.id, siteId: site.id, partnerId: partner.id } as never,
+    });
+    return socket;
+  };
+  connect('token-1');
   await getRedis()!.ping();
 });
 
@@ -59,19 +67,56 @@ afterEach(() => {
 });
 
 /** As a route does it: the row commits, then the push goes out. */
-async function scheduleRestart(n: string): Promise<string> {
+async function send(type: string, n: string): Promise<{ id: string; delivery: string }> {
+  const queued = await withSystemDbAccessContext(() => dispatchDeviceCommand({ deviceId, type, payload: { n }, deferDelivery: true }));
+  if (!queued.ok) throw new Error(queued.error);
+  const delivered = queued.deliver ? await queued.deliver() : queued;
+  if (!delivered.ok) throw new Error(delivered.error);
+  return { id: delivered.command.id, delivery: delivered.delivery };
+}
+const scheduleRestart = async (n: string) => (await send('schedule_reboot', n)).delivery;
+
+async function heartbeat(): Promise<void> {
+  const claimed = await withSystemDbAccessContext(() =>
+    claimPendingCommandsForDevice({ deviceId, agentId, installIncarnation }, 10, 'agent', undefined, { peripheralPolicyProtocolVersion: 2 }));
+  received.push(...claimed.map(({ payload }) => (payload as { n: string }).n));
+}
+
+/** The first record to be written waits for `go`. `begun`: how many writes have asked for theirs. */
+function holdFirstRecord(): { reached: Promise<void>; go: () => void; begun: () => number } {
+  const client = getRedis()!;
+  const evalScript = client.eval.bind(client) as (...args: unknown[]) => Promise<unknown>;
+  let go!: () => void;
+  let reach!: () => void;
+  const gate = new Promise<void>((resolve) => { go = resolve; });
+  const reached = new Promise<void>((resolve) => { reach = resolve; });
+  let records = 0;
+  vi.spyOn(client, 'eval').mockImplementation((async (...args: unknown[]) => {
+    if (args.some((arg) => typeof arg === 'string' && arg.startsWith('cmd-reconcile:delivery:')) && ++records === 1) {
+      reach();
+      await gate;
+    }
+    return evalScript(...args);
+  }) as never);
+  return { reached, go, begun: () => records };
+}
+
+/** Queued and claimed; `write` sends it on the socket, and gives the claim back when nothing was sent, as a relay does. */
+async function claimRestart(n: string) {
   const queued = await withSystemDbAccessContext(() => dispatchDeviceCommand({
     deviceId, type: 'schedule_reboot', payload: { n, delayMinutes: 5 }, deferDelivery: true,
   }));
   if (!queued.ok) throw new Error(queued.error);
-  const delivered = queued.deliver ? await queued.deliver() : queued;
-  return delivered.ok ? delivered.delivery : delivered.code;
-}
-
-async function heartbeat(): Promise<void> {
-  const claimed = await withSystemDbAccessContext(() =>
-    claimPendingCommandsForDevice({ deviceId, agentId, installIncarnation }, 10, 'agent'));
-  received.push(...claimed.map(({ payload }) => (payload as { n: string }).n));
+  const { id } = queued.command;
+  const claim = await withSystemDbAccessContext(() => claimPendingCommandForDelivery(id));
+  if (claim.status !== 'claimed') throw new Error(claim.status);
+  return async (stillWanted?: () => boolean, beforeRelease?: () => Promise<void>) => {
+    const written = await agentWs.writeCommandToLocalSocket(
+      agentId, { id, type: 'schedule_reboot', payload: { n } }, { recordUnder: claim.recordUnder, stillWanted });
+    await beforeRelease?.();
+    if (written !== 'written') await withSystemDbAccessContext(() => releaseClaimedCommandDelivery(id, claim.executedAt));
+    return written;
+  };
 }
 
 describe('two restart schedules while Redis stalls longer than a record waits', () => {
@@ -114,44 +159,6 @@ describe('two restart schedules while Redis stalls longer than a record waits', 
 });
 
 describe('a restart schedule whose deadline passes while its record is written', () => {
-  /** Queued and claimed; `write` sends it on the socket, and gives the claim back when nothing was sent, as a relay does. */
-  async function claimRestart(n: string) {
-    const queued = await withSystemDbAccessContext(() => dispatchDeviceCommand({
-      deviceId, type: 'schedule_reboot', payload: { n, delayMinutes: 5 }, deferDelivery: true,
-    }));
-    if (!queued.ok) throw new Error(queued.error);
-    const { id } = queued.command;
-    const claim = await withSystemDbAccessContext(() => claimPendingCommandForDelivery(id));
-    if (claim.status !== 'claimed') throw new Error(claim.status);
-    return async (stillWanted?: () => boolean, beforeRelease?: () => Promise<void>) => {
-      const written = await agentWs.writeCommandToLocalSocket(
-        agentId, { id, type: 'schedule_reboot', payload: { n } }, { recordUnder: claim.recordUnder, stillWanted });
-      await beforeRelease?.();
-      if (written !== 'written') await withSystemDbAccessContext(() => releaseClaimedCommandDelivery(id, claim.executedAt));
-      return written;
-    };
-  }
-
-  /** The first record to be written waits for `go`. */
-  function holdFirstRecord(): { reached: Promise<void>; go: () => void } {
-    const client = getRedis()!;
-    const evalScript = client.eval.bind(client) as (...args: unknown[]) => Promise<unknown>;
-    let go!: () => void;
-    let reach!: () => void;
-    const gate = new Promise<void>((resolve) => { go = resolve; });
-    const reached = new Promise<void>((resolve) => { reach = resolve; });
-    let first = true;
-    vi.spyOn(client, 'eval').mockImplementation((async (...args: unknown[]) => {
-      if (first && args.some((arg) => typeof arg === 'string' && arg.startsWith('cmd-reconcile:delivery:'))) {
-        first = false;
-        reach();
-        await gate;
-      }
-      return evalScript(...args);
-    }) as never);
-    return { reached, go };
-  }
-
   beforeEach(() => { vi.stubEnv('COMMAND_RECONCILE', 'on'); });
 
   it('one that was already waiting behind it goes with it to the heartbeat', async () => {
@@ -175,5 +182,136 @@ describe('a restart schedule whose deadline passes while its record is written',
     expect([older, newer]).toEqual(['withdrawn', 'not_recorded']);
     await heartbeat();
     expect(received).toEqual(['older', 'newer']);
+  });
+});
+
+describe('two restart schedules when the socket is replaced while the older one waits for its record', () => {
+  beforeEach(() => { vi.stubEnv('COMMAND_RECONCILE', 'on'); });
+
+  it('the newer one, sent meanwhile on the new socket, goes with the older one to the heartbeat', async () => {
+    const record = holdFirstRecord();
+    const older = scheduleRestart('older');
+    await record.reached;
+    connect('token-2');
+    const newer = scheduleRestart('newer');
+    await vi.waitFor(() => expect(record.begun()).toBe(2), { interval: 1 }); // it has reached the new socket
+    record.go();
+    expect(await Promise.all([older, newer])).toEqual(['queued_live', 'queued_live']);
+    await heartbeat();
+    expect(received).toEqual(['older', 'newer']);
+  });
+
+  it('so does one that comes before the claim of the older one was given back', async () => {
+    const [writeOlder, writeNewer] = [await claimRestart('older'), await claimRestart('newer')];
+    const record = holdFirstRecord();
+    let newer: string | undefined;
+    const older = writeOlder(undefined, async () => { newer = await writeNewer(); });
+    await record.reached;
+    connect('token-2');
+    record.go();
+    expect([await older, newer]).toEqual(['not_connected', 'not_recorded']);
+    await heartbeat();
+    expect(received).toEqual(['older', 'newer']);
+  });
+});
+
+describe('a setting queued while the agent was away, and a newer one sent after it came back', () => {
+  const setStatus = (status: 'online' | 'offline') => getTestDb().update(devices).set({ status }).where(eq(devices.id, deviceId));
+  const queueWhileAway = async (type: string) => {
+    await setStatus('offline');
+    const older = await send(type, 'older');
+    expect(older.delivery).toBe('queued_offline');
+    await setStatus('online');
+    return older.id;
+  };
+  const change = (id: string, values: Partial<typeof deviceCommands.$inferInsert>) =>
+    getTestDb().update(deviceCommands).set(values).where(eq(deviceCommands.id, id));
+
+  it.each([
+    ['schedule_reboot', 'schedule_reboot'],
+    ['set_auto_update', 'set_auto_update'],
+    ['apply_browser_policy', 'apply_browser_policy'],
+    ['peripheral_policy_sync', 'peripheral_policy_sync_v2'],
+    ['peripheral_policy_sync_v2', 'peripheral_policy_sync'],
+  ].flatMap(([older, newer]) => ['off', 'on'].map((stage) => [older!, newer!, stage] as const)))('%s, then %s, switch %s: the agent gets the older one first', async (olderType, newerType, stage) => {
+    vi.stubEnv('COMMAND_RECONCILE', stage);
+    await queueWhileAway(olderType);
+    expect((await send(newerType, 'newer')).delivery).toBe('queued_live');
+    await heartbeat();
+    expect(received).toEqual(['older', 'newer']);
+  });
+
+  it('one of another type, or of another device, holds nothing back', async () => {
+    await queueWhileAway('apply_browser_policy');
+    const [self] = await getTestDb().select().from(devices).where(eq(devices.id, deviceId));
+    const other = await insertDevice(self!.orgId, self!.siteId);
+    await getTestDb().insert(deviceCommands).values({ deviceId: other.id, type: 'set_auto_update', payload: {}, status: 'pending', createdAt: new Date(Date.now() - 60_000) });
+    expect((await send('set_auto_update', 'newer')).delivery).toBe('delivered');
+    expect((await send('refresh_inventory', 'also')).delivery).toBe('delivered');
+    expect(received).toEqual(['newer', 'also']);
+  });
+
+  const past = () => new Date(Date.now() - 1_000);
+  it.each([
+    ['expired', () => ({ deliverBy: past() })],
+    ['was cancelled', () => ({ status: 'cancelled' as const, completedAt: new Date() })],
+    ['was reaped', () => ({ status: 'failed' as const, completedAt: new Date() })],
+  ])('the newer one goes out at once when the older one %s', async (_name, ended) => {
+    await change(await queueWhileAway('set_auto_update'), ended());
+    expect((await send('set_auto_update', 'newer')).delivery).toBe('delivered');
+    expect(received).toEqual(['newer']);
+  });
+
+  it.each([
+    ['expired', () => ({ deliverBy: past() })],
+    ['was cancelled', () => ({ status: 'cancelled' as const, completedAt: new Date() })],
+    ['was reaped', () => ({ status: 'failed' as const, completedAt: new Date() })],
+  ])('the newer one, already waiting, goes with the next heartbeat when the older one %s', async (_name, ended) => {
+    const older = await queueWhileAway('set_auto_update');
+    expect((await send('set_auto_update', 'newer')).delivery).toBe('queued_live');
+    await change(older, ended());
+    await heartbeat();
+    expect(received).toEqual(['newer']);
+  });
+});
+
+/** The AI tool sends a log level this way: it waits for the answer, and a device that is away is refused. */
+describe('a log level that could not be sent, and a newer one after the agent came back', () => {
+  const setLevel = (n: string, timeoutMs: number) => withSystemDbAccessContext(() => executeCommand(deviceId, 'set_log_level', { n }, { timeoutMs }));
+  const rows = () => getTestDb().select().from(deviceCommands).where(eq(deviceCommands.deviceId, deviceId)).orderBy(deviceCommands.createdAt);
+
+  // Ends the callers that still wait, also when a test failed.
+  afterEach(async () => {
+    await getTestDb().update(deviceCommands).set({ status: 'completed', completedAt: new Date() }).where(eq(deviceCommands.deviceId, deviceId));
+    await sleep(600);
+  });
+
+  /** Its push was tried and given up; its caller still waits. */
+  async function olderWaits() {
+    const socket = connect('token-gone');
+    socket.readyState = 3;
+    const given = vi.spyOn(console, 'warn');
+    const answered = setLevel('older', 8_000);
+    await vi.waitFor(() => expect(given.mock.calls.some(([message]) => String(message).includes('claim released'))).toBe(true), { timeout: 5_000 });
+    expect((await rows()).map(({ status }) => status)).toEqual(['pending']);
+    connect('token-back');
+    return { answered };
+  }
+
+  it.each(['off', 'on'])('the agent gets the older one first, and the answer of the newer one is awaited, switch %s', async (stage) => {
+    vi.stubEnv('COMMAND_RECONCILE', stage);
+    const older = await olderWaits();
+    const newer = setLevel('newer', 5_000);
+    await vi.waitFor(async () => expect(await rows()).toHaveLength(2));
+    await sleep(300); // it would be out by now
+    await heartbeat();
+    expect(received).toEqual(['older', 'newer']);
+    await getTestDb().update(deviceCommands).set({ status: 'completed', completedAt: new Date(), result: { status: 'completed', stdout: 'ok' } }).where(eq(deviceCommands.deviceId, deviceId));
+    expect(await Promise.all([older.answered, newer])).toMatchObject([{ status: 'completed' }, { status: 'completed' }]);
+  }, 20_000);
+
+  it('goes out at once when nothing older waits', async () => {
+    await setLevel('only', 1);
+    expect(received).toEqual(['only']);
   });
 });

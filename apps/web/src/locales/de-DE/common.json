@@ -312,14 +312,15 @@
     "refresh": "Dashboard aktualisieren",
     "stats": {
       "totalDevices": "Geräte insgesamt",
-      "warnings": "Warnungen",
       "critical": "Kritisch",
       "openTickets": "Offene Tickets",
       "unassignedCount": "{{count}} nicht zugewiesen",
       "unassignedCount_one": "{{count}} nicht zugewiesen",
       "unassignedCount_other": "{{count}} nicht zugewiesen",
       "patchCompliance": "Patch-Compliance",
-      "loadFailed": "Laden fehlgeschlagen"
+      "loadFailed": "Laden fehlgeschlagen",
+      "high": "Hoch",
+      "medium": "Mittel"
     },
     "emptyDevices": {
       "title": "Noch keine Geräte registriert",
@@ -374,7 +375,8 @@
       "noDevicesTitle": "Noch keine Geräte melden Daten",
       "noDevicesHint": "Warnungen erscheinen, sobald ein Gerät registriert ist.",
       "noActiveAlerts": "Keine aktiven Warnungen",
-      "deviceStatusUnavailable": "Gerätestatus nicht verfügbar — Flottenabdeckung kann nicht bestätigt werden."
+      "deviceStatusUnavailable": "Gerätestatus nicht verfügbar — Flottenabdeckung kann nicht bestätigt werden.",
+      "shownOfTotal": "{{shown}} von {{total}}"
     },
     "customizer": {
       "title": "Dashboard-Anpassung",
@@ -2593,7 +2595,20 @@
         "empty": "Keine Protokolle stimmten mit den aktuellen Filtern überein.",
         "pageCount": "Seite {{page}} von {{totalPages}}",
         "currentPage": "Seite {{page}}",
-        "previous": "Zurück"
+        "previous": "Zurück",
+        "timeRange": "Zeitraum",
+        "endIsNow": "Jetzt, bis Sie ein Ende festlegen",
+        "ranges": {
+          "lastHour": "Letzte Stunde",
+          "last24Hours": "Letzte 24 Stunden",
+          "last7Days": "Letzte 7 Tage",
+          "last30Days": "Letzte 30 Tage",
+          "custom": "Benutzerdefiniert"
+        },
+        "resultsCountEstimate": "{{shown}} von etwa {{total}} angezeigt (Schätzung)",
+        "pageCountEstimate": "Seite {{page}} von etwa {{totalPages}}",
+        "exportShown_one": "{{formattedCount}} angezeigte Zeile exportieren (CSV)",
+        "exportShown_other": "{{formattedCount}} angezeigte Zeilen exportieren (CSV)"
       }
     },
     "oauth": {
@@ -3234,5 +3249,18 @@
       "unknown": "Unbekannt",
       "none": "Keine"
     }
+  },
+  "recordPage": {
+    "moreActions": "Weitere Aktionen",
+    "tabsLabel": "Bereiche dieses Datensatzes",
+    "scopeLine": "Die Kopfzeile zeigt {{currentOrg}}; diese Seite zeigt {{orgName}}",
+    "scopeLineAll": "Die Kopfzeile zeigt alle Organisationen; diese Seite zeigt {{orgName}}",
+    "refreshFailed": "Diese Seite konnte nicht aktualisiert werden. Sie zeigt die zuvor geladenen Daten.",
+    "confirm": {
+      "message": "{{name}}: Dies kann nicht rückgängig gemacht werden.",
+      "gone": "{{action}} ist für {{name}} nicht mehr verfügbar.",
+      "blocked": "{{action}} wurde nicht ausgeführt: {{reason}}"
+    },
+    "siteObject": "Standort"
   }
 }

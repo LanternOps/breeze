@@ -3968,8 +3968,8 @@
     "neverScannedHint": "Status unbekannt — Registrierung prüfen, bevor etwas deinstalliert wird.",
     "freshOf": "{{fresh}} aktuell von {{total}}",
     "zeroCaveat": "Keine Erkennungen, aber {{unknown}} Gerät(e) ohne aktuellen Scan — vor Abschluss der Migration prüfen.",
-    "securityTitle": "Verwaiste Fernzugriffs-Agenten",
-    "securityBody": "Diese Fernzugriffs-Tools werden unabhängig vom RMM installiert und überstehen dessen Deinstallation. Ein unbeaufsichtigter Fernzugriffs-Agent, den niemand überwacht, ist ein dauerhaftes Risiko — vor Abschluss einer Migration jeden einzeln prüfen.",
+    "securityTitle": "Fernzugriffs-Agenten gefunden",
+    "securityBody": "Diese Fernzugriffs-Tools werden getrennt vom RMM installiert und können nach dessen Entfernung zurückbleiben. Dieser Bericht prüft nicht, ob das RMM, mit dem sie kamen, noch vorhanden ist: Prüfen Sie jeden Agenten, bevor Sie eine Migration abschließen.",
     "deviceCount_one": "{{count}} Gerät",
     "deviceCount_other": "{{count}} Geräte",
     "progressEnrolled_one": "{{count}} in Breeze registriert",
@@ -3993,7 +3993,19 @@
     "drilldownEmpty": "Kein Gerät in dieser Organisation meldet dieses Produkt derzeit mit diesem Status.",
     "statusActive": "Aktiv",
     "statusInstalled": "Installiert",
-    "statusUnknown": "Unbekannt"
+    "statusUnknown": "Unbekannt",
+    "subtitleDetected": "Welche Produkte der letzte Scan auf Ihren Geräten gefunden hat und welche Geräte nicht kürzlich gescannt wurden.",
+    "productDetected": "Produkt erkannt",
+    "noneDetectedHint": "Der Scan hat kein Produkt dieser Kategorie gefunden. Prüfen Sie, ob diese Geräte abgedeckt sind.",
+    "unknownCaveat": "Nichts erkannt; das sagt aber nichts über die Geräte ohne aktuellen Scan aus: {{unknown}}.",
+    "progressDetected_one": "{{count}} mit erkanntem Produkt",
+    "progressDetected_other": "{{count}} mit erkanntem Produkt",
+    "progressNoneDetected_one": "{{count}} ohne erkanntes Produkt",
+    "progressNoneDetected_other": "{{count}} ohne erkanntes Produkt",
+    "scanListEmpty": "Zu dieser Menge gehört derzeit kein Gerät.",
+    "presetStale_one": "Letzter Scan vor mehr als {{count}} Tag",
+    "presetStale_other": "Letzter Scan vor mehr als {{count}} Tagen",
+    "neverScannedNeutralHint": "Breeze weiß noch nicht, was auf diesen Geräten läuft. Prüfen Sie, ob sie registriert und online sind."
   },
   "uninstallState": {
     "pending": "Agent-Deinstallation in Warteschlange — läuft {{when}} ab",
@@ -5476,7 +5488,26 @@
   },
   "deviceAssetRecord": {
     "title": "Asset-Datensatz",
-    "description": "Ansprechpartner, Standort und wer dafür bezahlt."
+    "description": "Ansprechpartner, Gerätegruppen, Standort und wer dafür bezahlt."
+  },
+  "deviceGroupsCard": {
+    "title": "Gerätegruppen",
+    "empty": "Keine Gerätegruppen zum Anzeigen",
+    "openPage": "Gerätegruppen öffnen",
+    "showAll": "Alle {{count}} anzeigen",
+    "siteLimited": "Es werden nur Gruppen Ihrer Standorte angezeigt.",
+    "loadError": "Die Gerätegruppen konnten nicht geladen werden",
+    "selectAllOrgs": "Öffnen Sie die Gruppe und wählen Sie dann „Alle Organisationen“ aus, um sie zu prüfen",
+    "line": {
+      "run": "Jobs dieser Gruppe werden auf diesem Gerät ausgeführt.",
+      "proposed": "Wartet auf die Prüfung durch eine Person. Jobs dieser Gruppe werden auf diesem Gerät nicht ausgeführt.",
+      "removalProposed": "Die Regel trifft nicht mehr zu. Jobs dieser Gruppe werden weiterhin auf diesem Gerät ausgeführt, bis eine Person es entfernt.",
+      "dismissed": "Eine Person hat es abgelehnt. Jobs dieser Gruppe werden auf diesem Gerät nicht ausgeführt.",
+      "pinnedUnmatched": "An die Gruppe angeheftet, aber die Regel trifft nicht zu. Jobs dieser Gruppe werden auf diesem Gerät erst ausgeführt, wenn eine Person es aufnimmt.",
+      "notAdmitted": "Jobs dieser Gruppe werden auf diesem Gerät nicht ausgeführt.",
+      "refused": "Für diese Gruppe werden wegen ihrer Einrichtung keine Jobs ausgeführt.",
+      "managedByPartner": "Von Ihrem Dienstleister verwaltet, der entscheidet, ob die Jobs der Gruppe auf diesem Gerät ausgeführt werden."
+    }
   },
   "tpmKeyPanel": {
     "title": "TPM-Schlüssel",

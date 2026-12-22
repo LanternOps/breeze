@@ -312,14 +312,15 @@
     "refresh": "Aggiorna dashboard",
     "stats": {
       "totalDevices": "Dispositivi totali",
-      "warnings": "Avvisi",
       "critical": "Critico",
       "openTickets": "Ticket aperti",
       "unassignedCount": "{{count}} non assegnati",
       "unassignedCount_one": "{{count}} non assegnato",
       "unassignedCount_other": "{{count}} non assegnati",
       "patchCompliance": "Conformità patch",
-      "loadFailed": "Caricamento non riuscito"
+      "loadFailed": "Caricamento non riuscito",
+      "high": "Alta",
+      "medium": "Media"
     },
     "emptyDevices": {
       "title": "Nessun dispositivo ancora registrato",
@@ -374,7 +375,8 @@
       "noDevicesTitle": "Nessun dispositivo sta ancora inviando dati",
       "noDevicesHint": "Gli avvisi compariranno una volta registrato un dispositivo.",
       "noActiveAlerts": "Nessun avviso attivo",
-      "deviceStatusUnavailable": "Stato dei dispositivi non disponibile: impossibile confermare la copertura della flotta."
+      "deviceStatusUnavailable": "Stato dei dispositivi non disponibile: impossibile confermare la copertura della flotta.",
+      "shownOfTotal": "{{shown}} di {{total}}"
     },
     "customizer": {
       "title": "Personalizzazione del dashboard",
@@ -2593,7 +2595,20 @@
         "empty": "Nessun log corrispondeva ai filtri correnti.",
         "pageCount": "Pagina {{page}} di {{totalPages}}",
         "currentPage": "Pagina {{page}}",
-        "previous": "Precedente"
+        "previous": "Precedente",
+        "timeRange": "Intervallo di tempo",
+        "endIsNow": "Adesso, finché non imposti una fine",
+        "ranges": {
+          "lastHour": "Ultima ora",
+          "last24Hours": "Ultime 24 ore",
+          "last7Days": "Ultimi 7 giorni",
+          "last30Days": "Ultimi 30 giorni",
+          "custom": "Personalizzato"
+        },
+        "resultsCountEstimate": "{{shown}} visualizzati su circa {{total}} (stima)",
+        "pageCountEstimate": "Pagina {{page}} di circa {{totalPages}}",
+        "exportShown_one": "Esporta la {{formattedCount}} riga visualizzata (CSV)",
+        "exportShown_other": "Esporta le {{formattedCount}} righe visualizzate (CSV)"
       }
     },
     "oauth": {
@@ -3234,5 +3249,18 @@
       "unknown": "Sconosciuto",
       "none": "Nessuno"
     }
+  },
+  "recordPage": {
+    "moreActions": "Altre azioni",
+    "tabsLabel": "Sezioni di questa scheda",
+    "scopeLine": "L'intestazione mostra {{currentOrg}}; questa pagina mostra {{orgName}}",
+    "scopeLineAll": "L'intestazione mostra tutte le organizzazioni; questa pagina mostra {{orgName}}",
+    "refreshFailed": "Impossibile aggiornare questa pagina. Mostra i dati caricati in precedenza.",
+    "confirm": {
+      "message": "{{name}}: questa operazione non può essere annullata.",
+      "gone": "{{action}} non è più disponibile per {{name}}.",
+      "blocked": "{{action}} non è stato eseguito: {{reason}}"
+    },
+    "siteObject": "sede"
   }
 }

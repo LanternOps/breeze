@@ -287,6 +287,7 @@ import {
 import { seriesChildGate } from '../services/reportSeries/reconcile';
 import { persistedSiteScopeValues } from '../services/siteScope';
 import { getEmailService } from '../services/email';
+import { ReportTooManyRowsError } from '../services/reportErrors';
 
 const REPORT_ID = '11111111-1111-1111-1111-111111111111';
 const ORG_ID = '22222222-2222-2222-2222-222222222222';
@@ -2001,6 +2002,31 @@ describe('scheduled report failure handling', () => {
     // The run row keeps the raw message for operators; the customer-facing
     // email must not carry it (it can hold Zod/PG internals).
     expect(mail.html).not.toContain('boom');
+  });
+
+  // #14914: a deterministic refusal. The reason is safe to show, and a retry
+  // could only write the same failed row again.
+  it('a report with too many rows fails once, with its reason in the run and in the email', async () => {
+    const failed = updateChain();
+    selectMock.mockReturnValueOnce(selectChain([{ ...report, type: 'software_inventory' }]));
+    insertMock.mockReturnValueOnce(insertChain([{ id: RUN_ID }]));
+    const stamp = updateChain();
+    updateMock.mockReturnValueOnce(stamp).mockReturnValueOnce(failed);
+    generateReportMock.mockRejectedValueOnce(new ReportTooManyRowsError(300_000));
+
+    // First attempt of several, and it resolves: BullMQ does not retry it.
+    await processRunScheduledReport(
+      { type: 'run-scheduled-report', reportId: REPORT_ID, occurrenceKey: 202607010900 },
+      { finalAttempt: false },
+    );
+
+    const reason = 'too many rows: narrow it with a device group';
+    expect(failed.set).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed', errorMessage: expect.stringContaining(reason) }));
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    expect((sendEmailMock.mock.calls[0]![0] as { html: string }).html).toContain(reason);
+    // The occurrence is stamped, so the next one is due as usual; nothing pauses the schedule.
+    expect(stamp.set).toHaveBeenCalledWith(expect.objectContaining({ lastGeneratedAt: expect.any(Date) }));
+    expect(updateMock).toHaveBeenCalledTimes(2);
   });
 
   it('stays quiet on a non-final attempt so a retry can still succeed', async () => {

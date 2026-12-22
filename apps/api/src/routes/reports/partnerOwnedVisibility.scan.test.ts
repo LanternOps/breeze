@@ -351,6 +351,9 @@ const SITE_ALLOWLIST: SiteAllowlist = new Map<string, Map<string, AllowEntry>>([
  *    schedule and the coalesce join picks its timezone. Nothing selected is
  *    shown to anyone: every due row is re-authorized per run through
  *    resolveLivePartnerReportAuthority (org_access = 'all') before it executes.
+ *  - reportZonePartnerJoin: the ON of a LEFT JOIN from GET /reports to
+ *    `partners`, the same coalesce, for the time zone of a listed row. It adds
+ *    and removes no row: the list's own WHERE decides which reports are listed.
  */
 const PARTNER_ID_PREDICATE_SITES: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   ['src/routes/reports/helpers.ts', new Set([
@@ -364,6 +367,7 @@ const PARTNER_ID_PREDICATE_SITES: ReadonlyMap<string, ReadonlySet<string>> = new
     'completeExecutableScopePredicate',
     'findDueReports',
   ])],
+  ['src/services/reportScheduleZone.ts', new Set(['reportZonePartnerJoin'])],
 ]);
 
 // ---------------------------------------------------------------------------

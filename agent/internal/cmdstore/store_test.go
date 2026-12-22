@@ -446,7 +446,10 @@ func TestAgentIDChangeStartsNewStore(t *testing.T) {
 	s, _ := mustOpen(t, root, testAgent, c.options())
 	id, storeID, session := newID(), s.Identity().StoreID, s.Identity().SessionID
 	accept(t, s, id, "x")
-	s, report := reopen(t, s, root, "agent-b", c.options())
+	opts, older := c.options(), newID()
+	opts.Import = func() []ImportEntry { return []ImportEntry{{ID: older, State: StateAccepted}} }
+	s, report := reopen(t, s, root, "agent-b", opts)
+	wantAbsent(t, s, older) // the older records are the previous agent's too
 	if !report.AgentChanged || !report.Created || report.DamagedMovedAside || report.MovedAsideTo == "" {
 		t.Fatalf("report = %+v", report)
 	}

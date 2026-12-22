@@ -243,6 +243,41 @@ describe('report run sensitive-read audit', () => {
     },
   );
 
+  // #14914: the browser renders the PDF, so the row limit is decided here.
+  describe('a software report too large for a PDF', () => {
+    const software = (count: number, reportFormat: string, reportType = 'software_inventory') => {
+      selectRows.push([{
+        id: RUN_ID, orgId: ORG_ID, status: 'completed', reportType, reportName: 'Software', reportFormat,
+        result: { rows: Array.from({ length: count }, (_, i) => ({ softwareName: `App ${i}` })) },
+      }]);
+    };
+
+    it.each([['no format', ''], ['format=pdf', '?format=pdf']])('answers CSV with a note for %s', async (_label, query) => {
+      software(4001, 'pdf');
+      const res = await app().request(`/reports/runs/${RUN_ID}/download${query}`);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toContain('text/csv');
+      expect(res.headers.get('content-disposition')).toMatch(/software_inventory-report-.*\.csv"$/);
+      expect(res.headers.get('x-breeze-report-note')).toBe('pdf_too_large');
+      expect(auditSensitiveReadMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ format: 'csv', rowCount: 4001 }));
+    });
+
+    it.each([
+      ['4,000 rows as PDF', 4000, 'pdf', '', 'software_inventory', 'application/json'],
+      ['CSV asked for', 4001, 'pdf', '?format=csv', 'software_inventory', 'text/csv'],
+      ['a CSV report', 4001, 'csv', '', 'software_inventory', 'text/csv'],
+      ['the JSON snapshot', 4001, 'pdf', '?format=json', 'software_inventory', 'application/json'],
+      ['Excel asked for', 4001, 'pdf', '?format=excel', 'software_inventory', 'spreadsheetml'],
+      ['another report type', 4001, 'pdf', '', 'device_inventory', 'application/json'],
+    ])('leaves %s as it was', async (_label, count, reportFormat, query, type, contentType) => {
+      software(count, reportFormat, type);
+      const res = await app().request(`/reports/runs/${RUN_ID}/download${query}`);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toContain(contentType);
+      expect(res.headers.get('x-breeze-report-note')).toBeNull();
+    });
+  });
+
   // #9956: "Excel" used to be TSV text saved as .xls (Excel warned on open).
   it('serves Excel as a real .xlsx workbook and audits its byte length', async () => {
     const rows = [{ hostname: 'pc-1', cpuPercent: 12 }];

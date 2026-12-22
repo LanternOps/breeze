@@ -82,7 +82,7 @@ vi.mock('./commandDispatch', () => ({
   claimPendingCommandForDelivery: (...a: unknown[]) => claimMock(...(a as [])),
   releaseClaimedCommandDelivery: (...a: unknown[]) => releaseMock(...(a as [])),
   countInFlightCommandsForDevice: (...a: unknown[]) => inFlightMock(...(a as [])),
-  hasOlderPendingCommandOfType: (...a: unknown[]) => olderPendingMock(...(a as [])),
+  hasOlderPendingCommand: (...a: unknown[]) => olderPendingMock(...(a as [])),
 }));
 vi.mock('./commandDelivery', () => ({
   refreshPayloadForDelivery: (...a: unknown[]) => refreshMock(...(a as [])),
@@ -1050,7 +1050,19 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
 
     it('is pushed when nothing older waits', async () => {
       expect(await schedule()).toMatchObject({ ok: true, delivery: 'delivered' });
-      expect(olderPendingMock).toHaveBeenCalledWith('cmd-1');
+      expect(olderPendingMock).toHaveBeenCalledWith('cmd-1', ['schedule_reboot']);
+    });
+
+    it.each([
+      ['set_auto_update', ['set_auto_update']],
+      ['apply_browser_policy', ['apply_browser_policy']],
+      ['peripheral_policy_sync', ['peripheral_policy_sync', 'peripheral_policy_sync_v2']],
+      ['peripheral_policy_sync_v2', ['peripheral_policy_sync', 'peripheral_policy_sync_v2']],
+    ])('so does a newer %s', async (type, types) => {
+      olderPendingMock.mockResolvedValue(true);
+      expect(await dispatchDeviceCommand({ deviceId: DEVICE, type })).toMatchObject({ ok: true, delivery: 'queued_live' });
+      expect(olderPendingMock).toHaveBeenCalledWith('cmd-1', types);
+      expect(claimMock).not.toHaveBeenCalled();
     });
 
     it('stays pending, unclaimed, behind an older pending one', async () => {
@@ -1079,8 +1091,8 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
       }
     });
 
-    it('another command does not ask', async () => {
-      await dispatchDeviceCommand({ deviceId: DEVICE, type: 'refresh_inventory' });
+    it.each(['refresh_inventory', 'reboot', 'list_processes'])('%s does not ask', async (type) => {
+      expect(await dispatchDeviceCommand({ deviceId: DEVICE, type })).toMatchObject({ ok: true, delivery: 'delivered' });
       expect(olderPendingMock).not.toHaveBeenCalled();
     });
   });
