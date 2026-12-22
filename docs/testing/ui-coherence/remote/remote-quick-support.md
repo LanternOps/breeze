@@ -33,9 +33,9 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Fix: a loading state. Filed: . Fixed: .
 - Belongs to: S1.
 
-### F2. A session that cannot be read is shown as waiting for the user.
+### F2. A session opened from a link is shown as waiting for the user until it has been read, or for as long as it cannot be read.
 - Rule: 15. Mark: Fail.
-- Evidence: without a detail the status falls back to `pending` (`components/remote/QuickSupportPage.tsx:428`) and is drawn as such (`:695-716`); a failed read is only repeated (`:191-206`). Verified in code.
+- Evidence: a session that is neither read nor among the loaded rows (`components/remote/QuickSupportPage.tsx:400-403`) gets the status `pending` (`:428`) and is drawn as such (`:695-716`); a failed read is repeated without a word (`:197-206`). Verified in code.
 - Cost: A. Size: S.
 - Fix: a loading and an error state in the panel. Filed: . Fixed: .
 - Belongs to: S1.

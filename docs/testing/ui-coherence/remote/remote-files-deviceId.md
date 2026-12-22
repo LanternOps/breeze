@@ -40,18 +40,18 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Fix: a toast through `runAction` for failure and for partly done. Filed: . Fixed: .
 - Belongs to: this area.
 
-### F3. A restore from the trash that failed is recorded as a success.
+### F3. A restore from the trash that failed is written in the Activity list as a success.
 - Rule: 9. Mark: Fail.
-- Evidence: `onRestore()` runs before the result is looked at (`components/remote/TrashView.tsx:117-125`) and writes `restore … success` (`components/remote/FileManager.tsx:1083`). Verified in code.
-- Cost: A. Size: S.
+- Evidence: `onRestore()` runs before the result is looked at (`components/remote/TrashView.tsx:117-125`) and writes `restore … success` (`components/remote/FileManager.tsx:1083`); the trash view itself does show the failure (`components/remote/TrashView.tsx:121-125`). Verified in code.
+- Cost: B. Size: S.
 - Fix: pass the result on and record it. Filed: . Fixed: .
 - Belongs to: this area.
 
-### F4. A folder with more than 1,000 entries is cut there, and the page does not say so.
+### F4. A folder is cut at 1,000 entries and the trash at 500, and the page does not say so.
 - Rule: 15. Mark: Fail.
-- Evidence: the API asks without a limit (`apps/api/src/routes/systemTools/fileBrowser.ts:55-57`), the agent stops at 1,000 (`agent/internal/remote/tools/fileops.go:34`, `:776`) and reports `truncated` (`:858`), and the API answers without it (`apps/api/src/routes/systemTools/fileBrowser.ts:72`). Verified in code.
+- Evidence: the API asks without a limit (`apps/api/src/routes/systemTools/fileBrowser.ts:55-57`), the agent stops at 1,000 (`agent/internal/remote/tools/fileops.go:34`, `:776`) and reports `truncated` (`:858`), and the API answers without it (`apps/api/src/routes/systemTools/fileBrowser.ts:72`). The trash does the same (`agent/internal/remote/tools/fileops.go:36`, `:1678-1680`, `apps/api/src/routes/systemTools/fileBrowser.ts:650`). Verified in code.
 - Cost: A. Size: M.
-- Fix: pass `truncated` on and say "first 1,000 entries", with a way to the rest. Filed: . Fixed: .
+- Fix: pass `truncated` on and say how many are shown, with a way to the rest. Filed: . Fixed: .
 - Belongs to: this area.
 
 ### F5. Items that could not be deleted from the trash are not reported.

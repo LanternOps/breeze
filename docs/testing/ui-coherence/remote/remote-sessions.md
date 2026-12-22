@@ -54,7 +54,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Fix: the shared date format in both places. Filed: . Fixed: .
 - Belongs to: this area.
 
-### F5. The "File Transfer" type never matches, and sessions of the other kinds are not listed.
+### F5. The "File Transfer" type finds only sessions that never connected, and VNC and proxy sessions are not listed.
 - Rule: 6. Mark: Partial.
 - Evidence: the option is `components/remote/SessionHistory.tsx:433`; file transfer sessions never go live (`apps/api/src/routes/remote/deviceActiveSessions.ts:40`); VNC and proxy sessions are kept as tunnels and the API takes no such type (`apps/api/src/routes/remote/schemas.ts:24`). Verified in code.
 - Cost: B. Size: M.

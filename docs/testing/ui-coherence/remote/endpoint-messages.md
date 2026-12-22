@@ -43,8 +43,8 @@ Shared faults on this page, described once in the [area README](README.md#shared
 ### F3. Who sent a message is not shown.
 - Rule: 2. Mark: Partial.
 - Evidence: `createdBy` is in the list type (`lib/endpointMessages.ts:159`); the row shows only a badge for messages sent by AI (`components/endpointMessages/EndpointMessagesPage.tsx:205`). Verified in code.
-- Cost: B. Size: S.
-- Fix: show the sender by name in the row and in the detail. Filed: . Fixed: .
+- Cost: B. Size: M.
+- Fix: show the sender by name in the row and in the detail; the API sends only an id today. Filed: . Fixed: .
 - Belongs to: this area.
 
 ### F4. A new message cannot be started here, and the empty list does not say where it is started.
