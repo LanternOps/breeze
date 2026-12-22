@@ -563,6 +563,8 @@
     },
     "invoice": {
       "create": "Rechnung erstellen",
+      "totalsLoading": "Die Zeit- und Abrechnungssummen des Tickets werden noch geladen.",
+      "totalsNotLoaded": "Die Zeit- und Abrechnungssummen des Tickets konnten nicht geladen werden. Versuchen Sie es zuerst oben erneut.",
       "creating": "Erstellen…",
       "createFailed": "Aus diesem Ticket konnte keine Rechnung erstellt werden.",
       "created": "Rechnungsentwurf erstellt",

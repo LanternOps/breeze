@@ -563,6 +563,8 @@
     },
     "invoice": {
       "create": "Criar fatura",
+      "totalsLoading": "Os totais de tempo e faturamento do chamado ainda estão sendo carregados.",
+      "totalsNotLoaded": "Não foi possível carregar os totais de tempo e faturamento do chamado. Primeiro tente novamente acima.",
       "creating": "Criando…",
       "createFailed": "Não foi possível criar uma fatura a partir deste chamado.",
       "created": "Rascunho de fatura criado",

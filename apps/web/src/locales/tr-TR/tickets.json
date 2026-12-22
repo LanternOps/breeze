@@ -563,6 +563,8 @@
     },
     "invoice": {
       "create": "Fatura oluştur",
+      "totalsLoading": "Biletin zaman ve faturalandırma toplamları hâlâ yükleniyor.",
+      "totalsNotLoaded": "Biletin zaman ve faturalandırma toplamları yüklenemedi. Önce yukarıdan tekrar deneyin.",
       "creating": "Oluşturuluyor…",
       "createFailed": "Bu biletten fatura oluşturulamadı.",
       "created": "Taslak fatura oluşturuldu",

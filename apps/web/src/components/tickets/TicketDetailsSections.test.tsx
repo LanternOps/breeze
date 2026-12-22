@@ -61,16 +61,16 @@ describe('Create invoice and the billing read', () => {
   it('offers the invoice once the totals were read', async () => {
     render(ui('tk-1'));
     await waitFor(() => expect(invoiceButton()).toBeEnabled());
+    expect(invoiceButton()).not.toHaveAttribute('title');
     fireEvent.click(invoiceButton());
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/billing/invoices/inv-1'));
   });
 
   it.each([
-    ['a 500', () => failed(500)],
-    ['a 403', () => failed(403)],
-    ['a network failure', () => Promise.reject(new TypeError('Failed to fetch'))],
-    ['no answer yet', () => new Promise<Response>(() => {})],
-  ])('does not offer it after %s', async (_name, answer) => {
+    ['a 500', () => failed(500), /could not be loaded/],
+    ['a network failure', () => Promise.reject(new TypeError('Failed to fetch')), /could not be loaded/],
+    ['no answer yet', () => new Promise<Response>(() => {}), /still loading/],
+  ])('does not offer it after %s, and the title says why', async (_name, answer, reason) => {
     answers['tk-1/billing-summary'] = answer as Answer;
     render(ui('tk-1'));
     await screen.findByTestId('ticket-part-p-1');
@@ -78,6 +78,28 @@ describe('Create invoice and the billing read', () => {
     fireEvent.click(invoiceButton());
     await act(async () => {});
     expect(invoiceCalls()).toEqual([]);
+    expect(invoiceButton()).toBeDisabled();
+    expect(invoiceButton()).toHaveAttribute('title', expect.stringMatching(reason));
+  });
+
+  // Creating an invoice needs no right to read time; the server prices it.
+  it('keeps offering it to someone who may not read time entries (403)', async () => {
+    answers['tk-1/billing-summary'] = () => failed(403);
+    answers['tk-1/time-entries'] = () => failed(403);
+    render(ui('tk-1'));
+    await screen.findByTestId('ticket-billing-no-access');
+    await waitFor(() => expect(invoiceButton()).toBeEnabled());
+    expect(invoiceButton()).not.toHaveAttribute('title');
+    fireEvent.click(invoiceButton());
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/billing/invoices/inv-1'));
+  });
+
+  it('a refusal on one ticket does not offer it on the next one before that is answered', async () => {
+    answers['tk-1/billing-summary'] = () => failed(403);
+    answers['tk-2/billing-summary'] = () => new Promise<Response>(() => {});
+    const { rerender } = render(ui('tk-1'));
+    await waitFor(() => expect(invoiceButton()).toBeEnabled());
+    rerender(ui('tk-2'));
     expect(invoiceButton()).toBeDisabled();
   });
 

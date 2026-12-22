@@ -8,6 +8,7 @@ import { loginPathWithNext } from '../../lib/authScope';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
 import { formatMoney } from '../billing/shared/format';
+import type { BillingReadState } from './TicketTimeBilling';
 import type { AssembleInvoiceResponse, BlockedCurrencyGroup, MissingRateEntry } from './ticketWorkbenchTypes';
 
 const TITLE_ID = 'ticket-invoice-blocked-title';
@@ -19,15 +20,20 @@ const TITLE_ID = 'ticket-invoice-blocked-title';
  * of stacking above the conversation (#3776).
  *
  * The server assembles and prices the invoice; nothing from the page is sent.
- * It is offered only while the ticket's totals have been read (#14905), so
- * nobody invoices work the section could not show.
+ * It waits for the ticket's totals and stays off when they could not be read
+ * (#14905). A user who may not read time entries can still invoice: creating
+ * needs only the right to write invoices.
  */
 export default function TicketInvoiceAction({ ticketId, billingRead }: {
   ticketId: string;
-  /** The newest finished read of this ticket's billing totals succeeded. */
-  billingRead: boolean;
+  /** How the newest finished read of this ticket's billing totals ended. */
+  billingRead: BillingReadState;
 }) {
   const { t } = useTranslation('tickets');
+  const unavailable = billingRead === 'loading' || billingRead === 'failed';
+  const unavailableReason = billingRead === 'loading'
+    ? t('ticketWorkbench.invoice.totalsLoading')
+    : billingRead === 'failed' ? t('ticketWorkbench.invoice.totalsNotLoaded') : undefined;
   const [creatingInvoice, setCreatingInvoice] = useState(false);
   // Multi-currency (#3776): 409 ALL_BLOCKED_BY_CURRENCY groups from the last
   // create-invoice attempt — each becomes an "assemble in <code>" shortcut.
@@ -41,7 +47,7 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
   // `currencyCode` is the explicit old-currency path (#3776): the endpoint is
   // body-less, so the override travels as a query param.
   const createInvoice = useCallback(async (currencyCode?: string) => {
-    if (creatingInvoice || !billingRead) return;
+    if (creatingInvoice || unavailable) return;
     setCreatingInvoice(true);
     setInvoiceBlocked([]);
     setInvoiceMissingRate([]);
@@ -96,7 +102,7 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
     } finally {
       setCreatingInvoice(false);
     }
-  }, [ticketId, creatingInvoice, billingRead, t]);
+  }, [ticketId, creatingInvoice, unavailable, t]);
 
   const blockedOpen = !dismissed && (invoiceBlocked.length > 0 || invoiceMissingRate.length > 0);
 
@@ -105,7 +111,8 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
       <button
         type="button"
         onClick={() => void createInvoice()}
-        disabled={creatingInvoice || !billingRead}
+        disabled={creatingInvoice || unavailable}
+        title={unavailableReason}
         className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
         data-testid="ticket-workbench-create-invoice"
       >
@@ -132,7 +139,8 @@ export default function TicketInvoiceAction({ ticketId, billingRead }: {
                 <button
                   key={g.currencyCode}
                   type="button"
-                  disabled={creatingInvoice || !billingRead}
+                  disabled={creatingInvoice || unavailable}
+                  title={unavailableReason}
                   onClick={() => void createInvoice(g.currencyCode)}
                   data-testid={`ticket-assemble-in-${g.currencyCode}`}
                   className="rounded-md border bg-background px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"

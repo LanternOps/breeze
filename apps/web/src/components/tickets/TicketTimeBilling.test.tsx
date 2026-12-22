@@ -958,33 +958,36 @@ describe('TicketTimeBilling failed reads', () => {
     expect(await screen.findByTestId('ticket-billing-error')).toHaveTextContent('Time and billing could not be loaded.');
     expect(screen.queryByTestId('ticket-billing-no-access')).toBeNull();
     expect(screen.queryByTestId('ticket-billing-time-total')).toBeNull();
-    expect(onRead).not.toHaveBeenCalledWith('tk-1');
+    expect(onRead).not.toHaveBeenCalledWith('tk-1', 'read');
+    await waitFor(() => expect(onRead).toHaveBeenLastCalledWith('tk-1', 'failed'));
 
     reads(okSummary, okEntries);
     fireEvent.click(screen.getByTestId('ticket-billing-retry'));
     expect(await screen.findByTestId('ticket-billing-time-total')).toHaveTextContent('1h 30m');
     expect(screen.getByTestId('ticket-billing-entries')).toBeInTheDocument();
     expect(screen.queryByTestId('ticket-billing-error')).toBeNull();
-    await waitFor(() => expect(onRead).toHaveBeenLastCalledWith('tk-1'));
+    await waitFor(() => expect(onRead).toHaveBeenLastCalledWith('tk-1', 'read'));
   });
 
   it('a refusal keeps its note and is no error, also when the other read fails', async () => {
     reads(() => failed(403), () => failed(500));
-    render(<TicketTimeBilling ticketId="tk-1" />);
+    const onRead = vi.fn();
+    render(<TicketTimeBilling ticketId="tk-1" onBillingReadChange={onRead} />);
     expect(await screen.findByTestId('ticket-billing-no-access')).toBeInTheDocument();
     expect(screen.queryByTestId('ticket-billing-error')).toBeNull();
+    await waitFor(() => expect(onRead).toHaveBeenLastCalledWith('tk-1', 'refused'));
   });
 
   it.each([
-    ['entries', okSummary, () => failed(500), 'ticket-billing-time-total', 'tk-1'],
-    ['totals', () => failed(500), okEntries, 'ticket-billing-entries', null],
-  ] as Array<[string, Answer, Answer, string, string | null]>)('says so when only the %s could not be read', async (_name, s, e, shown, read) => {
+    ['entries', okSummary, () => failed(500), 'ticket-billing-time-total', 'read'],
+    ['totals', () => failed(500), okEntries, 'ticket-billing-entries', 'failed'],
+  ] as Array<[string, Answer, Answer, string, string]>)('says so when only the %s could not be read', async (_name, s, e, shown, read) => {
     reads(s, e);
     const onRead = vi.fn();
     render(<TicketTimeBilling ticketId="tk-1" onBillingReadChange={onRead} />);
     expect(await screen.findByTestId('ticket-billing-error')).toHaveTextContent('incomplete or out of date');
     expect(screen.getByTestId(shown)).toBeInTheDocument();
-    await waitFor(() => expect(onRead).toHaveBeenLastCalledWith(read));
+    await waitFor(() => expect(onRead).toHaveBeenLastCalledWith('tk-1', read));
   });
 
   it('switching to a ticket whose read fails leaves no totals, entries or logged time of the earlier one', async () => {
@@ -1000,7 +1003,7 @@ describe('TicketTimeBilling failed reads', () => {
     expect(screen.queryByTestId('ticket-billing-entries')).toBeNull();
     expect(await screen.findByTestId('ticket-billing-error')).toBeInTheDocument();
     await waitFor(() => expect(onTotal).toHaveBeenLastCalledWith(null));
-    await waitFor(() => expect(onRead).toHaveBeenLastCalledWith(null));
+    await waitFor(() => expect(onRead).toHaveBeenLastCalledWith('tk-2', 'failed'));
   });
 
   it('a failed refresh keeps what was read, says so, and withdraws the go-ahead for the invoice', async () => {
@@ -1011,7 +1014,7 @@ describe('TicketTimeBilling failed reads', () => {
     await act(async () => { window.dispatchEvent(new CustomEvent(BILLING_CHANGED_EVENT)); });
     expect(await screen.findByTestId('ticket-billing-error')).toHaveTextContent('incomplete or out of date');
     expect(screen.getByTestId('ticket-billing-time-total')).toHaveTextContent('1h 30m');
-    await waitFor(() => expect(onRead).toHaveBeenLastCalledWith(null));
+    await waitFor(() => expect(onRead).toHaveBeenLastCalledWith('tk-1', 'failed'));
   });
 
   it('an older failure that lands after a newer success changes nothing', async () => {

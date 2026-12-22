@@ -563,6 +563,8 @@
     },
     "invoice": {
       "create": "Create invoice",
+      "totalsLoading": "The ticket's time and billing totals are still loading.",
+      "totalsNotLoaded": "The ticket's time and billing totals could not be loaded. Retry above first.",
       "creating": "Creating…",
       "createFailed": "Could not create an invoice from this ticket.",
       "created": "Draft invoice created",

@@ -563,6 +563,8 @@
     },
     "invoice": {
       "create": "Crear factura",
+      "totalsLoading": "Los totales de tiempo y facturación del ticket aún se están cargando.",
+      "totalsNotLoaded": "No se pudieron cargar los totales de tiempo y facturación del ticket. Primero reintente arriba.",
       "creating": "Creando…",
       "createFailed": "No se pudo crear una factura a partir de este ticket.",
       "created": "Borrador de factura creado",

@@ -105,6 +105,10 @@ function toReportingGroups(amounts: CurrencyAmount[]): { code: string; amount: s
   return amounts.map((a) => ({ code: a.currencyCode, amount: a.amount }));
 }
 
+/** `refused` (403) is an answer: this user may not read time, which says nothing
+ *  about invoicing. `failed` means that nobody knows what the totals are. */
+export type BillingReadState = 'loading' | 'read' | 'refused' | 'failed';
+
 export default function TicketTimeBilling({ ticketId, readOnly = false, embedded = false, onTotalMinutesChange, onBillingReadChange }: {
   ticketId: string;
   /** Inside a titled Details section: no own rule or heading. */
@@ -112,9 +116,9 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
   /** Reports the logged total for the section summary; `null` while the totals
    *  of this ticket have not been read. */
   onTotalMinutesChange?: (minutes: number | null) => void;
-  /** Reports the ticket whose totals the newest finished read returned, `null`
-   *  when there is none. Create invoice is offered only on that ticket. */
-  onBillingReadChange?: (ticketId: string | null) => void;
+  /** Reports how the newest finished read of this ticket's totals ended;
+   *  Create invoice depends on it. */
+  onBillingReadChange?: (ticketId: string, state: BillingReadState) => void;
   /** #10073: the ticket is a merged tombstone. Every time write on it answers
    *  409 TICKET_MERGED, so totals and entries stay visible and nothing that
    *  writes is offered. The host shows the reason. */
@@ -152,10 +156,10 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
   // #14905: totals or entries could not be read for a reason other than a
   // refusal. What an earlier read returned stays, marked as possibly outdated.
   const [loadFailed, setLoadFailed] = useState(false);
-  const [billingReadFor, setBillingReadFor] = useState<string | null>(null);
+  const [billingRead, setBillingRead] = useState<BillingReadState>('loading');
   const onBillingReadRef = useRef(onBillingReadChange);
   onBillingReadRef.current = onBillingReadChange;
-  useEffect(() => { onBillingReadRef.current?.(billingReadFor); }, [billingReadFor]);
+  useEffect(() => { onBillingReadRef.current?.(ticketId, billingRead); }, [ticketId, billingRead]);
   // The workbench swaps ticketId without remounting. Dropped during render so no
   // frame shows the earlier ticket's money.
   const [shownTicketId, setShownTicketId] = useState(ticketId);
@@ -165,7 +169,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
     setEntries([]);
     setTimeAccessDenied(false);
     setLoadFailed(false);
-    setBillingReadFor(null);
+    setBillingRead('loading');
   }
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [timerWorkTypeId, setTimerWorkTypeId] = useState<string | null | undefined>(undefined);
@@ -203,7 +207,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
       setSummary(null);
       setEntries([]);
       setLoadFailed(false);
-      setBillingReadFor(null);
+      setBillingRead('refused');
       return;
     }
     const summaryRead = Boolean(sumRes.body?.data);
@@ -211,7 +215,7 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
     if (summaryRead) setSummary(sumRes.body.data as BillingSummary);
     if (entriesRead) setEntries(listRes.body.data as EntryRow[]);
     setLoadFailed(!summaryRead || !entriesRead);
-    setBillingReadFor(summaryRead ? requested : null);
+    setBillingRead(summaryRead ? 'read' : 'failed');
   }, [ticketId, orgScope]);
 
   useEffect(() => {
