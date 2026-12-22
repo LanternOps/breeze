@@ -157,3 +157,13 @@ export class InvoiceServiceError extends Error {
     this.name = 'InvoiceServiceError';
   }
 }
+
+/** An appendix choice for an invoice that is no longer a draft is refused under
+ *  its own code: the document is frozen, so the choice cannot be honoured. */
+export function assertAppendixChoosable(inv: { status: string }, choice: boolean | undefined): void {
+  if (choice === undefined || inv.status === 'draft') return;
+  throw new InvoiceServiceError(
+    'This invoice has already been issued — the billed-devices appendix can only be chosen while it is a draft',
+    409, 'INVOICE_ALREADY_ISSUED',
+  );
+}
