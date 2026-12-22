@@ -16,7 +16,7 @@
 // on the committed value, no activedescendant) makes arrow navigation
 // completely silent to assistive tech, which on the quote header means
 // committing a customer reassignment the user was never told about.
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '../../../lib/i18n';
@@ -47,6 +47,9 @@ interface Props {
   /** Text for the search box (placeholder and accessible name). Defaults to the
    *  organization search text; pass one when the list holds something else. */
   searchPlaceholder?: string;
+  /** Server-search mode: what the parent has to say about its results (searching,
+   *  no match, failed, only the first ones), shown and announced above the list. */
+  note?: ReactNode;
 }
 
 const MAX_RESULTS = 50;
@@ -74,7 +77,7 @@ export function orgComboboxOptions(
     : [{ id: selectedId, name: selectedFallbackName }, ...sorted];
 }
 
-export function OrgCombobox({ options, value, onSelect, disabled, label, variant = 'field', testId, onQueryChange, searchPlaceholder }: Props) {
+export function OrgCombobox({ options, value, onSelect, disabled, label, variant = 'field', testId, onQueryChange, searchPlaceholder, note }: Props) {
   const { t } = useTranslation('billing');
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -199,7 +202,7 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
               // expanded combobox is worse than none.
               aria-controls={results.length > 0 ? listId : undefined}
               aria-activedescendant={results[active] ? optionId(results[active].id) : undefined}
-              aria-describedby={truncated ? capNoteId : undefined}
+              aria-describedby={truncated || note ? capNoteId : undefined}
               aria-autocomplete="list"
               data-testid={`${testId}-search`}
               className="h-8 w-full rounded-sm border-0 bg-transparent px-2 text-sm focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
@@ -208,6 +211,11 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
           {truncated && (
             <p id={capNoteId} className="border-b px-3 py-1.5 text-xs text-muted-foreground" data-testid={`${testId}-cap-note`}>
               {t('billingUi.orgCombobox.capNote', { count: MAX_RESULTS })}
+            </p>
+          )}
+          {note && (
+            <p id={capNoteId} role="status" className="border-b px-3 py-1.5 text-xs text-muted-foreground" data-testid={`${testId}-note`}>
+              {note}
             </p>
           )}
           {results.length > 0 ? (

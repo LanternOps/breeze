@@ -238,7 +238,8 @@ describe('QuotesPage', () => {
 
     fireEvent.click(screen.getByTestId('quotes-create-open'));
     fireEvent.change(await screen.findByTestId('quotes-create-org'), { target: { value: 'org-1' } });
-    fireEvent.change(screen.getByTestId('quotes-create-source'), { target: { value: 'q-1' } });
+    fireEvent.click(screen.getByTestId('quotes-create-source-trigger'));
+    fireEvent.click(await screen.findByTestId('quotes-create-source-option-q-1'));
     fireEvent.click(screen.getByTestId('quotes-create-submit'));
 
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/billing/quotes/q-cloned'));

@@ -28,6 +28,7 @@ import {
   amountsByCode,
   formatByCurrency,
 } from './quoteTypes';
+import { QuoteSourcePicker } from './QuoteSourcePicker';
 import { StatusPill } from '../shared/StatusPill';
 import { StatCard } from '../shared/StatCard';
 import { type BillingTotalsBase, type CurrencyAmount, useBillingTotals } from '../shared/useBillingTotals';
@@ -168,7 +169,7 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
   // Create-from-existing: cloning is the de-facto template system for MSPs who
   // send the same few proposals repeatedly — surface it at creation instead of
   // making techs discover the header kebab's Clone after the fact.
-  const [newSourceId, setNewSourceId] = useState('');
+  const [newSource, setNewSource] = useState<Quote | null>(null);
   const [newSites, setNewSites] = useState<Site[]>([]);
   const [creating, setCreating] = useState(false);
 
@@ -249,7 +250,7 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
     setNewOrgId(contextOrgId);
     setNewSiteId('');
     setNewSites([]);
-    setNewSourceId('');
+    setNewSource(null);
     setCreateOpen(true);
     if (contextOrgId) void loadNewSites(contextOrgId);
   }, [loadNewSites, lockedOrgId]);
@@ -267,8 +268,8 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
         // lines, images, deposit config, cover page) copied, retargeted to the
         // selected org. Site is intentionally not passed — the clone service
         // nulls the site on retarget, matching updateQuote's reassignment.
-        request: () => newSourceId
-          ? cloneQuote(newSourceId, { orgId: newOrgId, title: newTitle.trim() || undefined })
+        request: () => newSource
+          ? cloneQuote(newSource.id, { orgId: newOrgId, title: newTitle.trim() || undefined })
           : createQuote({ orgId: newOrgId, siteId: newSiteId || undefined, title: newTitle.trim() || undefined }),
         errorFallback: t('quotes.page.create.error'),
         successMessage: t('quotes.page.create.success'),
@@ -284,7 +285,7 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
     } finally {
       setCreating(false);
     }
-  }, [creating, newOrgId, newSiteId, newTitle, newSourceId, refresh, t]);
+  }, [creating, newOrgId, newSiteId, newTitle, newSource, refresh, t]);
 
   // One-click same-org duplicate from the list row — the cheap template flow.
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
@@ -730,22 +731,10 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
               ))}
             </select>
           </label>
-          <label className="flex flex-col gap-1 text-sm">
-            {t('quotes.page.create.startFrom')}
-            <select
-              value={newSourceId}
-              onChange={(e) => setNewSourceId(e.target.value)}
-              data-testid="quotes-create-source"
-              className="h-10 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-            >
-              <option value="">{t('quotes.page.create.startBlank')}</option>
-              {rows.map((q) => (
-                <option key={q.id} value={q.id}>
-                  {(q.quoteNumber ?? t('quotes.page.bulkSend.unnumbered')) + (q.title ? ` — ${q.title}` : '')} · {orgName(q.orgId)}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="flex flex-col gap-1 text-sm">
+            <span aria-hidden="true">{t('quotes.page.create.startFrom')}</span>
+            <QuoteSourcePicker value={newSource} onChange={setNewSource} orgId={lockedOrgId} orgName={orgName} />
+          </div>
           <label className="flex flex-col gap-1 text-sm">
             {t('quotes.page.create.titleOptional')}
             <input
@@ -764,8 +753,8 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
               value={newSiteId}
               onChange={(e) => setNewSiteId(e.target.value)}
               data-testid="quotes-create-site"
-              disabled={!newOrgId || newSites.length === 0 || newSourceId !== ''}
-              title={newSourceId ? t('quotes.page.create.siteClearedOnClone') : undefined}
+              disabled={!newOrgId || newSites.length === 0 || newSource !== null}
+              title={newSource ? t('quotes.page.create.siteClearedOnClone') : undefined}
               className="h-10 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-50"
             >
               <option value="">{t('quotes.page.create.noSpecificSite')}</option>
