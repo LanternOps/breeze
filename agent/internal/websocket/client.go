@@ -91,6 +91,10 @@ type Command struct {
 	// opened under (Client.SessionID), empty if it named none. Set by the read
 	// pump, never from the wire.
 	AgentSession string `json:"-"`
+	// Reconcile is what that connection's welcome says about command reconcile:
+	// if the server offers it, it may ask about this delivery later. Set by the
+	// read pump; nil elsewhere, for no offer.
+	Reconcile *ReconcileOffer `json:"-"`
 }
 
 // CommandResult is the WS wire form of a command execution result.
@@ -167,9 +171,11 @@ type Client struct {
 	// Reset to nil on every (re)connect until the next handshake lands, so a
 	// dropped connection never leaves a stale capability latched on.
 	serverCapabilities map[string]bool
-	cmdHandler         CommandHandler
-	done               chan struct{}
-	sendChan           chan []byte
+	// lastOffer: see LastReconcileOffer.
+	lastOffer  atomic.Pointer[ReconcileOffer]
+	cmdHandler CommandHandler
+	done       chan struct{}
+	sendChan   chan []byte
 	// resultChan carries command results on a dedicated path (separate from the
 	// generic sendChan) so writePump can distinguish a terminal command result
 	// from an ephemeral status/progress frame. A result popped from this
@@ -457,7 +463,7 @@ func New(cfg *Config, handler CommandHandler) *Client {
 	if cfg.StartDialWindow != nil {
 		startWindow = min(max(*cfg.StartDialWindow, 0), defaultStartDialWindow)
 	}
-	return &Client{
+	c := &Client{
 		firstWindow:     firstWindow,
 		startWindow:     startWindow,
 		config:          cfg,
@@ -469,6 +475,8 @@ func New(cfg *Config, handler CommandHandler) *Client {
 		orderedCmdChan:  make(chan Command, 512),
 		resends:         newSentResultTracker(),
 	}
+	c.lastOffer.Store(newReconcileOffer())
+	return c
 }
 
 // SetServerURL updates the control-plane base URL used by future WebSocket
@@ -704,8 +712,6 @@ func (c *Client) connect() error {
 		default:
 		}
 	}
-	// A change during the dial found no connection to drop.
-	c.ReconnectIfSessionChanged()
 	return nil
 }
 
@@ -718,8 +724,12 @@ func (c *Client) currentSession() string {
 
 // ReconnectIfSessionChanged drops the connection if it was opened under another
 // session than the current one, so that the server learns the new one with the
-// next upgrade (#14621). It never waits.
-func (c *Client) ReconnectIfSessionChanged() {
+// next upgrade (#14621). Only a server that offered reconcile on it cares. It
+// never waits, and reports whether it dropped the connection.
+func (c *Client) ReconnectIfSessionChanged() bool {
+	if !c.HasServerCapability(CommandReconcileCapability) {
+		return false
+	}
 	current := c.currentSession()
 	c.connMu.RLock()
 	changed := c.conn != nil && c.session != current
@@ -728,7 +738,12 @@ func (c *Client) ReconnectIfSessionChanged() {
 		log.Info("the agent session changed; reconnecting to announce it")
 		c.ForceReconnect()
 	}
+	return changed
 }
+
+// LastReconcileOffer is what the last welcome of this process says about command
+// reconcile, also after that connection has ended. It is open until the first.
+func (c *Client) LastReconcileOffer() *ReconcileOffer { return c.lastOffer.Load() }
 
 func (c *Client) buildWSURL() (string, error) {
 	serverURL, err := url.Parse(c.serverURL())
@@ -865,6 +880,13 @@ func (c *Client) readPump() error {
 		return nil
 	}
 
+	// Kept here and not asked of the client per frame: whoever drops the
+	// connection resets the client's answer while frames of it are still read.
+	offer := newReconcileOffer()
+	// A connection that ends without a welcome says nothing. What it brought may
+	// have been noted for reconcile.
+	defer offer.settle(true)
+
 	conn.SetReadDeadline(time.Now().Add(pongWait))
 	conn.SetPongHandler(func(string) error {
 		conn.SetReadDeadline(time.Now().Add(pongWait))
@@ -903,7 +925,7 @@ func (c *Client) readPump() error {
 		}
 
 		if msg.Type == "connected" {
-			c.handleConnectedMessage(message)
+			c.handleConnectedMessage(message, offer)
 			continue
 		}
 
@@ -956,7 +978,7 @@ func (c *Client) readPump() error {
 			log.Warn("failed to parse command", "error", err.Error())
 			continue
 		}
-		cmd.AgentSession = session
+		cmd.AgentSession, cmd.Reconcile = session, offer
 
 		c.dispatchCommand(cmd)
 	}
@@ -1073,7 +1095,8 @@ func (c *Client) consumeOrderedCommands() (stopped bool) {
 	}
 }
 
-func (c *Client) handleConnectedMessage(raw []byte) {
+// handleConnectedMessage reads the welcome, and settles offer with it.
+func (c *Client) handleConnectedMessage(raw []byte, offer *ReconcileOffer) {
 	var msg struct {
 		Type         string   `json:"type"`
 		Capabilities []string `json:"capabilities"`
@@ -1093,8 +1116,13 @@ func (c *Client) handleConnectedMessage(raw []byte) {
 	}
 	c.setTerminalOutputBase64(enabled)
 	c.setServerCapabilities(caps)
+	// Whoever waits for the first welcome holds the first pointer.
+	offer.settle(caps[CommandReconcileCapability])
+	c.lastOffer.Swap(offer).settle(caps[CommandReconcileCapability])
 
-	if c.OnConnected != nil {
+	// The session can have changed since the dial named one, when nobody could
+	// know yet whether this server cares.
+	if !c.ReconnectIfSessionChanged() && c.OnConnected != nil {
 		c.OnConnected()
 	}
 }
@@ -1244,10 +1272,9 @@ func (c *Client) processCommand(cmd Command) {
 	// status, so it answered every one with INVALID_MESSAGE and logged it. That
 	// answer names only the command id, and would be read as a rejection of the
 	// real result the other delivery of this command stored (#14621).
+	// Nor does it hand anything off: the other delivery may not have stored that
+	// result yet.
 	if result.Status == "duplicate" {
-		if c.OnResultHandedOff != nil {
-			c.OnResultHandedOff(result)
-		}
 		return
 	}
 

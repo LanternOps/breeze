@@ -13,6 +13,8 @@ import (
 type sessionServer struct {
 	*httptest.Server
 	headers chan []string
+	// silent: the welcome offers nothing.
+	silent atomic.Bool
 }
 
 func newSessionServer(t *testing.T) *sessionServer {
@@ -26,7 +28,12 @@ func newSessionServer(t *testing.T) *sessionServer {
 		}
 		defer func() { _ = conn.Close() }()
 		s.headers <- r.Header.Values(AgentSessionHeader)
-		_ = conn.WriteJSON(map[string]any{"id": string(rune('0' + n.Add(1))), "type": "x", "agentSession": "forged", "AgentSession": "forged"})
+		capabilities := []string{CommandReconcileCapability}
+		if s.silent.Load() {
+			capabilities = nil
+		}
+		_ = conn.WriteJSON(map[string]any{"type": "connected", "capabilities": capabilities})
+		_ = conn.WriteJSON(map[string]any{"id": string(rune('0' + n.Add(1))), "type": "x", "agentSession": "forged", "AgentSession": "forged", "Reconcile": map[string]any{}})
 		for {
 			if _, _, err := conn.ReadMessage(); err != nil {
 				return
@@ -140,4 +147,44 @@ func TestSessionThatChangesDuringADialIsAnnounced(t *testing.T) {
 	t.Cleanup(c.Stop)
 	srv.wantHeader(t, "session-1")
 	srv.wantHeader(t, "session-2")
+}
+
+// Each command says whether the connection that brought it offered reconcile,
+// and the client whether the last one did.
+func TestReconcileOfferIsNotedPerDelivery(t *testing.T) {
+	srv := newSessionServer(t)
+	c, commands := startSessionClient(t, srv.URL, func() string { return "session-1" })
+	want := func(offered bool) {
+		t.Helper()
+		select {
+		case cmd := <-commands:
+			if got, last := cmd.Reconcile.Offered(), c.LastReconcileOffer().Offered(); got != offered || last != offered {
+				t.Fatalf("command: %v, last welcome: %v; want %v", got, last, offered)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("no command")
+		}
+	}
+	want(true)
+	srv.silent.Store(true)
+	c.ForceReconnect()
+	if !c.LastReconcileOffer().Offered() {
+		t.Fatal("the last welcome is forgotten with its connection")
+	}
+	want(false)
+}
+
+// A server that offers no reconcile has no use for a new session.
+func TestChangedSessionDoesNotReconnectWithoutReconcile(t *testing.T) {
+	srv := newSessionServer(t)
+	srv.silent.Store(true)
+	var session atomic.Value
+	session.Store("session-1")
+	c, commands := startSessionClient(t, srv.URL, func() string { return session.Load().(string) })
+	srv.wantHeader(t, "session-1")
+	wantCommand(t, commands, "1", "session-1")
+	session.Store("session-2")
+	if c.ReconnectIfSessionChanged() || !c.IsConnected() {
+		t.Fatal("dropped the connection")
+	}
 }

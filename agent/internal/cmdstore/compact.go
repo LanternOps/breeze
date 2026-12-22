@@ -215,6 +215,19 @@ func (s *Store) cutTail() error {
 	return err
 }
 
+// Renew gives the store a new id, session and lineage and keeps its lines, so
+// that nothing handed to an earlier session is ever answered from it. For an
+// agent that ran a command under a session without recording it. It waits for
+// the disk.
+func (s *Store) Renew() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.usable(); err != nil {
+		return err
+	}
+	return s.renew(s.survivors())
+}
+
 // renew replaces the store by one with a new id, session and lineage that
 // holds recs, so that nothing handed to an earlier session is ever answered
 // from it. That is what makes it safe to lack lines.
