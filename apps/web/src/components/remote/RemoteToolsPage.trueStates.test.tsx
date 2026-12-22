@@ -74,6 +74,33 @@ describe('RemoteToolsPage registry', () => {
       expected: { type: 'REG_QWORD', data: '9007199254740993' },
     });
   });
+
+  it.each([
+    ['no answer in time', () => { throw new DOMException('Request timed out', 'TimeoutError'); }],
+    ['an answer that the write is unverified', () => answer({ error: 'Outcome unverified', unverified: true }, 504)],
+  ])('%s: says the value may be written, closes the dialog and reads the key again', async (_label, outcome) => {
+    let held = 1;
+    on((url) => (url.pathname.endsWith('/registry/values')
+      ? answer({ data: [{ name: 'Flag', type: 'REG_DWORD', data: held, exact: true }] })
+      : undefined));
+    on((_url, init) => {
+      if (init?.method !== 'PUT') return undefined;
+      held = 2; // The device did write it.
+      return outcome();
+    });
+    open('registry');
+    await screen.findByText('Flag');
+    fireEvent.click(screen.getByTitle('Edit'));
+    fireEvent.change(screen.getByTestId('registry-number-input'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('0x00000002 (2)')).toBeInTheDocument();
+    expect(screen.queryByTestId('registry-number-input')).toBeNull();
+    expect(screen.getByTestId('registry-action-error')).toHaveTextContent(/may have been made/);
+    expect(screen.queryByText(/Failed to save registry value/)).toBeNull();
+    // The API may ask the device twice; the request must not give up before it.
+    const put = requests('/registry/value').find(({ init }) => init?.method === 'PUT')!;
+    expect(put.init!.signal).toBeInstanceOf(AbortSignal);
+  });
 });
 
 const task = (name: string, over: Record<string, unknown> = {}) => ({

@@ -462,7 +462,8 @@
     "valueCount_one": "{{count}} Wert",
     "valueCount_other": "{{count}} Werte",
     "notExact": "Nicht genau gelesen",
-    "notExactReason": "Dieser Wert konnte nicht genau gelesen werden und lässt sich hier deshalb nicht bearbeiten. Beim Speichern würde er verändert."
+    "notExactReason": "Dieser Wert konnte nicht genau gelesen werden und lässt sich hier deshalb nicht bearbeiten. Beim Speichern würde er verändert.",
+    "lineBreaksReason": "Dieser Wert enthält Zeilenumbrüche oder leere Zeilen, die dieser Dialog nicht erhalten kann, und lässt sich deshalb hier nicht bearbeiten. Beim Speichern würde er sich ändern."
   },
   "remoteDeviceLauncherPage": {
     "action": "Aktion",
@@ -571,6 +572,7 @@
       "processDetails": "Prozessdetails konnten nicht abgerufen werden",
       "queryEvents": "Ereignisse konnten nicht abgefragt werden",
       "registryKeys": "Registrierungsschlüssel konnten nicht geladen werden",
+      "registryUnverified": "Das Gerät hat nicht rechtzeitig bestätigt; die Änderung wurde möglicherweise trotzdem vorgenommen. Prüfen Sie die Liste, bevor Sie es erneut versuchen.",
       "registryValueChanged": "Der Wert auf dem Gerät hat sich seit dem Öffnen geändert. Es wurde nichts gespeichert. Aktualisieren Sie und bearbeiten Sie ihn erneut.",
       "registryValues": "Registrierungswerte konnten nicht geladen werden",
       "restartService": "Der Dienst konnte nicht neu gestartet werden",

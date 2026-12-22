@@ -462,7 +462,8 @@
     "valueCount_one": "{{count}} valeur",
     "valueCount_other": "{{count}} valeurs",
     "notExact": "Lecture inexacte",
-    "notExactReason": "Cette valeur n'a pas pu être lue exactement et ne peut donc pas être modifiée ici. L'enregistrer la changerait."
+    "notExactReason": "Cette valeur n'a pas pu être lue exactement et ne peut donc pas être modifiée ici. L'enregistrer la changerait.",
+    "lineBreaksReason": "Cette valeur contient des sauts de ligne ou des lignes vides que cette fenêtre ne peut pas conserver ; elle n’est donc pas modifiable ici. L’enregistrer la changerait."
   },
   "remoteDeviceLauncherPage": {
     "action": "Action",
@@ -571,6 +572,7 @@
       "processDetails": "Impossible d'obtenir les détails du processus",
       "queryEvents": "Impossible d’interroger les événements",
       "registryKeys": "Impossible de charger les clés du registre",
+      "registryUnverified": "L’appareil n’a pas confirmé à temps ; la modification a peut-être été effectuée. Vérifiez la liste avant de réessayer.",
       "registryValueChanged": "La valeur sur l'appareil a changé depuis que vous l'avez ouverte. Rien n'a été enregistré. Actualisez et modifiez-la de nouveau.",
       "registryValues": "Impossible de charger les valeurs du registre",
       "restartService": "Impossible de relancer le service",

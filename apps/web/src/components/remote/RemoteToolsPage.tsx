@@ -15,7 +15,7 @@ import {
 import * as Sentry from '@sentry/astro';
 import { fetchWithAuth, handleSessionExpired } from '@/stores/auth';
 import { extractApiError } from '@/lib/apiError';
-import { runAction } from '@/lib/runAction';
+import { ActionError, runAction } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { useHashTab } from '@/lib/useHashState';
 import { useEventStream } from '@/hooks/useEventStream';
@@ -25,6 +25,7 @@ import ProcessManager, { type Process } from './ProcessManager';
 import ServicesManager, { type WindowsService, type ServiceStatus, type StartupType, isAgentService } from './ServicesManager';
 import EventViewer, { type EventFilter, type EventPage, type EventLog, type EventLogEntry, type EventLevel } from './EventViewer';
 import ScheduledTasks, { type ScheduledTask, type TaskDetails, type TaskHistory, type TaskStatus } from './ScheduledTasks';
+import { UnverifiedOperationError } from './fileOperations';
 import RegistryEditor, { type RegistryExpectedValue } from './RegistryEditor';
 import RemoteTerminal from './RemoteTerminal';
 import FileManager from './FileManager';
@@ -341,6 +342,27 @@ const mapTaskHistoryEntry = (entry: ApiTaskHistory): TaskHistory => ({
   message: entry.message ?? '',
   ...(entry.resultCode === undefined ? {} : { resultCode: Number(entry.resultCode) })
 });
+
+// A registry edit asks the device twice, 30 seconds each at most. A request that
+// gave up earlier would call a value unwritten that the device then writes.
+const REGISTRY_WRITE_TIMEOUT_MS = 75_000;
+
+const registryWriteSignal = () => AbortSignal.timeout(REGISTRY_WRITE_TIMEOUT_MS);
+
+/** Nobody can say whether the device made the change: no answer, or an answer that says so. */
+const isUnverifiedWrite = (status: number, body: unknown) =>
+  status === 0 || (body as { unverified?: unknown } | null | undefined)?.unverified === true;
+
+/** Turns an outcome nobody knows into `UnverifiedOperationError`, so that it is never told as a plain failure. */
+async function registryWrite(unverified: string, write: () => Promise<unknown>): Promise<void> {
+  try {
+    await write();
+  } catch (err) {
+    if (!(err instanceof ActionError) || !isUnverifiedWrite(err.status, err.body)) throw err;
+    showToast({ type: 'error', message: unverified });
+    throw new UnverifiedOperationError(unverified);
+  }
+}
 
 export default function RemoteToolsPage({
   deviceId,
@@ -929,48 +951,56 @@ export default function RemoteToolsPage({
   }, [deviceId]);
 
   const handleSetRegistryValue = useCallback(async (hive: string, path: string, name: string, type: string, data: unknown, expected?: RegistryExpectedValue) => {
-    await runAction({
+    await registryWrite(t('remoteToolsPage.errors.registryUnverified'), () => runAction({
       request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/registry/value`, {
         method: 'PUT',
+        signal: registryWriteSignal(),
         body: JSON.stringify({ hive, path, name, type, data, expected })
       }),
       errorFallback: t('remoteToolsPage.errors.setRegistryValue'),
-      friendly: (code) => code === 'registry_value_changed' ? t('remoteToolsPage.errors.registryValueChanged') : undefined,
+      suppressErrorToast: (status, _code, body) => isUnverifiedWrite(status, body),
       onUnauthorized: handleSessionExpired,
-    });
+      friendly: (code) => code === 'registry_value_changed' ? t('remoteToolsPage.errors.registryValueChanged') : undefined,
+    }));
   }, [deviceId]);
 
   const handleDeleteRegistryValue = useCallback(async (hive: string, path: string, name: string) => {
     const params = new URLSearchParams({ hive, path, name });
-    await runAction({
+    await registryWrite(t('remoteToolsPage.errors.registryUnverified'), () => runAction({
       request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/registry/value?${params}`, {
-        method: 'DELETE'
+        method: 'DELETE',
+        signal: registryWriteSignal(),
       }),
       errorFallback: t('remoteToolsPage.errors.deleteRegistryValue'),
+      suppressErrorToast: (status, _code, body) => isUnverifiedWrite(status, body),
       onUnauthorized: handleSessionExpired,
-    });
+    }));
   }, [deviceId]);
 
   const handleCreateRegistryKey = useCallback(async (hive: string, path: string) => {
-    await runAction({
+    await registryWrite(t('remoteToolsPage.errors.registryUnverified'), () => runAction({
       request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/registry/key`, {
         method: 'POST',
+        signal: registryWriteSignal(),
         body: JSON.stringify({ hive, path })
       }),
       errorFallback: t('remoteToolsPage.errors.createRegistryKey'),
+      suppressErrorToast: (status, _code, body) => isUnverifiedWrite(status, body),
       onUnauthorized: handleSessionExpired,
-    });
+    }));
   }, [deviceId]);
 
   const handleDeleteRegistryKey = useCallback(async (hive: string, path: string) => {
     const params = new URLSearchParams({ hive, path });
-    await runAction({
+    await registryWrite(t('remoteToolsPage.errors.registryUnverified'), () => runAction({
       request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/registry/key?${params}`, {
-        method: 'DELETE'
+        method: 'DELETE',
+        signal: registryWriteSignal(),
       }),
       errorFallback: t('remoteToolsPage.errors.deleteRegistryKey'),
+      suppressErrorToast: (status, _code, body) => isUnverifiedWrite(status, body),
       onUnauthorized: handleSessionExpired,
-    });
+    }));
   }, [deviceId]);
 
   // Load data on tab change

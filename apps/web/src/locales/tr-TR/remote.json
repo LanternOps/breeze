@@ -462,7 +462,8 @@
     "valueCount_one": "{{count}} değeri",
     "valueCount_other": "{{count}} değerleri",
     "notExact": "Tam olarak okunamadı",
-    "notExactReason": "Bu değer tam olarak okunamadı, bu yüzden burada düzenlenemez. Kaydedilmesi değeri değiştirir."
+    "notExactReason": "Bu değer tam olarak okunamadı, bu yüzden burada düzenlenemez. Kaydedilmesi değeri değiştirir.",
+    "lineBreaksReason": "Bu değer, bu iletişim kutusunun koruyamadığı satır sonları veya boş satırlar içeriyor; bu yüzden burada düzenlenemez. Kaydetmek değeri değiştirir."
   },
   "remoteDeviceLauncherPage": {
     "action": "Eylem",
@@ -571,6 +572,7 @@
       "processDetails": "İşlem ayrıntıları alınamadı",
       "queryEvents": "Etkinlikler sorgulanamadı",
       "registryKeys": "Kayıt defteri anahtarları yüklenemedi",
+      "registryUnverified": "Cihaz zamanında onay vermedi, bu nedenle değişiklik yapılmış olabilir. Yeniden denemeden önce listeyi kontrol edin.",
       "registryValueChanged": "Cihazdaki değer siz açtıktan sonra değişti. Hiçbir şey kaydedilmedi. Yenileyip tekrar düzenleyin.",
       "registryValues": "Kayıt defteri değerleri yüklenemedi",
       "restartService": "Hizmet yeniden başlatılamadı",

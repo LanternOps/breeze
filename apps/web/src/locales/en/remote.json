@@ -462,7 +462,8 @@
     "valueCount_one": "{{count}} value",
     "valueCount_other": "{{count}} values",
     "notExact": "Not read exactly",
-    "notExactReason": "This value could not be read exactly, so it cannot be edited here. Saving it would change it."
+    "notExactReason": "This value could not be read exactly, so it cannot be edited here. Saving it would change it.",
+    "lineBreaksReason": "This value holds line breaks or empty lines that this dialog cannot keep, so it cannot be edited here. Saving it would change it."
   },
   "remoteDeviceLauncherPage": {
     "action": "Action",
@@ -571,6 +572,7 @@
       "processDetails": "Failed to get process details",
       "queryEvents": "Failed to query events",
       "registryKeys": "Failed to load registry keys",
+      "registryUnverified": "The device did not confirm in time, so the change may have been made. Check the list before you try again.",
       "registryValueChanged": "The value on the device has changed since you opened it. Nothing was saved. Refresh and edit it again.",
       "registryValues": "Failed to load registry values",
       "restartService": "Failed to restart service",

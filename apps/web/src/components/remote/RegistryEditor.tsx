@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   FolderClosed,
   FolderOpen,
@@ -25,6 +25,7 @@ import { cn, paddingLeftPxClass } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { UnverifiedOperationError } from './fileOperations';
 import { formatRegistryNumber, parseRegistryNumber, registryNumberBits } from './registryNumbers';
 
 // ============================================================================
@@ -126,6 +127,19 @@ function numberOf(value: RegistryValue): bigint | null {
 function wasReadExactly(value: RegistryValue): boolean {
   if (value.exact === false || !(value.type in VALUE_TYPE_CONFIG)) return false;
   return (value.type !== 'REG_QWORD' && value.type !== 'REG_DWORD') || numberOf(value) !== null;
+}
+
+/** The one kind of line break a text uses ('' for none), or null when it mixes them. */
+function lineBreakOf(text: string): string | null {
+  const kinds = new Set(text.match(/\r\n|\r|\n/g) ?? []);
+  return kinds.size > 1 ? null : [...kinds][0] ?? '';
+}
+
+/** False when the dialog would lose part of the value: mixed line breaks, or lines within an entry. */
+function fitsTheDialog(value: RegistryValue): boolean {
+  if (value.type === 'REG_SZ' || value.type === 'REG_EXPAND_SZ') return lineBreakOf(String(value.data)) !== null;
+  if (value.type === 'REG_MULTI_SZ') return (value.data as string[]).every((entry) => entry !== '' && !/[\r\n]/.test(entry));
+  return true;
 }
 
 function formatValueData(value: RegistryValue): string {
@@ -272,6 +286,8 @@ function ValueEditorModal({ isOpen, isNew, value, onClose, onSave }: ValueEditor
   const [isHex, setIsHex] = useState(true);
   const [binaryValue, setBinaryValue] = useState('');
   const [multiValue, setMultiValue] = useState('');
+  // A text field changes every line break to \n. Saving puts the kind back that was read.
+  const lineBreak = value && (value.type === 'REG_SZ' || value.type === 'REG_EXPAND_SZ') ? lineBreakOf(String(value.data)) : '';
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -280,7 +296,7 @@ function ValueEditorModal({ isOpen, isNew, value, onClose, onSave }: ValueEditor
       setType(value.type);
 
       if (value.type === 'REG_SZ' || value.type === 'REG_EXPAND_SZ') {
-        setStringValue(String(value.data));
+        setStringValue(String(value.data).replace(/\r\n|\r/g, '\n'));
       } else if (value.type === 'REG_DWORD' || value.type === 'REG_QWORD') {
         // The dialog opens only for a value that was read exactly (`wasReadExactly`).
         setNumberValue(numberOf(value)?.toString(isHex ? 16 : 10) ?? '');
@@ -311,7 +327,7 @@ function ValueEditorModal({ isOpen, isNew, value, onClose, onSave }: ValueEditor
       switch (type) {
         case 'REG_SZ':
         case 'REG_EXPAND_SZ':
-          data = stringValue;
+          data = lineBreak ? stringValue.replace(/\n/g, lineBreak) : stringValue;
           break;
         case 'REG_DWORD':
         case 'REG_QWORD': {
@@ -350,6 +366,8 @@ function ValueEditorModal({ isOpen, isNew, value, onClose, onSave }: ValueEditor
   };
 
   if (!isOpen) return null;
+
+  const StringField = lineBreak ? 'textarea' : 'input';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
@@ -406,10 +424,12 @@ function ValueEditorModal({ isOpen, isNew, value, onClose, onSave }: ValueEditor
             <label className="text-sm font-medium">{t('registryEditor.valueData')}</label>
 
             {(type === 'REG_SZ' || type === 'REG_EXPAND_SZ') && (
-              <input
-                type="text"
+              // One line, unless the value has more: Enter must not add a break unseen.
+              <StringField
+                {...(lineBreak ? { rows: 5 } : { type: 'text' })}
+                data-testid="registry-string-input"
                 value={stringValue}
-                onChange={(e) => setStringValue(e.target.value)}
+                onChange={(e: { target: { value: string } }) => setStringValue(e.target.value)}
                 className="w-full px-3 py-2 border rounded-md bg-background focus:outline-hidden focus:ring-2 focus:ring-primary/50"
                 placeholder={t('registryEditor.enterStringValue')}
               />
@@ -672,6 +692,8 @@ export default function RegistryEditor({
   const [loading, setLoading] = useState(false);
   const [loadingPath, setLoadingPath] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [keysError, setKeysError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<'name' | 'type' | 'data'>('name');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
@@ -722,7 +744,7 @@ export default function RegistryEditor({
   }, [values, searchQuery, sortBy, sortOrder]);
 
   // Load keys for a path
-  const loadKeys = useCallback(async (hive: string, path: string): Promise<RegistryKey[]> => {
+  const loadKeys = useCallback(async (hive: string, path: string): Promise<RegistryKey[] | null> => {
     const cacheKey = path ? hive + '\\' + path : hive;
     if (keyCache[cacheKey]) {
       return keyCache[cacheKey];
@@ -735,40 +757,46 @@ export default function RegistryEditor({
       }
       const keys = await onGetKeys(hive, path);
       setKeyCache(prev => ({ ...prev, [cacheKey]: keys }));
-      setLoadError(null);
+      setKeysError(null);
       return keys;
     } catch (error) {
       const message = error instanceof Error ? error.message : t('registryEditor.errors.loadKeys');
-      setLoadError(t('registryEditor.errors.loadKeysDetail', { message }));
+      setKeysError(t('registryEditor.errors.loadKeysDetail', { message }));
       console.error('Failed to load registry keys:', error);
-      return [];
+      return null;
     } finally {
-      setLoadingPath(null);
+      setLoadingPath(prev => (prev === cacheKey ? null : prev));
     }
   }, [keyCache, onGetKeys, t]);
 
-  // Load values for current path
+  // Load values for current path. Only the newest question counts: an edit or a
+  // delete goes to the open key, so another key's values must never show there.
+  const valuesSeq = useRef(0);
   const loadValues = useCallback(async () => {
+    const seq = ++valuesSeq.current;
     setLoading(true);
     try {
       if (!onGetValues) {
         throw new Error(stableT('registryEditor.errors.valueProvider'));
       }
       const vals = await onGetValues(currentHive, currentPath);
+      if (seq !== valuesSeq.current) return;
       setValues(vals);
       setLoadError(null);
     } catch (error) {
+      if (seq !== valuesSeq.current) return;
       const message = error instanceof Error ? error.message : stableT('registryEditor.errors.loadValues');
       setLoadError(stableT('registryEditor.errors.loadValuesDetail', { message }));
       console.error('Failed to load values:', error);
       setValues([]);
     } finally {
-      setLoading(false);
+      if (seq === valuesSeq.current) setLoading(false);
     }
   }, [currentHive, currentPath, onGetValues, stableT]);
 
   // Load values when path changes
   useEffect(() => {
+    setActionError(null);
     loadValues();
     onNavigate?.(currentHive, currentPath);
   }, [currentHive, currentPath, loadValues, onNavigate]);
@@ -800,7 +828,8 @@ export default function RegistryEditor({
       const parts = path.split('\\');
       const hive = parts[0];
       const keyPath = parts.slice(1).join('\\');
-      await loadKeys(hive, keyPath);
+      // A list that could not be read stays closed: open, it would look empty.
+      if (await loadKeys(hive, keyPath) === null) return;
       setExpandedKeys(prev => new Set([...prev, path]));
     }
   }, [expandedKeys, loadKeys]);
@@ -831,9 +860,22 @@ export default function RegistryEditor({
     }
   };
 
+  // Says what went wrong. True when the change may have been made all the same:
+  // the caller then closes its dialog and reads the key again.
+  const actionFailed = (error: unknown, detail: string): boolean => {
+    const unverified = error instanceof UnverifiedOperationError;
+    setActionError(unverified ? error.message : detail);
+    return unverified;
+  };
+  const forgetKeys = (path: string) => setKeyCache(prev => {
+    const next = { ...prev };
+    delete next[path ? currentHive + '\\' + path : currentHive];
+    return next;
+  });
+
   // Value operations
   const handleEditValue = (value: RegistryValue) => {
-    if (!wasReadExactly(value)) return;
+    if (!wasReadExactly(value) || !fitsTheDialog(value)) return;
     setEditingValue(value);
     setIsNewValue(false);
     setShowValueEditor(true);
@@ -853,13 +895,16 @@ export default function RegistryEditor({
           : undefined;
         await onSetValue(currentHive, currentPath, name, type, data, expected);
       }
-      setLoadError(null);
+      setActionError(null);
       setShowValueEditor(false);
       loadValues();
     } catch (error) {
       const message = error instanceof Error ? error.message : t('registryEditor.errors.saveValue');
-      setLoadError(t('registryEditor.errors.saveValueDetail', { message }));
       console.error('Failed to save value:', error);
+      if (actionFailed(error, t('registryEditor.errors.saveValueDetail', { message }))) {
+        setShowValueEditor(false);
+        void loadValues();
+      }
     }
   };
 
@@ -869,13 +914,16 @@ export default function RegistryEditor({
       if (onDeleteValue) {
         await onDeleteValue(currentHive, currentPath, deleteTarget.name);
       }
-      setLoadError(null);
+      setActionError(null);
       setDeleteTarget(null);
       loadValues();
     } catch (error) {
       const message = error instanceof Error ? error.message : t('registryEditor.errors.deleteValue');
-      setLoadError(t('registryEditor.errors.deleteValueDetail', { message }));
       console.error('Failed to delete value:', error);
+      if (actionFailed(error, t('registryEditor.errors.deleteValueDetail', { message }))) {
+        setDeleteTarget(null);
+        void loadValues();
+      }
     }
   };
 
@@ -886,7 +934,7 @@ export default function RegistryEditor({
       if (onCreateKey) {
         await onCreateKey(currentHive, newPath);
       }
-      setLoadError(null);
+      setActionError(null);
       setShowCreateKey(false);
       // Clear cache to refresh
       const cacheKey = currentPath ? currentHive + '\\' + currentPath : currentHive;
@@ -899,8 +947,12 @@ export default function RegistryEditor({
       setExpandedKeys(prev => new Set([...prev, fullPath]));
     } catch (error) {
       const message = error instanceof Error ? error.message : t('registryEditor.errors.createKey');
-      setLoadError(t('registryEditor.errors.createKeyDetail', { message }));
       console.error('Failed to create key:', error);
+      if (actionFailed(error, t('registryEditor.errors.createKeyDetail', { message }))) {
+        setShowCreateKey(false);
+        forgetKeys(currentPath);
+        void loadKeys(currentHive, currentPath);
+      }
     }
   };
 
@@ -910,7 +962,7 @@ export default function RegistryEditor({
       if (onDeleteKey) {
         await onDeleteKey(currentHive, currentPath);
       }
-      setLoadError(null);
+      setActionError(null);
       setDeleteTarget(null);
       // Navigate to parent
       const parentPath = currentPath.split('\\').slice(0, -1).join('\\');
@@ -923,8 +975,12 @@ export default function RegistryEditor({
       setCurrentPath(parentPath);
     } catch (error) {
       const message = error instanceof Error ? error.message : t('registryEditor.errors.deleteKey');
-      setLoadError(t('registryEditor.errors.deleteKeyDetail', { message }));
       console.error('Failed to delete key:', error);
+      if (actionFailed(error, t('registryEditor.errors.deleteKeyDetail', { message }))) {
+        setDeleteTarget(null);
+        forgetKeys(currentPath.split('\\').slice(0, -1).join('\\'));
+        void loadValues();
+      }
     }
   };
 
@@ -1055,6 +1111,17 @@ export default function RegistryEditor({
             </div>
           </div>
 
+          {[actionError, keysError].map((message, index) => message && (
+            <div
+              key={index === 0 ? 'action' : 'keys'}
+              role="alert"
+              data-testid={index === 0 ? 'registry-action-error' : 'registry-keys-error'}
+              className="mx-4 mt-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+            >
+              {message}
+            </div>
+          ))}
+
           {loadError && (
             <div className="mx-4 mt-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
               <div className="flex items-center justify-between gap-3">
@@ -1115,7 +1182,7 @@ export default function RegistryEditor({
                       <Loader2 className="h-6 w-6 animate-spin mx-auto text-muted-foreground" />
                     </td>
                   </tr>
-                ) : filteredValues.length === 0 ? (
+                ) : loadError ? null : filteredValues.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="px-4 py-8 text-center text-sm text-muted-foreground">
                       {searchQuery ? t('registryEditor.noMatchingValues') : t('registryEditor.noValues')}
@@ -1126,6 +1193,8 @@ export default function RegistryEditor({
                     // A type outside the table (REG_NONE, REG_LINK) is listed, not edited.
                     const typeConfig = VALUE_TYPE_CONFIG[value.type] ?? { icon: Binary, color: 'text-muted-foreground' };
                     const exact = wasReadExactly(value);
+                    const reason = !exact ? t('registryEditor.notExactReason')
+                      : fitsTheDialog(value) ? null : t('registryEditor.lineBreaksReason');
                     const TypeIcon = typeConfig.icon;
 
                     return (
@@ -1166,9 +1235,9 @@ export default function RegistryEditor({
                               type="button"
                               onClick={() => handleEditValue(value)}
                               // Not `disabled`, which would hide the reason from the keyboard.
-                              aria-disabled={!exact || undefined}
+                              aria-disabled={reason !== null || undefined}
                               className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-                              title={exact ? t('common:actions.edit') : t('registryEditor.notExactReason')}
+                              title={reason ?? t('common:actions.edit')}
                             >
                               <Edit3 className="h-3.5 w-3.5" />
                             </button>
