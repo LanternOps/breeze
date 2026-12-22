@@ -2982,6 +2982,13 @@
     "notEnabled": {
       "title": "Automatic payments aren't enabled for your account",
       "hint": "Automatic payments haven't been turned on yet. Ask your Breeze administrator to enable them, then come back to request enrollment from your clients."
+    },
+    "listUnread": "The list could not be read.",
+    "listStale": "The list could not be read again. The statuses below may be old.",
+    "sendNowConfirm": {
+      "title": "Send the requests now?",
+      "message_one": "{{count}} client gets an email that asks for automatic payment:",
+      "message_other": "{{count}} clients get an email that asks for automatic payment:"
     }
   },
   "reminders": {

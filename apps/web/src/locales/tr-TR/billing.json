@@ -2982,6 +2982,13 @@
     "notEnabled": {
       "title": "Hesabınız için otomatik ödemeler etkin değil",
       "hint": "Otomatik ödemeler henüz açılmadı. Breeze yöneticinizden etkinleştirmesini isteyin, ardından müşterilerinizden kayıt talep etmek için geri dönün."
+    },
+    "listUnread": "Liste okunamadı.",
+    "listStale": "Liste yeniden okunamadı. Aşağıdaki durumlar eski olabilir.",
+    "sendNowConfirm": {
+      "title": "İstekler şimdi gönderilsin mi?",
+      "message_one": "{{count}} müşteri, otomatik ödeme isteyen bir e-posta alacak:",
+      "message_other": "{{count}} müşteri, otomatik ödeme isteyen bir e-posta alacak:"
     }
   },
   "reminders": {

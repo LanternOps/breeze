@@ -2982,6 +2982,13 @@
     "notEnabled": {
       "title": "Os pagamentos automáticos não estão ativados para sua conta",
       "hint": "Os pagamentos automáticos ainda não foram ativados. Peça ao administrador do Breeze para ativá-los e depois volte para solicitar a adesão dos seus clientes."
+    },
+    "listUnread": "Não foi possível ler a lista.",
+    "listStale": "Não foi possível ler a lista novamente. Os status abaixo podem estar desatualizados.",
+    "sendNowConfirm": {
+      "title": "Enviar as solicitações agora?",
+      "message_one": "{{count}} cliente receberá um e-mail que solicita o pagamento automático:",
+      "message_other": "{{count}} clientes receberão um e-mail que solicita o pagamento automático:"
     }
   },
   "reminders": {

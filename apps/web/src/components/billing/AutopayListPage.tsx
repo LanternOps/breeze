@@ -1,9 +1,11 @@
 import { autopayReasonKey } from './autopayReason';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { handleActionError } from '../../lib/runAction';
 import { readAutopay, AutopayNotEnabledError, mutateAutopay, methodLabel, skippedAutopayReason, type AutopayRow } from './autopayClient';
 import { autopayButton } from './autopayUi';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import ReadFailed from '../shared/ReadFailed';
 import { PageHeader } from '../shared/PageHeader';
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
 import { EntityLink } from '@/components/shared/EntityLink';
@@ -13,15 +15,28 @@ export default function AutopayListPage() {
   const [rows, setRows] = useState<AutopayRow[]>([]); const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false); const [notEnabled, setNotEnabled] = useState(false); const [selected, setSelected] = useState<string[]>([]);
   const [dismissed, setDismissed] = useState(false); const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ requested: string[]; skipped: { orgId: string; reason: string }[] } | null>(null);
+  // Names are kept with the result: the list read afterwards may be old, or no longer hold a skipped client.
+  const [result, setResult] = useState<{ requested: number; skipped: { orgId: string; name: string; reason: string }[] } | null>(null);
+  // The clients the "Send now" confirmation names; exactly these are asked.
+  const [confirming, setConfirming] = useState<AutopayRow[] | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  // Once the list was read, a failed later read only makes it old; it never takes the page away.
+  const listed = useRef(false); const [stale, setStale] = useState(false);
   const load = useCallback(async () => {
-    try { const response = await readAutopay<{ data: AutopayRow[] }>('/billing/autopay'); setRows(response.data); setError(false); setNotEnabled(false); }
-    catch (e) { if (e instanceof AutopayNotEnabledError) { setNotEnabled(true); setError(false); } else setError(true); } finally { setLoading(false); }
+    try { const response = await readAutopay<{ data: AutopayRow[] }>('/billing/autopay'); 
+      if (!Array.isArray(response?.data)) throw new Error('malformed autopay list');
+      listed.current = true; setRows(response.data); setError(false); setStale(false); setNotEnabled(false); }
+    catch (e) { if (e instanceof AutopayNotEnabledError) { setNotEnabled(true); setError(false); } else if (listed.current) setStale(true); else setError(true); } finally { setLoading(false); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  async function retry() { setRetrying(true); try { await load(); } finally { setRetrying(false); } }
   async function send(ids: string[]) {
     if (busy || !ids.length) return; setBusy(true);
-    try { setResult(await mutateAutopay('/billing/autopay/requests', { orgIds: ids })); setSelected([]); await load(); }
+    try {
+      const sent: { requested: string[]; skipped: { orgId: string; reason: string }[] } = await mutateAutopay('/billing/autopay/requests', { orgIds: ids });
+      setResult({ requested: sent.requested.length, skipped: sent.skipped.map(item => ({ ...item, name: rows.find(row => row.orgId === item.orgId)?.orgName ?? item.orgId })) });
+      setSelected([]); await load();
+    }
     catch (e) { handleActionError(e, t('autopay.error')); } finally { setBusy(false); }
   }
   if (loading) return <p>{t('autopay.loading')}</p>;
@@ -29,7 +44,7 @@ export default function AutopayListPage() {
     <PageHeader title={t('autopay.title')} headingTestId="autopay-heading" />
     <p className="text-sm font-medium">{t('autopay.notEnabled.title')}</p>
     <p className="text-sm text-muted-foreground">{t('autopay.notEnabled.hint')}</p></div>;
-  if (error) return <p data-testid="autopay-list-error" role="alert">{t('autopay.error')}</p>;
+  if (error) return <ReadFailed variant="box" testId="autopay-list-error" message={t('autopay.listUnread')} onRetry={() => void retry()} retrying={retrying} />;
   const unasked = rows.filter(row => row.status === 'not_requested');
   // Desktop row and phone card render the same facts and actions; card test ids carry "autopay-card-".
   const id = (variant: Variant, base: string) => variant === 'card' ? base.replace(/^autopay-/, 'autopay-card-') : base;
@@ -64,11 +79,18 @@ export default function AutopayListPage() {
     {!dismissed && unasked.length > 0 && <aside data-testid="autopay-unasked" className="flex flex-col gap-3 rounded-lg border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
       <p className="text-sm">{t('autopay.unasked', { count: unasked.length })}</p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" data-testid="autopay-send-now" className={autopayButton.primary} disabled={busy} onClick={() => void send(unasked.map(row => row.orgId))}>{t('autopay.sendNow')}</button>
+        <button type="button" data-testid="autopay-send-now" className={autopayButton.primary} disabled={busy} onClick={() => setConfirming(unasked)}>{t('autopay.sendNow')}</button>
         <button type="button" data-testid="autopay-dismiss" className={autopayButton.secondary} onClick={() => setDismissed(true)}>{t('autopay.dismiss')}</button>
       </div></aside>}
-    {result && <section data-testid="autopay-bulk-result" role={result.skipped.length?'alert':'status'} className={`space-y-1 text-sm ${result.skipped.length?'text-amber-800 dark:text-amber-200':''}`}><p>{t('autopay.requestedCount', { count: result.requested.length })}</p>
-      {result.skipped.map(item => <p key={item.orgId}>{rows.find(row => row.orgId === item.orgId)?.orgName ?? item.orgId}: {skippedAutopayReason(item.reason)}</p>)}</section>}
+    {result && <section data-testid="autopay-bulk-result" role={result.skipped.length?'alert':'status'} className={`space-y-1 text-sm ${result.skipped.length?'text-amber-800 dark:text-amber-200':''}`}><p>{t('autopay.requestedCount', { count: result.requested })}</p>
+      {result.skipped.map(item => <p key={item.orgId}>{item.name}: {skippedAutopayReason(item.reason)}</p>)}</section>}
+    {stale && <ReadFailed variant="warning" testId="autopay-list-stale" message={t('autopay.listStale')} onRetry={() => void retry()} retrying={retrying} />}
+    <ConfirmDialog open={confirming !== null} onClose={() => setConfirming(null)}
+      onConfirm={() => { const ids = (confirming ?? []).map(row => row.orgId); setConfirming(null); void send(ids); }}
+      variant="warning" title={t('autopay.sendNowConfirm.title')} message={t('autopay.sendNowConfirm.message', { count: confirming?.length ?? 0 })}
+      confirmLabel={t('autopay.sendNow')} confirmTestId="autopay-send-now-confirm" dialogTestId="autopay-send-now-dialog">
+      <ul className="max-h-60 list-disc space-y-1 overflow-y-auto pl-5 text-sm" tabIndex={0} aria-label={t('autopay.client')}>{(confirming ?? []).map(row => <li key={row.orgId}>{row.orgName}</li>)}</ul>
+    </ConfirmDialog>
     {rows.length === 0 ? <p data-testid="autopay-empty" className="text-sm text-muted-foreground">{t('autopay.empty')}</p> : <ResponsiveTable
       table={<table data-testid="autopay-table" className="min-w-full divide-y text-sm">
         <thead className="bg-muted/40"><tr><th className={th}>{t('autopay.select')}</th><th className={th}>{t('autopay.client')}</th><th className={th}>{t('autopay.statusLabel')}</th>
