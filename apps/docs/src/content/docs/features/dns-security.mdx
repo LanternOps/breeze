@@ -195,6 +195,8 @@ How each provider handles it:
 
 When no active integration in scope stores allowed traffic, `GET /dns-security/stats` returns `"allowedTraffic": "none"` with `allowedQueries` and `blockedRate` set to `null`, and the Overview tab shows **Not stored** instead of a zero. When only some integrations store it, the response says `"some"` and the counts are partial. The `get_dns_security` AI tool reports the same field with a short note.
 
+If the Overview tab cannot load the query counts or the top blocked domains, it names the part that failed, offers **Retry** and shows a dash for each number it could not read.
+
 The coverage follows the integrations' current setting, not the history of the rows in the window. After you turn **Store allowed traffic** off, allowed rows that are still stored no longer appear in the totals, which show **Not stored**. After you turn it on, the allowed count covers only the time since then.
 
 #### Removing allowed queries stored before this change
@@ -238,8 +240,6 @@ The job deletes in batches, and each batch commits on its own, so it never holds
 <Aside type="note">
   Before this job existed, events were pruned only during a successful sync and only when `retentionDays` was set, and daily statistics were never pruned. The first nightly run after upgrading starts removing everything older than the window.
 </Aside>
-
-If the Overview tab cannot load the query counts or the top blocked domains, it names the part that failed, offers **Retry** and shows a dash for each number it could not read.
 
 ### Deleting an Integration
 
