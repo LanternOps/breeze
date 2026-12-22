@@ -450,6 +450,26 @@ POST /api/v1/orgs/sites
 
 Only `orgId` and `name` are required. `timezone`, `address`, `contact`, and `settings` are all optional and can be filled in or changed later via `PATCH`; the minimal valid payload is just `{ "orgId": "...", "name": "..." }`. Returns the created site object with a `201` status. If `timezone` is omitted, it defaults to `UTC`.
 
+### Policies on a site
+
+The **Policies** tab of a site's record shows two lists of configuration policies:
+
+- **Assigned at this site** -- the policies assigned to the site itself. With `devices:write` you can assign and remove them here.
+- **Also applies here** -- the active policies that reach the site from the partner, the organisation and device groups. This list is read-only.
+
+For each policy, **Also applies here** shows:
+
+| Column | Meaning |
+|---|---|
+| **Configuration policy** | The policy's name, with a link to the policy. |
+| **Level** | **All organizations** (assigned at the partner), **Organization**, or **Device group** with the group's name. A group you cannot open is shown as **Device group** without a name. |
+| **Devices here** | How many of the site's devices the assignment covers: **All 40**, or **3 of 40** for a device group or an assignment limited to operating systems or device roles. The limit is named under the count, for example **Windows only**. The count opens the site's **Devices** tab on those devices. |
+| **Features** | The features the policy carries. |
+
+A policy assigned to the partner or the organisation is listed even when it covers none of the site's devices. A policy assigned to a device group is listed when at least one of the group's devices is at the site. Only devices with an agent are counted, and removed devices are left out.
+
+For most features the closest level wins, so a policy on this list can be overridden by one assigned at the site, to a device group or to a device. Open a device to see what is in effect on it, including policies assigned to that device alone.
+
 ### Site location
 
 A site can carry a map location -- a pinned coordinate and an optional geofence radius -- used by location-based time suggestions. Only the **site's own coordinate** is stored. A technician's position is never recorded.
@@ -657,6 +677,7 @@ These endpoints allow partner-scoped users to view and update their own partner 
 | `GET` | `/orgs/sites` | `organization`, `partner`, `system` | List sites. Supports `orgId` (or `organizationId`) filter plus `page` and `limit` query params. Without a filter, returns sites from all accessible organisations. |
 | `POST` | `/orgs/sites` | `organization`, `partner`, `system` | Create a new site. `orgId` is required. `timezone` defaults to `UTC` if omitted. |
 | `GET` | `/orgs/sites/:id` | `organization`, `partner`, `system` | Get a site by ID. Access is checked against the site's parent organisation. |
+| `GET` | `/orgs/sites/:id/applied-policies` | `organization`, `partner`, `system` | List the active configuration policies that reach the site from the partner, the organisation and device groups, each with its level, its features and the number of the site's devices it covers. Requires `sites:read` and `devices:read`. |
 | `PATCH` | `/orgs/sites/:id` | `organization`, `partner`, `system` | Update a site. `orgId` cannot be changed. Returns `400` if no fields provided. |
 | `DELETE` | `/orgs/sites/:id` | `organization`, `partner`, `system` | **Hard-delete** a site. The record is permanently removed. Returns `{ success: true }`. |
 
