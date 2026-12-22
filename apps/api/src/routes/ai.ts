@@ -43,7 +43,7 @@ import { exitPreStreamTiming, timePreStreamPhase, withPreStreamTiming } from '..
 import { registerAiAttachRoute } from './aiAttach';
 import { registerAiToolDiscoveryRoute } from './aiToolDiscovery';
 import { registerAiActionRequestsRoute } from './aiActionRequests';
-import { summarizeToolExecutions } from '../services/aiToolExecutionSummary';
+import { shownExecutionStatus, summarizeToolExecutions } from '../services/aiToolExecutionSummary';
 import { drainPendingRunResults } from '../services/workspace/chatRunBridge';
 import {
   checkBudgetDetailed,
@@ -2037,7 +2037,7 @@ aiRoutes.get(
     const siteCondition = topologySessionCondition(await resolveTopologySessionVisibility(auth));
     if (siteCondition) baseConditions.push(siteCondition);
     if (statusFilter.length > 0) {
-      baseConditions.push(inArray(aiToolExecutions.status, statusFilter.filter(isAiToolStatus)));
+      baseConditions.push(inArray(shownExecutionStatus, statusFilter.filter(isAiToolStatus)));
     }
     if (toolNameFilter) {
       baseConditions.push(eq(aiToolExecutions.toolName, toolNameFilter));
@@ -2055,7 +2055,7 @@ aiRoutes.get(
     const groups = await db
       .select({
         toolName: aiToolExecutions.toolName,
-        status: aiToolExecutions.status,
+        status: shownExecutionStatus,
         date: drizzleSql<string>`DATE(${aiToolExecutions.createdAt})::text`,
         count: count(),
         durationMsSum: drizzleSql<string | null>`SUM(${aiToolExecutions.durationMs})`,
@@ -2063,19 +2063,20 @@ aiRoutes.get(
       })
       .from(aiToolExecutions)
       .innerJoin(aiSessions, eq(aiToolExecutions.sessionId, aiSessions.id))
+      .leftJoin(actionIntents, eq(aiToolExecutions.intentId, actionIntents.id))
       .where(and(...baseConditions))
-      .groupBy(aiToolExecutions.toolName, aiToolExecutions.status, drizzleSql`DATE(${aiToolExecutions.createdAt})`);
+      .groupBy(aiToolExecutions.toolName, shownExecutionStatus, drizzleSql`DATE(${aiToolExecutions.createdAt})`);
 
     const { total, byStatus, byTool, timeSeries } = summarizeToolExecutions(groups);
 
-    // 2. Raw executions list (leftJoin: only reset-password rows have an
-    // intent with a revealable secret; everything else derives NULL state)
+    // 2. Raw executions list (only reset-password rows have an intent with a
+    // revealable secret; everything else derives NULL state)
     const executions = await db
       .select({
         id: aiToolExecutions.id,
         sessionId: aiToolExecutions.sessionId,
         toolName: aiToolExecutions.toolName,
-        status: aiToolExecutions.status,
+        status: shownExecutionStatus,
         toolInput: aiToolExecutions.toolInput,
         approvedBy: aiToolExecutions.approvedBy,
         approvedAt: aiToolExecutions.approvedAt,

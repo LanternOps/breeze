@@ -36,8 +36,8 @@
     "chooseOrganization": "These figures and lists are for one organization. Choose one to see what its AI did.",
     "newestOnly": "Showing the newest {{shown}}. Older ones in this period are not in the list; choose a shorter period or a status to narrow it.",
     "failedToLoadRequests": "The action requests could not be loaded",
-    "requestsScope": "This list holds tool calls made in a session and the action requests that Approvals shows you. Requests that only other people can see are not in this list.",
-    "openApprovals": "Open Approvals",
+    "requestsScope": "This list holds tool calls made in a session and the action requests that Action approvals shows you. Requests that only other people can see are not in this list.",
+    "openApprovals": "Open Action approvals",
     "openRequest": "Open request"
   },
   "aiRiskScriptProposalsPanel": {

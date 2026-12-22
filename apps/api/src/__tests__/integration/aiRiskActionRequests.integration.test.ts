@@ -86,7 +86,7 @@ describe('GET /ai/admin/action-requests (real DB)', () => {
     const other = await createUser({ partnerId: env.partner.id, orgId: env.organization.id });
     const mine = await insertRequest({ createdAt: hoursAgo(1) });
     const ownSupervised = await insertRequest({ approvalScope: 'supervised', createdAt: hoursAgo(2) });
-    // No row for this caller; a supervised request of someone else; one whose target was removed.
+    // No row for this caller; a supervised request of someone else.
     await insertRequest({}, other.id);
     await insertRequest({ approvalScope: 'supervised', requestedByUserId: other.id });
     const seen = ids(await list());
@@ -149,6 +149,47 @@ describe('GET /ai/admin/action-requests (real DB)', () => {
     await withExecution('refused');
     expect(ids(await list('&status=failed,rejected'))).toEqual([hiddenThere]);
     expect(ids(await list())).toEqual([]);
+  });
+
+  it('a tool call left waiting shows how its request ended, once, under every filter', async () => {
+    const [session] = await getTestDb().insert(aiSessions).values({ orgId: env.organization.id, userId: env.user.id, model: 'claude-sonnet-5-5' }).returning();
+    const settled = await insertRequest({ status: 'completed' });
+    const waiting = await insertRequest();
+    const [call, open] = await getTestDb().insert(aiToolExecutions).values([settled, waiting].map((intentId, i) => (
+      { sessionId: session!.id, toolName: 'restore_snapshot', toolInput: {}, status: 'pending' as const, intentId, createdAt: hoursAgo(i + 1) }
+    ))).returning();
+    const calls = async (status = '') => {
+      const res = await request(`/ai/admin/tool-executions?orgId=${env.organization.id}&needsApproval=true${status}`);
+      expect(res.status).toBe(200);
+      const body = await res.json() as { executions: Array<{ id: string; status: string }>; summary: { byStatus: object } };
+      return { rows: body.executions.map((e) => [e.id, e.status]), byStatus: body.summary.byStatus };
+    };
+    expect(await calls()).toEqual({ rows: [[call!.id, 'completed'], [open!.id, 'pending']], byStatus: { completed: 1, pending: 1 } });
+    expect((await calls('&status=pending')).rows).toEqual([[open!.id, 'pending']]);
+    expect((await calls('&status=approved,completed')).rows).toEqual([[call!.id, 'completed']]);
+    for (const query of ['', '&status=pending', '&status=approved,completed']) expect(ids(await list(query))).toEqual([]);
+  });
+
+  it('a caller who may no longer decide a request does not see it', async () => {
+    const id = await insertRequest();
+    const viewer = await setupTestEnvironment({ rolePermissions: PERMS.filter((p) => p.resource !== 'approvals') });
+    expect(ids(await list())).toEqual([id]);
+    env = viewer;
+    token = await createAccessToken({ sub: env.user.id, email: env.user.email, roleId: env.role.id, orgId: env.organization.id, partnerId: env.partner.id,
+      scope: 'organization', mfa: true, aep: 1, mep: 1, sid: randomUUID() });
+    await insertRequest();
+    expect(ids(await list())).toEqual([]);
+  });
+
+  it('a partner user reads the same rule for an organization of the partner, and must choose one', async () => {
+    env = await setupTestEnvironment({ scope: 'partner', rolePermissions: PERMS });
+    token = await createAccessToken({ sub: env.user.id, email: env.user.email, roleId: env.role.id, orgId: null, partnerId: env.partner.id,
+      scope: 'partner', mfa: true, aep: 1, mep: 1, sid: randomUUID() });
+    const other = await createUser({ partnerId: env.partner.id, orgId: env.organization.id });
+    const mine = await insertRequest();
+    await insertRequest({}, other.id);
+    expect(ids(await list())).toEqual([mine]);
+    expect(await (await request('/ai/admin/action-requests')).json()).toMatchObject({ data: [], organizationRequired: true });
   });
 
   it('says where the list was cut, also when the cut rows are not shown', async () => {

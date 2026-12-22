@@ -7,6 +7,7 @@ import { approvalRequests } from '../db/schema/approvals';
 import { requirePermission, requireScope } from '../middleware/auth';
 import { PERMISSIONS } from '../services/permissions';
 import { intentTerminalReason, isTerminalIntentStatus } from '../services/aiToolHandoff';
+import { shownExecutionStatus } from '../services/aiToolExecutionSummary';
 import { resolveTopologySessionVisibility, topologySessionCondition } from '../services/topology/aiSessionAccess';
 
 /**
@@ -19,12 +20,12 @@ import { resolveTopologySessionVisibility, topologySessionCondition } from '../s
  *
  * Access is the `/admin/tool-executions` contract plus the read rule of the
  * Approvals page: the caller holds an approval row for the request, and
- * `isIntentRowVisibleToUser` still admits them. So this list never shows a
- * request that Approvals would not, and it is not a list of every request of
- * the organization: the page says so.
+ * `isIntentRowVisibleToUser` still admits them. So it is not a list of every
+ * request of the organization: the page says so. It reaches further back than
+ * the newest settled ones that Approvals lists.
  *
  * A request whose execution `/admin/tool-executions` lists is left out: one
- * row per action. The arguments are not returned; Approvals shows them.
+ * row per action. The arguments are not returned.
  */
 
 const MAX_ROWS = 100;
@@ -89,7 +90,7 @@ export function registerAiActionRequestsRoute(routes: Hono): void {
           topologySessionCondition(await resolveTopologySessionVisibility(auth)),
           // With a status, only what that list shows for it. A platform refusal
           // is always among the denials, so it stands for its request.
-          executionStatuses.length > 0 ? inArray(aiToolExecutions.status, [...executionStatuses, 'refused']) : undefined,
+          executionStatuses.length > 0 ? inArray(shownExecutionStatus, [...executionStatuses, 'refused']) : undefined,
         ));
       const ownApprovalRow = db
         .select({ id: approvalRequests.id })

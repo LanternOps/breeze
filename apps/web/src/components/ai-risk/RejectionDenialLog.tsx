@@ -240,6 +240,7 @@ export function RejectionDenialLog({
                   </td>
                   <td className="px-4 py-2.5 font-mono text-xs text-muted-foreground">
                     {entry.source === "request" ? (
+                      // bare-hash-anchor-exempt: this page is never /approvals
                       <a
                         href={`/approvals#intent-${entry.id}`}
                         className="font-sans text-primary hover:underline"

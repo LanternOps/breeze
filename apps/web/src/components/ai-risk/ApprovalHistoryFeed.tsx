@@ -112,7 +112,7 @@ function StatusBadge({ status }: { status: string }) {
     </span>
   );
 }
-/** A request that no tool execution stands for. Approvals has its details. */
+/** A request that no tool execution stands for. */
 function RequestRow({ request }: { request: ActionRequest }) {
   const { t } = useTranslation("security");
   return (
@@ -125,6 +125,7 @@ function RequestRow({ request }: { request: ActionRequest }) {
       {request.errorMessage && <p className="mt-0.5 break-words text-xs text-red-600">{request.errorMessage}</p>}
       <div className="mt-0.5 flex items-center gap-3 text-xs text-muted-foreground">
         <span>{formatRelativeTime(new Date(request.createdAt))}</span>
+        {/* bare-hash-anchor-exempt: this page is never /approvals */}
         <a href={`/approvals#intent-${request.id}`} className="text-primary hover:underline">
           {t("aiRiskAiRiskDashboard.openRequest")}
         </a>

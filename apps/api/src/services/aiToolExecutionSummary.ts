@@ -1,3 +1,19 @@
+import { sql, type SQL } from 'drizzle-orm';
+import { aiToolExecutions } from '../db/schema/ai';
+import { actionIntents, type ActionIntentStatus } from '../db/schema/actionIntents';
+
+type ToolExecutionStatus = (typeof aiToolExecutions.$inferSelect)['status'];
+
+/**
+ * The status to show for a tool call. A chat that stops waiting leaves its row
+ * `pending`, and nothing updates it when the request is settled later: then the
+ * request says how it ended. The query must join `action_intents`.
+ */
+export const shownExecutionStatus: SQL<ToolExecutionStatus | ActionIntentStatus> = sql`CASE
+  WHEN ${aiToolExecutions.status} IN ('pending', 'approved') AND ${actionIntents.status} IS NOT NULL AND ${actionIntents.status} <> 'pending_approval'
+    THEN ${actionIntents.status}::text
+  ELSE ${aiToolExecutions.status}::text END`;
+
 /** One group of `ai_tool_executions`: a tool, a status and a day. Postgres sends the sums as strings. */
 export interface ToolExecutionGroup {
   toolName: string;
