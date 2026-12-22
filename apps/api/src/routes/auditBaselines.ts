@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
-import { and, desc, eq, inArray, isNull, ne, type SQL } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db';
 import {
@@ -26,6 +26,7 @@ import {
 import { enqueueAuditDriftEvaluation } from '../jobs/auditBaselineJobs';
 import { resolveOrgId } from './networkShared';
 import { canAccessSite, type UserPermissions } from '../services/permissions';
+import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
 
 export const auditBaselineRoutes = new Hono();
 
@@ -220,6 +221,8 @@ auditBaselineRoutes.get(
 
     return c.json({
       data: rows.map(mapBaselineRow),
+      // Whether the caller may create, edit or switch baselines (POST /).
+      canManage: canMutateOrgWideGovernance(auth),
     });
   }
 );
@@ -232,6 +235,11 @@ auditBaselineRoutes.post(
   async (c) => {
     const auth = c.get('auth');
     const body = c.req.valid('json');
+
+    // A baseline applies to the whole organization, on every site.
+    if (!canMutateOrgWideGovernance(auth)) {
+      return c.json({ error: SITE_CEILING_WRITE_DENIED_MESSAGE }, 403);
+    }
 
     const orgResult = resolveOrgId(auth, body.orgId, true);
     if ('error' in orgResult) {
@@ -422,6 +430,17 @@ auditBaselineRoutes.get(
 
     if (query.baselineId) {
       conditions.push(eq(auditBaselineResults.baselineId, query.baselineId));
+    }
+
+    // Site axis, as `/devices/:deviceId` applies it: the devices of the
+    // caller's sites, or every device for a caller without a site limit.
+    const allowedSiteIds = (c.get('permissions') as UserPermissions | undefined)?.allowedSiteIds;
+    if (allowedSiteIds) {
+      conditions.push(sql`exists (
+        select 1 from ${devices}
+        where ${devices.id} = ${auditBaselineResults.deviceId}
+          and ${inArray(devices.siteId, allowedSiteIds)}
+      )`);
     }
 
     const rows = await db

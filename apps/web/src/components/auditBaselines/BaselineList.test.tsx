@@ -138,6 +138,42 @@ describe('BaselineList active switch changes only the active state', () => {
   });
 });
 
+// The list answer says whether the caller may change baselines.
+describe('BaselineList for a caller limited to some sites', () => {
+  beforeEach(() => {
+    fetchWithAuthMock.mockReset();
+  });
+
+  it('disables the switch and offers no create or edit', async () => {
+    fetchWithAuthMock.mockResolvedValue(jsonResponse({ data: [existing], canManage: false }));
+    render(<BaselineList />);
+
+    expect(await screen.findByText('Windows CIS L1')).toBeInTheDocument();
+    expect(screen.getByTestId('audit-baselines-read-only')).toHaveTextContent('Your access is limited to some sites');
+    expect(screen.getAllByRole('button')).toEqual([screen.getByRole('button', { name: 'Active' })]);
+    expect(screen.getByRole('button', { name: 'Active' })).toBeDisabled();
+    expect(screen.queryByTitle('Edit')).toBeNull();
+  });
+
+  it('does not suggest creating one when there are none', async () => {
+    fetchWithAuthMock.mockResolvedValue(jsonResponse({ data: [], canManage: false }));
+    render(<BaselineList />);
+
+    expect(await screen.findByText('No baselines configured.')).toBeInTheDocument();
+    expect(screen.queryByText(/Create one/)).toBeNull();
+  });
+
+  it('offers everything when the caller may change them', async () => {
+    fetchWithAuthMock.mockResolvedValue(jsonResponse({ data: [existing], canManage: true }));
+    render(<BaselineList />);
+
+    expect(await screen.findByRole('button', { name: 'Active' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New Baseline' })).toBeInTheDocument();
+    expect(screen.getByTitle('Edit')).toBeInTheDocument();
+    expect(screen.queryByTestId('audit-baselines-read-only')).toBeNull();
+  });
+});
+
 // The API has no route that deletes a baseline, so the page does not offer it.
 describe('BaselineList offers no delete', () => {
   it('shows Edit but no Delete on a row', async () => {

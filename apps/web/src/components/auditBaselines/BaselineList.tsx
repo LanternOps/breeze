@@ -17,9 +17,11 @@ const osBadge: Record<string, string> = {
 };
 
 export default function BaselineList() {
-  const { t } = useTranslation('security');
+  const { t } = useTranslation(['security', 'flows']);
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const [baselines, setBaselines] = useState<Baseline[]>([]);
+  // False when the API says the caller may not change baselines.
+  const [canManage, setCanManage] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [modalBaseline, setModalBaseline] = useState<Baseline | null | undefined>(undefined);
@@ -34,6 +36,7 @@ export default function BaselineList() {
       if (!response.ok) throw new Error(t('auditBaselinesBaselineList.messages.fetchFailed'));
       const data = await response.json();
       setBaselines(Array.isArray(data.data) ? data.data : Array.isArray(data) ? data : []);
+      setCanManage(data.canManage !== false);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('auditBaselinesBaselineList.messages.genericError'));
     } finally {
@@ -106,14 +109,20 @@ export default function BaselineList() {
         <p className="text-sm text-muted-foreground">
           {t('auditBaselinesBaselineList.baselineCount', { count: baselines.length })}
         </p>
-        <button
-          type="button"
-          onClick={() => setModalBaseline(null)}
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
-        >
-          <Plus className="h-4 w-4" />
-          {t('auditBaselinesBaselineList.actions.newBaseline')}
-        </button>
+        {canManage ? (
+          <button
+            type="button"
+            onClick={() => setModalBaseline(null)}
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
+          >
+            <Plus className="h-4 w-4" />
+            {t('auditBaselinesBaselineList.actions.newBaseline')}
+          </button>
+        ) : (
+          <p className="text-sm text-muted-foreground" data-testid="audit-baselines-read-only">
+            {t('flows:bulk.codes.DELEGATION_SCOPE_RESTRICTED')}
+          </p>
+        )}
       </div>
 
       {error && (
@@ -138,7 +147,7 @@ export default function BaselineList() {
             {baselines.length === 0 ? (
               <tr>
                 <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
-                  {t('auditBaselinesBaselineList.empty')}
+                  {canManage ? t('auditBaselinesBaselineList.empty') : t('cisHardeningCisBaselinesTab.empty')}
                 </td>
               </tr>
             ) : (
@@ -171,6 +180,7 @@ export default function BaselineList() {
                     <button
                       type="button"
                       onClick={() => handleToggleActive(bl)}
+                      disabled={!canManage}
                       className={cn(
                         'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium transition',
                         bl.isActive
@@ -194,14 +204,16 @@ export default function BaselineList() {
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center justify-end gap-1">
-                      <button
-                        type="button"
-                        onClick={() => setModalBaseline(bl)}
-                        className="rounded-md p-1.5 text-muted-foreground transition hover:bg-muted hover:text-foreground"
-                        title={t('auditBaselinesBaselineList.actions.edit')}
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </button>
+                      {canManage && (
+                        <button
+                          type="button"
+                          onClick={() => setModalBaseline(bl)}
+                          className="rounded-md p-1.5 text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                          title={t('auditBaselinesBaselineList.actions.edit')}
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>

@@ -275,7 +275,7 @@ For Windows devices, you can push the baseline audit policy settings directly to
 |---|---|---|
 | `GET` | `/audit-baselines` | List baselines (filterable by org, OS type, profile, active status) |
 | `POST` | `/audit-baselines` | Create or update a baseline |
-| `GET` | `/audit-baselines/compliance` | Get compliance summary across devices and baselines |
+| `GET` | `/audit-baselines/compliance` | Get compliance summary across baselines and the devices of the sites you can access |
 | `GET` | `/audit-baselines/devices/:deviceId` | Get baseline compliance results for a specific device |
 | `POST` | `/audit-baselines/apply-requests` | Create an apply approval request |
 | `GET` | `/audit-baselines/apply-requests` | List apply approval requests (filterable by status, baseline) |
@@ -313,13 +313,16 @@ For Windows devices, you can push the baseline audit policy settings directly to
       "createdAt": "2026-01-15T10:00:00.000Z",
       "updatedAt": "2026-03-01T08:00:00.000Z"
     }
-  ]
+  ],
+  "canManage": true
 }
 ```
 
+`canManage` says whether you can create, edit or switch baselines.
+
 ### POST /audit-baselines
 
-Creates a new baseline or updates an existing one. If `id` is provided, the existing baseline is updated.
+Creates a new baseline or updates an existing one. If `id` is provided, the existing baseline is updated. A baseline applies to the whole organization, so this needs access to all of its sites; otherwise the API returns `403`.
 
 To create a baseline, `name`, `osType` and `profile` are required. If the profile is not `custom` and no `settings` are provided, the built-in template settings are used automatically.
 

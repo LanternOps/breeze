@@ -93,7 +93,8 @@ import { db } from '../db';
 import { authMiddleware } from '../middleware/auth';
 import { auditBaselineRoutes } from './auditBaselines';
 import { resolveOrgId } from './networkShared';
-import { queueCommandForExecution } from '../services/commandQueue';
+import { enqueueAuditDriftEvaluation } from '../jobs/auditBaselineJobs';
+import { SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
 
 // ── Constants ──────────────────────────────────────────────────────
 
@@ -171,6 +172,7 @@ describe('auditBaselines routes', () => {
       expect(body.data).toHaveLength(1);
       expect(body.data[0].id).toBe(BASELINE_ID);
       expect(body.data[0].createdAt).toBe(NOW.toISOString());
+      expect(body.canManage).toBe(true);
     });
 
     it('returns error when resolveOrgId fails', async () => {
@@ -461,6 +463,24 @@ describe('auditBaselines routes', () => {
           name: 'N', osType: 'windows', profile: 'custom', settings, isActive: true, updatedAt: expect.any(Date),
         });
       });
+    });
+
+    it.each([
+      ['create', { name: 'N', osType: 'windows', profile: 'cis_l1' }],
+      ['update', { id: BASELINE_ID, isActive: true }],
+    ])('answers 403 to a site-restricted caller before any read, write or job (%s)', async (_label, body) => {
+      setAuth({ allowedSiteIds: ['66666666-6666-6666-6666-666666666666'] });
+      vi.mocked(resolveOrgId).mockReturnValue({ orgId: ORG_ID } as any);
+      const res = await app.request('/baselines', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: SITE_CEILING_WRITE_DENIED_MESSAGE });
+      expect(db.select).not.toHaveBeenCalled();
+      expect(db.transaction).not.toHaveBeenCalled();
+      expect(enqueueAuditDriftEvaluation).not.toHaveBeenCalled();
     });
 
     it.each(['name', 'osType', 'profile'])('still requires %s to create', async (field) => {
