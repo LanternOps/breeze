@@ -89,9 +89,9 @@ foreach ($event in $events) {
     if ($resultCodeNode) {
       $rawResult = [string]$resultCodeNode.'#text'
       if ($rawResult -match '^0x[0-9a-fA-F]+$') {
-        $resultCode = [int]$rawResult
+        $resultCode = [int64]$rawResult
       } elseif ($rawResult -match '^-?\d+$') {
-        $resultCode = [int]$rawResult
+        $resultCode = [int64]$rawResult
       }
     }
 

@@ -1172,6 +1172,12 @@ describe('system tools routes', () => {
       expect(sentPayload().query).toBe("*[System[TimeCreated[@SystemTime>='2026-02-01T00:00:00.000Z']]]");
     });
 
+    it('asks for event id 0 alone, which the filter of the agent reads as no filter', async () => {
+      answerEvents([agentEvent({ eventId: 0 })]);
+      await queryEvents('eventId=0');
+      expect(sentPayload()).toMatchObject({ query: '*[System[(EventID=0)]]', eventId: 0 });
+    });
+
     it('sends a query without the new filters exactly as before', async () => {
       answerEvents([]);
       await queryEvents('level=critical&source=Disk&eventId=6008');

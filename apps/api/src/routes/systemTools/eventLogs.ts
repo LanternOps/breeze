@@ -206,11 +206,12 @@ eventLogsRoutes.get(
 
     const { page, limit } = getPagination(query);
 
-    // The agent's own filter takes one level and no dates. Anything more goes
+    // The agent's own filter takes one level, no dates, and reads event id 0 as
+    // no event id. Anything more goes
     // to the device as one XPath query, which the agent does not combine with
     // its own filter.
     const filter: EventLogFilter | null =
-      query.levels || query.startTime || query.endTime || query.beforeRecordId !== undefined
+      query.levels || query.startTime || query.endTime || query.beforeRecordId !== undefined || query.eventId === 0
         ? {
             levels: query.levels ?? (query.level ? [query.level] : []),
             source: query.source,

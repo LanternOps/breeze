@@ -301,7 +301,7 @@ export default function EventViewer({
   const [showFilters, setShowFilters] = useState(false);
   
   // Pagination
-  const [currentPage, setCurrentPage] = useState(1);
+  const [chosenPage, setCurrentPage] = useState(1);
   const pageSize = 25;
   
   // Auto-refresh
@@ -475,6 +475,8 @@ export default function EventViewer({
 
   // Pagination
   const totalPages = Math.ceil(filteredEvents.length / pageSize);
+  // A refresh can bring fewer events than the page that was open needs.
+  const currentPage = Math.min(chosenPage, Math.max(totalPages, 1));
   const startIndex = (currentPage - 1) * pageSize;
   const paginatedEvents = filteredEvents.slice(startIndex, startIndex + pageSize);
 
@@ -859,7 +861,7 @@ export default function EventViewer({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}
                 disabled={currentPage === 1}
                 className="flex h-9 w-9 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
               >
@@ -870,7 +872,7 @@ export default function EventViewer({
               </span>
               <button
                 type="button"
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                onClick={() => setCurrentPage(Math.min(totalPages, currentPage + 1))}
                 disabled={currentPage === totalPages}
                 className="flex h-9 w-9 items-center justify-center rounded-md border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
               >
