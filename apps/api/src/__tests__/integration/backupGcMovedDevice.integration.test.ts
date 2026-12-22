@@ -355,21 +355,25 @@ describe('storage cleanup on storage that two organizations use', () => {
     expect(left(givenUp)).toBe(0);
   }, 60_000);
 
-  runDb('keeps the file that a snapshot of the other organization, written by an old agent, uses in an own retired folder', async () => {
-    const t = await seed();
-    const c = chain(t);
-    await insertRetired(t, c.older);
-    await insertLive(t, c.live);
-    const byOther = `snapshots/${c.older}/files/used-by-other`;
-    putSnapshot(c.older, [c.used, c.unused, byOther]);
-    await shareStorage(t);
-    await insertSecondOrgSnapshot(t, [byOther], { integrityStatus: 'unattested_legacy' });
-    await run(t);
-    await run(t);
-    expect(stored.has(byOther)).toBe(true);
-    expect(stored.has(c.used)).toBe(true);
-    expect(stored.has(c.unused)).toBe(false);
-  }, 60_000);
+  // 'unattested' is what a snapshot adopted from storage gets, whichever
+  // agent wrote it (services/backupResultPersistence.ts).
+  for (const integrityStatus of ['unattested_legacy', 'unattested', 'attestation_failed'] as const) {
+    runDb(`keeps the file that a snapshot of the other organization uses in an own retired folder when its agent may be old (${integrityStatus})`, async () => {
+      const t = await seed();
+      const c = chain(t);
+      await insertRetired(t, c.older);
+      await insertLive(t, c.live);
+      const byOther = `snapshots/${c.older}/files/used-by-other`;
+      putSnapshot(c.older, [c.used, c.unused, byOther]);
+      await shareStorage(t);
+      await insertSecondOrgSnapshot(t, [byOther], { integrityStatus });
+      await run(t);
+      await run(t);
+      expect(stored.has(byOther)).toBe(true);
+      expect(stored.has(c.used)).toBe(true);
+      expect(stored.has(c.unused)).toBe(false);
+    }, 60_000);
+  }
 
   for (const [name, extra] of [['its storage recorded', {}], ['no storage recorded', { storageIdentity: null }]] as const) {
     for (const when of ['before the run', 'after the run read the records'] as const) {

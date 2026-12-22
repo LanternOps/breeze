@@ -2809,6 +2809,13 @@ function recordedUnderRoot(
     : and(eq(table.keyLayout, root.layout), eq(table.keyPrefix, root.prefix));
 }
 
+/**
+ * backup_snapshots.integrity_status values that only a helper which attests
+ * its snapshots can lead to. Such a helper builds on the base the server chose
+ * for the same device, configuration and storage, never on another org's.
+ */
+const ATTESTING_HELPER_STATUSES = ['attested', 'producer_only', 'pending'] as const;
+
 /** Per-identity DB reads gathered in ONE short system context, per §3.7, for one key root. */
 async function loadIdentityGcState(
   identity: BackupGcStorageIdentity,
@@ -2822,8 +2829,10 @@ async function loadIdentityGcState(
    * org's.
    *  - Written through this unit's configurations: the device moved away, and
    *    its rows keep the configuration.
-   *  - Written by an old helper (never attested): before 0.112.0 a helper
-   *    built on the newest snapshot in the bucket, whoever's it was.
+   *  - Possibly written by an old helper: before 0.112.0 a helper built on
+   *    the newest snapshot in the bucket, whoever's it was. Every status that
+   *    does not prove a helper that attests counts, also that of a snapshot
+   *    adopted from storage (see ATTESTING_HELPER_STATUSES).
    */
   otherOrgSnapshotIds: string[];
   /** Of all live snapshots above, those not written through this unit's configurations. */
@@ -2868,7 +2877,7 @@ async function loadIdentityGcState(
         or(
           eq(backupSnapshots.orgId, identity.orgId),
           inArray(backupSnapshots.configId, identity.configIds),
-          eq(backupSnapshots.integrityStatus, 'unattested_legacy'),
+          notInArray(backupSnapshots.integrityStatus, [...ATTESTING_HELPER_STATUSES]),
         ),
         recordedUnderRoot(backupSnapshots, root),
       ));
