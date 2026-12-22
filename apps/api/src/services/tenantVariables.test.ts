@@ -590,6 +590,13 @@ describe('listTenantVariableUsage', () => {
     expect(params).toEqual(expect.arrayContaining([ORG_A, ORG_B, PARTNER]));
   });
 
+  it('without an organization limit it also reaches the scripts that organizations of the partner own', async () => {
+    const wheres = stub([makeRow({ orgId: null, partnerId: PARTNER })], []);
+    await listTenantVariableUsage(auth({ scope: 'system', partnerId: null, accessibleOrgIds: null, orgCondition: () => undefined } as never), ROW_A);
+    const { sql: text } = rendered(wheres[1]);
+    expect(text).toMatch(/"scripts"."org_id" IN \(SELECT/i);
+  });
+
   it('404s for a variable the caller cannot change', async () => {
     stub([], []);
     await expect(listTenantVariableUsage(auth(), ROW_A)).rejects.toMatchObject({ status: 404 });

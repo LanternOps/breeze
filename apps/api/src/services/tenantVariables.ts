@@ -447,7 +447,7 @@ export async function listTenantVariableUsage(auth: AuthContext, id: string): Pr
     : sql`(SELECT o.partner_id FROM organizations o WHERE o.id = ${row.orgId}::uuid)`;
   const orgOwned = row.orgId
     ? eq(scripts.orgId, row.orgId)
-    : auth.orgCondition(scripts.orgId) ?? sql`${scripts.partnerId} = ${partnerId}`;
+    : auth.orgCondition(scripts.orgId) ?? sql`${scripts.orgId} IN (SELECT o.id FROM organizations o WHERE o.partner_id = ${partnerId})`;
 
   const rows = await db
     .select({ id: scripts.id, name: scripts.name, total: sql<number>`count(*) OVER ()::int` })

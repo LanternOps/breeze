@@ -19,9 +19,11 @@ describe('listTenantVariableUsage', () => {
       const partner = await createPartner();
       const org = await createOrganization({ partnerId: partner.id });
       const sibling = await createOrganization({ partnerId: partner.id });
-      const [orgVariable, partnerVariable] = await db.insert(tenantVariables).values([
+      const outsider = await createOrganization({ partnerId: (await createPartner()).id });
+      const [orgVariable, partnerVariable, siblingVariable] = await db.insert(tenantVariables).values([
         { orgId: org.id, key: 'site_token', value: 'placeholder', isSecret: true },
         { partnerId: partner.id, key: 'site_token', value: 'placeholder', isSecret: true },
+        { orgId: sibling.id, key: 'site_token', value: 'placeholder', isSecret: true },
       ]).returning();
       const script = (name: string, over: Record<string, unknown>) => ({
         name, orgId: org.id, osTypes: ['linux'], language: 'bash' as const, content: 'echo ok', ...over,
@@ -37,8 +39,9 @@ describe('listTenantVariableUsage', () => {
         script('x longer key', { content: '{{var.site_token_2}}', parameters: bound('tenantSecret', 'site_token_2') }),
         script('x deleted', { content: '{{var.site_token}}', deletedAt: new Date() }),
         script('y sibling', { orgId: sibling.id, content: '{{var.site_token}}' }),
+        script('z other partner', { orgId: outsider.id, content: '{{var.site_token}}' }),
       ]);
-      return { partner, org, sibling, orgVariable: orgVariable!, partnerVariable: partnerVariable! };
+      return { partner, org, sibling, orgVariable: orgVariable!, partnerVariable: partnerVariable!, siblingVariable: siblingVariable! };
     });
     const orgIds = [seeded.org.id, seeded.sibling.id];
     const context: DbAccessContext = {
@@ -58,5 +61,26 @@ describe('listTenantVariableUsage', () => {
     const wide = await usage(seeded.partnerVariable.id);
     expect(wide.scripts.map((script) => script.name))
       .toEqual(['a token', 'b plain', 'c secret', 'd partner-wide', 'y sibling']);
+
+    // A caller without an organization limit sees the same, and nothing of another partner.
+    const system = { scope: 'system', partnerId: null, orgId: null, accessibleOrgIds: null, orgCondition: () => undefined } as unknown as AuthContext;
+    const all = await withSystemDbAccessContext(() => listTenantVariableUsage(system, seeded.partnerVariable.id));
+    expect(all.scripts.map((script) => script.name))
+      .toEqual(['a token', 'b plain', 'c secret', 'd partner-wide', 'y sibling']);
+
+    // A partner user with selected organizations: names of the selected ones and the shared ones.
+    const selected = [seeded.org.id];
+    const selectedAuth = {
+      scope: 'partner', partnerId: seeded.partner.id, orgId: null, partnerOrgAccess: 'selected', accessibleOrgIds: selected,
+      orgCondition: (column: Parameters<typeof inArray>[0]) => inArray(column, selected),
+    } as unknown as AuthContext;
+    const asSelected = (id: string) => withDbAccessContext({ ...context, accessibleOrgIds: selected },
+      () => listTenantVariableUsage(selectedAuth, id));
+    for (const id of [seeded.orgVariable.id, seeded.partnerVariable.id]) {
+      const seen = await asSelected(id);
+      expect(seen.scripts.map((script) => script.name)).toEqual(['a token', 'b plain', 'c secret', 'd partner-wide']);
+      expect(seen.totalScripts).toBe(4);
+    }
+    await expect(asSelected(seeded.siblingVariable.id)).rejects.toMatchObject({ status: 404 });
   });
 });
