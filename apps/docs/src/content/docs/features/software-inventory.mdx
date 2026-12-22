@@ -519,7 +519,7 @@ The **Actions** menu on each row is a shortcut into policy management without le
 
 | Action | What it does |
 |---|---|
-| **Approve** | Adds the software (by name and vendor) to the organization's **Default Allowlist** policy, creating that policy on first use and linking it to a configuration policy so it reaches devices. |
+| **Approve** | Adds the software (by name and vendor) to the organization's **Default Allowlist** policy, creating that policy on first use and linking it to a configuration policy so it reaches devices. Takes the software off the Default Blocklist. If the Default Allowlist would apply to no device, because another software policy decides on every device, the software is only taken off the Default Blocklist, and the message says so. |
 | **Deny** | Same, but adds it to the organization's **Default Blocklist** policy. |
 | **Clear status** | Only shown once a row is Allowed or Blocked. Removes the entry from both default policies, returning it to **No policy**. |
 | **Create policy** | Switches to the **Policies** tab with the software's name, vendor, and blocklist mode pre-filled, for building a full custom policy instead of using the quick defaults above. |

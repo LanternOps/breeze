@@ -12,7 +12,7 @@
  */
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { and, eq, sql } from 'drizzle-orm';
-import type { SoftwareTitleBulkAction, SoftwareTitleKey } from '@breeze/shared/types';
+import type { SoftwareTitleApproval, SoftwareTitleBulkAction, SoftwareTitleKey } from '@breeze/shared/types';
 import { db, withDbTransaction } from '../db';
 import {
   configPolicyAssignments,
@@ -346,12 +346,22 @@ type InventoryListWriteParams = InventoryPolicyWriteParams & {
 };
 
 /**
- * The approve / deny success answer. `overrides` (only when non-empty) names
+ * The approve / deny success answer. `approval` (Approve only) says whether
+ * the title is now allowed or only left the Default Blocklist (#14797), and
+ * `uninstallsCancelled` how many queued automatic uninstalls that ended. `overrides` (only when non-empty) names
  * the software policies a newly created org default now wins devices from —
  * e.g. a partner-wide policy (#9635), so the caller can say so.
  */
-function listWriteSuccess(created: boolean, policyId: string, overrides: SoftwarePolicyCompetitor[]): InventoryPolicyResult {
+function listWriteSuccess(
+  outcome: Exclude<DefaultListWriteOutcome, { refusal: InventoryPolicyResult }>,
+  policyId: string,
+): InventoryPolicyResult {
+  const { created, overrides, uninstallsCancelled } = outcome;
   const body: Record<string, unknown> = { success: true, policyId };
+  if (outcome.action === 'approve') {
+    body.approval = (outcome.takenOff ? 'taken_off_blocklist' : 'allowed') satisfies SoftwareTitleApproval;
+    if (uninstallsCancelled > 0) body.uninstallsCancelled = uninstallsCancelled;
+  }
   if (overrides.length > 0) body.overrides = overrides;
   return { status: created ? 201 : 200, body };
 }
@@ -441,6 +451,8 @@ export type DefaultListWriteOutcome =
   | {
     action: SoftwareTitleBulkAction;
     target: { id: string; name: string } | null;
+    /** Approve where the allowlist would apply to no device: the blocklist the titles left. `target` is null. */
+    takenOff?: { id: string; name: string };
     created: boolean;
     overrides: SoftwarePolicyCompetitor[];
     results: DefaultListTitleResult[];
@@ -490,7 +502,8 @@ export async function writeInventoryDefaultLists(params: DefaultListWriteParams)
   }));
 
   if ('refused' in change) return { refusal: change.refused };
-  const { target, created, overrides, results, changedRows } = change.applied;
+  const { target, created, overrides, results, changedRows, takenOffOnly } = change.applied;
+  const takenOff = takenOffOnly ? changedRows[0] : undefined;
 
   // #8959 (owner ruling Q2): Clear ends keep removing with the rule, and the
   // blocklist's automatic uninstalls of the cleared titles that no agent has
@@ -561,17 +574,18 @@ export async function writeInventoryDefaultLists(params: DefaultListWriteParams)
       });
       continue;
     }
-    // Clear: one row per list the title left.
+    // Clear, or an Approve that only took the title off the blocklist: one
+    // row per list the title left.
     for (const rowId of result.changedRows ?? []) {
       const row = changedRows.find((r) => r.id === rowId);
       if (!row) continue;
-      const details = { ...base, mode: row.mode, ...batch };
+      const details = { ...base, mode: row.mode, ...(takenOff ? { takenOffBlocklist: true } : {}), ...batch };
       await recordSoftwarePolicyAudit({
-        orgId, policyId: row.id, action: 'inventory_clear', actor, actorId: actorUserId, details,
+        orgId, policyId: row.id, action: `inventory_${action}`, actor, actorId: actorUserId, details,
       });
       audit({
         orgId,
-        action: 'software_policy.inventory_clear',
+        action: `software_policy.inventory_${action}`,
         resourceType: 'software_policy',
         resourceId: row.id,
         resourceName: row.name,
@@ -580,20 +594,28 @@ export async function writeInventoryDefaultLists(params: DefaultListWriteParams)
     }
   }
 
-  return { action, target, created, overrides, results, link, uninstallsCancelled };
+  return {
+    action, target, ...(takenOff ? { takenOff: { id: takenOff.id, name: takenOff.name } } : {}),
+    created, overrides, results, link, uninstallsCancelled,
+  };
 }
 
 /** The row action's answer for Approve / Deny, unchanged by the shared write path. */
 function listWriteAnswer(params: InventoryListWriteParams, outcome: DefaultListWriteOutcome): InventoryPolicyResult {
   if ('refusal' in outcome) return outcome.refusal;
-  const { target, created, overrides, link } = outcome;
+  const { link } = outcome;
+  const target = outcome.target ?? outcome.takenOff;
   if (!target || outcome.action === 'clear') return { status: 500, body: { error: 'The default list was not written' } };
-  const success = listWriteSuccess(created, target.id, overrides);
+  const success = listWriteSuccess(outcome, target.id);
   if (!link || link.linked) return success;
   return linkNotWritten(params, success, link, LIST_NAMES[outcome.action].listLabel, target.id);
 }
 
-/** POST /approve — permit the title: Default Allowlist (find or create), off the Default Blocklist. */
+/**
+ * POST /approve — permit the title: Default Allowlist (find or create), off
+ * the Default Blocklist. Where the allowlist would apply to no device, a
+ * denied title is only taken off the blocklist; any other title is refused.
+ */
 export async function approveInventorySoftware(params: InventoryListWriteParams): Promise<InventoryPolicyResult> {
   const outcome = await writeInventoryDefaultLists({
     ...params, action: 'approve', titles: [{ name: params.softwareName, vendor: params.vendor || null }],

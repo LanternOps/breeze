@@ -1124,6 +1124,8 @@ export type {
   SoftwareTitleKey,
   SoftwareTitleBulkAction,
   SoftwareTitleBulkCode,
+  SoftwareTitleApproval,
+  SoftwareTitleApprovalCounts,
   ScriptBulkCode,
   FlowBulkCode,
   MonitorBulkCode,

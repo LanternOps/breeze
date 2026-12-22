@@ -9,7 +9,9 @@
  * Breeze-managed one, then the body (schema and the 1,000-title cap). After
  * that the answer is 200 with one outcome per title, except a placement
  * refusal (the list would govern no device), which refuses the whole request
- * with nothing written, as the row action does.
+ * with nothing written, as the row action does. An Approve that is refused so
+ * still takes the denied titles off the Default Blocklist (#14797): then the
+ * titles that were not on it are skipped, and `approval` counts both kinds.
  *
  * Software titles are one locked write for the batch (one row per default
  * list), not one transaction per title: services/softwareInventoryDefaultLists.ts.
@@ -22,6 +24,7 @@ import {
 } from '@breeze/shared/validators';
 import type {
   BulkItemsResult,
+  SoftwareTitleApprovalCounts,
   SoftwareTitleBulkCode,
   SoftwareTitleKey,
 } from '@breeze/shared/types';
@@ -86,7 +89,7 @@ export function registerSoftwareInventoryBulkRoutes(routes: Hono, deps: BulkRout
       .map((title) => inInventory.get(titleKeyIdentity(title)))
       .filter((title): title is SoftwareTitleKey => title !== undefined);
 
-    let writeResults = new Map<string, { outcome: 'succeeded' | 'unchanged'; code?: SoftwareTitleBulkCode }>();
+    let writeResults = new Map<string, { outcome: 'succeeded' | 'unchanged' | 'skipped'; code?: SoftwareTitleBulkCode }>();
     const extra: Record<string, unknown> = {};
     if (toWrite.length > 0) {
       const outcome = await writeInventoryDefaultLists({
@@ -103,7 +106,13 @@ export function registerSoftwareInventoryBulkRoutes(routes: Hono, deps: BulkRout
         titleKeyIdentity(r.title),
         r.code ? { outcome: r.outcome, code: r.code } : { outcome: r.outcome },
       ]));
-      if (outcome.target) extra.policyId = outcome.target.id;
+      const writtenTo = outcome.target ?? outcome.takenOff;
+      if (writtenTo) extra.policyId = writtenTo.id;
+      if (action === 'approve') {
+        const changed = outcome.results.filter((r) => r.outcome === 'succeeded');
+        const takenOffBlocklist = changed.filter((r) => r.code === 'TAKEN_OFF_BLOCKLIST').length;
+        extra.approval = { allowed: changed.length - takenOffBlocklist, takenOffBlocklist } satisfies SoftwareTitleApprovalCounts;
+      }
       if (outcome.overrides.length > 0) extra.overrides = outcome.overrides;
       if (outcome.link && !outcome.link.linked) extra.defaultConfigPolicyLink = outcome.link;
       if (outcome.uninstallsCancelled > 0) extra.uninstallsCancelled = outcome.uninstallsCancelled;
@@ -129,6 +138,9 @@ export function registerSoftwareInventoryBulkRoutes(routes: Hono, deps: BulkRout
         continue;
       }
       result[written.outcome] += 1;
+      if (written.outcome === 'skipped' && written.code) {
+        result.skippedReasons[written.code] = (result.skippedReasons[written.code] ?? 0) + 1;
+      }
       result.results.push({ id: title, ...written });
     }
     return c.json({ ...result, ...extra });

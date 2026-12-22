@@ -7,7 +7,9 @@
  *  - Approve writes `{ name, vendor, permittedOnly: true }` to the Default
  *    Allowlist, or sets the flag on a rule there without it: an approved title
  *    is permitted where installed and asked for nowhere. It takes the title off
- *    the Default Blocklist.
+ *    the Default Blocklist. Where the Default Allowlist would apply to no
+ *    device (#14797), a title on the Default Blocklist is only taken off it:
+ *    no allowlist is created, changed or linked.
  *  - Deny writes `{ name, vendor }` to the Default Blocklist and takes the title
  *    off the Default Allowlist. The two lists stay exclusive.
  *  - Clear takes the title off both (active lists only, as it always has). A
@@ -57,7 +59,8 @@ type ListRules = Record<string, unknown> & { software: StoredRule[] };
 
 export interface DefaultListTitleResult {
   title: SoftwareTitleKey;
-  outcome: 'succeeded' | 'unchanged';
+  /** `skipped`: only an Approve that could take other titles off the blocklist but had nothing to do for this one. */
+  outcome: 'succeeded' | 'unchanged' | 'skipped';
   code?: SoftwareTitleBulkCode;
   /** Existing list rows this title changed (a list created by the write is not one). Only on `succeeded`. */
   changedRows?: string[];
@@ -158,16 +161,7 @@ export function planDefaultListChange(input: {
     // As before W1: only active rows named either default, whatever their mode.
     const clearable = rows.filter((row) => row.isActive);
     for (const title of titles) {
-      const changedRows: string[] = [];
-      for (const row of clearable) {
-        const rules = working.get(row.id)!;
-        const kept = rules.software.filter((rule) => !ruleMatchesTitle(rule, title));
-        if (kept.length < rules.software.length) {
-          rules.software = kept;
-          touched.add(row.id);
-          changedRows.push(row.id);
-        }
-      }
+      const changedRows = takeTitleOff(clearable, working, touched, title);
       results.push(changedRows.length > 0
         ? { title, outcome: 'succeeded', changedRows }
         : { title, outcome: 'unchanged' });
@@ -201,17 +195,9 @@ export function planDefaultListChange(input: {
     }
     if (target && changed) touched.add(target.id);
 
-    let moved = false;
-    for (const row of others) {
-      const rules = working.get(row.id)!;
-      const kept = rules.software.filter((rule) => !ruleMatchesTitle(rule, title));
-      if (kept.length < rules.software.length) {
-        rules.software = kept;
-        touched.add(row.id);
-        changedRows.push(row.id);
-        moved = true;
-      }
-    }
+    const left = takeTitleOff(others, working, touched, title);
+    changedRows.push(...left);
+    const moved = left.length > 0;
 
     if (changed || moved) {
       results.push({ title, outcome: 'succeeded', ...(moved ? { code: 'MOVED_FROM_OTHER_LIST' as const } : {}), changedRows });
@@ -226,6 +212,43 @@ export function planDefaultListChange(input: {
     changed: pick(rows, working, touched),
     results,
   };
+}
+
+/**
+ * Approve where the Default Allowlist would apply to no device (#14797): the
+ * titles on the Default Blocklist are taken off it, the others are skipped.
+ * The allowlist is neither changed nor created.
+ */
+export function planBlocklistTakeOff(rows: DefaultListRow[], input: SoftwareTitleKey[]): DefaultListPlan {
+  const working = new Map<string, ListRules>(rows.map((row) => [row.id, readRules(row.rules)]));
+  const touched = new Set<string>();
+  const blocklists = rows.filter((row) => row.name === OTHER.approve.name && row.mode === OTHER.approve.mode);
+  const results = distinctTitles(input).map((title): DefaultListTitleResult => {
+    const changedRows = takeTitleOff(blocklists, working, touched, title);
+    return changedRows.length > 0
+      ? { title, outcome: 'succeeded', code: 'TAKEN_OFF_BLOCKLIST', changedRows }
+      : { title, outcome: 'skipped', code: 'ALLOWLIST_WOULD_NOT_APPLY' };
+  });
+  return { target: null, create: null, changed: pick(rows, working, touched), results };
+}
+
+/** Drops the title's own rules from `from`; the ids of the rows it was on. */
+function takeTitleOff(
+  from: DefaultListRow[],
+  working: Map<string, ListRules>,
+  touched: Set<string>,
+  title: SoftwareTitleKey,
+): string[] {
+  const left: string[] = [];
+  for (const row of from) {
+    const rules = working.get(row.id)!;
+    const kept = rules.software.filter((rule) => !ruleMatchesTitle(rule, title));
+    if (kept.length === rules.software.length) continue;
+    rules.software = kept;
+    touched.add(row.id);
+    left.push(row.id);
+  }
+  return left;
 }
 
 function pick(rows: DefaultListRow[], working: Map<string, ListRules>, touched: Set<string>): Map<string, ListRules> {
@@ -313,6 +336,8 @@ export type DefaultListChangeResult =
       results: DefaultListTitleResult[];
       /** Every row the write changed, with its mode, for the audit trail. */
       changedRows: Array<{ id: string; name: string; mode: DefaultListRow['mode'] }>;
+      /** Approve where the allowlist would apply to no device: titles only left the blocklist, `target` is null. */
+      takenOffOnly?: true;
     };
   };
 
@@ -323,7 +348,8 @@ export type DefaultListChangeResult =
  *
  * `onLocked` runs on the locked target row (null when the write would create
  * it) before anything is written; a refusal it returns ends the write with
- * nothing changed.
+ * nothing changed. It judges the list about to be linked, so it does not run
+ * for an Approve that only takes titles off the Default Blocklist.
  */
 export async function applyDefaultListChange(
   tx: DefaultListTx,
@@ -340,23 +366,33 @@ export async function applyDefaultListChange(
   await takeDefaultListsLock(tx, orgId);
 
   let overrides: SoftwarePolicyCompetitor[] = [];
+  let placementRefusal: DefaultListRefusal | null = null;
   if (action !== 'clear') {
     // #9635: refuse rather than feed a list that would govern no device. The
-    // placement is per list, so one refusal refuses every title.
+    // placement is per list, so one refusal refuses every title. Except
+    // (#14797): an Approve still takes a denied title off the Default
+    // Blocklist, so only a request with no such title is refused.
     const placement = await checkDefaultListPlacement({
       orgId,
       mode: TARGET[action].mode,
       policyName: TARGET[action].name,
       configPolicyName: action === 'approve' ? DEFAULT_ALLOWLIST_CONFIG_NAME : DEFAULT_BLOCKLIST_CONFIG_NAME,
     });
-    if (!placement.ok) return { refused: { status: 409, body: placement.body } };
-    overrides = placement.overrides;
+    if (placement.ok) {
+      overrides = placement.overrides;
+    } else {
+      placementRefusal = { status: 409, body: placement.body };
+      if (action !== 'approve') return { refused: placementRefusal };
+    }
   }
 
   const rows = await lockDefaultListRows(tx, orgId);
-  const plan = planDefaultListChange({ action, rows, titles: params.titles });
+  const plan = placementRefusal
+    ? planBlocklistTakeOff(rows, params.titles)
+    : planDefaultListChange({ action, rows, titles: params.titles });
+  if (placementRefusal && plan.changed.size === 0) return { refused: placementRefusal };
 
-  if (params.onLocked) {
+  if (params.onLocked && !placementRefusal) {
     const refusal = await params.onLocked(plan.target);
     if (refusal) return { refused: refusal };
   }
@@ -409,5 +445,5 @@ export async function applyDefaultListChange(
     .filter((row) => plan.changed.has(row.id))
     .map((row) => ({ id: row.id, name: row.name, mode: row.mode }));
 
-  return { applied: { target, created, overrides, results, changedRows } };
+  return { applied: { target, created, overrides, results, changedRows, ...(placementRefusal ? { takenOffOnly: true as const } : {}) } };
 }

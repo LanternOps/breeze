@@ -237,12 +237,74 @@ describe('applyDefaultListChange', () => {
     expect(tx.lastForMode).toBe('update');
   });
 
-  it('a refused placement writes nothing and takes no row lock', async () => {
+  it('a refused placement of a Deny writes nothing and takes no row lock', async () => {
     const { tx, order } = fakeTx({ locked: [allowlist([])] });
     vi.mocked(checkDefaultListPlacement).mockResolvedValue({ ok: false, body: { error: 'would not apply' } });
-    const result = await applyDefaultListChange(tx, { orgId: ORG, action: 'approve', titles: [{ name: 'Zoom', vendor: null }], actorUserId: USER });
+    const result = await applyDefaultListChange(tx, { orgId: ORG, action: 'deny', titles: [{ name: 'Zoom', vendor: null }], actorUserId: USER });
     expect(result).toEqual({ refused: { status: 409, body: { error: 'would not apply' } } });
     expect(order).toEqual(['advisoryLock']);
+  });
+
+  // #14797: the allowlist would govern no device, but the title is on the Default Blocklist.
+  describe('approve where the Default Allowlist would apply to no device', () => {
+    beforeEach(() => {
+      vi.mocked(checkDefaultListPlacement).mockResolvedValue({ ok: false, body: { error: 'would not apply' } });
+    });
+    const approve = (tx: any, names: string[], onLocked?: any) => applyDefaultListChange(tx, {
+      orgId: ORG, action: 'approve', actorUserId: USER, titles: names.map((name) => ({ name, vendor: null })), onLocked,
+    });
+
+    it('takes a denied title off the blocklist and creates no allowlist', async () => {
+      const { tx, order, updates, inserts } = fakeTx({ locked: [blocklist([{ name: 'zoom', autoRemove: true }, { name: 'Other' }])] });
+      const result = await approve(tx, ['Zoom']);
+      expect(result).toEqual({
+        applied: {
+          target: null, created: false, overrides: [], takenOffOnly: true,
+          results: [{ title: { name: 'Zoom', vendor: null }, outcome: 'succeeded', code: 'TAKEN_OFF_BLOCKLIST', changedRows: ['block-1'] }],
+          changedRows: [{ id: 'block-1', name: 'Default Blocklist', mode: 'blocklist' }],
+        },
+      });
+      expect(inserts).toEqual([]);
+      expect(updates).toHaveLength(1);
+      expect(softwareOf(updates[0]!.set.rules)).toEqual([{ name: 'Other' }]);
+      expect(updates[0]!.set).toHaveProperty('approvalGeneration');
+      expect(order).toEqual(['advisoryLock', 'lockRows:update', 'update']);
+    });
+
+    it('leaves an existing allowlist alone', async () => {
+      const { tx, updates } = fakeTx({ locked: [allowlist([]), blocklist([{ name: 'Zoom' }])] });
+      const result = await approve(tx, ['Zoom']);
+      expect('applied' in result && result.applied.changedRows.map((r) => r.id)).toEqual(['block-1']);
+      expect(updates).toHaveLength(1);
+    });
+
+    it('a title that is not on the blocklist keeps the refusal, with nothing written', async () => {
+      const { tx, updates, inserts } = fakeTx({ locked: [allowlist([]), blocklist([{ name: 'Other' }])] });
+      expect(await approve(tx, ['Zoom'])).toEqual({ refused: { status: 409, body: { error: 'would not apply' } } });
+      expect(updates).toEqual([]);
+      expect(inserts).toEqual([]);
+    });
+
+    it('in a mixed batch the titles that are not on the blocklist are skipped with their own code', async () => {
+      const { tx } = fakeTx({ locked: [blocklist([{ name: 'Zoom' }])] });
+      const result = await approve(tx, ['Zoom', 'Slack']);
+      expect('applied' in result && result.applied.results).toEqual([
+        { title: { name: 'Zoom', vendor: null }, outcome: 'succeeded', code: 'TAKEN_OFF_BLOCKLIST', changedRows: ['block-1'] },
+        { title: { name: 'Slack', vendor: null }, outcome: 'skipped', code: 'ALLOWLIST_WOULD_NOT_APPLY' },
+      ]);
+    });
+
+    it("a person's wildcard rule is not the title's own rule: refused", async () => {
+      const { tx } = fakeTx({ locked: [blocklist([{ name: 'Zoom*' }])] });
+      expect(await approve(tx, ['Zoom*'])).toHaveProperty('refused');
+    });
+
+    it('writes no link, so the link checks (onLocked) are not asked', async () => {
+      const onLocked = vi.fn(async () => ({ status: 409 as const, body: { error: 'foreign link' } }));
+      const { tx } = fakeTx({ locked: [blocklist([{ name: 'Zoom' }])] });
+      expect(await approve(tx, ['Zoom'], onLocked)).toHaveProperty('applied');
+      expect(onLocked).not.toHaveBeenCalled();
+    });
   });
 
   it('clear never runs the placement check', async () => {

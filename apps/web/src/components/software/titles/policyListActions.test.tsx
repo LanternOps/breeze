@@ -139,13 +139,33 @@ describe('software title row actions', () => {
       method: 'POST',
       body: JSON.stringify({ softwareName: 'Zoom' }),
     });
-    expect(showToastMock).toHaveBeenLastCalledWith({ type: 'success', message: '"Zoom" added to allowlist' });
+    expect(showToastMock).toHaveBeenLastCalledWith({ type: 'success', message: '"Zoom" approved and allowed' });
     await runOn(c, 'deny', row());
     expect(fetchMock).toHaveBeenLastCalledWith('/software-inventory/deny', {
       method: 'POST',
       body: JSON.stringify({ softwareName: 'Zoom', vendor: 'Zoom Video' }),
     });
     expect(showToastMock).toHaveBeenLastCalledWith({ type: 'success', message: '"Zoom" added to blocklist' });
+    expect(c.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  // #14797
+  it('Approve says whether the title is allowed or was only taken off the blocklist', async () => {
+    const c = ctx();
+    fetchMock.mockResolvedValueOnce(json({ success: true, policyId: 'allow-1', approval: 'allowed' }));
+    await runOn(c, 'approve', row({ policyStatus: 'blocked' }));
+    expect(showToastMock).toHaveBeenLastCalledWith({ type: 'success', message: '"Zoom" approved and allowed' });
+
+    showToastMock.mockClear();
+    fetchMock.mockResolvedValueOnce(json({ success: true, policyId: 'block-1', approval: 'taken_off_blocklist', uninstallsCancelled: 3 }));
+    await runOn(c, 'approve', row({ policyStatus: 'blocked' }));
+    expect(showToastMock).toHaveBeenCalledTimes(1);
+    expect(showToastMock).toHaveBeenCalledWith({
+      type: 'success',
+      message:
+        '"Zoom" taken off the blocklist. It was not added to the allowlist, because another software policy decides for this organization\'s devices.',
+      detail: 'Automatic uninstalls cancelled before delivery: 3.',
+    });
     expect(c.refresh).toHaveBeenCalledTimes(2);
   });
 
@@ -514,6 +534,23 @@ describe('software title bulk actions', () => {
     fetchMock.mockResolvedValueOnce(json(moved));
     await byId(ctx({ orgId: ORG_A }), 'deny').run({ mode: 'ids', ids, facts: [] });
     expect((showToastMock.mock.calls[1]![0] as { detail: string }).detail).toContain('1 taken off "Default Allowlist"');
+  });
+
+  // #14797
+  it('a bulk Approve counts the titles allowed and the titles taken off the blocklist', async () => {
+    const ids = [titleRowId(row()), titleRowId(row({ name: 'Slack', vendor: null }))];
+    const detail = () => (showToastMock.mock.lastCall![0] as { detail: string }).detail;
+    fetchMock.mockResolvedValueOnce(json(bulkResult({ approval: { allowed: 2, takenOffBlocklist: 0 } })));
+    await byId(ctx({ orgId: ORG_A }), 'approve').run({ mode: 'ids', ids, facts: [] });
+    expect(detail()).toBe('2 approved and allowed');
+
+    fetchMock.mockResolvedValueOnce(json(bulkResult({
+      succeeded: 1, skipped: 1, skippedReasons: { ALLOWLIST_WOULD_NOT_APPLY: 1 }, approval: { allowed: 0, takenOffBlocklist: 1 },
+    })));
+    await byId(ctx({ orgId: ORG_A }), 'approve').run({ mode: 'ids', ids, facts: [] });
+    expect(detail()).toBe(
+      '1 skipped: the Default Allowlist would apply to no devices · 1 taken off the Default Blocklist, not added to the Default Allowlist',
+    );
   });
 
   it('a bulk request that fails before any answer toasts the action failure and does not refresh', async () => {
