@@ -239,6 +239,51 @@ describe('the socket write', () => {
     expect(frames.map((frame) => JSON.parse(frame).id)).toEqual([first.id]);
   });
 
+  describe('while a command given back waits for the heartbeat', () => {
+    const write = (type: string) => agentWs.writeCommandToLocalSocket(agentId, command({ type }), CLAIM);
+    /** The agent reconnects while the first of these waits for its record; the others are queued behind it. */
+    async function givenBack(...types: string[]): Promise<agentWs.LocalCommandWrite[]> {
+      openSocket({ connectionToken: 'token-0' });
+      const { release, waiting } = holdRecords();
+      const written = types.map(async (type) => write(type));
+      await waiting;
+      openSocket();
+      release();
+      const answers = await Promise.all(written);
+      vi.mocked(getRedis()!.eval).mockRestore();
+      return answers;
+    }
+
+    it.each([
+      ['refresh_inventory', 'list_processes', 'a read holds up nothing'],
+      ['refresh_inventory', 'refresh_inventory', 'a read holds up nothing'],
+      ['refresh_inventory', 'schedule_reboot', 'a read holds up nothing'],
+      ['schedule_reboot', 'file_list', 'nothing holds up a read'],
+      ['script', 'file_list', 'nothing holds up a read'],
+      ['set_auto_update', 'script', 'a setting holds up only itself'],
+      ['set_auto_update', 'apply_browser_policy', 'a setting holds up only itself'],
+      ['script', 'set_auto_update', 'a setting is held up only by itself'],
+    ])('after %s, %s is written: %s', async (first, next) => {
+      expect(await givenBack(first)).toEqual(['not_connected']);
+      expect(await write(next)).toBe('written');
+    });
+
+    it.each([
+      ['schedule_reboot', 'schedule_reboot'],
+      ['set_auto_update', 'set_auto_update'],
+      ['peripheral_policy_sync', 'peripheral_policy_sync_v2'],
+      // Not of one type, but the later one is wrong without the earlier one before it.
+      ['script', 'script_cancel'],
+      ['software_install', 'schedule_reboot'],
+      ['stop_service', 'start_service'],
+      ['a_type_of_tomorrow', 'script'],
+    ])('after %s, %s waits too, whether it was behind it or comes now', async (first, next) => {
+      expect(await givenBack(first, 'file_list', next)).toEqual(['not_connected', 'not_connected', 'not_recorded']);
+      expect(await write(next)).toBe('not_recorded');
+      expect(frames).toEqual([]);
+    });
+  });
+
   it('a caller that gave up while the record was written gets no frame', async () => {
     openSocket();
     let wanted = true;

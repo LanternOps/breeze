@@ -6124,9 +6124,9 @@ const CONFIRM_WAIT_MS = 2_000;
  * written or given up. A command is given up when Redis does not take its record
  * in time (counted and logged there), or when its deadline passed or its
  * connection ended in that wait. It arrives later, with a heartbeat as a rule, so
- * those already waiting behind it go to the heartbeat, also when they were to go
- * out on the socket that took its place: written now, they would reach the agent
- * before it.
+ * those of its group already waiting behind it go to the heartbeat, also when they
+ * were to go out on the socket that took its place: written now, they would reach
+ * the agent before it. Commands that only read hold up nothing.
  *
  * A re-send (`only`) gives nothing back: its row stays `sent` whatever becomes
  * of it. So it holds up nothing. Nor does a command that was given back hold it
@@ -6140,7 +6140,7 @@ function recordThenWrite(
   claimedAt: Date,
   { stillWanted, only }: LocalWriteOptions,
 ): Promise<LocalCommandWrite> {
-  if (!only && deliveryHeld(agentId, command.id)) {
+  if (!only && deliveryHeld(agentId, command)) {
     countWithheldDelivery();
     return Promise.resolve('not_recorded');
   }
@@ -6149,7 +6149,7 @@ function recordThenWrite(
     if (conn.superseded) return 'superseded';
     return activeConnections.get(agentId) !== conn || !isSocketOpen(conn) ? 'not_connected' : null;
   };
-  return inDeliveryTurn(agentId, command.id, async ({ ahead, giveBack }): Promise<LocalCommandWrite> => {
+  return inDeliveryTurn(agentId, command, async ({ ahead, giveBack }): Promise<LocalCommandWrite> => {
     const recorded = await recordSocketDelivery(agentId, conn, command, claimedAt);
     const behindGivenBack = (await ahead) === true;
     if (only) {
