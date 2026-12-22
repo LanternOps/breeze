@@ -85,12 +85,15 @@ async function seed() {
 }
 type Seeded = Awaited<ReturnType<typeof seed>>;
 
-const insertLive = (t: Seeded, snapshotId: string) => withSystemDbAccessContext(async () => {
+type LiveExtra = Partial<typeof backupSnapshots.$inferInsert>;
+/** Attested, as every snapshot written since server-issued storage sessions; `extra` overrides. */
+const insertLive = (t: Seeded, snapshotId: string, extra: LiveExtra = {}) => withSystemDbAccessContext(async () => {
   const [job] = await db.insert(backupJobs).values({
     orgId: t.from.orgId, configId: t.configId, deviceId: t.deviceId, status: 'completed', snapshotId, storageIdentity: t.identity,
   }).returning({ id: backupJobs.id });
   await db.insert(backupSnapshots).values({
     orgId: t.from.orgId, jobId: job!.id, deviceId: t.deviceId, configId: t.configId, snapshotId, storageIdentity: t.identity, backupType: 'file', timestamp: OLD,
+    integrityStatus: 'attested', ...extra,
   });
 });
 
@@ -98,7 +101,7 @@ const insertRetired = (t: Seeded, snapshotId: string) => withSystemDbAccessConte
   orgId: t.from.orgId, configId: t.configId, deviceId: t.deviceId, snapshotId, storageIdentity: t.identity, backupType: 'file', reason: 'expired',
 }));
 
-const move = (t: Seeded, dest: { orgId: string; siteId: string }) => withSystemDbAccessContext(() => db.execute(sql`
+const move = (t: { deviceId: string }, dest: { orgId: string; siteId: string }) => withSystemDbAccessContext(() => db.execute(sql`
   UPDATE devices SET org_id = ${dest.orgId}::uuid, site_id = ${dest.siteId}::uuid WHERE id = ${t.deviceId}::uuid`));
 
 /** Moves the device after the run read who owns what, before it reads the old organization's own records. */
@@ -147,19 +150,20 @@ const shareStorage = (t: Seeded) => withSystemDbAccessContext(() => db.insert(ba
   orgId: t.to.orgId, name: `second-${t.u}`, type: 'file', provider: 's3', providerConfig: { bucket: `bucket-${t.u}`, region: 'us-east-1' },
 }));
 
-/** A live snapshot of a device of the second organization, written to the shared storage. */
-async function insertSecondOrgSnapshot(t: Seeded, uses: string[]): Promise<string> {
+/** A live snapshot of a device of the second organization, written to the shared storage through its own configuration. */
+async function insertSecondOrgSnapshot(t: Seeded, uses: string[], extra: LiveExtra = {}) {
   const second = `second-${t.u}`;
   putSnapshot(second, [`snapshots/${second}/files/own`, ...uses]);
-  await withSystemDbAccessContext(async () => {
+  const deviceId = await withSystemDbAccessContext(async () => {
     const [device] = await db.insert(devices).values({
       orgId: t.to.orgId, siteId: t.to.siteId, agentId: second, hostname: second, osType: 'linux', osVersion: '1', architecture: 'x86_64',
       agentVersion: '0.0.0-test', backupVersion: '0.133.0', status: 'online',
     }).returning({ id: devices.id });
     const [config] = await db.select({ id: backupConfigs.id }).from(backupConfigs).where(eq(backupConfigs.orgId, t.to.orgId));
-    await insertLive({ ...t, from: t.to, deviceId: device!.id, configId: config!.id }, second);
+    await insertLive({ ...t, from: t.to, deviceId: device!.id, configId: config!.id }, second, extra);
+    return device!.id;
   });
-  return second;
+  return { second, deviceId };
 }
 
 afterEach(() => {
@@ -291,6 +295,18 @@ describe('storage cleanup and a device that moves to another organization', () =
     }
   }
 
+  runDb('keeps folders without a record while a moved live snapshot has no manifest in the storage', async () => {
+    const t = await seed();
+    const c = chain(t);
+    await insertLive(t, c.live);
+    await move(t, t.to);
+    stored.delete(`snapshots/${c.live}/manifest.json`);
+    const result = await run(t);
+    expect(stored.has(c.used)).toBe(true);
+    // The old organization's own cleanup is not stopped by it.
+    expect(result.blockedIdentities).toBe(0);
+  }, 60_000);
+
   runDb('without a move, removes the unused files of a retired snapshot as before', async () => {
     const t = await seed();
     const c = chain(t);
@@ -322,7 +338,7 @@ describe('storage cleanup on storage that two organizations use', () => {
     await shareStorage(t);
     const noRecord = `no-record-${t.u}`;
     putSnapshot(noRecord, [`snapshots/${noRecord}/files/used-by-second`, `snapshots/${noRecord}/files/unused`]);
-    const second = await insertSecondOrgSnapshot(t, [`snapshots/${noRecord}/files/used-by-second`]);
+    const { second } = await insertSecondOrgSnapshot(t, [`snapshots/${noRecord}/files/used-by-second`]);
     // An upload the server gave up on was never published: nobody uses its files.
     const givenUp = `snapshot-20261101T000000Z-${t.u.replaceAll('-', '').slice(0, 24)}`;
     putSnapshot(givenUp, [`snapshots/${givenUp}/files/1`], { manifest: false });
@@ -337,6 +353,64 @@ describe('storage cleanup on storage that two organizations use', () => {
     expect(stored.has(c.used)).toBe(true);
     expect(stored.has(c.unused)).toBe(false);
     expect(left(givenUp)).toBe(0);
+  }, 60_000);
+
+  runDb('keeps the file that a snapshot of the other organization, written by an old agent, uses in an own retired folder', async () => {
+    const t = await seed();
+    const c = chain(t);
+    await insertRetired(t, c.older);
+    await insertLive(t, c.live);
+    const byOther = `snapshots/${c.older}/files/used-by-other`;
+    putSnapshot(c.older, [c.used, c.unused, byOther]);
+    await shareStorage(t);
+    await insertSecondOrgSnapshot(t, [byOther], { integrityStatus: 'unattested_legacy' });
+    await run(t);
+    await run(t);
+    expect(stored.has(byOther)).toBe(true);
+    expect(stored.has(c.used)).toBe(true);
+    expect(stored.has(c.unused)).toBe(false);
+  }, 60_000);
+
+  for (const [name, extra] of [['its storage recorded', {}], ['no storage recorded', { storageIdentity: null }]] as const) {
+    for (const when of ['before the run', 'after the run read the records'] as const) {
+      runDb(`keeps a folder without a record when a device of the other organization, with ${name}, moves in ${when}`, async () => {
+        const t = await seed();
+        stored = new Map();
+        fakeStorage();
+        const noRecord = `no-record-${t.u}`;
+        const used = `snapshots/${noRecord}/files/used`;
+        putSnapshot(noRecord, [used, `snapshots/${noRecord}/files/unused`]);
+        await shareStorage(t);
+        const other = await insertSecondOrgSnapshot(t, [used], extra);
+        let moved = when === 'before the run';
+        if (moved) await move(other, t.from);
+        else {
+          __backupGcTestHooks.afterFenceRead = async (identity) => {
+            if (moved || identity.key !== t.identity || identity.orgId !== t.from.orgId) return;
+            moved = true;
+            await move(other, t.from);
+          };
+        }
+        await run(t);
+        expect(moved).toBe(true);
+        expect(stored.has(used)).toBe(true);
+        expect(left(other.second)).toBe(2);
+      }, 60_000);
+    }
+  }
+
+  runDb('removes a folder without a record when every live snapshot in the shared storage was counted', async () => {
+    const t = await seed();
+    const c = chain(t);
+    await insertLive(t, c.live);
+    await shareStorage(t);
+    const { second } = await insertSecondOrgSnapshot(t, [], { integrityStatus: 'unattested_legacy' });
+    const noRecord = `no-record-${t.u}`;
+    putSnapshot(noRecord, [`snapshots/${noRecord}/files/unused`]);
+    await run(t);
+    expect(left(noRecord)).toBe(0);
+    expect(left(second)).toBe(2);
+    expect(left(c.live)).toBe(2);
   }, 60_000);
 
   runDb('with an old agent in the organization, keeps files without a manifest or a record, and removes those of its own retired snapshot', async () => {

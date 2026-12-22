@@ -2232,7 +2232,7 @@ async function listStorageIdentityGroups(
  * two reads cannot be missed.
  *
  * This protects the folder of a recorded snapshot. The files a live snapshot
- * uses in other folders are protected by marking it (see movedAwaySnapshotIds
+ * uses in other folders are protected by marking it (see otherOrgSnapshotIds
  * and unattributedFolders).
  */
 async function hasSnapshotRecord(snapshotId: string, storageIdentity: string): Promise<boolean> {
@@ -2246,15 +2246,18 @@ async function hasSnapshotRecord(snapshotId: string, storageIdentity: string): P
 }
 
 /**
- * Whether a live snapshot this unit does not mark is recorded on its storage:
- * another organization's, written through a configuration that is not one of
- * the unit's. Then the unit cannot tell whether a folder without a record is
- * still used: that snapshot may have files in it.
+ * Whether this unit's storage holds a live snapshot that the unit does not
+ * mark. Then the unit cannot tell whether a folder without a record is still
+ * used: that snapshot may have files in it. Normally that is another org's
+ * snapshot, written through its own configuration. The question is asked by
+ * what is marked and not by owner, so that a device moving into this org after
+ * the unit read its rows still counts.
  */
-async function otherOrgSnapshotsShareStorage(
+async function unmarkedSnapshotsShareStorage(
   identity: BackupGcStorageIdentity,
   otherOrgConfigIds: string[],
   root: SnapshotKeyRoot,
+  markedIds: string[],
 ): Promise<boolean> {
   const rows = await withSystemDbAccessContext(() => db.execute(sql`
     SELECT 1 FROM backup_snapshots
@@ -2263,10 +2266,10 @@ async function otherOrgSnapshotsShareStorage(
          eq(backupSnapshots.storageIdentity, identity.key),
          and(isNull(backupSnapshots.storageIdentity), inArray(backupSnapshots.configId, otherOrgConfigIds)),
        ),
-       ne(backupSnapshots.orgId, identity.orgId),
        or(isNull(backupSnapshots.configId), notInArray(backupSnapshots.configId, identity.configIds)),
        recordedUnderRoot(backupSnapshots, root),
      )}
+       AND snapshot_id NOT IN (SELECT jsonb_array_elements_text(${JSON.stringify(markedIds)}::jsonb))
      LIMIT 1
   `));
   return (rows as unknown as unknown[]).length > 0;
@@ -2339,9 +2342,9 @@ async function sweepStorageIdentity(
   // caller skips the whole identity).
   originGuard?: BackupGcOriginGuard,
   deadlineMs?: number,
-  // Listed folders without any record, on storage where another org has live
-  // snapshots this unit does not mark: one of those may use their files, so
-  // they are kept whole. Young ones are still marked as roots.
+  // Listed folders without any record, on storage that holds live snapshots
+  // this unit does not mark: one of those may use their files, so they are
+  // kept whole. Young ones are still marked as roots.
   unattributedFolders: ReadonlySet<string> = new Set(),
 ): Promise<{
   deleted: number;
@@ -2725,8 +2728,8 @@ async function sweepStorageIdentity(
 
   if (unattributedKept > 0) {
     console.warn(
-      `[BackupGC] identity ${identity.label}: ${unattributedKept} folder(s) without a record kept — another organization ` +
-      'also has backups in this storage and may use their files',
+      `[BackupGC] identity ${identity.label}: ${unattributedKept} folder(s) without a record kept — this storage also holds ` +
+      'backups of another organization that may use their files',
     );
   }
 
@@ -2814,12 +2817,17 @@ async function loadIdentityGcState(
 ): Promise<{
   retainedSnapshotIds: string[];
   /**
-   * Live snapshots written through this unit's configurations that belong to
-   * another org now (the device moved; its rows keep the configuration). Their
-   * folders are the other org's, but they are marked here: they may use files
-   * in folders this unit reclaims.
+   * Live snapshots of other orgs that are marked here because they may use
+   * files in folders this unit reclaims. Their own folders are the other
+   * org's.
+   *  - Written through this unit's configurations: the device moved away, and
+   *    its rows keep the configuration.
+   *  - Written by an old helper (never attested): before 0.112.0 a helper
+   *    built on the newest snapshot in the bucket, whoever's it was.
    */
-  movedAwaySnapshotIds: string[];
+  otherOrgSnapshotIds: string[];
+  /** Of all live snapshots above, those not written through this unit's configurations. */
+  foreignConfigSnapshotIds: string[];
   nullIdentityRows: { id: string; snapshotId: string }[];
   retiredSnapshotIds: Map<string, string>;
   /** Local only: this configuration's retained snapshots recorded under another identity string. */
@@ -2843,24 +2851,29 @@ async function loadIdentityGcState(
     // the destination's stored path was edited still belongs to it.
     const perConfiguration = isPerConfigurationStorage(identity.provider);
     const unitConfigId = identity.configIds[0]!;
-    // One statement for own and moved-away rows: a device moving out or back
+    // One statement for own and other orgs' rows: a device moving out or back
     // while it runs is in the answer either way.
     const liveRows = await db
       .select({
         snapshotId: backupSnapshots.snapshotId,
         storageIdentity: backupSnapshots.storageIdentity,
-        movedAway: sql<boolean>`${backupSnapshots.orgId} <> ${identity.orgId}::uuid`,
+        configId: backupSnapshots.configId,
+        otherOrg: sql<boolean>`${backupSnapshots.orgId} <> ${identity.orgId}::uuid`,
       })
       .from(backupSnapshots)
       .where(and(
         perConfiguration
           ? eq(backupSnapshots.configId, unitConfigId)
           : eq(backupSnapshots.storageIdentity, identity.key),
-        or(eq(backupSnapshots.orgId, identity.orgId), inArray(backupSnapshots.configId, identity.configIds)),
+        or(
+          eq(backupSnapshots.orgId, identity.orgId),
+          inArray(backupSnapshots.configId, identity.configIds),
+          eq(backupSnapshots.integrityStatus, 'unattested_legacy'),
+        ),
         recordedUnderRoot(backupSnapshots, root),
       ));
 
-    const retainedRows = liveRows.filter((r) => !r.movedAway);
+    const retainedRows = liveRows.filter((r) => !r.otherOrg);
 
     // P1 fix: fetch the primary key `id`, not just `snapshotId` — snapshot_id
     // is NOT unique across identities, so the self-heal write-back below
@@ -2893,7 +2906,10 @@ async function loadIdentityGcState(
 
     return {
       retainedSnapshotIds: retainedRows.map((r) => r.snapshotId),
-      movedAwaySnapshotIds: liveRows.filter((r) => r.movedAway).map((r) => r.snapshotId),
+      otherOrgSnapshotIds: liveRows.filter((r) => r.otherOrg).map((r) => r.snapshotId),
+      foreignConfigSnapshotIds: liveRows
+        .filter((r) => !r.configId || !identity.configIds.includes(r.configId))
+        .map((r) => r.snapshotId),
       // Local only: own rows recorded under another identity string. They are
       // roots only if their manifest is in this directory.
       retainedElsewhereIds: perConfiguration
@@ -3753,15 +3769,30 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
             ...otherDestinationIds,
           ]);
 
+          // Another org's live snapshot is marked by reading its manifest.
+          // One whose manifest is not in the listing cannot be marked. It
+          // cannot be restored either, so it does not block this unit, but
+          // what it used is not known.
+          const markedOtherOrgIds = state.otherOrgSnapshotIds.filter((id) => groups.get(id)?.manifestItem);
+          const manifestMissing = state.otherOrgSnapshotIds.filter((id) => !groups.get(id)?.manifestItem);
           // A local unit already leaves alone, or marks, whatever any record
           // names (above). An upload the server reserved and later gave up on
-          // was never published, so no snapshot uses its files.
+          // was never recorded as a snapshot, so none was built on it.
           let unattributedFolders: ReadonlySet<string> = new Set();
           if (!isPerConfigurationStorage(identity.provider)) {
+            if (manifestMissing.length > 0) {
+              console.warn(
+                `[BackupGC] identity ${unit.label}: ${manifestMissing.length} live snapshot(s) of another organization have no ` +
+                `manifest in this storage (${manifestMissing.slice(0, 10).join(', ')}); folders without a record are kept`,
+              );
+            }
             const otherOrgConfigIds = [...identities.values()]
               .filter((other) => other.key === identity.key && other.orgId !== identity.orgId)
               .flatMap((other) => other.configIds);
-            if (await otherOrgSnapshotsShareStorage(identity, otherOrgConfigIds, root)) {
+            if (
+              manifestMissing.length > 0 ||
+              await unmarkedSnapshotsShareStorage(identity, otherOrgConfigIds, root, state.foreignConfigSnapshotIds)
+            ) {
               const givenUp = new Set(reservationState.reclaimable.map((r) => r.snapshotId));
               unattributedFolders = new Set([...groups.keys()].filter((id) => !unitOwnedSnapshotIds.has(id) && !givenUp.has(id)));
             }
@@ -3769,7 +3800,7 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
 
           const identityResult = await sweepStorageIdentity(
             unit, runHash, groups,
-            [...unitRetainedSnapshotIds, ...state.movedAwaySnapshotIds.filter((id) => groups.get(id)?.manifestItem)],
+            [...unitRetainedSnapshotIds, ...markedOtherOrgIds],
             state.nullIdentityRows, unitRetiredSnapshotIds,
             foreignOwnedSnapshotIds,
             nowMs, deletesRemaining, graceMs, orphanWindowMs, manifestlessWindowMs,
