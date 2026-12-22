@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Loader2, Plus, Save, Trash2 } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
 import { showToast } from "../shared/Toast";
 import { runAction, handleActionError } from "@/lib/runAction";
 import { navigateTo } from "@/lib/navigation";
+import { formatNumber } from "@/lib/i18n/format";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import { ErrorState } from "../shared/states/ErrorState";
+import { useUnsavedGuard } from "../settings/partnerSettings/useUnsavedGuard";
 import ModelDefaultsLink from "../settings/aiModels/ModelDefaultsLink";
 import TranscriptRetentionPreview, { previewDays } from "../ai/TranscriptRetentionPreview";
 import { randomUuid } from '@/lib/randomUuid';
@@ -93,6 +96,27 @@ function defaultBuiltins(): Record<DlpBuiltinKey, DlpAction> {
   ) as Record<DlpBuiltinKey, DlpAction>;
 }
 
+/** Mirrors putPolicySchema (apps/api/src/routes/clientAi/schemas.ts): the form
+ *  refuses what the route refuses, and never sends another value instead. */
+const LIMITS = {
+  dailyBudget: { min: 0, max: 21_474_836.47, decimals: 2, blank: true },
+  monthlyBudget: { min: 0, max: 21_474_836.47, decimals: 2, blank: true },
+  perUserRate: { min: 1, max: 600, decimals: 0, blank: false },
+  orgRate: { min: 1, max: 100_000, decimals: 0, blank: false },
+  retentionDays: { min: 1, max: 3650, decimals: 0, blank: true },
+} as const;
+type LimitKey = keyof typeof LIMITS;
+
+/** The number typed, null for a blank that means "no limit", undefined when refused. */
+export function parseLimit(key: LimitKey, raw: string): number | null | undefined {
+  const { min, max, decimals, blank } = LIMITS[key];
+  const text = raw.trim();
+  if (!text) return blank ? null : undefined;
+  const value = Number(text);
+  if (!Number.isFinite(value) || value < min || value > max) return undefined;
+  return Number(value.toFixed(decimals)) === value ? value : undefined;
+}
+
 /** Live regex test (spec §9.2): compile client-side, count matches in the sample. */
 export function testPattern(
   pattern: string,
@@ -112,15 +136,22 @@ export function testPattern(
 export default function PolicyEditor({
   orgId,
   onBack,
+  onDirtyChange,
 }: {
   orgId: string;
   onBack: () => void;
+  /** Tells the page there are unsaved edits, so its tabs can ask before leaving. */
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const { t } = useTranslation("ai");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [orgName, setOrgName] = useState<string | null>(null);
   const [orgUsers, setOrgUsers] = useState<EntraUser[]>([]);
+  const [usersState, setUsersState] = useState<"loading" | "ready" | "failed">("loading");
+  const [limitErrors, setLimitErrors] = useState<ReadonlySet<LimitKey>>(() => new Set());
+  const limitInputs = useRef<Partial<Record<LimitKey, HTMLInputElement | null>>>({});
 
   // Form state — buildPayload() below is the single source of the PUT body.
   const [enabled, setEnabled] = useState(false);
@@ -144,19 +175,56 @@ export default function PolicyEditor({
   const [brandLogoUrl, setBrandLogoUrl] = useState("");
   const [dlpSample, setDlpSample] = useState("");
 
+  // Every field as typed. Compared with the same text at the last load or
+  // save, it says whether there is something to lose.
+  const form = JSON.stringify([
+    enabled, userAccess, selectedUserIds, writeMode, writeApproval, builtins, customRules,
+    dailyBudgetDollars, monthlyBudgetDollars, perUserPerMinute, orgPerHour, retentionDays,
+    brandDisplayName, brandLogoUrl,
+  ]);
+  const [savedForm, setSavedForm] = useState<string | null>(null);
+  const isDirty = !loading && savedForm !== null && savedForm !== form;
+  useUnsavedGuard(isDirty, t("policyEditor.unsavedConfirm"));
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+    return () => onDirtyChange?.(false);
+  }, [isDirty, onDirtyChange]);
+  // The first render with the loaded values is what the edits start from.
+  useEffect(() => {
+    if (!loading && !loadError && savedForm === null) setSavedForm(form);
+  }, [loading, loadError, savedForm, form]);
+
+  // Read apart from the policy: a failed read is an error in the user list,
+  // and its Retry leaves the edits alone.
+  const loadUsers = useCallback(async () => {
+    setUsersState("loading");
+    try {
+      const res = await fetchWithAuth(`/client-ai/admin/orgs/${orgId}/users`);
+      if (res.status === 401) {
+        void navigateTo("/login", { replace: true });
+        return;
+      }
+      const body = res.ok ? ((await res.json()) as { data?: EntraUser[] }) : null;
+      if (!Array.isArray(body?.data)) throw new Error(`HTTP ${res.status}`);
+      setOrgUsers(body.data);
+      setUsersState("ready");
+    } catch {
+      setUsersState("failed");
+    }
+  }, [orgId]);
+
   const load = useCallback(async () => {
     try {
       setLoadError(false);
-      const [policyRes, usersRes] = await Promise.all([
-        fetchWithAuth(`/client-ai/admin/orgs/${orgId}/policy`),
-        fetchWithAuth(`/client-ai/admin/orgs/${orgId}/users`),
-      ]);
-      if (policyRes.status === 401 || usersRes.status === 401) {
+      setSavedForm(null);
+      const policyRes = await fetchWithAuth(`/client-ai/admin/orgs/${orgId}/policy`);
+      if (policyRes.status === 401) {
         void navigateTo("/login", { replace: true });
         return;
       }
       if (!policyRes.ok) throw new Error(`HTTP ${policyRes.status}`);
-      const { policy } = (await policyRes.json()) as { policy: PolicyDto };
+      const { policy, orgName: name } = (await policyRes.json()) as { policy: PolicyDto; orgName?: string | null };
+      setOrgName(name ?? null);
       setEnabled(policy.enabled);
       setUserAccess(policy.userAccess);
       setSelectedUserIds(policy.selectedUserIds ?? []);
@@ -186,10 +254,6 @@ export default function PolicyEditor({
       const branding = policy.branding ?? {};
       setBrandDisplayName(branding.displayName ?? "");
       setBrandLogoUrl(branding.logoUrl ?? "");
-      if (usersRes.ok) {
-        const usersBody = (await usersRes.json()) as { data: EntraUser[] };
-        setOrgUsers(usersBody.data ?? []);
-      }
     } catch {
       setLoadError(true);
     } finally {
@@ -199,7 +263,8 @@ export default function PolicyEditor({
 
   useEffect(() => {
     void load();
-  }, [load]);
+    void loadUsers();
+  }, [load, loadUsers]);
 
   const ruleResults = useMemo(
     () =>
@@ -209,16 +274,45 @@ export default function PolicyEditor({
     [customRules, dlpSample],
   );
 
-  const dollarsToCents = (v: string): number | null => {
-    const t = v.trim();
-    if (!t) return null;
-    const n = Number.parseFloat(t);
-    return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : null;
+  const limitText: Record<LimitKey, string> = {
+    dailyBudget: dailyBudgetDollars,
+    monthlyBudget: monthlyBudgetDollars,
+    perUserRate: perUserPerMinute,
+    orgRate: orgPerHour,
+    retentionDays,
   };
-  const toInt = (v: string, fallback: number): number => {
-    const n = Number.parseInt(v, 10);
-    return Number.isFinite(n) && n > 0 ? n : fallback;
-  };
+  const limitValue = (key: LimitKey) => parseLimit(key, limitText[key]) ?? null;
+  const cents = (dollars: number | null) => (dollars === null ? null : Math.round(dollars * 100));
+  /** What a limit field shares: its error, and the way to reach it. A number
+   *  input gives "" for text it cannot read, so the browser's own flag counts. */
+  const limitProps = (key: LimitKey) => ({
+    ref: (el: HTMLInputElement | null) => {
+      limitInputs.current[key] = el;
+    },
+    "aria-invalid": limitErrors.has(key) || undefined,
+    "aria-describedby": limitErrors.has(key) ? `ai-office-policy-${key}-error` : undefined,
+  });
+  const clearLimitError = (key: LimitKey) =>
+    setLimitErrors((prev) => (prev.has(key) ? new Set([...prev].filter((k) => k !== key)) : prev));
+  const limitError = (key: LimitKey) =>
+    limitErrors.has(key) && (
+      <span
+        id={`ai-office-policy-${key}-error`}
+        role="alert"
+        className="mt-1 block text-xs text-destructive"
+        data-testid={`ai-office-policy-${key}-error`}
+      >
+        {LIMITS[key].decimals > 0
+          ? t("policyEditor.errors.amountOrBlank", limitRange(key))
+          : LIMITS[key].blank
+            ? t("policyEditor.errors.wholeOrBlank", limitRange(key))
+            : t("policyEditor.errors.limitRange", limitRange(key))}
+      </span>
+    );
+  const limitRange = (key: LimitKey) => ({
+    min: formatNumber(LIMITS[key].min),
+    max: formatNumber(LIMITS[key].max),
+  });
 
   /** Exactly putPolicySchema's keys (Plan 1; dlpConfig tightened by Plan-4 Task 1). */
   const buildPayload = () => ({
@@ -236,11 +330,11 @@ export default function PolicyEditor({
         action: r.action,
       })),
     },
-    dailyBudgetCents: dollarsToCents(dailyBudgetDollars),
-    monthlyBudgetCents: dollarsToCents(monthlyBudgetDollars),
-    perUserMessagesPerMinute: toInt(perUserPerMinute, 10),
-    orgMessagesPerHour: toInt(orgPerHour, 500),
-    retentionDays: retentionDays.trim() ? toInt(retentionDays, 1) : null,
+    dailyBudgetCents: cents(limitValue("dailyBudget")),
+    monthlyBudgetCents: cents(limitValue("monthlyBudget")),
+    perUserMessagesPerMinute: limitValue("perUserRate"),
+    orgMessagesPerHour: limitValue("orgRate"),
+    retentionDays: limitValue("retentionDays"),
     branding: {
       displayName: brandDisplayName.trim() || null,
       logoUrl: brandLogoUrl.trim() || null,
@@ -270,6 +364,14 @@ export default function PolicyEditor({
         return;
       }
     }
+    const refused = (Object.keys(LIMITS) as LimitKey[]).filter(
+      (key) => parseLimit(key, limitText[key]) === undefined || limitInputs.current[key]?.validity?.badInput,
+    );
+    setLimitErrors(new Set(refused));
+    if (refused.length > 0) {
+      limitInputs.current[refused[0]!]?.focus();
+      return;
+    }
     setSaving(true);
     try {
       await runAction({
@@ -282,6 +384,7 @@ export default function PolicyEditor({
         successMessage: t("policyEditor.messages.saved"),
         onUnauthorized: () => void navigateTo("/login", { replace: true }),
       });
+      setSavedForm(form);
     } catch (err) {
       handleActionError(err, t("policyEditor.errors.save"));
     } finally {
@@ -342,14 +445,18 @@ export default function PolicyEditor({
       <div className="flex items-center gap-3">
         <button
           type="button"
-          onClick={onBack}
+          onClick={() => {
+            if (!isDirty || window.confirm(t("policyEditor.unsavedConfirm"))) onBack();
+          }}
           className="inline-flex items-center gap-1 rounded-md border px-2 py-1.5 text-sm hover:bg-muted"
           data-testid="ai-office-policy-back"
         >
           <ArrowLeft className="h-4 w-4" /> {t("policyEditor.organizations")}
         </button>
         <div>
-          <h2 className="text-lg font-semibold">{t("policyEditor.title")}</h2>
+          <h2 className="text-lg font-semibold" data-testid="ai-office-policy-title">
+            {orgName ? t("policyEditor.titleFor", { organization: orgName }) : t("policyEditor.title")}
+          </h2>
           <p className="text-sm text-muted-foreground">
             {t("policyEditor.description")}
           </p>
@@ -459,7 +566,18 @@ export default function PolicyEditor({
             className="mt-3 max-h-56 space-y-1.5 overflow-y-auto rounded-md border p-3"
             data-testid="ai-office-policy-userlist"
           >
-            {orgUsers.length === 0 && (
+            {usersState === "loading" && (
+              <p className="text-xs text-muted-foreground">{t("common:states.loading")}</p>
+            )}
+            {usersState === "failed" && (
+              <ErrorState
+                title={t("policyEditor.errors.loadUsers")}
+                onRetry={() => void loadUsers()}
+                size="sm"
+                testId="ai-office-policy-users-error"
+              />
+            )}
+            {usersState === "ready" && orgUsers.length === 0 && (
               <p className="text-xs text-muted-foreground">
                 {t("policyEditor.noUsersHint")}
               </p>
@@ -496,72 +614,98 @@ export default function PolicyEditor({
               {t("policyEditor.dailyBudget")}
             </span>
             <input
+              {...limitProps("dailyBudget")}
               type="number"
               step="0.01"
               min="0"
               value={dailyBudgetDollars}
-              onChange={(e) => setDailyBudgetDollars(e.target.value)}
+              onChange={(e) => {
+                setDailyBudgetDollars(e.target.value);
+                clearLimitError("dailyBudget");
+              }}
               placeholder={t("policyEditor.noLimit")}
               className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
               data-testid="ai-office-policy-daily-budget"
             />
+            {limitError("dailyBudget")}
           </label>
           <label className="block text-sm">
             <span className="text-muted-foreground">
               {t("policyEditor.monthlyBudget")}
             </span>
             <input
+              {...limitProps("monthlyBudget")}
               type="number"
               step="0.01"
               min="0"
               value={monthlyBudgetDollars}
-              onChange={(e) => setMonthlyBudgetDollars(e.target.value)}
+              onChange={(e) => {
+                setMonthlyBudgetDollars(e.target.value);
+                clearLimitError("monthlyBudget");
+              }}
               placeholder={t("policyEditor.noLimit")}
               className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
               data-testid="ai-office-policy-monthly-budget"
             />
+            {limitError("monthlyBudget")}
           </label>
           <label className="block text-sm">
             <span className="text-muted-foreground">
               {t("policyEditor.messagesPerMinute")}
             </span>
             <input
+              {...limitProps("perUserRate")}
               type="number"
               min="1"
               max="600"
               value={perUserPerMinute}
-              onChange={(e) => setPerUserPerMinute(e.target.value)}
+              onChange={(e) => {
+                setPerUserPerMinute(e.target.value);
+                clearLimitError("perUserRate");
+              }}
               className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
               data-testid="ai-office-policy-per-user-rate"
             />
+            {limitError("perUserRate")}
           </label>
           <label className="block text-sm">
             <span className="text-muted-foreground">
               {t("policyEditor.messagesPerHour")}
             </span>
             <input
+              {...limitProps("orgRate")}
               type="number"
               min="1"
+              max="100000"
               value={orgPerHour}
-              onChange={(e) => setOrgPerHour(e.target.value)}
+              onChange={(e) => {
+                setOrgPerHour(e.target.value);
+                clearLimitError("orgRate");
+              }}
               className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
               data-testid="ai-office-policy-org-rate"
             />
+            {limitError("orgRate")}
           </label>
           <label className="block text-sm">
             <span className="text-muted-foreground">
               {t("policyEditor.retentionDays")}
             </span>
             <input
+              {...limitProps("retentionDays")}
               type="number"
               min="1"
               max="3650"
               value={retentionDays}
-              onChange={(e) => setRetentionDays(e.target.value)}
+              onChange={(e) => {
+                setRetentionDays(e.target.value);
+                clearLimitError("retentionDays");
+              }}
               placeholder={t("policyEditor.keepForever")}
               className="mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm"
               data-testid="ai-office-policy-retention"
             />
+            {limitError("retentionDays")}
           </label>
         </div>
         {/* #4342 W4: the client window is enforced by the transcript retention

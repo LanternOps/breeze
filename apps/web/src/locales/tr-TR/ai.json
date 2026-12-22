@@ -335,7 +335,11 @@
       "ruleNameRequired": "Her özel Veri Kaybını Önleme kuralının bir ada ihtiyacı vardır",
       "invalidPattern": "DLP kuralı \"{{ruleName}}\" geçersiz bir kalıp içeriyor; kaydetmeden önce düzeltin",
       "save": "Politika kaydedilemedi",
-      "load": "Kuruluş politikası yüklenemedi."
+      "load": "Kuruluş politikası yüklenemedi.",
+      "loadUsers": "Bu kuruluşun kullanıcıları yüklenemedi.",
+      "limitRange": "{{min}} ile {{max}} arasında bir tam sayı girin.",
+      "wholeOrBlank": "{{min}} ile {{max}} arasında bir tam sayı girin veya alanı boş bırakın.",
+      "amountOrBlank": "{{min}} ile {{max}} arasında, en fazla iki ondalık basamaklı bir tutar girin veya sınır olmaması için alanı boş bırakın."
     },
     "messages": {
       "saved": "Politika kaydedildi"
@@ -408,7 +412,9 @@
     "matchCount_other": "{{count}} örnekte eşleşiyor",
     "patternCompiles": "Desen derlenir — eşleşmeleri görmek için yukarıya bir test örneği ekleyin",
     "patternError": "Desen hatası: {{error}}",
-    "savePolicy": "Kaydetme politikası"
+    "savePolicy": "Kaydetme politikası",
+    "titleFor": "{{organization}} için ilke",
+    "unsavedConfirm": "Bu ilkede kaydedilmemiş değişiklikler var. Çıkılsın ve değişiklikler atılsın mı?"
   },
   "sessionsTab": {
     "toolStatus": {

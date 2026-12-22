@@ -335,7 +335,11 @@
       "ruleNameRequired": "Chaque règle DLP personnalisée a besoin d’un nom",
       "invalidPattern": "La règle DLP « {{ruleName}} » a un motif invalide — corrigez-le avant d’enregistrer",
       "save": "Impossible d’enregistrer la stratégie",
-      "load": "Impossible de charger la politique de l’organisation."
+      "load": "Impossible de charger la politique de l’organisation.",
+      "loadUsers": "Impossible de charger les utilisateurs de cette organisation.",
+      "limitRange": "Entrez un nombre entier de {{min}} à {{max}}.",
+      "wholeOrBlank": "Entrez un nombre entier de {{min}} à {{max}}, ou laissez le champ vide.",
+      "amountOrBlank": "Entrez un montant de {{min}} à {{max}} avec au plus deux décimales, ou laissez le champ vide pour ne fixer aucune limite."
     },
     "messages": {
       "saved": "Stratégie enregistrée"
@@ -408,7 +412,9 @@
     "matchCount_other": "{{count}} correspondance dans l’échantillon",
     "patternCompiles": "Le motif est valide — ajoutez un échantillon de test ci-dessus pour afficher les correspondances",
     "patternError": "Erreur de motif : {{error}}",
-    "savePolicy": "Enregistrer la stratégie"
+    "savePolicy": "Enregistrer la stratégie",
+    "titleFor": "Politique pour {{organization}}",
+    "unsavedConfirm": "Cette politique contient des modifications non enregistrées. Quitter et les abandonner?"
   },
   "sessionsTab": {
     "toolStatus": {

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { Loader2 } from "lucide-react";
 import { useHashState } from "@/lib/useHashState";
 import { usePermissions } from "@/lib/permissions";
@@ -42,10 +42,34 @@ export function getStateFromHash(hash: string): TabState {
 
 export default function AiForOfficePage() {
   const { t } = useTranslation("ai");
+  // The policy editor's unsaved edits. Its own guard covers links and leaving
+  // the page; the tabs and the browser's Back swap it out here.
+  const policyDirtyRef = useRef(false);
+  const onPolicyDirtyChange = useCallback((dirty: boolean) => {
+    policyDirtyRef.current = dirty;
+  }, []);
+  const mayLeavePolicy = () => {
+    if (policyDirtyRef.current && !window.confirm(t("policyEditor.unsavedConfirm"))) return false;
+    policyDirtyRef.current = false;
+    return true;
+  };
+  const stateRef = useRef<TabState>({ tab: "orgs" });
   const [state, setState] = useHashState<TabState>(
     { tab: "orgs" },
-    getStateFromHash,
+    (hash) => {
+      const next = getStateFromHash(hash);
+      const open = stateRef.current;
+      if (open.tab !== "policy" || (next.tab === "policy" && next.orgId === open.orgId)) return next;
+      if (mayLeavePolicy()) return next;
+      window.history.replaceState(
+        window.history.state,
+        "",
+        `${window.location.pathname}${window.location.search}#policy/${open.orgId}`,
+      );
+      return open;
+    },
   );
+  stateRef.current = state;
   const { permissions, can } = usePermissions();
   const canReadTemplates = can("client_ai_templates", "read");
   // While permissions load, a #templates deep link keeps its tab selected
@@ -71,6 +95,7 @@ export default function AiForOfficePage() {
   }, [templatesDenied, setState]);
 
   const switchTab = (tab: SimpleTab) => {
+    if (!mayLeavePolicy()) return;
     window.location.hash = tab;
     setState({ tab });
   };
@@ -120,7 +145,16 @@ export default function AiForOfficePage() {
 
       {view.tab === "orgs" && <OrgsTab onOpenPolicy={openPolicy} />}
       {view.tab === "policy" && (
-        <PolicyEditor orgId={view.orgId} onBack={() => switchTab("orgs")} />
+        <PolicyEditor
+          key={view.orgId}
+          orgId={view.orgId}
+          onBack={() => {
+            // The editor has asked already.
+            policyDirtyRef.current = false;
+            switchTab("orgs");
+          }}
+          onDirtyChange={onPolicyDirtyChange}
+        />
       )}
       {view.tab === "sessions" && <SessionsTab />}
       {view.tab === "usage" && <UsageTab />}

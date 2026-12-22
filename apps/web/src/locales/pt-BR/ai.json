@@ -335,7 +335,11 @@
       "ruleNameRequired": "Cada regra DLP personalizada precisa de um nome",
       "invalidPattern": "A regra DLP \"{{ruleName}}\" tem um padrão inválido — corrija-o antes de salvar",
       "save": "Falha ao salvar a política",
-      "load": "Falha ao carregar a política da organização."
+      "load": "Falha ao carregar a política da organização.",
+      "loadUsers": "Não foi possível carregar os usuários desta organização.",
+      "limitRange": "Insira um número inteiro de {{min}} a {{max}}.",
+      "wholeOrBlank": "Insira um número inteiro de {{min}} a {{max}} ou deixe o campo em branco.",
+      "amountOrBlank": "Insira um valor de {{min}} a {{max}} com no máximo duas casas decimais ou deixe o campo em branco para não haver limite."
     },
     "messages": {
       "saved": "Política salva"
@@ -408,7 +412,9 @@
     "matchCount_other": "{{count}} correspondências na amostra",
     "patternCompiles": "O padrão compila — adicione uma amostra acima para ver correspondências",
     "patternError": "Erro no padrão: {{error}}",
-    "savePolicy": "Salvar política"
+    "savePolicy": "Salvar política",
+    "titleFor": "Política de {{organization}}",
+    "unsavedConfirm": "Esta política tem alterações não salvas. Sair e descartá-las?"
   },
   "sessionsTab": {
     "toolStatus": {

@@ -335,7 +335,11 @@
       "ruleNameRequired": "Every custom DLP rule needs a name",
       "invalidPattern": "DLP rule \"{{ruleName}}\" has an invalid pattern — fix it before saving",
       "save": "Failed to save policy",
-      "load": "Failed to load the org policy."
+      "load": "Failed to load the org policy.",
+      "loadUsers": "The users of this organization could not be loaded.",
+      "limitRange": "Enter a whole number from {{min}} to {{max}}.",
+      "wholeOrBlank": "Enter a whole number from {{min}} to {{max}}, or leave it blank.",
+      "amountOrBlank": "Enter an amount from {{min}} to {{max}} with at most two decimals, or leave it blank for no limit."
     },
     "messages": {
       "saved": "Policy saved"
@@ -408,7 +412,9 @@
     "matchCount_other": "{{count}} matches in the sample",
     "patternCompiles": "Pattern compiles — add a test sample above to see matches",
     "patternError": "Pattern error: {{error}}",
-    "savePolicy": "Save policy"
+    "savePolicy": "Save policy",
+    "titleFor": "Policy for {{organization}}",
+    "unsavedConfirm": "This policy has unsaved changes. Leave and discard them?"
   },
   "sessionsTab": {
     "toolStatus": {

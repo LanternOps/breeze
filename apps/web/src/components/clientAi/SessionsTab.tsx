@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -13,6 +13,7 @@ import { runAction, handleActionError } from "@/lib/runAction";
 import { navigateTo } from "@/lib/navigation";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { formatCurrency } from "@/lib/i18n/format";
+import { orgFilterInit, useHeaderOrgFilter, useOrgFilterOptions } from "./useHeaderOrgFilter";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import TranscriptPurgedNotice from "../ai/TranscriptPurgedNotice";
@@ -151,8 +152,11 @@ export default function SessionsTab() {
   const { t } = useTranslation("ai");
   // Filters
   const [orgs, setOrgs] = useState<{ orgId: string; orgName: string }[]>([]);
+  // Only the newest read's answer is shown: a late one belongs to another filter.
+  const readSeq = useRef(0);
   const [orgUsers, setOrgUsers] = useState<{ id: string; email: string }[]>([]);
-  const [orgFilter, setOrgFilter] = useState("");
+  const [orgFilter, setOrgFilter] = useHeaderOrgFilter();
+  const orgOptions = useOrgFilterOptions(orgs, orgFilter);
   const [userFilter, setUserFilter] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -195,6 +199,7 @@ export default function SessionsTab() {
   useEffect(() => {
     setOrgUsers([]);
     setUserFilter("");
+    setOffset(0);
     if (!orgFilter) return;
     let cancelled = false;
     void fetchWithAuth(`/client-ai/admin/orgs/${orgFilter}/users`)
@@ -213,6 +218,7 @@ export default function SessionsTab() {
   }, [orgFilter]);
 
   const loadSessions = useCallback(async () => {
+    const seq = ++readSeq.current;
     try {
       setLoading(true);
       setLoadError(false);
@@ -227,7 +233,9 @@ export default function SessionsTab() {
       if (flaggedOnly) qs.set("flagged", "true");
       const res = await fetchWithAuth(
         `/client-ai/admin/sessions?${qs.toString()}`,
+        orgFilterInit(orgFilter),
       );
+      if (seq !== readSeq.current) return;
       if (res.status === 401) {
         void navigateTo("/login", { replace: true });
         return;
@@ -240,9 +248,9 @@ export default function SessionsTab() {
       setRows(body.data ?? []);
       setTotal(body.pagination?.total ?? 0);
     } catch {
-      setLoadError(true);
+      if (seq === readSeq.current) setLoadError(true);
     } finally {
-      setLoading(false);
+      if (seq === readSeq.current) setLoading(false);
     }
   }, [orgFilter, userFilter, fromDate, toDate, flaggedOnly, offset]);
 
@@ -338,7 +346,7 @@ export default function SessionsTab() {
             data-testid="ai-office-sessions-org"
           >
             <option value="">{t("sessionsTab.allOrganizations")}</option>
-            {orgs.map((o) => (
+            {orgOptions.map((o) => (
               <option key={o.orgId} value={o.orgId}>
                 {o.orgName}
               </option>

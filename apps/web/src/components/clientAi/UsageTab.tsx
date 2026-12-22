@@ -1,9 +1,10 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Download, Loader2 } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
 import { showToast } from "../shared/Toast";
 import { navigateTo } from "@/lib/navigation";
 import { formatCurrency, formatNumber } from "@/lib/i18n/format";
+import { orgFilterInit, useHeaderOrgFilter, useOrgFilterOptions } from "./useHeaderOrgFilter";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 
@@ -60,8 +61,11 @@ export default function UsageTab() {
   const { t } = useTranslation("ai");
   const [from, setFrom] = useState(currentMonthKey());
   const [to, setTo] = useState(currentMonthKey());
-  const [orgFilter, setOrgFilter] = useState("");
+  const [orgFilter, setOrgFilter] = useHeaderOrgFilter();
   const [orgs, setOrgs] = useState<{ orgId: string; orgName: string }[]>([]);
+  const orgOptions = useOrgFilterOptions(orgs, orgFilter);
+  // Only the newest read's answer is shown: a late one belongs to another filter.
+  const readSeq = useRef(0);
   const [rows, setRows] = useState<UsageRow[]>([]);
   const [totals, setTotals] = useState<UsageTotals | null>(null);
   const [loading, setLoading] = useState(true);
@@ -89,6 +93,7 @@ export default function UsageTab() {
 
   const load = useCallback(async () => {
     if (!rangeValid) return;
+    const seq = ++readSeq.current;
     try {
       setLoading(true);
       setLoadError(false);
@@ -96,7 +101,9 @@ export default function UsageTab() {
       if (orgFilter) qs.set("orgId", orgFilter);
       const res = await fetchWithAuth(
         `/client-ai/admin/usage?${qs.toString()}`,
+        orgFilterInit(orgFilter),
       );
+      if (seq !== readSeq.current) return;
       if (res.status === 401) {
         void navigateTo("/login", { replace: true });
         return;
@@ -109,9 +116,9 @@ export default function UsageTab() {
       setRows(body.rows ?? []);
       setTotals(body.totals ?? null);
     } catch {
-      setLoadError(true);
+      if (seq === readSeq.current) setLoadError(true);
     } finally {
-      setLoading(false);
+      if (seq === readSeq.current) setLoading(false);
     }
   }, [from, to, orgFilter, rangeValid]);
 
@@ -170,6 +177,7 @@ export default function UsageTab() {
       if (orgFilter) qs.set("orgId", orgFilter);
       const res = await fetchWithAuth(
         `/client-ai/admin/usage.csv?${qs.toString()}`,
+        orgFilterInit(orgFilter),
       );
       if (!res.ok) {
         const body = await res.json().catch(() => null);
@@ -230,7 +238,7 @@ export default function UsageTab() {
             data-testid="ai-office-usage-org"
           >
             <option value="">{t("usageTab.allOrganizations")}</option>
-            {orgs.map((o) => (
+            {orgOptions.map((o) => (
               <option key={o.orgId} value={o.orgId}>
                 {o.orgName}
               </option>

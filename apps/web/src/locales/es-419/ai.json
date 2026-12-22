@@ -335,7 +335,11 @@
       "ruleNameRequired": "Cada regla DLP personalizada necesita un nombre",
       "invalidPattern": "La regla DLP \"{{ruleName}}\" tiene un patrón no válido; corríjalo antes de guardar",
       "save": "No se pudo guardar la política",
-      "load": "No se pudo cargar la política de la organización."
+      "load": "No se pudo cargar la política de la organización.",
+      "loadUsers": "No se pudieron cargar los usuarios de esta organización.",
+      "limitRange": "Ingrese un número entero de {{min}} a {{max}}.",
+      "wholeOrBlank": "Ingrese un número entero de {{min}} a {{max}} o deje el campo en blanco.",
+      "amountOrBlank": "Ingrese un importe de {{min}} a {{max}} con dos decimales como máximo, o deje el campo en blanco para no tener límite."
     },
     "messages": {
       "saved": "Política guardada"
@@ -408,7 +412,9 @@
     "matchCount_other": "{{count}} coincide en la muestra",
     "patternCompiles": "Compilaciones de patrones: agregue una muestra de prueba arriba para ver coincidencias",
     "patternError": "Error de patrón: {{error}}",
-    "savePolicy": "Guardar política"
+    "savePolicy": "Guardar política",
+    "titleFor": "Política de {{organization}}",
+    "unsavedConfirm": "Esta política tiene cambios sin guardar. ¿Salir y descartarlos?"
   },
   "sessionsTab": {
     "toolStatus": {
