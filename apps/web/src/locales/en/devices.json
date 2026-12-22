@@ -5787,12 +5787,14 @@
       "hidden_other": "{{count}} guest VMs hidden — click to expand",
       "guestOf": "Guest VM of {{host}}"
     },
+    "foldedOutOfView_one": "Includes {{formatted}} device folded out of view on this page",
+    "foldedOutOfView_other": "Includes {{formatted}} devices folded out of view on this page",
     "multiboot": {
       "inactive": "· inactive",
       "expectedOffline": "Expected offline",
       "lastSeen": "Last seen {{time}}",
       "agentVersion": "Agent v{{version}}",
-      "allOffline": "Linked multi-boot profile — all boot profiles of this machine are offline.",
+      "allOffline": "Linked multi-boot profile — all boot profiles you can see for this machine are offline.",
       "profileOf": "Linked boot profile of {{name}}",
       "show_one": "Show the expected offline profile of {{name}}",
       "show_other": "Show the {{count}} expected offline profiles of {{name}}",
