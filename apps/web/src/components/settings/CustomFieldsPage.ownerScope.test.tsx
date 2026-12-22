@@ -378,8 +378,8 @@ describe('CustomFieldsPage limits that contradict each other', () => {
     fireEvent.click(await screen.findByRole('button', { name: /add custom field/i }));
     fireEvent.change(await screen.findByPlaceholderText('e.g., Asset Tag'), { target: { value: 'Rack units' } });
     fireEvent.click(screen.getByRole('button', { name: /^Number/ }));
-    fireEvent.change(screen.getByLabelText('Minimum Value'), { target: { value: '9' } });
-    fireEvent.change(screen.getByLabelText('Maximum Value'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText(/^Minimum Value/), { target: { value: '9' } });
+    fireEvent.change(screen.getByLabelText(/^Maximum Value/), { target: { value: '2' } });
     fireEvent.click(screen.getByRole('button', { name: /create field/i }));
     expect(await screen.findByText('The minimum cannot be larger than the maximum.')).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([, opts]) => (opts as RequestInit | undefined)?.method === 'POST')).toBe(false);
