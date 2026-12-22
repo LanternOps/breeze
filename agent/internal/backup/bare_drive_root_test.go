@@ -295,9 +295,9 @@ func TestBareDriveSeedFingerprintUsesTheConfiguredPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer w.Close()
+	defer func() { _ = w.Close() }()
 	c := newSeedCheckpoint(w.Dir, 0, []string{"C:"}, []string{"*.tmp"})
-	defer c.entries.Close()
+	defer func() { _ = c.entries.Close() }()
 	want := fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%t %q %q", c.exclude.caseInsensitive, []string{"C:"}, []string{"*.tmp"})))
 	if got := c.excludeFingerprint(); got != want {
 		t.Errorf("fingerprint %s, want %s", got, want)
