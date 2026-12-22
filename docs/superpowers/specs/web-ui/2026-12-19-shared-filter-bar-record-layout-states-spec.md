@@ -1,6 +1,6 @@
 ---
 title: Shared filter bar, record layout and state components, plus a page review plan
-status: Decisions ruled 2026-12-19; spec text awaits owner review
+status: Approved 2026-12-22 with the amendments in section 9
 date: 2026-12-19
 issues: "none yet (this spec)"
 epics: "#13118 (usability priority 1), #13119 (act on devices where you find them)"
@@ -273,6 +273,8 @@ live region (verified, `ObjectList.tsx:537-539`) keeps selection messages.
   offending chips marked and Clear. The list does not load and bulk actions are unavailable until the
   user clears or edits it. A shared link never widens silently.
 
+**Links that exist today keep working** (section 9, A2).
+
 **URL state.** `filters`, `q` and `group`, prefixed by the list's `hashPrefix` when a page hosts two
 lists or a list inside a tab (list spec §3.12). The bar writes nothing of its own to the hash; open
 popovers are not state.
@@ -330,7 +332,8 @@ would save the summary round trip patch compliance makes today); it is out of sc
    `filters/DeviceFilterBar.tsx` (verified, `AlertsPage.tsx:19, 820`), which then goes.
 3. **Tickets**, whose hand-built filter component takes 26 props (verified,
    `TicketQueueFilters.tsx:14-44`) and splits its state between hash and memory.
-4. Then one page per PR: Scripts, Patches list, Software inventory, Threats, Fleet findings.
+4. Then one page per PR: Scripts, Patches list, Software inventory, Threats, Fleet findings, Backup jobs,
+   Monitors, Flows (section 9, A1).
 
 ## 3. Part 2: the record layout
 
@@ -977,12 +980,12 @@ record shell in parallel. No page is rewritten wholesale; each adopts in its own
 | F1 | `shared/filter/FilterBar`, `useListFilterHash`, object-neutral field categories, the unreadable-filter state (2.5); `DeviceFilterToolbar` becomes its device preset with no visible change; ported tests | L | the device lists are its consumers on day one |
 | F2 | The list hash decoder accepts `device.custom.<key>` (2.5); Alerts adopts the bar: own catalog, device conditions to `deviceFilter` behind `devices.read`, search and filters in the hash; legacy `filters/DeviceFilterBar.tsx` removed; `no-legacy-device-filter-bar` lands at zero | M | needs F1 |
 | F3 | Tickets queue adopts the bar; `TicketQueueFilters` removed; `no-handwritten-list-search` lands with its baseline | M | needs F1 |
-| F4 | Scripts, Patches list, Software inventory, Threats, Fleet findings: one PR each | S each | needs F1 |
+| F4 | Scripts, Patches list, Software inventory, Threats, Fleet findings, Backup jobs, Monitors, Flows: one PR each (A1) | S each | needs F1 |
 | C1 | `shared/record/` (`RecordPage`, `RecordHeader`, `RecordTabs`, `RecordFacts`); the site record moves first (it already has all four states); `record-pages-use-record-layout` lands with its baseline | M | needs S1 |
 | C2 | Organization record (its `Centered` and tab pattern go), then the flow (its tablist leaves the baseline) | M | needs C1 |
 | C3 | Device record: header, More actions from the registry, 403 as forbidden, bottom sheet replaced | L | needs C1; largest record |
 | C4 | Ticket and configuration policy: header, actions and states only (OD-5); ticket tab state into the hash | M | needs C1 |
-| R1 to R14 | the page review (Part 4) | per area | R1 can start with S1 (OD-8) |
+| R1 to R14 | the page review (Part 4), marks and fixes in separate PRs (A3) | per area | R1 can start with S1 (OD-8) |
 
 **Baselines shrink per PR.** Every adopting PR removes its files from each guard baseline it now passes,
 in the same PR (`ui-coherence.md` §5.5). A stale entry fails the guard (verified, `compareToBaseline`
@@ -1007,3 +1010,48 @@ and which hand-written controls it removed. A new locale key is added in all eig
 
 **Release notes.** F2 changes how Alerts filters. C3 changes the device record's menu and its 403
 message. Other waves have no user-visible change beyond consistency.
+
+## 9. Amendments at approval (2026-12-22)
+
+The spec was reviewed against `main` at `da4c4ecc95`. The rulings in section 7 stand. Where this section
+and an earlier one differ, this section holds.
+
+**A1. More lists are on the shared list now.** Since the spec was written, Scripts, Software inventory,
+Monitors, Flows and Backup jobs moved onto `ObjectList` (verified: each mounts it). The rows for Scripts
+and Software inventory in 2.1 describe the earlier pages. Three consequences:
+
+- Those five mount the bar through `ObjectList`'s `toolbar`, not through `useListFilterHash`. The hook is
+  for Alerts, Tickets, the Patches list, Threats and Fleet findings.
+- Backup jobs, Monitors and Flows join F4. Each still draws its own controls or has none.
+- The plan re-reads every line number in 2.1 before it relies on it.
+
+**A2. An adopting page keeps the links it has.** Section 2.5 defines the new keys and says nothing about
+the old ones. Links with the old keys are in use: the site record and the dashboard build
+`/alerts#status=active,acknowledged&severity=critical&site=<id>` (verified, `lib/siteLinks.ts`,
+`alerts/alertsHash.ts`), and ticket mail links to `/tickets#<ticket number>` (verified,
+`jobs/ticketNotifyWorker.ts`). So:
+
+- The page that adopts the bar reads its old filter keys, turns them into conditions, and rewrites the
+  hash with `replaceState`. An old key with a value the page does not know is the unreadable-filter
+  state (2.5), not an ignored key.
+- When a hash has both `filters` and old keys, `filters` wins and the old keys are dropped.
+- `site` is not a filter condition. It stays its own key, read by `useSiteFromHash` and drawn as
+  `SiteScopeChip` beside the bar; Clear does not remove it, and the bar's reads wait for `canRead`.
+- A selection token (`#<ticket number>`, `#cves/<key>`) is not the bar's. The bar keeps every key and
+  segment it does not own, as the record shell does (3.4).
+- Builders of links (`siteLinks.ts`, the dashboard, the palette) move to the new keys in the adopting PR.
+- Each adopting PR has a test per old link form.
+
+**A3. In the page review, marking and fixing are separate PRs.** Section 5 lets a review pass also fix
+small items. Review waves are meant to run side by side, and fixes meet in the same files: the guard
+baselines and eight locale files. So each area is one PR that only adds page files under
+`docs/testing/ui-coherence/` and its rows of the inventory, and then one fix PR for that area's small
+items. Marking PRs run in parallel; fix PRs land one after another. The inventory is one file per area
+(`docs/testing/ui-coherence/<area>/README.md`) with an index, so that two areas never edit the same table.
+The marks from reading code come first and say "verified in code"; the browser run of R1 to R7 follows
+and updates them.
+
+**A4. A review file never describes a possible security gap.** The page files are public. A reviewer who
+sees an action, a field or a page that looks as if it lacks a permission, organization or site check
+writes nothing about it in the file, the PR or an issue, and hands it to the maintainers privately. The
+same holds for the PRs of the shared parts.
