@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, ArrowRightLeft, Bot, Link2 } from 'lucide-react';
 import AutomationForm, { type ActionFormValues, type AutomationFormValues } from './AutomationForm';
@@ -34,16 +34,31 @@ type Script = { id: string; name: string; runAs?: 'system' | 'user' | 'elevated'
 type NotificationChannel = { id: string; name: string; type: string };
 type SoftwareCatalogItem = { id: string; name: string; vendor?: string };
 
-/** Every page of the notification channels; a page that fails fails the whole read. */
-async function loadChannels(): Promise<ListLoadResult<NotificationChannel>> {
+/**
+ * Every page of the notification channels; a page that fails fails the whole read.
+ * Without `orgId` the organization the console is on bounds them.
+ */
+async function loadChannels(orgId?: string): Promise<ListLoadResult<NotificationChannel>> {
   let truncated = false;
+  const scope = orgId ? `&orgId=${encodeURIComponent(orgId)}` : '';
   const data = await fetchAllPages<NotificationChannel>(async (page, limit) => {
-    const response = await fetchWithAuth(`/alerts/channels?page=${page}&limit=${limit}`);
+    const response = await fetchWithAuth(`/alerts/channels?page=${page}&limit=${limit}${scope}`);
     if (!response.ok) throw new ListFetchError(response.status, `Channels read failed (status ${response.status})`);
     return response.json();
   }, { aliasKeys: ['channels'], strictShape: true, onTruncated: () => { truncated = true; } });
   if (!data) throw new Error('Channels response has no list');
   return { data, truncated };
+}
+
+/**
+ * The failure targets to save. The form edits the first channel only, so the
+ * other stored channels and the emails stay. An emptied set is sent as empty:
+ * the API keeps what is stored when the key is left out.
+ */
+function failureTargetsPayload(stored: Record<string, unknown> | null, channelId: string | undefined) {
+  if (!stored) return channelId ? { channelIds: [channelId] } : undefined;
+  const others = Array.isArray(stored.channelIds) ? stored.channelIds.slice(1).filter((id) => id !== channelId) : [];
+  return { ...stored, channelIds: channelId ? [channelId, ...others] : others };
 }
 
 type AutomationEditPageProps = {
@@ -205,7 +220,11 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
   const [sites, setSites] = useState<Site[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
   const [scripts, setScripts] = useState<Script[]>([]);
-  const channels = useListLoad(loadChannels);
+  const storedTargets = useRef<Record<string, unknown> | null>(null);
+  // Read once the automation's owner is known, or another organization's list
+  // would call its channels unknown.
+  const loadOwnerChannels = useCallback(() => loadChannels(storedOwnerOrgId), [storedOwnerOrgId]);
+  const channels = useListLoad(loadOwnerChannels, !loading);
   const [softwareCatalog, setSoftwareCatalog] = useState<SoftwareCatalogItem[]>([]);
   // #13871: a save answered with warnings (a chosen group runs on no device)
   // stays on the page to show them instead of returning to the list.
@@ -259,6 +278,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
       const notificationTargets = isPlainRecord(automation.notificationTargets)
         ? automation.notificationTargets
         : {};
+      storedTargets.current = isPlainRecord(automation.notificationTargets) ? automation.notificationTargets : null;
 
       const notificationChannelIds = Array.isArray(notificationTargets.channelIds)
         ? notificationTargets.channelIds.filter((value: unknown): value is string => typeof value === 'string')
@@ -395,8 +415,8 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
         conditions: values.targetConfig ?? values.conditions,
         actions: values.actions.map(buildActionPayload),
         onFailure: values.onFailure,
-        notificationTargets: values.onFailure === 'notify' && values.notifyOnFailureChannelId
-          ? { channelIds: [values.notifyOnFailureChannelId] }
+        notificationTargets: values.onFailure === 'notify'
+          ? failureTargetsPayload(storedTargets.current, values.notifyOnFailureChannelId || undefined)
           : undefined
       };
 

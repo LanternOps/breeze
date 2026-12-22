@@ -342,6 +342,28 @@ describe('useDeviceOptions', () => {
     expect(urls.every((url) => url.includes('siteId=site-a') && url.includes('orgId=org-a'))).toBe(true);
   });
 
+  it('resolves a large selection once per organization and site, not again for every search', async () => {
+    const ids = Array.from({ length: 350 }, (_, n) => `device-${n}`);
+    const included = (url: unknown) => (new URL(String(url), 'http://x').searchParams.get('includeIds') ?? '').split(',').filter(Boolean);
+    fetchMock.mockImplementation(async (url) => response(page(included(url).map((value) => option(value)))));
+    const { rerender } = render(<Probe input={{ siteId: 'site-a', includeIds: ids }} />);
+    await waitFor(() => expect(latest?.state).toBe('ready'));
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+
+    rerender(<Probe input={{ siteId: 'site-a', status: 'online', includeIds: ids }} />);
+    await waitFor(() => expect(latest?.state).toBe('ready'));
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(latest?.options).toHaveLength(350);
+
+    // Another site bounds the selection anew.
+    rerender(<Probe input={{ siteId: 'site-b', status: 'online', includeIds: ids }} />);
+    await waitFor(() => expect(latest?.state).toBe('ready'));
+    expect(fetchMock).toHaveBeenCalledTimes(9);
+    act(() => latest?.retry());
+    await waitFor(() => expect(latest?.state).toBe('ready'));
+    expect(fetchMock).toHaveBeenCalledTimes(13);
+  });
+
   it('is an error, not a shorter list, when one of those requests fails', async () => {
     const ids = Array.from({ length: 250 }, (_, n) => `device-${n}`);
     let down = true;

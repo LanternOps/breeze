@@ -131,9 +131,12 @@ export function useDeviceOptions(input: UseDeviceOptionsInput = {}): UseDeviceOp
   const activeController = useRef<AbortController | null>(null);
   const loadingMore = useRef(false);
   const settledScopeKey = useRef<string | null>(null);
+  /** The organization and site the current options were resolved in. */
+  const resolvedIn = useRef<string | null>(null);
   const observedRetryGeneration = useRef(0);
   const pendingSearch = useRef(false);
 
+  const resolutionScopeKey = [input.orgId ?? '', input.siteId ?? ''].join('\u0000');
   const supportingScopeKey = [
     debouncedSearch,
     input.status ?? '',
@@ -273,15 +276,23 @@ export function useDeviceOptions(input: UseDeviceOptionsInput = {}): UseDeviceOp
         const first = await read(buildUrl({ ids: includeIds.slice(0, INCLUDE_IDS_PER_REQUEST) }));
         if (superseded()) return;
 
-        // The selected devices that neither the page nor the first request's ids hold.
+        // The selected devices that neither the page nor the first request's ids
+        // hold. Rows already read in this organization and site serve again, so
+        // that a search does not resolve a large selection anew; Retry does.
         const listed = new Set(first.data.map((item) => item.id));
-        const missing = includeIds.slice(INCLUDE_IDS_PER_REQUEST).filter((id) => !listed.has(id));
+        const reusable = new Map(
+          !isRetry && resolvedIn.current === resolutionScopeKey
+            ? stateRef.current.options.map((option) => [option.id, option])
+            : [],
+        );
+        const unlisted = includeIds.slice(INCLUDE_IDS_PER_REQUEST).filter((id) => !listed.has(id));
+        const missing = unlisted.filter((id) => !reusable.has(id));
         const wanted = new Set(missing);
         const chunks: string[][] = [];
         for (let i = 0; i < missing.length; i += INCLUDE_IDS_PER_REQUEST) {
           chunks.push(missing.slice(i, i + INCLUDE_IDS_PER_REQUEST));
         }
-        const hydrated: DeviceOption[] = [];
+        const hydrated: DeviceOption[] = unlisted.flatMap((id) => reusable.get(id) ?? []);
         for (let i = 0; i < chunks.length; i += PARALLEL_REQUESTS) {
           const pages = await Promise.all(
             chunks.slice(i, i + PARALLEL_REQUESTS).map((ids) => read(buildHydrationUrl(ids))),
@@ -294,6 +305,7 @@ export function useDeviceOptions(input: UseDeviceOptionsInput = {}): UseDeviceOp
         if (hydrated.length > 0) options.sort(compareOptions);
 
         settledScopeKey.current = supportingScopeKey;
+        resolvedIn.current = resolutionScopeKey;
         setState({
           options,
           page: first.page,
@@ -312,7 +324,7 @@ export function useDeviceOptions(input: UseDeviceOptionsInput = {}): UseDeviceOp
 
     void run();
     return () => controller.abort();
-  }, [requestKey, buildUrl, buildHydrationUrl, enabled, includeIds, retryGeneration, supportingScopeKey]);
+  }, [requestKey, buildUrl, buildHydrationUrl, enabled, includeIds, retryGeneration, resolutionScopeKey, supportingScopeKey]);
 
   const loadMore = useCallback(async () => {
     const cursor = state.page?.nextCursor;

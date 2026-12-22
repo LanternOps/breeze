@@ -87,7 +87,8 @@ vi.mock('../services/automationRuntime', () => ({
   })),
   normalizeAutomationActions: vi.fn((actions) => actions),
   normalizeAutomationTrigger: vi.fn((trigger) => trigger),
-  normalizeNotificationTargets: vi.fn((targets) => targets ?? {}),
+  // As the real one: targets without a channel or an email are none.
+  normalizeNotificationTargets: vi.fn((targets) => (targets?.channelIds?.length || targets?.emails?.length ? targets : undefined)),
   resolveAutomationReferencesForOwner: resolveAutomationReferencesForOwnerMock,
   replaceAutomationResourceBindings: replaceAutomationResourceBindingsMock,
   withWebhookDefaults: vi.fn((trigger) => trigger),
@@ -1057,6 +1058,33 @@ describe('automations routes', () => {
       expect(res.status).toBe(200);
     });
 
+    it.each([
+      ['an emptied list', { channelIds: [] }, null],
+      ['null', null, null],
+      ['another channel', { channelIds: ['ch-2'] }, { channelIds: ['ch-2'] }],
+    ])('writes the failure targets an edit sends: %s', async (_label, notificationTargets, written) => {
+      mockState.permissions = withoutExecute;
+      stored([notify]);
+      const set = storedNowAfterUpdate([notify]);
+      const res = await app.request(`/automations/${id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notificationTargets }),
+      });
+      expect(res.status).toBe(200);
+      // `undefined` would be left out of the UPDATE and keep the stored targets.
+      expect(set).toHaveBeenCalledWith(expect.objectContaining({ notificationTargets: written }));
+    });
+
+    it('leaves the stored failure targets alone when an edit does not send them', async () => {
+      mockState.permissions = withoutExecute;
+      stored([notify]);
+      const set = storedNowAfterUpdate([notify]);
+      const res = await app.request(`/automations/${id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Renamed' }),
+      });
+      expect(res.status).toBe(200);
+      expect(set.mock.calls[0]![0]).not.toHaveProperty('notificationTargets');
+    });
+
     // The save is judged again on the actions stored when its UPDATE takes the
     // row lock: another editor may have added an install action after this
     // request read the row.
@@ -1093,7 +1121,7 @@ describe('automations routes', () => {
         expect.anything(),
         expect.anything(),
         expect.arrayContaining([expect.objectContaining({ type: 'deploy_software' })]),
-        expect.anything(),
+        undefined,
       );
     });
 

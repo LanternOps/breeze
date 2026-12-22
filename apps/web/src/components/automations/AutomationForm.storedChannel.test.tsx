@@ -26,11 +26,13 @@ const LAST = channelId(120);
 const GONE = channelId(999);
 
 let stored: string;
+let targets: Record<string, unknown> | null;
 let failChannels: (page: number) => boolean;
 let saved: Record<string, unknown> | null;
 
 beforeEach(() => {
   stored = GONE;
+  targets = null;
   failChannels = () => false;
   saved = null;
   fetchMock.mockReset();
@@ -41,9 +43,9 @@ beforeEach(() => {
     }
     if (input === '/automations/a1') {
       return json({
-        id: 'a1', name: 'Nightly', orgId: 'org-1', trigger: { type: 'manual' }, conditions: [],
+        id: 'a1', name: 'Nightly', orgId: 'org-9', trigger: { type: 'manual' }, conditions: [],
         actions: [{ type: 'send_notification', notificationChannelId: stored }],
-        onFailure: 'notify', notificationTargets: { channelIds: [stored] },
+        onFailure: 'notify', notificationTargets: targets ?? { channelIds: [stored] },
       });
     }
     if (input.startsWith('/alerts/channels')) {
@@ -101,7 +103,29 @@ describe('Automation editor channels (#14908)', () => {
     fireEvent.change(failureChannel(), { target: { value: '' } });
     await save();
     expect(saved).toMatchObject({ actions: [{ notificationChannelId: channelId(1) }] });
-    expect(saved).not.toHaveProperty('notificationTargets');
+    // Sent as empty: the API keeps what is stored when the key is left out.
+    expect(saved).toMatchObject({ notificationTargets: { channelIds: [] } });
+  });
+
+  it('changes only the first failure channel and keeps the other stored targets', async () => {
+    targets = { channelIds: [channelId(1), GONE], emails: ['noc@example.com'] };
+    await open();
+    await waitFor(() => expect(shown(failureChannel())).toContain('Channel 1'));
+    await save();
+    expect(saved?.notificationTargets).toEqual(targets);
+
+    saved = null;
+    fireEvent.change(failureChannel(), { target: { value: channelId(2) } });
+    await save();
+    expect(saved?.notificationTargets).toEqual({ channelIds: [channelId(2), GONE], emails: ['noc@example.com'] });
+  });
+
+  it("reads the channels of the automation's own organization", async () => {
+    await open();
+    await waitFor(() => expect(actionChannel().options.length).toBeGreaterThan(50));
+    const reads = fetchMock.mock.calls.map(([url]) => url).filter((url) => url.startsWith('/alerts/channels'));
+    expect(reads.length).toBeGreaterThan(0);
+    expect(reads.every((url) => url.includes('orgId=org-9'))).toBe(true);
   });
 
   it('says that a page of the channels failed, with Retry', async () => {

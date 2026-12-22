@@ -1670,16 +1670,18 @@ async function handleUpdateAutomation(c: Context) {
       || data.notifyOnFailureChannelId !== undefined;
 
     if (notificationTargetsProvided) {
+      // Null, not undefined: the UPDATE leaves an undefined value out, so emptied
+      // targets would stay stored.
       updates.notificationTargets = normalizeNotificationTargets(
         normalizeIncomingNotificationTargets(data),
-      );
+      ) ?? null;
     }
 
     const effectiveActions = data.actions !== undefined
       ? updates.actions as ReturnType<typeof normalizeAutomationActions>
       : normalizeAutomationActions(automation.actions);
     const effectiveNotificationTargets = notificationTargetsProvided
-      ? updates.notificationTargets as ReturnType<typeof normalizeNotificationTargets>
+      ? normalizeNotificationTargets(updates.notificationTargets)
       : normalizeNotificationTargets(automation.notificationTargets);
 
     // Judged on the actions this save keeps (see softwareDeployRefusal). A
