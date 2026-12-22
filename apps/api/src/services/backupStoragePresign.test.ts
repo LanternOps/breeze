@@ -21,6 +21,7 @@ vi.mock('./backupSnapshotStorage', () => ({
 }));
 
 import {
+  createPresignBatch,
   MAX_PARTS,
   MAX_SINGLE_PUT_BYTES,
   MIN_PART_BYTES,
@@ -59,6 +60,18 @@ beforeEach(() => {
 function checksumParams(url: string): string[] {
   return [...new URL(url).searchParams.keys()].filter((k) => /checksum/i.test(k));
 }
+
+it('shares one upload client across PUTs and parts only within the same destination batch', async () => {
+  const batch = createPresignBatch(CFG);
+  try {
+    await presignPutObject(CFG, KEY, 5, { mode: 'disabled' }, { expiresInSeconds: 60, ifNoneMatch: true }, batch);
+    await presignUploadPart(CFG, KEY, 'upload', 1, 5, 60, undefined, batch);
+    expect(holder.overrides).toEqual([expect.objectContaining({ requestChecksumCalculation: 'WHEN_REQUIRED' })]);
+    await expect(presignUploadPart({ ...CFG, bucket: 'other' }, KEY, 'upload', 1, 5, 60, undefined, batch)).rejects.toThrow();
+  } finally {
+    batch.destroy();
+  }
+});
 
 describe('presignPutObject', () => {
   it('signs the size and the create-only condition when requested, and returns exactly the headers to send', async () => {
