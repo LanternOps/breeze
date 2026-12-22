@@ -95,6 +95,13 @@ describe('Create quote, "Start from"', () => {
     expect(id('trigger')).toHaveTextContent('Q-n0');
   });
 
+  it('Escape closes the list and leaves the dialog open', async () => {
+    await open();
+    fireEvent.keyDown(id('search')!, { key: 'Escape' });
+    expect(id('search')).not.toBeInTheDocument();
+    expect(screen.getByTestId('quotes-create-dialog')).toBeInTheDocument();
+  });
+
   it('says when the search failed and tries again', async () => {
     await open();
     answer = () => json({ error: 'x' }, 500);
