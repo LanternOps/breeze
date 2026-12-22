@@ -253,7 +253,6 @@
       "confirmDelete": "¿Eliminar \"{{name}}\" del catálogo?",
       "errors": {
         "load": "No se pudo cargar el catálogo",
-        "generic": "Se produjo un error",
         "queueTestStatus": "No se pudo poner en cola la prueba ({{status}})",
         "queueTest": "No se pudo hacer la prueba de cola",
         "deleteEntry": "No se pudo eliminar la entrada",

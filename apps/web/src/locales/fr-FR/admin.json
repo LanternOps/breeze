@@ -253,7 +253,6 @@
       "confirmDelete": "Supprimer « {{name}} » du catalogue ?",
       "errors": {
         "load": "Impossible de charger le catalogue",
-        "generic": "Une erreur s’est produite",
         "queueTestStatus": "Impossible de tester la file d’attente ({{status}})",
         "queueTest": "Impossible de faire le test en file d’attente",
         "deleteEntry": "Impossible de supprimer l’entrée",

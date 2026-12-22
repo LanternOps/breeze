@@ -253,7 +253,6 @@
       "confirmDelete": "„{{name}}“ aus dem Katalog löschen?",
       "errors": {
         "load": "Katalog konnte nicht geladen werden",
-        "generic": "Ein Fehler ist aufgetreten",
         "queueTestStatus": "Test konnte nicht eingereiht werden ({{status}})",
         "queueTest": "Test konnte nicht eingereiht werden",
         "deleteEntry": "Eintrag konnte nicht gelöscht werden",

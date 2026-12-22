@@ -253,7 +253,6 @@
       "confirmDelete": "\"{{name}}\" katalogdan silinsin mi?",
       "errors": {
         "load": "Katalog yüklenemedi",
-        "generic": "Bir hata oluştu",
         "queueTestStatus": "Test sıraya alınamadı ({{status}})",
         "queueTest": "Test sıraya alınamadı",
         "deleteEntry": "Giriş silinemedi",

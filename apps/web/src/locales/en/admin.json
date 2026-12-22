@@ -253,7 +253,6 @@
       "confirmDelete": "Delete \"{{name}}\" from the catalog?",
       "errors": {
         "load": "Failed to load catalog",
-        "generic": "An error occurred",
         "queueTestStatus": "Failed to queue test ({{status}})",
         "queueTest": "Failed to queue test",
         "deleteEntry": "Failed to delete entry",

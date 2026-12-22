@@ -253,7 +253,6 @@
       "confirmDelete": "Eliminare \"{{name}}\" dal catalogo?",
       "errors": {
         "load": "Impossibile caricare il catalogo",
-        "generic": "Si è verificato un errore",
         "queueTestStatus": "Impossibile accodare il test ({{status}})",
         "queueTest": "Impossibile accodare il test",
         "deleteEntry": "Impossibile eliminare la voce",
