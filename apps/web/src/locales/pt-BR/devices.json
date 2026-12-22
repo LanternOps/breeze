@@ -5773,7 +5773,11 @@
       "hostTitle_other": "Host da VM: {{count}} VMs convidadas nesta página",
       "hidden_one": "{{count}} VM convidada oculta — clique para expandir",
       "hidden_other": "{{count}} VMs convidadas ocultas — clique para expandir",
-      "guestOf": "VM convidada de {{host}}"
+      "guestOf": "VM convidada de {{host}}",
+      "missing_one": "+{{count}} fora desta página",
+      "missing_other": "+{{count}} fora desta página",
+      "fullList_one": "Host da VM {{host}}: {{count}} VM convidada. Abrir a lista completa.",
+      "fullList_other": "Host da VM {{host}}: {{count}} VMs convidadas. Abrir a lista completa."
     },
     "foldedOutOfView_one": "Inclui {{formatted}} dispositivo recolhido nesta página",
     "foldedOutOfView_other": "Inclui {{formatted}} dispositivos recolhidos nesta página",

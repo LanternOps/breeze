@@ -7,15 +7,17 @@ import './setup';
 import { getAppDb, getTestDb } from './setup';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { inArray, sql } from 'drizzle-orm';
+import { and, inArray, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import type { DeviceListQueryInput } from '@breeze/shared';
-import { db, runOutsideDbContext, withDbAccessContext } from '../../db';
-import { customFieldDefinitions, deviceCustomFieldValues, devices } from '../../db/schema';
+import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext } from '../../db';
+import { customFieldDefinitions, deviceCustomFieldValues, deviceLinkGroups, devices } from '../../db/schema';
 import { runDeviceListQuery } from '../../services/deviceListQuery/run';
-import type { DeviceListAuth } from '../../services/deviceListQuery/scope';
+import { vmGuestTable } from '../../services/deviceListQuery/rows';
+import { deviceListScopeConditions, type DeviceListAuth } from '../../services/deviceListQuery/scope';
 import {
   idsOf, insertDevices, insertManualAssets, insertNetworkAssets, listQuery, orgCaller, partnerCaller, rowsOf, seedTwoPartners,
+  type DeviceRow,
 } from './deviceListQuery.fixtures';
 import { deviceGroupMemberships, deviceGroups } from '../../db/schema';
 
@@ -577,5 +579,123 @@ describe('POST /devices/query: network and manual asset classes (W3a1)', () => {
 
     const noSites = await orgCaller(f.p1.id, f.p1.orgA, []);
     expect(await rowsOf(await noSites.post(listQuery({ class: 'all' })))).toMatchObject({ rowIds: [], total: 0, classCounts: { agent: 0, network: 0, manual: 0 } });
+  });
+});
+
+describe("POST /devices/query: a VM host's guest total (#14585)", () => {
+  type Row = { id: string; class: string; hostname: string; vmGuestTotal?: number | null };
+
+  async function rows(res: Response): Promise<Row[]> {
+    if (res.status !== 200) throw new Error(`expected 200, got ${res.status}: ${await res.text()}`);
+    return ((await res.json()) as { data: Row[] }).data;
+  }
+  const totals = (list: Row[]) => Object.fromEntries(list.map((row) => [row.hostname, row.vmGuestTotal]));
+
+  /** A host named `<name>` in `siteId` with one guest per entry of `guests`, named `zz-<name>-<n>` so it sorts last. */
+  async function seedHost(orgId: string, siteId: string, name: string, guests: Array<Partial<DeviceRow> & Pick<DeviceRow, 'siteId'>>) {
+    const [group] = await getTestDb().insert(deviceLinkGroups).values({ orgId, kind: 'vm_host' }).returning({ id: deviceLinkGroups.id });
+    await insertDevices([
+      { orgId, siteId, hostname: name, linkGroupId: group!.id, linkGroupRole: 'host' },
+      ...guests.map((guest, i) => ({ orgId, hostname: `zz-${name}-${i}`, linkGroupId: group!.id, linkGroupRole: 'guest', ...guest })),
+    ]);
+  }
+
+  runDb('is the full number when the guests are on another page, and leaves the order of the pages as it was', async () => {
+    const f = await seedTwoPartners();
+    const { orgA, siteA1 } = f.p1;
+    await seedHost(orgA, siteA1, 'aa-host', Array.from({ length: 4 }, () => ({ siteId: siteA1 })));
+    await insertDevices(Array.from({ length: 9 }, (_, i) => ({ orgId: orgA, siteId: siteA1, hostname: `mm-${i}` })));
+    const partner = await partnerCaller(f.p1.id);
+    const sort = { key: 'hostname', dir: 'asc' };
+    for (const cls of ['agent', 'all']) {
+      const first = await rows(await partner.post(listQuery({ class: cls, pageSize: 10, sort })));
+      const second = await rows(await partner.post(listQuery({ class: cls, pageSize: 10, page: 2, sort })));
+      expect(first.map((row) => row.hostname), cls).toEqual(['aa-host', ...Array.from({ length: 9 }, (_, i) => `mm-${i}`)]);
+      expect(second.map((row) => row.hostname), cls).toEqual([0, 1, 2, 3].map((i) => `zz-aa-host-${i}`));
+      expect(first[0]!.vmGuestTotal, cls).toBe(4);
+    }
+    // A sort read over the matching devices at once (the candidate path).
+    for (const cls of ['agent', 'all']) {
+      const candidates = await rows(await partner.post(listQuery({ class: cls, include: [{ name: 'securityStatus' }], sort: { key: 'securityStatus.status', dir: 'desc' } })));
+      expect(candidates, cls).toHaveLength(14);
+      expect(totals(candidates)['aa-host'], cls).toBe(4);
+    }
+  });
+
+  runDb('counts only guests in the sites the caller may use, 0 when there are none', async () => {
+    const f = await seedTwoPartners();
+    const { id, orgA, siteA1, siteA2 } = f.p1;
+    await seedHost(orgA, siteA1, 'mixed-host', [{ siteId: siteA1 }, { siteId: siteA2 }, { siteId: siteA2 }, { siteId: siteA2 }]);
+    await seedHost(orgA, siteA1, 'apart-host', [{ siteId: siteA2 }, { siteId: siteA2 }]);
+    const limited = await orgCaller(id, orgA, [siteA1]);
+    const everywhere = await orgCaller(id, orgA);
+    for (const cls of ['agent', 'all']) {
+      expect(totals(await rows(await limited.post(listQuery({ class: cls })))), cls)
+        .toEqual({ 'mixed-host': 1, 'apart-host': 0, 'zz-mixed-host-0': null });
+      expect(totals(await rows(await everywhere.post(listQuery({ class: cls })))), cls)
+        .toMatchObject({ 'mixed-host': 4, 'apart-host': 2 });
+    }
+  });
+
+  runDb('does not change when a filter, a search or a chosen site leaves the guests out', async () => {
+    const f = await seedTwoPartners();
+    const { orgA, siteA1, siteA2 } = f.p1;
+    await seedHost(orgA, siteA1, 'only-host', [{ siteId: siteA2 }, { siteId: siteA2 }]);
+    const partner = await partnerCaller(f.p1.id);
+    for (const narrowed of [
+      { filter: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'equals', value: 'only-host' }] } },
+      { scope: { siteIds: [siteA1] } },
+    ]) {
+      expect(totals(await rows(await partner.post(listQuery(narrowed)))), JSON.stringify(narrowed)).toEqual({ 'only-host': 2 });
+    }
+    // The guests' names contain the host's, so the search needs a name of its own.
+    await getTestDb().update(devices).set({ displayName: 'needle' }).where(sql`${devices.hostname} = 'only-host'`);
+    expect(totals(await rows(await partner.post(listQuery({ search: 'needle' }))))).toEqual({ 'only-host': 2 });
+  });
+
+  runDb('leaves out Quick Support guests, and decommissioned ones unless the list includes them', async () => {
+    const f = await seedTwoPartners();
+    const { orgA, siteA1 } = f.p1;
+    await seedHost(orgA, siteA1, 'rule-host', [{ siteId: siteA1 }, { siteId: siteA1, isEphemeral: true }, { siteId: siteA1, status: 'decommissioned' }]);
+    const partner = await partnerCaller(f.p1.id);
+    expect(totals(await rows(await partner.post(listQuery())))['rule-host']).toBe(1);
+    expect(totals(await rows(await partner.post(listQuery({ includeDecommissioned: true }))))['rule-host']).toBe(2);
+  });
+
+  runDb('takes the rule that leaves parked devices out (read on the condition alone: a parked host is never listed)', async () => {
+    const f = await seedTwoPartners();
+    const [managed] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    const parked = randomUUID();
+    await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`select set_config('breeze.parked_device_admission', 'enrollment', true)`);
+      await tx.insert(devices).values({ id: parked, agentId: parked, orgId: f.p1.holding, siteId: f.p1.siteHolding, hostname: 'parked',
+        status: 'online', osType: 'linux', osVersion: 'test', architecture: 'amd64', agentVersion: '1.0.0' });
+    });
+    const auth = { scope: 'system', orgId: null, partnerId: null, canAccessOrg: () => true, orgCondition: () => undefined } as unknown as DeviceListAuth;
+    const vmGuest = vmGuestTable();
+    const found = await runOutsideDbContext(() => withSystemDbAccessContext(() => db.select({ id: vmGuest.id }).from(vmGuest)
+      .where(and(...deviceListScopeConditions(auth, undefined, { scope: {} }, vmGuest), inArray(vmGuest.id, [managed!, parked])))));
+    expect(found).toEqual([{ id: managed }]);
+  });
+
+  runDb('is null for guests, multi-boot members and unlinked devices, and absent on network and manual rows', async () => {
+    const f = await seedTwoPartners();
+    const { orgA, siteA1 } = f.p1;
+    await seedHost(orgA, siteA1, 'kind-host', [{ siteId: siteA1 }]);
+    const [boot] = await getTestDb().insert(deviceLinkGroups).values({ orgId: orgA, kind: 'multiboot' }).returning({ id: deviceLinkGroups.id });
+    await insertDevices([
+      { orgId: orgA, siteId: siteA1, hostname: 'boot-1', linkGroupId: boot!.id },
+      { orgId: orgA, siteId: siteA1, hostname: 'boot-2', linkGroupId: boot!.id },
+      { orgId: orgA, siteId: siteA1, hostname: 'plain' },
+    ]);
+    await insertNetworkAssets([{ orgId: orgA, siteId: siteA1 }]);
+    await insertManualAssets([{ orgId: orgA, siteId: siteA1 }]);
+    const partner = await partnerCaller(f.p1.id);
+    const list = await rows(await partner.post(listQuery({ class: 'all' })));
+    expect(totals(list.filter((row) => row.class === 'agent')))
+      .toEqual({ 'kind-host': 1, 'zz-kind-host-0': null, 'boot-1': null, 'boot-2': null, plain: null });
+    const assets = list.filter((row) => row.class !== 'agent');
+    expect(assets).toHaveLength(2);
+    for (const row of assets) expect(row).not.toHaveProperty('vmGuestTotal');
   });
 });
