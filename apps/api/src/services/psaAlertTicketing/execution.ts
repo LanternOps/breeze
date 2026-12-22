@@ -103,8 +103,11 @@ export async function executeTicketing(
       mappingId, alertId: m.alertId, connectionId: m.connectionId, reason,
     });
     const at = new Date(now.getTime() + 300000);
-    if (await deps.claim(m, token, { lastError: reason, lastErrorClass: 'transient' }, now)) {
-      await deps.save(mappingId, token, { lastError: reason, lastErrorClass: 'transient', nextAttemptAt: at }, now);
+    const deferral: MappingChanges = { lastError: reason, lastErrorClass: 'transient' };
+    // The mark is replaced before the sweep has seen it, so the row gets its new deadline here.
+    if (m.lastError === WAITS_FOR_RESUME) deferral.deadlineAt = deadline(ctx, op, now);
+    if (await deps.claim(m, token, deferral, now)) {
+      await deps.save(mappingId, token, { ...deferral, nextAttemptAt: at }, now);
       await deps.wake(mappingId, 'create', at);
     }
     return;

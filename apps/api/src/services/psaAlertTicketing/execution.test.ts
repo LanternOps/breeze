@@ -294,6 +294,20 @@ it('inactive creates persist a reason and delayed wake without posting', async (
   expect(f.ctx.mapping.nextAttemptAt!.getTime()).toBeGreaterThan(start.getTime());
   expect(f.adapter.createAlertTicket).not.toHaveBeenCalled();
 });
+it.each([
+  ['a row that waited for Resume gets 24 hours when another reason replaces the mark', WAITS_FOR_RESUME, 24],
+  ['any other row keeps its deadline', 'redis_unavailable', -1],
+])('inactive creates: %s', async (_name, lastError, hours) => {
+  const f = harness();
+  f.ctx.canCreate = false;
+  f.ctx.inactiveReason = 'not_external';
+  f.ctx.mapping.lastError = lastError;
+  f.ctx.mapping.deadlineAt = new Date(start.getTime() - 3600000);
+  await f.run();
+  expect(f.ctx.mapping).toMatchObject({
+    lastError: 'connection_inactive:not_external', deadlineAt: new Date(start.getTime() + hours * 3600000),
+  });
+});
 it('a row that waited for Resume gets a new retry window, whatever its old deadline was', async () => {
   const f = harness();
   f.ctx.mapping.lastError = WAITS_FOR_RESUME;

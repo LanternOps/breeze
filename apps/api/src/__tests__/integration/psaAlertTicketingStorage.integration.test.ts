@@ -1,6 +1,6 @@
 /** Real database predicates for W08 admission, retry selection and board scope. */
 import './setup';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db, withDbAccessContext } from '../../db';
 import { alerts, monitorDefinitions, organizationExternalLinks, partners, psaConnections, psaTicketMappings } from '../../db/schema';
@@ -9,7 +9,8 @@ import { encryptCredentials } from '../../services/psa/credentials';
 import { psaInstanceKey } from '../../services/psaAlertTicketing/config';
 import { activeTargets, dueMappings, insertAdmission, loadAdmission } from '../../services/psaAlertTicketing/storage';
 import { psaTicketingSource } from '../../services/connectionHealth/sources/psaTicketing';
-import { loadTicketingContext } from '../../services/psaAlertTicketing/workerStorage';
+import { executeTicketing, type TicketingDeps } from '../../services/psaAlertTicketing/execution';
+import { claimTicketing, loadTicketingContext, saveTicketing } from '../../services/psaAlertTicketing/workerStorage';
 
 const system = <T>(fn: () => Promise<T>) => withDbAccessContext({ scope: 'system', orgId: null, accessibleOrgIds: null, accessiblePartnerIds: null, userId: null }, fn);
 async function fixture() {
@@ -81,6 +82,49 @@ describe('W08 ticketing database recovery predicates', () => {
       expect(saved.createSnapshot).not.toHaveProperty('operationAttempts');
       await dueMappings(new Date(Date.now() + 1000));
       expect((await read(id)).deadlineAt).toEqual(saved.deadlineAt);
+    });
+
+    it.each([
+      ['another partner setting', async (f: Awaited<ReturnType<typeof fixture>>, off: boolean) => {
+        await db.update(partners).set({ serviceManagementMode: off ? 'native' : 'external',
+          serviceManagementPsaConnectionId: off ? null : f.connection.id }).where(eq(partners.id, f.partner.id));
+      }],
+      ['credentials that cannot be read', async (f: Awaited<ReturnType<typeof fixture>>, off: boolean) => {
+        await db.update(psaConnections).set({ credentials: off ? encryptCredentials(null as never) : f.connection.credentials })
+          .where(eq(psaConnections.id, f.connection.id));
+      }],
+    ] as const)('makes one ticket after a pause longer than the deadline, when a wake first meets %s', async (_name, inactive) => {
+      const f = await fixture();
+      await system(() => db.insert(organizationExternalLinks).values({ orgId: f.org.id, partnerId: f.partner.id,
+        system: 'connectwise', externalId: 'example-company' }));
+      const id = await waiting(f);
+      await setStatus(f.connection.id, 'paused');
+      await dueMappings(new Date());
+      await system(() => db.update(psaTicketMappings).set({ deadlineAt: new Date(Date.now() - 48 * hour) })
+        .where(eq(psaTicketMappings.id, id)));
+
+      const createAlertTicket = vi.fn(async () => ({ ticketId: '10', ticketNumber: '10', externalUrl: null }));
+      const deps: TicketingDeps = {
+        load: async (mappingId) => {
+          const context = await loadTicketingContext(mappingId);
+          return context && { ...context, adapter: { createAlertTicket } as never };
+        },
+        claim: claimTicketing, save: saveTicketing, pause: async () => {}, wake: async () => {}, report: vi.fn(),
+      };
+      // Resume, and a wake before the next sweep.
+      await system(() => inactive(f, true));
+      await setStatus(f.connection.id, 'active');
+      await executeTicketing(id, deps);
+      expect(createAlertTicket).not.toHaveBeenCalled();
+      expect((await read(id)).lastError).not.toBe('connection_inactive:connection_paused');
+
+      await system(() => inactive(f, false));
+      await system(() => db.update(psaTicketMappings).set({ nextAttemptAt: null }).where(eq(psaTicketMappings.id, id)));
+      expect(await dueMappings(new Date())).toContain(id);
+      await executeTicketing(id, deps);
+      await executeTicketing(id, deps);
+      expect(createAlertTicket).toHaveBeenCalledTimes(1);
+      expect(await read(id)).toMatchObject({ createState: 'created', externalTicketId: '10' });
     });
 
     it('does not touch the deadline of a connection that was not paused', async () => {
