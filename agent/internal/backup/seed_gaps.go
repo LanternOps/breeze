@@ -188,6 +188,120 @@ func (c *seedCheckpoint) matchProtected(ctx context.Context, base *baseSpool, ju
 	})
 }
 
+// A folder of the base whose lookup gave no answer may be a selected folder
+// under another spelling. Its entries are neither reused nor deleted. Look
+// each one up under the selected spelling: if this slice holds it there, the
+// older copy is replaced (were it another folder, it is no longer selected).
+// Otherwise it stays, as under a gap. Ties put this slice ahead of the base.
+func (c *seedCheckpoint) matchUnanswered(ctx context.Context, base *baseSpool, old, current []SnapshotJunction) (err error) {
+	if c.names == nil || !c.names.unanswered {
+		return nil
+	}
+	const held, heldTree, prior = 0, 1, 2
+	rows := c.spool.New(c.sortBudget, walkLess)
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	hold := func(key string, dir bool) error {
+		if err := rows.Add(append(spoolKey(key), held)); err != nil || dir {
+			return err
+		}
+		// Nothing can remain below a former folder that is now a file or link.
+		return rows.Add(append(spoolKey(key+string(os.PathSeparator)), heldTree))
+	}
+	query := func(key string) error {
+		root := c.names.unansweredRoot(key)
+		if root == "" {
+			return nil
+		}
+		return rows.Add(append(append(spoolKey(root+key[len(root):]), prior), key...))
+	}
+	for _, j := range current {
+		if err := hold(c.names.liveKey(junctionKey(j)), false); err != nil {
+			return err
+		}
+	}
+	if err := c.entries.Drain(func(row []byte) error {
+		if ctx.Err() != nil {
+			return errBackupStopped
+		}
+		f, failed, err := decodeCheckpoint(row, c.names.entryKey)
+		if err != nil || failed != 0 {
+			return err
+		}
+		return hold(string(walkKey(row)), f.Kind == KindDir)
+	}); err != nil {
+		return err
+	}
+	if err := c.reconcile.evidence.Drain(func(row []byte) error {
+		if ctx.Err() != nil {
+			return errBackupStopped
+		}
+		if row[len(row)-1] != implicitDir {
+			return nil
+		}
+		return hold(string(walkKey(row)), true)
+	}); err != nil {
+		return err
+	}
+	for _, j := range old {
+		if err := query(c.names.liveKey(junctionKey(j))); err != nil {
+			return err
+		}
+	}
+	if base != nil {
+		if err := base.entries.Drain(func(row []byte) error {
+			if ctx.Err() != nil {
+				return errBackupStopped
+			}
+			key := walkKey(row)
+			if key == nil {
+				return errInvalidWalkRecord
+			}
+			return query(string(key))
+		}); err != nil {
+			return err
+		}
+	}
+	var exact, tree string
+	return rows.Drain(func(row []byte) error {
+		if ctx.Err() != nil {
+			return errBackupStopped
+		}
+		name := string(walkKey(row))
+		switch row[4+len(name)] {
+		case held:
+			exact = name
+		case heldTree:
+			if tree == "" || !strings.HasPrefix(name, tree) {
+				tree = name
+			}
+		case prior:
+			kind := unansweredPath
+			if name == exact || tree != "" && strings.HasPrefix(name, tree) {
+				kind = respelledPath
+			}
+			return c.reconcile.mark(string(row[5+len(name):]), kind)
+		}
+		return nil
+	})
+}
+
+// Report each folder once, as for any other gap.
+func (c *seedCheckpoint) keptSpelling(key string) {
+	root := c.names.unansweredRoot(key)
+	old := key[:len(root)]
+	if c.reconcile.keptSpellings[old] {
+		return
+	}
+	if c.reconcile.keptSpellings == nil {
+		c.reconcile.keptSpellings = map[string]bool{}
+	}
+	c.reconcile.keptSpellings[strings.Clone(old)] = true
+	c.unknownCount++
+	if len(c.coverage.UnknownSubtrees) < coverageSampleLimit {
+		c.coverage.UnknownSubtrees = append(c.coverage.UnknownSubtrees, strings.Clone(old))
+	}
+}
+
 // Only a helper without inventory needs this heuristic. With recorded
 // volumes, an ordinary emptied folder is a real deletion. Sort empty
 // prefixes with base keys so memory stays bounded even for wide trees.

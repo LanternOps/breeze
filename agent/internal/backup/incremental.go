@@ -259,6 +259,7 @@ type autoSelection struct {
 	volumeName                func(string) string
 	rel                       func(string, string) (string, error)
 	aliases                   map[string]map[string]rootMatch
+	unanswered                bool // at least one lookup gave no answer
 }
 
 func (a *autoSelection) matches(base *Snapshot) bool {
@@ -373,14 +374,15 @@ func (a *autoSelection) entryKey(f SnapshotFile) string {
 // byte-exact so case twins below the root still have separate join keys.
 // A Windows directory can be case-sensitive. Confirm each alternate spelling
 // against the selected root. Bound both positive and negative answers per
-// root. Beyond the bound leave unfamiliar spellings distinct.
+// root. Without an answer the spelling stays distinct, so nothing is reused
+// from it, but matchUnanswered keeps its entries from counting as deleted.
 func (a *autoSelection) liveKey(key string) string {
 	if a == nil || len(a.windowsRoots) == 0 || key == "" {
 		return key
 	}
 	key = a.driveKey(filepath.Clean(key))
 	for _, root := range a.windowsRoots {
-		if len(key) < len(root) || len(key) > len(root) && !os.IsPathSeparator(root[len(root)-1]) && !os.IsPathSeparator(key[len(root)]) {
+		if !startsAtRoot(key, root) {
 			continue
 		}
 		old := key[:len(root)]
@@ -392,6 +394,37 @@ func (a *autoSelection) liveKey(key string) string {
 		}
 	}
 	return key
+}
+
+func startsAtRoot(key, root string) bool {
+	return len(key) == len(root) || len(key) > len(root) && (os.IsPathSeparator(root[len(root)-1]) || os.IsPathSeparator(key[len(root)]))
+}
+
+// unansweredRoot returns the selected folder that a key would belong to if
+// its spelling, for which there is no answer, names the same folder. It
+// has the length of that spelling. An exact spelling of an equally long
+// folder needs no answer.
+func (a *autoSelection) unansweredRoot(key string) string {
+	if a == nil || !a.unanswered {
+		return ""
+	}
+	found := ""
+	for _, root := range a.windowsRoots {
+		if found != "" && len(root) < len(found) {
+			break
+		}
+		if !startsAtRoot(key, root) {
+			continue
+		}
+		old := key[:len(root)]
+		if old == root {
+			return ""
+		}
+		if found == "" && strings.EqualFold(root, old) && a.aliases[root][old] == unverifiedRoot {
+			found = root
+		}
+	}
+	return found
 }
 
 type rootMatch byte
@@ -409,6 +442,7 @@ func (a *autoSelection) sameRoot(root, old string) bool {
 		return same == identicalRoot
 	}
 	if len(seen) >= maxSpellings || a.ctx != nil && a.ctx.Err() != nil {
+		a.unanswered = true
 		return false
 	}
 	if seen == nil {
@@ -432,6 +466,9 @@ func (a *autoSelection) sameRoot(root, old string) bool {
 				result = identicalRoot
 			}
 		}
+	}
+	if result == unverifiedRoot {
+		a.unanswered = true
 	}
 	seen[strings.Clone(old)] = result
 	return result == identicalRoot

@@ -23,6 +23,7 @@ type seedReconcile struct {
 	names                      *autoSelection
 	emptyRoot                  string
 	keptSkipped                bool
+	keptSpellings              map[string]bool // spellings without an answer that still have entries
 	volumes                    seedinventory.VolumeLog
 	evidence, emission, folded *extsort.Sorter
 	remaining                  int64
@@ -64,13 +65,15 @@ func (c *seedCheckpoint) holdLayout(root *os.Root, release func()) error {
 }
 
 const (
-	absentPath byte = iota
+	absentPath     byte = iota
+	unansweredPath      // absent, but under a folder name without an answer
 	walkedPath
 	implicitDir
 	unknownExact
 	unknownPrefix
 	skippedExact
 	skippedPrefix
+	respelledPath // the slice holds it under the selected name of its folder
 )
 
 func (r *seedReconcile) mark(name string, kind byte) error {
@@ -134,7 +137,11 @@ func (r *seedReconcile) presence(ctx context.Context) (func(string) (byte, error
 			if exact != name {
 				exact, kind = name, absentPath
 			}
-			kind = max(kind, row[len(row)-1])
+			// matchUnanswered marks after the walk. A name that the walk itself
+			// saw is a selected file of its own, even beside such a twin.
+			if found := row[len(row)-1]; found != respelledPath || kind == absentPath {
+				kind = max(kind, found)
+			}
 			if kind == unknownPrefix && (prefix == "" || !strings.HasPrefix(name, prefix)) {
 				prefix = name
 			}
@@ -152,7 +159,8 @@ func (r *seedReconcile) presence(ctx context.Context) (func(string) (byte, error
 
 // Only older junctions whose listing failed survive a complete walk.
 // The current walk supplies replacements in the ordinary junction array.
-func (r *seedReconcile) unknownJunctions(ctx context.Context, old []SnapshotJunction) ([]SnapshotJunction, error) {
+// An interrupted walk drops only those it already found under another name.
+func (r *seedReconcile) unknownJunctions(ctx context.Context, old []SnapshotJunction, complete bool) ([]SnapshotJunction, error) {
 	if len(old) == 0 {
 		return nil, nil
 	}
@@ -168,7 +176,7 @@ func (r *seedReconcile) unknownJunctions(ctx context.Context, old []SnapshotJunc
 		if err != nil {
 			return nil, err
 		}
-		if kind == unknownExact || kind == unknownPrefix || kind == skippedExact {
+		if kind == unknownExact || kind == unknownPrefix || kind == skippedExact || kind == unansweredPath || !complete && kind != respelledPath {
 			out = append(out, j)
 		}
 	}

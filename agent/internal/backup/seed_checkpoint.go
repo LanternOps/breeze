@@ -296,11 +296,16 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 		prior = *base.metadata
 	}
 	var lookup func(string) (byte, error)
-	if c.reconcile != nil && c.coverage.InventoryComplete {
-		if err := c.matchProtected(ctx, base, prior.Junctions); err != nil {
+	if complete := c.coverage.InventoryComplete; c.reconcile != nil && (complete || c.names != nil && c.names.unanswered) {
+		if err := c.matchUnanswered(ctx, base, prior.Junctions, s.Junctions); err != nil {
 			return err
 		}
-		prior.Junctions, err = c.reconcile.unknownJunctions(ctx, prior.Junctions)
+		if complete {
+			if err := c.matchProtected(ctx, base, prior.Junctions); err != nil {
+				return err
+			}
+		}
+		prior.Junctions, err = c.reconcile.unknownJunctions(ctx, prior.Junctions, complete)
 		if err != nil {
 			return err
 		}
@@ -479,17 +484,23 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 			if err != nil {
 				return err
 			}
+			if !c.coverage.InventoryComplete && kind != respelledPath {
+				kind = walkedPath
+			}
 		}
 		switch {
 		case key == replaced && replaced != "" && c.reconcile != nil && sameReconcileEntry(held, replacement, prior.SecurityDescriptors, merged):
 			c.outcomes.Carried++
-		case key == replaced && replaced != "" || kind == implicitDir:
+		case key == replaced && replaced != "" || kind == implicitDir || kind == respelledPath:
 			c.outcomes.Replaced++
 		case kind == absentPath:
 			c.outcomes.DroppedDeleted++
 		default:
 			if kind == skippedExact {
 				c.reconcile.keptSkipped = true
+			}
+			if kind == unansweredPath {
+				c.keptSpelling(key)
 			}
 			if err := emit(held, true, nil); err != nil {
 				return err

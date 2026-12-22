@@ -147,3 +147,182 @@ func TestAutoNameBareDriveGap(t *testing.T) {
 		t.Errorf("files %q", got)
 	}
 }
+
+// lookupResult answers each folder lookup with a fixed error or identity.
+func lookupResult(t *testing.T, a *autoSelection, fail func(string) bool, distinct bool) {
+	t.Helper()
+	one, err := os.Stat(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	two, err := os.Stat(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.stat = func(p string) (os.FileInfo, error) {
+		switch {
+		case fail != nil && fail(p):
+			return nil, os.ErrDeadlineExceeded
+		case distinct && !slices.Contains(a.windowsRoots, p):
+			return two, nil
+		}
+		return one, nil
+	}
+}
+
+// A folder typed in another case whose lookup fails is not evidence of a
+// deletion. Keep what the walk did not replace, and never both copies.
+func TestAutoNameUnansweredLookup(t *testing.T) {
+	always := func(string) bool { return true }
+	for _, tc := range []struct {
+		name     string
+		fail     func(string) bool
+		distinct bool
+		closing  bool
+		want     []string
+		outcomes seedOutcomes
+		unknown  int64
+	}{
+		{name: "same", want: []string{"new:C:/DATA/changed", "old:C:/Data/waiting"}, outcomes: seedOutcomes{Carried: 1, Replaced: 2, DroppedDeleted: 2}},
+		{name: "distinct", distinct: true, want: []string{"new:C:/DATA/changed"}, outcomes: seedOutcomes{DroppedByFilter: 5}},
+		{name: "unanswered", fail: always, want: []string{"new:C:/DATA/changed", "old:C:/Data/deleted", "old:C:/Data/folder/deep", "old:C:/Data/waiting"}, outcomes: seedOutcomes{Carried: 3, Replaced: 2}, unknown: 1},
+		{name: "old spelling only", fail: func(p string) bool { return p == filepath.FromSlash("C:/Data") }, want: []string{"new:C:/DATA/changed", "old:C:/Data/deleted", "old:C:/Data/folder/deep", "old:C:/Data/waiting"}, outcomes: seedOutcomes{Carried: 3, Replaced: 2}, unknown: 1},
+		{name: "closing", fail: always, closing: true, want: []string{"new:C:/DATA/changed", "new:C:/DATA/waiting", "old:C:/Data/deleted", "old:C:/Data/folder/deep"}, outcomes: seedOutcomes{Carried: 2, Replaced: 3}, unknown: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			roots := []string{"C:/DATA"}
+			a := windowsSelection(t, roots...)
+			a.rel = windowsRel
+			lookupResult(t, a, tc.fail, tc.distinct)
+			m := newNameMerge(t, a, roots, &Snapshot{ID: "base"},
+				"C:/Data/changed", "C:/Data/deleted", "C:/Data/folder/deep", "C:/Data/isfolder", "C:/Data/waiting")
+			m.uploaded(t, "C:/DATA/changed")
+			m.walked(t, implicitDir, "C:/DATA/isfolder")
+			if tc.closing {
+				m.c.reconcile.pending = false
+				m.uploaded(t, "C:/DATA/waiting")
+			} else {
+				m.walked(t, walkedPath, "C:/DATA/waiting")
+			}
+			s, got := m.run(t)
+			if slices.Sort(got); !slices.Equal(got, tc.want) {
+				t.Errorf("files %q, want %q", got, tc.want)
+			}
+			if m.c.outcomes != tc.outcomes {
+				t.Errorf("outcomes %+v, want %+v", m.c.outcomes, tc.outcomes)
+			}
+			if m.c.unknownCount != tc.unknown || int64(len(s.Coverage.UnknownSubtrees)) != tc.unknown || tc.unknown == 1 && s.Coverage.UnknownSubtrees[0] != filepath.FromSlash("C:/Data") {
+				t.Errorf("unknown folders %d %q", m.c.unknownCount, s.Coverage.UnknownSubtrees)
+			}
+			job := &BackupJob{Snapshot: s}
+			(&SeedResult{}).finish(job, m.c)
+			if strings.Contains(job.Warning, "could not check whether a selected folder is the same folder") != (tc.unknown == 1) {
+				t.Errorf("warning %q", job.Warning)
+			}
+			if tc.closing != (s.CoverageKind == selectionComplete) {
+				t.Errorf("coverage %q", s.CoverageKind)
+			}
+		})
+	}
+}
+
+// Past the limit of remembered spellings there is no lookup and no answer.
+func TestAutoNameSpellingLimit(t *testing.T) {
+	roots := []string{"C:/abcde"}
+	a := windowsSelection(t, roots...)
+	a.rel = windowsRel
+	lookupResult(t, a, nil, false)
+	stats, stat := 0, a.stat
+	a.stat = func(p string) (os.FileInfo, error) { stats++; return stat(p) }
+	var names, want []string
+	for i := 1; i <= 20; i++ {
+		b := []byte("abcde")
+		for j := range b {
+			if i>>j&1 == 1 {
+				b[j] -= 'a' - 'A'
+			}
+		}
+		names = append(names, "C:/"+string(b)+"/f"+string(rune('a'+i)))
+		if i > 16 {
+			want = append(want, "old:"+names[i-1])
+		}
+	}
+	m := newNameMerge(t, a, roots, &Snapshot{ID: "base"}, names...)
+	m.uploaded(t, "C:/abcde/new")
+	_, got := m.run(t)
+	slices.Sort(want)
+	if slices.Sort(got); !slices.Equal(got[1:], want) || got[0] != "new:C:/abcde/new" {
+		t.Errorf("files %q, want %q", got, want)
+	}
+	if stats != 32 || m.c.outcomes != (seedOutcomes{Carried: 4, DroppedDeleted: 16}) {
+		t.Errorf("lookups %d, outcomes %+v", stats, m.c.outcomes)
+	}
+}
+
+// Overlapping folders in a case-sensitive directory can be two folders. A
+// file the walk saw under its own name is never replaced by its twin.
+func TestAutoNameUnansweredOverlap(t *testing.T) {
+	roots := []string{"U", "U/R1"}
+	a := windowsSelection(t, roots...)
+	a.rel = windowsRel
+	lookupResult(t, a, func(string) bool { return true }, false)
+	m := newNameMerge(t, a, roots, &Snapshot{ID: "base"}, "U/r1/twin", "U/r1/gone")
+	m.uploaded(t, "U/R1/twin")
+	m.walked(t, walkedPath, "U/r1/twin")
+	if _, got := m.run(t); !slices.Equal(got, []string{"new:U/R1/twin", "old:U/r1/gone", "old:U/r1/twin"}) {
+		t.Errorf("files %q", got)
+	}
+}
+
+// A gap and a partly read folder can meet: one copy still.
+func TestAutoNameUnansweredGap(t *testing.T) {
+	roots := []string{"C:/DATA"}
+	a := windowsSelection(t, roots...)
+	a.rel = windowsRel
+	lookupResult(t, a, func(string) bool { return true }, false)
+	m := newNameMerge(t, a, roots, &Snapshot{ID: "base"}, "C:/Data/gap/a", "C:/Data/gap/b")
+	m.uploaded(t, "C:/DATA/gap/a")
+	if err := m.c.unknownPath(filepath.FromSlash("C:/DATA/gap")); err != nil {
+		t.Fatal(err)
+	}
+	if _, got := m.run(t); !slices.Equal(got, []string{"new:C:/DATA/gap/a", "old:C:/Data/gap/b"}) {
+		t.Errorf("files %q", got)
+	}
+}
+
+// The window can close during a later scan. Everything unseen stays, but
+// what this slice already holds under the selected spelling is not kept twice.
+func TestAutoNameUnansweredInterruptedScan(t *testing.T) {
+	roots := []string{"C:/DATA"}
+	a := windowsSelection(t, roots...)
+	a.rel = windowsRel
+	lookupResult(t, a, func(string) bool { return true }, false)
+	link := func(p, target string) SnapshotJunction {
+		return SnapshotJunction{SourcePath: filepath.FromSlash(p), Target: target}
+	}
+	m := newNameMerge(t, a, roots, &Snapshot{ID: "base", Junctions: []SnapshotJunction{link("C:/Data/link", "old"), link("C:/Data/unseen", "old")}}, "C:/Data/a", "C:/Data/b")
+	m.uploaded(t, "C:/DATA/a")
+	m.c.coverage.InventoryComplete, m.c.stop = false, errSliceEnd
+	s, got := m.run(t, link("C:/DATA/link", "new"))
+	if !slices.Equal(got, []string{"new:C:/DATA/a", "old:C:/Data/b"}) {
+		t.Errorf("files %q", got)
+	}
+	if want := []SnapshotJunction{link("C:/DATA/link", "new"), link("C:/Data/unseen", "old")}; !slices.Equal(s.Junctions, want) {
+		t.Errorf("junctions %+v", s.Junctions)
+	}
+}
+
+// A folder that is now a file or a link under the selected spelling cannot
+// still hold its former content.
+func TestAutoNameUnansweredChangedKind(t *testing.T) {
+	roots := []string{"C:/DATA"}
+	a := windowsSelection(t, roots...)
+	a.rel = windowsRel
+	lookupResult(t, a, func(string) bool { return true }, false)
+	m := newNameMerge(t, a, roots, &Snapshot{ID: "base"}, "C:/Data/a/old", "C:/Data/a b", "C:/Data/link/old")
+	m.uploaded(t, "C:/DATA/a")
+	_, got := m.run(t, SnapshotJunction{SourcePath: filepath.FromSlash("C:/DATA/link"), Target: "new"})
+	if !slices.Equal(got, []string{"new:C:/DATA/a", "old:C:/Data/a b"}) {
+		t.Errorf("files %q", got)
+	}
+}
