@@ -12,7 +12,7 @@ vi.mock('../../db', () => ({
     select: () => ({
       from: (table: { __name: keyof typeof h.rows }) => {
         h.queries.push(table.__name);
-        return { where: () => ({ limit: async () => h.rows[table.__name] }) };
+        return { where: () => ({ limit: async (n: number) => h.rows[table.__name].slice(0, n) }) };
       },
     }),
   },
@@ -128,6 +128,27 @@ describe('resolveMentions', () => {
     h.rows.devices = [{ id: 'old', hostname: 'NW-FS-01', displayName: null }];
     h.resolve.mockImplementation(async (ref: { kind: string; id: string }) => ok(ref.kind, ref.id, 'decommissioned'));
     expect((await resolveMentions({ auth, ceiling }, 'NW-FS-01 is gone')).map((m) => m.id)).toEqual(['old']);
+  });
+
+  it('links no device when the matches were cut off: a namesake may be among the unread', async () => {
+    h.rows.devices = [
+      { id: 'one', hostname: 'NW-FS-01', displayName: null },
+      ...Array.from({ length: 500 }, (_, i) => ({ id: `dc${i}`, hostname: 'DC01', displayName: null })),
+      { id: 'two', hostname: 'NW-FS-01', displayName: null },
+    ];
+    h.rows.tickets = [{ id: 'tic1', internalNumber: 'T-2026-0001', ticketNumber: 'ABC123' }];
+    h.resolve.mockImplementation(async (ref: { kind: string; id: string }) => ok(ref.kind, ref.id));
+    expect((await resolveMentions({ auth, ceiling }, 'NW-FS-01 and DC01, see T-2026-0001')).map((m) => m.id)).toEqual(['tic1']);
+  });
+
+  it('a name many objects share is left as text without checking each one, and the others still link', async () => {
+    h.rows.devices = [
+      ...Array.from({ length: 60 }, (_, i) => ({ id: `dc${i}`, hostname: 'DC01', displayName: null })),
+      { id: 'one', hostname: 'NW-FS-01', displayName: null },
+    ];
+    h.resolve.mockImplementation(async (ref: { kind: string; id: string }) => ok(ref.kind, ref.id));
+    expect((await resolveMentions({ auth, ceiling }, 'NW-FS-01 and DC01')).map((m) => m.id)).toEqual(['one']);
+    expect(h.resolve).toHaveBeenCalledTimes(1);
   });
 
   it('finds a customer by name in plain prose', async () => {

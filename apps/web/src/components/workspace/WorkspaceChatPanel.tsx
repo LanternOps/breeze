@@ -236,6 +236,7 @@ export default function WorkspaceChatPanel({ tab, onContinueInPanel }: Workspace
           disabled={tab.isLoading}
           isStreaming={tab.isStreaming}
           isInterrupting={tab.isInterrupting}
+          turnFailed={tab.error !== null}
           placeholder={tabWisp ? t("wisp.composer.placeholder") : undefined}
         />
       </div>

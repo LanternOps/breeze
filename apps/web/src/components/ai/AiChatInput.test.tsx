@@ -245,6 +245,51 @@ describe('typing while a reply is on its way', () => {
     expect(box().value).toBe('restart it');
   });
 
+  it('sends only the text that was armed: a refused message put back in the box stays there', () => {
+    const onSend = vi.fn();
+    const props = { onSend, onValueChange: vi.fn() };
+    const { rerender } = render(<AiChatInput {...props} value="second" isStreaming />);
+    enter();
+    rerender(<AiChatInput {...props} value={'first\nsecond'} />);
+    expect(onSend).not.toHaveBeenCalled();
+    rerender(<AiChatInput {...props} value="second" />);
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it('Stop disarms: the technician asked for quiet, not for the next message', () => {
+    const onSend = vi.fn();
+    const onInterrupt = vi.fn();
+    const { rerender } = render(<AiChatInput onSend={onSend} onInterrupt={onInterrupt} isStreaming />);
+    type('and the printer?');
+    enter();
+    fireEvent.click(screen.getByTestId('ai-chat-stop'));
+    expect(onInterrupt).toHaveBeenCalledTimes(1);
+    rerender(<AiChatInput onSend={onSend} onInterrupt={onInterrupt} />);
+    expect(onSend).not.toHaveBeenCalled();
+    expect(box().value).toBe('and the printer?');
+  });
+
+  it('a stop from elsewhere on the page disarms too', () => {
+    const onSend = vi.fn();
+    const { rerender } = render(<AiChatInput onSend={onSend} isStreaming />);
+    type('and the printer?');
+    enter();
+    rerender(<AiChatInput onSend={onSend} isStreaming isInterrupting />);
+    rerender(<AiChatInput onSend={onSend} />);
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it('a failed turn disarms: the next message would meet the same refusal', () => {
+    const onSend = vi.fn();
+    const { rerender } = render(<AiChatInput onSend={onSend} isStreaming />);
+    type('and the printer?');
+    enter();
+    rerender(<AiChatInput onSend={onSend} turnFailed />);
+    rerender(<AiChatInput onSend={onSend} />);
+    expect(onSend).not.toHaveBeenCalled();
+    expect(box().value).toBe('and the printer?');
+  });
+
   it('Enter on an empty box arms nothing', () => {
     render(<AiChatInput onSend={vi.fn()} isStreaming />);
     enter();

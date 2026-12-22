@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { WispMention } from '@breeze/shared';
+import { WISP_MENTIONS_TEXT_MAX, type WispMention } from '@breeze/shared';
 
 const api = vi.hoisted(() => ({ findWispMentions: vi.fn() }));
 vi.mock('@/lib/wispLinksApi', () => ({ findWispMentions: api.findWispMentions }));
@@ -46,6 +46,23 @@ describe('useWispMentions', () => {
     rerender({ texts: ['NW-FS-01', 'HL-DC-01'] });
     await waitFor(() => expect(names(result)).toEqual(['NW-FS-01', 'HL-DC-01']));
     warn.mockRestore();
+  });
+
+  it('a failing lookup is not repeated while a reply streams, and gives up after three tries', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    api.findWispMentions.mockRejectedValue(new Error('offline'));
+    const { rerender } = renderHook(({ texts }) => useWispMentions('t1', texts), { initialProps: { texts: ['NW-FS-01'] } });
+    for (let i = 0; i < 20; i++) await act(async () => rerender({ texts: ['NW-FS-01'] }));
+    expect(api.findWispMentions).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 5; i++) await act(async () => rerender({ texts: ['NW-FS-01', ...Array.from({ length: i + 1 }, (_, n) => `reply ${n}`)] }));
+    const tries = api.findWispMentions.mock.calls.filter((c) => (c[1] as string).split('\n').includes('NW-FS-01'));
+    expect(tries).toHaveLength(3);
+    warn.mockRestore();
+  });
+
+  it('a text too long for one request does not hold back the others', async () => {
+    const { result } = renderHook(() => useWispMentions('t1', ['NW-FS-01 is full', 'x'.repeat(WISP_MENTIONS_TEXT_MAX + 1)]));
+    await waitFor(() => expect(names(result)).toEqual(['NW-FS-01']));
   });
 
   it('asks for nothing without a thread or without text', async () => {

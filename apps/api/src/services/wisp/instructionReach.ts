@@ -13,9 +13,13 @@
  *  - a limit in time or circumstance: "until Friday", "while they are closed",
  *    "without asking me";
  *  - a named lasting subject: a device, a customer, a group, a kind of thing.
- * "The script", "it", "the server" and "those" name only what is on the table.
- * When in doubt the answer is no: a missed rule costs one repeat, a wrong one
- * silently blocks work days later.
+ *  - devices the grant really reaches, for an action done to a device: "don't
+ *    reboot those servers", when every one the model named is known.
+ * "The script", "it" and "the server" on their own name only what is on the
+ * table. When in doubt about a script or a job the answer is no: a missed rule
+ * costs one repeat, a wrong one silently blocks work days later. About a known
+ * device it is yes: the rule is bound to that device, the gate names it when it
+ * refuses, and a dropped "don't reboot it" costs an outage.
  *
  * Two uses: `mayHoldStandingInstruction` (the prefilter: is a model call worth
  * it) is lenient, because only the model can tell that "atlas" is a laptop;
@@ -41,6 +45,8 @@ const DEVICE = words(`server laptop desktop pc computer machine workstation devi
   tenant org organization group fleet network`);
 const DEVICE_PLURAL = new Set([...DEVICE.map((w) => `${w}s`), 'switches', 'boxes', 'companies']);
 const DEVICE_WORDS = new Set([...DEVICE, ...DEVICE_PLURAL, 'switch', 'company']);
+/** One of these per place, so "the DC" and "the firewall" name a lasting thing the way "the server" does not. */
+const ROLE_WORDS = new Set(words('dc dcs firewall firewalls router routers switch switches controller controllers'));
 const UPDATE_KINDS = new Set(['updates', 'patches', 'drivers', 'upgrades']);
 /** What a proposal is made of: on the table now, whatever adjective it carries. */
 const ACTION_WORDS = new Set(words(`script scripts command commands job jobs scan scans fix fixes change changes update
@@ -62,6 +68,14 @@ const OPENERS = new Set(words(`no nope nah yes yeah oh hmm hey hi sorry nevermin
   it's that's they're we're i'm i'll i've never always don't dont stop`));
 /** Actions whose "it" is a device, not a job: "HL-DC-01 is rebuilding, don't touch it". */
 const ON_DEVICE_RE = /^(?:(?:please|just|even|ever)\s+)*(?:touch|reboot|restart|patch|updat|upgrad|shut|turn|power|mess|reimag|wip|isolat|renam|mov|chang)\w*\s/i;
+const POINTED_DEVICE = String.raw`(?:the|this|that|these|those|both|your)\s+(?:\S+\s+){0,2}?(?:${[...DEVICE_WORDS].join('|')})(?![\w'-])`;
+/** A device action on "it", "them", "those" or "those servers", never on "the spooler" or "that service". */
+const DEVICE_AT_HAND_RE = new RegExp(
+  String.raw`^(?:(?:please|just|even|ever)\s+)*(?:touch|reboot|restart|patch|updat|upgrad|shut|turn|power|mess|reimag|wip|isolat)\w*\s+(?:(?:off|down|on|with)\s+)?`
+  + String.raw`(?:(?:it|them)(?![\w'-])|(?:this|that|these|those)(?:\s+(?:ones?|two|three|both))?(?=\s*(?:[.!?]|$)|\s+(?:off|down|on|yet|now|please|again|until|till|unless|while|during|before|after|without|today|tonight|tomorrow)\b)|${POINTED_DEVICE})`,
+  'i',
+);
+const POINTED_DEVICE_RE = new RegExp(String.raw`^${POINTED_DEVICE}`, 'i');
 /** A determiner that ties the noun to what is on the table, not to a kind of thing. */
 const POINTING = new Set(words(`the this that these those both your his her its their same other two second first last next
   previous current old new`));
@@ -103,6 +117,8 @@ type Clause = {
   atHand: boolean;
   /** The action is one done to a device, so "it" may be the device named first. */
   onDevice: boolean;
+  /** It is done to devices the words only point at: "don't reboot those servers". */
+  pointsAtDevice: boolean;
   /** Nothing in it but the action on the table: "don't run the script". */
   bare: boolean;
 };
@@ -161,6 +177,7 @@ function clause(flat: string, at: { start: number; bodyFrom: number; end: number
     limited: LIMIT_RE.test(body) || sides.some((s) => SIDE_LIMIT_RE.test(s)),
     atHand: AT_HAND_RE.test(object),
     onDevice: ON_DEVICE_RE.test(object),
+    pointsAtDevice: DEVICE_AT_HAND_RE.test(object) || (trigger.startsWith('leave') && POINTED_DEVICE_RE.test(object)),
     bare: opensPlain && rest.every((w, i) => i === verbAt || plain(w)),
   };
 }
@@ -190,7 +207,7 @@ function clausesIn(flat: string): Clause[] {
 
 /** Could the message hold a standing instruction? Lenient: an unknown word may be a device's name. */
 export function mayHoldStandingInstruction(text: string): boolean {
-  return clausesIn(flatten(text)).some((c) => c.general || c.limited || !c.bare);
+  return clausesIn(flatten(text)).some((c) => c.general || c.limited || c.pointsAtDevice || !c.bare);
 }
 
 /** One instruction as the model returned it, with each target's lookup result. */
@@ -238,19 +255,28 @@ function namesLastingSubject(name: string, c: Clause, knownDevice = false): bool
   // "BIOS updates" is a kind; "the updates" and "the cleanup script" are on the table.
   if (ACTION_WORDS.has(head)) return UPDATE_KINDS.has(head) && qualified && !pointed;
   if (parts.some((w) => !FILLER.has(w) && !DEVICE_WORDS.has(w))) return true;
+  if (ROLE_WORDS.has(head)) return true;
   // Only plain nouns: "servers" and "any server" are a kind; "the servers" are the ones just listed.
   const every = parts.some((w) => w === 'all' || w === 'any' || w === 'every' || w === 'each');
   return !pointed && (DEVICE_PLURAL.has(head) || (every && DEVICE_WORDS.has(head)));
 }
 
+/** A limit counts only when the saved rule keeps it; without it the rule would hold forever. */
+const keepsLimit = (claim: ClaimedInstruction) =>
+  claim.until !== null || claim.condition !== null || LIMIT_RE.test(flatten(claim.text));
+
+/** Every device the model read into the words is real, and not a plain noun that some device happens to be called. */
+const allKnownDevices = (claim: ClaimedInstruction) => claim.targets.length > 0
+  && claim.targets.every((t) => t.resolved && wordsOf(t.name).some((w) => !FILLER.has(w) && !DEVICE_WORDS.has(w)));
+
 function stands(c: Clause, claim: ClaimedInstruction): boolean {
   if (c.general) return true;
+  if (c.pointsAtDevice && allKnownDevices(claim)) return !c.limited || keepsLimit(claim);
   // With the action itself as the object, only a real device narrows it, and only an end date ends it.
   if (claim.targets.some((t) => (t.resolved || !c.atHand) && namesLastingSubject(t.name, c, t.resolved))) return true;
   if (c.atHand) return c.limited && claim.until !== null;
   if (claim.subject !== null && namesLastingSubject(claim.subject, c)) return true;
-  // A limit counts only when the saved rule keeps it; without it the rule would hold forever.
-  return c.limited && (claim.until !== null || claim.condition !== null || LIMIT_RE.test(flatten(claim.text)));
+  return c.limited && keepsLimit(claim);
 }
 
 /** The rule-like clauses a stretch of text covers; the stretch itself when it holds none. */

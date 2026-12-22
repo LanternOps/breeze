@@ -480,6 +480,7 @@ export default function WispHomeThread({
               disabled={isLoading}
               isStreaming={isStreaming}
               isInterrupting={isInterrupting}
+              turnFailed={error !== null}
               placeholder={t('wisp.composer.placeholder')}
               leftSlot={(
                 <>
