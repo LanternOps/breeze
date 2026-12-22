@@ -38,7 +38,6 @@ import { setAgentPresence } from '../../services/agentPresence';
 import { dispatchClaimedCommandOnce, dispatchCommandToAgent, pollRelayAck, sealRelayCommand } from '../../services/agentCommandRelay';
 import { dispatch as routedDispatch, sendIfConnected } from '../../services/agentRouting';
 import {
-  agentSessionEndedBefore,
   COMMAND_DELIVERY_RECORD_WAIT_MS,
   deviceHasOpenSentCommands,
   readCommandDeliveries,
@@ -513,7 +512,6 @@ describe('a real connection', () => {
 
     await socket.close();
     await vi.waitFor(async () => expect(await markers(t.agentId, SESSION)).toEqual([`closed:${epoch}`, `open:${epoch}`]));
-    await expect(agentSessionEndedBefore(t.agentId, SESSION, epoch! + 1, 0)).resolves.toBe(true);
   });
 
   it('a connection that ends in an error is marked closed too', async () => {
@@ -618,9 +616,8 @@ describe('a real connection', () => {
 
     await here.close(); // the older socket's close arrives after the newer one's open
     await vi.waitFor(async () => expect(await markers(t.agentId, SESSION)).toEqual([`closed:${older}`, `open:${newer}`, `open:${older}`].sort()));
-    await expect(agentSessionEndedBefore(t.agentId, SESSION, newer + 1, 0)).resolves.toBe(false);
     await there.close();
-    await vi.waitFor(async () => expect(await agentSessionEndedBefore(t.agentId, SESSION, newer + 1, 0)).toBe(true));
+    await vi.waitFor(async () => expect(await markers(t.agentId, SESSION)).toEqual([`closed:${older}`, `closed:${newer}`, `open:${newer}`, `open:${older}`].sort()));
     await (await import('../../services/redis')).closeRedis();
   });
 });

@@ -310,7 +310,9 @@ export async function hasOlderPendingCommandOfType(commandId: string): Promise<b
  * Put a claimed-but-undelivered command back to `pending`. Keyed on
  * `(id, status='sent', executedAt=<claim ts>)` so a stale release can never
  * clobber a newer claim or resurrect a terminal command (0-row no-op is the
- * correct outcome in both cases).
+ * correct outcome in both cases). Nor one that has been re-sent (#14621): the
+ * re-send keeps the claim's `executedAt`, and a sender that only now learns that
+ * the first delivery failed must not have the command delivered a third time.
  *
  * Context note: `withSystemDbAccessContext` does NOT escalate when a request
  * context is already active — on the heartbeat paths (#2414) this UPDATE runs
@@ -338,6 +340,7 @@ export async function releaseClaimedCommandDelivery(
           eq(deviceCommands.id, commandId),
           eq(deviceCommands.status, 'sent'),
           eq(deviceCommands.executedAt, executedAt),
+          isNull(deviceCommands.redeliveredAt),
         ),
       )
       .returning({ type: deviceCommands.type, deviceId: deviceCommands.deviceId, payload: deviceCommands.payload });
@@ -381,6 +384,7 @@ export async function expireRefusedClaimedCommandDelivery(
           eq(deviceCommands.id, commandId),
           eq(deviceCommands.status, 'sent'),
           eq(deviceCommands.executedAt, executedAt),
+          isNull(deviceCommands.redeliveredAt),
         ),
       )
       .returning({ type: deviceCommands.type, deviceId: deviceCommands.deviceId, payload: deviceCommands.payload });

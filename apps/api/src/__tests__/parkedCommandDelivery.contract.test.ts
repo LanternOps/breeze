@@ -496,7 +496,7 @@ const GUARDS: Array<{ name: string; file: string; anchor: string; markers: strin
     markers: ['commandSendRefusal(conn, command)'],
   },
   ...[
-    'export function sendCommandToAgent(', 'export function writeCommandToLocalSocket(', 'async function recordThenWrite(',
+    'export function sendCommandToAgent(', 'export function writeCommandToLocalSocket(', 'function recordThenWrite(',
   ].map((anchor) => ({
     name: `${anchor} writes only through that check`, file: 'routes/agentWs.ts', anchor, markers: ['writeAdmittedCommand('],
   })),

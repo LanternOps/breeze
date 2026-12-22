@@ -687,6 +687,12 @@ export type DispatchOptions = {
    * only keeps the command from ever being sent a second time.
    */
   claimedAt?: Date;
+  /**
+   * Write on this one connection, held by this process, or not at all: never on
+   * another socket and never relayed (a reconcile re-send, #14621). `confirm` is
+   * asked once the delivery is recorded, with nothing but the write after it.
+   */
+  only?: { connectionToken: string; confirm: () => Promise<boolean> };
 };
 
 /**
@@ -743,6 +749,7 @@ async function dispatchUnguarded(
   opts: DispatchOptions,
   progress: { enqueueIssued: boolean },
 ): Promise<DispatchOutcome> {
+  if (opts.only) return writeOnOneConnection(agentId, command, opts);
   if (!opts.forceRelay && breezeRole() !== 'worker') {
     const local = await socketLocal();
     if (local.isAgentConnected(agentId)) {
@@ -830,6 +837,19 @@ async function dispatchUnguarded(
     // The re-read is a Redis round trip: the delivery deadline may have passed in it.
     if (Date.now() >= expiresAt) return result.outcome;
     target = next;
+  }
+}
+
+async function writeOnOneConnection(agentId: string, command: AgentCommand, opts: DispatchOptions): Promise<DispatchOutcome> {
+  if (breezeRole() === 'worker') return { status: 'offline' };
+  const local = await socketLocal();
+  const written = await local.writeCommandToLocalSocket(agentId, command, { claimedAt: opts.claimedAt, only: opts.only });
+  switch (written) {
+    case 'written': return { status: 'sent', via: 'local' };
+    case 'write_failed': return { status: 'indeterminate' };
+    case 'withdrawn': return { status: 'expired' };
+    case 'not_recorded': return { status: 'infrastructure_error', message: 'the delivery record could not be written; nothing was sent' };
+    default: return { status: 'offline' };
   }
 }
 

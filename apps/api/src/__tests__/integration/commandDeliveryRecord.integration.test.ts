@@ -13,7 +13,6 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  agentSessionEndedBefore,
   type CommandDelivery,
   COMMAND_DELIVERY_RECORD_WAIT_MS,
   commandDeliveryRecordTtlMs,
@@ -21,6 +20,7 @@ import {
   readCommandDeliveries,
   recordCommandDeliveries,
   recordedUnderClaim,
+  sessionEndedBefore,
   trackAgentSessionConnection,
 } from '../../services/commandDeliveryRecord';
 import { getRedis } from '../../services/redis';
@@ -140,22 +140,28 @@ describe('the claim a delivery was made under', () => {
 });
 
 describe('session markers', () => {
-  const ended = (agent: string, session: string, epoch: number | null, lastDeliveryAtMs = 0) =>
-    agentSessionEndedBefore(agent, session, epoch, lastDeliveryAtMs);
+  /** The epoch of a connection accepted now, as agentPresence.ts gives it. */
+  const epochNow = async () => { const [s, us] = await getTestRedis().time(); return Number(s) * 1_000_000 + Number(us); };
+  /** Whether the session had ended when a connection was accepted: just now, unless `epoch` says otherwise. */
+  const ended = async (agent: string, session: string, epoch?: number | null, lastDeliveryAtMs = 0) => {
+    await new Promise((resolve) => setTimeout(resolve, 2)); // the clock of a close has whole milliseconds
+    return sessionEndedBefore(await getTestRedis().hgetall(sessionKey(agent, session)), epoch === undefined ? await epochNow() : epoch, lastDeliveryAtMs);
+  };
   const sessionKey = (agent: string, session: string) => `cmd-reconcile:session:${agent}:${session}`;
 
   it('a session with no markers is not known to have ended', async () => {
-    await expect(ended(newAgent(), randomUUID(), 100)).resolves.toBe(false);
+    await expect(ended(newAgent(), randomUUID())).resolves.toBe(false);
   });
 
-  it('ended only when every connection closed, all below the given epoch', async () => {
+  it('ended only when every connection had closed by the time the given one was accepted', async () => {
     const [agent, session] = [newAgent(), randomUUID()];
     await markAgentSessionConnection(agent, session, 10, 'open');
-    await expect(ended(agent, session, 100)).resolves.toBe(false);
+    await expect(ended(agent, session)).resolves.toBe(false);
+    const beforeTheClose = await epochNow();
     await markAgentSessionConnection(agent, session, 10, 'closed');
-    await expect(ended(agent, session, 100)).resolves.toBe(true);
-    await expect(ended(agent, session, 10)).resolves.toBe(false);
-    await expect(ended(agent, session, 9)).resolves.toBe(false);
+    await expect(ended(agent, session)).resolves.toBe(true);
+    // Accepted first, and the other connection was closed to make room for it: its agent may live on.
+    await expect(ended(agent, session, beforeTheClose)).resolves.toBe(false);
     await expect(ended(agent, session, null)).resolves.toBe(false);
   });
 
@@ -164,9 +170,9 @@ describe('session markers', () => {
     await markAgentSessionConnection(agent, session, 10, 'open');
     await markAgentSessionConnection(agent, session, 20, 'open');
     await markAgentSessionConnection(agent, session, 10, 'closed'); // after the newer open
-    await expect(ended(agent, session, 100)).resolves.toBe(false);
+    await expect(ended(agent, session)).resolves.toBe(false);
     await markAgentSessionConnection(agent, session, 20, 'closed');
-    await expect(ended(agent, session, 100)).resolves.toBe(true);
+    await expect(ended(agent, session)).resolves.toBe(true);
   });
 
   it('a session whose live connection is no longer on record has not ended because another connection of it closed', async () => {
@@ -174,7 +180,7 @@ describe('session markers', () => {
     await markAgentSessionConnection(agent, session, 10, 'open');
     await getTestRedis().del(sessionKey(agent, session)); // expired: 26 h without a delivery over the socket
     await markAgentSessionConnection(agent, session, 9, 'closed'); // an older socket, slow to close
-    await expect(ended(agent, session, 100)).resolves.toBe(false);
+    await expect(ended(agent, session)).resolves.toBe(false);
   });
 
   it('a session that was handed a command after its last connection closed has not ended: its heartbeats go on', async () => {
@@ -184,8 +190,8 @@ describe('session markers', () => {
     await new Promise((resolve) => setTimeout(resolve, 5));
     await recordCommandDeliveries(agent, [{ id, ttlMs: HOUR, claimedAt: CLAIM }], { sessionId: session, epoch: null, transport: 'heartbeat' });
     const [{ atMs }] = (await readCommandDeliveries(id)) as [CommandDelivery];
-    await expect(ended(agent, session, 100, atMs)).resolves.toBe(false);
-    await expect(ended(agent, session, 100, atMs - 1_000)).resolves.toBe(true);
+    await expect(ended(agent, session, undefined, atMs)).resolves.toBe(false);
+    await expect(ended(agent, session, undefined, atMs - 1_000)).resolves.toBe(true);
   });
 
   it('a heartbeat delivery keeps what is known about its session for as long as the record', async () => {
@@ -223,7 +229,7 @@ describe('session markers', () => {
     const [agent, session] = [newAgent(), randomUUID()];
     await markAgentSessionConnection(agent, session, 10, 'closed');
     await markAgentSessionConnection(agent, session, 10, 'open');
-    await expect(ended(agent, session, 100)).resolves.toBe(true);
+    await expect(ended(agent, session)).resolves.toBe(true);
   });
 
   it('a delivery marks its connection open, so a lost open marker cannot hide it', async () => {
@@ -232,7 +238,7 @@ describe('session markers', () => {
     await markAgentSessionConnection(agent, session, 10, 'closed');
     // Connection 20's open marker was lost; the command it carried says it exists.
     await recordCommandDeliveries(agent, [{ id: randomUUID(), ttlMs: HOUR, claimedAt: CLAIM }], { sessionId: session, epoch: 20, transport: 'ws' });
-    await expect(ended(agent, session, 100)).resolves.toBe(false);
+    await expect(ended(agent, session)).resolves.toBe(false);
   });
 
   it('a heartbeat delivery marks no connection', async () => {
@@ -245,8 +251,8 @@ describe('session markers', () => {
     const [agent, session] = [newAgent(), randomUUID()];
     await markAgentSessionConnection(agent, session, 10, 'open');
     await markAgentSessionConnection(agent, session, 10, 'closed');
-    await expect(ended(newAgent(), session, 100)).resolves.toBe(false);
-    await expect(ended(agent, randomUUID(), 100)).resolves.toBe(false);
+    await expect(ended(newAgent(), session)).resolves.toBe(false);
+    await expect(ended(agent, randomUUID())).resolves.toBe(false);
   });
 
   it('outlives every delivery record', async () => {
@@ -259,9 +265,9 @@ describe('session markers', () => {
     const [agent, session] = [newAgent(), randomUUID()];
     await markAgentSessionConnection(agent, session, 10, 'open');
     await markAgentSessionConnection(agent, session, 10, 'closed');
-    await expect(ended(agent, session, 100)).resolves.toBe(true);
+    await expect(ended(agent, session)).resolves.toBe(true);
     await recordCommandDeliveries(agent, [{ id: randomUUID(), ttlMs: HOUR, claimedAt: CLAIM }], { sessionId: session, epoch: null, transport: 'ws' });
-    await expect(ended(agent, session, 100)).resolves.toBe(false);
+    await expect(ended(agent, session)).resolves.toBe(false);
   });
 
   it('a socket marks open, retries a failed mark while it lives, and marks closed once', async () => {

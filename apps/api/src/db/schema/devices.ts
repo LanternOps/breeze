@@ -973,8 +973,8 @@ export const deviceCommands = pgTable('device_commands', {
   bitlockerSuspend: boolean('bitlocker_suspend').notNull().default(false),
   // #14621 -- when the server delivered this row a second time, after the agent
   // proved it never accepted the first delivery. NULL = delivered at most once.
-  // The reconcile re-send's compare-and-set sets it, so a row is re-sent once
-  // at most; unread until that exchange exists. See
+  // The reconcile re-send's compare-and-set sets it (services/commandReconcile.ts),
+  // so a row is re-sent once at most. See
   // 2027-02-26-100000-device-commands-redelivered-at.sql.
   redeliveredAt: timestamp('redelivered_at', { withTimezone: true })
 }, (table) => ({

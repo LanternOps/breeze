@@ -379,6 +379,7 @@ import { pendingAgentStops, stopAgentStopDelivery } from './services/agentStopDe
 import { startAgentDisconnectSubscriber, stopAgentDisconnectSubscriber } from './services/agentDisconnectSubscriber';
 import { startClusterWaiterSubscriber, stopClusterWaiterSubscriber } from './services/clusterWaiters';
 import { startAgentSocketRecheck, stopAgentSocketRecheck } from './services/agentSocketRecheck';
+import { startCommandReconcileSweep, stopCommandReconcileSweep } from './jobs/commandReconcileSweep';
 import { AI_AGENTS_ENABLED, abuseSignalsEnabled, breezeApiSlots, breezeInstanceSlot, breezeRole, eventDispatchMode } from './config/env';
 import { wispActingInputsSummary, wispEnabled } from './config/env';
 import { installWispGrantHooks } from './services/wisp/grantLifecycle';
@@ -1817,6 +1818,7 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
         // #13656 W2d: waiters can be settled from other processes until exit.
         stopClusterWaiterSubscriber,
         stopAgentSocketRecheck,
+        stopCommandReconcileSweep,
         // #13656 W3b: sessions that wait for their agent, then the pending
         // repeats of a session's stop; before the relay queues they use.
         stopAgentReconnectGrace,
@@ -2362,6 +2364,8 @@ async function bootstrap(): Promise<void> {
   // do: the periodic re-check needs neither, and the subscriber retries until
   // Redis answers. Neither blocks boot; both are no-ops on the worker role.
   startAgentSocketRecheck();
+  // #14621: does nothing on the worker role, or while COMMAND_RECONCILE is off.
+  startCommandReconcileSweep();
   startAgentDisconnectSubscriber();
   // #13656 W2d: waiters across processes; the same retrying loop, it does not block boot and is a no-op on the worker role.
   startClusterWaiterSubscriber();

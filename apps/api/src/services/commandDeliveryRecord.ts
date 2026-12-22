@@ -13,6 +13,7 @@
  * COMMAND_DELIVERY_RECORD_WAIT_MS and rejects when Redis fails or is late.
  */
 import { sql, type SQL } from 'drizzle-orm';
+import type { ChainableCommander } from 'ioredis';
 import { Counter } from 'prom-client';
 import { getCommandTimeoutMs } from './commandTimeouts';
 import { metricsRegistry } from './metricsRegistry';
@@ -143,6 +144,51 @@ export async function readCommandDeliveries(commandId: string): Promise<CommandD
   return entries.length === 0 ? null : entries.map((entry) => JSON.parse(entry) as CommandDelivery);
 }
 
+/** What Redis holds about some commands of one agent, all it takes to judge a "never accepted". */
+export interface DeliveryEvidence {
+  /** The Redis clock when this was read (ms), the one `atMs` is on. */
+  nowMs: number;
+  /** By command id in lower case, oldest delivery first. A command without a record is missing. */
+  deliveries: ReadonlyMap<string, CommandDelivery[]>;
+  /** The markers of every session named in those deliveries but the one asking. */
+  sessions: ReadonlyMap<string, Readonly<Record<string, string>>>;
+}
+
+/** Two round trips however many commands. Rejects when Redis cannot say. */
+export async function readDeliveryEvidence(
+  agentId: string,
+  ownSessionId: string,
+  commandIds: readonly string[],
+): Promise<DeliveryEvidence> {
+  const pipeline = redisClient().pipeline().time();
+  for (const id of commandIds) pipeline.lrange(deliveryKey(id), 0, -1);
+  const [time, ...lists] = await answersOf(pipeline) as [[string, string], ...string[][]];
+  const deliveries = new Map(commandIds.flatMap((id, i) =>
+    (lists[i]!.length === 0 ? [] : [[id.toLowerCase(), lists[i]!.map((entry) => JSON.parse(entry) as CommandDelivery)]])));
+
+  const others = new Set([...deliveries.values()].flat().map(({ sessionId }) => sessionId));
+  others.delete(ownSessionId);
+  others.delete(null);
+  const sessionIds = [...others] as string[];
+  const sessions = new Map<string, Record<string, string>>();
+  if (sessionIds.length > 0) {
+    const markers = redisClient().pipeline();
+    for (const id of sessionIds) markers.hgetall(sessionKey(agentId, id));
+    (await answersOf(markers) as Array<Record<string, string>>).forEach((fields, i) => sessions.set(sessionIds[i]!, fields));
+  }
+  return { nowMs: Number(time[0]) * 1_000 + Math.floor(Number(time[1]) / 1_000), deliveries, sessions };
+}
+
+/** Every answer of the pipeline; rejects when one of them is an error, or late. */
+async function answersOf(pipeline: ChainableCommander): Promise<unknown[]> {
+  const replies = await withinBound(pipeline.exec());
+  if (!replies) throw new Error('Redis did not run the pipeline');
+  return replies.map(([err, value]) => {
+    if (err) throw err;
+    return value;
+  });
+}
+
 /**
  * Whether one of the deliveries was made under the row's current claim. Matched
  * exactly, never by time: a record that timed out can land after a later claim,
@@ -166,30 +212,32 @@ export async function markAgentSessionConnection(
 }
 
 /**
- * Whether the session is known to have ended before the connection `epoch` was
- * accepted: every connection of it that is on record opened, closed, and was
- * accepted earlier, and the last close came after the last delivery to it. A
- * later delivery means its heartbeats went on without a socket. False when
- * nothing is known: a process that died writes no `closed`, so its sessions are
- * never taken to have ended. Rejects when Redis cannot say.
+ * Whether these markers of a session say that it had ended when the connection
+ * `epoch` was accepted: every connection of it on record opened, closed, and had
+ * closed by then, and the last close came after the last delivery to it. An
+ * epoch is the Redis time of its accept in microseconds (agentPresence.ts), so
+ * one clock decides. A close that came after it says nothing: taking an agent's
+ * place is what closes the other one, which may live on. Nor does a delivery
+ * after the last close: that session's heartbeats went on without a socket.
+ * False when nothing is known, so a process that died, and wrote no `closed`,
+ * leaves its sessions open.
  */
-export async function agentSessionEndedBefore(
-  agentId: string,
-  sessionId: string,
+export function sessionEndedBefore(
+  markers: Readonly<Record<string, string>>,
   epoch: number | null,
   lastDeliveryAtMs: number,
-): Promise<boolean> {
+): boolean {
   if (epoch === null) return false;
-  const markers = await withinBound(redisClient().hgetall(sessionKey(agentId, sessionId)));
   const connections = new Set(Object.keys(markers).map((field) => field.slice(field.indexOf(':') + 1)));
   let lastCloseAtMs = -Infinity;
   for (const connection of connections) {
     const closedAtMs = Number(markers[`closed:${connection}`]); // NaN when it has not closed
     // A close alone: what else was known about the session has expired.
-    if (!(`open:${connection}` in markers) || !Number.isFinite(closedAtMs) || !(Number(connection) < epoch)) return false;
+    if (!(`open:${connection}` in markers) || !Number.isFinite(closedAtMs)) return false;
     lastCloseAtMs = Math.max(lastCloseAtMs, closedAtMs);
   }
-  return lastCloseAtMs > lastDeliveryAtMs;
+  // The markers have whole milliseconds, rounded down.
+  return lastCloseAtMs > lastDeliveryAtMs && (lastCloseAtMs + 1) * 1_000 <= epoch;
 }
 
 /**
