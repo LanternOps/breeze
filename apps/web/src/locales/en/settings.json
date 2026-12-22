@@ -5432,6 +5432,15 @@
       "split": "Spent today in {{org}}: {{total}} (alert verdicts {{verdict}}, alert triage {{alertTriage}}, Wisp assessments {{assessment}}, other runs {{other}}).",
       "total": "Spent today in {{org}}: {{total}}.",
       "shareRule": "Alert verdicts, alert triage and Wisp assessments can each use up to {{percent}}% of the daily budget. Once one reaches its share, only that type is refused; other runs continue until the daily budget is used up."
+    },
+    "unsavedAgent": {
+      "closeBlocked": "Save the changes to this agent, or choose Cancel to discard them.",
+      "discardTitle": "Discard changes to this agent?",
+      "discardMessage": "Your changes have not been saved. Closing the editor discards them, and any schedule you were editing.",
+      "discardConfirm": "Discard changes",
+      "discardNewTitle": "Discard this new agent?",
+      "discardNewMessage": "The agent has not been created yet. Leaving discards everything you entered.",
+      "leaveConfirm": "This agent has unsaved changes. Leave this page and discard them?"
     }
   },
   "apiKeyForm": {
