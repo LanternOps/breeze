@@ -65,6 +65,7 @@ func TestSeedRootInnerVolumeChanged(t *testing.T) {
 	s.mountStat = func(name string) (os.FileInfo, error) { return os.Lstat(name) }
 	s.startKind(t, false)
 	changeRecordedVolume(t, s.stage, "mount")
+	changeRecordedVolume(t, s.stage, filepath.Join("mount", "item"))
 	mustKind(t, os.RemoveAll(filepath.Dir(child)))
 	settledFile(t, filepath.Join(inner, "mount"), "item", "of another volume")
 	j, err := s.run(t, 100, "")
@@ -101,4 +102,52 @@ func TestSeedRootInnerGoneDuringScan(t *testing.T) {
 	if names := autoNames(autoManifest(t, s, j, err)); !gone || !slices.Contains(names, ":"+child) {
 		t.Errorf("files %q", names)
 	}
+}
+
+// An unfinished part can hold a file together with the old content of the
+// folder it replaced. If the folder around them then cannot be listed, the
+// backup keeps the content only.
+func TestSeedRootBothKindsInPart(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("requires unprivileged listing")
+	}
+	eachSeries(t, func(t *testing.T, auto bool) {
+		s := kindSeries(t, "", auto, true)
+		outer := filepath.Join(t.TempDir(), "outer")
+		item := filepath.Join(outer, "item")
+		child := newFolder(t, filepath.Join(item, "inner"), "child", "")
+		twin := settledFile(t, outer, "item-2", "twin")
+		s.extraRoots = []string{outer, filepath.Dir(child)}
+		replace := func() {
+			mustKind(t, os.RemoveAll(item))
+			settledFile(t, outer, "item", "1")
+		}
+		var part *Snapshot
+		if auto {
+			series := s.next.SeriesID
+			autoTrial(t, s)
+			replace()
+			settledFile(t, outer, "later", "waits for the next part")
+			part = s.slice(t, 1, "", "objects")
+			s.next.AutoSlice, s.next.SeriesID = false, series
+		} else {
+			s.slice(t, 1, "", "objects")
+			replace()
+			s.stage = privateStreamStage(t, t.TempDir())
+			part = s.slice(t, 100, "", "inventory_exhausted")
+			s.next.SliceKind = "reconcile"
+		}
+		if names := autoNames(part); !slices.Contains(names, ":"+item) || !slices.Contains(names, ":"+child) {
+			t.Fatalf("part %q", names)
+		}
+		mustKind(t, os.Chmod(outer, 0300))
+		t.Cleanup(func() { _ = os.Chmod(outer, 0755) })
+		j, err := s.run(t, 100, "")
+		closed := autoManifest(t, s, j, err)
+		assertRestorable(t, closed)
+		names := autoNames(closed)
+		if closed.CoverageKind != selectionComplete || j.Status != jobStatusPartial || slices.Contains(names, ":"+item) || !slices.Contains(names, ":"+child) || !slices.Contains(names, ":"+twin) {
+			t.Errorf("%s %s files %q", closed.CoverageKind, j.Status, names)
+		}
+	})
 }

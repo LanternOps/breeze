@@ -491,7 +491,7 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 		switch {
 		case key == replaced && replaced != "" && c.reconcile != nil && sameReconcileEntry(held, replacement, prior.SecurityDescriptors, merged):
 			c.outcomes.Carried++
-		case key == replaced && replaced != "" || kind == implicitDir || kind == innerDir || kind == respelledPath:
+		case key == replaced && replaced != "" || kind == implicitDir || kind == innerDir || kind == respelledPath || kind == aboveKept:
 			c.outcomes.Replaced++
 		case kind == absentPath:
 			c.outcomes.DroppedDeleted++

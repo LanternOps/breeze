@@ -345,11 +345,11 @@ func (c *seedCheckpoint) matchProtected(ctx context.Context, base *baseSpool, ju
 	if r.folded == nil {
 		return nil
 	}
-	query := func(key string) error {
-		return r.folded.Add(append(append(spoolKey(foldPath(key)), walkedPath), key...))
+	query := func(key string, kind byte) error {
+		return r.folded.Add(append(append(spoolKey(foldPath(key)), kind), key...))
 	}
 	for _, j := range junctions {
-		if err := query(c.names.liveKey(junctionKey(j))); err != nil {
+		if err := query(c.names.liveKey(junctionKey(j)), walkedPath); err != nil {
 			return err
 		}
 	}
@@ -358,14 +358,39 @@ func (c *seedCheckpoint) matchProtected(ctx context.Context, base *baseSpool, ju
 			if ctx.Err() != nil {
 				return errBackupStopped
 			}
-			key := walkKey(row)
-			if key == nil {
-				return errInvalidWalkRecord
+			f, _, err := decodeCheckpoint(row, base.names.entryKey)
+			if err != nil {
+				return err
 			}
-			return query(string(key))
+			kind := walkedPath
+			if f.Kind == "" {
+				kind = aboveKept
+			}
+			return query(string(walkKey(row)), kind)
 		}); err != nil {
 			return err
 		}
+	}
+	// An unfinished part can hold an old file and content below it. If a gap
+	// covers both, the content stays, as below a folder that became a file.
+	// These are the files that stay so far and can have content further on.
+	var files []string
+	keep := func(name string, kind, by byte) error {
+		for len(files) > 0 {
+			last := files[len(files)-1] + string(os.PathSeparator)
+			if strings.HasPrefix(name, last) {
+				if err := r.mark(files[len(files)-1], aboveKept); err != nil {
+					return err
+				}
+			} else if foldPath(name) < foldPath(last) {
+				break
+			}
+			files = files[:len(files)-1]
+		}
+		if kind == aboveKept {
+			files = append(files, name)
+		}
+		return r.mark(name, by)
 	}
 	var prefix, second, exact, skipped, skippedTree string // second is a gap inside prefix
 	return r.folded.Drain(func(row []byte) error {
@@ -392,15 +417,16 @@ func (c *seedCheckpoint) matchProtected(ctx context.Context, base *baseSpool, ju
 			if skippedTree == "" || !strings.HasPrefix(name, skippedTree) {
 				skippedTree = name
 			}
-		case walkedPath:
+		case walkedPath, aboveKept:
+			found, kind := string(row[5+len(key):]), row[4+len(key)]
 			if name == skipped || skippedTree != "" && strings.HasPrefix(name, skippedTree) {
-				return r.mark(string(row[5+len(key):]), skippedExact)
+				return keep(found, kind, skippedExact)
 			}
 			if name == exact || second != "" && strings.HasPrefix(name, second) {
-				return r.mark(string(row[5+len(key):]), unknownExact)
+				return keep(found, kind, unknownExact)
 			}
 			if prefix != "" && strings.HasPrefix(name, prefix) {
-				return r.mark(string(row[5+len(key):]), keptPath)
+				return keep(found, kind, keptPath)
 			}
 		case innerFile:
 			if name != exact && prefix != "" && strings.HasPrefix(name, prefix) {

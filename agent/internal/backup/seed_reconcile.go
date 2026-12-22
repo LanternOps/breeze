@@ -78,6 +78,7 @@ const (
 	skippedPrefix
 	respelledPath // the slice holds it under the selected name of its folder
 	innerFile     // the names below a file found by such a walk
+	aboveKept     // an old file, with old content below it that stays
 )
 
 func (r *seedReconcile) mark(name string, kind byte) error {
