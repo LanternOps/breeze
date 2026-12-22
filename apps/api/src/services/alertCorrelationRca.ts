@@ -22,6 +22,7 @@ import {
   logCorrelations,
 } from '../db/schema';
 import { inclusiveEnd, rcaRollupEvidence } from './metricsStore';
+import { deviceChangeForAi } from './deviceChangesForAi';
 
 type AlertRow = typeof alerts.$inferSelect;
 type CorrelationRow = typeof alertCorrelations.$inferSelect;
@@ -865,7 +866,7 @@ export async function buildAlertCorrelationRca(options: BuildRcaOptions): Promis
         summary: details ? `${summary}: ${details}` : summary,
       };
     }),
-    ...changeRows.map((row) => ({
+    ...changeRows.map(deviceChangeForAi).map((row) => ({
       id: `device_change:${row.id}`,
       source: 'device_change' as const,
       type: `${row.changeType}.${row.changeAction}`,
