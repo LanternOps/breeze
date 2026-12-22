@@ -22,9 +22,11 @@
 --   - refusing would stop a healthy install from booting.
 -- The only drift class that lost a refusal was failed closed at the release-N
 -- boundary (plan D8). Nothing has read these columns to find an account since
--- identities release B, so dropping them changes no behaviour. The per-bucket
--- counts below go to the Postgres log, and backup/PITR is the recovery path
--- for the values.
+-- identities release B, so dropping them changes no behaviour. When any bucket
+-- is non-zero, the counts below are raised as WARNINGs, which reach both the
+-- API start log and the Postgres log at its default level. All-zero counts are
+-- a NOTICE, in the API start log only. Backup/PITR is the recovery path for the
+-- values.
 --
 -- After the trigger is gone, an insert that omits browser_access fails NOT NULL
 -- (23502). The column has no default: browser access is never granted by
@@ -33,7 +35,13 @@
 -- WRITES NO ROWS. The diagnostic reads still elect system scope, because
 -- FORCE RLS would otherwise make every count 0 while blind.
 -- autoMigrate wraps this file in a transaction: no BEGIN/COMMIT.
+--
+-- The drops take ACCESS EXCLUSIVE on portal_users. lock_timeout bounds each lock
+-- wait, so portal sign-ins do not queue behind it: if a long transaction holds
+-- portal_users, this file fails after 5 s, rolls back whole and re-runs on the
+-- next start.
 SELECT set_config('breeze.scope', 'system', true);
+SET LOCAL lock_timeout = '5s';
 
 DO $$
 DECLARE missing integer; orphan integer; mismatched integer; half integer; samples text;
@@ -73,8 +81,12 @@ BEGIN
          ORDER BY pu.id LIMIT 20) s
     $q$ INTO samples;
 
-    RAISE NOTICE 'portal_users legacy Entra columns before drop: missing_identity=% orphan_identity=% mismatched=% half_populated=% (orphan/mismatched are expected after release N)',
-      missing, orphan, mismatched, half;
+    IF missing + orphan + mismatched + half > 0 THEN
+      RAISE WARNING 'portal_users legacy Entra columns before drop: missing_identity=% orphan_identity=% mismatched=% half_populated=% (orphan/mismatched are expected after release N)',
+        missing, orphan, mismatched, half;
+    ELSE
+      RAISE NOTICE 'portal_users legacy Entra columns before drop: missing_identity=0 orphan_identity=0 mismatched=0 half_populated=0';
+    END IF;
     IF missing > 0 THEN
       RAISE WARNING 'portal_users: dropping % legacy Entra pair(s) with no identity row (sample portal_user ids: %)', missing, samples;
     END IF;
