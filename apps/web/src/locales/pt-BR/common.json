@@ -1706,7 +1706,7 @@
           "noPayloadTemplate": "Ainda não há modelo de payload salvo.",
           "payloadPreview": "Prévia do modelo de payload",
           "testEvent": "Evento de teste",
-          "testEventHelp": "Envia um payload de exemplo do evento selecionado para este endpoint.",
+          "testEventHelp": "Envia a este endpoint dados de exemplo com os campos do evento selecionado, marcados como teste.",
           "title": "Detalhes do webhook"
         },
         "emptySelection": "Selecione um webhook para ver histórico de entrega e ferramentas de teste.",

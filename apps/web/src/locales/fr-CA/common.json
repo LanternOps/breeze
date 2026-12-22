@@ -1706,7 +1706,7 @@
           "noPayloadTemplate": "Aucun modèle de charge utile n’a encore été enregistré.",
           "payloadPreview": "Aperçu du modèle de charge utile",
           "testEvent": "Événement test",
-          "testEventHelp": "Envoie un exemple de charge utile pour l’événement sélectionné à ce point de terminaison.",
+          "testEventHelp": "Envoie à ce point de terminaison des données d’exemple avec les champs de l’événement sélectionné, marquées comme test.",
           "title": "Détails sur le webhook"
         },
         "emptySelection": "Sélectionnez un webhook pour consulter l’historique de livraison et les outils de test.",

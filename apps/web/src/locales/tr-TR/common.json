@@ -1706,7 +1706,7 @@
           "noPayloadTemplate": "Henüz kayıtlı yük şablonu yok.",
           "payloadPreview": "Yük şablonu önizlemesi",
           "testEvent": "Test etkinliği",
-          "testEventHelp": "Seçilen etkinlik için bu uç noktaya örnek bir yük gönderir.",
+          "testEventHelp": "Bu uç noktaya, seçilen etkinliğin alanlarını içeren ve test olarak işaretlenmiş örnek veriler gönderir.",
           "title": "Web kancası ayrıntıları"
         },
         "emptySelection": "Teslimat geçmişini ve test araçlarını görüntülemek için bir web kancası seçin.",

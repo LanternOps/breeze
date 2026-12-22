@@ -30,6 +30,7 @@ import { EVENT_TYPES } from '../services/eventBus';
 import { storedOutboundFailureText } from '../services/outboundFailureMessage';
 
 import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
+import { buildWebhookTestData } from '../services/webhookPayload/testPayload';
 export const webhookRoutes = new Hono();
 
 type ApiWebhookStatus = 'active' | 'paused' | 'failed';
@@ -969,14 +970,20 @@ webhookRoutes.post(
     }
 
     const eventType = data.event ?? 'webhook.test';
-    const payload = data.payload ?? {
-      message: 'Test webhook from Breeze RMM',
-      timestamp: new Date().toISOString(),
-      webhookId: webhook.id
-    };
-
     const eventId = webhook.partnerId ? `test-${randomUUID()}` : randomUUID();
     const now = new Date();
+    // The data of the chosen event, marked as a test. A type without a sample
+    // (and a test without an event) gets the plain message.
+    const payload = data.payload ?? buildWebhookTestData({
+      eventType,
+      version: webhook.payloadVersion === 2 ? 2 : 1,
+      partnerOwned: webhook.partnerId !== null,
+      now,
+    }) ?? {
+      message: 'Test webhook from Breeze RMM',
+      timestamp: now.toISOString(),
+      webhookId: webhook.id
+    };
 
     const [delivery] = await db
       .insert(webhookDeliveries)

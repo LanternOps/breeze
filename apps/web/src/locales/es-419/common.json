@@ -1706,7 +1706,7 @@
           "noPayloadTemplate": "Aún no se ha guardado ninguna plantilla de carga útil.",
           "payloadPreview": "Vista previa de la plantilla de carga útil",
           "testEvent": "Evento de prueba",
-          "testEventHelp": "Envía una carga útil de ejemplo del evento seleccionado a este endpoint.",
+          "testEventHelp": "Envía a este endpoint datos de ejemplo con los campos del evento seleccionado, marcados como prueba.",
           "title": "Detalles del webhook"
         },
         "emptySelection": "Seleccione un webhook para ver el historial de entrega y las herramientas de prueba.",

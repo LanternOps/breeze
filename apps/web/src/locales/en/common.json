@@ -1706,7 +1706,7 @@
           "noPayloadTemplate": "No payload template saved yet.",
           "payloadPreview": "Payload template preview",
           "testEvent": "Test event",
-          "testEventHelp": "Sends a sample payload for the selected event to this endpoint.",
+          "testEventHelp": "Sends sample data with the fields of the selected event to this endpoint, marked as a test.",
           "title": "Webhook details"
         },
         "emptySelection": "Select a webhook to view delivery history and testing tools.",

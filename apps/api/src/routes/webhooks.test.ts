@@ -817,6 +817,33 @@ describe('webhook routes', () => {
     expect(enqueueWebhookAttemptMock).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    [{ event: 'device.offline' }, 1, { test: true, hostname: 'test-device', lastSeenAt: expect.any(String) }],
+    [{ event: 'alert.triggered' }, 2, { status: 'active', details: expect.objectContaining({ test: true }) }],
+    [{ event: 'device.offline', payload: { mine: 1 } }, 1, { mine: 1 }],
+    [{}, 1, { message: 'Test webhook from Breeze RMM', webhookId: WEBHOOK_ID_1 }],
+  ])('stores the data of the chosen event for %j', async (request, payloadVersion, expected) => {
+    vi.mocked(db.select).mockReturnValueOnce(mockSelectLimit([{
+      id: WEBHOOK_ID_1, orgId: '11111111-1111-1111-1111-111111111111', partnerId: null, name: 'Device Alerts',
+      url: 'https://example.com/webhook', secret: 'secret-123', events: ['*'], headers: [], status: 'active',
+      payloadVersion, createdBy: 'user-123', createdAt: new Date(), updatedAt: new Date(), lastDeliveryAt: null, retryPolicy: null,
+    }]) as any);
+    const values = vi.fn((row: Record<string, unknown>) => ({
+      returning: vi.fn(() => Promise.resolve([{ ...row, id: DELIVERY_ID_1 }])),
+    }));
+    vi.mocked(db.insert).mockReturnValueOnce({ values } as any);
+    enqueueWebhookAttemptMock.mockResolvedValueOnce(DELIVERY_ID_1);
+
+    const res = await app.request(`/webhooks/${WEBHOOK_ID_1}/test`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify(request),
+    });
+
+    expect(res.status).toBe(202);
+    expect(values.mock.calls[0]![0].payload).toMatchObject(expected);
+  });
+
   // Site-ceiling gate contract §3/finding 6: a paused webhook's test job
   // would just be recorded superseded by the worker's generation check —
   // reject up front with a clear 409 instead of queueing a job doomed to be

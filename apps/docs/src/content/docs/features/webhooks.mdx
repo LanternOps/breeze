@@ -267,7 +267,7 @@ Each webhook has a `payloadVersion`: `1` or `2`. Webhooks created before this re
 
 Choose the version in the edit form, or send `PATCH /webhooks/:id` with `{ "payloadVersion": 2 }`. You can switch back to `1`. Each delivery keeps the payload version it was recorded at, including manual replays and legacy rows. Editing the webhook stops its scheduled retries when they next come due.
 
-The v2 envelope is `{ id, type, timestamp, orgId, schemaVersion: 2, replayOf, data }`, in that order. The v1 envelope has no `schemaVersion` or `replayOf`. For non-alert events, v2 changes only the envelope; `data` is the same as v1. A test delivery (`POST /webhooks/:id/test`) uses the webhook's version with sample `data`; it does not enrich that sample.
+The v2 envelope is `{ id, type, timestamp, orgId, schemaVersion: 2, replayOf, data }`, in that order. The v1 envelope has no `schemaVersion` or `replayOf`. For non-alert events, v2 changes only the envelope; `data` is the same as v1. A test delivery (`POST /webhooks/:id/test`) uses the webhook's version with sample `data` in the shape of the chosen event (see [Testing a Webhook](#testing-a-webhook)).
 
 ### Alert event data
 
@@ -741,7 +741,7 @@ Content-Type: application/json
 }
 ```
 
-Both `event` and `payload` are optional. If omitted, the test uses event type `webhook.test` and a default payload containing a message, timestamp, and webhook ID.
+Both `event` and `payload` are optional. With an `event` from the list in the dashboard and no `payload`, `data` has the fields of the real event, in the webhook's payload version, filled with sample values whose IDs belong to no record. `data.test` is `true`; in v2 alert data the mark is `data.details.test`. Have your receiver ignore events with this mark, or treat them as a check. Without an `event`, or for an event without a sample, the test sends a message, a timestamp and the webhook ID.
 
 Response (202 Accepted):
 

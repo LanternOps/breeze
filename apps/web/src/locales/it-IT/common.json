@@ -1706,7 +1706,7 @@
           "noPayloadTemplate": "Nessun modello di payload ancora salvato.",
           "payloadPreview": "Anteprima del modello di carico utile",
           "testEvent": "Evento di prova",
-          "testEventHelp": "Invia a questo endpoint un payload di esempio per l'evento selezionato.",
+          "testEventHelp": "Invia a questo endpoint dati di esempio con i campi dell'evento selezionato, contrassegnati come test.",
           "title": "Dettagli del webhook"
         },
         "emptySelection": "Seleziona un webhook per visualizzare la cronologia di consegna e gli strumenti di test.",

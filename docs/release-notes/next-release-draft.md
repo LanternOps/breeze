@@ -113,6 +113,7 @@ Lab checks owed before the next tag:
 - **CIS Benchmarks shows no score before the first scan** (#14912). The Average Score card says "Nothing scanned yet" instead of 100%, and a summary that cannot be read shows an error with Retry instead of zeros. API: `summary.averageScore` of `GET /cis/compliance`, and of the assistant tool `get_cis_compliance`, is now `null` when there are no results (it was `100`).
 - **Compliance rules no longer offer "Deploy software" as a remedy** (#14912). It installed nothing. A new rule that requires software now starts with **None**, which only reports. A stored rule that has it keeps its value and is shown as "Not available yet, only reports" until someone changes it. To install missing software, use a software policy.
 - **Maintenance settings no longer offer notifications** (#14912). "Notify before", "Notify on start" and "Notify on end" in a configuration policy could be saved, but no notification was ever sent. They are gone from the form; stored values are kept.
+- **A webhook test sends the data of the chosen event.** Every test sent the same fixed message, so a receiver built against it failed on the first real event. The test now carries the fields of the selected event in the webhook's payload version, with sample values and the mark `data.test` (in v2 alert data `data.details.test`). A test without an event, or with its own `payload`, is unchanged.
 
 ## Migrations
 
