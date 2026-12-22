@@ -378,6 +378,20 @@ describe('requester authority of the types with their own claim-time check (#148
         before: false, now: false,
       },
       {
+        name: 'platform admin of another partner with one built-in role in both, this organization selected only here',
+        requester: async () => {
+          const home = (await createPartner()).id;
+          const [builtIn] = await getTestDb().insert(roles).values({ name: `builtin-${randomUUID()}`, scope: 'partner', isSystem: true }).returning();
+          await grantRolePermissions(builtIn!.id, GRANTS);
+          const userId = await platformAdmin(await newUser({ partnerId: home }));
+          for (const [partnerId, orgIds] of [[home, []], [t.partnerId, [t.orgId]]] as const) {
+            await getTestDb().insert(partnerUsers).values({ userId, partnerId, roleId: builtIn!.id, orgAccess: 'selected', orgIds: [...orgIds] });
+          }
+          return userId;
+        },
+        before: false, now: false,
+      },
+      {
         name: 'user of another partner',
         requester: async () => {
           const home = (await createPartner()).id;
@@ -412,6 +426,23 @@ describe('requester authority of the types with their own claim-time check (#148
       expect(await claim()).toEqual([]);
       expect(await stored(id)).toEqual({ status: 'cancelled', reason: 'requester_inactive' });
     });
+  });
+
+  it('a read failure holds every row of that requester; the rest is delivered and the next claim answers them', async () => {
+    const userId = await technician((await inheriting(partnerScope(), 1)).id);
+    const waiting = [await queue(userId), await queue(userId, TYPES[2])].sort();
+    const other = await queue(userId, { type: 'refresh_inventory', permission: READ, payload: () => ({}) });
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    // A real SQL error inside the claim transaction: the role may not call the resolver.
+    await getTestDb().execute(sql`REVOKE EXECUTE ON FUNCTION public.breeze_command_requester_memberships(uuid[], uuid) FROM breeze_app`);
+    try {
+      expect(await claim()).toEqual([other]);
+    } finally {
+      await getTestDb().execute(sql`GRANT EXECUTE ON FUNCTION public.breeze_command_requester_memberships(uuid[], uuid) TO breeze_app`);
+      errors.mockRestore();
+    }
+    for (const id of waiting) expect(await stored(id)).toMatchObject({ status: 'pending' });
+    expect(await claim()).toEqual(waiting);
   });
 
   describe('cost of a claim', () => {

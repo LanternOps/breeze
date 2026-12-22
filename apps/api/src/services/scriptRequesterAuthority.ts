@@ -13,7 +13,7 @@
  *   `REQUESTER_NO_SCRIPT_AUTHORITY`, instead of being accepted and then
  *   cancelled. The motivating case is a platform admin with no partner or
  *   organization membership: system scope admits the request, but the
- *   resolver below finds no membership to derive authority from.
+ *   resolvers below find no membership to derive authority from.
  *
  * The requester's membership and role grants are read through two SECURITY
  * DEFINER resolvers, `breeze_command_requester_authority` (migration
@@ -54,11 +54,12 @@ export const REQUESTER_NO_SCRIPT_AUTHORITY_MESSAGE =
  * WHICH: the one `breeze_command_requester_authority` names (their role in the
  * org, else the role in their own partner), as `getUserPermissions` picks it.
  *
- * WHAT: read from the same membership in `breeze_command_requester_memberships`,
- * which includes the permissions the role inherits and a partner technician's
- * access to a Quick Support org, as every request does (#14876). That resolver
- * describes only memberships inside the org's own tenant; a requester judged on
- * a role elsewhere (a platform admin) keeps the first one's answer.
+ * WHAT: `breeze_command_requester_memberships` adds two things to it, as every
+ * request does (#14876): the permissions that role inherits, and the access of
+ * a technician with selected organizations to a Quick Support org. Nothing else
+ * is taken from it. It describes the memberships in the org's own tenant, which
+ * for a platform admin need not be the one they are judged on, although a
+ * built-in role can be the role of both.
  *
  * One statement, savepointed like `resolveRequesterActive` in
  * commandClaimEligibility.ts, so a failure leaves the claim transaction usable
@@ -73,15 +74,18 @@ export async function loadRequesterScriptPermissions(
   const row = await reader.transaction(async (sp) => {
     const rows = (await sp.execute(sql`
       SELECT public.breeze_command_requester_authority(${userId}::uuid, ${orgId}::uuid) AS authority,
-             public.breeze_command_requester_memberships(ARRAY[${userId}::uuid], ${orgId}::uuid) AS requesters
-    `)) as unknown as Array<{ authority: unknown; requesters: unknown }>;
+             public.breeze_command_requester_memberships(ARRAY[${userId}::uuid], ${orgId}::uuid) AS requesters,
+             (SELECT o.type::text FROM public.organizations o WHERE o.id = ${orgId}::uuid) AS org_type
+    `)) as unknown as Array<{ authority: unknown; requesters: unknown; org_type: string | null }>;
     return rows[0];
   });
   const judgedOn = toRequesterPermissions(row?.authority ?? null, orgId);
   if (!judgedOn) return null;
   const memberships = parseRequesterMemberships(row?.requesters, orgId).get(userId.toLowerCase())?.memberships ?? [];
-  return memberships.find((m) =>
-    m.scope === judgedOn.scope && m.roleId === judgedOn.roleId && m.orgAccess === judgedOn.orgAccess) ?? judgedOn;
+  const same = memberships.find((m) => m.scope === judgedOn.scope && m.roleId === judgedOn.roleId);
+  if (!same) return judgedOn;
+  const quickSupport = row?.org_type === 'quick_support' && judgedOn.orgAccess === 'selected' && same.orgAccess === 'selected';
+  return { ...judgedOn, permissions: same.permissions, ...(quickSupport ? { allowedOrgIds: same.allowedOrgIds } : {}) };
 }
 
 /** The rule itself: scripts:execute in the device's org, access to that org, and to the device's site. */
@@ -99,7 +103,7 @@ export type ScriptTargetDevice = { id: string; orgId: string; siteId: string };
 
 /**
  * The ids of `targets` the requester may NOT run a script on, on `reader`.
- * One resolver call per distinct org, however many devices share it.
+ * One read per distinct org, however many devices share it.
  */
 export async function devicesOutsideRequesterScriptAuthority(
   reader: CommandRevalidationReader,

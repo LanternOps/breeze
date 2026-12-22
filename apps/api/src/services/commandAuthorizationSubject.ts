@@ -109,7 +109,7 @@ function isGrant(value: unknown): value is Permission {
  * Shapes the resolver's JSON into the `UserPermissions` that
  * `getUserPermissions(userId, { orgId, partnerId: users.partner_id })` builds
  * (same axis precedence, grants, org-access and site allowlists). Anything
- * unrecognised returns null, which every caller refuses on.
+ * unrecognised returns null; no caller treats that as authority.
  */
 export function toRequesterPermissions(raw: unknown, orgId: string): UserPermissions | null {
   const value = typeof raw === 'string' ? (JSON.parse(raw) as unknown) : raw;

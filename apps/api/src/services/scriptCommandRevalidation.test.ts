@@ -29,6 +29,7 @@ function readerFor(
   authority: Authority | (() => never),
   // What breeze_command_requester_memberships answers; by default the same membership.
   requesters: unknown = { [userId]: { platformAdmin: false, memberships: authority ? [authority] : [] } },
+  orgType = 'customer',
 ) {
   const queries: string[] = [];
   const params: unknown[][] = [];
@@ -50,7 +51,7 @@ function readerFor(
           queries.push(compiled.sql);
           params.push(compiled.params);
           if (typeof authority === 'function') authority();
-          return [{ authority, requesters }];
+          return [{ authority, requesters, org_type: orgType }];
         },
       }),
   };
@@ -88,7 +89,7 @@ describe('revalidateScriptCommandAuthority', () => {
     expect(queries).toHaveLength(1);
     expect(queries[0]).toContain('public.breeze_command_requester_authority(');
     expect(queries[0]).toContain('public.breeze_command_requester_memberships(');
-    expect(params[0]).toEqual([userId, orgId, userId, orgId]);
+    expect(params[0]).toEqual([userId, orgId, userId, orgId, orgId]);
     expect(m.getUserPermissions).not.toHaveBeenCalled();
   });
 
@@ -150,12 +151,15 @@ describe('what the judged membership grants (#14876)', () => {
   });
 
   it('counts the access of a technician with selected organizations to a Quick Support org', async () => {
-    const { reader } = readerFor(
-      { orgId, siteId },
-      partnerAuthority({ orgAccess: 'selected', allowedOrgIds: [] }),
-      answer(partnerAuthority({ orgAccess: 'selected', allowedOrgIds: [orgId] })),
-    );
-    await expect(revalidateScriptCommandAuthority(reader, row)).resolves.toBeNull();
+    for (const [orgType, verdict] of [['quick_support', null], ['customer', 'scope_changed']] as const) {
+      const { reader } = readerFor(
+        { orgId, siteId },
+        partnerAuthority({ orgAccess: 'selected', allowedOrgIds: [] }),
+        answer(partnerAuthority({ orgAccess: 'selected', allowedOrgIds: [orgId] })),
+        orgType,
+      );
+      await expect(revalidateScriptCommandAuthority(reader, row)).resolves.toBe(verdict);
+    }
   });
 
   it('judges the organization role when there are two, not whichever grants it', async () => {

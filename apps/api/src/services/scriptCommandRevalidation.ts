@@ -16,9 +16,10 @@
  * same scope as the existing `requester_inactive` check just above this one.
  *
  * The requester's membership and role grants are read through two SECURITY
- * DEFINER resolvers (`loadRequesterScriptPermissions`), NOT through `users` / `getUserPermissions`. On the heartbeat claim this runs on
- * the claim transaction under the AGENT's org-scoped context, which cannot see
- * a partner-level technician's `users` or `partner_users` row: a plain read
+ * DEFINER resolvers (`loadRequesterScriptPermissions`), NOT through `users` /
+ * `getUserPermissions`. On the heartbeat claim this runs on the claim
+ * transaction under the AGENT's org-scoped context, which cannot see a
+ * partner-level technician's `users` or `partner_users` row: a plain read
  * found no requester and cancelled every technician's queued script, and
  * `getUserPermissions` escalates to a second pooled connection while the claim
  * still holds this one (#1105). The resolvers answer on this connection and
