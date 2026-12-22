@@ -10,7 +10,7 @@ import { useOrgStore } from '../../stores/orgStore';
 import { runAction, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
-import { OrgRequiredState } from '../shared/OrgRequiredState';
+import { ErrorState, OrgRequiredState } from '../shared/states';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import PamRuleModal from './PamRuleModal';
 import { type PamRule, type PamUnmatchedVerdict, VERDICT_LABELS } from './types';
@@ -338,17 +338,13 @@ export default function PamRulesTab({ liveTick = 0 }: { liveTick?: number }) {
             <>
               <span className="text-sm font-medium">{t('pamPamRulesTab.defaultVerdict.label')}</span>
               {verdictFailed ? (
-                <div className="flex flex-wrap items-center gap-2" data-testid="pam-default-verdict-error">
-                  <ErrorAlert>{t('pamPamRulesTab.errors.loadDefaultVerdict')}</ErrorAlert>
-                  <button
-                    type="button"
-                    onClick={() => setVerdictAttempt((n) => n + 1)}
-                    data-testid="pam-default-verdict-retry"
-                    className={btnOutlineClass}
-                  >
-                    {t('common:actions.retry')}
-                  </button>
-                </div>
+                <ErrorState
+                  size="sm"
+                  title={t('pamPamRulesTab.errors.loadDefaultVerdict')}
+                  onRetry={() => setVerdictAttempt((n) => n + 1)}
+                  testId="pam-default-verdict-error"
+                  retryTestId="pam-default-verdict-retry"
+                />
               ) : (
                 <span className="text-sm text-muted-foreground" data-testid="pam-default-verdict-loading">
                   {t('common:states.loading')}

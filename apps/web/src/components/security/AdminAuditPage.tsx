@@ -25,6 +25,7 @@ import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
 import { NotReported } from "./securityDeviceList";
+import { MissingValue } from "../shared/states/MissingValue";
 type AdminAccount = {
   username: string;
   isBuiltIn: boolean;
@@ -350,7 +351,7 @@ export default function AdminAuditPage() {
                           {d.os}
                         </div>
                         <div className="px-4 py-3 text-center text-sm" data-testid={`admin-audit-admins-${d.deviceId}`}>
-                          {d.reported === false ? "—" : d.totalAdmins}
+                          {d.reported === false ? <MissingValue reason="notReported" /> : d.totalAdmins}
                         </div>
                         <div className="px-4 py-3" data-testid={`admin-audit-issues-${d.deviceId}`}>
                           {d.reported === false ? (

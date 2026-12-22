@@ -5,6 +5,7 @@ import { ShieldAlert, ShieldCheck, Activity, AlertTriangle } from 'lucide-react'
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { formatNumber } from '@/lib/i18n/format';
+import { ErrorState } from '../shared/states/ErrorState';
 
 /**
  * #10054 — whether the integrations in scope store allowed DNS queries. Sync
@@ -105,31 +106,22 @@ export default function DnsSecurityOverviewTab() {
     load();
     return () => requestRef.current?.abort();
   }, [load]);
-  const retry = () => load();
 
   return (
     <div className="space-y-4">
       {(failed.stats || failed.top) && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-        >
-          <span>
-            {failed.stats && failed.top
+        <ErrorState
+          title={
+            failed.stats && failed.top
               ? t('dnsSecurityDnsSecurityOverviewTab.messages.loadFailed')
               : failed.stats
                 ? t('dnsSecurityDnsSecurityOverviewTab.messages.countsFailed')
-                : t('dnsSecurityDnsSecurityOverviewTab.messages.topBlockedFailed')}
-          </span>
-          <button
-            type="button"
-            onClick={retry}
-            data-testid="dns-overview-retry"
-            className="rounded-md border bg-background px-3 py-1 text-sm text-foreground hover:bg-muted"
-          >
-            {t('common:actions.retry')}
-          </button>
-        </div>
+                : t('dnsSecurityDnsSecurityOverviewTab.messages.topBlockedFailed')
+          }
+          onRetry={load}
+          testId="dns-overview-error"
+          retryTestId="dns-overview-retry"
+        />
       )}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
