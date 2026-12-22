@@ -175,7 +175,10 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 				return fmt.Errorf("missed stop")
 			}
 		}
-	case "object":
+	case "object", "takeover-object":
+		if mode == "takeover-object" {
+			p.resume = func(string) (providers.ResumeMode, error) { return providers.ResumeTakeover, nil }
+		}
 		s.issued = time.Now()
 		capture := s.crashImage(t, true)
 		p.interrupt = func(context.Context) error {
@@ -199,7 +202,7 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 			}
 			return providers.ResumeTakeover, nil
 		}
-	case "resume", "adopt":
+	case "resume", "adopt", "redelivery":
 		p.resume = func(string) (providers.ResumeMode, error) {
 			if mode == "adopt" {
 				return providers.ResumeReadOnlyCompletion, nil
@@ -211,7 +214,7 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 	if s.defaultState {
 		m.seedJournalForTest = ""
 	}
-	if mode == "takeover" || mode == "redispatch" {
+	if mode == "takeover" || mode == "redispatch" || mode == "takeover-object" || mode == "redelivery" {
 		m.config.JobID = brokeredOtherJob
 	}
 	m.config.Paths = append(m.config.Paths, s.extraRoots...)

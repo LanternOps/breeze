@@ -30,7 +30,7 @@ type seedPublishTime struct {
 	Inventoried, InventoryBytes, Unknown, Outstanding int64
 }
 
-func (c *seedCheckpoint) seal(s *Snapshot, prefixDigest []byte, ended time.Time) (err error) {
+func (c *seedCheckpoint) seal(s *Snapshot, prefixDigest []byte, ended time.Time, jobID string) (err error) {
 	if (s.CoverageKind != checkpointKind && (s.CoverageKind != selectionComplete || c.reconcile == nil)) || s.Coverage != &c.coverage {
 		return errors.New("unmarked seed checkpoint")
 	}
@@ -41,7 +41,9 @@ func (c *seedCheckpoint) seal(s *Snapshot, prefixDigest []byte, ended time.Time)
 	if err != nil {
 		return err
 	}
-	inputs := fmt.Sprintf("%x:%x", prefixDigest, sha256.Sum256(tail))
+	// A takeover can produce the same files under the same snapshot ID.
+	// Only a retry of this job may reuse its end time and saved counts.
+	inputs := fmt.Sprintf("%x:%x:%s", prefixDigest, sha256.Sum256(tail), jobID)
 	const name = "publish-time.json"
 	dir := c.state
 	unlock, err := lockSeedFile(dir, "series.lock")
