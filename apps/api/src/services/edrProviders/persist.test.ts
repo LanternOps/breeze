@@ -674,8 +674,7 @@ describe('persistTenantHosts (#8169)', () => {
   it('writes the inactive status only where the caller found it changed', async () => {
     const { tx, ops } = makeTx({});
     await persistTenantHosts(tx, [{ tenantId: T1, apiHost: null, vendorInactiveStatus: 'suspended' }, { tenantId: T2, apiHost: null }], NOW);
-    expect(ops.map((o) => 'vendorInactiveStatus' in o.set!)).toEqual([true, false]);
-    expect(ops[0]!.set).toMatchObject({ vendorInactiveStatus: 'suspended' });
+    expect(ops.map((o) => o.set!.vendorInactiveStatus)).toEqual([undefined, 'suspended', undefined]);
   });
 
   it('writes only api_host, one row per moved tenant', async () => {

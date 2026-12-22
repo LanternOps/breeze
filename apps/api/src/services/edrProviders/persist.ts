@@ -635,7 +635,12 @@ export async function persistTenantHosts(
   for (const { tenantId, apiHost, vendorInactiveStatus } of moved) {
     await tx
       .update(edrTenants)
-      .set({ apiHost: clip(apiHost, 300), ...(vendorInactiveStatus !== undefined ? { vendorInactiveStatus } : {}), updatedAt: now })
+      .set({ apiHost: clip(apiHost, 300), updatedAt: now })
+      .where(eq(edrTenants.id, tenantId));
+    if (vendorInactiveStatus === undefined) continue;
+    await tx
+      .update(edrTenants)
+      .set({ vendorInactiveStatus, updatedAt: now })
       .where(eq(edrTenants.id, tenantId));
   }
 }
