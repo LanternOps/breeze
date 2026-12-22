@@ -47,7 +47,7 @@ Described in the [area page](README.md#shared-faults).
 - Evidence: the page knows that it has edits (`components/flows/editor/FlowEditorPage.tsx:248`) and its back link leaves at once (`:462-464`); a search for `beforeunload`, `useUnsaved` and `useRegisterDirtyForm` in `components/flows` finds nothing, verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
-- Fix: the guard that partner settings use (`components/settings/partnerSettings/useUnsavedGuard.ts:12`). Filed: . Fixed: .
+- Fix: `useUnsavedGuard` (`components/settings/partnerSettings/useUnsavedGuard.ts:12`), fed by `edited` (`components/flows/editor/FlowEditorPage.tsx:160`), because a new flow always counts as changed. The guard asks in a browser window; see F6 of [`/scripts/[id]`](scripts-id.md). Filed: . Fixed: .
 
 ### F2. With all organizations in view, a new flow for one organization cannot be saved: the page has no choice of organization.
 - Rule: 10. Mark: Partial.
@@ -63,9 +63,9 @@ Described in the [area page](README.md#shared-faults).
 - Belongs to: this area.
 - Fix: list the parameters of the chosen script, as the run dialog does. Filed: . Fixed: .
 
-### F4. Giving a parameter the name of another one removes a row without a word.
+### F4. Giving a parameter the name of another one removes a row, and Add can empty a parameter that is already there.
 - Rule: 9. Mark: Partial.
-- Evidence: the rows are kept by name (`components/flows/editor/ActionsSection.tsx:237-238`), verified in code.
+- Evidence: the rows are kept by name (`components/flows/editor/ActionsSection.tsx:237-238`); Add names the new row by the number of rows (`:250`), so after PARAM1 is removed it writes an empty PARAM2 over the old one, verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: keep the rows as a list and mark the double name. Filed: . Fixed: .
@@ -84,7 +84,7 @@ Described in the [area page](README.md#shared-faults).
 - Belongs to: this area.
 - Fix: show the target in words, or the selector in its disabled state. Filed: . Fixed: .
 
-### F7. The page to create a flow is titled "New automation", while everything else calls it a flow.
+### F7. The page to create a flow is titled "New automation"; the page it then opens calls it a flow.
 - Rule: 4. Mark: Partial.
 - Evidence: `components/flows/editor/FlowEditorPage.tsx:467-468`; the text is in `locales/en/flows.json:817`, verified in code.
 - Cost: C. Size: S.

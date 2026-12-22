@@ -48,9 +48,9 @@ One line per tab. The marks above are for the shell and the tabs together.
 - Belongs to: this area.
 - Fix: read every page. A link to move a job beyond the first 50 then opens too (`components/automations/AutomationsPage.tsx:335`). Filed: . Fixed: .
 
-### F3. Run now gives no answer: no message, and the Status column stays "Idle".
+### F3. Run now gives no message, no outcome and no link to the run; only the time of the last run changes.
 - Rule: 9. Mark: Fail.
-- Evidence: `components/automations/AutomationsPage.tsx:251-269`, verified in code.
+- Evidence: no success message (`components/automations/AutomationsPage.tsx:251-269`), and the Status column stays "Idle" (F1); the way to the outcome is the run history in the row menu (`components/automations/AutomationList.tsx:474-484`), verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
 - Fix: a success message with a link to the run history. Filed: . Fixed: .

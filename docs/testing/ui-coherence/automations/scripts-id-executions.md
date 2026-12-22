@@ -9,7 +9,7 @@
 | 1 | One object, one view | Partial | code |
 | 2 | Everything named is a link | Partial | code |
 | 3 | An object carries its actions | Partial | code |
-| 4 | One name per thing | Pass | code |
+| 4 | One name per thing | Partial | code |
 | 5 | Act on the set you see | Partial | code |
 | 6 | One filter language | Partial | code |
 | 7 | A view before a page | Pass | code |
@@ -28,18 +28,19 @@ Described in the [area page](README.md#shared-faults).
 
 - SF1 (rule 8), "Advanced filters" in the script run dialog does not narrow the device list, and its match count stops at 10. Here: the dialog behind Run script (`components/scripts/ScriptExecutionsPage.tsx:361-371`).
 - SF2 (rule 8), a script cannot be scheduled from the dialog that runs it; the technician starts over in Automations. Here: the same dialog.
-- SF3 (rule 15), no access reads the same as a server fault, and some load errors have no Retry. Here: `components/scripts/ScriptExecutionsPage.tsx:247-268`; Retry is there only while the script itself is missing.
+- SF3 (rule 15), no access reads the same as a server fault, and some load errors have no Retry. Here: `components/scripts/ScriptExecutionsPage.tsx:247-268`; Retry is there only when the script and the runs are both missing. When only the script fails, the title stays on the loading text (`:292`) and Run script is gone (`:296-305`).
 - SF4 (rule 10), the organization is missing, is only the word "Organization", or is plain text instead of a link. Here: the table hides it (`components/scripts/ExecutionHistory.tsx:425`), though a script for all organizations runs on devices of many.
 - SF5 (rule 13), the page header is written by hand instead of `PageHeader`. Here: `components/scripts/ScriptExecutionsPage.tsx:280-306`.
+- SF6 (rule 4), fixed English words, and names from the code, are shown in every language. Here: the category (`components/scripts/ScriptExecutionsPage.tsx:323`).
 
 ## Findings
 
-### F1. When the details of a run cannot be read, the window says "No output", as if the script had printed nothing.
+### F1. The details window says "No output" for a run that has output: when the read fails, while it loads, and when the run was still going as the window opened.
 - Rule: 15. Mark: Fail.
-- Evidence: the failed read is dropped (`components/scripts/ScriptExecutionsPage.tsx:161-175`) and the empty text drawn (`components/scripts/ExecutionDetails.tsx:157-158`); the same text shows while it loads, verified in code.
+- Evidence: the output is read once, on opening, and a failed read is dropped (`components/scripts/ScriptExecutionsPage.tsx:157-176`); the later reads of the list bring the new status without output (`:96-100`); the empty text is at `components/scripts/ExecutionDetails.tsx:157-158`, verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
-- Fix: a loading state and an error with Retry in the output area. Filed: . Fixed: .
+- Fix: read the details again when the run ends, with a loading state and an error with Retry in the output area. Filed: . Fixed: .
 
 ### F2. The page holds the newest 50 runs and counts them as all; search, filters and sorting look only in those.
 - Rule: 13. Mark: Fail.
@@ -111,7 +112,7 @@ Described in the [area page](README.md#shared-faults).
 - Belongs to: this area.
 - Fix: one list of runs, with the device or the script as the first column. Filed: . Fixed: .
 
-### F12. The device in the details window is plain text; in the list it is a link.
+### F12. The device in the details window is plain text and its hostname; in the list it is a link with its display name.
 - Rule: 2. Mark: Partial.
 - Evidence: `components/scripts/ExecutionDetails.tsx:358` against `components/scripts/ExecutionHistory.tsx:423-426`, verified in code.
 - Cost: C. Size: S.
@@ -124,3 +125,10 @@ Described in the [area page](README.md#shared-faults).
 - Cost: C. Size: S.
 - Belongs to: this area.
 - Fix: `Drawer`. Filed: . Fixed: .
+
+### F14. After a run that some devices refused, the page moves on at once, so the refusals may go unread; on `/scripts` the dialog stays for that.
+- Rule: 9. Mark: Partial.
+- Evidence: `components/scripts/ScriptExecutionsPage.tsx:214-230` against `components/scripts/ScriptsPage.tsx:212`. That the dialog closes was not seen in the app, verified in code.
+- Cost: B. Size: S.
+- Belongs to: this area.
+- Fix: the check that `/scripts` uses. Filed: . Fixed: .

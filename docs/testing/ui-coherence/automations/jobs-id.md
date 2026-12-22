@@ -45,7 +45,7 @@
 - Evidence: Cancel and the back link leave at once (`components/automations/AutomationEditPage.tsx:453-455` and `:490-496`); a search for `beforeunload`, `useUnsaved` and `useRegisterDirtyForm` in `components/automations` finds nothing, verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
-- Fix: the guard named for the flow editor. Filed: . Fixed: .
+- Fix: `useUnsavedGuard`, as for the [flow editor](flows-id-edit.md). Filed: . Fixed: .
 
 ### F4. Saving drops settings that the form does not show: script parameters, the title and text of a notification, the title of an alert, the shell of a command, and every failure channel but the first.
 - Rule: 9. Mark: Fail.

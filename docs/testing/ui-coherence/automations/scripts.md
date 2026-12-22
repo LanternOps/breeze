@@ -123,3 +123,10 @@ Described in the [area page](README.md#shared-faults).
 - Cost: C. Size: S.
 - Belongs to: this area.
 - Fix: `Dialog`. Filed: . Fixed: .
+
+### F14. When the list cannot be read again after a delete, an import or a bulk action, the old list stays without a word.
+- Rule: 15. Mark: Partial.
+- Evidence: `components/scripts/ScriptsPage.tsx:107-112`, verified in code.
+- Cost: C. Size: S.
+- Belongs to: this area.
+- Fix: say that the list may be out of date, with Retry. Filed: . Fixed: .

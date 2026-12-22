@@ -6,7 +6,7 @@
 
 | # | Rule | Mark | Checked |
 |---|---|---|---|
-| 1 | One object, one view | n/a, one object is shown | code |
+| 1 | One object, one view | Partial | code |
 | 2 | Everything named is a link | Partial | code |
 | 3 | An object carries its actions | Pass | code |
 | 4 | One name per thing | Partial | code |
@@ -16,7 +16,7 @@
 | 8 | One action, one dialog | Pass | code |
 | 9 | Every action answers | n/a, nothing is changed here | code |
 | 10 | The customer is the spine | Fail | code |
-| 11 | One home, reachable by search | n/a, a record, opened from a device's activity and from Action approvals | code |
+| 11 | One home, reachable by search | n/a, a record, opened from a device's activity | code |
 | 12 | State lives in the URL | Pass | code |
 | 13 | One skeleton per page type | Fail | code |
 | 14 | One overlay grammar | n/a, no overlay | code |
@@ -36,13 +36,13 @@ Described in the [area page](README.md#shared-faults).
 ### F1. The page leaves out most of the proposal: not the script, not the devices, not the runs and not the expected effect.
 - Rule: 13. Mark: Fail.
 - Evidence: the server sends all of them (`packages/shared/src/types/scriptProposals.ts:132-172`), the page reads the goal, status, risk and review summary (`components/scripts/ScriptProposalDetail.tsx:12-19` and `:115-134`), verified in code.
-- Cost: A. Size: M.
+- Cost: A. Size: S.
 - Belongs to: this area.
-- Fix: show the script, the target devices, the runs and the result of the check, as the proposal card on Action approvals does for an open proposal. Filed: . Fixed: .
+- Fix: draw `ScriptProposalApprovalCard` read-only, as Action approvals does (`components/approvals/ApprovalsInbox.tsx:1904-1908`); it shows the script and the devices (`components/ai/ScriptProposalApprovalCard.tsx:380-397`). Filed: . Fixed: .
 
 ### F2. A proposal that was saved or has run does not lead to the script or to the devices it ran on.
 - Rule: 2. Mark: Partial.
-- Evidence: the only link is to Action approvals, and only while the proposal is open (`components/scripts/ScriptProposalDetail.tsx:135-144`); the saved script's id and the devices are in the answer (`packages/shared/src/types/scriptProposals.ts:155` and `:170`), verified in code.
+- Evidence: the only link is to Action approvals, and only for some statuses (`components/scripts/ScriptProposalDetail.tsx:47` and `:135-144`); the saved script's id and the devices are in the answer (`packages/shared/src/types/scriptProposals.ts:155` and `:170`), verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
 - Fix: link the saved script and each device. Filed: . Fixed: .
@@ -53,3 +53,10 @@ Described in the [area page](README.md#shared-faults).
 - Cost: C. Size: S.
 - Belongs to: S1.
 - Fix: the shared loading state. Filed: . Fixed: .
+
+### F4. One proposal has two views that show different things: this page, and the card that every other link opens.
+- Rule: 1. Mark: Partial.
+- Evidence: the device's activity leads here (`components/devices/DeviceActivityFeed.tsx:513`); the script editor leads to the card (`components/scripts/ScriptProvenancePanel.tsx:140`), verified in code.
+- Cost: C. Size: M.
+- Belongs to: this area.
+- Fix: one address for a proposal; F1 already makes the content the same. Filed: . Fixed: .

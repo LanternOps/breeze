@@ -29,7 +29,7 @@ One line per tab. The marks above are for the shell and the tabs together.
 | Tab | Where it differs |
 |---|---|
 | Overview | Script and channel names are plain text (F3), step tools are shown as ids (SF6), the schedule is a cron expression (F8). |
-| Runs | Stops at 50 runs (F1), old rows stay under a new filter (F2), the filter is not in the address (F6) and there is none for the organization (F5). The error has no Retry, but the tab reads again by itself. |
+| Runs | Stops at 50 runs (F1), old rows stay under a new filter (F2), the filter is not in the address (F6) and the limit to the selected organization is not said (F5). The error has no Retry, but the tab reads again by itself. |
 | Webhook | Shown only for a flow with a webhook trigger. A failed "Load more" clears the list (F4). The error has no Retry. Address, copy and new secret with a confirmation are complete. |
 
 ## Shared faults
@@ -71,12 +71,12 @@ Described in the [area page](README.md#shared-faults).
 - Belongs to: C2b.
 - Fix: keep the rows and show the error with Retry below them. Filed: . Fixed: .
 
-### F5. The runs of a flow for all organizations cannot be narrowed to one organization.
+### F5. With an organization selected in the header, the runs of a flow for all organizations are only that organization's, and the tab does not say so.
 - Rule: 6. Mark: Partial.
-- Evidence: the tab has a status filter only (`components/flows/FlowRunsTab.tsx:83-97`); the server already takes an organization (`components/flows/api.ts:119`), verified in code.
+- Evidence: the selected organization is added to the request (`stores/auth.ts:1700-1701`) and the server applies it (`apps/api/src/routes/flows.ts:264-267`); the tab names only its status filter (`components/flows/FlowRunsTab.tsx:83-97`), verified in code.
 - Cost: B. Size: S.
 - Belongs to: C2b.
-- Fix: an organization filter on that tab. Filed: . Fixed: .
+- Fix: name the organization the runs are limited to, with a way to see all. Filed: . Fixed: .
 
 ### F6. The status filter of the Runs tab is lost on reload and is not in a shared link.
 - Rule: 12. Mark: Partial.
@@ -95,9 +95,9 @@ Described in the [area page](README.md#shared-faults).
 ### F8. The schedule is shown as a cron expression.
 - Rule: 4. Mark: Partial.
 - Evidence: `components/flows/TriggerSummary.tsx:25-26`, verified in code.
-- Cost: C. Size: S.
+- Cost: C. Size: M.
 - Belongs to: C2b.
-- Fix: the sentence that the job form already makes from an expression. Filed: . Fixed: .
+- Fix: a schedule in words. The helper of the job form knows only a few patterns (`components/automations/AutomationForm.tsx:41-64`). Filed: . Fixed: .
 
 ### F9. The tabs and the row of buttons are written by hand.
 - Rule: 13. Mark: Partial.
@@ -111,4 +111,4 @@ Described in the [area page](README.md#shared-faults).
 - Evidence: `components/flows/FlowDetailPage.tsx:202`, verified in code.
 - Cost: C. Size: S.
 - Belongs to: C2b.
-- Fix: link the chat. Filed: . Fixed: .
+- Fix: a link for the person who started the chat; others cannot open it. Filed: . Fixed: .

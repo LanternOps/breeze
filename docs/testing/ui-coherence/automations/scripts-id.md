@@ -8,7 +8,7 @@
 | # | Rule | Mark | Checked |
 |---|---|---|---|
 | 1 | One object, one view | n/a, one object is edited | code |
-| 2 | Everything named is a link | Pass | code |
+| 2 | Everything named is a link | Partial | code |
 | 3 | An object carries its actions | Partial | code |
 | 4 | One name per thing | Partial | code |
 | 5 | Act on the set you see | n/a, no set | code |
@@ -81,3 +81,17 @@ Described in the [area page](README.md#shared-faults).
 - Cost: C. Size: S.
 - Belongs to: this area.
 - Fix: `runAction`. Filed: . Fixed: .
+
+### F8. The person who approved the script is plain text, and an id when the name is missing.
+- Rule: 2. Mark: Partial.
+- Evidence: `components/scripts/ScriptProvenancePanel.tsx:131-133` and `:156-158`, verified in code.
+- Cost: C. Size: M.
+- Belongs to: this area.
+- Fix: link the user; `EntityLink` has no kind for a user yet. Filed: . Fixed: .
+
+### F9. When the sessions of the test device cannot be read, the choice of session offers only "any active session", with no word about the failure.
+- Rule: 15. Mark: Partial.
+- Evidence: `components/scripts/ScriptTestRunner.tsx:305-321`, verified in code.
+- Cost: C. Size: S.
+- Belongs to: this area.
+- Fix: say that the sessions could not be read, with Retry. Filed: . Fixed: .
