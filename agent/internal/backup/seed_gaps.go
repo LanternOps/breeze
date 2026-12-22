@@ -70,6 +70,104 @@ func (r *streamRun) visitBaseRoots(ctx context.Context, visit func(int, string, 
 	})
 }
 
+// A selected folder can be a volume that is not mounted, with a file or link
+// at its mount point. Find those whose content the previous part still
+// holds, before the walk: another selected folder can hold the replacement
+// too. Such a leaf cannot be restored beside the content, so it stays out of
+// every folder. Without content there is nothing to protect.
+func (r *streamRun) replacedRoots(ctx context.Context, paths []string, checks map[int]seedinventory.RootIdentity) ([]string, error) {
+	held := map[int]bool{}
+	for i, prior := range checks {
+		if prior.File {
+			continue
+		}
+		if info, err := os.Lstat(cleanBackupRoot(paths[i])); err == nil && !info.IsDir() {
+			held[i] = false
+		}
+	}
+	if len(held) == 0 {
+		return nil, nil
+	}
+	names := r.seed.names
+	inside := func(key, label string) {
+		if r.seed.excluded(key, label) {
+			return
+		}
+		for i := range held {
+			if rel, err := names.relative(r.seed.roots[i], key); err == nil && rel != "." && filepath.IsLocal(rel) {
+				held[i] = true
+			}
+		}
+	}
+	if r.base != nil {
+		for _, j := range r.base.metadata.Junctions {
+			inside(names.liveKey(junctionKey(j)), "")
+		}
+		if err := r.base.entries.Drain(func(row []byte) error {
+			if ctx.Err() != nil {
+				return errBackupStopped
+			}
+			f, _, err := decodeCheckpoint(row, r.base.names.entryKey)
+			if err == nil {
+				inside(string(walkKey(row)), f.SeedRoot)
+			}
+			return err
+		}); err != nil {
+			return nil, err
+		}
+	}
+	var replaced []string
+	for i, kept := range held {
+		if kept {
+			replaced = append(replaced, cleanBackupRoot(paths[i]))
+		} else {
+			checks[i] = seedinventory.RootIdentity{File: true}
+		}
+	}
+	return replaced, nil
+}
+
+// The walk names a file as on disk, which can differ from a selection in case.
+func atReplacedRoot(path string, info func() (os.FileInfo, error), replaced []string) bool {
+	return slices.ContainsFunc(replaced, func(root string) bool {
+		if path == root || !strings.EqualFold(path, root) {
+			return path == root
+		}
+		one, err := info()
+		if err != nil {
+			return false
+		}
+		two, err := os.Lstat(root)
+		return err == nil && os.SameFile(one, two)
+	})
+}
+
+func (r *streamRun) keepReplacedRoot(i int) error {
+	root := cleanBackupRoot(r.seed.roots[i])
+	if r.seed.reconcile.replacedRoot == "" {
+		r.seed.reconcile.replacedRoot = root
+	}
+	r.recordScan(errors.New(replacedRootWarning(root)))
+	return r.seed.unknownPath(root)
+}
+
+func replacedRootWarning(root string) string {
+	return fmt.Sprintf("The selected folder %s is no longer a folder. Breeze kept its files from the previous backup and did not back up what replaced it. Check that the folder is available before the next backup.", root)
+}
+
+// The previous content that a closing backup kept without seeing it in the
+// source. One example each is enough, whatever the share of other files.
+func (r *seedReconcile) keptWarnings() []string {
+	var kept []string
+	if r.emptyRoot != "" {
+		kept = append(kept, emptyRootWarning(r.emptyRoot))
+	}
+	if r.replacedRoot != "" {
+		kept = append(kept, replacedRootWarning(r.replacedRoot))
+	}
+	return kept
+}
+
 func emptyRootWarning(root string) string {
 	return fmt.Sprintf("The selected folder %s was empty. Breeze kept its files from the previous backup. Check that the folder is available before the next backup.", root)
 }

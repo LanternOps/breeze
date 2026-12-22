@@ -301,3 +301,149 @@ func TestSeedRootFileReplacedInterrupted(t *testing.T) {
 		}
 	})
 }
+
+// A selected folder can be a volume that is not mounted. A file or link in
+// its place keeps the old content, and the closing backup says so.
+func TestSeedRootFolderReplaced(t *testing.T) {
+	eachSeries(t, func(t *testing.T, auto bool) {
+		for _, mode := range []string{"file", "link", "nested", "nested, fresh helper", "lost result", "fresh helper"} {
+			t.Run(mode, func(t *testing.T) {
+				nested := strings.HasPrefix(mode, "nested")
+				s := kindSeries(t, "", auto, nested)
+				name := filepath.Join(t.TempDir(), "selected")
+				if nested {
+					// The only entry of its parent, which must not count as empty.
+					name = filepath.Join(s.root, "parent", "selected")
+				}
+				s.extraRoots = []string{name}
+				child := createTempFileIn(t, name, "child", "data")
+				s.startKind(t, auto)
+				mustKind(t, os.RemoveAll(name))
+				if mode == "link" {
+					linkKind(t, t.TempDir(), name)
+				} else {
+					settledFile(t, filepath.Dir(name), "selected", "one file")
+				}
+				if strings.HasSuffix(mode, "fresh helper") {
+					s.stage = privateStreamStage(t, t.TempDir())
+				}
+				check := func(j *BackupJob, m *Snapshot, status string) {
+					t.Helper()
+					assertRestorable(t, m)
+					if entryFor(t, m, child).Size != 4 || slices.Contains(autoNames(m), ":"+name) {
+						t.Errorf("files %q", autoNames(m))
+					}
+					if j.Status != status || j.ErrorCount != 1 || j.SeedResult.UnknownSubtrees != 1 || strings.Count(j.Warning, name+" is no longer a folder") != 1 {
+						t.Errorf("status %s errors %d unknown %d warning %q", j.Status, j.ErrorCount, j.SeedResult.UnknownSubtrees, j.Warning)
+					}
+				}
+				j, part := s.pendingPart(t, "part")
+				check(j, part, jobStatusCompleted)
+				again := ""
+				if mode == "lost result" {
+					if _, err := s.run(t, 100, "manifest"); err == nil {
+						t.Fatal("not interrupted")
+					}
+					again = "adopt"
+				}
+				j, err := s.run(t, 100, again)
+				mustKind(t, err)
+				closed := s.promote(t, j)
+				if closed == nil || closed.CoverageKind != selectionComplete {
+					t.Fatalf("closing %+v", j.SeedResult)
+				}
+				check(j, closed, jobStatusPartial)
+				// The next ordinary backup takes the source as it is.
+				j, err = s.run(t, 100, "ordinary")
+				next := autoManifest(t, s, j, err)
+				names := autoNames(next)
+				if slices.Contains(names, ":"+child) || !slices.Contains(names, ":"+name) && !slices.Contains(names, "symlink:"+name) || j.Status != jobStatusCompleted || j.ErrorCount != 0 {
+					t.Errorf("ordinary backup %s %q", j.Status, names)
+				}
+			})
+		}
+	})
+}
+
+// More errors than the bounded sample holds must not hide the reason.
+func TestSeedRootFolderReplacedWarning(t *testing.T) {
+	s := kindSeries(t, t.TempDir(), false, false)
+	name := s.extraRoots[0]
+	settledFile(t, name, "child", "data")
+	for range maxUploadFailureDetails {
+		s.extraRoots = append([]string{t.TempDir()}, s.extraRoots...)
+	}
+	s.startKind(t, false)
+	for _, other := range s.extraRoots {
+		mustKind(t, os.RemoveAll(other))
+	}
+	settledFile(t, filepath.Dir(name), filepath.Base(name), "one file")
+	j, err := s.run(t, 100, "")
+	mustKind(t, err)
+	if j.Status != jobStatusPartial || strings.Count(j.Warning, name+" is no longer a folder") != 1 {
+		t.Errorf("status %s warning %q", j.Status, j.Warning)
+	}
+}
+
+// Nothing of the folder is in the previous part, or nothing that is still
+// selected. The new item then takes its place like any other.
+func TestSeedRootFolderReplacedNothingKept(t *testing.T) {
+	eachSeries(t, func(t *testing.T, auto bool) {
+		for _, mode := range []string{"empty", "nested", "excluded", "link", "fresh helper"} {
+			t.Run(mode, func(t *testing.T) {
+				s := kindSeries(t, t.TempDir(), auto, mode == "nested")
+				if mode == "nested" {
+					// The folder around it holds an entry for the empty one.
+					s.extraRoots[0] = filepath.Join(s.root, "selected")
+					mustKind(t, os.Mkdir(s.extraRoots[0], 0755))
+				}
+				name := s.extraRoots[0]
+				if mode == "excluded" {
+					settledFile(t, name, "cache.tmp", "noise")
+				}
+				s.startKind(t, auto)
+				if mode == "excluded" {
+					s.excludes, s.next.FilterFingerprint = []string{"*.tmp"}, "cache"
+				}
+				if mode == "fresh helper" {
+					s.stage = privateStreamStage(t, t.TempDir())
+				}
+				mustKind(t, os.RemoveAll(name))
+				if mode == "link" {
+					linkKind(t, settledFile(t, t.TempDir(), "target", "through the link"), name)
+				} else {
+					settledFile(t, filepath.Dir(name), filepath.Base(name), "one file")
+				}
+				if j, _ := s.pendingPart(t, "part"); j.ErrorCount != 0 {
+					t.Errorf("part: %d errors %q", j.ErrorCount, j.Warning)
+				}
+				s.settleKind(t, "")
+			})
+		}
+	})
+}
+
+// The selection can be typed in another case than on disk. Where case
+// matters, a file that only looks alike is backed up as usual.
+func TestSeedRootFolderReplacedOtherCase(t *testing.T) {
+	s := kindSeries(t, "", false, true)
+	disk, typed := filepath.Join(s.root, "selected"), filepath.Join(s.root, "SELECTED")
+	child := newFolder(t, disk, "child", "data")
+	sameCase := false
+	if _, err := os.Stat(typed); err != nil {
+		sameCase = true
+		typed = disk
+	}
+	s.extraRoots = []string{typed}
+	s.startKind(t, false)
+	mustKind(t, os.RemoveAll(disk))
+	settledFile(t, s.root, "selected", "one file")
+	if sameCase {
+		settledFile(t, s.root, "SELECTED", "another file")
+	}
+	j, err := s.run(t, 100, "")
+	names := autoNames(autoManifest(t, s, j, err))
+	if j.Status != jobStatusPartial || !slices.Contains(names, ":"+child) || slices.Contains(names, ":"+disk) || slices.Contains(names, ":"+filepath.Join(s.root, "SELECTED")) != sameCase {
+		t.Errorf("status %s files %q", j.Status, names)
+	}
+}

@@ -21,7 +21,7 @@ const selectionComplete = "selection_complete"
 // positive walk match protects even an upload that never got admitted.
 type seedReconcile struct {
 	names                      *autoSelection
-	emptyRoot                  string
+	emptyRoot, replacedRoot    string
 	keptSkipped                bool
 	keptSpellings              map[string]bool // spellings without an answer that still have entries
 	volumes                    seedinventory.VolumeLog

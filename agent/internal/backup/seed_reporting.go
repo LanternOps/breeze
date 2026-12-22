@@ -19,7 +19,7 @@ type SeedResult struct {
 	BytesRemaining                               int64
 	adoptErrors                                  int
 	adoptPartial                                 bool
-	adoptEmptyRoot                               string
+	adoptKept                                    []string
 	StopReason                                   string
 	Coverage                                     *SeedCoverage
 	FilesCovered, BytesCovered                   int64

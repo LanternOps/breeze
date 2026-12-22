@@ -988,8 +988,8 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 			job.Status = jobStatusCompleted
 			if existing.CoverageKind == selectionComplete && job.SeedResult != nil {
 				job.ErrorCount = job.SeedResult.adoptErrors
-				if root := job.SeedResult.adoptEmptyRoot; root != "" {
-					appendWarning(job, emptyRootWarning(root))
+				for _, warning := range job.SeedResult.adoptKept {
+					appendWarning(job, warning)
 				}
 				if job.SeedResult.adoptPartial {
 					job.Status = jobStatusPartial
@@ -2101,18 +2101,18 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 	// failures in a large run still completes, preserving the deliberate
 	// partial-success design above.
 	protected := job.BytesBackedUp
-	var emptyRoot string
+	var kept []string
 	if stream != nil && stream.seed != nil && stream.seed.reconcile != nil && snapshot.CoverageKind != "" {
 		protected = stream.seed.reconcile.protected
-		emptyRoot = stream.seed.reconcile.emptyRoot
+		if snapshot.CoverageKind == selectionComplete {
+			kept = stream.seed.reconcile.keptWarnings()
+		}
 	}
 	job.Status = classifyCompletionStatus(protected, scanned, job.ErrorCount, fileCount+scanCount)
-	if emptyRoot != "" && snapshot.CoverageKind == selectionComplete {
+	for _, warning := range kept {
 		job.Status = jobStatusPartial
 		// Other scan errors may have filled the bounded detail sample.
-		if warning := emptyRootWarning(emptyRoot); !strings.Contains(job.Warning, warning) {
-			appendWarning(job, warning)
-		}
+		appendWarningOnce(job, warning)
 	}
 	job.Error = scanErr
 	if stream != nil && scanCount > 0 && len(stream.directErrors) == scanCount {
@@ -2304,6 +2304,12 @@ func warnJournalUnusable(job *BackupJob, err error, onFull func()) {
 	}
 	log.Warn("checkpoint journal could not be restarted, proceeding without resume support", "error", err.Error())
 	appendWarning(job, warnJournalCheckpointingDisabled+": the checkpoint journal could not be created, often because the disk is full; this run started a new snapshot and cannot resume if interrupted")
+}
+
+func appendWarningOnce(job *BackupJob, fragment string) {
+	if !strings.Contains(job.Warning, fragment) {
+		appendWarning(job, fragment)
+	}
 }
 
 func appendWarning(job *BackupJob, fragment string) {
@@ -2809,6 +2815,7 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 	var rec *streamRun
 	var trial bool
 	var checks map[int]seedinventory.RootIdentity
+	var replaced []string // selected folders that are now a file or link, but whose content is kept
 	var emptyDirs *extsort.Sorter
 	empty := map[int]bool{}
 	add := sink.add
@@ -2827,6 +2834,10 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 			if !trial {
 				var err error
 				checks, err = r.reconcileRoots(ctx, paths)
+				if err != nil {
+					return skips, err
+				}
+				replaced, err = r.replacedRoots(ctx, paths, checks)
 				if err != nil {
 					return skips, err
 				}
@@ -2902,6 +2913,12 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 				}
 				volumeGap = true
 			}
+		}
+		if errors.Is(err, seedinventory.ErrNotDirectory) {
+			if err := rec.keepReplacedRoot(idx); err != nil {
+				return skips, err
+			}
+			continue
 		}
 		if err != nil {
 			if err := unknown(cleanRoot); err != nil {
@@ -3124,6 +3141,9 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 			}
 			delete(empty, idx)
 			countChild(path, 1)
+			if len(replaced) > 0 && atReplacedRoot(path, entry.Info, replaced) {
+				return nil // the content of that selected folder is kept instead
+			}
 			snapshotPath := filepath.ToSlash(filepath.Join(rootLabel, relPath))
 			info, err := entry.Info() // Lstat semantics: never follows the link
 			if err != nil {
