@@ -1,11 +1,10 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { ArrowLeft, FileText } from 'lucide-react';
 import ReportBuilder from './ReportBuilder';
-import type { GenerateReportRequest } from './ReportLivePreview';
+import { requestPreview, rowsKey, type GenerateReportRequest } from './previewRequest';
 import ReportPreview from './ReportPreview';
 import type { ReportType } from './ReportsList';
 import { exportReport, getBrowserTimezone } from './reportExport';
-import { fetchWithAuth } from '../../stores/auth';
 import { useTranslation } from 'react-i18next';
 
 type ReportData = {
@@ -28,37 +27,56 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
   const [previewData, setPreviewData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
-  const [lastRequest, setLastRequest] = useState<GenerateReportRequest | null>(null);
 
-  // Only the latest request may fill the page: a slow preview must not replace
-  // the full report that was generated after it.
-  const latestRef = useRef(0);
+  // What the form stands for now, and the request in flight. A result is shown
+  // only for the choices it was made with: another choice removes it, and only
+  // the latest request may fill the page.
+  const currentRef = useRef<GenerateReportRequest | null>(null);
+  const previewRowsRef = useRef<number | undefined>(PREVIEW_ROWS);
+  const cancelRef = useRef<() => void>(() => {});
+  useEffect(() => () => cancelRef.current(), []);
+
+  const cancelRequest = useCallback(() => {
+    cancelRef.current();
+    cancelRef.current = () => {};
+    setLoading(false);
+  }, []);
 
   const requestReport = useCallback(async (request: GenerateReportRequest) => {
-    const id = ++latestRef.current;
-    setLastRequest(request);
+    cancelRequest();
+    const sent = requestPreview(request);
+    let live = true;
+    cancelRef.current = () => {
+      live = false;
+      sent.cancel();
+    };
+    previewRowsRef.current = request.previewRows;
     setLoading(true);
     setError(undefined);
     try {
-      // The builder made the request, so Preview, Refresh and Generate ask for one and the same report.
-      const response = await fetchWithAuth('/reports/generate', {
-        method: 'POST',
-        body: JSON.stringify(request)
-      });
+      const response = await sent.response;
 
       if (!response.ok) {
         throw new Error(t('reports.reportBuilderPage.errors.generateReportPreview'));
       }
 
       const data = await response.json();
-      if (id === latestRef.current) setPreviewData(data);
+      if (live) setPreviewData(data);
     } catch (err) {
-      if (id !== latestRef.current) return;
-      setError(err instanceof Error ? err.message : t('reports.reportBuilderPage.errors.generatePreview'));
+      if (live) setError(err instanceof Error ? err.message : t('reports.reportBuilderPage.errors.generatePreview'));
     } finally {
-      if (id === latestRef.current) setLoading(false);
+      if (live) setLoading(false);
     }
-  }, [t]);
+  }, [t, cancelRequest]);
+
+  const handleRequestChange = useCallback((request: GenerateReportRequest | null) => {
+    const before = currentRef.current;
+    currentRef.current = request;
+    if ((before && rowsKey(before)) === (request && rowsKey(request))) return;
+    cancelRequest();
+    setPreviewData(null);
+    setError(undefined);
+  }, [cancelRequest]);
 
   const handlePreview = useCallback(
     (request: GenerateReportRequest) => requestReport({ ...request, previewRows: PREVIEW_ROWS }),
@@ -68,12 +86,14 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
   // The builder already generated the report (with its org and full config);
   // show that result instead of requesting it a second time.
   const handleSubmit = useCallback((generated?: unknown, request?: GenerateReportRequest) => {
-    latestRef.current += 1;
-    setLoading(false);
-    if (request) setLastRequest(request);
+    const current = currentRef.current;
+    // The choices changed while it was made.
+    if (request && (!current || rowsKey(request) !== rowsKey(current))) return;
+    cancelRequest();
+    previewRowsRef.current = undefined;
     setError(undefined);
     if (generated) setPreviewData(generated as ReportData);
-  }, []);
+  }, [cancelRequest]);
 
   const handleExport = useCallback(async (format: 'csv' | 'pdf' | 'excel') => {
     if (!previewData) return;
@@ -117,6 +137,8 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
             mode="adhoc"
             onSubmit={handleSubmit}
             onPreview={handlePreview}
+            onRequestChange={handleRequestChange}
+            onGenerateStart={cancelRequest}
           />
         </div>
 
@@ -127,8 +149,8 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
             loading={loading}
             error={error}
             onRefresh={() => {
-              // Re-run the last request the user made, not a default one.
-              if (lastRequest) void requestReport(lastRequest);
+              // The report that the form stands for now, as far as it was shown.
+              if (currentRef.current) void requestReport({ ...currentRef.current, previewRows: previewRowsRef.current });
             }}
             onExport={handleExport}
             timezone={effectiveTimezone}

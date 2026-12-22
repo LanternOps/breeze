@@ -717,7 +717,8 @@
         "allRows_other": "O relatório tem {{count}} linhas",
         "emptyTitle": "Este relatório não tem linhas",
         "emptyDescription": "Com estas opções, o relatório ficaria vazio.",
-        "needsPeriod": "Escolha as duas datas para ver uma prévia."
+        "needsPeriod": "Escolha as duas datas para ver uma prévia.",
+        "storedScope": "Este relatório foi salvo com seus próprios locais, que não são os mesmos que você pode ver; a prévia usa os locais salvos."
       },
       "placeholders": {
         "email": "nome@empresa.com",
@@ -823,6 +824,13 @@
           "last_30_days": "Últimos 30 dias",
           "last_90_days": "Últimos 90 dias",
           "custom": "Datas personalizadas"
+        },
+        "defaultDays": "Um relatório de desempenho sem período cobre os últimos {{days}} dias.",
+        "zone": {
+          "wholeDays": "As datas são dias inteiros em UTC.",
+          "between": "O período salvo vai de {{start}} a {{end}} (UTC).",
+          "from": "O período salvo começa em {{start}} (UTC).",
+          "until": "O período salvo termina em {{end}} (UTC)."
         }
       },
       "fixedFilters": {
@@ -832,7 +840,8 @@
         "sites_one": "{{count}} local escolhido",
         "sites_other": "{{count}} locais escolhidos",
         "devices_one": "{{count}} dispositivo escolhido",
-        "devices_other": "{{count}} dispositivos escolhidos"
+        "devices_other": "{{count}} dispositivos escolhidos",
+        "noManualAssets": "dispositivos com o agente, sem ativos inseridos manualmente"
       },
       "severityValues": {
         "critical": "crítica",

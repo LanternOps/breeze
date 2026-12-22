@@ -40,15 +40,18 @@ import {
   NEW_REPORT_PERIOD,
   buildReportConfig,
   isRecord,
+  readDateRange,
   reportTypeHasPeriod,
   reportTypeSurvivesBuilder,
+  storableConfig,
   stringList,
   type BuilderReportType,
   type ReportDateRange,
 } from './builderReportConfig';
-import { ReportDateRangeField, dateRangeIssue, dateRangePreset } from './ReportDateRangeField';
+import { ReportDateRangeField, dateRangeIssue } from './ReportDateRangeField';
 import { FixedFiltersLine } from './FixedFiltersLine';
-import { ReportLivePreview, type GenerateReportRequest } from './ReportLivePreview';
+import { ReportLivePreview } from './ReportLivePreview';
+import { rowsKey, type GenerateReportRequest } from './previewRequest';
 import { UnappliedRulesNotice } from './UnappliedRulesNotice';
 import { ruleFieldSection, unappliedRulesOf } from './unappliedRules';
 
@@ -122,6 +125,11 @@ type ReportBuilderProps = {
   onSubmit?: (generated?: unknown, request?: GenerateReportRequest) => void | Promise<void>;
   /** Adhoc mode: show the report this request makes. */
   onPreview?: (request: GenerateReportRequest) => void | Promise<void>;
+  /** Adhoc mode: the request that the choices on the form stand for now, or
+   *  null while they make none. Called on opening and after each change. */
+  onRequestChange?: (request: GenerateReportRequest | null) => void;
+  /** Adhoc mode: Generate was pressed; `onSubmit` brings its result. */
+  onGenerateStart?: () => void;
   onCancel?: () => void;
   /** Filled with what the Cancel button does (it asks first when there are
    *  unsaved edits), for a host with a close button of its own. */
@@ -162,6 +170,9 @@ const weekDays = [
   { value: 'sunday', label: 'Sunday' }
 ];
 
+/** What a performance report without a period covers (metricsStore `reportRange`). */
+const PERFORMANCE_DEFAULT_DAYS = 30;
+
 const monthDays = Array.from({ length: 28 }, (_, index) => String(index + 1));
 
 // A loaded schedule is kept as it is, one_time included: saving must never
@@ -181,6 +192,8 @@ export default function ReportBuilder({
   submitBlocked = false,
   onSubmit,
   onPreview,
+  onRequestChange,
+  onGenerateStart,
   onCancel,
   cancelRef
 }: ReportBuilderProps) {
@@ -265,7 +278,7 @@ export default function ReportBuilder({
   // chooses another, so an untouched one is saved exactly as it was.
   const initialPeriod =
     defaultValues?.dateRange || (mode === 'edit' || (defaultValues?.dateRange === null && reportTypeHasPeriod(givenType)))
-      ? defaultValues?.dateRange ?? null
+      ? readDateRange(defaultValues?.dateRange)
       : NEW_REPORT_PERIOD;
   const [periodEdit, setPeriodEdit] = useState<{ dateRange: ReportDateRange | null } | null>(null);
   const period = periodEdit ? periodEdit.dateRange : initialPeriod;
@@ -324,14 +337,13 @@ export default function ReportBuilder({
   // The one configuration that Save stores, the preview shows and the ad hoc
   // page generates. What a template brings limits only the type it was made for.
   const inheritedFilters = isRecord(defaultValues?.filters) && reportType === givenType ? defaultValues.filters : undefined;
-  const newPeriod = initialPeriod && dateRangePreset(initialPeriod) === 'all_time' ? null : initialPeriod;
   const rowsConfig = builderType
     ? buildReportConfig({
         type: builderType,
         baseConfig: baseConfig ?? (mode === 'edit' ? {} : undefined),
         filters: inheritedFilters ?? (isRecord(baseConfig?.filters) ? baseConfig.filters : undefined),
         groupIds: groupScopeApplies ? effectiveGroupIds : undefined,
-        dateRange: periodEdit ? periodEdit.dateRange : mode === 'edit' ? undefined : newPeriod,
+        dateRange: periodEdit ? periodEdit.dateRange : mode === 'edit' ? undefined : initialPeriod,
         removeUnappliedRules: rulesRemoved
       })
     : null;
@@ -346,12 +358,13 @@ export default function ReportBuilder({
     // selectors on them (dateRange/filters/… → 400). So the builder contributes
     // only the delivery keys the schedule worker reads.
     if (businessType) return { ...omitConfigKeys(baseConfig, BUSINESS_REFUSED_CONFIG_KEYS), ...deliveryConfig };
+    const base = storableConfig(baseConfig ?? {});
     // Curated template types (#9265) own their options via `baseConfig` too.
     // Builder state stored on them by an older version is dropped on save.
     if (hasTemplateOptionsForm(reportType)) {
       return {
         ...omitConfigKeys(
-          baseConfig,
+          base,
           isSelectorlessOrgReportType(reportType)
             ? [...BUILDER_STATE_KEYS, ...BUSINESS_REFUSED_CONFIG_KEYS]
             : BUILDER_STATE_KEYS
@@ -360,7 +373,7 @@ export default function ReportBuilder({
       };
     }
     // The Executive Summary: no options here, and nothing of the builder's.
-    return { ...omitConfigKeys(baseConfig, [...BUILDER_STATE_KEYS, 'legacyFilters', 'exportFormats']), ...deliveryConfig };
+    return { ...omitConfigKeys(base, [...BUILDER_STATE_KEYS, 'legacyFilters', 'exportFormats']), ...deliveryConfig };
   };
   const seriesConfig = (config: Record<string, unknown>) =>
     stripSeriesConfig(config, { partnerGroupIds: new Set(effectiveGroupIds) });
@@ -376,7 +389,8 @@ export default function ReportBuilder({
           type: reportType,
           config: seriesMode ? seriesConfig(reportConfig()) : reportConfig(),
           format,
-          ...(targetOrgId ? { orgId: targetOrgId } : {})
+          // A saved report brings its organization and its stored sites.
+          ...(mode === 'edit' && reportId ? { reportId } : targetOrgId ? { orgId: targetOrgId } : {})
         };
   const previewWaiting = previewNeedsOrg
     ? t('reports.orgPicker.previewNeedsOrg')
@@ -515,6 +529,13 @@ export default function ReportBuilder({
     ...(targetOrgId ? { orgId: targetOrgId } : {})
   });
 
+  const currentRequest = mode === 'adhoc' && !orgMissing && !previewOrgPending && !periodIssue ? adhocRequest() : null;
+  const currentKey = currentRequest && rowsKey(currentRequest);
+  useEffect(() => {
+    onRequestChange?.(currentRequest);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the key and the format stand for the request
+  }, [currentKey, format, onRequestChange]);
+
   const handlePreview = async () => {
     if (!onPreview) return;
     if (orgMissing) {
@@ -629,6 +650,7 @@ export default function ReportBuilder({
         // One-off generation: nothing is saved or scheduled. The result goes
         // to the host so it renders what was generated (no second request).
         const request = adhocRequest();
+        onGenerateStart?.();
         const generated = await runAction<unknown>({
           request: () =>
             fetchWithAuth('/reports/generate', {
@@ -826,6 +848,7 @@ export default function ReportBuilder({
             value={period}
             editing={periodEdit !== null}
             issue={periodIssue}
+            defaultDays={builderType === 'performance' ? PERFORMANCE_DEFAULT_DAYS : undefined}
             onChange={(dateRange) => setPeriodEdit({ dateRange })}
           />
         )}

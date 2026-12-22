@@ -48,13 +48,13 @@ import {
   PORTAL_SELF_SERVICE_REPORT,
   REPORT_TENANT_INACTIVE,
   resolveOrgReportAuthority,
+  savedReportAuthority,
 } from './helpers';
 import { downloadQuerySchema, listRunsSchema } from './schemas';
 // Execution plane W05 (spec §6.3) — attach an analysis artifact by reference.
 import { z } from 'zod';
 import {
   decodeSiteScope,
-  intersectSiteScopes,
   isSiteScopeSubset,
   persistedSiteScopeValues,
   reportRunMultiOrgScopeSqlPredicate,
@@ -62,11 +62,9 @@ import {
   resolveRequestPartnerReportAuthority,
   resolveRequestReportAuthority,
   resolveRequestReportAuthorityMap,
-  siteScopeFingerprint,
   unrestrictedReportRunScopeSqlPredicate,
   type LiveSiteScopeV1,
   type PersistedSiteScopeColumns,
-  type ReportExecutionAuthority,
   type ReportOwner,
 } from '../../services/siteScope';
 
@@ -165,35 +163,14 @@ runsRoutes.post(
       return c.json({ error: 'Access to report scope denied' }, 403);
     }
 
-    let executionAuthority: ReportExecutionAuthority;
-    try {
-      const persistedScope = decodeSiteScope(
-        report as unknown as PersistedSiteScopeColumns,
-        // An org owner decodes under its bare org id (the pre-W01 call); only
-        // the ReportOwner form can decode a partner_wide envelope.
-        owner.partnerId !== undefined ? owner : owner.orgId,
-      );
-      const effectiveScope = intersectSiteScopes(
-        persistedScope,
-        liveResult.authority.scope,
-      );
-      if (
-        !effectiveScope
-        || effectiveScope.kind === 'legacy_unscoped'
-        || (effectiveScope.kind === 'restricted' && effectiveScope.siteIds.length === 0)
-      ) {
-        return c.json({ error: 'Access to report scope denied' }, 403);
-      }
-      executionAuthority = {
-        principalKind: 'user',
-        scope: effectiveScope,
-        principalUserId: liveResult.authority.principalUserId,
-        capturedAt: liveResult.authority.capturedAt,
-        fingerprint: siteScopeFingerprint(effectiveScope),
-      };
-    } catch {
-      return c.json({ error: 'Report not found' }, 404);
-    }
+    const saved = savedReportAuthority(
+      report as unknown as PersistedSiteScopeColumns,
+      owner,
+      liveResult.authority,
+    );
+    if (saved === 'denied') return c.json({ error: 'Access to report scope denied' }, 403);
+    if (saved === 'undecodable') return c.json({ error: 'Report not found' }, 404);
+    const executionAuthority = saved.authority;
 
     const config = (report.config ?? {}) as Record<string, unknown>;
     try {

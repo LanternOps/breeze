@@ -30,16 +30,40 @@ export const reportTypeHasPeriod = (type: string): boolean => PERIOD_TYPES.has(t
 /** The period of a new report that has one. */
 export const NEW_REPORT_PERIOD: ReportDateRange = { preset: 'last_30_days' };
 
+const ROLLING_PRESETS: readonly unknown[] = ['last_7_days', 'last_30_days', 'last_90_days'];
+const dateText = (value: unknown) => (typeof value === 'string' && value !== '' ? value : undefined);
+
+/**
+ * A stored `config.dateRange` as the generators read it (`resolveReportDateRange`):
+ * a date wins over a preset, and whatever names neither covers all time, which
+ * is null here. Other writers store that as null or as a preset of their own,
+ * and `PUT /reports/:id` refuses both.
+ */
+export function readDateRange(raw: unknown): ReportDateRange | null {
+  if (!isRecord(raw)) return null;
+  const [start, end] = [dateText(raw.start), dateText(raw.end)];
+  const rolling = ROLLING_PRESETS.includes(raw.preset);
+  if (!start && !end) return rolling ? { preset: raw.preset as string } : null;
+  return {
+    ...(rolling || raw.preset === 'custom' ? { preset: raw.preset as string } : {}),
+    ...(start ? { start } : {}),
+    ...(end ? { end } : {}),
+  };
+}
+
 /** `config.filters` keys each type's generator reads, besides the device groups
  *  (services/reportGenerationService.ts). A filter not listed does nothing. */
 const FIXED_FILTER_KEYS: Record<BuilderReportType, readonly FixedFilterKey[]> = {
-  device_inventory: ['osTypes', 'siteIds', 'deviceIds'],
+  device_inventory: ['osTypes', 'siteIds', 'deviceIds', 'includeManualAssets'],
   alert_summary: ['severity'],
   software_inventory: ['deviceIds'],
   compliance: ['siteIds'],
   performance: [],
 };
-export type FixedFilterKey = 'osTypes' | 'siteIds' | 'deviceIds' | 'severity';
+type ListFilterKey = 'osTypes' | 'siteIds' | 'deviceIds' | 'severity';
+type FixedFilterKey = ListFilterKey | 'includeManualAssets';
+/** `includeManualAssets` limits a report only when it is false. */
+export type FixedFilter = { key: ListFilterKey; value: string[] } | { key: 'includeManualAssets'; value: false };
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -50,11 +74,38 @@ export function stringList(value: unknown): string[] {
 }
 
 /** The fixed filters that limit this report, empty ones left out. */
-export function fixedFiltersOf(type: BuilderReportType, filters: unknown): { key: FixedFilterKey; values: string[] }[] {
+export function fixedFiltersOf(type: BuilderReportType, filters: unknown): FixedFilter[] {
   if (!isRecord(filters)) return [];
-  return FIXED_FILTER_KEYS[type]
-    .map((key) => ({ key, values: stringList(filters[key]) }))
-    .filter(({ values }) => values.length > 0);
+  return FIXED_FILTER_KEYS[type].flatMap((key): FixedFilter[] => {
+    if (key === 'includeManualAssets') return filters[key] === false ? [{ key, value: false }] : [];
+    const value = stringList(filters[key]);
+    return value.length > 0 ? [{ key, value }] : [];
+  });
+}
+
+const LIST_FILTERS = ['siteIds', 'deviceIds', 'groupIds', 'osTypes', 'status', 'severity'];
+
+/**
+ * `config` without the shapes that decide no row and that the API refuses: a
+ * period that means all time, and a filter that is not a list. Every config
+ * that the builder sends goes through this.
+ */
+export function storableConfig(config: Record<string, unknown>): Record<string, unknown> {
+  const next = { ...config };
+  if ('dateRange' in next) {
+    const range = readDateRange(next.dateRange);
+    if (range) next.dateRange = range;
+    else delete next.dateRange;
+  }
+  if ('filters' in next) {
+    if (isRecord(next.filters)) {
+      next.filters = Object.fromEntries(Object.entries(next.filters).filter(([key, value]) =>
+        key === 'includeManualAssets' ? typeof value === 'boolean' : !LIST_FILTERS.includes(key) || Array.isArray(value)));
+    } else {
+      delete next.filters;
+    }
+  }
+  return next;
 }
 
 /**
@@ -108,7 +159,7 @@ export function buildReportConfig({
   // A new report takes over only the filters its type reads; a stored one keeps all it has.
   const kept: Record<string, unknown> = baseConfig
     ? { ...filters }
-    : Object.fromEntries(fixedFiltersOf(type, filters).map(({ key, values }) => [key, values]));
+    : Object.fromEntries(fixedFiltersOf(type, filters).map(({ key, value }) => [key, value]));
   if (groupIds) {
     delete kept.groupIds;
     if (groupIds.length > 0) kept.groupIds = [...groupIds];
@@ -119,5 +170,5 @@ export function buildReportConfig({
     if (dateRange === null) delete config.dateRange;
     else config.dateRange = dateRange;
   }
-  return config;
+  return storableConfig(config);
 }

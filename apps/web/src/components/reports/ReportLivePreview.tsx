@@ -1,33 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { fetchWithAuth } from '../../stores/auth';
 import { AccessDenied, EmptyState, ErrorState, LoadingState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
+import { requestPreview, rowsKey, type GenerateReportRequest } from './previewRequest';
 import { formatReportCell, formatReportColumnHeader } from './reportCellFormat';
 
 export const LIVE_PREVIEW_ROWS = 5;
 
-/** The body of `POST /reports/generate`: the whole of what decides a report. */
-export type GenerateReportRequest = {
-  type: string;
-  config: Record<string, unknown>;
-  format: string;
-  orgId?: string;
-  /** Answer only the first rows, plus how many there are. */
-  previewRows?: number;
-};
-
 type PreviewState =
   | { status: 'loading' }
   | { status: 'error'; error: LoadError }
-  | { status: 'ready'; rows: Record<string, unknown>[]; rowCount: number };
+  | { status: 'ready'; rows: Record<string, unknown>[]; rowCount: number; storedScopeDiffers: boolean };
 
 const DEBOUNCE_MS = 300;
-
-/** Only what decides the rows: a new name, schedule, recipient or file format shows the same rows. */
-function rowsKey({ type, config, orgId }: GenerateReportRequest): string {
-  const { schedule: _schedule, emailRecipients: _recipients, ...rest } = config;
-  return JSON.stringify([type, orgId ?? null, rest]);
-}
 
 /**
  * The first rows of the report as Save would store it, with its own columns.
@@ -45,23 +29,21 @@ export function ReportLivePreview({ request, waiting }: { request: GenerateRepor
   useEffect(() => {
     if (key === null) return;
     let live = true;
+    let cancel = () => {};
     setState({ status: 'loading' });
     const timer = window.setTimeout(async () => {
       try {
-        // runaction-exempt: live-preview refresh, not a create/update mutation —
-        // it feeds the on-screen preview panel, which shows a failure in place.
-        const response = await fetchWithAuth('/reports/generate', {
-          method: 'POST',
-          body: JSON.stringify({ ...requestRef.current, previewRows: LIVE_PREVIEW_ROWS }),
-        });
-        const payload = (await response.json().catch(() => null)) as { data?: { rows?: unknown; rowCount?: unknown } } | null;
+        const sent = requestPreview({ ...requestRef.current!, previewRows: LIVE_PREVIEW_ROWS });
+        cancel = sent.cancel;
+        const response = await sent.response;
+        const payload = (await response.json().catch(() => null)) as { storedScopeDiffers?: unknown; data?: { rows?: unknown; rowCount?: unknown } } | null;
         if (!live) return;
         if (!response.ok) throw loadErrorFromStatus(response.status, payload);
         const rows = (Array.isArray(payload?.data?.rows) ? payload.data.rows : []).filter(
           (row): row is Record<string, unknown> => Boolean(row) && typeof row === 'object',
         );
         const rowCount = typeof payload?.data?.rowCount === 'number' ? payload.data.rowCount : rows.length;
-        setState({ status: 'ready', rows, rowCount });
+        setState({ status: 'ready', rows, rowCount, storedScopeDiffers: payload?.storedScopeDiffers === true });
       } catch (err) {
         if (!live) return;
         const error = loadErrorFromThrown(err);
@@ -72,6 +54,7 @@ export function ReportLivePreview({ request, waiting }: { request: GenerateRepor
     return () => {
       live = false;
       window.clearTimeout(timer);
+      cancel();
     };
   }, [key, attempt]);
 
@@ -97,6 +80,11 @@ export function ReportLivePreview({ request, waiting }: { request: GenerateRepor
               testId="report-live-preview-error"
             />
           )
+      )}
+      {request && state.status === 'ready' && state.storedScopeDiffers && (
+        <p data-testid="report-live-preview-scope" className="mb-2 rounded-md border bg-muted/30 px-3 py-2 text-xs">
+          {t('reports.reportBuilder.livePreview.storedScope')}
+        </p>
       )}
       {request && state.status === 'ready' && (
         state.rows.length === 0

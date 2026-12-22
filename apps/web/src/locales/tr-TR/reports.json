@@ -717,7 +717,8 @@
         "allRows_other": "Raporda {{count}} satır var",
         "emptyTitle": "Bu raporda satır yok",
         "emptyDescription": "Bu seçimlerle rapor boş olurdu.",
-        "needsPeriod": "Önizleme için iki tarihi de seçin."
+        "needsPeriod": "Önizleme için iki tarihi de seçin.",
+        "storedScope": "Bu rapor, sizin görebildiğiniz sitelerle aynı olmayan kendi siteleriyle kaydedildi; önizleme kayıtlı siteleri kullanır."
       },
       "placeholders": {
         "email": "isim@şirket.com",
@@ -823,6 +824,13 @@
           "last_30_days": "Son 30 gün",
           "last_90_days": "Son 90 gün",
           "custom": "Özel tarihler"
+        },
+        "defaultDays": "Dönemi olmayan bir performans raporu son {{days}} günü kapsar.",
+        "zone": {
+          "wholeDays": "Tarihler UTC’ye göre tam günlerdir.",
+          "between": "Kayıtlı dönem {{start}} ile {{end}} arasındadır (UTC).",
+          "from": "Kayıtlı dönem {{start}} (UTC) tarihinde başlar.",
+          "until": "Kayıtlı dönem {{end}} (UTC) tarihinde biter."
         }
       },
       "fixedFilters": {
@@ -832,7 +840,8 @@
         "sites_one": "{{count}} seçili site",
         "sites_other": "{{count}} seçili site",
         "devices_one": "{{count}} seçili cihaz",
-        "devices_other": "{{count}} seçili cihaz"
+        "devices_other": "{{count}} seçili cihaz",
+        "noManualAssets": "aracısı olan cihazlar, elle girilen varlıklar hariç"
       },
       "severityValues": {
         "critical": "kritik",

@@ -728,7 +728,9 @@ describe('ReportBuilder live preview waits until the org is known', () => {
     );
 
     await waitFor(() => expect(generateBodies()).toHaveLength(1));
-    expect(generateBodies()[0]).toMatchObject({ orgId: 'org-b' });
+    // The report names its own organization.
+    expect(generateBodies()[0]).toMatchObject({ reportId: 'report-1' });
+    expect(generateBodies()[0]).not.toHaveProperty('orgId');
   });
 });
 

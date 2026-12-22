@@ -717,7 +717,8 @@
         "allRows_other": "Il report contiene {{count}} righe",
         "emptyTitle": "Questo report non contiene righe",
         "emptyDescription": "Con queste scelte il report sarebbe vuoto.",
-        "needsPeriod": "Scegli entrambe le date per vedere un’anteprima."
+        "needsPeriod": "Scegli entrambe le date per vedere un’anteprima.",
+        "storedScope": "Questo report è stato salvato con i propri siti, che non coincidono con quelli visibili a te; l’anteprima usa i siti salvati."
       },
       "placeholders": {
         "email": "name@company.com",
@@ -823,6 +824,13 @@
           "last_30_days": "Ultimi 30 giorni",
           "last_90_days": "Ultimi 90 giorni",
           "custom": "Date personalizzate"
+        },
+        "defaultDays": "Un report sulle prestazioni senza periodo copre gli ultimi {{days}} giorni.",
+        "zone": {
+          "wholeDays": "Le date sono giorni interi in UTC.",
+          "between": "Il periodo salvato va dal {{start}} al {{end}} (UTC).",
+          "from": "Il periodo salvato inizia il {{start}} (UTC).",
+          "until": "Il periodo salvato termina il {{end}} (UTC)."
         }
       },
       "fixedFilters": {
@@ -832,7 +840,8 @@
         "sites_one": "{{count}} sito scelto",
         "sites_other": "{{count}} siti scelti",
         "devices_one": "{{count}} dispositivo scelto",
-        "devices_other": "{{count}} dispositivi scelti"
+        "devices_other": "{{count}} dispositivi scelti",
+        "noManualAssets": "dispositivi con l’agent, senza asset inseriti manualmente"
       },
       "severityValues": {
         "critical": "critica",

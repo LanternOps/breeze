@@ -167,6 +167,89 @@ describe('ad-hoc Preview, Refresh and Generate ask for one and the same report',
   });
 });
 
+describe('an ad-hoc result belongs to the choices on the page', () => {
+  const twoOrgs = () => useOrgStore.setState({
+    currentOrgId: null,
+    organizations: [
+      { id: 'org-a', partnerId: 'p-1', name: 'Alpha', status: 'active', createdAt: '' },
+      { id: 'org-b', partnerId: 'p-1', name: 'Beta', status: 'active', createdAt: '' },
+    ],
+  } as never);
+  const choose = (orgId: string) => {
+    const picker = screen.getByTestId('report-org-picker');
+    fireEvent.change(picker.matches('select') ? picker : picker.querySelector('select')!, { target: { value: orgId } });
+  };
+  const requests = () => generateCalls().map(([, init]) => JSON.parse(String((init as RequestInit).body)) as { orgId: string; previewRows?: number });
+  const rowsOf = (orgId: string) => json({ ...generated, data: { rows: [{ hostname: `pc-of-${orgId}` }], rowCount: 1 } });
+  const byOrg = () => fetchMock.mockImplementation(async (url, init) =>
+    url === '/reports/generate' ? rowsOf(JSON.parse(String((init as RequestInit).body)).orgId) : json({ data: [] }));
+
+  it('goes when another organization is chosen; the next one is of that organization', async () => {
+    twoOrgs();
+    byOrg();
+    render(<ReportBuilderPage />);
+    await screen.findByTestId('report-org-picker');
+    choose('org-a');
+    fireEvent.click(screen.getByTestId('report-builder-preview'));
+    expect(await screen.findByText('pc-of-org-a')).toBeInTheDocument();
+
+    choose('org-b');
+    expect(screen.queryByText('pc-of-org-a')).toBeNull();
+    fireEvent.click(screen.getByTestId('report-builder-preview'));
+    expect(await screen.findByText('pc-of-org-b')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
+    await waitFor(() => expect(requests()).toHaveLength(3));
+    expect(requests()[2]).toMatchObject({ orgId: 'org-b', previewRows: 50 });
+  });
+
+  it('a retry after a failure asks for the organization that is chosen now', async () => {
+    twoOrgs();
+    fetchMock.mockImplementation(async (url) => (url === '/reports/generate' ? json({}, false, 500) : json({ data: [] })));
+    render(<ReportBuilderPage />);
+    await screen.findByTestId('report-org-picker');
+    choose('org-a');
+    fireEvent.click(screen.getByTestId('report-builder-preview'));
+    await screen.findByRole('button', { name: /try again/i });
+    choose('org-b');
+    // The failure was of the other organization.
+    expect(screen.queryByRole('button', { name: /try again/i })).toBeNull();
+  });
+
+  it('a late answer for the organization chosen before is dropped, and its request cancelled', async () => {
+    twoOrgs();
+    const answers: (() => void)[] = [];
+    fetchMock.mockImplementation((url, init) => (url === '/reports/generate'
+      ? new Promise((resolve) => { answers.push(() => resolve(rowsOf(JSON.parse(String((init as RequestInit).body)).orgId))); })
+      : Promise.resolve(json({ data: [] }))));
+    render(<ReportBuilderPage />);
+    await screen.findByTestId('report-org-picker');
+    choose('org-a');
+    fireEvent.click(screen.getByTestId('report-builder-preview'));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    // Generate, whose request the form itself sends.
+    fireEvent.click(screen.getByTestId('report-builder-submit'));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    expect((generateCalls()[0]![1] as RequestInit).signal!.aborted).toBe(true);
+    choose('org-b');
+    answers.forEach((answer) => answer());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByText('pc-of-org-a')).toBeNull();
+  });
+
+  it('goes when the type or the period changes, and stays when only the format does', async () => {
+    byOrg();
+    render(<ReportBuilderPage />);
+    fireEvent.click(await screen.findByTestId('report-type-performance'));
+    fireEvent.click(screen.getByTestId('report-builder-preview'));
+    await screen.findByText('pc-of-org-a');
+    const format = screen.queryByTestId('report-format-csv');
+    if (format) fireEvent.click(format);
+    expect(screen.getByText('pc-of-org-a')).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId('report-date-range-preset'), { target: { value: 'last_7_days' } });
+    expect(screen.queryByText('pc-of-org-a')).toBeNull();
+  });
+});
+
 describe('ad-hoc route wiring (#11618)', () => {
   const webSrc = resolve(__dirname, '../..');
 

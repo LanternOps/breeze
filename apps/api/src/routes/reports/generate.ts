@@ -29,9 +29,16 @@ import {
 import {
   resolveRequestPartnerReportAuthority,
   resolveRequestReportAuthority,
+  type PersistedSiteScopeColumns,
   type ReportExecutionAuthority,
 } from '../../services/siteScope';
-import { ensureOrgAccess, REPORT_TENANT_INACTIVE } from './helpers';
+import {
+  ensureOrgAccess,
+  getReportWithOrgCheck,
+  isSystemManagedReportDefinition,
+  REPORT_TENANT_INACTIVE,
+  savedReportAuthority,
+} from './helpers';
 import { generateReportSchema } from './schemas';
 
 export const generateRoutes = new Hono();
@@ -62,6 +69,7 @@ generateRoutes.post(
     let scope: ReportScope;
     let authority: ReportExecutionAuthority;
     let auditOrgId: string | null | undefined;
+    let storedScopeDiffers: boolean | undefined;
 
     if (data.ownerScope === 'partner') {
       // #3198 — a partner-wide ad-hoc aggregate over every active org of the
@@ -126,8 +134,27 @@ generateRoutes.post(
       ) {
         return c.json(REPORT_TYPE_PERMISSION_DENIED, 403);
       }
+      // A preview of a saved report: loaded as the run route loads it, so one
+      // that the caller may not open answers 404.
+      const report = data.reportId === undefined
+        ? undefined
+        : await getReportWithOrgCheck(data.reportId, auth, permissions, 'read_history');
+      if (report === null) {
+        return c.json({ error: 'Report not found' }, 404);
+      }
+      if (report && isSystemManagedReportDefinition(report)) {
+        return c.json({ error: 'system_managed_report' }, 409);
+      }
+      if (
+        report
+        && (report.owner.orgId === undefined
+          || report.type !== data.type
+          || (data.orgId !== undefined && data.orgId !== report.owner.orgId))
+      ) {
+        return c.json({ error: 'reportId names another type of report or organization' }, 400);
+      }
       // Determine orgId
-      let orgId = data.orgId;
+      let orgId = report?.owner.orgId ?? data.orgId;
 
       if (auth.scope === 'organization') {
         if (!auth.orgId) {
@@ -162,6 +189,13 @@ generateRoutes.post(
           : c.json({ error: 'Device not found or access denied' }, 403);
       }
       authority = authorityResult.authority;
+      if (report) {
+        const saved = savedReportAuthority(report as unknown as PersistedSiteScopeColumns, report.owner, authorityResult.authority);
+        if (saved === 'denied') return c.json({ error: 'Access to report scope denied' }, 403);
+        if (saved === 'undecodable') return c.json({ error: 'Report not found' }, 404);
+        authority = saved.authority;
+        storedScopeDiffers = saved.storedScopeDiffers;
+      }
       scope = organizationScope(orgId!);
       auditOrgId = orgId ?? auth.orgId;
     }
@@ -212,6 +246,7 @@ generateRoutes.post(
         format: data.format,
         ...(scope.kind === 'partner' ? { ownerScope: 'partner', partnerId: scope.partnerId } : {}),
         ...(data.previewRows === undefined ? {} : { preview: true }),
+        ...(data.reportId === undefined ? {} : { reportId: data.reportId }),
       }
     });
 
@@ -219,6 +254,8 @@ generateRoutes.post(
       type: data.type,
       format: data.format,
       generatedAt: new Date().toISOString(),
+      // Only for a saved report: its stored sites are not those of the caller.
+      ...(storedScopeDiffers === undefined ? {} : { storedScopeDiffers }),
       data: data.previewRows === undefined ? reportData : previewOf(reportData, data.previewRows)
     });
   }

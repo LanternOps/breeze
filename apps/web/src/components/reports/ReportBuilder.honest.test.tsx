@@ -205,7 +205,7 @@ describe('live preview', () => {
     await waitFor(() => expect(bodies('/reports/r-1', 'PUT')).toHaveLength(1));
     const put = bodies('/reports/r-1', 'PUT')[0]!;
     expect(put.config).toEqual(stored);
-    expect(lastPreview()).toEqual({ type: put.type, format: put.format, config: put.config, orgId: 'org-9', previewRows: 5 });
+    expect(lastPreview()).toEqual({ type: put.type, format: put.format, config: put.config, reportId: 'r-1', previewRows: 5 });
   });
 
   it('asks again when the period changes, not when the name does', async () => {

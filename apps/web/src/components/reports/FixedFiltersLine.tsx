@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { fixedFiltersOf, type BuilderReportType, type FixedFilterKey } from './builderReportConfig';
+import { fixedFiltersOf, type BuilderReportType, type FixedFilter } from './builderReportConfig';
 
 const OS_NAMES: Record<string, string> = { windows: 'Windows', macos: 'macOS', linux: 'Linux' };
 const SEVERITIES = new Set(['critical', 'high', 'medium', 'low', 'info']);
@@ -8,8 +8,10 @@ const SEVERITIES = new Set(['critical', 'high', 'medium', 'low', 'info']);
  *  line. A stored filter that the report type never reads is not shown. */
 export function FixedFiltersLine({ type, filters }: { type: BuilderReportType; filters: unknown }) {
   const { t } = useTranslation('reports');
-  const describe = (key: FixedFilterKey, values: string[]): string => {
-    switch (key) {
+  const describe = (filter: FixedFilter): string => {
+    if (filter.key === 'includeManualAssets') return t('reports.reportBuilder.fixedFilters.noManualAssets');
+    const values = filter.value;
+    switch (filter.key) {
       case 'severity':
         return t('reports.reportBuilder.fixedFilters.severity', {
           values: values
@@ -28,7 +30,7 @@ export function FixedFiltersLine({ type, filters }: { type: BuilderReportType; f
   if (limits.length === 0) return null;
   return (
     <p data-testid="report-fixed-filters" className="rounded-md border bg-muted/30 px-4 py-3 text-sm">
-      {t('reports.reportBuilder.fixedFilters.line', { filters: limits.map(({ key, values }) => describe(key, values)).join('; ') })}
+      {t('reports.reportBuilder.fixedFilters.line', { filters: limits.map(describe).join('; ') })}
     </p>
   );
 }

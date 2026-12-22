@@ -717,7 +717,8 @@
         "allRows_other": "The report has {{count}} rows",
         "emptyTitle": "This report has no rows",
         "emptyDescription": "The report would be empty with these choices.",
-        "needsPeriod": "Choose both dates to see a preview."
+        "needsPeriod": "Choose both dates to see a preview.",
+        "storedScope": "This report was saved with its own set of sites, which is not the same as the sites you can see; the preview uses the saved sites."
       },
       "placeholders": {
         "email": "name@company.com",
@@ -823,6 +824,13 @@
           "last_30_days": "Last 30 days",
           "last_90_days": "Last 90 days",
           "custom": "Custom dates"
+        },
+        "defaultDays": "A performance report without a period covers the last {{days}} days.",
+        "zone": {
+          "wholeDays": "Dates are whole days in UTC.",
+          "between": "The saved period runs from {{start}} to {{end}} (UTC).",
+          "from": "The saved period starts at {{start}} (UTC).",
+          "until": "The saved period ends at {{end}} (UTC)."
         }
       },
       "fixedFilters": {
@@ -832,7 +840,8 @@
         "sites_one": "{{count}} chosen site",
         "sites_other": "{{count}} chosen sites",
         "devices_one": "{{count}} chosen device",
-        "devices_other": "{{count}} chosen devices"
+        "devices_other": "{{count}} chosen devices",
+        "noManualAssets": "devices with the agent, without assets entered by hand"
       },
       "severityValues": {
         "critical": "critical",

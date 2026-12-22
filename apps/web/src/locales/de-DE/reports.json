@@ -717,7 +717,8 @@
         "allRows_other": "Der Bericht hat {{count}} Zeilen",
         "emptyTitle": "Dieser Bericht hat keine Zeilen",
         "emptyDescription": "Mit dieser Auswahl wäre der Bericht leer.",
-        "needsPeriod": "Wählen Sie beide Daten, um eine Vorschau zu sehen."
+        "needsPeriod": "Wählen Sie beide Daten, um eine Vorschau zu sehen.",
+        "storedScope": "Dieser Bericht wurde mit eigenen Standorten gespeichert, die nicht den für Sie sichtbaren Standorten entsprechen; die Vorschau verwendet die gespeicherten Standorte."
       },
       "placeholders": {
         "email": "name@company.com",
@@ -823,6 +824,13 @@
           "last_30_days": "Letzte 30 Tage",
           "last_90_days": "Letzte 90 Tage",
           "custom": "Benutzerdefinierter Zeitraum"
+        },
+        "defaultDays": "Ein Leistungsbericht ohne Zeitraum umfasst die letzten {{days}} Tage.",
+        "zone": {
+          "wholeDays": "Die Daten gelten als ganze Tage in UTC.",
+          "between": "Der gespeicherte Zeitraum reicht von {{start}} bis {{end}} (UTC).",
+          "from": "Der gespeicherte Zeitraum beginnt am {{start}} (UTC).",
+          "until": "Der gespeicherte Zeitraum endet am {{end}} (UTC)."
         }
       },
       "fixedFilters": {
@@ -832,7 +840,8 @@
         "sites_one": "{{count}} ausgewählter Standort",
         "sites_other": "{{count}} ausgewählte Standorte",
         "devices_one": "{{count}} ausgewähltes Gerät",
-        "devices_other": "{{count}} ausgewählte Geräte"
+        "devices_other": "{{count}} ausgewählte Geräte",
+        "noManualAssets": "Geräte mit Agent, ohne manuell erfasste Assets"
       },
       "severityValues": {
         "critical": "kritisch",
