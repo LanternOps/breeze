@@ -5960,7 +5960,9 @@
     "removeTotpConfirmWithPasskey": "Geçiş anahtarınızla onaylayacaksınız.",
     "removing": "Kaldırılıyor...",
     "smsNoLongerAllowed": "Kuruluşunuz artık SMS kodlarına izin vermiyor, bu yüzden bunu kapatmak için kod gönderilemez. Bir yöneticiden iki adımlı oturum açmanızı sıfırlamasını isteyin.",
-    "smsPasskeysFirst": "Önce geçiş anahtarlarınızı kaldırın. Ardından SMS kodlarını kapatabilirsiniz."
+    "smsPasskeysFirst": "Önce geçiş anahtarlarınızı kaldırın. Ardından SMS kodlarını kapatabilirsiniz.",
+    "smsSentToVerifiedPhone": "SMS kodları doğrulanmış telefonunuza gönderilir.",
+    "smsWillBeSentToVerifiedPhone": "SMS kodları doğrulanmış telefonunuza gönderilecek."
   },
   "pax8CatalogDrawer": {
     "importFromPax8": "Pax8'den içe aktar",

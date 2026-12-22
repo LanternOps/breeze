@@ -5960,7 +5960,9 @@
     "removeTotpConfirmWithPasskey": "Você confirmará com sua chave de acesso.",
     "removing": "Removendo...",
     "smsNoLongerAllowed": "Sua organização não permite mais códigos por SMS, então nenhum pode ser enviado para desativar esta opção. Peça a um administrador para redefinir seu login de dois fatores.",
-    "smsPasskeysFirst": "Remova primeiro suas chaves de acesso. Depois disso, você poderá desativar os códigos SMS."
+    "smsPasskeysFirst": "Remova primeiro suas chaves de acesso. Depois disso, você poderá desativar os códigos SMS.",
+    "smsSentToVerifiedPhone": "Os códigos SMS são enviados para o seu telefone verificado.",
+    "smsWillBeSentToVerifiedPhone": "Os códigos SMS serão enviados para o seu telefone verificado."
   },
   "pax8CatalogDrawer": {
     "importFromPax8": "Importar do Pax8",

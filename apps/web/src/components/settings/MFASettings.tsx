@@ -787,8 +787,12 @@ export default function MFASettings({
 
         <div className="rounded-md border bg-muted/30 p-4 text-sm">
           <p>
-            {t('mFASettings.sMSCodesWillBeSentToYourVerifiedPhoneNumberEndingIn')}{' '}
-            <span className="font-mono font-medium">{localPhoneLast4 || phoneLast4 || '****'}</span>.
+            {localPhoneLast4 || phoneLast4 ? (
+              <>
+                {t('mFASettings.sMSCodesWillBeSentToYourVerifiedPhoneNumberEndingIn')}{' '}
+                <span className="font-mono font-medium">{localPhoneLast4 || phoneLast4}</span>.
+              </>
+            ) : t('mFASettings.smsWillBeSentToVerifiedPhone')}
           </p>
         </div>
 
@@ -955,7 +959,9 @@ export default function MFASettings({
               </div>
               <p className="text-xs text-muted-foreground">
                 {currentMethod === 'sms'
-                  ? t('mFASettings.smsSentToPhone', { last4: phoneLast4 || localPhoneLast4 || '****' })
+                  ? phoneLast4 || localPhoneLast4
+                    ? t('mFASettings.smsSentToPhone', { last4: phoneLast4 || localPhoneLast4 })
+                    : t('mFASettings.smsSentToVerifiedPhone')
                   : t('mFASettings.receiveVerificationCodesViaSMSAsABackup')}
               </p>
             </div>

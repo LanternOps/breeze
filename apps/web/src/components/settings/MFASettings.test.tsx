@@ -122,6 +122,18 @@ describe('MFASettings — text messages as the second factor', () => {
     expect(screen.queryByRole('button', { name: 'Disable' })).toBeNull();
   });
 
+  it('names no digits while they are not known', () => {
+    const { unmount } = render(<MFASettings enabled mfaMethod="sms" />);
+    expect(screen.getByText('SMS codes are sent to your verified phone.')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/\*{2,}|ending in/);
+    unmount();
+
+    render(<MFASettings enabled={false} smsAllowed phoneVerified />);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Enable' }).at(-1)!);
+    expect(screen.getByText('SMS codes will be sent to your verified phone.')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/\*{2,}|ending in/);
+  });
+
   it('says what to remove first when there are passkeys too, in place of the button', () => {
     render(<MFASettings enabled mfaMethod="sms" phoneLast4="4567" passkeyCount={2} />);
     expect(screen.getByTestId('mfa-sms-passkeys-first')).toHaveTextContent(/Remove your passkeys/);

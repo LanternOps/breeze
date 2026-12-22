@@ -5960,7 +5960,9 @@
     "removeTotpConfirmWithPasskey": "Sie bestätigen mit Ihrem Passkey.",
     "removing": "Entfernen...",
     "smsNoLongerAllowed": "Ihre Organisation lässt keine SMS-Codes mehr zu, daher kann keiner zum Ausschalten gesendet werden. Bitten Sie einen Administrator, Ihre Zwei-Faktor-Anmeldung zurückzusetzen.",
-    "smsPasskeysFirst": "Entfernen Sie zuerst Ihre Passkeys. Danach lassen sich die SMS-Codes deaktivieren."
+    "smsPasskeysFirst": "Entfernen Sie zuerst Ihre Passkeys. Danach lassen sich die SMS-Codes deaktivieren.",
+    "smsSentToVerifiedPhone": "SMS-Codes werden an Ihr bestätigtes Telefon gesendet.",
+    "smsWillBeSentToVerifiedPhone": "SMS-Codes werden künftig an Ihr bestätigtes Telefon gesendet."
   },
   "pax8CatalogDrawer": {
     "importFromPax8": "Import aus Pax8",

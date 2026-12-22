@@ -5960,7 +5960,9 @@
     "removeTotpConfirmWithPasskey": "You'll confirm with your passkey.",
     "removing": "Removing...",
     "smsNoLongerAllowed": "Your organization no longer allows SMS codes, so none can be sent to turn this off. Ask an administrator to reset your two-factor sign-in.",
-    "smsPasskeysFirst": "Remove your passkeys first. SMS codes can be turned off after that."
+    "smsPasskeysFirst": "Remove your passkeys first. SMS codes can be turned off after that.",
+    "smsSentToVerifiedPhone": "SMS codes are sent to your verified phone.",
+    "smsWillBeSentToVerifiedPhone": "SMS codes will be sent to your verified phone."
   },
   "pax8CatalogDrawer": {
     "importFromPax8": "Import from Pax8",
