@@ -205,6 +205,62 @@ export function typesSupersedingRedelivery(type: string): readonly string[] {
   return PERIPHERAL_POLICY_SYNCS.includes(type) ? PERIPHERAL_POLICY_SYNCS : [type];
 }
 
+/**
+ * The types whose commands an agent must get in the order they were created,
+ * this one among them: it keeps the last it receives (#14401, #14978). None for
+ * every other type.
+ */
+export function typesDeliveredInOrder(type: string): readonly string[] {
+  return type === 'schedule_reboot' ? [type] : typesSupersedingRedelivery(type);
+}
+
+/**
+ * Commands that only read. Which of them the agent gets first, or whether it
+ * gets one before or after a command that changes something, makes no
+ * difference to the device. A type that changes anything does not belong here.
+ */
+const READS: ReadonlySet<string> = new Set([
+  ...RESEND,
+  'get_process',
+  'get_service',
+  'event_logs_list',
+  'event_logs_query',
+  'event_log_get',
+  'tasks_list',
+  'task_get',
+  'task_history',
+  'registry_keys',
+  'registry_values',
+  'registry_get',
+  'file_list',
+  'file_list_drives',
+  'file_read',
+  'diag_file_list',
+  'diag_file_read',
+  'file_trash_list',
+  'system_cleanup_list',
+  'vss_status',
+  'vss_writer_list',
+  'mssql_discover',
+  'hyperv_discover',
+  'take_screenshot',
+]);
+
+/**
+ * The commands that one which was given back to the heartbeat must keep behind
+ * it (services/commandDeliveryOrder.ts), as the name of their group.
+ *
+ * - A read: none (null).
+ * - A setting or policy where the newest wins: its own.
+ * - Everything else, a type nobody classified too: one group. A cancel does
+ *   nothing before its script, a restart cuts off an install that comes after
+ *   it, and a stop that comes after the newer start wins.
+ */
+export function deliveryOrderGroup(type: string): string | null {
+  if (READS.has(type)) return null;
+  return typesSupersedingRedelivery(type)[0] ?? 'changes';
+}
+
 const loggedUnknownTypes = new Set<string>();
 
 /** The policy of one command type. A type nobody classified reads `leave`. */

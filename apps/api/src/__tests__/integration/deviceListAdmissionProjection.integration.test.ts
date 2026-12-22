@@ -23,82 +23,23 @@ import { getTestDb } from './setup';
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
-import { eq, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import { GROUP_ADMISSION_STATES, MAX_GROUP_ADMISSION_DEVICE_IDS, type GroupAdmissionState } from '@breeze/shared';
-import { organizationUsers, partnerUsers } from '../../db/schema';
 import { deviceRoutes } from '../../routes/devices';
 import { groupRoutes } from '../../routes/groups';
-import { createAccessToken } from '../../services/jwt';
-import { assignUserToOrganization, assignUserToPartner, createRole, createUser, grantRolePermissions } from './db-utils';
+import {
+  EXECUTE, HOST_RULE, OS_RULE, READ, WRITE,
+  decided, group, member, orgActor, partnerActor, seedOrgReview, seedPartnerReview, type Actor,
+} from './deviceGroupReview.fixtures';
 import { insertDevices, insertManualAssets, insertNetworkAssets, listQuery, seedTwoPartners, type TwoPartners } from './deviceListQuery.fixtures';
 
 const app = new Hono().route('/devices', deviceRoutes).route('/groups', groupRoutes);
-
-const HOST_RULE = { operator: 'AND', conditions: [{ field: 'hostname', operator: 'startsWith', value: 'kiosk-' }] };
-const OS_RULE = { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'linux' }] };
-
-type Perm = { resource: string; action: string };
-const READ: Perm = { resource: 'devices', action: 'read' };
-const WRITE: Perm = { resource: 'devices', action: 'write' };
-const EXECUTE: Perm = { resource: 'devices', action: 'execute' };
-const REVIEWER = [READ, WRITE, EXECUTE];
-
-interface Actor { userId: string; token: string }
-
-async function partnerActor(partnerId: string, opts: { orgIds?: string[]; perms?: Perm[]; mfa?: boolean } = {}): Promise<Actor> {
-  const user = await createUser({ partnerId, email: `adm-partner-${randomUUID()}@example.com`, name: 'Partner reviewer' });
-  const role = await createRole({ scope: 'partner', partnerId, name: `adm ${randomUUID().slice(0, 8)}` });
-  await grantRolePermissions(role.id, opts.perms ?? REVIEWER);
-  await assignUserToPartner(user.id, partnerId, role.id, opts.orgIds ? 'selected' : 'all');
-  if (opts.orgIds) await getTestDb().update(partnerUsers).set({ orgIds: opts.orgIds }).where(eq(partnerUsers.userId, user.id));
-  const token = await createAccessToken({
-    sub: user.id, email: user.email, roleId: role.id, orgId: null, partnerId, scope: 'partner', mfa: opts.mfa ?? true, aep: 1, mep: 1, sid: randomUUID(),
-  });
-  return { userId: user.id, token };
-}
-
-async function orgActor(partnerId: string, orgId: string, opts: { siteIds?: string[]; perms?: Perm[]; mfa?: boolean } = {}): Promise<Actor> {
-  const user = await createUser({ partnerId, orgId, email: `adm-org-${randomUUID()}@example.com`, name: 'Org reviewer' });
-  const role = await createRole({ scope: 'organization', orgId, partnerId, name: `adm ${randomUUID().slice(0, 8)}` });
-  await grantRolePermissions(role.id, opts.perms ?? REVIEWER);
-  await assignUserToOrganization(user.id, orgId, role.id);
-  if (opts.siteIds) await getTestDb().update(organizationUsers).set({ siteIds: opts.siteIds }).where(eq(organizationUsers.userId, user.id));
-  const token = await createAccessToken({
-    sub: user.id, email: user.email, roleId: role.id, orgId, partnerId, scope: 'organization', mfa: opts.mfa ?? true, aep: 1, mep: 1, sid: randomUUID(),
-  });
-  return { userId: user.id, token };
-}
 
 const call = (actor: Actor, method: 'GET' | 'POST', path: string, body?: unknown) => app.request(path, {
   method,
   headers: { Authorization: `Bearer ${actor.token}`, 'Content-Type': 'application/json' },
   body: body === undefined ? undefined : JSON.stringify(body),
 });
-
-async function group(owner: { orgId: string } | { partnerId: string }, rule: unknown = HOST_RULE, opts: { fields?: string[]; siteId?: string } = {}) {
-  const fields = opts.fields ?? ['hostname'];
-  const [row] = await getTestDb().execute<{ id: string; filter_revision: number }>(sql`
-    INSERT INTO device_groups (org_id, partner_id, site_id, name, type, filter_conditions, filter_fields_used)
-    VALUES (${'orgId' in owner ? owner.orgId : null}::uuid, ${'partnerId' in owner ? owner.partnerId : null}::uuid, ${opts.siteId ?? null}::uuid,
-            ${`review-${randomUUID().slice(0, 8)}`}, 'dynamic', ${JSON.stringify(rule)}::jsonb, ${`{${fields.join(',')}}`}::text[])
-    RETURNING id, filter_revision
-  `);
-  return { id: row!.id, revision: row!.filter_revision };
-}
-
-async function member(groupId: string, deviceId: string, orgId: string, how: 'rule' | 'pinned' | 'manual' = 'rule') {
-  await getTestDb().execute(sql`
-    INSERT INTO device_group_memberships (device_id, group_id, org_id, added_by, is_pinned)
-    VALUES (${deviceId}::uuid, ${groupId}::uuid, ${orgId}::uuid, ${how === 'rule' ? 'dynamic_rule' : 'manual'}, ${how === 'pinned'})
-  `);
-}
-
-async function decided(groupId: string, deviceId: string, orgId: string, state: 'admitted' | 'dismissed', opts: { by?: string; kept?: boolean } = {}) {
-  await getTestDb().execute(sql`
-    INSERT INTO device_group_admissions (group_id, device_id, org_id, state, decided_by, group_revision, kept_at)
-    VALUES (${groupId}::uuid, ${deviceId}::uuid, ${orgId}::uuid, ${state}, ${opts.by ?? null}::uuid, 1, ${opts.kept ? sql`now()` : sql`NULL`})
-  `);
-}
 
 interface AdmissionValue {
   state: GroupAdmissionState | null;
@@ -158,60 +99,6 @@ async function resolve(actor: Actor, body: Record<string, unknown>): Promise<Res
 let f: TwoPartners;
 beforeEach(async () => { f = await seedTwoPartners(); });
 
-/** An organization group with a device in every state, and one the group never held. */
-async function seedOrgReview(by?: string) {
-  const { orgA, siteA1, siteA2 } = f.p1;
-  const g = await group({ orgId: orgA });
-  const [rule, pinMatch, pinNoMatch, handNoMatch, admitted, admittedGone, admittedKept, admittedPinNoMatch, dismissed, dismissedGone, outside, removed] = await insertDevices([
-    { orgId: orgA, siteId: siteA1, hostname: 'kiosk-rule' },
-    { orgId: orgA, siteId: siteA1, hostname: 'kiosk-pinned' },
-    { orgId: orgA, siteId: siteA1, hostname: 'office-pinned' },
-    { orgId: orgA, siteId: siteA2, hostname: 'office-hand' },
-    { orgId: orgA, siteId: siteA1, hostname: 'kiosk-admitted' },
-    { orgId: orgA, siteId: siteA1, hostname: 'office-gone' },
-    { orgId: orgA, siteId: siteA1, hostname: 'office-kept' },
-    { orgId: orgA, siteId: siteA1, hostname: 'office-admitted-pinned' },
-    { orgId: orgA, siteId: siteA1, hostname: 'kiosk-dismissed' },
-    { orgId: orgA, siteId: siteA2, hostname: 'office-dismissed-gone' },
-    { orgId: orgA, siteId: siteA1, hostname: 'kiosk-not-a-member' },
-    { orgId: orgA, siteId: siteA1, hostname: 'kiosk-removed', status: 'decommissioned' },
-  ]) as [string, string, string, string, string, string, string, string, string, string, string, string];
-  await member(g.id, rule, orgA);
-  await member(g.id, pinMatch, orgA, 'pinned');
-  await member(g.id, pinNoMatch, orgA, 'pinned');
-  await member(g.id, handNoMatch, orgA, 'manual');
-  await member(g.id, admitted, orgA);
-  await member(g.id, admittedPinNoMatch, orgA, 'pinned');
-  await member(g.id, dismissed, orgA);
-  await decided(g.id, admitted, orgA, 'admitted', { by });
-  await decided(g.id, admittedGone, orgA, 'admitted');
-  await decided(g.id, admittedKept, orgA, 'admitted', { kept: true });
-  await decided(g.id, admittedPinNoMatch, orgA, 'admitted');
-  await decided(g.id, dismissed, orgA, 'dismissed');
-  await decided(g.id, dismissedGone, orgA, 'dismissed');
-  return { g, rule, pinMatch, pinNoMatch, handNoMatch, admitted, admittedGone, admittedKept, admittedPinNoMatch, dismissed, dismissedGone, outside, removed };
-}
-
-/** A partner-wide group: proposals in two organizations, one admitted, one to remove. */
-async function seedPartnerReview() {
-  const { id: partnerId, orgA, orgB, siteA1, siteB1 } = f.p1;
-  const g = await group({ partnerId });
-  const [a1, a2, b1, bPinned, bGone] = await insertDevices([
-    { orgId: orgA, siteId: siteA1, hostname: 'kiosk-a1' },
-    { orgId: orgA, siteId: siteA1, hostname: 'kiosk-a2' },
-    { orgId: orgB, siteId: siteB1, hostname: 'kiosk-b1' },
-    { orgId: orgB, siteId: siteB1, hostname: 'office-b2' },
-    { orgId: orgB, siteId: siteB1, hostname: 'office-b3' },
-  ]) as [string, string, string, string, string];
-  await member(g.id, a1, orgA);
-  await member(g.id, a2, orgA);
-  await member(g.id, b1, orgB);
-  await member(g.id, bPinned, orgB, 'pinned');
-  await decided(g.id, a1, orgA, 'admitted');
-  await decided(g.id, bGone, orgB, 'admitted');
-  return { g, a1, a2, b1, bPinned, bGone };
-}
-
 /** The projection and its filter say what the review list says, for this caller. */
 async function expectAgreement(actor: Actor, groupId: string): Promise<ReviewList> {
   const review = await reviewList(actor, groupId);
@@ -231,7 +118,7 @@ async function expectAgreement(actor: Actor, groupId: string): Promise<ReviewLis
 describe('POST /devices/query: admission projection', () => {
   it('gives every device its state in the review list, also one that left the members', async () => {
     const reviewer = await orgActor(f.p1.id, f.p1.orgA);
-    const s = await seedOrgReview(reviewer.userId);
+    const s = await seedOrgReview(f, reviewer.userId);
     const review = await expectAgreement(reviewer, s.g.id);
     expect(review.data).toHaveLength(10);
     const page = await list(reviewer, { include: include(s.g.id) });
@@ -248,7 +135,7 @@ describe('POST /devices/query: admission projection', () => {
   });
 
   it('a removed device has no state, also where the list includes removed devices', async () => {
-    const s = await seedOrgReview();
+    const s = await seedOrgReview(f);
     await member(s.g.id, s.removed, f.p1.orgA);
     const reviewer = await orgActor(f.p1.id, f.p1.orgA);
     const page = await list(reviewer, { include: include(s.g.id), includeDecommissioned: true });
@@ -272,7 +159,7 @@ describe('POST /devices/query: admission projection', () => {
   });
 
   it('filters on several states, and combines with a filter, a search and an organization', async () => {
-    const s = await seedOrgReview();
+    const s = await seedOrgReview(f);
     const reviewer = await partnerActor(f.p1.id);
     const both = await list(reviewer, { include: include(s.g.id), filter: stateIs('proposed', 'removal_proposed') });
     expect(both.ids).toEqual([s.rule, s.pinMatch, s.admittedGone, s.admittedPinNoMatch].sort());
@@ -286,7 +173,7 @@ describe('POST /devices/query: admission projection', () => {
   });
 
   it('network and manual rows carry no state and match no state', async () => {
-    const s = await seedOrgReview();
+    const s = await seedOrgReview(f);
     await insertNetworkAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
     await insertManualAssets([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
     const reviewer = await orgActor(f.p1.id, f.p1.orgA);
@@ -298,7 +185,7 @@ describe('POST /devices/query: admission projection', () => {
   });
 
   it('refuses malformed args, states and operators', async () => {
-    const s = await seedOrgReview();
+    const s = await seedOrgReview(f);
     const reviewer = await orgActor(f.p1.id, f.p1.orgA);
     const status = async (body: Record<string, unknown>) => {
       const res = await call(reviewer, 'POST', '/devices/query', listQuery(body));
@@ -318,7 +205,7 @@ describe('POST /devices/query: admission projection', () => {
 
 describe('POST /devices/query: who reads the admission projection', () => {
   it('a partner-wide group: full-access and selected-organization partner users each read what the review list gives them', async () => {
-    const s = await seedPartnerReview();
+    const s = await seedPartnerReview(f);
     const full = await expectAgreement(await partnerActor(f.p1.id), s.g.id);
     expect(full.data.map((row) => [row.id, row.admission.state]).sort()).toEqual([
       [s.a1, 'admitted'], [s.a2, 'proposed'], [s.b1, 'proposed'], [s.bPinned, 'pinned_unmatched'], [s.bGone, 'removal_proposed'],
@@ -345,14 +232,14 @@ describe('POST /devices/query: who reads the admission projection', () => {
   });
 
   it('a read-only user reads the states the review list gives it', async () => {
-    const s = await seedOrgReview();
+    const s = await seedOrgReview(f);
     const review = await expectAgreement(await orgActor(f.p1.id, f.p1.orgA, { perms: [READ] }), s.g.id);
     expect(review.data).toHaveLength(10);
   });
 
   it('a group with no review list for the caller gives no state, with one answer for every reason', async () => {
-    const s = await seedOrgReview();
-    const p = await seedPartnerReview();
+    const s = await seedOrgReview(f);
+    const p = await seedPartnerReview(f);
     const ordinary = await group({ orgId: f.p1.orgA }, OS_RULE, { fields: ['osType'] });
     await member(ordinary.id, s.rule, f.p1.orgA);
     const foreign = await group({ orgId: f.p2.orgC });
@@ -398,7 +285,7 @@ describe('POST /devices/query/targets: group-admit and group-dismiss', () => {
   const memberOf = (groupId: string) => ({ operator: 'AND', conditions: [{ field: 'groupId', operator: 'equals', value: groupId }] });
 
   it('resolves the devices each decision applies to, at the group revision, naming the rule\'s device-reported fields', async () => {
-    const s = await seedOrgReview();
+    const s = await seedOrgReview(f);
     const reviewer = await orgActor(f.p1.id, f.p1.orgA);
     const all = stateIs(...GROUP_ADMISSION_STATES);
     const admit = await resolve(reviewer, { query: listQuery({ include: include(s.g.id), filter: all }), action: 'group-admit' });
@@ -443,7 +330,7 @@ describe('POST /devices/query/targets: group-admit and group-dismiss', () => {
   });
 
   it('needs the admission projection, and adds no revision to another action', async () => {
-    const s = await seedOrgReview();
+    const s = await seedOrgReview(f);
     const reviewer = await orgActor(f.p1.id, f.p1.orgA);
     for (const body of [{ action: 'group-admit' }, { countOnly: true, actions: ['group-dismiss'] }]) {
       const res = await targets(reviewer, { query: listQuery({ filter: memberOf(s.g.id) }), ...body });
@@ -476,7 +363,7 @@ describe('POST /devices/query/targets: group-admit and group-dismiss', () => {
   });
 
   it('a partner-wide group: a full-access operator decides the resolved set of several organizations', async () => {
-    const s = await seedPartnerReview();
+    const s = await seedPartnerReview(f);
     const full = await partnerActor(f.p1.id);
     const query = listQuery({ include: include(s.g.id), filter: stateIs('proposed') });
     const resolution = await resolve(full, { query, action: 'group-admit' });
@@ -487,8 +374,8 @@ describe('POST /devices/query/targets: group-admit and group-dismiss', () => {
   });
 
   it('the decision stays with the admissions route: selected organizations, no execute, no write and no MFA are refused there', async () => {
-    const s = await seedPartnerReview();
-    const o = await seedOrgReview();
+    const s = await seedPartnerReview(f);
+    const o = await seedOrgReview(f);
     const refusal = async (actor: Actor, groupId: string) => {
       const resolution = await resolve(actor, { query: listQuery({ include: include(groupId), filter: stateIs('proposed') }), action: 'group-admit' });
       const res = await call(actor, 'POST', `/groups/${groupId}/admissions`, { action: 'admit', deviceIds: resolution.eligibleIds, groupRevision: resolution.groupRevision });
@@ -504,7 +391,7 @@ describe('POST /devices/query/targets: group-admit and group-dismiss', () => {
   });
 
   it('a rule saved after the resolution refuses the decision', async () => {
-    const s = await seedOrgReview();
+    const s = await seedOrgReview(f);
     const reviewer = await orgActor(f.p1.id, f.p1.orgA);
     const resolution = await resolve(reviewer, { query: listQuery({ include: include(s.g.id), filter: stateIs('proposed') }), action: 'group-admit' });
     await getTestDb().execute(sql`UPDATE device_groups SET filter_revision = filter_revision + 1 WHERE id = ${s.g.id}::uuid`);
@@ -516,7 +403,7 @@ describe('POST /devices/query/targets: group-admit and group-dismiss', () => {
   });
 
   it('exports the devices of one state', async () => {
-    const s = await seedOrgReview();
+    const s = await seedOrgReview(f);
     const reviewer = await orgActor(f.p1.id, f.p1.orgA);
     const res = await call(reviewer, 'POST', '/devices/query/export', { query: listQuery({ include: include(s.g.id), filter: stateIs('removal_proposed') }), columns: ['hostname'] });
     expect(res.status).toBe(200);
@@ -526,7 +413,7 @@ describe('POST /devices/query/targets: group-admit and group-dismiss', () => {
 
 describe('GET /groups/:id/admissions: counts per organization', () => {
   it('a partner-wide group counts each organization the caller can see; an organization group has none', async () => {
-    const s = await seedPartnerReview();
+    const s = await seedPartnerReview(f);
     const full = await reviewList(await partnerActor(f.p1.id), s.g.id, 'limit=1');
     const zero = { admitted: 0, proposed: 0, removalProposed: 0, dismissed: 0, pinnedUnmatched: 0 };
     const byOrg = Object.fromEntries((full.orgCounts ?? []).map((row) => [row.orgId, row]));
@@ -537,7 +424,7 @@ describe('GET /groups/:id/admissions: counts per organization', () => {
     expect(names.every((name) => name.length > 0)).toBe(true);
     const selected = await reviewList(await partnerActor(f.p1.id, { orgIds: [f.p1.orgA] }), s.g.id, 'limit=1');
     expect(selected.orgCounts?.map((row) => row.orgId)).toEqual([f.p1.orgA]);
-    const o = await seedOrgReview();
+    const o = await seedOrgReview(f);
     expect(await reviewList(await orgActor(f.p1.id, f.p1.orgA), o.g.id, 'limit=1')).not.toHaveProperty('orgCounts');
   });
 });
