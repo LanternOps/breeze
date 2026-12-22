@@ -27,8 +27,9 @@ const hash = (page: Page) => new URL(page.url()).hash;
 
 type Row = { testId: string; href: RegExp; required: boolean };
 
-const ALERT_CRIT = /\/alerts#status=active&severity=critical,high$/;
-const ALERT_WARN = /\/alerts#status=active&severity=medium$/;
+const ALERT_CRIT = /\/alerts#status=active,acknowledged&severity=critical$/;
+const ALERT_HIGH = /\/alerts#status=active,acknowledged&severity=high$/;
+const ALERT_MEDIUM = /\/alerts#status=active,acknowledged&severity=medium$/;
 const DEV_ONLINE = /\/devices#filters=.+&class=agent$/;
 const DEV_OFFLINE = DEV_ONLINE;
 
@@ -57,10 +58,12 @@ const INVENTORY: Row[] = [
   { testId: 'dashboard-total-devices-card', href: DEV_ALL, required: true },
   { testId: 'dashboard-online-card', href: DEV_ONLINE, required: true },
   { testId: 'dashboard-critical-card', href: ALERT_CRIT, required: true },
-  { testId: 'dashboard-warnings-card', href: ALERT_WARN, required: true },
+  { testId: 'dashboard-high-card', href: ALERT_HIGH, required: true },
+  { testId: 'dashboard-medium-card', href: ALERT_MEDIUM, required: true },
   { testId: 'dashboard-patch-card', href: /\/patches#compliance$/, required: true },
   { testId: 'dashboard-alerts-critical-count-link', href: ALERT_CRIT, required: true },
-  { testId: 'dashboard-alerts-warning-count-link', href: ALERT_WARN, required: true },
+  { testId: 'dashboard-alerts-high-count-link', href: ALERT_HIGH, required: false },
+  { testId: 'dashboard-alerts-medium-count-link', href: ALERT_MEDIUM, required: true },
   { testId: 'dashboard-fleet-legend-online-link', href: DEV_ONLINE, required: true },
   { testId: 'dashboard-fleet-legend-offline-link', href: DEV_OFFLINE, required: false },
   { testId: 'dashboard-fleet-legend-other-link', href: DEV_ONLINE, required: false },
@@ -108,11 +111,11 @@ test.describe('Dashboard click-through', () => {
       if (want) expect(statusValues(href), `${row.testId} status filter`).toEqual([want]);
     }
 
-    // The alerts feed and the KPI tiles read one bySeverity source.
+    // The alerts feed and the KPI tiles read one openBySeverity source.
     const crit = await dashboard.link('dashboard-critical-card').getAttribute('href');
-    const warn = await dashboard.link('dashboard-warnings-card').getAttribute('href');
+    const warn = await dashboard.link('dashboard-medium-card').getAttribute('href');
     const feedCrit = dashboard.link('dashboard-alerts-critical-count-link');
-    const feedWarn = dashboard.link('dashboard-alerts-warning-count-link');
+    const feedWarn = dashboard.link('dashboard-alerts-medium-count-link');
     if ((await feedCrit.count()) > 0) await expect(feedCrit).toHaveAttribute('href', crit!);
     if ((await feedWarn.count()) > 0) await expect(feedWarn).toHaveAttribute('href', warn!);
   });
@@ -151,7 +154,7 @@ test.describe('Dashboard click-through', () => {
 
   });
 
-  test('Critical tile → alerts list: active critical + high', async ({ authedPage }) => {
+  test('Critical tile → alerts list: open critical alerts only', async ({ authedPage }) => {
     const dashboard = new DashboardPage(authedPage);
     const alerts = new AlertsPage(authedPage);
     await dashboard.goto();
@@ -165,10 +168,10 @@ test.describe('Dashboard click-through', () => {
     await tile.click();
     await expect(alerts.subtitle()).toBeVisible({ timeout: 15_000 });
 
-    expect(hash(authedPage)).toBe('#status=active&severity=critical,high');
+    expect(hash(authedPage)).toBe('#status=active,acknowledged&severity=critical');
     await expect(alerts.severityChips()).toBeVisible();
     await expect(alerts.severityChip('critical')).toBeVisible();
-    await expect(alerts.severityChip('high')).toBeVisible();
+    await expect(alerts.severityChip('high')).toHaveCount(0);
     await expect(alerts.severityChip('medium')).toHaveCount(0);
   });
 

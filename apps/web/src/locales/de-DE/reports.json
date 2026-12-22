@@ -64,7 +64,9 @@
           "title": "Betriebszeit"
         }
       },
-      "dateRangeSelectLabel": "Zeitraum"
+      "dateRangeSelectLabel": "Zeitraum",
+      "valueNotLoaded": "Dieser Wert konnte nicht geladen werden",
+      "nothingToMeasure": "Kein registriertes Gerät zum Messen"
     },
     "chartWidget": {
       "noData": "Keine Daten verfügbar"
@@ -88,12 +90,14 @@
       "operationalHealth": "Betriebszustand",
       "totalDevices": "Gesamtzahl der Geräte",
       "uptime": "Betriebszeit",
-      "warnings": "Warnungen",
       "weeklyTrend": "Wöchentlicher Trend"
     },
     "gaugeWidget": {
+      "criticalBelow": "Kritisch unter {{value}}",
       "criticalValue": "Kritisch {{value}}",
+      "loadFailed": "Der Compliance-Wert konnte nicht geladen werden",
       "noData": "Keine Compliance-Prüfungen zur Auswertung",
+      "warnBelow": "Warnung unter {{value}}",
       "warnValue": "Warnung {{value}}"
     },
     "queryBuilder": {
@@ -105,6 +109,7 @@
         "sum": "Summe"
       },
       "coverageNote": "Abfragen umfassen nur die ersten {{count}} Online-Geräte. Offline-Geräte und der Rest einer größeren Flotte sind nicht enthalten.",
+      "customRangeIncomplete": "Wählen Sie ein Start- und ein Enddatum (Start zuerst), um die Abfrage auszuführen.",
       "description": "Wählen Sie eine Metrik und Aggregation für die Abfrage Ihrer Online-Geräte",
       "errors": {
         "failedToExecuteQuery": "Die Abfrage konnte nicht ausgeführt werden",
@@ -137,6 +142,12 @@
         "last7Days": "Letzte 7 Tage"
       },
       "title": "Abfrage-Generator"
+    },
+    "slaAgreements": {
+      "label": "Vereinbarung",
+      "loadFailed": "Der Wert dieser Vereinbarung konnte nicht geladen werden",
+      "shown": "1 von {{total}} Vereinbarungen wird angezeigt",
+      "shownCut": "1 von {{total}} Vereinbarungen wird angezeigt. Die Liste enthält die {{shown}} zuletzt geänderten."
     },
     "slaComplianceCard": {
       "defaultPeriodLabel": "Letzte 30 Tage",
@@ -515,6 +526,7 @@
         "deleteReport": "Der Bericht konnte nicht gelöscht werden",
         "downloadFailed": "Der Download ist fehlgeschlagen",
         "fetchReports": "Berichte konnten nicht abgerufen werden",
+        "fetchRuns": "Die letzten Ausführungen konnten nicht geladen werden",
         "generateReport": "Bericht konnte nicht erstellt werden",
         "generic": "Es ist ein Fehler aufgetreten",
         "noCompletedRun": "Noch kein abgeschlossener Bericht zum Öffnen vorhanden"
@@ -528,11 +540,12 @@
       "never": "Niemals",
       "notGeneratedYet": "Noch nicht erstellt",
       "success": {
-        "generated": "Bericht „{{name}}“ erstellt."
+        "generated": "Bericht „{{name}}“ erstellt.",
+        "deleted": "Bericht „{{name}}“ gelöscht."
       },
       "visibleInPortal": "Im Kundenportal sichtbar",
       "newReport": "Neuer Bericht",
-      "nextOccurrence": "Weiter: {{next}}",
+      "nextOccurrence": "Nächste Ausführung: {{next}} ({{zone}})",
       "reportTypes": {
         "ai_fleet_design": "Flottendesign",
         "ai_org_narrative": "Wöchentlicher KI-Betriebsbericht",
@@ -607,8 +620,15 @@
         "noRecipients": "Keine Empfänger",
         "noRecipientsHint": "Der letzte geplante Lauf hatte keine Empfänger. Fügen Sie Empfänger hinzu, um diesen Bericht zuzustellen.",
         "partial": "Teilweise zugestellt",
-        "failed": "E-Mail nicht gesendet"
-      }
+        "failed": "E-Mail nicht gesendet",
+        "partialHint": "Die E-Mail der letzten geplanten Ausführung hat nur einen Teil der Empfänger erreicht.",
+        "failedHint": "Die E-Mail der letzten geplanten Ausführung wurde nicht gesendet."
+      },
+      "nextZoneUnknown": "Die nächste Ausführung wird nicht angezeigt: deren Zeitzone ist für Sie nicht verfügbar.",
+      "shownOfTotal": "{{shown}} von {{total}} werden angezeigt.",
+      "loadMore": "Mehr laden",
+      "filterOnShown": "Der Filter durchsucht nur die angezeigten Berichte.",
+      "runsAllOrganizations": "Ausführungen aller Organisationen, nicht nur der oben ausgewählten."
     },
     "reportBuilder": {
       "actions": {
