@@ -24,14 +24,14 @@ export type CommandDelivery = {
   /** The connection's presence epoch. Null for a heartbeat, or while Redis has not given one. */
   epoch: number | null;
   transport: 'ws' | 'heartbeat';
-  /** The claim it was made under: the row's `executed_at` in epoch ms. Null when the caller named none. */
-  claimedAtMs: number | null;
+  /** The claim it was made under: the row's `executed_at` in epoch ms. */
+  claimedAtMs: number;
   /** When it was recorded, by the Redis clock. Can be late: a record that timed out may still land. */
   atMs: number;
 };
 
 /** One command of a hand-off. `claimedAt` is what the claim wrote to `executed_at`. */
-export type RecordedCommand = { id: string; ttlMs: number; claimedAt?: Date };
+export type RecordedCommand = { id: string; ttlMs: number; claimedAt: Date };
 
 /** How long a hand-off waits for its record. A healthy Redis answers in one round trip. */
 export const COMMAND_DELIVERY_RECORD_WAIT_MS = 500;
@@ -55,15 +55,6 @@ export function parseAgentSessionHeader(value: string | undefined): string | nul
   return value !== undefined && UUID_RE.test(value) ? value.toLowerCase() : null;
 }
 
-/**
- * Whether a command can have a server row an agent could be asked about. Rows
- * have UUID ids; session-bound frames (terminal, desktop, tunnel, proxy) and
- * probes have prefixed ones and are never recorded.
- */
-export function isRecordableCommandId(commandId: string): boolean {
-  return UUID_RE.test(commandId);
-}
-
 /** The command's own deadline plus one hour, at most 25 hours. */
 export function commandDeliveryRecordTtlMs(type: string, payload: unknown): number {
   const fields = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload as Record<string, unknown> : null;
@@ -72,7 +63,7 @@ export function commandDeliveryRecordTtlMs(type: string, payload: unknown): numb
 
 // KEYS[1] the session's markers, KEYS[2..] one list per command. ARGV: the
 // marker field ('' for none), the markers' TTL, the part of the entry the
-// commands share, then per list its TTL and its claim ('null' for none). The
+// commands share, then per list its TTL and its claim. The
 // connection is marked open together with the delivery, so an open marker that
 // was lost earlier cannot hide it. PEXPIRE makes no key where there is none.
 const RECORD_LUA = `
@@ -136,7 +127,7 @@ export async function recordCommandDeliveries(
       RECORD_LUA, commands.length + 1,
       sessionKey(agentId, sessionId ?? 'unknown'), ...commands.map(({ id }) => deliveryKey(id)),
       marker, String(SESSION_TTL_MS), JSON.stringify({ sessionId, epoch, transport }).slice(0, -1),
-      ...commands.flatMap(({ ttlMs, claimedAt }) => [String(Math.ceil(ttlMs)), String(claimedAt?.getTime() ?? null)]),
+      ...commands.flatMap(({ ttlMs, claimedAt }) => [String(Math.ceil(ttlMs)), String(claimedAt.getTime())]),
     ));
     recordsTotal.inc({ result: 'recorded' }, commands.length);
   } catch (err) {

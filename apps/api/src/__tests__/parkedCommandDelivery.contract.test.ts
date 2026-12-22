@@ -504,14 +504,8 @@ const GUARDS: Array<{ name: string; file: string; anchor: string; markers: strin
     // W03b (#12956): the one-shot send of an unattended Wisp attempt.
     name: 'the one-shot socket send consults the shared send refusal',
     file: 'routes/agentWs.ts',
-    anchor: 'function writeOnceIfBound(',
-    markers: ['commandSendRefusal(conn, command)'],
-  },
-  {
-    name: 'sendCommandToAgentOnce writes only through that check',
-    file: 'routes/agentWs.ts',
     anchor: 'export function sendCommandToAgentOnce(',
-    markers: ['writeOnceIfBound('],
+    markers: ['commandSendRefusal(conn, command)'],
   },
   {
     name: 'the single-row push claim hands the device org type to the shared claim-time eligibility (which cancels non-removal rows for a parked device)',
@@ -586,7 +580,7 @@ describe('a command frame reaches an agent socket in two places only', () => {
     const code = SOURCE.find((s) => s.file === 'routes/agentWs.ts')!.code;
     const callers = [...code.matchAll(/(?<!function )\bwriteCommandFrame\(/g)]
       .map(({ index }) => [...code.slice(0, index).matchAll(/^(?:export )?(?:async )?function (\w+)\(/gm)].at(-1)![1]);
-    expect(callers).toEqual(['writeAdmittedCommand', 'writeOnceIfBound']);
+    expect(callers).toEqual(['writeAdmittedCommand', 'sendCommandToAgentOnce']);
   });
 });
 

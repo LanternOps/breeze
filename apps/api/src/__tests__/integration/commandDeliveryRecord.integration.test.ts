@@ -27,6 +27,7 @@ import { getRedis } from '../../services/redis';
 import { getTestRedis } from './setup';
 
 const HOUR = 3_600_000;
+const CLAIM = new Date('2027-03-01T10:00:00.123Z');
 const deliveryKey = (id: string) => `cmd-reconcile:delivery:${id}`;
 const newAgent = () => `agent-record-${randomUUID().slice(0, 8)}`;
 
@@ -45,9 +46,9 @@ describe('delivery records', () => {
     const id = randomUUID();
     const [first, second] = [randomUUID(), randomUUID()];
     const [before] = await getTestRedis().time();
-    await recordCommandDeliveries(agent, [{ id, ttlMs: HOUR }], { sessionId: first, epoch: 41, transport: 'ws' });
-    await recordCommandDeliveries(agent, [{ id, ttlMs: HOUR }], { sessionId: second, epoch: null, transport: 'heartbeat' });
-    await recordCommandDeliveries(agent, [{ id, ttlMs: HOUR }], { sessionId: null, epoch: 43, transport: 'ws' });
+    await recordCommandDeliveries(agent, [{ id, ttlMs: HOUR, claimedAt: CLAIM }], { sessionId: first, epoch: 41, transport: 'ws' });
+    await recordCommandDeliveries(agent, [{ id, ttlMs: HOUR, claimedAt: CLAIM }], { sessionId: second, epoch: null, transport: 'heartbeat' });
+    await recordCommandDeliveries(agent, [{ id, ttlMs: HOUR, claimedAt: CLAIM }], { sessionId: null, epoch: 43, transport: 'ws' });
 
     const deliveries = (await readCommandDeliveries(id))!;
     expect(deliveries.map(({ atMs: _atMs, claimedAtMs: _claim, ...rest }) => rest)).toEqual([
@@ -62,13 +63,13 @@ describe('delivery records', () => {
   it('keeps a presence epoch exact', async () => {
     const id = randomUUID();
     const epoch = Date.now() * 1000 + 7;
-    await recordCommandDeliveries(newAgent(), [{ id, ttlMs: HOUR }], { sessionId: randomUUID(), epoch, transport: 'ws' });
+    await recordCommandDeliveries(newAgent(), [{ id, ttlMs: HOUR, claimedAt: CLAIM }], { sessionId: randomUUID(), epoch, transport: 'ws' });
     expect((await readCommandDeliveries(id))![0]!.epoch).toBe(epoch);
   });
 
   it('one call records a whole heartbeat batch, each command with its own expiry', async () => {
     const [short, long] = [randomUUID(), randomUUID()];
-    await recordCommandDeliveries(newAgent(), [{ id: short, ttlMs: HOUR }, { id: long, ttlMs: 5 * HOUR }], {
+    await recordCommandDeliveries(newAgent(), [{ id: short, ttlMs: HOUR, claimedAt: CLAIM }, { id: long, ttlMs: 5 * HOUR, claimedAt: CLAIM }], {
       sessionId: randomUUID(), epoch: null, transport: 'heartbeat',
     });
     const [shortTtl, longTtl] = await Promise.all([short, long].map((id) => getTestRedis().pttl(deliveryKey(id))));
@@ -81,10 +82,10 @@ describe('delivery records', () => {
   it('a later delivery extends the expiry and never shortens it', async () => {
     const id = randomUUID();
     const delivery = { sessionId: randomUUID(), epoch: 1, transport: 'ws' } as const;
-    await recordCommandDeliveries(newAgent(), [{ id, ttlMs: 5 * HOUR }], delivery);
-    await recordCommandDeliveries(newAgent(), [{ id, ttlMs: HOUR }], delivery);
+    await recordCommandDeliveries(newAgent(), [{ id, ttlMs: 5 * HOUR, claimedAt: CLAIM }], delivery);
+    await recordCommandDeliveries(newAgent(), [{ id, ttlMs: HOUR, claimedAt: CLAIM }], delivery);
     expect(await getTestRedis().pttl(deliveryKey(id))).toBeGreaterThan(4 * HOUR);
-    await recordCommandDeliveries(newAgent(), [{ id, ttlMs: 9 * HOUR }], delivery);
+    await recordCommandDeliveries(newAgent(), [{ id, ttlMs: 9 * HOUR, claimedAt: CLAIM }], delivery);
     expect(await getTestRedis().pttl(deliveryKey(id))).toBeGreaterThan(8 * HOUR);
   });
 
@@ -97,7 +98,7 @@ describe('delivery records', () => {
   it('a Redis error rejects and leaves no record', async () => {
     const id = randomUUID();
     vi.spyOn(getRedis()!, 'eval').mockRejectedValue(new Error('injected Redis error'));
-    await expect(recordCommandDeliveries(newAgent(), [{ id, ttlMs: HOUR }], {
+    await expect(recordCommandDeliveries(newAgent(), [{ id, ttlMs: HOUR, claimedAt: CLAIM }], {
       sessionId: randomUUID(), epoch: 1, transport: 'ws',
     })).rejects.toThrow('injected Redis error');
     await expect(readCommandDeliveries(id)).resolves.toBeNull();
@@ -106,7 +107,7 @@ describe('delivery records', () => {
   it('a Redis that does not answer rejects within the bound', async () => {
     vi.spyOn(getRedis()!, 'eval').mockReturnValue(new Promise(() => {}) as never);
     const started = performance.now();
-    await expect(recordCommandDeliveries(newAgent(), [{ id: randomUUID(), ttlMs: HOUR }], {
+    await expect(recordCommandDeliveries(newAgent(), [{ id: randomUUID(), ttlMs: HOUR, claimedAt: CLAIM }], {
       sessionId: randomUUID(), epoch: 1, transport: 'ws',
     })).rejects.toThrow(/did not answer/);
     const waited = performance.now() - started;
@@ -118,7 +119,7 @@ describe('delivery records', () => {
 describe('the claim a delivery was made under', () => {
   /** The first claim's record times out on the caller and is written by Redis afterwards. */
   async function lateRecord(agent: string, id: string, claimedAt: Date) {
-    await recordCommandDeliveries(agent, [{ id: randomUUID(), ttlMs: HOUR }], { sessionId: null, epoch: 1, transport: 'ws' });
+    await recordCommandDeliveries(agent, [{ id: randomUUID(), ttlMs: HOUR, claimedAt: CLAIM }], { sessionId: null, epoch: 1, transport: 'ws' });
     await getTestRedis().call('CLIENT', 'PAUSE', String(COMMAND_DELIVERY_RECORD_WAIT_MS + 300), 'ALL');
     await expect(recordCommandDeliveries(agent, [{ id, ttlMs: HOUR, claimedAt }], { sessionId: randomUUID(), epoch: 1, transport: 'ws' }))
       .rejects.toThrow(/did not answer/);
@@ -135,12 +136,6 @@ describe('the claim a delivery was made under', () => {
     expect(deliveries[0]!.atMs).toBeGreaterThan(secondClaim.getTime()); // its time says nothing
     expect(recordedUnderClaim(deliveries, firstClaim)).toBe(true);
     expect(recordedUnderClaim(deliveries, secondClaim)).toBe(false);
-  });
-
-  it('a delivery without a claim is of no claim', async () => {
-    const id = randomUUID();
-    await recordCommandDeliveries(newAgent(), [{ id, ttlMs: HOUR }], { sessionId: randomUUID(), epoch: 1, transport: 'ws' });
-    expect(recordedUnderClaim((await readCommandDeliveries(id))!, new Date())).toBe(false);
   });
 });
 
@@ -187,7 +182,7 @@ describe('session markers', () => {
     await markAgentSessionConnection(agent, session, 10, 'open');
     await markAgentSessionConnection(agent, session, 10, 'closed');
     await new Promise((resolve) => setTimeout(resolve, 5));
-    await recordCommandDeliveries(agent, [{ id, ttlMs: HOUR }], { sessionId: session, epoch: null, transport: 'heartbeat' });
+    await recordCommandDeliveries(agent, [{ id, ttlMs: HOUR, claimedAt: CLAIM }], { sessionId: session, epoch: null, transport: 'heartbeat' });
     const [{ atMs }] = (await readCommandDeliveries(id)) as [CommandDelivery];
     await expect(ended(agent, session, 100, atMs)).resolves.toBe(false);
     await expect(ended(agent, session, 100, atMs - 1_000)).resolves.toBe(true);
@@ -197,7 +192,7 @@ describe('session markers', () => {
     const [agent, session] = [newAgent(), randomUUID()];
     await markAgentSessionConnection(agent, session, 10, 'open');
     await getTestRedis().pexpire(sessionKey(agent, session), 60_000);
-    await recordCommandDeliveries(agent, [{ id: randomUUID(), ttlMs: 25 * HOUR }], { sessionId: session, epoch: null, transport: 'heartbeat' });
+    await recordCommandDeliveries(agent, [{ id: randomUUID(), ttlMs: 25 * HOUR, claimedAt: CLAIM }], { sessionId: session, epoch: null, transport: 'heartbeat' });
     expect(await getTestRedis().pttl(sessionKey(agent, session))).toBeGreaterThan(25 * HOUR);
   });
 
@@ -236,13 +231,13 @@ describe('session markers', () => {
     await markAgentSessionConnection(agent, session, 10, 'open');
     await markAgentSessionConnection(agent, session, 10, 'closed');
     // Connection 20's open marker was lost; the command it carried says it exists.
-    await recordCommandDeliveries(agent, [{ id: randomUUID(), ttlMs: HOUR }], { sessionId: session, epoch: 20, transport: 'ws' });
+    await recordCommandDeliveries(agent, [{ id: randomUUID(), ttlMs: HOUR, claimedAt: CLAIM }], { sessionId: session, epoch: 20, transport: 'ws' });
     await expect(ended(agent, session, 100)).resolves.toBe(false);
   });
 
   it('a heartbeat delivery marks no connection', async () => {
     const [agent, session] = [newAgent(), randomUUID()];
-    await recordCommandDeliveries(agent, [{ id: randomUUID(), ttlMs: HOUR }], { sessionId: session, epoch: null, transport: 'heartbeat' });
+    await recordCommandDeliveries(agent, [{ id: randomUUID(), ttlMs: HOUR, claimedAt: CLAIM }], { sessionId: session, epoch: null, transport: 'heartbeat' });
     expect(await getTestRedis().hkeys(`cmd-reconcile:session:${agent}:${session}`)).toEqual([]);
   });
 
@@ -265,7 +260,7 @@ describe('session markers', () => {
     await markAgentSessionConnection(agent, session, 10, 'open');
     await markAgentSessionConnection(agent, session, 10, 'closed');
     await expect(ended(agent, session, 100)).resolves.toBe(true);
-    await recordCommandDeliveries(agent, [{ id: randomUUID(), ttlMs: HOUR }], { sessionId: session, epoch: null, transport: 'ws' });
+    await recordCommandDeliveries(agent, [{ id: randomUUID(), ttlMs: HOUR, claimedAt: CLAIM }], { sessionId: session, epoch: null, transport: 'ws' });
     await expect(ended(agent, session, 100)).resolves.toBe(false);
   });
 

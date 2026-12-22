@@ -132,6 +132,19 @@ function holdRecords(): { release: () => void; waiting: Promise<void> } {
   return { release, waiting };
 }
 
+/** Runs the relay owner's job for a command, as it arrives from another process. */
+const relay = async (cmd: agentWs.AgentCommand, claimedAt: Date | null = CLAIM.claimedAt) => {
+  await setAgentPresence(agentId, { instanceId: INSTANCE_ID, connectionToken: 'token-1' } as never);
+  const relayId = randomUUID();
+  const expiresAt = Date.now() + 10_000;
+  const sealedCommand = sealRelayCommand(cmd, { agentId, commandId: cmd.id, targetInstanceId: INSTANCE_ID, expiresAt });
+  await processAgentCommandRelayJob({
+    name: 'relay-send',
+    data: { relayId, agentId, commandId: cmd.id, targetInstanceId: INSTANCE_ID, connectionToken: 'token-1', expiresAt, sealedCommand, ...(claimedAt ? { claimedAtMs: claimedAt.getTime() } : {}) },
+  } as never);
+  return pollRelayAck(relayId, 1_000);
+};
+
 beforeEach(() => {
   agentId = `agent-handoff-${randomUUID().slice(0, 8)}`;
   frames = [];
@@ -221,10 +234,21 @@ describe('the socket write', () => {
     expect(frames).toEqual([]);
   });
 
-  it('the synchronous send never writes a command that needs a record', () => {
+  it('a frame with no row (a backup or discovery job) makes no record and never waits for one', async () => {
     openSocket();
-    expect(agentWs.sendCommandToAgent(agentId, command())).toBe(false);
-    expect(frames).toEqual([]);
+    breakRecords('hang');
+    // Its id is a UUID too: only the claim says there is a row.
+    const job = command({ type: 'backup_run', payload: { jobId: randomUUID() } });
+    const { commands } = await redisCommandsOf(() => {
+      expect(agentWs.writeCommandToLocalSocket(agentId, job)).toBe('written'); // in the caller's tick
+    });
+    expect(commands).toEqual([]);
+    await expect(dispatchCommandToAgent(agentId, job)).resolves.toEqual({ status: 'sent', via: 'local' });
+    await expect(routedDispatch(agentId, job)).resolves.toEqual({ status: 'sent', via: 'local' });
+    expect(await relay(job, null)).toMatchObject({ status: 'sent' });
+    expect(agentWs.sendCommandToAgent(agentId, job)).toBe(true);
+    expect(frames).toHaveLength(5);
+    expect(await readCommandDeliveries(job.id)).toBeNull();
   });
 
   it('session-bound frames and probes are written at once, with no record', async () => {
@@ -288,18 +312,6 @@ describe('the paths to the socket write', () => {
     expect(frames).toHaveLength(2);
   });
 
-  const relay = async (cmd: agentWs.AgentCommand) => {
-    await setAgentPresence(agentId, { instanceId: INSTANCE_ID, connectionToken: 'token-1' } as never);
-    const relayId = randomUUID();
-    const expiresAt = Date.now() + 10_000;
-    const sealedCommand = sealRelayCommand(cmd, { agentId, commandId: cmd.id, targetInstanceId: INSTANCE_ID, expiresAt });
-    await processAgentCommandRelayJob({
-      name: 'relay-send',
-      data: { relayId, agentId, commandId: cmd.id, targetInstanceId: INSTANCE_ID, connectionToken: 'token-1', expiresAt, sealedCommand, claimedAtMs: CLAIM.claimedAt.getTime() },
-    } as never);
-    return pollRelayAck(relayId, 1_000);
-  };
-
   it('the relay owner records with its own connection; a failed record acks offline and gives the claim back', async () => {
     openSocket();
     const sent = command();
@@ -317,32 +329,15 @@ describe('the paths to the socket write', () => {
     expect(await relay(refused)).toMatchObject({ status: 'sent' });
   });
 
-  it('a one-shot records before its write, and is not sent without a record', async () => {
+  it('a one-shot makes no record, so its command can never be sent again, and an outage does not stop it', async () => {
     openSocket();
     await setAgentPresence(agentId, { instanceId: INSTANCE_ID, connectionToken: 'token-1' } as never);
-    const binding = { agentId, instanceId: INSTANCE_ID, connectionToken: 'token-1', deadlineAt: Date.now() + 60_000 };
+    breakRecords('hang');
     const sent = command({ type: 'restart_service', payload: { name: 'x' } });
-    await expect(dispatchClaimedCommandOnce(binding, sent)).resolves.toEqual({ kind: 'written', via: 'local' });
-    expect(await recordedAtSend[0]).toHaveLength(1);
-    breakRecords('fail');
-    await expect(dispatchClaimedCommandOnce(binding, command({ type: 'restart_service', payload: { name: 'x' } })))
-      .resolves.toEqual({ kind: 'not_sent', reason: 'not_recorded' });
-    expect(frames).toHaveLength(1);
-  });
-
-  it('a one-shot whose agent moved to another process while the record was written is not sent', async () => {
-    openSocket();
-    await setAgentPresence(agentId, { instanceId: INSTANCE_ID, connectionToken: 'token-1' } as never);
-    const { release, waiting } = holdRecords();
-    const pending = dispatchClaimedCommandOnce(
-      { agentId, instanceId: INSTANCE_ID, connectionToken: 'token-1', deadlineAt: Date.now() + 60_000 },
-      command({ type: 'restart_service', payload: { name: 'x' } }),
-    );
-    await waiting;
-    await setAgentPresence(agentId, { instanceId: 'another-process', connectionToken: 'token-2' } as never);
-    release();
-    await expect(pending).resolves.toEqual({ kind: 'not_sent', reason: 'lease_changed' });
-    expect(frames).toEqual([]);
+    await expect(dispatchClaimedCommandOnce(
+      { agentId, instanceId: INSTANCE_ID, connectionToken: 'token-1', deadlineAt: Date.now() + 60_000 }, sent,
+    )).resolves.toEqual({ kind: 'written', via: 'local' });
+    expect(await readCommandDeliveries(sent.id)).toBeNull();
   });
 });
 

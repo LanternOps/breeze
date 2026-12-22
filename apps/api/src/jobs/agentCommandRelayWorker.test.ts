@@ -65,7 +65,7 @@ const BASE_DATA = {
   sealedCommand: 'sealed-blob',
 };
 
-function fakeJob(overrides: Partial<typeof BASE_DATA> = {}) {
+function fakeJob(overrides: Partial<typeof BASE_DATA & { claimedAtMs: number }> = {}) {
   return { name: 'relay-send', data: { ...BASE_DATA, ...overrides } } as any;
 }
 

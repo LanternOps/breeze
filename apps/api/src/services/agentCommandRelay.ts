@@ -59,7 +59,7 @@ import { earlierFollowUps, ownFollowUpTurn } from './commandResultFollowUp';
 interface SocketLocal {
   isAgentConnected: (agentId: string) => boolean;
   writeCommandToLocalSocket: (agentId: string, command: AgentCommand, opts?: LocalWriteOptions) => LocalCommandWrite | Promise<LocalCommandWrite>;
-  sendCommandToAgentOnce: (binding: OneShotBinding, command: AgentCommand, clock: DatabaseClockReading) => OneShotWriteOutcome | Promise<OneShotWriteOutcome>;
+  sendCommandToAgentOnce: (binding: OneShotBinding, command: AgentCommand, clock: DatabaseClockReading) => OneShotWriteOutcome;
   disconnectAgent: (agentId: string, code?: number, reason?: string) => AgentWsDisconnectResult;
 }
 
@@ -1066,13 +1066,12 @@ async function dispatchOnceUnguarded(
     // this instance and the bound token (a reconnect elsewhere replaces the
     // lease and closes nothing here). Read to refuse, never to re-bind. The
     // socket module is loaded first, so nothing yields between the lease check
-    // and the write. (A command that is recorded first, #14621, has its lease
-    // read again after that wait, inside the call.)
+    // and the synchronous write.
     const local = await socketLocal();
     const lease = await verifyOneShotLease(binding);
     if (lease !== 'holds') return notSent(lease);
     progress.left = true;
-    const written = await local.sendCommandToAgentOnce(binding, command, clock);
+    const written = local.sendCommandToAgentOnce(binding, command, clock);
     switch (written.outcome) {
       case 'written':
         return { kind: 'written', via: 'local' };

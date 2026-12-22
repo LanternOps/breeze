@@ -41,7 +41,7 @@ import { and, inArray, isNotNull } from 'drizzle-orm';
 import { db, hasDbAccessContext, runAfterDbContextCommit, withDbTransaction } from '../db';
 import { devices } from '../db/schema';
 import { captureException } from './sentry';
-import { dispatchCommandToAgent, dispatchDisposition, isAgentConnectedAnywhere, type DispatchDisposition } from './agentCommandRelay';
+import { dispatchCommandToAgent, dispatchDisposition, isAgentConnectedAnywhere, type DispatchDisposition, type DispatchOptions } from './agentCommandRelay';
 import { broadcastAgentDisconnect, type AgentEvictCloseCode, type EvictRequest } from './agentCommandRelayEvict';
 import { recordAgentRoutingFanout } from './agentRoutingMetrics';
 import { localAgentSockets, type LocalAgentSockets } from './localAgentSockets';

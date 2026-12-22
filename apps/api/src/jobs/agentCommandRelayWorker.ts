@@ -351,7 +351,7 @@ async function processRelaySendOnceJob(raw: unknown): Promise<void> {
   const lease = await verifyOneShotLease(binding);
   if (lease !== 'holds') return ack({ status: 'not_sent', reason: lease });
 
-  const written = await sendCommandToAgentOnce(binding, command, clock);
+  const written = sendCommandToAgentOnce(binding, command, clock);
   switch (written.outcome) {
     case 'written':
       try {

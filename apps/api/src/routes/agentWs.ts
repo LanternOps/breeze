@@ -203,13 +203,11 @@ import { registerLocalAgentSockets } from '../services/localAgentSockets';
 import {
   commandDeliveryRecordTtlMs,
   deviceHasOpenSentCommands,
-  isRecordableCommandId,
   parseAgentSessionHeader,
   recordCommandDeliveries,
   trackAgentSessionConnection,
 } from '../services/commandDeliveryRecord';
 import { commandReconcileEnabledForOrg } from '../services/commandReconcileRollout';
-import { verifyOneShotLease } from '../services/agentCommandOneShotGuard';
 import { agentOnlineWriteSettled, agentReconnectedHere } from '../services/agentReconnectGrace';
 import { deliverAgentStopUntilTaken, noteAgentStopAnswer } from '../services/agentStopDelivery';
 import { apiSlotsConfigured } from '../services/apiSlots';
@@ -6028,20 +6026,12 @@ function assertSocketLocalDispatchAllowed(fn: string): void {
  * a connected agent via WebSocket, in the caller's tick. True if it was sent,
  * false if the agent is not connected here.
  *
- * It cannot wait for a delivery record, so a command that needs one (#14621: a
- * `device_commands` row while the switch is on) is refused. Those go through
- * services/agentRouting.ts.
+ * A command that has a `device_commands` row goes through
+ * services/agentRouting.ts with its claim, which records the delivery (#14621).
  */
 export function sendCommandToAgent(agentId: string, command: AgentCommand): boolean {
   const found = connectionForWrite(agentId, command);
-  if (typeof found === 'string') return false;
-  if (needsDeliveryRecord(found, command)) {
-    const err = new Error(`${command.type} command needs a delivery record and was sent without waiting for one; nothing was written`);
-    console.error('[AgentWs] sendCommandToAgent refused:', err.message);
-    captureException(err);
-    return false;
-  }
-  return writeAdmittedCommand(agentId, found, command) === 'written';
+  return typeof found !== 'string' && writeAdmittedCommand(agentId, found, command) === 'written';
 }
 
 /**
@@ -6063,7 +6053,11 @@ export type LocalCommandWrite =
   | 'written' | 'not_connected' | 'superseded' | 'refused' | 'write_failed' | 'not_recorded' | 'withdrawn';
 
 export interface LocalWriteOptions {
-  /** The `executed_at` of the claim a row's command goes out under, for its delivery record (#14621). */
+  /**
+   * The `executed_at` of the claim a row's command goes out under. With it the
+   * delivery is recorded (#14621). Backup and discovery jobs have no row, though
+   * their ids look the same; a record would only make them depend on Redis.
+   */
   claimedAt?: Date;
   /** The caller's own check, made again once the record is written: its deadline. */
   stillWanted?: () => boolean;
@@ -6082,8 +6076,9 @@ export function writeCommandToLocalSocket(
 ): LocalCommandWrite | Promise<LocalCommandWrite> {
   const found = connectionForWrite(agentId, command);
   if (typeof found === 'string') return found;
-  return needsDeliveryRecord(found, command)
-    ? recordThenWrite(agentId, found, command, opts)
+  // Asked with the claim first, so a frame with no row reads no switch.
+  return opts.claimedAt && commandReconcileEnabledForOrg(found.identity?.orgId)
+    ? recordThenWrite(agentId, found, command, opts.claimedAt, opts.stillWanted)
     : writeAdmittedCommand(agentId, found, command);
 }
 
@@ -6091,24 +6086,15 @@ async function recordThenWrite(
   agentId: string,
   conn: ActiveAgentConnection,
   command: AgentCommand,
-  opts: LocalWriteOptions,
+  claimedAt: Date,
+  stillWanted: () => boolean = () => true,
 ): Promise<LocalCommandWrite> {
-  if (!(await recordInTurn(agentId, conn, command, opts.claimedAt))) return 'not_recorded';
+  if (!(await recordInTurn(agentId, conn, command, claimedAt))) return 'not_recorded';
   if (conn.superseded) return 'superseded';
   // The record names this connection's session. A socket that took its place has its own.
   if (activeConnections.get(agentId) !== conn || !isSocketOpen(conn)) return 'not_connected';
-  if (opts.stillWanted?.() === false) return 'withdrawn';
+  if (!stillWanted()) return 'withdrawn';
   return writeAdmittedCommand(agentId, conn, command);
-}
-
-/**
- * Whether the command must have a delivery record before it goes out on this
- * connection (#14621). Session-bound frames and probes have no row to
- * reconcile and prefixed ids; every id a row can have is recorded, whatever
- * its type, so no list of types here can fall behind the agent's.
- */
-function needsDeliveryRecord(conn: ActiveAgentConnection, command: AgentCommand): boolean {
-  return isRecordableCommandId(command.id) && commandReconcileEnabledForOrg(conn.identity?.orgId);
 }
 
 /**
@@ -6127,17 +6113,17 @@ const RECORD_FAILURE_HOLD_MS = 2_000;
  * or setting it receives. Given back together, the heartbeat hands both over in
  * the order they were created.
  */
-function recordInTurn(agentId: string, conn: ActiveAgentConnection, command: AgentCommand, claimedAt?: Date): Promise<boolean> {
+function recordInTurn(agentId: string, conn: ActiveAgentConnection, command: AgentCommand, claimedAt: Date): Promise<boolean> {
   if (conn.recordHeldUntil !== undefined && performance.now() < conn.recordHeldUntil) return Promise.resolve(false);
   const ahead = conn.recordTurn;
   const turn = (async () => {
     const recorded = await recordSocketDelivery(agentId, conn, command, claimedAt);
     const settled = (await ahead) !== false && recorded;
     if (!settled) conn.recordHeldUntil = performance.now() + RECORD_FAILURE_HOLD_MS;
-    if (conn.recordTurn === turn) conn.recordTurn = undefined;
     return settled;
   })();
   conn.recordTurn = turn;
+  void turn.then(() => { if (conn.recordTurn === turn) conn.recordTurn = undefined; });
   return turn;
 }
 
@@ -6145,7 +6131,7 @@ async function recordSocketDelivery(
   agentId: string,
   conn: ActiveAgentConnection,
   command: AgentCommand,
-  claimedAt: Date | undefined,
+  claimedAt: Date,
 ): Promise<boolean> {
   const deliveries = [{ id: command.id, ttlMs: commandDeliveryRecordTtlMs(command.type, command.payload), claimedAt }];
   try {
@@ -6267,9 +6253,8 @@ function writeCommandFrame(agentId: string, conn: ActiveAgentConnection, command
  * reading plus the local monotonic time elapsed since the read was issued
  * (`databaseTimeUpperBound`), so this process's wall clock never decides it.
  *
- * A command that needs a delivery record (#14621) is recorded first. That wait
- * makes the caller's lease check stale, so the lease is read again after it and
- * before the checks above.
+ * It makes no delivery record (#14621), so its command can never be shown to
+ * have been lost and is never sent a second time.
  *
  * Unlike `sendCommandToAgent`, a `stop_desktop` does not cut the desktop relay
  * here: no one-shot sender sends one.
@@ -6278,20 +6263,8 @@ export function sendCommandToAgentOnce(
   binding: OneShotBinding,
   command: AgentCommand,
   clock: DatabaseClockReading,
-): OneShotWriteOutcome | Promise<OneShotWriteOutcome> {
+): OneShotWriteOutcome {
   assertSocketLocalDispatchAllowed('sendCommandToAgentOnce');
-  const conn = activeConnections.get(binding.agentId);
-  if (conn?.connectionToken !== binding.connectionToken || !needsDeliveryRecord(conn, command)) {
-    return writeOnceIfBound(binding, command, clock);
-  }
-  return (async () => {
-    if (!(await recordInTurn(binding.agentId, conn, command))) return { outcome: 'not_sent', reason: 'not_recorded' };
-    const lease = await verifyOneShotLease(binding);
-    return lease === 'holds' ? writeOnceIfBound(binding, command, clock) : { outcome: 'not_sent', reason: lease };
-  })();
-}
-
-function writeOnceIfBound(binding: OneShotBinding, command: AgentCommand, clock: DatabaseClockReading): OneShotWriteOutcome {
   const notSent = (reason: OneShotNotSentReason): OneShotWriteOutcome => ({ outcome: 'not_sent', reason });
   const conn = activeConnections.get(binding.agentId);
   if (!conn || !isSocketOpen(conn)) return notSent('no_connection');
