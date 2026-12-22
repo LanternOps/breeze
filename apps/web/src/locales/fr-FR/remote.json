@@ -568,6 +568,7 @@
     "agentRestartingTitle": "Redémarrage de l’agent",
     "deviceRegion": "Appareil",
     "errors": {
+      "actionUnverified": "On ne sait pas si l'action a été effectuée, et elle peut encore l'être. Vérifiez la liste avant de réessayer.",
       "createRegistryKey": "Impossible de créer la clé du registre",
       "deleteRegistryKey": "Impossible de supprimer la clé du registre",
       "deleteRegistryValue": "Impossible de supprimer la valeur du registre",

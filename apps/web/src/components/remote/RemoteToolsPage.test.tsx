@@ -576,7 +576,7 @@ describe('RemoteToolsPage mutations surface failures (#3531)', () => {
   }
 
   it('kill failure toasts the server reason, keeps the confirm dialog open, and does not refetch', async () => {
-    route('/processes/4242/kill', statusResponse({ error: 'Access is denied' }, 500));
+    route('/processes/4242/kill', statusResponse({ error: 'Access is denied', code: 'agent_said_no' }, 500));
     await confirmKill();
 
     await waitFor(() =>

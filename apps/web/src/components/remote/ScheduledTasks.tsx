@@ -23,6 +23,7 @@ import {
 import { cn, paddingLeftPxClass } from '@/lib/utils';
 import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
 import { ErrorState, LoadingState, MissingValue, StateRegion } from '@/components/shared/states';
+import { UnverifiedOperationError } from './fileOperations';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 
@@ -736,6 +737,8 @@ export default function ScheduledTasks({
         }
       } catch (error) {
         console.error('Failed to run task:', error);
+        // The device may have done it: the panel shows what it read before.
+        if (error instanceof UnverifiedOperationError) rereadPanel(path);
       } finally {
         setActionLoading(null);
       }
@@ -758,6 +761,8 @@ export default function ScheduledTasks({
         }
       } catch (error) {
         console.error('Failed to enable task:', error);
+        // The device may have done it: the panel shows what it read before.
+        if (error instanceof UnverifiedOperationError) rereadPanel(path);
       } finally {
         setActionLoading(null);
       }
@@ -780,6 +785,8 @@ export default function ScheduledTasks({
         }
       } catch (error) {
         console.error('Failed to disable task:', error);
+        // The device may have done it: the panel shows what it read before.
+        if (error instanceof UnverifiedOperationError) rereadPanel(path);
       } finally {
         setActionLoading(null);
       }

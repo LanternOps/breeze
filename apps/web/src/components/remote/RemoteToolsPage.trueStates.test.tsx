@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import RemoteToolsPage from './RemoteToolsPage';
 import { fetchWithAuth } from '@/stores/auth';
+import { showToast } from '@/components/shared/Toast';
 
 vi.mock('@/stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -14,6 +15,11 @@ vi.mock('@/hooks/useEventStream', () => ({
 }));
 vi.mock('./ConnectDesktopButton', () => ({ default: () => <button type="button">connect</button> }));
 vi.mock('./RemoteTerminal', () => ({ default: () => <div data-testid="remote-terminal-stub" /> }));
+
+vi.mock('@/components/shared/Toast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/shared/Toast')>()),
+  showToast: vi.fn(),
+}));
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -377,6 +383,84 @@ describe('RemoteToolsPage services and processes', () => {
     open('processes');
     expect((await screen.findByText('job')).closest('tr')).not.toHaveTextContent('Running');
     expect(screen.queryByRole('columnheader', { name: 'Status' })).toBeNull();
+  });
+});
+
+describe('RemoteToolsPage actions whose outcome is not known', () => {
+  const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+  const service = (action: string, status: string) => ({
+    tab: 'services', list: '/services', sent: `/services/web/${action}`,
+    rows: [{ name: 'web', displayName: 'web unit', status, startType: 'auto', account: '' }],
+    act: async () => {
+      const label = action[0]!.toUpperCase() + action.slice(1);
+      fireEvent.click(within((await screen.findByText('web unit')).closest('tr')!).getByTitle(new RegExp(`^${label}`)));
+      fireEvent.click(screen.getByText(`${label} Service`));
+    },
+  });
+  const taskAction = (action: string, state: string) => ({
+    tab: 'tasks', list: '/tasks', sent: `/${action}`, rows: [task('Backup', { state })],
+    act: async () => {
+      fireEvent.click(await screen.findByText('Backup'));
+      fireEvent.click(await within(await screen.findByTestId('task-detail')).findByRole('button', { name: action[0]!.toUpperCase() + action.slice(1) }));
+    },
+  });
+  const actions = {
+    'ending a process': {
+      tab: 'processes', list: '/processes', sent: '/processes/7/kill', rows: [{ pid: 7, name: 'job', user: 'u', cpuPercent: 0, memoryMb: 1 }],
+      act: async () => {
+        await screen.findByText('job');
+        fireEvent.click(screen.getByTitle('Kill Process'));
+        fireEvent.click(screen.getAllByRole('button', { name: 'Kill Process' }).at(-1)!);
+      },
+    },
+    'starting a service': service('start', 'stopped'),
+    'stopping a service': service('stop', 'running'),
+    'restarting a service': service('restart', 'running'),
+    'running a task': taskAction('run', 'ready'),
+    'enabling a task': taskAction('enable', 'disabled'),
+    'disabling a task': taskAction('disable', 'ready'),
+  };
+  const run = async (name: keyof typeof actions, outcome: () => Response) => {
+    vi.mocked(showToast).mockClear();
+    const { tab, list, sent, rows, act: start } = actions[name];
+    on((url) => (url.pathname.endsWith(list) ? answer({ data: rows, meta: { total: 1 } }) : undefined));
+    on((url) => (decodeURIComponent(url.pathname).endsWith('/tasks/\\Backup') ? answer({ data: rows[0] }) : undefined));
+    on((_url, init) => (init?.method === 'POST' ? outcome() : undefined));
+    open(tab);
+    await start();
+    await waitFor(() => expect(requests(sent)).toHaveLength(1));
+    const at = fetchMock.mock.calls.findIndex(([, init]) => init?.method === 'POST');
+    await waitFor(() => expect(vi.mocked(showToast)).toHaveBeenCalled());
+    const readAgain = () => fetchMock.mock.calls.slice(at).some(([url]) => new URL(String(url), 'http://x').pathname.endsWith(list));
+    return { toasts: vi.mocked(showToast).mock.calls.map(([toast]) => toast), readAgain };
+  };
+  const names = Object.keys(actions) as Array<keyof typeof actions>;
+
+  describe.each(names)('%s', (name) => {
+    it.each([
+      ['no answer in time', () => { throw new DOMException('Request timed out', 'TimeoutError'); }],
+      ['an answer that says so', () => answer({ error: 'Device unreachable', code: 'DEVICE_UNREACHABLE', unverified: true }, 503)],
+      ['a server error without a code of ours', () => answer({ error: 'Internal Server Error' }, 500)],
+    ])('%s: says once that it is not known and may still happen', async (_label, outcome) => {
+      const { toasts, readAgain } = await run(name, outcome);
+      expect(toasts).toHaveLength(1);
+      expect(toasts[0]).toMatchObject({ type: 'error', message: expect.stringMatching(/not known whether this was done.*may still/) });
+      // The list is read again: it is what the message sends the technician to.
+      await waitFor(() => expect(readAgain()).toBe(true));
+      // Nothing is left on screen that repeats it with one click.
+      if (name === 'ending a process') await waitFor(() => expect(screen.getAllByRole('button', { name: 'Kill Process' })).toHaveLength(1));
+    });
+
+    it('an answer of the device stays a failure', async () => {
+      const { toasts } = await run(name, () => answer({ error: 'Access is denied.', code: 'AGENT_EXECUTION_FAILED' }, 500));
+      expect(toasts).toHaveLength(1);
+      expect(toasts[0]!.message).not.toMatch(/not known/);
+    });
+  });
+
+  it.each(['running a task', 'enabling a task', 'disabling a task'] as const)('%s: reads the open panel again', async (name) => {
+    await run(name, () => answer({ error: 'x', unverified: true }, 503));
+    await waitFor(() => expect(requests('/tasks/').filter(({ url, init }) => !init?.method && decodeURIComponent(url.pathname).endsWith('\\Backup'))).toHaveLength(2));
   });
 });
 

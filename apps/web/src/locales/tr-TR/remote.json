@@ -568,6 +568,7 @@
     "agentRestartingTitle": "Temsilci Yeniden Başlatılıyor",
     "deviceRegion": "Cihaz",
     "errors": {
+      "actionUnverified": "İşlemin yapılıp yapılmadığı bilinmiyor; işlem hâlâ yapılabilir. Yeniden denemeden önce listeyi kontrol edin.",
       "createRegistryKey": "Kayıt defteri anahtarı oluşturulamadı",
       "deleteRegistryKey": "Kayıt defteri anahtarı silinemedi",
       "deleteRegistryValue": "Kayıt defteri değeri silinemedi",

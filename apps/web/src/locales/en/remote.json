@@ -568,6 +568,7 @@
     "agentRestartingTitle": "Agent Restarting",
     "deviceRegion": "Device",
     "errors": {
+      "actionUnverified": "It is not known whether this was done, and it may still happen. Check the list before you try again.",
       "createRegistryKey": "Failed to create registry key",
       "deleteRegistryKey": "Failed to delete registry key",
       "deleteRegistryValue": "Failed to delete registry value",

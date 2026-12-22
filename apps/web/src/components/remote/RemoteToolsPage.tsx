@@ -349,8 +349,11 @@ const REGISTRY_WRITE_TIMEOUT_MS = 75_000;
 
 const registryWriteSignal = () => AbortSignal.timeout(REGISTRY_WRITE_TIMEOUT_MS);
 
+/** For `runAction`: `deviceWrite` tells an outcome that nobody knows, in its own words. */
+const outcomeUnknown = (status: number, _code: string | undefined, body?: unknown) => isUnverifiedWrite(status, body);
+
 /** Turns an outcome nobody knows into `UnverifiedOperationError`, so that it is never told as a plain failure. */
-async function registryWrite(unverified: string, write: () => Promise<unknown>): Promise<void> {
+async function deviceWrite(unverified: string, write: () => Promise<unknown>): Promise<void> {
   try {
     await write();
   } catch (err) {
@@ -617,15 +620,21 @@ export default function RemoteToolsPage({
     // failure (ScheduledTasks only console.error'd it, and the other panels'
     // inline errors can sit behind their confirm dialogs), and the rejection
     // still propagates so the calling panel keeps its dialog open (#3531).
-    await runAction({
-      request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/processes/${pid}/kill`, {
-        method: 'POST'
-      }),
-      errorFallback: t('remoteToolsPage.errors.killProcess'),
-      onUnauthorized: handleSessionExpired,
-    });
+    try {
+      await deviceWrite(t('remoteToolsPage.errors.actionUnverified'), () => runAction({
+        request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/processes/${pid}/kill`, {
+          method: 'POST'
+        }),
+        errorFallback: t('remoteToolsPage.errors.killProcess'),
+        suppressErrorToast: outcomeUnknown,
+        onUnauthorized: handleSessionExpired,
+      }));
+    } catch (err) {
+      if (err instanceof UnverifiedOperationError) await fetchProcesses();
+      throw err;
+    }
     await fetchProcesses();
-  }, [deviceId, fetchProcesses]);
+  }, [deviceId, fetchProcesses, t]);
 
   const handleGetProcess = useCallback(async (pid: number): Promise<Process> => {
     const res = await fetchWithAuth(`/system-tools/devices/${deviceId}/processes/${pid}`);
@@ -685,14 +694,15 @@ export default function RemoteToolsPage({
 
   const handleStartService = useCallback(async (name: string) => {
     try {
-      await runAction({
+      await deviceWrite(t('remoteToolsPage.errors.actionUnverified'), () => runAction({
         request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/services/${encodeURIComponent(name)}/start`, {
           method: 'POST'
         }),
         errorFallback: t('remoteToolsPage.errors.startService'),
         friendly: keepServiceActionErrorMessage,
+        suppressErrorToast: outcomeUnknown,
         onUnauthorized: handleSessionExpired,
-      });
+      }));
     } finally {
       // Re-sync from the server whether the command succeeded or failed, so
       // a failed command never leaves the row showing a stale pre-action
@@ -703,14 +713,15 @@ export default function RemoteToolsPage({
 
   const handleStopService = useCallback(async (name: string) => {
     try {
-      await runAction({
+      await deviceWrite(t('remoteToolsPage.errors.actionUnverified'), () => runAction({
         request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/services/${encodeURIComponent(name)}/stop`, {
           method: 'POST'
         }),
         errorFallback: t('remoteToolsPage.errors.stopService'),
         friendly: keepServiceActionErrorMessage,
+        suppressErrorToast: outcomeUnknown,
         onUnauthorized: handleSessionExpired,
-      });
+      }));
     } finally {
       await fetchServices();
     }
@@ -720,15 +731,16 @@ export default function RemoteToolsPage({
     const isAgent = isAgentService(name);
 
     try {
-      await runAction({
+      await deviceWrite(t('remoteToolsPage.errors.actionUnverified'), () => runAction({
         request: () => fetchWithAuth(
           `/system-tools/devices/${deviceId}/services/${encodeURIComponent(name)}/restart`,
           { method: 'POST' }
         ),
         errorFallback: t('remoteToolsPage.errors.restartService'),
         friendly: keepServiceActionErrorMessage,
+        suppressErrorToast: outcomeUnknown,
         onUnauthorized: handleSessionExpired,
-      });
+      }));
     } catch (err) {
       // Same re-sync-on-failure rule as start/stop above (#5088).
       await fetchServices();
@@ -856,15 +868,21 @@ export default function RemoteToolsPage({
   }, [deviceId]);
 
   const handleRunTask = useCallback(async (path: string) => {
-    await runAction({
-      request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/tasks/${encodeURIComponent(path)}/run`, {
-        method: 'POST'
-      }),
-      errorFallback: t('remoteToolsPage.errors.runTask'),
-      onUnauthorized: handleSessionExpired,
-    });
+    try {
+      await deviceWrite(t('remoteToolsPage.errors.actionUnverified'), () => runAction({
+        request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/tasks/${encodeURIComponent(path)}/run`, {
+          method: 'POST'
+        }),
+        errorFallback: t('remoteToolsPage.errors.runTask'),
+        suppressErrorToast: outcomeUnknown,
+        onUnauthorized: handleSessionExpired,
+      }));
+    } catch (err) {
+      if (err instanceof UnverifiedOperationError) await fetchTasks();
+      throw err;
+    }
     await fetchTasks();
-  }, [deviceId, fetchTasks]);
+  }, [deviceId, fetchTasks, t]);
 
   const handleSelectTask = useCallback(async (path: string): Promise<TaskDetails> => {
     const res = await fetchWithAuth(`/system-tools/devices/${deviceId}/tasks/${encodeURIComponent(path)}`);
@@ -893,26 +911,38 @@ export default function RemoteToolsPage({
   }, [deviceId]);
 
   const handleEnableTask = useCallback(async (path: string) => {
-    await runAction({
-      request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/tasks/${encodeURIComponent(path)}/enable`, {
-        method: 'POST'
-      }),
-      errorFallback: t('remoteToolsPage.errors.enableTask'),
-      onUnauthorized: handleSessionExpired,
-    });
+    try {
+      await deviceWrite(t('remoteToolsPage.errors.actionUnverified'), () => runAction({
+        request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/tasks/${encodeURIComponent(path)}/enable`, {
+          method: 'POST'
+        }),
+        errorFallback: t('remoteToolsPage.errors.enableTask'),
+        suppressErrorToast: outcomeUnknown,
+        onUnauthorized: handleSessionExpired,
+      }));
+    } catch (err) {
+      if (err instanceof UnverifiedOperationError) await fetchTasks();
+      throw err;
+    }
     await fetchTasks();
-  }, [deviceId, fetchTasks]);
+  }, [deviceId, fetchTasks, t]);
 
   const handleDisableTask = useCallback(async (path: string) => {
-    await runAction({
-      request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/tasks/${encodeURIComponent(path)}/disable`, {
-        method: 'POST'
-      }),
-      errorFallback: t('remoteToolsPage.errors.disableTask'),
-      onUnauthorized: handleSessionExpired,
-    });
+    try {
+      await deviceWrite(t('remoteToolsPage.errors.actionUnverified'), () => runAction({
+        request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/tasks/${encodeURIComponent(path)}/disable`, {
+          method: 'POST'
+        }),
+        errorFallback: t('remoteToolsPage.errors.disableTask'),
+        suppressErrorToast: outcomeUnknown,
+        onUnauthorized: handleSessionExpired,
+      }));
+    } catch (err) {
+      if (err instanceof UnverifiedOperationError) await fetchTasks();
+      throw err;
+    }
     await fetchTasks();
-  }, [deviceId, fetchTasks]);
+  }, [deviceId, fetchTasks, t]);
 
   const handleGetRegistryKeys = useCallback(async (hive: string, path: string) => {
     const params = new URLSearchParams({ hive, path });
@@ -949,14 +979,14 @@ export default function RemoteToolsPage({
   }, [deviceId]);
 
   const handleSetRegistryValue = useCallback(async (hive: string, path: string, name: string, type: string, data: unknown, expected: RegistryExpectedValue | null) => {
-    await registryWrite(t('remoteToolsPage.errors.registryUnverified'), () => runAction({
+    await deviceWrite(t('remoteToolsPage.errors.registryUnverified'), () => runAction({
       request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/registry/value`, {
         method: 'PUT',
         signal: registryWriteSignal(),
         body: JSON.stringify({ hive, path, name, type, data, expected })
       }),
       errorFallback: t('remoteToolsPage.errors.setRegistryValue'),
-      suppressErrorToast: (status, _code, body) => isUnverifiedWrite(status, body),
+      suppressErrorToast: outcomeUnknown,
       onUnauthorized: handleSessionExpired,
       friendly: (code) => ({
         registry_value_changed: t('remoteToolsPage.errors.registryValueChanged'),
@@ -968,41 +998,41 @@ export default function RemoteToolsPage({
 
   const handleDeleteRegistryValue = useCallback(async (hive: string, path: string, name: string, expected: RegistryShownValue) => {
     const params = new URLSearchParams({ hive, path, name });
-    await registryWrite(t('remoteToolsPage.errors.registryUnverified'), () => runAction({
+    await deviceWrite(t('remoteToolsPage.errors.registryUnverified'), () => runAction({
       request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/registry/value?${params}`, {
         method: 'DELETE',
         signal: registryWriteSignal(),
         body: JSON.stringify({ expected }),
       }),
       errorFallback: t('remoteToolsPage.errors.deleteRegistryValue'),
-      suppressErrorToast: (status, _code, body) => isUnverifiedWrite(status, body),
+      suppressErrorToast: outcomeUnknown,
       onUnauthorized: handleSessionExpired,
       friendly: (code) => code === 'registry_value_changed' ? t('remoteToolsPage.errors.registryValueChangedDelete') : undefined,
     }));
   }, [deviceId]);
 
   const handleCreateRegistryKey = useCallback(async (hive: string, path: string) => {
-    await registryWrite(t('remoteToolsPage.errors.registryUnverified'), () => runAction({
+    await deviceWrite(t('remoteToolsPage.errors.registryUnverified'), () => runAction({
       request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/registry/key`, {
         method: 'POST',
         signal: registryWriteSignal(),
         body: JSON.stringify({ hive, path })
       }),
       errorFallback: t('remoteToolsPage.errors.createRegistryKey'),
-      suppressErrorToast: (status, _code, body) => isUnverifiedWrite(status, body),
+      suppressErrorToast: outcomeUnknown,
       onUnauthorized: handleSessionExpired,
     }));
   }, [deviceId]);
 
   const handleDeleteRegistryKey = useCallback(async (hive: string, path: string) => {
     const params = new URLSearchParams({ hive, path });
-    await registryWrite(t('remoteToolsPage.errors.registryUnverified'), () => runAction({
+    await deviceWrite(t('remoteToolsPage.errors.registryUnverified'), () => runAction({
       request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/registry/key?${params}`, {
         method: 'DELETE',
         signal: registryWriteSignal(),
       }),
       errorFallback: t('remoteToolsPage.errors.deleteRegistryKey'),
-      suppressErrorToast: (status, _code, body) => isUnverifiedWrite(status, body),
+      suppressErrorToast: outcomeUnknown,
       onUnauthorized: handleSessionExpired,
     }));
   }, [deviceId]);

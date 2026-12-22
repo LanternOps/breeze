@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { cn, widthPercentClass } from '@/lib/utils';
 import { formatNumber, formatPercent } from '@/lib/i18n/format';
+import { UnverifiedOperationError } from './fileOperations';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 
@@ -181,6 +182,12 @@ export default function ProcessManager({
       setSelectedPid(null);
       setExpandedPid(null);
     } catch (error) {
+      // The page has said that nobody knows, and read the list again: the
+      // question on screen is about a process that may be gone.
+      if (error instanceof UnverifiedOperationError) {
+        setShowKillModal(false);
+        return;
+      }
       setKillError(error instanceof Error ? error.message : t('processManager.errors.killFailed'));
     } finally {
       setKillingPid(null);

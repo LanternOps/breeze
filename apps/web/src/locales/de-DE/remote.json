@@ -568,6 +568,7 @@
     "agentRestartingTitle": "Agent wird neu gestartet",
     "deviceRegion": "Gerät",
     "errors": {
+      "actionUnverified": "Es ist nicht bekannt, ob die Aktion ausgeführt wurde; sie kann noch ausgeführt werden. Prüfen Sie die Liste, bevor Sie es erneut versuchen.",
       "createRegistryKey": "Registrierungsschlüssel konnte nicht erstellt werden",
       "deleteRegistryKey": "Der Registrierungsschlüssel konnte nicht gelöscht werden",
       "deleteRegistryValue": "Der Registrierungswert konnte nicht gelöscht werden",

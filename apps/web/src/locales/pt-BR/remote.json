@@ -568,6 +568,7 @@
     "agentRestartingTitle": "Agente reiniciando",
     "deviceRegion": "Dispositivo",
     "errors": {
+      "actionUnverified": "Não se sabe se a ação foi realizada, e ela ainda pode ser realizada. Verifique a lista antes de tentar novamente.",
       "createRegistryKey": "Falha ao criar a chave do Registro",
       "deleteRegistryKey": "Falha ao excluir a chave do Registro",
       "deleteRegistryValue": "Falha ao excluir o valor do Registro",
