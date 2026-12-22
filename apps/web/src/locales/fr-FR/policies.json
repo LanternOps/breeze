@@ -1368,6 +1368,7 @@
         "rebootNeverHelp": "Sans redémarrage piloté par Breeze, les mises à jour du BIOS et des micrologiciels sont ignorées.",
         "restartNeverVendorRestartsItself": "Les mises à jour {{vendor}} ne sont pas exécutées avec ce choix. L’outil {{vendor}} redémarre l’appareil de lui-même quand personne n’a ouvert de session.",
         "restartOvernightVendorRestartsItself": "Les mises à jour {{vendor}} redémarrent l’appareil dans la fenêtre. Quand personne n’a ouvert de session, l’outil {{vendor}} le redémarre quelques minutes après l’installation, sans le compte à rebours.",
+        "windowTooShortForVendor": "Cette fenêtre est trop courte pour les mises à jour {{vendor}} : aucune ne sera exécutée. Choisissez une fenêtre d’au moins {{hours}} heures.",
         "weeks": {
           "first": "Première",
           "second": "Deuxième",
@@ -2597,6 +2598,8 @@
       "keepFailed": "Impossible d'activer « Continuer à supprimer »",
       "stopFailed": "Impossible de désactiver « Continuer à supprimer »",
       "removing": "Suppression en cours :",
+      "stopped": "Suppression arrêtée :",
+      "automatic": "Automatiques :",
       "keepRemovingOn": "Continuer à supprimer : activé",
       "recentFailures": "{{formatted}} en échec au cours des dernières 24 heures",
       "counts": {
@@ -2604,6 +2607,7 @@
         "running": "{{formatted}} en cours",
         "uninstalled": "{{formatted}} désinstallées, en attente de l'inventaire",
         "removed": "{{formatted}} supprimées",
+        "found_again": "{{formatted}} détectées à nouveau",
         "still_present": "{{formatted}} toujours présentes",
         "failed": "{{formatted}} en échec",
         "expired": "{{formatted}} expirées",
@@ -2775,11 +2779,18 @@
         "running": "Suppression en cours",
         "uninstalled": "Désinstallée, en attente de l'inventaire",
         "removed": "Supprimée",
+        "found_again": "Détectée à nouveau",
         "still_present": "Toujours présente",
         "failed": "Échec",
         "expired": "Expirée",
         "cancelled": "Annulée",
         "skipped": "Ignorée"
+      },
+      "automatic": {
+        "label": "Désinstallation automatique",
+        "queued": "Désinstallation automatique en file d'attente",
+        "running": "Désinstallation automatique en cours",
+        "failed": "Échec de la désinstallation automatique"
       },
       "hints": {
         "noSilentUninstaller": "Pas de désinstallateur silencieux : supprimez-la manuellement ou avec un script",

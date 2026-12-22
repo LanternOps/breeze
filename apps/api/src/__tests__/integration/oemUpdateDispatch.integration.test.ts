@@ -26,6 +26,7 @@ import { claimPendingCommandForDelivery, claimPendingCommandsForDevice } from '.
 import { commandResultHandlers } from '../../services/commandResultHandlers';
 import { dispatchOemUpdateRun, type OemDispatchInput } from '../../services/oemUpdates/dispatch';
 import { applyOemUpdateResult, applyOemUpdateVerification } from '../../services/oemUpdates/results';
+import { settleRebootWhenFinished } from '../../services/oemUpdates/rebootWhenFinished';
 import { parseStoredOemResult } from '../../services/oemUpdates/storedResult';
 import { runOemUpdatesTick } from '../../jobs/oemUpdatesWorker';
 import { createOrganization, createPartner, createSite } from './db-utils';
@@ -432,6 +433,39 @@ describe('vendor update seam against real PostgreSQL', () => {
     const status = await statusRow(deviceId);
     expect(status).toMatchObject({ returnDeadlineAt: null, lastOutcome: 'blocked_reboot_pending' });
     expect(status!.rebootPendingSince).toBeInstanceOf(Date);
+  });
+
+  // #14713: the Dell tool restarted the device before its result, or a heartbeat, came in.
+  runDb('a Run now that wants a restart is settled by the next heartbeat: the device has already restarted', async () => {
+    const { org, deviceId } = await seed();
+    const MINUTE = 60_000;
+    const now = Date.now();
+    const res = await dispatchOemUpdateRun(runInput(deviceId, org.id));
+    const commandId = res.ok ? res.commandId : '';
+    const startedAt = new Date(now - 40 * MINUTE);
+    await getTestDb().update(deviceCommands)
+      .set({ status: 'completed', createdAt: new Date(startedAt.getTime() - 1_000), executedAt: startedAt, completedAt: new Date(now - 3 * MINUTE) })
+      .where(eq(deviceCommands.id, commandId));
+    await getTestDb().update(deviceOemUpdateStatus)
+      .set({ lastOutcome: 'success_reboot_required', rebootRequired: true, rebootPendingSince: startedAt })
+      .where(eq(deviceOemUpdateStatus.deviceId, deviceId));
+    const seen = (lastSeenAt: number, uptimeSeconds: number, heartbeatAt: number) => getTestDb().update(devices).set({
+      lastSeenAt: new Date(lastSeenAt),
+      uptimeSeconds,
+      batteryStatus: { present: false, reportedAt: new Date(heartbeatAt + 40).toISOString() },
+    }).where(eq(devices.id, deviceId));
+    const run = { commandId, deviceId, orgId: org.id };
+
+    await seen(now - 4 * MINUTE, 30 * 24 * 60 * 60, now - 12 * MINUTE);
+    await expect(settleRebootWhenFinished(run)).resolves.toBe('no_heartbeat_yet');
+    expect((await statusRow(deviceId))!.rebootPendingSince).toEqual(startedAt);
+
+    await seen(now, 5 * 60, now);
+    await expect(settleRebootWhenFinished(run)).resolves.toBe('settled');
+    expect(await statusRow(deviceId)).toMatchObject({ rebootRequired: false, rebootPendingSince: null });
+    const reboots = await withSystemDbAccessContext(() => db.select({ id: deviceCommands.id }).from(deviceCommands)
+      .where(and(eq(deviceCommands.deviceId, deviceId), eq(deviceCommands.type, 'schedule_reboot'))));
+    expect(reboots).toEqual([]);
   });
 
   runDb('a second BIOS run blocked by the reboot the first still owes leaves the monitor armed', async () => {

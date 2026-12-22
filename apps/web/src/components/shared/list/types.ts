@@ -147,6 +147,8 @@ export interface ObjectAction<Row, Q> {
   maxTargets?: number; // absent = no cap
   /** Shown on the bulk bar in place of the generic cap message when more than `maxTargets` rows are eligible. */
   overCapReason?: string;
+  /** With no eligible row selected, the bulk bar shows the rows' own reason when they all give the same one. */
+  explainIneligible?: boolean;
   /** Every eligible target must belong to one organization (blocked as `mixedOrg` otherwise). */
   sameOrg?: boolean;
   /** Whether "all matching" may target this action; `false` = ticked rows only. Absent = true. */

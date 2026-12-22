@@ -454,8 +454,8 @@ describe('summary (Task 4)', () => {
     const otherKey = softwareRemovalTitleKey('Nothing Here');
     const data = await summary([{ name: f.title, vendor: f.vendor }, { name: 'Nothing Here' }]);
 
-    expect(data[key]).toEqual({ activeRunIds: [runId], counts: { failed: 1, queued: 2 }, keepRemoving: true, recentFailures: 1 });
-    expect(data[otherKey]).toEqual({ activeRunIds: [], counts: {}, keepRemoving: false, recentFailures: 0 });
+    expect(data[key]).toEqual({ activeRunIds: [runId], counts: { failed: 1, queued: 2 }, stoppedCounts: {}, automatic: {}, keepRemoving: true, recentFailures: 1, refusal: null });
+    expect(data[otherKey]).toEqual({ activeRunIds: [], counts: {}, stoppedCounts: {}, automatic: {}, keepRemoving: false, recentFailures: 0, refusal: null });
   });
 
   it('a site-restricted caller is judged on each device\'s current site', async () => {
@@ -471,12 +471,12 @@ describe('summary (Task 4)', () => {
     await getTestDb().update(devices).set({ siteId: siteB.id }).where(eq(devices.id, f.other));
     expect((await target(runId, f.other)).siteIdSnapshot).toBe(f.env.site.id);
     expect((await summary([{ name: f.title, vendor: f.vendor }]))[key]).toEqual({
-      activeRunIds: [], counts: { queued: 1 }, keepRemoving: false, recentFailures: 0,
+      activeRunIds: [], counts: { queued: 1 }, stoppedCounts: {}, automatic: {}, keepRemoving: false, recentFailures: 0, refusal: null,
     });
 
     await setSiteCeiling(f.env, []);
     expect((await summary([{ name: f.title, vendor: f.vendor }]))[key]).toEqual({
-      activeRunIds: [], counts: {}, keepRemoving: false, recentFailures: 0,
+      activeRunIds: [], counts: {}, stoppedCounts: {}, automatic: {}, keepRemoving: false, recentFailures: 0, refusal: null,
     });
   });
 
@@ -636,7 +636,7 @@ describe('summary follow-ups', () => {
     const key = softwareRemovalTitleKey(f.title, f.vendor);
 
     expect((await summary([{ name: f.title, vendor: f.vendor }]))[key]).toEqual({
-      activeRunIds: [], counts: {}, keepRemoving: false, recentFailures: 1,
+      activeRunIds: [], counts: {}, stoppedCounts: {}, automatic: {}, keepRemoving: false, recentFailures: 1, refusal: null,
     });
 
     const old = new Date(Date.now() - 25 * 60 * 60 * 1000);

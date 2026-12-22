@@ -15,6 +15,9 @@
  */
 import {
   OEM_DAYS_OF_WEEK,
+  OEM_VENDOR_RESTART_RESERVE_MINUTES,
+  oemLaneNeedsRestartControlForEveryCategory,
+  type OemLane,
   type OemOutcome,
   type OemUpdatesInlineSettings,
 } from '@breeze/shared';
@@ -177,16 +180,28 @@ function spreadMinutes(windowMinutes: number): number {
 }
 
 /**
+ * How long before the window closes the last run may start. As long as the spread, but
+ * on a lane whose vendor tool restarts the device by itself (Dell) a fixed reserve: a
+ * run and that restart both have to end inside the window (decision 2026-12-21, #14713).
+ */
+function closingMinutes(windowMinutes: number, lane: OemLane): number {
+  return oemLaneNeedsRestartControlForEveryCategory(lane)
+    ? OEM_VENDOR_RESTART_RESERVE_MINUTES
+    : spreadMinutes(windowMinutes);
+}
+
+/**
  * How far into the window this device starts, to spread out the downloads.
  *
  * Below the first hour (or half) of the window, and also at least two ticks before
  * {@link notAfterFor}: an offset in the last tick before it would be seen by no tick
  * at all, night after night, since both the offset and the tick phase are fixed. So a
  * 1-hour window spreads over its first 10 minutes, a 2-hour one over 40, and a window
- * of 3 hours or more over the full hour.
+ * of 3 hours or more over the full hour. A Dell run needs 3 hours at least: that
+ * window spreads over 40 minutes, and one of 4 hours or more over the full hour.
  */
-export function stableOffsetMinutes(deviceId: string, windowMinutes: number): number {
-  const beforeNotAfter = windowMinutes - spreadMinutes(windowMinutes) - 2 * OEM_TICK_MINUTES;
+export function stableOffsetMinutes(deviceId: string, windowMinutes: number, lane: OemLane): number {
+  const beforeNotAfter = windowMinutes - closingMinutes(windowMinutes, lane) - 2 * OEM_TICK_MINUTES;
   const bound = Math.floor(Math.min(spreadMinutes(windowMinutes), beforeNotAfter));
   if (bound <= 0) return 0;
   // FNV-1a: small, stable across processes, and no crypto import for a spread.
@@ -198,9 +213,12 @@ export function stableOffsetMinutes(deviceId: string, windowMinutes: number): nu
   return (hash >>> 0) % bound;
 }
 
-/** The latest a run may start: late enough to use the window, early enough to finish in it. */
-export function notAfterFor(windowEnd: Date, windowMinutes: number): Date {
-  return new Date(windowEnd.getTime() - spreadMinutes(windowMinutes) * MINUTE_MS);
+/**
+ * The latest a run may start: late enough to use the window, early enough to finish in
+ * it. Before the window opens when it is too short for the lane, so nothing starts.
+ */
+export function notAfterFor(windowEnd: Date, windowMinutes: number, lane: OemLane): Date {
+  return new Date(windowEnd.getTime() - closingMinutes(windowMinutes, lane) * MINUTE_MS);
 }
 
 /**
