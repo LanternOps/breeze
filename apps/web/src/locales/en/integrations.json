@@ -378,7 +378,8 @@
     "chooseOrganization": "A Google Workspace belongs to one organization. Choose the organization to see or connect its Workspace.",
     "needsAttention": "Needs attention",
     "checkFailedAt": "The last check of this connection failed ({{time}}). Breeze cannot use the Workspace until this is fixed.",
-    "checkFailed": "The last check of this connection failed. Breeze cannot use the Workspace until this is fixed."
+    "checkFailed": "The last check of this connection failed. Breeze cannot use the Workspace until this is fixed.",
+    "loadFailed": "The connection could not be loaded"
   },
   "huntressIntegration": {
     "disconnect": "Disconnect",

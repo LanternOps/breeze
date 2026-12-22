@@ -399,7 +399,8 @@
     "chooseOrganization": "Bir Google Workspace tek bir kuruluşa aittir. Workspace'ini görmek veya bağlamak için kuruluşu seçin.",
     "needsAttention": "İlgilenilmesi gerekiyor",
     "checkFailedAt": "Bu bağlantının son denetimi başarısız oldu ({{time}}). Bu düzeltilene kadar Breeze Workspace'i kullanamaz.",
-    "checkFailed": "Bu bağlantının son denetimi başarısız oldu. Bu düzeltilene kadar Breeze Workspace'i kullanamaz."
+    "checkFailed": "Bu bağlantının son denetimi başarısız oldu. Bu düzeltilene kadar Breeze Workspace'i kullanamaz.",
+    "loadFailed": "Bağlantı yüklenemedi"
   },
   "huntressIntegration": {
     "disconnect": "Bağlantıyı kes",

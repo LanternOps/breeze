@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import GoogleWorkspaceIntegration from "./GoogleWorkspaceIntegration";
 import { GOOGLE_DWD_SCOPES_CSV } from "@breeze/shared";
@@ -117,42 +117,26 @@ describe("GoogleWorkspaceIntegration", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("keeps the red error UI for a genuine (non-404) load failure", async () => {
-    fetchWithAuthMock.mockResolvedValue(
-      makeResponse({ error: "Boom" }, false, 500),
-    );
-
+  it.each([
+    ["an error of the server", () => Promise.resolve(makeResponse({ error: "Boom" }, false, 500))],
+    ["no answer", () => Promise.reject(new Error("Network down"))],
+  ])("shows only the error with Retry after a failed read: %s", async (_name, failure) => {
+    fetchWithAuthMock.mockImplementationOnce(failure);
     render(<GoogleWorkspaceIntegration />);
 
-    await waitFor(() =>
-      expect(
-        screen.getByText(/Failed to load connection \(500\): Boom/i),
-      ).toBeInTheDocument(),
-    );
-    // Not swallowed into the calm state.
-    expect(
-      screen.queryByTestId("google-workspace-not-enabled"),
-    ).not.toBeInTheDocument();
-    // Connect form still renders for a real error (defect was only the not-enabled case).
-    expect(
-      screen.getByRole("button", { name: /Save & verify/i }),
-    ).toBeInTheDocument();
+    expect(await screen.findByTestId("google-workspace-load-error")).toHaveTextContent("The connection could not be loaded");
+    expect(screen.queryByTestId("google-workspace-not-enabled")).toBeNull();
+    // Neither a state nor a form: whether a connection exists is not known.
+    expect(screen.queryByText("Inactive")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Save & verify/i })).toBeNull();
+    expect(screen.queryByPlaceholderText("example.com")).toBeNull();
+
+    fetchWithAuthMock.mockResolvedValue(makeResponse(connected));
+    fireEvent.click(screen.getByTestId("google-workspace-load-error-retry"));
+    expect(await screen.findByDisplayValue("example.com")).toBeInTheDocument();
+    expect(screen.queryByTestId("google-workspace-load-error")).toBeNull();
   });
 
-  it("keeps the red error UI for a network error", async () => {
-    fetchWithAuthMock.mockRejectedValue(new Error("Network down"));
-
-    render(<GoogleWorkspaceIntegration />);
-
-    await waitFor(() =>
-      expect(
-        screen.getByText(/Failed to load connection: Network down/i),
-      ).toBeInTheDocument(),
-    );
-    expect(
-      screen.queryByTestId("google-workspace-not-enabled"),
-    ).not.toBeInTheDocument();
-  });
   it("lists every DWD scope the API requests, including the Gmail inbound connector scopes", async () => {
     fetchWithAuthMock.mockResolvedValue(makeResponse({ connected: false }));
 

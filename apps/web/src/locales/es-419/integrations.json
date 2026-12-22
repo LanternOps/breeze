@@ -399,7 +399,8 @@
     "chooseOrganization": "Un Google Workspace pertenece a una organización. Elige la organización para ver o conectar su Workspace.",
     "needsAttention": "Requiere atención",
     "checkFailedAt": "La última comprobación de esta conexión falló ({{time}}). Breeze no puede usar el Workspace hasta que se corrija.",
-    "checkFailed": "La última comprobación de esta conexión falló. Breeze no puede usar el Workspace hasta que se corrija."
+    "checkFailed": "La última comprobación de esta conexión falló. Breeze no puede usar el Workspace hasta que se corrija.",
+    "loadFailed": "No se pudo cargar la conexión"
   },
   "huntressIntegration": {
     "disconnect": "Desconectar",

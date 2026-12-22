@@ -16,6 +16,7 @@ import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { IntegrationPanelHeader } from "./IntegrationPanelHeader";
 import MaturityBadge from "../shared/MaturityBadge";
+import { ErrorState, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from "../shared/states";
 import { OrgRequiredGate } from "../shared/OrgRequiredGate";
 import { useOrgScope } from "../../hooks/useOrgScope";
 
@@ -50,7 +51,7 @@ export default function GoogleWorkspaceIntegration() {
 function GoogleWorkspaceConnection() {
   const { t } = useTranslation("integrations");
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [notEnabled, setNotEnabled] = useState(false);
   const [connection, setConnection] = useState<Connection | null>(null);
 
@@ -81,12 +82,10 @@ function GoogleWorkspaceConnection() {
         // normal state, not a failure — render a calm empty state, not a red error.
         if (res.status === 404 && /not enabled/i.test(errorText)) {
           setNotEnabled(true);
-          return;
+          setLoadError(null);
+          return true;
         }
-        setLoadError(
-          `Failed to load connection (${res.status}): ${(json as Record<string, unknown>).error ?? res.statusText}`,
-        );
-        return;
+        throw loadErrorFromStatus(res.status, json);
       }
       const data = (await res.json()) as Connection;
       setConnection(data);
@@ -95,21 +94,22 @@ function GoogleWorkspaceConnection() {
         setAdminEmail(data.adminEmail ?? "");
         setServiceAccountKey("");
       }
+      setLoadError(null);
     } catch (err) {
-      setLoadError(
-        `Failed to load connection: ${err instanceof Error ? err.message : "Network error"}`,
-      );
+      const failure = loadErrorFromThrown(err);
+      // Null: the session has ended, and the page is about to change.
+      if (!failure) return false;
+      setLoadError(failure);
     }
+    return true;
   }, []);
 
-  useEffect(() => {
-    const load = async () => {
-      setLoading(true);
-      await fetchConnection();
-      setLoading(false);
-    };
-    load();
+  const load = useCallback(async () => {
+    setLoading(true);
+    if (await fetchConnection()) setLoading(false);
   }, [fetchConnection]);
+
+  useEffect(() => { void load(); }, [load]);
 
   const handleSave = async () => {
     setSaveState({ status: "saving" });
@@ -182,6 +182,27 @@ function GoogleWorkspaceConnection() {
     }
   };
 
+  // Whether a connection exists is not known, so neither a state nor the form is shown.
+  if (loadError) {
+    return (
+      <div className="space-y-6">
+        <IntegrationPanelHeader
+          icon={<Users className="h-4 w-4" />}
+          title={t("googleWorkspaceIntegration.googleWorkspace")}
+          description={t("googleWorkspaceIntegration.connectAWorkspaceDomainSoTheAIAssistant2")}
+        />
+        <ErrorState
+          size="md"
+          testId="google-workspace-load-error"
+          title={t("googleWorkspaceIntegration.loadFailed")}
+          message={loadError.message}
+          busy={loading}
+          onRetry={loadError.retryable ? () => void load() : undefined}
+        />
+      </div>
+    );
+  }
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-20">
@@ -251,12 +272,6 @@ function GoogleWorkspaceConnection() {
           )
         }
       />
-
-      {loadError && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-          {loadError}
-        </div>
-      )}
 
       {needsAttention && (
         <div
