@@ -19,6 +19,11 @@ import {
   type AuditBaselineProfile,
 } from '../services/auditBaselineService';
 import {
+  lockAuditBaselines,
+  switchedOffDetails,
+  switchOffActiveBaselines,
+} from '../services/auditBaselineActivation';
+import {
   applyRequestBaselineMatch,
   baselineApplyRecord,
   checkApplyRequestBaseline,
@@ -255,59 +260,49 @@ auditBaselineRoutes.post(
 
     if (body.id) {
       const baselineId = body.id;
-      const [existing] = await db
-        .select()
-        .from(auditBaselines)
-        .where(and(
-          eq(auditBaselines.id, baselineId),
-          eq(auditBaselines.orgId, orgId),
-        ))
-        .limit(1);
+      const outcome = await db.transaction(async (tx) => {
+        await lockAuditBaselines(tx, orgId);
 
-      if (!existing) {
-        return c.json({ error: 'Baseline not found' }, 404);
-      }
+        const [existing] = await tx
+          .select()
+          .from(auditBaselines)
+          .where(and(
+            eq(auditBaselines.id, baselineId),
+            eq(auditBaselines.orgId, orgId),
+          ))
+          .limit(1);
+        if (!existing) return { status: 404, error: 'Baseline not found' } as const;
 
-      // Only what the request sends is written, never a value read above: the
-      // caller, or this read, can be older than someone else's saved edit.
-      const changes: Partial<typeof auditBaselines.$inferInsert> = { updatedAt: now };
-      if (body.name !== undefined) changes.name = body.name;
-      if (body.osType !== undefined) changes.osType = body.osType;
-      if (body.profile !== undefined) changes.profile = body.profile;
-      if (body.isActive !== undefined) changes.isActive = body.isActive;
+        // Only what the request sends is written: the caller can be looking at
+        // values that are older than someone else's saved edit.
+        const changes: Partial<typeof auditBaselines.$inferInsert> = { updatedAt: now };
+        if (body.name !== undefined) changes.name = body.name;
+        if (body.osType !== undefined) changes.osType = body.osType;
+        if (body.profile !== undefined) changes.profile = body.profile;
+        if (body.isActive !== undefined) changes.isActive = body.isActive;
 
-      const osType = body.osType ?? existing.osType as AuditBaselineOsType;
-      const profile = body.profile ?? existing.profile as AuditBaselineProfile;
-      // Stored settings belong to the stored system and profile.
-      if (body.settings !== undefined || osType !== existing.osType || profile !== existing.profile) {
-        const settings = settingsOrTemplate(body.settings, osType, profile);
-        if (!settings) return c.json({ error: CUSTOM_SETTINGS_REQUIRED }, 400);
-        changes.settings = settings;
-      }
+        const osType = body.osType ?? existing.osType as AuditBaselineOsType;
+        const profile = body.profile ?? existing.profile as AuditBaselineProfile;
+        // Stored settings belong to the stored system and profile.
+        if (body.settings !== undefined || osType !== existing.osType || profile !== existing.profile) {
+          const settings = settingsOrTemplate(body.settings, osType, profile);
+          if (!settings) return { status: 400, error: CUSTOM_SETTINGS_REQUIRED } as const;
+          changes.settings = settings;
+        }
 
-      await db.transaction(async (tx) => {
         // One active baseline per system: make room only when this request
         // activates this one, or moves an active one to another system.
-        if (body.isActive ?? (existing.isActive && osType !== existing.osType)) {
-          await tx
-            .update(auditBaselines)
-            .set({
-              isActive: false,
-              updatedAt: now,
-            })
-            .where(and(
-              eq(auditBaselines.orgId, orgId),
-              eq(auditBaselines.osType, osType),
-              eq(auditBaselines.isActive, true),
-              ne(auditBaselines.id, baselineId),
-            ));
-        }
+        const switchedOff = body.isActive ?? (existing.isActive && osType !== existing.osType)
+          ? await switchOffActiveBaselines(tx, { orgId, osType, exceptId: baselineId, now })
+          : [];
 
         await tx
           .update(auditBaselines)
           .set(changes)
           .where(eq(auditBaselines.id, baselineId));
+        return { switchedOff };
       });
+      if ('error' in outcome) return c.json({ error: outcome.error }, outcome.status);
 
       const [updated] = await db
         .select()
@@ -329,6 +324,7 @@ auditBaselineRoutes.post(
           osType: updated.osType,
           profile: updated.profile,
           isActive: updated.isActive,
+          ...switchedOffDetails(outcome.switchedOff),
         },
       });
 
@@ -348,22 +344,13 @@ auditBaselineRoutes.post(
     const settings = settingsOrTemplate(body.settings, osType, profile);
     if (!settings) return c.json({ error: CUSTOM_SETTINGS_REQUIRED }, 400);
 
-    const [created] = await db.transaction(async (tx) => {
-      if (body.isActive ?? true) {
-        await tx
-          .update(auditBaselines)
-          .set({
-            isActive: false,
-            updatedAt: now,
-          })
-          .where(and(
-            eq(auditBaselines.orgId, orgId),
-            eq(auditBaselines.osType, osType),
-            eq(auditBaselines.isActive, true),
-          ));
-      }
+    const { created, switchedOff } = await db.transaction(async (tx) => {
+      await lockAuditBaselines(tx, orgId);
+      const switchedOff = body.isActive ?? true
+        ? await switchOffActiveBaselines(tx, { orgId, osType, now })
+        : [];
 
-      return tx
+      const [created] = await tx
         .insert(auditBaselines)
         .values({
           orgId,
@@ -376,6 +363,7 @@ auditBaselineRoutes.post(
           updatedAt: now,
         })
         .returning();
+      return { created, switchedOff };
     });
 
     if (!created) {
@@ -392,6 +380,7 @@ auditBaselineRoutes.post(
         osType: created.osType,
         profile: created.profile,
         isActive: created.isActive,
+        ...switchedOffDetails(switchedOff),
       },
     });
 

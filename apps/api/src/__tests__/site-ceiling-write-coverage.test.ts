@@ -105,6 +105,10 @@ const ALLOWED_WITHOUT_CEILING_CHECK: Record<string, string> = {
   // canMutateOrgWideGovernance) before it reads or writes anything.
   'services/aiToolsAuditBaselines.ts':
     'its one auditBaselines write (create) runs orgWideWriteDenied, the assistant wrapper of canMutateOrgWideGovernance, first — verify that call when editing this file',
+  // Switches off the active baseline inside the transaction of the two callers
+  // above, POST /audit-baselines and the assistant's create.
+  'services/auditBaselineActivation.ts':
+    'runs only inside the transaction of routes/auditBaselines.ts POST / and services/aiToolsAuditBaselines.ts create, which gate first — verify both callers when editing this file',
   // Seeds the built-in inactive templates for every organization at startup.
   'services/auditBaselineService.ts':
     'seeds the built-in inactive baseline templates for all organizations in system context — no caller-scoped auth object reaches this path',

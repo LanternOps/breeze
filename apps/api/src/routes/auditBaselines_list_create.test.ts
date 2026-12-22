@@ -230,7 +230,7 @@ describe('auditBaselines routes', () => {
         updatedAt: NOW,
       };
       vi.mocked(db.transaction).mockImplementation(async (fn: any) => {
-        return [created];
+        return { created, switchedOff: [] };
       });
 
       const res = await app.request('/baselines', {
@@ -298,20 +298,9 @@ describe('auditBaselines routes', () => {
         createdAt: NOW,
         updatedAt: NOW,
       };
-      // First select: find existing
-      vi.mocked(db.select).mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([existing]),
-          }),
-        }),
-      } as any);
-
       const updated = { ...existing, name: 'Updated Name', updatedAt: NOW };
-      vi.mocked(db.transaction).mockImplementation(async (fn: any) => {
-        // simulate transaction
-      });
-      // Second select: get updated
+      vi.mocked(db.transaction).mockResolvedValue({ switchedOff: [] });
+      // The row as stored after the transaction
       vi.mocked(db.select).mockReturnValueOnce({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
@@ -338,13 +327,10 @@ describe('auditBaselines routes', () => {
 
     it('returns 404 when updating a non-existent baseline', async () => {
       vi.mocked(resolveOrgId).mockReturnValue({ orgId: ORG_ID } as any);
-      vi.mocked(db.select).mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([]),
-          }),
-        }),
-      } as any);
+      vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn({
+        execute: async () => [],
+        select: () => ({ from: () => ({ where: () => ({ limit: async () => [] }) }) }),
+      }));
 
       const res = await app.request('/baselines', {
         method: 'POST',
@@ -383,15 +369,18 @@ describe('auditBaselines routes', () => {
       async function update(body: Record<string, unknown>, row: Record<string, unknown> = stored) {
         vi.mocked(resolveOrgId).mockReturnValue({ orgId: ORG_ID } as any);
         vi.mocked(db.select).mockReset();
-        vi.mocked(db.select).mockReturnValue({
-          from: () => ({ where: () => ({ limit: async () => [row] }) }),
-        } as any);
+        const select = () => ({ from: () => ({ where: () => ({ limit: async () => [row] }) }) });
+        vi.mocked(db.select).mockImplementation(select as any);
+        const steps: string[] = [];
         const sets: Record<string, unknown>[] = [];
         vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn({
+          execute: async () => { steps.push('lock'); return []; },
+          select: () => { steps.push('read'); return select(); },
           update: () => ({
             set: (values: Record<string, unknown>) => {
               sets.push(values);
-              return { where: async () => undefined };
+              steps.push('write');
+              return { where: () => Object.assign(Promise.resolve(), { returning: async () => [] }) };
             },
           }),
         }));
@@ -400,7 +389,7 @@ describe('auditBaselines routes', () => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ id: BASELINE_ID, ...body }),
         });
-        return { res, sets, own: sets.at(-1) };
+        return { res, sets, steps, own: sets.at(-1) };
       }
 
       it.each([
@@ -411,6 +400,11 @@ describe('auditBaselines routes', () => {
         expect(res.status).toBe(200);
         expect(sets).toHaveLength(writes);
         expect(own).toEqual({ isActive, updatedAt: expect.any(Date) });
+      });
+
+      it('takes the lock, then reads, then writes', async () => {
+        const { steps } = await update({ isActive: true });
+        expect(steps).toEqual(['lock', 'read', 'write', 'write']);
       });
 
       it('accepts a custom baseline without settings', async () => {
