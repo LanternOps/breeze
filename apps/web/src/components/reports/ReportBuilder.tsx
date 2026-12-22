@@ -387,8 +387,8 @@ export default function ReportBuilder({
         : undefined;
 
   // SF9: leaving with unsaved edits asks first. Of the organization only the
-  // user's own choice counts: a default can arrive after the form opened. Contact recipients are not in
-  // here: each click on one is saved at once.
+  // user's own choice counts: a default can arrive after the form opened. Contact
+  // recipients are not in here: each click on one is saved at once.
   const formState = JSON.stringify([
     reportName, reportType, period, groupIds, format, schedule, scheduleTime, scheduleDay, scheduleDate,
     emailInput, baseConfig ?? null, covers, userPickedOrg, rulesRemoved

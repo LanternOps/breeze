@@ -3,7 +3,7 @@
  * For a stored configuration of EVERY report type: open the real edit page,
  * save without an edit, and compare everything a generator reads.
  */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuth = vi.fn();
@@ -101,7 +101,13 @@ describe('opening and saving a stored report changes nothing its generator reads
     }));
     render(<ReportEditPage reportId="rep-1" />);
     await screen.findByDisplayValue('Stored');
-    fireEvent.click(await screen.findByTestId('report-builder-submit'));
+    await screen.findByTestId('report-builder-submit');
+    // Opening it is not an edit: leaving again must not ask (SF9).
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    const leave = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(leave);
+    expect(leave.defaultPrevented).toBe(false);
+    fireEvent.click(screen.getByTestId('report-builder-submit'));
     const put = () => fetchWithAuth.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'PUT');
     await waitFor(() => expect(put()).toBeDefined());
     const body = JSON.parse(String((put()![1] as RequestInit).body)) as { type: string; config: Record<string, unknown> };
