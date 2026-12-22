@@ -894,6 +894,9 @@
         "empty": "Aucune variante de prompt n'est enregistrée.",
         "error": "Impossible de charger le rapport des variantes de prompt."
       }
+    },
+    "trustQueue": {
+      "loadMoreFailed": "Impossible de charger plus de partenaires"
     }
   },
   "audit": {

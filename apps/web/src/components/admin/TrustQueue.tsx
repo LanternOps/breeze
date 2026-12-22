@@ -1,8 +1,12 @@
 import { Fragment, useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight, ShieldCheck } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, handleActionError, runAction } from '../../lib/runAction';
+import { ErrorState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { showToast } from '../shared/Toast';
+// Initializes the shared i18next singleton before the island renders translated text.
+import '../../lib/i18n';
 import {
   TrustClassifierBanner,
   blockerLabel,
@@ -170,10 +174,13 @@ function EvidenceCardDetails({ card }: { card: EvidenceCard }) {
 }
 
 export default function TrustQueue() {
+  const { t } = useTranslation('admin');
   const [rows, setRows] = useState<TrustQueueRow[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadState, setLoadState] = useState<LoadState>('loading');
   const [loadingMore, setLoadingMore] = useState(false);
+  /** A further page that could not be read; the rows already loaded stay. */
+  const [moreError, setMoreError] = useState<LoadError | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [actingOn, setActingOn] = useState<string | null>(null);
   const [classifier, setClassifier] = useState<TrustQueueClassifier | undefined>(undefined);
@@ -181,12 +188,17 @@ export default function TrustQueue() {
   const loadPage = useCallback(async (cursor?: string) => {
     if (cursor) setLoadingMore(true);
     else setLoadState('loading');
+    setMoreError(null);
 
     try {
       // Cards are requested with each bounded page. Expansion is therefore
       // instant and never triggers an unbounded per-row request waterfall.
       const url = `/admin/trust/queue?limit=50&card=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
       const response = await fetchWithAuth(url);
+      if (cursor && !response.ok) {
+        setMoreError(loadErrorFromStatus(response.status, await response.json().catch(() => null)));
+        return;
+      }
       if (response.status === 401 || response.status === 403) {
         setLoadState('unauthorized');
         return;
@@ -200,8 +212,9 @@ export default function TrustQueue() {
       setNextCursor(body.nextCursor);
       if (!cursor) setClassifier(body.classifier);
       setLoadState('ready');
-    } catch {
-      setLoadState('error');
+    } catch (err) {
+      if (cursor) setMoreError(loadErrorFromThrown(err));
+      else setLoadState('error');
     } finally {
       setLoadingMore(false);
     }
@@ -210,6 +223,13 @@ export default function TrustQueue() {
   useEffect(() => {
     void loadPage();
   }, [loadPage]);
+
+  // No row is left, but the queue goes on: read the next page. A failed read
+  // waits for Retry.
+  const readOn = loadState === 'ready' && rows.length === 0 && nextCursor !== null;
+  useEffect(() => {
+    if (readOn && nextCursor) void loadPage(nextCursor);
+  }, [readOn, nextCursor, loadPage]);
 
   const act = async (row: TrustQueueRow, action: TrustAction) => {
     const reason = window.prompt(`Reason for ${action === 'approve' ? 'approving' : action === 'restrict' ? 'restricting' : 'suspending'} ${row.name}:`);
@@ -347,7 +367,10 @@ export default function TrustQueue() {
 
       <TrustClassifierBanner classifier={classifier} />
 
-      {rows.length === 0 ? (
+      <StateRegion label="Partner trust queue" className="space-y-6">
+      {readOn ? (
+        !moreError && <p className="py-12 text-center text-sm text-muted-foreground">Loading partner trust queue…</p>
+      ) : rows.length === 0 ? (
         <div className="rounded-lg border bg-card p-12 text-center" data-testid="trust-queue-empty">
           <ShieldCheck className="mx-auto h-12 w-12 text-muted-foreground/40" />
           <h2 className="mt-4 text-lg font-semibold">The trust queue is empty</h2>
@@ -440,7 +463,17 @@ export default function TrustQueue() {
         </div>
       )}
 
-      {nextCursor && (
+      {moreError && nextCursor && (
+        <ErrorState
+          testId="trust-queue-more-error"
+          kind={moreError.kind === 'timeout' ? 'timeout' : 'error'}
+          title={t('admin.trustQueue.loadMoreFailed')}
+          message={moreError.message}
+          onRetry={moreError.retryable ? () => void loadPage(nextCursor) : undefined}
+        />
+      )}
+
+      {nextCursor && !readOn && !moreError && (
         <div className="text-center">
           <button
             type="button"
@@ -452,6 +485,7 @@ export default function TrustQueue() {
           </button>
         </div>
       )}
+      </StateRegion>
     </div>
   );
 }

@@ -894,6 +894,9 @@
         "empty": "Keine Prompt-Varianten registriert.",
         "error": "Der Bericht zu den Prompt-Varianten konnte nicht geladen werden."
       }
+    },
+    "trustQueue": {
+      "loadMoreFailed": "Weitere Partner konnten nicht geladen werden"
     }
   },
   "audit": {

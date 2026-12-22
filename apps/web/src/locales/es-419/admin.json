@@ -894,6 +894,9 @@
         "empty": "No hay variantes de prompt registradas.",
         "error": "No se pudo cargar el informe de variantes de prompt."
       }
+    },
+    "trustQueue": {
+      "loadMoreFailed": "No se pudieron cargar más socios"
     }
   },
   "audit": {

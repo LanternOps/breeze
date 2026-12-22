@@ -894,6 +894,9 @@
         "empty": "Nenhuma variante de prompt registrada.",
         "error": "Não foi possível carregar o relatório de variantes de prompt."
       }
+    },
+    "trustQueue": {
+      "loadMoreFailed": "Não foi possível carregar mais parceiros"
     }
   },
   "audit": {

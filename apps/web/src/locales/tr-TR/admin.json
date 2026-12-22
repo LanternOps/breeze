@@ -894,6 +894,9 @@
         "empty": "Kayıtlı istem varyantı yok.",
         "error": "İstem varyantı raporu yüklenemedi."
       }
+    },
+    "trustQueue": {
+      "loadMoreFailed": "Daha fazla iş ortağı yüklenemedi"
     }
   },
   "audit": {

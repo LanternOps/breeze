@@ -894,6 +894,9 @@
         "empty": "No prompt variants are registered.",
         "error": "Couldn't load the prompt variant report."
       }
+    },
+    "trustQueue": {
+      "loadMoreFailed": "More partners could not be loaded"
     }
   },
   "audit": {
