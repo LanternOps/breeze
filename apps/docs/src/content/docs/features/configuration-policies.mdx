@@ -251,6 +251,8 @@ blocked or unconvertible row deliberately.
 | **Check interval** | How often to re-evaluate (minutes) |
 | **Remediation script** | Script to run when `enforce` mode detects non-compliance. Choosing one needs the `scripts:execute` permission and access to that script (see [Automation](#security-monitoring-automation)) |
 
+A rule's remediation is **None** (it only reports) or **Run Script**. A new software rule starts with **None**. A rule saved earlier with **Deploy Software** keeps that value until you change it, and the form shows it as *Not available yet, only reports*: nothing is installed. To install missing software, use a [software policy](/features/software-policies/).
+
 ### Backup
 
 <Aside type="caution">
