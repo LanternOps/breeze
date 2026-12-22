@@ -372,3 +372,50 @@ describe('TdSynnexCatalogPanel', () => {
     });
   });
 });
+
+describe('TdSynnexCatalogPanel: settings that were not read', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    statusResponse = jsonResponse({ error: 'Boom' }, 500);
+    fetchWithAuth.mockImplementation((url: string) => {
+      if (url.includes('/orgs/partners/me')) return Promise.resolve(jsonResponse({}));
+      if (url.includes('/test')) return Promise.resolve(jsonResponse({ error: 'no' }, 422));
+      return Promise.resolve(statusResponse);
+    });
+  });
+
+  it('shows the error with Retry and no form, and Retry brings the stored values', async () => {
+    render(<TdSynnexCatalogPanel />);
+    expect(await screen.findByTestId('td-synnex-load-error')).toHaveTextContent('Boom');
+    expect(screen.queryByTestId('td-synnex-save')).toBeNull();
+    expect(screen.queryByTestId('td-synnex-base-url')).toBeNull();
+    expect(screen.queryByTestId('td-synnex-status-label')).toBeNull();
+
+    statusResponse = jsonResponse(statusPayload);
+    fireEvent.click(screen.getByTestId('td-synnex-load-error-retry'));
+    expect(await screen.findByTestId('td-synnex-api-key')).toHaveValue('********');
+    expect(screen.queryByTestId('td-synnex-load-error')).toBeNull();
+    expect(fetchWithAuth.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'PUT')).toHaveLength(0);
+  });
+
+  it('treats a 200 without settings as a failed read', async () => {
+    statusResponse = jsonResponse({});
+    render(<TdSynnexCatalogPanel />);
+    expect(await screen.findByTestId('td-synnex-load-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('td-synnex-save')).toBeNull();
+  });
+
+  it.each([
+    ['fails', () => jsonResponse({ error: 'Boom' }, 500)],
+    ['succeeds', () => jsonResponse(statusPayload)],
+  ])('keeps unsaved edits when the read after a failed test %s', async (_name, next) => {
+    statusResponse = jsonResponse(statusPayload);
+    render(<TdSynnexCatalogPanel />);
+    fireEvent.change(await screen.findByTestId('td-synnex-region'), { target: { value: 'CA' } });
+    statusResponse = next();
+    fireEvent.click(screen.getByTestId('td-synnex-test'));
+    await waitFor(() => expect(fetchWithAuth.mock.calls.filter(([u]) => String(u).includes('/status'))).toHaveLength(2));
+    await waitFor(() => expect(screen.getByTestId('td-synnex-test')).toBeEnabled());
+    expect(screen.getByTestId('td-synnex-region')).toHaveValue('CA');
+  });
+});

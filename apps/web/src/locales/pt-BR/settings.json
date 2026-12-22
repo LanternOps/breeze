@@ -6478,7 +6478,6 @@
     "description": "Descrição",
     "cancel": "Cancelar",
     "imported": "Importado {{name}}",
-    "failed": "falhou",
     "tDSYNNEXSettingsFailedToSave": "As configurações do TD SYNNEX não foram salvas.",
     "tDSYNNEXConnectionTestFailed": "O teste de conexão TD SYNNEX falhou.",
     "tDSYNNEXItemImportFailed": "Falha na importação do item TD SYNNEX.",

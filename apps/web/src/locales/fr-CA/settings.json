@@ -6468,7 +6468,6 @@
     "description": "Description",
     "cancel": "Annuler",
     "imported": "Importé {{name}}",
-    "failed": "Échec",
     "tDSYNNEXSettingsFailedToSave": "Les paramètres TD SYNNEX n’ont pas pu enregistrer.",
     "tDSYNNEXConnectionTestFailed": "Test de connexion TD SYNNEX échoué.",
     "tDSYNNEXItemImportFailed": "Importation d’éléments TD SYNNEX échouée.",

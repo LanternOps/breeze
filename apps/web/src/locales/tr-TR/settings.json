@@ -6478,7 +6478,6 @@
     "description": "Açıklama",
     "cancel": "İptal",
     "imported": "İçe aktarıldı {{name}}",
-    "failed": "başarısız oldu",
     "tDSYNNEXSettingsFailedToSave": "TD SYNNEX ayarları kaydedilemedi.",
     "tDSYNNEXConnectionTestFailed": "TD SYNNEX bağlantı testi başarısız oldu.",
     "tDSYNNEXItemImportFailed": "TD SYNNEX öğesinin içe aktarımı başarısız oldu.",
