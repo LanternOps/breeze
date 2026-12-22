@@ -389,7 +389,8 @@ describe('Discovery profile: two people', () => {
     answerSave = refused;
     pressSave();
     expect(await screen.findByText(/Someone else changed this profile/)).toBeInTheDocument();
-    expect(screen.getByLabelText('Profile name')).toHaveValue('Changed by a colleague');
+    // The form takes the values of the profile it was given in an effect after it is drawn.
+    await waitFor(() => expect(screen.getByLabelText('Profile name')).toHaveValue('Changed by a colleague'));
     expect(screen.getByTestId('discovery-profile-community-stored')).toHaveTextContent('1');
     expect(vi.mocked(showToast)).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
 
