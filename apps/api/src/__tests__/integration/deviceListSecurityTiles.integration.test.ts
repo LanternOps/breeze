@@ -51,6 +51,7 @@ const PAGES: Record<string, Record<string, Condition | null>> = {
     total: null,
     compliant: is('passwordPolicyCompliant', true),
     nonCompliant: is('passwordPolicyCompliant', false),
+    unknown: { field: 'securityStatus.passwordPolicyCompliant', operator: 'isNull', value: '' },
     notReported: NOT_REPORTED,
   },
   antivirus: {
@@ -164,7 +165,7 @@ async function seedFleet(f: TwoPartners) {
 const ORG_A = {
   encryption: { encrypted: 3, partial: 1, unencrypted: 1, stateUnknown: 1, notReported: 2, bitlocker: 1, filevault: 1, luks: 1, unknown: 2 },
   firewall: { total: 8, enabled: 2, disabled: 2, notReported: 2 },
-  passwordPolicy: { total: 8, compliant: 2, nonCompliant: 4, notReported: 2 },
+  passwordPolicy: { total: 8, compliant: 2, nonCompliant: 2, unknown: 2, notReported: 2 },
   // The antivirus status ignores firewall, encryption and device state: the partly encrypted
   // device with its firewall off and the offline device are both protected (#14548).
   antivirus: { total: 8, protected: 4, unprotected: 1, unknown: 1, notReported: 2 },

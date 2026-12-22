@@ -169,18 +169,27 @@ describe('get_security_compliance', () => {
     expect(out.summary).toMatchObject({ total: 2, enabled: 1, unknown: 1 });
   });
 
-  it('password_policy: a device with no security report adds nothing to commonFailures; every other number is unchanged (#13852)', async () => {
+  it('password_policy: a device with no security report is not reported, never non-compliant (#13852)', async () => {
     h.listStatusRows.mockResolvedValue([
       statusRow(DEV, { hasStatusRow: false, passwordPolicySummary: null }),
       statusRow(DEV2, { hasStatusRow: true, passwordPolicySummary: { checks: [{ rule: 'Minimum length', key: 'min_length', pass: false }, { rule: 'Complexity', key: 'complexity', pass: true }] } }),
     ]);
     const out = await run('get_security_compliance', { view: 'password_policy' });
     expect(out.summary).toEqual({
-      total: 2, compliant: 0, nonCompliant: 2, compliancePercent: 0,
+      total: 2, compliant: 0, nonCompliant: 1, unknown: 0, notReported: 1, compliancePercent: 0,
       commonFailures: [{ rule: 'Minimum length', count: 1 }],
     });
+    const only = await run('get_security_compliance', { view: 'password_policy', filter: 'not_reported' });
+    expect((only.devices as Array<{ deviceId: string }>).map((d) => d.deviceId)).toEqual([DEV]);
     // The device still lists its (unknown) checks: only the failures summary leaves it out.
     expect((out.devices as Array<{ deviceId: string; checks: unknown[] }>).find((d) => d.deviceId === DEV)!.checks).toHaveLength(5);
+  });
+
+  it('encryption: a state nobody read is unknown and a device with no report is not_reported, neither unencrypted', async () => {
+    h.listStatusRows.mockResolvedValue([statusRow(DEV, { encryptionStatus: 'unknown', hasStatusRow: false }), statusRow(DEV2, { encryptionStatus: 'unknown', hasStatusRow: true })]);
+    const out = await run('get_security_compliance', { view: 'encryption' });
+    expect(out.summary).toMatchObject({ total: 2, unencrypted: 0, unknown: 1, notReported: 1 });
+    expect((out.devices as Array<{ encryptionStatus: string }>).map((d) => d.encryptionStatus)).toEqual(['not_reported', 'unknown']);
   });
 
   it('applies the exact-device axis before paging and counting', async () => {

@@ -33,7 +33,9 @@ export interface DeviceListEncryptionVolume {
 export interface DeviceListPasswordPolicyCheck {
   rule: string;
   key: string;
+  /** The check passed. `false` for a failure and for a setting nobody read: `result` tells them apart. */
   pass: boolean;
+  result: 'pass' | 'fail' | 'unknown';
   current?: string;
   required?: string;
 }
@@ -68,6 +70,7 @@ export interface DeviceListSecurityStatusProjection {
   encryptionVolumes: DeviceListEncryptionVolume[] | null;
   /** At least one active recovery key is escrowed. Only this yes/no: never the key or its id. */
   recoveryKeyEscrowed: boolean;
+  /** `false` only for a measured failure; `null` with `reported`: none failed, but some setting was not read. */
   passwordPolicyCompliant: boolean | null;
   /** From the first 100 checks reported; `passwordPolicyCompliant` reads the same ones. */
   passwordPolicyChecks: DeviceListPasswordPolicyCheck[] | null;

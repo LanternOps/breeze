@@ -72,6 +72,22 @@ describe('export projection columns', () => {
     ]);
   });
 
+  it('writes the words the Encryption and Password policy pages show for what was not measured', () => {
+    const cols = exportProjectionColumns([{ name: 'securityStatus', args: {} }], [
+      { header: 'Encryption', projection: 'securityStatus', field: 'encryptionStatus' },
+      { header: 'Password', projection: 'securityStatus', field: 'passwordPolicyCompliant' },
+    ]);
+    const csv = devicesToCsv(['hostname'], [
+      agent({ securityStatus: { reported: true, encryptionStatus: 'unencrypted', passwordPolicyCompliant: false } }),
+      agent({ securityStatus: { reported: true, encryptionStatus: 'unknown', passwordPolicyCompliant: null } }),
+      agent({ securityStatus: { reported: false, encryptionStatus: null, passwordPolicyCompliant: null } }),
+      agent({}),
+    ], {}, cols);
+    expect(csv.split('\n').slice(1)).toEqual([
+      '"qa-01","unencrypted","No"', '"qa-01","unknown","Unknown"', '"qa-01","Not reported","Not reported"', '"qa-01","",""',
+    ]);
+  });
+
   it('keeps a blank for another empty security field of a reported device', () => {
     const cols = exportProjectionColumns([{ name: 'securityStatus', args: {} }], [
       { header: 'Local', projection: 'securityStatus', field: 'localAccounts' },

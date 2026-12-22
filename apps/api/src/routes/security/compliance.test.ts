@@ -324,7 +324,7 @@ describe('GET /password-policy', () => {
     });
   });
 
-  it('a device with no security report adds nothing to commonFailures; every other number is unchanged (#13852)', async () => {
+  it('a device with no security report is not reported: neither compliant nor non-compliant, and in no failure (#13852)', async () => {
     listStatusRowsMock.mockResolvedValue([
       statusRow({ deviceId: DEV_ESCROWED, hasStatusRow: false, passwordPolicySummary: null }),
       statusRow({
@@ -336,11 +336,26 @@ describe('GET /password-policy', () => {
     expect(res.status).toBe(200);
     const body = await res.json() as { data: Array<{ deviceId: string; checks: unknown[] }>; summary: unknown };
     expect(body.summary).toEqual({
-      total: 2, compliant: 0, nonCompliant: 2, compliancePercent: 0,
+      total: 2, compliant: 0, nonCompliant: 1, unknown: 0, notReported: 1, compliancePercent: 0,
       commonFailures: [{ rule: 'Minimum length', count: 1 }],
     });
     // The device itself is listed as before, with its unknown checks.
     expect(body.data.find((d) => d.deviceId === DEV_ESCROWED)!.checks).toHaveLength(5);
+  });
+
+  it('compliancePercent is over the devices that were measured', async () => {
+    const good = { minLength: 14, complexityEnabled: true, maxAgeDays: 60, lockoutThreshold: 5, historyCount: 10 };
+    listStatusRowsMock.mockResolvedValue([
+      statusRow({ deviceId: 'a', passwordPolicySummary: good }),
+      statusRow({ deviceId: 'b', passwordPolicySummary: { ...good, minLength: 6 } }),
+      statusRow({ deviceId: 'c', passwordPolicySummary: null }),
+      statusRow({ deviceId: 'd', hasStatusRow: false }),
+    ]);
+    const body = await (await buildApp().request('/password-policy')).json() as { data: Array<Record<string, unknown>>; summary: unknown };
+    expect(body.summary).toMatchObject({ total: 4, compliant: 1, nonCompliant: 1, unknown: 1, notReported: 1, compliancePercent: 50 });
+    expect(body.data.map((d) => [d.compliance, d.compliant, d.reported])).toEqual([
+      ['compliant', true, true], ['non_compliant', false, true], ['unknown', false, true], ['not_reported', false, false],
+    ]);
   });
 });
 

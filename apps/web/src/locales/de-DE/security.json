@@ -439,7 +439,9 @@
     "status": "Status",
     "totalDevices": "Gesamtzahl der Geräte",
     "windows": "Windows",
-    "details": "Einzelheiten"
+    "details": "Einzelheiten",
+    "unknown": "Unbekannt",
+    "unknownFilterChip": "Compliance ist Unbekannt"
   },
   "securityRecommendationsPage": {
     "actionFailed": "Die Empfehlung konnte nicht aktualisiert werden.",

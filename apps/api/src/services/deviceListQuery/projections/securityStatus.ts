@@ -388,7 +388,7 @@ const filterFields: Record<string, DeviceListProjectionFilterField> = {
     return comparison.holds(true) ? escrowed : sql`NOT ${escrowed}`;
   }),
   'securityStatus.passwordPolicyCompliant': listField((operator, value) =>
-    onListValue('compliant', booleanComparison('securityStatus.passwordPolicyCompliant', operator, value, false))),
+    onListValue('compliant', booleanComparison('securityStatus.passwordPolicyCompliant', operator, value, true))),
   'securityStatus.localAccounts': listField((operator, value) => onListValue('local_accounts', countComparison('securityStatus.localAccounts', operator, value))),
   'securityStatus.adminAccounts': listField((operator, value) => onListValue('admin_accounts', countComparison('securityStatus.adminAccounts', operator, value))),
 };
@@ -403,11 +403,12 @@ export const securityStatusProjection: DeviceListProjection = {
   sortKeyTypes: Object.fromEntries(Object.entries(SORT_VALUES).map(([key, { type }]) => [key, type])),
   filterRead: listValuesRead,
   filterFields,
-  // A report without a firewall reading is Unknown, as the Firewall page shows
-  // it; a device with no report stays blank (#14388).
+  // The words the pages show. Firewall: a report without a reading is Unknown, a
+  // device with no report stays blank (#14388).
   exportEmpty: Object.freeze({
     firewallEnabled: (values: Readonly<Record<string, unknown>>) => (values.reported === true ? 'Unknown' : null),
     // Empty only for a device with no report: a report always has a state, `unknown` included.
     encryptionStatus: () => 'Not reported',
+    passwordPolicyCompliant: (values: Readonly<Record<string, unknown>>) => (values.reported === true ? 'Unknown' : 'Not reported'),
   }),
 };

@@ -302,12 +302,21 @@ function thresholds({ minLength, complexity, maxAge, lockout, history }: Securit
   };
 }
 
-/** `parsePasswordPolicySummary(...).compliant`. */
+/**
+ * `parsePasswordPolicySummary(...).compliance` as a boolean: false when a check
+ * failed, true when every check passed, NULL (unknown) when none failed but one
+ * was not read. The thresholds' AND gives exactly that in SQL's own logic.
+ */
 export const passwordCompliant = (report: SecurityReport): SQL => {
-  const all = sql.join(Object.values(thresholds(report)).map(({ pass }) => sql`coalesce(${pass}, false)`), sql` AND `);
-  return sql`(SELECT CASE WHEN count(*) > 0 THEN bool_and(coalesce(${toBool(sql`c.item -> 'pass'`)}, false)) ELSE (${all}) END
-      FROM jsonb_array_elements(${report.checks}) c(item) WHERE jsonb_typeof(c.item) = 'object')`;
+  const all = sql.join(Object.values(thresholds(report)).map(({ pass }) => pass), sql` AND `);
+  return sql`(SELECT CASE WHEN count(*) = 0 THEN (${all}) WHEN bool_or(c.pass IS FALSE) THEN false WHEN bool_and(c.pass IS TRUE) THEN true END
+      FROM (SELECT ${toBool(sql`i.item -> 'pass'`)} AS pass FROM jsonb_array_elements(${report.checks}) i(item)
+             WHERE jsonb_typeof(i.item) = 'object' OFFSET 0) c)`;
 };
+
+/** `policyCheck`'s two fields for a reading: `pass`, and the `result` that tells a failure from no reading. */
+const checkResult = (reading: SQL): SQL =>
+  sql`'pass', coalesce(${reading}, false), 'result', (CASE WHEN ${reading} THEN 'pass' WHEN NOT ${reading} THEN 'fail' ELSE 'unknown' END)`;
 
 /** `parsePasswordPolicySummary(...).checks`. */
 export const passwordChecks = (report: SecurityReport): SQL => {
@@ -318,10 +327,10 @@ export const passwordChecks = (report: SecurityReport): SQL => {
   };
   const values = thresholds(report);
   const fallback = sql.join(THRESHOLD_CHECKS.map((t) => sql`jsonb_build_object('rule', ${t.rule}::text, 'key', ${t.key}::text,
-      'pass', coalesce(${values[t.key].pass}, false), 'current', ${values[t.key].current}, 'required', ${t.required}::text)`), sql`, `);
+      ${checkResult(values[t.key].pass)}, 'current', ${values[t.key].current}, 'required', ${t.required}::text)`), sql`, `);
   return sql`coalesce((
     SELECT jsonb_agg(jsonb_build_object('rule', coalesce(${toText(sql`c.item -> 'rule'`)}, ${key}), 'key', ${key},
-        'pass', coalesce(${toBool(sql`c.item -> 'pass'`)}, false)) || ${optional('current')} || ${optional('required')} ORDER BY c.n)
+        ${checkResult(toBool(sql`c.item -> 'pass'`))}) || ${optional('current')} || ${optional('required')} ORDER BY c.n)
       FROM jsonb_array_elements(${report.checks}) WITH ORDINALITY c(item, n) WHERE jsonb_typeof(c.item) = 'object'
   ), jsonb_build_array(${fallback}))`;
 };

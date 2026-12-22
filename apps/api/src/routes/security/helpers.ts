@@ -318,12 +318,13 @@ export async function listStatusRows(auth: AuthContext, orgId?: string): Promise
 
 /**
  * The password policy failures summary (`commonFailures`): per rule, the
- * devices whose check failed, most first. A device with no security report
- * (#13852) adds nothing: its checks are unknown, not failed. Shared by
+ * devices whose check failed, most first. A check nobody read is unknown, not
+ * failed, so it adds nothing, nor does a device with no security report
+ * (#13852). Shared by
  * `GET /security/password-policy` and the AI tool's password_policy view.
  */
 export function commonPasswordPolicyFailures(
-  devices: ReadonlyArray<{ deviceId: string; checks: ReadonlyArray<{ rule: string; pass: boolean }> }>,
+  devices: ReadonlyArray<{ deviceId: string; checks: ReadonlyArray<Pick<PolicyCheckResponse, 'rule' | 'result'>> }>,
   rows: ReadonlyArray<Pick<StatusRow, 'deviceId' | 'hasStatusRow'>>,
 ): Array<{ rule: string; count: number }> {
   const unreported = new Set(rows.filter((row) => !row.hasStatusRow).map((row) => row.deviceId));
@@ -331,7 +332,7 @@ export function commonPasswordPolicyFailures(
   for (const device of devices) {
     if (unreported.has(device.deviceId)) continue;
     for (const check of device.checks) {
-      if (!check.pass) failures[check.rule] = (failures[check.rule] ?? 0) + 1;
+      if (check.result === 'fail') failures[check.rule] = (failures[check.rule] ?? 0) + 1;
     }
   }
   return Object.entries(failures)
@@ -713,20 +714,27 @@ export function normalizeIssueName(raw: string): 'default_account' | 'weak_passw
 
 // ── Data parsers ────────────────────────────────────────────────────────────
 
+type PolicyCheckInput = Omit<PolicyCheckResponse, 'pass' | 'result'>;
+
+/** A check from its reading: `null`, a setting nobody read, is `unknown`. `pass` stays "it passed". */
+const policyCheck = ({ rule, key, ...texts }: PolicyCheckInput, reading: boolean | null): PolicyCheckResponse => ({
+  rule,
+  key,
+  pass: reading === true,
+  result: reading === null ? 'unknown' : reading ? 'pass' : 'fail',
+  ...texts
+});
+
+/** One failed check makes the policy non-compliant; without one, a check nobody read leaves it unknown. */
+function policyOf(checks: PolicyCheckResponse[]): ParsedPasswordPolicy {
+  const compliance = checks.some((check) => check.result === 'fail')
+    ? 'non_compliant'
+    : checks.every((check) => check.result === 'pass') ? 'compliant' : 'unknown';
+  return { checks, compliant: compliance === 'compliant', compliance };
+}
+
 export function parsePasswordPolicySummary(raw: unknown): ParsedPasswordPolicy {
-  const summary = toObject(raw);
-  if (!summary) {
-    return {
-      checks: [
-        { rule: 'Minimum length (12+)', key: 'min_length', pass: false, current: 'Unknown', required: '12 chars' },
-        { rule: 'Complexity required', key: 'complexity', pass: false, current: 'Unknown', required: 'Enabled' },
-        { rule: 'Maximum age (90 days)', key: 'max_age', pass: false, current: 'Unknown', required: '90 days' },
-        { rule: 'Account lockout (5 attempts)', key: 'lockout', pass: false, current: 'Unknown', required: '1-5 attempts' },
-        { rule: 'Password history (5)', key: 'history', pass: false, current: 'Unknown', required: '5+' }
-      ],
-      compliant: false
-    };
-  }
+  const summary = toObject(raw) ?? {};
 
   const checksRaw = Array.isArray(summary.checks) ? summary.checks : null;
   if (checksRaw && checksRaw.length > 0) {
@@ -734,24 +742,17 @@ export function parsePasswordPolicySummary(raw: unknown): ParsedPasswordPolicy {
       .map((entry, index) => {
         const item = toObject(entry);
         if (!item) return null;
-        const pass = toBoolean(item.pass) ?? false;
         const key = toStringValue(item.key) ?? `check_${index + 1}`;
-        const rule = toStringValue(item.rule) ?? key;
-        const current = toStringValue(item.current) ?? undefined;
-        const required = toStringValue(item.required) ?? undefined;
-        const check: PolicyCheckResponse = { rule, key, pass };
-        if (current !== undefined) check.current = current;
-        if (required !== undefined) check.required = required;
-        return check;
+        const check: PolicyCheckInput = { rule: toStringValue(item.rule) ?? key, key };
+        const current = toStringValue(item.current);
+        const required = toStringValue(item.required);
+        if (current !== null) check.current = current;
+        if (required !== null) check.required = required;
+        return policyCheck(check, toBoolean(item.pass));
       })
       .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
 
-    if (checks.length > 0) {
-      return {
-        checks,
-        compliant: checks.every((check) => check.pass)
-      };
-    }
+    if (checks.length > 0) return policyOf(checks);
   }
 
   const minLength = toNumber(summary.minLength ?? summary.minimumLength ?? summary.passwordMinLength);
@@ -760,49 +761,62 @@ export function parsePasswordPolicySummary(raw: unknown): ParsedPasswordPolicy {
   const lockoutThreshold = toNumber(summary.lockoutThreshold ?? summary.accountLockoutThreshold ?? summary.maxFailedAttempts);
   const historyCount = toNumber(summary.historyCount ?? summary.passwordHistoryCount ?? summary.passwordHistory);
 
-  const checks: PolicyCheckResponse[] = [
-    {
+  return policyOf([
+    policyCheck({
       rule: 'Minimum length (12+)',
       key: 'min_length',
-      pass: minLength !== null ? minLength >= 12 : false,
       current: minLength !== null ? `${Math.round(minLength)} chars` : 'Unknown',
       required: '12 chars'
-    },
-    {
+    }, minLength !== null ? minLength >= 12 : null),
+    policyCheck({
       rule: 'Complexity required',
       key: 'complexity',
-      pass: complexityEnabled !== null ? complexityEnabled : false,
       current: complexityEnabled !== null ? (complexityEnabled ? 'Enabled' : 'Disabled') : 'Unknown',
       required: 'Enabled'
-    },
-    {
+    }, complexityEnabled),
+    policyCheck({
       rule: 'Maximum age (90 days)',
       key: 'max_age',
-      // 0 means passwords never expire (the Windows agent reports it that way).
-      pass: maxAgeDays !== null ? maxAgeDays > 0 && maxAgeDays <= 90 : false,
       current:
         maxAgeDays === null ? 'Unknown' : maxAgeDays <= 0 ? 'Never expires' : `${Math.round(maxAgeDays)} days`,
       required: '90 days'
-    },
-    {
+      // 0 means passwords never expire (the Windows agent reports it that way).
+    }, maxAgeDays !== null ? maxAgeDays > 0 && maxAgeDays <= 90 : null),
+    policyCheck({
       rule: 'Account lockout (5 attempts)',
       key: 'lockout',
-      pass: lockoutThreshold !== null ? lockoutThreshold > 0 && lockoutThreshold <= 5 : false,
       current: lockoutThreshold !== null ? `${Math.round(lockoutThreshold)} attempts` : 'Unknown',
       required: '1-5 attempts'
-    },
-    {
+    }, lockoutThreshold !== null ? lockoutThreshold > 0 && lockoutThreshold <= 5 : null),
+    policyCheck({
       rule: 'Password history (5)',
       key: 'history',
-      pass: historyCount !== null ? historyCount >= 5 : false,
       current: historyCount !== null ? `${Math.round(historyCount)}` : 'Unknown',
       required: '5+'
-    }
-  ];
+    }, historyCount !== null ? historyCount >= 5 : null)
+  ]);
+}
 
+export type PasswordCompliance = ParsedPasswordPolicy['compliance'] | 'not_reported';
+
+/** The device's compliance: a device with no security report is `not_reported`, whatever its checks default to. */
+export function passwordComplianceOf(row: Pick<StatusRow, 'hasStatusRow' | 'passwordPolicySummary'>): PasswordCompliance {
+  return row.hasStatusRow ? parsePasswordPolicySummary(row.passwordPolicySummary).compliance : 'not_reported';
+}
+
+/** The counts of the password policy summary. The percentage is of the devices that were measured. */
+export function passwordComplianceCounts(devices: ReadonlyArray<{ compliance: PasswordCompliance }>) {
+  const count = (compliance: PasswordCompliance) => devices.filter((device) => device.compliance === compliance).length;
+  const compliant = count('compliant');
+  const nonCompliant = count('non_compliant');
+  const measured = compliant + nonCompliant;
   return {
-    checks,
-    compliant: checks.every((check) => check.pass)
+    total: devices.length,
+    compliant,
+    nonCompliant,
+    unknown: count('unknown'),
+    notReported: count('not_reported'),
+    compliancePercent: measured ? Math.round((compliant / measured) * 100) : 0
   };
 }
 

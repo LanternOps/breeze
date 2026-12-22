@@ -82,14 +82,19 @@ export type PostureFactorKey = keyof SecurityPostureItem['factors'];
 export type PolicyCheckResponse = {
   rule: string;
   key: string;
+  /** The check passed. `false` for a failure and for a setting nobody read: `result` tells them apart. */
   pass: boolean;
+  result: 'pass' | 'fail' | 'unknown';
   current?: string;
   required?: string;
 };
 
 export type ParsedPasswordPolicy = {
   checks: PolicyCheckResponse[];
+  /** Every check passed. */
   compliant: boolean;
+  /** `non_compliant` only for a measured failure; `unknown` when none failed but some were not read. */
+  compliance: 'compliant' | 'non_compliant' | 'unknown';
 };
 
 export type ParsedAdminAccount = {
@@ -302,7 +307,7 @@ export const encryptionQuerySchema = z.object({
 export const passwordPolicyQuerySchema = z.object({
   page: z.string().optional(),
   limit: z.string().optional(),
-  compliance: z.enum(['compliant', 'non_compliant']).optional(),
+  compliance: z.enum(['compliant', 'non_compliant', 'unknown', 'not_reported']).optional(),
   os: z.enum(['windows', 'macos', 'linux']).optional(),
   search: z.string().optional(),
   orgId: z.string().guid().optional()

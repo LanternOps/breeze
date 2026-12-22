@@ -504,10 +504,12 @@ describe('POST /devices/query: the work of a securityStatus sort and filter', ()
         local_admin_summary = ${doc('accounts', sql`jsonb_build_object('username', 'u' || n)`)}
       WHERE device_id = (SELECT id FROM devices WHERE org_id = ${f.p1.orgA}::uuid AND hostname = 'large-1')`);
     if (listed === null) {
-      // With no checks on large-1, all six devices fail. Test that case first,
-      // then let the baseline page project large-1 without an out-of-line read.
+      // With no checks on large-1, it is unknown and the other five fail, so "not
+      // false" keeps it alone. Test that case first, then let the baseline page
+      // project large-1 without an out-of-line read.
       const compliant = one('passwordPolicyCompliant', 'notEquals', false);
-      expect((await listPlans(f, compliant)).result.pagination.total).toBe(0);
+      const { result: unknown } = await listPlans(f, compliant);
+      expect(rowsOf(unknown).map((r) => [r.hostname, r.projections.securityStatus!.passwordPolicyCompliant])).toEqual([['large-1', null]]);
       // A missing account summary no longer matches a count filter (#14388).
       // Verify that first, then use an inline empty list so all measured pages
       // include the same device and retain the full storage-read budget check.

@@ -439,7 +439,9 @@
     "status": "Stato",
     "totalDevices": "Dispositivi totali",
     "windows": "Windows",
-    "details": "Dettagli"
+    "details": "Dettagli",
+    "unknown": "Sconosciuto",
+    "unknownFilterChip": "Conformità è Sconosciuto"
   },
   "securityRecommendationsPage": {
     "actionFailed": "Impossibile aggiornare la raccomandazione.",

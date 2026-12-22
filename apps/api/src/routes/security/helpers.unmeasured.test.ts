@@ -9,11 +9,14 @@ vi.mock('../../db', () => ({ db: { select: vi.fn() } }));
 vi.mock('../../services/commandQueue', () => ({ CommandTypes: {}, queueCommand: vi.fn() }));
 
 import {
+  commonPasswordPolicyFailures,
   computePosture,
   computeSecurityScore,
   deriveEncryptionMethod,
   normalizeEncryption,
   parseEncryptionVolumes,
+  parsePasswordPolicySummary,
+  passwordComplianceOf,
   toStatusResponse,
 } from './helpers';
 import type { StatusRow } from './schemas';
@@ -61,5 +64,47 @@ describe('encryption state nobody read', () => {
   it('the status response says whether the device sent a report', () => {
     expect(toStatusResponse(row({ encryptionStatus: 'unknown' }))).toMatchObject({ reported: true, encryptionStatus: 'unknown' });
     expect(toStatusResponse(row({ encryptionStatus: 'unknown', hasStatusRow: false }))).toMatchObject({ reported: false, encryptionStatus: 'unknown' });
+  });
+});
+
+describe('password settings nobody read', () => {
+  const results = (raw: unknown) => Object.fromEntries(parsePasswordPolicySummary(raw).checks.map((c) => [c.key, c.result]));
+  const GOOD = { minLength: 14, complexityEnabled: true, maxAgeDays: 60, lockoutThreshold: 5, historyCount: 10 };
+
+  it('are unknown each, and the device is unknown', () => {
+    const parsed = parsePasswordPolicySummary(null);
+    expect(results(null)).toEqual({ min_length: 'unknown', complexity: 'unknown', max_age: 'unknown', lockout: 'unknown', history: 'unknown' });
+    expect(parsed).toMatchObject({ compliant: false, compliance: 'unknown' });
+  });
+
+  it('do not make a device non-compliant when the rest passes', () => {
+    const { lockoutThreshold: _unread, ...rest } = GOOD;
+    expect(results(rest)).toMatchObject({ min_length: 'pass', lockout: 'unknown' });
+    expect(parsePasswordPolicySummary(rest)).toMatchObject({ compliant: false, compliance: 'unknown' });
+  });
+
+  it('do not hide a measured failure', () => {
+    expect(results({ minLength: 8 })).toMatchObject({ min_length: 'fail', complexity: 'unknown' });
+    expect(parsePasswordPolicySummary({ minLength: 8 }).compliance).toBe('non_compliant');
+  });
+
+  it('a device whose every setting passes is compliant', () => {
+    expect(parsePasswordPolicySummary(GOOD)).toMatchObject({ compliant: true, compliance: 'compliant' });
+  });
+
+  it('a check the device lists without a result is unknown', () => {
+    expect(results({ checks: [{ key: 'a', pass: true }, { key: 'b' }, { key: 'c', pass: 'maybe' }] })).toEqual({ a: 'pass', b: 'unknown', c: 'unknown' });
+    expect(parsePasswordPolicySummary({ checks: [{ key: 'a', pass: true }, { key: 'b' }] }).compliance).toBe('unknown');
+    expect(parsePasswordPolicySummary({ checks: [{ key: 'a', pass: false }, { key: 'b' }] }).compliance).toBe('non_compliant');
+  });
+
+  it('a device with no report is not reported, whatever its checks', () => {
+    expect(passwordComplianceOf({ hasStatusRow: false, passwordPolicySummary: null })).toBe('not_reported');
+    expect(passwordComplianceOf({ hasStatusRow: true, passwordPolicySummary: null })).toBe('unknown');
+  });
+
+  it('are not common failures', () => {
+    const { checks } = parsePasswordPolicySummary({ minLength: 8 });
+    expect(commonPasswordPolicyFailures([{ deviceId: 'd1', checks }], [row()])).toEqual([{ rule: 'Minimum length (12+)', count: 1 }]);
   });
 });

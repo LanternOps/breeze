@@ -439,7 +439,9 @@
     "status": "Status",
     "totalDevices": "Total de dispositivos",
     "windows": "Windows",
-    "details": "Detalhes"
+    "details": "Detalhes",
+    "unknown": "Desconhecido",
+    "unknownFilterChip": "Conformidade é Desconhecido"
   },
   "securityRecommendationsPage": {
     "actionFailed": "Não foi possível atualizar a recomendação.",

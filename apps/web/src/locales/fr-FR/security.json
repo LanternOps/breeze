@@ -439,7 +439,9 @@
     "status": "Statut",
     "totalDevices": "Nombre total d’appareils",
     "windows": "Windows",
-    "details": "Détails"
+    "details": "Détails",
+    "unknown": "Inconnu",
+    "unknownFilterChip": "Conformité est Inconnu"
   },
   "securityRecommendationsPage": {
     "actionFailed": "Impossible de mettre à jour la recommandation.",

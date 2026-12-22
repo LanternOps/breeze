@@ -23,6 +23,8 @@ import {
   toStatusResponse,
   normalizeEncryption,
   parsePasswordPolicySummary,
+  passwordComplianceCounts,
+  passwordComplianceOf,
   parseLocalAdminSummary,
   parseEncryptionVolumes,
   deriveEncryptionMethod,
@@ -289,7 +291,10 @@ complianceRoutes.get(
         deviceId: row.deviceId,
         deviceName: row.deviceName,
         os: row.os,
+        /** `false`: the device has no security report. */
+        reported: row.hasStatusRow,
         compliant: policy.compliant,
+        compliance: passwordComplianceOf(row),
         checks: policy.checks,
         localAccounts: adminSummary.localAccounts,
         adminAccounts: adminSummary.totalAdmins
@@ -297,8 +302,7 @@ complianceRoutes.get(
     });
 
     if (query.compliance) {
-      const compliant = query.compliance === 'compliant';
-      devicesData = devicesData.filter((device) => device.compliant === compliant);
+      devicesData = devicesData.filter((device) => device.compliance === query.compliance);
     }
 
     if (query.os) {
@@ -310,18 +314,12 @@ complianceRoutes.get(
       devicesData = devicesData.filter((device) => device.deviceName.toLowerCase().includes(term));
     }
 
-    const compliantCount = devicesData.filter((device) => device.compliant).length;
-    const total = devicesData.length;
-
     const commonFailures = commonPasswordPolicyFailures(devicesData, statusRows);
 
     return c.json({
       ...paginate(devicesData, page, limit),
       summary: {
-        total,
-        compliant: compliantCount,
-        nonCompliant: total - compliantCount,
-        compliancePercent: total ? Math.round((compliantCount / total) * 100) : 0,
+        ...passwordComplianceCounts(devicesData),
         commonFailures
       }
     });

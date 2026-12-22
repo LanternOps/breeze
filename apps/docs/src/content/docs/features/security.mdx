@@ -563,6 +563,8 @@ Breeze tracks disk-encryption status across your fleet and can **escrow** each d
 
 The **Encryption** page (under **Security**) lists every device with its encryption method as the agent reported it (BitLocker, FileVault, LUKS, or None; **Unknown** when an encrypted device sent no method detail, or the state itself could not be read), status (Encrypted, Partial, Unencrypted, Unknown), and whether a recovery key has been escrowed. **Unknown** is a device that sent a security report without an encryption reading; a device that never sent a report is **Not reported**. Neither counts as Unencrypted: each has its own tile and one-click filter, and the CSV export uses the same words. The list is the shared device list: one-click filters for status, operating system and **escrow state** (**Key escrowed** / **Key missing**) find machines that are protected but whose recovery key isn't yet on file, and the filter controls, search, sort and paging work as on the **Devices** list. A row's **Details** shows its volumes and its **Recovery Keys** panel. The **Firewall**, **Password Policy** and **Antivirus** pages list devices the same way.
 
+On the **Password Policy** page a device is **Non-compliant** only when a setting was read and failed. A device with no failed setting whose report leaves one out is **Unknown**, and **Details** marks each such setting **Unknown** rather than **Fail**. A device that never sent a report is **Not reported**. The compliance percentage is of the devices that are compliant or non-compliant.
+
 ### Recovery keys on a device
 
 Open a device's **Security** tab to see its **Recovery Keys** panel:

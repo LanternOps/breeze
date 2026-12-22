@@ -439,7 +439,9 @@
     "status": "Durum",
     "totalDevices": "Toplam Cihaz Sayısı",
     "windows": "Windows",
-    "details": "Ayrıntılar"
+    "details": "Ayrıntılar",
+    "unknown": "Bilinmiyor",
+    "unknownFilterChip": "Uyumluluk Bilinmiyor"
   },
   "securityRecommendationsPage": {
     "actionFailed": "Öneri güncellenemedi.",

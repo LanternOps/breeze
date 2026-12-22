@@ -344,7 +344,7 @@ async function endpointValues(c: Client): Promise<Map<string, Partial<Value>>> {
       encryptionMethod: e.encryptionMethod as string,
       encryptionVolumes: e.volumes as Value['encryptionVolumes'],
       recoveryKeyEscrowed: e.recoveryKeyEscrowed as boolean,
-      passwordPolicyCompliant: p.compliant as boolean,
+      passwordPolicyCompliant: ({ compliant: true, non_compliant: false, unknown: null, not_reported: null } as Record<string, boolean | null>)[p.compliance as string]!,
       passwordPolicyChecks: p.checks as Value['passwordPolicyChecks'],
       localAccounts: p.localAccounts as number,
       adminAccounts: p.adminAccounts as number,
@@ -411,7 +411,7 @@ describe('POST /devices/query: the securityStatus projection', () => {
     expect(new Set(values.map((v) => v.antivirusStatus))).toEqual(new Set(['protected', 'unprotected', 'unknown']));
     expect(new Set(values.map((v) => v.riskLevel))).toEqual(new Set(['low', 'medium', 'high', 'critical']));
     expect(new Set(values.map((v) => v.encryptionStatus))).toEqual(new Set(['encrypted', 'partial', 'unencrypted', 'unknown']));
-    expect(new Set(values.map((v) => v.passwordPolicyCompliant))).toEqual(new Set([true, false]));
+    expect(new Set(values.map((v) => v.passwordPolicyCompliant))).toEqual(new Set([true, false, null]));
     expect(new Set(values.map((v) => v.recoveryKeyEscrowed))).toEqual(new Set([true, false]));
     expect(new Set(values.map((v) => v.encryptionMethod))).toEqual(new Set(['none', 'bitlocker', 'filevault', 'luks', 'luks2', 'zfs', 'unknown', '7']));
   });
@@ -568,7 +568,7 @@ describe('POST /devices/query: the securityStatus projection', () => {
         (r) => r.os !== 'linux' && (sec(r).status === 'offline' || sec(r).localAccounts! > 3)],
       // Both "not none" and "not compliant" leave out the devices that never reported (`sec-never-…`).
       [and(and(is('securityStatus.encryptionMethod', 'none', 'notEquals'), is('hostname', 'sec-n', 'startsWith')), is('securityStatus.passwordPolicyCompliant', false)),
-        (r) => sec(r).reported && sec(r).encryptionMethod !== 'none' && r.hostname.startsWith('sec-n') && !sec(r).passwordPolicyCompliant],
+        (r) => sec(r).reported && sec(r).encryptionMethod !== 'none' && r.hostname.startsWith('sec-n') && sec(r).passwordPolicyCompliant === false],
       // Any count at all: the Dell device that never reported has none.
       [and(is('oemUpdate.lane', 'dell'), is('securityStatus.adminAccounts', 0, 'greaterThanOrEquals')),
         (r) => r.projections.oemUpdate.lane === 'dell' && sec(r).reported && sec(r).adminAccounts !== null && sec(r).adminAccounts! >= 0],
@@ -712,8 +712,9 @@ type FilterCase = readonly [string, string, unknown, (v: Value) => boolean];
 /** The fields not made from the report: a device with no report row is tested on them like any other. */
 const REPORT_INDEPENDENT = new Set(['securityStatus.recoveryKeyEscrowed', 'securityStatus.reported']);
 /** As the cases read below, where every predicate is over a device that reported (values read as on the endpoints). */
-// The account counts stay nullable: a report with no account summary has none (#14388).
-type Reported = { [K in keyof Value]: K extends 'localAccounts' | 'adminAccounts' ? Value[K] : NonNullable<Value[K]> };
+// The account counts stay nullable: a report with no account summary has none (#14388),
+// and so does the compliance: a report with an unread setting and no failure is unknown.
+type Reported = { [K in keyof Value]: K extends 'localAccounts' | 'adminAccounts' | 'passwordPolicyCompliant' ? Value[K] : NonNullable<Value[K]> };
 const REPORT_CASES: Array<readonly [string, string, unknown, (v: Reported) => boolean]> = [
   ['securityStatus.status', 'equals', 'protected', (v) => v.status === 'protected'],
   ['securityStatus.status', 'notEquals', 'at_risk', (v) => v.status !== 'at_risk'],
@@ -740,8 +741,10 @@ const REPORT_CASES: Array<readonly [string, string, unknown, (v: Reported) => bo
   ['securityStatus.encryptionMethod', 'notEquals', 'unknown', (v) => v.encryptionMethod !== 'unknown'],
   ['securityStatus.recoveryKeyEscrowed', 'equals', true, (v) => v.recoveryKeyEscrowed],
   ['securityStatus.recoveryKeyEscrowed', 'notEquals', true, (v) => !v.recoveryKeyEscrowed],
-  ['securityStatus.passwordPolicyCompliant', 'equals', true, (v) => v.passwordPolicyCompliant],
-  ['securityStatus.passwordPolicyCompliant', 'equals', false, (v) => !v.passwordPolicyCompliant],
+  ['securityStatus.passwordPolicyCompliant', 'equals', true, (v) => v.passwordPolicyCompliant === true],
+  ['securityStatus.passwordPolicyCompliant', 'equals', false, (v) => v.passwordPolicyCompliant === false],
+  ['securityStatus.passwordPolicyCompliant', 'isNull', undefined, (v) => v.passwordPolicyCompliant === null],
+  ['securityStatus.passwordPolicyCompliant', 'isNotNull', undefined, (v) => v.passwordPolicyCompliant !== null],
   ['securityStatus.adminAccounts', 'greaterThanOrEquals', 2, (v) => v.adminAccounts !== null && v.adminAccounts >= 2],
   ['securityStatus.adminAccounts', 'equals', 0, (v) => v.adminAccounts === 0],
   ['securityStatus.localAccounts', 'greaterThan', 3, (v) => v.localAccounts !== null && v.localAccounts > 3],
@@ -760,7 +763,7 @@ const REPORT_CASES: Array<readonly [string, string, unknown, (v: Reported) => bo
   ['securityStatus.encryptionStatus', 'notIn', ['encrypted'], (v) => v.encryptionStatus !== 'encrypted'],
   ['securityStatus.encryptionMethod', 'notIn', ['none', 'unknown'], (v) => !['none', 'unknown'].includes(v.encryptionMethod)],
   ['securityStatus.recoveryKeyEscrowed', 'equals', false, (v) => !v.recoveryKeyEscrowed],
-  ['securityStatus.passwordPolicyCompliant', 'notEquals', true, (v) => !v.passwordPolicyCompliant],
+  ['securityStatus.passwordPolicyCompliant', 'notEquals', true, (v) => v.passwordPolicyCompliant !== true],
 ];
 /** Each case: on a device with a report its predicate; on one without, only the report-independent fields can match. */
 const FILTER_CASES: FilterCase[] = [

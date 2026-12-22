@@ -36,6 +36,8 @@ import {
   parseEncryptionVolumes,
   parseLocalAdminSummary,
   parsePasswordPolicySummary,
+  passwordComplianceCounts,
+  passwordComplianceOf,
   resolveScopedOrgIds,
   toStatusResponse,
 } from '../routes/security/helpers';
@@ -220,17 +222,12 @@ async function deviceView(view: Exclude<View, 'dashboard' | 'score_breakdown' | 
       const policy = parsePasswordPolicySummary(row.passwordPolicySummary);
       const admin = parseLocalAdminSummary(row.localAdminSummary);
       return {
-        deviceId: row.deviceId, deviceName: row.deviceName, os: row.os, compliant: policy.compliant,
-        checks: policy.checks.map((c) => ({ rule: c.rule, pass: c.pass })),
+        deviceId: row.deviceId, deviceName: row.deviceName, os: row.os, compliant: policy.compliant, compliance: passwordComplianceOf(row),
+        checks: policy.checks.map((c) => ({ rule: c.rule, pass: c.pass, result: c.result })),
         localAccounts: admin.localAccounts, adminAccounts: admin.totalAdmins,
       };
-    }).filter((d) => (!filter || d.compliant === (filter === 'compliant')) && (!os || d.os === os) && matchesSearch(d.deviceName, search));
-    const compliant = items.filter((d) => d.compliant).length;
-    return finish(items, {
-      total: items.length, compliant, nonCompliant: items.length - compliant,
-      compliancePercent: items.length ? Math.round((compliant / items.length) * 100) : 0,
-      commonFailures: commonPasswordPolicyFailures(items, rows),
-    });
+    }).filter((d) => (!filter || d.compliance === filter) && (!os || d.os === os) && matchesSearch(d.deviceName, search));
+    return finish(items, { ...passwordComplianceCounts(items), commonFailures: commonPasswordPolicyFailures(items, rows) });
   }
 
   // admin_audit: local admin account names are device-reported text (fenced by RAW_TEXT_FIELDS_BY_TOOL).
