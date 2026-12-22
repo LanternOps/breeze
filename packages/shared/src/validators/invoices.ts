@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { billingListSearchFields } from './listQuery';
 // Spread the readonly SSOT tuples into z.enum (keep it a direct spread of the
 // const — a `string[]` intermediate would widen the schema to z.enum(string)).
 import { INVOICE_STATUSES, PAYMENT_METHODS } from '../types/billing-enums';
@@ -122,6 +123,8 @@ export const listInvoicesQuerySchema = z.object({
   /** Issue date, both ends included. An invoice without an issue date (a draft) never matches. */
   from: calendarDate.optional(),
   to: calendarDate.optional(),
+  ...billingListSearchFields,
+  sort: z.enum(['issued', 'due', 'total', 'balance']).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   cursor: z.string().guid().optional()
 });

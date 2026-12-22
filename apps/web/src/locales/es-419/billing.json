@@ -1912,6 +1912,14 @@
       "searchPlaceholder": "Buscar organizaciones…",
       "noResults": "No hay organizaciones que coincidan.",
       "capNote": "Se muestran las primeras {{count}} coincidencias: sigue escribiendo para acotar."
+    },
+    "listFooter": {
+      "shown": "Se muestran {{shown}} de {{total}}",
+      "shownOnly": "Se muestran {{shown}}",
+      "loadMore": "Cargar más",
+      "loadingMore": "Cargando…",
+      "moreFailed": "No se pudieron cargar más. Los registros de arriba siguen siendo correctos.",
+      "retry": "Reintentar"
     }
   },
   "bulk": {

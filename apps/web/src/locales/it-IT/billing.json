@@ -1912,6 +1912,14 @@
       "searchPlaceholder": "Cerca organizzazioni…",
       "noResults": "Nessuna organizzazione corrispondente.",
       "capNote": "Vengono mostrate le prime {{count}} corrispondenze — continua a digitare per restringere."
+    },
+    "listFooter": {
+      "shown": "{{shown}} di {{total}} visualizzati",
+      "shownOnly": "{{shown}} visualizzati",
+      "loadMore": "Carica altri",
+      "loadingMore": "Caricamento…",
+      "moreFailed": "Impossibile caricarne altri. I dati qui sopra restano corretti.",
+      "retry": "Riprova"
     }
   },
   "bulk": {

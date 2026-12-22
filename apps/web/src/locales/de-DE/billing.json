@@ -1912,6 +1912,14 @@
       "searchPlaceholder": "Organisationen durchsuchen…",
       "noResults": "Keine passenden Organisationen.",
       "capNote": "Es werden die ersten {{count}} Treffer angezeigt – tippen Sie weiter, um einzugrenzen."
+    },
+    "listFooter": {
+      "shown": "{{shown}} von {{total}} werden angezeigt",
+      "shownOnly": "{{shown}} werden angezeigt",
+      "loadMore": "Mehr laden",
+      "loadingMore": "Wird geladen…",
+      "moreFailed": "Weitere Einträge konnten nicht geladen werden. Die Einträge oben stimmen weiterhin.",
+      "retry": "Erneut versuchen"
     }
   },
   "bulk": {

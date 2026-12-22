@@ -3,8 +3,10 @@
  * Invoices page, so a filter or an access rule can never apply to one of them
  * and not to another.
  */
-import { eq, gte, inArray, lte, type SQL } from 'drizzle-orm';
+import { and, count, eq, gte, ilike, inArray, lte, or, type SQL } from 'drizzle-orm';
+import { db } from '../db';
 import { invoices } from '../db/schema';
+import { containsPattern, orgNameMatches, type ListSortDirection, type ListSortSpec } from './billingListSql';
 import { requireOrgAccess, type InvoiceActor } from './invoiceTypes';
 
 export interface InvoiceListFilter {
@@ -13,7 +15,11 @@ export interface InvoiceListFilter {
   /** Issue date range, YYYY-MM-DD, both ends included. */
   from?: string;
   to?: string;
+  /** Text in the invoice number or the customer's name. */
+  search?: string;
 }
+
+export type InvoiceListSort = 'issued' | 'due' | 'total' | 'balance';
 
 /** The invoices this caller may see, in the organization in view when one is given. */
 export function invoiceAccessConditions(query: { orgId?: string }, actor: InvoiceActor): SQL[] {
@@ -34,5 +40,24 @@ export function invoiceListConditions(filter: InvoiceListFilter, actor: InvoiceA
   // the invoice; no time zone conversion. NULL (a draft) fails both comparisons.
   if (filter.from) conds.push(gte(invoices.issueDate, filter.from));
   if (filter.to) conds.push(lte(invoices.issueDate, filter.to));
+  const pattern = containsPattern(filter.search);
+  if (pattern) conds.push(or(ilike(invoices.invoiceNumber, pattern), orgNameMatches(invoices.orgId, pattern))!);
   return conds;
+}
+
+export function invoiceListSort(query: { sort?: InvoiceListSort; dir?: ListSortDirection }): ListSortSpec | null {
+  const dir = query.dir ?? 'desc';
+  switch (query.sort) {
+    case 'issued': return { expr: invoices.issueDate, type: 'date', dir };
+    case 'due': return { expr: invoices.dueDate, type: 'date', dir };
+    case 'total': return { expr: invoices.total, type: 'numeric', dir };
+    case 'balance': return { expr: invoices.balance, type: 'numeric', dir };
+    default: return null;
+  }
+}
+
+/** How many invoices the filters match, over every page. */
+export async function countInvoices(filter: InvoiceListFilter, actor: InvoiceActor): Promise<number> {
+  const [row] = await db.select({ n: count() }).from(invoices).where(and(...invoiceListConditions(filter, actor)));
+  return Number(row?.n ?? 0);
 }

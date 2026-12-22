@@ -2,7 +2,7 @@ import { renoticeSchedule, getInvoiceAutopayView } from './autopay/invoiceContro
 import { planAutopayForInvoice } from './autopay/scheduler';
 import { assertCollectionAmountAvailable, assertNoActiveCollection } from './autopay/reservation';
 import { randomUUID } from 'node:crypto';
-import { and, or, eq, desc, lt, inArray, sql, count, getTableColumns, isNull } from 'drizzle-orm';
+import { and, eq, desc, lt, inArray, sql, count, getTableColumns, isNull } from 'drizzle-orm';
 import { assertInTransaction, db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { requestLikeFromSnapshot, writeAuditEvent } from './auditEvents';
 import {
@@ -43,7 +43,8 @@ import { buildSellerSnapshot, buildBillToAddress } from './sellerSnapshot';
 import { hourBlockHoldWindows, isHeldForHourBlock } from './contractHourBlockHolds';
 import { planTimeLineRefresh, summarizeRefresh, type TimeLineRefreshOutcome, type TimeLineRefreshSummary } from './invoiceTimeLineRefresh';
 import { InvoiceServiceError, requireOrgAccess } from './invoiceTypes';
-import { invoiceListConditions, type InvoiceListFilter } from './invoiceListQuery';
+import { invoiceAccessConditions, invoiceListConditions, invoiceListSort, type InvoiceListFilter, type InvoiceListSort } from './invoiceListQuery';
+import { afterCursor, cursorSelection, listOrderBy, type ListSortDirection } from './billingListSql';
 import { findPaymentByIdempotencyKey, assertSameRecordedPayment, type InvoicePaymentRow } from './invoicePaymentIdempotency';
 import {
   assertInvoiceSessionsRevoked,
@@ -1229,21 +1230,21 @@ export async function getPortalInvoiceRowOr404(invoiceId: string, orgId: string)
   return inv;
 }
 
-export async function listInvoices(query: InvoiceListFilter & { limit: number; cursor?: string }, actor: InvoiceActor) {
+export async function listInvoices(
+  query: InvoiceListFilter & { limit: number; cursor?: string; sort?: InvoiceListSort; dir?: ListSortDirection },
+  actor: InvoiceActor,
+) {
   const conds = invoiceListConditions(query, actor);
-  // Deterministic keyset: order by (createdAt, id) desc. The cursor is the last
-  // row's id; resolve its createdAt and filter (createdAt, id) < (cursorCreatedAt, cursorId).
+  const sort = invoiceListSort(query);
+  // Deterministic keyset: (sort value,) createdAt, id. The cursor is the last
+  // row's id; its position is read back, and only when this caller may see it.
   if (query.cursor) {
-    const [c] = await db.select({ createdAt: invoices.createdAt }).from(invoices).where(eq(invoices.id, query.cursor)).limit(1);
-    if (c) {
-      conds.push(or(
-        lt(invoices.createdAt, c.createdAt),
-        and(eq(invoices.createdAt, c.createdAt), lt(invoices.id, query.cursor))
-      )!);
-    }
+    const [at] = await db.select(cursorSelection(invoices, sort)).from(invoices)
+      .where(and(...invoiceAccessConditions(query, actor), eq(invoices.id, query.cursor))).limit(1);
+    if (at) conds.push(afterCursor(invoices, sort, query.cursor, at));
   }
   const rows = await db.select().from(invoices).where(conds.length ? and(...conds) : undefined)
-    .orderBy(desc(invoices.createdAt), desc(invoices.id)).limit(query.limit);
+    .orderBy(...listOrderBy(invoices, sort)).limit(query.limit);
   return rows;
 }
 

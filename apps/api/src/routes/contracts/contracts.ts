@@ -10,6 +10,7 @@ import {
   createContract, getContract, listContracts, updateContract, deleteDraftContract,
   computeContractEstimate, changeContractCurrency
 } from '../../services/contractService';
+import { countContracts } from '../../services/contractListQuery';
 import { ContractServiceError, type ContractActor } from '../../services/contractTypes';
 import { contractActorPermissionEvidence } from '../../services/contractActor';
 import { auditBillingDocument } from '../../services/billingDocumentAudit';
@@ -53,7 +54,12 @@ export function handleContractError(c: { json: (b: unknown, s: number) => Respon
 }
 
 contractCrudRoutes.get('/', scopes, readPerm, zValidator('query', listContractsQuerySchema), async (c) => {
-  try { return c.json({ data: await listContracts(c.req.valid('query'), contractActorFrom(c)) }); }
+  try {
+    const { includeTotal, ...query } = c.req.valid('query');
+    const actor = contractActorFrom(c);
+    const data = await listContracts(query, actor);
+    return c.json(includeTotal ? { data, total: await countContracts(query, actor) } : { data });
+  }
   catch (err) { return handleContractError(c, err); }
 });
 contractCrudRoutes.post('/', scopes, writePerm, zValidator('json', createContractSchema), async (c) => {

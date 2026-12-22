@@ -13,6 +13,7 @@ import {
   updateLine, removeLine, deleteDraftInvoice, updateInvoice, updateIssuedDueDate,
   changeInvoiceCurrency, refreshDraftTimeLines, getOwnedInvoiceOr404, requireInvoiceAccess
 } from '../../services/invoiceService';
+import { countInvoices } from '../../services/invoiceListQuery';
 import { assembleCustomerInvoiceDocument } from '../../services/customerDocument';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { auditBillingDocument } from '../../services/billingDocumentAudit';
@@ -64,7 +65,12 @@ export function handleServiceError(
 }
 
 invoiceCrudRoutes.get('/', scopes, readPerm, zValidator('query', listInvoicesQuerySchema), async (c) => {
-  try { return c.json({ data: await listInvoices(c.req.valid('query'), invoiceActorFrom(c)) }); }
+  try {
+    const { includeTotal, ...query } = c.req.valid('query');
+    const actor = invoiceActorFrom(c);
+    const data = await listInvoices(query, actor);
+    return c.json(includeTotal ? { data, total: await countInvoices(query, actor) } : { data });
+  }
   catch (err) { return handleServiceError(c, err); }
 });
 invoiceCrudRoutes.post('/', scopes, writePerm, zValidator('json', createManualInvoiceSchema), async (c) => {

@@ -19,6 +19,7 @@ import {
   reorderBlocks, reorderLines, moveLineToBlock, changeQuoteCurrency,
   refreshQuoteDeviceCounts, quoteDeviceSetEstimate,
 } from '../../services/quoteService';
+import { countQuotes } from '../../services/quoteListQuery';
 import { createQuoteOrder, updateQuoteOrder, updateQuoteOrderLine } from '../../services/quoteOrderService';
 import { QuoteServiceError, type QuoteActor } from '../../services/quoteTypes';
 import { db, withDbTransaction } from '../../db';
@@ -76,7 +77,12 @@ export function handleServiceError(c: { json: (b: unknown, s: number) => Respons
 }
 
 quoteCrudRoutes.get('/', scopes, readPerm, zValidator('query', listQuotesQuerySchema), async (c) => {
-  try { return c.json({ data: await listQuotes(c.req.valid('query'), quoteActorFrom(c)) }); }
+  try {
+    const { includeTotal, ...query } = c.req.valid('query');
+    const actor = quoteActorFrom(c);
+    const data = await listQuotes(query, actor);
+    return c.json(includeTotal ? { data, total: await countQuotes(query, actor) } : { data });
+  }
   catch (err) { return handleServiceError(c, err); }
 });
 quoteCrudRoutes.post('/', scopes, writePerm, zValidator('json', createQuoteSchema), async (c) => {
