@@ -264,6 +264,8 @@
   },
   "ticketPartsCard": {
     "title": "Partes",
+    "loadFailed": "No se pudieron cargar las piezas.",
+    "refreshFailed": "No se pudieron actualizar las piezas. Es posible que la lista esté desactualizada.",
     "empty": "Sin piezas.",
     "nonBillableSuffix": "· no facturable",
     "marginTitle": "Margen",

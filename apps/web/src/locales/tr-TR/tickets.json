@@ -264,6 +264,8 @@
   },
   "ticketPartsCard": {
     "title": "Parçalar",
+    "loadFailed": "Parçalar yüklenemedi.",
+    "refreshFailed": "Parçalar yenilenemedi. Liste güncel olmayabilir.",
     "empty": "Parça yok.",
     "nonBillableSuffix": "· faturalandırılamaz",
     "marginTitle": "Marj",
