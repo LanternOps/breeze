@@ -1705,7 +1705,6 @@
       "deactivateAction": "Desativar",
       "archiveAction": "Arquivar",
       "restoreAction": "Restaurar",
-      "restoreHint": "Restaura a política como Inativa.",
       "deactivateConfirmTitle": "Desativar esta política?",
       "deactivateConfirmMessage": "Ela deixa de aplicar suas configurações aos dispositivos que ela tem como alvo direto. Você pode ativá-la novamente depois.",
       "deactivateImpactDirect": "Ela tem {{devices}} como alvo direto: eles deixam de receber suas configurações.",
@@ -2795,5 +2794,10 @@
       "replacesWaiting_one": "Em {{count}} dispositivo, uma desinstalação automática aguarda o fim de uma janela de manutenção. Esta remoção a substitui e não aguarda.",
       "replacesWaiting_other": "Em {{count}} dispositivos, uma desinstalação automática aguarda o fim de uma janela de manutenção. Esta remoção a substitui e não aguarda."
     }
+  },
+  "policyRecord": {
+    "object": "política de configuração",
+    "changingState": "O estado da política está sendo alterado.",
+    "unsavedKept": "As alterações não salvas foram mantidas."
   }
 }
