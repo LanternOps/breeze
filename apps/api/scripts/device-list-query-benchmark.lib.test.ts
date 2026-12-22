@@ -25,6 +25,8 @@ function atThreshold(): DeviceListBenchmarkResults {
       patchProjectionSorted: T.latencyP95MsMax.patchProjectionSorted,
       patchFailedFilterWithCount: T.latencyP95MsMax.patchFailedFilterWithCount,
       patchRingSiteRestricted: T.latencyP95MsMax.patchRingSiteRestricted,
+      securityStatusSorted: T.latencyP95MsMax.securityStatusSorted,
+      securityPasswordFilterWithCount: T.latencyP95MsMax.securityPasswordFilterWithCount,
     },
     sortP95Ms: { hostname: T.sortP95MsMax, status: T.sortP95MsMax },
     responseBytes: T.responseBytesMax,
@@ -42,7 +44,11 @@ describe('DEVICE_LIST_BENCHMARK_TARGETS', () => {
     expect(T.latencyP95MsMax.patchFailedFilterWithCount).toBe(600);
     expect(T.latencyP95MsMax.patchRingSiteRestricted).toBe(600);
   });
-  it.each(['patchProjectionSorted', 'patchFailedFilterWithCount', 'patchRingSiteRestricted'] as const)(
+  it('pins the two W6b securityStatus projection cases at 600 ms', () => {
+    expect(T.latencyP95MsMax.securityStatusSorted).toBe(600);
+    expect(T.latencyP95MsMax.securityPasswordFilterWithCount).toBe(600);
+  });
+  it.each(['patchProjectionSorted', 'patchFailedFilterWithCount', 'patchRingSiteRestricted', 'securityStatusSorted', 'securityPasswordFilterWithCount'] as const)(
     'passes %s at 600 ms and fails it at 601 ms, naming the case',
     key => {
       const ok = atThreshold();

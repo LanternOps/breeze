@@ -9,7 +9,7 @@ import '@/lib/i18n';
 import ContactResponsibilitiesCard from '../shared/ContactResponsibilitiesCard';
 import PhysicalPlacementCard from './PhysicalPlacementCard';
 import DeviceBillingCard from './DeviceBillingCard';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 
 export default function DeviceAssetRecord({
   device,

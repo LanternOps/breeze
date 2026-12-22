@@ -1,16 +1,34 @@
 import { z } from 'zod';
 import { isStructurallyValidCron } from '../utils/cron';
+import {
+  JOB_TRIGGER_CRON_MAX,
+  JOB_TRIGGER_EVENT_TYPE_MAX,
+  JOB_TRIGGER_TIMEZONE_MAX,
+  MAX_TRIGGERS,
+  QUIET_PERIOD_MINUTES,
+  isFiveFieldCron,
+  quietPeriodMinutesSchema,
+  refineJobTriggerList,
+} from './automationTriggers';
 import { FLOW_LIMIT_CEILINGS } from './flowBudgets';
 import type { FlowAdmissionRefusal, FlowUsageDto } from './flowBudgets';
 import { FLOW_WEBHOOK_AUTH_MODES } from './flowWebhooks';
 import type { FlowWebhookInfoDto } from './flowWebhooks';
 
 /**
- * Flow document v1 (tool catalog W3, #5218). Stored as `flows.definition jsonb`.
+ * Flow documents (tool catalog W3, #5218). Stored as `flows.definition jsonb`.
  * Catalog-aware validation lives on the API; this module is browser safe.
+ *
+ * Two versions are read (#13824 B2a, contract C8):
+ *  - v1 has one `trigger`. Nothing rewrites a v1 document: published versions
+ *    are immutable, and it behaves exactly as it did (no quiet period).
+ *  - v2 has `triggers` (0 to 5; none means on demand only) and
+ *    `quietPeriodMinutes`.
+ * Code that runs a flow parses with `flowDocumentSchema` and reads the
+ * triggers through `flowTriggersOf`, which gives a v1 trigger as a one-item list.
  */
 
-export const FLOW_DOCUMENT_VERSION = 1;
+export const FLOW_DOCUMENT_VERSION = 2;
 
 export const FLOW_LIMITS = {
   maxSteps: 50,
@@ -62,6 +80,12 @@ export const flowWebhookOrgResolverSchema = z.union([
 ]);
 export type FlowWebhookOrgResolver = z.infer<typeof flowWebhookOrgResolverSchema>;
 
+const eventFilterSchema = z
+  .record(z.string().regex(EVENT_FILTER_KEY_RE), z.union([z.string(), z.number(), z.boolean(), z.null()]))
+  .refine((f) => Object.keys(f).length <= 20, { message: 'filter may have at most 20 keys' })
+  .default({});
+
+/** The single trigger of a v1 document. */
 export const flowTriggerSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('schedule'),
@@ -71,10 +95,7 @@ export const flowTriggerSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('event'),
     event: z.string().min(1).max(64),
-    filter: z
-      .record(z.string().regex(EVENT_FILTER_KEY_RE), z.union([z.string(), z.number(), z.boolean(), z.null()]))
-      .refine((f) => Object.keys(f).length <= 20, { message: 'filter may have at most 20 keys' })
-      .default({}),
+    filter: eventFilterSchema,
   }).strict(),
   z.object({
     type: z.literal('webhook'),
@@ -118,11 +139,12 @@ export const flowStepSchema = z.object({
   timeoutSec: z.number().int().min(1).max(FLOW_LIMITS.maxTimeoutSec).default(FLOW_STEP_DEFAULTS.timeoutSec),
 }).strict();
 
-export const flowDocumentV1Schema = z.object({
-  version: z.literal(FLOW_DOCUMENT_VERSION),
+/** The fields before and after the trigger(s): the same in both versions. */
+const flowDocumentHead = {
   name: z.string().min(1).max(120),
   description: z.string().max(2000).optional(),
-  trigger: flowTriggerSchema,
+};
+const flowDocumentTail = {
   inputs: z.array(flowInputDeclSchema).max(FLOW_LIMITS.maxInputs).default([]),
   steps: z.array(flowStepSchema).min(1).max(FLOW_LIMITS.maxSteps),
   /** W5 (Decision 15): lowers the owner's per-flow monthly cap; snapshotted by the publication. */
@@ -131,9 +153,122 @@ export const flowDocumentV1Schema = z.object({
   }).strict().optional(),
   /** W5 (Decision 14): where pause, unknown-outcome and cap notices go besides the delegator's in-app notice. */
   notices: z.object({ channelId: z.string().uuid() }).strict().optional(),
+};
+
+export const flowDocumentV1Schema = z.object({
+  version: z.literal(1),
+  ...flowDocumentHead,
+  trigger: flowTriggerSchema,
+  ...flowDocumentTail,
 }).strict();
 
 export type FlowDocumentV1 = z.infer<typeof flowDocumentV1Schema>;
+
+/**
+ * A v2 trigger: the shared job trigger (automationTriggers.ts) plus what only a
+ * flow has — the cron rule of the flow schedule, the event filter's shape, and
+ * the webhook's authentication, organization resolver and device path.
+ */
+function flowJobTriggerShapes<Id extends z.ZodTypeAny>(id: Id) {
+  return [
+    z.object({
+      id,
+      kind: z.literal('schedule'),
+      cron: z.string().min(1).max(JOB_TRIGGER_CRON_MAX).refine((c) => isFiveFieldCron(c) && isStructurallyValidCron(c), { message: 'Invalid cron expression (five fields)' }),
+      timezone: z.string().min(1).max(JOB_TRIGGER_TIMEZONE_MAX),
+    }).strict(),
+    z.object({
+      id,
+      kind: z.literal('event'),
+      eventType: z.string().min(1).max(JOB_TRIGGER_EVENT_TYPE_MAX),
+      filter: eventFilterSchema,
+    }).strict(),
+    z.object({
+      id,
+      kind: z.literal('webhook'),
+      auth: z.enum(FLOW_WEBHOOK_AUTH_MODES).default('hmac'),
+      orgResolver: flowWebhookOrgResolverSchema.optional(),
+      /**
+       * Where the body names devices (one id or a list). A delivery that has a
+       * value there runs each step only on those of the step's own devices; it
+       * never adds a device. A delivery without one runs on the whole target.
+       */
+      devicePath: resolverPath.optional(),
+    }).strict(),
+  ] as const;
+}
+
+const flowTriggerId = z.string().uuid();
+const flowJobTriggerSchema = z.discriminatedUnion('kind', [...flowJobTriggerShapes(flowTriggerId)]);
+const flowJobTriggerInputSchema = z.discriminatedUnion('kind', [...flowJobTriggerShapes(flowTriggerId.optional())]);
+
+export type FlowJobTrigger = z.infer<typeof flowJobTriggerSchema>;
+
+/** Minutes in which one device runs at most once for the flow, whichever trigger started the run; 0 runs every occurrence. */
+const flowQuietPeriod = quietPeriodMinutesSchema.default(QUIET_PERIOD_MINUTES.default);
+
+/** A stored v2 document: every trigger has its id. */
+export const flowDocumentV2Schema = z.object({
+  version: z.literal(2),
+  ...flowDocumentHead,
+  triggers: z.array(flowJobTriggerSchema).superRefine((t, ctx) => refineJobTriggerList(t, ctx, 'flow', MAX_TRIGGERS)),
+  quietPeriodMinutes: flowQuietPeriod,
+  ...flowDocumentTail,
+}).strict();
+
+/** A v2 document as a caller sends it: a trigger's `id` is optional (the server mints it). */
+export const flowDocumentV2InputSchema = z.object({
+  version: z.literal(2),
+  ...flowDocumentHead,
+  triggers: z.array(flowJobTriggerInputSchema).superRefine((t, ctx) => refineJobTriggerList(t, ctx, 'flow', MAX_TRIGGERS)),
+  quietPeriodMinutes: flowQuietPeriod,
+  ...flowDocumentTail,
+}).strict();
+
+export type FlowDocumentV2 = z.infer<typeof flowDocumentV2Schema>;
+
+/** A stored document of either version, each in its own shape. */
+export const flowDocumentSchema = z.discriminatedUnion('version', [flowDocumentV1Schema, flowDocumentV2Schema]);
+export type FlowDocument = FlowDocumentV1 | FlowDocumentV2;
+
+/** The id a v1 document's trigger is read with; unique within its flow, which is all a trigger id has to be. */
+export const FLOW_V1_TRIGGER_ID = '00000000-0000-4000-8000-000000000001';
+
+/** A document's triggers as a list: a v1 trigger is one item, v1 `manual` is none. */
+export function flowTriggersOf(doc: FlowDocument): FlowJobTrigger[] {
+  if (doc.version === 2) return doc.triggers;
+  const t = doc.trigger;
+  switch (t.type) {
+    case 'schedule': return [{ id: FLOW_V1_TRIGGER_ID, kind: 'schedule', cron: t.cron, timezone: t.timezone }];
+    case 'event': return [{ id: FLOW_V1_TRIGGER_ID, kind: 'event', eventType: t.event, filter: t.filter }];
+    case 'webhook': return [{ id: FLOW_V1_TRIGGER_ID, kind: 'webhook', auth: t.auth, ...(t.orgResolver ? { orgResolver: t.orgResolver } : {}) }];
+    case 'manual': return [];
+  }
+}
+
+/** The flow's webhook trigger, when it has one (at most one in either version). */
+export function flowWebhookTriggerOf(doc: FlowDocument): Extract<FlowJobTrigger, { kind: 'webhook' }> | null {
+  return flowTriggersOf(doc).find((t) => t.kind === 'webhook') ?? null;
+}
+
+/** Minutes in which a device runs at most once for this flow; 0 for a v1 document, which has no quiet period. */
+export function flowQuietPeriodMinutes(doc: FlowDocument): number {
+  return doc.version === 2 ? doc.quietPeriodMinutes : 0;
+}
+
+/** Every trigger in the single-trigger display shape; an on-demand flow gives one `manual`. */
+export function flowTriggerViews(doc: FlowDocument): Array<FlowDocumentV1['trigger']> {
+  if (doc.version !== 2) return [doc.trigger];
+  if (doc.triggers.length === 0) return [{ type: 'manual' }];
+  return doc.triggers.map((t) => {
+    switch (t.kind) {
+      case 'schedule': return { type: 'schedule', cron: t.cron, timezone: t.timezone };
+      case 'event': return { type: 'event', event: t.eventType, filter: t.filter };
+      case 'webhook': return { type: 'webhook', auth: t.auth, ...(t.orgResolver ? { orgResolver: t.orgResolver } : {}) };
+    }
+  });
+}
+
 export type FlowStatus = 'draft' | 'enabled' | 'paused' | 'disabled';
 
 export type FlowIssueCode =
@@ -207,7 +342,10 @@ export interface FlowSummaryDto {
   partnerId: string | null;
   status: FlowStatus;
   effectiveTier: 1 | 2 | 3;
+  /** The first trigger's kind, or `manual` for an on-demand flow. */
   triggerType: string;
+  /** Every trigger's kind, in order; `['manual']` for an on-demand flow. Absent from an older API's answer. */
+  triggerTypes?: string[];
   definitionVersion: number;
   updatedAt: string;
   /** W5: the last admission refusal (a monthly cap or the active queue), for the list badge and the detail banner. */
@@ -216,7 +354,7 @@ export interface FlowSummaryDto {
 
 export interface FlowDetailDto extends FlowSummaryDto {
   description: string | null;
-  definition: FlowDocumentV1;
+  definition: FlowDocument;
   createdByUserId: string | null;
   aiSessionId: string | null;
   createdAt: string;

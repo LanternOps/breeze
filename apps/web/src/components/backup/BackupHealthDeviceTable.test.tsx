@@ -207,3 +207,31 @@ describe('BackupHealthDeviceTable — Last test restore column', () => {
     expect(screen.getByTestId('backup-health-test-restore-breeze:old').textContent).toBe('Never');
   });
 });
+
+describe('BackupHealthDeviceTable — open seed series', () => {
+  it.each([
+    ['in_progress', 'warning', false, false, 'Needs attention'],
+    ['failed', 'critical', true, false, 'Critical'],
+    ['failed', 'warning', false, false, 'Needs attention'],
+    ['in_progress', 'critical', true, false, 'Critical'],
+    ['completed', 'critical', false, true, 'Critical'],
+  ] as const)('labels an open series over the last %s job and preserves server severity', (status, health, stalled, overdue, title) => {
+    const row = makeRow({
+      status, health, lastSuccessAt: null, recency: 'never', covered: false,
+      seed: {
+        phase: 'seeding', hold: stalled ? 'stalled' : null, holdReason: stalled && status === 'in_progress' ? 'no_promotion_72h' : null,
+        filesInventoried: null, bytesInventoried: null, inventoryComplete: false,
+        filesCovered: 4, bytesCovered: 80, outstandingFiles: 0, unknownSubtrees: 0,
+        liveRoots: 0, lastCheckpointAt: null, stalled, overdue,
+      },
+    });
+    render(<BackupHealthDeviceTable rows={[row]} />);
+    const statusCell = screen.getByTestId('backup-health-status-breeze:dev-1');
+    expect(statusCell).toHaveTextContent(/^Seeding/);
+    if (stalled) expect(statusCell).toHaveTextContent('Seeding stalled.');
+    if (row.seed?.holdReason) expect(statusCell).toHaveTextContent('72 hours');
+    if (status === 'failed') expect(statusCell).toHaveTextContent('Last backup failed');
+    if (!stalled && status !== 'failed') expect(statusCell).toHaveTextContent(/^Seeding$/);
+    expect(screen.getByTestId('backup-health-dot-breeze:dev-1')).toHaveAttribute('title', title);
+  });
+});

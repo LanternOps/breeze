@@ -481,6 +481,20 @@ describe('event WS upgrade checks the ticket before the handshake', () => {
     expect(upgraded).toHaveLength(0);
   });
 
+  it('answers a retryable 503, not a ticket refusal, while the ticket store is unavailable', async () => {
+    const { upgraded, request } = makeUpgradeHarness();
+    const { ticket } = await createEventWsTicket('user-1', 'org-1', null);
+    vi.stubEnv('NODE_ENV', 'staging');
+    vi.stubEnv('REDIS_HOST', 'redis');
+    try {
+      const res = await request(`?ticket=${encodeURIComponent(ticket)}`);
+      expect(res.status).toBe(503);
+      expect(upgraded).toHaveLength(0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('upgrades a valid ticket once, and the opened stream registers for delivery', async () => {
     const { getEventDispatcher } = await import('../services/eventDispatcher');
     const dispatcher = getEventDispatcher() as any;
@@ -1074,6 +1088,28 @@ describe('createEventWsTicketRoute', () => {
       }
     } finally {
       vi.unstubAllEnvs();
+    }
+  });
+
+  it('answers a retryable 503 when the ticket cannot be stored, and keeps none in memory', async () => {
+    const { resolveOrgAccess } = await import('../middleware/auth');
+    const { getRedis } = await import('../services/redis');
+    const app = await systemScopeApp();
+    const orgId = selectedOrgIds[0]!;
+    partnerOrganizationRows = [{ id: orgId, partnerId: selectedPartnerId } as any];
+    vi.stubEnv('NODE_ENV', 'staging');
+    vi.stubEnv('REDIS_HOST', 'redis');
+    try {
+      for (const client of [null, { setex: vi.fn().mockRejectedValue(new Error('Command timed out')) }]) {
+        vi.mocked(resolveOrgAccess).mockResolvedValueOnce({ type: 'single', orgId });
+        vi.mocked(getRedis).mockReturnValue(client as any);
+        const res = await app.request(`/events/ws-ticket?orgId=${orgId}`, { method: 'POST' });
+        expect(res.status).toBe(503);
+        expect(await res.json()).toEqual({ error: 'Event stream unavailable' });
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      vi.mocked(getRedis).mockReturnValue(null);
     }
   });
 

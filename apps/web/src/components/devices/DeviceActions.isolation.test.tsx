@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import DeviceActions from './DeviceActions';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 const mocks = vi.hoisted(() => ({ can: vi.fn(() => true), data: { episodes: [] as object[], startEligibility: { allowed: false, reason: 'feature_disabled' } } }));
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can: mocks.can }) }));
 vi.mock('@/lib/moveOrgCapability', () => ({ useCanMoveDeviceOrg: () => false }));

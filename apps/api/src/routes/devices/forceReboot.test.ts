@@ -448,4 +448,81 @@ describe('POST /devices/:id/force-reboot (#8729)', () => {
     expect(consumeStepUpGrant).not.toHaveBeenCalled();
     expect(writeRouteAudit).not.toHaveBeenCalled();
   });
+
+  // #13202: the device's patch policy suspends BitLocker before restarts and
+  // its agent is too old to; the restart is not sent and the grant stays unspent.
+  it('maps a bitlocker_agent_too_old refusal to 409 AGENT_UPGRADE_REQUIRED, leaving the grant unspent', async () => {
+    dispatchDeviceCommandMock.mockResolvedValue({
+      ok: false, code: 'bitlocker_agent_too_old', error: 'agent too old',
+      agentVersion: '0.139.0', minAgentVersion: '0.140.0',
+    });
+    const res = await post();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: 'agent too old',
+      code: 'AGENT_UPGRADE_REQUIRED',
+      agentVersion: '0.139.0',
+      minAgentVersion: '0.140.0',
+    });
+    expect(consumeStepUpGrant).not.toHaveBeenCalled();
+    expect(writeRouteAudit).not.toHaveBeenCalled();
+  });
+
+  // ---- #13203: the operator's per-restart BitLocker choice
+
+  it('passes bitLockerChoice none to dispatch, records it in the audit and echoes it', async () => {
+    const res = await post({ stepUpGrant: GRANT, bitLockerChoice: 'none' });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({ id: 'cmd-force-1', bitLockerChoice: 'none' });
+    expect(dispatchDeviceCommandMock).toHaveBeenCalledWith(expect.objectContaining({ bitLockerChoice: 'none' }));
+    expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      action: 'agent.command.force_reboot',
+      details: expect.objectContaining({ bitLockerChoice: 'none' }),
+    }));
+  });
+
+  it('echoes policy but does not put it in the audit details', async () => {
+    const res = await post({ stepUpGrant: GRANT, bitLockerChoice: 'policy' });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({ bitLockerChoice: 'policy' });
+    expect(dispatchDeviceCommandMock).toHaveBeenCalledWith(expect.objectContaining({ bitLockerChoice: 'policy' }));
+    const details = vi.mocked(writeRouteAudit).mock.calls[0]![1].details as Record<string, unknown>;
+    expect(details).not.toHaveProperty('bitLockerChoice');
+  });
+
+  it('omits bitLockerChoice from the response and audit when the request had none', async () => {
+    const res = await post();
+    expect(await res.json()).not.toHaveProperty('bitLockerChoice');
+    const details = vi.mocked(writeRouteAudit).mock.calls[0]![1].details as Record<string, unknown>;
+    expect(details).not.toHaveProperty('bitLockerChoice');
+  });
+
+  it('400s another bitLockerChoice value and a misspelt key', async () => {
+    for (const body of [
+      { stepUpGrant: GRANT, bitLockerChoice: 'skip' },
+      { stepUpGrant: GRANT, bitlockerChoice: 'none' },
+    ]) {
+      const res = await post(body);
+      expect(res.status).toBe(400);
+    }
+    expectNoEffect();
+  });
+
+  it('still needs the step-up grant when bitLockerChoice is none', async () => {
+    const res = await post({ bitLockerChoice: 'none' });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'Step-up required', code: 'STEP_UP_REQUIRED' });
+    expectNoEffect();
+  });
+
+  it('binds the same grant digest with and without bitLockerChoice', async () => {
+    await post({ stepUpGrant: GRANT, bitLockerChoice: 'none' });
+    await post();
+    const validated = vi.mocked(validateStepUpGrant).mock.calls;
+    const consumed = vi.mocked(consumeStepUpGrant).mock.calls;
+    expect(validated[0]).toEqual([GRANT, expectedBinding]);
+    expect(validated[1]).toEqual([GRANT, expectedBinding]);
+    expect(consumed[0]).toEqual([GRANT, expectedBinding]);
+    expect(consumed[1]).toEqual([GRANT, expectedBinding]);
+  });
 });

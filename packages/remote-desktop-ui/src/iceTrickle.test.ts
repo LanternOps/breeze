@@ -334,3 +334,38 @@ describe('outbound: the viewer\'s late candidates', () => {
     }).not.toThrow();
   });
 });
+
+describe('outbound: where late local candidates are posted', () => {
+  const LATE = 'candidate:late 1 udp 1 203.0.113.9 4000 typ relay';
+
+  it('without a second argument posts to the api url, as before', async () => {
+    const pc = new FakePC();
+    const net = stubFetch([{ body: { agentIceCandidates: [] } }]);
+    const trickle = createIceTrickle(pc as unknown as RTCPeerConnection, params);
+    trickle.markOfferSent();
+    trickle.start(ANSWER_COMPLETE);
+    pc.emitLocal(LATE);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(net.posts().map((c) => c.url)).toEqual(['https://api.example.com/api/v1/desktop-ws/sess-9182/viewer/ice']);
+    trickle.stop();
+  });
+
+  it('posts candidates queued before start, and later ones, to the given url; polls keep the api url', async () => {
+    const pc = new FakePC();
+    const net = stubFetch([{ body: { agentIceCandidates: [] } }]);
+    const trickle = createIceTrickle(pc as unknown as RTCPeerConnection, params);
+    trickle.markOfferSent();
+    pc.emitLocal(LATE);
+    trickle.start(ANSWER_PARTIAL, 'https://api.example.com/i/api-2');
+    pc.emitLocal(`${LATE}2`);
+    await vi.advanceTimersByTimeAsync(TRICKLE_POLL_INTERVAL_MS);
+    expect(net.posts().map((c) => c.url)).toEqual([
+      'https://api.example.com/i/api-2/api/v1/desktop-ws/sess-9182/viewer/ice',
+      'https://api.example.com/i/api-2/api/v1/desktop-ws/sess-9182/viewer/ice',
+    ]);
+    const polls = net.calls.filter((c) => c.url.endsWith('/viewer/session'));
+    expect(polls.length).toBeGreaterThan(0);
+    for (const c of polls) expect(c.url).toBe('https://api.example.com/api/v1/desktop-ws/sess-9182/viewer/session');
+    trickle.stop();
+  });
+});

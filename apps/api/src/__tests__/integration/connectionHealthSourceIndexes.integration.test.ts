@@ -61,9 +61,16 @@ const PARTNER_AXIS_TABLES = new Set([
  * backup_destination / backup_configs (#11792): the RLS policy filter inflates
  * the job-side estimate, so the planner hash-joins and seq-scans
  * backup_configs.
+ *
+ * dns_filter / organizations (#14077): the broken query joins each broken integration
+ * to its organization only to read the partner. With the organizations
+ * policies in the form that evaluates the caller's tenant context once per
+ * statement, the planner hash-joins the broken rows to organizations and
+ * scans it.
  */
 const KNOWN_NATURAL_SEQ_SCANS: Record<string, readonly string[]> = {
   backup_destination: ['backup_configs'],
+  dns_filter: ['organizations'],
 };
 
 /**
@@ -178,11 +185,11 @@ describe('connection health source index contract (spec §1.3)', () => {
     }
   });
 
-  // Known gap, tracked in #11792: the planner seq-scans backup_configs for
-  // this query. What is guaranteed today is only that an index path exists.
-  it('backup_destination: an index path exists for backup_configs (not that the planner picks it; #11792)', () => {
-    const plan = plans.forced.get('backup_destination')!;
-    for (const table of KNOWN_NATURAL_SEQ_SCANS.backup_destination!) {
+  // Known natural seq scans (backup_configs: #11792; organizations for
+  // dns_filter): what is guaranteed is only that an index path exists.
+  it.each(Object.entries(KNOWN_NATURAL_SEQ_SCANS))('%s: an index path exists for %j (not that the planner picks it)', (kind, tables) => {
+    const plan = plans.forced.get(kind)!;
+    for (const table of tables) {
       expect(plan, plan).not.toContain(`Seq Scan on ${table}`);
     }
   });

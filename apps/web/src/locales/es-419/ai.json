@@ -86,7 +86,8 @@
     "waiting": "Esperando respuesta...",
     "placeholder": "Pregunta por sus dispositivos...",
     "stopResponse": "Detener respuesta",
-    "send": "Enviar mensaje"
+    "send": "Enviar mensaje",
+    "armed": "Se enviará cuando termine esta respuesta. Esc para retenerlo."
   },
   "aiChatMessages": {
     "title": "Breeze AI",
@@ -1014,7 +1015,8 @@
       },
       "cancel": "Cancelar revisión programada",
       "cancelled": "Revisión programada cancelada",
-      "cancelFailed": "No se pudo cancelar la revisión programada."
+      "cancelFailed": "No se pudo cancelar la revisión programada.",
+      "labelledUntil": "{{label}} · hasta {{time}}"
     },
     "welcome": {
       "title": "Estoy revisando {{scope}}.",
@@ -1100,6 +1102,13 @@
         "patch_install": "instalar parches",
         "any_change": "hacer cualquier cambio"
       }
+    },
+    "nextMoves": {
+      "label": "Respuestas rápidas",
+      "accept": "Sí, adelante",
+      "acceptPrompt": "Sí, adelante.",
+      "about": "Más sobre {{name}}",
+      "aboutPrompt": "Cuéntame más sobre {{name}}."
     }
   },
   "wispConcerns": {

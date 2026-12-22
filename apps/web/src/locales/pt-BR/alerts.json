@@ -799,9 +799,9 @@
     "syntaxForDynamicValues": "a sintaxe para valores dinâmicos:",
     "leaveBlankToUseDefaults": ". Deixe em branco para usar os padrões.",
     "alertTriggeredTemplate": "Modelo de alerta disparado",
-    "alertValueValueIsValueThresholdValue": "Alerta: {{deviceName}} - {{metric}} está em {{actualValue}} (limite: {{operator}} {{threshold}})",
+    "alertValueValueIsValueThresholdValue": "Alerta: {{alertName}} em {{deviceName}} ({{severity}}): {{message}}",
     "alertResolvedTemplate": "Modelo de alerta resolvido",
-    "resolvedValueValueHasReturnedToNormal": "Resolvido: {{deviceName}} - {{metric}} voltou ao normal",
+    "resolvedValueValueHasReturnedToNormal": "Resolvido: {{alertName}} em {{deviceName}}",
     "cancel": "Cancelar",
     "saveChannel": "Salvar canal",
     "channelTypeOption": {

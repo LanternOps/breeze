@@ -37,7 +37,7 @@ it.each([true, false])('opens the ticket for created=%s', async created => {
 
 it.each([
   [409, 'requests_off'], [409, 'messaging_off'], [409, 'agent_unsupported'],
-  [409, 'recipient_changed'], [409, 'nonce_conflict'], [429, 'rate_limited'],
+  [409, 'recipient_changed'], [409, 'nonce_conflict'], [409, 'device_unreachable'], [429, 'rate_limited'],
   [403, 'human_session_required'], [404, 'not_found'],
 ] as const)('reads %i body.error %s', async (statusCode, error) => {
   coreRequest.mockRejectedValue({ statusCode, body: { error, code: 'other' } });

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getAssistRecipients } from '@/lib/assistRecipients';
 import { startChat as copy } from '@/locales/en/devices.json';
@@ -27,6 +27,7 @@ it('shares the registry id and prefers the display name', () => {
   expect(START_CHAT_ACTION_ID).toBe(registryId);
   expect(startChatDeviceFrom(device).name).toBe('host');
   expect(startChatDeviceFrom({ ...device, displayName: 'Laptop' }).name).toBe('Laptop');
+  expect(startChatDeviceFrom({ ...device, displayName: 'Laptop' }).hostname).toBe('host');
 });
 
 it('keeps the dialog open after its menu unmounts', async () => {
@@ -42,37 +43,6 @@ it('keeps the dialog open after its menu unmounts', async () => {
   fireEvent.click(screen.getByText('Open'));
   expect(screen.queryByText('Open')).toBeNull();
   expect(await screen.findByText(copy.noAccount)).toBeInTheDocument();
-});
-
-it('checks once per device per open and discards gates on close', async () => {
-  const { result, rerender } = renderHook((ids: string[]) => {
-    const chat = useStartChat();
-    return ids.map(chat.gateFor);
-  }, { initialProps: [] as string[] });
-  expect(get).not.toHaveBeenCalled();
-  rerender(['a', 'b']);
-  expect(result.current[0]).toEqual({ loading: true });
-  rerender(['a', 'b']);
-  await waitFor(() => expect(result.current).toEqual([{ loading: false }, { loading: false }]));
-  rerender(['b']);
-  rerender(['a', 'b']);
-  await waitFor(() => expect(result.current[0]).toEqual({ loading: false }));
-  expect(get.mock.calls).toEqual([['a'], ['b'], ['a']]);
-});
-
-it.each(['requests_off', 'messaging_off', 'agent_unsupported', 'no_permission', 'rate_limited'] as const)(
-  'translates %s', async reason => {
-    get.mockResolvedValue({ available: false, reason, recipients: [] });
-    const { result } = renderHook(() => useStartChat().gateFor('a'));
-    await waitFor(() => expect(result.current).toEqual({ loading: false, disabledReason: copy.reasons[reason] }));
-  },
-);
-
-it.each(['no_recipient', 'error'])('leaves %s to the dialog', async outcome => {
-  if (outcome === 'error') get.mockRejectedValue(new Error('offline'));
-  else get.mockResolvedValue({ available: false, reason: 'no_recipient', recipients: [] });
-  const { result } = renderHook(() => useStartChat().gateFor('a'));
-  await waitFor(() => expect(result.current).toEqual({ loading: false }));
 });
 
 it('is offered only with both permissions and when the build enables messaging', () => {

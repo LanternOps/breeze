@@ -39,6 +39,8 @@ import {
   executeConfigPolicyAutomationRun,
   recordConfigPolicyAutomationRun,
   recordConfigPolicyAutomationRunNotStarted,
+  CONFIG_POLICY_NOT_RUN_SUFFIX,
+  type ConfigPolicyRunTrigger,
   formatScheduleTriggerKey,
   isCronDue,
   normalizeAutomationTrigger,
@@ -53,9 +55,33 @@ import {
   type ScheduledAutomationWithTarget,
 } from '../services/featureConfigResolver';
 import { getBullMQConnection, isRedisAvailable } from '../services/redis';
+import {
+  configPolicyOccurrenceRecorded,
+  configPolicyOccurrenceRun,
+  legacyScheduleTrigger,
+  loadItemTriggerList,
+  loadItemTriggers,
+} from '../services/configPolicyAutomationTriggerReads';
+import {
+  claimAutomationDevices,
+  configPolicyRunIdFor,
+  countTriggerOutcome,
+  takeAutomationEventRunSlot,
+} from '../services/automationQuietPeriod';
 import { isReusableState } from '../services/bullmqUtils';
 import { assertQueueJobName, parseQueueJobData } from '../services/bullmqValidation';
 import { automationQueueJobDataSchema, type AutomationAssignmentLevel, type AutomationQueueJobData } from './queueSchemas';
+import {
+  collectDueConfigPolicyScheduleDispatches,
+  configPolicyEventOccurrenceFor,
+  configPolicyEventRunJobId,
+  configPolicyScheduleOccurrence,
+  configPolicyScheduleSlotJob,
+  configPolicySlotOccurrence,
+  configPolicySlotRunJobId,
+  isConfigPolicyOccurrenceOf,
+  legacyConfigPolicyScheduleOccurrence,
+} from './configPolicyAutomationJobShapes';
 import { attachWorkerObservability } from './workerObservability';
 import { policyWorkflowApplies } from '../services/monitors/conversion/workflows';
 import { ALERT_RULE_GROUP_SKIP_REASON, alertRuleGroupReach, type AlertRuleGroupReach } from '../services/alertRuleGroupReach';
@@ -221,65 +247,8 @@ export function shouldTriggerEventAutomation(
   return trigger.eventType === eventType && matchesEventFilter(trigger.filter, payload);
 }
 
-export interface DueConfigPolicyScheduleDispatch {
-  configPolicyAutomationId: string;
-  configPolicyAutomationName: string;
-  assignmentTargets: ConfigPolicyAssignmentTarget[];
-  policyId: string;
-  policyName: string;
-}
-
-export function collectDueConfigPolicyScheduleDispatches(
-  candidates: ScheduledAutomationWithTarget[],
-  scanDate: Date,
-): DueConfigPolicyScheduleDispatch[] {
-  const grouped = new Map<
-    string,
-    DueConfigPolicyScheduleDispatch & { targetKeys: Set<string> }
-  >();
-
-  for (const candidate of candidates) {
-    const { automation: cpAutomation } = candidate;
-
-    if (!cpAutomation.cronExpression) {
-      continue;
-    }
-    const tz = cpAutomation.timezone || 'UTC';
-
-    if (!isCronDue(cpAutomation.cronExpression, tz, scanDate)) {
-      continue;
-    }
-
-    // Keyed on (automation, ASSIGNED policy), not the automation alone (#5080).
-    // An inherited automation surfaces once per policy that effectively has it,
-    // and each of those runs under its own policy's ownership — collapsing them
-    // would run every child's devices under one arbitrary policy's org clamp.
-    const groupKey = `${cpAutomation.id}:${candidate.policyId}`;
-    let entry = grouped.get(groupKey);
-    if (!entry) {
-      entry = {
-        configPolicyAutomationId: cpAutomation.id,
-        configPolicyAutomationName: cpAutomation.name,
-        assignmentTargets: [],
-        policyId: candidate.policyId,
-        policyName: candidate.policyName,
-        targetKeys: new Set<string>(),
-      };
-      grouped.set(groupKey, entry);
-    }
-
-    const targetKey = `${candidate.assignmentLevel}:${candidate.assignmentTargetId}`;
-    if (!entry.targetKeys.has(targetKey)) {
-      entry.targetKeys.add(targetKey);
-      entry.assignmentTargets.push({
-        level: candidate.assignmentLevel,
-        targetId: candidate.assignmentTargetId,
-      });
-    }
-  }
-
-  return Array.from(grouped.values()).map(({ targetKeys: _targetKeys, ...dispatch }) => dispatch);
-}
+// Moved to ./configPolicyAutomationJobShapes (#13838); re-exported for existing callers.
+export { collectDueConfigPolicyScheduleDispatches, type DueConfigPolicyScheduleDispatch } from './configPolicyAutomationJobShapes';
 
 export function getAutomationQueue(): Queue<AutomationJobData> {
   if (!automationQueue) {
@@ -468,28 +437,14 @@ async function processScanSchedules(_scanAt: string): Promise<{ due: number }> {
 
     for (const dispatch of dueConfigPolicyDispatches) {
       due += 1;
-      await queue.add(
-        'trigger-config-policy-schedule',
-        {
-          type: 'trigger-config-policy-schedule',
-          configPolicyAutomationId: dispatch.configPolicyAutomationId,
-          configPolicyAutomationName: dispatch.configPolicyAutomationName,
-          assignmentTargets: dispatch.assignmentTargets,
-          policyId: dispatch.policyId,
-          policyName: dispatch.policyName,
-          configPolicyId: dispatch.policyId,
-          slotKey,
-          scanAt: scanDate.toISOString(),
-        },
-        {
-          // The assigned policy is part of the identity: without it the two
-          // children of one inherited automation would share a job id and
-          // BullMQ would drop the second dispatch of every tick (#5080).
-          jobId: `cp-automation-schedule-${dispatch.configPolicyAutomationId}-${dispatch.policyId}-${slotKey}`,
-          removeOnComplete: { count: 200 },
-          removeOnFail: { count: 500 },
-        },
-      );
+      // The legacy trigger's job keeps the v0.133.0 shape and id for one
+      // release (configPolicyAutomationJobShapes.ts, remove with B3 #13842).
+      const { data, jobId } = configPolicyScheduleSlotJob(dispatch, slotKey, scanDate.toISOString());
+      await queue.add('trigger-config-policy-schedule', data, {
+        jobId,
+        removeOnComplete: { count: 200 },
+        removeOnFail: { count: 500 },
+      });
     }
   } catch (error: unknown) {
     // If config policy tables don't exist yet (migration not run), log once and skip
@@ -1524,6 +1479,44 @@ async function devicesWonByPolicyAutomation(
   return { winners, unresolved };
 }
 
+/** How many covering run ids a skipped slot's record names. */
+const COVERED_BY_LISTED = 20;
+
+/**
+ * #13838 — closes, as failed, a recorded run nothing is going to execute (its
+ * execute job could not be queued, or the job naming it was refused). Never
+ * throws: the caller's own outcome (a rethrown error, a skip) is what it
+ * reports; a close that fails is logged, and the run then holds no device
+ * (only a claimed run does, `runningItemRunsHolding`).
+ */
+async function closeRunNobodyExecutes(input: {
+  runId: string;
+  jobId: string;
+  cpAutomation: { id: string; itemKey: string };
+  configPolicyId: string;
+  reason: string;
+}): Promise<void> {
+  try {
+    const closed = await closeUnexecutedConfigPolicyRun({
+      runId: input.runId,
+      jobId: input.jobId,
+      configPolicyAutomationId: input.cpAutomation.id,
+      itemKey: input.cpAutomation.itemKey,
+      configPolicyId: input.configPolicyId,
+      status: 'failed',
+      reason: input.reason,
+    });
+    if (!closed) {
+      // Its guards refused: it is finished, another job holds it, it already
+      // started, or its occurrence is not this item's. Left as it is.
+      console.warn(`[AutomationWorker] Config-policy run ${input.runId} (automation ${input.cpAutomation.id}, policy ${input.configPolicyId}) was not closed: it is not an unstarted, unclaimed run of this item`);
+    }
+  } catch (closeErr) {
+    console.error(`[AutomationWorker] Could not close config-policy run ${input.runId} (automation ${input.cpAutomation.id}, policy ${input.configPolicyId}) that nothing will execute:`, closeErr);
+    captureException(closeErr);
+  }
+}
+
 async function processTriggerConfigPolicySchedule(
   data: TriggerConfigPolicyScheduleJobData,
 ): Promise<{ runId?: string; skipped?: string; devicesQueued?: number }> {
@@ -1544,10 +1537,37 @@ async function processTriggerConfigPolicySchedule(
     return { skipped: 'config_policy_automation_not_found_or_disabled' };
   }
 
-  // The slot comes from the job; whether the automation's own schedule is due
-  // at it is decided from the row in the database, as the scan does.
-  if (cpAutomation.triggerType !== 'schedule' || !cpAutomation.cronExpression
-    || !isCronDue(cpAutomation.cronExpression, cpAutomation.timezone || 'UTC', new Date(data.scanAt))) {
+  // #13838 (C10) — which of the item's schedule triggers this slot is for,
+  // read from the item's trigger list now (not from the job): a trigger the
+  // policy no longer has runs nothing. A job without a trigger key is the
+  // item's legacy trigger (for one release the scan queues it in the v0.133.0
+  // shape, and v0.133.0 queued every slot that way): it runs the legacy
+  // columns under the legacy occurrence key and execute job id, so a v0.133.0
+  // replica that takes either job finds and runs the same run
+  // (configPolicyAutomationJobShapes.ts; remove with B3, #13842). The run
+  // still records which trigger of the list that is.
+  const triggers = await loadItemTriggerList(cpAutomation);
+  const legacyTrigger = legacyScheduleTrigger(cpAutomation, triggers);
+  let slotTrigger: { key: string; cron: string | null; timezone: string };
+  if (data.triggerKey) {
+    const wanted = data.triggerKey.toLowerCase();
+    const found = triggers.find((trigger) => trigger.kind === 'schedule' && trigger.id.toLowerCase() === wanted);
+    if (!found || found.kind !== 'schedule') return { skipped: 'trigger_not_found' };
+    slotTrigger = { key: found.id, cron: found.cron, timezone: found.timezone };
+  } else {
+    if (cpAutomation.triggerType !== 'schedule') return { skipped: 'not_due' };
+    slotTrigger = {
+      key: legacyTrigger?.id ?? cpAutomation.itemKey,
+      cron: cpAutomation.cronExpression,
+      timezone: cpAutomation.timezone || 'UTC',
+    };
+  }
+  const slotOccurrence = configPolicySlotOccurrence(cpAutomation, data.triggerKey ? slotTrigger.key : undefined, data.slotKey);
+  const runTrigger = { kind: 'schedule' as const, key: slotTrigger.key };
+
+  // The slot comes from the job; whether the trigger's schedule is due at it
+  // is decided from the database, as the scan does.
+  if (!slotTrigger.cron || !isCronDue(slotTrigger.cron, slotTrigger.timezone || 'UTC', new Date(data.scanAt))) {
     return { skipped: 'not_due' };
   }
 
@@ -1562,6 +1582,8 @@ async function processTriggerConfigPolicySchedule(
   // to whichever owner the planner happened to return. Pre-#5080 jobs carry
   // only `policyId`, which has always held the same value.
   const assignedPolicyId = data.configPolicyId ?? data.policyId;
+  // Per trigger (#13838); the legacy trigger's keeps the v0.133.0 id (one release, remove with B3 #13842).
+  const executeJobId = configPolicySlotRunJobId(cpAutomation.id, data.triggerKey ? slotTrigger.key : undefined, assignedPolicyId, data.slotKey);
 
   const [policyOwner] = await db
     .select({
@@ -1602,6 +1624,41 @@ async function processTriggerConfigPolicySchedule(
     return { skipped: 'automation_not_effective_for_policy' };
   }
 
+  // One release only (#13838, remove with B3 #13842): a save that reorders
+  // the list between the scan and this stage can bring one trigger's slot
+  // here once under the legacy key and once under its trigger key. Whichever
+  // ran first is the slot's run.
+  if (data.triggerKey && legacyTrigger?.id === slotTrigger.key
+    && await configPolicyOccurrenceRecorded(assignedPolicyId, legacyConfigPolicyScheduleOccurrence(cpAutomation.id, data.slotKey))) {
+    return { skipped: 'occurrence_ran_under_legacy_key' };
+  }
+  if (!data.triggerKey
+    && await configPolicyOccurrenceRecorded(assignedPolicyId, configPolicyScheduleOccurrence(cpAutomation.itemKey, slotTrigger.key, data.slotKey))) {
+    return { skipped: 'occurrence_ran_under_trigger_key' };
+  }
+
+  // A redelivered slot job (a stalled job, or one an older replica took and
+  // died on after writing the run row) finds the occurrence's run. That run
+  // is the slot's: one nobody executes yet is queued again (the stable job id
+  // makes this a no-op while its execute job is still queued), and the quiet
+  // period is not taken again, so the run cannot end up covered by itself.
+  const existing = await configPolicyOccurrenceRun(assignedPolicyId, slotOccurrence);
+  if (existing) {
+    if (existing.status !== 'running' || existing.executionClaimed) {
+      return { skipped: 'occurrence_recorded', runId: existing.id };
+    }
+    await enqueueConfigPolicyRun(
+      {
+        type: 'execute-config-policy-run',
+        configPolicyAutomationId: cpAutomation.id,
+        configPolicyId: assignedPolicyId,
+        runId: existing.id,
+      },
+      executeJobId,
+    );
+    return { runId: existing.id };
+  }
+
   // #13622 — from here on the automation IS this policy's, so a slot it was due
   // to run but does not leaves a terminal run row with the reason (see
   // recordConfigPolicyAutomationRunNotStarted, which keys it apart from a real
@@ -1629,7 +1686,8 @@ async function processTriggerConfigPolicySchedule(
         ...outcome,
         devicesNotAdmitted,
         reason,
-        occurrenceKey: `${cpAutomation.id}:schedule:${data.slotKey}`,
+        occurrenceKey: slotOccurrence,
+        trigger: runTrigger,
         details: { slotKey: data.slotKey, ...details },
       });
     } catch (error) {
@@ -1816,6 +1874,38 @@ async function processTriggerConfigPolicySchedule(
     return { skipped: 'no_winning_devices' };
   }
 
+  // #13838 (C10) — the quiet period: a device that ran this item within its
+  // period (from any trigger), or whose run of it is still running, is
+  // covered by that run and left out. The claim is taken under the run's id,
+  // derived from the occurrence, before the row exists; a replayed slot meets
+  // its own claim.
+  const runId = configPolicyRunIdFor(assignedPolicyId, slotOccurrence);
+  const claim = await claimAutomationDevices({
+    configPolicyId: assignedPolicyId,
+    itemKey: cpAutomation.itemKey,
+    runId,
+    occurrenceKey: slotOccurrence,
+    deviceIds: [...winners].sort(),
+    quietPeriodMinutes: cpAutomation.quietPeriodMinutes,
+  });
+  const coveredBy = [...new Set(claim.covered.map((entry) => entry.runId))];
+  const coverage = claim.covered.length > 0
+    ? { devicesCovered: claim.covered.length, coveredBy: coveredBy.slice(0, COVERED_BY_LISTED) }
+    : null;
+  if (claim.allowed.length === 0) {
+    // Counted once per slot: a replay finds the skipped record already there.
+    if (!await configPolicyOccurrenceRecorded(assignedPolicyId, `${slotOccurrence}${CONFIG_POLICY_NOT_RUN_SUFFIX}`)) {
+      await countTriggerOutcome(slotTrigger.key, 'covered', claim.covered.length);
+    }
+    await recordSlotNotRun(
+      `Skipped: every target device ran this automation within its quiet period (covered by run ${coveredBy.slice(0, COVERED_BY_LISTED).join(', ')}${coveredBy.length > COVERED_BY_LISTED ? ', …' : ''})`,
+      coverage ?? {},
+      { status: 'skipped', skipReason: 'all_devices_covered' },
+      devicesNotAdmitted,
+    );
+    return { skipped: 'all_devices_covered' };
+  }
+
   // The run row (devices, trigger label, occurrence) is written and committed
   // first; the execute job names only that row. Its admission re-checks the
   // policy owner: one that stopped being active since the check above records
@@ -1825,27 +1915,52 @@ async function processTriggerConfigPolicySchedule(
     recorded = await recordConfigPolicyAutomationRun({
       automation: cpAutomation,
       configPolicyId: assignedPolicyId,
-      targetDeviceIds: winners.sort(),
+      targetDeviceIds: claim.allowed,
       triggeredBy: `schedule:${data.slotKey}`,
-      occurrenceKey: `${cpAutomation.id}:schedule:${data.slotKey}`,
+      occurrenceKey: slotOccurrence,
       devicesNotAdmitted,
+      trigger: runTrigger,
+      runId,
+      ...(coverage ? { details: coverage } : {}),
     });
   } catch (err) {
+    // Nothing runs on this claim, so it must not cover anything.
+    await claim.release();
     if (!(err instanceof AutomationTenantInactiveError)) throw err;
     console.debug(`[AutomationWorker] Skipping config-policy automation ${cpAutomation.id}: tenant_inactive (${err.reason})`);
     return { skipped: 'tenant_inactive' };
   }
-  await enqueueConfigPolicyRun(
-    {
-      type: 'execute-config-policy-run',
-      configPolicyAutomationId: cpAutomation.id,
-      configPolicyId: assignedPolicyId,
-      runId: recorded.runId,
-    },
-    `cp-automation-run-${cpAutomation.id}-${assignedPolicyId}-${data.slotKey}`,
-  );
+  // Counted once per slot: a replay gets the recorded run back.
+  if (!recorded.reused) await countTriggerOutcome(slotTrigger.key, 'covered', claim.covered.length);
+  try {
+    await enqueueConfigPolicyRun(
+      {
+        type: 'execute-config-policy-run',
+        configPolicyAutomationId: cpAutomation.id,
+        configPolicyId: assignedPolicyId,
+        runId: recorded.runId,
+      },
+      executeJobId,
+    );
+  } catch (err) {
+    // A slot job is not retried, so nothing would ever execute this run: it
+    // is closed as failed (with the reason) and its devices given back, rather
+    // than left `running` with no job. A run this call did not create (another
+    // delivery's) is left to that delivery.
+    if (!recorded.reused) {
+      await closeRunNobodyExecutes({
+        runId: recorded.runId,
+        jobId: executeJobId,
+        cpAutomation,
+        configPolicyId: assignedPolicyId,
+        reason: 'Failed: the run was recorded but could not be queued for execution; nothing was run',
+      });
+      await claim.release();
+    }
+    throw err;
+  }
 
-  return { devicesQueued: winners.length };
+  return { devicesQueued: claim.allowed.length };
 }
 
 async function processExecuteConfigPolicyRun(
@@ -1868,6 +1983,7 @@ async function processExecuteConfigPolicyRun(
         runId: data.runId,
         jobId,
         configPolicyAutomationId: data.configPolicyAutomationId,
+        itemKey: cpAutomation?.itemKey ?? null,
         configPolicyId: data.configPolicyId,
         status: 'cancelled',
         reason: cpAutomation
@@ -1914,7 +2030,7 @@ async function processExecuteConfigPolicyRun(
     runId = legacy.runId;
   }
   const closeUnexecuted = (status: 'completed' | 'failed', reason: string) => closeUnexecutedConfigPolicyRun({
-    runId, jobId, configPolicyAutomationId: cpAutomation.id, configPolicyId, status, reason,
+    runId, jobId, configPolicyAutomationId: cpAutomation.id, itemKey: cpAutomation.itemKey, configPolicyId, status, reason,
   });
   const [run] = await runWithSystemDbAccess(() => db
     .select({
@@ -1924,13 +2040,32 @@ async function processExecuteConfigPolicyRun(
       occurrenceKey: automationRuns.occurrenceKey,
       triggeredBy: automationRuns.triggeredBy,
       targetDeviceIds: automationRuns.targetDeviceIds,
+      triggerKind: automationRuns.triggerKind,
+      triggerKey: automationRuns.triggerKey,
     })
     .from(automationRuns)
     .where(eq(automationRuns.id, runId))
     .limit(1));
+  // An occurrence of this item: `<itemKey>:<triggerKey>:…` (#13838), or, for
+  // one release, the legacy `<automationId>:…` a run recorded before it (or by
+  // an older replica during its rolling deploy) carries.
   if (!run || run.automationId !== null || run.configPolicyId !== configPolicyId
-    || !run.occurrenceKey || !run.occurrenceKey.startsWith(`${cpAutomation.id}:`) || !run.targetDeviceIds) {
+    || !run.occurrenceKey || !isConfigPolicyOccurrenceOf(run.occurrenceKey, cpAutomation) || !run.targetDeviceIds) {
     console.warn(`[AutomationWorker] Config-policy run ${runId} is not a recorded run of automation ${cpAutomation.id} under policy ${configPolicyId}; refusing it`);
+    // Nothing else will execute a run this job names (its one execute job):
+    // close it as failed rather than leave it `running`. Only a config-policy
+    // run of this policy is touched, and the close applies its own guards
+    // (the occurrence is this item's, unclaimed by another job, nothing
+    // started), so a row of another policy or item is left as it is.
+    if (run && run.automationId === null && run.configPolicyId === configPolicyId) {
+      await closeRunNobodyExecutes({
+        runId,
+        jobId,
+        cpAutomation,
+        configPolicyId,
+        reason: 'Failed: the execute job named a run that is not a recorded run of this automation under this policy; nothing was run',
+      });
+    }
     return { skipped: 'run_record_mismatch' };
   }
 
@@ -1964,7 +2099,10 @@ async function processExecuteConfigPolicyRun(
       configPolicyId,
       admittedDeviceIds,
       run.triggeredBy,
-      { occurrenceKey: run.occurrenceKey },
+      {
+        occurrenceKey: run.occurrenceKey,
+        trigger: run.triggerKind && run.triggerKey ? { kind: run.triggerKind, key: run.triggerKey } : null,
+      },
     );
   } catch (err) {
     if (!(err instanceof AutomationTenantInactiveError)) throw err;
@@ -2365,10 +2503,21 @@ export async function queueEventTriggers(event: BreezeEvent<Record<string, unkno
       const { configPolicyId: cpAssignedPolicyId, automations: cpAutomations } = resolved;
 
       let alertReach: AlertRuleGroupReach | undefined;
-      for (const cpAutomation of cpAutomations) {
-        if (!cpAutomation.enabled || cpAutomation.retiredAt) continue;
-        if (cpAutomation.triggerType !== 'event') continue;
-        if (cpAutomation.eventType !== event.type) continue;
+      // #13838 (C10) — every trigger of the item: the item's event trigger
+      // for this event type (at most one per type), read from its list.
+      const live = cpAutomations.filter((cpAutomation) => cpAutomation.enabled && !cpAutomation.retiredAt);
+      const triggerLists = await loadItemTriggers(live);
+      for (const cpAutomation of live) {
+        const eventTrigger = (triggerLists.get(cpAutomation.id) ?? [])
+          .find((trigger) => trigger.kind === 'event' && trigger.eventType === event.type);
+        if (!eventTrigger) continue;
+        const runTrigger = { kind: 'event' as const, key: eventTrigger.id };
+        // The item's legacy event trigger keeps the v0.133.0 occurrence key and
+        // execute job id for one release, so a v0.133.0 replica taking the same
+        // event, or the execute job, finds and runs this run
+        // (configPolicyAutomationJobShapes.ts; remove with B3, #13842).
+        const occurrence = configPolicyEventOccurrenceFor(cpAutomation, eventTrigger.id, event.type, deviceId, event.id);
+        const executeJobId = configPolicyEventRunJobId(cpAutomation, eventTrigger.id, event.type, cpAssignedPolicyId, deviceId, event.id);
 
         // #13824 A3d — an alert whose rule reached the device through a group
         // runs the policy's automation only for the group's execution members
@@ -2377,7 +2526,7 @@ export async function queueEventTriggers(event: BreezeEvent<Record<string, unkno
         if (event.type.startsWith('alert.')) {
           alertReach ??= await alertRuleGroupReach(payload.alertId, deviceId);
           if (!alertReach.acts) {
-            await recordAlertRuleGroupSkip(cpAutomation, cpAssignedPolicyId, event, deviceId, alertReach);
+            await recordAlertRuleGroupSkip(cpAutomation, cpAssignedPolicyId, event, deviceId, alertReach, occurrence, runTrigger);
             continue;
           }
         }
@@ -2397,6 +2546,52 @@ export async function queueEventTriggers(event: BreezeEvent<Record<string, unkno
           continue;
         }
 
+        // A redelivered event (or one an older replica took and died on after
+        // writing the run row) finds the occurrence's run. That run is the
+        // event's: one nobody executes yet is queued again (a no-op while its
+        // execute job is still queued); the quiet period and the rate limit
+        // are not taken again, so it is neither covered by itself nor dropped.
+        const existing = await configPolicyOccurrenceRun(cpAssignedPolicyId, occurrence);
+        if (existing) {
+          if (existing.status === 'running' && !existing.executionClaimed) {
+            await enqueueConfigPolicyRun(
+              {
+                type: 'execute-config-policy-run',
+                configPolicyAutomationId: cpAutomation.id,
+                configPolicyId: cpAssignedPolicyId,
+                runId: existing.id,
+              },
+              executeJobId,
+            );
+          }
+          continue;
+        }
+
+        // #13838 (C10) — the quiet period, then the event rate limit. A
+        // covered or dropped event is a counter of its trigger, not a run
+        // row, so a flapping device does not flood run history.
+        const runId = configPolicyRunIdFor(cpAssignedPolicyId, occurrence);
+        const claim = await claimAutomationDevices({
+          configPolicyId: cpAssignedPolicyId,
+          itemKey: cpAutomation.itemKey,
+          runId,
+          occurrenceKey: occurrence,
+          deviceIds: [deviceId],
+          quietPeriodMinutes: cpAutomation.quietPeriodMinutes,
+        });
+        if (claim.allowed.length === 0) {
+          await countTriggerOutcome(eventTrigger.id, 'covered');
+          continue;
+        }
+        // A delivery that already holds the device's claim (an earlier one of
+        // this event stopped between its claim and its run row) was counted
+        // against the limit then; a refusal now would also strand that claim.
+        if (claim.held.length === 0 && !await takeAutomationEventRunSlot(cpAssignedPolicyId, cpAutomation.itemKey)) {
+          await claim.release();
+          await countTriggerOutcome(eventTrigger.id, 'dropped');
+          continue;
+        }
+
         // The run row is written and committed first (its own transaction,
         // outside this fan-out's); the execute job names only that row. A
         // policy owner that is not active records no run: that automation is
@@ -2408,22 +2603,35 @@ export async function queueEventTriggers(event: BreezeEvent<Record<string, unkno
             configPolicyId: cpAssignedPolicyId,
             targetDeviceIds: [deviceId],
             triggeredBy: `config-policy-event:${event.type}`,
-            occurrenceKey: `${cpAutomation.id}:event:${deviceId}:${event.id}`,
+            occurrenceKey: occurrence,
+            trigger: runTrigger,
+            runId,
           });
         } catch (err) {
+          await claim.release();
           if (!(err instanceof AutomationTenantInactiveError)) throw err;
           console.debug(`[AutomationWorker] Skipping config-policy automation ${cpAutomation.id}: tenant_inactive (${err.reason})`);
           continue;
         }
-        await enqueueConfigPolicyRun(
-          {
-            type: 'execute-config-policy-run',
-            configPolicyAutomationId: cpAutomation.id,
-            configPolicyId: cpAssignedPolicyId,
-            runId: recorded.runId,
-          },
-          `cp-automation-event-${cpAutomation.id}-${cpAssignedPolicyId}-${deviceId}-${event.id}`,
-        );
+        try {
+          await enqueueConfigPolicyRun(
+            {
+              type: 'execute-config-policy-run',
+              configPolicyAutomationId: cpAutomation.id,
+              configPolicyId: cpAssignedPolicyId,
+              runId: recorded.runId,
+            },
+            executeJobId,
+          );
+        } catch (err) {
+          // Unlike a slot job, the event is delivered again (the event
+          // dispatcher retries a failed handler), and that delivery queues
+          // this recorded run (above). So the run is left open for it, and
+          // its devices are given back: until a job claims it, it covers
+          // nothing.
+          await claim.release();
+          throw err;
+        }
       }
     }
   } catch (error: unknown) {
@@ -2448,6 +2656,8 @@ async function recordAlertRuleGroupSkip(
   event: BreezeEvent<Record<string, unknown>>,
   deviceId: string,
   reach: Extract<AlertRuleGroupReach, { acts: false }>,
+  occurrence: string,
+  trigger: ConfigPolicyRunTrigger,
 ): Promise<void> {
   const notAdmitted = reach.why === 'not_admitted';
   try {
@@ -2461,7 +2671,8 @@ async function recordAlertRuleGroupSkip(
       reason: notAdmitted
         ? 'Skipped: the alert\'s rule reaches this device through a reviewed device group it is not admitted to; admit it from the group\'s review list'
         : 'Skipped: the alert\'s rule reaches this device through a device group it does not run in',
-      occurrenceKey: `${cpAutomation.id}:event:${deviceId}:${event.id}`,
+      occurrenceKey: occurrence,
+      trigger,
       details: { deviceId, ruleId: reach.ruleId, groupId: reach.groupId, eventId: event.id },
     });
   } catch (error) {

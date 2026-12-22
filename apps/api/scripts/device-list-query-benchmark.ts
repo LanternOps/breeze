@@ -5,7 +5,7 @@
  * under one partner of 300 organizations, plus the patch fixture (#13852 W6a): a
  * 2,000-row patch catalog, 800,000 device_patches rows (80 per device),
  * approvals and one ring, install attempts (jobs and commands) and container
- * workloads. Requires an isolated, production-class
+ * workloads, and one security report per device (W6b). Requires an isolated, production-class
  * Postgres; never point it at a customer fleet. The operator runs it (O1).
  *
  * Acceptance is fixed BEFORE the run in ./device-list-query-benchmark.lib.ts.
@@ -307,6 +307,28 @@ export async function seedPatchFixtures(fleet: Fleet): Promise<string> {
   return ring.id;
 }
 
+/** The security fixture (#13852 W6b): one report per device, and an active recovery key on every third. */
+export async function seedSecurityFixtures(fleet: Fleet): Promise<void> {
+  const orgs = sql`(SELECT id FROM organizations WHERE partner_id = ${fleet.partnerId}::uuid)`;
+  const hash = sql`abs(hashtext(d.id::text)::bigint)`;
+  await query(sql`
+    INSERT INTO security_status (device_id, org_id, provider, real_time_protection, threat_count, last_scan, firewall_enabled,
+      encryption_status, encryption_details, local_admin_summary, password_policy_summary)
+    SELECT d.id, d.org_id, (ARRAY['windows_defender', 'sophos', 'crowdstrike', 'other'])[(${hash} % 4)::int + 1]::security_provider,
+      ${hash} % 5 <> 0, (${hash} % 7 / 4)::int, now() AT TIME ZONE 'UTC' - (${hash} % 1000) * interval '1 hour', ${hash} % 6 <> 0,
+      (ARRAY['encrypted', 'partial', 'unencrypted'])[(${hash} % 3)::int + 1],
+      '{"source": "lsblk", "volumes": [{"mount": "/", "method": "none", "protected": false}, {"mount": "/home", "method": "luks", "protected": true}]}'::jsonb,
+      jsonb_build_object('accounts', '[{"username": "admin"}, {"username": "operator"}]'::jsonb, 'localAccountCount', ${hash} % 9),
+      jsonb_build_object('minLength', 8 + ${hash} % 8, 'complexityEnabled', true, 'maxAgeDays', 60, 'lockoutThreshold', 5, 'historyCount', 5)
+    FROM devices d WHERE d.org_id IN ${orgs}`);
+  await query(sql`
+    INSERT INTO device_recovery_keys (device_id, org_id, key_type, volume_mount, encrypted_key, key_fingerprint, status)
+    SELECT d.id, d.org_id, 'luks', '/home', 'benchmark', md5(d.id::text), 'active'
+    FROM devices d WHERE d.org_id IN ${orgs} AND ${hash} % 3 = 0`);
+  await query(sql`ANALYZE security_status`);
+  await query(sql`ANALYZE device_recovery_keys`);
+}
+
 function partnerActor(fleet: Fleet): Actor {
   const { orgCondition, canAccessOrg } = buildOrgAccessClosures(fleet.orgIds);
   return {
@@ -485,6 +507,12 @@ async function runCases(fleet: Fleet): Promise<{ rows: DeviceListCaseRow[]; resu
   const patchRing = await timedCase('site-restricted org user, ring, compliant = false', T.latencyP95MsMax.patchRingSiteRestricted,
     () => run(siteUser, base({ include: [{ name: 'patch', args: { ringId } }], filter: { operator: 'AND', conditions: [
       { field: 'patch.compliant', operator: 'equals', value: false }] } } as unknown as Partial<Input>)));
+  const securityInclude = [{ name: 'securityStatus' }];
+  const securitySorted = await timedCase('securityStatus projection, status sort, page 1', T.latencyP95MsMax.securityStatusSorted,
+    () => run(partner, base({ include: securityInclude, sort: { key: 'securityStatus.status', dir: 'desc' } } as Partial<Input>)));
+  const securityPassword = await timedCase('securityStatus.passwordPolicyCompliant = false with the count', T.latencyP95MsMax.securityPasswordFilterWithCount,
+    () => run(partner, base({ include: securityInclude, filter: { operator: 'AND', conditions: [
+      { field: 'securityStatus.passwordPolicyCompliant', operator: 'equals', value: false }] } } as unknown as Partial<Input>)));
   rows.push({ name: 'response size, page of 50', p50: 0, p95: 0, max: 0, statements: null, bytes: firstPage.bytes,
     target: `bytes <= ${T.responseBytesMax}` });
 
@@ -507,6 +535,7 @@ async function runCases(fleet: Fleet): Promise<{ rows: DeviceListCaseRow[]; resu
         filterSiteRestricted: p95(restricted), filterCustom: p95(custom), countOnly: p95(countOnly),
         search: p95(search), concurrentFilter: p95(concurrent), softwareProjection: p95(projection),
         patchProjectionSorted: patchSorted, patchFailedFilterWithCount: patchFailed, patchRingSiteRestricted: patchRing,
+        securityStatusSorted: securitySorted, securityPasswordFilterWithCount: securityPassword,
       },
       sortP95Ms,
       responseBytes: firstPage.bytes,
@@ -529,6 +558,7 @@ async function main(): Promise<void> {
     console.log(`[${TAG}] seeding 300 orgs, 10000 devices, ${10_000 * SOFTWARE_PER_DEVICE} inventory rows, ${10_000 * PATCHES_PER_DEVICE} device_patches rows`);
     const fleet = await seedDeviceListFixture(runPartnerId);
     fleet.ringId = await seedPatchFixtures(fleet);
+    await seedSecurityFixtures(fleet);
     if (options.classes) await seedClassFixtures(fleet);
     const { rows, results } = await runCases(fleet);
     if (options.classes) results.classesP95Ms = await runClassCases(fleet, rows);

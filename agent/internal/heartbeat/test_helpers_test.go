@@ -21,6 +21,8 @@ func newTestBrokerWithSessions(t *testing.T, sessions ...*sessionbroker.Session)
 
 	setUnexportedField(t, broker, "sessions", sessionMap)
 	setUnexportedField(t, broker, "byIdentity", byIdentity)
+	// Keep runAs=user routing off the host's real logind seat.
+	setUnexportedField(t, broker, "linuxConsoleUIDFn", func() (uint32, bool) { return 0, false })
 	// FindCapableSession and friends read the lock-free snapshot New()
 	// published empty; republish it from the live maps set above.
 	broker.SetConsoleUser("")

@@ -68,6 +68,19 @@ describe('TicketDetails opening and authors', () => {
     expect(screen.queryByTestId('ticket-started-by')).toBeNull();
   });
 
+  // #14084: the requester's emailed reply on a ticket that names no login.
+  it('labels a requester email with no portal login as the customer\'s, not the IT team\'s', () => {
+    render(<TicketDetails ticket={ticket({
+      comments: [{
+        id: 'c1', authorName: 'Pat', authorType: 'email', authorRole: 'requester', senderPortalUserId: null,
+        content: 'Still offline.', createdAt: '2026-08-01T00:00:00Z',
+      }],
+    })} />);
+    const comment = screen.getByTestId('ticket-comment').textContent;
+    expect(comment).toContain('Customer email');
+    expect(comment).not.toContain('Your IT team');
+  });
+
   it.each(['Alex', ''])('identifies a participant with name "%s"', (authorName) => {
     render(<TicketDetails ticket={ticket({
       comments: [{

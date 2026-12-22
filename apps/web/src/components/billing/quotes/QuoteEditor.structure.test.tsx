@@ -5,6 +5,9 @@ import QuoteEditor from './QuoteEditor';
 import type { QuoteDetail as QuoteDetailData } from './quoteTypes';
 import { reorderLines } from '../../../lib/api/quotes';
 
+const scrollWithinNearest = vi.hoisted(() => vi.fn(() => true));
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
+
 // Task 4 of the quote-editor UX pass: long-document navigation & structure —
 // the rail's "Contents" outline, collapsible pricing blocks, and row drag
 // handles that commit through the SAME reorder path as the ⋯ menu.
@@ -104,7 +107,6 @@ describe('QuoteEditor — rail Contents outline', () => {
     vi.clearAllMocks();
     localStorage.clear();
     state.permissions = [{ resource: '*', action: '*' }];
-    Element.prototype.scrollIntoView = vi.fn();
   });
 
   it('lists every block in document order, with authored labels and typed fallbacks', async () => {
@@ -123,7 +125,7 @@ describe('QuoteEditor — rail Contents outline', () => {
     await waitFor(() => expect(screen.getByTestId('quote-editor')).toBeInTheDocument());
 
     fireEvent.click(screen.getByTestId('quote-outline-item-blk-2'));
-    expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+    expect(scrollWithinNearest).toHaveBeenCalledWith(screen.getByTestId('quote-block-container-blk-2'), { block: 'start', behavior: 'smooth' });
     expect(document.activeElement).toBe(screen.getByTestId('quote-block-container-blk-2'));
   });
 
@@ -168,7 +170,6 @@ describe('QuoteEditor — collapsible pricing blocks', () => {
     vi.clearAllMocks();
     localStorage.clear();
     state.permissions = [{ resource: '*', action: '*' }];
-    Element.prototype.scrollIntoView = vi.fn();
   });
 
   it('collapsing hides the lines (inert body) and shows label + line count + subtotal', async () => {

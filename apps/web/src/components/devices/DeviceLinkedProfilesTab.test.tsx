@@ -5,12 +5,17 @@ import DeviceLinkedProfilesTab from './DeviceLinkedProfilesTab';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, handleActionError } from '../../lib/runAction';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
-  registerOrgIdProvider: vi.fn(),
+}));
+// The table under test is the one shown while the device_list_v2 preview is off.
+vi.mock('./list/useDeviceListPreview', () => ({
+  useDeviceListPreview: () => ({ available: false, settled: true }),
 }));
 
-vi.mock('../../lib/runAction', () => ({
+vi.mock('../../lib/runAction', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/runAction')>()),
   runAction: vi.fn(async ({ request }: { request: () => Promise<Response> }) => {
     await request();
   }),

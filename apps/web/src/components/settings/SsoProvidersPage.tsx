@@ -423,6 +423,7 @@ export default function SsoProvidersPage() {
 
       // Don't send empty client secret on edit
       const payload: Record<string, unknown> = { ...values };
+      payload.stepUpAcr = values.stepUpAcr?.trim() || null;
       if (modalMode === 'edit') {
         if (!payload.clientSecret) delete payload.clientSecret;
         // ownerScope is create-only (the update schema omits it); never PATCH it.
@@ -652,7 +653,8 @@ export default function SsoProvidersPage() {
                       defaultRoleId: selectedProviderDetails.defaultRoleId || '',
                       allowedDomains: selectedProviderDetails.allowedDomains || '',
                       enforceSSO: selectedProviderDetails.enforceSSO ?? false,
-                      trustsIdpMfa: selectedProviderDetails.trustsIdpMfa ?? false
+                      trustsIdpMfa: selectedProviderDetails.trustsIdpMfa ?? false,
+                      stepUpAcr: selectedProviderDetails.stepUpAcr ?? ''
                     }
                   : undefined
               }

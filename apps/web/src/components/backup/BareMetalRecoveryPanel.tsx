@@ -5,6 +5,7 @@
 // Task 7.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Loader2, XCircle } from 'lucide-react';
+import { isIncomplete, recoveryOptionLabel } from './snapshotCoverage';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
@@ -41,6 +42,7 @@ const TIMELINE_STATUSES: RecoveryStatus[] = [
 ];
 
 interface RecoverySnapshotOption {
+  coverageKind: string | null;
   id: string;
   deviceId: string | null;
   label: string | null;
@@ -80,6 +82,7 @@ function parseSnapshotOptions(payload: unknown): RecoverySnapshotOption[] {
     if (!isRecord(item) || typeof item.id !== 'string') continue;
     out.push({
       id: item.id,
+      coverageKind: toText(item.coverageKind),
       deviceId: toText(item.deviceId),
       label: toText(item.label),
       timestamp: toText(item.createdAt) ?? toText(item.timestamp),
@@ -220,7 +223,7 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
   const submitCreate = useCallback(async (extras: UnattestedRestoreExtras): Promise<boolean> => {
     setCreateError(null);
     setCreateErrorReasons([]);
-    if (!selectedSnapshotId) {
+    if (!selectedSnapshotId || !snapshots.some((s) => s.id === selectedSnapshotId && !isIncomplete(s))) {
       setCreateError(t('bareMetalRecovery.selectSnapshotFirst'));
       return false;
     }
@@ -265,7 +268,7 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
     } finally {
       setCreating(false);
     }
-  }, [selectedSnapshotId, identity, orgQuery, t, onUnauthorized, runWithSecondFactor]);
+  }, [snapshots, selectedSnapshotId, identity, orgQuery, t, onUnauthorized, runWithSecondFactor]);
 
   const { run: runWithStepUp } = unattestedStepUp;
   const handleCreate = useCallback(
@@ -309,8 +312,9 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
             >
               <option value="">{t('bareMetalRecovery.selectSnapshotPlaceholder')}</option>
               {snapshots.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {(s.label ?? s.id) + (s.timestamp
+                <option key={s.id} value={s.id} disabled={isIncomplete(s)}
+                  data-testid={isIncomplete(s) ? 'bare-metal-incomplete-backup' : undefined}>
+                  {recoveryOptionLabel(t, s, s.label ?? s.id) + (s.timestamp
                     ? ` — ${formatDateTime(s.timestamp, {
                         year: 'numeric',
                         month: 'short',

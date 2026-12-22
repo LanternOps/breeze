@@ -25,6 +25,7 @@ import type {
   GroupAdmissionAction,
   GroupAdmissionCounts,
   GroupAdmissionDevice,
+  GroupAdmissionOrgCounts,
   GroupAdmissionOutcome,
   GroupAdmissionState,
 } from '@breeze/shared';
@@ -389,13 +390,16 @@ export interface AdmissionListResult {
   data: GroupAdmissionDevice[];
   nextCursor: string | null;
   counts: GroupAdmissionCounts;
+  /** A partner-wide group only. */
+  orgCounts?: GroupAdmissionOrgCounts[];
 }
 
 /**
  * One page of the review list, newest decision state first by device id, and
  * the counts of every state over the whole set the caller may see (devices in
- * the caller's organizations and sites, not decommissioned). Paging is a
- * keyset on device id within the requested state (or all states).
+ * the caller's organizations and sites, not decommissioned), for a
+ * partner-wide group also per organization. Paging is a keyset on device id
+ * within the requested state (or all states).
  */
 export async function listGroupAdmissions(
   group: AdmissionGroup,
@@ -433,12 +437,18 @@ export async function listGroupAdmissions(
 
   const matches = await ruleMatchingDevices(group, rows.filter((row) => row.is_member && row.by_hand));
   const counts = EMPTY_COUNTS();
+  const byOrg = new Map<string, GroupAdmissionCounts>();
   const classified: Array<{ deviceId: string; state: GroupAdmissionState; ruleMatches: boolean }> = [];
   for (const row of rows) {
     const ruleMatches = row.is_member && (!row.by_hand || matches.has(row.device_id.toLowerCase()));
     const state = admissionStateOf(row, ruleMatches);
     if (!state) continue;
     counts[COUNT_KEY[state]] += 1;
+    if (group.orgId === null) {
+      let orgRow = byOrg.get(row.org_id);
+      if (!orgRow) byOrg.set(row.org_id, orgRow = EMPTY_COUNTS());
+      orgRow[COUNT_KEY[state]] += 1;
+    }
     classified.push({ deviceId: row.device_id.toLowerCase(), state, ruleMatches });
   }
 
@@ -448,7 +458,24 @@ export async function listGroupAdmissions(
     .sort((a, b) => (a.deviceId < b.deviceId ? -1 : a.deviceId > b.deviceId ? 1 : 0));
   const page = wanted.slice(0, query.limit);
   const nextCursor = wanted.length > query.limit ? page[page.length - 1]!.deviceId : null;
-  return { data: await hydrate(group.id, page), nextCursor, counts };
+  return {
+    data: await hydrate(group.id, page),
+    nextCursor,
+    counts,
+    ...(group.orgId === null ? { orgCounts: await nameOrgCounts(byOrg) } : {}),
+  };
+}
+
+/** The counts per organization with each organization's name, by name. */
+async function nameOrgCounts(byOrg: ReadonlyMap<string, GroupAdmissionCounts>): Promise<GroupAdmissionOrgCounts[]> {
+  if (byOrg.size === 0) return [];
+  const rows = Array.from(await db.execute<{ id: string; name: string }>(sql`
+    SELECT id, name FROM organizations WHERE id = ANY(${sql.param([...byOrg.keys()])}::uuid[])
+  `));
+  const names = new Map(rows.map((row) => [row.id, row.name]));
+  return [...byOrg]
+    .map(([orgId, counts]) => ({ orgId, orgName: names.get(orgId) ?? '', counts }))
+    .sort((a, b) => a.orgName.localeCompare(b.orgName) || (a.orgId < b.orgId ? -1 : 1));
 }
 
 type HydratedRow = {

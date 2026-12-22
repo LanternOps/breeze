@@ -11,10 +11,11 @@ import { lockTicketForWrite } from '../ticketRowLock';
 import { actorAuthorFields, createTicket, type PendingTicketCreateAudit, writeTicketCommentedOutbox } from '../ticketService';
 import { readAssistDeviceBinding, type RequestDevice } from './access';
 import { noteAssistStaffActivity } from './activity';
+import { assistDeviceUnreachable } from './availability';
 import { assistRecipientRefMatches, resolveAssistRecipient } from './recipients';
 
 type StartInput = z.infer<typeof assistRequestStartSchema>;
-type StartResult = AssistRequestStartResult | { code: 'recipient_changed' | 'nonce_conflict' };
+type StartResult = AssistRequestStartResult | { code: 'recipient_changed' | 'nonce_conflict' | 'device_unreachable' };
 
 async function replay(device: RequestDevice, input: StartInput, userId: string): Promise<StartResult | null> {
   const [row] = await db.select({
@@ -47,7 +48,10 @@ async function insertStart(
   if (existing) return existing;
 
   // Keep the install stable through commit, but allow retries after an account change.
-  if (!await readAssistDeviceBinding(device, true)) return { code: 'recipient_changed' };
+  const binding = await readAssistDeviceBinding(device, true);
+  if (!binding) return { code: 'recipient_changed' };
+  // Read under the lock: a device quarantined since the route checked gets no ticket.
+  if (assistDeviceUnreachable(binding)) return { code: 'device_unreachable' };
   const recipient = await resolveAssistRecipient(device, input.recipientRef);
   if (!recipient) return { code: 'recipient_changed' };
 

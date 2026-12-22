@@ -33,6 +33,7 @@ import {
   discoverOIDCConfig,
   assertSafeOidcEndpoint,
   assertFreshIdpAuthentication,
+  REAUTH_ID_TOKEN_CLOCK_TOLERANCE_SECONDS,
   PROVIDER_PRESETS,
   type OIDCConfig,
   type EmailVerifiedClaim,
@@ -130,7 +131,15 @@ import {
 } from '../services/ssoCallbackAddress';
 
 import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
+import { createDeviceMoveSsoStepUp } from './ssoDeviceMoveStepUp';
 export const ssoRoutes = new Hono();
+const deviceMoveStepUp = createDeviceMoveSsoStepUp({
+  getOIDCConfig,
+  validateSessionBinding,
+  signState: state => buildSsoStateCookieValue(state, 'sso-device-move-state'),
+  callbackUri: buildSsoStartCallbackUri,
+});
+ssoRoutes.route('/step-up/device-move', deviceMoveStepUp.routes);
 
 // ============================================
 // SSO login-CSRF browser-binding cookie
@@ -168,7 +177,7 @@ function buildSsoCookieSecuritySuffix(): string {
  * separation (same rationale as the M365 consent cookie). The label prefix
  * `sso-login-state:` further separates this key usage from any other HMAC.
  */
-function buildSsoStateCookieValue(state: string): string | null {
+function buildSsoStateCookieValue(state: string, label = 'sso-login-state'): string | null {
   const secret =
     process.env.APP_ENCRYPTION_KEY?.trim()
     || process.env.SECRET_ENCRYPTION_KEY?.trim();
@@ -177,7 +186,7 @@ function buildSsoStateCookieValue(state: string): string | null {
     return null;
   }
 
-  return createHmac('sha256', secret).update(`sso-login-state:${state}`).digest('hex');
+  return createHmac('sha256', secret).update(`${label}:${state}`).digest('hex');
 }
 
 function buildSsoStateCookie(state: string): string | null {
@@ -301,7 +310,8 @@ const createProviderSchema = z.object({
   defaultRoleId: nullableOptional(z.string().guid()),
   allowedDomains: z.string().optional(),
   enforceSSO: z.boolean().optional(),
-  trustsIdpMfa: z.boolean().optional()
+  trustsIdpMfa: z.boolean().optional(),
+  stepUpAcr: z.string().trim().min(1).max(255).nullable().optional()
 });
 
 // `preset` is NOT a column on sso_providers — it is a create-time convenience
@@ -706,14 +716,6 @@ async function revalidateSsoDefaultRole(params: {
 
 type SsoCallbackMode = 'login' | 'link' | 'reauth' | 'test';
 
-/**
- * #8862: clock leeway (seconds) on the RE-AUTH id_token only. Microsoft Entra
- * answers `max_age=0` with a token whose `exp` is already past on arrival.
- * 300s matches Microsoft's own token validator default. Login and link
- * verification take none.
- */
-const REAUTH_ID_TOKEN_CLOCK_TOLERANCE_SECONDS = 300;
-
 /** Values of IdTokenVerificationError.failureKind allowed onto the audit row. */
 const ID_TOKEN_FAILURE_KINDS: ReadonlySet<string> = new Set<IdTokenVerifyFailureKind>([
   'config', 'jwks', 'signature', 'timing', 'claims', 'nonce',
@@ -767,7 +769,7 @@ type LinkRejectReason =
  * what the suite pins.
  */
 export async function validateSessionBinding(
-  session: typeof ssoSessions.$inferSelect,
+  session: Pick<typeof ssoSessions.$inferSelect, 'initiatingAuthEpoch' | 'initiatingMfaEpoch' | 'initiatingSessionId'>,
   provider: typeof ssoProviders.$inferSelect,
   boundUserId: string,
 ): Promise<
@@ -1222,6 +1224,7 @@ ssoRoutes.post(
       allowedDomains: body.allowedDomains,
       enforceSSO: body.enforceSSO ?? false,
       trustsIdpMfa: body.trustsIdpMfa ?? false,
+      stepUpAcr: body.stepUpAcr ?? null,
       // A new provider completes sign-ins only on its own callback address;
       // never client-settable (not in createProviderSchema).
       redirectUriMode: 'per_provider',
@@ -2972,6 +2975,9 @@ const callbackProviderIdSchema = z.string().guid();
 ssoRoutes.get('/callback', (c) => handleSsoCallback(c, null));
 
 ssoRoutes.get('/callback/:providerId', (c) => {
+  if (deviceMoveStepUp.isState(c.req.query('state'))) {
+    return deviceMoveStepUp.handleCallback(c, c.req.param('providerId'));
+  }
   const parsed = callbackProviderIdSchema.safeParse(c.req.param('providerId'));
   if (!parsed.success) {
     c.header('Set-Cookie', buildClearSsoStateCookie(), { append: true });
@@ -3041,6 +3047,9 @@ async function completeSsoCallbackTest(
 }
 
 async function handleSsoCallback(c: Context, routeProviderId: string | null): Promise<Response> {
+  if (deviceMoveStepUp.isState(c.req.query('state'))) {
+    return deviceMoveStepUp.handleCallback(c, routeProviderId);
+  }
   const code = c.req.query('code');
   const state = c.req.query('state');
   const error = c.req.query('error');

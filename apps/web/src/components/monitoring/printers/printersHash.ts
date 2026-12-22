@@ -60,6 +60,21 @@ export function parsePrintersHash(hash: string): PrintersHashState {
   };
 }
 
+/**
+ * The site key exactly as the hash spells it, or null when it names none. Not
+ * shape-checked: a malformed key must reach the site resolver and show "not
+ * found", never fall back to the unfiltered list (`parsePrintersHash` drops it).
+ */
+export function parsePrintersSite(hash: string): string | null {
+  const { params } = parseHashGrammar(hash, PRINTERS_TABS);
+  return params.site?.[0] ?? null;
+}
+
+/** The hash (no leading `#`) with the site removed and everything else kept. */
+export function printersWithoutSite(hash: string): string {
+  return writeHashKeys(hash, { site: null }, PRINTERS_TABS).replace(/^#/, '');
+}
+
 function withTab(hash: string, tab: PrintersTab): string {
   const parts = hash.replace(/^#/, '').split('&').filter((p) => p !== '');
   const first = parts[0];

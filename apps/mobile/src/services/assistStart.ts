@@ -2,7 +2,7 @@ import { ApiError, coreRequest } from './api';
 
 export type AssistStartRefusal =
   | 'requests_off' | 'messaging_off' | 'agent_unsupported' | 'no_recipient'
-  | 'recipient_changed' | 'no_permission' | 'rate_limited';
+  | 'recipient_changed' | 'no_permission' | 'rate_limited' | 'device_unreachable';
 
 export interface AssistRecipient {
   ref: string;
@@ -55,6 +55,7 @@ export function startFailure(error: unknown): StartFailure {
       case 'messaging_off':
       case 'agent_unsupported':
       case 'recipient_changed':
+      case 'device_unreachable':
       case 'nonce_conflict':
         return { ok: false, reason };
     }

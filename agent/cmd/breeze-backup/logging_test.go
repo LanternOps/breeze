@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -95,4 +96,29 @@ func TestInitLoggingWithoutCredentialsReturnsNoopStop(t *testing.T) {
 	}
 	stop()
 	stop() // idempotent: an os.Exit path may call it after a defer already did
+}
+
+func TestBackupCrashOutput(t *testing.T) {
+	const key = "BREEZE_TEST_CRASH_DIR"
+	if dir := os.Getenv(key); dir != "" {
+		cfg := config.Default()
+		cfg.LogFile = filepath.Join(dir, "agent.log")
+		cfg.AgentID = ""
+		initLogging(cfg)
+		_, _ = os.Stderr.WriteString("ordinary diagnostic\n")
+		panic("crash canary")
+	}
+	dir := t.TempDir()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestBackupCrashOutput$")
+	cmd.Env = append(os.Environ(), key+"="+dir, "GOTRACEBACK=single")
+	if err := cmd.Run(); err == nil {
+		t.Fatal("expected test helper to panic")
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "backup-panic.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "panic: crash canary") || strings.Contains(string(data), "ordinary diagnostic") {
+		t.Fatalf("expected only crash output, got %q", data)
+	}
 }

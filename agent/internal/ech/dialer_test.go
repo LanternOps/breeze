@@ -773,8 +773,19 @@ func TestDial_OneShotDoHDownFallsThrough(t *testing.T) {
 	if !IsFilterSignature(err) {
 		t.Fatalf("err = %v, want the original filter signature", err)
 	}
-	if elapsed >= 5500*time.Millisecond || elapsed < 4500*time.Millisecond {
-		t.Fatalf("elapsed = %v, want the 5 s one-shot budget (4.5s..5.5s)", elapsed)
+	// The dial must stop at the one-shot fetch budget (oneShotFetchTimeout,
+	// 5 s). The hanging resolver's client has no timeout of its own, so a
+	// fetchSync without that budget waits for the test's 15 s dial context,
+	// and one that used the 10 s async budget (asyncFetchTimeout) waits 10 s.
+	// The upper bound (7.5 s) sits halfway between 5 s and 10 s: race-detector
+	// and CI scheduling overhead cannot fail it, while either regression
+	// still does.
+	const lo, hi = oneShotFetchTimeout - 500*time.Millisecond, oneShotFetchTimeout + 2500*time.Millisecond
+	if hi >= asyncFetchTimeout {
+		t.Fatalf("upper bound %v no longer separates the one-shot budget from asyncFetchTimeout (%v)", hi, asyncFetchTimeout)
+	}
+	if elapsed < lo || elapsed >= hi {
+		t.Fatalf("elapsed = %v, want the %v one-shot budget (%v..%v)", elapsed, oneShotFetchTimeout, lo, hi)
 	}
 	if n := hits.Load(); n != 1 {
 		t.Fatalf("DoH hits = %d, want 1", n)
@@ -909,8 +920,13 @@ func TestDial_ECHHandshakeDeadlineCountsFailure(t *testing.T) {
 	}
 
 	t.Run("HandshakeTimeoutCap", func(t *testing.T) {
-		// ECH cap = HandshakeTimeout/2 = 500ms; uncapped it would be 1s.
-		d, rig := setup(t, func(o *Options) { o.HandshakeTimeout = time.Second })
+		// ECH cap = HandshakeTimeout/2 = 2s; uncapped the blackholed ECH
+		// handshake would wait the full 4s before the plain fallback. The
+		// upper bound sits halfway (3s), leaving room for the plain
+		// fallback handshake and race-detector overhead on a loaded runner
+		// while an uncapped ECH attempt still fails it.
+		const handshakeTimeout = 4 * time.Second
+		d, rig := setup(t, func(o *Options) { o.HandshakeTimeout = handshakeTimeout })
 		rig.thenTarget(plainAddr)
 		start := time.Now()
 		tc, err := dialTLS(t, d, baseCfg(pool), nil)
@@ -921,8 +937,9 @@ func TestDial_ECHHandshakeDeadlineCountsFailure(t *testing.T) {
 		if tc.ConnectionState().ECHAccepted {
 			t.Fatal("ECHAccepted through a blackhole")
 		}
-		if elapsed >= 900*time.Millisecond {
-			t.Fatalf("elapsed = %v, want < 900ms (ECH handshake capped at 500ms)", elapsed)
+		const capped, hi = handshakeTimeout / 2, handshakeTimeout * 3 / 4
+		if elapsed < capped || elapsed >= hi {
+			t.Fatalf("elapsed = %v, want %v..%v (ECH handshake capped at %v, not %v)", elapsed, capped, hi, capped, handshakeTimeout)
 		}
 		if m := d.Status(dialHost).Mode; m != ModePlain {
 			t.Fatalf("Mode = %v, want plain (plain fallback succeeded)", m)

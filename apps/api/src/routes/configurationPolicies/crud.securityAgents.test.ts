@@ -36,6 +36,7 @@ vi.mock('../../services/configurationPolicy', async (importOriginal) => {
     createConfigPolicy: createConfigPolicyMock,
     parentPolicyEnablesHpCmslCollection: vi.fn(async () => false),
     parentPolicyArmsOemUpdates: vi.fn(async () => false),
+    parentPolicyArmsPatchBitLocker: vi.fn(async () => false),
     parentPolicyArmsSecurityAgents: parentPolicyArmsSecurityAgentsMock,
     parentPolicyCarriesPamLink: parentPolicyCarriesPamLinkMock,
     parentPolicyBringsExecutableRules: parentPolicyBringsExecutableRulesMock,

@@ -1,4 +1,4 @@
-import { AI_AGENT_RUN_STATUSES, TICKET_REPLY_CLASSES, utf8MaxBytes, WISP_PROMOTION_LANES } from '@breeze/shared';
+import { AI_AGENT_RUN_STATUSES, TICKET_REPLY_CLASSES, softwarePolicyRuleSchema, utf8MaxBytes, WISP_PROMOTION_LANES } from '@breeze/shared';
 import { EXPORT_DATASETS } from './aiToolsExportDatasetNames';
 /**
  * AI Tool Input Schemas
@@ -2058,14 +2058,8 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     name: z.string().min(1).max(200).optional(),
     description: z.string().max(4000).optional(),
     mode: z.enum(['allowlist', 'blocklist', 'audit']).optional(),
-    software: z.array(z.object({
-      name: z.string().min(1).max(500),
-      vendor: z.string().max(200).optional(),
-      minVersion: z.string().max(100).optional(),
-      maxVersion: z.string().max(100).optional(),
-      catalogId: uuid.optional(),
-      reason: z.string().max(1000).optional(),
-    })).max(1000).optional(),
+    // One software rule schema for the route and this tool (#7947).
+    software: z.array(softwarePolicyRuleSchema).max(1000).optional(),
     allowUnknown: z.boolean().optional(),
     targetType: z.enum(['organization', 'site', 'device_group', 'devices']).optional(),
     targetIds: z.array(uuid).max(1000).optional(),
@@ -2077,7 +2071,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
       notifyUser: z.boolean().optional(),
       gracePeriod: z.number().int().min(0).max(24 * 90).optional(), // hours; max 90 days
       cooldownMinutes: z.number().int().min(1).max(24 * 90 * 60).optional(),
-      maintenanceWindowOnly: z.boolean().optional(),
+      maintenanceWindowOnly: z.boolean().optional(), // accepted for compatibility; does nothing and is not offered (#8959 OD-4)
     }).optional(),
     limit: z.number().int().min(1).max(200).optional(),
   }).refine(
@@ -2648,6 +2642,8 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     autoApprove: ringAutoApproveSchema.optional(),
     appRules: ringAppRulesSchema.optional(),
     featureUpdates: ringFeatureUpdatesSchema.optional(),
+    holdFailingVersions: z.boolean().optional(),
+    restorePreviousOnMissing: z.boolean().optional(),
     enabled: z.boolean().optional(),
     limit: z.number().int().min(1).max(100).optional(),
   }),
@@ -2786,14 +2782,10 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     description: z.string().max(4000).optional(),
     mode: z.enum(['allowlist', 'blocklist', 'audit']).optional(),
     rules: z.object({
-      software: z.array(z.object({
-        name: z.string().min(1).max(500),
-        vendor: z.string().max(200).optional(),
-        minVersion: z.string().max(100).optional(),
-        maxVersion: z.string().max(100).optional(),
-        catalogId: uuid.optional(),
-        reason: z.string().max(1000).optional(),
-      })).max(1000).optional(),
+      // #7947: the one software rule schema, so a rules replacement can keep
+      // permittedOnly / literalName (the handler refuses a mode-only key under
+      // another mode).
+      software: z.array(softwarePolicyRuleSchema).max(1000).optional(),
       allowUnknown: z.boolean().optional(),
     }).optional(),
     enforceMode: z.boolean().optional(),
@@ -2802,7 +2794,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
       notifyUser: z.boolean().optional(),
       gracePeriod: z.number().int().min(0).max(2160).optional(),
       cooldownMinutes: z.number().int().min(1).max(129600).optional(),
-      maintenanceWindowOnly: z.boolean().optional(),
+      maintenanceWindowOnly: z.boolean().optional(), // accepted for compatibility; does nothing and is not offered (#8959 OD-4)
     }).optional(),
     isActive: z.boolean().optional(),
     limit: z.number().int().min(1).max(100).optional(),
@@ -2900,4 +2892,20 @@ export function validateToolInput(
     }),
   ].join('; ');
   return { success: false, error: `Invalid input: ${issues}` };
+}
+
+/**
+ * The input refusal for a call about to be filed as an approval, or null.
+ * #9854 (chat) and #14490 (background agent runs): a call this check refuses
+ * can never run, because `executeTool` applies the same `validateToolInput`
+ * when the approved action is released, so it must not be put to a human.
+ *
+ * A tool with no registered schema returns null: tenant (BYO MCP), extension,
+ * flow and session-aware (Microsoft 365, Google Workspace) tools validate on
+ * their own path, as in chat. Release keeps its own check either way.
+ */
+export function preApprovalToolInputRefusal(toolName: string, input: Record<string, unknown>): string | null {
+  if (!Object.hasOwn(toolInputSchemas, toolName)) return null;
+  const validation = validateToolInput(toolName, input);
+  return validation.success ? null : validation.error;
 }

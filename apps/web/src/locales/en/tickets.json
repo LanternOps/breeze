@@ -1,4 +1,11 @@
 {
+  "requesterPicker": {
+    "contacts": "Organization contacts",
+    "saveContact": "Save requester as an organization contact",
+    "saveContactHint": "Requires an email address. No portal account or invitation is created. If linked to an existing portal login, that login can see this ticket.",
+    "limitHint": "Up to 100 organization contacts are listed. For another contact, enter their name and email manually.",
+    "notLinked": "Ticket saved, but the requester could not be linked to a unique accessible contact. Select the contact explicitly if needed."
+  },
   "ticketReply": {
     "osAccount": "OS account",
     "closeLive": "Leave live and close Ticket reply?",
@@ -397,6 +404,7 @@
     "unreadReplies": "Unread replies",
     "waitingForTechnician": "Waiting for technician",
     "title": "Tickets",
+    "siteDevicesTitle": "Tickets on this site's devices",
     "createTicket": "Create ticket",
     "reviewQueue": "Review queue",
     "archived": "Archived",
@@ -763,6 +771,7 @@
     "toast": {
       "statusUpdated": "Status updated",
       "statusUpdateFailed": "Status update failed. Retry.",
+      "statusChangeNotSaved": "Status change not saved. Add the note and resolve to save it.",
       "ticketResolved": "Ticket resolved",
       "resolveFailed": "Resolve failed. Retry.",
       "replyFailed": "Reply failed. Retry.",

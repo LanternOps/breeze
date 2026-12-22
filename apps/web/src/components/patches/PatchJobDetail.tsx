@@ -15,7 +15,7 @@ import type { PatchJobStatus } from './PatchJobsList';
  * disabled under a queued job (#8909), nothing approved, everything left to a
  * vendor lane, the two a job that names its updates (an AI-initiated install)
  * records at dispatch, and the one it records when its queued install is
- * cancelled at delivery (#12493). Other skip codes are internal and stay unshown.
+ * cancelled at delivery (#12493), and the version-hold skips and delivery cancel (#14133). Other skip codes are internal and stay unshown.
  */
 const RING_SKIP_REASONS: ReadonlySet<string> = new Set([
   'ring_deleted',
@@ -26,6 +26,18 @@ const RING_SKIP_REASONS: ReadonlySet<string> = new Set([
   'requested_patches_not_eligible',
   'invalid_patch_ids',
   'requested_patches_no_longer_eligible',
+  'held_version',
+  'agent_too_old_for_held_package',
+  'all_patches_held',
+  'held_versions_changed',
+]);
+
+/** The two reasons the API records today; any other non-empty string shows a generic line. */
+type RestartHoldReason = 'bitlocker_agent_too_old' | 'bitlocker_suspend_failed' | (string & {});
+
+const KNOWN_RESTART_HOLD_REASONS: ReadonlySet<string> = new Set([
+  'bitlocker_agent_too_old',
+  'bitlocker_suspend_failed',
 ]);
 
 type PatchJobResultRow = {
@@ -40,6 +52,8 @@ type PatchJobResultRow = {
   rebootRequired: boolean;
   rebootedAt: string | null;
   errorMessage: string | null;
+  /** #13202: why the job's restart of the device was held; carried on the device's summary row. */
+  restartHoldReason: RestartHoldReason | null;
 };
 
 type PatchJobDetailPayload = {
@@ -66,7 +80,21 @@ function normalizeResult(row: Record<string, unknown>): PatchJobResultRow {
     rebootRequired: Boolean(row.rebootRequired),
     rebootedAt: typeof row.rebootedAt === 'string' ? row.rebootedAt : null,
     errorMessage: typeof row.errorMessage === 'string' ? row.errorMessage : null,
+    restartHoldReason: typeof row.restartHoldReason === 'string' && row.restartHoldReason !== '' ? row.restartHoldReason : null,
   };
+}
+
+/**
+ * The device's summary row (no patch) exists only to carry a restart hold when
+ * it is a clean "completed" row with nothing else to say. It is not a patch
+ * result, so it is not listed or counted; the hold shows on the device instead.
+ */
+function isHoldOnlyRow(row: PatchJobResultRow): boolean {
+  return row.patchId === null
+    && row.restartHoldReason !== null
+    && row.status === 'completed'
+    && row.errorMessage === null
+    && !row.rebootRequired;
 }
 
 function normalizeJob(row: Record<string, unknown>): PatchJobDetailPayload {
@@ -87,6 +115,8 @@ type PatchJobDetailProps = {
   jobId: string;
   onClose: () => void;
 };
+
+type ListedEntry = { row: PatchJobResultRow; holdOnly: boolean };
 
 export default function PatchJobDetail({ jobId, onClose }: PatchJobDetailProps) {
   const { t } = useTranslation('patches');
@@ -121,6 +151,40 @@ export default function PatchJobDetail({ jobId, onClose }: PatchJobDetailProps) 
   useEffect(() => {
     void load();
   }, [load]);
+
+  // One hold line per device, on the first entry listed for it; a device whose
+  // only row is the hold gets a bare device entry (no status chip, no "—" patch).
+  const entries: ListedEntry[] = [];
+  const holdByDevice = new Map<string, RestartHoldReason>();
+  for (const row of job?.results ?? []) {
+    if (row.restartHoldReason !== null && !holdByDevice.has(row.deviceId)) holdByDevice.set(row.deviceId, row.restartHoldReason);
+  }
+  const hasListedRow = new Set<string>();
+  for (const row of job?.results ?? []) {
+    if (!isHoldOnlyRow(row)) {
+      entries.push({ row, holdOnly: false });
+      hasListedRow.add(row.deviceId);
+    }
+  }
+  for (const row of job?.results ?? []) {
+    if (isHoldOnlyRow(row) && !hasListedRow.has(row.deviceId)) {
+      entries.push({ row, holdOnly: true });
+      hasListedRow.add(row.deviceId);
+    }
+  }
+  const holdShownFor = new Set<string>();
+  const renderHold = (deviceId: string) => {
+    const reason = holdByDevice.get(deviceId);
+    if (reason === undefined || holdShownFor.has(deviceId)) return null;
+    holdShownFor.add(deviceId);
+    return (
+      <span data-testid={`patch-job-result-restart-hold-${deviceId}`} className="break-words text-xs text-warning-ink">
+        {KNOWN_RESTART_HOLD_REASONS.has(reason)
+          ? t(/* i18n-dynamic */ `patchJobDetail.restartHold.${reason}`)
+          : t('patchJobDetail.restartHold.unknown')}
+      </span>
+    );
+  };
 
   return (
     <Drawer open onClose={onClose} title={job?.name ?? t('patchJobDetail.title')} width="max-w-xl" dataTestId="patch-job-detail-drawer">
@@ -169,15 +233,20 @@ export default function PatchJobDetail({ jobId, onClose }: PatchJobDetailProps) 
 
             <section>
               <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                {t('patchJobDetail.resultsTitle', { count: job.results.length })}
+                {t('patchJobDetail.resultsTitle', { count: entries.length })}
               </h3>
-              {job.results.length === 0 ? (
+              {entries.length === 0 ? (
                 <p data-testid="patch-job-detail-results-empty" className="mt-2 rounded-md border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
                   {t('patchJobDetail.resultsEmpty')}
                 </p>
               ) : (
                 <ul className="mt-2 divide-y rounded-md border" data-testid="patch-job-detail-results">
-                  {job.results.map((result) => (
+                  {entries.map(({ row: result, holdOnly }) => holdOnly ? (
+                    <li key={result.id} className="flex flex-col gap-1 px-3 py-2 text-sm">
+                      <span className="min-w-0 truncate font-medium">{result.deviceHostname ?? result.deviceId}</span>
+                      {renderHold(result.deviceId)}
+                    </li>
+                  ) : (
                     <li key={result.id} className="flex flex-col gap-1 px-3 py-2 text-sm">
                       <div className="flex items-center justify-between gap-2">
                         <span className="min-w-0 truncate font-medium">{result.deviceHostname ?? result.deviceId}</span>
@@ -204,6 +273,7 @@ export default function PatchJobDetail({ jobId, onClose }: PatchJobDetailProps) 
                           {t(/* i18n-dynamic */ `patchJobDetail.skipReasons.${result.errorMessage}`)}
                         </span>
                       )}
+                      {renderHold(result.deviceId)}
                       <div className="flex flex-wrap gap-x-4 text-xs text-muted-foreground">
                         <span>{t('patchJobDetail.columns.started')}: {result.startedAt ? formatDateTime(result.startedAt) : t('patchJobsList.notScheduled')}</span>
                         <span>{t('patchJobDetail.columns.completed')}: {result.completedAt ? formatDateTime(result.completedAt) : t('patchJobsList.notScheduled')}</span>

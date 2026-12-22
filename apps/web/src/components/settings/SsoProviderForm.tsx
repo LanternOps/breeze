@@ -39,7 +39,8 @@ const createSsoProviderSchema = (t: TFunction) => z.object({
   // `amr: phr` in the id_token) as satisfying MFA-gated routes. Off by default — the API
   // schemas (createProviderSchema/updateProviderSchema) already mark it
   // optional and default it to false; this mirrors that on the client.
-  trustsIdpMfa: z.boolean()
+  trustsIdpMfa: z.boolean(),
+  stepUpAcr: z.string().trim().max(255).optional()
 });
 
 export type SsoProviderFormValues = z.infer<ReturnType<typeof createSsoProviderSchema>>;
@@ -215,6 +216,7 @@ export default function SsoProviderForm({
       allowedDomains: '',
       enforceSSO: false,
       trustsIdpMfa: false,
+      stepUpAcr: '',
       ownerScope: initialOwnerScope,
       ...defaultValues
     }
@@ -654,6 +656,21 @@ export default function SsoProviderForm({
                 {t('ssoProviderForm.trustThisProvidersMFAHelperText')}</p>
             </div>
           </label>
+
+          <div className="space-y-2">
+            <label htmlFor="provider-step-up-acr" className="text-sm font-medium">
+              {t('ssoProviderForm.stepUpAcrLabel')}
+            </label>
+            <input
+              id="provider-step-up-acr"
+              data-testid="provider-step-up-acr"
+              className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+              maxLength={255}
+              {...register('stepUpAcr')}
+            />
+            <p className="text-xs text-muted-foreground">{t('ssoProviderForm.stepUpAcrHelp')}</p>
+            {errors.stepUpAcr && <p className="text-xs text-destructive">{errors.stepUpAcr.message}</p>}
+          </div>
 
           {enforceSSO && (
             <div className="rounded-md border border-amber-200 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950">

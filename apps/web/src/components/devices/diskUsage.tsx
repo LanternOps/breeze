@@ -1,6 +1,6 @@
 import { widthPercentClass } from '@/lib/utils';
 import { resolvedFormattingLocale } from '@/lib/i18n/format';
-import type { OSType } from './DeviceList';
+import type { OSType } from './deviceTypes';
 
 export interface DeviceDiskUsage {
   id?: string;

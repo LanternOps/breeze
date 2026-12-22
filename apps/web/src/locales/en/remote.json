@@ -379,7 +379,11 @@
     "target": "Target",
     "title": "Network Proxy",
     "tunnelDetails": "Tunnel Details",
-    "tunnelId": "Tunnel Id"
+    "tunnelId": "Tunnel Id",
+    "agentMoved": {
+      "title": "Connection interrupted",
+      "body": "Opening the page again..."
+    }
   },
   "registryEditor": {
     "copyPath": "Copy path",
@@ -482,6 +486,7 @@
     "title": "File Manager"
   },
   "remoteTerminal": {
+    "agentMoved": "The connection to the device was interrupted. A new session is starting.",
     "connectedBang": "Connected!",
     "connectingTo": "Connecting to {{hostname}}...",
     "copySelection": "Copy selection",
@@ -827,6 +832,7 @@
     "tunnel": "Tunnel {{id}}"
   },
   "vncViewerPage": {
+    "agentMoved": "The connection to the device was interrupted. Opening a new session...",
     "connecting": "Connecting...",
     "disconnect": "Disconnect",
     "errors": {

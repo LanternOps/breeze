@@ -138,6 +138,8 @@ describe('shared values left by earlier reports are reset', () => {
       ],
       autoApprove: { enabled: true, severities: ['critical'], thirdPartyApps: true, deferralDays: 0 },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     };
     expect(await approvedFor(b, severityId, ring)).toBeDefined();
     expect(await approvedFor(b, categoryId, ring)).toBeDefined();
@@ -179,6 +181,8 @@ describe('shared values left by earlier reports are reset', () => {
       categoryRules: [{ category: 'application', autoApprove: false }],
       autoApprove: { enabled: true, severities: ['critical'], thirdPartyApps: true, deferralDays: 0 },
       deferralDays: 0,
+      holdFailingVersions: true,
+      restorePreviousOnMissing: true,
     };
     expect(await approvedFor(b, patchId, ring)).toBeUndefined();
     expect(await ineligibleReasonFor(b, patchId, ring)).toBe('awaiting_manual_approval');

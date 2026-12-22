@@ -3,6 +3,7 @@ package securefs
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -45,6 +46,28 @@ func PrivateDirInfo(path string) (os.FileInfo, error) {
 	return privateDirInfo(path)
 }
 
+// PrivateDirFileInfo applies PrivateDirInfo's rules (a directory, owned by
+// the service account, granting no other account access) to a directory that
+// is already open, such as an os.Root's own handle, so a caller can prove
+// what it holds without resolving a pathname again.
+func PrivateDirFileInfo(f *os.File) (os.FileInfo, error) {
+	if f == nil {
+		return nil, errors.New("directory handle is required")
+	}
+	conn, err := f.SyscallConn()
+	if err != nil {
+		return nil, err
+	}
+	var checkErr error
+	if err := conn.Control(func(handle uintptr) { checkErr = checkPrivateDirHandle(handle) }); err != nil {
+		return nil, err
+	}
+	if checkErr != nil {
+		return nil, checkErr
+	}
+	return f.Stat()
+}
+
 // EnsurePrivateDirInRoot creates or restricts a relative directory through the
 // supplied root handle, without resolving the root's pathname again.
 func EnsurePrivateDirInRoot(root *os.Root, relative string) error {
@@ -82,7 +105,7 @@ func CopyFile(base, relative, source string, mode os.FileMode, modTime time.Time
 	if err != nil {
 		return nil, err
 	}
-	return installFile(base, clean, source, mode, modTime, owner, 0, nil, false, nil)
+	return installFile(base, clean, source, mode, modTime, owner, 0, nil, false, nil, nil)
 }
 
 // CopyFileFromRoot copies a regular source file read through sourceRoot's
@@ -113,7 +136,7 @@ func CopyFileFromRoot(base, relative, sourceRoot, sourceRelative string, mode os
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("copy source is not a regular file")
 	}
-	return installFile(base, clean, "", mode, modTime, owner, 0, nil, false, source)
+	return installFile(base, clean, "", mode, modTime, owner, 0, nil, false, source, nil)
 }
 
 func openInstallSource(path string, input *os.File) (*os.File, error) {
@@ -154,6 +177,10 @@ type SecurityApplier struct {
 	Access   uint32
 	Apply    func(handle uintptr) error
 	Required bool
+	// Failure optionally receives a best-effort failure instead of a
+	// per-item warning or directory error. Use a fresh slot per entry,
+	// and inspect it only after successful installation. Ignored if Required.
+	Failure *error
 }
 
 // InstallFileWithSecurity is InstallFileWithAttrs plus sec, which runs on the
@@ -162,11 +189,25 @@ type SecurityApplier struct {
 // never a failed install, unless sec.Required. nil sec is exactly
 // InstallFileWithAttrs.
 func InstallFileWithSecurity(base, relative, source string, mode os.FileMode, modTime time.Time, owner *Owner, winAttrs uint32, sec *SecurityApplier) ([]error, error) {
+	return InstallFileWithSecurityProgress(base, relative, source, mode, modTime, owner, winAttrs, sec, nil)
+}
+
+// InstallFileWithSecurityProgress optionally wraps the staging reader so a
+// restore can report progress during both ordinary and sparse copies.
+func InstallFileWithSecurityProgress(base, relative, source string, mode os.FileMode, modTime time.Time, owner *Owner, winAttrs uint32, sec *SecurityApplier, wrap func(io.Reader) io.Reader) ([]error, error) {
 	clean, err := CleanRelative(relative)
 	if err != nil {
 		return nil, err
 	}
-	return installFile(base, clean, source, mode, modTime, owner, winAttrs, sec, true, nil)
+	if sec != nil && !sec.Required && sec.Failure != nil && sec.Apply != nil {
+		report := *sec
+		report.Apply = func(h uintptr) error {
+			*sec.Failure = sec.Apply(h)
+			return nil
+		}
+		return installFile(base, clean, source, mode, modTime, owner, winAttrs, &report, true, nil, wrap)
+	}
+	return installFile(base, clean, source, mode, modTime, owner, winAttrs, sec, true, nil, wrap)
 }
 
 // ApplyDirSecurity opens the EXISTING directory base/relative with the same
@@ -180,6 +221,13 @@ func ApplyDirSecurity(base, relative string, sec SecurityApplier) error {
 	}
 	if sec.Apply == nil {
 		return errors.New("security applier has no Apply function")
+	}
+	if !sec.Required && sec.Failure != nil {
+		apply := sec.Apply
+		sec.Apply = func(h uintptr) error {
+			*sec.Failure = apply(h)
+			return nil
+		}
 	}
 	return applyDirSecurity(base, clean, sec)
 }
@@ -220,7 +268,7 @@ func InstallDir(base, relative string, mode os.FileMode, applyMode bool, owner *
 	return installDir(base, clean, mode, applyMode, owner, modTime)
 }
 
-// StatFile returns metadata for a regular file beneath base without following
+// StatFile returns metadata for a file or directory beneath base without following
 // a symbolic link in the destination path. An error for a missing file or
 // directory satisfies errors.Is(err, fs.ErrNotExist) on every platform, as
 // for OpenFile.
@@ -230,4 +278,39 @@ func StatFile(base, relative string) (os.FileInfo, error) {
 		return nil, err
 	}
 	return statFile(base, clean)
+}
+
+// OpenRegularInRoot opens one existing file without following even links
+// whose targets are inside root. Root.OpenFile alone permits those links.
+func OpenRegularInRoot(root *os.Root, name string, writable bool) (*os.File, error) {
+	if clean, err := CleanRelative(name); err != nil || clean != name || filepath.Base(name) != name {
+		return nil, os.ErrInvalid
+	}
+	base, err := root.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = base.Close() }()
+	f, err := openRegularAt(base, name, writable)
+	if err != nil {
+		return nil, err
+	}
+	info, err := f.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = fmt.Errorf("%q is not a regular file", name)
+	}
+	if err != nil {
+		return nil, errors.Join(err, f.Close())
+	}
+	return f, nil
+}
+
+// ReadRegularInRoot reads a single no-follow file through its pinned parent.
+func ReadRegularInRoot(root *os.Root, name string) ([]byte, error) {
+	f, err := OpenRegularInRoot(root, name, false)
+	if err != nil {
+		return nil, err
+	}
+	data, err := io.ReadAll(f)
+	return data, errors.Join(err, f.Close())
 }

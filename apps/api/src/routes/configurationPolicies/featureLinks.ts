@@ -52,6 +52,12 @@ import {
   overrideDeleteArmsOemUpdates,
 } from './oemUpdatesGate';
 import {
+  checkPatchBitLockerArmAllowed,
+  overrideDeleteArmsPatchBitLocker,
+  patchBitLockerPreviousForWrite,
+} from './patchBitLockerGate';
+import { patchBitLockerTurnsOn, PatchBitLockerLinkWriteError } from '../../services/patchBitLockerLinkWrite';
+import {
   getConfigPolicy,
   getRetiredFeatureLink,
   addFeatureLink,
@@ -432,6 +438,18 @@ featureLinkRoutes.post(
       data.inlineSettings = check.inlineSettings;
     }
 
+    // #13202: turning on BitLocker suspension before restarts (against the patch
+    // link in effect: the parent's, for a new override) needs devices.execute +
+    // MFA, like arming vendor updates. Authorization before validation.
+    let patchBitLockerArmAuthorized = false;
+    if (data.featureType === 'patch') {
+      const gate = checkPatchBitLockerArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      patchBitLockerArmAuthorized = gate.allowed;
+      if (!gate.allowed && patchBitLockerTurnsOn(patchBitLockerPreviousForWrite(policy), data.inlineSettings ?? null)) {
+        return c.json(gate.body, 403);
+      }
+    }
+
     // An automation that runs a script, runs a command or deploys software acts
     // on every device the policy reaches: devices:execute + MFA, like the
     // sibling device-acting links. Authorization before validation, so a caller
@@ -713,6 +731,16 @@ featureLinkRoutes.post(
             undefined,
             { oemUpdatesArmAuthorized },
           )
+        : data.featureType === 'patch'
+        ? await addFeatureLink(
+            id,
+            data.featureType,
+            data.featurePolicyId,
+            data.inlineSettings,
+            { userId: auth.user.id },
+            undefined,
+            { patchBitLockerArmAuthorized },
+          )
         : isCodeRunningFeatureType(data.featureType)
         ? await addFeatureLink(
             id,
@@ -760,6 +788,9 @@ featureLinkRoutes.post(
         return c.json(error.body, error.status);
       }
       if (error instanceof OemUpdatesLinkWriteError) {
+        return c.json(error.body, error.status);
+      }
+      if (error instanceof PatchBitLockerLinkWriteError) {
         return c.json(error.body, error.status);
       }
       if (error instanceof PamLinkWriteError) {
@@ -907,6 +938,18 @@ featureLinkRoutes.patch(
       });
       if (!check.ok) return c.json(check.refusal.body, check.refusal.status);
       if (data.inlineSettings !== undefined) data.inlineSettings = check.inlineSettings;
+    }
+
+    // #13202: same gate as POST, compared with the stored link. A
+    // featurePolicyId-only edit sends no settings and turns nothing on.
+    const patchWrite = existingLink.featureType === 'patch';
+    let patchBitLockerArmAuthorized = false;
+    if (patchWrite) {
+      const gate = checkPatchBitLockerArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      patchBitLockerArmAuthorized = gate.allowed;
+      if (!gate.allowed && patchBitLockerTurnsOn(existingLink.inlineSettings ?? null, data.inlineSettings)) {
+        return c.json(gate.body, 403);
+      }
     }
 
     // Same gate as POST, compared with the stored link: only a write that makes
@@ -1182,6 +1225,11 @@ featureLinkRoutes.patch(
             oemUpdatesArmAuthorized,
             onLockedPrevious,
           })
+        : patchWrite
+        ? await updateFeatureLink(linkId, data, id, { userId: auth.user.id }, undefined, {
+            patchBitLockerArmAuthorized,
+            onLockedPrevious,
+          })
         : isCodeRunningFeatureType(existingLink.featureType)
         ? await updateFeatureLink(linkId, data, id, { userId: auth.user.id }, undefined, {
             codeAuthority: codeAuthorityFor(auth, c.get('permissions') as UserPermissions | undefined),
@@ -1216,6 +1264,9 @@ featureLinkRoutes.patch(
         return c.json(error.body, error.status);
       }
       if (error instanceof OemUpdatesLinkWriteError) {
+        return c.json(error.body, error.status);
+      }
+      if (error instanceof PatchBitLockerLinkWriteError) {
         return c.json(error.body, error.status);
       }
       if (error instanceof PamLinkWriteError) {
@@ -1311,6 +1362,14 @@ featureLinkRoutes.delete(
     // through a second door. Fails CLOSED on an unresolved parent.
     if (existingLink.featureType === 'oem_updates' && overrideDeleteArmsOemUpdates(policy)) {
       const gate = checkOemUpdatesArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+
+    // #13202: deleting a patch override reverts the policy to its parent's patch
+    // link. When that has BitLocker suspension on and the override did not, it
+    // turns it on through a second door. Fails CLOSED on an unresolved parent.
+    if (existingLink.featureType === 'patch' && overrideDeleteArmsPatchBitLocker(policy)) {
+      const gate = checkPatchBitLockerArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
       if (!gate.allowed) return c.json(gate.body, 403);
     }
 

@@ -1,4 +1,11 @@
 {
+  "requesterPicker": {
+    "contacts": "Organisationskontakte",
+    "saveContact": "Anfragenden als Organisationskontakt speichern",
+    "saveContactHint": "Erfordert eine E-Mail-Adresse. Es wird kein Portalkonto erstellt und keine Einladung versendet. Bei Verknüpfung mit einem bestehenden Portalzugang kann dieser das Ticket sehen.",
+    "limitHint": "Bis zu 100 Organisationskontakte werden angezeigt. Geben Sie für einen anderen Kontakt Namen und E-Mail-Adresse manuell ein.",
+    "notLinked": "Ticket gespeichert, aber der Anfragende konnte keinem eindeutigen zugänglichen Kontakt zugeordnet werden. Wählen Sie den Kontakt bei Bedarf ausdrücklich aus."
+  },
   "ticketReply": {
     "osAccount": "Betriebssystemkonto",
     "closeLive": "Live-Sitzung verlassen und „Ticketantwort“ schließen?",
@@ -397,6 +404,7 @@
     "unreadReplies": "Ungelesene Antworten",
     "waitingForTechnician": "Warten auf Techniker",
     "title": "Tickets",
+    "siteDevicesTitle": "Tickets zu den Geräten dieses Standorts",
     "createTicket": "Ticket erstellen",
     "reviewQueue": "Prüfwarteschlange",
     "archived": "Archiviert",
@@ -763,6 +771,7 @@
     "toast": {
       "statusUpdated": "Status aktualisiert",
       "statusUpdateFailed": "Die Statusaktualisierung ist fehlgeschlagen. Wiederholen.",
+      "statusChangeNotSaved": "Statusänderung nicht gespeichert. Notiz hinzufügen und lösen, um sie zu speichern.",
       "ticketResolved": "Ticket gelöst",
       "resolveFailed": "Lösung fehlgeschlagen. Wiederholen.",
       "replyFailed": "Antwort fehlgeschlagen. Wiederholen.",

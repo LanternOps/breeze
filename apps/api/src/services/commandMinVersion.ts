@@ -23,6 +23,7 @@ import {
   OEM_UPDATE_RELEASE_MIN_AGENT_VERSION,
   OEM_OBSERVE_MIN_AGENT_VERSION,
   GUARDED_COMMAND_TYPES,
+  LOCK_MIN_AGENT_VERSION,
   semverCompare,
 } from '@breeze/shared';
 
@@ -46,6 +47,11 @@ export const COMMAND_MIN_AGENT_VERSION: Readonly<Record<string, string>> = Objec
   // Learned networks (#12369 E7). Computed key: this file names no discovery command literal
   // (services/learnedNetworks/scanCommand.contract.test.ts).
   [GUARDED_COMMAND_TYPES.network_discovery]: GUARDED_DISCOVERY_MIN_AGENT_VERSION,
+  // #14375: an older agent runs lock from its service, which can report
+  // success without locking. Read by admission and, on the device's current
+  // agent version, again at delivery (services/deviceLock.ts lockRefusal /
+  // lockDeliveryCancel, applied in partitionClaimable).
+  lock: LOCK_MIN_AGENT_VERSION,
 });
 
 /** Fails closed: null, unparseable and older versions are all false. */

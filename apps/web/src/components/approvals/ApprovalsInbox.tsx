@@ -1,3 +1,4 @@
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import '@/lib/i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Bot, Check, CheckCheck, Layers, Loader2, Search, ShieldCheck, X } from 'lucide-react';
@@ -73,6 +74,7 @@ import { approvalWispHandled } from './WispHandledLine';
 import CrossOrgBatchPanel from './CrossOrgBatchPanel';
 import DiagnosticAccessApprovalDetails, { isDiagnosticAccessApproval } from './DiagnosticAccessApprovalDetails';
 import OperatorPlanApprovalCard, { isOperatorPlanApproval, isOperatorPlanReadable } from './OperatorPlanApprovalCard';
+import ApprovalDeviceList from './ApprovalDeviceList';
 import { riskClass } from './riskClass';
 
 const LIVE_REFETCH_DEBOUNCE_MS = 750;
@@ -734,12 +736,8 @@ export default function ApprovalsInbox() {
       return;
     }
     setHighlightedIntentId(hashIntentId);
-    // jsdom has no layout and so no `scrollIntoView` implementation —
-    // optional-call it (matches TimezoneSelect/DeviceFilesystemTab).
-    document.getElementById(`intent-${hashIntentId}`)?.scrollIntoView?.({
-      behavior: 'smooth',
-      block: 'center',
-    });
+    const intent = document.getElementById(`intent-${hashIntentId}`);
+    if (intent) scrollWithinNearest(intent, { block: 'center', behavior: 'smooth' });
     const timer = setTimeout(() => setHighlightedIntentId(null), INTENT_HIGHLIGHT_DURATION_MS);
     return () => clearTimeout(timer);
   }, [loading, hashIntentId, approvals]);
@@ -759,9 +757,8 @@ export default function ApprovalsInbox() {
     setIntentGoneNotice(false);
     setHighlightedApprovalId(hashApprovalId);
     // The id is a validated uuid, so it is safe inside the selector.
-    document
-      .querySelector(`[data-testid="approval-row-${hashApprovalId}"]`)
-      ?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    const row = document.querySelector<HTMLElement>(`[data-testid="approval-row-${hashApprovalId}"]`);
+    if (row) scrollWithinNearest(row, { block: 'center', behavior: 'smooth' });
     const timer = setTimeout(() => setHighlightedApprovalId(null), INTENT_HIGHLIGHT_DURATION_MS);
     return () => clearTimeout(timer);
   }, [loading, loadError, hashApprovalId, approvals]);
@@ -1595,6 +1592,14 @@ export default function ApprovalsInbox() {
               <p className="mt-3 max-w-3xl break-words text-sm text-foreground/80">
                 {approval.riskSummary}
               </p>
+            )}
+            {approval.targetDeviceList && (
+              // #14795: the devices a removal is pinned to, named for this reader (the summary only counts them).
+              <ApprovalDeviceList
+                list={approval.targetDeviceList}
+                testId={`approval-device-list-${approval.id}`}
+                className="mt-2 max-w-3xl"
+              />
             )}
             {isOperatorPlanApproval(approval.actionToolName) && (
               // Rendered INLINE, not behind a toggle like the script proposal:

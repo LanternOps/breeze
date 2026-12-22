@@ -5,6 +5,7 @@ import { db, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext }
 import { assistRequests, ticketAttachments, ticketComments, tickets } from '../../db/schema';
 import { sqlUuidArray } from '../../db/sqlValues';
 import { emitTicketEvent, type TicketEventInput } from '../ticketEvents';
+import { touchTicketForPublicReply } from '../ticketReplyActivity';
 import { isMergedTombstone } from '../ticketMerge/errors';
 import { owned, lockOwnedRequest, lookupTicket, movedRequest } from './ownedTicket';
 import { changeTicketStatus, TicketServiceError, type PendingTicketCreateAudit, writeRequesterRepliedOutbox, writeTicketCommentedOutbox } from '../ticketService';
@@ -63,6 +64,7 @@ async function insertReplyComment(
     originPrincipalKind: 'user', content: input.body, clientNonce: input.clientNonce,
   }).returning({ id: ticketComments.id });
   if (!comment) throw new Error('Assist reply insert returned no comment');
+  await touchTicketForPublicReply(db, ticketId);
   if (input.attachmentIds.length) {
     // A continuation claims from its source ticket and publishes on its own comment.
     const claimed = await db.update(ticketAttachments).set({ ticketId, commentId: comment.id, attachedAt: sql`now()` })

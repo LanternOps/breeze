@@ -303,16 +303,18 @@ export function isHeadForbidden(err: unknown): boolean {
   return httpStatusOf(err) === 403;
 }
 
+export type HeadReader = ((key: string, signal?: AbortSignal) => Promise<HeadMetadata | null>) & { destroy?: () => void };
+
 export type HeadMetadata = { size: number; etag: string | null; sha256: string | null };
 
 /** Reuse one client across the batch. Preserve the provider's ETag and composite suffix verbatim. */
-export function createHeadReader(cfg: StorageProviderConfig) {
+export function createHeadReader(cfg: StorageProviderConfig): HeadReader {
   const { bucket, client: s3 } = client(cfg);
-  return async (key: string): Promise<HeadMetadata | null> => {
+  const read = async (key: string, signal?: AbortSignal): Promise<HeadMetadata | null> => {
     try {
       const out = await s3.send(new HeadObjectCommand({
         Bucket: bucket, Key: key, ChecksumMode: 'ENABLED',
-      }), bounded());
+      }), signal ? { abortSignal: signal } : bounded());
       const size = out.ContentLength;
       if (size === undefined || !Number.isSafeInteger(size) || size < 0) throw new Error('Invalid HEAD content length');
       return { size, etag: out.ETag ?? null, sha256: out.ChecksumSHA256 ?? null };
@@ -321,6 +323,7 @@ export function createHeadReader(cfg: StorageProviderConfig) {
       throw err;
     }
   };
+  return Object.assign(read, { destroy: () => s3.destroy() });
 }
 
 export async function listMultipartUploads(

@@ -195,6 +195,25 @@ describe("DeploymentProgress", () => {
     expect(screen.getByTestId("deployment-tile-failed")).toHaveTextContent("1");
   });
 
+  it("shows the device display name, falling back to the hostname (#14316)", async () => {
+    routeFetch({
+      detail: detailPayload("completed", { pending: 0, inProgress: 0, completed: 2, failed: 0, total: 2 }),
+      results: {
+        data: [
+          { ...RESULT_COMPLETED, id: "res-named", deviceDisplayName: "Front Desk PC" },
+          { ...RESULT_COMPLETED, id: "res-plain", deviceId: "device-2", hostname: "WS-02", deviceDisplayName: null },
+        ],
+        total: 2,
+      },
+    });
+
+    render(<DeploymentProgress deploymentId={DEP_ID} />);
+
+    expect(await screen.findByText("Front Desk PC")).toBeInTheDocument();
+    expect(screen.queryByText("WS-01")).toBeNull();
+    expect(screen.getByText("WS-02")).toBeInTheDocument();
+  });
+
   it("polls every 5s while in_progress", async () => {
     vi.useFakeTimers();
     let detailCalls = 0;

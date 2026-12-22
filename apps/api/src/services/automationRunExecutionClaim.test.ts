@@ -63,6 +63,7 @@ const INPUT = {
   runId: 'run-1',
   jobId: 'job-1',
   configPolicyAutomationId: 'cpa-1',
+  itemKey: null,
   configPolicyId: 'policy-1',
   status: 'cancelled' as const,
   reason: 'Cancelled: disabled',

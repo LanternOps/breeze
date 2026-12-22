@@ -6,7 +6,10 @@ import DeviceGroupsPage from './DeviceGroupsPage';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { useCustomFieldDefinitionsStore } from '@/stores/customFieldDefinitions';
-import { decodeFilterFromHash } from './filterUrl';
+import { parseListHash } from '../shared/list/useListHashState';
+
+// Review links write the new list's keys (#13852 W3a4).
+const decodeFilterFromHash = (hash: string) => parseListHash(hash).filter;
 import { referencedGroupId } from './deviceGroupMenuData';
 import { readAdmissionStateFromHash } from './admissions/admissionHash';
 
@@ -49,11 +52,17 @@ describe('device group review counts', () => {
     serve([reviewed]); render(<DeviceGroupsPage />);
     const admitted = await screen.findByTestId('group-admitted-count-g-reviewed');
     const proposed = screen.getByTestId('group-proposed-count-g-reviewed');
-    expect(admitted).toHaveTextContent('5 admitted');
+    // 5 admitted rows, 1 of them proposed for removal: the card counts the 4 its link opens (#14316).
+    expect(admitted).toHaveTextContent('4 admitted');
     expect(proposed).toHaveTextContent('3 proposed');
     expect(readAdmissionStateFromHash(hashOf(admitted))).toBe('admitted');
     expect(readAdmissionStateFromHash(hashOf(proposed))).toBe('proposed');
     expect(referencedGroupId(decodeFilterFromHash(hashOf(admitted)))).toBe('g-reviewed');
+  });
+
+  it('never shows a negative admitted count when removals outnumber admitted rows', async () => {
+    serve([{ ...reviewed, execution: { ...reviewed.execution, admitted: 1, removalProposed: 2 } }]); render(<DeviceGroupsPage />);
+    expect(await screen.findByTestId('group-admitted-count-g-reviewed')).toHaveTextContent('0 admitted');
   });
 
   it('links To review to removals when nothing is proposed', async () => {
@@ -75,12 +84,12 @@ describe('device group review counts', () => {
     expect(screen.queryByTestId('group-review-count-g-members')).not.toBeInTheDocument();
   });
 
-  it('shows partner-wide counts as plain text', async () => {
+  it('links partner-wide counts to their sets too', async () => {
     serve([partnerReviewed]); render(<DeviceGroupsPage />);
     const proposed = await screen.findByTestId('group-proposed-count-g-partner');
-    expect(proposed).toHaveTextContent('2 proposed');
-    expect(proposed).not.toHaveAttribute('href');
-    expect(screen.getByTestId('group-review-count-g-partner')).not.toHaveAttribute('href');
+    expect(referencedGroupId(decodeFilterFromHash(hashOf(proposed)))).toBe('g-partner');
+    expect(readAdmissionStateFromHash(hashOf(proposed))).toBe('proposed');
+    expect(screen.getByTestId('group-review-count-g-partner')).toHaveAttribute('href');
   });
 });
 

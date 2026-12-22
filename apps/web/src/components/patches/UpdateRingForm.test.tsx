@@ -636,3 +636,56 @@ describe('UpdateRingForm onDirtyChange (#12305)', () => {
     await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false));
   });
 });
+
+// #14134 (spec §8.5): the two outcome switches live in the Install enforcement zone.
+describe('UpdateRingForm: outcome switches (#14134)', () => {
+  const holdSwitch = () => screen.getByTestId('ring-hold-failing-versions');
+  const restoreSwitch = () => screen.getByTestId('ring-restore-previous-on-missing');
+
+  it('defaults both on for a new ring and submits both', async () => {
+    const onSubmit = vi.fn();
+    render(<UpdateRingForm onSubmit={onSubmit} />);
+    expect(holdSwitch()).toHaveAttribute('aria-checked', 'true');
+    expect(restoreSwitch()).toHaveAttribute('aria-checked', 'true');
+
+    fireEvent.change(screen.getByPlaceholderText('e.g. Pilot, Broad'), { target: { value: 'Pilot' } });
+    fireEvent.click(screen.getByRole('button', { name: /save ring/i }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    const values = onSubmit.mock.calls[0][0] as UpdateRingFormValues;
+    expect(values.holdFailingVersions).toBe(true);
+    expect(values.restorePreviousOnMissing).toBe(true);
+  });
+
+  it('loads an existing ring\'s values and submits a flipped switch', async () => {
+    const onSubmit = vi.fn();
+    render(
+      <UpdateRingForm
+        onSubmit={onSubmit}
+        defaultValues={{ name: 'Broad', holdFailingVersions: false, restorePreviousOnMissing: true }}
+      />,
+    );
+    expect(holdSwitch()).toHaveAttribute('aria-checked', 'false');
+    expect(restoreSwitch()).toHaveAttribute('aria-checked', 'true');
+
+    fireEvent.click(restoreSwitch());
+    expect(restoreSwitch()).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(screen.getByRole('button', { name: /save ring/i }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    const values = onSubmit.mock.calls[0][0] as UpdateRingFormValues;
+    expect(values.holdFailingVersions).toBe(false);
+    expect(values.restorePreviousOnMissing).toBe(false);
+  });
+
+  it('treats a ring that omits the fields as on', () => {
+    render(<UpdateRingForm onSubmit={vi.fn()} defaultValues={{ name: 'Old' }} />);
+    expect(holdSwitch()).toHaveAttribute('aria-checked', 'true');
+    expect(restoreSwitch()).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('marks the form dirty when a switch flips', () => {
+    const onDirtyChange = vi.fn();
+    render(<UpdateRingForm onSubmit={vi.fn()} onDirtyChange={onDirtyChange} />);
+    fireEvent.click(holdSwitch());
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+  });
+});

@@ -66,6 +66,7 @@ import { DeviceLifecycleError, purgeRemovedDevice, type PurgeResult } from '../s
 import { purgeUninstallAttemptableSql } from '../services/devicePurgeUninstallGate';
 import { listDeviceScreenshotStorageKeys } from '../services/screenshotStorage';
 import { removeScreenshotFiles } from '../services/screenshotFiles';
+import { removeSchedules } from './stableSchedule';
 import { attachWorkerObservability } from './workerObservability';
 import { jobSchedule } from './scheduleRegistry';
 import { parsePositiveIntEnv } from './retentionBatch';
@@ -533,6 +534,20 @@ export function createRemovedDevicePurgeWorker(): Worker {
   );
 }
 
+const SCHEDULER_ID = 'removed-device-purge';
+
+export async function scheduleRemovedDevicePurge(queue: Queue = getRemovedDevicePurgeQueue()): Promise<void> {
+  await queue.upsertJobScheduler(
+    SCHEDULER_ID,
+    // Daily at a registry-allocated slot. NOT `every: 24h` — BullMQ anchors
+    // `every` to the Unix epoch, so every 24h job fires at 00:00:00.000 UTC
+    // together (see jobs/scheduleRegistry.ts).
+    { pattern: jobSchedule('removed-device-purge') },
+    { name: 'purge', data: {}, opts: { removeOnComplete: { count: 5 }, removeOnFail: { count: 10 } } },
+  );
+  await removeSchedules(queue, (key) => key !== SCHEDULER_ID);
+}
+
 export async function initializeRemovedDevicePurge(): Promise<void> {
   try {
     purgeWorker = createRemovedDevicePurgeWorker();
@@ -543,27 +558,7 @@ export async function initializeRemovedDevicePurge(): Promise<void> {
       captureException(error);
     });
 
-    const queue = getRemovedDevicePurgeQueue();
-
-    // Drop stale repeatable entries first: a changed cadence would otherwise
-    // leave BOTH registrations live and run the sweep twice a day.
-    const existingJobs = await queue.getRepeatableJobs();
-    for (const job of existingJobs) {
-      await queue.removeRepeatableByKey(job.key);
-    }
-
-    await queue.add(
-      'purge',
-      {},
-      {
-        // Daily at a registry-allocated slot. NOT `every: 24h` — BullMQ anchors
-        // `every` to the Unix epoch, so every 24h job fires at 00:00:00.000 UTC
-        // together (see jobs/scheduleRegistry.ts).
-        repeat: { pattern: jobSchedule('removed-device-purge') },
-        removeOnComplete: { count: 5 },
-        removeOnFail: { count: 10 },
-      },
-    );
+    await scheduleRemovedDevicePurge();
 
     console.log(`${LOG_PREFIX} Retention worker initialized`);
   } catch (error) {

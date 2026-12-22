@@ -121,6 +121,7 @@ vi.mock('../db/schema', () => ({
     agentId: 'agent_id',
     siteId: 'site_id',
     hostname: 'hostname',
+    displayName: 'display_name',
     customFields: 'custom_fields',
     osType: 'os_type',
     outboundNetworkPolicyVersion: 'outbound_network_policy_version',
@@ -3198,6 +3199,9 @@ describe('software routes', () => {
       expect(body.data).toEqual([resultRow]);
       // hostname join + derived flag are part of the row shape
       expect(body.data[0].hostname).toBe('WS-01');
+      // #14316 — the page query also selects the device display name.
+      const selected = vi.mocked(db.select).mock.calls[1]?.[0] as Record<string, unknown>;
+      expect(selected).toHaveProperty('deviceDisplayName', 'display_name');
       expect(body.data[0].queuedOffline).toBe(true);
       // limit capped at 500; offset passed through — all in SQL
       expect(page.calls.limit).toEqual([[500]]);

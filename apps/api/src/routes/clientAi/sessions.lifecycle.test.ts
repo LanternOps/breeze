@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 
 const {
@@ -363,5 +363,34 @@ describe('POST /client-ai/sessions/:id/flag (end-user flag)', () => {
       method: 'POST', headers: AUTHED,
     });
     expect(res.status).toBe(404);
+  });
+});
+
+describe('on an API process that is not the AI slot (#13656 W4d)', () => {
+  beforeEach(() => {
+    vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+    vi.stubEnv('BREEZE_INSTANCE_SLOT', 'api-2');
+  });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it('refuses the add-in session routes after authentication, with the typed retryable answer', async () => {
+    for (const [method, path] of [['GET', `/client-ai/sessions/${SESSION_ID}/events`], ['POST', `/client-ai/sessions/${SESSION_ID}/messages`], ['POST', '/client-ai/sessions']]) {
+      const res = await buildApp().request(path!, { method, headers: AUTHED, ...(method === 'POST' ? { body: '{}' } : {}) });
+      expect({ path, status: res.status, code: ((await res.json()) as { code?: string }).code, retryAfter: res.headers.get('retry-after') })
+        .toEqual({ path, status: 503, code: 'AI_PROCESS_ELSEWHERE', retryAfter: '5' });
+    }
+    expect(dbSelectMock).not.toHaveBeenCalled();
+    expect(managerMock.tryTransitionToProcessing).not.toHaveBeenCalled();
+  });
+
+  it('answers an unauthenticated caller as main does', async () => {
+    const res = await buildApp().request('/client-ai/sessions', { method: 'POST' });
+    expect(res.status).toBe(401);
+  });
+
+  it('the AI slot serves them', async () => {
+    vi.stubEnv('BREEZE_INSTANCE_SLOT', 'api-1');
+    const res = await buildApp().request(`/client-ai/sessions/${SESSION_ID}`, { headers: AUTHED });
+    expect(res.status).not.toBe(503);
   });
 });

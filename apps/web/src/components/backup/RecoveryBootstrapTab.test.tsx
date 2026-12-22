@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import RecoveryBootstrapTab from './RecoveryBootstrapTab';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
   restoreAccessTokenFromCookie: vi.fn(async () => true),
   apiGetMfaEnrollmentOptions: vi.fn(async () => ({ success: true, options: { allowedMethods: { totp: true, sms: true, passkey: true }, phoneConfigured: false } })),
@@ -39,6 +40,9 @@ describe('RecoveryBootstrapTab', () => {
       if (url === '/backup/snapshots') {
         return makeJsonResponse({
           data: [
+            {
+              id: 'seed', label: 'Earlier', coverageKind: 'seed_checkpoint',
+            },
             {
               id: 'snapshot-1',
               label: 'Nightly Snapshot',
@@ -264,6 +268,10 @@ describe('RecoveryBootstrapTab', () => {
 
     await screen.findByText('Manual recovery environment');
     await screen.findByText('Nightly Snapshot');
+    const partial = screen.getByRole('option', { name: /Earlier/ });
+    expect(partial).toBeDisabled();
+    expect(partial).toHaveTextContent('Incomplete backup');
+    expect(partial.closest('select')).toHaveValue('snapshot-1');
     expect(screen.queryByText(/media builder/i)).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: /Create token/i }));
@@ -861,5 +869,60 @@ describe('RecoveryBootstrapTab', () => {
       expect(await screen.findByText('Bootstrap bundle')).toBeInTheDocument();
       expect(screen.queryByTestId('preview-unavailable-reason')).toBeNull();
     });
+  });
+});
+
+describe('RecoveryBootstrapTab token table device cell', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+  });
+
+  const serve = (deviceId: string | null, device?: Record<string, string> | null) =>
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/bmr/tokens?limit=100') {
+        return makeJsonResponse({
+          data: [{ id: 'token-row', deviceId, ...(device === undefined ? {} : { device }), snapshotId: 'snapshot-1', restoreType: 'full', status: 'active', createdAt: '2026-03-31T10:00:00Z', expiresAt: '2026-04-01T10:00:00Z' }],
+        });
+      }
+      return makeJsonResponse({ data: [] });
+    });
+
+  const tokenRow = async () => (await screen.findByText('token-row', { selector: 'td p' })).closest('tr') as HTMLElement;
+
+  it('links the token device to the device record', async () => {
+    serve('device-1');
+    render(<RecoveryBootstrapTab />);
+    const link = within(await tokenRow()).getByRole('link', { name: 'device-1' });
+    expect(link).toHaveAttribute('href', '/devices/device-1');
+    expect(link).not.toHaveAttribute('tabindex');
+  });
+
+  it('shows the device name, not its id, for a listed token with a device (#14316)', async () => {
+    serve('device-1', { hostname: 'host-01', displayName: 'Front desk PC' });
+    render(<RecoveryBootstrapTab />);
+    const link = within(await tokenRow()).getByRole('link', { name: 'Front desk PC' });
+    expect(link).toHaveAttribute('href', '/devices/device-1');
+  });
+
+  it('falls back to the hostname when the device has no display name (#14316)', async () => {
+    serve('device-1', { hostname: 'host-01' });
+    render(<RecoveryBootstrapTab />);
+    expect(within(await tokenRow()).getByRole('link', { name: 'host-01' })).toBeTruthy();
+  });
+
+  it('falls back to the id when the listed token has no visible device (#14316)', async () => {
+    serve('device-1', null);
+    render(<RecoveryBootstrapTab />);
+    expect(within(await tokenRow()).getByRole('link', { name: 'device-1' })).toBeTruthy();
+  });
+
+  it('keeps the placeholder as plain text when the token has no device', async () => {
+    serve(null);
+    render(<RecoveryBootstrapTab />);
+    const row = await tokenRow();
+    expect(within(row).getByText('-')).toBeTruthy();
+    expect(within(row).queryByRole('link')).toBeNull();
   });
 });

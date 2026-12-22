@@ -4,7 +4,8 @@ import PamPage from './PamPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { useEventStream } from '../../hooks/useEventStream';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
   // usePermissions() (PAM RBAC UI gating, PR review fix) is read by the tab
   // components PamPage renders (PamRulesTab, PamSignerGroupsTab,

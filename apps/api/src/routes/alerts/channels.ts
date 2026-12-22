@@ -250,6 +250,7 @@ channelsRoutes.post(
           partnerId: owner.partnerId,
           name: data.name,
           type: data.type,
+          templates: data.templates ?? {},
           enabled: data.enabled,
           throttleMaxPerWindow: data.throttleMaxPerWindow ?? null,
           throttleWindowSeconds: data.throttleWindowSeconds ?? 3600
@@ -363,6 +364,7 @@ channelsRoutes.put(
     const nextConfig = data.config !== undefined
       ? encryptNotificationChannelConfig(channel.type, data.config, channel.config)
       : channel.config;
+    if (data.templates !== undefined) updates.templates = data.templates;
     if (data.enabled !== undefined) updates.enabled = data.enabled;
     if (data.throttleMaxPerWindow !== undefined) {
       updates.throttleMaxPerWindow = data.throttleMaxPerWindow;

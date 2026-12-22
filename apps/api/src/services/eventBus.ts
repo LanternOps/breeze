@@ -114,6 +114,10 @@ export type EventType =
   | 'patch.installed'
   | 'patch.failed'
   | 'patch.rollback'
+  // #14129: a winget update left the app missing; a version held or released.
+  | 'patch.install_broken'
+  | 'patch.version_held'
+  | 'patch.version_released'
   // Vulnerability events (BE-16)
   | 'vulnerability.critical_detected'
   | 'vulnerability.remediation_scheduled'
@@ -125,6 +129,8 @@ export type EventType =
   // Backup SLA events
   | 'backup.sla_breach'
   | 'backup.sla_resolved'
+  | 'backup.seed_stalled'
+  | 'backup.seed_overdue'
   // External backup provider (Cove et al., feature #6008 W02). Published on
   // condition TRANSITIONS only, for linked AND unlinked provider device rows,
   // with orgId = the provider row's org. Webhooks and automations can
@@ -737,6 +743,9 @@ export const EVENT_TYPES = {
   PATCH_INSTALLED: 'patch.installed' as const,
   PATCH_FAILED: 'patch.failed' as const,
   PATCH_ROLLBACK: 'patch.rollback' as const,
+  PATCH_INSTALL_BROKEN: 'patch.install_broken' as const,
+  PATCH_VERSION_HELD: 'patch.version_held' as const,
+  PATCH_VERSION_RELEASED: 'patch.version_released' as const,
   // Vulnerability (BE-16)
   VULNERABILITY_CRITICAL_DETECTED: 'vulnerability.critical_detected' as const,
   VULNERABILITY_REMEDIATION_SCHEDULED: 'vulnerability.remediation_scheduled' as const,
@@ -748,6 +757,8 @@ export const EVENT_TYPES = {
   // Backup and ticket SLA
   BACKUP_SLA_BREACH: 'backup.sla_breach' as const,
   BACKUP_SLA_RESOLVED: 'backup.sla_resolved' as const,
+  BACKUP_SEED_STALLED: 'backup.seed_stalled' as const,
+  BACKUP_SEED_OVERDUE: 'backup.seed_overdue' as const,
   // External backup provider (feature #6008 W02)
   BACKUP_PROVIDER_DEVICE_UNHEALTHY: 'backup.provider_device_unhealthy' as const,
   BACKUP_PROVIDER_DEVICE_RECOVERED: 'backup.provider_device_recovered' as const,

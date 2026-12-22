@@ -16,6 +16,29 @@
     "trigger": "Trigger",
     "updated": "Updated"
   },
+  "bulk": {
+    "tableLabel": "Flows",
+    "open": "Open",
+    "deleteDraft": "Delete draft",
+    "deleteDraftMessage_one": "Delete {{count}} draft? This cannot be undone.",
+    "deleteDraftMessage_other": "Delete {{count}} drafts? This cannot be undone.",
+    "alreadyEnabled": "Already enabled",
+    "notEnabled": "Not enabled",
+    "notDraft": "Only a draft that was never published can be deleted",
+    "failed": "The bulk action could not be completed.",
+    "codes": {
+      "NOT_FOUND": "Not found",
+      "PARTNER_WIDE_FORBIDDEN": "Partner-wide flow you cannot change",
+      "VERSION_CONFLICT": "Changed since the list loaded",
+      "ALREADY_ENABLED": "Already enabled",
+      "NOT_ENABLED": "Not enabled",
+      "FLOW_HAS_HISTORY": "Was published or moved from a Job",
+      "VALIDATION_FAILED": "Needs changes before it can be enabled",
+      "DELEGATION_SCOPE_RESTRICTED": "Your access is limited to some sites",
+      "SLUG_UNAVAILABLE": "A flow with this name is already used",
+      "CONVERSION_NOT_SWITCHED": "The job it came from is not switched"
+    }
+  },
   "status": {
     "draft": "Draft",
     "enabled": "Enabled",
@@ -40,7 +63,8 @@
     "trigger": "Trigger",
     "inputs": "Inputs",
     "steps": "Steps",
-    "version": "Version {{version}}",
+    "version": "Revision {{version}}",
+    "quietPeriod": "Quiet period: {{duration}}",
     "createdInChat": "Created in Breeze AI",
     "movedFromJob": "Moved from Job",
     "movedFromJobReverted": "(moved back)",
@@ -325,7 +349,7 @@
     "alreadyTerminal": "This run has already finished.",
     "loadFailed": "Could not load this run.",
     "retry": "Retry",
-    "version": "Version {{version}} (publication {{seq}})",
+    "version": "Revision {{version}} (publication {{seq}})",
     "org": "Organization: {{org}}",
     "waitingUntil": "Waiting until {{time}}",
     "queuedNote": "Queued. Waiting for a free run slot.",
@@ -549,10 +573,6 @@
       "targets_over_cap": {
         "title": "Too many devices",
         "line": "This job targets more than 400 devices; a flow step runs at most 500."
-      },
-      "partner_wide_group_target": {
-        "title": "All-orgs job targets groups",
-        "line": "All-orgs flows can't target device groups yet, so this job can't become a flow."
       },
       "run_as_elevated": {
         "title": "Runs elevated",
@@ -838,7 +858,6 @@
       "listsFailed": "Could not load your scripts and notification channels. Refresh the page to try again.",
       "trigger": {
         "title": "When it runs",
-        "timezone": "Time zone",
         "eventDeviceHelp": "The actions run on the device that raised the event.",
         "eventNoDeviceNoRun": "If an alert arrives without a device, no run starts.",
         "eventNoDeviceFails": "If an event arrives without a device, the run fails.",
@@ -850,8 +869,6 @@
         "resolverHelp": "A flow for all organizations finds the organization from the request body: name the body field that holds the organization's identifier, and the system that identifier comes from.",
         "resolverPath": "Body field",
         "resolverSystem": "System",
-        "webhookHelp": "Save the flow, then create the webhook secret and enable the flow on its Webhook tab.",
-        "manualHelp": "The flow runs only when someone starts it.",
         "resolverKind": "Identifier comes from",
         "resolverKindSystem": "An external system",
         "resolverKindBreezeOrg": "A Breeze organization ID"
@@ -859,9 +876,12 @@
       "target": {
         "title": "Devices",
         "triggerDevice": "The device that raised the event.",
+        "modeChoose": "Devices you choose",
+        "unset": "No devices are chosen. Choose where the actions run before saving.",
         "choose": "Choose which devices the actions run on. All devices is only the starting point.",
         "keep": "Use all devices",
-        "partnerWide": "A flow for all organizations can target all devices or a filter, not specific devices or groups."
+        "partnerWide": "A flow for all organizations can target all devices, a device group for all organizations, or a filter. It cannot target specific devices or one organization's groups.",
+        "groupUnavailable": "A chosen device group is not available to this flow. Untick it to remove it."
       },
       "actions": {
         "title": "Actions",
@@ -899,10 +919,56 @@
         "notifyHelp": "Send a notice to the channels below for each device the script couldn't be sent to. At most 20 notices are sent per run.",
         "notifySummaryHelp": "Send one notice to the channels below for each script that couldn't be sent to every device, with how many devices succeeded and failed.",
         "noChannels": "Add a notification channel to use Notify."
+      },
+      "triggers": {
+        "triggers": "Triggers",
+        "triggersHelp": "The flow runs when any of its triggers fires. With no triggers it runs only when someone starts it.",
+        "addSchedule": "Add schedule",
+        "addEvent": "Add event",
+        "addWebhook": "Add webhook",
+        "noTriggers": "No triggers. This flow runs only when someone starts it.",
+        "schedule": "Schedule",
+        "event": "Event",
+        "webhook": "Webhook",
+        "removeTrigger": "Remove trigger {{number}}",
+        "cronExpression": "Cron expression",
+        "timezone": "Time zone",
+        "eventType": "Event",
+        "selectEvent": "Select an event",
+        "webhookHelp": "Save the flow, then create the webhook secret and enable the flow on its Webhook tab.",
+        "devicePath": "Devices in the request body (optional)",
+        "devicePathHelp": "The body field that names devices, for example body.deviceIds. A request that names devices runs each action only on those of its devices; it never adds a device. Leave empty to run on the whole target.",
+        "rateLimitNote": "Event triggers are rate limited. Events over the limit are dropped; a schedule trigger can cover the devices they missed.",
+        "quietPeriod": "Quiet period (minutes)",
+        "quietPeriodHelp": "After this flow runs on a device, no trigger starts it on that device again for this many minutes. 0 runs it every time.",
+        "errQuietPeriod": "Enter a whole number of minutes from {{min}} to {{max}}.",
+        "removeLastTitle": "Remove the last trigger?",
+        "removeLastMessage": "This flow will have no triggers and will run only when someone starts it.",
+        "removeLastConfirm": "Remove trigger",
+        "errTriggerLimit": "A flow can have up to {{max}} triggers.",
+        "errScheduleLimit": "A flow can have up to {{max}} schedule triggers.",
+        "errWebhookLimit": "A flow can have one webhook trigger.",
+        "errCron": "Enter a five field cron expression, for example 0 2 * * *.",
+        "errTimezone": "Choose a time zone.",
+        "errEventRequired": "Choose an event.",
+        "errEventDuplicate": "Each event can be used by one trigger only.",
+        "errEventUnsupported": "This event cannot start a flow. Choose another event.",
+        "errFilter": "An event filter field name is not valid. Use letters, numbers, dots and underscores, starting with a letter.",
+        "errResolver": "The organization lookup is not valid. Give the body field as body.name and, for an outside system, its name.",
+        "errDevicePath": "The device field is not valid. Give it as body.name, for example body.deviceIds.",
+        "errTriggerInvalid": "This trigger is not valid.",
+        "every5Min": "Every 5 min",
+        "everyHour": "Every hour",
+        "every6Hours": "Every 6 hours",
+        "dailyAtMidnight": "Daily at midnight",
+        "weekdaysAt9am": "Weekdays at 9am",
+        "weeklySunday": "Weekly (Sunday)"
       }
     },
     "disableWebhookNote": "This flow has a webhook trigger. Enabling it again after you edit it clears the webhook secret, and the sender will need the new secret.",
     "shadowLine": "This flow is shadowing a job. It goes live from the job's Switch, not from here.",
+    "triggersInvalid": "Fix the triggers marked above before saving.",
+    "targetUnset": "Choose the devices in the Devices section before saving.",
     "validation": {
       "name": "Give the flow a name (up to 120 characters).",
       "steps": "A flow needs at least one action, and no more than the limit.",
@@ -930,7 +996,10 @@
       "message": "Write a message for this action (up to 4000 characters).",
       "parameters": "A script parameter is not valid. Give each parameter a name.",
       "target": "Choose which devices this flow runs on.",
-      "inputInvalid": "This value is not valid. Check the field at the path shown."
+      "inputInvalid": "This value is not valid. Check the field at the path shown.",
+      "devicePath": "The device field is not valid. Give it as body.name, for example body.deviceIds.",
+      "quietPeriod": "Enter a quiet period from 0 to 1440 minutes.",
+      "triggers": "A flow can have up to 5 triggers: at most 3 schedules, one webhook, and one trigger per event."
     },
     "enableOpenFailed": "The draft was saved, but the enable dialog could not open. Open the flow to enable it."
   }

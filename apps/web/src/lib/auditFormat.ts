@@ -258,6 +258,7 @@ const AGENT_COMMAND_NAMES: Readonly<Record<string, string>> = {
   reboot: 'Reboot',
   schedule_reboot: 'Scheduled reboot',
   reboot_safe_mode: 'Reboot into safe mode',
+  lock: 'Lock signed-in session',
   self_uninstall: 'Uninstall agent',
   backup_run: 'Run backup',
   backup_stop: 'Stop backup',

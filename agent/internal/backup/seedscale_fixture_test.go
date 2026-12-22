@@ -147,16 +147,25 @@ const (
 // publication. Observe only counts, including an explicit zero-upload plan.
 type seedScaleProvider struct {
 	*storagesession.WriteProvider
-	planned       int
-	manifestBytes atomic.Int64
+	planned, windows int
+	copyBytes        atomic.Int64
+	manifestBytes    atomic.Int64
 }
 
 func (p *seedScaleProvider) PrepareUploads(entries []providers.PlannedUpload) {
-	p.planned = len(entries)
+	p.planned += len(entries)
+	p.windows++
 	p.WriteProvider.PrepareUploads(entries)
 }
 
 func (p *seedScaleProvider) UploadWithDigest(ctx context.Context, local, remote string) (providers.UploadDigest, error) {
+	if isManifestPath(remote) {
+		info, err := os.Stat(local)
+		if err != nil {
+			return providers.UploadDigest{}, err
+		}
+		p.copyBytes.Store(info.Size())
+	}
 	d, err := p.WriteProvider.UploadWithDigest(ctx, local, remote)
 	if err == nil && isManifestPath(remote) {
 		p.manifestBytes.Store(d.Size)
@@ -191,20 +200,24 @@ func newSeedScaleProvider(t *testing.T) *seedScaleProvider {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &seedScaleProvider{WriteProvider: writer, planned: -1}
+	return &seedScaleProvider{WriteProvider: writer}
 }
 
 // Serve the session protocol in-process without sockets. Only small control
 // replies use a recorder. No requests or uploaded content survive a call.
-type seedScaleTransport struct{}
+type seedScaleTransport struct{ baseKey string }
 
-func (seedScaleTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+func (tr seedScaleTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.Body != nil {
 		defer func() { _ = req.Body.Close() }()
 	}
 	w := httptest.NewRecorder()
 	switch req.Method {
 	case http.MethodGet:
+		if req.URL.Path == "/unpublished" {
+			w.WriteHeader(http.StatusNotFound)
+			return w.Result(), nil
+		}
 		if req.URL.Path != "/base" {
 			return nil, fmt.Errorf("unexpected GET %s", req.URL)
 		}
@@ -236,15 +249,27 @@ func (seedScaleTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		if err := json.NewDecoder(req.Body).Decode(&batch); err != nil {
 			return nil, err
 		}
+		if tr.baseKey == "" {
+			tr.baseKey = seedScaleBaseKey
+		}
 		for _, obj := range batch.Requests {
 			obj["url"] = seedScaleOrigin + "/object"
-			if obj["key"] == seedScaleBaseKey {
+			if key, ok := obj["key"].(string); ok && isManifestPath(key) {
+				obj["url"] = seedScaleOrigin + "/unpublished"
+				if part, ok := obj["partNumber"].(float64); ok {
+					obj["url"] = fmt.Sprintf("%s/unpublished?partNumber=%.0f", seedScaleOrigin, part)
+				}
+			}
+			if obj["key"] == tr.baseKey {
 				obj["url"] = seedScaleOrigin + "/base"
 			}
 			obj["expiresAt"] = time.Now().Add(5 * time.Minute).UTC().Format(time.RFC3339)
 			headers := map[string]string{}
 			if size, ok := obj["size"].(float64); ok {
 				headers["content-length"] = strconv.FormatInt(int64(size), 10)
+			}
+			if md, ok := obj["md5"].(string); ok {
+				headers["content-md5"] = md
 			}
 			obj["headers"] = headers
 		}
@@ -259,4 +284,51 @@ func (seedScaleTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	return w.Result(), nil
+}
+
+// Seed half the would-be uploads (rounding up) with matching evidence.
+// Write lines directly so constructing the fixture never primes a file map.
+func seedScaleJournal(t *testing.T, root, id string, r *seedScaleResult) {
+	j, _, err := createFreshJournalWithID(testJournalPath(t, "seed.journal"), seedScaleIdentity, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer j.Abandon()
+	if r.Variant != "resumed" {
+		return
+	}
+	proof := &journalVerification{BaseGeneration: j.baseGeneration(), VerifiedAt: time.Now().UTC(), StoredObjectCheck: storedCheckOK}
+	var zeros [16778 + 49152]byte
+	changed := 0
+	for i := range r.Files {
+		if i < r.BaseFiles && (i+1)*r.UnchangedPercent/100 != i*r.UnchangedPercent/100 {
+			continue
+		}
+		changed++
+		if changed%2 == 0 {
+			continue
+		}
+		name, size := seedScaleFile(i)
+		local := filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(name, seedScaleRoot+"/")))
+		info, err := os.Stat(local)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry := SnapshotFile{SourcePath: local, BackupPath: ensureGzipExtension(path.Join(snapshotRootDir, id, snapshotFilesDir, name)), Size: size, ModTime: info.ModTime().UTC(), Checksum: digestBytes(zeros[:size]).SHA256, Mode: 0644}
+		if err := j.appendLine(journalEntryLine{SnapshotFile: entry, Verification: proof}); err != nil {
+			t.Fatal(err)
+		}
+		r.Resumed++
+	}
+	if r.Resumed == 0 {
+		t.Fatal("resumed variant requires at least one changed file")
+	}
+}
+
+// Unique opaque 32-byte blobs isolate growth of the descriptor table on
+// non-Windows hosts too. No OS security APIs consume these test values.
+func seedScaleDescriptor(i int) []byte {
+	b := make([]byte, 32)
+	walkOrder.PutUint64(b[24:], uint64(i+1))
+	return b
 }

@@ -1,3 +1,5 @@
+import { BackupErrorDetail } from './BackupErrorDetail';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -42,6 +44,7 @@ import {
   selectedFolderFileTotal,
 } from './folderSelection';
 import RestoreSnapshotStep, {
+  SeedRestoreNotice,
   groupSnapshotsByDevice,
   snapshotDeviceKey,
   type RestoreSnapshot,
@@ -157,7 +160,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
   const [pickedSnapshotId, setPickedSnapshotId] = useState(initialSnapshotId ?? '');
   // Source device the operator chose in step 1; null until they pick one.
   const [chosenDeviceKey, setChosenDeviceKey] = useState<string | null>(null);
-  const [restoreType, setRestoreType] = useState<RestoreType>(
+  const [requestedType, setRestoreType] = useState<RestoreType>(
     initialSelectedPaths && initialSelectedPaths.length > 0 ? 'selective' : 'full'
   );
   const [selectedFiles, setSelectedFiles] = useState<Set<string>>(
@@ -286,6 +289,8 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
     return group.snapshots.find((snap) => snap.id === pickedSnapshotId) ?? group.snapshots[0];
   }, [deviceGroups, deviceKey, pickedSnapshotId]);
   const snapshotId = selectedSnapshot?.id ?? '';
+  const partial = selectedSnapshot?.coverageKind === 'seed_checkpoint';
+  const restoreType = partial ? 'selective' : requestedType;
 
   // #11026: while the file list is being built nothing is cached that is worth
   // keeping, so its arrival starts the listing again from the root.
@@ -301,11 +306,13 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
 
   useEffect(() => {
     if (!snapshotId) return;
+    // Keep selective scope after leaving a partial backup until Full is explicitly chosen.
+    if (partial) setRestoreType('selective');
     if (lastSnapshotId.current && lastSnapshotId.current !== snapshotId) {
       setSelectedFiles(new Set());
     }
     lastSnapshotId.current = snapshotId;
-  }, [snapshotId]);
+  }, [partial, snapshotId]);
 
   const loadDir = useCallback(async (dir: string, cursor?: string | null) => {
     if (!snapshotId) return;
@@ -481,6 +488,11 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
             body: JSON.stringify(requestBody)
           }),
         errorFallback: 'Failed to start restore',
+        friendly: code => {
+          if (code === 'checkpoint_selective_only') return t('seedRestore.selective');
+          if (code === 'checkpoint_not_ready') return t('seedRestore.notReady');
+          return undefined;
+        },
         parseSuccess: (data) => ((data as { data?: RestoreJob })?.data ?? data) as RestoreJob,
         suppressErrorToast: suppressUnattestedRestoreStepUpToast,
       });
@@ -586,7 +598,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
       )}
       {unattestedStepUp.prompt}
       {restoreError && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <div role="alert" data-testid="restore-refusal" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {restoreError}
         </div>
       )}
@@ -598,7 +610,9 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
           <span>{restoreSuccess}</span>
           <button
             type="button"
-            onClick={() => latestRestoreRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })}
+            onClick={() => {
+              if (latestRestoreRef.current) scrollWithinNearest(latestRestoreRef.current, { block: 'start', behavior: 'smooth' });
+            }}
             className="text-xs font-medium underline underline-offset-2 hover:no-underline"
           >
             {t('restoreWizard.viewProgress')}
@@ -641,18 +655,24 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
             />
           )}
 
+          {partial && <SeedRestoreNotice snapshot={selectedSnapshot} />}
           {step === 1 && (
             <div className="space-y-4">
               <div>
                 <h3 className="text-lg font-semibold text-foreground">{t('restoreWizard.selectRestoreType')}</h3>
-                <p className="text-sm text-muted-foreground">
-                  {t('restoreWizard.fullRestoresEverythingSelectiveRestoresSpecificFiles')} </p>
+                {!partial && (
+                  <p className="text-sm text-muted-foreground">
+                    {t('restoreWizard.fullRestoresEverythingSelectiveRestoresSpecificFiles')}
+                  </p>
+                )}
               </div>
               <div className="grid gap-4 md:grid-cols-2">
                 <button
+                  data-testid="restore-type-full"
+                  disabled={partial}
                   onClick={() => setRestoreType('full')}
                   className={cn(
-                    'rounded-lg border p-4 text-left',
+                    'rounded-lg border p-4 text-left disabled:opacity-50',
                     restoreType === 'full'
                       ? 'border-primary bg-primary/5'
                       : 'border-muted bg-muted/20'
@@ -1045,6 +1065,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
                       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                       <span>{latestKnownRestore.errorSummary}</span>
                     </div>
+                    <BackupErrorDetail detail={latestKnownRestore.resultDetails?.errorDetail} />
                   </div>
                 ) : null}
 
@@ -1149,6 +1170,7 @@ export default function RestoreWizard({ initialSnapshotId, initialSelectedPaths 
                       {job.errorSummary ? (
                         <p className="mt-2 line-clamp-2 text-xs text-destructive">{job.errorSummary}</p>
                       ) : null}
+                      <BackupErrorDetail detail={job.resultDetails?.errorDetail} />
                     </div>
                   );
                 })

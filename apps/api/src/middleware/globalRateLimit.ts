@@ -31,7 +31,10 @@ export { __resetInMemoryCountersForTests } from './rateLimitBudget';
  * so requests are still metered (albeit per-process only).
  */
 
-const SKIP_PATHS = new Set(['/health', '/ready']);
+// `/health/serving` is the probe of a proxy with several API upstreams
+// (#14533): it checks every upstream every few seconds from one address, and a
+// full bucket would take every upstream out of the rotation at once.
+const SKIP_PATHS = new Set(['/health', '/ready', '/health/serving']);
 
 // Agent routes have their own per-agent rate limiter (agentAuthMiddleware),
 // so exclude them from the global per-IP limit.  Without this, agent heartbeats

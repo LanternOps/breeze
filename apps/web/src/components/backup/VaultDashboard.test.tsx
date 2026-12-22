@@ -5,7 +5,8 @@ import VaultDashboard from './VaultDashboard';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn(),
 }));
 
@@ -146,5 +147,32 @@ describe('VaultDashboard', () => {
         expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: msg })),
       );
     });
+  });
+});
+
+describe('VaultDashboard device cell', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const serve = (over: Record<string, unknown>) =>
+    fetchMock.mockResolvedValue(
+      makeJsonResponse({ data: [{ id: 'vault-1', vaultPath: '/vault/path', vaultType: 'local', isActive: true, ...over }] }),
+    );
+
+  it.each([
+    ['Lab Device', 'Lab Device'],
+    [null, 'abcdef12'],
+  ])('links the vault device to the device record (name %s)', async (deviceName, text) => {
+    serve({ deviceId: 'abcdef1234567890', deviceName });
+    render(<VaultDashboard />);
+    expect(await screen.findByRole('link', { name: text })).toHaveAttribute('href', '/devices/abcdef1234567890');
+  });
+
+  it('shows the name as plain text when the vault has no device id', async () => {
+    serve({ deviceName: 'Lab Device' });
+    render(<VaultDashboard />);
+    expect(await screen.findByText('Lab Device')).toBeTruthy();
+    expect(screen.queryByTestId('device-record-link')).toBeNull();
   });
 });

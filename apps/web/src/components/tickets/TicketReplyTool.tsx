@@ -78,12 +78,20 @@ function Reply({ carried }: { carried: CarriedTicket }) {
       <div className="flex items-start justify-between gap-2 border-b px-4 py-3">
         <div className="min-w-0">
           <EntityLink kind="ticket" id={id} name={`#${number} ${subject}`} className="font-semibold" />
-          <div className="flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
-            {ticket?.orgName && <span>{ticket.orgName}</span>}
-            {deviceId ? (
-              <EntityLink kind="device" id={deviceId} name={deviceHostname || deviceId} tone="muted" className="font-mono" />
-            ) : deviceHostname && <span className="font-mono">{deviceHostname}</span>}
-            {osAccount && <span><span>{t('ticketReply.osAccount')}</span> {osAccount}</span>}
+          {/* Org · device · OS account Name: the dots part the items and the
+              name stands apart from its label (#14084). */}
+          <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+            {[
+              ticket?.orgName && <span key="org">{ticket.orgName}</span>,
+              deviceId ? (
+                <EntityLink key="device" kind="device" id={deviceId} name={deviceHostname || deviceId} tone="muted" className="font-mono" />
+              ) : deviceHostname && <span key="device" className="font-mono">{deviceHostname}</span>,
+              osAccount && (
+                <span key="account" data-testid="ticket-reply-os-account">
+                  {t('ticketReply.osAccount')} <span className="font-medium text-foreground">{osAccount}</span>
+                </span>
+              ),
+            ].filter(Boolean).flatMap((item, i) => i === 0 ? [item] : [<span key={`dot-${i}`} aria-hidden="true">·</span>, item])}
           </div>
         </div>
         <button

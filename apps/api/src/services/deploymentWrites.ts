@@ -8,6 +8,8 @@ import {
   type SiteCeilingAuth,
 } from './siteCeilingAccess';
 import { checkGroupTargetsForSave, type GroupTargetBrokenBody } from './groupTargetSaveRule';
+import { checkedTargetConfig } from './requestRule';
+export { checkedTargetConfig, InvalidTargetFilterError } from './requestRule';
 import type { RefusalCaller } from './groupRefusalDisclosure';
 
 /**
@@ -197,7 +199,8 @@ export interface DraftDeploymentResult {
  * `ForeignTargetDeviceIdsError` when a listed target device is not the
  * organization's, and `TooManyTargetDeviceIdsError` when the id list is
  * longer than `MAX_TARGET_DEVICE_IDS`, `FilterTooLargeError` when a target
- * filter is over the filter limits, and `BrokenTargetGroupsError` when a
+ * filter is over the filter limits, `InvalidTargetFilterError` when the full
+ * check refuses a filter target's rule, and `BrokenTargetGroupsError` when a
  * target group's definition is broken.
  */
 export async function createDraftDeployment(
@@ -208,6 +211,8 @@ export async function createDraftDeployment(
   // The route's schema checks this too; the AI tool reaches here with an unchecked config.
   const filterIssue = checkFilterBounds((values.targetConfig as { filter?: unknown } | null)?.filter);
   if (filterIssue) throw new FilterTooLargeError(filterIssue.message);
+  // A filter target is checked as sent and stored in the form the check returns (#14387).
+  values = { ...values, targetConfig: checkedTargetConfig(values.targetConfig) };
   await assertOwnTargetDevices(values.orgId, values.targetConfig);
   const warnings = await checkTargetGroups(values.orgId, values.targetConfig, auth);
   const [deployment] = await db

@@ -1,4 +1,11 @@
 {
+  "requesterPicker": {
+    "contacts": "Contactos de la organización",
+    "saveContact": "Guardar al solicitante como contacto de la organización",
+    "saveContactHint": "Requiere un correo electrónico. No se crea una cuenta del portal ni se envía una invitación. Si se vincula a una cuenta existente del portal, esa cuenta puede ver este ticket.",
+    "limitHint": "Se muestran hasta 100 contactos de la organización. Para otro contacto, ingresa su nombre y correo manualmente.",
+    "notLinked": "Ticket guardado, pero no se pudo vincular al solicitante con un único contacto accesible. Selecciona el contacto explícitamente si es necesario."
+  },
   "ticketReply": {
     "osAccount": "Cuenta del sistema operativo",
     "closeLive": "¿Salir de la sesión en vivo y cerrar «Respuesta al ticket»?",
@@ -397,6 +404,7 @@
     "unreadReplies": "Respuestas sin leer",
     "waitingForTechnician": "En espera de un técnico",
     "title": "Tickets",
+    "siteDevicesTitle": "Tickets de los dispositivos de este sitio",
     "createTicket": "Crear ticket",
     "reviewQueue": "Cola de revisión",
     "archived": "Archivado",
@@ -763,6 +771,7 @@
     "toast": {
       "statusUpdated": "Estado actualizado",
       "statusUpdateFailed": "Error en la actualización del estado. Reintentar.",
+      "statusChangeNotSaved": "El cambio de estado no se guardó. Agregue la nota y resuelva para guardarlo.",
       "ticketResolved": "Ticket resuelto",
       "resolveFailed": "La resolución falló. Reintentar.",
       "replyFailed": "La respuesta falló. Reintentar.",

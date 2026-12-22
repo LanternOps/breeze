@@ -5,6 +5,8 @@ import BackupTab, { buildInlineSettings, inflateSettings } from './BackupTab';
 import { FeatureDirtyReporterContext, FeatureReadOnlyContext } from './featureEditing';
 import { fetchWithAuth } from '../../../stores/auth';
 import { resetHypervCheckpointAvailabilityCache } from '../../../hooks/useHypervCheckpointAvailability';
+import { BACKUP_APP_CACHE_EXCLUSIONS, BACKUP_APP_CACHE_EXCLUSION_GROUPS } from '@breeze/shared';
+import { i18n } from '@/lib/i18n';
 
 const saveMock = vi.fn();
 const removeMock = vi.fn();
@@ -375,7 +377,6 @@ describe('BackupTab', () => {
   });
 
   it('moves focus to the path field and explains next to Save when paths are missing (#11554)', async () => {
-    Element.prototype.scrollIntoView = vi.fn() as unknown as typeof Element.prototype.scrollIntoView;
     render(
       <BackupTab
         policyId="policy-1"
@@ -1277,6 +1278,140 @@ describe('BackupTab', () => {
     // Typing into the opened form is a real edit.
     fireEvent.change(screen.getByDisplayValue('Primary S3'), { target: { value: 'Renamed' } });
     expect(reporter).toHaveBeenCalledWith(true);
+  });
+
+  describe('Skip application caches (#14580)', () => {
+    const renderTab = (link: unknown) =>
+      render(
+        <BackupTab
+          policyId="policy-1"
+          existingLink={link as never}
+          linkedPolicyId={null}
+          onLinkChanged={vi.fn()}
+        />,
+      );
+    const toggle = () => screen.getByRole('switch', { name: 'Skip application caches' });
+
+    it('renders on a file backup and is on for a policy saved before the setting existed', async () => {
+      renderTab(baseLink);
+      await screen.findByText('Primary S3');
+      expect(toggle().getAttribute('aria-checked')).toBe('true');
+    });
+
+    it('saves on, top level, when left untouched', async () => {
+      renderTab(baseLink);
+      await screen.findByText('Primary S3');
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      const [, payload] = saveMock.mock.calls[0]!;
+      expect(payload.inlineSettings.skipAppCaches).toBe(true);
+      expect(payload.inlineSettings.targets).not.toHaveProperty('skipAppCaches');
+    });
+
+    it('saves off after the user turns it off, and leaves their own patterns as they are', async () => {
+      renderTab({
+        ...baseLink,
+        inlineSettings: { ...baseLink.inlineSettings, targets: { paths: ['C:/Data'], excludes: ['*.log'] } },
+      });
+      await screen.findByText('Primary S3');
+      fireEvent.click(toggle());
+      expect(toggle().getAttribute('aria-checked')).toBe('false');
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      const [, payload] = saveMock.mock.calls[0]!;
+      expect(payload.inlineSettings.skipAppCaches).toBe(false);
+      expect(payload.inlineSettings.targets.excludes).toEqual(['*.log']);
+    });
+
+    it('shows a stored off as off', async () => {
+      renderTab({ ...baseLink, inlineSettings: { ...baseLink.inlineSettings, skipAppCaches: false } });
+      await screen.findByText('Primary S3');
+      expect(toggle().getAttribute('aria-checked')).toBe('false');
+    });
+
+    it('lists exactly the shared built-in patterns, grouped, behind a disclosure', async () => {
+      renderTab(baseLink);
+      await screen.findByText('Primary S3');
+      expect(screen.queryByTestId('backup-app-cache-list')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: /what is skipped/i }));
+      const list = screen.getByTestId('backup-app-cache-list');
+      const shown = Array.from(list.querySelectorAll('[data-pattern]')).map((el) => el.getAttribute('data-pattern'));
+      expect(shown).toEqual([...BACKUP_APP_CACHE_EXCLUSIONS]);
+      expect(list.querySelectorAll('[data-group]').length).toBe(BACKUP_APP_CACHE_EXCLUSION_GROUPS.length);
+      expect(list.textContent).toContain('Google Chrome');
+      // Every shared group has its own translated label (the component falls
+      // back to the English one from the constant only as a safety net).
+      for (const group of BACKUP_APP_CACHE_EXCLUSION_GROUPS) {
+        expect(
+          i18n.exists(`policies:configurationPolicies.featureTabs.backupTab.appCacheGroups.${group.id}`),
+          group.id,
+        ).toBe(true);
+      }
+    });
+
+    it('a read-only viewer sees the list without opening it (#12469)', async () => {
+      render(
+        <FeatureReadOnlyContext.Provider value={true}>
+          <BackupTab policyId="policy-1" existingLink={baseLink} linkedPolicyId={null} onLinkChanged={vi.fn()} />
+        </FeatureReadOnlyContext.Provider>,
+      );
+      await screen.findByText('Primary S3');
+      expect(screen.getByTestId('backup-app-cache-list')).toBeTruthy();
+    });
+
+    it('is not shown for a Hyper-V or SQL Server backup', async () => {
+      for (const mode of ['hyperv', 'mssql']) {
+        const { unmount } = renderTab({
+          ...baseLink,
+          inlineSettings: { ...baseLink.inlineSettings, backupMode: mode, targets: {} },
+        });
+        await screen.findByText('Primary S3');
+        expect(screen.queryByRole('switch', { name: 'Skip application caches' }), mode).toBeNull();
+        unmount();
+      }
+    });
+
+    it('profile mode: shown when the profile backs up files, and saved on the link', async () => {
+      fetchMock.mockImplementation(async (input, init) => {
+        const url = String(input);
+        const method = (init as RequestInit | undefined)?.method ?? 'GET';
+        if (url === '/backup/configs' && method === 'GET') {
+          return makeJsonResponse({ data: [baseConfig] });
+        }
+        if (url === '/backup/profiles' && method === 'GET') {
+          return makeJsonResponse({
+            data: [
+              { id: 'prof-files', name: 'Files', partnerId: null, selections: { file: { enabled: true, paths: ['C:\\Users'] } }, isActive: true },
+              { id: 'prof-sql', name: 'SQL', partnerId: null, selections: { mssql: { enabled: true } }, isActive: true },
+            ],
+          });
+        }
+        return makeJsonResponse({}, false, 404);
+      });
+      renderTab(undefined);
+
+      fireEvent.click(await screen.findByRole('radio', { name: 'SQL' }));
+      expect(screen.queryByRole('switch', { name: 'Skip application caches' })).toBeNull();
+
+      fireEvent.click(screen.getByRole('radio', { name: 'Files' }));
+      expect(toggle().getAttribute('aria-checked')).toBe('true');
+      fireEvent.click(toggle());
+      fireEvent.click(screen.getByRole('radio', { name: 'Primary S3' }));
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      const [, payload] = saveMock.mock.calls[0]!;
+      expect(payload.featurePolicyId).toBe('prof-files');
+      expect(payload.inlineSettings.skipAppCaches).toBe(false);
+    });
+
+    it('inflateSettings / buildInlineSettings carry it top level; absent reads as on', () => {
+      expect(inflateSettings(null).skipAppCaches).toBe(true);
+      expect(inflateSettings({}).skipAppCaches).toBe(true);
+      expect(inflateSettings({ skipAppCaches: false }).skipAppCaches).toBe(false);
+      const off = buildInlineSettings({ ...inflateSettings({}), skipAppCaches: false }, 'file', {});
+      expect(off.skipAppCaches).toBe(false);
+      expect(off.targets).not.toHaveProperty('skipAppCaches');
+    });
   });
 
   describe('Hyper-V staging location (#13128)', () => {

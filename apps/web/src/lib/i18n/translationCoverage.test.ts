@@ -110,7 +110,7 @@ const namespaceDuplicateBaselines = {
     'fleetDesign.json': 2,
     // Flows (#5218): 'Status', 'Webhook' (loanword) and 'Manual' are spelled identically in pt-BR.
     // +1 W04 (#5219): runs.trigger.manual — the same 'Manual' as trigger.manual.
-    'flows.json': 10, // W05 #5220: + Webhook (tab, title), 'Status' column, and three pure-interpolation strings
+    'flows.json': 11, // W05 #5220: + Webhook (tab, title), 'Status' column, and three pure-interpolation strings; +1 #13841: flowEditor.form.triggers.webhook, the trigger kind "Webhook"
     // +3 (W03 #6011): integrationsPage.backup ("Backup" is spelled identically
     // in pt-BR), backupProviders.cove and backupProviders.namePlaceholder are
     // protected proper nouns pinned byte-identical by localeParity.
@@ -312,7 +312,7 @@ const namespaceDuplicateBaselines = {
     'fleetDesign.json': 2,
     // Flows (#5218): 'Webhook' (loanword), 'Manual' and 'Error' are spelled identically in es-419.
     // +1 W04 (#5219): runs.trigger.manual — the same 'Manual' as trigger.manual.
-    'flows.json': 9, // W05 #5220: + Webhook (tab, title) and three pure-interpolation strings
+    'flows.json': 10, // W05 #5220: + Webhook (tab, title) and three pure-interpolation strings; +1 #13841: flowEditor.form.triggers.webhook, the trigger kind "Webhook"
     // +2 (W03 #6011): backupProviders.cove and backupProviders.namePlaceholder
     // are protected proper nouns pinned byte-identical by localeParity.
     // +2 (#8166 W02 PR-B): EDR provider UI labels that are identical cognates/loanwords in this locale (e.g. Status, Info, Online, Endpoints, Provider).
@@ -407,7 +407,7 @@ const namespaceDuplicateBaselines = {
     // values and the example base URL are literal placeholders, not wording.
     // W01 #7599 admin.aiModels.*: +3 identical cognates (Actions, Budget, Standard).
     // #7609 admin.aiModels.variants.*: +3 identical cognates (Conversations, Candidate, Active).
-    'admin.json': 51, // +9 audit.resourceTypes (#9856): cognates/brand names identical to English (Webhook, Script, Ticket, Site, ...); +2 Wisp admin page: product name "Wisp" + cognate
+    'admin.json': 53, // +2 patchAdvisories (#14136): "Version" and "Actions" are the same French word; // +9 audit.resourceTypes (#9856): cognates/brand names identical to English (Webhook, Script, Ticket, Site, ...); +2 Wisp admin page: product name "Wisp" + cognate
     'ai.json': 12, // +2 W01 #10132: "Breeze AI" brand name is identical in every locale (chat door title, empty-state title); // +1 W04b #9916: wisp.title "Wisp" is a protected proper noun
     // +3 W07 (#5212, AI Operator task detail): originKind "ticket"/"chat" and
     // waitReason "information" are identical cognates in fr-FR.
@@ -507,7 +507,7 @@ const namespaceDuplicateBaselines = {
     // "Notes" — both spell identically in fr-FR.
     'fleetDesign.json': 3,
     // Flows (#5218): 'Webhook' (loanword), 'Validation' and 'Version {{version}}' are spelled identically in French.
-    'flows.json': 9, // W05 #5220: + Webhook (tab, title), 'Secret', three pure-interpolation strings
+    'flows.json': 10, // W05 #5220: + Webhook (tab, title), 'Secret', three pure-interpolation strings; +1 #13841: flowEditor.form.triggers.webhook, the trigger kind "Webhook"
     // +1 (W03 #6011): backupProviders.cove is a protected proper noun pinned
     // byte-identical by localeParity.
     // +1 (#8166 W02 PR-B): EDR provider UI labels that are identical cognates/loanwords in this locale (e.g. Status, Info, Online, Endpoints, Provider).
@@ -529,7 +529,7 @@ const namespaceDuplicateBaselines = {
     // scripts.json made titles.scripts an intentional cognate ("Script" is the
     // standard fr-FR loanword) on top of the pre-existing ones.
     'pages.json': 16, // +2 W01 #10132: titles.wispChat and titles.aiForOffice "Breeze AI" brand names; // +1 W08 #9921 titles.wisp "Wisp" (product name); +1 titles.adminWisp "Wisp" (product name); Cognates: CIS Benchmarks, Extension, Incidents, Webhooks (x2), OneDrive, EDR, Variables, Ticket(s) (x2), Scripts, and one settings-card title (Sites).
-    'patches.json': 27, // +1 #11074 vendorUpdates.columns.site "Site" is the fr-CA word; +3 ring feature-update control: updateRingForm.featureUpdates.productWindows11/productWindows10 are product names and releasePlaceholder "25H2" is a Windows release token — identical in every locale
+    'patches.json': 29, // +3 ring feature-update control: updateRingForm.featureUpdates.productWindows11/productWindows10 are product names and releasePlaceholder "25H2" is a Windows release token — identical in every locale // +3 held versions (#14134): heldVersions.columns.version, heldVersions.dialog.versionLabel, heldVersions.columns.actions are the same word as English
     'peripherals.json': 9,
     'policies.json': 204,
     'portal.json': 4,
@@ -631,7 +631,7 @@ const namespaceDuplicateBaselines = {
     // values and the example base URL are literal placeholders, not wording.
     // W01 #7599 admin.aiModels.*: +3 identical cognates (Actions, Budget, Standard).
     // #7609 admin.aiModels.variants.*: +3 identical cognates (Conversations, Candidate, Active).
-    'admin.json': 50, // +8 audit.resourceTypes (#9856): cognates/brand names identical to English (Webhook, Script, Ticket, Site, ...); +2 Wisp admin page: product name "Wisp" + cognate
+    'admin.json': 52, // +2 patchAdvisories (#14136): "Version" and "Actions" are the same French word; // +8 audit.resourceTypes (#9856): cognates/brand names identical to English (Webhook, Script, Ticket, Site, ...); +2 Wisp admin page: product name "Wisp" + cognate
     'ai.json': 12, // +2 W01 #10132: "Breeze AI" brand name is identical in every locale (chat door title, empty-state title); // +1 W04b #9916: wisp.title "Wisp" is a protected proper noun
     // +3 W07 (#5212, AI Operator task detail): originKind "ticket"/"chat" and
     // waitReason "information" are identical cognates in fr-CA.
@@ -725,7 +725,7 @@ const namespaceDuplicateBaselines = {
     // "Notes" — both spell identically in fr-CA.
     'fleetDesign.json': 3,
     // Flows (#5218): 'Webhook' (loanword), 'Validation' and 'Version {{version}}' are spelled identically in French.
-    'flows.json': 9, // W05 #5220: + Webhook (tab, title), 'Secret', three pure-interpolation strings
+    'flows.json': 10, // W05 #5220: + Webhook (tab, title), 'Secret', three pure-interpolation strings; +1 #13841: flowEditor.form.triggers.webhook, the trigger kind "Webhook"
     // +1 (W03 #6011): backupProviders.cove is a protected proper noun pinned
     // byte-identical by localeParity.
     // +1 W02 #10600: backupProviders.dropsuite is a product name.
@@ -744,7 +744,7 @@ const namespaceDuplicateBaselines = {
     // here) made titles.scripts an intentional cognate ("Script" is the
     // standard loanword) on top of the pre-existing ones.
     'pages.json': 16, // +2 W01 #10132: titles.wispChat and titles.aiForOffice "Breeze AI" brand names; // +1 W08 #9921 titles.wisp "Wisp" (product name); +1 titles.adminWisp "Wisp" (product name); Cognates: CIS Benchmarks, Extension, Incidents, Webhooks (x2), OneDrive, EDR, Variables, Ticket(s) (x2), Scripts, and one settings-card title (Sites).
-    'patches.json': 27, // +1 #11074 vendorUpdates.columns.site "Site" is the fr-FR word; +3 ring feature-update control: updateRingForm.featureUpdates.productWindows11/productWindows10 are product names and releasePlaceholder "25H2" is a Windows release token — identical in every locale
+    'patches.json': 29, // +3 ring feature-update control: updateRingForm.featureUpdates.productWindows11/productWindows10 are product names and releasePlaceholder "25H2" is a Windows release token — identical in every locale // +3 held versions (#14134): heldVersions.columns.version, heldVersions.dialog.versionLabel, heldVersions.columns.actions are the same word as English
     'peripherals.json': 9,
     'policies.json': 204,
     'portal.json': 4,
@@ -845,7 +845,7 @@ const namespaceDuplicateBaselines = {
     // are identical cognates in de-DE; the "openrouter"/"OpenRouter" example
     // values and the example base URL are literal placeholders, not wording.
     // W01 #7599 admin.aiModels.*: +4 identical cognates (Status, Budget, Frontier, Standard).
-    'admin.json': 45, // +7 audit.resourceTypes (#9856): cognates/brand names identical to English (Webhook, Script, Ticket, Site, ...); +3 Wisp admin page: product name "Wisp" + cognates (Partner, Status)
+    'admin.json': 46, // +1 patchAdvisories (#14136): "Version" is the same German word; // +7 audit.resourceTypes (#9856): cognates/brand names identical to English (Webhook, Script, Ticket, Site, ...); +3 Wisp admin page: product name "Wisp" + cognates (Partner, Status)
     'ai.json': 9, // +3 W01 #10132: "Breeze AI" brand name is identical in every locale (chat door title, empty-state title); // +1 W04b #9916: wisp.title "Wisp" is a protected proper noun
     // +4 W07 (#5212, AI Operator task detail): originKind "ticket"/"sweep"/
     // "chat" and waitReason "information" are identical cognates in de-DE.
@@ -957,7 +957,7 @@ const namespaceDuplicateBaselines = {
     'fleetDesign.json': 1,
     // Flows (#5218): 'Name', 'Status', 'Webhook' and 'Version {{version}}' are spelled identically in German.
     // +1 W04 (#5219): runs.columns.status — the same 'Status' as list.status.
-    'flows.json': 11, // W05 #5220: + Webhook (tab, title), 'Status' column, three pure-interpolation strings
+    'flows.json': 12, // W05 #5220: + Webhook (tab, title), 'Status' column, three pure-interpolation strings; +1 #13841: flowEditor.form.triggers.webhook, the trigger kind "Webhook"
     // +1 (W03 #6011): backupProviders.cove is a protected proper noun pinned
     // byte-identical by localeParity.
     // +1 (#8166 W02 PR-B): EDR provider UI labels that are identical cognates/loanwords in this locale (e.g. Status, Info, Online, Endpoints, Provider).
@@ -975,7 +975,7 @@ const namespaceDuplicateBaselines = {
     // +3 W03 account board: "PSA" is a locale-invariant acronym; orgBoard.integrations.badgeLabel /
     // badgeLabelWithReason are pure-interpolation literals ("{{orgName}}: {{system}}, {{state}}").
     'pages.json': 20, // +2 W01 #10132: titles.wispChat and titles.aiForOffice "Breeze AI" brand names; // +1 W08 #9921 titles.wisp "Wisp" (product name); +1 titles.adminWisp "Wisp" (product name); Cognates: Backup, CIS Benchmarks, Dashboard, Webhooks (x2), OneDrive, Patches, EDR, Software (x2), Tickets, Ticket (singular), and two settings-card titles (Ticketing, Single Sign-On); +1 system page W02: titles.adminSystem "System". +1 maturity.beta "Beta" (the maturity label) is the same loanword as English.
-    'patches.json': 35, // +3 ring feature-update control: updateRingForm.featureUpdates.productWindows11/productWindows10 are product names and releasePlaceholder "25H2" is a Windows release token — identical in every locale
+    'patches.json': 37, // +3 ring feature-update control: updateRingForm.featureUpdates.productWindows11/productWindows10 are product names and releasePlaceholder "25H2" is a Windows release token — identical in every locale // +2 held versions (#14134): heldVersions.columns.version, heldVersions.dialog.versionLabel are the same word as English
     'peripherals.json': 4,
     'policies.json': 205,
     'portal.json': 4,
@@ -1139,7 +1139,7 @@ const namespaceDuplicateBaselines = {
     'fleetDesign.json': 2,
     // Flows (#5218): 'Trigger' (twice), 'Webhook', 'Timeout' and 'Input' are the standard Italian IT loanwords.
     // +1 W04 (#5219): runs.columns.trigger — the same 'Trigger' loanword.
-    'flows.json': 11, // W05 #5220: + Webhook (tab, title) and three pure-interpolation strings
+    'flows.json': 12, // W05 #5220: + Webhook (tab, title) and three pure-interpolation strings; +1 #13841: flowEditor.form.triggers.webhook, the trigger kind "Webhook"
     // +4 (W03 #6011): integrationsPage.backup ("Backup" is spelled identically
     // in it-IT), backupProviders.cove and backupProviders.namePlaceholder are
     // protected proper nouns, and one more backupProviders label spells
@@ -1294,7 +1294,7 @@ const namespaceDuplicateBaselines = {
     // +1: roleCorrectionLabel is pure interpolation ("{{from}} → {{to}}"), no wording to translate.
     'fleetDesign.json': 1,
     // Flows (#5218): 'Webhook' is the untranslated industry loanword.
-    'flows.json': 6, // W05 #5220: + Webhook (tab, title) and three pure-interpolation strings
+    'flows.json': 7, // W05 #5220: + Webhook (tab, title) and three pure-interpolation strings; +1 #13841: flowEditor.form.triggers.webhook, the trigger kind "Webhook"
     // +2 (W03 #6011): backupProviders.cove and backupProviders.namePlaceholder
     // are protected proper nouns pinned byte-identical by localeParity.
     // +1 W02 #10600: backupProviders.dropsuite is a product name.

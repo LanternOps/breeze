@@ -18,8 +18,10 @@
  * and never on a `worker`, which has no transcripts. In the default single
  * process (`all`) it is also redundant-but-harmless next to the retention job.
  *
- * PER-HOST QUEUE. A transcript directory is local to a container, so each
- * container must run the sweep itself. A single shared BullMQ queue would hand
+ * PER-HOST QUEUE, unless the directory is declared shared
+ * (`AI_TRANSCRIPT_DIR_SHARED`, #14253): then one queue serves every process. A
+ * private transcript directory is local to a container, so each container must
+ * run the sweep itself. A single shared BullMQ queue would hand
  * the nightly job to ONE container only, so the queue name carries the host
  * name. The cost is a dormant repeat schedule in Redis for each replaced
  * container (a hostname that no longer exists is never consumed); it is tiny
@@ -49,6 +51,8 @@ import { getBullMQConnection } from '../services/redis';
 import { captureMessage } from '../services/sentry';
 import { deleteSdkTranscript, type TranscriptDeleter } from './aiToolOutputRetention';
 import { cronFromEnv } from './scheduleRegistry';
+import { removeSchedules } from './stableSchedule';
+import { isTranscriptDirShared } from '../config/sharedStorage';
 import { attachWorkerObservability } from './workerObservability';
 import { parsePositiveIntEnv } from './retentionBatch';
 
@@ -89,7 +93,7 @@ export function resolveProjectsDir(env: NodeJS.ProcessEnv = process.env): string
   return path.join(base, 'projects');
 }
 
-async function listTranscripts(projectsDir: string): Promise<Array<{ id: string; mtimeMs: number }>> {
+async function listTranscripts(projectsDir: string): Promise<Array<{ id: string; mtimeMs: number; file: string }>> {
   let projects: string[];
   try {
     projects = await readdir(projectsDir);
@@ -97,7 +101,7 @@ async function listTranscripts(projectsDir: string): Promise<Array<{ id: string;
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw err;
   }
-  const out: Array<{ id: string; mtimeMs: number }> = [];
+  const out: Array<{ id: string; mtimeMs: number; file: string }> = [];
   for (const project of projects) {
     let files: string[];
     try {
@@ -113,7 +117,7 @@ async function listTranscripts(projectsDir: string): Promise<Array<{ id: string;
       if (!match) continue;
       try {
         const s = await stat(path.join(projectsDir, project, file));
-        if (s.isFile()) out.push({ id: match[1]!, mtimeMs: s.mtimeMs });
+        if (s.isFile()) out.push({ id: match[1]!, mtimeMs: s.mtimeMs, file: path.join(projectsDir, project, file) });
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
       }
@@ -133,6 +137,10 @@ async function referencedIds(ids: string[]): Promise<Set<string>> {
   return new Set(rows.map((r) => r.sdkSessionId).filter((v): v is string => typeof v === 'string'));
 }
 
+async function isGone(file: string): Promise<boolean> {
+  return stat(file).then(() => false, (err: NodeJS.ErrnoException) => err.code === 'ENOENT');
+}
+
 export async function sweepOrphanTranscripts(opts: TranscriptSweepOptions): Promise<TranscriptSweepSummary> {
   const now = (opts.now ?? new Date()).getTime();
   const batchSize = Math.max(1, opts.batchSize ?? DEFAULT_LOOKUP_BATCH);
@@ -144,9 +152,10 @@ export async function sweepOrphanTranscripts(opts: TranscriptSweepOptions): Prom
   const files = await listTranscripts(opts.projectsDir);
   summary.scanned = files.length;
   const candidates: string[] = [];
+  const paths = new Map<string, string>();
   for (const f of files) {
     if (now - f.mtimeMs < opts.graceMs) summary.withinGrace += 1;
-    else candidates.push(f.id);
+    else { candidates.push(f.id); paths.set(f.id, f.file); }
   }
 
   for (let i = 0; i < candidates.length; i += batchSize) {
@@ -161,8 +170,11 @@ export async function sweepOrphanTranscripts(opts: TranscriptSweepOptions): Prom
         return 'failed' as const;
       });
       if (outcome === 'deleted') summary.deleted += 1;
-      // The file was listed moments ago, so "not found" means the SDK is looking
-      // in a different directory than we are: a failure, never a clean outcome.
+      // On a shared directory another process's sweep can delete it first: the
+      // file is gone, which is what was wanted.
+      else if (await isGone(paths.get(id)!)) summary.notFound += 1;
+      // The file is still there, so "not found" means the SDK is looking in a
+      // different directory than we are: a failure, never a clean outcome.
       else if (outcome === 'not_found') { summary.notFound += 1; summary.failed += 1; }
       else summary.failed += 1;
     }
@@ -183,7 +195,10 @@ function queueNameForHost(host: string = os.hostname()): string {
   const safe = host.replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 100) || 'host';
   return `${QUEUE_BASE}-${safe}`;
 }
-const QUEUE_NAME = queueNameForHost();
+function sweeperQueueName(): string {
+  return isTranscriptDirShared() ? `${QUEUE_BASE}-shared` : queueNameForHost();
+}
+const QUEUE_NAME = sweeperQueueName();
 
 let queue: Queue<SweepJobData> | null = null;
 let worker: Worker<SweepJobData> | null = null;
@@ -242,17 +257,19 @@ export function createAiTranscriptSweeperWorker(): Worker<SweepJobData> {
   );
 }
 
+export async function scheduleAiTranscriptSweeper(q: Queue = getQueue()): Promise<void> {
+  await q.upsertJobScheduler(
+    REPEAT_JOB_ID,
+    { pattern: cronFromEnv('AI_TRANSCRIPT_SWEEPER_CRON', 'ai-transcript-sweeper') },
+    { name: JOB_NAME, data: {}, opts: { removeOnComplete: { count: 5 }, removeOnFail: { count: 20 } } },
+  );
+  await removeSchedules(q, (key) => key !== REPEAT_JOB_ID);
+}
+
 export async function initializeAiTranscriptSweeper(): Promise<void> {
   worker = createAiTranscriptSweeperWorker();
   attachWorkerObservability(worker, 'aiTranscriptSweeper');
-  const q = getQueue();
-  for (const job of await q.getRepeatableJobs()) await q.removeRepeatableByKey(job.key);
-  await q.add(JOB_NAME, {}, {
-    jobId: REPEAT_JOB_ID,
-    repeat: { pattern: cronFromEnv('AI_TRANSCRIPT_SWEEPER_CRON', 'ai-transcript-sweeper') },
-    removeOnComplete: { count: 5 },
-    removeOnFail: { count: 20 },
-  });
+  await scheduleAiTranscriptSweeper();
   console.log(`${LOG} Transcript sweeper initialized (grace ${GRACE_HOURS}h, dir ${resolveProjectsDir()})`);
 }
 
@@ -261,4 +278,4 @@ export async function shutdownAiTranscriptSweeper(): Promise<void> {
   if (queue) { await queue.close(); queue = null; }
 }
 
-export const __testOnly = { QUEUE_NAME, queueNameForHost };
+export const __testOnly = { QUEUE_NAME, queueNameForHost, sweeperQueueName };

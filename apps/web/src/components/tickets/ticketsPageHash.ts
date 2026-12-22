@@ -44,7 +44,7 @@ export function tabQuery(tab: LiveTab): string {
 }
 
 // Hash layout (hash-based UI state per CLAUDE.md):
-// `#<focus>&sort=<sort>&type=<type>&merged=1&imported=1&wantsPerson=1&unreadReplies=1&waitingForTechnician=1&comment=<id>`.
+// `#<focus>&site=<id>&sort=<sort>&type=<type>&merged=1&imported=1&wantsPerson=1&unreadReplies=1&waitingForTechnician=1&comment=<id>`.
 // The bare segment is the focused ticket key (internal number or id): with it
 // the page shows that ticket in focus, without it the triage board.
 // `merged=1` is the "Show merged" list toggle (#8972) and `imported=1` the
@@ -56,6 +56,10 @@ export function tabQuery(tab: LiveTab): string {
 // `#T-2026-0001` hashes keep working. A `type=` segment is matched BEFORE the
 // focus fallback, so it can never be read as a ticket key; an unknown type
 // value is dropped, not turned into a focus key.
+// `site=` (#14528) lists only tickets on that site's devices. It is kept
+// exactly as spelled, not shape-checked: a malformed key must reach the site
+// resolver (`useSiteFromHash`) and show "not found", never fall back to the
+// unfiltered queue. Absent = no site.
 // Pure: takes the raw hash (leading `#` already stripped by useHashState, #2421).
 export function parseHash(hash: string): Omit<QueueHash, 'type'> & { type: TicketType | null } {
   const q = { ...DEFAULT_QUEUE_HASH };
@@ -74,6 +78,8 @@ export function parseHash(hash: string): Omit<QueueHash, 'type'> & { type: Ticke
       q.unreadReplies = part === 'unreadReplies=1';
     } else if (part.startsWith('waitingForTechnician=')) {
       q.waitingForTechnician = part === 'waitingForTechnician=1';
+    } else if (part.startsWith('site=')) {
+      q.siteId = part.slice('site='.length);
     } else if (part.startsWith('comment=')) {
       q.comment = part.slice('comment='.length) || null;
     } else if (!part.startsWith('type=')) {
@@ -99,6 +105,8 @@ export type QueueHash = {
   unreadReplies: boolean;
   waitingForTechnician: boolean;
   comment: string | null;
+  /** The site whose devices' tickets the queue lists; absent when the hash names none. */
+  siteId?: string;
 };
 export const DEFAULT_QUEUE_HASH: QueueHash = {
   selection: null, sort: 'triage', type: '', showMerged: false, importedOnly: false,
@@ -110,11 +118,13 @@ export function parseQueueHash(hash: string): QueueHash {
 }
 
 export function hashFor(q: Partial<QueueHash> & { selection: string | null }): string {
-  const { selection, sort, type, showMerged, importedOnly, wantsPerson, unreadReplies, waitingForTechnician, comment } = {
+  const { selection, siteId, sort, type, showMerged, importedOnly, wantsPerson, unreadReplies, waitingForTechnician, comment } = {
     ...DEFAULT_QUEUE_HASH, ...q,
   };
   const parts: string[] = [];
   if (selection) parts.push(selection);
+  // Written even when empty: a key the URL carried is never dropped by a rewrite.
+  if (siteId !== undefined) parts.push(`site=${siteId}`);
   if (sort !== 'triage') parts.push(`sort=${sort}`);
   if (type) parts.push(`type=${type}`);
   if (showMerged) parts.push('merged=1');

@@ -60,6 +60,7 @@ const FIXTURES = {
     [{ deviceId: up(LOWER.device), targetOrgId: up(LOWER.org), targetSiteId: up(LOWER.site) }],
   ],
   preAssignmentEnableResourceDigest: [{ partnerId: LOWER.partner }, { partnerId: up(LOWER.partner) }],
+  holdingAreaTechnicianAccessEnableResourceDigest: [{ partnerId: LOWER.partner }, { partnerId: up(LOWER.partner) }],
   // #8318 wave D-1: the image label is free text, hashed as given.
   deployKeyMintResourceDigest: [
     { partnerId: LOWER.partner, imageLabel: 'Win11 Q4', expiresInDays: 30, maxUsage: 100, maxParked: 10, sourceCidrs: null },

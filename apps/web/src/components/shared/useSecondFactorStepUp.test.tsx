@@ -9,6 +9,9 @@ import {
   type SecondFactorSubmit,
 } from './useSecondFactorStepUp';
 
+const scrollWithinNearest = vi.hoisted(() => vi.fn<typeof import('@/lib/scrollWithin').scrollWithinNearest>(() => true));
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
+
 const h = vi.hoisted(() => ({ fetch: vi.fn(), mint: vi.fn(), sendSms: vi.fn(), toast: vi.fn(), restore: vi.fn(), options: vi.fn() }));
 vi.mock('./Toast', () => ({ showToast: h.toast }));
 vi.mock('../../stores/auth', () => ({
@@ -88,27 +91,20 @@ it('confirms with an authenticator code: mints for exactly the action and resour
 });
 
 it('brings the prompt into view and focus when it opens, and not again when the method changes', async () => {
-  // jsdom has no scrollIntoView.
-  const scroll = vi.fn();
-  const original = Element.prototype.scrollIntoView;
-  Element.prototype.scrollIntoView = scroll;
-  try {
-    factors('totp', [{ id: 'pk' }]);
-    const submit = vi.fn(async (grant?: string) => { if (!grant) throw stepUpError(); return 'revealed'; });
-    render(<Harness submit={submit} />);
-    fireEvent.click(screen.getByTestId('go'));
-    const prompt = await screen.findByTestId('second-factor-stepup');
-    expect(scroll).toHaveBeenCalledTimes(1);
-    expect(scroll.mock.instances[0]).toBe(prompt);
-    expect(prompt).toHaveFocus();
+  factors('totp', [{ id: 'pk' }]);
+  const submit = vi.fn(async (grant?: string) => { if (!grant) throw stepUpError(); return 'revealed'; });
+  render(<Harness submit={submit} />);
+  fireEvent.click(screen.getByTestId('go'));
+  const prompt = await screen.findByTestId('second-factor-stepup');
+  expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
+  expect(scrollWithinNearest.mock.calls[0][0]).toBe(prompt);
+  expect(scrollWithinNearest).toHaveBeenCalledWith(prompt, { block: 'center' });
+  expect(prompt).toHaveFocus();
 
-    fireEvent.click(screen.getByTestId('second-factor-stepup-other-methods'));
-    fireEvent.click(screen.getByTestId('second-factor-stepup-method-code'));
-    await screen.findByTestId('second-factor-stepup-code');
-    expect(scroll).toHaveBeenCalledTimes(1);
-  } finally {
-    Element.prototype.scrollIntoView = original;
-  }
+  fireEvent.click(screen.getByTestId('second-factor-stepup-other-methods'));
+  fireEvent.click(screen.getByTestId('second-factor-stepup-method-code'));
+  await screen.findByTestId('second-factor-stepup-code');
+  expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
 });
 
 it('confirms with a passkey when the account has one', async () => {

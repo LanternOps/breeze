@@ -17,6 +17,28 @@ const ROW = 'tr[data-row-index]';
 /** Keys a text entry or a select uses for itself; the list leaves them alone there. */
 const OWN_KEYS_TARGET = 'select,textarea,input:not([type="checkbox"]):not([type="radio"])';
 
+/**
+ * Controls that do something on Enter themselves (follow, press, open a menu):
+ * Enter on them is theirs, never "open the row". A checkbox does nothing on
+ * Enter (Space ticks it), so Enter there opens the row.
+ */
+const OWN_ENTER_TARGET = [
+  'a[href]',
+  'button',
+  'summary',
+  'select',
+  'textarea',
+  'input:not([type="checkbox"])',
+  '[contenteditable]:not([contenteditable="false"])',
+  '[role="button"]',
+  '[role="link"]',
+  '[role="menuitem"]',
+  '[role="tab"]',
+  '[role="switch"]',
+  '[role="option"]',
+  '[role="combobox"]',
+].join(',');
+
 export interface RovingRows {
   tbodyRef: RefObject<HTMLTableSectionElement | null>;
   onBodyKeyDown(event: ReactKeyboardEvent<HTMLElement>): void;
@@ -32,12 +54,24 @@ function focusablesOf(row: Element): HTMLElement[] {
   return Array.from(row.querySelectorAll<HTMLElement>(FOCUSABLE));
 }
 
-/** The row's name link, or its first control when it has none. */
+/**
+ * The link of the row's name cell: what clicking the row's name opens. A row
+ * whose name opens a dialog instead of a page marks its button `data-row-open`.
+ */
+function nameLink(row: Element): HTMLElement | null {
+  return row.querySelector<HTMLElement>('[data-name-cell] a[href], [data-name-cell] button[data-row-open]');
+}
+
+/**
+ * The row's name link, or its first control when it has none. A control in the
+ * name cell's lead (`[data-row-lead]`, a group toggle) is not the name.
+ */
 function nameTarget(row: Element): HTMLElement | null {
   const nameCell = row.querySelector('[data-name-cell]');
-  const inName = nameCell ? focusablesOf(nameCell)[0] : undefined;
+  const notLead = (el: HTMLElement) => !el.closest('[data-row-lead]');
+  const inName = nameCell ? focusablesOf(nameCell).find(notLead) : undefined;
   if (inName) return inName;
-  return focusablesOf(row).find((el) => !el.hasAttribute('disabled')) ?? null;
+  return focusablesOf(row).find((el) => !el.hasAttribute('disabled') && notLead(el)) ?? null;
 }
 
 /**
@@ -45,8 +79,20 @@ function nameTarget(row: Element): HTMLElement | null {
  * controls are in the tab order, Up/Down/Home/End move the active row and focus
  * its name link, and a row that disappears under focus hands focus to the row
  * that took its place. The rows are `tr[data-row-index]` inside `tbodyRef`.
+ *
+ * With `openOnEnter`, Enter from the row (its checkbox, or anything focusable
+ * that has no Enter of its own) opens it: it clicks the name cell's link, so it
+ * goes where clicking the name goes (or presses its `data-row-open` button). Space still ticks the checkbox, and Enter
+ * on a link, button or menu inside the row is left to it. A row whose name has
+ * no link opens nothing.
  */
-export function useRovingRows({ rowKeys }: { rowKeys: readonly string[] }): RovingRows {
+export function useRovingRows({
+  rowKeys,
+  openOnEnter = false,
+}: {
+  rowKeys: readonly string[];
+  openOnEnter?: boolean;
+}): RovingRows {
   const tbodyRef = useRef<HTMLTableSectionElement | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const lastFocused = useRef<{ key: string; index: number } | null>(null);
@@ -109,6 +155,17 @@ export function useRovingRows({ rowKeys }: { rowKeys: readonly string[] }): Rovi
       if (target.matches(OWN_KEYS_TARGET)) return;
       const row = target.closest<HTMLElement>(ROW);
       if (!row) return;
+      if (event.key === 'Enter') {
+        // Only a plain, first press opens: Shift+Enter would click the name link
+        // as a plain click (not a new window), a held key would open it again,
+        // and an Enter a control handled (or owns) is that control's.
+        if (!openOnEnter || event.shiftKey || event.repeat || event.defaultPrevented || target.matches(OWN_ENTER_TARGET)) return;
+        const link = nameLink(row);
+        if (!link) return;
+        event.preventDefault();
+        link.click();
+        return;
+      }
       const current = Number(row.dataset.rowIndex);
       let next: number;
       switch (event.key) {
@@ -130,7 +187,7 @@ export function useRovingRows({ rowKeys }: { rowKeys: readonly string[] }): Rovi
       event.preventDefault();
       focusRow(next);
     },
-    [focusRow, rowCount],
+    [focusRow, rowCount, openOnEnter],
   );
 
   return { tbodyRef, onBodyKeyDown, onBodyFocus, activeIndex: clamped };

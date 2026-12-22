@@ -692,6 +692,7 @@ complianceRoutes.get(
           remediationAttempts: automationPolicyCompliance.remediationAttempts,
           updatedAt: automationPolicyCompliance.updatedAt,
           deviceHostname: devices.hostname,
+          deviceDisplayName: devices.displayName,
           deviceStatus: devices.status,
           deviceOsType: devices.osType,
         })
@@ -900,6 +901,7 @@ complianceRoutes.get(
         remediationAttempts: automationPolicyCompliance.remediationAttempts,
         updatedAt: automationPolicyCompliance.updatedAt,
         deviceHostname: devices.hostname,
+        deviceDisplayName: devices.displayName,
         deviceStatus: devices.status,
         deviceOsType: devices.osType,
       })

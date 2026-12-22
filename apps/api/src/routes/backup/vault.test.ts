@@ -66,6 +66,12 @@ vi.mock('../../db', () => ({
 }));
 
 vi.mock('../../db/schema', () => ({
+  backupSnapshots: {
+    deviceId: 'backup_snapshots.device_id',
+    orgId: 'backup_snapshots.org_id',
+    snapshotId: 'backup_snapshots.snapshot_id',
+    metadata: 'backup_snapshots.metadata',
+  },
   localVaults: {
     id: 'local_vaults.id',
     orgId: 'local_vaults.org_id',
@@ -391,6 +397,27 @@ describe('vault routes', () => {
     expect(await res.json()).toEqual({ error: 'Vault not found' });
     expect(updateMock).not.toHaveBeenCalled();
     expect(writeRouteAuditMock).not.toHaveBeenCalled();
+  });
+
+  it.each([null, 0, 1, 2])('gates a v4 vault sync on manifest protocol %s', async (version) => {
+    const lookup = chainMock([{ version }]);
+    selectMock.mockReturnValueOnce(chainMock([makeVault()]))
+      .mockReturnValueOnce(chainMock([{ siteId: SITE_A }]))
+      .mockReturnValueOnce(lookup);
+    const res = await app.request(`/backup/vault/${VAULT_ID}/sync`, {
+      method: 'POST', headers: { Authorization: 'Bearer token' },
+    });
+    expect(res.status).toBe(version === 1 ? 200 : 409);
+    expect(predicateOperands(lookup.where.mock.calls[0][0])).toEqual(expect.arrayContaining([
+      DEVICE_ID, ORG_ID, 'snap-latest',
+    ]));
+    if (version !== 1) {
+      expect(await res.json()).toMatchObject({ code: 'manifest_v4_helper_update_required' });
+      expect(updateMock).not.toHaveBeenCalled();
+      expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
+    } else {
+      expect(queueCommandForExecutionMock).toHaveBeenCalledOnce();
+    }
   });
 
   it('dispatches a vault sync command', async () => {

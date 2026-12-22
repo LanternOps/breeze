@@ -20,5 +20,13 @@ Benchmarked 2026-12-13 (34 runs, nine Breeze tasks, graded by hidden tests, cont
 
 Delegate: bug-hunts, review, design-from-plan, tests, issue-sized fixes in API or web, mechanical enumeration, refactors, docs, and the migration + schema + registration work of a new table. Keep with Claude: the tenancy *decision* (shape, org-first vs partner-wide, cascades), visual UI work, and the independent review round of anything Codex writes. Its sandbox has no network, so the orchestrator installs, commits, pushes and opens the PR. Its report is not the gate: the integration contract suites and CI are. Commands, the result table and what was not measured: the **`delegating-to-codex`** skill.
 
+## Gemini Delegation (Antigravity CLI)
+
+**Not a routine route** (decided 2026-12-15). Use Gemini through `agy` only when it is asked for by name or Codex is unavailable.
+
+Benchmarked 2026-12-15 on the read-only tasks of the Codex benchmark, with the same prompts and base tree (Gemini 4 Neon `medium` / `high`, Carbon `high`, Hydrogen `medium`; one run per cell): every completed run found the two known bugs at about the rank Codex gave them, and Neon `medium` listed all 527 `org_id` tables. The bug-hunts took 4 to 58 times the tokens and 3 to 22 times the wall-clock of Codex `gpt-6.3-astra` `medium`. Eight completed runs and five cut off part-way used a whole five-hour quota window, 26% of the weekly limit, so the benchmark was stopped: the write tasks and the plan review were never run.
+
+If it is used: `gemini-4-hydrogen-medium` for a scoped bug-hunt (it matched Neon `medium` at about half the cost), `gemini-4-neon-medium` when depth is wanted, one or two runs at a time, `agy usage` first. Run it with `--sandbox` and `toolPermission: proceed-in-sandbox`; **never `--dangerously-skip-permissions`**, which in a test wrote outside the workspace and reached the network even with `--sandbox`. Commands, the result table and what was not measured: the **`delegating-to-gemini`** skill.
+
 ---
 

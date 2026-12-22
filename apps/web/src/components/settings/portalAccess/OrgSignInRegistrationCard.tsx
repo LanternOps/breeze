@@ -1,3 +1,4 @@
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -169,7 +170,8 @@ export default function OrgSignInRegistrationCard({ orgId, onDirty, onSave }: Pr
 
   const showRequests = () => {
     // The `#portal` hash already selects this tab; scroll instead of re-hashing.
-    document.getElementById('portal-access-requests')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const requests = document.getElementById('portal-access-requests');
+    if (requests) scrollWithinNearest(requests, { block: 'start', behavior: 'smooth' });
   };
 
   /** Opens (or refreshes) the confirmation; the stranded names load beside it. */

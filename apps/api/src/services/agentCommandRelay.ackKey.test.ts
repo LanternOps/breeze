@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // caches the resolved key.
 
 vi.mock('./redis', () => ({ getRedis: vi.fn(() => null) }));
-vi.mock('../routes/agentWs', () => ({ isAgentConnected: vi.fn(), sendCommandToAgent: vi.fn() }));
+vi.mock('../routes/agentWs', () => ({ isAgentConnected: vi.fn(), writeCommandToLocalSocket: vi.fn() }));
 vi.mock('./agentPresence', () => ({ probeAgentPresence: vi.fn(), readAgentPresence: vi.fn() }));
 vi.mock('../db', () => ({ hasDbAccessContext: vi.fn(() => false) }));
 vi.mock('./bullmqQueue', () => ({ createInstrumentedQueue: vi.fn() }));

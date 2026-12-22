@@ -2,7 +2,7 @@
  * Delivery-time authority re-derivation for device actions and software
  * installs.
  *
- * Reboot, shutdown, safe-mode and forced reboot, incident containment,
+ * Reboot, shutdown, safe-mode and forced reboot, session lock, incident containment,
  * software install, uninstall and update, and service restart are queued on
  * `devices:execute` (the device command, force-reboot, device software,
  * software deployment, software policy and remediation routes, and the AI
@@ -32,6 +32,8 @@ export const DEVICE_ACTION_REVALIDATED_TYPES: readonly string[] = [
   'shutdown',
   'reboot_safe_mode',
   'force_reboot',
+  // #14375: lock a device's signed-in session, queued on devices:execute.
+  'lock',
   'execute_containment',
   'software_install',
   // The device software tab and the assistant's device software tool queue
@@ -44,6 +46,11 @@ export const DEVICE_ACTION_REVALIDATED_TYPES: readonly string[] = [
   // service tool. A service monitor's restart runs on the agent's own watch
   // and queues nothing here.
   'restart_service',
+  // #14129: the broken-install Repair route queues repair_package and the
+  // Re-check route verify_packages, both on devices:execute. A sweep-queued
+  // verify_packages has no requester and is left alone.
+  'repair_package',
+  'verify_packages',
 ];
 
 export async function revalidateDeviceActionAuthority(

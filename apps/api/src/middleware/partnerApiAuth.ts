@@ -25,6 +25,7 @@ import {
 } from '../services/partnerServicePrincipalCredential';
 import type { PartnerServicePrincipalScope } from '../services/partnerServicePrincipalScopes';
 import { enforcePreLookupProbeRateLimit } from './apiKeyAuth';
+import { withPoolLane } from './poolLane';
 
 export interface PartnerApiPrincipalContext {
   partnerServicePrincipalId: string;
@@ -218,6 +219,10 @@ function downstreamStatus(c: Context, thrown: unknown): number {
 }
 
 export async function partnerApiAuthMiddleware(c: Context, next: Next): Promise<void> {
+  return withPoolLane(c, 'interactive', () => partnerApiAuthMiddlewareOnPoolLane(c, next));
+}
+
+async function partnerApiAuthMiddlewareOnPoolLane(c: Context, next: Next): Promise<void> {
   const rawKey = c.req.header('X-API-Key');
   if (!rawKey) {
     throw new HTTPException(401, { message: AUTH_REQUIRED_MESSAGE });

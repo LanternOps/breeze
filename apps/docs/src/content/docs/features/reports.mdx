@@ -78,6 +78,19 @@ The `config.filters` object narrows the data:
 | `osTypes` | device_inventory | `windows`, `macos`, `linux` |
 | `status` | alert_summary | Array of status strings |
 | `severity` | alert_summary | Array of severity strings |
+| `groupIds` | device_inventory, software_inventory, compliance | Array of device group UUIDs (up to 100) |
+
+### Scope a report to a device group
+
+Device inventory, Software inventory and Compliance reports can be limited to the members of one or more device groups. In the report builder, choose **Device group** in the Device group card and pick the groups; leave it on **All devices** to cover everyone. The API key is `config.filters.groupIds`.
+
+A group scope covers the stored members of the group, the same members the Devices list shows for that group. A dynamic group is read as last evaluated; it is not re-evaluated when the report runs. With several groups, a device in any one of them is covered. A group scope combines with the other filters: a site filter plus a group covers the group's members at that site.
+
+The preview, the PDF and the delivery email name each chosen group and when its members were last evaluated ("Static group" for a group with no rule, "Evaluation pending" for one that has not been evaluated yet). A CSV export does not name the group.
+
+A report names a group of its own organization or a partner-wide group. In a [multi-org series](#multi-org-reports-one-per-organization) only partner-wide groups can be chosen, and each organization's copy covers that organization's members of the group.
+
+If a group is deleted, or the account that runs the report can no longer read it, the next run fails with the reason `scope_group_unavailable` and produces no report. Choose another group or remove the group from the report. Saving or running a report that names a group you cannot read is refused with `report_group_unavailable`. Deleting a group does not warn you about reports that use it.
 
 ### Output Formats
 
@@ -720,7 +733,7 @@ The `/reports/data/*` endpoints provide raw, paginated data used to power report
 | `GET /reports/data/software-inventory` | Installed software list with per-title device counts in a `summary` array |
 | `GET /reports/data/alerts-summary` | Alert statistics: counts by severity, by status, daily trend (last 30 days), and top 10 alerting rules |
 | `GET /reports/data/compliance` | Compliance overview with device status breakdown, OS distribution, agent version spread, and identified issues (stale devices, outdated agents) |
-| `GET /reports/data/metrics` | Performance metrics: fleet-wide averages for CPU/RAM/disk plus the top 10 consumers for each metric |
+| `GET /reports/data/metrics` | Performance metrics: fleet-wide averages for CPU/RAM/disk plus the top 10 consumers for each metric. From v0.133.0 the top consumers rank each device by its latest sample in the report's range (`startDate`/`endDate`; without `startDate`, the 30 days up to `endDate` or now), instead of by the newest 100 samples across the fleet |
 
 All data endpoints accept these common query parameters:
 

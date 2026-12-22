@@ -186,6 +186,47 @@ describe('PatchApprovalModal', () => {
     expect(screen.getByTestId('patch-approval-action-approve')).toHaveAttribute('aria-pressed', 'false');
   });
 
+  it('names the action Unapprove when opened on an approved patch in decline', async () => {
+    render(
+      <PatchApprovalModal
+        open
+        patch={{ ...PATCH, approvalStatus: 'approved' as const }}
+        ringId={null}
+        initialAction="decline"
+        onClose={() => {}}
+      />
+    );
+
+    expect(screen.getByRole('heading', { name: 'Unapprove patch' })).toBeTruthy();
+    expect(screen.getByTestId('patch-approval-submit')).toHaveTextContent('Unapprove');
+  });
+
+  it('offers only unapprove, with no decision cards, when opened from Unapprove', async () => {
+    render(
+      <PatchApprovalModal
+        open
+        patch={{ ...PATCH, approvalStatus: 'approved' as const }}
+        ringId={null}
+        initialAction="decline"
+        onClose={() => {}}
+      />
+    );
+
+    expect(screen.queryByTestId('patch-approval-action-approve')).toBeNull();
+    expect(screen.queryByTestId('patch-approval-action-decline')).toBeNull();
+    expect(screen.queryByTestId('patch-approval-action-defer')).toBeNull();
+    expect(screen.getByTestId('patch-unapprove-summary')).toBeTruthy();
+    expect(screen.getByTestId('patch-approval-submit')).toHaveTextContent('Unapprove');
+  });
+
+  it('keeps the Review Patch title for decline on a pending patch', async () => {
+    render(
+      <PatchApprovalModal open patch={PATCH} ringId={null} initialAction="decline" onClose={() => {}} />
+    );
+    expect(screen.getByRole('heading', { name: 'Review Patch' })).toBeTruthy();
+    expect(screen.getByTestId('patch-approval-submit')).toHaveTextContent('Decline');
+  });
+
   it('declining does not require the scope-naming confirm dialog', async () => {
     fetchMock.mockResolvedValue(makeJsonResponse({ id: 'patch-1', status: 'declined' }));
 

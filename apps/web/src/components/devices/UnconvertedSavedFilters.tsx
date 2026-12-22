@@ -22,7 +22,7 @@ import { fetchWithAuth } from "@/stores/auth";
 import { useOrgStore } from "@/stores/orgStore";
 import { orgScopeKey, useOrgScope } from "@/hooks/useOrgScope";
 import { asList } from "@/lib/asList";
-import { encodeFilterToHash } from "./filterUrl";
+import { devicesListHref } from "./list/devicesHref";
 
 /** Mirrors `SavedFilterSkipReason` in apps/api/src/jobs/savedFilterConversion.ts. */
 export const UNCONVERTED_REASONS = [
@@ -210,7 +210,7 @@ export function UnconvertedSavedFilters() {
               <div className="flex shrink-0 flex-wrap items-center gap-2">
                 {editable && (
                   <a
-                    href={`/devices#${encodeFilterToHash(row.conditions as FilterConditionGroup)}`}
+                    href={devicesListHref({ filter: row.conditions as FilterConditionGroup })}
                     data-testid={`unconverted-saved-filter-open-${row.id}`}
                     className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium transition hover:bg-muted"
                   >

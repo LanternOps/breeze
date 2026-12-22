@@ -84,24 +84,19 @@ async function grantFromDailyWindow(redis: Redis | null, deviceId: string, want:
 }
 
 /**
- * One request's allowance of new catalog rows for one device. Shared by the
- * pending and installed batches of the combined route, so the per-request
- * ceiling covers the whole request.
+ * One request's allowance of new catalog rows for one device. The combined
+ * route admits its pending and installed keys together, so the per-request
+ * ceiling covers the whole request. `admit` calls Redis: call it with no
+ * database context open (#13958).
  */
 export class NewCatalogRowAllowance {
   private requestLeft: number;
-  private deferredCount = 0;
 
   constructor(
     private readonly deviceId: string,
     private readonly redis: Redis | null = getRedis(),
   ) {
     this.requestLeft = newCatalogRowsPerRequest();
-  }
-
-  /** Entries this request did not store because of the ceiling. */
-  get deferred(): number {
-    return this.deferredCount;
   }
 
   /**
@@ -122,7 +117,6 @@ export class NewCatalogRowAllowance {
     const want = Math.min(unique.length, this.requestLeft);
     const granted = want > 0 ? await grantFromDailyWindow(this.redis, this.deviceId, want) : 0;
     this.requestLeft -= granted;
-    this.deferredCount += unique.length - granted;
     return new Set(unique.slice(0, granted));
   }
 }

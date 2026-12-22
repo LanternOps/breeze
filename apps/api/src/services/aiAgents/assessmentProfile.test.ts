@@ -150,10 +150,19 @@ describe('assessment profile (Wisp W05)', () => {
       expect(assessmentToolAllowlist([], ref({ kind: 'run_settled', id: ID }))).toEqual([
         ...ASSESSMENT_TOOL_ALLOWLIST, 'get_ai_agent_run', ...outcomeToolsForProfile('assessment'),
       ]);
+      // An output longer than the evidence holds: the run pages through that execution.
+      expect(assessmentToolAllowlist([], ref({ kind: 'script_finished', id: ID }))).toEqual([
+        ...ASSESSMENT_TOOL_ALLOWLIST, 'get_script_execution', ...outcomeToolsForProfile('assessment'),
+      ]);
       expect(assessmentToolAllowlist([], ref({ kind: 'device_online', id: ID }))).toEqual(floor);
+      // No read tool returns a device command: its evidence is all there is.
+      expect(assessmentToolAllowlist([], ref({ kind: 'command_finished', id: ID }))).toEqual(floor);
       expect(assessmentToolAllowlist([], null)).toEqual(floor);
       // Only a check_in reason carries a subject.
       expect(assessmentToolAllowlist([], { wisp: { reason: { kind: 'tick', subject: { kind: 'run_settled', id: ID } } } })).toEqual(floor);
+      // The script reads stay off every other assessment, and a run never starts, stops or edits one.
+      expect(floor.filter((e) => e.includes('script'))).toEqual([]);
+      expect(Object.values(CHECK_IN_SUBJECT_READ_TOOLS).flat().filter((e) => !e.startsWith('get_'))).toEqual([]);
     });
 
     it('parseCheckInSubject / checkInSubjectOf accept only a trigger event and a uuid', () => {

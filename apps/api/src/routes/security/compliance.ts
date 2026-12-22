@@ -24,7 +24,8 @@ import {
   parsePasswordPolicySummary,
   parseLocalAdminSummary,
   parseEncryptionVolumes,
-  deriveEncryptionMethod
+  deriveEncryptionMethod,
+  commonPasswordPolicyFailures
 } from './helpers';
 import { requireSecurityReadAccess } from './readAuthorization';
 
@@ -251,6 +252,7 @@ complianceRoutes.get(
           bitlocker: devicesData.filter((device) => device.encryptionMethod === 'bitlocker').length,
           filevault: devicesData.filter((device) => device.encryptionMethod === 'filevault').length,
           luks: devicesData.filter((device) => device.encryptionMethod === 'luks').length,
+          zfs: devicesData.filter((device) => device.encryptionMethod === 'zfs').length,
           none: devicesData.filter((device) => device.encryptionMethod === 'none').length,
           unknown: devicesData.filter((device) => device.encryptionMethod === 'unknown').length
         }
@@ -302,18 +304,7 @@ complianceRoutes.get(
     const compliantCount = devicesData.filter((device) => device.compliant).length;
     const total = devicesData.length;
 
-    const failureCounts: Record<string, number> = {};
-    for (const device of devicesData) {
-      for (const check of device.checks) {
-        if (!check.pass) {
-          failureCounts[check.rule] = (failureCounts[check.rule] ?? 0) + 1;
-        }
-      }
-    }
-
-    const commonFailures = Object.entries(failureCounts)
-      .sort((a, b) => b[1] - a[1])
-      .map(([rule, count]) => ({ rule, count }));
+    const commonFailures = commonPasswordPolicyFailures(devicesData, statusRows);
 
     return c.json({
       ...paginate(devicesData, page, limit),

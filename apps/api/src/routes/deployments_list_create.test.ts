@@ -344,6 +344,22 @@ describe('deployment routes', () => {
       expect(db.insert).not.toHaveBeenCalled();
     });
 
+    it('refuses a filter target the full check refuses, as sent, before anything is written (#14387)', async () => {
+      const filter = { operator: 'AND', conditions: [{ field: 'lastSeenAt', operator: 'between', value: { from: '2026-02-30', to: '2026-04-01' } }] };
+
+      const res = await app.request('/deployments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ ...validCreatePayload, targetType: 'filter', targetConfig: { type: 'filter', filter } })
+      });
+
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.error).toBe('Invalid filter conditions');
+      expect(JSON.stringify(body.details)).toContain('2026-02-30');
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
     it('should return 403 when MFA is not satisfied', async () => {
       (globalThis as any).__denyMfa = true;
       try {

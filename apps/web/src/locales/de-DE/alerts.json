@@ -799,9 +799,9 @@
     "syntaxForDynamicValues": "Syntax für dynamische Werte:",
     "leaveBlankToUseDefaults": ". Lassen Sie das Feld leer, um die Standardeinstellungen zu verwenden.",
     "alertTriggeredTemplate": "Vorlage für ausgelöste Warnungen",
-    "alertValueValueIsValueThresholdValue": "Warnung: {{deviceName}} - {{metric}} ist {{actualValue}} (Grenzwert: {{operator}} {{threshold}})",
+    "alertValueValueIsValueThresholdValue": "Warnung: {{alertName}} auf {{deviceName}} ({{severity}}): {{message}}",
     "alertResolvedTemplate": "Vorlage für gelöste Warnungen",
-    "resolvedValueValueHasReturnedToNormal": "Gelöst: {{deviceName}} - {{metric}} ist wieder normal",
+    "resolvedValueValueHasReturnedToNormal": "Gelöst: {{alertName}} auf {{deviceName}}",
     "cancel": "Abbrechen",
     "saveChannel": "Kanal speichern",
     "channelTypeOption": {

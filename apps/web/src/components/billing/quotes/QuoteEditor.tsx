@@ -1,3 +1,4 @@
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Eye, EyeOff, GripVertical, MoreHorizontal } from 'lucide-react';
@@ -1118,9 +1119,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   const jumpToBlock = useCallback((blockId: string) => {
     const el = blockContainerRefs.current.get(blockId);
     if (!el) return;
-    const reduceMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    el.scrollIntoView?.({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+    scrollWithinNearest(el, { block: 'start', behavior: 'smooth' });
     el.focus({ preventScroll: true });
   }, []);
 

@@ -430,13 +430,18 @@ export default function AlertList({
         <div className="flex flex-wrap items-center gap-2 border-b bg-muted/20 px-4 py-3">
           <FilterSelect
             label={t('alertList.filterStatusLabel')}
-            value={statusFilter}
+            value={statusFilter.includes(',') ? 'multiple' : statusFilter}
             onChange={event => {
               setStatusFilter(event.target.value);
               setCurrentPage(1);
             }}
             className="h-8 px-2 text-sm"
           >
+            {statusFilter.includes(',') && (
+              <option value="multiple" disabled>
+                {statusFilter.split(',').map(status => t(/* i18n-dynamic */ `alertList.${status}`)).join(', ')}
+              </option>
+            )}
             <option value="all">{t('alertList.allStatus')}</option>
             <option value="active">{t('alertList.active')}</option>
             <option value="acknowledged">{t('alertList.acknowledged')}</option>

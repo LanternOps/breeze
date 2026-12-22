@@ -1,4 +1,48 @@
+import { Counter } from 'prom-client';
+import { metricsRegistry } from './metricsRegistry';
+
+const gcBlockReasons = [
+  'live_set_budget', 'manifest_unreadable', 'system_state_unreadable',
+  'cross_root', 'relist_failed', 'listing_failed', 'sweep_error',
+] as const;
+export type BackupGcBlockReason = typeof gcBlockReasons[number];
+
+// The split worker exposes this registry at /metrics without loading routes/metrics.
+// Use the same counter there and in combined deployments.
+const gcUnits = new Counter({
+  name: 'breeze_backup_gc_units_total',
+  help: 'Backup garbage collection units by sweep outcome and reason',
+  labelNames: ['outcome', 'reason'] as const,
+  registers: [metricsRegistry],
+});
+
+// Give increase() a baseline before the first failed sweep.
+for (const reason of gcBlockReasons) gcUnits.labels('blocked', reason).inc(0);
+gcUnits.labels('swept', 'none').inc(0);
+gcUnits.labels('deferred', 'fence_unresolved').inc(0);
+
+const budgetReasons = ['manifest_bytes', 'manifest_time', 'run_deadline'] as const;
+
+// Seed the series on the process running cleanup before the first sweep.
+export function initializeGcBudgetMetrics() {
+  for (const reason of budgetReasons) gcUnits.labels('deferred', reason).inc(0);
+}
+
+type GcUnitResult =
+  | [outcome: 'blocked', reason: BackupGcBlockReason]
+  | [outcome: 'swept', reason: 'none']
+  | [outcome: 'deferred', reason: 'fence_unresolved' | typeof budgetReasons[number]];
+
+export function recordBackupGcUnitMetric(...result: GcUnitResult): void {
+  gcUnits.labels(...result).inc();
+}
+
+export function recordBackupGcUnit(...result: GcUnitResult): void {
+  recorder.onGcUnit(...result);
+}
+
 type BackupMetricsRecorder = {
+  onGcUnit: typeof recordBackupGcUnitMetric;
   onDispatchFailure: (operation: string, reason: string, count?: number) => void;
   onVerificationSkip: (verificationType: string, reason: string, count?: number) => void;
   onRestoreTimeout: (commandType: string, count?: number) => void;
@@ -28,6 +72,7 @@ type BackupMetricsRecorder = {
 const noop = () => {};
 
 let recorder: BackupMetricsRecorder = {
+  onGcUnit: recordBackupGcUnitMetric,
   onDispatchFailure: noop,
   onVerificationSkip: noop,
   onRestoreTimeout: noop,
@@ -52,6 +97,7 @@ let recorder: BackupMetricsRecorder = {
 
 export function setBackupMetricsRecorder(next: Partial<BackupMetricsRecorder> | null | undefined): void {
   recorder = {
+    onGcUnit: next?.onGcUnit ?? recordBackupGcUnitMetric,
     onDispatchFailure: next?.onDispatchFailure ?? noop,
     onVerificationSkip: next?.onVerificationSkip ?? noop,
     onRestoreTimeout: next?.onRestoreTimeout ?? noop,
@@ -125,7 +171,7 @@ export function recordBackupReadDispatch(
 }
 
 /** Backup-helper protocols a device reports (routes/agents/heartbeat.ts). */
-export type BackupHelperCapability = 'read' | 'integrity' | 'write' | 'hyperv_checkpoint';
+export type BackupHelperCapability = 'read' | 'integrity' | 'write' | 'hyperv_checkpoint' | 'manifest_segments';
 
 /**
  * A device's backup helper reported a LOWER protocol version than the one

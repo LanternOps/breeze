@@ -3,12 +3,12 @@ import { invoke } from '@tauri-apps/api/core';
 import { open as openExternal } from '@tauri-apps/plugin-shell';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { type ConnectionParams } from '@breeze/remote-desktop-ui';
-import { exchangeDesktopConnectCode, exchangeVncConnectCode } from '@breeze/remote-desktop-ui';
+import { exchangeDesktopConnectCode, exchangeVncConnectCode, fetchFromAgentOwner } from '@breeze/remote-desktop-ui';
 import { createSessionHangUp, hangUpThenClose } from '@breeze/remote-desktop-ui';
 import { createNativeSessionEnd } from '../lib/nativeSessionEnd';
 import { scaleVideoCoords, isWebRTCSupported, announceViewerReconnect, AgentSessionError, RelayRequiredError, SessionEndedError, SESSION_ENDED_DEFAULT_MESSAGE, type AuthenticatedConnectionParams } from '@breeze/remote-desktop-ui';
 import { IceFailureBudget, neverConnectedStopStep } from '@breeze/remote-desktop-ui';
-import { errorCardFor, parseSessionEndingMessage, serverEndReasonText, sessionEndedCardMessage, sessionEndingText, type ErrorCardKind } from '@breeze/remote-desktop-ui';
+import { AGENT_MOVED_TEXT, errorCardFor, handleVncAgentMoved, parseSessionEndingMessage, serverEndReasonText, sessionEndedCardMessage, sessionEndingText, type ErrorCardKind } from '@breeze/remote-desktop-ui';
 import {
   startRevocationLeaseRenewal,
   LEASE_LOST_MESSAGE,
@@ -71,7 +71,7 @@ import {
   parseBlockLocalInputResult,
   type BlockLocalInputState,
 } from '@breeze/remote-desktop-ui';
-import { mediaClassName, scrollerClassName, type ViewScaling } from '@breeze/remote-desktop-ui';
+import { mediaClassName, scrollerClassName, scaleCanvasCoords, type ViewScaling } from '@breeze/remote-desktop-ui';
 import type { StatsSample } from '@breeze/remote-desktop-ui';
 import { statsOverlayRows } from '@breeze/remote-desktop-ui';
 import { getTauriPrefsStore, loadDevicePrefs, loadKeyboardMode, saveDevicePrefs, saveKeyboardMode, type DevicePrefs } from '../lib/devicePrefs';
@@ -304,6 +304,8 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
   // handlePeerFailed is defined after connectWebRTC; the ref breaks the TDZ,
   // like startReconnectRef.
   const handlePeerFailedRef = useRef<(wrapper: WebRTCSessionWrapper) => void>(() => {});
+  // enterSessionEnded is defined after the transports; same TDZ break (#14258).
+  const enterSessionEndedRef = useRef<(reasonText: string) => void>(() => {});
   const switchTransportRef = useRef<(target: Transport, reason?: 'user' | 'auto') => Promise<void>>(async () => {});
   const lastUserTransportChoiceAtRef = useRef<number>(0);
   const sessionRegisteredRef = useRef(false);
@@ -519,6 +521,14 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
       session.close();
     };
 
+    // The agent moved before connectVnc handed the wrapper back: close it on arrival.
+    let closeOnArrival = false;
+    const closeOwnSessionIfAny = () => {
+      if (!ownSession) return false;
+      disposeOwnSession();
+      return true;
+    };
+
     try {
       // Lazy-load the VNC transport so novnc (which uses top-level await) is only
       // bundled into a separate async chunk and doesn't land in the main bundle.
@@ -564,6 +574,15 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
           if (isStale()) return;
           setErrorMessage(message);
         },
+        onAgentMoved: () => {
+          if (isStale()) return;
+          closeOnArrival = handleVncAgentMoved({
+            endSession: () => enterSessionEndedRef.current(AGENT_MOVED_TEXT),
+            clearCredentialsPrompt: () => setCredentialsPrompt(null),
+            retire: () => { vncAttemptRef.current += 1; },
+            closeSession: closeOwnSessionIfAny,
+          });
+        },
         onCredentialsRequired: (requiresUsername, submit) => {
           if (isStale()) return;
           setCredentialsPrompt({ requiresUsername, submit });
@@ -582,6 +601,10 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
         },
       });
       ownSession = session;
+      if (closeOnArrival) {
+        disposeOwnSession();
+        return true;
+      }
       if (isStale()) {
         disposeOwnSession();
         return false;
@@ -721,10 +744,10 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
         let tunnel: VncTunnelInfo;
         let tunnelAuth = auth;
         if (auth.sessionId) {
-          const res = await fetch(`${auth.apiUrl}/api/v1/vnc-viewer/downgrade-to-vnc`, {
+          const { response: res } = await fetchFromAgentOwner(auth.apiUrl, (url) => fetch(`${url}/api/v1/vnc-viewer/downgrade-to-vnc`, {
             method: 'POST',
             headers: { Authorization: `Bearer ${auth.accessToken}` },
-          });
+          }));
           if (!res.ok) {
             const body = await res.json().catch(() => null) as { error?: string } | null;
             throw new Error(body?.error ?? `Downgrade to VNC failed (${res.status})`);
@@ -943,6 +966,10 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
           setStatus('disconnected');
         }
       },
+      onAgentMoved: () => {
+        if (isStale()) return;
+        enterSessionEndedRef.current(AGENT_MOVED_TEXT);
+      },
       onError: (rawMessage) => {
         if (isStale()) return;
         // A service-mode agent always refuses the WebSocket relay (#7415) —
@@ -1058,6 +1085,7 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
     setErrorMessage(msg);
     onError(msg);
   }, [stopReconnect, onError]);
+  enterSessionEndedRef.current = enterSessionEnded;
 
   // releaseAllKeys is defined after sendInputFn; use ref to break TDZ
   const releaseAllKeysRef = useRef<() => void>(() => {});
@@ -1914,17 +1942,8 @@ export default function DesktopViewer({ params, onDisconnect, onError }: Props) 
     const canvas = canvasRef.current;
     if (!canvas) return { x: 0, y: 0 };
 
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
-
     // Clamped: pointer capture delivers moves from outside the canvas mid-drag.
-    const maxX = Math.max(0, Math.round(canvas.width / scale) - 1);
-    const maxY = Math.max(0, Math.round(canvas.height / scale) - 1);
-    return {
-      x: Math.max(0, Math.min(maxX, Math.round((clientX - rect.left) * scaleX / scale))),
-      y: Math.max(0, Math.min(maxY, Math.round((clientY - rect.top) * scaleY / scale))),
-    };
+    return scaleCanvasCoords(clientX, clientY, canvas.getBoundingClientRect(), canvas.width, canvas.height, scale);
   }, [scale, transport]);
 
   // ── Input: keyboard mode (W06, #8242) ──────────────────────────────

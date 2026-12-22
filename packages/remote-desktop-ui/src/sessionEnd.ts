@@ -23,6 +23,38 @@ export interface SessionEndingNotice {
   detail?: string;
 }
 
+/**
+ * #14258: the agent's connection to the API ended, and the session with it
+ * (close code 4043 / reason agent_moved, after an error frame coded
+ * AGENT_MOVED). Terminal for the same reason as any other end: the
+ * viewer's token is good for that one session only.
+ */
+export const AGENT_MOVED_CLOSE_CODE = 4043;
+export const AGENT_MOVED_TEXT = 'The connection to the device was interrupted and this session ended.';
+
+export interface VncAgentMovedActions {
+  /** The session-ended card. */
+  endSession: () => void;
+  clearCredentialsPrompt: () => void;
+  /** Make this attempt stale, so what noVNC reports for the close below is ignored. */
+  retire: () => void;
+  /** Closes the old transport. False when there is none yet. */
+  closeSession: () => boolean;
+}
+
+/**
+ * The agent moved while a VNC session was up or being set up. A password
+ * prompt must not cover the card and the old transport (resize observer,
+ * watchdog, clipboard listeners) must not keep running. Returns true when the
+ * wrapper does not exist yet: the caller closes it as soon as it arrives.
+ */
+export function handleVncAgentMoved(actions: VncAgentMovedActions): boolean {
+  actions.endSession();
+  actions.clearCredentialsPrompt();
+  actions.retire();
+  return !actions.closeSession();
+}
+
 /** Shown after every session-ended reason. */
 export const RELAUNCH_HINT = 'Relaunch it from the Breeze dashboard.';
 

@@ -16,6 +16,29 @@
     "trigger": "Disparador",
     "updated": "Actualizado"
   },
+  "bulk": {
+    "tableLabel": "Flujos",
+    "open": "Abrir",
+    "deleteDraft": "Eliminar borrador",
+    "deleteDraftMessage_one": "¿Eliminar {{count}} borrador? Esta acción no se puede deshacer.",
+    "deleteDraftMessage_other": "¿Eliminar {{count}} borradores? Esta acción no se puede deshacer.",
+    "alreadyEnabled": "Ya está habilitado",
+    "notEnabled": "No está habilitado",
+    "notDraft": "Solo se puede eliminar un borrador que nunca se publicó",
+    "failed": "No se pudo completar la acción masiva.",
+    "codes": {
+      "NOT_FOUND": "No encontrado",
+      "PARTNER_WIDE_FORBIDDEN": "Flujo de todo el socio que no puede cambiar",
+      "VERSION_CONFLICT": "Cambió desde que se cargó la lista",
+      "ALREADY_ENABLED": "Ya está habilitado",
+      "NOT_ENABLED": "No está habilitado",
+      "FLOW_HAS_HISTORY": "Se publicó o se movió desde un trabajo",
+      "VALIDATION_FAILED": "Necesita cambios antes de poder habilitarse",
+      "DELEGATION_SCOPE_RESTRICTED": "Tu acceso está limitado a algunos sitios",
+      "SLUG_UNAVAILABLE": "Ya se usa un flujo con este nombre",
+      "CONVERSION_NOT_SWITCHED": "El trabajo de origen no está activado"
+    }
+  },
   "status": {
     "draft": "Borrador",
     "enabled": "Habilitado",
@@ -40,7 +63,8 @@
     "trigger": "Disparador",
     "inputs": "Entradas",
     "steps": "Pasos",
-    "version": "Versión {{version}}",
+    "version": "Revisión {{version}}",
+    "quietPeriod": "Período de espera: {{duration}}",
     "createdInChat": "Creado en Breeze AI",
     "movedFromJob": "Movido desde un trabajo",
     "movedFromJobReverted": "(devuelto)",
@@ -325,7 +349,7 @@
     "alreadyTerminal": "Esta ejecución ya terminó.",
     "loadFailed": "No se pudo cargar esta ejecución.",
     "retry": "Reintentar",
-    "version": "Versión {{version}} (publicación {{seq}})",
+    "version": "Revisión {{version}} (publicación {{seq}})",
     "org": "Organización: {{org}}",
     "waitingUntil": "En espera hasta {{time}}",
     "queuedNote": "En cola. Esperando un espacio de ejecución libre.",
@@ -549,10 +573,6 @@
       "targets_over_cap": {
         "title": "Demasiados dispositivos",
         "line": "Este trabajo apunta a más de 400 dispositivos; un paso de flujo ejecuta como máximo 500."
-      },
-      "partner_wide_group_target": {
-        "title": "El trabajo de todas las organizaciones apunta a grupos",
-        "line": "Los flujos de todas las organizaciones aún no pueden apuntar a grupos de dispositivos, por lo que este trabajo no puede convertirse en un flujo."
       },
       "run_as_elevated": {
         "title": "Se ejecuta con privilegios elevados",
@@ -838,7 +858,6 @@
       "listsFailed": "No se pudieron cargar tus scripts y canales de notificación. Actualiza la página para intentarlo de nuevo.",
       "trigger": {
         "title": "Cuándo se ejecuta",
-        "timezone": "Zona horaria",
         "eventDeviceHelp": "Las acciones se ejecutan en el dispositivo que generó el evento.",
         "eventNoDeviceNoRun": "Si llega una alerta sin dispositivo, no se inicia ninguna ejecución.",
         "eventNoDeviceFails": "Si llega un evento sin dispositivo, la ejecución falla.",
@@ -850,8 +869,6 @@
         "resolverHelp": "Un flujo para todas las organizaciones encuentra la organización a partir del cuerpo de la solicitud: indica el campo del cuerpo que contiene el identificador de la organización y el sistema del que proviene ese identificador.",
         "resolverPath": "Campo del cuerpo",
         "resolverSystem": "Sistema",
-        "webhookHelp": "Guarda el flujo y luego crea el secreto del webhook y habilita el flujo en su pestaña Webhook.",
-        "manualHelp": "El flujo se ejecuta solo cuando alguien lo inicia.",
         "resolverKind": "El identificador proviene de",
         "resolverKindSystem": "Un sistema externo",
         "resolverKindBreezeOrg": "Un ID de organización de Breeze"
@@ -859,9 +876,12 @@
       "target": {
         "title": "Dispositivos",
         "triggerDevice": "El dispositivo que generó el evento.",
+        "modeChoose": "Dispositivos que elijas",
+        "unset": "No hay dispositivos elegidos. Elige dónde se ejecutan las acciones antes de guardar.",
         "choose": "Elige en qué dispositivos se ejecutan las acciones. Todos los dispositivos es solo el punto de partida.",
         "keep": "Usar todos los dispositivos",
-        "partnerWide": "Un flujo para todas las organizaciones puede apuntar a todos los dispositivos o a un filtro, no a dispositivos o grupos específicos."
+        "partnerWide": "Un flujo para todas las organizaciones puede apuntar a todos los dispositivos, a un grupo de dispositivos para todas las organizaciones o a un filtro. No puede apuntar a dispositivos específicos ni a grupos de una sola organización.",
+        "groupUnavailable": "Un grupo de dispositivos elegido no está disponible para este flujo. Desmárquelo para quitarlo."
       },
       "actions": {
         "title": "Acciones",
@@ -899,10 +919,56 @@
         "notifyHelp": "Envía un aviso a los canales de abajo por cada dispositivo al que no se pudo enviar el script. Se envían como máximo 20 avisos por ejecución.",
         "notifySummaryHelp": "Envía un aviso a los canales de abajo por cada script que no se pudo enviar a todos los dispositivos, con cuántos dispositivos tuvieron éxito y cuántos fallaron.",
         "noChannels": "Agrega un canal de notificación para usar Notificar."
+      },
+      "triggers": {
+        "triggers": "Desencadenadores",
+        "triggersHelp": "El flujo se ejecuta cuando se activa cualquiera de sus desencadenadores. Sin desencadenadores, solo se ejecuta cuando alguien lo inicia.",
+        "addSchedule": "Agregar cronograma",
+        "addEvent": "Agregar evento",
+        "addWebhook": "Agregar webhook",
+        "noTriggers": "Sin desencadenadores. Este flujo solo se ejecuta cuando alguien lo inicia.",
+        "schedule": "Cronograma",
+        "event": "Evento",
+        "webhook": "Webhook",
+        "removeTrigger": "Quitar desencadenador {{number}}",
+        "cronExpression": "Expresión cron",
+        "timezone": "Zona horaria",
+        "eventType": "Evento",
+        "selectEvent": "Selecciona un evento",
+        "webhookHelp": "Guarda el flujo, luego crea el secreto del webhook y activa el flujo en su pestaña Webhook.",
+        "devicePath": "Dispositivos en el cuerpo de la solicitud (opcional)",
+        "devicePathHelp": "El campo del cuerpo que nombra dispositivos, por ejemplo body.deviceIds. Una solicitud que nombra dispositivos ejecuta cada acción solo en los que pertenezcan al destino; nunca agrega un dispositivo. Déjalo vacío para ejecutar en todo el destino.",
+        "rateLimitNote": "Los desencadenadores de eventos tienen límite de frecuencia. Los eventos que lo superan se descartan; un desencadenador de cronograma puede cubrir los dispositivos que se perdieron.",
+        "quietPeriod": "Período de espera (minutos)",
+        "quietPeriodHelp": "Después de que este flujo se ejecute en un dispositivo, ningún desencadenador lo inicia de nuevo en ese dispositivo durante esta cantidad de minutos. 0 lo ejecuta siempre.",
+        "errQuietPeriod": "Ingresa un número entero de minutos entre {{min}} y {{max}}.",
+        "removeLastTitle": "¿Quitar el último desencadenador?",
+        "removeLastMessage": "Este flujo no tendrá desencadenadores y solo se ejecutará cuando alguien lo inicie.",
+        "removeLastConfirm": "Quitar desencadenador",
+        "errTriggerLimit": "Un flujo puede tener hasta {{max}} desencadenadores.",
+        "errScheduleLimit": "Un flujo puede tener hasta {{max}} desencadenadores de cronograma.",
+        "errWebhookLimit": "Un flujo puede tener un desencadenador de webhook.",
+        "errCron": "Ingresa una expresión cron de cinco campos, por ejemplo 0 2 * * *.",
+        "errTimezone": "Elige una zona horaria.",
+        "errEventRequired": "Elige un evento.",
+        "errEventDuplicate": "Cada evento solo puede usarse en un desencadenador.",
+        "errEventUnsupported": "Este evento no puede iniciar un flujo. Elige otro evento.",
+        "errFilter": "El nombre de un campo de filtro de evento no es válido. Usa letras, números, puntos y guiones bajos, empezando con una letra.",
+        "errResolver": "La búsqueda de la organización no es válida. Indica el campo del cuerpo como body.name y, para un sistema externo, su nombre.",
+        "errDevicePath": "El campo de dispositivo no es válido. Indícalo como body.name, por ejemplo body.deviceIds.",
+        "errTriggerInvalid": "Este desencadenador no es válido.",
+        "every5Min": "Cada 5 minutos",
+        "everyHour": "Cada hora",
+        "every6Hours": "Cada 6 horas",
+        "dailyAtMidnight": "Diariamente a medianoche",
+        "weekdaysAt9am": "Entre semana a las 9 a.m.",
+        "weeklySunday": "Semanal (domingo)"
       }
     },
     "disableWebhookNote": "Este flujo tiene un disparador de webhook. Si lo vuelves a habilitar después de editarlo, se borra el secreto del webhook y el remitente necesitará el nuevo secreto.",
     "shadowLine": "Este flujo está en modo sombra para un trabajo. Entra en vivo desde el cambio del trabajo, no desde aquí.",
+    "triggersInvalid": "Corrige los desencadenadores marcados arriba antes de guardar.",
+    "targetUnset": "Elige los dispositivos en la sección Dispositivos antes de guardar.",
     "validation": {
       "name": "Ponle un nombre al flujo (hasta 120 caracteres).",
       "steps": "Un flujo necesita al menos una acción y no más que el límite.",
@@ -930,7 +996,10 @@
       "message": "Escribe un mensaje para esta acción (hasta 4000 caracteres).",
       "parameters": "Un parámetro del script no es válido. Ponle un nombre a cada parámetro.",
       "target": "Elige en qué dispositivos se ejecuta este flujo.",
-      "inputInvalid": "Este valor no es válido. Revisa el campo en la ruta indicada."
+      "inputInvalid": "Este valor no es válido. Revisa el campo en la ruta indicada.",
+      "devicePath": "El campo de dispositivo no es válido. Indícalo como body.name, por ejemplo body.deviceIds.",
+      "quietPeriod": "Ingresa un período de espera de 0 a 1440 minutos.",
+      "triggers": "Un flujo puede tener hasta 5 desencadenadores: como máximo 3 cronogramas, un webhook y un desencadenador por evento."
     },
     "enableOpenFailed": "El borrador se guardó, pero no se pudo abrir el diálogo de habilitación. Abre el flujo para habilitarlo."
   }

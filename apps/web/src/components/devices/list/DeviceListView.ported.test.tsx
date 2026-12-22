@@ -735,7 +735,7 @@ describe('ported: row-menu action gating (#2426)', () => {
 });
 
 describe('ported: row-menu maintenance mode (#4936)', () => {
-  it('offers Enter Maintenance on an online device and dispatches for that one device', async () => {
+  it('offers Start maintenance on an online device and dispatches for that one device', async () => {
     const on = vi.fn();
     const off = vi.fn();
     serve([summary(1)]);
@@ -745,14 +745,14 @@ describe('ported: row-menu maintenance mode (#4936)', () => {
     expect(screen.queryByTestId(`${LIST}-action-maintenance-off-${rid(1)}`)).toBeNull();
     const item = rowItem('maintenance-on', 1);
     expect(isDisabled(item)).toBe(false);
-    expect(item).toHaveTextContent('Enable maintenance');
+    expect(item).toHaveTextContent('Start maintenance');
     fireEvent.click(item);
     await waitFor(() => expect(on).toHaveBeenCalledTimes(1));
     expect(on.mock.calls[0]![0].map((r: DeviceSummary) => r.id)).toEqual([uuid(1)]);
     expect(off).not.toHaveBeenCalled();
   });
 
-  it('flips to Exit Maintenance for a device already in maintenance', async () => {
+  it('flips to End maintenance for a device already in maintenance', async () => {
     const on = vi.fn();
     const off = vi.fn();
     serve([summary(1, { status: 'maintenance' })]);
@@ -761,7 +761,7 @@ describe('ported: row-menu maintenance mode (#4936)', () => {
     openRowMenu(1);
     expect(screen.queryByTestId(`${LIST}-action-maintenance-on-${rid(1)}`)).toBeNull();
     const item = rowItem('maintenance-off', 1);
-    expect(item).toHaveTextContent('Disable maintenance');
+    expect(item).toHaveTextContent('End maintenance');
     fireEvent.click(item);
     await waitFor(() => expect(off).toHaveBeenCalledTimes(1));
     expect(on).not.toHaveBeenCalled();

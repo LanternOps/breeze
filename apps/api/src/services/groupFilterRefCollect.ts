@@ -1,6 +1,7 @@
 /**
- * Pure helpers over a stored group filter, with no imports, so the per-device
- * group evaluator (deviceMembershipDiff.ts) can use them without loading the
+ * Pure helpers over a stored group filter and the reference graph, with no
+ * imports, so the per-device group evaluator (deviceMembershipDiff.ts,
+ * deviceMembershipReferences.ts) can use them without loading the
  * database-backed checks in groupFilterRefs.ts.
  */
 
@@ -36,4 +37,20 @@ export function collectGroupRefs(filter: unknown, out: Set<string> = new Set()):
     for (const v of vals) if (typeof v === 'string') out.add(groupRefKey(v));
   }
   return out;
+}
+
+/** Most referencing groups one save re-evaluates; a save with more is refused. */
+export const MAX_DEPENDENT_GROUP_WALK = 50;
+
+/** Each group to the groups whose rule references it directly: `graph` reversed. */
+export function referencingGroups(graph: ReadonlyMap<string, ReadonlySet<string>>): Map<string, string[]> {
+  const referencedBy = new Map<string, string[]>();
+  for (const [id, refs] of graph) {
+    for (const ref of refs) {
+      const list = referencedBy.get(ref);
+      if (list) list.push(id);
+      else referencedBy.set(ref, [id]);
+    }
+  }
+  return referencedBy;
 }

@@ -530,6 +530,11 @@ const BINDINGS: readonly Binding[] = [
   { tool: 'manage_software_inventory', action: 'approve', routeFile: 'softwareInventory.ts', method: 'post', path: '/approve', toolOnly: { extra: [], reason: 'Refuses to adopt a same-named default configuration policy that carries other settings (quorum QW7).' } },
   { tool: 'manage_software_inventory', action: 'deny', routeFile: 'softwareInventory.ts', method: 'post', path: '/deny', toolOnly: { extra: [], reason: 'Refuses to adopt a same-named default configuration policy that carries other settings (quorum QW7).' } },
   { tool: 'manage_software_inventory', action: 'clear', routeFile: 'softwareInventory.ts', method: 'post', path: '/clear' },
+  // #8959 W7: the removal twins of routes/softwareInventoryRemoval.ts. remove's keepRemoving devices.write is input
+  // conditional (aiGuardrails.softwareRemoval.test.ts pins it), as the route checks it inline.
+  { tool: 'manage_software_inventory', action: 'remove_preview', routeFile: 'softwareInventoryRemoval.ts', method: 'post', path: '/remove/preview' },
+  { tool: 'manage_software_inventory', action: 'remove', routeFile: 'softwareInventoryRemoval.ts', method: 'post', path: '/remove' },
+  { tool: 'manage_software_inventory', action: 'stop_removal', routeFile: 'softwareInventoryRemoval.ts', method: 'post', path: '/removals/stop' },
   { tool: 'manage_fleet_findings', action: 'acknowledge', routeFile: 'fleetFindings.ts', method: 'patch', path: '/:id' },
   { tool: 'manage_fleet_findings', action: 'dismiss', routeFile: 'fleetFindings.ts', method: 'patch', path: '/:id' },
   { tool: 'manage_fleet_findings', action: 'reopen', routeFile: 'fleetFindings.ts', method: 'patch', path: '/:id' },
@@ -923,6 +928,8 @@ const BINDINGS: readonly Binding[] = [
   { tool: 'manage_notification_channels', action: 'delete', routeFile: 'alerts/channels.ts', method: 'delete', path: '/channels/:id' },
   { tool: 'manage_notification_channels', action: 'test', routeFile: 'alerts/channels.ts', method: 'post', path: '/channels/:id/test' },
   // Read-only tools: each requires the same permission as its route.
+  { tool: 'query_backups', action: 'list_seed_series', routeFile: 'backup/seedSeries.ts', method: 'get', path: '/seed-series' },
+  { tool: 'query_backups', action: 'list_seed_outstanding', routeFile: 'backup/seedSeries.ts', method: 'get', path: '/seed-series/:id/outstanding' },
   { tool: 'query_backups', action: 'list_configs', routeFile: 'backup/configs.ts', method: 'get', path: '/configs' },
   { tool: 'query_backups', action: 'list_jobs', routeFile: 'backup/jobs.ts', method: 'get', path: '/jobs' },
   { tool: 'query_backups', action: 'list_policies', routeFile: 'configurationPolicies/crud.ts', method: 'get', path: '/' },

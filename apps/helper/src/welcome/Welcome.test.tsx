@@ -89,6 +89,14 @@ describe('Welcome', () => {
     expect(screen.getByText('Messages from Northwind IT')).toBeInTheDocument();
   });
 
+  it('uses the configured display name consistently on Welcome', () => {
+    act(() => setUiContext({ locale: 'en', branding: { displayName: 'Contoso Support' } }));
+    render(wrap(<Welcome onDone={() => {}} />, { ...CAPS, requests: 'on' }));
+    expect(screen.getByText('Contoso Support looks after this computer. This app is how you reach them.')).toBeInTheDocument();
+    expect(screen.getByText('Messages from Contoso Support')).toBeInTheDocument();
+    expect(screen.getByText('When Contoso Support needs to tell you something, such as a restart, it appears here with their name on it.')).toBeInTheDocument();
+  });
+
   it.each([
     [{ username: 'dlopez', realName: 'Dana Lopez' }, 'Welcome, Dana.'],
     [{ username: 'dlopez', realName: null }, 'Welcome, dlopez.'],
@@ -145,6 +153,8 @@ describe('TrayHint', () => {
     });
     expect(shown.map((s) => s.os)).toEqual(['windows', 'macos', 'linux']);
     expect(new Set(shown.map((s) => s.html)).size).toBe(3);
+    render(<TrayHint os="windows" />);
+    expect(screen.getByText(/Click \^ next to the clock.*drag it onto the taskbar/i)).toBeInTheDocument();
     render(<TrayHint os="macos" />);
     expect(screen.getByText(/menu bar/)).toBeInTheDocument();
   });

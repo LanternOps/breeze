@@ -279,7 +279,13 @@ export default function IncidentsPage() {
                                 {t('longTail.incidents.IncidentsPage.viewInSource', { source: sourceLabel(row.source) })}
                               </a>
                             ) : (
-                              <span className="text-xs text-muted-foreground">{t('longTail.incidents.IncidentsPage.promoteFromEdr')}</span>
+                              <a
+                                href="/security/edr"
+                                className="text-xs text-primary hover:underline"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                {t('longTail.incidents.IncidentsPage.promoteFromEdr')}
+                              </a>
                             )}
                           </div>
                         )}

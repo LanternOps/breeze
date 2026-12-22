@@ -6,11 +6,11 @@
 
 import { Hono } from 'hono';
 import { routePath as honoRoutePath } from 'hono/route';
-import { avg, and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { Counter, Gauge, Histogram } from 'prom-client';
 
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
-import { deviceMetrics, devices, metricRollups, recoveryReadiness as recoveryReadinessTable, remoteSessions } from '../db/schema';
+import { devices, recoveryReadiness as recoveryReadinessTable, remoteSessions } from '../db/schema';
 import { authMiddleware, requirePermission, requireScope } from '../middleware/auth';
 import { getTrustedClientIpOrUndefined } from '../services/clientIp';
 import { metricsRegistry } from '../services/metricsRegistry';
@@ -38,6 +38,7 @@ import {
   recordBackupVerificationSkip,
   recordRestoreTimeout,
   setLowReadinessDevices,
+  recordBackupGcUnitMetric,
   setBackupMetricsRecorder,
 } from '../services/backupMetrics';
 import {
@@ -73,6 +74,13 @@ import { envFloat } from '../utils/envFloat';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 import { admissionRouteLabelOf } from '../services/safeRequestLabel';
 import { resolveAnalyticsDateWindow, resolveAnalyticsOrgScope } from './analyticsQueryScope';
+import {
+  dailyRollupAverages,
+  openEndedTo,
+  rawDailyCpuRam,
+  scopeOrgIds,
+  type TenantScope,
+} from '../services/metricsStore';
 export {
   recordBackupCommandTimeout,
   recordBackupDispatchFailure,
@@ -1322,6 +1330,7 @@ function bindMetricsRecorders(): void {
   });
 
   setBackupMetricsRecorder({
+    onGcUnit: recordBackupGcUnitMetric,
     onDispatchFailure: recordBackupDispatchFailureMetric,
     onVerificationSkip: recordBackupVerificationSkipMetric,
     onRestoreTimeout: recordRestoreTimeoutMetric,
@@ -1785,7 +1794,6 @@ metricsRoutes.get('/trends', authMiddleware, requireScope('organization', 'partn
   if (!orgScope.ok) {
     return c.json({ error: orgScope.error }, orgScope.status);
   }
-  const orgCondition = orgScope.orgCondition(devices.orgId);
   // Custom range (`startDate`/`endDate`) wins over the `range` preset (#9649).
   const dateWindow = resolveAnalyticsDateWindow(
     { range: c.req.query('range'), startDate: c.req.query('startDate'), endDate: c.req.query('endDate') },
@@ -1797,27 +1805,12 @@ metricsRoutes.get('/trends', authMiddleware, requireScope('organization', 'partn
   const { since, until } = dateWindow;
 
   try {
-    const rollupOrgCondition = orgScope.orgCondition(metricRollups.orgId);
-    const rollupCondition = and(
-      eq(metricRollups.sourceTable, 'device_metrics'),
-      eq(metricRollups.bucketSeconds, 86400),
-      inArray(metricRollups.metricName, ['cpu_percent', 'ram_percent']),
-      gte(metricRollups.bucketStart, since),
-      ...(until ? [lt(metricRollups.bucketStart, until)] : []),
-      sql`${metricRollups.sampleCount} > 0`,
-      sql`${metricRollups.avgValue} IS NOT NULL`,
-      ...(rollupOrgCondition ? [rollupOrgCondition] : [])
-    );
-    const rollupRows = await db
-      .select({
-        bucket: metricRollups.bucketStart,
-        metricName: metricRollups.metricName,
-        value: sql<number>`sum(${metricRollups.avgValue} * ${metricRollups.sampleCount}) / nullif(sum(${metricRollups.sampleCount}), 0)`
-      })
-      .from(metricRollups)
-      .where(rollupCondition)
-      .groupBy(metricRollups.bucketStart, metricRollups.metricName)
-      .orderBy(metricRollups.bucketStart);
+    // The selected org (`?orgId=`) only narrows the token's reach.
+    const orgIds = await scopeOrgIds(auth, orgScope.orgId);
+    if (orgIds.length === 0) return c.json([]);
+    const scope: TenantScope = { orgIds };
+    const window = { from: since, to: until ?? openEndedTo() };
+    const rollupRows = await dailyRollupAverages(scope, window, ['cpu_percent', 'ram_percent']);
 
     if (rollupRows.length > 0) {
       const byBucket = new Map<string, { timestamp: string; cpu: number; memory: number }>();
@@ -1834,22 +1827,7 @@ metricsRoutes.get('/trends', authMiddleware, requireScope('organization', 'partn
       return c.json(Array.from(byBucket.values()));
     }
 
-    const trendsCondition = and(
-      gte(deviceMetrics.timestamp, since),
-      ...(until ? [lt(deviceMetrics.timestamp, until)] : []),
-      ...(orgCondition ? [orgCondition] : [])
-    );
-    const rows = await db
-      .select({
-        bucket: sql<string>`date_trunc('day', ${deviceMetrics.timestamp})`.as('bucket'),
-        cpu: avg(deviceMetrics.cpuPercent).as('cpu'),
-        memory: avg(deviceMetrics.ramPercent).as('memory')
-      })
-      .from(deviceMetrics)
-      .innerJoin(devices, eq(deviceMetrics.deviceId, devices.id))
-      .where(trendsCondition)
-      .groupBy(sql`date_trunc('day', ${deviceMetrics.timestamp})`)
-      .orderBy(sql`date_trunc('day', ${deviceMetrics.timestamp})`);
+    const rows = await rawDailyCpuRam(scope, window);
 
     if (rows.length > 0) {
       return c.json(

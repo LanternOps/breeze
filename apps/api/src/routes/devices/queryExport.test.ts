@@ -387,7 +387,7 @@ describe('POST /devices/query/export', () => {
     const [header, ...rows] = (await res.text()).split('\n');
     expect(header).toBe('"Device","Last Seen","Enrolled","CPU %","RAM %","Headless"');
     expect(rows).toEqual([
-      '"host-1","2026-12-01T10:00:00.000Z","","12.5","0","Yes"',
+      '"host-1","2026-12-01T10:00:00.000Z","","12.5","","Yes"',
       '"host-2","2026-12-01T10:00:00.000Z","2026-01-02T03:04:05.000Z","","","No"',
     ]);
   });
@@ -477,5 +477,11 @@ describe('POST /devices/query/export', () => {
     read.impl = async () => { throw new Error('connection lost'); };
     const res = await post({ query: QUERY, columns: ['hostname'] });
     expect(res.status).toBe(500);
+  });
+
+  it('a scalar operand for in is 400 at its value, before any read', async () => {
+    const res = await post({ query: { ...QUERY, filter: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'in', value: 'x' }] } }, columns: ['hostname'] });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: 'INVALID_LIST_QUERY', details: { path: ['filter', 'conditions', 0, 'value'] } });
   });
 });

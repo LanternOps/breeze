@@ -3,22 +3,19 @@ import { test, expect } from '../fixtures';
 import { clearRefreshState } from '../test-helpers';
 import { DevicesPage } from '../pages/DevicesPage';
 import {
-  DEVICE_LIST_PREVIEW_KEY,
-  PARTNER_OF_TEMPLATE,
   TEMPLATE_AGENT_ID,
   hashParams,
   pinTemplateOrg,
-  removePreviewIfUnused,
   sql,
-  waitForPreviewList,
+  waitForDevicesList,
 } from '../helpers/devicesListPreview';
 
-// Devices list (#13852 W2c / #13860), preview `device_list_v2` on: filter, sort, page, "select all
+// Devices list (#13852 W2c / #13860; the new list is the default since W3a4): filter, sort, page, "select all
 // matching" and its 500-device cap on "Run script", and a reload that keeps the view. State lives in
 // window.location.hash (q, filters, sort, page, size). data-testid selectors only.
 //
 // The seed is 520 offline agent devices in one org (more than the 500 a script run takes) written
-// straight to Postgres, plus the preview row (see helpers/devicesListPreview.ts). Every row carries
+// straight to Postgres (see helpers/devicesListPreview.ts). Every row carries
 // the hostname prefix below, which the specs search for so the shared seed's other devices stay out.
 
 const SEED_PREFIX = 'e2e-list-';
@@ -28,9 +25,6 @@ const pad = (n: number) => String(n).padStart(4, '0');
 
 function seed(): void {
   sql(`
-    INSERT INTO partner_feature_previews (partner_id, feature_key, reason)
-    SELECT (${PARTNER_OF_TEMPLATE}), '${DEVICE_LIST_PREVIEW_KEY}', 'e2e: devices list spec'
-    ON CONFLICT (partner_id, feature_key) DO NOTHING;
     INSERT INTO devices (id, org_id, site_id, agent_id, hostname, os_type, os_version, architecture, agent_version, status)
     SELECT gen_random_uuid(), t.org_id, t.site_id, '${SEED_PREFIX}' || lpad(n::text, 4, '0'),
       '${SEED_PREFIX}' || lpad(n::text, 4, '0'), 'linux', 'test', 'amd64', '0.117.0', 'offline'
@@ -42,7 +36,6 @@ function seed(): void {
 
 function cleanup(): void {
   sql(`DELETE FROM devices WHERE agent_id LIKE '${SEED_PREFIX}%';`);
-  removePreviewIfUnused();
 }
 
 /** Opens /devices with `hash` and waits for the new list's table. */
@@ -57,7 +50,7 @@ const SEEDED = `#q=${SEED_PREFIX}&size=10`;
 
 test.describe.configure({ mode: 'serial' });
 
-test.describe('Devices list (preview device_list_v2)', () => {
+test.describe('Devices list (new list, default)', () => {
   test.beforeAll(() => {
     seed();
   });
@@ -70,10 +63,8 @@ test.describe('Devices list (preview device_list_v2)', () => {
     await pinTemplateOrg(page);
   });
 
-  test('the preview list mounts and search narrows it to the seeded rows', async ({ authedPage: page }) => {
-    // The API caches a partner's grants for 60 s; reload until the new list mounts.
-    test.setTimeout(150_000);
-    await waitForPreviewList(page);
+  test('the new list mounts by default and search narrows it to the seeded rows', async ({ authedPage: page }) => {
+    await waitForDevicesList(page);
     const devices = new DevicesPage(page);
     await expect(page.getByTestId('device-list-table-card')).toHaveCount(0);
 

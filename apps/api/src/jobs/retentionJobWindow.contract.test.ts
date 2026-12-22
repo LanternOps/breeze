@@ -290,6 +290,7 @@ const AGE_DELETERS: Record<string, string> = {
 
 /** Files the age-deletion heuristic matches that do not delete by age, each with its reason. */
 const NOT_AGE_DELETION: Record<string, string> = {
+  'agentCommandRelayWorker.ts': 'Set.delete on the in-memory set of sends waiting for a follow-up, and a Date.now() queue-age metric; deletes no rows',
   'retentionBatch.ts': 'the shared batch helpers; no window of its own',
   'retentionTarget.ts': 'the shared target runner; windows come from each target',
   'discoveryWorker.ts': 'replaces topology rows for one scan, not by age',

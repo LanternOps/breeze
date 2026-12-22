@@ -482,6 +482,126 @@ describe('oemUpdates reboot sweep against real Postgres', () => {
     expect(await reboots()).toHaveLength(2);
   });
 
+  // #14713: a Dell that restarted by itself and has just reconnected.
+  runDb('between a reconnect and its first heartbeat nothing is queued or cleared; the heartbeats then clear it', async () => {
+    const { orgA, siteA } = await fanoutFixture();
+    const device = await seedDevice(orgA.id, siteA.id);
+    const MINUTE = 60_000;
+    const now = Date.now();
+    const dispatched = await dispatchOemUpdateRun({
+      deviceId: device,
+      expectedOrgId: orgA.id,
+      trigger: 'scheduled',
+      requestedCategories: ['driver'],
+      blockedUpdateIds: [],
+      rebootControlled: true,
+      notAfter: new Date(now + 60 * MINUTE),
+      occurrenceKey: '2027-01',
+      actorUserId: null,
+    });
+    if (!dispatched.ok) throw new Error(`dispatch refused: ${dispatched.refusal}`);
+    // The run went out 40 minutes ago, and the device restarted 10 minutes ago.
+    const startedAt = new Date(now - 40 * MINUTE);
+    const restartedAt = now - 10 * MINUTE;
+    await getTestDb().update(deviceCommands)
+      .set({ status: 'sent', createdAt: sql`${startedAt.toISOString()}::timestamptz + interval '500 microseconds'`, executedAt: startedAt })
+      .where(eq(deviceCommands.id, dispatched.commandId));
+    const seen = async (lastSeenAt: number, uptimeSeconds: number, heartbeatAt: number) => {
+      await getTestDb().update(devices).set({
+        lastSeenAt: new Date(lastSeenAt),
+        uptimeSeconds,
+        batteryStatus: { present: false, reportedAt: new Date(heartbeatAt + 40).toISOString() },
+      }).where(eq(devices.id, device));
+    };
+    const reboots = async () => (await withSystemDbAccessContext(() => db
+      .select({ id: deviceCommands.id })
+      .from(deviceCommands)
+      .where(and(eq(deviceCommands.deviceId, device), eq(deviceCommands.type, 'schedule_reboot'))))).length;
+
+    const statusOf = async (deviceId: string) => {
+      const [row] = await withSystemDbAccessContext(() => db
+        .select({ rebootRequired: deviceOemUpdateStatus.rebootRequired, rebootPendingSince: deviceOemUpdateStatus.rebootPendingSince })
+        .from(deviceOemUpdateStatus)
+        .where(eq(deviceOemUpdateStatus.deviceId, deviceId)));
+      return row!;
+    };
+
+    // The socket is back; the uptime is still the one from before the restart.
+    await seen(now - 5_000, 30 * 24 * 60 * 60, now - 12 * MINUTE);
+    await applyOemUpdateResult({
+      commandId: dispatched.commandId,
+      deviceId: device,
+      result: {
+        lane: 'dell', outcome: 'success_reboot_required', toolVersion: '5.7.2', rawExitCode: 1, errorCode: null,
+        rebootRequired: true, shutdownRequired: false, items: [], skippedCategories: [], takeover: 'not_attempted',
+      },
+    });
+    const owed = await statusOf(device);
+    expect(owed.rebootRequired).toBe(true);
+    // The run's own time, not the result's: the restart came between them.
+    expect(owed.rebootPendingSince!.getTime()).toBeLessThan(restartedAt);
+    await runOemRebootSweep(new Date());
+    await runOemRebootSweep(new Date());
+    expect(await reboots()).toBe(0);
+    expect((await statusOf(device)).rebootPendingSince).toEqual(owed.rebootPendingSince);
+
+    // Its heartbeats arrive, and two ticks agree on the boot.
+    await seen(now, Math.floor((now - restartedAt) / 1000), now);
+    await runOemRebootSweep(new Date());
+    await runOemRebootSweep(new Date());
+    expect(await reboots()).toBe(0);
+    expect(await statusOf(device)).toMatchObject({ rebootRequired: false, rebootPendingSince: null });
+  });
+
+  runDb('a device that reconnected without restarting still gets its restart, once a heartbeat says so', async () => {
+    const { orgA, siteA } = await fanoutFixture();
+    const device = await seedDevice(orgA.id, siteA.id);
+    const now = Date.now();
+    const MONTH = 30 * 24 * 60 * 60;
+    const dispatched = await dispatchOemUpdateRun({
+      deviceId: device,
+      expectedOrgId: orgA.id,
+      trigger: 'scheduled',
+      requestedCategories: ['driver'],
+      blockedUpdateIds: [],
+      rebootControlled: true,
+      notAfter: new Date(now + 60 * 60_000),
+      occurrenceKey: '2027-01',
+      actorUserId: null,
+    });
+    if (!dispatched.ok) throw new Error(`dispatch refused: ${dispatched.refusal}`);
+    // The clock at the run's start still has to find this run as the one that owes the restart.
+    const startedAt = new Date(now - 40 * 60_000);
+    await getTestDb().update(deviceCommands)
+      .set({ status: 'sent', createdAt: sql`${startedAt.toISOString()}::timestamptz + interval '500 microseconds'`, executedAt: startedAt })
+      .where(eq(deviceCommands.id, dispatched.commandId));
+    const beat = (lastSeenAt: number, heartbeatAt: number) => getTestDb().update(devices).set({
+      lastSeenAt: new Date(lastSeenAt),
+      uptimeSeconds: MONTH,
+      batteryStatus: { present: false, reportedAt: new Date(heartbeatAt + 40).toISOString() },
+    }).where(eq(devices.id, device));
+    const reboots = async () => (await withSystemDbAccessContext(() => db
+      .select({ id: deviceCommands.id })
+      .from(deviceCommands)
+      .where(and(eq(deviceCommands.deviceId, device), eq(deviceCommands.type, 'schedule_reboot'))))).length;
+
+    await beat(now - 5_000, now - 12 * 60_000);
+    await applyOemUpdateResult({
+      commandId: dispatched.commandId,
+      deviceId: device,
+      result: {
+        lane: 'dell', outcome: 'success_reboot_required', toolVersion: '5.7.2', rawExitCode: 1, errorCode: null,
+        rebootRequired: true, shutdownRequired: false, items: [], skippedCategories: [], takeover: 'not_attempted',
+      },
+    });
+    await getTestDb().update(deviceCommands).set({ status: 'completed' }).where(eq(deviceCommands.id, dispatched.commandId));
+    await runOemRebootSweep(new Date());
+    expect(await reboots()).toBe(0);
+    await beat(now, now);
+    await runOemRebootSweep(new Date());
+    expect(await reboots()).toBe(1);
+  });
+
   runDb('a boot since the reboot was owed clears it', async () => {
     const { orgA, siteA } = await fanoutFixture();
     const device = await seedDevice(orgA.id, siteA.id);

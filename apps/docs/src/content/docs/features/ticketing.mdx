@@ -60,10 +60,16 @@ The workbench shows everything you need to resolve a ticket without leaving the 
 - **Assignee** -- assign or unassign the ticket. Press `a` to grab the selected ticket for yourself.
 - **Subject and description** -- click the subject to rename the ticket in place; the description has an **Edit** (or **Add description**) control. Changes save instantly and are recorded in the ticket's activity.
 - **Category, due date, and tags** -- set the category from a dropdown (including **No category**), pick or clear a due date, and add or remove tags directly on the ticket. Every change is logged in the activity feed.
-- **Requester** -- select or change who the ticket is for, so a ticket that came in under the wrong contact (or with none) can be corrected without recreating it.
+- **Requester** -- select or change who the ticket is for, so a ticket that came in under the wrong contact (or with none) can be corrected without recreating it. See [Choosing the requester](#choosing-the-requester).
 - **Properties rail** -- requester, source, created date, due date, the reason a ticket is waiting, the resolution note, a **linked device** that links straight to the device's page (use **Link device** to attach one to an existing ticket, or **Change device** to swap it, v0.124.0+), and any **linked alerts** with one-click navigation to the alert itself.
 
 Click the expand icon (or press `Enter`) to open the ticket as a full page when you need more room.
+
+### Choosing the requester
+
+The requester list on **Create ticket** and in the ticket's requester editor offers the organization's portal users and, under **Organization contacts**, up to 100 of the organization's [contacts](/reference/organizations-and-sites/#contacts) (v0.133.0). For someone not in the list, type their name and email.
+
+To keep a typed-in requester for next time, tick **Save requester as an organization contact** before saving (v0.133.0). It is off by default and needs an email address. Saving creates a contact for that person, or links the ticket to the existing contact when exactly one contact in the organization has that email. No portal account or invitation is created. If the matched contact already has a portal login, that login can see the ticket. When the email matches more than one contact, or a contact you can't access, the ticket is saved without a linked contact and Breeze tells you so; select the right contact from the list instead.
 
 ### Related tickets
 
@@ -292,7 +298,7 @@ You can act on up to 100 tickets at once. Resolving is intentionally excluded fr
 Tickets enter the queue in several ways:
 
 - **Through Breeze Assist.** A person can send a request from their computer, or a technician can [start one from the device menu](#start-chat-and-keep-a-reply-open).
-- **By a technician.** Click **Create ticket** on the Tickets page, pick the organization, enter a subject and description, and optionally attach a device, category, and priority.
+- **By a technician.** Click **Create ticket** on the Tickets page, pick the organization, enter a subject and description, and optionally attach a device, category, priority, and [requester](#choosing-the-requester). When **Start chat** finds that nobody has used Breeze Assist on a device in the last 30 days, its **Create ticket** link opens the form with that device's organization and the device already filled in (v0.133.0).
 - **From an alert.** Open any alert and click its **Create ticket** button. The ticket is pre-filled from the alert and linked to it, so the alert shows up in the ticket's properties rail.
 - **From the customer portal.** End-users submit tickets through their [Customer Portal](/features/portal/), and those tickets land directly in the queue for triage.
 - **By email.** Customers email your inbound address and their message becomes a ticket -- see [Email-to-Ticket](#email-to-ticket) below.

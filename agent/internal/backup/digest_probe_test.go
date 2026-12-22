@@ -2,6 +2,7 @@ package backup
 
 import (
 	"context"
+	"os"
 	"testing"
 	"time"
 
@@ -49,8 +50,18 @@ func (p *digestIssuer) CheckDigests(_ context.Context, keys []string, expected f
 	return out, nil
 }
 
+func digestTestRoot(t *testing.T) *os.Root {
+	t.Helper()
+	root, err := openStateRoot(privateStreamStage(t, t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = root.Close() })
+	return root
+}
+
 func TestDigestProbeCache(t *testing.T) {
-	dir := t.TempDir()
+	dir := digestTestRoot(t)
 	now := time.Now()
 	p := &digestIssuer{fakeIssuer: newFakeIssuer(brokeredIssuedID), identity: "dest", single: "B"}
 	for _, tc := range []struct {
@@ -157,7 +168,7 @@ func TestDigestWindowDoesNotTransferTrustBetweenEntries(t *testing.T) {
 func (p *digestIssuer) DigestStorageIdentity() string { return p.identity }
 func (p *digestIssuer) CanHead() bool                 { return true }
 func TestDigestNoIdentityDoesNotShareProbe(t *testing.T) {
-	dir := t.TempDir()
+	dir := digestTestRoot(t)
 	for i, tier := range []string{"A", "B"} {
 		p := &digestIssuer{fakeIssuer: newFakeIssuer(brokeredIssuedID), single: tier}
 		if reason, err := prepareSeedDigests(t.Context(), p, dir, time.Now()); err != nil || reason != "" || p.probes != 1 {
@@ -173,7 +184,7 @@ func (p failingDigestProbe) ProbeDigests(context.Context) (string, string, error
 }
 
 func TestDigestProbeCacheSkipsErrors(t *testing.T) {
-	dir, now := t.TempDir(), time.Now()
+	dir, now := digestTestRoot(t), time.Now()
 	p := &digestIssuer{fakeIssuer: newFakeIssuer(brokeredIssuedID), identity: "dest", single: "B"}
 	if _, err := prepareSeedDigests(t.Context(), failingDigestProbe{p}, dir, now); err == nil {
 		t.Fatal("probe failure ignored")

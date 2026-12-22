@@ -689,6 +689,17 @@ describe('buildAuthorizationUrl re-auth params', () => {
     // turn a forced re-auth into an ordinary (cache-satisfiable) login.
     expect(url.searchParams.get('max_age')).toBe('0');
   });
+
+  it('requests the configured fresh-MFA assurance context and essential signed claims', () => {
+    const claims = { id_token: { acr: { essential: true, value: 'breeze-fresh-mfa' }, amr: { essential: true } } };
+    const url = new URL(buildAuthorizationUrl({
+      config: CONFIG, state: 's', nonce: 'n', redirectUri: 'https://app/cb',
+      prompt: 'login', maxAge: 0, acrValues: 'breeze-fresh-mfa', claims,
+    }));
+    expect(url.searchParams.get('acr_values')).toBe('breeze-fresh-mfa');
+    expect(JSON.parse(url.searchParams.get('claims')!)).toEqual(claims);
+    expect(url.searchParams.get('max_age')).toBe('0');
+  });
 });
 
 describe('assertFreshIdpAuthentication', () => {

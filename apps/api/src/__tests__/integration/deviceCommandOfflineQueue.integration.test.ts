@@ -1016,6 +1016,58 @@ describe('patch installs for offline devices — real PostgreSQL (#5128 W3)', ()
     expect(after?.status).toBe('running');
   });
 
+  // #14042 review. A device that starts after the 35-minute completion check
+  // already failed it (more devices than the worker concurrency) is refused
+  // the offline hand-off: no pending slot is left. The install it just wrote
+  // in the same transaction must not commit live, or the device installs on
+  // reconnect for a job that no longer tracks it.
+  it('a refused offline hand-off leaves no deliverable install behind', async () => {
+    const device = await makeDevice(env.organization.id, env.site.id, 'offline');
+    const patch = await makePatch(false);
+    const job = await makeJob(device.id);
+    await approveForDevice(device.id, patch.id);
+    // What the completion check leaves while another device is still queued:
+    // the pending device counted failed, devices_pending zeroed, job running.
+    await getTestDb()
+      .update(patchJobs)
+      .set({ devicesTotal: 2, devicesPending: 0, devicesFailed: 1, devicesQueued: 1 })
+      .where(eq(patchJobs.id, job.id));
+
+    const outcome = (await asSystem(() =>
+      patchExecutorTestOnly.processExecuteDevice({
+        type: 'execute-patch-job-device',
+        patchJobId: job.id,
+        deviceId: device.id,
+        orgId: env.organization.id,
+      }),
+    )) as { kind?: string; error?: string };
+
+    expect(outcome).toMatchObject({ kind: 'error', error: 'job_timed_out_device' });
+
+    const commands = await getTestDb()
+      .select()
+      .from(deviceCommands)
+      .where(and(eq(deviceCommands.deviceId, device.id), eq(deviceCommands.type, 'install_patches')));
+    expect(commands).toHaveLength(1);
+    expect(commands[0]?.status).toBe('cancelled');
+    expect(commands[0]?.completedAt).toBeInstanceOf(Date);
+
+    // Nothing for the device to claim when it reconnects.
+    await getTestDb().update(devices).set({ status: 'online' }).where(eq(devices.id, device.id));
+    const claimed = await claim(device.id);
+    expect(claimed.filter((c) => c.type === 'install_patches')).toHaveLength(0);
+
+    // The device stays as the check recorded it.
+    expect(await resultRows(job.id)).toHaveLength(0);
+    expect(await jobRow(job.id)).toMatchObject({
+      status: 'running',
+      devicesPending: 0,
+      devicesQueued: 1,
+      devicesFailed: 1,
+      devicesCompleted: 0,
+    });
+  });
+
   it("records an offline device as skipped when the policy says 'skip'", async () => {
     const device = await makeDevice(env.organization.id, env.site.id, 'offline');
     const patch = await makePatch(false);

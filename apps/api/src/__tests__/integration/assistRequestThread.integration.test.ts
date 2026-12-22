@@ -465,6 +465,20 @@ describe('Assist request thread and replies', () => {
       expect(await f.inHelper(() => readAssistRequest(f.device, other, id, '3'))).toBeNull();
     }
   });
+  it('#14083: a requester reply on an open ticket moves its updated time and nothing else', async () => {
+    const { replyToAssistRequest } = await import('../../services/assistRequests/reply');
+    const f = await activeRequest();
+    await getTestDb().execute(sql`UPDATE tickets SET updated_at = now() - interval '1 hour' WHERE id=${f.ticketId}`);
+    const ticket = async () => ((await getTestDb().execute(sql`SELECT updated_at::text AS at, status, first_response_at
+      FROM tickets WHERE id=${f.ticketId}`)) as unknown as Array<{ at: string; status: string; first_response_at: string | null }>)[0]!;
+    const before = await ticket();
+    const input = { body: 'Any update?', clientNonce: randomUUID(), attachmentIds: [] };
+    expect(await f.inHelper(() => replyToAssistRequest(f.device, f.principal, f.id, input))).toMatchObject({ status: 201 });
+    const after = await ticket();
+    expect(after.at > before.at).toBe(true);
+    expect({ status: after.status, first_response_at: after.first_response_at })
+      .toEqual({ status: before.status, first_response_at: before.first_response_at });
+  });
   it('commits one requester reply and its inbound signal, preserving first response and unread state on reopen', async () => {
     const { replyToAssistRequest } = await import('../../services/assistRequests/reply');
     const events = await import('../../services/ticketEvents');

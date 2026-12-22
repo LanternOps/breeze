@@ -100,10 +100,43 @@ export const deviceListQuerySchema = z
     includeDecommissioned: z.boolean().optional(),
     includeTotal: z.boolean().optional(),
     fields: z
-      .array(z.enum(['disks', 'warranty']))
+      .array(z.enum(['disks', 'warranty', 'customFields']))
       .refine((a) => new Set(a).size === a.length, { message: 'fields must be unique' })
       .optional(),
   })
   .strict();
 
 export type DeviceListQueryInput = z.infer<typeof deviceListQuerySchema>;
+
+/** The most counts one `POST /devices/query/counts` request reads. */
+export const MAX_LIST_COUNTS = 8;
+/** A count's key: a letter, then letters and digits. */
+export const LIST_COUNT_KEY_PATTERN = /^[a-zA-Z][a-zA-Z0-9]{0,31}$/;
+
+/**
+ * `POST /devices/query/counts` (feature #13852): the list's query and the
+ * counts to read over it. Each count's filter is bounded as the list's own
+ * (`checkListFilterBounds`) and ANDed beside it, never nested in it.
+ *
+ * `query` is the list's whole query and is validated as the list validates it,
+ * but its `page`, `pageSize`, `sort`, `fields` and `includeTotal` do not change
+ * any count. A counts request and a list request are separate reads: a page
+ * read beside it may see a different moment.
+ *
+ * The API adds what one statement of every count needs: each count with the
+ * query's filter must itself be a filter the list takes, and the query's
+ * filter and every count's together hold at most 64 conditions and 2,000
+ * operand values (`services/deviceListQuery/counts.ts`).
+ */
+export const deviceListCountsSchema = z
+  .object({
+    query: deviceListQuerySchema,
+    counts: z
+      .array(z.object({ key: z.string().regex(LIST_COUNT_KEY_PATTERN, 'A count key is a letter, then letters and digits'), filter: filterField.optional() }).strict())
+      .min(1)
+      .max(MAX_LIST_COUNTS)
+      .refine((counts) => new Set(counts.map((count) => count.key)).size === counts.length, { message: 'Count keys must be unique' }),
+  })
+  .strict();
+
+export type DeviceListCountsInput = z.infer<typeof deviceListCountsSchema>;

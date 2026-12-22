@@ -4,7 +4,7 @@ import { byoEgressAllowances } from './byoEndpointPolicy';
 import { gatewayHeadersTimeoutMs, headersTimeoutMessage } from './deadlines';
 import { noteGatewayFailure } from './failureNotes';
 import {
-  GATEWAY_ERROR_TEXT_MAX,
+  GATEWAY_UPSTREAM_DETAIL_MAX,
   GATEWAY_IDLE_TIMEOUT_MS,
   GATEWAY_MAX_RESPONSE_BYTES,
   GATEWAY_TOTAL_TIMEOUT_MS,
@@ -298,5 +298,5 @@ export async function readUpstreamErrorText(res: Response, grant: GatewayGrantRe
   }
   // The cap stays far below the read window, so a secret cut in half at the end
   // of the window (and therefore not matched by the scrub) is never visible.
-  return scrubSecrets(text, [grant.credential.secret], Math.min(max, GATEWAY_ERROR_TEXT_MAX));
+  return scrubSecrets(text, [grant.credential.secret], Math.min(max, GATEWAY_UPSTREAM_DETAIL_MAX));
 }

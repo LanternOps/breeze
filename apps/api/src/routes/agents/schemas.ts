@@ -8,6 +8,18 @@ import { PG_UUID_REGEX } from '../../utils/uuid';
 import { normalizeSystemUuid } from '../../services/reinstallCandidates/systemUuid';
 import { BACKUP_SNAPSHOT_ID_MAX_LENGTH } from '../../db/schema/backupConstants';
 import { DEVICE_POLICY_STATE_ROW_LIMIT } from './policyStateLimits';
+import {
+  ONEDRIVE_DRIFT_ENTRIES_MAX,
+  ONEDRIVE_DRIFT_ENTRY_KEYS_MAX,
+  ONEDRIVE_DRIFT_KEY_MAX,
+  ONEDRIVE_DRIFT_VALUE_MAX,
+  ONEDRIVE_ENTITLED_LIBRARIES_MAX,
+  ONEDRIVE_KFM_FOLDER_NAME_MAX,
+  ONEDRIVE_KFM_FOLDERS_MAX,
+  ONEDRIVE_KFM_STATE_MAX,
+  ONEDRIVE_LIBRARY_STRING_MAX,
+  ONEDRIVE_MOUNTED_LIBRARIES_MAX,
+} from '../../db/schema/onedriveStateBounds';
 
 // ============================================
 // Enrollment
@@ -339,6 +351,8 @@ export const heartbeatSchema = z.object({
   // number / absent contract; an explicit null differs: it clears the stored
   // value instead of keeping it (hypervCheckpointProtocolColumnWrite).
   backupHypervCheckpointProtocolVersion: z.number().int().nullable().optional().catch(undefined),
+  backupSeedProtocolVersion: z.number().int().nullable().optional().catch(undefined),
+  backupManifestProtocolVersion: z.number().int().nullable().optional().catch(undefined),
   // partialRecord: zod 4's z.record with enum keys requires every key, and the
   // agent leaves out components that are not installed.
   rollbackComponentVersions: z.partialRecord(
@@ -479,19 +493,29 @@ export const heartbeatSchema = z.object({
   mainAgentLastRestartAt: z.string().datetime({ offset: true }).optional().catch(undefined),
   flapDetected: z.boolean().optional().catch(undefined),
   osType: z.string().optional().catch(undefined),
+  // Each list, map and string below is bounded (db/schema/onedriveStateBounds.ts, where
+  // the bounds and what shipped agents send are written down). A map or list over
+  // its bound, of another shape, or sent as null degrades alone (.nullable().catch(null))
+  // and is stored as JSON null (unknown; its stored count is NULL); an absent one
+  // takes its empty default. The rest of the state is stored.
   onedriveDeviceState: z.object({
     signedIn: z.boolean(),
-    oneDriveVersion: z.string().max(64).optional(),
+    oneDriveVersion: z.string().max(64).optional().catch(undefined),
     filesOnDemandOn: z.boolean(),
-    kfmFolderStates: z.record(z.string(), z.string()).default({}),
-    mountedLibraries: z.array(z.string().max(1024)).default([]),
-    entitledLibraries: z.array(z.string().max(1024)).default([]),
+    kfmFolderStates: z.record(z.string().max(ONEDRIVE_KFM_FOLDER_NAME_MAX), z.string().max(ONEDRIVE_KFM_STATE_MAX))
+      .refine((folders) => Object.keys(folders).length <= ONEDRIVE_KFM_FOLDERS_MAX)
+      .default({}).nullable().catch(null),
+    mountedLibraries: z.array(z.string().max(ONEDRIVE_LIBRARY_STRING_MAX)).max(ONEDRIVE_MOUNTED_LIBRARIES_MAX).default([]).nullable().catch(null),
+    entitledLibraries: z.array(z.string().max(ONEDRIVE_LIBRARY_STRING_MAX)).max(ONEDRIVE_ENTITLED_LIBRARIES_MAX).default([]).nullable().catch(null),
     // Cap mirrored by the agent (onedrivehelper_windows.go readDeviceState) —
     // lowering it silently degrades reports from already-shipped agents. The
     // field-level .catch([]) means a violating value (17+ UPNs, oversized
     // string, non-array) drops ONLY the UPNs, not the whole device-state block.
     signedInUpns: z.array(z.string().max(320)).max(16).default([]).catch([]),
-    driftEntries: z.array(z.record(z.string(), z.unknown())).default([]),
+    driftEntries: z.array(
+      z.record(z.string().max(ONEDRIVE_DRIFT_KEY_MAX), z.string().max(ONEDRIVE_DRIFT_VALUE_MAX))
+        .refine((entry) => Object.keys(entry).length <= ONEDRIVE_DRIFT_ENTRY_KEYS_MAX),
+    ).max(ONEDRIVE_DRIFT_ENTRIES_MAX).default([]).nullable().catch(null),
   }).optional().catch(undefined),
   // Wave 6 Task 4 (security remediation) — outbound-network-policy capability
   // handshake. Old agents omit this object entirely; a capable agent sends
@@ -621,6 +645,12 @@ export const heartbeatSchema = z.object({
     observedAt: z.string().datetime({ offset: true }),
     errorCode: z.string().min(1).max(128).regex(/^[a-z0-9_]+$/).optional().catch(undefined),
   }).optional().catch(undefined),
+  // #12321 — the agent's BitLocker restart events, at most 20 per beat. Each
+  // item is validated on its own by services/restartBitLockerEvents.ts, so a
+  // malformed event with a readable id is acknowledged with a rejection
+  // receipt instead of blocking the agent's queue. A malformed array drops
+  // this field alone; the agent resends.
+  restartBitLockerEvents: z.array(z.unknown()).max(20).optional().catch(undefined),
   // Migration-banner Task 2 — self-reported install edition + whether the
   // agent believes it needs to migrate hosted↔self-host. Since #4072 this is
   // NOT merely informational: a reported edition is the capability signal
@@ -1394,7 +1424,16 @@ export const submitPendingPatchesSchema = z.object({
 });
 
 export const submitInstalledPatchesSchema = z.object({
-  installed: z.array(installedPatchSchema).max(5000)
+  installed: z.array(installedPatchSchema).max(5000),
+  // A complete installed report (#14480): `full: true` together with
+  // `coveredSources` says this list is everything the device currently has
+  // installed from those sources, so installed rows of those sources that it
+  // no longer lists are marked 'missing'. Unlike the pending route there is no
+  // legacy sweep-all: without both fields (every agent before #14480, a failed
+  // or partial installed scan) nothing is swept. Non-strict for the same
+  // compatibility reason as submitPendingPatchesSchema.
+  full: z.boolean().optional(),
+  coveredSources: z.array(patchSourceSchema).max(10).optional()
 });
 
 export const submitPatchesSchema = z.object({

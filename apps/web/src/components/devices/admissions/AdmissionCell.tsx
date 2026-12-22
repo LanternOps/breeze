@@ -15,24 +15,28 @@ export function admissionStateLabel(t: TFunction, state: GroupAdmissionState): s
   }
 }
 
-export function AdmissionCell({ deviceId, entry }: { deviceId: string; entry: GroupAdmissionDevice | undefined }) {
+/** What the cell says about one device: its state, who decided and when, its enrollment and its id. */
+export function AdmissionCellContent({ deviceId, admission, enrolledAt }: {
+  deviceId: string;
+  admission: Pick<GroupAdmissionDevice['admission'], 'state' | 'decidedBy' | 'decidedAt'> | null;
+  enrolledAt: string | null;
+}) {
   const { t } = useTranslation('devices');
-  const decided = entry?.admission;
   return (
-    <td className="px-3 py-3 text-sm" data-testid={`admission-cell-${deviceId}`}>
-      {decided ? (
+    <>
+      {admission ? (
         <>
-          <div className="font-medium">{admissionStateLabel(t, decided.state)}</div>
-          {decided.decidedBy && (
+          <div className="font-medium">{admissionStateLabel(t, admission.state)}</div>
+          {admission.decidedBy && (
             <div className="text-xs text-muted-foreground">
-              {decided.decidedAt
-                ? t('admissions.review.decidedBy', { name: decided.decidedBy.name, when: formatDateTime(decided.decidedAt) })
-                : decided.decidedBy.name}
+              {admission.decidedAt
+                ? t('admissions.review.decidedBy', { name: admission.decidedBy.name, when: formatDateTime(admission.decidedAt) })
+                : admission.decidedBy.name}
             </div>
           )}
-          {entry?.enrolledAt && (
+          {enrolledAt && (
             <div className="text-xs text-muted-foreground">
-              {t('admissions.review.enrolled', { date: formatDateTime(entry.enrolledAt) })}
+              {t('admissions.review.enrolled', { date: formatDateTime(enrolledAt) })}
             </div>
           )}
         </>
@@ -40,6 +44,14 @@ export function AdmissionCell({ deviceId, entry }: { deviceId: string; entry: Gr
         <div className="text-muted-foreground">{'—'}</div>
       )}
       <div className="font-mono text-[11px] text-muted-foreground" title={deviceId}>{deviceId.slice(0, 8)}</div>
+    </>
+  );
+}
+
+export function AdmissionCell({ deviceId, entry }: { deviceId: string; entry: GroupAdmissionDevice | undefined }) {
+  return (
+    <td className="px-3 py-3 text-sm" data-testid={`admission-cell-${deviceId}`}>
+      <AdmissionCellContent deviceId={deviceId} admission={entry?.admission ?? null} enrolledAt={entry?.enrolledAt ?? null} />
     </td>
   );
 }

@@ -30,6 +30,7 @@ vi.mock('../../services/configurationPolicy', async (importOriginal) => {
     createConfigPolicy: createConfigPolicyMock,
     parentPolicyEnablesHpCmslCollection: vi.fn(async () => false),
     parentPolicyArmsOemUpdates: vi.fn(async () => false),
+    parentPolicyArmsPatchBitLocker: vi.fn(async () => false),
     parentPolicyRunsDeviceActingAutomation: parentPolicyRunsDeviceActingAutomationMock,
     // The security-agents and PAM doors run on the same create (crud.securityAgents.test.ts covers them).
     parentPolicyArmsSecurityAgents: vi.fn(async () => false),

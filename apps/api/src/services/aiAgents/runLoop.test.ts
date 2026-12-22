@@ -112,6 +112,7 @@ vi.mock('../../db', () => {
       const captured: { table: string; where?: SQL } = { table: tableName };
       dbMockState.selects.push(captured);
       const builder: Record<string, unknown> = {
+        innerJoin: vi.fn(() => builder),
         where: vi.fn((cond: SQL) => { captured.where = cond; return builder; }),
         orderBy: vi.fn(() => builder),
         limit: vi.fn(() => builder),
@@ -1381,6 +1382,62 @@ describe('executeAgentRun', () => {
     expect(outcome.proposedActions[0]!.intentId).toBeUndefined();
     expect(String(outcome.proposedActions[0]!.intentError)).toContain('no_eligible_approvers');
     expect(preVerdicts[0]!.error).toContain('no_eligible_approvers');
+  });
+
+  // #14490: a proposal is checked against the tool's full input schema before
+  // an approval is filed, as interactive chat does (#9854). A category-only
+  // disk_cleanup execute can never run, so it reaches no technician.
+  it('shadow: a proposal that fails the tool input schema files no approval and returns the refusal to the model', async () => {
+    seedRows({ effective: policy({ toolAllowlist: ['disk_cleanup'] }) });
+    scriptQuery({
+      toolCalls: [{
+        tool: 'disk_cleanup',
+        input: { action: 'execute', deviceId: DEVICE_ID, categories: ['trash'], maxCandidates: 20 },
+      }],
+      assistantText: 'Could not propose a cleanup.',
+    });
+
+    await executeAgentRun(RUN_ID);
+
+    expect(createActionIntent).not.toHaveBeenCalled();
+    expect(preVerdicts[0]!.allowed).toBe(false);
+    expect(preVerdicts[0]!.error).toContain('paths are required for execute action');
+
+    const final = finalTransition()!;
+    expect(final.to).toBe('completed');
+    expect(final.patch.intentIds).toEqual([]);
+    const outcome = final.patch.outcome as {
+      proposedActions: Array<Record<string, unknown>>;
+      deniedActions: Array<{ tool: string; reason: string }>;
+    };
+    expect(outcome.proposedActions).toEqual([]);
+    expect(outcome.deniedActions).toEqual([
+      expect.objectContaining({ tool: 'disk_cleanup', reason: expect.stringContaining('paths are required for execute action') }),
+    ]);
+    expect(publishEvent.mock.calls.map((c) => c[0])).not.toContain('ai.agent.run.awaiting_approval');
+  });
+
+  it('shadow: a disk_cleanup execute with explicit paths from a preview still files an approval', async () => {
+    seedRows({ effective: policy({ toolAllowlist: ['disk_cleanup'] }) });
+    const input = {
+      action: 'execute',
+      deviceId: DEVICE_ID,
+      cleanupRunId: '00000000-0000-4000-8000-0000000000d1',
+      paths: ['C:\\Users\\Public\\AppData\\Local\\Temp\\setup.log'],
+    };
+    scriptQuery({
+      toolCalls: [{ tool: 'disk_cleanup', input }],
+      assistantText: 'Proposed a cleanup of the previewed temp file.',
+    });
+
+    await executeAgentRun(RUN_ID);
+
+    expect(createActionIntent).toHaveBeenCalledTimes(1);
+    expect(createActionIntent.mock.calls[0]![1]).toMatchObject({ toolName: 'disk_cleanup', input, source: 'ai_agent' });
+    expect(preVerdicts[0]!.error).toMatch(/proposal/i);
+    const final = finalTransition()!;
+    expect(final.to).toBe('awaiting_approval');
+    expect(final.patch.intentIds).toEqual([INTENT_ID]);
   });
 
   it('deny verdict surfaces as a tool error the model can read, and the run still completes', async () => {
@@ -2791,7 +2848,7 @@ describe('executeAgentRun', () => {
           dueDate: null,
         },
         ticketComments: [
-          { authorType: 'portal', content: 'Still <b>broken</b> after reboot.', createdAt: '2026-08-27T12:00:00Z' },
+          { authorRole: 'requester', content: 'Still <b>broken</b> after reboot.', createdAt: '2026-08-27T12:00:00Z' },
         ],
       });
 
@@ -2835,7 +2892,7 @@ describe('executeAgentRun', () => {
           customFields: { secretNote: 'internal-only-value' },
         },
         ticketComments: [
-          { authorType: 'portal', authorName: 'Jane Doe', content: 'Still broken after reboot.', createdAt: '2026-08-27T12:00:00Z' },
+          { authorRole: 'requester', authorName: 'Jane Doe', content: 'Still broken after reboot.', createdAt: '2026-08-27T12:00:00Z' },
         ],
       });
 
@@ -2854,7 +2911,7 @@ describe('executeAgentRun', () => {
         alertId: null,
         ticketId: TICKET_ID,
         ticketComments: [
-          { authorType: 'portal', content: 'Still broken.', createdAt: '2026-08-27T12:00:00Z' },
+          { authorRole: 'requester', content: 'Still broken.', createdAt: '2026-08-27T12:00:00Z' },
         ],
       });
 
@@ -2894,6 +2951,10 @@ describe('executeAgentRun', () => {
       // the column-presence checks above only.
       expect(commentParams).toContain(true);
       expect(commentParams).toContain('user');
+      // #14028: the comment read joins the parent ticket for the shared
+      // author-role projection; that join is pinned to this run's org too.
+      expect(commentWhere).toContain('"org_id"');
+      expect(commentParams).toContain(ORG_ID);
     });
 
     it('a non-ticket run carries no ticket section at all', async () => {

@@ -1,3 +1,4 @@
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActionError } from '../../lib/runAction';
@@ -145,7 +146,7 @@ export function useSecondFactorStepUp(): {
    */
   const reveal = useCallback((node: HTMLDivElement | null) => {
     if (!node) return;
-    node.scrollIntoView?.({ block: 'center' });
+    scrollWithinNearest(node, { block: 'center' });
     node.focus({ preventScroll: true });
   }, []);
 

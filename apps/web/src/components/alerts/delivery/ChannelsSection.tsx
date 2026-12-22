@@ -150,7 +150,9 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
       templates.alert_resolved = values.templateResolved.trim();
     }
 
-    return { ...base, config, ...(Object.keys(templates).length > 0 ? { templates } : {}) };
+    // Always sent, even when empty, so clearing both fields clears the stored
+    // templates (#14411).
+    return { ...base, config, templates };
   };
 
   const transformChannelToForm = (channel: NotificationChannel): Partial<NotificationChannelFormValues> => {

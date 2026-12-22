@@ -99,19 +99,8 @@ vi.mock('../db/schema', async () => {
     providerConfig: 'backup_configs.provider_config',
     name: 'backup_configs.name',
   },
-  backupJobs: {
-    id: 'backup_jobs.id',
-    orgId: 'backup_jobs.org_id',
-    deviceId: 'backup_jobs.device_id',
-    configId: 'backup_jobs.config_id',
-    status: 'backup_jobs.status',
-    type: 'backup_jobs.type',
-    createdAt: 'backup_jobs.created_at',
-    startedAt: 'backup_jobs.started_at',
-    completedAt: 'backup_jobs.completed_at',
-    totalSize: 'backup_jobs.total_size',
-    errorCount: 'backup_jobs.error_count',
-  },
+  // The real table: the job column list is built with getTableColumns.
+  backupJobs: actual.backupJobs,
   backupSnapshots: {
     id: 'backup_snapshots.id',
     orgId: 'backup_snapshots.org_id',

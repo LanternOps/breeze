@@ -4,46 +4,42 @@ import { createPortal } from "react-dom";
 import { useMenuKeyboard } from "../billing/shared/menuKeyboard";
 import { usePermissions } from "../../lib/permissions";
 import {
-  MessageSquarePlus,
-  Play,
   RotateCcw,
   RotateCw,
   RefreshCw,
   Monitor,
-  Pencil,
   Power,
-  Shield,
   MoreHorizontal,
   Wrench,
-  Trash2,
   XCircle,
-  Package,
   Beer,
-  MapPin,
-  Zap,
   ChevronDown,
   ArrowRightLeft,
   PackageCheck,
 } from "lucide-react";
-import type { Device, DeviceStatus } from "./DeviceList";
+import type { Device, DeviceStatus } from "./deviceTypes";
 import ConnectDesktopButton from "../remote/ConnectDesktopButton";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import RemoveDeviceDialog from "./RemoveDeviceDialog";
 import { useIsolationMenu } from "./networkIsolation/useIsolationMenu";
 import ForceRebootDialog from "./ForceRebootDialog";
+import RestartBitLockerChoiceBox from "./RestartBitLockerChoiceBox";
+import { isRestartAction, isWindowsOs, restartBitLockerAnswer } from "./restartBitLockerChoice";
+import type { RestartBitLockerOptions } from "../../services/deviceActions";
 import RunVendorUpdatesDialog from "./RunVendorUpdatesDialog";
 import { announceOemRunQueued, readOemStatus } from "./vendorUpdatesApi";
 import { showToast } from "../shared/Toast";
 import { isCommandQueueable } from "./bulkActionGating";
 import {
-  DEVICE_RECORD_ACTION_IDS,
+  DEVICE_ACTION_ICONS,
+  DEVICE_MENU_HANDLERS,
   buildDeviceActions,
   deviceLiveSessionReason,
-  type DeviceAction,
-  type DeviceActionHandler,
+  deviceMenuEntries,
+  deviceMenuFacts,
+  type DeviceActionId,
 } from "./list/deviceActions";
-import type { RowFacts } from "../shared/list/types";
-import type { DeviceBulkActionId, DeviceRowClass } from "@breeze/shared";
+import { ENABLE_ENDPOINT_MESSAGING } from "@/lib/featureFlags";
 import {
   agentSupportsForceReboot,
   agentSupportsOemObserve,
@@ -88,10 +84,10 @@ import "../../lib/i18n";
 // never service a queued command is `decommissioned` (agent-less by definition).
 //
 // Run Script is gated that way here (#13116): `isCommandQueueable` /
-// `notQueueableTitle` from bulkActionGating.ts, as the DeviceList row menu and
-// grid card do. When the device is not online (and not decommissioned) it
-// stays enabled, is labelled "Run script when online", and its title says the
-// run waits for the next check-in. A decommissioned device gets it disabled,
+// `notQueueableTitle` from bulkActionGating.ts, as the device row menus and the
+// grid card do through the registry. When the device is not online (and not
+// decommissioned) it stays enabled, is labelled "Run script when online", and
+// its title says the run waits for the next check-in. A decommissioned device gets it disabled,
 // with the `notQueueableTitle` reason.
 //
 // The `!online` gates BELOW on the other queued commands — refresh, reboot,
@@ -100,18 +96,21 @@ import "../../lib/i18n";
 // product call: a reboot or shutdown that fires hours later, when the device
 // returns, is a different outcome from the one the technician asked for.
 //
-// Known inconsistency that follows: the DeviceList row menu and the grid card
+// Known inconsistency that follows: the device row menus and the grid card
 // offer Reboot for an offline device, while this action bar does not. When
 // aligning it, drop the `online` gate on the power items below: their label,
 // permission and `appliesTo` reason already come from the list's registry.
 //
-// #13852 W3a3: the actions this page shares with the device list (Run script,
-// the power commands, Wake, Deploy software, maintenance, Move to site,
-// Remove, Restore, Delete permanently) read the list's action registry
-// (`list/deviceActions.ts`, the `record` surface) for their label, the
-// permission that offers them and the reason that disables them, so a device
-// in a given state is gated the same way here as in the list. The live-session
-// reason (`deviceLiveSessionReason`) is the one the list's Connect gives.
+// #13852 W3a3, #14030: the actions this page shares with the device list (Run
+// script, Start chat, the power commands, Wake, Deploy software, maintenance,
+// Move to site, Edit details, Remove, Restore, Delete permanently) read the
+// list's action registry (`list/deviceActions.ts`, the `record` surface) for
+// their label, icon, the permission that offers them and the reason that
+// disables them, so a device in a given state is gated the same way here as in
+// the list and on the card. A registry action on both the row and the record
+// surface that this page does not place itself goes into the "…" menu. The
+// live-session reason (`deviceLiveSessionReason`) is the one the list's Connect
+// gives.
 //
 // The `!online` gates on Connect Desktop and Remote Tools are correct — those
 // are live sessions.
@@ -132,37 +131,14 @@ function isDeviceOnline(device: Device): boolean {
 
 type DeviceTranslation = ReturnType<typeof useTranslation<"devices">>["t"];
 
-type RecordActionId = (typeof DEVICE_RECORD_ACTION_IDS)[number];
-
-// This page runs every action through its own `handleAction` (the dialogs stay
-// here); the registry supplies the label, permission and reason. A handler is
-// what makes the registry offer an action, so each record action gets one.
-const presenceOnly: DeviceActionHandler = async () => {};
-const RECORD_HANDLERS: Partial<Record<DeviceBulkActionId, DeviceActionHandler>> = Object.fromEntries(
-  DEVICE_RECORD_ACTION_IDS.map((id) => [id, presenceOnly]),
-);
-
-/** The list registry's record-surface actions this user is offered, by id. */
-function recordActions(
-  t: DeviceTranslation,
-  can: ReturnType<typeof usePermissions>["can"],
-): ReadonlyMap<RecordActionId, DeviceAction> {
-  const actions = buildDeviceActions({ t, can, handlers: RECORD_HANDLERS, messagingEnabled: false });
-  return new Map(
-    actions.filter((a) => a.surfaces.includes("record")).map((a) => [a.id as RecordActionId, a]),
-  );
+function pageAction(id: DeviceActionId) {
+  if (id === "move-site") return "change-site";
+  if (id === "maintenance-on" || id === "maintenance-off") return "maintenance";
+  if (id === "reboot-safe-mode") return "reboot_safe_mode";
+  return id;
 }
 
-/** The facts the registry gates on, for this device. */
-function recordFacts(device: Device): RowFacts {
-  return {
-    class: (device.deviceClass ?? "agent") as DeviceRowClass,
-    status: device.status,
-    orgId: device.orgId,
-    siteId: device.siteId || null,
-    decommissioned: device.status === "decommissioned",
-  };
-}
+const { wake: WakeIcon, "run-script": ScriptIcon } = DEVICE_ACTION_ICONS;
 
 // Mirrors WATCHDOG_STALE_MS in apps/api/src/services/commandQueue.ts: past
 // this the API refuses a watchdog command because nothing will claim it.
@@ -182,11 +158,13 @@ function watchdogStateSentence(device: Device, t: DeviceTranslation): string {
 }
 
 /**
- * Extra answers a confirm dialog collected from the operator (#3987). Today
- * only Remove has one: whether to queue the agent uninstall. Passed through to
- * the page-level handler, which turns it into the DELETE body.
+ * Extra answers a confirm dialog collected from the operator (#3987). Remove
+ * asks whether to queue the agent uninstall, which the page-level handler
+ * turns into the DELETE body. Reboot and Reboot to Safe Mode on a Windows
+ * device may carry `bitLockerChoice: 'none'` (#13204), "Don't suspend
+ * BitLocker this time", which the handler passes to the restart request.
  */
-export interface DeviceActionOptions {
+export interface DeviceActionOptions extends RestartBitLockerOptions {
   uninstallAgent?: boolean;
   /**
    * Set by a page-owned confirm dialog to mean "this already passed a gate,
@@ -410,7 +388,7 @@ function DropdownPopup({
   const { open, listRef, rootRef } = useContext(DropdownContext);
   const [style, setStyle] = useState<CSSProperties>({ position: "fixed", top: 0, right: 0 });
 
-  // A server gate can disable the focused item after the popup has opened.
+  // An item can disable itself while focused (compact Connect while it launches).
   // Keep arrow keys and Escape working if the browser drops focus to body.
   const focusedItem = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -483,19 +461,14 @@ export default function DeviceActions({
   const { t } = useTranslation("devices");
   const { can, permissions } = usePermissions();
   // `can` is rebuilt every render; `permissions` is what it reads.
-  const record = useMemo(() => recordActions(t, can), [t, permissions]);
-  const facts = recordFacts(device);
-  /** The registry's reason this action cannot run on this device; undefined when it can. */
-  const recordReason = (id: RecordActionId): string | undefined => {
-    const verdict = record.get(id)?.appliesToFacts?.(facts) ?? true;
-    return verdict === true ? undefined : verdict.reason;
-  };
-  const recordLabel = (id: RecordActionId): string => record.get(id)?.label ?? "";
+  const actions = useMemo(() => buildDeviceActions({
+    t, can, handlers: DEVICE_MENU_HANDLERS, messagingEnabled: ENABLE_ENDPOINT_MESSAGING,
+  }), [t, permissions]);
+  const entries = deviceMenuEntries(actions, deviceMenuFacts(device), "record");
+  const record = new Map(entries.map(entry => [entry.id, entry]));
+  const recordLabel = (id: DeviceActionId) => record.get(id)?.label ?? "";
   const startChat = useStartChat();
   const canStartChat = useCanStartChat();
-  // UX gate; POST /devices/:id/commands requires devices.execute.
-  // #10838: and the server must not have hidden it (wakeAvailability.show).
-  const canWake = record.has("wake") && device.wakeAvailability?.show !== false;
   // UX gate; every /system-tools route (including the process, service, file
   // and registry listings) runs a live command on the device and requires
   // devices.execute, so read-only roles are not offered Remote Tools.
@@ -505,13 +478,13 @@ export default function DeviceActions({
   // the watchdog restart is needed.
   const canRecoverAgent =
     can("devices", "recover_agent") && device.status !== "decommissioned";
-  // UX gates; the routes behind these three check the same permission.
-  // Refresh queues `refresh_inventory` (devices.execute); Edit details opens the
-  // Details tab's editors (devices.write); Clear Sessions is DELETE
-  // /remote/sessions/stale (devices.read).
   const canRefreshInventory = can("devices", "execute");
-  const canEditDetails = can("devices", "write");
-  const canClearSessions = can("devices", "read");
+  // #14309: every /remote route requires remote:access, and DELETE
+  // /remote/sessions/stale adds devices:read. A view-only role has neither
+  // remote grant, so it is not offered the cleanup.
+  const canClearSessions = can("devices", "read") && can("remote", "access");
+  // #14309: POST /devices/:id/homebrew-bootstrap requires devices.execute.
+  const canInstallHomebrew = device.os === "macos" && can("devices", "execute");
   const canMoveOrg = useCanMoveDeviceOrg();
   // #8729: POST /devices/:id/force-reboot requires devices.execute (plus an
   // interactive session, MFA and a step-up the dialog collects).
@@ -533,17 +506,16 @@ export default function DeviceActions({
   const moreTriggerRef = useRef<HTMLButtonElement>(null);
   const powerTriggerRef = useRef<HTMLButtonElement>(null);
   const [modalType, setModalType] = useState<ModalType>("none");
+  // #13204: the restart confirm's "Don't suspend BitLocker this time" box.
+  // Cleared whenever a confirm opens or closes, so it never reaches another
+  // restart.
+  const [skipBitLockerSuspend, setSkipBitLockerSuspend] = useState(false);
   const [loading, setLoading] = useState(false);
   const offlineReasonId = useId();
   const remoteToolsReasonId = useId();
   // #9028: at phone width the header keeps one primary plus an "Actions" sheet.
   const isPhone = useMediaQuery("(max-width: 767px)");
 
-  // NOTE: `online` gates BOTH live-session buttons (correctly) and the power /
-  // refresh queued commands (more strictly than the API requires; Run Script is
-  // gated on `isCommandQueueable` instead, below) — see the category note at
-  // the top of this file. It is not evidence that a queued command needs an
-  // online agent. Wake (Wake-on-LAN) is exempt and gated on `=== 'offline'`.
   const online = isDeviceOnline(device);
   const offlineTitle = deviceLiveSessionReason(device.status, t);
   // #13116: Run Script is a queued command, gated like the list row menu and
@@ -551,21 +523,13 @@ export default function DeviceActions({
   // Not online but queueable means the run waits for the next check-in, and
   // the label and title say so before the click.
   const canRunScript = record.has("run-script");
-  const runScriptUnavailableTitle = recordReason("run-script");
+  const runScriptUnavailableTitle = record.get("run-script")?.disabledReason;
   const runScriptQueuesForLater = !online && isCommandQueueable(device.status);
-  const runScriptLabel = runScriptQueuesForLater
-    ? t("deviceActions.runScriptQueuedLabel")
-    : recordLabel("run-script");
-  const maintenanceId: RecordActionId = isInMaintenance(device) ? "maintenance-off" : "maintenance-on";
-  const canMaintenance = record.has(maintenanceId);
-  const maintenanceLabel = recordLabel(maintenanceId);
   const canReboot = record.has("reboot");
   const canRebootSafeMode = device.os === "windows" && record.has("reboot-safe-mode");
   const canShutdown = record.has("shutdown");
-  const canDeploySoftware = record.has("deploy-software");
-  const canMoveSite = record.has("move-site");
   // The Power menu is drawn only when it holds something this user may do.
-  const showPowerMenu = canReboot || canRebootSafeMode || canShutdown || canForceReboot || canMaintenance;
+  const showPowerMenu = canReboot || canRebootSafeMode || canShutdown || canForceReboot;
   const runScriptTitle =
     runScriptUnavailableTitle ??
     (runScriptQueuesForLater
@@ -630,6 +594,7 @@ export default function DeviceActions({
       action === "install-homebrew" ||
       action === "restart-agent"
     ) {
+      setSkipBitLockerSuspend(false);
       setModalType(action);
       closeMenus();
       return;
@@ -644,18 +609,23 @@ export default function DeviceActions({
     }
   };
 
+  const bitLockerBoxVisible = isRestartAction(modalType) && isWindowsOs(device.os);
+
   const handleConfirm = async (opts?: DeviceActionOptions) => {
     if (modalType === "none") return;
 
     setLoading(true);
     try {
-      // Only Remove collects an answer. Forwarding a bare `undefined` for every
-      // other action would change its call arity for no reason, so the two
-      // shapes stay distinct.
-      await (opts
-        ? onAction?.(modalType, device, opts)
+      // Only Remove and a ticked BitLocker box collect an answer. Forwarding a
+      // bare `undefined` for every other action would change its call arity
+      // for no reason, so the two shapes stay distinct.
+      const restart = restartBitLockerAnswer(bitLockerBoxVisible, skipBitLockerSuspend);
+      const answer = opts || restart ? { ...opts, ...restart } : undefined;
+      await (answer
+        ? onAction?.(modalType, device, answer)
         : onAction?.(modalType, device));
       setModalType("none");
+      setSkipBitLockerSuspend(false);
     } finally {
       setLoading(false);
     }
@@ -705,9 +675,7 @@ export default function DeviceActions({
     />
   );
 
-  // Disabled with its reason. A run only starts on a device that is online now, and
-  // the server's 409s stay the real check (see the note at the top of this file:
-  // this is not a queued command).
+  // Vendor updates require a live connection.
   const vendorUpdatesSupported = vendorObserve
     ? agentSupportsOemObserve(device.agentVersion)
     : agentSupportsOemUpdates(device.agentVersion);
@@ -753,77 +721,74 @@ export default function DeviceActions({
   const closeModal = () => {
     if (!loading) {
       setModalType("none");
+      setSkipBitLockerSuspend(false);
     }
   };
+
+  // Shown by both confirm renders below (compact and full). Null when hidden:
+  // ConfirmDialog spaces any non-null child, even one that renders nothing.
+  const restartBitLockerBox = bitLockerBoxVisible ? (
+    <RestartBitLockerChoiceBox
+      visible
+      checked={skipBitLockerSuspend}
+      onChange={setSkipBitLockerSuspend}
+    />
+  ) : null;
 
   const modalCfg =
     modalType === "none" || modalType === "decommission"
       ? null
       : getModalConfig(modalType, device, t);
 
-  // Same JSX, testids, and handlers rendered by both the compact and full
-  // menu below — computed once so the two variants can't drift.
-  const removed = device.status === "decommissioned";
-  const removeOrRestoreItems = removed ? (
-    <>
-      {record.has("restore") && (
-        <button
-          type="button"
-          data-testid="device-action-restore"
-          onClick={() => handleAction("restore")}
-          role="menuitem"
-          tabIndex={-1}
-          className="flex w-full items-center gap-2 whitespace-nowrap px-4 py-2 text-left text-sm text-success hover:bg-success/10"
-        >
-          <RotateCcw className="h-4 w-4" />
-          {recordLabel("restore")}
-        </button>
-      )}
-      {record.has("permanent-delete") && (
-        <button
-          type="button"
-          data-testid="device-action-permanent-delete"
-          onClick={() => handleAction("permanent-delete")}
-          role="menuitem"
-          tabIndex={-1}
-          className="flex w-full items-center gap-2 whitespace-nowrap px-4 py-2 text-left text-sm text-destructive hover:bg-destructive/10"
-        >
-          <Trash2 className="h-4 w-4" />
-          {recordLabel("permanent-delete")}
-        </button>
-      )}
-    </>
-  ) : record.has("decommission") ? (
-    <button
-      type="button"
-      data-testid="device-action-remove"
-      onClick={() => handleAction("decommission")}
-      role="menuitem"
-      tabIndex={-1}
-      className="flex w-full items-center gap-2 whitespace-nowrap px-4 py-2 text-left text-sm text-destructive hover:bg-destructive/10"
-    >
-      <Trash2 className="h-4 w-4" />
-      {recordLabel("decommission")}{" "}
-    </button>
-  ) : null;
-  const hasRemoveOrRestore = removed ? record.has("restore") || record.has("permanent-delete") : record.has("decommission");
-  // With its divider, so a user offered none of them sees no trailing rule.
-  const removeOrRestoreMenuItems = hasRemoveOrRestore && (
+  // Header, Power and chat have dedicated slots. Other shared actions flow into More.
+  const overflow = entries.filter(({ id, surfaces, group }) =>
+    surfaces.includes("row") && group !== "removal" &&
+    !["run-script", "wake", "reboot", START_CHAT_ACTION_ID].includes(id)
+  );
+  const removal = entries.filter(entry => entry.group === "removal");
+
+  const menuItem = (id: DeviceActionId, testId?: string) => {
+    const entry = record.get(id);
+    if (!entry) return null;
+    const { icon: Icon, label, tone } = entry;
+    const power = id === "reboot" || id === "reboot-safe-mode" || id === "shutdown";
+    const reason = entry.disabledReason ?? (power ? offlineTitle : undefined);
+    const color = tone === "destructive" || id === "shutdown" ? "text-destructive hover:bg-destructive/10"
+      : tone === "success" ? "text-success hover:bg-success/10"
+      : id === "reboot-safe-mode" ? "text-warning hover:bg-warning/10" : "hover:bg-muted";
+    return (
+      <button
+        key={id}
+        type="button"
+        data-device-action={id}
+        data-testid={testId}
+        onClick={() => { if (!reason) void handleAction(pageAction(id)); }}
+        aria-disabled={reason ? true : undefined}
+        title={id === "run-script" ? runScriptTitle : reason}
+        role="menuitem"
+        tabIndex={-1}
+        className={`flex w-full items-center gap-2 whitespace-nowrap px-4 py-2 text-left text-sm aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ${color}`}
+      >
+        <Icon className="h-4 w-4" />
+        {label}
+      </button>
+    );
+  };
+  const removeOrRestoreMenuItems = removal.length > 0 && (
     <>
       <hr className="my-1" />
-      {removeOrRestoreItems}
+      {removal.map(({ id }) => menuItem(id, `device-action-${id === "decommission" ? "remove" : id}`))}
     </>
   );
 
-  const chatGate = menuOpen && canStartChat && (device.deviceClass ?? "agent") === "agent" && device.status !== "decommissioned"
-    ? startChat.gateFor(device.id)
-    : undefined;
+  // Enabled like the list's: the dialog checks the device and states any refusal (#14316).
+  const chat = canStartChat ? record.get(START_CHAT_ACTION_ID) : undefined;
   const openChat = () => {
     moreTriggerRef.current?.focus();
     closeMenus();
     startChat.open(startChatDeviceFrom(device));
   };
-  const chatMenuItem = chatGate && <StartChatMenuItem menuRole gate={chatGate} onSelect={openChat} />;
+  const chatMenuItem = chat && <StartChatMenuItem entry={chat} menuRole onSelect={openChat} />;
 
   // One copy for the compact and desktop "…" menus (the phone sheet builds its
   // own via sheetItem), so the two cannot drift.
@@ -840,6 +805,22 @@ export default function DeviceActions({
       {t("deviceActions.restartAgent")}
     </button>
   ) : null;
+
+  // #14309: the desktop "…" menu is drawn only when it holds something; a
+  // view-only role used to get Clear Sessions here and nothing else.
+  const showMoreMenu =
+    isolationMenu.item !== null ||
+    Boolean(chat) ||
+    canRefreshInventory ||
+    (!online && record.has("reboot")) ||
+    Boolean(vendorLane) ||
+    record.has("deploy-software") ||
+    canInstallHomebrew ||
+    canClearSessions ||
+    canRecoverAgent ||
+    canMoveOrg ||
+    overflow.length > 0 ||
+    removal.length > 0;
 
   if (compact) {
     return (
@@ -860,20 +841,7 @@ export default function DeviceActions({
           </button>
           <DropdownPopup>
               {isolationMenu.item}
-              {canRunScript && (
-<button
-                type="button"
-                onClick={() => handleAction("run-script")}
-                aria-disabled={runScriptUnavailableTitle ? true : undefined}
-                title={runScriptTitle}
-                role="menuitem"
-                tabIndex={-1}
-                className="flex w-full items-center gap-2 whitespace-nowrap px-4 py-2 text-left text-sm hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-              >
-                <Play className="h-4 w-4" />
-                {runScriptLabel}{" "}
-              </button>
-)}
+              {menuItem("run-script")}
               {chatMenuItem}
               <ConnectDesktopButton
                 deviceId={device.id}
@@ -921,59 +889,13 @@ export default function DeviceActions({
                 <RefreshLabel />{" "}
               </button>
 )}
-              {canReboot && (
-<button
-                type="button"
-                onClick={() => handleAction("reboot")}
-                aria-disabled={(!online) || undefined}
-                role="menuitem"
-                tabIndex={-1}
-                className="flex w-full items-center gap-2 whitespace-nowrap px-4 py-2 text-left text-sm hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-              >
-                <RotateCcw className="h-4 w-4" />
-                {recordLabel("reboot")}{" "}
-              </button>
-)}
+              {menuItem("reboot")}
               {forceRebootMenuItem}
-              {canWake && device.status === "offline" && (
-                <button
-                  type="button"
-                  onClick={() => handleAction("wake")}
-                  role="menuitem"
-                  tabIndex={-1}
-                  className="flex w-full items-center gap-2 whitespace-nowrap px-4 py-2 text-left text-sm hover:bg-muted"
-                >
-                  <Zap className="h-4 w-4" />
-                  {recordLabel("wake")}{" "}
-                </button>
-              )}
-              {canRebootSafeMode && (
-                <button
-                  type="button"
-                  onClick={() => handleAction("reboot_safe_mode")}
-                  aria-disabled={(!online) || undefined}
-                  role="menuitem"
-                  tabIndex={-1}
-                  className="flex w-full items-center gap-2 whitespace-nowrap px-4 py-2 text-left text-sm text-warning hover:bg-warning/10 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-                >
-                  <Shield className="h-4 w-4" />
-                  {recordLabel("reboot-safe-mode")}{" "}
-                </button>
-              )}
+              {menuItem("wake")}
+              {canRebootSafeMode && menuItem("reboot-safe-mode")}
               {runVendorUpdatesMenuItem}
-              {canDeploySoftware && (
-<button
-                type="button"
-                onClick={() => handleAction("deploy-software")}
-                role="menuitem"
-                tabIndex={-1}
-                className="flex w-full items-center gap-2 whitespace-nowrap px-4 py-2 text-left text-sm hover:bg-muted"
-              >
-                <Package className="h-4 w-4" />
-                {recordLabel("deploy-software")}{" "}
-              </button>
-)}
-{device.os === "macos" && (
+              {menuItem("deploy-software")}
+{canInstallHomebrew && (
                 <button
                   type="button"
                   data-testid="device-install-homebrew"
@@ -999,31 +921,8 @@ export default function DeviceActions({
               </button>
 )}
               {restartAgentMenuItem}
-              <hr className="my-1" />
-              {canMoveSite && (
-<button
-                type="button"
-                onClick={() => handleAction("change-site")}
-                role="menuitem"
-                tabIndex={-1}
-                className="flex w-full items-center gap-2 whitespace-nowrap px-4 py-2 text-left text-sm hover:bg-muted"
-              >
-                <MapPin className="h-4 w-4" />
-                {recordLabel("move-site")}{" "}
-              </button>
-)}
-              {canMaintenance && (
-<button
-                type="button"
-                onClick={() => handleAction("maintenance")}
-                role="menuitem"
-                tabIndex={-1}
-                className="flex w-full items-center gap-2 whitespace-nowrap px-4 py-2 text-left text-sm hover:bg-muted"
-              >
-                <Shield className="h-4 w-4" />
-                {maintenanceLabel}
-              </button>
-)}
+              {overflow.length > 0 && <hr className="my-1" />}
+              {overflow.map(({ id }) => menuItem(id))}
               {removeOrRestoreMenuItems}
             </DropdownPopup>
         </DropdownRoot>
@@ -1051,7 +950,9 @@ export default function DeviceActions({
             confirmLabel={modalCfg.confirmLabel}
             variant={modalCfg.variant}
             isLoading={loading}
-          />
+          >
+            {restartBitLockerBox}
+          </ConfirmDialog>
         )}
       </>
     );
@@ -1065,7 +966,7 @@ export default function DeviceActions({
   // A queued Run Script is not unavailable: its hint is its `title` (the
   // accessible description when nothing sets aria-describedby) and, on phones,
   // the visible reason line.
-  const showWake = canWake && device.status === "offline";
+  const showWake = record.has("wake");
   const remoteToolsPolicyTitle =
     device.remoteAccessPolicy?.remoteTools === false
       ? `Remote tools disabled by policy${device.remoteAccessPolicy?.policyName ? ` "${device.remoteAccessPolicy.policyName}"` : ""}`
@@ -1095,6 +996,7 @@ export default function DeviceActions({
   const renderPhoneRow = () => {
     const sheetItem = (opts: {
       action: string;
+      registryId?: DeviceActionId;
       label: string;
       icon: ReactNode;
       reason?: string;
@@ -1108,8 +1010,7 @@ export default function DeviceActions({
         role="menuitem"
         tabIndex={-1}
         data-testid={opts.testId}
-        disabled={!!opts.onSelect && !!opts.reason}
-        title={opts.onSelect ? opts.reason : undefined}
+        data-device-action={opts.registryId}
         aria-disabled={opts.reason ? true : undefined}
         onClick={() => {
           if (opts.reason) return;
@@ -1134,12 +1035,26 @@ export default function DeviceActions({
       </button>
     );
     const queuedReason = online ? undefined : offlineTitle;
+    const sheetAction = (id: DeviceActionId, reason?: string, tone?: "warning" | "destructive") => {
+      const entry = record.get(id);
+      if (!entry) return null;
+      const Icon = entry.icon;
+      return sheetItem({
+        registryId: id,
+        action: pageAction(id),
+        label: entry.label,
+        icon: <Icon className="h-4 w-4" />,
+        reason: entry.disabledReason ?? reason,
+        tone,
+      });
+    };
     return (
       <div data-testid="device-header-actions" className="flex w-full flex-wrap items-center gap-2">
         {reasonSpans}
         {showWake ? (
           <button
             type="button"
+            data-device-action="wake"
             onClick={() => {
               if (!loading) void handleAction("wake");
             }}
@@ -1147,12 +1062,13 @@ export default function DeviceActions({
             title={t("deviceActions.sendAWakeOnLanPacket")}
             className={`${FILLED_BUTTON} flex-1 justify-center`}
           >
-            <Zap className="h-4 w-4" aria-hidden="true" />
+            <WakeIcon className="h-4 w-4" aria-hidden="true" />
             {recordLabel("wake")}
           </button>
         ) : canRunScript ? (
           <button
             type="button"
+            data-device-action="run-script"
             onClick={() => {
               if (!runScriptUnavailableTitle && !loading) void handleAction("run-script");
             }}
@@ -1161,8 +1077,8 @@ export default function DeviceActions({
             aria-describedby={runScriptUnavailableTitle ? offlineReasonId : undefined}
             className={`${online ? FILLED_BUTTON : OUTLINE_BUTTON} flex-1 justify-center`}
           >
-            <Play className="h-4 w-4" aria-hidden="true" />
-            {runScriptLabel}
+            <ScriptIcon className="h-4 w-4" aria-hidden="true" />
+            {recordLabel("run-script")}
           </button>
         ) : null}
         <DropdownRoot open={menuOpen} onClose={closeMenus}>
@@ -1195,18 +1111,12 @@ export default function DeviceActions({
             sheetClassName="fixed inset-x-0 bottom-0 z-50 max-h-[75vh] overflow-y-auto rounded-t-xl border-t bg-card pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-lg"
           >
             {isolationMenu.item}
-            {showWake && canRunScript &&
-              sheetItem({
-                action: "run-script",
-                label: runScriptLabel,
-                icon: <Play className="h-4 w-4" />,
-                reason: runScriptUnavailableTitle,
-              })}
-            {chatGate && sheetItem({
-              action: START_CHAT_ACTION_ID,
-              label: t("devices:startChat.menuLabel"),
-              icon: <MessageSquarePlus className="h-4 w-4" />,
-              reason: chatGate.disabledReason,
+            {showWake && sheetAction("run-script")}
+            {chat && sheetItem({
+              registryId: chat.id,
+              action: chat.id,
+              label: chat.label,
+              icon: <chat.icon className="h-4 w-4" />,
               testId: "device-action-start-chat",
               onSelect: openChat,
             })}
@@ -1236,13 +1146,7 @@ export default function DeviceActions({
               className="flex min-h-11 w-full items-center gap-3 px-4 py-2.5 text-left text-sm hover:bg-muted"
             />
             <hr className="my-1" />
-            {canReboot &&
-              sheetItem({
-              action: "reboot",
-              label: recordLabel("reboot"),
-              icon: <RotateCcw className="h-4 w-4" />,
-              reason: queuedReason,
-            })}
+            {sheetAction("reboot", queuedReason)}
             {canForceReboot &&
               sheetItem({
                 action: "force_reboot",
@@ -1252,34 +1156,14 @@ export default function DeviceActions({
                 tone: "destructive",
                 testId: "device-power-action-force-reboot",
               })}
-            {canRebootSafeMode &&
-              sheetItem({
-                action: "reboot_safe_mode",
-                label: recordLabel("reboot-safe-mode"),
-                icon: <Shield className="h-4 w-4" />,
-                reason: queuedReason,
-                tone: "warning",
-              })}
-            {canShutdown &&
-              sheetItem({
-              action: "shutdown",
-              label: recordLabel("shutdown"),
-              icon: <Power className="h-4 w-4" />,
-              reason: queuedReason,
-              tone: "destructive",
-            })}
+            {canRebootSafeMode && sheetAction("reboot-safe-mode", queuedReason, "warning")}
+            {sheetAction("shutdown", queuedReason, "destructive")}
             {canRefreshInventory &&
 sheetItem({
               action: "refresh",
               label: t("deviceActions.refresh"),
               icon: <RefreshCw className="h-4 w-4" />,
               reason: queuedReason,
-            })}
-            {canMaintenance &&
-              sheetItem({
-              action: "maintenance",
-              label: maintenanceLabel,
-              icon: <Shield className="h-4 w-4" />,
             })}
             <hr className="my-1" />
             {vendorLane &&
@@ -1290,13 +1174,8 @@ sheetItem({
                 reason: vendorUpdatesReason,
                 testId: "device-action-run-vendor-updates",
               })}
-            {canDeploySoftware &&
-              sheetItem({
-              action: "deploy-software",
-              label: recordLabel("deploy-software"),
-              icon: <Package className="h-4 w-4" />,
-            })}
-            {device.os === "macos" &&
+            {sheetAction("deploy-software")}
+            {canInstallHomebrew &&
               sheetItem({
                 action: "install-homebrew",
                 label: t("deviceActions.installHomebrew"),
@@ -1316,12 +1195,6 @@ sheetItem({
                 icon: <RotateCw className="h-4 w-4" />,
                 testId: "device-action-restart-agent",
               })}
-            {canMoveSite &&
-              sheetItem({
-              action: "change-site",
-              label: recordLabel("move-site"),
-              icon: <MapPin className="h-4 w-4" />,
-            })}
             {canMoveOrg &&
               sheetItem({
                 action: "move-org",
@@ -1329,12 +1202,7 @@ sheetItem({
                 icon: <ArrowRightLeft className="h-4 w-4" />,
                 testId: "device-action-move-org",
               })}
-            {canEditDetails &&
-sheetItem({
-              action: "edit-details",
-              label: t("deviceActions.editDetails"),
-              icon: <Pencil className="h-4 w-4" />,
-            })}
+            {overflow.map(({ id }) => sheetAction(id))}
             {removeOrRestoreMenuItems}
           </DropdownPopup>
         </DropdownRoot>
@@ -1367,6 +1235,7 @@ sheetItem({
         {showWake && (
           <button
             type="button"
+            data-device-action="wake"
             onClick={() => {
               if (!loading) void handleAction("wake");
             }}
@@ -1374,13 +1243,14 @@ sheetItem({
             title={t("deviceActions.sendAWakeOnLanPacket")}
             className={FILLED_BUTTON}
           >
-            <Zap className="h-4 w-4" aria-hidden="true" />
+            <WakeIcon className="h-4 w-4" aria-hidden="true" />
             {recordLabel("wake")}{" "}
           </button>
         )}
         {canRunScript && (
           <button
             type="button"
+            data-device-action="run-script"
             onClick={() => {
               if (!runScriptUnavailableTitle && !loading) void handleAction("run-script");
             }}
@@ -1389,8 +1259,8 @@ sheetItem({
             aria-describedby={runScriptUnavailableTitle ? offlineReasonId : undefined}
             className={online ? FILLED_BUTTON : OUTLINE_BUTTON}
           >
-            <Play className="h-4 w-4" aria-hidden="true" />
-            {runScriptLabel}{" "}
+            <ScriptIcon className="h-4 w-4" aria-hidden="true" />
+            {recordLabel("run-script")}{" "}
           </button>
         )}
         {/* W08 of #5205 (#5246). Renders nothing unless the AI Operator flags
@@ -1462,71 +1332,14 @@ sheetItem({
             <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
           </button>
           <DropdownPopup>
-              {canReboot && (
-<button
-                type="button"
-                onClick={() => handleAction("reboot")}
-                aria-disabled={(!online) || undefined}
-                role="menuitem"
-                tabIndex={-1}
-                className="flex w-full items-center gap-2 whitespace-nowrap px-4 py-2 text-left text-sm hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-              >
-                <RotateCcw className="h-4 w-4" />
-                {recordLabel("reboot")}{" "}
-              </button>
-)}
+              {menuItem("reboot")}
               {forceRebootMenuItem}
-              {canRebootSafeMode && (
-                <button
-                  type="button"
-                  onClick={() => handleAction("reboot_safe_mode")}
-                  aria-disabled={(!online) || undefined}
-                  role="menuitem"
-                  tabIndex={-1}
-                  className="flex w-full items-center gap-2 whitespace-nowrap px-4 py-2 text-left text-sm text-warning hover:bg-warning/10 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-                >
-                  <Shield className="h-4 w-4" />
-                  {recordLabel("reboot-safe-mode")}{" "}
-                </button>
-              )}
-              {canShutdown && (
-<button
-                type="button"
-                onClick={() => handleAction("shutdown")}
-                aria-disabled={(!online) || undefined}
-                role="menuitem"
-                tabIndex={-1}
-                className="flex w-full items-center gap-2 whitespace-nowrap px-4 py-2 text-left text-sm text-destructive hover:bg-destructive/10 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-              >
-                <Power className="h-4 w-4" />
-                {recordLabel("shutdown")}{" "}
-              </button>
-)}
-              <hr className="my-1" />
-              {/* #4936: maintenance is a DB flag, not an agent command, so it
-                  carries no `!online` gate of its own — it is the action you
-                  want immediately before the Reboot above. Same label logic and
-                  same ConfirmDialog route as the "…" menu entry. NOTE: the
-                  Power BUTTON keeps its pre-existing `!online` gate (#2013), so
-                  for a device already in maintenance this dropdown cannot open
-                  and exit stays on the "…" menu; relaxing that gate is pinned by
-                  test and deliberately not touched here. */}
-              {canMaintenance && (
-<button
-                type="button"
-                data-testid="device-power-action-maintenance"
-                onClick={() => handleAction("maintenance")}
-                role="menuitem"
-                tabIndex={-1}
-                className="flex w-full items-center gap-2 whitespace-nowrap px-4 py-2 text-left text-sm hover:bg-muted"
-              >
-                <Shield className="h-4 w-4" />
-                {maintenanceLabel}
-              </button>
-)}
+              {canRebootSafeMode && menuItem("reboot-safe-mode")}
+              {menuItem("shutdown")}
             </DropdownPopup>
         </DropdownRoot>
         )}
+        {showMoreMenu && (
         <DropdownRoot open={menuOpen} onClose={closeMenus}>
           <button
             type="button"
@@ -1562,32 +1375,10 @@ sheetItem({
                 <RefreshLabel />{" "}
               </button>
 )}
-              {canMaintenance && (
-<button
-                type="button"
-                onClick={() => handleAction("maintenance")}
-                role="menuitem"
-                tabIndex={-1}
-                className="flex w-full items-center gap-2 whitespace-nowrap px-4 py-2 text-left text-sm hover:bg-muted"
-              >
-                <Shield className="h-4 w-4" />
-                {maintenanceLabel}
-              </button>
-)}
+              {!online && menuItem("reboot")}
               {runVendorUpdatesMenuItem}
-              {canDeploySoftware && (
-<button
-                type="button"
-                onClick={() => handleAction("deploy-software")}
-                role="menuitem"
-                tabIndex={-1}
-                className="flex w-full items-center gap-2 whitespace-nowrap px-4 py-2 text-left text-sm hover:bg-muted"
-              >
-                <Package className="h-4 w-4" />
-                {recordLabel("deploy-software")}{" "}
-              </button>
-)}
-{device.os === "macos" && (
+              {menuItem("deploy-software")}
+{canInstallHomebrew && (
                 <button
                   type="button"
                   data-testid="device-install-homebrew"
@@ -1613,18 +1404,6 @@ sheetItem({
               </button>
 )}
               {restartAgentMenuItem}
-              {canMoveSite && (
-<button
-                type="button"
-                onClick={() => handleAction("change-site")}
-                role="menuitem"
-                tabIndex={-1}
-                className="flex w-full items-center gap-2 whitespace-nowrap px-4 py-2 text-left text-sm hover:bg-muted"
-              >
-                <MapPin className="h-4 w-4" />
-                {recordLabel("move-site")}{" "}
-              </button>
-)}
               {/* Full menu only: DeviceDetailPage is the one host that handles
                   "move-org"; the compact variant has no consumer that would. */}
               {canMoveOrg && (
@@ -1640,21 +1419,11 @@ sheetItem({
                   {t("deviceActions.moveOrg")}{" "}
                 </button>
               )}
-{canEditDetails && (
-              <button
-                type="button"
-                onClick={() => handleAction("edit-details")}
-                role="menuitem"
-                tabIndex={-1}
-                className="flex w-full items-center gap-2 whitespace-nowrap px-4 py-2 text-left text-sm hover:bg-muted"
-              >
-                <Pencil className="h-4 w-4" />
-                {t("deviceActions.editDetails")}{" "}
-              </button>
-)}
+              {overflow.map(({ id }) => menuItem(id))}
               {removeOrRestoreMenuItems}
             </DropdownPopup>
         </DropdownRoot>
+        )}
       </div>
       )}
 
@@ -1681,7 +1450,9 @@ sheetItem({
           confirmLabel={modalCfg.confirmLabel}
           variant={modalCfg.variant}
           isLoading={loading}
-        />
+        >
+          {restartBitLockerBox}
+        </ConfirmDialog>
       )}
     </>
   );

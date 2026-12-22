@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compileFlowForm, FLOW_BUILTIN_STEPS, flowDocumentV1Schema, recognizeFlowForm, sameFlowDocument, isStructurallyValidCron, type FlowConversionFindingCode, type FlowDocumentV1 } from '@breeze/shared';
+import { compileFlowForm, flowDocumentV1AsFormDocument, FLOW_BUILTIN_STEPS, flowDocumentV1Schema, recognizeFlowForm, sameFlowDocument, isStructurallyValidCron, type FlowConversionFindingCode, type FlowDocumentV1 } from '@breeze/shared';
 import { isCronDue } from '../../cronDue';
 import { latestCronOccurrence } from '../../aiAgents/sweepOccurrence';
 import { automationSourceDigest, convertAutomation } from './convertAutomation';
@@ -132,8 +132,24 @@ describe('convertAutomation — triggers and targets', () => {
     expect(big.findings.find((f) => f.code === 'partner_wide_org_set_differs')?.severity).toBe('blocker');
     const small = convertAutomation(pw, ctx({ owner: { orgId: null, partnerId: PARTNER }, partnerOrgs: { live: 20, total: 21 } }));
     expect(small.findings.find((f) => f.code === 'partner_wide_org_set_differs')?.severity).toBe('review');
-    expect(has(convertAutomation({ ...pw, conditions: { type: 'groups', groupIds: [GROUP] } }, ctx({ owner: { orgId: null, partnerId: PARTNER }, partnerOrgs: { live: 2, total: 2 } })), 'partner_wide_group_target')).toBe(true);
     expect(has(convertAutomation({ ...pw, trigger: { type: 'webhook', secret: 's' } }, ctx({ owner: { orgId: null, partnerId: PARTNER }, partnerOrgs: { live: 2, total: 2 } })), 'partner_wide_webhook')).toBe(true);
+  });
+
+  it('a partner-wide Job on a device group converts to a groups target (#14683)', () => {
+    // Which groups the partner owns is the flow validator's question (save and run), not the converter's.
+    const pw = row({ orgId: null, partnerId: PARTNER, conditions: { type: 'groups', groupIds: [GROUP] } });
+    const r = convertAutomation(pw, ctx({ owner: { orgId: null, partnerId: PARTNER }, partnerOrgs: { live: 2, total: 2 } }));
+    expect(codes(r)).not.toContain('partner_wide_group_target');
+    expect(r.findings.filter((f) => f.severity === 'blocker'), JSON.stringify(r.findings)).toEqual([]);
+    expect(r.fidelity).toBe('needs_review');
+    expect(stepsOf(r)).toEqual([{
+      id: 'a0_run_script', tool: 'run_script_on_targets', approval: 'default', onFailure: 'continue', timeoutSec: 3600,
+      input: { scriptId: SCRIPT, whenOffline: 'queue', target: { type: 'groups', groupIds: [GROUP] } },
+    }]);
+    // The organization count still decides the org-set finding.
+    expect(r.findings.find((f) => f.code === 'partner_wide_org_set_differs')?.severity).toBe('review');
+    const big = convertAutomation(pw, ctx({ owner: { orgId: null, partnerId: PARTNER }, partnerOrgs: { live: 600, total: 600 } }));
+    expect(big.findings.find((f) => f.code === 'partner_wide_org_set_differs')?.severity).toBe('blocker');
   });
 
   it('creator site ceiling adds site_ceiling_removed', () => {
@@ -189,7 +205,7 @@ describe('convertAutomation — actions', () => {
     expect(stepsOf(two).find((x) => x.id === 'a1_run_script')).toMatchObject({ input: { fromStep: { stepId: 'a0_run_script', set: 'succeeded' } } });
   });
 
-  it('a converted on-failure notice opens in the editor form as per-device, and saves back to the same document (#12596)', () => {
+  it('a converted on-failure notice opens in the editor form as per-device, and saves back as version 2 with the same trigger and steps (#12596, #13824)', () => {
     const r = convertAutomation(row({ actions: [script, script], onFailure: 'notify', notificationTargets: { channelIds: [CHANNEL, CHANNEL_PD] } }), ctx());
     const doc = r.document!;
     expect(doc.steps.map((x) => x.id)).toContain('a1_failnotice_1');
@@ -197,7 +213,8 @@ describe('convertAutomation — actions', () => {
     expect(recognized.formShaped).toBe(true);
     if (!recognized.formShaped) return;
     expect(recognized.values.onFailure).toEqual({ mode: 'notify', channelIds: [CHANNEL, CHANNEL_PD], notice: 'perDevice' });
-    expect(sameFlowDocument(compileFlowForm(recognized.values), doc)).toBe(true);
+    // A save writes version 2: the same trigger as a one-item list, quiet period 0, the same steps.
+    expect(sameFlowDocument(compileFlowForm(recognized.values), flowDocumentV1AsFormDocument(doc))).toBe(true);
   });
 
   it('a notification before any script resolves the targets once', () => {

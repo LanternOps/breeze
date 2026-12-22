@@ -4,7 +4,6 @@ components/admin/AccountDeletionRequestDetail.tsx
 components/admin/AiKillSwitch.tsx
 components/admin/LlmProviderCatalog.tsx
 components/admin/OrgConnectedAppsPage.tsx
-components/admin/QuarantinedDevices.tsx
 components/admin/ThirdPartyCatalogEditor.tsx
 components/admin/UserDevicesPage.tsx
 components/agreements/SignedAgreementsPage.tsx
@@ -28,13 +27,11 @@ components/configurationPolicies/featureTabs/RemediationScriptPicker.tsx
 components/configurationPolicies/featureTabs/SoftwareCatalogPicker.tsx
 components/devices/DeviceActions.tsx
 components/devices/DeviceEdrPanel.tsx
-components/devices/DeviceScriptHistory.tsx
 components/devices/DeviceSoftwareInventory.tsx
 components/devices/DeviceVulnerabilitiesTab.tsx
 components/devices/RmmCustomFieldImport.tsx
 components/discovery/DiscoveryPage.tsx
 components/discovery/NetworkTopologyMap.tsx
-components/fleet/FindingDrawer.tsx
 components/fleet/FleetOrchestrationPage.tsx
 components/integrations/BackupProvidersIntegration.tsx
 components/integrations/EdrProvidersIntegration.tsx

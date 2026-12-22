@@ -19,6 +19,7 @@
 package patching
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,6 +30,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/config"
 	"github.com/breeze-rmm/agent/internal/flashguard"
+	"github.com/breeze-rmm/agent/internal/restartsuspend"
 )
 
 const (
@@ -65,6 +67,9 @@ type RebootState struct {
 	// now" and "the reboot failed and the machine is still up", which left a
 	// failed reboot visible only in agent logs. Cleared by the next Schedule.
 	LastError string `json:"lastError,omitempty"`
+	// SuspendBitLocker reports that the scheduled restart will suspend
+	// BitLocker immediately before it runs (#12321).
+	SuspendBitLocker bool `json:"suspendBitLocker,omitempty"`
 
 	// Deferral budget for the current schedule (#3207). Zero-valued when the
 	// policy did not enable it, which is the default and reproduces the
@@ -119,6 +124,11 @@ type RebootOptions struct {
 	// DeadlineAction is what a restart that cannot begin by the deadline does
 	// (reboot_hold.go). The zero value is today's force.
 	DeadlineAction DeadlineAction
+	// SuspendBitLocker asks for BitLocker to be suspended immediately before
+	// the OS restart (#12321); SuspendOwner is the command that asked. Both
+	// are carried across a postponement, Restart now and an agent restart.
+	SuspendBitLocker bool
+	SuspendOwner     string
 }
 
 // NotifyFunc is called to send a notification to the logged-in user.
@@ -217,6 +227,14 @@ type RebootManager struct {
 	// Schedule and carried across a postponement and Restart now, like
 	// promptText: a click must never turn a hold restart into a forced one.
 	deadlineAction DeadlineAction
+
+	// suspendBitLocker and suspendOwner are the current schedule's BitLocker
+	// request (#12321), reset and carried exactly like deadlineAction.
+	suspendBitLocker bool
+	suspendOwner     string
+	// beforeRestart is the BitLocker restart step; nil means
+	// restartsuspend.Default(). A seam for tests.
+	beforeRestart func(ctx context.Context, owner, source string, grace time.Duration) (*restartsuspend.Ticket, restartsuspend.Event, error)
 
 	// surface is the restart card (#10190 W05; nil = today's ladder only).
 	// campaign identifies the operator's restart the card belongs to: set by
@@ -327,8 +345,8 @@ func (r *RebootManager) Schedule(delay time.Duration, deadline time.Time, reason
 // with no edit at all.
 func (r *RebootManager) ScheduleWithOptions(delay time.Duration, deadline time.Time, reason, source string, opts RebootOptions) error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	if err := r.scheduleLocked(delay, deadline, reason, source, opts); err != nil {
+		r.mu.Unlock()
 		return err
 	}
 	// An operator's schedule is a new campaign; the re-plans of the
@@ -337,6 +355,12 @@ func (r *RebootManager) ScheduleWithOptions(delay time.Duration, deadline time.T
 	// On disk before the command reports success, so an agent restart from
 	// here on re-arms this restart instead of dropping it (#12827).
 	r.savePendingLocked("scheduling a restart")
+	gate, ok := r.backupGate.(seedBackupGate)
+	now := r.nowFn()
+	r.mu.Unlock()
+	if ok {
+		gate.StopSeedRuns(now)
+	}
 	return nil
 }
 
@@ -432,6 +456,8 @@ func (r *RebootManager) scheduleLockedAt(now time.Time, delay time.Duration, dea
 	r.deferralsUsed = 0
 	r.promptText = opts.Prompt
 	r.deadlineAction = opts.DeadlineAction
+	r.suspendBitLocker = opts.SuspendBitLocker
+	r.suspendOwner = opts.SuspendOwner
 	if opts.Deferral.Allowed {
 		// Resume a count from a previous process lifetime, but only for THIS
 		// campaign (same deadline). Best-effort: a missing ledger means zero,
@@ -453,6 +479,7 @@ func (r *RebootManager) scheduleLockedAt(now time.Time, delay time.Duration, dea
 		MaxDeferrals:         opts.Deferral.MaxDeferrals,
 		DeferralMinutes:      opts.Deferral.DeferralMinutes,
 		DeadlineAction:       string(opts.DeadlineAction),
+		SuspendBitLocker:     opts.SuspendBitLocker,
 		// LastError intentionally omitted: a fresh schedule clears any previous
 		// failure, so the field describes only the most recent attempt.
 	}
@@ -569,6 +596,7 @@ func (r *RebootManager) deferSchedule(gen *uint64) (time.Duration, error) {
 	policy := r.deferral
 	promptText := r.promptText
 	action := r.deadlineAction
+	suspend, owner := r.suspendBitLocker, r.suspendOwner
 
 	// Re-schedule under the same options: it cancels the in-flight timers, bumps
 	// the generation and emits a fresh lead notification quoting the new time —
@@ -576,7 +604,8 @@ func (r *RebootManager) deferSchedule(gen *uint64) (time.Duration, error) {
 	// warns WITHOUT opening a dialog (#4941): it fires at offset zero, so a
 	// prompt there would hand back the question the user just answered.
 	if err := r.scheduleLockedAt(now, outcome.NewDelay, deadline, reason, source,
-		RebootOptions{Deferral: policy, Prompt: promptText, DeadlineAction: action}, leadRungWarnsOnly); err != nil {
+		RebootOptions{Deferral: policy, Prompt: promptText, DeadlineAction: action,
+			SuspendBitLocker: suspend, SuspendOwner: owner}, leadRungWarnsOnly); err != nil {
 		return 0, err
 	}
 
@@ -663,6 +692,8 @@ func (r *RebootManager) Cancel() error {
 	r.deferralsUsed = 0
 	r.promptText = RebootPromptText{}
 	r.deadlineAction = DeadlineActionForce
+	r.suspendBitLocker, r.suspendOwner = false, ""
+	r.state.SuspendBitLocker = false
 	r.state.DeadlineAction = ""
 	r.state.DeferralAllowed = false
 	r.state.DeferralsUsed = 0
@@ -690,6 +721,7 @@ func (r *RebootManager) Cancel() error {
 	// would make every cancellation there look like a failure.
 	if !aborting {
 		r.tellCancelled(surface, campaign)
+		endRestartHold()
 		return nil
 	}
 	err := abort()
@@ -702,7 +734,19 @@ func (r *RebootManager) Cancel() error {
 		return fmt.Errorf("reboot schedule cleared, but the OS countdown could not be aborted: %w", err)
 	}
 	r.tellCancelled(surface, campaign)
+	endRestartHold()
 	return nil
+}
+
+// endRestartHold ends a flash guard restart hold once the restart it waited for
+// is called off (#14541): staged firmware still applies at whatever restart
+// comes later, and the hold would otherwise keep agent upgrades and shutdowns
+// waiting until its TTL. A running flash is never a restart hold, so this
+// cannot release one.
+func endRestartHold() {
+	if _, err := flashguard.Default().CancelRestartHold(); err != nil {
+		log.Warn("could not end the firmware restart hold; it ends at its TTL", "error", err.Error())
+	}
 }
 
 // tellOSRestartFailed withdraws the after-the-fact entry of a restart the OS
@@ -980,7 +1024,8 @@ func (r *RebootManager) restartNow(gen uint64) error {
 	}
 	if err := r.scheduleLockedAt(r.nowFn(), MinRebootDelay, r.state.Deadline,
 		r.state.Reason, r.state.Source,
-		RebootOptions{Deferral: r.deferral, Prompt: r.promptText, DeadlineAction: r.deadlineAction}, leadRungPrompts); err != nil {
+		RebootOptions{Deferral: r.deferral, Prompt: r.promptText, DeadlineAction: r.deadlineAction,
+			SuspendBitLocker: r.suspendBitLocker, SuspendOwner: r.suspendOwner}, leadRungPrompts); err != nil {
 		return err
 	}
 	// scheduleLockedAt reloaded the count from the ledger, which agrees with
@@ -1093,6 +1138,51 @@ func (r *RebootManager) runOSReboot(gen uint64, grace time.Duration) {
 		return
 	}
 
+	// #12321: the BitLocker step runs at the restart itself — after the flash
+	// guard's admission and the circuit breaker, before the attempt counts —
+	// so a refusal is neither a restart attempt nor a "restarted" entry.
+	var ticket *restartsuspend.Ticket
+	if r.suspendBitLocker {
+		owner := r.suspendOwner
+		before := r.beforeRestart
+		if before == nil {
+			before = restartsuspend.Default().BeforeRestart
+		}
+		r.mu.Unlock()
+		t, _, stepErr := before(context.Background(), owner, "schedule_reboot", grace)
+		r.mu.Lock()
+		// The step ran outside the lock: the schedule may have been cancelled or
+		// replaced meanwhile. Checked before the refusal, so a refusal never
+		// clears a replacement schedule whose timer is still armed.
+		if r.stopped || gen != r.generation {
+			r.mu.Unlock()
+			if stepErr == nil {
+				t.Failed(context.Background())
+			}
+			return
+		}
+		if stepErr != nil {
+			r.state.RebootScheduled = false
+			r.state.LastError = "restart refused: " + stepErr.Error()
+			r.dropPendingLocked("BitLocker suspend refusing the restart")
+			surface, campaign := r.surface, r.campaign
+			r.mu.Unlock()
+			r.tellOSRestartFailed(surface, campaign)
+			log.Warn("scheduled restart refused: BitLocker could not be suspended", "error", stepErr.Error())
+			return
+		}
+		ticket = t
+		// A hold may also have run past its window while the step ran.
+		if stepNow := r.nowFn(); r.holdOverdueLocked(stepNow.Add(grace)) {
+			held := r.dropHeldLocked(stepNow)
+			r.mu.Unlock()
+			ticket.Failed(context.Background())
+			held.announce(r)
+			return
+		}
+		now = r.nowFn()
+	}
+
 	// Record this reboot
 	r.rebootHistory = append(r.rebootHistory, now)
 	r.state.RebootScheduled = false
@@ -1149,6 +1239,7 @@ func (r *RebootManager) runOSReboot(gen uint64, grace time.Duration) {
 		r.finishOSInvokeLocked()
 		r.state.LastError = "no OS reboot implementation for this platform"
 		r.mu.Unlock()
+		ticket.Failed(context.Background())
 		r.tellOSRestartFailed(surface, campaign)
 		return
 	}
@@ -1158,6 +1249,7 @@ func (r *RebootManager) runOSReboot(gen uint64, grace time.Duration) {
 	if err != nil {
 		r.state.LastError = fmt.Sprintf("OS reboot invocation failed: %v", err)
 		r.mu.Unlock()
+		ticket.Failed(context.Background())
 		r.tellOSRestartFailed(surface, campaign)
 		// A failed shutdown invocation used to be discarded entirely: the old
 		// code called exec.Command(...).Run() and ignored the error, so a
@@ -1168,6 +1260,7 @@ func (r *RebootManager) runOSReboot(gen uint64, grace time.Duration) {
 	r.osInvoked = true
 	r.osCountdownEnds = now.Add(grace + flashguard.CountdownSlack)
 	r.mu.Unlock()
+	ticket.Issued()
 }
 
 // OSCountdownArmed reports whether the OS has been, or is being, told to go down,

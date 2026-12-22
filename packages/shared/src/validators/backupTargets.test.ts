@@ -681,3 +681,24 @@ describe('Hyper-V backup method fields (#13229)', () => {
     expect(barrel.HYPERV_BACKUP_METHODS).toEqual(['export', 'checkpoint']);
   }, 30_000);
 });
+
+// #14580: the route schemas are stripping objects, so "Skip application caches"
+// survives a save only because both shapes declare it.
+describe('skipAppCaches on backup inline settings (#14580)', () => {
+  const FILE = { backupMode: 'file' as const, targets: { paths: ['C:\\Users'] } };
+
+  it.each([true, false])('keeps %s on the legacy and profile-linked shapes', (value) => {
+    expect(backupInlineSettingsSchema.parse({ ...FILE, skipAppCaches: value }).skipAppCaches).toBe(value);
+    expect(backupProfileLinkedInlineSettingsSchema.parse({ skipAppCaches: value }).skipAppCaches).toBe(value);
+  });
+
+  it('leaves it absent when not sent (absent means on)', () => {
+    expect(backupInlineSettingsSchema.parse(FILE)).not.toHaveProperty('skipAppCaches');
+    expect(backupProfileLinkedInlineSettingsSchema.parse({})).not.toHaveProperty('skipAppCaches');
+  });
+
+  it('rejects a non-boolean on both shapes', () => {
+    expect(backupInlineSettingsSchema.safeParse({ ...FILE, skipAppCaches: 'false' }).success).toBe(false);
+    expect(backupProfileLinkedInlineSettingsSchema.safeParse({ skipAppCaches: 0 }).success).toBe(false);
+  });
+});

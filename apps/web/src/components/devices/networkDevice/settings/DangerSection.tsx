@@ -88,7 +88,7 @@ export function DangerSection({
     onClose();
     // The asset is gone; staying would drop the operator on the page's
     // not-found state with no explanation of why.
-    void navigateTo('/devices#deviceClass=network');
+    void navigateTo('/devices#class=network');
   };
 
   const explainerKey =

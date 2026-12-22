@@ -21,6 +21,7 @@ import {
   PolicyHasChildrenError,
   parentPolicyEnablesHpCmslCollection,
   parentPolicyArmsOemUpdates,
+  parentPolicyArmsPatchBitLocker,
   parentPolicyArmsSecurityAgents,
   parentPolicyCarriesPamLink,
   parentPolicyRunsDeviceActingAutomation,
@@ -29,6 +30,7 @@ import {
   readablePolicyIds,
 } from '../../services/configurationPolicy';
 import { checkOemUpdatesArmAllowed } from './oemUpdatesGate';
+import { checkPatchBitLockerArmAllowed } from './patchBitLockerGate';
 import { checkSecurityAgentsArmAllowed } from './securityAgentsGate';
 import { checkAddArming } from './assignmentGates';
 import { checkPamLinkWriteAllowed, policyCarriesPamLink } from './pamLinkGate';
@@ -136,6 +138,14 @@ crudRoutes.post(
     // oem_updates link whole, so a child of an armed parent is armed on creation.
     if (data.parentPolicyId && await parentPolicyArmsOemUpdates(data.parentPolicyId)) {
       const gate = checkOemUpdatesArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
+      if (!gate.allowed) return c.json(gate.body, 403);
+    }
+
+    // #13202: the same door for BitLocker suspension before restarts. A child
+    // inherits its parent's patch link whole, so a child of a parent with it on
+    // has it on from creation.
+    if (data.parentPolicyId && await parentPolicyArmsPatchBitLocker(data.parentPolicyId)) {
+      const gate = checkPatchBitLockerArmAllowed(auth, c.get('permissions') as UserPermissions | undefined);
       if (!gate.allowed) return c.json(gate.body, 403);
     }
 
@@ -409,7 +419,7 @@ crudRoutes.patch(
 
     // Activating a policy brings every one of its assignments into force at
     // once, so it runs the assignment-add arming check (HP CMSL #5511, vendor
-    // updates #11070, security agents, executable rules, PAM, device-acting
+    // updates #11070, BitLocker suspension #13202, security agents, executable rules, PAM, device-acting
     // automations #13622) over the policy
     // as it stands. Only an actual change to active is gated. Taking an active
     // policy out of force (inactive or archived) is gated only for PAM: its

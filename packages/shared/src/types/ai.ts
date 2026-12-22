@@ -368,7 +368,7 @@ export type AiStreamEvent =
    * requester's phone; `waitingOn` says who must decide.
    * The thinking indicator shows the wait from these while the card is open.
    */
-  | { type: 'approval_required'; pushedToPhone?: boolean; waitingOn?: AiApprovalWaitingOn; executionId: string; approvalRequestId?: string; selfApprovalRequestId?: string; approvalScope?: AiApprovalScope; intentExpiresAt?: string; approvalWindowMs?: number; approvalExpiresAt?: string; toolName: string; input: Record<string, unknown>; description: string; requiresAdminApproval?: boolean; deviceContext?: { hostname: string; displayName?: string; status: string; lastSeenAt?: string; activeSessions?: Array<{ username: string; activityState?: string; idleMinutes?: number; sessionType: string }> }; intentBacked?: boolean; scriptRunContext?: AiScriptRunContext | null; scriptProposal?: AiApprovalScriptProposalSummary; standingInstructionConflict?: AiStandingInstructionConflict; ticketContext?: AiApprovalTicketContext }
+  | { type: 'approval_required'; pushedToPhone?: boolean; waitingOn?: AiApprovalWaitingOn; executionId: string; approvalRequestId?: string; selfApprovalRequestId?: string; approvalScope?: AiApprovalScope; intentExpiresAt?: string; approvalWindowMs?: number; approvalExpiresAt?: string; toolName: string; input: Record<string, unknown>; description: string; requiresAdminApproval?: boolean; deviceContext?: { hostname: string; displayName?: string; status: string; lastSeenAt?: string; activeSessions?: Array<{ username: string; activityState?: string; idleMinutes?: number; sessionType: string }> }; intentBacked?: boolean; scriptRunContext?: AiScriptRunContext | null; scriptProposal?: AiApprovalScriptProposalSummary; standingInstructionConflict?: AiStandingInstructionConflict; ticketContext?: AiApprovalTicketContext; deviceList?: AiApprovalDeviceList }
   /**
    * W03 (#5612): a proposal outcome delivered into the author's chat session —
    * request-changes findings + note, or a verification result. The durable
@@ -497,6 +497,24 @@ export type AiApprovalTicketContext = {
   subject: string;
   requesterName?: string;
   requesterEmail?: string;
+};
+
+/**
+ * #14795: the devices an approval of an assistant software removal
+ * (`manage_software_inventory` action `remove`) is pinned to, resolved from the
+ * pinned `deviceIds` when it is read, under the reader's own access (the
+ * device's current org and site). `devices` holds only devices the reader may
+ * see; `notViewable` counts the pinned devices they may not, and `notFound`
+ * the ones no longer in the organization (deleted or moved out). `total` is the
+ * number of pinned devices. Sent on the Action approvals row
+ * (`targetDeviceList`) and on the chat card (`deviceList`).
+ */
+export type AiApprovalDeviceList = {
+  orgName: string | null;
+  devices: Array<{ id: string; displayName: string | null; hostname: string }>;
+  total: number;
+  notViewable: number;
+  notFound: number;
 };
 
 export type AiPendingCardEvent = Extract<AiStreamEvent, { type: 'approval_required' | 'plan_approval_required' }>;

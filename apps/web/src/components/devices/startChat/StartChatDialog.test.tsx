@@ -18,7 +18,8 @@ vi.mock('@/components/endpointMessages/SendMessageDialog', () => ({
     open ? <div>Messaging {targets.deviceIds.join()}</div> : null,
 }));
 
-const device = { id: 'd', name: 'Laptop', status: 'online', orgId: 'o', orgName: 'Example', siteId: 's', siteName: 'Office' };
+// A display name that differs from the hostname: the dialog says the name, the dock header the hostname.
+const device = { id: 'd', name: 'Laptop', hostname: 'laptop-01', status: 'online', orgId: 'o', orgName: 'Example', siteId: 's', siteName: 'Office' };
 const props = { open: true, device, onClose: vi.fn() };
 const pat = { ref: 'a', displayName: 'Pat', openRequests: [], shared: true };
 const sam = { ref: 'b', displayName: 'Sam', signedInNow: true, openRequests: [
@@ -77,6 +78,47 @@ it('orders signed-in accounts first but waits for a choice and links each open r
 it('uses the offline explanation', async () => {
   await compose('offline');
   expect(get('explain')).toHaveTextContent('Laptop is offline. Pat will see this when it is next online.');
+});
+
+it('does not say signed in now next to the offline explanation', async () => {
+  request.mockResolvedValueOnce(accounts(sam));
+  await compose('offline');
+  expect(get('explain')).toHaveTextContent('Laptop is offline. Sam will see this when it is next online.');
+  expect(screen.queryByText(copy.signedInNow)).toBeNull();
+});
+
+const UNREACHABLE = 'This device can’t be reached right now, so nobody on it would see a request. Try again when it is back in service.';
+
+it('says the device cannot be reached right now, not that nobody used Breeze Assist', async () => {
+  request.mockResolvedValueOnce(Response.json({ available: false, reason: 'device_unreachable', recipients: [] }));
+  render(<StartChatDialog {...props} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent(UNREACHABLE);
+  expect(screen.queryByText(copy.noAccount)).toBeNull();
+  expect(screen.queryByTestId('start-chat-message')).toBeNull();
+});
+
+// Menus no longer check ahead (#14316): the dialog is where every refusal is stated.
+it.each(['requests_off', 'messaging_off', 'agent_unsupported', 'no_permission', 'rate_limited'] as const)(
+  'states the %s refusal in text', async reason => {
+    request.mockResolvedValueOnce(Response.json({ available: false, reason, recipients: [] }));
+    render(<StartChatDialog {...props} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(copy.reasons[reason]);
+  },
+);
+
+it('explains a refusal this build does not know instead of showing its code', async () => {
+  request.mockResolvedValueOnce(Response.json({ available: false, reason: 'future_reason', recipients: [] }));
+  render(<StartChatDialog {...props} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Start chat is not available on this device.');
+});
+
+it('shows the unreachable refusal when the device stops being reachable before Send', async () => {
+  await compose();
+  request.mockResolvedValueOnce(Response.json({ error: 'device_unreachable' }, { status: 409 }));
+  send();
+  expect(await screen.findByTestId('start-chat-refusal')).toHaveTextContent(UNREACHABLE);
+  expect(get('message')).toHaveValue('Hello\nPrivate');
+  expect(showToast).not.toHaveBeenCalled();
 });
 
 it('derives the subject until manually edited and enforces both limits', async () => {
@@ -159,7 +201,7 @@ it.each([true, false])('opens the dock once, leaving any failed join to the dock
     expect(posts()).toHaveLength(1);
     expect(props.onClose).toHaveBeenCalledOnce();
     expect(carry).toHaveBeenCalledWith({
-      ticketId: 't', number: '42', orgId: 'o', deviceId: 'd', deviceHostname: 'Laptop',
+      ticketId: 't', number: '42', orgId: 'o', deviceId: 'd', deviceHostname: 'laptop-01',
       osAccount: 'Pat', subject: created ? 'Custom' : 'Hello',
     }, { open: true, joinLive: true });
     expect(location.pathname + location.hash).toBe('/devices/d#overview');
@@ -199,7 +241,7 @@ it.each([true, false])('offers ticket creation and checks messaging permission (
   const { rerender } = render(<StartChatDialog {...props} />);
   await screen.findByText(copy.noAccount);
   expect(get('state')).toHaveAttribute('data-state', 'empty');
-  expect(get('create-ticket')).toHaveAttribute('href', '/tickets/new#orgId=o');
+  expect(get('create-ticket')).toHaveAttribute('href', '/tickets/new#orgId=o&deviceId=d');
   expect(can).toHaveBeenCalledWith('endpoint_messages', 'send');
   if (!allowed) return expect(screen.queryByTestId('start-chat-send-message')).toBeNull();
   fireEvent.click(get('send-message'));

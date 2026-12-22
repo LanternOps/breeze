@@ -228,6 +228,28 @@ describe('brokered storage sessions (real database)', () => {
     expect(wrongToken).toMatchObject({ ok: false, status: 401 });
   });
 
+  runDb('requires a v4 reader and grants only its snapshot segments, even with another org on this destination', async () => {
+    const org = await seedOrg();
+    const foreignId = 'snap-foreign';
+    await seedOrg({ snapshotId: foreignId });
+    await getTestDb().execute(sql`
+      UPDATE backup_snapshots SET metadata = '{"manifestFormatVersion":4}'::jsonb WHERE id = ${org.snapshotDbId}
+    `);
+    await expect(mint(org)).rejects.toThrow(/report/i);
+    await getTestDb().execute(sql`UPDATE devices SET backup_manifest_protocol_version = 0 WHERE id = ${org.executing}`);
+    await expect(mint(org)).rejects.toThrow('Update the Breeze agent');
+    await getTestDb().execute(sql`UPDATE devices SET backup_manifest_protocol_version = 1 WHERE id = ${org.executing}`);
+    const { session } = await mint(org);
+    const segment = (id: string) => `snapshots/${id}/manifest-parts/000001-${'b'.repeat(64)}.bin`;
+    const denied = [segment(foreignId), segment(OLDER), segment(SNAP) + '.gz', 'arbitrary'];
+    const result = await orgContext(org.orgId, async () => {
+      const auth = await authenticateStorageSession({ sessionId: session.sessionId, token: session.token, agent: { deviceId: org.executing, orgId: org.orgId } });
+      if (!auth.ok) throw new Error(`auth failed: ${auth.status}`);
+      return resolveStorageSessionObjects(auth.session, [segment(SNAP), ...denied]);
+    });
+    expect(result).toMatchObject({ status: 200, body: { objects: [{ key: segment(SNAP) }], denied } });
+  });
+
   runDb('resolves only exact authorized keys and denies non-members', async () => {
     const org = await seedOrg();
     const { session } = await mint(org);

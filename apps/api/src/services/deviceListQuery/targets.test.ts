@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PgDialect, type PgColumn } from 'drizzle-orm/pg-core';
-import { eq, type SQL } from 'drizzle-orm';
-import { DEVICE_BULK_ACTIONS, type DeviceListQueryInput } from '@breeze/shared';
+import { eq, sql, type SQL } from 'drizzle-orm';
+import { DEVICE_BULK_ACTIONS, LOCK_MIN_AGENT_VERSION_PARTS, type DeviceListQueryInput } from '@breeze/shared';
 
 vi.mock('../../db', () => ({ db: {} }));
 
@@ -37,10 +37,57 @@ describe('resolutionStatement', () => {
     expect(sql).toContain('WHERE classified.skip IS NULL');
   });
 
+  it('a group decision reads the listed devices in the statement that resolves them, and no other does', () => {
+    const review = { state: sql`'proposed'::text`, field: 'admission.state', groupId: ORG, revision: 3 };
+    const compiled = compileDeviceListQuery(auth, undefined, query('agent'));
+    const { sql: decision } = render(resolutionStatement(compiled, DEVICE_BULK_ACTIONS['group-admit'], [], review));
+    expect(decision.match(/WITH matching AS/g)).toHaveLength(1);
+    for (const column of ['AS name', 'AS org_name', 'AS site_name', 'AS enrolled_at']) expect(decision, column).toContain(column);
+    // The device's site is the one the scope matched on, not a later one.
+    expect(decision).toContain('classified.site_id');
+    const { sql: reboot } = render(resolutionStatement(compiled, DEVICE_BULK_ACTIONS.reboot, []));
+    expect(reboot).not.toContain('AS org_name');
+  });
+
   it('reads only the requested classes', () => {
     const { sql } = render(resolutionStatement(compileDeviceListQuery(auth, undefined, query('manual')), DEVICE_BULK_ACTIONS['delete-manual'], []));
     expect(sql).toMatch(/FROM "manual_assets"/i);
     expect(sql).not.toMatch(/FROM "(devices|discovered_assets)"/i);
+  });
+});
+
+describe('lock skip rule (#14375)', () => {
+  it('lock alone classifies by OS and agent version, from the shared minimum', () => {
+    const { sql: lock } = render(resolutionStatement(compileDeviceListQuery(auth, undefined, query('agent')), DEVICE_BULK_ACTIONS.lock, []));
+    expect(lock).toContain("'lockMacos'");
+    expect(lock).toContain("'lockOsNotSupported'");
+    expect(lock).toContain("'lockAgentUpgrade'");
+    expect(lock).toContain(`ARRAY[${LOCK_MIN_AGENT_VERSION_PARTS.join(', ')}]::numeric[]`);
+    const { sql: reboot } = render(resolutionStatement(compileDeviceListQuery(auth, undefined, query('agent')), DEVICE_BULK_ACTIONS.reboot, []));
+    expect(reboot).not.toContain('lockAgentUpgrade');
+  });
+
+  it('the preflight count applies the same rule', () => {
+    const { sql } = render(preflightStatement(compileDeviceListQuery(auth, undefined, query('agent')), [{ limits: DEVICE_BULK_ACTIONS.lock }], []));
+    expect(sql).toContain("'lockAgentUpgrade'");
+  });
+});
+
+describe('patch install skip rule (#14586)', () => {
+  const compiled = () => compileDeviceListQuery(auth, undefined, query('agent'));
+
+  it('patch install alone skips a device with nothing its install takes, read from its pending rows and approvals', () => {
+    const { sql: install } = render(resolutionStatement(compiled(), DEVICE_BULK_ACTIONS['patch-install'], []));
+    expect(install).toContain("'noApprovedPatches'");
+    expect(install).toContain('"device_patches"');
+    expect(install).toContain('"patch_approvals"');
+    const { sql: scan } = render(resolutionStatement(compiled(), DEVICE_BULK_ACTIONS['patch-scan'], []));
+    expect(scan).not.toContain('noApprovedPatches');
+  });
+
+  it('the preflight count applies the same rule', () => {
+    const { sql } = render(preflightStatement(compiled(), [{ limits: DEVICE_BULK_ACTIONS['patch-install'] }], []));
+    expect(sql).toContain("'noApprovedPatches'");
   });
 });
 

@@ -4,7 +4,10 @@ import { and, eq, isNotNull, sql, type SQL } from 'drizzle-orm';
 import { db, getCurrentDbAccessContext } from '../db';
 import { deviceGroups } from '../db/schema';
 import { PG_UUID_REGEX } from '../utils/uuid';
-import { collectGroupRefs, type FilterNode } from './groupFilterRefCollect';
+import { collectGroupRefs, MAX_DEPENDENT_GROUP_WALK, referencingGroups, type FilterNode } from './groupFilterRefCollect';
+
+// Pure, so the per-device evaluator can load them without this module.
+export { MAX_DEPENDENT_GROUP_WALK, referencingGroups };
 
 // #9179: dynamic groups can now exclude other groups (groupId notEquals /
 // notIn). A dynamic group that references itself, or two dynamic groups that
@@ -90,19 +93,6 @@ export function orgRuleIndex(rules: readonly OrgRuleGroup[]): OrgRuleIndex {
   return { rules, byId: new Map(rules.map((rule) => [rule.id, rule])), graph, referencedBy: referencingGroups(graph) };
 }
 
-/** Each group to the groups whose rule references it directly: `graph` reversed. */
-export function referencingGroups(graph: ReadonlyMap<string, ReadonlySet<string>>): Map<string, string[]> {
-  const referencedBy = new Map<string, string[]>();
-  for (const [id, refs] of graph) {
-    for (const ref of refs) {
-      const list = referencedBy.get(ref);
-      if (list) list.push(id);
-      else referencedBy.set(ref, [id]);
-    }
-  }
-  return referencedBy;
-}
-
 /** The cycle path if saving `filter` on `groupId` would create one, over the org's rules in `graph`. */
 export function findCycleInGraph(
   groupId: string,
@@ -114,9 +104,6 @@ export function findCycleInGraph(
   if (refs.has(groupId)) return [groupId, groupId];
   return findGroupFilterCycle(groupId, refs, graph);
 }
-
-/** Most referencing groups one save re-evaluates; a save with more is refused. */
-export const MAX_DEPENDENT_GROUP_WALK = 50;
 
 /**
  * Every group whose rule references `groupId` through a group condition,

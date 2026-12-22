@@ -1,4 +1,11 @@
 {
+  "requesterPicker": {
+    "contacts": "Contatti dell'organizzazione",
+    "saveContact": "Salva il richiedente come contatto dell'organizzazione",
+    "saveContactHint": "Richiede un indirizzo email. Non viene creato un account del portale né inviato un invito. Se collegato a un account del portale esistente, quell'account può vedere questo ticket.",
+    "limitHint": "Sono elencati fino a 100 contatti dell'organizzazione. Per un altro contatto, inserisci manualmente nome ed email.",
+    "notLinked": "Ticket salvato, ma non è stato possibile collegare il richiedente a un unico contatto accessibile. Se necessario, seleziona esplicitamente il contatto."
+  },
   "ticketReply": {
     "osAccount": "Account di sistema",
     "closeLive": "Vuoi uscire dalla diretta e chiudere «Risposta al ticket»?",
@@ -397,6 +404,7 @@
     "unreadReplies": "Risposte non lette",
     "waitingForTechnician": "In attesa di un tecnico",
     "title": "Ticket",
+    "siteDevicesTitle": "Ticket sui dispositivi di questa sede",
     "createTicket": "Crea ticket",
     "reviewQueue": "Coda di revisione",
     "archived": "Archiviati",
@@ -763,6 +771,7 @@
     "toast": {
       "statusUpdated": "Stato aggiornato",
       "statusUpdateFailed": "Aggiornamento dello stato non riuscito. Riprova.",
+      "statusChangeNotSaved": "Modifica dello stato non salvata. Aggiungi la nota e risolvi per salvarla.",
       "ticketResolved": "Ticket risolto",
       "resolveFailed": "Risoluzione non riuscita. Riprova.",
       "replyFailed": "Risposta non riuscita. Riprova.",

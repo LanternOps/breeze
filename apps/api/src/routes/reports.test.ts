@@ -134,11 +134,18 @@ vi.mock('drizzle-orm', () => ({
   notInArray: (column: unknown, values: unknown[]) => ({ op: 'notInArray', column, values }),
   gte: (column: unknown, value: unknown) => ({ op: 'gte', column, value }),
   lte: (column: unknown, value: unknown) => ({ op: 'lte', column, value }),
+  lt: (column: unknown, value: unknown) => ({ op: 'lt', column, value }),
   desc: (column: unknown) => ({ op: 'desc', column }),
   // #4622 W03 — the device_inventory manual branch excludes retired assets.
   isNull: (column: unknown) => ({ op: 'isNull', column }),
   isNotNull: (column: unknown) => ({ op: 'isNotNull', column }),
-  sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({ op: 'sql', strings, values })
+  sql: Object.assign(
+    (strings: TemplateStringsArray, ...values: unknown[]) => ({ op: 'sql', strings, values }),
+    {
+      join: (values: unknown[]) => ({ op: 'join', values }),
+      raw: (text: string) => ({ op: 'raw', text }),
+    },
+  )
 }));
 
 vi.mock('../db', () => ({
@@ -165,7 +172,8 @@ vi.mock('../db', () => ({
     delete: vi.fn(() => ({
       where: vi.fn(() => Promise.resolve())
     })),
-    transaction: vi.fn()
+    transaction: vi.fn(),
+    execute: vi.fn()
   },
   runOutsideDbContext: vi.fn((fn: () => any) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => any) => fn())
@@ -481,18 +489,21 @@ function mockMetricsQueries(
           }]);
         })
       })
-    } as any)
-    .mockReturnValueOnce({
-      from: vi.fn().mockReturnValue({
-        innerJoin: vi.fn().mockReturnValue({
-          where: vi.fn((condition) => ({
-            orderBy: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue(filterByDeviceIds(metricRows, condition, 'deviceMetrics.deviceId'))
-            })
-          }))
-        })
-      })
     } as any);
+  // Top consumers: one latest-sample probe per device id the statement binds.
+  vi.mocked(db.execute).mockImplementationOnce(((statement: unknown) => Promise.resolve(
+    metricRows.filter((row) => sqlBinds(statement, row.deviceId)).map((row) => ({
+      device_id: row.deviceId, cpu_percent: row.cpuPercent, ram_percent: row.ramPercent,
+      disk_percent: row.diskPercent, timestamp: row.timestamp,
+    })),
+  )) as any);
+}
+
+/** Whether a mocked `sql` tree binds `value` anywhere in it. */
+function sqlBinds(node: unknown, value: string): boolean {
+  if (node === value) return true;
+  const values = (node as { values?: unknown[] } | null)?.values;
+  return Array.isArray(values) && values.some((child) => sqlBinds(child, value));
 }
 
 type SummaryAlert = {
@@ -2234,6 +2245,11 @@ describe('reports routes', () => {
     expect(body.report?.id).toBe('report-1');
   });
 
+  const restrictedToAllowedSite = {
+    ok: true,
+    authority: { scope: { version: 1, kind: 'restricted', orgId: ORG_ID, siteIds: [SITE_ALLOWED] } }
+  };
+
   describe('GET /reports/data/device-inventory site scope', () => {
     const rows = [
       { id: DEVICE_ALLOWED, siteId: SITE_ALLOWED, hostname: 'allowed-device' },
@@ -2241,7 +2257,7 @@ describe('reports routes', () => {
     ];
 
     it('returns 403 when a site-restricted caller requests an out-of-scope siteId', async () => {
-      permissionState.permissions = { allowedSiteIds: [SITE_ALLOWED] };
+      siteScopeState.result = restrictedToAllowedSite;
       mockDeviceInventoryQueries(rows);
 
       const res = await app.request(`/reports/data/device-inventory?siteId=${SITE_DENIED}`);
@@ -2250,7 +2266,7 @@ describe('reports routes', () => {
     });
 
     it('narrows the device list to the caller allowed sites', async () => {
-      permissionState.permissions = { allowedSiteIds: [SITE_ALLOWED] };
+      siteScopeState.result = restrictedToAllowedSite;
       mockDeviceInventoryQueries(rows);
 
       const res = await app.request('/reports/data/device-inventory');
@@ -2281,7 +2297,7 @@ describe('reports routes', () => {
     ];
 
     it('returns 403 when a site-restricted caller requests an out-of-scope siteId', async () => {
-      permissionState.permissions = { allowedSiteIds: [SITE_ALLOWED] };
+      siteScopeState.result = restrictedToAllowedSite;
       mockSoftwareInventoryQueries(rows);
 
       const res = await app.request(`/reports/data/software-inventory?siteId=${SITE_DENIED}`);
@@ -2290,7 +2306,7 @@ describe('reports routes', () => {
     });
 
     it('narrows the software list, count, and summary to the caller allowed sites', async () => {
-      permissionState.permissions = { allowedSiteIds: [SITE_ALLOWED] };
+      siteScopeState.result = restrictedToAllowedSite;
       mockSoftwareInventoryQueries(rows);
 
       const res = await app.request('/reports/data/software-inventory');
@@ -2327,7 +2343,7 @@ describe('reports routes', () => {
     ];
 
     it('returns 403 when a site-restricted caller requests an out-of-scope siteId', async () => {
-      permissionState.permissions = { allowedSiteIds: [SITE_ALLOWED] };
+      siteScopeState.result = restrictedToAllowedSite;
       mockMetricsQueries(deviceRows, metricRows);
 
       const res = await app.request(`/reports/data/metrics?siteId=${SITE_DENIED}`);
@@ -2336,7 +2352,7 @@ describe('reports routes', () => {
     });
 
     it('narrows metrics to devices in caller allowed sites', async () => {
-      permissionState.permissions = { allowedSiteIds: [SITE_ALLOWED] };
+      siteScopeState.result = restrictedToAllowedSite;
       mockMetricsQueries(deviceRows, metricRows);
 
       const res = await app.request('/reports/data/metrics');
@@ -2345,6 +2361,24 @@ describe('reports routes', () => {
       const body = await res.json();
       expect(body.data.topCpu).toHaveLength(1);
       expect(body.data.topCpu[0].deviceId).toBe(DEVICE_ALLOWED);
+      expect(resolveRequestReportAuthority).toHaveBeenCalledWith(expect.anything(), ORG_ID, 'export');
+      // The sample read is limited to the site as well, not to the device ids alone.
+      const statement = JSON.stringify(vi.mocked(db.execute).mock.calls[0]![0]);
+      expect(statement).toContain(SITE_ALLOWED);
+      expect(statement).not.toContain(SITE_DENIED);
+    });
+
+    it('answers empty, with no query, for a caller with an empty site list', async () => {
+      siteScopeState.result = { ok: false, reason: 'empty_scope' };
+
+      const res = await app.request('/reports/data/metrics');
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({
+        data: { averages: { cpu: 0, ram: 0, disk: 0 }, topCpu: [], topRam: [], topDisk: [] }
+      });
+      expect(db.select).not.toHaveBeenCalled();
+      expect(db.execute).not.toHaveBeenCalled();
     });
 
     it('does not narrow for an unrestricted caller', async () => {

@@ -5,6 +5,7 @@ import { ticketComments, tickets } from '../../db/schema';
 import { noteAssistStaffActivity } from '../assistRequests/activity';
 import { announceCustomerComment, writeRequesterRepliedOutbox } from '../ticketService';
 import { lockTicketForWrite } from '../ticketRowLock';
+import { touchTicketForPublicReply } from '../ticketReplyActivity';
 import { assertTicketNotMerged } from '../ticketMerge/errors';
 
 export function emailAuthorRole(input: {
@@ -77,6 +78,7 @@ export async function insertEmailAuthoredComment(input: EmailCommentInput): Prom
   }).returning();
   const comment = inserted[0];
   if (!comment) throw new Error('failed to insert inbound comment');
+  await touchTicketForPublicReply(db, ticketId);
   await noteAssistStaffActivity(db, ticketId);
   if (!emitEvent) return { commentId: comment.id };
 

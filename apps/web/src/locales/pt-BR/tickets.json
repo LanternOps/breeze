@@ -1,4 +1,11 @@
 {
+  "requesterPicker": {
+    "contacts": "Contatos da organização",
+    "saveContact": "Salvar solicitante como contato da organização",
+    "saveContactHint": "Requer um endereço de e-mail. Nenhuma conta do portal ou convite é criado. Se vinculado a uma conta existente do portal, essa conta pode ver este ticket.",
+    "limitHint": "São listados até 100 contatos da organização. Para outro contato, digite o nome e o e-mail manualmente.",
+    "notLinked": "Ticket salvo, mas não foi possível vincular o solicitante a um único contato acessível. Se necessário, selecione o contato explicitamente."
+  },
   "ticketReply": {
     "osAccount": "Conta do sistema operacional",
     "closeLive": "Sair da sessão ao vivo e fechar “Resposta ao chamado”?",
@@ -397,6 +404,7 @@
     "unreadReplies": "Respostas não lidas",
     "waitingForTechnician": "Aguardando técnico",
     "title": "Chamados",
+    "siteDevicesTitle": "Chamados dos dispositivos deste local",
     "createTicket": "Criar chamado",
     "reviewQueue": "Fila de revisão",
     "archived": "Arquivados",
@@ -763,6 +771,7 @@
     "toast": {
       "statusUpdated": "Status atualizado",
       "statusUpdateFailed": "Falha ao atualizar status. Tente novamente.",
+      "statusChangeNotSaved": "Alteração de status não salva. Adicione a nota e resolva para salvá-la.",
       "ticketResolved": "Chamado resolvido",
       "resolveFailed": "Falha ao resolver. Tente novamente.",
       "replyFailed": "Falha ao responder. Tente novamente.",

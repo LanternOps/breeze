@@ -67,10 +67,13 @@ async function eligibleAccounts(device: RequestDevice) {
 }
 
 export async function listAssistRecipients(
-  device: RequestDevice,
+  device: RequestDevice & { status: string | null },
   scope: Pick<AuthContext, 'allowedSiteIds' | 'allowedDeviceIds'>,
 ): Promise<(AssistRecipient & { principalKey: string })[]> {
-  const accounts = await eligibleAccounts(device);
+  // An unexpired credential on a device that is not online does not show anyone
+  // is signed in now; the console then says the device is offline instead.
+  const online = device.status === 'online';
+  const accounts = (await eligibleAccounts(device)).map(row => ({ ...row, live: online && row.live }));
   if (!accounts.length) return [];
   const requests = await db.select({
     ownerKey: assistRequests.ownerKey,

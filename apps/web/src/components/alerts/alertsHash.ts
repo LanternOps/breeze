@@ -1,6 +1,6 @@
-// Alerts page hash grammar (spec 2026-10-18 §3.2.1):
+// Alerts page hash grammar (spec 2026-10-18 §3.2.1, site key spec 2026-12-19 §4.4):
 //
-//   #status=active&severity=critical,high[&hideAiNoise=1]
+//   #status=active,acknowledged&severity=critical,high[&hideAiNoise=1][&site=<id>]
 //
 // The alerts page has no tab token, so every segment is a `key=value` filter.
 // Built on the shared parser/writer in lib/hashParams.ts. Writers preserve
@@ -15,9 +15,15 @@ export interface AlertsHashState {
   status: AlertStatus[];
   severity: AlertSeverity[];
   hideAiNoise: boolean;
+  /**
+   * The site key exactly as the hash spells it, or null when the hash names
+   * none. Not shape-checked here: a malformed key must reach the site resolver
+   * (`useSiteFromHash`) and show "not found", never fall back to the unfiltered list.
+   */
+  site: string | null;
 }
 
-export const EMPTY_ALERTS_HASH: AlertsHashState = { status: [], severity: [], hideAiNoise: false };
+export const EMPTY_ALERTS_HASH: AlertsHashState = { status: [], severity: [], hideAiNoise: false, site: null };
 
 function pick<T extends string>(values: string[] | undefined, allowed: readonly T[]): T[] {
   return (values ?? []).filter((v): v is T => (allowed as readonly string[]).includes(v));
@@ -38,11 +44,14 @@ function normalizeLegacy(hash: string): string {
 
 /** `hash` may carry the leading `#` or not (useHashState strips it). */
 export function parseAlertsHash(hash: string): AlertsHashState {
-  const { params } = parseHashGrammar(normalizeLegacy(hash), NO_TABS);
+  const normalized = normalizeLegacy(hash);
+  const { params } = parseHashGrammar(normalized, NO_TABS);
   return {
     status: pick(params.status, ALERT_STATUSES),
     severity: pick(params.severity, severityOrder),
     hideAiNoise: (params.hideAiNoise ?? []).includes('1'),
+    // The shared parser drops a key with no value; an empty `site=` is still a site key.
+    site: params.site ? params.site.join(',') : normalized.split('&').includes('site=') ? '' : null,
   };
 }
 
@@ -60,6 +69,7 @@ export function mergeAlertsHash(currentHash: string, patch: Partial<AlertsHashSt
   if (patch.status !== undefined) owned.status = patch.status.length ? patch.status : null;
   if (patch.severity !== undefined) owned.severity = patch.severity.length ? patch.severity : null;
   if (patch.hideAiNoise !== undefined) owned.hideAiNoise = patch.hideAiNoise ? ['1'] : null;
+  if (patch.site !== undefined) owned.site = patch.site ? [patch.site] : null;
   // Always normalise the legacy bare token so it is replaced, not duplicated.
   return writeHashKeys(normalizeLegacy(currentHash), owned, NO_TABS);
 }

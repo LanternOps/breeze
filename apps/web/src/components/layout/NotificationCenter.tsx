@@ -19,8 +19,8 @@ import {
 import { NOTIFICATION_TYPES, type NotificationType } from '@breeze/shared';
 import { cn, formatRelativeTime } from '@/lib/utils';
 import { showToast } from '../shared/Toast';
-import { replyHref, replyToastsFor, type ReplyFields } from './replyToast';
-import { NOTIFICATIONS_CHANGED_EVENT } from '@/lib/notificationsChanged';
+import { replyArrivalCounts, replyHref, replyToastsFor, type ReplyFields } from './replyToast';
+import { NOTIFICATIONS_CHANGED_EVENT, announceTicketRepliesArrived } from '@/lib/notificationsChanged';
 import { navigateTo } from '@/lib/navigation';
 import { hashForConcern } from '@/components/wisp/wispThreadHash';
 import { playNotificationChime } from '@/lib/notificationChime';
@@ -343,11 +343,14 @@ export default function NotificationCenter() {
     const approval = arrivals.find((item) => item.type === 'approval' && !item.isOutcome);
     if (approval && soundEnabledRef.current) playNotificationChime(approval.id);
 
+    if (!arrivals.some(replyHref)) return;
+    // An open ticket list raises its unread-reply badges from the same rows (#14032).
+    announceTicketRepliesArrived(replyArrivalCounts(arrivals));
+
     // A reply toasts unless its thread is already in front of the user (the
     // ticket on the page, or the reply carried in the dock). The session store
     // is loaded on demand: ordinary bell updates do not need it. A failure here
     // costs a toast, never the bell's own state.
-    if (!arrivals.some(replyHref)) return;
     void import('../../stores/ticketSessionStore').then(({ useTicketSessionStore }) => {
       const { carried, pageTicketId } = useTicketSessionStore.getState();
       for (const { title, href } of replyToastsFor(arrivals, {
@@ -557,6 +560,9 @@ export default function NotificationCenter() {
 
   const handleNavigate = async (notification: NotificationItem) => {
     if (!notification.href) return;
+    // The header persists across page changes, so the panel would stay open
+    // over the page it just opened.
+    setIsOpen(false);
     if (!notification.read) {
       await markNotificationRead(notification.id, true);
     }
@@ -584,7 +590,13 @@ export default function NotificationCenter() {
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 top-full z-50 mt-2 w-[380px] max-w-[calc(100vw-1.5rem)] rounded-md border bg-popover shadow-lg">
+        // Below sm the bell is not the rightmost header control, so a panel
+        // anchored to it ran off the left edge: span the viewport under the
+        // header instead (h-16).
+        <div
+          data-testid="notification-panel"
+          className="fixed inset-x-3 top-16 z-50 mt-2 rounded-md border bg-popover shadow-lg sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:w-[380px] sm:max-w-[calc(100vw-1.5rem)]"
+        >
           <div className="flex items-start justify-between gap-4 border-b px-4 py-3">
             <div>
               <p className="text-sm font-semibold text-foreground">{t('layout.notifications.title')}</p>

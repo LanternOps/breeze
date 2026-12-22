@@ -70,6 +70,11 @@ const INTENTIONALLY_NO_ORG_ID: ReadonlySet<string> = new Set([
   // Suggested Fixes W1) — see the CORE_DEVICE_ORG_DENORMALIZED_TABLES comment
   // in core.ts.
   'fix_outcomes',
+  // Has org_id AND device_id, but org_id is intentionally NOT re-stamped on
+  // move: third-party install-outcome history stays with the org the install
+  // ran in (#14129), the fix_outcomes rule — see the
+  // CORE_DEVICE_ORG_DENORMALIZED_TABLES comment in core.ts.
+  'patch_install_outcomes',
   // Has org_id AND device_id, but org_id belongs to the INVOICE and the invoice
   // does not move (#3205 W07). Re-stamping would break the composite FKs to
   // invoice_lines/invoices; the table is also excluded from

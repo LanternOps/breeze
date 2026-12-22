@@ -26,6 +26,7 @@ vi.mock('../../services/configurationPolicy', async (importOriginal) => {
     validateFeaturePolicyExists: vi.fn(async () => ({ valid: true })),
     parentPolicyEnablesHpCmslCollection: vi.fn(async () => false),
     parentPolicyArmsOemUpdates: vi.fn(async () => false),
+    parentPolicyArmsPatchBitLocker: vi.fn(async () => false),
     parentPolicyArmsSecurityAgents: vi.fn(async () => false),
   };
 });

@@ -61,7 +61,7 @@ Both row types are sorted together by severity and detection time. Each EDR find
 
 ### Promoting a finding to a tracked incident
 
-Findings are read-only until you decide one is worth tracking. Finding rows in the feed are read-only and show **Promote from the EDR view** (or a **View in …** link to the source). Promote a finding from the EDR view to create a real tracked incident from it — the new incident references the originating finding (via `sourceType` / `sourceRef`, see [Creating an Incident](#creating-an-incident)) so Breeze knows it's already been handled.
+Findings are read-only until you decide one is worth tracking. Finding rows in the feed are read-only and show a **Promote from the EDR view** link to the EDR page (or a **View in …** link to the source). The EDR page is at `/security/edr` and may not appear in the Security menu on every deployment, so use that link. Promote a finding from the EDR page to create a real tracked incident from it — the new incident references the originating finding (via `sourceType` / `sourceRef`, see [Creating an Incident](#creating-an-incident)) so Breeze knows it's already been handled.
 
 Promoting the same finding a second time is blocked — Breeze returns a conflict ("This finding has already been promoted to an incident") instead of creating a duplicate. If you see this, look for the existing tracked incident in the feed rather than retrying.
 

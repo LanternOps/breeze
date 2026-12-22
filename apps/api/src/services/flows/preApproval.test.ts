@@ -28,6 +28,7 @@ vi.mock('./ownedReferences', () => ({ findOwnedScriptIds: vi.fn() }));
 vi.mock('./fleetGroups', () => ({ loadDynamicGroupDefinitions: vi.fn(async () => ({})) }));
 
 import { findOwnedScriptIds } from './ownedReferences';
+import { loadDynamicGroupDefinitions } from './fleetGroups';
 import type { RunScriptSnapshot } from '../actionIntents/runScriptSnapshot';
 import type { FlowStepPin } from '../flowValidator';
 import {
@@ -256,6 +257,19 @@ describe('assessPreApprovals', () => {
       );
       expect(r.eligibility.a0).toEqual({ eligible: true });
       expect(r.bindings.a0).toMatchObject({ lane: 'fleet', kind: 'fleet_v1', publicationId: PUB, maxTargets: 40, scriptId: SCRIPT, effectiveRunAs: 'system' });
+    });
+
+    // #14682 Task 3: a partner-wide flow's grant binds its partner groups' rules, read for the owner as a whole.
+    it('a partner-wide grant reads group definitions for the owner { null, P } and binds what it returns', async () => {
+      const partnerOwner = { orgId: null, partnerId: PARTNER };
+      selectQueue.push([scriptRow({ orgId: null, partnerId: PARTNER })]);
+      vi.mocked(loadDynamicGroupDefinitions).mockResolvedValueOnce({ [GROUP]: 'a'.repeat(64) });
+      const r = await assessPreApprovals(
+        doc([fleetStep('a0', { target: { type: 'groups', groupIds: [GROUP] } })]), [fleetPin('a0')], partnerOwner as never, ['a0'],
+        { publicationId: PUB, fleetMaxTargets: { a0: 40 } },
+      );
+      expect(vi.mocked(loadDynamicGroupDefinitions)).toHaveBeenLastCalledWith(partnerOwner, [GROUP]);
+      expect(r.bindings.a0).toMatchObject({ lane: 'fleet', selector: { dynamicGroupDefinitions: { [GROUP]: 'a'.repeat(64) } } });
     });
 
     // W6 (#5221) Task B3: the switch's generated scripts exist only in its own transaction.

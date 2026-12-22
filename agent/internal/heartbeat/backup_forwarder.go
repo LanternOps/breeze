@@ -110,6 +110,9 @@ func forwardToBackupHelper(h *Heartbeat, cmd Command, timeout time.Duration) too
 func forwardToBackupHelperWithin(h *Heartbeat, cmd Command, forwardTimeout func() (time.Duration, *tools.CommandResult)) tools.CommandResult {
 	start := time.Now()
 
+	if deferred := h.seedDeferral(cmd); deferred != nil {
+		return *deferred
+	}
 	broker := h.backupForwarder()
 	if broker == nil {
 		return tools.NewErrorResult(fmt.Errorf("session broker not available"), time.Since(start).Milliseconds())
@@ -136,6 +139,20 @@ func forwardToBackupHelperWithin(h *Heartbeat, cmd Command, forwardTimeout func(
 	queueAsync := h.wsClient != nil && h.wsClient.HasServerCapability(backupQueueAsyncCapability) &&
 		backupipc.IsQueuedWorkload(cmd.Type)
 	async := queueAsync || shouldForwardBackupRunAsync(cmd.Type, hasAsyncCapability)
+	if cmd.Type == tools.CmdBackupRun && cmd.Payload["seed"] != nil {
+		// Recheck after spawn. Count the handoff until the broker owns the
+		// run so an upgrade cannot see an empty helper between check and send.
+		h.seedForwarding.Add(1)
+		defer h.seedForwarding.Add(-1)
+		if deferred := h.seedDeferral(cmd); deferred != nil {
+			return *deferred
+		}
+		defer func() {
+			if h.rebootMgr != nil && h.rebootMgr.RestartPending() {
+				(rebootBackupGate{h}).StopSeedRuns(h.seedTime())
+			}
+		}()
+	}
 	env, err := broker.ForwardBackupCommand(cmd.ID, cmd.Type, payload, timeout, async, queueAsync)
 	if err != nil {
 		return tools.NewErrorResult(fmt.Errorf("backup command failed: %w", err), time.Since(start).Milliseconds())

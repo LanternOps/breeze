@@ -83,6 +83,9 @@ type Command struct {
 	ID      string         `json:"id"`
 	Type    string         `json:"type"`
 	Payload map[string]any `json:"payload"`
+	// RedeliveryOf is set only on a reconcile re-send (#14621): the requestId
+	// of the request in which this agent answered that it never accepted ID.
+	RedeliveryOf string `json:"redeliveryOf,omitempty"`
 }
 
 // CommandResult is the WS wire form of a command execution result.
@@ -131,6 +134,9 @@ type CommandHandler func(cmd Command) CommandResult
 
 // Client manages the WebSocket connection to the server
 type Client struct {
+	// BeginBackupStartup shares the first-contact backup report with HTTP.
+	BeginBackupStartup func(context.Context, http.Header) func(bool)
+
 	config               *Config
 	serverURLMu          sync.RWMutex
 	tlsConfigMu          sync.RWMutex
@@ -571,7 +577,17 @@ func (c *Client) connect() error {
 		case <-dialCtx.Done():
 		}
 	}()
+	var finishStartup func(bool)
+	if c.BeginBackupStartup != nil {
+		finishStartup = c.BeginBackupStartup(dialCtx, headers)
+		if finishStartup == nil && dialCtx.Err() != nil {
+			return dialCtx.Err()
+		}
+	}
 	conn, resp, err := dialer.DialContext(dialCtx, wsURL, headers)
+	if finishStartup != nil {
+		finishStartup(err == nil)
+	}
 	if err != nil {
 		// gorilla also returns the response for a 101 with malformed
 		// handshake headers; that is not a refusal.
@@ -1105,10 +1121,11 @@ func (c *Client) processCommand(cmd Command) {
 	result.CommandID = cmd.ID
 
 	// #11154: another process owns this result (the Windows self_uninstall
-	// helper). Not sent, not outboxed, and not handed off: the heartbeat keeps
-	// the command's journal entry for a restart to report.
+	// helper, or for a vendor update run the next agent start, #14818). Not
+	// sent, not outboxed, and not handed off: the heartbeat keeps the command's
+	// journal entry for a restart to report.
 	if result.Status == wire.ResultStatusHandedOff {
-		log.Info("command result handed to another process; not sending it", "commandId", cmd.ID, "commandType", cmd.Type)
+		log.Info("command result is reported separately; not sending one now", "commandId", cmd.ID, "commandType", cmd.Type)
 		return
 	}
 

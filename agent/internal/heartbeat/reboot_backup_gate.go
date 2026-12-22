@@ -9,7 +9,11 @@ type rebootBackupGate struct{ h *Heartbeat }
 // the helper (backupHelperIdle), asked on every restart. It stops an idle
 // helper as a side effect, which is harmless here: the machine is about to go
 // down, and a later backup spawns the helper again.
-func (g rebootBackupGate) BackupIdle() bool { return g.h.backupHelperIdle() }
+func (g rebootBackupGate) BackupIdle() bool {
+	// A seed can have cleared its last admission check just before the
+	// schedule, with the broker still about to record it.
+	return g.h.seedForwarding.Load() == 0 && g.h.backupHelperIdle()
+}
 
 // StopBackupsForRestart sends the job-targeted backup_stop for every run in
 // flight and returns without waiting; the reboot manager bounds the drain.

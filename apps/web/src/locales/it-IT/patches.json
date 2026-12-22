@@ -1,6 +1,8 @@
 {
   "patchApprovalModal": {
     "title": "Rivedi patch",
+    "unapproveTitle": "Revoca approvazione patch",
+    "unapproveSummary": "Questa azione rimuove l'approvazione di questa patch. Non verrà distribuita finché non sarà approvata di nuovo.",
     "close": "Chiudi",
     "cancel": "Annulla",
     "deferUntil": "Rimanda fino al",
@@ -131,7 +133,9 @@
     },
     "status": {
       "ok": "OK",
-      "outstanding": "{{count}} in sospeso"
+      "outstanding": "{{count}} in sospeso",
+      "imagesBehind_one": "{{count}} immagine non aggiornata",
+      "imagesBehind_other": "{{count}} immagini non aggiornate"
     },
     "reboot": {
       "offlineTitle": "Il dispositivo è offline — questo riflette lo stato dell'OS all'ultimo check-in e potrebbe non essere aggiornato.",
@@ -166,6 +170,45 @@
       "range": "{{from}}–{{to}} di {{total}}",
       "previous": "Pagina precedente",
       "next": "Pagina successiva"
+    },
+    "quickFilters": {
+      "needsPatches": "Patch in sospeso",
+      "critical": "Critiche",
+      "failed": "Installazioni non riuscite",
+      "reboot": "Riavvio in sospeso",
+      "thirdParty": "Terze parti in sospeso",
+      "compliant": "Conformi"
+    },
+    "fields": {
+      "compliant": "Conforme alle patch",
+      "pending": "Patch in sospeso",
+      "approved": "Patch approvate",
+      "awaitingApproval": "Patch in attesa di approvazione",
+      "failed": "Installazioni patch non riuscite",
+      "os": "Patch OS",
+      "thirdParty": "Patch di terze parti",
+      "critical": "Patch critiche",
+      "important": "Patch importanti",
+      "staleImages": "Immagini container non aggiornate",
+      "lastActivity": "Ultima attività patch",
+      "lastInstalledAt": "Ultima installazione patch",
+      "lastScannedAt": "Ultima scansione patch"
+    },
+    "install": {
+      "queued_one": "Installazione patch messa in coda su {{count}} dispositivo.",
+      "queued_other": "Installazione patch messa in coda su {{count}} dispositivi.",
+      "skippedNoApproved": "{{count}} saltati: nessuna patch approvata da installare",
+      "skippedUnavailable": "{{count}} saltati: non trovati o nessun accesso",
+      "skippedRemoved": "{{count}} saltati: rimossi da Breeze",
+      "ringNote": "Ogni dispositivo installa ciò che il suo anello di aggiornamento consente, quindi il job può ancora saltarne alcuni. Apri i risultati per vedere ogni dispositivo.",
+      "viewResults": "Visualizza risultati",
+      "viewResultsFor": "Visualizza risultati per {{org}}",
+      "dismiss": "Chiudi",
+      "failed": "Impossibile mettere in coda l’installazione delle patch",
+      "noneQueued": "Nulla è stato messo in coda: nessuna patch approvata da installare sui dispositivi selezionati",
+      "notStarted": "{{count}} job patch su {{total}} sono stati creati ma non ancora avviati. Breeze riprova automaticamente.",
+      "nothingApproved": "Nessuna patch approvata da installare",
+      "busy": "Una scansione o un’installazione di patch è ancora in fase di invio. Attendi che termini."
     }
   },
   "patchInstallHistory": {
@@ -352,13 +395,20 @@
     "title": "Gestione patch",
     "description": "Gestisci anelli di aggiornamento, approvazioni, conformità e distribuzioni patch.",
     "ringScopeHint": "Gli anelli di aggiornamento sono gestiti a livello di partner",
+    "approvalsPermissionRequired": "Per approvare, rifiutare o rinviare le patch è necessaria l’autorizzazione devices:execute.",
+    "partnerWideAccess": {
+      "approvals": "Per approvare, rifiutare o rinviare le patch è necessario l’accesso a tutte le organizzazioni.",
+      "rings": "Per creare, modificare o eliminare gli anelli di aggiornamento è necessario l’accesso a tutte le organizzazioni."
+    },
     "loadingRings": "Caricamento anelli di aggiornamento...",
     "tabs": {
       "compliance": "Conformità",
       "patches": "Patch",
       "vendorUpdates": "Aggiornamenti del produttore",
       "jobs": "Job",
-      "updateRings": "Anelli di aggiornamento"
+      "updateRings": "Anelli di aggiornamento",
+      "missingApps": "App mancanti",
+      "heldVersions": "Versioni bloccate"
     },
     "actions": {
       "runScan": "Esegui scansione",
@@ -494,7 +544,16 @@
       "all_managed_by_vendor_updates": "Saltato: tutti gli aggiornamenti in sospeso su questo dispositivo sono gestiti dagli aggiornamenti del produttore, quindi non serve alcuna approvazione.",
       "requested_patches_not_eligible": "Saltato: nessuno degli aggiornamenti selezionati per questo job può essere installato su questo dispositivo con il criterio di aggiornamento attuale.",
       "invalid_patch_ids": "Saltato: l'elenco degli aggiornamenti selezionati per questo job non era valido, quindi non è stato installato nulla.",
-      "requested_patches_no_longer_eligible": "Annullato prima della consegna: almeno uno degli aggiornamenti selezionati per questo job non è più idoneo su questo dispositivo. Esegui di nuovo l’installazione per installare quelli ancora idonei."
+      "requested_patches_no_longer_eligible": "Annullato prima della consegna: almeno uno degli aggiornamenti selezionati per questo job non è più idoneo su questo dispositivo. Esegui di nuovo l’installazione per installare quelli ancora idonei.",
+      "held_version": "Saltato: la versione offerta a questo dispositivo è trattenuta, quindi non è stata installata.",
+      "agent_too_old_for_held_package": "Saltato: questo pacchetto ha una versione trattenuta e l'agent del dispositivo è troppo vecchio per verificare quale versione installerebbe. Aggiorna l'agent per installarlo.",
+      "all_patches_held": "Saltato: tutti gli aggiornamenti approvati per questo dispositivo sono trattenuti oppure richiedono un agent più recente per verificare le versioni trattenute.",
+      "held_versions_changed": "Annullato prima della consegna: una versione di un pacchetto di questa installazione è stata trattenuta dopo l'accodamento. Esegui di nuovo l'installazione per inviare le versioni trattenute attuali."
+    },
+    "restartHold": {
+      "bitlocker_agent_too_old": "Riavvio trattenuto: l’agente è troppo vecchio per sospendere BitLocker. Aggiorna l’agente oppure riavvia il dispositivo senza sospendere BitLocker.",
+      "bitlocker_suspend_failed": "Riavvio trattenuto: non è stato possibile sospendere BitLocker, quindi il dispositivo non è stato riavviato.",
+      "unknown": "Riavvio trattenuto."
     },
     "errors": {
       "load": "Impossibile caricare il job di patch"
@@ -612,6 +671,16 @@
       "cancel": "Annulla",
       "saving": "Salvataggio...",
       "saveRing": "Salva anello"
+    },
+    "outcomeSwitches": {
+      "holdFailing": {
+        "label": "Blocca le versioni che falliscono",
+        "description": "Quando una versione rimuove un'app o non si installa su più dispositivi, Breeze smette di installarla ovunque."
+      },
+      "restorePrevious": {
+        "label": "Ripristina la versione precedente quando un aggiornamento rimuove l'app",
+        "description": "Se un aggiornamento lascia l'app mancante, l'agent reinstalla la versione che il dispositivo aveva prima."
+      }
     }
   },
   "updateRingList": {
@@ -688,13 +757,8 @@
   },
   "vendorUpdates": {
     "description": "Lo strumento di aggiornamento di ciascun produttore, mantenuto in esecuzione con una pianificazione tramite un criterio di configurazione. I dispositivi che nessun criterio di questo tipo raggiunge risultano Non gestiti.",
-    "loadError": "Impossibile caricare gli aggiornamenti del produttore.",
     "retry": "Riprova",
-    "pickOrganization": "Seleziona un’organizzazione per vedere i suoi aggiornamenti del produttore.",
-    "loading": "Caricamento degli aggiornamenti del produttore",
     "empty": "Nessun dispositivo corrisponde a questo filtro.",
-    "vendorFilter": "Produttore",
-    "allVendors": "Tutti i produttori",
     "state": {
       "upToDate": "Aggiornato",
       "overdue": "In ritardo",
@@ -702,12 +766,10 @@
       "notSupported": "Non supportato",
       "notManaged": "Non gestito",
       "waitingForReboot": "In attesa del riavvio",
-      "rebootOverdue": "Riavvio in ritardo"
+      "rebootOverdue": "Riavvio in ritardo",
+      "pendingRefresh": "In valutazione"
     },
     "columns": {
-      "device": "Dispositivo",
-      "organization": "Organizzazione",
-      "site": "Sede",
       "vendor": "Produttore",
       "state": "Stato",
       "lastRun": "Ultima esecuzione",
@@ -715,8 +777,105 @@
     },
     "never": "Mai",
     "scheduleNotHandedBack": "Breeze non è riuscito a restituire la pianificazione dello strumento del produttore",
-    "range": "{{from}}–{{to}} di {{total}}",
-    "previous": "Precedente",
-    "next": "Avanti"
+    "pendingRefreshHint": "Breeze non ha ancora determinato il criterio degli aggiornamenti del produttore per questo dispositivo. Lo stato compare al termine dell’aggiornamento.",
+    "pendingNotice_one": "{{count}} dispositivo è ancora in valutazione e appare come In valutazione fino al termine. Premi Aggiorna per vedere il resto al termine.",
+    "pendingNotice_other": "{{count}} dispositivi sono ancora in valutazione e appaiono come In valutazione fino al termine. Premi Aggiorna per vedere il resto al termine.",
+    "refresh": "Aggiorna",
+    "actions": {
+      "view": "Visualizza aggiornamenti del produttore"
+    },
+    "pickOrganizationToRefresh": "Seleziona un’organizzazione per determinare il criterio degli aggiornamenti del produttore dei dispositivi mostrati In valutazione.",
+    "refreshError": "Impossibile aggiornare gli stati degli aggiornamenti del produttore. I conteggi non sono disponibili."
+  },
+  "missingApps": {
+    "presetLabel": "App mancante dopo un aggiornamento",
+    "empty": "Nessun dispositivo ha un'app mancante dopo un aggiornamento."
+  },
+  "brokenInstall": {
+    "title": "{{name}} manca dopo un aggiornamento a {{failedVersion}} (era {{fromVersion}}).",
+    "titleNoPrevious": "{{name}} manca dopo un aggiornamento a {{failedVersion}}.",
+    "restoreFailed": "Breeze ha provato a ripristinare {{fromVersion}} senza riuscirci.",
+    "loadFailed": "Impossibile verificare le app mancanti su questo dispositivo.",
+    "actions": {
+      "reinstall": "Reinstalla {{fromVersion}}",
+      "latest": "Installa l'ultima versione",
+      "recheck": "Ricontrolla",
+      "dismiss": "Ignora"
+    },
+    "dismissConfirm": {
+      "title": "Ignorare questo avviso?",
+      "message": "L'app doveva essere rimossa."
+    },
+    "toasts": {
+      "repairQueued": "Reinstallazione in coda. Il dispositivo segnalerà il risultato.",
+      "latestQueued": "Ultima versione in coda. Il dispositivo segnalerà il risultato.",
+      "recheckQueued": "Ricontrollo in coda. Il dispositivo segnalerà il risultato.",
+      "dismissed": "Ignorato."
+    },
+    "errors": {
+      "agentTooOld": "Aggiorna l'agente Breeze su questo dispositivo per riparare da qui.",
+      "mfaRequired": "Reinstallare o ricontrollare richiede una sessione con autenticazione a due fattori. Accedi di nuovo con il secondo fattore.",
+      "notOpen": "Questo avviso è già chiuso.",
+      "previousVersionUnknown": "La versione che il dispositivo aveva prima dell'aggiornamento non è nota. Installa invece l'ultima versione.",
+      "failed": "Azione non riuscita. Riprova."
+    },
+    "refreshFailed": "Impossibile aggiornare questo elenco. Quanto mostrato potrebbe non essere aggiornato."
+  },
+  "heldVersions": {
+    "loading": "Caricamento delle versioni bloccate",
+    "loadFailed": "Impossibile caricare le versioni bloccate.",
+    "refreshFailed": "Impossibile aggiornare l'elenco. Viene mostrato l'ultimo risultato.",
+    "description": "Versioni che Breeze non installerà su alcun dispositivo del tuo account partner.",
+    "holdButton": "Blocca una versione",
+    "empty": "Nessuna versione bloccata.",
+    "release": "Sblocca",
+    "untilReleased": "Fino allo sblocco",
+    "fixesCves": "Risolve {{cves}}",
+    "columns": {
+      "package": "Pacchetto",
+      "version": "Versione",
+      "why": "Motivo",
+      "until": "Fino a",
+      "actions": "Azioni"
+    },
+    "why": {
+      "removesApp_one": "Ha rimosso l'app su {{count}} dei tuoi dispositivi",
+      "removesApp_other": "Ha rimosso l'app su {{count}} dei tuoi dispositivi",
+      "failsToInstall_one": "Installazione non riuscita su {{count}} dei tuoi dispositivi",
+      "failsToInstall_other": "Installazione non riuscita su {{count}} dei tuoi dispositivi",
+      "removesAppNoCount": "Ha rimosso l'app dopo un aggiornamento",
+      "failsToInstallNoCount": "Installazione non riuscita",
+      "heldBy": "Bloccata da {{name}}",
+      "heldManually": "Bloccata manualmente",
+      "advisoryRemovesApp": "Avviso Breeze: rimuove l'app",
+      "advisoryFailsToInstall": "Avviso Breeze: installazione non riuscita"
+    },
+    "releaseConfirm": {
+      "title": "Sbloccare questa versione?",
+      "message": "{{packageId}} {{version}} potrà essere installata di nuovo su tutti i dispositivi del tuo account partner."
+    },
+    "toasts": {
+      "released": "Sbloccata {{packageId}} {{version}}",
+      "held": "Blocco di {{packageId}} {{version}}"
+    },
+    "errors": {
+      "mfaRequired": "Bloccare o sbloccare una versione richiede una sessione con autenticazione a due fattori. Accedi di nuovo con il secondo fattore.",
+      "releaseFailed": "Impossibile sbloccare la versione",
+      "holdFailed": "Impossibile bloccare la versione"
+    },
+    "dialog": {
+      "title": "Blocca una versione",
+      "explain": "Questo blocco vale per ogni organizzazione del tuo account partner. Breeze non installerà la versione finché non la sblocchi.",
+      "packageLabel": "ID pacchetto",
+      "packagePlaceholder": "es. Zoom.Zoom",
+      "packageInvalid": "Inserisci un ID pacchetto winget come Zoom.Zoom.",
+      "versionLabel": "Versione",
+      "versionPlaceholder": "es. 6.4.1.1234",
+      "versionInvalid": "Inserisci una sola versione, senza spazi.",
+      "noteLabel": "Nota (facoltativa)",
+      "notePlaceholder": "Perché questa versione è bloccata",
+      "submit": "Blocca versione"
+    },
+    "releaseRow": "Sblocca {{packageId}} {{version}}"
   }
 }

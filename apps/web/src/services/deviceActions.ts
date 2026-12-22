@@ -1,5 +1,7 @@
+import type { LockSkipReason } from '@breeze/shared';
 import { i18n } from '../lib/i18n';
 import { fetchWithAuth } from '@/stores/auth';
+import { fetchFromAgentOwner } from '@/lib/agentOwnerFetch';
 import { extractApiError } from '../lib/apiError';
 import { createCancellableRequest } from '../lib/cancellableRequest';
 import type { ScriptAdmissionResult } from '@breeze/shared';
@@ -35,16 +37,28 @@ export interface BulkCommandFailed {
   message: string;
 }
 
-export interface BulkCommandSkipped {
-  deviceId: string;
-  code: 'ALREADY_PENDING';
-  commandId: string;
-}
+export type BulkCommandSkipped =
+  | {
+    deviceId: string;
+    code: 'ALREADY_PENDING';
+    commandId: string;
+  }
+  // #14375: the device's agent cannot lock its session (macOS, another
+  // unsupported OS, or an agent older than the helper-based lock); `lock` was
+  // not sent to it. `reason` is @breeze/shared's LockSkipReason.
+  | {
+    deviceId: string;
+    code: 'LOCK_NOT_SUPPORTED' | 'AGENT_UPGRADE_REQUIRED';
+    reason?: LockSkipReason;
+    message: string;
+    minAgentVersion?: string;
+  };
 
 export interface BulkCommandResponse {
   commands: CommandResult[];
   failed: BulkCommandFailed[];
-  // Present for refresh_inventory dedup; older API responses may omit it.
+  // Present for refresh_inventory dedup and lock's unsupported devices;
+  // older API responses may omit it.
   skipped?: BulkCommandSkipped[];
   // #5128 W2 — device IDs whose command was queued for the device's next
   // reconnect rather than delivered immediately (subset of `commands`).
@@ -98,12 +112,26 @@ async function getErrorMessage(response: Response, fallback: string): Promise<st
   }
 }
 
+/**
+ * `bitLockerChoice: 'none'` (#13204) tells the server to skip the BitLocker
+ * suspend for this one restart. It is only ever sent when asked, never as a
+ * default, and 'none' is the only value the API accepts.
+ */
+export interface RestartBitLockerOptions {
+  bitLockerChoice?: 'none';
+}
+
 export function requestDeviceCommand(
   deviceId: string,
   type: string,
   payload?: Record<string, unknown>,
+  options?: RestartBitLockerOptions,
 ): Promise<Response> {
-  const body = payload ? { type, payload } : { type };
+  const body = {
+    type,
+    ...(payload ? { payload } : {}),
+    ...(options?.bitLockerChoice ? { bitLockerChoice: options.bitLockerChoice } : {}),
+  };
   return fetchWithAuth(`/devices/${deviceId}/commands`, {
     method: 'POST',
     body: JSON.stringify(body),
@@ -113,8 +141,9 @@ export async function sendDeviceCommand(
   deviceId: string,
   type: string,
   payload?: Record<string, unknown>,
+  options?: RestartBitLockerOptions,
 ): Promise<CommandResult> {
-  const response = await requestDeviceCommand(deviceId, type, payload);
+  const response = await requestDeviceCommand(deviceId, type, payload, options);
   if (!response.ok)
     throw new Error(
       await getErrorMessage(response, 'Failed to send device command'),
@@ -358,9 +387,15 @@ function bulkWakeFailureLabel(failure: BulkWakeFailed): string {
 export async function sendBulkCommand(
   deviceIds: string[],
   type: string,
-  payload?: Record<string, unknown>
+  payload?: Record<string, unknown>,
+  options?: RestartBitLockerOptions
 ): Promise<BulkCommandResponse> {
-  const body = payload ? { deviceIds, type, payload } : { deviceIds, type };
+  const body = {
+    deviceIds,
+    type,
+    ...(payload ? { payload } : {}),
+    ...(options?.bitLockerChoice ? { bitLockerChoice: options.bitLockerChoice } : {}),
+  };
   const response = await fetchWithAuth('/devices/bulk/commands', {
     method: 'POST',
     body: JSON.stringify(body)
@@ -574,7 +609,7 @@ export function scriptTargetSessions(sessions: LiveSession[]): LiveSession[] {
  * failure loudly rather than showing an empty picker.
  */
 export async function fetchLiveSessions(deviceId: string): Promise<LiveSession[]> {
-  const response = await fetchWithAuth(`/devices/${deviceId}/sessions/live`);
+  const response = await fetchFromAgentOwner(`/devices/${deviceId}/sessions/live`);
   const body = await response.json().catch(() => null);
   if (!response.ok) {
     throw new Error((body as { error?: string } | null)?.error ?? 'Failed to list sessions');
@@ -813,12 +848,13 @@ export async function enterMaintenanceMode(
 /**
  * "Force reboot now" (#8729): POST /devices/:id/force-reboot. The body is
  * `.strict()` on the server — only the step-up grant, when the server asked for
- * one. Errors arrive as DeviceActionError with the route's `code`
+ * one, plus `bitLockerChoice: 'none'` (#13204) when the operator ticked the
+ * box. Errors arrive as DeviceActionError with the route's `code`
  * (STEP_UP_REQUIRED, MFA_REQUIRED, DEVICE_OFFLINE, AGENT_UPGRADE_REQUIRED).
  */
 export async function forceRebootDevice(
   deviceId: string,
-  body: { stepUpGrant?: string }
+  body: { stepUpGrant?: string } & RestartBitLockerOptions
 ): Promise<any> {
   return gatedRequest(`/devices/${deviceId}/force-reboot`, body, 'Failed to force reboot the device');
 }

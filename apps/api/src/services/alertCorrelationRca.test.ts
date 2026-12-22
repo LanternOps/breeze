@@ -217,6 +217,8 @@ vi.mock('drizzle-orm', () => ({
   inArray: (col: unknown, vals: unknown[]) => ({ op: 'inArray', col, vals }),
   isNull: (col: unknown) => ({ op: 'isNull', col }),
   lte: (col: unknown, val: unknown) => ({ op: 'lte', col, val }),
+  // metricsStore bounds every read with an exclusive `lt` end (#14216).
+  lt: (col: unknown, val: unknown) => ({ op: 'lt', col, val }),
   not: (arg: unknown) => ({ op: 'not', args: [arg] }),
   or: (...args: unknown[]) => ({ op: 'or', args }),
 }));

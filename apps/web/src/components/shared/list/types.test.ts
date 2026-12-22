@@ -10,6 +10,7 @@ import {
 } from '@breeze/shared';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type * as device from '../../../lib/deviceList/types';
+import type { SoftwareTitleKey } from '../../software/titles/types';
 import type {
   ActionTargets,
   ListLoadError,
@@ -17,6 +18,7 @@ import type {
   ListQueryState,
   ListSource,
   MatchingResolution,
+  MatchingSkipReason,
   ObjectAction,
   Page,
   RowFacts,
@@ -65,5 +67,33 @@ describe('list contract types', () => {
       .toExtend<NonNullable<Page<DeviceSummary>['classCounts']>>();
     expectTypeOf<MatchingResolution['eligibleIds']>().toEqualTypeOf<string[]>();
     expectTypeOf<MatchingResolution<number>['eligibleIds']>().toEqualTypeOf<number[]>();
+  });
+
+  it('takes the skip reasons of a list that is not devices, and keeps the device ones by default', () => {
+    type TitleResolution = MatchingResolution<SoftwareTitleKey, 'excluded' | 'alreadyApplied'>;
+    expectTypeOf<TitleResolution['eligibleIds']>().toEqualTypeOf<SoftwareTitleKey[]>();
+    expectTypeOf<TitleResolution['skipped']>()
+      .toEqualTypeOf<Partial<Record<'excluded' | 'alreadyApplied', number>>>();
+    expectTypeOf<MatchingResolution['skipped']>().toEqualTypeOf<Partial<Record<MatchingSkipReason, number>>>();
+    const titles: TitleResolution = {
+      eligibleIds: [{ name: 'Zoom', vendor: null }],
+      eligibleCount: 1,
+      maxTargets: 1000,
+      overCap: false,
+      blockReason: null,
+      skipped: { alreadyApplied: 2 },
+      deviceReportedFields: [],
+    };
+    const devices: MatchingResolution = {
+      eligibleIds: ['d1'],
+      eligibleCount: 1,
+      maxTargets: 500,
+      overCap: false,
+      blockReason: null,
+      skipped: { notAgent: 1 },
+      deviceReportedFields: [],
+    };
+    expect(titles.skipped.alreadyApplied).toBe(2);
+    expect(devices.skipped.notAgent).toBe(1);
   });
 });

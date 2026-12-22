@@ -66,7 +66,7 @@ const WRITERS: Record<string, Classification> = {
   'src/services/softwareDownloadPolicy.ts': { sites: 1, kind: 'no-agent-settings', reason: 'organizations.settings.softwareDownloadPolicy only (read-modify-write)' },
   'src/services/tenantCascade.ts': { sites: 3, kind: 'no-agent-settings', reason: 'partners service_management_mode/psa connection reset only' },
   'src/services/tenantOffboarding.ts': { sites: 14, kind: 'no-agent-settings', reason: 'offboarding lifecycle columns and settings archive/merge markers only' },
-  'src/services/unassignedPool/incidentActions.ts': { sites: 1, kind: 'no-agent-settings', reason: 'partners.deployKeyEnrollmentEnabled only' },
+  'src/services/unassignedPool/incidentActions.ts': { sites: 2, kind: 'no-agent-settings', reason: 'partners.deployKeyEnrollmentEnabled and holdingAreaTechnicianAccess only' },
 };
 
 const API_ROOT = join(import.meta.dirname, '..', '..');

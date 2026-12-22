@@ -78,7 +78,8 @@ If some customers are protected by N-able Cove Data Protection, you can connect 
 
 Each device also has its own **Backup** tab (on the device detail page) for single-device actions:
 
-- **Run backup now** — triggers an immediate backup for that one device. It's disabled when the device is offline or has no backup policy assigned, and if a backup is already running it shows a friendly "already running" message instead of starting a second job. This is different from the dashboard's **Run all backups**, which fans out a run across every protected device.
+- **Run backup now** — triggers an immediate backup for that one device. It's disabled when the device has no backup policy assigned, when its status is not **Online** (an offline device, and also one that is updating or in maintenance; hover the button for the reason), and, from v0.133.0, while a backup for that device is queued or running ("A backup is already queued or running for this device."). This is different from the dashboard's **Run all backups**, which fans out a run across every protected device.
+- **Last backup** (v0.133.0) shows the newest backup that has finished, with its outcome and when it ended, or **No finished backup yet**. A backup that is still running is shown in its own progress card, not here.
 - **Next run** and **Last success** are shown in the device's effective timezone (with the zone label), matching the schedule you set in the policy editor — not your browser's local time. A schedule set for "03:00 in the device's timezone" reads as `03:00 AM` on the tab, not shifted to wherever your browser happens to be.
 
 ---

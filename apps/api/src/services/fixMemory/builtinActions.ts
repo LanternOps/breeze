@@ -31,6 +31,11 @@ const OS: Record<string, 'windows' | 'macos' | 'linux'> = { windows: 'windows', 
 
 async function queue(device: Device, type: string, payload: Record<string, unknown>, userId: string): Promise<BuiltinDispatch> {
   const res = await queueCommandForExecutionWithSystemPrecheck(device.id, type, payload, { userId, expectedOrgId: device.orgId });
+  // #13202: the device's patch policy suspends BitLocker before restarts and its
+  // agent is too old to (or the restart carries a delay): a conflict to act on.
+  if (!res.command && (res.refusal === 'bitlocker_agent_too_old' || res.refusal === 'bitlocker_suspend_delay')) {
+    return { ok: false, status: 409, error: res.error ?? 'The restart could not be sent' };
+  }
   if (!res.command) {
     return {
       ok: false,

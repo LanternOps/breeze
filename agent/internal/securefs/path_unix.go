@@ -235,20 +235,8 @@ func privateDirInfo(path string) (os.FileInfo, error) {
 		return nil, err
 	}
 	defer func() { _ = unix.Close(fd) }()
-	var stat unix.Stat_t
-	if err := unix.Fstat(fd, &stat); err != nil {
+	if err := checkPrivateDirFD(fd); err != nil {
 		return nil, err
-	}
-	if stat.Uid != uint32(os.Geteuid()) {
-		return nil, fmt.Errorf("private directory owner does not match the service account")
-	}
-	if stat.Mode&0o077 != 0 {
-		return nil, fmt.Errorf("directory grants access to another account (mode %04o)", stat.Mode&0o777)
-	}
-	if hasACL, err := dirHasExtendedACL(fd); err != nil {
-		return nil, fmt.Errorf("inspect directory access control list: %w", err)
-	} else if hasACL {
-		return nil, fmt.Errorf("directory carries an extended or default access control list")
 	}
 	duplicate, err := unix.Dup(fd)
 	if err != nil {
@@ -257,6 +245,30 @@ func privateDirInfo(path string) (os.FileInfo, error) {
 	file := os.NewFile(uintptr(duplicate), path)
 	defer func() { _ = file.Close() }()
 	return file.Stat()
+}
+
+func checkPrivateDirHandle(handle uintptr) error { return checkPrivateDirFD(int(handle)) }
+
+func checkPrivateDirFD(fd int) error {
+	var stat unix.Stat_t
+	if err := unix.Fstat(fd, &stat); err != nil {
+		return err
+	}
+	if stat.Mode&unix.S_IFMT != unix.S_IFDIR {
+		return fmt.Errorf("private directory is not a directory")
+	}
+	if stat.Uid != uint32(os.Geteuid()) {
+		return fmt.Errorf("private directory owner does not match the service account")
+	}
+	if stat.Mode&0o077 != 0 {
+		return fmt.Errorf("directory grants access to another account (mode %04o)", stat.Mode&0o777)
+	}
+	if hasACL, err := dirHasExtendedACL(fd); err != nil {
+		return fmt.Errorf("inspect directory access control list: %w", err)
+	} else if hasACL {
+		return fmt.Errorf("directory carries an extended or default access control list")
+	}
+	return nil
 }
 
 func ensurePrivateDirInRoot(root *os.Root, relative string) error {
@@ -302,7 +314,7 @@ func ensureDir(path string, mode os.FileMode, private bool) error {
 // winAttrs is accepted and ignored here: Windows file attributes have no
 // Unix equivalent, so a Windows manifest restored onto Linux/macOS simply
 // drops them (the same way Owner is dropped in the other direction).
-func installFile(base, relative, source string, mode os.FileMode, modTime time.Time, owner *Owner, _ uint32, sec *SecurityApplier, removeSource bool, input *os.File) ([]error, error) {
+func installFile(base, relative, source string, mode os.FileMode, modTime time.Time, owner *Owner, _ uint32, sec *SecurityApplier, removeSource bool, input *os.File, wrap func(io.Reader) io.Reader) ([]error, error) {
 	baseFD, err := openAbsoluteDir(base, true, 0o755)
 	if err != nil {
 		return nil, fmt.Errorf("open target base: %w", err)
@@ -343,7 +355,11 @@ func installFile(base, relative, source string, mode os.FileMode, modTime time.T
 		}
 	}()
 
-	if _, err := io.Copy(temp, src); err != nil {
+	var content io.Reader = src
+	if wrap != nil {
+		content = wrap(content)
+	}
+	if _, err := io.Copy(temp, content); err != nil {
 		return nil, fmt.Errorf("copy staging file: %w", err)
 	}
 	var warnings []error
@@ -534,4 +550,16 @@ func applyDirSecurity(base, relative string, sec SecurityApplier) error {
 	}
 	defer func() { _ = unix.Close(dirFD) }()
 	return sec.Apply(uintptr(dirFD))
+}
+
+func openRegularAt(base *os.File, name string, writable bool) (*os.File, error) {
+	flags := unix.O_RDONLY
+	if writable {
+		flags = unix.O_RDWR
+	}
+	fd, err := unix.Openat(int(base.Fd()), name, flags|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(fd), filepath.Join(base.Name(), name)), nil
 }

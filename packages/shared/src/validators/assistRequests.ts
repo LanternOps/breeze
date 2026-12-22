@@ -9,6 +9,9 @@ export type AssistRequestEntryPoint = typeof ASSIST_REQUEST_ENTRY_POINTS[number]
 export const ASSIST_START_REFUSALS = [
   'requests_off', 'messaging_off', 'agent_unsupported', 'no_recipient',
   'recipient_changed', 'no_permission', 'rate_limited',
+  // Breeze Assist on the device is refused right now (quarantined, decommissioned
+  // or a suspended agent). An offline device is not unreachable: the request waits.
+  'device_unreachable',
 ] as const;
 export type AssistStartRefusal = typeof ASSIST_START_REFUSALS[number];
 

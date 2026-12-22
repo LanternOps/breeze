@@ -5,53 +5,13 @@
 // log noise (the spec says: "If the endpoint returns 404 in your tests,
 // leave a TODO and skip"). TODO: drop the 404 fallback once the backend
 // preview endpoint is live everywhere.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
+import type { FilterConditionGroup } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
-import { NO_VALUE_OPERATORS } from './filterMigration';
-
-function isGroup(c: FilterCondition | FilterConditionGroup): c is FilterConditionGroup {
-  return Array.isArray((c as FilterConditionGroup).conditions);
-}
-
-function isBlank(v: unknown): boolean {
-  if (v === null || v === undefined) return true;
-  if (typeof v === 'string') return v.trim() === '';
-  if (typeof v === 'number') return Number.isNaN(v);
-  if (Array.isArray(v)) return v.length === 0;
-  return false;
-}
-
-function conditionAwaitingValue(c: FilterCondition): boolean {
-  if (NO_VALUE_OPERATORS.includes(c.operator)) return false;
-  const v = c.value as unknown;
-  if (isBlank(v)) return true;
-  // Range / relative-date shapes ({from,to}, {amount,unit}): incomplete while
-  // any part is still blank. Date instances are complete values.
-  if (typeof v === 'object' && !(v instanceof Date)) {
-    return Object.values(v as Record<string, unknown>).some(isBlank);
-  }
-  return false;
-}
-
-function collectLeaves(group: FilterConditionGroup, out: FilterCondition[] = []): FilterCondition[] {
-  for (const c of group.conditions) {
-    if (isGroup(c)) collectLeaves(c, out);
-    else out.push(c);
-  }
-  return out;
-}
-
-// True when the group has conditions but none of them has a value yet (e.g. a
-// Site / Device Group chip opened with nothing ticked). Previewing such a group
-// returns a meaningless "~0 devices match" (#9857), so the footer shows a hint
-// instead. A partly filled group (sentence builder with one blank row) still
-// previews, as it did before.
-export function isAwaitingValue(group: FilterConditionGroup): boolean {
-  const leaves = collectLeaves(group);
-  return leaves.length > 0 && leaves.every(conditionAwaitingValue);
-}
+import { withoutIncompleteConditions } from '@/lib/filterConditionCompleteness';
+import { useFilterFieldLookup } from './pageFilterFields';
+import { optionsOrgInit, useListOptionsOrgId } from './listOptionsOrg';
 
 export interface FilterPreviewFooterProps {
   // Single-chip preview group. Caller wraps the in-flight chip into an
@@ -60,18 +20,33 @@ export interface FilterPreviewFooterProps {
   group: FilterConditionGroup | null;
 }
 
-export function FilterPreviewFooter({ group }: FilterPreviewFooterProps) {
+export function FilterPreviewFooter({ group: requested }: FilterPreviewFooterProps) {
   const { t } = useTranslation('devices');
+  // The preview endpoint reads the catalog only; a filter on a field of this
+  // list's own gets no count (the list itself shows its total).
+  const group = useFilterFieldLookup().usesPageFields(requested) ? null : requested;
   const [count, setCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [skipped, setSkipped] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  // Counted in the list's organization when the list is pinned to one (#14214).
+  const listOrgId = useListOptionsOrgId();
 
   const isEmpty = !group || group.conditions.length === 0;
-  const awaitingValue = !isEmpty && isAwaitingValue(group);
+  // The conditions the list applies (#14387): a half-built row (a "Site is"
+  // with no site, a blank text, a range with one end) is left out here as the
+  // list leaves it out of its query (lib/filterConditionCompleteness), so the
+  // count answers the same question the list does. Serialized, so a change to
+  // a half-built row alone does not ask again.
+  const requestBody = useMemo(() => {
+    const complete = group ? withoutIncompleteConditions(group) : null;
+    return complete ? JSON.stringify({ conditions: complete, limit: 1 }) : null;
+  }, [group]);
+  // Conditions, none complete yet (#9857): a hint instead of a meaningless "~0".
+  const awaitingValue = !isEmpty && requestBody === null;
 
   useEffect(() => {
-    if (!group || group.conditions.length === 0 || isAwaitingValue(group)) {
+    if (requestBody === null) {
       abortRef.current?.abort();
       setCount(null);
       setLoading(false);
@@ -83,16 +58,18 @@ export function FilterPreviewFooter({ group }: FilterPreviewFooterProps) {
     abortRef.current = ctrl;
     const id = window.setTimeout(async () => {
       setLoading(true);
+      // A failed or refused preview never leaves the last number standing as current.
+      setCount(null);
       try {
         const res = await fetchWithAuth('/filters/preview', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ conditions: group, limit: 1 }),
-          signal: ctrl.signal
+          body: requestBody,
+          signal: ctrl.signal,
+          ...optionsOrgInit(listOrgId),
         });
         if (res.status === 404) {
           setSkipped(true);
-          setCount(null);
           return;
         }
         if (res.ok) {
@@ -100,14 +77,14 @@ export function FilterPreviewFooter({ group }: FilterPreviewFooterProps) {
           const total = body?.data?.totalCount;
           setCount(typeof total === 'number' ? total : null);
         }
-      } catch (e) {
-        if ((e as Error).name !== 'AbortError') setCount(null);
+      } catch {
+        // An abort is the next request taking over; anything else leaves no count.
       } finally {
         setLoading(false);
       }
     }, 350);
     return () => { window.clearTimeout(id); ctrl.abort(); };
-  }, [group, skipped]);
+  }, [requestBody, skipped, listOrgId]);
 
   if (skipped) {
     return (

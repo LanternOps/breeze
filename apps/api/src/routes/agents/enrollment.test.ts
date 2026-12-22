@@ -34,6 +34,9 @@ vi.mock('../../db', () => ({
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  // Outside a DB context the real one runs the work at once.
+  runAfterDbContextCommit: vi.fn((_label: string, work: () => unknown) => { void work(); }),
+  hasDbAccessContext: vi.fn(() => false),
 }));
 
 vi.mock('../../services/manifestSigning', () => ({
@@ -53,6 +56,22 @@ const { disconnectAgentCredentialGenerationMock, publishAgentCredentialRevocatio
   disconnectAgentCredentialGenerationMock: vi.fn().mockReturnValue('closed'),
   publishAgentCredentialRevocationMock: vi.fn().mockResolvedValue('published'),
 }));
+// #13656 W2c: the routing module is real (spied); its local close and its
+// publish reach the agentWs mocks below.
+// #13656 W2c: routing closes through the socket map's registration; here
+// that is the agentWs mock above, so its assertions stay the one-process parity.
+vi.mock('../../services/agentCredentialRevocation', async () => {
+  const ws = await import('../agentWs');
+  return { publishAgentCredentialRevocation: ws.publishAgentCredentialRevocation };
+});
+vi.mock('../../services/localAgentSockets', async () => {
+  const ws = await import('../agentWs');
+  return { localAgentSockets: () => ws, registerLocalAgentSockets: vi.fn() };
+});
+vi.mock('../../services/agentRouting', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/agentRouting')>();
+  return { ...actual, disconnectGeneration: vi.fn(actual.disconnectGeneration) };
+});
 vi.mock('../agentWs', () => ({
   disconnectAgentCredentialGeneration: disconnectAgentCredentialGenerationMock,
   publishAgentCredentialRevocation: publishAgentCredentialRevocationMock,
@@ -238,6 +257,7 @@ import {
   supportSessions as supportSessionsTable,
 } from '../../db/schema';
 import { enrollmentRoutes } from './enrollment';
+import { disconnectGeneration } from '../../services/agentRouting';
 
 function buildApp(): Hono {
   const app = new Hono();
@@ -1494,6 +1514,13 @@ describe('POST /agents/enroll — 401 reason disambiguation', () => {
       agentId: 'agent-id-before-reenroll',
       revokedTokenHashes: [validHash],
     });
+    // uses agentRouting: one disconnectGeneration, one publish (as on main).
+    expect(disconnectGeneration).toHaveBeenCalledWith(
+      'agent-id-before-reenroll',
+      [validHash],
+      'Agent credentials replaced by re-enrollment',
+    );
+    expect(publishAgentCredentialRevocationMock).toHaveBeenCalledTimes(1);
     expect(admitPartnerDeviceCapacityMock).not.toHaveBeenCalled();
     expect(raiseDeviceIdentityCollisionAlert).not.toHaveBeenCalled();
     // #9617: an in-place re-enrollment must not re-apply the org default group.

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { encodeListFilter } from '../shared/list/useListHashState';
 import {
   encodePatchesHash,
   mergePatchesHash,
-  mergeVendorUpdatesHash,
   orgAgnosticPatchesHash,
   parsePatchesHash,
 } from './patchesHash';
@@ -110,15 +110,7 @@ describe('the Vendor updates tab (#11074)', () => {
     expect(parsePatchesHash('#vendor-updates&state=bogus&lane=acer')).toMatchObject({ vendorState: null, vendorLane: null });
   });
 
-  it('writes its own keys and keeps the rest', () => {
-    expect(mergeVendorUpdatesHash('#vendor-updates', { state: 'overdue' })).toBe('#vendor-updates&state=overdue');
-    expect(mergeVendorUpdatesHash('#vendor-updates&state=overdue', { lane: 'dell' })).toBe('#vendor-updates&state=overdue&lane=dell');
-    expect(mergeVendorUpdatesHash('#vendor-updates&state=overdue&lane=dell', { state: 'all' })).toBe('#vendor-updates&lane=dell');
-    expect(mergeVendorUpdatesHash('#vendor-updates&lane=dell', { lane: 'all' })).toBe('#vendor-updates');
-    expect(mergeVendorUpdatesHash('#vendor-updates&foo=1', { state: 'failing' })).toBe('#vendor-updates&foo=1&state=failing');
-  });
-
-  it('keeps the tab and its filters across an org switch: a fixed vocabulary means the same in every org', () => {
+  it('keeps the tab and a link not adopted yet across an org switch: a fixed vocabulary means the same in every org', () => {
     expect(orgAgnosticPatchesHash('#vendor-updates&state=overdue&lane=dell')).toBe('vendor-updates&state=overdue&lane=dell');
     expect(orgAgnosticPatchesHash('#vendor-updates')).toBe('vendor-updates');
     expect(orgAgnosticPatchesHash('#vendor-updates&foo=1')).toBe('vendor-updates');
@@ -131,5 +123,72 @@ describe('the Vendor updates tab (#11074)', () => {
   it('leaves the compliance status alone', () => {
     expect(parsePatchesHash('#compliance&status=failed').vendorState).toBeNull();
     expect(mergePatchesHash('#compliance', { status: 'failed' })).toBe('#compliance&status=failed');
+  });
+});
+
+describe('orgAgnosticPatchesHash with the compliance device list’s filter', () => {
+  const hashOf = (conditions: unknown[], rest = '') =>
+    `#compliance&devices.filters=${encodeListFilter({ operator: 'AND', conditions } as never)}${rest}`;
+  const failed = { field: 'patch.failed', operator: 'greaterThan', value: 0 };
+
+  it('keeps a filter on patch state, and drops the page and sort', () => {
+    const hash = hashOf([failed, { field: 'system.rebootRequired', operator: 'equals', value: true }], '&devices.page=3&devices.sort=hostname.asc');
+    expect(orgAgnosticPatchesHash(hash)).toBe(hash.slice(1, hash.indexOf('&devices.page')));
+  });
+
+  it('keeps it when the hash names no tab', () => {
+    const hash = hashOf([failed]).replace('compliance&', '');
+    expect(orgAgnosticPatchesHash(hash)).toBe(`compliance&${hash.slice(1)}`);
+  });
+
+  it('drops a filter that names something of the organization being left', () => {
+    expect(orgAgnosticPatchesHash(hashOf([failed, { field: 'siteId', operator: 'equals', value: 's1' }]))).toBe('compliance');
+  });
+
+  it('does not carry the filter to another tab', () => {
+    expect(orgAgnosticPatchesHash(hashOf([failed]).replace('compliance', 'jobs'))).toBe('jobs');
+  });
+});
+
+describe('orgAgnosticPatchesHash with the Vendor updates list’s filter', () => {
+  const hashOf = (conditions: unknown[], rest = '') =>
+    `#vendor-updates&vendor.filters=${encodeListFilter({ operator: 'AND', conditions } as never)}${rest}`;
+  const failing = { field: 'oemUpdate.state', operator: 'equals', value: 'failing' };
+  const dell = { field: 'oemUpdate.lane', operator: 'equals', value: 'dell' };
+
+  it('keeps a filter on the projection’s fields, and drops the page and sort', () => {
+    const hash = hashOf([failing, dell], '&vendor.page=2&vendor.sort=hostname.asc');
+    expect(orgAgnosticPatchesHash(hash)).toBe(hash.slice(1, hash.indexOf('&vendor.page')));
+  });
+
+  it('drops a filter that names something of the organization being left', () => {
+    expect(orgAgnosticPatchesHash(hashOf([failing, { field: 'siteId', operator: 'equals', value: 's1' }]))).toBe('vendor-updates');
+  });
+
+  it('does not carry the filter to another tab', () => {
+    expect(orgAgnosticPatchesHash(hashOf([failing]).replace('vendor-updates', 'jobs'))).toBe('jobs');
+  });
+
+  it('is not the compliance list’s filter', () => {
+    expect(orgAgnosticPatchesHash(hashOf([failing]).replace('vendor-updates', 'compliance'))).toBe('compliance');
+  });
+});
+
+describe('the Missing apps tab (#14132)', () => {
+  it('reads the tab and keeps it across an org switch', () => {
+    expect(parsePatchesHash('#missing-apps')).toMatchObject({ tab: 'missing-apps' });
+    expect(orgAgnosticPatchesHash('#missing-apps')).toBe('missing-apps');
+  });
+});
+
+describe('the Held versions tab (#14134)', () => {
+  it('reads the tab and keeps it across an org switch', () => {
+    expect(parsePatchesHash('#held-versions')).toMatchObject({ tab: 'held-versions' });
+    expect(orgAgnosticPatchesHash('#held-versions')).toBe('held-versions');
+  });
+
+  it('is not mistaken for the patches tab and takes no selection', () => {
+    expect(parsePatchesHash('#patches')).toMatchObject({ tab: 'patches' });
+    expect(parsePatchesHash('#held-versions')).toMatchObject({ tab: 'held-versions', selection: null });
   });
 });

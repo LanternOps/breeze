@@ -191,7 +191,8 @@
     "aiTask": "KI-Aufgabe",
     "settingsAi": "KI-Einstellungen",
     "settingsFlowLimits": "Ablauflimits",
-    "ticketsImport": "Tickets importieren"
+    "ticketsImport": "Tickets importieren",
+    "adminPatchAdvisories": "Patch-Hinweise"
   },
   "layout": {
     "metaDescription": "Breeze RMM - Remote-Überwachung und -Verwaltung",

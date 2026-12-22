@@ -7,7 +7,14 @@ import (
 	"os"
 	"runtime"
 	"syscall"
+	"time"
 )
+
+type seedScaleStamp = time.Time
+
+func seedScaleNow() seedScaleStamp { return time.Now() }
+
+func seedScaleSeconds(start, end seedScaleStamp) float64 { return end.Sub(start).Seconds() }
 
 // seedScaleRSSBytes is the process's peak resident set size from getrusage
 // (ru_maxrss is bytes on darwin, KiB on Linux). 0 if unavailable.

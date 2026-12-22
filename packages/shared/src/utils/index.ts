@@ -57,6 +57,7 @@ export {
   type ExclusionPatternVerdict,
   type ExclusionPatternProblem,
 } from './backupExclusionGlob';
+export * from './backupAppCacheExclusions';
 export * from './hardwareLifecycle';
 export * from './hardwareLifecycleStorage';
 export * from './storageFormat';
@@ -81,6 +82,8 @@ export * from './paymentMethodLabel';
 export * from './discoverySubnetLimit';
 export * from './networkProxyOptIn';
 export * from './forceReboot';
+export * from './deviceLock';
+export * from './restartBitLocker';
 export * from './networkIsolation';
 export * from './businessTime';
 export * from './evidenceCursor';
@@ -91,3 +94,6 @@ export * from './orgNameMatch';
 export * from './printerMib';
 export * from './printerDerivations';
 export * from './wispConcernFold';
+
+// Third-party patch outcomes (#14129)
+export * from './patchOutcomes';

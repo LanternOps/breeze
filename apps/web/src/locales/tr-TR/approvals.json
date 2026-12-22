@@ -11,6 +11,22 @@
   "requestedBy": "İsteyen: {{client}}",
   "proposedByAgent": "{{agent}} tarafından önerildi (yapay zeka temsilcisi)",
   "targetDevice": "Hedef cihaz: {{hostname}}",
+  "removalDevices": {
+    "heading_one": "{{org}} içinde {{count}} cihaz:",
+    "heading_other": "{{org}} içinde {{count}} cihaz:",
+    "headingNoOrg_one": "{{count}} cihaz:",
+    "headingNoOrg_other": "{{count}} cihaz:",
+    "more_one": "ve {{count}} tane daha",
+    "more_other": "ve {{count}} tane daha",
+    "showAll": "Tümünü göster",
+    "showFewer": "Daha az göster",
+    "notViewable_one": "ve göremediğiniz {{count}} cihaz",
+    "notViewable_other": "ve göremediğiniz {{count}} cihaz",
+    "notViewableNone_one": "göremediğiniz {{count}} cihaz",
+    "notViewableNone_other": "göremediğiniz {{count}} cihaz",
+    "notFound_one": "{{count}} cihaz artık bu kuruluşta değil",
+    "notFound_other": "{{count}} cihaz artık bu kuruluşta değil"
+  },
   "batch": {
     "approveAll": "Tümünü onayla ({{count}})",
     "declineAll": "Tümünü reddet ({{count}})",

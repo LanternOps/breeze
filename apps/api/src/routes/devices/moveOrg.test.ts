@@ -134,8 +134,8 @@ vi.mock('../../services/auditEvents', () => ({
   writeRouteAudit: vi.fn(),
 }));
 
-vi.mock('../agentWs', () => ({
-  disconnectAgent: vi.fn(() => true),
+vi.mock('../../services/agentRouting', () => ({
+  disconnect: vi.fn(async () => 'closed'),
 }));
 
 vi.mock('../../services/deviceLinkGroups', () => ({
@@ -204,7 +204,7 @@ import { db } from '../../db';
 import { auditLogs, ticketComments, ticketOutbox, tickets } from '../../db/schema';
 import { getDeviceWithOrgAndSiteCheck } from './helpers';
 import { writeRouteAudit } from '../../services/auditEvents';
-import { disconnectAgent } from '../agentWs';
+import { disconnect as disconnectAgent } from '../../services/agentRouting';
 import { dissolveLinkGroupIfBelowMinimum } from '../../services/deviceLinkGroups';
 import { propagateCancelledDeviceCommands } from '../../services/commandCancelPropagation';
 import { moveOrgRoutes } from './moveOrg';
@@ -571,6 +571,13 @@ describe('POST /devices/:id/move-org', () => {
       rigMove();
       expect((await move()).status).toBe(200);
     });
+    it('uses agentRouting', async () => {
+      rigMove();
+      expect((await move()).status).toBe(200);
+      expect(disconnectAgent).toHaveBeenCalledWith(
+        'agent-abc-123', 4040, 'device moved to a different organization, reconnecting',
+      );
+    });
     it('maps the database isolation move fence to the same 409 after a race', async () => {
       rigMove();
       rigTransactionSuccess(undefined, Object.assign(new Error('query failed'), { cause: { code: '55000', message: 'isolation_unresolved: release before moving' } }));
@@ -841,8 +848,8 @@ describe('POST /devices/:id/move-org', () => {
       // org's RLS context until natural reconnect (could be hours).
       expect(disconnectAgent).toHaveBeenCalledWith(
         'agent-abc-123',
-        expect.any(Number),
-        expect.stringContaining('different organization'),
+        4040,
+        'device moved to a different organization, reconnecting',
       );
     });
 

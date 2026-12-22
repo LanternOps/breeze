@@ -59,6 +59,15 @@ export default function DockShell() {
     if (target?.isConnected) target.focus();
   }, [close]);
 
+  // Toasts move clear of the dock's composer while it is open (#14085); the
+  // geometry is in globals.css (html[data-toast-dock]).
+  useEffect(() => {
+    if (!open) return;
+    const root = document.documentElement;
+    root.setAttribute('data-toast-dock', '');
+    return () => root.removeAttribute('data-toast-dock');
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {

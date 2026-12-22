@@ -89,6 +89,7 @@ it('notifies the assignee and live user once each with only name and ticket iden
   expect(pushes.map(p => p.userId)).toEqual(recipients());
   expect(m.permissions).toHaveBeenCalledWith('tech', { partnerId: 'p', orgId: 'org' }, { bypassCache: true });
   expect(pushes[0]?.minAppVersion).toBe(REQUESTER_REPLY_PUSH_MIN_APP_VERSION);
+  expect(pushes.map(p => p.budget)).toEqual(['reply', 'reply']);
   expect(m.notify).toHaveBeenCalledWith({
     userId: 'tech', orgId: 'org', type: 'ticket', priority: 'normal', message: null,
     title: 'Sam replied on T-1', link: '/tickets#T-1', dedupeKey: 'ticket:new:reply:e:tech',

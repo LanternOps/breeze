@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { FilterConditionGroup } from '@breeze/shared';
+import { DEVICE_BULK_ACTIONS, type DeviceSummary, type FilterConditionGroup } from '@breeze/shared';
 
 import '../../../lib/i18n';
 import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
@@ -41,10 +41,12 @@ type TargetsBody = { query: Record<string, unknown>; excluded: string[]; countOn
 interface Answers {
   counts?: Record<string, { eligible: number; overCap: boolean; blockReason: 'mixedOrg' | 'belowMin' | null }>;
   resolution?: Record<string, unknown>;
+  /** The first page of rows; ten Windows agents by default. */
+  page?: DeviceSummary[];
 }
 
 function serve(answers: Answers) {
-  const page = Array.from({ length: 10 }, (_, i) => summary(i + 1));
+  const page = answers.page ?? Array.from({ length: 10 }, (_, i) => summary(i + 1));
   return serveDeviceList(
     fetchMock,
     () => ({ rows: page, total: TOTAL }),
@@ -360,5 +362,144 @@ describe('DeviceListView: select all matching', () => {
     fireEvent.click(within(dialog.parentElement!.parentElement!).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByTestId(`${LIST}-matching-confirm`)).toBeNull());
     expect(onMatchingTargets).not.toHaveBeenCalled();
+  });
+});
+
+// #13204: the matching confirm of a restart carries the "Don't suspend
+// BitLocker this time" box when the set can reach a Windows device: a row the
+// list read as Windows, or an id on a page it never showed (OS not known).
+describe('DeviceListView: "Don\'t suspend BitLocker this time" on an "all matching" restart (#13204)', () => {
+  const box = () => screen.queryByTestId('restart-bitlocker-none') as HTMLInputElement | null;
+
+  async function openMatching(action: 'reboot' | 'run-script') {
+    await selectAllMatching();
+    const button = await screen.findByTestId(`${LIST}-bulk-action-${action}`);
+    await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled'));
+    fireEvent.click(button);
+    return screen.findByTestId(`${LIST}-matching-confirm`);
+  }
+
+  const nonWindowsPage = () => Array.from({ length: 10 }, (_, i) => summary(i + 1, { os: i % 2 ? 'linux' : 'macos' }));
+
+  it('shows unticked when the set has devices the list never read; ticked, the page gets bitLockerChoice none', async () => {
+    // Every row the list read is macOS or Linux; only the never-read uuid(500)
+    // (OS not known) can make the restart reach Windows.
+    serve({
+      page: nonWindowsPage(),
+      counts: { reboot: { eligible: 3, overCap: false, blockReason: null } },
+      resolution: resolution(),
+    });
+    renderView();
+    await openMatching('reboot');
+    expect(box()!.checked).toBe(false);
+    fireEvent.click(box()!);
+    fireEvent.click(screen.getByTestId(`${LIST}-matching-confirm-button`));
+    await waitFor(() => expect(onMatchingTargets).toHaveBeenCalledTimes(1));
+    const [id, targets] = onMatchingTargets.mock.calls[0]!;
+    expect(id).toBe('reboot');
+    expect(targets.bitLockerChoice).toBe('none');
+  });
+
+  it('unticked, the page gets no choice at all', async () => {
+    serve({ counts: { reboot: { eligible: 3, overCap: false, blockReason: null } }, resolution: resolution() });
+    renderView();
+    await openMatching('reboot');
+    fireEvent.click(screen.getByTestId(`${LIST}-matching-confirm-button`));
+    await waitFor(() => expect(onMatchingTargets).toHaveBeenCalledTimes(1));
+    expect('bitLockerChoice' in onMatchingTargets.mock.calls[0]![1]).toBe(false);
+  });
+
+  it('hides the box when every device in the set was read as macOS or Linux', async () => {
+    serve({
+      page: nonWindowsPage(),
+      counts: { reboot: { eligible: 2, overCap: false, blockReason: null } },
+      resolution: resolution({ eligibleIds: [uuid(1), uuid(2)], eligibleCount: 2 }),
+    });
+    renderView();
+    await openMatching('reboot');
+    expect(box()).toBeNull();
+  });
+
+  it('a non-restart action has no box', async () => {
+    serve({ counts: { 'run-script': { eligible: 3, overCap: false, blockReason: null } }, resolution: resolution() });
+    renderView();
+    await openMatching('run-script');
+    expect(box()).toBeNull();
+  });
+
+  it('a ticked box that was cancelled is unticked when the dialog opens again', async () => {
+    serve({ counts: { reboot: { eligible: 3, overCap: false, blockReason: null } }, resolution: resolution() });
+    renderView();
+    const dialog = await openMatching('reboot');
+    fireEvent.click(box()!);
+    fireEvent.click(within(dialog.parentElement!.parentElement!).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId(`${LIST}-matching-confirm`)).toBeNull());
+
+    fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-reboot`));
+    await screen.findByTestId(`${LIST}-matching-confirm`);
+    expect(box()!.checked).toBe(false);
+  });
+});
+
+describe('DeviceListView: a page action named by a page-only bulk action id', () => {
+  const pageAction = (id: string, run = vi.fn(async () => {})) => ({
+    id,
+    label: id === 'patch-install' ? 'Install patches' : 'Page thing',
+    appliesTo: () => true as const,
+    surfaces: ['bulk' as const],
+    run,
+  });
+
+  it('is counted in the preflight and resolves "all matching" through the server, then hands the page the ids', async () => {
+    const run = vi.fn(async () => {});
+    const server = serve({
+      counts: { 'patch-install': { eligible: 3, overCap: false, blockReason: null } },
+      resolution: resolution({ skipped: { decommissioned: 1 } }),
+    });
+    renderView({ handlers: { reboot: vi.fn() }, pageActions: [pageAction('patch-install', run)] });
+    await selectAllMatching();
+    await waitFor(() => expect(targetsCalls(server).some((c) => c.countOnly && c.actions?.includes('patch-install'))).toBe(true));
+    const install = await screen.findByTestId(`${LIST}-bulk-action-patch-install`);
+    await waitFor(() => expect(install).not.toHaveAttribute('aria-disabled'));
+    fireEvent.click(install);
+    const dialog = await screen.findByTestId(`${LIST}-matching-confirm`);
+    expect(targetsCalls(server).find((c) => c.action === 'patch-install')).toBeDefined();
+    expect(within(dialog).getByTestId(`${LIST}-matching-eligible`)).toHaveTextContent('3');
+    fireEvent.click(screen.getByTestId(`${LIST}-matching-confirm-button`));
+    await waitFor(() => expect(onMatchingTargets).toHaveBeenCalledTimes(1));
+    expect(onMatchingTargets.mock.calls[0]![0]).toBe('patch-install');
+    expect(onMatchingTargets.mock.calls[0]![1].deviceIds).toEqual([uuid(1), uuid(2), uuid(500)]);
+    // The page's own run is for ticked rows only.
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('takes its cap from the shared registry, whatever the page passed', async () => {
+    serve({ counts: { 'patch-install': { eligible: 600, overCap: true, blockReason: null } } });
+    renderView({ handlers: { reboot: vi.fn() }, pageActions: [{ ...pageAction('patch-install'), maxTargets: 10_000, matching: false }] });
+    await selectAllMatching();
+    const install = await screen.findByTestId(`${LIST}-bulk-action-patch-install`);
+    await waitFor(() => expect(install).toHaveAttribute('aria-disabled', 'true'));
+    expect(install.getAttribute('title')).toContain(`up to ${DEVICE_BULK_ACTIONS['patch-install'].maxTargets}`);
+  });
+
+  it('on ticked rows, runs the page action with the ids', async () => {
+    const run = vi.fn(async () => {});
+    serve({});
+    renderView({ handlers: { reboot: vi.fn() }, pageActions: [pageAction('patch-scan', run)] });
+    await screen.findByTestId(`${LIST}-table`);
+    fireEvent.click(await screen.findByTestId(`${LIST}-table-select-page`));
+    fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-scan`));
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    expect((run.mock.calls[0] as unknown as [{ mode: string; ids: string[] }])[0]).toMatchObject({ mode: 'ids' });
+  });
+
+  it('any other page action id says "all matching" is not available', async () => {
+    const run = vi.fn(async () => {});
+    const server = serve({});
+    renderView({ handlers: { reboot: vi.fn() }, pageActions: [pageAction('page-thing', run)] });
+    await selectAllMatching();
+    await waitFor(() => expect(targetsCalls(server).some((c) => c.countOnly)).toBe(true));
+    for (const call of targetsCalls(server)) expect(call.actions ?? []).not.toContain('page-thing');
+    expect(screen.queryByTestId(`${LIST}-bulk-action-page-thing`)).not.toBeNull();
   });
 });

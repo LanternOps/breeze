@@ -8,6 +8,7 @@ import { useGroupExecutionVerdicts } from '@/lib/groupExecutionVerdicts';
 import { GroupExecutionNotice } from '../../filters/GroupExecutionNotice';
 import { configTargetLevelLabel } from '../configPolicyLabels';
 import type { ConfigPolicyTargetLevel } from '../appliesToSummary';
+import CreateGroupTarget from './CreateGroupTarget';
 
 // One drill-down picker for every target level (#12467, plan W02c P2; spec
 // "Applies-to editor"). Every list is searched on the server, never filtered
@@ -248,6 +249,12 @@ export default function TargetPicker({
         ))}
       </div>
 
+      {level === 'device_group' && (
+        <p data-testid="target-picker-group-precedence" className="text-xs text-muted-foreground">
+          {t('configurationPolicies.targetPicker.groupPrecedence')}
+        </p>
+      )}
+
       {owner.kind === 'msp' && level !== 'organization' && mspOrg && (
         <div className="flex items-center gap-2 text-sm">
           <Building2 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
@@ -316,6 +323,15 @@ export default function TargetPicker({
             </ul>
           )}
         </div>
+      )}
+
+      {level === 'device_group' && (
+        <CreateGroupTarget
+          owner={owner}
+          chosenOrg={mspOrg && { id: mspOrg.id, name: mspOrg.name }}
+          onCreated={(group) => pick('device_group', group)}
+          disabled={disabled}
+        />
       )}
     </div>
   );

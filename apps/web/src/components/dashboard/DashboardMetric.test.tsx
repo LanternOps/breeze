@@ -41,7 +41,7 @@ describe('DashboardMetric', () => {
       </DashboardMetric>,
     );
     const link = screen.getByRole('link', { name: 'Offline 3' });
-    expect(link.getAttribute('href')).toContain('/devices#deviceClass=agent&filtersV2=');
+    expect(link.getAttribute('href')).toContain('/devices#filters=');
     expect(link.getAttribute('data-testid')).toBe('dashboard-fleet-legend-offline-link');
     expect(link.hasAttribute('data-metric')).toBe(true);
     expect(link.className).toMatch(/focus-visible/);

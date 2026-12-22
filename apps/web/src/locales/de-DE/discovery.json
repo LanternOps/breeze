@@ -222,6 +222,10 @@
       "friday": "Freitag",
       "saturday": "Samstag",
       "sunday": "Sonntag"
+    },
+    "siteJumpOffs": {
+      "networkMap": "Netzwerkkarte",
+      "networkAssets": "Netzwerkgeräte"
     }
   },
   "discoveryProfileForm": {
@@ -633,6 +637,9 @@
       "layoutSaved": "Layout gespeichert",
       "nodeAdded": "Knoten hinzugefügt",
       "nodeRemoved": "Knoten entfernt"
+    },
+    "status": {
+      "warning": "Warnung"
     },
     "title": "Netzwerktopologie",
     "tryAgain": "Versuchen Sie es erneut",

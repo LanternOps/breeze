@@ -16,10 +16,10 @@ import './setup';
 import { getTestDb } from './setup';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { deviceCommands, devicePatches, devices, patches, patchJobResults, patchJobs } from '../../db/schema';
 import { withSystemDbAccessContext } from '../../db';
-import { latestInstallAttemptFailedSql } from '../../services/patchInstallAttemptSql';
+import { failedInstallAttemptPatchesSql, latestInstallAttemptFailedSql } from '../../services/patchInstallAttemptSql';
 import { loadFailedInstallPairs } from '../../services/patchInstallFailures';
 import { insertDevices, seedTwoPartners } from './deviceListQuery.fixtures';
 
@@ -219,6 +219,21 @@ describe('latestInstallAttemptFailedSql', () => {
         latestInstallAttemptFailedSql(sql`${devicePatches.deviceId}`, sql`${devicePatches.patchId}`, sql`${devices.orgId}`),
       ));
     expect(names(marked)).toEqual(expected);
+
+    // One read of each device's attempts lists the same pairs, with and without a limit on the patches.
+    for (const counts of [() => sql`TRUE`, (patchId: SQL) => sql`(SELECT true FROM device_patches o
+      WHERE o.device_id = ${devices.id} AND o.patch_id = ${patchId} AND o.status = 'pending' LIMIT 1)`]) {
+      const listed = await getTestDb()
+        .select({ deviceId: devicePatches.deviceId, patchId: devicePatches.patchId })
+        .from(devicePatches)
+        .innerJoin(devices, eq(devices.id, devicePatches.deviceId))
+        .where(and(
+          inArray(devicePatches.deviceId, deviceIds),
+          eq(devicePatches.status, 'pending'),
+          sql`${devicePatches.patchId} IN (SELECT failed.patch_id FROM ${failedInstallAttemptPatchesSql(sql`${devices.id}`, sql`${devices.orgId}`, counts)} failed)`,
+        ));
+      expect(names(listed)).toEqual(expected);
+    }
 
     const loaded = await withSystemDbAccessContext(() => loadFailedInstallPairs(deviceIds));
     expect(names(loaded)).toEqual(expected);

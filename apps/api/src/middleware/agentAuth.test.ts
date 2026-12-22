@@ -851,9 +851,9 @@ describe('agentAuthMiddleware - tenant-status gate', () => {
     expect(vi.mocked(withDbAccessContext)).not.toHaveBeenCalled();
   });
 
-  // #13612 — the agent report routes open ONE short org-scoped context of
-  // their own around their database work (routes/agents/reportRoutesDbContext.test.ts
-  // pins the handler side), so the middleware must not also hold a pooled
+  // #13612, #13958 — these agent ingest routes open short org-scoped contexts
+  // of their own around their database work (routes/agents/reportRoutesDbContext.test.ts
+  // and ingestRoutesDbContext.test.ts pin the handler side), so the middleware must not also hold a pooled
   // connection across their parsing, publishing and response building.
   const SHORT_TRANSACTION_REPORT_ACTIONS = [
     'process-sample',
@@ -866,9 +866,15 @@ describe('agentAuthMiddleware - tenant-status gate', () => {
     'config-state',
     'registry-state',
     'management/posture',
+    'hardware',
+    'changes',
+    'patches',
+    'patches/pending',
+    'patches/installed',
+    'peripherals/events',
   ];
 
-  it('every #13612 report action is registered as self-managed', () => {
+  it('every #13612 / #13958 report action is registered as self-managed', () => {
     for (const action of SHORT_TRANSACTION_REPORT_ACTIONS) {
       const segments = action.split('/');
       if (segments.length === 1) {
@@ -904,7 +910,12 @@ describe('agentAuthMiddleware - tenant-status gate', () => {
     '/api/v1/agents/agent-1/security',
     '/api/v1/agents/agent-1/sessions/extra',
     '/api/v1/agents/agent-1/management/posture/extra',
-    '/api/v1/agents/agent-1/hardware',
+    '/api/v1/agents/agent-1/hardware-health',
+    '/api/v1/agents/agent-1/patches/other',
+    '/api/v1/agents/agent-1/patches/pending/extra',
+    '/api/v1/agents/agent-1/peripherals',
+    '/api/v1/agents/agent-1/changes/extra',
+    '/api/v1/ext/acme/agent/agent-1/agents/agent-1/hardware',
     '/api/v1/ext/acme/agent/agent-1/agents/agent-1/software',
   ])('keeps the request-long org wrap for %s', async (path) => {
     buildSelectMock([makeDevice()]);
@@ -1682,7 +1693,7 @@ describe('agentAuthMiddleware - pre-assignment (holding org) admission', () => {
   it('leaves a device in a regular org unchanged: not pre-assignment, unrestricted claims, full surface', async () => {
     buildSelectMock([makeDevice({ status: 'online', organizationType: 'customer' })]);
 
-    const c = createContext({ token: VALID_TOKEN, path: '/api/v1/agents/agent-1/hardware' });
+    const c = createContext({ token: VALID_TOKEN, path: '/api/v1/agents/agent-1/hardware-health' });
     const next = vi.fn().mockResolvedValue(undefined);
 
     await agentAuthMiddleware(c, next);

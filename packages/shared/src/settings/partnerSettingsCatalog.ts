@@ -249,6 +249,7 @@ const ENTRIES: CatalogEntry[] = [
   unclassified('security', 'security.complexity', ['security.complexity']),
   unclassified('security', 'security.expirationDays', ['security.expirationDays']),
   { id: 'security.requireMfa', tab: 'security', paths: ['security.requireMfa'], kind: 'locks', platformDefault: false, secret: false, projection: BOOLEAN, orgSettingsHash: 'security' },
+  { id: 'security.allowIdpStepUp', tab: 'security', paths: ['security.allowIdpStepUp'], kind: 'partnerOnly', platformDefault: false, secret: false, projection: BOOLEAN, orgSettingsHash: null },
   unclassified('security', 'security.allowedMethods', ['security.allowedMethods.totp', 'security.allowedMethods.sms']),
   { id: 'security.sessionTimeout', tab: 'security', paths: ['security.sessionTimeout'], kind: 'locks', secret: false, projection: MINUTES, orgSettingsHash: 'security' },
   unclassified('security', 'security.maxSessions', ['security.maxSessions']),

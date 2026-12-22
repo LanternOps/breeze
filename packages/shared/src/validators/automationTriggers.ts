@@ -75,7 +75,12 @@ export type JobTriggerInput = z.infer<typeof jobTriggerInputSchema>;
 
 const policyEventTypes: ReadonlySet<string> = new Set(POLICY_AUTOMATION_EVENT_TYPES);
 
-function refineTriggerList(
+/**
+ * The list rules both hosts share (count and per-kind caps, unique ids, one
+ * event per type). Exported for the flow document, whose trigger items carry
+ * host fields of their own (validators/flows.ts).
+ */
+export function refineJobTriggerList(
   triggers: ReadonlyArray<JobTriggerInput>,
   ctx: z.RefinementCtx,
   host: JobTriggerHost,
@@ -158,13 +163,13 @@ function refineTriggerList(
 /** A stored trigger list for `host`: 0 to `maxTriggers` (default and ceiling {@link MAX_TRIGGERS}). */
 export function jobTriggerListSchema(host: JobTriggerHost, maxTriggers: number = MAX_TRIGGERS): z.ZodType<JobTrigger[]> {
   const max = Math.min(maxTriggers, MAX_TRIGGERS);
-  return z.array(jobTriggerSchema).superRefine((triggers, ctx) => refineTriggerList(triggers, ctx, host, max));
+  return z.array(jobTriggerSchema).superRefine((triggers, ctx) => refineJobTriggerList(triggers, ctx, host, max));
 }
 
 /** A trigger list as a caller sends it: the same rules, `id` optional. */
 export function jobTriggerInputListSchema(host: JobTriggerHost, maxTriggers: number = MAX_TRIGGERS): z.ZodType<JobTriggerInput[]> {
   const max = Math.min(maxTriggers, MAX_TRIGGERS);
-  return z.array(jobTriggerInputSchema).superRefine((triggers, ctx) => refineTriggerList(triggers, ctx, host, max));
+  return z.array(jobTriggerInputSchema).superRefine((triggers, ctx) => refineJobTriggerList(triggers, ctx, host, max));
 }
 
 /** True when a Zod issue from a trigger list schema is a count limit (too many triggers, schedules or webhooks). */

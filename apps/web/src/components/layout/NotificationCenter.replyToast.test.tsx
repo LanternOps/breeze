@@ -1,21 +1,14 @@
 import '@/lib/i18n';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, it, vi } from 'vitest';
-
-type StreamEvent = { type: string };
-const stream = vi.hoisted(() => ({ onEvent: undefined as ((event: StreamEvent) => void) | undefined }));
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { notifyCreated } from './notificationStreamTestKit';
 
 vi.mock('../../stores/auth', async importOriginal => ({
   ...await importOriginal<typeof import('../../stores/auth')>(),
   fetchWithAuth: vi.fn()
 }));
-vi.mock('../../hooks/useEventStream', () => ({
-  useEventStream: (options: { onEvent: (event: StreamEvent) => void }) => {
-    stream.onEvent = options.onEvent;
-    return { subscribe: vi.fn(), unsubscribe: vi.fn() };
-  }
-}));
+vi.mock('../../hooks/useEventStream', () => import('./notificationStreamTestKit'));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('@/lib/notificationChime', () => ({ playNotificationChime: vi.fn() }));
 
@@ -25,13 +18,18 @@ import { fetchWithAuth } from '../../stores/auth';
 import { useDockStore } from '../../stores/dockStore';
 import { resetTicketSessionStoreForTests, useTicketSessionStore, type CarriedTicket } from '../../stores/ticketSessionStore';
 import { navigateTo } from '@/lib/navigation';
-import { NOTIFICATIONS_CHANGED_EVENT } from '@/lib/notificationsChanged';
+import { NOTIFICATIONS_CHANGED_EVENT, onTicketRepliesArrived } from '@/lib/notificationsChanged';
 
 const metadata = { reason: 'requester_reply', ticketId: 't1', commentId: 'c1' };
 const row = { id: 'n1', type: 'ticket', title: 'Dana replied on T-2026-0042', message: null, metadata };
 
+beforeEach(() => {
+  vi.mocked(fetchWithAuth).mockReset();
+});
+
 afterEach(() => {
   resetTicketSessionStoreForTests();
+  useDockStore.setState({ active: null });
 });
 
 it('keeps string reply fields and links to the comment or ticket, respecting stored links', () => {
@@ -55,18 +53,20 @@ it('toasts only the new reply after a stream nudge without moving focus or switc
   const old = { ...row, id: 'old', title: 'Earlier reply', metadata: { ...metadata, ticketId: 'old' } };
   vi.mocked(fetchWithAuth).mockResolvedValueOnce(Response.json([old])).mockResolvedValue(Response.json([row, old]));
   useDockStore.setState({ active: 'help' });
-  render(<><input /><NotificationCenter /><ToastContainer /></>);
-  await screen.findByText('1');
+  const view = () => <><input /><NotificationCenter /><ToastContainer /></>;
+  const { rerender } = await act(async () => render(view()));
+  expect(screen.getByText('1')).toBeInTheDocument();
   expect(screen.queryByTestId('toast')).toBeNull();
   const input = screen.getByRole('textbox');
   input.focus();
-  act(() => stream.onEvent?.({ type: 'notification.created' }));
-  await screen.findByText(row.title, {}, { timeout: 3000 });
+  await notifyCreated(() => rerender(view()));
+  expect(screen.getByText(row.title)).toBeInTheDocument();
   expect(screen.getAllByTestId('toast')).toHaveLength(1);
   expect(screen.getByTestId('toast')).toHaveAttribute('data-toast-type', 'info');
   expect(input).toHaveFocus();
   expect(useDockStore.getState().active).toBe('help');
-  await userEvent.click(screen.getByRole('button', { name: 'Open' }));
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Open' }));
   expect(navigateTo).toHaveBeenCalledWith('/tickets#t1&comment=c1');
 });
 
@@ -84,24 +84,43 @@ it.each(['page', 'dock'])('counts a reply to the ticket in the %s but only toast
     .mockResolvedValueOnce(Response.json([old]))
     .mockResolvedValueOnce(Response.json([row, old]))
     .mockResolvedValueOnce(Response.json([other, row, old]));
-  render(<><NotificationCenter /><ToastContainer /></>);
-  await screen.findByText('1');
-  act(() => stream.onEvent?.({ type: 'notification.created' }));
-  await screen.findByText('2', {}, { timeout: 3000 });
-  await act(async () => { await vi.dynamicImportSettled(); });
+  await act(async () => { render(<><NotificationCenter /><ToastContainer /></>); });
+  expect(screen.getByText('1')).toBeInTheDocument();
+  await notifyCreated();
+  expect(screen.getByText('2')).toBeInTheDocument();
   expect(screen.queryByTestId('toast')).toBeNull();
 
-  act(() => stream.onEvent?.({ type: 'notification.created' }));
-  await screen.findByText(other.title, {}, { timeout: 3000 });
-  expect(screen.getByTestId('toast')).toHaveTextContent(other.title);
+  await notifyCreated();
+  expect(screen.getByTestId('toast')).toContainElement(screen.getByText(other.title));
   expect(screen.getByText('3')).toBeInTheDocument();
 });
 
 it('refetches when a thread marks its replies read, so the count drops without waiting for the poll', async () => {
   vi.mocked(fetchWithAuth).mockResolvedValueOnce(Response.json([row])).mockResolvedValue(Response.json([{ ...row, read: true }]));
-  render(<NotificationCenter />);
-  expect(await screen.findByRole('button', { name: /1 unread/ })).toBeInTheDocument();
-  act(() => { window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED_EVENT)); });
-  expect(await screen.findByRole('button', { name: 'Notifications' }, { timeout: 3000 })).toBeInTheDocument();
+  await act(async () => { render(<NotificationCenter />); });
+  expect(screen.getByRole('button', { name: /1 unread/ })).toBeInTheDocument();
+  await act(async () => { window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED_EVENT)); });
+  expect(screen.getByRole('button', { name: 'Notifications' })).toBeInTheDocument();
   expect(fetchWithAuth).toHaveBeenCalledTimes(2);
+});
+
+it('tells the ticket list which tickets got new unread replies, never the backlog (#14032)', async () => {
+  const old = { ...row, id: 'old', title: 'Earlier reply', metadata: { ...metadata, ticketId: 'old' } };
+  const second = { ...row, id: 'n2', metadata: { ...metadata, commentId: 'c2' } };
+  const approval = { id: 'a1', type: 'approval', title: 'Approve', message: null, metadata: {} };
+  vi.mocked(fetchWithAuth)
+    .mockResolvedValueOnce(Response.json([old]))
+    .mockResolvedValue(Response.json([second, row, approval, old]));
+  const heard: Record<string, number>[] = [];
+  const stop = onTicketRepliesArrived((counts) => heard.push(counts));
+  try {
+    await act(async () => { render(<NotificationCenter />); });
+    expect(heard).toEqual([]);
+    await notifyCreated();
+    expect(heard).toEqual([{ t1: 2 }]);
+    await notifyCreated();
+    expect(heard).toHaveLength(1);
+  } finally {
+    stop();
+  }
 });

@@ -91,9 +91,11 @@ const RUN = randomUUID().slice(0, 8);
 const agentId = (label: string) => `agent-shard-${RUN}-${label}`;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-function installSocket(instance: Instance, id: string): string[] {
+/** `connectionToken`: the socket's own, which its presence lease names (as in production). */
+function installSocket(instance: Instance, id: string, connectionToken: string): string[] {
   const frames: string[] = [];
-  instance.ws.__installAgentSocketForTest(id, { send: (data: string) => frames.push(data) });
+  instance.ws.registerConnection(id, { readyState: 1, send: (data: string) => frames.push(data) },
+    { partnerId: 'test-partner', trustState: 'trusted', connectionToken });
   return frames;
 }
 
@@ -174,8 +176,8 @@ describe('agent command relay shards — two API instances, real Redis (#4134)',
     await B.worker.initializeAgentCommandRelayWorker();
     const onA = agentId('on-a');
     const onB = agentId('on-b');
-    const framesA = installSocket(A, onA);
-    const framesB = installSocket(B, onB);
+    const framesA = installSocket(A, onA, 'tok-a');
+    const framesB = installSocket(B, onB, 'tok-b');
     await A.presence.setAgentPresence(onA, { instanceId: A.id, connectionToken: 'tok-a' });
     await A.presence.setAgentPresence(onB, { instanceId: B.id, connectionToken: 'tok-b' });
 
@@ -205,7 +207,11 @@ describe('agent command relay shards — two API instances, real Redis (#4134)',
     const redis = redisA.getRedis()!;
     const ownerKey = relayShardOwnerKey(A.id);
     const token = await redis.get(ownerKey);
-    expect(token).toMatch(UUID);
+    // The owner key's value is A's live-instance registry record (#13656 W2a):
+    // a random fencing token plus A's identity.
+    const record = JSON.parse(token!) as Record<string, unknown>;
+    expect(record).toMatchObject({ v: 1, instanceId: A.id, role: 'all', slot: null });
+    expect(record.token).toMatch(UUID);
     const pttl = await redis.pttl(ownerKey);
     expect(pttl).toBeGreaterThan(0);
     expect(pttl).toBeLessThanOrEqual(RELAY_SHARD_OWNER_TTL_MS);
@@ -239,7 +245,7 @@ describe('agent command relay shards — two API instances, real Redis (#4134)',
     expect((refused as Error).message).toContain(relayA.agentCommandRelayQueueName(A.id));
 
     const target = agentId('owner');
-    const frames = installSocket(A, target);
+    const frames = installSocket(A, target, 'tok-owner');
     await A.presence.setAgentPresence(target, { instanceId: A.id, connectionToken: 'tok-owner' });
     await expect(A.relay.dispatchCommandToAgent(target, makeCommand(), { forceRelay: true }))
       .resolves.toEqual({ status: 'sent', via: 'relay' });
@@ -293,7 +299,7 @@ describe('agent command relay shards — two API instances, real Redis (#4134)',
   it('the sweep never removes a queue a live Worker is connected to, even when its owner key is gone', async () => {
     await B.worker.initializeAgentCommandRelayWorker();
     const onB = agentId('lapsed-b');
-    installSocket(B, onB);
+    installSocket(B, onB, 'tok-lapsed');
     await A.presence.setAgentPresence(onB, { instanceId: B.id, connectionToken: 'tok-lapsed' });
     await expect(A.relay.dispatchCommandToAgent(onB, makeCommand(), { forceRelay: true }))
       .resolves.toEqual({ status: 'sent', via: 'relay' });
@@ -339,7 +345,7 @@ describe('agent command relay shards — two API instances, real Redis (#4134)',
     await B.worker.initializeAgentCommandRelayWorker();
     // B's shard exists in Redis and has an owner.
     const onB = agentId('live-b');
-    const framesB = installSocket(B, onB);
+    const framesB = installSocket(B, onB, 'tok-live');
     await A.presence.setAgentPresence(onB, { instanceId: B.id, connectionToken: 'tok-live' });
     await expect(A.relay.dispatchCommandToAgent(onB, makeCommand(), { forceRelay: true }))
       .resolves.toEqual({ status: 'sent', via: 'relay' });

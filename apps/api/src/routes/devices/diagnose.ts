@@ -2,15 +2,19 @@ import { Hono } from 'hono';
 import { ERROR_CODES } from '@breeze/shared';
 import { jsonError } from '../../lib/jsonError';
 import { db } from '../../db';
-import { deviceHardware, deviceMetrics, alerts } from '../../db/schema';
+import { deviceHardware, alerts } from '../../db/schema';
 import { eq, and, desc } from 'drizzle-orm';
 import { authMiddleware, requireMfa, requireScope, requirePermission } from '../../middleware/auth';
 import { PERMISSIONS } from '../../services/permissions';
 import { executeCommand } from '../../services/commandQueue';
+import { lookback, recentSamples } from '../../services/metricsStore';
 import { isTenantInactiveRefusal, tenantInactiveRefusalResponse } from '../../services/tenantWorkEligibility';
 import { getDeviceWithOrgAndSiteCheck, SITE_ACCESS_DENIED } from './helpers';
 import { alertTopologySiteGate } from '../alerts/helpers';
 import { checkScreenAccessConsentGate } from '../remote/screenAccessConsentGate';
+
+/** A diagnosis describes the device now: samples older than a day say nothing about it. */
+const RECENT_METRICS_MS = 24 * 60 * 60 * 1000;
 
 const diagnoseRoutes = new Hono();
 
@@ -74,7 +78,7 @@ diagnoseRoutes.post(
       }
 
       // Gather device context in parallel.
-      // device_metrics' throughput columns are bigint, so Drizzle hands back
+      // A sample's throughput columns are bigint, so Drizzle hands back
       // native BigInt values that JSON.stringify cannot serialise — c.json()
       // would throw and collapse the whole diagnosis into a 500. Project the
       // snapshot columns explicitly and widen the bigint rates to number.
@@ -88,23 +92,14 @@ diagnoseRoutes.post(
           diskTotalGb: deviceHardware.diskTotalGb,
           gpuModel: deviceHardware.gpuModel,
         }).from(deviceHardware).where(eq(deviceHardware.deviceId, deviceId)).limit(1),
-        db.select({
-          timestamp: deviceMetrics.timestamp,
-          cpuPercent: deviceMetrics.cpuPercent,
-          ramPercent: deviceMetrics.ramPercent,
-          ramUsedMb: deviceMetrics.ramUsedMb,
-          diskPercent: deviceMetrics.diskPercent,
-          diskUsedGb: deviceMetrics.diskUsedGb,
-          diskActivityAvailable: deviceMetrics.diskActivityAvailable,
-          processCount: deviceMetrics.processCount,
-          diskReadBps: deviceMetrics.diskReadBps,
-          diskWriteBps: deviceMetrics.diskWriteBps,
-          bandwidthInBps: deviceMetrics.bandwidthInBps,
-          bandwidthOutBps: deviceMetrics.bandwidthOutBps,
-        }).from(deviceMetrics)
-          .where(eq(deviceMetrics.deviceId, deviceId))
-          .orderBy(desc(deviceMetrics.timestamp))
-          .limit(3),
+        recentSamples({ deviceId, orgId: device.orgId }, lookback(RECENT_METRICS_MS), {
+          limit: 3,
+          columns: [
+            'timestamp', 'cpuPercent', 'ramPercent', 'ramUsedMb', 'diskPercent', 'diskUsedGb',
+            'diskActivityAvailable', 'processCount', 'diskReadBps', 'diskWriteBps',
+            'bandwidthInBps', 'bandwidthOutBps',
+          ],
+        }),
         db.select({
           id: alerts.id,
           severity: alerts.severity,

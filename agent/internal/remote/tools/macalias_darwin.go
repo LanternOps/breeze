@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"io"
 	"io/fs"
-	"log"
 	"os"
 
 	"golang.org/x/sys/unix"
@@ -68,24 +67,24 @@ func resolveAliasHop(path string, info fs.FileInfo) (string, fs.FileInfo, bool) 
 	// alias blob is never larger than maxAliasFileSize anyway.
 	f, err := os.Open(path)
 	if err != nil {
-		log.Printf("[WARN] resolveAliasHop: cannot open alias %s: %v", path, err)
+		fileopsLog.Warn("cannot open alias", "path", path, "error", err.Error())
 		return "", nil, false
 	}
 	blob, err := io.ReadAll(io.LimitReader(f, maxAliasFileSize))
 	_ = f.Close() // read-only handle; a close error cannot affect the bytes read
 	if err != nil {
-		log.Printf("[WARN] resolveAliasHop: cannot read alias %s: %v", path, err)
+		fileopsLog.Warn("cannot read alias", "path", path, "error", err.Error())
 		return "", nil, false
 	}
 	target, err := parseBookmarkTargetPath(blob)
 	if err != nil {
 		// The parser's error is the only forensic trail when a blob is corrupt
 		// or is probing the path-traversal guard, so keep its text.
-		log.Printf("[WARN] resolveAliasHop: cannot parse alias %s: %v", path, err)
+		fileopsLog.Warn("cannot parse alias", "path", path, "error", err.Error())
 		return "", nil, false
 	}
 	if target == path {
-		log.Printf("[WARN] resolveAliasHop: alias %s points at itself", path)
+		fileopsLog.Warn("alias points at itself", "path", path)
 		return "", nil, false
 	}
 	targetInfo, err := os.Stat(target)
@@ -94,7 +93,7 @@ func resolveAliasHop(path string, info fs.FileInfo) (string, fs.FileInfo, bool) 
 		// since deleted) and stays silent; anything else — a permission error on
 		// a parent directory, an I/O error — is actionable.
 		if !os.IsNotExist(err) {
-			log.Printf("[WARN] resolveAliasHop: cannot stat target of alias %s: %v", path, err)
+			fileopsLog.Warn("cannot stat alias target", "path", path, "target", target, "error", err.Error())
 		}
 		return "", nil, false
 	}

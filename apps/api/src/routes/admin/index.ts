@@ -25,6 +25,7 @@ import { entitlementsAdminRoutes } from './entitlements';
 import { previewFeaturesAdminRoutes } from './previewFeatures';
 import { partnersAdminRoutes } from './partners';
 import { wispAdminRoutes } from './wisp';
+import { patchAdvisoryAdminRoutes } from './patchAdvisories';
 
 export const adminRoutes = new Hono();
 
@@ -102,3 +103,8 @@ adminRoutes.route('/', partnersAdminRoutes);
 // Platform-admin only via the gate above; GET only; 404 `wisp_disabled` while
 // BREEZE_WISP_ENABLED is off.
 adminRoutes.route('/wisp', wispAdminRoutes);
+
+// Instance advisories for third-party patch versions (#14135, spec §9): cross-partner review of
+// candidates computed from several partners' install outcomes. `patch_advisories` is instance-level,
+// so platform-admin only (gate above); activate and withdraw add requireMfa() and are audited.
+adminRoutes.route('/patch-advisories', patchAdvisoryAdminRoutes);

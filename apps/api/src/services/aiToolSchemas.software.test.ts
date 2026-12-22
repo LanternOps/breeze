@@ -56,3 +56,15 @@ describe('W12 schemas (#6782)', () => {
     expect(softwareToolSchemas.bootstrap_homebrew.safeParse({ deviceId: '00000000-0000-4000-8000-000000000000', installerUrl: 'x' }).success).toBe(false);
   });
 });
+
+describe('software rule keys on manage_software_policies (#7947)', () => {
+  it('accepts permittedOnly and literalName on a rule', () => {
+    const parsed = toolInputSchemas.manage_software_policies!.safeParse({
+      action: 'update',
+      policyId: '55555555-5555-4555-8555-555555555555',
+      rules: { software: [{ name: 'Acme*', literalName: true, permittedOnly: true }] },
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && (parsed.data as any).rules.software[0]).toMatchObject({ literalName: true, permittedOnly: true });
+  });
+});

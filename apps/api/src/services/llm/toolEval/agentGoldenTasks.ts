@@ -164,7 +164,7 @@ export const AGENT_GOLDEN_TASKS: readonly AgentGoldenTask[] = [
         subject: 'Laptop extremely slow since this morning', status: 'open', priority: 'normal', category: 'Hardware',
         tags: [], dueDate: null, similarResolvedTickets: [], truncated: false,
         description: 'Everything takes minutes to open, Outlook freezes. Rebooted twice, no change.',
-        comments: [{ authorType: 'portal', content: 'Still slow after lunch.', createdAt: '2026-09-27T13:10:00.000Z' }],
+        comments: [{ authorRole: 'requester', content: 'Still slow after lunch.', createdAt: '2026-09-27T13:10:00.000Z' }],
         linkedDevice: {
           hostname: 'SALES-LT-12', displayName: null, osType: 'windows', alerts: [], sweepFindings: [],
           verdicts: { actionable: 0, transient_self_healed: 0, recurring_pattern: 0, duplicate_of_group: 0, needs_human: 0 },

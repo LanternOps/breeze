@@ -13,6 +13,9 @@ it('claims only the named pending uploads of the originating request, ticket and
   expect(query.params).toEqual([...ids, source.id, source.ticketId, source.orgId]);
 });
 
+const touchMock = vi.hoisted(() => vi.fn());
+vi.mock('../ticketReplyActivity', () => ({ touchTicketForPublicReply: touchMock }));
+
 const mocks = vi.hoisted(() => ({
   presence: vi.fn(), lookup: vi.fn(), lock: vi.fn(), existing: vi.fn(), outbox: vi.fn(),
   system: vi.fn((fn: () => unknown) => fn()),
@@ -58,6 +61,14 @@ function reply(status: string, body: string, attachmentIds: string[]) {
     'request', { body, attachmentIds, clientNonce: 'nonce' },
   );
 }
+
+it.each([
+  { status: 'open', ticketId: 'ticket' },
+  { status: 'closed', ticketId: 'new' },
+])('#14083: touches the ticket receiving the $status Assist reply', async ({ status, ticketId }) => {
+  expect(await reply(status, 'Reply', ['upload'])).toMatchObject({ status: 201 });
+  expect(touchMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), ticketId);
+});
 
 it.each([
   { status: 'open', body: 'Reply', attachmentIds: [] },

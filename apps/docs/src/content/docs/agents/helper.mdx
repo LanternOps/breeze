@@ -440,11 +440,12 @@ A person can send a request to your team from Assist, follow it, read your publi
 
 Requests appear in Assist when all of these are true for the device:
 
-1. **The server has the rollout on for your partner.** `ASSIST_IDENTITY_ROLLOUT` and `ASSIST_REQUESTS_ROLLOUT` are `on`, or `canary` with your partner listed. Both are `off` by default. See [Environment Variables](/deploy/environment/#breeze-assist-rollout).
-2. **The agent and Assist are from the release that carries requests**, and Assist was installed or updated by the Breeze agent from this release (**Deploy Breeze Assist to devices** on). The agent confirms the installed Assist build before it signs anyone in.
-3. **The policy's Requests in Assist switch is on.**
-4. **Service Management is on for the partner** (native or external mode). See [Ticketing](/features/ticketing/).
-5. **The device uses [per-person sign-in](#per-person-sign-in).** The agent reports that it can sign people in and the device has started using it. A device re-enrolled with an older agent hides requests until the agent is updated. The person signed in at the computer files requests from Assist. On Windows that is the console session.
+1. **The server has the rollout on for your partner.** `ASSIST_IDENTITY_ROLLOUT` and `ASSIST_REQUESTS_ROLLOUT` are `on`, or `canary` with your partner listed. Both are `off` by default, and both are needed: setting only `ASSIST_REQUESTS_ROLLOUT` turns nothing on. See [Environment Variables](/deploy/environment/#breeze-assist-rollout).
+2. **The agent reaches the server over HTTPS.** The agent obtains the per-person credential only from an `https://` server address with a certificate the computer trusts. On a server that agents reach over `http://`, nobody is signed in per person, so requests and [Start chat](/features/endpoint-messaging/#start-chat) do not work.
+3. **The agent and Assist are from the release that carries requests**, and Assist was installed or updated by the Breeze agent from this release (**Deploy Breeze Assist to devices** on). The agent confirms the installed Assist build before it signs anyone in.
+4. **The policy's Requests in Assist switch is on.**
+5. **Service Management is on for the partner** (native or external mode). See [Ticketing](/features/ticketing/).
+6. **The device uses [per-person sign-in](#per-person-sign-in).** The agent reports that it can sign people in and the device has started using it. A device re-enrolled with an older agent hides requests until the agent is updated. The person signed in at the computer files requests from Assist. On Windows that is the console session.
 
 When any of these is not true, Assist hides the request tiles, the **Requests** tab and **Talk to a person**, and Home shows your contact card. Nothing is shown greyed out.
 

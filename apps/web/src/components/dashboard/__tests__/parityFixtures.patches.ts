@@ -51,6 +51,9 @@ export const FIXTURE_PATCH_DEVICES: FixturePatchDevice[] = [
 const inScope = (d: FixturePatchDevice, s: Session): boolean =>
   (!s.orgId || d.orgId === s.orgId) && (!s.allowedSiteIds || s.allowedSiteIds.includes(d.siteId));
 
+/** The fixture devices a session can see (org scope + site allowlist). */
+export const patchDevicesFor = (s: Session): FixturePatchDevice[] => FIXTURE_PATCH_DEVICES.filter((d) => inScope(d, s));
+
 const STATUS: Record<string, (d: FixturePatchDevice) => boolean> = {
   all: () => true,
   compliant: (d) => d.pendingPatches === 0,

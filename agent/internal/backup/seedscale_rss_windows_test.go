@@ -10,6 +10,33 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// Go's Windows monotonic clock can return the same tick across a short
+// phase. Use the high-resolution performance counter for elapsed times.
+type seedScaleStamp int64
+
+var (
+	seedScaleKernel             = windows.NewLazySystemDLL("kernel32.dll")
+	seedScalePerformanceCounter = seedScaleKernel.NewProc("QueryPerformanceCounter")
+	seedScaleFrequency          = seedScaleKernel.NewProc("QueryPerformanceFrequency")
+	seedScaleMemoryInfo         = seedScaleKernel.NewProc("K32GetProcessMemoryInfo")
+)
+
+func seedScaleNow() seedScaleStamp {
+	var ticks seedScaleStamp
+	if ok, _, err := seedScalePerformanceCounter.Call(uintptr(unsafe.Pointer(&ticks))); ok == 0 {
+		panic(fmt.Errorf("QueryPerformanceCounter: %w", err))
+	}
+	return ticks
+}
+
+func seedScaleSeconds(start, end seedScaleStamp) float64 {
+	var hz int64
+	if ok, _, err := seedScaleFrequency.Call(uintptr(unsafe.Pointer(&hz))); ok == 0 || hz <= 0 {
+		panic(fmt.Errorf("QueryPerformanceFrequency: %w", err))
+	}
+	return float64(end-start) / float64(hz)
+}
+
 // seedScaleMemoryCounters mirrors PROCESS_MEMORY_COUNTERS.
 type seedScaleMemoryCounters struct {
 	cb                         uint32
@@ -23,8 +50,6 @@ type seedScaleMemoryCounters struct {
 	PagefileUsage              uintptr
 	PeakPagefileUsage          uintptr
 }
-
-var seedScaleMemoryInfo = windows.NewLazySystemDLL("kernel32.dll").NewProc("K32GetProcessMemoryInfo")
 
 // seedScaleRSSBytes is the process's peak working set. 0 if unavailable.
 func seedScaleRSSBytes() uint64 {

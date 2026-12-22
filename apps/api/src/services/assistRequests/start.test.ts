@@ -139,6 +139,23 @@ it.each(['resolve', 'binding'] as const)('writes nothing if %s no longer matches
   expect(rows.size).toBe(0);
 });
 
+it.each([
+  ['quarantined', null], ['decommissioned', null], ['online', new Date()],
+] as const)('refuses a %s device (token suspended: %s) under the binding lock and writes nothing', async (status, suspended) => {
+  mocks.binding.mockResolvedValue({ partnerId: 'partner', status, agentTokenSuspendedAt: suspended });
+  expect(await start(caller, device, input)).toEqual({ code: 'device_unreachable' });
+  expect(mocks.binding).toHaveBeenCalledWith(device, true);
+  expect(mocks.resolve).not.toHaveBeenCalled();
+  expect(rows.size).toBe(0);
+});
+
+it('still returns an earlier start after the device stops being reachable', async () => {
+  await start(caller, device, input);
+  mocks.replay.mockResolvedValue([replay]);
+  mocks.binding.mockResolvedValue({ partnerId: 'partner', status: 'quarantined', agentTokenSuspendedAt: null });
+  expect(await start(caller, device, input)).toEqual({ ...result, created: false });
+});
+
 it('rolls back all three rows without scheduling work on outbox failure', async () => {
   mocks.outbox.mockImplementation(() => {
     expect(rows.size).toBe(3);

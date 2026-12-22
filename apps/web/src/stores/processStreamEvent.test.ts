@@ -216,6 +216,29 @@ describe('approval_required — ticketContext passthrough (#11674)', () => {
   });
 });
 
+describe('approval_required — deviceList passthrough (#14795)', () => {
+  it('carries the named removal devices into pendingApproval so the card can list them', () => {
+    const state = makeState();
+    let patch: Partial<StreamableState> = {};
+    const deviceList = {
+      orgName: 'Acme Dental', total: 2, notViewable: 1, notFound: 0,
+      devices: [{ id: 'd1', displayName: 'Front desk', hostname: 'fd-01' }],
+    };
+    processStreamEvent(
+      {
+        type: 'approval_required', executionId: 'e1', toolName: 'manage_software_inventory',
+        input: { action: 'remove', softwareName: 'Zoom', deviceIds: ['d1', 'd2'] },
+        description: 'Manage software inventory: remove',
+        deviceList,
+      },
+      (fn) => { patch = { ...patch, ...fn({ ...state, ...patch }) }; },
+      () => ({ ...state, ...patch }),
+      null,
+    );
+    expect(patch.pendingApproval?.deviceList).toEqual(deviceList);
+  });
+});
+
 describe('approval_required — selfApprovalRequestId passthrough', () => {
   it('carries selfApprovalRequestId into pendingApproval', () => {
     const state = makeState();

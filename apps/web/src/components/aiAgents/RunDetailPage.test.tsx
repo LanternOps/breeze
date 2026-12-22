@@ -1,7 +1,14 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+}));
+vi.mock('@/lib/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/navigation')>()),
+  navigateTo: vi.fn(),
+}));
 vi.mock('../reports/reportExport', () => ({
   exportReport: vi.fn().mockResolvedValue(undefined),
   getBrowserTimezone: () => 'UTC',
@@ -24,6 +31,7 @@ import RunDetailPage from './RunDetailPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { exportReport } from '../reports/reportExport';
 import { showToast } from '../shared/Toast';
+import { navigateTo } from '@/lib/navigation';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const exportReportMock = vi.mocked(exportReport);
@@ -1566,6 +1574,18 @@ describe('RunDetailPage evidence rendering', () => {
     expect(link).toHaveTextContent('WKS-01');
   });
 
+  it('soft-navigates to the device from the finding row and the finding card', async () => {
+    mockEndpoints({ detail: { ...RUN_DETAIL, sweep: SWEEP } });
+    render(<RunDetailPage runId="run-1" />);
+
+    await waitFor(() => expect(screen.getByTestId('ai-agent-run-sweep-finding-0-device')).toBeInTheDocument());
+    for (const testId of ['ai-agent-run-sweep-finding-0-device', 'ai-agent-run-sweep-finding-card-0-device']) {
+      vi.mocked(navigateTo).mockClear();
+      fireEvent.click(within(screen.getByTestId(testId)).getByRole('link', { name: 'WKS-01' }));
+      expect(navigateTo).toHaveBeenCalledWith('/devices/d1');
+    }
+  });
+
   it('translates a linked-approval status instead of printing the raw enum token', async () => {
     mockEndpoints({
       detail: { ...RUN_DETAIL, intents: [{ ...RUN_DETAIL.intents[0], status: 'pending_approval' }] },
@@ -1949,6 +1969,29 @@ describe('RunDetailPage evidence absent-string leak and device fallback', () => 
     expect(evidence).toHaveTextContent('CVE count');
   });
 
+  it('names the finding\'s device by its display name, else the hostname (#14589)', async () => {
+    mockEndpoints({
+      detail: {
+        ...RUN_DETAIL,
+        sweep: {
+          ...SWEEP,
+          findings: [
+            { ...SWEEP.findings[0], deviceId: 'd1', deviceHostname: 'WKS-01', deviceDisplayName: 'Front desk' },
+            { ...SWEEP.findings[1], deviceId: 'd2', deviceHostname: 'WKS-02', deviceDisplayName: null },
+          ],
+        },
+      },
+    });
+    render(<RunDetailPage runId="run-1" />);
+
+    await waitFor(() => expect(screen.getByTestId('ai-agent-run-sweep-finding-0-device')).toBeInTheDocument());
+    const first = screen.getByTestId('ai-agent-run-sweep-finding-0-device');
+    expect(first).toHaveTextContent('Front desk');
+    expect(first).not.toHaveTextContent('WKS-01');
+    expect(first.querySelector('a')).toHaveAttribute('href', '/devices/d1');
+    expect(screen.getByTestId('ai-agent-run-sweep-finding-1-device')).toHaveTextContent('WKS-02');
+  });
+
   it('falls back to the evidence deviceName when deviceHostname is null', async () => {
     mockEndpoints({
       detail: {
@@ -1985,6 +2028,7 @@ describe('RunDetailPage evidence absent-string leak and device fallback', () => 
 
     await waitFor(() => expect(screen.getByTestId('ai-agent-run-sweep-finding-0-device')).toBeInTheDocument());
     expect(screen.getByTestId('ai-agent-run-sweep-finding-0-device')).toHaveTextContent('SRV-05');
+    expect(screen.getByTestId('ai-agent-run-sweep-finding-0-device').querySelector('a')).toBeNull();
   });
 });
 

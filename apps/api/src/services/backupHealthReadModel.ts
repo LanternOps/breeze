@@ -24,6 +24,7 @@
  * proxy. Nothing here opens a system context.
  */
 
+import { intentionalSeedStop } from './backupSeedOutcome';
 import { and, eq, gt, ilike, inArray, isNotNull, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
 
 import {
@@ -170,7 +171,7 @@ function latestJobSubquery(orgIds: string[]) {
       rn: sql<number>`row_number() over (partition by ${backupJobs.deviceId} order by ${latestBackupRunWindowOrder})`.as('rn'),
     })
     .from(backupJobs)
-    .where(inArray(backupJobs.orgId, orgIds))
+    .where(and(inArray(backupJobs.orgId, orgIds), sql`NOT ${intentionalSeedStop()}`))
     .as('bh_latest_job');
 }
 
@@ -444,6 +445,7 @@ async function attachHistory(rows: BackupHealthRow[], now: Date): Promise<void> 
           .where(
             and(
               inArray(backupJobs.deviceId, deviceIds),
+              sql`NOT ${intentionalSeedStop()}`,
               // ISO string, never a Date object, inside a raw fragment.
               sql`coalesce(${backupJobs.startedAt}, ${backupJobs.createdAt}) >= ${windowStart}::date`,
             ),

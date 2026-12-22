@@ -436,3 +436,50 @@ func TestSystemInstallNoRetryOutsideNotApplicable(t *testing.T) {
 		})
 	}
 }
+
+// #14480: winget list is a complete listing only when it ran cleanly and every
+// row of its table could be read. A run that exits non-zero with output, has
+// no readable table, or has a row it could not read is returned as incomplete
+// without an error.
+func TestSystemGetInstalledCompleteness(t *testing.T) {
+	table := "Name    Id               Version  Source\n" +
+		"------------------------------------------\n" +
+		"Firefox Mozilla.Firefox   2.0      winget\n"
+	tests := []struct {
+		name         string
+		stdout       string
+		code         int
+		wantItems    int
+		wantComplete bool
+	}{
+		{name: "clean listing", stdout: table, code: 0, wantItems: 1, wantComplete: true},
+		{name: "non-zero exit with output", stdout: table, code: 1, wantItems: 1},
+		{name: "no readable table header", stdout: "Nom     ID   Version\n-----\nFirefox Mozilla.Firefox 2.0\n", code: 0},
+		{name: "no packages message", stdout: "No installed package found matching input criteria.\n", code: 0},
+		// winget cuts long cells with "…" when its output is redirected; the
+		// row is dropped, so the listing is not complete.
+		{name: "a row it could not read", stdout: table + "Big App Vendor.Very.Lon…   3.0      winget\n", code: 0, wantItems: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := NewSystemWingetProvider(`C:\wg\winget.exe`, func(string, []string, time.Duration) (string, string, int, error) {
+				return tt.stdout, "", tt.code, nil
+			})
+			var provider PatchProvider = p
+			lister, ok := provider.(CompleteInstalledLister)
+			if !ok {
+				t.Fatal("winget must implement CompleteInstalledLister")
+			}
+			installed, complete, err := lister.GetInstalledWithCompleteness()
+			if err != nil {
+				t.Fatalf("err = %v, want nil", err)
+			}
+			if len(installed) != tt.wantItems {
+				t.Fatalf("installed = %d items, want %d", len(installed), tt.wantItems)
+			}
+			if complete != tt.wantComplete {
+				t.Fatalf("complete = %v, want %v", complete, tt.wantComplete)
+			}
+		})
+	}
+}

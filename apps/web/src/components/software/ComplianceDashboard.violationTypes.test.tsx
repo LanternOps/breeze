@@ -1,7 +1,10 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (sel?: (s: { user: null }) => unknown) => (sel ? sel({ user: null }) : { user: null }),
+}));
 vi.mock('@/lib/authScope', async () => {
   const actual = await vi.importActual<typeof import('@/lib/authScope')>('@/lib/authScope');
   return { ...actual, getJwtClaims: () => ({ scope: 'organization', partnerId: null, orgId: 'org-1' }) };
@@ -36,6 +39,31 @@ function serveViolations(violations: unknown[]) {
     return Promise.resolve(json({ data: [] }));
   });
 }
+
+describe('ComplianceDashboard — violation device name (#14589)', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('names the device by its display name, else its hostname', async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (url.startsWith('/software-policies/compliance/overview'))
+        return Promise.resolve(json({ total: 2, compliant: 0, violations: 2, unknown: 0 }));
+      if (url.startsWith('/software-policies/violations'))
+        return Promise.resolve(
+          json({
+            data: [
+              { device: { id: 'd1', hostname: 'host-1', displayName: 'Front desk' }, compliance: { policyId: 'p1', violations: [{ type: 'missing' }] } },
+              { device: { id: 'd2', hostname: 'host-2', displayName: null }, compliance: { policyId: 'p1', violations: [{ type: 'missing' }] } },
+            ],
+          }),
+        );
+      return Promise.resolve(json({ data: [] }));
+    });
+    render(<ComplianceDashboard />);
+    await waitFor(() => expect(screen.getByText('Front desk')).toBeInTheDocument());
+    expect(screen.queryByText('host-1')).toBeNull();
+    expect(screen.getByText('host-2')).toBeInTheDocument();
+  });
+});
 
 // #6958 PR D: the compliance bridge (PR E) emits not_running /
 // service_unverified; the recent-violations row now breaks its count down by type.

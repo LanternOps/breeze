@@ -40,7 +40,7 @@ import {
 } from "lucide-react";
 import { formatPercent } from "@/lib/i18n/format";
 import { formatUptime } from "../../lib/utils";
-import type { Device, DeviceStatus } from "./DeviceList";
+import type { Device, DeviceStatus } from "./deviceTypes";
 import { formatOsLabel } from "./formatOsLabel";
 import { formatTimeAgo } from "@/lib/formatTime";
 import { formatDateTime } from "@/lib/dateTimeFormat";
@@ -49,7 +49,7 @@ import UninstallStateBadge from "./UninstallStateBadge";
 import ReinstalledBadge from "./ReinstalledBadge";
 import { DeviceIsolationBadge } from "./networkIsolation/IsolationBadge";
 import DeviceBackupActivityBadge from "../backup/DeviceBackupActivityBadge";
-import DeviceActions from "./DeviceActions";
+import DeviceActions, { type DeviceActionOptions } from "./DeviceActions";
 import DeviceInfoTab from "./DeviceInfoTab";
 import DeviceHardwareInventory from "./DeviceHardwareInventory";
 import DeviceSoftwareInventory from "./DeviceSoftwareInventory";
@@ -159,7 +159,8 @@ type Tab = CoreTab | ExtTab;
 type DeviceDetailsProps = {
   device: Device;
   timezone?: string;
-  onAction?: (action: string, device: Device) => void;
+  /** Passed straight to DeviceActions, whose confirms may add their answers (`opts`). */
+  onAction?: (action: string, device: Device, opts?: DeviceActionOptions) => void;
   /**
    * Timestamp of the newest CPU/RAM sample behind `device.cpuPercent` /
    * `ramPercent`; `null` = the device has no sample in the last 24h. Omitted =
@@ -382,8 +383,8 @@ export default function DeviceDetails({
   const deviceName = device.displayName || device.hostname;
   const showHostname = Boolean(device.hostname) && device.hostname !== deviceName;
   const statsCurrent = metricsAreCurrent(device.status, metricsSampledAt);
-  const formatStat = (value: number) =>
-    statsCurrent && Number.isFinite(value)
+  const formatStat = (value: number | null) =>
+    statsCurrent && value !== null && Number.isFinite(value)
       ? formatPercent(value / 100, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
       : "—";
   // "Offline · last seen 25 minutes ago": state first when the machine is gone.
@@ -880,7 +881,7 @@ export default function DeviceDetails({
                 {/* #8318: this record took over a reinstalled machine. */}
                 <ReinstalledBadge lastReattachedAt={device.lastReattachedAt} />
                 <DeviceIsolationBadge deviceId={device.id} />
-                <DeviceBackupActivityBadge deviceId={device.id} />
+                <DeviceBackupActivityBadge deviceId={device.id} orgId={device.orgId || undefined} />
                 {device.pendingReboot && (
                   <span
                     data-testid="device-pending-reboot-badge"

@@ -57,6 +57,7 @@ describe('progressive seed schema', () => {
   });
 
   it('starts with no reported capability and no notification hold', () => {
+    expect(devices.backupManifestProtocolVersion).toMatchObject({ notNull: false, hasDefault: false });
     expect(devices.backupSeedProtocolVersion).toMatchObject({ notNull: false, hasDefault: false });
     expect(backupSlaConfigs.seedOverdueGraceDays).toMatchObject({ notNull: true, default: 30 });
     expect(backupSlaEvents.notificationHeld).toMatchObject({ notNull: true, default: false });

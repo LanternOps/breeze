@@ -79,9 +79,24 @@ beforeEach(() => {
 });
 
 describe('getEffectiveMfaPolicy', () => {
+  it.each([undefined, false, 'true', true])('requires literal partner IdP step-up opt-in (%s)', async allowIdpStepUp => {
+    partnerSettingsRows.push({ settings: { security: { allowIdpStepUp } } });
+    const policy = await getEffectiveMfaPolicy({ scope: 'partner', userId: 'u1', orgId: null, partnerId: 'p1' });
+    expect(policy.idpStepUpAllowed).toBe(allowIdpStepUp === true);
+    expect(policy.allowedMethods).toEqual({ totp: true, sms: true, passkey: true });
+    expect(policy.required).toBe(false);
+  });
+
+  it('never allows an org to self-enable the partner-only IdP step-up method', async () => {
+    effectiveSecurity = { allowIdpStepUp: true };
+    const policy = await getEffectiveMfaPolicy({ scope: 'organization', userId: 'u1', orgId: 'o1', partnerId: 'p1' });
+    expect(policy.idpStepUpAllowed).toBe(false);
+  });
+
   it('system scope: never required, all methods allowed, no joins', async () => {
     const p = await getEffectiveMfaPolicy({ scope: 'system', userId: 'u1', orgId: null, partnerId: null });
     expect(p.required).toBe(false);
+    expect(p.idpStepUpAllowed).toBe(false);
     expect(p.allowedMethods).toEqual({ totp: true, sms: true, passkey: true });
   });
 
@@ -131,6 +146,7 @@ describe('getEffectiveMfaPolicy', () => {
     const p = await getEffectiveMfaPolicy({ scope: 'organization', userId: 'u1', orgId: 'o1', partnerId: null });
     expect(p.required).toBe(false);
     expect(p.allowedMethods).toEqual({ totp: true, sms: true, passkey: true });
+    expect(p.idpStepUpAllowed).toBe(false);
   });
 
   // I5: control gates (self-disable, last-factor removal) pass { failClosed: true }

@@ -71,3 +71,26 @@ export async function dependentRelations(client: Sql, fn: typeof ONE_ARG | typeo
      ORDER BY 2
   `;
 }
+
+// Saves the ledger rows of the named public tables, and puts back exactly
+// those rows (every column), so a test that converts real tables back and
+// forth leaves the ledger as it found it.
+export async function saveLedgerRows(client: Sql, names: string[]): Promise<() => Promise<void>> {
+  const saved = await client.begin(async (tx) => {
+    await tx`SELECT set_config('breeze.scope', 'system', true)`;
+    const [row] = await tx<{ rows: string }[]>`
+      SELECT coalesce(jsonb_agg(to_jsonb(l)), '[]'::jsonb)::text AS rows
+        FROM public.breeze_policy_predicate_ledger l
+       WHERE l.table_schema = 'public' AND l.table_name = ANY (${names}::text[])`;
+    return row!.rows;
+  });
+  return async () => {
+    await client.begin(async (tx) => {
+      await tx`SELECT set_config('breeze.scope', 'system', true)`;
+      await tx`DELETE FROM public.breeze_policy_predicate_ledger
+                WHERE table_schema = 'public' AND table_name = ANY (${names}::text[])`;
+      await tx`INSERT INTO public.breeze_policy_predicate_ledger
+               SELECT * FROM jsonb_populate_recordset(NULL::public.breeze_policy_predicate_ledger, ${saved}::text::jsonb)`;
+    });
+  };
+}

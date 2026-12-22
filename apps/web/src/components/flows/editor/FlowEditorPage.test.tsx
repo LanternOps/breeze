@@ -52,6 +52,8 @@ vi.mock('./FlowFormView', () => ({
     <div data-testid="mock-form" data-readonly={String(!!readOnly)}>
       <span data-testid="mock-form-name">{values.name}</span>
       <button type="button" data-testid="mock-form-rename" onClick={() => onChange({ ...values, name: `${values.name}!` })}>rename</button>
+      <button type="button" data-testid="mock-form-pick-all" onClick={() => onChange({ ...values, target: { kind: 'target', target: { type: 'all' } } })}>all devices</button>
+      <button type="button" data-testid="mock-form-bad-cron" onClick={() => onChange({ ...values, triggers: [{ kind: 'schedule', cron: 'nope', timezone: 'UTC' }] })}>bad cron</button>
     </div>
   ),
 }));
@@ -82,7 +84,8 @@ const ID = '9f1c0f4e-0000-4000-8000-000000000001';
 const SCRIPT = '33333333-3333-4333-8333-333333333333';
 const values: FlowFormValues = {
   name: 'Nightly cleanup',
-  trigger: { type: 'schedule', cron: '0 2 * * *', timezone: 'UTC' },
+  triggers: [{ kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }],
+  quietPeriodMinutes: 60,
   target: { kind: 'target', target: { type: 'all' } },
   actions: [{ type: 'run_script', scriptId: SCRIPT, whenOffline: 'queue' }],
   onFailure: { mode: 'stop' },
@@ -135,6 +138,7 @@ describe('FlowEditorPage', () => {
   it('Save on a new flow creates and navigates to edit', async () => {
     api.createFlowDraft.mockResolvedValue({ flow: flow(), validation });
     render(<FlowEditorPage />);
+    fireEvent.click(await screen.findByTestId('mock-form-pick-all')); // a new flow starts with no devices chosen
     fireEvent.click(await screen.findByTestId('mock-form-rename'));
     fireEvent.click(screen.getByTestId('flow-editor-save'));
     await waitFor(() => expect(api.createFlowDraft).toHaveBeenCalledTimes(1));
@@ -145,10 +149,24 @@ describe('FlowEditorPage', () => {
     await waitFor(() => expect(nav.navigateTo).toHaveBeenCalledWith(`/flows/${ID}/edit`));
   });
 
+  it('a new flow starts with no devices chosen: Save and Save and enable are held, on the Form tab, and nothing is created (#14538 review)', async () => {
+    render(<FlowEditorPage />);
+    fireEvent.click(await screen.findByTestId('mock-form-rename'));
+    fireEvent.click(screen.getByTestId('flow-editor-tab-document'));
+    fireEvent.click(screen.getByTestId('flow-editor-save-enable'));
+    expect(await screen.findByTestId('flow-editor-target-unset')).toBeInTheDocument();
+    // The Devices section is on the Form tab: the hold brings the person there.
+    expect(screen.getByTestId('flow-editor-tab-form')).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByTestId('flow-editor-save'));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(api.createFlowDraft).not.toHaveBeenCalled();
+  });
+
   it('a second Save while leaving for the edit page creates nothing more', async () => {
     api.createFlowDraft.mockResolvedValue({ flow: flow(), validation });
     nav.navigateTo.mockReturnValue(new Promise(() => {})); // the page fetch never finishes in this test
     render(<FlowEditorPage />);
+    fireEvent.click(await screen.findByTestId('mock-form-pick-all')); // a new flow starts with no devices chosen
     fireEvent.click(await screen.findByTestId('mock-form-rename'));
     fireEvent.click(screen.getByTestId('flow-editor-save'));
     await waitFor(() => expect(nav.navigateTo).toHaveBeenCalledWith(`/flows/${ID}/edit`));
@@ -178,6 +196,121 @@ describe('FlowEditorPage', () => {
     fireEvent.click(screen.getByTestId('flow-editor-save'));
     await waitFor(() => expect(api.updateFlowDraft).toHaveBeenCalledTimes(2));
     expect(api.updateFlowDraft.mock.calls[1][1].expectedVersion).toBe(4);
+  });
+
+  describe('version 2 documents and trigger ids (#13841)', () => {
+    const v1Doc = () => {
+      const { triggers: _t, quietPeriodMinutes: _q, version: _v, ...rest } = compileFlowForm(values) as unknown as Record<string, unknown>;
+      return { ...rest, version: 1, trigger: { type: 'schedule', cron: '0 2 * * *', timezone: 'UTC' } };
+    };
+    const mintIds = (doc: unknown) => {
+      const d = doc as { triggers: Array<Record<string, unknown>> };
+      return { ...d, triggers: d.triggers.map((tr, i) => ({ ...tr, id: `77777777-7777-4777-8777-00000000000${i}` })) };
+    };
+
+    it('a stored v1 flow saved after a form edit is written as version 2 with a one-item trigger list and no id', async () => {
+      api.getFlow.mockResolvedValue({ flow: flow({}, v1Doc()), validation });
+      api.updateFlowDraft.mockImplementation(async (_id: string, body: { document: unknown }) => ({ flow: flow({ definitionVersion: 4 }, mintIds(body.document)), validation }));
+      render(<FlowEditorPage flowId={ID} />);
+      fireEvent.click(await screen.findByTestId('mock-form-rename'));
+      fireEvent.click(screen.getByTestId('flow-editor-save'));
+      await waitFor(() => expect(api.updateFlowDraft).toHaveBeenCalledTimes(1));
+      const sent = api.updateFlowDraft.mock.calls[0][1].document;
+      expect(sent.version).toBe(2);
+      expect(sent.name).toBe('Nightly cleanup!');
+      expect(sent.triggers).toEqual([{ kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }]);
+      expect(sent.quietPeriodMinutes).toBe(0);
+      expect(sent.trigger).toBeUndefined();
+      expect(sent.steps).toEqual((compileFlowForm(values) as { steps: unknown }).steps);
+    });
+
+    it('a stored v2 flow saved after an unrelated edit keeps its trigger ids, filter, webhook fields and quiet period', async () => {
+      const stored = ({
+        ...(compileFlowForm(values) as Record<string, unknown>),
+        quietPeriodMinutes: 90,
+        triggers: [
+          { id: '66666666-6666-4666-8666-66666666660a', kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' },
+          { id: '66666666-6666-4666-8666-66666666660b', kind: 'event', eventType: 'device.online', filter: { siteName: 'HQ', count: 3, on: false } },
+          { id: '66666666-6666-4666-8666-66666666660c', kind: 'webhook', auth: 'token', devicePath: 'body.devices' },
+        ],
+      }) as { triggers: unknown };
+      api.getFlow.mockResolvedValue({ flow: flow({}, stored), validation });
+      api.updateFlowDraft.mockImplementation(async (_id: string, body: { document: unknown }) => ({ flow: flow({ definitionVersion: 4 }, body.document), validation }));
+      render(<FlowEditorPage flowId={ID} />);
+      fireEvent.click(await screen.findByTestId('mock-form-rename'));
+      fireEvent.click(screen.getByTestId('flow-editor-save'));
+      await waitFor(() => expect(api.updateFlowDraft).toHaveBeenCalledTimes(1));
+      const sent = api.updateFlowDraft.mock.calls[0][1].document;
+      expect(sent.triggers).toEqual(stored.triggers);
+      expect(sent.quietPeriodMinutes).toBe(90);
+    });
+
+    it('a trigger the list marks invalid holds Save from the form and says why; nothing is sent', async () => {
+      render(<FlowEditorPage flowId={ID} />);
+      fireEvent.click(await screen.findByTestId('mock-form-bad-cron'));
+      fireEvent.click(screen.getByTestId('flow-editor-save'));
+      expect(await screen.findByTestId('flow-editor-triggers-invalid')).toBeInTheDocument();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(api.updateFlowDraft).not.toHaveBeenCalled();
+      // The next edit clears the notice.
+      fireEvent.click(screen.getByTestId('mock-form-rename'));
+      expect(screen.queryByTestId('flow-editor-triggers-invalid')).toBeNull();
+    });
+
+    it('a stored v1 flow saved with no edit sends no PUT', async () => {
+      api.getFlow.mockResolvedValue({ flow: flow({}, v1Doc()), validation });
+      render(<FlowEditorPage flowId={ID} />);
+      await screen.findByTestId('mock-form');
+      fireEvent.click(screen.getByTestId('flow-editor-save'));
+      await screen.findByTestId('flow-editor-saved');
+      expect(api.updateFlowDraft).not.toHaveBeenCalled();
+    });
+
+    it('after a save whose response carries minted trigger ids, Save again sends no second PUT', async () => {
+      api.getFlow.mockResolvedValue({ flow: flow({}, v1Doc()), validation });
+      api.updateFlowDraft.mockImplementation(async (_id: string, body: { document: unknown }) => ({ flow: flow({ definitionVersion: 4 }, mintIds(body.document)), validation }));
+      render(<FlowEditorPage flowId={ID} />);
+      fireEvent.click(await screen.findByTestId('mock-form-rename'));
+      fireEvent.click(screen.getByTestId('flow-editor-save'));
+      await waitFor(() => expect(api.updateFlowDraft).toHaveBeenCalledTimes(1));
+      await screen.findByTestId('flow-editor-saved');
+      fireEvent.click(screen.getByTestId('flow-editor-save'));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(api.updateFlowDraft).toHaveBeenCalledTimes(1);
+    });
+
+    it('a new flow is created as version 2 with a trigger list and a 60 minute quiet period', async () => {
+      api.createFlowDraft.mockResolvedValue({ flow: flow(), validation });
+      render(<FlowEditorPage />);
+      fireEvent.click(await screen.findByTestId('mock-form-pick-all')); // a new flow starts with no devices chosen
+      fireEvent.click(await screen.findByTestId('mock-form-rename'));
+      fireEvent.click(screen.getByTestId('flow-editor-save'));
+      await waitFor(() => expect(api.createFlowDraft).toHaveBeenCalledTimes(1));
+      const doc = api.createFlowDraft.mock.calls[0][0].document;
+      expect(doc.version).toBe(2);
+      expect(doc.triggers).toEqual([expect.objectContaining({ kind: 'schedule', cron: '0 2 * * *' })]);
+      expect(doc.quietPeriodMinutes).toBe(60);
+    });
+
+    it('switching a new flow from partner-wide to organization drops the webhook resolver', async () => {
+      authState.user = { canManagePartnerWide: true };
+      api.createFlowDraft.mockResolvedValue({ flow: flow(), validation });
+      render(<FlowEditorPage />);
+      fireEvent.click(await screen.findByTestId('flow-editor-owner-partner'));
+      fireEvent.click(screen.getByTestId('flow-editor-tab-document'));
+      const doc = JSON.parse((screen.getByTestId('mock-doc') as HTMLTextAreaElement).value);
+      doc.name = 'Hook';
+      doc.steps[0].input.scriptId = SCRIPT;
+      doc.steps[0].input.target = { type: 'all' };
+      doc.triggers = [{ kind: 'webhook', auth: 'hmac', devicePath: 'body.device', orgResolver: { path: 'body.org', kind: 'breeze_org_id' } }];
+      fireEvent.change(screen.getByTestId('mock-doc'), { target: { value: JSON.stringify(doc) } });
+      fireEvent.click(screen.getByTestId('flow-editor-tab-form'));
+      expect(await screen.findByTestId('mock-form-name')).toHaveTextContent('Hook');
+      fireEvent.click(screen.getByTestId('flow-editor-owner-org'));
+      fireEvent.click(screen.getByTestId('flow-editor-save'));
+      await waitFor(() => expect(api.createFlowDraft).toHaveBeenCalledTimes(1));
+      expect(api.createFlowDraft.mock.calls[0][0].document.triggers).toEqual([{ kind: 'webhook', auth: 'hmac', devicePath: 'body.device' }]);
+    });
   });
 
   it('an enabled flow is read-only and Disable and edit confirms what is cancelled', async () => {
@@ -361,6 +494,7 @@ describe('FlowEditorPage', () => {
     const second = render(<FlowEditorPage />);
     expect(await screen.findByTestId('flow-editor-owner')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('flow-editor-owner-partner'));
+    fireEvent.click(screen.getByTestId('mock-form-pick-all'));
     fireEvent.click(screen.getByTestId('mock-form-rename'));
     fireEvent.click(screen.getByTestId('flow-editor-save'));
     await waitFor(() => expect(api.createFlowDraft).toHaveBeenCalledTimes(1));
@@ -373,7 +507,7 @@ describe('FlowEditorPage', () => {
     expect(screen.queryByTestId('flow-editor-owner')).toBeNull();
   });
 
-  it('switching the owner to all organizations drops a group target the new owner cannot keep', async () => {
+  it('switching the owner to all organizations drops a group target the new owner cannot keep, leaving it unset (never all devices); Save is held', async () => {
     authState.user = { canManagePartnerWide: true };
     api.createFlowDraft.mockResolvedValue({ flow: flow({ ownerScope: 'partner' }), validation });
     render(<FlowEditorPage />);
@@ -387,9 +521,41 @@ describe('FlowEditorPage', () => {
     fireEvent.click(screen.getByTestId('flow-editor-tab-form'));
     expect(await screen.findByTestId('mock-form-name')).toHaveTextContent('Grouped');
     fireEvent.click(screen.getByTestId('flow-editor-owner-partner'));
-    fireEvent.click(screen.getByTestId('flow-editor-save'));
-    await waitFor(() => expect(api.createFlowDraft).toHaveBeenCalledTimes(1));
-    expect(api.createFlowDraft.mock.calls[0][0].document.steps[0].input.target).toEqual({ type: 'all' });
+    fireEvent.click(screen.getByTestId('flow-editor-tab-document'));
+    const unsetDoc = JSON.parse((screen.getByTestId('mock-doc') as HTMLTextAreaElement).value);
+    expect(unsetDoc.steps[0].input).not.toHaveProperty('target');
+    fireEvent.click(screen.getByTestId('flow-editor-tab-form'));
+    fireEvent.click(await screen.findByTestId('flow-editor-save'));
+    expect(await screen.findByTestId('flow-editor-target-unset')).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(api.createFlowDraft).not.toHaveBeenCalled();
+  });
+
+  it('switching the owner to all organizations unsets a device target and keeps all devices or a filter (#14538 review)', async () => {
+    authState.user = { canManagePartnerWide: true };
+    const filter = { type: 'filter', filter: { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] } };
+    for (const [stored, expected] of [
+      [{ type: 'devices', deviceIds: ['66666666-6666-4666-8666-666666666666'] }, undefined],
+      [{ type: 'all' }, { type: 'all' }],
+      [filter, filter],
+    ] as const) {
+      const { unmount } = render(<FlowEditorPage />);
+      fireEvent.click(await screen.findByTestId('flow-editor-owner-org'));
+      fireEvent.click(screen.getByTestId('flow-editor-tab-document'));
+      const doc = JSON.parse((screen.getByTestId('mock-doc') as HTMLTextAreaElement).value);
+      doc.name = 'Owned';
+      doc.steps[0].input.scriptId = SCRIPT;
+      doc.steps[0].input.target = stored;
+      fireEvent.change(screen.getByTestId('mock-doc'), { target: { value: JSON.stringify(doc) } });
+      fireEvent.click(screen.getByTestId('flow-editor-tab-form'));
+      await screen.findByTestId('mock-form');
+      fireEvent.click(screen.getByTestId('flow-editor-owner-partner'));
+      fireEvent.click(screen.getByTestId('flow-editor-tab-document'));
+      const after = JSON.parse((screen.getByTestId('mock-doc') as HTMLTextAreaElement).value);
+      expect(after.steps[0].input.target).toEqual(expected);
+      unmount();
+      window.location.hash = '';
+    }
   });
 
   it('the tab follows the hash', async () => {
@@ -442,6 +608,7 @@ describe('FlowEditorPage', () => {
   it('an owner refusal shows the server message inline', async () => {
     api.createFlowDraft.mockRejectedValue(new ActionError('owner_invalid', 400, undefined, { error: 'owner_invalid', message: 'Organization context required' }));
     render(<FlowEditorPage />);
+    fireEvent.click(await screen.findByTestId('mock-form-pick-all')); // a new flow starts with no devices chosen
     fireEvent.click(await screen.findByTestId('mock-form-rename'));
     fireEvent.click(screen.getByTestId('flow-editor-save'));
     expect(await screen.findByTestId('flow-editor-error-owner_invalid')).toHaveTextContent('Organization context required');
@@ -497,7 +664,8 @@ describe('FlowEditorPage', () => {
     api.createFlowDraft.mockResolvedValue({ flow: flow(), validation });
     api.updateFlowDraft.mockImplementation(async (_id: string, body: { document: unknown }) => ({ flow: flow({ definitionVersion: 4 }, body.document), validation }));
     render(<FlowEditorPage />);
-    fireEvent.click(await screen.findByTestId('flow-editor-save-enable'));
+    fireEvent.click(await screen.findByTestId('mock-form-pick-all'));
+    fireEvent.click(screen.getByTestId('flow-editor-save-enable'));
     fireEvent.click(await screen.findByTestId('mock-enable-close'));
     await waitFor(() => expect(screen.getByTestId('mock-form-name')).toHaveTextContent(/^Nightly cleanup$/));
     fireEvent.click(screen.getByTestId('mock-form-rename'));
@@ -524,7 +692,7 @@ describe('FlowEditorPage', () => {
   });
 
   it('a webhook flow offers Save only and links to the webhook tab after saving', async () => {
-    const hook = compileFlowForm({ ...values, trigger: { type: 'webhook', auth: 'hmac' } });
+    const hook = compileFlowForm({ ...values, triggers: [{ kind: 'webhook', auth: 'hmac' }] });
     api.getFlow.mockResolvedValue({ flow: flow({ triggerType: 'webhook' }, hook), validation });
     api.updateFlowDraft.mockImplementation(async (_id: string, body: { document: unknown }) => ({ flow: flow({ definitionVersion: 4, triggerType: 'webhook' }, body.document), validation }));
     render(<FlowEditorPage flowId={ID} />);
@@ -559,7 +727,7 @@ describe('FlowEditorPage', () => {
 
 describe('FlowEditorPage: webhook warning in Disable and edit (#12598)', () => {
   it('warns that re-enabling clears the webhook secret when the trigger is a webhook', async () => {
-    const hook = compileFlowForm({ ...values, trigger: { type: 'webhook', auth: 'hmac' } });
+    const hook = compileFlowForm({ ...values, triggers: [{ kind: 'webhook', auth: 'hmac' }] });
     api.getFlow.mockResolvedValue({ flow: flow({ status: 'enabled', triggerType: 'webhook' }, hook), validation });
     render(<FlowEditorPage flowId={ID} />);
     fireEvent.click(await screen.findByTestId('flow-editor-disable-and-edit'));

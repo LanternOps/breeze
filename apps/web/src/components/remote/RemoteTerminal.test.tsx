@@ -25,7 +25,11 @@ const terminalHandlers = {
   disposeCalls: 0,
 };
 
+// Every line the terminal stub was asked to print, in order.
+const terminalLines: string[] = [];
+
 const resetTerminalHandlers = () => {
+  terminalLines.length = 0;
   terminalHandlers.data = [];
   terminalHandlers.resize = [];
   terminalHandlers.disposeCalls = 0;
@@ -49,7 +53,9 @@ const makeTerminalStub = () => ({
   loadAddon() {},
   open() {},
   write() {},
-  writeln() {},
+  writeln(line?: string) {
+    terminalLines.push(line ?? '');
+  },
   onData(cb: DataHandler) {
     terminalHandlers.data.push(cb);
     return {
@@ -421,6 +427,27 @@ describe('RemoteTerminal rejected handshake (error/close before open)', () => {
     expect(terminalHandlers.data).toHaveLength(0);
   });
 
+  it('prints Connected! only when the server says it is ready, never after an agent-offline error', async () => {
+    const ws = await renderAndAwaitFirstSocket();
+    const connectedLines = () => terminalLines.filter((l) => l.includes('Connected!'));
+
+    act(() => ws.fireOpen());
+    expect(connectedLines()).toHaveLength(0);
+
+    act(() => ws.fireMessage({ type: 'error', code: 'AGENT_OFFLINE', message: 'Agent is not connected via WebSocket' }));
+    expect(terminalLines.some((l) => l.includes('Agent is not connected via WebSocket'))).toBe(true);
+    expect(connectedLines()).toHaveLength(0);
+  });
+
+  it('prints Connected! once when the connected frame arrives', async () => {
+    const ws = await renderAndAwaitFirstSocket();
+
+    act(() => ws.fireOpen());
+    act(() => ws.fireMessage({ type: 'connected' }));
+
+    expect(terminalLines.filter((l) => l.includes('Connected!'))).toHaveLength(1);
+  });
+
   it('keeps a rejected attempt inert when it later reports open/connected', async () => {
     const ws = await renderAndAwaitFirstSocket();
 
@@ -674,5 +701,44 @@ describe('RemoteTerminal attaches the inlined xterm stylesheet (#4152)', () => {
     await waitFor(() => expect(MockWebSocket.instances).toHaveLength(2), { timeout: 2000 });
 
     expect(document.querySelectorAll('style#xterm-css')).toHaveLength(1);
+  });
+});
+
+describe('RemoteTerminal ticket slot URL', () => {
+  const withTicket = (extra: Record<string, unknown>) => {
+    fetchMock.mockImplementation(async (url: string, opts?: RequestInit) => {
+      if (url === '/remote/sessions' && opts?.method === 'POST') return makeResponse({ id: 'session-1' });
+      if (/\/ws-ticket$/.test(url)) return makeResponse({ ticket: 'TKT-1', expiresInSeconds: 60, ...extra });
+      return makeResponse({});
+    });
+  };
+
+  it('with a slot URL, opens the socket under that prefix', async () => {
+    withTicket({ slotUrl: '/i/api-2' });
+    renderTerminal();
+    await waitFor(() => expect(MockWebSocket.instances).toHaveLength(1), { timeout: 2000 });
+    const url = new URL(MockWebSocket.instances[0]!.url);
+    expect(url.pathname).toBe('/i/api-2/api/v1/remote/sessions/session-1/ws');
+    expect(url.search).toBe('?ticket=TKT-1');
+  });
+
+  it('ignores a slot URL that is not exactly /i/<slot>', async () => {
+    withTicket({ slotUrl: '//evil.example' });
+    renderTerminal();
+    await waitFor(() => expect(MockWebSocket.instances).toHaveLength(1), { timeout: 2000 });
+    expect(new URL(MockWebSocket.instances[0]!.url).pathname).toBe('/api/v1/remote/sessions/session-1/ws');
+  });
+
+  it('without one, issues the same requests as before', async () => {
+    withTicket({});
+    renderTerminal();
+    await waitFor(() => expect(MockWebSocket.instances).toHaveLength(1), { timeout: 2000 });
+    expect(MockWebSocket.instances[0]!.url).toBe(
+      `${window.location.origin.replace(/^http/, 'ws')}/api/v1/remote/sessions/session-1/ws?ticket=TKT-1`,
+    );
+    expect(fetchMock.mock.calls.map(([u]) => u)).toEqual([
+      '/remote/sessions',
+      '/remote/sessions/session-1/ws-ticket',
+    ]);
   });
 });

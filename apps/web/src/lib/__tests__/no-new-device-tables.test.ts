@@ -72,7 +72,6 @@ function parseBaseline(): Entry[] {
 
 // Group A and B entries today. A baseline may drop entries from this set; it may not add one.
 const PINNED_AB = [
-  'components/devices/FleetPostureReport.tsx',
   'components/devices/PartnerGroupDetails.tsx',
   'components/patches/PatchComplianceView.tsx',
   'components/software/DeviceDrawer.tsx',

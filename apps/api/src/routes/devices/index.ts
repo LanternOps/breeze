@@ -19,6 +19,7 @@ import { deviceMonitorsRoutes } from './monitors';
 import { anomaliesRoutes } from './anomalies';
 import { groupsRoutes } from './groups';
 import { patchesRoutes } from './patches';
+import { brokenInstallsRoutes } from './brokenInstalls';
 import { scriptsRoutes } from './scripts';
 import { deviceAiOriginRoutes } from './aiOrigin';
 import { eventsRoutes } from './events';
@@ -62,6 +63,7 @@ import { bulkSiteRoutes } from './bulkSite';
 import { deviceQueryRoutes } from './query';
 import { deviceQueryTargetsRoutes } from './queryTargets';
 import { deviceQueryExportRoutes } from './queryExport';
+import { deviceQueryCountsRoutes } from './queryCounts';
 import { agentRollbackRoutes } from '../agentRollback';
 
 export const deviceRoutes = new Hono();
@@ -172,6 +174,8 @@ deviceRoutes.route('/', deviceQueryRoutes);
 deviceRoutes.route('/', deviceQueryTargetsRoutes);
 // POST /devices/query/export (#13852 W3a1): the device list as CSV, at most 10,000 rows.
 deviceRoutes.route('/', deviceQueryExportRoutes);
+// POST /devices/query/counts (#13852): counts over the list's matching set, for a page's tiles.
+deviceRoutes.route('/', deviceQueryCountsRoutes);
 
 // Mount core routes (/, /:id, PATCH /:id, DELETE /:id)
 // Topology site location W3 (#7887): PUT/DELETE /:id/site-assignment-confirmation ("Keep at <site>").
@@ -199,6 +203,8 @@ deviceRoutes.route('/', alertsRoutes);
 deviceRoutes.route('/', deviceMonitorsRoutes);
 deviceRoutes.route('/', anomaliesRoutes);
 deviceRoutes.route('/', patchesRoutes);
+// #14129: apps a winget update left missing (repair, re-check, dismiss).
+deviceRoutes.route('/', brokenInstallsRoutes);
 // #11065 W04: POST /:id/oem-updates/run (Run vendor updates), GET status and history.
 deviceRoutes.route('/', oemUpdatesRoutes);
 deviceRoutes.route('/', scriptsRoutes);

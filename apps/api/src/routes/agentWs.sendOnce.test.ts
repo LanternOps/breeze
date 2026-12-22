@@ -26,9 +26,7 @@ vi.mock('../services/agentPresence', async (importOriginal) => ({
   readAgentPresence: vi.fn(async () => null),
   probeAgentPresence: vi.fn(async () => ({ present: false })),
   setAgentPresence: vi.fn(async () => {}),
-  refreshAgentPresence: vi.fn(async () => true),
-  clearAgentPresence: vi.fn(async () => true),
-  clearAgentPresenceUnfenced: vi.fn(async () => {}),
+  releaseAgentPresence: vi.fn(async () => 'released' as const),
 }));
 
 vi.mock('../config/env', async (importOriginal) => ({
@@ -59,7 +57,7 @@ import {
   type AgentCommand,
 } from './agentWs';
 import type { DatabaseClockReading, OneShotBinding, OneShotWriteOutcome } from '../services/agentCommandOneShot';
-import { clearAgentPresenceUnfenced } from '../services/agentPresence';
+import { releaseAgentPresence } from '../services/agentPresence';
 import { breezeRole } from '../config/env';
 import { partnerTrustMode } from '../config/partnerTrustMode';
 import { evaluateCapability } from '../services/partnerTrust';
@@ -71,14 +69,15 @@ function nextAgent(label: string): string {
   return `once-${label}-${seq}`;
 }
 
-type FakeWs = { send: Mock<(data: string) => void>; close: Mock<(code?: number, reason?: string) => void> };
-function fakeWs(): FakeWs {
-  return { send: vi.fn<(data: string) => void>(), close: vi.fn<(code?: number, reason?: string) => void>() };
+// `readyState` as the ws library reports it: 1 OPEN, 2 CLOSING, 3 CLOSED.
+type FakeWs = { readyState: number; send: Mock<(data: string) => void>; close: Mock<(code?: number, reason?: string) => void> };
+function fakeWs(readyState = 1): FakeWs {
+  return { readyState, send: vi.fn<(data: string) => void>(), close: vi.fn<(code?: number, reason?: string) => void>() };
 }
 
-type ConnOpts = { parked?: boolean; trustState?: 'trusted' | 'probation' | 'restricted'; connectionToken?: string };
+type ConnOpts = { parked?: boolean; trustState?: 'trusted' | 'probation' | 'restricted'; connectionToken?: string; readyState?: number };
 function connect(agentId: string, opts: ConnOpts = {}): FakeWs {
-  const ws = fakeWs();
+  const ws = fakeWs(opts.readyState);
   registerConnection(agentId, ws, {
     partnerId: 'partner-1',
     trustState: opts.trustState ?? 'trusted',
@@ -131,6 +130,16 @@ const ROWS: OnceRow[] = [
     arrange: () => ({ agentId: nextAgent('none'), ws: null }),
     outcome: { outcome: 'not_sent', reason: 'no_connection' }, write: false, connectedAfter: false,
   },
+  // The ws library discards a write to a socket that is closing, without an
+  // error: a write there would be reported written with nothing on the wire.
+  ...([2, 3] as const).map((readyState): OnceRow => ({
+    row: `the bound connection is ${readyState === 2 ? 'closing' : 'closed'} → not_sent no_connection`,
+    arrange: () => {
+      const agentId = nextAgent(`ready-${readyState}`);
+      return { agentId, ws: connect(agentId, { readyState }) };
+    },
+    outcome: { outcome: 'not_sent', reason: 'no_connection' }, write: false, connectedAfter: true,
+  })),
   {
     row: 'a different connection (token changed after the claim) → not_sent token_mismatch',
     arrange: () => {
@@ -242,7 +251,10 @@ describe('sendCommandToAgentOnce', () => {
       if (r.write) expect(ws.send).toHaveBeenCalledWith(JSON.stringify(cmd));
     }
     expect(isAgentConnected(agentId)).toBe(r.connectedAfter);
-    if (ws && !r.connectedAfter) expect(clearAgentPresenceUnfenced).toHaveBeenCalledWith(agentId);
+    // Fenced by the evicted connection's own identity (#13656 W2a).
+    if (ws && !r.connectedAfter) {
+      expect(releaseAgentPresence).toHaveBeenCalledWith(agentId, expect.objectContaining({ connectionToken: expect.any(String) }));
+    }
   });
 
   it('throws in the worker role, like sendCommandToAgent, and writes nothing', () => {

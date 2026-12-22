@@ -197,7 +197,7 @@ describe('DeviceGroupFormDialog', () => {
 
   it('says in the user language that a dynamic group needs a condition', async () => {
     serve();
-    render(<DeviceGroupFormDialog open mode="create" devices={[]} initialFilter={{ operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: '' }] }} onClose={vi.fn()} onSaved={vi.fn()} />);
+    render(<DeviceGroupFormDialog open mode="create" devices={[]} initialFilter={{ operator: 'AND', conditions: [] }} onClose={vi.fn()} onSaved={vi.fn()} />);
     await settle();
     await userEvent.type(screen.getByTestId('group-name-input'), 'Web');
     await userEvent.click(screen.getByTestId('group-form-submit'));
@@ -210,6 +210,60 @@ describe('DeviceGroupFormDialog', () => {
     serve();
     render(<DeviceGroupFormDialog open mode="create" devices={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('picks a Device Group condition from the org groups by name and saves its id (#13448)', async () => {
+    mockFetch.mockImplementation(async (url, options) => {
+      if (options?.method === 'PATCH') return response({ data: { id: 'group-1', name: 'Web' } });
+      if (url === '/device-groups') return response({ data: [
+        { id: 'group-1', orgId: 'org-1', ownerScope: 'organization', name: 'Web' },
+        { id: 'group-a', orgId: 'org-1', ownerScope: 'organization', name: 'Servers' },
+        { id: 'group-b', orgId: 'org-2', ownerScope: 'organization', name: 'Other org' },
+        { id: 'group-p', orgId: null, ownerScope: 'partner', name: 'Partner wide' },
+      ], total: 4 });
+      return response({ data: [], total: 0 });
+    });
+    const onSaved = vi.fn();
+    render(<DeviceGroupFormDialog open mode="edit" devices={[]}
+      group={{ id: 'group-1', orgId: 'org-1', ownerScope: 'organization', name: 'Web', type: 'dynamic',
+        filterConditions: { operator: 'AND', conditions: [{ field: 'groupId', operator: 'equals', value: '' }] } }}
+      onClose={vi.fn()} onSaved={onSaved} />);
+    await settle();
+
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Servers' })).toBeInTheDocument());
+    expect(screen.queryByTestId('value-text-input')).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Web' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Other org' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Partner wide' })).not.toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByTestId('value-enum-select'), 'Servers');
+    await userEvent.click(screen.getByTestId('group-form-submit'));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(JSON.parse(String(savedCall('PATCH')![1]?.body)).filterConditions).toEqual(
+      { operator: 'AND', conditions: [{ field: 'groupId', operator: 'equals', value: 'group-a' }] },
+    );
+  });
+
+  it('offers groups only once the owner organization is chosen (#13448)', async () => {
+    mockFetch.mockImplementation(async (url) => response(url === '/device-groups'
+      ? { data: [
+        { id: 'group-a', orgId: 'org-1', ownerScope: 'organization', name: 'Servers' },
+        { id: 'group-b', orgId: 'org-2', ownerScope: 'organization', name: 'Other org' },
+      ], total: 2 }
+      : { data: [], total: 0 }));
+    useOrgStore.setState({ currentOrgId: null, allOrgs: true });
+    render(<DeviceGroupFormDialog open mode="create" organizationOnly devices={[]}
+      initialFilter={{ operator: 'AND', conditions: [{ field: 'groupId', operator: 'equals', value: '' }] }}
+      onClose={vi.fn()} onSaved={vi.fn()} />);
+    await settle();
+    await waitFor(() => expect(mockFetch.mock.calls.some(([url]) => url === '/device-groups')).toBe(true));
+    await settle();
+    expect(screen.queryByRole('option', { name: 'Servers' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Other org' })).not.toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByTestId('group-form-owner-org'), 'org-1');
+    expect(await screen.findByRole('option', { name: 'Servers' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Other org' })).not.toBeInTheDocument();
   });
 
   it('shows the lag hint for a window shorter than 15 minutes only', () => {
@@ -244,6 +298,40 @@ describe('DeviceGroupFormDialog from a target picker (organizationOnly)', () => 
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     const [, init] = savedCall('POST')!;
     expect(JSON.parse(String(init?.body))).toEqual({ orgId: 'org-2', name: 'Web', type: 'dynamic', filterConditions: webFilter });
+  });
+
+  it('reads the rule fields, groups and devices for the pinned org while the switcher is on another org', async () => {
+    useCustomFieldDefinitionsStore.setState({ definitions: [], status: 'idle' as never, byOrg: {} });
+    mockFetch.mockImplementation(async (url, options) => {
+      const pinned = options?.orgIdOverride === 'org-2';
+      if (url === '/device-groups') return response({ data: [pinned
+        ? { id: 'group-b', orgId: 'org-2', ownerScope: 'organization', name: 'Pinned org group' }
+        : { id: 'group-a', orgId: 'org-1', ownerScope: 'organization', name: 'Switcher org group' }], total: 1 });
+      return response({ data: [], total: 0 });
+    });
+    // Only this dialog's reads: the field store re-reads on the setup's own switcher changes.
+    mockFetch.mockClear();
+    render(<DeviceGroupFormDialog open mode="create" ownerOrgId="org-2"
+      initialFilter={{ operator: 'AND', conditions: [{ field: 'groupId', operator: 'equals', value: '' }] }}
+      onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect(await screen.findByRole('option', { name: 'Pinned org group' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Switcher org group' })).not.toBeInTheDocument();
+    for (const path of ['/custom-fields', '/device-groups', '/devices']) {
+      const reads = mockFetch.mock.calls.filter(([url]) => url === path);
+      expect(reads.length, path).toBeGreaterThan(0);
+      for (const [, options] of reads) expect(options?.orgIdOverride, path).toBe('org-2');
+    }
+  });
+
+  it('names no organization in its reads when the owner is the switcher org or none is pinned', async () => {
+    serve();
+    const { unmount } = render(<DeviceGroupFormDialog open mode="create" ownerOrgId="org-1" initialFilter={webFilter} onClose={vi.fn()} onSaved={vi.fn()} />);
+    await settle();
+    unmount();
+    render(<DeviceGroupFormDialog open mode="create" initialFilter={webFilter} onClose={vi.fn()} onSaved={vi.fn()} />);
+    await settle();
+    expect(mockFetch.mock.calls.filter(([url]) => url === '/devices')).toHaveLength(2);
+    for (const [url, options] of mockFetch.mock.calls) expect(options?.orgIdOverride, String(url)).toBeUndefined();
   });
 
   it('without a pinned org, hides the partner-wide choice and keeps the organization picker in the All-organizations view', async () => {

@@ -29,7 +29,12 @@ vi.mock('./commandDispatch', () => ({
   claimPendingCommandForDelivery: vi.fn(),
   releaseClaimedCommandDelivery: vi.fn(),
 }));
-vi.mock('../routes/agentWs', () => ({ isAgentConnected: vi.fn(() => true), sendCommandToAgent: vi.fn() }));
+vi.mock('./agentRouting', () => ({
+  isOnline: vi.fn(async () => true),
+  isConnectedHere: vi.fn(() => true),
+  otherSocketOwnersKnown: vi.fn(() => false),
+  sendIfConnected: vi.fn(async () => 'delivered'),
+}));
 vi.mock('./commandQueue', () => ({ CommandTypes: { WAKE_ON_LAN: 'wake_on_lan' } }));
 // No Wake-on-LAN policy applies: the gate is covered in wakeOnLan.test.ts.
 vi.mock('./wakeAvailability', async () => ({
@@ -40,7 +45,7 @@ vi.mock('./wakeAvailability', async () => ({
 }));
 
 import { dispatchWake } from './wakeOnLan';
-import { sendCommandToAgent } from '../routes/agentWs';
+import { isOnline, sendIfConnected } from './agentRouting';
 import { tenantStateByDevice } from '../__tests__/tenantWorkFixture';
 
 const TARGET = '11111111-1111-4111-8111-111111111111';
@@ -67,7 +72,7 @@ describe('dispatchWake for a device parked in a holding org', () => {
     // Only the target lookup ran: no MAC, subnet or relay reads.
     expect(selectMock).toHaveBeenCalledTimes(1);
     expect(insertMock).not.toHaveBeenCalled();
-    expect(sendCommandToAgent).not.toHaveBeenCalled();
+    expect(sendIfConnected).not.toHaveBeenCalled();
   });
   it('refuses when the chosen relay is parked, before the relay row is written', async () => {
     const RELAY = '22222222-2222-4222-8222-222222222222';
@@ -93,7 +98,7 @@ describe('dispatchWake for a device parked in a holding org', () => {
 
     expect(result).toMatchObject({ ok: false, code: 'DEVICE_PENDING_ASSIGNMENT' });
     expect(insertMock).not.toHaveBeenCalled();
-    expect(sendCommandToAgent).not.toHaveBeenCalled();
+    expect(sendIfConnected).not.toHaveBeenCalled();
   });
 });
 
@@ -119,7 +124,7 @@ describe('dispatchWake for a device whose organization or partner is not active'
     expect(result).toMatchObject({ ok: false, code: 'TENANT_INACTIVE' });
     expect(selectMock).toHaveBeenCalledTimes(1);
     expect(insertMock).not.toHaveBeenCalled();
-    expect(sendCommandToAgent).not.toHaveBeenCalled();
+    expect(sendIfConnected).not.toHaveBeenCalled();
   });
 });
 
@@ -160,7 +165,7 @@ describe('dispatchWake when the push claim cancels the wake command', () => {
       code: 'COMMAND_CANCELLED',
       message: expect.stringContaining('requester_inactive'),
     });
-    expect(sendCommandToAgent).not.toHaveBeenCalled();
+    expect(sendIfConnected).not.toHaveBeenCalled();
     expect(releaseClaimedCommandDelivery).not.toHaveBeenCalled();
   });
 });
@@ -195,14 +200,14 @@ describe('dispatchWake pushes to the relay agent id read in the claim (#8318 §6
     vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({
       status: 'claimed', id: 'wake-cmd', executedAt: new Date(), agentId: 'relay-agent-after-reattach',
     });
-    vi.mocked(sendCommandToAgent).mockReturnValue(true);
+    vi.mocked(sendIfConnected).mockResolvedValue('delivered');
 
     const prepared = await dispatchWake(TARGET, 'user-1', { relayDeviceIdOverride: RELAY });
     const result = prepared.ok ? await prepared.deliver() : prepared;
 
     expect(result).toMatchObject({ ok: true, commandId: 'wake-cmd' });
-    expect(sendCommandToAgent).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(sendCommandToAgent).mock.calls[0]![0]).toBe('relay-agent-after-reattach');
+    expect(sendIfConnected).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(sendIfConnected).mock.calls[0]![0]).toBe('relay-agent-after-reattach');
     expect(releaseClaimedCommandDelivery).not.toHaveBeenCalled();
   });
 });

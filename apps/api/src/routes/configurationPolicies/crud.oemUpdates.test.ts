@@ -30,6 +30,8 @@ vi.mock('../../services/configurationPolicy', async (importOriginal) => {
     createConfigPolicy: createConfigPolicyMock,
     parentPolicyEnablesHpCmslCollection: vi.fn(async () => false),
     parentPolicyArmsOemUpdates: parentPolicyArmsOemUpdatesMock,
+    // #13202: the BitLocker suspension door on the same create (crud.patchBitLocker.test.ts covers it).
+    parentPolicyArmsPatchBitLocker: vi.fn(async () => false),
     parentPolicyArmsSecurityAgents: vi.fn(async () => false),
     parentPolicyCarriesPamLink: vi.fn(async () => false),
     // The executable-rules door runs on the same create (crud.securityAgents.test.ts covers it).

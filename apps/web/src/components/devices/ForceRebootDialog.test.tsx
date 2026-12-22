@@ -146,4 +146,83 @@ describe('ForceRebootDialog (#8729)', () => {
     expect(screen.getByTestId('force-reboot-hostname')).toHaveValue('');
     expect(confirmButton()).toBeDisabled();
   });
+
+  // #13204: "Don't suspend BitLocker this time" on a Windows device.
+  describe('the BitLocker box (#13204)', () => {
+    const box = () => screen.queryByTestId('restart-bitlocker-none') as HTMLInputElement | null;
+
+    it('shows unticked on Windows and sends bitLockerChoice none when ticked', async () => {
+      const { onCompleted } = renderDialog();
+      expect(box()!.checked).toBe(false);
+      await userEvent.click(box()!);
+      await typeHostname('LAPTOP-07');
+      await userEvent.click(confirmButton());
+      await waitFor(() => expect(onCompleted).toHaveBeenCalled());
+      expect(forceRebootMock).toHaveBeenCalledWith('d1', { bitLockerChoice: 'none' });
+    });
+
+    it('is not shown on macOS', () => {
+      renderDialog({ device: MAC });
+      expect(box()).toBeNull();
+    });
+
+    it('keeps the choice through the step-up retry, and cannot be changed once the factor step opens', async () => {
+      forceRebootMock.mockRejectedValueOnce(denial('STEP_UP_REQUIRED'));
+      const { onCompleted } = renderDialog();
+      await userEvent.click(box()!);
+      await typeHostname('LAPTOP-07');
+      await userEvent.click(confirmButton());
+      expect(forceRebootMock).toHaveBeenNthCalledWith(1, 'd1', { bitLockerChoice: 'none' });
+
+      await waitFor(() => expect(screen.getByTestId('force-reboot-stepup-code')).toBeInTheDocument());
+      expect(box()!.checked).toBe(true);
+      expect(box()).toBeDisabled();
+      expect(box()!.closest('label')).toHaveAttribute(
+        'title',
+        'Locked while you confirm with your second factor; this restart keeps the choice you made.',
+      );
+      await userEvent.type(screen.getByTestId('force-reboot-stepup-code'), '123456');
+      await userEvent.click(confirmButton());
+
+      await waitFor(() => expect(onCompleted).toHaveBeenCalled());
+      expect(forceRebootMock).toHaveBeenLastCalledWith('d1', { stepUpGrant: 'grant-1', bitLockerChoice: 'none' });
+    });
+
+    it('during an ordinary submit the box is locked without the second-factor reason', async () => {
+      let release: (value: unknown) => void = () => {};
+      forceRebootMock.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+      renderDialog();
+      await typeHostname('LAPTOP-07');
+      await userEvent.click(confirmButton());
+      await waitFor(() => expect(box()).toBeDisabled());
+      expect(box()!.closest('label')).not.toHaveAttribute('title');
+      release({});
+    });
+
+    it('unticked, the step-up retry sends only the grant', async () => {
+      forceRebootMock.mockRejectedValueOnce(denial('STEP_UP_REQUIRED'));
+      const { onCompleted } = renderDialog();
+      await typeHostname('LAPTOP-07');
+      await userEvent.click(confirmButton());
+      await waitFor(() => expect(screen.getByTestId('force-reboot-stepup-code')).toBeInTheDocument());
+      await userEvent.type(screen.getByTestId('force-reboot-stepup-code'), '123456');
+      await userEvent.click(confirmButton());
+      await waitFor(() => expect(onCompleted).toHaveBeenCalled());
+      expect(forceRebootMock).toHaveBeenLastCalledWith('d1', { stepUpGrant: 'grant-1' });
+    });
+
+    it('is unticked again when reopened, and for another device', async () => {
+      const props = { onClose: vi.fn(), onCompleted: vi.fn() };
+      const { rerender } = render(<ForceRebootDialog open device={WINDOWS} {...props} />);
+      await userEvent.click(box()!);
+      expect(box()!.checked).toBe(true);
+      rerender(<ForceRebootDialog open={false} device={WINDOWS} {...props} />);
+      rerender(<ForceRebootDialog open device={WINDOWS} {...props} />);
+      expect(box()!.checked).toBe(false);
+
+      await userEvent.click(box()!);
+      rerender(<ForceRebootDialog open device={{ id: 'd3', hostname: 'LAPTOP-08', os: 'windows' }} {...props} />);
+      expect(box()!.checked).toBe(false);
+    });
+  });
 });

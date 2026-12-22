@@ -176,6 +176,25 @@ describe('runAfterDbContextCommit (#7277)', () => {
     expect(either).toHaveBeenCalledTimes(1);
   });
 
+  it('has started by the time the caller resumes after its context returns (#14533 round 5)', async () => {
+    // The helper-settings resolver defers its enabled:false cache write here.
+    // A caller that clears that key right after its context returns relies on
+    // the write having been issued first. Round 4 added a second `.finally`
+    // hop for the readiness hook before deferred work starts. That put the
+    // write a tick behind the caller, so it landed after the caller's purge.
+    const db = await loadDb();
+    const order: string[] = [];
+    await db.withDbAccessContext({ scope: 'organization', orgId: 'o1', accessibleOrgIds: ['o1'] }, async () => {
+      db.runAfterDbContextCommit('test.commit-order', () => { order.push('deferred'); });
+    });
+    order.push('caller');
+    await db.withSystemDbAccessContext(async () => {
+      db.runAfterDbContextCommit('test.commit-order-system', () => { order.push('deferred-system'); });
+    }, 'afterContextCommit.order.test');
+    order.push('caller-system');
+    expect(order).toEqual(['deferred', 'caller', 'deferred-system', 'caller-system']);
+  });
+
   it('runs promptly when no context is held (autocommit)', async () => {
     const db = await loadDb();
     const task = vi.fn(async () => undefined);

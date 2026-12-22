@@ -33,6 +33,7 @@ import type {
 import { createOsPresets, createExclusionGroups } from "./backupTabPresets";
 import type { BackupOsPreset } from "./backupTabPresets";
 import { ToggleRow, FieldError, PathList } from "./backupTabPrimitives";
+import BackupAppCacheSetting from "./BackupAppCacheSetting";
 import {
   deriveS3RegionFromEndpoint,
   hypervStagingDirSchema,
@@ -74,6 +75,9 @@ type BackupScheduleSettings = {
   retentionVersions: number | null;
   paths: string[];
   excludePatterns: string[];
+  // #14580: append the shared built-in cache list to file backups' exclusions.
+  // Absent on a stored link means on.
+  skipAppCaches: boolean;
   gfsDailyRetention: number | null;
   gfsWeeklyRetention: number | null;
   gfsMonthlyRetention: number | null;
@@ -114,6 +118,7 @@ type BackupInlineSettingsPayload = {
   paths: string[];
   backupMode: string;
   targets: Record<string, unknown>;
+  skipAppCaches: boolean;
 };
 
 // ── Constants ──────────────────────────────────────────────────────────────────
@@ -140,6 +145,7 @@ const scheduleDefaults: BackupScheduleSettings = {
   retentionVersions: 5,
   paths: [],
   excludePatterns: [],
+  skipAppCaches: true,
   gfsDailyRetention: 7,
   gfsWeeklyRetention: 4,
   gfsMonthlyRetention: 12,
@@ -434,6 +440,12 @@ export function inflateSettings(
     ...(stored ? inflateRetention(retention) : {}),
     paths: persistedPaths.length > 0 ? persistedPaths : targetPaths,
     excludePatterns: excludes,
+    // Sent and read top level; the API stores it in targets and lifts it back
+    // out. A targets copy is still read in case an older read shape slips by.
+    skipAppCaches:
+      typeof stored?.skipAppCaches === "boolean"
+        ? stored.skipAppCaches
+        : targets.skipAppCaches !== false,
     legalHoldEnabled: retention.legalHold === true,
     legalHoldReason:
       (retention.legalHoldReason as string) ?? scheduleDefaults.legalHoldReason,
@@ -539,6 +551,7 @@ export function buildInlineSettings(
     paths: settings.paths ?? [],
     backupMode,
     targets: normalizedTargets,
+    skipAppCaches: settings.skipAppCaches,
   };
 }
 
@@ -555,10 +568,11 @@ type PolicyBackupProfile = {
   isActive: boolean;
 };
 
-// The Hyper-V staging location travels top-level on the link's inline
-// settings (#13128). The API stores it inside `targets` and lifts it out on
-// read; a `targets.stagingDir` is still read here in case an older read
-// shape slips through, and stripped so it is never sent back inside targets.
+// The Hyper-V staging location (#13128) and "Skip application caches"
+// (#14580) travel top-level on the link's inline settings. The API stores
+// them inside `targets` and lifts them out on read; a copy inside `targets` is
+// still read in case an older read shape slips through, and stripped so it is
+// never sent back inside targets.
 function storedStagingDir(
   inline: Record<string, unknown> | null | undefined,
 ): string {
@@ -568,13 +582,14 @@ function storedStagingDir(
   return typeof legacy === "string" ? legacy : "";
 }
 
-function targetsWithoutStagingDir(
+function targetsWithoutTopLevelFields(
   targets: Record<string, unknown> | null | undefined,
 ): Record<string, unknown> {
   if (!targets) return {};
-  if (!("stagingDir" in targets)) return targets;
+  if (!("stagingDir" in targets) && !("skipAppCaches" in targets)) return targets;
   const rest = { ...targets };
   delete rest.stagingDir;
+  delete rest.skipAppCaches;
   return rest;
 }
 
@@ -714,7 +729,7 @@ export default function BackupTab({
       ?.backupMode as string) ?? "file",
   );
   const [targets, setTargets] = useState<Record<string, unknown>>(() =>
-    targetsWithoutStagingDir(
+    targetsWithoutTopLevelFields(
       (effectiveLink?.inlineSettings as Record<string, unknown> | null)
         ?.targets as Record<string, unknown> | undefined,
     ),
@@ -825,7 +840,7 @@ export default function BackupTab({
       if (stored.backupMode) setBackupMode(stored.backupMode as string);
       if (stored.targets) {
         setTargets(
-          targetsWithoutStagingDir(stored.targets as Record<string, unknown>),
+          targetsWithoutTopLevelFields(stored.targets as Record<string, unknown>),
         );
       }
       setStagingDir(storedStagingDir(stored));
@@ -1235,6 +1250,20 @@ export default function BackupTab({
           | undefined
       )?.hyperv?.enabled === true
     : null;
+  // "Skip application caches" (#14580) applies only to file backups.
+  const profileBacksUpFiles =
+    (
+      selectedProfile?.selections as
+        | Record<string, { enabled?: unknown } | undefined>
+        | null
+        | undefined
+    )?.file?.enabled === true;
+  const skipAppCachesField = (
+    <BackupAppCacheSetting
+      checked={settings.skipAppCaches}
+      onChange={(checked) => update("skipAppCaches", checked)}
+    />
+  );
   const stagingDirVisible =
     sourceMode === "profile"
       ? profileBacksUpHyperv === true
@@ -1324,6 +1353,7 @@ export default function BackupTab({
             ? { destinationConfigId: destination.destinationConfigId }
             : {}),
           ...stagingFields,
+          skipAppCaches: full.skipAppCaches,
         },
       });
       if (result) {
@@ -1703,6 +1733,7 @@ export default function BackupTab({
                     ))}
                   </div>
                   <FieldError message={fieldErrors.profile} />
+                  {profileBacksUpFiles && skipAppCachesField}
                   {stagingDirVisible && (
                     <div className="rounded-md border bg-muted/30 p-4">
                       {stagingDirField}
@@ -2107,6 +2138,8 @@ export default function BackupTab({
                   />
                 </div>
               </div>
+
+              {skipAppCachesField}
             </>
           )}
             </>

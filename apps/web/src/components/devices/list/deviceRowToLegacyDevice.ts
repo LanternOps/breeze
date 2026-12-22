@@ -1,12 +1,12 @@
 /**
  * The Devices page's action handlers and dialogs take the old list's `Device`
- * row. While the new list (`DeviceListView`) runs behind `device_list_v2`, its
+ * row. While the new list (`DeviceListView`) is the default, its
  * rows are handed to those handlers in that shape. Only fields the list summary
  * carries are filled; the rest stay absent, as on any row from an older API.
  */
 import type { DeviceRole } from '@/lib/deviceRoles';
 import type { DeviceRow } from '../../../lib/deviceList/types';
-import type { Device, DeviceStatus, OSType } from '../DeviceList';
+import type { Device, DeviceStatus, OSType } from '../deviceTypes';
 
 const linkRole = (role: string | null): Device['linkGroupRole'] =>
   role === 'host' || role === 'guest' ? role : null;
@@ -22,8 +22,8 @@ export function deviceRowToLegacyDevice(row: DeviceRow): Device {
     osBuild: row.osBuild ?? undefined,
     architecture: row.architecture ?? undefined,
     status: row.status as DeviceStatus,
-    cpuPercent: row.cpuPercent ?? 0,
-    ramPercent: row.ramPercent ?? 0,
+    cpuPercent: row.cpuPercent,
+    ramPercent: row.ramPercent,
     lastSeen: row.lastSeenAt ?? '',
     orgId: row.orgId,
     orgName: row.orgName,

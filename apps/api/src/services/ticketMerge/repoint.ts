@@ -95,7 +95,10 @@ export async function repointTicketChildren(
   // Neither column is in breeze_ticket_comments_touch_parent_feed's column
   // list, so moved comments do not touch either ticket's feed stamp.
   // A stored requester role is ticket-relative. Keep it only for identical,
-  // non-empty requester identities. NULL roles derive against the survivor.
+  // non-empty requester identities: the same contact or portal login, or,
+  // when neither ticket names one, the same submitter email (requesterKey in
+  // ticketMerge/execute.ts, same normalisation as ticketRequesterEmail.ts).
+  // NULL roles derive against the survivor.
   const movedComments = await rows<{ visible: boolean }>(tx, sql`
     UPDATE ticket_comments
        SET ticket_id = ${dstId}::uuid,
@@ -103,9 +106,19 @@ export async function repointTicketChildren(
            author_role = CASE WHEN author_role = 'requester' AND NOT EXISTS (
              SELECT 1 FROM tickets s, tickets d
               WHERE s.id = ${srcId}::uuid AND d.id = ${dstId}::uuid
-                AND s.submitted_by IS NOT DISTINCT FROM d.submitted_by
-                AND s.requester_contact_id IS NOT DISTINCT FROM d.requester_contact_id
-                AND (s.submitted_by IS NOT NULL OR s.requester_contact_id IS NOT NULL)
+                AND (
+                  (
+                    s.submitted_by IS NOT DISTINCT FROM d.submitted_by
+                    AND s.requester_contact_id IS NOT DISTINCT FROM d.requester_contact_id
+                    AND (s.submitted_by IS NOT NULL OR s.requester_contact_id IS NOT NULL)
+                  )
+                  OR (
+                    s.submitted_by IS NULL AND s.requester_contact_id IS NULL
+                    AND d.submitted_by IS NULL AND d.requester_contact_id IS NULL
+                    AND NULLIF(lower(trim(s.submitter_email)), '') IS NOT NULL
+                    AND NULLIF(lower(trim(s.submitter_email)), '') IS NOT DISTINCT FROM NULLIF(lower(trim(d.submitter_email)), '')
+                  )
+                )
            ) THEN 'participant' ELSE author_role END
      WHERE ticket_id = ${srcId}::uuid
     RETURNING is_public AND deleted_at IS NULL AND comment_type = 'comment' AS visible`);

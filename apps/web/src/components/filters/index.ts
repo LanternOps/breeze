@@ -4,7 +4,7 @@ export type { FilterBuilderProps } from './FilterBuilder';
 export { ConditionRow } from './ConditionRow';
 export { ConditionGroup } from './ConditionGroup';
 export { FieldSelector } from './FieldSelector';
-export { OperatorSelector, OPERATOR_LABELS, SHORT_LABELS } from './OperatorSelector';
+export { OperatorSelector, operatorLabel, SHORT_LABELS } from './OperatorSelector';
 export { ValueInput } from './ValueInput';
 export { FilterPreview } from './FilterPreview';
 export { DeviceFilterBar } from './DeviceFilterBar';

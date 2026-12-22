@@ -27,6 +27,7 @@ import { CORE_AGENT_ACTION_INDEX, isCoreAgentPath } from './agentCorePath';
 import { isParkedAllowedAgentPath, PARKED_DEVICE_REFUSAL } from './agentAuthParked';
 import { agentAuthNegativeCache, type AgentAuthTerminalRejection } from './agentAuthNegativeCache';
 import { staleAgentCredentialRejection, terminalAgentAuthRejection } from './agentAuthRejection';
+import { withPoolLane } from './poolLane';
 
 export { staleAgentCredentialRejection };
 import { bufferAgentRequestBody } from './agentRequestBody';
@@ -434,6 +435,11 @@ export async function suspendAgentToken(
  * Merged into SELF_MANAGED_DB_CONTEXT_ACTIONS /
  * SELF_MANAGED_DB_CONTEXT_TWO_SEGMENT_ACTIONS below, so the same absolute
  * anchoring applies.
+ *
+ * #13958 adds the patch, hardware, changes and peripheral-event routes on the
+ * same terms. `changes`, `patches*` and `peripherals/events` also make Redis
+ * calls (ingest quotas, the new-catalog-row allowance), which run while none
+ * of their contexts is open.
  */
 const SELF_MANAGED_REPORT_ACTIONS: ReadonlySet<string> = new Set([
   'process-sample',
@@ -444,10 +450,16 @@ const SELF_MANAGED_REPORT_ACTIONS: ReadonlySet<string> = new Set([
   'connections',
   'config-state',
   'registry-state',
+  'hardware',
+  'changes',
+  'patches',
 ]);
 const SELF_MANAGED_REPORT_TWO_SEGMENT_ACTIONS: ReadonlyArray<readonly [string, string]> = [
   ['security', 'status'],
   ['management', 'posture'],
+  ['patches', 'pending'],
+  ['patches', 'installed'],
+  ['peripherals', 'events'],
 ];
 
 /**
@@ -717,6 +729,10 @@ function isDrainAllowedAgentPath(
  * Sets agent context (deviceId, agentId, orgId, siteId) for route handlers.
  */
 export async function agentAuthMiddleware(c: Context, next: Next) {
+  return withPoolLane(c, 'agent', () => agentAuthMiddlewareOnPoolLane(c, next));
+}
+
+async function agentAuthMiddlewareOnPoolLane(c: Context, next: Next) {
   const authHeader = c.req.header('Authorization');
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     throw new HTTPException(401, { message: 'Missing or invalid Authorization header' });

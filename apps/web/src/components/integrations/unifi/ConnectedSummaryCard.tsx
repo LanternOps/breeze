@@ -2,6 +2,7 @@
 // sync/disconnect actions. Split out of UnifiIntegration.tsx (#2382) —
 // verbatim move, no behavior change.
 
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { KeyRound, Loader2, RefreshCw, Unplug } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
@@ -58,11 +59,10 @@ export default function ConnectedSummaryCard({
               than Disconnect, which would drop every other key too (#11808). */}
           <button
             type="button"
-            onClick={() =>
-              document
-                .getElementById("unifi-keys-card")
-                ?.scrollIntoView?.({ behavior: "smooth", block: "start" })
-            }
+            onClick={() => {
+              const card = document.getElementById("unifi-keys-card");
+              if (card) scrollWithinNearest(card, { block: 'start', behavior: 'smooth' });
+            }}
             className="mt-3 inline-flex h-9 items-center gap-2 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90"
             data-testid="unifi-reconnect"
           >

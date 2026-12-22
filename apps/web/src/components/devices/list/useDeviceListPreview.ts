@@ -1,12 +1,10 @@
-import { useFeatureAvailable } from '@/lib/featureMaturity';
-
 /**
- * Whether the Devices page mounts the new list (`DeviceListView`): the hidden
- * key `device_list_v2`, which a platform administrator can switch on per
- * partner. `settled` is false until the answer is known; the page reads
- * nothing for either list before then.
+ * Whether a page mounts the shared device list (`DeviceListView`) in place of
+ * its own table. Always yes since the new device list became generally
+ * available (#13852 W3a4; the `device_list_v2` preview key is gone). The pages
+ * that still carry their old table behind this answer lose it, and this hook,
+ * in W3b.
  */
 export function useDeviceListPreview(): { available: boolean; settled: boolean } {
-  const preview = useFeatureAvailable('device_list_v2');
-  return { available: preview.available, settled: preview.settled };
+  return { available: true, settled: true };
 }

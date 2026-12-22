@@ -17,7 +17,7 @@
  * SIGNS each snapshot with a per-deployment Ed25519 key whose seed never enters
  * Postgres (services/auditAnchorSigning.ts). It then:
  *   1. emits the signed anchor as a structured log line on stdout, intended for
- *      an stdout log forwarder which THE OPERATOR MUST CONFIGURE (promtail /
+ *      an stdout log forwarder which THE OPERATOR MUST CONFIGURE (Alloy /
  *      Vector / Fluent Bit shipping the API container's stdout off-box). Note
  *      the in-house log forwarder (services/logForwarding.ts) ships DB
  *      device-logs to a per-org Elasticsearch sink, NOT this API stdout — so by
@@ -224,7 +224,7 @@ async function writeAnchor(
 /**
  * Emit the signed anchor as a structured log line on stdout. This is the
  * phase-1 external-retention hook, but it only retains anchors off-box IF THE
- * OPERATOR HAS CONFIGURED AN STDOUT LOG FORWARDER (promtail / Vector / Fluent
+ * OPERATOR HAS CONFIGURED AN STDOUT LOG FORWARDER (Alloy / Vector / Fluent
  * Bit shipping the API container's stdout). It does NOT ride the in-house log
  * forwarder (services/logForwarding.ts), which ships DB device-logs to a per-org
  * Elasticsearch sink, not this process's stdout. Without an stdout forwarder the

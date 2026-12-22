@@ -84,6 +84,11 @@ export type StepUpOperation =
   // only accepts enabled=true. Turning it OFF is a kill switch and needs no
   // step-up.
   | 'pre_assignment_enable'
+  // Turning ON holding-area triage by technicians limited to selected orgs
+  // (#8318 §9, wave H): it widens who sees and assigns the partner's parked
+  // devices. Bound to the partner; the resource schema only accepts
+  // enabled=true. Turning it OFF only narrows, so it needs no step-up.
+  | 'holding_area_technician_access_enable'
   // Minting or rotating a holding-area deploy key (#8318 wave D-1): each opens
   // a new way for devices to enroll into the partner's holding area. Mint is
   // bound to { partnerId, imageLabel }; rotate to { partnerId, deployKeyId }
@@ -454,6 +459,12 @@ export function parkedBulkAssignResourceDigest(items: readonly ParkedAssignResou
     .map((item) => ({ deviceId: canonicalId(item.deviceId), targetOrgId: canonicalId(item.targetOrgId), targetSiteId: canonicalId(item.targetSiteId) }))
     .sort((a, b) => (a.deviceId < b.deviceId ? -1 : a.deviceId > b.deviceId ? 1 : 0));
   const canonical = JSON.stringify({ kind: 'parked_device_assign_bulk', items: sorted });
+  return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
+}
+
+/** Binding for turning ON holding-area triage by technicians for one partner (#8318 §9). */
+export function holdingAreaTechnicianAccessEnableResourceDigest(input: { partnerId: string }): `sha256:${string}` {
+  const canonical = JSON.stringify({ kind: 'holding_area_technician_access_enable', partnerId: canonicalId(input.partnerId), enabled: true });
   return `sha256:${createHash('sha256').update(canonical).digest('hex')}`;
 }
 

@@ -370,6 +370,17 @@ func (s *S3Provider) Download(remotePath, localPath string) error {
 // DownloadContext retrieves a file from S3. Cancelling ctx aborts the request
 // and any in-progress body read.
 func (s *S3Provider) DownloadContext(ctx context.Context, remotePath, localPath string) error {
+	return s.downloadBounded(ctx, remotePath, localPath, -1)
+}
+
+func (s *S3Provider) DownloadLimited(ctx context.Context, remotePath, localPath string, maxBytes int64) error {
+	if maxBytes < 0 {
+		return ErrDownloadLimit
+	}
+	return s.downloadBounded(ctx, remotePath, localPath, maxBytes)
+}
+
+func (s *S3Provider) downloadBounded(ctx context.Context, remotePath, localPath string, maxBytes int64) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -409,8 +420,14 @@ func (s *S3Provider) DownloadContext(ctx context.Context, remotePath, localPath 
 	if err != nil {
 		return fmt.Errorf("failed to create local destination file: %w", err)
 	}
-	_, copyErr := io.Copy(DownloadProgressWriter(ctx, file), resp.Body)
+	copyErr := CopyDownload(DownloadProgressWriter(ctx, file), resp.Body, maxBytes)
 	closeErr := file.Close()
+	if maxBytes >= 0 && (copyErr != nil || closeErr != nil) {
+		_ = os.Remove(localPath)
+		if errors.Is(copyErr, ErrDownloadLimit) {
+			return copyErr
+		}
+	}
 	if copyErr != nil {
 		return fmt.Errorf("failed to write s3 object to local file: %w", copyErr)
 	}

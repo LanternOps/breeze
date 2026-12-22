@@ -20,8 +20,8 @@ import {
   devices,
   logCorrelationRules,
   logCorrelations,
-  metricRollups,
 } from '../db/schema';
+import { inclusiveEnd, rcaRollupEvidence } from './metricsStore';
 
 type AlertRow = typeof alerts.$inferSelect;
 type CorrelationRow = typeof alertCorrelations.$inferSelect;
@@ -810,21 +810,13 @@ export async function buildAlertCorrelationRca(options: BuildRcaOptions): Promis
       .orderBy(desc(agentLogs.timestamp))
       .limit(perDeviceCap));
 
+  // `windowEnd` is inclusive.
   const metricRows = deviceIds.length > 0
-    ? await db
-        .select()
-        .from(metricRollups)
-        .where(and(
-          eq(metricRollups.orgId, options.orgId),
-          eq(metricRollups.sourceTable, 'device_metrics'),
-          eq(metricRollups.bucketSeconds, 300),
-          inArray(metricRollups.deviceId, deviceIds),
-          inArray(metricRollups.metricName, ['cpu_percent', 'ram_percent', 'disk_percent']),
-          gte(metricRollups.bucketStart, windowStart),
-          lte(metricRollups.bucketStart, windowEnd)
-        ))
-        .orderBy(desc(metricRollups.bucketStart))
-        .limit(15)
+    ? await rcaRollupEvidence(
+        { orgIds: [options.orgId], deviceIds },
+        { from: windowStart, to: inclusiveEnd(windowEnd) },
+        15,
+      )
     : [];
 
   if (correlationRows.length === 0) gaps.push('No correlation edge evidence was found for the grouped alerts.');

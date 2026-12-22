@@ -182,6 +182,14 @@ func verifyProbeFrame(capturer ScreenCapturer) error {
 		img, err = latest.CaptureLatest()
 	} else {
 		img, err = capturer.Capture()
+		// A fresh DXGI duplication reports an idle desktop as no frame; read
+		// the current screen instead, as CaptureOneShot does, so the probe
+		// does not report a working capture as unavailable.
+		if err == nil && img == nil {
+			if fb, ok := capturer.(oneShotFallbackCapturer); ok {
+				img, err = fb.captureCurrentFrame()
+			}
+		}
 	}
 	if err != nil {
 		return err

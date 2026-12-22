@@ -52,6 +52,12 @@ it('shows linked context, compact public thread and composer, and opens the tick
   expect(screen.getByText('Example')).toBeVisible();
   expect(screen.getByRole('link', { name: 'Laptop' })).toHaveAttribute('href', '/devices/d1');
   expect(screen.getByText('OS account')).toBeVisible();
+  // #14084: the device, the label and the name read as three things, not
+  // "Laptop OS account Alex".
+  const account = screen.getByTestId('ticket-reply-os-account');
+  expect(account.previousElementSibling).toHaveAttribute('aria-hidden', 'true');
+  expect(account.previousElementSibling).toHaveTextContent('·');
+  expect(within(account).getByText('Alex')).toHaveClass('font-medium', 'text-foreground');
   expect(screen.getByText('Opening message')).toBeVisible();
   expect(screen.queryByText('Private note')).toBeNull();
   expect(screen.queryByTestId('ticket-workbench-description-edit-btn')).toBeNull();

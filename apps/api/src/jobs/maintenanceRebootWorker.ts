@@ -292,6 +292,15 @@ export async function processRebootCandidate(
       console.debug(`[MaintenanceReboot] skipped device ${device.id}: organization or partner not active`);
       return { issued: false, reason: result.error };
     }
+    // #13202: the device's patch policy suspends BitLocker before restarts and
+    // its agent is too old to, so the restart is not sent. Expected on every
+    // sweep until the agent updates: the same quiet skip.
+    if (result.refusal === 'bitlocker_agent_too_old') {
+      console.debug(
+        `[MaintenanceReboot] skipped device ${device.id}: its agent is too old to suspend BitLocker as its patch policy requires`,
+      );
+      return { issued: false, reason: result.error };
+    }
     // A refusal, not a throw: report it and let the sweep move on. The device
     // stays a candidate and is re-evaluated on a later sweep. The device id and
     // the free-text reason go to the console only: scrubEvent redacts every

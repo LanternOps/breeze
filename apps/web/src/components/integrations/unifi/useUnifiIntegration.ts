@@ -20,6 +20,7 @@ import {
 } from "./unifiHelpers";
 import {
   parseHostsResponse,
+  rejectedKeyLabels,
   parseSyncRuns,
   parseUnifiStatus,
 } from "./unifiParsers";
@@ -113,6 +114,8 @@ export function useUnifiIntegration() {
   const [hosts, setHosts] = useState<UnifiHostOption[] | null>(null);
   const [hostsLoading, setHostsLoading] = useState(false);
   const [hostsError, setHostsError] = useState<string | null>(null);
+  // Labels of the keys UniFi rejected when every key failed to authenticate.
+  const [hostsRejectedKeys, setHostsRejectedKeys] = useState<string[]>([]);
   // False when a key failed during the last GET /unifi/hosts, so the list may
   // be short (#11808). Per-key outcomes drive the "via <label>" chips.
   const [hostsComplete, setHostsComplete] = useState(true);
@@ -233,6 +236,7 @@ export function useUnifiIntegration() {
   const loadHosts = useCallback(async () => {
     setHostsLoading(true);
     setHostsError(null);
+    setHostsRejectedKeys([]);
     try {
       const res = await fetchWithAuth("/unifi/hosts");
       if (res.status === 401) {
@@ -242,11 +246,16 @@ export function useUnifiIntegration() {
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         setHosts(null);
+        // Never show the API's raw message on its own ("unauthorized" tells the
+        // user nothing). An auth failure names the keys; anything else is generic.
+        setHostsRejectedKeys(rejectedKeyLabels(json));
+        // A 4xx is Breeze's own refusal ("Not connected", "Reconnect the
+        // integration") and its message is the guidance; a 5xx relays UniFi.
+        const message = (json as { message?: unknown }).message;
         setHostsError(
-          (json as { message?: string }).message ??
-            t("unifiIntegration.couldNotLoadSitesCode", {
-              status: res.status,
-            }),
+          res.status >= 400 && res.status < 500 && typeof message === "string" && message
+            ? message
+            : t("unifiIntegration.hostsLoadFailed"),
         );
         return;
       }
@@ -872,6 +881,7 @@ export function useUnifiIntegration() {
     hosts,
     hostsLoading,
     hostsError,
+    hostsRejectedKeys,
     hostsComplete,
     hostKeys,
     savedMappings,

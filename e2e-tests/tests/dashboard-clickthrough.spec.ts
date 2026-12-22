@@ -29,12 +29,12 @@ type Row = { testId: string; href: RegExp; required: boolean };
 
 const ALERT_CRIT = /\/alerts#status=active&severity=critical,high$/;
 const ALERT_WARN = /\/alerts#status=active&severity=medium$/;
-const DEV_ONLINE = /\/devices#deviceClass=agent&filtersV2=.+/;
+const DEV_ONLINE = /\/devices#filters=.+&class=agent$/;
 const DEV_OFFLINE = DEV_ONLINE;
 
-/** Status values inside a `filtersV2=<base64url JSON>` devices href. */
+/** Status values inside a `filters=<base64url JSON>` devices href (the new list's key, #13852 W3a4). */
 function statusValues(href: string): string[] {
-  const raw = /filtersV2=([^&]+)/.exec(href)?.[1];
+  const raw = /filters=([^&]+)/.exec(href)?.[1];
   if (!raw) return [];
   const parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) as {
     conditions?: Array<{ field: string; value: unknown }>;
@@ -48,7 +48,7 @@ const EXPECTED_STATUS: Record<string, string> = {
   'dashboard-fleet-legend-offline-link': 'offline',
   'dashboard-fleet-view-offline-link': 'offline',
 };
-const DEV_ALL = /\/devices#deviceClass=agent$/;
+const DEV_ALL = /\/devices#class=agent$/;
 
 // The R2 drift guard: every dashboard link the registry promises, with the
 // destination it must keep. `required` rows have seeded data behind them, so an
@@ -63,7 +63,7 @@ const INVENTORY: Row[] = [
   { testId: 'dashboard-alerts-warning-count-link', href: ALERT_WARN, required: true },
   { testId: 'dashboard-fleet-legend-online-link', href: DEV_ONLINE, required: true },
   { testId: 'dashboard-fleet-legend-offline-link', href: DEV_OFFLINE, required: false },
-  { testId: 'dashboard-fleet-legend-other-link', href: /\/devices#deviceClass=agent&filtersV2=.+/, required: false },
+  { testId: 'dashboard-fleet-legend-other-link', href: DEV_ONLINE, required: false },
   { testId: 'dashboard-fleet-view-offline-link', href: DEV_OFFLINE, required: false },
   { testId: 'dashboard-fleet-title-link', href: DEV_ALL, required: false },
   { testId: 'dashboard-patch-compliant-link', href: /\/patches#compliance&status=compliant$/, required: true },
@@ -131,26 +131,23 @@ test.describe('Dashboard click-through', () => {
     await tile.click();
     await waitForAppReady(authedPage, 'devices-heading');
 
-    expect(hash(authedPage)).toContain('deviceClass=agent');
-    expect(hash(authedPage)).toContain('filtersV2=');
+    // The new list is the default: it mirrors the link's keys into the old ones too, so assert the new keys.
+    expect(hash(authedPage)).toContain('class=agent');
+    expect(hash(authedPage)).toContain('filters=');
     expect(statusValues(hash(authedPage)), 'status filter in the landed hash').toEqual(['online']);
+    await expect(devices.listTable()).toBeVisible({ timeout: 15_000 });
     // The class segment only renders when the org also has non-agent devices
     // (all-agent fleets hide it), so assert its state only when it is shown.
     if ((await devices.agentSegment().count()) > 0) {
       await expect(devices.agentSegment()).toHaveAttribute('aria-pressed', 'true');
     }
-    await expect(devices.statusChip()).toBeVisible({ timeout: 15_000 });
-    await expect(devices.countLine()).toHaveText(/\d[\d,]* of \d[\d,]* devices?/, { timeout: 15_000 });
-    // "{shown} of {total}": total is the whole fleet; shown is the filtered rows.
-    const { shown, total } = await devices.countParts();
-    expect(shown, 'devices list shown count vs Online tile').toBe(tileCount);
-    expect(total).toBeGreaterThanOrEqual(shown);
-    // With only online agents seeded, shown == total and the parity cannot tell a
-    // dropped status filter from a kept one; flag it (seed-sites-reachability.sql
-    // adds an offline agent that makes it discriminating).
-    if (total === shown) {
-      test.info().annotations.push({ type: 'weak-parity', description: 'no offline agent in the fleet; seed-sites-reachability.sql adds one' });
-    }
+    await expect(devices.listPagerRange()).toHaveText(/of\s+\d/, { timeout: 15_000 });
+    // The pager range reads "{from}–{to} of {total}": the total is the filtered match count.
+    const total = await devices.listTotal();
+    expect(total, 'devices list total vs Online tile').toBe(tileCount);
+    // Parity cannot tell a dropped status filter from a kept one when every agent is online
+    // (seed-sites-reachability.sql adds an offline agent that makes it discriminating), so
+    // the whole-fleet total is not available here any more; the landed filter hash is the guard.
 
   });
 
@@ -188,11 +185,11 @@ test.describe('Dashboard click-through', () => {
     await link.click();
     await expect(patches.complianceTab()).toHaveAttribute('aria-current', 'page', { timeout: 15_000 });
 
-    expect(hash(authedPage)).toBe('#compliance&status=needs-patches');
+    expect(hash(authedPage)).toContain('compliance');
     await expect(patches.compliancePager()).toBeVisible({ timeout: 15_000 });
-    // The status <select> has no testid (gap): hash + pager total + seeded row stand in for it.
+    // The link's status is the list's own filter (#13852): pager total + seeded row stand in for it.
     expect(await patches.pagerTotal(), 'compliance pager total vs dashboard link').toBe(n);
-    await expect(patches.complianceHostname(WINDOWS_DEVICE)).toBeVisible();
+    await expect(patches.complianceRow(WINDOWS_DEVICE)).toBeVisible();
   });
 
   test('Vuln "open CVEs" link → CVE list filtered to open', async ({ authedPage }) => {

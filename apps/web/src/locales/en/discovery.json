@@ -222,6 +222,10 @@
       "friday": "Friday",
       "saturday": "Saturday",
       "sunday": "Sunday"
+    },
+    "siteJumpOffs": {
+      "networkMap": "Network map",
+      "networkAssets": "Network assets"
     }
   },
   "discoveryProfileForm": {
@@ -633,6 +637,9 @@
       "layoutSaved": "Layout saved",
       "nodeAdded": "Node added",
       "nodeRemoved": "Node removed"
+    },
+    "status": {
+      "warning": "Warning"
     },
     "title": "Network Topology",
     "tryAgain": "Try again",

@@ -1,20 +1,25 @@
 import '@/lib/i18n';
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEVICE_BULK_ACTIONS, type DeviceSummary } from '@breeze/shared';
+import { DEVICE_STANDARD_BULK_ACTION_IDS, type DeviceSummary } from '@breeze/shared';
 
-import DevicesPage from './DevicesPage';
+import { navigateTo } from '@/lib/navigation';
+import DevicesPage, { HostedDeviceList, PinnedDeviceList } from './DevicesPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllDevices, fetchAllNetworkDevices, fetchAllManualAssets } from '../../lib/devicesFetch';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import type { DeviceListViewProps } from './list/DeviceListView';
 import { sendBulkCommand } from '../../services/deviceActions';
 import { showToast } from '../shared/Toast';
+import {
+  LINKED_PROFILE_COLLAPSE_STORAGE_KEY,
+  readLinkedProfileCollapsePreference,
+  writeLinkedProfileCollapsePreference,
+} from '../../lib/appearance';
 
-// The device_list_v2 switch on the Devices page (#13852 W2c): with the preview
-// off the page is exactly the old list; with it on the page mounts the new
+// The Devices page's list (#13852 W2c, W3a4, W3b): the new list is the only
 // list and makes none of the old list's fleet-wide reads.
 
 // Feature flags are evaluated at module load, so expose a mutable holder we can
@@ -39,7 +44,7 @@ vi.mock('../../stores/auth', () => ({
 
 // #7217 — "Install agent…" is offered only to a role that can mint enrollment
 // keys (organizations:write). Mutable so a case can drop the grant.
-const permState = vi.hoisted(() => ({ grants: new Set<string>(['organizations:write']) }));
+const permState = vi.hoisted(() => ({ grants: new Set<string>(['organizations:write', 'devices:write']) }));
 vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({
     permissions: [],
@@ -174,9 +179,20 @@ vi.mock('./ScriptPickerModal', () => ({
     ) : null,
 }));
 vi.mock('./AddDeviceModal', () => ({
-  default: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <div data-testid="add-device-modal-stub" /> : null),
+  default: ({ isOpen, initialSiteId }: { isOpen: boolean; initialSiteId?: string | null }) =>
+    isOpen ? <div data-testid="add-device-modal-stub" data-initial-site={initialSiteId ?? ''} /> : null,
 }));
-vi.mock('./AddNetworkAssetModal', () => ({ default: () => null }));
+vi.mock('./AddNetworkAssetModal', () => ({
+  default: ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) =>
+    isOpen ? <button type="button" data-testid="network-asset-modal-close" onClick={onClose}>close</button> : null,
+}));
+vi.mock('./RmmCustomFieldImport', () => ({
+  default: () => <div data-testid="rmm-import-stub" />,
+}));
+vi.mock('./ManualAssetModal', () => ({
+  default: ({ isOpen, existing }: { isOpen: boolean; existing?: { notes?: string | null } | null }) =>
+    isOpen ? <div data-testid="manual-asset-modal-stub" data-notes={existing?.notes ?? ''} /> : null,
+}));
 vi.mock('../filters/DeviceFilterBar', () => ({ DeviceFilterBar: () => null }));
 vi.mock('./DeviceFilterToolbar', () => ({
   DeviceFilterToolbar: ({ deviceClass }: { deviceClass?: string }) => (
@@ -228,12 +244,6 @@ vi.mock('./DeviceCard', () => ({
   ),
 }));
 
-
-vi.mock('./DeviceList', () => ({
-  default: ({ devices }: { devices: Array<{ id: string }> }) => (
-    <div data-testid="device-list" data-device-count={devices.length} />
-  ),
-}));
 
 // The new list is covered by its own suite; this stand-in records what the page hands it.
 const listView = vi.hoisted(() => ({ props: null as null | DeviceListViewProps }));
@@ -304,32 +314,68 @@ afterEach(() => {
   cleanup();
 });
 
-describe('DevicesPage — device_list_v2 off', () => {
-  it('renders the old list, reads the whole fleet and never calls POST /devices/query', async () => {
+describe('DevicesPage — the new list is the default (#13852 W3a4)', () => {
+  it('mounts the new list with no preview granted and makes none of the old list\'s fleet reads', async () => {
     setPreview('off');
     render(<DevicesPage />);
-    expect(await screen.findByTestId('device-list')).toBeInTheDocument();
-    expect(fetchAllDevices).toHaveBeenCalled();
-    expect(urlsFetched()).toContain('/device-groups?includeMemberships=true');
-    expect(urlsFetched().some((url) => url.startsWith('/devices/query'))).toBe(false);
-    expect(screen.queryByTestId('device-list-v2-stub')).toBeNull();
+    expect(await screen.findByTestId('device-list-v2-stub')).toBeInTheDocument();
+    await waitFor(() => expect(urlsFetched()).toContain('/orgs'));
+    expect(fetchAllDevices).not.toHaveBeenCalled();
+    expect(urlsFetched()).not.toContain('/device-groups?includeMemberships=true');
+    expect(screen.queryByTestId('device-list')).toBeNull();
   });
 
-  it('waits for the preview answer before the old list reads anything', async () => {
+  it('does not wait for the preview answer: the new list mounts before /config answers', async () => {
     setPreview('unsettled');
     render(<DevicesPage />);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await screen.findByTestId('device-list-v2-stub')).toBeInTheDocument();
     expect(fetchAllDevices).not.toHaveBeenCalled();
-    expect(fetchAllNetworkDevices).not.toHaveBeenCalled();
-    expect(fetchAllManualAssets).not.toHaveBeenCalled();
-    expect(urlsFetched().filter((url) => url !== '/config')).toEqual([]);
-    expect(screen.queryByTestId('device-list-v2-stub')).toBeNull();
-    expect(screen.queryByTestId('device-list')).toBeNull();
-
-    act(() => setPreview('off'));
-    expect(await screen.findByTestId('device-list')).toBeInTheDocument();
-    expect(fetchAllDevices).toHaveBeenCalledTimes(1);
   });
+
+  it('opening and closing a dialog keeps the new list\'s keys and the org in the hash', async () => {
+    setPreview('off');
+    history.replaceState(null, '', '/devices#filters=abc&page=3&size=50&orgId=org-1');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    fireEvent.click(screen.getByTestId('devices-page-add-menu-trigger'));
+    fireEvent.click(await screen.findByTestId('devices-page-add-menu-network-asset'));
+    expect(window.location.hash).toBe('#add-network-asset&filters=abc&page=3&size=50&orgId=org-1');
+    fireEvent.click(await screen.findByTestId('network-asset-modal-close'));
+    expect(window.location.hash).toBe('#filters=abc&page=3&size=50&orgId=org-1');
+    expect(screen.queryByTestId('network-asset-modal-close')).toBeNull();
+  });
+
+  it('a dialog link with list keys after it still opens the dialog', async () => {
+    setPreview('off');
+    history.replaceState(null, '', '/devices#add-network-asset&filters=abc');
+    render(<DevicesPage />);
+    expect(await screen.findByTestId('network-asset-modal-close')).toBeInTheDocument();
+  });
+
+  it('#add-device&site=<id> opens Add device on that site, and a plain #add-device on none (#14516)', async () => {
+    setPreview('off');
+    const site = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    history.replaceState(null, '', `/devices#add-device&site=${site}`);
+    render(<DevicesPage />);
+    expect((await screen.findByTestId('add-device-modal-stub')).getAttribute('data-initial-site')).toBe(site);
+    cleanup();
+    history.replaceState(null, '', '/devices#add-device');
+    render(<DevicesPage />);
+    expect((await screen.findByTestId('add-device-modal-stub')).getAttribute('data-initial-site')).toBe('');
+  });
+
+  it.each([
+    ['add-network-asset', 'network-asset-modal-close'],
+    ['add-manual-asset', 'manual-asset-modal-stub'],
+    ['import-definitions', 'rmm-import-stub'],
+    ['import-values', 'rmm-import-stub'],
+  ])('the Devices page itself still opens #%s from the hash (#13852)', async (token, testId) => {
+    setPreview('off');
+    history.replaceState(null, '', `/devices#${token}`);
+    render(<DevicesPage />);
+    expect(await screen.findByTestId(testId)).toBeInTheDocument();
+  });
+
 });
 
 describe('DevicesPage — device_list_v2 on', () => {
@@ -363,6 +409,138 @@ describe('DevicesPage — device_list_v2 on', () => {
     expect(screen.getByTestId('devices-page-import-rmm')).toBeInTheDocument();
   });
 
+  // #14531: a manual row's name opens its edit dialog, as the earlier list's row did,
+  // on the asset's full record: the list row has no notes, purchase date or contact.
+  describe('opening a manual row (#14531)', () => {
+    const MANUAL = '33333333-3333-4333-8333-333333333333';
+    const manualRow = (): DeviceSummary => ({ ...summary(MANUAL, 'UPS closet'), rowId: `manual:${MANUAL}`, class: 'manual', agentId: null });
+
+    it('reads the full record, then opens the edit dialog on it', async () => {
+      setPreview('on');
+      vi.mocked(fetchWithAuth).mockImplementation(async (url: string) => {
+        if (url === '/orgs') return jsonResponse({ data: [{ id: 'org-1', name: 'Org One' }] });
+        if (url.startsWith('/devices/manual?')) return jsonResponse({ data: [{ id: MANUAL, notes: 'battery swapped' }] });
+        return jsonResponse({ data: [] });
+      });
+      render(<DevicesPage />);
+      await screen.findByTestId('device-list-v2-stub');
+      expect(listView.props!.onOpenManualRow).toBeTypeOf('function');
+      act(() => listView.props!.onOpenManualRow!(manualRow()));
+      const modal = await screen.findByTestId('manual-asset-modal-stub');
+      expect(modal).toHaveAttribute('data-notes', 'battery swapped');
+      const read = urlsFetched().find((url) => url.startsWith('/devices/manual?'))!;
+      const params = new URL(read, 'http://x').searchParams;
+      expect(params.get('orgId')).toBe('org-1');
+      expect(params.get('search')).toBe('UPS closet');
+    });
+
+    it('when the record cannot be read, says so and opens nothing', async () => {
+      setPreview('on');
+      vi.mocked(fetchWithAuth).mockImplementation(async (url: string) => {
+        if (url === '/orgs') return jsonResponse({ data: [{ id: 'org-1', name: 'Org One' }] });
+        if (url.startsWith('/devices/manual?')) return jsonResponse({ error: 'boom' }, 500);
+        return jsonResponse({ data: [] });
+      });
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      render(<DevicesPage />);
+      await screen.findByTestId('device-list-v2-stub');
+      act(() => listView.props!.onOpenManualRow!(manualRow()));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Failed to load device details' })));
+      expect(screen.queryByTestId('manual-asset-modal-stub')).toBeNull();
+      consoleError.mockRestore();
+    });
+
+    it('when the asset is no longer listed (retired or linked since the page loaded), says so and opens nothing', async () => {
+      setPreview('on');
+      vi.mocked(fetchWithAuth).mockImplementation(async (url: string) => {
+        if (url === '/orgs') return jsonResponse({ data: [{ id: 'org-1', name: 'Org One' }] });
+        if (url.startsWith('/devices/manual?')) return jsonResponse({ data: [] });
+        return jsonResponse({ data: [] });
+      });
+      render(<DevicesPage />);
+      await screen.findByTestId('device-list-v2-stub');
+      act(() => listView.props!.onOpenManualRow!(manualRow()));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Failed to load device details' })));
+      expect(screen.queryByTestId('manual-asset-modal-stub')).toBeNull();
+    });
+  });
+
+  // #14316: at 1024 px the full import label squeezed the title to four lines.
+  // jsdom has no layout; the browser check measured the boxes. This pins the
+  // responsive classes that check relied on.
+  it('the header keeps the title on one line at laptop width: short import label below xl, buttons do not shrink', async () => {
+    setPreview('on');
+    render(<DevicesPage />);
+    const importButton = await screen.findByTestId('devices-page-import-rmm');
+    // The full label stays the accessible name at every width.
+    expect(importButton).toHaveAccessibleName('Import custom fields from another RMM');
+    const shortLabel = within(importButton).getByText('Import');
+    const fullLabel = within(importButton).getByText('Import custom fields from another RMM');
+    expect(shortLabel).toHaveClass('xl:hidden');
+    expect(fullLabel).toHaveClass('hidden', 'xl:inline');
+    expect(fullLabel).not.toHaveClass('sm:inline');
+    const titleBlock = screen.getByTestId('devices-heading').parentElement!;
+    expect(titleBlock).toHaveClass('min-w-0', 'flex-1');
+    expect(importButton.parentElement).toHaveClass('shrink-0');
+  });
+
+  // #14309: POST /devices/manual, POST /devices/network and both custom-field
+  // import routes require devices:write; minting an enrollment key requires
+  // organizations:write. A role with neither is offered neither button.
+  describe('header Add and Import follow the permissions their routes require (#14309)', () => {
+    const allGrants = permState.grants;
+    afterEach(() => { permState.grants = allGrants; });
+
+    it('a read-only user is offered neither, and still gets Refresh', async () => {
+      permState.grants = new Set(['devices:read']);
+      render(<DevicesPage />);
+      expect(await screen.findByTestId('device-list-v2-stub')).toBeInTheDocument();
+      expect(screen.getByTestId('devices-page-refresh')).toBeInTheDocument();
+      expect(screen.queryByTestId('devices-page-add-menu-trigger')).toBeNull();
+      expect(screen.queryByTestId('devices-page-import-rmm')).toBeNull();
+    });
+
+    it('devices:write offers Import and both asset entries, without Install agent', async () => {
+      permState.grants = new Set(['devices:write']);
+      render(<DevicesPage />);
+      expect(await screen.findByTestId('devices-page-import-rmm')).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('devices-page-add-menu-trigger'));
+      expect(screen.getByTestId('devices-page-add-menu-add-manual-asset')).toBeInTheDocument();
+      expect(screen.getByTestId('devices-page-add-menu-network-asset')).toBeInTheDocument();
+      expect(screen.queryByTestId('devices-page-add-menu-install-agent')).toBeNull();
+    });
+
+    it('organizations:write alone offers only Install agent', async () => {
+      permState.grants = new Set(['organizations:write']);
+      render(<DevicesPage />);
+      fireEvent.click(await screen.findByTestId('devices-page-add-menu-trigger'));
+      expect(screen.getByTestId('devices-page-add-menu-install-agent')).toBeInTheDocument();
+      expect(screen.queryByTestId('devices-page-add-menu-add-manual-asset')).toBeNull();
+      expect(screen.queryByTestId('devices-page-add-menu-network-asset')).toBeNull();
+      expect(screen.queryByTestId('devices-page-import-rmm')).toBeNull();
+    });
+
+    it.each([
+      ['import-definitions', 'rmm-import-stub'],
+      ['import-values', 'rmm-import-stub'],
+      ['add-network-asset', 'network-asset-modal-close'],
+      ['add-manual-asset', 'manual-asset-modal-stub'],
+    ])('a #%s link opens its dialog only with devices:write', async (hash, testId) => {
+      history.replaceState(null, '', `/devices#${hash}`);
+      permState.grants = new Set(['devices:read']);
+      const { unmount } = render(<DevicesPage />);
+      expect(await screen.findByTestId('device-list-v2-stub')).toBeInTheDocument();
+      await waitFor(() => expect(urlsFetched()).toContain('/orgs'));
+      expect(screen.queryByTestId(testId)).toBeNull();
+      unmount();
+
+      history.replaceState(null, '', `/devices#${hash}`);
+      permState.grants = new Set(['devices:write']);
+      render(<DevicesPage />);
+      expect(await screen.findByTestId(testId)).toBeInTheDocument();
+    });
+  });
+
   it('passes the organization scope when one organization is selected', async () => {
     orgStoreState.currentOrgId = 'org-1';
     orgStoreState.allOrgs = false;
@@ -391,6 +569,19 @@ describe('DevicesPage — device_list_v2 on', () => {
     expect(await screen.findByTestId('pick-script')).toBeInTheDocument();
   });
 
+  it.each([
+    ['terminal', `/remote/terminal/${DEV_1}`],
+    ['edit-details', `/devices/${DEV_1}#details`],
+  ] as const)('opens %s for the selected preview row', async (id, path) => {
+    setPreview('on');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    const row = summary(DEV_1, 'host-alpha');
+    act(() => listView.props!.onRowsLoaded!([row]));
+    await act(async () => { await listView.props!.handlers[id]!([row]); });
+    expect(navigateTo).toHaveBeenCalledWith(path);
+  });
+
   it('does not act on a row the new list never handed over', async () => {
     setPreview('on');
     render(<DevicesPage />);
@@ -412,6 +603,33 @@ describe('DevicesPage — device_list_v2 on', () => {
       await listView.props!.onMatchingTargets!('reboot', { deviceIds: [DEV_1, OFF_PAGE], knownRows: [row] });
     });
     expect(sendBulkCommand).toHaveBeenCalledWith([DEV_1, OFF_PAGE], 'reboot');
+  });
+
+  // #13204: the list's matching confirm carries the BitLocker box; its answer
+  // reaches the request only for a restart.
+  it.each([
+    ['reboot', 'reboot'],
+    ['reboot-safe-mode', 'reboot_safe_mode'],
+  ] as const)('a confirmed "all matching" %s with the BitLocker box ticked carries bitLockerChoice none', async (id, command) => {
+    setPreview('on');
+    vi.mocked(sendBulkCommand).mockResolvedValue({ commands: [{}, {}], failed: [], skipped: [] } as never);
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    await act(async () => {
+      await listView.props!.onMatchingTargets!(id, { deviceIds: [OFF_PAGE], knownRows: [], bitLockerChoice: 'none' });
+    });
+    expect(sendBulkCommand).toHaveBeenCalledWith([OFF_PAGE], command, undefined, { bitLockerChoice: 'none' });
+  });
+
+  it('a stray BitLocker choice on an "all matching" Shutdown is not sent', async () => {
+    setPreview('on');
+    vi.mocked(sendBulkCommand).mockResolvedValue({ commands: [{}], failed: [], skipped: [] } as never);
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    await act(async () => {
+      await listView.props!.onMatchingTargets!('shutdown', { deviceIds: [OFF_PAGE], knownRows: [], bitLockerChoice: 'none' });
+    });
+    expect(vi.mocked(sendBulkCommand).mock.calls[0]).toEqual([[OFF_PAGE], 'shutdown']);
   });
 
   it('a confirmed "all matching" script run opens the picker for every resolved device', async () => {
@@ -459,7 +677,7 @@ describe('DevicesPage — device_list_v2 on', () => {
     });
   });
 
-  it('hands over a handler for every bulk action, and Compare while device_compare is previewed', async () => {
+  it('hands over terminal, edit details and every bulk action including Compare while device_compare is previewed', async () => {
     useFeaturesStore.setState({
       loaded: true,
       configOk: true,
@@ -468,7 +686,9 @@ describe('DevicesPage — device_list_v2 on', () => {
     } as never);
     render(<DevicesPage />);
     const stub = await screen.findByTestId('device-list-v2-stub');
-    expect(stub.getAttribute('data-handlers')!.split(',')).toEqual(Object.keys(DEVICE_BULK_ACTIONS).sort());
+    expect(stub.getAttribute('data-handlers')!.split(',')).toEqual(
+      [...DEVICE_STANDARD_BULK_ACTION_IDS, 'terminal', 'edit-details'].sort(),
+    );
   });
 
   it('hands over no Compare handler while device_compare is not previewed', async () => {
@@ -501,5 +721,75 @@ describe('DevicesPage — device_list_v2 on', () => {
     expect(screen.getByTestId('device-list-v2-stub')).toBeInTheDocument();
     expect(screen.queryByTestId('device-grid-header-strip')).toBeNull();
     expect(fetchAllDevices).not.toHaveBeenCalled();
+  });
+});
+
+// Multi-boot groups fold offline boot profiles out of sight, so only the lists
+// the earlier list drew them on do it: the Devices page and an organization's
+// Devices list (#14464). The setting that governs them is in the page's menu.
+describe('DevicesPage — multi-boot groups and "Collapse linked inactive profiles" (#14464)', () => {
+  const openMore = async () => {
+    fireEvent.click(screen.getByTestId('devices-page-more'));
+    return screen.findByTestId('devices-page-collapse-linked');
+  };
+
+  it('the Devices page and an organization\'s Devices list draw multi-boot groups; a hosted list does not', async () => {
+    setPreview('off');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    expect(listView.props!.multibootGroups).toBe(true);
+    cleanup();
+
+    listView.props = null;
+    render(<PinnedDeviceList orgId="org-1" orgName="Org One" list={{ testId: 'org-devices' }} />);
+    await screen.findByTestId('device-list-v2-stub');
+    expect(listView.props!.multibootGroups).toBe(true);
+    // A pinned list has no page header: its "More actions" menu is the toolbar's end (#14506).
+    expect(listView.props!.toolbarEnd).toBeTruthy();
+    cleanup();
+
+    listView.props = null;
+    render(<HostedDeviceList context={{ scope: 'all' }} list={{ testId: 'security-devices' }} />);
+    await screen.findByTestId('device-list-v2-stub');
+    expect(listView.props!.multibootGroups).toBe(false);
+    // A list that does not fold profiles gets no menu for the setting.
+    expect(listView.props!.toolbarEnd).toBeUndefined();
+  });
+
+  it('a pinned list forwards its preset to the list (#14516)', async () => {
+    setPreview('off');
+    const preset = { filter: { operator: 'AND' as const, conditions: [{ field: 'siteId', operator: 'equals' as const, value: 'site-1' }] }, label: 'Site: Main' };
+    render(<PinnedDeviceList orgId="org-1" orgName="Org One" list={{ testId: 'site-devices', preset }} />);
+    await screen.findByTestId('device-list-v2-stub');
+    expect(listView.props!.preset).toEqual(preset);
+  });
+
+  it('the overflow menu shows the stored setting, and choosing it stores the other value', async () => {
+    setPreview('off');
+    writeLinkedProfileCollapsePreference('off');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+
+    const item = await openMore();
+    expect(item).toHaveAttribute('role', 'menuitemcheckbox');
+    expect(item).toHaveTextContent('Collapse linked inactive profiles');
+    expect(item).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(item);
+    expect(readLinkedProfileCollapsePreference()).toBe('on');
+    expect(window.localStorage.getItem(LINKED_PROFILE_COLLAPSE_STORAGE_KEY)).toBe('on');
+
+    expect(await openMore()).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(screen.getByTestId('devices-page-collapse-linked'));
+    expect(readLinkedProfileCollapsePreference()).toBe('off');
+  });
+
+  it('follows a change made elsewhere (another tab or page) while open', async () => {
+    setPreview('off');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    expect(await openMore()).toHaveAttribute('aria-checked', 'true');
+    fireEvent.keyDown(screen.getByTestId('devices-page-collapse-linked'), { key: 'Escape' });
+    act(() => writeLinkedProfileCollapsePreference('off'));
+    expect(await openMore()).toHaveAttribute('aria-checked', 'false');
   });
 });

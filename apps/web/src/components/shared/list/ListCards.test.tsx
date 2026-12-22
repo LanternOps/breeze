@@ -187,3 +187,28 @@ describe('ListCards sort', () => {
     expect(screen.queryByTestId('lc-sort')).toBeNull();
   });
 });
+
+describe('ListCards row layout (#14460)', () => {
+  it('a layout that returns nothing for every row changes nothing', () => {
+    setup();
+    const before = screen.getByTestId('lc').outerHTML;
+    document.body.innerHTML = '';
+    setup({ rowLayout: () => undefined });
+    expect(screen.getByTestId('lc').outerHTML).toBe(before);
+  });
+
+  it('draws the lead before the title, the group edge, and a line after the card', () => {
+    setup({
+      rowLayout: (r: Row) =>
+        r.id === 'a'
+          ? { grouped: true, lead: <button type="button">toggle</button>, after: <button type="button">2 hidden</button> }
+          : undefined,
+    });
+    const items = within(screen.getByTestId('lc')).getAllByRole('listitem');
+    expect(items.map((li) => li.getAttribute('data-testid'))).toEqual(['lc-card-a', 'lc-after-a', 'lc-card-b']);
+    expect(within(items[0]!).getByRole('button', { name: 'toggle' })).toBeInTheDocument();
+    expect(items[0]!.innerHTML).toContain('border-l-primary/40');
+    expect(items[2]!.innerHTML).not.toContain('border-l-primary/40');
+    expect(within(items[1]!).getByRole('button', { name: '2 hidden' })).toBeInTheDocument();
+  });
+});

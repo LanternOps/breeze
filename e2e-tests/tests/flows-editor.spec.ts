@@ -104,6 +104,7 @@ async function createSavedFlow(page: Page, editor: FlowEditorPage): Promise<stri
     await editor.addAction('run_script').click();
   }
   await editor.pickFirstScript(0);
+  await editor.pickAllDevices();
   await editor.save();
   await page.waitForURL(new RegExp(`/flows/${UUID_RE}/edit`, 'i'));
   const id = editor.currentFlowIdFromUrl();
@@ -128,6 +129,7 @@ test.describe('Flows editor', () => {
       await editor.addAction('run_script').click();
     }
     await editor.pickFirstScript(0);
+    await editor.pickAllDevices();
     await editor.save();
 
     await page.waitForURL(new RegExp(`/flows/${UUID_RE}/edit`, 'i'));

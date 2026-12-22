@@ -4,7 +4,7 @@
  */
 
 import { classifyAnswerPoll, resolveAnswerTimeoutMs } from './answerPoll';
-import { apiFetch } from './api';
+import { apiFetch, fetchFromAgentOwner, slotApiUrl } from './api';
 import { createIceTrickle } from './iceTrickle';
 
 /**
@@ -406,15 +406,15 @@ export async function createWebRTCSession(
     trickle.markOfferSent(localDesc.sdp);
 
     // POST offer to API — this triggers the agent to create a pion session
-    const offerResp = await apiFetch(
-      params.apiUrl,
+    const { response: offerResp, apiUrl: offerApiUrl } = await fetchFromAgentOwner(params.apiUrl, (url) => apiFetch(
+      url,
       `/api/v1/desktop-ws/${params.sessionId}/viewer/offer`,
       params.accessToken,
       {
         method: 'POST',
         body: JSON.stringify({ offer: localDesc.sdp, ...(displayIndex != null ? { displayIndex } : {}), ...(targetSessionId != null ? { targetSessionId } : {}) }),
       },
-    );
+    ));
 
     if (!offerResp.ok) {
       // A 401 here means the session was ended/revoked server-side — retrying
@@ -441,6 +441,11 @@ export async function createWebRTCSession(
       throw new Error(`Failed to submit WebRTC offer: ${msg}`);
     }
 
+    // With several API processes the answer names the one that took the offer.
+    // Only that one can pass our late candidates on to the agent.
+    const { slotUrl } = ((await offerResp.json().catch(() => null)) ?? {}) as { slotUrl?: unknown };
+    const acceptedAt = slotApiUrl(params.apiUrl, slotUrl);
+
     // Poll for the answer (agent processes offer and returns SDP answer)
     const answerSdp = await pollForAnswer(params, DEFAULT_ANSWER_TIMEOUT_MS, hooks);
 
@@ -448,7 +453,7 @@ export async function createWebRTCSession(
       new RTCSessionDescription({ type: 'answer', sdp: answerSdp }),
     );
     // Send our late candidates and fetch the agent's (#9182).
-    trickle.start(answerSdp);
+    trickle.start(answerSdp, acceptedAt === params.apiUrl ? offerApiUrl : acceptedAt);
 
     return {
       pc,

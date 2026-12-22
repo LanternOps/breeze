@@ -4,6 +4,7 @@ import type { SQL } from 'drizzle-orm';
 
 const {
   addMock,
+  upsertMock,
   getRepeatableJobsMock,
   removeRepeatableByKeyMock,
   queueCloseMock,
@@ -20,6 +21,7 @@ const {
   capturedWorkerProcessor,
 } = vi.hoisted(() => ({
   addMock: vi.fn(),
+  upsertMock: vi.fn(),
   getRepeatableJobsMock: vi.fn(async () => []),
   removeRepeatableByKeyMock: vi.fn(),
   queueCloseMock: vi.fn(),
@@ -38,6 +40,7 @@ const {
 
 vi.mock('bullmq', () => ({
   Queue: class {
+    upsertJobScheduler = (...args: unknown[]) => upsertMock(...(args as []));
     add = (...args: unknown[]) => addMock(...(args as []));
     getRepeatableJobs = () => getRepeatableJobsMock();
     removeRepeatableByKey = (...args: unknown[]) => removeRepeatableByKeyMock(...(args as []));
@@ -781,10 +784,10 @@ describe('removedDevicePurge worker registration', () => {
   it('registers on an allocated cron slot, not an epoch-aligned every:', async () => {
     await initializeRemovedDevicePurge();
 
-    expect(addMock).toHaveBeenCalledTimes(1);
-    const options = addMock.mock.calls[0]![2] as { repeat?: { pattern?: string; every?: number } };
-    expect(options.repeat?.pattern).toBe(jobSchedule('removed-device-purge'));
-    expect(options.repeat?.every).toBeUndefined();
+    expect(upsertMock).toHaveBeenCalledTimes(1);
+    const repeat = upsertMock.mock.calls[0]![1] as { pattern?: string; every?: number };
+    expect(repeat.pattern).toBe(jobSchedule('removed-device-purge'));
+    expect(repeat.every).toBeUndefined();
     await shutdownRemovedDevicePurge();
   });
 
@@ -799,7 +802,7 @@ describe('removedDevicePurge worker registration', () => {
     await shutdownRemovedDevicePurge();
   });
 
-  it('clears stale repeatable entries before registering, so a changed cadence does not double-run', async () => {
+  it('clears stale repeatable entries, so a changed cadence does not double-run', async () => {
     getRepeatableJobsMock.mockResolvedValueOnce([{ key: 'stale-key' }] as never);
 
     await initializeRemovedDevicePurge();

@@ -31,6 +31,7 @@ export default function UnifiIntegration() {
     hosts,
     hostsLoading,
     hostsError,
+    hostsRejectedKeys,
     hostsComplete,
     hostKeys,
     savedMappings,
@@ -228,6 +229,7 @@ export default function UnifiIntegration() {
           hosts={hosts}
           hostsLoading={hostsLoading}
           hostsError={hostsError}
+          hostsRejectedKeys={hostsRejectedKeys}
           hostsComplete={hostsComplete}
           hostKeys={hostKeys}
           selection={selection}

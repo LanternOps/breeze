@@ -71,11 +71,8 @@ import {
   type DeviceReattachIntent,
   type DeviceReattachment,
 } from '../../db/schema';
-import {
-  disconnectAgentCredentialGeneration,
-  publishAgentCredentialRevocation,
-  type AgentCredentialRevocationCloseCode,
-} from '../../routes/agentWs';
+import type { AgentCredentialRevocationCloseCode } from '../../routes/agentWs';
+import { disconnectGeneration } from '../agentRouting';
 import { revokePrincipalTokens } from '../helperPrincipalTokens';
 import { CLEARED_AGENT_CREDENTIALS, collectAgentCredentialHashes, sha256Hex } from '../agentCredentialHashes';
 import {
@@ -92,6 +89,7 @@ import { admitPartnerDeviceCapacity, PartnerDeviceCapacityError } from '../partn
 import { getRedis } from '../redis';
 import { captureException } from '../sentry';
 import { lockPartnerHoldingArea } from '../unassignedPool/holdingAreaLock';
+import { type ParkProvenance, readParkProvenance } from '../unassignedPool/holdingAreaAccess';
 import { writeReattachAudit } from './audit';
 import { confirmationHashMatches } from './confirmationToken';
 import { cancelledRefusal, intentStateRefusal, reattachRefusal, ReattachRefusedError, type ReattachRefusal } from './errors';
@@ -287,7 +285,8 @@ async function confirmUnderLocks(
   const target = locked.get(intent.targetDeviceId);
   if (!source || !target) return { kind: 'refused', refusal: INVALID_CREDENTIALS() };
 
-  const failure = await revalidateLockedIntent(tx, intent, source, target);
+  const seen: { provenance?: ParkProvenance } = {};
+  const failure = await revalidateLockedIntent(tx, intent, source, target, seen);
   if (failure) return cancel(failure);
 
   // The staged certificate must still be the target's pending one (a renewal
@@ -414,6 +413,10 @@ async function confirmUnderLocks(
       updatedAt: now,
     })
     .where(and(eq(deviceMtlsCertificates.deviceId, source.id), eq(deviceMtlsCertificates.state, 'active')));
+  // The ledger provenance, under the holding-area lock and before this
+  // confirm's own `reattached` row. A technician's revalidation above has
+  // usually read it already, under the same lock; otherwise read it here.
+  const provenance = seen.provenance ?? await readParkProvenance(tx, source.id, intent.sourceParked);
   if (intent.sourceParked) {
     await tx.insert(devicePoolAssignmentEvents).values({
       partnerId: intent.partnerId,
@@ -439,6 +442,8 @@ async function confirmUnderLocks(
       sourceAgentId: intent.sourceAgentId,
       sourceOrgId: source.orgId,
       sourceParked: intent.sourceParked,
+      sourceKeyParked: provenance.keyParked,
+      sourceDeployKeyId: provenance.deployKeyId,
       targetDeviceId: target.id,
       targetOrgId: reattached.orgId,
       targetSiteId: reattached.siteId,
@@ -515,13 +520,13 @@ async function afterConfirmCommit(committed: CommittedConfirm): Promise<void> {
   ];
   for (const { agentId, hashes, closeCode, reason } of revocations) {
     if (hashes.length === 0) continue;
+    // This process's sockets now, every other process's through the
+    // revocation channel (with this close code and reason).
     try {
-      disconnectAgentCredentialGeneration(agentId, hashes, reason, closeCode);
+      disconnectGeneration(agentId, hashes, reason, closeCode);
     } catch (err) {
-      report('local credential disconnect', err);
+      report('credential disconnect', err);
     }
-    void publishAgentCredentialRevocation({ agentId, revokedTokenHashes: hashes, closeCode, closeReason: reason })
-      .catch((err) => report('revocation broadcast', err));
   }
 
   await clearReattachSourceMarker(intent.sourceDeviceId, intent.id);

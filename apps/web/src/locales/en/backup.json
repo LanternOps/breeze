@@ -1,4 +1,77 @@
 {
+  "seedJobs": {
+    "checkpointed": "Checkpoint uploaded",
+    "uploading": "Uploading",
+    "seed_snapshot_dropped": "The checkpoint was discarded.",
+    "seed_not_due": "Seeding is not due to continue yet.",
+    "seed_window_closed": "The backup window has closed.",
+    "helper_downgraded": "The installed backup helper no longer supports seeding.",
+    "seed_result_missing": "The backup helper did not return a complete seeding report.",
+    "seed_result_mismatch": "The seeding report did not match this job.",
+    "base_unavailable": "The previous backup is unavailable.",
+    "seed_empty_slice": "This run made no progress.",
+    "deferred_for_update": "Seeding was postponed for an update.",
+    "deferred_for_reboot": "Seeding was postponed for a restart.",
+    "otherStarted": "The other backups started.",
+    "seed_checkpoint_mismatch": "The uploaded checkpoint did not match this backup.",
+    "seed_epoch_conflict": "Seeding progress changed before the checkpoint could be confirmed.",
+    "seeding_disabled": "Seeding is turned off."
+  },
+  "seedRestore": {
+    "completeRequired": "Bare-metal and virtual machine restores require a complete backup.",
+    "partial": "Incomplete backup",
+    "selective": "Only listed files can be restored. Select the files you need. Bare-metal and virtual machine restores require a complete backup.",
+    "folders": "Folders not yet backed up",
+    "loading": "Loading folders…",
+    "error": "Could not load folders.",
+    "empty": "No folders listed.",
+    "notReady": "This checkpoint is not ready to restore. Breeze must confirm it and finish listing the files first."
+  },
+  "seedSeries": {
+    "title": "Seeding",
+    "waiting_for_previous_writer": "Waiting for the previous backup run's session to end",
+    "preparing": "Downloading the previous backup’s file list",
+    "checking": "Checking files",
+    "publishing": "Publishing backup",
+    "recalculating": "{{size}} backed up (recalculating)",
+    "waitRemaining": "up to {{minutes}} min left",
+    "inventorying": "Counting files",
+    "seeding": "Backing up files",
+    "reconciling": "Checking for changes",
+    "coverage": "{{percent}}% of {{total}} backed up",
+    "bytes": "{{size}} backed up",
+    "files": "Files covered: {{files}}",
+    "last": "Last checkpoint: {{time}}",
+    "next": "Next run eligible from {{time}}",
+    "live": "One or more folders were read live. Files may have changed during backup.",
+    "restarted": "Seeding restarted after a policy edit. Previously backed up: {{size}}.",
+    "paused": "Seeding paused",
+    "disabled": "Seeding is turned off.",
+    "waiting": "Waiting for the backup window",
+    "unsupported": "This destination does not support seeding.",
+    "stalled": "Seeding stalled.",
+    "no_promotion_72h": "Seeding stalled. No new checkpoint in 72 hours of available backup time.",
+    "not_converging": "Seeding stalled. The amount of remaining data has not decreased in three runs.",
+    "pause": "Pause seeding",
+    "resume": "Resume seeding",
+    "resumed": "Seeding resumed",
+    "warning": "Seeding paused, but Breeze could not stop the current run.",
+    "mfa": "Sign in again with two-factor authentication to change seeding.",
+    "failed": "Could not change seeding.",
+    "conflict": "Seeding status changed. Refresh and try again.",
+    "outstanding": "Files that could not be backed up",
+    "loading": "Loading files not backed up…",
+    "empty": "No files were left out of the backup.",
+    "error": "Could not load the list of files not backed up.",
+    "limited": "Too many requests. Try again in a few minutes.",
+    "segmented": "The file list is stored in multiple parts and cannot be displayed yet.",
+    "truncated": "Showing the first 100 files not backed up.",
+    "too_large_for_session": "Too large for one backup session",
+    "unreadable": "Could not read the file",
+    "set_aside_after_crashes": "Skipped after repeated crashes",
+    "incomplete": "This list may be incomplete.",
+    "loaded": "File list loaded."
+  },
   "backupDashboard": {
     "loading": "Loading...",
     "loadingBackupOverview": "Loading backup overview...",
@@ -36,6 +109,19 @@
     "noBackupJobsMatchYourFilters": "No backup jobs match your filters.",
     "cancel": "Cancel",
     "stop": "Stop",
+    "failedToCancelJob": "The job could not be cancelled",
+    "notStoppable": "Only queued and running jobs can be stopped",
+    "viewDetails": "View details",
+    "stopManyTitle": "Stop {{count}} backup jobs?",
+    "stopManyMessage": "{{count}} queued or running backup jobs will be stopped. Jobs that already finished are left as they are.",
+    "jobDetailsTitle": "Backup job on {{device}}",
+    "bulkCode": {
+      "notFound": "Job not found",
+      "siteDenied": "No access to the device's site",
+      "notCancelable": "Already finished",
+      "stopSignalNotSent": "Stop not sent to the device",
+      "stopSignalNotSentCount": "{{count}} stopped without reaching the device, which may still be uploading"
+    },
     "stalled": "Stalled",
     "stalledTooltip": "No data received for {{minutes}} min",
     "filesProgress": "{{done}} / {{total}} files",
@@ -233,6 +319,8 @@
     "standard": "Standard",
     "restorePointCount_one": "{{count}} restore point",
     "restorePointCount_other": "{{count}} restore points",
+    "filesScanned": "Files scanned: {{files}}",
+    "filesChecked": "Files checked: {{files}}",
     "activePhase": {
       "waiting_for_device": "Sent to the device, waiting for it to start",
       "queued_on_device": "Waiting for another backup on this device to finish",
@@ -603,6 +691,10 @@
     "cancelRestoreFailed": "Failed to cancel the restore."
   },
   "sLAConfigDialog": {
+    "seedGrace": "Seeding grace period (days)",
+    "seedGraceError": "Enter a whole number from 1 to 365.",
+    "seedGraceHelp": "During the first backup, notifications may be delayed. Missed targets still count.",
+    "saveFailed": "Could not save the SLA configuration.",
     "name": "Name",
     "eGCriticalServersSla": "e.g. Critical Servers SLA",
     "rpoTargetMinutes": "RPO Target (minutes)",
@@ -620,6 +712,11 @@
     "scopeRequired": "Choose at least one device or device group."
   },
   "sLADashboard": {
+    "rpoBreach": "RPO Breach",
+    "rtoBreach": "RTO Breach",
+    "missedBackup": "Missed Backup",
+    "seeding": "Seeding (recovery point target not met)",
+    "held": "Notification on hold",
     "loadingSlaData": "Loading SLA data...",
     "compliance": "Compliance",
     "activeBreaches": "Active Breaches",
@@ -1277,6 +1374,10 @@
       "label": "Storage problem",
       "hint": "Breeze could not write to the backup destination, or the upload authorization expired. Test the storage configuration and check its credentials and free space."
     },
+    "device_disk_low": {
+      "label": "Device low on disk space",
+      "hint": "The device ran out of disk space for the backup's working files. Free up space on the drive named in the message. The next backup will resume."
+    },
     "staging_volume_low": {
       "label": "Staging drive low on space",
       "hint": "The Hyper-V host ran out of room for the temporary copy it makes of each VM before uploading. Free up space on the volume named in the message, or move staging to a volume with more room (see the Hyper-V backup docs)."
@@ -1327,7 +1428,7 @@
       "hint": "The upload session ended before the run finished. The next run continues from where this one stopped."
     },
     "helper_stopped": {
-      "hint": "The backup process on the device was stopped mid-run, commonly because the device slept, restarted or shut down. Keep it awake and on during the backup window."
+      "hint": "The session with the backup helper ended early. Check whether the device went to sleep, restarted or shut down. Keep it awake and on during the backup window and run the backup again."
     },
     "agent_restarted": {
       "label": "Interrupted by an agent restart",

@@ -1425,10 +1425,11 @@ export const RAW_TEXT_FIELDS_BY_TOOL: Readonly<Record<string, ReadonlySet<string
   get_mssql_backup_status: new Set(['database', 'label', 'metadata']),
   browse_snapshots: new Set(['label', 'metadata']),
   restore_snapshot: new Set(['selectedPaths']),
-  trigger_backup: new Set(['errorLog']),
+  trigger_backup: new Set(['errorLog', 'warning']),
   // #11768: the terminal line of a failed job's errorLog, written by the agent.
-  query_backups: new Set(['failureSummary']),
-  get_backup_status: new Set(['failureSummary']),
+  // #14146: paths and hold reasons come from the seed manifest and series.
+  query_backups: new Set(['failureSummary', 'warning', 'path', 'holdReason']),
+  get_backup_status: new Set(['failureSummary', 'warning']),
   list_network_assets: new Set(['hostname', 'label', 'manufacturer', 'model']),
   get_network_asset: new Set(['hostname', 'label', 'manufacturer', 'model']),
   get_ip_history: new Set(['hostname', 'interfaceName']),
@@ -1530,7 +1531,7 @@ function logFenceFlags(toolName: string, flags: readonly string[]): void {
   console.warn('[AI] Untrusted tool-output fence flags:', flags.join(','), 'tool:', toolName);
 }
 
-/** Exported for tests; production callers go through `compactToolResultForChat`. */
+/** Chat and MCP results go through `compactToolResultForChat`; the flow `ai` step calls this directly. */
 export function fenceRegisteredRawTextFields(toolName: string, value: unknown): unknown {
   const fieldNames = RAW_TEXT_FIELDS_BY_TOOL[toolName];
   if (!fieldNames) return value;

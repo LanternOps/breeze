@@ -1,3 +1,4 @@
+import { refuseBitLockerChoiceMisuse } from './devices/bitLockerChoiceGuard';
 import { isDeviceOwned } from '../services/alertOwner';
 import { Hono, type Context } from 'hono';
 import { zValidator } from '../lib/validation';
@@ -63,6 +64,12 @@ import { topologySessionAccessCondition } from '../services/topology/aiSessionAc
 
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 import { wakeFailureStatus } from '../services/wakeFailureStatus';
+import {
+  bitLockerAgentTooOldMessage,
+  BITLOCKER_SUSPEND_DELAY_MESSAGE,
+  decideRestartBitLocker,
+} from '../services/restartBitLocker';
+import { withRestartSuspendKey } from '../services/restartSuspendFence';
 export const mobileRoutes = new Hono();
 const requireMobileAlertRead = requirePermission(PERMISSIONS.ALERTS_READ.resource, PERMISSIONS.ALERTS_READ.action);
 const requireMobileAlertAcknowledge = requirePermission(PERMISSIONS.ALERTS_ACKNOWLEDGE.resource, PERMISSIONS.ALERTS_ACKNOWLEDGE.action);
@@ -1495,6 +1502,8 @@ mobileRoutes.post(
   requireScope('organization', 'partner', 'system'),
   requireMobileDeviceExecute,
   requireMfa(),
+  // #13203: quick actions stay policy-only; refuse rather than strip the field.
+  refuseBitLockerChoiceMisuse('refuse-all'),
   zValidator('json', deviceActionSchema),
   requireScriptExecuteForRunScript,
   async (c) => {
@@ -1534,6 +1543,8 @@ mobileRoutes.post(
         network: wake.network,
         broadcast: wake.broadcast,
         macs: wake.macs,
+        // The send may have been made but was not confirmed (services/wakeOnLan.ts).
+        ...(wake.delivery ? { delivery: wake.delivery } : {}),
       }, 202);
     }
 
@@ -1675,14 +1686,34 @@ async function runNonScriptQuickAction(
     // A device of a tenant that is not active receives removal and teardown only.
     await assertDeviceTenantAcceptsCommand({ deviceId: device.id, commandType: action });
     await assertDeviceExecuteAllowed(device.id, action, auth.user.id);
+    // #13202: a raw insert, outside the dispatch seam, so it asks the restart
+    // decision itself (services/restartBitLocker.ts). The payload is built
+    // here, never from the request.
+    const payload = { source: 'mobile' };
+    const bitlocker = await decideRestartBitLocker(device, action, payload);
+    if (bitlocker.kind === 'agent_too_old') {
+      return c.json({
+        error: bitLockerAgentTooOldMessage(bitlocker.minAgentVersion),
+        code: 'AGENT_UPGRADE_REQUIRED',
+        agentVersion: bitlocker.agentVersion,
+        minAgentVersion: bitlocker.minAgentVersion,
+      }, 409);
+    }
+    // Unreachable today (the payload carries no delay); kept so a future delay
+    // cannot slip past the decision.
+    if (bitlocker.kind === 'delay_not_allowed') {
+      return c.json({ error: BITLOCKER_SUSPEND_DELAY_MESSAGE, code: 'BITLOCKER_SUSPEND_DELAY' }, 400);
+    }
+    const bitlockerSuspend = bitlocker.kind === 'suspend';
     cmdResult = await db
       .insert(deviceCommands)
       .values({
         deviceId: device.id,
         type: action,
-        payload: { source: 'mobile' },
+        payload: bitlockerSuspend ? withRestartSuspendKey(payload) : payload,
         status: 'pending',
-        createdBy: auth.user.id
+        createdBy: auth.user.id,
+        ...(bitlockerSuspend ? { bitlockerSuspend: true } : {}),
       })
       .returning();
   } catch (e) {

@@ -679,6 +679,7 @@ bmrRecoveryPublicRoutes.post(
         ? normalizeStorageIdentity(resolvedSnapshot.providerType, asRecord(resolvedSnapshot.providerConfig))
         : null;
       const negotiation = negotiateRecoveryCapabilities({
+        manifestFormatVersion: asRecord(resolvedSnapshot?.snapshot.metadata).manifestFormatVersion === 4 ? 4 : null,
         clientCapabilities,
         previouslyNegotiated: null, // exchange always mints a FRESH token — nothing to downgrade from
         referencedFiles: indexState?.referencedFiles ?? null,

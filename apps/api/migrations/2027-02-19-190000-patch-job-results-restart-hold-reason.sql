@@ -1,0 +1,21 @@
+-- Why a patch job's restart was held (#12321, wave #13202): set on the device's
+-- summary row (patch_id IS NULL) of patch_job_results.
+--
+--   bitlocker_agent_too_old   the device's patch policy suspends BitLocker
+--                             before restarts and its agent is too old to, so
+--                             the restart was not sent
+--                             (services/patchJobFinalizer.ts).
+--   bitlocker_suspend_failed  the agent could not suspend BitLocker and did not
+--                             restart (its heartbeat event,
+--                             services/restartBitLockerEvents.ts).
+--
+-- Written by services/patchRestartHold.ts only when NULL, so the first reason
+-- stays. NULL on every other row.
+--
+-- patch_job_results has no org_id (it is reached through its device and job),
+-- so the column needs no export-policy entry and no cascade or RLS change.
+--
+-- Nullable with no default: metadata-only, no table rewrite. Idempotent: ADD
+-- COLUMN IF NOT EXISTS. DDL only: no scope line.
+
+ALTER TABLE patch_job_results ADD COLUMN IF NOT EXISTS restart_hold_reason varchar(48);

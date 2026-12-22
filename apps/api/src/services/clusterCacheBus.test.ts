@@ -409,3 +409,252 @@ describe('ClusterCacheBus reconnect resync (D6, #8144)', () => {
     expect(sub.disconnect).toHaveBeenCalled();
   });
 });
+
+describe('ClusterCacheBus start retry (#8638)', () => {
+  const MIN = 1_000;
+  const MAX = 30_000;
+  let warn: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    warn.mockRestore();
+    vi.useRealTimers();
+  });
+
+  /** A factory that hands out one fake per call, each with its own subscribe mode. */
+  function sequence(modes: Array<SubscribeMode | 'null' | 'throw'>) {
+    const subs: FakeSubscriber[] = [];
+    let calls = 0;
+    const createSubscriber = vi.fn((): SubscriberLike | null => {
+      const mode = modes[Math.min(calls, modes.length - 1)]!;
+      calls += 1;
+      if (mode === 'null') return null;
+      if (mode === 'throw') throw new Error('duplicate failed');
+      const sub = new FakeSubscriber();
+      sub.mode = mode;
+      subs.push(sub);
+      return sub as unknown as SubscriberLike;
+    });
+    return { subs, createSubscriber, calls: () => calls };
+  }
+  const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+
+  it('retries an unavailable start, resyncs on that subscribe, and leaves no timer after it', async () => {
+    const seq = sequence(['null', 'resolve']);
+    const { bus } = makeBus({ createSubscriber: seq.createSubscriber });
+    const t = target('c1');
+    bus.attach(t);
+    await expect(bus.start()).resolves.toBe('unavailable');
+    expect(vi.getTimerCount()).toBe(1);
+    await tick(MIN);
+    expect(bus.subscribed).toBe(true);
+    expect(seq.calls()).toBe(2);
+    expect(t.invalidate).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('retries a failed start (rejected subscribe, throwing factory) and disconnects the dropped connection', async () => {
+    const seq = sequence(['reject', 'throw', 'resolve']);
+    const { bus } = makeBus({ createSubscriber: seq.createSubscriber });
+    await expect(bus.start()).resolves.toBe('failed');
+    expect(seq.subs[0]!.disconnect).toHaveBeenCalledTimes(1);
+    await tick(MIN);
+    expect(bus.subscribed).toBe(false);
+    await tick(2 * MIN);
+    expect(bus.subscribed).toBe(true);
+    expect(seq.calls()).toBe(3);
+  });
+
+  it('backs off 1 s doubling to a 30 s cap', async () => {
+    const seq = sequence(['null']);
+    const { bus } = makeBus({ createSubscriber: seq.createSubscriber });
+    await bus.start();
+    const waits: number[] = [];
+    let expected = MIN;
+    for (let i = 0; i < 8; i += 1) {
+      const before = seq.calls();
+      await tick(expected - 1);
+      expect(seq.calls()).toBe(before);
+      await tick(1);
+      expect(seq.calls()).toBe(before + 1);
+      waits.push(expected);
+      expected = Math.min(expected * 2, MAX);
+    }
+    expect(waits).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000, 30_000]);
+  });
+
+  it('a restart after stop() begins again at 1 s, not where the last streak ended', async () => {
+    const seq = sequence(['null', 'null', 'null', 'null', 'resolve']);
+    const { bus } = makeBus({ createSubscriber: seq.createSubscriber });
+    await bus.start();
+    await tick(MIN);
+    await tick(2 * MIN);
+    expect(seq.calls()).toBe(3); // the next wait would be 8 s
+    await bus.stop();
+    await bus.start();
+    expect(seq.calls()).toBe(4);
+    await tick(MIN);
+    expect(bus.subscribed).toBe(true);
+    expect(seq.calls()).toBe(5);
+  });
+
+  it('a first success does not resync', async () => {
+    const seq = sequence(['resolve']);
+    const { bus } = makeBus({ createSubscriber: seq.createSubscriber });
+    const t = target('c1');
+    bus.attach(t);
+    await expect(bus.start()).resolves.toBe('subscribed');
+    await tick(60_000);
+    expect(t.invalidate).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a timeout is not retried: the subscriber is kept', async () => {
+    const seq = sequence(['deferred']);
+    const { bus } = makeBus({ createSubscriber: seq.createSubscriber, subscribeTimeoutMs: 1_000 });
+    const started = bus.start();
+    await tick(1_000);
+    await expect(started).resolves.toBe('timeout');
+    await tick(60_000);
+    expect(seq.calls()).toBe(1);
+  });
+
+  it('a subscribe rejected after the boot timeout drops that connection and retries', async () => {
+    const seq = sequence(['deferred', 'resolve']);
+    const { bus } = makeBus({ createSubscriber: seq.createSubscriber, subscribeTimeoutMs: 1_000 });
+    const t = target('c1');
+    bus.attach(t);
+    const started = bus.start();
+    await tick(1_000);
+    await expect(started).resolves.toBe('timeout');
+    seq.subs[0]!.deferreds[0]!.reject(new Error('refused'));
+    await tick(0);
+    expect(seq.subs[0]!.disconnect).toHaveBeenCalledTimes(1);
+    await tick(MIN);
+    expect(bus.subscribed).toBe(true);
+    expect(seq.calls()).toBe(2);
+    expect(t.invalidate).toHaveBeenCalledTimes(1);
+  });
+
+  it('stop() during the wait cancels the retry, and start() works again afterwards', async () => {
+    const seq = sequence(['null', 'resolve']);
+    const { bus } = makeBus({ createSubscriber: seq.createSubscriber });
+    await bus.start();
+    expect(vi.getTimerCount()).toBe(1);
+    await bus.stop();
+    expect(vi.getTimerCount()).toBe(0);
+    await tick(60_000);
+    expect(seq.calls()).toBe(1);
+    await expect(bus.start()).resolves.toBe('subscribed');
+    expect(seq.calls()).toBe(2);
+  });
+
+  it('stop() during a retry attempt abandons it: that connection is released and nothing resyncs or retries', async () => {
+    const seq = sequence(['null', 'deferred']);
+    const { bus } = makeBus({ createSubscriber: seq.createSubscriber, subscribeTimeoutMs: 5_000 });
+    const t = target('c1');
+    bus.attach(t);
+    await bus.start();
+    await tick(MIN);
+    expect(seq.calls()).toBe(2);
+    await bus.stop();
+    expect(seq.subs[0]!.quit).toHaveBeenCalled();
+    seq.subs[0]!.deferreds[0]!.resolve(1);
+    await tick(60_000);
+    expect(bus.subscribed).toBe(false);
+    expect(t.invalidate).not.toHaveBeenCalled();
+    expect(seq.calls()).toBe(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('never holds two connections: one attempt at a time', async () => {
+    const seq = sequence(['reject', 'reject', 'deferred']);
+    const { bus } = makeBus({ createSubscriber: seq.createSubscriber, subscribeTimeoutMs: 100_000 });
+    await bus.start();
+    await tick(MIN);
+    await tick(2 * MIN);
+    expect(seq.calls()).toBe(3);
+    // The third is still pending: no timer may start a fourth beside it.
+    await tick(120_000);
+    expect(seq.calls()).toBe(3);
+    expect(seq.subs[0]!.disconnect).toHaveBeenCalledTimes(1);
+    expect(seq.subs[1]!.disconnect).toHaveBeenCalledTimes(1);
+    expect(seq.subs[2]!.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('start() called while a retry is waiting returns the first attempt and makes no extra connection', async () => {
+    const seq = sequence(['null', 'resolve']);
+    const { bus } = makeBus({ createSubscriber: seq.createSubscriber });
+    const first = bus.start();
+    expect(bus.start()).toBe(first);
+    await first;
+    expect(bus.start()).toBe(first);
+    expect(seq.calls()).toBe(1);
+  });
+
+  it('logs a failing loop rate-limited, not once per attempt', async () => {
+    const seq = sequence(['null']);
+    const { bus } = makeBus({ createSubscriber: seq.createSubscriber });
+    await bus.start();
+    for (let i = 0; i < 5; i += 1) await tick(MAX);
+    expect(seq.calls()).toBeGreaterThan(5);
+    expect(warn.mock.calls.filter((c: unknown[]) => String(c[0]).includes('Redis unavailable')).length).toBeLessThanOrEqual(1 + Math.ceil((5 * MAX) / 60_000));
+  });
+
+  describe('with Redis not configured, as before the retry existed', () => {
+    it.each([['null', 'unavailable'], ['throw', 'failed'], ['reject', 'failed']] as const)(
+      'a start that ends by %s is %s, with no timer and no second attempt', async (mode, outcome) => {
+        const seq = sequence([mode]);
+        const { bus } = makeBus({ createSubscriber: seq.createSubscriber, retryStart: () => false });
+        await expect(bus.start()).resolves.toBe(outcome);
+        expect(vi.getTimerCount()).toBe(0);
+        await tick(10 * MAX);
+        expect(seq.calls()).toBe(1);
+        expect(warn.mock.calls.flat().join()).not.toContain('retrying');
+      },
+    );
+
+    it('a subscribe refused after the boot timeout is still made good, as a kept connection was', async () => {
+      const seq = sequence(['deferred', 'resolve']);
+      const { bus } = makeBus({ createSubscriber: seq.createSubscriber, retryStart: () => false, subscribeTimeoutMs: 100 });
+      const started = bus.start();
+      await tick(100);
+      await expect(started).resolves.toBe('timeout');
+      seq.subs[0]!.deferreds[0]!.reject(new Error('refused'));
+      await tick(MIN);
+      expect(bus.subscribed).toBe(true);
+    });
+  });
+
+  describe('the process bus', () => {
+    const VARS = ['REDIS_URL', 'REDIS_HOST', 'REDIS_PASSWORD', 'REDIS_PASSWORD_FILE'];
+    async function attempts(configured: boolean): Promise<number> {
+      for (const name of VARS) vi.stubEnv(name, '');
+      if (configured) vi.stubEnv('REDIS_HOST', 'redis');
+      const getRedis = vi.fn(() => null);
+      vi.resetModules();
+      vi.doMock('./redis', () => ({ getRedis }));
+      try {
+        const bus = (await import('./clusterCacheBus')).getClusterCacheBus();
+        await expect(bus.start()).resolves.toBe('unavailable');
+        await tick(MIN + 2 * MIN);
+        await bus.stop();
+        return getRedis.mock.calls.length;
+      } finally {
+        vi.doUnmock('./redis');
+        vi.resetModules();
+        vi.unstubAllEnvs();
+      }
+    }
+
+    it('retries when Redis is configured and absent at boot', async () => {
+      expect(await attempts(true)).toBe(3);
+    });
+    it('tries once when Redis is not configured', async () => {
+      expect(await attempts(false)).toBe(1);
+    });
+  });
+});

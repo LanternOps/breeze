@@ -188,6 +188,14 @@ vi.mock('./wisp/concerns', () => ({
   isLiveConcernRaisedByGrant: (...args: unknown[]) => mockIsLiveConcernRaisedByGrant(...args),
 }));
 
+// The lookup behind a card-free stated fact (its SQL is proven in
+// memoryBroker.integration.test.ts); mocked here as a collaborator of the gate.
+const mockReplacesAnothersMemory = vi.fn();
+vi.mock('./wisp/memoryBroker', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./wisp/memoryBroker')>()),
+  replacesAnothersMemory: (...args: unknown[]) => mockReplacesAnothersMemory(...args),
+}));
+
 // Real guardrailCheckForTenantTool/tenantToolPermissionRequirement (pure,
 // no side effects) — only checkTenantToolRateLimit (redis) is mocked.
 vi.mock('./toolSources/guardrails', async (importOriginal) => ({
@@ -1012,6 +1020,119 @@ describe('createSessionPreToolUse — a tool\'s pre-filing check (#11432)', () =
   });
 });
 
+// #11287: a refusal that needs a READ (disk_cleanup execute with no preview run,
+// or paths that run does not list) used to reach a person, who approved with
+// step-up a call its handler could only refuse. `precheckBeforeFiling` runs
+// before any card. It may only refuse; when it cannot answer, the call goes to
+// its normal approval.
+describe('createSessionPreToolUse — a tool\'s pre-filing read check (#11287)', () => {
+  const TOOL = 'manage_configuration_policy';
+  const CALL = { action: 'execute', paths: ['/tmp/a'] };
+  const REFUSAL = 'cleanup_run_required: run preview first';
+  const precheckBeforeFiling = vi.fn();
+  const validateBeforeFiling = vi.fn();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    precheckBeforeFiling.mockReset();
+    validateBeforeFiling.mockReset().mockReturnValue({ ok: true });
+    vi.mocked(checkToolPermission).mockResolvedValue(null);
+    vi.mocked(checkToolRateLimit).mockResolvedValue(null);
+    wisp.enforceWispCeiling.mockResolvedValue({ ok: true, toolAuth: { gate: true }, ceiling: CEILING, permissionKeys: ['devices:execute'] });
+    wisp.narrowAuthToCeiling.mockImplementation(tagNarrowed);
+    allowTier(3);
+    mockCreateActionIntent.mockResolvedValue(makeIntentSnapshot({ id: 'intent-pre', actionName: TOOL }));
+    mockWaitForIntentDecision.mockResolvedValue('rejected');
+    toolRegistry.set(TOOL, { validateBeforeFiling, precheckBeforeFiling } as unknown as AiTool);
+  });
+  afterEach(() => {
+    toolRegistry.delete(TOOL);
+  });
+
+  const cards = (session: { eventBus: { publish: ReturnType<typeof vi.fn> } }) =>
+    session.eventBus.publish.mock.calls.filter((c) => (c[0] as { type: string }).type === 'approval_required');
+
+  it('refuses before any card or intent, under the call\'s narrowed auth, and leaves one refused ledger row', async () => {
+    precheckBeforeFiling.mockResolvedValue({ ok: false, error: REFUSAL });
+    const session = wispSession();
+
+    const result = await createSessionPreToolUse(session)(TOOL, CALL);
+
+    expect(result).toEqual({ allowed: false, error: REFUSAL });
+    expect(precheckBeforeFiling).toHaveBeenCalledWith(CALL, expect.objectContaining({ narrowedFrom: 'unmarked', narrowedFor: 'session-1' }));
+    expect(mockCreateActionIntent).not.toHaveBeenCalled();
+    expect(cards(session)).toEqual([]);
+    expectOnlyTheRefusalRow(REFUSAL);
+  });
+
+  it('runs last of the refusals: permission, rate limit and the tool\'s own input check win, and it is never asked', async () => {
+    precheckBeforeFiling.mockResolvedValue({ ok: false, error: REFUSAL });
+    vi.mocked(checkToolPermission).mockResolvedValueOnce('Permission denied: devices.execute');
+    expect(await createSessionPreToolUse(wispSession())(TOOL, CALL)).toEqual({ allowed: false, error: 'Permission denied: devices.execute' });
+    vi.mocked(checkToolRateLimit).mockResolvedValueOnce('Rate limit exceeded');
+    expect(await createSessionPreToolUse(wispSession())(TOOL, CALL)).toEqual({ allowed: false, error: 'Rate limit exceeded' });
+    validateBeforeFiling.mockReturnValueOnce({ ok: false, error: 'bad input' });
+    expect(await createSessionPreToolUse(wispSession())(TOOL, CALL)).toEqual({ allowed: false, error: 'bad input' });
+    vi.mocked(checkGuardrails).mockReturnValueOnce({ allowed: false, tier: 4, requiresApproval: false, reason: 'Blocked' } as any);
+    expect(await createSessionPreToolUse(wispSession())(TOOL, CALL)).toEqual({ allowed: false, error: 'Blocked' });
+    expect(precheckBeforeFiling).not.toHaveBeenCalled();
+  });
+
+  it('a pass approves nothing: the call still raises its card and waits, and a denial still stops it', async () => {
+    precheckBeforeFiling.mockResolvedValue({ ok: true });
+    const session = wispSession();
+    const result = await createSessionPreToolUse(session)(TOOL, CALL);
+    expect(precheckBeforeFiling).toHaveBeenCalledTimes(1);
+    expect(mockCreateActionIntent).toHaveBeenCalledTimes(1);
+    expect(cards(session)).toHaveLength(1);
+    expect(mockWaitForIntentDecision).toHaveBeenCalledTimes(1);
+    expect(result.allowed).toBe(false);
+  });
+
+  it.each([
+    ['rejects', () => precheckBeforeFiling.mockRejectedValue(new Error('db down'))],
+    ['throws synchronously', () => precheckBeforeFiling.mockImplementation(() => { throw new Error('bug'); })],
+    ['answers nothing', () => precheckBeforeFiling.mockResolvedValue(undefined)],
+  ])('a check that %s is reported and the call goes to its normal approval', async (_name, arrange) => {
+    arrange();
+    const session = wispSession();
+    const result = await createSessionPreToolUse(session)(TOOL, CALL);
+    expect(mockCaptureException).toHaveBeenCalledTimes(1);
+    expect(mockCreateActionIntent).toHaveBeenCalledTimes(1);
+    expect(cards(session)).toHaveLength(1);
+    expect(result.allowed).toBe(false);
+  });
+
+  it('is not asked for a Tier 1 call, which raises no card', async () => {
+    allowTier(1);
+    precheckBeforeFiling.mockResolvedValue({ ok: false, error: REFUSAL });
+    const result = await createSessionPreToolUse(wispSession())(TOOL, { action: 'preview' });
+    expect(result.allowed).toBe(true);
+    expect(precheckBeforeFiling).not.toHaveBeenCalled();
+  });
+
+  it('an ordinary session is judged under its own tool auth', async () => {
+    precheckBeforeFiling.mockResolvedValue({ ok: false, error: REFUSAL });
+    const toolAuth = { ...makeAuth({ scope: 'partner', orgId: null }), marker: 'plain' };
+    expect(await createSessionPreToolUse(makeActiveSession({ toolAuth }))(TOOL, CALL)).toEqual({ allowed: false, error: REFUSAL });
+    expect(precheckBeforeFiling).toHaveBeenCalledWith(CALL, toolAuth);
+  });
+
+  it('a helper session is judged on the device its handler will run on, before any PAM request', async () => {
+    toolRegistry.set('execute_command', { precheckBeforeFiling } as unknown as AiTool);
+    try {
+      precheckBeforeFiling.mockResolvedValue({ ok: false, error: REFUSAL });
+      const auth = makeAuth({ scope: 'organization', helperDeviceId: 'device-own' });
+      const result = await createSessionPreToolUse(makeActiveSession({ auth, toolAuth: auth }))('execute_command', { command: 'whoami', deviceId: 'device-other' });
+      expect(result).toEqual({ allowed: false, error: REFUSAL });
+      expect(precheckBeforeFiling).toHaveBeenCalledWith({ command: 'whoami', deviceId: 'device-own' }, auth);
+      expect(mockDecideHelperToolAction).not.toHaveBeenCalled();
+    } finally {
+      toolRegistry.delete('execute_command');
+    }
+  });
+});
+
 // #10144: a launch_specialist call the coordinator would refuse deterministically
 // never raises an approval card, and an admitted one raises exactly one.
 describe('createSessionPreToolUse — launch_specialist pre-approval gates (#10144)', () => {
@@ -1614,9 +1735,9 @@ describe('createSessionPreToolUse — Wisp bookkeeping tools skip the per_step c
   const CONCERN_ID = '00000000-0000-4000-8000-0000000000c1';
   const ORG_ID = '00000000-0000-4000-8000-0000000000a1';
 
-  async function expectNoCard(toolName: string, input: Record<string, unknown>) {
+  async function expectNoCard(toolName: string, input: Record<string, unknown>, over: Record<string, unknown> = {}) {
     const values = mockInsertValues();
-    const session = wispSession({ approvalMode: 'per_step' });
+    const session = wispSession({ approvalMode: 'per_step', ...over });
 
     const result = await createSessionPreToolUse(session)(toolName, input);
 
@@ -1627,9 +1748,9 @@ describe('createSessionPreToolUse — Wisp bookkeeping tools skip the per_step c
     expect(mockCreateActionIntent).not.toHaveBeenCalled();
   }
 
-  async function expectCard(toolName: string, input: Record<string, unknown>) {
+  async function expectCard(toolName: string, input: Record<string, unknown>, over: Record<string, unknown> = {}) {
     mockInsertReturning({ id: `exec-${toolName}` });
-    const session = wispSession({ approvalMode: 'per_step' });
+    const session = wispSession({ approvalMode: 'per_step', ...over });
 
     const result = await createSessionPreToolUse(session)(toolName, input);
 
@@ -1648,6 +1769,55 @@ describe('createSessionPreToolUse — Wisp bookkeeping tools skip the per_step c
       await expectCard('remember', { ...REMEMBER, ownerKind, orgId: ORG_ID });
     },
   );
+
+  // Owner decision 2026-12-21: a fact about one customer, in the technician's own
+  // typed words, no longer asks. The words are the check a card used to be.
+  describe('a customer fact the technician typed', () => {
+    const FACT = { ownerKind: 'org', orgId: ORG_ID, blockType: 'fact', subjectKey: 'hours:fridays', content: { said: 'They close at 3pm on Fridays' } };
+    const turn = (userMessage: string) => ({ currentTurn: { userMessage, startedAt: new Date(), toolOutcomes: [], assistantText: '', correctionPublished: false } });
+    beforeEach(() => { mockReplacesAnothersMemory.mockResolvedValue(false); });
+
+    it('runs with no card, after checking it replaces nobody else\'s note', async () => {
+      await expectNoCard('remember', FACT, turn('They close at 3pm on Fridays.'));
+      expect(mockReplacesAnothersMemory).toHaveBeenCalledWith(CEILING, { orgId: ORG_ID, blockType: 'fact', subjectKey: 'hours:fridays' });
+    });
+
+    it('asks when the words came from anywhere else, such as a ticket the model just read', async () => {
+      await expectCard('remember', FACT, turn('What does the latest ticket say?'));
+      expect(mockReplacesAnothersMemory).not.toHaveBeenCalled();
+    });
+
+    it('asks when it would replace a note another grant wrote', async () => {
+      mockReplacesAnothersMemory.mockResolvedValue(true);
+      await expectCard('remember', FACT, turn('They close at 3pm on Fridays.'));
+    });
+
+    it('asks when that lookup fails', async () => {
+      mockReplacesAnothersMemory.mockRejectedValue(new Error('db down'));
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      await expectCard('remember', FACT, turn('They close at 3pm on Fridays.'));
+    });
+
+    it('saves one per message: a second one from the same message asks', async () => {
+      const over = turn('They close at 3pm on Fridays. They open at 8am on Mondays.');
+      await expectNoCard('remember', FACT, over);
+      await expectCard('remember', { ...FACT, subjectKey: 'hours:mondays', content: { said: 'They open at 8am on Mondays' } }, over);
+    });
+
+    it('asks when saving would rewrite the key, because the note would land under another one', async () => {
+      const typed = turn('The password wifi-guest is on their notice board.');
+      await expectCard('remember', { ...FACT, subjectKey: 'password:wifi-guest', content: { said: 'The password wifi-guest is on their notice board' } }, typed);
+      expect(mockReplacesAnothersMemory).not.toHaveBeenCalled();
+    });
+
+    it('asks while a plan is running', async () => {
+      await expectCard('remember', FACT, { ...turn('They close at 3pm on Fridays.'), approvalMode: 'action_plan', activePlanId: 'plan-1', approvedPlanSteps: new Map([[0, { toolName: 'get_device_details', input: {} }]]), currentPlanStepIndex: 0 });
+    });
+
+    it('asks on a paused session', async () => {
+      await expectCard('remember', FACT, { ...turn('They close at 3pm on Fridays.'), isPaused: true });
+    });
+  });
 
   it.each([
     ['raise_concern', { orgId: ORG_ID, subject: { kind: 'org', id: ORG_ID }, summary: 'waiting on the vendor', severity: 'low' }],

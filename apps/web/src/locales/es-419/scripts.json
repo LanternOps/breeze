@@ -311,7 +311,10 @@
     "title": "Historial de ejecución",
     "summary": "{{shown}} de {{total}} se ejecuta",
     "filters": {
-      "allStatus": "Todo el estado"
+      "allStatus": "Todo el estado",
+      "allTriggers": "Todos los disparadores",
+      "trigger": "Disparador",
+      "triggerLoadedOnly": "El filtro de disparador abarca las ejecuciones cargadas hasta ahora. Carga más para buscar ejecuciones anteriores."
     },
     "status": {
       "success": "Éxito",
@@ -359,13 +362,35 @@
       "no_target_devices": "No había dispositivos de destino.",
       "no_admitted_members": "El grupo revisado no tiene dispositivos admitidos.",
       "policy_inactive": "La política de configuración no está activa.",
-      "all_devices_in_maintenance": "Todos los dispositivos de destino estaban en una ventana de mantenimiento."
+      "all_devices_in_maintenance": "Todos los dispositivos de destino estaban en una ventana de mantenimiento.",
+      "all_devices_covered": "Todos los dispositivos de destino ya ejecutaron esta automatización dentro de su período de inactividad."
     },
     "notAdmitted_one": "{{count}} propuesta sin admitir",
     "notAdmitted_other": "{{count}} propuestas sin admitir",
     "summaryMore": "Ejecuciones mostradas: {{shown}}. Hay ejecuciones anteriores disponibles.",
     "loading": "Cargando…",
-    "noMatch": "Ninguna ejecución cargada tiene este estado."
+    "noMatch": "Ninguna ejecución cargada tiene este estado.",
+    "trigger": {
+      "label": "Disparador",
+      "daily": "todos los días a las {{time}}",
+      "schedule": "Programación, {{when}}",
+      "scheduleBare": "Programación",
+      "event": "Evento",
+      "webhook": "Webhook",
+      "manual": "Manual",
+      "unknown": "Disparador desconocido",
+      "eventType": {
+        "cameOnline": "Se conectó",
+        "wentOffline": "Se desconectó",
+        "enrolled": "Inscrito",
+        "alertTriggered": "Alerta activada",
+        "alertResolved": "Alerta resuelta"
+      }
+    },
+    "counters": "{{covered}} eventos cubiertos, {{dropped}} descartados en los últimos 7 días",
+    "countersUnavailable": "Los conteos de eventos descartados no están disponibles por ahora.",
+    "rateLimitWarning": "El límite de frecuencia descartó eventos en el último día",
+    "rateLimitNote": "Los disparadores de eventos tienen un límite de frecuencia. Los eventos que lo superan se descartan y se cuentan en el historial de ejecuciones."
   },
   "automationsPage": {
     "fallback": {
@@ -1015,7 +1040,6 @@
       "macos": "macOS",
       "linux": "Linux"
     },
-    "summary": "{{shown}} de {{total}}",
     "headers": {
       "language": "Idioma",
       "category": "Categoría",
@@ -1024,14 +1048,22 @@
     },
     "empty": "No se encontraron scripts. Intente ajustar su búsqueda o filtros.",
     "actions": {
-      "runTitle": "Ejecutar script",
-      "editTitle": "Editar script",
-      "duplicateTitle": "Duplicar script",
-      "deleteTitle": "Eliminar script"
+      "duplicateTitle": "Duplicar script"
     },
-    "pagination": {
-      "showing": "Mostrando {{start}} a {{end}} de {{total}}",
-      "page": "Página {{page}} de {{total}}"
+    "bulk": {
+      "changeCategory": "Cambiar categoría",
+      "deleteTitle": "Eliminar scripts",
+      "deleteMessage": "¿Eliminar los scripts seleccionados ({{formatted}})? Los scripts que no se pueden eliminar se omiten y se nombran después.",
+      "categoryTitle": "Cambiar categoría",
+      "categoryMessage": "Establece la categoría de los scripts seleccionados ({{formatted}}).",
+      "categoryPlaceholder": "Elige o escribe una categoría",
+      "failed": "No se pudieron cambiar los scripts",
+      "codes": {
+        "NOT_FOUND": "No encontrado",
+        "SYSTEM_SCRIPT_READ_ONLY": "Los scripts del sistema son de solo lectura",
+        "PARTNER_WIDE_FORBIDDEN": "Requiere permiso para scripts de todo el partner",
+        "ACTIVE_EXECUTIONS": "Tiene ejecuciones activas"
+      }
     },
     "status": {
       "active": "Activo",

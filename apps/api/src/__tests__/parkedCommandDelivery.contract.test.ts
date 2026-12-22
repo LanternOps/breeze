@@ -125,13 +125,23 @@ function rependingSites(code: string): number {
   return count;
 }
 
+// `writeCommandToLocalSocket` is the socket write `sendCommandToAgent` wraps;
+// `sendIfConnected` is the routing send (#13656 W2b).
 const CALL_PATTERNS = [
   /\binsertQueuedCommandInTransaction\(/,
   /\bsendCommandToAgent\(/,
+  /\bwriteCommandToLocalSocket\(/,
   /\bsendCommandToAgentAwaitResult\(/,
   /\bdispatchCommandToAgent\(/,
+  /\bsendIfConnected\(/,
 ];
-const SEND_PATTERNS = [/\bsendCommandToAgent\(/, /\bsendCommandToAgentAwaitResult\(/, /\bdispatchCommandToAgent\(/];
+const SEND_PATTERNS = [
+  /\bsendCommandToAgent\(/,
+  /\bwriteCommandToLocalSocket\(/,
+  /\bsendCommandToAgentAwaitResult\(/,
+  /\bdispatchCommandToAgent\(/,
+  /\bsendIfConnected\(/,
+];
 
 const ELIGIBILITY_MARKERS = ['assertCommandDeliverable(', 'isParkedDevice(', 'isParkedDeliverableCommandType('];
 
@@ -248,6 +258,11 @@ const CLASSIFICATION: Record<string, Classification> = {
     reason: 'Ends a tunnel no viewer attached to; sends only tunnel_close',
     types: ['tunnel_close'],
   },
+  'services/agentStopDelivery.ts': {
+    kind: 'lifecycle',
+    reason: 'Delivers the stop of a terminal or tunnel that has ended to the agent, wherever it is connected; its command type admits nothing else',
+    types: ['terminal_stop', 'tunnel_close'],
+  },
   'services/quickSupportEnd.ts': {
     kind: 'lifecycle',
     reason: 'Quick Support end tears down a support session; carries no operator content',
@@ -323,9 +338,19 @@ const CLASSIFICATION: Record<string, Classification> = {
     reason: 'Defines the cross-process facade; both legs end in sendCommandToAgent',
     defines: /export async function dispatchCommandToAgent\(/,
   },
+  'services/agentRouting.ts': {
+    kind: 'primitive',
+    reason: 'The routing module (#13656 W2c): its dispatch is the relay facade dispatchCommandToAgent, or with one API process sendCommandToAgent through the socket map registration',
+    defines: /export async function dispatch\(/,
+  },
+  'services/localAgentSockets.ts': {
+    kind: 'primitive',
+    reason: 'Types the socket map registration; the function behind it is the one routes/agentWs.ts defines',
+    defines: /export interface LocalAgentSockets\b/,
+  },
   'jobs/agentCommandRelayWorker.ts': {
     kind: 'primitive',
-    reason: 'The relay leg: opens the sealed envelope and hands it to sendCommandToAgent on the socket owner',
+    reason: 'The relay leg: opens the sealed envelope and hands it to the socket write (writeCommandToLocalSocket) on the socket owner',
     defines: /openRelayCommand\(/,
   },
 };
@@ -452,9 +477,10 @@ const GUARDS: Array<{ name: string; file: string; anchor: string; markers: strin
     markers: ['isUnassignedPoolOrgType(device.organizationType)'],
   },
   {
+    // The decision both the per-frame and the batched re-check (#13656 W2c) apply.
     name: 'the periodic socket re-check refuses a parked device',
     file: 'routes/agentWs.ts',
-    anchor: 'export async function isAgentDeviceStillAuthorized(',
+    anchor: 'function decideAgentAuthorization(',
     markers: ['isUnassignedPoolOrgType(row.orgType)'],
   },
   {
@@ -464,9 +490,10 @@ const GUARDS: Array<{ name: string; file: string; anchor: string; markers: strin
     markers: ['conn.parked', 'isParkedDeliverableCommandType('],
   },
   {
+    // sendCommandToAgent is this write, answered as written or not (#13656 W2b).
     name: 'the ordinary socket send consults the shared send refusal',
     file: 'routes/agentWs.ts',
-    anchor: 'export function sendCommandToAgent(',
+    anchor: 'export function writeCommandToLocalSocket(',
     markers: ['commandSendRefusal(conn, command)'],
   },
   {
@@ -582,7 +609,9 @@ const RAW_INSERT_SITE_COUNTS: Record<string, number> = {
   'services/commandQueue.ts': 2,
   'services/commandQueueInsert.ts': 1,
   'services/desktopSessionStop.ts': 1,
-  'services/deviceUninstallDrain.ts': 1,
+  // The removal drain's queue, and the re-delivery of a failed device-remove
+  // hand-off before its deadline (#12714). Both insert only self_uninstall.
+  'services/deviceUninstallDrain.ts': 2,
   'services/tenantOffboarding.ts': 1,
   'services/wakeOnLan.ts': 1,
 };
@@ -597,6 +626,10 @@ const REPENDING_SITE_COUNTS: Record<string, number> = {
   'services/commandDispatch.ts': 2,
   // Re-arm of a desktop_stream_stop the claim refused, a teardown type.
   'services/commandQueue.ts': 1,
+  // Gives a schedule_reboot the patch job owes a device back to the heartbeat when a push claimed it (status 'sent',
+  // fenced on that claim and a minute old) and never wrote it (#14423). It only undoes a claim; the heartbeat then
+  // claims it again through claimPendingCommandForDelivery with every claim-time check, a parked device included.
+  'services/patchJobFinalizer.ts': 1,
 };
 
 function countsBy(count: (code: string) => number): Record<string, number> {

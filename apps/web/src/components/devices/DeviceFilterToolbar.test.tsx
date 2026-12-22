@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { applyLocale } from '@/lib/i18n';
 import { DeviceFilterToolbar } from './DeviceFilterToolbar';
+import { PageFilterFieldsContext } from './pageFilterFields';
+import { securityFilterField } from '../security/securityDeviceList';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(async () => ({
@@ -51,6 +53,14 @@ describe('DeviceFilterToolbar — device search', () => {
     fireEvent.change(input, { target: { value: 'Reception' } });
 
     expect(onListFiltersChange).toHaveBeenCalledWith({ search: 'Reception' });
+  });
+
+  // #14316: at 1024 px the fixed 224 px search left one clipped chip. Below xl the
+  // search is narrower so the strip keeps three whole chips (measured in a browser).
+  it('narrows the search box below xl so the quick chips keep room', () => {
+    render(<DeviceFilterToolbar value={null} onChange={vi.fn()} listFilters={{ search: '' }} onListFiltersChange={vi.fn()} />);
+    const searchBox = screen.getByTestId('device-filter-search').parentElement!;
+    expect(searchBox).toHaveClass('sm:w-44', 'xl:w-56');
   });
 
   it('localizes the live quick-filter toolbar without changing canonical filters', async () => {
@@ -207,11 +217,47 @@ describe('DeviceFilterToolbar — adding a filter field (#14049)', () => {
     expect(screen.queryByTestId('filter-chip-lastUser')).toBeNull();
   });
 
+  it('a yes/no field is applied at Yes untouched (#13852)', () => {
+    const firewall = securityFilterField('firewallEnabled', 'Firewall', 'boolean');
+    const onChange = vi.fn();
+    render(
+      <PageFilterFieldsContext.Provider value={[firewall]}>
+        <DeviceFilterToolbar value={null} onChange={onChange} listFilters={{ search: '' }} onListFiltersChange={vi.fn()} />
+      </PageFilterFieldsContext.Provider>,
+    );
+    pick('securityStatus.firewallEnabled');
+    expect(onChange).toHaveBeenCalledWith({
+      operator: 'AND',
+      conditions: [{ field: 'securityStatus.firewallEnabled', operator: 'equals', value: true }],
+    });
+  });
+
+  it.each(['isNull', 'isNotNull'])('applies the value-less operator %s from Add filter (#14308)', (operator) => {
+    const onChange = renderToolbar();
+    pick('lastUser');
+    fireEvent.change(screen.getByRole('dialog').querySelector('select')!, { target: { value: operator } });
+    fireEvent.click(screen.getByTestId('filter-chip-apply'));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.calls[0]![0]).toEqual({
+      operator: 'AND',
+      conditions: [expect.objectContaining({ field: 'lastUser', operator })],
+    });
+  });
+
   it('leaves out the fields the list names as hidden (an organization tab has no Organization field)', () => {
     renderToolbar({ hiddenFields: ['orgId'] });
     fireEvent.click(screen.getByTestId('filter-more-button'));
     expect(screen.queryByTestId('filter-add-field-orgId')).toBeNull();
     expect(screen.getByTestId('filter-add-field-siteId')).toBeInTheDocument();
+  });
+
+  it('drops the standard quick chips whose field is hidden (a list pinned to Online, #14316)', () => {
+    renderToolbar({ hiddenFields: ['status'] });
+    expect(screen.queryByTestId('quick-add-online')).toBeNull();
+    expect(screen.queryByTestId('quick-add-offline')).toBeNull();
+    expect(screen.getByTestId('quick-add-servers')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('filter-more-button'));
+    expect(screen.queryByTestId('filter-add-field-status')).toBeNull();
   });
 
   it('leaves hidden fields out of the Advanced drawer field select too', () => {

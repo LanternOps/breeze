@@ -12,11 +12,10 @@ import {
   slaDefinitions,
   capacityPredictions,
   executiveSummaries,
-  metricRollups,
   deviceVolumes,
   devices,
 } from '../db/schema';
-import { eq, and, desc, asc, inArray, gte, sql, SQL } from 'drizzle-orm';
+import { eq, and, desc, asc, inArray, SQL } from 'drizzle-orm';
 import type { AuthContext } from '../middleware/auth';
 import type { AiTool } from './aiTools';
 import {
@@ -28,6 +27,7 @@ import {
 } from './aiToolsSiteScope';
 import { utcDay } from './deviceVolumeHistory';
 import { listStorageRunway } from './storageRunway';
+import { dailyRollupAverage, intersectDeviceIds, METRIC_READ_SOURCE, openEndedTo, scopeOrgIds } from './metricsStore';
 import { slaDefinitionOutOfScope, slaScopeNarrowed } from './slaSiteScope';
 
 type AnalyticsHandler = (input: Record<string, unknown>, auth: AuthContext) => Promise<string>;
@@ -371,20 +371,7 @@ export function registerAnalyticsTools(aiTools: Map<string, AiTool>): void {
 
         const fallbackMetricType = metricType ?? 'disk';
         const rangeStart = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-        const rollupConditions: SQL[] = [
-          eq(metricRollups.sourceTable, 'device_metrics'),
-          eq(metricRollups.bucketSeconds, 86400),
-          eq(metricRollups.metricName, capacityRollupMetricName(fallbackMetricType)),
-          gte(metricRollups.bucketStart, rangeStart),
-          sql`${metricRollups.sampleCount} > 0`,
-          sql`${metricRollups.avgValue} IS NOT NULL`,
-        ];
-
-        const rollupOrgCondition = orgWhere(auth, metricRollups.orgId);
-        if (rollupOrgCondition) rollupConditions.push(rollupOrgCondition);
-        if (typeof input.deviceId === 'string') {
-          rollupConditions.push(eq(metricRollups.deviceId, input.deviceId));
-        }
+        let siteDeviceIds: string[] | undefined;
         if (auth.allowedSiteIds && auth.canAccessSite) {
           const queryOrgId = auth.orgId ?? auth.accessibleOrgIds?.[0] ?? null;
           if (!queryOrgId) {
@@ -394,29 +381,31 @@ export function registerAnalyticsTools(aiTools: Map<string, AiTool>): void {
           if (!allowed || allowed.length === 0) {
             return JSON.stringify({ capacityPredictions: [], showing: 0, scopeNote: SITE_SCOPE_EMPTY_NOTE });
           }
-          rollupConditions.push(inArray(metricRollups.deviceId, allowed));
+          siteDeviceIds = allowed;
         }
 
-        // Same exact-device axis for the rollup fallback — it is device-
-        // attributable data reached without naming a device.
-        const rollupDeviceCondition = deviceScopeCondition(auth, metricRollups.deviceId);
-        if (rollupDeviceCondition) rollupConditions.push(rollupDeviceCondition);
-
-        const rollupRows = await db
-          .select({
-            timestamp: metricRollups.bucketStart,
-            value: sql<number>`sum(${metricRollups.avgValue} * ${metricRollups.sampleCount}) / nullif(sum(${metricRollups.sampleCount}), 0)`,
-          })
-          .from(metricRollups)
-          .where(and(...rollupConditions))
-          .groupBy(metricRollups.bucketStart)
-          .orderBy(metricRollups.bucketStart);
+        // The token's org reach (system scope: every org), and every device
+        // restriction present at once: the named device, the site's devices,
+        // and the exact-device axis of a device-bound run.
+        const rollupOrgIds = await scopeOrgIds(auth);
+        const rollupDeviceIds = intersectDeviceIds(
+          typeof input.deviceId === 'string' ? [input.deviceId] : undefined,
+          siteDeviceIds,
+          auth.allowedDeviceIds,
+        );
+        const rollupRows = rollupOrgIds.length === 0
+          ? []
+          : await dailyRollupAverage(
+              { orgIds: rollupOrgIds, ...(rollupDeviceIds ? { deviceIds: rollupDeviceIds } : {}) },
+              { from: rangeStart, to: openEndedTo() },
+              capacityRollupMetricName(fallbackMetricType),
+            );
 
         const fallbackRows = buildCapacityRollupForecast(rollupRows, fallbackMetricType, limit);
         return JSON.stringify({
           capacityPredictions: fallbackRows,
           showing: fallbackRows.length,
-          source: fallbackRows.length > 0 ? 'metric_rollups' : 'capacity_predictions',
+          source: fallbackRows.length > 0 ? METRIC_READ_SOURCE.rollups : 'capacity_predictions',
         });
       }
 

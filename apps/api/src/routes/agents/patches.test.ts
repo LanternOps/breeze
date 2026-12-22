@@ -878,7 +878,7 @@ describe('split patch ingest endpoints', () => {
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toEqual({ success: true, installed: 1, ignored: 0, rejected: 0, deferred: 0 });
+    expect(body).toEqual({ success: true, installed: 1, ignored: 0, rejected: 0, deferred: 0, missing: 0 });
     expect(tx.update).not.toHaveBeenCalled();
     expect(tx.insert).toHaveBeenCalledWith(tables.patches);
     expect(tx.insert).toHaveBeenCalledWith(tables.devicePatches);
@@ -905,7 +905,7 @@ describe('split patch ingest endpoints', () => {
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toEqual({ success: true, installed: 0, ignored: 1, rejected: 0, deferred: 0 });
+    expect(body).toEqual({ success: true, installed: 0, ignored: 1, rejected: 0, deferred: 0, missing: 0 });
     expect(tx.update).not.toHaveBeenCalled();
     expect(tx.insert).not.toHaveBeenCalled();
   });

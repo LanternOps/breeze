@@ -24,7 +24,7 @@ describe('the projection registry', () => {
   });
 
   it('the registered sort keys are exactly the shared projection sort keys', () => {
-    const keys = Object.values(DEVICE_LIST_PROJECTIONS).flatMap((projection) => Object.keys(projection.sortKeys ?? {}));
+    const keys = Object.values(DEVICE_LIST_PROJECTIONS).flatMap((projection) => [...Object.keys(projection.sortKeys ?? {}), ...Object.keys(projection.candidateSortKeys ?? {})]);
     expect(keys.sort()).toEqual([...DEVICE_LIST_PROJECTION_SORT_KEYS].sort());
   });
 

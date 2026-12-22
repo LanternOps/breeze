@@ -1,9 +1,10 @@
 // #13549 W00b. Shared by the database-free scanner/GC and both index formats.
 // Set BREEZE_BACKUP_SEED_BASE and BREEZE_BACKUP_SEED_LARGE for a small run.
 // BREEZE_BACKUP_SEED_ADDED defaults to 5% of BASE, the delta rebase boundary.
-import { randomBytes } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
+import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream, createWriteStream, writeFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -89,9 +90,50 @@ export function* seedManifest(id: string, entries: number, base?: SeedBase, keys
   yield Buffer.from(chunk + ']}\n');
 }
 
+// Emit the wire fixture a part at a time, including cuts inside UTF-8 or JSON.
+async function segmentedSeed(dir: string, id: string, entries: number, base?: SeedBase) {
+  const decoded = createHash('sha256');
+  const block = Buffer.allocUnsafe(32 << 20);
+  const parts: Array<{ ordinal: number; bytes: number; decodedBytes: number; sha256: string }> = [];
+  const objects = new Map<string, string>();
+  let used = 0;
+  let decodedBytes = 0;
+  async function flush() {
+    const stored = gzipSync(block.subarray(0, used));
+    const sha256 = createHash('sha256').update(stored).digest('hex');
+    const ordinal = parts.length;
+    const path = join(dir, String(ordinal));
+    await writeFile(path, stored);
+    objects.set(`snapshots/${id}/manifest-parts/${String(ordinal).padStart(6, '0')}-${sha256}.bin`, path);
+    parts.push({ ordinal, bytes: stored.length, decodedBytes: used, sha256 });
+    used = 0;
+  }
+  for (const chunk of seedManifest(id, entries, base)) {
+    decoded.update(chunk);
+    decodedBytes += chunk.length;
+    for (let offset = 0; offset < chunk.length;) {
+      const copied = chunk.copy(block, used, offset);
+      used += copied;
+      offset += copied;
+      if (used === block.length) await flush();
+    }
+  }
+  if (used) await flush();
+  const rootPath = join(dir, 'manifest.json');
+  await writeFile(rootPath, JSON.stringify({
+    id, formatVersion: 4,
+    files: { encoding: 'gzip-snapshot-json-v1', entries, decodedBytes, decodedSha256: decoded.digest('hex'), parts },
+  }) + '\n');
+  objects.set(`snapshots/${id}/manifest.json`, rootPath);
+  return {
+    openManifest: async ({ key }: { key: string }) => createReadStream(objects.get(key)!),
+    storedBytes: parts.reduce((n, p) => n + p.bytes, 0),
+  };
+}
+
 // Load DB fixtures only in the two integration suites. No inline index and
 // no direct publish: both manifests go through the worker's spool and hydrator.
-export async function hydrateSeedPair(format: 'rows' | 'delta') {
+export async function hydrateSeedPair(format: 'rows' | 'delta', manifestFormat: 'single' | 'v4' = 'single') {
   const { db, runOutsideDbContext, withDbAccessContext } = await import('../../../db');
   const { hydrateSnapshotFileIndex } = await import('../../../services/backupSnapshotFileIndex');
   const { snapshotIndexEntries } = await import('../../../services/backupSnapshotIndexEntries');
@@ -111,20 +153,33 @@ export async function hydrateSeedPair(format: 'rows' | 'delta') {
       : tenant.jobId;
     const snapshotDbId = await insertSnapshotRow({ ...tenant, jobId }, id);
     // Keep generation out of the wall time, as in backup-hydration-rss.ts.
-    await pipeline(seedManifest(id, entries, base), createWriteStream(path));
+    const segmented = manifestFormat === 'v4' ? await segmentedSeed(dir, id, entries, base) : null;
+    if (!segmented) await pipeline(seedManifest(id, entries, base), createWriteStream(path));
+    // One append-only file. Its final byte count is the peak.
+    const writers: ReturnType<typeof createWriteStream>[] = [];
     const start = performance.now();
     const outcome = await runOutsideDbContext(() => hydrateSnapshotFileIndex(snapshotDbId, {
       includeUnreferenced: true,
-      deps: { openManifest: async () => createReadStream(path) },
+      deps: {
+        openManifest: segmented?.openManifest ?? (async () => createReadStream(path)),
+        openSpoolWriter: (file) => {
+          const writer = createWriteStream(file, { flags: 'wx', mode: 0o600 });
+          writers.push(writer);
+          return writer;
+        },
+      },
     }));
     const wallMs = performance.now() - start;
     const limitMs = (base ? 5 : 30) * 60_000;
     const report = {
+      manifestFormat, peakSpoolBytes: writers[0]?.bytesWritten, storedBytes: segmented?.storedBytes,
       format, entries, added: base ? added : 0, wallMs, limitMs, overLimit: wallMs > limitMs, outcome,
     };
     process.stdout.write(`ACCEPTANCE ${JSON.stringify(report)}\n`);
     reports[base ? 'successor' : 'base'] = report;
-    writeSeedScale(`hydrate.${format}`, reports);
+    writeSeedScale(segmented ? `hydrate.${format}.v4` : `hydrate.${format}`, reports);
+    expect(writers).toHaveLength(1);
+    if (segmented) expect(report.peakSpoolBytes).toBe(segmented.storedBytes);
     if (outcome.status !== 'complete') throw new Error(JSON.stringify(outcome));
     expect(outcome.entryCount).toBe(entries);
     expect(outcome.externalCount).toBe(contentCount(base?.entries ?? 0));

@@ -134,9 +134,9 @@ function buildApp() {
   app.use('/api/v1/agents/:id/*', agentAuthMiddleware);
   // A route shaped exactly like routes/agents/connections.ts. Since #13612
   // `connections` opens its own short org context (self-managed) but keeps
-  // the body buffer; `hardware` is the same shape on a route that still runs
-  // inside the request-long org wrap.
-  for (const action of ['connections', 'hardware']) {
+  // the body buffer; `hardware-health` is the same shape on a route that still
+  // runs inside the request-long org wrap.
+  for (const action of ['connections', 'hardware-health']) {
     app.put(
       `/api/v1/agents/:id/${action}`,
       bodyLimit({ maxSize: ROUTE_LIMIT, onError: (c) => c.json({ error: ROUTE_TOO_LARGE }, 413) }),
@@ -286,7 +286,7 @@ describe('agentAuthMiddleware — request body is received before the org contex
 
   it('(b) a normal JSON body reaches the handler through bodyLimit + zValidator unchanged (Content-Length)', async () => {
     const payload = { connections: [{ port: 443 }, { port: 22 }] };
-    const res = await buildApp().request(`/api/v1/agents/${AGENT}/hardware`, {
+    const res = await buildApp().request(`/api/v1/agents/${AGENT}/hardware-health`, {
       method: 'PUT',
       headers: { ...auth, 'content-type': 'application/json' },
       body: JSON.stringify(payload),
@@ -468,7 +468,7 @@ describe('agentAuthMiddleware — request body is received before the org contex
     process.env.AGENT_BODY_RECEIVE_TIMEOUT_MS = '2000';
     const res = await streamRequest(
       buildApp(),
-      'hardware',
+      'hardware-health',
       delayedStream(['{"connections":', '[{"port":1}]}'], 20),
     );
     expect(res.status).toBe(200);
@@ -570,7 +570,7 @@ describe('agentAuthMiddleware — stalled upload over a real node-server socket 
 
   function head(contentLength: number, extra: string[] = []): string {
     return [
-      `PUT /api/v1/agents/${AGENT}/hardware HTTP/1.1`,
+      `PUT /api/v1/agents/${AGENT}/hardware-health HTTP/1.1`,
       'Host: localhost',
       `Authorization: Bearer ${TOKEN}`,
       'Content-Type: application/json',

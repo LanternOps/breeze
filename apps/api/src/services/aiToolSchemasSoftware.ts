@@ -17,7 +17,8 @@
  * `all`, `filter`, `sites`), and the deprecated POST /deploy. aiToolSchemas.software.test.ts pins them.
  */
 import { z } from 'zod';
-import { SOFTWARE_FILE_TYPES } from '@breeze/shared';
+import { SOFTWARE_FILE_TYPES, SOFTWARE_REMOVAL_MAX_DEVICES } from '@breeze/shared';
+import { WINGET_PACKAGE_ID_RE } from './softwareInstallMethodSchemas';
 
 export const SOFTWARE_CATALOG_ACTIONS = [
   'list', 'get', 'create', 'update', 'archive',
@@ -26,7 +27,11 @@ export const SOFTWARE_CATALOG_ACTIONS = [
 ] as const;
 export const SOFTWARE_DEPLOYMENT_ACTIONS = ['list', 'get', 'summary', 'results', 'create', 'cancel', 'retry'] as const;
 export const DEVICE_SOFTWARE_ACTIONS = ['update', 'uninstall'] as const;
-export const SOFTWARE_INVENTORY_ACTIONS = ['list', 'names', 'devices', 'approve', 'deny', 'clear'] as const;
+export const SOFTWARE_INVENTORY_ACTIONS = [
+  'list', 'names', 'devices', 'approve', 'deny', 'clear',
+  // #8959 W7: remove one title from the devices a preview returned; stop that title's running removals.
+  'remove_preview', 'remove', 'stop_removal',
+] as const;
 export const FLEET_FINDING_ACTIONS = ['acknowledge', 'dismiss', 'reopen'] as const;
 export const CUSTOM_FIELD_ACTIONS = ['create_definition', 'update_definition', 'delete_definition', 'set_values'] as const;
 
@@ -130,7 +135,7 @@ export const softwareToolSchemas = {
     deviceId: uuid,
     name: z.string().min(1).max(200),
     version: z.string().max(100).optional(),
-    packageId: z.string().max(256).regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/).optional(),
+    packageId: z.string().max(256).regex(WINGET_PACKAGE_ID_RE).optional(),
   }).strict(),
 
   manage_software_inventory: z.object({
@@ -139,6 +144,9 @@ export const softwareToolSchemas = {
     search: z.string().max(200).optional(),
     vendor: z.string().max(200).optional(),
     softwareName: z.string().min(1).max(500).optional(),
+    // remove: the exact devices the person approves (from remove_preview), pinned in the approval.
+    deviceIds: z.array(uuid).min(1).max(SOFTWARE_REMOVAL_MAX_DEVICES).optional(),
+    keepRemoving: z.boolean().optional(),
     query: z.string().min(1).max(200).optional(),
     sortBy: z.enum(['name', 'vendor', 'deviceCount', 'lastSeen']).optional(),
     sortOrder: z.enum(['asc', 'desc']).optional(),

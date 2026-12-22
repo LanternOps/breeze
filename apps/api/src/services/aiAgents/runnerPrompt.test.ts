@@ -274,7 +274,7 @@ function ticketCtx(overrides: Partial<AgentRunPromptContext> = {}): AgentRunProm
       tags: ['printer', 'hardware'],
       dueDate: '2026-09-01T00:00:00.000Z',
       comments: [
-        { authorType: 'portal', content: 'Still broken after reboot.', createdAt: '2026-08-27T12:00:00.000Z' },
+        { authorRole: 'requester', content: 'Still broken after reboot.', createdAt: '2026-08-27T12:00:00.000Z' },
       ],
       linkedDevice: null,
       similarResolvedTickets: [],
@@ -564,20 +564,20 @@ describe('buildAgentRunTaskPrompt', () => {
     expect(prompt).not.toContain('unavailable');
   });
 
-  it('never renders a comment author\'s identity — only the non-identifying authorType role label', () => {
+  it('never renders a comment author\'s identity — only the non-identifying authorRole label', () => {
     // Even if a raw author name somehow reached this layer, the prompt
-    // context type carries only `authorType` — there is no name field to
+    // context type carries only `authorRole` — there is no name field to
     // render. Prove the requester-identifying fixture value never surfaces.
     const prompt = buildAgentRunTaskPrompt(ticketCtx());
     expect(prompt).not.toContain('Jane Doe');
   });
 
-  it('renders Requester for an Assist reply', () => {
+  it('renders Requester for a requester reply', () => {
     const context = ticketCtx();
     const prompt = buildAgentRunTaskPrompt({
       ...context,
       ticket: { ...context.ticket!, comments: [{
-        authorType: 'assist', content: 'From this computer', createdAt: '2026-08-27T12:00:00.000Z',
+        authorRole: 'requester', content: 'From this computer', createdAt: '2026-08-27T12:00:00.000Z',
       }] },
     });
     expect(prompt).toContain('Requester');
@@ -589,13 +589,45 @@ describe('buildAgentRunTaskPrompt', () => {
       ticket: {
         subject: 'Printer not working', description: null, status: 'open', priority: 'high',
         category: 'hardware', tags: [], dueDate: null,
-        comments: [{ authorType: 'internal', content: 'Dispatched a tech.', createdAt: '2026-08-27T12:00:00.000Z' }],
+        comments: [{ authorRole: 'technician', content: 'Dispatched a tech.', createdAt: '2026-08-27T12:00:00.000Z' }],
         linkedDevice: null, similarResolvedTickets: [],
         truncated: false,
       },
     }));
     expect(prompt).toContain('Technician');
     expect(prompt).not.toContain('Requester');
+  });
+
+  // #14028: the label comes from the shared author projection
+  // (`commentAuthorRoleSql`), not from the comment's channel.
+  it.each([
+    ['requester', 'Requester'],
+    ['participant', 'Participant'],
+    ['technician', 'Technician'],
+    ['ai_assistant', 'AI assistant'],
+    ['system', 'System'],
+  ] as const)('labels a %s comment "%s"', (authorRole, label) => {
+    const context = ticketCtx();
+    const prompt = buildAgentRunTaskPrompt({
+      ...context,
+      ticket: { ...context.ticket!, comments: [{
+        authorRole, content: 'ROLE_CASE', createdAt: '2026-08-27T12:00:00.000Z',
+      }] },
+    });
+    expect(prompt).toContain(`- [2026-08-27T12:00:00.000Z] ${label}: ROLE_CASE`);
+  });
+
+  it('labels an email comment from a copied contact as a participant, not the requester', () => {
+    // The channel is email, but the label comes from authorRole only.
+    const context = ticketCtx();
+    const prompt = buildAgentRunTaskPrompt({
+      ...context,
+      ticket: { ...context.ticket!, comments: [{
+        authorRole: 'participant', content: 'Same here on my PC.', createdAt: '2026-08-27T12:00:00.000Z',
+      }] },
+    });
+    expect(prompt).toContain('Participant: Same here on my PC.');
+    expect(prompt).not.toContain('Requester: Same here on my PC.');
   });
 
   it('handles a ticket with no comments and no due date without emitting "undefined"/"null"', () => {

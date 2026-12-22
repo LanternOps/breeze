@@ -12,8 +12,9 @@
  * Push materialisation is deliberately TWO-PHASE so no network round-trip ever
  * happens inside the open fan-out transaction (#1105 class — the shape
  * alertWorker was refactored away from):
- *   1. `admitPush`      — Redis only (D8 APNs-configured + D6 throttle). The
- *                         worker runs it with NO DB context open.
+ *   1. `admitPush`      — Redis only (D8 APNs-configured + D6 throttle per
+ *                         TICKET_PUSH_BUDGETS). The worker runs it with NO
+ *                         DB context open.
  *   2. `resolvePushJobs` — ONE batched device read (D12 quiet hours), run by
  *                         the worker in its own short system context.
  * The APNs/Expo send itself (dispatchPushToTokens) happens after that context
@@ -35,9 +36,28 @@ export interface PushJob {
   spec: PushSpec;
 }
 
+/**
+ * D6 per-user push throttle budgets, the one place their keys and limits live.
+ * Each budget is its own sliding window (`breeze:notif:throttle:<channel>:user:<id>`),
+ * so a burst on one cannot use up another:
+ * - `ticket`: assignment and SLA breach pushes.
+ * - `reply`: "a person replied" pushes (#14033). A reply is the push a
+ *   technician most needs during a busy queue, so assignment churn must not
+ *   drop it, and a chatty requester must not drop assignments either.
+ * A reply push is still never sent to the technician who holds the ticket's
+ * live presence; the collector drops that user before this gate.
+ */
+export const TICKET_PUSH_BUDGETS = {
+  ticket: { channel: 'mobile-ticket', max: 20, windowSeconds: 300 },
+  reply: { channel: 'mobile-ticket-reply', max: 20, windowSeconds: 300 },
+} as const;
+export type TicketPushBudget = keyof typeof TICKET_PUSH_BUDGETS;
+
 /** A recipient the collectors decided SHOULD be pushed, before any transport gate. */
 export interface PendingPush {
   minAppVersion?: string;
+  /** Throttle budget this push spends from. Defaults to `ticket`. */
+  budget?: TicketPushBudget;
   userId: string;
   spec: PushSpec;
 }
@@ -55,9 +75,6 @@ export interface RecipientCandidate {
  * inside a single job.
  */
 export const ANY_SUBSCRIBER_CAP = 500;
-const THROTTLE_CHANNEL = 'mobile-ticket';
-const THROTTLE_MAX = 20;
-const THROTTLE_WINDOW_S = 300;
 
 let warnedApnsUnconfigured = false;
 export function __resetApnsWarnForTests(): void {
@@ -263,14 +280,15 @@ export async function admitPush(pending: PendingPush[]): Promise<PendingPush[]> 
   }
   const admitted: PendingPush[] = [];
   for (const p of pending) {
+    const budget = TICKET_PUSH_BUDGETS[p.budget ?? 'ticket'];
     const throttle = await checkNotificationThrottle(
-      THROTTLE_CHANNEL,
+      budget.channel,
       `user:${p.userId}`,
-      THROTTLE_MAX,
-      THROTTLE_WINDOW_S
+      budget.max,
+      budget.windowSeconds
     );
     if (!throttle.allowed) {
-      console.warn(`[TicketPush] throttled user=${p.userId} count=${throttle.currentCount}`);
+      console.warn(`[TicketPush] throttled user=${p.userId} budget=${budget.channel} count=${throttle.currentCount}`);
       continue;
     }
     admitted.push(p);

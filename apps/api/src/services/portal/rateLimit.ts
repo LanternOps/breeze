@@ -1,5 +1,6 @@
 import { getRedis } from '../redis';
 import { warnRedisStoreError } from '../redisStoreWarning';
+import { sharedStateUsesRedis } from '../sharedStateBackend';
 
 /**
  * Customer-portal state backend + rate limiter.
@@ -13,9 +14,16 @@ import { warnRedisStoreError } from '../redisStoreWarning';
  * `routes/portal/schemas`, which re-export them.
  */
 
-/** Sessions, tokens and rate-limit buckets live in Redis when set (or in production). */
+/**
+ * Sessions, tokens and rate-limit buckets live in Redis in production and
+ * whenever Redis is configured, so every API process sees them. Outside
+ * production PORTAL_STATE_BACKEND overrides that: `redis` forces it, `memory`
+ * keeps the state in this process.
+ */
 export const PORTAL_USE_REDIS =
-  process.env.PORTAL_STATE_BACKEND === 'redis' || process.env.NODE_ENV === 'production';
+  process.env.NODE_ENV === 'production'
+  || process.env.PORTAL_STATE_BACKEND === 'redis'
+  || (process.env.PORTAL_STATE_BACKEND !== 'memory' && sharedStateUsesRedis());
 
 export const PORTAL_RATE_BUCKET_CAP = 50000;
 export const RATE_LIMIT_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
@@ -150,9 +158,7 @@ export async function checkRateLimit(
         warnRedisStoreError('[portal] Rate limit store failed', error);
       }
     }
-    return process.env.NODE_ENV === 'production'
-      ? { allowed: false, retryAfterSeconds: 60 }
-      : { allowed: true, retryAfterSeconds: 0 };
+    return { allowed: false, retryAfterSeconds: 60 };
   }
 
   sweepRateLimitBuckets(nowMs);

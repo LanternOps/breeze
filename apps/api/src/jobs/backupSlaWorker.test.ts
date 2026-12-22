@@ -1,8 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import { supersedeSeed } from '../services/backupSeedBlock';
 import { summarizeSlaCompliance } from '../services/backupSlaSummary';
 
-const executeMock = vi.fn(async (): Promise<unknown[]> => []);
+const capture = vi.hoisted(() => vi.fn());
+vi.mock('../services/sentry', () => ({ captureException: capture }));
+const transaction = vi.fn(async (run: () => Promise<void>) => run());
+const executeMock = vi.fn(async (_query: SQL): Promise<unknown[]> => []);
 const publishMock = vi.fn();
 const selectMock = vi.fn();
 const insertMock = vi.fn();
@@ -11,12 +17,13 @@ const updateMock = vi.fn(() => ({ set: setMock }));
 
 vi.mock('../db', () => ({
   db: {
-    execute: () => executeMock(),
+    execute: (query: SQL) => executeMock(query),
     select: (...args: unknown[]) => selectMock(...(args as [])),
     insert: (...args: unknown[]) => insertMock(...(args as [])),
     update: (...args: unknown[]) => updateMock(...(args as [])),
   },
   withSystemDbAccessContext: vi.fn(async (fn: () => any) => fn()),
+  withDbTransaction: (run: () => Promise<void>) => transaction(run),
   withDbTransactionIfHeld: vi.fn(async (fn: () => any) => fn()),
 }));
 
@@ -34,7 +41,9 @@ vi.mock('../db/schema', () => ({
     name: 'backup_sla_configs.name',
     lastEvaluatedAt: 'backup_sla_configs.last_evaluated_at',
   },
+  backupSeedSeries: { id: 'series.id', orgId: 'series.org_id', deviceId: 'series.device_id', closedAt: 'series.closed_at' },
   backupSlaEvents: {
+    notificationHeld: 'backup_sla_events.notification_held',
     id: 'backup_sla_events.id',
     slaConfigId: 'backup_sla_events.sla_config_id',
     deviceId: 'backup_sla_events.device_id',
@@ -80,7 +89,7 @@ vi.mock('../services/featureConfigResolver', () => ({
 
 import { resolveAllBackupAssignedDevices } from '../services/featureConfigResolver';
 import { deviceGroups, devices } from '../db/schema';
-import { checkCompliance } from './backupSlaWorker';
+import { checkCompliance, deliverClosedSeedBreaches, releaseHeldSeedBreaches, seedGraceDays } from './backupSlaWorker';
 
 // Drizzle's `eq`/`and` build a real SQL AST (queryChunks tree), even though our
 // mocked schema columns are plain strings rather than real Column objects —
@@ -134,6 +143,69 @@ function createInsertChain() {
 describe('backupSlaWorker.checkCompliance', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('keeps the ordinary first RPO query sequence with the flag off and no seed series', async ({ onTestFinished }) => {
+    vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'off');
+    onTestFinished(() => { vi.unstubAllEnvs(); });
+    const config = { id: CONFIG_ID, orgId: ORG_ID, name: 'Daily', targetDevices: [DEVICE_ID], alertOnBreach: true, rpoTargetMinutes: 15 };
+    for (const rows of [[config], [{ id: DEVICE_ID }], [], [], []]) selectMock.mockReturnValueOnce(createQueryChain(rows));
+    executeMock.mockResolvedValueOnce([{ seed: null }]);
+    const values = vi.fn();
+    insertMock.mockReturnValueOnce({ values });
+    vi.mocked(resolveAllBackupAssignedDevices).mockResolvedValueOnce([]);
+    expect(await checkCompliance()).toEqual({ checked: 1, breaches: 1 });
+    const details = { rpoTargetMinutes: 15, actualMinutes: null, lastBackupAt: null };
+    expect(values).toHaveBeenCalledWith({
+      orgId: ORG_ID, slaConfigId: CONFIG_ID, deviceId: DEVICE_ID, eventType: 'rpo_breach',
+      details, notificationHeld: false, detectedAt: expect.any(Date),
+    });
+    expect(publishMock).toHaveBeenCalledWith('backup.sla_breach', ORG_ID, {
+      slaConfigId: CONFIG_ID, slaConfigName: 'Daily', deviceId: DEVICE_ID, eventType: 'rpo_breach', details,
+    }, 'backup-sla-worker', { priority: 'high' });
+    expect(selectMock).toHaveBeenCalledTimes(5);
+    expect(executeMock).toHaveBeenCalledTimes(1);
+    expect(new PgDialect().sqlToQuery(executeMock.mock.calls[0]![0]).sql).toMatch(/closed_at is null[\s\S]*as seed$/);
+    expect(insertMock).toHaveBeenCalledTimes(1);
+    expect(updateMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('reconciles a held insert committed after the closing transaction swept visible events', async () => {
+    const config = { id: CONFIG_ID, orgId: ORG_ID, targetDevices: [DEVICE_ID], alertOnBreach: true, rpoTargetMinutes: 15 };
+    for (const rows of [[config], [{ id: DEVICE_ID }], [], [], []]) selectMock.mockReturnValueOnce(createQueryChain(rows));
+    vi.mocked(resolveAllBackupAssignedDevices).mockResolvedValueOnce([]);
+    let closed = false;
+    const events: {notificationHeld: boolean}[] = [];
+    insertMock.mockReturnValueOnce({ values: (event: typeof events[number]) => events.push(event) });
+    const closing = { update: () => ({ set: (patch: { notificationHeld?: boolean }) => ({
+      where: () => {
+        if (patch.notificationHeld === false) for (const event of events) event.notificationHeld = false;
+      },
+    }) }) };
+    // Closing transaction sweeps before the SLA insert, but keeps its close
+    // uncommitted so the other transaction still reads an open series.
+    executeMock.mockImplementation(async query => {
+      const { sql } = new PgDialect().sqlToQuery(query);
+      if (sql.includes('as seed')) return [{ seed: closed ? null : { stalled: false, overdue: false } }];
+      if (!sql.includes('backup_sla_events')) return closed ? [{ id: CONFIG_ID }] : [];
+      if (!events[0]?.notificationHeld || !sql.includes('notification_held') || !sql.includes('not exists')) return [];
+      const row = { id: GROUP_ID, orgId: ORG_ID, deviceId: DEVICE_ID, slaConfigId: CONFIG_ID, alertOnBreach: true };
+      if (sql.includes('update backup_sla_events')) events[0].notificationHeld = false;
+      return [row];
+    });
+    await transaction(async () => {
+      await supersedeSeed(closing as unknown as Parameters<typeof supersedeSeed>[0],
+        CONFIG_ID, ORG_ID, DEVICE_ID, new Date(), 'base_lost');
+      await transaction(async () => { await checkCompliance(); });
+      expect(events).toMatchObject([{ notificationHeld: true }]);
+      expect(publishMock).not.toHaveBeenCalled();
+    });
+    closed = true;
+    await deliverClosedSeedBreaches();
+    await deliverClosedSeedBreaches();
+    expect(events).toMatchObject([{ notificationHeld: false }]);
+    expect(publishMock).toHaveBeenCalledTimes(1);
+    executeMock.mockResolvedValue([]);
   });
 
   it.each([
@@ -337,5 +409,82 @@ describe('backupSlaWorker.checkCompliance', () => {
     expect(whereArgs).toContain('device_groups.org_id');
     expect(whereArgs).toContain('devices.org_id');
     expect(whereArgs).toContain(ORG_ID);
+  });
+});
+
+describe('seed SLA notifications', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('returns the minimum targeting grace or the 30 day default', async () => {
+    executeMock.mockResolvedValueOnce([{ days: 7 }]).mockResolvedValueOnce([{ days: null }]);
+    expect(await seedGraceDays(ORG_ID, DEVICE_ID)).toBe(7);
+    expect(await seedGraceDays(ORG_ID, DEVICE_ID)).toBe(30);
+  });
+
+  it('claims held events once and honors muted configurations', async () => {
+    const breach = {
+      id: CONFIG_ID, slaConfigId: CONFIG_ID, slaConfigName: 'Tier 1', deviceId: DEVICE_ID,
+      eventType: 'rpo_breach', details: { actualMinutes: null }, alertOnBreach: true,
+    };
+    executeMock.mockResolvedValueOnce([breach, { ...breach, alertOnBreach: false }]).mockResolvedValueOnce([]);
+    await releaseHeldSeedBreaches(ORG_ID, DEVICE_ID);
+    await releaseHeldSeedBreaches(ORG_ID, DEVICE_ID);
+    expect(publishMock).toHaveBeenCalledTimes(1);
+    expect(publishMock).toHaveBeenCalledWith('backup.sla_breach', ORG_ID, {
+      slaConfigId: CONFIG_ID, slaConfigName: 'Tier 1', deviceId: DEVICE_ID, eventType: 'rpo_breach', details: breach.details,
+    }, 'backup-sla-worker', { priority: 'high', eventId: CONFIG_ID });
+  });
+
+  it('propagates a publish error so the monitor rolls back the claim', async () => {
+    executeMock.mockResolvedValueOnce([{ alertOnBreach: true, id: CONFIG_ID }]);
+    publishMock.mockRejectedValueOnce(new Error('Redis unavailable'));
+    await expect(releaseHeldSeedBreaches(ORG_ID, DEVICE_ID)).rejects.toThrow('Redis unavailable');
+  });
+
+  it.each([false, true])('queries SLA events only with a closed seed series (closed=%s)', async closed => {
+    const queries: string[] = [];
+    executeMock.mockImplementation(async query => {
+      const { sql } = new PgDialect().sqlToQuery(query);
+      queries.push(sql);
+      return closed && sql.includes('select id from backup_seed_series') ? [{ id: CONFIG_ID }] : [];
+    });
+    await deliverClosedSeedBreaches();
+    expect(queries.filter(q => q.includes('backup_sla_events'))).toHaveLength(closed ? 1 : 0);
+    expect(queries[0]).toMatch(/backup_seed_series\s+where closed_at is not null\s+order by id limit 1/i);
+  });
+
+  it('continues after a failed release and retries only that event next pass', async () => {
+    const ids = [1, 2, 3].map(n => `00000000-0000-4000-8000-00000000000${n}`);
+    let pending = new Set(ids);
+    transaction.mockImplementation(async run => {
+      const before = new Set(pending);
+      try { await run(); } catch (error) {
+        pending = before;
+        throw error;
+      }
+    });
+    executeMock.mockImplementation(async query => {
+      const { sql, params } = new PgDialect().sqlToQuery(query);
+      if (sql.includes('select id from backup_seed_series')) return [{ id: CONFIG_ID }];
+      if (sql.includes('update backup_sla_events')) {
+        const claimed = [...pending].filter(id => !sql.includes('e.id =') || params.includes(id));
+        return claimed.map(id => {
+          pending.delete(id);
+          return { id, alertOnBreach: true };
+        });
+      }
+      return [...pending].map(id => ({ id, orgId: ORG_ID, deviceId: DEVICE_ID }));
+    });
+    const failure = new Error('offline');
+    publishMock.mockRejectedValueOnce(failure);
+    await deliverClosedSeedBreaches();
+    expect(capture).toHaveBeenCalledExactlyOnceWith(failure, undefined, { eventId: ids[0] });
+    expect(publishMock.mock.calls.map(call => call[4].eventId)).toEqual(ids);
+    expect([...pending]).toEqual([ids[0]]);
+    await deliverClosedSeedBreaches();
+    expect(publishMock.mock.calls.map(call => call[4].eventId)).toEqual([...ids, ids[0]]);
+    expect(pending.size).toBe(0);
   });
 });

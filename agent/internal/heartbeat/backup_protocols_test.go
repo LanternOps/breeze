@@ -22,6 +22,9 @@ func TestParseBackupProtocols(t *testing.T) {
 		{"all three", `{"backupReadProtocolVersion":1,"backupIntegrityProtocolVersion":2,"backupWriteProtocolVersion":1}`, backupipc.ProtocolInfo{BackupReadProtocolVersion: 1, BackupIntegrityProtocolVersion: 2, BackupWriteProtocolVersion: 1}, true},
 		{"future versions pass through", `{"backupReadProtocolVersion":3,"backupIntegrityProtocolVersion":7}`, backupipc.ProtocolInfo{BackupReadProtocolVersion: 3, BackupIntegrityProtocolVersion: 7}, true},
 		{"explicit zeros", `{"backupReadProtocolVersion":0,"backupIntegrityProtocolVersion":0,"backupWriteProtocolVersion":0}`, backupipc.ProtocolInfo{}, true},
+		{"seed", `{"backupReadProtocolVersion":1,"backupSeedProtocolVersion":1}`, backupipc.ProtocolInfo{BackupReadProtocolVersion: 1, BackupSeedProtocolVersion: 1}, true},
+		{"null seed", `{"backupReadProtocolVersion":1,"backupSeedProtocolVersion":null}`, backupipc.ProtocolInfo{}, false},
+		{"negative seed", `{"backupReadProtocolVersion":1,"backupSeedProtocolVersion":-1}`, backupipc.ProtocolInfo{}, false},
 		// A known answer overrides what the server last stored (and a lower
 		// one is audited as a drop), so only an object that carries the read
 		// field every helper with the flag prints counts as an answer.
@@ -511,16 +514,17 @@ func TestHeartbeatPayloadBackupProtocolVersionsJSON(t *testing.T) {
 		}
 		return m
 	}
-	keys := []string{"backupReadProtocolVersion", "backupIntegrityProtocolVersion", "backupWriteProtocolVersion"}
+	keys := []string{"backupReadProtocolVersion", "backupIntegrityProtocolVersion", "backupWriteProtocolVersion", "backupSeedProtocolVersion"}
 
 	// Known versions travel as numbers at the top level.
 	p := HeartbeatPayload{}
-	p.setBackupProtocols(backupipc.ProtocolInfo{BackupReadProtocolVersion: 1, BackupIntegrityProtocolVersion: 2, BackupWriteProtocolVersion: 1}, true)
+	p.setBackupProtocols(backupipc.ProtocolInfo{BackupReadProtocolVersion: 1, BackupIntegrityProtocolVersion: 2, BackupWriteProtocolVersion: 1, BackupSeedProtocolVersion: 1}, true)
 	m := topLevel(p)
 	for key, want := range map[string]float64{
 		"backupReadProtocolVersion":      1,
 		"backupIntegrityProtocolVersion": 2,
 		"backupWriteProtocolVersion":     1,
+		"backupSeedProtocolVersion":      1,
 	} {
 		if v, ok := m[key]; !ok || v != want {
 			t.Fatalf("%s = %v (present %v), want %v at the top level", key, v, ok, want)
@@ -546,5 +550,42 @@ func TestHeartbeatPayloadBackupProtocolVersionsJSON(t *testing.T) {
 		if v, ok := m[key]; !ok || v != nil {
 			t.Fatalf("%s = %v (present %v), want an explicit null when the helper did not answer", key, v, ok)
 		}
+	}
+}
+
+func TestManifestProtocolHeartbeat(t *testing.T) {
+	for _, tc := range []struct {
+		name, output         string
+		known                bool
+		checkpoint, manifest string
+	}{
+		{"legacy", `{"backupReadProtocolVersion":1,"backupIntegrityProtocolVersion":2,"backupWriteProtocolVersion":2,"backupHypervCheckpointProtocolVersion":1}`, true, "1", "0"},
+		{"current", `{"backupReadProtocolVersion":1,"backupHypervCheckpointProtocolVersion":1,"backupManifestProtocolVersion":1}`, true, "1", "1"},
+		{"null", `{"backupReadProtocolVersion":1,"backupManifestProtocolVersion":null}`, false, "null", "null"},
+		{"negative", `{"backupReadProtocolVersion":1,"backupManifestProtocolVersion":-1}`, false, "null", "null"},
+		{"wrong type", `{"backupReadProtocolVersion":1,"backupManifestProtocolVersion":"1"}`, false, "null", "null"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			info, known := parseBackupProtocols(tc.output)
+			if known != tc.known {
+				t.Fatalf("known = %v, want %v", known, tc.known)
+			}
+			var payload HeartbeatPayload
+			payload.setBackupProtocols(info, known)
+			encoded, err := json.Marshal(payload)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(encoded, &fields); err != nil {
+				t.Fatal(err)
+			}
+			if got := string(fields["backupHypervCheckpointProtocolVersion"]); got != tc.checkpoint {
+				t.Fatalf("checkpoint = %s, want %s", got, tc.checkpoint)
+			}
+			if got := string(fields["backupManifestProtocolVersion"]); got != tc.manifest {
+				t.Fatalf("manifest = %s, want %s", got, tc.manifest)
+			}
+		})
 	}
 }

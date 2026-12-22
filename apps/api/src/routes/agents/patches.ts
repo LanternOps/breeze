@@ -2,8 +2,8 @@ import { Hono } from 'hono';
 import type { z } from 'zod';
 import { OEM_LANES, type OemLane } from '@breeze/shared';
 import { zValidator } from '../../lib/validation';
-import { and, eq, sql } from 'drizzle-orm';
-import { db, type Database } from '../../db';
+import { and, eq, notInArray, sql } from 'drizzle-orm';
+import { db, withDbAccessContext, type Database } from '../../db';
 import { devices, patches, devicePatches, patchSeverityEnum } from '../../db/schema';
 import { writeAuditEvent } from '../../services/auditEvents';
 import { envInt } from '../../utils/envInt';
@@ -11,9 +11,11 @@ import { enrichFromCatalog } from '../../services/thirdPartyEnrichment';
 import { submitInstalledPatchesSchema, submitPatchesSchema, submitPendingPatchesSchema } from './schemas';
 import { inferPatchOsType, parseDate, sanitizeDate } from './helpers';
 import { admitPatchBatch, mergeRejectionReasons, type AdmittedPatch, type PatchAdmission } from './patchIngestIdentity';
-import { catalogRowKey, loadExistingCatalogRows, sortByCatalogKey, writeCatalogRow, type CatalogRowRef } from './patchCatalogWrites';
+import { catalogRowKey, loadExistingCatalogRows, sortByCatalogKey, writeCatalogRow, type CatalogKey, type CatalogRowRef } from './patchCatalogWrites';
 import { NewCatalogRowAllowance } from './patchCatalogAllowance';
 import { requireAgentRole } from '../../middleware/requireAgentRole';
+import { agentOrgDbContext } from '../../middleware/agentOrgDbContext';
+import type { AgentAuthContext } from '../../middleware/agentAuth';
 import { compareBuilds } from '../../services/versionCompare';
 
 type PendingPatchData = z.infer<typeof submitPendingPatchesSchema>['patches'][number];
@@ -23,9 +25,9 @@ type PatchIngestExecutor = Pick<Database, 'insert' | 'update' | 'select'>;
 type PatchSource = (typeof patches.$inferInsert)['source'];
 /**
  * A refused row means the sweep can no longer be trusted for this submission:
- * the sweep tombstones every pending row for the covered sources on the
- * assumption that everything still applicable is about to be re-upserted, and a
- * row we refused to ingest is not. Skipping the sweep leaves stale rows for one
+ * a sweep (pending, or installed for a complete installed report, #14480)
+ * tombstones every row of the covered sources that the report does not
+ * restate, and a row we refused to ingest is not restated. Skipping the sweep leaves stale rows for one
  * cycle (self-healing on the next clean scan); sweeping anyway would tombstone
  * a patch that is genuinely still pending. Same conservatism as the
  * covered-zero-sources branch below (#2217).
@@ -34,10 +36,10 @@ function sweepIsSafe(admission: PatchAdmission<unknown>): boolean {
   return admission.rejected === 0;
 }
 
-function logDeferred(agentId: string, allowance: NewCatalogRowAllowance): void {
-  if (allowance.deferred === 0) return;
+function logDeferred(agentId: string, deferred: number): void {
+  if (deferred === 0) return;
   console.warn(
-    `[PATCHES] Agent ${agentId}: ${allowance.deferred} new catalog entr${allowance.deferred === 1 ? 'y' : 'ies'} ` +
+    `[PATCHES] Agent ${agentId}: ${deferred} new catalog entr${deferred === 1 ? 'y' : 'ies'} ` +
     'over the device allowance; deferred to the next scan',
   );
 }
@@ -284,42 +286,178 @@ async function markPendingDevicePatchesMissing(
 }
 
 /**
- * Pre-read the batch's catalog rows and admit its new keys against the
- * device's allowance (patchCatalogAllowance.ts). Returns the existing rows and
- * a test for whether an entry may be written: an existing row always may, a
- * new one only when admitted. Keys are admitted in catalog key order, so a
- * retry admits the same prefix and a long list makes progress every scan.
+ * Installed reports never restate linux rows (`installedRecords` drops them:
+ * software_inventory owns that inventory), so no installed report can be
+ * complete for that source. An installed linux row comes from another path,
+ * such as a patch job result, and a report that cannot list it must not sweep it.
  */
-async function planCatalogBatch<T extends { data: { source: PatchSource }; identity: { externalId: string } }>(
+const INSTALLED_SWEEP_EXCLUDED_SOURCES: ReadonlySet<string> = new Set(['linux']);
+
+/**
+ * The sources a complete installed report (#14480) may sweep, or null when the
+ * report is not complete. Only an explicit `full: true` with `coveredSources`
+ * counts: an agent that sends neither (every agent before #14480) or whose
+ * installed scan failed, timed out or was partial gets the old upsert-only
+ * behaviour. There is deliberately no legacy sweep-all as on the pending route.
+ */
+function installedSweepSources(data: { full?: boolean; coveredSources?: string[] }): string[] | null {
+  if (data.full !== true || data.coveredSources === undefined) return null;
+  return [...new Set(data.coveredSources)].filter((source) => !INSTALLED_SWEEP_EXCLUDED_SOURCES.has(source));
+}
+
+/**
+ * Mark this device's 'installed' rows from `sources` that the complete report
+ * did not list as 'missing' (#14480), so they leave the installed list. This
+ * route does not prune: the next pending or combined scan deletes missing rows
+ * whose last real sighting (`updatedAt`, which this leaves alone) is older than
+ * the prune window. Runs AFTER the report is upserted and skips every row the
+ * report wrote, so a still-installed row is never flipped and back.
+ *
+ * Only 'installed' rows: pending, failed and other states belong to the
+ * pending scan and patch jobs. User-scope rows are spared because the installed
+ * inventory is a machine-scope listing (`winget list` runs as SYSTEM) and has
+ * no signal that per-user installs were looked at (#2727).
+ */
+async function markUnreportedInstalledPatchesMissing(
   executor: PatchIngestExecutor,
-  ordered: readonly T[],
-  allowance: NewCatalogRowAllowance,
-): Promise<{ existing: Map<string, CatalogRowRef>; mayWrite: (key: string) => boolean }> {
-  const existing = await loadExistingCatalogRows(
-    executor,
-    ordered.map(({ data, identity }) => ({ source: data.source, externalId: identity.externalId })),
+  deviceId: string,
+  sources: string[],
+  reportedPatchIds: readonly string[],
+): Promise<number> {
+  if (sources.length === 0) return 0;
+  const conditions = [
+    eq(devicePatches.deviceId, deviceId),
+    eq(devicePatches.status, 'installed'),
+    notUserScoped,
+    sql`${devicePatches.patchId} IN (
+      SELECT ${patches.id}
+      FROM ${patches}
+      WHERE ${patches.source} IN (${sql.join(sources.map((source) => sql`${source}`), sql`, `)})
+    )`,
+  ];
+  if (reportedPatchIds.length > 0) {
+    conditions.push(notInArray(devicePatches.patchId, [...reportedPatchIds]));
+  }
+  const swept = await executor
+    .update(devicePatches)
+    .set({ status: 'missing', lastCheckedAt: new Date() })
+    .where(and(...conditions))
+    .returning({ patchId: devicePatches.patchId });
+  return swept.length;
+}
+
+/** An admitted entry's catalog key. */
+function catalogKeyOf({ data, identity }: { data: { source: PatchSource }; identity: { externalId: string } }): CatalogKey {
+  return { source: data.source, externalId: identity.externalId };
+}
+
+/**
+ * What a report may write to the shared catalog: the rows that exist, and the
+ * new keys the device's allowance granted (patchCatalogAllowance.ts). Every
+ * write adds its row to `existing`.
+ */
+interface CatalogPlan {
+  existing: Map<string, CatalogRowRef>;
+  granted: ReadonlySet<string>;
+}
+
+interface UpsertCounts {
+  processed: number;
+  /** New keys over the device's allowance: not stored, sent again on the next scan. */
+  deferred: number;
+}
+
+interface InstalledUpsertCounts extends UpsertCounts {
+  /** Catalog row ids this report wrote a device row for. */
+  reportedPatchIds: string[];
+  /** Admitted, non-deferred entries whose catalog row could not be read back, so no device row was written. */
+  unwritten: number;
+}
+
+/** What the installed sweep (#14480) did with one report, for the audit trail. */
+type InstalledSweepOutcome =
+  | 'not_requested'
+  | 'skipped_refused_rows'
+  | 'skipped_unwritten_rows'
+  | 'no_sweepable_source'
+  | 'ran';
+
+function deferredKeys(ordered: ReadonlyArray<Parameters<typeof catalogKeyOf>[0]>, { existing, granted }: CatalogPlan): Set<string> {
+  return new Set(
+    ordered.map((entry) => catalogRowKey(catalogKeyOf(entry))).filter((key) => !existing.has(key) && !granted.has(key)),
   );
-  const newKeys = ordered
-    .map(({ data, identity }) => catalogRowKey({ source: data.source, externalId: identity.externalId }))
-    .filter((key) => !existing.has(key));
-  const admittedNew = await allowance.admit(newKeys);
-  return { existing, mayWrite: (key) => existing.has(key) || admittedNew.has(key) };
+}
+
+/**
+ * Store one patch report (#13958). These routes are self-managed: the whole
+ * report is written in one short org-scoped context, and the Redis grant for
+ * new catalog rows is taken while no context is open.
+ *
+ * Almost every report names only updates the catalog already has. It needs no
+ * grant, so the context that read the catalog goes on to store the report.
+ * When a key is new, that context closes with nothing written, the grant is
+ * taken, and a second context stores the report.
+ *
+ * `keys` are in catalog key order per list, so a retry is granted the same
+ * prefix and a long list makes progress every scan.
+ *
+ * `store` gets the plan through `loadPlan`, to call AFTER its tombstone sweep.
+ * In the second context that reads the catalog again: a key the grant refused
+ * may have been stored meanwhile, by another request of this same device too,
+ * and the sweep may just have marked that device row missing. Reading after
+ * the sweep makes such a key writable again instead of deferring it. In the
+ * first context nothing is deferred, so the earlier read serves.
+ *
+ * Returns null when the device is not visible.
+ */
+async function storePatchReport<T>(
+  agent: AgentAuthContext,
+  agentId: string,
+  keys: readonly CatalogKey[],
+  store: (device: PatchIngestDevice, loadPlan: (executor: PatchIngestExecutor) => Promise<CatalogPlan>) => Promise<T>,
+): Promise<T | null> {
+  const attempt = (granted: ReadonlySet<string> | null) =>
+    withDbAccessContext(agentOrgDbContext(agent), async () => {
+      const device = await getDeviceForPatchIngest(agentId);
+      if (!device) return { step: 'device_missing' as const };
+
+      if (granted) {
+        const result = await store(device, async (executor) => ({
+          existing: await loadExistingCatalogRows(executor, keys),
+          granted,
+        }));
+        return { step: 'stored' as const, result };
+      }
+
+      const existing = await loadExistingCatalogRows(db, keys);
+      const newKeys = keys.map(catalogRowKey).filter((key) => !existing.has(key));
+      if (newKeys.length > 0) return { step: 'needs_grant' as const, deviceId: device.id, newKeys };
+      const result = await store(device, async () => ({ existing, granted: new Set<string>() }));
+      return { step: 'stored' as const, result };
+    });
+
+  let outcome = await attempt(null);
+  if (outcome.step === 'needs_grant') {
+    outcome = await attempt(await new NewCatalogRowAllowance(outcome.deviceId).admit(outcome.newKeys));
+  }
+  return outcome.step === 'stored' ? outcome.result : null;
 }
 
 async function upsertPendingPatches(
   executor: PatchIngestExecutor,
   device: PatchIngestDevice,
-  admitted: AdmittedPatch<PendingPatchData>[],
-  allowance: NewCatalogRowAllowance,
-): Promise<number> {
+  // Sorted by catalog key: every report takes catalog row locks in one order
+  // (see patchCatalogWrites.ts).
+  ordered: readonly AdmittedPatch<PendingPatchData>[],
+  plan: CatalogPlan,
+): Promise<UpsertCounts> {
   let processed = 0;
-  // Sorted: every report takes catalog row locks in one order (see patchCatalogWrites.ts).
-  const ordered = sortByCatalogKey(admitted);
-  const { existing: existingCatalogRows, mayWrite } = await planCatalogBatch(executor, ordered, allowance);
+  const existingCatalogRows = plan.existing;
+  const deferred = deferredKeys(ordered, plan);
   for (const { data: patchData, identity } of ordered) {
-    const catalogKey = catalogRowKey({ source: patchData.source, externalId: identity.externalId });
+    const catalogKey = catalogRowKey(catalogKeyOf({ data: patchData, identity }));
     // Over the device's new-row allowance: sent again on the next scan.
-    if (!mayWrite(catalogKey)) continue;
+    if (deferred.has(catalogKey)) continue;
     const { externalId, packageId, title, version, vendor, category, description } = identity;
     const inferredOsType = inferPatchOsType(patchData.source, device.osType);
     const derivedVendor = deriveVendor(packageId, vendor);
@@ -490,27 +628,37 @@ async function upsertPendingPatches(
       });
     processed++;
   }
-  return processed;
+  return { processed, deferred: deferred.size };
+}
+
+/**
+ * The installed entries to store, in catalog key order. Linux package-manager
+ * inventories are owned by software_inventory. They are not installed
+ * patch/update records and must not be allowed to flip actionable Linux update
+ * rows from pending to installed.
+ */
+function installedRecords(admitted: readonly AdmittedPatch<InstalledPatchData>[]): AdmittedPatch<InstalledPatchData>[] {
+  return sortByCatalogKey(admitted.filter(({ data }) => data.source !== 'linux'));
 }
 
 async function upsertInstalledPatches(
   executor: PatchIngestExecutor,
   device: PatchIngestDevice,
-  admitted: AdmittedPatch<InstalledPatchData>[],
-  allowance: NewCatalogRowAllowance,
-): Promise<number> {
+  // From `installedRecords`: sorted by catalog key, as in upsertPendingPatches.
+  ordered: readonly AdmittedPatch<InstalledPatchData>[],
+  plan: CatalogPlan,
+): Promise<InstalledUpsertCounts> {
   let processed = 0;
-  // Linux package-manager inventories are owned by software_inventory. They
-  // are not installed patch/update records and must not be allowed to flip
-  // actionable Linux update rows from pending to installed.
-  const installedRecords = admitted.filter(({ data }) => data.source !== 'linux');
-  // Sorted: every report takes catalog row locks in one order (see patchCatalogWrites.ts).
-  const ordered = sortByCatalogKey(installedRecords);
-  const { existing: existingCatalogRows, mayWrite } = await planCatalogBatch(executor, ordered, allowance);
+  // Every catalog row this report wrote a device row for: the completeness
+  // sweep (#14480) leaves exactly these alone.
+  const reportedPatchIds = new Set<string>();
+  let unwritten = 0;
+  const existingCatalogRows = plan.existing;
+  const deferred = deferredKeys(ordered, plan);
   for (const { data: patchData, identity } of ordered) {
-    const catalogKey = catalogRowKey({ source: patchData.source, externalId: identity.externalId });
+    const catalogKey = catalogRowKey(catalogKeyOf({ data: patchData, identity }));
     // Over the device's new-row allowance: sent again on the next scan.
-    if (!mayWrite(catalogKey)) continue;
+    if (deferred.has(catalogKey)) continue;
     const { externalId, packageId, title, version, vendor, category } = identity;
     const inferredOsType = inferPatchOsType(patchData.source, device.osType);
     const derivedVendor = deriveVendor(packageId, vendor);
@@ -580,6 +728,7 @@ async function upsertInstalledPatches(
 
     if (!patch) {
       console.warn(`[PATCHES] Device ${device.id}: catalog row ${patchData.source}:${externalId} not found after write; installed row skipped`);
+      unwritten++;
       continue;
     }
     existingCatalogRows.set(catalogKey, patch);
@@ -679,9 +828,10 @@ async function upsertInstalledPatches(
           updatedAt: new Date()
         }
       });
+    reportedPatchIds.add(patch.id);
     processed++;
   }
-  return processed;
+  return { processed, deferred: deferred.size, reportedPatchIds: [...reportedPatchIds], unwritten };
 }
 
 /**
@@ -727,13 +877,8 @@ patchesRoutes.use('*', requireAgentRole);
 patchesRoutes.put('/:id/patches/pending', zValidator('json', submitPendingPatchesSchema), async (c) => {
   const agentId = c.req.param('id');
   const data = c.req.valid('json');
-  const agent = c.get('agent') as { orgId?: string; agentId?: string } | undefined;
+  const agent = c.get('agent');
   console.log(`[PATCHES] Agent ${agentId} submitting ${data.patches.length} pending`);
-
-  const device = await getDeviceForPatchIngest(agentId);
-  if (!device) {
-    return c.json({ error: 'Device not found' }, 404);
-  }
 
   const sources = data.source ? [data.source] : uniqueSourcesFromPendingPatches(data.patches);
   // Admit BEFORE the sweep — see sweepIsSafe.
@@ -747,169 +892,203 @@ patchesRoutes.put('/:id/patches/pending', zValidator('json', submitPendingPatche
     console.log(`[PATCHES] Agent ${agentId} full scan did not cover per-user installs; user-scope pending rows preserved`);
   }
 
-  let pendingCount = 0;
-  const allowance = new NewCatalogRowAllowance(device.id);
-  await db.transaction(async (tx) => {
-    if (!sweepIsSafe(pending)) {
-      console.warn(`[PATCHES] Agent ${agentId} pending scan had refused rows — skipping tombstone sweep this cycle`);
-    } else if (data.full) {
-      if (data.coveredSources === undefined) {
-        // Legacy agents send full scans without coverage info: sweep all sources.
-        // Log the path so an operator can tell a legacy sweep-all from a
-        // coverage-scoped sweep when diagnosing lingering-pending rows (#2217).
-        console.log(`[PATCHES] Agent ${agentId} full scan (legacy, no coverage): sweeping ALL pending sources`);
-        await markPendingDevicePatchesMissing(tx, device.id, [], sweepUserScope);
-      } else if (data.coveredSources.length > 0) {
-        // Coverage-aware full scan (#2217): only sweep sources whose providers
-        // actually ran. Skipped providers (e.g. winget without a helper
-        // session) keep their pending rows instead of being tombstoned.
-        console.log(`[PATCHES] Agent ${agentId} full scan (coverage-scoped): sweeping only [${data.coveredSources.join(', ')}]${sweepUserScope ? ' (incl. user scope)' : ''}`);
-        await markPendingDevicePatchesMissing(tx, device.id, data.coveredSources, sweepUserScope);
-      } else {
-        // full with coveredSources: [] means EVERY registered provider on the
-        // device was skipped or failed — a genuinely degraded agent. We sweep
-        // nothing (correct: don't tombstone rows nothing looked at), but warn so
-        // "why are this device's pending patches never reconciled?" is greppable
-        // instead of a silent no-op (#2217).
-        console.warn(`[PATCHES] Agent ${agentId} full scan covered ZERO sources — every provider skipped/failed; no tombstoning performed`);
+  // Sorted before any context opens: see patchCatalogWrites.ts.
+  const ordered = sortByCatalogKey(pending.admitted);
+  const stored = await storePatchReport(agent, agentId, ordered.map(catalogKeyOf), async (device, loadPlan) => {
+    const counts = await db.transaction(async (tx) => {
+      if (!sweepIsSafe(pending)) {
+        console.warn(`[PATCHES] Agent ${agentId} pending scan had refused rows — skipping tombstone sweep this cycle`);
+      } else if (data.full) {
+        if (data.coveredSources === undefined) {
+          // Legacy agents send full scans without coverage info: sweep all sources.
+          // Log the path so an operator can tell a legacy sweep-all from a
+          // coverage-scoped sweep when diagnosing lingering-pending rows (#2217).
+          console.log(`[PATCHES] Agent ${agentId} full scan (legacy, no coverage): sweeping ALL pending sources`);
+          await markPendingDevicePatchesMissing(tx, device.id, [], sweepUserScope);
+        } else if (data.coveredSources.length > 0) {
+          // Coverage-aware full scan (#2217): only sweep sources whose providers
+          // actually ran. Skipped providers (e.g. winget without a helper
+          // session) keep their pending rows instead of being tombstoned.
+          console.log(`[PATCHES] Agent ${agentId} full scan (coverage-scoped): sweeping only [${data.coveredSources.join(', ')}]${sweepUserScope ? ' (incl. user scope)' : ''}`);
+          await markPendingDevicePatchesMissing(tx, device.id, data.coveredSources, sweepUserScope);
+        } else {
+          // full with coveredSources: [] means EVERY registered provider on the
+          // device was skipped or failed — a genuinely degraded agent. We sweep
+          // nothing (correct: don't tombstone rows nothing looked at), but warn so
+          // "why are this device's pending patches never reconciled?" is greppable
+          // instead of a silent no-op (#2217).
+          console.warn(`[PATCHES] Agent ${agentId} full scan covered ZERO sources — every provider skipped/failed; no tombstoning performed`);
+        }
+      } else if (sources.length > 0) {
+        await markPendingDevicePatchesMissing(tx, device.id, sources, sweepUserScope);
       }
-    } else if (sources.length > 0) {
-      await markPendingDevicePatchesMissing(tx, device.id, sources, sweepUserScope);
-    }
-    pendingCount = await upsertPendingPatches(tx, device, pending.admitted, allowance);
+      return upsertPendingPatches(tx, device, ordered, await loadPlan(tx));
+    });
+    await pruneStaleTombstones(db, device.id, device.orgId);
+    return { deviceId: device.id, ...counts };
   });
-  logDeferred(agentId, allowance);
-
-  await pruneStaleTombstones(db, device.id, device.orgId);
+  if (!stored) {
+    return c.json({ error: 'Device not found' }, 404);
+  }
+  const { deviceId, processed: pendingCount, deferred } = stored;
+  logDeferred(agentId, deferred);
 
   writeAuditEvent(c, {
-    orgId: agent?.orgId ?? device.orgId,
+    orgId: agent.orgId,
     actorType: 'agent',
-    actorId: agent?.agentId ?? agentId,
+    actorId: agent.agentId,
     action: 'agent.patches.pending.submit',
     resourceType: 'device',
-    resourceId: device.id,
+    resourceId: deviceId,
     details: {
       pendingCount,
       rejectedCount: pending.rejected,
       rejectedReasons: pending.reasons,
-      deferredCount: allowance.deferred,
+      deferredCount: deferred,
       source: data.source ?? null,
       full: data.full,
       coveredSources: data.coveredSources ?? null,
     },
   });
 
-  return c.json({ success: true, pending: pendingCount, rejected: pending.rejected, deferred: allowance.deferred });
+  return c.json({ success: true, pending: pendingCount, rejected: pending.rejected, deferred });
 });
 
 patchesRoutes.put('/:id/patches/installed', zValidator('json', submitInstalledPatchesSchema), async (c) => {
   const agentId = c.req.param('id');
   const data = c.req.valid('json');
-  const agent = c.get('agent') as { orgId?: string; agentId?: string } | undefined;
+  const agent = c.get('agent');
   console.log(`[PATCHES] Agent ${agentId} submitting ${data.installed.length} installed`);
-
-  const device = await getDeviceForPatchIngest(agentId);
-  if (!device) {
-    return c.json({ error: 'Device not found' }, 404);
-  }
 
   const installed = admitPatchBatch(data.installed);
   logRejections(agentId, 'installed inventory', installed);
 
-  let installedCount = 0;
-  const allowance = new NewCatalogRowAllowance(device.id);
-  await db.transaction(async (tx) => {
-    installedCount = await upsertInstalledPatches(tx, device, installed.admitted, allowance);
+  const sweepSources = installedSweepSources(data);
+
+  const ordered = installedRecords(installed.admitted);
+  const stored = await storePatchReport(agent, agentId, ordered.map(catalogKeyOf), async (device, loadPlan) => {
+    const counts = await db.transaction(async (tx) => {
+      const { reportedPatchIds, unwritten, ...upserted } = await upsertInstalledPatches(tx, device, ordered, await loadPlan(tx));
+      // After the upsert, in the same transaction: see
+      // markUnreportedInstalledPatchesMissing. A refused row may be one that
+      // is still installed, so a report with any is not complete (see
+      // sweepIsSafe); the same holds for a row this report could not write.
+      let sweep: InstalledSweepOutcome;
+      if (sweepSources === null) sweep = 'not_requested';
+      else if (!sweepIsSafe(installed)) sweep = 'skipped_refused_rows';
+      else if (unwritten > 0) sweep = 'skipped_unwritten_rows';
+      else if (sweepSources.length === 0) sweep = 'no_sweepable_source';
+      else sweep = 'ran';
+      const swept = sweep === 'ran'
+        ? await markUnreportedInstalledPatchesMissing(tx, device.id, sweepSources ?? [], reportedPatchIds)
+        : 0;
+      return { ...upserted, sweep, swept };
+    });
+    return { deviceId: device.id, ...counts };
   });
-  logDeferred(agentId, allowance);
+  if (!stored) {
+    return c.json({ error: 'Device not found' }, 404);
+  }
+  const { deviceId, processed: installedCount, deferred, sweep, swept } = stored;
+  logDeferred(agentId, deferred);
+  if (sweep === 'ran') {
+    console.log(`[PATCHES] Agent ${agentId} complete installed report for [${(sweepSources ?? []).join(', ')}]: ${swept} installed row(s) no longer listed marked missing`);
+  } else if (sweep !== 'not_requested') {
+    console.warn(`[PATCHES] Agent ${agentId} complete installed report: installed sweep not run (${sweep})`);
+  }
 
   writeAuditEvent(c, {
-    orgId: agent?.orgId ?? device.orgId,
+    orgId: agent.orgId,
     actorType: 'agent',
-    actorId: agent?.agentId ?? agentId,
+    actorId: agent.agentId,
     action: 'agent.patches.installed.submit',
     resourceType: 'device',
-    resourceId: device.id,
+    resourceId: deviceId,
     details: {
       installedCount,
       rejectedCount: installed.rejected,
       rejectedReasons: installed.reasons,
-      deferredCount: allowance.deferred,
-      ignoredLinuxPackageCount: installed.admitted.length - installedCount - allowance.deferred,
+      deferredCount: deferred,
+      ignoredLinuxPackageCount: installed.admitted.length - installedCount - deferred,
+      full: data.full ?? false,
+      coveredSources: data.coveredSources ?? null,
+      installedSweep: sweep,
+      sweptMissingCount: swept,
     },
   });
 
   return c.json({
     success: true,
     installed: installedCount,
-    ignored: installed.admitted.length - installedCount - allowance.deferred,
+    ignored: installed.admitted.length - installedCount - deferred,
     rejected: installed.rejected,
-    deferred: allowance.deferred,
+    deferred,
+    missing: swept,
   });
 });
 
 patchesRoutes.put('/:id/patches', zValidator('json', submitPatchesSchema), async (c) => {
   const agentId = c.req.param('id');
   const data = c.req.valid('json');
-  const agent = c.get('agent') as { orgId?: string; agentId?: string } | undefined;
+  const agent = c.get('agent');
   const submittedInstalledCount = data.installed?.length || 0;
   console.log(`[PATCHES] Agent ${agentId} submitting ${data.patches.length} pending, ${submittedInstalledCount} installed`);
-
-  const device = await getDeviceForPatchIngest(agentId);
-  if (!device) {
-    return c.json({ error: 'Device not found' }, 404);
-  }
 
   const pending = admitPatchBatch(data.patches);
   const installed = admitPatchBatch(data.installed ?? []);
   logRejections(agentId, 'combined scan', pending);
   logRejections(agentId, 'combined scan (installed)', installed);
   const rejectedCount = pending.rejected + installed.rejected;
-  const allowance = new NewCatalogRowAllowance(device.id);
-  let installedDeferred = 0;
+  const orderedPending = sortByCatalogKey(pending.admitted);
+  const orderedInstalled = installedRecords(installed.admitted);
+  // One allowance for both lists, the pending keys first.
+  const keys = [...orderedPending, ...orderedInstalled].map(catalogKeyOf);
+  const stored = await storePatchReport(agent, agentId, keys, async (device, loadPlan) => {
+    const counts = await db.transaction(async (tx) => {
+      // Gated on BOTH admissions, unlike the pending-only route: this sweep is
+      // markAllDevicePatchesMissing, which flips *installed* rows to 'missing'
+      // too, on the assumption that both lists below fully restate the device.
+      // A refused installed row is never re-upserted, so sweeping on a partial
+      // installed list would strand a genuinely-installed patch at 'missing'.
+      if (sweepIsSafe(pending) && sweepIsSafe(installed)) {
+        await markAllDevicePatchesMissing(tx, device.id);
+      } else {
+        console.warn(`[PATCHES] Agent ${agentId} combined scan had refused rows — skipping tombstone sweep this cycle`);
+      }
+      // Each batch writes catalog rows in key order, but the two batches run one
+      // after the other, so the order is not global across this request. Current
+      // agents send the two lists as separate requests (/pending, /installed).
+      const plan = await loadPlan(tx);
+      const pendingCounts = await upsertPendingPatches(tx, device, orderedPending, plan);
+      const installedCounts = await upsertInstalledPatches(tx, device, orderedInstalled, plan);
+      return { pending: pendingCounts, installed: installedCounts };
+    });
 
-  let pendingCount = 0;
-  let installedCount = 0;
-  await db.transaction(async (tx) => {
-    // Gated on BOTH admissions, unlike the pending-only route: this sweep is
-    // markAllDevicePatchesMissing, which flips *installed* rows to 'missing'
-    // too, on the assumption that both lists below fully restate the device.
-    // A refused installed row is never re-upserted, so sweeping on a partial
-    // installed list would strand a genuinely-installed patch at 'missing'.
-    if (sweepIsSafe(pending) && sweepIsSafe(installed)) {
-      await markAllDevicePatchesMissing(tx, device.id);
-    } else {
-      console.warn(`[PATCHES] Agent ${agentId} combined scan had refused rows — skipping tombstone sweep this cycle`);
-    }
-    // Each batch writes catalog rows in key order, but the two batches run one
-    // after the other, so the order is not global across this request. Current
-    // agents send the two lists as separate requests (/pending, /installed).
-    pendingCount = await upsertPendingPatches(tx, device, pending.admitted, allowance);
-    const pendingDeferred = allowance.deferred;
-    installedCount = await upsertInstalledPatches(tx, device, installed.admitted, allowance);
-    installedDeferred = allowance.deferred - pendingDeferred;
+    // Prune stale tombstones after the scan's savepoint, in the same context,
+    // so it sees the rows the scan just wrote.
+    await pruneStaleTombstones(db, device.id, device.orgId);
+    return { deviceId: device.id, ...counts };
   });
-  logDeferred(agentId, allowance);
-
-  // Prune stale tombstones after the scan commits. Outside the txn on purpose:
-  // it reads the just-committed state, and a crash before it runs is harmless
-  // (the next scan prunes). Runs in the same request DB context as the ingest.
-  await pruneStaleTombstones(db, device.id, device.orgId);
+  if (!stored) {
+    return c.json({ error: 'Device not found' }, 404);
+  }
+  const { deviceId, pending: { processed: pendingCount }, installed: { processed: installedCount, deferred: installedDeferred } } = stored;
+  const deferred = stored.pending.deferred + installedDeferred;
+  logDeferred(agentId, deferred);
 
   writeAuditEvent(c, {
-    orgId: agent?.orgId ?? device.orgId,
+    orgId: agent.orgId,
     actorType: 'agent',
-    actorId: agent?.agentId ?? agentId,
+    actorId: agent.agentId,
     action: 'agent.patches.submit',
     resourceType: 'device',
-    resourceId: device.id,
+    resourceId: deviceId,
     details: {
       pendingCount,
       installedCount,
       rejectedCount,
       rejectedReasons: mergeRejectionReasons(pending.reasons, installed.reasons),
-      deferredCount: allowance.deferred,
+      deferredCount: deferred,
       ignoredLinuxPackageCount: installed.admitted.length - installedCount - installedDeferred,
     },
   });
@@ -920,6 +1099,6 @@ patchesRoutes.put('/:id/patches', zValidator('json', submitPatchesSchema), async
     installed: installedCount,
     ignored: installed.admitted.length - installedCount - installedDeferred,
     rejected: rejectedCount,
-    deferred: allowance.deferred,
+    deferred,
   });
 });

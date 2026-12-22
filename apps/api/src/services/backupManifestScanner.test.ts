@@ -153,6 +153,15 @@ describe('scanManifest', () => {
     expect((failure as ManifestScanError).kind).toBe('limit');
   });
 
+  it.each([
+    ['{"extra":', 1],
+    ['{"files":[{"owner":', 3],
+  ] as const)('stops at container 33 in %s', async (prefix, depth) => {
+    const scanner = createManifestScanner({ onEntry: vi.fn() });
+    await scanner.write(prefix + '['.repeat(32 - depth));
+    await expect(scanner.write('[')).rejects.toMatchObject({ kind: 'limit' });
+  });
+
   it('refuses an entry nested too deeply as a limit', async () => {
     const depth = 200;
     const failure = await scan(`{"id":"s","files":[${'['.repeat(depth)}${']'.repeat(depth)}]}`).catch((err: unknown) => err);

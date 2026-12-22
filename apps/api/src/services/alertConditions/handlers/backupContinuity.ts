@@ -16,7 +16,8 @@
  * no_successful_backup check, and it is also NOT counted as a "failure" for
  * consecutive_failures; see below).
  */
-import { desc, eq, sql } from 'drizzle-orm';
+import { intentionalSeedStop } from '../../backupSeedOutcome';
+import { and, eq, sql } from 'drizzle-orm';
 import { db } from '../../../db';
 import { backupJobs } from '../../../db/schema';
 import type { ConditionHandler } from '../registry';
@@ -62,7 +63,7 @@ export const backupContinuityHandler: ConditionHandler = {
         completedAt: backupJobs.completedAt,
       })
       .from(backupJobs)
-      .where(eq(backupJobs.deviceId, deviceId))
+      .where(and(eq(backupJobs.deviceId, deviceId), sql`NOT ${intentionalSeedStop()}`))
       .orderBy(sql`COALESCE(${backupJobs.completedAt}, ${backupJobs.startedAt}) DESC`)
       .limit(jobLimit(cond));
 
@@ -72,6 +73,19 @@ export const backupContinuityHandler: ConditionHandler = {
     // never set up to back up in the first place. That's a job for a
     // backup-config presence check, not this monitor.
     if (jobs.length === 0) {
+      // Only deliberate seed stops so far: backups are configured, and none
+      // has succeeded.
+      if (cond.check === 'no_successful_backup') {
+        const [stopped] = await db
+          .select({ id: backupJobs.id })
+          .from(backupJobs)
+          .where(eq(backupJobs.deviceId, deviceId))
+          .orderBy(sql`COALESCE(${backupJobs.completedAt}, ${backupJobs.startedAt}) DESC`)
+          .limit(1);
+        if (stopped) {
+          return { passed: true, description: 'No successful backup found: every backup so far was deferred or stopped' };
+        }
+      }
       return { passed: false, description: 'No backup jobs found for this device (no backup configured)' };
     }
 

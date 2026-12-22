@@ -10,6 +10,9 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Concern, ConcernStatus, WispHomePayload } from '@breeze/shared';
 
+const scrollWithinNearest = vi.hoisted(() => vi.fn(() => true));
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
+
 const h = vi.hoisted(() => ({
   entitlement: { state: 'enabled', failed: false, reload: vi.fn() } as Record<string, unknown>,
   fetchWispHome: vi.fn(),
@@ -504,13 +507,7 @@ describe('WispHomeContent', () => {
   });
 
   describe('hash deep links', () => {
-    const scrolled: Element[] = [];
-    beforeEach(() => {
-      scrolled.length = 0;
-      Element.prototype.scrollIntoView = function scrollIntoView(this: Element) { scrolled.push(this); };
-    });
     afterEach(() => {
-      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
       window.history.replaceState(null, '', window.location.pathname);
     });
 
@@ -519,11 +516,11 @@ describe('WispHomeContent', () => {
       h.fetchWispHome.mockResolvedValue({ kind: 'ready', payload: payload(), wisp });
       render(<WispHomeContent />);
       const thread = await screen.findByTestId('wisp-home-thread');
-      await waitFor(() => expect(scrolled).toContain(thread));
+      await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledWith(thread, { block: 'start' }));
 
       window.history.replaceState(null, '', '#needs-you');
       act(() => { window.dispatchEvent(new HashChangeEvent('hashchange')); });
-      expect(scrolled).toContain(screen.getByTestId('wisp-rail-needs-you'));
+      expect(scrollWithinNearest).toHaveBeenCalledWith(screen.getByTestId('wisp-rail-needs-you'), { block: 'start' });
     });
   });
 });

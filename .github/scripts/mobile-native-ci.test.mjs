@@ -110,6 +110,9 @@ test('native check compiles a secret-free unsigned simulator build from frozen d
   assert.match(build, /-configuration Debug/u);
   assert.match(build, /-sdk iphonesimulator/u);
   assert.match(build, /-destination 'generic\/platform=iOS Simulator'/u);
+  assert.doesNotMatch(build, /-arch\s|(?:EXCLUDED_ARCHS|ARCHS|ONLY_ACTIVE_ARCH)=/u, 'keep the generic simulator architectures');
+  assert.match(build, /-jobs 3\s/u);
+  assert.match(build, /COMPILER_INDEX_STORE_ENABLE=NO\b/u);
   assert.match(build, /CODE_SIGNING_ALLOWED=NO/u);
   assert.match(build, /SENTRY_DISABLE_AUTO_UPLOAD: 'true'/u);
   assert.match(build, /set -o pipefail/u, 'tee must not hide compilation errors');

@@ -209,7 +209,8 @@ describe('manage_software_inventory:approve', () => {
     expect(out.body.success, out.raw).toBe(true);
     const [policy] = await defaultAllowlist(f.orgA);
     expect(policy).toMatchObject({ id: out.body.policyId, orgId: f.orgA, mode: 'allowlist', enforceMode: false, createdBy: f.userId });
-    expect((policy!.rules as { software: unknown[] }).software).toEqual([{ name: 'Firefox', vendor: 'Mozilla' }]);
+    // #7947: an approved title is permitted, not required.
+    expect((policy!.rules as { software: unknown[] }).software).toEqual([{ name: 'Firefox', vendor: 'Mozilla', permittedOnly: true }]);
     const [config] = await configPolicyNamed(f.orgA, 'Default Allowlist Config');
     expect(config).toMatchObject({ createdBy: f.userId, status: 'active' });
     const [assignment] = await getTestDb().select().from(configPolicyAssignments).where(eq(configPolicyAssignments.configPolicyId, config!.id));

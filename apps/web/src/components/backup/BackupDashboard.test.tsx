@@ -519,6 +519,22 @@ describe('BackupDashboard usage history chart', () => {
     expect(screen.getByText('50%')).toBeTruthy();
   });
 
+  it.each([
+    [undefined, null],
+    ['checking', 'Checking files'],
+    ['publishing', 'Publishing backup'],
+  ])('shows recent job activity when reported (%s)', async (phase, label) => {
+    fetchWithAuthMock.mockImplementation(async input => makeJsonResponse({ data: String(input) === '/backup/dashboard'
+      ? { recentJobs: [{ id: 'run', status: 'running', phase }] }
+      : { points: [] } }));
+    render(<BackupDashboard />);
+    if (label) expect(await screen.findByText(label)).toBeVisible();
+    else {
+      expect(await screen.findByText('Running')).toBeVisible();
+      expect(screen.queryByText('Uploading')).toBeNull();
+    }
+  });
+
   it('renders a partial recent job as a distinct warning state', async () => {
     fetchWithAuthMock.mockImplementation(async (input) => {
       const url = String(input);
@@ -671,8 +687,8 @@ describe('BackupDashboard usage history chart', () => {
             stats: [],
             // The key the API actually sends (GET /backup/dashboard → latestJobs).
             latestJobs: [
-              { id: 'job-bad', device: 'edge-05', config: 'Primary S3', status: 'failed', started: '5m ago', duration: '3m', size: '85 B', errorLog: 'Agent not connected', failureCategory: 'device_offline' },
-              { id: 'job-ok', device: 'edge-06', config: 'Primary S3', status: 'completed', started: '6m ago', duration: '3m', size: '85 B', errorLog: null, failureCategory: null },
+              { id: 'job-bad', device: 'edge-05', config: 'Primary S3', status: 'failed', started: '5m ago', duration: '3m', size: '85 B', errorLog: 'Agent not connected', errorDetail: 'Job detail', failureCategory: 'device_offline' },
+              { id: 'job-ok', device: 'edge-06', config: 'Primary S3', status: 'completed', started: '6m ago', duration: '3m', size: '85 B', errorLog: null, warning: 'Check the file list', failureCategory: null },
             ],
             storageProviders: [],
             attentionItems: [],
@@ -690,6 +706,8 @@ describe('BackupDashboard usage history chart', () => {
     render(<BackupDashboard />);
 
     await screen.findByText('edge-06');
+    expect(screen.getByText('Job detail').closest('details')).toBeTruthy();
+    expect(screen.getByText('Check the file list').parentElement?.className).toContain('text-warning');
     const badges = screen.getAllByTestId('backup-failure-category');
     expect(badges).toHaveLength(1);
     expect(badges[0]?.getAttribute('data-category')).toBe('device_offline');

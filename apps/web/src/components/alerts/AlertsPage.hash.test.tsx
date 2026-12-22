@@ -14,7 +14,10 @@ vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 const navigateTo = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/navigation', () => ({ navigateTo }));
 vi.mock('../filters/DeviceFilterBar', () => ({ DeviceFilterBar: () => null }));
-vi.mock('@/lib/orgSwitch', () => ({ applyOrgSwitch: vi.fn(() => Promise.resolve()) }));
+vi.mock('@/lib/orgSwitch', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/orgSwitch')>()),
+  applyOrgSwitch: vi.fn(() => Promise.resolve()),
+}));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: Record<string, unknown>) => unknown) =>
     selector({
@@ -81,6 +84,7 @@ describe('alerts hash codec', () => {
       status: ['active'],
       severity: ['critical', 'high'],
       hideAiNoise: false,
+      site: null,
     });
   });
 
@@ -89,6 +93,7 @@ describe('alerts hash codec', () => {
       status: [],
       severity: ['critical'],
       hideAiNoise: false,
+      site: null,
     });
   });
 

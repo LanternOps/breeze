@@ -1,4 +1,77 @@
 {
+  "seedJobs": {
+    "checkpointed": "Punto di controllo caricato",
+    "uploading": "Caricamento in corso",
+    "seed_snapshot_dropped": "Il punto di controllo è stato scartato.",
+    "seed_not_due": "Non è ancora il momento di continuare il primo backup.",
+    "seed_window_closed": "La finestra di backup è terminata.",
+    "helper_downgraded": "La versione installata del programma di backup non supporta il backup iniziale in più fasi.",
+    "seed_result_missing": "Il programma di backup non ha restituito un rapporto completo sul backup iniziale.",
+    "seed_result_mismatch": "Il risultato del backup iniziale non corrisponde a questa attività.",
+    "base_unavailable": "Il backup precedente non è disponibile.",
+    "seed_empty_slice": "Nessun progresso durante questa esecuzione.",
+    "deferred_for_update": "Il backup iniziale è stato rinviato per un aggiornamento.",
+    "deferred_for_reboot": "Il backup iniziale è stato rinviato per un riavvio.",
+    "otherStarted": "Gli altri backup sono iniziati.",
+    "seed_checkpoint_mismatch": "Il punto di controllo caricato non corrisponde a questo backup.",
+    "seed_epoch_conflict": "Lo stato di avanzamento del backup iniziale è cambiato prima della conferma del punto di controllo.",
+    "seeding_disabled": "Il backup iniziale in più fasi è disattivato."
+  },
+  "seedRestore": {
+    "completeRequired": "Per il ripristino bare metal o di una macchina virtuale è necessario un backup completo.",
+    "partial": "Backup incompleto",
+    "selective": "Puoi ripristinare solo i file elencati. Seleziona i file che ti servono. Per il ripristino bare metal o di una macchina virtuale è necessario un backup completo.",
+    "folders": "Cartelle non ancora incluse nel backup",
+    "loading": "Caricamento delle cartelle…",
+    "error": "Impossibile caricare le cartelle.",
+    "empty": "Nessuna cartella in elenco.",
+    "notReady": "Questo punto di controllo non è ancora pronto per il ripristino. Breeze deve prima confermarlo e completare l’elenco dei file."
+  },
+  "seedSeries": {
+    "title": "Backup iniziale",
+    "waiting_for_previous_writer": "In attesa della fine della sessione di backup precedente",
+    "preparing": "Download dell’elenco dei file del backup precedente",
+    "checking": "Verifica dei file",
+    "publishing": "Pubblicazione del backup",
+    "recalculating": "{{size}} salvati (ricalcolo in corso)",
+    "waitRemaining": "mancano al massimo {{minutes}} min",
+    "inventorying": "Inventario dei file in corso",
+    "seeding": "Backup dei file in corso",
+    "reconciling": "Verifica delle modifiche",
+    "coverage": "Salvato il {{percent}}% di {{total}}",
+    "bytes": "Dati salvati: {{size}}",
+    "files": "File salvati: {{files}}",
+    "last": "Ultimo punto di controllo: {{time}}",
+    "next": "Prossima esecuzione possibile a partire da {{time}}",
+    "live": "Una o più cartelle sono state lette direttamente dal sistema in uso. I file potrebbero essere cambiati durante il backup.",
+    "restarted": "Il backup iniziale è ripartito dopo una modifica dei criteri. Dati salvati in precedenza: {{size}}.",
+    "paused": "Backup iniziale in pausa",
+    "disabled": "Il backup iniziale in più fasi è disattivato.",
+    "waiting": "In attesa della prossima finestra di backup",
+    "unsupported": "La destinazione non supporta il backup iniziale in più fasi.",
+    "stalled": "Il backup iniziale è bloccato.",
+    "no_promotion_72h": "Il backup iniziale è bloccato. Nessun nuovo punto di controllo in 72 ore disponibili per il backup.",
+    "not_converging": "Il backup iniziale è bloccato. La quantità di dati rimanenti non è diminuita in tre esecuzioni.",
+    "pause": "Metti in pausa il backup iniziale",
+    "resume": "Riprendi il backup iniziale",
+    "resumed": "Backup iniziale ripreso",
+    "warning": "Backup iniziale in pausa, ma Breeze non è riuscito a interrompere l’esecuzione in corso.",
+    "mfa": "Accedi di nuovo con l’autenticazione a due fattori per modificare il backup iniziale.",
+    "failed": "Impossibile modificare il backup iniziale.",
+    "conflict": "Lo stato del backup iniziale è cambiato. Aggiorna la pagina e riprova.",
+    "outstanding": "File che non è stato possibile salvare",
+    "loading": "Caricamento dell’elenco dei file non inclusi nel backup…",
+    "empty": "Nessun file è stato escluso dal backup.",
+    "error": "Impossibile caricare l’elenco dei file non inclusi nel backup.",
+    "limited": "Troppe richieste. Riprova tra qualche minuto.",
+    "segmented": "Non è ancora possibile visualizzare l’elenco dei file perché è suddiviso in più parti.",
+    "truncated": "Sono visualizzati i primi 100 file non inclusi nel backup.",
+    "too_large_for_session": "Troppo grande per una sola sessione",
+    "unreadable": "Impossibile leggere il file",
+    "set_aside_after_crashes": "Saltato dopo più arresti anomali",
+    "incomplete": "Questo elenco potrebbe essere incompleto.",
+    "loaded": "Elenco dei file caricato."
+  },
   "backupDashboard": {
     "loading": "Caricamento...",
     "loadingBackupOverview": "Caricamento panoramica backup...",
@@ -36,6 +109,19 @@
     "noBackupJobsMatchYourFilters": "Nessun processo di backup corrisponde ai filtri.",
     "cancel": "Annulla",
     "stop": "Arresta",
+    "failedToCancelJob": "Impossibile annullare il processo",
+    "notStoppable": "Solo i processi in coda e in esecuzione possono essere interrotti",
+    "viewDetails": "Mostra dettagli",
+    "stopManyTitle": "Interrompere {{count}} processi di backup?",
+    "stopManyMessage": "{{count}} processi di backup in coda o in esecuzione verranno interrotti. I processi già terminati restano invariati.",
+    "jobDetailsTitle": "Processo di backup su {{device}}",
+    "bulkCode": {
+      "notFound": "Processo non trovato",
+      "siteDenied": "Nessun accesso al sito del dispositivo",
+      "notCancelable": "Già terminato",
+      "stopSignalNotSent": "Interruzione non inviata al dispositivo",
+      "stopSignalNotSentCount": "{{count}} interrotti senza raggiungere il dispositivo, che potrebbe ancora caricare dati"
+    },
     "stalled": "Bloccato",
     "stalledTooltip": "Nessun dato ricevuto da {{minutes}} min",
     "filesProgress": "{{done}} / {{total}} file",
@@ -233,6 +319,8 @@
     "standard": "Standard",
     "restorePointCount_one": "{{count}} punto di ripristino",
     "restorePointCount_other": "{{count}} punti di ripristino",
+    "filesScanned": "File analizzati: {{files}}",
+    "filesChecked": "File controllati: {{files}}",
     "activePhase": {
       "waiting_for_device": "Inviato al dispositivo, in attesa dell'avvio",
       "queued_on_device": "In attesa che termini un altro backup su questo dispositivo",
@@ -603,6 +691,10 @@
     "cancelRestoreFailed": "Impossibile annullare il ripristino."
   },
   "sLAConfigDialog": {
+    "seedGrace": "Periodo di tolleranza per il backup iniziale (giorni)",
+    "seedGraceError": "Inserisci un numero intero da 1 a 365.",
+    "seedGraceHelp": "Durante il primo backup, le notifiche possono subire ritardi. Gli obiettivi non raggiunti vengono comunque conteggiati.",
+    "saveFailed": "Impossibile salvare la configurazione SLA.",
     "name": "Nome",
     "eGCriticalServersSla": "es. SLA server critici",
     "rpoTargetMinutes": "Obiettivo RPO (minuti)",
@@ -620,6 +712,11 @@
     "scopeRequired": "Scegli almeno un dispositivo o un gruppo di dispositivi."
   },
   "sLADashboard": {
+    "rpoBreach": "Violazione RPO",
+    "rtoBreach": "Violazione RTO",
+    "missedBackup": "Backup mancato",
+    "seeding": "Backup iniziale (obiettivo del punto di ripristino non raggiunto)",
+    "held": "Notifica in sospeso",
     "loadingSlaData": "Caricamento dati SLA...",
     "compliance": "Conformita",
     "activeBreaches": "Violazioni attive",
@@ -1277,6 +1374,10 @@
       "label": "Problema di archiviazione",
       "hint": "Breeze non è riuscito a scrivere nella destinazione del backup, oppure l’autorizzazione al caricamento è scaduta. Verifica la configurazione dell’archiviazione, le credenziali e lo spazio libero."
     },
+    "device_disk_low": {
+      "label": "Spazio su disco insufficiente sul dispositivo",
+      "hint": "Il dispositivo ha esaurito lo spazio per i file di lavoro del backup. Libera spazio sull’unità indicata nel messaggio. Il backup riprenderà alla prossima esecuzione."
+    },
     "staging_volume_low": {
       "label": "Spazio insufficiente sull’unità di staging",
       "hint": "L’host Hyper-V ha esaurito lo spazio per la copia temporanea che crea di ogni VM prima del caricamento. Libera spazio sul volume indicato nel messaggio o sposta lo staging su un volume con più spazio (vedi la documentazione dei backup Hyper-V)."
@@ -1327,7 +1428,7 @@
       "hint": "La sessione di caricamento è terminata prima della fine dell’esecuzione. L’esecuzione successiva riprende da dove si è fermata questa."
     },
     "helper_stopped": {
-      "hint": "Il processo di backup sul dispositivo è stato interrotto durante l’esecuzione, comunemente perché il dispositivo è andato in stop, si è riavviato o si è spento. Mantienilo attivo e acceso durante la finestra di backup."
+      "hint": "La sessione con il componente di supporto per il backup è terminata in anticipo. Verifica se il dispositivo è entrato in sospensione, si è riavviato o si è spento. Mantienilo acceso e attivo durante la finestra di backup ed esegui nuovamente il backup."
     },
     "agent_restarted": {
       "label": "Interrotto da un riavvio dell’agente",

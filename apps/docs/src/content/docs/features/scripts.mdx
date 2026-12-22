@@ -182,6 +182,7 @@ Each device also has its own history. Open a device from **Devices** and select 
 
 - **Scripts view.** A toggle switches between **Latest per script** (one row per script, showing its most recent run and a run count) and **All runs** (every execution, newest first).
 - **Columns.** Script, Status, Started, Completed and Duration; the latest-per-script view also shows Last run and Last output.
+- **Queued runs show when they expire (v0.133.0).** A run still waiting to reach its device (for example, an offline device) shows **Expires** and a relative time under its status, in both views; hover it for the exact time. A run whose delivery deadline has passed reads **Expired**. The line goes away once the command reaches the device. See [Troubleshooting](#troubleshooting) for the 7-day delivery deadline.
 - **Execution Details.** Click a row to see the run context, start and completion times, duration, exit code, and the full standard output and standard error, each with a copy-to-clipboard button. A run with no output shows **No output**.
 - **Run again.** Open an execution and click **Run again** to rerun that script on this device (see below). After a single-device run, Breeze brings you back to this tab with the new execution highlighted.
 
@@ -405,7 +406,7 @@ Provide exactly one of `deviceIds` or `target`. `targetSessionId` cannot be comb
 
 - Every requested group must exist, belong to an organization you can access and, if you are restricted to specific sites, sit at one of your sites. From v0.132.0, a partner user with access to all organizations may also name their own partner's [partner-wide groups](/features/device-groups/#partner-wide-groups), alone or mixed with organization groups, in one run (see [Partner-wide groups](#partner-wide-groups-in-a-script-run)). If any group fails these checks, nothing runs and the request names the groups in a `groupIds` array:
   - `404` `GROUP_NOT_FOUND`: a group does not exist or is not accessible to you, including another partner's group. The message is the same in every case.
-  - `403` `PARTNER_GROUP_TARGET_UNSUPPORTED` (unreleased): a partner user without access to all organizations named their own partner's partner-wide group.
+  - `403` `PARTNER_GROUP_TARGET_UNSUPPORTED` (v0.132.0+): a partner user without access to all organizations named their own partner's partner-wide group.
   - `400` `PARTNER_GROUP_TARGET_UNSUPPORTED`: an organization user, or system scope, named a partner-wide group.
 
   The run is never silently reduced to the groups that did resolve.

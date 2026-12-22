@@ -2016,6 +2016,7 @@ export function writeAuthAudit(
   c: RequestLike,
   opts: {
     orgId?: string;
+    partnerId?: string;
     action: string;
     result: AuditResult;
     reason?: string;
@@ -2027,6 +2028,7 @@ export function writeAuthAudit(
 ): void {
   createAuditLogAsync({
     orgId: opts.orgId,
+    partnerId: opts.partnerId,
     actorType: opts.userId ? 'user' : 'system',
     actorId: opts.userId ?? ANONYMOUS_ACTOR_ID,
     actorEmail: opts.email,

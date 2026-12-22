@@ -50,10 +50,16 @@ import { computeBackupVerifyBudgetSeconds } from '../../services/backupVerifyBud
 const DAY_MS = 24 * 60 * 60 * 1000;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-export { BACKUP_HIGH_READINESS_THRESHOLD, BACKUP_LOW_READINESS_THRESHOLD } from './constants';
-export const BACKUP_READINESS_RECOVERY_THRESHOLD = 75;
-export const BACKUP_RECENT_COVERAGE_DAYS = 30;
-export const BACKUP_MAX_RECENT_VERIFICATIONS = 12;
+export {
+  BACKUP_HIGH_READINESS_THRESHOLD,
+  BACKUP_LOW_READINESS_THRESHOLD,
+  BACKUP_MAX_RECENT_VERIFICATIONS,
+  BACKUP_READINESS_RECOVERY_THRESHOLD,
+  BACKUP_RECENT_COVERAGE_DAYS,
+} from './constants';
+
+// Retention can remove the snapshot between candidate selection and dispatch.
+export class BackupVerificationSnapshotUnavailable extends Error {}
 
 export class BackupVerificationDispatchError extends Error {
   statusCode: number;
@@ -300,6 +306,7 @@ export function toVerificationListItem(row: BackupVerification): BackupVerificat
   }
   return {
     ...row,
+    ...(row.status === 'running' ? { filesChecked: row.filesChecked ?? row.filesVerified, filesVerified: 0 } : {}),
     details: Object.keys(details).length > 0 ? details : null,
   };
 }
@@ -692,7 +699,7 @@ async function runBackupVerificationInternal(
   }
 
   if (scheduledSubject && !snapshot) {
-    throw new Error('Scheduled verification requires a current internal snapshot');
+    throw new BackupVerificationSnapshotUnavailable('Scheduled verification requires a current internal snapshot');
   }
 
   if (input.verificationType === 'test_restore' && !snapshot) {

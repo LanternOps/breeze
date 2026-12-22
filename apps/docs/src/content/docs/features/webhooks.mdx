@@ -146,6 +146,15 @@ Webhooks subscribe to events emitted by the Breeze event bus. Pass one or more e
 | `patch.failed` | A patch installation failed |
 | `patch.rollback` | A patch has been rolled back |
 
+### Backup Seeding Events
+
+Each event has a stable ID for the series and event type. The payload identifies the selection by `seriesId`, `deviceId` and `configId`.
+
+| Event | Description |
+|-------|-------------|
+| `backup.seed_stalled` | Seeding stopped after 72 hours of open backup windows without a promoted snapshot (`reason` is `no_promotion_72h`) or three consecutive reconciliation slices without a smaller remainder (`not_converging`). |
+| `backup.seed_overdue` | The series is still open after the device's SLA grace period. The shortest applicable grace applies, or 30 days if no active SLA targets the device. |
+
 ### Ticket Events
 
 Ticket events are published from the ticketing transactional outbox with **id-only payloads**: identifiers, enum labels and field *names*, never a subject, description, resolution note or comment body. Read the full record through the API (staff JWT, or the Partner API `tickets:read` feed) when you need it. Rely only on the fields listed below: a payload can also carry other internal identifiers, which are not part of this contract.

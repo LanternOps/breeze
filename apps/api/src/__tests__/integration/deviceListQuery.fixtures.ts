@@ -18,7 +18,7 @@ import {
   createUser,
   grantRolePermissions,
 } from './db-utils';
-import { devices, discoveredAssets, manualAssets, organizationUsers } from '../../db/schema';
+import { devices, discoveredAssets, manualAssets, organizationUsers, users } from '../../db/schema';
 import { createAccessToken } from '../../services/jwt';
 import { deviceRoutes } from '../../routes/devices';
 
@@ -34,7 +34,7 @@ export interface Caller {
 export const app = new Hono().route('/devices', deviceRoutes);
 
 async function tokenFor(opts: {
-  userId: string; email: string; roleId: string; scope: 'partner' | 'organization'; partnerId: string; orgId: string | null;
+  userId: string; email: string; roleId: string; scope: 'system' | 'partner' | 'organization'; partnerId: string | null; orgId: string | null;
 }): Promise<string> {
   return createAccessToken({
     sub: opts.userId,
@@ -79,6 +79,15 @@ export async function orgCaller(partnerId: string, orgId: string, siteIds?: stri
     await getTestDb().update(organizationUsers).set({ siteIds }).where(eq(organizationUsers.userId, user.id));
   }
   return caller(await tokenFor({ userId: user.id, email: user.email, roleId: role.id, scope: 'organization', partnerId, orgId }));
+}
+
+/** A platform admin on a system-scope token; `homePartnerId` only satisfies `users.partner_id`. */
+export async function systemCaller(homePartnerId: string): Promise<Caller> {
+  const user = await createUser({ partnerId: homePartnerId, email: `list-system-${randomUUID()}@example.com` });
+  await getTestDb().update(users).set({ isPlatformAdmin: true }).where(eq(users.id, user.id));
+  const role = await createRole({ scope: 'system' });
+  await grantRolePermissions(role.id, [{ resource: '*', action: '*' }]);
+  return caller(await tokenFor({ userId: user.id, email: user.email, roleId: role.id, scope: 'system', partnerId: null, orgId: null }));
 }
 
 export async function insertDevices(rows: Array<Partial<DeviceRow> & Pick<DeviceRow, 'orgId' | 'siteId'>>): Promise<string[]> {

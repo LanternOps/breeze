@@ -42,3 +42,14 @@ export function replyToastsFor(arrivals: Arrival[], ctx: {
   }
   return toasts;
 }
+
+// New unread reply rows per ticket. The list's badge counts a ticket's unread
+// reply rows (the API's `unreadReplies`), so each row here adds one to it.
+export function replyArrivalCounts(arrivals: Arrival[]) {
+  const counts: Record<string, number> = {};
+  for (const row of arrivals) {
+    if (row.read || !row.ticketId || !replyHref(row)) continue;
+    counts[row.ticketId] = (counts[row.ticketId] ?? 0) + 1;
+  }
+  return counts;
+}

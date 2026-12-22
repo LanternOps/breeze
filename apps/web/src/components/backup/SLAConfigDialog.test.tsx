@@ -41,6 +41,13 @@ describe('SLAConfigDialog API contract', () => {
 
   it('creates with the API field names', async () => {
     render(<SLAConfigDialog config={null} onClose={vi.fn()} />);
+    const grace = screen.getByTestId('sla-seed-grace');
+    expect(grace).toHaveValue(30);
+    expect(grace).not.toHaveAttribute('readonly');
+    fireEvent.change(grace, { target: { value: '1' } });
+    expect(grace).toHaveAttribute('min', '1');
+    expect(grace).toHaveAttribute('max', '365');
+    expect(grace).toHaveAccessibleDescription(/Missed targets still count/);
     fireEvent.change(screen.getByLabelText(/^Name/i), { target: { value: 'Gold' } });
     fireEvent.click(await screen.findByLabelText(/h1/));
     const create = screen.getByRole('button', { name: /^create$/i });
@@ -49,6 +56,7 @@ describe('SLAConfigDialog API contract', () => {
     await waitFor(() => expect(lastWrite()).toBeDefined());
     const w = lastWrite()!;
     expect(w.method).toBe('POST');
+    expect(w.body.seedOverdueGraceDays).toBe(1);
     expect(w.body.targetDevices).toEqual(['11111111-1111-4111-8111-111111111111']);
     expect(w.body).toMatchObject({ name: 'Gold', rpoTargetMinutes: 60, rtoTargetMinutes: 120, isActive: true, alertOnBreach: true });
     expect(w.body).not.toHaveProperty('rpoMinutes');
@@ -60,11 +68,13 @@ describe('SLAConfigDialog API contract', () => {
   it('pre-fills from the API shape and patches with API field names', async () => {
     const config = {
       id: 'c-1', name: 'Silver', rpoTargetMinutes: 30, rtoTargetMinutes: 90,
-      isActive: false, alertOnBreach: false,
+      isActive: false, alertOnBreach: false, seedOverdueGraceDays: 7,
       targetDevices: ['11111111-1111-4111-8111-111111111111'], targetGroups: [],
     };
     render(<SLAConfigDialog config={config} onClose={vi.fn()} />);
     expect(screen.getByDisplayValue('30')).toBeInTheDocument();
+    expect(screen.getByLabelText('Seeding grace period (days)')).toHaveValue(7);
+    fireEvent.change(screen.getByTestId('sla-seed-grace'), { target: { value: '365' } });
     expect(screen.getByDisplayValue('90')).toBeInTheDocument();
     const update = screen.getByRole('button', { name: /^update$/i });
     await waitFor(() => expect(update).toBeEnabled());
@@ -72,11 +82,45 @@ describe('SLAConfigDialog API contract', () => {
     await waitFor(() => expect(lastWrite()).toBeDefined());
     const w = lastWrite()!;
     expect(w.method).toBe('PATCH');
+    expect(w.body.seedOverdueGraceDays).toBe(365);
     expect(w.url).toBe('/backup/sla/configs/c-1');
     expect(w.body).toMatchObject({
       rpoTargetMinutes: 30, rtoTargetMinutes: 90, isActive: false, alertOnBreach: false,
-      targetDevices: ['11111111-1111-4111-8111-111111111111'], targetGroups: [],
     });
+    expect(w.body).not.toHaveProperty('targetDevices');
+  });
+
+  it.each(['', '0', '1.5', '366'])('blocks invalid grace "%s" until corrected', async (value) => {
+    render(<SLAConfigDialog config={null} onClose={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText(/^Name/i), { target: { value: 'Gold' } });
+    fireEvent.click(await screen.findByLabelText(/h1/));
+    const create = screen.getByRole('button', { name: /^create$/i });
+    await waitFor(() => expect(create).toBeEnabled());
+    const grace = screen.getByTestId('sla-seed-grace');
+    fireEvent.change(grace, { target: { value } });
+    expect(grace).toHaveAccessibleDescription(/whole number.*1.*365/);
+    expect(screen.getByTestId('sla-seed-grace-error')).toHaveAttribute('role', 'alert');
+    expect(create).toBeDisabled();
+    fireEvent.click(create);
+    // Submitting the form directly bypasses the disabled button and native validation.
+    fireEvent.submit(screen.getByTestId('sla-config-form'));
+    expect(lastWrite()).toBeUndefined();
+    fireEvent.change(grace, { target: { value: '30' } });
+    expect(create).toBeEnabled();
+    expect(screen.queryByTestId('sla-seed-grace-error')).toBeNull();
+  });
+
+  it('keeps the dialog open for a failed save even with HTTP 200', async () => {
+    const onClose = vi.fn();
+    render(<SLAConfigDialog config={null} onClose={onClose} />);
+    fireEvent.change(screen.getByLabelText(/^Name/i), { target: { value: 'Gold' } });
+    fireEvent.click(await screen.findByLabelText(/h1/));
+    const create = screen.getByRole('button', { name: /^create$/i });
+    await waitFor(() => expect(create).toBeEnabled());
+    fetchMock.mockResolvedValueOnce(ok({ success: false, error: 'Save refused' }));
+    fireEvent.click(create);
+    expect(await screen.findByText('Save refused')).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('refuses to create with no device or group selected, without calling the API (#12335)', async () => {
@@ -90,15 +134,46 @@ describe('SLAConfigDialog API contract', () => {
     expect(lastWrite()).toBeUndefined();
   });
 
+  it('keeps devices and groups of a mixed scope when only another field changes', async () => {
+    const device = '11111111-1111-4111-8111-111111111111';
+    const config = {
+      id: 'c-2', name: 'Mixed', rpoTargetMinutes: 30, rtoTargetMinutes: 90, isActive: true, alertOnBreach: true,
+      targetDevices: [device], targetGroups: ['g-1'],
+    };
+    render(<SLAConfigDialog config={config} onClose={vi.fn()} />);
+    fireEvent.change(screen.getByTestId('sla-seed-grace'), { target: { value: '14' } });
+    fireEvent.click(screen.getByRole('button', { name: /^update$/i }));
+    await waitFor(() => expect(lastWrite()).toBeDefined());
+    expect(lastWrite()!.body.seedOverdueGraceDays).toBe(14);
+    // Absent means "unchanged" to the API; an empty list would drop the device.
+    expect(lastWrite()!.body).not.toHaveProperty('targetDevices');
+    expect(lastWrite()!.body).not.toHaveProperty('targetGroups');
+  });
+
+  it('sends the scope once it changes', async () => {
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => Promise.resolve(ok(
+      init?.method === 'PATCH' ? { data: {} } : { data: [{ id: 'g-1', name: 'Servers' }, { id: 'g-2', name: 'Laptops' }] })));
+    const config = {
+      id: 'c-3', name: 'Groups', rpoTargetMinutes: 30, rtoTargetMinutes: 90, isActive: true, alertOnBreach: true,
+      targetDevices: [], targetGroups: ['g-1'],
+    };
+    render(<SLAConfigDialog config={config} onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByLabelText(/Laptops/));
+    fireEvent.click(screen.getByRole('button', { name: /^update$/i }));
+    await waitFor(() => expect(lastWrite()).toBeDefined());
+    expect(lastWrite()!.body).toMatchObject({ targetDevices: [], targetGroups: ['g-1', 'g-2'] });
+  });
+
   it('lets a legacy empty-scope row be retuned without sending targets, but refuses clearing a real scope', async () => {
     const legacy = { id: 'c-9', name: 'Old', rpoTargetMinutes: 30, rtoTargetMinutes: 90, isActive: true, alertOnBreach: true, targetDevices: [], targetGroups: [] };
     const { unmount } = render(<SLAConfigDialog config={legacy} onClose={vi.fn()} />);
-    fireEvent.change(screen.getByDisplayValue('30'), { target: { value: '45' } });
+    expect(screen.getByTestId('sla-seed-grace')).toHaveValue(30);
+    fireEvent.change(screen.getByLabelText(/RPO Target/), { target: { value: '45' } });
     const update = screen.getByRole('button', { name: /^update$/i });
     await waitFor(() => expect(update).toBeEnabled());
     fireEvent.click(update);
     await waitFor(() => expect(lastWrite()).toBeDefined());
-    expect(lastWrite()!.body).toMatchObject({ rpoTargetMinutes: 45 });
+    expect(lastWrite()!.body).toMatchObject({ rpoTargetMinutes: 45, seedOverdueGraceDays: 30 });
     expect(lastWrite()!.body).not.toHaveProperty('targetDevices');
     expect(lastWrite()!.body).not.toHaveProperty('targetGroups');
     unmount();

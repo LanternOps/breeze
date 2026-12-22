@@ -28,6 +28,7 @@ import VMRestoreConfirmStep from './VMRestoreConfirmStep';
 import FeatureGate from '../shared/FeatureGate';
 import MaturityBadge from '../shared/MaturityBadge';
 import { useFeatureAvailable } from '../../lib/featureMaturity';
+import { isIncomplete } from './snapshotCoverage';
 import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
@@ -43,6 +44,7 @@ import '../../lib/i18n';
 // ── Types ──────────────────────────────────────────────────────────
 
 type Snapshot = {
+  coverageKind?: string | null;
   id: string;
   label: string;
   /** Backed-up device's display name / hostname, from GET /backup/snapshots. */
@@ -170,6 +172,10 @@ function friendlyRestoreError(t: TFunction, code: string, body: unknown): string
     ? details.reasons.filter((r): r is string => typeof r === 'string' && r.trim() !== '').map((r) => r.trim())
     : [];
   switch (code) {
+    case 'checkpoint_selective_only':
+      return t('backup:seedRestore.completeRequired');
+    case 'checkpoint_not_ready':
+      return [t('backup:seedRestore.notReady'), t('backup:seedRestore.completeRequired')].join(' ');
     case 'snapshot_not_bare_metal_restorable':
       return reasons.length > 0
         ? t('vMRestoreWizard.rebuildErrorNotRestorableReasons', { reasons: reasons.join('; ') })
@@ -586,6 +592,7 @@ export default function VMRestoreWizard() {
                     <button
                       key={snap.id}
                       type="button"
+                      disabled={isIncomplete(snap)}
                       onClick={() => selectSnapshot(snap)}
                       className={cn(
                         'rounded-lg border p-4 text-left',
@@ -598,6 +605,12 @@ export default function VMRestoreWizard() {
                         {snap.label}
                         <SnapshotIntegrityBadge status={snap.integrityStatus} />
                       </div>
+                      {isIncomplete(snap) && (
+                        <div className="mt-1 text-xs text-warning-ink" data-testid="vm-incomplete-backup">
+                          <strong>{t('seedRestore.partial')}</strong>
+                          <p>{t('seedRestore.completeRequired')}</p>
+                        </div>
+                      )}
                       {snap.deviceName ? (
                         <div className="mt-1 text-xs text-muted-foreground">{snap.deviceName}</div>
                       ) : null}

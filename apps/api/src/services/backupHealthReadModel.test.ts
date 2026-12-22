@@ -70,6 +70,7 @@ vi.mock('../db', () => ({ db: { select: (...a: unknown[]) => selectMock(...(a as
 vi.mock('../db/schema', () => ({
   devices: { id: 'devices.id', orgId: 'devices.org_id', siteId: 'devices.site_id', hostname: 'devices.hostname', displayName: 'devices.display_name', deviceRole: 'devices.device_role', status: 'devices.status', isEphemeral: 'devices.is_ephemeral' },
   organizations: { id: 'organizations.id', name: 'organizations.name' },
+  STALE_BACKUP_REAP_MARKER: '[stale-backup-reaper]',
   backupJobs: { id: 'backup_jobs.id', orgId: 'backup_jobs.org_id', deviceId: 'backup_jobs.device_id', status: 'backup_jobs.status', startedAt: 'backup_jobs.started_at', createdAt: 'backup_jobs.created_at', completedAt: 'backup_jobs.completed_at', totalSize: 'backup_jobs.total_size', errorCount: 'backup_jobs.error_count' },
   RESTORABLE_BACKUP_JOB_STATUSES: ['completed', 'completed_with_errors', 'partial'],
   DEGRADED_BACKUP_JOB_STATUSES: ['completed_with_errors', 'partial'] as const,
@@ -94,7 +95,7 @@ vi.mock('drizzle-orm', () => ({
   ilike: (column: unknown, value: unknown) => ({ op: 'ilike', column, value }),
   sql: Object.assign(
     (strings: TemplateStringsArray, ...values: unknown[]) => ({ op: 'sql', strings, values, as: (alias: string) => ({ op: 'sql', strings, values, alias }) }),
-    { raw: (s: string) => ({ op: 'raw', s }) },
+    { identifier: (name: string) => name, raw: (s: string) => ({ op: 'raw', s }) },
   ),
 }));
 

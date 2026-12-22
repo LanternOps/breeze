@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Rows the relay-state sweep reads back for its tunnel ids, and the rows an
 // end-of-tunnel UPDATE reports as changed. Tests drive both.
@@ -59,6 +59,7 @@ vi.mock('./agentWs', () => ({
 vi.mock('../services/agentCommandRelay', () => ({
   dispatchCommandToAgent: vi.fn(async () => ({ status: 'sent', via: 'local' })),
 }));
+vi.mock('../services/agentStopDelivery', () => ({ deliverAgentStop: vi.fn(() => true) }));
 vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
 vi.mock('../services/remoteAccessPolicy', () => ({
   checkRemoteAccess: vi.fn(async () => ({ allowed: true })),
@@ -78,8 +79,10 @@ vi.mock('../services/rate-limit', () => ({
 }));
 
 import { db } from '../db';
+import { registerLocalAgentSockets, type LocalAgentSockets } from '../services/localAgentSockets';
 import { isAgentConnected, sendCommandToAgent } from './agentWs';
 import { dispatchCommandToAgent } from '../services/agentCommandRelay';
+import { deliverAgentStop } from '../services/agentStopDelivery';
 import { revokeViewerSession } from '../services/viewerTokenRevocation';
 import {
   closeTunnelSession,
@@ -103,6 +106,9 @@ import {
   releaseTunnelRelayState,
   sweepTunnelRelayState,
   takeTunnelEarlyFramesOnAttach,
+  trackOpeningTunnel,
+  endUnattachedTunnelsOnAgentMove,
+  holdsTunnelRelays,
 } from './tunnelRelayState';
 
 let seq = 0;
@@ -653,5 +659,158 @@ describe('a tunnel whose early frames passed a limit', () => {
     expect(getTunnelRelayStats('dev-1').deviceBufferedBytes).toBe(0);
     expect(takeTunnelEarlyFramesOnAttach(id)).toBeNull();
     warn.mockRestore();
+  });
+});
+
+describe('with slots configured, a tunnel no browser has opened yet ends when its agent leaves (#13656 W3b)', () => {
+  /** The connection token of the agent's live socket here, or null. */
+  let socket: string | null;
+  beforeEach(() => {
+    vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+    socket = 's1';
+    registerLocalAgentSockets({
+      hasLiveSocket: (_agentId: string, token?: string) => socket !== null && (token === undefined || token === socket),
+    } as unknown as LocalAgentSockets);
+    h.updateReturning = [{ id: 'row' }];
+  });
+  afterEach(() => { vi.unstubAllEnvs(); });
+  const stop = (id: string) => ['agent-1', { id: `tun-close-${id}`, type: 'tunnel_close', payload: { tunnelId: id } }];
+
+  it('at once: its frames are freed, its row ended, its viewer tokens revoked, and the agent told', async () => {
+    const id = tunnelId();
+    registerTunnelOwnership(id, 'agent-1', 'dev-1');
+    const other = tunnelId();
+    registerTunnelOwnership(other, 'agent-2', 'dev-2');
+    handleTunnelDataFromAgent(id, frame(64));
+    expect(holdsTunnelRelays('agent-1')).toBe(true);
+    endUnattachedTunnelsOnAgentMove('agent-1');
+    expect(getTunnelRelayStats('dev-1').bufferedBytes, 'before anything is awaited').toBe(0);
+    handleTunnelDataFromAgent(id, frame(8));
+    expect(getTunnelRelayStats('dev-1').bufferedBytes, 'nothing more is held').toBe(0);
+    expect(takeTunnelEarlyFramesOnAttach(id), 'a browser that attaches now gets no stream with a gap').toBeNull();
+    endUnattachedTunnelsOnAgentMove('agent-1');
+    await settle();
+    expect(h.updateSets).toEqual([expect.objectContaining({ status: 'disconnected', errorMessage: 'Agent disconnected' })]);
+    expect(revokeViewerSession).toHaveBeenCalledExactlyOnceWith(id);
+    expect(vi.mocked(deliverAgentStop).mock.calls, 'repeated until the agent answers').toEqual([stop(id)]);
+    expect(tunnelCloseCalls()).toEqual([]);
+    expect(isTunnelOwnedByAgent(id, 'agent-1')).toBe(false);
+    expect(holdsTunnelRelays('agent-1')).toBe(false);
+    expect(isTunnelOwnedByAgent(other, 'agent-2')).toBe(true);
+  });
+
+  it('the end of the agent\'s socket alone ends nothing: it may be back, as on main', async () => {
+    const id = tunnelId();
+    registerTunnelOwnership(id, 'agent-1', 'dev-1');
+    handleTunnelDataFromAgent(id, frame(64));
+    noteTunnelAgentDisconnected('agent-1');
+    await settle();
+    noteTunnelAgentReconnected('agent-1');
+    expect(h.updateSets).toEqual([]);
+    expect(takeTunnelEarlyFramesOnAttach(id)).toHaveLength(1);
+  });
+
+  it('one a browser holds is left to its own socket\'s end', async () => {
+    const id = tunnelId();
+    registerTunnelOwnership(id, 'agent-1', 'dev-1');
+    expect(takeTunnelEarlyFramesOnAttach(id)).toEqual([]);
+    endUnattachedTunnelsOnAgentMove('agent-1');
+    await settle();
+    expect(h.updateSets).toEqual([]);
+  });
+
+  it('a row that could not be ended is ended by the next sweep, with the same reason', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const id = tunnelId();
+    registerTunnelOwnership(id, 'agent-1', 'dev-1');
+    h.updateError = new Error('database down');
+    endUnattachedTunnelsOnAgentMove('agent-1');
+    await settle();
+    expect(isTunnelOwnedByAgent(id, 'agent-1')).toBe(true);
+    h.updateError = null;
+    h.updateSets = [];
+    h.statusRows = [{ id, status: 'connecting' }];
+    await sweepTunnelRelayState(Date.now());
+    expect(h.updateSets).toEqual([expect.objectContaining({ errorMessage: 'Agent disconnected' })]);
+    expect(isTunnelOwnedByAgent(id, 'agent-1')).toBe(false);
+  });
+
+  it('a close that every cap refuses to take is kept, and offered again by the next sweep (#14399 item 3)', async () => {
+    const id = tunnelId();
+    registerTunnelOwnership(id, 'agent-1', 'dev-1');
+    vi.mocked(deliverAgentStop).mockReturnValueOnce(false);
+    endUnattachedTunnelsOnAgentMove('agent-1');
+    await settle();
+    expect(vi.mocked(deliverAgentStop).mock.calls).toEqual([stop(id)]);
+    expect(isTunnelOwnedByAgent(id, 'agent-1'), 'not done: the close did not go anywhere').toBe(true);
+    h.statusRows = [{ id, status: 'disconnected' }];
+    await sweepTunnelRelayState(Date.now() + TUNNEL_ATTACH_DEADLINE_MS + 1);
+    expect(vi.mocked(deliverAgentStop).mock.calls).toEqual([stop(id), stop(id)]);
+    expect(isTunnelOwnedByAgent(id, 'agent-1')).toBe(false);
+  });
+
+  it('is held from the moment its open was sent: a move before the agent\'s answer ends it', async () => {
+    const id = tunnelId();
+    trackOpeningTunnel(id, 'agent-1', 'dev-1', 's1');
+    await settle();
+    expect(h.updateSets).toEqual([]);
+    endUnattachedTunnelsOnAgentMove('agent-1');
+    await settle();
+    expect(h.updateSets).toEqual([expect.objectContaining({ status: 'disconnected' })]);
+    expect(vi.mocked(deliverAgentStop).mock.calls).toEqual([stop(id)]);
+  });
+
+  it.each([
+    ['is gone', null, 's1'], ['was replaced by another one on this process', 's2', 's1'], ['was not there', 's1', null],
+  ])('when the socket its open went out on %s before the commit, only that tunnel ends, as soon as it is tracked', async (_name, now, sentOn) => {
+    const open = tunnelId();
+    registerTunnelOwnership(open, 'agent-1', 'dev-1');
+    socket = now;
+    const id = tunnelId();
+    trackOpeningTunnel(id, 'agent-1', 'dev-1', sentOn);
+    await settle();
+    expect(vi.mocked(deliverAgentStop).mock.calls).toEqual([stop(id)]);
+    expect(isTunnelOwnedByAgent(open, 'agent-1')).toBe(true);
+  });
+
+  it('tracking keeps the frames of an agent that answered first', async () => {
+    const id = tunnelId();
+    registerTunnelOwnership(id, 'agent-1', 'dev-1');
+    handleTunnelDataFromAgent(id, frame(64));
+    trackOpeningTunnel(id, 'agent-1', 'dev-1', 's1');
+    expect(getTunnelRelayStats('dev-1').bufferedBytes).toBe(64);
+  });
+
+  it('the agent\'s answer keeps the bytes the device sent before it: the VNC banner reaches the browser', () => {
+    const id = tunnelId();
+    trackOpeningTunnel(id, 'agent-1', 'dev-1', 's1');
+    const banner = new TextEncoder().encode('RFB 003.008\n');
+    handleTunnelDataFromAgent(id, banner);
+    registerTunnelOwnership(id, 'agent-1', 'dev-1');
+    handleTunnelDataFromAgent(id, frame(8));
+    expect(getTunnelRelayStats('dev-1').bufferedBytes).toBe(banner.length + 8);
+    expect(takeTunnelEarlyFramesOnAttach(id)).toEqual([banner, frame(8)]);
+  });
+
+  it('the agent\'s answer does not undo an end that is in flight', async () => {
+    const id = tunnelId();
+    trackOpeningTunnel(id, 'agent-1', 'dev-1', 's1');
+    endUnattachedTunnelsOnAgentMove('agent-1');
+    registerTunnelOwnership(id, 'agent-1', 'dev-1');
+    expect(takeTunnelEarlyFramesOnAttach(id)).toBeNull();
+    await settle();
+    expect(isTunnelOwnedByAgent(id, 'agent-1')).toBe(false);
+    expect(getTunnelRelayStats().tunnels).toBe(0);
+  });
+
+  it('a browser may wait for the agent\'s answer as long as with no slots: the deadline counts from it', async () => {
+    const id = tunnelId();
+    trackOpeningTunnel(id, 'agent-1', 'dev-1', 's1');
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000);
+    registerTunnelOwnership(id, 'agent-1', 'dev-1');
+    h.statusRows = [{ id, status: 'connecting' }];
+    await sweepTunnelRelayState(Date.now() + TUNNEL_ATTACH_DEADLINE_MS - 1);
+    expect(h.updateSets).toEqual([]);
+    now.mockRestore();
   });
 });

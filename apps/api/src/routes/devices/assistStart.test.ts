@@ -36,7 +36,8 @@ const app = new Hono().route('/devices', assistStartRoutes);
 const auth = { scope: 'organization', orgId: 'org', user: { id: 'tech' }, token: { mfa: true },
   principal: { kind: 'user_session' } };
 const device = { id: 'd839cb18-e287-45e8-b93e-bcde4bfe4313', siteId: 'site', orgId: 'org',
-  assistIdentityEnforcedAt: new Date(), assistPrincipalProtocolVersion: 1, agentVersion: '0.132.0' };
+  assistIdentityEnforcedAt: new Date(), assistPrincipalProtocolVersion: 1, agentVersion: '0.132.0',
+  status: 'online', agentTokenSuspendedAt: null };
 const input = { recipientRef: 'opaque', subject: 'Private subject', message: 'Private text',
   clientNonce: '9da20723-60bc-4b02-a6e2-c2c7aaaa23d3' };
 const recipient = { ref: 'opaque', displayName: 'Sam', signedInNow: true, openRequests: [] };
@@ -137,6 +138,36 @@ it.each([
   expect(m.start).not.toHaveBeenCalled();
 });
 
+it.each([
+  ['quarantined', { status: 'quarantined' }],
+  ['decommissioned', { status: 'decommissioned' }],
+  ['token-suspended', { agentTokenSuspendedAt: new Date() }],
+] as const)('answers device_unreachable, not no_recipient, for a %s device', async (_, change) => {
+  m.device.mockResolvedValue({ ...device, ...change });
+  m.list.mockResolvedValue([]);
+  const res = await get();
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({ available: false, reason: 'device_unreachable', recipients: [] });
+  expect(m.list).not.toHaveBeenCalled();
+});
+
+it('keeps an offline device available: the request waits for it', async () => {
+  m.device.mockResolvedValue({ ...device, status: 'offline' });
+  expect(await (await get()).json()).toEqual({ available: true, recipients: [recipient] });
+});
+
+it('reports an old agent before an unreachable device', async () => {
+  m.device.mockResolvedValue({ ...device, status: 'quarantined', agentVersion: '0.131.9' });
+  expect(await (await get()).json()).toEqual({ available: false, reason: 'agent_unsupported', recipients: [] });
+});
+
+it('leaves the unreachable check on POST to the start transaction so a retry still reaches nonce replay', async () => {
+  m.device.mockResolvedValue({ ...device, status: 'quarantined' });
+  m.start.mockResolvedValue({ created: false, ticketId: 'ticket', ticketNumber: 'T-1', requestId: 'r', commentId: 'c' });
+  expect((await post()).status).toBe(200);
+  expect(m.start).toHaveBeenCalledOnce();
+});
+
 it('reports no_recipient only on discovery so a retry still reaches nonce replay', async () => {
   m.list.mockResolvedValue([]);
   const res = await get();
@@ -154,7 +185,7 @@ it('spends a per-user budget before permission and device lookups', async () => 
   expect(m.device).not.toHaveBeenCalled();
 });
 
-it.each(['recipient_changed', 'nonce_conflict'])('maps %s to conflict', async code => {
+it.each(['recipient_changed', 'nonce_conflict', 'device_unreachable'])('maps %s to conflict', async code => {
   m.start.mockResolvedValue({ code });
   const res = await post();
   expect(res.status).toBe(409);

@@ -58,16 +58,28 @@ describe('portal rate-limit store availability', () => {
   });
 
   it.each([
-    { environment: 'production', allowed: false, retryAfterSeconds: 60 },
-    { environment: 'development', allowed: true, retryAfterSeconds: 0 },
-  ])('applies the $environment fallback when a bucket command times out', async ({
-    environment, allowed, retryAfterSeconds,
-  }) => {
+    ['production', {}, true],
+    ['production', { PORTAL_STATE_BACKEND: 'memory' }, true],
+    ['staging', { REDIS_URL: 'redis://:x@localhost:6379' }, true],
+    ['development', { REDIS_HOST: 'redis' }, true],
+    ['development', { REDIS_HOST: 'redis', PORTAL_STATE_BACKEND: 'memory' }, false],
+    ['development', { PORTAL_STATE_BACKEND: 'redis' }, true],
+    ['development', {}, false],
+    ['staging', {}, false],
+    ['test', { REDIS_URL: 'redis://:x@localhost:6379' }, false],
+  ])('NODE_ENV=%s with %o keeps portal state in Redis: %s', async (environment, env, expected) => {
+    for (const name of ['PORTAL_STATE_BACKEND', 'REDIS_URL', 'REDIS_HOST', 'REDIS_PASSWORD', 'REDIS_PASSWORD_FILE']) vi.stubEnv(name, '');
+    vi.stubEnv('NODE_ENV', environment);
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    expect((await import('./rateLimit')).PORTAL_USE_REDIS).toBe(expected);
+  });
+
+  it.each(['production', 'staging', 'development'])('refuses with a retry time in %s when a bucket command times out', async (environment) => {
     vi.stubEnv('NODE_ENV', environment);
     const { checkRateLimit } = await import('./rateLimit');
     redis.ttl.mockRejectedValueOnce(new Error('Command timed out'));
     await expect(checkRateLimit('test', config))
-      .resolves.toEqual({ allowed, retryAfterSeconds });
+      .resolves.toEqual({ allowed: false, retryAfterSeconds: 60 });
     expect(console.warn).toHaveBeenCalledExactlyOnceWith('[portal] Rate limit store failed', 'Command timed out');
   });
 

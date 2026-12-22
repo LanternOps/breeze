@@ -46,9 +46,9 @@ describe('GOLDEN_CASES', () => {
     // g136-g137 (full-control W16, #6786 PR A): run the patch agent, delegate a service recovery, from ordinary chat.
     // g138-g142 (full-control W16, #6786 PR B): schedule writes and Fleet Designs.
     // g143 (#12418 W01): filtered fleet count with a breakdown.
-    // g144 (#12418 W02): count first, then a fleet-step flow draft.
-    expect(GOLDEN_CASES).toHaveLength(144);
-    expect(new Set(GOLDEN_CASES.map((c) => c.id)).size).toBe(144);
+    // g144 (#12418 W02): count first, then a fleet-step flow draft. g145 (#8959 W7): a removal.
+    expect(GOLDEN_CASES).toHaveLength(145);
+    expect(new Set(GOLDEN_CASES.map((c) => c.id)).size).toBe(145);
     expect(GOLDEN_CASES.find((c) => c.id === 'g136')?.expect[0]).toEqual({ tool: 'run_patch_plan' });
     expect(GOLDEN_CASES.find((c) => c.id === 'g137')?.expect[0]).toEqual({ tool: 'create_operator_task' });
     for (const id of ['g136', 'g137']) {
@@ -87,6 +87,8 @@ describe('GOLDEN_CASES', () => {
     expect(GOLDEN_CASES.find((c) => c.id === 'g100')?.expect[0]).toEqual({ tool: 'get_device_software' });
     expect(GOLDEN_CASES.find((c) => c.id === 'g101')?.expect[0]).toEqual({ tool: 'manage_software_deployments', action: 'create' });
     expect(GOLDEN_CASES.find((c) => c.id === 'g102')?.expect[0]).toEqual({ tool: 'manage_software_inventory', action: 'approve' });
+    // #8959 W7: a removal is proposed from the preview's device list.
+    expect(GOLDEN_CASES.find((c) => c.id === 'g145')?.expect.map((e) => e.action)).toEqual(['remove', 'remove_preview', undefined]);
     expect(GOLDEN_CASES.find((c) => c.id === 'g97')?.expect[0]).toEqual({ tool: 'get_security_compliance' });
     expect(GOLDEN_CASES.find((c) => c.id === 'g98')?.expect[0]).toEqual({ tool: 'manage_security_recommendations', action: 'dismiss' });
     expect(GOLDEN_CASES.find((c) => c.id === 'g99')?.expect[0]).toEqual({ tool: 'manage_recovery_keys', action: 'rotate' });

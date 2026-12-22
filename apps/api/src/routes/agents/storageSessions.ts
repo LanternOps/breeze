@@ -1,3 +1,4 @@
+import { STORAGE_HEAD_OBJECTS_PER_SECOND } from '../../services/backupStorageSessionBudget';
 import { Hono, type Context } from 'hono';
 import { withDbAccessContext } from '../../db';
 import { requireAgentRole } from '../../middleware/requireAgentRole';
@@ -190,6 +191,7 @@ function parseWriteRequests(body: unknown): WriteResolveRequest[] | null | 'inva
 }
 
 function failure(c: Context, result: WriteFailure): Response {
+  if (result.retryAfterMs) c.header('X-Retry-After-Ms', String(result.retryAfterMs));
   if (result.retryAfterSeconds) c.header('Retry-After', String(result.retryAfterSeconds));
   return c.json({ error: result.code, code: result.code }, result.status);
 }
@@ -302,7 +304,10 @@ agentStorageSessionRoutes.post('/:id/storage-sessions/:sessionId/:op', requireAg
     if (op === 'objects:head') {
       const headKeys = parseKeys(body);
       if (!headKeys) return failure(c, { status: 400, code: 'invalid_keys' });
-      const result = await headWriteSessionObjects(session, pre.reservation, headKeys, run);
+      const result = await headWriteSessionObjects(session, pre.reservation, headKeys, run, undefined, c.req.raw.signal);
+      if (result.status === 200 || result.retryAfterMs) {
+        c.header('X-Breeze-Head-Objects-Per-Second', String(STORAGE_HEAD_OBJECTS_PER_SECOND));
+      }
       if (result.status !== 200) return failure(c, result);
       if (result.body.objects.length) meter.objects.set('HEAD', result.body.objects.length);
       return c.json(result.body, 200);

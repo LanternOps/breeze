@@ -85,6 +85,26 @@ vi.mock('../agentWs', () => ({
   disconnectAgentCredentialGeneration: vi.fn().mockReturnValue('closed'),
   publishAgentCredentialRevocation: vi.fn().mockResolvedValue('published'),
 }));
+// #13656 W2c: the routing module is real (spied); its local closes reach the
+// agentWs mock above, so the assertions on that mock are the one-process parity.
+// #13656 W2c: routing closes through the socket map's registration; here
+// that is the agentWs mock above, so its assertions stay the one-process parity.
+vi.mock('../../services/agentCredentialRevocation', async () => {
+  const ws = await import('../agentWs');
+  return { publishAgentCredentialRevocation: ws.publishAgentCredentialRevocation };
+});
+vi.mock('../../services/localAgentSockets', async () => {
+  const ws = await import('../agentWs');
+  return { localAgentSockets: () => ws, registerLocalAgentSockets: vi.fn() };
+});
+vi.mock('../../services/agentRouting', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/agentRouting')>();
+  return {
+    ...actual,
+    disconnect: vi.fn(actual.disconnect),
+    disconnectGeneration: vi.fn(actual.disconnectGeneration),
+  };
+});
 
 vi.mock('../../services/commandQueue', () => ({
   CommandTypes: { SELF_UNINSTALL: 'self_uninstall' },
@@ -155,12 +175,20 @@ vi.mock('../../services/partnerDeviceCapacity', async (importOriginal) => {
 
 import { revokePrincipalTokens } from '../../services/helperPrincipalTokens';
 import { coreRoutes } from './core';
-import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
+import { db, runAfterDbContextCommit, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
+
+/** Run the work this request deferred to its commit under `label` (the db mock only records it). */
+async function runCommitted(label: string): Promise<void> {
+  for (const [deferred, work] of vi.mocked(runAfterDbContextCommit).mock.calls) {
+    if (deferred === label) await (work as () => unknown)();
+  }
+}
 import { admitPartnerDeviceCapacity } from '../../services/partnerDeviceCapacity';
 import { terminateDeviceRemoteSessions } from '../../services/remoteSessionTeardown';
 import { disconnectAgent } from '../agentWs';
 import { disconnectAgentCredentialGeneration } from '../agentWs';
 import { publishAgentCredentialRevocation } from '../agentWs';
+import { disconnect as routingDisconnect, disconnectGeneration as routingDisconnectGeneration } from '../../services/agentRouting';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { queueDeviceUninstall, releaseDeviceRemoveReason } from '../../services/deviceUninstallDrain';
 import { ne } from 'drizzle-orm';
@@ -308,6 +336,19 @@ describe('DELETE /devices/:id (decommission) — remote-session teardown wiring'
   // in routes/agentWs.ts for the full incident writeup. The endpoint must
   // force-close the agent's live WS control channel; the handshake gate then
   // rejects the reconnect, and the outcome lands in the audit trail.
+  it('uses agentRouting: the decommission sever closes here now and fans out after commit', async () => {
+    rigDecommission({ ...ONLINE_DEVICE, agentId: 'agent-abc-123' });
+
+    const res = await app.request(`/devices/${DEVICE_ID}`, {
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer t' },
+    });
+
+    expect(res.status).toBe(200);
+    expect(routingDisconnect).toHaveBeenCalledWith('agent-abc-123', 4041, 'Device decommissioned');
+    expect(runAfterDbContextCommit).toHaveBeenCalledWith('agentRouting.disconnect', expect.any(Function));
+  });
+
   it('force-closes the agent WS control channel and audits the outcome', async () => {
     rigDecommission({ ...ONLINE_DEVICE, agentId: 'agent-abc-123' });
 
@@ -561,6 +602,38 @@ describe('POST /devices/:id/agent-token/rotate — live socket revocation', () =
     app.route('/devices', coreRoutes);
   });
 
+  it('uses agentRouting: the rotation severs the replaced generation through disconnectGeneration', async () => {
+    const device = {
+      ...ONLINE_DEVICE,
+      agentId: 'agent-abc-123',
+      agentTokenHash: 'a'.repeat(64),
+      previousTokenHash: null,
+      pendingTokenHash: null,
+    };
+    const limit = vi.fn().mockResolvedValue([device]);
+    vi.mocked(db.select).mockReturnValue({
+      from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit }) }),
+    } as never);
+    vi.mocked(db.update).mockReturnValue({
+      set: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([device]) }),
+      }),
+    } as never);
+
+    const res = await app.request(`/devices/${DEVICE_ID}/agent-token/rotate`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer t' },
+    });
+
+    expect(res.status).toBe(200);
+    expect(routingDisconnectGeneration).toHaveBeenCalledTimes(1);
+    expect(routingDisconnectGeneration).toHaveBeenCalledWith('agent-abc-123', ['a'.repeat(64)], 'Agent credentials rotated');
+    // Finding 6 (#13656 W2c): the revocation goes out only once the request commits.
+    expect(publishAgentCredentialRevocation).not.toHaveBeenCalled();
+    await runCommitted('agentRouting.disconnectGeneration');
+    expect(publishAgentCredentialRevocation).toHaveBeenCalledTimes(1);
+  });
+
   it('closes the socket authenticated with the replaced credential and audits the outcome', async () => {
     const device = {
       ...ONLINE_DEVICE,
@@ -594,6 +667,9 @@ describe('POST /devices/:id/agent-token/rotate — live socket revocation', () =
       ['a'.repeat(64), 'b'.repeat(64), 'c'.repeat(64)],
       'Agent credentials rotated',
     );
+    // Finding 6 (#13656 W2c): the revocation goes out only once the request commits.
+    expect(publishAgentCredentialRevocation).not.toHaveBeenCalled();
+    await runCommitted('agentRouting.disconnectGeneration');
     expect(publishAgentCredentialRevocation).toHaveBeenCalledWith({
       agentId: 'agent-abc-123',
       revokedTokenHashes: ['a'.repeat(64), 'b'.repeat(64), 'c'.repeat(64)],
@@ -687,6 +763,9 @@ describe('POST /devices/:id/agent-token/rotate — live socket revocation', () =
       expect.arrayContaining(['d'.repeat(64), 'e'.repeat(64), 'f'.repeat(64), '1'.repeat(64)]),
       'Agent credentials rotated',
     );
+    // Finding 6 (#13656 W2c): the revocation goes out only once the request commits.
+    expect(publishAgentCredentialRevocation).not.toHaveBeenCalled();
+    await runCommitted('agentRouting.disconnectGeneration');
     expect(publishAgentCredentialRevocation).toHaveBeenCalledWith({
       agentId: 'agent-abc-123',
       revokedTokenHashes: expect.arrayContaining(['d'.repeat(64), 'e'.repeat(64), 'f'.repeat(64), '1'.repeat(64)]),

@@ -32,6 +32,7 @@ import {
   EMPTY_REPORT_HISTORY_REACH,
   type ReportHistoryReach,
 } from '../services/reportHistoryAccess';
+import { withPoolLane } from './poolLane';
 
 /**
  * The transports/actors that can produce an AuthContext.
@@ -657,6 +658,10 @@ export function withAuthDbAccessContext<T>(auth: AuthContext, fn: () => Promise<
 }
 
 export async function authMiddleware(c: Context, next: Next): Promise<void | Response> {
+  return withPoolLane(c, 'interactive', () => authMiddlewareOnPoolLane(c, next));
+}
+
+async function authMiddlewareOnPoolLane(c: Context, next: Next): Promise<void | Response> {
   // Avoid double-verification when authMiddleware is applied both globally and per-route.
   const existing = c.get('auth') as AuthContext | undefined;
   if (existing) {

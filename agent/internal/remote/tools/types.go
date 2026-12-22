@@ -131,6 +131,10 @@ const (
 	CmdInstallPatches  = "install_patches"
 	CmdRollbackPatches = "rollback_patches"
 	CmdDownloadPatches = "download_patches"
+	// Verified outcomes (#14130): re-read named packages (settling any saved
+	// snapshot, which can restore a version as SYSTEM) and repair one.
+	CmdVerifyPackages = "verify_packages"
+	CmdRepairPackage  = "repair_package"
 
 	// Reboot management
 	CmdScheduleReboot  = "schedule_reboot"
@@ -837,6 +841,21 @@ func ParsePayloadInt(payload map[string]any, key string, defaultVal int) (int, e
 	default:
 		return 0, fmt.Errorf("%s must be a number, got %T", key, raw)
 	}
+}
+
+// ParsePayloadTrue reads a flag that may only ever be switched on: absent or
+// null is false, JSON true is true, and anything else — false included — is a
+// malformed command. Used for keys the server alone may send (#12321), where
+// any other value means the payload did not come from the server's rules.
+func ParsePayloadTrue(payload map[string]any, key string) (bool, error) {
+	raw, ok := payload[key]
+	if !ok || raw == nil {
+		return false, nil
+	}
+	if b, isBool := raw.(bool); isBool && b {
+		return true, nil
+	}
+	return false, fmt.Errorf("%s must be the boolean true when present, got %T %v", key, raw, raw)
 }
 
 // GetPayloadInt reads an integer field, falling back to defaultVal when the key

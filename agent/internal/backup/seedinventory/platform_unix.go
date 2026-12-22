@@ -13,9 +13,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func available(dir string) (uint64, uint64, error) {
+func available(dir *os.File) (uint64, uint64, error) {
 	var st syscall.Statfs_t
-	err := syscall.Statfs(dir, &st)
+	err := syscall.Fstatfs(int(dir.Fd()), &st)
+	runtime.KeepAlive(dir)
 	return uint64(st.Bavail) * uint64(st.Bsize), uint64(st.Blocks) * uint64(st.Bsize), err
 }
 

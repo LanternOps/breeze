@@ -652,3 +652,18 @@ describe('backup job creation helpers', () => {
     });
   });
 });
+
+it.each(['manual', 'scheduled'])('pins the ordinary %s insert and lock sequence without a seed', async type => {
+  resetMocksWithQueueCapableHelper();
+  const tx = buildTx();
+  tx.execute.mockResolvedValue([{acquired: true}]);
+  vi.mocked(db.transaction).mockImplementation(async (fn: any) => fn(tx));
+  const createdAt = new Date('2026-12-13T00:00:00Z');
+  const input = {orgId: 'org', deviceId: 'device', configId: 'config', featureLinkId: null, createdAt};
+  if (type === 'manual') await createManualBackupJobIfIdle(input);
+  else await createScheduledBackupJobIfAbsent({...input, occurrenceKey: 'daily'});
+  expect(tx.execute).toHaveBeenCalledTimes(type === 'manual' ? 1 : 2);
+  expect(tx.insert.mock.results[0]!.value.values.mock.calls).toEqual([[
+    {...input, status: 'pending', type, backupMode: null, modeTargets: null, updatedAt: createdAt},
+  ]]);
+});

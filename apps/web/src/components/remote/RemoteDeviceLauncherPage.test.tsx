@@ -7,8 +7,15 @@ import RemoteDeviceLauncherPage from './RemoteDeviceLauncherPage';
 import { fetchWithAuth } from '@/stores/auth';
 import { navigateTo } from '@/lib/navigation';
 
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+}));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+// The table under test is the one shown while the device_list_v2 preview is off.
+vi.mock('../devices/list/useDeviceListPreview', () => ({
+  useDeviceListPreview: () => ({ available: false, settled: true }),
+}));
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const navigateMock = vi.mocked(navigateTo);

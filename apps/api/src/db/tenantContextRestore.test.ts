@@ -356,6 +356,7 @@ const TENANT_CONTEXT_SETTERS: string[] = [
   'breeze_pam_chain_epoch_guard/0',
   'breeze_pam_epoch_binding/3',
   'breeze_pam_epoch_transfer_enabled/0',
+  'breeze_patch_broken_installs_device_moved/0',
   'breeze_policy_predicates_converge/4',
   'breeze_policy_predicates_set/2',
   'breeze_rehome_device_custom_field_values/2',

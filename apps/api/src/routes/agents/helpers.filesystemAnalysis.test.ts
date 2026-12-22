@@ -54,6 +54,7 @@ vi.mock('../../db', () => ({
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  runAfterDbContextCommit: vi.fn((_label: string, work: () => unknown) => { void work(); }),
 }));
 
 vi.mock('../../db/schema', () => new Proxy({}, {
@@ -110,6 +111,7 @@ import { tenantReads, tenantStateByDevice } from '../../__tests__/tenantWorkFixt
 
 const DEVICE_ID = '00000000-0000-4000-8000-000000000001';
 const ORG_ID = '00000000-0000-4000-8000-0000000000aa';
+const AGENT_ID = 'agent-fs';
 
 function baselineCommand() {
   return {
@@ -144,7 +146,7 @@ describe('handleFilesystemAnalysisCommandResult — baseline completion', () => 
     selectQueue.push([{ osType: 'linux' }]);
     selectQueue.push([{ mountPoint: '/', usedPercent: 42 }]); // deviceDisks read
 
-    await handleFilesystemAnalysisCommandResult(baselineCommand(), result(), ORG_ID);
+    await handleFilesystemAnalysisCommandResult(baselineCommand(), result(), ORG_ID, AGENT_ID);
 
     expect(upsertFilesystemScanState).toHaveBeenCalledTimes(1);
     const call = vi.mocked(upsertFilesystemScanState).mock.calls[0];
@@ -163,7 +165,7 @@ describe('handleFilesystemAnalysisCommandResult — baseline completion', () => 
     selectQueue.push([{ mountPoint: '/', usedPercent: 42 }]); // deviceDisks read
     selectQueue.push([]); // no in-flight resume scan
 
-    await handleFilesystemAnalysisCommandResult(baselineCommand(), result(), ORG_ID);
+    await handleFilesystemAnalysisCommandResult(baselineCommand(), result(), ORG_ID, AGENT_ID);
 
     const call = vi.mocked(upsertFilesystemScanState).mock.calls[0];
     expect(call).toBeDefined();
@@ -178,7 +180,7 @@ describe('handleFilesystemAnalysisCommandResult — baseline completion', () => 
     selectQueue.push([{ osType: 'linux' }]);
     selectQueue.push([{ mountPoint: '/', usedPercent: 10 }]);
 
-    await handleFilesystemAnalysisCommandResult(baselineCommand(), result(), ORG_ID);
+    await handleFilesystemAnalysisCommandResult(baselineCommand(), result(), ORG_ID, AGENT_ID);
 
     expect(saveFilesystemSnapshot).toHaveBeenCalledWith(DEVICE_ID, ORG_ID, 'on_demand', '/', expect.any(Object), dbMock);
   });
@@ -188,6 +190,7 @@ describe('handleFilesystemAnalysisCommandResult — baseline completion', () => 
       baselineCommand(),
       { commandId: 'c', status: 'failed', exitCode: 1 } as never,
       ORG_ID,
+      AGENT_ID,
     );
     expect(saveFilesystemSnapshot).not.toHaveBeenCalled();
     expect(upsertFilesystemScanState).not.toHaveBeenCalled();
@@ -210,6 +213,7 @@ describe('handleFilesystemAnalysisCommandResult — baseline completion', () => 
       command,
       { commandId: 'c', status: 'failed', exitCode: 1, error: 'filesystem analysis already in progress', errorCode: 'scan_in_progress' } as never,
       ORG_ID,
+      AGENT_ID,
     );
 
     expect(clearFilesystemScanGeneration).toHaveBeenCalledWith(DEVICE_ID, 'C:\\', '00000000-0000-4000-8000-0000000000dd');
@@ -233,6 +237,7 @@ describe('handleFilesystemAnalysisCommandResult — baseline completion', () => 
       command,
       { commandId: 'c', status, exitCode: 1, error: 'boom', errorCode } as never,
       ORG_ID,
+      AGENT_ID,
     );
     expect(clearFilesystemScanGeneration).toHaveBeenCalledWith(DEVICE_ID, 'C:\\', '00000000-0000-4000-8000-0000000000ee');
     expect(saveFilesystemSnapshot).not.toHaveBeenCalled();
@@ -245,6 +250,7 @@ describe('handleFilesystemAnalysisCommandResult — baseline completion', () => 
       baselineCommand(),
       { commandId: 'c', status: 'failed', exitCode: 1, error: 'busy', errorCode: 'scan_in_progress' } as never,
       ORG_ID,
+      AGENT_ID,
     );
     expect(clearFilesystemScanGeneration).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('scan generation not released'));
@@ -268,7 +274,7 @@ describe('handleFilesystemAnalysisCommandResult — scan-path keying (spec §5.1
     selectQueue.push([{ osType: 'windows' }]);                       // devices read
     selectQueue.push([{ mountPoint: 'D:\\', usedPercent: 5 }]);      // deviceDisks read
 
-    await handleFilesystemAnalysisCommandResult(windowsCommand('d:/'), result(), ORG_ID);
+    await handleFilesystemAnalysisCommandResult(windowsCommand('d:/'), result(), ORG_ID, AGENT_ID);
 
     expect(saveFilesystemSnapshot).toHaveBeenCalledWith(
       DEVICE_ID, ORG_ID, 'on_demand', 'D:\\', expect.any(Object), dbMock,
@@ -286,7 +292,7 @@ describe('handleFilesystemAnalysisCommandResult — scan-path keying (spec §5.1
     selectQueue.push([{ osType: 'windows' }]);
     selectQueue.push([{ mountPoint: 'C:\\', usedPercent: 80 }]);
 
-    await handleFilesystemAnalysisCommandResult(windowsCommand(undefined), result(), ORG_ID);
+    await handleFilesystemAnalysisCommandResult(windowsCommand(undefined), result(), ORG_ID, AGENT_ID);
 
     expect(saveFilesystemSnapshot).toHaveBeenCalledWith(
       DEVICE_ID, ORG_ID, 'on_demand', 'C:\\', expect.any(Object), dbMock,
@@ -304,7 +310,7 @@ describe('handleFilesystemAnalysisCommandResult — scan-path keying (spec §5.1
       { mountPoint: 'd:/', usedPercent: 5 },
     ]);
 
-    await handleFilesystemAnalysisCommandResult(windowsCommand('D:\\'), result(), ORG_ID);
+    await handleFilesystemAnalysisCommandResult(windowsCommand('D:\\'), result(), ORG_ID, AGENT_ID);
 
     const updates = vi.mocked(upsertFilesystemScanState).mock.calls[0]![3];
     expect(updates.lastDiskUsedPercent).toBe(5);
@@ -317,7 +323,7 @@ describe('handleFilesystemAnalysisCommandResult — scan-path keying (spec §5.1
     selectQueue.push([{ osType: 'linux' }]);
     selectQueue.push([{ mountPoint: '/', usedPercent: 91 }]);
 
-    await handleFilesystemAnalysisCommandResult(windowsCommand('/data'), result(), ORG_ID);
+    await handleFilesystemAnalysisCommandResult(windowsCommand('/data'), result(), ORG_ID, AGENT_ID);
 
     const updates = vi.mocked(upsertFilesystemScanState).mock.calls[0]![3];
     // Never inherit an unrelated disk's figure — null means the next scan
@@ -333,7 +339,7 @@ describe('handleFilesystemAnalysisCommandResult — scan-path keying (spec §5.1
     vi.mocked(claimFilesystemScanGeneration).mockResolvedValue('superseded' as never);
     selectQueue.push([{ osType: 'windows' }]);
 
-    await handleFilesystemAnalysisCommandResult(windowsCommand('D:\\'), result(), ORG_ID);
+    await handleFilesystemAnalysisCommandResult(windowsCommand('D:\\'), result(), ORG_ID, AGENT_ID);
 
     expect(saveFilesystemSnapshot).not.toHaveBeenCalled();
     expect(upsertFilesystemScanState).not.toHaveBeenCalled();
@@ -344,7 +350,7 @@ describe('handleFilesystemAnalysisCommandResult — scan-path keying (spec §5.1
     vi.mocked(claimFilesystemScanGeneration).mockResolvedValue('already_applied' as never);
     selectQueue.push([{ osType: 'windows' }]);
 
-    await handleFilesystemAnalysisCommandResult(windowsCommand('D:\\'), result(), ORG_ID);
+    await handleFilesystemAnalysisCommandResult(windowsCommand('D:\\'), result(), ORG_ID, AGENT_ID);
 
     expect(saveFilesystemSnapshot).not.toHaveBeenCalled();
     expect(upsertFilesystemScanState).not.toHaveBeenCalled();
@@ -357,7 +363,7 @@ describe('handleFilesystemAnalysisCommandResult — scan-path keying (spec §5.1
     selectQueue.push([{ osType: 'windows' }]);
     selectQueue.push([{ mountPoint: 'D:\\', usedPercent: 5 }]);
 
-    await handleFilesystemAnalysisCommandResult(windowsCommand('D:\\'), result(), ORG_ID);
+    await handleFilesystemAnalysisCommandResult(windowsCommand('D:\\'), result(), ORG_ID, AGENT_ID);
 
     expect(saveFilesystemSnapshot).toHaveBeenCalled();
   });
@@ -369,7 +375,7 @@ describe('handleFilesystemAnalysisCommandResult — scan-path keying (spec §5.1
     selectQueue.push([{ osType: 'windows' }]);
     selectQueue.push([{ mountPoint: 'D:\\', usedPercent: 5 }]);
 
-    await handleFilesystemAnalysisCommandResult(windowsCommand('d:/'), result(), ORG_ID);
+    await handleFilesystemAnalysisCommandResult(windowsCommand('d:/'), result(), ORG_ID, AGENT_ID);
 
     expect(claimFilesystemScanGeneration).toHaveBeenCalledWith(
       DEVICE_ID, 'D:\\', '00000000-0000-4000-8000-0000000000cc', dbMock, ORG_ID,
@@ -388,7 +394,7 @@ describe('handleFilesystemAnalysisCommandResult — scan-path keying (spec §5.1
     selectQueue.push([{ mountPoint: 'D:\\', usedPercent: 5 }]);
     selectQueue.push([]); // the path-scoped in-flight probe finds nothing for D:\
 
-    await handleFilesystemAnalysisCommandResult(windowsCommand('D:\\', true), result(), ORG_ID);
+    await handleFilesystemAnalysisCommandResult(windowsCommand('D:\\', true), result(), ORG_ID, AGENT_ID);
 
     expect(queueCommandForExecution).toHaveBeenCalledWith(
       DEVICE_ID,
@@ -404,11 +410,35 @@ describe('handleFilesystemAnalysisCommandResult — scan-path keying (spec §5.1
     expect(setFilesystemScanGeneration).toHaveBeenCalledWith(DEVICE_ID, ORG_ID, 'D:\\', 'resume-1');
   });
 
+  it('hands the continuation\'s delivery to the transport and pushes nothing itself (#14401)', async () => {
+    const deliver = vi.fn(async () => ({}) as never);
+    vi.mocked(queueCommandForExecution).mockResolvedValueOnce({ command: { id: 'resume-1' }, deliver } as never);
+    vi.mocked(mergeFilesystemAnalysisPayload).mockReturnValue({ scanMode: 'baseline' });
+    vi.mocked(readCheckpointPendingDirectories).mockReturnValue([{ path: 'D:\\deep', depth: 3 }]);
+    selectQueue.push([{ osType: 'windows' }], [], []);
+
+    const outcome = await handleFilesystemAnalysisCommandResult(windowsCommand('D:\\', true), result(), ORG_ID, AGENT_ID);
+
+    expect(deliver).not.toHaveBeenCalled();
+    expect(outcome).toMatchObject({ kind: 'afterCommit' });
+    await outcome!.run();
+    expect(deliver).toHaveBeenCalledTimes(1);
+  });
+
+  it('owes no delivery when the device is not online: the row waits for its heartbeat', async () => {
+    vi.mocked(mergeFilesystemAnalysisPayload).mockReturnValue({ scanMode: 'baseline' });
+    vi.mocked(readCheckpointPendingDirectories).mockReturnValue([{ path: 'D:\\deep', depth: 3 }]);
+    selectQueue.push([{ osType: 'windows' }], [], []);
+
+    expect(await handleFilesystemAnalysisCommandResult(windowsCommand('D:\\', true), result(), ORG_ID, AGENT_ID)).toBeUndefined();
+    expect(queueCommandForExecution).toHaveBeenCalledTimes(1);
+  });
+
   it('writes nothing at all when the device row cannot be resolved', async () => {
     vi.mocked(mergeFilesystemAnalysisPayload).mockReturnValue({ scanMode: 'baseline' });
     selectQueue.push([]); // devices read returns nothing
 
-    await handleFilesystemAnalysisCommandResult(windowsCommand('D:\\'), result(), ORG_ID);
+    await handleFilesystemAnalysisCommandResult(windowsCommand('D:\\'), result(), ORG_ID, AGENT_ID);
 
     expect(saveFilesystemSnapshot).not.toHaveBeenCalled();
     expect(upsertFilesystemScanState).not.toHaveBeenCalled();
@@ -432,8 +462,8 @@ describe('handleFilesystemAnalysisCommandResult — scan-path keying (spec §5.1
     vi.mocked(readCheckpointPendingDirectories).mockReturnValue([]);
     vi.mocked(saveFilesystemSnapshot).mockRejectedValueOnce(new Error('write failed')).mockResolvedValue(null);
     selectQueue.push([{ osType: 'linux' }], [], [{ osType: 'linux' }], []);
-    await expect(handleFilesystemAnalysisCommandResult(baselineCommand(), result(), ORG_ID)).rejects.toThrow('write failed');
-    await handleFilesystemAnalysisCommandResult(baselineCommand(), result(), ORG_ID);
+    await expect(handleFilesystemAnalysisCommandResult(baselineCommand(), result(), ORG_ID, AGENT_ID)).rejects.toThrow('write failed');
+    await handleFilesystemAnalysisCommandResult(baselineCommand(), result(), ORG_ID, AGENT_ID);
     expect(saveFilesystemSnapshot).toHaveBeenCalledTimes(2);
     expect(claimFilesystemScanGeneration).toHaveBeenLastCalledWith(DEVICE_ID, '/', expect.any(String), tx, ORG_ID);
     expect(saveFilesystemSnapshot).toHaveBeenLastCalledWith(DEVICE_ID, ORG_ID, 'on_demand', '/', expect.any(Object), tx);
@@ -450,7 +480,7 @@ describe('handleFilesystemAnalysisCommandResult — scan-path keying (spec §5.1
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     selectQueue.push([{ osType: 'linux' }]);
     vi.mocked(claimFilesystemScanGeneration).mockResolvedValue('superseded');
-    await handleFilesystemAnalysisCommandResult(baselineCommand(), result(), ORG_ID);
+    await handleFilesystemAnalysisCommandResult(baselineCommand(), result(), ORG_ID, AGENT_ID);
     expect(claimFilesystemScanGeneration).toHaveBeenCalledTimes(1);
     expect(saveFilesystemSnapshot).not.toHaveBeenCalled();
     expect(captureException).not.toHaveBeenCalled();
@@ -470,7 +500,7 @@ describe('handleFilesystemAnalysisCommandResult — scan-path keying (spec §5.1
     selectQueue.push(reason === 'unknown device' ? [] : [{ osType: 'linux' }]);
     if (reason === 'unparseable stdout') vi.mocked(parseFilesystemAnalysisStdout).mockReturnValue({});
     if (reason === 'already_applied') vi.mocked(claimFilesystemScanGeneration).mockResolvedValue(reason);
-    await handleFilesystemAnalysisCommandResult(baselineCommand(), result(), ORG_ID);
+    await handleFilesystemAnalysisCommandResult(baselineCommand(), result(), ORG_ID, AGENT_ID);
     expect(saveFilesystemSnapshot).not.toHaveBeenCalled();
     expect(captureException).not.toHaveBeenCalled();
     expect(captureMessage).toHaveBeenCalledTimes(1);
@@ -503,7 +533,7 @@ describe('handleFilesystemAnalysisCommandResult — malformed result shapes (#80
   ])('a completed result with %s is reported as unparseable, not thrown', async (_label, stdout) => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const completed = { status: 'completed', exitCode: 0, ...(stdout === undefined ? {} : { stdout }) } as never;
-    await expect(handleFilesystemAnalysisCommandResult(baselineCommand(), completed, ORG_ID)).resolves.toBeUndefined();
+    await expect(handleFilesystemAnalysisCommandResult(baselineCommand(), completed, ORG_ID, AGENT_ID)).resolves.toBeUndefined();
     expect(dbMock.transaction).not.toHaveBeenCalled();
     expect(saveFilesystemSnapshot).not.toHaveBeenCalled();
     expect(captureException).not.toHaveBeenCalled();
@@ -515,7 +545,7 @@ describe('handleFilesystemAnalysisCommandResult — malformed result shapes (#80
     ['failed with an agent error and no stdout', { status: 'failed', exitCode: 1, error: 'failed to stat path: no such file' }],
     ['timeout with no stdout', { status: 'timeout' }],
   ])('a %s result writes nothing and reports nothing', async (_label, shape) => {
-    await expect(handleFilesystemAnalysisCommandResult(baselineCommand(), shape as never, ORG_ID)).resolves.toBeUndefined();
+    await expect(handleFilesystemAnalysisCommandResult(baselineCommand(), shape as never, ORG_ID, AGENT_ID)).resolves.toBeUndefined();
     expect(dbMock.transaction).not.toHaveBeenCalled();
     expect(saveFilesystemSnapshot).not.toHaveBeenCalled();
     expect(captureException).not.toHaveBeenCalled();
@@ -566,6 +596,7 @@ describe('filesystem analysis for a device whose tenant is not active', () => {
       } as never,
       result(),
       ORG_ID,
+      AGENT_ID,
     );
 
     const commandInserts = insertValuesMock.mock.calls.filter(
@@ -646,6 +677,7 @@ describe('filesystem analysis for a device parked in a holding org', () => {
       } as never,
       result(),
       ORG_ID,
+      AGENT_ID,
     );
 
     const commandInserts = insertValuesMock.mock.calls.filter(
@@ -679,6 +711,7 @@ describe('filesystem analysis continuation and the suspendBitLocker fence (#1232
       } as never,
       result(),
       ORG_ID,
+      AGENT_ID,
     );
 
     const commandInserts = insertValuesMock.mock.calls.filter(
@@ -745,7 +778,7 @@ describe('automatic filesystem_analysis triggers honour the remote-tools policy 
   it('continuation: policy off -> chain stops, no queue and no raw insert', async () => {
     vi.mocked(checkDeviceRemoteToolsPolicy).mockResolvedValue(DENIED);
     pendingBaseline();
-    await handleFilesystemAnalysisCommandResult(chainCommand(), result(), ORG_ID);
+    await handleFilesystemAnalysisCommandResult(chainCommand(), result(), ORG_ID, AGENT_ID);
     expect(queueCommandForExecution).not.toHaveBeenCalled();
     expect(insertValuesMock).not.toHaveBeenCalled();
     expect(recordFilesystemAutoTriggerSkipped).toHaveBeenCalledWith('auto_resume');
@@ -754,13 +787,13 @@ describe('automatic filesystem_analysis triggers honour the remote-tools policy 
   it('continuation: the in-flight result is still persisted when the policy is off', async () => {
     vi.mocked(checkDeviceRemoteToolsPolicy).mockResolvedValue(DENIED);
     pendingBaseline();
-    await handleFilesystemAnalysisCommandResult(chainCommand(), result(), ORG_ID);
+    await handleFilesystemAnalysisCommandResult(chainCommand(), result(), ORG_ID, AGENT_ID);
     expect(saveFilesystemSnapshot).toHaveBeenCalled();
   });
 
   it('continuation: policy on -> resumes as before', async () => {
     pendingBaseline();
-    await handleFilesystemAnalysisCommandResult(chainCommand(), result(), ORG_ID);
+    await handleFilesystemAnalysisCommandResult(chainCommand(), result(), ORG_ID, AGENT_ID);
     expect(queueCommandForExecution).toHaveBeenCalledWith(
       DEVICE_ID, 'filesystem_analysis', expect.objectContaining({ resumeAttempt: 4 }), expect.anything(),
     );

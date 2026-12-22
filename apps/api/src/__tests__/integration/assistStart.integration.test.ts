@@ -71,7 +71,7 @@ async function fixture() {
 
   const { id: deviceId } = await createDevice({ orgId, siteId: site.id });
   const [binding] = await admin.update(devices).set({
-    assistIdentityEnforcedAt: new Date(), assistPrincipalProtocolVersion: 1, agentVersion: '0.132.0',
+    assistIdentityEnforcedAt: new Date(), assistPrincipalProtocolVersion: 1, agentVersion: '0.132.0', status: 'online',
   }).where(eq(devices.id, deviceId)).returning({
     agentId: devices.agentId, ownershipEpoch: devices.ownershipEpoch,
   });
@@ -279,6 +279,42 @@ describe('technician-started Assist requests', () => {
     const refused = await f.start(assistRecipientRef(f.device, moved.principalKey));
     expect(refused.status).toBe(409);
     expect(await refused.json()).toEqual({ error: 'recipient_changed' });
+  });
+
+  it.each([
+    ['quarantined', { status: 'quarantined' as const }],
+    ['decommissioned', { status: 'decommissioned' as const }],
+    ['token-suspended', { agentTokenSuspendedAt: new Date() }],
+  ])('refuses a %s device after discovery and creates nothing', async (_, change) => {
+    const f = await fixture();
+    await getTestDb().update(devices).set(change).where(eq(devices.id, f.deviceId));
+    const before = await f.ticketCount();
+    const refused = await f.start();
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: 'device_unreachable' });
+    expect(await f.ticketCount()).toBe(before);
+    expect(await (await f.client.get(f.path + '/assist-recipients')).json())
+      .toEqual({ available: false, reason: 'device_unreachable', recipients: [] });
+  });
+
+  it('still returns a created request on retry after the device is quarantined', async () => {
+    const f = await fixture();
+    const created = await f.start();
+    expect(created.status).toBe(201);
+    const { ticketId } = await created.json() as AssistRequestStartResult;
+    await getTestDb().update(devices).set({ status: 'quarantined' }).where(eq(devices.id, f.deviceId));
+    const retry = await f.start();
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toMatchObject({ ticketId, created: false });
+  });
+
+  it('says signed in now only while the device is online, and keeps an offline device available', async () => {
+    const f = await fixture();
+    await getTestDb().update(devices).set({ status: 'offline' }).where(eq(devices.id, f.deviceId));
+    const offline = await (await f.client.get(f.path + '/assist-recipients')).json() as AssistRecipientsResponse;
+    expect(offline).toMatchObject({ available: true, recipients: [{ displayName: 'Dana' }] });
+    expect(offline.recipients[0]).not.toHaveProperty('signedInNow');
+    expect((await f.start()).status).toBe(201);
   });
 
   it('returns the technician and opening comment provenance on ticket detail', async () => {

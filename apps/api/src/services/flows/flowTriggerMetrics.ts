@@ -29,6 +29,17 @@ const eventAdmissionRefused = new Counter({
   registers: [metricsRegistry],
 });
 
+const eventCovered = new Counter({
+  name: 'flow_event_covered_total',
+  help: 'Events that started no run because another run of the flow has the device within its quiet period or is still active on it',
+  registers: [metricsRegistry],
+});
+
+const eventRateLimited = new Counter({
+  name: 'flow_event_rate_limited_total',
+  help: 'Events dropped because a flow already started its limit of event runs in one org this minute; the event is not retried for that flow',
+  registers: [metricsRegistry],
+});
 
 const chainDepthRefused = new Counter({
   name: 'flow_chain_depth_refused_total',
@@ -50,6 +61,14 @@ export function recordFlowScheduleAdmissionRefused(code: FlowAdmissionRefusal): 
 
 export function recordFlowEventAdmissionRefused(code: FlowAdmissionRefusal): void {
   eventAdmissionRefused.inc({ code });
+}
+
+export function recordFlowEventCovered(): void {
+  eventCovered.inc();
+}
+
+export function recordFlowEventRateLimited(): void {
+  eventRateLimited.inc();
 }
 
 export function recordFlowChainDepthRefused(): void {

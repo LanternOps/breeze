@@ -65,6 +65,12 @@ type ScriptPickerModalProps = {
    * should ignore it, as FixPickerModal does.
    */
   showRunAsSelector?: boolean;
+  /**
+   * The organization whose scripts are offered (#14310): a list pinned to an
+   * organization other than the switcher's (an organization record) runs
+   * scripts on that organization's devices. Absent = the switcher's scope.
+   */
+  orgId?: string;
 };
 
 const languageConfig: Record<ScriptLanguage, { label: string; color: string; icon: string }> = {
@@ -82,7 +88,8 @@ export default function ScriptPickerModal({
   deviceOs,
   deviceId,
   helperLifecycleMode,
-  showRunAsSelector = true
+  showRunAsSelector = true,
+  orgId
 }: ScriptPickerModalProps) {
   const { t } = useTranslation('devices');
   const [scripts, setScripts] = useState<Script[]>([]);
@@ -165,7 +172,7 @@ export default function ScriptPickerModal({
 
       // #3301 — walk every page; a bare request returned only the first 50, so
       // a script past that could not be picked to run on a device.
-      const { data: scriptList } = await fetchAllScripts({ includeSystem: true });
+      const { data: scriptList } = await fetchAllScripts({ includeSystem: true, ...(orgId ? { orgId } : {}) });
 
       // Transform scripts
       const transformedScripts: Script[] = scriptList

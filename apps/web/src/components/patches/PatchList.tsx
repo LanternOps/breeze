@@ -88,6 +88,10 @@ type PatchListProps = {
   onUnapprove?: (patch: Patch) => void;
   onBulkApprove?: (patchIds: string[]) => Promise<void>;
   onBulkDecline?: (patchIds: string[]) => Promise<void>;
+  /** Set when the viewer may read patches but not approve, decline or defer
+   *  them (#14047, #14309): bulk approve/decline and row Unapprove render disabled,
+   *  with this as the reason in their title. */
+  approvalDisabledReason?: string;
   /** Initial rows-per-page; user can change it via the page-size selector. */
   initialPageSize?: number;
   loading?: boolean;
@@ -116,6 +120,19 @@ const approvalConfig: Record<PatchApprovalStatus, { labelKey: string; color: str
 const formatDate = formatDateOnly;
 
 type SortKey = 'title' | 'severity' | 'source' | 'os' | 'releaseDate' | 'approvalStatus';
+
+// The name column takes the flexible width; secondary columns drop out below
+// the breakpoint where they would squeeze it to a few characters (#14316).
+// Severity, release and devices stay columns from 1400px (laptop width) up;
+// source and OS only from 2xl. Hidden fields repeat under the name.
+const WIDE_COLUMN = 'hidden min-[1400px]:table-cell';
+const COLUMN_CLASS: Partial<Record<SortKey, string>> = {
+  title: 'min-w-[16rem] w-full',
+  severity: WIDE_COLUMN,
+  source: 'hidden 2xl:table-cell',
+  os: 'hidden 2xl:table-cell',
+  releaseDate: WIDE_COLUMN,
+};
 type SortDir = 'asc' | 'desc';
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200] as const;
@@ -179,6 +196,7 @@ export default function PatchList({
   onUnapprove,
   onBulkApprove,
   onBulkDecline,
+  approvalDisabledReason,
   initialPageSize = DEFAULT_PAGE_SIZE,
   loading,
   error,
@@ -503,8 +521,10 @@ export default function PatchList({
             <button
               type="button"
               onClick={() => onUnapprove(patch)}
+              disabled={approvalDisabledReason !== undefined}
+              title={approvalDisabledReason}
               data-testid={`patch-row-${patch.id}-unapprove`}
-              className="inline-flex h-8 items-center gap-1 rounded-md border border-destructive/40 px-3 text-xs font-medium text-destructive hover:bg-destructive/10"
+              className="inline-flex h-8 items-center gap-1 rounded-md border border-destructive/40 px-3 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <XCircle className="h-3.5 w-3.5" />
               {t('patchList.actions.unapprove')}
@@ -668,9 +688,10 @@ export default function PatchList({
             <button
               type="button"
               onClick={handleBulkApprove}
-              disabled={bulkLoading}
+              disabled={bulkLoading || approvalDisabledReason !== undefined}
+              title={approvalDisabledReason}
               data-testid="patch-bulk-approve"
-              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {bulkLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />}
               {t('patchList.actions.approveCount', { count: selectedApprovableIds.length })}
@@ -680,9 +701,10 @@ export default function PatchList({
             <button
               type="button"
               onClick={handleBulkDecline}
-              disabled={bulkLoading}
+              disabled={bulkLoading || approvalDisabledReason !== undefined}
+              title={approvalDisabledReason}
               data-testid="patch-bulk-decline"
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-destructive/40 bg-destructive/10 px-3 text-xs font-medium text-destructive hover:bg-destructive/20 disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-destructive/40 bg-destructive/10 px-3 text-xs font-medium text-destructive hover:bg-destructive/20 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {bulkLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <XCircle className="h-3.5 w-3.5" />}
               {t('patchList.actions.declineCount', { count: selectedDeclinableIds.length })}
@@ -802,7 +824,7 @@ export default function PatchList({
                       : ChevronDown
                     : ChevronsUpDown;
                   return (
-                    <th key={key} className="px-4 py-3" aria-sort={active ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                    <th key={key} className={cn('px-4 py-3', COLUMN_CLASS[key])} aria-sort={active ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}>
                       <button
                         type="button"
                         onClick={() => handleSort(key)}
@@ -819,7 +841,7 @@ export default function PatchList({
                     </th>
                   );
                 })}
-                {loadPatchDevices && <th className="px-4 py-3">{t('patchList.table.devices')}</th>}
+                {loadPatchDevices && <th className={cn('px-4 py-3', WIDE_COLUMN)}>{t('patchList.table.devices')}</th>}
                 <th className="px-4 py-3 text-right">{t('patchList.table.actions')}</th>
               </tr>
             </thead>
@@ -854,13 +876,37 @@ export default function PatchList({
                           )}
                         </button>
                       </td>
-                      <td className="px-4 py-3">{renderTitleCell(patch)}</td>
-                      <td className="px-4 py-3">{renderSeverityBadge(patch)}</td>
-                      <td className="px-4 py-3 text-muted-foreground">{patch.source}</td>
-                      <td className="px-4 py-3 text-muted-foreground">{patch.os}</td>
-                      <td className="px-4 py-3 text-muted-foreground">{renderReleaseDate(patch)}</td>
+                      <td className={cn('px-4 py-3', COLUMN_CLASS.title)}>
+                        {renderTitleCell(patch)}
+                        {/* Fields whose columns are hidden at this width repeat here. */}
+                        <div
+                          data-testid={`patch-row-${patch.id}-meta`}
+                          className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground"
+                        >
+                          <span
+                            title={patch.severitySource === 'derived' ? t('patchList.severity.derivedTooltip') : undefined}
+                            data-testid={`patch-row-${patch.id}-severity-chip`}
+                            className={cn(
+                              'inline-flex w-fit items-center rounded-full border px-2 py-0.5 text-[10px] font-medium min-[1400px]:hidden',
+                              severityConfig[patch.severity].color
+                            )}
+                          >
+                            {t(/* i18n-dynamic */ severityConfig[patch.severity].labelKey)}
+                          </span>
+                          <span className="2xl:hidden">{patch.source} · {patch.os}</span>
+                          {loadPatchDevices && (patch.outstandingDeviceCount ?? 0) > 0 && (
+                            <span className="min-[1400px]:hidden">
+                              {t('patchList.outstandingDevices.badge', { count: patch.outstandingDeviceCount ?? 0 })}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className={cn('px-4 py-3', COLUMN_CLASS.severity)}>{renderSeverityBadge(patch)}</td>
+                      <td className={cn('px-4 py-3 text-muted-foreground', COLUMN_CLASS.source)}>{patch.source}</td>
+                      <td className={cn('px-4 py-3 text-muted-foreground', COLUMN_CLASS.os)}>{patch.os}</td>
+                      <td className={cn('px-4 py-3 text-muted-foreground', COLUMN_CLASS.releaseDate)}>{renderReleaseDate(patch)}</td>
                       <td className="px-4 py-3">{renderApprovalBadge(patch)}</td>
-                      {loadPatchDevices && <td className="px-4 py-3">{renderDevicesCell(patch)}</td>}
+                      {loadPatchDevices && <td className={cn('px-4 py-3', WIDE_COLUMN)}>{renderDevicesCell(patch)}</td>}
                       <td className="px-4 py-3">{renderRowActions(patch)}</td>
                     </tr>
                   );

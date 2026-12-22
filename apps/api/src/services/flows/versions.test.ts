@@ -723,6 +723,15 @@ describe('enableFlow — conversion switch options (#5221 B3)', () => {
     expect(vi.mocked(assessPreApprovals).mock.calls[0]![4]).not.toHaveProperty('scriptReadExecutor');
   });
 
+  it('auditDetails (a bulk batchId, #7947) join the flow.enable audit details; the service keys win', async () => {
+    queueEnable();
+    const r = await enableFlow(auth(), FLOW_ID, { expectedVersion: 3, preApprovedStepIds: [] }, { auditDetails: { batchId: 'b-1', publicationSeq: 99 } });
+    expect(r.ok).toBe(true);
+    const ev = vi.mocked(writeAuditEvent).mock.calls[0]![1] as { action: string; details: Record<string, unknown> };
+    expect(ev.action).toBe('flow.enable');
+    expect(ev.details).toMatchObject({ batchId: 'b-1', publicationSeq: 1, definitionVersion: 3 });
+  });
+
   it('a scriptReadExecutor reaches validation and the pre-approval assessment, nothing else', async () => {
     queueEnable();
     const executor = { marker: 'switch-tx' } as never;
@@ -768,6 +777,16 @@ describe('disableFlow', () => {
     const ev = vi.mocked(writeAuditEvent).mock.calls[0]![1] as { action: string; details: Record<string, unknown> };
     expect(ev.action).toBe('flow.disable');
     expect(ev.details).toMatchObject({ cancelledRuns: 2, cancelRequestedRuns: 2, cancelledIntents: 1 });
+  });
+
+  it('auditDetails (a bulk batchId, #7947) join the flow.disable audit details; the service keys win', async () => {
+    queues.select.push([row({ status: 'enabled', enabledPublicationSeq: 1 })]);
+    queues.update.push([{ id: FLOW_ID }], [], [], []);
+    const r = await disableFlow(auth(), FLOW_ID, { auditDetails: { batchId: 'b-1', cancelledRuns: 99 } });
+    expect(r).toEqual({ ok: true, cancelledRuns: 0 });
+    const ev = vi.mocked(writeAuditEvent).mock.calls[0]![1] as { action: string; details: Record<string, unknown> };
+    expect(ev.action).toBe('flow.disable');
+    expect(ev.details).toMatchObject({ batchId: 'b-1', cancelledRuns: 0, previousStatus: 'enabled' });
   });
 
   it('no parked runs ⇒ no intent update', async () => {
@@ -911,5 +930,46 @@ describe('assertDelegatorAuthority', () => {
     queues.select.push([{ status: 'active' }]);
     vi.mocked(getUserPermissions).mockResolvedValue(perms({ permissions: ALL_PERMS }));
     expect(await assertDelegatorAuthority(pub(), ORG_OWNER, RULE7)).toBe(true);
+  });
+});
+
+describe('enableFlow — document v2 (#13824)', () => {
+  const T1 = '11111111-1111-4111-8111-000000000001';
+  const T2 = '11111111-1111-4111-8111-000000000002';
+  const { trigger: _v1, ...BODY } = MANUAL_DOC;
+  const v2 = (...triggers: unknown[]) => ({ ...BODY, version: 2, triggers, quietPeriodMinutes: 60 });
+  const hourly = { id: T1, kind: 'schedule', cron: '0 * * * *', timezone: 'UTC' };
+  const daily = { id: T2, kind: 'schedule', cron: '15 6 * * *', timezone: 'UTC' };
+  const offline = { id: '11111111-1111-4111-8111-000000000003', kind: 'event', eventType: 'device.offline', filter: {} };
+  const webhook = { id: '11111111-1111-4111-8111-000000000003', kind: 'webhook', auth: 'hmac' };
+  const enable = () => enableFlow(auth(), FLOW_ID, { expectedVersion: 3, preApprovedStepIds: [] });
+
+  it('stamps the current occurrence of every schedule, so none of them fires a past one', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-25T13:37:00Z'));
+    queueEnable(row({ definition: v2(hourly, webhook, daily), webhookSecretEncrypted: 'enc:v3:k:x', webhookSecretRotatedAt: new Date('2026-10-20T00:00:00Z') }));
+    expect((await enable()).ok).toBe(true);
+    expect(JSON.parse(setOf(callsOf('update')[0]!).scheduleLastOccurrenceKey as string)).toEqual({
+      [T1]: '2026-10-25T13:00@UTC', [T2]: '2026-10-25T06:15@UTC',
+    });
+    expect(valuesOf(callsOf('insert')[0]!).definition).toEqual(v2(hourly, webhook, daily));
+  });
+
+  it('an event trigger anywhere in the list needs durable delivery', async () => {
+    queues.select.push([row({ definition: v2(hourly, offline) })]);
+    vi.mocked(eventDispatchMode).mockReturnValue('off' as never);
+    vi.mocked(eventDispatchQueueSubscribers).mockReturnValue(new Set() as never);
+    expect(await enable()).toEqual({ ok: false, error: 'event_dispatch_not_durable' });
+  });
+
+  it('a webhook trigger anywhere in the list needs a secret', async () => {
+    queues.select.push([row({ definition: v2(hourly, webhook), webhookSecretEncrypted: null, webhookSecretFingerprint: null, webhookSecretRotatedAt: null })]);
+    expect(await enable()).toEqual({ ok: false, error: 'webhook_secret_missing' });
+  });
+
+  it('an empty list enables with no cursor', async () => {
+    queueEnable(row({ definition: v2() }));
+    expect((await enable()).ok).toBe(true);
+    expect(setOf(callsOf('update')[0]!).scheduleLastOccurrenceKey).toBeNull();
   });
 });

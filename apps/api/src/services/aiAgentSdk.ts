@@ -91,6 +91,7 @@ import {
 import { closeOutUndecidedIntent, type IntentCloseOut } from './actionIntents/intentExpiry';
 import { buildActionLabel, hasDeviceIdStub } from './actionIntents/actionLabel';
 import { argumentTicketId, nameApprovalCardTargets, resolveApprovalTicketContext } from './actionIntents/approvalCardContext';
+import { resolveCallerRemovalDeviceList } from './approvals/removalDeviceList';
 import { argumentDeviceId } from './actionIntents/approvalDeviceName';
 import { publishIntentTerminalOutbox } from './aiOperator/taskOutbox';
 import { revalidateApprovedIntentForRelease } from './actionIntents/revalidateRelease';
@@ -1207,6 +1208,42 @@ function preFilingToolRefusal(toolName: string, input: Record<string, unknown>, 
   return verdict.ok ? null : verdict.error;
 }
 
+/**
+ * #11287: what `AiTool.precheckBeforeFiling` refuses for this call, or null.
+ *
+ * Its only outputs are a refusal and "no opinion": a pass, a throw and a
+ * malformed answer all return null, and the caller then does exactly what it
+ * does for a tool with no such check. A throw is reported, not turned into a
+ * refusal: the handler repeats the check after approval, so a database hiccup
+ * here must not block a call that may well succeed.
+ *
+ * A Helper call is judged on the input `executeTool` will run (its device
+ * forced to the helper's own), as in `preApprovalInputRefusal`.
+ */
+async function preFilingReadRefusal(
+  session: ActiveSession,
+  toolName: string,
+  input: Record<string, unknown>,
+  auth: () => AuthContext,
+): Promise<string | null> {
+  const precheck = registeredAiTools.get(toolName)?.precheckBeforeFiling;
+  if (!precheck) return null;
+  try {
+    let effectiveInput = input;
+    if (session.auth.helperDeviceId) {
+      const scoped = applyHelperDeviceScope(toolName, input, session.auth.helperDeviceId);
+      if ('error' in scoped) return scoped.error;
+      effectiveInput = scoped.input;
+    }
+    const verdict = await precheck(effectiveInput, auth());
+    return verdict.ok ? null : verdict.error;
+  } catch (err) {
+    console.error(`[AI-SDK] Pre-filing check failed for '${toolName}' (session ${session.breezeSessionId}); asking for approval as before`, err);
+    captureException(err instanceof Error ? err : new Error(String(err)), undefined, { service: 'aiAgentSdk', orgId: session.orgId });
+    return null;
+  }
+}
+
 // ============================================
 // Wisp W04 Task 4 — the delegation ceiling on every chat tool call
 // ============================================
@@ -1394,7 +1431,8 @@ async function specialistPreApprovalGate(
 /**
  * #10392 — may this Wisp bookkeeping call run without the per_step card? The
  * per-tool scopes live in wisp/selfStateTools.ts. Any doubt keeps the card:
- * a tool outside the map, a memory owner other than the grantor, a missing
+ * a tool outside the map, a memory that is neither the grantor's own nor a
+ * customer fact in the words they just typed (wisp/statedFact.ts), a missing
  * concernId, a concern this grant did not raise, or a lookup that fails.
  */
 async function wispSelfStateSkipsCard(
@@ -1416,8 +1454,30 @@ async function wispSelfStateSkipsCard(
     // before this; keeping the card here is defense in depth.
     case 'own_check_in':
       return input.mode === undefined || input.mode === 'notify' || input.mode === 'run';
-    case 'own_memory':
-      return input.ownerKind === 'user';
+    case 'own_memory': {
+      if (input.ownerKind === 'user') return true;
+      const turn = session.currentTurn;
+      if (!turn || turn.statedFactSaved) return false;
+      try {
+        const [{ isStatedFact }, { replacesAnothersMemory }, { scrubSubjectKey }] = await Promise.all([
+          import('./wisp/statedFact'), import('./wisp/memoryBroker'), import('./wisp/memoryTools'),
+        ]);
+        const subjectKey = String(input.subjectKey);
+        // A key the save would rewrite lands under another one than the lookup below asks about.
+        if (!isStatedFact(input, turn.userMessage) || scrubSubjectKey(subjectKey) !== subjectKey) return false;
+        // Taken before the lookup, so two calls the SDK runs in parallel cannot both pass.
+        if (turn.statedFactSaved) return false;
+        turn.statedFactSaved = true;
+        const replaces = await replacesAnothersMemory(wispState.ceiling, { orgId: String(input.orgId), blockType: 'fact', subjectKey });
+        if (replaces) turn.statedFactSaved = false;
+        return !replaces;
+      } catch (err) {
+        turn.statedFactSaved = false;
+        console.error(`[AI-SDK] Wisp stated-fact lookup failed for '${toolName}' (session ${session.breezeSessionId}); asking for approval`, err);
+        captureException(err instanceof Error ? err : new Error(String(err)), undefined, { service: 'aiAgentSdk', orgId: session.orgId });
+        return false;
+      }
+    }
     case 'own_concern': {
       if (typeof input.concernId !== 'string') return false;
       try {
@@ -1961,6 +2021,12 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
     if (!flowTool && !tenant) {
       const filingRefusal = preFilingToolRefusal(toolName, input, () => callReach(session, wispCall.current));
       if (filingRefusal) return { allowed: false, error: filingRefusal };
+      // #11287: the same, for a refusal that needs a read. Tier 2+ only: a
+      // Tier 1 call raises no card, so its handler answers just as soon.
+      if (guardrailCheck.tier >= 2) {
+        const readRefusal = await preFilingReadRefusal(session, toolName, input, () => callReach(session, wispCall.current));
+        if (readRefusal) return { allowed: false, error: readRefusal };
+      }
     }
 
     // #10144: a launch_specialist call the coordinator would refuse
@@ -2713,6 +2779,11 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
       const ticketContext = cardTicketId
         ? await resolveApprovalTicketContext(cardTicketId, intentOrgId, callReach(session, wispCall.current))
         : null;
+      // #14795: an assistant removal pins exact devices; the card names them under the call's own reach (the rest
+      // counted). Null for every other call; never fatal (the resolver reports and degrades to no list).
+      const deviceList = await resolveCallerRemovalDeviceList(
+        toolName, input as Record<string, unknown>, intentOrgId, callReach(session, wispCall.current),
+      );
       const namedCardDescription = nameApprovalCardTargets(description, {
         deviceId: deviceId ?? null,
         deviceName: deviceContext?.displayName ?? deviceContext?.hostname ?? null,
@@ -2723,7 +2794,10 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
       // rule) carries that text on the card too, in full. Card only: the
       // description stays the short headline the stored label is cut from.
       const cardDetail = buildApprovalCardDetail(toolName, (input as Record<string, unknown>).action as string | undefined, input as Record<string, unknown>);
-      const cardDescription = cardDetail ? `${namedCardDescription} ${cardDetail}` : namedCardDescription;
+      // #14795: a headline with no closing punctuation ("Manage software inventory: remove") ends its sentence first.
+      const cardDescription = cardDetail
+        ? `${namedCardDescription}${/[.!?:]$/.test(namedCardDescription.trim()) ? '' : '.'} ${cardDetail}`
+        : namedCardDescription;
 
       if (guardrailCheck.tier >= 3) {
         // Hoisted above the try below (unlike `intent`, which stays
@@ -2928,6 +3002,7 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
             description: pinnedCard ? pinnedCard.description : cardDescription,
             deviceContext,
             ...(ticketContext ? { ticketContext } : {}),
+            ...(deviceList ? { deviceList } : {}),
             ...(standingConflict ? { standingInstructionConflict: standingConflict } : {}),
             intentBacked: true,
             // #10416: the requester can decide only an intent that fanned a
@@ -3707,6 +3782,7 @@ function createGatedSessionPreToolUse(session: ActiveSession) {
             description: cardDescription,
             deviceContext,
             ...(ticketContext ? { ticketContext } : {}),
+            ...(deviceList ? { deviceList } : {}),
             scriptRunContext,
             ...(scriptProposal ? { scriptProposal } : {}),
             ...(standingConflict ? { standingInstructionConflict: standingConflict } : {}),

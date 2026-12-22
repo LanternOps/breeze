@@ -99,6 +99,7 @@ const STORED_MEMBER_READERS: Record<string, { use: StoredUse; why: string }> = {
   // Showing and counting.
   'routes/devices/core.ts': { use: 'shows', why: 'filters the device list by group and lists a device\'s groups' },
   'services/deviceListQuery/groups.ts': { use: 'shows', why: 'filters device list queries by group' },
+  'services/deviceListQuery/projections/admission.ts': { use: 'shows', why: 'shows each listed device\'s state in a reviewed group\'s review list; the decisions go through services/groupAdmissions.ts' },
   'routes/partnerApi/devices.ts': { use: 'shows', why: 'lists each device\'s groups in the partner API device list' },
   'routes/analytics.ts': { use: 'shows', why: 'measures an SLA definition over a group\'s devices for a report' },
   'routes/monitorDefinitions.ts': { use: 'shows', why: 'lists the devices a monitor\'s policies are assigned to, for the monitor view' },

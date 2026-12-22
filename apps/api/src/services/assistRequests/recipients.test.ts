@@ -22,7 +22,7 @@ vi.mock('../secretCrypto', () => ({
   },
 }));
 
-const device = { id: randomUUID(), orgId: randomUUID(), agentId: 'agent', ownershipEpoch: 4 };
+const device = { id: randomUUID(), orgId: randomUUID(), agentId: 'agent', ownershipEpoch: 4, status: 'online' };
 const shared = 'win:S-1-5-21-1001';
 const other = 'win:S-1-5-21-1002';
 
@@ -69,6 +69,14 @@ it('lists live accounts first, then ended accounts by name with no signedInNow f
   expect(rows.map(row => row.displayName)).toEqual(['Zoe', 'Amy', 'Ben']);
   expect(rows[0]?.signedInNow).toBe(true);
   for (const row of rows.slice(1)) expect(row).not.toHaveProperty('signedInNow');
+});
+
+it.each(['offline', 'maintenance', 'quarantined'])('never says signed in now while the device is %s', async status => {
+  credential(shared, 'Zoe', -0.01);
+  credential(other, 'Ben', 1);
+  const rows = await listAssistRecipients({ ...device, status }, {});
+  expect(rows.map(row => row.displayName)).toEqual(['Ben', 'Zoe']);
+  for (const row of rows) expect(row).not.toHaveProperty('signedInNow');
 });
 
 it('groups a shared OS account once with only its open requests on this install', async () => {

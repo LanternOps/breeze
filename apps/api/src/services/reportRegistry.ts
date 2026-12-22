@@ -57,6 +57,9 @@ export interface ReportTypeDef {
    *  output type is the plain record every generator already takes; the
    *  `satisfies` below rejects any schema whose output is not an object. */
   readonly configSchema: z.ZodType<Record<string, unknown>>;
+  /** The type's generator honours `filters.groupIds` (device group scope,
+   *  #13138). Any other type refuses a non-empty list with 400. */
+  readonly deviceGroupScope?: true;
   readonly supportedScopes: readonly ('organization' | 'partner')[];
   /** 'managed_evidence' means MANAGED_EVIDENCE_REGISTRY authorizes a system
    *  principal for this type. The registry test pins the two sets equal. */
@@ -146,6 +149,7 @@ const BUSINESS_DETAIL_ROW_CAP = 5000;
 
 const generators = {
   device_inventory: {
+    deviceGroupScope: true,
     type: 'device_inventory', label: 'Device inventory',
     configSchema: legacyReportConfigSchema, supportedScopes: ORG_ONLY,
     execution: 'user', audience: 'any', requiredPermissions: NO_EXTRA_PERMISSIONS, detailRowCap: UNCAPPED,
@@ -160,6 +164,7 @@ const generators = {
     },
   },
   software_inventory: {
+    deviceGroupScope: true,
     type: 'software_inventory', label: 'Software inventory',
     configSchema: legacyReportConfigSchema, supportedScopes: ORG_ONLY,
     execution: 'user', audience: 'any', requiredPermissions: NO_EXTRA_PERMISSIONS, detailRowCap: UNCAPPED,
@@ -182,6 +187,7 @@ const generators = {
     },
   },
   compliance: {
+    deviceGroupScope: true,
     type: 'compliance', label: 'Compliance',
     configSchema: legacyReportConfigSchema, supportedScopes: ORG_ONLY,
     execution: 'user', audience: 'any', requiredPermissions: NO_EXTRA_PERMISSIONS, detailRowCap: UNCAPPED,

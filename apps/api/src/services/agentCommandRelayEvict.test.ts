@@ -23,6 +23,7 @@ vi.mock('./agentPresence', () => ({
 }));
 vi.mock('../db', () => ({
   hasDbAccessContext: vi.fn(() => false),
+  runAfterDbContextCommit: vi.fn(),
 }));
 vi.mock('./bullmqQueue', () => ({
   createInstrumentedQueue: vi.fn(),

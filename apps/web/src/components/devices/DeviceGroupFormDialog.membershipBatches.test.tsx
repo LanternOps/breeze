@@ -77,6 +77,9 @@ describe('DeviceGroupFormDialog sends static membership in batches of the per-re
       ['/device-groups/group-new/devices', { deviceIds: ['d3', 'd4'] }],
       ['/device-groups/group-new/devices', { deviceIds: ['d5'] }],
     ]);
+    // One success message, after every batch (#14316).
+    expect(vi.mocked(showToast)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(showToast)).toHaveBeenCalledWith({ type: 'success', message: 'Group "Many" created' });
   });
 
   it('closes as saved when a later batch fails, so a retry edits the created group instead of creating another', async () => {

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Monitor, Users, Filter as FilterIcon, Globe, Save } from 'lucide-react';
 import type { FilterConditionGroup, DeploymentTargetConfig, DeploymentTargetType } from '@breeze/shared';
-import { FilterBuilder, DEFAULT_FILTER_FIELDS } from './FilterBuilder';
+import { FilterBuilder } from './FilterBuilder';
+import { TARGET_FILTER_FIELDS } from './targetFilterCompleteness';
 import { FilterPreview } from './FilterPreview';
 import { useFilterPreview } from '../../hooks/useFilterPreview';
 import { fetchWithAuth } from '../../stores/auth';
@@ -14,6 +15,7 @@ import { GroupExecutionNotice } from './GroupExecutionNotice';
 import type { GroupExecutionVerdict } from '@breeze/shared';
 import { DeviceGroupFormDialog } from '../devices/DeviceGroupFormDialog';
 import { usePartnerGroupCapabilities } from '../devices/partnerGroups';
+import { conditionIsComplete } from '../../lib/filterConditionCompleteness';
 
 type TargetMode = 'all' | 'manual' | 'groups' | 'filter';
 
@@ -34,6 +36,7 @@ interface ProvidedDeviceOption {
   hostname: string;
   os?: string;
   status?: string;
+  excludeStatus?: string;
   siteId?: string;
   siteName?: string;
 }
@@ -51,6 +54,7 @@ export interface DeviceTargetSelectorProps {
   orgId?: string;
   siteId?: string;
   status?: string;
+  excludeStatus?: string;
   osType?: string;
   /**
    * The target runs things (scripts, automations, software deployments): say,
@@ -123,6 +127,7 @@ export function DeviceTargetSelector({
   orgId,
   siteId,
   status,
+  excludeStatus,
   osType,
   executionTarget = false,
   groupOwnerScope = 'organization',
@@ -166,6 +171,7 @@ export function DeviceTargetSelector({
     orgId,
     siteId,
     status,
+    excludeStatus,
     osType,
   });
 
@@ -200,7 +206,10 @@ export function DeviceTargetSelector({
     };
   }, [propDevices, value.deviceIds]);
 
-  const deviceOptions = providedDeviceOptions ?? fetchedDeviceOptions;
+  const unfilteredDeviceOptions = providedDeviceOptions ?? fetchedDeviceOptions;
+  const deviceOptions = excludeStatus
+    ? { ...unfilteredDeviceOptions, options: unfilteredDeviceOptions.options.filter((device) => device.status !== excludeStatus) }
+    : unfilteredDeviceOptions;
   const totalDeviceCount = deviceOptions.page?.total ?? 0;
 
   useEffect(() => {
@@ -474,7 +483,7 @@ export function DeviceTargetSelector({
             <FilterBuilder
               value={filterConditions}
               onChange={handleFilterChange}
-              filterFields={DEFAULT_FILTER_FIELDS}
+              filterFields={TARGET_FILTER_FIELDS}
               showPreview={false}
             />
 
@@ -566,12 +575,14 @@ function PartnerGroupCapabilityCheck({ children }: { children: ReactNode }) {
   return canCreatePartnerGroup ? <>{children}</> : null;
 }
 
-/** Whether any condition, at any depth, has a value to match on. */
+/**
+ * Whether any condition, at any depth, is complete (a value-less operator
+ * counts): enough to offer Save as group. The group dialog names any condition
+ * still incomplete (#14356).
+ */
 function filterHasConditionValue(group: FilterConditionGroup): boolean {
   return group.conditions.some((condition) =>
-    'conditions' in condition
-      ? filterHasConditionValue(condition)
-      : condition.value !== '' && condition.value !== null && condition.value !== undefined);
+    'conditions' in condition ? filterHasConditionValue(condition) : conditionIsComplete(condition));
 }
 
 export default DeviceTargetSelector;

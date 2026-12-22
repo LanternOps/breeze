@@ -96,6 +96,12 @@ export interface CreateSoftwareDeploymentInput {
    */
   softwarePolicyId?: string;
   /**
+   * #13183: the fleet request (`POST /software/deployment-requests`) this row
+   * belongs to. Set only by `createSoftwareDeploymentFromRequest` on a fleet
+   * request's behalf; every other caller omits it and the row stores NULL.
+   */
+  requestId?: string | null;
+  /**
    * #7187 — create every row but push nothing; the result carries a
    * `deliver()` that pushes the live devices' commands. For a caller whose
    * transaction stays open after this returns (the automation runtime's claim
@@ -1344,6 +1350,7 @@ export async function createSoftwareDeployment(
     targetType,
     targetIds,
     softwarePolicyId,
+    requestId,
   } = input;
 
   // Mirrors the DB CHECK (software_deployments_one_target_chk): a deployment
@@ -1432,6 +1439,7 @@ export async function createSoftwareDeployment(
       options: storedOptions,
       dependencyFingerprint,
       softwarePolicyId: softwarePolicyId ?? null,
+      requestId: requestId ?? null,
     })
     .returning();
 

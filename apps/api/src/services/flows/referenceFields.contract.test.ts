@@ -114,6 +114,8 @@ describe('flow-eligible core tools: id-typed inputs are classified', () => {
   // auth.wispGrant, which a flow step never carries, so W05 excludes them from flows
   // (FLOW_EXCLUDED_CORE_TOOLS). Same for the W08 link tools (link_entity.id /
   // link_entity.orgId are id-typed, but link_entity never runs in a flow).
+  // #14146: query_backups resolves orgId against caller access and looks up seriesId
+  // through the scoped device join (aiToolsBackupReadsSiteScope).
   // #10396 added search_agent_logs.orgId: resolveReadableToolOrgScope re-checks
   // it against auth.canAccessOrg at run time and refuses an org outside reach.
   // #10161: manage_tickets.intoTicketId uses findTicketWithAccess for org +
@@ -474,6 +476,8 @@ describe('flow-eligible core tools: id-typed inputs are classified', () => {
         "query_analytics.slaId",
         "query_audit_log.resourceId",
         "query_backups.configId",
+        "query_backups.orgId",
+        "query_backups.seriesId",
         "query_devices.siteId",
         "query_psa_status.connectionId",
         "read_artifact.handle",

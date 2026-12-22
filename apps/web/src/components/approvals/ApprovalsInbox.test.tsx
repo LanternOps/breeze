@@ -6,6 +6,9 @@ import { ActionError } from '@/lib/runAction';
 import { fetchWithAuth } from '../../stores/auth';
 import { AssertionChallengeError } from '../../stores/authenticator';
 
+const scrollWithinNearest = vi.hoisted(() => vi.fn<typeof import('@/lib/scrollWithin').scrollWithinNearest>(() => true));
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
+
 const intentApprovalsMock = vi.hoisted(() => ({
   decide: vi.fn(),
 }));
@@ -1996,17 +1999,8 @@ describe('ApprovalsInbox — client-side expiry refusal at click time (finding #
 // named card, or (if it already left the pending set) show a dismissible
 // notice instead of silently landing on an unrelated list.
 describe('ApprovalsInbox — #intent-<id> deep link (sweep G2-4)', () => {
-  let realScrollIntoView: typeof Element.prototype.scrollIntoView;
-
-  beforeEach(() => {
-    // jsdom has no layout and so no `scrollIntoView` implementation.
-    realScrollIntoView = Element.prototype.scrollIntoView;
-    Element.prototype.scrollIntoView = vi.fn();
-  });
-
   afterEach(() => {
     window.location.hash = '';
-    Element.prototype.scrollIntoView = realScrollIntoView;
   });
 
   it('scrolls to and highlights the card named by the hash', async () => {
@@ -2019,7 +2013,7 @@ describe('ApprovalsInbox — #intent-<id> deep link (sweep G2-4)', () => {
 
     expect(row).toHaveAttribute('id', `intent-${intentId}`);
     expect(row.className).toMatch(/ring-2/);
-    expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({
+    expect(scrollWithinNearest).toHaveBeenCalledWith(row, {
       behavior: 'smooth',
       block: 'center',
     });
@@ -2064,7 +2058,7 @@ describe('ApprovalsInbox — #intent-<id> deep link (sweep G2-4)', () => {
     const row = await screen.findByTestId('approval-row-77777777-7777-4777-8777-777777777777');
 
     await waitFor(() => expect(row.className).toMatch(/ring-2/));
-    expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' });
+    expect(scrollWithinNearest).toHaveBeenCalledWith(row, { block: 'center', behavior: 'smooth' });
     expect(screen.queryByTestId('approval-intent-gone-notice')).not.toBeInTheDocument();
   });
 

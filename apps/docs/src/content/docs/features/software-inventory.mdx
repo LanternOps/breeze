@@ -344,6 +344,24 @@ Cancellation is only allowed when the deployment status is `pending` or `queued`
 
 The operation is audit-logged with the `software.deployment.cancel` action.
 
+### Deploying to a partner-wide group
+
+A partner-wide device group holds devices from several organizations. A fleet deployment installs one package on that group's devices in a single request. Breeze creates one deployment in each organization that has devices in the group, joined by a shared request id, and reports a result for each organization.
+
+In the console, choose **All organizations** in the header, open **Software**, then **Deployments**, and start a deployment. The wizard offers fleet mode when you are a partner user with access to every organization and no site restriction. Pick a partner-owned package, pick one or more partner-wide groups, and review how many devices each organization contributes before you create the request.
+
+The limits of a fleet deployment:
+
+- Partner-owned packages only. A package that belongs to one organization is not offered.
+- Install only.
+- Partner-wide groups only. Organization groups, single devices and filters are not offered.
+- Immediate or scheduled. A maintenance window is not available.
+- At most 500 devices per request. A request over the limit is refused with the device count, and nothing is deployed.
+
+If some organizations fail, the result shows each organization's outcome and a button to retry only the organizations that were not created. The retry reuses the same request id, so an organization that already has its deployment is not deployed twice. In the **Deployments** list, the **All organizations** view shows one row per fleet request. Open a request to see its deployments grouped by organization. Inside one organization, a deployment that belongs to a fleet request carries a **Fleet request** chip that opens the request.
+
+A fleet deployment is a one-time push. To keep a package installed, including on devices that join the group later, use a software policy on the group instead. Use a fleet deployment for an urgent install, a one-time rollout, or a test before you arm a policy.
+
 ---
 
 ## Deployment Results
@@ -509,6 +527,8 @@ The **Actions** menu on each row is a shortcut into policy management without le
 <Aside type="tip">
   Approve, Deny, and Clear write to the same auto-managed **Default Allowlist** / **Default Blocklist** policies every organization gets on first use -- they are ordinary software policies, editable or deletable from the **Policies** tab like any other. See [Software Policies](/features/software-policies/) for how policy mode, enforcement, and configuration-policy linking work.
 </Aside>
+
+The first Approve or Deny assigns the **Default Allowlist Config** or **Default Blocklist Config** configuration policy to the whole organization. If that policy, or the policy it inherits from, carries settings that need more than `devices.write` to assign (for example vendor updates, security agents, HP warranty collection or BitLocker suspension), the same permission is needed here. Without it, the software is still added to the list, and the message says the configuration policy was not assigned.
 
 ---
 

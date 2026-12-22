@@ -151,6 +151,7 @@ const FIELD_KINDS: Readonly<Record<string, RuleFieldKind>> = {
   'patches.pending': 'polarity',
   'alerts.critical': 'polarity',
   'system.rebootRequired': 'polarity',
+  hasBrokenInstall: 'polarity',
   logShippingFailing: 'polarity',
   orgId: 'id',
   siteId: 'id',
@@ -497,8 +498,17 @@ const DATETIME_RULES: Record<string, OperatorRule> = {
   isNotNull: valueless('is set'),
 };
 
-/** `contains` on tags is not listed: the engine runs a text match on the list column, which the database refuses. */
+/**
+ * `contains` on tags matches when at least one tag contains the text, in any
+ * letter case, wildcards taken literally (`tagsContainsSQL`). Only one
+ * non-blank text is accepted, as the other text rules accept one text: a list
+ * (even of one item), blank text and non-text are refused.
+ */
+const tagsContains: OperatorRule = ({ value }) =>
+  words(nonEmptyText(value) && value.trim() !== '' ? `At least one tag contains ${quoted(value)} ${ANY_CASE}` : null, 'a non-blank text');
+
 const TAGS_RULES: Record<string, OperatorRule> = {
+  contains: tagsContains,
   hasAny: textList('has any of'),
   hasAll: textList('has all of'),
   isEmpty: valueless('is empty'),

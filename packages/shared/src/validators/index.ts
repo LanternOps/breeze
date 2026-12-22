@@ -24,6 +24,7 @@ import { canonicalizeTimezone, isValidIanaTimezone, UTC_TIMEZONE } from '../util
 export * from './automationActions';
 export * from './automationTriggers';
 export * from './listPreferences';
+export * from './dashboardGroups';
 
 export * from './reliability';
 export * from './businessEmail';
@@ -968,6 +969,11 @@ export const patchInlineSettingsSchema = z.object({
   rebootPromptTitle: rebootPromptTextSchemas.title,
   rebootPromptBody: rebootPromptTextSchemas.body,
   rebootPromptButton: rebootPromptTextSchemas.button,
+  // #12321: suspend BitLocker on the system drive just before every restart
+  // Breeze sends to a Windows PC with a startup PIN or startup key, for up to
+  // two restarts. Off by default. Turning it on is gated like vendor updates
+  // (devices.execute + MFA; refused for AI tools).
+  rebootSuspendBitLocker: z.boolean().default(false),
   // #1872: enforce Breeze as the sole patch source on Windows endpoints. When
   // true the agent suppresses the native Windows Update automatic-install
   // channel (NoAutoUpdate=1); Breeze's own WUA-driven installs are unaffected.
@@ -1632,3 +1638,16 @@ export * from './hpWarrantyObserve';
 export * from './unitLength';
 export * from './migrationWindows';
 export * from './deviceList';
+
+// Third-party patch outcomes (#14129)
+export * from './patchOutcome';
+
+// Software removal from the Software inventory page.
+export * from './softwareRemoval';
+
+// Software policy rule schema (#7947, #8959)
+export * from './softwarePolicyRules';
+export * from './softwareInventoryBulk';
+
+// Command reconcile on agent reconnect (#14621)
+export * from './commandReconcile';

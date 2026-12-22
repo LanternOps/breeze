@@ -128,7 +128,8 @@
     "findings": "Rilevazioni",
     "impact": "Impatto",
     "aiKnowledgeSources": "Fonti di conoscenza",
-    "wispLockedServer": "Wisp funziona su Breeze Cloud. Non è disponibile su questo server."
+    "wispLockedServer": "Wisp funziona su Breeze Cloud. Non è disponibile su questo server.",
+    "patchAdvisories": "Avvisi sulle patch"
   },
   "documentTitles": {
     "dashboard": "Dashboard",
@@ -276,6 +277,17 @@
       "descending": "Decrescente",
       "sortBy": "Ordina per {{label}}",
       "sortByWithDirection": "Ordina per {{label}}, {{direction}}"
+    },
+    "siteScope": {
+      "label": "Sede: {{name}}",
+      "loading": "Caricamento della sede…",
+      "remove": "Rimuovi filtro sede",
+      "forbidden": "Non hai accesso a questa sede",
+      "notFound": "Questa sede non è stata trovata",
+      "error": "Impossibile caricare questa sede",
+      "mismatch": "{{site}} non appartiene a {{orgName}}",
+      "mismatchAll": "{{site}} non appartiene all’organizzazione selezionata",
+      "noRows": "Rimuovi il filtro sede per vedere l’elenco di questa organizzazione."
     }
   },
   "dashboard": {
@@ -341,6 +353,17 @@
         "site": "Sede",
         "page": "Pagina"
       }
+    },
+    "groups": {
+      "title": "Gruppi di dispositivi",
+      "empty": "Mostra qui i gruppi di dispositivi che segui.",
+      "emptyAction": "Apri Gruppi di dispositivi",
+      "remove": "Rimuovi dalla dashboard",
+      "otherOrgs_one": "{{count}} in più in altre organizzazioni",
+      "otherOrgs_other": "{{count}} in più in altre organizzazioni",
+      "evaluated": "Valutato {{time}}",
+      "loadFailed": "Non è stato possibile caricare il numero di dispositivi di questi gruppi.",
+      "saveFailed": "Non è stato possibile aggiornare la dashboard."
     },
     "alerts": {
       "title": "Avvisi recenti",
@@ -518,7 +541,10 @@
       "dynamic": "Dinamico",
       "savedGroupNotSelected": "\"{{name}}\" è stato salvato come gruppo di dispositivi ma non selezionato: la destinazione resta questo filtro.",
       "unavailableGroup": "Non disponibile come destinazione qui (gruppo {{id}}). Deselezionalo per rimuoverlo.",
-      "savedGroupNotPartnerWide": "Qui solo i gruppi di dispositivi a livello di partner possono essere destinazioni."
+      "savedGroupNotPartnerWide": "Qui solo i gruppi di dispositivi a livello di partner possono essere destinazioni.",
+      "conditionRequired": "Aggiungi almeno una condizione di filtro o scegli un'altra destinazione.",
+      "conditionIncompleteNext": "Completa o rimuovi la condizione «{{field}}» prima di continuare.",
+      "conditionGroupEmptyNext": "Aggiungi una condizione al gruppo di condizioni vuoto o rimuovi il gruppo prima di continuare."
     },
     "preview": {
       "title": "Dispositivi corrispondenti",
@@ -530,28 +556,28 @@
       "noMatches": "Nessun dispositivo corrisponde ai criteri di filtro attuali"
     },
     "operators": {
-      "equals": "è uguale",
-      "notEquals": "non è uguale",
+      "equals": "è",
+      "notEquals": "non è",
       "greaterThan": "maggiore di",
-      "greaterThanOrEquals": "maggiore o uguale",
-      "lessThan": "meno di",
-      "lessThanOrEquals": "inferiore o uguale",
+      "greaterThanOrEquals": "maggiore o uguale a",
+      "lessThan": "minore di",
+      "lessThanOrEquals": "minore o uguale a",
       "contains": "contiene",
       "notContains": "non contiene",
       "startsWith": "inizia con",
       "endsWith": "termina con",
       "matches": "corrisponde all'espressione regolare",
-      "in": "è uno di",
-      "notIn": "non è uno di",
+      "in": "è uno qualsiasi di",
+      "notIn": "non è nessuno di",
       "hasAny": "contiene almeno uno tra",
       "hasAll": "contiene tutti",
       "isEmpty": "è vuoto",
       "isNotEmpty": "non è vuoto",
-      "isNull": "è vuoto",
-      "isNotNull": "non è vuoto",
-      "before": "è prima",
-      "after": "è dopo",
-      "between": "è tra",
+      "isNull": "è nullo",
+      "isNotNull": "non è nullo",
+      "before": "prima di",
+      "after": "dopo",
+      "between": "tra",
       "withinLast": "negli ultimi",
       "notWithinLast": "non negli ultimi",
       "below": "inferiore a",
@@ -568,6 +594,9 @@
       "hostnameExample": "ad esempio, srv-web-01",
       "softwareExample": "ad esempio, Chrome",
       "enterValue": "Inserisci il valore",
+      "selectValue": "Seleziona un valore",
+      "unknownGroup": "Gruppo sconosciuto",
+      "unknownSite": "Sito sconosciuto",
       "units": {
         "minutes": "minuti",
         "hours": "ore",
@@ -579,7 +608,11 @@
         "decommissioned": "Rimosso"
       },
       "softwareName": "Nome del software",
-      "softwareVersion": "Versione del software"
+      "softwareVersion": "Versione del software",
+      "watchdogStatus": {
+        "connected": "Connesso",
+        "failover": "In subentro"
+      }
     },
     "groupExecution": {
       "skip": "Script, automazioni e distribuzioni software salteranno questo gruppo.",
@@ -611,6 +644,7 @@
         "policyRunsOn_one": "Gli script e le automazioni di questa policy vengono eseguiti su {{count}} dispositivo ammesso.",
         "policyRunsOn_other": "Gli script e le automazioni di questa policy vengono eseguiti su {{count}} dispositivi ammessi.",
         "policyRunsOnNone": "Gli script e le automazioni di questa policy vengono eseguiti su 0 dispositivi finché non vengono ammessi dei membri.",
+        "policyPeripheral": "Il controllo delle periferiche di questa policy si applica per intero quando un dispositivo viene ammesso. Fino ad allora si applica solo alle classi di dispositivo in cui è più restrittivo.",
         "proposed_one": "{{count}} proposta non è ammessa.",
         "proposed_other": "{{count}} proposte non sono ammesse.",
         "review": "Rivedi"
@@ -845,7 +879,11 @@
       },
       "numberHint": "{{mod}}1–9 per aprire",
       "thisCustomerOnly": "Solo questo cliente",
-      "partnerWide": "Intero partner"
+      "partnerWide": "Intero partner",
+      "siteTabs": {
+        "policies": "Criteri di configurazione",
+        "details": "Dettagli"
+      }
     },
     "notifications": {
       "replyToast": {
@@ -2269,7 +2307,10 @@
         "empty": {
           "title": "La flotta è pulita",
           "noMatchesTitle": "Nessuna rilevazione corrispondente",
-          "body": "Nessuna rilevazione corrisponde a questi filtri al momento."
+          "body": "Nessuna rilevazione corrisponde a questi filtri al momento.",
+          "orgTitle": "{{name}} non ha rilevamenti",
+          "orgTitleNameless": "Questa organizzazione non ha rilevamenti",
+          "bodyClean": "Al momento nessun rilevamento aperto o preso in carico."
         },
         "errors": {
           "loadFailed": "Impossibile caricare le rilevazioni della flotta",
@@ -2293,9 +2334,8 @@
         "membersHeading": "Dispositivi interessati",
         "membersEmpty": "Nessun dispositivo registrato per questa rilevazione.",
         "table": {
-          "device": "Dispositivo",
           "source": "Origine",
-          "lastSeen": "Vista l'ultima volta"
+          "memberLastSeen": "Vista l'ultima volta nella rilevazione"
         },
         "runsHeading": "Cronologia delle correzioni",
         "runsEmpty": "Nessuna correzione è ancora stata eseguita per questa rilevazione.",
@@ -2328,6 +2368,11 @@
         },
         "resolutionReasons": {
           "sourceCleared": "il segnale sottostante è scomparso"
+        },
+        "sourceKinds": {
+          "metric_anomaly_episode": "Anomalia delle metriche",
+          "log_correlation": "Correlazione dei log",
+          "device_reliability": "Affidabilità del dispositivo"
         }
       },
       "FixPicker": {
@@ -2905,6 +2950,44 @@
       "saving": "Salvataggio in corso…",
       "saved": "Elenco degli strumenti MCP salvato",
       "saveFailed": "Impossibile salvare l’elenco degli strumenti MCP"
+    },
+    "onedrive": {
+      "presetLabel": "Con stato OneDrive segnalato",
+      "empty": "Nessun dispositivo segnala ancora lo stato di OneDrive. Abilita la funzionalità OneDrive Helper in un criterio di configurazione e assegnalo ai tuoi dispositivi: lo segnaleranno al prossimo heartbeat dopo l’applicazione del criterio.",
+      "tiles": {
+        "devicesReporting": "Dispositivi che segnalano",
+        "devicesWithState": "dispositivi con stato di OneDrive",
+        "ofReporting": "su {{total}} che segnalano",
+        "devicesWithDrift": "dispositivi con scostamento di montaggio"
+      },
+      "columns": {
+        "signIn": "Accesso",
+        "filesOnDemand": "File su richiesta",
+        "kfm": "Spostamento cartelle note",
+        "mounted": "Montate",
+        "entitled": "Autorizzate",
+        "drift": "Scostamento",
+        "lastReported": "Ultima segnalazione"
+      },
+      "values": {
+        "signedIn": "Accesso eseguito",
+        "notSignedIn": "Accesso non eseguito",
+        "on": "Attivo",
+        "off": "Disattivo",
+        "noFolders": "Nessuna cartella",
+        "redirected": "{{redirected}}/{{total}} reindirizzate"
+      },
+      "filters": {
+        "kfmProtected": "Protetto da KFM",
+        "kfmGap": "Lacuna KFM",
+        "hasDrift": "Con scostamento",
+        "kfmFolders": "Cartelle KFM segnalate",
+        "kfmRedirected": "Cartelle KFM reindirizzate"
+      },
+      "driftReasons": {
+        "not_mounted": "Non montata",
+        "not_mounted_ambiguous": "Non montata (più di una libreria ha questo nome)"
+      }
     }
   },
   "whatsNew": {
@@ -3097,6 +3180,25 @@
     "preferences": {
       "saveFailed": "Non è stato possibile salvare le impostazioni dell'elenco. Vengono conservate in questo browser."
     },
-    "actionFailed": "Impossibile completare l’azione."
+    "actionFailed": "Impossibile completare l’azione.",
+    "bulkResult": {
+      "succeeded": "{{formatted}} modificati",
+      "succeeded_one": "{{formatted}} modificato",
+      "succeeded_other": "{{formatted}} modificati",
+      "partial": "{{changed}} di {{total}} modificati",
+      "nothingChanged": "Nessuna modifica: tutti gli elementi erano già impostati così",
+      "skippedReason": "{{formatted}} ignorati: {{reason}}",
+      "skippedReason_one": "{{formatted}} ignorato: {{reason}}",
+      "skippedReason_other": "{{formatted}} ignorati: {{reason}}",
+      "skipped": "{{formatted}} ignorati",
+      "skipped_one": "{{formatted}} ignorato",
+      "skipped_other": "{{formatted}} ignorati",
+      "failed": "Impossibile modificare {{formatted}} elementi",
+      "failed_one": "Impossibile modificare {{formatted}} elemento",
+      "failed_other": "Impossibile modificare {{formatted}} elementi",
+      "unchanged": "{{formatted}} già impostati così",
+      "unchanged_one": "{{formatted}} già impostato così",
+      "unchanged_other": "{{formatted}} già impostati così"
+    }
   }
 }

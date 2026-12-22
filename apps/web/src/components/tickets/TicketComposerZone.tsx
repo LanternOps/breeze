@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useState, type ReactNode, type Ref, type RefObject } from 'react';
+import { cn } from '@/lib/utils';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { Sparkles, X } from 'lucide-react';
@@ -56,6 +57,8 @@ interface Props {
   /** Join live on an Assist ticket (#13240 W08); null when the user cannot
    *  write to the ticket, so the control is never offered. */
   live?: AssistLive | null;
+  /** The zone's root: pinned to the bottom of the scrolling workbench on a phone. */
+  zoneRef?: Ref<HTMLDivElement>;
 }
 
 const PANEL = 'rounded-md border bg-muted/30 p-2';
@@ -68,7 +71,7 @@ const PANEL = 'rounded-md border bg-muted/30 p-2';
  */
 export default function TicketComposerZone({
   ticket, merged, config, categories, ai, resolve, pending, checklistConfirm, checklistCounts,
-  onChecklistConfirmCancel, onChecklistConfirmAccept, onSend, onUploadAttachment, templates, templateVars, toolbarExtra, composerFocus, live = null,
+  onChecklistConfirmCancel, onChecklistConfirmAccept, onSend, onUploadAttachment, templates, templateVars, toolbarExtra, composerFocus, live = null, zoneRef,
 }: Props) {
   const { t } = useTranslation('tickets');
   const { triageSuggestion, triageLoading, applyingTriage, rejectingTriage, aiDrafts, draftContent, setDraftContent, sendingDraftId, discardingDraftId } = ai;
@@ -107,6 +110,8 @@ export default function TicketComposerZone({
     };
   }
   const action = live?.available ? liveAction(live) : null;
+  // Whether the status line below has a sentence (its branches, in order).
+  const liveSentence = !!live && (live.joined || !!live.error || !!elsewhere || !!holder);
 
   const panels = !merged && (
     <>
@@ -369,7 +374,7 @@ export default function TicketComposerZone({
     // Rules and the internal wash span the column; only what is written keeps
     // the thread's measure (the feed's right edge). On a phone the zone stays
     // pinned while the header scrolls away with the thread.
-    <div className="shrink-0 bg-background max-sm:sticky max-sm:bottom-0 max-sm:z-10" data-testid="ticket-composer-zone">
+    <div ref={zoneRef} className="shrink-0 bg-background max-sm:sticky max-sm:bottom-0 max-sm:z-10" data-testid="ticket-composer-zone">
       <div className="max-h-[45vh] overflow-y-auto border-t pb-1 pt-3 [&:has(>div:empty)]:hidden">
         <div className="max-w-[78ch] space-y-2 px-4" data-testid="ticket-composer-panels">{panels}</div>
       </div>
@@ -378,7 +383,12 @@ export default function TicketComposerZone({
         // here, and the feed reloads every few seconds while joined.
         <div className="border-t px-4 py-2" data-testid="ticket-assist-live">
           <div className="flex max-w-[78ch] flex-wrap items-center gap-x-3 gap-y-1.5">
-            <div className="flex min-w-0 flex-1 basis-48 items-start gap-1.5 text-xs text-muted-foreground">
+            {/* With nothing to say (Join live, Keep reply open), the sentence
+                takes no basis, so the buttons share one row (#14081). */}
+            <div
+              className={cn('flex min-w-0 flex-1 items-start gap-1.5 text-xs text-muted-foreground', liveSentence ? 'basis-48' : 'basis-0')}
+              data-testid="ticket-assist-live-text"
+            >
               {live.joined && <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-success" aria-hidden="true" />}
               <p className="min-w-0 break-words [overflow-wrap:anywhere]">
                 <span role="status" aria-live="polite" data-testid="ticket-assist-live-status">

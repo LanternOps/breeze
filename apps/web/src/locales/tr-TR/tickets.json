@@ -1,4 +1,11 @@
 {
+  "requesterPicker": {
+    "contacts": "Kuruluş kişileri",
+    "saveContact": "Talep sahibini kuruluş kişisi olarak kaydet",
+    "saveContactHint": "Bir e-posta adresi gerektirir. Portal hesabı oluşturulmaz veya davet gönderilmez. Mevcut bir portal hesabına bağlanırsa o hesap bu bileti görebilir.",
+    "limitHint": "En fazla 100 kuruluş kişisi listelenir. Başka bir kişi için adını ve e-posta adresini elle girin.",
+    "notLinked": "Bilet kaydedildi ancak talep sahibi erişilebilir tek bir kişiyle ilişkilendirilemedi. Gerekirse kişiyi açıkça seçin."
+  },
   "ticketReply": {
     "osAccount": "İşletim sistemi hesabı",
     "closeLive": "Canlı bağlantıdan ayrılıp Bilet yanıtı panelini kapatmak istiyor musunuz?",
@@ -397,6 +404,7 @@
     "unreadReplies": "Okunmamış yanıtlar",
     "waitingForTechnician": "Teknisyen bekleniyor",
     "title": "Biletler",
+    "siteDevicesTitle": "Bu sitenin cihazlarındaki biletler",
     "createTicket": "Bilet oluştur",
     "reviewQueue": "İnceleme kuyruğu",
     "archived": "Arşivlendi",
@@ -763,6 +771,7 @@
     "toast": {
       "statusUpdated": "Durum güncellendi",
       "statusUpdateFailed": "Durum güncellemesi başarısız oldu. Tekrar dene.",
+      "statusChangeNotSaved": "Durum değişikliği kaydedilmedi. Kaydetmek için notu ekleyip çözün.",
       "ticketResolved": "Bilet çözüldü",
       "resolveFailed": "Çözümleme başarısız oldu. Tekrar dene.",
       "replyFailed": "Yanıt başarısız oldu. Tekrar dene.",

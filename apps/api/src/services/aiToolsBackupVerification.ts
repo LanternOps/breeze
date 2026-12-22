@@ -116,6 +116,7 @@ function projectVerification(row: BackupVerification & { deviceName?: string | n
     completedAt: row.completedAt ?? null,
     restoreTimeSeconds: row.restoreTimeSeconds ?? null,
     filesVerified: row.filesVerified,
+    ...(row.filesChecked !== undefined ? { filesChecked: row.filesChecked } : {}),
     filesFailed: row.filesFailed,
     sizeBytes: row.sizeBytes ?? null,
     ...(row.details?.coverageKind === 'seed_checkpoint' && row.details.scope === 'listed files only'

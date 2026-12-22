@@ -7,10 +7,12 @@
 // filter (ui-coherence rule 5).
 import { GROUP_ADMISSION_STATES, type GroupAdmissionState } from '@breeze/shared';
 import { replaceUrl } from '../../../lib/replaceUrl';
-import { encodeFilterToHash } from '../filterUrl';
+import { devicesListHref } from '../list/devicesHref';
 import { groupReference } from '../deviceGroupMenuData';
 
 export const ADMISSION_HASH_KEY = 'admission';
+/** Narrows a partner-wide group's admission filter to one organization. */
+export const ADMISSION_ORG_HASH_KEY = 'admissionOrg';
 
 function hashParts(hash: string): string[] {
   const raw = hash.startsWith('#') ? hash.slice(1) : hash;
@@ -28,11 +30,27 @@ export function readAdmissionStateFromHash(hash: string): GroupAdmissionState | 
   return null;
 }
 
-/** Sets (or, with null, removes) the admission filter in the current URL, keeping every other hash part. */
-export function writeAdmissionStateToHash(state: GroupAdmissionState | null): void {
+/** The organization the admission filter is narrowed to in `hash`, or null. */
+export function readAdmissionOrgFromHash(hash: string): string | null {
+  for (const part of hashParts(hash)) {
+    const [key, value] = part.split('=');
+    if (key === ADMISSION_ORG_HASH_KEY && value) return value;
+  }
+  return null;
+}
+
+/**
+ * Sets (or, with a null state, removes) the admission filter and its
+ * organization in the current URL, keeping every other hash part.
+ */
+export function writeAdmissionStateToHash(state: GroupAdmissionState | null, orgId: string | null = null): void {
   if (typeof window === 'undefined') return;
-  const others = hashParts(window.location.hash).filter((part) => !part.startsWith(`${ADMISSION_HASH_KEY}=`));
-  const next = state ? [...others, `${ADMISSION_HASH_KEY}=${state}`] : others;
+  const others = hashParts(window.location.hash).filter(
+    (part) => !part.startsWith(`${ADMISSION_HASH_KEY}=`) && !part.startsWith(`${ADMISSION_ORG_HASH_KEY}=`),
+  );
+  const next = state
+    ? [...others, `${ADMISSION_HASH_KEY}=${state}`, ...(orgId ? [`${ADMISSION_ORG_HASH_KEY}=${orgId}`] : [])]
+    : others;
   const newHash = next.length > 0 ? `#${next.join('&')}` : '';
   if (newHash !== window.location.hash) {
     replaceUrl(`${window.location.pathname}${window.location.search}${newHash}`);
@@ -41,7 +59,8 @@ export function writeAdmissionStateToHash(state: GroupAdmissionState | null): vo
 
 /** The Devices list showing `groupId`'s review list, optionally narrowed to one admission state. */
 export function reviewListHref(groupId: string, state?: GroupAdmissionState): string {
-  const parts = [encodeFilterToHash(groupReference(groupId))];
-  if (state) parts.push(`${ADMISSION_HASH_KEY}=${state}`);
-  return `/devices#${parts.join('&')}`;
+  return devicesListHref({
+    filter: groupReference(groupId),
+    extra: state ? { [ADMISSION_HASH_KEY]: state } : undefined,
+  });
 }

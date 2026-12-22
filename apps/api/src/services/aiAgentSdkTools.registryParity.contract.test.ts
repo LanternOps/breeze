@@ -35,6 +35,7 @@ import { getAllRegisteredToolNamesIncludingHidden, getToolTier, getToolAlwaysLoa
 import { HUMAN_ONLY_TOOLS } from './aiToolExposure';
 import { listAgentReachableTools } from './aiAgents/agentToolCatalog';
 import { MAX_GROUP_RULE_CONDITIONS } from './aiToolSchemasFleet';
+import { unknownToolArgsRefusal } from './aiSdkToolArgGuard';
 
 /**
  * Pure check extracted so the "HUMAN_ONLY_TOOLS entries are valid" rule can be
@@ -672,6 +673,26 @@ describe('SDK action enum === registry action enum (#10161)', () => {
 
   it('KNOWN_SDK_ACTION_ENUM_DRIFT has no stale entries — the list may only shrink', () => {
     expect([...KNOWN_SDK_ACTION_ENUM_DRIFT].sort()).toEqual(actionEnumDrift().filter((n) => KNOWN_SDK_ACTION_ENUM_DRIFT.has(n)));
+  });
+});
+
+// #9853 gave file_operations a permanent delete behind the same Tier 3 approval,
+// and its description tells the model to pass it, but the chat shape never
+// declared the key: every chat call that followed the advice was refused as an
+// unknown argument, so no file tool in chat could delete a named file for good.
+describe('file_operations permanent survives the chat shape (#9853, #11287)', () => {
+  it('is declared, is accepted by the argument guard, and is not stripped', () => {
+    const shape = declaredToolsByName().get('file_operations')!.inputSchema as z.ZodRawShape;
+    const call = { deviceId: '11111111-1111-4111-8111-111111111111', action: 'delete', path: '/home/dana/a.iso', permanent: true };
+    expect(unknownToolArgsRefusal(z.object(shape), call)).toBeNull();
+    expect(z.object(shape).parse(call)).toEqual(call);
+    expect(z.object(shape).safeParse({ ...call, permanent: 'yes' }).success).toBe(false);
+  });
+
+  it('still needs a supervised Tier 3 approval that says it cannot be restored', () => {
+    const verdict = checkGuardrails('file_operations', { action: 'delete', path: '/home/dana/a.iso', permanent: true });
+    expect(verdict).toMatchObject({ tier: 3, requiresApproval: true, approvalScope: 'supervised' });
+    expect(verdict.description).toMatch(/permanent, cannot be restored/);
   });
 });
 

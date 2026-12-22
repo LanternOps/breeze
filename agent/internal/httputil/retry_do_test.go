@@ -189,14 +189,19 @@ func TestBackoffCappedAtMaxDelay(t *testing.T) {
 		JitterFrac:    0,
 	}
 
-	start := time.Now()
+	// Assert the waits Do computed (afterFn seam), not the measured run time:
+	// a wall-clock ceiling depends on scheduler load (#14282).
+	sleeps := recordSleeps(t)
 	_, _ = Do(context.Background(), ts.Client(), "GET", ts.URL, nil, nil, cfg)
-	elapsed := time.Since(start)
 
-	// With 2 retries, delays should be capped at 8ms each. Total < 50ms
-	// Without cap, 5ms * 100 = 500ms per retry
-	if elapsed > 200*time.Millisecond {
-		t.Fatalf("took %v, MaxDelay cap does not appear to be working", elapsed)
+	// Two retries: the first waits InitialDelay (5ms); the second would wait
+	// 5ms*100 = 500ms uncapped, and must be capped at MaxDelay (8ms).
+	want := []time.Duration{5 * time.Millisecond, 8 * time.Millisecond}
+	if got := *sleeps; len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("waits = %v, want %v: MaxDelay cap does not appear to be working", got, want)
+	}
+	if n := attempts.Load(); n != 3 {
+		t.Fatalf("attempts = %d, want 3", n)
 	}
 }
 

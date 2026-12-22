@@ -26,6 +26,14 @@ describe('cluster cache subscriber wiring (index.ts)', () => {
     expect(start).toBeLessThan(stmt(lineStart('server = serve({')));
   });
 
+  it('starts the bus without awaiting it when a configured Redis was absent at init, so it retries (#8638)', () => {
+    // Without a configured Redis nothing is started: there is nothing to wait for.
+    const detached = stmt(/^[ \t]*if \(!startupChecks\.redisOk && isRedisConfigured\(\)\) void getClusterCacheBus\(\)\.start\(\);/m);
+    expect(indexSource.match(/getClusterCacheBus\(\)\.start\(\)/g)).toHaveLength(2);
+    expect(detached).toBeGreaterThan(stmt(lineStart('await runStartupChecks();')));
+    expect(detached).toBeLessThan(stmt(lineStart('server = serve({')));
+  });
+
   it('stops the subscriber in its own shutdown phase, before the shared Redis quits', () => {
     const phases = stmt(lineStart('const report = await runShutdownPhases(['));
     const phase = stmt(/^[ \t]*\{ name: 'cluster-cache-bus', tasks: \[\(\) => getClusterCacheBus\(\)\.stop\(\)\] \}/m);

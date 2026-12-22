@@ -312,6 +312,7 @@ pamRoutes.get('/elevation-requests', requirePamRead, zValidator('query', listQue
       .select({
         request: elevationRequests,
         deviceHostname: historyDeviceHostname,
+        deviceDisplayName: devices.displayName,
         siteName: sites.name,
         approvedByName: approvedByUser.name,
         deniedByName: deniedByUser.name,
@@ -370,6 +371,7 @@ pamRoutes.get('/elevation-requests', requirePamRead, zValidator('query', listQue
       return {
         ...r.request,
         deviceHostname: r.deviceHostname,
+        deviceDisplayName: r.deviceDisplayName,
         siteName: r.siteName,
         approvedByName: r.approvedByName,
         deniedByName: r.deniedByName,
@@ -420,6 +422,7 @@ pamRoutes.get('/active', requirePamRead, async (c) => {
     .select({
       request: elevationRequests,
       deviceHostname: historyDeviceHostname,
+      deviceDisplayName: devices.displayName,
       siteName: sites.name,
       approvedByName: approvedByUser.name,
       deniedByName: deniedByUser.name,
@@ -442,6 +445,7 @@ pamRoutes.get('/active', requirePamRead, async (c) => {
     active: rows.map((r) => ({
       ...r.request,
       deviceHostname: r.deviceHostname,
+      deviceDisplayName: r.deviceDisplayName,
       siteName: r.siteName,
       approvedByName: r.approvedByName,
       deniedByName: r.deniedByName,

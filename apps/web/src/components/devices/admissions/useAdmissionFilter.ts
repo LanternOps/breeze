@@ -1,9 +1,10 @@
-// The admission filter of the Devices list (`admission=<state>` in the hash),
-// kept in step with the hash and cleared once the chosen group has no review list.
+// The admission filter of the Devices list (`admission=<state>` in the hash,
+// and `admissionOrg=<id>` when narrowed to one organization), kept in step with
+// the hash and cleared once the chosen group has no review list.
 import { useCallback, useEffect, useRef } from 'react';
 import type { GroupAdmissionState } from '@breeze/shared';
 import { useHashState } from '@/lib/useHashState';
-import { readAdmissionStateFromHash, writeAdmissionStateToHash } from './admissionHash';
+import { readAdmissionOrgFromHash, readAdmissionStateFromHash, writeAdmissionStateToHash } from './admissionHash';
 
 /**
  * `reviewKnown`: the group's verdict is known (so "not reviewed" is an answer);
@@ -11,10 +12,11 @@ import { readAdmissionStateFromHash, writeAdmissionStateToHash } from './admissi
  */
 export function useAdmissionFilter(
   { groupChosen, active, reviewKnown }: { groupChosen: boolean; active: boolean; reviewKnown: boolean },
-): [GroupAdmissionState | null, (next: GroupAdmissionState | null) => void] {
+): [GroupAdmissionState | null, string | null, (next: GroupAdmissionState | null, orgId?: string) => void] {
   // Adopted from the hash and kept in step with hash changes (links, back/forward);
   // `set` below writes the hash itself.
   const [state, setState] = useHashState<GroupAdmissionState | null>(null, (hash) => readAdmissionStateFromHash(hash));
+  const [org, setOrg] = useHashState<string | null>(null, (hash) => readAdmissionOrgFromHash(hash));
   const hadGroup = useRef(false);
 
   useEffect(() => {
@@ -24,13 +26,16 @@ export function useAdmissionFilter(
     if (gone && state !== null) {
       // The hash write goes through replaceUrl, which useHashState does not hear.
       setState(null);
+      setOrg(null);
       writeAdmissionStateToHash(null);
     }
-  }, [groupChosen, active, reviewKnown, state, setState]);
+  }, [groupChosen, active, reviewKnown, state, setState, setOrg]);
 
-  const set = useCallback((next: GroupAdmissionState | null) => {
+  const set = useCallback((next: GroupAdmissionState | null, orgId?: string) => {
+    const nextOrg = next ? orgId ?? null : null;
     setState(next);
-    writeAdmissionStateToHash(next);
-  }, []);
-  return [state, set];
+    setOrg(nextOrg);
+    writeAdmissionStateToHash(next, nextOrg);
+  }, [setState, setOrg]);
+  return [state, state ? org : null, set];
 }

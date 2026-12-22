@@ -116,7 +116,7 @@ const BMR_AUTHENTICATE_REFUSED_TOKEN_LIMIT = BMR_AUTHENTICATE_TOKEN_LIMIT;
 // integrity gate: the token itself is proven valid, so not counting them as
 // first sign-ins tells the caller nothing a token holder does not already
 // know. A guessed or unknown token never gets this far.
-const REFUND_TO_REFUSED_BUCKET: ReadonlySet<string> = new Set(['capability_downgrade', 'client_capability_required']);
+const REFUND_TO_REFUSED_BUCKET: ReadonlySet<string> = new Set(['capability_downgrade', 'client_capability_required', 'client_manifest_segments_required']);
 // D13: getAuthenticatedRecoveryDownloadTarget is fetched ONE OBJECT PER FILE, so
 // a legitimate bare-metal recovery of a 10,000+-file snapshot makes that many
 // requests against this per-token limit in the course of a normal restore — a
@@ -204,8 +204,21 @@ export function toTokenSummary(row: {
   authenticatedAt?: Date | null;
   completedAt?: Date | null;
   usedAt?: Date | null;
+  // Left-joined device names (list route only). `undefined` means the caller
+  // did not join devices, so no `device` key is emitted; null means the join
+  // found no visible device.
+  deviceHostname?: string | null;
+  deviceDisplayName?: string | null;
 }) {
+  const joinedDevice = row.deviceHostname === undefined && row.deviceDisplayName === undefined
+    ? {}
+    : {
+        device: row.deviceHostname == null && row.deviceDisplayName == null
+          ? null
+          : { hostname: row.deviceHostname ?? null, displayName: row.deviceDisplayName ?? null },
+      };
   return {
+    ...joinedDevice,
     id: row.id,
     deviceId: row.deviceId,
     snapshotId: row.snapshotId,
@@ -646,8 +659,11 @@ bmrRoutes.get(
         authenticatedAt: recoveryTokens.authenticatedAt,
         completedAt: recoveryTokens.completedAt,
         usedAt: recoveryTokens.usedAt,
+        deviceHostname: devices.hostname,
+        deviceDisplayName: devices.displayName,
       })
       .from(recoveryTokens)
+      .leftJoin(devices, eq(devices.id, recoveryTokens.deviceId))
       .where(
         and(
           eq(recoveryTokens.orgId, orgId),
@@ -1497,6 +1513,7 @@ bmrPublicRoutes.post(
         ? normalizeStorageIdentity(resolvedSnapshot.providerType, asRecord(resolvedSnapshot?.providerConfig))
         : null;
       const negotiation = negotiateRecoveryCapabilities({
+        manifestFormatVersion: asRecord(snapshot.metadata).manifestFormatVersion === 4 ? 4 : null,
         clientCapabilities,
         previouslyNegotiated: row.negotiatedCapabilities ?? null,
         referencedFiles: indexState?.referencedFiles ?? null,

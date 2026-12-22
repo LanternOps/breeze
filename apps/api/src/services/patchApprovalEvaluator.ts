@@ -22,6 +22,8 @@
  */
 
 import type { PatchIneligibleReason } from '@breeze/shared';
+import { heldForDevice, type HeldVersion, type HeldVersionIndex } from './patchHolds/match';
+import { patchProviderKey } from './patchOutcomes/providerKey';
 import { canonicalAppRuleKey, isNonWindowsFeatureUpdate, policyAppRuleSchema, type RingFeatureUpdates } from '@breeze/shared/validators';
 import { captureException } from './sentry';
 
@@ -105,6 +107,18 @@ export interface ApprovalEvaluationConfig {
    * 'ring_reference_invalid', manual approvals included.
    */
   ringReferenceInvalid?: boolean;
+  /**
+   * The ring's "hold a failing version" switch (`patch_policies.hold_failing_versions`,
+   * #14133). True when there is no ring, and for a job snapshot or ring read
+   * that predates the column (the column defaults to on).
+   */
+  holdFailingVersions: boolean;
+  /**
+   * The ring's "restore the previous version when an update removes the app"
+   * switch (`patch_policies.restore_previous_on_missing`, #14133). Same
+   * defaulting as `holdFailingVersions`.
+   */
+  restorePreviousOnMissing: boolean;
 }
 
 /** @deprecated Use ApprovalEvaluationConfig — kept for existing importers. */
@@ -429,6 +443,24 @@ export function evaluateAppRule(
 const APP_RULE_VERDICT_RANK: Record<AppRuleVerdict, number> = { allowed: 0, held: 1, blocked: 2 };
 
 /**
+ * Whether a candidate is offered at a version held for the partner (#14133,
+ * spec §8.4). Pure: `held` is the index `loadHeldVersions` loaded for the org.
+ * `version` must be THIS device's own offered version
+ * (`device_patches.available_version`), never the shared row's; an unknown one
+ * is held when the package has any held version. A patch that is not a winget
+ * package is never held here.
+ */
+export function heldVersionVerdict(
+  patch: { source: string; externalId: string | null; version: string | null },
+  held: HeldVersionIndex,
+): { verdict: AppRuleVerdict; hold: HeldVersion | null } {
+  const key = patchProviderKey({ source: patch.source, externalId: patch.externalId });
+  if (!key) return { verdict: 'allowed', hold: null };
+  const hold = heldForDevice(held, key, patch.version);
+  return hold ? { verdict: 'held', hold } : { verdict: 'allowed', hold: null };
+}
+
+/**
  * Worst verdict across several rule sets (`blocked` > `held` > `allowed`).
  * Used while app rules are read from both the Update Ring and the policy link
  * (#8184): a candidate is denied if either set denies it.
@@ -526,7 +558,7 @@ export type PatchApprovalDecision =
    * is held until it can.
    */
   | { denied: 'held_by_deferral'; holdUntil: Date | null }
-  | { denied: Exclude<PatchIneligibleReason, 'not_outstanding' | 'superseded' | 'blocked_by_source' | 'blocked_by_category' | 'blocked_by_app_rule' | 'blocked_by_feature_update_policy' | 'device_not_in_org' | 'held_by_deferral' | 'ring_reference_invalid' | 'unsupported_user_scope'> };
+  | { denied: Exclude<PatchIneligibleReason, 'not_outstanding' | 'superseded' | 'blocked_by_source' | 'blocked_by_category' | 'blocked_by_app_rule' | 'held_version' | 'blocked_by_feature_update_policy' | 'device_not_in_org' | 'held_by_deferral' | 'ring_reference_invalid' | 'unsupported_user_scope'> };
 
 export function evaluatePatchApproval(
   patch: PatchCandidate,

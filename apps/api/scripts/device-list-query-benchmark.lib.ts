@@ -23,6 +23,10 @@ export const DEVICE_LIST_BENCHMARK_TARGETS = Object.freeze({
     patchFailedFilterWithCount: 600,
     /** W6a: a site-restricted organization user, `ringId` set, filter `patch.compliant equals false`. */
     patchRingSiteRestricted: 600,
+    /** W6b: `securityStatus` included, sorted by `securityStatus.status desc`, all organizations, page 1, size 50. */
+    securityStatusSorted: 600,
+    /** W6b: filter `securityStatus.passwordPolicyCompliant equals false`, with the count. */
+    securityPasswordFilterWithCount: 600,
   }),
   sortP95MsMax: 300,
   /** O1b (#13852 W3a1): run with `--classes`; network and manual assets seeded. */

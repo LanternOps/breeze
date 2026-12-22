@@ -5,7 +5,10 @@
  *
  * What the list statements take from here:
  * - `filterFields`: the leaf compilers the filter may use for this request;
- * - `sortKeys`: the extra sort keys, each with the join its value reads;
+ * - `filterReads`: by filter field, the join its condition reads; fields of one
+ *   projection have the same join (the same object), which the filter adds once;
+ * - `sortKeys`: the extra sort keys, each with the join its value reads, or
+ *   the statement that reads it over the matching devices;
  * - `joins` and `columns`: the page statement's outer joins and select-list
  *   entries, read for the page's agent rows only. The count statement takes
  *   none of them: a projection adds no row and no read.
@@ -14,31 +17,50 @@
  * - `deviceReportedFields`: the filter fields whose values devices report about
  *   themselves, for the targets' confirmation (contract C7);
  * - `argChecks`: the read checks the included projections' args need (a
- *   `patch` ring), run in the request's first read with the groups' check.
+ *   `patch` ring), run in the request's first read with the groups' check;
+ * - `argResolvers`: the included projections whose args must be read before
+ *   their SQL is known (`admission`); `run.ts` runs them and compiles again
+ *   with the answers (`resolved`);
+ * - `review`: the group review list an included projection reads, if any.
  */
 import { sql, type SQL } from 'drizzle-orm';
 import type { DeviceListProjectionRequest } from '@breeze/shared';
 import { invalidListQuery } from '../errors';
-import { DEVICE_LIST_PROJECTIONS, type DeviceListArgsCheck } from './index';
+import type { DeviceListAuth, DeviceListPermissions } from '../scope';
+import { DEVICE_LIST_PROJECTIONS, type DeviceListArgsCheck, type DeviceListReview } from './index';
 
 export type ProjectionLeafCompiler = (operator: string, value: unknown) => SQL;
 
-export interface CompiledProjectionSortKey {
-  expr: SQL;
-  lateralJoin: SQL;
+/** What a sort key's value reads: the projection's lateral, or `candidateKeys`, a `SELECT id, sort_value` over `list_candidates` (`../candidates.ts`). */
+export type CompiledProjectionSortKey = {
   /** The value's SQL type, for a typed blank in the union's asset branches; absent: class `all` refuses the key. */
   type?: string;
+} & (
+  | { expr: SQL; lateralJoin: SQL; candidateKeys?: undefined }
+  | { candidateKeys: SQL }
+);
+
+/** One projection's `resolveArgs`, bound to its parsed args. */
+export interface DeviceListArgsResolver {
+  name: string;
+  resolve(auth: DeviceListAuth, permissions: DeviceListPermissions): Promise<unknown>;
 }
+
+/** Resolved args by projection name; they never come from the request body. */
+export type ResolvedProjectionArgs = ReadonlyMap<string, unknown>;
 
 export interface CompiledDeviceListProjections {
   names: string[];
   filterFields: ReadonlyMap<string, ProjectionLeafCompiler>;
+  filterReads: ReadonlyMap<string, SQL>;
   sortKeys: Readonly<Record<string, CompiledProjectionSortKey>>;
   joins: SQL[];
   columns: SQL[];
   empty: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   deviceReportedFields: ReadonlySet<string>;
   argChecks: DeviceListArgsCheck[];
+  argResolvers: DeviceListArgsResolver[];
+  review: DeviceListReview | null;
 }
 
 const columnAlias = (name: string): string => `proj_${name}`;
@@ -51,15 +73,17 @@ function selectKeyLiteral(key: string): string {
 
 export function compileDeviceListProjections(
   include: readonly DeviceListProjectionRequest[] | undefined,
+  resolved: ResolvedProjectionArgs = new Map(),
 ): CompiledDeviceListProjections {
   const compiled: CompiledDeviceListProjections & {
     filterFields: Map<string, ProjectionLeafCompiler>;
+    filterReads: Map<string, SQL>;
     sortKeys: Record<string, CompiledProjectionSortKey>;
     empty: Record<string, Readonly<Record<string, unknown>>>;
     deviceReportedFields: Set<string>;
   } = {
-    names: [], filterFields: new Map(), sortKeys: {}, joins: [], columns: [],
-    empty: {}, deviceReportedFields: new Set(), argChecks: [],
+    names: [], filterFields: new Map(), filterReads: new Map(), sortKeys: {}, joins: [], columns: [],
+    empty: {}, deviceReportedFields: new Set(), argChecks: [], argResolvers: [], review: null,
   };
 
   (include ?? []).forEach((request, index) => {
@@ -77,7 +101,7 @@ export function compileDeviceListProjections(
         ['include', index, 'args'],
       );
     }
-    const args: unknown = parsedArgs.data;
+    const args: unknown = resolved.has(projection.name) ? resolved.get(projection.name) : parsedArgs.data;
     const lateralJoin = projection.lateral(args);
 
     compiled.names.push(projection.name);
@@ -85,16 +109,34 @@ export function compileDeviceListProjections(
     const fields = Object.entries(projection.select).map(([key, value]) => sql`${sql.raw(selectKeyLiteral(key))}, ${value}`);
     compiled.columns.push(sql`jsonb_build_object(${sql.join(fields, sql`, `)}) AS ${sql.identifier(columnAlias(projection.name))}`);
     compiled.empty[projection.name] = projection.empty;
-    for (const [key, expr] of Object.entries(projection.sortKeys ?? {})) {
+    const typed = (key: string) => {
       const type = projection.sortKeyTypes?.[key];
-      compiled.sortKeys[key] = type ? { expr, lateralJoin, type: sqlTypeName(type) } : { expr, lateralJoin };
+      return type ? { type: sqlTypeName(type) } : {};
+    };
+    for (const [key, expr] of Object.entries(projection.sortKeys ?? {})) {
+      compiled.sortKeys[key] = { expr, lateralJoin, ...typed(key) };
     }
+    for (const [key, values] of Object.entries(projection.candidateSortKeys ?? {})) {
+      compiled.sortKeys[key] = { candidateKeys: values(args), ...typed(key) };
+    }
+    const filterRead = projection.filterRead?.(args);
     for (const [field, definition] of Object.entries(projection.filterFields ?? {})) {
       compiled.filterFields.set(field, (operator, value) => definition.compile(operator, value, args));
+      if (definition.sharedRead) {
+        if (!filterRead) throw new Error(`Projection filter field ${field} shares a read its projection does not have`);
+        compiled.filterReads.set(field, filterRead);
+      }
       if (definition.deviceReported) compiled.deviceReportedFields.add(field);
     }
     const check = projection.verifyArgs?.(args);
     if (check) compiled.argChecks.push(check);
+    if (projection.resolveArgs) {
+      compiled.argResolvers.push({
+        name: projection.name,
+        resolve: (auth, permissions) => projection.resolveArgs!(parsedArgs.data, auth, permissions),
+      });
+    }
+    if (projection.review) compiled.review = projection.review(args);
   });
   return compiled;
 }

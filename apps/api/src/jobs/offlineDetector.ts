@@ -11,7 +11,7 @@ import { findDueOfflineEffects, persistOfflineTransition, pruneOfflineEffects } 
 import { processOfflineEffect } from '../services/offlineTransitionEffects';
 import * as dbModule from '../db';
 import { devices } from '../db/schema';
-import { eq, and, lt, gt, asc, inArray, or, isNull, notInArray, sql, getTableColumns } from 'drizzle-orm';
+import { eq, and, lt, gt, asc, inArray, or, isNull, notInArray, sql, getTableColumns, type SQL } from 'drizzle-orm';
 import { getBullMQConnection } from '../services/redis';
 import { bullmqJobId, isReusableState } from '../services/bullmqUtils';
 import { attachWorkerObservability } from './workerObservability';
@@ -19,7 +19,7 @@ import { envInt } from '../utils/envInt';
 import { createAuditLogAsync } from '../services/auditService';
 import { ANONYMOUS_ACTOR_ID } from '../services/auditEvents';
 import { DEFAULT_OFFLINE_THRESHOLD_MINUTES } from '../services/deviceLiveness';
-import { captureMessage } from '../services/sentry';
+import { captureException, captureMessage } from '../services/sentry';
 import { throttledReporter } from '../services/sentryThrottle';
 import { EDITION_MIGRATION_SETTLE_INTERVAL } from '../services/editionMigrationWindow';
 import { previousDeviceStatus, requestDeviceGroupReevaluation, requestStatusTransitionReevaluation } from './deviceGroupJobs';
@@ -499,6 +499,25 @@ export async function processMarkOffline(data: MarkOfflineJobData): Promise<{
 }
 
 /**
+ * The version of a `devices` row: its `xmin`, the transaction that wrote it.
+ * Every UPDATE of the row changes it, whatever the UPDATE sets, so a
+ * compare-and-set on it misses after any write since the read. (`last_seen_at`
+ * cannot do that: two processes' clocks can write one value twice.)
+ */
+export function deviceRowVersion(): SQL<string> {
+  return sql<string>`${sql.raw('"devices"."xmin"')}::text`;
+}
+
+export interface TransitionDeviceOfflineOptions {
+  /**
+   * #13656 W2a: the {@link deviceRowVersion} the WS close read before it gave
+   * its presence lease up. The transition applies only to that version, so an
+   * online write by another socket since then is never overwritten.
+   */
+  observedVersion?: string;
+}
+
+/**
  * Atomically transition a device from `online` (or `updating`, if the caller
  * opts in) to `offline` and persist the same durable
  * `offline_transition_effects` rows the sweep-driven `processMarkOffline`
@@ -546,6 +565,7 @@ export async function processMarkOffline(data: MarkOfflineJobData): Promise<{
 export async function transitionDeviceOffline(
   agentId: string,
   fromStatuses: readonly ('online' | 'updating')[] = ['online'],
+  options: TransitionDeviceOfflineOptions = {},
 ): Promise<{ transitioned: boolean }> {
   // The SELECT, the CAS UPDATE, and persistOfflineTransition's
   // offline_transition_effects INSERT all share this one system-scoped
@@ -574,6 +594,7 @@ export async function transitionDeviceOffline(
       // Same ms-precision CAS guard as processMarkOffline (#6024): the write
       // must be against the exact heartbeat observation just read.
       sql`date_trunc('milliseconds', ${devices.lastSeenAt}) = ${observedLastSeenAt}`,
+      options.observedVersion === undefined ? undefined : sql`${deviceRowVersion()} = ${options.observedVersion}`,
     )).returning({ ...getTableColumns(devices), previousStatus: previousDeviceStatus() });
     if (!row) return { transitioned: false, effectIds: [] as string[] };
     const { previousStatus, ...device } = row;
@@ -594,7 +615,12 @@ export async function transitionDeviceOffline(
   // processMarkOffline) — fan-out happens outside the DB context since
   // getOfflineQueue()/addBulk talks to Redis, not Postgres, and a failed
   // immediate enqueue is retried by the independent periodic recovery scan.
-  await enqueueOfflineEffects(outcome.effectIds);
+  // Not awaited (#13656 W2a): an enqueue that hangs with Redis would hold the
+  // closing socket's offline-write admission slot.
+  enqueueOfflineEffects(outcome.effectIds).catch((err: unknown) => {
+    console.error(`[OfflineDetector] Failed to enqueue offline effects for agent ${agentId}; the recovery scan retries:`, err);
+    captureException(err instanceof Error ? err : new Error(String(err)));
+  });
   return { transitioned: true };
 }
 

@@ -83,8 +83,11 @@ func TestRunPumpsInstalledLogForwarder(t *testing.T) {
 	}()
 
 	client := trustTestServer(NewWithOptions(socketPath, ipc.HelperRoleUser, ipc.HelperBinaryUserHelper, ""))
-	go func() { _ = client.Run() }()
-	t.Cleanup(client.Stop)
+	done := startRunWithStubTCC(t, client)
+	t.Cleanup(func() {
+		client.Stop()
+		waitRunDone(t, done)
+	})
 
 	select {
 	case rec := <-got:

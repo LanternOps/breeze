@@ -139,6 +139,9 @@ import { checkMcpOrigin } from '../services/corsPolicy';
 import { type McpToolExecutionLedgerHandle } from '../services/mcpToolExecutionLedger';
 import { McpExecutionOrgError, mcpExecutionOrgRpcError, resolveMcpExecutionContext, resolveMcpExecutionOrgId } from './mcpExecutionOrg';
 import { getRedis } from '../services/redis';
+import {
+  forgetSseSessionOwner, recordSseSessionOwner, findSseSessionHeldElsewhere, SSE_KEEPALIVE_INTERVAL_MS,
+} from '../services/mcpSseSessionOwner';
 import { rateLimiter } from '../services/rate-limit';
 import { getTrustedClientIp } from '../services/clientIp';
 import { enforceIpAllowlist, IP_NOT_ALLOWED_BODY, isBlocked } from '../services/ipAllowlist';
@@ -395,6 +398,20 @@ async function mcpAuthMiddleware(c: Context, next: Next) {
   );
 }
 
+/** Context key: the principal whose HTTP+SSE stream a live other process holds for this session id, or null. */
+const SSE_OWNER_ELSEWHERE_KEY = 'mcpSseOwnerElsewhere';
+
+// Ahead of authentication, which opens the request's database transaction: no
+// transaction waits for Redis. The answer is used only after authentication,
+// and only when it names the authenticated principal.
+mcpServerRoutes.use('/message', async (c: Context, next: Next) => {
+  const sessionId = c.req.query('sessionId');
+  if (sessionId && !sseSessionQueues.has(sessionId)) {
+    c.set(SSE_OWNER_ELSEWHERE_KEY, await findSseSessionHeldElsewhere(sessionId));
+  }
+  await next();
+});
+
 // All MCP routes require authentication.
 mcpServerRoutes.use('*', mcpAuthMiddleware);
 
@@ -563,12 +580,17 @@ mcpServerRoutes.get(
       const cleanup = () => {
         alive = false;
         sseSessionQueues.delete(sessionId);
+        forgetSseSessionOwner(sessionId);
         if (keepalive) {
           clearInterval(keepalive);
           keepalive = undefined;
         }
       };
       stream.onAbort(cleanup);
+
+      // Before the endpoint event, so a POST cannot arrive ahead of the record,
+      // and in the stream callback, so no request transaction waits for Redis.
+      await recordSseSessionOwner(sessionId, principalKey);
 
       // Send endpoint event so client knows where to POST messages.
       //
@@ -589,15 +611,21 @@ mcpServerRoutes.get(
         data: messageUrl
       });
 
-      // Send keepalive pings
+      // Send keepalive pings. Each one that reaches the stream also renews the
+      // owner record (#14376); a renewal that lands after the stream closed is
+      // deleted again, so it cannot outlive the stream.
       keepalive = setInterval(async () => {
         try {
           await stream.writeSSE({ event: 'ping', data: '' });
         } catch (err) {
           console.warn('[MCP] SSE keepalive failed, closing session:', sessionId, err);
           cleanup();
+          return;
         }
-      }, 30_000);
+        if (!alive) return;
+        await recordSseSessionOwner(sessionId, principalKey);
+        if (!alive) forgetSseSessionOwner(sessionId);
+      }, SSE_KEEPALIVE_INTERVAL_MS);
 
       try {
         while (alive) {
@@ -978,6 +1006,16 @@ mcpServerRoutes.post(
         const session = sseSessionQueues.get(pre.sessionId);
         if (session && session.principalKey === principalKey) {
           trustedSessionId = pre.sessionId;
+        } else if (!session && (c as Context).get(SSE_OWNER_ELSEWHERE_KEY) === principalKey) {
+          // The stream is held by another API process; nothing is dispatched.
+          return c.json({
+            jsonrpc: '2.0',
+            id: pre.body.id ?? null,
+            error: {
+              code: -32000,
+              message: 'This MCP session is connected to another API process. The deprecated HTTP+SSE transport needs the process that holds the stream. Use Streamable HTTP (POST /sse).',
+            },
+          }, 409);
         }
       }
     }

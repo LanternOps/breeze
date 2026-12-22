@@ -7,6 +7,7 @@ Moved verbatim from `CLAUDE.md` (2026-10-07). Read before running a scoped test,
 - **Web**: Vitest + jsdom — `apps/web/vitest.config.ts`
 - **Agent**: Go standard `testing` package — `go test -race ./...`
 - **Shared**: Vitest — `packages/shared/vitest.config.ts`
+- **Two API processes**: Vitest against a running test-only stack, `apps/api/vitest.config.multi-api.ts` (`test:multi-api`), suite in `apps/api/src/__tests__/multiApi/`; see "Two API processes" below
 - **E2E**: Playwright Test (TypeScript), `data-testid` based — `e2e-tests/playwright.config.ts`, specs under `e2e-tests/tests/*.spec.ts`, Page Objects under `e2e-tests/pages/`. Tests query DOM via `data-testid` attributes only (not text/role/CSS) — see `e2e-tests/README.md` for the convention.
 
 ## Test File Placement
@@ -34,6 +35,18 @@ For test-writing conventions (Drizzle mock patterns, table-driven Go tests, vali
   - **A flake** (passes on the whole-shard retry): note it.
   - **To reproduce locally:** `BREEZE_TEST_PG_IMAGE=pgvector/pgvector:pg18 pnpm test-stack up`, then run the suite as usual. `PGDATA` is pinned to the tmpfs, so 18's moved default data directory cannot escape it.
 
+### API unit shards
+
+The eight Test API shards split the unit suite. The extra checks run once each. Shard 2 owns site-scope coverage and the RustFS storage smoke test. Shard 3 owns the non-UTC auth suite. Shard 1 runs the other contracts.
+
+For eight-way runs of at least 150 files, `ApiUnitSequencer` in `apps/api/vitest.config.ts` keeps Vitest’s hash order and adjusts the boundaries. Shards 1 and 6 each take 18 of 150 shares, about 4% fewer files than an equal split. The other six each take 19 shares. All jobs derive the same boundaries from the discovered files. Smaller runs and other shard counts use Vitest’s default split. To reproduce the CI assignment locally, leave file shuffling and custom sequencers off. Either override bypasses the new boundaries. The Lint job runs `.github/scripts/shard-partition.test.mjs` against the installed Vitest and the actual suite to check the order and coverage.
+
+To recalibrate, compare the 90th percentile of each job’s `Run API tests` seconds plus the extra checks it owns across several dozen successful first-attempt merge groups. Exclude runner waits and common setup. Account for any moved checks when comparing older runs. In the December 2026 sample of 43 groups, shards 1 and 6 took 1,003s and 1,000s at that percentile. The others took 931–952s. To evaluate a new split, also compare the finish time of the last API job and CI Success.
+
+### Integration setup
+
+CI and Postgres Compatibility both use `.github/scripts/prepare-integration.sh` on each integration runner. It overlaps the frozen install with the image pull and starts the two isolated stacks together. Both stacks must be ready and the install must succeed before testing. When comparing this setup with older runs, sum the old install and both stack startup steps.
+
 Matrix job K runs shards 2K−1 and 2K concurrently, each with its own Postgres and Redis containers. Open log group `integration-K-a` for the odd shard or `integration-K-b` for the even shard. Each retries independently and uploads its own flake report if the first attempt failed. A nonzero exit from either retry wrapper fails the step. Job 1 runs its follow-up checks against the odd shard’s database after both finish.
 
 ### Integration database resets
@@ -56,6 +69,27 @@ scratch=$(mktemp -d)
 node .github/scripts/test-timings.mjs refresh --run-ids "$run_a,$run_b" \
   --out "$scratch/integration.json" --profile "$scratch/profile.json"
 ```
+
+### Area jobs triggered by integration suite registrations
+
+When API shard 1 runs on a PR or merge group, its **Suite map area comparison (shadow)** step logs `suite-map-shadow: reason=… registrations=… areas=… would_skip=…`. This reports job IDs before matrix expansion. It never changes job selection, the named integration suites, or the pinned gate. Keep the existing Lint suite-map check and all integration shards.
+
+A candidate adds only literal TypeScript source rules to existing suites with a changed integration test. The source must be a regular file in the tested tree. Only additions and edits under API, web or portal `src/` and documentation can accompany the map change. The comparison classifies those paths again, including cross-area readers. Other policy edits, deletions, unexpected paths or missing evidence yield no proposed skips. On PRs, `paths_mismatch` means the digest of the existing PR file list was missing or did not match the checkout diff. `baseline_mismatch` means the reconstructed flags differ from the live classifier outputs or a queue skip was already in use. `unavailable` includes a missing base and malformed input.
+
+Replay a landed change locally using the current checkout's classifier and workflow with the two historical trees. Set `rev` to a merge commit before running the command below.
+
+```bash
+node .github/scripts/suite-map-shadow.mjs pull_request "$(git rev-parse "$rev^1")" "$(git rev-parse "$rev")"
+```
+
+Use `merge_group` to model queue conditions. Local replay lacks the live file-list and baseline checks. Compare candidate IDs with each attempt's actual jobs, including failed and retried attempts. Separate infrastructure errors from missed regressions and elapsed time from summed runner time. Any enforcement needs a separate review, including the pinned gate's independent classification.
+
+### Two API processes (`multi-api`, #13656)
+
+`.github/workflows/multi-api.yml` builds the API image, starts the shipped multi-API override (`deploy/docker-compose.multi-api.yml`: two `api`-role processes and one `worker` behind the shipped proxy file rendered for the slots, round robin, `/health/serving`, dial-only retries) under the test layer `docker/docker-compose.multi-api.test.yml` (#14533, #14260), and runs `apps/api/src/__tests__/multiApi/`. It catches what one process cannot show: lease ownership, commands relayed between processes, agents moving off a killed process. Put a two-process regression case there, beside the smoke test; `stack.ts` has the admin session and a simulated agent that can be pointed at either process. It asserts only behaviour that is correct on `main`.
+
+- **When it runs:** on PRs that touch the presence, relay or agent-socket files, the stack files or the suite (the `paths:` list in the workflow), nightly on `main`, and by dispatch. It is **not** part of `CI Success` and not in the merge queue: red blocks nothing, so read it. Nightly results: `gh run list --workflow multi-api.yml --event schedule`.
+- **Locally or in the perf lab:** the commands are in the header of the compose overlay. The stack is test-only and is not a supported deployment. `apps/api/src/config/multiApiTestTopology.test.ts` (required Test API job) checks that the test layer changes nothing the suite tests, and `multiApiShippedTopology.test.ts` checks the shipped override and that a default install renders as before. There is no test-only proxy file: the stack runs `docker/Caddyfile.prod` as `docker/render-caddy-api-slots.sh` renders it for the slots (slot routes, AI pin, API pool), and `scripts/check-api-slot-routing.sh` (Lint job) runs that rendering in real Caddy. A viewer in this suite sends every request through the proxy, because tickets are bound to the client address.
 
 ### Related unit tests
 

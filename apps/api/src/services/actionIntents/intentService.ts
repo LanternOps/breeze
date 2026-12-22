@@ -123,6 +123,7 @@ import { callerAction, type CallerBackend } from './callerTarget';
 import { requireCallerVerification } from '../callerVerification/gate';
 import { getEffectivePolicy as getCallerVerificationPolicy } from '../callerVerification/policy';
 import { describeGroupSaveImpact } from '../deviceGroupRuleText';
+import { describeSoftwareRemovalImpact } from './softwareRemovalImpact';
 import {
   CallerVerificationRequiredError, CallerVerificationValidationError,
 } from '../callerVerification/errors';
@@ -771,6 +772,17 @@ const IMPACT_SUMMARY_BUILDERS: Record<string, ImpactSummaryBuilder> = {
   // (nothing) and later. The ordinary grant keeps the generic line (it is in
   // the frozen IMPACT_SUMMARY_BASELINE of impactSummaryCoverage.contract).
   manage_ai_agents: (input) => (isWispLanePromotion('manage_ai_agents', input) ? wispPromotionApprovalCopy(input).impact : null),
+  // #8959 W7: an approval of a removal is for the listed devices only (the pin); approve / deny / clear keep the
+  // generic line (frozen IMPACT_SUMMARY_BASELINE).
+  manage_software_inventory: (input) => {
+    const name = typeof input.softwareName === 'string' && input.softwareName.trim() ? `"${input.softwareName.trim()}"` : 'this application';
+    if (input.action === 'stop_removal') {
+      return `Stops the running removals of ${name} in this organization: uninstalls no device has started are cancelled. Nothing is reinstalled, and keep removing stays as it is.`;
+    }
+    if (input.action !== 'remove') return null;
+    // #14795: shared with the chat approval card (approvalCardDetail.ts).
+    return describeSoftwareRemovalImpact(input);
+  },
   // Topology M4 Task 4: the materialized proposal names its pinned origin,
   // context, family and expiry; nothing on the device changes.
   diagnose_connectivity: (input) => {

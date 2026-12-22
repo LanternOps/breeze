@@ -14,15 +14,15 @@
  * Each chunk is its own short request carrying a fresh token, so the 15m
  * TTL is never the binding constraint regardless of file size/link speed.
  *
- * DESIGN CONSTRAINT — single API instance per deployment: chunks append to
- * ONE temp file on the local filesystem (join(tmpdir(), 'breeze-uploads')),
- * exactly where the legacy multipart route stages its uploads. All chunks of
- * an upload must reach the same process. True for Breeze's per-region
- * droplet; a horizontally-scaled deployment would need shared partial
- * storage (out of scope). The sha256 is computed by streaming the completed
- * temp file once at /complete — no in-process hash state survives between
- * requests, so an API restart mid-upload only costs a resume, never a
- * corrupt checksum.
+ * STORAGE, default — one API process per deployment: chunks append to ONE temp
+ * file in this process's staging directory, so all chunks of an upload must
+ * reach the same process (`owner_instance_id` refuses the others). The sha256 is
+ * computed by streaming the completed temp file once at /complete — no
+ * in-process hash state survives between requests, so an API restart mid-upload
+ * only costs a resume, never a corrupt checksum.
+ *
+ * STORAGE, shared directory (#14253, opt-in: config/sharedStorage.ts) — any API
+ * process on the host may take any request. See "Shared upload directory" below.
  *
  * The legacy POST /catalog/:id/versions/upload multipart route remains
  * supported for scripts/API consumers.
@@ -49,18 +49,24 @@ import { z } from 'zod';
 import { and, eq, gte, isNull, sql } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, stat, truncate } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { mkdir, open, readdir, stat, truncate, unlink } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { db } from '../db';
 import { softwareCatalog, softwareUploadSessions } from '../db/schema';
 import {
   getIdleTtlHours,
+  removeUploadSessionFiles,
   removeUploadSessionTempFile,
+  uploadSessionChunkDir,
   uploadSessionTempPath,
 } from '../jobs/softwareUploadSessionCleanup';
-import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
+import {
+  authMiddleware, requireMfa, requirePermission, requireScope, withAuthDbAccessContext, type AuthContext,
+} from '../middleware/auth';
+import { isUploadDirShared } from '../config/sharedStorage';
+import { UploadLockUnavailableError, withUploadSessionRedisLock } from '../services/uploadSessionLock';
 import { PERMISSIONS } from '../services/permissions';
 import { writeRouteAudit } from '../services/auditEvents';
 import { captureException } from '../services/sentry';
@@ -198,6 +204,27 @@ export const PROCESS_INSTANCE_ID = randomUUID();
 // Defined beside the cleanup job's orphan sweep, which must match its naming.
 export { uploadSessionTempPath };
 
+/**
+ * #14327: a session records the mode it was started in. In the shared mode its
+ * `owner_instance_id` is always a claim with this prefix (at create and at every
+ * claim); in the default mode it is the creating process's PROCESS_INSTANCE_ID,
+ * as before. A process in the other mode refuses the session retryably and
+ * changes nothing, so two modes never both write or acknowledge its bytes.
+ */
+const SHARED_SESSION_OWNER_PREFIX = 'shared:';
+const newSharedClaim = () => `${SHARED_SESSION_OWNER_PREFIX}${randomUUID()}`;
+const startedShared = (session: { ownerInstanceId: string }) =>
+  session.ownerInstanceId.startsWith(SHARED_SESSION_OWNER_PREFIX);
+
+function refuseOtherMode(c: Context) {
+  c.header('Retry-After', '2');
+  return c.json({
+    error: 'upload_mode_mismatch',
+    message: 'This upload was started while the API used another upload directory mode. '
+      + 'Retry the request; if it keeps failing, start the upload again.',
+  }, 503);
+}
+
 // ---------------------------------------------------------------------------
 // Per-session in-process write lock. The dashboard sends chunks sequentially,
 // but a retried request racing its "lost" predecessor must never interleave
@@ -217,6 +244,38 @@ export async function withSessionLock<T>(uploadId: string, fn: () => Promise<T>)
     return await current;
   } finally {
     if (sessionLocks.get(uploadId) === tail) sessionLocks.delete(uploadId);
+  }
+}
+
+/** The caller's DB context: the request's own, or a short one when this route manages its own. */
+function inUploadContext<T>(c: Context, fn: () => Promise<T>): Promise<T> {
+  return isUploadDirShared() ? withAuthDbAccessContext(c.get('auth') as AuthContext, fn) : fn();
+}
+
+function retryLater(c: Context, message: string) {
+  c.header('Retry-After', '2');
+  return c.json({ error: 'upload_lock_unavailable', message }, 503);
+}
+
+/**
+ * One writer per session: the in-process lock, or the Redis lock when the
+ * directory is shared. The Redis lock also serialises this process's own
+ * requests, so its wait budget is the whole wait. It is taken before any DB
+ * context opens and released after the last one has committed, so no Redis lock
+ * call is awaited inside a transaction.
+ */
+async function withUploadLock(
+  c: Context,
+  uploadId: string,
+  fn: (lost?: AbortSignal) => Promise<Response>,
+): Promise<Response> {
+  if (!isUploadDirShared()) return withSessionLock(uploadId, () => fn());
+  try {
+    return await withUploadSessionRedisLock(uploadId, fn);
+  } catch (err) {
+    if (!(err instanceof UploadLockUnavailableError)) throw err;
+    if (err.reason === 'redis') captureException(err, c);
+    return retryLater(c, `Retry the request: ${err.message}.`);
   }
 }
 
@@ -256,7 +315,8 @@ const catalogIdParamSchema = z.object({ id: z.string().guid() });
 
 const uploadParamSchema = z.object({
   id: z.string().guid(),
-  uploadId: z.string().guid(),
+  // Canonical case: it is a lock key here, while PostgreSQL compares the UUID.
+  uploadId: z.string().guid().toLowerCase(),
 });
 
 // ---------------------------------------------------------------------------
@@ -406,7 +466,7 @@ softwareUploadRoutes.post(
         bytesReceived: 0,
         status: 'active',
         tempPath: uploadSessionTempPath(uploadId),
-        ownerInstanceId: PROCESS_INSTANCE_ID,
+        ownerInstanceId: isUploadDirShared() ? newSharedClaim() : PROCESS_INSTANCE_ID,
         versionMetadata: metadata,
         createdBy,
       })
@@ -456,6 +516,191 @@ function ownedSessionCondition(owner: UploadOwner, uploadId: string, catalogId: 
 
 class ChunkTooLargeError extends Error {}
 
+// ---------------------------------------------------------------------------
+// Shared upload directory (#14253). The Redis lock only serialises requests; a
+// holder can outlive its lease, so nothing below relies on holding it:
+//
+//   - Every chunk is written to its own new file in the session's directory and
+//     is never written again: `chunk-<offset>-<token>-<previous chunk's token>`.
+//   - A chunk counts only once the session row names it: `temp_path` is the last
+//     chunk's path and advances in the same UPDATE as `bytes_received`.
+//     /complete walks the names back from there, so a file that a stale, failed
+//     or killed request left behind is never read.
+//   - Each lock holder first writes a new claim to `owner_instance_id` (the
+//     instance check it normally serves is off here). That UPDATE requires the
+//     claim, so it fails for a holder that another has followed.
+//   - /complete claims in the transaction it publishes in, and so holds the row
+//     until it commits; abort and the reaper delete the row first and the
+//     directory after that commit. A writer whose row is gone removes its files.
+// ---------------------------------------------------------------------------
+const CHUNK_NAME = /^chunk-(\d+)-([0-9a-f-]{36})-([0-9a-f-]{36}|first)$/;
+
+function parseChunkName(name: string) {
+  const match = CHUNK_NAME.exec(name);
+  return match ? { name, offset: Number(match[1]), token: match[2]!, previous: match[3]! } : null;
+}
+
+/** Read the session and shut out every earlier lock holder's pending write. */
+async function claimUploadSession(owner: UploadOwner, uploadId: string, catalogId: string) {
+  const [session] = await db.update(softwareUploadSessions)
+    .set({ ownerInstanceId: newSharedClaim() })
+    .where(ownedSessionCondition(owner, uploadId, catalogId))
+    .returning();
+  return session;
+}
+
+/** The claimed session's files are unusable: the client starts again from 0. */
+async function restartUpload(c: Context, session: typeof softwareUploadSessions.$inferSelect) {
+  await db.update(softwareUploadSessions)
+    .set({ bytesReceived: 0, lastActivityAt: new Date() })
+    .where(and(
+      eq(softwareUploadSessions.id, session.id),
+      eq(softwareUploadSessions.ownerInstanceId, session.ownerInstanceId),
+    ));
+  return c.json({ error: 'Upload state lost; restart from offset 0', bytesReceived: 0 }, 409);
+}
+
+async function storeSharedChunk(
+  c: Context,
+  target: { owner: UploadOwner; uploadId: string; catalogId: string },
+  offset: number,
+  body: ReadableStream,
+  lost?: AbortSignal,
+): Promise<Response> {
+  const { owner, uploadId, catalogId } = target;
+  // Committed before any byte moves, so a stalled request holds no transaction.
+  const session = await inUploadContext(c, () => claimUploadSession(owner, uploadId, catalogId));
+  if (!session) return c.json({ error: 'Upload session not found' }, 404);
+  if (session.status !== 'active') {
+    return c.json({ error: 'Upload session is not active', bytesReceived: session.bytesReceived }, 409);
+  }
+  if (offset < session.bytesReceived) return c.json({ data: { bytesReceived: session.bytesReceived } });
+  if (offset > session.bytesReceived) {
+    return c.json(
+      { error: 'Chunk offset does not match received bytes', bytesReceived: session.bytesReceived },
+      409,
+    );
+  }
+
+  const last = offset === 0 ? null : parseChunkName(basename(session.tempPath));
+  if (offset > 0) {
+    const size = await stat(session.tempPath).then((info) => info.size, (err: NodeJS.ErrnoException) => {
+      if (err.code === 'ENOENT') return -1;
+      throw err;
+    });
+    if (!last || size !== offset - last.offset) return inUploadContext(c, () => restartUpload(c, session));
+  }
+
+  const dir = uploadSessionChunkDir(session.tempPath);
+  const chunkPath = join(dir, `chunk-${offset}-${randomUUID()}-${last?.token ?? 'first'}`);
+  /** Remove this request's file, and the directory if the session has gone meanwhile. */
+  const discard = async (): Promise<boolean> => {
+    await unlink(chunkPath).catch((err: NodeJS.ErrnoException) => {
+      if (err.code !== 'ENOENT') captureException(err, c);
+    });
+    const [row] = await inUploadContext(c, () => db.select({ id: softwareUploadSessions.id })
+      .from(softwareUploadSessions).where(eq(softwareUploadSessions.id, uploadId)));
+    if (!row) await removeUploadSessionFiles(session.tempPath, `ended upload session ${uploadId}`);
+    return row !== undefined;
+  };
+
+  const maxChunkBytes = Math.min(session.chunkSize, session.fileSize - offset);
+  let written = 0;
+  const counter = new Transform({
+    transform(chunk: Buffer, _enc, cb) {
+      written += chunk.length;
+      cb(written > maxChunkBytes ? new ChunkTooLargeError() : null, chunk);
+    },
+  });
+  try {
+    await mkdir(dir, { recursive: true });
+    // Open first: a body that fails before `pipeline` listens to it would be an
+    // uncaught exception. `flush`: the session outlives this process, so the
+    // bytes must be on disk before the row counts them.
+    const file = await open(chunkPath, 'wx');
+    await pipeline(
+      Readable.fromWeb(body as Parameters<typeof Readable.fromWeb>[0]),
+      counter,
+      file.createWriteStream({ flush: true }),
+      { signal: lost },
+    );
+  } catch (err) {
+    if (!await discard()) return c.json({ error: 'Upload session not found' }, 404);
+    if (lost?.aborted) return retryLater(c, 'The upload session lock was lost; retry the request.');
+    if (err instanceof ChunkTooLargeError) {
+      return c.json({ error: `Chunk exceeds allowed size (max ${maxChunkBytes} bytes)` }, 413);
+    }
+    captureException(err, c);
+    return c.json({ error: 'Failed to store chunk' }, 500);
+  }
+  // One file per chunk, so tiny chunks would exhaust inodes.
+  if (written === 0 || written < Math.min(MIN_CHUNK_SIZE, maxChunkBytes)) {
+    await discard();
+    return c.json(
+      { error: written === 0 ? 'Chunk body is empty' : `Chunk is smaller than the minimum (${MIN_CHUNK_SIZE} bytes)` },
+      400,
+    );
+  }
+
+  // If this throws, the commit's outcome is unknown: the file stays, and goes
+  // with the session's directory.
+  const [updated] = await inUploadContext(c, () => db.update(softwareUploadSessions)
+    .set({ bytesReceived: offset + written, tempPath: chunkPath, lastActivityAt: new Date() })
+    .where(and(
+      eq(softwareUploadSessions.id, uploadId),
+      eq(softwareUploadSessions.ownerInstanceId, session.ownerInstanceId),
+    ))
+    .returning({ bytesReceived: softwareUploadSessions.bytesReceived }));
+  if (!updated) {
+    return await discard()
+      ? retryLater(c, 'Another request took over this upload session; retry the request.')
+      : c.json({ error: 'Upload session not found' }, 404);
+  }
+  return c.json({ data: { bytesReceived: updated.bytesReceived } });
+}
+
+/**
+ * Copy the session's chunks, in order, into one new file that only this request
+ * knows: it is what /complete hashes AND uploads. False when a chunk is missing
+ * or does not have the length its neighbours imply. The caller removes the file.
+ */
+async function assembleSharedChunks(
+  session: typeof softwareUploadSessions.$inferSelect,
+  assembledPath: string,
+): Promise<boolean> {
+  const dir = uploadSessionChunkDir(session.tempPath);
+  let lengthsMatch = true;
+  try {
+    const byToken = new Map((await readdir(dir)).flatMap((name) => {
+      const chunk = parseChunkName(name);
+      return chunk ? [[chunk.token, chunk] as const] : [];
+    }));
+    const chunks: Array<{ path: string; length: number }> = [];
+    let token = parseChunkName(basename(session.tempPath))?.token ?? 'none';
+    for (let end = session.fileSize; end > 0;) {
+      const chunk = byToken.get(token);
+      if (!chunk || chunk.offset >= end) return false;
+      chunks.unshift({ path: join(dir, chunk.name), length: end - chunk.offset });
+      end = chunk.offset;
+      token = chunk.previous;
+    }
+    await pipeline(async function* () {
+      for (const { path, length } of chunks) {
+        let read = 0;
+        for await (const buffer of createReadStream(path)) {
+          read += (buffer as Buffer).length;
+          yield buffer;
+        }
+        if (read !== length) { lengthsMatch = false; return; }
+      }
+    }, createWriteStream(assembledPath, { flags: 'wx' }));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw err;
+  }
+  return lengthsMatch;
+}
+
 // Non-retryable instance-ownership failure text (also used by /complete).
 // Covers BOTH causes of a new PROCESS_INSTANCE_ID: an API restart (in-flight
 // sessions cannot survive it — the temp file's ownership is process-scoped)
@@ -503,7 +748,7 @@ softwareUploadRoutes.put(
     // The temp file lives on the process that created the session; another
     // process can never append to it. Fail fast and non-retryably instead of
     // letting the client burn its 409-resync budget on an unwinnable loop.
-    const loaded = await loadAuthorizedSession(c, catalogId, uploadId);
+    const loaded = await inUploadContext(c, () => loadAuthorizedSession(c, catalogId, uploadId));
     if ('refused' in loaded) return loaded.refused;
     const { session: owned, owner } = loaded;
     // Only the session's creator writes its bytes. The creator passed the
@@ -515,7 +760,8 @@ softwareUploadRoutes.put(
     if ((owned.createdBy ?? null) !== callerUserId) {
       return c.json({ error: 'Upload session not found' }, 404);
     }
-    if (owned.ownerInstanceId !== PROCESS_INSTANCE_ID) {
+    if (startedShared(owned) !== isUploadDirShared()) return refuseOtherMode(c);
+    if (!isUploadDirShared() && owned.ownerInstanceId !== PROCESS_INSTANCE_ID) {
       return c.json(
         {
           error: 'upload_instance_mismatch',
@@ -526,6 +772,9 @@ softwareUploadRoutes.put(
       );
     }
 
+    if (isUploadDirShared()) {
+      return withUploadLock(c, uploadId, (lost) => storeSharedChunk(c, { owner, uploadId, catalogId }, offset, body, lost));
+    }
     return withSessionLock(uploadId, async () => {
       // Re-read INSIDE the lock so bytesReceived reflects the previous append.
       const [session] = await db.select().from(softwareUploadSessions)
@@ -695,20 +944,25 @@ softwareUploadRoutes.post(
     // Instance-ownership guard — BEFORE the lock and before any S3/db work
     // (same contract as the chunk route; complete reads the temp file, which
     // only exists on the owning process).
-    const loaded = await loadAuthorizedSession(c, catalogId, uploadId);
+    const loaded = await inUploadContext(c, () => loadAuthorizedSession(c, catalogId, uploadId));
     if ('refused' in loaded) return loaded.refused;
     const { session: owned, owner } = loaded;
-    if (owned.ownerInstanceId !== PROCESS_INSTANCE_ID) {
+    if (startedShared(owned) !== isUploadDirShared()) return refuseOtherMode(c);
+    if (!isUploadDirShared() && owned.ownerInstanceId !== PROCESS_INSTANCE_ID) {
       return c.json(
         { error: 'upload_instance_mismatch', message: INSTANCE_MISMATCH_MESSAGE },
         409,
       );
     }
 
-    return withSessionLock(uploadId, async () => {
+    const shared = isUploadDirShared();
+    let packagePath = owned.tempPath;
+    const finalize = async (lost?: AbortSignal): Promise<Response> => {
       // Re-read INSIDE the lock so bytesReceived reflects the last append.
-      const [session] = await db.select().from(softwareUploadSessions)
-        .where(ownedSessionCondition(owner, uploadId, catalogId));
+      const [session] = shared
+        ? [await claimUploadSession(owner, uploadId, catalogId)]
+        : await db.select().from(softwareUploadSessions)
+          .where(ownedSessionCondition(owner, uploadId, catalogId));
       if (!session) return c.json({ error: 'Upload session not found' }, 404);
       if (session.status !== 'active') {
         return c.json({ error: 'Upload session is not active' }, 409);
@@ -753,9 +1007,18 @@ softwareUploadRoutes.post(
       // closed at the chunk boundary, reopened here if this check is
       // skipped. No client-supplied checksum exists to catch it after the
       // fact, so this is the last point it can be caught.
+      if (shared) {
+        packagePath = join(uploadSessionChunkDir(session.tempPath), `assembled-${randomUUID()}`);
+        try {
+          if (!await assembleSharedChunks(session, packagePath)) return await restartUpload(c, session);
+        } catch (err) {
+          captureException(err, c);
+          return c.json({ error: 'Failed to read uploaded package' }, 500);
+        }
+      }
       let onDiskSize: number;
       try {
-        onDiskSize = (await stat(session.tempPath)).size;
+        onDiskSize = (await stat(packagePath)).size;
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
           await db.update(softwareUploadSessions)
@@ -786,7 +1049,7 @@ softwareUploadRoutes.post(
       let checksum: string;
       try {
         const hash = createHash('sha256');
-        await pipeline(createReadStream(session.tempPath), hash);
+        await pipeline(createReadStream(packagePath), hash);
         checksum = hash.digest('hex');
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
@@ -834,6 +1097,20 @@ softwareUploadRoutes.post(
       const placeholderError = integrationInstallArgsError(catalogItem, fileType, silentInstallArgs);
       if (placeholderError) return c.json(placeholderError, 400);
 
+      // Shared: a lost lease alone changes nothing while this transaction, and
+      // with it the row lock its claim took, is alive: no other holder can
+      // complete or abort the session. A transaction that is gone too cannot
+      // publish, so nothing goes to object storage for it.
+      if (lost?.aborted) {
+        const held = await db.select({ id: softwareUploadSessions.id }).from(softwareUploadSessions)
+          .where(and(
+            eq(softwareUploadSessions.id, session.id),
+            eq(softwareUploadSessions.ownerInstanceId, session.ownerInstanceId),
+          ))
+          .then((rows) => rows.length === 1, () => false);
+        if (!held) return retryLater(c, 'The upload session lock was lost; retry the request.');
+      }
+
       const versionId = randomUUID();
       const s3Key = softwarePackageObjectKey(owner, catalogId, versionId, session.fileName);
 
@@ -845,7 +1122,7 @@ softwareUploadRoutes.post(
       // session row is left untouched on any of these so the client can
       // retry /complete without re-uploading.
       try {
-        await uploadBinary(session.tempPath, s3Key, checksum);
+        await uploadBinary(packagePath, s3Key, checksum);
       } catch (err) {
         captureException(err, c);
         if (err instanceof S3ConfigError) {
@@ -926,9 +1203,35 @@ softwareUploadRoutes.post(
       await db.delete(softwareUploadSessions)
         .where(eq(softwareUploadSessions.id, uploadId));
       // A failed unlink is reported; the cleanup job's orphan sweep retries it.
-      await removeUploadSessionTempFile(session.tempPath, `completed upload session ${uploadId}`);
+      // Shared: the files go after the commit, below.
+      if (!shared) await removeUploadSessionTempFile(session.tempPath, `completed upload session ${uploadId}`);
 
       return c.json({ data: versionRecord }, 201);
+    };
+
+    return withUploadLock(c, uploadId, async (lost) => {
+      if (!shared) return finalize();
+      let completed = false;
+      let finalizing: Promise<Response> | undefined;
+      try {
+        const response = await inUploadContext(c, () => (finalizing = finalize(lost)));
+        completed = response.status === 201;
+        return response;
+      } catch (err) {
+        // It stopped before publishing (lost lease, transaction gone): the
+        // transaction's own failure is not the answer; retrying is.
+        const stopped = await finalizing?.catch(() => undefined);
+        if (!lost?.aborted || stopped?.status !== 503) throw err;
+        captureException(err, c);
+        return stopped;
+      } finally {
+        // The transaction rejects when its connection is lost, while `finalize`
+        // may still be hashing or uploading the assembled file (#14327): its
+        // files stay until it has settled, and so does the lock.
+        await finalizing?.catch(() => undefined);
+        if (completed) await removeUploadSessionFiles(owned.tempPath, `completed upload session ${uploadId}`);
+        else if (packagePath !== owned.tempPath) await removeUploadSessionTempFile(packagePath, `upload session ${uploadId}`);
+      }
     });
   },
 );
@@ -944,6 +1247,22 @@ softwareUploadRoutes.delete(
   zValidator('param', uploadParamSchema),
   async (c) => {
     const { id: catalogId, uploadId } = c.req.valid('param');
+    if (isUploadDirShared()) {
+      return withUploadLock(c, uploadId, async () => {
+        const ended = await inUploadContext(c, async () => {
+          const loaded = await loadAuthorizedSession(c, catalogId, uploadId);
+          if ('refused' in loaded) return loaded.refused;
+          // Waits for a /complete that is publishing this session, and then finds no row.
+          const [deleted] = await db.delete(softwareUploadSessions)
+            .where(eq(softwareUploadSessions.id, uploadId))
+            .returning({ tempPath: softwareUploadSessions.tempPath });
+          return deleted ?? c.json({ error: 'Upload session not found' }, 404);
+        });
+        if (ended instanceof Response) return ended;
+        await removeUploadSessionFiles(ended.tempPath, `aborted upload session ${uploadId}`);
+        return c.json({ success: true });
+      });
+    }
     return withSessionLock(uploadId, async () => {
       const loaded = await loadAuthorizedSession(c, catalogId, uploadId);
       if ('refused' in loaded) return loaded.refused;

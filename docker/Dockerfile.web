@@ -48,7 +48,8 @@ ENV HOST=0.0.0.0
 # pnpm vendors its own brace-expansion (2.1.2). pnpm is a build-time tool only --
 # nothing in the runtime path shells out to it -- so drop it here too. Overrides
 # in package.json cannot reach a tool's bundled deps, so this is the only lever.
-RUN apk upgrade --no-cache libcrypto3 libssl3 && \
+# CVE-2026-124747: the base also ships busybox 1.38.0-r9; fixed in 1.38.0-r12.
+RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client && \
     rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx \
             /usr/local/lib/node_modules/pnpm /usr/local/bin/pnpm /usr/local/bin/pnpx
 

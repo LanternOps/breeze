@@ -210,6 +210,8 @@ const TARGET_GLOBS = [
   'src/components/settings/LoginBrandingCard.tsx',
   'src/components/settings/ConnectSsoCard.tsx',
   'src/components/patches/PatchesPage.tsx',
+  // Bulk scan (aggregate outcome, exempt by marker) and bulk install (runAction).
+  'src/components/patches/patchBulkRequests.ts',
   'src/components/settings/RolesPage.tsx',
   // AI agent policy rows: a bare fetchWithAuth POST here would silently ship
   // an unreported failure on the surface that governs autonomous agents.
@@ -400,13 +402,15 @@ const TARGET_GLOBS = [
   'src/components/configurationPolicies/ConfigurationPoliciesPage.tsx',
   // #3531: destructive confirmations whose failures rendered behind the z-50 modal.
   'src/components/settings/ApiKeysPage.tsx',
-  'src/components/admin/QuarantinedDevices.tsx',
+  // Approve and Deny moved here from QuarantinedDevices.tsx (#13866), shared by its list and table.
+  'src/components/admin/quarantineActions.tsx',
   'src/components/automations/AutomationsPage.tsx',
   // #5313: create-monitor and site-edit saves confirmed nothing on 2xx.
   'src/components/monitors/NetworkCheckConversionBanner.tsx',
   'src/components/monitors/NetworkMonitorList.tsx',
   'src/components/monitors/MonitorDetailModal.tsx',
-  'src/components/settings/SiteDetailPage.tsx',
+  'src/components/sites/record/SiteDetailsTab.tsx',
+  'src/components/sites/record/SitePoliciesTab.tsx',
   // #3531 sweep: the same hidden-failure pattern (destructive action behind an
   // open overlay, or console-only failure) found outside the original four.
   'src/components/auditBaselines/BaselineList.tsx',
@@ -698,6 +702,8 @@ const TARGET_GLOBS = [
   'src/components/devices/GroupEvaluationStatus.tsx',
   // #13856: the shared list writes per-list preferences (PATCH /users/me/preferences/lists/:listId) through runAction.
   'src/lib/listPreferences.ts',
+  // #13139 W2b: showing a device group on the dashboard (PUT|DELETE /users/me/preferences/dashboard-groups/:groupId) goes through runAction.
+  'src/lib/dashboardGroups.ts',
 ];
 
 // Ratchet floor, not a total: adding an entry above never touches this line.

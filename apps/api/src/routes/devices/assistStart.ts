@@ -5,7 +5,7 @@ import { zValidator } from '../../lib/validation';
 import { authMiddleware, requireMfa, requirePermission, requireScope } from '../../middleware/auth';
 import { spendFromBucket } from '../../middleware/rateLimitBudget';
 import { readAssistDeviceBinding } from '../../services/assistRequests/access';
-import { deviceSignsInPerPerson, requestsFeatureRefusal } from '../../services/assistRequests/availability';
+import { assistDeviceUnreachable, deviceSignsInPerPerson, requestsFeatureRefusal } from '../../services/assistRequests/availability';
 import { listAssistRecipients } from '../../services/assistRequests/recipients';
 import { redactAssistError } from '../../services/assistRequests/redactAssistError';
 import { startTechnicianAssistRequest } from '../../services/assistRequests/start';
@@ -29,6 +29,11 @@ async function startRefusal(device: DeviceRow) {
   if (settings.endpointMessaging?.enabled !== true) return 'messaging_off';
   if (!deviceSignsInPerPerson(device) || !agentSupportsAssistStart(device.agentVersion)) return 'agent_unsupported';
   return null;
+}
+
+// POST re-checks reachability under the device lock, after nonce replay.
+async function discoveryRefusal(device: DeviceRow) {
+  return await startRefusal(device) ?? (assistDeviceUnreachable(device) ? 'device_unreachable' : null);
 }
 
 function unavailable(reason: NonNullable<AssistRecipientsResponse['reason']>): AssistRecipientsResponse {
@@ -56,7 +61,7 @@ assistStartRoutes.get(
       || !hasPermission(permissions, PERMISSIONS.TICKETS_WRITE.resource, PERMISSIONS.TICKETS_WRITE.action)) {
       return c.json(unavailable('no_permission'));
     }
-    const reason = await startRefusal(device);
+    const reason = await discoveryRefusal(device);
     if (reason) return c.json(unavailable(reason));
     // A failed query can include the owner keys in its parameter list.
     const accounts = await withDbTransaction(() => listAssistRecipients(device, {

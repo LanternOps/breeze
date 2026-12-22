@@ -4,6 +4,7 @@ import '@/lib/i18n';
 import { Check, ChevronDown, ChevronRight, Loader2, X } from 'lucide-react';
 import { cn, friendlyFetchError, formatRelativeTime } from '@/lib/utils';
 import { FilterSelect } from '../shared/FilterSelect';
+import { DeviceCell } from '../shared/list';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { usePermissions } from '@/lib/permissions';
@@ -296,7 +297,9 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
                   <td className="px-4 py-3">
                     <code className="font-mono text-xs">{rem.checkId}</code>
                   </td>
-                  <td className="px-4 py-3 font-medium" title={rem.deviceHostname}>{deviceLabel(rem)}</td>
+                  <td className="px-4 py-3 font-medium" title={rem.deviceHostname}>
+                    <DeviceCell device={{ id: rem.deviceId, name: deviceLabel(rem) }} showOrg={false} />
+                  </td>
                   <td className="px-4 py-3 text-muted-foreground">{rem.baselineName ?? '-'}</td>
                   <td className="px-4 py-3 capitalize text-muted-foreground">
                     {t(/* i18n-dynamic */ `cisHardeningCisRemediationsTab.actions.${rem.action}`, { defaultValue: rem.action })}

@@ -54,6 +54,7 @@ import {
   releaseUnusedAiBudgetReservation,
   reserveAiBudget,
 } from '../services/aiBudgetReservations';
+import { aiProcessPin } from '../middleware/aiProcessPin';
 
 export const scriptAiRoutes = new Hono();
 const requireScriptAiRead = requirePermission(
@@ -66,6 +67,8 @@ const requireScriptAiWrite = requirePermission(
 );
 
 scriptAiRoutes.use('*', authMiddleware);
+// #13656 W4d: after authentication, the AI session routes run on the AI slot's process only (services/apiSlots.ts item 8).
+scriptAiRoutes.use('*', aiProcessPin());
 
 /**
  * Derive a short title from the user's first message.

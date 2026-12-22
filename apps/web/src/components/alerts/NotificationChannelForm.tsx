@@ -769,7 +769,7 @@ export default function NotificationChannelForm({
         <h3 className="text-sm font-semibold mb-1">{t('notificationChannelForm.customMessageTemplates')}</h3>
         <p className="text-xs text-muted-foreground mb-4">
           {t('notificationChannelForm.overrideDefaultNotificationMessagesUse')} {'{{variable}}'} {t('notificationChannelForm.syntaxForDynamicValues')}
-          {' '}{'{{deviceName}}'}, {'{{severity}}'}, {'{{metric}}'}, {'{{actualValue}}'}, {'{{threshold}}'}, {'{{operator}}'}{t('notificationChannelForm.leaveBlankToUseDefaults')}
+          {' '}{'{{alertName}}'}, {'{{deviceName}}'}, {'{{severity}}'}, {'{{message}}'}, {'{{orgName}}'}, {'{{triggeredAt}}'}{t('notificationChannelForm.leaveBlankToUseDefaults')}
         </p>
         <div className="space-y-4">
           <div className="space-y-2">
