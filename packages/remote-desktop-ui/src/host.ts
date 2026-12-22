@@ -42,7 +42,7 @@ export interface RemoteDesktopHost {
    * Tells the component that the window is closing. It cannot hold the close.
    * Returns the unsubscribe, which is safe to call before the subscription is up.
    */
-  onCloseRequested(handler: () => Promise<void>): () => void;
+  onWindowClosing(handler: () => Promise<void>): () => void;
   /**
    * Saves a PNG and returns where it went, for the notice. The host may pick
    * its own file name. Rejects with the reason when it could not save.
