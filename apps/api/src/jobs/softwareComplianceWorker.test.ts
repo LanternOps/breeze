@@ -351,7 +351,9 @@ describe('scheduleSoftwareComplianceCheck inside a DB context', () => {
 
     await afterCommit[0]!();
 
-    expect(captureExceptionMock).toHaveBeenCalledWith(expect.objectContaining({ message: 'queue down' }));
+    expect(captureExceptionMock).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'queue down' }), undefined, { area: 'softwareCompliance.queueCheck' },
+    );
     expect(error).toHaveBeenCalled();
     error.mockRestore();
   });

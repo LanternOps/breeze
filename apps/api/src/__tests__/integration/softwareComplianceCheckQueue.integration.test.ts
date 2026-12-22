@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { Queue } from 'bullmq';
 import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
 vi.mock('../../jobs/softwareRemediationWorker', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../jobs/softwareRemediationWorker')>()),
@@ -36,10 +36,11 @@ const PERMS = [
 ];
 
 type CheckJob = { type: 'check-policy'; policyId: string; deviceIds?: string[]; generation?: number };
-type Taken = { job: CheckJob; skipped: string | null };
+type Taken = { job: CheckJob; skipped: string | null; devicesEvaluated: number };
 
 /** Jobs in the order they were queued, each with why the worker skipped it (null: it did not). */
 let taken: Taken[];
+let add: MockInstance<Queue['add']>;
 let env: TestEnvironment;
 let deviceId: string;
 
@@ -90,16 +91,16 @@ async function queuedGenerations(policyId: string): Promise<Array<number | undef
 beforeEach(async () => {
   taken = [];
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-  const add = Queue.prototype.add;
-  vi.spyOn(Queue.prototype, 'add').mockImplementation(async function (this: Queue, name, data, opts) {
+  const realAdd = Queue.prototype.add;
+  add = vi.spyOn(Queue.prototype, 'add').mockImplementation(async function (this: Queue, name, data, opts) {
     if (name === 'check-policy') {
       const before = warn.mock.calls.length;
-      await runOutsideDbContext(() => withSystemDbAccessContext(() => processCheckPolicy(data as CheckJob)));
+      const { devicesEvaluated } = await runOutsideDbContext(() => withSystemDbAccessContext(() => processCheckPolicy(data as CheckJob)));
       const line = warn.mock.calls.slice(before).map(([first]) => String(first))
         .find((text) => /generation mismatch|not found or inactive/.test(text));
-      taken.push({ job: data as CheckJob, skipped: line ?? null });
+      taken.push({ job: data as CheckJob, skipped: line ?? null, devicesEvaluated });
     }
-    return add.call(this, name, data, opts);
+    return realAdd.call(this, name, data, opts);
   });
 
   env = await setupTestEnvironment({ scope: 'organization', rolePermissions: PERMS, sessionWithSecondFactor: true });
@@ -136,7 +137,8 @@ describe('the check a write queues is one the worker accepts', () => {
     expect(res.status, await res.clone().text()).toBe(200);
 
     const [check] = await takenJobs(1);
-    expect(check!.skipped).toBeNull();
+    // The new list governs the organization's device, so the check judged it.
+    expect(check).toMatchObject({ skipped: null, devicesEvaluated: 1 });
     expect(check!.job.generation).toBe(await generationOf(check!.job.policyId));
   });
 
@@ -168,14 +170,18 @@ describe('the check a write queues is one the worker accepts', () => {
     }))).rejects.toThrow('rolled back by test');
 
     await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(taken).toEqual([]);
+    expect(add).not.toHaveBeenCalled();
   });
 });
 
 describe('two checks of one policy within the dedupe window', () => {
+  /** Every request of the test falls inside one window. */
+  const pinWindow = () => vi.spyOn(Date, 'now').mockReturnValue(Math.floor(Date.now() / 30_000) * 30_000 + 1);
+
   it('a save after another check is checked with its own generation', async () => {
     const policyId = await insertPolicy();
     const before = await generationOf(policyId);
+    pinWindow();
 
     expect((await request('POST', `/software-policies/${policyId}/check`, {})).status).toBe(200);
     expect((await request('PATCH', `/software-policies/${policyId}`, { enforceMode: true })).status).toBe(200);
@@ -186,8 +192,7 @@ describe('two checks of one policy within the dedupe window', () => {
 
   it('the same check asked for twice is still queued once', async () => {
     const policyId = await insertPolicy();
-    // Both requests inside one window.
-    vi.spyOn(Date, 'now').mockReturnValue(Math.floor(Date.now() / 30_000) * 30_000 + 1);
+    pinWindow();
 
     expect((await request('POST', `/software-policies/${policyId}/check`, {})).status).toBe(200);
     expect((await request('POST', `/software-policies/${policyId}/check`, {})).status).toBe(200);

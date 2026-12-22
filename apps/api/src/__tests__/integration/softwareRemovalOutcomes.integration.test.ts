@@ -34,7 +34,7 @@ import { cancelDeviceCommands } from '../../services/commandCancelPropagation';
 import { claimPendingCommandForDelivery, releaseClaimedCommandDelivery } from '../../services/commandDispatch';
 import { clearPermissionCache } from '../../services/permissions';
 import { ingestSoftwareInventoryReport } from '../../services/softwareInventoryObservations';
-import { repairRemovalTargets, settleRemovalTarget } from '../../services/softwareRemoval/outcomes';
+import { repairRemovalTargets, settleRemovalTarget, settleRemovalTargetsFromInventory } from '../../services/softwareRemoval/outcomes';
 import { moveDeviceOrgInTransaction } from '../../services/deviceOrgMove/moveDeviceOrgInTransaction';
 import { createDevice, createOrganization, createSite, deviceAgentId, setupTestEnvironment, type TestEnvironment } from './db-utils';
 import { getTestDb } from './setup';
@@ -117,8 +117,9 @@ async function commandsOf(runId: string, deviceId: string) {
   ));
 }
 
+/** Sent four seconds ago, as long as a real uninstall takes. */
 async function markSent(commandIds: string[]) {
-  await getTestDb().update(deviceCommands).set({ status: 'sent', executedAt: new Date() })
+  await getTestDb().update(deviceCommands).set({ status: 'sent', executedAt: new Date(Date.now() - 4000) })
     .where(inArray(deviceCommands.id, commandIds));
 }
 
@@ -144,14 +145,14 @@ async function sendWsResult(
 
 const completed = { status: 'completed', exitCode: 0, stdout: 'removed' };
 
-/** Fail every UPDATE of this run's targets, to prove a caught write failure. */
-async function breakTargetWrites(runId: string): Promise<() => Promise<void>> {
+/** Fail every UPDATE of this run's targets (or only to one status), to prove a caught write failure. */
+async function breakTargetWrites(runId: string, toStatus?: 'removed'): Promise<() => Promise<void>> {
   const fn = `w3b_break_${runId.replace(/-/g, '')}`;
   await getTestDb().execute(sql.raw(`
     CREATE OR REPLACE FUNCTION ${fn}() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN RAISE EXCEPTION 'target write broken by test'; END $$;
     CREATE TRIGGER ${fn} BEFORE UPDATE ON software_removal_run_targets
-      FOR EACH ROW WHEN (OLD.run_id = '${runId}'::uuid) EXECUTE FUNCTION ${fn}();
+      FOR EACH ROW WHEN (OLD.run_id = '${runId}'::uuid${toStatus ? ` AND NEW.status = '${toStatus}'` : ''}) EXECUTE FUNCTION ${fn}();
   `));
   return async () => {
     await getTestDb().execute(sql.raw(`DROP TRIGGER IF EXISTS ${fn} ON software_removal_run_targets; DROP FUNCTION IF EXISTS ${fn}();`));
@@ -621,10 +622,11 @@ describe('inventory judgement follow-ups', () => {
     const runId = await uninstalledRun([f.one]);
     const before = new Date(Date.now() - 60 * 60 * 1000).toISOString();
 
-    expect((await ingest(f.one, report([{ name: f.title, vendor: f.vendor }], { observedAt: before }))).reasonCode).toBe('accepted_complete');
+    const later = new Date(Date.now() + 2 * 60_000);
+    expect((await ingest(f.one, report([{ name: f.title, vendor: f.vendor }], { observedAt: before }), later)).reasonCode).toBe('accepted_complete');
     expect((await target(runId, f.one)).status).toBe('uninstalled');
 
-    await ingest(f.one, report([{ name: 'Something Else' }]));
+    await ingest(f.one, report([{ name: 'Something Else' }]), new Date(later.getTime() + 1000));
     expect((await target(runId, f.one)).status).toBe('removed');
   });
 
@@ -699,6 +701,7 @@ describe('the report an agent sends right after an uninstall (#14839)', () => {
     ['the clocks agree', { reported: -500, received: 200 }],
     ['the agent clock is five minutes ahead', { reported: 5 * 60_000, received: 200 }],
     ['the agent clock is an hour behind', { reported: -60 * 60_000, received: 200 }],
+    ['the computer slept while it was sending it', { reported: -500, received: 2 * 60 * 60_000 }],
   ])('a report collected before the uninstall finished never reads as still present: %s', async (_label, offsets) => {
     const { runId, at } = await uninstalledAt(f.one);
 
@@ -715,6 +718,18 @@ describe('the report an agent sends right after an uninstall (#14839)', () => {
     const { runId, at } = await uninstalledAt(f.one);
 
     await reportAt(at, { reported: LAB.reported + skew, received: LAB.received }, [{ name: 'Something Else' }]);
+
+    expect((await target(runId, f.one)).status).toBe('removed');
+  });
+
+  it('the time zone of the database session does not delay the removal', async () => {
+    const { runId, at } = await uninstalledAt(f.one);
+    await getTestDb().delete(softwareInventory).where(eq(softwareInventory.deviceId, f.one));
+
+    await asSystem(async () => {
+      await db.execute(sql`SET LOCAL TIME ZONE 'America/New_York'`);
+      await settleRemovalTargetsFromInventory(db, f.one, { observedAt: new Date(at + LAB.reported), receivedAt: new Date(at + LAB.received) });
+    });
 
     expect((await target(runId, f.one)).status).toBe('removed');
   });
@@ -743,6 +758,50 @@ describe('the report an agent sends right after an uninstall (#14839)', () => {
     expect(await run(runId)).toMatchObject({ status: 'completed', devicesRemoved: 1, devicesFailed: 0 });
   });
 
+  it('a stored report that cannot be judged does not cost the uninstall result', async () => {
+    const runId = await remove(f, [f.one]);
+    const [command] = await commandsOf(runId, f.one);
+    expect((await claimPendingCommandForDelivery(command!.id)).status).toBe('claimed');
+    await ingest(f.one, report([{ name: 'Something Else' }]));
+    const restore = await breakTargetWrites(runId, 'removed');
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await sendWsResult(f, f.one, command!.id, completed);
+    } finally {
+      error.mockRestore();
+      await restore();
+    }
+
+    expect((await target(runId, f.one)).status).toBe('uninstalled');
+    expect(await run(runId)).toMatchObject({ status: 'completed', devicesRemoved: 1 });
+    // The next report judges it.
+    await ingest(f.one, report([{ name: 'Something Else' }]));
+    expect((await target(runId, f.one)).status).toBe('removed');
+  });
+
+  it('a result reads the stored report for its own run only', async () => {
+    const second = `Second App ${randomUUID().slice(0, 8)}`;
+    await installs(f.orgId, [{ deviceId: f.one, name: second, version: '3.0' }]);
+    const waiting = await uninstalledRun([f.one]);
+    const runId = await remove(f, [f.one], { name: second });
+    const [command] = await commandsOf(runId, f.one);
+    expect((await claimPendingCommandForDelivery(command!.id)).status).toBe('claimed');
+    const restore = await breakTargetWrites(waiting);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await ingest(f.one, report([{ name: 'Something Else' }]));
+    } finally {
+      error.mockRestore();
+      await restore();
+    }
+
+    await sendWsResult(f, f.one, command!.id, completed);
+
+    expect((await target(runId, f.one)).status).toBe('removed');
+    // It holds its own run's lock, so it takes no other; the next report judges this one.
+    expect((await target(waiting, f.one)).status).toBe('uninstalled');
+  });
+
   it('a report received before the uninstall was sent does not settle it', async () => {
     const runId = await remove(f, [f.one]);
     const [command] = await commandsOf(runId, f.one);
@@ -760,6 +819,7 @@ describe('the report an agent sends right after an uninstall (#14839)', () => {
     expect((await claimPendingCommandForDelivery(command!.id)).status).toBe('claimed');
     const client = postgres(process.env.DATABASE_URL!, { max: 1, onnotice: () => {} });
     let ingested: ReturnType<typeof ingest> | undefined;
+    let waited = false;
     try {
       await client.begin(async (tx) => {
         // The result's transaction, not yet committed: the report reads the
@@ -770,14 +830,15 @@ describe('the report an agent sends right after an uninstall (#14839)', () => {
         await tx`UPDATE software_removal_run_targets SET status = 'uninstalled', completed_at = now()
           WHERE run_id = ${runId} AND target_device_uuid = ${f.one}`;
         ingested = ingest(f.one, report([{ name: 'Something Else' }]));
-        for (let i = 0; i < 40; i++) {
+        for (let i = 0; i < 200 && !waited; i++) {
           const [w] = await getTestDb().execute<{ n: number }>(sql`
             SELECT count(*)::int AS n FROM pg_stat_activity
             WHERE wait_event_type = 'Lock' AND query ILIKE '%software_removal_runs%'`);
-          if ((w?.n ?? 0) > 0) break;
-          await new Promise((r) => setTimeout(r, 50));
+          waited = (w?.n ?? 0) > 0;
+          if (!waited) await new Promise((r) => setTimeout(r, 25));
         }
       });
+      expect(waited).toBe(true);
       expect((await ingested!).reasonCode).toBe('accepted_complete');
     } finally {
       await client.end();

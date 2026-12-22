@@ -193,7 +193,7 @@ export async function recountRemovalRun(executor: Executor, runId: string): Prom
  * cannot see (another organization's, or deleted) is left alone.
  */
 export async function settleRemovalTarget(
-  executor: Executor,
+  executor: SavepointExecutor,
   input: { runId: string; deviceId: string },
 ): Promise<boolean> {
   const [run] = rows<{ id: string; org_id: string }>(await executor.execute(sql`
@@ -267,23 +267,35 @@ export async function settleRemovalTarget(
  * The agent sends its result and its inventory report at the same moment, so
  * the report may be stored first, while the target was still `running`. This
  * reads the stored report for the target that just became `uninstalled`. The
- * caller holds the run lock, which the report's own settle also takes
- * (settleRemovalTargetsFromInventory), so one of the two always sees the other.
+ * caller holds the run lock, which a report also takes for a `running` target
+ * (settleRemovalTargetsFromInventory), so one of the two sees the other. In a
+ * savepoint with the catch outside: a failure leaves the target `uninstalled`
+ * for the next report and never costs the result just recorded.
  */
-async function settleFromStoredReport(executor: Executor, input: { runId: string; deviceId: string }): Promise<void> {
-  const [report] = rows<{ observed_at: Date | string; received_at: Date | string }>(await executor.execute(sql`
-    SELECT o.observed_at, o.received_at
-    FROM device_software_inventory_state s
-    JOIN software_inventory_observations o ON o.id = s.latest_accepted_observation_id
-    -- Only while software_inventory holds that report's applications.
-    WHERE s.device_id = ${input.deviceId}::uuid AND s.visible_observation_id = s.latest_accepted_observation_id`));
-  if (!report) return;
-  await settleRemovalTargetsFromInventory(
-    executor,
-    input.deviceId,
-    { observedAt: new Date(report.observed_at), receivedAt: new Date(report.received_at) },
-    input.runId,
-  );
+async function settleFromStoredReport(executor: SavepointExecutor, input: { runId: string; deviceId: string }): Promise<void> {
+  try {
+    await executor.transaction(async (sp) => {
+      const [report] = rows<{ observed_at: Date | string; received_at: Date | string }>(await sp.execute(sql`
+        SELECT o.observed_at, o.received_at
+        FROM device_software_inventory_state s
+        JOIN software_inventory_observations o ON o.id = s.latest_accepted_observation_id
+        -- Only while software_inventory holds that report's applications.
+        WHERE s.device_id = ${input.deviceId}::uuid AND s.visible_observation_id = s.latest_accepted_observation_id`));
+      if (!report) return;
+      await settleRemovalTargetsFromInventory(
+        sp,
+        input.deviceId,
+        { observedAt: new Date(report.observed_at), receivedAt: new Date(report.received_at) },
+        input.runId,
+      );
+    });
+  } catch (err) {
+    console.error('[softwareRemoval] could not judge a removal target from the stored inventory report', {
+      ...input,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    captureException(err instanceof Error ? err : new Error(String(err)), undefined, { area: 'softwareRemoval.storedReport' });
+  }
 }
 
 /**
@@ -291,7 +303,7 @@ async function settleFromStoredReport(executor: Executor, input: { runId: string
  * (cancel propagation). Reads the device from the command row.
  */
 export async function settleRemovalTargetForCommand(
-  executor: Executor,
+  executor: SavepointExecutor,
   input: { commandId: string; payload: unknown },
 ): Promise<boolean> {
   const runId = removalRunIdFromPayload(input.payload);
@@ -421,7 +433,8 @@ export async function settleRemovalTargetsFromInventory(
             AND (r.vendor IS NULL OR lower(coalesce(si.vendor, '')) = lower(r.vendor))
         ) AS listed,
         (
-          SELECT max(c.executed_at) FROM device_commands c
+          -- Stored as UTC without a time zone.
+          SELECT max(c.executed_at) AT TIME ZONE 'UTC' FROM device_commands c
           WHERE c.device_id = t.target_device_uuid
             AND c.type = 'software_uninstall'
             AND c.payload ->> 'removalRunId' = t.run_id::text

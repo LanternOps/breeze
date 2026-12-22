@@ -43,4 +43,9 @@ describe('shortenSoftwareRemovalReason', () => {
       }
     }
   });
+
+  it('keeps the hint of the full reason when the end alone would give another', () => {
+    const cut = shortenSoftwareRemovalReason(`${'x '.repeat(400)}${PHRASES.noSilentUninstaller}${' y'.repeat(400)} ${PHRASES.notFound}`, MAX);
+    expect(softwareRemovalReasonHint(cut)).toBe('noSilentUninstaller');
+  });
 });

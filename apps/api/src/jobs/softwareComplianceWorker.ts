@@ -1672,7 +1672,7 @@ export async function scheduleSoftwareComplianceCheck(
       await enqueue();
     } catch (error) {
       console.error(`[SoftwareComplianceWorker] Could not queue the compliance check of policy ${policyId}; the next policy sweep checks it:`, error);
-      captureException(error);
+      captureException(error, undefined, { area: 'softwareCompliance.queueCheck' });
     }
   });
   return jobId;
