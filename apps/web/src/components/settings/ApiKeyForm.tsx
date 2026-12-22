@@ -14,20 +14,17 @@ export type ApiKeyScope = {
   adminOnly?: boolean;
 };
 
+/**
+ * The scopes that open something: `ai:*` the MCP server, `devices:*` the custom
+ * field values of devices. The API accepts other names too, and keys made
+ * before may carry them, but no address asks for them.
+ */
 export const API_KEY_SCOPES: ApiKeyScope[] = [
-  { id: 'devices:read', labelKey: 'apiKeyForm.devicesRead', descriptionKey: 'apiKeyForm.viewDeviceInformationAndStatus' },
-  { id: 'devices:write', labelKey: 'apiKeyForm.devicesWrite', descriptionKey: 'apiKeyForm.createUpdateAndDeleteDevices' },
-  { id: 'scripts:read', labelKey: 'apiKeyForm.scriptsRead', descriptionKey: 'apiKeyForm.viewScriptsAndExecutionHistory' },
-  { id: 'scripts:write', labelKey: 'apiKeyForm.scriptsWrite', descriptionKey: 'apiKeyForm.createAndModifyScripts' },
-  { id: 'scripts:execute', labelKey: 'apiKeyForm.scriptsExecute', descriptionKey: 'apiKeyForm.runScriptsOnDevices' },
-  { id: 'alerts:read', labelKey: 'apiKeyForm.alertsRead', descriptionKey: 'apiKeyForm.viewAlertsAndNotifications' },
-  { id: 'alerts:write', labelKey: 'apiKeyForm.alertsWrite', descriptionKey: 'apiKeyForm.createAndManageAlertRules' },
-  { id: 'reports:read', labelKey: 'apiKeyForm.reportsRead', descriptionKey: 'apiKeyForm.viewAndDownloadReports' },
-  { id: 'reports:write', labelKey: 'apiKeyForm.reportsWrite', descriptionKey: 'apiKeyForm.createAndScheduleReports' },
+  { id: 'devices:read', labelKey: 'apiKeyForm.devicesRead', descriptionKey: 'apiKeyForm.readCustomFieldValues' },
+  { id: 'devices:write', labelKey: 'apiKeyForm.devicesWrite', descriptionKey: 'apiKeyForm.writeCustomFieldValues' },
   { id: 'ai:read', labelKey: 'apiKeyForm.aIRead', descriptionKey: 'apiKeyForm.queryDevicesAlertsAndMetricsViaAIMCP' },
   { id: 'ai:write', labelKey: 'apiKeyForm.aIWrite', descriptionKey: 'apiKeyForm.createAutomationsAndManageAlertsViaAIMCP' },
-  { id: 'ai:execute', labelKey: 'apiKeyForm.aIExecute', descriptionKey: 'apiKeyForm.executeCommandsAndScriptsViaAIMCP', adminOnly: true },
-  { id: 'users:read', labelKey: 'apiKeyForm.usersRead', descriptionKey: 'apiKeyForm.viewUserInformation', adminOnly: true }
+  { id: 'ai:execute', labelKey: 'apiKeyForm.aIExecute', descriptionKey: 'apiKeyForm.executeCommandsAndScriptsViaAIMCP', adminOnly: true }
 ];
 
 export type ApiKeyFormValues = {

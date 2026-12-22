@@ -8,8 +8,9 @@ vi.mock('../../stores/auth', () => ({
 }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: { currentOrgId: string | null; organizations: unknown[] }) => unknown) =>
-    selector({ currentOrgId: 'org-1', organizations: [] }),
+    selector({ currentOrgId: orgState.currentOrgId, organizations: [] }),
 }));
+const orgState = vi.hoisted(() => ({ currentOrgId: 'org-1' as string | null }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
@@ -54,6 +55,7 @@ async function renderPage() {
 }
 
 beforeEach(() => {
+  orgState.currentOrgId = 'org-1';
   fetchMock.mockReset();
   toastMock.mockReset();
 });
@@ -350,5 +352,56 @@ describe('ApiKeysPage — MCP tool list mode (#12429)', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true));
     const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')!;
     expect(JSON.parse(String(post[1]!.body))).toMatchObject({ mcpToolListMode: 'full' });
+  });
+});
+
+describe('ApiKeysPage search over every page', () => {
+  const page2Key = { ...KEY, id: 'key-73', name: 'Far away key', status: 'revoked', orgId: 'org-9', orgName: 'Acme Corp' };
+  const listUrls = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/api-keys?'));
+
+  beforeEach(() => {
+    fetchMock.mockImplementation(async (input) => {
+      const params = new URLSearchParams(String(input).split('?')[1]);
+      const search = params.get('search') ?? '';
+      if (search === 'nothing') return jsonResponse({ data: [], pagination: { page: 1, limit: 50, total: 0 } });
+      if (search) return jsonResponse({ data: [page2Key], pagination: { page: 1, limit: 50, total: 1 } });
+      return jsonResponse({ data: [{ ...KEY, orgId: 'org-8', orgName: 'Beta Ltd' }], pagination: { page: Number(params.get('page')), limit: 50, total: 73 } });
+    });
+  });
+
+  it('shows how many keys there are, not how many are on the page', async () => {
+    await renderPage();
+    expect(screen.getByText(/of 73/)).toBeInTheDocument();
+  });
+
+  it('finds a key of another page, starting again at page 1', async () => {
+    await renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(listUrls().at(-1)).toContain('page=2'));
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'far' } });
+    expect(await screen.findByText('Far away key')).toBeInTheDocument();
+    expect(listUrls().at(-1)).toBe('/api-keys?page=1&search=far');
+  });
+
+  it('offers every status and asks the server for it', async () => {
+    await renderPage();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: 'revoked' } });
+    await waitFor(() => expect(listUrls().at(-1)).toBe('/api-keys?page=1&status=revoked'));
+  });
+
+  it('no match says so and clears the filters; it does not say that there are no keys', async () => {
+    await renderPage();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'nothing' } });
+    fireEvent.click(await screen.findByTestId('api-keys-no-match-clear-filters'));
+    expect(await screen.findByText('CI deploy key')).toBeInTheDocument();
+    expect(screen.queryByText('No API keys found')).toBeNull();
+  });
+
+  it('with all organizations in view the customer is named in the list and before a revoke', async () => {
+    orgState.currentOrgId = null;
+    await renderPage();
+    expect(screen.getByTestId('api-key-org-key-1')).toHaveTextContent('Beta Ltd');
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke' }));
+    expect(await screen.findByTestId('api-key-revoke-org')).toHaveTextContent('Beta Ltd');
   });
 });

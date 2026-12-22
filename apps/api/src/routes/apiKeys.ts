@@ -2,9 +2,10 @@ import { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
 import { z } from 'zod';
 import { mcpDomainsInputSchema, mcpToolListModeInputSchema, normalizeMcpDomainsInput, type McpToolListMode } from '@breeze/shared';
-import { and, eq, sql, desc, inArray } from 'drizzle-orm';
+import { and, eq, ilike, or, sql, desc, inArray, type SQL } from 'drizzle-orm';
 import { db } from '../db';
-import { apiKeys, users } from '../db/schema';
+import { apiKeys, organizations, users } from '../db/schema';
+import { escapeLike } from '../utils/sql';
 import { authMiddleware, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
 import { createHash, randomBytes } from 'crypto';
 import { createAuditLogAsync } from '../services/auditService';
@@ -277,7 +278,9 @@ const listApiKeysSchema = z.object({
   page: z.string().optional(),
   limit: z.string().optional(),
   orgId: z.string().guid().optional(),
-  status: z.enum(['active', 'revoked', 'expired']).optional()
+  status: z.enum(['active', 'revoked', 'expired']).optional(),
+  // Part of the name or of the key's visible prefix, over every page.
+  search: z.string().trim().max(255).optional()
 });
 
 const createApiKeySchema = z.object({
@@ -325,7 +328,7 @@ apiKeyRoutes.get(
     const { page, limit, offset } = getPagination(query);
 
     // Build conditions array
-    const conditions: ReturnType<typeof eq>[] = [];
+    const conditions: SQL[] = [];
 
     // Filter by org access based on scope
     if (auth.scope === 'organization') {
@@ -349,7 +352,7 @@ apiKeyRoutes.get(
             mcpToolListDefault: mcpToolListDefault()
           });
         }
-        conditions.push(inArray(apiKeys.orgId, orgIds) as ReturnType<typeof eq>);
+        conditions.push(inArray(apiKeys.orgId, orgIds));
       }
     } else if (auth.scope === 'system') {
       if (query.orgId) {
@@ -360,6 +363,12 @@ apiKeyRoutes.get(
     // Filter by status
     if (query.status) {
       conditions.push(eq(apiKeys.status, query.status));
+    }
+
+    if (query.search) {
+      const pattern = `%${escapeLike(query.search)}%`;
+      const matches = or(ilike(apiKeys.name, pattern), ilike(apiKeys.keyPrefix, pattern));
+      if (matches) conditions.push(matches);
     }
 
     const whereCondition = conditions.length > 0 ? and(...conditions) : undefined;
@@ -376,6 +385,7 @@ apiKeyRoutes.get(
       .select({
         id: apiKeys.id,
         orgId: apiKeys.orgId,
+        orgName: organizations.name,
         name: apiKeys.name,
         keyPrefix: apiKeys.keyPrefix,
         scopes: apiKeys.scopes,
@@ -392,6 +402,7 @@ apiKeyRoutes.get(
         mcpToolListMode: apiKeys.mcpToolListMode
       })
       .from(apiKeys)
+      .leftJoin(organizations, eq(apiKeys.orgId, organizations.id))
       .where(whereCondition)
       .orderBy(desc(apiKeys.createdAt), desc(apiKeys.id))
       .limit(limit)

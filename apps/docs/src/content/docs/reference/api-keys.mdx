@@ -51,7 +51,7 @@ curl -X POST https://breeze.yourdomain.com/api/v1/api-keys \
   -d '{
     "orgId": "ORG_UUID",
     "name": "CI/CD Pipeline Key",
-    "scopes": ["devices:read", "scripts:execute"],
+    "scopes": ["devices:read", "ai:read"],
     "expiresAt": "2099-12-31T23:59:59Z",
     "rateLimit": 5000
   }'
@@ -78,11 +78,15 @@ curl -X POST https://breeze.yourdomain.com/api/v1/api-keys \
 Scopes restrict which API operations a key can perform. When a route is protected by `requireApiKeyScope()`, the key must include at least one of the required scopes.
 
 - A key with an **empty scopes array** (`[]`) can access unsecured endpoints but will be denied by any scope-protected route.
+- These scopes open something, and Settings offers only these for a new key:
+  - `ai:read`, `ai:write` and `ai:execute` for the [MCP server](/features/mcp-server/).
+  - `devices:read` and `devices:write` for the custom field values of a device.
+- Other scope names on an older key stay visible there, but no endpoint uses them.
 - There is **no wildcard scope**. Requesting `"*"` as a scope is rejected with a 400 (`Wildcard API key scopes are not supported`) — list every scope the key needs explicitly.
 
 ```json
 {
-  "scopes": ["devices:read", "devices:write", "scripts:execute"]
+  "scopes": ["devices:read", "devices:write", "ai:read"]
 }
 ```
 

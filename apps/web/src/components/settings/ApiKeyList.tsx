@@ -1,17 +1,23 @@
 import { i18n } from '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
 import type { McpGrantableDomain, McpToolListMode, ResolvedMcpToolListMode } from '@breeze/shared';
 import { FilterSelect } from '../shared/FilterSelect';
+import { EntityLink } from '../shared/EntityLink';
+import { NoMatchState } from '../shared/states/NoMatchState';
 
 export type ApiKeyStatus = 'active' | 'revoked' | 'expired';
+
+export type ApiKeyStatusFilter = ApiKeyStatus | 'all';
 
 export type ApiKeySource = 'manual' | 'mcp_provisioning';
 
 export type ApiKey = {
   id: string;
   name: string;
+  /** The customer the key belongs to. */
+  orgId?: string;
+  orgName?: string | null;
   keyPrefix: string;
   scopes: string[];
   createdAt: string;
@@ -29,7 +35,17 @@ export type ApiKey = {
 };
 
 type ApiKeyListProps = {
+  /** One page of the keys that match `query` and `status`; the server does the search. */
   apiKeys: ApiKey[];
+  /** How many keys match over every page. */
+  total?: number;
+  query?: string;
+  onQueryChange?: (query: string) => void;
+  status?: ApiKeyStatusFilter;
+  onStatusChange?: (status: ApiKeyStatusFilter) => void;
+  onClearFilters?: () => void;
+  /** With all organizations in view: name the customer of every key. */
+  showOrganization?: boolean;
   onView?: (apiKey: ApiKey) => void;
   onRotate?: (apiKey: ApiKey) => void;
   onRevoke?: (apiKey: ApiKey) => void;
@@ -50,8 +66,22 @@ const statusLabelKeys: Record<ApiKeyStatus, string> = {
   expired: 'apiKeyList.expired'
 };
 
+export function ApiKeyOrganization({ apiKey }: { apiKey: ApiKey }) {
+  const { t } = useTranslation('settings');
+  return apiKey.orgId && apiKey.orgName
+    ? <EntityLink kind="org" id={apiKey.orgId} name={apiKey.orgName} tone="muted" />
+    : <span className="text-muted-foreground">{t('apiKeyList.organizationUnknown')}</span>;
+}
+
 export default function ApiKeyList({
   apiKeys,
+  total,
+  query = '',
+  onQueryChange,
+  status = 'all',
+  onStatusChange,
+  onClearFilters = () => {},
+  showOrganization = false,
   onView,
   onRotate,
   onRevoke,
@@ -61,8 +91,6 @@ export default function ApiKeyList({
 }: ApiKeyListProps) {
   const { t } = useTranslation('settings');
   const { t: tc } = useTranslation('common');
-  const [query, setQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<ApiKeyStatus | 'all'>('all');
 
   // Ensure apiKeys is always an array
   const safeApiKeys = Array.isArray(apiKeys) ? apiKeys : [];
@@ -83,25 +111,8 @@ export default function ApiKeyList({
     return `${scopes.slice(0, 2).join(', ')} +${scopes.length - 2}`;
   };
 
-  const statusOptions = useMemo(() => {
-    const uniqueStatuses = Array.from(new Set(safeApiKeys.map(key => key.status)));
-    return ['all', ...uniqueStatuses] as const;
-  }, [safeApiKeys]);
-
-  const filteredApiKeys = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-
-    return safeApiKeys.filter(apiKey => {
-      const matchesQuery =
-        normalizedQuery.length === 0
-          ? true
-          : apiKey.name.toLowerCase().includes(normalizedQuery) ||
-            apiKey.keyPrefix.toLowerCase().includes(normalizedQuery);
-      const matchesStatus = statusFilter === 'all' ? true : apiKey.status === statusFilter;
-
-      return matchesQuery && matchesStatus;
-    });
-  }, [safeApiKeys, query, statusFilter]);
+  const filtered = query.trim().length > 0 || status !== 'all';
+  const columns = showOrganization ? 9 : 8;
 
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs">
@@ -109,26 +120,26 @@ export default function ApiKeyList({
         <div>
           <h2 className="text-lg font-semibold">{t('apiKeyList.aPIKeys')}</h2>
           <p className="text-sm text-muted-foreground">
-            {t('apiKeyList.countSummary', { shown: filteredApiKeys.length, total: safeApiKeys.length })}</p>
+            {t('apiKeyList.countSummary', { shown: safeApiKeys.length, total: total ?? safeApiKeys.length })}</p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <input
             type="search"
             placeholder={t('apiKeyList.searchByName')}
             value={query}
-            onChange={event => setQuery(event.target.value)}
+            aria-label={t('apiKeyList.searchByName')}
+            onChange={event => onQueryChange?.(event.target.value)}
             className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring sm:w-56"
           />
           <FilterSelect
             label={t('apiKeyList.statusFilterLabel')}
-            value={statusFilter}
-            onChange={event => setStatusFilter(event.target.value as ApiKeyStatus | 'all')}
+            value={status}
+            onChange={event => onStatusChange?.(event.target.value as ApiKeyStatusFilter)}
             className="w-full sm:w-40"
           >
-            {statusOptions.map(status => (
-              <option key={status} value={status}>
-                {status === 'all' ? t('apiKeyList.allStatuses') : t(/* i18n-dynamic */ statusLabelKeys[status as ApiKeyStatus])}
-              </option>
+            <option value="all">{t('apiKeyList.allStatuses')}</option>
+            {(Object.keys(statusLabelKeys) as ApiKeyStatus[]).map(option => (
+              <option key={option} value={option}>{t(/* i18n-dynamic */ statusLabelKeys[option])}</option>
             ))}
           </FilterSelect>
         </div>
@@ -139,6 +150,7 @@ export default function ApiKeyList({
           <thead className="bg-muted/40">
             <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               <th className="px-4 py-3">{t('apiKeyList.name')}</th>
+              {showOrganization && <th className="px-4 py-3">{t('common:labels.organization')}</th>}
               <th className="px-4 py-3">{t('apiKeyList.keyPrefix')}</th>
               <th className="px-4 py-3">{t('apiKeyList.scopes')}</th>
               <th className="px-4 py-3">{t('apiKeyList.created')}</th>
@@ -149,9 +161,19 @@ export default function ApiKeyList({
             </tr>
           </thead>
           <tbody className="divide-y">
-            {filteredApiKeys.length === 0 ? (
+            {safeApiKeys.length === 0 && filtered ? (
               <tr>
-                <td colSpan={8} className="px-4 py-12 text-center">
+                <td colSpan={columns} className="p-4">
+                  <NoMatchState
+                    object={t('apiKeyList.aPIKeys')}
+                    onClearFilters={onClearFilters}
+                    testId="api-keys-no-match"
+                  />
+                </td>
+              </tr>
+            ) : safeApiKeys.length === 0 ? (
+              <tr>
+                <td colSpan={columns} className="px-4 py-12 text-center">
                   <div className="flex flex-col items-center gap-2">
                     <svg
                       className="h-12 w-12 text-muted-foreground/50"
@@ -168,15 +190,13 @@ export default function ApiKeyList({
                     </svg>
                     <p className="text-sm font-medium text-muted-foreground">{t('apiKeyList.noAPIKeysFound')}</p>
                     <p className="text-xs text-muted-foreground">
-                      {safeApiKeys.length === 0
-                        ? t('apiKeyList.createYourFirstAPIKeyToGetStarted')
-                        : t('apiKeyList.tryAdjustingYourSearchOrFilters')}
+                      {t('apiKeyList.createYourFirstAPIKeyToGetStarted')}
                     </p>
                   </div>
                 </td>
               </tr>
             ) : (
-              filteredApiKeys.map(apiKey => (
+              safeApiKeys.map(apiKey => (
                 <tr key={apiKey.id} className="transition hover:bg-muted/40">
                   <td className="px-4 py-3 text-sm font-medium">
                     <div className="flex items-center gap-2">
@@ -190,6 +210,11 @@ export default function ApiKeyList({
                       )}
                     </div>
                   </td>
+                  {showOrganization && (
+                    <td className="px-4 py-3 text-sm" data-testid={`api-key-org-${apiKey.id}`}>
+                      <ApiKeyOrganization apiKey={apiKey} />
+                    </td>
+                  )}
                   <td className="px-4 py-3 text-sm font-mono text-muted-foreground">
                     {formatKeyPrefix(apiKey.keyPrefix)}
                   </td>
