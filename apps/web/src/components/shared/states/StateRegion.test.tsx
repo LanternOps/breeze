@@ -94,13 +94,14 @@ describe('StateRegion', () => {
     expect(screen.getByRole('button', { name: 'outside' })).toHaveFocus();
   });
 
-  it('can take focus only while it holds it', async () => {
+  it('is a named group only while it holds focus', async () => {
     const show = await retryFrom();
-    expect(region()).not.toHaveAttribute('tabindex');
+    expect(screen.queryByRole('group')).toBeNull();
     await show('loading');
-    expect(region()).toHaveAttribute('tabindex', '-1');
+    const held = region();
     act(() => screen.getByRole('button', { name: 'outside' }).focus());
-    expect(region()).not.toHaveAttribute('tabindex');
+    expect(screen.queryByRole('group')).toBeNull();
+    expect(held).not.toHaveAttribute('tabindex');
   });
 
   it('does not touch focus when a read ends without a Retry', async () => {

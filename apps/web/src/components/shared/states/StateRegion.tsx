@@ -16,6 +16,17 @@ const RETRY = '[data-state-retry]';
 const LOADING = '[data-state-loading]';
 const HEADING = 'h1, h2, h3, h4, h5, h6, [data-state-title]';
 
+/**
+ * Sets what `el` lacks until it loses focus: a click beside a control never
+ * lands on it, and the region is no extra group around the content.
+ */
+function borrow(el: HTMLElement, attributes: Record<string, string>): void {
+  const added = Object.keys(attributes).filter((name) => !el.hasAttribute(name));
+  if (added.length === 0) return;
+  for (const name of added) el.setAttribute(name, attributes[name]!);
+  el.addEventListener('blur', () => added.forEach((name) => el.removeAttribute(name)), { once: true });
+}
+
 export interface StateRegionProps {
   /** What the region holds ("Alerts"), for screen readers: it takes focus while a retry has no heading to show. */
   label: string;
@@ -31,6 +42,8 @@ export interface StateRegionProps {
  */
 export function StateRegion({ label, children, className }: StateRegionProps): JSX.Element {
   const ref = useRef<HTMLDivElement>(null);
+  const labelRef = useRef(label);
+  labelRef.current = label;
   const stopRef = useRef<(() => void) | null>(null);
 
   const retryStarted = useCallback((button: HTMLElement) => {
@@ -43,11 +56,8 @@ export function StateRegion({ label, children, className }: StateRegionProps): J
       // Focus is ours to place only while nothing else has it.
       if (!active || active === document.body || active === region) {
         const target = region.querySelector<HTMLElement>(RETRY) ?? region.querySelector<HTMLElement>(HEADING) ?? region;
-        if (!target.matches(RETRY) && !target.hasAttribute('tabindex')) {
-          // Only while it has focus, so that a click beside a control never lands on it.
-          target.tabIndex = -1;
-          target.addEventListener('blur', () => target.removeAttribute('tabindex'), { once: true });
-        }
+        if (target === region) borrow(region, { tabindex: '-1', role: 'group', 'aria-label': labelRef.current });
+        else if (!target.matches(RETRY)) borrow(target, { tabindex: '-1' });
         target.focus();
       }
       if (!button.isConnected && !region.querySelector(LOADING)) stop();
@@ -77,7 +87,7 @@ export function StateRegion({ label, children, className }: StateRegionProps): J
   );
   return (
     <StateRegionContext.Provider value={api}>
-      <div ref={ref} role="group" aria-label={label} className={`focus:outline-none ${className ?? ''}`.trim()}>
+      <div ref={ref} className={`focus:outline-none ${className ?? ''}`.trim()}>
         {children}
       </div>
     </StateRegionContext.Provider>
