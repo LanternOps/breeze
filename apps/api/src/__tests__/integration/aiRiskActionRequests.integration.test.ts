@@ -306,6 +306,7 @@ describe('GET /ai/admin/action-requests (real DB)', () => {
       [{ status: 'expired' }, 'expired', 'the approval expired, so it did not run'],
       [{ status: 'cancelled' }, 'cancelled', 'the action was cancelled, so it did not run'],
       [{ status: 'failed', errorCode: 'execution_failed', result: { error: 'The snapshot is gone', internal: 'synthetic-result' } }, 'failed', 'The snapshot is gone'],
+      [{ status: 'failed', errorCode: 'bad_result', result: { error: { internal: 'synthetic-result' } } }, 'failed', 'bad_result'],
       [{ status: 'failed', errorCode: 'device_offline' }, 'failed', 'device_offline'],
       [{ status: 'completed', result: { internal: 'synthetic-result' } }, 'completed', null],
       [{}, 'pending', null],
@@ -323,6 +324,12 @@ describe('GET /ai/admin/action-requests (real DB)', () => {
       intentId: await ask({ status: 'rejected' }), createdAt: hoursAgo(ends.length + 1),
     }).returning();
     expected.push([own!.id, 'rejected', 'Denied in the chat']);
+    // One that was closed with its request, without words of its own, gives the reason of the request.
+    const [closed] = await getTestDb().insert(aiToolExecutions).values({
+      sessionId: session!.id, toolName: 'restore_snapshot', toolInput: {}, status: 'rejected',
+      intentId: await ask({ status: 'rejected' }), createdAt: hoursAgo(ends.length + 2),
+    }).returning();
+    expected.push([closed!.id, 'rejected', 'the approval was denied, so it did not run']);
     const res = await request(`/ai/admin/tool-executions?orgId=${env.organization.id}`);
     const text = await res.text();
     const { executions } = JSON.parse(text) as { executions: Array<Record<string, unknown>> };

@@ -23,20 +23,21 @@ export function requestEndReason(request: { status: ActionIntentStatus; errorCod
 
 /**
  * What `shownExecutionError` needs of the request, null unless the status shown
- * comes from it. Of `result` only the error text is read: the rest can hold
+ * is the request's. Of `result` only the error text is read: the rest can hold
  * secrets. The query must join `action_intents`.
  */
 export const shownRequestEnd = sql<{ status: ActionIntentStatus; errorCode: string | null; error: string | null } | null>`CASE
-  WHEN ${aiToolExecutions.status} IN ('pending', 'approved') AND ${actionIntents.status} IS NOT NULL AND ${actionIntents.status} <> 'pending_approval'
+  WHEN ${actionIntents.status}::text = ${shownExecutionStatus}
     THEN jsonb_build_object('status', ${actionIntents.status}, 'errorCode', ${actionIntents.errorCode},
       'error', CASE WHEN jsonb_typeof(${actionIntents.result} -> 'error') = 'string' THEN ${actionIntents.result} ->> 'error' END) END`;
 
-/** The error text beside `shownExecutionStatus`: from the request when the status is, else the call's own. */
+/** The error text beside `shownExecutionStatus`: the call's own, else why its request did not run. */
 export function shownExecutionError(
   ownError: string | null,
   end: { status: ActionIntentStatus; errorCode: string | null; error: string | null } | null | undefined,
 ): string | null {
-  return (end ? requestEndReason({ status: end.status, errorCode: end.errorCode, result: end.error === null ? null : { error: end.error } }) : null) ?? ownError;
+  if (ownError !== null || !end) return ownError;
+  return requestEndReason({ status: end.status, errorCode: end.errorCode, result: end.error === null ? null : { error: end.error } });
 }
 
 /** One group of `ai_tool_executions`: a tool, a status and a day. Postgres sends the sums as strings. */

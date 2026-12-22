@@ -43,10 +43,11 @@ describe('shownExecutionError', () => {
     expect(shownExecutionError(null, end('failed', { errorCode: 'device_offline', error: 'No route' }))).toBe('No route');
   });
 
-  it('keeps the text of the call when the request says nothing', () => {
+  it('keeps the text of the call when there is one', () => {
     expect(shownExecutionError('own', null)).toBe('own');
-    expect(shownExecutionError('own', undefined)).toBe('own');
-    expect(shownExecutionError('own', end('completed'))).toBe('own');
+    expect(shownExecutionError(null, undefined)).toBeNull();
+    expect(shownExecutionError('own', end('rejected'))).toBe('own');
+    expect(shownExecutionError(null, end('completed'))).toBeNull();
     expect(shownExecutionError(null, end('executing'))).toBeNull();
   });
 });
