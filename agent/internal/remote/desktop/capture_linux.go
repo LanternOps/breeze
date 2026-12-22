@@ -38,6 +38,7 @@ func newPlatformCapturer(config CaptureConfig) (ScreenCapturer, error) {
 		return nil, fmt.Errorf("%w: %v", ErrDisplayNotFound, err)
 	}
 	c := &linuxCapturer{config: config, conn: conn}
+	conn.SelectMonitor(config.DisplayIndex)
 	// Cursor tracker is best-effort; capture still works without it.
 	if ct, cerr := x11.NewCursorTracker(target); cerr == nil {
 		c.cursor = ct
@@ -55,7 +56,7 @@ func mapResolveErr(err error) error {
 	}
 }
 
-// Capture returns a full-screen frame as image.RGBA whose Pix is BGRX (see IsBGRA).
+// Capture returns the selected monitor's frame as image.RGBA whose Pix is BGRX (see IsBGRA).
 func (c *linuxCapturer) Capture() (*image.RGBA, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -90,15 +91,25 @@ func (c *linuxCapturer) CaptureRegion(x, y, width, height int) (*image.RGBA, err
 	return img, nil
 }
 
-// GetScreenBounds returns the screen dimensions.
+// GetScreenBounds returns the selected monitor's dimensions.
 func (c *linuxCapturer) GetScreenBounds() (int, int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.conn == nil {
 		return 0, 0, ErrNoActiveSession
 	}
-	w, h := c.conn.Bounds()
+	w, h := c.conn.FrameSize()
 	return w, h, nil
+}
+
+// CaptureOrigin implements CaptureOriginReporter.
+func (c *linuxCapturer) CaptureOrigin() image.Point {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.conn == nil {
+		return image.Point{}
+	}
+	return c.conn.FrameOrigin()
 }
 
 // Close releases the capture connection and the cursor tracker's connection.
@@ -146,7 +157,10 @@ func (c *linuxCapturer) CursorShape() string {
 	return "default"
 }
 
-var _ ScreenCapturer = (*linuxCapturer)(nil)
+var (
+	_ ScreenCapturer        = (*linuxCapturer)(nil)
+	_ CaptureOriginReporter = (*linuxCapturer)(nil)
+)
 var _ BGRAProvider = (*linuxCapturer)(nil)
 var _ CursorProvider = (*linuxCapturer)(nil)
 var _ CursorShapeProvider = (*linuxCapturer)(nil)
