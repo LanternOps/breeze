@@ -4,10 +4,11 @@
  * removed · 2 failed", "Keep removing: on", failures of the last 24 hours
  * when no removal runs, and Stop removal. A stopped removal's devices stay on
  * the line until they settle ("Removal stopped: 6 uninstalled, waiting for
- * inventory"), and the uninstalls a policy queued by itself have a line of
- * their own ("Automatic: 2 queued") (#14796). Each count opens the application
- * drawer filtered to that state (ui-coherence rule 5), except "removed": the
- * drawer lists devices that report the application, and these no longer do.
+ * inventory"), and so do a finished one's (#14840); the uninstalls a policy
+ * queued by itself have a line of their own ("Automatic: 2 queued") (#14796).
+ * Each count opens the application drawer filtered to that state
+ * (ui-coherence rule 5), except "removed": the drawer lists devices that report
+ * the application, and these no longer do.
  *
  * One request per page: each row asks for its title and the requests made
  * in the same turn go out as one `POST /software-inventory/removals/summary`
@@ -321,13 +322,14 @@ export function TitleRemovalStatus({ row }: { row: SoftwareTitleRow }) {
   // view); `activeRunIds` only those wholly inside them, the ones Stop may stop. So a removal
   // that also reaches other sites still shows its counts here, without Stop.
   const counts = COUNTED.filter((s) => (summary.counts[s] ?? 0) > 0);
-  // An API from before #14796 sends neither of the next two.
+  // An API from before #14796 (#14840 for `finishedCounts`) sends none of the next three.
   const stopped = COUNTED.filter((s) => (summary.stoppedCounts?.[s] ?? 0) > 0);
+  const finished = COUNTED.filter((s) => (summary.finishedCounts?.[s] ?? 0) > 0);
   const automatic = SOFTWARE_REMOVAL_AUTOMATIC_STATES.filter((s) => (summary.automatic?.[s] ?? 0) > 0);
   const showFailures = counts.length === 0 && summary.recentFailures > 0;
   // As the drawer: only what no device has picked up yet can be stopped.
   const canStop = can('devices', 'execute') && active && (summary.counts.queued ?? 0) > 0;
-  if (counts.length + stopped.length + automatic.length === 0 && !summary.keepRemoving && !showFailures && !canStop) return null;
+  if (counts.length + stopped.length + finished.length + automatic.length === 0 && !summary.keepRemoving && !showFailures && !canStop) return null;
 
   const stateCount = (state: SoftwareRemovalDeviceState, n: number, testId: string): LineCount => ({
     key: state,
@@ -381,6 +383,13 @@ export function TitleRemovalStatus({ row }: { row: SoftwareTitleRow }) {
           testId="software-title-removal-stopped"
           label={t('software.titleRemoval.stopped')}
           counts={stopped.map((state) => stateCount(state, summary.stoppedCounts[state] ?? 0, `software-title-removal-stopped-${state}`))}
+        />
+      )}
+      {finished.length > 0 && (
+        <CountLine
+          testId="software-title-removal-finished"
+          label={t('software.titleRemoval.finished')}
+          counts={finished.map((state) => stateCount(state, summary.finishedCounts[state] ?? 0, `software-title-removal-finished-${state}`))}
         />
       )}
       {automatic.length > 0 && (

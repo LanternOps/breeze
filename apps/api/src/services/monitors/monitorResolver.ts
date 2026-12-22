@@ -1,6 +1,9 @@
 import { monitorsInheritanceSchema, type MonitorsInheritance } from '@breeze/shared';
 import { hierarchyFor } from '../deviceHierarchy';
-import { applicableCandidates, policySetFor, type ApplicabilityRule, type DevicePolicySetOpts } from '../devicePolicySet';
+import {
+  applicableCandidates, policySetFor, requireFeatureRead,
+  type ApplicabilityRule, type DevicePolicySet, type DevicePolicySetOpts,
+} from '../devicePolicySet';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../../db';
 import { devices } from '../../db/schema/devices';
@@ -207,6 +210,7 @@ async function monitorsFromAssignments(
   assignments: AssignmentRow[],
   executor: DbExecutor,
   everyMonitorActs = false,
+  set?: DevicePolicySet,
 ): Promise<MonitorResolution> {
   if (assignments.length === 0) return { kind: 'resolved', monitors: [] };
 
@@ -222,6 +226,8 @@ async function monitorsFromAssignments(
   // any device. A second source of monitors must be added there too, or the
   // sweep will skip devices it should evaluate
   // (`alertSweepScope.integration.test.ts` runs both against each other).
+  // A link with no attachment returns one row with a null monitor: it adds no
+  // monitor, but a REPLACE link still shadows the farther replace links.
   const attachmentRows = await executor
     .select({
       configPolicyId: configPolicyFeatureLinks.configPolicyId,
@@ -234,7 +240,7 @@ async function monitorsFromAssignments(
       recurrenceActions: monitorDefinitions.recurrenceActions,
     })
     .from(configPolicyFeatureLinks)
-    .innerJoin(
+    .leftJoin(
       configPolicyMonitors,
       eq(configPolicyMonitors.featureLinkId, configPolicyFeatureLinks.id),
     )
@@ -250,25 +256,16 @@ async function monitorsFromAssignments(
   const inheritanceByPolicy = new Map<string, MonitorsInheritance>();
   const acting = new Set<string>();
   for (const row of attachmentRows) {
-    if (everyMonitorActs || monitorActs(row)) acting.add(row.monitorId);
-    const list = byPolicy.get(row.configPolicyId) ?? [];
-    list.push({ configPolicyId: row.configPolicyId, monitorId: row.monitorId, enabled: row.enabled, overrides: row.overrides ?? null });
-    byPolicy.set(row.configPolicyId, list);
     if (!inheritanceByPolicy.has(row.configPolicyId)) {
       const parsed = monitorsInheritanceSchema.safeParse((row.inlineSettings as { inheritance?: unknown } | null)?.inheritance);
       inheritanceByPolicy.set(row.configPolicyId, parsed.success ? parsed.data : 'cumulative');
     }
+    if (row.monitorId === null || row.enabled === null) continue;
+    if (everyMonitorActs || monitorActs(row)) acting.add(row.monitorId);
+    const list = byPolicy.get(row.configPolicyId) ?? [];
+    list.push({ configPolicyId: row.configPolicyId, monitorId: row.monitorId, enabled: row.enabled, overrides: row.overrides ?? null });
+    byPolicy.set(row.configPolicyId, list);
   }
-
-  const replaceLinks = await executor
-    .select({ configPolicyId: configPolicyFeatureLinks.configPolicyId })
-    .from(configPolicyFeatureLinks)
-    .where(and(
-      inArray(configPolicyFeatureLinks.configPolicyId, [...policyIds]),
-      eq(configPolicyFeatureLinks.featureType, 'monitors'),
-      sql`${configPolicyFeatureLinks.inlineSettings} ->> 'inheritance' = 'replace'`,
-    ));
-  for (const r of replaceLinks) inheritanceByPolicy.set(r.configPolicyId, 'replace');
 
   const contributing = selectContributingAttachments({ assignments, byPolicy, inheritanceByPolicy });
   // An acting monitor reached through a group: walk the assignments again
@@ -278,7 +275,7 @@ async function monitorsFromAssignments(
     && contributing.some((c) => c.sourceLevel === 'device_group' && acting.has(c.monitorId));
   let actingContributing = contributing;
   if (groupActs) {
-    const executing = await keepExecutionGroupAssignments(deviceId, assignments, executor);
+    const executing = await keepExecutionGroupAssignments(deviceId, assignments, executor, set);
     if (executing.length !== assignments.length) {
       actingContributing = selectContributingAttachments({ assignments: executing, byPolicy, inheritanceByPolicy });
     }
@@ -329,10 +326,11 @@ export async function resolveMonitorsForDevice(
   resolveOptions: { everyMonitorActs?: boolean } = {},
 ): Promise<MonitorResolution> {
   const everyMonitorActs = resolveOptions.everyMonitorActs ?? false;
-  // #8053 W1a-1: the heartbeat passes its hierarchy; other callers read below.
+  // The heartbeat (#8053 W1a-1) and the alert evaluation (#14571) pass what they read; other callers read below.
   const passed = hierarchyFor(deviceId, opts);
   const set = policySetFor(deviceId, opts);
   if (set) {
+    requireFeatureRead(set, 'monitors');
     if (!set.hierarchy.org) return { kind: 'device_missing' };
     // Group candidates: the stored groups and the groups a person admitted the device to.
     const applicable = applicableCandidates(withAdmittedGroups(set), MONITOR_APPLICABILITY);
@@ -340,7 +338,7 @@ export async function resolveMonitorsForDevice(
     if (!applicable.some((c) => c.links.monitors)) return { kind: 'resolved', monitors: [] };
     return monitorsFromAssignments(deviceId, applicable.map((c) => ({
       policyId: c.policyId, parentPolicyId: c.parentPolicyId, level: c.level, targetId: c.targetId, priority: c.priority, createdAt: c.assignmentCreatedAt,
-    })), executor, everyMonitorActs);
+    })), executor, everyMonitorActs, set);
   }
   const [device] = passed
     ? [{ id: passed.deviceId, orgId: passed.orgId, siteId: passed.siteId, deviceRole: passed.deviceRole, osType: passed.osType }]

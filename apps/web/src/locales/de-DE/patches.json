@@ -789,7 +789,14 @@
   },
   "missingApps": {
     "presetLabel": "App nach Update fehlt",
-    "empty": "Auf keinem Gerät fehlt nach einem Update eine App."
+    "empty": "Auf keinem Gerät fehlt nach einem Update eine App.",
+    "columns": {
+      "missingApp": "Fehlende App"
+    },
+    "app": "{{name}} {{fromVersion}} → {{failedVersion}}",
+    "appNoPrevious": "{{name}} → {{failedVersion}}",
+    "appCount_one": "{{count}} App",
+    "appCount_other": "{{count}} Apps"
   },
   "brokenInstall": {
     "title": "{{name}} fehlt nach einem Update auf {{failedVersion}} (vorher {{fromVersion}}).",

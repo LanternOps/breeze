@@ -98,6 +98,11 @@ export interface SoftwareRemovalTitleSummary {
    */
   stoppedCounts: Partial<Record<SoftwareRemovalDeviceState, number>>;
   /**
+   * Devices of completed runs that have not settled yet (`uninstalled`, waiting
+   * for their next inventory report), under the same rule (#14840).
+   */
+  finishedCounts: Partial<Record<SoftwareRemovalDeviceState, number>>;
+  /**
    * Devices that report the title and have an automatic uninstall of it queued
    * or running, or one that failed in the last 24 hours (#14796).
    */
