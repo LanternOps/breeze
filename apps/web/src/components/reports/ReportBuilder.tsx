@@ -533,7 +533,7 @@ export default function ReportBuilder({
   const currentKey = currentRequest && rowsKey(currentRequest);
   useEffect(() => {
     onRequestChange?.(currentRequest);
-    // Not on each render: the key and the format stand for the request
+    // Not on each render: the key and the format stand for the request.
   }, [currentKey, format, onRequestChange]);
 
   const handlePreview = async () => {
