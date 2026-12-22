@@ -17,8 +17,8 @@ vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
 const showToastMock = vi.mocked(showToast);
 
-// The advanced-filter panel is closed on open, so `useFilterPreview` is disabled
-// and never fetches — no transport stub is needed for these cases.
+// The advanced-filter panel is closed on open, so its filtered read never runs
+// here (ScriptExecutionModal.advancedFilter.test.tsx covers it).
 
 const devices: Device[] = [
   { id: 'd-1', hostname: 'ws-01', os: 'windows', status: 'online', siteId: 's-1', siteName: 'HQ' },
