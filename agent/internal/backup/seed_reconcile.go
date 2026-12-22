@@ -27,7 +27,13 @@ type seedReconcile struct {
 }
 
 func (c *seedCheckpoint) startReconcile(dir *extsort.Dir, budget int, layout string) error {
-	c.reconcile = &seedReconcile{evidence: dir.New(joinSortBudget(budget), walkLess), emission: dir.New(joinSortBudget(budget), walkLess)}
+	order := walkLess
+	if c.autoSlice() {
+		// A stable sort with equal keys preserves the ordinary emission order,
+		// including across spill runs and overlapping roots.
+		order = func(_, _ []byte) bool { return false }
+	}
+	c.reconcile = &seedReconcile{evidence: dir.New(joinSortBudget(budget), walkLess), emission: dir.New(joinSortBudget(budget), order)}
 	root, release, err := lockInventoryLayout(c.state, layout)
 	if err != nil {
 		return err

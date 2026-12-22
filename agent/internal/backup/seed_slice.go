@@ -21,7 +21,11 @@ type SeedConfig struct {
 	Block    *SeedBlock
 }
 
+// SeedAutoSliceEnabled gates dispatch and the helper capability together.
+const SeedAutoSliceEnabled = false
+
 type SeedBlock struct {
+	AutoSlice          bool       `json:"autoSlice,omitempty"`
 	ProtocolVersion    int        `json:"protocolVersion"`
 	SeriesID           *string    `json:"seriesId"`
 	BaseEpoch          int        `json:"baseEpoch"`
@@ -152,6 +156,8 @@ type seedBudgetController interface {
 	DisableSeedBudget()
 }
 
+type autoSliceBudget interface{ EnableAutoSliceBudget(float64) error }
+
 // Start accounting before streaming preflight downloads the base or
 // journal binding attempts to resume a reservation.
 func (m *BackupManager) beginSeedRun(cfg *SeedConfig, stream *streamRun) (*seedState, error) {
@@ -175,7 +181,11 @@ func (m *BackupManager) beginSeedRun(cfg *SeedConfig, stream *streamRun) (*seedS
 		return nil, nil
 	}
 	if budget, ok := unwrapProvider(m.config.Provider).(seedBudgetController); ok {
-		if err := budget.EnableSeedBudget(cfg.Block.LowWaterFraction); err != nil {
+		enable := budget.EnableSeedBudget
+		if b, ok := budget.(autoSliceBudget); cfg.Block.AutoSlice && ok {
+			enable = b.EnableAutoSliceBudget
+		}
+		if err := enable(cfg.Block.LowWaterFraction); err != nil {
 			return nil, err
 		}
 	}
@@ -199,9 +209,19 @@ func (m *BackupManager) prepareSeed(ctx context.Context, job *BackupJob, state *
 	block := m.config.Seed.Block
 	// Share the probe across configs using the same storage identity,
 	// while keeping their inventory ownership independent.
-	reason, err := prepareSeedDigests(ctx, m.config.Provider, state.probe, time.Now())
-	if err != nil {
-		return nil, err
+	var reason string
+	if block.AutoSlice {
+		// A probe writes objects and enabling digest receipts changes the
+		// journal. Leave both to the first continuation if a series opens.
+		if dest, ok := unwrapProvider(m.config.Provider).(digestDestination); !ok || !dest.DigestCapable() {
+			reason = "unsupported_destination"
+		}
+	} else {
+		var err error
+		reason, err = prepareSeedDigests(ctx, m.config.Provider, state.probe, time.Now())
+		if err != nil {
+			return nil, err
+		}
 	}
 	if reason != "" {
 		if err := m.declineSeed(state); err != nil {

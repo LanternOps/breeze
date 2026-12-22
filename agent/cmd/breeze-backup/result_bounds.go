@@ -829,7 +829,7 @@ func lastResortStdout(stdout string, limit deliveryLimit) string {
 			minimal["seedDeclinedReason"] = "unsupported_destination"
 		}
 		for _, key := range []string{
-			"seedCoverageKind", "seedOrdinal", "seedBaseEpoch", "seedStopReason",
+			"seedFit", "seedCoverageKind", "seedOrdinal", "seedBaseEpoch", "seedStopReason",
 			"seedCaptureStartedAt", "seedCaptureEndedAt", "seedCutoffAt",
 			"seedFilesCovered", "seedFilesCoveredOnly", "seedBytesCovered", "seedBytesCoveredCumulative", "seedFilesInventoried", "seedBytesInventoried",
 			"seedFilesCarried", "seedFilesReplaced", "seedFilesDroppedByFilter", "seedFilesDroppedDeleted",

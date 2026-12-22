@@ -884,6 +884,11 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 			} else {
 				count = stream.result.index.Len()
 			}
+			if r := job.SeedResult; r != nil && r.Block.AutoSlice && (existing.ID != journal.snapshotID ||
+				r.Block.BaseSnapshotID == nil || existing.BaseSnapshotID != *r.Block.BaseSnapshotID ||
+				existing.CoverageKind == selectionComplete || existing.CoverageKind == "" && existing.Coverage != nil) {
+				return failRun(errors.New("the saved backup does not match this request. Breeze stopped before replacing it. Start a new backup"))
+			}
 			if job.SeedResult != nil && existing.CoverageKind != "" {
 				if err := job.SeedResult.adopt(seedDir, existing, count); err != nil {
 					return failRun(err)
@@ -906,6 +911,9 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 			}
 			job.CompletedAt = time.Now().UTC()
 			job.Snapshot = existing
+			if r := job.SeedResult; r != nil && r.Block.AutoSlice && existing.CoverageKind == "" {
+				r.Fit = true
+			}
 			job.FilesBackedUp = count
 			job.BytesBackedUp = existing.Size
 			if stream != nil {
@@ -1001,7 +1009,9 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 			dispatch.now = stream.seedNow
 		}
 		scanCtx = dispatch.work
-		reporting.start(dispatch, unwrapProvider(m.config.Provider), seed)
+		if !seed.AutoSlice {
+			reporting.start(dispatch, unwrapProvider(m.config.Provider), seed)
+		}
 		defer func() {
 			job.seedStopReason = dispatch.reason
 			job.SeedResult.StopReason = dispatch.reason
@@ -1009,7 +1019,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 				job.SeedResult.finish(job, stream.seed)
 			}
 		}()
-		if why := dispatch.minimum(); why != "" && seed.SliceKind != "reconcile" {
+		if why := dispatch.minimum(); why != "" && (seed.AutoSlice || seed.SliceKind != "reconcile") {
 			return finishEmptySlice(why)
 		}
 	}
@@ -1266,7 +1276,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 			phases.start("inventorying")
 		}
 		stream.seed = newSeedCheckpoint(stream.workspace.Dir, stream.budget, m.config.Paths, excludes)
-		if stream.base != nil && stream.seed.exclude != nil {
+		if !seed.AutoSlice && stream.base != nil && stream.seed.exclude != nil {
 			stream.base.excluded = stream.seed.excluded
 		}
 		stream.seed.state = seedDir.config
@@ -1342,6 +1352,9 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		if stream.seed != nil && stream.seed.reconcile != nil && runCtx.Err() == nil {
 			if scanCtx.Err() != nil && (scanErr == nil || errors.Is(scanErr, errBackupStopped)) {
 				dispatch.reason = dispatch.interrupted()
+				if seed.AutoSlice {
+					return finishEmptySlice(dispatch.reason)
+				}
 				stream.seed.stop = errSliceEnd
 				scanErr = nil
 			} else if scanErr == nil {
@@ -1360,7 +1373,9 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 			if err := stream.walk.finish(); err != nil {
 				return failRun(err)
 			}
-			if c := stream.seed; capturePermissions && c != nil && stream.base != nil {
+			// An automatic checkpoint keeps unvisited entries exactly as
+			// they were. Visited entries already carry the current descriptor.
+			if c := stream.seed; capturePermissions && c != nil && !c.autoSlice() && stream.base != nil {
 				c.permissionRows = c.spool.New(c.sortBudget, walkLess)
 				c.permissions = stream.walk.permissions
 				defer func() { _ = c.permissionRows.Close() }()
@@ -1419,7 +1434,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 				c.inventoried, c.inventoryBytes = reconcileFiles, stream.result.scanned
 				c.reconcile.entries = fileCount
 				c.reconcile.scanErrors = stream.scanCount
-				if progressFn != nil {
+				if !seed.AutoSlice && progressFn != nil {
 					progressFn(RunProgress{SeedPhase: "inventorying", SeedFilesInventoried: c.inventoried, SeedEntriesInventoried: int64(c.reconcile.entries), SeedBytesInventoried: c.inventoryBytes, SeedInventoryComplete: c.coverage.InventoryComplete})
 				}
 			}
@@ -1720,7 +1735,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	// stale-prefix cleanup) is fast local/one-shot I/O, not a reaper concern.
 	stopRunKeepalive()
 
-	phases.reconcile = seed != nil && seed.SliceKind == "reconcile"
+	phases.reconcile = seed != nil && !seed.AutoSlice && seed.SliceKind == "reconcile"
 	if journal != nil && journal.resumed {
 		phases.start("recovering")
 	} else {
@@ -1779,10 +1794,11 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		snapshot, snapErr = createSnapshotWithProgress(runCtx, uploadProvider, files, progressFn, journal, prevSnapshot, sourceLiveness, snapshotOpts...)
 	} else {
 		pass := streamPass{seed: stream.seed, provider: uploadProvider, journal: journal, budget: stream.budget}
+		pass.resumePlain = SeedAutoSliceEnabled || stream.resumePlain
 		// A direct caller can inspect an unspilled snapshot. Preserve the
 		// original path bytes here: JSON round-tripping replaces invalid UTF-8.
 		var directFiles []SnapshotFile
-		if stream.seed == nil && stream.consume == nil && !stream.spilled {
+		if (stream.seed == nil || stream.seed.autoSlice()) && stream.consume == nil && !stream.spilled {
 			stream.result.observe = func(f SnapshotFile) {
 				if !stream.spilled {
 					directFiles = append(directFiles, f)
@@ -1936,7 +1952,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	// failures in a large run still completes, preserving the deliberate
 	// partial-success design above.
 	protected := job.BytesBackedUp
-	if stream != nil && stream.seed != nil && stream.seed.reconcile != nil {
+	if stream != nil && stream.seed != nil && stream.seed.reconcile != nil && snapshot.CoverageKind != "" {
 		protected = stream.seed.reconcile.protected
 	}
 	job.Status = classifyCompletionStatus(protected, scanned, job.ErrorCount, fileCount+scanCount)
@@ -2778,8 +2794,9 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 			// resulting backupFile/SnapshotFile as Placeholder, which
 			// restore uses to avoid re-permissioning an already-existing
 			// directory (review fix, #5493).
-			forced     bool
-			childCount int
+			forced        bool
+			listingFailed bool
+			childCount    int
 		}
 		var dirs []walkedDir
 		countChild := func(path string, delta int) {
@@ -2810,6 +2827,11 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 				}
 			}
 			if walkErr != nil {
+				// An unreadable directory already has explicit absence evidence.
+				// Do not count it again as a possibly empty mount.
+				if n := len(dirs); rec != nil && rec.seed.autoSlice() && n > 0 && dirs[n-1].path == path {
+					dirs[n-1].listingFailed = true
+				}
 				delete(empty, idx)
 				report(fmt.Errorf("walk error for %s: %w", path, walkErr))
 				return unknown(path)
@@ -2953,7 +2975,7 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 				}
 				return unknown(path)
 			}
-			if rec != nil && rec.base != nil && !checks[idx].Recorded && !d.forced && d.childCount == 0 {
+			if rec != nil && rec.base != nil && !checks[idx].Recorded && !d.forced && !d.listingFailed && d.childCount == 0 {
 				if emptyDirs == nil {
 					emptyDirs = rec.seed.spool.New(rec.seed.sortBudget, walkLess)
 				}

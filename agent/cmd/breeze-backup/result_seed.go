@@ -19,6 +19,7 @@ type sliceSummary struct {
 	Ordinal    int     `json:"seedOrdinal"`
 	BaseEpoch  int     `json:"seedBaseEpoch"`
 	StopReason string  `json:"seedStopReason,omitempty"`
+	Fit        bool    `json:"seedFit,omitempty"`
 	*inventorySummary
 	*checkpointSummary
 }
@@ -64,6 +65,12 @@ func marshalSliceSummary(job *backup.BackupJob, err error) backupipc.BackupComma
 		BackupJob: withoutSecurityDescriptorTable(job),
 		SeriesID:  r.Block.SeriesID, Ordinal: r.Block.Ordinal,
 		BaseEpoch: r.Block.BaseEpoch, StopReason: r.StopReason,
+	}
+	// A fitting run carries only its dispatch echoes alongside the ordinary
+	// result. In particular, do not send the transient inventory counters.
+	if r.Fit && err == nil && job.Snapshot != nil && job.Snapshot.CoverageKind == "" && r.Coverage == nil {
+		s.Fit, s.StopReason = true, ""
+		return marshalResult(s, nil)
 	}
 	if r.Coverage != nil || r.FilesInventoried != 0 || r.BytesInventoried != 0 || r.UnknownSubtrees != 0 || r.OutstandingFiles != 0 {
 		s.inventorySummary = &inventorySummary{

@@ -54,8 +54,9 @@ type ProtocolInfo struct {
 	BackupHypervCheckpointProtocolVersion int `json:"backupHypervCheckpointProtocolVersion"`
 	// BackupManifestProtocolVersion reports support for reading segmented
 	// snapshot manifests (0 = none, 1 = v4).
-	BackupManifestProtocolVersion int `json:"backupManifestProtocolVersion"`
-	BackupSeedProtocolVersion     int `json:"backupSeedProtocolVersion"`
+	BackupManifestProtocolVersion int  `json:"backupManifestProtocolVersion"`
+	BackupSeedProtocolVersion     int  `json:"backupSeedProtocolVersion"`
+	BackupSeedAutoSlice           bool `json:"backupSeedAutoSlice,omitempty"`
 }
 
 // BackupCommandRequest is sent from the agent to the backup helper.

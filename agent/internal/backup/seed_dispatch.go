@@ -253,6 +253,11 @@ func (c *seedCheckpoint) selectFile(d fileDecision) (bool, error) {
 	run := c.dispatch
 	f := d.file
 	key := journalLookupKey(f)
+	// References and metadata need no more storage requests. Even a
+	// deadline reached by the last successful PUT need not defer them.
+	if run.autoSlice && d.kind != slotUpload {
+		return true, nil
+	}
 	if run.reason != "" {
 		return false, errSliceEnd
 	}
@@ -270,6 +275,14 @@ func (c *seedCheckpoint) selectFile(d fileDecision) (bool, error) {
 		return false, c.outstanding(f, "unreadable")
 	}
 	if d.kind != slotUpload {
+		return true, nil
+	}
+	if run.autoSlice {
+		// A prior series cannot settle a file in this fresh comparison.
+		if why := run.decide(f.size, false, key == run.deferred); why != "" {
+			run.reason = why
+			return false, errSliceEnd
+		}
 		return true, nil
 	}
 	reason, err := c.uploadReason(key)
@@ -320,9 +333,14 @@ func (c *seedCheckpoint) settle(f backupFile, out fileUploadOutcome) error {
 	if out.committed() {
 		return nil
 	}
+	// Ordinary workers mark a cancelled request as stopped. An independent
+	// failure may have finished before a pause and waited for an earlier slot.
+	if run.autoSlice && out.err != nil && !out.stopped {
+		return nil
+	}
 	if reason := run.interrupted(); reason != "" && (out.stopped || run.work.Err() != nil) && out.writerStillActive == nil && out.sourceGone == nil && out.endRun == nil {
 		run.reason = reason
-		c.pending(f)
+		c.deferFile(f)
 		if run.dedicated {
 			if reason != "stop_requested" && run.now().Sub(run.dedicatedStart) >= run.dedicatedBudget {
 				return c.exhaustedAllowance(f)

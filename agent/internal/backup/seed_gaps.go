@@ -69,6 +69,8 @@ func (r *streamRun) visitBaseRoots(ctx context.Context, visit func(int, string, 
 	})
 }
 
+// Retain the gap for a possible checkpoint. A successful empty listing
+// carries no warning on an ordinary incremental, including a fitting trial.
 // An empty selection can be an unmounted share. Ignore intentional
 // exclusions and report at most one failed listing per configured root.
 func (r *streamRun) checkEmptyRoots(ctx context.Context, empty map[int]bool) error {
@@ -78,7 +80,9 @@ func (r *streamRun) checkEmptyRoots(ctx context.Context, empty map[int]bool) err
 		}
 		delete(empty, i)
 		root := cleanBackupRoot(r.seed.roots[i])
-		r.recordScan(fmt.Errorf("empty listing for previously populated backup root %s", root))
+		if !r.seed.autoSlice() {
+			r.recordScan(fmt.Errorf("empty listing for previously populated backup root %s", root))
+		}
 		return r.seed.unknownPath(root)
 	})
 }
@@ -180,7 +184,9 @@ func (r *streamRun) checkEmptyDirs(ctx context.Context, rows *extsort.Sorter) er
 			return nil
 		}
 		if path != "" && strings.HasPrefix(string(key), prefix) {
-			r.recordScan(fmt.Errorf("empty listing for previously populated directory %s", path))
+			if !r.seed.autoSlice() {
+				r.recordScan(fmt.Errorf("empty listing for previously populated directory %s", path))
+			}
 			name := path
 			path = ""
 			return r.seed.unknownPath(name)

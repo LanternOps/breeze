@@ -208,6 +208,7 @@ type HeartbeatPayload struct {
 	// manifest read capability. A failed probe explicitly clears it with null.
 	BackupManifestProtocolVersion *int `json:"backupManifestProtocolVersion"`
 	BackupSeedProtocolVersion     *int `json:"backupSeedProtocolVersion"`
+	BackupSeedAutoSlice           bool `json:"backupSeedAutoSlice,omitempty"`
 	// ServerURL is the control-plane base URL this heartbeat is POSTed to
 	// (#2288). Set per-attempt in postHeartbeat, so a backup probe reports
 	// the backup URL and the device row shows real fleet position.
