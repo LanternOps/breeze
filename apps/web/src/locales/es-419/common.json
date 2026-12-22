@@ -845,9 +845,9 @@
     },
     "search": {
       "prompt": "Buscar en Breeze",
-      "placeholder": "Buscar dispositivos, scripts, alertas, configuraciones…",
+      "placeholder": "Buscar dispositivos, tickets, scripts, alertas, configuraciones…",
       "searching": "Buscando…",
-      "startTyping": "Empiece a escribir para buscar en dispositivos, scripts, alertas y configuraciones.",
+      "startTyping": "Empiece a escribir para buscar en dispositivos, tickets, scripts, alertas y configuraciones.",
       "noResults": "No se encontraron resultados. Pruebe una consulta diferente.",
       "navigationHint": "Utilice las flechas para navegar, Intro para abrir",
       "closeHint": "Esc para cerrar",
@@ -2635,7 +2635,7 @@
           },
           "search": {
             "title": "Buscar cualquier cosa",
-            "description": "Presione Cmd+K para buscar instantáneamente dispositivos, scripts, alertas o configuraciones."
+            "description": "Presione Cmd+K para buscar instantáneamente dispositivos, tickets, scripts, alertas o configuraciones."
           },
           "switchOrgs": {
             "title": "Cambiar de organización",
