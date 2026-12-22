@@ -79,6 +79,27 @@
       "triage": {
         "categoryLabel": "Categoría",
         "categoryUnresolved": "Sugerido — nombre no disponible en esta vista"
+      },
+      "failure": {
+        "failedTitle": "Por qué falló esta ejecución",
+        "blockedTitle": "Por qué se bloqueó esta ejecución",
+        "notRecorded": "No se registró ningún motivo.",
+        "wallClock": "Alcanzó su límite de tiempo antes de tener un resultado.",
+        "budget": "Alcanzó su presupuesto por ejecución antes de tener un resultado.",
+        "orgBudget": "El presupuesto de IA de la organización está agotado.",
+        "maxTurns": "Usó todos los pasos permitidos antes de tener un resultado.",
+        "modelUnavailable": "No se pudo acceder al modelo de IA.",
+        "modelRefused": "El modelo de IA rechazó la solicitud.",
+        "modelUnderpowered": "El modelo de IA elegido no puede hacer el trabajo de este agente.",
+        "modelError": "El modelo de IA terminó la ejecución con un error.",
+        "badOutput": "El modelo de IA no entregó el resultado en un formato utilizable.",
+        "stalled": "Dejó de responder y se dio por terminada.",
+        "notStarted": "No se pudo iniciar.",
+        "grantInactive": "El permiso con el que trabajaba se pausó, se retiró o caducó.",
+        "ownership": "El dispositivo o el agente ya no pertenece a la organización en la que empezó la ejecución.",
+        "evidence": "No se pudieron leer los datos que necesitaba.",
+        "unexpected": "Terminó con un error inesperado.",
+        "other": "Código de error: {{code}}"
       }
     },
     "headerLinks": {
@@ -2820,7 +2841,11 @@
     "todaysCost": "Costo de hoy",
     "monthlyCost": "Costo mensual",
     "messagesToday": "Mensajes de hoy",
-    "tokensThisMonth": "Tokens de este mes"
+    "tokensThisMonth": "Tokens de este mes",
+    "usageLoadFailed": "No se pudo cargar el uso de la IA",
+    "sessionsLoadFailed": "No se pudieron cargar las sesiones de IA",
+    "selectOrgForSessions": "Las sesiones se muestran para una organización a la vez. Las cifras de arriba abarcan todas.",
+    "noFlaggedSessions": "No hay sesiones de IA marcadas"
   },
   "aiAgentsPage": {
     "schedules": {
@@ -7380,6 +7405,14 @@
         "payment_in_flight": "Hay un pago de la organización que se fusionará que aún está en proceso. Espere a que se complete y vuelva a intentar la fusión.",
         "lineage_depth": "Estas organizaciones ya se fusionaron demasiadas veces, y esta fusión superaría la profundidad máxima del historial de fusiones.",
         "entra_tenant_conflict": "La organización que se fusionará tiene un inquilino de Microsoft comprobado, y la organización que permanece también está vinculada a un inquilino de Microsoft. Elimine uno de los vínculos de inquilino y vuelva a intentar la fusión."
+      },
+      "progressUnknown": {
+        "title": "No se pudo leer el progreso de la fusión",
+        "hint": "La fusión continúa sin esta ventana. Puede cerrarla o intentar leer el progreso otra vez."
+      },
+      "progressNotFound": {
+        "title": "No se conoce el resultado de la fusión",
+        "hint": "El servidor ya no tiene ningún registro de esta fusión. Cierre esta ventana y revise la lista de organizaciones."
       }
     },
     "archive": {
@@ -7438,7 +7471,8 @@
       "loadAppliedPolicies": "No se pudieron cargar las políticas que también se aplican aquí",
       "saveSite": "No se pudo guardar el sitio",
       "assignPolicy": "No se pudo asignar la política",
-      "removeAssignment": "No se pudo eliminar la asignación de política"
+      "removeAssignment": "No se pudo eliminar la asignación de política",
+      "loadPolicyChoices": "No se pudieron cargar las políticas para elegir"
     },
     "saveStatus": {
       "unsaved": "Cambios no guardados",

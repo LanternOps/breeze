@@ -1,8 +1,14 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { RejectionDenialLog } from './RejectionDenialLog';
+import { useState, type ComponentProps } from 'react';
+import { RejectionDenialLog as Log, type DenialStatusFilter } from './RejectionDenialLog';
 import type { SecurityEvent, ToolExecution } from './AiRiskDashboard';
+
+function RejectionDenialLog(props: Omit<ComponentProps<typeof Log>, 'filter' | 'onFilterChange'>) {
+  const [filter, setFilter] = useState<DenialStatusFilter>('all');
+  return <Log {...props} filter={filter} onFilterChange={setFilter} />;
+}
 
 function execution(overrides: Partial<ToolExecution>): ToolExecution {
   return {
@@ -88,5 +94,19 @@ describe('RejectionDenialLog platform refusals (#10411)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Denied' }));
     expect(screen.queryByText('Rate limit exceeded for query_devices')).toBeNull();
     expect(screen.getByText('Denied by approver')).toBeTruthy();
+  });
+});
+
+describe('RejectionDenialLog what was not read', () => {
+  it('says there were none only when everything was read', () => {
+    const { rerender } = render(<RejectionDenialLog executions={[]} securityEvents={[]} loading={false} incomplete />);
+    expect(screen.queryByText(/no denied, blocked or failed actions/i)).toBeNull();
+    rerender(<RejectionDenialLog executions={[]} securityEvents={[]} loading={false} />);
+    expect(screen.getByText(/no denied, blocked or failed actions/i)).toBeInTheDocument();
+  });
+
+  it('says when the log is cut', () => {
+    render(<RejectionDenialLog executions={EXECUTIONS} securityEvents={[]} loading={false} completeSince={0} />);
+    expect(screen.getByTestId('ai-risk-denials-truncated')).toHaveTextContent('newest 2');
   });
 });

@@ -706,7 +706,8 @@
       "openTicketsSub": "{{count}} SLA dépassés",
       "pending": "Vérification des organisations…",
       "partial": "Certaines organisations n'ont pas pu être vérifiées.",
-      "unlinked": "Non liés"
+      "unlinked": "Non liés",
+      "partialMark": "Les nombres suivis d’un + ne les comptent pas."
     },
     "chips": {
       "noSite": "Aucun site",
@@ -735,7 +736,7 @@
     "repair": {
       "sites": "Ouvrir l'onglet Sites de {{orgName}}",
       "devices": "Ouvrir l'onglet Appareils de {{orgName}}",
-      "policies": "Ouvrir les politiques de configuration",
+      "policies": "Ouvrir les politiques de configuration de {{orgName}}",
       "contacts": "Ouvrir l'onglet Contacts de {{orgName}}",
       "settings": "Ouvrir les paramètres de {{orgName}}",
       "billing": "Ouvrir l'onglet Facturation de {{orgName}}",
@@ -800,7 +801,8 @@
     "empty": {
       "title": "Aucune organisation pour l'instant",
       "description": "Ajoutez votre premier client pour commencer à suivre la configuration et les données du compte.",
-      "noMatches": "Aucune organisation ne correspond à votre recherche ou à votre filtre."
+      "noMatches": "Aucune organisation ne correspond à votre recherche ou à votre filtre.",
+      "noCheckedMatches": "Aucune des organisations vérifiées ne correspond."
     },
     "archived": {
       "loading": "Chargement des organisations archivées…",
@@ -831,6 +833,20 @@
       "saveOrder": "Impossible d’enregistrer l’ordre organisationnel",
       "saveOrganization": "Impossible d’enregistrer l’organisation",
       "readiness": "Impossible de vérifier la préparation de certaines organisations."
+    },
+    "unchecked": {
+      "title_one": "{{count}} organisation n’a pas pu être vérifiée",
+      "title_other": "{{count}} organisations n’ont pas pu être vérifiées",
+      "hint": "Elles ne figurent pas dans cette liste, alors qu’elles pourraient en faire partie."
+    },
+    "mergeNotice": {
+      "dismiss": "Fermer",
+      "unknown": "Impossible de lire la progression de la fusion de {{loser}} avec {{survivor}}. La fusion se poursuit ; vérifiez à nouveau pour voir quand elle est terminée.",
+      "running": "La fusion de {{loser}} avec {{survivor}} est toujours en cours.",
+      "done": "{{loser}} a été fusionnée avec {{survivor}}.",
+      "failed": "{{loser}} n’a pas été fusionnée avec {{survivor}}.",
+      "check": "Vérifier à nouveau",
+      "notFound": "Le résultat de la fusion de {{loser}} avec {{survivor}} n’est pas connu : le serveur n’en a plus aucune trace. Consultez la liste des organisations ci-dessous."
     }
   },
   "shared": {

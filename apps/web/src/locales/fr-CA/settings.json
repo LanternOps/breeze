@@ -79,6 +79,27 @@
       "triage": {
         "categoryLabel": "Catégorie",
         "categoryUnresolved": "Suggéré — nom non disponible dans cette vue"
+      },
+      "failure": {
+        "failedTitle": "Pourquoi cette exécution a échoué",
+        "blockedTitle": "Pourquoi cette exécution a été bloquée",
+        "notRecorded": "Aucune raison n'a été enregistrée.",
+        "wallClock": "Elle a atteint sa limite de temps avant d'obtenir un résultat.",
+        "budget": "Elle a atteint son budget par exécution avant d'obtenir un résultat.",
+        "orgBudget": "Le budget IA de l'organisation est épuisé.",
+        "maxTurns": "Elle a utilisé toutes les étapes permises avant d'obtenir un résultat.",
+        "modelUnavailable": "Le modèle d'IA n'a pas pu être joint.",
+        "modelRefused": "Le modèle d'IA a refusé la demande.",
+        "modelUnderpowered": "Le modèle d'IA choisi ne peut pas faire le travail de cet agent.",
+        "modelError": "Le modèle d'IA a mis fin à l'exécution avec une erreur.",
+        "badOutput": "Le modèle d'IA n'a pas donné de résultat exploitable.",
+        "stalled": "Elle ne répondait plus et a été arrêtée.",
+        "notStarted": "Elle n'a pas pu être démarrée.",
+        "grantInactive": "L'autorisation avec laquelle elle travaillait était suspendue, retirée ou expirée.",
+        "ownership": "L'appareil ou l'agent n'appartient plus à l'organisation où l'exécution a commencé.",
+        "evidence": "Les données nécessaires n'ont pas pu être lues.",
+        "unexpected": "Elle s'est terminée par une erreur inattendue.",
+        "other": "Code d'erreur : {{code}}"
       }
     },
     "headerLinks": {
@@ -2820,7 +2841,11 @@
     "todaysCost": "Coût du jour",
     "monthlyCost": "Coût mensuel",
     "messagesToday": "Messages du jour",
-    "tokensThisMonth": "Jetons du mois"
+    "tokensThisMonth": "Jetons du mois",
+    "usageLoadFailed": "Impossible de charger l’utilisation de l’IA",
+    "sessionsLoadFailed": "Impossible de charger les sessions d’IA",
+    "selectOrgForSessions": "Les sessions sont affichées pour une organisation à la fois. Les chiffres ci-dessus les couvrent toutes.",
+    "noFlaggedSessions": "Aucune session d’IA signalée"
   },
   "aiAgentsPage": {
     "schedules": {
@@ -7433,6 +7458,14 @@
         "payment_in_flight": "Un paiement de l'organisation absorbée par la fusion est encore en cours. Attendez qu'il soit réglé, puis relancez la fusion.",
         "lineage_depth": "Ces organisations ont déjà été fusionnées trop de fois; cette fusion dépasserait la profondeur maximale de l'historique de fusions.",
         "entra_tenant_conflict": "L'organisation absorbée par la fusion possède un locataire Microsoft prouvé, et l'organisation conservée est elle aussi liée à un locataire Microsoft. Supprimez l'un des liens de locataire, puis relancez la fusion."
+      },
+      "progressUnknown": {
+        "title": "Impossible de lire la progression de la fusion",
+        "hint": "La fusion se poursuit sans cette fenêtre. Vous pouvez la fermer ou essayer de lire à nouveau la progression."
+      },
+      "progressNotFound": {
+        "title": "Le résultat de la fusion n’est pas connu",
+        "hint": "Le serveur n’a plus aucune trace de cette fusion. Fermez cette fenêtre et consultez la liste des organisations."
       }
     },
     "archive": {
@@ -7491,7 +7524,8 @@
       "loadAppliedPolicies": "Impossible de charger les politiques qui s’appliquent aussi ici",
       "saveSite": "Impossible d’enregistrer le site",
       "assignPolicy": "Impossible d’attribuer une politique",
-      "removeAssignment": "Impossible de supprimer l’attribution de politique"
+      "removeAssignment": "Impossible de supprimer l’attribution de politique",
+      "loadPolicyChoices": "Impossible de charger les politiques proposées"
     },
     "saveStatus": {
       "unsaved": "Modifications non enregistrées",

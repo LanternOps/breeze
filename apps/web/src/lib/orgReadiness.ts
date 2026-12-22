@@ -1,6 +1,7 @@
 import type { Organization } from '@/components/settings/organizationTypes';
 import type { ServiceManagementMode } from '@/stores/orgStore';
 import { isArchiveLifecycleOrg } from '@/lib/archiveLifecycle';
+import { orgConfigPolicies } from '@/lib/orgLinks';
 
 /* ----------------------------------------------------------------------------
  * Wire contract of GET /orgs/account-readiness (W01). Mirrors the spec's
@@ -166,7 +167,8 @@ export function repairHref(target: RepairTarget, orgId: string): string {
     case 'settings':
       return `/settings/organizations/${orgId}`;
     case 'policies':
-      return '/configuration-policies';
+      return orgConfigPolicies(orgId) ?? '/configuration-policies';
+    // Backup reads the header's organization: the chip switches to this one first.
     case 'backup':
       return '/backup';
   }
@@ -372,6 +374,20 @@ export function matchesFilter(filter: BoardFilter, row: BoardRow): boolean {
     case 'archived':
       return row.org.archived === true;
   }
+}
+
+/** Filters whose answer comes from the readiness check, not from the list itself. */
+const CHECKED_FILTERS: ReadonlySet<BoardFilter> = new Set(['setupIncomplete', 'accountMissing', 'unlinked', 'openTickets']);
+
+/**
+ * Whether the filter or search left this row out although nobody knows if it
+ * belongs: its check is missing, and the answer would have come from it.
+ * Search looks at contacts, which are part of the check.
+ */
+export function omittedUnchecked(filter: BoardFilter, query: string, row: BoardRow): boolean {
+  if (row.state === 'ready' || filter === 'archived') return false;
+  if (CHECKED_FILTERS.has(filter)) return true;
+  return matchesFilter(filter, row) && !searchMatches(query, row.org, row.readiness);
 }
 
 export function compareRows(sort: BoardSort): ((a: BoardRow, b: BoardRow) => number) | null {

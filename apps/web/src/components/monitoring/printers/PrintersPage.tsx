@@ -170,6 +170,7 @@ export default function PrintersPage() {
   }, [scopeKey, readsAllowed, scopedSiteId, tab, rangeFrom, rangeTo, loadUsage]);
 
   const fleetData = fleet.status === 'ready' ? fleet.data : null;
+  const estimatesMissing = fleetData?.supplyHistoryTruncated === true;
   const sites = useMemo(() => {
     const byId = new Map<string, string>();
     for (const p of fleetData?.printers ?? []) byId.set(p.siteId, p.siteName ?? p.siteId);
@@ -210,6 +211,7 @@ export default function PrintersPage() {
       const cut = fleetData.truncated === true;
       downloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), csvName(`printers-supplies-${today()}`, cut));
       if (cut) warnTruncatedExport(visibleRows.length);
+      if (estimatesMissing) showToast({ type: 'warning', message: t('printers.export.noEstimates') });
       return;
     }
     if (!usageData) return;
@@ -341,7 +343,7 @@ export default function PrintersPage() {
           >
             <option value="all">{t('printers.filters.allStates')}</option>
             {CARD_FILTER_OPTIONS.map((o) => (
-              <option key={o.filter} value={o.filter}>{t(/* i18n-dynamic */ o.labelKey)}</option>
+              <option key={o.filter} value={o.filter} disabled={estimatesMissing && o.filter === 'runs_out_soon'}>{t(/* i18n-dynamic */ o.labelKey)}</option>
             ))}
           </select>
           <div className="relative">
@@ -404,9 +406,10 @@ export default function PrintersPage() {
   const renderSupplies = () => {
     if (!fleetData) return <PrinterSuppliesTable rows={[]} showOrg={showOrg} loading />;
     if (visibleRows.length === 0) {
-      return <EmptyState size="sm" title={t('printers.empty.noMatch')} action={clearFiltersButton} testId="printers-no-match" />;
+      const title = estimatesMissing && filters.state === 'runs_out_soon' ? t('printers.empty.runsOutUnknown') : t('printers.empty.noMatch');
+      return <EmptyState size="sm" title={title} action={clearFiltersButton} testId="printers-no-match" />;
     }
-    return <PrinterSuppliesTable rows={visibleRows} showOrg={showOrg} />;
+    return <PrinterSuppliesTable rows={visibleRows} showOrg={showOrg} estimatesMissing={estimatesMissing} />;
   };
 
   const renderUsageContent = () => {
@@ -452,11 +455,16 @@ export default function PrintersPage() {
       )}
       {readsAllowed && scope.status !== 'error' && !fleetFailed && noPrintersYet && noPrinters}
       {showMain && fleetData && (
-        <PrinterSummaryCards summary={fleetData.summary} active={filters.state} onSelect={(state) => setFilters({ state })} />
+        <PrinterSummaryCards summary={fleetData.summary} estimatesMissing={estimatesMissing} active={filters.state} onSelect={(state) => setFilters({ state })} />
       )}
       {showMain && fleetData?.truncated && (
         <div className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm" data-testid="printers-truncated">
           {t('printers.truncated', { count: fleetData.printers.length })}
+        </div>
+      )}
+      {showMain && estimatesMissing && (
+        <div className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm" data-testid="printers-estimates-missing">
+          {t('printers.estimatesMissing')}
         </div>
       )}
       {showMain && toolbar}

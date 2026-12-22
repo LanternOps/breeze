@@ -8,24 +8,68 @@ import { REMEDIATION_ACTIONS } from './constants';
 
 type RemediationModalProps = {
   findingIds: string[];
+  /** What to call a finding in the list of failures, by id: its file path. */
+  findingLabels?: Readonly<Record<string, string>>;
+  /** The dialog closed and nothing went through: the selection is as it was. */
   onClose: () => void;
-  onComplete: () => void;
+  /** The dialog closed on a result, however it was closed. `doneIds` went through and must not be sent again. */
+  onComplete: (doneIds: string[]) => void;
 };
+
+/** The answer of `POST /sensitive-data/remediate`. `updated` counts the findings it looked at, a failed one too. */
+type RemediationResult = {
+  queued: Array<{ findingId: string; commandId: string }>;
+  failed: Array<{ findingId: string; error: string }>;
+  updated: number;
+};
+
+type Outcome = 'success' | 'partial' | 'failed';
+
+const OUTCOME_BOX: Record<Outcome, string> = {
+  success: 'border-success/30 bg-success/10 text-success',
+  partial: 'border-warning/40 bg-warning/10 text-warning',
+  failed: 'border-destructive/40 bg-destructive/10 text-destructive',
+};
+
+function readResult(data: unknown): RemediationResult {
+  const raw = (data ?? {}) as Partial<RemediationResult>;
+  return {
+    queued: Array.isArray(raw.queued) ? raw.queued : [],
+    failed: Array.isArray(raw.failed) ? raw.failed : [],
+    updated: typeof raw.updated === 'number' ? raw.updated : 0,
+  };
+}
 
 type Step = 'select' | 'confirm' | 'second_approval' | 'result';
 
-export default function RemediationModal({ findingIds, onClose, onComplete }: RemediationModalProps) {
+export default function RemediationModal({ findingIds, findingLabels, onClose, onComplete }: RemediationModalProps) {
   const { t } = useTranslation('security');
   const [step, setStep] = useState<Step>('select');
   const [action, setAction] = useState('');
   const [secondApprovalToken, setSecondApprovalToken] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
-  const [result, setResult] = useState<Record<string, unknown> | null>(null);
+  const [result, setResult] = useState<RemediationResult | null>(null);
 
   const selectedAction = REMEDIATION_ACTIONS.find((a) => a.value === action);
   const isDestructive = selectedAction?.destructive ?? false;
   const isSecureDelete = action === 'secure_delete';
+
+  // A destructive action queues one command per finding; the others change the
+  // findings at once. A selected finding the answer leaves out was not queued.
+  const total = findingIds.length;
+  const done = !result ? 0 : isDestructive ? result.queued.length : result.updated;
+  const outcome: Outcome = done === 0 ? 'failed' : done < total || result!.failed.length > 0 ? 'partial' : 'success';
+
+  // The one way out, for X, Cancel, Escape, the backdrop and Done. A running
+  // request may already have queued files, so it has to answer first.
+  const handleClose = () => {
+    if (submitting) return;
+    if (!result) return onClose();
+    if (isDestructive) return onComplete(result.queued.map(({ findingId }) => findingId));
+    const failedIds = new Set(result.failed.map(({ findingId }) => findingId));
+    onComplete(result.updated > 0 ? findingIds.filter((id) => !failedIds.has(id)) : []);
+  };
 
   const handleSelectAction = () => {
     if (!action) return;
@@ -75,7 +119,7 @@ export default function RemediationModal({ findingIds, onClose, onComplete }: Re
         );
       }
 
-      setResult(json.data ?? {});
+      setResult(readResult(json.data));
       setStep('result');
     } catch (err) {
       setError(
@@ -93,7 +137,7 @@ export default function RemediationModal({ findingIds, onClose, onComplete }: Re
   return (
     <Dialog
       open={true}
-      onClose={onClose}
+      onClose={handleClose}
       title={t('sensitiveDataRemediationModal.title', { defaultValue: 'Remediate Findings' })}
       maxWidth="md"
       className="p-6"
@@ -104,8 +148,9 @@ export default function RemediationModal({ findingIds, onClose, onComplete }: Re
           </h2>
           <button
             type="button"
-            onClick={onClose}
-            className="rounded-md p-1 hover:bg-muted"
+            onClick={handleClose}
+            disabled={submitting}
+            className="rounded-md p-1 hover:bg-muted disabled:opacity-50"
             aria-label={t('common:actions.close')}
             title={t('common:actions.close')}
           >
@@ -155,7 +200,7 @@ export default function RemediationModal({ findingIds, onClose, onComplete }: Re
               </button>
             ))}
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={onClose} className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted">
+              <button type="button" onClick={handleClose} disabled={submitting} className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:opacity-50">
                 {t('common:actions.cancel', { defaultValue: 'Cancel' })}
               </button>
               <button
@@ -202,7 +247,7 @@ export default function RemediationModal({ findingIds, onClose, onComplete }: Re
               </p>
             </div>
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setStep('select')} className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted">
+              <button type="button" onClick={() => setStep('select')} disabled={submitting} className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:opacity-50">
                 {t('common:actions.back', { defaultValue: 'Back' })}
               </button>
               <button
@@ -250,7 +295,7 @@ export default function RemediationModal({ findingIds, onClose, onComplete }: Re
               />
             </div>
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setStep('confirm')} className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted">
+              <button type="button" onClick={() => setStep('confirm')} disabled={submitting} className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:opacity-50">
                 {t('common:actions.back', { defaultValue: 'Back' })}
               </button>
               <button
@@ -274,41 +319,46 @@ export default function RemediationModal({ findingIds, onClose, onComplete }: Re
         {/* Step 4: Result */}
         {step === 'result' && result && (
           <div className="mt-4 space-y-4">
-            <div className="rounded-md border border-success/30 bg-success/10 p-4">
-              <p className="text-sm font-medium text-success">
-                {t('sensitiveDataRemediationModal.result.success', {
-                  defaultValue: 'Remediation initiated successfully.',
-                })}
+            <div
+              role={outcome === 'success' ? 'status' : 'alert'}
+              data-testid="remediation-result"
+              data-outcome={outcome}
+              className={`rounded-md border p-4 ${OUTCOME_BOX[outcome]}`}
+            >
+              <p className="text-sm font-medium">
+                {outcome === 'success'
+                  ? t('sensitiveDataRemediationModal.result.success')
+                  : outcome === 'partial'
+                    ? t('sensitiveDataRemediationModal.result.partial')
+                    : t('sensitiveDataRemediationModal.result.nothingQueued')}
               </p>
-              {typeof result.updated === 'number' && (
-                <p className="mt-1 text-sm text-success">
-                  {t('sensitiveDataRemediationModal.result.updated', {
-                    defaultValue: '{{count}} finding(s) updated',
-                    count: result.updated,
-                  })}
+              {isDestructive ? (
+                <p className="mt-1 text-sm">
+                  {t('sensitiveDataRemediationModal.result.queuedOf', { queued: result.queued.length, total })}
+                </p>
+              ) : (
+                <p className="mt-1 text-sm">
+                  {t('sensitiveDataRemediationModal.result.updated', { count: result.updated })}
                 </p>
               )}
-              {Array.isArray(result.queued) && result.queued.length > 0 && (
-                <p className="mt-1 text-sm text-success">
-                  {t('sensitiveDataRemediationModal.result.queued', {
-                    defaultValue: '{{count}} command(s) queued',
-                    count: result.queued.length,
-                  })}
-                </p>
-              )}
-              {Array.isArray(result.failed) && result.failed.length > 0 && (
-                <p className="mt-1 text-sm text-destructive">
-                  {t('sensitiveDataRemediationModal.result.failed', {
-                    defaultValue: '{{count}} failed',
-                    count: result.failed.length,
-                  })}
-                </p>
+              {result.failed.length > 0 && (
+                <>
+                  <p className="mt-3 text-sm font-medium">{t('sensitiveDataRemediationModal.result.failedList')}</p>
+                  <ul className="mt-1 max-h-48 space-y-1 overflow-y-auto text-xs">
+                    {result.failed.map(({ findingId, error: reason }) => (
+                      <li key={findingId} data-testid="remediation-failed-row">
+                        <span className="block break-all font-mono">{findingLabels?.[findingId] ?? findingId}</span>
+                        <span className="block text-foreground">{reason}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
               )}
             </div>
             <div className="flex justify-end">
               <button
                 type="button"
-                onClick={onComplete}
+                onClick={handleClose}
                 className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
               >
                 {t('common:actions.done', { defaultValue: 'Done' })}
