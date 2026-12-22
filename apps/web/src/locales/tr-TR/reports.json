@@ -531,6 +531,9 @@
         "generic": "Bir hata oluştu",
         "noCompletedRun": "Açılacak tamamlanmış çalıştırma henüz yok"
       },
+      "notes": {
+        "pdfTooLarge": "Rapor CSV olarak kaydedildi: PDF için çok büyük."
+      },
       "formats": {
         "csv": "CSV",
         "excel": "Excel",
