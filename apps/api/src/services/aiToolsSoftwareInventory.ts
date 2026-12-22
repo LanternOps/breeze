@@ -220,12 +220,9 @@ async function handleRemoval(action: 'remove_preview' | 'remove' | 'stop_removal
   });
 }
 
-const titleText = (title: { name: string; vendor?: string | null }) =>
-  `"${title.name}" (${title.vendor ? `vendor "${title.vendor}"` : 'no vendor'})`;
-
 /**
  * keep_removing_off (#14640), after the shared governance, organization and managed-organization checks. The answer
- * never says off, or never on, while a rule on the list still keeps removing the title.
+ * never says off, or never on, while a rule on the list still has keep removing set for the title.
  */
 async function turnKeepRemovingOff(params: {
   auth: AuthContext; orgId: string; softwareName: string; vendor: string | undefined;
@@ -240,25 +237,34 @@ async function turnKeepRemovingOff(params: {
   const { outcome, still } = await withDbTransactionIfHeld(async () => {
     const result = await stopRemovingTitles({ auth, orgId, titles: [title], actorUserId, audit });
     const policyId = result.ok ? result.result.policyId : null;
-    return { outcome: result, still: policyId ? await rulesStillKeepRemoving(orgId, policyId, title) : [] };
+    return {
+      outcome: result,
+      still: policyId ? await rulesStillKeepRemoving(orgId, policyId, title) : { removing: [], notEnforced: [] },
+    };
   });
   if (!outcome.ok) return serviceRefusal(outcome.status, outcome.body);
   const { policyId, titles, autoUninstallAlreadyOn, warning } = outcome.result;
   const cancelled = outcome.result.cancelled ?? 0;
   const turnedOff = titles.some((entry) => entry.outcome === 'changed');
 
+  // Names and vendors come from devices and from stored rules, so `message` holds none: it points to the fields below,
+  // which are fenced as untrusted data (aiToolOutput.ts).
   const parts: string[] = [];
-  if (still.length > 0) {
-    parts.push(
-      turnedOff ? `Keep removing was turned off on the rule for ${titleText(title)}.` : `Nothing was turned off for ${titleText(title)}.`,
-      `It is still removed by the rule ${still.map(titleText).join(', ')} on the Default Blocklist.`,
-    );
-    if (still.some((rule) => !rule.wildcard)) parts.push('To end that too, repeat with exactly that name and vendor.');
-    if (still.some((rule) => rule.wildcard)) parts.push('A rule with * in its name is changed in the policy editor.');
+  const others = [...still.removing, ...still.notEnforced];
+  if (others.length > 0) {
+    parts.push(turnedOff ? 'Keep removing was turned off on this application\'s own rule.' : 'Nothing was turned off for this application.');
+    if (still.removing.length > 0) {
+      parts.push('It is still removed by the rules in stillKeepsRemoving on the Default Blocklist.');
+    }
+    if (still.notEnforced.length > 0) {
+      parts.push('The rules in keepRemovingNotEnforced still have keep removing set for it, but the Default Blocklist is not active or not enforced, so they remove nothing now.');
+    }
+    if (others.some((rule) => !rule.wildcard)) parts.push('To turn off a rule listed there, repeat with exactly its name and vendor.');
+    if (others.some((rule) => rule.wildcard)) parts.push('A rule with * in its name is changed in the policy editor.');
   } else if (turnedOff) {
-    parts.push(`Keep removing is off for "${title.name}"; it stays on the Default Blocklist.`);
+    parts.push('Keep removing is off for this application; it stays on the Default Blocklist.');
   } else {
-    parts.push(`${titleText(title)} had no keep removing on the Default Blocklist of this organization.`);
+    parts.push(`This application, with ${title.vendor ? 'this vendor' : 'no vendor given'}, had no keep removing on the Default Blocklist of this organization.`);
   }
   parts.push(cancelled > 0
     ? `${cancelled} queued automatic ${cancelled === 1 ? 'uninstall was' : 'uninstalls were'} cancelled; one a device has already started still finishes.`
@@ -267,8 +273,9 @@ async function turnKeepRemovingOff(params: {
     parts.push('Auto-uninstall is on for the Default Blocklist, so while it is enforced every application on it is still uninstalled when found.');
   }
   return bounded({
-    policyId, turnedOff, cancelled, message: parts.join(' '),
-    ...(still.length > 0 ? { stillKeepsRemoving: still } : {}),
+    policyId, turnedOff, cancelled, softwareName: title.name, vendor: title.vendor ?? null, message: parts.join(' '),
+    ...(still.removing.length > 0 ? { stillKeepsRemoving: still.removing } : {}),
+    ...(still.notEnforced.length > 0 ? { keepRemovingNotEnforced: still.notEnforced } : {}),
     ...(warning ? { warning } : {}),
   });
 }

@@ -2,6 +2,7 @@ import { flowBuiltinTierFor, isFlowBuiltin, isTenantToolName, remediationTrigger
 import { buildActionLabel, describePax8Action, describePax8Submit, hasDeviceIdStub, hasPatchInstallHeadline, hasTicketIdStub, humanizeToolAction } from './actionLabel';
 import { argumentDeviceId, resolveApprovalDeviceName } from './approvalDeviceName';
 import { argumentTicketId, resolveApprovalTicketNumber } from './approvalTicketNumber';
+import { resolveInventoryActionOrgName } from './approvalOrgName';
 import { resolveApprovalPatchNames } from './approvalPatchNames';
 import { randomUUID, createHash } from 'crypto';
 import { and, eq, inArray, sql } from 'drizzle-orm';
@@ -123,7 +124,7 @@ import { callerAction, type CallerBackend } from './callerTarget';
 import { requireCallerVerification } from '../callerVerification/gate';
 import { getEffectivePolicy as getCallerVerificationPolicy } from '../callerVerification/policy';
 import { describeGroupSaveImpact } from '../deviceGroupRuleText';
-import { describeSoftwareRemovalImpact } from './softwareRemovalImpact';
+import { describeSoftwareRemovalImpact, describeTitleInOrgImpact, isTitleInOrgAction } from './softwareRemovalImpact';
 import {
   CallerVerificationRequiredError, CallerVerificationValidationError,
 } from '../callerVerification/errors';
@@ -664,6 +665,8 @@ function nonEmptyString(value: unknown): string | null {
 export interface ImpactSummaryContext {
   /** The intent comes from an AI agent run, so its release executes as the agent principal. */
   agentRun?: boolean;
+  /** The target organization's name, for the actions whose text names it (resolveInventoryActionOrgName). */
+  orgName?: string | null;
 }
 
 type ImpactSummaryBuilder = (input: Record<string, unknown>, ctx: ImpactSummaryContext) => string | null;
@@ -774,16 +777,10 @@ const IMPACT_SUMMARY_BUILDERS: Record<string, ImpactSummaryBuilder> = {
   manage_ai_agents: (input) => (isWispLanePromotion('manage_ai_agents', input) ? wispPromotionApprovalCopy(input).impact : null),
   // #8959 W7: an approval of a removal is for the listed devices only (the pin); approve / deny / clear keep the
   // generic line (frozen IMPACT_SUMMARY_BASELINE).
-  manage_software_inventory: (input) => {
-    const name = typeof input.softwareName === 'string' && input.softwareName.trim() ? `"${input.softwareName.trim()}"` : 'this application';
-    if (input.action === 'stop_removal') {
-      return `Stops the running removals of ${name} in this organization: uninstalls no device has started are cancelled. Nothing is reinstalled, and keep removing stays as it is.`;
-    }
-    if (input.action === 'keep_removing_off') {
-      return `Turns keep removing off for ${name} in this organization and cancels its queued automatic uninstalls. The application is not taken off the Default Blocklist. Removals a person started are not stopped.`;
-    }
+  manage_software_inventory: (input, ctx) => {
+    // #14640, #14795: shared with the chat approval card (approvalCardDetail.ts).
+    if (isTitleInOrgAction(input.action)) return describeTitleInOrgImpact(input.action, input, ctx.orgName);
     if (input.action !== 'remove') return null;
-    // #14795: shared with the chat approval card (approvalCardDetail.ts).
     return describeSoftwareRemovalImpact(input);
   },
   // Topology M4 Task 4: the materialized proposal names its pinned origin,
@@ -2794,7 +2791,10 @@ export async function createActionIntent(
       }`
     : invokedFlow
     ? `Starts flow "${invokedFlow.flowName}" with inputs: ${flowInputKeys()}. Its own sensitive steps still wait for approval.`
-    : buildImpactSummary(input.toolName, input.input, guardrail, { agentRun: agentRun !== null });
+    : buildImpactSummary(input.toolName, input.input, guardrail, {
+        agentRun: agentRun !== null,
+        orgName: await resolveInventoryActionOrgName(input.toolName, input.input, orgId, auth),
+      });
   // Approver scope on a partner-wide intent. The summary is the risk line on every
   // approval surface, so it says who can approve whichever path filed this.
   let requirePartnerAxis = false;

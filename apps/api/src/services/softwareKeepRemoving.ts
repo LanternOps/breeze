@@ -42,7 +42,7 @@ import {
   type DefaultListTx,
 } from './softwareInventoryDefaultLists';
 import { writeInventoryDefaultLists } from './softwareInventoryPolicy';
-import { matchesSoftwareRule, readSoftwarePolicyAutoUninstall, recordSoftwarePolicyAudit } from './softwarePolicyService';
+import { evaluateRuleArming, matchesSoftwareRule, readSoftwarePolicyAutoUninstall, recordSoftwarePolicyAudit } from './softwarePolicyService';
 import { cancelAutomaticPolicyUninstalls } from './softwarePolicyUninstallCancel';
 import { SOFTWARE_POLICY_CHANGED_CODE, SOFTWARE_POLICY_CHANGED_MESSAGE } from './softwarePolicyRemovalArming';
 import { isProtectedSoftwareTitle, PROTECTED_SOFTWARE_TITLE_CODE, PROTECTED_SOFTWARE_TITLE_MESSAGE } from './softwareProtectedTitles';
@@ -497,30 +497,51 @@ export interface KeepRemovingRuleRef {
   wildcard: boolean;
 }
 
+export interface RulesStillKeepRemoving {
+  /** Rules that uninstall the title when it is found. */
+  removing: KeepRemovingRuleRef[];
+  /** The flag is set, but the list is not active or not enforced, so the rule uninstalls nothing now. */
+  notEnforced: KeepRemovingRuleRef[];
+}
+
 /**
  * The list's rules that still carry the keep removing flag and reach this
  * title (#14640). Stop removing clears only the rule with the title's exact
  * name and vendor, while the workers also match a rule with no vendor and a
- * wildcard rule. A title given without a vendor is compared by name alone.
+ * wildcard rule. Whether a rule uninstalls anything is the workers' own gate
+ * (`evaluateRuleArming`). A title given without a vendor is compared by name
+ * alone. A protected title is never uninstalled, whatever rule matches it.
  */
 export async function rulesStillKeepRemoving(
   orgId: string,
   policyId: string,
   title: SoftwareTitleKey,
-): Promise<KeepRemovingRuleRef[]> {
-  const [row] = await db
-    .select({ rules: softwarePolicies.rules })
+): Promise<RulesStillKeepRemoving> {
+  const found: RulesStillKeepRemoving = { removing: [], notEnforced: [] };
+  if (isProtectedSoftwareTitle(title.name)) return found;
+  const [policy] = await db
+    .select({
+      rules: softwarePolicies.rules,
+      mode: softwarePolicies.mode,
+      isActive: softwarePolicies.isActive,
+      enforceMode: softwarePolicies.enforceMode,
+      remediationOptions: softwarePolicies.remediationOptions,
+    })
     .from(softwarePolicies)
     .where(and(eq(softwarePolicies.id, policyId), eq(softwarePolicies.orgId, orgId)))
     .limit(1);
-  return readRules(row?.rules).software.flatMap((rule) => {
-    if (rule.autoRemove !== true || typeof rule.name !== 'string') return [];
+  if (!policy) return found;
+  for (const rule of readRules(policy.rules).software) {
+    if (rule.autoRemove !== true || typeof rule.name !== 'string') continue;
     const vendor = typeof rule.vendor === 'string' && rule.vendor !== '' ? rule.vendor : null;
     // Any version: a rule limited to some versions still keeps removing those.
     const pattern = {
       ...rule, minVersion: undefined, maxVersion: undefined, vendor: title.vendor ? vendor ?? undefined : undefined,
     } as unknown as SoftwarePolicyRuleDefinition;
-    if (!matchesSoftwareRule({ name: title.name, vendor: title.vendor, version: null, catalogId: null }, pattern)) return [];
-    return [{ name: rule.name, vendor, wildcard: rule.name.includes('*') && rule.literalName !== true }];
-  });
+    if (!matchesSoftwareRule({ name: title.name, vendor: title.vendor, version: null, catalogId: null }, pattern)) continue;
+    const armed = evaluateRuleArming(policy, { name: rule.name, autoRemove: true }).armed;
+    (armed ? found.removing : found.notEnforced)
+      .push({ name: rule.name, vendor, wildcard: rule.name.includes('*') && rule.literalName !== true });
+  }
+  return found;
 }

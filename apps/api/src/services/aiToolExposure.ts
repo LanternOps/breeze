@@ -259,8 +259,8 @@ export const AGENT_HUMAN_ONLY_ACTIONS: ReadonlyMap<string, string> = new Map<str
   // Full-control W12 (#6782, W12 plan agent exposure).
   ['manage_device_software:uninstall', 'Removing an application from a customer machine is irreversible (no undo, no dry run); a person decides it.'],
   // #14640: the release runs a removal only for a person who asked for it (aiToolsSoftwareInventory.ts, handleRemoval).
-  ['manage_software_inventory:remove', 'Removing an application uninstalls it on up to 500 devices and only runs for the person who asked for it; an agent reports the devices remove_preview returns, and a person starts the removal.'],
-  ['manage_software_inventory:keep_removing_off', 'Keep removing is set on the organization\'s Default Blocklist, which a run bound to one device may not change; an agent reports the application, and a person turns keep removing off.'],
+  ['manage_software_inventory:remove', 'Removing an application uninstalls it on up to 500 devices and only runs for the person who asked for it. An organization-wide agent run can report the devices remove_preview returns, a run bound to devices reports only what it sees on them, and a person starts the removal.'],
+  ['manage_software_inventory:keep_removing_off', 'Keep removing is a setting on the organization\'s Default Blocklist and only the person who asks for it turns it off; an agent reports the application, and a person turns keep removing off.'],
   // Full-control W13 (#6783, W13 plan agent exposure; the W02-D2 manage_tags precedent).
   ['manage_device_function:set', 'A device function is an allowed execution-targeting filter: it selects dynamic-group members, which feed an agent run\'s own scope (triggers.deviceGroupIds), so a run must not set it.'],
   // Full-control W13 PR B (#6783): an agent that can run scripts must not also edit the values those scripts receive.

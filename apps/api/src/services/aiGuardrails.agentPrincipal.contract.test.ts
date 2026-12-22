@@ -1188,7 +1188,7 @@ describe('AGENT_HUMAN_ONLY_ACTIONS (W02-D2, #6756)', () => {
     });
 
     it('the reason says what to do instead', () => {
-      expect(AGENT_HUMAN_ONLY_ACTIONS.get(`${tool}:remove`)).toMatch(/remove_preview/);
+      expect(AGENT_HUMAN_ONLY_ACTIONS.get(`${tool}:remove`)).toMatch(/organization-wide.*remove_preview.*bound to devices.*a person starts/);
       expect(AGENT_HUMAN_ONLY_ACTIONS.get(`${tool}:keep_removing_off`)).toMatch(/an agent reports/);
     });
 

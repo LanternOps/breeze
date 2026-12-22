@@ -33,11 +33,12 @@ import { Hono } from 'hono';
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import { permissions, rolePermissions } from '../../db/schema';
 import {
-  actionIntents, approvalRequests, deviceCommands, devices, softwareInventory, softwarePolicies,
+  actionIntents, approvalRequests, deviceCommands, devices, organizations, softwareInventory, softwarePolicies,
   softwarePolicyAudit, softwareRemovalRuns, softwareRemovalRunTargets,
 } from '../../db/schema';
 import { getTestDb } from './setup';
 import { createActionIntent } from '../../services/actionIntents/intentService';
+import { resolveInventoryActionOrgName } from '../../services/actionIntents/approvalOrgName';
 import { canonicalizeArguments, computeArgumentDigest } from '../../services/actionIntents/canonicalize';
 import { checkToolPermission } from '../../services/aiGuardrails';
 import { executeTool } from '../../services/aiTools';
@@ -426,6 +427,26 @@ describe('AI keep_removing_off: approve and release (#14640, real Postgres, real
       { name: TITLE, vendor: VENDOR, autoRemove: true }, { name: 'Zoo*', autoRemove: true }, { name: TITLE, vendor: 'Someone Else', autoRemove: true },
     ]);
     expect(await off(VENDOR)).toMatchObject({ turnedOff: true, stillKeepsRemoving: [{ name: 'Zoo*', vendor: null, wildcard: true }] });
+    // The same rule on a list that is not enforced, or not active, removes nothing: it is reported as set only.
+    for (const state of [{ enforceMode: false, isActive: true }, { enforceMode: true, isActive: false }]) {
+      await getTestDb().update(softwarePolicies).set(state).where(eq(softwarePolicies.id, policyId));
+      const idle = await off(VENDOR);
+      expect(idle, JSON.stringify(state)).toMatchObject({ keepRemovingNotEnforced: [{ name: 'Zoo*', vendor: null, wildcard: true }] });
+      expect(idle, JSON.stringify(state)).not.toHaveProperty('stillKeepsRemoving');
+    }
+  });
+
+  runDb('the stored summary names the title and the organization, for keep_removing_off and stop_removal', async () => {
+    const [org] = await getTestDb().select({ name: organizations.name }).from(organizations).where(eq(organizations.id, f.orgId));
+    for (const action of ['keep_removing_off', 'stop_removal']) {
+      const snapshot = await createActionIntent(authFor(f, f.full), { toolName: TOOL, input: { ...offInput(), action }, source: 'chat' });
+      const { impactSummary } = await readIntent(snapshot.id);
+      expect(impactSummary, action).toContain(`"${TITLE}" (vendor "${VENDOR}") in "${org!.name}"`);
+    }
+    // The name is read only for a caller who can reach the organization, and only for these two actions.
+    const input = offInput();
+    expect(await resolveInventoryActionOrgName(TOOL, input, f.orgId, { canAccessOrg: () => false })).toBeNull();
+    expect(await resolveInventoryActionOrgName(TOOL, { ...input, action: 'clear' }, f.orgId, authFor(f, f.full))).toBeNull();
   });
 
   runDb('a caller without devices.write or devices.execute is refused; the full caller is admitted', async () => {
