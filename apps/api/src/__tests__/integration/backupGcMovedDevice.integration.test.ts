@@ -1,12 +1,12 @@
 /**
- * Storage cleanup while a device moves to another organization.
+ * Storage cleanup and devices that move to another organization, and storage
+ * that several organizations use.
  *
- * A run reads which organization owns each snapshot once, at its start, and
- * reads an organization's own records again when it reaches a destination. A
- * device moved in between takes its snapshot records along
- * (trigger breeze_cascade_device_org_id), so the destination's organization no longer
- * holds them and the snapshots look like folders nobody has a record of. They
- * must be kept: their records exist, in another organization.
+ * A device move restamps the organization of its snapshot and retirement rows
+ * (trigger breeze_cascade_device_org_id) while the rows keep naming the
+ * configuration, so the old organization's cleanup still sweeps that storage.
+ * Whatever the timing, it must keep the moved device's live snapshots and
+ * every file they use, also in older folders.
  *
  * Run:
  *   pnpm test-stack up
@@ -17,14 +17,15 @@ import './setup';
 import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { sql } from 'drizzle-orm';
+import postgres from 'postgres';
+import { eq, sql } from 'drizzle-orm';
 import * as rootedStorage from '../../services/backupRootedStorage';
 import { db, withSystemDbAccessContext } from '../../db';
 import {
-  backupConfigs, backupJobs, backupSnapshotRetirements, backupSnapshots, devices, organizations, partners, sites,
+  backupConfigs, backupJobs, backupSnapshotIdReservations, backupSnapshotRetirements, backupSnapshots, devices, organizations, partners, sites,
 } from '../../db/schema';
 import {
-  __backupGcTestHooks, backupGcResumeCursorFor, normalizeStorageIdentity, sweepUnreferencedBackupObjects,
+  __backupGcTestHooks, backupGcResumeCursorFor, cleanupExpiredSnapshots, normalizeStorageIdentity, sweepUnreferencedBackupObjects,
 } from '../../jobs/backupRetention';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
@@ -97,79 +98,273 @@ const insertRetired = (t: Seeded, snapshotId: string) => withSystemDbAccessConte
   orgId: t.from.orgId, configId: t.configId, deviceId: t.deviceId, snapshotId, storageIdentity: t.identity, backupType: 'file', reason: 'expired',
 }));
 
-/** Moves the device after the run read who owns what, before it reads this organization's own records. */
-function moveDeviceDuringRun(t: Seeded) {
-  let moved = 0;
+const move = (t: Seeded, dest: { orgId: string; siteId: string }) => withSystemDbAccessContext(() => db.execute(sql`
+  UPDATE devices SET org_id = ${dest.orgId}::uuid, site_id = ${dest.siteId}::uuid WHERE id = ${t.deviceId}::uuid`));
+
+/** Moves the device after the run read who owns what, before it reads the old organization's own records. */
+function moveDuringRun(t: Seeded) {
+  let moved = false;
   __backupGcTestHooks.beforeIdentityState = async (identity) => {
-    if (identity.key !== t.identity || moved++ > 0) return;
-    await withSystemDbAccessContext(() => db.execute(sql`
-      UPDATE devices SET org_id = ${t.to.orgId}::uuid, site_id = ${t.to.siteId}::uuid WHERE id = ${t.deviceId}::uuid`));
+    if (moved || identity.key !== t.identity || identity.orgId !== t.from.orgId) return;
+    moved = true;
+    await move(t, t.to);
   };
   return () => moved;
+}
+
+/** Holds a second connection's transaction open for `ms` after its statements ran. */
+async function heldTransaction(ms: number, statements: (tx: postgres.TransactionSql) => Promise<unknown>) {
+  const client = postgres(process.env.DATABASE_URL!, { max: 1 });
+  let started!: () => void;
+  const ready = new Promise<void>((resolve) => { started = resolve; });
+  const done = client.begin(async (tx) => {
+    await tx`SELECT set_config('breeze.scope', 'system', true)`;
+    await statements(tx);
+    started();
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  });
+  await Promise.race([ready, done]);
+  return async () => { await done; await client.end(); };
 }
 
 const run = (t: Seeded) => sweepUnreferencedBackupObjects({ resumeCursor: backupGcResumeCursorFor(t.identity) });
 const left = (id: string) => [...stored.keys()].filter((key) => key.startsWith(`snapshots/${id}/`)).length;
 
+/** A live snapshot that uses one file of an older folder; the other file there is unused. */
+function chain(t: Seeded) {
+  stored = new Map();
+  fakeStorage();
+  const older = `older-${t.u}`;
+  const live = `live-${t.u}`;
+  const used = `snapshots/${older}/files/used`;
+  const unused = `snapshots/${older}/files/unused`;
+  putSnapshot(older, [used, unused]);
+  putSnapshot(live, [`snapshots/${live}/files/own`, used]);
+  return { older, live, used, unused };
+}
+
+const shareStorage = (t: Seeded) => withSystemDbAccessContext(() => db.insert(backupConfigs).values({
+  orgId: t.to.orgId, name: `second-${t.u}`, type: 'file', provider: 's3', providerConfig: { bucket: `bucket-${t.u}`, region: 'us-east-1' },
+}));
+
+/** A live snapshot of a device of the second organization, written to the shared storage. */
+async function insertSecondOrgSnapshot(t: Seeded, uses: string[]): Promise<string> {
+  const second = `second-${t.u}`;
+  putSnapshot(second, [`snapshots/${second}/files/own`, ...uses]);
+  await withSystemDbAccessContext(async () => {
+    const [device] = await db.insert(devices).values({
+      orgId: t.to.orgId, siteId: t.to.siteId, agentId: second, hostname: second, osType: 'linux', osVersion: '1', architecture: 'x86_64',
+      agentVersion: '0.0.0-test', backupVersion: '0.133.0', status: 'online',
+    }).returning({ id: devices.id });
+    const [config] = await db.select({ id: backupConfigs.id }).from(backupConfigs).where(eq(backupConfigs.orgId, t.to.orgId));
+    await insertLive({ ...t, from: t.to, deviceId: device!.id, configId: config!.id }, second);
+  });
+  return second;
+}
+
 afterEach(() => {
   delete __backupGcTestHooks.beforeIdentityState;
+  delete __backupGcTestHooks.afterFenceRead;
   vi.restoreAllMocks();
 });
 
-describe('storage cleanup while a device moves to another organization', () => {
-  runDb('keeps the live snapshots of the moved device, and still removes a folder no organization has a record of', async () => {
+describe('storage cleanup and a device that moves to another organization', () => {
+  runDb('keeps the live snapshots of a device moved during the run, and still removes a folder without any record', async () => {
     const t = await seed();
     stored = new Map();
     fakeStorage();
     const live = `live-${t.u}`;
+    const manifestOnly = `manifest-only-${t.u}`;
     const abandoned = `abandoned-${t.u}`;
     putSnapshot(live, [1, 2, 3].map((n) => `snapshots/${live}/files/${n}`));
+    // An unchanged later backup: nothing in its own folder but the manifest.
+    putSnapshot(manifestOnly, [1, 2, 3].map((n) => `snapshots/${live}/files/${n}`));
     putSnapshot(abandoned, [1, 2, 3].map((n) => `snapshots/${abandoned}/files/${n}`));
     await insertLive(t, live);
-    const moved = moveDeviceDuringRun(t);
+    await insertLive(t, manifestOnly);
+    const moved = moveDuringRun(t);
     const result = await run(t);
-    expect(moved()).toBeGreaterThan(0);
+    expect(moved()).toBe(true);
     const [row] = await withSystemDbAccessContext(() => db.execute(sql`SELECT org_id FROM backup_snapshots WHERE snapshot_id = ${live}`)) as unknown as Array<{ org_id: string }>;
     expect(row?.org_id).toBe(t.to.orgId);
     expect(left(live)).toBe(4);
+    expect(left(manifestOnly)).toBe(1);
     expect(left(abandoned)).toBe(0);
     expect(result.blockedIdentities).toBe(0);
   }, 60_000);
 
-  runDb('keeps files of a retired snapshot that the moved device\'s live snapshot still uses', async () => {
+  for (const record of ['a retired snapshot', 'a retired snapshot without a manifest', 'no record'] as const) {
+    for (const when of ['before', 'during'] as const) {
+      runDb(`keeps the file a moved live snapshot uses in a folder with ${record}, moved ${when} the run`, async () => {
+        const t = await seed();
+        const c = chain(t);
+        if (record === 'a retired snapshot without a manifest') stored.delete(`snapshots/${c.older}/manifest.json`);
+        if (record !== 'no record') await insertRetired(t, c.older);
+        await insertLive(t, c.live);
+        const moved = when === 'during' ? moveDuringRun(t) : null;
+        if (when === 'before') await move(t, t.to);
+        await run(t);
+        await run(t);
+        expect(moved?.() ?? true).toBe(true);
+        expect(stored.has(c.used)).toBe(true);
+        expect(left(c.live)).toBe(2);
+      }, 60_000);
+    }
+  }
+
+  runDb('keeps the file when the device moves away before the old organization\'s records are read and back after', async () => {
     const t = await seed();
-    stored = new Map();
-    fakeStorage();
-    const retired = `retired-${t.u}`;
-    const remnant = `remnant-${t.u}`;
-    const live = `live-${t.u}`;
-    putSnapshot(retired, [`snapshots/${retired}/files/used`, `snapshots/${retired}/files/unused`]);
-    putSnapshot(remnant, [`snapshots/${remnant}/files/used`], { manifest: false });
-    putSnapshot(live, [`snapshots/${live}/files/own`, `snapshots/${retired}/files/used`, `snapshots/${remnant}/files/used`]);
-    await insertRetired(t, retired);
-    await insertRetired(t, remnant);
-    await insertLive(t, live);
-    const moved = moveDeviceDuringRun(t);
+    const c = chain(t);
+    await insertRetired(t, c.older);
+    await insertLive(t, c.live);
+    const moved = moveDuringRun(t);
+    let back = false;
+    __backupGcTestHooks.afterFenceRead = async (identity) => {
+      if (back || !moved() || identity.key !== t.identity || identity.orgId !== t.from.orgId) return;
+      back = true;
+      await move(t, t.from);
+    };
     await run(t);
-    expect(moved()).toBeGreaterThan(0);
-    expect(stored.has(`snapshots/${retired}/files/used`)).toBe(true);
-    expect(stored.has(`snapshots/${remnant}/files/used`)).toBe(true);
-    expect(left(live)).toBe(2);
+    expect(back).toBe(true);
+    expect(stored.has(c.used)).toBe(true);
   }, 60_000);
+
+  runDb('keeps the file when the device moves back between the read of live and the read of retired snapshots', async () => {
+    const t = await seed();
+    const c = chain(t);
+    await insertRetired(t, c.older);
+    await insertLive(t, c.live);
+    let finish: (() => Promise<void>) | undefined;
+    __backupGcTestHooks.beforeIdentityState = async (identity) => {
+      if (finish || identity.key !== t.identity || identity.orgId !== t.from.orgId) return;
+      await move(t, t.to);
+      // The live read runs before this commits; the retired read waits for it.
+      finish = await heldTransaction(1500, async (tx) => {
+        await tx`UPDATE devices SET org_id = ${t.from.orgId}, site_id = ${t.from.siteId} WHERE id = ${t.deviceId}`;
+        await tx`LOCK TABLE backup_snapshot_retirements IN ACCESS EXCLUSIVE MODE`;
+      });
+    };
+    await run(t);
+    await finish!();
+    expect(stored.has(c.used)).toBe(true);
+  }, 60_000);
+
+  runDb('does not retire a snapshot under the old organization when its device moved after it was listed as expired', async () => {
+    const t = await seed();
+    const c = chain(t);
+    await insertLive(t, c.older);
+    await insertLive(t, c.live);
+    await withSystemDbAccessContext(() => db.execute(sql`
+      UPDATE backup_snapshots SET
+        expires_at = CASE WHEN snapshot_id = ${c.older} THEN now() - interval '1 day' ELSE now() + interval '30 days' END,
+        timestamp = CASE WHEN snapshot_id = ${c.older} THEN now() - interval '30 days' ELSE now() - interval '20 days' END
+      WHERE device_id = ${t.deviceId}::uuid`));
+    const finish = await heldTransaction(1500, (tx) =>
+      tx`UPDATE devices SET org_id = ${t.to.orgId}, site_id = ${t.to.siteId} WHERE id = ${t.deviceId}`);
+    await cleanupExpiredSnapshots(t.from.orgId);
+    await finish();
+    const retired = await withSystemDbAccessContext(() => db.execute(sql`SELECT 1 FROM backup_snapshot_retirements WHERE snapshot_id = ${c.older}`));
+    expect(retired).toHaveLength(0);
+    await run(t);
+    expect(stored.has(c.used)).toBe(true);
+  }, 60_000);
+
+  for (const record of ['live', 'retired'] as const) {
+    for (const folder of ['files and a manifest', 'only a manifest', 'only files'] as const) {
+      runDb(`keeps a folder with ${folder} that gets a ${record} record after the run read the records`, async () => {
+        const t = await seed();
+        stored = new Map();
+        fakeStorage();
+        const late = `late-${t.u}`;
+        putSnapshot(late, folder === 'only a manifest' ? [] : [`snapshots/${late}/files/1`], { manifest: folder !== 'only files' });
+        const before = left(late);
+        let recorded = false;
+        __backupGcTestHooks.afterFenceRead = async (identity) => {
+          if (recorded || identity.key !== t.identity) return;
+          recorded = true;
+          await (record === 'live' ? insertLive(t, late) : insertRetired(t, late));
+        };
+        await run(t);
+        expect(recorded).toBe(true);
+        expect(left(late)).toBe(before);
+      }, 60_000);
+    }
+  }
 
   runDb('without a move, removes the unused files of a retired snapshot as before', async () => {
     const t = await seed();
-    stored = new Map();
-    fakeStorage();
-    const retired = `retired-${t.u}`;
-    const live = `live-${t.u}`;
-    putSnapshot(retired, [`snapshots/${retired}/files/used`, `snapshots/${retired}/files/unused`]);
-    putSnapshot(live, [`snapshots/${live}/files/own`, `snapshots/${retired}/files/used`]);
-    await insertRetired(t, retired);
-    await insertLive(t, live);
+    const c = chain(t);
+    await insertRetired(t, c.older);
+    await insertLive(t, c.live);
     await run(t);
-    expect([...stored.keys()].sort()).toEqual([
-      `snapshots/${live}/files/own`, `snapshots/${live}/manifest.json`, `snapshots/${retired}/files/used`,
-    ]);
+    expect([...stored.keys()].sort()).toEqual([`snapshots/${c.live}/files/own`, `snapshots/${c.live}/manifest.json`, c.used]);
+  }, 60_000);
+});
+
+describe('storage cleanup on storage that two organizations use', () => {
+  runDb('keeps a folder without a record while another organization has live snapshots there', async () => {
+    const t = await seed();
+    const c = chain(t);
+    await insertLive(t, c.live);
+    await shareStorage(t);
+    // The first run used to remove the manifest, the second the file in use.
+    await run(t);
+    await run(t);
+    expect(stored.has(c.used)).toBe(true);
+    expect(left(c.live)).toBe(2);
+  }, 60_000);
+
+  runDb('keeps a folder without a record while both organizations have live snapshots, and still removes what is accounted for', async () => {
+    const t = await seed();
+    const c = chain(t);
+    await insertRetired(t, c.older);
+    await insertLive(t, c.live);
+    await shareStorage(t);
+    const noRecord = `no-record-${t.u}`;
+    putSnapshot(noRecord, [`snapshots/${noRecord}/files/used-by-second`, `snapshots/${noRecord}/files/unused`]);
+    const second = await insertSecondOrgSnapshot(t, [`snapshots/${noRecord}/files/used-by-second`]);
+    // An upload the server gave up on was never published: nobody uses its files.
+    const givenUp = `snapshot-20261101T000000Z-${t.u.replaceAll('-', '').slice(0, 24)}`;
+    putSnapshot(givenUp, [`snapshots/${givenUp}/files/1`], { manifest: false });
+    await withSystemDbAccessContext(() => db.insert(backupSnapshotIdReservations).values({
+      snapshotId: givenUp, orgId: t.from.orgId, deviceId: t.deviceId, configId: t.configId, storageIdentity: t.identity,
+      source: 'server_minted', state: 'abandoned', updatedAt: OLD,
+    }));
+    await run(t);
+    await run(t);
+    expect(left(noRecord)).toBe(3);
+    expect(left(second)).toBe(2);
+    expect(stored.has(c.used)).toBe(true);
+    expect(stored.has(c.unused)).toBe(false);
+    expect(left(givenUp)).toBe(0);
+  }, 60_000);
+
+  runDb('with an old agent in the organization, keeps files without a manifest or a record, and removes those of its own retired snapshot', async () => {
+    const t = await seed();
+    const c = chain(t);
+    await insertLive(t, c.live);
+    await withSystemDbAccessContext(() => db.execute(sql`UPDATE devices SET backup_version = '0.109.0' WHERE id = ${t.deviceId}::uuid`));
+    const retired = `retired-${t.u}`;
+    const noRecord = `no-record-${t.u}`;
+    putSnapshot(retired, [`snapshots/${retired}/files/1`], { manifest: false });
+    putSnapshot(noRecord, [`snapshots/${noRecord}/files/1`], { manifest: false });
+    await insertRetired(t, retired);
+    await shareStorage(t);
+    await insertSecondOrgSnapshot(t, [`snapshots/${noRecord}/files/1`]);
+    const result = await run(t);
+    expect(result.deferredIdentities).toBeGreaterThan(0);
+    expect(left(noRecord)).toBe(1);
+    expect(left(retired)).toBe(0);
+    expect(left(c.live)).toBe(2);
+  }, 60_000);
+
+  runDb('removes the unused files of a folder without a record when only the sweeping organization has live snapshots there', async () => {
+    const t = await seed();
+    const c = chain(t);
+    await insertLive(t, c.live);
+    await shareStorage(t);
+    await run(t);
+    expect(stored.has(c.unused)).toBe(false);
+    expect(stored.has(c.used)).toBe(true);
   }, 60_000);
 });
