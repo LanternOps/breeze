@@ -126,6 +126,10 @@ export async function connectWebSocket(
         }
         case 'pong':
           break;
+        case 'notice':
+          // The session goes on, e.g. INPUT_OVERFLOW: some input was refused.
+          console.warn('Server notice:', msg.code, msg.message);
+          break;
         case 'error': {
           if (msg.code === 'AGENT_MOVED') {
             reportAgentMoved();

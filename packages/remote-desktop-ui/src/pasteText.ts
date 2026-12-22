@@ -39,6 +39,17 @@ import { textToKeyEvents, type PasteKeyEvent } from './paste';
 export const TYPE_TEXT_CHUNK_UNITS = 2000;
 
 /**
+ * Time between two synthesised keys when there is no control channel, i.e. on
+ * the WebSocket transport (#15000).
+ *
+ * The API passes 60 events a second on to the agent and holds the rest in a
+ * bounded line. Staying under that keeps the line empty, so a long paste is
+ * never cut off at its bound, the progress shows what was really passed on,
+ * and Cancel stops the typing instead of only the sending.
+ */
+export const WEBSOCKET_KEY_INTERVAL_MS = 20;
+
+/**
  * Turn the agent's `type_text_result` failure report into something an MSP
  * technician can act on.
  *
@@ -77,6 +88,9 @@ export interface PasteTextDeps {
   yieldToUi: () => Promise<void>;
   /** Override for the chunk size; tests only. */
   chunkUnits?: number;
+  /** Clock and wait of the WebSocket pacing; tests only. */
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
 }
 
 /**
@@ -119,6 +133,8 @@ export async function sendPasteText(deps: PasteTextDeps): Promise<void> {
     isCancelled,
     yieldToUi,
     chunkUnits = TYPE_TEXT_CHUNK_UNITS,
+    now = () => performance.now(),
+    sleep = (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
   } = deps;
 
   if (!text) return;
@@ -139,6 +155,8 @@ export async function sendPasteText(deps: PasteTextDeps): Promise<void> {
     return;
   }
 
+  const paced = sendControl === null;
+  const startedAt = now();
   const events = textToKeyEvents(text);
   onProgress({ current: 0, total: events.length });
   try {
@@ -146,7 +164,12 @@ export async function sendPasteText(deps: PasteTextDeps): Promise<void> {
       if (isCancelled()) break;
       sendInput(events[i]);
 
-      if (i % 20 === 0) {
+      if (paced) {
+        onProgress({ current: i + 1, total: events.length });
+        // Due times count from the start, so a late timer does not add up.
+        const wait = startedAt + (i + 1) * WEBSOCKET_KEY_INTERVAL_MS - now();
+        if (i + 1 < events.length && wait > 0) await sleep(wait);
+      } else if (i % 20 === 0) {
         onProgress({ current: i + 1, total: events.length });
         // Yield every 20 chars so the UI stays responsive.
         await yieldToUi();

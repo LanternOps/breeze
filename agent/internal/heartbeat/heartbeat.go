@@ -8667,6 +8667,13 @@ func (h *Heartbeat) executeCommandViaPoolReportingDelivery(cmd Command) (tools.C
 		return h.runTrackedCommand(cmd), fateRan
 	}
 
+	// #15000: neither do the commands of a desktop's input or a tunnel's bytes,
+	// nor those that end one. The websocket client runs each such stream in a
+	// bounded lane of its own (websocket/stream_lanes.go).
+	if isStreamLaneCommand(cmd.Type) {
+		return h.runStreamLaneCommand(cmd), fateRan
+	}
+
 	// Before the pool: a verification's wait in its lane comes out of its
 	// budget (#11813).
 	cmd = h.stampVerificationReceipt(cmd)
@@ -8912,6 +8919,34 @@ func isLifecycleCommand(cmdType string) bool {
 		return true
 	}
 	return false
+}
+
+// isStreamLaneCommand reports whether a command belongs to a stream that has a
+// lane in the websocket client, or ends one. On the pool, which can be a single
+// worker, a stuck stream would hold up terminals and other streams, and a stop
+// would queue behind what it must stop.
+func isStreamLaneCommand(cmdType string) bool {
+	switch cmdType {
+	case tools.CmdDesktopInput, tools.CmdDesktopStreamStop, tools.CmdStopDesktop,
+		tools.CmdTunnelData, tools.CmdTunnelClose:
+		return true
+	}
+	return false
+}
+
+// runStreamLaneCommand runs cmd on the caller's goroutine, with the pool path's
+// log line for a handler that may be wedged.
+func (h *Heartbeat) runStreamLaneCommand(cmd Command) tools.CommandResult {
+	warnAfter := h.commandWarnAfterFor(cmd)
+	watchdog := time.AfterFunc(warnAfter, func() {
+		log.Warn("command still in flight after watchdog interval — handler may be wedged and retaining its payload",
+			logging.KeyCommandID, cmd.ID,
+			"type", cmd.Type,
+			"warnAfter", warnAfter.String(),
+		)
+	})
+	defer watchdog.Stop()
+	return h.runTrackedCommand(cmd)
 }
 
 // isWSDirectOnlyCommand reports whether a command type is ONLY ever

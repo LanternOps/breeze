@@ -218,3 +218,48 @@ describe('sendPasteText — empty input', () => {
     expect(yieldToUi).not.toHaveBeenCalled();
   });
 });
+
+// #15000: with no control channel the events go through the API, which passes a
+// limited number a second on. "Done" must mean that they were passed on.
+describe('sendPasteText over the WebSocket', () => {
+  function pacedDeps(text: string, cancelAfter = Infinity) {
+    let clock = 0;
+    const sentAt: number[] = [];
+    const progress: (number | null)[] = [];
+    const deps: PasteTextDeps = {
+      text,
+      supportsTypeText: false,
+      sendControl: null,
+      sendInput: () => { sentAt.push(clock); },
+      onProgress: (p) => { progress.push(p ? p.current : null); },
+      isCancelled: () => sentAt.length >= cancelAfter,
+      yieldToUi: async () => {},
+      now: () => clock,
+      sleep: async (ms) => { clock += ms; },
+    };
+    return { deps, sentAt, progress };
+  }
+
+  it('sends no faster than the API forwards, each event in a millisecond of its own', async () => {
+    const { deps, sentAt, progress } = pacedDeps('x'.repeat(200));
+    await sendPasteText(deps);
+    expect(sentAt).toHaveLength(200);
+    expect(new Set(sentAt).size).toBe(200);
+    for (let i = 60; i < 200; i++) {
+      expect(sentAt[i]! - sentAt[i - 60]!).toBeGreaterThanOrEqual(1000);
+    }
+    expect(progress.slice(-2)).toEqual([200, null]);
+  });
+
+  it('stops where the operator cancels', async () => {
+    const { deps, sentAt } = pacedDeps('x'.repeat(200), 30);
+    await sendPasteText(deps);
+    expect(sentAt).toHaveLength(30);
+  });
+
+  it('does not slow down key synthesis over a data channel', async () => {
+    const { deps, sentAt } = pacedDeps('x'.repeat(200));
+    await sendPasteText({ ...deps, sendControl: () => {} });
+    expect(new Set(sentAt)).toEqual(new Set([0]));
+  });
+});

@@ -293,6 +293,22 @@ describe('connectWebSocket — established session (post-open behaviour preserve
     expect(deps.onError).toHaveBeenCalledWith('agent gone');
     expect(ws.closeCalls).toBeGreaterThan(0);
   });
+
+  it('keeps the session open on a server notice', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const deps = makeDeps();
+    const pending = connectWebSocket(auth, deps);
+    await vi.advanceTimersByTimeAsync(0);
+    const ws = latestSocket();
+    ws.fireOpen();
+    await pending;
+
+    ws.fireMessage(JSON.stringify({ type: 'notice', code: 'INPUT_OVERFLOW', message: 'too fast' }));
+    expect(warn).toHaveBeenCalledWith('Server notice:', 'INPUT_OVERFLOW', 'too fast');
+    expect(deps.onError).not.toHaveBeenCalled();
+    expect(ws.closeCalls).toBe(0);
+    warn.mockRestore();
+  });
 });
 
 describe('connectWebSocket — slot url', () => {
