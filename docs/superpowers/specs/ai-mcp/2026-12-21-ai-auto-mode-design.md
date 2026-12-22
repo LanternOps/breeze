@@ -117,7 +117,7 @@ The verdict takes a moment, and things change. Just before execution the server 
 
 - A cleared action shows one line: "Ran without asking: you asked for it, and it can be undone", with **Undo**.
 - A card says why it is there: "Asking because this changes a policy".
-- **Pause** stops automatic clearing in the conversation.
+- **Pause** stops automatic clearing in the conversation. Wave 1 stores it on the server. The web chat needs a Pause and a Resume control that a person can reach before wave 2 may clear anything.
 - Rejecting a card turns Auto off for the rest of that turn.
 
 ### 3.8 Setting

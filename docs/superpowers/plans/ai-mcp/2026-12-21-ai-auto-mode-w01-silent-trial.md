@@ -68,7 +68,7 @@ export function reviewAction(input: ActionReviewInput, ctx: {
 1. **Off by default.** `BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS` lists partner ids. Empty means the job does nothing: no read, no model call.
 2. **The verdict never sees the decision,** and the decision never sees the verdict. Nothing shows a verdict to a technician.
 3. **Stored text is little and leaves with the conversation:** a reason of at most 300 characters. It goes when the session is deleted and when transcript retention empties the session.
-4. **Costs are the platform's,** recorded as such, capped per day.
+4. **Costs count toward the conversation's organization AI budget,** capped per day. The plan first said the platform would pay, but Breeze has no platform-paid path for a customer's conversation. While only our own tenant is listed, no customer pays. Settle who pays before listing anyone else.
 5. **Every action is reviewed, eligible or not,** so the trial also shows which actions are worth an entry.
 
 ## What the report answers
