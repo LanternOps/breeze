@@ -874,7 +874,13 @@
       "obtainTicket": "Falha ao obter o tíquete do túnel VNC"
     },
     "sessionTitle": "Sessão VNC",
-    "ended": {}
+    "ended": {
+      "password": "O dispositivo recusou a senha",
+      "refused": "O dispositivo recusou a conexão",
+      "lost": "A conexão com o dispositivo foi perdida",
+      "passwordHint": "Tentar novamente abre uma nova sessão, na qual você pode digitar a senha de novo.",
+      "hint": "Tentar novamente abre uma nova sessão."
+    }
   },
   "quickSupport": {
     "title": "Suporte rápido",

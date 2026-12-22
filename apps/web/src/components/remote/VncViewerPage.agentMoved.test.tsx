@@ -69,7 +69,7 @@ class MockRfb {
 }
 
 vi.mock('@/lib/novnc', () => ({ RFB: MockRfb }));
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const TUNNEL_ID = 'tunnel-old';
@@ -387,13 +387,14 @@ describe('VncViewerPage: the agent moved (close 4043)', () => {
   });
 });
 
-describe('VncViewerPage: every other ending is unchanged and sends nothing new', () => {
-  it.each([1006, 1000, 1011, 4001, 4002])('close %i after the session opened releases the tunnel and leaves', async (code) => {
+describe('VncViewerPage: every other ending opens nothing by itself', () => {
+  it.each([1006, 1000, 1011, 4001, 4002])('close %i after the session opened releases the tunnel, stays and says so', async (code) => {
     const { channel } = await mountOpened();
     await closeWith(channel, code);
     await advance(0);
     expect(calls('DELETE', `/tunnels/${TUNNEL_ID}`)).toHaveLength(1);
-    expect(hrefs).toEqual(['/remote']);
+    expect(hrefs).toEqual([]);
+    expect(screen.getByTestId('vnc-session-ended')).toBeInTheDocument();
     await advance(120_000);
     expect(calls('GET', `/tunnels/${TUNNEL_ID}`)).toHaveLength(0);
     expect(calls('POST', '/tunnels')).toHaveLength(0);

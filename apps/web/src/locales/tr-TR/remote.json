@@ -874,7 +874,13 @@
       "obtainTicket": "VNC tünel bileti alınamadı"
     },
     "sessionTitle": "Oturum Başlığı",
-    "ended": {}
+    "ended": {
+      "password": "Cihaz parolayı reddetti",
+      "refused": "Cihaz bağlantıyı reddetti",
+      "lost": "Cihazla bağlantı koptu",
+      "passwordHint": "Yeniden denemek, parolayı tekrar yazabileceğiniz yeni bir oturum açar.",
+      "hint": "Yeniden denemek yeni bir oturum açar."
+    }
   },
   "quickSupport": {
     "title": "Hızlı Destek",

@@ -874,7 +874,13 @@
       "obtainTicket": "VNC-Tunnel-Ticket konnte nicht abgerufen werden"
     },
     "sessionTitle": "Sitzungstitel",
-    "ended": {}
+    "ended": {
+      "password": "Das Gerät hat das Kennwort abgelehnt",
+      "refused": "Das Gerät hat die Verbindung abgelehnt",
+      "lost": "Die Verbindung zum Gerät ist abgebrochen",
+      "passwordHint": "„Erneut versuchen“ öffnet eine neue Sitzung, in der Sie das Kennwort erneut eingeben können.",
+      "hint": "„Erneut versuchen“ öffnet eine neue Sitzung."
+    }
   },
   "quickSupport": {
     "title": "Schnellsupport",

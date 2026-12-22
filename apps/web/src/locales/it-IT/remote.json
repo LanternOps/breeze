@@ -874,7 +874,13 @@
       "obtainTicket": "Impossibile ottenere il ticket del tunnel VNC"
     },
     "sessionTitle": "Titolo sessione",
-    "ended": {}
+    "ended": {
+      "password": "Il dispositivo ha rifiutato la password",
+      "refused": "Il dispositivo ha rifiutato la connessione",
+      "lost": "La connessione al dispositivo è stata persa",
+      "passwordHint": "Riprovando si apre una nuova sessione, in cui è possibile digitare di nuovo la password.",
+      "hint": "Riprovando si apre una nuova sessione."
+    }
   },
   "quickSupport": {
     "title": "Supporto rapido",

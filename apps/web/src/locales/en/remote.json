@@ -874,7 +874,13 @@
       "obtainTicket": "Failed to obtain VNC tunnel ticket"
     },
     "sessionTitle": "Session Title",
-    "ended": {}
+    "ended": {
+      "password": "The device refused the password",
+      "refused": "The device refused the connection",
+      "lost": "The connection to the device was lost",
+      "passwordHint": "Retry opens a new session, where you can type the password again.",
+      "hint": "Retry opens a new session."
+    }
   },
   "quickSupport": {
     "title": "Quick Support",
