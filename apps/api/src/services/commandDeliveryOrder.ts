@@ -4,9 +4,11 @@
  *
  * An agent keeps the last restart schedule or setting it receives, so an older
  * command must not arrive after a newer one. Each write takes a turn. A command
- * that was not written is given back to the heartbeat and arrives later, so those
- * waiting behind it are given back with it, and none is written for a moment
- * after: the heartbeat then hands them over in the order they were created.
+ * that was not written arrives later, usually with a heartbeat, so those waiting
+ * behind it are given back to the heartbeat, and nothing newer is written for a
+ * moment after: the heartbeat hands them over in the order they were created. The
+ * command that began this may itself be tried again meanwhile (`executeCommand`
+ * does while an agent reconnects): all the others come after it.
  *
  * Kept per agent, not per connection: the agent's next socket may take the newer
  * command while the older one still waits on the socket it replaced (#14978). An
@@ -18,8 +20,8 @@
 
 /**
  * How long after a command was given back no other that needs a record is
- * written. It returns to `pending` in this time, where a newer one sees it and
- * waits behind it (`hasOlderPendingCommand`).
+ * written. It returns to `pending` in this time, where `dispatchDeviceCommand`
+ * sees it and keeps a newer one behind it (`hasOlderPendingCommand`).
  */
 export const GIVEN_BACK_HOLD_MS = 2_000;
 
@@ -36,33 +38,37 @@ export const NOT_RECORDED = {
 
 /** The agent's newest turn: whether its command was given back. */
 const turns = new Map<string, Promise<boolean>>();
-/** The agents nothing is written to for a moment, each with the timer that ends it. */
-const holds = new Map<string, ReturnType<typeof setTimeout>>();
+/** The agents nothing is written to for a moment, but the command that began it, and the timer that ends it. */
+const holds = new Map<string, { first: string; timer: ReturnType<typeof setTimeout> }>();
 
 export interface DeliveryTurn {
   /** Ends with the turn before this one: whether its command was given back. */
   readonly ahead: Promise<boolean> | undefined;
-  /** The command, or one before it, arrives with a heartbeat: those behind it must too. */
+  /** The command, or one before it, was not written: those behind it must not be either. */
   giveBack(): void;
 }
 
-export function deliveriesHeld(agentId: string): boolean {
-  return holds.has(agentId);
+/** Whether the command must not be written now, because one before it was not. */
+export function deliveryHeld(agentId: string, commandId: string): boolean {
+  const held = holds.get(agentId);
+  return held !== undefined && held.first !== commandId;
 }
 
-function hold(agentId: string): void {
-  clearTimeout(holds.get(agentId));
+/** While a hold lasts, its first command stays the first: the later ones were given back because of it. */
+function hold(agentId: string, commandId: string): void {
+  const held = holds.get(agentId);
+  clearTimeout(held?.timer);
   const timer = setTimeout(() => { holds.delete(agentId); }, GIVEN_BACK_HOLD_MS);
   timer.unref();
-  holds.set(agentId, timer);
+  holds.set(agentId, { first: held?.first ?? commandId, timer });
 }
 
 /** Runs `write` at once, as the agent's newest turn. `write` waits for `ahead` itself. */
-export function inDeliveryTurn<T>(agentId: string, write: (turn: DeliveryTurn) => Promise<T>): Promise<T> {
+export function inDeliveryTurn<T>(agentId: string, commandId: string, write: (turn: DeliveryTurn) => Promise<T>): Promise<T> {
   let givenBack = false;
   const written = write({
     ahead: turns.get(agentId),
-    giveBack: () => { givenBack = true; hold(agentId); },
+    giveBack: () => { givenBack = true; hold(agentId, commandId); },
   });
   const turn = written.then(() => givenBack, () => givenBack);
   turns.set(agentId, turn);

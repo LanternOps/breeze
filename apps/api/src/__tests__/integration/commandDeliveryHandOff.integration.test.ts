@@ -224,6 +224,21 @@ describe('the socket write', () => {
     expect(frames).toEqual([]);
   });
 
+  it('one whose socket was replaced can be tried again at once on the new socket; one that waited behind it cannot', async () => {
+    openSocket({ connectionToken: 'token-0' });
+    const { release, waiting } = holdRecords();
+    const [first, second] = [command(), command()];
+    const pending = [first, second].map((cmd) => agentWs.writeCommandToLocalSocket(agentId, cmd, CLAIM));
+    await waiting;
+    openSocket();
+    release();
+    expect(await Promise.all(pending)).toEqual(['not_connected', 'not_recorded']);
+    expect(await agentWs.writeCommandToLocalSocket(agentId, second, CLAIM)).toBe('not_recorded');
+    expect(await agentWs.writeCommandToLocalSocket(agentId, first, CLAIM)).toBe('written');
+    expect(await agentWs.writeCommandToLocalSocket(agentId, second, CLAIM)).toBe('not_recorded');
+    expect(frames.map((frame) => JSON.parse(frame).id)).toEqual([first.id]);
+  });
+
   it('a caller that gave up while the record was written gets no frame', async () => {
     openSocket();
     let wanted = true;
@@ -414,10 +429,9 @@ describe('the paths to the socket write', () => {
     expect(frames).toHaveLength(1);
     expect(await getTestRedis().exists(`agent-relay-claim:${agentId}:${refused.id}`)).toBe(0);
     vi.mocked(getRedis()!.eval).mockRestore();
-    // Nothing is written for a moment after a failed record, on a new connection neither. Then the same command can go.
-    openSocket();
-    expect(await relay(refused)).toMatchObject({ status: 'infrastructure_error' });
-    await vi.waitFor(async () => expect(await relay(refused)).toMatchObject({ status: 'sent' }), { timeout: 5_000, interval: 250 });
+    // For a moment nothing else goes out before it. It can go itself.
+    expect(await relay(command())).toMatchObject({ status: 'infrastructure_error' });
+    expect(await relay(refused)).toMatchObject({ status: 'sent' });
     expect(frames.map((frame) => JSON.parse(frame).id)).toEqual([sent.id, refused.id]);
   });
 
@@ -577,6 +591,20 @@ describe('whether a claim\'s deliveries are recorded is settled once, when it is
     await dispatchCommandToAgent(agentId, command({ id: claimed.id }), { recordUnder: claimed.recordUnder });
     expect(await readCommandDeliveries(claimed.id)).toHaveLength(1);
   });
+});
+
+it('executeCommand, which waits for the answer, tries again when the agent reconnected while the record was written', async () => {
+  const t = await seed([]);
+  await getTestDb().update(devices).set({ status: 'online' }).where(eq(devices.id, t.deviceId));
+  agentId = t.agentId;
+  openSocket({ orgId: t.orgId, connectionToken: 'token-0' });
+  const { release, waiting } = holdRecords();
+  const answered = withSystemDbAccessContext(() => executeCommand(t.deviceId, 'list_services', {}, { timeoutMs: 1 }));
+  await waiting;
+  openSocket({ orgId: t.orgId });
+  release();
+  await answered;
+  expect(frames.map((frame) => JSON.parse(frame).type)).toEqual(['list_services']);
 });
 
 describe('a push names the claim it goes out under', () => {

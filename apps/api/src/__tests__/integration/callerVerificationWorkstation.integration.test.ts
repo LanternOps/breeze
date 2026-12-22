@@ -510,6 +510,21 @@ describe('giving up on a prompt that cannot be delivered', () => {
     expect((await loaded(t.id)).row).toMatchObject({ status: 'undeliverable', reason: 'helper_outdated' });
   });
 
+  it('leaves one whose command has ended by itself to reconciliation, which has the real reason', async () => {
+    const f = await fixture();
+    const t = await begin(f);
+    vi.spyOn(callerVerificationPorts, 'deliver').mockRejectedValue(new Error('relay down'));
+    await publishCallerVerificationEffects();
+    await publishCallerVerificationEffects();
+    await sys(() => db.update(deviceCommands).set({
+      status: 'completed', result: { status: 'completed', stdout: JSON.stringify({ delivered: false, error: 'no_session_for_user' }) },
+    }).where(eq(deviceCommands.id, t.command!.id)));
+    await publishCallerVerificationEffects();
+    expect((await loaded(t.id)).row.status).toBe('pending');
+    await reconcileCallerVerifications();
+    expect((await loaded(t.id)).row).toMatchObject({ status: 'undeliverable', reason: 'no_session_for_user' });
+  });
+
   it('does not give up when a heartbeat has just taken the command: its answer still counts', async () => {
     const f = await fixture();
     const t = await begin(f);

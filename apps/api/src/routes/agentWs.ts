@@ -208,7 +208,7 @@ import {
   recordCommandDeliveries,
   trackAgentSessionConnection,
 } from '../services/commandDeliveryRecord';
-import { deliveriesHeld, inDeliveryTurn } from '../services/commandDeliveryOrder';
+import { deliveryHeld, inDeliveryTurn } from '../services/commandDeliveryOrder';
 import { commandReconcileEnabledForOrg } from '../services/commandReconcileRollout';
 import { AgentReconcile, isReconcileFrame } from './agentWsReconcile';
 import { agentOnlineWriteSettled, agentReconnectedHere } from '../services/agentReconnectGrace';
@@ -6121,14 +6121,14 @@ const CONFIRM_WAIT_MS = 2_000;
 /**
  * Record the delivery, then write, in the order the writes to this agent began
  * (services/commandDeliveryOrder.ts): each waits until the one before it was
- * written or given up. A command is given back to the heartbeat when Redis does
- * not take its record in time (counted and logged there), or when its deadline
- * passed or its connection ended in that wait. Those already waiting behind it
- * are given back with it, also when they were to go out on the socket that took
- * its place: it arrives with a heartbeat later, so a newer one written now would
- * reach the agent before it.
+ * written or given up. A command is given up when Redis does not take its record
+ * in time (counted and logged there), or when its deadline passed or its
+ * connection ended in that wait. It arrives later, with a heartbeat as a rule, so
+ * those already waiting behind it go to the heartbeat, also when they were to go
+ * out on the socket that took its place: written now, they would reach the agent
+ * before it.
  *
- * A re-send (`only`) is never given back: its row stays `sent` whatever becomes
+ * A re-send (`only`) gives nothing back: its row stays `sent` whatever becomes
  * of it. So it holds up nothing. Nor does a command that was given back hold it
  * up: that one was queued after it, and the agent has already disowned the
  * re-sent command, so there is no second chance for it.
@@ -6140,7 +6140,7 @@ function recordThenWrite(
   claimedAt: Date,
   { stillWanted, only }: LocalWriteOptions,
 ): Promise<LocalCommandWrite> {
-  if (!only && deliveriesHeld(agentId)) {
+  if (!only && deliveryHeld(agentId, command.id)) {
     countWithheldDelivery();
     return Promise.resolve('not_recorded');
   }
@@ -6149,7 +6149,7 @@ function recordThenWrite(
     if (conn.superseded) return 'superseded';
     return activeConnections.get(agentId) !== conn || !isSocketOpen(conn) ? 'not_connected' : null;
   };
-  return inDeliveryTurn(agentId, async ({ ahead, giveBack }): Promise<LocalCommandWrite> => {
+  return inDeliveryTurn(agentId, command.id, async ({ ahead, giveBack }): Promise<LocalCommandWrite> => {
     const recorded = await recordSocketDelivery(agentId, conn, command, claimedAt);
     const behindGivenBack = (await ahead) === true;
     if (only) {

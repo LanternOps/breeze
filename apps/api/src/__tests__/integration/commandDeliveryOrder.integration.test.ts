@@ -79,24 +79,23 @@ async function heartbeat(): Promise<void> {
   received.push(...claimed.map(({ payload }) => (payload as { n: string }).n));
 }
 
-/** The first record to be written waits for `go`. */
-function holdFirstRecord(): { reached: Promise<void>; go: () => void } {
+/** The first record to be written waits for `go`. `begun`: how many writes have asked for theirs. */
+function holdFirstRecord(): { reached: Promise<void>; go: () => void; begun: () => number } {
   const client = getRedis()!;
   const evalScript = client.eval.bind(client) as (...args: unknown[]) => Promise<unknown>;
   let go!: () => void;
   let reach!: () => void;
   const gate = new Promise<void>((resolve) => { go = resolve; });
   const reached = new Promise<void>((resolve) => { reach = resolve; });
-  let first = true;
+  let records = 0;
   vi.spyOn(client, 'eval').mockImplementation((async (...args: unknown[]) => {
-    if (first && args.some((arg) => typeof arg === 'string' && arg.startsWith('cmd-reconcile:delivery:'))) {
-      first = false;
+    if (args.some((arg) => typeof arg === 'string' && arg.startsWith('cmd-reconcile:delivery:')) && ++records === 1) {
       reach();
       await gate;
     }
     return evalScript(...args);
   }) as never);
-  return { reached, go };
+  return { reached, go, begun: () => records };
 }
 
 /** Queued and claimed; `write` sends it on the socket, and gives the claim back when nothing was sent, as a relay does. */
@@ -192,7 +191,7 @@ describe('two restart schedules when the socket is replaced while the older one 
     await record.reached;
     connect('token-2');
     const newer = scheduleRestart('newer');
-    await sleep(100); // it has reached the new socket
+    await vi.waitFor(() => expect(record.begun()).toBe(2), { interval: 1 }); // it has reached the new socket
     record.go();
     expect(await Promise.all([older, newer])).toEqual(['queued_live', 'queued_live']);
     await heartbeat();
@@ -242,6 +241,9 @@ describe('a setting queued while the agent was away, and a newer one sent after 
 
   it('one of another type, or of another device, holds nothing back', async () => {
     await queueWhileAway('apply_browser_policy');
+    const [self] = await getTestDb().select().from(devices).where(eq(devices.id, deviceId));
+    const other = await insertDevice(self!.orgId, self!.siteId);
+    await getTestDb().insert(deviceCommands).values({ deviceId: other.id, type: 'set_auto_update', payload: {}, status: 'pending', createdAt: new Date(Date.now() - 60_000) });
     expect((await send('set_auto_update', 'newer')).delivery).toBe('delivered');
     expect((await send('refresh_inventory', 'also')).delivery).toBe('delivered');
     expect(received).toEqual(['newer', 'also']);
