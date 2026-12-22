@@ -168,6 +168,8 @@ export default function RolesPage() {
 
   const handleCreateRole = () => {
     openSeq.current++;
+    // Also drops what a slow Edit or Clone is still reading.
+    clearInherited();
     setSelectedRole(null);
     setModalMode('create');
   };

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
@@ -14,21 +14,27 @@ interface Preview {
   organizations: { orgId: string; name: string; count: number }[];
 }
 
+/** What a request counts or deletes. "All" is only ever what it says, never an organization that is missing. */
+export type DeleteExpiredTarget = { scope: 'organization'; orgId: string } | { scope: 'all' };
+
 /**
  * The request for one scope. "All" must opt out of the selected organization
  * that `fetchWithAuth` otherwise adds to every address.
  */
 export function deleteExpiredRequest(
   method: 'GET' | 'POST',
-  target: { orgId: string | null; expiredBefore?: string },
+  target: DeleteExpiredTarget & { expiredBefore?: string },
 ): Promise<Response> {
   const params = new URLSearchParams();
-  if (target.orgId) params.set('orgId', target.orgId);
+  if (target.scope === 'organization') {
+    if (!target.orgId) throw new Error('No organization to delete expired keys of');
+    params.set('orgId', target.orgId);
+  }
   if (target.expiredBefore) params.set('expiredBefore', target.expiredBefore);
   const query = params.toString();
   return fetchWithAuth(`/enrollment-keys/purge-expired${query ? `?${query}` : ''}`, {
     method,
-    ...(target.orgId ? {} : { skipOrgIdInjection: true }),
+    ...(target.scope === 'all' ? { skipOrgIdInjection: true } : {}),
     ...(method === 'POST' ? { body: JSON.stringify({}) } : {}),
   });
 }
@@ -36,7 +42,7 @@ export function deleteExpiredRequest(
 interface Props {
   onClose: () => void;
   /** Deletes what the dialog named: that scope, up to the moment it counted at. */
-  onConfirm: (target: { orgId: string | null; expiredBefore: string }) => void;
+  onConfirm: (target: DeleteExpiredTarget & { expiredBefore: string }) => void;
   /** The organization in view, or null while all of them are. */
   organization: { id: string; name: string } | null;
   /** Whether the caller reaches more than one organization. */
@@ -48,9 +54,14 @@ interface Props {
 export default function DeleteExpiredKeysDialog({ onClose, onConfirm, organization, canChooseAll, isLoading }: Props) {
   const { t } = useTranslation('settings');
   const [scope, setScope] = useState<DeleteExpiredScope | null>(organization ? 'organization' : null);
-  const [read, setRead] = useState<{ scope: DeleteExpiredScope; preview: Preview | null } | null>(null);
+  const [read, setRead] = useState<{ target: DeleteExpiredTarget | null; preview: Preview | null } | null>(null);
   const latest = useRef(0);
-  const orgId = scope === 'organization' ? (organization?.id ?? null) : null;
+  const orgId = organization?.id;
+  // Null: the scope is one organization and there is none. Drawn as an error.
+  const target = useMemo<DeleteExpiredTarget | null>(() => {
+    if (scope === 'all') return { scope };
+    return scope === 'organization' && orgId ? { scope, orgId } : null;
+  }, [scope, orgId]);
 
   const load = useCallback(async () => {
     if (!scope) return;
@@ -58,21 +69,21 @@ export default function DeleteExpiredKeysDialog({ onClose, onConfirm, organizati
     setRead(null);
     let preview: Preview | null = null;
     try {
-      const response = await deleteExpiredRequest('GET', { orgId });
-      const body = response.ok ? await response.json() : null;
+      const response = target ? await deleteExpiredRequest('GET', target) : null;
+      const body = response?.ok ? await response.json() : null;
       if (body && typeof body.total === 'number' && Array.isArray(body.organizations)) preview = body;
     } catch {
       // Drawn below as a failed read.
     }
-    if (latest.current === mine) setRead({ scope, preview });
-  }, [scope, orgId]);
+    if (latest.current === mine) setRead({ target, preview });
+  }, [scope, target]);
 
   useEffect(() => {
     void load();
     return () => { latest.current += 1; };
   }, [load]);
 
-  const current = read && read.scope === scope ? read : null;
+  const current = read && read.target === target ? read : null;
   const preview = current?.preview ?? null;
 
   return (
@@ -80,7 +91,7 @@ export default function DeleteExpiredKeysDialog({ onClose, onConfirm, organizati
       open
       onClose={onClose}
       onConfirm={() => {
-        if (preview) onConfirm({ orgId, expiredBefore: preview.expiredBefore });
+        if (preview && target) onConfirm({ ...target, expiredBefore: preview.expiredBefore });
       }}
       title={t('enrollmentKeys.deleteExpiredTitle')}
       message={t('enrollmentKeys.deleteExpiredKept')}

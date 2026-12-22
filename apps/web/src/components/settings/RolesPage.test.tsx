@@ -419,4 +419,22 @@ describe('RolesPage: inherited permissions that were not read', () => {
     await waitFor(() => expect(screen.queryByTestId('role-inherited-load-error')).toBeNull());
     expect(document.querySelector('td input[type="checkbox"]')).not.toBeNull();
   });
+
+  it.each(['edit', 'clone'])('Create during a slow %s starts empty, and the late answer changes nothing', async (action) => {
+    let arrive!: (r: Response) => void;
+    answer = () => new Promise((resolve) => { arrive = resolve; });
+    render(<RolesPage />);
+    await screen.findByText('Child');
+    const buttons = screen.getAllByRole('button', { name: new RegExp(action, 'i') });
+    fireEvent.click(buttons[buttons.length - 1]!);
+    await waitFor(() => expect(arrive).toBeDefined());
+    fireEvent.click(screen.getAllByRole('button', { name: 'Create Role' })[0]!);
+    await screen.findByLabelText('Inherit From (Parent Role)');
+    await waitFor(() => expect(document.querySelector('td input[type="checkbox"]')).not.toBeNull());
+
+    arrive(json({ permissions: [{ resource: 'devices', action: 'read', inherited: true }] }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(document.querySelector('[title="Inherited"]')).toBeNull();
+    expect(document.querySelector('td input[type="checkbox"]')).not.toBeNull();
+  });
 });

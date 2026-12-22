@@ -16,7 +16,7 @@ import {
   PRODUCT_DEFAULT_ENROLLMENT_TTL_MINUTES,
 } from '@breeze/shared';
 import { useStableT } from '@/lib/i18n/useStableT';
-import DeleteExpiredKeysDialog, { deleteExpiredRequest } from './DeleteExpiredKeysDialog';
+import DeleteExpiredKeysDialog, { deleteExpiredRequest, type DeleteExpiredTarget } from './DeleteExpiredKeysDialog';
 import InstallerDownloadDialog, {
   type InstallerDownloadTarget,
   type InstallerPlatform,
@@ -475,7 +475,7 @@ export default function EnrollmentKeyManager() {
     }
   };
 
-  const handleConfirmPurgeExpired = async (target: { orgId: string | null; expiredBefore: string }) => {
+  const handleConfirmPurgeExpired = async (target: DeleteExpiredTarget & { expiredBefore: string }) => {
     setPurgeConfirmOpen(false);
     setSubmitting(true);
     try {
