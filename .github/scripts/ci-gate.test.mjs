@@ -51,6 +51,15 @@ test('temp folders: it is gone as soon as that test has ended', () => {
   assert.equal(existsSync(earlierTemp), false);
 });
 
+test('temp folders: remove empties the reused one for its next user', () => {
+  const io = reusableTemp();
+  const dir = io.temp();
+  writeFileSync(join(dir, 'left.json'), '{}');
+  io.remove(dir);
+  assert.equal(io.temp(), dir);
+  assert.deepEqual(readdirSync(dir), []);
+});
+
 // A real repository: base and head commits, head checked out in the working tree.
 function repo(baseFiles, headFiles) {
   const cwd = tempDir();
