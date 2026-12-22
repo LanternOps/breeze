@@ -27,6 +27,7 @@ type seriesServer struct {
 	defaultState              bool
 	autoEnabled               bool
 	overlap                   bool // selected folders overlap, so names repeat
+	behindLink                bool // a selected item lies behind a link, which ordinary backups hold too
 	extraRoots                []string
 	excludes                  []string
 	store                     *mockProvider

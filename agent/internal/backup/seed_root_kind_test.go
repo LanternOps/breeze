@@ -51,7 +51,9 @@ func (s *seriesServer) pendingPart(t *testing.T, name string) (*BackupJob, *Snap
 	if part == nil || part.CoverageKind != checkpointKind {
 		t.Fatalf("part %s: %+v", name, j.SeedResult)
 	}
-	assertRestorable(t, part)
+	if !s.behindLink {
+		assertRestorable(t, part)
+	}
 	return j, part
 }
 
@@ -555,6 +557,65 @@ func TestSeedRootFileBelowReplacedFolder(t *testing.T) {
 			t.Errorf("excluded=%t: errors %d files %q", excluded, j.ErrorCount, autoNames(closed))
 		}
 	}
+}
+
+// The folder of a selected file becomes a file. The old copy stays unless
+// the walk of another selected folder takes that file.
+func TestSeedRootFileBelowFileNotTaken(t *testing.T) {
+	eachSeries(t, func(t *testing.T, auto bool) {
+		for _, mode := range []string{"taken", "behind a link", "behind a selected link", "excluded there", "left out for a folder"} {
+			t.Run(mode, func(t *testing.T) {
+				s := kindSeries(t, "", auto, true)
+				volume := t.TempDir()
+				folder := filepath.Join(volume, "sub", "deep", "outer")
+				newFolder(t, folder, "selected", "data")
+				outer, others := folder, []string{volume}
+				switch mode {
+				case "behind a link":
+					// The other folder holds the link, but nothing behind it.
+					link := filepath.Join(s.root, "link")
+					linkKind(t, volume, link)
+					outer, others = filepath.Join(link, "sub", "deep", "outer"), nil
+				case "behind a selected link":
+					link := filepath.Join(t.TempDir(), "link")
+					linkKind(t, volume, link)
+					outer, others = filepath.Join(link, "sub", "deep", "outer"), []string{link}
+				case "excluded there":
+					// Only the folder whose walk stops at the link lacks the exclusion.
+					link := filepath.Join(s.root, "link")
+					linkKind(t, volume, link)
+					outer, others = filepath.Join(link, "sub", "deep", "outer"), []string{filepath.Join(link, "sub")}
+				case "left out for a folder":
+					others = append(others, filepath.Join(folder, "inner"))
+					newFolder(t, others[1], "child", "data")
+				}
+				s.behindLink = outer != folder
+				file := filepath.Join(outer, "selected")
+				s.extraRoots = append(others, file)
+				s.startKind(t, auto)
+				mustKind(t, os.RemoveAll(folder))
+				settledFile(t, filepath.Dir(folder), "outer", "one file")
+				if mode == "excluded there" {
+					s.excludes, s.next.FilterFingerprint = []string{"deep/outer"}, "outer"
+				}
+				taken := mode == "taken"
+				s.pendingPart(t, "part")
+				j, err := s.run(t, 100, "")
+				mustKind(t, err)
+				closed := s.promote(t, j)
+				if closed == nil || closed.CoverageKind != selectionComplete {
+					t.Fatalf("closing %+v", j.SeedResult)
+				}
+				if !s.behindLink {
+					assertRestorable(t, closed)
+				}
+				names := autoNames(closed)
+				if slices.Contains(names, ":"+outer) != taken || slices.Contains(names, ":"+file) == taken || j.ErrorCount == 0 {
+					t.Errorf("errors %d files %q", j.ErrorCount, names)
+				}
+			})
+		}
+	})
 }
 
 // A link above the selected folder can lead to a volume that is not

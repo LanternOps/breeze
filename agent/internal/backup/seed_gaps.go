@@ -85,19 +85,16 @@ type replacedRoots struct {
 // every folder. Without content there is nothing to protect.
 func (r *streamRun) findReplacedRoots(ctx context.Context, paths []string, checks map[int]seedinventory.RootIdentity) (replacedRoots, error) {
 	found := replacedRoots{kept: map[int]bool{}, gone: map[int]bool{}}
-	leaves := map[int]string{}
+	leaves, files := map[int]string{}, map[int]string{}
 	for i, prior := range checks {
 		root := cleanBackupRoot(paths[i])
 		switch leaf := leafAbove(root); {
 		case leaf == "" || prior.File && leaf == root:
 		case prior.File:
-			found.gone[i] = r.selected(leaf, paths)
+			files[i] = leaf
 		default:
 			leaves[i] = leaf
 		}
-	}
-	if len(leaves) == 0 {
-		return found, nil
 	}
 	names := r.seed.names
 	inside := func(key, label string) {
@@ -110,7 +107,7 @@ func (r *streamRun) findReplacedRoots(ctx context.Context, paths []string, check
 			}
 		}
 	}
-	if r.base != nil {
+	if r.base != nil && len(leaves) > 0 {
 		for _, j := range r.base.metadata.Junctions {
 			inside(names.liveKey(junctionKey(j)), "")
 		}
@@ -137,15 +134,36 @@ func (r *streamRun) findReplacedRoots(ctx context.Context, paths []string, check
 			found.gone[i] = true
 		}
 	}
+	for i, leaf := range files {
+		// A leaf that is left out for a folder does not stand against the old copy.
+		found.gone[i] = !found.leaf(leaf) && r.walks(leaf, paths)
+	}
 	return found, nil
 }
 
-// selected reports whether the walk of any selected folder reaches path.
-func (r *streamRun) selected(path string, paths []string) bool {
+// walks reports whether the walk of any selected folder takes the file at
+// path. The walk does not follow links, not even a selected one.
+func (r *streamRun) walks(path string, paths []string) bool {
 	return slices.ContainsFunc(paths, func(root string) bool {
-		rel, err := filepath.Rel(cleanBackupRoot(root), path)
-		return err == nil && filepath.IsLocal(rel)
-	}) && !r.seed.excluded(r.seed.names.liveKey(livePathForVSS(path, r.shadows)), "")
+		root = cleanBackupRoot(root)
+		rel, err := filepath.Rel(root, path)
+		if err != nil || !filepath.IsLocal(rel) {
+			return false
+		}
+		if rel == "." {
+			return !r.seed.exclude.matches(filepath.Base(path))
+		}
+		for ; rel != "."; rel = filepath.Dir(rel) {
+			if r.seed.exclude.matches(filepath.ToSlash(rel)) {
+				return false
+			}
+			info, err := os.Lstat(cleanBackupRoot(filepath.Join(root, filepath.Dir(rel))))
+			if err != nil || !info.IsDir() {
+				return false
+			}
+		}
+		return true
+	})
 }
 
 // leafAbove returns the file or link at path. If there is nothing, it returns
