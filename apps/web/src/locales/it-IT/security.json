@@ -1944,7 +1944,8 @@
     "failingDevices": "Dispositivi non conformi",
     "activeBaselines": "Baseline attive",
     "pendingRemediations": "Remediation in sospeso",
-    "pendingRemediationsTooltip": "Correzioni automatiche in attesa di approvazione. Rivedile prima di applicarle -- alcune modifiche possono influire sul comportamento del sistema."
+    "pendingRemediationsTooltip": "Correzioni automatiche in attesa di approvazione. Rivedile prima di applicarle -- alcune modifiche possono influire sul comportamento del sistema.",
+    "notScannedYet": "Nessuna scansione eseguita"
   },
   "cisHardeningCisComplianceTab": {
     "searchPlaceholder": "Cerca hostname o baseline...",

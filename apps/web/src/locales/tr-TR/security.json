@@ -1944,7 +1944,8 @@
     "failingDevices": "Arızalı Cihazlar",
     "activeBaselines": "Aktif Temel Hatlar",
     "pendingRemediations": "Bekleyen Düzeltmeler",
-    "pendingRemediationsTooltip": "Onay bekleyen otomatik düzeltmeler. Uygulamadan önce gözden geçirin; bazı değişiklikler sistem davranışını etkileyebilir."
+    "pendingRemediationsTooltip": "Onay bekleyen otomatik düzeltmeler. Uygulamadan önce gözden geçirin; bazı değişiklikler sistem davranışını etkileyebilir.",
+    "notScannedYet": "Henüz tarama yapılmadı"
   },
   "cisHardeningCisComplianceTab": {
     "searchPlaceholder": "Ana bilgisayar adını veya taban çizgisini arayın...",

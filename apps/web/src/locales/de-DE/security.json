@@ -1944,7 +1944,8 @@
     "failingDevices": "Fehlerhafte Geräte",
     "activeBaselines": "Aktive Baselines",
     "pendingRemediations": "Ausstehende Abhilfemaßnahmen",
-    "pendingRemediationsTooltip": "Automatisierte Korrekturen warten auf Genehmigung. Überprüfen Sie diese vor der Anwendung. Einige Änderungen können sich auf das Systemverhalten auswirken."
+    "pendingRemediationsTooltip": "Automatisierte Korrekturen warten auf Genehmigung. Überprüfen Sie diese vor der Anwendung. Einige Änderungen können sich auf das Systemverhalten auswirken.",
+    "notScannedYet": "Noch nichts gescannt"
   },
   "cisHardeningCisComplianceTab": {
     "searchPlaceholder": "Hostnamen oder Baseline suchen...",

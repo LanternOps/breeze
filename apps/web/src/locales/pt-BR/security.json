@@ -1944,7 +1944,8 @@
     "failingDevices": "Dispositivos com falha",
     "activeBaselines": "Linhas de base ativas",
     "pendingRemediations": "Remediações pendentes",
-    "pendingRemediationsTooltip": "Correções automatizadas aguardando aprovação. Revise antes de aplicar -- algumas alterações podem afetar o comportamento do sistema."
+    "pendingRemediationsTooltip": "Correções automatizadas aguardando aprovação. Revise antes de aplicar -- algumas alterações podem afetar o comportamento do sistema.",
+    "notScannedYet": "Nada foi verificado ainda"
   },
   "cisHardeningCisComplianceTab": {
     "searchPlaceholder": "Pesquisar hostname ou linha de base...",

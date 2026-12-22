@@ -1944,7 +1944,8 @@
     "failingDevices": "Failing Devices",
     "activeBaselines": "Active Baselines",
     "pendingRemediations": "Pending Remediations",
-    "pendingRemediationsTooltip": "Automated fixes awaiting approval. Review before applying -- some changes may affect system behavior."
+    "pendingRemediationsTooltip": "Automated fixes awaiting approval. Review before applying -- some changes may affect system behavior.",
+    "notScannedYet": "Nothing scanned yet"
   },
   "cisHardeningCisComplianceTab": {
     "searchPlaceholder": "Search hostname or baseline...",

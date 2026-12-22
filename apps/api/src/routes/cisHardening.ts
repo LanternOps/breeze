@@ -675,7 +675,7 @@ cisHardeningRoutes.get(
           data: [],
           summary: {
             devicesAudited: 0,
-            averageScore: 100,
+            averageScore: null,
             failingDevices: 0,
             compliantDevices: 0,
           },
@@ -744,11 +744,12 @@ cisHardeningRoutes.get(
       .where(and(...latestConditions));
 
     // Shared with the posture report (#9606): average the latest per-device scores.
+    // Null when there are no results: nothing was measured, so there is no score.
     const scoreRows = await db
       .select({ score: rankedResults.score })
       .from(rankedResults)
       .where(and(...latestConditions));
-    const averageScore = averageCisScore(scoreRows.map((r) => r.score)) ?? 100;
+    const averageScore = averageCisScore(scoreRows.map((r) => r.score));
 
     const rows = await db
       .select({
