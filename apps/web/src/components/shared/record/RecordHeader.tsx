@@ -1,4 +1,4 @@
-import { useRef, useState, type JSX, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { PermissionAction, PermissionResource } from '@breeze/shared';
 import { useOrgScope } from '@/hooks/useOrgScope';
@@ -135,8 +135,20 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
   const words = typeof confirming?.confirmation === 'object' ? confirming.confirmation : null;
   const slot = (name: RecordHeaderSlot, byDefault: string) => spec.testIds?.[name] ?? `${testId}-${byDefault}`;
 
+  const rootRef = useRef<HTMLDivElement>(null);
+  // `Breadcrumbs` takes no test id for its links. Each render: another record may have other crumbs.
+  const crumbTestId = spec.testIds?.breadcrumbLink;
+  useLayoutEffect(() => {
+    if (!crumbTestId) return;
+    const links = rootRef.current?.querySelectorAll(':scope > nav a') ?? [];
+    links.forEach((link, i) => {
+      if (i === links.length - 1) link.setAttribute('data-testid', crumbTestId);
+      else link.removeAttribute('data-testid');
+    });
+  });
+
   return (
-    <div className={`flex flex-col gap-4 ${className ?? ''}`.trim()}>
+    <div ref={rootRef} className={`flex flex-col gap-4 ${className ?? ''}`.trim()}>
       {breadcrumbs && <Breadcrumbs items={breadcrumbs} />}
       <header
         data-testid={slot('header', 'header')}

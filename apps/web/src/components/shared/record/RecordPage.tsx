@@ -48,6 +48,8 @@ function RecordView<T>({
   notFoundDetail,
   context,
   resolveTab,
+  tabIdPrefix,
+  tabStripTestId,
   copy,
   className,
   contentClassName = 'space-y-6',
@@ -142,7 +144,8 @@ function RecordView<T>({
               onTabChange={openTab}
               record={loaded}
               ctx={ctx}
-              testIdPrefix={`${testId}-tab-`}
+              testIdPrefix={tabIdPrefix ?? `${testId}-tab-`}
+              stripTestId={tabStripTestId}
             />
           )}
         </div>

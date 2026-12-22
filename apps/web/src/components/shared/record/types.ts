@@ -68,7 +68,7 @@ export type RecordAction<T> = Omit<ObjectAction<T, never>, 'run' | 'confirm'> & 
 
 /** The parts of the header whose test id a page can set. */
 export type RecordHeaderSlot =
-  | 'header' | 'title' | 'identity' | 'scope' | 'scopeBadge' | 'orgLink' | 'scopeLine' | 'facts' | 'banners' | 'actions' | 'more';
+  | 'breadcrumbLink' | 'header' | 'title' | 'identity' | 'scope' | 'scopeBadge' | 'orgLink' | 'scopeLine' | 'facts' | 'banners' | 'actions' | 'more';
 
 /** The line that says the header shows another organization than the record's. */
 export interface RecordScopeLine {
@@ -104,7 +104,10 @@ export interface RecordHeaderSpec<T> {
   actions: RecordAction<T>[];
   /** Beside the actions, for what is not an action (a save status, the triage selects of a ticket). */
   aside?: ReactNode;
-  /** Test ids the page had before; the others are `<testId>-<slot>`. */
+  /**
+   * Test ids the page had before; the others are `<testId>-<slot>`. `breadcrumbLink`,
+   * the last link before the record's own name, has one only when it is set here.
+   */
   testIds?: Partial<Record<RecordHeaderSlot, string>>;
 }
 
@@ -144,6 +147,9 @@ export interface RecordTabsContent<T> {
    * that shows it. What nothing claims becomes Overview. Gets the hash without `#`.
    */
   resolveTab?(hash: string): string | undefined;
+  /** Prefix of the tabs' ids and test ids, for a page that had others; `''` gives `tab-<id>`. Defaults to `<testId>-tab-`. */
+  tabIdPrefix?: string;
+  tabStripTestId?: string;
   body?: never;
 }
 
@@ -152,6 +158,8 @@ export interface RecordBodyContent<T> {
   body(record: T, ctx: RecordContext<T>): ReactNode;
   tabs?: never;
   resolveTab?: never;
+  tabIdPrefix?: never;
+  tabStripTestId?: never;
 }
 
 /** The tab strip, or a body of the page's own (the ticket's panes, the policy's rail). */
