@@ -2791,7 +2791,11 @@
     "todaysCost": "Today's cost",
     "monthlyCost": "Monthly cost",
     "messagesToday": "Messages today",
-    "tokensThisMonth": "Tokens this month"
+    "tokensThisMonth": "Tokens this month",
+    "usageLoadFailed": "The AI usage could not be loaded",
+    "sessionsLoadFailed": "The AI sessions could not be loaded",
+    "selectOrgForSessions": "Sessions are listed for one organization at a time. The figures above cover all of them.",
+    "noFlaggedSessions": "No flagged AI sessions"
   },
   "aiAgentsPage": {
     "schedules": {

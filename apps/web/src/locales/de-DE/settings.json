@@ -2791,7 +2791,11 @@
     "todaysCost": "Kosten heute",
     "monthlyCost": "Kosten im Monat",
     "messagesToday": "Nachrichten heute",
-    "tokensThisMonth": "Token in diesem Monat"
+    "tokensThisMonth": "Token in diesem Monat",
+    "usageLoadFailed": "Die KI-Nutzung konnte nicht geladen werden",
+    "sessionsLoadFailed": "Die KI-Sitzungen konnten nicht geladen werden",
+    "selectOrgForSessions": "Sitzungen werden jeweils für eine Organisation aufgelistet. Die Zahlen oben umfassen alle.",
+    "noFlaggedSessions": "Keine markierten KI-Sitzungen"
   },
   "aiAgentsPage": {
     "schedules": {

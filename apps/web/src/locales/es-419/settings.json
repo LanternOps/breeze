@@ -2791,7 +2791,11 @@
     "todaysCost": "Costo de hoy",
     "monthlyCost": "Costo mensual",
     "messagesToday": "Mensajes de hoy",
-    "tokensThisMonth": "Tokens de este mes"
+    "tokensThisMonth": "Tokens de este mes",
+    "usageLoadFailed": "No se pudo cargar el uso de la IA",
+    "sessionsLoadFailed": "No se pudieron cargar las sesiones de IA",
+    "selectOrgForSessions": "Las sesiones se muestran para una organización a la vez. Las cifras de arriba abarcan todas.",
+    "noFlaggedSessions": "No hay sesiones de IA marcadas"
   },
   "aiAgentsPage": {
     "schedules": {

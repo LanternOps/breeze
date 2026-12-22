@@ -2791,7 +2791,11 @@
     "todaysCost": "Bugünkü maliyet",
     "monthlyCost": "Aylık maliyet",
     "messagesToday": "Bugünkü mesajlar",
-    "tokensThisMonth": "Bu ayki belirteçler"
+    "tokensThisMonth": "Bu ayki belirteçler",
+    "usageLoadFailed": "Yapay zekâ kullanımı yüklenemedi",
+    "sessionsLoadFailed": "Yapay zekâ oturumları yüklenemedi",
+    "selectOrgForSessions": "Oturumlar her seferinde tek bir kuruluş için listelenir. Yukarıdaki rakamlar tüm kuruluşları kapsar.",
+    "noFlaggedSessions": "İşaretlenmiş yapay zekâ oturumu yok"
   },
   "aiAgentsPage": {
     "schedules": {
