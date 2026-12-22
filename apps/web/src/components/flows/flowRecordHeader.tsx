@@ -21,7 +21,7 @@ export const hasWebhook = (flow: FlowDetailDto): boolean => flowWebhookTriggerOf
 const STATUS_ROLE: Record<FlowStatus, StatusPillRole> = { draft: 'neutral', enabled: 'success', paused: 'warning', disabled: 'neutral' };
 
 export function flowBreadcrumbs(t: TFunction<'flows'>, flow: FlowRecord): BreadcrumbItem[] {
-  return [{ label: t('title'), href: FLOWS_HREF, linkLabel: t('detail.back') }, { label: flow.name }];
+  return [{ label: t('flows:title'), href: FLOWS_HREF, linkLabel: t('flows:detail.back') }, { label: flow.name }];
 }
 
 export interface FlowHeaderOptions {
@@ -45,8 +45,8 @@ export function flowHeader(t: TFunction<'flows'>, flow: FlowRecord, options: Flo
   return {
     title: flow.name,
     testIds: { title: 'flow-name' },
-    identity: [{ label: t('flowRecord.slug'), value: flow.slug, mono: true, testId: 'flow-slug' }],
-    status: { label: t(/* i18n-dynamic */ `status.${flow.status}`), role: STATUS_ROLE[flow.status] },
+    identity: [{ label: t('flows:flowRecord.slug'), value: flow.slug, mono: true, testId: 'flow-slug' }],
+    status: { label: t(/* i18n-dynamic */ `flows:status.${flow.status}`), role: STATUS_ROLE[flow.status] },
     scope: { orgId: flow.orgId, partnerWide: flow.ownerScope === 'partner' },
     facts: flowFacts(t, flow),
     banners: flowBanners(t, flow, options),
@@ -58,7 +58,7 @@ export function flowHeader(t: TFunction<'flows'>, flow: FlowRecord, options: Flo
           href={`/flows/${flow.id}/edit`}
           data-testid="flow-edit"
         >
-          {t('detail.edit')}
+          {t('flows:detail.edit')}
         </a>
       ) : null,
     actions: flowActions(t, options),
@@ -80,7 +80,7 @@ function flowActions(t: TFunction<'flows'>, options: FlowHeaderOptions): RecordA
   };
   return [
     recordAction(listed('enable'), {
-      label: t('actions.enable'),
+      label: t('flows:actions.enable'),
       surfaces,
       primary: true,
       testId: 'flow-enable',
@@ -92,7 +92,7 @@ function flowActions(t: TFunction<'flows'>, options: FlowHeaderOptions): RecordA
     }),
     {
       id: 'run_now',
-      label: t('actions.runNow'),
+      label: t('flows:actions.runNow'),
       permission: 'automations:write',
       appliesTo: () => true,
       visibleFor: (f) => f.status === 'enabled' && (f.definition.version === 2 || f.definition.trigger.type === 'manual'),
@@ -102,7 +102,7 @@ function flowActions(t: TFunction<'flows'>, options: FlowHeaderOptions): RecordA
       run: async () => options.onRunNow(),
     },
     recordAction(listed('disable'), {
-      label: t('actions.disable'),
+      label: t('flows:actions.disable'),
       surfaces,
       testId: 'flow-disable',
       confirm: 'warning',
@@ -111,7 +111,7 @@ function flowActions(t: TFunction<'flows'>, options: FlowHeaderOptions): RecordA
       run: async () => options.onDisable(),
     }),
     recordAction(listed('delete_draft'), {
-      label: t('detail.delete'),
+      label: t('flows:detail.delete'),
       surfaces,
       testId: 'flow-delete',
       confirmation: 'own',
@@ -130,10 +130,10 @@ function flowFacts(t: TFunction<'flows'>, flow: FlowRecord): ReactNode[] {
     ? flow.description?.replace(/(?:^|\n+)Moved from Job [^\n]*$/, '').trim() ?? null
     : flow.description;
   const facts = [
-    t('detail.version', { version: flow.definitionVersion }),
-    t('step.tier', { tier: flow.effectiveTier }),
+    t('flows:detail.version', { version: flow.definitionVersion }),
+    t('flows:step.tier', { tier: flow.effectiveTier }),
     formatDateTime(flow.updatedAt),
-    ...(flow.aiSessionId ? [t('detail.createdInChat')] : []),
+    ...(flow.aiSessionId ? [t('flows:detail.createdInChat')] : []),
   ];
   return [
     ...(description ? [<p className="max-w-2xl basis-full whitespace-pre-line text-sm text-muted-foreground">{description}</p>] : []),
@@ -149,35 +149,35 @@ const jobHref = (automationId: string): string => `/jobs#convert-${automationId}
 function flowBanners(t: TFunction<'flows'>, flow: FlowRecord, options: FlowHeaderOptions): ReactNode[] {
   const { convertedFrom, lastAdmissionRefusal } = flow;
   const { secretInvalidated, onOpenWebhook, deleteHistory } = options;
-  return [
+  const banners = [
     convertedFrom && (
       <p className="text-sm text-muted-foreground" data-testid="flow-moved-from">
-        {t('detail.movedFromJob')}{' '}
+        {t('flows:detail.movedFromJob')}{' '}
         <a href={jobHref(convertedFrom.automationId)} className={JOB_LINK}>
           {convertedFrom.name}
         </a>
         {convertedFrom.state === 'reverted' && (
-          <span className="ml-2 text-xs" data-testid="flow-moved-from-reverted">{t('detail.movedFromJobReverted')}</span>
+          <span className="ml-2 text-xs" data-testid="flow-moved-from-reverted">{t('flows:detail.movedFromJobReverted')}</span>
         )}
       </p>
     ),
     convertedFrom?.state === 'shadow' && (
       <p className="text-sm text-muted-foreground" data-testid="flow-shadowing-notice">
-        {t('detail.shadowingNotice', { name: convertedFrom.name })}{' '}
+        {t('flows:detail.shadowingNotice', { name: convertedFrom.name })}{' '}
         <a href={jobHref(convertedFrom.automationId)} className={JOB_LINK}>
-          {t('detail.shadowingLink')}
+          {t('flows:detail.shadowingLink')}
         </a>
       </p>
     ),
     flow.status === 'paused' && flow.pausedReason && (
       <p className="text-sm text-amber-700 dark:text-amber-400" data-testid="flow-paused-reason">
-        {t(/* i18n-dynamic */ `status.pausedReason.${flow.pausedReason}`)}
+        {t(/* i18n-dynamic */ `flows:status.pausedReason.${flow.pausedReason}`)}
       </p>
     ),
     lastAdmissionRefusal && <FlowRefusalBanner refusal={lastAdmissionRefusal} />,
     secretInvalidated && (
       <div role="status" className={NOTICE} data-testid="flow-webhook-secret-invalidated">
-        <span>{t('enable.webhookSecretInvalidated')}</span>
+        <span>{t('flows:enable.webhookSecretInvalidated')}</span>
         {hasWebhook(flow) && (
           <button
             type="button"
@@ -185,20 +185,22 @@ function flowBanners(t: TFunction<'flows'>, flow: FlowRecord, options: FlowHeade
             data-testid="flow-webhook-secret-invalidated-open"
             onClick={onOpenWebhook}
           >
-            {t('webhook.secret.create')}
+            {t('flows:webhook.secret.create')}
           </button>
         )}
       </div>
     ),
     deleteHistory && (
       <div role="alert" className={NOTICE} data-testid="flow-delete-has-history">
-        <span>{t('detail.deleteHasHistory')}</span>
+        <span>{t('flows:detail.deleteHasHistory')}</span>
         {deleteHistory.automationId && (
           <a href={jobHref(deleteHistory.automationId)} className="font-medium underline" data-testid="flow-delete-has-history-link">
-            {t('detail.deleteHasHistoryLink')}
+            {t('flows:detail.deleteHasHistoryLink')}
           </a>
         )}
       </div>
     ),
   ].filter(Boolean);
+  // One node: the header's own spacing does not reach through the wrapper it puts around each banner.
+  return banners.length > 0 ? [<div className="space-y-3">{banners.map((banner, i) => <div key={i}>{banner}</div>)}</div>] : [];
 }
