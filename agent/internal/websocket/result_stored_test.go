@@ -569,3 +569,93 @@ func TestReplayResultSkipsAFrameStillUnanswered(t *testing.T) {
 		t.Fatal("a result that is not kept until acknowledged was skipped")
 	}
 }
+
+// A frame can wait in the send channel for longer than the resend TTL (the
+// pump is stuck on a dead link, the outage is long). Its record counts it, so
+// it must outlive the TTL: otherwise the ack of a backup's "started" reply
+// would settle the outcome sent after it.
+func TestAFrameQueuedPastTheTTLStillCounts(t *testing.T) {
+	setup := func() (*sentResultTracker, *time.Time) {
+		now := time.Unix(1_000, 0)
+		tr := newBoundedTracker(100, 1<<20, time.Minute, &now)
+		tr.record(CommandResult{CommandID: "x"}, 10, 0) // "started"
+		now = now.Add(2 * time.Minute)
+		return tr, &now
+	}
+	ackStartedOnly := func(t *testing.T, tr *sentResultTracker) {
+		t.Helper()
+		if gen, settled := tr.ack("x"); settled || gen != 0 {
+			t.Fatalf("the ack of the started reply settled the outcome (gen %d)", gen)
+		}
+		if gen, settled := tr.ack("x"); !settled || gen != 7 {
+			t.Fatalf("the ack of the outcome: gen %d settled %v, want 7 true", gen, settled)
+		}
+	}
+
+	t.Run("written before the outcome is recorded", func(t *testing.T) {
+		tr, _ := setup()
+		tr.dequeued("x", 0, true)
+		tr.record(CommandResult{CommandID: "x"}, 10, 7)
+		tr.dequeued("x", 7, true)
+		ackStartedOnly(t, tr)
+	})
+	t.Run("written after the outcome is recorded", func(t *testing.T) {
+		tr, _ := setup()
+		tr.record(CommandResult{CommandID: "x"}, 10, 7)
+		tr.dequeued("x", 0, true)
+		tr.dequeued("x", 7, true)
+		ackStartedOnly(t, tr)
+	})
+	t.Run("late failure answer while a frame is queued", func(t *testing.T) {
+		tr, now := setup()
+		tr.dequeued("x", 0, true)
+		tr.record(CommandResult{CommandID: "x"}, 10, 0)
+		*now = now.Add(2 * time.Minute)
+		tr.onProcessingFailed("x", func(string, CommandResult, bool) { t.Error("resent an expired entry") })
+		tr.dequeued("x", 0, true) // the second "started"
+		tr.record(CommandResult{CommandID: "x"}, 10, 7)
+		tr.dequeued("x", 7, true)
+		ackStartedOnly(t, tr)
+	})
+}
+
+// Undoing the record of a refused result must leave the count of another frame
+// for the same id that was queued in the meantime.
+func TestRefusedResultKeepsTheCountOfAnotherFrame(t *testing.T) {
+	now := time.Unix(1_000, 0)
+	tr := newBoundedTracker(100, 1<<20, time.Hour, &now)
+	created := tr.record(CommandResult{CommandID: "x"}, 10, 7) // the outcome
+	tr.record(CommandResult{CommandID: "x"}, 10, 0)            // "started" takes the last slot
+	tr.refused("x", created)
+	tr.dequeued("x", 0, true)
+	tr.record(CommandResult{CommandID: "x"}, 10, 7) // replay
+	tr.dequeued("x", 7, true)
+	if gen, settled := tr.ack("x"); settled || gen != 0 {
+		t.Fatalf("the ack of the started reply settled the outcome (gen %d)", gen)
+	}
+
+	// With nothing else on the way the record goes, as before.
+	tr.refused("y", tr.record(CommandResult{CommandID: "y"}, 10, 0))
+	if tr.tracked("y") {
+		t.Fatal("a refused result left a record")
+	}
+}
+
+// Making room, and a stored result that is gone, must not lose a count either.
+func TestRecordsWithAQueuedFrameAreKept(t *testing.T) {
+	now := time.Unix(1_000, 0)
+	tr := newBoundedTracker(2, 1<<20, time.Hour, &now)
+	tr.record(CommandResult{CommandID: "queued"}, 10, 0)
+	now = now.Add(time.Second)
+	tr.record(CommandResult{CommandID: "sent"}, 10, 0)
+	tr.dequeued("sent", 0, true)
+	now = now.Add(time.Second)
+	tr.record(CommandResult{CommandID: "new"}, 10, 0)
+	if !tr.tracked("queued") || tr.tracked("sent") {
+		t.Fatal("eviction took the record whose frame is still queued")
+	}
+	tr.forget("queued")
+	if !tr.tracked("queued") {
+		t.Fatal("forget dropped the count of a queued frame")
+	}
+}

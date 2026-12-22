@@ -452,8 +452,10 @@ func TestSentResultTracker_TTLExpiresUnackedEntries(t *testing.T) {
 	now := time.Unix(1_000, 0)
 	tr := newBoundedTracker(100, 1<<20, time.Minute, &now)
 	tr.record(CommandResult{CommandID: "old"}, 10, 0)
+	tr.dequeued("old", 0, true)
 	now = now.Add(2 * time.Minute)
 	tr.record(CommandResult{CommandID: "new"}, 10, 0)
+	tr.dequeued("new", 0, true)
 	if tr.tracked("old") {
 		t.Fatal("an entry older than the TTL survived")
 	}

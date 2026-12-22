@@ -62,7 +62,8 @@ const (
 	resultResendMaxEntries = 4096
 	resultResendMaxBytes   = 16 << 20
 	// resultResendTTL is measured from the most recent send, so a record in
-	// the middle of its resend schedule (≤ ~80s) never ages out.
+	// the middle of its resend schedule (≤ ~80s) never ages out. A record with
+	// a frame still in the send channel does not age out either.
 	resultResendTTL = 10 * time.Minute
 )
 
@@ -190,7 +191,10 @@ func (t *sentResultTracker) record(result CommandResult, size int, gen uint64) (
 		t.dropCopyLocked(oldest)
 	}
 	for len(t.entries) > max(t.maxEntries, 1) {
-		oldest := t.oldestLocked(func(k string, _ *sentResult) bool { return k != id })
+		oldest := t.oldestLocked(func(k string, e *sentResult) bool { return k != id && e.queued == 0 })
+		if oldest == "" { // not with a cap above the send channel's capacity
+			oldest = t.oldestLocked(func(k string, _ *sentResult) bool { return k != id })
+		}
 		t.warnResendLost(oldest)
 		t.removeLocked(oldest)
 	}
@@ -242,18 +246,24 @@ func (t *sentResultTracker) onItsWay(id string, gen uint64) bool {
 	return ok && ((e.queued > 0 && e.queuedGen == gen) || (e.written > 0 && e.writtenGen == gen))
 }
 
-// refused undoes record for a result that could not be queued.
+// refused undoes record for a result that could not be queued. Another frame for
+// the same id may have been queued since; the record then stays to count it.
 func (t *sentResultTracker) refused(id string, created bool) {
 	if t == nil {
 		return
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if created {
-		t.removeLocked(id)
-	} else if e, ok := t.entries[id]; ok && e.queued > 0 {
+	e, ok := t.entries[id]
+	if !ok {
+		return
+	}
+	if e.queued > 0 {
 		e.queued--
 		e.queuedGen = 0 // as in dequeued
+	}
+	if created && !e.onTheWay() {
+		t.removeLocked(id)
 	}
 }
 
@@ -287,7 +297,12 @@ func (t *sentResultTracker) dequeued(id string, gen uint64, written bool) {
 		e.writtenGen, e.mixed = max(gen, e.writtenGen), true
 	}
 	e.written++
+	e.lastSent = t.now() // it may have waited out a long outage in the channel
 }
+
+// onTheWay reports whether a frame is queued or awaits its answer. Such a record
+// must not be forgotten: the answer would then pass for that of a later frame.
+func (e *sentResult) onTheWay() bool { return e.queued > 0 || e.written > 0 }
 
 // connectionReset forgets which frames await an answer: none will arrive on a
 // new connection for frames written to an earlier one.
@@ -329,7 +344,7 @@ func (t *sentResultTracker) finalAnswer(id string, recorded bool) (gen uint64, s
 	if e.written > 0 {
 		e.written--
 	}
-	if e.queued > 0 || e.written > 0 {
+	if e.onTheWay() {
 		if !recorded && e.mixed {
 			e.writtenGen = 0 // it may be the stored result that was refused
 		}
@@ -363,13 +378,18 @@ func (t *sentResultTracker) dropped(id string) {
 	}
 }
 
-// forget drops the record of id, whatever is still on the way.
+// forget ends the resends for id. The record stays while it counts a frame that
+// is still on the way.
 func (t *sentResultTracker) forget(id string) {
 	if t == nil {
 		return
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if e, ok := t.entries[id]; ok && e.onTheWay() {
+		t.dropCopyLocked(id)
+		return
+	}
 	t.removeLocked(id)
 }
 
@@ -401,7 +421,11 @@ func (t *sentResultTracker) onProcessingFailed(id string, resend resendFunc) boo
 		return false
 	}
 	if t.now().Sub(e.lastSent) > t.ttl {
-		t.removeLocked(id)
+		if e.queued > 0 {
+			e.notRecorded()
+		} else {
+			t.removeLocked(id)
+		}
 		return false
 	}
 	e.notRecorded()
@@ -419,7 +443,7 @@ func (t *sentResultTracker) onProcessingFailed(id string, resend resendFunc) boo
 			"resends", e.resends,
 			"keptForNextConnect", e.stored,
 		)
-		if e.queued > 0 || e.written > 0 {
+		if e.onTheWay() {
 			t.dropCopyLocked(id)
 		} else {
 			t.removeLocked(id)
@@ -458,7 +482,7 @@ func (t *sentResultTracker) fire(id string, scheduled *sentResult, resend resend
 
 func (t *sentResultTracker) pruneExpiredLocked(now time.Time) {
 	for id, e := range t.entries {
-		if now.Sub(e.lastSent) > t.ttl {
+		if e.queued == 0 && now.Sub(e.lastSent) > t.ttl {
 			t.removeLocked(id)
 		}
 	}
