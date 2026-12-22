@@ -543,10 +543,13 @@
   "workspaceChatPanel": {
     "errors": {
       "autoDraft": "No se pudo realizar un borrador automático de esta conversación; puede completar el ticket manualmente.",
-      "createTicket": "No se pudo crear el ticket."
+      "createTicket": "No se pudo crear el ticket.",
+      "restore": "No se pudo cargar esta conversación.",
+      "restoreHint": "Sus mensajes siguen guardados. Vuelva a intentarlo para leerlos."
     },
     "createTicket": "Crear ticket",
-    "dismiss": "Descartar"
+    "dismiss": "Descartar",
+    "conversation": "Conversación"
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",

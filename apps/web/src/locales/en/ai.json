@@ -543,10 +543,13 @@
   "workspaceChatPanel": {
     "errors": {
       "autoDraft": "Couldn't auto-draft from this conversation — you can fill in the ticket manually.",
-      "createTicket": "Could not create the ticket."
+      "createTicket": "Could not create the ticket.",
+      "restore": "This conversation could not be loaded.",
+      "restoreHint": "Its messages are still saved. Try again to read them."
     },
     "createTicket": "Create Ticket",
-    "dismiss": "Dismiss"
+    "dismiss": "Dismiss",
+    "conversation": "Conversation"
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",

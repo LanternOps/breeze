@@ -155,6 +155,31 @@ describe('restoreWorkspace hydrates and attaches each session tab', () => {
   });
 });
 
+describe('a conversation that could not be read', () => {
+  it('marks its tab, keeps the session, and Retry reads that tab alone', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    useWorkspaceStore.setState({ tabs: [tab({ id: 'a', sessionId: 'sa' }), tab({ id: 'b', sessionId: 'sb' })], activeTabId: 'a' });
+    on('/ai/sessions/sa', () => json({}, 500));
+    on('/ai/sessions/sa', () => session('sa', {}, [{ id: 'm1', role: 'user', content: 'hello', createdAt: '2026-01-01T00:00:00Z' }]));
+    on('/ai/sessions/sb', () => session('sb'));
+    on('/ai/sessions/sa/stream', () => sse(frame(snap({ turn: 'idle', turnId: null }))));
+    on('/ai/sessions/sb/stream', () => sse(frame(snap({ turn: 'idle', turnId: null }))));
+
+    await useWorkspaceStore.getState().restoreWorkspace();
+    await flush();
+    expect(tabOf('a')).toMatchObject({ sessionId: 'sa', restoreState: 'failed' });
+    expect(tabOf('b')?.restoreState).toBeUndefined();
+
+    const retried = useWorkspaceStore.getState().retryRestoreTab('a');
+    expect(tabOf('a')?.restoreState).toBe('loading');
+    await retried;
+    await flush();
+    expect(tabOf('a')?.restoreState).toBeUndefined();
+    expect(tabOf('a')?.messages).toHaveLength(1);
+    expect(sessionGets('sb')).toHaveLength(1);
+  });
+});
+
 describe('per-tab ownership (#5684 class)', () => {
   async function twoRunningTabs() {
     const liveA = liveSse();

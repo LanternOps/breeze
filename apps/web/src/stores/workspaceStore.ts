@@ -85,6 +85,12 @@ export interface TabState {
   composerDraft: string;
   /** Attached to a running turn whose replay was too large; cleared when the turn ends or the attach stops. */
   joinedMidResponse: boolean;
+  /**
+   * A restored tab's read of its conversation: running, or failed (the tab
+   * says so, with Retry, instead of drawing a new chat). Absent = read, or
+   * nothing to read. Not persisted.
+   */
+  restoreState?: 'loading' | 'failed';
   /** A refusal the workspace cannot resolve itself: the banner offers the side panel. */
   errorAction: 'continue_in_panel' | null;
   /**
@@ -288,6 +294,8 @@ interface WorkspaceState {
 
   // Lifecycle
   restoreWorkspace: () => Promise<void>;
+  /** Reads one tab's conversation again after a failed restore. */
+  retryRestoreTab: (tabId: string) => Promise<void>;
   cleanupAllStreams: () => void;
 }
 
@@ -501,6 +509,42 @@ export const useWorkspaceStore = create<WorkspaceState>()(
        * have changed, `isStreaming:false`, `joinedMidResponse:false`, no
        * banner. `not_found` unbinds the tab like restore's 404 path.
        */
+      /** Reads a restored tab's conversation and joins its turn, if one runs. */
+      const restoreTab = async (tabId: string): Promise<void> => {
+        const gen = workspaceGeneration;
+        const sessionId = getTab(tabId)?.sessionId;
+        if (!sessionId) return;
+        updateTab(tabId, { restoreState: 'loading' });
+        const result = await openAiSession(sessionId);
+        if (gen !== workspaceGeneration || !getTab(tabId)) return;
+        // The tab holds another conversation by now: this read says nothing about it.
+        if (getTab(tabId)?.sessionId !== sessionId) {
+          updateTab(tabId, { restoreState: undefined });
+          return;
+        }
+        if (result.kind === 'error') {
+          console.error(`[Workspace] Failed to restore tab ${tabId}:`, result.message);
+          updateTab(tabId, { restoreState: 'failed' });
+          return;
+        }
+        // Gone, closed, not a chat type, or a topology investigation
+        // (side panel only, D4): the tab keeps its slot, not the session.
+        if (result.kind !== 'ok' || result.view.type === 'topology') {
+          updateTab(tabId, { sessionId: null, messages: [], wisp: undefined, restoreState: undefined });
+          void resolveTabWisp(tabId);
+          return;
+        }
+        updateTab(tabId, {
+          messages: result.messages,
+          ...sessionFieldsOf(result.view),
+          contextLabel: result.view.pageContext
+            ? contextLabelOf(result.view.pageContext)
+            : getTab(tabId)?.contextLabel ?? null,
+          restoreState: undefined,
+        });
+        await startTabAttach(tabId).ready;
+      };
+
       const startTabAttach = (
         tabId: string,
         opts: { afterClosedOr409?: boolean } = {},
@@ -1384,7 +1428,6 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         },
 
         restoreWorkspace: async () => {
-          const gen = workspaceGeneration;
           // #10142: a restored tab with no conversation yet learns whether
           // its first one is a Wisp session (`wisp` is not persisted).
           for (const t of get().tabs) if (!t.sessionId) void resolveTabWisp(t.id);
@@ -1394,33 +1437,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           // #9427 W3: hydrate through openAiSession, then attach each tab, so
           // returning to /workspace re-joins a turn that is still running.
           // Never moves activeTabId (a deep link may be opening one).
-          await Promise.all(
-            tabsWithSessions.map(async (tab) => {
-              const sessionId = tab.sessionId;
-              if (!sessionId) return;
-              const result = await openAiSession(sessionId);
-              if (gen !== workspaceGeneration || getTab(tab.id)?.sessionId !== sessionId) return;
-              if (result.kind === 'error') {
-                console.error(`[Workspace] Failed to restore tab ${tab.id}:`, result.message);
-                return;
-              }
-              // Gone, closed, not a chat type, or a topology investigation
-              // (side panel only, D4): the tab keeps its slot, not the session.
-              if (result.kind !== 'ok' || result.view.type === 'topology') {
-                updateTab(tab.id, { sessionId: null, messages: [], wisp: undefined });
-                void resolveTabWisp(tab.id);
-                return;
-              }
-              updateTab(tab.id, {
-                messages: result.messages,
-                ...sessionFieldsOf(result.view),
-                contextLabel: result.view.pageContext
-                  ? contextLabelOf(result.view.pageContext)
-                  : getTab(tab.id)?.contextLabel ?? null,
-              });
-              await startTabAttach(tab.id).ready;
-            })
-          );
+          await Promise.all(tabsWithSessions.map((tab) => restoreTab(tab.id)));
+        },
+
+        retryRestoreTab: async (tabId: string) => {
+          if (getTab(tabId)?.restoreState === 'failed') await restoreTab(tabId);
         },
 
         cleanupAllStreams: () => {

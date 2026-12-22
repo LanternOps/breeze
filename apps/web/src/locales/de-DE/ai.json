@@ -543,10 +543,13 @@
   "workspaceChatPanel": {
     "errors": {
       "autoDraft": "Aus dieser Unterhaltung konnte kein automatischer Entwurf erstellt werden – das Ticket kann manuell ausgefüllt werden.",
-      "createTicket": "Ticket konnte nicht erstellt werden."
+      "createTicket": "Ticket konnte nicht erstellt werden.",
+      "restore": "Diese Unterhaltung konnte nicht geladen werden.",
+      "restoreHint": "Ihre Nachrichten sind weiterhin gespeichert. Versuchen Sie es erneut, um sie zu lesen."
     },
     "createTicket": "Ticket erstellen",
-    "dismiss": "Schließen"
+    "dismiss": "Schließen",
+    "conversation": "Unterhaltung"
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",

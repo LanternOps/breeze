@@ -543,10 +543,13 @@
   "workspaceChatPanel": {
     "errors": {
       "autoDraft": "Bu görüşmeden otomatik olarak taslak oluşturulamadı; bileti manuel olarak doldurabilirsiniz.",
-      "createTicket": "Bilet oluşturulamadı."
+      "createTicket": "Bilet oluşturulamadı.",
+      "restore": "Bu konuşma yüklenemedi.",
+      "restoreHint": "Mesajları hâlâ kayıtlı. Okumak için yeniden deneyin."
     },
     "createTicket": "Bilet Oluştur",
-    "dismiss": "Kapat"
+    "dismiss": "Kapat",
+    "conversation": "Konuşma"
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",

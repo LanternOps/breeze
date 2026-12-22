@@ -543,10 +543,13 @@
   "workspaceChatPanel": {
     "errors": {
       "autoDraft": "Não foi possível criar um rascunho automático desta conversa — você pode preencher o chamado manualmente.",
-      "createTicket": "Não foi possível criar o chamado."
+      "createTicket": "Não foi possível criar o chamado.",
+      "restore": "Não foi possível carregar esta conversa.",
+      "restoreHint": "As mensagens continuam salvas. Tente novamente para lê-las."
     },
     "createTicket": "Criar chamado",
-    "dismiss": "Dispensar"
+    "dismiss": "Dispensar",
+    "conversation": "Conversa"
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",
