@@ -1108,6 +1108,11 @@
           "action": "Crea un monitor.",
           "prefix": "Nessun controllo di rete."
         },
+        "emptySite": {
+          "filteredTitle": "Nessun controllo di rete di questa sede corrisponde agli altri filtri",
+          "hint": "I controlli eseguiti per tutte le organizzazioni e quelli senza sede né risorsa non sono elencati qui.",
+          "title": "Nessun controllo di rete da mostrare per questa sede"
+        },
         "errors": {
           "fetchMonitors": "Impossibile recuperare i monitor",
           "generic": "Si è verificato un errore",
@@ -1951,7 +1956,8 @@
         "errors": {
           "bulkApprovalFailed": "L'approvazione collettiva non è riuscita. Riprova.",
           "saveEntryFailed": "Impossibile salvare la voce. Riprova.",
-          "loadTimesheetFailed": "Impossibile caricare la scheda attività. Riprova.",
+          "loadTimesheetFailed": "Impossibile caricare la scheda attività.",
+          "refreshTimesheetFailed": "Impossibile aggiornare la scheda attività. Le voci qui sotto potrebbero non essere aggiornate.",
           "deleteEntryFailed": "Impossibile eliminare la voce. Riprova."
         },
         "toasts": {
@@ -2136,6 +2142,11 @@
         "snmp": "SNMP",
         "networkChecks": "Controlli di rete",
         "emptyAssets": "Nessuna risorsa trovata.",
+        "emptySite": {
+          "allTitle": "Nessuna risorsa di rete in questa sede",
+          "monitoredHint": "Le risorse trovate in questa sede ma non monitorate non sono incluse. Mostra tutte le risorse scoperte per vederle.",
+          "monitoredTitle": "Nessuna risorsa monitorata in questa sede"
+        },
         "lastSeen": "Visto l'ultima volta {{time}}",
         "activeRatio": "{{active}}/{{total}} attivo",
         "loadingDetails": "Caricamento dei dettagli del monitoraggio...",
@@ -3155,17 +3166,11 @@
       "pageSize": "Righe per pagina"
     },
     "states": {
-      "loading": "Caricamento…",
       "emptyTitle": "Ancora niente qui",
-      "noMatchTitle": "Nessun risultato corrisponde",
-      "noMatchDescription": "Prova con un altro filtro o un'altra ricerca.",
       "clearFilters": "Cancella filtri",
       "errorTitle": "Impossibile caricare l'elenco",
-      "retry": "Riprova",
       "timeoutTitle": "Il caricamento dell'elenco ha richiesto troppo tempo",
-      "timeoutDescription": "Restringi il filtro o riprova.",
-      "orgRequiredTitle": "Scegli un'organizzazione",
-      "orgRequiredDescription": "Questo elenco mostra un'organizzazione alla volta. Sceglila con il selettore dell'organizzazione in alto nella pagina."
+      "timeoutDescription": "Restringi il filtro o riprova."
     },
     "sort": {
       "label": "Ordina per",
@@ -3199,6 +3204,32 @@
       "unchanged": "{{formatted}} già impostati così",
       "unchanged_one": "{{formatted}} già impostato così",
       "unchanged_other": "{{formatted}} già impostati così"
+    }
+  },
+  "stateParts": {
+    "loading": "Caricamento…",
+    "error": {
+      "title": "Impossibile caricare questo contenuto",
+      "timeoutTitle": "Il caricamento ha richiesto troppo tempo",
+      "timeoutHint": "Riprova tra un momento.",
+      "retry": "Riprova"
+    },
+    "noMatch": {
+      "title": "Nessun risultato corrisponde",
+      "titleFor": "Nessuna corrispondenza: {{object}}",
+      "description": "Prova a rimuovere un filtro o a modificare la ricerca.",
+      "clearFilters": "Cancella filtri"
+    },
+    "notFound": {
+      "title": "Elemento non trovato: {{object}}",
+      "description": "Potrebbe essere stato eliminato, oppure il link non è più aggiornato.",
+      "home": "Vai all'elenco"
+    },
+    "missing": {
+      "notReported": "Non segnalato",
+      "notApplicable": "Non applicabile",
+      "unknown": "Sconosciuto",
+      "none": "Nessuno"
     }
   }
 }

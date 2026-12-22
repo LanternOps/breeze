@@ -871,8 +871,8 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 	// readOnlyCompletion: a brokered writer resumed a journaled snapshot the
 	// control plane has already published — this run may only report it.
 	readOnlyCompletion := false
+	dispatched := ""
 	if journal != nil {
-		dispatched := ""
 		if m.config.BaseSnapshotID != nil {
 			dispatched = *m.config.BaseSnapshotID
 		}
@@ -948,16 +948,12 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 	// must report success even if the configured source has since vanished
 	// — the len(files)==0 exits later in this function (and in
 	// createSnapshotWithProgress) must never get a chance to fail this run
-	// first. See fetchPublishedManifest's three-state contract: only a
-	// CONFIRMED-absent result falls through to a normal run; any other
-	// error fails the job closed right here.
-	if journal != nil && resumedJournal && !journal.ContinuedFromOtherJob() {
+	// first. Only confirmed absence or a brokered manifest that cannot
+	// belong to this job permits a writable run to continue. Read errors
+	// still fail closed (see fetchPublishedManifest).
+	if journal != nil && resumedJournal {
 		resumePrefix := path.Join(snapshotRootDir, journal.snapshotID)
-		fetch := fetchPublishedManifestWithDigest
-		if stream != nil {
-			fetch = stream.adopt
-		}
-		existing, existingDigest, fetchErr := fetch(runCtx, m.config.Provider, resumePrefix)
+		existing, existingDigest, fetchErr := journal.adoptManifest(runCtx, m.config.Provider, m.config.JobID, stream)
 		if fetchErr != nil {
 			job.Status = jobStatusFailed
 			job.CompletedAt = time.Now().UTC()
@@ -1025,17 +1021,30 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 			m.attestAdoptedSnapshot(runCtx, job, journal, existing, existingDigest)
 			return job, nil
 		}
-		// existing == nil, fetchErr == nil: confirmed absent — proceed to
+		// No publication for this job. A writable run proceeds to
 		// VSS/scan/upload normally, reusing this SAME journal (no second
 		// open) all the way down to createSnapshotWithProgress's call site.
 	}
 	if readOnlyCompletion {
-		// The control plane holds this snapshot as published, but its
-		// manifest was not found; nothing may be written to it.
-		job.Status = jobStatusFailed
-		job.CompletedAt = time.Now().UTC()
-		job.Error = errors.New("the interrupted snapshot this backup continued is already published, but its manifest could not be read")
-		return job, job.Error
+		// This session surrendered its fresh ID. Retire only the local
+		// checkpoint so the next dispatch keeps its own reservation.
+		if err := journal.Complete(); err != nil {
+			log.Warn("Breeze could not remove the old checkpoint. Check the backup folder permissions before retrying.", "error", err)
+		}
+		journalOwned = true
+		return failRun(errors.New("this backup did not save today's changes: it tried to continue an earlier backup that was already finished. The next scheduled backup starts fresh. Run a backup now to protect today's changes"))
+	}
+	if _, brokered := snapshotIDIssuerOf(m.config.Provider); !brokered && journal.VerifyStoredEntries() && m.config.JobID != "" {
+		// A direct writer may share the same journal identity, but it
+		// cannot confirm that the server still permits replacement.
+		if err := journal.restartFresh(); err != nil {
+			warnJournalUnusable(job, err, journal.onFull)
+			journal.Abandon()
+			journal = nil
+		} else if err := journal.BindRun(m.config.JobID, dispatched); err != nil {
+			log.Warn("Breeze could not save the new checkpoint. A retry may repeat work. Check the checkpoint folder.", "error", err)
+		}
+		resumedJournal = false
 	}
 	if fence, ok := writerFenceOf(m.config.Provider); ok {
 		// An earlier writer of this snapshot (a redelivered or continued
@@ -1714,7 +1723,14 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 				// zero files.
 				Junctions: reparseSkipped.junctions,
 			}
-			rec := newControlRecorder(nil)
+			// The brokered writer uses the journal's ID for state-only
+			// runs too. A direct writer minted a separate ID above.
+			var stateJournal *snapshotJournal
+			if journal != nil && journal.snapshotID == snapshot.ID {
+				stateJournal = journal
+				_ = stateJournal.RecordBaseDecision("")
+			}
+			rec := newControlRecorder(stateJournal)
 			snapshot.PublishedObjects = rec.objects
 			if _, pubErr := publishSystemState(runCtx, uploadProvider, scratch, rec, snapshot.ID, systemStateStagingDir, job.SystemStateManifest); pubErr != nil {
 				job.Status = jobStatusFailed
@@ -1735,6 +1751,12 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 				job.CompletedAt = time.Now().UTC()
 				job.Error = fmt.Errorf("system state publish failed: %w", pubErr)
 				return job, job.Error
+			}
+			if stateJournal != nil {
+				if err := stateJournal.Complete(); err != nil {
+					log.Warn("Breeze saved the backup but could not remove the checkpoint. Check the checkpoint folder permissions.", "error", err)
+				}
+				journalOwned = true
 			}
 			job.Snapshot = snapshot
 			job.BytesBackedUp = 0

@@ -32,8 +32,8 @@ async function fixture() {
   const agent = await createDevice({ orgId: orgA.id, siteId: siteA.id });
   const integrationId = crypto.randomUUID();
   const collectorId = crypto.randomUUID();
-  await raw().execute(sql`INSERT INTO unifi_integrations (id, partner_id, api_key_encrypted)
-    VALUES (${integrationId}::uuid, ${partner.id}::uuid, 'k')`);
+  await raw().execute(sql`INSERT INTO unifi_integrations (id, partner_id)
+    VALUES (${integrationId}::uuid, ${partner.id}::uuid)`);
   // Self-hosted: unifi_host_id NULL. Its mapping rows carry the sentinel unifi_host_id = collector id.
   await raw().execute(sql`INSERT INTO unifi_collectors (id, integration_id, org_id, site_id, unifi_host_id, collector_device_id, controller_url, local_api_key_encrypted)
     VALUES (${collectorId}::uuid, ${integrationId}::uuid, ${orgA.id}::uuid, ${siteA.id}::uuid, NULL, ${agent.id}::uuid, 'https://controller.example', 'k')`);

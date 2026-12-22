@@ -99,7 +99,8 @@
         "builtin": "integrierter Standard",
         "legacy": "Alarmregel"
       }
-    }
+    },
+    "refreshFailed": "Diese Warnung konnte nicht aktualisiert werden. Die Anzeige ist möglicherweise veraltet."
   },
   "alertDetails": {
     "closePanel": "Panel schließen",

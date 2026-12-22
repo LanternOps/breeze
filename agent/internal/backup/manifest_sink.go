@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path"
 	"strings"
 
 	"github.com/breeze-rmm/agent/internal/backup/extsort"
@@ -152,22 +151,8 @@ func (s *manifestSink) restart() error {
 // Rebuild the command's typed JSON array while decoding a published
 // manifest. The snapshot ID can follow files, so count references only
 // after the metadata has been decoded.
-func (r *streamRun) adopt(ctx context.Context, p providers.BackupProvider, prefix string) (snap *Snapshot, digest providers.UploadDigest, err error) {
-	if err = ctx.Err(); err != nil {
-		return
-	}
-	key := path.Join(prefix, snapshotManifestKey)
-	src, err := manifestsource.OpenManifest(p, path.Base(prefix), runManifestOptions(backupScratch(ctx), key, nil))
-	if err != nil {
-		if diskErr := resumeStagingError(ctx, err); diskErr != nil {
-			return nil, digest, diskErr
-		}
-		if manifestsource.Kind(err) == "not_found" {
-			return nil, digest, nil
-		}
-		return nil, digest, fmt.Errorf("failed to check for an already-published manifest at %s: %w", key, err)
-	}
-	defer src.Close()
+func (r *streamRun) adopt(ctx context.Context, src *manifestsource.ManifestSource) (snap *Snapshot, digest providers.UploadDigest, err error) {
+	key := src.RootKey
 	_, err = src.File()
 	if err != nil {
 		if diskErr := resumeStagingError(ctx, err); diskErr != nil {
