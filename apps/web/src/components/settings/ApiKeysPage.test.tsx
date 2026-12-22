@@ -439,6 +439,17 @@ describe('ApiKeysPage search over every page', () => {
     expect(await screen.findByText('CI deploy key')).toBeInTheDocument();
   });
 
+  it('Retry after a failed search asks for the page of that search, not for the page on screen', async () => {
+    await renderPage();
+    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    await waitFor(() => expect(listUrls().at(-1)).toContain('page=2'));
+    fetchMock.mockImplementation(async () => jsonResponse({}, 500));
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'far' } });
+    fireEvent.click(await screen.findByTestId('api-keys-retry'));
+    await waitFor(() => expect(listUrls().filter((url) => url.includes('search=far'))).toHaveLength(2));
+    expect(listUrls().at(-1)).toContain('page=1&');
+  });
+
   it('drops the answer to an earlier search', async () => {
     await renderPage();
     let answerSlow: (res: Response) => void = () => {};

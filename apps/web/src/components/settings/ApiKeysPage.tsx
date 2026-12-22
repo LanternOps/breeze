@@ -36,6 +36,7 @@ export default function ApiKeysPage() {
   // and an answer to an older question is dropped.
   const filterRef = useRef<{ query: string; status: ApiKeyStatusFilter }>({ query: '', status: 'all' });
   const requestRef = useRef(0);
+  const requestedPageRef = useRef(1);
   // Whether the rows on screen are the answer to a search or a status.
   const [rowsFiltered, setRowsFiltered] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -53,6 +54,7 @@ export default function ApiKeysPage() {
 
   const fetchApiKeys = useCallback(async (page = 1) => {
     const request = ++requestRef.current;
+    requestedPageRef.current = page;
     const params = new URLSearchParams({ page: String(page) });
     const { query: search, status: onlyStatus } = filterRef.current;
     if (search) params.set('search', search);
@@ -328,7 +330,7 @@ export default function ApiKeysPage() {
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {error}
-          <button type="button" onClick={() => fetchApiKeys(currentPage)} className="ml-2 font-medium underline" data-testid="api-keys-retry">
+          <button type="button" onClick={() => fetchApiKeys(requestedPageRef.current)} className="ml-2 font-medium underline" data-testid="api-keys-retry">
             {t('apiKeysPage.tryAgain')}</button>
         </div>
       )}
