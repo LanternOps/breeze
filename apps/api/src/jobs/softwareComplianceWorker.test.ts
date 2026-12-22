@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { addMock, addBulkMock } = vi.hoisted(() => ({
   addMock: vi.fn(async () => ({ id: 'queued-job-1' })),
@@ -21,16 +21,22 @@ vi.mock('../services/redis', () => ({
   getBullMQConnection: vi.fn(() => ({})),
 }));
 
-const { dbSelectMock, resolveDeviceIdsMock } = vi.hoisted(() => ({
+const { dbSelectMock, resolveDeviceIdsMock, inContext, afterCommit, captureExceptionMock } = vi.hoisted(() => ({
   dbSelectMock: vi.fn(),
+  inContext: { held: false },
+  afterCommit: [] as Array<() => unknown>,
+  captureExceptionMock: vi.fn(),
   resolveDeviceIdsMock: vi.fn(async () => []),
 }));
 vi.mock('../db', () => ({
   db: { select: dbSelectMock },
+  hasDbAccessContext: () => inContext.held,
+  runAfterDbContextCommit: (_label: string, work: () => unknown) => { afterCommit.push(work); },
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
+vi.mock('../services/sentry', () => ({ captureException: captureExceptionMock }));
 vi.mock('../services/featureConfigResolver', () => ({
   resolveDeviceIdsForSoftwarePolicy: resolveDeviceIdsMock,
 }));
@@ -311,7 +317,51 @@ describe('scheduleSoftwareComplianceCheck jobId', () => {
     const [, , opts] = addMock.mock.calls[0] as unknown as [string, unknown, { jobId?: string }];
     expect(opts.jobId).toBeDefined();
     expect(String(opts.jobId)).not.toContain(':');
-    expect(String(opts.jobId)).toMatch(/^software-compliance-policy-1-[a-z0-9]+-[a-z0-9]+$/);
+    expect(String(opts.jobId)).toMatch(/^software-compliance-policy-1-[a-z0-9]+-7-[a-z0-9]+$/);
+  });
+});
+
+// #14839: the ordering itself is proved on real Postgres and BullMQ in
+// softwareComplianceCheckQueue.integration.test.ts.
+describe('scheduleSoftwareComplianceCheck inside a DB context', () => {
+  beforeEach(() => {
+    addMock.mockClear();
+    addMock.mockResolvedValue({ id: 'queued-job-1' });
+    captureExceptionMock.mockClear();
+    afterCommit.length = 0;
+    inContext.held = true;
+  });
+  afterEach(() => { inContext.held = false; });
+
+  it('returns the id of the job it queues after the commit', async () => {
+    const id = await scheduleSoftwareComplianceCheck(POLICY_ID, ['device-1'], 3);
+    expect(addMock).not.toHaveBeenCalled();
+    expect(afterCommit).toHaveLength(1);
+
+    await afterCommit[0]!();
+
+    const [, , opts] = addMock.mock.calls[0] as unknown as [string, unknown, { jobId?: string }];
+    expect(opts.jobId).toBe(id);
+  });
+
+  it('reports a check that could not be queued after the commit', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    addMock.mockRejectedValueOnce(new Error('queue down'));
+    await scheduleSoftwareComplianceCheck(POLICY_ID, undefined, 3);
+
+    await afterCommit[0]!();
+
+    expect(captureExceptionMock).toHaveBeenCalledWith(expect.objectContaining({ message: 'queue down' }));
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  it('waitForQueue queues at once and rejects with the failure', async () => {
+    addMock.mockRejectedValueOnce(new Error('queue down'));
+
+    await expect(scheduleSoftwareComplianceCheck(POLICY_ID, undefined, 3, { waitForQueue: true })).rejects.toThrow('queue down');
+
+    expect(afterCommit).toHaveLength(0);
   });
 });
 

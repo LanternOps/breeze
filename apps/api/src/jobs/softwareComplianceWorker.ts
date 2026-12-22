@@ -1586,10 +1586,24 @@ export async function shutdownSoftwareComplianceWorker(): Promise<void> {
   }
 }
 
+/**
+ * Queue a compliance check of one policy (or, without `policyId`, a scan of
+ * all of them). Returns the job id.
+ *
+ * Called inside a DB context, the check is queued once that context's
+ * transaction has committed, and not at all if it rolls back (#14839): the
+ * worker reads the policy on its own connection and skips a job whose
+ * generation is not the committed one, so a check queued by the write that
+ * bumped the generation was skipped whenever the worker was free. The caller
+ * then has its answer before the queue does, and a failure to queue is reported
+ * here; the next policy sweep makes the check. `waitForQueue` is for a caller
+ * that wrote nothing and must answer with that failure.
+ */
 export async function scheduleSoftwareComplianceCheck(
   policyId?: string,
   deviceIds?: string[],
-  generation?: number
+  generation?: number,
+  options: { waitForQueue?: boolean } = {},
 ): Promise<string> {
   const queue = getSoftwareComplianceQueue();
   const uniqueDeviceIds = Array.isArray(deviceIds)
@@ -1612,35 +1626,54 @@ export async function scheduleSoftwareComplianceCheck(
     resolvedGeneration = current?.approvalGeneration;
   }
 
-  const job = await queue.add(
-    policyId ? 'check-policy' : 'scan-policies',
-    policyId
-      ? {
-        type: 'check-policy',
-        policyId,
-        deviceIds: uniqueDeviceIds,
-        generation: resolvedGeneration,
-      }
-      : {
-        type: 'scan-policies',
-      },
-    {
-      // '-' separator (not ':') — BullMQ rejects custom jobIds whose colon-split
-      // length !== 3, and this 4-part id would throw. See #1101.
-      jobId: policyId
-        ? [
-          'software-compliance',
-          policyId,
-          stableShortHash(JSON.stringify(uniqueDeviceIds ?? [])),
-          Math.floor(Date.now() / ON_DEMAND_DEDUPE_WINDOW_MS).toString(36),
-        ].join('-')
-        : undefined,
-      removeOnComplete: { count: 100 },
-      removeOnFail: { count: 200 },
-      attempts: 3,
-      backoff: { type: 'exponential' as const, delay: 5000 },
-    }
-  );
+  // '-' separator (not ':') — BullMQ rejects custom jobIds whose colon-split
+  // length !== 3, and this 5-part id would throw. See #1101. The generation is
+  // part of it (#14839): a save within the window of an earlier check is
+  // another check, and the earlier job, still waiting, would be skipped as
+  // superseded.
+  const jobId = policyId
+    ? [
+      'software-compliance',
+      policyId,
+      stableShortHash(JSON.stringify(uniqueDeviceIds ?? [])),
+      resolvedGeneration ?? 'none',
+      Math.floor(Date.now() / ON_DEMAND_DEDUPE_WINDOW_MS).toString(36),
+    ].join('-')
+    : undefined;
 
-  return String(job.id);
+  const enqueue = async (): Promise<string> => {
+    const job = await queue.add(
+      policyId ? 'check-policy' : 'scan-policies',
+      policyId
+        ? {
+          type: 'check-policy',
+          policyId,
+          deviceIds: uniqueDeviceIds,
+          generation: resolvedGeneration,
+        }
+        : {
+          type: 'scan-policies',
+        },
+      {
+        jobId,
+        removeOnComplete: { count: 100 },
+        removeOnFail: { count: 200 },
+        attempts: 3,
+        backoff: { type: 'exponential' as const, delay: 5000 },
+      }
+    );
+    return String(job.id);
+  };
+
+  if (!jobId || options.waitForQueue || !dbModule.hasDbAccessContext()) return enqueue();
+
+  dbModule.runAfterDbContextCommit('softwareCompliance.check', async () => {
+    try {
+      await enqueue();
+    } catch (error) {
+      console.error(`[SoftwareComplianceWorker] Could not queue the compliance check of policy ${policyId}; the next policy sweep checks it:`, error);
+      captureException(error);
+    }
+  });
+  return jobId;
 }
