@@ -136,8 +136,8 @@ describe('the securityStatus projection', () => {
   });
 });
 
-/** The fields whose value is read from a report's JSON lists. */
-const LIST_FIELDS = ['securityStatus.encryptionMethod', 'securityStatus.passwordPolicyCompliant', 'securityStatus.localAccounts', 'securityStatus.adminAccounts'];
+/** The fields whose value is read from a report's JSON. */
+const LIST_FIELDS = ['securityStatus.encryptionStatus', 'securityStatus.encryptionMethod', 'securityStatus.passwordPolicyCompliant', 'securityStatus.localAccounts', 'securityStatus.adminAccounts'];
 
 describe('securityStatus filter fields', () => {
   it('every field is device-reported, reported included', () => {
@@ -154,7 +154,6 @@ describe('securityStatus filter fields', () => {
       ['securityStatus.firewallEnabled', 'isNull', undefined], ['securityStatus.firewallEnabled', 'isNotNull', undefined],
       ['securityStatus.provider', 'equals', 'other'], ['securityStatus.provider', 'notIn', ['sophos']],
       ['securityStatus.threatsDetected', 'lessThan', 1], ['securityStatus.threatsDetected', 'greaterThan', 0],
-      ['securityStatus.encryptionStatus', 'equals', 'unencrypted'], ['securityStatus.encryptionStatus', 'notEquals', 'encrypted'],
       ['securityStatus.status', 'equals', 'offline'], ['securityStatus.status', 'notIn', ['protected']],
       ['securityStatus.riskLevel', 'equals', 'medium'],
     ] as Array<[string, string, unknown]>) {
@@ -175,7 +174,7 @@ describe('securityStatus filter fields', () => {
     expect(compile('securityStatus.reported', 'notEquals', true)).toBe(`NOT ${row}`);
   });
 
-  it('the fields read from a report\'s JSON lists share one read per device', () => {
+  it('the fields read from a report\'s JSON share one read per device', () => {
     expect(Object.entries(fields).filter(([, f]) => f.sharedRead).map(([name]) => name).sort()).toEqual([...LIST_FIELDS].sort());
     for (const [field, operator, value] of FILTERS.filter(([name]) => LIST_FIELDS.includes(name))) {
       const leaf = compile(field, operator, value);
@@ -212,9 +211,12 @@ describe('securityStatus filter fields', () => {
     }
   });
 
-  it('names each JSON column of a report once, below two levels the planner keeps apart', () => {
+  it('names each JSON column of a report once (the encryption details in two CASEs that never both hold), below two levels the planner keeps apart', () => {
     for (const text of jsonReads()) {
-      for (const column of ['encryption_details', 'password_policy_summary', 'local_admin_summary']) {
+      const details = [...text.matchAll(/ (=|<>) 'unknown' THEN (\w+)\.encryption_details \|\| '\{\}'::jsonb END\) AS json_encryption_(unread|read)\b/g)];
+      expect(details.map((match) => [match[1], match[3]])).toEqual([['=', 'unread'], ['<>', 'read']]);
+      expect(text.match(/\bencryption_details\b/g)).toHaveLength(2);
+      for (const column of ['password_policy_summary', 'local_admin_summary']) {
         expect(text.match(new RegExp(`\\b${column}\\b`, 'g')), column).toHaveLength(1);
         expect(text).toMatch(new RegExp(`\\b${column} \\|\\| '\\{\\}'::jsonb AS json_`));
       }
@@ -223,15 +225,7 @@ describe('securityStatus filter fields', () => {
     // No other statement reads one.
     const others = [...Object.entries(securityStatusProjection.candidateSortKeys!).filter(([key]) => !LIST_FIELDS.includes(key)).map(([, value]) => render(value({})).sql),
       ...Object.values(securityStatusProjection.select).map((value) => render(value).sql), ...FILTERS.map(([field, operator, value]) => compile(field, operator, value))];
-    // But the encryption state, for a sort or a filter: the details, once, and only where the state word is unread.
-    const [encryption, rest] = [others.filter((text) => /encryption_details/.test(text)), others.filter((text) => !/encryption_details/.test(text))];
-    expect(encryption).toHaveLength(1 + FILTERS.filter(([field]) => field === 'securityStatus.encryptionStatus').length);
-    for (const text of encryption) {
-      expect(text.match(/encryption_details/g)).toHaveLength(1);
-      expect(text).toMatch(/= 'unknown' THEN coalesce\(\([\s\S]*encryption_details \|\| '\{\}'::jsonb AS json_encryption OFFSET 0\) doc\)/);
-      expect(text).toContain("'$[0 to 99]'");
-    }
-    for (const text of [...encryption, ...rest]) expect(text).not.toMatch(/password_policy_summary|local_admin_summary/);
+    for (const text of others) expect(text).not.toMatch(/encryption_details|password_policy_summary|local_admin_summary/);
   });
 
   it('an offline device with a report answers a posture filter whatever it reported', () => {

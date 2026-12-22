@@ -130,7 +130,13 @@ export function securityRow(alias: string): SecurityRow {
 // ---------------------------------------------------------------------------
 
 const ACCOUNT_LISTS = ['accounts', 'adminAccounts', 'members', 'users'] as const;
-const encryption = sql.raw('doc.json_encryption');
+/**
+ * The encryption details, read apart by whether the row's state word is unread:
+ * one of the two is always NULL. The state needs the details of an unread row
+ * only (`unreadEncryption`); what needs those of every row takes both.
+ */
+const unreadEncryption = sql.raw('doc.json_encryption_unread');
+const encryption = sql.raw('coalesce(doc.json_encryption_unread, doc.json_encryption_read)');
 const passwords = sql.raw('doc.json_passwords');
 const accounts = sql.raw('doc.json_accounts');
 /** `rawPasswordSetting`: a setting as jsonb, the value its absence stands for on the device's system, or NULL. */
@@ -146,12 +152,24 @@ const passwordSetting = (name: PasswordPolicySetting): SQL => {
 const accountNumber = (...keys: string[]) => round(toNumber(firstOf(accounts, keys)));
 const listAt = (object: SQL, key: string): SQL => sql`(CASE WHEN jsonb_typeof(${object} -> ${key}::text) = 'array' THEN ${object} -> ${key}::text END)`;
 
+/** `encryptionDetails.source`, in lower case. */
+const sourceOf = (details: SQL): SQL => sql`lower(${toText(sql`${details} -> 'source'`)})`;
+/** The first `VOLUMES_READ` volumes, NULL where none are listed. */
+const volumesOf = (details: SQL): SQL => firstEntries(listAt(details, 'volumes'), VOLUMES_READ);
+
+/** What BitLocker volumes tell where the state word is unread (`readEncryptionState`), or NULL when they do not decide it. */
+const bitLockerState = (source: SQL, volumes: SQL): SQL => sql`(CASE WHEN ${source} = 'bitlocker' THEN (
+      SELECT CASE WHEN bool_or(p.protected IS FALSE) THEN (CASE WHEN bool_or(p.protected IS TRUE) THEN 'partial' ELSE 'unencrypted' END)
+                  WHEN bool_and(p.protected IS TRUE) THEN 'encrypted' END
+        FROM (SELECT ${toBool(sql`v.volume -> 'protected'`)} AS protected FROM jsonb_array_elements(${volumes}) v(volume)
+               WHERE jsonb_typeof(v.volume) = 'object' OFFSET 0) p) END)`;
+
 /** What the values are made from, by its column in `reportRead`. */
 const REPORT_COLUMNS = {
-  /** `encryptionDetails.source`, in lower case. */
-  source: ['json_source', () => sql`lower(${toText(sql`${encryption} -> 'source'`)})`],
-  /** The first `VOLUMES_READ` volumes, NULL where none are listed. */
-  volumes: ['json_volumes', () => firstEntries(listAt(encryption, 'volumes'), VOLUMES_READ)],
+  source: ['json_source', () => sourceOf(encryption)],
+  volumes: ['json_volumes', () => volumesOf(encryption)],
+  /** The state the volumes of a row with an unread state word tell; NULL where they do not decide it and where the word was read. */
+  volumesState: ['json_volumes_state', () => bitLockerState(sourceOf(unreadEncryption), volumesOf(unreadEncryption))],
   /** The first `CHECKS_READ` checks of the password policy, NULL where none are listed. */
   checks: ['json_checks', () => firstEntries(listAt(passwords, 'checks'), CHECKS_READ)],
   minLength: ['json_min_length', () => toNumber(passwordSetting('minLength'))],
@@ -188,7 +206,8 @@ export function securityReport(alias: string): SecurityReport {
  * expression that names it, so one that a volume, a check or an account
  * evaluates would read the report for each of them. Here the inner SELECT names
  * each JSON column once: `||` with an empty object yields the value in memory,
- * and everything else is made from that. (It turns a value that is not an object
+ * and everything else is made from that. The encryption details are named
+ * twice, in two CASEs that never both hold, so they too are read at most once. (It turns a value that is not an object
  * into an array, which has no keys either.) `OFFSET 0` keeps both levels: the
  * planner neither puts an expression back where its column is used nor computes
  * one that is not used, so a column no value needs is not read at all.
@@ -198,9 +217,13 @@ export function securityReport(alias: string): SecurityReport {
  */
 export function reportRead(alias: string, row: string, os: SQL, columns: SQL, from: SQL): SQL {
   const json = (column: string) => sql.raw(`${row}.${column} || '{}'::jsonb`);
+  const word = encryptionWord(securityRow(row));
   const values = Object.values(REPORT_COLUMNS).map(([column, value]) => sql`${value()} AS ${sql.raw(column)}`);
   return sql`(SELECT doc.*, ${sql.join(values, sql`, `)}
-      FROM (SELECT ${columns}, ${os}::text AS json_device_os, ${json('encryption_details')} AS json_encryption, ${json('password_policy_summary')} AS json_passwords,
+      FROM (SELECT ${columns}, ${os}::text AS json_device_os,
+                   (CASE WHEN ${word} = 'unknown' THEN ${json('encryption_details')} END) AS json_encryption_unread,
+                   (CASE WHEN ${word} <> 'unknown' THEN ${json('encryption_details')} END) AS json_encryption_read,
+                   ${json('password_policy_summary')} AS json_passwords,
                    ${json('local_admin_summary')} AS json_accounts
               ${from} OFFSET 0) doc
     OFFSET 0) ${sql.raw(alias)}`;
@@ -235,21 +258,13 @@ export const encryptionWord = (row: SecurityRow): SQL => {
     WHEN ${text} LIKE '%encrypted%' THEN 'encrypted' ELSE 'unencrypted' END)`;
 };
 
-/** What BitLocker volumes tell where the state word is unread (`readEncryptionState`), or NULL when they do not decide it. */
-const bitLockerState = (source: SQL, volumes: SQL): SQL => sql`(CASE WHEN ${source} = 'bitlocker' THEN (
-      SELECT CASE WHEN bool_or(p.protected IS FALSE) THEN (CASE WHEN bool_or(p.protected IS TRUE) THEN 'partial' ELSE 'unencrypted' END)
-                  WHEN bool_and(p.protected IS TRUE) THEN 'encrypted' END
-        FROM (SELECT ${toBool(sql`v.volume -> 'protected'`)} AS protected FROM jsonb_array_elements(${volumes}) v(volume)
-               WHERE jsonb_typeof(v.volume) = 'object' OFFSET 0) p) END)`;
-const stateOf = (word: SQL, volumes: SQL): SQL => sql`(CASE WHEN ${word} = 'unknown' THEN coalesce(${volumes}, 'unknown') ELSE ${word} END)`;
-
-/** `readEncryptionState` of a row of `reportRead`. `word` is the row's `encryptionWord`. */
+/**
+ * `readEncryptionState` of a row of `reportRead`. `word` is the row's
+ * `encryptionWord`. Alone, it reads the details of a row whose word is unread
+ * and of no other.
+ */
 export const encryptionState = (report: SecurityReport, word: SQL = encryptionWord(report)): SQL =>
-  stateOf(word, bitLockerState(report.source, report.volumes));
-
-/** The same of a `security_status` row, for a sort or a filter: it reads the details of a row whose word is unread, once. */
-export const encryptionStateOfRow = (row: SecurityRow): SQL => stateOf(encryptionWord(row), sql`(
-    SELECT ${bitLockerState(REPORT_COLUMNS.source[1](), REPORT_COLUMNS.volumes[1]())} FROM (SELECT ${row.encryptionDetails} || '{}'::jsonb AS json_encryption OFFSET 0) doc)`);
+  sql`(CASE WHEN ${word} = 'unknown' THEN coalesce(${report.volumesState}, 'unknown') ELSE ${word} END)`;
 
 /** `deriveEncryptionMethod`: the first protected volume's method for `lsblk`. `state` is the row's `encryptionState`. */
 export const encryptionMethod = (report: SecurityReport, state: SQL = encryptionState(report)): SQL => {

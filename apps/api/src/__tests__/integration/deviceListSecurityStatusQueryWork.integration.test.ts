@@ -32,6 +32,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { DEVICE_LIST_SECURITY_STATUS_SORT_KEYS, type DeviceListQueryInput, type DeviceListSecurityStatusProjection } from '@breeze/shared';
 import { db, withDbAccessContext, type DbAccessContext } from '../../db';
 import { buildOrgAccessClosures } from '../../middleware/auth';
+import { readDeviceListCounts } from '../../services/deviceListQuery/counts';
 import { runDeviceListQuery } from '../../services/deviceListQuery/run';
 import type { DeviceListAuth } from '../../services/deviceListQuery/scope';
 import { DEVICE_LIST_PROJECTIONS } from '../../services/deviceListQuery/projections';
@@ -590,6 +591,81 @@ describe('POST /devices/query: the work of a securityStatus sort and filter', ()
         ...over(`${name} count`, many[1]!, empty[1]! + columns * (once + SLACK)),
       ];
     });
+    expect(misses).toEqual([]);
+  }, 180_000);
+
+  // A plan that joins the devices to the reports in a loop over a sequential
+  // scan, the device's match tested after the scan's own filter, runs a
+  // condition inside an EXISTS on every report stored before the device's, for
+  // every device. The planner may take it for a small organization, so the
+  // number of reads must not depend on the plan or on the order of the table.
+  runDb('the encryption state reads the details of a device once per statement, whatever the plan and the order of the reports, and only where the state word is unread', async () => {
+    const f = await seedLarge(2);
+    const { auth, context } = partner(f);
+    const state = (value: string) => ({ field: 'securityStatus.encryptionStatus', operator: 'equals', value });
+    const method = (value: string) => ({ field: 'securityStatus.encryptionMethod', operator: 'equals', value });
+    const where = (...conditions: unknown[]) => ({ filter: { operator: 'AND', conditions } });
+    // `reads`: of the details, by the count or the tiles, with the state word unread, then read.
+    const requests: ReadonlyArray<{ name: string; reads: [number, number]; request?: Record<string, unknown>; tiles?: unknown[] }> = [
+      { name: 'one condition', reads: [1, 0], request: one('encryptionStatus', 'notEquals', 'partial') },
+      { name: 'notIn', reads: [1, 0], request: one('encryptionStatus', 'notIn', ['partial', 'unencrypted']) },
+      { name: 'OR', reads: [1, 0], request: { filter: { operator: 'OR', conditions: ['unencrypted', 'unknown', 'encrypted'].map(state) } } },
+      { name: 'with the method', reads: [1, 1], request: where({ ...state('partial'), operator: 'notEquals' }, { ...method('x'), operator: 'notEquals' }) },
+      { name: 'sort', reads: [0, 0], request: { sort: { key: 'securityStatus.encryptionStatus', dir: 'desc' } } },
+      { name: 'state tiles', reads: [1, 0], tiles: ['encrypted', 'partial', 'unencrypted', 'unknown'].map((v) => ({ key: v, ...where(state(v)) })) },
+      { name: 'state and method tiles', reads: [1, 1], tiles: [{ key: 'encrypted', ...where(state('encrypted')) }, { key: 'unknown', ...where(state('unknown')) },
+        { key: 'bitlocker', ...where(method('bitlocker')) }, { key: 'luks', ...where(method('luks')) }] },
+    ];
+    const settings: Record<string, string[]> = { 'default plan': [], 'loop over a sequential scan': ['enable_indexscan', 'enable_bitmapscan', 'enable_indexonlyscan', 'enable_hashjoin', 'enable_mergejoin', 'enable_material'] };
+    const measure = async () => {
+      const blocks = new Map<string, number[]>();
+      for (const [plan, off] of Object.entries(settings)) for (const { name, request = {}, tiles } of requests) {
+        const query = listQuery({ pageSize: PAGE_SIZE, include: [{ name: 'securityStatus' }], ...request }) as DeviceListQueryInput;
+        const { value, plans } = await withDbAccessContext(context, async () => {
+          for (const setting of off) await db.execute(sql`SELECT set_config(${setting}, 'off', true)`);
+          return plansOf<unknown>(() => (tiles ? readDeviceListCounts(auth, undefined, query, tiles as never) : runDeviceListQuery(auth, undefined, query)),
+            tiles ? /per_class/ : new RegExp(`${PAGE.source}|${COUNT.source}`));
+        });
+        expect(plans, name).toHaveLength(tiles ? 1 : 2);
+        if (tiles) expect((value as { counts: Record<string, number> }).counts, name).toMatchObject({ encrypted: 6 });
+        else expect(rowsOf(value as { data: unknown }).map((row) => row.hostname), name).toContain('large-1');
+        blocks.set(`${plan}, ${name}`, plans.map(blocksRead));
+      }
+      return blocks;
+    };
+    const admin = getTestDb();
+    const misses: string[] = [];
+    for (const [i, word] of ['unknown', 'encrypted'].entries()) {
+      const store = async (stored: boolean) => {
+        await storeReport(f, STORED);
+        // A report read from out of line, or one small enough to stay in the row, with the same values.
+        await admin.execute(sql`UPDATE security_status SET encryption_status = ${word},
+            encryption_details = CASE WHEN ${stored} THEN encryption_details ELSE '{"source": "BitLocker", "volumes": [{"mount": "V1", "method": "6", "protected": true}]}'::jsonb END
+          WHERE device_id = (SELECT id FROM devices WHERE org_id = ${f.p1.orgA}::uuid AND hostname = 'large-1')`);
+        // Every other report moves behind the large one in the table.
+        await admin.execute(sql`UPDATE security_status SET threat_count = threat_count
+          WHERE device_id <> (SELECT id FROM devices WHERE org_id = ${f.p1.orgA}::uuid AND hostname = 'large-1')`);
+        await admin.execute(sql.raw('ANALYZE public.security_status'));
+        const [first] = Array.from(await admin.execute(sql`SELECT d.hostname FROM security_status s JOIN devices d ON d.id = s.device_id ORDER BY s.ctid LIMIT 1`));
+        expect(first).toEqual({ hostname: 'large-1' });
+      };
+      await store(false);
+      const inline = await measure();
+      await store(true);
+      const large = await measure();
+      const once = await controlBlocks(f, sql`ss.encryption_details ->> 'source'`) - await controlBlocks(f, sql`pg_column_size(ss.encryption_details)`);
+      // One read more costs more than the slack, so the bound below tells one from two.
+      expect(once).toBeGreaterThan(SLACK);
+      for (const plan of Object.keys(settings)) for (const { name, reads, tiles } of requests) {
+        const key = `${plan}, ${name}`;
+        const added = large.get(key)!.map((n, statement) => n - inline.get(key)![statement]!);
+        const last = reads[i]!;
+        // The page: its filter's reads, or its sort's, and the row's own one read of the details.
+        const page = name === 'sort' ? 1 - i : last;
+        const bounds = tiles ? [last] : [page + 1, last];
+        misses.push(...added.flatMap((n, statement) => over(`word ${word}, ${key}, ${tiles ? 'tiles' : ['page', 'count'][statement]}`, n, bounds[statement]! * once + SLACK)));
+      }
+    }
     expect(misses).toEqual([]);
   }, 180_000);
 

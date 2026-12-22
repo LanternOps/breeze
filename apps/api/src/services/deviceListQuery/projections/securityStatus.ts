@@ -30,9 +30,12 @@
  *   `isNull`, and no other. `securityStatus.reported` alone selects the devices
  *   with no row (`equals false`); `recoveryKeyEscrowed` is not a report value
  *   and is tested on every device.
- * - A filter on a value made from the report's JSON lists (encryption method,
- *   password compliance, account counts) tests one read of the row
- *   (`filterRead`), made once per device however many conditions test it.
+ * - A filter on a value made from the report's JSON (encryption state and
+ *   method, password compliance, account counts) tests one read of the row
+ *   (`filterRead`), made once per device however many conditions test it, and
+ *   whatever the plan: a condition inside the `EXISTS` can run on every report
+ *   a scan passes, for every device, so it may only read plain columns. The
+ *   state alone reads the details of the rows whose state word is unread.
  *
  * Every read of a JSON list is bounded, the same way everywhere
  * (`VOLUMES_READ`, `CHECKS_READ`, `ACCOUNTS_READ`). The lateral, a sort and the
@@ -56,7 +59,6 @@ import {
   antivirusStatus,
   encryptionMethod,
   encryptionState,
-  encryptionStateOfRow,
   encryptionVolumes,
   encryptionWord,
   localAccounts,
@@ -240,7 +242,7 @@ const SORT_VALUES: Record<string, { type: string; value: () => SQL }> = {
   'securityStatus.lastScanAt': { type: 'timestamp without time zone', value: column('last_scan') },
   'securityStatus.definitionsUpdatedAt': { type: 'timestamp without time zone', value: column('definitions_date') },
   'securityStatus.firewallEnabled': { type: 'boolean', value: column('firewall_enabled') },
-  'securityStatus.encryptionStatus': { type: 'integer', value: () => perCandidate((row) => rank(encryptionStateOfRow(row), ENCRYPTION_STATE_ORDER)) },
+  'securityStatus.encryptionStatus': { type: 'integer', value: () => reportPerCandidate((report) => rank(encryptionState(report), ENCRYPTION_STATE_ORDER)) },
   'securityStatus.encryptionMethod': { type: 'text', value: () => reportPerCandidate((report) => natural(encryptionMethod(report))) },
   'securityStatus.recoveryKeyEscrowed': { type: 'boolean', value: escrowedCandidates },
   'securityStatus.passwordPolicyCompliant': { type: 'boolean', value: () => reportPerCandidate(passwordCompliant) },
@@ -268,8 +270,9 @@ const reportRow = (condition?: SQL): SQL =>
 const onReport = (value: (row: SecurityRow) => SQL, comparison: Comparison): SQL =>
   reportRow(sql`(${comparison.over(value(securityRow('sf')))}) IS TRUE`);
 
-/** The values made from the report's JSON lists, by their column in the shared read. */
+/** The values made from the report's JSON, by their column in the shared read. */
 const LIST_VALUES = {
+  encryption_state: (report: SecurityReport) => encryptionState(report),
   encryption_method: (report: SecurityReport) => encryptionMethod(report),
   compliant: passwordCompliant,
   local_accounts: localAccounts,
@@ -385,8 +388,8 @@ const filterFields: Record<string, DeviceListProjectionFilterField> = {
     onReport((row) => sql`coalesce(${row.threatCount}, 0)`, countComparison('securityStatus.threatsDetected', operator, value))),
   'securityStatus.firewallEnabled': field((operator, value) =>
     onReport((row) => row.firewallEnabled, booleanComparison('securityStatus.firewallEnabled', operator, value, true))),
-  'securityStatus.encryptionStatus': field((operator, value) =>
-    onReport(encryptionStateOfRow, textComparison('securityStatus.encryptionStatus', operator, value, ENCRYPTION_STATES))),
+  'securityStatus.encryptionStatus': listField((operator, value) =>
+    onListValue('encryption_state', textComparison('securityStatus.encryptionStatus', operator, value, ENCRYPTION_STATES))),
   'securityStatus.encryptionMethod': listField((operator, value) =>
     onListValue('encryption_method', textComparison('securityStatus.encryptionMethod', operator, value))),
   'securityStatus.recoveryKeyEscrowed': field((operator, value) => {
