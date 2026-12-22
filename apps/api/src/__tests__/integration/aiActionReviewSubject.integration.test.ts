@@ -6,7 +6,7 @@
 import './setup';
 import { describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { aiSessions } from '../../db/schema';
+import { aiSessions, brainDeviceContext } from '../../db/schema';
 import { buildActionReviewInput, findDecidedCalls } from '../../services/aiActionReview/subject';
 import { createOrganization, createSite } from './db-utils';
 import {
@@ -174,6 +174,35 @@ describe('buildActionReviewInput', () => {
     const input = (await only(t))!;
     expect(input.targets.deviceCount).toBe(2);
     expect(input.toolInput).toEqual({ groupId: '99999999-9999-4999-8999-999999999999' });
+  });
+
+  it('finds the device behind a note, which is all that closing a note names', async () => {
+    const t = await seedTenant();
+    const other = await seedTenant();
+    const note = async (tenant: Tenant, hostname: string) => {
+      const [row] = await getTestDb().insert(brainDeviceContext).values({
+        orgId: tenant.orgId, deviceId: await seedDevice(tenant, hostname), contextType: 'followup', summary: 'check the fan',
+      }).returning({ id: brainDeviceContext.id });
+      return row!.id;
+    };
+    const s = await chat(t);
+    const close = (contextId: string) => seedCard(t, s, 'approved', { toolName: 'resolve_device_context', toolInput: { contextId } });
+
+    const mine = { executionId: await close(await note(t, 'FRONT-DESK')) };
+    expect((await buildActionReviewInput(mine, t.partnerId))!.targets)
+      .toMatchObject({ deviceNames: ['FRONT-DESK'], deviceCount: 1, orgCount: 1 });
+    const foreign = { executionId: await close(await note(other, 'OTHER-PARTNER-PC')) };
+    expect((await buildActionReviewInput(foreign, t.partnerId))!.targets)
+      .toEqual({ deviceNames: [], deviceCount: 0, orgNames: [], orgCount: 0 });
+  });
+
+  it('names the action a tool selects under another argument', async () => {
+    const t = await seedTenant();
+    const deviceId = await seedDevice(t, 'FRONT-DESK');
+    await seedCard(t, await chat(t), 'approved', {
+      toolName: 'launch_specialist', toolInput: { kind: 'device_troubleshooting', orgId: t.orgId, params: { deviceId, goal: 'slow' } },
+    });
+    expect(await only(t)).toMatchObject({ action: 'device_troubleshooting', targets: { deviceCount: 1, orgCount: 1 } });
   });
 
   it('caps the names and keeps the count', async () => {

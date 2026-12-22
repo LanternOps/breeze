@@ -30,11 +30,12 @@
  */
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../../db';
-import { devices, organizations } from '../../db/schema';
+import { brainDeviceContext, devices, organizations } from '../../db/schema';
 import { approvalFactorEnum } from '../../db/schema/approvals';
 import type { HumanDecision } from '../../db/schema/aiActionReviews';
 import { utcWallTime } from '../../jobs/retentionBatch';
 import { stripMcpPrefix } from '../mcpToolNames';
+import { callAction } from './effects';
 import type { ActionReviewInput } from './types';
 
 export const EARLIER_MESSAGES_MAX = 5;
@@ -49,6 +50,8 @@ export const TARGET_NAMES_MAX = 20;
 export const EXPIRED_WITHOUT_ANSWER_MESSAGES = ['Approval timed out', 'Approval request expired'] as const;
 /** `PLAN_APPROVAL_TOOL_NAME` (approvals/chatPlanApproval.ts), pinned the same way. */
 export const PLAN_TOOL_NAME = 'propose_action_plan';
+/** Its only argument is the note's id: the device is on the stored note. */
+const CLOSE_NOTE_TOOL_NAME = 'resolve_device_context';
 
 export interface DecidedCall {
   executionId: string;
@@ -154,14 +157,21 @@ export async function buildActionReviewInput(
     if (current === undefined) return null;
 
     const toolInput = isRecord(row.tool_input) ? row.tool_input : {};
+    const toolName = stripMcpPrefix(row.tool_name);
+    const named = collectNamedTargets([toolInput, row.intent_arguments]);
+    if (toolName === CLOSE_NOTE_TOOL_NAME) {
+      const deviceId = await deviceOfNote(partnerId, toolInput.contextId);
+      if (deviceId) { named.deviceIds.push(deviceId); named.anyIds.push(deviceId); }
+    }
     return {
-      toolName: stripMcpPrefix(row.tool_name),
-      action: typeof toolInput.action === 'string' ? toolInput.action : null,
+      toolName,
+      // A specialist's kind and a command's type are the action too, so the report can tell them apart.
+      action: callAction({ toolName, action: typeof toolInput.action === 'string' ? toolInput.action : null, toolInput }),
       currentMessage: current,
       earlierMessages: earlier.reverse(),
       toolInput,
       // An intent freezes a device group into its `deviceIds` when it is created.
-      targets: await resolveTargets(partnerId, collectNamedTargets([toolInput, row.intent_arguments])),
+      targets: await resolveTargets(partnerId, named),
     };
   }, 'aiActionReview.buildInput');
 }
@@ -220,6 +230,17 @@ export function collectNamedTargets(args: unknown): NamedTargets {
   };
   visit(args, null, 0);
   return { deviceIds: [...deviceIds], orgIds: [...orgIds], anyIds: [...anyIds], unreadableDevice, unreadableOrg };
+}
+
+/** The device a saved note is about; null when the note is not one of this partner's. */
+async function deviceOfNote(partnerId: string, noteId: unknown): Promise<string | null> {
+  if (typeof noteId !== 'string' || !UUID.test(noteId)) return null;
+  const [note] = await db
+    .select({ deviceId: brainDeviceContext.deviceId })
+    .from(brainDeviceContext)
+    .innerJoin(organizations, eq(organizations.id, brainDeviceContext.orgId))
+    .where(and(eq(brainDeviceContext.id, noteId), eq(organizations.partnerId, partnerId)));
+  return note?.deviceId ?? null;
 }
 
 /**

@@ -443,8 +443,9 @@ function uuidList(raw: string | undefined): ReadonlySet<string> {
  * AI auto mode, wave 1 (#11990): the partners whose already decided AI
  * approvals jobs/aiActionReviewShadow.ts reviews, from
  * BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS (comma-separated UUIDs, parsed as
- * above). Empty or absent = the job reads nothing and calls no model. Read at
- * CALL time.
+ * above). Empty or absent = the job reads nothing and calls no model. Each
+ * review is paid from the AI budget of the conversation's org, so list only
+ * partners whose AI use you pay for. Read at CALL time.
  */
 export function aiActionReviewShadowPartnerIds(): ReadonlySet<string> {
   return uuidList(process.env.BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS);
