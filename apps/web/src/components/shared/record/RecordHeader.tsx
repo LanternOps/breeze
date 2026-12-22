@@ -335,7 +335,7 @@ function ScopeOf({ kind, id, scope, slot }: { kind: EntityKind; id: string; scop
   );
 }
 
-/** Says so when the header's organization is not the record's, unless the page decides. Null: no line. Nothing while that is loading or failed. */
+/** Says so when the header's organization is not the record's, unless the page decides. Null: no line, also while that is loading or failed, or a name in the sentence is not known. */
 function useScopeLine(scope: Scope): string | null {
   const { t } = useTranslation('common');
   const selected = useOrgScope();
@@ -345,10 +345,10 @@ function useScopeLine(scope: Scope): string | null {
   const elsewhere = selected.status === 'resolved' && selected.orgId !== scope.orgId;
   if (scope.partnerWide || scope.orgId === null || !(show ?? elsewhere)) return null;
   if (text !== undefined) return text;
-  const orgName = scope.orgName ?? storeName ?? '';
-  return selected.status !== 'resolved' || selected.scope === 'all'
-    ? t('recordPage.scopeLineAll', { orgName })
-    : t('recordPage.scopeLine', { currentOrg: selectedName ?? '', orgName });
+  const orgName = scope.orgName || storeName;
+  if (!orgName) return null;
+  if (selected.status !== 'resolved' || selected.scope === 'all') return t('recordPage.scopeLineAll', { orgName });
+  return selectedName ? t('recordPage.scopeLine', { currentOrg: selectedName, orgName }) : null;
 }
 
 interface ScopeLineProps {
