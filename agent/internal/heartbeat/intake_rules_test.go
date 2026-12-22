@@ -154,11 +154,11 @@ func TestOneSlowFlushRefusesNothing(t *testing.T) {
 // says nothing about the disk while it answers.
 func TestQueueForTheStoreIsNotAStall(t *testing.T) {
 	p, api := startConnected(t, websocket.CommandReconcileCapability)
-	p.commandJournal.store.wait = 200 * time.Millisecond
+	p.commandJournal.store.wait = time.Second // longer than any one flush, shorter than all
 	turn := make(chan struct{}, 1)
 	p.store.hook(func(string, string) error {
 		turn <- struct{}{}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(50 * time.Millisecond)
 		<-turn
 		return nil
 	}, nil)

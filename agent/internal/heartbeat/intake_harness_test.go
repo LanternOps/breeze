@@ -144,13 +144,20 @@ func startIntakeProcess(t *testing.T, url, root string, run func(cmd Command) to
 	guard := h.commandJournal.store
 	t.Cleanup(func() {
 		guard.close()
-		// What was recorded late is still being dealt with, on this disk.
+		// Answers, and what was recorded late, may still be on their way to
+		// this disk.
 		settled := make(chan struct{})
-		go func() { defer close(settled); guard.lates.Wait(); <-guard.behind.Flushed() }()
+		go func() {
+			defer close(settled)
+			<-h.polled.Flushed()
+			h.answers.Wait()
+			guard.lates.Wait()
+			<-guard.behind.Flushed()
+		}()
 		select {
 		case <-settled:
 		case <-time.After(10 * time.Second):
-			t.Error("a late record was never dealt with")
+			t.Error("an answer or a late record was never dealt with")
 		}
 	})
 	return &intakeAgentProcess{Heartbeat: h, store: store, runs: runs, root: root}

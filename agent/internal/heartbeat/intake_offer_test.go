@@ -102,7 +102,12 @@ func TestCommandBeforeTheWelcomeWaitsForIt(t *testing.T) {
 					if path == "websocket" {
 						api.write(t, map[string]any{"id": id, "type": deliveryTestType})
 					} else {
-						go p.takePolled([]Command{{ID: id, Type: deliveryTestType, session: session}})
+						taken := make(chan struct{})
+						go func() {
+							defer close(taken)
+							p.takePolled([]Command{{ID: id, Type: deliveryTestType, session: session}})
+						}()
+						defer func() { <-taken }()
 					}
 					time.Sleep(200 * time.Millisecond)
 					if _, decided := p.handled.get(id); decided {
@@ -114,6 +119,32 @@ func TestCommandBeforeTheWelcomeWaitsForIt(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+// A disk known to be stuck does not cut the wait short for a command that turns
+// out to need its record.
+func TestCommandBeforeTheWelcomeOutwaitsAStuckDisk(t *testing.T) {
+	api := newSlowWelcome(t)
+	p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
+	p.commandJournal.store.wait = 300 * time.Millisecond
+	connectWS(t, p.Heartbeat, api.URL)
+	awaitCond(t, "the upgrade", func() bool { return api.upgrades() == 1 })
+	release := p.stall(t)
+	p.HandleCommand(websocket.Command{ID: uuid.NewString(), Type: deliveryTestType}) // finds out
+	if !p.commandJournal.store.isStalled() {
+		t.Fatal("setup: the store is not known to be stuck")
+	}
+	id := uuid.NewString()
+	api.write(t, map[string]any{"id": id, "type": deliveryTestType})
+	time.Sleep(50 * time.Millisecond)
+	api.welcome(t, websocket.CommandReconcileCapability)
+	time.Sleep(600 * time.Millisecond)
+	release()
+	p.awaitOver(t, id)
+	p.wantRuns(t, id, 1)
+	if _, ok := p.store.Lookup(id); !ok {
+		t.Fatal("it ran without a record")
 	}
 }
 
@@ -152,11 +183,16 @@ func TestWelcomeDuringTheWriteThatFails(t *testing.T) {
 	ws := connectWS(t, p.Heartbeat, api.URL)
 	awaitCond(t, "the upgrade", func() bool { return api.upgrades() == 1 })
 	id := uuid.NewString()
-	go p.takePolled([]Command{{ID: id, Type: deliveryTestType, session: session}})
+	taken := make(chan struct{})
+	go func() {
+		defer close(taken)
+		p.takePolled([]Command{{ID: id, Type: deliveryTestType, session: session}})
+	}()
 	<-entered
 	api.welcome(t, websocket.CommandReconcileCapability)
 	awaitCond(t, "the welcome", func() bool { return ws.LastReconcileOffer().Offered() })
 	close(fail)
+	<-taken
 	p.awaitOver(t, id)
 	p.wantRuns(t, id, 0)
 }
