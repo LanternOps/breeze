@@ -14,7 +14,14 @@
  *     including the account-wide refusal (assertNoMembershipOutsideScope);
  *   - the D1 re-check: a caller downgraded while the request waits on the
  *     caller's own membership row gets 409 and nothing is written;
- *   - audit rows carry actorScope 'partner' under the target org.
+ *   - audit rows carry actorScope 'partner' under the target org;
+ *   - resend: allowed for an invite only in this org, refused otherwise;
+ *   - an email held outside the partner answers like an unused one;
+ *   - a caller cannot assign a role wider than their own;
+ *   - a platform administrator is refused as a role, removal or MFA target;
+ *   - an existing member (also a disabled SSO one) is left unchanged, and a
+ *     removed account is invited again (#14847 at the partner side);
+ *   - the invite acts on the account row it locked, not on an earlier read.
  */
 import './setup';
 import { randomUUID } from 'node:crypto';
@@ -45,8 +52,8 @@ const writer = postgres(process.env.DATABASE_URL!, { max: 1, onnotice: () => und
 beforeEach(() => { mail.sendInvite.mockReset(); mail.sendInvite.mockResolvedValue(undefined); });
 afterAll(async () => { await writer.end({ timeout: 5 }); });
 
-async function fixture(opts: { orgAccess?: 'all' | 'selected' } = {}) {
-  const env = await setupTestEnvironment({ scope: 'partner', sessionWithSecondFactor: true });
+async function fixture(opts: { orgAccess?: 'all' | 'selected'; rolePermissions?: Array<{ resource: string; action: string }> } = {}) {
+  const env = await setupTestEnvironment({ scope: 'partner', sessionWithSecondFactor: true, rolePermissions: opts.rolePermissions });
   if (opts.orgAccess === 'selected') {
     await getTestDb().update(partnerUsers).set({ orgAccess: 'selected', orgIds: [env.organization.id] })
       .where(eq(partnerUsers.userId, env.user.id));
@@ -209,6 +216,135 @@ describe('POST /orgs/:orgId/users/invite', () => {
   });
 });
 
+describe('invite answers (#14847 at the partner side)', () => {
+  it('answers an email held outside the partner exactly like an unused one, writing nothing', async () => {
+    const fx = await fixture();
+    const outsider = await createUser({ orgId: fx.foreignOrg.id, partnerId: fx.foreignOrg.partnerId, email: `outsider-${fx.suffix}@example.test` });
+    await assignUserToOrganization(outsider.id, fx.foreignOrg.id, fx.template.id);
+    const before = await userByEmail(outsider.email);
+
+    const held = await fx.invite(fx.orgA.id, { email: outsider.email });
+    const unused = await fx.invite(fx.orgA.id, { email: `unused-${fx.suffix}@example.test` });
+    expect(held.status).toBe(201);
+    expect(unused.status).toBe(201);
+    const heldBody = await held.json();
+    expect(Object.keys(heldBody).sort()).toEqual(['email', 'id', 'inviteEmailSent', 'name', 'roleId', 'status']);
+    expect(heldBody).toMatchObject({ email: outsider.email, status: 'invited', inviteEmailSent: false });
+    expect(heldBody.id).not.toBe(outsider.id);
+    expect(await userByEmail(outsider.email)).toEqual(before);
+    expect((await memberships(outsider.id)).map((m) => m.orgId)).toEqual([fx.foreignOrg.id]);
+    expect(mail.sendInvite).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a disabled SSO member of this org as it is, with the existing 409', async () => {
+    const fx = await fixture();
+    const sso = await orgMember(fx.env.partner.id, fx.orgA.id, fx.template.id, fx.suffix);
+    await getTestDb().update(users).set({ status: 'disabled', passwordHash: null, mfaEnabled: true, mfaSecret: 'sealed-test-secret', mfaMethod: 'totp' })
+      .where(eq(users.id, sso.id));
+    const before = await userByEmail(sso.email);
+
+    const res = await fx.invite(fx.orgA.id, { email: sso.email });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'CONFLICT', error: 'User already exists in this scope' });
+    expect(await userByEmail(sso.email)).toEqual(before);
+  });
+
+  it('answers a disabled, passwordless member of another tenant like an unused email', async () => {
+    const fx = await fixture();
+    const other = await createUser({ orgId: fx.foreignOrg.id, partnerId: fx.foreignOrg.partnerId, email: `other-sso-${fx.suffix}@example.test` });
+    await assignUserToOrganization(other.id, fx.foreignOrg.id, fx.template.id);
+    await getTestDb().update(users).set({ status: 'disabled', passwordHash: null }).where(eq(users.id, other.id));
+    const before = await userByEmail(other.email);
+
+    const res = await fx.invite(fx.orgA.id, { email: other.email });
+    expect(res.status).toBe(201);
+    expect((await res.json()).id).not.toBe(other.id);
+    expect(await userByEmail(other.email)).toEqual(before);
+    expect((await memberships(other.id)).map((m) => m.orgId)).toEqual([fx.foreignOrg.id]);
+  });
+
+  it('invites a removed account again, as a clean invited account in this org', async () => {
+    const fx = await fixture();
+    const removed = await createUser({ partnerId: fx.env.partner.id, orgId: null, email: `removed-${fx.suffix}@example.test` });
+    await getTestDb().update(users).set({ status: 'disabled', passwordHash: null, isPlatformAdmin: false }).where(eq(users.id, removed.id));
+
+    const res = await fx.invite(fx.orgA.id, { email: removed.email });
+    expect(res.status).toBe(201);
+    const after = await userByEmail(removed.email);
+    expect(after).toMatchObject({ id: removed.id, status: 'invited', orgId: fx.orgA.id, partnerId: fx.env.partner.id });
+    expect((await memberships(removed.id)).map((m) => m.orgId)).toEqual([fx.orgA.id]);
+  });
+});
+
+describe('resend invite from the partner side', () => {
+  it('resends an invite whose only membership is this org', async () => {
+    const fx = await fixture();
+    const email = `resend-${fx.suffix}@example.test`;
+    expect((await fx.invite(fx.orgA.id, { email })).status).toBe(201);
+    const invitee = await userByEmail(email);
+
+    const res = await fx.call('POST', `/${fx.orgA.id}/users/${invitee!.id}/resend-invite`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ success: true });
+    expect(mail.sendInvite).toHaveBeenCalledTimes(2);
+    expect((await auditRow('user.invite.resend', invitee!.id)).details).toMatchObject({ actorScope: 'partner' });
+  });
+
+  it('refuses an account that is not invited, and an invite that also holds another org', async () => {
+    const fx = await fixture();
+    const active = await orgMember(fx.env.partner.id, fx.orgA.id, fx.template.id, fx.suffix);
+    const notInvited = await fx.call('POST', `/${fx.orgA.id}/users/${active.id}/resend-invite`);
+    expect(notInvited.status).toBe(400);
+
+    const twoOrgs = await createUser({ partnerId: fx.env.partner.id, orgId: fx.orgA.id, status: 'invited', email: `resend-two-${fx.suffix}@example.test` });
+    await assignUserToOrganization(twoOrgs.id, fx.orgA.id, fx.template.id);
+    await assignUserToOrganization(twoOrgs.id, fx.orgB.id, fx.customB.id);
+    const outside = await fx.call('POST', `/${fx.orgA.id}/users/${twoOrgs.id}/resend-invite`);
+    expect(outside.status).toBe(403);
+    expect(mail.sendInvite).not.toHaveBeenCalled();
+  });
+});
+
+describe('caller ceiling and platform administrators', () => {
+  const NARROW = [
+    { resource: 'users', action: 'read' },
+    { resource: 'users', action: 'invite' },
+    { resource: 'users', action: 'write' },
+    { resource: 'users', action: 'delete' },
+    { resource: 'devices', action: 'read' },
+  ];
+
+  it('refuses to assign a role that carries a permission the caller lacks', async () => {
+    const fx = await fixture({ rolePermissions: NARROW });
+    const wide = await createRole({ scope: 'organization', isSystem: true, name: `Wide ${fx.suffix}` });
+    await grantRolePermissions(wide.id, [{ resource: 'devices', action: 'read' }, { resource: 'scripts', action: 'execute' }]);
+    const email = `ceiling-${fx.suffix}@example.test`;
+
+    const invite = await fx.invite(fx.orgA.id, { email, roleId: wide.id });
+    expect(invite.status).toBe(403);
+    expect(await userByEmail(email)).toBeNull();
+
+    const member = await orgMember(fx.env.partner.id, fx.orgA.id, fx.template.id, fx.suffix);
+    const role = await fx.call('POST', `/${fx.orgA.id}/users/${member.id}/role`, { roleId: wide.id });
+    expect(role.status).toBe(403);
+    expect((await memberships(member.id))[0]?.roleId).toBe(fx.template.id);
+  });
+
+  it('refuses a platform administrator as the target of a role change, a removal and an MFA reset', async () => {
+    const fx = await fixture();
+    const admin = await orgMember(fx.env.partner.id, fx.orgA.id, fx.template.id, fx.suffix);
+    await getTestDb().update(users).set({ isPlatformAdmin: true, mfaEnabled: true, mfaSecret: 'sealed-test-secret', mfaMethod: 'totp' })
+      .where(eq(users.id, admin.id));
+
+    const role = await fx.call('POST', `/${fx.orgA.id}/users/${admin.id}/role`, { roleId: fx.templateB.id });
+    const removed = await fx.call('DELETE', `/${fx.orgA.id}/users/${admin.id}`);
+    const reset = await fx.call('POST', `/${fx.orgA.id}/users/${admin.id}/mfa/reset`);
+    expect([role.status, removed.status, reset.status]).toEqual([403, 403, 403]);
+    expect((await memberships(admin.id)).map((m) => m.roleId)).toEqual([fx.template.id]);
+    expect(await userByEmail(admin.email)).toMatchObject({ isPlatformAdmin: true, mfaEnabled: true, status: 'active' });
+  });
+});
+
 describe('managing an org member from the partner side (D5)', () => {
   it('lists, re-roles, resets MFA and removes a member whose only membership is this org', async () => {
     const fx = await fixture();
@@ -283,6 +419,45 @@ describe('D1 re-check under lock', () => {
     }
     throw new Error('the request never waited on the caller membership lock');
   }
+
+  it('acts on the account row it locked: a removal that commits while the invite waits is not overwritten', async () => {
+    const fx = await fixture();
+    // Removed from orgB while a partner admin invites them into orgA (the
+    // removal disables the account because orgB was its last membership).
+    const person = await orgMember(fx.env.partner.id, fx.orgB.id, fx.customB.id, fx.suffix);
+    const pid = (await writer<{ pid: number }[]>`SELECT pg_backend_pid()::int AS pid`)[0]!.pid;
+
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    let locked!: () => void;
+    const lockHeld = new Promise<void>((resolve) => { locked = resolve; });
+    const removal = writer.begin(async (tx) => {
+      await tx`SELECT 1 FROM users WHERE id = ${person.id} FOR UPDATE`;
+      locked();
+      await released;
+      await tx`DELETE FROM organization_users WHERE user_id = ${person.id}`;
+      await tx`UPDATE users SET status = 'disabled', password_hash = NULL WHERE id = ${person.id}`;
+    });
+    await lockHeld;
+    const request = fx.invite(fx.orgA.id, { email: person.email });
+    try {
+      await blockedBy(pid);
+    } finally {
+      release();
+    }
+    await removal;
+    const res = await request;
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'CONFLICT' });
+    expect(await memberships(person.id)).toEqual([]);
+    expect(await userByEmail(person.email)).toMatchObject({ status: 'disabled', passwordHash: null });
+
+    // Asked again, the invite sweeps the removed account and re-invites it.
+    const retry = await fx.invite(fx.orgA.id, { email: person.email });
+    expect(retry.status).toBe(201);
+    expect(await userByEmail(person.email)).toMatchObject({ id: person.id, status: 'invited', orgId: fx.orgA.id });
+  });
 
   it.each(['remove', 'invite'] as const)('%s: a caller downgraded mid-request gets 409 and nothing is written', async (kind) => {
     const fx = await fixture();

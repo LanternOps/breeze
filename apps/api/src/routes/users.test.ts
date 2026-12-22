@@ -908,7 +908,7 @@ describe('user routes', () => {
         partnerId: 'partner-123',
         orgId: '33333333-3333-3333-3333-333333333333'
       };
-      const accountLock = vi.fn().mockResolvedValue([{ id: existing.id }]);
+      const accountLock = vi.fn().mockResolvedValue([existing]);
       vi.mocked(db.select)
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({
@@ -934,11 +934,11 @@ describe('user routes', () => {
       const txSelect = vi
         .fn()
         // existing user by email
-        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([existing]) }) }) })
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: existing.id }]) }) }) })
+        // the account row, locked and read in full
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockReturnValue({ for: accountLock }) }) }) })
         // no partner link yet
         .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) }) }) })
-        // the account row is locked before the membership read
-        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockReturnValue({ for: accountLock }) }) }) })
         // an organization membership exists
         .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: 'org-link' }]) }) }) });
       const txInsert = vi.fn().mockReturnValue({
@@ -1393,6 +1393,7 @@ describe('user routes', () => {
       // the invite creates a link (otherwise the route 409s before asserting).
       const txSelect = vi.fn()
         .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: TOMBSTONE, email: 'revive@example.com', status: 'disabled', passwordHash: null }]) }) }) })
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockReturnValue({ for: vi.fn().mockResolvedValue([{ id: TOMBSTONE, email: 'revive@example.com', status: 'disabled', passwordHash: null }]) }) }) }) })
         .mockReturnValue({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn(() => Object.assign(Promise.resolve([]), { for: vi.fn().mockResolvedValue([]) })) }) }) });
       const txUpdate = vi.fn(() => ({ set: (values: Record<string, unknown>) => { capturedTxSets.push(values); return { where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: TOMBSTONE, email: 'revive@example.com', name: 'Revived', status: 'invited' }]) }) }; } }));
       const txInsert = vi.fn().mockReturnValue({ values: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'link-1' }]) }) });
@@ -1426,6 +1427,7 @@ describe('user routes', () => {
       const capturedTxSets: Array<Record<string, unknown>> = [];
       const txSelect = vi.fn()
         .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: TOMBSTONE, email: 'returning@example.com', status: 'disabled', passwordHash: null, isPlatformAdmin: true, emailVerifiedAt: new Date('2026-01-01T00:00:00Z') }]) }) }) })
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockReturnValue({ for: vi.fn().mockResolvedValue([{ id: TOMBSTONE, email: 'returning@example.com', status: 'disabled', passwordHash: null, isPlatformAdmin: true, emailVerifiedAt: new Date('2026-01-01T00:00:00Z') }]) }) }) }) })
         .mockReturnValue({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn(() => Object.assign(Promise.resolve([]), { for: vi.fn().mockResolvedValue([]) })) }) }) });
       const txUpdate = vi.fn(() => ({ set: (values: Record<string, unknown>) => { capturedTxSets.push(values); return { where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: TOMBSTONE, email: 'returning@example.com', name: 'Returning', status: 'invited' }]) }) }; } }));
       const txInsert = vi.fn().mockReturnValue({ values: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'link-1' }]) }) });
@@ -1458,10 +1460,10 @@ describe('user routes', () => {
       // transaction.
       listAccountMembershipsMock.mockResolvedValueOnce(memberships).mockResolvedValueOnce(memberships);
 
-      const accountLock = vi.fn().mockResolvedValue([{ id: DISABLED }]);
+      // A disabled SSO account: no password, its membership kept.
+      const accountLock = vi.fn().mockResolvedValue([{ id: DISABLED, email: 'sso@example.com', status: 'disabled', passwordHash: null, orgId: '33333333-3333-3333-3333-333333333333', partnerId: 'partner-123' }]);
       const txSelect = vi.fn()
-        // A disabled SSO account: no password, its membership kept.
-        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: DISABLED, email: 'sso@example.com', status: 'disabled', passwordHash: null, orgId: '33333333-3333-3333-3333-333333333333', partnerId: 'partner-123' }]) }) }) })
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: DISABLED }]) }) }) })
         .mockReturnValue({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn(() => Object.assign(Promise.resolve([]), { for: accountLock })) }) }) });
       const txUpdate = vi.fn(() => ({ set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: DISABLED, email: 'sso@example.com', name: 'SSO', status: 'invited', orgId: null }]) }) }) }));
       const txInsert = vi.fn().mockReturnValue({ values: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'link-1' }]) }) });
@@ -1511,6 +1513,7 @@ describe('user routes', () => {
         .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: '55555555-5555-5555-5555-555555555555', status: 'active', passwordHash: 'hash' }]) }) }) } as any);
       const txSelect = vi.fn()
         .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: '55555555-5555-5555-5555-555555555555', email: 'active@example.com', status: 'active', passwordHash: 'hash', orgId: null }]) }) }) })
+        .mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockReturnValue({ for: vi.fn().mockResolvedValue([{ id: '55555555-5555-5555-5555-555555555555', email: 'active@example.com', status: 'active', passwordHash: 'hash', orgId: null }]) }) }) }) })
         .mockReturnValue({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn(() => Object.assign(Promise.resolve([]), { for: vi.fn().mockResolvedValue([]) })) }) }) });
       const txInsert = vi.fn().mockReturnValue({ values: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'link-1' }]) }) });
       vi.mocked(db.transaction).mockImplementation(async (fn) => fn({ select: txSelect, insert: txInsert } as any));
