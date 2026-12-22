@@ -185,7 +185,7 @@ describe('TdSynnexCatalogPanel', () => {
   });
 
   it.each([
-    ['a cost of 0 gets no markup', { cost: '0.00' }, 'USD', '0.00'],
+    ['a cost of 0 fills in no price', { cost: '0.00' }, 'USD', ''],
     ['the start price has the minor unit of the currency', { cost: '1333.00', currency: 'JPY' }, 'JPY', '1666.00'],
     ['a cost in another currency fills in no price', { currency: 'CAD' }, 'USD', ''],
     ['a cost whose currency cannot be compared fills in no price', { currency: 'USD' }, undefined, ''],

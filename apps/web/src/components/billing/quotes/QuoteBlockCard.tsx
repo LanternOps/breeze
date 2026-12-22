@@ -18,6 +18,7 @@ import RichTextEditor from '../../common/RichTextEditor';
 import CatalogItemPicker from '../../catalog/CatalogItemPicker';
 import CatalogEnrichButton from '../../catalog/CatalogEnrichButton';
 import PolishButton from '../../catalog/PolishButton';
+import { markupApplies } from '../../settings/marginMath';
 import DistributorLookup from './DistributorLookup';
 import Pax8ProductLookup from './Pax8ProductLookup';
 import {
@@ -811,7 +812,7 @@ export function BlockCard({
                           const c = result.estimatedCost.toFixed(2);
                           setCost(c);
                           filled.push(t('quotes.editor.autoFill.filledEstimatedCost', { amount: formatMoney(Number(c), currency) }));
-                          if (defaultMarkupPct != null && (priceRef.current.trim() === '' || Number(priceRef.current) === 0)) {
+                          if (markupApplies(c, defaultMarkupPct) && (priceRef.current.trim() === '' || Number(priceRef.current) === 0)) {
                             const p = priceFromMarkup(c, defaultMarkupPct, currency);
                             setPrice(p);
                             setMarkup(String(Number(defaultMarkupPct)));

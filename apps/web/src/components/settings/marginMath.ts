@@ -20,16 +20,16 @@ export interface MarginBreakdown {
 
 type Amount = string | number | null | undefined;
 
-/** The amount as a number, or null when it is missing or no number. */
+/** The amount, or null when there is none: 0 is a feed without a price, not a free item. */
 function known(value: Amount): number | null {
   if (value == null || String(value).trim() === '') return null;
   const n = Number(value);
-  return Number.isFinite(n) ? n : null;
+  return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-/** Whether the default markup sets the start price: a cost of 0 is a feed without a price, not a free item. */
+/** Whether the default markup sets the start price: only over a known cost. */
 export function markupApplies(cost: Amount, markupPct: number | null): markupPct is number {
-  return markupPct != null && (known(cost) ?? 0) > 0;
+  return markupPct != null && known(cost) !== null;
 }
 
 /**
