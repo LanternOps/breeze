@@ -66,7 +66,8 @@ inside the component.
 A device is named by its display name, else its hostname; where a display name
 is set, the hostname is the second line or the next column, and the search of a
 table matches both. Tables draw the name with `DeviceCell` or `deviceNameCell`;
-every other place uses `deviceDisplayLabel` (`lib/deviceDisplayLabel.ts`).
+every other place uses `deviceDisplayLabel`, or `deviceLabelWithHostname` where
+one line has room for both names (`lib/deviceDisplayLabel.ts`).
 *Test:* does the page use a term or a format that another page spells
 differently? Does a device with a display name show it here, with its hostname
 beside it, and does the search find it by either?

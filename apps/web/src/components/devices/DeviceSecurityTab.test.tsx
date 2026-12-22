@@ -131,7 +131,7 @@ describe('DeviceSecurityTab', () => {
 
   it('names the device by its display name with the hostname beside it (#14760)', async () => {
     deviceDisplayName = 'Front desk';
-    render(<DeviceSecurityTab deviceId={deviceId} />);
+    render(<DeviceSecurityTab deviceId={deviceId} orgId={orgId} />);
     expect((await screen.findAllByText(/^Front desk \(FIN-WS-014\)/)).length).toBeGreaterThan(0);
   });
 
