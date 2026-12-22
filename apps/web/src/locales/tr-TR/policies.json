@@ -2599,6 +2599,7 @@
       "stopFailed": "\"Kaldırmaya devam et\" kapatılamadı",
       "removing": "Kaldırılıyor:",
       "stopped": "Kaldırma durduruldu:",
+      "finished": "Kaldırma tamamlandı:",
       "automatic": "Otomatik:",
       "keepRemovingOn": "Kaldırmaya devam et: açık",
       "recentFailures": "Son 24 saatte {{formatted}} başarısız oldu",

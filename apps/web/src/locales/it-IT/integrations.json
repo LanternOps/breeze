@@ -1426,6 +1426,7 @@
     "errorSync": "Impossibile mettere in coda la sincronizzazione.",
     "errorDelete": "Impossibile eliminare la connessione.",
     "errorMap": "Impossibile aggiornare l'associazione del tenant.",
+    "errorMappedElsewhere": "Questo tenant è già associato tramite la connessione \"{{connection}}\". Rimuovi prima l'associazione da lì.",
     "errorLink": "Impossibile collegare l'endpoint.",
     "errorLoadTenants": "Impossibile caricare i tenant del provider. Riprova.",
     "errorLoadEndpoints": "Impossibile caricare gli endpoint. Riprova.",

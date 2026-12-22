@@ -23,9 +23,11 @@
  * - a removed target whose device reports the title now counts as `found_again`,
  *   and not at all once a later run names the device;
  * - a stopped run's unsettled targets stay counted (`stoppedCounts`) until they
- *   settle. One that cannot settle any more (its device left the organization
- *   or was decommissioned) is not, nor one whose device a later run names (the
- *   drawer shows each device's newest target, a skipped one included);
+ *   settle, and so do a completed run's that wait for inventory
+ *   (`finishedCounts`, #14840). One that cannot settle any more (its device
+ *   left the organization or was decommissioned) is not, nor one whose device a
+ *   later run names (the drawer shows each device's newest target, a skipped
+ *   one included);
  * - automatic uninstalls count only on devices that report the title (name and
  *   vendor: the command itself names no vendor), the devices the drawer lists.
  */
@@ -96,7 +98,7 @@ export async function summarizeRemovals(params: {
     const key = softwareRemovalTitleKey(t.name, t.vendor);
     if (summary[key]) continue;
     summary[key] = {
-      activeRunIds: [], counts: {}, stoppedCounts: {}, automatic: {},
+      activeRunIds: [], counts: {}, stoppedCounts: {}, finishedCounts: {}, automatic: {},
       keepRemoving: false, recentFailures: 0, refusal: removalTitleRefusal(t.name),
     };
     titles.push(t);
@@ -142,14 +144,14 @@ export async function summarizeRemovals(params: {
                          AND ${reportsTitle(sql`d.id`, sql`runs.lname`, sql`runs.lvendor`)}
                     THEN CASE WHEN ${superseded()} THEN NULL ELSE 'found_again' END
                     ELSE t.status END AS target_status,
-               (runs.status = 'stopped' AND t.status IN ${UNSETTLED}
+               (runs.status IN ('stopped', 'completed') AND t.status IN ${UNSETTLED}
                  AND d.org_id = runs.org_id AND d.status <> 'decommissioned'
                  AND NOT ${superseded()}) IS TRUE AS waiting
         FROM runs
         JOIN ${softwareRemovalRunTargets} t ON t.run_id = runs.id
         LEFT JOIN ${devices} d ON d.id = t.target_device_uuid
         WHERE runs.status = 'running'
-           OR (runs.status = 'stopped' AND t.status IN ${UNSETTLED})
+           OR (runs.status IN ('stopped', 'completed') AND t.status IN ${UNSETTLED})
            OR t.completed_at > now() - make_interval(hours => ${SOFTWARE_REMOVAL_RECENT_FAILURE_HOURS})
       )
       SELECT targets.idx, targets.run_id, targets.run_status, targets.target_status,
@@ -174,7 +176,8 @@ export async function summarizeRemovals(params: {
         entry.counts[row.target_status] = (entry.counts[row.target_status] ?? 0) + row.in_sites;
       }
       if (row.waiting_in_sites > 0) {
-        entry.stoppedCounts[row.target_status] = (entry.stoppedCounts[row.target_status] ?? 0) + row.waiting_in_sites;
+        const waiting = row.run_status === 'completed' ? entry.finishedCounts : entry.stoppedCounts;
+        waiting[row.target_status] = (waiting[row.target_status] ?? 0) + row.waiting_in_sites;
       }
       if (FAILURE_STATUSES.includes(row.target_status)) entry.recentFailures += row.recent_in_sites;
     }

@@ -236,6 +236,8 @@ export * from './channelTemplatePlaceholders';
 
 // Software removal from the Software inventory page.
 export * from './softwareRemoval';
+// Software policy timing the compliance worker and the policy editor share (#14840).
+export * from './softwarePolicy';
 
 // Multi-select bulk action caps (#7947)
 export * from './bulkActionCaps';

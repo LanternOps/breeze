@@ -2942,11 +2942,19 @@ jobs:
       # that were just open, and moving a damaged store directory aside. Its
       # dependencies are securefs, atomicrename and logging: no remote/desktop, no
       # cgo.
+      #
+      # ./internal/netattach (#12369) builds the heartbeat's network attachment
+      # report. Its Windows-specific paths are the bridged-uplink reader
+      # (GetIfTable2Ex, resolved with Find before Call) and the state-file
+      # replace, which goes through the Windows atomicrename.Replace. The state
+      # tests replace an existing file; TestReadHardwareInterfaces_Live and
+      # TestCurrent_Live read the runner's real tables. It stays cgo-free and
+      # does not depend on remote/desktop.
       - name: Run Windows Go tests
         working-directory: agent
         env:
           CGO_ENABLED: "0"
-        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/hpwarrantyobserve ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/volinfo ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/backup/extsort ./internal/collectors/timesync ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./internal/wingetenv ./internal/agentfile ./internal/bitlockerwmi ./internal/restartsuspend ./internal/cmdstore ./cmd/breeze-watchdog
+        run: go test ./internal/authenticode ./internal/flashguard ./internal/oemupdates ./internal/hpwarrantyobserve ./internal/sessionbroker ./internal/eventlog ./internal/elevaccount ./internal/ipc ./internal/logging ./internal/state ./internal/watchdog ./internal/backup/vss ./internal/backup/wingpt ./internal/backup/layout ./internal/backup/windisks ./internal/recoveryconsole ./internal/backup/rebuild ./internal/volinfo ./internal/backup/winhive ./internal/backup/bmr ./internal/backup/hosttool ./internal/backup/extsort ./internal/collectors/timesync ./internal/executor ./internal/securefs ./internal/winsvcinstall ./internal/svcquery ./internal/pamdecline ./internal/wingetenv ./internal/agentfile ./internal/bitlockerwmi ./internal/restartsuspend ./internal/cmdstore ./cmd/breeze-watchdog ./internal/netattach
 
       # See the same step in test-agent: these tests exist only under the tag.
       - name: Run Windows command store fault-point tests (must not skip)
