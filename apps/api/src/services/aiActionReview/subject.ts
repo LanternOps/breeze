@@ -19,8 +19,11 @@
  *    `policy`, `script_reviewer`, `ticket_autonomy` and `plan_approval` are
  *    automatic. "Report as suspicious" rejects without a factor but records
  *    the person in `decided_by_user_id`.
- *  - Expired means the card ran out with no answer. A card that a new message
- *    or an interrupt ended was not left to expire, so it is not counted.
+ *  - Expired means the card ran out with no answer, and the ledger row says so.
+ *    A card that a new message or an interrupt ended was not left to expire:
+ *    its Tier 3 intent still reaches `expired` later, but nobody decided it.
+ *  - One decision is one call, also when two executions carry its intent: the
+ *    earliest is kept.
  *  - The approval of an action plan decides a plan, not this call.
  *
  * The reviewer's input never carries the decision.
@@ -35,6 +38,7 @@ import { approvalFactorEnum } from '../../db/schema/approvals';
 import type { HumanDecision } from '../../db/schema/aiActionReviews';
 import { utcWallTime } from '../../jobs/retentionBatch';
 import { stripMcpPrefix } from '../mcpToolNames';
+import { REVIEW_MAX_ATTEMPTS, TEMPORARY_FAILURES } from './attempts';
 import { callAction } from './effects';
 import type { ActionReviewInput } from './types';
 
@@ -48,6 +52,8 @@ export const TARGET_NAMES_MAX = 20;
  * subject.test.ts keeps these in step.
  */
 export const EXPIRED_WITHOUT_ANSWER_MESSAGES = ['Approval timed out', 'Approval request expired'] as const;
+/** The same for a Tier 3 call: `INTENT_NOT_RUN_LEDGER_TEXT.expired` in services/aiAgentSdk.ts, pinned the same way. */
+export const INTENT_EXPIRED_MESSAGE = 'Approval request expired before a decision; the action was not executed.';
 /** `PLAN_APPROVAL_TOOL_NAME` (approvals/chatPlanApproval.ts), pinned the same way. */
 export const PLAN_TOOL_NAME = 'propose_action_plan';
 /** Its only argument is the note's id: the device is on the stored note. */
@@ -59,6 +65,8 @@ export interface DecidedCall {
   orgId: string;
   humanDecision: HumanDecision;
   decidedAt: Date;
+  /** 1, or one more than the attempts that failed before. */
+  attempt: number;
 }
 
 const textList = (values: readonly string[]) => sql.join(values.map((v) => sql`${v}`), sql`, `);
@@ -70,12 +78,13 @@ const TECHNICIAN_CHAT = sql`s.type = 'general' AND s.user_id IS NOT NULL AND s.t
 const TYPED_BEFORE_CALL = sql`m.session_id = e.session_id AND m.role = 'user'
   AND m.created_at <= e.created_at AND btrim(m.content) <> ''`;
 
-/** Needs `i` = action_intents (nullable). */
+/** Needs `i` = action_intents (nullable) and `e`. */
 const INTENT_DECISION = sql`CASE
   WHEN i.decided_via IN (${textList(approvalFactorEnum.enumValues)})
     THEN CASE WHEN i.status = 'rejected' THEN 'rejected' ELSE 'approved' END
   WHEN i.decided_via IS NULL AND i.status = 'rejected' AND i.decided_by_user_id IS NOT NULL THEN 'rejected'
-  WHEN i.decided_via IS NULL AND i.status = 'expired' AND i.decided_by_user_id IS NULL THEN 'expired'
+  WHEN i.decided_via IS NULL AND i.status = 'expired' AND i.decided_by_user_id IS NULL
+    AND e.error_message = ${INTENT_EXPIRED_MESSAGE} THEN 'expired'
 END`;
 
 /** Needs `a` = approval_requests (nullable) and `e`. */
@@ -87,42 +96,63 @@ const CARD_DECISION = sql`CASE
   WHEN a.status = 'expired' AND e.error_message IN (${textList(EXPIRED_WITHOUT_ANSWER_MESSAGES)}) THEN 'expired'
 END`;
 
+export interface DecidedCallQuery {
+  since: Date;
+  /** A call whose review failed for a reason that may pass is due again when its last attempt was before this. */
+  retryBefore: Date;
+  limit: number;
+  /** Customers to leave out, so that their calls cannot fill the batch. */
+  excludeOrgIds: readonly string[];
+}
+
 /**
- * Up to `limit` calls of one partner that a person decided and nobody has
- * reviewed, newest first. A call whose typed message is gone is filtered here,
- * not skipped later, so it can never fill the batch.
+ * Up to `limit` calls of one partner that a person decided and that have no
+ * final review yet, newest first. A call whose typed message is gone is
+ * filtered here, not skipped later, so it can never fill the batch.
  */
 export async function findDecidedCalls(
   partnerId: string,
-  { since, limit }: { since: Date; limit: number },
+  { since, retryBefore, limit, excludeOrgIds }: DecidedCallQuery,
 ): Promise<DecidedCall[]> {
+  const excluded = excludeOrgIds.length === 0 ? sql``
+    : sql`AND s.org_id NOT IN (${sql.join(excludeOrgIds.map((id) => sql`${id}::uuid`), sql`, `)})`;
   const rows = await withSystemDbAccessContext(() => db.execute<{
-    execution_id: string; session_id: string; org_id: string; human_decision: HumanDecision; decided_ms: number;
+    execution_id: string; session_id: string; org_id: string; human_decision: HumanDecision; decided_ms: number; attempt: number;
   }>(sql`
-    SELECT e.id AS execution_id, e.session_id, s.org_id, d.human_decision,
-      (extract(epoch FROM d.decided_at) * 1000)::float8 AS decided_ms
-    FROM ai_tool_executions e
-    JOIN ai_sessions s ON s.id = e.session_id
-    JOIN organizations o ON o.id = s.org_id
-    LEFT JOIN action_intents i ON i.id = e.intent_id
-    LEFT JOIN approval_requests a ON a.execution_id = e.id AND e.intent_id IS NULL
-    CROSS JOIN LATERAL (
-      SELECT CASE WHEN e.intent_id IS NULL THEN ${CARD_DECISION} ELSE ${INTENT_DECISION} END AS human_decision,
-        COALESCE(a.decided_at, a.expires_at, i.decided_at, i.status_changed_at, i.created_at) AS decided_at
-    ) d
-    WHERE o.partner_id = ${partnerId}::uuid
-      AND e.created_at >= ${utcWallTime(since.toISOString())}
-      AND ${TECHNICIAN_CHAT}
-      AND d.human_decision IS NOT NULL
-      AND e.tool_name !~ ${`(^|__)${PLAN_TOOL_NAME}$`}
-      AND EXISTS (SELECT 1 FROM ai_messages m WHERE ${TYPED_BEFORE_CALL})
-      AND NOT EXISTS (SELECT 1 FROM ai_action_reviews r WHERE r.execution_id = e.id)
-    ORDER BY e.created_at DESC, e.id DESC
+    SELECT * FROM (
+      SELECT DISTINCT ON (COALESCE(e.intent_id, e.id))
+        e.id AS execution_id, e.session_id, s.org_id, d.human_decision, e.created_at,
+        (extract(epoch FROM d.decided_at) * 1000)::float8 AS decided_ms, COALESCE(r.attempts, 0) + 1 AS attempt
+      FROM ai_tool_executions e
+      JOIN ai_sessions s ON s.id = e.session_id
+      JOIN organizations o ON o.id = s.org_id
+      LEFT JOIN action_intents i ON i.id = e.intent_id
+      LEFT JOIN approval_requests a ON a.execution_id = e.id AND e.intent_id IS NULL
+      LEFT JOIN ai_action_reviews r ON r.execution_id = e.id
+      CROSS JOIN LATERAL (
+        SELECT CASE WHEN e.intent_id IS NULL THEN ${CARD_DECISION} ELSE ${INTENT_DECISION} END AS human_decision,
+          COALESCE(a.decided_at, a.expires_at, i.decided_at, i.status_changed_at, i.created_at) AS decided_at
+      ) d
+      WHERE o.partner_id = ${partnerId}::uuid
+        AND e.created_at >= ${utcWallTime(since.toISOString())}
+        AND ${TECHNICIAN_CHAT}
+        AND d.human_decision IS NOT NULL
+        AND e.tool_name !~ ${`(^|__)${PLAN_TOOL_NAME}$`}
+        AND EXISTS (SELECT 1 FROM ai_messages m WHERE ${TYPED_BEFORE_CALL})
+        AND (r.id IS NULL OR (r.failed_cause IN (${textList(TEMPORARY_FAILURES)})
+          AND r.attempts < ${REVIEW_MAX_ATTEMPTS} AND r.last_attempt_at <= ${retryBefore.toISOString()}::timestamptz))
+        AND NOT EXISTS (
+          SELECT 1 FROM ai_tool_executions twin JOIN ai_action_reviews other ON other.execution_id = twin.id
+          WHERE twin.intent_id = e.intent_id AND twin.id <> e.id)
+        ${excluded}
+      ORDER BY COALESCE(e.intent_id, e.id), e.created_at, e.id
+    ) call
+    ORDER BY call.created_at DESC, call.execution_id DESC
     LIMIT ${limit}
   `), 'aiActionReview.findDecidedCalls');
   return rows.map((r) => ({
     executionId: r.execution_id, sessionId: r.session_id, orgId: r.org_id,
-    humanDecision: r.human_decision, decidedAt: new Date(Number(r.decided_ms)),
+    humanDecision: r.human_decision, decidedAt: new Date(Number(r.decided_ms)), attempt: Number(r.attempt),
   }));
 }
 

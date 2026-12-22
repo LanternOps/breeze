@@ -16,11 +16,19 @@
 --     device's sessions, and the review follows.
 --   DEFERRABLE INITIALLY IMMEDIATE: org merge defers constraints and re-points
 --     the two tables in separate statements.
--- execution_id is UNIQUE: one review per call, also with several workers.
+-- execution_id is UNIQUE: one review per call, also with several workers. A
+-- failure that may pass (no model, no budget, a timeout, a provider error) is
+-- asked again a day later, at most three times; the later attempt replaces the
+-- failure in the same row. `attempts` counts them and `earlier_latencies_ms`
+-- keeps how long the unanswered model calls took.
 --
 -- The CHECKs mirror services/aiActionReview/types.ts. A row is either a
--- complete verdict or a failure with no verdict. `reason` alone may be null in
--- a verdict: transcript retention clears it with the conversation.
+-- complete verdict or a failure with no verdict; a failure names the model only
+-- when one was asked. `reason` alone may be null in a verdict: transcript
+-- retention clears it with the conversation.
+--
+-- `action` holds only the name of a reviewed action (services/aiActionReview/
+-- effects.ts), never what a tool of the customer's own received under that name.
 --
 -- Writes no rows, so it does not elect system scope.
 
@@ -43,6 +51,9 @@ CREATE TABLE IF NOT EXISTS ai_action_reviews (
   model text,
   prompt_version text,
   latency_ms integer NOT NULL,
+  earlier_latencies_ms integer[] NOT NULL DEFAULT '{}'::integer[],
+  attempts smallint NOT NULL DEFAULT 1,
+  last_attempt_at timestamptz NOT NULL DEFAULT now(),
   human_decision text NOT NULL,
   decided_at timestamptz NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -70,11 +81,12 @@ CREATE TABLE IF NOT EXISTS ai_action_reviews (
   ),
   CONSTRAINT ai_action_reviews_reason_chk CHECK (reason IS NULL OR char_length(reason) <= 300),
   CONSTRAINT ai_action_reviews_latency_chk CHECK (latency_ms >= 0),
+  CONSTRAINT ai_action_reviews_attempts_chk CHECK (attempts >= 1),
   CONSTRAINT ai_action_reviews_outcome_chk CHECK (
     (failed_cause IS NULL AND num_nulls(
       eligible, risk_floor, model_risk, final_risk, authorization_level, would_clear, model, prompt_version) = 0)
     OR (failed_cause IS NOT NULL AND num_nonnulls(
-      eligible, risk_floor, model_risk, final_risk, authorization_level, would_clear, ask_rule, reason, model, prompt_version) = 0)
+      eligible, risk_floor, model_risk, final_risk, authorization_level, would_clear, ask_rule, reason) = 0)
   )
 );
 
@@ -84,7 +96,7 @@ CREATE INDEX IF NOT EXISTS ai_action_reviews_session_idx ON ai_action_reviews (s
 -- The org cascade, merge and export.
 CREATE INDEX IF NOT EXISTS ai_action_reviews_org_idx ON ai_action_reviews (org_id, created_at);
 -- The job's daily cap.
-CREATE INDEX IF NOT EXISTS ai_action_reviews_created_at_idx ON ai_action_reviews (created_at);
+CREATE INDEX IF NOT EXISTS ai_action_reviews_last_attempt_at_idx ON ai_action_reviews (last_attempt_at);
 
 ALTER TABLE ai_action_reviews ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ai_action_reviews FORCE ROW LEVEL SECURITY;

@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { AI_APPROVAL_REQUEST_EXPIRED_MESSAGE, AI_APPROVAL_TIMED_OUT_MESSAGE } from '../aiAgent';
 import { aiTools } from '../aiTools';
 import { PLAN_APPROVAL_TOOL_NAME } from '../approvals/chatPlanApproval';
-import { EXPIRED_WITHOUT_ANSWER_MESSAGES, PLAN_TOOL_NAME, collectNamedTargets } from './subject';
+import { EXPIRED_WITHOUT_ANSWER_MESSAGES, INTENT_EXPIRED_MESSAGE, PLAN_TOOL_NAME, collectNamedTargets } from './subject';
 
 const D1 = '11111111-1111-4111-8111-111111111111';
 const D2 = '22222222-2222-4222-8222-222222222222';
@@ -58,11 +58,16 @@ describe('literals shared with modules the job must not import', () => {
     expect([...EXPIRED_WITHOUT_ANSWER_MESSAGES].sort())
       .toEqual([AI_APPROVAL_REQUEST_EXPIRED_MESSAGE, AI_APPROVAL_TIMED_OUT_MESSAGE].sort());
   });
+  it('the text that closes a Tier 3 call whose approval ran out (a constant aiAgentSdk.ts does not export)', () => {
+    const writer = readFileSync(path.join(import.meta.dirname, '..', 'aiAgentSdk.ts'), 'utf8');
+    expect(writer).toContain(`  expired: '${INTENT_EXPIRED_MESSAGE}',`);
+    expect(writer).toContain('errorMessage: INTENT_NOT_RUN_LEDGER_TEXT[outcome]');
+  });
   it('the plan approval tool', () => {
     expect(PLAN_TOOL_NAME).toBe(PLAN_APPROVAL_TOOL_NAME);
   });
   it('subject.ts imports neither of them', () => {
     const source = readFileSync(path.join(import.meta.dirname, 'subject.ts'), 'utf8');
-    expect(source).not.toMatch(/from '\.\.\/(aiAgent|aiTools|approvals\/chatPlanApproval)'/);
+    expect(source).not.toMatch(/from '\.\.\/(aiAgent|aiAgentSdk|aiTools|approvals\/chatPlanApproval)'/);
   });
 });

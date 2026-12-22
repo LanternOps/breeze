@@ -181,6 +181,8 @@ describe('ai_action_reviews CHECKs mirror the TypeScript unions', () => {
       ...HUMAN_DECISIONS.map((h) => (c: Parameters<typeof reviewed>[0]) => reviewed(c, { humanDecision: h })),
       (c) => reviewed(c, { reason: 'x'.repeat(300), askRule: null, wouldClear: true }),
       (c) => reviewed(c, { reason: null }), // cleared by transcript retention
+      (c) => failed(c, { model: 'claude-test', promptVersion: 'v1' }), // which model did not answer
+      (c) => reviewed(c, { attempts: 2, earlierLatenciesMs: [20_000] }),
     ]);
   });
 
@@ -194,6 +196,7 @@ describe('ai_action_reviews CHECKs mirror the TypeScript unions', () => {
     ['a reason over 300 characters', { reason: 'x'.repeat(301) }, 'ai_action_reviews_reason_chk'],
     ['a negative latency', { latencyMs: -1 }, 'ai_action_reviews_latency_chk'],
     ['a verdict beside a failure', { failedCause: 'timeout' }, 'ai_action_reviews_outcome_chk'],
+    ['no attempt at all', { attempts: 0 }, 'ai_action_reviews_attempts_chk'],
     ['half a verdict', { wouldClear: null }, 'ai_action_reviews_outcome_chk'],
   ])('refuses %s', async (_name, extra, constraint) => {
     const f = await seed();

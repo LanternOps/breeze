@@ -83,7 +83,7 @@ export const CORE_TENANT_EXPORT_POLICY: TenantExportPolicyRegistry = {
   "ai_action_plans": tablePolicy("org_id", {"included":["id","session_id","org_id","status","current_step_index","approved_by","approved_at","completed_at","created_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":["steps"]}),
   // authorization_level (#11990) is the reviewer's explicit/implied/none
   // reading of the technician's message, not an authorization credential.
-  "ai_action_reviews": tablePolicy("org_id", {"included":["id","org_id","session_id","execution_id","tool_name","action","eligible","risk_floor","model_risk","final_risk","would_clear","ask_rule","reason","failed_cause","model","prompt_version","latency_ms","human_decision","decided_at","created_at"],"reviewedIncluded":["authorization_level"],"excludedSensitive":[],"excludedOpen":[]}),
+  "ai_action_reviews": tablePolicy("org_id", {"included":["id","org_id","session_id","execution_id","tool_name","action","eligible","risk_floor","model_risk","final_risk","would_clear","ask_rule","reason","failed_cause","model","prompt_version","latency_ms","earlier_latencies_ms","attempts","last_attempt_at","human_decision","decided_at","created_at"],"reviewedIncluded":["authorization_level"],"excludedSensitive":[],"excludedOpen":[]}),
   "ai_agent_circuit_state": tablePolicy("org_id", {"included":["org_id","agent_id","partner_id","consecutive_failures","state","opened_at","opened_reason","last_run_id","last_transition_at","reset_by","reset_at"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
   // recovery_observed_at trips SUSPICIOUS_NAME_PARTS ('recovery' substring)
   // even though it is a plain timestamp (when the triggering alert was

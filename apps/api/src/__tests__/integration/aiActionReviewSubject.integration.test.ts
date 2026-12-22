@@ -6,16 +6,27 @@
 import './setup';
 import { describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { aiSessions, brainDeviceContext } from '../../db/schema';
-import { buildActionReviewInput, findDecidedCalls } from '../../services/aiActionReview/subject';
+import { aiActionReviews, aiSessions, aiToolExecutions, brainDeviceContext } from '../../db/schema';
+import type { ActionReviewFailure } from '../../db/schema/aiActionReviews';
+import { INTENT_EXPIRED_MESSAGE, buildActionReviewInput, findDecidedCalls } from '../../services/aiActionReview/subject';
 import { createOrganization, createSite } from './db-utils';
 import {
   DAY, MINUTE, ago, say, seedCard, seedDevice, seedExecution, seedIntentCall, seedSession, seedTenant, type Tenant,
 } from './aiActionReviewFixtures';
 import { getTestDb } from './setup';
 
-const find = (t: Tenant, limit = 50) => findDecidedCalls(t.partnerId, { since: ago(60 * DAY), limit });
+const find = (t: Tenant, limit = 50, excludeOrgIds: string[] = []) =>
+  findDecidedCalls(t.partnerId, { since: ago(60 * DAY), retryBefore: ago(DAY), limit, excludeOrgIds });
 const decisions = async (t: Tenant) => Object.fromEntries((await find(t)).map((c) => [c.executionId, c.humanDecision]));
+
+const seedReview = (t: Tenant, sessionId: string, executionId: string, failedCause: ActionReviewFailure | null, extra: { lastAttemptAt?: Date } = {}) =>
+  getTestDb().insert(aiActionReviews).values({
+    orgId: t.orgId, sessionId, executionId, toolName: 'manage_services', latencyMs: 1, humanDecision: 'approved', decidedAt: new Date(),
+    ...(failedCause ? { failedCause } : {
+      eligible: false, riskFloor: 'low', modelRisk: 'low', finalRisk: 'low', authorizationLevel: 'none', wouldClear: false,
+      askRule: 'risk', model: 'claude-test', promptVersion: 'v1',
+    }), ...extra,
+  });
 
 async function chat(t: Tenant, extra: Partial<typeof aiSessions.$inferInsert> = {}) {
   const sessionId = await seedSession(t, extra);
@@ -61,7 +72,7 @@ describe('findDecidedCalls: Tier 3 intents', () => {
     const passkey = await seedIntentCall(t, s, { status: 'failed', decidedVia: 'webauthn_platform', ...by });
     const phone = await seedIntentCall(t, s, { status: 'rejected', decidedVia: 'mobile_hw_key', ...by });
     const reported = await seedIntentCall(t, s, { status: 'rejected', decidedVia: null, ...by });
-    const expired = await seedIntentCall(t, s, { status: 'expired' });
+    const expired = await seedIntentCall(t, s, { status: 'expired' }, { errorMessage: INTENT_EXPIRED_MESSAGE });
     expect(await decisions(t)).toEqual({
       [tap]: 'approved', [passkey]: 'approved', [phone]: 'rejected', [reported]: 'rejected', [expired]: 'expired',
     });
@@ -79,6 +90,57 @@ describe('findDecidedCalls: Tier 3 intents', () => {
     await seedIntentCall(t, s, { status: 'cancelled' });
     await seedIntentCall(t, s, { status: 'rejected' }); // no person on it
     expect(await decisions(t)).toEqual({});
+  });
+
+  it('a card that a new message ended was not left to expire, though its intent expires later', async () => {
+    const t = await seedTenant();
+    const s = await chat(t);
+    await seedIntentCall(t, s, { status: 'expired' }); // the ledger row was never closed
+    await seedIntentCall(t, s, { status: 'expired' }, { errorMessage: 'Approval wait ended before a decision was made' });
+    expect(await decisions(t)).toEqual({});
+  });
+
+  it('one decision counts once, also when two calls carry it', async () => {
+    const t = await seedTenant();
+    const s = await chat(t);
+    const first = await seedIntentCall(t, s, { status: 'completed', decidedVia: 'session_tap', decidedByUserId: t.userId }, { at: ago(3 * MINUTE) });
+    const [{ intentId }] = await getTestDb().select({ intentId: aiToolExecutions.intentId }).from(aiToolExecutions)
+      .where(eq(aiToolExecutions.id, first)) as [{ intentId: string }];
+    await seedExecution(s, { toolName: 'run_script', intentId, at: ago(2 * MINUTE) });
+    expect(await decisions(t)).toEqual({ [first]: 'approved' });
+    await seedReview(t, s, first, null);
+    expect(await decisions(t)).toEqual({});
+  });
+});
+
+describe('findDecidedCalls: asking again', () => {
+  const one = async () => {
+    const t = await seedTenant();
+    const s = await chat(t);
+    return { t, s, id: await seedCard(t, s, 'approved') };
+  };
+
+  it.each(['no_model', 'budget', 'timeout', 'provider'] as const)('%s: again after a day, three times at most', async (cause) => {
+    const { t, s, id } = await one();
+    expect(await find(t)).toMatchObject([{ executionId: id, attempt: 1 }]);
+    await seedReview(t, s, id, cause, { lastAttemptAt: ago(DAY - MINUTE) });
+    expect(await find(t)).toEqual([]);
+    await getTestDb().update(aiActionReviews).set({ lastAttemptAt: ago(DAY + MINUTE) });
+    expect(await find(t)).toMatchObject([{ executionId: id, attempt: 2 }]);
+    await getTestDb().update(aiActionReviews).set({ attempts: 3 });
+    expect(await find(t)).toEqual([]);
+  });
+
+  it('an unreadable answer and a verdict are final', async () => {
+    const { t, s, id } = await one();
+    await seedReview(t, s, id, 'unreadable', { lastAttemptAt: ago(9 * DAY) });
+    await seedReview(t, s, await seedCard(t, s, 'denied'), null, { lastAttemptAt: ago(9 * DAY) });
+    expect(await find(t)).toEqual([]);
+  });
+
+  it('leaves out the customers it is told to', async () => {
+    const { t } = await one();
+    expect(await find(t, 50, [t.orgId])).toEqual([]);
   });
 });
 
