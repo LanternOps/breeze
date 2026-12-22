@@ -17,7 +17,7 @@
 import './setup';
 import { describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import { automations, flowAutomationConversions, flows, scripts } from '../../db/schema';
 import { saveDraftFlow } from '../../services/flows/service';
@@ -25,12 +25,15 @@ import { automationSourceDigest } from '../../services/flows/conversion/convertA
 import { resetShadowIfChanged } from '../../services/flows/conversion/ledger';
 import {
   createConversion,
+  createConversionsForOwner,
   getConversion,
   listConversions,
   previewConversion,
 } from '../../services/flows/conversion/service';
 import { createDevice, createOrganization, createPartner, createSite, createUser } from './db-utils';
 import { interactiveOrgAuth, interactivePartnerAuth, orgContext, partnerContext } from './helpers/flowRls';
+import { waitForLockWaiter } from './helpers/lockWaiters';
+import { getTestDb } from './setup';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
@@ -114,6 +117,85 @@ describe('flow conversion service (real Postgres, #5221 B1)', () => {
     const orgFlows = await withSystemDbAccessContext(() => db.select({ id: flows.id }).from(flows).where(eq(flows.orgId, t.orgId)));
     expect(orgFlows).toEqual([]);
   });
+
+  // #12444: a created draft holds the partner-export locks until its
+  // transaction commits, and so does a Job edit. The bulk run therefore commits
+  // each Job on its own.
+  runDb('a bulk conversion and a concurrent Job edit never deadlock', async () => {
+    const t = await tenant();
+    const actions = [{ type: 'run_script', scriptId: t.orgScript, whenOffline: 'queue' }];
+    const first = await job({ orgId: t.orgId, actions, createdAt: new Date('2026-07-01T00:00:00.000Z') });
+    const second = await job({ orgId: t.orgId, actions, createdAt: new Date('2026-07-02T00:00:00.000Z') });
+    let rowHeld!: () => void;
+    const held = new Promise<void>((resolve) => { rowHeld = resolve; });
+    const edit = t.asOrg(async () => {
+      await db.select({ id: automations.id }).from(automations).where(eq(automations.id, second.id)).for('no key update');
+      rowHeld();
+      await waitForLockWaiter('the bulk conversion');
+      await db.update(automations).set({ name: 'Edited meanwhile' }).where(eq(automations.id, second.id));
+    });
+    await held;
+    const bulk = t.asOrg(() => createConversionsForOwner(t.orgAuth, { ownerScope: 'organization' }));
+    const [edited, converted] = await Promise.allSettled([edit, bulk]);
+    expect(edited, JSON.stringify(edited)).toMatchObject({ status: 'fulfilled' });
+    // The edit committed first, so the bulk run converted the Job as it now is.
+    expect(converted, JSON.stringify(converted)).toMatchObject({ status: 'fulfilled', value: { ok: true, created: 2, skipped: {}, failed: {}, notAttempted: 0 } });
+    expect(await ledgerFor(first.id)).toHaveLength(1);
+    expect((await flowById((await ledgerFor(second.id))[0]!.flowId))!.name).toContain('Edited meanwhile');
+  });
+
+  // #12444: an unexpected database error in the middle of the list.
+  runDb('a Job that fails in the middle keeps the earlier conversions and the later ones still run', async () => {
+    const t = await tenant();
+    const actions = [{ type: 'run_script', scriptId: t.orgScript, whenOffline: 'queue' }];
+    const names = ['before', 'broken', 'after'].map((n) => `${n}-${randomUUID().slice(0, 8)}`);
+    const rows = [];
+    for (const [i, name] of names.entries()) {
+      rows.push(await job({ orgId: t.orgId, actions, name, createdAt: new Date(Date.UTC(2026, 6, i + 1)) }));
+    }
+    const admin = getTestDb();
+    await admin.execute(sql.raw(`
+      CREATE FUNCTION public.it_12444_refuse_flow() RETURNS trigger LANGUAGE plpgsql AS $f$
+      BEGIN RAISE EXCEPTION 'it-12444 internal detail'; END $f$;
+      CREATE TRIGGER it_12444_refuse_flow BEFORE INSERT ON public.flows
+      FOR EACH ROW WHEN (position('${names[1]}' in NEW.name) > 0) EXECUTE FUNCTION public.it_12444_refuse_flow();`));
+    try {
+      const r = await createConversionsForOwner(t.orgAuth, { ownerScope: 'organization' });
+      expect(r).toEqual({ ok: true, created: 2, skipped: {}, failed: { internal_error: 1 }, notAttempted: 0 });
+    } finally {
+      await admin.execute(sql.raw('DROP TRIGGER it_12444_refuse_flow ON public.flows; DROP FUNCTION public.it_12444_refuse_flow();'));
+    }
+    expect(await ledgerFor(rows[0]!.id)).toHaveLength(1);
+    expect(await ledgerFor(rows[1]!.id)).toHaveLength(0);
+    expect(await ledgerFor(rows[2]!.id)).toHaveLength(1);
+  });
+
+  runDb('a list whose export locks stay held stops early and counts the rest as not attempted', async () => {
+    const t = await tenant();
+    const actions = [{ type: 'run_script', scriptId: t.orgScript, whenOffline: 'queue' }];
+    for (let i = 0; i < 5; i += 1) await job({ orgId: t.orgId, actions });
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    let locksHeld!: () => void;
+    const held = new Promise<void>((resolve) => { locksHeld = resolve; });
+    // What an org merge holds for as long as it runs.
+    const merge = withSystemDbAccessContext(async () => {
+      await db.execute(sql`SELECT public.breeze_partner_export_lock_orgs_exclusive(ARRAY[${t.orgId}]::uuid[])`);
+      locksHeld();
+      await released;
+    });
+    await held;
+    const bulk = createConversionsForOwner(t.orgAuth, { ownerScope: 'organization' });
+    let r: Awaited<typeof bulk> | 'still waiting';
+    try {
+      r = await Promise.race([bulk, new Promise<'still waiting'>((resolve) => setTimeout(() => resolve('still waiting'), 30_000))]);
+    } finally {
+      release();
+      await merge;
+      await bulk;
+    }
+    expect(r).toEqual({ ok: true, created: 0, skipped: {}, failed: { busy: 3 }, notAttempted: 2 });
+  }, 90_000);
 
   runDb("draft is on the automation's axis", async () => {
     const t = await tenant();

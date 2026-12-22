@@ -5458,35 +5458,26 @@
       "split": "Gastado hoy en {{org}}: {{total}} (veredictos de alertas {{verdict}}, triaje de alertas {{alertTriage}}, evaluaciones de Wisp {{assessment}}, otras ejecuciones {{other}}).",
       "total": "Gastado hoy en {{org}}: {{total}}.",
       "shareRule": "Los veredictos de alertas, el triaje de alertas y las evaluaciones de Wisp pueden usar cada uno hasta el {{percent}} % del presupuesto diario. Cuando uno alcanza su parte, solo se rechaza ese tipo; las demás ejecuciones continúan hasta que se agota el presupuesto diario."
+    },
+    "unsavedAgent": {
+      "closeBlocked": "Guarde los cambios de este agente o elija Cancelar para descartarlos.",
+      "discardTitle": "¿Descartar los cambios de este agente?",
+      "discardMessage": "Los cambios no se han guardado. Al cerrar el editor se descartan, junto con cualquier programación que estuviera editando.",
+      "discardConfirm": "Descartar cambios",
+      "discardNewTitle": "¿Descartar este agente nuevo?",
+      "discardNewMessage": "El agente aún no se ha creado. Si sale, se descarta todo lo que ingresó.",
+      "leaveConfirm": "Este agente tiene cambios sin guardar. ¿Salir de esta página y descartarlos?"
     }
   },
   "apiKeyForm": {
     "devicesRead": "Dispositivos: Leer",
-    "viewDeviceInformationAndStatus": "Ver información y estado del dispositivo",
     "devicesWrite": "Dispositivos: escribir",
-    "createUpdateAndDeleteDevices": "Crear, actualizar y eliminar dispositivos",
-    "scriptsRead": "Scripts: Leer",
-    "viewScriptsAndExecutionHistory": "Ver scripts e historial de ejecución",
-    "scriptsWrite": "Scripts: escribir",
-    "createAndModifyScripts": "Crear y modificar scripts",
-    "scriptsExecute": "Scripts: ejecutar",
-    "runScriptsOnDevices": "Ejecutar scripts en dispositivos",
-    "alertsRead": "Alertas: Leer",
-    "viewAlertsAndNotifications": "Ver alertas y notificaciones",
-    "alertsWrite": "Alertas: Escribir",
-    "createAndManageAlertRules": "Crear y administrar reglas de alerta",
-    "reportsRead": "Informes: Leer",
-    "viewAndDownloadReports": "Ver y descargar informes",
-    "reportsWrite": "Informes: Escribir",
-    "createAndScheduleReports": "Crear y programar informes",
     "aIRead": "AI: Leer",
     "queryDevicesAlertsAndMetricsViaAIMCP": "Consulta de dispositivos, alertas y métricas a través de AI/MCP",
     "aIWrite": "AI: escribir",
     "createAutomationsAndManageAlertsViaAIMCP": "Cree automatizaciones y administre alertas a través de AI/MCP",
     "aIExecute": "AI: Ejecutar",
     "executeCommandsAndScriptsViaAIMCP": "Ejecute comandos y scripts a través de AI/MCP",
-    "usersRead": "Usuarios: Leer",
-    "viewUserInformation": "Ver información del usuario",
     "aPIKeyCreated": "Clave API creada",
     "yourNewAPIKeyHasBeenCreatedSuccessfully": "Su nueva clave API se ha creado correctamente.",
     "thisKeyWillOnlyBeShownOncePleaseCopyAndStoreItSecurely": "Esta clave sólo se mostrará una vez. Cópielo y guárdelo de forma segura.",
@@ -5510,7 +5501,9 @@
     "createKey": "Crear clave",
     "organization": "Organización",
     "selectOrganization": "Selecciona una organización…",
-    "organizationRequired": "Elige la organización a la que pertenece esta clave"
+    "organizationRequired": "Elige la organización a la que pertenece esta clave",
+    "readCustomFieldValues": "Leer los valores de los campos personalizados de los dispositivos",
+    "writeCustomFieldValues": "Cambiar los valores de los campos personalizados de los dispositivos"
   },
   "apiKeyList": {
     "aPIKeys": "API Claves",
@@ -5534,13 +5527,13 @@
     "next": "Siguiente",
     "allStatuses": "Todos los estados",
     "createYourFirstAPIKeyToGetStarted": "Cree su primera clave API para comenzar.",
-    "tryAdjustingYourSearchOrFilters": "Intente ajustar su búsqueda o filtros.",
     "active": "Activo",
     "revoked": "Revocado",
     "expired": "Vencido",
     "statusFilterLabel": "Estado de la clave",
     "expires": "Vence",
-    "neverExpires": "Nunca"
+    "neverExpires": "Nunca",
+    "organizationUnknown": "Nombre de la organización no disponible"
   },
   "apiKeysPage": {
     "loadingAPIKeys": "Cargando claves API...",
@@ -6002,7 +5995,11 @@
     "removeTotpBackupDescription": "Seguirás iniciando sesión con tu clave de acceso. Tus códigos de recuperación no cambian.",
     "removeTotpPrimaryDescription": "Tu clave de acceso pasa a ser tu método principal de inicio de sesión. Tus códigos de recuperación no cambian.",
     "removeTotpConfirmWithPasskey": "Confirmarás con tu clave de acceso.",
-    "removing": "Eliminando..."
+    "removing": "Eliminando...",
+    "smsNoLongerAllowed": "Su organización ya no permite códigos por SMS, así que no se puede enviar ninguno para desactivarlo. Pida a un administrador que restablezca su inicio de sesión de dos factores.",
+    "smsPasskeysFirst": "Elimine primero sus claves de acceso. Después podrá desactivar los códigos SMS.",
+    "smsSentToVerifiedPhone": "Los códigos SMS se envían a su teléfono verificado.",
+    "smsWillBeSentToVerifiedPhone": "Los códigos SMS se enviarán a su teléfono verificado."
   },
   "pax8CatalogDrawer": {
     "importFromPax8": "Importar desde Pax8",
@@ -6049,7 +6046,6 @@
     "onboarding": "Incorporación",
     "resetTheProductTourToSeeTheWelcomeWalkthroughAgain": "Restablezca el recorrido del producto para volver a ver el tutorial de bienvenida.",
     "restartTour": "Reiniciar recorrido",
-    "failedToFetchUserData": "No se pudieron recuperar los datos del usuario",
     "failedToLoadProfileData": "No se pudieron cargar los datos del perfil",
     "profileUpdatedSuccessfully": "Perfil actualizado exitosamente",
     "avatarSavedButNameUpdateFailed": "Se guardó el cambio de la foto, pero no se pudo actualizar tu nombre: {{error}}",
@@ -6218,7 +6214,8 @@
     "inheritedFromParentRole": "Heredado del rol de padre",
     "waitingForPermissionCatalog": "Esperando a que se cargue el catálogo de permisos",
     "summary": "{{filtered}} de {{total}} roles",
-    "typeFilterLabel": "Tipo de rol"
+    "typeFilterLabel": "Tipo de rol",
+    "inheritedPermissionsNotLoaded": "No se pudieron cargar los permisos heredados"
   },
   "roleSelector": {
     "currentRole": "Rol actual",
@@ -6243,7 +6240,9 @@
     "failedToCloneRole": "No se pudo clonar el rol",
     "roleClonedButApplyingTheEditedPermissionsFailedEditTheNe": "Rol clonado, pero no se pudieron aplicar los permisos editados. Edite el nuevo rol para volver a intentarlo.",
     "failedToDeleteRole": "No se pudo eliminar el rol",
-    "anErrorOccurred": "Se produjo un error"
+    "anErrorOccurred": "Se produjo un error",
+    "roleClonedWithoutParent": "Rol \"{{name}}\" clonado, pero no hereda del rol principal del original. Le faltan: {{permissions}}.",
+    "roleClonedWithoutParentNothingMissing": "Rol \"{{name}}\" clonado, pero no hereda del rol principal del original. Tiene todos los permisos que el original tiene ahora."
   },
   "settingsSectionNav": {
     "settingsSection": "Sección de configuración",

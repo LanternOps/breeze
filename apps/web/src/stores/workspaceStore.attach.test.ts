@@ -155,6 +155,83 @@ describe('restoreWorkspace hydrates and attaches each session tab', () => {
   });
 });
 
+describe('a conversation that could not be read', () => {
+  it('marks its tab, keeps the session, and Retry reads that tab alone', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    useWorkspaceStore.setState({ tabs: [tab({ id: 'a', sessionId: 'sa' }), tab({ id: 'b', sessionId: 'sb' })], activeTabId: 'a' });
+    on('/ai/sessions/sa', () => json({}, 500));
+    on('/ai/sessions/sa', () => session('sa', {}, [{ id: 'm1', role: 'user', content: 'hello', createdAt: '2026-01-01T00:00:00Z' }]));
+    on('/ai/sessions/sb', () => session('sb'));
+    on('/ai/sessions/sa/stream', () => sse(frame(snap({ turn: 'idle', turnId: null }))));
+    on('/ai/sessions/sb/stream', () => sse(frame(snap({ turn: 'idle', turnId: null }))));
+
+    await useWorkspaceStore.getState().restoreWorkspace();
+    await flush();
+    expect(tabOf('a')).toMatchObject({ sessionId: 'sa', restoreState: 'failed' });
+    expect(tabOf('b')?.restoreState).toBeUndefined();
+
+    const retried = useWorkspaceStore.getState().retryRestoreTab('a');
+    expect(tabOf('a')?.restoreState).toBe('loading');
+    await retried;
+    await flush();
+    expect(tabOf('a')?.restoreState).toBeUndefined();
+    expect(tabOf('a')?.messages).toHaveLength(1);
+    expect(sessionGets('sb')).toHaveLength(1);
+  });
+});
+
+describe('restores that overlap', () => {
+  const message = (id: string) => ({ id, role: 'user', content: id, createdAt: '2026-01-01T00:00:00Z' });
+
+  it('an older read that fails last does not mark a tab that was read', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    useWorkspaceStore.setState({ tabs: [tab({ id: 'a', sessionId: 'sa' })], activeTabId: 'a' });
+    let failOld = (_: Response) => {};
+    on('/ai/sessions/sa', () => new Promise<Response>((resolve) => { failOld = resolve; }) as never);
+    on('/ai/sessions/sa', () => session('sa', {}, [message('m1')]));
+    on('/ai/sessions/sa/stream', () => sse(frame(snap({ turn: 'idle', turnId: null }))));
+    const old = useWorkspaceStore.getState().restoreWorkspace();
+    await useWorkspaceStore.getState().restoreWorkspace();
+    failOld(json({}, 500));
+    await old;
+    expect(tabOf('a')?.restoreState).toBeUndefined();
+    expect(tabOf('a')?.messages).toHaveLength(1);
+  });
+
+  it('sends nothing while Retry reads: the late answer would replace the message', async () => {
+    let answer = (_: Response) => {};
+    const held = { id: 'm0', role: 'user' as const, content: 'held', createdAt: new Date() };
+    useWorkspaceStore.setState({
+      tabs: [tab({
+        id: 'a', sessionId: 'sa', restoreState: 'failed', messages: [held], error: 'send failed', composerDraft: 'again',
+        retryTarget: { mode: 'resend', content: 'again', error: 'send failed', sessionId: 'sa' } as TabState['retryTarget'],
+      })],
+      activeTabId: 'a',
+    });
+    on('/ai/sessions/sa', () => new Promise<Response>((resolve) => { answer = resolve; }) as never);
+    on('/ai/sessions/sa/stream', () => sse(frame(snap({ turn: 'idle', turnId: null }))));
+    on('/ai/sessions/sa/messages', () => sse(''));
+    const retried = useWorkspaceStore.getState().retryRestoreTab('a');
+    await useWorkspaceStore.getState().sendMessage('a', 'typed meanwhile');
+    await useWorkspaceStore.getState().retryLastTurn('a');
+    expect(callsTo('/ai/sessions/sa/messages')).toHaveLength(0);
+    // The text of the failed send stays in the composer.
+    expect(tabOf('a')).toMatchObject({ messages: [held], composerDraft: 'again' });
+
+    answer(session('sa', {}, [message('m1')]));
+    await retried;
+    await flush();
+    await useWorkspaceStore.getState().sendMessage('a', 'typed after');
+    expect(callsTo('/ai/sessions/sa/messages')).toHaveLength(1);
+  });
+
+  it('Retry waits while a reply is running', async () => {
+    useWorkspaceStore.setState({ tabs: [tab({ id: 'a', sessionId: 'sa', restoreState: 'failed', isStreaming: true })], activeTabId: 'a' });
+    await useWorkspaceStore.getState().retryRestoreTab('a');
+    expect(sessionGets('sa')).toHaveLength(0);
+  });
+});
+
 describe('per-tab ownership (#5684 class)', () => {
   async function twoRunningTabs() {
     const liveA = liveSse();
