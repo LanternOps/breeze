@@ -1,6 +1,6 @@
 ---
 title: Device groups on the device record
-status: Draft for owner review
+status: Approved 2026-12-22. All seven open decisions are settled as recommended (A in each)
 date: 2026-12-22
 issues: "#14588 (this spec)"
 epics: "#13119 (act on devices where you find them)"
