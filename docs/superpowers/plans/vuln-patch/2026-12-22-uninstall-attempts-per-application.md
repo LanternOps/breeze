@@ -19,6 +19,11 @@ code was run.
 
 Other paths without a folder are under `apps/api/src/`.
 
+**Approved 2026-12-22**, with the choices as written: 30 days for an exhausted application, eight automatic jobs per
+device and policy in 24 hours, and at most 4 for a copied count. **Start W1 only after the command reconcile feature
+(#14621) has merged its last code wave:** both change the two result transports, result acceptance and the stale command
+reaper. Re-read section 3.1 and every line number against that `main` first.
+
 ## Problem
 
 A software policy can uninstall applications by itself. It should try each application five times, then
