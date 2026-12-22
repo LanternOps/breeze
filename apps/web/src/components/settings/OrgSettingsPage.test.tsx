@@ -1224,6 +1224,17 @@ describe('OrgSettingsPage: saving one card keeps the drafts of the others', () =
     expect(screen.getByTestId('card-draft')).toHaveValue('typed');
   });
 
+  it('an edit of the defaults says unsaved until they are saved', async () => {
+    render(<OrgSettingsPage orgId="org-1" />);
+    await screen.findByDisplayValue('Acme');
+    const card = () => defaultsEditorProps.at(-1) as unknown as { onDirty: () => void; onSave: (data: Record<string, unknown>) => void };
+    act(() => card().onDirty());
+    expect(screen.getAllByText('Unsaved changes').length).toBeGreaterThan(0);
+    await act(async () => { card().onSave({ policyDefaults: {} }); });
+    await waitFor(() => expect(screen.queryByText('Unsaved changes')).toBeNull());
+    expect(patches()[0].settings).toMatchObject({ notifications: { slackWebhookUrl: 'keep' }, defaults: { policyDefaults: {} } });
+  });
+
   it('saving the name keeps the chosen, unsaved type, and the other way round', async () => {
     const user = userEvent.setup();
     render(<OrgSettingsPage orgId="org-1" />);

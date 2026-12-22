@@ -980,7 +980,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
               organizationName={displayOrg.name}
               organizationId={effectiveOrgId ?? undefined}
               defaults={orgDetails?.settings?.defaults}
-              onDirty={handleDirty}
+              onDirty={handleDirty('defaults')}
               // The editor now emits the shared `InheritableDefaultSettings`
               // interface, which (unlike a type alias) has no implicit index
               // signature — spread it into a plain record for the save helper.
