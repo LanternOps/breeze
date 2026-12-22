@@ -13,7 +13,7 @@ func TestStopDoesNotPanicWhenAuditLoggerUnavailable(t *testing.T) {
 	cfg := config.Default()
 	cfg.AuditEnabled = false
 
-	h := New(cfg)
+	h := newFullHeartbeat(t, cfg, "0.1.0", nil, nil)
 
 	defer func() {
 		if r := recover(); r != nil {
