@@ -1454,6 +1454,67 @@ describe('edr sync — Emsisoft-shaped framework behaviour on real rows (W04 PR-
     ]);
   });
 
+  runDb('(c4) a closed update resolves the row and its alert, keeps every severity field, and stays inside its tenant and org (#8169)', async () => {
+    const fx = await seedEmsisoft();
+    const tenant = await fx.addTenant(fx.orgA.id);
+    const otherOrg = await fx.addTenant(fx.orgB.id);
+    const deviceId = await fx.mkDevice(fx.orgA.id, fx.siteA.id, 'PC-CLOSE');
+    const vendorUpdatedAt = new Date('2026-12-16T09:05:00Z');
+    const insert = (tenantId: string, orgId: string, vendorDetectionId: string, over: Partial<typeof edrDetections.$inferInsert> = {}) =>
+      withSystemDbAccessContext(async () => {
+        const [d] = await db.insert(edrDetections).values({
+          connectionId: fx.connectionId, partnerId: fx.partner.id, orgId, tenantId, provider: 'emsisoft', vendorDetectionId,
+          vendorKind: 'incident', severity: 'critical', vendorSeverity: 'Malware', status: 'open', vendorStatus: 'New',
+          title: 'Trojan', detectedAt: new Date(), lastVendorUpdateAt: vendorUpdatedAt, updatedAt: new Date('2026-12-16T10:00:00Z'), ...over,
+        }).returning({ id: edrDetections.id });
+        return d!.id;
+      });
+    const gone = await insert(tenant.id, fx.orgA.id, 'gone', { breezeDeviceId: deviceId });
+    await insert(tenant.id, fx.orgA.id, 'unanswered');
+    await insert(tenant.id, fx.orgA.id, 'already-closed', { status: 'false_positive', vendorStatus: 'Benign' });
+    await insert(tenant.id, fx.orgA.id, 'tombstone', { detachedAt: new Date(), tenantId: null });
+    await insert(otherOrg.id, fx.orgB.id, 'other-org');
+
+    // The open detection has paged: one alert, stamped at its severity.
+    expect(await evaluateEdrAlerts(fx.connectionId, { now: new Date() })).toMatchObject({ published: 3 });
+    const alertStatus = async () => (await adminRows<{ status: string }>(sql`
+      SELECT status FROM alerts WHERE context->>'source' = 'edr_provider' AND context->>'detectionId' = ${gone}`)).map((r) => r.status);
+    expect(await alertStatus()).toEqual(['active']);
+
+    const closed = (vendorDetectionId: string) => ({
+      kind: 'closed' as const, vendorDetectionId, vendorKind: 'incident' as const, status: 'resolved' as const,
+      vendorStatus: 'absent', resolvedAt: new Date('2026-12-17T00:00:00Z'),
+    });
+    const ids = ['gone', 'unanswered', 'already-closed', 'tombstone', 'other-org'];
+    const written = await withSystemDbAccessContext(() => applyDetectionStatusUpdates(db as never, {
+      connectionId: fx.connectionId, tenantId: tenant.id, orgId: fx.orgA.id,
+      updates: ids.filter((id) => id !== 'unanswered').map(closed),
+      attempted: ids.map((vendorDetectionId) => ({ vendorDetectionId, vendorKind: 'incident' })),
+    }));
+    expect(written).toBe(1);
+
+    const rows = new Map((await adminRows<Row>(sql`
+      SELECT vendor_detection_id, status, vendor_status, severity, vendor_severity, notified_severity, last_vendor_update_at, resolved_at, updated_at
+      FROM edr_detections WHERE connection_id = ${fx.connectionId}::uuid`)).map((r) => [r.vendor_detection_id as string, r]));
+    expect(rows.get('gone')).toMatchObject({
+      status: 'resolved', vendor_status: 'absent', severity: 'critical', vendor_severity: 'Malware', notified_severity: 'critical',
+    });
+    expect(new Date(rows.get('gone')!.last_vendor_update_at as string)).toEqual(vendorUpdatedAt);
+    expect(new Date(rows.get('gone')!.resolved_at as string)).toEqual(new Date('2026-12-17T00:00:00Z'));
+    const seededAt = new Date('2026-12-16T10:00:00Z').getTime();
+    const bumped = (id: string) => new Date(rows.get(id)!.updated_at as string).getTime() !== seededAt;
+    // Unanswered: rotated, never closed. Everything outside the tenant's live open rows: untouched.
+    expect([rows.get('unanswered')!.status, bumped('gone'), bumped('unanswered')]).toEqual(['open', true, true]);
+    expect([rows.get('already-closed')!.vendor_status, rows.get('tombstone')!.status, rows.get('other-org')!.status])
+      .toEqual(['Benign', 'open', 'open']);
+
+    const [t] = await adminRows<{ open_detection_count: number }>(sql`SELECT open_detection_count FROM edr_tenants WHERE id = ${tenant.id}::uuid`);
+    expect(t!.open_detection_count).toBe(1); // 'unanswered'
+
+    await evaluateEdrAlerts(fx.connectionId, { now: new Date() });
+    expect(await alertStatus()).toEqual(['resolved']);
+  });
+
   runDb('(d) detail-owned fields survive a list-only inventory run; an explicit null clears; hostname/policy still overwrite', async () => {
     const fx = await seedEmsisoft();
     const tenant = await fx.addTenant(fx.orgA.id);
