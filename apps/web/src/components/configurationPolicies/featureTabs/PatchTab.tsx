@@ -266,7 +266,7 @@ export default function PatchTab({
   const [ringsLoading, setRingsLoading] = useState(false);
   // Only a successful load can say a linked ring is missing from the list.
   const [ringsLoaded, setRingsLoaded] = useState(false);
-  const [ringsError, setRingsError] = useState<string>();
+  const [ringsFailed, setRingsFailed] = useState(false);
   const [settings, setSettings] = useState<PatchDeploymentSettings>(() => ({
     ...defaults,
     ...settingsFromInline(effectiveLink?.inlineSettings),
@@ -292,7 +292,7 @@ export default function PatchTab({
   };
   const fetchRings = useCallback(async () => {
     setRingsLoading(true);
-    setRingsError(undefined);
+    setRingsFailed(false);
     // A stale list must not mark a linked (or just-created) ring unavailable.
     setRingsLoaded(false);
     try {
@@ -300,12 +300,7 @@ export default function PatchTab({
       // fetchWithAuth doesn't throw on 4xx/5xx — without this the picker would
       // silently show an empty list (indistinguishable from "no rings") and a
       // linked ring would blank out.
-      if (!response.ok)
-        throw new Error(
-          i18n.t(
-            "policies:configurationPolicies.featureTabs.patchTab.failedToLoadUpdateRings",
-          ),
-        );
+      if (!response.ok) throw new Error(`/update-rings answered ${response.status}`);
       const payload = await response.json();
       const raw = Array.isArray(payload.data)
         ? payload.data
@@ -318,9 +313,8 @@ export default function PatchTab({
       setRings(raw.map((r: Record<string, unknown>) => normalizeRing(r)));
       setRingsLoaded(true);
     } catch (err) {
-      setRingsError(
-        err instanceof Error ? err.message : "Failed to load update rings",
-      );
+      console.error("[PatchTab] update rings could not be read:", err);
+      setRingsFailed(true);
     } finally {
       setRingsLoading(false);
     }
@@ -537,6 +531,36 @@ export default function PatchTab({
               "policies:configurationPolicies.featureTabs.patchTab.loadingRings",
             )}
           </div>
+        ) : ringsFailed ? (
+          // Without the list the picker would read "No ring" for a linked one.
+          <div
+            role="alert"
+            data-testid="patch-rings-error"
+            className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+          >
+            <div>
+              <p>
+                {i18n.t(
+                  "policies:configurationPolicies.featureTabs.patchTab.failedToLoadUpdateRings",
+                )}
+              </p>
+              {selectedRingId && (
+                <p>
+                  {i18n.t(
+                    "policies:configurationPolicies.featureTabs.patchTab.linkedRingKept",
+                  )}
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              data-feature-dirty-ignore
+              onClick={() => void fetchRings()}
+              className="rounded-md border border-destructive/40 bg-background px-2 py-1 font-medium"
+            >
+              {i18n.t("common:actions.retry")}
+            </button>
+          </div>
         ) : (
           <div className="mt-2 flex items-center gap-2">
             <select
@@ -611,9 +635,6 @@ export default function PatchTab({
                   { order: selectedRing.ringOrder },
                 )}
           </p>
-        )}
-        {ringsError && (
-          <p className="mt-2 text-xs text-destructive">{ringsError}</p>
         )}
         {ringInvalid ? (
           <div

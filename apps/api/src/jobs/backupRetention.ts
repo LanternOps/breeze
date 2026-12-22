@@ -2809,11 +2809,23 @@ function recordedUnderRoot(
     : and(eq(table.keyLayout, root.layout), eq(table.keyPrefix, root.prefix));
 }
 
+/**
+ * backup_snapshots.integrity_status values that only a helper which attests
+ * its snapshots can lead to. Such a helper builds on the base the server chose
+ * for the same device, configuration and storage, never on another org's.
+ * 'attestation_failed' also needs a statement by such a helper. That snapshot
+ * is never restored, and its manifest may be damaged: counting it would stop
+ * every org on the storage.
+ */
+const ATTESTING_HELPER_STATUSES = ['attested', 'producer_only', 'pending', 'attestation_failed'] as const;
+
 /** Per-identity DB reads gathered in ONE short system context, per §3.7, for one key root. */
 async function loadIdentityGcState(
   identity: BackupGcStorageIdentity,
   nowMs: number,
   root: SnapshotKeyRoot,
+  /** Configurations of other orgs that map to the same storage. */
+  otherOrgConfigIds: string[],
 ): Promise<{
   retainedSnapshotIds: string[];
   /**
@@ -2822,8 +2834,13 @@ async function loadIdentityGcState(
    * org's.
    *  - Written through this unit's configurations: the device moved away, and
    *    its rows keep the configuration.
-   *  - Written by an old helper (never attested): before 0.112.0 a helper
-   *    built on the newest snapshot in the bucket, whoever's it was.
+   *  - Possibly written by an old helper: before 0.112.0 a helper built on
+   *    the newest snapshot in the bucket, whoever's it was. Every status that
+   *    does not prove a helper that attests counts, also that of a snapshot
+   *    adopted from storage (see ATTESTING_HELPER_STATUSES).
+   *  - Without a recorded storage identity, written through a configuration
+   *    of another org on this storage: older still, and unrecorded until that
+   *    org's own unit completes once. Listed here whoever owns the device now.
    */
   otherOrgSnapshotIds: string[];
   /** Of all live snapshots above, those not written through this unit's configurations. */
@@ -2858,18 +2875,25 @@ async function loadIdentityGcState(
         snapshotId: backupSnapshots.snapshotId,
         storageIdentity: backupSnapshots.storageIdentity,
         configId: backupSnapshots.configId,
-        otherOrg: sql<boolean>`${backupSnapshots.orgId} <> ${identity.orgId}::uuid`,
+        otherOrg: perConfiguration
+          ? sql<boolean>`${backupSnapshots.orgId} <> ${identity.orgId}::uuid`
+          : sql<boolean>`(${backupSnapshots.orgId} <> ${identity.orgId}::uuid OR ${backupSnapshots.storageIdentity} IS NULL)`,
       })
       .from(backupSnapshots)
       .where(and(
         perConfiguration
           ? eq(backupSnapshots.configId, unitConfigId)
-          : eq(backupSnapshots.storageIdentity, identity.key),
-        or(
-          eq(backupSnapshots.orgId, identity.orgId),
-          inArray(backupSnapshots.configId, identity.configIds),
-          eq(backupSnapshots.integrityStatus, 'unattested_legacy'),
-        ),
+          : or(
+            and(
+              eq(backupSnapshots.storageIdentity, identity.key),
+              or(
+                eq(backupSnapshots.orgId, identity.orgId),
+                inArray(backupSnapshots.configId, identity.configIds),
+                notInArray(backupSnapshots.integrityStatus, [...ATTESTING_HELPER_STATUSES]),
+              ),
+            ),
+            and(isNull(backupSnapshots.storageIdentity), inArray(backupSnapshots.configId, otherOrgConfigIds)),
+          ),
         recordedUnderRoot(backupSnapshots, root),
       ));
 
@@ -3625,7 +3649,10 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
 
         try {
           await __backupGcTestHooks.beforeIdentityState?.(identity);
-          const state = await loadIdentityGcState(identity, nowMs, root);
+          const otherOrgConfigIds = [...identities.values()]
+            .filter((other) => other.key === identity.key && other.orgId !== identity.orgId)
+            .flatMap((other) => other.configIds);
+          const state = await loadIdentityGcState(identity, nowMs, root, otherOrgConfigIds);
 
           // Erasure fences. Ordering rule: read AFTER every ownership read this
           // unit relies on (the run-start owner map and loadIdentityGcState just
@@ -3786,9 +3813,6 @@ export async function sweepUnreferencedBackupObjects(options: BackupGcRunOptions
                 `manifest in this storage (${manifestMissing.slice(0, 10).join(', ')}); folders without a record are kept`,
               );
             }
-            const otherOrgConfigIds = [...identities.values()]
-              .filter((other) => other.key === identity.key && other.orgId !== identity.orgId)
-              .flatMap((other) => other.configIds);
             if (
               manifestMissing.length > 0 ||
               await unmarkedSnapshotsShareStorage(identity, otherOrgConfigIds, root, state.foreignConfigSnapshotIds)

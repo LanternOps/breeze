@@ -127,7 +127,7 @@ registerTool({
     const emptyResult = JSON.stringify({
       count: 0,
       totalMatched: 0,
-      summary: { averageScore: 100, devicesAudited: 0, failingDevices: 0, compliantDevices: 0 },
+      summary: { averageScore: null, devicesAudited: 0, failingDevices: 0, compliantDevices: 0 },
       ...pageEnvelope({ key: 'results', items: [] as unknown[], limit, offset, fingerprint, total: 0 }),
       scopeNote: SITE_SCOPE_EMPTY_NOTE,
     });
@@ -197,7 +197,7 @@ registerTool({
     const [summaryRow] = await db
       .select({
         total: sql<number>`count(*)`,
-        averageScore: sql<number>`coalesce(round(avg(${rankedResults.score})), 100)`,
+        averageScore: sql<number | null>`round(avg(${rankedResults.score}))`,
         failingDevices: sql<number>`coalesce(sum(case when ${rankedResults.failedChecks} > 0 then 1 else 0 end), 0)`,
       })
       .from(rankedResults)
@@ -252,7 +252,8 @@ registerTool({
     }));
 
     const totalMatched = Number(summaryRow?.total ?? 0);
-    const averageScore = Number(summaryRow?.averageScore ?? 100);
+    // Null when nothing matched: no results means no score, never a perfect one.
+    const averageScore = summaryRow?.averageScore == null ? null : Number(summaryRow.averageScore);
     const failingDevices = Number(summaryRow?.failingDevices ?? 0);
 
     // Graceful empty result, matching sibling tools (e.g. manage_patches) rather
@@ -262,7 +263,7 @@ registerTool({
         message: 'No CIS compliance data available yet',
         count: 0,
         totalMatched: 0,
-        summary: { averageScore: 100, devicesAudited: 0, failingDevices: 0, compliantDevices: 0 },
+        summary: { averageScore: null, devicesAudited: 0, failingDevices: 0, compliantDevices: 0 },
         ...pageEnvelope({ key: 'results', items: [] as unknown[], limit, offset, fingerprint, total: 0 }),
       });
     }

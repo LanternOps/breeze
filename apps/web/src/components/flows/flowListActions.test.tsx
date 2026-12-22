@@ -1,4 +1,4 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
@@ -15,10 +15,10 @@ import type { ObjectAction } from '../shared/list/types';
 
 type Row = Parameters<ObjectAction<never, never>['appliesTo']>[0];
 
-const flows: Record<string, { id: string; name: string; status: string; definitionVersion: number }> = {
-  a: { id: 'a', name: 'A', status: 'draft', definitionVersion: 3 },
-  b: { id: 'b', name: 'B', status: 'enabled', definitionVersion: 7 },
-  c: { id: 'c', name: 'C', status: 'disabled', definitionVersion: 2 },
+const flows: Record<string, { id: string; name: string; status: string; definitionVersion: number; effectiveTier: number }> = {
+  a: { id: 'a', name: 'A', status: 'draft', definitionVersion: 3, effectiveTier: 3 },
+  b: { id: 'b', name: 'B', status: 'enabled', definitionVersion: 7, effectiveTier: 1 },
+  c: { id: 'c', name: 'C', status: 'disabled', definitionVersion: 2, effectiveTier: 2 },
 };
 
 function setup() {
@@ -30,6 +30,23 @@ function setup() {
   return { get, refresh };
 }
 
+/** The hook as the page mounts it: its actions, its dialogs and its notice. */
+function mount() {
+  const refresh = vi.fn();
+  let actions: ReturnType<typeof useFlowListActions>['actions'] = [];
+  function Host() {
+    const list = useFlowListActions({ rowFor: (id) => flows[id] as never, refresh });
+    actions = list.actions;
+    return <>{list.notice}{list.element}</>;
+  }
+  render(<Host />);
+  const run = (id: string, ids: string[]) =>
+    act(async () => {
+      await (actions.find((a) => a.id === id)! as ObjectAction<Row, unknown>).run({ mode: 'ids', ids, facts: [] });
+    });
+  return { run, refresh };
+}
+
 function bulkAnswer(over: Record<string, unknown> = {}) {
   return new Response(
     JSON.stringify({ batchId: 'x', total: 2, succeeded: 2, unchanged: 0, skipped: 0, failed: 0, skippedReasons: {}, results: [], ...over }),
@@ -37,17 +54,27 @@ function bulkAnswer(over: Record<string, unknown> = {}) {
   );
 }
 
+const confirmBulkEnable = () =>
+  act(async () => {
+    fireEvent.click(screen.getByTestId('flow-bulk-enable-confirm'));
+  });
+
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
 });
 
 describe('useFlowListActions', () => {
   it('Enable and Disable send each flow\'s listed version to /flows/bulk', async () => {
     fetchWithAuth.mockResolvedValue(bulkAnswer());
-    const { get, refresh } = setup();
-    await act(async () => {
-      await get('enable').run({ mode: 'ids', ids: ['a', 'c'], facts: [] });
+    const { run, refresh } = mount();
+    await run('disable', ['b', 'c']);
+    expect(JSON.parse(fetchWithAuth.mock.calls[0]![1].body)).toMatchObject({
+      action: 'disable',
+      items: [{ id: 'b', expectedVersion: 7 }, { id: 'c', expectedVersion: 2 }],
     });
+    fetchWithAuth.mockClear();
+    await run('enable', ['a', 'c']);
+    await confirmBulkEnable();
     const [url, init] = fetchWithAuth.mock.calls[0]!;
     expect(url).toBe('/flows/bulk');
     expect(JSON.parse(init.body)).toEqual({
@@ -88,10 +115,9 @@ describe('useFlowListActions', () => {
     fetchWithAuth.mockResolvedValue(
       bulkAnswer({ total: 2, succeeded: 1, skipped: 1, skippedReasons: { VERSION_CONFLICT: 1 } }),
     );
-    const { get } = setup();
-    await act(async () => {
-      await get('enable').run({ mode: 'ids', ids: ['a', 'c'], facts: [] });
-    });
+    const { run } = mount();
+    await run('enable', ['a', 'c']);
+    await confirmBulkEnable();
     const arg = toast.mock.calls[0]![0];
     expect(arg.type).toBe('warning');
     expect(arg.detail).toMatch(/changed since the list loaded/i);
@@ -105,10 +131,9 @@ describe('useFlowListActions', () => {
     fetchWithAuth.mockResolvedValue(
       bulkAnswer({ total: 2, succeeded: 1, skipped: 1, skippedReasons: { [code]: 1 } }),
     );
-    const { get } = setup();
-    await act(async () => {
-      await get('enable').run({ mode: 'ids', ids: ['a', 'c'], facts: [] });
-    });
+    const { run } = mount();
+    await run('enable', ['a', 'c']);
+    await confirmBulkEnable();
     const arg = toast.mock.calls[0]![0];
     expect(arg.type).toBe('warning');
     expect(arg.detail).toMatch(words);
@@ -116,12 +141,10 @@ describe('useFlowListActions', () => {
 
   it('an unchanged flow is reported as already in that state, not as a success', async () => {
     fetchWithAuth.mockResolvedValue(
-      bulkAnswer({ total: 1, succeeded: 0, unchanged: 1, skippedReasons: { ALREADY_ENABLED: 1 } }),
+      bulkAnswer({ total: 1, succeeded: 0, unchanged: 1, skippedReasons: { NOT_ENABLED: 1 } }),
     );
-    const { get } = setup();
-    await act(async () => {
-      await get('enable').run({ mode: 'ids', ids: ['a'], facts: [] });
-    });
+    const { run } = mount();
+    await run('disable', ['b']);
     expect(toast.mock.calls.some(([a]) => a.type === 'success')).toBe(false);
   });
 
@@ -129,10 +152,9 @@ describe('useFlowListActions', () => {
     fetchWithAuth.mockResolvedValue(
       new Response(JSON.stringify({ error: 'interactive_session_required' }), { status: 403 }),
     );
-    const { get, refresh } = setup();
-    await act(async () => {
-      await get('enable').run({ mode: 'ids', ids: ['a'], facts: [] });
-    });
+    const { run, refresh } = mount();
+    await run('enable', ['a', 'c']);
+    await confirmBulkEnable();
     const types = toast.mock.calls.map(([a]) => a.type);
     expect(types).toEqual(['error']);
     expect(toast.mock.calls[0]![0].message).toMatch(/signed-in browser session/i);
@@ -147,5 +169,113 @@ describe('useFlowListActions', () => {
     expect(get('enable').surfaces).toEqual(['row', 'bulk']);
     expect(get('disable').surfaces).toEqual(['row', 'bulk']);
     expect(get('delete_draft').surfaces).toEqual(['bulk']);
+  });
+});
+
+describe('Enable for one flow', () => {
+  const detail = {
+    flow: {
+      ...flows.a, slug: 'a', ownerScope: 'organization', orgId: 'org-1', partnerId: null, triggerType: 'webhook',
+      definitionVersion: 4,
+      definition: {
+        version: 1, name: 'A', slug: 'a', inputs: [], trigger: { type: 'schedule', cron: '0 2 * * *', timezone: 'UTC' },
+        steps: [{ id: 'fix', kind: 'action', tool: 'run_script', arguments: {} }],
+      },
+      preApprovalEligibility: { fix: { eligible: true } },
+      preApprovedStepIds: [], webhook: null, convertedFrom: null,
+    },
+    validation: { valid: true, effectiveTier: 3, issues: [], steps: [{ id: 'fix', tool: 'run_script', tier: 3 }] },
+  };
+  const answers = (enable: () => Response, read: () => Response = () => new Response(JSON.stringify(detail), { status: 200 })) =>
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => (init?.method === 'POST' ? enable() : read()));
+  const posts = () => fetchWithAuth.mock.calls.filter(([, init]) => init?.method === 'POST');
+  const enabled = (webhookSecretInvalidated: boolean) => () =>
+    new Response(JSON.stringify({ flow: detail.flow, webhookSecretInvalidated }), { status: 200 });
+
+  it('opens the dialog of the record and sends the approvals given in it', async () => {
+    answers(enabled(false));
+    const { run, refresh } = mount();
+    await run('enable', ['a']);
+    expect(posts()).toHaveLength(0);
+
+    fireEvent.click(await screen.findByTestId('flow-enable-preapprove-fix'));
+    fireEvent.click(screen.getByTestId('flow-enable-confirm'));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0]![0]).toBe('/flows/a/enable');
+    expect(JSON.parse(String(posts()[0]![1].body))).toEqual({ expectedVersion: 4, preApprovedStepIds: ['fix'] });
+    await waitFor(() => expect(screen.queryByTestId('flow-enable-dialog')).toBeNull());
+    expect(refresh).toHaveBeenCalled();
+    expect(screen.queryByTestId('flows-webhook-secret-invalidated')).toBeNull();
+  });
+
+  it('names a flow whose webhook secret was cleared, with a link to it', async () => {
+    answers(enabled(true));
+    const { run } = mount();
+    await run('enable', ['a']);
+    fireEvent.click(await screen.findByTestId('flow-enable-confirm'));
+    const notice = await screen.findByTestId('flows-webhook-secret-invalidated');
+    expect(notice).toHaveTextContent(/refused until you create a new secret/i);
+    expect(screen.getByRole('link', { name: 'A' })).toHaveAttribute('href', '/flows/a#webhook');
+  });
+
+  it('Cancel enables nothing', async () => {
+    answers(enabled(false));
+    const { run } = mount();
+    await run('enable', ['a']);
+    fireEvent.click(await screen.findByTestId('flow-enable-cancel'));
+    await waitFor(() => expect(screen.queryByTestId('flow-enable-dialog')).toBeNull());
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('a flow that cannot be read is an error, not an enable without questions', async () => {
+    answers(enabled(false), () => new Response(JSON.stringify({ error: 'boom' }), { status: 500 }));
+    const { run } = mount();
+    await run('enable', ['a']);
+    expect(toast.mock.calls.map(([a]) => a.type)).toEqual(['error']);
+    expect(screen.queryByTestId('flow-enable-dialog')).toBeNull();
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('a flow that changed meanwhile is read again, so the next try sends its new version', async () => {
+    let version = 4;
+    answers(
+      () => {
+        version = 5;
+        return new Response(JSON.stringify({ error: 'version_conflict' }), { status: 409 });
+      },
+      () => new Response(JSON.stringify({ ...detail, flow: { ...detail.flow, definitionVersion: version } }), { status: 200 }),
+    );
+    const { run, refresh } = mount();
+    await run('enable', ['a']);
+    fireEvent.click(await screen.findByTestId('flow-enable-confirm'));
+    expect(await screen.findByTestId('flow-enable-error-version_conflict')).toBeInTheDocument();
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    fireEvent.click(screen.getByTestId('flow-enable-confirm'));
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    expect(JSON.parse(String(posts()[1]![1].body))).toMatchObject({ expectedVersion: 5 });
+  });
+});
+
+describe('Enable for several flows', () => {
+  it('says how many would wait for a person before anything is sent', async () => {
+    const { run } = mount();
+    await run('enable', ['a', 'c']);
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+    expect(screen.getByTestId('flow-bulk-enable-dialog')).toHaveTextContent('1 of the 2 selected flows');
+  });
+
+  it('says so when none would wait', async () => {
+    flows.d = { id: 'd', name: 'D', status: 'draft', definitionVersion: 1, effectiveTier: 1 };
+    const { run } = mount();
+    await run('enable', ['c', 'd']);
+    expect(screen.getByTestId('flow-bulk-enable-dialog')).toHaveTextContent('None of the 2 selected flows');
+  });
+
+  it('Cancel sends nothing', async () => {
+    const { run } = mount();
+    await run('enable', ['a', 'c']);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('flow-bulk-enable-dialog')).toBeNull();
   });
 });
