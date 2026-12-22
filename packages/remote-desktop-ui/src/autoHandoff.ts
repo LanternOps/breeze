@@ -63,8 +63,9 @@ export interface ShouldAutoHandoffToWebRTCInput {
 /**
  * Decides whether to auto-hand off to WebRTC after a user logs in. Returns
  * true only when the mode *transitions* to `user_session` (from another mode,
- * or on the first poll unless the viewer changed to VNC by itself) and we are not already on WebRTC. Prevents looping
- * back-and-forth if the user intentionally stays on VNC after login.
+ * or on the first poll unless the viewer changed to VNC by itself) and we are
+ * not already on WebRTC. Prevents looping back-and-forth if the user
+ * intentionally stays on VNC after login.
  */
 export function shouldAutoHandoffToWebRTC(input: ShouldAutoHandoffToWebRTCInput): boolean {
   const {
