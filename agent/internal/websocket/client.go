@@ -87,6 +87,10 @@ type Command struct {
 	// RedeliveryOf is set only on a reconcile re-send (#14621): the requestId
 	// of the request in which this agent answered that it never accepted ID.
 	RedeliveryOf string `json:"redeliveryOf,omitempty"`
+	// AgentSession is the session the connection that delivered this command was
+	// opened under (Client.SessionID), empty if it named none. Set by the read
+	// pump, never from the wire.
+	AgentSession string `json:"-"`
 }
 
 // CommandResult is the WS wire form of a command execution result.
@@ -145,10 +149,16 @@ type Client struct {
 	// BeginBackupStartup shares the first-contact backup report with HTTP.
 	BeginBackupStartup func(context.Context, http.Header) func(bool)
 
+	// SessionID, if set, returns the agent session to name on the upgrade
+	// request (AgentSessionHeader), or "" for none (#14621). Must not block: it
+	// is called on every dial. Set once before Start().
+	SessionID func() string
+
 	config               *Config
 	serverURLMu          sync.RWMutex
 	tlsConfigMu          sync.RWMutex
 	conn                 *websocket.Conn
+	session              string // the one conn was opened under; guarded by connMu
 	connMu               sync.RWMutex
 	capabilitiesMu       sync.RWMutex
 	terminalOutputBase64 bool
@@ -626,6 +636,10 @@ func (c *Client) connect() error {
 	headers := http.Header{
 		"Authorization": {"Bearer " + c.config.AuthToken.Reveal()},
 	}
+	session := c.currentSession()
+	if session != "" {
+		headers.Set(AgentSessionHeader, session)
+	}
 	// Keep the handshake response: a refused upgrade (W08 503
 	// WS_UPGRADE_REFUSED, #8456; or a 429) carries Retry-After, which the
 	// reconnect loop honours (#8841).
@@ -678,7 +692,7 @@ func (c *Client) connect() error {
 		_ = conn.Close()
 		return context.Canceled
 	}
-	c.conn = conn
+	c.conn, c.session = conn, session
 	c.connStartedAt = wsClock.Now()
 	c.connMu.Unlock()
 
@@ -690,7 +704,30 @@ func (c *Client) connect() error {
 		default:
 		}
 	}
+	// A change during the dial found no connection to drop.
+	c.ReconnectIfSessionChanged()
 	return nil
+}
+
+func (c *Client) currentSession() string {
+	if c.SessionID == nil {
+		return ""
+	}
+	return c.SessionID()
+}
+
+// ReconnectIfSessionChanged drops the connection if it was opened under another
+// session than the current one, so that the server learns the new one with the
+// next upgrade (#14621). It never waits.
+func (c *Client) ReconnectIfSessionChanged() {
+	current := c.currentSession()
+	c.connMu.RLock()
+	changed := c.conn != nil && c.session != current
+	c.connMu.RUnlock()
+	if changed {
+		log.Info("the agent session changed; reconnecting to announce it")
+		c.ForceReconnect()
+	}
 }
 
 func (c *Client) buildWSURL() (string, error) {
@@ -821,7 +858,7 @@ func (c *Client) stopped() bool {
 func (c *Client) readPump() error {
 	defer observability.Recoverer("websocket.readPump")
 	c.connMu.RLock()
-	conn := c.conn
+	conn, session := c.conn, c.session
 	c.connMu.RUnlock()
 
 	if conn == nil {
@@ -919,6 +956,7 @@ func (c *Client) readPump() error {
 			log.Warn("failed to parse command", "error", err.Error())
 			continue
 		}
+		cmd.AgentSession = session
 
 		c.dispatchCommand(cmd)
 	}
