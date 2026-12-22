@@ -50,6 +50,7 @@ vi.mock('../DeviceFilterToolbar', () => ({
 const fetchMock = vi.mocked(fetchWithAuth);
 const LIST = 'devices-list-v2';
 const MB = 'multiboot-group-1';
+const MB2 = 'multiboot-group-2';
 const VM = 'vm-group-1';
 const EDGE = 'border-l-primary/40';
 const ALL_OFFLINE = 'Linked multi-boot profile — all boot profiles of this machine are offline.';
@@ -131,17 +132,21 @@ beforeEach(() => {
 });
 
 describe('DeviceListView: multi-boot profiles whose active profile is not in the result (#14316)', () => {
+  /** A second machine, all offline: once it is marked, the group reads of the page have been applied. */
+  const allOffline = [8, 9].map((n) => summary(n, { hostname: `mb-${n}`, linkGroupId: MB2, status: 'offline' }));
+  const allOfflineMembers = { [MB2]: [member(8, 'offline'), member(9, 'offline')] };
+  const readsApplied = () => waitFor(() => expect(offlineMark(8)).not.toBeNull());
+
   it('two offline profiles are not marked "all offline" when the machine\'s active profile is online but filtered out', async () => {
-    const server = serve([plain(1), profile(6, 'offline'), profile(7, 'offline')], {
-      members: { [MB]: [member(3, 'online'), member(6, 'offline'), member(7, 'offline')] },
+    const server = serve([plain(1), profile(6, 'offline'), profile(7, 'offline'), ...allOffline], {
+      members: { [MB]: [member(3, 'online'), member(6, 'offline'), member(7, 'offline')], ...allOfflineMembers },
     });
     renderView();
     await shown();
-    await waitFor(() => expect(memberReads(server)).toEqual([`/devices/link-groups/${MB}`]));
-    await waitFor(() => {
-      expect(offlineMark(6)).toBeNull();
-      expect(offlineMark(7)).toBeNull();
-    });
+    await readsApplied();
+    expect(memberReads(server).sort()).toEqual([`/devices/link-groups/${MB}`, `/devices/link-groups/${MB2}`]);
+    expect(offlineMark(6)).toBeNull();
+    expect(offlineMark(7)).toBeNull();
     for (const n of [6, 7]) expect(rowOf(n).className).not.toContain(EDGE);
   });
 
@@ -158,11 +163,12 @@ describe('DeviceListView: multi-boot profiles whose active profile is not in the
   });
 
   it('says nothing when the link group cannot be read', async () => {
-    const server = serve([plain(1), profile(6, 'offline'), profile(7, 'offline')]);
+    const server = serve([plain(1), profile(6, 'offline'), profile(7, 'offline'), ...allOffline], { members: allOfflineMembers });
     renderView();
     await shown();
-    await waitFor(() => expect(memberReads(server)).toHaveLength(1));
-    await waitFor(() => expect(offlineMark(6)).toBeNull());
+    await readsApplied();
+    expect(memberReads(server)).toContain(`/devices/link-groups/${MB}`);
+    expect(offlineMark(6)).toBeNull();
     expect(offlineMark(7)).toBeNull();
   });
 });
