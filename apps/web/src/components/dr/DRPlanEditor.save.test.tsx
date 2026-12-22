@@ -220,7 +220,8 @@ describe('saving changes to a recovery plan (#14917 F1, F2)', () => {
     await save();
     await waitFor(() => expect(answer).toBeDefined());
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    fireEvent.keyDown(document, { key: 'Escape' });
+    // The dialog listens on its own panel, where the focus is.
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect(onClose).not.toHaveBeenCalled();
 
     answer(json({ data: plan() }));
@@ -228,6 +229,8 @@ describe('saving changes to a recovery plan (#14917 F1, F2)', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 
   it('clears an emptied description, target, dependency and duration', async () => {
