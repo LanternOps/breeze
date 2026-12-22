@@ -466,7 +466,8 @@ List API keys for accessible organizations. The `keyHash` is never returned.
 | `page` | `string` | Page number (default: `1`). |
 | `limit` | `string` | Results per page (default: `50`, max: `100`). |
 | `orgId` | `string (uuid)` | Filter by organization. |
-| `status` | `active \| revoked \| expired` | Filter by key status. |
+| `status` | `active \| revoked \| expired` | Filter by key status. The expiry date decides: a key whose `expiresAt` has passed is `expired`, not `active`, even before anybody tries it. A revoked key stays `revoked`. |
+| `search` | `string` | Only keys whose name or `keyPrefix` contains this text, over every page. Upper and lower case are the same. |
 
 **Required permission:** `organizations:read`
 
