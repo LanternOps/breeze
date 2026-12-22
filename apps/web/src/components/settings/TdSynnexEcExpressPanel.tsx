@@ -108,7 +108,8 @@ function TdSynnexEcExpressPanel() {
   // price (no conversion). No 'USD' fallback; null = unknown → no preview.
   const [partnerCurrency, setPartnerCurrency] = useState<string | null>(null);
   // Partner policy: do newly imported (hardware) items default to taxable?
-  const [autoTaxHardware, setAutoTaxHardware] = useState(true);
+  // null = not read, and then the server decides.
+  const [autoTaxHardware, setAutoTaxHardware] = useState<boolean | null>(null);
 
   // `quiet` refreshes only the status beside a form that is already filled: it
   // keeps unsaved edits, and a failure leaves what was read before.
@@ -281,7 +282,7 @@ function TdSynnexEcExpressPanel() {
               costBasis: product.cost !== null && Number.isFinite(product.cost)
                 ? Number(product.cost.toFixed(2))
                 : null,
-              taxable: autoTaxHardware,
+              ...(autoTaxHardware === null ? {} : { taxable: autoTaxHardware }),
             },
           }),
         }),

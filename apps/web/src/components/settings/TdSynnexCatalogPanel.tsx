@@ -72,7 +72,8 @@ interface ImportForm {
   unitPrice: string;
   costBasis: string;
   markupPercent: string;
-  taxable: boolean;
+  /** What the user chose; null = the partner setting for hardware applies. */
+  taxable: boolean | null;
 }
 
 const EMPTY_CONFIG: ConfigForm = {
@@ -109,7 +110,6 @@ function configFromStatus(status: IntegrationStatus | null): ConfigForm {
 function productImportDefaults(
   product: TdSynnexProduct,
   defaultMarkupPct: number | null,
-  autoTaxHardware: boolean,
   currency: string,
 ): ImportForm {
   const cost = product.cost ?? '';
@@ -123,8 +123,7 @@ function productImportDefaults(
     unitPrice: comparable ? startPrice(cost, null, defaultMarkupPct, currency) : '',
     costBasis: cost,
     markupPercent: comparable && markupApplies(cost, defaultMarkupPct) ? String(defaultMarkupPct) : '',
-    // Distributor imports are hardware; default taxable to the partner policy.
-    taxable: autoTaxHardware,
+    taxable: null,
   };
 }
 
@@ -154,7 +153,8 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
   // price (no conversion). No 'USD' fallback; null = unknown → no preview.
   const [partnerCurrency, setPartnerCurrency] = useState<string | null>(null);
   // Partner policy: do newly imported (hardware) items default to taxable?
-  const [autoTaxHardware, setAutoTaxHardware] = useState(true);
+  // null = not read, and then the server decides.
+  const [autoTaxHardware, setAutoTaxHardware] = useState<boolean | null>(null);
   const endpointReady = config.searchPath.trim().length > 0;
 
   const loadStatus = useCallback(async () => {
@@ -290,8 +290,11 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
 
   const openImport = (product: TdSynnexProduct) => {
     setDraftProduct(product);
-    setImportForm(productImportDefaults(product, defaultMarkupPct, autoTaxHardware, partnerCurrency ?? ''));
+    setImportForm(productImportDefaults(product, defaultMarkupPct, partnerCurrency ?? ''));
   };
+
+  // Distributor imports are hardware: the partner setting applies until the user chooses.
+  const taxable = importForm?.taxable ?? autoTaxHardware;
 
   const importProduct = useCallback(async () => {
     if (!draftProduct || !importForm) return;
@@ -316,7 +319,7 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
               unitPrice,
               costBasis: toMoney(importForm.costBasis),
               markupPercent: toMoney(importForm.markupPercent),
-              taxable: importForm.taxable,
+              ...(taxable === null ? {} : { taxable }),
             },
           }),
         }),
@@ -332,7 +335,7 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
     } finally {
       setImporting(false);
     }
-  }, [draftProduct, importForm, onImported]);
+  }, [draftProduct, importForm, taxable, onImported]);
 
   if (loading) {
     return <p className="text-sm text-muted-foreground" data-testid="td-synnex-loading">{t('tdSynnexCatalogPanel.loadingTDSYNNEX')}</p>;
@@ -567,7 +570,7 @@ export default function TdSynnexCatalogPanel({ onImported }: { onImported?: () =
                 {t('tdSynnexCatalogPanel.markupPercent')}<input value={importForm.markupPercent} onChange={(e) => setImportForm((f) => f && ({ ...f, markupPercent: e.target.value }))} inputMode="decimal" className="mt-1 w-full rounded-md border bg-background px-2.5 py-1.5 text-sm" data-testid="td-synnex-import-markup" />
               </label>
               <label className="flex items-end gap-2 text-sm">
-                <input type="checkbox" checked={importForm.taxable} onChange={(e) => setImportForm((f) => f && ({ ...f, taxable: e.target.checked }))} data-testid="td-synnex-import-taxable" />
+                <input type="checkbox" ref={(el) => { if (el) el.indeterminate = taxable === null; }} checked={taxable ?? false} onChange={(e) => setImportForm((f) => f && ({ ...f, taxable: e.target.checked }))} data-testid="td-synnex-import-taxable" />
                 {t('tdSynnexCatalogPanel.taxable')}</label>
               <div className="md:col-span-2" data-testid="td-synnex-import-enrich">
                 <p className="text-xs font-medium">{t('tdSynnexCatalogPanel.cleanUpNameAmpDescriptionWithAI')}</p>

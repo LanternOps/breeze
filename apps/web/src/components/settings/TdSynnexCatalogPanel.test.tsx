@@ -268,6 +268,59 @@ describe('TdSynnexCatalogPanel', () => {
     expect(screen.queryByText('ThinkPad Dock')).toBeNull();
   });
 
+  describe('the taxable box', () => {
+    const open = async () => {
+      searchResponse = jsonResponse({ data: [product] });
+      render(<TdSynnexCatalogPanel />);
+      await screen.findByTestId('td-synnex-panel');
+      fireEvent.change(screen.getByTestId('td-synnex-search-query'), { target: { value: 'dock' } });
+      fireEvent.click(screen.getByTestId('td-synnex-search'));
+      fireEvent.click(await screen.findByTestId('td-synnex-import-open-td-1'));
+      return screen.getByTestId('td-synnex-import-taxable') as HTMLInputElement;
+    };
+    const sent = async () => {
+      fireEvent.change(screen.getByTestId('td-synnex-import-price'), { target: { value: '125.00' } });
+      fireEvent.click(screen.getByTestId('td-synnex-import-save'));
+      const post = () => fetchWithAuth.mock.calls.find((c) => c[0] === '/catalog/distributors/td-synnex/import');
+      await waitFor(() => expect(post()).toBeTruthy());
+      const { item } = JSON.parse((post()![1] as { body: string }).body) as { item: { taxable?: boolean } };
+      return 'taxable' in item ? { taxable: item.taxable } : {};
+    };
+
+    it.each([true, false])('shows and sends the partner setting %s', async (autoTaxHardware) => {
+      meResponse = jsonResponse({ autoTaxHardware, currencyCode: 'USD' });
+      const box = await open();
+      expect(box).toHaveProperty('checked', autoTaxHardware);
+      expect(box.indeterminate).toBe(false);
+      expect(await sent()).toEqual({ taxable: autoTaxHardware });
+    });
+
+    it('is undecided and sends nothing when the setting was not read', async () => {
+      meResponse = jsonResponse({ error: 'no' }, 500);
+      const box = await open();
+      expect(box.indeterminate).toBe(true);
+      expect(await sent()).toEqual({});
+    });
+
+    it('sends what the user chose when the setting was not read', async () => {
+      meResponse = jsonResponse({ error: 'no' }, 500);
+      const box = await open();
+      fireEvent.click(box);
+      expect(box.indeterminate).toBe(false);
+      expect(await sent()).toEqual({ taxable: box.checked });
+    });
+
+    it('takes the setting over when it arrives after the form was opened', async () => {
+      let answer!: (res: Response) => void;
+      meResponse = new Promise<Response>((resolve) => { answer = resolve; }) as unknown as Response;
+      const box = await open();
+      expect(box.indeterminate).toBe(true);
+      answer(jsonResponse({ autoTaxHardware: false, currencyCode: 'USD' }));
+      await waitFor(() => expect(box.indeterminate).toBe(false));
+      expect(await sent()).toEqual({ taxable: false });
+    });
+  });
+
   describe('feed currency (multi-currency wave 3)', () => {
     const importBody = () => {
       const call = fetchWithAuth.mock.calls.find((c) => c[0] === '/catalog/distributors/td-synnex/import');

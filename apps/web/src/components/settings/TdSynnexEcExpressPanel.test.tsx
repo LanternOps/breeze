@@ -252,6 +252,27 @@ describe('TdSynnexEcExpressPanel', () => {
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
   });
 
+  it.each([
+    ['taxed', () => jsonResponse({ autoTaxHardware: true, currencyCode: 'USD' }), { taxable: true }],
+    ['not taxed', () => jsonResponse({ autoTaxHardware: false, currencyCode: 'USD' }), { taxable: false }],
+    ['not readable', () => jsonResponse({ error: 'no' }, 500), {}],
+    ['not sent', () => jsonResponse({ currencyCode: 'USD' }), {}],
+  ])('hardware %s: the import sends the partner setting only when it was read', async (_name, me, expected) => {
+    meResponse = me();
+    lookupResponse = jsonResponse({ data: [product] });
+    render(<TdSynnexEcExpressPanel />);
+    await screen.findByTestId('td-synnex-ec-panel');
+    fireEvent.change(screen.getByTestId('td-synnex-ec-lookup-query'), { target: { value: 'SNX-1' } });
+    fireEvent.click(screen.getByTestId('td-synnex-ec-lookup'));
+    const card = await screen.findByTestId('td-synnex-ec-result-SNX-1');
+    fireEvent.change(within(card).getByTestId('td-synnex-ec-sell-price'), { target: { value: '125.00' } });
+    fireEvent.click(within(card).getByTestId('td-synnex-ec-import'));
+    const post = () => fetchWithAuth.mock.calls.find((c) => c[0] === '/catalog/distributors/td-synnex-ec/import');
+    await waitFor(() => expect(post()).toBeTruthy());
+    const { item } = JSON.parse((post()![1] as { body: string }).body) as { item: { taxable?: boolean } };
+    expect('taxable' in item ? { taxable: item.taxable } : {}).toEqual(expected);
+  });
+
   describe('feed currency (multi-currency wave 3)', () => {
     const importBody = () => {
       const call = fetchWithAuth.mock.calls.find((c) => c[0] === '/catalog/distributors/td-synnex-ec/import');
