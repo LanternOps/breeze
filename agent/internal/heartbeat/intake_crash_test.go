@@ -522,7 +522,7 @@ func TestStartWaitsForItsPredecessorToLetGoOfTheStore(t *testing.T) {
 	root := t.TempDir()
 	o := outboxOf(filepath.Join(root, resultOutboxDirName), intakeAgent)
 	before := openCommandJournal(o)
-	time.AfterFunc(300*time.Millisecond, before.CloseStore)
+	time.AfterFunc(100*time.Millisecond, before.CloseStore)
 	after := openCommandJournal(o)
 	defer after.CloseStore()
 	if after.store == nil {

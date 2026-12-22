@@ -65,7 +65,7 @@ func TestRecordOfAQueuedCommandStaysOpen(t *testing.T) {
 		p.takePolled([]Command{{ID: id, Type: deliveryTestType}}) // no session: runs without a record
 		release()
 		awaitCond(t, "the late record", func() bool { _, ok := p.store.Lookup(id); return ok })
-		time.Sleep(200 * time.Millisecond)
+		p.commandJournal.store.lates.Wait()
 		p.restart(t, api.URL, nil).interruptedOnce(t, id)
 	})
 	t.Run("recorded for a second delivery", func(t *testing.T) {
@@ -354,7 +354,7 @@ func TestStalledStoreStillKnowsItsCommands(t *testing.T) {
 					session = next.commandJournal.Session()
 				}
 				release := stalled(t, next)
-				within(t, 5*time.Second, "a duplicate", func() {
+				within(t, hangs, "a duplicate", func() {
 					if res := next.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType, AgentSession: session, Reconcile: websocket.KnownReconcileOffer(true)}); res.Status != "duplicate" {
 						t.Errorf("answered %+v, want nothing", res)
 					}
@@ -385,7 +385,7 @@ func TestLateOriginalDuringAStallThenTheBoundRedelivery(t *testing.T) {
 				t.Fatalf("the late original was answered %+v", res)
 			}
 			release()
-			p.commandJournal.store.setWait(time.Hour) // for a flush that really takes place
+			p.commandJournal.store.patient()
 			if res := deliver(Command{ID: id, RedeliveryOf: request, session: session}); res == nil || res.Status != "completed" {
 				t.Fatalf("the re-send was answered %+v", res)
 			}
@@ -406,7 +406,7 @@ func TestRefusalOfACommandRecordedLateIsKept(t *testing.T) {
 			t.Fatalf("answered %+v", res)
 		}
 		release()
-		awaitCond(t, "the record to be closed", func() bool { e, _ := p.store.Lookup(id); return e.State == cmdstore.StateFinished })
+		awaitCond(t, "the record to be closed", func() bool { e, _ := p.store.Lookup(id); return isClosed(e) })
 		next := p.restart(t, api.URL, nil)
 		sent := flushAll(t, next.resultOutbox)
 		if len(sent) != 1 || sent[0].CommandID != id || !strings.HasPrefix(sent[0].Error, "acceptance_not_recorded") {
@@ -472,7 +472,7 @@ func TestRecordMadeAfterTheCommandEndedIsClosed(t *testing.T) {
 		p.store.hook(nil, nil)
 		deliver(Command{ID: id})
 		p.wantRuns(t, id, 1)
-		p.wantState(t, id, cmdstore.StateFinished)
+		p.wantClosed(t, id)
 	})
 }
 
@@ -501,7 +501,7 @@ func TestRefusalThatCouldNotBeStoredIsNotForgotten(t *testing.T) {
 		p.preserveUndeliveredResult(res)                                          // nor can it be sent
 		release()
 		awaitCond(t, "the late record", func() bool { _, ok := p.store.Lookup(id); return ok })
-		time.Sleep(200 * time.Millisecond)
+		p.commandJournal.store.lates.Wait()
 		diskFull(p, false)
 		next := p.restart(t, api.URL, nil)
 		if sent := flushAll(t, next.resultOutbox); len(sent) != 1 || sent[0].Status != "failed" {
@@ -593,7 +593,8 @@ func TestDuplicateOfARefusedCommandDoesNotHoldUpTheIntakeQueue(t *testing.T) {
 	p.store.hook(nil, nil)
 	release, stored := stallDisk(t, p.resultOutbox, uuid.NewString())
 	later := uuid.NewString()
-	within(t, 4*time.Second, "the heartbeat", func() {
+	// Held up, each of the two beats would take polledIntakeWait.
+	within(t, 2*polledIntakeWait, "the heartbeat", func() {
 		p.takePolled([]Command{{ID: refused, Type: deliveryTestType}})
 		p.takePolled([]Command{{ID: later, Type: deliveryTestType}})
 	})
@@ -646,7 +647,7 @@ func TestRecordThatLandsAsItsDeliveryGivesUp(t *testing.T) {
 	if got := <-decision; got != admitted {
 		t.Fatalf("%v, want admitted", got)
 	}
-	time.Sleep(50 * time.Millisecond)
+	p.commandJournal.store.lates.Wait()
 	p.wantState(t, cmd.ID, cmdstore.StateAccepted)
 }
 

@@ -136,9 +136,7 @@ func TestCommandBeforeTheWelcomeOutwaitsAStuckDisk(t *testing.T) {
 	awaitCond(t, "the upgrade", func() bool { return api.upgrades() == 1 })
 	release := p.stall(t)
 	p.HandleCommand(websocket.Command{ID: uuid.NewString(), Type: deliveryTestType}) // finds out
-	if !p.commandJournal.store.isStalled() {
-		t.Fatal("setup: the store is not known to be stuck")
-	}
+	awaitCond(t, "the disk to count as stuck", p.commandJournal.store.isStalled)
 	id := uuid.NewString()
 	api.write(t, map[string]any{"id": id, "type": deliveryTestType})
 	time.Sleep(50 * time.Millisecond)
@@ -157,12 +155,18 @@ func TestCommandBeforeTheWelcomeOutwaitsAStuckDisk(t *testing.T) {
 func TestCommandOfAConnectionThatNeverSaidWelcome(t *testing.T) {
 	api := newSlowWelcome(t)
 	p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
-	p.store.hook(storeFull, nil)
+	taken := make(chan struct{})
+	p.store.hook(func(call, id string) error {
+		if call == "Intake" {
+			close(taken)
+		}
+		return storeFull(call, id)
+	}, nil)
 	connectWS(t, p.Heartbeat, api.URL)
 	awaitCond(t, "the upgrade", func() bool { return api.upgrades() == 1 })
 	id := uuid.NewString()
 	api.write(t, map[string]any{"id": id, "type": deliveryTestType})
-	time.Sleep(100 * time.Millisecond)
+	<-taken
 	api.mu.Lock()
 	_ = api.conns[0].Close()
 	api.mu.Unlock()
@@ -258,6 +262,7 @@ func TestUnrecordedRunIsNotForgotten(t *testing.T) {
 		id := uuid.NewString()
 		p.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType})
 		p.takePolled([]Command{{ID: id, Type: deliveryTestType, session: session}})
+		<-p.polled.Flushed()
 		p.answers.Wait()
 		p.recovers(t)
 		p.wantRuns(t, id, 1)

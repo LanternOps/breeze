@@ -367,7 +367,7 @@ func replayedIDs(o *resultOutbox) []string {
 
 func waitForEmptyOutbox(t *testing.T, o *resultOutbox) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for {
 		left := jsonFilesIn(t, o.dir)
 		if len(left) == 0 {

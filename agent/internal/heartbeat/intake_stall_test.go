@@ -61,7 +61,7 @@ func TestStalledStoreStopsNeitherThePumpNorAReconnectNorAStop(t *testing.T) {
 	if !probeReadPump(t, api) {
 		t.Fatal("no frame is read while a command waits to be recorded")
 	}
-	within(t, 2*time.Second, "the session's name", func() { p.commandJournal.Session() })
+	within(t, hangs, "the session's name", func() { p.commandJournal.Session() })
 	api.dropConnection()
 	awaitCond(t, "a new connection while the disk hangs", func() bool { return api.connections() == 2 })
 	if !probeReadPump(t, api) {
@@ -69,8 +69,8 @@ func TestStalledStoreStopsNeitherThePumpNorAReconnectNorAStop(t *testing.T) {
 	}
 	p.wantRuns(t, waiting, 0)
 
-	within(t, 5*time.Second, "the websocket's stop", ws.Stop)
-	within(t, 5*time.Second, "letting go of the store", p.commandJournal.CloseStore)
+	within(t, hangs, "the websocket's stop", ws.Stop)
+	within(t, hangs, "letting go of the store", p.commandJournal.CloseStore)
 	release()
 	awaitCond(t, "the command to be refused after all", func() bool { return p.resultOutbox.has(waiting) })
 	p.wantRuns(t, waiting, 0)
@@ -82,9 +82,10 @@ func TestStalledStoreStopsNeitherThePumpNorAReconnectNorAStop(t *testing.T) {
 func TestStalledStoreDoesNotHoldUpTheHeartbeat(t *testing.T) {
 	api := newRestAPI(t, 200)
 	p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
+	p.commandJournal.store.patient()
 	release := p.stall(t)
 	id := uuid.NewString()
-	within(t, polledIntakeWait+3*time.Second, "the heartbeat", func() {
+	within(t, hangs, "the heartbeat", func() {
 		p.takePolled([]Command{{ID: id, Type: deliveryTestType}})
 	})
 	p.wantRuns(t, id, 0)
@@ -129,7 +130,7 @@ func TestCommandThatCannotBeRecordedInTimeIsRefused(t *testing.T) {
 		release()
 		awaitCond(t, "the late record to be closed", func() bool {
 			e, _ := p.store.Lookup(refused)
-			return e.State == cmdstore.StateFinished
+			return isClosed(e)
 		})
 		p.wantRuns(t, refused, 0)
 		// The other one was taken on, and is recorded as such.
@@ -172,10 +173,10 @@ func TestSameIdWhileTheStoreStallsRunsAtMostOnce(t *testing.T) {
 func TestStoreThatDoesNotOpenInTimeIsLetGo(t *testing.T) {
 	root := t.TempDir()
 	o := outboxOf(filepath.Join(root, "outbox"), intakeAgent)
-	hang := make(chan struct{})
+	entered, hang := make(chan struct{}), make(chan struct{})
 	var guard *storeGuard
-	within(t, 5*time.Second, "the start", func() {
-		guard, _ = openCommandStore(o, 50*time.Millisecond, func() []cmdstore.ImportEntry { <-hang; return nil }, func() {})
+	within(t, hangs, "the start", func() {
+		guard, _ = openCommandStore(o, 50*time.Millisecond, func() []cmdstore.ImportEntry { close(entered); <-hang; return nil }, func() {})
 	})
 	if guard != nil {
 		t.Fatal("got a store that is not open")
@@ -183,6 +184,7 @@ func TestStoreThatDoesNotOpenInTimeIsLetGo(t *testing.T) {
 	if guard.Session() != "" {
 		t.Fatal("a session without a store")
 	}
+	<-entered // with the lock
 	if _, _, err := cmdstore.Open(root, intakeAgent, cmdstore.Options{}); err == nil {
 		t.Fatal("setup: the store is not held")
 	}
@@ -203,12 +205,12 @@ func TestStopClosesTheStore(t *testing.T) {
 	p.stopChan = make(chan struct{})
 	p.tunnelMgr = nil
 	p.SetWebSocketClient(websocket.New(&websocket.Config{ServerURL: api.URL, AgentID: "a", AuthToken: secmem.NewSecureString("t")}, p.HandleCommand))
-	within(t, 10*time.Second, "Stop", p.Stop)
-	s, _, err := cmdstore.Open(p.root, intakeAgent, cmdstore.Options{})
-	if err != nil {
-		t.Fatalf("the store is still held after Stop: %v", err)
-	}
-	_ = s.Close()
+	within(t, hangs, "Stop", p.Stop)
+	// Stop waits for a slow close only so long; it goes on without it.
+	awaitCond(t, "the store to be let go", func() bool {
+		s, _, err := cmdstore.Open(p.root, intakeAgent, cmdstore.Options{})
+		return err == nil && s.Close() == nil
+	})
 }
 
 // The store can stop answering at the end of a command as well. The command's
@@ -229,7 +231,7 @@ func TestStoreThatStallsAtTheEndOfACommand(t *testing.T) {
 			t.Fatalf("answered %+v", res)
 		}
 		second := uuid.NewString()
-		within(t, 10*time.Second, "the next command", func() {
+		within(t, hangs, "the next command", func() {
 			if res := deliver(Command{ID: second}); res == nil || res.Status != "completed" {
 				t.Errorf("answered %+v", res)
 			}

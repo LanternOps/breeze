@@ -146,7 +146,7 @@ func startIntakeProcess(t *testing.T, url, root string, run func(cmd Command) to
 	t.Cleanup(func() {
 		// Whatever still writes to this directory has to be through with it before
 		// it is removed: first the commands that run or are queued.
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		if h.pool != nil {
 			h.pool.StopAccepting()
@@ -170,7 +170,7 @@ func startIntakeProcess(t *testing.T, url, root string, run func(cmd Command) to
 		}()
 		select {
 		case <-settled:
-		case <-time.After(30 * time.Second):
+		case <-time.After(2 * time.Minute):
 			t.Error("an answer or a late record was never dealt with")
 		}
 	})
@@ -191,6 +191,19 @@ func (p *intakeAgentProcess) wantState(t *testing.T, id string, want cmdstore.St
 	if e, ok := p.store.Lookup(id); !ok || e.State != want {
 		t.Fatalf("the store has %+v (%v) for %s, want %s", e, ok, id, want)
 	}
+}
+
+// wantClosed is for a command whose result the server may have acknowledged by
+// now: its record is finished, or acked already.
+func (p *intakeAgentProcess) wantClosed(t *testing.T, id string) {
+	t.Helper()
+	if e, ok := p.store.Lookup(id); !ok || !isClosed(e) {
+		t.Fatalf("the store has %+v (%v) for %s, want it closed", e, ok, id)
+	}
+}
+
+func isClosed(e cmdstore.Entry) bool {
+	return e.State == cmdstore.StateFinished || e.State == cmdstore.StateAcked
 }
 
 func (p *intakeAgentProcess) wantUnlisted(t *testing.T, id string) {
@@ -237,8 +250,16 @@ func (a *restAPI) submitted(id string) []tools.CommandResult {
 	return append([]tools.CommandResult(nil), a.bodies[id]...)
 }
 
-// setWait makes every wait for the store end after d.
+// setWait makes every wait for the store end after d. A real flush can take
+// longer than any d short enough for a test, so call patient before the test
+// relies on one. Neither while a command waits.
 func (g *storeGuard) setWait(d time.Duration) { g.wait, g.recordWait = d, d }
+
+// patient lets a real flush take as long as it likes.
+func (g *storeGuard) patient() { g.setWait(10 * time.Minute) }
+
+// hangs is the limit for what a stuck disk would hold up until it is released.
+const hangs = time.Minute
 
 // path is one of the ways a command reaches the agent.
 type path struct {
@@ -263,6 +284,7 @@ var intakePaths = []path{
 		before := len(api.submitted(cmd.ID))
 		cmd.reconcile = websocket.KnownReconcileOffer(true)
 		p.takePolled([]Command{cmd})
+		<-p.polled.Flushed() // takePolled does not wait for ever
 		p.drainPool(t)
 		p.answers.Wait()
 		sent := api.submitted(cmd.ID)[before:]

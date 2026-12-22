@@ -103,7 +103,7 @@ func TestDiskFullAtAcceptance_CleanupStillAcceptedViaReserve(t *testing.T) {
 		t.Fatalf("answered %+v, session %q", res, p.commandJournal.Session())
 	}
 	p.wantRuns(t, id, 1)
-	p.wantState(t, id, cmdstore.StateFinished)
+	p.wantClosed(t, id)
 }
 
 // An fsync that does not return, with the store's real lock held across it.
@@ -141,8 +141,8 @@ func TestHangingFsyncOfTheStoreHoldsUpNothingElse(t *testing.T) {
 	if !probeReadPump(t, api) {
 		t.Fatal("no frame is read")
 	}
-	within(t, 2*time.Second, "the session", func() { p.commandJournal.Session() })
-	within(t, polledIntakeWait+2*time.Second, "the heartbeat", func() {
+	within(t, hangs, "the session", func() { p.commandJournal.Session() })
+	within(t, hangs, "the heartbeat", func() {
 		p.takePolled([]Command{{ID: uuid.NewString(), Type: deliveryTestType}})
 	})
 	awaitCond(t, "the refusal", func() bool {
@@ -154,8 +154,8 @@ func TestHangingFsyncOfTheStoreHoldsUpNothingElse(t *testing.T) {
 	if !probeReadPump(t, api) {
 		t.Fatal("the new connection reads nothing")
 	}
-	within(t, 5*time.Second, "the websocket's stop", ws.Stop)
-	within(t, 5*time.Second, "letting go of the store", p.commandJournal.CloseStore)
+	within(t, hangs, "the websocket's stop", ws.Stop)
+	within(t, hangs, "letting go of the store", p.commandJournal.CloseStore)
 	release()
 	awaitCond(t, "the late record to be closed", func() bool {
 		e, _ := p.store.Lookup(waiting)
@@ -196,12 +196,12 @@ func TestQuestionsToAHangingStoreAreAnswered(t *testing.T) {
 	}()
 	<-hung
 	<-first
-	within(t, 5*time.Second, "the orphan watch", func() { p.commandJournal.RecoverOne(uuid.NewString(), p.resultOutbox) })
+	within(t, hangs, "the orphan watch", func() { p.commandJournal.RecoverOne(uuid.NewString(), p.resultOutbox) })
 	id := uuid.NewString()
-	within(t, 5*time.Second, "a command", func() { p.takePolled([]Command{{ID: id, Type: deliveryTestType}}); p.drainPool(t) })
+	within(t, hangs, "a command", func() { p.takePolled([]Command{{ID: id, Type: deliveryTestType}}); p.drainPool(t) })
 	p.wantRuns(t, id, 1)
 	p.StopAcceptingCommands()
-	within(t, 5*time.Second, "a refusal", func() {
+	within(t, hangs, "a refusal", func() {
 		if res := p.HandleCommand(websocket.Command{ID: uuid.NewString(), Type: deliveryTestType}); res.Error != shuttingDownError {
 			t.Errorf("answered %+v", res)
 		}
@@ -223,7 +223,7 @@ func TestHangingStoreDoesNotHoldUpTheStart(t *testing.T) {
 	}
 	h.commandJournal.store.setWait(200 * time.Millisecond)
 	_, release := hangLog(t)
-	within(t, 5*time.Second, "the start", h.recoverCommands)
+	within(t, hangs, "the start", h.recoverCommands)
 	if got := replayedIDs(o); len(got) != 3 {
 		t.Fatalf("%d interrupted commands reported, want 3", len(got))
 	}

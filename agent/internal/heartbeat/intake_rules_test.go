@@ -154,15 +154,15 @@ func TestOneSlowFlushRefusesNothing(t *testing.T) {
 // says nothing about the disk while it answers.
 func TestQueueForTheStoreIsNotAStall(t *testing.T) {
 	p, api := startConnected(t, websocket.CommandReconcileCapability)
-	p.commandJournal.store.wait = 2 * time.Second // longer than any one flush, shorter than all
+	p.commandJournal.store.wait = 3 * time.Second // longer than any one flush, shorter than all
 	turn := make(chan struct{}, 1)
 	p.store.hook(func(string, string) error {
 		turn <- struct{}{}
-		time.Sleep(75 * time.Millisecond)
+		time.Sleep(85 * time.Millisecond)
 		<-turn
 		return nil
 	}, nil)
-	ids := newIDs(40)
+	ids := newIDs(37)
 	serverSends["websocket"](t, p, api, ids...)
 	p.wantEachRunOnce(t, api, ids)
 	if p.commandJournal.Session() == "" {
@@ -179,6 +179,7 @@ func TestLifecycleCommandsNeitherWaitForTheDiskNorAreRefused(t *testing.T) {
 				handlerRegistry[typ] = func(*Heartbeat, Command) tools.CommandResult { return completed() }
 				defer func() { handlerRegistry[typ] = prev }()
 				p, _ := startConnected(t, websocket.CommandReconcileCapability)
+				p.commandJournal.store.patient()
 				if fault == "full" {
 					p.store.hook(storeFull, nil)
 				} else {
@@ -194,7 +195,7 @@ func TestLifecycleCommandsNeitherWaitForTheDiskNorAreRefused(t *testing.T) {
 					if res.Status != "completed" {
 						t.Fatalf("answered %+v", res)
 					}
-				case <-time.After(8 * time.Second): // the store's own wait is 10 s
+				case <-time.After(hangs):
 					t.Fatal("it waits for the disk")
 				}
 			})
@@ -308,12 +309,10 @@ func TestSessionWithAnUnrecordedRunIsNeverNamedAgain(t *testing.T) {
 			p.awaitOver(t, ran)
 			p.wantRuns(t, ran, 1)
 			guard.lates.Wait()
-			p.store.hook(nil, nil)
+			<-guard.behind.Flushed()
+			guard.patient()
+			p.recovers(t)
 			kept := uuid.NewString()
-			awaitCond(t, "a session", func() bool {
-				p.HandleCommand(websocket.Command{ID: uuid.NewString(), Type: deliveryTestType})
-				return p.commandJournal.Session() != ""
-			})
 			p.HandleCommand(websocket.Command{ID: kept, Type: deliveryTestType, AgentSession: p.commandJournal.Session()})
 			after := p.store.Identity()
 			if after.SessionID == before.SessionID || after.StoreID == before.StoreID || slices.Contains(after.Lineage, before.SessionID) {

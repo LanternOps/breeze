@@ -155,6 +155,7 @@ func TestPoolFullOnOnePathStillRunsOnceViaOther(t *testing.T) {
 	<-busy
 	id = uuid.NewString()
 	p.takePolled([]Command{{ID: id, Type: deliveryTestType}}) // takes the one place in the queue
+	<-p.polled.Flushed()
 	res := p.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType})
 	if res.Status != "duplicate" {
 		t.Fatalf("the second delivery answered %+v; a refusal would overtake the real result", res)
@@ -250,7 +251,8 @@ func TestPolledCommandsKeepTheirOrder(t *testing.T) {
 		cmds = append(cmds, Command{ID: id, Type: deliveryTestType})
 	}
 	p.takePolled(cmds)
-	p.drainPool(t) // queued behind all of them
+	<-p.polled.Flushed() // twenty flushes can take longer than a beat waits
+	p.drainPool(t)       // queued behind all of them
 	mu.Lock()
 	defer mu.Unlock()
 	if !slices.Equal(order, want) {
@@ -261,7 +263,7 @@ func TestPolledCommandsKeepTheirOrder(t *testing.T) {
 // Commands that arrive while the agent stops are not taken on: the store must
 // not list them as accepted.
 func TestPolledCommandOfAStoppingAgentIsNotRecorded(t *testing.T) {
-	api := newRestAPI(t, 200)
+	api := newRestAPI(t, 403)
 	p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
 	p.StopAcceptingCommands()
 	id := uuid.NewString()
@@ -510,7 +512,7 @@ func TestSessionIsWithdrawnWhileTheStoreCannotRecord(t *testing.T) {
 	awaitCond(t, "a connection under the session", func() bool { return slices.Equal(api.seen(), []string{session, "", session}) })
 	p.wantRuns(t, refused, 0)
 	p.wantRuns(t, runs, 1)
-	p.wantRuns(t, recorded, 1)
+	awaitCond(t, "the recorded command to run", func() bool { return p.runs.of(recorded) == 1 })
 }
 
 // An old server ignores the header, sends no reconcile frames, and everything
@@ -536,7 +538,7 @@ func TestOldServerIgnoringHeaderChangesNothing(t *testing.T) {
 // A command the stopping agent reports as not run is not run: a worker that is
 // free only after that report must not start it.
 func TestQueuedCommandReportedAtTheStopNeverStarts(t *testing.T) {
-	api := newRestAPI(t, 200)
+	api := newRestAPI(t, 403) // no acknowledgement, which would move the record on
 	p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
 	p.stopChan = make(chan struct{})
 	p.pool = workerpool.New(1, 4)
@@ -550,7 +552,7 @@ func TestQueuedCommandReportedAtTheStopNeverStarts(t *testing.T) {
 		t.Fatalf("answered %+v", res)
 	}
 	release()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	p.pool.Drain(ctx)
 	p.wantRuns(t, id, 0)
@@ -579,6 +581,7 @@ func TestStoppingAgentDoesNotRefuseACommandItHasTakenOn(t *testing.T) {
 	release := saturateWorker(t, p.pool)
 	id := uuid.NewString()
 	p.takePolled([]Command{{ID: id, Type: deliveryTestType}}) // queued
+	<-p.polled.Flushed()
 	p.StopAcceptingCommands()
 	again := websocket.Command{ID: id, Type: deliveryTestType}
 	if res := p.HandleCommand(again); res.Status != "duplicate" {

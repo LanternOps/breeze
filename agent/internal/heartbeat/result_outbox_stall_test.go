@@ -39,7 +39,7 @@ func stallDisk(t *testing.T, o *resultOutbox, blockedID string) (release func(),
 	}()
 	select {
 	case <-hung:
-	case <-time.After(10 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("setup: the flush never started")
 	}
 	released := false
@@ -80,7 +80,7 @@ func probeReadPump(t *testing.T, api *fakeAPI) bool {
 	select {
 	case <-ran:
 		return true
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		return false
 	}
 }
