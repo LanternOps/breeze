@@ -312,14 +312,15 @@
     "refresh": "Atualizar painel",
     "stats": {
       "totalDevices": "Total de dispositivos",
-      "warnings": "Avisos",
       "critical": "Críticos",
       "openTickets": "Tickets abertos",
       "unassignedCount": "{{count}} não atribuídos",
       "unassignedCount_one": "{{count}} não atribuído",
       "unassignedCount_other": "{{count}} não atribuídos",
       "patchCompliance": "Conformidade de patches",
-      "loadFailed": "Falha ao carregar"
+      "loadFailed": "Falha ao carregar",
+      "high": "Altos",
+      "medium": "Médios"
     },
     "emptyDevices": {
       "title": "Nenhum dispositivo registrado ainda",
@@ -374,7 +375,8 @@
       "noDevicesTitle": "Nenhum dispositivo reportando ainda",
       "noDevicesHint": "Os alertas aparecerão assim que um dispositivo for registrado.",
       "noActiveAlerts": "Nenhum alerta ativo",
-      "deviceStatusUnavailable": "Status dos dispositivos indisponível: não é possível confirmar a cobertura da frota."
+      "deviceStatusUnavailable": "Status dos dispositivos indisponível: não é possível confirmar a cobertura da frota.",
+      "shownOfTotal": "{{shown}} de {{total}}"
     },
     "customizer": {
       "title": "Personalizador do painel",
@@ -3233,5 +3235,18 @@
       "unknown": "Desconhecido",
       "none": "Nenhum"
     }
+  },
+  "recordPage": {
+    "moreActions": "Mais ações",
+    "tabsLabel": "Seções deste registro",
+    "scopeLine": "O cabeçalho mostra {{currentOrg}}; esta página mostra {{orgName}}",
+    "scopeLineAll": "O cabeçalho mostra todas as organizações; esta página mostra {{orgName}}",
+    "refreshFailed": "Não foi possível atualizar esta página. Ela mostra o que foi carregado antes.",
+    "confirm": {
+      "message": "{{name}}: esta ação não pode ser desfeita.",
+      "gone": "{{action}} não está mais disponível para {{name}}.",
+      "blocked": "{{action}} não foi executado: {{reason}}"
+    },
+    "siteObject": "site"
   }
 }

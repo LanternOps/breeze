@@ -312,14 +312,15 @@
     "refresh": "Dashboard aktualisieren",
     "stats": {
       "totalDevices": "Geräte insgesamt",
-      "warnings": "Warnungen",
       "critical": "Kritisch",
       "openTickets": "Offene Tickets",
       "unassignedCount": "{{count}} nicht zugewiesen",
       "unassignedCount_one": "{{count}} nicht zugewiesen",
       "unassignedCount_other": "{{count}} nicht zugewiesen",
       "patchCompliance": "Patch-Compliance",
-      "loadFailed": "Laden fehlgeschlagen"
+      "loadFailed": "Laden fehlgeschlagen",
+      "high": "Hoch",
+      "medium": "Mittel"
     },
     "emptyDevices": {
       "title": "Noch keine Geräte registriert",
@@ -374,7 +375,8 @@
       "noDevicesTitle": "Noch keine Geräte melden Daten",
       "noDevicesHint": "Warnungen erscheinen, sobald ein Gerät registriert ist.",
       "noActiveAlerts": "Keine aktiven Warnungen",
-      "deviceStatusUnavailable": "Gerätestatus nicht verfügbar — Flottenabdeckung kann nicht bestätigt werden."
+      "deviceStatusUnavailable": "Gerätestatus nicht verfügbar — Flottenabdeckung kann nicht bestätigt werden.",
+      "shownOfTotal": "{{shown}} von {{total}}"
     },
     "customizer": {
       "title": "Dashboard-Anpassung",
@@ -3233,5 +3235,18 @@
       "unknown": "Unbekannt",
       "none": "Keine"
     }
+  },
+  "recordPage": {
+    "moreActions": "Weitere Aktionen",
+    "tabsLabel": "Bereiche dieses Datensatzes",
+    "scopeLine": "Die Kopfzeile zeigt {{currentOrg}}; diese Seite zeigt {{orgName}}",
+    "scopeLineAll": "Die Kopfzeile zeigt alle Organisationen; diese Seite zeigt {{orgName}}",
+    "refreshFailed": "Diese Seite konnte nicht aktualisiert werden. Sie zeigt die zuvor geladenen Daten.",
+    "confirm": {
+      "message": "{{name}}: Dies kann nicht rückgängig gemacht werden.",
+      "gone": "{{action}} ist für {{name}} nicht mehr verfügbar.",
+      "blocked": "{{action}} wurde nicht ausgeführt: {{reason}}"
+    },
+    "siteObject": "Standort"
   }
 }

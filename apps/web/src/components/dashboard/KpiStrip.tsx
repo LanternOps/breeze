@@ -25,9 +25,9 @@ interface Tile {
 }
 
 const GRID_BY_COUNT: Record<number, string> = {
-  4: 'xl:grid-cols-4',
   5: 'xl:grid-cols-5',
   6: 'xl:grid-cols-6',
+  7: 'xl:grid-cols-4 2xl:grid-cols-7',
 };
 
 /**
@@ -55,8 +55,8 @@ export default function KpiStrip({
 
   if (devices.isLoading || alerts.isLoading) {
     return (
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6" data-testid="dashboard-stats">
-        {[0, 1, 2, 3, 4, 5].map((i) => (
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-7" data-testid="dashboard-stats">
+        {[0, 1, 2, 3, 4, 5, 6].map((i) => (
           <div key={i} className="rounded-lg border bg-card px-4 py-3">
             <div className="skeleton mb-2 h-3 w-16 rounded" />
             <div className="skeleton h-7 w-12 rounded" />
@@ -111,11 +111,29 @@ export default function KpiStrip({
   }
 
   const stats = devices.data;
-  const severity = alerts.data?.bySeverity;
+  const open = alerts.data?.openBySeverity;
   // "unknown" must never render as 0 — a summary outage would otherwise
-  // paint an all-clear on the two most safety-critical numbers on the page.
-  const criticalCount = severity ? severity.critical + severity.high : null;
-  const warningCount = severity ? severity.medium : null;
+  // paint an all-clear on the most safety-critical numbers on the page.
+  const alertTile = (
+    severity: 'critical' | 'high' | 'medium',
+    label: string,
+    icon: Tile['icon'],
+    raisedTone: string,
+  ): Tile => {
+    const count = open ? open[severity] : null;
+    return {
+      key: severity,
+      metric: `kpi.${severity}`,
+      testId: `dashboard-${severity}-card`,
+      label,
+      value: count === null ? '—' : formatNumber(count),
+      sub: count === null && !alerts.unavailable ? t('dashboard.stats.loadFailed') : undefined,
+      subTone: 'muted',
+      icon,
+      iconTone: count ? raisedTone : 'text-muted-foreground',
+      linked: !alerts.unavailable,
+    };
+  };
   const onlinePct = stats.total > 0 ? Math.round((stats.online / stats.total) * 100) : 0;
 
   const tiles: Tile[] = [
@@ -141,30 +159,9 @@ export default function KpiStrip({
       icon: CheckCircle,
       iconTone: stats.online > 0 ? 'text-success' : 'text-muted-foreground',
     },
-    {
-      key: 'critical',
-      metric: 'kpi.critical',
-      testId: 'dashboard-critical-card',
-      label: t('dashboard.stats.critical'),
-      value: criticalCount === null ? '—' : formatNumber(criticalCount),
-      sub: criticalCount === null && !alerts.unavailable ? t('dashboard.stats.loadFailed') : undefined,
-      subTone: 'muted',
-      icon: XCircle,
-      iconTone: criticalCount !== null && criticalCount > 0 ? 'text-destructive' : 'text-muted-foreground',
-      linked: !alerts.unavailable,
-    },
-    {
-      key: 'warnings',
-      metric: 'kpi.warnings',
-      testId: 'dashboard-warnings-card',
-      label: t('dashboard.stats.warnings'),
-      value: warningCount === null ? '—' : formatNumber(warningCount),
-      sub: warningCount === null && !alerts.unavailable ? t('dashboard.stats.loadFailed') : undefined,
-      subTone: 'muted',
-      icon: AlertTriangle,
-      iconTone: warningCount !== null && warningCount > 0 ? 'text-warning-strong' : 'text-muted-foreground',
-      linked: !alerts.unavailable,
-    },
+    alertTile('critical', t('dashboard.stats.critical'), XCircle, 'text-destructive'),
+    alertTile('high', t('dashboard.stats.high'), AlertCircle, 'text-destructive'),
+    alertTile('medium', t('dashboard.stats.medium'), AlertTriangle, 'text-warning-strong'),
   ];
 
   // Optional tiles: hidden while unavailable (403/404) or still loading, but
@@ -233,7 +230,7 @@ export default function KpiStrip({
 
   return (
     <div
-      className={cn('grid grid-cols-2 gap-3 sm:grid-cols-3', GRID_BY_COUNT[tiles.length] ?? 'xl:grid-cols-6')}
+      className={cn('grid grid-cols-2 gap-3 sm:grid-cols-3', GRID_BY_COUNT[tiles.length] ?? 'xl:grid-cols-4')}
       data-testid="dashboard-stats"
     >
       {tiles.map((tile) => (

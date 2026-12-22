@@ -122,6 +122,7 @@ Lab checks owed before the next tag:
 - **Network monitoring: a tab that could not be read says so** (#14916). Assets, Results and SNMP Templates show the failure with Retry in place of zeros and an empty list, and a failed refresh keeps the rows that are already there.
 - **SNMP templates: no usage number when the usage could not be read** (#14916). The list then shows "Unknown" instead of 0, and deleting a template waits until its usage is known. API: `DELETE /api/v1/snmp/templates/:id` answers 409 `TEMPLATE_IN_USE` with a message while an SNMP device uses the template.
 - **SNMP templates: the "Import from file" button is gone** (#14916). It did nothing; there is no template file format to import.
+- **Dashboard, analytics, fleet posture and reports show measured numbers** (#14914, #14905). "Critical", "High" and "Medium" each count the open alerts of that one severity, and "Offline" is the same set, on the dashboard and in analytics; each tile opens exactly what it counts. A value that was not measured is missing instead of 0, and a failed read is an error with Retry. Fleet posture says "none detected" as a risk for antivirus and backup, and opens the devices that were never scanned or have an old scan. The reports list loads more, names the time zone of the next run and shows a failed last email. API (additive): `byStatus` in the analytics and metrics device counts, `scheduleTimezone` per report in `GET /api/v1/reports`.
 
 ## Migrations
 

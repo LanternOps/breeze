@@ -312,14 +312,15 @@
     "refresh": "Actualiser le tableau de bord",
     "stats": {
       "totalDevices": "Nombre total d’appareils",
-      "warnings": "Avertissements",
       "critical": "Critique",
       "openTickets": "Tickets ouverts",
       "unassignedCount": "{{count}} non assignés",
       "unassignedCount_one": "{{count}} non assigné",
       "unassignedCount_other": "{{count}} non assignés",
       "patchCompliance": "Conformité aux correctifs",
-      "loadFailed": "Impossible de charger"
+      "loadFailed": "Impossible de charger",
+      "high": "Élevée",
+      "medium": "Moyenne"
     },
     "emptyDevices": {
       "title": "Aucun appareil enregistré pour l’instant",
@@ -374,7 +375,8 @@
       "noDevicesTitle": "Aucun appareil ne transmet encore de données",
       "noDevicesHint": "Les alertes s'afficheront dès qu'un appareil sera inscrit.",
       "noActiveAlerts": "Aucune alerte active",
-      "deviceStatusUnavailable": "État des appareils indisponible : impossible de confirmer la couverture du parc."
+      "deviceStatusUnavailable": "État des appareils indisponible : impossible de confirmer la couverture du parc.",
+      "shownOfTotal": "{{shown}} sur {{total}}"
     },
     "customizer": {
       "title": "Customizer de tableau de bord",
@@ -3233,5 +3235,18 @@
       "unknown": "Inconnu",
       "none": "Aucun"
     }
+  },
+  "recordPage": {
+    "moreActions": "Autres actions",
+    "tabsLabel": "Sections de cette fiche",
+    "scopeLine": "L'en-tête affiche {{currentOrg}}; cette page affiche {{orgName}}",
+    "scopeLineAll": "L'en-tête affiche toutes les organisations; cette page affiche {{orgName}}",
+    "refreshFailed": "Impossible d'actualiser cette page. Elle affiche les données chargées précédemment.",
+    "confirm": {
+      "message": "{{name}} : cette action est irréversible.",
+      "gone": "{{action}} n'est plus disponible pour {{name}}.",
+      "blocked": "{{action}} n'a pas été exécuté : {{reason}}"
+    },
+    "siteObject": "site"
   }
 }

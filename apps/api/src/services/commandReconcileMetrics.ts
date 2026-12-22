@@ -46,10 +46,12 @@ const dropped = counter('breeze_command_reconcile_frames_dropped_total',
  * others leave the row to end at its deadline: the records do not support it, or
  * could not be read, it waited too long for its turn, it may not be delivered any
  * more, something else happened to it first, or the write was not made.
+ * `check_failed` is not the end of it: whether it may be delivered could not be
+ * read, so it is tried again on the same connection and counted again then.
  */
 const OUTCOMES = [
   'resent', 'unconfirmed', 'not_received',
-  'not_believed', 'evidence_unavailable', 'over_budget', 'not_eligible', 'changed', 'not_written',
+  'not_believed', 'evidence_unavailable', 'over_budget', 'not_eligible', 'check_failed', 'changed', 'not_written',
 ] as const;
 export type ReconcileOutcome = (typeof OUTCOMES)[number];
 const outcomes = counter('breeze_command_reconcile_outcomes_total',
