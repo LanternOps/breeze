@@ -20,20 +20,48 @@ import type { FleetFindingDetail } from '@/services/fleetFindings';
 
 // ─── Types ──────────────────────────────────────────────────────────────
 
-/** A figure of the strip. Null when it was not read: it is drawn as "—", never
- *  as a 0 that would say there is nothing. */
-type Figure = number | null;
+interface PolicySummary {
+  total: number;
+  active: number;
+  compliantPercent: number;
+  nonCompliantDevices: number;
+}
+
+interface DeploymentSummary {
+  total: number;
+  active: number;
+  pending: number;
+  completed: number;
+  failed: number;
+}
+
+interface PatchSummary {
+  pendingPatches: number;
+  installedPatches: number;
+  failedPatches: number;
+  missingPatches: number;
+}
+
+interface AlertSummary {
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+  total: number;
+}
 
 interface FleetStats {
-  policies: { total: Figure; active: Figure; nonCompliantDevices: Figure };
-  deployments: { total: Figure; active: Figure; pending: Figure; completed: Figure; failed: Figure };
-  patches: { pendingPatches: Figure; installedPatches: Figure; failedPatches: Figure };
-  alerts: { critical: number; high: number; medium: number; low: number; total: number } | null;
-  automationCount: Figure;
-  // Also null in fleet view, where the per-org maintenance endpoint is skipped.
-  maintenanceActive: Figure;
-  groupCount: Figure;
-  reportCount: Figure;
+  policies: PolicySummary;
+  deployments: DeploymentSummary;
+  patches: PatchSummary;
+  alerts: AlertSummary | null;
+  automationCount: number;
+  // null when the per-org maintenance endpoint is skipped in fleet view — the
+  // count isn't zero, it's unknown, so the card reads "—" rather than a
+  // fabricated healthy "0 active windows".
+  maintenanceActive: number | null;
+  groupCount: number;
+  reportCount: number;
 }
 
 // ─── Quick Actions ──────────────────────────────────────────────────────
@@ -52,104 +80,143 @@ const quickActions = [
 // ─── Data Fetching ──────────────────────────────────────────────────────
 
 async function fetchFleetStats(): Promise<{ stats: FleetStats; failedEndpoints: string[] }> {
-  const failedEndpoints: string[] = [];
-  /** The body of one read; null when it failed. */
-  const read = async (name: string, path: string): Promise<Record<string, unknown> | null> => {
-    try {
-      const res = await fetchWithAuth(path);
-      if (res.ok) return await res.json();
-    } catch {
-      // Named below, like a refused read.
-    }
-    failedEndpoints.push(name);
-    return null;
-  };
+  const endpoints = [
+    { name: 'policies', path: '/configuration-policies' },
+    { name: 'policyCompliance', path: '/policies/compliance/stats' },
+    { name: 'deployments', path: '/deployments' },
+    { name: 'patchCompliance', path: '/patches/compliance' },
+    { name: 'alerts', path: '/alerts/summary' },
+    { name: 'automations', path: '/automations' },
+    { name: 'maintenance', path: '/maintenance/windows' },
+    { name: 'groups', path: '/groups' },
+    { name: 'reports', path: '/reports' },
+  ] as const;
+
   // Maintenance windows are per-org (the endpoint 400s with no org); in fleet
-  // view we skip that one call.
+  // view we skip that one call. Capture the scope once so the stat below can be
+  // reported as null (unknown), not a fabricated 0.
   const fleetView = getOrgScope().scope === 'all';
+  const failedEndpoints: string[] = [];
+  const results = await Promise.all(
+    endpoints.map(async (ep) => {
+      if (ep.name === 'maintenance' && fleetView) return null;
+      try {
+        const res = await fetchWithAuth(ep.path);
+        if (!res.ok) {
+          failedEndpoints.push(ep.name);
+          return null;
+        }
+        return res;
+      } catch {
+        failedEndpoints.push(ep.name);
+        return null;
+      }
+    }),
+  );
 
-  // The counts come from the total each list sends, so one row is enough:
-  // the rows of a page are not the number of objects.
   const [
-    policies, activePolicies, policyCompliance, deployments, patchCompliance,
-    alerts, automations, maintenance, groups, reports,
-  ] = await Promise.all([
-    read('policies', '/configuration-policies?limit=1'),
-    read('activePolicies', '/configuration-policies?status=active&limit=1'),
-    read('policyCompliance', '/policies/compliance/stats'),
-    read('deployments', '/deployments?counts=status&limit=1'),
-    read('patchCompliance', '/patches/compliance'),
-    read('alerts', '/alerts/summary'),
-    read('automations', '/automations?limit=1'),
-    fleetView ? null : read('maintenance', '/maintenance/windows'),
-    read('groups', '/groups'),
-    read('reports', '/reports?limit=1'),
-  ]);
+    policiesRes,
+    policyComplianceRes,
+    deploymentsRes,
+    patchComplianceRes,
+    alertsRes,
+    automationsRes,
+    maintenanceRes,
+    groupsRes,
+    reportsRes,
+  ] = results;
 
-  const complianceOverview = part(part(policyCompliance, 'data') ?? policyCompliance, 'complianceOverview');
-  const patchSummary = part(part(patchCompliance, 'data') ?? patchCompliance, 'summary');
-  const alertBySeverity = part(alerts, 'bySeverity');
-  const byStatus = part(deployments, 'byStatus');
-  /** A status with no deployments is not in the answer: that is a real 0. */
-  const deploymentsIn = (...statuses: string[]): Figure =>
-    byStatus && statuses.reduce((sum, status) => sum + (figure(byStatus[status]) ?? 0), 0);
-  const windows = maintenance?.data;
+  const policies = await safeJson(policiesRes);
+  const policyCompliance = await safeJson(policyComplianceRes);
+  const deployments = await safeJson(deploymentsRes);
+  const patchCompliance = await safeJson(patchComplianceRes);
+  const alerts = await safeJson(alertsRes);
+  const automations = await safeJson(automationsRes);
+  const maintenance = await safeJson(maintenanceRes);
+  const groups = await safeJson(groupsRes);
+  const reports = await safeJson(reportsRes);
+
+  const policyList = policies?.data ?? policies?.policies ?? [];
+  const deploymentList = deployments?.data ?? deployments?.deployments ?? [];
+  const automationList = automations?.data ?? automations?.automations ?? [];
+  const maintenanceList = maintenance?.data ?? maintenance?.windows ?? [];
+  const groupList = groups?.data ?? groups?.groups ?? [];
+  const reportList = reports?.data ?? reports?.reports ?? [];
+
+  const activePolicies = Array.isArray(policyList)
+    ? policyList.filter((p: Record<string, unknown>) => p.status === 'active').length
+    : 0;
+
+  // Policy compliance from /policies/compliance/stats (config policy system)
+  const policyCompData = (policyCompliance?.data ?? policyCompliance ?? {}) as Record<string, unknown>;
+  const complianceOverview = (policyCompData.complianceOverview ?? {}) as Record<string, unknown>;
+
+  // Patch compliance from /patches/compliance (operational patch data)
+  const patchCompData = (patchCompliance?.data ?? patchCompliance ?? {}) as Record<string, unknown>;
+  const patchSummary = (patchCompData.summary ?? {}) as Record<string, unknown>;
+
+  // Alert severity from /alerts/summary
+  const alertBySeverity = (alerts?.bySeverity ?? {}) as Record<string, unknown>;
 
   return { failedEndpoints, stats: {
     policies: {
-      total: listTotal(policies),
-      active: listTotal(activePolicies),
-      nonCompliantDevices: figure(complianceOverview?.non_compliant),
+      total: Array.isArray(policyList) ? policyList.length : 0,
+      active: activePolicies,
+      compliantPercent: toNum(policyCompData.complianceRate),
+      nonCompliantDevices: toNum(complianceOverview.non_compliant),
     },
     deployments: {
-      total: listTotal(deployments),
-      active: deploymentsIn('running', 'downloading', 'installing'),
-      pending: deploymentsIn('pending'),
-      completed: deploymentsIn('completed'),
-      failed: deploymentsIn('failed'),
+      total: Array.isArray(deploymentList) ? deploymentList.length : 0,
+      active: countByStatus(deploymentList, ['running', 'in_progress', 'active']),
+      pending: countByStatus(deploymentList, ['pending', 'scheduled']),
+      completed: countByStatus(deploymentList, ['completed', 'success']),
+      failed: countByStatus(deploymentList, ['failed', 'error']),
     },
     patches: {
-      pendingPatches: figure(patchSummary?.pending),
-      installedPatches: figure(patchSummary?.installed),
-      failedPatches: figure(patchSummary?.failed),
+      pendingPatches: toNum(patchSummary.pending),
+      installedPatches: toNum(patchSummary.installed),
+      failedPatches: toNum(patchSummary.failed),
+      missingPatches: toNum(patchSummary.missing),
     },
-    alerts: alerts && {
-      critical: figure(alertBySeverity?.critical) ?? 0,
-      high: figure(alertBySeverity?.high) ?? 0,
-      medium: figure(alertBySeverity?.medium) ?? 0,
-      low: figure(alertBySeverity?.low) ?? 0,
-      total: figure(alerts.total) ?? 0,
+    alerts: alerts === null ? null : {
+      critical: toNum(alertBySeverity.critical),
+      high: toNum(alertBySeverity.high),
+      medium: toNum(alertBySeverity.medium),
+      low: toNum(alertBySeverity.low),
+      total: toNum(alerts?.total),
     },
-    automationCount: listTotal(automations),
-    maintenanceActive: Array.isArray(windows)
-      ? windows.filter((w: Record<string, unknown>) => w.status === 'active' || w.isActive).length
-      : null,
-    groupCount: listTotal(groups),
-    reportCount: listTotal(reports),
+    automationCount: Array.isArray(automationList) ? automationList.length : 0,
+    // Unknown (null) in fleet view where the call was skipped; a real count
+    // otherwise. Never a fabricated 0 that reads as "no active windows".
+    maintenanceActive: fleetView
+      ? null
+      : Array.isArray(maintenanceList)
+        ? maintenanceList.filter((w: Record<string, unknown>) => w.status === 'active' || w.isActive).length
+        : 0,
+    groupCount: Array.isArray(groupList) ? groupList.length : 0,
+    reportCount: Array.isArray(reportList) ? reportList.length : 0,
   } };
 }
 
-/** The object under `key`, or null. */
-function part(body: Record<string, unknown> | null, key: string): Record<string, unknown> | null {
-  const value = body?.[key];
-  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+async function safeJson(res: Response | null): Promise<Record<string, unknown> | null> {
+  if (!res) return null;
+  try {
+    return await res.json();
+  } catch {
+    return null;
+  }
 }
 
-function figure(value: unknown): Figure {
-  return typeof value === 'number' ? value : null;
+function toNum(v: unknown): number {
+  return typeof v === 'number' ? v : 0;
 }
 
-/** The total a list sends, beside its rows or under `pagination`. */
-function listTotal(body: Record<string, unknown> | null): Figure {
-  return figure(body?.total) ?? figure(part(body, 'pagination')?.total);
+function countByStatus(list: unknown, statuses: string[]): number {
+  if (!Array.isArray(list)) return 0;
+  return list.filter((item: Record<string, unknown>) =>
+    statuses.includes(String(item.status ?? '').toLowerCase())
+  ).length;
 }
-
-function known(figures: Record<string, Figure>): Record<string, number> {
-  return Object.fromEntries(Object.entries(figures).filter((entry): entry is [string, number] => entry[1] !== null));
-}
-
-/** More than none, and known. */
-const some = (value: Figure): value is number => value !== null && value > 0;
 
 // ─── Component ──────────────────────────────────────────────────────────
 
@@ -231,19 +298,17 @@ export default function FleetOrchestrationPage() {
         label: 'Findings',
         data: {
           page: 'fleet',
-          // A figure that was not read is left out, so the assistant is never
-          // told there are none.
-          ...known({
-            policyCount: data.policies.total,
-            activePolicies: data.policies.active,
-            activeDeployments: data.deployments.active,
-            pendingPatches: data.patches.pendingPatches,
-            failedPatches: data.patches.failedPatches,
-            automationCount: data.automationCount,
-            maintenanceActive: data.maintenanceActive,
-            groupCount: data.groupCount,
-          }),
+          policyCount: data.policies.total,
+          activePolicies: data.policies.active,
+          activeDeployments: data.deployments.active,
+          pendingPatches: data.patches.pendingPatches,
+          failedPatches: data.patches.failedPatches,
           ...(data.alerts ? { activeAlerts: data.alerts.total, criticalAlerts: data.alerts.critical } : {}),
+          automationCount: data.automationCount,
+          // Omit entirely in fleet view (null) so the assistant doesn't assert a
+          // fabricated "0 active maintenance windows" across the fleet.
+          ...(data.maintenanceActive != null ? { maintenanceActive: data.maintenanceActive } : {}),
+          groupCount: data.groupCount,
           hint: 'User is on the Fleet Orchestration page. You have fleet-level tools: manage_configuration_policy, get_configuration_policy, configuration_policy_compliance, list_configuration_policies, apply_configuration_policy, remove_configuration_policy_assignment, preview_configuration_change, get_effective_configuration, manage_deployments, manage_patches, manage_groups, manage_maintenance_windows, manage_automations, manage_alert_rules, generate_report. Use these to help with fleet operations.',
         },
       });
@@ -259,8 +324,6 @@ export default function FleetOrchestrationPage() {
   // requests take the switcher's organization from fetchWithAuth.
   useEffect(() => {
     if (orgScope.status === 'loading') return;
-    // The figures on screen are those of the organization just left.
-    setStats(null);
     loadStats();
   }, [scopeKey]);
 
@@ -350,8 +413,8 @@ export default function FleetOrchestrationPage() {
             testId="deployments"
             icon={Rocket}
             value={s.deployments.active}
-            accent={s.deployments.active === null ? 'gray' : some(s.deployments.failed) ? 'red' : 'green'}
-            badge={some(s.deployments.failed) ? t('longTail.fleet.FleetOrchestrationPage.cards.failedCount', { count: s.deployments.failed }) : undefined}
+            accent={s.deployments.failed > 0 ? 'red' : 'green'}
+            badge={s.deployments.failed > 0 ? t('longTail.fleet.FleetOrchestrationPage.cards.failedCount', { count: s.deployments.failed }) : undefined}
             onClick={canUseAi ? () => handleQuickAction('List all active deployments and their progress') : undefined}
           />
           <StatChip
@@ -359,15 +422,15 @@ export default function FleetOrchestrationPage() {
             testId="patches"
             icon={Package}
             value={s.patches.pendingPatches}
-            accent={s.patches.pendingPatches === null ? 'gray' : some(s.patches.failedPatches) ? 'red' : 'yellow'}
-            badge={some(s.patches.failedPatches) ? t('longTail.fleet.FleetOrchestrationPage.cards.failedCount', { count: s.patches.failedPatches }) : undefined}
+            accent={s.patches.failedPatches > 0 ? 'red' : 'yellow'}
+            badge={s.patches.failedPatches > 0 ? t('longTail.fleet.FleetOrchestrationPage.cards.failedCount', { count: s.patches.failedPatches }) : undefined}
             onClick={canUseAi ? () => handleQuickAction('What critical patches are pending approval?') : undefined}
           />
           <StatChip
             title={t('longTail.fleet.FleetOrchestrationPage.cards.alerts')}
             testId="alerts"
             icon={Bell}
-            value={s.alerts?.total ?? null}
+            value={s.alerts?.total ?? '—'}
             accent={!s.alerts ? 'gray' : s.alerts.critical > 0 ? 'red' : s.alerts.high > 0 ? 'yellow' : 'green'}
             onClick={canUseAi ? () => handleQuickAction('Give me a summary of active alerts by severity') : undefined}
           />
@@ -391,7 +454,8 @@ export default function FleetOrchestrationPage() {
             title={t('longTail.fleet.FleetOrchestrationPage.cards.maintenance')}
             testId="maintenance"
             icon={Clock}
-            value={s.maintenanceActive}
+            // "—" (unknown), never a fabricated 0 — see fetchFleetStats.
+            value={s.maintenanceActive ?? '—'}
             accent={s.maintenanceActive == null ? 'gray' : s.maintenanceActive > 0 ? 'yellow' : 'green'}
             onClick={canUseAi ? () => handleQuickAction('What maintenance windows are active right now?') : undefined}
           />
@@ -528,7 +592,7 @@ export default function FleetOrchestrationPage() {
               label={t('longTail.fleet.FleetOrchestrationPage.status.failed')}
               value={s.patches.failedPatches}
               icon={XCircle}
-              color={some(s.patches.failedPatches) ? 'text-red-500' : 'text-green-500'}
+              color={s.patches.failedPatches > 0 ? 'text-red-500' : 'text-green-500'}
             />
           </div>
         </div>
@@ -556,7 +620,7 @@ export default function FleetOrchestrationPage() {
               label={t('longTail.fleet.FleetOrchestrationPage.nonCompliant')}
               value={s.policies.nonCompliantDevices}
               icon={AlertTriangle}
-              color={some(s.policies.nonCompliantDevices) ? 'text-red-500' : 'text-green-500'}
+              color={s.policies.nonCompliantDevices > 0 ? 'text-red-500' : 'text-green-500'}
             />
           </div>
         </div>
@@ -589,7 +653,9 @@ function StatChip({
    *  repo's data-testid convention (E2E selectors must not depend on locale). */
   testId: string;
   icon: React.ComponentType<{ className?: string }>;
-  value: Figure;
+  // A string value is rendered verbatim (e.g. "—" for a stat that isn't
+  // available in the current scope); a number is locale-formatted.
+  value: number | string;
   accent: keyof typeof accentColors;
   badge?: string;
   onClick?: () => void;
@@ -602,7 +668,7 @@ function StatChip({
     >
       <Icon className={cn('h-4 w-4 shrink-0', accentColors[accent])} />
       <span className="text-lg font-semibold leading-none">
-        {value === null ? '—' : formatNumber(value)}
+        {typeof value === 'number' ? formatNumber(value) : value}
       </span>
       <span className="truncate text-xs text-muted-foreground">{title}</span>
       {badge && (
@@ -616,11 +682,11 @@ function StatChip({
 
 function StatusBar({ label, value, total, color }: {
   label: string;
-  value: Figure;
-  total: Figure;
+  value: number;
+  total: number;
   color: string;
 }) {
-  const pct = value !== null && some(total) ? Math.round((value / total) * 100) : 0;
+  const pct = total > 0 ? Math.round((value / total) * 100) : 0;
   return (
     <div className="flex items-center gap-3">
       <span className="text-sm text-muted-foreground w-20">{label}</span>
@@ -629,21 +695,21 @@ function StatusBar({ label, value, total, color }: {
           className={cn('h-full rounded-full transition-all', color, widthPercentClass(pct))}
         />
       </div>
-      <span className="text-sm font-medium w-10 text-right">{value === null ? '—' : formatNumber(value)}</span>
+      <span className="text-sm font-medium w-10 text-right">{value}</span>
     </div>
   );
 }
 
 function MiniStat({ label, value, icon: Icon, color }: {
   label: string;
-  value: Figure;
+  value: number;
   icon: React.ComponentType<{ className?: string }>;
   color: string;
 }) {
   return (
     <div className="flex flex-col items-center gap-1">
       <Icon className={cn('h-5 w-5', color)} />
-      <span className="text-xl font-bold">{value === null ? '—' : formatNumber(value)}</span>
+      <span className="text-xl font-bold">{formatNumber(value)}</span>
       <span className="text-xs text-muted-foreground">{label}</span>
     </div>
   );
