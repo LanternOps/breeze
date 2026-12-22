@@ -3281,7 +3281,6 @@
   "security.sensitiveDataScansTab.errors.fetchScans",
   "settings.accessReviewForm.createAccessReview",
   "settings.accessReviewForm.createReview",
-  "settings.accessReviewForm.currentWorkspace",
   "settings.accessReviewForm.reviewName",
   "settings.accessReviewForm.reviewNameIsRequired",
   "settings.accessReviewForm.searchReviewers",

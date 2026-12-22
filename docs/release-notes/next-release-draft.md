@@ -120,6 +120,7 @@ Lab checks owed before the next tag:
 - **Microsoft 365: Retest reports the result.** A retest of the read-only connection that ends with a connection that still needs attention says so, instead of "Connection retest completed."
 - **EDR: every device can be linked to an endpoint.** The list for linking an endpoint held the first 200 devices of the organization. Linking now opens a picker that searches all of them.
 - **PSA: Pause stops new alert tickets.** Pausing a PSA connection changed only its label. It now stops new alert tickets until **Resume**; tickets that already exist are still updated and closed, and the connection test and company import still work. The page also says when alert tickets could not be loaded, and when a passed test left alert tickets paused. API: the alert ticket status can answer the new reason `connection_paused`.
+- **Access reviews say who reviews whom.** A review has one reviewer, so the form offers one choice, with yourself as the stated default. The choice "Scope", which changed nothing, is gone; the form says whose access the review covers. A failed message to the reviewer stays on screen, and a refused **Complete** shows the reason.
 
 ## Migrations
 
