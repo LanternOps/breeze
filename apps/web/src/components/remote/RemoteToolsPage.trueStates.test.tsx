@@ -135,6 +135,18 @@ describe('RemoteToolsPage registry', () => {
     expect(JSON.parse(String(sent.init!.body))).toEqual({ expected: { type: 'REG_QWORD', data: '9007199254740993', exact: true } });
   });
 
+  it('says why text was not saved that the device does not hold as plain text', async () => {
+    on((url) => (url.pathname.endsWith('/registry/values') ? answer({ data: [{ name: 'Path', type: 'REG_SZ', data: 'a', exact: true }] }) : undefined));
+    on((_url, init) => (init?.method === 'PUT' ? answer({ error: 'Not exact.', code: 'registry_value_not_exact' }, 409) : undefined));
+    open('registry');
+    await screen.findByText('Path');
+    fireEvent.click(screen.getByTitle('Edit'));
+    const before = requests('/registry/values').length;
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByTestId('registry-action-error')).toHaveTextContent(/^This value could not be read exactly/);
+    await waitFor(() => expect(requests('/registry/values').length).toBeGreaterThan(before));
+  });
+
   it('a new key that is there already is not called created', async () => {
     vi.mocked(showToast).mockClear();
     on((_url, init) => (init?.method === 'POST' ? answer({ success: true, existed: true }) : undefined));

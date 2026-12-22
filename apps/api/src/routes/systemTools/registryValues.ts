@@ -109,11 +109,13 @@ function normalizeRegistryValueData(type: string, data: unknown): string | numbe
 
 /**
  * Whether the data the agent sent is the whole value, in a type that can be
- * written back. A list is whole only when the agent says so (`agentSaysExact`):
+ * written back. The agent sees the stored bytes: when it says that the text is
+ * not all of them, it is not. A list is whole only when the agent says so:
  * its text form has no place for an empty entry, and in a list such as
  * PendingFileRenameOperations an empty entry has a meaning of its own.
  */
 function wasReadExactly(type: string, data: unknown, agentSaysExact: unknown): boolean {
+  if (agentSaysExact === false) return false;
   if (type === 'REG_MULTI_SZ' && agentSaysExact !== true) return false;
   switch (type) {
     case 'REG_DWORD':
@@ -208,6 +210,11 @@ export function parseAgentRecord(stdout: string | undefined): Record<string, unk
 export function isUnreadableRegistryList(stdout: string | undefined): boolean {
   const record = parseAgentRecord(stdout);
   return record?.type === 'REG_MULTI_SZ' && !wasReadExactly('REG_MULTI_SZ', record.data, record.exact);
+}
+
+/** Whether the agent said that the text or number it sent is not all that is stored. An older agent says nothing. */
+export function isInexactRegistryValue(stdout: string | undefined): boolean {
+  return parseAgentRecord(stdout)?.exact === false;
 }
 
 /** Whether the agent's answer to a read of the value is, exactly, what the edit started from. */

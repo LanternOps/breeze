@@ -124,6 +124,8 @@ describe('RegistryEditor 64-bit numbers', () => {
     ['a 64-bit number that lost digits', { name: 'V', type: 'REG_QWORD', data: '', dataText: null, exact: false }],
     ['a 64-bit number without its text', { name: 'V', type: 'REG_QWORD', data: 9007199254740992 }],
     ['a cut string', { name: 'V', type: 'REG_SZ', data: 'abc...', exact: false }],
+    ['text whose stored bytes are more than the text', { name: 'V', type: 'REG_SZ', data: 'abc', exact: false }],
+    ['a number whose stored bytes are more than the type has', { name: 'V', type: 'REG_DWORD', data: 1, exact: false }],
     ['a type the editor does not know', { name: 'V', type: 'REG_TYPE_0' as RegistryValue['type'], data: '[]', exact: false }],
   ])('does not offer to edit %s, and says why', async (_label, value) => {
     await setup([value]);

@@ -842,6 +842,21 @@ describe('system tools routes', () => {
       expect(sent()).toEqual(['REGISTRY_GET']);
     });
 
+    const SCALARS = [['REG_SZ', 'a', 'a'], ['REG_EXPAND_SZ', '%A%', '%A%'], ['REG_DWORD', '7', 7], ['REG_QWORD', '7', '7']] as const;
+
+    it.each(SCALARS)('%s is not exact when the agent says so, and exact when it says nothing', async (type, data) => {
+      const [no, yes, silent] = await readValues([{ name: 'V', type, data, exact: false }, { name: 'V', type, data, exact: true }, { name: 'V', type, data }]);
+      expect([no.exact, yes.exact, silent.exact]).toEqual([false, true, true]);
+    });
+
+    it.each(SCALARS)('does not write over a %s that the agent did not read exactly', async (type, data, shown) => {
+      mockExecuteCommand.mockResolvedValueOnce(answer({ type, data, exact: false }));
+      const res = await put({ type, data: shown, expected: { type, data: shown } });
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe('registry_value_not_exact');
+      expect(sent()).toEqual(['REGISTRY_GET']);
+    });
+
     it('creates a list where there is none', async () => {
       mockExecuteCommand.mockResolvedValueOnce(MISSING).mockResolvedValueOnce({ status: 'completed', stdout: '{}' });
       const res = await put({ type: 'REG_MULTI_SZ', data: ['a', 'b'], expected: null });

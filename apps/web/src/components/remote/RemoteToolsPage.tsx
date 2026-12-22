@@ -991,6 +991,7 @@ export default function RemoteToolsPage({
       friendly: (code) => ({
         registry_value_changed: t('remoteToolsPage.errors.registryValueChanged'),
         registry_value_exists: t('remoteToolsPage.errors.registryValueExists'),
+        registry_value_not_exact: t('registryEditor.notExactReason'),
         registry_list_not_exact: t('remoteToolsPage.errors.registryListNotExact'),
       })[code],
     }));

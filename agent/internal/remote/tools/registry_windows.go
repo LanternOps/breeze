@@ -124,7 +124,7 @@ func listRegistryValuesOS(hive, path string, startTime time.Time) CommandResult 
 		}
 
 		value.Data = formatValue(buf, valType)
-		value.Exact = registryListExact(buf, valType)
+		value.Exact = registryValueIsExact(buf, typeToString(valType))
 		values = append(values, value)
 	}
 
@@ -172,7 +172,7 @@ func getRegistryValueOS(hive, path, name string, startTime time.Time) CommandRes
 		Name:  name,
 		Type:  typeToString(valType),
 		Data:  formatValue(buf, valType),
-		Exact: registryListExact(buf, valType),
+		Exact: registryValueIsExact(buf, typeToString(valType)),
 	}
 	if sanitized, _ := sanitizeRegistryValues([]RegistryValue{value}); len(sanitized) == 1 {
 		value = sanitized[0]
@@ -357,16 +357,6 @@ func typeToString(valType uint32) string {
 	default:
 		return fmt.Sprintf("REG_TYPE_%d", valType)
 	}
-}
-
-// registryListExact answers for a REG_MULTI_SZ whether its text form is the whole
-// list, and nil for any other type.
-func registryListExact(buf []byte, valType uint32) *bool {
-	if valType != registry.MULTI_SZ {
-		return nil
-	}
-	exact := multiStringIsExact(buf)
-	return &exact
 }
 
 func formatValue(buf []byte, valType uint32) string {

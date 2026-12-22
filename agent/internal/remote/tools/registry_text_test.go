@@ -45,8 +45,9 @@ func TestMultiStringIsExact(t *testing.T) {
 	}
 }
 
-// The API offers a list for editing only when the agent says `exact: true`.
-func TestRegistryValueReportsExactForListsOnly(t *testing.T) {
+// The API offers a list for editing only when the agent says `exact: true`, and
+// text and numbers unless it says `exact: false`.
+func TestRegistryValueSendsItsExactReport(t *testing.T) {
 	encode := func(value RegistryValue) string {
 		t.Helper()
 		sent, err := json.Marshal(value)
@@ -59,8 +60,8 @@ func TestRegistryValueReportsExactForListsOnly(t *testing.T) {
 	if got := encode(RegistryValue{Name: "L", Type: "REG_MULTI_SZ", Data: "a", Exact: &yes}); !strings.Contains(got, `"exact":true`) {
 		t.Errorf("list = %s", got)
 	}
-	if got := encode(RegistryValue{Name: "S", Type: "REG_SZ", Data: "a"}); strings.Contains(got, "exact") {
-		t.Errorf("text = %s", got)
+	if got := encode(RegistryValue{Name: "B", Type: "REG_BINARY", Data: "0A"}); strings.Contains(got, "exact") {
+		t.Errorf("bytes = %s", got)
 	}
 	cut, _ := sanitizeRegistryValues([]RegistryValue{{Name: "L", Type: "REG_MULTI_SZ", Data: strings.Repeat("x", maxRegistryValueStringBytes+1), Exact: &yes}})
 	if got := encode(cut[0]); !strings.Contains(got, `"exact":false`) {
@@ -74,5 +75,45 @@ func TestCreatedKeyAnswer(t *testing.T) {
 		if got["created"] != !existed || got["existed"] != existed || got["path"] != `SOFTWARE\Breeze` {
 			t.Errorf("existed %v: %v", existed, got)
 		}
+	}
+}
+
+func TestRegistryValueIsExact(t *testing.T) {
+	loneSurrogate := binary.LittleEndian.AppendUint16(nil, 0xD800)
+	for name, tc := range map[string]struct {
+		valueType string
+		raw       []byte
+		want      any
+	}{
+		"text":                        {"REG_SZ", utf16Bytes("one\x00"), true},
+		"empty text":                  {"REG_SZ", utf16Bytes("\x00"), true},
+		"text with spaces and lines":  {"REG_SZ", utf16Bytes(" one\r\ntwo \x00"), true},
+		"text beyond the basic plane": {"REG_EXPAND_SZ", utf16Bytes("%TEMP%\\\U0001F600\x00"), true},
+		"text without a terminator":   {"REG_SZ", utf16Bytes("one"), false},
+		"text of no bytes":            {"REG_SZ", nil, false},
+		"text of an odd length":       {"REG_EXPAND_SZ", append(utf16Bytes("one\x00"), 0), false},
+		"text with a NUL in it":       {"REG_SZ", utf16Bytes("one\x00two\x00"), false},
+		"text with bytes after it":    {"REG_SZ", utf16Bytes("one\x00\x00"), false},
+		"text that is not UTF-16":     {"REG_SZ", append(loneSurrogate, 0, 0), false},
+		"32-bit number":               {"REG_DWORD", make([]byte, 4), true},
+		"32-bit number, too short":    {"REG_DWORD", make([]byte, 3), false},
+		"32-bit number, too long":     {"REG_DWORD", make([]byte, 8), false},
+		"64-bit number":               {"REG_QWORD", make([]byte, 8), true},
+		"64-bit number, too short":    {"REG_QWORD", make([]byte, 4), false},
+		"64-bit number, too long":     {"REG_QWORD", make([]byte, 9), false},
+		"list":                        {"REG_MULTI_SZ", utf16Bytes("one\x00\x00"), true},
+		"list with an empty entry":    {"REG_MULTI_SZ", utf16Bytes("one\x00\x00\x00"), false},
+		"bytes: every one is sent":    {"REG_BINARY", []byte{1}, nil},
+		"a type that is not edited":   {"REG_TYPE_0", []byte{1}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var got any
+			if exact := registryValueIsExact(tc.raw, tc.valueType); exact != nil {
+				got = *exact
+			}
+			if got != tc.want {
+				t.Errorf("exact = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

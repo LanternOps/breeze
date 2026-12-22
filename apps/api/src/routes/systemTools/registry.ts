@@ -21,6 +21,7 @@ import {
   auditErrorMessage,
 } from './fileBrowserHelpers';
 import {
+  isInexactRegistryValue,
   isOversizedRegistryValue,
   isRegistryValueListCut,
   isRegistryValueMissing,
@@ -332,6 +333,9 @@ registryRoutes.put(
       }
       if (!missing && isUnreadableRegistryList(current.stdout)) {
         return refuse('The agent did not confirm that it can carry every entry of this list. Nothing was written.', 'registry_list_not_exact');
+      }
+      if (!missing && isInexactRegistryValue(current.stdout)) {
+        return refuse('The device stores more, or something else, than this value can show. Nothing was written.', 'registry_value_not_exact');
       }
       if (expected && (missing || !registryValueUnchanged(current.stdout, expected))) {
         return refuse('The value on the device is no longer the one that was opened. Nothing was written.', 'registry_value_changed');
