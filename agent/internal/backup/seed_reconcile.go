@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/breeze-rmm/agent/internal/backup/extsort"
+	"github.com/breeze-rmm/agent/internal/backup/seedinventory"
 )
 
 const selectionComplete = "selection_complete"
@@ -19,6 +20,7 @@ const selectionComplete = "selection_complete"
 // Keep the evidence for absence separate from the committed entries. A
 // positive walk match protects even an upload that never got admitted.
 type seedReconcile struct {
+	volumes                    seedinventory.VolumeLog
 	evidence, emission, folded *extsort.Sorter
 	remaining                  int64
 	pending                    bool

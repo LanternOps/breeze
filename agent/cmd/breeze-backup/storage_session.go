@@ -228,7 +228,7 @@ func executeBrokeredWrite(req backupipc.BackupCommandRequest, conn *ipc.Conn, co
 			return fail(err.Error()), true
 		}
 		ctx = backup.WithSeedStop(ctx, func(request func()) func() {
-			return commandCanceller.registerSeedStop(req.CommandID, request)
+			return commandCanceller.registerSeedStop(req, request)
 		})
 		// No vault sync: it reads the snapshot back through the agent.yaml
 		// storage, which a brokered backup never uses.

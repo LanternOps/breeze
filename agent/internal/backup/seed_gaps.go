@@ -74,7 +74,12 @@ func (r *streamRun) visitBaseRoots(ctx context.Context, visit func(int, string, 
 // An empty selection can be an unmounted share. Ignore intentional
 // exclusions and report at most one failed listing per configured root.
 func (r *streamRun) checkEmptyRoots(ctx context.Context, empty map[int]bool) error {
-	return r.visitBaseRoots(ctx, func(i int, _ string, f SnapshotFile) error {
+	return r.visitBaseRoots(ctx, func(i int, rel string, f SnapshotFile) error {
+		// A selected file replaced by a directory was never a populated
+		// volume. Only an old child makes an empty listing ambiguous.
+		if r.seed.autoSlice() && rel == "." {
+			return nil
+		}
 		if !empty[i] || r.seed.excluded(journalEntryKey(f), f.SeedRoot) {
 			return nil
 		}

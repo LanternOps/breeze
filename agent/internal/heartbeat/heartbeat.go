@@ -6907,7 +6907,7 @@ func (h *Heartbeat) processHeartbeatResponse(response *HeartbeatResponse) {
 		}
 		// A worker can run before the upgrade branch below. Give only
 		// seed commands the admission decision from this same response.
-		if c.Type == tools.CmdBackupRun && c.Payload["seed"] != nil {
+		if c.needsSeedDrain() {
 			c.upgradeOffered = seedOffer != ""
 		}
 		h.dispatchPolledCommand(c)

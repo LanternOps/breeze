@@ -528,6 +528,8 @@ type streamRun struct {
 	shadows      map[string]string
 	spilled      bool
 	oldLimit     int64
+
+	retryOrdinary bool // discard this trial before delivering any result
 }
 
 func (r *streamRun) spill() {
@@ -568,6 +570,9 @@ func (r *streamRun) close() (err error) {
 	return err
 }
 
+var errAutoCheckpointBase = errors.New("base_unavailable: the previous backup is still in progress. Retry after it completes")
+var errTrialUnavailable = errors.New("could not prepare a checkpoint. Breeze will continue with an ordinary backup")
+
 func (r *streamRun) prepare(ctx context.Context, m *BackupManager, root *os.Root) error {
 	var size, count uint64
 	// Estimate replay without opening, consuming or modifying a checkpoint.
@@ -580,7 +585,7 @@ func (r *streamRun) prepare(ctx context.Context, m *BackupManager, root *os.Root
 	if len(m.config.Paths) > 0 {
 		opts := r.workspace.baseOptions(r.budget)
 		var err error
-		if cfg := m.config.Seed; cfg != nil && cfg.Block != nil {
+		if cfg := m.config.Seed; !r.dropSeed && cfg != nil && cfg.Block != nil {
 			block := cfg.Block
 			if block.BaseSnapshotID != nil {
 				// Validate before probing the destination. Even a later decline
@@ -599,7 +604,7 @@ func (r *streamRun) prepare(ctx context.Context, m *BackupManager, root *os.Root
 					return fmt.Errorf("base_unavailable: %w", err)
 				}
 				if block.AutoSlice && r.base != nil && r.base.metadata.CoverageKind == checkpointKind {
-					return errors.New("base_unavailable: the previous backup is still in progress. Retry after it completes")
+					return errAutoCheckpointBase
 				}
 				if r.base == nil && !r.dropSeed {
 					return errors.New("base_unavailable: seed manifest missing or invalid")

@@ -34,6 +34,11 @@ func (c *seedCheckpoint) seal(s *Snapshot, prefixDigest []byte, ended time.Time)
 	if (s.CoverageKind != checkpointKind && (s.CoverageKind != selectionComplete || c.reconcile == nil)) || s.Coverage != &c.coverage {
 		return errors.New("unmarked seed checkpoint")
 	}
+	if c.autoSlice() {
+		if err := c.crashes.replaceBytes("directories", c.reconcile.volumes); err != nil {
+			return err
+		}
+	}
 	if ended.Before(c.coverage.CaptureStartedAt) {
 		ended = c.coverage.CaptureStartedAt
 	}

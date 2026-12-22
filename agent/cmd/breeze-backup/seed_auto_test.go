@@ -139,3 +139,11 @@ func TestAutoSliceFitResult(t *testing.T) {
 		}
 	}
 }
+
+func TestAutoSliceDeclinedEmptySelection(t *testing.T) {
+	job := &backup.BackupJob{Status: "skipped", SeedResult: &backup.SeedResult{Block: &backup.SeedBlock{AutoSlice: true, Ordinal: 1, SliceKind: "reconcile"}}, SeedDecline: &backup.SeedDecline{SeedDeclinedReason: "unsupported_destination"}}
+	got := (runBuilder{}).finishBackupRun(job, nil, nil).result
+	if !got.Success || !strings.Contains(got.Stdout, `"seedDeclinedReason":"unsupported_destination"`) || strings.Contains(got.Stdout, "seedFit") {
+		t.Fatalf("decline %+v", got)
+	}
+}

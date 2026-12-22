@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/breeze-rmm/agent/internal/backup/extsort"
 	"github.com/breeze-rmm/agent/internal/backup/layout"
@@ -536,6 +537,32 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		m.mu.Unlock()
 	}()
 
+	cfg := m.config.Seed
+	if cfg == nil || cfg.Block == nil || !cfg.Block.AutoSlice {
+		return m.runPassAttempt(runCtx, excludes, stream, false)
+	}
+	// A requested stop cancels the entire incremental, including any
+	// ordinary fallback. Only a budget stop leaves publication live.
+	defer registerSeedStop(runCtx, cancel)()
+	// Keep the same job lock, stop signal and writer reservation. Finish closing
+	// the trial (including VSS, journal and spool) before an ordinary retry.
+	var retry *streamRun
+	if stream != nil {
+		fresh := *stream
+		out, runErr = m.runPassAttempt(runCtx, excludes, stream, false)
+		if !stream.retryOrdinary {
+			return out, runErr
+		}
+		retry = &fresh
+	}
+	if budget, ok := unwrapProvider(m.config.Provider).(seedBudgetController); ok {
+		budget.DisableSeedBudget()
+	}
+	log.Info("Breeze could not split this backup into slices. Continuing with an ordinary backup.")
+	return m.runPassAttempt(runCtx, excludes, retry, true)
+}
+
+func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string, stream *streamRun, declined bool) (out *BackupJob, runErr error) {
 	job := &BackupJob{
 		UploadedBytes: new(int64),
 		ID:            newJobID(),
@@ -544,6 +571,12 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	}
 	if cfg := m.config.Seed; cfg != nil && cfg.Block != nil {
 		job.SeedResult = &SeedResult{Block: cfg.Block}
+		if declined {
+			job.SeedDecline = &SeedDecline{SeedDeclinedReason: "unsupported_destination"}
+			if stream != nil {
+				stream.dropSeed = true
+			}
+		}
 	}
 	backupPaths := append([]string(nil), m.config.Paths...)
 	log.Info("backup run starting",
@@ -609,7 +642,8 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	journalDir, located := m.protectedJournalDir()
 	var journalRoot *os.Root
 	var rootErr error
-	seedRun := m.config.Seed != nil && m.config.Seed.Block != nil
+	seedRun := !declined && m.config.Seed != nil && m.config.Seed.Block != nil
+	trial := seedRun && m.config.Seed.Block.AutoSlice
 	stage := m.GetStagingDir()
 	separateJournal := !seedRun && filepath.IsAbs(stage) && !isWithinDir(stage, journalDir) && !isWithinDir(journalDir, stage)
 	warnFull := sync.OnceFunc(func() {
@@ -657,16 +691,22 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	var seedDir *seedState
 	// A seed requires persistent inventory. An ordinary run can skip
 	// retiring old seed state when the journal folder is unavailable.
-	if seedRun && rootErr != nil {
-		return failRun(rootErr)
+	declineTrial := func(err error) (*BackupJob, error) {
+		if trial && runCtx.Err() == nil {
+			stream.retryOrdinary = true
+		}
+		return failRun(err)
 	}
-	if cfg := m.config.Seed; cfg != nil && rootErr == nil {
+	if seedRun && rootErr != nil {
+		return declineTrial(rootErr)
+	}
+	if cfg := m.config.Seed; cfg != nil && !declined && rootErr == nil {
 		if cfg.Block != nil && stream == nil {
 			return failRun(errors.New("seed requires streaming file pass"))
 		}
 		seedDir, err = m.beginSeedRun(cfg, stream)
 		if err != nil {
-			return failRun(err)
+			return declineTrial(err)
 		}
 		if seedDir != nil {
 			// Storage acceptance does not imply promotion. The next dispatch
@@ -700,15 +740,28 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 			if classified := owner.workspace.spoolError(runErr); errors.Is(classified, extsort.ErrDiskFull) {
 				out, runErr = failRun(classified)
 			}
-			owner.deliver(out, runErr)
+			if trial && out.Snapshot == nil && !owner.result.publishing && runCtx.Err() == nil &&
+				(errors.Is(runErr, extsort.ErrDiskFull) || errors.Is(runErr, errManifestOverCap) || errors.Is(runErr, errTrialUnavailable)) {
+				owner.retryOrdinary = true
+			}
+			if !owner.retryOrdinary {
+				owner.deliver(out, runErr)
+			}
 		}()
-		stream.workspace, selectionErr = openFileSpool(m.GetStagingDir(), 0, fileSpoolFreeSpace, stream.spill)
+		free := fileSpoolFreeSpace
+		if trial {
+			free = trialFreeSpace(free)
+		}
+		stream.workspace, selectionErr = openFileSpool(m.GetStagingDir(), 0, free, stream.spill)
 		if selectionErr == nil {
 			if !ephemeral {
 				stream.workspace.publicationDir = scratch
 			}
 			selectionErr = stream.prepare(runCtx, m, journalRoot)
 			if stream.dropSeed && seedDir != nil {
+				if trial {
+					return declineTrial(errTrialUnavailable)
+				}
 				job.SeedResult.StopReason = "base_unavailable"
 				if err := m.declineSeed(seedDir); err != nil {
 					return failRun(err)
@@ -720,7 +773,10 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 			selectionErr = err
 		}
 		if selectionErr != nil && seedDir != nil && runCtx.Err() == nil {
-			return failRun(selectionErr)
+			if errors.Is(selectionErr, errAutoCheckpointBase) {
+				return failRun(selectionErr)
+			}
+			return declineTrial(selectionErr)
 		}
 		if fallback = fallbackOnWorkspaceError(selectionErr); fallback {
 			// Release the projection and any temporary base before the fallback
@@ -911,7 +967,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 			}
 			job.CompletedAt = time.Now().UTC()
 			job.Snapshot = existing
-			if r := job.SeedResult; r != nil && r.Block.AutoSlice && existing.CoverageKind == "" {
+			if r := job.SeedResult; r != nil && !declined && r.Block.AutoSlice && existing.CoverageKind == "" {
 				r.Fit = true
 			}
 			job.FilesBackedUp = count
@@ -986,17 +1042,30 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	// fence must have settled before the first probe.
 	var seed *SeedBlock
 	if seedDir != nil {
+		if trial && journal == nil {
+			return declineTrial(errTrialUnavailable)
+		}
 		seed, err = m.prepareSeed(runCtx, job, seedDir)
 		if err != nil {
 			if runCtx.Err() != nil {
 				return stopBackupRun()
 			}
-			return failRun(err)
+			return declineTrial(err)
 		}
 	}
 	var dispatch *seedDispatch
 	scanCtx := runCtx
 	finishEmptySlice := func(reason string) (*BackupJob, error) {
+		if seed.AutoSlice {
+			if runCtx.Err() != nil {
+				return stopBackupRun()
+			}
+			if reason == "hard_stop" && !dispatch.window.IsZero() && !dispatch.now().Before(dispatch.window) {
+				appendWarning(job, "The backup window closed. No backup was made. Retry during the next backup window.")
+			} else {
+				appendWarning(job, "Breeze reached the limit for this run. No backup was made. Retry the backup.")
+			}
+		}
 		dispatch.reason = reason
 		job.Status, job.CompletedAt = jobStatusCompleted, dispatch.now().UTC()
 		return job, nil
@@ -1013,6 +1082,9 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 			reporting.start(dispatch, unwrapProvider(m.config.Provider), seed)
 		}
 		defer func() {
+			if job.SeedDecline != nil {
+				return
+			}
 			job.seedStopReason = dispatch.reason
 			job.SeedResult.StopReason = dispatch.reason
 			if stream != nil && stream.seed != nil {
@@ -1305,7 +1377,7 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 			}
 			stream.seed.coverage.CutoffAt = &cutoff
 			if err := stream.seed.startReconcile(stream.workspace.Dir, stream.budget, seed.LayoutFingerprint); err != nil {
-				return failRun(err)
+				return declineTrial(err)
 			}
 			defer dispatch.watch()()
 		} else if err := m.inventorySeed(dispatch.work, seedDir, seed, excludes, shadows, progressFn, stream); err != nil {
@@ -1320,7 +1392,8 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 	}
 	if stream != nil {
 		stream.workspace.seedCoverage = false
-		stream.workspace.seedMerge = stream.seed != nil
+		stream.workspace.autoSlice = stream.seed.autoSlice()
+		stream.workspace.seedMerge = stream.seed != nil && !stream.workspace.autoSlice
 	}
 	// The tree walk may spend a long time between entries and can run for many minutes on a
 	// large volume, so without a bounding pair of log lines it is
@@ -1390,6 +1463,11 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 					return errBackupStopped
 				}
 				if c := stream.seed; c != nil && c.reconcile != nil {
+					// A JSON checkpoint cannot round-trip arbitrary bytes. Use
+					// the ordinary pass before admitting even the first upload.
+					if c.autoSlice() && (!utf8.ValidString(f.sourcePath) || !utf8.ValidString(f.originalPath) || !utf8.ValidString(f.snapshotPath) || !utf8.ValidString(f.linkTarget)) {
+						return errTrialUnavailable
+					}
 					if f.kind != KindDir {
 						reconcileFiles++
 					}
@@ -1527,6 +1605,10 @@ func (m *BackupManager) runWithPass(ctx context.Context, excludes []string, stre
 		}
 	}
 
+	if fileCount == 0 && seed != nil && seed.AutoSlice {
+		job.SeedDecline = &SeedDecline{SeedDeclinedReason: "unsupported_destination"}
+		seed = nil
+	}
 	if fileCount == 0 && (seed == nil || stream.base == nil) {
 		if seed != nil {
 			return failRun(errors.New("empty seed selection"))
@@ -2649,6 +2731,7 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 	unknown := func(string) error { return nil }
 	skipped := unknown
 	var rec *streamRun
+	var trial bool
 	var checks map[int]seedinventory.RootIdentity
 	var emptyDirs *extsort.Sorter
 	empty := map[int]bool{}
@@ -2664,10 +2747,13 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 					_ = emptyDirs.Close()
 				}
 			}()
-			var err error
-			checks, err = r.reconcileRoots(ctx, paths)
-			if err != nil {
-				return skips, err
+			trial = r.seed.autoSlice()
+			if !trial {
+				var err error
+				checks, err = r.reconcileRoots(ctx, paths)
+				if err != nil {
+					return skips, err
+				}
 			}
 			skipped = func(name string) error { return r.seed.protectPath(livePathForVSS(name, r.shadows)) }
 			unknown = func(name string) error { return r.seed.unknownPath(livePathForVSS(name, r.shadows)) }
@@ -2696,8 +2782,22 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 		var info os.FileInfo
 		var err error
 		volumeGap, directoryLink := false, false
-		if rec == nil {
+		var rootVolume uint64
+		if rec == nil || trial {
 			info, err = os.Stat(cleanRoot)
+			if trial && err == nil {
+				// Follow a selected link exactly as the ordinary walk does.
+				// Record the link itself for the next slice's Lstat check.
+				actual, e := os.Lstat(cleanRoot)
+				if e != nil {
+					return skips, errors.Join(errTrialUnavailable, e)
+				}
+				rootVolume, e = rec.seed.reconcile.volumes.Observe(idx, "", cleanRoot, actual, 0)
+				if e != nil {
+					return skips, errors.Join(errTrialUnavailable, e)
+				}
+				directoryLink = info.IsDir() && actual.Mode()&os.ModeSymlink != 0
+			}
 		} else {
 			info, err = os.Lstat(cleanRoot)
 			if prior, ok := checks[idx]; ok && err == nil {
@@ -2784,6 +2884,7 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 		//     require them to exist.
 		type walkedDir struct {
 			path, rel string
+			volume    uint64
 			// forced marks a directory that was itself pattern-excluded
 			// (never the journal dir — see the walker below, which checks
 			// journalDirs first and returns before this can be set for
@@ -2806,12 +2907,14 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 		}
 
 		if rec != nil {
-			if sp, skip := notStoredLocally(cleanRoot, info); skip {
-				skips.addNotLocal(sp)
-				if err := skipped(cleanRoot); err != nil {
-					return skips, err
+			if !trial {
+				if sp, skip := notStoredLocally(cleanRoot, info); skip {
+					skips.addNotLocal(sp)
+					if err := skipped(cleanRoot); err != nil {
+						return skips, err
+					}
+					continue
 				}
-				continue
 			}
 			if !volumeGap && !directoryLink {
 				empty[idx] = true
@@ -2821,7 +2924,7 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 			if err := ctx.Err(); err != nil {
 				return errBackupStopped
 			}
-			if rec != nil && walkErr == nil && path == cleanRoot {
+			if rec != nil && !trial && walkErr == nil && path == cleanRoot {
 				if directoryLink && entry.Type()&os.ModeSymlink == 0 || !directoryLink && !entry.IsDir() {
 					walkErr = errors.New("root changed kind during walk")
 				}
@@ -2886,6 +2989,7 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 				// A directory with no local representation (RECALL_ON_OPEN,
 				// #7326) is not descended: enumerating it would fetch it,
 				// and nothing under it is on this machine.
+				var volume uint64
 				if dinfo, infoErr := entry.Info(); infoErr == nil {
 					if sp, skip := notStoredLocally(path, dinfo); skip {
 						skips.addNotLocal(sp)
@@ -2894,6 +2998,23 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 						}
 						return fs.SkipDir
 					}
+					if trial {
+						parent := rootVolume
+						if n := len(dirs); n > 0 {
+							parent = dirs[n-1].volume
+						}
+						if rec.mountStat != nil {
+							dinfo, infoErr = rec.mountStat(path)
+						}
+						if infoErr == nil {
+							volume, infoErr = rec.seed.reconcile.volumes.Observe(idx, relPath, path, dinfo, parent)
+						}
+						if infoErr != nil {
+							return errors.Join(errTrialUnavailable, infoErr)
+						}
+					}
+				} else if trial {
+					return errors.Join(errTrialUnavailable, infoErr)
 				} else if rec != nil {
 					report(fmt.Errorf("failed to read info for %s: %w", path, infoErr))
 					if err := unknown(path); err != nil {
@@ -2902,7 +3023,7 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 					return fs.SkipDir
 				}
 				countChild(path, 1)
-				dirs = append(dirs, walkedDir{path: path, rel: slashRel})
+				dirs = append(dirs, walkedDir{path: path, rel: slashRel, volume: volume})
 				return nil
 			}
 			// A file or link at a former mount point would block restore
@@ -2975,7 +3096,7 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 				}
 				return unknown(path)
 			}
-			if rec != nil && rec.base != nil && !checks[idx].Recorded && !d.forced && !d.listingFailed && d.childCount == 0 {
+			if rec != nil && rec.base != nil && !trial && !checks[idx].Recorded && !d.forced && !d.listingFailed && d.childCount == 0 {
 				if emptyDirs == nil {
 					emptyDirs = rec.seed.spool.New(rec.seed.sortBudget, walkLess)
 				}

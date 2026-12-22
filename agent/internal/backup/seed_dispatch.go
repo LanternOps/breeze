@@ -144,6 +144,10 @@ func startSeedDispatch(ctx context.Context, b *SeedBlock, provider providers.Bac
 	}
 	d.publish, d.finish = context.WithCancel(ctx)
 	d.work, d.cancel = context.WithCancel(d.publish)
+	if b.AutoSlice {
+		// Stop requests already cancel the parent run.
+		return d, func() { d.cancel(); d.finish() }
+	}
 	unregister := registerSeedStop(ctx, func() {
 		d.request.Do(func() {
 			d.cancel()

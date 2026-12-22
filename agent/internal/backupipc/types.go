@@ -101,6 +101,24 @@ func IsQueuedWorkload(commandType string) bool {
 	return false
 }
 
+// SeedStopGrace is the time reserved for publishing a checkpoint on request.
+// Automatic slicing follows ordinary cancellation and gets no such grace.
+func (req BackupCommandRequest) SeedStopGrace() time.Duration {
+	if req.CommandType != CommandBackupRun {
+		return 0
+	}
+	var p struct {
+		Seed *struct {
+			AutoSlice          bool `json:"autoSlice"`
+			StopPublishSeconds int  `json:"stopPublishSeconds"`
+		} `json:"seed"`
+	}
+	if json.Unmarshal(req.Payload, &p) != nil || p.Seed == nil || p.Seed.AutoSlice {
+		return 0
+	}
+	return time.Duration(min(900, max(1, p.Seed.StopPublishSeconds))) * time.Second
+}
+
 // BackupCommandResult is sent from the backup helper to the agent.
 type BackupCommandResult struct {
 	CommandID  string `json:"commandId"`

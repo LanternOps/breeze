@@ -9,6 +9,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/backup"
 	"github.com/breeze-rmm/agent/internal/backup/objectkey"
+	"github.com/breeze-rmm/agent/internal/backupipc"
 	"github.com/google/uuid"
 )
 
@@ -111,10 +112,14 @@ func seedHash(value string) bool {
 
 // Bind the request to the tracked lifetime, shared by the IPC reader and
 // the per-run delivery wrapper. A repeated pause cannot restart the timer.
-func (c *activeCommandCanceller) registerSeedStop(id string, request func()) func() {
+func (c *activeCommandCanceller) registerSeedStop(req backupipc.BackupCommandRequest, request func()) func() {
+	if req.SeedStopGrace() == 0 {
+		// Leave the command on the ordinary cancellation and drain path.
+		return func() {}
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	done := c.done[id]
+	done := c.done[req.CommandID]
 	if done == nil {
 		return func() {}
 	}

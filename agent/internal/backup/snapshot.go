@@ -2638,6 +2638,7 @@ func (out fileUploadOutcome) skipSeedFailure(seed *seedCheckpoint, file backupFi
 // No file slice escapes the pass. The caller closes reader before workspace.
 type streamResult struct {
 	limits                      manifestLimits
+	publishing                  bool
 	reader                      *os.File
 	index                       manifestIndex
 	total, failures, references int
@@ -2953,6 +2954,15 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			runErr = errors.Join(runErr, err)
 		}
 	}()
+	// No more walk rows are needed after the decision join. Keep the
+	// spill flag for result delivery even after releasing these runs.
+	trialSpilled := false
+	if auto {
+		trialSpilled = walk.sorted.Spilled()
+		if err := walk.sorted.Close(); err != nil {
+			return nil, err
+		}
+	}
 	// Verification writes are best effort, but bufio preserves a failed
 	// flush. A full local disk must stop the pass before publication.
 	if journal != nil && journal.writer != nil {
@@ -3044,7 +3054,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			return err
 		}
 		result.reader = reader
-		spilled := walk.sorted.Spilled() || base != nil && base.spilled || journal != nil && journal.replay != nil && journal.replay.sorted.Spilled() || decisions.repeatSpilled || decisions.joinSpilled || decisions.resumeSpilled || decisions.claimSpilled || decisions.sorted.Spilled()
+		spilled := trialSpilled || walk.sorted.Spilled() || base != nil && base.spilled || journal != nil && journal.replay != nil && journal.replay.sorted.Spilled() || decisions.repeatSpilled || decisions.joinSpilled || decisions.resumeSpilled || decisions.claimSpilled || decisions.sorted.Spilled()
 		result.index = sink.index(reader, spilled || keys != nil && keys.Spilled())
 
 		held, err := reader.Stat()
@@ -3061,6 +3071,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		// Only the probe is used by the private temp copy.
 		staging := fileSpool{free: sortSpace(workspace.free)}
 		return staging.withManifestUpload(ctx, result.reader, expected, func(upload *manifestUpload) error {
+			result.publishing = true
 			_, err := publishSnapshotManifest(ctx, provider, stagingDir, rec, snapshot, upload)
 			return err
 		})
@@ -3093,10 +3104,12 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		options.phases.start("uploading")
 	}
 	pending := make(map[int]backupFile, window)
-	account := func(file backupFile, out fileUploadOutcome) bool {
+	account := func(file backupFile, out fileUploadOutcome, draining bool) bool {
 		// Draining cancels the workers separately from the slice. Do not
 		// count an interrupted worker as an independent file failure.
-		if out.err != nil && workerCtx.Err() != nil && (errors.Is(out.err, context.Canceled) || errors.Is(out.err, context.DeadlineExceeded) || endsRun(out.err)) {
+		// During an automatic comparison a deadline can also cancel the
+		// workers. Keep any retry failure that settle did not defer.
+		if (!auto || draining) && out.err != nil && workerCtx.Err() != nil && (errors.Is(out.err, context.Canceled) || errors.Is(out.err, context.DeadlineExceeded) || endsRun(out.err)) {
 			return true
 		}
 		if out.skipSeedFailure(seed, file) {
@@ -3121,7 +3134,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		}
 		for i, s := range slots {
 			if s.kind == slotUpload {
-				account(pending[i], s.outcome)
+				account(pending[i], s.outcome, true)
 			}
 			inFlight.release(s.progress)
 			delete(slots, i)
@@ -3230,7 +3243,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 					return err
 				}
 			}
-			ignored := account(file, out)
+			ignored := account(file, out, false)
 			if out.writerStillActive != nil || out.sourceGone != nil || out.endRun != nil || out.stopped || out.err != nil {
 				inFlight.release(s.progress)
 			}
@@ -3596,17 +3609,33 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			}
 		}
 		if auto {
+			trialSpilled = trialSpilled || decisions.sorted.Spilled()
+			if err := decisions.Close(); err != nil {
+				return nil, err
+			}
 			ordinary = seed.coverage.InventoryComplete && seed.budgetDeferred == 0
 			if ordinary {
+				// A fit will never merge the base or consult absence evidence.
+				if base != nil {
+					if err := base.Close(); err != nil {
+						return nil, err
+					}
+				}
+				if err := seed.reconcile.evidence.Close(); err != nil {
+					return nil, err
+				}
 				slice.reason = ""
 			} else {
 				// A completed comparison can prove deletions or retain a
 				// replacement even when its first PUT ran out of budget.
 				if err := seed.crashes.saveAdmission(slice.seedAdmission); err != nil {
-					return nil, err
+					return nil, errors.Join(errTrialUnavailable, err)
 				}
 			}
 			if err := seed.replayTrial(ctx, ordinary, appendOrdinary); err != nil {
+				return nil, err
+			}
+			if err := seed.reconcile.emission.Close(); err != nil {
 				return nil, err
 			}
 		}
@@ -3640,6 +3669,9 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 			progressMu.Unlock()
 		}
 		if err := seed.seal(snapshot, written.Sum(nil), ended); err != nil {
+			if auto {
+				return nil, errors.Join(errTrialUnavailable, err)
+			}
 			return nil, err
 		}
 		if sink.count == 0 {
@@ -3743,7 +3775,11 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		return nil, err
 	}
 	confirmation := result.index
-	confirmation.keys = keys
+	// Only ordinary emission records the original byte keys. A merged
+	// checkpoint must confirm its own rows, including carried base files.
+	if ordinary {
+		confirmation.keys = keys
+	}
 	if err := decisions.verifier.confirmManifestIndex(provider, snapshot.ID, confirmation); err != nil {
 		return nil, err
 	}

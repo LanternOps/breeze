@@ -207,3 +207,35 @@ func TestSeedSeriesMount(t *testing.T) {
 		}
 	}
 }
+
+func TestAutoSliceVolumeBoundary(t *testing.T) {
+	s := newSeriesServer(t, 1)
+	series := s.next.SeriesID
+	dir := filepath.Join(s.root, "volume")
+	old := createTempFileIn(t, dir, "old", "old")
+	autoTrial(t, s)
+	s.mountStat = func(name string) (os.FileInfo, error) {
+		info, err := os.Lstat(name)
+		if name == dir && err == nil {
+			return mountInfo{info}, nil
+		}
+		return info, err
+	}
+	settledFile(t, s.root, "new1", "x")
+	settledFile(t, s.root, "new2", "y")
+	j, err := s.run(t, 1, "")
+	if err != nil || s.promote(t, j) == nil {
+		t.Fatal(err)
+	}
+	s.next.AutoSlice, s.next.SeriesID, s.next.SliceKind = false, series, "reconcile"
+	s.mountStat = nil
+	if err := os.Remove(old); err != nil {
+		t.Fatal(err)
+	}
+	settledFile(t, dir, "stray", "local")
+	j, err = s.run(t, 100, "")
+	got := autoManifest(t, s, j, err)
+	if j.SeedResult.UnknownSubtrees != 1 || entryFor(t, got, old).Size != 3 {
+		t.Fatalf("missing volume: %+v", j.SeedResult)
+	}
+}
