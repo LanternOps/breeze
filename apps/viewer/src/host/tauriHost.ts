@@ -3,8 +3,8 @@ import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { open } from '@tauri-apps/plugin-shell';
 import type { RemoteDesktopHost } from '@breeze/remote-desktop-ui';
 import { createTauriClipboardIO } from '../lib/clipboardIO';
-import { getTauriPrefsStore } from '../lib/devicePrefs';
 import { createNativeSessionEnd } from '../lib/nativeSessionEnd';
+import { getTauriPrefsStore } from '../lib/tauriPrefsStore';
 
 type Invoke = (cmd: string, args?: Record<string, unknown> | Uint8Array) => Promise<unknown>;
 
@@ -86,7 +86,7 @@ export function createTauriHost({
     // #12129: Rust owns the close. Do NOT use the window's own close listener
     // here: with one registered, Tauri holds every close until the page
     // destroys the window itself, which a hung page never does.
-    onCloseRequested(handler) {
+    onWindowClosing(handler) {
       let disposed = false;
       let unlisten: (() => void) | undefined;
       currentWindow().listen('session-window-closing', () => {

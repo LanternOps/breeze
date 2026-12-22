@@ -472,6 +472,13 @@ export function DeviceListView(props: DeviceListViewProps) {
 
   // Live changes to rows on the page, by device id, until the page is read again.
   const [livePatches, setLivePatches] = useState<Record<string, LivePatch>>({});
+  const liveRow = useMemo(() => {
+    if (Object.keys(livePatches).length === 0) return undefined;
+    return (row: DeviceRow): DeviceRow => {
+      const patch = row.class === 'agent' ? livePatches[row.id] : undefined;
+      return patch ? { ...row, ...patch } : row;
+    };
+  }, [livePatches]);
   // A live event that can move rows: offer a refresh rather than reflowing.
   const [listChanged, setListChanged] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
@@ -489,9 +496,12 @@ export function DeviceListView(props: DeviceListViewProps) {
   });
   const reviewRef = useRef(review);
   reviewRef.current = review;
+  // The page as last read, for the link groups it does not settle (#14316).
+  const [loadedRows, setLoadedRows] = useState<DeviceRow[] | null>(null);
   // Link groups drawn together within the page: guest VMs under their VM host
   // (#14460), the boot profiles of a multi-boot machine (#14464).
-  const linkGroups = useLinkGroupLayout({ testId, grid: gridCard !== undefined, multiboot: multibootGroups });
+  const linkGroups = useLinkGroupLayout({ testId, grid: gridCard !== undefined, multiboot: multibootGroups, rows: staticRows ?? loadedRows, liveRow });
+  const onLinkedStatus = linkGroups.onStatus;
   const attentionShown = useRef(false);
   // The visible columns, for the CSV export.
   const visibleColumns = useRef<string[]>([]);
@@ -536,6 +546,7 @@ export function DeviceListView(props: DeviceListViewProps) {
         // A superseded read is not on screen.
         const current = !signal?.aborted;
         if (current) reviewRef.current.onRows(query, page.rows);
+        if (current) setLoadedRows(page.rows);
         if (current && page.classCounts) {
           setClassCountsFor({ key: listKey, counts: page.classCounts as Record<DeviceRowClass, number> });
         }
@@ -824,6 +835,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       if (event.type === 'device.online' || event.type === 'device.offline') {
         const status =
           typeof event.payload.status === 'string' ? event.payload.status : event.type === 'device.online' ? 'online' : 'offline';
+        onLinkedStatus(deviceId, status);
         if (onPage) {
           // Coming online is a heartbeat now; going offline is the absence of
           // one, so Last Seen keeps the last heartbeat (#14049).
@@ -841,15 +853,7 @@ export function DeviceListView(props: DeviceListViewProps) {
         }
       }
     });
-  }, [liveEvents]);
-
-  const liveRow = useMemo(() => {
-    if (Object.keys(livePatches).length === 0) return undefined;
-    return (row: DeviceRow): DeviceRow => {
-      const patch = row.class === 'agent' ? livePatches[row.id] : undefined;
-      return patch ? { ...row, ...patch } : row;
-    };
-  }, [livePatches]);
+  }, [liveEvents, onLinkedStatus]);
 
   // One export at a time: a second click while one downloads does nothing.
   const [exporting, setExporting] = useState(false);
@@ -886,6 +890,9 @@ export function DeviceListView(props: DeviceListViewProps) {
       setExporting(false);
     }
   };
+
+  // Rows folded out of view (collapsed guests, folded profiles) are in "This page" exports and "all matching" (#14316).
+  const foldedNote = (count: number): string => t('deviceListV2.foldedOutOfView', { count, formatted: formatNumber(count) });
 
   const exportItems = (api: ListToolbarApi): ActionMenuItem[] => {
     const page = exportablePage(api);
@@ -932,6 +939,8 @@ export function DeviceListView(props: DeviceListViewProps) {
         id: 'page',
         label: t('deviceListV2.export.page'),
         disabled: page.rowIds.length === 0,
+        // The file holds every row of the page: say so when some are folded out of view (#14316).
+        description: linkGroups.hiddenCount() > 0 ? foldedNote(linkGroups.hiddenCount()) : undefined,
         onSelect: () => void runExport(page, page.rowIds),
         testId: `${testId}-export-page`,
       },
@@ -1070,6 +1079,8 @@ export function DeviceListView(props: DeviceListViewProps) {
       // Enter on a row opens the device, as clicking its name does (#13863), on every class (#14531).
       openRowOnEnter
       arrangeRows={linkGroups.arrangeRows}
+      // The fold is drawn here, so "all matching" (the server's) includes folded rows; "select page" does not.
+      hiddenMatchingNote={foldedNote}
       renderBody={gridCard ? renderGrid : undefined}
       testId={testId}
     />

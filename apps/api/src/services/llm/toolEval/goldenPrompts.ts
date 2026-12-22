@@ -134,6 +134,8 @@ export const GOLDEN_CASES: readonly GoldenCase[] = [
   { id: 'g102', prompt: 'Approve Zoom in the software inventory for Contoso so it stops showing as unreviewed.', expect: [{ tool: 'manage_software_inventory', action: 'approve' }, { tool: 'manage_software_inventory', action: 'list' }, { tool: 'list_organizations' }] },
   // #8959 W7: removing an application from devices goes through the preview's device list.
   { id: 'g145', prompt: 'Remove TeamViewer from every device at Contoso that has it.', expect: [{ tool: 'manage_software_inventory', action: 'remove' }, { tool: 'manage_software_inventory', action: 'remove_preview' }, { tool: 'list_organizations' }] },
+  // #14640: keep removing ends, the title stays blocked.
+  { id: 'g146', prompt: 'Stop automatically removing TeamViewer whenever it is found at Contoso, but keep it blocked.', expect: [{ tool: 'manage_software_inventory', action: 'keep_removing_off' }, { tool: 'manage_software_inventory', action: 'list' }, { tool: 'list_organizations' }] },
   // Full-control W13 (#6783, PR A): device inventory and record tools reach chat.
   { id: 'g103', prompt: 'What has happened on FIN-LAPTOP-07 in the last day, and is its Breeze agent healthy?', expect: [{ tool: 'get_device_events' }, { tool: 'get_device_health' }, { tool: 'resolve_device_context' }] },
   { id: 'g104', prompt: 'Which of our devices have warranties expiring in the next 60 days?', expect: [{ tool: 'manage_device_warranty', action: 'expiring' }, { tool: 'query_devices' }] },

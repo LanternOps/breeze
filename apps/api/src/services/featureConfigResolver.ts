@@ -13,6 +13,7 @@ import {
   type DevicePolicySet,
   type PolicyCandidate,
 } from './devicePolicySet';
+import { loadDevicePolicySets } from './devicePolicySetBatch';
 import {
   configurationPolicies,
   configPolicyEffectiveFeatureLinks,
@@ -3741,6 +3742,7 @@ export async function resolveSecurityScanPolicyForDevice(
       configPolicyAssignments.level,
       configPolicyAssignments.priority,
       configPolicyAssignments.createdAt,
+      configPolicyAssignments.id,
     );
 
   if (rows.length === 0) return null;
@@ -3748,50 +3750,46 @@ export async function resolveSecurityScanPolicyForDevice(
   return { settings: parseSecurityScanSettings(winner.inlineSettings), featureLinkId: winner.featureLinkId };
 }
 
+/** security's own rules on a loaded set: `buildTargetConditions`, `policyOwnershipCondition` and the role / OS filter. */
+const SECURITY_SCAN_APPLICABILITY: ApplicabilityRule = {
+  ownership: 'orgOrPartnerUnlessUnassignedPool', partnerTarget: 'partnerUnlessUnassignedPool', roleOs: 'sql',
+};
+
+export interface SecurityScanPolicyWinner {
+  /** The ASSIGNED policy whose assignment won (a child, never the parent it inherits from). */
+  configPolicyId: string;
+  /** The winning effective link (for an inherited link, the PARENT's link id). */
+  featureLinkId: string;
+}
+
 /**
- * Module-private: identical join to {@link resolveSecurityScanSettingsForDevice}
- * but returns the winning config policy's id (or null), for the fan-out
- * verification step in {@link resolveAllSecurityScanScheduledDevices}.
+ * The winner {@link resolveSecurityScanPolicyForDevice} picks, for many devices
+ * at once (#14572): two statements per 500 devices. Same rules by construction:
+ * the device's own candidates (`loadDevicePolicySets`) through
+ * {@link candidatesWithLink}, ranked by {@link sortByHierarchy} over rows
+ * ordered by assignment created_at, id. Scans only detect, so a group counts
+ * for every STORED member, unjudged, and an admission alone does not count.
+ * securityScanPolicyWinners.integration.test.ts pins it against the per-device
+ * resolver on real Postgres. Runs in the caller's context (RLS applies). A
+ * device that is gone, or that no `security` link reaches, maps to null.
  */
-async function resolveSecurityScanConfigPolicyIdForDevice(deviceId: string): Promise<string | null> {
-  const hierarchy = await loadDeviceHierarchy(deviceId);
-  if (!hierarchy) return null;
-
-  const targetConditions = buildTargetConditions(hierarchy);
-  const roleOsConditions = buildRoleOsFilterConditions(hierarchy);
-
-  const rows = await db
-    .select({
-      configPolicyId: configPolicyEffectiveFeatureLinks.configPolicyId,
-      assignmentLevel: configPolicyAssignments.level,
-      assignmentPriority: configPolicyAssignments.priority,
-      assignmentCreatedAt: configPolicyAssignments.createdAt,
-    })
-    .from(configPolicyAssignments)
-    .innerJoin(
-      configurationPolicies,
-      and(
-        eq(configPolicyAssignments.configPolicyId, configurationPolicies.id),
-        eq(configurationPolicies.status, 'active'),
-        policyOwnershipCondition(hierarchy),
-      ),
-    )
-    .innerJoin(
-      configPolicyEffectiveFeatureLinks,
-      and(
-        eq(configPolicyEffectiveFeatureLinks.configPolicyId, configurationPolicies.id),
-        eq(configPolicyEffectiveFeatureLinks.featureType, 'security'),
-      ),
-    )
-    .where(and(sql`(${sql.join(targetConditions, sql` OR `)})`, ...roleOsConditions))
-    .orderBy(
-      configPolicyAssignments.level,
-      configPolicyAssignments.priority,
-      configPolicyAssignments.createdAt,
+export async function resolveSecurityScanPolicyWinnersForDevices(
+  deviceIds: readonly string[],
+): Promise<Map<string, SecurityScanPolicyWinner | null>> {
+  const winners = new Map<string, SecurityScanPolicyWinner | null>(deviceIds.map((id) => [id, null] as const));
+  for (const [deviceId, set] of await loadDevicePolicySets(deviceIds, ['security'])) {
+    const [winner] = sortByHierarchy(
+      candidatesWithLink(set, 'security', SECURITY_SCAN_APPLICABILITY).map(({ candidate, link }) => ({
+        assignmentLevel: candidate.level,
+        assignmentPriority: candidate.priority,
+        assignmentCreatedAt: candidate.assignmentCreatedAt,
+        configPolicyId: candidate.policyId,
+        featureLinkId: link.id,
+      })),
     );
-
-  if (rows.length === 0) return null;
-  return sortByHierarchy(rows)[0]!.configPolicyId;
+    if (winner) winners.set(deviceId, { configPolicyId: winner.configPolicyId, featureLinkId: winner.featureLinkId });
+  }
+  return winners;
 }
 
 export interface SecurityScanSchedulable {
@@ -3859,24 +3857,13 @@ export async function resolveAllSecurityScanScheduledDevices(): Promise<Security
     candidatesByPolicy.set(assignment.configPolicyId, set);
   }
 
-  // Verify the winner per candidate device, batched like the software resolver.
+  // One winner lookup for every candidate device of the tick, then each policy
+  // keeps the devices it wins.
+  const winners = await resolveSecurityScanPolicyWinnersForDevices([...candidatesByPolicy.values()].flatMap((ids) => [...ids]));
   const out: SecurityScanSchedulable[] = [];
   for (const link of scheduled) {
-    const candidates = Array.from(candidatesByPolicy.get(link.configPolicyId) ?? []);
-    const verified: string[] = [];
-    const BATCH_SIZE = 50;
-    for (let i = 0; i < candidates.length; i += BATCH_SIZE) {
-      const batch = candidates.slice(i, i + BATCH_SIZE);
-      const results = await Promise.all(
-        batch.map(async (deviceId) => ({
-          deviceId,
-          winner: await resolveSecurityScanConfigPolicyIdForDevice(deviceId),
-        })),
-      );
-      for (const { deviceId, winner } of results) {
-        if (winner === link.configPolicyId) verified.push(deviceId);
-      }
-    }
+    const verified = [...(candidatesByPolicy.get(link.configPolicyId) ?? [])]
+      .filter((deviceId) => winners.get(deviceId)?.configPolicyId === link.configPolicyId);
     if (verified.length === 0) continue;
     out.push({
       configPolicyId: link.configPolicyId,

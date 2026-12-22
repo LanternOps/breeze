@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, or, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
 import { tickets, devices, sites } from '../../db/schema';
 import { siteAccessCheck } from '../../middleware/auth';
@@ -175,6 +175,29 @@ export async function resolveTicketSiteFilter(
     ok: true,
     condition: and(eq(tickets.orgId, site.orgId), inArray(tickets.deviceId, siteDevices))!,
   };
+}
+
+/** Sentinel returned by buildScopeConditions when the caller context is broken. */
+export const SCOPE_MISSING = Symbol('SCOPE_MISSING');
+
+/**
+ * Build the scope conditions for bulk queries (stats, list, global search).
+ * Returns an array of SQL conditions to splice into a caller's conditions array,
+ * or the SCOPE_MISSING sentinel when partner scope lacks a partnerId (broken context).
+ * Caller is responsible for checking auth.orgId and returning 403 before calling
+ * this when scope === 'organization' and orgId is missing.
+ */
+export function buildScopeConditions(auth: AuthContext): SQL[] | typeof SCOPE_MISSING {
+  const conditions: SQL[] = [];
+  if (auth.scope === 'organization' && auth.orgId) {
+    conditions.push(eq(tickets.orgId, auth.orgId));
+  } else if (auth.scope === 'partner') {
+    if (!auth.partnerId) return SCOPE_MISSING;
+    conditions.push(eq(tickets.partnerId, auth.partnerId));
+    const orgIds = auth.accessibleOrgIds ?? [];
+    conditions.push(orgIds.length > 0 ? inArray(tickets.orgId, orgIds) : sql`false`);
+  }
+  return conditions;
 }
 
 /**

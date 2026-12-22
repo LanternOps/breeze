@@ -63,6 +63,29 @@ vi.mock('../db/schema', () => ({
     id: 'sites.id',
     orgId: 'sites.orgId',
     name: 'sites.name'
+  },
+  tickets: {
+    id: 'tickets.id',
+    orgId: 'tickets.orgId',
+    partnerId: 'tickets.partnerId',
+    deviceId: 'tickets.deviceId',
+    ticketNumber: 'tickets.ticketNumber',
+    internalNumber: 'tickets.internalNumber',
+    subject: 'tickets.subject',
+    status: 'tickets.status',
+    statusId: 'tickets.statusId',
+    deletedAt: 'tickets.deletedAt',
+    mergedIntoTicketId: 'tickets.mergedIntoTicketId',
+    updatedAt: 'tickets.updatedAt'
+  },
+  ticketStatuses: {
+    id: 'ticketStatuses.id',
+    name: 'ticketStatuses.name'
+  },
+  ticketExternalRefs: {
+    ticketId: 'ticketExternalRefs.ticketId',
+    orgId: 'ticketExternalRefs.orgId',
+    externalNumber: 'ticketExternalRefs.externalNumber'
   }
 }));
 
@@ -108,6 +131,7 @@ vi.mock('../services/permissions', () => ({
     USERS_READ: { resource: 'users', action: 'read' },
     SITES_READ: { resource: 'sites', action: 'read' },
     ORGS_READ: { resource: 'organizations', action: 'read' },
+    TICKETS_READ: { resource: 'tickets', action: 'read' },
   }
 }));
 
@@ -1236,6 +1260,230 @@ describe('search routes', () => {
       expect(types.filter((t: string) => t !== 'organizations')).toHaveLength(10);
       expect(types.filter((t: string) => t === 'alerts')).toHaveLength(1);
       expect(types.filter((t: string) => t === 'organizations')).toHaveLength(3);
+    });
+  });
+
+  describe('tickets as results (#12752)', () => {
+    const ORG_A = '11111111-1111-4111-8111-111111111111';
+    const ORG_B = '22222222-2222-4222-8222-222222222222';
+    const PARTNER = '99999999-9999-4999-8999-999999999999';
+
+    const text = (value: unknown) =>
+      JSON.stringify(value, (_k, v) => (typeof v === 'function' ? '[function]' : v));
+
+    beforeEach(() => {
+      vi.mocked(db.select).mockReset();
+    });
+
+    function caller(overrides: Record<string, unknown> = {}) {
+      authState.current = {
+        user: { id: 'user-1', email: 'p@example.com', name: 'Partner User' },
+        scope: 'partner',
+        orgId: null,
+        partnerId: PARTNER,
+        accessibleOrgIds: [ORG_A, ORG_B],
+        canAccessOrg: (id: string) => id === ORG_A || id === ORG_B,
+        orgCondition: (col: unknown) => inArray(col as never, [ORG_A, ORG_B] as never),
+        ...overrides,
+      };
+    }
+
+    // Only tickets:read by default, so the ticket query is the only category.
+    function permsWith(...resources: string[]) {
+      vi.mocked(getUserPermissions).mockResolvedValueOnce({
+        permissions: resources.map((resource) => ({ resource, action: 'read' })),
+        partnerId: PARTNER,
+        orgId: null,
+        roleId: 'role-1',
+        scope: 'partner',
+      } as never);
+    }
+
+    type Captured = { where: unknown[]; orderBy: unknown[][]; from: unknown[]; limit: unknown[] };
+    function stubSelects(rows: unknown[][]): Captured {
+      const captured: Captured = { where: [], orderBy: [], from: [], limit: [] };
+      for (const result of rows) {
+        const where = vi.fn((condition: unknown) => {
+          captured.where.push(condition);
+          return {
+            orderBy: vi.fn((...args: unknown[]) => {
+              captured.orderBy.push(args);
+              return {
+                limit: vi.fn((n: unknown) => {
+                  captured.limit.push(n);
+                  return Promise.resolve(result);
+                }),
+              };
+            }),
+          };
+        });
+        vi.mocked(db.select).mockReturnValueOnce({
+          from: vi.fn((table: unknown) => {
+            captured.from.push(table);
+            return { where, leftJoin: vi.fn().mockReturnValue({ where }) };
+          }),
+        } as never);
+      }
+      return captured;
+    }
+
+    function stubOrgNames(rows: Array<{ id: string; name: string }>) {
+      vi.mocked(db.select).mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(rows) }) } as never);
+    }
+
+    const ticket = (n: number, extra: Record<string, unknown> = {}) => ({
+      id: `ticket-${n}`,
+      orgId: ORG_A,
+      internalNumber: `T-2026-000${n}`,
+      ticketNumber: `CODE00000${n}`,
+      subject: `Printer ${n}`,
+      status: 'on_hold',
+      statusName: null,
+      ...extra,
+    });
+
+    it('returns number and subject, status, organization label and the link to the ticket', async () => {
+      caller();
+      permsWith('tickets');
+      stubSelects([[
+        ticket(1, { statusName: 'Waiting on vendor' }),
+        ticket(2),
+        // A ticket with no Breeze number falls back to the older code.
+        ticket(3, { internalNumber: null }),
+      ]]);
+      stubOrgNames([{ id: ORG_A, name: 'Acme' }]);
+
+      const res = await app.request('/search?q=printer');
+
+      expect(res.status).toBe(200);
+      const row = { type: 'tickets', orgId: ORG_A, orgName: 'Acme' };
+      expect((await res.json()).results).toEqual([
+        { ...row, id: 'ticket-1', title: 'T-2026-0001 · Printer 1', description: 'Waiting on vendor', href: '/tickets/ticket-1' },
+        { ...row, id: 'ticket-2', title: 'T-2026-0002 · Printer 2', description: 'on_hold', href: '/tickets/ticket-2' },
+        { ...row, id: 'ticket-3', title: 'CODE000003 · Printer 3', description: 'on_hold', href: '/tickets/ticket-3' },
+      ]);
+    });
+
+    it('without tickets:read runs no ticket query and answers 200', async () => {
+      caller();
+      permsWith('devices');
+      const captured = stubSelects([[]]);
+
+      const res = await app.request('/search?q=printer');
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).results).toEqual([]);
+      expect(db.select).toHaveBeenCalledTimes(1);
+      expect(text(captured.from)).not.toContain('tickets.id');
+    });
+
+    it('reaches what the ticket list reaches by default: tenant, not deleted, not merged', async () => {
+      caller();
+      permsWith('tickets');
+      const captured = stubSelects([[]]);
+
+      await app.request('/search?q=printer');
+
+      expect(eq).toHaveBeenCalledWith('tickets.partnerId', PARTNER);
+      expect(inArray).toHaveBeenCalledWith('tickets.orgId', [ORG_A, ORG_B]);
+      expect(inArray).toHaveBeenCalledWith('ticketExternalRefs.orgId', [ORG_A, ORG_B]);
+      expect(isNull).toHaveBeenCalledWith('tickets.deletedAt');
+      expect(isNull).toHaveBeenCalledWith('tickets.mergedIntoTicketId');
+      const where = text(captured.where[0]);
+      for (const part of [PARTNER, 'tickets.deletedAt', 'tickets.mergedIntoTicketId', 'tickets.subject', 'tickets.internalNumber', 'tickets.ticketNumber']) {
+        expect(where).toContain(part);
+      }
+    });
+
+    it('applies the site rule of a site-limited caller, an empty list included', async () => {
+      caller({ scope: 'organization', orgId: ORG_A, accessibleOrgIds: [ORG_A], allowedSiteIds: [] });
+      permsWith('tickets');
+      const captured = stubSelects([[]]);
+
+      await app.request('/search?q=printer');
+
+      expect(isNull).toHaveBeenCalledWith('tickets.deviceId');
+      expect(text(captured.where[0])).toContain('tickets.deviceId');
+    });
+
+    it('narrows the tickets and the source-number lookup to orgId', async () => {
+      caller();
+      permsWith('tickets');
+      const captured = stubSelects([[]]);
+
+      await app.request(`/search?q=printer&orgId=${ORG_A}`);
+
+      const narrowing = vi.mocked(eq).mock.calls.findIndex(([col, value]) => String(col) === 'tickets.orgId' && value === ORG_A);
+      expect(narrowing).toBeGreaterThanOrEqual(0);
+      expect(text(captured.where[0])).toContain(text(vi.mocked(eq).mock.results[narrowing]!.value));
+      expect(inArray).toHaveBeenCalledWith('ticketExternalRefs.orgId', [ORG_A]);
+      expect(text(captured.where[0])).toContain('tickets.partnerId');
+    });
+
+    it.each([
+      ['organization scope without an organization', { scope: 'organization', orgId: null, accessibleOrgIds: [] }],
+      ['partner scope without a partner', { scope: 'partner', partnerId: null }],
+    ])('%s gets no tickets and no error', async (_name, overrides) => {
+      caller(overrides);
+      permsWith('tickets');
+
+      const res = await app.request('/search?q=printer');
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).results).toEqual([]);
+      expect(db.select).not.toHaveBeenCalled();
+    });
+
+    it('orders by preferred organization, relevance, recency, id; only the numbers drop the leading #', async () => {
+      caller();
+      permsWith('tickets');
+      const captured = stubSelects([[]]);
+
+      await app.request(`/search?q=${encodeURIComponent('#T-2026-0001')}&preferOrgId=${ORG_B}`);
+
+      const order = captured.orderBy[0]!;
+      expect(order).toHaveLength(4);
+      expect(text(order[0])).toContain(ORG_B);
+      const rank = text(order[1]);
+      expect(rank).toContain('tickets.internalNumber');
+      expect(rank).toContain('tickets.ticketNumber');
+      expect(rank).toContain('tickets.subject');
+      // Exact and prefix on the two numbers, without the #.
+      expect(rank.split('"T-2026-0001"')).toHaveLength(5);
+      // Exact and prefix on the subject, and the source number, with it.
+      expect(rank.split('"#T-2026-0001"')).toHaveLength(4);
+      // The whole source number ranks as exact, in the caller's organizations only.
+      expect(rank).toContain('ticketExternalRefs.externalNumber');
+      expect(rank).toContain('ticketExternalRefs.orgId');
+      expect(rank).toContain(ORG_A);
+      expect(text(order[2])).toContain('tickets.updatedAt');
+      expect(text(order[2])).toContain('desc');
+      expect(text(order[3])).toContain('tickets.id');
+    });
+
+    it('adds tickets beside the four record categories, at one category share', async () => {
+      caller();
+      permsWith('devices', 'sites', 'scripts', 'alerts', 'organizations', 'tickets');
+      const rows = (type: string) =>
+        Array.from({ length: 3 }, (_, i) => ({ id: `${type}-${i}`, orgId: ORG_A, title: `${type} ${i}` }));
+      const captured = stubSelects([
+        rows('device'), rows('site'), rows('script'), rows('alert'),
+        rows('org').map(({ id, title }) => ({ id, title })),
+        [ticket(1), ticket(2), ticket(3)],
+      ]);
+      stubOrgNames([{ id: ORG_A, name: 'Acme' }]);
+
+      const res = await app.request('/search?q=x&limit=10');
+
+      expect(res.status).toBe(200);
+      expect(captured.limit).toEqual([3, 3, 3, 3, 3, 3]);
+      const types = (await res.json()).results.map((r: { type: string }) => r.type);
+      const count = (type: string) => types.filter((t: string) => t === type).length;
+      expect(count('tickets')).toBe(3);
+      expect(count('organizations')).toBe(3);
+      // The four record categories stay cut to `limit`, exactly as before.
+      expect(types.length - 6).toBe(10);
+      expect(count('alerts')).toBe(1);
     });
   });
 });

@@ -99,18 +99,13 @@ export async function upsertConnection(
       if (keys.length > 1) throw new UnifiMultiKeyError();
     }
 
-    // Same AAD the legacy column has always used: columnAad(UNIFI_KEY_COLUMN_SPEC)
-    // is 'unifi_integrations.api_key_encrypted', so one ciphertext serves both.
     const apiKeyEncrypted = sealUnifiKey(fields.apiKey);
     const keyLast4 = unifiKeyLast4(fields.apiKey);
-    // The legacy column is still written (until W4), so a rollback to pre-W1
-    // code reads the current key (plan D12).
     const inserted = await tx
       .insert(unifiIntegrations)
       .values({
         partnerId,
         baseUrl: fields.baseUrl,
-        apiKeyEncrypted,
         accountLabel: fields.accountLabel ?? null,
         createdBy: fields.createdBy ?? null,
         isActive: true,
@@ -122,7 +117,6 @@ export async function upsertConnection(
         set: {
           connectionType: 'cloud',
           baseUrl: fields.baseUrl,
-          apiKeyEncrypted,
           accountLabel: fields.accountLabel ?? null,
           status: 'connected',
           lastSyncError: null,
@@ -187,7 +181,6 @@ export async function createSelfHostedIntegration(
       .values({
         partnerId,
         connectionType: 'self_hosted',
-        apiKeyEncrypted: null,
         accountLabel: fields.accountLabel ?? null,
         createdBy: fields.createdBy ?? null,
         status: 'connected',

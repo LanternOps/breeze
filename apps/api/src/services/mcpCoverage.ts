@@ -711,6 +711,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'orgTicketSettings.ts': { tools: ['manage_ticket_config'] }, // W06 (#6776): get_org_settings / update_org_settings
   'orgs.ts': { tools: ['list_sites', 'get_site', 'list_organizations', 'manage_organizations'] },
   'siteSummary.ts': { exempt: 'staff_ui_render', note: 'Site record Overview counts (#14514 W08): one count per list the Overview links to (devices, open alerts, discovered assets, policies assigned at the site), each equal to that list\'s row total. The AI reaches every one of those lists through its per-domain read tools; a tool here would add no capability. Revisit if an agent workflow wants a get_site_summary like get_org_summary.' },
+  'siteAppliedPolicies.ts': { exempt: 'staff_ui_render', note: 'Site record Policies tab (#14513): the policies that reach one site from above, with device counts for its second list. The AI reads the policies, their assignments and a device\'s effective configuration through the configuration policy tools. Revisit if an agent workflow needs the per-site view.' },
   'siteLocation.ts': { exempt: 'mobile_surface', note: 'Technician pin of a site coordinate from the phone\'s current fix (#4186), deliberately without MFA step-up. An agent has no position to pin; the same fields are editable through PATCH /orgs/sites/:id.' },
   'packageSearch.ts': { tools: ['search_packages'] }, // W12 (#6782)
   'pam.ts': { tools: ['request_elevation', 'revoke_elevation', 'get_elevation_history', 'manage_pam_rules'] }, // W11 (#6781): rules, org config, signer groups (#6141 gap)
@@ -860,7 +861,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   // #7947: POST /bulk is many titles of the same approve/deny/clear the tool mirrors per title; /query/targets resolves a
   // browser "select all N matching" selection.
   'softwareInventoryBulk.ts': { tools: ['manage_software_inventory'] },
-  'softwareInventoryRemoval.ts': { tools: ['manage_software_inventory'] }, // #8959 W7: remove_preview, remove, stop_removal
+  'softwareInventoryRemoval.ts': { tools: ['manage_software_inventory'] }, // #8959 W7: remove_preview, remove, stop_removal; #14640: keep_removing_off
   'softwarePolicies.ts': { tools: ['get_software_compliance', 'manage_software_policy', 'manage_software_policies', 'remediate_software_violation'] },
   'softwareUploads.ts': { exempt: 'ui_file_transfer', note: 'Chunked binary upload -- a browser file flow.' },
   'sso.ts': { exempt: 'identity' },

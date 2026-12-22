@@ -45,6 +45,7 @@
       "everyMinute": "Toutes les minutes",
       "everyNMinutes": "Toutes les {{count}} minutes",
       "everyHourAtMinute": "Toutes les heures à la minute {{minute}}",
+      "timezone": "Fuseau horaire : {{timezone}}",
       "quickPresets": "Préréglages rapides :",
       "presets": {
         "everyFifteenMin": "Toutes les 15 min",
@@ -62,7 +63,8 @@
     "validation": {
       "valueRequired": "La valeur est obligatoire",
       "nameRequired": "Le nom de l’automatisation est obligatoire",
-      "actionRequired": "Au moins une action est obligatoire"
+      "actionRequired": "Au moins une action est obligatoire",
+      "failureChannelRequired": "« Notifier et continuer » nécessite un canal. Choisissez-en un ou sélectionnez une autre option ci-dessus."
     },
     "triggerTypes": {
       "schedule": {
@@ -135,7 +137,10 @@
       },
       "notify": {
         "label": "Notifier et continuer",
-        "description": "Envoyer une notification et continuer"
+        "description": "Envoyer une notification et continuer",
+        "alsoNotified": "Également notifiés :",
+        "unknownChannel": "Canal inconnu ({{id}})",
+        "removeChannel": "Ne plus notifier {{name}}"
       }
     },
     "actions": {
@@ -166,6 +171,7 @@
       "command": "Commande",
       "whenOffline": "Si l'appareil est hors ligne",
       "software": "Logiciel",
+      "scheduleTimezone": "Fuseau horaire",
       "failureNotificationChannel": "Canal de notification d’échec",
       "actionType": "Type d'action"
     },
@@ -250,21 +256,12 @@
     "managedByAgentHint": "Cette automatisation est maintenue par son agent IA. Configurez plutôt l’agent.",
     "never": "Jamais",
     "actions": {
-      "viewHistory": "Voir l’historique",
       "runNow": "Exécuter maintenant",
       "runHistory": "Historique d’exécution"
     },
     "pagination": {
       "showing": "Affichage de {{start}} à {{end}} sur {{total}}",
       "page": "Page {{page}} sur {{total}}"
-    },
-    "status": {
-      "idle": "Inactif",
-      "running": "En cours",
-      "success": "Réussi",
-      "failed": "Échec",
-      "partial": "Partiel",
-      "skipped": "Ignorée"
     }
   },
   "automationRunHistory": {
@@ -429,6 +426,9 @@
     "output": {
       "emptyMarker": "(vide)",
       "noOutput": "Aucune sortie",
+      "loading": "Chargement de la sortie…",
+      "loadFailed": "La sortie n'a pas pu être chargée.",
+      "waiting": "Cette exécution n'est pas terminée. Sa sortie s'affichera ici à la fin.",
       "purged": "Sortie supprimée après la période de conservation ({{date}})",
       "title": "Sortie",
       "stdout": "Sortie standard (stdout)",
@@ -705,6 +705,15 @@
     },
     "status": {
       "maintenance": "Maintenance"
+    },
+    "advancedFilter": {
+      "incomplete": "Complétez chaque condition pour appliquer le filtre, ou fermez Filtres avancés pour choisir sans lui. D’ici là, aucun appareil ne peut être choisi et le script ne peut pas être exécuté.",
+      "outside": "Hors des filtres",
+      "notLoaded": "Pas parmi les appareils chargés jusqu’ici",
+      "selectedOutside_one": "{{count}} appareil sélectionné est hors des filtres. Il reste sélectionné et le script s’exécutera dessus.",
+      "selectedOutside_other": "{{count}} appareils sélectionnés sont hors des filtres. Ils restent sélectionnés et le script s’exécutera dessus.",
+      "listChanged": "Les appareils correspondants ont changé pendant le chargement. Réessayez.",
+      "tooLarge": "Ce filtre contient trop de conditions ou de groupes imbriqués pour être appliqué ici. Supprimez-en quelques-uns."
     },
     "matchCount": "{{count}} correspondance",
     "empty": {

@@ -166,7 +166,8 @@
       "generic": "Bir şeyler ters gitti",
       "invalidCondition": "Bazı koşul değerleri eksik veya aralık dışında. Hiçbir şey kaydedilmedi.",
       "invalidResponses": "Bazı yanıt ayarları eksik veya aralık dışında. Hiçbir şey kaydedilmedi.",
-      "restartServiceRequiresName": "Hizmeti yeniden başlatmak bir hizmet adı gerektirir."
+      "restartServiceRequiresName": "Hizmeti yeniden başlatmak bir hizmet adı gerektirir.",
+      "attachments": "Politika listesi yenilenemedi."
     },
     "saved": "Monitör kaydedildi",
     "deleted": "Monitör silindi",
@@ -246,6 +247,17 @@
       "replaceCustom": "Değiştir",
       "invalid": "Kurtarma koşulunun değerlerinden biri geçerli değil.",
       "customUnusable": "Bu koşul değerlendirilemiyor, bu nedenle bu monitörün uyarıları otomatik olarak çözülmeyecek. Düzeltmek için koşulu değiştirin."
+    },
+    "load": {
+      "notFound": "Bu monitör bulunamadı. Silinmiş olabilir.",
+      "noAccess": "Bu monitöre erişiminiz yok.",
+      "reloadFailed": "Monitör yeniden yüklenemedi. Değişiklikleriniz hâlâ formda."
+    },
+    "pickers": {
+      "scriptsFailed": "Komut dosyaları yüklenemedi.",
+      "softwareFailed": "Yazılım başlıkları yüklenemedi.",
+      "aiAgentsFailed": "Yapay zeka aracıları yüklenemedi.",
+      "truncated": "Yalnızca ilk {{shown}} kayıt listeleniyor."
     }
   },
   "kinds": {
@@ -419,7 +431,8 @@
       "attach": "Monitör eklenemedi",
       "detach": "Monitör kaldırılamadı",
       "linkedFeature": "Bu ilkenin monitörleri paylaşılan bir özellik ilkesinden geliyor. O ilkeyi düzenleyin veya başka bir ilke seçin.",
-      "loadMonitors": "Monitörler yüklenemedi."
+      "loadMonitors": "Monitörler yüklenemedi.",
+      "loadPolicies": "Yapılandırma politikaları yüklenemedi."
     },
     "partnerWideGroups": "Tüm kuruluşlar (iş ortağı genelinde)",
     "organizationGroups": "Kuruluş grupları"
@@ -465,7 +478,8 @@
     "errors": {
       "fetch": "Uyarı kuralları yüklenemedi",
       "convert": "Kural dönüştürülemedi"
-    }
+    },
+    "truncated": "Tüm kurallar listelenmiyor. Burada gösterilen kuralları dönüştürün, ardından kalanları görmek için bu listeyi yeniden açın."
   },
   "builtInRules": {
     "title": "Yerleşik uyarılar",

@@ -12,7 +12,6 @@ components/alerts/AlertDetails.tsx
 components/alerts/CreateTicketFromAlertDialog.tsx
 components/alerts/delivery/ChannelsSection.tsx
 components/audit/AuditLogDetail.tsx
-components/auditBaselines/BaselineList.tsx
 components/auth/AuthOverlay.tsx
 components/auth/IdleWarningDialog.tsx
 components/automations/AutomationRunHistory.tsx
@@ -24,7 +23,6 @@ components/cisHardening/CisBaselineForm.tsx
 components/configurationPolicies/ConfigurationPoliciesPage.tsx
 components/configurationPolicies/featureTabs/OneDriveLibraryPicker.tsx
 components/configurationPolicies/featureTabs/RemediationScriptPicker.tsx
-components/configurationPolicies/featureTabs/SoftwareCatalogPicker.tsx
 components/devices/DeviceActions.tsx
 components/devices/DeviceEdrPanel.tsx
 components/devices/DeviceSoftwareInventory.tsx

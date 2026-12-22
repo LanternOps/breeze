@@ -49,7 +49,7 @@ async function seed() {
   const [site1, site2, site3] = await Promise.all([1, 2, 3].map(() => createSite({ orgId: org.id })));
   const otherSite = await createSite({ orgId: otherOrg.id });
   const [integration] = await admin.insert(unifiIntegrations)
-    .values({ partnerId: partner.id, connectionType: 'cloud', apiKeyEncrypted: sealUnifiKey('legacy-0001') })
+    .values({ partnerId: partner.id, connectionType: 'cloud' })
     .returning({ id: unifiIntegrations.id });
   const keys = await admin.insert(unifiIntegrationKeys).values([
     { integrationId: integration.id, partnerId: partner.id, label: 'Independent', apiKeyEncrypted: sealUnifiKey('key-a-1111'), createdAt: new Date('2026-01-01T00:00:00Z') },
