@@ -45,7 +45,7 @@ describe('W08 ticketing database recovery predicates', () => {
     expect(await dueMappings(new Date())).not.toContain(mapping!.id);
     await system(() => db.insert(organizationExternalLinks).values({ orgId: f.org.id, partnerId: f.partner.id,
       system: 'connectwise', externalId: 'example-company' }));
-    expect(await dueMappings(new Date(Date.now() + 1000))).toContain(mapping!.id);
+    expect(await dueMappings(new Date())).toContain(mapping!.id);
     const [saved] = await system(() => db.select().from(psaTicketMappings).where(eq(psaTicketMappings.id, mapping!.id)));
     expect(saved!.createState).toBe('never_attempted');
   });
@@ -74,13 +74,14 @@ describe('W08 ticketing database recovery predicates', () => {
       await system(() => db.update(psaTicketMappings).set({ deadlineAt: new Date(Date.now() - 48 * hour),
         nextAttemptAt: new Date(Date.now() + hour) }).where(eq(psaTicketMappings.id, id)));
       await setStatus(f.connection.id, 'active');
-      expect(await dueMappings(new Date(Date.now() + 1000))).toContain(id);
+      // The real time of the tick, taken before the statement that makes the row due.
+      expect(await dueMappings(new Date())).toContain(id);
       const saved = await read(id);
       expect(saved.deadlineAt!.getTime()).toBeGreaterThan(Date.now() + 23 * hour);
       expect(saved).toMatchObject({ createState: 'never_attempted', lastError: null, lastErrorClass: null,
         createSnapshot: { createAnywayUsed: true } });
       expect(saved.createSnapshot).not.toHaveProperty('operationAttempts');
-      await dueMappings(new Date(Date.now() + 1000));
+      await dueMappings(new Date());
       expect((await read(id)).deadlineAt).toEqual(saved.deadlineAt);
     });
 

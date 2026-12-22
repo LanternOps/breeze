@@ -215,11 +215,12 @@ export async function dueMappings(now: Date): Promise<string[]> {
       FROM psa_connections c WHERE m.connection_id=c.id AND c.settings->>'status' IS DISTINCT FROM 'paused'
       AND m.alert_id IS NOT NULL AND m.create_state='never_attempted' AND m.last_error=${WAITS_FOR_RESUME}
       AND (m.lease_until IS NULL OR m.lease_until <= now())`);
+    // The rows made due above carry now() of the database, which is later than the time of the tick.
     const rows = await db.execute<{ id: string }>(sql`SELECT m.id FROM psa_ticket_mappings m
       JOIN alerts a ON a.id=m.alert_id JOIN organizations o ON o.id=a.org_id
       JOIN psa_connections c ON c.id=m.connection_id AND c.partner_id=o.partner_id
       JOIN partners p ON p.id=c.partner_id
-      WHERE (m.next_attempt_at IS NULL OR m.next_attempt_at <= ${now.toISOString()}::timestamptz)
+      WHERE (m.next_attempt_at IS NULL OR m.next_attempt_at <= GREATEST(${now.toISOString()}::timestamptz, now()))
       AND (m.lease_until IS NULL OR m.lease_until <= now())
       AND c.alert_ticketing_paused_reason IS NULL
       AND (m.create_state IN ('create_in_flight','create_outcome_unknown')
