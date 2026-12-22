@@ -124,12 +124,11 @@ func (s *commandStore) openLocked(fsyncs uint64) {
 
 // tracked reports whether the agent records the command: a server-tracked id
 // and a type that is not bound to a session (heartbeat.journalable).
-func tracked(id, typ string) bool {
-	if len(id) != 36 || sessionBound(typ) {
-		return false
-	}
+func tracked(id, typ string) bool { return isUUID(id) && !sessionBound(typ) }
+
+func isUUID(id string) bool {
 	_, err := uuid.Parse(id)
-	return err == nil
+	return err == nil && len(id) == 36 // Parse also takes braces, a urn and no dashes
 }
 
 // sessionBound is heartbeat.isEphemeralCommand, which is unexported.
@@ -230,13 +229,6 @@ func (s *commandStore) result(id string) *agentws.CommandResult {
 		return c.result
 	}
 	return nil
-}
-
-// lists reports whether the store has a record of id.
-func (s *commandStore) lists(id string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.commands[strings.ToLower(id)] != nil
 }
 
 // ack deletes the stored result of id: the server has it, or does not want it.

@@ -143,7 +143,9 @@ type ReconcileReport struct {
 	Resends       ResendReport      `json:"resends"`
 	FailFast      uint64            `json:"failFast"` // rows the server ended as not_received; read after the run
 	ResultReplays uint64            `json:"resultReplays"`
-	// ReconnectToResolutionMs covers commands that were acknowledged; UnresolvedAtRunEnd is how many it therefore leaves out.
+	// ReconnectToResolutionMs runs to the server's acknowledgement of the result.
+	// UnresolvedAtRunEnd is how many it leaves out because none came: still owed
+	// when the run ended, or ended by the server alone (failFast, a timeout).
 	ReconnectToResolutionMs LatencyReport `json:"reconnectToResolutionMs"`
 	UnresolvedAtRunEnd      uint64        `json:"unresolvedAtRunEnd"`
 	Store                   StoreReport   `json:"store"`

@@ -186,12 +186,12 @@ func (s *wsSession) handleResultFrame(data []byte) bool {
 	return true
 }
 
-// resubmit writes a scheduled resend. A stored result that was acknowledged
-// over REST meanwhile is not sent again, and one that cannot be sent waits in
-// the store for the next connect. For any other the simulator spends another of
-// the same bounded attempts, so nothing is left to the TTL.
+// resubmit writes a scheduled resend. A stored result that is gone (acknowledged
+// over REST, or lost with its store) is not sent again, and one that cannot be
+// sent waits in the store for the next connect. For any other the simulator
+// spends another of the same bounded attempts, so nothing is left to the TTL.
 func (s *wsSession) resubmit(res agentws.CommandResult) {
-	stored := s.agent.store.lists(res.CommandID)
+	stored := isUUID(res.CommandID)
 	if stored && s.agent.store.result(res.CommandID) == nil {
 		s.agent.resends.ack(res.CommandID)
 		return
