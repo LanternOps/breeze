@@ -13,7 +13,7 @@ import { ConfirmDialog } from '../ConfirmDialog';
 import { EntityLink, entityHref, type EntityKind } from '../EntityLink';
 import { ScopeBadge } from '../ScopeBadge';
 import { showToast } from '../Toast';
-import type { RecordAction, RecordContext, RecordHeaderSlot, RecordHeaderSpec } from './types';
+import type { RecordAction, RecordContext, RecordHeaderSlot, RecordHeaderSpec, RecordScopeLine } from './types';
 
 export interface RecordHeaderProps<T> {
   kind: EntityKind;
@@ -132,6 +132,11 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
   });
 
   const primaryReason = primary ? reasonFor(primary, record) : null;
+  const scopeLine = useScopeLine(spec.scope);
+  const scopeLineId = `${testId}-scope-line`;
+  const reasonId = `${testId}-primary-reason`;
+  const primaryDescribedBy =
+    [primary?.describedByScopeLine && scopeLine !== null && scopeLineId, primaryReason !== null && reasonId].filter(Boolean).join(' ') || undefined;
   const words = typeof confirming?.confirmation === 'object' ? confirming.confirmation : null;
   const slot = (name: RecordHeaderSlot, byDefault: string) => spec.testIds?.[name] ?? `${testId}-${byDefault}`;
 
@@ -171,7 +176,9 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
               ))}
             </p>
           )}
-          <ScopeLine scope={spec.scope} testId={slot('scopeLine', 'scope-line')} />
+          {scopeLine !== null && (
+            <ScopeLine id={scopeLineId} text={scopeLine} action={spec.scope.line?.action} testId={slot('scopeLine', 'scope-line')} />
+          )}
           {spec.facts && spec.facts.length > 0 && (
             <div data-testid={slot('facts', 'facts')} className="flex flex-wrap items-center gap-2 pt-1">
               {keyed(spec.facts)}
@@ -184,7 +191,13 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
             {primary && (
               <div className="flex flex-col gap-1">
                 {isPlainLink(primary) && primaryReason === null ? (
-                  <a href={primary.href} className={BUTTON} data-testid={testIdOf(primary)} onClick={primary.run ? () => start(primary) : undefined}>
+                  <a
+                    href={primary.href}
+                    className={BUTTON}
+                    aria-describedby={primaryDescribedBy}
+                    data-testid={testIdOf(primary)}
+                    onClick={primary.run ? () => start(primary) : undefined}
+                  >
                     {primary.label}
                   </a>
                 ) : (
@@ -192,7 +205,7 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
                     type="button"
                     className={BUTTON}
                     aria-disabled={primaryReason !== null || undefined}
-                    aria-describedby={primaryReason !== null ? `${testId}-primary-reason` : undefined}
+                    aria-describedby={primaryDescribedBy}
                     onClick={() => start(primary)}
                     data-testid={testIdOf(primary)}
                   >
@@ -200,7 +213,7 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
                   </button>
                 )}
                 {primaryReason !== null && (
-                  <p id={`${testId}-primary-reason`} className="max-w-60 text-xs text-muted-foreground">
+                  <p id={reasonId} className="max-w-60 text-xs text-muted-foreground">
                     {primaryReason}
                   </p>
                 )}
@@ -322,24 +335,33 @@ function ScopeOf({ kind, id, scope, slot }: { kind: EntityKind; id: string; scop
   );
 }
 
-/** Says so when the header's organization is not the record's, unless the page decides. Nothing while that is loading or failed. */
-function ScopeLine({ scope, testId }: { scope: Scope; testId: string }): JSX.Element | null {
+/** Says so when the header's organization is not the record's, unless the page decides. Null: no line. Nothing while that is loading or failed. */
+function useScopeLine(scope: Scope): string | null {
   const { t } = useTranslation('common');
   const selected = useOrgScope();
   const storeName = useOrgName(scope.orgId);
   const selectedName = useOrgName(selected.status === 'resolved' ? selected.orgId : null);
-  const { show, text, action } = scope.line ?? {};
+  const { show, text } = scope.line ?? {};
   const elsewhere = selected.status === 'resolved' && selected.orgId !== scope.orgId;
   if (scope.partnerWide || scope.orgId === null || !(show ?? elsewhere)) return null;
+  if (text !== undefined) return text;
   const orgName = scope.orgName ?? storeName ?? '';
+  return selected.status !== 'resolved' || selected.scope === 'all'
+    ? t('recordPage.scopeLineAll', { orgName })
+    : t('recordPage.scopeLine', { currentOrg: selectedName ?? '', orgName });
+}
+
+interface ScopeLineProps {
+  id: string;
+  text: string;
+  action: RecordScopeLine['action'];
+  testId: string;
+}
+
+function ScopeLine({ id, text, action, testId }: ScopeLineProps): JSX.Element {
   return (
-    <p data-testid={testId} className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
-      <span>
-        {text ??
-          (selected.status !== 'resolved' || selected.scope === 'all'
-            ? t('recordPage.scopeLineAll', { orgName })
-            : t('recordPage.scopeLine', { currentOrg: selectedName ?? '', orgName }))}
-      </span>
+    <p id={id} data-testid={testId} className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+      <span>{text}</span>
       {action && (
         <button
           type="button"

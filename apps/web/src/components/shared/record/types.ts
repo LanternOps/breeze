@@ -59,6 +59,8 @@ export type RecordActionConfirm =
 export type RecordAction<T> = Omit<ObjectAction<T, never>, 'run' | 'confirm'> & {
   /** Defaults to `<testId>-action-<id>`. */
   testId?: string;
+  /** The button in front is described by the scope line too, while that shows ("Work in this organization"). */
+  describedByScopeLine?: boolean;
 } & RecordActionConfirm &
   (
     | { run: ObjectAction<T, never>['run']; href?: string }
