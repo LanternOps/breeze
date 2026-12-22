@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import RolesPage from './RolesPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore, type Organization } from '../../stores/orgStore';
+import { showToast } from '../shared/Toast';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -352,5 +353,82 @@ describe('RolesPage — create/clone dialogs (#9603)', () => {
       return c!;
     });
     expect(JSON.parse((post[1] as RequestInit).body as string)).toEqual({ name: 'Dup', description: 'My own text' });
+  });
+});
+
+describe('RolesPage — a clone and its parent', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const base = { description: null, scope: 'organization', isSystem: false, userCount: 0, createdAt: '2026-01-01', updatedAt: '2026-01-01' };
+  const PARENT = { ...base, id: 'parent', name: 'Base', parentRoleId: null };
+  const CHILD = { ...base, id: 'child', name: 'Child', parentRoleId: 'parent' };
+
+  async function cloneChild(answer: Record<string, unknown>) {
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      if (input === '/roles/child/clone') return json({ ...CHILD, id: 'copy', name: 'Dup', permissions: [], ...answer }, true, 201);
+      if (init?.method === 'PATCH') return json({});
+      if (input === '/roles') return json({ data: [CHILD, PARENT] });
+      if (input === '/permissions/catalog') {
+        return json({ permissions: [{ resource: 'devices', action: 'read' }], resourceLabels: { devices: 'Devices' }, actionLabels: { read: 'Read' } });
+      }
+      if (input === '/roles/child/effective-permissions') {
+        return json({ permissions: [{ resource: 'devices', action: 'read', inherited: true, sourceRoleId: 'parent', sourceRoleName: 'Base' }] });
+      }
+      if (input === '/roles/child') return json({ ...CHILD, permissions: [] });
+      return json({}, false, 404);
+    });
+    render(<RolesPage />);
+    await screen.findByText('Child');
+    fireEvent.click(screen.getAllByRole('button', { name: /clone/i })[0]!);
+    fireEvent.change(await screen.findByPlaceholderText('e.g., Technician'), { target: { value: 'Dup' } });
+    const submit = await waitFor(() => {
+      const button = screen.getByRole('button', { name: 'Clone Role' });
+      expect(button).toBeEnabled();
+      return button;
+    });
+    fireEvent.click(submit);
+    await waitFor(() => expect(screen.queryByPlaceholderText('e.g., Technician')).toBeNull());
+  }
+
+  it('says "cloned" when the server kept the parent', async () => {
+    await cloneChild({ parentRoleId: 'parent', parentRoleOmitted: false, missingPermissions: [] });
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    expect(screen.queryByTestId('role-clone-notice')).toBeNull();
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
+  });
+
+  it('names the permissions the clone lacks when the server could not keep the parent', async () => {
+    await cloneChild({ parentRoleId: null, parentRoleOmitted: true, missingPermissions: [{ resource: 'devices', action: 'read' }] });
+    const notice = await screen.findByTestId('role-clone-notice');
+    expect(notice).toHaveTextContent('Dup');
+    expect(notice).toHaveTextContent('devices:read');
+    expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+  });
+});
+
+describe('RolesPage — the users of a role', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('shows a failed read in the window with Retry, never "no users"', async () => {
+    let usersOk = false;
+    fetchMock.mockImplementation(async (input: string) => {
+      if (input === '/roles') return json({ data: [{ id: 'r1', name: 'Ops', description: null, scope: 'organization', isSystem: false, userCount: 1, createdAt: '2026-01-01', updatedAt: '2026-01-01' }] });
+      if (input === '/roles/r1/users') {
+        return usersOk ? json({ data: [{ id: 'u1', name: 'Sam Example', email: 'sam@example.com', status: 'active' }] }) : json({}, false, 500);
+      }
+      return json({}, false, 404);
+    });
+    render(<RolesPage />);
+    await screen.findByText('Ops');
+    fireEvent.click(screen.getByRole('button', { name: '1 user' }));
+
+    expect(await screen.findByTestId('role-users-error')).toBeInTheDocument();
+    expect(screen.queryByText('No users are assigned to this role')).toBeNull();
+    expect(screen.queryByText(/0 user/)).toBeNull();
+
+    usersOk = true;
+    fireEvent.click(screen.getByTestId('role-users-error-retry'));
+    expect(await screen.findByText('Sam Example')).toBeInTheDocument();
+    expect(screen.queryByTestId('role-users-error')).toBeNull();
   });
 });

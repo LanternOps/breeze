@@ -6215,7 +6215,9 @@
     "failedToCloneRole": "Impossible de cloner le rôle",
     "roleClonedButApplyingTheEditedPermissionsFailedEditTheNe": "Rôle cloné, mais l’application des permissions modifiées a échoué. Modifier le nouveau rôle pour réessayer.",
     "failedToDeleteRole": "Impossible de supprimer le rôle",
-    "anErrorOccurred": "Une erreur s’est produite"
+    "anErrorOccurred": "Une erreur s’est produite",
+    "roleClonedWithoutParent": "Rôle « {{name}} » cloné, mais il n'hérite pas du rôle parent de l'original. Il lui manque : {{permissions}}.",
+    "roleClonedWithoutParentNothingMissing": "Rôle « {{name}} » cloné, mais il n'hérite pas du rôle parent de l'original. Il a toutes les autorisations que l'original a actuellement."
   },
   "settingsSectionNav": {
     "settingsSection": "Section des paramètres",

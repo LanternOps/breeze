@@ -989,6 +989,7 @@ roleRoutes.post(
         scope: roles.scope,
         isSystem: roles.isSystem,
         forceMfa: roles.forceMfa,
+        parentRoleId: roles.parentRoleId,
         partnerId: roles.partnerId,
         orgId: roles.orgId
       })
@@ -1023,6 +1024,26 @@ roleRoutes.post(
       return c.json({ error: permissionError }, 403);
     }
 
+    // The clone keeps the source's parent under the rules create and edit apply
+    // to a parent link. When they do not admit it, the clone is made without
+    // one and the response names every permission that did not come along.
+    let parentRoleId: string | null = null;
+    let missingPermissions: Array<{ resource: string; action: string }> = [];
+    if (sourceRole.parentRoleId) {
+      const parentPermissions = await getEffectivePermissions(sourceRole.parentRoleId);
+      const parentAdmitted = (await validateParentRole(sourceRole.parentRoleId, scopeContext)).valid
+        && validateAssignablePermissions(parentPermissions, callerPermissions) === null
+        && !(await exceedsInheritanceDepth(null, sourceRole.parentRoleId));
+      if (parentAdmitted) {
+        parentRoleId = sourceRole.parentRoleId;
+      } else {
+        const own = new Set(sourcePerms.map((perm) => `${perm.resource}:${perm.action}`));
+        missingPermissions = parentPermissions
+          .filter((perm) => !own.has(`${perm.resource}:${perm.action}`))
+          .map(({ resource, action }) => ({ resource, action }));
+      }
+    }
+
     // Create new role
     const roleData: {
       name: string;
@@ -1030,10 +1051,12 @@ roleRoutes.post(
       scope: 'partner' | 'organization';
       isSystem: boolean;
       forceMfa: boolean;
+      parentRoleId: string | null;
       partnerId?: string;
       orgId?: string;
     } = {
       name,
+      parentRoleId,
       // #9603: never the source's text or server-written English; the clone dialog
       // sends its own localized, editable description (null when none is given).
       description: description ?? null,
@@ -1093,7 +1116,8 @@ roleRoutes.post(
         sourceRoleName: sourceRole.name,
         scope: scopeContext.scope,
         permissionCount: rolePerms.length,
-        forceMfa: result.forceMfa
+        forceMfa: result.forceMfa,
+        parentRoleId
       }
     });
 
@@ -1105,6 +1129,10 @@ roleRoutes.post(
         scope: result.scope,
         isSystem: result.isSystem,
         forceMfa: result.forceMfa,
+        parentRoleId,
+        // Set when the source inherits from a role this clone could not keep.
+        parentRoleOmitted: sourceRole.parentRoleId !== null && sourceRole.parentRoleId !== undefined && parentRoleId === null,
+        missingPermissions,
         permissions: rolePerms,
         createdAt: result.createdAt,
         updatedAt: result.updatedAt

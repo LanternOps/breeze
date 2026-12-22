@@ -6215,7 +6215,9 @@
     "failedToCloneRole": "Die Rolle konnte nicht geklont werden",
     "roleClonedButApplyingTheEditedPermissionsFailedEditTheNe": "Die Rolle wurde geklont, aber das Anwenden der bearbeiteten Berechtigungen ist fehlgeschlagen. Bearbeiten Sie die neue Rolle, um es erneut zu versuchen.",
     "failedToDeleteRole": "Die Rolle konnte nicht gelöscht werden",
-    "anErrorOccurred": "Es ist ein Fehler aufgetreten"
+    "anErrorOccurred": "Es ist ein Fehler aufgetreten",
+    "roleClonedWithoutParent": "Rolle „{{name}}“ geklont, sie erbt aber nicht von der übergeordneten Rolle des Originals. Es fehlen: {{permissions}}.",
+    "roleClonedWithoutParentNothingMissing": "Rolle „{{name}}“ geklont, sie erbt aber nicht von der übergeordneten Rolle des Originals. Sie hat alle Berechtigungen, die das Original jetzt hat."
   },
   "settingsSectionNav": {
     "settingsSection": "Abschnitt „Einstellungen“.",

@@ -6215,7 +6215,9 @@
     "failedToCloneRole": "Failed to clone role",
     "roleClonedButApplyingTheEditedPermissionsFailedEditTheNe": "Role cloned, but applying the edited permissions failed. Edit the new role to retry.",
     "failedToDeleteRole": "Failed to delete role",
-    "anErrorOccurred": "An error occurred"
+    "anErrorOccurred": "An error occurred",
+    "roleClonedWithoutParent": "Role \"{{name}}\" cloned, but it does not inherit from the parent of the original. It lacks: {{permissions}}.",
+    "roleClonedWithoutParentNothingMissing": "Role \"{{name}}\" cloned, but it does not inherit from the parent of the original. It has every permission the original has now."
   },
   "settingsSectionNav": {
     "settingsSection": "Settings section",

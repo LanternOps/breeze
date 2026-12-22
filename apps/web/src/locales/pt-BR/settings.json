@@ -6215,7 +6215,9 @@
     "failedToCloneRole": "Falha ao clonar função",
     "roleClonedButApplyingTheEditedPermissionsFailedEditTheNe": "Função clonada, mas falha na aplicação das permissões editadas. Edite a nova função para tentar novamente.",
     "failedToDeleteRole": "Falha ao excluir função",
-    "anErrorOccurred": "Ocorreu um erro"
+    "anErrorOccurred": "Ocorreu um erro",
+    "roleClonedWithoutParent": "Função \"{{name}}\" clonada, mas ela não herda da função pai da original. Faltam: {{permissions}}.",
+    "roleClonedWithoutParentNothingMissing": "Função \"{{name}}\" clonada, mas ela não herda da função pai da original. Ela tem todas as permissões que a original tem agora."
   },
   "settingsSectionNav": {
     "settingsSection": "Seção de configurações",

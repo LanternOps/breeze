@@ -14,6 +14,7 @@ import { navigateTo } from '@/lib/navigation';
 import { runAction, ActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import AccessDenied from '../shared/AccessDenied';
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 
 type ModalMode = 'closed' | 'create' | 'edit' | 'clone' | 'delete' | 'users';
 
@@ -35,7 +36,11 @@ export default function RolesPage() {
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [selectedRole, setSelectedRole] = useState<Role | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // What a clone lacks compared with its source; stays until it is dismissed.
+  const [cloneNotice, setCloneNotice] = useState<string | null>(null);
   const [roleUsers, setRoleUsers] = useState<RoleUser[]>([]);
+  const [roleUsersError, setRoleUsersError] = useState<LoadError | null>(null);
+  const roleUsersRequestSeq = useRef(0);
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [inheritedPermissions, setInheritedPermissions] = useState<EffectivePermission[]>([]);
 
@@ -92,19 +97,27 @@ export default function RolesPage() {
   }, []);
 
   const fetchRoleUsers = useCallback(async (roleId: string) => {
+    // Only the latest request may write: an answer for a role whose window was
+    // closed must not appear under another role's name.
+    const seq = ++roleUsersRequestSeq.current;
     try {
       setLoadingUsers(true);
       const response = await fetchWithAuth(`/roles/${roleId}/users`);
-      if (!response.ok) {
-        throw new Error(t('rolesPage.failedToFetchRoleUsers'));
+      const data = await response.json().catch(() => null);
+      if (seq !== roleUsersRequestSeq.current) return;
+      if (!response.ok || !Array.isArray(data?.data)) {
+        setRoleUsers([]);
+        setRoleUsersError(loadErrorFromStatus(response.ok ? 500 : response.status, data));
+        return;
       }
-      const data = await response.json();
-      setRoleUsers(data.data ?? []);
+      setRoleUsersError(null);
+      setRoleUsers(data.data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('rolesPage.anErrorOccurred'));
+      if (seq !== roleUsersRequestSeq.current) return;
       setRoleUsers([]);
+      setRoleUsersError(loadErrorFromThrown(err));
     } finally {
-      setLoadingUsers(false);
+      if (seq === roleUsersRequestSeq.current) setLoadingUsers(false);
     }
   }, []);
 
@@ -214,9 +227,12 @@ export default function RolesPage() {
 
   const handleCloseModal = () => {
     parentRequestSeq.current++;
+    roleUsersRequestSeq.current++;
     setModalMode('closed');
     setSelectedRole(null);
     setRoleUsers([]);
+    setRoleUsersError(null);
+    setLoadingUsers(false);
     setInheritedPermissions([]);
   };
 
@@ -280,11 +296,15 @@ export default function RolesPage() {
 
   const handleCloneSubmit = async (data: RoleFormData) => {
     if (!selectedRole) return;
+    setCloneNotice(null);
 
     setSubmitting(true);
     try {
       // Step 1: clone with the new name. Server returns the new role row.
-      const clonedRole = await runAction<Role>({
+      const clonedRole = await runAction<Role & {
+        parentRoleOmitted?: boolean;
+        missingPermissions?: Array<{ resource: string; action: string }>;
+      }>({
         request: () => fetchWithAuth(`/roles/${selectedRole.id}/clone`, {
           method: 'POST',
           body: JSON.stringify({ name: data.name, description: data.description })
@@ -303,7 +323,8 @@ export default function RolesPage() {
         originalPermSet.size !== newPermSet.size ||
         [...originalPermSet].some((p) => !newPermSet.has(p));
 
-      const parentRoleChanged = data.parentRoleId !== selectedRole.parentRoleId;
+      // The server copies the parent too, so it is only sent when it was changed.
+      const parentRoleChanged = (data.parentRoleId ?? null) !== (selectedRole.parentRoleId ?? null);
       // The server copies force_mfa from the source role, so only a changed
       // toggle needs the follow-up PATCH (#5317).
       const forceMfaChanged = data.forceMfa !== (selectedRole.forceMfa === true);
@@ -326,7 +347,7 @@ export default function RolesPage() {
             body: JSON.stringify({
               description: data.description,
               permissions: data.permissions,
-              parentRoleId: data.parentRoleId,
+              ...(parentRoleChanged ? { parentRoleId: data.parentRoleId } : {}),
               forceMfa: data.forceMfa
             })
           }),
@@ -335,7 +356,17 @@ export default function RolesPage() {
         });
       }
 
-      showToast({ message: t('rolesPage.roleCloned', { name: data.name }), type: 'success' });
+      if (clonedRole.parentRoleOmitted && !parentRoleChanged) {
+        const kept = new Set(data.permissions.map((p) => `${p.resource}:${p.action}`));
+        const missing = (clonedRole.missingPermissions ?? [])
+          .map((p) => `${p.resource}:${p.action}`)
+          .filter((key) => !kept.has(key));
+        setCloneNotice(missing.length > 0
+          ? t('rolesPage.roleClonedWithoutParent', { name: data.name, permissions: missing.join(', ') })
+          : t('rolesPage.roleClonedWithoutParentNothingMissing', { name: data.name }));
+      } else {
+        showToast({ message: t('rolesPage.roleCloned', { name: data.name }), type: 'success' });
+      }
       await fetchRoles();
       handleCloseModal();
     } catch (err) {
@@ -421,6 +452,23 @@ export default function RolesPage() {
         </div>
       )}
 
+      {cloneNotice && (
+        <div
+          role="status"
+          data-testid="role-clone-notice"
+          className="flex items-start justify-between gap-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm"
+        >
+          <span className="min-w-0 break-words">{cloneNotice}</span>
+          <button
+            type="button"
+            onClick={() => setCloneNotice(null)}
+            className="shrink-0 text-xs font-medium underline-offset-2 hover:underline"
+          >
+            {t('common:actions.close')}
+          </button>
+        </div>
+      )}
+
       <RoleManager
         roles={roles}
         availableParentRoles={getAvailableParentRoles()}
@@ -486,6 +534,8 @@ export default function RolesPage() {
         users={roleUsers}
         onClose={handleCloseModal}
         loading={loadingUsers}
+        error={roleUsersError}
+        onRetry={() => { if (selectedRole) void fetchRoleUsers(selectedRole.id); }}
       />
     </div>
   );

@@ -6215,7 +6215,9 @@
     "failedToCloneRole": "Rol kopyalanamadı",
     "roleClonedButApplyingTheEditedPermissionsFailedEditTheNe": "Rol kopyalandı, ancak düzenlenen izinlerin uygulanması başarısız oldu. Yeniden denemek için yeni rolü düzenleyin.",
     "failedToDeleteRole": "Rol silinemedi",
-    "anErrorOccurred": "Bir hata oluştu"
+    "anErrorOccurred": "Bir hata oluştu",
+    "roleClonedWithoutParent": "\"{{name}}\" rolü klonlandı, ancak özgün rolün üst rolünden devralmıyor. Eksik olanlar: {{permissions}}.",
+    "roleClonedWithoutParentNothingMissing": "\"{{name}}\" rolü klonlandı, ancak özgün rolün üst rolünden devralmıyor. Özgün rolün şu anda sahip olduğu tüm izinlere sahip."
   },
   "settingsSectionNav": {
     "settingsSection": "Ayarlar bölümü",

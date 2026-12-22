@@ -8,6 +8,7 @@ import { navigateTo } from '@/lib/navigation';
 import type { OwnerScope } from '@/hooks/useDefaultOwnerScope';
 import { useJwtClaims } from '@/lib/authScope';
 import { useFleetOrgOwner } from '@/hooks/useFleetOrgOwner';
+import { ErrorState, type LoadError } from '../shared/states';
 import RoleOwnerScopeField from './RoleOwnerScopeField';
 
 export type Permission = {
@@ -1094,6 +1095,9 @@ type RoleUsersModalProps = {
   users: { id: string; name: string; email: string; status: string }[];
   onClose: () => void;
   loading?: boolean;
+  /** The users could not be read: nothing is said about who has the role. */
+  error?: LoadError | null;
+  onRetry?: () => void;
 };
 
 export function RoleUsersModal({
@@ -1101,7 +1105,9 @@ export function RoleUsersModal({
   role,
   users,
   onClose,
-  loading = false
+  loading = false,
+  error = null,
+  onRetry
 }: RoleUsersModalProps) {
   if (!isOpen || !role) return null;
 
@@ -1111,8 +1117,10 @@ export function RoleUsersModal({
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-lg font-semibold">{i18n.t('settings:roleManager.usersWithRoleName', { role: role.name })}</h2>
-            <p className="text-sm text-muted-foreground">
-              {i18n.t('settings:roleManager.assignedUserCount', { count: users.length })}</p>
+            {!loading && !error && (
+              <p className="text-sm text-muted-foreground">
+                {i18n.t('settings:roleManager.assignedUserCount', { count: users.length })}</p>
+            )}
           </div>
           <button
             type="button"
@@ -1125,7 +1133,16 @@ export function RoleUsersModal({
           </button>
         </div>
 
-        {loading ? (
+        {error ? (
+          <ErrorState
+            size="sm"
+            title={i18n.t('settings:rolesPage.failedToFetchRoleUsers')}
+            message={error.message}
+            onRetry={error.retryable ? onRetry : undefined}
+            busy={loading}
+            testId="role-users-error"
+          />
+        ) : loading ? (
           <div className="flex items-center justify-center py-12">
             <div className="text-center">
               <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto" />
