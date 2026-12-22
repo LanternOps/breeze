@@ -70,9 +70,13 @@ describe('Fleet page stat strip follows the switcher', () => {
     setSwitcher(ORG_B);
 
     await waitFor(() => expect(h.fetchWithAuth.mock.calls.length).toBe(firstRound * 2));
-    // No stat request opts out of the switcher's organization: fetchWithAuth
-    // adds it to each (no skipOrgIdInjection / orgIdOverride).
-    for (const call of h.fetchWithAuth.mock.calls) expect(call[1]).toBeUndefined();
+    // No stat request leaves the switcher's organization out: fetchWithAuth adds
+    // it (no skipOrgIdInjection / orgIdOverride), and the policy reads name it.
+    h.fetchWithAuth.mock.calls.forEach(([path, options], i) => {
+      if (!String(path).startsWith('/configuration-policies')) return expect(options).toBeUndefined();
+      expect(options).toEqual({ skipOrgIdInjection: true });
+      expect(String(path)).toContain(`appliesToOrgId=${i < firstRound ? ORG_A : ORG_B}`);
+    });
   });
 
   it('waits for the switcher to resolve before loading the stat strip', async () => {

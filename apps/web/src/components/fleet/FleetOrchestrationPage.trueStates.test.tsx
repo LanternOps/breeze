@@ -1,16 +1,17 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import FleetOrchestrationPage from './FleetOrchestrationPage';
 import { fetchWithAuth } from '../../stores/auth';
 
 const setPageContext = vi.hoisted(() => vi.fn());
+const scope = vi.hoisted(() => ({ current: { scope: 'org', orgId: 'org-1' } as { scope: string; orgId?: string } }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   useAuthStore: (selector: (s: { user: { permissions: Array<{ resource: string; action: string }> } }) => unknown) =>
     selector({ user: { permissions: [{ resource: '*', action: '*' }] } }),
 }));
 vi.mock('@/hooks/useOrgScope', () => ({
-  getOrgScope: () => ({ scope: 'org', orgId: 'org-1' }),
+  getOrgScope: () => scope.current,
   useOrgScope: () => ({ ready: true, status: 'resolved', scope: 'org', orgId: 'org-1', org: null, error: null }),
   orgScopeKey: () => 'org:org-1',
 }));
@@ -52,7 +53,10 @@ async function show() {
 }
 
 describe('fleet figures', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    scope.current = { scope: 'org', orgId: 'org-1' };
+  });
 
   it.each([
     ['a refused read', async () => json({ error: 'x' }, 500)],
@@ -74,6 +78,27 @@ describe('fleet figures', () => {
       policies: '80', deployments: '52', patches: '6', alerts: '3', groups: '2', automations: '70', maintenance: '1', reports: '55',
     });
     expect(setPageContext.mock.calls[0]![0].data).toMatchObject({ policyCount: 80, activePolicies: 61, activeDeployments: 52 });
+  });
+
+  it('the policy figures count what the policies list shows for the organization in view', async () => {
+    vi.mocked(fetchWithAuth).mockImplementation(async (url) => serve(String(url)));
+    const policyReads = () => vi.mocked(fetchWithAuth).mock.calls
+      .filter(([url]) => String(url).startsWith('/configuration-policies'))
+      .map(([url, options]) => [Object.fromEntries(new URL(String(url), 'http://local').searchParams), options]);
+    await show();
+    expect(policyReads()).toEqual([
+      [{ limit: '1', appliesToOrgId: 'org-1' }, { skipOrgIdInjection: true }],
+      [{ status: 'active', limit: '1', appliesToOrgId: 'org-1' }, { skipOrgIdInjection: true }],
+    ]);
+
+    cleanup();
+    vi.mocked(fetchWithAuth).mockClear();
+    scope.current = { scope: 'all' };
+    await show();
+    expect(policyReads()).toEqual([
+      [{ limit: '1' }, { skipOrgIdInjection: true }],
+      [{ status: 'active', limit: '1' }, { skipOrgIdInjection: true }],
+    ]);
   });
 
   it('an alert summary without a total is "—", not 0', async () => {

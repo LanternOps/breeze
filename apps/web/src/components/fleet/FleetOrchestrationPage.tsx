@@ -53,10 +53,10 @@ const quickActions = [
 
 async function fetchFleetStats(): Promise<{ stats: FleetStats; failedEndpoints: string[] }> {
   const failedEndpoints: string[] = [];
-  /** The body of one read; null when it failed. */
-  const read = async (name: string, path: string): Promise<Record<string, unknown> | null> => {
+  /** The body of one read; null when it failed. `namesOrg`: the path says which organization, so none is added. */
+  const read = async (name: string, path: string, namesOrg = false): Promise<Record<string, unknown> | null> => {
     try {
-      const res = await fetchWithAuth(path);
+      const res = namesOrg ? await fetchWithAuth(path, { skipOrgIdInjection: true }) : await fetchWithAuth(path);
       if (res.ok) return await res.json();
     } catch {
       // Named below, like a refused read.
@@ -66,7 +66,11 @@ async function fetchFleetStats(): Promise<{ stats: FleetStats; failedEndpoints: 
   };
   // Maintenance windows are per-org (the endpoint 400s with no org); in fleet
   // view we skip that one call.
-  const fleetView = getOrgScope().scope === 'all';
+  const scope = getOrgScope();
+  const fleetView = scope.scope === 'all';
+  // As on the policies page: the partner-wide policies that apply to the
+  // organization in view, not all of them.
+  const appliesTo = scope.scope === 'org' ? `&appliesToOrgId=${encodeURIComponent(scope.orgId)}` : '';
 
   // The counts come from the total each list sends, so one row is enough:
   // the rows of a page are not the number of objects.
@@ -74,8 +78,8 @@ async function fetchFleetStats(): Promise<{ stats: FleetStats; failedEndpoints: 
     policies, activePolicies, policyCompliance, deployments, patchCompliance,
     alerts, automations, maintenance, groups, reports,
   ] = await Promise.all([
-    read('policies', '/configuration-policies?limit=1'),
-    read('activePolicies', '/configuration-policies?status=active&limit=1'),
+    read('policies', `/configuration-policies?limit=1${appliesTo}`, true),
+    read('activePolicies', `/configuration-policies?status=active&limit=1${appliesTo}`, true),
     read('policyCompliance', '/policies/compliance/stats'),
     read('deployments', '/deployments?counts=status&limit=1'),
     read('patchCompliance', '/patches/compliance'),
