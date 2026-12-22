@@ -131,6 +131,22 @@ describe('policy compliance site isolation (#4880)', () => {
     expect(none.body.nonCompliantDevices).toEqual([]);
   });
 
+  runDb('GET /policies/:id/compliance counts all results behind a page, within the caller sites', async () => {
+    const f = await seedFixture();
+    const path = `/api/v1/policies/${f.policyId}/compliance?limit=1`;
+
+    const unrestricted = await get(f.env, path);
+    expect(unrestricted.status).toBe(200);
+    expect(unrestricted.body.data).toHaveLength(1);
+    expect(unrestricted.body.pagination.total).toBe(2);
+    expect(unrestricted.body.overall).toEqual({ total: 2, compliant: 0, nonCompliant: 2, unknown: 0 });
+
+    await restrictUserToSites(f.env, [f.inSiteId]);
+    const restricted = await get(f.env, path);
+    expect(restricted.body.overall).toEqual({ total: 1, compliant: 0, nonCompliant: 1, unknown: 0 });
+    expect(restricted.body.data.map((r: any) => r.deviceId)).toEqual([f.inDeviceId]);
+  });
+
   runDb('GET /policies/compliance/stats narrows the compliance overview', async () => {
     const f = await seedFixture();
 

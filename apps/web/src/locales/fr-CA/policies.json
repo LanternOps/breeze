@@ -26,18 +26,16 @@
       "loadingComplianceStatus": "Statut de conformité au chargement...",
       "complianceStatus": "Statut de conformité",
       "perDeviceEvaluationOfThisPolicyS": "Évaluation par appareil des règles de conformité de cette politique (réévaluée automatiquement).",
-      "showingTheFirst": "Affichage du premier",
-      "of": "de",
-      "resultsTheSummaryBelowReflectsThisPage": "Résultats — Le résumé ci-dessous reflète uniquement cette page.",
       "total": "Total",
       "compliant": "Conformes",
       "nonCompliant": "Non conforme",
       "check": "Vérifié",
       "lastChecked": "Dernière vérification",
       "noComplianceResultsYetAssignThisPolicy": "Aucun résultat de conformité pour l’instant. Attribuer cette politique aux dispositifs et ajouter des règles de conformité ; Le statut apparaît après la prochaine évaluation.",
-      "summary": "Affichage du premier {{shown}} de {{total}} Résultats — Le résumé ci-dessous reflète uniquement cette page.",
+      "summary": "La liste affiche les {{shown}} premiers résultats sur {{total}}. Les chiffres portent sur tous les résultats.",
       "notCollectedProbeLimit": "Non collecté (limite de sondes)",
-      "notCollectedProbeLimitHint": "La liste des sondes de conformité de cette organisation est pleine : au moins une vérification ici n'est pas collectée. Elle n'est ni évaluée, ni signalée, ni corrigée tant que la liste n'a pas de place."
+      "notCollectedProbeLimitHint": "La liste des sondes de conformité de cette organisation est pleine : au moins une vérification ici n'est pas collectée. Elle n'est ni évaluée, ni signalée, ni corrigée tant que la liste n'a pas de place.",
+      "notAvailableForMspManagedPolicy": "Le statut de conformité n'est pas disponible ici pour une stratégie gérée par le MSP. Pour voir les résultats d'un appareil pour cette stratégie, ouvrez l'onglet Conformité de l'appareil."
     },
     "configPolicyDetailPage": {
       "archived": "Archivé",

@@ -26,18 +26,16 @@
       "loadingComplianceStatus": "Uyumluluk durumu yükleniyor...",
       "complianceStatus": "Uyumluluk Durumu",
       "perDeviceEvaluationOfThisPolicyS": "Bu politikanın uyumluluk kurallarına ilişkin cihaz başına değerlendirme (otomatik olarak yeniden değerlendirilir).",
-      "showingTheFirst": "İlki gösteriliyor",
-      "of": "arasında",
-      "resultsTheSummaryBelowReflectsThisPage": "sonuçlar — aşağıdaki özet yalnızca bu sayfayı yansıtmaktadır.",
       "total": "Toplam",
       "compliant": "Uyumlu",
       "nonCompliant": "Uyumlu değil",
       "check": "Kontrol et",
       "lastChecked": "Son Kontrol Edildi",
       "noComplianceResultsYetAssignThisPolicy": "Henüz uyumluluk sonucu yok. Bu politikayı cihazlara atayın ve uyumluluk kuralları ekleyin; durum bir sonraki değerlendirmeden sonra görünür.",
-      "summary": "{{total}} sonuçlarının ilk {{shown}}'si gösteriliyor — aşağıdaki özet yalnızca bu sayfayı yansıtmaktadır.",
+      "summary": "Liste, {{total}} sonuçtan ilk {{shown}} tanesini gösteriyor. Sayılar tüm sonuçları kapsar.",
       "notCollectedProbeLimit": "Toplanmadı (yoklama sınırı)",
-      "notCollectedProbeLimitHint": "Bu kuruluşun uyumluluk yoklama listesi dolu, bu nedenle buradaki en az bir denetim toplanmıyor. Listede yer açılana kadar değerlendirilmez, uyarı oluşturmaz ve düzeltilmez."
+      "notCollectedProbeLimitHint": "Bu kuruluşun uyumluluk yoklama listesi dolu, bu nedenle buradaki en az bir denetim toplanmıyor. Listede yer açılana kadar değerlendirilmez, uyarı oluşturmaz ve düzeltilmez.",
+      "notAvailableForMspManagedPolicy": "MSP tarafından yönetilen bir politika için uyumluluk durumu burada kullanılamıyor. Bir cihazın bu politikaya ait sonuçlarını görmek için cihazın Uyumluluk sekmesini açın."
     },
     "configPolicyDetailPage": {
       "archived": "Arşivlendi",

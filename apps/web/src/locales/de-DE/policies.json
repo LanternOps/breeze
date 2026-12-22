@@ -26,18 +26,16 @@
       "loadingComplianceStatus": "Konformitätsstatus wird geladen...",
       "complianceStatus": "Compliance-Status",
       "perDeviceEvaluationOfThisPolicyS": "Auswertung der Compliance-Regeln dieser Richtlinie pro Gerät (wird automatisch neu ausgewertet).",
-      "showingTheFirst": "Zeigt das Erste",
-      "of": "von",
-      "resultsTheSummaryBelowReflectsThisPage": "Ergebnisse – die folgende Zusammenfassung spiegelt nur diese Seite wider.",
       "total": "Insgesamt",
       "compliant": "Konform",
       "nonCompliant": "Nicht konform",
       "check": "Überprüfen",
       "lastChecked": "Zuletzt überprüft",
       "noComplianceResultsYetAssignThisPolicy": "Noch keine Compliance-Ergebnisse. Weisen Sie diese Richtlinie Geräten zu und fügen Sie Compliance-Regeln hinzu. Der Status erscheint nach der nächsten Auswertung.",
-      "summary": "Zeigt das Erste {{shown}} von {{total}} Ergebnisse – die folgende Zusammenfassung spiegelt nur diese Seite wider.",
+      "summary": "Die Liste zeigt die ersten {{shown}} von {{total}} Ergebnissen. Die Zahlen umfassen alle Ergebnisse.",
       "notCollectedProbeLimit": "Nicht erfasst (Abfragelimit)",
-      "notCollectedProbeLimitHint": "Die Compliance-Abfrageliste dieser Organisation ist voll, daher wird mindestens eine Prüfung hier nicht erfasst. Sie wird erst ausgewertet, gemeldet oder behoben, wenn die Liste wieder Platz hat."
+      "notCollectedProbeLimitHint": "Die Compliance-Abfrageliste dieser Organisation ist voll, daher wird mindestens eine Prüfung hier nicht erfasst. Sie wird erst ausgewertet, gemeldet oder behoben, wenn die Liste wieder Platz hat.",
+      "notAvailableForMspManagedPolicy": "Der Compliance-Status ist hier für eine vom MSP verwaltete Richtlinie nicht verfügbar. Die Ergebnisse eines Geräts für diese Richtlinie finden Sie auf der Registerkarte „Compliance“ des Geräts."
     },
     "configPolicyDetailPage": {
       "archived": "Archiviert",

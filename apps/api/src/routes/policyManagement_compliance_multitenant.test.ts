@@ -212,7 +212,7 @@ describe('policyManagement routes', () => {
         // count query
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({
-            where: vi.fn().mockResolvedValue([{ count: 3 }])
+            where: vi.fn().mockReturnValue({ groupBy: vi.fn().mockResolvedValue([{ status: 'compliant', count: 3 }]) })
           })
         } as any)
         // compliance rows
@@ -278,7 +278,7 @@ describe('policyManagement routes', () => {
             innerJoin: vi.fn().mockReturnValue({
               where: vi.fn((condition: unknown) => {
                 countWhere = condition;
-                return Promise.resolve([{ count: 0 }]);
+                return { groupBy: vi.fn().mockResolvedValue([]) };
               })
             })
           })
@@ -351,7 +351,7 @@ describe('policyManagement routes', () => {
             innerJoin: vi.fn().mockReturnValue({
               where: vi.fn((condition: unknown) => {
                 countWhere = condition;
-                return Promise.resolve([{ count: 0 }]);
+                return { groupBy: vi.fn().mockResolvedValue([]) };
               })
             })
           })
@@ -414,7 +414,7 @@ describe('policyManagement routes', () => {
     });
     const countQuery = () => ({
       from: vi.fn().mockReturnValue({
-        innerJoin: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([{ count: 1 }]) }),
+        innerJoin: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ groupBy: vi.fn().mockResolvedValue([{ status: 'compliant', count: 1 }]) }) }),
       }),
     } as any);
     const rowsQuery = (rows: unknown[]) => ({

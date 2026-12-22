@@ -26,18 +26,16 @@
       "loadingComplianceStatus": "Caricamento stato di conformità...",
       "complianceStatus": "Stato di conformità",
       "perDeviceEvaluationOfThisPolicyS": "Valutazione per dispositivo delle regole di conformità di questo criterio (rivalutata automaticamente).",
-      "showingTheFirst": "Visualizzazione dei primi",
-      "of": "di",
-      "resultsTheSummaryBelowReflectsThisPage": "risultati: il riepilogo sotto riflette solo questa pagina.",
       "total": "Totale",
       "compliant": "Conforme",
       "nonCompliant": "Non conforme",
       "check": "Controllo",
       "lastChecked": "Ultimo controllo",
       "noComplianceResultsYetAssignThisPolicy": "Non ci sono ancora risultati di conformità. Assegna questo criterio ai dispositivi e aggiungi regole di conformità; lo stato apparirà dopo la prossima valutazione.",
-      "summary": "Visualizzazione dei primi {{shown}} di {{total}} risultati: il riepilogo sotto riflette solo questa pagina.",
+      "summary": "L'elenco mostra i primi {{shown}} di {{total}} risultati. I numeri comprendono tutti i risultati.",
       "notCollectedProbeLimit": "Non raccolto (limite di rilevamenti)",
-      "notCollectedProbeLimitHint": "L'elenco dei rilevamenti di conformità di questa organizzazione è pieno, quindi almeno un controllo qui non viene raccolto. Non viene valutato, segnalato né corretto finché l'elenco non ha spazio."
+      "notCollectedProbeLimitHint": "L'elenco dei rilevamenti di conformità di questa organizzazione è pieno, quindi almeno un controllo qui non viene raccolto. Non viene valutato, segnalato né corretto finché l'elenco non ha spazio.",
+      "notAvailableForMspManagedPolicy": "Lo stato di conformità non è disponibile qui per un criterio gestito dall'MSP. Per vedere i risultati di un dispositivo per questo criterio, apra la scheda Conformità del dispositivo."
     },
     "configPolicyDetailPage": {
       "archived": "Archiviato",

@@ -111,7 +111,7 @@ describe('ComplianceStatusTab', () => {
     expect(screen.getAllByTestId('compliance-status-probe-limit')).toHaveLength(1);
   });
 
-  it('warns that the summary is page-scoped when results exceed the page', async () => {
+  it('says that the list is cut but the numbers cover every result', async () => {
     fetchWithAuthMock.mockResolvedValue(
       makeJsonResponse({
         data: [
@@ -125,14 +125,27 @@ describe('ComplianceStatusTab', () => {
             deviceHostname: 'DESKTOP-1',
           },
         ],
-        overall: { total: 1, compliant: 1, nonCompliant: 0, unknown: 0 },
+        overall: { total: 120, compliant: 90, nonCompliant: 30, unknown: 0 },
         pagination: { page: 1, limit: 50, total: 120 },
       })
     );
 
     render(<ComplianceStatusTab policyId="pol-1" />);
 
-    expect(await screen.findByTestId('compliance-status-partial')).toBeInTheDocument();
+    const note = await screen.findByTestId('compliance-status-partial');
+    expect(note).toHaveTextContent('The list shows the first 1 of 120 results. The numbers cover all of them.');
+    expect(screen.getByText('90')).toBeInTheDocument();
+  });
+
+  // The API has no compliance status for a policy without an organization.
+  it('says in words that a policy managed by the MSP has no status here, without asking the API', () => {
+    render(<ComplianceStatusTab policyId="pol-1" mspManaged />);
+
+    expect(screen.getByTestId('compliance-status-unavailable')).toHaveTextContent(
+      'Compliance status is not available here for a policy managed by the MSP.'
+    );
+    expect(screen.queryByTestId('compliance-status-error')).toBeNull();
+    expect(fetchWithAuthMock).not.toHaveBeenCalled();
   });
 
   it('links each row to its device record, naming it by id when no hostname is present', async () => {

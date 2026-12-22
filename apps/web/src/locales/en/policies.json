@@ -26,18 +26,16 @@
       "loadingComplianceStatus": "Loading compliance status...",
       "complianceStatus": "Compliance Status",
       "perDeviceEvaluationOfThisPolicyS": "Per-device evaluation of this policy's compliance rules (re-evaluated automatically).",
-      "showingTheFirst": "Showing the first",
-      "of": "of",
-      "resultsTheSummaryBelowReflectsThisPage": "results — the summary below reflects this page only.",
       "total": "Total",
       "compliant": "Compliant",
       "nonCompliant": "Non-compliant",
       "check": "Check",
       "lastChecked": "Last Checked",
       "noComplianceResultsYetAssignThisPolicy": "No compliance results yet. Assign this policy to devices and add compliance rules; status appears after the next evaluation.",
-      "summary": "Showing the first {{shown}} of {{total}} results — the summary below reflects this page only.",
+      "summary": "The list shows the first {{shown}} of {{total}} results. The numbers cover all of them.",
       "notCollectedProbeLimit": "Not collected (probe limit)",
-      "notCollectedProbeLimitHint": "This organization's compliance probe list is full, so at least one check here is not collected. It is not evaluated, alerted on or remediated until the list has room."
+      "notCollectedProbeLimitHint": "This organization's compliance probe list is full, so at least one check here is not collected. It is not evaluated, alerted on or remediated until the list has room.",
+      "notAvailableForMspManagedPolicy": "Compliance status is not available here for a policy managed by the MSP. To see a device's results for this policy, open the device's Compliance tab."
     },
     "configPolicyDetailPage": {
       "archived": "Archived",
