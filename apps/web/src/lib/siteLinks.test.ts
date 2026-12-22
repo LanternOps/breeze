@@ -36,7 +36,9 @@ describe('siteLinks', () => {
     expect(href?.startsWith(`/settings/sites/${siteId}#`)).toBe(true);
     const hash = hashOf(href);
     expect(tabFromHash(hash)).toBe('devices');
-    const query = toDeviceListQuery(parseListHash(hash, { hashPrefix: 'devices', knownTabs: SITE_RECORD_TABS }), { scope: 'org', orgId });
+    const state = parseListHash(hash, { hashPrefix: 'devices', knownTabs: SITE_RECORD_TABS });
+    expect(state.cls).toBe('agent');
+    const query = toDeviceListQuery({ ...state, pageSize: state.pageSize ?? 50, cls: state.cls ?? undefined }, { scope: 'org', orgId });
     expect(query).toMatchObject({
       scope: { orgIds: [orgId] },
       class: 'agent',
