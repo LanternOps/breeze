@@ -226,6 +226,7 @@ export default function LinkSubscriptionPicker({
           <select
             value={contractId}
             onChange={(e) => void onContract(e.target.value)}
+            disabled={busy}
             data-testid="pax8-link-contract"
             className="h-9 w-full rounded-md border bg-background px-2 text-sm"
           >
@@ -247,6 +248,7 @@ export default function LinkSubscriptionPicker({
             <select
               value={lineId}
               onChange={(e) => setLineId(e.target.value)}
+              disabled={busy}
               data-testid="pax8-link-line"
               className="h-9 w-full rounded-md border bg-background px-2 text-sm"
             >

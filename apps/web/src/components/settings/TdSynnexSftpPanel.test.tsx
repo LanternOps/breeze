@@ -102,6 +102,19 @@ describe('TdSynnexSftpPanel', () => {
     expect(derived.querySelectorAll('input, select, textarea')).toHaveLength(0);
   });
 
+  it('does not send back a field that another administrator changed while the form was open', async () => {
+    render(<TdSynnexSftpPanel />);
+    await screen.findByTestId('td-synnex-sftp-panel');
+    statusResponse = jsonResponse({ data: { ...statusPayload.data, enabled: false, accountNumber: '999999' } });
+    fireEvent.click(screen.getByTestId('td-synnex-sftp-test'));
+    await waitFor(() => expect(fetchWithAuth.mock.calls.filter(([url]) => String(url).endsWith('/status'))).toHaveLength(2));
+    fireEvent.change(screen.getByTestId('td-synnex-sftp-password'), { target: { value: 'new-password' } });
+    fireEvent.click(screen.getByRole('button', { name: /^save/i }));
+    await waitFor(() => expect(fetchWithAuth.mock.calls.some(([url]) => String(url).endsWith('/config'))).toBe(true));
+    const [, init] = fetchWithAuth.mock.calls.find(([url]) => String(url).endsWith('/config'))!;
+    expect(JSON.parse(init.body)).toEqual({ region: 'US', password: 'new-password' });
+  });
+
   it('keeps the password input empty when a secret is stored (never echoes the mask)', async () => {
     render(<TdSynnexSftpPanel />);
     await screen.findByTestId('td-synnex-sftp-panel');

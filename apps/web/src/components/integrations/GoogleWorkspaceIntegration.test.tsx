@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import GoogleWorkspaceIntegration from "./GoogleWorkspaceIntegration";
 import { GOOGLE_DWD_SCOPES_CSV } from "@breeze/shared";
 import { fetchWithAuth } from "../../stores/auth";
+import { useOrgStore } from "../../stores/orgStore";
 
 vi.mock("../../stores/auth", () => ({
   fetchWithAuth: vi.fn(),
@@ -149,5 +150,19 @@ describe("GoogleWorkspaceIntegration", () => {
     expect(rendered.split(",")).toContain("openid");
     expect(rendered).toContain("https://www.googleapis.com/auth/userinfo.email");
     expect(rendered).not.toContain("gmail.modify");
+  });
+
+  it("acts on the organization it was read for, and drops it as soon as another one is chosen", async () => {
+    useOrgStore.setState({ currentOrgId: "org-a" });
+    fetchWithAuthMock.mockImplementation(async (_url, init) =>
+      (init as { orgIdOverride?: string } | undefined)?.orgIdOverride === "org-a"
+        ? makeResponse(CONNECTED)
+        : new Promise<Response>(() => {}));
+    render(<GoogleWorkspaceIntegration />);
+    await screen.findByDisplayValue("acme.test");
+    act(() => useOrgStore.setState({ currentOrgId: "org-b" }));
+    expect(screen.queryByDisplayValue("acme.test")).toBeNull();
+    expect(fetchWithAuthMock.mock.calls.at(-1)![1]).toMatchObject({ orgIdOverride: "org-b" });
+    act(() => useOrgStore.setState({ currentOrgId: null }));
   });
 });

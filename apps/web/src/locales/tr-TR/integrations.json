@@ -630,7 +630,8 @@
     "remapConfirm": {
       "title": "{{customer}} için kuruluş değiştirilsin mi?",
       "message": "{{customer}}, {{from}} kuruluşundan {{to}} hedefine geçer. Breeze saklanan cihazlarını ({{devices}}) ve yedekleme geçmişlerini şimdi siler. Sonraki eşitleme cihazları yeni kuruluş altında geri getirir, önceki geçmişi getirmez. Sağlayıcıdaki yedeklere dokunulmaz.",
-      "confirm": "Değiştir ve sil"
+      "confirm": "Değiştir ve sil",
+      "unmapMessage": "{{customer}} artık {{from}} kuruluşuna ait olmaz. Breeze saklanan cihazlarını ({{devices}}) ve yedekleme geçmişlerini şimdi siler. {{customer}} için yeniden bir kuruluş seçene kadar cihazlar geri gelmez; önceki geçmiş geri getirilmez. Sağlayıcıdaki yedeklere dokunulmaz."
     }
   },
   "linkSubscriptionPicker": {

@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import SsoProviderList, { type SsoProvider } from './SsoProviderList';
 import SsoProviderForm, { type SsoProviderFormValues, type ProviderPreset, type Role } from './SsoProviderForm';
 import SsoCallbackAddressPanel from './SsoCallbackAddressPanel';
@@ -203,7 +203,12 @@ export default function SsoProvidersPage() {
     fetchRoles();
   }, [fetchProviders, fetchPresets, fetchRoles, orgScope.scope, orgScope.orgId]);
 
+  // Counts what the user opened. The details of an Edit arrive later, and must
+  // not change the target of a form that was opened since.
+  const openSeq = useRef(0);
+
   const handleAdd = () => {
+    openSeq.current++;
     setEditLoadError(null);
     setSelectedProvider(null);
     setSelectedProviderDetails(null);
@@ -211,7 +216,9 @@ export default function SsoProvidersPage() {
   };
 
   const handleEdit = async (provider: SsoProvider) => {
+    const seq = ++openSeq.current;
     const result = await fetchProviderDetails(provider.id);
+    if (seq !== openSeq.current) return;
     if (!('details' in result)) {
       // No form over settings that were not read: its defaults would be saved
       // over the stored ones.
@@ -225,6 +232,7 @@ export default function SsoProvidersPage() {
   };
 
   const handleTest = async (provider: SsoProvider) => {
+    openSeq.current++;
     setSelectedProvider(provider);
     setTestResult(null);
     setTestingConnection(true);
@@ -342,11 +350,13 @@ export default function SsoProvidersPage() {
   };
 
   const handleDelete = (provider: SsoProvider) => {
+    openSeq.current++;
     setSelectedProvider(provider);
     setModalMode('delete');
   };
 
   const handleCloseModal = () => {
+    openSeq.current++;
     setModalMode('closed');
     setSelectedProvider(null);
     setSelectedProviderDetails(null);
@@ -653,6 +663,7 @@ export default function SsoProvidersPage() {
               />
             )}
             <SsoProviderForm
+              key={selectedProvider?.id ?? 'new'}
               onSubmit={handleSubmit}
               onCancel={handleCloseModal}
               onTestConnection={modalMode === 'edit' ? handleTestFromForm : undefined}

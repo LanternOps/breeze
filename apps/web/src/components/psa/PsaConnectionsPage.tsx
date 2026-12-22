@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import PsaConnectionList, { type PsaConnection } from './PsaConnectionList';
 import { ErrorState } from '../shared/states/ErrorState';
 import { StateRegion } from '../shared/states/StateRegion';
@@ -197,14 +197,22 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
     fetchTickets();
   }, [fetchConnections, fetchTickets]);
 
+  // Counts what the user opened. The details of an Edit arrive later, and must
+  // not change the target of a form that was opened since.
+  const openSeq = useRef(0);
+
   const handleAdd = () => {
+    openSeq.current++;
+    setEditLoadError(null);
     setSelectedConnection(null);
     setSelectedConnectionDetails(null);
     setModalMode('add');
   };
 
   const handleEdit = async (connection: PsaConnection) => {
+    const seq = ++openSeq.current;
     const result = await fetchConnectionDetails(connection.id);
+    if (seq !== openSeq.current) return;
     if (!('details' in result)) {
       // No form over values that were not read: its empty fields would be saved
       // as another provider's connection over the stored one.
@@ -236,16 +244,19 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
   };
 
   const handleDelete = (connection: PsaConnection) => {
+    openSeq.current++;
     setSelectedConnection(connection);
     setModalMode('delete');
   };
 
   const handleImportCompanies = (connection: PsaConnection) => {
+    openSeq.current++;
     setSelectedConnection(connection);
     setModalMode('import');
   };
 
   const handleCloseModal = () => {
+    openSeq.current++;
     setModalMode('closed');
     setSelectedConnection(null);
     setSelectedConnectionDetails(null);
@@ -477,6 +488,7 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
             </p>
           </div>
           <PsaConnectionForm
+            key={selectedConnection?.id ?? 'new'}
             onSubmit={handleSubmit}
             onCancel={handleCloseModal}
             showOwnerScope={showOwnerScope}

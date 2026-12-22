@@ -630,7 +630,8 @@
     "remapConfirm": {
       "title": "Organisation von {{customer}} ändern?",
       "message": "{{customer}} wechselt von {{from}} zu {{to}}. Breeze löscht jetzt die gespeicherten Geräte ({{devices}}) und deren Backup-Verlauf. Die nächste Synchronisierung bringt die Geräte unter der neuen Organisation zurück, den früheren Verlauf jedoch nicht. Die Backups beim Anbieter bleiben unberührt.",
-      "confirm": "Ändern und löschen"
+      "confirm": "Ändern und löschen",
+      "unmapMessage": "{{customer}} gehört dann nicht mehr zu {{from}}. Breeze löscht jetzt die gespeicherten Geräte ({{devices}}) und deren Backup-Verlauf. Die Geräte bleiben weg, bis Sie für {{customer}} wieder eine Organisation auswählen; der frühere Verlauf kommt nicht zurück. Die Backups beim Anbieter bleiben unberührt."
     }
   },
   "linkSubscriptionPicker": {

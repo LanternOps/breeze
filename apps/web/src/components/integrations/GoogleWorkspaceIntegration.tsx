@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { GOOGLE_DWD_SCOPES_CSV } from "@breeze/shared";
 import { fetchWithAuth } from "../../stores/auth";
+import { useOrgStore } from "../../stores/orgStore";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
@@ -36,15 +37,18 @@ type SaveState = {
 
 export default function GoogleWorkspaceIntegration() {
   const { t } = useTranslation("integrations");
+  const currentOrgId = useOrgStore((state) => state.currentOrgId);
   return (
-    <StateRegion label={t("googleWorkspaceIntegration.googleWorkspace")}>
-      <GoogleWorkspaceCard />
+    <StateRegion key={currentOrgId ?? "none"} label={t("googleWorkspaceIntegration.googleWorkspace")}>
+      <GoogleWorkspaceCard orgId={currentOrgId} />
     </StateRegion>
   );
 }
 
-function GoogleWorkspaceCard() {
+/** `orgId`: the organization the card was mounted for; every request names it. */
+function GoogleWorkspaceCard({ orgId }: { orgId: string | null }) {
   const { t } = useTranslation("integrations");
+  const orgScope = useMemo(() => (orgId ? { orgIdOverride: orgId } : {}), [orgId]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notEnabled, setNotEnabled] = useState(false);
@@ -68,7 +72,7 @@ function GoogleWorkspaceCard() {
 
   const fetchConnection = useCallback(async () => {
     try {
-      const res = await fetchWithAuth("/google/connection");
+      const res = await fetchWithAuth("/google/connection", orgScope);
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
         const errorText = String((json as Record<string, unknown>).error ?? "");
@@ -97,7 +101,7 @@ function GoogleWorkspaceCard() {
         `Failed to load connection: ${err instanceof Error ? err.message : "Network error"}`,
       );
     }
-  }, []);
+  }, [orgScope]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -113,6 +117,7 @@ function GoogleWorkspaceCard() {
     setSaveState({ status: "saving" });
     try {
       const res = await fetchWithAuth("/google/connection", {
+        ...orgScope,
         method: "POST",
         body: JSON.stringify({
           customerDomain: customerDomain.trim(),
@@ -151,6 +156,7 @@ function GoogleWorkspaceCard() {
     setSaveState({ status: "saving" });
     try {
       const res = await fetchWithAuth("/google/connection", {
+        ...orgScope,
         method: "DELETE",
       });
       if (!res.ok) {

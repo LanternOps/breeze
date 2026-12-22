@@ -630,7 +630,8 @@
     "remapConfirm": {
       "title": "Changer l’organisation de {{customer}}?",
       "message": "{{customer}} passe de {{from}} à {{to}}. Breeze supprime maintenant ses appareils enregistrés ({{devices}}) et leur historique de sauvegarde. La prochaine synchronisation ramène les appareils sous la nouvelle organisation, mais pas l’historique antérieur. Les sauvegardes chez le fournisseur ne sont pas touchées.",
-      "confirm": "Changer et supprimer"
+      "confirm": "Changer et supprimer",
+      "unmapMessage": "{{customer}} n’appartiendra plus à {{from}}. Breeze supprime maintenant ses appareils enregistrés ({{devices}}) et leur historique de sauvegarde. Les appareils ne reviennent pas tant que vous n’avez pas choisi de nouveau une organisation pour {{customer}}; l’historique antérieur ne revient pas. Les sauvegardes chez le fournisseur ne sont pas touchées."
     }
   },
   "linkSubscriptionPicker": {

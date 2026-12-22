@@ -68,6 +68,14 @@ describe("BackupProviderCustomerMapping", () => {
     expect(JSON.parse((fetchMock.mock.calls.at(-1)![1] as RequestInit).body as string)).toEqual({ orgId: "org-2" });
   });
 
+  it("says the devices stay away when the account becomes unmapped", async () => {
+    render(<BackupProviderCustomerMapping connectionId="conn-1" customers={[customer({ orgId: "org-1", mappingSource: "manual", deviceCount: 12 })]} onChanged={onChanged} />);
+    fireEvent.change(screen.getByTestId("backup-mapping-select-cust-1"), { target: { value: "__unmapped__" } });
+    const dialog = await screen.findByRole("dialog");
+    for (const text of ["12", "history", "until you choose an organization"]) expect(dialog).toHaveTextContent(text);
+    expect(dialog).not.toHaveTextContent("The next sync brings");
+  });
+
   it("does nothing when the inert placeholder is re-selected", async () => {
     render(<BackupProviderCustomerMapping connectionId="conn-1" customers={[customer()]} onChanged={onChanged} />);
     fireEvent.change(screen.getByTestId("backup-mapping-select-cust-1"), { target: { value: "" } });

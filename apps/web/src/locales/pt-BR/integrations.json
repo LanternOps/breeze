@@ -630,7 +630,8 @@
     "remapConfirm": {
       "title": "Alterar a organização de {{customer}}?",
       "message": "{{customer}} passa de {{from}} para {{to}}. O Breeze exclui agora os dispositivos armazenados ({{devices}}) e o histórico de backup deles. A próxima sincronização traz os dispositivos de volta na nova organização, mas não o histórico anterior. Os backups no provedor não são afetados.",
-      "confirm": "Alterar e excluir"
+      "confirm": "Alterar e excluir",
+      "unmapMessage": "{{customer}} deixará de pertencer a {{from}}. O Breeze exclui agora os dispositivos armazenados ({{devices}}) e o histórico de backup deles. Os dispositivos não voltam até você escolher novamente uma organização para {{customer}}; o histórico anterior não é recuperado. Os backups no provedor não são afetados."
     }
   },
   "linkSubscriptionPicker": {

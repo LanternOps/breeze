@@ -111,6 +111,12 @@ function TdSynnexSftpPanel() {
   const { t } = useTranslation('settings');
   const [status, setStatus] = useState<SftpStatus | null>(null);
   const [config, setConfig] = useState<ConfigForm>(EMPTY_CONFIG);
+  // The values the form was filled with. `status` may be refreshed since.
+  const [filled, setFilled] = useState<ConfigForm>(EMPTY_CONFIG);
+  const fillForm = useCallback((from: SftpStatus) => {
+    setConfig(configFromStatus(from));
+    setFilled(configFromStatus(from));
+  }, []);
   const [loading, setLoading] = useState(true);
   // Set while the stored settings were not read: no form then, only Retry.
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -141,7 +147,7 @@ function TdSynnexSftpPanel() {
       const body = (await res.json()) as { data?: SftpStatus } | null;
       if (!body?.data) throw new Error('');
       setStatus(body.data);
-      if (!quiet) setConfig(configFromStatus(body.data));
+      if (!quiet) fillForm(body.data);
       setLoadError(null);
     } catch (err) {
       console.error('[td-synnex-sftp] status load failed', err);
@@ -201,7 +207,6 @@ function TdSynnexSftpPanel() {
     setSaving(true);
     try {
       const password = config.password.trim();
-      const read = configFromStatus(status);
       const result = await runAction<{ data: SftpStatus }>({
         request: () => fetchWithAuth('/catalog/distributors/td-synnex-sftp/config', {
           method: 'PUT',
@@ -210,8 +215,8 @@ function TdSynnexSftpPanel() {
             region: config.region,
             // Only what differs from what was read. An emptied account number
             // is sent as null, which is how the user removes it.
-            ...(config.enabled !== read.enabled ? { enabled: config.enabled } : {}),
-            ...(config.accountNumber !== read.accountNumber
+            ...(config.enabled !== filled.enabled ? { enabled: config.enabled } : {}),
+            ...(config.accountNumber !== filled.accountNumber
               ? { accountNumber: config.accountNumber.trim() || null }
               : {}),
             // Omit entirely when blank (or when it somehow still holds the mask)
@@ -224,13 +229,13 @@ function TdSynnexSftpPanel() {
         onUnauthorized: UNAUTHORIZED,
       });
       setStatus(result.data);
-      setConfig(configFromStatus(result.data));
+      fillForm(result.data);
     } catch (err) {
       handleActionError(err, 'TD SYNNEX price file settings failed to save.');
     } finally {
       setSaving(false);
     }
-  }, [config, status]);
+  }, [config, filled, fillForm]);
 
   const testConnection = useCallback(async () => {
     setTesting(true);

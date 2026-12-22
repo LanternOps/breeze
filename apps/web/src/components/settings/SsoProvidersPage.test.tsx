@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
 const { showToastMock, orgScopeRef, authUserRef } = vi.hoisted(() => ({
@@ -1096,5 +1096,34 @@ describe('SsoProvidersPage: a provider whose settings were not read', () => {
     fireEvent.click(screen.getByTestId('sso-details-load-error-retry'));
     expect(await screen.findByDisplayValue('client-1')).toBeInTheDocument();
     expect(screen.queryByTestId('sso-details-load-error')).toBeNull();
+  });
+
+  it('a late answer for another provider leaves the open form and its target alone', async () => {
+    fetchWithAuth.mockReset();
+    orgScopeRef.current = ORG_SCOPE;
+    authUserRef.current = {};
+    getJwtClaims.mockReturnValue({ scope: 'partner', partnerId: 'p-1', orgId: null });
+    let answerFirst = (_: unknown) => {};
+    const details = (name: string) => jsonRes({ data: { name, issuer: `https://${name}.example.com`, clientId: `client-${name}`, hasClientSecret: true } });
+    fetchWithAuth.mockImplementation((url: string) => {
+      if (url === '/sso/providers') {
+        return Promise.resolve(jsonRes({ data: [
+          { ...PARTNER_PROVIDER, id: 'pp-1', name: 'First' }, { ...PARTNER_PROVIDER, id: 'pp-2', name: 'Second' },
+        ] }));
+      }
+      if (url === '/sso/providers/pp-1') return new Promise((resolve) => { answerFirst = resolve; });
+      if (url === '/sso/providers/pp-2') return Promise.resolve(details('second'));
+      return Promise.resolve(jsonRes({ data: [] }));
+    });
+    render(<SsoProvidersPage />);
+    const edit = await screen.findAllByRole('button', { name: 'Edit' });
+    fireEvent.click(edit[0]!);
+    fireEvent.click(edit[1]!);
+    await screen.findByDisplayValue('client-second');
+    await act(async () => { answerFirst(details('first')); });
+    expect(screen.getByDisplayValue('client-second')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    const patched = () => fetchWithAuth.mock.calls.filter(([, init]) => init?.method === 'PATCH').map(([url]) => url);
+    await waitFor(() => expect(patched()).toEqual(['/sso/providers/pp-2']));
   });
 });

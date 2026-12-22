@@ -247,12 +247,20 @@ export default function BackupProviderCustomerMapping({
             void handleMap(remap.row.id, remap.value);
           }}
           title={t("backupProviders.remapConfirm.title", { customer: remap.row.vendorCustomerName })}
-          message={t("backupProviders.remapConfirm.message", {
-            customer: remap.row.vendorCustomerName,
-            from: orgName(remap.row.orgId ?? ""),
-            to: remap.value === UNMAPPED ? t("backupProviders.keepUnmapped") : orgName(remap.value),
-            devices: remap.row.deviceCount,
-          })}
+          message={
+            remap.value === UNMAPPED
+              ? t("backupProviders.remapConfirm.unmapMessage", {
+                  customer: remap.row.vendorCustomerName,
+                  from: orgName(remap.row.orgId ?? ""),
+                  devices: remap.row.deviceCount,
+                })
+              : t("backupProviders.remapConfirm.message", {
+                  customer: remap.row.vendorCustomerName,
+                  from: orgName(remap.row.orgId ?? ""),
+                  to: orgName(remap.value),
+                  devices: remap.row.deviceCount,
+                })
+          }
           confirmLabel={t("backupProviders.remapConfirm.confirm")}
           confirmTestId="backup-remap-confirm"
         />

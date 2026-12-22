@@ -163,47 +163,58 @@ export default function RolesPage() {
     fetchRoles();
   }, [fetchRoles]);
 
+  // Counts what the user opened, so that a late Edit or Clone cannot replace it.
+  const openSeq = useRef(0);
+
   const handleCreateRole = () => {
+    openSeq.current++;
     setSelectedRole(null);
     setModalMode('create');
   };
 
   const handleEditRole = async (role: Role) => {
     // Fetch full role with permissions
+    const seq = ++openSeq.current;
     const fullRole = await fetchRoleWithPermissions(role.id);
-    if (fullRole) {
+    if (seq === openSeq.current && fullRole) {
       setSelectedRole(fullRole);
       // Fetch inherited permissions if role has a parent
       if (fullRole.parentRoleId) await loadInherited(fullRole.id, 'stored');
       else clearInherited();
+      if (seq !== openSeq.current) return;
       setModalMode('edit');
     }
   };
 
   const handleCloneRole = async (role: Role) => {
     // Fetch full role with permissions
+    const seq = ++openSeq.current;
     const fullRole = await fetchRoleWithPermissions(role.id);
-    if (fullRole) {
+    if (seq === openSeq.current && fullRole) {
       setSelectedRole(fullRole);
       // Fetch inherited permissions if role has a parent
       if (fullRole.parentRoleId) await loadInherited(fullRole.id, 'stored');
       else clearInherited();
+      if (seq !== openSeq.current) return;
       setModalMode('clone');
     }
   };
 
   const handleDeleteRole = (role: Role) => {
+    openSeq.current++;
     setSelectedRole(role);
     setModalMode('delete');
   };
 
   const handleViewUsers = async (role: Role) => {
+    openSeq.current++;
     setSelectedRole(role);
     setModalMode('users');
     await fetchRoleUsers(role.id);
   };
 
   const handleCloseModal = () => {
+    openSeq.current++;
     clearInherited();
     setModalMode('closed');
     setSelectedRole(null);

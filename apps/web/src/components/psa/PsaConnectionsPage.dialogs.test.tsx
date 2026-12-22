@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PsaConnectionsPage from './PsaConnectionsPage';
@@ -171,5 +171,30 @@ describe('Edit when the details cannot be read', () => {
     await user.click(screen.getByTestId('psa-edit-load-error-retry'));
     expect(await screen.findByDisplayValue('https://acme.atlassian.net')).toBeInTheDocument();
     expect(requests.some((r) => r.method === 'PATCH')).toBe(false);
+  });
+
+  it('a late answer for another connection leaves the open form and its target alone', async () => {
+    const user = userEvent.setup();
+    const base = fetchMock.getMockImplementation()!;
+    let answerFirst = (_: Response) => {};
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (init?.method === 'PATCH') { requests.push({ url, method: 'PATCH' }); return jsonResponse({ success: true }); }
+      if (url === '/psa/connections') return jsonResponse({ data: [CONNECTION, { ...CONNECTION, id: 'c2', name: 'Second' }] });
+      if (url === '/psa/connections/c1') return new Promise<Response>((resolve) => { answerFirst = resolve; });
+      if (url === '/psa/connections/c2') {
+        return jsonResponse({ data: { ...DETAILS, id: 'c2', name: 'Second', credentials: { baseUrl: 'https://second.example.test', username: 'b' } } });
+      }
+      return base(input, init);
+    });
+    render(<PsaConnectionsPage />);
+    const edit = await screen.findAllByRole('button', { name: /^edit$/i });
+    await user.click(edit[0]!);
+    await user.click(edit[1]!);
+    await screen.findByDisplayValue('https://second.example.test');
+    await act(async () => { answerFirst(jsonResponse({ data: DETAILS })); });
+    expect(screen.getByDisplayValue('https://second.example.test')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(requests.filter((r) => r.method === 'PATCH').map((r) => r.url)).toEqual(['/psa/connections/c2']));
   });
 });

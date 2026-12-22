@@ -609,7 +609,8 @@
     "remapConfirm": {
       "title": "Change the organization of {{customer}}?",
       "message": "{{customer}} moves from {{from}} to {{to}}. Breeze deletes its stored devices ({{devices}}) and their backup history now. The next sync brings the devices back under the new organization, but not the earlier history. The backups at the provider are not touched.",
-      "confirm": "Change and delete"
+      "confirm": "Change and delete",
+      "unmapMessage": "{{customer}} will no longer belong to {{from}}. Breeze deletes its stored devices ({{devices}}) and their backup history now. The devices stay away until you choose an organization for {{customer}} again; the earlier history does not come back. The backups at the provider are not touched."
     }
   },
   "linkSubscriptionPicker": {

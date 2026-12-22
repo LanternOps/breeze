@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { i18n } from '@/lib/i18n';
 import {
@@ -136,8 +136,9 @@ function getTabFromHash(): TabKey | null {
   return key in TAB_BY_KEY ? (key as TabKey) : null;
 }
 
+const NO_CARDS: ReadonlySet<string> = new Set();
+
 type SaveState = {
-  hasUnsavedChanges: boolean;
   // null until a real save happens this session — never fabricate a timestamp.
   lastSavedAt: string | null;
 };
@@ -276,8 +277,10 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
     return () => window.removeEventListener('hashchange', applyHash);
   }, []);
 
+  // The cards of the open tab that hold unsaved edits, by name.
+  const [dirtyCards, setDirtyCards] = useState<ReadonlySet<string>>(NO_CARDS);
+  const hasUnsavedChanges = dirtyCards.size > 0;
   const [saveState, setSaveState] = useState<SaveState>({
-    hasUnsavedChanges: false,
     lastSavedAt: null
   });
 
@@ -287,12 +290,12 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
   // fires from the mounted editor, and we clear it here on a confirmed switch.)
   const switchTab = (tab: TabKey) => {
     if (tab === activeTab) return;
-    if (saveState.hasUnsavedChanges) {
+    if (hasUnsavedChanges) {
       const proceed = window.confirm(
         t('orgSettingsPage.confirmDiscard')
       );
       if (!proceed) return;
-      setSaveState(prev => ({ ...prev, hasUnsavedChanges: false }));
+      setDirtyCards(NO_CARDS);
     }
     setActiveTab(tab);
     if (window.location.hash !== `#${tab}`) window.location.hash = tab;
@@ -300,11 +303,11 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
 
   // Warn before a full navigation away discards unsaved edits.
   useEffect(() => {
-    if (!saveState.hasUnsavedChanges) return;
+    if (!hasUnsavedChanges) return;
     const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [saveState.hasUnsavedChanges]);
+  }, [hasUnsavedChanges]);
   const [orgDetails, setOrgDetails] = useState<OrgDetails | null>(null);
   usePageItemName(orgDetails?.name);
   const [locked, setLocked] = useState<string[]>([]);
@@ -470,6 +473,16 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
     fetchOrgDetails();
   }, [fetchOrgDetails]);
 
+  const markSaved = useCallback((card: string) => {
+    setDirtyCards(prev => {
+      const next = new Set(prev);
+      next.delete(card);
+      return next;
+    });
+    setSaveState({ lastSavedAt: formatTime(new Date()) });
+  }, []);
+
+  const saveQueue = useRef<Promise<unknown>>(Promise.resolve());
   const handleSaveSettings = useCallback(async (section: string, data: Record<string, unknown>) => {
     if (!effectiveOrgId) return false;
     if (isArchived) {
@@ -478,31 +491,37 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
     }
 
     try {
-      const currentSettings = orgDetails?.settings || {};
-      const updatedSettings = {
-        ...currentSettings,
-        [section]: data
+      // The org PATCH replaces `settings` wholesale, and cards also store parts
+      // of it through routes of their own. So each save reads the stored blob
+      // first and changes one section of it, one save after the other.
+      const save = async () => {
+        const stored = await fetchWithAuth(`/orgs/organizations/${effectiveOrgId}`);
+        if (stored.status === 401) {
+          void navigateTo('/login', { replace: true });
+          return false;
+        }
+        const current = stored.ok ? ((await stored.json().catch(() => null)) as OrgDetails | null) : null;
+        if (!current) throw new Error(t('orgSettingsPage.errors.saveSettings'));
+        await runAction({
+          request: () =>
+            fetchWithAuth(`/orgs/organizations/${effectiveOrgId}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ settings: { ...current.settings, [section]: data } })
+            }),
+          successMessage: section === 'branding' ? undefined : t('orgSettingsPage.toasts.settingsSaved'),
+          errorFallback: t('orgSettingsPage.errors.saveSettings'),
+          onUnauthorized: () => void navigateTo('/login', { replace: true })
+        });
+        return true;
       };
+      const saving = saveQueue.current.then(save);
+      saveQueue.current = saving.catch(() => undefined);
+      if (!(await saving)) return false;
 
-      await runAction({
-        request: () =>
-          fetchWithAuth(`/orgs/organizations/${effectiveOrgId}`, {
-            method: 'PATCH',
-            body: JSON.stringify({ settings: updatedSettings })
-          }),
-        successMessage: section === 'branding' ? undefined : t('orgSettingsPage.toasts.settingsSaved'),
-        errorFallback: t('orgSettingsPage.errors.saveSettings'),
-        onUnauthorized: () => void navigateTo('/login', { replace: true })
-      });
-
-      // The page's copy holds this write even if the refresh below fails: the
-      // next section save re-posts the whole blob and would undo it otherwise.
+      // Show this write even if the refresh below fails.
       setOrgDetails(prev => (prev ? { ...prev, settings: { ...prev.settings, [section]: data } } : prev));
       await fetchOrgDetails({ silent: true });
-      setSaveState({
-        hasUnsavedChanges: false,
-        lastSavedAt: formatTime(new Date())
-      });
+      markSaved(section);
       return true;
     } catch (err) {
       // runAction already toasts non-401 ActionErrors; only surface unexpected errors.
@@ -511,7 +530,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
       }
       return false;
     }
-  }, [effectiveOrgId, orgDetails, isArchived, fetchOrgDetails, t]);
+  }, [effectiveOrgId, isArchived, fetchOrgDetails, markSaved, t]);
 
   // #9673: the editor has already saved through portal-settings (an archived
   // org never gets that far: saveBlockedMessage). Clearing the retired blob is
@@ -521,9 +540,9 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
     if (legacy && Object.keys(legacy).length > 0) {
       return handleSaveSettings('branding', {});
     }
-    setSaveState({ hasUnsavedChanges: false, lastSavedAt: formatTime(new Date()) });
+    markSaved('branding');
     return true;
-  }, [orgDetails, handleSaveSettings]);
+  }, [orgDetails, handleSaveSettings, markSaved]);
 
   const handleSaveName = useCallback(async () => {
     if (!effectiveOrgId) return;
@@ -597,27 +616,20 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
   // No fabricated timestamps: the pill only appears once there is something
   // true to say — unsaved edits exist, or a save actually happened.
   const statusLabel = useMemo(() => {
-    if (saveState.hasUnsavedChanges) return t('orgSettingsPage.saveStatus.unsaved');
+    if (hasUnsavedChanges) return t('orgSettingsPage.saveStatus.unsaved');
     if (saveState.lastSavedAt) return t('orgSettingsPage.saveStatus.savedAt', { time: saveState.lastSavedAt });
     return null;
-  }, [saveState.hasUnsavedChanges, saveState.lastSavedAt, t]);
+  }, [hasUnsavedChanges, saveState.lastSavedAt, t]);
 
-  const handleDirty = () => {
+  const handleDirty = (card: string) => () => {
     // Nothing can actually be saved on an archived org (see isArchived above),
     // so never let a child editor's edits show a false "unsaved changes" pill.
     if (isArchived) return;
-    setSaveState(prev => ({ ...prev, hasUnsavedChanges: true }));
+    setDirtyCards(prev => (prev.has(card) ? prev : new Set(prev).add(card)));
   };
 
-  const handleSave = (section?: string, data?: Record<string, unknown>) => {
-    if (section && data) {
-      handleSaveSettings(section, data);
-    } else {
-      setSaveState({
-        hasUnsavedChanges: false,
-        lastSavedAt: formatTime(new Date())
-      });
-    }
+  const handleSave = (section: string, data: Record<string, unknown>) => {
+    void handleSaveSettings(section, data);
   };
 
   // Loading state
@@ -671,7 +683,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
             organizationName={displayOrg.name}
             orgId={effectiveOrgId}
             legacyLogoUrl={orgDetails?.settings?.branding?.logoUrl}
-            onDirty={handleDirty}
+            onDirty={handleDirty('branding')}
             onSave={handleBrandingSaved}
             saveBlockedMessage={isArchived ? t('orgSettingsPage.archived.saveBlocked') : undefined}
             locked={locked}
@@ -690,15 +702,15 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
           <>
             <OrgPortalSettingsEditor
               orgId={effectiveOrgId}
-              onDirty={handleDirty}
-              onSave={() => handleSave()}
+              onDirty={handleDirty('portal')}
+              onSave={() => markSaved('portal')}
             />
             {/* Sign-in & registration (portal registration W3): the org override of the
                 portal access policy, above the portal users list (spec §4). */}
             <OrgSignInRegistrationCard
               orgId={effectiveOrgId}
-              onDirty={handleDirty}
-              onSave={() => handleSave()}
+              onDirty={handleDirty('sign-in')}
+              onSave={() => markSaved('sign-in')}
             />
             <OrgPortalUsersEditor orgId={effectiveOrgId} />
           </>
@@ -707,7 +719,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         return (
           <OrgNotificationSettings
             notifications={orgDetails?.settings?.notifications}
-            onDirty={handleDirty}
+            onDirty={handleDirty('notifications')}
             onSave={(data) => handleSave('notifications', data)}
             locked={locked}
           />
@@ -719,7 +731,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
               orgId={effectiveOrgId}
               security={orgDetails?.settings?.security}
               mtls={orgDetails?.settings?.mtls}
-              onDirty={handleDirty}
+              onDirty={handleDirty('security')}
               onSave={(data) => handleSave('security', data)}
               onMtlsSaved={() => void fetchOrgDetails({ silent: true })}
               locked={locked}
@@ -784,8 +796,11 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         return (
           <OrgEventLogSettings
             orgId={effectiveOrgId}
-            onDirty={handleDirty}
-            onSaved={() => void fetchOrgDetails({ silent: true })}
+            onDirty={handleDirty('event-logs')}
+            onSaved={() => {
+              markSaved('event-logs');
+              void fetchOrgDetails({ silent: true });
+            }}
             locked={locked}
           />
         );
@@ -793,8 +808,8 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         return effectiveOrgId ? (
           <OrgAuditRetentionSettings
             orgId={effectiveOrgId}
-            onDirty={handleDirty}
-            onSave={() => handleSave()}
+            onDirty={handleDirty('audit-retention')}
+            onSave={() => markSaved('audit-retention')}
           />
         ) : null;
       case 'remote-access':
@@ -807,8 +822,8 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         return effectiveOrgId ? (
           <OrgTicketSettingsEditor
             orgId={effectiveOrgId}
-            onDirty={handleDirty}
-            onSave={() => handleSave()}
+            onDirty={handleDirty('ticketing')}
+            onSave={() => markSaved('ticketing')}
           />
         ) : null;
       case 'contacts':
@@ -1007,7 +1022,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         </div>
         {statusLabel && (
           <div className="flex items-center gap-2 rounded-full border bg-card px-4 py-2 text-sm">
-            {saveState.hasUnsavedChanges ? (
+            {hasUnsavedChanges ? (
               <AlertTriangle className="h-4 w-4 text-amber-500" />
             ) : (
               <CheckCircle2 className="h-4 w-4 text-emerald-500" />
@@ -1048,7 +1063,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
         </div>
       )}
 
-      {saveState.hasUnsavedChanges ? (
+      {hasUnsavedChanges ? (
         <div className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-amber-900">
           <AlertTriangle className="mt-0.5 h-5 w-5" />
           <div>
@@ -1076,7 +1091,7 @@ export default function OrgSettingsPage({ orgId: propOrgId }: OrgSettingsPagePro
               ...item,
               label: t(/* i18n-dynamic */ item.label),
               description: t(/* i18n-dynamic */ item.description),
-              dirty: saveState.hasUnsavedChanges && item.key === activeTab,
+              dirty: hasUnsavedChanges && item.key === activeTab,
             })),
           }))}
           activeKey={activeTab}
