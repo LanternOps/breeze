@@ -531,6 +531,9 @@
         "generic": "Se produjo un error",
         "noCompletedRun": "Todavía no hay una ejecución completada para abrir"
       },
+      "notes": {
+        "pdfTooLarge": "El informe se guardó como CSV: es demasiado grande para un PDF."
+      },
       "formats": {
         "csv": "CSV",
         "excel": "Excel",
