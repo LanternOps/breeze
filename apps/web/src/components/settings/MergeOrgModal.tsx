@@ -94,6 +94,8 @@ export interface MergeOrgModalProps {
    * so the page can say so after the dialog is gone.
    */
   onProgressUnknown?: (merge: UnknownMerge) => void;
+  /** The server accepted a merge of this organization: what the page said about an earlier one is old. */
+  onMergeStarted?: (loserId: string) => void;
 }
 
 type Phase = 'pick' | 'progress' | 'done' | 'failed';
@@ -128,7 +130,7 @@ function sumMergeResult(tables: Record<string, { moved: number; dropped: number 
   return { moved, dropped };
 }
 
-export default function MergeOrgModal({ loserOrg, orgs, onClose, onMerged, onDoneClose, onProgressUnknown }: MergeOrgModalProps) {
+export default function MergeOrgModal({ loserOrg, orgs, onClose, onMerged, onDoneClose, onProgressUnknown, onMergeStarted }: MergeOrgModalProps) {
   const { t } = useTranslation('settings');
   const [phase, setPhase] = useState<Phase>('pick');
   const [survivorId, setSurvivorId] = useState('');
@@ -346,6 +348,7 @@ export default function MergeOrgModal({ loserOrg, orgs, onClose, onMerged, onDon
         friendly: mfaFriendly,
         onUnauthorized: handleSessionExpired,
       });
+      onMergeStarted?.(loserOrg.id);
       // The modal can be closed/unmounted while this POST is still in
       // flight. Dropped entirely here — no phase change, no `startPolling`
       // (which would otherwise mint a fresh, "valid-looking" poll token and
@@ -364,7 +367,7 @@ export default function MergeOrgModal({ loserOrg, orgs, onClose, onMerged, onDon
     } finally {
       if (mountedRef.current) setSubmitting(false);
     }
-  }, [loserOrg.id, survivorId, confirmName, t, mfaFriendly, startPolling]);
+  }, [loserOrg.id, survivorId, confirmName, t, mfaFriendly, startPolling, onMergeStarted]);
 
   const nameMatches = confirmName === loserOrg.name;
   const canSubmit = Boolean(survivorId) && Boolean(preview) && preview?.verdict === 'ok' && nameMatches && !submitting;

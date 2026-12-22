@@ -199,19 +199,22 @@ describe('OrganizationsBoardPage: a merge whose progress could not be read', () 
   async function closeWithUnknownProgress() {
     const api = mockBoardApi(fetchMock);
     const route = fetchMock.getMockImplementation()!;
-    const run = { answer: null as object | null };
+    const run = { answer: null as object | null, status: 503 };
     fetchMock.mockImplementation((async (input: string, init?: RequestInit) =>
       String(input).includes('/merge-runs/')
-        ? run.answer ? jsonResponse(run.answer) : jsonResponse({}, false, 503)
+        ? run.answer ? jsonResponse(run.answer) : jsonResponse({}, false, run.status)
         : route(input, init)) as never);
     render(<OrganizationsBoardPage />);
     await flush();
-    fireEvent.click(within(screen.getByTestId('responsive-table-desktop')).getByTestId(`org-board-more-${ALPHA.id}`));
-    fireEvent.click(screen.getByTestId('org-board-menu-merge'));
-    fireEvent.change(screen.getByTestId('org-merge-survivor-select'), { target: { value: BETA.id } });
-    await flush();
-    fireEvent.change(screen.getByTestId('org-merge-confirm-input'), { target: { value: ALPHA.name } });
-    fireEvent.click(screen.getByTestId('org-merge-submit'));
+    const merge = async (loser = ALPHA) => {
+      fireEvent.click(within(screen.getByTestId('responsive-table-desktop')).getByTestId(`org-board-more-${loser.id}`));
+      fireEvent.click(screen.getByTestId('org-board-menu-merge'));
+      fireEvent.change(screen.getByTestId('org-merge-survivor-select'), { target: { value: BETA.id } });
+      await flush();
+      fireEvent.change(screen.getByTestId('org-merge-confirm-input'), { target: { value: loser.name } });
+      fireEvent.click(screen.getByTestId('org-merge-submit'));
+    };
+    await merge();
     for (let i = 0; i < MERGE_POLL_MAX_FAILURES; i += 1) await flush(MERGE_POLL_INTERVAL_MS);
     fireEvent.click(screen.getByTestId('org-merge-progress-close'));
     const notice = () => screen.getByTestId('org-board-merge-notice');
@@ -219,7 +222,7 @@ describe('OrganizationsBoardPage: a merge whose progress could not be read', () 
       fireEvent.click(screen.getByTestId('org-board-merge-notice-refresh'));
       await flush();
     };
-    return { api, run, notice, check };
+    return { api, run, notice, check, merge };
   }
 
   it('after closing the dialog, the page says that the merge goes on, also once the organization has left the list', async () => {
@@ -259,5 +262,43 @@ describe('OrganizationsBoardPage: a merge whose progress could not be read', () 
     await check();
     expect(notice()).toHaveTextContent('could not be read');
     expect(screen.getByTestId('org-board-merge-notice-refresh')).toBeInTheDocument();
+  });
+
+  it('clears the notice when a new merge of that organization starts, and says nothing old once it is done', async () => {
+    const { run, notice, check, merge } = await closeWithUnknownProgress();
+    run.answer = { state: 'failed', failedReason: 'The surviving organization was archived' };
+    await check();
+    expect(notice()).toHaveTextContent('was not merged');
+
+    run.answer = { state: 'active' };
+    await merge();
+    await flush();
+    expect(screen.getByTestId('org-merge-progress')).toBeInTheDocument();
+    expect(screen.queryByTestId('org-board-merge-notice')).toBeNull();
+
+    run.answer = { state: 'completed', result: { tables: {}, warnings: [], mergeEventId: 'e1' } };
+    await flush(MERGE_POLL_INTERVAL_MS);
+    fireEvent.click(screen.getByTestId('org-merge-close'));
+    expect(screen.queryByTestId('org-board-merge-notice')).toBeNull();
+  });
+
+  it('a second merge of that organization that is closed too gets a new notice, not the old result', async () => {
+    const { run, notice, check, merge } = await closeWithUnknownProgress();
+    run.answer = { state: 'failed', failedReason: 'The surviving organization was archived' };
+    await check();
+    run.answer = null;
+    await merge();
+    for (let i = 0; i < MERGE_POLL_MAX_FAILURES; i += 1) await flush(MERGE_POLL_INTERVAL_MS);
+    fireEvent.click(screen.getByTestId('org-merge-progress-close'));
+    expect(notice()).toHaveTextContent('could not be read');
+    expect(notice()).not.toHaveTextContent('was not merged');
+  });
+
+  it('keeps the notice when another organization is merged', async () => {
+    const { run, notice, merge } = await closeWithUnknownProgress();
+    run.answer = { state: 'active' };
+    await merge(GAMMA);
+    await flush();
+    expect(notice()).toHaveTextContent(ALPHA.name);
   });
 });

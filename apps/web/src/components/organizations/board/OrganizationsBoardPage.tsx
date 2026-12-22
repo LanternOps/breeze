@@ -433,8 +433,13 @@ export default function OrganizationsBoardPage() {
     setTargetOrg(null);
     handleCloseModal();
   };
+  /** The job id is the same for every merge of one organization, so the notice of an earlier one must not outlive a new start. */
+  const clearMergeNotice = (loserId: string) => setMergeNotice((prev) => (prev?.loser.id === loserId ? null : prev));
   /** NOT a refetch: the loser ends up a terminal `status='merging'` shell that a refetch would still return. */
-  const handleMergeComplete = (loserId: string) => setOrganizations((prev) => prev.filter((o) => o.id !== loserId));
+  const handleMergeComplete = (loserId: string) => {
+    clearMergeNotice(loserId);
+    setOrganizations((prev) => prev.filter((o) => o.id !== loserId));
+  };
   const handleMergeDoneClose = () => {
     setTargetOrg(null);
     handleCloseModal();
@@ -835,7 +840,7 @@ export default function OrganizationsBoardPage() {
         <ArchiveOrgModal org={targetOrg} onClose={handleCloseModal} onArchived={handleArchiveComplete} onDoneClose={handleArchiveDoneClose} />
       )}
       {modalMode === 'merge' && targetOrg && (
-        <MergeOrgModal loserOrg={targetOrg} orgs={organizations} onClose={handleCloseModal} onMerged={handleMergeComplete} onDoneClose={handleMergeDoneClose} onProgressUnknown={setMergeNotice} />
+        <MergeOrgModal loserOrg={targetOrg} orgs={organizations} onClose={handleCloseModal} onMerged={handleMergeComplete} onDoneClose={handleMergeDoneClose} onMergeStarted={clearMergeNotice} onProgressUnknown={setMergeNotice} />
       )}
     </div>
   );
