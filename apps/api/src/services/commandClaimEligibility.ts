@@ -188,9 +188,11 @@ export type ClaimCandidate = {
   bitlockerSuspend: boolean;
   /**
    * `device_commands.authorization_subject` (#5137): who asked, and the
-   * permission the command needs, re-checked below. NULL or absent = none.
+   * permission the command needs, re-checked below. NULL = none. Required for
+   * the same reason as `installIncarnation` on the device: a claim path that
+   * forgot to read it must not compile.
    */
-  authorizationSubject?: unknown;
+  authorizationSubject: unknown;
 };
 
 /**

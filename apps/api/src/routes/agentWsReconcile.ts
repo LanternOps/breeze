@@ -29,7 +29,12 @@ import {
   type ReconcileConnection,
   type ReconcileRow,
 } from '../services/commandReconcile';
-import { reconcileAskBudget, RECONCILE_ASK_MAX_DEFER_MS } from '../services/commandReconcileBudget';
+import {
+  reconcileAskBudget,
+  RECONCILE_ASK_MAX_DEFER_MS,
+  RECONCILE_RECHECK_MAX_MS,
+  RECONCILE_RECHECK_MIN_MS,
+} from '../services/commandReconcileBudget';
 import {
   observeReconcileResolution,
   recordReconcileAnswer,
@@ -75,7 +80,10 @@ export class AgentReconcile {
   private requestsLeft: number = RECONCILE_LIMITS.requestsPerConnection;
   private readonly outstanding = new Map<string, Asked>();
   private readonly settled = new Set<string>();
-  private readonly timers = new Map<'over_budget' | 'in_flight', ReturnType<typeof setTimeout>>();
+  private readonly timers = new Map<'over_budget' | 'in_flight' | 'check_failed', ReturnType<typeof setTimeout>>();
+  /** Believed answers whose commands wait for another try, because their eligibility could not be read. */
+  private readonly unchecked = new Map<ReconcileAnswer, ReconcileRow[]>();
+  private failedChecks = 0;
   private waitedForInFlight = false;
   private passing = false;
   private applying: Promise<void> = Promise.resolve();
@@ -97,6 +105,7 @@ export class AgentReconcile {
     this.ended = true;
     helloed.delete(this);
     this.outstanding.clear();
+    this.unchecked.clear();
     for (const timer of this.timers.values()) clearTimeout(timer);
     this.timers.clear();
   }
@@ -221,14 +230,19 @@ export class AgentReconcile {
 
     // One answer after the other, one command after the other: an agent has one
     // place in the queue for re-sends however much it is owed.
+    await this.inTurn(() => this.apply(asked, answer));
+    if (asked.rows.size >= RECONCILE_LIMITS.commandsPerRequest) void this.pass(); // there may be more
+  }
+
+  /** Never rejects. */
+  private inTurn(work: () => Promise<void>): Promise<void> {
     this.applying = this.applying
-      .then(() => this.inAgentLane(() => this.apply(asked, answer)))
+      .then(() => this.inAgentLane(work))
       .catch((err: unknown) => {
         console.error(`[AgentWsReconcile] applying an answer of agent ${this.socket.agentId} failed:`, err);
         captureException(err instanceof Error ? err : new Error(String(err)));
       });
-    await this.applying;
-    if (asked.rows.size >= RECONCILE_LIMITS.commandsPerRequest) void this.pass(); // there may be more
+    return this.applying;
   }
 
   private async apply(asked: Asked, answer: ReconcileAnswer): Promise<void> {
@@ -241,14 +255,17 @@ export class AgentReconcile {
       // its own path. `indeterminate` proves nothing.
       if (state === 'never_accepted') never.push(row);
     }
-    if (never.length === 0) return;
+    if (never.length > 0) await this.settleAll(never, answer);
+  }
 
+  private async settleAll(never: readonly ReconcileRow[], answer: ReconcileAnswer): Promise<void> {
     // Read again: another delivery may have been recorded since the ask.
     const { socket } = this;
     const evidence = await readDeliveryEvidence(socket.agentId, socket.sessionId!, never.map(({ id }) => id)).catch((err: unknown) => {
       console.error(`[AgentWsReconcile] no delivery records to check agent ${socket.agentId}'s answer against; left to end at their deadline: ${never.map(({ id }) => id).join(', ')}:`, err);
       return null;
     });
+    const again: ReconcileRow[] = [];
     for (const row of never) {
       let outcome: ReconcileOutcome = 'evidence_unavailable';
       if (evidence) {
@@ -256,8 +273,30 @@ export class AgentReconcile {
         outcome = believed ? await this.settle(row, answer) : 'not_believed';
       }
       recordReconcileOutcome(outcome);
+      if (outcome === 'check_failed' && worthAsking(row)) again.push(row);
       if (outcome === 'resent' || outcome === 'not_received') observeReconcileResolution((performance.now() - this.helloAt) / 1_000);
     }
+    if (again.length > 0) this.tryAgain(again, answer);
+    else this.failedChecks = 0;
+  }
+
+  /**
+   * The agent is not asked again: it gave the command up under this request, and
+   * only a re-send bound to it is accepted. So the answer is kept, and everything
+   * it rests on is read anew.
+   */
+  private tryAgain(rows: readonly ReconcileRow[], answer: ReconcileAnswer): void {
+    if (this.ended) return;
+    this.unchecked.set(answer, [...(this.unchecked.get(answer) ?? []), ...rows]);
+    if (this.timers.has('check_failed')) return;
+    // Spread out, so that connections that failed together do not come back together.
+    const wait = RECONCILE_RECHECK_MIN_MS * 2 ** Math.min(this.failedChecks, 10) * (1 + Math.random());
+    this.failedChecks += 1;
+    this.later('check_failed', Math.min(wait, RECONCILE_RECHECK_MAX_MS), () => {
+      const due = [...this.unchecked];
+      this.unchecked.clear();
+      for (const [kept, waiting] of due) void this.inTurn(() => this.settleAll(waiting, kept));
+    });
   }
 
   private async settle(row: ReconcileRow, answer: ReconcileAnswer): Promise<ReconcileOutcome> {
@@ -278,11 +317,11 @@ export class AgentReconcile {
     }
   }
 
-  private later(why: 'over_budget' | 'in_flight', ms: number): void {
+  private later(why: 'over_budget' | 'in_flight' | 'check_failed', ms: number, then: () => void = () => void this.pass()): void {
     if (this.ended || this.timers.has(why)) return;
     const timer = setTimeout(() => {
       this.timers.delete(why);
-      void this.pass();
+      then();
     }, ms);
     timer.unref?.();
     this.timers.set(why, timer);

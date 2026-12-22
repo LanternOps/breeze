@@ -248,9 +248,10 @@ type Frame = { id: string; type: string; payload: Record<string, unknown> };
  * own eligibility (organization, trust, requester, holds) is asked again, and the
  * payload prepared as for any delivery. Nothing here releases the claim: a
  * released row would go out with the next heartbeat as the original, on top of
- * the re-send.
+ * the re-send. `check_failed`: the eligibility could not be read, which is
+ * neither a yes nor a no.
  */
-async function prepareRedelivery(row: ReconcileRow, connection: ReconcileConnection): Promise<Frame | 'changed' | 'not_eligible'> {
+async function prepareRedelivery(row: ReconcileRow, connection: ReconcileConnection): Promise<Frame | 'changed' | 'not_eligible' | 'check_failed'> {
   return runOutsideDbContext(() => withSystemDbAccessContext(async () => {
     const [found] = await db
       .select({ command: deviceCommands, device: devices, orgType: organizations.type })
@@ -266,6 +267,7 @@ async function prepareRedelivery(row: ReconcileRow, connection: ReconcileConnect
       id: device.id, orgId: device.orgId, status: device.status, orgType,
       installIncarnation: device.installIncarnation, osType: device.osType, agentVersion: device.agentVersion,
     }, [command]));
+    if (held[0]?.reason === 'eligibility_check_failed') return 'check_failed'; // logged there
     if (claimable.length === 0) {
       console.warn(`[commandReconcile] command ${row.id} may not be delivered any more: ${cancelled[0]?.reason ?? held[0]?.reason}`);
       return 'not_eligible';
@@ -287,6 +289,7 @@ async function prepareRedelivery(row: ReconcileRow, connection: ReconcileConnect
  * frame is written with nothing in between: a cancel, a result, the reaper or a
  * newer command that got there first means nothing is sent. When the write does
  * not happen after that, the row keeps its mark and ends at its deadline.
+ * `check_failed`: nothing was recorded, taken or sent, so the caller may try again.
  */
 export async function resendOnce(
   row: ReconcileRow,
@@ -297,7 +300,11 @@ export async function resendOnce(
   const timeLeftMs = row.executedAt.getTime() + getCommandTimeoutMs(row.type, null) - Date.now();
   if (!(await reconcileResendQueue.take(timeLeftMs))) return 'over_budget';
   await earlierFollowUps(connection.agentId);
-  const frame = await prepareRedelivery(row, connection);
+  const frame = await prepareRedelivery(row, connection).catch((err: unknown) => {
+    console.error(`[commandReconcile] whether command ${row.id} may be sent again could not be read:`, err);
+    captureException(err instanceof Error ? err : new Error(String(err)));
+    return 'check_failed' as const;
+  });
   if (typeof frame === 'string') return frame;
   // Both are asked once more with the row; here they still have their own outcome.
   if (!commandReconcileEnabledForOrg(connection.orgId)) return notWritten(row, 'the switch is off');
