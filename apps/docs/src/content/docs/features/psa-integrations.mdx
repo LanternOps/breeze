@@ -103,7 +103,7 @@ The PSA tab lists every connection with its provider, name, and status. You can 
 | Action | What it does |
 |--------|--------------|
 | **Edit** | Open the connection to change its name or credentials, or to test it |
-| **Pause / Resume** | Toggle the connection between `active` and `paused` |
+| **Pause / Resume** | Stop or restart new alert tickets. While a connection is paused, tickets that already exist are still updated and closed, and the connection test and company import still work |
 | **Delete** | Remove the connection permanently |
 
 Connection status is one of:
@@ -111,7 +111,7 @@ Connection status is one of:
 | Status | Meaning |
 |--------|---------|
 | **Active** | The connection is enabled |
-| **Paused** | The connection and its credentials are retained but marked inactive |
+| **Paused** | No new alert tickets are created. The connection and its credentials are retained |
 | **Error** | The most recent test failed |
 
 <Aside type="caution">

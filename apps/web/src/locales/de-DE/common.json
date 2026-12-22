@@ -1192,7 +1192,8 @@
           "companyLinksUnverified": "Bestätigen Sie die Firmenzuordnungen für diese PSA-Instanz.",
           "invalidConfig": "Die gespeicherten Einstellungen für Alarm-Tickets sind ungültig. Prüfen Sie sie und speichern Sie erneut.",
           "unsupportedProvider": "Alarm-Tickets sind für diesen PSA-Anbieter nicht verfügbar.",
-          "credentialsUnusable": "Die Zugangsdaten dieser Verbindung sind unvollständig oder nicht lesbar. Bearbeiten Sie die Verbindung und geben Sie sie erneut ein."
+          "credentialsUnusable": "Die Zugangsdaten dieser Verbindung sind unvollständig oder nicht lesbar. Bearbeiten Sie die Verbindung und geben Sie sie erneut ein.",
+          "connectionPaused": "Diese Verbindung ist pausiert, daher werden keine neuen Alarmtickets erstellt. Setzen Sie die Verbindung fort, um wieder Tickets zu erstellen."
         },
         "fields": {
           "enabled": "Alarm-Tickets aktivieren",
@@ -1368,7 +1369,8 @@
         "title": "PSA-Verbindungen",
         "allOrgs": "Alle Orgs",
         "partnerWideTitle": "Partnerweite Verbindung — von jeder Organisation genutzt",
-        "partnerWideLocked": "Partnerweite Verbindung — Änderung erfordert vollen Partner-Organisationszugriff"
+        "partnerWideLocked": "Partnerweite Verbindung — Änderung erfordert vollen Partner-Organisationszugriff",
+        "pauseHelp": "Pausieren stoppt neue Alarmtickets. Bereits vorhandene Tickets werden weiterhin aktualisiert und geschlossen; Test und Firmenimport funktionieren weiter."
       },
       "PsaConnectionsPage": {
         "actions": {
@@ -1410,7 +1412,8 @@
           "successTitle": "Verbindung erfolgreich",
           "testing": "{{name}} wird getestet",
           "title": "Ergebnis des Verbindungstests",
-          "verifyHelp": "Prüfen Sie die Serveradresse, die Zugangsdaten und die API-Berechtigungen dieser Verbindung."
+          "verifyHelp": "Prüfen Sie die Serveradresse, die Zugangsdaten und die API-Berechtigungen dieser Verbindung.",
+          "ticketsNotResumed": "Die Zugangsdaten funktionieren, aber Alarmtickets sind weiterhin pausiert. Testen Sie die Verbindung erneut, um sie fortzusetzen."
         },
         "title": "PSA-Integrationen"
       },
@@ -1432,7 +1435,8 @@
         "searchPlaceholder": "Tickets suchen",
         "ticketCount": "{{filtered}} von {{total}} Tickets",
         "title": "Alarmtickets",
-        "unlinked": "Nicht verknüpft"
+        "unlinked": "Nicht verknüpft",
+        "loadFailed": "Die Alarmtickets konnten nicht geladen werden"
       },
       "PsaAlertTicketingActivity": {
         "title": "Ticketaktivität",

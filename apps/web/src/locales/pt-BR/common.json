@@ -1192,7 +1192,8 @@
           "companyLinksUnverified": "Confirme os vínculos de empresas desta instância do PSA.",
           "invalidConfig": "As configurações salvas dos chamados de alertas não são válidas. Revise-as e salve novamente.",
           "unsupportedProvider": "Os chamados de alertas não estão disponíveis para este provedor de PSA.",
-          "credentialsUnusable": "As credenciais desta conexão estão incompletas ou ilegíveis. Edite a conexão e insira-as novamente."
+          "credentialsUnusable": "As credenciais desta conexão estão incompletas ou ilegíveis. Edite a conexão e insira-as novamente.",
+          "connectionPaused": "Esta conexão está pausada, portanto nenhum novo ticket de alerta é criado. Retome a conexão para voltar a criá-los."
         },
         "fields": {
           "enabled": "Ativar chamados de alertas",
@@ -1368,7 +1369,8 @@
         "title": "Conexões PSA",
         "allOrgs": "Todas as orgs",
         "partnerWideTitle": "Conexão de nível de parceiro — compartilhada por todas as organizações",
-        "partnerWideLocked": "Conexão de nível de parceiro — alterá-la requer acesso completo às organizações do parceiro"
+        "partnerWideLocked": "Conexão de nível de parceiro — alterá-la requer acesso completo às organizações do parceiro",
+        "pauseHelp": "Pausar interrompe novos tickets de alerta. Os tickets já existentes continuam sendo atualizados e fechados, e o teste e a importação de empresas continuam funcionando."
       },
       "PsaConnectionsPage": {
         "actions": {
@@ -1410,7 +1412,8 @@
           "successTitle": "Conexão bem-sucedida",
           "testing": "Testando {{name}}",
           "title": "Resultado do teste de conexão",
-          "verifyHelp": "Verifique o endereço do servidor, as credenciais e as permissões de API desta conexão."
+          "verifyHelp": "Verifique o endereço do servidor, as credenciais e as permissões de API desta conexão.",
+          "ticketsNotResumed": "As credenciais funcionam, mas os tickets de alerta continuam pausados. Teste a conexão novamente para retomá-los."
         },
         "title": "Integrações PSA"
       },
@@ -1432,7 +1435,8 @@
         "searchPlaceholder": "Pesquisar tickets",
         "ticketCount": "{{filtered}} de {{total}} tickets",
         "title": "Tickets de alertas",
-        "unlinked": "Não vinculado"
+        "unlinked": "Não vinculado",
+        "loadFailed": "Não foi possível carregar os tickets de alerta"
       },
       "PsaAlertTicketingActivity": {
         "title": "Atividade dos tickets",

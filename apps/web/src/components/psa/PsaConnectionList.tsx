@@ -201,6 +201,12 @@ export default function PsaConnectionList({
         </div>
       </div>
 
+      {connections.length > 0 && (
+        <p className="mt-4 text-sm text-muted-foreground" data-testid="psa-pause-help">
+          {t('longTail.psa.PsaConnectionList.pauseHelp')}
+        </p>
+      )}
+
       <div className="mt-6 overflow-x-auto rounded-md border">
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">

@@ -1192,7 +1192,8 @@
           "companyLinksUnverified": "Bu PSA örneği için şirket bağlantılarını onaylayın.",
           "invalidConfig": "Kayıtlı uyarı ticket’ı ayarları geçerli değil. Gözden geçirip yeniden kaydedin.",
           "unsupportedProvider": "Uyarı ticket’ları bu PSA sağlayıcısı için kullanılamıyor.",
-          "credentialsUnusable": "Bu bağlantının kimlik bilgileri eksik veya okunamıyor. Bağlantıyı düzenleyin ve bilgileri yeniden girin."
+          "credentialsUnusable": "Bu bağlantının kimlik bilgileri eksik veya okunamıyor. Bağlantıyı düzenleyin ve bilgileri yeniden girin.",
+          "connectionPaused": "Bu bağlantı duraklatıldı, bu yüzden yeni uyarı bileti oluşturulmuyor. Yeniden oluşturmak için bağlantıyı sürdürün."
         },
         "fields": {
           "enabled": "Uyarı ticket’larını etkinleştir",
@@ -1368,7 +1369,8 @@
         "title": "PSA Bağlantıları",
         "allOrgs": "Tüm kuruluşlar",
         "partnerWideTitle": "İş ortağı çapında bağlantı — her kuruluş tarafından paylaşılır",
-        "partnerWideLocked": "İş ortağı çapında bağlantı — değişiklik yapmak için iş ortağı kuruluşunun tam erişimini gerektirir"
+        "partnerWideLocked": "İş ortağı çapında bağlantı — değişiklik yapmak için iş ortağı kuruluşunun tam erişimini gerektirir",
+        "pauseHelp": "Duraklatma yeni uyarı biletlerini durdurur. Mevcut biletler güncellenmeye ve kapatılmaya devam eder; test ve şirket içe aktarma da çalışır."
       },
       "PsaConnectionsPage": {
         "actions": {
@@ -1410,7 +1412,8 @@
           "successTitle": "Bağlantı başarılı",
           "testing": "Test ediliyor {{name}}",
           "title": "Bağlantı Testi Sonucu",
-          "verifyHelp": "Bu bağlantının sunucu adresini, kimlik bilgilerini ve API izinlerini kontrol edin."
+          "verifyHelp": "Bu bağlantının sunucu adresini, kimlik bilgilerini ve API izinlerini kontrol edin.",
+          "ticketsNotResumed": "Kimlik bilgileri çalışıyor, ancak uyarı biletleri hâlâ duraklatılmış durumda. Sürdürmek için bağlantıyı yeniden test edin."
         },
         "title": "PSA Entegrasyonları"
       },
@@ -1432,7 +1435,8 @@
         "searchPlaceholder": "Bilet arayın",
         "ticketCount": "{{filtered}} / {{total}} bilet",
         "title": "Uyarı biletleri",
-        "unlinked": "Bağlantı kaldırıldı"
+        "unlinked": "Bağlantı kaldırıldı",
+        "loadFailed": "Uyarı biletleri yüklenemedi"
       },
       "PsaAlertTicketingActivity": {
         "title": "Bilet etkinliği",
