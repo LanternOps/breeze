@@ -4945,6 +4945,7 @@
           "clear": "Borrar una decisión sobre software",
           "deny": "Bloquear software",
           "devices": "Dispositivos con software",
+          "keep_removing_off": "Desactivar \"Seguir eliminando\"",
           "list": "Listar el inventario de software",
           "names": "Buscar nombres de software",
           "remove": "Quitar software de los dispositivos",

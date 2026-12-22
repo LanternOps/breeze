@@ -45,6 +45,7 @@
       "everyMinute": "A cada minuto",
       "everyNMinutes": "A cada {{count}} minutos",
       "everyHourAtMinute": "A cada hora no minuto {{minute}}",
+      "timezone": "Fuso horário: {{timezone}}",
       "quickPresets": "Predefinições rápidas:",
       "presets": {
         "everyFifteenMin": "A cada 15 min",
@@ -62,7 +63,8 @@
     "validation": {
       "valueRequired": "O valor é obrigatório",
       "nameRequired": "O nome da automação é obrigatório",
-      "actionRequired": "Pelo menos uma ação é obrigatória"
+      "actionRequired": "Pelo menos uma ação é obrigatória",
+      "failureChannelRequired": "“Notificar e continuar” precisa de um canal. Escolha um ou selecione outra opção acima."
     },
     "triggerTypes": {
       "schedule": {
@@ -135,7 +137,10 @@
       },
       "notify": {
         "label": "Notificar e continuar",
-        "description": "Enviar notificação e continuar"
+        "description": "Enviar notificação e continuar",
+        "alsoNotified": "Também notificados:",
+        "unknownChannel": "Canal desconhecido ({{id}})",
+        "removeChannel": "Parar de notificar {{name}}"
       }
     },
     "actions": {
@@ -166,6 +171,7 @@
       "command": "Comando",
       "whenOffline": "Se o dispositivo estiver offline",
       "software": "Software",
+      "scheduleTimezone": "Fuso horário",
       "failureNotificationChannel": "Canal de notificação de falha",
       "actionType": "Tipo de ação"
     },
@@ -250,21 +256,12 @@
     "managedByAgentHint": "Esta automação é mantida pelo seu agente de IA. Configure o agente em vez desta automação.",
     "never": "Nunca",
     "actions": {
-      "viewHistory": "Ver histórico",
       "runNow": "Executar agora",
       "runHistory": "Histórico de execução"
     },
     "pagination": {
       "showing": "Mostrando {{start}} a {{end}} de {{total}}",
       "page": "Página {{page}} de {{total}}"
-    },
-    "status": {
-      "idle": "Ociosa",
-      "running": "Em execução",
-      "success": "Sucesso",
-      "failed": "Falha",
-      "partial": "Parcial",
-      "skipped": "Ignorada"
     }
   },
   "automationRunHistory": {
@@ -429,6 +426,9 @@
     "output": {
       "emptyMarker": "(vazio)",
       "noOutput": "Sem saída",
+      "loading": "Carregando a saída…",
+      "loadFailed": "Não foi possível carregar a saída.",
+      "waiting": "Esta execução ainda não terminou. A saída aparecerá aqui quando ela terminar.",
       "purged": "Saída removida após o período de retenção ({{date}})",
       "title": "Saída",
       "stdout": "Saída padrão (stdout)",

@@ -3517,6 +3517,20 @@ describe('buildImpactSummary (#5106)', () => {
         + ' uninstalled from every device that list governs whenever it is found again, while enforcement is on.',
     },
     {
+      name: 'manage_software_inventory keep_removing_off says the title stays blocked (#14640)',
+      toolName: 'manage_software_inventory',
+      input: { action: 'keep_removing_off', orgId: 'o1', softwareName: 'Zoom' },
+      expected: 'Turns keep removing off for "Zoom" in this organization and cancels its queued automatic uninstalls.'
+        + ' The application is not taken off the Default Blocklist. Removals a person started are not stopped.',
+    },
+    {
+      name: 'manage_software_inventory stop_removal names the title (#14640)',
+      toolName: 'manage_software_inventory',
+      input: { action: 'stop_removal', orgId: 'o1', softwareName: 'Zoom' },
+      expected: 'Stops the running removals of "Zoom" in this organization: uninstalls no device has started are cancelled.'
+        + ' Nothing is reinstalled, and keep removing stays as it is.',
+    },
+    {
       // Approvals are partner-wide unless a ringId names one update ring
       // (upsertPatchApproval with ringId null, aiToolsFleet.ts).
       name: 'manage_patches approve without a ring names the partner-wide scope',

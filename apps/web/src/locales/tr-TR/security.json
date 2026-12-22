@@ -1955,7 +1955,8 @@
     "failingDevices": "Arızalı Cihazlar",
     "activeBaselines": "Aktif Temel Hatlar",
     "pendingRemediations": "Bekleyen Düzeltmeler",
-    "pendingRemediationsTooltip": "Onay bekleyen otomatik düzeltmeler. Uygulamadan önce gözden geçirin; bazı değişiklikler sistem davranışını etkileyebilir."
+    "pendingRemediationsTooltip": "Onay bekleyen otomatik düzeltmeler. Uygulamadan önce gözden geçirin; bazı değişiklikler sistem davranışını etkileyebilir.",
+    "notScannedYet": "Henüz tarama yapılmadı"
   },
   "cisHardeningCisComplianceTab": {
     "searchPlaceholder": "Ana bilgisayar adını veya taban çizgisini arayın...",
@@ -2198,7 +2199,6 @@
   "auditBaselinesBaselineList": {
     "messages": {
       "fetchFailed": "Taban çizgileri getirilemedi",
-      "deleteFailed": "Taban çizgisi silinemedi",
       "toggleFailed": "Taban çizgisi değiştirilemedi",
       "genericError": "Bir hata oluştu"
     },
@@ -2206,10 +2206,7 @@
     "actions": {
       "tryAgain": "Tekrar deneyin",
       "newBaseline": "Yeni Temel",
-      "edit": "Düzenle",
-      "delete": "Sil",
-      "cancel": "İptal",
-      "deleting": "Siliniyor..."
+      "edit": "Düzenle"
     },
     "baselineCount": "{{count}} taban çizgileri",
     "baselineCount_one": "{{count}} temel çizgi",
@@ -2236,11 +2233,6 @@
     "status": {
       "active": "Aktif",
       "inactive": "Etkin değil"
-    },
-    "deleteModal": {
-      "title": "Taban Çizgisini Sil",
-      "confirmPrefix": "Silmek istediğinizden emin misiniz?",
-      "confirmSuffix": "? Bu aynı zamanda tüm uyumluluk sonuçlarını da kaldıracaktır. Bu eylem geri alınamaz."
     }
   },
   "auditBaselinesBaselineDetailPage": {

@@ -1955,7 +1955,8 @@
     "failingDevices": "Dispositivos com falha",
     "activeBaselines": "Linhas de base ativas",
     "pendingRemediations": "Remediações pendentes",
-    "pendingRemediationsTooltip": "Correções automatizadas aguardando aprovação. Revise antes de aplicar -- algumas alterações podem afetar o comportamento do sistema."
+    "pendingRemediationsTooltip": "Correções automatizadas aguardando aprovação. Revise antes de aplicar -- algumas alterações podem afetar o comportamento do sistema.",
+    "notScannedYet": "Nada foi verificado ainda"
   },
   "cisHardeningCisComplianceTab": {
     "searchPlaceholder": "Pesquisar hostname ou linha de base...",
@@ -2198,7 +2199,6 @@
   "auditBaselinesBaselineList": {
     "messages": {
       "fetchFailed": "Falha ao buscar linhas de base",
-      "deleteFailed": "Falha ao excluir linha de base",
       "toggleFailed": "Falha ao alternar linha de base",
       "genericError": "Ocorreu um erro"
     },
@@ -2206,10 +2206,7 @@
     "actions": {
       "tryAgain": "Tentar novamente",
       "newBaseline": "Nova linha de base",
-      "edit": "Editar",
-      "delete": "Excluir",
-      "cancel": "Cancelar",
-      "deleting": "Excluindo..."
+      "edit": "Editar"
     },
     "baselineCount": "{{count}} linhas de base",
     "baselineCount_one": "{{count}} linha de base",
@@ -2236,11 +2233,6 @@
     "status": {
       "active": "Ativa",
       "inactive": "Inativa"
-    },
-    "deleteModal": {
-      "title": "Excluir linha de base",
-      "confirmPrefix": "Tem certeza de que deseja excluir",
-      "confirmSuffix": "? Isso também removerá todos os resultados de conformidade. Esta ação não pode ser desfeita."
     }
   },
   "auditBaselinesBaselineDetailPage": {
