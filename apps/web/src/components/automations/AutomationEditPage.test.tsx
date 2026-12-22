@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -306,5 +306,77 @@ describe('AutomationEditPage — Jobs moving to Flows (#5221 W06)', () => {
     await waitFor(() => expect(container.querySelector('form')).not.toBeNull());
     expect(screen.queryByTestId('automation-new-opens-flows')).toBeNull();
     expect(container.querySelector('a[href="/flows"]')).toBeNull();
+  });
+});
+
+/** The body of the one write to `url`. */
+function sentBody(method: 'PUT' | 'POST'): Record<string, unknown> {
+  const call = fetchMock.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === method);
+  if (!call) throw new Error(`no ${method} was sent`);
+  return JSON.parse(String((call[1] as RequestInit).body)) as Record<string, unknown>;
+}
+
+async function renameAndSave(name: string) {
+  fireEvent.change(await screen.findByLabelText('Automation name'), { target: { value: name } });
+  fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
+  await waitFor(() => expect(sentBody('PUT')).toBeTruthy());
+}
+
+describe('AutomationEditPage — the time zone of a schedule', () => {
+  const zoneSpy = () =>
+    vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
+      timeZone: 'America/Denver', locale: 'en-US', calendar: 'gregory', numberingSystem: 'latn',
+    } as Intl.ResolvedDateTimeFormatOptions);
+  let spy: ReturnType<typeof zoneSpy>;
+  beforeEach(() => { spy = zoneSpy(); });
+  afterEach(() => { spy.mockRestore(); });
+
+  const scheduled = (trigger: Record<string, unknown>) => ({
+    ...baseAutomation,
+    trigger: { type: 'schedule', cronExpression: '0 2 * * *', ...trigger },
+    actions: [{ type: 'run_script', scriptId: 's1' }],
+  });
+
+  it('shows the stored zone beside the schedule', async () => {
+    mockEndpoints(scheduled({ timezone: 'Europe/Berlin' }));
+    render(<AutomationEditPage automationId="automation-1" />);
+    expect(await screen.findByTestId('automation-schedule-timezone')).toHaveTextContent('Europe/Berlin');
+  });
+
+  it('keeps the stored zone when something else is changed', async () => {
+    mockEndpoints(scheduled({ timezone: 'Europe/Berlin' }));
+    render(<AutomationEditPage automationId="automation-1" />);
+    await renameAndSave('Renamed');
+    expect(sentBody('PUT').trigger).toEqual({ type: 'schedule', cronExpression: '0 2 * * *', timezone: 'Europe/Berlin' });
+  });
+
+  it('a stored schedule without a zone runs in UTC, so UTC is shown and saved', async () => {
+    mockEndpoints(scheduled({}));
+    render(<AutomationEditPage automationId="automation-1" />);
+    expect(await screen.findByTestId('automation-schedule-timezone')).toHaveTextContent('UTC');
+
+    await renameAndSave('Renamed');
+    expect(sentBody('PUT').trigger).toMatchObject({ timezone: 'UTC' });
+  });
+
+  it('a new job takes the zone of the browser and shows it', async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(json({ data: [] })));
+    render(<AutomationEditPage isNew />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Schedule/ }));
+    expect(screen.getByTestId('automation-schedule-timezone')).toHaveTextContent('America/Denver');
+
+    fireEvent.change(screen.getByLabelText('Automation name'), { target: { value: 'Nightly' } });
+    fireEvent.click(screen.getByRole('button', { name: /Create/i }));
+    await waitFor(() => expect(sentBody('POST').trigger).toMatchObject({ type: 'schedule', timezone: 'America/Denver' }));
+  });
+
+  it('a job that had no schedule takes the zone of the browser when it gets one', async () => {
+    mockEndpoints({ ...baseAutomation, trigger: { type: 'manual' }, actions: [{ type: 'run_script', scriptId: 's1' }] });
+    render(<AutomationEditPage automationId="automation-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Schedule/ }));
+    fireEvent.change(screen.getByLabelText('Cron Expression'), { target: { value: '0 9 * * *' } });
+
+    await renameAndSave('Now scheduled');
+    expect(sentBody('PUT').trigger).toEqual({ type: 'schedule', cronExpression: '0 9 * * *', timezone: 'America/Denver' });
   });
 });

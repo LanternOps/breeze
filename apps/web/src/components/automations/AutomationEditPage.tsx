@@ -173,6 +173,8 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
   const [defaultValues, setDefaultValues] = useState<Partial<AutomationFormValues>>();
   usePageItemName(isNew ? undefined : defaultValues?.name);
   const [webhookUrl, setWebhookUrl] = useState<string>();
+  // The zone the stored schedule runs in. Undefined when there is no stored schedule.
+  const [storedTimezone, setStoredTimezone] = useState<string>();
   // #3824: a seeded, agent-owned automation is read-only — render a notice
   // instead of the editor. The API 409s on save anyway.
   const [managedByAgentId, setManagedByAgentId] = useState<string | null>(null);
@@ -281,6 +283,8 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
       });
 
       setWebhookUrl(asString(trigger.webhookUrl));
+      // A stored schedule without a zone runs in UTC (`normalizeAutomationTrigger`).
+      setStoredTimezone(triggerType === 'schedule' ? asString(trigger.timezone) || 'UTC' : undefined);
     } catch (err) {
       setError(err instanceof Error ? err.message : stableT('automationEditPage.errors.generic'));
     } finally {
@@ -353,19 +357,20 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
     fetchSoftwareCatalog();
   }, [fetchAutomation, fetchSites, fetchGroups, fetchScripts, fetchChannels, fetchSoftwareCatalog]);
 
+  // Only a schedule made here takes the zone of the browser; a stored one keeps its own.
+  const scheduleTimezone = storedTimezone ?? (Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
+
   const handleSubmit = async (values: AutomationFormValues) => {
     setSaving(true);
     setError(undefined);
 
     try {
-      const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-
       const trigger =
         values.triggerType === 'schedule'
           ? {
               type: 'schedule',
               cronExpression: values.cronExpression,
-              timezone
+              timezone: scheduleTimezone
             }
           : values.triggerType === 'event'
             ? {
@@ -576,6 +581,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
           onCancel={handleCancel}
           defaultValues={isNew ? { ownerScope: mounted ? defaultOwnerScope : 'organization', ...defaultValues } : defaultValues}
           webhookUrl={webhookUrl}
+          scheduleTimezone={scheduleTimezone}
           showOwnerScope={isNew && isPartnerScope && mounted}
           ownerOrgId={isNew ? currentOrgId ?? undefined : storedOwnerOrgId}
           submitLabel={isNew ? t('automationEditPage.actions.create') : t('automationEditPage.actions.saveChanges')}

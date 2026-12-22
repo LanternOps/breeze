@@ -45,6 +45,7 @@
       "everyMinute": "A cada minuto",
       "everyNMinutes": "A cada {{count}} minutos",
       "everyHourAtMinute": "A cada hora no minuto {{minute}}",
+      "timezone": "Fuso horário: {{timezone}}",
       "quickPresets": "Predefinições rápidas:",
       "presets": {
         "everyFifteenMin": "A cada 15 min",

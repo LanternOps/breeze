@@ -45,6 +45,7 @@
       "everyMinute": "Her dakika",
       "everyNMinutes": "Her {{count}} dakikada bir",
       "everyHourAtMinute": "Her saat her dakika {{minute}}",
+      "timezone": "Saat dilimi: {{timezone}}",
       "quickPresets": "Hızlı ön ayarlar:",
       "presets": {
         "everyFifteenMin": "Her 15 dakikada bir",

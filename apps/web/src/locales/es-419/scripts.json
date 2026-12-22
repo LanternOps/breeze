@@ -45,6 +45,7 @@
       "everyMinute": "cada minuto",
       "everyNMinutes": "Cada {{count}} minutos",
       "everyHourAtMinute": "Cada hora al minuto {{minute}}",
+      "timezone": "Zona horaria: {{timezone}}",
       "quickPresets": "Preajustes rápidos:",
       "presets": {
         "everyFifteenMin": "Cada 15 minutos",

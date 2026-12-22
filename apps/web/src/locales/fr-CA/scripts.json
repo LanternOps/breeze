@@ -45,6 +45,7 @@
       "everyMinute": "Toutes les minutes",
       "everyNMinutes": "Toutes les {{count}} minutes",
       "everyHourAtMinute": "Toutes les heures à la minute {{minute}}",
+      "timezone": "Fuseau horaire : {{timezone}}",
       "quickPresets": "Préréglages rapides :",
       "presets": {
         "everyFifteenMin": "Toutes les 15 min",

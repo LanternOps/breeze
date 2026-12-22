@@ -144,6 +144,8 @@ type AutomationFormProps = {
   onCancel?: () => void;
   defaultValues?: Partial<AutomationFormValues>;
   webhookUrl?: string;
+  /** The time zone the schedule runs in, shown beside it. */
+  scheduleTimezone?: string;
   submitLabel?: string;
   loading?: boolean;
   sites?: Site[];
@@ -217,6 +219,7 @@ export default function AutomationForm({
   onCancel,
   defaultValues,
   webhookUrl,
+  scheduleTimezone,
   submitLabel,
   loading,
   sites = [],
@@ -472,6 +475,11 @@ export default function AutomationForm({
                 />
                 {cronDescription && (
                   <p className="text-sm text-muted-foreground">{cronDescription}</p>
+                )}
+                {scheduleTimezone && (
+                  <p className="text-sm text-muted-foreground" data-testid="automation-schedule-timezone">
+                    {t('automationForm.cron.timezone', { timezone: scheduleTimezone })}
+                  </p>
                 )}
               </div>
               <div className="flex flex-wrap gap-2">
