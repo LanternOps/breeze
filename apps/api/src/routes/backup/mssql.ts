@@ -245,13 +245,19 @@ mssqlRoutes.post(
     // though GET /mssql/discover's own response (`c.json({ data })`) looked
     // correct — `data` was just echoed straight back. Accept EITHER shape:
     // the real bare-array one, and a possible future/legacy wrapped one.
+    // `discovery` tells the caller what became of the result. `data` alone
+    // cannot: it is also sent when nothing could be read or stored.
+    let read = false;
     try {
       const data = result.stdout ? parseAgentJsonStdout(result.stdout) as any : null;
       const instances = Array.isArray(data)
         ? data
         : Array.isArray(data?.instances)
           ? data.instances
-          : null;
+          : result.stdout && data === null
+            ? [] // a nil list marshals to `null`
+            : null;
+      read = instances !== null;
       if (instances) {
         // One savepoint around the upserts: a failed statement rolls back and the
         // request transaction survives the fallback below (#11203).
@@ -287,13 +293,13 @@ mssqlRoutes.post(
           }
         });
       }
-      return c.json({ data });
+      return c.json({ data, discovery: instances ? { outcome: 'stored', found: instances.length } : { outcome: 'unreadable' } });
     } catch (err) {
       // Now reachable for a failed upsert too, so say so: the raw output below
       // reads as a success with nothing persisted (#11203).
       // The code, not the error: its message carries query params or raw stdout.
       console.error('[backup:mssql] discovery result not parsed or not persisted', { deviceId, code: pgErrorCode(err) ?? (err instanceof Error ? err.name : 'unknown') });
-      return c.json({ data: result.stdout });
+      return c.json({ data: result.stdout, discovery: { outcome: read ? 'not_stored' : 'unreadable' } });
     }
   }
 );

@@ -495,7 +495,14 @@
     "tde": "TDE",
     "enabled": "Aktiviert",
     "off": "Aus",
-    "backupNow": "Jetzt sichern"
+    "backupNow": "Jetzt sichern",
+    "discoveryFailed": "Die SQL Server-Erkennung ist fehlgeschlagen. Versuchen Sie es erneut.",
+    "discoveryUnreadable": "Die Erkennung wurde ausgeführt, aber Breeze konnte das Ergebnis des Geräts nicht lesen. Die Liste wurde nicht aktualisiert.",
+    "discoveryNotStored": "Die Erkennung wurde ausgeführt, aber Breeze konnte das Ergebnis nicht speichern. Die Liste wurde nicht aktualisiert.",
+    "discoveryNothingFound": "Die Erkennung ist abgeschlossen und hat auf diesem Gerät keine SQL Server-Instanzen gefunden.",
+    "discoveryFound": "Erkennung abgeschlossen: {{count}} SQL Server-Instanzen gefunden.",
+    "discoveryFound_one": "Erkennung abgeschlossen: {{count}} SQL Server-Instanz gefunden.",
+    "discoveryFound_other": "Erkennung abgeschlossen: {{count}} SQL Server-Instanzen gefunden."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Wiederherstellungs-Bootstrap-Tools werden geladen...",
@@ -947,7 +954,6 @@
     "type": "Typ",
     "status": "Status",
     "lastSync": "Letzte Synchronisierung",
-    "snapshots": "Snapshots",
     "size": "Größe",
     "actions": "Aktionen",
     "sync": "Synchronisieren",

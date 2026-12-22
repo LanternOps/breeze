@@ -20,6 +20,7 @@ import { formatBytes, formatTime } from './backupDashboardHelpers';
 import MaturityBadge from '../shared/MaturityBadge';
 import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
+import { handleActionError, runAction } from '@/lib/runAction';
 import '../../lib/i18n';
 
 // ── Types ──────────────────────────────────────────────────────────
@@ -65,6 +66,20 @@ type BackupChain = {
   snapshots: BackupChainSnapshot[];
 };
 
+/** What POST /backup/mssql/discover says became of the result. */
+type DiscoveryResponse = {
+  data?: unknown;
+  discovery?: { outcome: 'stored' | 'not_stored' | 'unreadable'; found?: number };
+};
+
+type DiscoveryNotice = { tone: 'success' | 'info' | 'error'; text: string };
+
+const NOTICE_CLASS: Record<DiscoveryNotice['tone'], string> = {
+  success: 'border-success/40 bg-success/10 text-success',
+  info: 'bg-muted/40 text-foreground',
+  error: 'border-destructive/40 bg-destructive/10 text-destructive',
+};
+
 type InstanceStatus = 'online' | 'offline' | 'unknown';
 
 const instanceStatusConfig: Record<InstanceStatus, { label: string; className: string }> = {
@@ -91,6 +106,7 @@ export default function MssqlDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [message, setMessage] = useState<string>();
+  const [discoveryNotice, setDiscoveryNotice] = useState<DiscoveryNotice>();
   const [expandedInstanceId, setExpandedInstanceId] = useState<string | null>(null);
   const [discoveringDeviceId, setDiscoveringDeviceId] = useState<string | null>(null);
   const [backingUpDb, setBackingUpDb] = useState<string | null>(null);
@@ -154,21 +170,30 @@ export default function MssqlDashboard() {
       setDiscoveringDeviceId(deviceId);
       setError(undefined);
       setMessage(undefined);
-      const response = await fetchWithAuth(`/backup/mssql/discover/${deviceId}`, {
-        method: 'POST',
+      setDiscoveryNotice(undefined);
+      const { data, discovery } = await runAction<DiscoveryResponse>({
+        request: () => fetchWithAuth(`/backup/mssql/discover/${deviceId}`, { method: 'POST' }),
+        errorFallback: t('mssqlDashboard.discoveryFailed'),
+        parseSuccess: (body) => (body ?? {}) as DiscoveryResponse,
       });
-      if (!response.ok) {
-        const body = await response.json().catch(() => null);
-        throw new Error(body?.error ?? 'Discovery failed');
-      }
-      await fetchData();
-      setMessage('SQL Server discovery completed.');
+      const outcome = discovery?.outcome ?? (Array.isArray(data) ? 'stored' : 'unreadable');
+      const found = discovery?.found ?? (Array.isArray(data) ? data.length : 0);
+      if (outcome === 'stored') await fetchData();
+      setDiscoveryNotice(
+        outcome === 'unreadable'
+          ? { tone: 'error', text: t('mssqlDashboard.discoveryUnreadable') }
+          : outcome === 'not_stored'
+            ? { tone: 'error', text: t('mssqlDashboard.discoveryNotStored') }
+            : found === 0
+              ? { tone: 'info', text: t('mssqlDashboard.discoveryNothingFound') }
+              : { tone: 'success', text: t('mssqlDashboard.discoveryFound', { count: found }) },
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Discovery failed');
+      handleActionError(err, t('mssqlDashboard.discoveryFailed'));
     } finally {
       setDiscoveringDeviceId(null);
     }
-  }, [fetchData]);
+  }, [fetchData, t]);
 
   const handleBackupDb = useCallback(async (instance: MssqlInstance, databaseName: string) => {
     const key = `${instance.id}:${databaseName}`;
@@ -237,6 +262,17 @@ export default function MssqlDashboard() {
     setExpandedInstanceId((prev) => (prev === id ? null : id));
   };
 
+  const discoveryResult = discoveryNotice && (
+    <div
+      role="status"
+      data-testid="mssql-discovery-result"
+      data-tone={discoveryNotice.tone}
+      className={cn('rounded-md border px-3 py-2 text-sm', NOTICE_CLASS[discoveryNotice.tone])}
+    >
+      {discoveryNotice.text}
+    </div>
+  );
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-16">
@@ -271,6 +307,7 @@ export default function MssqlDashboard() {
         <p className="mt-1 text-sm text-muted-foreground">
           {emptyStateDescription}
         </p>
+        {discoveryResult && <div className="mt-4 max-w-lg">{discoveryResult}</div>}
         {discoveryTargets.length > 0 && (
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
             {singleEligibleDiscoveryTarget ? (
@@ -335,6 +372,7 @@ export default function MssqlDashboard() {
           {error}
         </div>
       )}
+      {discoveryResult}
       {message && (
         <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success">
           {message}

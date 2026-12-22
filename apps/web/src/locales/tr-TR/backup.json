@@ -495,7 +495,14 @@
     "tde": "TDE",
     "enabled": "Etkin",
     "off": "Kapalı",
-    "backupNow": "Şimdi Yedekle"
+    "backupNow": "Şimdi Yedekle",
+    "discoveryFailed": "SQL Server keşfi başarısız oldu. Lütfen yeniden deneyin.",
+    "discoveryUnreadable": "Keşif çalıştı, ancak Breeze cihazdan gelen sonucu okuyamadı. Liste güncellenmedi.",
+    "discoveryNotStored": "Keşif çalıştı, ancak Breeze sonucu kaydedemedi. Liste güncellenmedi.",
+    "discoveryNothingFound": "Keşif tamamlandı ve bu cihazda SQL Server örneği bulunamadı.",
+    "discoveryFound": "Keşif tamamlandı: {{count}} SQL Server örneği bulundu.",
+    "discoveryFound_one": "Keşif tamamlandı: {{count}} SQL Server örneği bulundu.",
+    "discoveryFound_other": "Keşif tamamlandı: {{count}} SQL Server örneği bulundu."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Kurtarma önyükleme araçları yükleniyor...",
@@ -947,7 +954,6 @@
     "type": "Tür",
     "status": "Durum",
     "lastSync": "Son Senkronizasyon",
-    "snapshots": "Anlık Görüntüler",
     "size": "Boyut",
     "actions": "Eylemler",
     "sync": "Senkronizasyon",

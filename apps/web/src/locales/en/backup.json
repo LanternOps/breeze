@@ -495,7 +495,14 @@
     "tde": "TDE",
     "enabled": "Enabled",
     "off": "Off",
-    "backupNow": "Backup Now"
+    "backupNow": "Backup Now",
+    "discoveryFailed": "SQL Server discovery failed. Please try again.",
+    "discoveryUnreadable": "Discovery ran, but Breeze could not read the result from the device. The list was not updated.",
+    "discoveryNotStored": "Discovery ran, but Breeze could not save the result. The list was not updated.",
+    "discoveryNothingFound": "Discovery finished and found no SQL Server instances on this device.",
+    "discoveryFound": "Discovery finished: {{count}} SQL Server instances found.",
+    "discoveryFound_one": "Discovery finished: {{count}} SQL Server instance found.",
+    "discoveryFound_other": "Discovery finished: {{count}} SQL Server instances found."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Loading recovery bootstrap tools...",
@@ -947,7 +954,6 @@
     "type": "Type",
     "status": "Status",
     "lastSync": "Last Sync",
-    "snapshots": "Snapshots",
     "size": "Size",
     "actions": "Actions",
     "sync": "Sync",

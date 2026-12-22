@@ -495,7 +495,14 @@
     "tde": "TDE",
     "enabled": "Ativado",
     "off": "Desligado",
-    "backupNow": "Fazer backup agora"
+    "backupNow": "Fazer backup agora",
+    "discoveryFailed": "A descoberta do SQL Server falhou. Tente novamente.",
+    "discoveryUnreadable": "A descoberta foi executada, mas o Breeze não conseguiu ler o resultado do dispositivo. A lista não foi atualizada.",
+    "discoveryNotStored": "A descoberta foi executada, mas o Breeze não conseguiu salvar o resultado. A lista não foi atualizada.",
+    "discoveryNothingFound": "A descoberta terminou e não encontrou instâncias do SQL Server neste dispositivo.",
+    "discoveryFound": "Descoberta concluída: {{count}} instâncias do SQL Server encontradas.",
+    "discoveryFound_one": "Descoberta concluída: {{count}} instância do SQL Server encontrada.",
+    "discoveryFound_other": "Descoberta concluída: {{count}} instâncias do SQL Server encontradas."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Carregando ferramentas de bootstrap de recuperação...",
@@ -947,7 +954,6 @@
     "type": "Tipo",
     "status": "Status",
     "lastSync": "Última sincronização",
-    "snapshots": "Instantâneos",
     "size": "Tamanho",
     "actions": "Ações",
     "sync": "Sincronizar",
