@@ -116,10 +116,10 @@ describe('a WebRTC peer that never connects does not re-offer forever (#11838)',
     const cardEnd = card.indexOf("{status === 'disconnected' && (");
     const errorCard = card.slice(0, cardEnd);
     expect(errorCard).toContain('errorDocsUrl &&');
-    expect(errorCard).toContain('openExternal(errorDocsUrl)');
     const retry = errorCard.slice(0, errorCard.search(/^\s+Retry$/m));
     expect(retry).toContain('setErrorDocs(null)');
-    // Opened through the shell plugin, not by navigating the viewer window.
-    expect(source).toMatch(/import \{ open as openExternal \} from '@tauri-apps\/plugin-shell';/);
+    // Opened by the host (the shell plugin: host/tauriHost.test.ts), not by
+    // navigating the viewer window.
+    expect(errorCard).toContain('host.openExternal(errorDocsUrl)');
   });
 });
