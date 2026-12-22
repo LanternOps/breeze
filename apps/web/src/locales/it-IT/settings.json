@@ -7464,7 +7464,8 @@
       "loadAppliedPolicies": "Impossibile caricare i criteri che si applicano anche qui",
       "saveSite": "Impossibile salvare il sito",
       "assignPolicy": "Impossibile assegnare il criterio",
-      "removeAssignment": "Impossibile rimuovere l'assegnazione del criterio"
+      "removeAssignment": "Impossibile rimuovere l'assegnazione del criterio",
+      "loadPolicyChoices": "Impossibile caricare i criteri tra cui scegliere"
     },
     "saveStatus": {
       "unsaved": "Modifiche non salvate",

@@ -7469,7 +7469,8 @@
       "loadAppliedPolicies": "Could not load the policies that also apply here",
       "saveSite": "Failed to save site",
       "assignPolicy": "Failed to assign policy",
-      "removeAssignment": "Failed to remove policy assignment"
+      "removeAssignment": "Failed to remove policy assignment",
+      "loadPolicyChoices": "The policies to choose from could not be loaded"
     },
     "saveStatus": {
       "unsaved": "Unsaved changes",

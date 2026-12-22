@@ -7411,7 +7411,8 @@
       "loadAppliedPolicies": "Die Richtlinien, die hier ebenfalls gelten, konnten nicht geladen werden",
       "saveSite": "Standort konnte nicht gespeichert werden",
       "assignPolicy": "Richtlinie konnte nicht zugewiesen werden",
-      "removeAssignment": "Die Richtlinienzuweisung konnte nicht entfernt werden"
+      "removeAssignment": "Die Richtlinienzuweisung konnte nicht entfernt werden",
+      "loadPolicyChoices": "Die auswählbaren Richtlinien konnten nicht geladen werden"
     },
     "saveStatus": {
       "unsaved": "Nicht gespeicherte Änderungen",

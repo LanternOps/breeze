@@ -7464,7 +7464,8 @@
       "loadAppliedPolicies": "Impossible de charger les politiques qui s’appliquent aussi ici",
       "saveSite": "Impossible d’enregistrer le site",
       "assignPolicy": "Impossible d’attribuer une politique",
-      "removeAssignment": "Impossible de supprimer l’attribution de politique"
+      "removeAssignment": "Impossible de supprimer l’attribution de politique",
+      "loadPolicyChoices": "Impossible de charger les politiques proposées"
     },
     "saveStatus": {
       "unsaved": "Modifications non enregistrées",

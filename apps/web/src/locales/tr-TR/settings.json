@@ -7474,7 +7474,8 @@
       "loadAppliedPolicies": "Burada da geçerli olan politikalar yüklenemedi",
       "saveSite": "Site kaydedilemedi",
       "assignPolicy": "Politika atanamadı",
-      "removeAssignment": "Politika ataması kaldırılamadı"
+      "removeAssignment": "Politika ataması kaldırılamadı",
+      "loadPolicyChoices": "Seçilebilecek politikalar yüklenemedi"
     },
     "saveStatus": {
       "unsaved": "Kaydedilmemiş değişiklikler",

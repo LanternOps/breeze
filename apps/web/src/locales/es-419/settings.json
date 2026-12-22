@@ -7411,7 +7411,8 @@
       "loadAppliedPolicies": "No se pudieron cargar las políticas que también se aplican aquí",
       "saveSite": "No se pudo guardar el sitio",
       "assignPolicy": "No se pudo asignar la política",
-      "removeAssignment": "No se pudo eliminar la asignación de política"
+      "removeAssignment": "No se pudo eliminar la asignación de política",
+      "loadPolicyChoices": "No se pudieron cargar las políticas para elegir"
     },
     "saveStatus": {
       "unsaved": "Cambios no guardados",
