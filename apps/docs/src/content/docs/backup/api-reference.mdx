@@ -38,7 +38,7 @@ This page lists all backup API endpoints for teams building integrations or auto
 | POST | `/backup/jobs/run/:deviceId` | Trigger manual backup |
 | POST | `/backup/jobs/:id/cancel` | Cancel a running/queued job |
 | GET | `/backup/jobs/run-all/preview` | Preview a run-all: counts of eligible, offline, and already-running devices |
-| POST | `/backup/jobs/run-all` | Trigger a manual backup on every device with an assigned backup policy |
+| POST | `/backup/jobs/run-all` | Trigger a manual backup on every device with an assigned backup policy. `notStarted` lists the devices that got no backup, or not all of theirs, each with a `reason` |
 
 ---
 
@@ -121,6 +121,7 @@ This page lists all backup API endpoints for teams building integrations or auto
 | Method | Path | Description |
 |--------|------|-------------|
 | POST | `/backup/bmr/tokens` | Generate recovery token (`snapshotId`, optional `expiresInHours`, `restoreType`, `targetConfig`). Needs a proven second factor: a session signed in with one, a step-up grant in `secondFactorGrant` (operation `recovery_credential_mint`, resource `{ kind: "bmr_token", snapshotId }`), or a current authenticator code in `reauthMfaCode`. Refused with `TWO_FACTOR_DISABLED` when the server runs with `ENABLE_2FA=false` |
+| GET | `/backup/bmr/tokens` | List recovery tokens, newest first (`limit`, `offset`, `status`, `deviceId`, `snapshotId`). `pagination.total` is the number of tokens that match |
 | GET | `/backup/bmr/tokens/:id` | Get recovery token metadata |
 
 ### Boot Media
