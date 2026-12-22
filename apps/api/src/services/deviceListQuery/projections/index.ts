@@ -136,6 +136,12 @@ export interface DeviceListProjection {
    * "Unknown" for a report without a reading, as the page shows it (#14388).
    */
   exportEmpty?: Readonly<Record<string, (values: Readonly<Record<string, unknown>>) => string | null>>;
+  /**
+   * The CSV cell for a field whose column draws more than that one value, read
+   * from the row's whole `projections.<name>` and written in place of the
+   * field's own value. The Removal column adds the automatic uninstall (#14840).
+   */
+  exportCell?: Readonly<Record<string, (values: Readonly<Record<string, unknown>>) => string | null>>;
 }
 
 export const DEVICE_LIST_PROJECTIONS: Readonly<Record<string, DeviceListProjection>> = Object.freeze({

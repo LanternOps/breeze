@@ -135,6 +135,12 @@ export const softwareRemovalProjection: DeviceListProjection = {
     automatic: sql`${alias}.automatic`,
   },
   empty: Object.freeze({ status: null, runId: null, reason: null, completedAt: null, automatic: null }),
+  // The Removal column draws both states, so its CSV cell carries both (#14840):
+  // "queued", "automatic uninstall queued", "found_again, automatic uninstall queued".
+  exportCell: Object.freeze({
+    status: ({ status, automatic }: Readonly<Record<string, unknown>>) =>
+      [status, automatic && `automatic uninstall ${automatic}`].filter(Boolean).join(', ') || null,
+  }),
   filterFields: {
     'softwareRemoval.status': {
       deviceReported: true,
