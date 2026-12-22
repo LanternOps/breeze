@@ -1,6 +1,6 @@
 ---
 title: What applies to a site and what runs on it
-status: Draft, open decisions in §8
+status: Approved 2026-12-22. D1 to D7 are settled as recommended (A in each)
 date: 2026-12-22
 issues: "#14513 (this spec)"
 epics: "#13118 (usability priority 1: working across customers with fewer clicks)"
@@ -44,8 +44,7 @@ So an empty tab can sit on a site that ten policies govern. The only read of wha
   Warranty prefers the higher priority number (`services/warrantyPolicyResolution.ts:42-55`). Device lifecycle reads only partner and
   organization assignments (`services/deviceLifecyclePolicy.ts:85-92`). An automation link with nothing live in it is passed over
   (`services/configPolicyAutomationRows.ts:22-37`).
-- Warranty, Helper, Privileged Access and OneDrive take no account of role and OS filters
-  (`warrantyPolicyResolution.ts:40`, `services/helperSettings.ts:165`, `routes/agents/helpers.ts:3825`, `:4092`).
+- Each feature's resolver decides how it reads an assignment's role and OS filters.
 - Only `active` policies count. The owner must be the device's organization or its partner (`configurationPolicy.ts:4356-4364`).
   A policy carries its parent's features where it has none of its own (`:4365-4370`).
 - A device in the partner's holding organization gets nothing from the partner (`:4221-4225`).
@@ -130,8 +129,8 @@ type SiteAppliedPolicies = {
 Which rows are returned:
 
 - Active policies with at least one feature link, owned by the site's organization or its partner, as in the resolver.
-- Partner and organization rows: always, with 0 when a filter matches no device here. Hiding them would be wrong for the features that ignore
-  filters (§2.1), and for a site with no devices yet.
+- Partner and organization rows: always, with 0 when a filter matches no device here. A site with no devices yet must
+  still show them, and a row that comes and goes with the device mix is hard to trust.
 - Group rows: only when the group has at least one member device here that passes the assignment's filter.
 - A site of a hidden organization (holding or Quick Support, `services/unassignedPool/visibility.ts:20-26`): 404. Those organizations are not in
   the site lists, and policies reach them by different rules.
@@ -250,7 +249,7 @@ groups, with the number of devices each one covers there."
 ## 7. Out of scope
 
 - Which policy wins on which device, for a whole site.
-- Changing how any feature treats role and OS filters (§2.1). This spec only reports it.
+- Any change to how a feature resolves its policy.
 - Configuration policies assigned to a single device. The tab says where they are.
 - Software deployments and scheduled scripts (D1). Jobs.
 - Assigning, removing or changing anything from the new list.
