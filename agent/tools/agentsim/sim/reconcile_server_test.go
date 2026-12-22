@@ -105,7 +105,8 @@ func (r *reconciler) answered(sock *fakeSocket, a agentws.ReconcileAnswer) {
 		return
 	}
 	for _, item := range a.Answers {
-		if item.State != agentws.ReconcileNeverAccepted || !(r.credulous || believes(r.record(item.ID), hello)) {
+		believed := r.credulous || believes(r.record(item.ID), hello)
+		if item.State != agentws.ReconcileNeverAccepted || !believed {
 			continue
 		}
 		r.mu.Lock()
