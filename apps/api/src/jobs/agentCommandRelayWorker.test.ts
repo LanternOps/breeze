@@ -251,7 +251,7 @@ describe('processAgentCommandRelayJob', () => {
     await processAgentCommandRelayJob(fakeJob());
 
     expect(vi.mocked(writeRelayAckPayload).mock.calls).toEqual([
-      ['relay-1', { status: 'infrastructure_error', message: 'the delivery record could not be written; nothing was sent' }],
+      ['relay-1', { status: 'infrastructure_error', reason: 'not_recorded', message: 'the delivery record could not be written; nothing was sent' }],
     ]);
     expect(vi.mocked(releaseRelaySendClaim).mock.calls).toEqual([['agent-1', 'cmd-1']]);
     expect(markRelaySendComplete).not.toHaveBeenCalled();

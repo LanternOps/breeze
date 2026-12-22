@@ -2,6 +2,9 @@ import { useTranslation } from 'react-i18next';
 import { Clock, Globe, Shield, User, X } from 'lucide-react';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useAuditActionFormatter } from '@/lib/auditFormat';
+import { AuditResultChip } from './AuditResultChip';
+
+export type AuditActionResult = 'success' | 'failure' | 'denied';
 
 export type AuditLogEntry = {
   id: string;
@@ -12,6 +15,8 @@ export type AuditLogEntry = {
   details: string;
   ipAddress: string;
   userAgent: string;
+  /** Absent when the answer does not carry it; never guessed. */
+  result?: AuditActionResult;
   sessionId: string;
   user: {
     name: string;
@@ -86,6 +91,10 @@ export default function AuditLogDetail({ entry, isOpen, onClose, timezone }: Aud
                   <span className="font-medium text-foreground">{t('audit.auditLogDetail.fields.action')}</span>{' '}
                   {formatAuditAction(entry.action)}{' '}
                   <code className="font-mono text-xs text-muted-foreground">({entry.action})</code>
+                </p>
+                <p data-testid="audit-detail-result">
+                  <span className="font-medium text-foreground">{t('audit.auditLogDetail.fields.result')}</span>{' '}
+                  <AuditResultChip result={entry.result} />
                 </p>
                 <p>
                   <span className="font-medium text-foreground">{t('audit.auditLogDetail.fields.resource')}</span> {entry.resource}{' '}

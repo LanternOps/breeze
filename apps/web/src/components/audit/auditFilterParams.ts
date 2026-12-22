@@ -3,7 +3,8 @@
  * CSV export (#8366), kept apart from the component so they can be unit-tested.
  */
 
-export type DatePreset = 'today' | '7d' | '30d' | 'custom';
+/** `any` = no date limit, which is what the trail shows until someone picks a range. */
+export type DatePreset = 'any' | 'today' | '7d' | '30d' | 'custom';
 
 export type ActiveFilters = {
   datePreset: DatePreset;
@@ -86,13 +87,41 @@ export function appendFilterParams(params: URLSearchParams, filters: ActiveFilte
   if (filters.search) params.set('q', filters.search);
 }
 
+/** Whether the dates narrow the list. A custom range with neither date set does not. */
+export function hasDateFilter(filters: ActiveFilters): boolean {
+  if (filters.datePreset === 'any') return false;
+  return filters.datePreset !== 'custom' || !!(filters.startDate || filters.endDate);
+}
+
+/** Whether something other than the dates narrows the list. */
+export function hasFiltersBesidesDates(filters: ActiveFilters | null): boolean {
+  return filters !== null && hasActiveFilters({ ...filters, datePreset: 'any' });
+}
+
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Whether "Last 7 days" covers less time than the dates of these filters. */
+export function lastSevenDaysIsShorter(filters: ActiveFilters | null): boolean {
+  if (!filters) return true;
+  if (filters.datePreset === 'today' || filters.datePreset === '7d') return false;
+  const { startDate, endDate } = filters;
+  if (filters.datePreset !== 'custom' || !startDate) return true;
+  const end = endDate ? Date.parse(endDate) : Date.now();
+  return end - Date.parse(startDate) > SEVEN_DAYS_MS;
+}
+
+/** How many kinds of filter narrow the list: dates, user, actions, resources, text. */
+export function countActiveFilters(filters: ActiveFilters | null): number {
+  if (!filters) return 0;
+  return [
+    hasDateFilter(filters),
+    !!(filters.userId || filters.userEmail),
+    filters.actions.length > 0,
+    filters.resources.length > 0,
+    !!filters.search,
+  ].filter(Boolean).length;
+}
+
 export function hasActiveFilters(filters: ActiveFilters | null): boolean {
-  if (!filters) return false;
-  return !!(
-    filters.userId ||
-    filters.userEmail ||
-    filters.actions.length > 0 ||
-    filters.resources.length > 0 ||
-    filters.search
-  );
+  return countActiveFilters(filters) > 0;
 }

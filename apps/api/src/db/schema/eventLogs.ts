@@ -46,7 +46,10 @@ export const deviceEventLogs = pgTable('device_event_logs', {
 }));
 
 export interface SavedLogSearchFilters {
+  /** Fixed times. An absent `end` means the moment the search runs. */
   timeRange?: { start?: string; end?: string };
+  /** The last N hours, counted back from the moment the search runs. Takes the place of `timeRange`. */
+  lastHours?: number;
   level?: Array<typeof eventLogLevelEnum.enumValues[number]>;
   category?: Array<typeof eventLogCategoryEnum.enumValues[number]>;
   query?: string;
