@@ -29,6 +29,12 @@ describe('tierConfig lists the manage_software_inventory removal actions', () =>
     expect(entry.description).not.toMatch(/stop_removing/);
   });
 
+  it('says remove is not offered to AI agents (#14640)', () => {
+    const entry = TIER_DEFINITIONS.find((t) => t.tier === 3)!.tools
+      .find((tool) => tool.name.startsWith('manage_software_inventory'))!;
+    expect(entry.description).toMatch(/remove uninstalls an application from devices \(not offered to AI agents/);
+  });
+
   it('lists devices.execute on the tool row', () => {
     const row = RATE_LIMIT_CONFIGS.find((c) => c.toolName === 'manage_software_inventory');
     expect(row?.permission).toBe('devices.read / devices.write / devices.execute');

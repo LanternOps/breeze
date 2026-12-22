@@ -24,6 +24,7 @@
  *    title on the org's Default Blocklist (devices.write and organization-wide
  *    governance, as POST /keep-removing). `stop_removal` stops the title's
  *    running removals in the organization; it does not turn keep removing off.
+ *    `remove` is AGENT_HUMAN_ONLY_ACTIONS (#14640): a person asks for it.
  *
  * Approve permits a title (an allowlist rule marked permitted, not required)
  * and takes it off the default blocklist; deny takes it off the default
