@@ -141,3 +141,17 @@ describe('validateCustomFieldMap', () => {
     });
   });
 });
+
+describe('validateCustomFieldMap: rules of the definition', () => {
+  it('checks "required" and the length, except for a value sent back as it is stored', async () => {
+    vi.mocked(loadVisibleCustomFieldDefinitions).mockResolvedValue([
+      def({ fieldKey: 'owner', required: true }),
+      def({ fieldKey: 'tag', options: { minLength: 4 } }),
+    ]);
+    expect(await validateCustomFieldMap(ORG_ID, null, { owner: '', tag: 'ab' }, { owner: 'Desk', tag: 'cd' })).toEqual({
+      ok: false,
+      rejected: [{ fieldKey: 'owner', reason: 'required' }, { fieldKey: 'tag', reason: 'too_short' }],
+    });
+    expect((await validateCustomFieldMap(ORG_ID, null, { tag: 'cd' }, { tag: 'cd' })).ok).toBe(true);
+  });
+});

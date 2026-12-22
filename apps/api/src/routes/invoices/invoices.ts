@@ -6,13 +6,14 @@ import { requireScope, requirePermission, type AuthContext } from '../../middlew
 import { PERMISSIONS } from '../../services/permissions';
 import {
   createManualInvoiceSchema, updateInvoiceSchema, manualLineSchema, catalogLineSchema,
-  bundleLineSchema, updateLineSchema, listInvoicesQuerySchema, changeCurrencySchema
+  bundleLineSchema, updateLineSchema, listInvoicesQuerySchema, billingListTotalsQuerySchema, changeCurrencySchema
 } from '@breeze/shared';
 import {
   createManualInvoice, getInvoice, listInvoices, addManualLine, addCatalogLine, addBundleLine,
   updateLine, removeLine, deleteDraftInvoice, updateInvoice, updateIssuedDueDate,
   changeInvoiceCurrency, refreshDraftTimeLines, getOwnedInvoiceOr404, requireInvoiceAccess
 } from '../../services/invoiceService';
+import { countInvoices, getInvoiceTotals } from '../../services/invoiceListQuery';
 import { assembleCustomerInvoiceDocument } from '../../services/customerDocument';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { auditBillingDocument } from '../../services/billingDocumentAudit';
@@ -64,7 +65,18 @@ export function handleServiceError(
 }
 
 invoiceCrudRoutes.get('/', scopes, readPerm, zValidator('query', listInvoicesQuerySchema), async (c) => {
-  try { return c.json({ data: await listInvoices(c.req.valid('query'), invoiceActorFrom(c)) }); }
+  try {
+    const { includeTotal, ...query } = c.req.valid('query');
+    const actor = invoiceActorFrom(c);
+    const data = await listInvoices(query, actor);
+    return c.json(includeTotal ? { data, total: await countInvoices(query, actor) } : { data });
+  }
+  catch (err) { return handleServiceError(c, err); }
+});
+// Before /:id. Totals of the whole book in the organization in view: same scope,
+// permission and row access as the list, but none of the list's filters.
+invoiceCrudRoutes.get('/totals', scopes, readPerm, zValidator('query', billingListTotalsQuerySchema), async (c) => {
+  try { return c.json({ data: await getInvoiceTotals(c.req.valid('query'), invoiceActorFrom(c)) }); }
   catch (err) { return handleServiceError(c, err); }
 });
 invoiceCrudRoutes.post('/', scopes, writePerm, zValidator('json', createManualInvoiceSchema), async (c) => {
