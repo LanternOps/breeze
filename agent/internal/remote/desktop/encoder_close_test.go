@@ -63,10 +63,10 @@ func TestVideoEncoderEveryMethodIsSafeAfterClose(t *testing.T) {
 		return &stubEncoder{}, nil
 	})
 
-	typ := reflect.TypeOf(&VideoEncoder{})
-	for i := 0; i < typ.NumMethod(); i++ {
-		if _, ok := encoderAfterCloseCalls[typ.Method(i).Name]; !ok {
-			t.Errorf("VideoEncoder.%s has no after-Close case; add one", typ.Method(i).Name)
+	typ := reflect.TypeFor[*VideoEncoder]()
+	for method := range typ.Methods() {
+		if _, ok := encoderAfterCloseCalls[method.Name]; !ok {
+			t.Errorf("VideoEncoder.%s has no after-Close case; add one", method.Name)
 		}
 	}
 
@@ -95,7 +95,7 @@ func TestVideoEncoderEveryMethodIsSafeAfterClose(t *testing.T) {
 func TestVideoEncoderSecondCloseIsHarmless(t *testing.T) {
 	backend := &closeCountingEncoder{}
 	enc := &VideoEncoder{backend: backend}
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		if err := enc.Close(); err != nil {
 			t.Fatalf("Close #%d: %v", i+1, err)
 		}
@@ -208,7 +208,7 @@ func TestLiveEncoderFailureIsStillLogged(t *testing.T) {
 	logs := captureWarnings(t)
 	s := closingSession(t)
 	s.adaptive.SetEncoder(&VideoEncoder{backend: &failingBitrateEncoder{}})
-	for i := 0; i < 8; i++ {
+	for range 8 {
 		s.onViewerDataChannelMessage("control", []byte(lossyViewerStats))
 	}
 	if !strings.Contains(logs.String(), "driver refused") {
@@ -219,9 +219,9 @@ func TestLiveEncoderFailureIsStillLogged(t *testing.T) {
 // Statistics keep arriving on pion's goroutine while Close runs on another.
 // A panic in that goroutine kills the test binary, as it killed the helper.
 func TestViewerStatsRaceEncoderClose(t *testing.T) {
-	for i := 0; i < 50; i++ {
+	for range 50 {
 		s := closingSession(t)
-		for j := 0; j < 5; j++ {
+		for range 5 {
 			s.onViewerDataChannelMessage("control", []byte(lossyViewerStats))
 		}
 		start := make(chan struct{})
@@ -230,7 +230,7 @@ func TestViewerStatsRaceEncoderClose(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			for j := 0; j < 10; j++ {
+			for range 10 {
 				s.onViewerDataChannelMessage("control", []byte(lossyViewerStats))
 			}
 		}()
