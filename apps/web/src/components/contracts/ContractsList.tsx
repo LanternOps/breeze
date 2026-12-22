@@ -22,7 +22,7 @@ import { StatCard } from '../billing/shared/StatCard';
 import { type BillingTotalsBase, type CurrencyAmount, useBillingTotals } from '../billing/shared/useBillingTotals';
 import { TotalsUnavailableCard } from '../billing/shared/TotalsUnavailableCard';
 import { ListShownFooter } from '../billing/shared/ListShownFooter';
-import { useDebouncedSearch, usePagedBillingList } from '../billing/shared/usePagedBillingList';
+import { SEARCH_MAX_LENGTH, useDebouncedSearch, usePagedBillingList } from '../billing/shared/usePagedBillingList';
 import { ApproximateMoneyLine } from '../billing/shared/ApproximateMoneyLine';
 import { SortableTh } from '../billing/shared/SortableTh';
 import { TableSkeleton } from '../billing/shared/TableSkeleton';
@@ -318,6 +318,7 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
           onChange={(e) => setSearch(e.target.value)}
           placeholder={t('contracts.contractsList.filters.searchPlaceholder')}
           aria-label={t('contracts.contractsList.filters.searchAria')}
+          maxLength={SEARCH_MAX_LENGTH}
           data-testid="contracts-search"
           className="h-10 min-w-[12rem] flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
         />

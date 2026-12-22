@@ -125,6 +125,24 @@ describe.each(PAGES)('$name list', ({ name, Page, prefix, row, rowId, select, so
     expect(shown()).toBe('Showing 1 of 1');
   });
 
+  it('still reaches the last record when a shown one was deleted while paging', async () => {
+    book = book.slice(0, 101);
+    render(<Page />);
+    await waitFor(() => expect(shown()).toBe('Showing 50 of 101'));
+    book = book.filter((r) => r.id !== 'r7');
+    fireEvent.click(screen.getByTestId(`${prefix}-load-more`));
+    // 100 rows and 100 records, but one of the rows is the deleted one.
+    await waitFor(() => expect(shown()).toBe('Showing 100 of 100'));
+    fireEvent.click(screen.getByTestId(`${prefix}-load-more`));
+    await waitFor(() => expect(screen.getByTestId(rowId('r100'))).toBeInTheDocument());
+    expect(screen.queryByTestId(`${prefix}-load-more`)).not.toBeInTheDocument();
+  });
+
+  it('does not take a search the server would refuse for its length', async () => {
+    await open();
+    expect(screen.getByTestId(`${prefix}-search`)).toHaveAttribute('maxlength', '200');
+  });
+
   it('starts over when the last row is gone and no new record can be reached', async () => {
     await open();
     // The server restarts from the top when it cannot find the cursor row.
@@ -134,4 +152,17 @@ describe.each(PAGES)('$name list', ({ name, Page, prefix, row, rowId, select, so
     expect(screen.queryByTestId(rowId('r0'))).not.toBeInTheDocument();
     expect(screen.getByTestId(rowId('r50'))).toBeInTheDocument();
   });
+});
+
+it('the invoice list sends the dates, on every page', async () => {
+  window.location.hash = '';
+  const rows = Array.from({ length: 50 }, (_, i) => PAGES[0]!.row(i));
+  fetchWithAuth.mockImplementation(async (url: string) => json(url.startsWith('/invoices?') ? { data: rows, total: 60 } : { data: [] }));
+  render(<InvoicesPage />);
+  fireEvent.change(await screen.findByTestId('invoices-filter-from'), { target: { value: '2026-03-01' } });
+  fireEvent.change(screen.getByTestId('invoices-filter-to'), { target: { value: '2026-03-31' } });
+  const last = () => String(fetchWithAuth.mock.calls.filter(([u]) => String(u).startsWith('/invoices?')).at(-1)![0]);
+  await waitFor(() => expect(last()).toContain('from=2026-03-01&to=2026-03-31'));
+  fireEvent.click(await screen.findByTestId('invoices-load-more'));
+  await waitFor(() => expect(last()).toMatch(/from=2026-03-01&to=2026-03-31.*cursor=r49/));
 });

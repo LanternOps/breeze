@@ -2,6 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BillingListParams } from '../../../lib/api/billingList';
 
 const SEARCH_DEBOUNCE_MS = 300;
+/** The server's page size. */
+const PAGE_SIZE = 50;
+/** The longest search the server takes. */
+export const SEARCH_MAX_LENGTH = 200;
 
 /** The search text once typing pauses. Clearing the box takes effect at once. */
 export function useDebouncedSearch(text: string): string {
@@ -53,6 +57,9 @@ export function usePagedBillingList<T extends { id: string }>({ request, loadErr
   const [forbidden, setForbidden] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState(false);
+  // Records vanished while paging, so counting rows no longer tells where the end is.
+  const [tailOpen, setTailOpen] = useState(false);
+  const topTotal = useRef(0);
   // Latest-request-wins. A deep-linked load (`#status=paid`) reads twice — once
   // with the SSR-safe default filters, then again once useHashState adopts the
   // hash (#2421) — and the first answer can arrive last. A new read from the top
@@ -81,6 +88,8 @@ export function usePagedBillingList<T extends { id: string }>({ request, loadErr
       rowsRef.current = body.data ?? [];
       setRows(rowsRef.current);
       setTotal(body.total ?? null);
+      topTotal.current = body.total ?? 0;
+      setTailOpen(false);
       latest.current.onReplaced();
     } catch (err) {
       if (mine === seq.current) setError(err instanceof Error ? err.message : latest.current.loadError);
@@ -110,12 +119,17 @@ export function usePagedBillingList<T extends { id: string }>({ request, loadErr
       if (!body?.data) { setMoreError(true); return; }
       const known = new Set(rowsRef.current.map((r) => r.id));
       const added = body.data.filter((r) => !known.has(r.id));
+      // The end, although a shown row is gone by now.
+      if (body.data.length === 0 && rowsRef.current.length >= (body.total ?? 0)) { setTailOpen(false); return; }
       // Records changed under the list (the last row was deleted, or a new one
       // landed above it). Nothing further can be reached from here: start over.
       if (added.length === 0) { void reload(); return; }
       rowsRef.current = [...rowsRef.current, ...added];
       setRows(rowsRef.current);
-      setTotal(body.total ?? null);
+      setTotal(body.total === undefined ? null : Math.max(body.total, rowsRef.current.length));
+      // Fewer records than at the start: some shown rows are gone, so as many rows as
+      // there are records does not mean all were reached. A full page says: ask again.
+      setTailOpen(body.data.length >= PAGE_SIZE && (body.total ?? 0) < topTotal.current);
     } catch {
       if (mine === seq.current) setMoreError(true);
     } finally {
@@ -125,7 +139,7 @@ export function usePagedBillingList<T extends { id: string }>({ request, loadErr
 
   return {
     rows, total, loading, error, forbidden, loadingMore, moreError,
-    hasMore: total !== null && rows.length < total,
+    hasMore: total !== null && (rows.length < total || tailOpen),
     reload, loadMore,
   };
 }

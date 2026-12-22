@@ -34,7 +34,7 @@ import { StatCard } from '../shared/StatCard';
 import { type BillingTotalsBase, type CurrencyAmount, useBillingTotals } from '../shared/useBillingTotals';
 import { TotalsUnavailableCard } from '../shared/TotalsUnavailableCard';
 import { ListShownFooter } from '../shared/ListShownFooter';
-import { useDebouncedSearch, usePagedBillingList } from '../shared/usePagedBillingList';
+import { SEARCH_MAX_LENGTH, useDebouncedSearch, usePagedBillingList } from '../shared/usePagedBillingList';
 import { ROW_LINK_CLASS, writeHashFilters } from '../shared/listChrome';
 import AccessDenied from '../../shared/AccessDenied';
 import { useCreateIntent } from '../../../lib/keyboard/createIntent';
@@ -427,6 +427,7 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
           placeholder={t('quotes.page.filters.searchPlaceholder')}
           aria-label={t('quotes.page.filters.searchAria')}
           className="h-10 min-w-[12rem] flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+          maxLength={SEARCH_MAX_LENGTH}
           data-testid="quotes-search"
         />
         <select

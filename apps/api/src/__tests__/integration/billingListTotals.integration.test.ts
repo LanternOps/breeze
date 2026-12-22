@@ -7,9 +7,12 @@
  */
 import './setup';
 import { describe, expect, it } from 'vitest';
-import { invoices } from '../../db/schema';
+import { and, sql } from 'drizzle-orm';
+import { db } from '../../db';
+import { contracts, invoices } from '../../db/schema';
 import { contractLineTypeEnum } from '../../db/schema/contracts';
-import { countContracts, getContractTotals } from '../../services/contractListQuery';
+import { contractEstimateJoin } from '../../services/contractEstimateSql';
+import { contractAccessConditions, countContracts, getContractTotals } from '../../services/contractListQuery';
 import { listContracts } from '../../services/contractService';
 import { countInvoices, getInvoiceTotals } from '../../services/invoiceListQuery';
 import { listInvoices } from '../../services/invoiceService';
@@ -126,6 +129,21 @@ describe('contract totals', () => {
     expect(value('site group')).toBe('20.00');
     expect(value('allowance billed')).toBe('13.33');
     expect(value('broken group')).toBeNull();
+    expect(value('retired block hours')).toBe('10.00');
+    expect(value('bad pattern')).toBeNull();
+    // Contract by contract: equal sums could hide two errors, and an order cannot tell none from 0.
+    for (const [run, actor] of [[t.asPartner, t.partnerActor], [t.asOrgA, t.siteActor]] as const) {
+      const [shown, sqlValues] = await run(async () => [
+        await listContracts({ limit: 100 }, actor),
+        await db.select({ id: contracts.id, value: sql<string | null>`contract_estimate.value::text` }).from(contracts)
+          .leftJoin(...await contractEstimateJoin(and(...contractAccessConditions({}, actor)) ?? sql`true`, actor))
+          .where(and(...contractAccessConditions({}, actor))),
+      ] as const);
+      const names = new Map(rows.map((r) => [r.id, r.name]));
+      const byName = (list: Array<{ id: string; value: string | null }>) => Object.fromEntries(list.map((r) => [names.get(r.id), r.value]).sort());
+      expect(shown.length).toBeGreaterThan(0);
+      expect(byName(sqlValues)).toEqual(byName(shown.map((r) => ({ id: r.id, value: r.estimatedPeriodValue }))));
+    }
     expect([...showTotals(totals.monthlyRecurring)].sort()).toEqual([...page.monthly].sort());
     expect(totals).toMatchObject({
       totalCount: page.totalCount, activeCount: page.activeCount, excludedCount: page.excludedCount,

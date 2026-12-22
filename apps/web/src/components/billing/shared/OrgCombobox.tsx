@@ -20,6 +20,7 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type R
 import { ChevronDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '../../../lib/i18n';
+import { SEARCH_MAX_LENGTH } from './usePagedBillingList';
 
 export interface OrgComboboxOption {
   id: string;
@@ -195,6 +196,7 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
               onChange={(e) => changeQuery(e.target.value)}
               onKeyDown={onSearchKeyDown}
               placeholder={searchText}
+              maxLength={serverMode ? SEARCH_MAX_LENGTH : undefined}
               aria-label={searchText}
               role="combobox"
               aria-expanded

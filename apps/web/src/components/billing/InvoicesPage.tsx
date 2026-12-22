@@ -35,7 +35,7 @@ import { StatCard } from './shared/StatCard';
 import { type BillingTotalsBase, type CurrencyAmount, useBillingTotals } from './shared/useBillingTotals';
 import { TotalsUnavailableCard } from './shared/TotalsUnavailableCard';
 import { ListShownFooter } from './shared/ListShownFooter';
-import { useDebouncedSearch, usePagedBillingList } from './shared/usePagedBillingList';
+import { SEARCH_MAX_LENGTH, useDebouncedSearch, usePagedBillingList } from './shared/usePagedBillingList';
 import { appendBillingListParams } from '../../lib/api/billingList';
 import { ROW_LINK_CLASS, writeHashFilters } from './shared/listChrome';
 import { INVOICE_STATUSES, BULK_ID_LIMIT } from '@breeze/shared';
@@ -559,6 +559,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
           placeholder={t('invoicesPage.filters.searchPlaceholder')}
           aria-label={t('invoicesPage.filters.searchAria')}
           className="h-10 min-w-[12rem] flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+          maxLength={SEARCH_MAX_LENGTH}
           data-testid="invoices-search"
         />
         <select

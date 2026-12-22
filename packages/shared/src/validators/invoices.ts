@@ -114,7 +114,8 @@ export const voidInvoiceSchema = z.object({
 // and not an error from the database.
 const calendarDate = isoDate.refine((s) => {
   const d = new Date(`${s}T00:00:00Z`);
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+  // Postgres has no year 0.
+  return !Number.isNaN(d.getTime()) && !s.startsWith('0000') && d.toISOString().slice(0, 10) === s;
 }, 'invalid calendar date');
 
 export const listInvoicesQuerySchema = z.object({

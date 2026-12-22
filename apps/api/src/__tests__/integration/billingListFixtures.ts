@@ -170,6 +170,10 @@ export async function seedEveryLineType(t: Tenant) {
   const liveGroup = await addGroup(t, { type: 'dynamic', filterConditions: SERVERS });
   const siteGroup = await addGroup(t, { type: 'dynamic', siteId: t.siteIn, filterConditions: SERVERS });
   const pinnedOnly = await addGroup(t, { type: 'dynamic', filterConditions: null });
+  // The rule has the right shape but no such field: it fails only when it is compiled or run.
+  const unknownField = await addGroup(t, { type: 'dynamic', filterConditions: { operator: 'AND', conditions: [{ field: 'no.such.field', operator: 'equals', value: 'x' }] } });
+  // Compiles, and fails in the database together with every rule of its statement.
+  const badPattern = await addGroup(t, { type: 'dynamic', filterConditions: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'matches', value: '(' }] } });
   const broken = await addGroup(t, { type: 'dynamic', filterConditions: { broken: true } });
   await getTestDb().insert(deviceGroupMemberships).values([
     { groupId: staticGroup.id, deviceId: servers[0]!, orgId: t.orgA },
@@ -199,8 +203,15 @@ export async function seedEveryLineType(t: Tenant) {
     ['site group', {}, [group(siteGroup)]],
     ['pinned only', {}, [group(pinnedOnly)]],
     ['broken group', {}, [group(broken), { lineType: 'flat' }]],
+    ['unknown field', {}, [group(unknownField)]],
+    ['bad pattern', {}, [group(badPattern)]],
     ['deleted group', { status: 'cancelled' }, [{ lineType: 'per_device_group', deviceGroupId: null, deviceGroupName: 'Gone' }]],
     ['yen', { currencyCode: 'JPY', intervalMonths: 7 }, [{ lineType: 'manual', manualQuantity: '1.50', unitPrice: '333.00' }]],
+    ['yen overage', { currencyCode: 'JPY' }, [{ lineType: 'per_device', unitPrice: '333.00', includedQuantity: '1', overageMode: 'bill', overageUnitPrice: '111.00' }]],
+    ['retired block hours', {}, [{
+      lineType: 'hour_block', unitPrice: '500.00', includedQuantity: '10', overageMode: 'bill', overageUnitPrice: '90.00',
+      rolloverPolicy: 'none', hourBlockFirstPeriodStart: '2026-01-01', hourBlockRetiredAt: new Date('2026-02-01T00:00:00Z'),
+    }, { lineType: 'flat' }]],
     ['block hours', { orgId: t.orgB, currencyCode: 'EUR' }, [{
       lineType: 'hour_block', unitPrice: '500.00', includedQuantity: '10', overageMode: 'bill', overageUnitPrice: '90.00',
       rolloverPolicy: 'none', hourBlockFirstPeriodStart: '2026-01-01',
