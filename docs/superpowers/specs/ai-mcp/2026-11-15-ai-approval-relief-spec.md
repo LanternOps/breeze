@@ -1,6 +1,6 @@
 ---
 title: AI approval relief — scoped session allowances and a per-tool trust list for Tier 2 tools
-status: draft, awaiting product-owner decisions (Open Decisions §9)
+status: superseded by 2026-12-21-ai-auto-mode-design.md; never approved
 date: 2026-11-15
 anchor: LanternOps/breeze#11990
 depends_on: LanternOps/breeze#11989 (per-call approval attribution in the audit event)
