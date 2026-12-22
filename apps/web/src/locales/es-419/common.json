@@ -3263,5 +3263,18 @@
       "description": "No se cargó nada, para no mostrarle filas que el filtro excluye. Bórrelo para cargar la lista o defina un filtro nuevo.",
       "chip": "No se puede leer el filtro"
     }
+  },
+  "recordPage": {
+    "moreActions": "Más acciones",
+    "tabsLabel": "Secciones de este registro",
+    "scopeLine": "El encabezado muestra {{currentOrg}}; esta página muestra {{orgName}}",
+    "scopeLineAll": "El encabezado muestra todas las organizaciones; esta página muestra {{orgName}}",
+    "refreshFailed": "No se pudo actualizar esta página. Muestra lo que se cargó antes.",
+    "confirm": {
+      "message": "{{name}}: esta acción no se puede deshacer.",
+      "gone": "{{action}} ya no está disponible para {{name}}.",
+      "blocked": "{{action}} no se ejecutó: {{reason}}"
+    },
+    "siteObject": "sitio"
   }
 }

@@ -3263,5 +3263,18 @@
       "description": "Non è stato caricato nulla, per non mostrare righe che il filtro esclude. Cancellalo per caricare l'elenco oppure imposta un nuovo filtro.",
       "chip": "Filtro non leggibile"
     }
+  },
+  "recordPage": {
+    "moreActions": "Altre azioni",
+    "tabsLabel": "Sezioni di questa scheda",
+    "scopeLine": "L'intestazione mostra {{currentOrg}}; questa pagina mostra {{orgName}}",
+    "scopeLineAll": "L'intestazione mostra tutte le organizzazioni; questa pagina mostra {{orgName}}",
+    "refreshFailed": "Impossibile aggiornare questa pagina. Mostra i dati caricati in precedenza.",
+    "confirm": {
+      "message": "{{name}}: questa operazione non può essere annullata.",
+      "gone": "{{action}} non è più disponibile per {{name}}.",
+      "blocked": "{{action}} non è stato eseguito: {{reason}}"
+    },
+    "siteObject": "sede"
   }
 }

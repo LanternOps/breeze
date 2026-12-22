@@ -3263,5 +3263,18 @@
       "description": "Nothing was loaded, so you don't see rows the filter leaves out. Clear it to load the list, or set a new filter.",
       "chip": "Filter cannot be read"
     }
+  },
+  "recordPage": {
+    "moreActions": "More actions",
+    "tabsLabel": "Sections of this record",
+    "scopeLine": "The header shows {{currentOrg}}; this page shows {{orgName}}",
+    "scopeLineAll": "The header shows all organizations; this page shows {{orgName}}",
+    "refreshFailed": "This page could not be refreshed. It shows what was loaded before.",
+    "confirm": {
+      "message": "{{name}}: this cannot be undone.",
+      "gone": "{{action}} is no longer available for {{name}}.",
+      "blocked": "{{action}} did not run: {{reason}}"
+    },
+    "siteObject": "site"
   }
 }

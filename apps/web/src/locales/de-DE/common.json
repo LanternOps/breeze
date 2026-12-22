@@ -3263,5 +3263,18 @@
       "description": "Es wurde nichts geladen, damit Sie keine Zeilen sehen, die der Filter ausschließt. Setzen Sie ihn zurück, um die Liste zu laden, oder legen Sie einen neuen Filter fest.",
       "chip": "Filter nicht lesbar"
     }
+  },
+  "recordPage": {
+    "moreActions": "Weitere Aktionen",
+    "tabsLabel": "Bereiche dieses Datensatzes",
+    "scopeLine": "Die Kopfzeile zeigt {{currentOrg}}; diese Seite zeigt {{orgName}}",
+    "scopeLineAll": "Die Kopfzeile zeigt alle Organisationen; diese Seite zeigt {{orgName}}",
+    "refreshFailed": "Diese Seite konnte nicht aktualisiert werden. Sie zeigt die zuvor geladenen Daten.",
+    "confirm": {
+      "message": "{{name}}: Dies kann nicht rückgängig gemacht werden.",
+      "gone": "{{action}} ist für {{name}} nicht mehr verfügbar.",
+      "blocked": "{{action}} wurde nicht ausgeführt: {{reason}}"
+    },
+    "siteObject": "Standort"
   }
 }
