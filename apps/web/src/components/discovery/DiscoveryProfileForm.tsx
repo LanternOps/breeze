@@ -38,6 +38,10 @@ export type StoredProfileFacts = {
   otherSecrets: boolean;
   /** A list of SNMP logins, which the form has no fields for. */
   severalLogins: boolean;
+  /** One SNMP login (version, port and so on) is stored. */
+  hasLogin: boolean;
+  /** That login holds a community of its own. */
+  loginHasCommunity: boolean;
   /** The stored schedule in words, for `cadence: 'stored'`. */
   schedule: string;
   /** Settings without a field, by name. */
@@ -190,6 +194,20 @@ const defaultValues: DiscoveryProfileFormValues = {
 const secretFields = ['community', 'authPassphrase', 'privacyPassphrase'] as const;
 type SecretField = (typeof secretFields)[number];
 
+/**
+ * A v1 or v2c login without a community: the agent then collects nothing. Without any login it tries `public`, so
+ * only a save that makes or changes the login, its communities or the SNMP method is held.
+ */
+function lacksCommunity(next: DiscoveryProfileFormValues, before?: DiscoveryProfileFormValues, stored?: StoredProfileFacts): boolean {
+  const { community, version } = next.snmp;
+  if (!next.methods.includes('snmp') || version === 'v3' || stored?.severalLogins || stored?.loginHasCommunity) return false;
+  if (community === null || (community !== false && community.trim() !== '')) return false;
+  if (!before) return true;
+  const loginChanged = (['version', 'port', 'timeout', 'retries'] as const).some(field => next.snmp[field] !== before.snmp[field]);
+  if (!loginChanged && !stored?.hasLogin) return false;
+  return loginChanged || community !== before.snmp.community || !before.methods.includes('snmp');
+}
+
 export default function DiscoveryProfileForm({
   initialValues,
   stored,
@@ -329,11 +347,14 @@ export default function DiscoveryProfileForm({
     }
 
     const emptySecrets = secretFields.filter(isOpenedEmpty);
-    const held = emptySecrets.filter(showsSecret);
+    const held: [SecretField, string][] = emptySecrets.filter(showsSecret)
+      .map(field => [field, t('discoveryProfileForm.secret.empty')]);
+    if (held.length === 0 && lacksCommunity(formValues, initialValues, stored)) {
+      held.push(['community', t('discoveryProfileForm.validation.communityRequired')]);
+    }
     if (held.length > 0) {
-      const message = t('discoveryProfileForm.secret.empty');
-      setSecretErrors(Object.fromEntries(held.map(field => [field, message])));
-      document.getElementById(`${uid}-${held[0]}`)?.focus();
+      setSecretErrors(Object.fromEntries(held));
+      document.getElementById(`${uid}-${held[0]![0]}`)?.focus();
       return;
     }
 

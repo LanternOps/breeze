@@ -175,3 +175,67 @@ describe('Discovery profile: a field opened with Replace and left empty', () => 
     expect(await save()).toEqual({ methods: ['ping'] });
   });
 });
+
+describe('Discovery profile: a v1 or v2c login needs a community', () => {
+  const NO_COMMUNITY = /Without a community/;
+  async function expectHeldAtCommunity() {
+    await expectHeld();
+    const input = screen.getByLabelText(COMMUNITY);
+    expect(input).toHaveFocus();
+    expect(input).toHaveAccessibleDescription(NO_COMMUNITY);
+  }
+
+  it('v3 to v2c is held until a community is typed', async () => {
+    await openEditor({ snmpCommunities: [], snmpCredentials: V3 });
+    type('SNMP version', 'v2c');
+    await expectHeldAtCommunity();
+    type(COMMUNITY, 'typed');
+    expect(await save()).toEqual({ snmpCommunities: ['typed'], snmpCredentials: { version: 'v2c' } });
+  });
+
+  it.each([['Port', 'port', 1161], ['Timeout (ms)', 'timeout', 3000], ['Retries', 'retries', 2]])(
+    'a first %s of a profile without SNMP settings is held until a community is typed', async (label, field, value) => {
+      await openEditor({ snmpCommunities: [] });
+      type(label, String(value));
+      await expectHeldAtCommunity();
+      type(COMMUNITY, 'typed');
+      expect(await save()).toEqual({ snmpCommunities: ['typed'], snmpCredentials: { version: 'v2c', [field]: value } });
+    });
+
+  it('removing the communities of a stored login is held', async () => {
+    await openEditor({ snmpCredentials: V2C });
+    press('discovery-profile-community-remove');
+    await expectHeld();
+    expect(screen.getByTestId('discovery-snmp-settings')).toHaveTextContent(NO_COMMUNITY);
+  });
+
+  it('switching SNMP on is held while the stored login has none', async () => {
+    await openEditor({ methods: ['ping'], snmpCommunities: [], snmpCredentials: V2C });
+    fireEvent.click(screen.getByLabelText('SNMP Probe'));
+    await expectHeldAtCommunity();
+  });
+
+  it('a new profile is held as well', async () => {
+    detail = { id: 'profile-1', name: 'HQ sweep', siteId: 'site-1', subnets: ['10.0.0.0/24'], methods: ['ping'] };
+    await openPage();
+    fireEvent.click(screen.getByRole('button', { name: 'New Profile' }));
+    type('Profile name', 'New');
+    type('Site', 'site-1');
+    type('Subnets to scan', '10.0.0.0/24');
+    type(COMMUNITY, '');
+    await expectHeldAtCommunity();
+  });
+
+  it.each([
+    ['the login is not changed', { snmpCommunities: [], snmpCredentials: V2C }, () => type('Profile name', 'Renamed'), { name: 'Renamed' }],
+    ['the communities are stored', {}, () => type('Port', '1161'), { snmpCredentials: { version: 'v2c', port: 1161 } }],
+    ['the login holds its own community', { snmpCommunities: [], snmpCredentials: { ...V2C, community: MASK } },
+      () => type('Port', '1161'), { snmpCredentials: { ...V2C, community: MASK, port: 1161 } }],
+    ['SNMP is switched off', { snmpCommunities: [], snmpCredentials: V2C },
+      () => fireEvent.click(screen.getByLabelText('SNMP Probe')), { methods: ['ping'] }],
+  ])('is not held when %s', async (_name, profile, edit, body) => {
+    await openEditor(profile);
+    edit();
+    expect(await save()).toEqual(body);
+  });
+});

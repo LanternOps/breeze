@@ -314,7 +314,8 @@
       "octet": "\"{{value}}\": o valor do octeto excede 255",
       "prefix": "\"{{value}}\": o tamanho do prefixo deve ser de 0 a 32",
       "subnetRequired": "É necessário informar pelo menos uma sub-rede ou um endereço IP.",
-      "subnetTooLarge": "\"{{value}}\": a sub-rede é grande demais. O agente ignora sub-redes com mais de {{limit}} endereços (maiores que uma /16); divida-a em intervalos menores"
+      "subnetTooLarge": "\"{{value}}\": a sub-rede é grande demais. O agente ignora sub-redes com mais de {{limit}} endereços (maiores que uma /16); divida-a em intervalos menores",
+      "communityRequired": "Sem uma comunidade, estas configurações não coletam dados SNMP. Digite uma (muitos dispositivos usam \"public\") ou desative o método SNMP."
     },
     "actions": {
       "saveProfile": "Salvar perfil"

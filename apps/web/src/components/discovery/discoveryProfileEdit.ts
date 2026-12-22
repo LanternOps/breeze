@@ -229,6 +229,8 @@ export function storedProfileFacts(profile: ApiDiscoveryProfile, t: TFunction): 
       ? holdsMask(profile.snmpCredentials)
       : otherLoginFields.some((field) => holdsMask(login![field])),
     severalLogins,
+    hasLogin: login !== null,
+    loginHasCommunity: Boolean(login?.community),
     schedule: schedule?.type === 'interval'
       ? t('discoveryPage.schedule.everyMinutes', { count: schedule.intervalMinutes ?? 0 })
       : [schedule?.cron, schedule?.timezone].filter(Boolean).join(' · '),
