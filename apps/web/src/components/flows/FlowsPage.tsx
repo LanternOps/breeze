@@ -19,7 +19,8 @@ type FlowQuery = { limit: number; offset: number };
  * preview, and its empty state explains flows (#12310). New automation needs
  * `automations.write` (UX only: the API re-checks). The list is the shared
  * `ObjectList` (#14661): Enable, Disable and Delete draft act on a selection
- * through `POST /flows/bulk`, each flow with the version the list showed.
+ * through `POST /flows/bulk`, each flow with the version the list showed;
+ * Enable for one flow opens the enable dialog of its record.
  */
 export default function FlowsPage() {
   const { t } = useTranslation('flows');
@@ -30,7 +31,7 @@ export default function FlowsPage() {
   const seen = useRef(new Map<string, FlowSummaryDto>());
   const refresh = useCallback(() => setReloadKey((k) => k + 1), []);
   const rowFor = useCallback((id: string) => seen.current.get(id), []);
-  const { actions, element: confirmDialog } = useFlowListActions({ rowFor, refresh });
+  const { actions, element: dialogs, notice } = useFlowListActions({ rowFor, refresh });
 
   const source = useMemo<ListSource<FlowSummaryDto, FlowQuery>>(
     () => ({
@@ -149,6 +150,8 @@ export default function FlowsPage() {
         </div>
       </header>
 
+      {notice}
+
       <ObjectList<FlowSummaryDto, FlowQuery>
         key={reloadKey}
         listId="flows"
@@ -177,7 +180,7 @@ export default function FlowsPage() {
         }}
         testId="flow"
       />
-      {confirmDialog}
+      {dialogs}
     </div>
   );
 }

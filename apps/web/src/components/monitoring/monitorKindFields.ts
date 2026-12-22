@@ -1,5 +1,8 @@
 import { TIME_SYNC_FINDING_CODES, type MonitorKind } from '@breeze/shared';
 
+/** The script id of a new script monitor until a script is chosen: a valid id that is no script. */
+export const NO_SCRIPT_ID = '00000000-0000-0000-0000-000000000000';
+
 /**
  * The monitor editor's condition fields render from this map rather than
  * hand-coding each kind's form (#5289). Keys MUST match `monitorConditionSchemas`
@@ -386,7 +389,7 @@ export function defaultConditionFor(kind: MonitorKind): Record<string, unknown> 
       // Nil UUID placeholder — same idiom as `service`/`process`'s placeholder
       // names above; the editor's script picker replaces it once a real
       // script is chosen.
-      return { scriptId: '00000000-0000-0000-0000-000000000000', intervalMinutes: 60, timeoutSeconds: 300, breachOnNonZeroExit: true };
+      return { scriptId: NO_SCRIPT_ID, intervalMinutes: 60, timeoutSeconds: 300, breachOnNonZeroExit: true };
     case 'network_check':
       return { checkType: 'icmp_ping', target: '8.8.8.8', pollingIntervalSeconds: 60, timeoutSeconds: 5, consecutiveFailures: 2, degradedIsFailure: false };
     case 'composite':

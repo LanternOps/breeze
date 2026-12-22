@@ -257,7 +257,8 @@
       "scriptsFailed": "Impossible de charger les scripts.",
       "softwareFailed": "Impossible de charger les titres logiciels.",
       "aiAgentsFailed": "Impossible de charger les agents IA.",
-      "truncated": "Seules les {{shown}} premières entrées sont affichées."
+      "truncated": "Seules les {{shown}} premières entrées sont affichées.",
+      "unknownPolicy": "Politique d’escalade inconnue ({{id}})"
     }
   },
   "kinds": {

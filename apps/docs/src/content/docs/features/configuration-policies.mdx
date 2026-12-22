@@ -251,6 +251,8 @@ blocked or unconvertible row deliberately.
 | **Check interval** | How often to re-evaluate (minutes) |
 | **Remediation script** | Script to run when `enforce` mode detects non-compliance. Choosing one needs the `scripts:execute` permission and access to that script (see [Automation](#security-monitoring-automation)) |
 
+A rule's remediation is **None** (it only reports) or **Run Script**. A new software rule starts with **None**. A rule saved earlier with **Deploy Software** keeps that value until you change it, and the form shows it as *Not available yet, only reports*: nothing is installed. A script chosen for another rule of the same set can still run when the set fails. To install missing software, use a [software policy](/features/software-policies/).
+
 ### Backup
 
 <Aside type="caution">
@@ -505,6 +507,8 @@ Patch policies are protective: a group assignment reaches every stored member an
 ## Per-device compliance status
 
 Each device's detail page surfaces how that device measures against every compliance rule from its assigned policies — separate from the Effective Configuration view. Open any device page and select the **Compliance** tab to see a row for every assigned policy's compliance rules, including the rule name, current status (compliant, non-compliant, pending, or error), the last evaluation time, and any remediation attempts. This makes it easy to audit a single machine's standing without leaving the device page.
+
+A policy's own **Compliance Status** entry counts all results of the policy's current rules on the devices of its organization; its list shows the first 50. For a policy managed by the MSP across organizations, that entry says that the status is not available there: use the device's **Compliance** tab instead.
 
 The underlying endpoint is:
 

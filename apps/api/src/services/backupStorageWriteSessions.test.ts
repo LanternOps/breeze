@@ -765,8 +765,15 @@ describe('decideResumeTarget', () => {
 
   it('keeps same-job resume and read-only completion of a published id', () => {
     expect(decide({ state: 'reserved', currentJobId: 'job-new' }, { status: 'running' })).toEqual({ kind: 'write', takeover: false });
-    expect(decide({ state: 'published', publishedSnapshotDbId: 'snap-row' })).toEqual({ kind: 'read_only' });
-    expect(decide({ state: 'sealing', publishedSnapshotDbId: 'snap-row' })).toEqual({ kind: 'read_only' });
+    for (const state of ['published', 'sealing'] as const) {
+      expect(decide({ state, publishedSnapshotDbId: 'snap-row', currentJobId: 'job-new' })).toEqual({ kind: 'read_only' });
+    }
+  });
+
+  it('refuses the finished snapshot of an earlier job, so that the later job backs up today\'s files', () => {
+    for (const state of ['published', 'sealing'] as const) {
+      expect(decide({ state, publishedSnapshotDbId: 'snap-row' })).toEqual({ kind: 'refuse' });
+    }
   });
 
   it('keeps the takeover limit inside the window after which storage reclaim may remove an abandoned prefix', () => {

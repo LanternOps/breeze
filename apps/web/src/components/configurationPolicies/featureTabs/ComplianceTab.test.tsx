@@ -157,4 +157,69 @@ describe('ComplianceTab', () => {
     expect(screen.getByDisplayValue('Baseline')).toBeTruthy();
     expect(container.querySelectorAll('[draggable="true"]').length).toBe(2);
   });
+
+  // Nothing carries out a "Deploy software" remedy, so it is not offered.
+  type SavedRule = { type: string; remediation?: unknown };
+  const savedRules = () => {
+    const call = saveMock.mock.calls[0] as unknown as [unknown, { inlineSettings: { items: Array<{ rules: SavedRule[] }> } }];
+    return call[1].inlineSettings.items.flatMap((i) => i.rules);
+  };
+
+  it('a new required-software rule defaults to the remedy that only reports, and Deploy Software is not offered', async () => {
+    render(<ComplianceTab {...baseProps} />);
+
+    fireEvent.click(screen.getAllByRole('button', { name: /Add Compliance Rule/i })[0]!);
+    fireEvent.click(screen.getByRole('button', { name: /Add Rule/i }));
+    expect(screen.queryByText(/Deploy Software/i)).toBeNull();
+    expect(screen.queryByText(/Select software to deploy/i)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    await waitFor(() => expect(saveMock).toHaveBeenCalled());
+    expect(savedRules().map((r) => [r.type, r.remediation])).toEqual([
+      ['required_software', { type: 'none' }],
+      ['required_software', { type: 'none' }],
+    ]);
+  });
+
+  describe('a stored Deploy Software remedy', () => {
+    const remediation = { type: 'software_deploy', catalogId: 'cat-1', catalogName: 'Contoso Agent', versionId: 'v1' };
+    const stored = {
+      id: 'link-1',
+      featureType: 'compliance',
+      inlineSettings: {
+        items: [{
+          name: 'Baseline',
+          rules: [{ type: 'required_software', softwareName: 'Contoso Agent', remediation }],
+          enforcementLevel: 'enforce',
+          checkIntervalMinutes: 60,
+        }],
+      },
+    } as unknown as FeatureTabProps['existingLink'];
+
+    it('says that it only reports, and is saved unchanged', async () => {
+      render(<ComplianceTab {...baseProps} existingLink={stored} />);
+      fireEvent.click(screen.getByRole('button', { name: /Baseline/ }));
+
+      const note = screen.getByTestId('compliance-remedy-unavailable');
+      expect(note).toHaveTextContent('Contoso Agent');
+      expect(note).toHaveTextContent('Not available yet, only reports');
+
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      expect(savedRules()[0]!.remediation).toEqual(remediation);
+    });
+
+    it('is no longer offered once another remedy is chosen', async () => {
+      render(<ComplianceTab {...baseProps} existingLink={stored} />);
+      fireEvent.click(screen.getByRole('button', { name: /Baseline/ }));
+
+      fireEvent.click(screen.getByRole('radio', { name: 'None', hidden: true }));
+      expect(screen.queryByTestId('compliance-remedy-unavailable')).toBeNull();
+      expect(screen.queryByText(/Deploy Software/i)).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      expect(savedRules()[0]!.remediation).toEqual({ type: 'none' });
+    });
+  });
 });
