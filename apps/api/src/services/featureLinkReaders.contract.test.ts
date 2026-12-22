@@ -133,6 +133,12 @@ const DIRECT_READ_ALLOWLIST = new Set([
   // feature removed, policy deleted or inactive). It never decides what a
   // device gets.
   'services/complianceAlertReconcile.ts',
+  // Reads the ONE authored link a running backup series was dispatched under
+  // (backup_seed_series.feature_link_id), by primary key, to see whether it still
+  // names the series' destination. Through the view one link id maps to the parent
+  // AND every inheriting child, so the join would repeat the series per child.
+  // Only reports a backup date; never decides what a device gets.
+  'services/backupSeedProtection.ts',
   // Evidence naming for RCA output only — never decides what a device gets.
   'services/alertCorrelationRca.ts',
   // AI tools operate on a policy's own links (create/update/remove/list).
