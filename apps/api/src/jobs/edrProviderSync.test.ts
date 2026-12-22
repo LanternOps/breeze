@@ -1360,6 +1360,36 @@ describe('Sophos Central through the real sync job (#8169)', () => {
     expect(vendor.calls.some((c) => c.url.origin === HOST_A)).toBe(false);
   });
 
+  describe('beside a tenant that is suspended', () => {
+    const list = (...status: string[]) => { vendor.routes[TENANTS] = { body: { items: fixture('tenants-page.json').items.map((t: object, i: number) => ({ ...t, status: status[i] })), pages: { total: 1 } } }; };
+
+    it('the status is stored even when every tenant that was asked failed', async () => {
+      list('suspended', 'active');
+      vendor.routes[eps(HOST_B)] = { status: 403 };
+      await expect(syncEdrInventory(CONNECTION_ID)).rejects.toThrow(/^All 1 tenant fetch/);
+      expect(m.persistTenantHosts.mock.calls[0]![1]).toEqual([{ tenantId: 't-a', apiHost: HOST_A, vendorInactiveStatus: 'suspended' }]);
+    });
+
+    it('suspended tenants do not lengthen the intervals', async () => {
+      const [a] = fixture('tenants-page.json').items;
+      tenantRows = [TA]; // the one served tenant
+      m.upsertTenants.mockResolvedValue({ total: 10_000, unmapped: 0, newlyMissing: 0 });
+      vendor.routes[TENANTS] = { body: { items: [a, ...Array.from({ length: 9_999 }, (_, i) => ({ ...a, id: uid(5000 + i), status: 'cancelled' }))], pages: { total: 1 } } };
+      await syncEdrInventory(CONNECTION_ID);
+      expect(lastConnectionUpdate()!.payload).toMatchObject({ lastSyncTenants: 10_000, effectiveDetectionIntervalMinutes: 15, effectiveInventoryIntervalMinutes: 60 });
+    });
+
+    it('a tenant that is active again gets a detection run at once, not at the next interval', async () => {
+      list('active', 'active');
+      await syncEdrInventory(CONNECTION_ID);
+      expect(m.enqueueOrReplaceStale).not.toHaveBeenCalled();
+      tenantRows = [{ ...TA, vendorInactiveStatus: 'suspended' }, TB];
+      await syncEdrInventory(CONNECTION_ID);
+      expect(m.enqueueOrReplaceStale).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(m.enqueueOrReplaceStale.mock.calls[0])).toContain('detections');
+    });
+  });
+
   it('access lost to one tenant (403) fails that tenant only', async () => {
     vendor.routes[eps(HOST_A)] = { status: 403, body: fixture('error-echo.json') };
     m.persistInventory.mockResolvedValue({ endpoints: 1, failedTenants: 1 });
