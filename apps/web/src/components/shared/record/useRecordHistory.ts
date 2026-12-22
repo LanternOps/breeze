@@ -1,11 +1,23 @@
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { seedRouterHistoryState, URL_CHANGE_EVENT } from '@/lib/replaceUrl';
 import { claimSamePageHistory } from '@/lib/samePageHistory';
 
+const address = (): string => window.location.pathname + window.location.search;
+
+// Shared by whichever parts are mounted: a header may mount in the middle of a step.
+
+/** The address of the page on screen. */
+let page: string | undefined;
 /**
- * The router's load of the next page, whichever part is mounted: a header may mount after it began.
- * Back meanwhile has to reach the router, to stop it, and the address may be that page's already.
+ * Back or Forward went to the address of another page, and this one is still on screen: the
+ * router is loading that page, or ignored an entry without a state. The address is not ours then.
  */
+let away = false;
+const learnAddress = (): void => {
+  if (!away) page = address();
+};
+
+/** The router's load of the next page. Back meanwhile has to reach the router, to stop it. */
 let navigation: Event | undefined;
 const isLeaving = (): boolean =>
   navigation !== undefined && !navigation.defaultPrevented && !(navigation as Event & { signal?: AbortSignal }).signal?.aborted;
@@ -15,10 +27,10 @@ if (typeof document !== 'undefined') {
   });
   document.addEventListener('astro:after-swap', () => {
     navigation = undefined;
+    away = false;
+    learnAddress();
   });
 }
-
-const address = (): string => window.location.pathname + window.location.search;
 
 /**
  * Back and Forward on a record.
@@ -34,18 +46,13 @@ const address = (): string => window.location.pathname + window.location.search;
  * `RecordHeader` and `useRecordHash` both call it: a page may use one without the other.
  */
 export function useRecordHistory(): void {
-  const page = useRef<string | null>(null);
   // Each render, too: a page may rewrite its own address without an event.
-  useEffect(() => {
-    if (!isLeaving()) page.current = address();
-  });
+  useEffect(learnAddress);
 
   useEffect(() => {
-    const addressChanged = () => {
-      if (!isLeaving()) page.current = address();
-    };
     const release = claimSamePageHistory(({ state }) => {
-      if (!state || address() !== page.current || isLeaving()) return false;
+      away = address() !== page;
+      if (!state || away || isLeaving()) return false;
       // What the router does for a step within a page.
       const { scrollX, scrollY } = state as { scrollX?: number; scrollY?: number };
       if (scrollX !== undefined && scrollY !== undefined) window.scrollTo({ left: scrollX, top: scrollY, behavior: 'instant' });
@@ -55,12 +62,12 @@ export function useRecordHistory(): void {
     });
     seedRouterHistoryState();
     window.addEventListener('hashchange', seedRouterHistoryState);
-    window.addEventListener(URL_CHANGE_EVENT, addressChanged);
+    window.addEventListener(URL_CHANGE_EVENT, learnAddress);
     document.addEventListener('astro:before-preparation', seedRouterHistoryState);
     return () => {
       release();
       window.removeEventListener('hashchange', seedRouterHistoryState);
-      window.removeEventListener(URL_CHANGE_EVENT, addressChanged);
+      window.removeEventListener(URL_CHANGE_EVENT, learnAddress);
       document.removeEventListener('astro:before-preparation', seedRouterHistoryState);
     };
   }, []);
