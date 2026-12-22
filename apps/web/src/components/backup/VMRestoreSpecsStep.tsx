@@ -70,6 +70,7 @@ export default function VMRestoreSpecsStep({
             step={512}
             value={memoryMB}
             onChange={(e) => onMemoryChange(Number(e.target.value) || 4096)}
+            disabled={source === 'loading'}
             className="w-full rounded-md border bg-background px-3 py-2 text-sm"
           />
         </div>
@@ -82,6 +83,7 @@ export default function VMRestoreSpecsStep({
             max={64}
             value={cpuCount}
             onChange={(e) => onCpuChange(Number(e.target.value) || 2)}
+            disabled={source === 'loading'}
             className="w-full rounded-md border bg-background px-3 py-2 text-sm"
           />
         </div>
@@ -93,6 +95,7 @@ export default function VMRestoreSpecsStep({
             min={10}
             value={diskGB}
             onChange={(e) => onDiskChange(Number(e.target.value) || 80)}
+            disabled={source === 'loading'}
             className="w-full rounded-md border bg-background px-3 py-2 text-sm"
           />
         </div>

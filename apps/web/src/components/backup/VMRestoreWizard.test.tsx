@@ -141,6 +141,7 @@ describe('VMRestoreWizard', () => {
     it.each([
       ['the estimate failed', () => makeJsonResponse({}, false), profile],
       ['the backup holds no hardware', good, null],
+      ['the disk size was raised above the one read', () => makeJsonResponse({ memoryMb: 12288, cpuCount: 6, diskSizeGb: 360 }), profile],
     ])('says it is a suggestion when %s, also in the review', async (_name, answer, hardware) => {
       estimates({ a: answer }, hardware);
       render(<VMRestoreWizard />);
@@ -158,6 +159,8 @@ describe('VMRestoreWizard', () => {
       render(<VMRestoreWizard />);
       await screen.findByText('Select backup snapshot');
       await pick('a');
+      // A late answer must not replace what someone typed meanwhile.
+      expect(screen.getByLabelText(/Memory/)).toBeDisabled();
       await pick('b');
       await screen.findByTestId('vm-specs-suggested');
       await act(async () => late(good()));

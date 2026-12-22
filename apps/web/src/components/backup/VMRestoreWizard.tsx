@@ -357,6 +357,8 @@ export default function VMRestoreWizard() {
   // only a complete profile makes them measured.
   const chips = selectedSnapshot ? hardwareChips(selectedSnapshot) : null;
   const hardwareKnown = chips !== null && chips.cpuCores !== null && chips.memoryGb !== null && chips.diskGb !== null;
+  // The API raises the disk when the backup would not fit; it rounds each disk up.
+  const measuredDiskGb = (chips?.diskGb ?? 0) + (selectedSnapshot?.hardwareProfile?.disks?.length ?? 0);
 
   // Fetch VM estimate when snapshot is selected
   useEffect(() => {
@@ -381,7 +383,7 @@ export default function VMRestoreWizard() {
         if (typeof nextCpu === 'number') setCpuCount(nextCpu);
         if (typeof nextDisk === 'number') setDiskGB(nextDisk);
         const complete = [nextMemory, nextCpu, nextDisk].every((value) => typeof value === 'number');
-        setSpecsSource(complete && hardwareKnown ? 'measured' : 'suggested');
+        setSpecsSource(complete && hardwareKnown && nextDisk! <= measuredDiskGb ? 'measured' : 'suggested');
       } catch (err) {
         if (!current) return;
         console.error('Failed to estimate the VM size', err);
@@ -392,7 +394,7 @@ export default function VMRestoreWizard() {
     return () => {
       current = false;
     };
-  }, [snapshotId, hardwareKnown]);
+  }, [snapshotId, hardwareKnown, measuredDiskGb]);
 
   const selectedDevice = deviceOptions.options.find((d) => d.id === targetDeviceId);
   const selectedRebuildHost = rebuildHostOptions.options.find((d) => d.id === rebuildHostDeviceId);
