@@ -52,6 +52,10 @@ func handleScript(h *Heartbeat, cmd Command) (res tools.CommandResult) {
 	// boundary (any refusal below or inside the executor, no helper session)
 	// is reported as skipped_no_mutation rather than vanishing.
 	defer func() { res.RestorePoint = cp.Report() }()
+	if cancelID := h.handled.start(cmd.ID); cancelID != "" { // while it waited in the pool
+		log.Info("not starting a cancelled script", "commandId", cmd.ID, "cancelledBy", cancelID)
+		return cancelledBeforeStart(cancelID)
+	}
 	secretEnv, err := executor.ParseSecretEnv(cmd.Payload[executor.SecretEnvPayloadKey])
 	if err != nil {
 		// Fail closed: never run a script whose secret map we could not
@@ -466,6 +470,12 @@ func handleScriptCancel(h *Heartbeat, cmd Command) tools.CommandResult {
 	}
 	grace := cancelGraceSeconds(cmd.Payload)
 
+	// #14985: it may still wait to be recorded, or in the pool. The executor
+	// knows neither, and could only say that there is no such script.
+	if h.handled.cancel(executionID, cmd.ID) {
+		return h.cancelOutcome(cmd, executionID, executor.CancelTerminated, start)
+	}
+
 	// cmd.ID is the script_cancel command's own id: it is stamped onto the
 	// script's result so the server can tell which cancel earned the kill even
 	// when that result wins the race with this ack.
@@ -480,10 +490,13 @@ func handleScriptCancel(h *Heartbeat, cmd Command) tools.CommandResult {
 	if outcome == executor.CancelNotFound {
 		outcome = h.cancelViaUserHelpers(cmd, executionID, outcome)
 	}
+	return h.cancelOutcome(cmd, executionID, outcome, start)
+}
 
+func (h *Heartbeat) cancelOutcome(cmd Command, executionID string, outcome executor.CancelOutcome, start time.Time) tools.CommandResult {
 	log.Info("script cancel resolved",
 		"commandId", cmd.ID, "executionId", executionID,
-		"outcome", string(outcome), "graceSeconds", grace)
+		"outcome", string(outcome), "graceSeconds", cancelGraceSeconds(cmd.Payload))
 
 	return tools.NewSuccessResult(map[string]any{
 		"executionId": executionID,

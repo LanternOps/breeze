@@ -8611,7 +8611,7 @@ func (h *Heartbeat) refuseWhileStopping(cmd Command, reason string) websocket.Co
 		case cmdstore.RunRedelivery:
 			// Taken on and refused, not left bound: the next process would run a
 			// second copy.
-			if _, err := h.commandJournal.Intake(cmd, func() time.Duration { return storeCallWait }, func(decision cmdstore.IntakeDecision) {
+			if _, err := h.commandJournal.Intake(cmd, nil, func() time.Duration { return storeCallWait }, func(decision cmdstore.IntakeDecision) {
 				if decision == cmdstore.Run || decision == cmdstore.RunRedelivery {
 					h.adopt(cmd)
 				}

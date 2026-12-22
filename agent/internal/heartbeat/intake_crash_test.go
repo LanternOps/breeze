@@ -293,7 +293,7 @@ func TestReenrolWithNewAgentIdStartsNewStore(t *testing.T) {
 	before := openCommandJournal(outboxOf(outboxDir, "agent-a"))
 	running, finished := uuid.NewString(), uuid.NewString()
 	for _, id := range []string{running, finished} {
-		if _, err := before.Intake(Command{ID: id, Type: deliveryTestType}, func() time.Duration { return time.Hour }, func(cmdstore.IntakeDecision) {}); err != nil {
+		if _, err := before.Intake(Command{ID: id, Type: deliveryTestType}, nil, func() time.Duration { return time.Hour }, func(cmdstore.IntakeDecision) {}); err != nil {
 			t.Fatal(err)
 		}
 	}

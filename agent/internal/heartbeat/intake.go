@@ -51,6 +51,9 @@ type handledCommands struct {
 	mu    sync.Mutex
 	byID  map[string]handledCommand
 	order []string // oldest first
+	// arriving holds the ids whose deliveries are not decided on yet: they wait
+	// for their record or for their turn, and nothing else knows of them.
+	arriving map[string]*arrival
 }
 
 type handledCommand struct {
@@ -58,10 +61,116 @@ type handledCommand struct {
 	over bool
 	// refusal is why it was refused, if that is not in the outbox to be read.
 	refusal string
+	// script: a script_cancel can name it. started: it no longer waits in a pool.
+	script, started bool
+	// cancelledBy is the script_cancel that stopped it before it started.
+	cancelledBy string
+}
+
+// arrival is the undecided deliveries of one command.
+type arrival struct {
+	deliveries int
+	script     bool
+	// cancelled closes when a script_cancel refuses the command.
+	cancelled chan struct{}
+}
+
+// cancelledRefusal is what the executor says of a script that was cancelled
+// before it started.
+const cancelledRefusal = "cancelled before execution started"
+
+// answer is the result of a command that was refused. ok is false if it was not,
+// or if its result is in the outbox.
+func (c handledCommand) answer() (result tools.CommandResult, ok bool) {
+	if c.over && c.refusal != "" && c.cancelledBy != "" {
+		return cancelledBeforeStart(c.cancelledBy), true
+	}
+	return notRun(c.refusal), c.refusal != ""
+}
+
+// cancelledBeforeStart is the result of a script that cancelID stopped before it
+// started, as the executor puts it.
+func cancelledBeforeStart(cancelID string) tools.CommandResult {
+	return tools.CommandResult{Status: "failed", ExitCode: -1, Error: cancelledRefusal, Cancelled: true, CancelledByCommandID: cancelID}
+}
+
+func isScriptCommand(cmdType string) bool {
+	return cmdType == tools.CmdScript || cmdType == tools.CmdRunScript
+}
+
+// arrive notes a delivery that is not decided on yet, until depart. The channel
+// closes when the command is cancelled meanwhile.
+func (c *handledCommands) arrive(cmd Command) (cancelled <-chan struct{}) {
+	id := strings.ToLower(cmd.ID)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	a := c.arriving[id]
+	if a == nil {
+		if c.arriving == nil {
+			c.arriving = make(map[string]*arrival)
+		}
+		a = &arrival{script: isScriptCommand(cmd.Type), cancelled: make(chan struct{})}
+		c.arriving[id] = a
+	}
+	a.deliveries++
+	return a.cancelled
+}
+
+func (c *handledCommands) depart(id string) {
+	id = strings.ToLower(id)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if a := c.arriving[id]; a.deliveries > 1 {
+		a.deliveries--
+	} else {
+		delete(c.arriving, id)
+	}
+}
+
+// cancel stops a script that has not started: none of its deliveries starts it
+// any more. It reports whether that is so, also if an earlier one stopped it. For
+// everything else it does nothing.
+func (c *handledCommands) cancel(id, cancelID string) bool {
+	id = strings.ToLower(id)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if cmd, known := c.byID[id]; known {
+		if cmd.cancelledBy == "" && cmd.script && !cmd.started && !cmd.over {
+			cmd.cancelledBy = cancelID
+			c.byID[id] = cmd
+		}
+		return cmd.cancelledBy != ""
+	}
+	a := c.arriving[id]
+	if a == nil || !a.script {
+		return false
+	}
+	c.putLocked(id, handledCommand{over: true, refusal: cancelledRefusal, script: true, cancelledBy: cancelID})
+	close(a.cancelled)
+	return true
+}
+
+// start notes that a script leaves its pool to be run. If it was cancelled there
+// it must not run, and this returns by which command.
+func (c *handledCommands) start(id string) (cancelledBy string) {
+	id = strings.ToLower(id)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	cmd, ok := c.byID[id]
+	if ok && cmd.cancelledBy == "" {
+		cmd.started = true
+		c.byID[id] = cmd
+	}
+	return cmd.cancelledBy
 }
 
 // add reports whether this is the first delivery of id, which then goes on.
 func (c *handledCommands) add(id string) bool { return c.addAs(id, handledCommand{}) }
+
+// addCommand is add for a command that may yet wait in a pool.
+func (c *handledCommands) addCommand(cmd Command) bool {
+	return c.addAs(cmd.ID, handledCommand{script: isScriptCommand(cmd.Type)})
+}
 
 // refuse is add for a delivery that is refused for this reason. In one step:
 // between an add and an end the command would pass for one that runs, and adopt
@@ -77,6 +186,11 @@ func (c *handledCommands) addAs(id string, as handledCommand) bool {
 	if _, ok := c.byID[id]; ok {
 		return false
 	}
+	c.putLocked(id, as)
+	return true
+}
+
+func (c *handledCommands) putLocked(id string, as handledCommand) {
 	if c.byID == nil {
 		c.byID = make(map[string]handledCommand)
 	}
@@ -94,7 +208,6 @@ func (c *handledCommands) addAs(id string, as handledCommand) bool {
 	}
 	c.byID[id] = as
 	c.order = append(c.order, id)
-	return true
 }
 
 // end marks id as over. refusal is empty unless it was refused.
@@ -102,8 +215,9 @@ func (c *handledCommands) end(id, refusal string) {
 	id = strings.ToLower(id)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if _, ok := c.byID[id]; ok {
-		c.byID[id] = handledCommand{over: true, refusal: refusal}
+	if cmd, ok := c.byID[id]; ok {
+		cmd.over, cmd.refusal = true, refusal
+		c.byID[id] = cmd
 	}
 }
 
@@ -171,7 +285,7 @@ func (h *Heartbeat) heartbeatSession() string {
 // refusable is mustBeRecorded for a command that is not recorded. It waits for a
 // welcome that is not read yet until the deadline: a server that has sent none by
 // then is taken to be one that does not offer reconcile.
-func (h *Heartbeat) refusable(cmd Command, deadline time.Time) bool {
+func (h *Heartbeat) refusable(cmd Command, deadline time.Time, cancelled <-chan struct{}) bool {
 	for {
 		must, undecided := h.mustBeRecorded(cmd)
 		if undecided == nil {
@@ -181,6 +295,9 @@ func (h *Heartbeat) refusable(cmd Command, deadline time.Time) bool {
 		select {
 		case <-undecided:
 			timer.Stop()
+		case <-cancelled:
+			timer.Stop()
+			return false
 		case <-timer.C:
 			return false
 		}
@@ -195,7 +312,8 @@ func (h *Heartbeat) refusable(cmd Command, deadline time.Time) bool {
 //
 // The store decides what an earlier process has to say about the id, and
 // h.handled what this one has: also about an id the store dropped in a rotation
-// or could not record. A command with a stored result never runs.
+// or could not record. A command with a stored result never runs, nor does a
+// script that is cancelled while it waits here: nobody waits for its record then.
 func (h *Heartbeat) admit(cmd *Command) admission {
 	if !journalable(*cmd) {
 		if cmd.RedeliveryOf != "" {
@@ -205,13 +323,15 @@ func (h *Heartbeat) admit(cmd *Command) admission {
 	}
 
 	id, delivery := cmd.ID, *cmd
+	cancelled := h.handled.arrive(delivery)
+	defer h.handled.depart(id)
 	// A record that lands late waits until it is known what became of the
 	// delivery.
 	decided := make(chan struct{})
 	defer close(decided)
 	start, unrecorded := time.Now(), false
 	guard := h.commandJournal.guard()
-	decision, err := h.commandJournal.Intake(delivery, func() time.Duration {
+	decision, err := h.commandJournal.Intake(delivery, cancelled, func() time.Duration {
 		must, undecided := h.mustBeRecorded(delivery)
 		switch {
 		case must:
@@ -246,7 +366,7 @@ func (h *Heartbeat) admit(cmd *Command) admission {
 		return h.ignore(*cmd, "")
 	}
 	recorded := decision != cmdstore.NotDurable
-	refused := !recorded && guard != nil && h.refusable(delivery, start.Add(guard.wait))
+	refused := !recorded && guard != nil && h.refusable(delivery, start.Add(guard.wait), cancelled)
 	// Whether this delivery runs the command or another one did.
 	unrecorded = !recorded && !refused
 	if unrecorded && errors.Is(err, cmdstore.ErrNotDurable) {
@@ -256,7 +376,7 @@ func (h *Heartbeat) admit(cmd *Command) admission {
 		if refused {
 			return h.handled.refuse(id, acceptanceNotRecordedError)
 		}
-		return h.handled.add(id)
+		return h.handled.addCommand(delivery)
 	}
 	if h.hasStoredResult(id) || !first() {
 		if recorded {
@@ -278,14 +398,15 @@ func (h *Heartbeat) admit(cmd *Command) admission {
 // it ends with it, and a crash before that has it reported.
 func (h *Heartbeat) adopt(cmd Command) {
 	handled, known := h.handled.get(cmd.ID)
+	refusal, refused := handled.answer()
 	switch {
 	case known && !handled.over:
-	case handled.refusal != "":
+	case refused:
 		// With the record there nobody will ask about the command again, and the
 		// refusal may have been lost on its way. Now it can perhaps be stored; if
 		// not, the record stays open. Not here: the intake queue may wait for this.
 		h.commandJournal.guard().lates.Go(func() {
-			h.storeResult(cmd, wsResultOf(cmd, notRun(handled.refusal)), false)
+			h.storeResult(cmd, wsResultOf(cmd, refusal), false)
 		})
 	default:
 		h.commandJournal.Close(cmd.ID)
@@ -339,8 +460,9 @@ func (h *Heartbeat) duplicateAnswer(cmd Command) websocket.CommandResult {
 			return stored
 		}
 	}
-	if handled, _ := h.handled.get(cmd.ID); handled.refusal != "" {
-		return wsResultOf(cmd, notRun(handled.refusal))
+	handled, _ := h.handled.get(cmd.ID)
+	if refusal, ok := handled.answer(); ok {
+		return wsResultOf(cmd, refusal)
 	}
 	return duplicateResult(cmd)
 }
@@ -461,8 +583,9 @@ func (h *Heartbeat) answerPolledDuplicate(cmd Command) {
 	}
 	stored, gen, ok := h.resultOutbox.fetch(cmd.ID)
 	if !ok {
-		if handled, _ := h.handled.get(cmd.ID); handled.refusal != "" {
-			h.refusePolled(cmd, notRun(handled.refusal), false)
+		handled, _ := h.handled.get(cmd.ID)
+		if refusal, ok := handled.answer(); ok {
+			h.refusePolled(cmd, refusal, false)
 			return
 		}
 		log.Debug("skipping duplicate command", logging.KeyCommandID, cmd.ID)

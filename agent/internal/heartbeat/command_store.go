@@ -168,11 +168,11 @@ func (g *storeGuard) preview(cmd Command) cmdstore.IntakeDecision {
 
 // intake is Store.Intake with a bound on the wait, which a command that is not to
 // run is spared: patience is how long this one waits in all, asked again whenever
-// that seems used up. NotDurable with an error means that the command is not
+// that seems used up, and giveUp, which may be nil, ends the wait. NotDurable with an error means that the command is not
 // recorded; without a store the error is ErrNoDurableStore. With errStoreStalled
 // it may be recorded yet, and late gets the store's decision once there is one.
 // The store is asked in any case.
-func (g *storeGuard) intake(cmd Command, patience func() time.Duration, late func(cmdstore.IntakeDecision)) (cmdstore.IntakeDecision, error) {
+func (g *storeGuard) intake(cmd Command, giveUp <-chan struct{}, patience func() time.Duration, late func(cmdstore.IntakeDecision)) (cmdstore.IntakeDecision, error) {
 	switch decision := g.preview(cmd); decision {
 	case cmdstore.Run, cmdstore.RunRedelivery, cmdstore.NotDurable:
 	default:
@@ -196,6 +196,7 @@ func (g *storeGuard) intake(cmd Command, patience func() time.Duration, late fun
 	} else {
 		g.behind.Add(record)
 	}
+wait:
 	for {
 		left := patience() - time.Since(start)
 		if left <= 0 {
@@ -211,6 +212,9 @@ func (g *storeGuard) intake(cmd Command, patience func() time.Duration, late fun
 		case <-done:
 			timer.Stop()
 			return decision, err
+		case <-giveUp:
+			timer.Stop()
+			break wait
 		case <-timer.C:
 		}
 	}
