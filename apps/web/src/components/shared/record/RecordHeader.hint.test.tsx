@@ -31,7 +31,7 @@ it('a blocked action gives its reason in place of the hint', () => {
 });
 
 it('a registry action takes one too', () => {
-  open(recordAction<object>(restore, { hint: HINT }));
+  open(recordAction<object>(restore, { hint: HINT, confirm: 'none' }));
   expect(screen.getByRole('menuitem', { name: 'Restore' })).toHaveAccessibleDescription(HINT);
 });
 
