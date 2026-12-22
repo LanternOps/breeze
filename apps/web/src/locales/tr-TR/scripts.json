@@ -423,6 +423,9 @@
     "output": {
       "emptyMarker": "(boş)",
       "noOutput": "Çıkış yok",
+      "loading": "Çıktı yükleniyor…",
+      "loadFailed": "Çıktı yüklenemedi.",
+      "waiting": "Bu çalıştırma henüz bitmedi. Bittiğinde çıktısı burada görünür.",
       "purged": "Çıktı saklama süresi sonrasında kaldırıldı ({{date}})",
       "title": "Çıkış",
       "stdout": "Standart Çıkış (stdout)",

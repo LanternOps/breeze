@@ -423,6 +423,9 @@
     "output": {
       "emptyMarker": "(vide)",
       "noOutput": "Aucune sortie",
+      "loading": "Chargement de la sortie…",
+      "loadFailed": "La sortie n'a pas pu être chargée.",
+      "waiting": "Cette exécution n'est pas terminée. Sa sortie s'affichera ici à la fin.",
       "purged": "Sortie supprimée après la période de conservation ({{date}})",
       "title": "Sortie",
       "stdout": "Sortie standard (stdout)",

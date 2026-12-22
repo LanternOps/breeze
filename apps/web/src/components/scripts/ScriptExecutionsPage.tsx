@@ -1,9 +1,10 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { postScriptExecute, isGroupTarget, type ScriptExecuteResult, type ScriptRunTarget } from '@/lib/scriptExecute';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, Play } from 'lucide-react';
 import ExecutionHistory, { type ScriptExecution } from './ExecutionHistory';
-import ExecutionDetails from './ExecutionDetails';
+import ExecutionDetails, { type ExecutionOutputState } from './ExecutionDetails';
+import { isExecutionFinished } from './executionStatus';
 import ScriptExecutionModal, { type Site } from './ScriptExecutionModal';
 import type { Script } from './ScriptList';
 import type { ScriptParameter } from './ScriptForm';
@@ -46,6 +47,10 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [selectedExecution, setSelectedExecution] = useState<ScriptExecution | null>(null);
+  // The read of the opened run's full record. `ended`: the record was read
+  // after the run ended, so its output is complete.
+  const [detailRead, setDetailRead] = useState<{ id: string; state: ExecutionOutputState; ended: boolean } | null>(null);
+  const detailReadSeq = useRef(0);
   const [showExecuteModal, setShowExecuteModal] = useState(false);
   // #4885 "Run again" — carries the clicked execution's device + parameters
   // into the next open of the execute modal. Cleared on close so a later
@@ -127,9 +132,15 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
   // "Stopping…" doesn't freeze forever once the device (or the reaper) settles
   // it. Keyed on a boolean rather than the executions array itself so the
   // interval isn't torn down and recreated on every poll tick.
+  // The run in the details window counts while it waits for its device too: the
+  // window reads its output when it ends.
+  const selectedId = selectedExecution?.id;
+  const selectedFinished = selectedExecution !== null && isExecutionFinished(selectedExecution.status);
+  const selectedUnfinished = selectedExecution !== null && !selectedFinished;
   const hasActiveExecutions = useMemo(
-    () => executions.some((execution) => execution.status === 'running' || execution.status === 'cancelling'),
-    [executions],
+    () => selectedUnfinished
+      || executions.some((execution) => execution.status === 'running' || execution.status === 'cancelling'),
+    [executions, selectedUnfinished],
   );
   useEffect(() => {
     if (!hasActiveExecutions) return;
@@ -154,28 +165,53 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
     }
   }, [t, fetchExecutions]);
 
-  const handleViewDetails = (execution: ScriptExecution) => {
-    // Open immediately with the list row, then upgrade with the full record —
-    // the list endpoint omits stdout/stderr to keep its payload small.
-    setSelectedExecution(execution);
-    void (async () => {
-      try {
-        const response = await fetchWithAuth(`/scripts/executions/${execution.id}`);
-        if (!response.ok) {
-          if (response.status === 401) void navigateTo('/login', { replace: true });
-          return;
-        }
-        const detail = await response.json();
-        setSelectedExecution(prev =>
-          prev && prev.id === execution.id ? { ...prev, ...detail } : prev
-        );
-      } catch {
-        // Keep the list row; the modal still shows status/metadata.
+  // The list omits stdout/stderr to keep its payload small, so the details
+  // window reads the full record itself.
+  const readDetails = useCallback(async (id: string) => {
+    const mine = ++detailReadSeq.current;
+    setDetailRead({ id, state: 'loading', ended: false });
+    try {
+      const response = await fetchWithAuth(`/scripts/executions/${id}`);
+      if (response.status === 401) {
+        void navigateTo('/login', { replace: true });
+        return;
       }
-    })();
+      if (!response.ok) throw new Error(`details read answered ${response.status}`);
+      const detail = (await response.json()) as ScriptExecution;
+      if (mine !== detailReadSeq.current) return;
+      setSelectedExecution((prev) => (prev && prev.id === id ? { ...prev, ...detail } : prev));
+      setDetailRead({ id, state: 'ready', ended: isExecutionFinished(detail.status) });
+    } catch (err) {
+      if (mine !== detailReadSeq.current) return;
+      console.warn('[ScriptExecutionsPage] could not read the details of a run', err);
+      setDetailRead({ id, state: 'error', ended: false });
+    }
+  }, []);
+
+  // Read when the window opens, and again when a run that was still going ends.
+  // A read that already saw the run ended is not repeated.
+  const completeRecordId = detailRead?.ended ? detailRead.id : undefined;
+  const completeRecordIdRef = useRef(completeRecordId);
+  completeRecordIdRef.current = completeRecordId;
+  useEffect(() => {
+    if (!selectedId) return;
+    if (selectedFinished && completeRecordIdRef.current === selectedId) return;
+    void readDetails(selectedId);
+  }, [selectedId, selectedFinished, readDetails]);
+
+  // Between the end of a run and its second read the output is not known yet.
+  const outputState: ExecutionOutputState =
+    !detailRead || detailRead.id !== selectedId || (detailRead.state === 'ready' && selectedFinished && !detailRead.ended)
+      ? 'loading'
+      : detailRead.state;
+
+  const handleViewDetails = (execution: ScriptExecution) => {
+    setSelectedExecution(execution);
   };
 
   const handleCloseDetails = () => {
+    detailReadSeq.current += 1; // an answer still under way is for nobody
+    setDetailRead(null);
     setSelectedExecution(null);
   };
 
@@ -183,7 +219,7 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
   // and the runtime parameters it was submitted with, instead of the operator
   // re-picking both from scratch.
   const handleRunAgain = (execution: ScriptExecution) => {
-    setSelectedExecution(null);
+    handleCloseDetails();
     setRunAgainSeed({
       deviceIds: [execution.deviceId],
       parameters: execution.parameters ?? {}
@@ -354,6 +390,8 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
           onRunAgain={handleRunAgain}
           onCancel={handleCancel}
           permissions={permissions}
+          outputState={outputState}
+          onRetryOutput={() => void readDetails(selectedExecution.id)}
         />
       )}
 

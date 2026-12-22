@@ -423,6 +423,9 @@
     "output": {
       "emptyMarker": "(empty)",
       "noOutput": "No output",
+      "loading": "Loading the output…",
+      "loadFailed": "The output could not be loaded.",
+      "waiting": "This run has not finished. Its output appears here when it ends.",
       "purged": "Output removed after the retention window ({{date}})",
       "title": "Output",
       "stdout": "Standard Output (stdout)",

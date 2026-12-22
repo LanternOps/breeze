@@ -423,6 +423,9 @@
     "output": {
       "emptyMarker": "(vuoto)",
       "noOutput": "Nessun output",
+      "loading": "Caricamento dell'output…",
+      "loadFailed": "Impossibile caricare l'output.",
+      "waiting": "Questa esecuzione non è terminata. L'output apparirà qui al termine.",
       "purged": "Output rimosso dopo il periodo di conservazione ({{date}})",
       "title": "Output",
       "stdout": "Output standard (stdout)",
