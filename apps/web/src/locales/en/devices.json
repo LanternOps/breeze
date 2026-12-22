@@ -5602,29 +5602,6 @@
     "retryAfter_one": "Refreshed less than a minute ago. Try again in {{count}} second.",
     "retryAfter_other": "Refreshed less than a minute ago. Try again in {{count}} seconds."
   },
-  "unconvertedFilters": {
-    "title_one": "{{count}} saved filter was not converted to a device group",
-    "title_other": "{{count}} saved filters were not converted to device groups",
-    "intro": "Saved filters are becoming device groups. These could not be converted. Open one in the editor to fix its rule and save it as a group, or download it.",
-    "openInEditor": "Open in editor",
-    "download": "Download JSON",
-    "loadFailed": "Could not load the saved filters that were not converted.",
-    "retry": "Retry",
-    "truncated": "More saved filters were not converted than are listed here. Pick an organization to narrow the list.",
-    "loadMore": "Load more",
-    "loadMoreFailed": "Could not load more saved filters.",
-    "retryStateUnavailable": "Some saved filters that failed conversion may not be listed right now.",
-    "reasons": {
-      "invalid_json": "Its stored rule could not be read.",
-      "invalid_filter": "Its rule uses a field, comparison or value that device groups do not accept.",
-      "partner_group_reference": "Its rule refers to a partner-wide group, which an organization group cannot use.",
-      "cycle": "Its rule refers to groups that refer back to it.",
-      "id_conflict": "A device group with the same id already exists.",
-      "evaluation_failed": "It could not be evaluated yet; it is retried automatically.",
-      "classification_failed": "This saved filter could not be checked. Open it in the editor and save it again; if it still appears here, contact support.",
-      "unknown": "It could not be converted."
-    }
-  },
   "deviceGroupMenu": {
     "dashboard": {
       "show": "Show on dashboard",
@@ -5636,13 +5613,11 @@
     "searchPlaceholder": "Search groups",
     "createdByMe": "Created by me",
     "all": "All",
-    "savedFilters": "Saved filters",
     "empty": "No device groups yet. Build a filter, then save it as a group.",
     "noMatches": "No groups match your search.",
     "loadFailed": "Could not load device groups.",
     "retry": "Retry",
     "applyTitle": "Show the devices in \"{{name}}\"",
-    "applySavedFilterTitle": "Apply the saved filter \"{{name}}\"",
     "editRuleTitle": "Edit the rule of \"{{name}}\" as a filter",
     "setDefaultTitle": "Show this group when the Devices list opens",
     "defaultSetTitle": "Shown when the Devices list opens. Select to stop.",

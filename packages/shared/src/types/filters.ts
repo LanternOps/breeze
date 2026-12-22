@@ -122,20 +122,6 @@ export interface FilterConditionGroup {
 export type FilterRoot = FilterCondition | FilterConditionGroup;
 
 /**
- * Saved filter entity
- */
-export interface SavedFilter {
-  id: string;
-  orgId: string;
-  name: string;
-  description: string | null;
-  conditions: FilterConditionGroup;
-  createdBy: string | null;
-  createdAt: Date;
-  updatedAt: Date;
-}
-
-/**
  * Result of evaluating a filter
  */
 export interface FilterEvaluationResult {

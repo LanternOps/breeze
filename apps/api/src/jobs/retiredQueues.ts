@@ -19,6 +19,10 @@ export const RETIRED_QUEUES: ReadonlyArray<{ name: string; reason: string }> = [
     name: 'portal-identity-reconcile',
     reason: 'portal registration W10 (#11387, plan D4): the daily drift report read portal_users.entra_*, which release C drops',
   },
+  {
+    name: 'saved-filter-conversion',
+    reason: 'device groups W6b (#13195): the hourly conversion of saved filters read saved_filters, which this release drops',
+  },
 ];
 
 export type RetiredQueueCleanup = { queue: string; repeatablesRemoved: number; error?: string };

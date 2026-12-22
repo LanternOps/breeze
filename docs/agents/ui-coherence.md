@@ -228,7 +228,7 @@ this table decides the English noun it translates.
 | **Partner** (473) | the MSP's own account | MSP as an object name | "MSP" is fine in explanatory prose. |
 | **Device** | a machine with the Breeze agent | endpoint, except in pricing and in a vendor's own terms | |
 | **Network asset**, **manual asset** | things in the list that have no agent | device | The list is "Devices & Assets". |
-| **Device group** (66) | a saved set of devices: **dynamic** (a rule decides) or **static** (picked by hand) | saved filter (13), saved view (4), custom view, smart group | Saved filters are a second, weaker copy of a dynamic group and are being folded into groups (#13117). Until then the Devices list says "saved view" and Settings says "saved filter" for the same stored object. "View" is reserved for how one user looks at a list (columns, sort), when that exists (#13124). |
+| **Device group** (66) | a saved set of devices: **dynamic** (a rule decides) or **static** (picked by hand) | saved filter (13), saved view (4), custom view, smart group | Saved filters were folded into groups and removed (#13117, #13195). "View" is reserved for how one user looks at a list (columns, sort), when that exists (#13124). |
 | **Flow** | an automation the user builds; **Automations** is the area | job, for new work | Jobs are being retired into Flows (#12433). |
 | **Configuration policy** (90) | the policy that carries feature settings | "policy" alone; "config policy" outside the nav label | Other policy types always carry their qualifier: software policy, patch policy. |
 | **Breeze Assist** (27) | the app on the end user's device | Breeze Helper (3), helper | "OneDrive Helper" is a different feature and keeps its name. |
@@ -370,7 +370,7 @@ upper bounds, not an audit. Existing code is debt, not precedent.
 | 3 | `ActionMenu` | 2 lists | 11 hand-written row menus |
 | 4 | `lib/dateTimeFormat.ts` (240 files), `lib/i18n/format.ts` (114) | | 69 files call `toLocaleDateString` or `toLocaleTimeString`; about 104 local date formatters; 14 local `formatBytes`; two `formatNumber` |
 | 5 | none app-wide | billing shares one bar | ten lists have selection, most with a bar of their own |
-| 6 | `DeviceFilterBar`; device groups | filter bar on Devices and Alerts only; groups are taken by id by about twenty features | 71 files have their own search box; a second saved object (`saved_filters`) that nothing references; no way to save a list filter as a group; alert rules, reports and the dashboard take no group |
+| 6 | `DeviceFilterBar`; device groups | filter bar on Devices and Alerts only; groups are taken by id by about twenty features | 71 files have their own search box; alert rules, reports and the dashboard take no group |
 | 8 | `ScriptPickerModal` | device record and Devices list | no shared dialog for the other actions; no timing choice |
 | 9 | `runAction` | 499 files, enforced by test | the device record disables queued commands that the list allows |
 | 10 | `useOrgScope` | 19 files | 102 files read the selected organization directly; the Organization column is per-page logic |

@@ -127,7 +127,7 @@ const isSingle = (value: unknown): boolean =>
  * null. The list, targets, export and counts all validate here, so each
  * answers 400 at the condition's `value`. This holds only list requests: the
  * shared compiler (`filterEngine.ts`) also compiles stored filters (device
- * groups, saved filters, alert and automation targeting), and is unchanged.
+ * groups, alert and automation targeting), and is unchanged.
  *
  * Checked, per operator (a catalog or custom field; a projection field checks
  * its own operands when it compiles):

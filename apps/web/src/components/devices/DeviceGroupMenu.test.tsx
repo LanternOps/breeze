@@ -1,7 +1,7 @@
 /**
  * The Devices list Groups menu (#13184 W3b, contract C11): device groups in
- * "Created by me" and "All", chosen by reference, the per-browser default, the
- * legacy saved filters the conversion left, and Edit rule.
+ * "Created by me" and "All", chosen by reference, the per-browser default, and
+ * Edit rule.
  */
 import '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -26,18 +26,14 @@ const mine = { id: 'g-mine', orgId: 'org-1', ownerScope: 'organization', name: '
 const theirs = { id: 'g-theirs', orgId: 'org-1', ownerScope: 'organization', name: 'Front desk', type: 'static', filterConditions: null, evaluation: { state: 'current', evaluatedAt: null, failedOrgs: 0 }, createdByMe: false, deviceCount: 2 };
 const partner = { id: 'g-partner', orgId: null, partnerId: 'p-1', ownerScope: 'partner', name: 'Every server', type: 'dynamic', filterConditions: windowsRule, evaluation: evaluated, createdByMe: false, deviceCount: 9 };
 const redacted = { id: 'g-redacted', orgId: null, partnerId: 'p-1', ownerScope: 'partner', name: 'Partner set', type: 'dynamic', filterConditions: null, evaluation: null, description: null, createdByMe: false, deviceCount: 1 };
-const legacy = { id: 'f-legacy', orgId: 'org-1', name: 'Old laptops', conditions: windowsRule, converted: false };
-const convertedFilter = { id: 'g-mine', orgId: 'org-1', name: 'My Windows desktops', conditions: windowsRule, converted: true };
 
 let groups: unknown[] = [];
-let filtersResponse: Response = response({ data: [] });
 
 function serve() {
   mockFetch.mockImplementation(async (url, init) => {
     const path = String(url);
     if (init?.method === 'POST' && path.endsWith('/evaluate')) return response({ data: { evaluation: { state: 'pending', evaluatedAt: null, failedOrgs: 0 } } }, 202);
     if (path.startsWith('/device-groups')) return response({ data: groups, total: groups.length });
-    if (path === '/filters') return filtersResponse;
     return response({ data: [] });
   });
 }
@@ -64,7 +60,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   window.localStorage.clear();
   groups = [mine, theirs, partner];
-  filtersResponse = response({ data: [] });
   serve();
   signInAsPartner();
   useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false, organizationsLoaded: true, organizations: [{ id: 'org-1', partnerId: 'p-1', name: 'Customer One' } as never] });
@@ -196,51 +191,21 @@ describe('DeviceGroupMenu', () => {
     });
 
     it('ignores a stored id that is not a visible group, and leaves it in place', async () => {
-      window.localStorage.setItem(DEFAULT_KEY, 'f-legacy');
-      filtersResponse = response({ data: [legacy] });
+      window.localStorage.setItem(DEFAULT_KEY, 'g-unknown');
       const onApply = vi.fn();
       render(<DeviceGroupMenu value={null} onApply={onApply} />);
       fireEvent.click(screen.getByTestId('device-group-menu-button'));
       await screen.findByTestId('device-group-menu-item-g-theirs');
-      await screen.findByTestId('device-group-menu-saved-filter-f-legacy');
       expect(onApply).not.toHaveBeenCalled();
-      expect(window.localStorage.getItem(DEFAULT_KEY)).toBe('f-legacy');
+      expect(window.localStorage.getItem(DEFAULT_KEY)).toBe('g-unknown');
     });
   });
 
-  describe('legacy saved filters', () => {
-    it('lists the saved filters that were not converted and applies their conditions', async () => {
-      filtersResponse = response({ data: [legacy, convertedFilter] });
-      const onApply = await openMenu();
-      const section = await screen.findByTestId('device-group-menu-section-saved-filters');
-      expect(within(section).getByTestId('device-group-menu-saved-filter-f-legacy')).toBeInTheDocument();
-      expect(within(section).queryByTestId('device-group-menu-saved-filter-g-mine')).not.toBeInTheDocument();
-      fireEvent.click(within(section).getByTestId('device-group-menu-saved-filter-f-legacy'));
-      expect(onApply).toHaveBeenCalledWith(windowsRule);
-    });
-
-    it('is hidden when every saved filter was converted', async () => {
-      filtersResponse = response({ data: [convertedFilter] });
-      await openMenu();
-      expect(screen.queryByTestId('device-group-menu-section-saved-filters')).not.toBeInTheDocument();
-    });
-
-    it.each([403, 404])('is hidden, with no toast, when /filters answers %s', async (status) => {
-      filtersResponse = response({ error: 'gone' }, status);
-      await openMenu();
-      await waitFor(() => expect(mockFetch).toHaveBeenCalledWith('/filters'));
-      expect(screen.queryByTestId('device-group-menu-section-saved-filters')).not.toBeInTheDocument();
-      expect(showToast).not.toHaveBeenCalled();
-    });
-
-    it('offers no create, rename or delete for saved filters', async () => {
-      filtersResponse = response({ data: [legacy] });
-      await openMenu();
-      await screen.findByTestId('device-group-menu-section-saved-filters');
-      const writes = mockFetch.mock.calls.filter(([url, init]) => String(url).startsWith('/filters') && init?.method && init.method !== 'GET');
-      expect(writes).toHaveLength(0);
-      expect(within(screen.getByTestId('device-group-menu-section-saved-filters')).getAllByRole('button')).toHaveLength(1);
-    });
+  it('reads only device groups: the saved filter list is gone (#13195)', async () => {
+    await openMenu();
+    expect(await screen.findByTestId('device-group-menu-item-g-mine')).toBeInTheDocument();
+    expect(mockFetch.mock.calls.filter(([url]) => String(url).startsWith('/filters'))).toEqual([]);
+    expect(screen.queryByTestId('device-group-menu-section-saved-filters')).not.toBeInTheDocument();
   });
 
   it('re-reads the groups when the organization switcher changes, with no old group to pick while they load', async () => {

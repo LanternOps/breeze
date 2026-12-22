@@ -675,7 +675,7 @@ export function DeviceFilterToolbar({
           <DeviceGroupMenu
             value={value}
             // Raw, not `onChange`: the menu applies stored objects (a group
-            // reference, a group's rule, a saved filter) and the chip merge in
+            // reference, a group's rule) and the chip merge in
             // `normalizeGroup` would change what a stored rule matches.
             onApply={rawOnChange}
             onSaveAsGroup={canCreateGroup ? openGroupDialog : undefined}

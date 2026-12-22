@@ -91,8 +91,7 @@ export async function findPartnerOwnedGroupIds(ids: readonly string[]): Promise<
  * ids, repeats and every other partner's groups.
  *
  * For readers that act for one organization with no caller to pin the lookup
- * to: the saved-filter conversion job (system scope, where the unpinned
- * lookup above would see every partner) and its classification read. The
+ * to (in system scope the unpinned lookup above would see every partner). The
  * caller passes the organization's own partner, read from that organization's
  * row. A request-scoped caller reads in system scope pinned to that partner,
  * as the lookup above does.
@@ -110,32 +109,6 @@ export async function findPartnerOwnedGroupIdsOfPartner(ids: readonly string[], 
     .where(and(inArray(deviceGroups.id, uniqueIds), isNull(deviceGroups.orgId), eq(deviceGroups.partnerId, partnerId)));
   const rows = ctx.scope === 'system' ? await read() : await runOutsideDbContext(() => withSystemDbAccessContext(read));
   return [...new Set(rows.map((row) => row.id))];
-}
-
-/**
- * Which of `ids` any device group holds, whatever its owner.
- *
- * UNSCOPED: the read runs in system scope across ALL owners (every
- * organization and every partner), whatever the caller's scope, and returns
- * existence only (no row data; values that are not UUIDs are never taken).
- *
- * Give it ONLY server-generated ids, never an id taken from a request. With
- * caller-chosen ids it would tell the caller whether a device group exists in
- * another tenant. Its callers pass saved filter ids, which the server
- * generates: the saved-filter conversion's id check (`checkConvertedOrgGroup`,
- * in the job's system scope) and the unconverted list (a request, which
- * reaches it as it reaches `findPartnerOwnedGroupIdsOfPartner` above), so the
- * list, the report and the conversion agree on an id another organization
- * holds.
- */
-export async function deviceGroupIdsTakenByAnyOwner(ids: readonly string[]): Promise<Set<string>> {
-  const uniqueIds = [...new Set(ids)].filter((id) => PG_UUID_REGEX.test(id));
-  if (uniqueIds.length === 0) return new Set();
-  const ctx = getCurrentDbAccessContext();
-  if (!ctx) throw new Error('Device group id check requires a database access context');
-  const read = () => db.select({ id: deviceGroups.id }).from(deviceGroups).where(inArray(deviceGroups.id, uniqueIds));
-  const rows = ctx.scope === 'system' ? await read() : await runOutsideDbContext(() => withSystemDbAccessContext(read));
-  return new Set(rows.map((row) => row.id));
 }
 
 /**
@@ -225,17 +198,6 @@ export async function acquireGroupOrgMembershipLocks(
 }
 
 /**
- * The exclusive keys of `pairs` without waiting: true when this transaction
- * now holds every one of them. On false some may be held; the caller rolls
- * back. For a writer that already holds a lock a key holder may wait on.
- */
-export async function tryAcquireGroupOrgMembershipLocksExclusive(
-  pairs: readonly GroupOrgMembershipPair[],
-): Promise<boolean> {
-  return tryAcquireGroupOrgMembershipLocks(pairs, sql`pg_try_advisory_xact_lock`);
-}
-
-/**
  * The shared keys of `pairs` without waiting, for a per-device job that
  * already holds keys and learns of more groups after its read phase
  * (deviceMembershipReferences.ts): it cannot wait for them in key order, so a
@@ -245,13 +207,9 @@ export async function tryAcquireGroupOrgMembershipLocksExclusive(
 export async function tryAcquireGroupOrgMembershipLocksShared(
   pairs: readonly GroupOrgMembershipPair[],
 ): Promise<boolean> {
-  return tryAcquireGroupOrgMembershipLocks(pairs, sql`pg_try_advisory_xact_lock_shared`);
-}
-
-async function tryAcquireGroupOrgMembershipLocks(pairs: readonly GroupOrgMembershipPair[], lock: SQL): Promise<boolean> {
   if (pairs.length === 0) return true;
   const [row] = await db.execute<{ locked: boolean }>(sql`SELECT coalesce(bool_and(attempts.locked), true) AS locked
-    FROM (SELECT ${lock}(keys.key) AS locked FROM (${membershipLockKeys(pairs)}) AS keys ORDER BY keys.key) AS attempts`);
+    FROM (SELECT pg_try_advisory_xact_lock_shared(keys.key) AS locked FROM (${membershipLockKeys(pairs)}) AS keys ORDER BY keys.key) AS attempts`);
   return row?.locked === true;
 }
 

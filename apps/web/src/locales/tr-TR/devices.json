@@ -5602,29 +5602,6 @@
     "retryAfter_one": "Grup bir dakikadan kısa süre önce yenilendi. {{count}} saniye sonra yeniden deneyin.",
     "retryAfter_other": "Grup bir dakikadan kısa süre önce yenilendi. {{count}} saniye sonra yeniden deneyin."
   },
-  "unconvertedFilters": {
-    "title_one": "{{count}} kayıtlı filtre cihaz grubuna dönüştürülemedi",
-    "title_other": "{{count}} kayıtlı filtre cihaz grubuna dönüştürülemedi",
-    "intro": "Kayıtlı filtreler cihaz gruplarına dönüştürülüyor. Bu filtreler dönüştürülemedi. Bir filtreyi düzenleyicide açıp kuralını düzeltin ve grup olarak kaydedin veya filtreyi indirin.",
-    "openInEditor": "Düzenleyicide aç",
-    "download": "JSON indir",
-    "loadFailed": "Dönüştürülemeyen kayıtlı filtreler yüklenemedi.",
-    "retry": "Yeniden dene",
-    "truncated": "Burada listelenenlerden daha fazla kayıtlı filtre dönüştürülmedi. Listeyi daraltmak için bir kuruluş seçin.",
-    "loadMore": "Daha fazla yükle",
-    "loadMoreFailed": "Daha fazla kayıtlı filtre yüklenemedi.",
-    "retryStateUnavailable": "Dönüştürülemeyen bazı kayıtlı filtreler şu anda listelenmeyebilir.",
-    "reasons": {
-      "invalid_json": "Filtrenin kayıtlı kuralı okunamadı.",
-      "invalid_filter": "Kural, cihaz gruplarında kullanılamayan bir alan, işleç veya değer içeriyor.",
-      "partner_group_reference": "Kural, kuruluş gruplarında kullanılamayan iş ortağı genelindeki bir gruba başvuruyor.",
-      "cycle": "Kural, kendileri de bu filtreye başvuran gruplara başvuruyor.",
-      "id_conflict": "Aynı kimliğe sahip bir cihaz grubu zaten var.",
-      "evaluation_failed": "Kural henüz değerlendirilemedi. Değerlendirme otomatik olarak yeniden denenecek.",
-      "classification_failed": "Bu kayıtlı filtre kontrol edilemedi. Düzenleyicide açıp yeniden kaydedin; hâlâ burada görünüyorsa destek ile iletişime geçin.",
-      "unknown": "Filtre dönüştürülemedi."
-    }
-  },
   "deviceGroupMenu": {
     "dashboard": {
       "show": "Kontrol panelinde göster",
@@ -5636,13 +5613,11 @@
     "searchPlaceholder": "Grup ara",
     "createdByMe": "Oluşturduğum gruplar",
     "all": "Tümü",
-    "savedFilters": "Kayıtlı filtreler",
     "empty": "Henüz cihaz grubu yok. Bir filtre oluşturup grup olarak kaydedin.",
     "noMatches": "Aramanızla eşleşen grup yok.",
     "loadFailed": "Cihaz grupları yüklenemedi.",
     "retry": "Yeniden dene",
     "applyTitle": "“{{name}}” grubundaki cihazları göster",
-    "applySavedFilterTitle": "“{{name}}” adlı kayıtlı filtreyi uygula",
     "editRuleTitle": "“{{name}}” grubunun kuralını filtre olarak düzenle",
     "setDefaultTitle": "Cihaz listesi açıldığında bu grubu göster",
     "defaultSetTitle": "Cihaz listesi açıldığında gösterilir. Bu ayarı kapatmak için seçin.",

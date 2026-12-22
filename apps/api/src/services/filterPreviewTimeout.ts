@@ -5,11 +5,10 @@ import { throttledReporter } from './sentryThrottle';
  * Shared handling for a device-filter preview cancelled by
  * `withFilterStatementTimeout`'s 500ms bound (#5181 / BREEZE-2C).
  *
- * Lives here rather than in `routes/filters.ts` because there are FOUR preview
+ * Lives here rather than in `routes/filters.ts` because there are THREE preview
  * endpoints across two route files — the ad-hoc preview (enriched and
- * `idsOnly`), the saved-filter preview, and the dynamic-group preview in
- * `routes/groups.ts`. Keeping the body and the reporter in one place is what
- * stops the fourth one from being the endpoint that still answers an anonymous
+ * `idsOnly`) and the dynamic-group preview in `routes/groups.ts`. Keeping the body and the reporter in one place is what
+ * stops the third one from being the endpoint that still answers an anonymous
  * 500, which is exactly how this class of bug survives a partial fix.
  *
  * 57014 means the filter is well-formed — `validateFilter` already passed — and

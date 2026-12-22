@@ -173,14 +173,7 @@ From v0.132.0, in the web app, a filter you build is kept by saving it as a dyna
 
 ## Saved filters
 
-From v0.132.0, saved filters are becoming device groups (see [Conversion to Device Groups](/reference/filters-and-search/#conversion-to-device-groups)). The web app no longer creates, renames, edits or deletes saved filters:
-
-- The **Saved Filters** settings screen has been removed. `/settings/filters` opens the **Device Groups** page.
-- Target pickers no longer offer **Load saved filter**, and the Alerts list's device filter bar no longer has a saved-filter list.
-- A saved filter that has not been converted yet can still be applied to the Devices list from the **Saved filters** section of the **Groups** menu. Save it as a group from there to keep it.
-- A saved filter that cannot be converted is listed on the **Device Groups** page with the reason. **Open in editor** loads its rule into the Devices list so you can fix it and save it as a group; **Download JSON** saves a copy.
-
-The saved-filter API endpoints remain for one release; see [Filters and search](/reference/filters-and-search/#saved-filters).
+Saved filters became device groups and are removed after v0.133.0. A filter that v0.133.0 converted is the dynamic group with the same name and rule; `/settings/filters` opens the **Device Groups** page. If your server has not run v0.133.0 yet, read [Saved filters removed](/deploy/upgrades/#unreleased-saved-filters-removed) before you upgrade: filters that were not converted are deleted.
 
 ## Membership management
 

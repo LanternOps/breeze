@@ -12,7 +12,7 @@ vi.mock('../db', () => ({
 }));
 import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import {
-  acquireGroupOrgMembershipLocks, acquirePartnerGroupRowLocks, acquireMembershipExportOrgLock, tryAcquireGroupOrgMembershipLocksExclusive,
+  acquireGroupOrgMembershipLocks, acquirePartnerGroupRowLocks, acquireMembershipExportOrgLock, tryAcquireGroupOrgMembershipLocksShared,
   findPartnerOwnedGroupIds, groupOwnerMatchesMembershipOrg, isPartnerOwnedGroup,
   partnerGroupTargetRefusal, PARTNER_GROUP_READ_ONLY_BODY, PARTNER_GROUP_TARGET_UNSUPPORTED_MESSAGE,
 } from './deviceGroupOwnership';
@@ -129,13 +129,13 @@ describe('partner membership lock ordering', () => {
     expect(query.sql).not.toContain('::text AS key');
   });
 
-  it('tries every exclusive key in one statement and reports whether all were taken', async () => {
+  it('tries every shared key in one statement and reports whether all were taken', async () => {
     vi.mocked(db.execute).mockResolvedValueOnce([{ locked: false }] as never).mockResolvedValueOnce([{ locked: true }] as never);
-    await expect(tryAcquireGroupOrgMembershipLocksExclusive([{ groupId: 'g1', orgId: 'o' }, { groupId: 'g2', orgId: 'o' }])).resolves.toBe(false);
-    await expect(tryAcquireGroupOrgMembershipLocksExclusive([{ groupId: 'g1', orgId: 'o' }])).resolves.toBe(true);
+    await expect(tryAcquireGroupOrgMembershipLocksShared([{ groupId: 'g1', orgId: 'o' }, { groupId: 'g2', orgId: 'o' }])).resolves.toBe(false);
+    await expect(tryAcquireGroupOrgMembershipLocksShared([{ groupId: 'g1', orgId: 'o' }])).resolves.toBe(true);
     expect(db.execute).toHaveBeenCalledTimes(2);
-    expect(executed().sql).toContain('pg_try_advisory_xact_lock(keys.key) AS locked');
-    await expect(tryAcquireGroupOrgMembershipLocksExclusive([])).resolves.toBe(true);
+    expect(executed().sql).toContain('pg_try_advisory_xact_lock_shared(keys.key) AS locked');
+    await expect(tryAcquireGroupOrgMembershipLocksShared([])).resolves.toBe(true);
     expect(db.execute).toHaveBeenCalledTimes(2);
   });
 

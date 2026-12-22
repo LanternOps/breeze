@@ -247,6 +247,28 @@
       "removedIn": "0.132.0",
       "removalBehaviour": "Creating a provider with type \"saml\" is rejected with HTTP 400, and an update cannot change a provider's type. Stored SAML providers stay readable and deletable.",
       "references": ["#13312", "#13306", "#13318"]
+    },
+    {
+      "id": "saved-filter-endpoints",
+      "title": "The saved filter API and the saved_filters table removed: a saved set of devices is a device group",
+      "kind": "api-endpoint",
+      "surfaces": [
+        { "endpoint": "GET /api/v1/filters", "fields": [] },
+        { "endpoint": "POST /api/v1/filters", "fields": [] },
+        { "endpoint": "GET /api/v1/filters/:id", "fields": [] },
+        { "endpoint": "PATCH /api/v1/filters/:id", "fields": [] },
+        { "endpoint": "DELETE /api/v1/filters/:id", "fields": [] },
+        { "endpoint": "POST /api/v1/filters/:id/preview", "fields": [] },
+        { "endpoint": "GET /api/v1/groups/unconverted-saved-filters", "fields": [] },
+        { "endpoint": "GET /api/v1/device-groups/unconverted-saved-filters", "fields": [] }
+      ],
+      "replacement": "Dynamic device groups under /api/v1/groups. A converted filter is the group with the same ID: read it with GET /api/v1/groups/:id, and create, change or delete a group with POST /api/v1/groups, PATCH /api/v1/groups/:id and DELETE /api/v1/groups/:id. POST /api/v1/filters/preview still previews an ad-hoc rule.",
+      "deprecatedIn": "0.132.0",
+      "deprecationBehaviour": "Kept working, with Deprecation and Sunset headers, while an hourly job converted each saved filter into a dynamic device group with the same ID (by default from v0.133.0). GET /api/v1/groups/unconverted-saved-filters listed the filters it could not convert.",
+      "earliestRemovalDate": "2027-01-31",
+      "removedIn": "0.134.0",
+      "removalBehaviour": "Every /api/v1/filters request except POST /api/v1/filters/preview returns HTTP 404, and GET /api/v1/groups/unconverted-saved-filters returns HTTP 400. The upgrade drops the saved_filters table: any saved filter that v0.133.0 did not convert is deleted and cannot be recovered without a backup. Run v0.133.0 first with SAVED_FILTER_CONVERSION_MODE unset or enforce, and save the filters it lists as not converted as device groups.",
+      "references": ["#13184", "#13187", "#13194", "#13195"]
     }
   ]
 }

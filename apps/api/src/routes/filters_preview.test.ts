@@ -3,7 +3,6 @@ import { Hono } from 'hono';
 import { filterRoutes } from './filters';
 
 const FILTER_ID_1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-const FILTER_ID_2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const ORG_ID = '11111111-1111-1111-1111-111111111111';
 const ORG_ID_2 = '22222222-2222-2222-2222-222222222222';
 const PARTNER_ID = '33333333-3333-3333-3333-333333333333';
@@ -58,19 +57,6 @@ vi.mock('../db', () => ({
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
 
-vi.mock('../db/schema', () => ({
-  savedFilters: {
-    id: 'id',
-    orgId: 'orgId',
-    name: 'name',
-    description: 'description',
-    conditions: 'conditions',
-    createdBy: 'createdBy',
-    createdAt: 'createdAt',
-    updatedAt: 'updatedAt'
-  }
-}));
-
 vi.mock('../middleware/auth', () => ({
   authMiddleware: vi.fn((c: any, next: any) => {
     c.set('auth', {
@@ -90,25 +76,9 @@ vi.mock('../middleware/auth', () => ({
   isInteractiveUserSession: vi.fn(() => true)
 }));
 
-import { db } from '../db';
 import { authMiddleware } from '../middleware/auth';
 import { evaluateFilter, evaluateFilterWithPreview, FilterQueryTimeoutError, FilterValueError, validateFilter } from '../services/filterEngine';
 import { writeRouteAudit } from '../services/auditEvents';
-
-function makeFilter(overrides: Record<string, unknown> = {}) {
-  return {
-    id: FILTER_ID_1,
-    orgId: ORG_ID,
-    name: 'Online Windows',
-    description: 'All online Windows devices',
-    conditions: { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] },
-    createdBy: 'user-123',
-    createdAt: new Date('2026-01-01'),
-    updatedAt: new Date('2026-01-01'),
-    ...overrides
-  };
-}
-
 
 describe('filter routes', () => {
   let app: Hono;
@@ -130,307 +100,57 @@ describe('filter routes', () => {
     app.route('/filters', filterRoutes);
   });
 
-  // ----------------------------------------------------------------
-  // PATCH /:id - Update saved filter
-  // ----------------------------------------------------------------
-  describe('PATCH /filters/:id', () => {
-    it('should update a saved filter', async () => {
-      vi.mocked(db.select).mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([makeFilter()])
-          })
-        })
-      } as any);
-      vi.mocked(db.update).mockReturnValueOnce({
-        set: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            returning: vi.fn().mockResolvedValue([makeFilter({ name: 'Updated Filter' })])
-          })
-        })
-      } as any);
-
-      const res = await app.request(`/filters/${FILTER_ID_1}`, {
-        method: 'PATCH',
+  // The saved filter routes went with the saved_filters table (#13195). The
+  // stored id a caller may still hold is now a device group's id under /groups.
+  describe('the retired saved filter routes', () => {
+    it.each([
+      ['GET', '/filters'],
+      ['POST', '/filters'],
+      ['GET', `/filters/${FILTER_ID_1}`],
+      ['PATCH', `/filters/${FILTER_ID_1}`],
+      ['DELETE', `/filters/${FILTER_ID_1}`],
+      ['POST', `/filters/${FILTER_ID_1}/preview`],
+    ])('%s %s answers 404 to a signed-in caller, with no deprecation notice', async (method, path) => {
+      const res = await app.request(path, {
+        method,
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
-        body: JSON.stringify({ name: 'Updated Filter' })
+        body: method === 'GET' ? undefined : JSON.stringify({ name: 'x', conditions: { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] } }),
       });
-
-      expect(res.status).toBe(200);
-      const body = await res.json();
-      expect(body.data.name).toBe('Updated Filter');
+      expect(res.status).toBe(404);
+      expect(res.headers.get('Deprecation')).toBeNull();
+      expect(authMiddleware).toHaveBeenCalled();
     });
 
-    it('should return 404 for non-existent filter', async () => {
-      vi.mocked(db.select).mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([])
-          })
-        })
-      } as any);
-
-      const res = await app.request(`/filters/${FILTER_ID_1}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
-        body: JSON.stringify({ name: 'Updated' })
-      });
-
-      expect(res.status).toBe(404);
-    });
-
-    it('should reject update for filter in different org', async () => {
-      vi.mocked(db.select).mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([makeFilter({ orgId: ORG_ID_2 })])
-          })
-        })
-      } as any);
-
-      const res = await app.request(`/filters/${FILTER_ID_1}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
-        body: JSON.stringify({ name: 'Hack' })
-      });
-
-      expect(res.status).toBe(404);
+    it('registers POST /preview and nothing else', () => {
+      const routes = new Set(filterRoutes.routes.filter((r) => r.method !== 'ALL').map((r) => `${r.method} ${r.path}`));
+      expect([...routes]).toEqual(['POST /preview']);
     });
   });
 
-  describe('PATCH /filters/:id with the stored rule sent back (#14387)', () => {
-    const STORED = { operator: 'AND', conditions: [
-      { field: 'lastSeenAt', operator: 'between', value: { from: '2026-01-01', to: '2026-02-01' }, id: 'row-1' },
-      { field: 'siteId', operator: 'equals', value: '' },
-    ] };
-    const patchWith = async (conditions: unknown) => {
-      vi.mocked(db.select).mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([makeFilter({ conditions: STORED })]) }) }),
-      } as any);
-      vi.mocked(db.update).mockReturnValueOnce({
-        set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([makeFilter({ name: 'Renamed', conditions: STORED })]) }) }),
-      } as any);
-      vi.mocked(validateFilter).mockClear();
-      return app.request(`/filters/${FILTER_ID_1}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
-        body: JSON.stringify({ name: 'Renamed', conditions }),
-      });
-    };
-
-    it('reads the unchanged rule as it was accepted, compared after the body is parsed', async () => {
-      const res = await patchWith(STORED);
-      expect(res.status).toBe(200);
-      expect(vi.mocked(validateFilter)).toHaveBeenCalledWith(expect.anything(), { storedRule: true });
+  describe('request limits', () => {
+    const leaf = { field: 'osType', operator: 'equals', value: 'windows' };
+    const many = (count: number) => JSON.stringify({ operator: 'AND', conditions: Array.from({ length: count }, () => leaf) });
+    // Written as text: JSON.stringify itself overflows the stack at this depth.
+    const tooDeep = '{"operator":"OR","conditions":['.repeat(10_000) + JSON.stringify({ operator: 'AND', conditions: [leaf] }) + ']}'.repeat(10_000);
+    const post = (conditions: string) => app.request('/filters/preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: `{"conditions":${conditions},"idsOnly":true}`,
     });
 
-    it('checks a changed rule in full', async () => {
-      const res = await patchWith({ ...STORED, conditions: [STORED.conditions[1]] });
-      expect(res.status).toBe(200);
-      expect(vi.mocked(validateFilter)).toHaveBeenCalled();
-      expect(vi.mocked(validateFilter).mock.calls.every(([, options]) => !options?.storedRule)).toBe(true);
-    });
+    it.each([['501 conditions', many(501)], ['10,000 nested groups', tooDeep]])(
+      'answers 400 FILTER_TOO_LARGE for %s, before validating or evaluating',
+      async (_label, conditions) => {
+        const res = await post(conditions);
+        expect(res.status).toBe(400);
+        expect((await res.json()).code).toBe('FILTER_TOO_LARGE');
+        expect(validateFilter).not.toHaveBeenCalled();
+        expect(evaluateFilter).not.toHaveBeenCalled();
+      },
+    );
 
-    const patchStored = async (stored: unknown, conditions: unknown, saves: boolean) => {
-      vi.mocked(db.select).mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([makeFilter({ conditions: stored })]) }) }),
-      } as any);
-      if (saves) {
-        vi.mocked(db.update).mockReturnValueOnce({
-          set: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([makeFilter({ conditions })]) }) }),
-        } as any);
-      }
-      vi.mocked(validateFilter).mockClear();
-      return app.request(`/filters/${FILTER_ID_1}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
-        body: JSON.stringify({ conditions }),
-      });
-    };
-
-    it('refuses with 400 a range edited to a date the calendar does not have, and writes nothing', async () => {
-      // As a save stores it: 2 March to 1 April 2026. 30 February is a
-      // different text that a date parser rolls forward to 2 March.
-      const valid = { operator: 'AND', conditions: [
-        { field: 'lastSeenAt', operator: 'between', value: { from: '2026-03-02T00:00:00.000Z', to: '2026-04-01T00:00:00.000Z' } },
-      ] };
-      // Stands in for the column check (the integration suite runs the real
-      // one): it refuses the text 2026-02-30 wherever the rule holds it, so it
-      // refuses only if the text sent, not a date parsed from it, is checked.
-      vi.mocked(validateFilter).mockImplementationOnce((filter) => (JSON.stringify(filter).includes('2026-02-30')
-        ? { valid: false, errors: ['lastSeenAt between takes dates; "2026-02-30" is not one'] }
-        : { valid: true, errors: [] }));
-      const edited = { operator: 'AND', conditions: [
-        { field: 'lastSeenAt', operator: 'between', value: { from: '2026-02-30', to: '2026-04-01T00:00:00.000Z' } },
-      ] };
-      const res = await patchStored(valid, edited, false);
-      expect(res.status).toBe(400);
-      const body = await res.json();
-      expect(body.error).toBe('Invalid filter conditions');
-      expect(JSON.stringify(body.details)).toContain('2026-02-30');
-      expect(vi.mocked(db.update)).not.toHaveBeenCalled();
-    });
-
-    it('saves a valid replacement for a stored rule nested deeper than a rule may be, checked in full', async () => {
-      let deep: unknown = { field: 'hostname', operator: 'equals', value: 'x' };
-      for (let i = 0; i < 20_000; i++) deep = { operator: 'AND', conditions: [deep] };
-      const replacement = { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] };
-      const res = await patchStored(deep, replacement, true);
-      expect(res.status).toBe(200);
-      expect(vi.mocked(validateFilter)).toHaveBeenCalledWith(replacement);
-      expect(vi.mocked(validateFilter).mock.calls.every(([, options]) => !options?.storedRule)).toBe(true);
-      expect(vi.mocked(db.update)).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  // ----------------------------------------------------------------
-  // DELETE /:id - Delete saved filter
-  // ----------------------------------------------------------------
-  describe('DELETE /filters/:id', () => {
-    it('should delete a saved filter', async () => {
-      vi.mocked(db.select).mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([makeFilter()])
-          })
-        })
-      } as any);
-      vi.mocked(db.delete).mockReturnValueOnce({
-        where: vi.fn().mockReturnValue({
-          returning: vi.fn().mockResolvedValue([{ id: FILTER_ID_1 }])
-        })
-      } as any);
-
-      const res = await app.request(`/filters/${FILTER_ID_1}`, {
-        method: 'DELETE',
-        headers: { Authorization: 'Bearer token' }
-      });
-
-      expect(res.status).toBe(200);
-      const body = await res.json();
-      expect(body.data.id).toBe(FILTER_ID_1);
-    });
-
-    it('should return 404 when deleting non-existent filter', async () => {
-      vi.mocked(db.select).mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([])
-          })
-        })
-      } as any);
-
-      const res = await app.request(`/filters/${FILTER_ID_1}`, {
-        method: 'DELETE',
-        headers: { Authorization: 'Bearer token' }
-      });
-
-      expect(res.status).toBe(404);
-    });
-
-    it('should reject deleting filter from different org', async () => {
-      vi.mocked(db.select).mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([makeFilter({ orgId: ORG_ID_2 })])
-          })
-        })
-      } as any);
-
-      const res = await app.request(`/filters/${FILTER_ID_1}`, {
-        method: 'DELETE',
-        headers: { Authorization: 'Bearer token' }
-      });
-
-      expect(res.status).toBe(404);
-    });
-  });
-
-  // ----------------------------------------------------------------
-  // POST /:id/preview - Preview saved filter
-  // ----------------------------------------------------------------
-  describe('POST /filters/:id/preview', () => {
-    it('should preview matching devices for a saved filter', async () => {
-      vi.mocked(db.select).mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([makeFilter()])
-          })
-        })
-      } as any);
-
-      const res = await app.request(`/filters/${FILTER_ID_1}/preview`, {
-        method: 'POST',
-        headers: { Authorization: 'Bearer token' }
-      });
-
-      expect(res.status).toBe(200);
-      const body = await res.json();
-      expect(body.data.totalCount).toBe(2);
-      expect(body.data.devices).toHaveLength(2);
-      expect(body.data.evaluatedAt).toBeDefined();
-      expect(vi.mocked(evaluateFilterWithPreview)).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({ orgId: ORG_ID })
-      );
-    });
-
-    it('answers 400 naming the field when the stored rule holds a value its column cannot read (#14387)', async () => {
-      vi.mocked(db.select).mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([makeFilter()])
-          })
-        })
-      } as any);
-      const message = 'siteId equals takes an id; "" is not one';
-      vi.mocked(evaluateFilterWithPreview).mockRejectedValueOnce(new FilterValueError(message));
-
-      const res = await app.request(`/filters/${FILTER_ID_1}/preview`, {
-        method: 'POST',
-        headers: { Authorization: 'Bearer token' }
-      });
-
-      expect(res.status).toBe(400);
-      expect(await res.json()).toEqual({ error: 'Invalid filter conditions', details: [message] });
-    });
-
-    it('refuses with 400 a stored rule nested deeper than a rule may be, without evaluating it (#13435)', async () => {
-      let deep: unknown = { field: 'hostname', operator: 'equals', value: 'x' };
-      for (let i = 0; i < 20_000; i++) deep = { operator: 'AND', conditions: [deep] };
-      vi.mocked(db.select).mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([makeFilter({ conditions: deep })])
-          })
-        })
-      } as any);
-
-      const res = await app.request(`/filters/${FILTER_ID_1}/preview`, {
-        method: 'POST',
-        headers: { Authorization: 'Bearer token' }
-      });
-
-      expect(res.status).toBe(400);
-      expect(await res.json()).toEqual({ error: 'Invalid filter conditions', details: ['The rule is nested more than 200 levels deep'] });
-      expect(vi.mocked(evaluateFilterWithPreview)).not.toHaveBeenCalled();
-    });
-
-    it('should return 404 for preview of non-existent filter', async () => {
-      vi.mocked(db.select).mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([])
-          })
-        })
-      } as any);
-
-      const res = await app.request(`/filters/${FILTER_ID_1}/preview`, {
-        method: 'POST',
-        headers: { Authorization: 'Bearer token' }
-      });
-
-      expect(res.status).toBe(404);
+    it('still takes 500 conditions', async () => {
+      expect((await post(many(500))).status).toBe(200);
     });
   });
 
@@ -789,19 +509,6 @@ describe('filter routes', () => {
       vi.mocked(evaluateFilter).mockRejectedValueOnce(new FilterQueryTimeoutError());
 
       await expectTimeoutResponse(await preview({ conditions: CONDITIONS, idsOnly: true }));
-    });
-
-    it('answers 422 and reports a warning when a saved-filter preview times out', async () => {
-      vi.mocked(db.select).mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([makeFilter()])
-          })
-        })
-      } as any);
-      vi.mocked(evaluateFilterWithPreview).mockRejectedValueOnce(new FilterQueryTimeoutError());
-
-      await expectTimeoutResponse(await preview({}, `/filters/${FILTER_ID_1}/preview`));
     });
 
     it('abandons the whole multi-org preview when a LATER org times out, never returning org 1 as a complete result', async () => {

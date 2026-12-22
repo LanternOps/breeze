@@ -68,7 +68,6 @@ export * from './ticketPushPreferences';
 export * from './wispNudgePreferences';
 export * from './configurationPolicies';
 export * from './automations';
-export * from './filters';
 export * from './customFields';
 export * from './agentVersions';
 export * from './eventLogs';

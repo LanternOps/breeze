@@ -667,7 +667,7 @@ describe('filterEngine related-table fields via correlated subqueries (no joins)
     });
 
     // Deployment targets (deploymentTargetResolver) and dynamic-group membership
-    // evaluate saved filters WITHOUT validateFilter in front, so the refusal
+    // evaluate stored rules WITHOUT validateFilter in front, so the refusal
     // must happen in the engine itself, before any query runs — otherwise a
     // `notEquals "Windows"` target would resolve to every device.
     it.each([

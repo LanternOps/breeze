@@ -10,6 +10,8 @@ import {
   ticketCategoryInputSchema,
 } from '@breeze/shared';
 import { browserSecurityRoutes } from '../routes/browserSecurity';
+import { filterRoutes } from '../routes/filters';
+import { groupRoutes } from '../routes/groups';
 import { integrationRoutes } from '../routes/integrations';
 import { patchPolicyRoutes } from '../routes/patchPolicies';
 import { pluginRoutes } from '../routes/plugins';
@@ -39,6 +41,7 @@ const RECORDED_ENTRY_IDS = [
   'browser-security-endpoints',
   'psa-connection-sync-endpoint',
   'sso-provider-saml-type',
+  'saved-filter-endpoints',
 ] as const;
 
 describe('breaking-changes.json', () => {
@@ -215,5 +218,38 @@ describe('announced endpoint retirements (#13306)', () => {
     const bad = structuredClone(rawManifest) as { entries: Array<Record<string, unknown>> };
     bad.entries[0]!.deprecatedOn = '2026-13-40';
     expect(parseBreakingChangesManifest(bad).success).toBe(false);
+  });
+});
+
+describe('saved-filter-endpoints (#13195)', () => {
+  const entry = () => BREAKING_CHANGES_MANIFEST.entries.find((e) => e.id === 'saved-filter-endpoints')!;
+
+  it('retires the saved filter routes and the unconverted list, none of which is registered any more', () => {
+    const surfaces = entry().surfaces.map((s) => s.endpoint).sort();
+    expect(surfaces).toEqual([
+      'DELETE /api/v1/filters/:id',
+      'GET /api/v1/device-groups/unconverted-saved-filters',
+      'GET /api/v1/filters',
+      'GET /api/v1/filters/:id',
+      'GET /api/v1/groups/unconverted-saved-filters',
+      'PATCH /api/v1/filters/:id',
+      'POST /api/v1/filters',
+      'POST /api/v1/filters/:id/preview',
+    ]);
+    const live = [[filterRoutes, '/filters'], [groupRoutes, '/groups'], [groupRoutes, '/device-groups']] as const;
+    const registered = live.flatMap(([router, mount]) => router.routes
+      .filter((r) => r.method !== 'ALL')
+      .map((r) => `${r.method} /api/v1${mount}${r.path === '/' ? '' : r.path}`));
+    expect(surfaces.filter((s) => registered.includes(s))).toEqual([]);
+    // Permanent, so the entry must not name it.
+    expect(registered).toContain('POST /api/v1/filters/preview');
+  });
+
+  it('tells an operator, before the upgrade, what is lost and which release converts', () => {
+    expect(entry()).toMatchObject({ kind: 'api-endpoint', deprecatedIn: '0.132.0', earliestRemovalDate: '2027-01-31' });
+    expect(entry().removedIn).not.toBeNull();
+    expect(entry().removalBehaviour).toMatch(/404/);
+    expect(entry().removalBehaviour).toMatch(/v0\.133\.0/);
+    expect(entry().removalBehaviour).toMatch(/deleted/);
   });
 });

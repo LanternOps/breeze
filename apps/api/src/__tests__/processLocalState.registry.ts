@@ -566,8 +566,6 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/jobs/retentionBatch.ts#lastBacklogCapture': { kind: 'per-process-ok', reason: 'backlog capture throttle: at most N reports per window' },
   'apps/api/src/jobs/s1Sync.ts#s1SyncQueue': BULLMQ_QUEUE,
   'apps/api/src/jobs/s1Sync.ts#s1SyncWorker': BULLMQ_WORKER,
-  'apps/api/src/jobs/savedFilterConversion.ts#queue': BULLMQ_QUEUE,
-  'apps/api/src/jobs/savedFilterConversion.ts#worker': BULLMQ_WORKER,
   'apps/api/src/jobs/scriptExecutionRetention.ts#retentionQueue': BULLMQ_QUEUE,
   'apps/api/src/jobs/scriptExecutionRetention.ts#retentionWorker': BULLMQ_WORKER,
   'apps/api/src/jobs/scriptReviewWorker.ts#scriptReviewWorker': { kind: 'constant', reason: 'constant worker name string, not mutable state' },

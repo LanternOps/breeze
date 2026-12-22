@@ -5602,29 +5602,6 @@
     "retryAfter_one": "El grupo se actualizó hace menos de un minuto. Vuelve a intentarlo en {{count}} segundo.",
     "retryAfter_other": "El grupo se actualizó hace menos de un minuto. Vuelve a intentarlo en {{count}} segundos."
   },
-  "unconvertedFilters": {
-    "title_one": "{{count}} filtro guardado no se convirtió en un grupo de dispositivos",
-    "title_other": "{{count}} filtros guardados no se convirtieron en grupos de dispositivos",
-    "intro": "Los filtros guardados se están convirtiendo en grupos de dispositivos. No se pudieron convertir estos filtros. Abre uno en el editor para corregir su regla y guardarlo como grupo, o descárgalo.",
-    "openInEditor": "Abrir en el editor",
-    "download": "Descargar JSON",
-    "loadFailed": "No se pudieron cargar los filtros guardados que no se convirtieron.",
-    "retry": "Reintentar",
-    "truncated": "Hay más filtros guardados sin convertir de los que se muestran aquí. Elige una organización para acotar la lista.",
-    "loadMore": "Cargar más",
-    "loadMoreFailed": "No se pudieron cargar más filtros guardados.",
-    "retryStateUnavailable": "Es posible que algunos filtros guardados cuya conversión falló no aparezcan en este momento.",
-    "reasons": {
-      "invalid_json": "No se pudo leer la regla almacenada.",
-      "invalid_filter": "La regla usa un campo, un operador o un valor que los grupos de dispositivos no aceptan.",
-      "partner_group_reference": "La regla hace referencia a un grupo de todo el socio, que un grupo de la organización no puede usar.",
-      "cycle": "La regla hace referencia a grupos que, a su vez, hacen referencia al filtro.",
-      "id_conflict": "Ya existe un grupo de dispositivos con el mismo ID.",
-      "evaluation_failed": "Todavía no se ha podido evaluar la regla. Se volverá a intentar automáticamente.",
-      "classification_failed": "No se pudo comprobar este filtro guardado. Ábrelo en el editor y guárdalo de nuevo; si sigue apareciendo aquí, comunícate con soporte.",
-      "unknown": "No se pudo convertir el filtro."
-    }
-  },
   "deviceGroupMenu": {
     "dashboard": {
       "show": "Mostrar en el panel",
@@ -5636,13 +5613,11 @@
     "searchPlaceholder": "Buscar grupos",
     "createdByMe": "Creados por mí",
     "all": "Todos",
-    "savedFilters": "Filtros guardados",
     "empty": "Aún no hay grupos de dispositivos. Crea un filtro y guárdalo como grupo.",
     "noMatches": "Ningún grupo coincide con tu búsqueda.",
     "loadFailed": "No se pudieron cargar los grupos de dispositivos.",
     "retry": "Reintentar",
     "applyTitle": "Mostrar los dispositivos de «{{name}}»",
-    "applySavedFilterTitle": "Aplicar el filtro guardado «{{name}}»",
     "editRuleTitle": "Editar la regla de «{{name}}» como filtro",
     "setDefaultTitle": "Mostrar este grupo al abrir la lista de dispositivos",
     "defaultSetTitle": "Se muestra al abrir la lista de dispositivos. Selecciona para desactivar esta opción.",

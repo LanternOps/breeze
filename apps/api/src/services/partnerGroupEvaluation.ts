@@ -34,8 +34,6 @@
  * A save waiting for a key holds no lock, so nothing waits on it. A job holds
  * its keys while it waits for the export lock; the export lock holder (a save
  * past its keys, a sweep, a lifecycle writer) never requests a (group, org) key.
- * The saved-filter conversion holds its organization's row when it reaches
- * this point, so it only tries the keys and retries the row later on a miss.
  *
  * Per-device writers hold shared advisory keys; a whole-group writer holds the
  * keys of its groups exclusively (ONE for a partner-wide group's evaluation).

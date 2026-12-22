@@ -1589,8 +1589,8 @@ export function extractFieldsFromFilter(filter: FilterConditionGroup | FilterCon
 export interface ValidateFilterOptions {
   /**
    * The rule is one already stored and read as it was accepted: a group's rule
-   * read for targeting, a saved filter being converted, or the stored rule
-   * sent back unchanged on a partner group or saved filter save. A value its
+   * read for targeting, or the stored rule sent back unchanged on a partner
+   * group save. A value its
    * column cannot read is then left to evaluation, which refuses it as before,
    * so such a rule does not newly fail to load or be renamed (#14387). A rule
    * being written, previewed, or put into effect by the save (an org group's

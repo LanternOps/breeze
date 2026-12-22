@@ -3,7 +3,7 @@ import { ERROR_CODES } from '../constants/errorCodes';
 
 /**
  * The size limits of a filter (a group of conditions and nested groups) that a
- * request carries: the filter preview, saved filters, device group rules,
+ * request carries: the filter preview, device group rules,
  * alert device filters, automation and deployment targets.
  *
  * They apply to incoming requests only. A rule already stored is read and

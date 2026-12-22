@@ -23,9 +23,8 @@ import { REFERENCING_GROUP_SAVE_ROUNDS, runDeviceGroupReevaluationJob, shutdownD
 import type { ReferencingGroupBusyError } from '../../services/deviceMembershipReferences';
 import { shutdownPeripheralJobs } from '../../jobs/peripheralJobs';
 import { closeRedis } from '../../services/redis';
-import { ERROR_CODES } from '@breeze/shared';
 import { extractFieldsFromFilter, type FilterConditionGroup } from '../../services/filterEngine';
-import { createConvertedOrgDeviceGroup, updateOrgDeviceGroup } from '../../services/deviceGroupSave';
+import { updateOrgDeviceGroup } from '../../services/deviceGroupSave';
 import * as ownership from '../../services/deviceGroupOwnership';
 import { acquireGroupOrgMembershipLocks } from '../../services/deviceGroupOwnership';
 import { evaluateGroupMembership } from '../../services/groupMembership';
@@ -522,26 +521,6 @@ describe('(group, org) membership keys', () => {
       await holder.done;
     }
     await waiter;
-  }, 30000);
-
-  runDb('a saved-filter conversion does not wait for a held key: it answers retry and writes nothing', async () => {
-    const f = await seedOrgWithDevice();
-    const id = randomUUID();
-    // A re-evaluation job evaluating a group with this id holds its key shared.
-    const holder = await holdKey(id, f.orgId);
-    try {
-      const result = await withSystemDbAccessContext(() => createConvertedOrgDeviceGroup({
-        id, orgId: f.orgId, partnerId: null, name: 'Converted', description: null, createdBy: null,
-        createdAt: new Date(), updatedAt: new Date(), filterConditions: matching,
-      }));
-      expect(result).toMatchObject({ ok: false, refusal: { status: 409, body: { code: ERROR_CODES.GROUP_SAVE_RETRY } } });
-    } finally {
-      holder.release();
-      await holder.done;
-    }
-    const rows = await withSystemDbAccessContext(() => db.select({ id: deviceGroups.id }).from(deviceGroups).where(eq(deviceGroups.id, id)));
-    expect(rows).toEqual([]);
-    expect(await memberGroupIds(f.deviceId)).toEqual([]);
   }, 30000);
 });
 

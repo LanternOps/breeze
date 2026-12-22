@@ -4071,7 +4071,7 @@
         },
         "automations_reports": {
           "label": "Automazioni e report",
-          "description": "Eseguire automazioni, generare report e gestire gruppi, tag e filtri salvati."
+          "description": "Eseguire automazioni, generare report e gestire gruppi e tag."
         },
         "business": {
           "label": "Attività commerciale",

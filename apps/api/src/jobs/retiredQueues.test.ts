@@ -46,6 +46,14 @@ describe('retired BullMQ queues', () => {
     for (const q of RETIRED_QUEUES) expect(q.reason.length, q.name).toBeGreaterThan(10);
   });
 
+  it('lists the saved filter conversion queue, whose repeat ran hourly until the table was dropped (#13195)', async () => {
+    h.repeatables.set('saved-filter-conversion', [{ name: 'saved-filter-conversion', key: 'hourly' }]);
+    const result = await cleanupRetiredQueues();
+    expect(h.removed).toContainEqual({ queue: 'saved-filter-conversion', key: 'hourly' });
+    expect(h.drained).toContainEqual({ queue: 'saved-filter-conversion', delayed: true });
+    expect(result).toContainEqual({ queue: 'saved-filter-conversion', repeatablesRemoved: 1 });
+  });
+
   it('removes every repeatable, drains waiting + delayed jobs and closes the queue', async () => {
     h.repeatables.set('portal-identity-reconcile', [{ name: 'portal-identity-reconcile', key: 'k1' }, { name: 'other', key: 'k2' }]);
     const result = await cleanupRetiredQueues();

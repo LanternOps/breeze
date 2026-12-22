@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   groupReference,
-  parseLegacySavedFilters,
   parseMenuGroups,
   referencedGroupId,
 } from './deviceGroupMenuData';
@@ -92,19 +91,6 @@ describe('parseMenuGroups', () => {
   it('answers an empty list for a body with no data array', () => {
     expect(parseMenuGroups(null)).toEqual([]);
     expect(parseMenuGroups({ data: 'nope' })).toEqual([]);
-  });
-});
-
-describe('parseLegacySavedFilters', () => {
-  it('keeps only the saved filters the conversion has not converted', () => {
-    const filters = parseLegacySavedFilters({
-      data: [
-        { id: 'f-1', name: 'Old', conditions: rule, converted: false },
-        { id: 'f-2', name: 'Moved', conditions: rule, converted: true },
-        { id: 'f-3', name: 'No conditions', converted: false },
-      ],
-    });
-    expect(filters).toEqual([{ id: 'f-1', name: 'Old', conditions: rule }]);
   });
 });
 

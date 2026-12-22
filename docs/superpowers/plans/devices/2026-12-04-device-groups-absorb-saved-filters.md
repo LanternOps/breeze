@@ -856,17 +856,17 @@ partner-group deployment creates one deployment per member org in one request.
 
 Everything listed here exists only for the shim; the wave is complete when this list is empty.
 
-- [ ] Migration `<date>-drop-saved-filters.sql`: elect system scope; `DO $$` block that counts rows with
+- [x] Migration `<date>-drop-saved-filters.sql`: elect system scope; `DO $$` block that counts rows with
   `converted_at IS NULL` and `RAISE WARNING 'dropping % unconverted saved filters', n` when non-zero;
   `DROP TABLE IF EXISTS saved_filters`.
-- [ ] Remove in the same PR: `tenantCascade.ts:999`, `orgMergeRegistry.ts:1317`,
+- [x] Remove in the same PR: `tenantCascade.ts:999`, `orgMergeRegistry.ts:1317`,
   `tenantExportPolicyRegistry.ts:924` (no device or user list names the table); `db/schema/filters.ts`
   and its barrel export; `routes/filters.ts` CRUD routes (keep `POST /preview`; `index.ts:1155` mount
   stays); `mcpCoverage.ts` note; C10 endpoint and `UnconvertedSavedFilters.tsx`;
   `DeviceGroupMenu` legacy section; `jobs/savedFilterConversion.ts`, its worker entry, cron key, env
   var registration and CLI script; `SAVED_FILTER_CONVERTED` error code; docs `api.mdx` section.
-- [ ] Keep: audit resource type `saved_filter` and its label (`apps/web/src/locales/*/admin.json:1182`).
-- [ ] Integration Tests: `tenantCascade.integration.test.ts`, `tenant-export-policy.integration.test.ts`,
+- [x] Keep: audit resource type `saved_filter` and its label (`apps/web/src/locales/*/admin.json:1182`).
+- [x] Integration Tests: `tenantCascade.integration.test.ts`, `tenant-export-policy.integration.test.ts`,
   `tenantExportErasureRoundtrip.integration.test.ts`, `orgMergeRegistry.integration.test.ts`; plus the
   whole API unit suite (`orgMerge.test.ts` reds only there).
 

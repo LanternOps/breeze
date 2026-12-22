@@ -5602,29 +5602,6 @@
     "retryAfter_one": "Le groupe a été actualisé il y a moins d’une minute. Réessayez dans {{count}} seconde.",
     "retryAfter_other": "Le groupe a été actualisé il y a moins d’une minute. Réessayez dans {{count}} secondes."
   },
-  "unconvertedFilters": {
-    "title_one": "{{count}} filtre enregistré n’a pas été converti en groupe d’appareils",
-    "title_other": "{{count}} filtres enregistrés n’ont pas été convertis en groupes d’appareils",
-    "intro": "Les filtres enregistrés sont en cours de conversion en groupes d’appareils. Ces filtres n’ont pas pu être convertis. Ouvrez l’un d’eux dans l’éditeur pour corriger sa règle et l’enregistrer en tant que groupe, ou téléchargez-le.",
-    "openInEditor": "Ouvrir dans l’éditeur",
-    "download": "Télécharger le JSON",
-    "loadFailed": "Impossible de charger les filtres enregistrés qui n’ont pas été convertis.",
-    "retry": "Réessayer",
-    "truncated": "Cette liste ne montre pas tous les filtres enregistrés non convertis. Choisissez une organisation pour la réduire.",
-    "loadMore": "Charger plus",
-    "loadMoreFailed": "Impossible de charger d’autres filtres enregistrés.",
-    "retryStateUnavailable": "Certains filtres enregistrés dont la conversion a échoué peuvent ne pas être listés pour le moment.",
-    "reasons": {
-      "invalid_json": "Impossible de lire la règle enregistrée.",
-      "invalid_filter": "La règle utilise un champ, un opérateur ou une valeur que les groupes d’appareils n’acceptent pas.",
-      "partner_group_reference": "La règle fait référence à un groupe à l’échelle du partenaire, qu’un groupe d’organisation ne peut pas utiliser.",
-      "cycle": "La règle fait référence à des groupes qui renvoient à leur tour à ce filtre.",
-      "id_conflict": "Un groupe d’appareils portant le même identifiant existe déjà.",
-      "evaluation_failed": "La règle n’a pas encore pu être évaluée. Une nouvelle tentative est lancée automatiquement.",
-      "classification_failed": "Ce filtre enregistré n’a pas pu être vérifié. Ouvrez-le dans l’éditeur et enregistrez-le à nouveau ; s’il apparaît toujours ici, contactez le support.",
-      "unknown": "Impossible de convertir le filtre."
-    }
-  },
   "deviceGroupMenu": {
     "dashboard": {
       "show": "Afficher sur le tableau de bord",
@@ -5636,13 +5613,11 @@
     "searchPlaceholder": "Rechercher des groupes",
     "createdByMe": "Créés par moi",
     "all": "Tous",
-    "savedFilters": "Filtres enregistrés",
     "empty": "Il n’y a encore aucun groupe d’appareils. Créez un filtre, puis enregistrez-le en tant que groupe.",
     "noMatches": "Aucun groupe ne correspond à votre recherche.",
     "loadFailed": "Impossible de charger les groupes d’appareils.",
     "retry": "Réessayer",
     "applyTitle": "Afficher les appareils du groupe « {{name}} »",
-    "applySavedFilterTitle": "Appliquer le filtre enregistré « {{name}} »",
     "editRuleTitle": "Modifier la règle du groupe « {{name}} » sous forme de filtre",
     "setDefaultTitle": "Afficher ce groupe à l’ouverture de la liste des appareils",
     "defaultSetTitle": "Ce groupe s’affiche à l’ouverture de la liste des appareils. Sélectionnez cette option pour désactiver cet affichage.",

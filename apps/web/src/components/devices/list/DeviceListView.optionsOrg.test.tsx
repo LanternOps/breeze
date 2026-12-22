@@ -69,7 +69,7 @@ function optionsFor(org: string | null) {
   };
 }
 
-const OPTION_PATHS = ['/custom-fields', '/device-groups?ownerScope=all', '/filters'] as const;
+const OPTION_PATHS = ['/custom-fields', '/device-groups?ownerScope=all'] as const;
 
 /**
  * The organization a request runs in, as `fetchWithAuth` decides it: the
@@ -93,7 +93,6 @@ function serve() {
       optionReads.push({ path, org });
       const options = optionsFor(org);
       if (path === '/custom-fields') return json({ data: options.customFields });
-      if (path === '/filters') return json({ data: [] });
       return json({ data: options.groups });
     }
     return listImpl(url, init);
@@ -132,7 +131,7 @@ beforeEach(() => {
 });
 
 describe('DeviceListView: the organization the filter options are read for (#14214)', () => {
-  it('a list pinned to an organization reads custom fields, device groups and saved filters for it, not the switcher\'s', async () => {
+  it('a list pinned to an organization reads custom fields and device groups for it, not the switcher\'s', async () => {
     useOrgStore.setState({ currentOrgId: SWITCHER_ORG, allOrgs: false } as never);
     const optionReads = serve();
     renderList({ scope: 'org', orgId: RECORD_ORG });

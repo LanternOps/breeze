@@ -7,7 +7,7 @@ import { canAccessSite, type UserPermissions } from './permissions';
  * closed for site-restricted callers. Empty/unset allowlist (partner/system
  * scope) = full access.
  *
- * Shared by the group routes, the saved-filter routes, the backup SLA config
+ * Shared by the group routes, the backup SLA config
  * reads and what a refusal discloses (`groupRefusalDisclosure.ts`), so a group one of them hides is hidden by the others too.
  */
 export function groupSiteAllowed(

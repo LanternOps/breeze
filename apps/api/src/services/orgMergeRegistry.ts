@@ -1344,7 +1344,6 @@ const REPOINT_TABLES: readonly string[] = [
   "s1_org_mappings",
   "s1_site_mappings",
   "s1_threats",
-  "saved_filters",
   "saved_queries",
   "script_categories",
   "script_execution_batches",
