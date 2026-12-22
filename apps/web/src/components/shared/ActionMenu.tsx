@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, MoreHorizontal } from 'lucide-react';
 import { useMenuKeyboard } from '../billing/shared/menuKeyboard';
@@ -8,6 +8,9 @@ export interface ActionMenuItem {
   label: string;
   /** Second, muted line under the label (e.g. a contact's email and phone). */
   description?: string;
+  /** What the item does, one muted line under the label. Unlike `description`,
+   *  which is read as part of the name, it is the item's accessible description. */
+  hint?: string;
   /** Renders the item as a real link (`<a role="menuitem">`) so `mailto:`/`tel:`
    *  and record links stay middle-clickable. `onSelect` is optional then. */
   href?: string;
@@ -68,6 +71,7 @@ const MENU_GAP_PX = 4;
 
 export function ActionMenu({ label, items, testId, triggerClassName, triggerTabIndex, trigger }: ActionMenuProps) {
   const [open, setOpen] = useState(false);
+  const menuId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
@@ -215,12 +219,21 @@ export function ActionMenu({ label, items, testId, triggerClassName, triggerTabI
           className="z-50 w-max min-w-44 max-w-[min(28rem,calc(100vw-1rem))] overflow-x-hidden overflow-y-auto overscroll-contain rounded-md border bg-popover py-1 shadow-md"
         >
           {items.map((item) => {
-            const text = (
+            const name = (
               <>
                 {item.label}
                 {item.description && <span className="block max-w-80 text-xs text-muted-foreground">{item.description}</span>}
               </>
             );
+            const nameId = `${menuId}-${item.id}-name`;
+            const hintId = `${menuId}-${item.id}-hint`;
+            const text = item.hint ? (
+              <>
+                <span id={nameId}>{name}</span>
+                <span id={hintId} className="block max-w-80 text-xs text-muted-foreground">{item.hint}</span>
+              </>
+            ) : name;
+            const described = item.hint ? { 'aria-labelledby': nameId, 'aria-describedby': hintId } : undefined;
             // An on/off option keeps its label in line with the others and draws the check mark in a gutter.
             const body =
               item.checked === undefined ? (
@@ -235,12 +248,13 @@ export function ActionMenu({ label, items, testId, triggerClassName, triggerTabI
               <Fragment key={item.id}>
                 {item.separatorBefore && <div role="separator" className="my-1 border-t" />}
                 {item.href ? (
-                  <a {...item.dataAttributes} role="menuitem" tabIndex={-1} href={item.href} data-testid={item.testId} aria-disabled={item.disabled ? 'true' : undefined} onClick={(e) => activate(item, e)} className={itemClass(item)}>
+                  <a {...item.dataAttributes} {...described} role="menuitem" tabIndex={-1} href={item.href} data-testid={item.testId} aria-disabled={item.disabled ? 'true' : undefined} onClick={(e) => activate(item, e)} className={itemClass(item)}>
                     {body}
                   </a>
                 ) : (
                   <button
                     {...item.dataAttributes}
+                    {...described}
                     type="button"
                     role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
                     aria-checked={item.checked === undefined ? undefined : item.checked}

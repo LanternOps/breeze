@@ -122,6 +122,7 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
       id: action.id,
       label: action.label,
       description: reason ?? undefined,
+      hint: reason === null ? action.hint : undefined,
       disabled: reason !== null,
       tone: danger ? 'destructive' : 'default',
       separatorBefore: action === destructive[0] && plain.length > 0,
