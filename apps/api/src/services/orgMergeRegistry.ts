@@ -877,6 +877,9 @@ const REPOINT_TABLES: readonly string[] = [
   "agreement_request_recipients",
   "agreement_requests",
   "ai_action_plans",
+  // #11990: follows its session; the composite FK to ai_sessions(id, org_id)
+  // is DEFERRABLE, and execution_id is unique across orgs, so no collision.
+  "ai_action_reviews",
   // ai_invocations (#7600 W02) is append-only, but its trigger admits exactly
   // the org_id-only UPDATE this policy issues while the loser org is fenced
   // 'merging' (same partner), and breeze_app holds a column-level UPDATE
