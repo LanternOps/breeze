@@ -290,6 +290,8 @@ Each key entry includes:
 GET /api/v1/system-tools/devices/:deviceId/registry/values?hive=HKEY_LOCAL_MACHINE&path=SOFTWARE
 ```
 
+The lists of keys and of values carry `truncated`: `true` when the key holds more than the device listed.
+
 Each value entry includes:
 
 | Field  | Type                               | Description              |
@@ -297,7 +299,7 @@ Each value entry includes:
 | `name` | string                             | Value name (`(Default)` for the default value) |
 | `type` | string                             | One of the supported types (see below)         |
 | `data` | string, number, string[], number[] | Parsed value data                              |
-| `exact` | boolean                           | `false` when the agent did not send the whole value. Do not write such a value back. |
+| `exact` | boolean                           | `false` when the agent did not send the whole value. Do not write such a value back. A `REG_MULTI_SZ` is exact only when the agent says so, which older agents never do. |
 | `dataText` | string or null                 | `REG_QWORD` only: the exact decimal digits, or `null` when they are not known |
 
 ### Supported value types
@@ -338,13 +340,16 @@ Content-Type: application/json
 
 - Send a `REG_QWORD` as text: decimal digits or `0x` hexadecimal. A JSON number is exact only up to 2^53, so a larger number is refused.
 - Data that is not exactly a value of its type is refused, never stored as another value.
-- To change a value only if nobody else changed it, add `"expected": { "type": ..., "data": ... }` with the value you started from. The write is refused when the device holds another one.
+- To change a value only if nobody else changed it, add `"expected": { "type": ..., "data": ... }` with the value you started from. The write is refused with 409 when the device holds another one. `"expected": null` means that no value of this name may exist.
+- A `REG_MULTI_SZ` entry must not be blank, start or end with white space, or hold a line break (400). A list on the device that the agent did not read whole is never written over (409).
 
 ### Deleting a value
 
 ```bash
 DELETE /api/v1/system-tools/devices/:deviceId/registry/value?hive=HKEY_LOCAL_MACHINE&path=SOFTWARE&name=TestValue
 ```
+
+Add a body `{ "expected": { "type": ..., "data": ..., "exact": ... } }` with the value as it was read to delete it only if the device still holds it. If not, the answer is 409 and nothing is deleted.
 
 ### Creating a key
 

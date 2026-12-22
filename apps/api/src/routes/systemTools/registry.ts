@@ -29,6 +29,7 @@ import {
   registryDataForDevice,
   registryValueAsShown,
   registryValueUnchanged,
+  wasShownAsOversized,
 } from './registryValues';
 import type { RegistryKey, RegistryValue } from './types';
 
@@ -432,7 +433,7 @@ registryRoutes.delete(
         return c.json(failure.body, failure.status);
       }
       // A value that was too large to show, and still is, can be deleted all the same.
-      const asShown = failed ? oversized && expected.exact === false : registryValueAsShown(current.stdout, expected);
+      const asShown = failed ? oversized && wasShownAsOversized(expected) : registryValueAsShown(current.stdout, expected);
       if (!asShown) {
         const message = 'The value on the device is no longer the one that was shown. Nothing was deleted.';
         await auditDelete({ result: 'failure', errorMessage: message });

@@ -127,7 +127,7 @@ function wasReadExactly(type: string, data: unknown, agentSaysExact: unknown): b
     case 'REG_MULTI_SZ': {
       if (type === 'REG_MULTI_SZ' && Array.isArray(data)) return data.every((entry) => typeof entry === 'string');
       if (typeof data !== 'string') return false;
-      if (/^<omitted: registry value is \d+ bytes/.test(data)) return false;
+      if (LEFT_OUT.test(data)) return false;
       // Characters the agent could not decode would be written back as this one.
       if (data.includes('\uFFFD')) return false;
       // White space around a line is lost on the way to the console, and in the agent's write.
@@ -238,6 +238,16 @@ export function registryValueAsShown(stdout: string | undefined, shown: ShownReg
   if (shown.exact === true && !wasReadExactly(shown.type, record.data, record.exact)) return false;
   const inOneForm = (data: unknown) => JSON.stringify(normalizeRegistryValueData(shown.type, data));
   return inOneForm(record.data) === inOneForm(shown.data);
+}
+
+const LEFT_OUT = /^<omitted: registry value is \d+ bytes/;
+
+/** Whether the value was shown as one that is too large to read: bytes show none, the rest the agent's note. */
+export function wasShownAsOversized({ type, data, exact }: ShownRegistryValue): boolean {
+  if (exact !== false) return false;
+  if (type === 'REG_BINARY') return Array.isArray(data) && data.length === 0;
+  const shown: unknown = Array.isArray(data) && data.length === 1 ? data[0] : data;
+  return typeof shown === 'string' && LEFT_OUT.test(shown);
 }
 
 /** Whether the agent refused to read the value for its size. In a list it leaves out the data of such a value. */

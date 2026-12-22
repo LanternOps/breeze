@@ -836,7 +836,7 @@ export default function FileManager({
         errorFallback: fallback,
         successMessage: t('fileManager.newFolder.created', { name }),
         // Told below, in words that say it is not known.
-        suppressErrorToast: (status, code, body) => status >= 500 && !code && isUnverifiedWrite(status, body) && !isUnverifiedBody(body),
+        suppressErrorToast: (status, _code, body) => isUnverifiedWrite(status, body) && !isUnverifiedBody(body),
         friendly: agentReason,
       });
       addActivity('mkdir', [path], 'success');
@@ -844,7 +844,7 @@ export default function FileManager({
       refreshDirectory(currentPath);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
-      const unknown = outcomeUnknown(err) && err.status !== 0;
+      const unknown = outcomeUnknown(err);
       const told = !unknown || isUnverifiedBody(err.body);
       if (told) handleActionError(err, fallback);
       const message = told

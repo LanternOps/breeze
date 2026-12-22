@@ -965,6 +965,16 @@ describe('system tools routes', () => {
         expect(sent()).toEqual(['REGISTRY_GET']);
       });
 
+      it.each([
+        ['a list that was not whole', 'REG_MULTI_SZ', ['a', 'b']],
+        ['a text that was cut', 'REG_SZ', `${'a'.repeat(4093)}...`],
+      ])('deletes nothing when %s has become too large to read', async (_label, type, data) => {
+        mockExecuteCommand.mockResolvedValueOnce({ status: 'failed', error: 'registry value exceeds maximum readable size of 65536 bytes' });
+        const res = await remove(shown(type, data, false));
+        expect(res.status).toBe(409);
+        expect(sent()).toEqual(['REGISTRY_GET']);
+      });
+
       it('refuses a body it cannot read, and deletes nothing', async () => {
         for (const body of ['{', '[]', '{"expected":{"type":"REG_SZ"}}', '{"expected":null}']) {
           expect((await remove(body)).status, body).toBe(400);
