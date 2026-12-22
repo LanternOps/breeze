@@ -45,6 +45,10 @@ vi.mock('../../db/schema', () => ({
   patchPolicies: {},
   backupJobs: {
     seedResult: 'backup_jobs.seed_result',
+    configId: 'backupJobs.configId',
+    featureLinkId: 'backupJobs.featureLinkId',
+    backupMode: 'backupJobs.backupMode',
+    catchUpUntil: 'backupJobs.catchUpUntil',
     id: 'backupJobs.id',
     orgId: 'backupJobs.orgId',
     deviceId: 'backupJobs.deviceId',
@@ -119,10 +123,14 @@ vi.mock('../../services/auditEvents', () => ({
   writeRouteAudit: vi.fn(),
 }));
 
-vi.mock('../../services/backupJobCreation', () => ({
+vi.mock('../../services/backupJobCreation', async (importActual) => ({
+  ...(await importActual<typeof import('../../services/backupJobCreation')>()),
   createManualBackupJobIfIdle: vi.fn(),
   deviceHelperQueues: vi.fn().mockResolvedValue(true),
 }));
+
+const { readOpenSeedSelectionsMock } = vi.hoisted(() => ({ readOpenSeedSelectionsMock: vi.fn() }));
+vi.mock('../../services/backupSeedContinuation', () => ({ readOpenSeedSelections: readOpenSeedSelectionsMock }));
 
 vi.mock('../../services/featureConfigResolver', () => ({
   resolveBackupConfigForDevice: vi.fn(),
@@ -954,7 +962,7 @@ describe('backup jobs routes', () => {
         { id: 'busy', status: 'online', displayName: 'Busy' }, { id: 'off', status: 'offline', hostname: 'off-host' },
         { id: 'no-dest', status: 'online', displayName: 'No destination' },
       ]))
-      .mockReturnValueOnce(makeSelectChain([{ deviceId: 'busy' }]));
+      .mockReturnValueOnce(makeSelectChain([{ deviceId: 'busy', configId: 'config-1', featureLinkId: null, backupMode: null }]));
     const { data } = await (await app.request('/jobs/run-all/preview')).json();
     expect(data).toMatchObject({ deviceCount: 1, deviceIds: ['ok'], alreadyRunning: 1, offline: 1 });
     expect(data.leftOut).toEqual([
@@ -963,6 +971,46 @@ describe('backup jobs routes', () => {
       { deviceId: 'off', deviceName: 'off-host', reason: 'offline' },
       { deviceId: 'no-dest', deviceName: 'No destination', reason: 'no_config' },
     ]);
+  });
+
+  describe('run-all preview compares per selection, as the run does', () => {
+    const twoKinds = [{ backupMode: 'file', targets: {} }, { backupMode: 'mssql', targets: {} }];
+    const job = (over: object = {}) => ({ deviceId: 'srv', configId: 'config-1', featureLinkId: 'feature-1', backupMode: 'file', catchUpUntil: null, ...over });
+    const preview = async (selectionSpecs: unknown, active: unknown[], backupVersion: string | null = '9.9.9') => {
+      vi.mocked(resolveAllBackupAssignedDevices).mockResolvedValueOnce([
+        { deviceId: 'srv', configId: 'config-1', featureLinkId: 'feature-1', selectionSpecs },
+      ] as any);
+      selectMock
+        .mockReturnValueOnce(makeSelectChain([{ id: 'srv', status: 'online', displayName: 'Srv', backupVersion }]))
+        .mockReturnValueOnce(makeSelectChain(active));
+      const { data } = await (await app.request('/jobs/run-all/preview')).json();
+      return data.deviceIds.length === 1 ? 'starts' : data.leftOut[0].reason;
+    };
+
+    it.each<[string, string, unknown, unknown[], (string | null)?]>([
+      ['only one of two kinds runs', 'starts', twoKinds, [job()]],
+      ['both kinds run', 'already_running', twoKinds, [job(), job({ backupMode: 'mssql' })]],
+      ['the only kind runs', 'already_running', [twoKinds[0]], [job()]],
+      ['an on demand job of no kind runs', 'starts', twoKinds, [job({ backupMode: null })]],
+      ['a job of a policy without kinds runs', 'already_running', null, [job({ backupMode: null })]],
+      ['the same kind runs for another policy', 'starts', [twoKinds[0]], [job({ featureLinkId: 'feature-2' })]],
+      ['the same kind runs to another destination', 'starts', [twoKinds[0]], [job({ configId: 'config-2' })]],
+      ['an old helper runs the same kind for another policy', 'already_running', [twoKinds[0]], [job({ featureLinkId: 'feature-2' })], '0.1.0'],
+      ['a scheduled job still waits for the device', 'starts', [twoKinds[0]], [job({ catchUpUntil: new Date() })]],
+      ['a scheduled job still waits and the helper is old', 'already_running', [twoKinds[0]], [job({ catchUpUntil: new Date() })], null],
+    ])('when %s: %s', async (_name, expected, specs, active, version = '9.9.9') => {
+      expect(await preview(specs, active, version)).toBe(expected);
+    });
+
+    it('counts a waiting job while its first backup in parts is open', async () => {
+      vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+      const waiting = [job({ catchUpUntil: new Date() })];
+      readOpenSeedSelectionsMock.mockResolvedValueOnce([{ deviceId: 'srv', configId: 'config-1', featureLinkId: 'feature-1', backupMode: 'file' }]);
+      expect(await preview([twoKinds[0]], waiting)).toBe('already_running');
+      readOpenSeedSelectionsMock.mockResolvedValueOnce([{ deviceId: 'srv', configId: 'config-1', featureLinkId: 'feature-1', backupMode: 'system_image' }]);
+      expect(await preview([twoKinds[0]], waiting)).toBe('starts');
+      vi.unstubAllEnvs();
+    });
   });
 
   it('run-all preview says why when no policy has a destination, only for the caller\'s sites', async () => {
@@ -1000,7 +1048,7 @@ describe('backup jobs routes', () => {
         { id: 'out-running', siteId: SITE_B, status: 'online' },
         { id: 'out-offline', siteId: SITE_B, status: 'offline' },
       ]))
-      .mockReturnValueOnce(makeSelectChain([{ deviceId: 'in-running' }, { deviceId: 'out-running' }]));
+      .mockReturnValueOnce(makeSelectChain(['in-running', 'out-running'].map((deviceId) => ({ deviceId, configId: 'config-1', featureLinkId: 'feature-1', backupMode: null }))));
 
     const res = await app.request('/jobs/run-all/preview');
 
@@ -1024,7 +1072,7 @@ describe('backup jobs routes', () => {
         { id: 'b-running', siteId: SITE_B, status: 'online' },
         { id: 'b-offline', siteId: SITE_B, status: 'offline' },
       ]))
-      .mockReturnValueOnce(makeSelectChain([{ deviceId: 'b-running' }]));
+      .mockReturnValueOnce(makeSelectChain([{ deviceId: 'b-running', configId: 'config-1', featureLinkId: 'feature-1', backupMode: null }]));
 
     const res = await app.request('/jobs/run-all/preview');
 
