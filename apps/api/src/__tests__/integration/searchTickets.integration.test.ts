@@ -226,6 +226,32 @@ describe('GET /search — tickets as results (#12752)', () => {
     expect(await ticketResults(client, 'q=ZX4102')).toEqual([]);
   });
 
+  it('a whole source number ranks first, ahead of five newer tickets that quote it', async () => {
+    const client = await createIntegrationTestClient(buildApp(), { scope: 'partner' });
+    const owner = ownerOf(client);
+    const imported = await createTicket(owner, 'Old mail problem', { updatedAt: new Date('2020-01-01T00:00:00Z') });
+    await getTestDb().insert(ticketExternalRefs).values({
+      ...owner, ticketId: imported, partnerServicePrincipalId: await createPrincipal(owner.partnerId, client.env.user.id),
+      externalId: 'src-41023', externalNumber: '41023',
+    });
+    const quoting: string[] = [];
+    for (let day = 5; day >= 1; day--) {
+      quoting.push(await createTicket(owner, `See old ticket 41023, part ${day}`, { updatedAt: new Date(`2026-06-0${day}T00:00:00Z`) }));
+    }
+
+    // Five rows, as the palette asks for: the imported ticket, then the newest four.
+    expect(ids(await ticketResults(client, 'q=41023'))).toEqual([imported, ...quoting.slice(0, 4)]);
+  });
+
+  it('a subject keeps its leading # when ranked, the numbers do not', async () => {
+    const client = await createIntegrationTestClient(buildApp(), { scope: 'partner' });
+    const owner = ownerOf(client);
+    const exact = await createTicket(owner, '#4 door', { updatedAt: new Date('2020-01-01T00:00:00Z') });
+    const quoting = await createTicket(owner, 'Repaint the #4 door', { updatedAt: new Date('2026-06-01T00:00:00Z') });
+
+    expect(ids(await ticketResults(client, `q=${encodeURIComponent('#4 door')}`))).toEqual([exact, quoting]);
+  });
+
   it('a lone # is a valid search', async () => {
     const client = await createIntegrationTestClient(buildApp(), { scope: 'partner' });
     const hit = await createTicket(ownerOf(client), 'Bay #4 door');

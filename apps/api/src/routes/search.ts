@@ -7,7 +7,7 @@ import { db } from '../db';
 import { alerts, devices, organizations, scripts, sites, tickets, ticketStatuses } from '../db/schema';
 import { authMiddleware, type AuthContext } from '../middleware/auth';
 import { alertSiteScopeCondition } from './alerts/helpers';
-import { ticketSearchCondition } from '../services/ticketSearch';
+import { ticketNumberTerm, ticketSearchCondition, ticketSourceNumberMatch } from '../services/ticketSearch';
 import { getUserPermissions, hasPermission, PERMISSIONS, type UserPermissions } from '../services/permissions';
 import { buildScopeConditions, SCOPE_MISSING, ticketListReachConditions } from './tickets/siteScope';
 import { notHiddenOrgType, notInHiddenOrgCondition } from '../services/unassignedPool/visibility';
@@ -42,9 +42,13 @@ function preferFirst(preferOrgId: string | undefined, matches: (orgId: string) =
  * than LIKE so `%` / `_` in the query are not wildcards here.
  */
 function matchRank(q: string, columns: PgColumn[]): SQL {
-  const needle = sql`lower(${q})`;
-  const exact = sql.join(columns.map((col) => sql`lower(${col}) = ${needle}`), sql` OR `);
-  const prefix = sql.join(columns.map((col) => sql`starts_with(lower(${col}), ${needle})`), sql` OR `);
+  return rankMatches(columns.map((column) => ({ column, q })));
+}
+
+/** {@link matchRank} with a term per column, and other conditions that count as exact. */
+function rankMatches(terms: Array<{ column: PgColumn; q: string }>, alsoExact: SQL[] = []): SQL {
+  const exact = sql.join([...terms.map(({ column, q }) => sql`lower(${column}) = lower(${q})`), ...alsoExact], sql` OR `);
+  const prefix = sql.join(terms.map(({ column, q }) => sql`starts_with(lower(${column}), lower(${q}))`), sql` OR `);
   return sql`CASE WHEN ${exact} THEN 0 WHEN ${prefix} THEN 1 ELSE 2 END`;
 }
 
@@ -102,18 +106,22 @@ function ticketSearchResult(row: TicketSearchRow) {
 }
 
 /**
- * WHERE for ticket results (#12752): what GET /tickets returns the caller
- * without filters (every status), or null when that list refuses the caller's context.
+ * WHERE and rank for ticket results (#12752). The WHERE is what GET /tickets
+ * returns the caller without filters (every status); null when that list refuses
+ * the caller's context.
  * `buildScopeConditions` is the list's own tenant condition and also pins the
  * partner; `ticketListReachConditions` adds the deleted, organization, site and
  * device limits. Both are shared, so search and the list cannot drift.
+ *
+ * The rank follows the match: the two numbers ignore one leading `#`, the
+ * subject keeps it, and a whole imported source number is an exact match.
  */
-function ticketWhereCondition(
+function ticketMatch(
   auth: AuthContext,
   q: string,
   selectedOrgId: string | undefined,
   selectedOrgCondition: SQL | undefined,
-): SQL | null {
+): { where: SQL; rank: SQL } | null {
   if (auth.scope === 'organization' && !auth.orgId) return null;
   const tenant = buildScopeConditions(auth);
   if (tenant === SCOPE_MISSING) return null;
@@ -122,13 +130,24 @@ function ticketWhereCondition(
     : auth.scope === 'partner' ? (auth.accessibleOrgIds ?? []) : null;
   // The selected organization already passed canAccessOrg.
   const visibleOrgIds = selectedOrgId ? [selectedOrgId] : listOrgIds;
-  return and(
+  const where = and(
     ...tenant,
     ...ticketListReachConditions(auth),
     selectedOrgCondition,
     isNull(tickets.mergedIntoTicketId),
     ticketSearchCondition(q, visibleOrgIds),
   )!;
+  // A lone `#` stays literal, or it would be a prefix of every number.
+  const number = ticketNumberTerm(q) || q;
+  const rank = rankMatches(
+    [
+      { column: tickets.internalNumber, q: number },
+      { column: tickets.ticketNumber, q: number },
+      { column: tickets.subject, q },
+    ],
+    [ticketSourceNumberMatch(q, visibleOrgIds)],
+  );
+  return { where, rank };
 }
 
 export const searchRoutes = new Hono();
@@ -292,14 +311,6 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
     asc(sql`lower(${organizations.name})`),
     asc(organizations.id),
   ];
-  // The search ignores one leading `#` on a number, so the rank does too.
-  // Among equals the most recently updated ticket is the useful one.
-  const ticketOrder = [
-    ...preferFirst(preferOrgId, (orgId) => sql`${tickets.orgId} = ${orgId}`),
-    asc(matchRank(q.replace(/^#/, '').trim(), [tickets.internalNumber, tickets.ticketNumber, tickets.subject])),
-    desc(tickets.updatedAt),
-    asc(tickets.id),
-  ];
   // Alerts are events: newest first is the useful order.
   const alertOrder = [
     ...preferFirst(preferOrgId, (orgId) => sql`${alerts.orgId} = ${orgId}`),
@@ -333,8 +344,8 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
     ilike(organizations.name, searchTerm),
   );
 
-  const ticketWhere = canReadTickets
-    ? ticketWhereCondition(auth, q, selectedOrgId, orgConditionFor(tickets.orgId))
+  const ticketQuery = canReadTickets
+    ? ticketMatch(auth, q, selectedOrgId, orgConditionFor(tickets.orgId))
     : null;
 
   const [deviceRows, siteRows, scriptRows, alertRows, organizationRows, ticketRows] = await Promise.all([
@@ -410,7 +421,7 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
           .orderBy(...organizationOrder)
           .limit(perCategoryLimit)
       : Promise.resolve([]),
-    ticketWhere
+    ticketQuery
       ? db
           .select({
             id: tickets.id,
@@ -423,8 +434,14 @@ searchRoutes.get('/', zValidator('query', searchQuerySchema), async (c) => {
           })
           .from(tickets)
           .leftJoin(ticketStatuses, eq(tickets.statusId, ticketStatuses.id))
-          .where(ticketWhere)
-          .orderBy(...ticketOrder)
+          .where(ticketQuery.where)
+          // Among equals the most recently updated ticket is the useful one.
+          .orderBy(
+            ...preferFirst(preferOrgId, (orgId) => sql`${tickets.orgId} = ${orgId}`),
+            asc(ticketQuery.rank),
+            desc(tickets.updatedAt),
+            asc(tickets.id),
+          )
           .limit(perCategoryLimit)
       : Promise.resolve([])
   ]);

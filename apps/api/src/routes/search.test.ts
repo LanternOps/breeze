@@ -1434,7 +1434,7 @@ describe('search routes', () => {
       expect(db.select).not.toHaveBeenCalled();
     });
 
-    it('orders by preferred organization, relevance without the leading #, recency, id', async () => {
+    it('orders by preferred organization, relevance, recency, id; only the numbers drop the leading #', async () => {
       caller();
       permsWith('tickets');
       const captured = stubSelects([[]]);
@@ -1448,8 +1448,14 @@ describe('search routes', () => {
       expect(rank).toContain('tickets.internalNumber');
       expect(rank).toContain('tickets.ticketNumber');
       expect(rank).toContain('tickets.subject');
-      expect(rank).toContain('"T-2026-0001"');
-      expect(rank).not.toContain('#T-2026-0001');
+      // Exact and prefix on the two numbers, without the #.
+      expect(rank.split('"T-2026-0001"')).toHaveLength(5);
+      // Exact and prefix on the subject, and the source number, with it.
+      expect(rank.split('"#T-2026-0001"')).toHaveLength(4);
+      // The whole source number ranks as exact, in the caller's organizations only.
+      expect(rank).toContain('ticketExternalRefs.externalNumber');
+      expect(rank).toContain('ticketExternalRefs.orgId');
+      expect(rank).toContain(ORG_A);
       expect(text(order[2])).toContain('tickets.updatedAt');
       expect(text(order[2])).toContain('desc');
       expect(text(order[3])).toContain('tickets.id');
