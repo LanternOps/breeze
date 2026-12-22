@@ -422,6 +422,12 @@ interface ActiveAgentConnection {
   identity?: AgentSocketIdentity;
   /** The agent session the upgrade named (#14621), or null: an agent without a command store, or an unusable header. */
   agentSessionId: string | null;
+  /**
+   * Whether this connection's welcome offers reconcile (#14621). Settled at the
+   * upgrade, by this process's switch. A claim made elsewhere, or later, can want
+   * its delivery recorded all the same.
+   */
+  reconcileOffered: boolean;
 }
 
 // Store active WebSocket connections and their connect-time trust snapshot by agentId.
@@ -3787,6 +3793,7 @@ function buildAgentWsHandlers(
         presence,
         identity: { deviceId: agentDb.deviceId, orgId: agentDb.orgId, siteId: agentDb.siteId, partnerId: agentDb.partnerId },
         agentSessionId,
+        reconcileOffered: reconcile !== null,
       });
       socketEpoch = installAgentSocketEpoch(agentId);
       openedWs = ws;
@@ -5879,6 +5886,7 @@ export function registerConnection(
     presenceEpoch?: number;
     /** The socket closed itself for a newer connection elsewhere (#13656 W2b). */
     superseded?: boolean;
+    /** Counts as a connection that was offered reconcile. */
     agentSessionId?: string | null;
   } = {
     partnerId: 'test-partner',
@@ -5899,6 +5907,7 @@ export function registerConnection(
     ...(trust.credentialTokenHash !== undefined ? { credentialTokenHash: trust.credentialTokenHash } : {}),
     ...(trust.identity !== undefined ? { identity: trust.identity } : {}),
     agentSessionId: trust.agentSessionId ?? null,
+    reconcileOffered: true,
     ...(trust.presenceEpoch !== undefined
       ? {
           presence: {
@@ -6204,11 +6213,15 @@ async function recordSocketDelivery(
   claimedAt: Date,
 ): Promise<boolean> {
   const deliveries = [{ id: command.id, ttlMs: commandDeliveryRecordTtlMs(command.type, command.payload), claimedAt }];
+  // Without the offer the agent may run a command that its store does not have,
+  // so its session cannot say later that it never got it (#14985).
+  const sessionId = conn.reconcileOffered ? conn.agentSessionId : null;
   try {
     await recordCommandDeliveries(
       agentId,
       deliveries,
-      { sessionId: conn.agentSessionId, epoch: conn.presence?.identity.epoch ?? null, transport: 'ws' },
+      { sessionId, epoch: conn.presence?.identity.epoch ?? null, transport: 'ws' },
+      conn.agentSessionId,
     );
     return true;
   } catch {

@@ -285,6 +285,57 @@ describe('an unproven delivery is not even asked about: the ask alone would make
     expect(await asked(false)).toBe(false);
   });
 
+  /** A command that went out while the agent's connection had the given switch; the claim is recorded either way. */
+  const sentOn = async (offered: boolean) => {
+    vi.stubEnv('COMMAND_RECONCILE', offered ? 'on' : 'off');
+    const socket = await connect();
+    expect(socket.welcome().capabilities.includes(COMMAND_RECONCILE_CAPABILITY)).toBe(offered);
+    vi.stubEnv('COMMAND_RECONCILE', 'on');
+    const id = await push(device);
+    expect(socket.commands().map((frame) => frame.id)).toEqual([id]);
+    await socket.close();
+    await age(id, 60_000);
+    return id;
+  };
+
+  it.each([
+    ['whose welcome offered no reconcile: the agent need not have noted what it got', false],
+    ['whose welcome offered it: asked, and sent once more', true],
+  ])('a delivery on a connection %s', async (_name, offered) => {
+    const id = await sentOn(offered);
+    const [delivery] = (await getTestRedis().lrange(`cmd-reconcile:delivery:${id}`, 0, -1)).map((entry) => JSON.parse(entry));
+    expect(delivery).toMatchObject({ sessionId: offered ? session : null, transport: 'ws' });
+    const socket = await connect();
+    await socket.hello();
+    expect(await isAsked(socket, offered)).toBe(offered);
+    if (offered) await socket.answer(await socket.request(), 'never_accepted');
+    expect(socket.commands().map((frame) => frame.id)).toEqual(offered ? [id] : []);
+    expect((await rowOf(id)).redeliveredAt !== null).toBe(offered);
+  });
+
+  it('a connection without the offer that got a command still counts as open for its session', async () => {
+    // Its first connection got one command and closed: on that alone the session has ended.
+    const lost = await lostCommand(device, earlier);
+    vi.stubEnv('COMMAND_RECONCILE', 'off');
+    await connect(earlier); // its next connection, which offers nothing and stays open
+    vi.stubEnv('COMMAND_RECONCILE', 'on');
+    await push(device);
+    const markers = await getTestRedis().hgetall(`cmd-reconcile:session:${device.agentId}:${earlier}`);
+    expect(Object.keys(markers).filter((field) => field.startsWith('open:'))).toHaveLength(2);
+    expect(await asked(false, [earlier, session])).toBe(false);
+    expect(await rowOf(lost)).toMatchObject({ status: 'sent', redeliveredAt: null });
+  });
+
+  it.each([
+    ['named no session', () => null, false],
+    ['named its session: asked', () => session, true],
+  ] as const)('a delivery by a heartbeat that %s', async (_name, named, expected) => {
+    const id = await push(device); // nobody is connected
+    expect((await heartbeat(device, named())).map((command) => command.id)).toEqual([id]);
+    await age(id, 180_000);
+    expect(await asked(expected)).toBe(expected);
+  });
+
   it('a delivery to a session that never opened this store', async () => {
     await lostCommand(device, earlier);
     expect(await asked(false)).toBe(false);
