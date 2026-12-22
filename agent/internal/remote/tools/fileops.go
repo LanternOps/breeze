@@ -1988,6 +1988,13 @@ func RenameFile(payload map[string]any) CommandResult {
 		return NewErrorResult(fmt.Errorf("failed to stat source: %w", err), time.Since(start).Milliseconds())
 	}
 
+	// Asked before the destination's parents are created. The entry itself, not
+	// what it points to: a link can move into the folder it leads to. The new
+	// path itself is left to movesOntoItself, which lets a change of case pass.
+	if entryInfo, lerr := os.Lstat(cleanOldPath); lerr == nil && entryInfo.IsDir() && isInFolder(entryInfo, filepath.Dir(cleanNewPath)) {
+		return NewErrorResult(errorCodef(wire.ErrCodeCopyIntoSelf, "cannot move directory into itself: %s -> %s", cleanOldPath, cleanNewPath), time.Since(start).Milliseconds())
+	}
+
 	// A directory rename relocates the entire subtree in one syscall, so clear
 	// it entry-by-entry — the top-level gate misses directories that are not
 	// themselves deny-listed but hold credential stores (e.g. "~/.ssh").
@@ -2079,7 +2086,7 @@ func CopyFile(payload map[string]any) CommandResult {
 
 	if info.IsDir() {
 		// Prevent copying a directory into itself (infinite recursion via filepath.Walk)
-		if strings.HasPrefix(cleanDst, cleanSrc+string(filepath.Separator)) || cleanDst == cleanSrc {
+		if strings.HasPrefix(cleanDst, cleanSrc+string(filepath.Separator)) || cleanDst == cleanSrc || isInFolder(info, cleanDst) {
 			return NewErrorResult(errorCodef(wire.ErrCodeCopyIntoSelf, "cannot copy directory into itself: %s -> %s", cleanSrc, cleanDst), time.Since(start).Milliseconds())
 		}
 		if err := copyDir(cleanSrc, cleanDst, copyOperator); err != nil {

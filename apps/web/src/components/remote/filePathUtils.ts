@@ -230,12 +230,22 @@ export function nameComparer(path: string, osType?: string): (value: string) => 
   return foldsNames ? foldDeviceFileName : (value) => value;
 }
 
+/** A path in the form of `nameComparer`, without a separator at its end but for a POSIX root. */
+function comparablePath(path: string, osType?: string): string {
+  const plain = isWindowsPath(path)
+    ? stripTrailingSeparators(normalizeWindowsPath(path), '\\')
+    : stripTrailingSeparators(normalizePosixPath(path), '/');
+  return nameComparer(path, osType)(plain);
+}
+
 export function isSameRemoteFolder(a: string, b: string, osType?: string): boolean {
-  const comparable = nameComparer(a, osType);
-  const plain = (path: string) => comparable(
-    isWindowsPath(path)
-      ? stripTrailingSeparators(normalizeWindowsPath(path), '\\')
-      : stripTrailingSeparators(normalizePosixPath(path), '/')
-  );
-  return plain(a) === plain(b);
+  return comparablePath(a, osType) === comparablePath(b, osType);
+}
+
+/** Whether `path` is `folder` or lies inside it. */
+export function isInsideRemoteFolder(path: string, folder: string, osType?: string): boolean {
+  const inner = comparablePath(path, osType);
+  const outer = comparablePath(folder, osType);
+  const separator = isWindowsPath(folder) ? '\\' : '/';
+  return inner === outer || inner.startsWith(outer.endsWith(separator) ? outer : `${outer}${separator}`);
 }

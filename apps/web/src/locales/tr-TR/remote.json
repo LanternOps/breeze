@@ -283,6 +283,7 @@
       "delete": "Silinemedi",
       "download": "İndirilemedi",
       "downloadTooLarge": "İndirilemeyecek kadar büyük ({{size}}). Dosya tarayıcısı en fazla {{max}} boyutunda dosya aktarır.",
+      "intoItself": "Bir klasör kendi içine kopyalanamaz veya taşınamaz.",
       "loadDirectory": "Dizin yüklenemedi",
       "move": "Taşınamadı",
       "readFile": "Dosya okunamadı",

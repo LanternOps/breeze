@@ -34,7 +34,8 @@ import { fetchWithAuth } from '@/stores/auth';
 import { navigateTo as navigateToPage } from '@/lib/navigation';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
-import { buildBreadcrumbs, getParentPath, getPathBaseName, getPathRoot, isPathRoot, isSameRemoteFolder, isWindowsPath, joinRemotePath, nameComparer } from './filePathUtils';
+import { buildBreadcrumbs, getParentPath, getPathBaseName, getPathRoot, isPathRoot, isInsideRemoteFolder,
+  isSameRemoteFolder, isWindowsPath, joinRemotePath, nameComparer } from './filePathUtils';
 import {
   isUnverifiedWrite,
   uploadFile,
@@ -762,10 +763,12 @@ export default function FileManager({
     items: paths.map((sourcePath) => ({ sourcePath, destPath: joinRemotePath(folder, getPathBaseName(sourcePath)) })),
   });
 
-  /** Whether `folder` is where one of the items is: a copy or a move would then name the item itself. */
-  const holds = (folder: string, paths: string[]) =>
-    paths.some((path) => isSameRemoteFolder(getParentPath(path), folder, osType));
-  const holdsTheChosen = (folder: string) => holds(folder, dialogItems.map((item) => item.path));
+  /** Why the items cannot go to `folder`, or null: they are there already, or it lies in one of them. */
+  const targetProblem = (folder: string, paths: string[]): string | null => {
+    if (paths.some((path) => isInsideRemoteFolder(folder, path, osType))) return t('fileManager.errors.intoItself');
+    if (paths.some((path) => isSameRemoteFolder(getParentPath(path), folder, osType))) return t('fileManager.errors.sameFolder');
+    return null;
+  };
 
   // The device replaces what it finds under the same name without a word, so its
   // target folder is read first. What cannot be known is not sent.
@@ -800,8 +803,9 @@ export default function FileManager({
     } finally {
       setOperationLoading(false);
     }
-    if (holds(folder, paths)) {
-      refuse(t('fileManager.errors.sameFolder'));
+    const problem = targetProblem(folder, paths);
+    if (problem) {
+      refuse(problem);
       return;
     }
     const comparable = nameComparer(folder, osType);
@@ -1525,7 +1529,7 @@ export default function FileManager({
         title={folderPickerMode === 'copy' ? t('fileManager.copyTo') : t('fileManager.moveTo')}
         deviceId={deviceId}
         initialPath={currentPath}
-        refuse={(path) => (holdsTheChosen(path) ? t('fileManager.errors.sameFolder') : null)}
+        refuse={(path) => targetProblem(path, dialogItems.map((item) => item.path))}
         itemNames={dialogItems.map(item => item.name)}
         onSelect={folderPickerMode === 'copy' ? handleCopyTo : handleMoveTo}
         onClose={() => setShowFolderPicker(false)}

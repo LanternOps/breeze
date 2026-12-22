@@ -283,6 +283,7 @@
       "delete": "No se pudo eliminar",
       "download": "No se pudo descargar",
       "downloadTooLarge": "Demasiado grande para descargar ({{size}}). El explorador de archivos transfiere archivos de hasta {{max}}.",
+      "intoItself": "Una carpeta no se puede copiar ni mover dentro de sí misma.",
       "loadDirectory": "No se pudo cargar el directorio",
       "move": "No se pudo mover",
       "readFile": "No se pudo leer el archivo",

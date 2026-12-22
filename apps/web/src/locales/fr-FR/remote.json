@@ -283,6 +283,7 @@
       "delete": "Impossible de supprimer",
       "download": "Impossible de télécharger",
       "downloadTooLarge": "Trop volumineux pour être téléchargé ({{size}}). L’explorateur de fichiers transfère des fichiers jusqu’à {{max}}.",
+      "intoItself": "Un dossier ne peut pas être copié ni déplacé dans lui-même.",
       "loadDirectory": "Impossible de charger le répertoire",
       "move": "Impossible de déplacer l’élément",
       "readFile": "Impossible de lire le fichier",

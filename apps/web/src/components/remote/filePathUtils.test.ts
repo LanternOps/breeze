@@ -7,6 +7,7 @@ import {
   getPathRoot,
   isPathRoot,
   isWindowsPath,
+  isInsideRemoteFolder,
   joinRemotePath,
   nameComparer,
   validateFolderName
@@ -325,6 +326,22 @@ describe('nameComparer', () => {
   it('still lets a folder be created on Windows beside one that only folds to the same name', () => {
     expect(validateFolderName('strasse', 'C:\\', ['Straße'], 'windows')).toBeNull();
     expect(validateFolderName('strasse', '/Users', ['Straße'], 'macos')).toBe('exists');
+  });
+});
+
+describe('isInsideRemoteFolder', () => {
+  it.each([
+    ['/srv/data/copy', '/srv/data', 'linux', true],
+    ['/srv/data', '/srv/data/', 'linux', true],
+    ['/srv/data2', '/srv/data', 'linux', false],
+    ['/srv/DATA/copy', '/srv/data', 'linux', false],
+    ['/srv', '/', 'linux', true],
+    ['/Users/ann/strasse/x', '/Users/ann/Straße', 'macos', true],
+    ['c:/DATA/x', 'C:\\Data', 'windows', true],
+    ['C:\\Data', 'C:\\', 'windows', true],
+    ['C:\\', 'C:\\Data', 'windows', false],
+  ])('%s in %s on %s: %s', (path, folder, osType, inside) => {
+    expect(isInsideRemoteFolder(path, folder, osType)).toBe(inside);
   });
 });
 

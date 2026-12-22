@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { ERROR_CODES } from '@breeze/shared';
-import { basename, posix, win32 } from 'node:path';
+import { basename } from 'node:path';
 import { zValidator } from '../../lib/validation';
 import { authMiddleware, requirePermission, requireScope } from '../../middleware/auth';
 import { PERMISSIONS } from '../../services/permissions';
@@ -9,6 +9,7 @@ import { createAuditLog } from '../../services/auditService';
 import { getTrustedClientIpOrUndefined } from '../../services/clientIp';
 import { auditSensitiveRead } from '../../services/sensitiveReadAudit';
 import { getDeviceWithOrgAndSiteCheck, requireDevicesExecute, SITE_ACCESS_DENIED } from './helpers';
+import { targetRefusal } from './devicePaths';
 import { isAgentConfigPath } from './sensitiveTargets';
 import {
   isCommandFailure,
@@ -21,22 +22,6 @@ import {
 import { deviceIdParamSchema, fileListQuerySchema, fileDownloadQuerySchema, fileCopyBodySchema, fileMoveBodySchema, fileMkdirBodySchema, fileDeleteBodySchema, fileTrashRestoreBodySchema, fileTrashPurgeBodySchema, fileUploadBodySchema } from './schemas';
 
 export const fileBrowserRoutes = new Hono();
-
-/**
- * Whether two paths of a device name the same entry, as far as the text says.
- * The agent compares the files themselves (hard links, symbolic links), but
- * agents in use do not yet, and on macOS and Linux they empty a file that is
- * copied onto itself. So this runs before any command is sent.
- */
-function isSamePath(osType: string, a: string, b: string): boolean {
-  const { normalize } = osType === 'windows' ? win32 : posix;
-  const key = (path: string) => {
-    const clean = normalize(path).replace(osType === 'windows' ? /(?<=.)\\+$/ : /(?<=.)\/+$/, '');
-    // The file systems of Windows and macOS do not tell case apart by default.
-    return osType === 'linux' ? clean : clean.toLowerCase();
-  };
-  return key(a) === key(b);
-}
 
 // Upload, copy, move and mkdir write to the device with the agent's own
 // privileges, so they need the grant script execution needs (scripts:execute)
@@ -346,14 +331,9 @@ fileBrowserRoutes.post(
         });
         continue;
       }
-      if (isSamePath(device.osType, item.sourcePath, item.destPath)) {
-        results.push({
-          sourcePath: item.sourcePath,
-          destPath: item.destPath,
-          status: 'failure',
-          error: 'The source and the destination are the same. Nothing was copied.',
-          code: 'same_path',
-        });
+      const refusal = targetRefusal(device.osType, item.sourcePath, item.destPath, 'copied');
+      if (refusal) {
+        results.push({ sourcePath: item.sourcePath, destPath: item.destPath, status: 'failure', ...refusal });
         continue;
       }
       try {
@@ -442,14 +422,9 @@ fileBrowserRoutes.post(
         });
         continue;
       }
-      if (isSamePath(device.osType, item.sourcePath, item.destPath)) {
-        results.push({
-          sourcePath: item.sourcePath,
-          destPath: item.destPath,
-          status: 'failure',
-          error: 'The source and the destination are the same. Nothing was moved.',
-          code: 'same_path',
-        });
+      const refusal = targetRefusal(device.osType, item.sourcePath, item.destPath, 'moved');
+      if (refusal) {
+        results.push({ sourcePath: item.sourcePath, destPath: item.destPath, status: 'failure', ...refusal });
         continue;
       }
       try {

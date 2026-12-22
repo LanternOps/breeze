@@ -109,6 +109,23 @@ describe('FileManager checks the target folder first', () => {
     expect(posts()).toHaveLength(0);
   });
 
+  it.each([
+    ['Copy to', '/srv', 'linux', '/srv/Target'],
+    ['Move to', '/Users/ann', 'macos', '/users/ANN/target/inner'],
+    ['Copy to', 'C:\\Work', 'windows', 'c:/work/TARGET'],
+  ] as const)('%s: a folder in %s on %s cannot go into itself, and nothing is sent', async (label, folder, osType, listed) => {
+    target = () => answer({ path: listed, data: [] });
+    open(folder, opened(folder, ['a.txt']), done, osType);
+    fireEvent.contextMenu(await screen.findByText('Target'));
+    const picker = await openPicker(label);
+    fireEvent.click(await picker.findByRole('button', { name: 'Target' }));
+    await picker.findByText('No Subdirectories');
+    expect(screen.getByTestId('folder-picker-refusal')).toHaveTextContent('into itself');
+    fireEvent.click(selectFolder());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(posts()).toHaveLength(0);
+  });
+
   // A question too many does no harm; a file replaced without one does.
   it.each([
     ['Straße.txt', 'strasse.txt'],

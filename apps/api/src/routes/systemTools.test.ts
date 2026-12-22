@@ -1608,6 +1608,30 @@ describe('system tools routes', () => {
       expect(mockExecuteCommand).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['linux', '/srv/data', '/srv/data/copy'],
+      ['linux', '/srv/data/', '/srv//data/./sub/data'],
+      ['linux', '/', '/srv'],
+      ['macos', '/Users/ann/Data', '/users/ANN/DATA/Data'],
+      ['macos', '/Users/ann/Straße', '/Users/ann/strasse/copy'],
+      ['macos', '/Users/ann/caf\u00e9', '/Users/ann/cafe\u0301/copy'],
+      ['windows', 'C:\\Data', 'c:/DATA/Data'],
+      ['windows', 'C:\\', 'C:\\Data'],
+    ])('on %s refuses %s to %s, which lies inside it, and sends nothing', async (osType, from, to) => {
+      const [result] = await send(osType, [[from, to]]);
+      expect(result).toMatchObject({ sourcePath: from, destPath: to, status: 'failure', code: 'target_inside_source' });
+      expect(result.error).toContain(said);
+      expect(mockExecuteCommand).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['linux', '/srv/data', '/srv/data2/copy'],
+      ['linux', '/srv/data', '/srv/DATA/copy'],
+      ['windows', 'C:\\Data\\sub', 'C:\\Data\\other'],
+    ])('on %s sends %s to %s, which is another folder', async (osType, from, to) => {
+      expect((await send(osType, [[from, to]]))[0].status).toBe('success');
+    });
+
     it('runs the other items of the request', async () => {
       const results = await send('linux', [['/srv/a.txt', '/srv/a.txt'], ['/srv/b.txt', '/srv/c.txt']]);
       expect(results.map((r: { status: string }) => r.status)).toEqual(['failure', 'success']);

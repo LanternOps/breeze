@@ -59,3 +59,54 @@ func movesOntoItself(oldPath, newPath string) bool {
 	}
 	return false
 }
+
+// isInFolder reports whether path is folder or lies in it, whatever the two are
+// called: a folder can be reached under another case, through a link or through
+// a junction. Parts of path that do not exist yet are passed over, so this can
+// be asked before anything is created.
+func isInFolder(folder os.FileInfo, path string) bool {
+	existing, isIt := nearestExisting(folder, path)
+	if isIt {
+		return true
+	}
+	// The parents of the place a link leads to are not the parents of the link.
+	resolved, err := filepath.EvalSymlinks(existing)
+	if err != nil {
+		return false
+	}
+	for {
+		if info, err := os.Stat(resolved); err == nil && os.SameFile(folder, info) {
+			return true
+		}
+		parent := filepath.Dir(resolved)
+		if parent == resolved {
+			return false
+		}
+		resolved = parent
+	}
+}
+
+// nearestExisting goes from path to the root and returns the first part of it
+// that exists. The second result is true when any part on the way is folder.
+func nearestExisting(folder os.FileInfo, path string) (string, bool) {
+	existing := ""
+	for {
+		if info, err := os.Stat(path); err == nil {
+			if os.SameFile(folder, info) {
+				return path, true
+			}
+			if existing == "" {
+				existing = path
+			}
+		}
+		parent := filepath.Dir(path)
+		if parent == path {
+			break
+		}
+		path = parent
+	}
+	if existing == "" {
+		existing = path
+	}
+	return existing, false
+}
