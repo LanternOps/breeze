@@ -259,7 +259,8 @@
         { "endpoint": "PATCH /api/v1/filters/:id", "fields": [] },
         { "endpoint": "DELETE /api/v1/filters/:id", "fields": [] },
         { "endpoint": "POST /api/v1/filters/:id/preview", "fields": [] },
-        { "endpoint": "GET /api/v1/groups/unconverted-saved-filters", "fields": [] }
+        { "endpoint": "GET /api/v1/groups/unconverted-saved-filters", "fields": [] },
+        { "endpoint": "GET /api/v1/device-groups/unconverted-saved-filters", "fields": [] }
       ],
       "replacement": "Dynamic device groups under /api/v1/groups. A converted filter is the group with the same ID: read it with GET /api/v1/groups/:id, and create, change or delete a group with POST /api/v1/groups, PATCH /api/v1/groups/:id and DELETE /api/v1/groups/:id. POST /api/v1/filters/preview still previews an ad-hoc rule.",
       "deprecatedIn": "0.132.0",

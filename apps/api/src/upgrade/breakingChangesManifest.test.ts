@@ -228,6 +228,7 @@ describe('saved-filter-endpoints (#13195)', () => {
     const surfaces = entry().surfaces.map((s) => s.endpoint).sort();
     expect(surfaces).toEqual([
       'DELETE /api/v1/filters/:id',
+      'GET /api/v1/device-groups/unconverted-saved-filters',
       'GET /api/v1/filters',
       'GET /api/v1/filters/:id',
       'GET /api/v1/groups/unconverted-saved-filters',
@@ -235,7 +236,7 @@ describe('saved-filter-endpoints (#13195)', () => {
       'POST /api/v1/filters',
       'POST /api/v1/filters/:id/preview',
     ]);
-    const live = [[filterRoutes, '/filters'], [groupRoutes, '/groups']] as const;
+    const live = [[filterRoutes, '/filters'], [groupRoutes, '/groups'], [groupRoutes, '/device-groups']] as const;
     const registered = live.flatMap(([router, mount]) => router.routes
       .filter((r) => r.method !== 'ALL')
       .map((r) => `${r.method} /api/v1${mount}${r.path === '/' ? '' : r.path}`));

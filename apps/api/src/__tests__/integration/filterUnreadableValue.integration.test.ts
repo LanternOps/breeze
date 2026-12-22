@@ -9,7 +9,6 @@
 import './setup';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { db, withSystemDbAccessContext } from '../../db';
 import { deviceGroupMemberships, deviceGroups, devices } from '../../db/schema';

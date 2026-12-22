@@ -354,9 +354,9 @@ describe('OrganizationRecordPage — happy path', () => {
         .map(([, init]) => JSON.parse(String(init?.body ?? '{}')).scope);
     await waitFor(() => expect(queryScopes().length).toBeGreaterThan(0));
     for (const scope of queryScopes()) expect(scope).toEqual({ orgIds: [RECORD_ORG] });
-    // The filter toolbar's option lists (custom fields, device groups, saved
-    // filters) are read in the record's org too (#14214).
-    const TOOLBAR_OPTION_READS = ['/custom-fields?', '/device-groups?', '/filters?'];
+    // The filter toolbar's option lists (custom fields, device groups)
+    // are read in the record's org too (#14214).
+    const TOOLBAR_OPTION_READS = ['/custom-fields?', '/device-groups?'];
     await waitFor(() => {
       for (const path of TOOLBAR_OPTION_READS) {
         expect(requestedUrls.some((url) => url.includes(path) && url.includes(`orgId=${RECORD_ORG}`)), path).toBe(true);

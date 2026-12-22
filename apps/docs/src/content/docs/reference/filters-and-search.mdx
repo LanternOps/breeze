@@ -504,10 +504,6 @@ The filter engine validates field keys against its known field definitions. If y
 - The query string must be at least 1 character and at most 100 characters. Leading and trailing whitespace is trimmed automatically.
 - Search is case-insensitive, so casing is not the issue.
 
-### Partner user cannot create a filter
-
-Partner-scoped users must include `orgId` in the request body when creating a filter. The API will return `400 Bad Request` with `"orgId is required for partner scope"` if it is missing. The specified `orgId` must be an organization the partner has access to.
-
 ### Preview limit behavior
 
 The ad-hoc preview endpoint (`POST /filters/preview`) evaluates the filter across all organizations the caller has access to. Results are aggregated and then trimmed to the requested `limit`. The `totalCount` in the response reflects the total across all organizations before trimming. The maximum preview limit is 100 devices.

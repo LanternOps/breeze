@@ -799,8 +799,9 @@ Before upgrading a proxy-fronted deployment to **v0.103.0 or later**, verify tha
    ```
 
    `0`: nothing is lost.
-3. Not `0` after a few hours: open **Device Groups**. The list headed "saved filters were not converted to device groups" gives the reason for each one. Use **Open in editor** to fix the rule and save it as a group, or **Download JSON** to keep a copy. The count stays above `0` for filters you saved yourself this way.
-4. Take a database backup: `./scripts/backup.sh --db` (see [Backup](/security/backup/)).
+3. Not `0`: wait for the next hourly run and count again. While the count falls, filters are still being converted; an organization with 200 of them needs about 8 runs. Filters that are only waiting are **not** in the list described next, so do not upgrade on an empty list while the count is above `0`. The worker logs one `saved_filter_conversion_report` line for each run: `overLimit` counts filters waiting for a later run, `inBackoff` those that wait for a retry, and `rowsInUnavailableOrgs` those of organizations the job skips, such as deleted ones, which are never converted.
+4. The count no longer falls: open **Device Groups**. The list headed "saved filters were not converted to device groups" gives the reason for each one. Use **Open in editor** to fix the rule and save it as a group, or **Download JSON** to keep a copy. The count stays above `0` for filters you saved yourself this way.
+5. Take a database backup: `./scripts/backup.sh --db` (see [Backup](/security/backup/)).
 
 If you are on a version older than v0.133.0, upgrade to v0.133.0 first and do these steps there.
 

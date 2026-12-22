@@ -25,6 +25,9 @@ BEGIN
   IF to_regclass('public.saved_filters') IS NULL THEN
     RETURN;
   END IF;
+  -- The lock DROP TABLE takes anyway, taken first: a filter saved through an
+  -- API that still runs cannot slip in between the count and the drop.
+  LOCK TABLE public.saved_filters IN ACCESS EXCLUSIVE MODE;
   EXECUTE 'SELECT count(*) FROM public.saved_filters WHERE converted_at IS NULL' INTO n;
   IF n > 0 THEN
     RAISE WARNING 'dropping % unconverted saved filters (#13195): they were never converted to device groups; see the upgrade notes, "saved filters removed"', n;
