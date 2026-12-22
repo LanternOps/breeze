@@ -1754,7 +1754,9 @@
   },
   "dnsSecurityDnsSecurityOverviewTab": {
     "messages": {
-      "loadFailed": "Failed to load overview"
+      "countsFailed": "Could not load the query counts.",
+      "loadFailed": "Failed to load overview",
+      "topBlockedFailed": "Could not load the top blocked domains."
     },
     "stats": {
       "totalQueries": "Total queries",

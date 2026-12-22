@@ -1754,7 +1754,9 @@
   },
   "dnsSecurityDnsSecurityOverviewTab": {
     "messages": {
-      "loadFailed": "Impossible de charger la vue d’ensemble"
+      "countsFailed": "Impossible de charger les nombres de requêtes.",
+      "loadFailed": "Impossible de charger la vue d’ensemble",
+      "topBlockedFailed": "Impossible de charger les domaines les plus bloqués."
     },
     "stats": {
       "totalQueries": "Requêtes totales",

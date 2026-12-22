@@ -1754,7 +1754,9 @@
   },
   "dnsSecurityDnsSecurityOverviewTab": {
     "messages": {
-      "loadFailed": "Die Übersicht konnte nicht geladen werden"
+      "countsFailed": "Die Abfragezahlen konnten nicht geladen werden.",
+      "loadFailed": "Die Übersicht konnte nicht geladen werden",
+      "topBlockedFailed": "Die am häufigsten blockierten Domains konnten nicht geladen werden."
     },
     "stats": {
       "totalQueries": "Gesamtzahl der Abfragen",

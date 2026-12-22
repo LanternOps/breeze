@@ -1754,7 +1754,9 @@
   },
   "dnsSecurityDnsSecurityOverviewTab": {
     "messages": {
-      "loadFailed": "Impossibile caricare la panoramica"
+      "countsFailed": "Impossibile caricare i conteggi delle query.",
+      "loadFailed": "Impossibile caricare la panoramica",
+      "topBlockedFailed": "Impossibile caricare i domini bloccati principali."
     },
     "stats": {
       "totalQueries": "Query totali",

@@ -1754,7 +1754,9 @@
   },
   "dnsSecurityDnsSecurityOverviewTab": {
     "messages": {
-      "loadFailed": "Genel bakış yüklenemedi"
+      "countsFailed": "Sorgu sayıları yüklenemedi.",
+      "loadFailed": "Genel bakış yüklenemedi",
+      "topBlockedFailed": "En çok engellenen alan adları yüklenemedi."
     },
     "stats": {
       "totalQueries": "Toplam sorgu",
