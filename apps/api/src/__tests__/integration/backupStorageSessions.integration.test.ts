@@ -25,6 +25,7 @@
  *     src/__tests__/integration/backupStorageSessions.integration.test.ts
  */
 import './setup';
+import * as admission from '../../services/admission/admissionRuntime';
 import { createHash, randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -480,6 +481,27 @@ describe('brokered storage sessions (real database)', () => {
     const n = (await getTestDb().execute(sql`SELECT count(*)::int AS n FROM backup_storage_sessions WHERE command_id = ${commandId}`)) as unknown as Array<{ n: number }>;
     expect(n[0]!.n).toBe(0);
   });
+  runDb('serializes simultaneous resolves against one boosted refill', async () => {
+    const org = await seedOrg();
+    const { session } = await mint(org);
+    const now = new Date();
+    await getTestDb().execute(sql`
+      UPDATE backup_storage_sessions SET rate_objects_available = 0,
+        rate_refilled_at = ${new Date(now.getTime() - 200).toISOString()}
+      WHERE id = ${session.sessionId}
+    `);
+    const runtime = vi.spyOn(admission, 'getAdmissionRuntime').mockReturnValue({
+      mode: 'observe', level: 0, healthySinceMs: now.getTime() - 1000,
+    } as admission.AdmissionRuntime);
+    try {
+      const results = await Promise.all(Array.from({ length: 4 }, () => orgContext(org.orgId, () =>
+        drizzleBrokeredReadStore.consumeBudget(session.sessionId, { calls: 1, objects: 100 }, now))));
+      expect(results.map(r => r?.kind).sort()).toEqual(['granted', 'throttled', 'throttled', 'throttled']);
+    } finally {
+      runtime.mockRestore();
+    }
+  });
+
   runDb('rate limits resolution with a real Retry-After and ends a session whose ceiling is spent', async () => {
     const org = await seedOrg();
     const { session } = await mint(org);

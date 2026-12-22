@@ -77,6 +77,13 @@ export class AdmissionRuntime implements AdmissionGate {
   private readonly log: (line: string) => void;
   private bulkInFlight = 0;
   private offlineWritesInFlight = 0;
+  private healthySince: number | null = null;
+
+  /** Wall time for consumers comparing the current healthy interval with persisted timestamps. */
+  get healthySinceMs(): number | null {
+    return this.healthySince;
+  }
+
   private consecutiveTickFailures = 0;
   private lastTickFailureLogMs: number | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -127,6 +134,7 @@ export class AdmissionRuntime implements AdmissionGate {
    * after TICK_FAILURES_FAIL_OPEN consecutive failures the controller resets to 0.
    */
   private onTickFailure(err: unknown): void {
+    this.healthySince = null;
     recordAdmissionTickFailure();
     this.consecutiveTickFailures += 1;
     const nowMs = this.now();
@@ -151,6 +159,7 @@ export class AdmissionRuntime implements AdmissionGate {
   tick(): ControllerStep {
     const signals = this.sampler.sample();
     const step = this.controller.step(signals, this.now());
+    this.healthySince = step.level === 0 ? this.healthySince ?? Date.now() : null;
     if (step.changed) {
       recordAdmissionTransition(step.previous, step.level, step.trigger);
       this.log(this.describeTransition(step, signals));

@@ -1,3 +1,4 @@
+import { S3Client } from '@aws-sdk/client-s3';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { STORAGE_SESSION_CALLS_PER_MINUTE, STORAGE_SESSION_CALL_BURST } from './backupStorageSessionBudget';
@@ -18,9 +19,10 @@ vi.mock('./backupCommandCredentials', () => ({
   materializeBackupStorageCredentials: vi.fn(),
 }));
 vi.mock('./backupStorageSessionStore', () => ({ drizzleBrokeredReadStore: {} }));
-vi.mock('./recoveryDownloadService', () => ({ presignSnapshotObjectGet: vi.fn() }));
+import * as guarded from './guardedS3Client';
 
 import {
+  defaultBrokeredReadDeps,
   BROKERED_READ_COMMAND_TYPES,
   STORAGE_OBJECT_URL_TTL_SECONDS,
   STORAGE_SESSION_LEASE_MS,
@@ -1111,6 +1113,36 @@ describe('storage session authentication', () => {
 });
 
 describe('storage session object resolution', () => {
+  it('uses one client per batch and skips a foreign org even with matching storage and device', async () => {
+    const state = makeState();
+    state.origins[0]!.originOrgId = crypto.randomUUID();
+    const { row, deps } = await mintSession(state);
+    const denied = 'snapshots/snap-older/files/c.txt';
+    const keys = [`snapshots/${SNAP}/manifest.json`, `snapshots/${SNAP}/files/a.txt`];
+    const build = vi.spyOn(guarded, 'createGuardedS3Client');
+    const destroy = vi.spyOn(S3Client.prototype, 'destroy');
+    try {
+      for (const credential of ['first', 'second']) {
+        state.config!.providerConfig.accessKey = credential;
+        const result = await resolveStorageSessionObjects(row, [...keys, denied], {
+          ...deps, presignGet: defaultBrokeredReadDeps.presignGet,
+        });
+        expect(result).toMatchObject({ status: 200, body: { denied: [denied], objects: keys.map(key => ({ key })) } });
+        if (result.status !== 200) throw new Error('Expected a resolved batch');
+        for (const { url, key } of result.body.objects) {
+          expect(new URL(url).pathname).toBe('/bucket-a/' + key);
+          expect(new URL(url).searchParams.get('X-Amz-Credential')).toMatch(new RegExp('^' + credential + '/'));
+          expect(new URL(url).searchParams.get('x-amz-checksum-mode')).toBe('ENABLED');
+        }
+      }
+      expect(build).toHaveBeenCalledTimes(2);
+      expect(destroy).toHaveBeenCalledTimes(2);
+    } finally {
+      build.mockRestore();
+      destroy.mockRestore();
+    }
+  });
+
   it('grants manifest segments only under the snapshot bound to this read session', async () => {
     const state = makeState();
     const { row: single, deps: singleDeps } = await mintSession(state);
