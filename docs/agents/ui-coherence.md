@@ -63,8 +63,13 @@ AI replies, taken from the glossary in section 2. Dates, durations, numbers and
 sizes go through the shared formatters (`lib/dateTimeFormat.ts`,
 `lib/i18n/format.ts`), never a local `toLocaleString` or a `formatDate` written
 inside the component.
+A device is named by its display name, else its hostname; where a display name
+is set, the hostname is the second line or the next column, and the search of a
+table matches both. Tables draw the name with `DeviceCell` or `deviceNameCell`;
+every other place uses `deviceDisplayLabel` (`lib/deviceDisplayLabel.ts`).
 *Test:* does the page use a term or a format that another page spells
-differently?
+differently? Does a device with a display name show it here, with its hostname
+beside it, and does the search find it by either?
 
 ### Working with sets
 
