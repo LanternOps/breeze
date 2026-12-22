@@ -170,6 +170,71 @@ describe('BackupVerificationOverview', () => {
   });
 });
 
+describe('BackupVerificationOverview verification state (F5)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const failed = { id: 'v-1', deviceId: 'device-low', deviceName: 'Low Device', verificationType: 'integrity', status: 'failed', startedAt: '2026-04-01T00:00:00Z', filesVerified: 1, filesFailed: 1, details: {} };
+  const passed = { ...failed, id: 'v-2', status: 'passed' };
+  const serve = (health: { verification: { total: number } } & Record<string, unknown>, failures: unknown[] = []) =>
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/backup/health')) return makeJsonResponse({ data: health });
+      if (url.includes('/backup/recovery-readiness')) return makeJsonResponse({ data: { devices: [] } });
+      // The API filters: a page of all results can hold no failure while older ones exist.
+      if (url.includes('status=failed')) return makeJsonResponse({ data: failures });
+      return makeJsonResponse({ data: url.includes('status=passed') && health.verification.total > 0 ? [passed] : [] });
+    });
+
+  it('says never verified, not "All checks passing", when no verification ever ran', async () => {
+    serve({ status: 'unknown', verification: { total: 0 }, escalations: { verificationFailures: 0 } });
+    render(<BackupVerificationOverview />);
+    expect(await screen.findByTestId('verification-never')).toHaveTextContent('No backup has been verified yet');
+    expect(screen.queryByText(/All checks passing/)).toBeNull();
+  });
+
+  it('says passing only when verifications ran and none failed', async () => {
+    serve({ status: 'healthy', verification: { total: 5 }, escalations: { verificationFailures: 0 } });
+    render(<BackupVerificationOverview />);
+    expect(await screen.findByTestId('verification-passing')).toHaveTextContent('All checks passing');
+  });
+
+  it('lists a partial check: files that could not be verified are not a pass', async () => {
+    serve({ status: 'healthy', verification: { total: 2 }, escalations: { verificationFailures: 0 } });
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => String(input).includes('status=partial')
+      ? makeJsonResponse({ data: [{ ...failed, status: 'partial' }] })
+      : base(input, init));
+    render(<BackupVerificationOverview />);
+    expect(await screen.findByText('Low Device')).toBeTruthy();
+    expect(screen.queryByText(/All checks passing/)).toBeNull();
+  });
+
+  it('asks the API for the failures, so that later passing checks do not push them out', async () => {
+    serve({ status: 'degraded', verification: { total: 80 }, escalations: { verificationFailures: 1 } }, [failed]);
+    render(<BackupVerificationOverview />);
+    expect(await screen.findByText('Low Device')).toBeTruthy();
+    expect(screen.queryByText(/All checks passing/)).toBeNull();
+  });
+
+  it('does not say passing when failures are counted but none is listed', async () => {
+    serve({ status: 'degraded', verification: { total: 80 }, escalations: { verificationFailures: 2 } });
+    render(<BackupVerificationOverview />);
+    expect(await screen.findByTestId('verification-failing')).toHaveTextContent('2 verification checks failed');
+    expect(screen.queryByText(/All checks passing/)).toBeNull();
+  });
+
+  it('claims no state when the API could not work it out', async () => {
+    serve({ status: 'unknown', readFailed: true, verification: { total: 0 }, escalations: { verificationFailures: 0 } });
+    render(<BackupVerificationOverview />);
+    expect(await screen.findByTestId('verification-unknown')).toBeTruthy();
+    expect(screen.queryByTestId('verification-never')).toBeNull();
+    expect(screen.queryByText(/All checks passing/)).toBeNull();
+    expect(screen.getByTestId('verification-recent-failures')).toHaveTextContent('--');
+  });
+});
+
 describe('BackupVerificationOverview device cells', () => {
   beforeEach(() => {
     vi.clearAllMocks();
