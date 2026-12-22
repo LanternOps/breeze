@@ -216,4 +216,42 @@ describe('OrganizationSetupStep: which organization it reads and writes', () => 
     await submit();
     await waitFor(() => expect(namesOf(server.db.sites)).toEqual({ 'site-a': 'Alpha Main', 'site-b': 'Beta HQ' }));
   });
+
+  it.each([
+    ['organization', { orgId: 'org-gone', siteId: 'site-gone' }],
+    ['site', { orgId: 'org-a', siteId: 'site-gone' }],
+  ])('says so when the kept %s is gone, saves nothing, and goes on with another only when asked', async (_name, kept) => {
+    const server = serveRecords(null);
+    render(<OrganizationSetupStep {...kept} onNext={vi.fn()} />);
+    expect(await screen.findByTestId('setup-organization-gone')).toHaveTextContent('no longer');
+    expect(save()).toBeNull();
+    fireEvent.click(screen.getByTestId('setup-organization-gone-retry'));
+    expect(await screen.findByTestId('setup-organization-gone')).toBeInTheDocument();
+    expect(writes()).toEqual([]);
+
+    fireEvent.click(screen.getByTestId('setup-organization-other'));
+    expect(await screen.findByLabelText(/organization name/i)).toHaveValue('Alpha');
+    expect(server.db.orgs).toHaveLength(2);
+    expect(writes()).toEqual([]);
+  });
+
+  it('a name typed for a new organization is not put on another one that appeared meanwhile', async () => {
+    const server = serveRecords(null);
+    const { orgs } = server.db;
+    server.db.orgs = [];
+    server.db.sites = [];
+    const route = authMocks.fetchWithAuth.getMockImplementation()!;
+    authMocks.fetchWithAuth.mockImplementation(async (url: string, init?: FetchWithAuthOptions) => {
+      if (url === '/orgs/organizations' && init?.method === 'POST') throw new TypeError('Failed to fetch');
+      return route(url, init);
+    });
+    render(<OrganizationSetupStep onNext={vi.fn()} />);
+    await screen.findByLabelText(/organization name/i);
+    type(/organization name/i, 'Contoso');
+    await submit();
+    await screen.findByTestId('setup-organization-error');
+    server.db.orgs = orgs;
+    fireEvent.click(screen.getByTestId('setup-organization-error-retry'));
+    expect(await screen.findByLabelText(/organization name/i)).toHaveValue('Alpha');
+  });
 });

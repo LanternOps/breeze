@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Building2, MapPin, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth, type FetchWithAuthOptions } from '../../stores/auth';
@@ -7,6 +7,8 @@ import { fetchAllOrganizationsFrom } from '@/lib/fetchAllOrganizations';
 import { extractApiError } from '@/lib/apiError';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { ErrorState, StateRegion, loadErrorFromThrown, type LoadError } from '@/components/shared/states';
+import { STATE_BUTTON } from '@/components/shared/states/stateButton';
+import { useStateRegion } from '@/components/shared/states/StateRegion';
 
 interface OrgData {
   partner?: { id: string; name: string; slug: string };
@@ -14,8 +16,17 @@ interface OrgData {
   site?: { id: string; name: string };
 }
 
-/** Why there is no form: the records could not be read, or a create may or may not have worked. */
-type Blocked = { reason: 'load'; error: LoadError } | { reason: 'unconfirmed'; message?: string };
+/**
+ * Why there is no form: the records could not be read, a create may or may not
+ * have worked, or the record this step works on is not in the lists any more.
+ */
+type Blocked = { reason: 'load'; error: LoadError } | { reason: 'unconfirmed'; message?: string } | { reason: 'gone' };
+
+/** The records this step works on. They are found again by id: a rename changes the order of the lists. */
+interface Kept {
+  orgId?: string | null;
+  siteId?: string | null;
+}
 
 /** A create whose outcome is not known: only a new read can tell whether the record is there. */
 class UnconfirmedCreateError extends Error {}
@@ -27,7 +38,37 @@ class RefusedError extends Error {}
 const OWN_SCOPE: FetchWithAuthOptions = { skipOrgIdInjection: true };
 
 interface OrganizationSetupStepProps {
+  /** What the wizard saved before, when the user comes back to this step. */
+  orgId?: string | null;
+  siteId?: string | null;
   onNext: (orgId: string, siteId: string, orgName: string, siteName: string) => void;
+}
+
+/**
+ * The record to edit: the kept one, or null when it is gone. With nothing kept,
+ * the one that carries the typed name (a create without an answer), else the first.
+ */
+function pick<T extends { id: string; name: string }>(list: T[], keptId: string | null | undefined, typedName: string | undefined): T | undefined | null {
+  if (keptId) return list.find((record) => record.id === keptId) ?? null;
+  return list.find((record) => record.name === typedName) ?? list[0];
+}
+
+/** Drops the kept records. Like Retry, it keeps the focus in the region while it reads. */
+function OtherOrganizationButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  const region = useStateRegion();
+  return (
+    <button
+      type="button"
+      data-testid="setup-organization-other"
+      className={STATE_BUTTON}
+      onClick={(event) => {
+        region?.retryStarted(event.currentTarget);
+        onClick();
+      }}
+    >
+      {children}
+    </button>
+  );
 }
 
 function slugify(name: string): string {
@@ -38,7 +79,7 @@ function slugify(name: string): string {
     .slice(0, 100) || 'default';
 }
 
-export default function OrganizationSetupStep({ onNext }: OrganizationSetupStepProps) {
+export default function OrganizationSetupStep({ orgId, siteId, onNext }: OrganizationSetupStepProps) {
   const { t } = useTranslation('auth');
   const stableT = useStableT(t);
   const [loading, setLoading] = useState(true);
@@ -49,12 +90,13 @@ export default function OrganizationSetupStep({ onNext }: OrganizationSetupStepP
   const [orgData, setOrgData] = useState<OrgData>({});
   // Read at once by a second press, unlike `saving`. It stays set once the step is done.
   const savingRef = useRef(false);
+  const keptRef = useRef<Kept>(orgId ? { orgId, siteId } : {});
 
   const [orgName, setOrgName] = useState('');
   const [siteName, setSiteName] = useState('');
 
-  /** `keepNames`: the user typed them, and only the records are read again. */
-  const loadOrgData = useCallback(async (options?: { keepNames?: boolean }) => {
+  /** `typed`: the names in the form, when the user typed them and only the records are read again. */
+  const loadOrgData = useCallback(async (typed?: { orgName: string; siteName: string }) => {
     setLoading(true);
     setBlocked(null);
     setError(undefined);
@@ -76,16 +118,27 @@ export default function OrganizationSetupStep({ onNext }: OrganizationSetupStepP
     // `strictShape`: an answer that is not a list is a failure, not "none yet".
     try {
       const organizations = await fetchAllOrganizationsFrom<{ id: string; name: string }>('/orgs/organizations', OWN_SCOPE, { strictShape: true });
-      const organization = organizations[0];
+      const kept = keptRef.current;
+      const organization = pick(organizations, kept.orgId, typed?.orgName.trim());
+      if (organization === null) {
+        setBlocked({ reason: 'gone' });
+        setLoading(false);
+        return;
+      }
       const sites = organization
         ? await fetchAllSites<{ id: string; name: string }>(`/orgs/sites?organizationId=${encodeURIComponent(organization.id)}`, OWN_SCOPE, { strictShape: true })
         : [];
-      const site = sites[0];
-      setOrgData({ partner, organization, site });
-      if (!options?.keepNames) {
-        setOrgName(organization?.name ?? partner?.name ?? '');
-        setSiteName(site?.name ?? '');
+      const site = pick(sites, kept.siteId, typed?.siteName.trim());
+      if (site === null) {
+        setBlocked({ reason: 'gone' });
+        setLoading(false);
+        return;
       }
+      setOrgData({ partner, organization, site });
+      // A typed name stays only for the record it was typed for, or for one still to be created.
+      if (!typed || (organization && !kept.orgId)) setOrgName(organization?.name ?? partner?.name ?? '');
+      if (!typed || (site && !kept.siteId)) setSiteName(site?.name ?? '');
+      keptRef.current = { orgId: organization?.id, siteId: site?.id };
     } catch (err) {
       const loadError = loadErrorFromThrown(err);
       // The session ended: the sign-in redirect is on its way.
@@ -142,6 +195,7 @@ export default function OrganizationSetupStep({ onNext }: OrganizationSetupStepP
       }
       // Kept before the site is written: if that fails, the next Save updates this organization.
       setOrgData((prev) => ({ ...prev, organization }));
+      keptRef.current = { ...keptRef.current, orgId: organization.id };
 
       const typedSiteName = siteName.trim();
       if (site) {
@@ -157,6 +211,7 @@ export default function OrganizationSetupStep({ onNext }: OrganizationSetupStepP
         written = true;
       }
       setOrgData((prev) => ({ ...prev, site }));
+      keptRef.current = { orgId: organization.id, siteId: site.id };
 
       const done = [organization.id, site.id, organization.name, site.name] as const;
       if (!written) {
@@ -258,8 +313,28 @@ export default function OrganizationSetupStep({ onNext }: OrganizationSetupStepP
           title={t('setup.organization.unconfirmed.title')}
           hint={t('setup.organization.unconfirmed.hint')}
           message={blocked.message}
-          onRetry={() => void loadOrgData({ keepNames: true })}
+          onRetry={() => void loadOrgData({ orgName, siteName })}
         />
+      );
+    }
+    if (blocked?.reason === 'gone') {
+      return (
+        <div className="space-y-3">
+          <ErrorState
+            testId="setup-organization-gone"
+            title={t('setup.organization.gone.title')}
+            hint={t('setup.organization.gone.hint')}
+            onRetry={() => void loadOrgData(orgName !== '' || siteName !== '' ? { orgName, siteName } : undefined)}
+          />
+          <OtherOrganizationButton
+            onClick={() => {
+              keptRef.current = {};
+              void loadOrgData();
+            }}
+          >
+            {t('setup.organization.gone.other')}
+          </OtherOrganizationButton>
+        </div>
       );
     }
     if (blocked) {
@@ -270,7 +345,7 @@ export default function OrganizationSetupStep({ onNext }: OrganizationSetupStepP
           title={t('setup.organization.loadError.title')}
           hint={t('setup.organization.loadError.hint')}
           message={blocked.error.message}
-          onRetry={blocked.error.retryable ? () => void loadOrgData({ keepNames: orgName !== '' }) : undefined}
+          onRetry={blocked.error.retryable ? () => void loadOrgData(orgName !== '' || siteName !== '' ? { orgName, siteName } : undefined) : undefined}
         />
       );
     }
