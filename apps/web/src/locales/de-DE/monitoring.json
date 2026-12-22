@@ -257,7 +257,8 @@
       "scriptsFailed": "Die Skripte konnten nicht geladen werden.",
       "softwareFailed": "Die Softwaretitel konnten nicht geladen werden.",
       "aiAgentsFailed": "Die KI-Agenten konnten nicht geladen werden.",
-      "truncated": "Nur die ersten {{shown}} Einträge werden aufgeführt."
+      "truncated": "Nur die ersten {{shown}} Einträge werden aufgeführt.",
+      "unknownPolicy": "Unbekannte Eskalationsrichtlinie ({{id}})"
     }
   },
   "kinds": {

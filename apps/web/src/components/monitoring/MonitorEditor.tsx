@@ -39,6 +39,7 @@ import { BuiltInBadge } from './BuiltInBadge';
 import { ScopeBadge } from '../shared/ScopeBadge';
 import AccessDenied from '../shared/AccessDenied';
 import ActionsEditor, {
+  UnlistedOption,
   type Script,
   type NotificationChannel,
   type SoftwareCatalogItem,
@@ -363,7 +364,6 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
 
   const watchKind = watch('kind');
   const watchSeverity = watch('severity');
-  const watchDeliveryChannelIds = watch('deliveryChannelIds');
   const watchAiAgentId = watch('aiAgentId');
   const watchDeliveryMode = watch('deliveryMode');
   const watchOwnerScope = watch('ownerScope');
@@ -831,6 +831,21 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
     <ListLoadNotice list={softwareCatalog} failedText={t('monitoring:editor.pickers.softwareFailed')} testId="monitor-editor-software" />
   );
 
+  const channelsLoaded = channelRail.status === 'success';
+  const unknownChannel = (id: string) => (channelsLoaded ? t('scripts:automationForm.failure.notify.unknownChannel', { id }) : id);
+  const channelsNotice = (
+    <ListLoadNotice
+      list={{ ...channelRail, truncated: false }}
+      failedText={t('scripts:automationForm.channels.loadFailed')}
+      testId="monitor-editor-action-channels"
+    />
+  );
+  // A stored policy that is not offered: by its name when it was read, else as unknown.
+  const storedPolicyName = escalationPolicies.find((policy) => policy.id === watchEscalationPolicyId)?.name
+    ?? (escalationRail.status === 'success' && watchEscalationPolicyId
+      ? t('monitoring:editor.pickers.unknownPolicy', { id: watchEscalationPolicyId })
+      : undefined);
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-12">
@@ -1175,6 +1190,8 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
               allowAiTriage={!!watchAiAgentId}
               scripts={scripts.data}
               notificationChannels={notificationChannels}
+              channelsLoaded={channelsLoaded}
+              channelsNotice={channelsNotice}
               softwareCatalog={softwareCatalog.data}
               scriptsNotice={scriptsNotice}
               softwareNotice={softwareNotice}
@@ -1217,24 +1234,44 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
               : rail.status === 'loading' ? <p key={index} role="status">{t('alerts:deliveryPage.loading')}</p> : null)}
 
             {watchDeliveryMode === 'channels' && (
-              <div className="space-y-2">
-                <label htmlFor="monitor-editor-channels" className="text-xs font-medium text-muted-foreground">{t('monitoring:editor.fields.channels')}</label>
-                <select
-                  multiple
-                  id="monitor-editor-channels"
-                  data-testid="monitor-editor-channels"
-                  className="w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                  {...register('deliveryChannelIds')}
-                  value={watchDeliveryChannelIds}
-                  disabled={channelRail.status !== 'success'}
-                >
-                  {notificationChannels.map((channel) => (
-                    <option key={channel.id} value={channel.id}>
-                      {channel.name} ({channel.type})
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <Controller
+                name="deliveryChannelIds"
+                control={control}
+                render={({ field }) => (
+                  // Checkboxes, as in the delivery drawers: a plain click in a multiple
+                  // select would drop every other choice, also one the list lacks.
+                  <fieldset
+                    data-testid="monitor-editor-channels"
+                    disabled={!channelsLoaded}
+                    className="max-h-64 space-y-1 overflow-y-auto rounded-md border bg-background px-3 py-2 disabled:opacity-60"
+                  >
+                    <legend className="px-1 text-xs font-medium text-muted-foreground">{t('monitoring:editor.fields.channels')}</legend>
+                    {[
+                      ...field.value
+                        .filter((id) => !notificationChannels.some((channel) => channel.id === id))
+                        .map((id) => ({ id, label: unknownChannel(id) })),
+                      ...notificationChannels.map((channel) => ({ id: channel.id, label: `${channel.name} (${channel.type})` })),
+                    ].map(({ id, label }) => (
+                      <label key={id} className="flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          data-testid={`monitor-editor-channel-${id}`}
+                          checked={field.value.includes(id)}
+                          onChange={(event) => field.onChange(event.target.checked
+                            ? [...field.value, id]
+                            : field.value.filter((chosen) => chosen !== id))}
+                          onBlur={field.onBlur}
+                          className="h-4 w-4 shrink-0 rounded border-muted"
+                        />
+                        <span className="min-w-0 break-words">{label}</span>
+                      </label>
+                    ))}
+                    {channelsLoaded && notificationChannels.length === 0 && (
+                      <p className="text-xs text-muted-foreground">{t('alerts:notificationChannelsPage.noChannelsConfiguredYet')}</p>
+                    )}
+                  </fieldset>
+                )}
+              />
             )}
             {watchDeliveryMode === 'inherit' && <p className="text-xs text-muted-foreground">{t('monitoring:editor.deliveryPreview.draft')}</p>}
             {watchDeliveryMode === 'inherit' && (
@@ -1250,12 +1287,19 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
                 <label htmlFor="monitor-editor-escalation-policy" className="text-xs font-medium text-muted-foreground">
                   {t('monitoring:editor.fields.escalationPolicy')}
                 </label>
-                <select id="monitor-editor-escalation-policy" data-testid="monitor-editor-escalation-policy"
-                  className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring" {...register('escalationPolicyId')}
-                  value={watchEscalationPolicyId ?? ''} disabled={escalationRail.status !== 'success'}>
-                  <option value="">{t('monitoring:editor.deliveryModes.inherit')}</option>
-                  {compatibleEscalationPolicies.map(policy => <option key={policy.id} value={policy.id}>{policy.name}</option>)}
-                </select>
+                <Controller
+                  name="escalationPolicyId"
+                  control={control}
+                  render={({ field }) => (
+                    <select {...field} id="monitor-editor-escalation-policy" data-testid="monitor-editor-escalation-policy"
+                      className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                      value={field.value ?? ''} disabled={escalationRail.status !== 'success'}>
+                      <option value="">{t('monitoring:editor.deliveryModes.inherit')}</option>
+                      <UnlistedOption value={field.value} items={compatibleEscalationPolicies} label={storedPolicyName} />
+                      {compatibleEscalationPolicies.map(policy => <option key={policy.id} value={policy.id}>{policy.name}</option>)}
+                    </select>
+                  )}
+                />
               </div>
             )}
             {showPsaBoardSelect && (
@@ -1351,6 +1395,8 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
               allowAiTriage={!!watchAiAgentId}
               scripts={scripts.data}
               notificationChannels={notificationChannels}
+              channelsLoaded={channelsLoaded}
+              channelsNotice={channelsNotice}
               softwareCatalog={softwareCatalog.data}
               scriptsNotice={scriptsNotice}
               softwareNotice={softwareNotice}

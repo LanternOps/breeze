@@ -220,7 +220,10 @@
       "noActions": "Nenhuma ação definida. Clique em \"Adicionar ação\" para criar uma."
     },
     "partnerTargetBlocked": "Esta automação de todo o parceiro tem dispositivos específicos ou grupos de dispositivos de uma organização como alvo, o que não é compatível. Remova-os ou altere o alvo para Todos os dispositivos, os grupos de dispositivos do parceiro ou um filtro avançado antes de salvar.",
-    "groupsTargetEmpty": "Selecione pelo menos um grupo de dispositivos ou altere o alvo para Todos os dispositivos ou um filtro avançado antes de salvar."
+    "groupsTargetEmpty": "Selecione pelo menos um grupo de dispositivos ou altere o alvo para Todos os dispositivos ou um filtro avançado antes de salvar.",
+    "channels": {
+      "loadFailed": "Não foi possível carregar os canais de notificação."
+    }
   },
   "automationList": {
     "elevated": "Privilégios elevados",
@@ -713,7 +716,10 @@
       "selectedOutside_one": "{{count}} dispositivo selecionado está fora dos filtros. Ele continua selecionado e o script será executado nele.",
       "selectedOutside_other": "{{count}} dispositivos selecionados estão fora dos filtros. Eles continuam selecionados e o script será executado neles.",
       "listChanged": "Os dispositivos correspondentes mudaram durante o carregamento. Tente novamente.",
-      "tooLarge": "Este filtro tem condições ou grupos aninhados demais para ser aplicado aqui. Remova alguns."
+      "tooLarge": "Este filtro tem condições ou grupos aninhados demais para ser aplicado aqui. Remova alguns.",
+      "removedOutside_one": "{{count}} dispositivo selecionado fora dos filtros foi removido da seleção.",
+      "removedOutside_other": "{{count}} dispositivos selecionados fora dos filtros foram removidos da seleção.",
+      "tooManyConditions": "Filtros avançados pode ter aqui no máximo {{left}} condições. Um filtro tem no máximo {{max}}, e a pesquisa, o status e o sistema operacional usam as demais. Remova algumas condições."
     },
     "matchCount": "{{count}} correspondência",
     "empty": {
@@ -816,7 +822,8 @@
         "partnerGroupNeedsAllOrgs": "Para executar um script em um grupo de dispositivos de todo o parceiro, é necessário ter acesso a todas as organizações do parceiro.",
         "partnerGroupNotForThisRun": "Grupos de dispositivos de todo o parceiro não podem ser usados nesta execução."
       }
-    }
+    },
+    "overDeviceCap": "{{count}} dispositivos estão selecionados, acima do limite de {{max}} por execução. Desmarque dispositivos ou divida a execução."
   },
   "secretParameters": {
     "requiresSystemContext": "Este script usa variáveis secretas, que só são entregues em execuções no contexto do sistema e sem sessão de destino. Em \"Usuário conectado\", ou ao selecionar uma sessão específica, os dispositivos vão falhar com \"não executado\"."

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useForm, useFieldArray, Controller, FormProvider } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -169,6 +169,10 @@ type AutomationFormProps = {
   groups?: Group[];
   scripts?: Script[];
   notificationChannels?: NotificationChannel[];
+  /** The channel list was read whole: a stored channel missing from it is unknown, not just unread. */
+  channelsLoaded?: boolean;
+  /** Shown under each channel choice: the channel list failed to load (with Retry) or is not complete. */
+  channelsNotice?: ReactNode;
   softwareCatalog?: SoftwareCatalogItem[];
   /** Show the ownership-scope selector (create-only, partner-scope users). */
   showOwnerScope?: boolean;
@@ -243,6 +247,8 @@ export default function AutomationForm({
   groups = [],
   scripts = [],
   notificationChannels = [],
+  channelsLoaded = false,
+  channelsNotice,
   softwareCatalog = [],
   showOwnerScope = false,
   ownerOrgId
@@ -347,7 +353,10 @@ export default function AutomationForm({
   const watchOnFailure = watch('onFailure');
   const watchFailureChannelId = watch('notifyOnFailureChannelId');
   const watchOtherChannelIds = watch('otherFailureChannelIds');
-  const firstChannelUnknown = Boolean(watchFailureChannelId)
+  // Until the whole list is read, a channel it does not hold is named by its id alone.
+  const unlistedChannel = (id: string) =>
+    (channelsLoaded ? t('automationForm.failure.notify.unknownChannel', { id }) : id);
+  const firstChannelUnlisted = Boolean(watchFailureChannelId)
     && !notificationChannels.some((channel) => channel.id === watchFailureChannelId);
   // A stored zone this browser does not know: it is asked for, not replaced.
   const [asksForTimezone] = useState(
@@ -360,7 +369,7 @@ export default function AutomationForm({
     .map((id) => ({
       id,
       name: notificationChannels.find((channel) => channel.id === id)?.name
-        ?? t('automationForm.failure.notify.unknownChannel', { id }),
+        ?? unlistedChannel(id),
     }));
 
   const isLoading = useMemo(() => loading ?? isSubmitting, [loading, isSubmitting]);
@@ -857,6 +866,8 @@ export default function AutomationForm({
           minItems={1}
           scripts={scripts}
           notificationChannels={notificationChannels}
+          channelsLoaded={channelsLoaded}
+          channelsNotice={channelsNotice}
           softwareCatalog={softwareCatalog}
         />
       </div>
@@ -903,9 +914,9 @@ export default function AutomationForm({
               value={watchFailureChannelId ?? ''}
             >
               <option value="">{t('automationForm.placeholders.selectChannel')}</option>
-              {firstChannelUnknown && (
+              {firstChannelUnlisted && (
                 <option value={watchFailureChannelId}>
-                  {t('automationForm.failure.notify.unknownChannel', { id: watchFailureChannelId })}
+                  {unlistedChannel(watchFailureChannelId ?? '')}
                 </option>
               )}
               {notificationChannels.map(channel => (
@@ -917,6 +928,7 @@ export default function AutomationForm({
             {errors.notifyOnFailureChannelId && (
               <p id="automation-failure-channel-error" className="text-sm text-destructive">{errors.notifyOnFailureChannelId.message}</p>
             )}
+            {channelsNotice}
             {otherFailureChannels.length > 0 && (
               <div className="space-y-1 text-sm" data-testid="automation-other-failure-channels">
                 <p className="text-xs text-muted-foreground">{t('automationForm.failure.notify.alsoNotified')}</p>

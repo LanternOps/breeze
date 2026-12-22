@@ -10,6 +10,9 @@ import {
   isPlainRecord,
   normalizeActionForForm,
 } from './automationActionPayload';
+import { fetchAllPages, ListFetchError } from '@/lib/fetchAllPages';
+import { useListLoad, type ListLoadResult } from '../monitoring/useListLoad';
+import ListLoadNotice from '../monitoring/ListLoadNotice';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllSites } from '@/lib/fetchAllSites';
 import { useOrgStore } from '../../stores/orgStore';
@@ -44,6 +47,22 @@ type AutomationEditPageProps = {
   isNew?: boolean;
 };
 
+/**
+ * Every page of the notification channels; a page that fails fails the whole read.
+ * Without `orgId` the organization the console is on bounds them.
+ */
+async function loadChannels(orgId?: string): Promise<ListLoadResult<NotificationChannel>> {
+  let truncated = false;
+  const scope = orgId ? `&orgId=${encodeURIComponent(orgId)}` : '';
+  const data = await fetchAllPages<NotificationChannel>(async (page, limit) => {
+    const response = await fetchWithAuth(`/alerts/channels?page=${page}&limit=${limit}${scope}`);
+    if (!response.ok) throw new ListFetchError(response.status, `Channels read failed (status ${response.status})`);
+    return response.json();
+  }, { aliasKeys: ['channels'], strictShape: true, onTruncated: () => { truncated = true; } });
+  if (!data) throw new Error('Channels response has no list');
+  return { data, truncated };
+}
+
 export default function AutomationEditPage({ automationId, isNew = false }: AutomationEditPageProps) {
   const { t } = useTranslation('scripts');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
@@ -74,7 +93,6 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
   const [sites, setSites] = useState<Site[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
   const [scripts, setScripts] = useState<Script[]>([]);
-  const [notificationChannels, setNotificationChannels] = useState<NotificationChannel[]>(); // undefined until they are read
   const [softwareCatalog, setSoftwareCatalog] = useState<SoftwareCatalogItem[]>([]);
   // #13871: a save answered with warnings (a chosen group runs on no device)
   // stays on the page to show them instead of returning to the list.
@@ -176,6 +194,12 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
     }
   }, [automationId, isNew, stableT]);
 
+  // The automation's own organization decides which channels it may name: a list
+  // of the organization that is open would call its channels unknown.
+  const loadOwnerChannels = useCallback(() => loadChannels(storedOwnerOrgId), [storedOwnerOrgId]);
+  const channels = useListLoad(loadOwnerChannels, !loading);
+  const channelsLoaded = channels.status === 'success' && !channels.truncated;
+
   const fetchSites = useCallback(async () => {
     try {
       setSites(await fetchAllSites<Site>('/orgs/sites'));
@@ -208,18 +232,6 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
     }
   }, []);
 
-  const fetchChannels = useCallback(async () => {
-    try {
-      const response = await fetchWithAuth('/alerts/channels');
-      if (response.ok) {
-        const data = await response.json();
-        setNotificationChannels(data.data ?? data.channels ?? []);
-      }
-    } catch {
-      // Silently fail
-    }
-  }, []);
-
   const fetchSoftwareCatalog = useCallback(async () => {
     try {
       const response = await fetchWithAuth('/software/catalog');
@@ -237,9 +249,8 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
     fetchSites();
     fetchGroups();
     fetchScripts();
-    fetchChannels();
     fetchSoftwareCatalog();
-  }, [fetchAutomation, fetchSites, fetchGroups, fetchScripts, fetchChannels, fetchSoftwareCatalog]);
+  }, [fetchAutomation, fetchSites, fetchGroups, fetchScripts, fetchSoftwareCatalog]);
 
   // Only a schedule made here takes the zone of the browser; a stored one keeps its own.
   const scheduleTimezone = storedTimezone ?? (Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
@@ -281,7 +292,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
       const keepsUnusedTargets = values.onFailure !== 'notify'
         && defaultValues?.onFailure !== 'notify'
         && failureChannelIds(storedFailureTargets)
-          .every((id) => !notificationChannels || notificationChannels.some((channel) => channel.id === id));
+          .every((id) => !channelsLoaded || channels.data.some((channel) => channel.id === id));
 
       const payload = {
         name: values.name,
@@ -482,7 +493,11 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
           sites={sites}
           groups={groups}
           scripts={scripts}
-          notificationChannels={notificationChannels}
+          notificationChannels={channels.data}
+          channelsLoaded={channelsLoaded}
+          channelsNotice={
+            <ListLoadNotice list={channels} failedText={t('automationForm.channels.loadFailed')} testId="automation-channels" />
+          }
           softwareCatalog={softwareCatalog}
         />
       )}
